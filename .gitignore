@@ -1,0 +1,8 @@
+# Build output: yy.exe is rebuilt by build.cmd, not tracked.
+yy.exe
+*.exe
+*.exe~
+
+# Editor and OS droppings
+.DS_Store
+Thumbs.db

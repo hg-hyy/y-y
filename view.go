@@ -1,0 +1,630 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+)
+
+// app is the window's state: the conversation, the composer, and what the
+// agent is doing.
+type app struct {
+	cfg   config
+	c     *ui.Context
+	model model
+
+	// The chats, the one on show, and the list of them.
+	convs   *ui.Signal[[]*conversation]
+	active  *ui.Signal[int]
+	sidebar *ui.Signal[bool]
+	cur     *conversation
+	convSeq int
+	running int
+
+	// The projects, the one the window is in, and the chats the list shows
+	// of it.
+	projects *ui.Signal[[]*project]
+	projID   *ui.Signal[int]
+	chats    *ui.Signal[[]*conversation]
+	projSeq  int
+
+	// The dialog that names a project.
+	renameOpen *ui.Signal[bool]
+	renameText *ui.Signal[string]
+	renameFor  *project
+
+	turns *ui.Signal[[]*turn]
+	draft *ui.Signal[string]
+	busy  *ui.Signal[bool]
+	deep  *ui.Signal[bool]
+	web   *ui.Signal[bool]
+	now   *ui.Signal[time.Time]
+
+	// The selectors of the composer, and the approval dialog.
+	modelName *ui.Signal[string]
+	approval  *ui.Signal[int]
+	askOpen   *ui.Signal[bool]
+	askName   *ui.Signal[string]
+	askDetail *ui.Signal[string]
+	askReply  chan bool
+
+	// The panel of questions at the thread's right edge.
+	navOpen *ui.Signal[bool]
+	navSeq  int
+
+	// The panel at the window's right: whether it shows, how wide, and the
+	// tool of it on show.
+	panel    *ui.Signal[bool]
+	panelW   *ui.Signal[float32]
+	panelTab *ui.Signal[int]
+
+	// The page the panel's browser shows, made the first time an address
+	// opens, and what went wrong when it could not.
+	browser   *mygo.WebView
+	webMaking bool
+	webAddr   *ui.Signal[string]
+	webOn     *ui.Signal[bool]
+	webNote   *ui.Signal[string]
+
+	// The folder the explorer shows, and its entries.
+	dirPath *ui.Signal[string]
+	entries *ui.Signal[[]fsEntry]
+	dirNote *ui.Signal[string]
+
+	// The document the Markdown editor shows.
+	docPath  *ui.Signal[string]
+	docText  *ui.Signal[string]
+	docView  *ui.Signal[int]
+	docDirty *ui.Signal[bool]
+
+	// The settings dialog and its fields.
+	open   *ui.Signal[bool]
+	fBase  *ui.Signal[string]
+	fKey   *ui.Signal[string]
+	fModel *ui.Signal[string]
+	fTheme *ui.Signal[int]
+
+	win  *mygo.Window
+	tray *mygo.Tray
+	// quitting is set as yy is asked to quit, from the tray or the system:
+	// the window then closes for good rather than hiding to the tray.
+	quitting bool
+	list     *ui.ListElement[*turn, int]
+	field    *ui.TextAreaElement
+	logo     *ui.Bitmap
+	ids      int
+	cancel   context.CancelFunc
+	ticking  bool
+	// pinned is whether the thread follows its end: set while it shows the
+	// end, cleared when the reader scrolls away from it.
+	pinned bool
+	md     *markdown.Options
+	demoN  int
+}
+
+func newApp(cfg config) *app {
+	a := &app{
+		cfg:        cfg,
+		model:      model{cfg: cfg},
+		convs:      ui.NewSignalFunc[[]*conversation](nil, nil),
+		active:     ui.NewSignal(0),
+		sidebar:    ui.NewSignal(true),
+		projects:   ui.NewSignalFunc[[]*project](nil, nil),
+		projID:     ui.NewSignal(0),
+		chats:      ui.NewSignalFunc[[]*conversation](nil, nil),
+		renameOpen: ui.NewSignal(false),
+		renameText: ui.NewSignal(""),
+		turns:      ui.NewSignalFunc[[]*turn](nil, nil),
+		draft:      ui.NewSignal(""),
+		busy:       ui.NewSignal(false),
+		deep:       ui.NewSignal(cfg.Deep),
+		web:        ui.NewSignal(false),
+		now:        ui.NewSignal(time.Now()),
+		modelName:  ui.NewSignal(cfg.Model),
+		approval:   ui.NewSignal(int(approvalModeOf(cfg.Approval))),
+		askOpen:    ui.NewSignal(false),
+		askName:    ui.NewSignal(""),
+		askDetail:  ui.NewSignal(""),
+		navOpen:    ui.NewSignal(false),
+		panel:      ui.NewSignal(false),
+		panelW:     ui.NewSignal[float32](400),
+		panelTab:   ui.NewSignal(tabWeb),
+		webAddr:    ui.NewSignal(""),
+		webOn:      ui.NewSignal(false),
+		webNote:    ui.NewSignal(""),
+		dirPath:    ui.NewSignal(""),
+		entries:    ui.NewSignalFunc[[]fsEntry](nil, nil),
+		dirNote:    ui.NewSignal(""),
+		docPath:    ui.NewSignal(""),
+		docText:    ui.NewSignal(""),
+		docView:    ui.NewSignal(0),
+		docDirty:   ui.NewSignal(false),
+		open:       ui.NewSignal(false),
+		fBase:      ui.NewSignal(cfg.BaseURL),
+		fKey:       ui.NewSignal(cfg.APIKey),
+		fModel:     ui.NewSignal(cfg.Model),
+	}
+	if bmp, err := ui.DecodeBitmap(trayIcon); err == nil {
+		a.logo = bmp
+	}
+	// The explorer opens at home: the folder the user knows best.
+	a.loadDir(homeDir())
+	// The projects the config kept, and the chats already made for them.
+	a.loadProjects(cfg)
+	// The window opens on a chat of its own, listed like the ones after it.
+	a.cur = a.newConversation()
+	a.active.Set(a.cur.id)
+	return a
+}
+
+// view is the window: a header, the conversation, and the composer.
+func (a *app) view() {
+	c := ui.Current()
+	a.c = c
+	if a.md == nil {
+		a.md = markdownOptions()
+	}
+	c.SetThemes(lightTheme(), darkTheme())
+	a.applyTheme()
+	ui.Effect(func() { a.syncWindowButtons(c.Theme().Dark) })
+	ui.Shortcut(ui.Cmd, ui.KeyN, a.newChat)
+	ui.Shortcut(ui.Cmd, ui.KeyB, a.toggleSidebar)
+	ui.Shortcut(ui.Cmd, ui.KeyJ, a.togglePanel)
+	// A dialog closed by Escape or a click outside denies the tool it asks
+	// about, rather than leaving its call waiting.
+	ui.Watch(func() bool { return a.askOpen.Get() }, func(open, was bool) {
+		if was && !open && a.askReply != nil {
+			r := a.askReply
+			a.askReply = nil
+			r <- false
+		}
+	})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bgWindow)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+			a.sidebarView()
+			// The chat, and the panel at the window's right, which the
+			// divider between them resizes.
+			ui.Split(a.panelW, a.room, a.panelView).
+				Second().
+				Collapsed(func() bool { return !a.panel.Get() }).
+				// The chat keeps the room its composer needs: below about
+				// 480 the buttons of the field (model, voice, send) do not
+				// fit, and a pane that cannot shrink pushes them under the
+				// panel.
+				Limits(ui.SplitLimits{FirstMin: 500, SecondMin: 280, SecondMax: 720}).
+				Reset(400).
+				Style(s.Grow(1), s.Height(s.Fill), s.MinHeight(0))
+		})
+		a.settingsDialog()
+		a.approvalDialog()
+		a.renameDialog()
+	})
+}
+
+// room is the window without its panels: the header, the thread, and the
+// composer.
+func (a *app) room() {
+	ui.Column().Style(s.Height(s.Fill), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		a.header()
+		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinHeight(0)).Children(func() { a.thread() })
+			a.navRail()
+		})
+		a.composer()
+	})
+}
+
+// header is the top of the chat: the toggle of its list, and the one of the
+// panel, which sits just before the window's controls.
+func (a *app) header() {
+	left := float32(16)
+	if runtime.GOOS == "darwin" {
+		left = 84
+	}
+	ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Align(s.Center), s.Gap(10),
+		s.PaddingLeft(left), s.PaddingRight(controlPad())).DragWindow().Children(func() {
+		ui.Show(func() bool { return !a.sidebar.Get() }, func() {
+			a.iconButton("Show chats", panelIcon, a.toggleSidebar)
+		}, nil)
+		ui.Spacer()
+		// The panel carries the button while it shows: the same place, just
+		// before the window's controls.
+		ui.Show(func() bool { return !a.panel.Get() }, func() {
+			a.panelToggle()
+		}, nil)
+	})
+	ui.Box().Style(s.Height(1), s.Background(fgLine))
+}
+
+// deepPill is the "Deep mode" switch beside the title.
+func (a *app) deepPill() {
+	ui.ButtonBase().Label("Deep mode").
+		Tooltip("Ask for a considered answer: alternatives, then a recommendation").
+		OnClick(func() { a.deep.Update(func(v bool) bool { return !v }) }).
+		Style(s.Padding(4, 9), s.Gap(5), s.Radius(999), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.BorderColor(fgLine),
+			s.Background(func() s.Color {
+				if a.deep.Get() {
+					return bgFieldHover
+				}
+				return bgField
+			}),
+			s.Hover(s.Background(bgFieldHover))).
+		Children(func() {
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(func() s.Color {
+				if a.deep.Get() {
+					return fgAccent
+				}
+				return fgFaint
+			}))
+			ui.Text("Deep mode").Style(s.FontSize(11.5), s.TextColor(func() s.Color {
+				if a.deep.Get() {
+					return fgText
+				}
+				return fgMuted
+			}))
+		})
+}
+
+// iconButton is a square button holding one icon.
+func (a *app) iconButton(label string, ic *ui.SVG, fn func()) {
+	ui.ButtonBase().Label(label).Tooltip(label).OnClick(fn).
+		Style(s.Width(28), s.Height(28), s.Radius(8), s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(bgField))).
+		Children(func() { ui.Icon(ic).Style(s.FontSize(17), s.TextColor(fgMuted)) })
+}
+
+// thread is the conversation: an empty state, or the list of turns.
+func (a *app) thread() {
+	ui.Show(func() bool { return len(a.turns.Get()) == 0 }, func() {
+		a.empty()
+	}, func() {
+		a.list = ui.List(a.turns, func(t *turn) int { return t.id }, func(t *turn, _ ui.ListRow) {
+			// A wheel up is the reader leaving the end, heard before the
+			// list scrolls: following stops at once, and the scroll goes on.
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24)).
+				OnScroll(func(ev ui.ScrollEvent) bool {
+					if ev.DY < 0 {
+						a.pinned = false
+					}
+					return false
+				}).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(720)).Children(func() { a.turn(t) })
+			})
+		}).Style(s.Grow(1), s.PaddingBottom(24))
+		// The thread opens at its end, then follows it while it shows it
+		// and stops as the reader scrolls away: AtEnd tells the view where
+		// the reader left it, and pinToEnd scrolls back as the agent
+		// writes, while pinned.
+		a.pinned = true
+		opened := false
+		ui.Effect(func() {
+			at := a.list.AtEnd()
+			if !opened {
+				opened = true
+				a.pinned = true
+				a.list.ScrollToEnd()
+				return
+			}
+			// The wheel stopped the following; coming back to the end
+			// starts it again.
+			if at {
+				a.pinned = true
+			}
+		})
+	})
+}
+
+var prompts = []string{
+	"Why did signups drop last week?",
+	"Explain this stack trace to me",
+	"Compare two caching designs",
+}
+
+// empty is what a new conversation shows.
+func (a *app) empty() {
+	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(24)).Children(func() {
+		ui.Text("yy").Style(s.FontSize(30), s.FontWeight(s.Semibold), s.TextColor(fgText))
+		ui.Text("Ask anything. I'll read, compare, and summarize.").Style(s.FontSize(14), s.TextColor(fgMuted))
+		ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.Center), s.MaxWidth(580), s.PaddingTop(12)).Children(func() {
+			for _, p := range prompts {
+				a.chip(p)
+			}
+		})
+	})
+}
+
+// chip fills the composer with a question.
+func (a *app) chip(text string) {
+	ui.ButtonBase().Label(text).OnClick(func() { a.draft.Set(text) }).
+		Style(s.Padding(6, 12), s.Radius(999), s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
+			s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
+		Children(func() {
+			ui.Text(text).Style(s.FontSize(12.5), s.TextColor(fgMuted))
+		})
+}
+
+// turn is one message.
+func (a *app) turn(t *turn) {
+	if t.mine {
+		hover := ui.NewSignal(false)
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(3)).
+			OnHover(func(in bool) { hover.Set(in) }).Children(func() {
+			ui.Row().Style(s.Align(s.End), s.Gap(4)).Children(func() {
+				ui.Row().Style(s.Gap(2), s.PaddingTop(2), s.Invisible(func() bool { return !hover.Get() })).Children(func() {
+					a.messageButton("Copy message", copyIcon, func() {
+						a.c.WriteClipboard(t.text.Peek())
+						a.c.Toast("Copied")
+					})
+					a.messageButton("Edit message", pencilIcon, func() {
+						a.draft.Set(t.text.Peek())
+						if a.field != nil {
+							a.field.Focus()
+						}
+					})
+				})
+				// A bubble with a square bottom right corner, as chat apps
+				// draw the reader's own messages.
+				ui.Text(t.text).Selectable().Style(s.Padding(9, 14), s.Radius(18, 18, 0, 18),
+					s.Background(bgBubble), s.FontSize(14.5), s.TextColor(fgText), s.MaxWidth(520))
+			})
+			ui.Text(t.began.Format("15:04")).Style(s.FontSize(10.5), s.TextColor(fgFaint), s.PaddingRight(4))
+		})
+		return
+	}
+	ui.Column().Style(s.Gap(10)).Children(func() {
+		a.status(t)
+		markdown.Stream(t.text, t.done, a.md)
+		a.errorNote(t)
+	})
+}
+
+// status is what the agent did, and how long it has been at it.
+func (a *app) status(t *turn) {
+	ui.Show(func() bool { return !t.done.Get() || len(t.steps.Get()) > 0 }, func() {
+		ui.Column().Style(s.Gap(7)).Children(func() {
+			ui.Show(func() bool { return !t.done.Get() }, func() {
+				ui.Text("Looking into it").Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(fgText))
+				ui.Text(func() string { return "Working for " + elapsed(t.began, a.now.Get()) }).
+					Style(s.FontSize(12), s.TextColor(fgMuted))
+			}, func() {
+				ui.Text(func() string { return workedFor(t, a.now.Get()) }).
+					Style(s.FontSize(11.5), s.TextColor(fgFaint))
+			})
+			ui.For(t.steps, func(st *step) int { return st.id }, func(st *step) { a.stepRow(st) })
+		})
+	})
+}
+
+// stepRow is one line of the trace: a mark, what was done, and how long it took.
+func (a *app) stepRow(st *step) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
+		ui.Box().Style(s.Width(15), s.Height(15), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
+			s.Background(func() s.Color {
+				if st.done.Get() {
+					return bgFieldHover
+				}
+				return s.Transparent
+			})).Children(func() {
+			ui.Show(func() bool { return st.done.Get() },
+				func() { ui.Icon(checkIcon).Style(s.FontSize(10), s.TextColor(fgMuted)) },
+				func() { ui.Spinner().Style(s.FontSize(11), s.TextColor(fgMuted)) })
+		})
+		ui.Spans([]ui.Span{
+			{Text: st.lead, Style: s.TextColor(fgMuted)},
+			{Text: st.strong, Style: s.Of(s.TextColor(fgText), s.FontWeight(s.Semibold))},
+			{Text: st.tail, Style: s.TextColor(fgMuted)},
+		}).Style(s.FontSize(13), s.MaxLines(1))
+		ui.Spacer()
+		ui.Text(func() string { return st.duration(a.now.Get()) }).
+			Style(s.FontSize(11.5), s.TextColor(fgFaint))
+	})
+}
+
+// messageButton is one of the small buttons of a message: copy, edit.
+func (a *app) messageButton(label string, ic *ui.SVG, fn func()) {
+	ui.ButtonBase().Label(label).Tooltip(label).OnClick(fn).
+		Style(s.Width(22), s.Height(22), s.Radius(6), s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(bgFieldHover))).
+		Children(func() { ui.Icon(ic).Style(s.FontSize(12), s.TextColor(fgMuted)) })
+}
+
+// errorNote shows why a run stopped.
+func (a *app) errorNote(t *turn) {
+	ui.Show(func() bool { return t.err.Get() != "" }, func() {
+		ui.Column().Style(s.Gap(3), s.Padding(10, 12), s.Radius(12), s.Background(bgBubble),
+			s.BorderWidth(1), s.BorderColor(fgDanger)).Children(func() {
+			ui.Text("The run stopped").Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgDanger))
+			ui.Text(t.err).Selectable().Style(s.FontSize(12), s.TextColor(fgMuted))
+			ui.Text("Check the endpoint, key and model in the settings.").Style(s.FontSize(11.5), s.TextColor(fgFaint))
+		})
+	})
+}
+
+// composer is the field the user writes in, with its buttons.
+func (a *app) composer() {
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24, 14, 24)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(720), s.Gap(7)).Children(func() {
+			ui.Column().Style(s.Padding(8, 11), s.Radius(20), s.Background(bgField),
+				s.BorderWidth(1), s.BorderColor(fgBorder), s.Gap(2)).Children(func() {
+				field := ui.TextArea(a.draft).Lines(1, 8).Placeholder("Ask a follow up")
+				a.field = field
+				field.Style(s.FontSize(14.5), s.TextColor(fgText), s.Background(s.Transparent),
+					s.BorderWidth(0), s.Padding(4, 3), s.CaretColor(fgAccent))
+				field.OnTextKey(func(k ui.TextKey) bool {
+					if k.Key == ui.KeyEnter && k.Mods == 0 {
+						a.send()
+						return true
+					}
+					return false
+				})
+				field.Focus()
+				ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
+					a.ghostButton("Attach", paperclipIcon, a.attach, nil)
+					a.ghostButton("Web", globeIcon, func() { a.web.Update(func(v bool) bool { return !v }) }, func() bool { return a.web.Get() })
+					a.approvalMenu()
+					ui.Spacer()
+					a.modelMenu()
+					a.ghostButton("Voice", micIcon, nil, nil)
+					a.sendArea()
+				})
+			})
+			ui.Row().Style(s.Justify(s.Center)).Children(func() {
+				ui.Text("Enter to send · Shift+Enter for a new line").Style(s.FontSize(11), s.TextColor(fgFaint))
+			})
+		})
+	})
+}
+
+// ghostButton is a small button with an icon and a label, quiet until hovered.
+func (a *app) ghostButton(label string, ic *ui.SVG, fn func(), on func() bool) {
+	el := ui.ButtonBase().Label(label).Tooltip(label).
+		Style(s.Padding(4, 7), s.Gap(5), s.Radius(8), s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(bgFieldHover)))
+	if fn == nil {
+		el.Disabled(true)
+	} else {
+		el.OnClick(fn)
+	}
+	if on != nil {
+		el.Style(s.Background(func() s.Color {
+			if on() {
+				return bgFieldHover
+			}
+			return s.Transparent
+		}))
+	}
+	el.Children(func() {
+		ui.Icon(ic).Style(s.FontSize(14), s.TextColor(func() s.Color {
+			if on != nil && on() {
+				return fgAccent
+			}
+			return fgMuted
+		}))
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(func() s.Color {
+			if on != nil && on() {
+				return fgText
+			}
+			return fgMuted
+		}))
+	})
+}
+
+// sendArea is the send button, or the stop button while a run is in flight.
+func (a *app) sendArea() {
+	ui.Show(func() bool { return a.busy.Get() }, func() {
+		ui.ButtonBase().Label("Stop").Tooltip("Stop").OnClick(a.stop).
+			Style(s.Width(30), s.Height(30), s.Radius(15), s.Background(bgFieldHover), s.Cursor(s.CursorPointer)).
+			Children(func() { ui.Icon(stopIcon).Style(s.FontSize(14), s.TextColor(fgText)) })
+	}, func() {
+		ui.ButtonBase().Label("Send").Tooltip("Send").OnClick(a.send).
+			Disabled(func() bool { return strings.TrimSpace(a.draft.Get()) == "" }).
+			Style(s.Width(30), s.Height(30), s.Radius(15), s.Background(fgText),
+				s.Cursor(s.CursorPointer), s.Hover(s.Opacity(0.86))).
+			Children(func() { ui.Icon(arrowUpIcon).Style(s.FontSize(15), s.TextColor(bgWindow)) })
+	})
+}
+
+// settingsDialog is the sheet the endpoints and the theme are set in.
+func (a *app) settingsDialog() {
+	ui.Dialog(a.open, func(panel ui.Element) {
+		panel.Style(s.Width(440), s.Padding(20), s.Gap(14), s.Background(bgCard), s.Radius(18),
+			s.BorderWidth(1), s.BorderColor(fgLine))
+		ui.Text("Settings").Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(fgText))
+		a.textField("Base URL", a.fBase, "https://api.openai.com/v1", false)
+		a.textField("API key", a.fKey, "sk-…", true)
+		a.textField("Model", a.fModel, "gpt-4.1-mini", false)
+		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
+			ui.Button("Cancel").OnClick(func() { a.open.Set(false) })
+			ui.PrimaryButton("Save").OnClick(a.saveSettings)
+		})
+	})
+}
+
+// textField is a labeled input of the settings dialog.
+func (a *app) textField(label string, value *ui.Signal[string], placeholder string, password bool) {
+	ui.Column().Style(s.Gap(6)).Children(func() {
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(fgMuted))
+		input := ui.TextInput(value).Placeholder(placeholder)
+		if password {
+			input.Password(true)
+		}
+		input.Style(s.Height(32), s.Padding(4, 9), s.Radius(9), s.Background(bgField),
+			s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13), s.TextColor(fgText))
+	})
+}
+
+// openSettings fills the form with what the app uses, and shows it.
+func (a *app) openSettings() {
+	a.fBase.Set(a.cfg.BaseURL)
+	a.fKey.Set(a.cfg.APIKey)
+	a.fModel.Set(a.cfg.Model)
+	a.open.Set(true)
+}
+
+// saveSettings keeps what the dialog holds, and restarts the conversation
+// under it.
+func (a *app) saveSettings() {
+	a.cfg.BaseURL = strings.TrimSpace(a.fBase.Peek())
+	a.cfg.APIKey = strings.TrimSpace(a.fKey.Peek())
+	a.cfg.Model = strings.TrimSpace(a.fModel.Peek())
+	a.cfg.Deep = a.deep.Peek()
+	if a.cfg.BaseURL == "" {
+		a.cfg.BaseURL = "https://api.openai.com/v1"
+	}
+	if a.cfg.Model == "" {
+		a.cfg.Model = "gpt-4.1-mini"
+	}
+	a.model.reset(a.cfg)
+	a.modelName.Set(a.cfg.Model)
+	a.open.Set(false)
+	if err := a.cfg.save(); err != nil {
+		a.c.Toast("Could not save the settings: " + err.Error())
+		return
+	}
+	if a.cfg.APIKey == "" {
+		a.c.Toast("Saved. Demo mode: the replies are canned.")
+		return
+	}
+	a.c.Toast("Saved. yy now asks " + a.cfg.Model)
+}
+
+// attach reads a text file the user picks into the composer.
+func (a *app) attach() {
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Title: "Attach a text file",
+			Filters: []mygo.FileFilter{{
+				Name:       "Text",
+				Extensions: []string{"txt", "md", "json", "go", "py", "js", "ts", "csv", "log", "yaml", "yml", "toml", "html"},
+			}},
+		})
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		data, err := os.ReadFile(paths[0])
+		if err != nil {
+			a.post(func() { a.c.Toast("Could not read the file: " + err.Error()) })
+			return
+		}
+		const limit = 48 << 10
+		if len(data) > limit {
+			data = data[:limit]
+		}
+		ext := strings.TrimPrefix(filepath.Ext(paths[0]), ".")
+		snippet := fmt.Sprintf("\n\n```%s\n%s\n```", ext, strings.TrimRight(string(data), "\n"))
+		name := filepath.Base(paths[0])
+		a.post(func() {
+			a.draft.Set(a.draft.Peek() + snippet)
+			a.c.Toast("Attached " + name)
+		})
+	}()
+}
