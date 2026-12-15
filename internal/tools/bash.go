@@ -1,0 +1,281 @@
+// The shell tool: runs one command in the workspace folder with the user's
+// shell (PowerShell on Windows, bash elsewhere) and returns its combined
+// output with the exit code. Output is decoded as UTF-8 with a GB18030
+// fallback, capped in the middle, and a command that runs too long is stopped
+// together with its child processes.
+package tools
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
+)
+
+const (
+	// DefaultTimeout is how long a command may run when timeout_s is not set.
+	DefaultTimeout = 120 * time.Second
+	// DefaultOutputMaxChars is how much output the model sees before the
+	// middle is dropped.
+	DefaultOutputMaxChars = 20000
+	// MaxTimeout caps timeout_s so a typo cannot hold a turn forever.
+	MaxTimeout = 30 * time.Minute
+)
+
+// psUTF8Prefix makes PowerShell 7 and Windows PowerShell 5.1 write UTF-8 for
+// Write-Output, native commands and errors alike; without it the console
+// code page (GBK on a Chinese Windows) is used.
+const psUTF8Prefix = "$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+
+type shellKind int
+
+const (
+	shellPowerShell shellKind = iota
+	shellGitBash
+	shellPosix
+)
+
+// Shell is the interpreter a bash tool call runs in.
+type Shell struct {
+	// Name is the interpreter as shown to the user: pwsh, powershell.exe, bash.
+	Name string
+	// Path is the resolved executable.
+	Path string
+	kind shellKind
+}
+
+// FindShell picks the shell. prefer may be "", "auto", "pwsh", "powershell",
+// "bash" or "git-bash"; empty means pwsh, then Windows PowerShell, then bash.
+func FindShell(prefer string) (Shell, error) {
+	switch strings.ToLower(strings.TrimSpace(prefer)) {
+	case "pwsh":
+		return lookShell("pwsh")
+	case "powershell", "powershell.exe":
+		return lookShell("powershell.exe")
+	case "bash", "git-bash", "gitbash":
+		return lookShell("bash")
+	}
+	if runtime.GOOS == "windows" {
+		for _, name := range []string{"pwsh", "powershell.exe", "bash"} {
+			if s, err := lookShell(name); err == nil {
+				return s, nil
+			}
+		}
+		return Shell{}, errors.New("no shell found: install PowerShell 7 (pwsh), or use Windows PowerShell or Git Bash")
+	}
+	return lookShell("bash")
+}
+
+func lookShell(name string) (Shell, error) {
+	switch name {
+	case "pwsh":
+		path, err := exec.LookPath("pwsh")
+		if err != nil {
+			return Shell{}, fmt.Errorf("pwsh is not installed or not on PATH: %w", err)
+		}
+		return Shell{Name: "pwsh", Path: path, kind: shellPowerShell}, nil
+	case "powershell.exe":
+		path, err := exec.LookPath("powershell.exe")
+		if err != nil {
+			path, err = exec.LookPath("powershell")
+		}
+		if err != nil {
+			return Shell{}, fmt.Errorf("Windows PowerShell is not on PATH: %w", err)
+		}
+		return Shell{Name: "powershell.exe", Path: path, kind: shellPowerShell}, nil
+	case "bash":
+		path, err := exec.LookPath("bash")
+		if err != nil {
+			return Shell{}, fmt.Errorf("bash is not on PATH: %w", err)
+		}
+		kind := shellPosix
+		if runtime.GOOS == "windows" {
+			kind = shellGitBash
+		}
+		return Shell{Name: "bash", Path: path, kind: kind}, nil
+	}
+	return Shell{}, fmt.Errorf("unknown shell %q", name)
+}
+
+// args is the argument list that runs command in this shell.
+func (s Shell) args(command string) []string {
+	switch s.kind {
+	case shellPowerShell:
+		return []string{"-NoProfile", "-NonInteractive", "-Command", psUTF8Prefix + command}
+	case shellGitBash:
+		// No profile: Git Bash's /etc/profile prints an msystem warning that
+		// would otherwise land in every result's stderr.
+		return []string{"--noprofile", "--norc", "-c", command}
+	default:
+		return []string{"-lc", command}
+	}
+}
+
+// ShellRun is one shell call.
+type ShellRun struct {
+	// Command is the script or command line to run.
+	Command string
+	// Dir is the working folder; empty means the current one.
+	Dir string
+	// Timeout bounds the run; zero means DefaultTimeout.
+	Timeout time.Duration
+	// MaxChars bounds the returned text; zero means DefaultOutputMaxChars.
+	MaxChars int
+}
+
+// Run executes the command and returns the text the model sees: a status
+// line, the combined output, and stderr marked. A non-zero exit is a normal
+// result, not an error. A command that times out is stopped with its child
+// processes and reported as a timeout; the error is only for a shell that
+// could not be started.
+func (s Shell) Run(ctx context.Context, run ShellRun) (string, error) {
+	if strings.TrimSpace(run.Command) == "" {
+		return "", errors.New("the command is empty")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timeout := run.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	if timeout > MaxTimeout {
+		timeout = MaxTimeout
+	}
+	maxChars := run.MaxChars
+	if maxChars <= 0 {
+		maxChars = DefaultOutputMaxChars
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	cmd := exec.Command(s.Path, s.args(run.Command)...)
+	if run.Dir != "" {
+		cmd.Dir = run.Dir
+	}
+	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1")
+	prepareProcess(cmd)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	// A child that outlives the shell and holds its pipes must not hang Wait.
+	cmd.WaitDelay = 2 * time.Second
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("could not start %s: %v", s.Name, err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+
+	var waitErr error
+	timedOut := false
+	select {
+	case waitErr = <-done:
+	case <-runCtx.Done():
+		if ctx.Err() != nil {
+			// The user cancelled the turn: stop the command quietly.
+			killTree(cmd)
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+			}
+			return "", ctx.Err()
+		}
+		timedOut = true
+		killTree(cmd)
+		select {
+		case waitErr = <-done:
+		case <-time.After(5 * time.Second):
+			_ = cmd.Process.Kill()
+		}
+	}
+
+	code := 0
+	if waitErr != nil {
+		var exitErr *exec.ExitError
+		if errors.As(waitErr, &exitErr) {
+			code = exitErr.ExitCode()
+		} else if !timedOut {
+			return "", fmt.Errorf("could not run %s: %v", s.Name, waitErr)
+		}
+	}
+
+	outText := decodeOutput(stdout.Bytes())
+	errText := decodeOutput(stderr.Bytes())
+	var b strings.Builder
+	if timedOut {
+		fmt.Fprintf(&b, "[timeout] the command did not finish within %s and was stopped together with its child processes\n", timeout)
+	} else {
+		fmt.Fprintf(&b, "[exit %d]\n", code)
+	}
+	body := strings.TrimRight(outText, "\r\n")
+	if body != "" {
+		b.WriteString(body)
+	}
+	if e := strings.TrimRight(errText, "\r\n"); e != "" {
+		if b.Len() > 0 && !strings.HasSuffix(b.String(), "\n") {
+			b.WriteString("\n")
+		}
+		b.WriteString("[stderr] " + e)
+	}
+	if body == "" && strings.TrimSpace(errText) == "" && !timedOut {
+		b.WriteString("(no output)")
+	}
+	return TruncateMiddle(b.String(), maxChars), nil
+}
+
+// decodeOutput turns process output into text: UTF-8 when valid, otherwise
+// GB18030 for a command that ignored the UTF-8 setting.
+func decodeOutput(data []byte) string {
+	if len(data) == 0 {
+		return ""
+	}
+	if utf8.Valid(data) {
+		return string(data)
+	}
+	if out, err := simplifiedchinese.GB18030.NewDecoder().Bytes(data); err == nil {
+		return string(out)
+	}
+	return string(data)
+}
+
+// TruncateMiddle caps text at max runes by dropping the middle and marking
+// how much was left out, so the start and the end (where errors are) stay.
+func TruncateMiddle(text string, max int) string {
+	r := []rune(text)
+	if max <= 0 || len(r) <= max {
+		return text
+	}
+	head := max * 3 / 5
+	tail := max * 2 / 5
+	marker := func(omitted int) string {
+		return fmt.Sprintf("\n…[%d characters omitted]…\n", omitted)
+	}
+	if over := head + tail + utf8.RuneCountInString(marker(len(r)-head-tail)) - max; over > 0 {
+		if tail >= over {
+			tail -= over
+		} else {
+			head -= over - tail
+			tail = 0
+			if head < 0 {
+				head = 0
+			}
+		}
+	}
+	omitted := len(r) - head - tail
+	if omitted <= 0 {
+		return string(r[:max])
+	}
+	cut := string(r[len(r)-tail:])
+	if tail == 0 {
+		cut = ""
+	}
+	return string(r[:head]) + marker(omitted) + cut
+}

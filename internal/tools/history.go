@@ -1,0 +1,190 @@
+package tools
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Entry is one saved copy of a file, taken before a tool overwrote it.
+type Entry struct {
+	ID      string    `json:"id"`
+	Path    string    `json:"path"`
+	Session string    `json:"session,omitempty"`
+	At      time.Time `json:"at"`
+	Existed bool      `json:"existed"`
+	Size    int64     `json:"size"`
+	Note    string    `json:"note,omitempty"`
+}
+
+// History keeps a copy of a file before a tool overwrites it, one folder per
+// save: <dir>/<id>/meta.json, plus content.bak when the file existed.
+type History struct {
+	Dir string
+}
+
+// NewHistory keeps backups under dir.
+func NewHistory(dir string) *History { return &History{Dir: dir} }
+
+// DefaultHistoryDir is where yy keeps its file backups:
+// <user config dir>/yy/file-history.
+func DefaultHistoryDir() string {
+	dir, err := os.UserConfigDir()
+	if err != nil || dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "yy", "file-history")
+}
+
+// Capture saves a copy of path before it is overwritten. A file that does not
+// exist yet is recorded too (existed=false), so restoring it removes the file.
+func (h *History) Capture(path, session, note string) (Entry, error) {
+	if h == nil || h.Dir == "" {
+		return Entry{}, errors.New("no file history folder")
+	}
+	path = filepath.Clean(path)
+	data, err := os.ReadFile(path)
+	existed := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Entry{}, err
+	}
+	now := time.Now()
+	id := now.Format("20060102-150405.000") + "-" + randomSuffix(4)
+	dir := filepath.Join(h.Dir, id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return Entry{}, err
+	}
+	e := Entry{ID: id, Path: path, Session: session, At: now, Existed: existed, Size: int64(len(data)), Note: note}
+	// Content first, meta last: an entry with meta.json is a complete one.
+	if existed {
+		if err := os.WriteFile(filepath.Join(dir, "content.bak"), data, 0o600); err != nil {
+			return Entry{}, err
+		}
+	}
+	meta, err := json.MarshalIndent(e, "", "  ")
+	if err != nil {
+		return Entry{}, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "meta.json"), meta, 0o600); err != nil {
+		return Entry{}, err
+	}
+	return e, nil
+}
+
+// List returns the saved copies, newest first. An empty path lists every
+// file; otherwise only the entries of that file.
+func (h *History) List(path string) []Entry {
+	if h == nil || h.Dir == "" {
+		return nil
+	}
+	dirs, err := os.ReadDir(h.Dir)
+	if err != nil {
+		return nil
+	}
+	var out []Entry
+	for _, de := range dirs {
+		if !de.IsDir() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(h.Dir, de.Name(), "meta.json"))
+		if err != nil {
+			continue
+		}
+		var e Entry
+		if json.Unmarshal(data, &e) != nil || e.ID == "" {
+			continue
+		}
+		if path != "" && !samePath(e.Path, path) {
+			continue
+		}
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].At.Equal(out[j].At) {
+			return out[i].At.After(out[j].At)
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out
+}
+
+// Latest returns the newest saved copy of path.
+func (h *History) Latest(path string) (Entry, bool) {
+	list := h.List(path)
+	if len(list) == 0 {
+		return Entry{}, false
+	}
+	return list[0], true
+}
+
+// Restore puts a saved copy back. The file as it is now is captured first, so
+// a restore can itself be taken back. A copy of a file that did not exist
+// removes the file.
+func (h *History) Restore(id string) error {
+	if h == nil || h.Dir == "" {
+		return errors.New("no file history folder")
+	}
+	if id == "" || strings.ContainsAny(id, `/\`) {
+		return fmt.Errorf("bad saved-copy id %q", id)
+	}
+	dir := filepath.Join(h.Dir, id)
+	data, err := os.ReadFile(filepath.Join(dir, "meta.json"))
+	if err != nil {
+		return fmt.Errorf("saved copy %s not found: %w", id, err)
+	}
+	var e Entry
+	if err := json.Unmarshal(data, &e); err != nil {
+		return fmt.Errorf("saved copy %s has a broken meta.json: %w", id, err)
+	}
+	var saved []byte
+	if e.Existed {
+		saved, err = os.ReadFile(filepath.Join(dir, "content.bak"))
+		if err != nil {
+			return fmt.Errorf("saved copy %s has no content: %w", id, err)
+		}
+	}
+	if _, err := h.Capture(e.Path, e.Session, "before restore"); err != nil {
+		return err
+	}
+	if !e.Existed {
+		if err := os.Remove(e.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	return os.WriteFile(e.Path, saved, 0o644)
+}
+
+// RestoreLatest puts back the newest saved copy of path.
+func (h *History) RestoreLatest(path string) (Entry, error) {
+	e, ok := h.Latest(path)
+	if !ok {
+		return Entry{}, fmt.Errorf("no saved copy of %s", path)
+	}
+	return e, h.Restore(e.ID)
+}
+
+func samePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func randomSuffix(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "0000"
+	}
+	return hex.EncodeToString(b)
+}

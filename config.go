@@ -28,7 +28,19 @@ type config struct {
 	// Projects are the folders yy keeps chats under, in the order of the
 	// list.
 	Projects []projectConfig `json:"projects"`
+	// Tools switches optional tools on or off.
+	Tools toolConfig `json:"tools"`
 }
+
+// toolConfig is which optional tools the model is given.
+type toolConfig struct {
+	// Web gives the model fetch_url; unset means on, so only false turns it
+	// off.
+	Web *bool `json:"web,omitempty"`
+}
+
+// web reports whether fetch_url is on.
+func (t toolConfig) web() bool { return t.Web == nil || *t.Web }
 
 // projectConfig is a project as the config keeps it: a name, and the folder
 // it stands for.
@@ -70,7 +82,10 @@ func loadConfig() config {
 	if errors.Is(err, fs.ErrNotExist) || err != nil {
 		return cfg
 	}
-	var stored config
+	var stored struct {
+		config
+		Tools *toolConfig `json:"tools"`
+	}
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return cfg
 	}
@@ -95,6 +110,9 @@ func loadConfig() config {
 		cfg.Approval = m.String()
 	}
 	cfg.Projects = stored.Projects
+	if stored.Tools != nil {
+		cfg.Tools = *stored.Tools
+	}
 	return cfg
 }
 

@@ -265,6 +265,8 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
 
 ### Phase 2 — 工具集（2–3 天）
 
+**状态：已完成（2026-12-16）**。`internal/sandbox`（`off`/`workspace_write`/`danger_full_access`，`CheckWrite`/`CheckRead` 拦 `..` 穿越与越界绝对路径）、`internal/tools`（`Workspace.Read/Write/Edit`、`ApplyTextEdit`、`History` 留底与还原、`Shell` 探测与 `Run`、`TruncateMiddle`、`decodeText` UTF-8/BOM/GB18030）落地；yy 的 `tools()` 注册 `read_file`/`write_file`/`edit_file`/`bash`/`calculate` 与可选的 `fetch_url`（`tools.web` 默认开，`false` 时连同指令一并去掉），写/执行/网络工具用 `ApprovalRequiredFunc` 包装；工具错误在 handler 内转成正常结果文本（`Error: …`），保留给模型的明确原因；`Workspace` 根取会话项目目录（无项目用主目录），沙箱随 `a.mode()`（`unsafe` → `off`）；`bash` 默认 `pwsh -NoProfile -NonInteractive -Command`（无则 `powershell.exe`，Git Bash 用 `--noprofile --norc -c`），PowerShell 前缀强制 UTF-8 输出，超时用 `taskkill /T` 杀进程树，输出中段截断 20000 字符。测试：`internal/sandbox` 解析/穿越表驱动；`internal/tools` 中 `edit_file` 15 条（唯一/多处报行号/`replace_all`/CRLF/BOM/无结尾换行/GB18030/8MB 上限/不存在/空 old_text/同文/留底还原）、`write_file` 与穿越不落盘、`read_file` 白名单/截断续读/tail/越界与不存在分开报错、`History` 留底/还原/还原前再留底/恢复「不存在」删除文件、`bash` 中文 UTF-8/非零退出/`[stderr]`/工作目录/引号多行/超时被杀/中段截断/空命令；主包 `tools_schema_test.go` 锁定描述 ≤2 行与总 schema 2082 字符（`read_file 416`、`write_file 342`、`edit_file 555`、`bash 384`、`calculate 210`、`fetch_url 175`），`tools_flow_test.go` 用假 SSE 端到端验证项目目录解析、越界写入被拒、`bash` 中文输出与工具错误文案到达模型。
+
 **目标**
 - `read_file(path, offset?, tail?)`：扩展名白名单、规范化、8000 字符上限、越界与不存在分开报错；
 - `write_file(path, content)`：先 `SandboxGuard.CheckWrite`，写入前留底（FileHistory），分类目录不存在则创建；

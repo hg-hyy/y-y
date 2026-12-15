@@ -6,6 +6,7 @@ require (
 	github.com/egoist/mygo v0.0.0
 	github.com/microsoft/agent-framework-go v0.0.0-00010101000000-000000000000
 	github.com/openai/openai-go/v3 v3.111.0
+	golang.org/x/text v0.44.0
 )
 
 require (
@@ -23,7 +24,6 @@ require (
 	golang.org/x/image v0.46.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
 )
 
 replace github.com/egoist/mygo => C:/Users/Administrator/Desktop/mygo

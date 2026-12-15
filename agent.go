@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
@@ -17,6 +19,8 @@ import (
 	"github.com/openai/openai-go/v3/option"
 
 	"yy/internal/approval"
+	"yy/internal/sandbox"
+	"yy/internal/tools"
 )
 
 // model is the agent yy talks to: one agent, and a session per chat, so that
@@ -42,7 +46,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 	)
 	m.agent = openaiprovider.NewChatCompletionsAgent(client, openaiprovider.AgentConfig{
 		Model:        m.cfg.Model,
-		Instructions: instructions(),
+		Instructions: a.instructions(),
 		Config: agent.Config{
 			Name:        "yy",
 			Description: "a desktop research assistant",
@@ -112,12 +116,17 @@ func (m *model) forgetSession(conv int) {
 }
 
 // instructions is what the agent is told to be.
-func instructions() string {
+func (a *app) instructions() string {
+	web := ""
+	if a.cfg.Tools.web() {
+		web = ", and `fetch_url` reads an http(s) page"
+	}
 	return strings.Join([]string{
 		"You are yy, a desktop research assistant running on the user's own computer.",
 		"Answer in Markdown, briefly and concretely: short paragraphs, lists and tables rather than long prose.",
 		"Say when you do not know something instead of inventing it, and name the tool you would need.",
-		"You have two tools: `calculate`, which evaluates an arithmetic expression, and `fetch_url`, which reads a web page or a text file given an http(s) address.",
+		"Your tools: `read_file`, `write_file` and `edit_file` work on text files in the workspace folder, `bash` runs shell commands there, `calculate` evaluates arithmetic" + web + ".",
+		"File paths are relative to the workspace folder. Read a file before editing it, and copy old_text exactly.",
 		"Use a tool when the answer depends on what it returns, and not otherwise.",
 	}, "\n")
 }
@@ -141,7 +150,31 @@ func (a *app) extraInstructions() string {
 // The tools themselves do no policy checks; the guard and the approval flow
 // stand in front of them.
 func (a *app) tools() []tool.Tool {
-	return []tool.Tool{
+	list := []tool.Tool{
+		functool.MustNew(functool.Config{
+			Name:        "read_file",
+			Description: "Read a text file in the workspace folder, up to 8000 characters; use offset or tail for more.",
+		}, func(ctx context.Context, in tools.ReadInput) (string, error) {
+			return toolText(a.workspace(ctx).Read(in.Path, in.Offset, in.Tail))
+		}),
+		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+			Name:        "write_file",
+			Description: "Create or overwrite a text file in the workspace folder with the full content given.",
+		}, func(ctx context.Context, in tools.WriteInput) (string, error) {
+			return toolText(a.workspace(ctx).Write(in.Path, in.Content))
+		})),
+		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+			Name:        "edit_file",
+			Description: "Replace exact old_text with new_text in an existing file in the workspace folder; the old content is backed up first.",
+		}, func(ctx context.Context, in tools.EditInput) (string, error) {
+			return toolText(a.workspace(ctx).Edit(in.Path, in.OldText, in.NewText, in.ReplaceAll))
+		})),
+		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+			Name:        "bash",
+			Description: "Run a shell command in the workspace folder and return its output and exit code.",
+		}, func(ctx context.Context, in tools.BashInput) (string, error) {
+			return a.runBash(ctx, in)
+		})),
 		functool.MustNew(functool.Config{
 			Name:        "calculate",
 			Description: "Evaluate an arithmetic expression with +, -, *, /, % and parentheses, and return the number.",
@@ -149,18 +182,70 @@ func (a *app) tools() []tool.Tool {
 		}, func(ctx context.Context, expression string) (string, error) {
 			v, err := eval(expression)
 			if err != nil {
-				return "", err
+				return toolText("", err)
 			}
 			return fmt.Sprintf("%s = %s", strings.TrimSpace(expression), formatNumber(v)), nil
 		}),
-		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+	}
+	if a.cfg.Tools.web() {
+		list = append(list, tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "fetch_url",
 			Description: "Read the text of a web page or a text file at an http or https address.",
 			ArgName:     "url",
 		}, func(ctx context.Context, url string) (string, error) {
-			return fetchText(ctx, url)
-		})),
+			return toolText(fetchText(ctx, url))
+		})))
 	}
+	return list
+}
+
+// toolText turns a tool's error into an ordinary result: the framework would
+// otherwise hand the model "Error: Function failed." and hide the reason the
+// tool wrote for it.
+func toolText(out string, err error) (string, error) {
+	if err != nil {
+		return "Error: " + err.Error(), nil
+	}
+	return out, nil
+}
+
+// workspace is the folder the turn's file and shell tools work in: the chat's
+// project folder, or the home folder for a chat without one. The sandbox
+// follows the approval mode, so unsafe mode lifts it.
+func (a *app) workspace(ctx context.Context) tools.Workspace {
+	root := homeDir()
+	if t := turnFrom(ctx); t != nil {
+		if c := a.conversationOf(t); c != nil {
+			if p := a.projectByID(c.proj); p != nil && p.path != "" {
+				root = p.path
+			}
+		}
+	}
+	if root == "" {
+		if wd, err := os.Getwd(); err == nil {
+			root = wd
+		}
+	}
+	mode := sandbox.WorkspaceWrite
+	if a.mode() == approval.Unsafe {
+		mode = sandbox.Off
+	}
+	return tools.Workspace{Root: root, Sandbox: mode, History: tools.NewHistory(tools.DefaultHistoryDir())}
+}
+
+// runBash runs one shell command in the workspace folder.
+func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
+	ws := a.workspace(ctx)
+	sh, err := tools.FindShell("")
+	if err != nil {
+		return toolText("", err)
+	}
+	timeout := tools.DefaultTimeout
+	if in.TimeoutS > 0 {
+		timeout = time.Duration(in.TimeoutS) * time.Second
+	}
+	out, err := sh.Run(ctx, tools.ShellRun{Command: in.Command, Dir: ws.Root, Timeout: timeout})
+	return toolText(out, err)
 }
 
 // turnKey carries the turn through the context, so a function middleware
