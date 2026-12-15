@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+
+	"yy/internal/approval"
 )
 
 // step is one line of what the agent did: a tool call, or a longer thought.
@@ -67,13 +69,17 @@ func (a *app) newTurn(mine bool) *turn {
 	return t
 }
 
-// send sends what the composer holds, and starts the agent on it.
+// send sends what the composer holds, and starts the agent on it. A line that
+// starts with "/" is a command for yy itself and never reaches the model.
 func (a *app) send() {
 	text := strings.TrimSpace(a.draft.Peek())
 	if text == "" || a.busy.Peek() {
 		return
 	}
 	a.draft.Set("")
+	if a.command(text) {
+		return
+	}
 	nameConversation(a.cur, text)
 	mine := a.newTurn(true)
 	mine.text.Set(text)
@@ -98,6 +104,54 @@ func (a *app) send() {
 		}
 		a.done(reply)
 	}()
+}
+
+// command runs a slash command of yy's own. It reports whether it handled the
+// line; a line it does not know is sent to the model as ordinary text.
+func (a *app) command(text string) bool {
+	fields := strings.Fields(text)
+	if len(fields) == 0 || !strings.HasPrefix(fields[0], "/") {
+		return false
+	}
+	switch strings.ToLower(fields[0]) {
+	case "/unsafe":
+		on := !a.unsafeOn()
+		if len(fields) > 1 {
+			switch strings.ToLower(fields[1]) {
+			case "on":
+				on = true
+			case "off":
+				on = false
+			default:
+				a.notice(text, "Usage: /unsafe [on|off] — switches the session-only unsafe mode.")
+				return true
+			}
+		}
+		a.setUnsafe(on)
+		if on {
+			a.notice(text, "Unsafe mode is on for this session: tools run without asking and red lines are still refused. It is not saved and ends when yy closes.")
+		} else {
+			a.notice(text, "Unsafe mode is off: back to "+a.mode().Title()+".")
+		}
+		return true
+	}
+	return false
+}
+
+// unsafeOn reports whether the session-only unsafe mode is on.
+func (a *app) unsafeOn() bool {
+	return a.mode() == approval.Unsafe
+}
+
+// notice adds a local exchange to the chat: what the user typed and yy's
+// answer, without asking the model.
+func (a *app) notice(cmd, reply string) {
+	mine := a.newTurn(true)
+	mine.text.Set(cmd)
+	t := a.newTurn(false)
+	t.text.Set(reply)
+	t.done.Set(true)
+	a.pinToEndFor(t)
 }
 
 // stop cancels the run in flight.
@@ -193,8 +247,16 @@ func (a *app) tick() {
 	a.c.After(250*time.Millisecond, a.tick)
 }
 
-// addStep adds a step to the turn, running.
+// addStep adds a step to the turn, running. A call that already has a step
+// keeps it: the same call can be reported by both the stream and the guard.
 func (a *app) addStep(t *turn, callID, lead, strong, tail string) {
+	if callID != "" {
+		for _, st := range t.steps.Peek() {
+			if st.callID == callID {
+				return
+			}
+		}
+	}
 	a.ids++
 	st := &step{
 		id:      a.ids,

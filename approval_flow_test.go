@@ -1,0 +1,419 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"yy/internal/approval"
+)
+
+// modelCall is a tool call the fake model streams.
+type modelCall struct {
+	id   string
+	name string
+	args string
+}
+
+// modelTurn is one scripted model answer: text, or one tool call.
+type modelTurn struct {
+	text string
+	call *modelCall
+}
+
+// fakeModel is a chat-completions stream that answers from a script and keeps
+// every request body it received.
+type fakeModel struct {
+	mu     sync.Mutex
+	turns  []modelTurn
+	bodies []map[string]any
+	idx    int
+}
+
+func newFakeModel(t *testing.T, turns ...modelTurn) (*fakeModel, string) {
+	t.Helper()
+	fm := &fakeModel{turns: turns}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req map[string]any
+		_ = json.Unmarshal(body, &req)
+		fm.mu.Lock()
+		fm.bodies = append(fm.bodies, req)
+		i := fm.idx
+		fm.idx++
+		turn := modelTurn{text: "done"}
+		if i < len(fm.turns) {
+			turn = fm.turns[i]
+		}
+		fm.mu.Unlock()
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		fl, _ := w.(http.Flusher)
+		write := func(format string, args ...any) {
+			fmt.Fprintf(w, format, args...)
+			if fl != nil {
+				fl.Flush()
+			}
+		}
+		if turn.call != nil {
+			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":null}]}`+"\n\n",
+				turn.call.id, turn.call.name, turn.call.args)
+			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n")
+		} else {
+			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{"content":%q},"finish_reason":null}]}`+"\n\n", turn.text)
+			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n")
+		}
+		write("data: [DONE]\n\n")
+	}))
+	t.Cleanup(srv.Close)
+	return fm, srv.URL + "/v1"
+}
+
+// requests is how many model calls the fake received.
+func (fm *fakeModel) requests() int {
+	fm.mu.Lock()
+	defer fm.mu.Unlock()
+	return len(fm.bodies)
+}
+
+// lastToolResults returns the role=tool message contents of the last request.
+func (fm *fakeModel) lastToolResults() []string {
+	fm.mu.Lock()
+	defer fm.mu.Unlock()
+	if len(fm.bodies) == 0 {
+		return nil
+	}
+	return toolResultsOf(fm.bodies[len(fm.bodies)-1])
+}
+
+// toolResultsOf pulls the role=tool contents out of a chat-completions body.
+func toolResultsOf(body map[string]any) []string {
+	var out []string
+	msgs, _ := body["messages"].([]any)
+	for _, m := range msgs {
+		msg, _ := m.(map[string]any)
+		if role, _ := msg["role"].(string); role != "tool" {
+			continue
+		}
+		switch c := msg["content"].(type) {
+		case string:
+			out = append(out, c)
+		case []any:
+			var parts []string
+			for _, p := range c {
+				if pm, ok := p.(map[string]any); ok {
+					if text, ok := pm["text"].(string); ok {
+						parts = append(parts, text)
+					}
+				}
+			}
+			out = append(out, strings.Join(parts, ""))
+		}
+	}
+	return out
+}
+
+// waitTurnDone frames the window until the reply turn of the last exchange is
+// done, or fails the test.
+func waitTurnDone(t *testing.T, tt *ui.Tester, a *app, wantTurns int) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		turns := a.turns.Peek()
+		if len(turns) >= wantTurns && turns[wantTurns-1].done.Peek() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the reply turn did not finish: %d turns, %q", len(a.turns.Peek()), tt.Texts())
+}
+
+// waitDialog frames the window until the approval dialog is open.
+func waitDialog(t *testing.T, tt *ui.Tester, a *app) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if a.askOpen.Peek() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the approval dialog did not open: %q", tt.Texts())
+}
+
+// TestApprovalDialogEndToEnd runs a tool call through the real agent, the
+// approval middleware and the window: the dialog opens, the user answers, and
+// the answer reaches the model as the tool result.
+func TestApprovalDialogEndToEnd(t *testing.T) {
+	cases := []struct {
+		name      string
+		button    string
+		wantHits  int32
+		wantParts []string
+	}{
+		{"deny", "Deny", 0, []string{"must not be retried", approval.ReasonDenied}},
+		{"allow", "Allow", 1, []string{"hello page"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var hits atomic.Int32
+			page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				w.Header().Set("Content-Type", "text/plain")
+				_, _ = io.WriteString(w, "hello page")
+			}))
+			defer page.Close()
+			args, _ := json.Marshal(map[string]string{"url": page.URL})
+			fm, baseURL := newFakeModel(t,
+				modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: string(args)}},
+				modelTurn{text: "all done"},
+			)
+			a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+			tt := ui.NewTester(a.view, 1120, 760)
+			defer tt.Close()
+			tt.Frame()
+
+			tt.Type("read the page")
+			if err := tt.Click("Send"); err != nil {
+				t.Fatal(err)
+			}
+			waitDialog(t, tt, a)
+			if !tt.HasText("Allow this tool call?") {
+				t.Fatalf("no dialog text: %q", tt.Texts())
+			}
+			if !tt.HasText("fetch_url 127.0.0.1") {
+				t.Fatalf("the dialog does not name the call: %q", tt.Texts())
+			}
+			if !tt.HasText("Reads the page or file at that address through the network.") {
+				t.Fatalf("the dialog does not describe the call: %q", tt.Texts())
+			}
+			if err := tt.Click(tc.button); err != nil {
+				t.Fatalf("click %s: %v", tc.button, err)
+			}
+			waitTurnDone(t, tt, a, 2)
+
+			if got := hits.Load(); got != tc.wantHits {
+				t.Fatalf("the page was fetched %d times, want %d", got, tc.wantHits)
+			}
+			if fm.requests() < 2 {
+				t.Fatalf("the model was called %d times, want a follow-up with the tool result", fm.requests())
+			}
+			joined := strings.Join(fm.lastToolResults(), "\n")
+			for _, want := range tc.wantParts {
+				if !strings.Contains(joined, want) {
+					t.Fatalf("tool result %q does not contain %q", joined, want)
+				}
+			}
+			turns := a.turns.Peek()
+			if reply := turns[len(turns)-1]; !strings.Contains(reply.text.Peek(), "all done") {
+				t.Fatalf("reply %q, want the final answer", reply.text.Peek())
+			}
+		})
+	}
+}
+
+// TestApprovalDialogCancelAndExpire checks that dismissing the dialog and
+// letting it expire reach the model with wordings of their own.
+func TestApprovalDialogCancelAndExpire(t *testing.T) {
+	old := approvalTimeout
+	approvalTimeout = 80 * time.Millisecond
+	t.Cleanup(func() { approvalTimeout = old })
+
+	t.Run("expire", func(t *testing.T) {
+		fm, baseURL := newFakeModel(t,
+			modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
+			modelTurn{text: "all done"},
+		)
+		a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+		tt := ui.NewTester(a.view, 1120, 760)
+		defer tt.Close()
+		tt.Frame()
+		tt.Type("read it")
+		if err := tt.Click("Send"); err != nil {
+			t.Fatal(err)
+		}
+		waitTurnDone(t, tt, a, 2)
+		joined := strings.Join(fm.lastToolResults(), "\n")
+		if !strings.Contains(joined, approval.ReasonExpire) || !strings.Contains(joined, "must not be retried") {
+			t.Fatalf("tool result %q does not carry the expired wording", joined)
+		}
+		if a.askOpen.Peek() {
+			t.Fatal("the expired dialog is still open")
+		}
+	})
+
+	t.Run("dismissed", func(t *testing.T) {
+		fm, baseURL := newFakeModel(t,
+			modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
+			modelTurn{text: "all done"},
+		)
+		a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+		tt := ui.NewTester(a.view, 1120, 760)
+		defer tt.Close()
+		tt.Frame()
+		tt.Type("read it")
+		if err := tt.Click("Send"); err != nil {
+			t.Fatal(err)
+		}
+		waitDialog(t, tt, a)
+		// Closing the dialog without clicking Deny is a dismissal, not a denial.
+		a.askOpen.Set(false)
+		waitTurnDone(t, tt, a, 2)
+		joined := strings.Join(fm.lastToolResults(), "\n")
+		if !strings.Contains(joined, approval.ReasonCancel) || !strings.Contains(joined, "must not be retried") {
+			t.Fatalf("tool result %q does not carry the dismissed wording", joined)
+		}
+		if strings.Contains(joined, approval.ReasonDenied) {
+			t.Fatalf("tool result %q reads as a denial", joined)
+		}
+	})
+}
+
+// TestUnsafeCommandSessionOnly checks /unsafe: it switches the mode for this
+// session, never reaches the model, never writes the config, and /unsafe off
+// restores the saved mode.
+func TestUnsafeCommandSessionOnly(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	cfgPath, err := configPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fm, baseURL := newFakeModel(t, modelTurn{text: "should not be called"})
+	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	run := func(line string) {
+		t.Helper()
+		// Clicking Send moves the focus to the button; give it back to the
+		// composer before typing the next line.
+		if err := tt.Focus("Ask a follow up"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type(line)
+		if err := tt.Click("Send"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+
+	run("/unsafe on")
+	if a.mode() != approval.Unsafe {
+		t.Fatalf("mode = %v, want unsafe", a.mode())
+	}
+	if !tt.HasText("Unsafe mode is on") {
+		t.Fatalf("no notice in the chat: %q", tt.Texts())
+	}
+	if a.cfg.Approval != "network" {
+		t.Fatalf("config approval = %q, want network", a.cfg.Approval)
+	}
+	if _, err := os.Stat(cfgPath); !os.IsNotExist(err) {
+		t.Fatalf("config.json was written by /unsafe: %v", err)
+	}
+	if n := fm.requests(); n != 0 {
+		t.Fatalf("the command reached the model %d times", n)
+	}
+
+	run("/unsafe off")
+	if a.mode() != approval.Network {
+		t.Fatalf("mode after off = %v, want network", a.mode())
+	}
+	if !tt.HasText("Unsafe mode is off") {
+		t.Fatalf("no notice for off: %q", tt.Texts())
+	}
+	if _, err := os.Stat(cfgPath); !os.IsNotExist(err) {
+		t.Fatalf("config.json was written by /unsafe off: %v", err)
+	}
+
+	// Without an argument the command toggles.
+	run("/unsafe")
+	if a.mode() != approval.Unsafe {
+		t.Fatalf("bare /unsafe left mode %v, want unsafe", a.mode())
+	}
+	run("/unsafe")
+	if a.mode() != approval.Network {
+		t.Fatalf("second bare /unsafe left mode %v, want network", a.mode())
+	}
+
+	// A bad argument is answered locally and changes nothing.
+	run("/unsafe maybe")
+	if a.mode() != approval.Network {
+		t.Fatalf("bad argument changed mode to %v", a.mode())
+	}
+	if !tt.HasText("Usage: /unsafe") {
+		t.Fatalf("no usage notice: %q", tt.Texts())
+	}
+	if n := fm.requests(); n != 0 {
+		t.Fatalf("commands reached the model %d times", n)
+	}
+}
+
+// TestUnsafeRebuildsAgentKeepsSession checks that switching unsafe rebuilds the
+// agent but keeps the chat's memory.
+func TestUnsafeRebuildsAgentKeepsSession(t *testing.T) {
+	a := newApp(config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	ag := a.model.prepare(a)
+	sess, err := a.model.session(t.Context(), ag, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.setUnsafe(true)
+	if a.mode() != approval.Unsafe {
+		t.Fatalf("mode = %v, want unsafe", a.mode())
+	}
+	ag2 := a.model.prepare(a)
+	if ag2 == ag {
+		t.Fatal("the agent was not rebuilt when unsafe turned on")
+	}
+	sess2, err := a.model.session(t.Context(), ag2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess2 != sess {
+		t.Fatal("the chat's session was dropped by the mode switch")
+	}
+	a.setUnsafe(false)
+	if a.mode() != approval.Auto {
+		t.Fatalf("mode after unsafe off = %v, want auto", a.mode())
+	}
+	if ag3 := a.model.prepare(a); ag3 == ag2 {
+		t.Fatal("the agent was not rebuilt when unsafe turned off")
+	}
+}
+
+// TestUnsafeConfigIsNotKept checks that a config naming unsafe starts in auto.
+func TestUnsafeConfigIsNotKept(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	cfgPath, err := configPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"approval":"unsafe"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadConfig().Approval; got != "auto" {
+		t.Fatalf("loaded approval %q, want auto", got)
+	}
+	a := newApp(loadConfig())
+	if a.mode() != approval.Auto {
+		t.Fatalf("mode = %v, want auto", a.mode())
+	}
+}

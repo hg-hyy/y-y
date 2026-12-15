@@ -13,6 +13,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+
+	"yy/internal/approval"
 )
 
 // app is the window's state: the conversation, the composer, and what the
@@ -46,9 +48,9 @@ type app struct {
 	projectList *ui.ListElement[*project, int]
 
 	// The dialogs that name a project and a chat.
-	renameOpen    *ui.Signal[bool]
-	renameText    *ui.Signal[string]
-	renameFor     *project
+	renameOpen     *ui.Signal[bool]
+	renameText     *ui.Signal[string]
+	renameFor      *project
 	convRenameOpen *ui.Signal[bool]
 	convRenameText *ui.Signal[string]
 	convRenameFor  *conversation
@@ -61,17 +63,20 @@ type app struct {
 	editID   *ui.Signal[int]
 	editText *ui.Signal[string]
 	busy     *ui.Signal[bool]
-	deep  *ui.Signal[bool]
-	web   *ui.Signal[bool]
-	now   *ui.Signal[time.Time]
+	deep     *ui.Signal[bool]
+	web      *ui.Signal[bool]
+	now      *ui.Signal[time.Time]
 
-	// The selectors of the composer, and the approval dialog.
+	// The selectors of the composer, and the approval dialog. approval holds
+	// the effective mode; baseMode is the one the config file holds, which
+	// comes back when the session-only unsafe mode ends.
 	modelName *ui.Signal[string]
 	approval  *ui.Signal[int]
+	baseMode  approval.Mode
 	askOpen   *ui.Signal[bool]
 	askName   *ui.Signal[string]
 	askDetail *ui.Signal[string]
-	askReply  chan bool
+	askReply  chan approval.Answer
 
 	// The panel of questions at the thread's right edge.
 	navOpen *ui.Signal[bool]
@@ -127,54 +132,60 @@ type app struct {
 }
 
 func newApp(cfg config) *app {
+	baseMode := approval.ParseMode(cfg.Approval)
+	if baseMode == approval.Unsafe {
+		// Unsafe is a session switch only: a config naming it starts in Auto.
+		baseMode = approval.Auto
+	}
 	a := &app{
-		cfg:        cfg,
-		model:      model{cfg: cfg},
-		convs:      ui.NewSignalFunc[[]*conversation](nil, nil),
-		active:     ui.NewSignal(0),
-		sidebar:    ui.NewSignal(true),
-		sidebarW:   ui.NewSignal[float32](252),
-		projects:   ui.NewSignalFunc[[]*project](nil, nil),
-		projID:     ui.NewSignal(0),
-		chats:        ui.NewSignalFunc[[]*conversation](nil, nil),
-		recentOpen:   ui.NewSignal(true),
-		projectsOpen: ui.NewSignal(true),
-		chatsOpen:    ui.NewSignal(true),
-		renameOpen:    ui.NewSignal(false),
-		renameText:    ui.NewSignal(""),
+		cfg:            cfg,
+		model:          model{cfg: cfg},
+		convs:          ui.NewSignalFunc[[]*conversation](nil, nil),
+		active:         ui.NewSignal(0),
+		sidebar:        ui.NewSignal(true),
+		sidebarW:       ui.NewSignal[float32](252),
+		projects:       ui.NewSignalFunc[[]*project](nil, nil),
+		projID:         ui.NewSignal(0),
+		chats:          ui.NewSignalFunc[[]*conversation](nil, nil),
+		recentOpen:     ui.NewSignal(true),
+		projectsOpen:   ui.NewSignal(true),
+		chatsOpen:      ui.NewSignal(true),
+		renameOpen:     ui.NewSignal(false),
+		renameText:     ui.NewSignal(""),
 		convRenameOpen: ui.NewSignal(false),
 		convRenameText: ui.NewSignal(""),
-		turns:      ui.NewSignalFunc[[]*turn](nil, nil),
-		draft:      ui.NewSignal(""),
-		editID:     ui.NewSignal(0),
-		editText:   ui.NewSignal(""),
-		busy:       ui.NewSignal(false),
-		deep:       ui.NewSignal(cfg.Deep),
-		web:        ui.NewSignal(false),
-		now:        ui.NewSignal(time.Now()),
-		modelName:  ui.NewSignal(cfg.Model),
-		approval:   ui.NewSignal(int(approvalModeOf(cfg.Approval))),
-		askOpen:    ui.NewSignal(false),
-		askName:    ui.NewSignal(""),
-		askDetail:  ui.NewSignal(""),
-		navOpen:    ui.NewSignal(false),
-		panel:      ui.NewSignal(false),
-		panelW:     ui.NewSignal[float32](400),
-		panelTab:   ui.NewSignal(tabWeb),
-		webAddr:    ui.NewSignal(""),
-		webOn:      ui.NewSignal(false),
-		webNote:    ui.NewSignal(""),
-		dirPath:    ui.NewSignal(""),
-		entries:    ui.NewSignalFunc[[]fsEntry](nil, nil),
-		dirNote:    ui.NewSignal(""),
-		docPath:    ui.NewSignal(""),
-		docText:    ui.NewSignal(""),
-		docView:    ui.NewSignal(0),
-		docDirty:   ui.NewSignal(false),
-		open:       ui.NewSignal(false),
-		fBase:      ui.NewSignal(cfg.BaseURL),
-		fKey:       ui.NewSignal(cfg.APIKey),
-		fModel:     ui.NewSignal(cfg.Model),
+		turns:          ui.NewSignalFunc[[]*turn](nil, nil),
+		draft:          ui.NewSignal(""),
+		editID:         ui.NewSignal(0),
+		editText:       ui.NewSignal(""),
+		busy:           ui.NewSignal(false),
+		deep:           ui.NewSignal(cfg.Deep),
+		web:            ui.NewSignal(false),
+		now:            ui.NewSignal(time.Now()),
+		modelName:      ui.NewSignal(cfg.Model),
+		approval:       ui.NewSignal(int(baseMode)),
+		baseMode:       baseMode,
+		askOpen:        ui.NewSignal(false),
+		askName:        ui.NewSignal(""),
+		askDetail:      ui.NewSignal(""),
+		navOpen:        ui.NewSignal(false),
+		panel:          ui.NewSignal(false),
+		panelW:         ui.NewSignal[float32](400),
+		panelTab:       ui.NewSignal(tabWeb),
+		webAddr:        ui.NewSignal(""),
+		webOn:          ui.NewSignal(false),
+		webNote:        ui.NewSignal(""),
+		dirPath:        ui.NewSignal(""),
+		entries:        ui.NewSignalFunc[[]fsEntry](nil, nil),
+		dirNote:        ui.NewSignal(""),
+		docPath:        ui.NewSignal(""),
+		docText:        ui.NewSignal(""),
+		docView:        ui.NewSignal(0),
+		docDirty:       ui.NewSignal(false),
+		open:           ui.NewSignal(false),
+		fBase:          ui.NewSignal(cfg.BaseURL),
+		fKey:           ui.NewSignal(cfg.APIKey),
+		fModel:         ui.NewSignal(cfg.Model),
 	}
 	if bmp, err := ui.DecodeBitmap(trayIcon); err == nil {
 		a.logo = bmp
@@ -214,13 +225,13 @@ func (a *app) view() {
 	ui.Shortcut(ui.Cmd, ui.KeyN, a.newChat)
 	ui.Shortcut(ui.Cmd, ui.KeyB, a.toggleSidebar)
 	ui.Shortcut(ui.Cmd, ui.KeyJ, a.togglePanel)
-	// A dialog closed by Escape or a click outside denies the tool it asks
-	// about, rather than leaving its call waiting.
+	// A dialog closed by Escape or a click outside dismisses the call: the
+	// user did not answer, which is not the same as denying it.
 	ui.Watch(func() bool { return a.askOpen.Get() }, func(open, was bool) {
 		if was && !open && a.askReply != nil {
 			r := a.askReply
 			a.askReply = nil
-			r <- false
+			r <- approval.AnswerCancel
 		}
 	})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bgWindow)).Children(func() {

@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/approval"
 )
 
 // TestProjectMenu opens the menu of a project, and renames it from there.
@@ -55,7 +57,8 @@ func TestModelMenuOpens(t *testing.T) {
 	}
 }
 
-// TestApprovalMenuOpens sets the rule from the composer's menu.
+// TestApprovalMenuOpens sets the rule from the composer's menu. A saved rule
+// is written to the config; unsafe is a session switch and is not.
 func TestApprovalMenuOpens(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
@@ -67,14 +70,35 @@ func TestApprovalMenuOpens(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, ok := tt.Find("Ask all"); !ok {
-		t.Fatalf("the approval menu did not open: %q", tt.Texts())
+	for _, item := range []string{"Auto", "Ask network", "Ask all", "Unsafe"} {
+		if _, ok := tt.Find(item); !ok {
+			t.Fatalf("the approval menu has no %q: %q", item, tt.Texts())
+		}
 	}
 	if err := tt.Click("Ask all"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if approvalMode(a.approval.Peek()) != approveAlways {
-		t.Fatalf("rule %v", a.approval.Peek())
+	if a.mode() != approval.Always {
+		t.Fatalf("mode %v, want always", a.mode())
+	}
+	if got := loadConfig().Approval; got != "always" {
+		t.Fatalf("saved approval %q, want always", got)
+	}
+
+	// Picking Unsafe changes this session only: the saved rule stays "always".
+	if err := tt.Click("Approval"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Unsafe"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.mode() != approval.Unsafe {
+		t.Fatalf("mode %v, want unsafe", a.mode())
+	}
+	if got := loadConfig().Approval; got != "always" {
+		t.Fatalf("saved approval %q, want always after picking unsafe", got)
 	}
 }

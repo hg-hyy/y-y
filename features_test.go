@@ -2,7 +2,6 @@ package main
 
 import (
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -73,60 +72,6 @@ func TestModelSelector(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("deepseek-chat") {
 		t.Fatalf("the composer does not show the model: %q", tt.Texts())
-	}
-}
-
-// TestApprovalRule asks about a tool when the rule says so, and runs the call
-// only when allowed.
-func TestApprovalRule(t *testing.T) {
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark", Approval: "always"})
-	tt := ui.NewTester(a.view, 1120, 760)
-	defer tt.Close()
-	tt.Frame()
-
-	answer := make(chan bool, 1)
-	go func() { answer <- a.approvalFor("fetch_url example.com", "Reads the page.", true) }()
-
-	deadline := time.Now().Add(5 * time.Second)
-	for !a.askOpen.Peek() && time.Now().Before(deadline) {
-		tt.Frame()
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !a.askOpen.Peek() {
-		t.Fatal("the tool did not ask")
-	}
-	if !tt.HasText("Allow this tool call?") {
-		t.Fatalf("no dialog: %q", tt.Texts())
-	}
-	if err := tt.Click("Allow"); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case ok := <-answer:
-		if !ok {
-			t.Fatal("the allow did not reach the tool")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the tool never heard the answer")
-	}
-
-	// And the same rule denies when the dialog's Deny is clicked.
-	go func() { answer <- a.approvalFor("fetch_url example.com", "Reads the page.", true) }()
-	deadline = time.Now().Add(5 * time.Second)
-	for !a.askOpen.Peek() && time.Now().Before(deadline) {
-		tt.Frame()
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err := tt.Click("Deny"); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case ok := <-answer:
-		if ok {
-			t.Fatal("the deny reached the tool as an allow")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the tool never heard the deny")
 	}
 }
 

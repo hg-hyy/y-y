@@ -1,63 +1,23 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/approval"
 )
 
-// approvalMode is how much yy asks before it runs a tool.
-type approvalMode int
-
-const (
-	approveAuto approvalMode = iota
-	approveNetwork
-	approveAlways
-)
+// approvalTimeout is how long an approval dialog waits for an answer before
+// it expires and the tool call is refused. It is a variable so tests can
+// shorten the wait.
+var approvalTimeout = 10 * time.Minute
 
 // approvalModes are what the approval menu offers, in its order.
-var approvalModes = []struct {
-	mode approvalMode
-	name string
-	hint string
-}{
-	{approveAuto, "auto", "Run every tool without asking"},
-	{approveNetwork, "network", "Ask before a tool reaches the network"},
-	{approveAlways, "always", "Ask before every tool call"},
-}
-
-func approvalModeOf(name string) approvalMode {
-	switch name {
-	case "network":
-		return approveNetwork
-	case "always":
-		return approveAlways
-	}
-	return approveAuto
-}
-
-// approvalName is the config's name of a mode.
-func approvalName(m approvalMode) string {
-	for _, p := range approvalModes {
-		if p.mode == m {
-			return p.name
-		}
-	}
-	return "auto"
-}
-
-// approvalTitle is what the composer's approval button says.
-func approvalTitle(m approvalMode) string {
-	switch m {
-	case approveNetwork:
-		return "Ask network"
-	case approveAlways:
-		return "Ask all"
-	}
-	return "Auto"
-}
+var approvalModes = approval.Modes
 
 // sidebarView is the list of chats on the left. The split around it owns
 // its width and its opening and closing, so this pane only fills what it is
@@ -149,7 +109,7 @@ func (a *app) jumpToChat(c *conversation) {
 // sectionHeader is a clickable group title. Clicking folds the group; the
 // chevron turns to say which way the fold will go next.
 func (a *app) sectionHeader(label string, open *ui.Signal[bool], trailing func()) {
-	ui.ButtonBase().Label("Toggle " + label).OnClick(func() { open.Update(func(v bool) bool { return !v }) }).
+	ui.ButtonBase().Label("Toggle "+label).OnClick(func() { open.Update(func(v bool) bool { return !v }) }).
 		Style(s.Width(s.Fill), s.Height(32), s.Radius(10), s.Padding(0, 9), s.Align(s.Center), s.Gap(5),
 			s.Background(bgField), s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
 		Children(func() {
@@ -565,35 +525,58 @@ func (a *app) useModel(name string) {
 // approvalMenu is the selector that says when tools are asked about.
 func (a *app) approvalMenu() {
 	ui.ButtonBase().Label("Approval").PopoverMenuButton(func(m *ui.Menu) {
-		current := approvalMode(a.approval.Peek())
+		current := a.mode()
 		for _, p := range approvalModes {
 			item := p
-			m.Item(approvalTitle(item.mode)).Subtitle(item.hint).
-				Radio(current == item.mode).
-				OnClick(func() { a.useApproval(item.mode) })
+			m.Item(item.Title()).Subtitle(item.Hint()).
+				Radio(current == item).
+				OnClick(func() { a.useApproval(item) })
 		}
 	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.Start}}).Style(s.Padding(4, 7), s.Gap(5), s.Radius(8), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(bgFieldHover))).
 		Children(func() {
 			ui.Icon(shieldIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
-				if approvalMode(a.approval.Get()) == approveAuto {
+				if a.mode() == approval.Auto {
 					return fgMuted
 				}
 				return fgAccent
 			}))
-			ui.Text(func() string { return approvalTitle(approvalMode(a.approval.Get())) }).
+			ui.Text(func() string { return a.mode().Title() }).
 				Style(s.FontSize(12), s.TextColor(fgMuted))
 			ui.Icon(chevronDownIcon).Style(s.FontSize(11), s.TextColor(fgFaint))
 		})
 }
 
-// useApproval sets when yy asks before it runs a tool.
-func (a *app) useApproval(m approvalMode) {
+// useApproval sets when yy asks before it runs a tool. Unsafe is a session
+// switch: it never reaches the config file.
+func (a *app) useApproval(m approval.Mode) {
+	if m == approval.Unsafe {
+		a.setUnsafe(true)
+		return
+	}
+	a.baseMode = m
 	a.approval.Set(int(m))
-	a.cfg.Approval = approvalName(m)
+	a.cfg.Approval = m.String()
+	a.model.rebuild()
 	if err := a.cfg.save(); err != nil {
 		a.c.Toast("Could not save the approval rule: " + err.Error())
 	}
+}
+
+// setUnsafe turns the session-only unsafe mode on or off. It changes the
+// running agent and rebuilds it, but never writes the config file.
+func (a *app) setUnsafe(on bool) {
+	if on {
+		a.approval.Set(int(approval.Unsafe))
+	} else {
+		a.approval.Set(int(a.baseMode))
+	}
+	a.model.rebuild()
+}
+
+// mode is when yy asks before it runs a tool right now.
+func (a *app) mode() approval.Mode {
+	return approval.Mode(a.approval.Peek())
 }
 
 // approvalDialog asks the user about a tool call.
@@ -609,58 +592,57 @@ func (a *app) approvalDialog() {
 		ui.Text("yy waits for your answer before it runs the tool.").
 			Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
-			ui.Button("Deny").OnClick(func() { a.askAnswer(false) })
-			ui.PrimaryButton("Allow").OnClick(func() { a.askAnswer(true) })
+			ui.Button("Deny").OnClick(func() { a.askAnswer(approval.AnswerDeny) })
+			ui.PrimaryButton("Allow").OnClick(func() { a.askAnswer(approval.AnswerAllow) })
 		})
 	})
 }
 
-// askApproval asks the user about a tool call, and waits for the answer. It is
-// called from the tool's goroutine.
-func (a *app) askApproval(name, detail string) bool {
+// askApproval shows the approval dialog for a call and waits for the answer.
+// It is called from the agent's goroutine.
+func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answer {
 	if a.c == nil {
-		return false
+		return approval.AnswerDeny
 	}
-	reply := make(chan bool, 1)
+	reply := make(chan approval.Answer, 1)
 	a.post(func() {
 		if a.askReply != nil {
-			// One at a time: a second call waits for the next asking.
-			reply <- false
+			// One at a time: a second call is denied rather than queued.
+			reply <- approval.AnswerDeny
 			return
 		}
-		a.askName.Set(name)
-		a.askDetail.Set(detail)
+		a.askName.Set(call.Label())
+		a.askDetail.Set(call.Detail())
 		a.askReply = reply
 		a.askOpen.Set(true)
 	})
+	closeDialog := func() {
+		a.post(func() {
+			if a.askReply == reply {
+				a.askReply = nil
+				a.askOpen.Set(false)
+			}
+		})
+	}
 	select {
-	case ok := <-reply:
-		return ok
-	case <-time.After(10 * time.Minute):
-		return false
+	case answer := <-reply:
+		return answer
+	case <-ctx.Done():
+		// The run was stopped: close the dialog and refuse the call.
+		closeDialog()
+		return approval.AnswerCancel
+	case <-time.After(approvalTimeout):
+		closeDialog()
+		return approval.AnswerExpire
 	}
 }
 
 // askAnswer closes the dialog with the user's answer.
-func (a *app) askAnswer(ok bool) {
+func (a *app) askAnswer(answer approval.Answer) {
 	r := a.askReply
 	a.askReply = nil
 	a.askOpen.Set(false)
 	if r != nil {
-		r <- ok
+		r <- answer
 	}
-}
-
-// approvalFor says whether a tool may run: approving itself, or asking the
-// user as the mode says.
-func (a *app) approvalFor(name, detail string, reachesNetwork bool) bool {
-	switch approvalMode(a.approval.Peek()) {
-	case approveAlways:
-		return a.askApproval(name, detail)
-	case approveNetwork:
-		if reachesNetwork {
-			return a.askApproval(name, detail)
-		}
-	}
-	return true
 }

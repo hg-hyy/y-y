@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -16,6 +15,8 @@ import (
 	"github.com/microsoft/agent-framework-go/tool/functool"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
+
+	"yy/internal/approval"
 )
 
 // model is the agent yy talks to: one agent, and a session per chat, so that
@@ -46,6 +47,14 @@ func (m *model) prepare(a *app) *agent.Agent {
 			Name:        "yy",
 			Description: "a desktop research assistant",
 			Tools:       a.tools(),
+			Middlewares: []agent.Middleware{
+				// The guard runs before a tool: a red line is refused there
+				// even if it somehow got past the approval flow.
+				approval.Guard(approval.GuardConfig{OnInvoke: a.toolInvoked}),
+				// The approval middleware asks the mode whether a call may run
+				// on its own, and surfaces the rest to the Bridge.
+				approval.ToolApproval(a.mode),
+			},
 		},
 	})
 	return m.agent
@@ -67,6 +76,15 @@ func (m *model) session(ctx context.Context, ag *agent.Agent, conv int) (*agent.
 	}
 	m.sessions[conv] = sess
 	return sess, nil
+}
+
+// rebuild forgets the agent so the next run builds it again, keeping the
+// chats' sessions: a mode switch changes what the agent may do without losing
+// what it remembers.
+func (m *model) rebuild() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.agent = nil
 }
 
 // forgetSessions forgets every chat's session, as a new agent wants.
@@ -93,9 +111,6 @@ func (m *model) forgetSession(conv int) {
 	delete(m.sessions, conv)
 }
 
-// errDenied is what a tool returns when the user said no.
-var errDenied = errors.New("the user denied this tool call")
-
 // instructions is what the agent is told to be.
 func instructions() string {
 	return strings.Join([]string{
@@ -120,8 +135,11 @@ func (a *app) extraInstructions() string {
 	return strings.Join(parts, "\n")
 }
 
-// tools are the functions the model may call. A tool that the approval mode
-// covers asks the user before it runs, and says so when the answer is no.
+// tools are the functions the model may call. Tools that write, execute or
+// reach the network are marked approval-required: the approval middleware
+// decides from the mode whether they run on their own or ask the user first.
+// The tools themselves do no policy checks; the guard and the approval flow
+// stand in front of them.
 func (a *app) tools() []tool.Tool {
 	return []tool.Tool{
 		functool.MustNew(functool.Config{
@@ -129,30 +147,48 @@ func (a *app) tools() []tool.Tool {
 			Description: "Evaluate an arithmetic expression with +, -, *, /, % and parentheses, and return the number.",
 			ArgName:     "expression",
 		}, func(ctx context.Context, expression string) (string, error) {
-			if !a.approvalFor("calculate "+expression, "Evaluates the expression on this computer.", false) {
-				return "", errDenied
-			}
 			v, err := eval(expression)
 			if err != nil {
 				return "", err
 			}
 			return fmt.Sprintf("%s = %s", strings.TrimSpace(expression), formatNumber(v)), nil
 		}),
-		functool.MustNew(functool.Config{
+		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "fetch_url",
 			Description: "Read the text of a web page or a text file at an http or https address.",
 			ArgName:     "url",
 		}, func(ctx context.Context, url string) (string, error) {
-			if !a.approvalFor("fetch_url "+url, "Reads the page or file at that address through the network.", true) {
-				return "", errDenied
-			}
 			return fetchText(ctx, url)
-		}),
+		})),
 	}
 }
 
+// turnKey carries the turn through the context, so a function middleware
+// running on the agent's goroutine adds its step to the right turn.
+type turnKey struct{}
+
+// turnFrom returns the turn the run belongs to.
+func turnFrom(ctx context.Context) *turn {
+	t, _ := ctx.Value(turnKey{}).(*turn)
+	return t
+}
+
+// toolInvoked adds the step of a call that is about to run. A call the mode
+// approved on its own never showed up as a function call update, so the guard
+// reports it here.
+func (a *app) toolInvoked(ctx context.Context, call approval.Call) {
+	t := turnFrom(ctx)
+	if t == nil {
+		return
+	}
+	lead, strong, tail := describeCall(call.Name, call.Arguments)
+	callID := call.CallID
+	a.post(func() { a.addStep(t, callID, lead, strong, tail) })
+}
+
 // ask runs the agent for the turn, streaming its text and its tool calls back
-// to the window. It runs in a goroutine.
+// to the window, and answers any tool-approval request through the dialog.
+// It runs in a goroutine.
 func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 	ag := a.model.prepare(a)
 	sess, err := a.model.session(ctx, ag, t.conv)
@@ -163,11 +199,10 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 	if extra := a.extraInstructions(); extra != "" {
 		opts = append(opts, agent.WithInstructions(extra))
 	}
+	ctx = context.WithValue(ctx, turnKey{}, t)
+	bridge := &approval.Bridge{Mode: a.mode, Ask: a.askApproval}
 	var full strings.Builder
-	for update, err := range ag.RunText(ctx, prompt, opts...) {
-		if err != nil {
-			return err
-		}
+	return bridge.Run(ctx, ag, opts, []*message.Message{message.NewText(prompt)}, func(update *agent.ResponseUpdate) {
 		for _, ct := range update.Contents {
 			switch c := ct.(type) {
 			case *message.TextContent:
@@ -189,8 +224,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 				a.post(func() { a.endStep(t, callID) })
 			}
 		}
-	}
-	return nil
+	})
 }
 
 // describeCall says a tool call the way a step reads: "Read example.com", with
@@ -199,9 +233,31 @@ func describeCall(name, args string) (lead, strong, tail string) {
 	var in struct {
 		URL        string `json:"url"`
 		Expression string `json:"expression"`
+		Command    string `json:"command"`
+		Path       string `json:"path"`
 	}
 	_ = json.Unmarshal([]byte(args), &in)
 	switch name {
+	case "bash":
+		if cmd := oneLineText(in.Command, 90); cmd != "" {
+			return "Ran ", cmd, ""
+		}
+		return "Ran", " a command", ""
+	case "read_file":
+		if in.Path == "" {
+			return "Read", " a file", ""
+		}
+		return "Read ", in.Path, ""
+	case "write_file":
+		if in.Path == "" {
+			return "Wrote", " a file", ""
+		}
+		return "Wrote ", in.Path, ""
+	case "edit_file":
+		if in.Path == "" {
+			return "Edited", " a file", ""
+		}
+		return "Edited ", in.Path, ""
 	case "fetch_url":
 		host := in.URL
 		if u, err := url.Parse(in.URL); err == nil {
@@ -224,4 +280,13 @@ func describeCall(name, args string) (lead, strong, tail string) {
 		return "Calculated ", in.Expression, ""
 	}
 	return "Called ", name, ""
+}
+
+// oneLineText squashes whitespace and cuts a long argument to max runes.
+func oneLineText(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > max {
+		return string(r[:max]) + "…"
+	}
+	return s
 }

@@ -1,0 +1,339 @@
+package approval
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/microsoft/agent-framework-go/agent"
+	"github.com/microsoft/agent-framework-go/agent/harness/toolapproval"
+	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/policy"
+)
+
+// Verdict is what the policy and the mode say about one tool call.
+type Verdict int
+
+const (
+	// Allow runs the call without asking.
+	Allow Verdict = iota
+	// Ask shows the approval dialog; the user decides.
+	Ask
+	// Deny refuses the call without asking: a red line, or the user said no.
+	Deny
+)
+
+// Decision is the verdict on one call, with the refusal reason when denied.
+type Decision struct {
+	Verdict Verdict
+	Reason  string
+}
+
+// Decide answers what to do with one tool call in mode m.
+//
+// The red line is checked first and does not depend on m: no mode, including
+// unsafe, and no user answer, may let a prohibited call run.
+func (m Mode) Decide(name, argsJSON string) Decision {
+	if p := policy.Explain(name, argsJSON); p != nil {
+		return Decision{Verdict: Deny, Reason: p.Refusal()}
+	}
+	switch m {
+	case Unsafe:
+		return Decision{Verdict: Allow}
+	case Always:
+		if RequiresApproval(name) {
+			return Decision{Verdict: Ask}
+		}
+		return Decision{Verdict: Allow}
+	case Network:
+		if policy.ReachesNetwork(name, argsJSON) || policy.IsDangerous(name, argsJSON) {
+			return Decision{Verdict: Ask}
+		}
+		return Decision{Verdict: Allow}
+	default: // Auto
+		if policy.IsDangerous(name, argsJSON) {
+			return Decision{Verdict: Ask}
+		}
+		return Decision{Verdict: Allow}
+	}
+}
+
+// RequiresApproval reports whether a tool is wrapped so that every call goes
+// through the approval flow (and the mode rules decide whether to ask).
+// Read-only local tools (read_file, calculate) are not wrapped.
+func RequiresApproval(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	return policy.IsCommandTool(n) || policy.IsWriteTool(n) || n == "fetch_url"
+}
+
+// Answer is what the user answered in the approval dialog.
+type Answer int
+
+const (
+	AnswerAllow Answer = iota
+	AnswerDeny
+	AnswerCancel
+	AnswerExpire
+)
+
+// Reasons sent back to the model with a rejected tool call. They are distinct
+// on purpose: "the user said no", "the user closed the dialog" and "nobody
+// answered in time" are different events, and the journal should say which.
+const (
+	ReasonDenied      = "the user denied this tool call"
+	ReasonCancel      = "the user dismissed the approval dialog without answering"
+	ReasonExpire      = "the approval request expired after 10 minutes without an answer"
+	ReasonUnsupported = "the approval request did not name a function call"
+)
+
+// Reason is the rejection reason for an answer. It is empty for AnswerAllow.
+func (a Answer) Reason() string {
+	switch a {
+	case AnswerAllow:
+		return ""
+	case AnswerCancel:
+		return ReasonCancel
+	case AnswerExpire:
+		return ReasonExpire
+	default:
+		return ReasonDenied
+	}
+}
+
+// Call is one tool call that the approval layer is deciding or asking about.
+type Call struct {
+	CallID    string
+	Name      string
+	Arguments string
+}
+
+func (c Call) args() map[string]string {
+	var raw map[string]any
+	if json.Unmarshal([]byte(c.Arguments), &raw) != nil {
+		return nil
+	}
+	out := make(map[string]string, len(raw))
+	for k, v := range raw {
+		if s, ok := v.(string); ok {
+			out[k] = s
+		}
+	}
+	return out
+}
+
+// Label is the one-line call shown in the approval dialog, such as
+// "bash rm -rf build" or "fetch_url example.com".
+func (c Call) Label() string {
+	args := c.args()
+	switch c.Name {
+	case "bash":
+		if cmd := oneLine(args["command"], 100); cmd != "" {
+			return "bash " + cmd
+		}
+	case "fetch_url":
+		if raw := args["url"]; raw != "" {
+			if u, err := url.Parse(raw); err == nil && u.Host != "" {
+				return "fetch_url " + u.Host
+			}
+			return "fetch_url " + oneLine(raw, 100)
+		}
+	case "read_file", "write_file", "edit_file":
+		if p := args["path"]; p != "" {
+			return c.Name + " " + oneLine(p, 100)
+		}
+	case "calculate":
+		if e := args["expression"]; e != "" {
+			return "calculate " + oneLine(e, 100)
+		}
+	}
+	if a := oneLine(c.Arguments, 100); a != "" {
+		return c.Name + " " + a
+	}
+	return c.Name
+}
+
+// Detail is the sentence under the call in the approval dialog: what the tool
+// is about to do.
+func (c Call) Detail() string {
+	args := c.args()
+	switch c.Name {
+	case "bash":
+		if cmd := args["command"]; cmd != "" {
+			return "Runs: " + oneLine(cmd, 200)
+		}
+		return "Runs a shell command on this computer."
+	case "fetch_url":
+		return "Reads the page or file at that address through the network."
+	case "write_file":
+		if p := args["path"]; p != "" {
+			return "Writes " + oneLine(p, 200) + "."
+		}
+		return "Writes a file on this computer."
+	case "edit_file":
+		if p := args["path"]; p != "" {
+			return "Edits " + oneLine(p, 200) + "."
+		}
+		return "Edits a file on this computer."
+	case "read_file":
+		if p := args["path"]; p != "" {
+			return "Reads " + oneLine(p, 200) + "."
+		}
+		return "Reads a file on this computer."
+	case "calculate":
+		if e := args["expression"]; e != "" {
+			return "Evaluates " + oneLine(e, 200) + " on this computer."
+		}
+	}
+	return "Runs the tool on this computer."
+}
+
+func oneLine(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > max {
+		return string(r[:max]) + "…"
+	}
+	return s
+}
+
+// AutoRule turns the mode into an auto-approval rule for toolapproval. It only
+// ever approves calls the mode allows; Ask and Deny both return false so the
+// request is surfaced to the Bridge, which asks the user or refuses a red line.
+func AutoRule(mode func() Mode) toolapproval.AutoApprovalRule {
+	return func(_ context.Context, c *toolapproval.ToolAutoApprovalRuleContext) (bool, error) {
+		if c == nil || c.FunctionCall == nil {
+			return false, nil
+		}
+		m := Auto
+		if mode != nil {
+			m = mode()
+		}
+		return m.Decide(c.FunctionCall.Name, c.FunctionCall.Arguments).Verdict == Allow, nil
+	}
+}
+
+// ToolApproval is the framework approval middleware: requests for tools that
+// require approval are auto-approved when the mode allows, and surfaced to the
+// caller otherwise.
+func ToolApproval(mode func() Mode) agent.Middleware {
+	return toolapproval.New(toolapproval.Config{
+		AutoApprovalRules: []toolapproval.AutoApprovalRule{AutoRule(mode)},
+	})
+}
+
+// GuardConfig configures the function guard.
+type GuardConfig struct {
+	// OnInvoke, when set, is called just before a permitted tool executes. It
+	// lets the UI show a step for calls that were auto-approved and therefore
+	// never surfaced as an approval request.
+	OnInvoke func(ctx context.Context, call Call)
+}
+
+// Guard is the second line of defense: a function middleware that refuses a
+// prohibited call before the tool runs, even if it somehow got past the
+// approval flow. It returns the refusal as the tool's result string so the
+// model sees why, and the tool is never invoked.
+func Guard(cfg GuardConfig) agent.Middleware {
+	return agent.Hooks{Function: func(next func(context.Context) (any, error), ctx context.Context, inv *agent.FunctionInvocationContext) (any, error) {
+		if inv == nil || inv.Function == nil {
+			return next(ctx)
+		}
+		name := inv.Function.Name()
+		if p := policy.Explain(name, inv.Arguments); p != nil {
+			return p.Refusal(), nil
+		}
+		if cfg.OnInvoke != nil {
+			cfg.OnInvoke(ctx, Call{CallID: inv.CallID, Name: name, Arguments: inv.Arguments})
+		}
+		return next(ctx)
+	}}
+}
+
+// Bridge drives an agent run through the tool-approval flow: it runs the
+// agent, and whenever a tool-approval request surfaces it decides it (refusing
+// red lines, asking the user when the mode says so), sends the answer back with
+// a follow-up run, and repeats until the agent has no more requests.
+type Bridge struct {
+	// Mode is read on each request, so switching mode takes effect at once.
+	Mode func() Mode
+	// Ask shows the approval dialog and waits for the user's answer. When nil,
+	// an Ask decision is denied.
+	Ask func(ctx context.Context, call Call) Answer
+}
+
+// maxApprovalRounds bounds how many approval round-trips one user turn may
+// make, so a model that keeps calling approval-required tools cannot loop
+// forever.
+const maxApprovalRounds = 200
+
+// Run executes the agent and answers its approval requests. onUpdate, when set,
+// receives every streamed update (including the approval requests and tool
+// results) as they arrive.
+func (b *Bridge) Run(ctx context.Context, ag *agent.Agent, opts []agent.Option, messages []*message.Message, onUpdate func(*agent.ResponseUpdate)) error {
+	pending := messages
+	for round := 0; round < maxApprovalRounds; round++ {
+		var requests []*message.ToolApprovalRequestContent
+		for update, err := range ag.Run(ctx, pending, opts...) {
+			if err != nil {
+				return err
+			}
+			if update == nil {
+				continue
+			}
+			for _, content := range update.Contents {
+				if req, ok := content.(*message.ToolApprovalRequestContent); ok && req != nil {
+					requests = append(requests, req)
+				}
+			}
+			if onUpdate != nil {
+				onUpdate(update)
+			}
+		}
+		if len(requests) == 0 {
+			return nil
+		}
+		responses := make([]message.Content, 0, len(requests))
+		for _, req := range requests {
+			if resp := b.Respond(ctx, req); resp != nil {
+				responses = append(responses, resp)
+			}
+		}
+		pending = []*message.Message{message.New(responses...)}
+	}
+	return fmt.Errorf("approval: more than %d approval rounds in one turn; stopping", maxApprovalRounds)
+}
+
+// Respond decides one surfaced approval request and builds the response the
+// framework sends back: a red line is refused without asking, an Ask decision
+// goes to the user, and anything else is approved.
+func (b *Bridge) Respond(ctx context.Context, req *message.ToolApprovalRequestContent) *message.ToolApprovalResponseContent {
+	if req == nil {
+		return nil
+	}
+	fc, ok := req.ToolCall.(*message.FunctionCallContent)
+	if !ok || fc == nil {
+		return req.CreateResponse(false, ReasonUnsupported)
+	}
+	call := Call{CallID: fc.CallID, Name: fc.Name, Arguments: fc.Arguments}
+	mode := Auto
+	if b.Mode != nil {
+		mode = b.Mode()
+	}
+	switch d := mode.Decide(call.Name, call.Arguments); d.Verdict {
+	case Deny:
+		return req.CreateResponse(false, d.Reason)
+	case Ask:
+		answer := AnswerDeny
+		if b.Ask != nil {
+			answer = b.Ask(ctx, call)
+		}
+		if answer == AnswerAllow {
+			return req.CreateResponse(true, "")
+		}
+		return req.CreateResponse(false, answer.Reason())
+	default:
+		return req.CreateResponse(true, "")
+	}
+}

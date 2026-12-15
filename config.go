@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"yy/internal/approval"
 )
 
 // config is what the app remembers between runs: the model it asks, and how
@@ -19,8 +21,9 @@ type config struct {
 	Theme string `json:"theme"`
 	// Deep turns on the deeper instructions.
 	Deep bool `json:"deep"`
-	// Approval is when yy asks before it runs a tool: "auto", "network", or
-	// "always".
+	// Approval is when yy asks before it runs a tool: "auto", "network" or
+	// "always". "unsafe" is a session-only switch and is never saved; a config
+	// that names it starts in "auto".
 	Approval string `json:"approval"`
 	// Projects are the folders yy keeps chats under, in the order of the
 	// list.
@@ -85,7 +88,11 @@ func loadConfig() config {
 	}
 	cfg.Deep = stored.Deep
 	if stored.Approval != "" {
-		cfg.Approval = stored.Approval
+		m := approval.ParseMode(stored.Approval)
+		if m == approval.Unsafe {
+			m = approval.Auto
+		}
+		cfg.Approval = m.String()
 	}
 	cfg.Projects = stored.Projects
 	return cfg

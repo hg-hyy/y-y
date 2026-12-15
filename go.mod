@@ -26,6 +26,6 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 )
 
-replace github.com/egoist/mygo => D:/mygo
+replace github.com/egoist/mygo => C:/Users/Administrator/Desktop/mygo
 
-replace github.com/microsoft/agent-framework-go => D:/agent-framework-go
+replace github.com/microsoft/agent-framework-go => D:/github/mygo/agent-framework-go
