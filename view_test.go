@@ -10,6 +10,7 @@ import (
 
 // TestSettings opens and closes the settings dialog.
 func TestSettings(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 940, 720)
 	defer tt.Close()
@@ -35,6 +36,7 @@ func TestSettings(t *testing.T) {
 
 // TestStop stops a run in flight.
 func TestStop(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: chatTestServer(t), APIKey: "test", Model: "m", Theme: "dark"})
 	tt := ui.NewTester(a.view, 940, 720)
 	defer tt.Close()
@@ -65,6 +67,7 @@ func TestStop(t *testing.T) {
 
 // TestNewChat forgets the conversation.
 func TestNewChat(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: chatTestServer(t), APIKey: "test", Model: "m", Theme: "dark"})
 	tt := ui.NewTester(a.view, 940, 720)
 	defer tt.Close()
@@ -74,6 +77,7 @@ func TestNewChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	old := a.cur
 	if err := tt.Click("New chat"); err != nil {
 		t.Fatal(err)
 	}
@@ -84,11 +88,21 @@ func TestNewChat(t *testing.T) {
 	if !tt.HasText("Ask anything. I'll read, compare, and summarize.") {
 		t.Fatalf("no empty state in %q", tt.Texts())
 	}
+	// The run of the chat left behind ends before the temp profile goes.
+	if old.cancel != nil {
+		old.cancel()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for old.busy && time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // TestSendWithoutKey shows a clear error in the turn instead of leaving it
 // blank: with demo mode gone, an unset key has nothing to answer with.
 func TestSendWithoutKey(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 940, 720)
 	defer tt.Close()

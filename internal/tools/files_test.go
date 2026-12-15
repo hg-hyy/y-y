@@ -538,3 +538,85 @@ func TestHistory(t *testing.T) {
 		t.Error("a bad saved-copy id was accepted")
 	}
 }
+
+// TestUndoLastRestoresOneTurn checks /undo's bookkeeping: only the newest
+// turn of the chat is restored, newest change first, so a file changed twice
+// in one turn ends as it was before the turn, and a second undo goes back
+// one turn.
+func TestUndoLastRestoresOneTurn(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHistory(dir)
+	work := t.TempDir()
+	a := filepath.Join(work, "a.txt")
+	b := filepath.Join(work, "b.txt")
+	if err := os.WriteFile(a, []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Turn 1 of s1: a goes v1 -> v2.
+	if _, err := h.CaptureTurn(a, "s1", 1, "write_file"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(a, []byte("v2"), 0o644)
+	time.Sleep(5 * time.Millisecond)
+
+	// Turn 2 of s1: a goes v2 -> v3 -> v4, and b is created.
+	if _, err := h.CaptureTurn(a, "s1", 2, "write_file"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(a, []byte("v3"), 0o644)
+	time.Sleep(5 * time.Millisecond)
+	if _, err := h.CaptureTurn(a, "s1", 2, "edit_file"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(a, []byte("v4"), 0o644)
+	time.Sleep(5 * time.Millisecond)
+	if _, err := h.CaptureTurn(b, "s1", 2, "write_file"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(b, []byte("new"), 0o644)
+	time.Sleep(5 * time.Millisecond)
+
+	// Another chat's turn is not touched by s1's undo.
+	if _, err := h.CaptureTurn(a, "s2", 1, "write_file"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(a, []byte("v5"), 0o644)
+
+	res, ok, err := h.UndoLast("s1")
+	if err != nil || !ok {
+		t.Fatalf("UndoLast = %+v, %v, %v", res, ok, err)
+	}
+	if res.Turn != 2 || len(res.Restored) != 3 {
+		t.Fatalf("UndoLast result = %+v, want turn 2 and 3 restores", res)
+	}
+	if data, _ := os.ReadFile(a); string(data) != "v2" {
+		t.Fatalf("a after undoing turn 2 = %q, want v2", data)
+	}
+	if _, err := os.Stat(b); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("b still exists after undoing the turn that created it: %v", err)
+	}
+
+	// The next undo goes one turn further back.
+	res, ok, err = h.UndoLast("s1")
+	if err != nil || !ok || res.Turn != 1 {
+		t.Fatalf("second UndoLast = %+v, %v, %v, want turn 1", res, ok, err)
+	}
+	if data, _ := os.ReadFile(a); string(data) != "v1" {
+		t.Fatalf("a after undoing turn 1 = %q, want v1", data)
+	}
+	if _, ok, _ := h.UndoLast("s1"); ok {
+		t.Fatal("UndoLast found something to undo after all turns were undone")
+	}
+	if _, ok, _ := h.UndoLast("unknown"); ok {
+		t.Fatal("UndoLast found changes for an unknown session")
+	}
+
+	// The other chat's turn still restores its own copy.
+	if _, ok, err := h.UndoLast("s2"); err != nil || !ok {
+		t.Fatalf("UndoLast(s2) = %v, %v", ok, err)
+	}
+	if data, _ := os.ReadFile(a); string(data) != "v4" {
+		t.Fatalf("a after undoing s2's turn = %q, want the copy s2 saved (v4)", data)
+	}
+}

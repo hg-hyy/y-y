@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/microsoft/agent-framework-go/message"
 
 	"yy/internal/approval"
 	"yy/internal/transcript"
@@ -80,18 +81,46 @@ func (a *app) newTurn(mine bool) *turn {
 // first message in an untrusted folder asks whether to trust it first.
 func (a *app) send() {
 	text := strings.TrimSpace(a.draft.Peek())
-	if text == "" || a.busy.Peek() {
+	if text == "" {
+		return
+	}
+	if a.command(text) {
+		a.draft.Set("")
+		return
+	}
+	if a.busy.Peek() {
+		a.draft.Set("")
+		a.steer(text)
 		return
 	}
 	a.draft.Set("")
-	if a.command(text) {
-		return
-	}
 	if p := a.projectByID(a.cur.proj); p != nil && !p.trustAsked {
 		a.askTrust(p, text)
 		return
 	}
 	a.beginSend(text)
+}
+
+// steer hands a message to the run in flight: the agent picks it up after
+// the model call it is waiting on, so the next call sees it. The message
+// shows in the thread as a turn of the user's.
+func (a *app) steer(text string) {
+	c := a.cur
+	if c == nil {
+		return
+	}
+	sess := a.model.getSession(c.id)
+	if sess == nil {
+		a.notice(text, "The run has not started yet: send the message again in a moment.")
+		return
+	}
+	if err := sess.EnqueueMessages(message.NewText(text)); err != nil {
+		a.notice(text, "Could not send this while the run is going: "+err.Error())
+		return
+	}
+	mine := a.newTurn(true)
+	mine.text.Set(text)
+	a.pinToEndFor(mine)
 }
 
 // beginSend starts the agent on the message: the chat's turns, its transcript
@@ -154,8 +183,40 @@ func (a *app) command(text string) bool {
 			a.notice(text, "Unsafe mode is off: back to "+a.mode().Title()+".")
 		}
 		return true
+	case "/new":
+		a.newChat()
+		return true
+	case "/clear":
+		a.clearChat()
+		return true
+	case "/resume":
+		a.resumeCommand(commandArg(text, fields[0]))
+		return true
+	case "/fork":
+		a.forkChat()
+		return true
+	case "/rename":
+		a.renameCommand(commandArg(text, fields[0]))
+		return true
+	case "/undo", "/rewind-files":
+		a.undoFiles()
+		return true
+	case "/stop":
+		if a.busy.Peek() {
+			a.stop()
+		} else {
+			a.notice(text, "Nothing is running.")
+		}
+		return true
 	}
 	return false
+}
+
+// commandArg is what follows the command word, with the spaces between kept
+// so a chat name can hold them.
+func commandArg(text, word string) string {
+	rest := strings.TrimPrefix(text, word)
+	return strings.TrimSpace(rest)
 }
 
 // unsafeOn reports whether the session-only unsafe mode is on.

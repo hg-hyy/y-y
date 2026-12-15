@@ -10,6 +10,7 @@ import (
 // TestQuestionsRail hovers the strip at the thread's edge, finds the panel of
 // questions, and jumps to one of them.
 func TestQuestionsRail(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	tt := ui.NewTester(a.view, 1120, 760)

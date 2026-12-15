@@ -14,6 +14,7 @@ import (
 // TestStreamFromServer runs the real agent against a server that streams three
 // tokens, as a provider does.
 func TestStreamFromServer(t *testing.T) {
+	isolateProfile(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)

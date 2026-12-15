@@ -9,6 +9,7 @@ import (
 // TestConversations keeps each chat apart: a new one starts empty, and the one
 // before it keeps its messages.
 func TestConversations(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	tt := ui.NewTester(a.view, 1120, 760)
@@ -103,6 +104,7 @@ func TestThemeButton(t *testing.T) {
 
 // TestSidebarToggle keeps one button, at the window's left, open or shut.
 func TestSidebarToggle(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()

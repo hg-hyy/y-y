@@ -205,6 +205,7 @@ func (a *app) removeProject(p *project) {
 	for _, c := range a.convs.Peek() {
 		if c.proj == p.id {
 			c.proj = 0
+			a.persistMeta(c)
 		}
 	}
 	a.projects.Update(func(ps []*project) []*project {

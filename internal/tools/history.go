@@ -16,14 +16,18 @@ import (
 )
 
 // Entry is one saved copy of a file, taken before a tool overwrote it.
+// Session and Turn say which chat and which turn of it made the change, so
+// /undo can restore one turn's files; Undone marks copies an undo used.
 type Entry struct {
 	ID      string    `json:"id"`
 	Path    string    `json:"path"`
 	Session string    `json:"session,omitempty"`
+	Turn    int       `json:"turn,omitempty"`
 	At      time.Time `json:"at"`
 	Existed bool      `json:"existed"`
 	Size    int64     `json:"size"`
 	Note    string    `json:"note,omitempty"`
+	Undone  bool      `json:"undone,omitempty"`
 }
 
 // History keeps a copy of a file before a tool overwrites it, one folder per
@@ -48,6 +52,12 @@ func DefaultHistoryDir() string {
 // Capture saves a copy of path before it is overwritten. A file that does not
 // exist yet is recorded too (existed=false), so restoring it removes the file.
 func (h *History) Capture(path, session, note string) (Entry, error) {
+	return h.CaptureTurn(path, session, 0, note)
+}
+
+// CaptureTurn is Capture, tagged with the turn of the session that made the
+// change so the turn's files can be restored together.
+func (h *History) CaptureTurn(path, session string, turn int, note string) (Entry, error) {
 	if h == nil || h.Dir == "" {
 		return Entry{}, errors.New("no file history folder")
 	}
@@ -63,7 +73,7 @@ func (h *History) Capture(path, session, note string) (Entry, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Entry{}, err
 	}
-	e := Entry{ID: id, Path: path, Session: session, At: now, Existed: existed, Size: int64(len(data)), Note: note}
+	e := Entry{ID: id, Path: path, Session: session, Turn: turn, At: now, Existed: existed, Size: int64(len(data)), Note: note}
 	// Content first, meta last: an entry with meta.json is a complete one.
 	if existed {
 		if err := os.WriteFile(filepath.Join(dir, "content.bak"), data, 0o600); err != nil {
@@ -171,6 +181,73 @@ func (h *History) RestoreLatest(path string) (Entry, error) {
 		return Entry{}, fmt.Errorf("no saved copy of %s", path)
 	}
 	return e, h.Restore(e.ID)
+}
+
+// UndoResult is what one undo restored: the turn whose changes were taken
+// back, and the files put back, in the order they were restored.
+type UndoResult struct {
+	Turn     int
+	Restored []string
+}
+
+// UndoLast takes back the file changes of a session's newest turn that has
+// saved copies, newest change first, so a file changed twice in that turn
+// ends as it was before the turn began. The copies it used are marked undone,
+// so a second undo goes to the turn before it. It reports false when the
+// session has nothing left to undo.
+func (h *History) UndoLast(session string) (UndoResult, bool, error) {
+	if h == nil || h.Dir == "" || session == "" {
+		return UndoResult{}, false, nil
+	}
+	var entries []Entry
+	for _, e := range h.List("") {
+		if e.Session != session || e.Undone || e.Turn <= 0 {
+			continue
+		}
+		entries = append(entries, e)
+	}
+	if len(entries) == 0 {
+		return UndoResult{}, false, nil
+	}
+	turn := entries[0].Turn
+	for _, e := range entries {
+		if e.Turn > turn {
+			turn = e.Turn
+		}
+	}
+	res := UndoResult{Turn: turn}
+	for _, e := range entries {
+		if e.Turn != turn {
+			continue
+		}
+		if err := h.Restore(e.ID); err != nil {
+			return res, true, err
+		}
+		if err := h.markUndone(e.ID); err != nil {
+			return res, true, err
+		}
+		res.Restored = append(res.Restored, e.Path)
+	}
+	return res, true, nil
+}
+
+// markUndone writes the undone flag into a saved copy's meta.json.
+func (h *History) markUndone(id string) error {
+	dir := filepath.Join(h.Dir, id)
+	data, err := os.ReadFile(filepath.Join(dir, "meta.json"))
+	if err != nil {
+		return err
+	}
+	var e Entry
+	if err := json.Unmarshal(data, &e); err != nil {
+		return err
+	}
+	e.Undone = true
+	raw, err := json.MarshalIndent(e, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "meta.json"), raw, 0o600)
 }
 
 func samePath(a, b string) bool {

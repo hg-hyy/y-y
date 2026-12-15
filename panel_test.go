@@ -25,6 +25,7 @@ func panelWindow(t *testing.T, tab int) (*app, *ui.Tester) {
 // TestPanelToggle opens the panel from the header and closes it from the
 // panel's own header, the button staying where it was.
 func TestPanelToggle(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1200, 760)
 	defer tt.Close()
@@ -214,6 +215,7 @@ func TestNormalizeURL(t *testing.T) {
 // TestComposerKeepsItsRoom keeps the field's buttons left of the panel: the
 // chat does not shrink until the model, voice and send buttons slide under it.
 func TestComposerKeepsItsRoom(t *testing.T) {
+	isolateProfile(t)
 	for _, width := range []float32{1200, 1120, minWidth} {
 		a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 		a.panel.Set(true)

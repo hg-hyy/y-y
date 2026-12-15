@@ -1,0 +1,91 @@
+package session
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+// Event is one line of a session's journal.jsonl: what happened, and when.
+type Event struct {
+	At   time.Time `json:"at"`
+	Type string    `json:"type"`
+	Turn int       `json:"turn,omitempty"`
+	Text string    `json:"text,omitempty"`
+}
+
+// journalMu serialises appends across sessions, so two chats writing at once
+// never interleave a line. Each chat has its own file; the lock is only to
+// keep one file's appends whole.
+var journalMu sync.Mutex
+
+// JournalPath is a session folder's journal file.
+func JournalPath(dir string) string {
+	return filepath.Join(dir, journalFile)
+}
+
+// AppendEvent adds one event line to the session's journal. A missing folder
+// is made; an empty dir is ignored.
+func AppendEvent(dir string, ev Event) error {
+	if dir == "" {
+		return nil
+	}
+	if ev.At.IsZero() {
+		ev.At = time.Now()
+	}
+	line, err := json.Marshal(ev)
+	if err != nil {
+		return err
+	}
+	line = append(line, '\n')
+	journalMu.Lock()
+	defer journalMu.Unlock()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(JournalPath(dir), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(line); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// Events reads a session's journal in order. A missing journal is empty; a
+// broken line is skipped so one bad write never hides the rest.
+func Events(dir string) ([]Event, error) {
+	f, err := os.Open(JournalPath(dir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []Event
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		var ev Event
+		if json.Unmarshal(line, &ev) != nil {
+			continue
+		}
+		out = append(out, ev)
+	}
+	if err := sc.Err(); err != nil {
+		return out, err
+	}
+	return out, nil
+}

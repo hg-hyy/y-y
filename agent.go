@@ -22,6 +22,7 @@ import (
 	"yy/internal/approval"
 	"yy/internal/prompt"
 	"yy/internal/sandbox"
+	"yy/internal/session"
 	"yy/internal/tools"
 )
 
@@ -56,7 +57,10 @@ func (m *model) prepare(a *app) *agent.Agent {
 			// transcript file the model may edit is what gets sent next.
 			HistoryProvider:                         a.history,
 			RequirePerServiceCallHistoryPersistence: true,
-			Tools:                                   a.tools(),
+			// A message sent while a run is in flight is queued on the
+			// session and picked up by the next model call.
+			EnableMessageInjection: true,
+			Tools:                  a.tools(),
 			Middlewares: []agent.Middleware{
 				// The guard runs before a tool: a red line is refused there
 				// even if it somehow got past the approval flow.
@@ -86,6 +90,13 @@ func (m *model) session(ctx context.Context, ag *agent.Agent, conv int) (*agent.
 	}
 	m.sessions[conv] = sess
 	return sess, nil
+}
+
+// getSession returns the chat's session when one has been made.
+func (m *model) getSession(conv int) *agent.Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[conv]
 }
 
 // rebuild forgets the agent so the next run builds it again, keeping the
@@ -204,11 +215,16 @@ func toolText(out string, err error) (string, error) {
 // follows the approval mode, so unsafe mode lifts it.
 func (a *app) workspace(ctx context.Context) tools.Workspace {
 	root := homeDir()
+	ws := tools.Workspace{}
 	if t := turnFrom(ctx); t != nil {
 		if c := a.conversationOf(t); c != nil {
+			ws.Session = c.sid
 			if p := a.projectByID(c.proj); p != nil && p.path != "" {
 				root = p.path
 			}
+		}
+		if t.store != nil {
+			ws.Turn = t.store.MetaCopy().Turn + 1
 		}
 	}
 	if root == "" {
@@ -220,7 +236,10 @@ func (a *app) workspace(ctx context.Context) tools.Workspace {
 	if a.mode() == approval.Unsafe {
 		mode = sandbox.Off
 	}
-	return tools.Workspace{Root: root, Sandbox: mode, History: tools.NewHistory(tools.DefaultHistoryDir())}
+	ws.Root = root
+	ws.Sandbox = mode
+	ws.History = tools.NewHistory(tools.DefaultHistoryDir())
+	return ws
 }
 
 // runBash runs one shell command in the workspace folder.
@@ -324,6 +343,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 		return err
 	}
 	store.EndTurn(time.Since(t.began))
+	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: store.MetaCopy().Turn})
 	return nil
 }
 

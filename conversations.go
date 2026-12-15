@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/microsoft/agent-framework-go/agent"
 
+	"yy/internal/session"
 	"yy/internal/transcript"
 )
 
@@ -24,12 +24,13 @@ type conversation struct {
 	pinned bool
 	title  *ui.Signal[string]
 	turns  []*turn
-	sess   *agent.Session
 	// store is the chat's transcript, made when its first message is sent.
-	store  *transcript.Store
-	busy   bool
-	cancel context.CancelFunc
-	began  time.Time
+	store *transcript.Store
+	// hydrated is whether the chat's turns were loaded from its transcript.
+	hydrated bool
+	busy     bool
+	cancel   context.CancelFunc
+	began    time.Time
 }
 
 // newSessionID names a chat's transcript folder: unique across runs and chats.
@@ -64,6 +65,7 @@ func (a *app) openConversation(c *conversation) {
 		a.cur.busy = a.busy.Peek()
 		a.cur.cancel = a.cancel
 	}
+	a.hydrate(c)
 	a.cur = c
 	a.active.Set(c.id)
 	// The window is in the chat's project now: its chats in the list, its
@@ -94,6 +96,7 @@ func (a *app) newChat() {
 		if c.proj != a.projID.Peek() {
 			c.proj = a.projID.Peek()
 			a.refreshChats()
+			a.persistMeta(c)
 		}
 		a.active.Set(c.id)
 		a.draft.Set("")
@@ -193,6 +196,10 @@ func (a *app) saveConvRename() {
 		return
 	}
 	c.title.Set(name)
+	a.persistMeta(c)
+	if c.store != nil {
+		_ = session.AppendEvent(c.store.Dir(), session.Event{Type: "rename", Text: name})
+	}
 }
 
 // pinConversation moves a chat above the unpinned ones, or puts it back.
@@ -202,6 +209,14 @@ func (a *app) pinConversation(c *conversation) {
 	}
 	c.pinned = !c.pinned
 	a.refreshChats()
+	a.persistMeta(c)
+	if c.store != nil {
+		kind := "unpin"
+		if c.pinned {
+			kind = "pin"
+		}
+		_ = session.AppendEvent(c.store.Dir(), session.Event{Type: kind})
+	}
 }
 
 // deleteConversation takes a chat away, opening another one if it was the
@@ -222,15 +237,16 @@ func (a *app) deleteConversation(c *conversation) {
 			a.ticking = false
 		}
 	}
-	// The chat's memory and its transcript folder go with it.
+	// The chat's memory and its transcript folder go with it: to the trash
+	// folder, or removed outright when the config says so.
 	if sess := a.model.forgetSession(c.id); sess != nil && a.history != nil {
 		a.history.Unbind(sess)
 	}
-	if c.store != nil {
-		_ = transcript.Remove(c.store.Dir())
-	} else if c.sid != "" {
-		if dir, err := transcript.SessionDir(c.sid); err == nil {
-			_ = transcript.Remove(dir)
+	if c.sid != "" {
+		if err := session.Delete(a.sessionRoot(), c.sid, a.cfg.trashSessions()); err != nil {
+			if dir, derr := transcript.SessionDir(c.sid); derr == nil {
+				_ = transcript.Remove(dir)
+			}
 		}
 	}
 	proj := c.proj

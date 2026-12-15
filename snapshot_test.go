@@ -14,6 +14,7 @@ import (
 
 // TestSnapshots draws the window offscreen, for the screenshots of the README.
 func TestSnapshots(t *testing.T) {
+	isolateProfile(t)
 	if os.Getenv("YY_SNAPSHOT") == "" {
 		t.Skip("set YY_SNAPSHOT=1 to write the screenshots")
 	}

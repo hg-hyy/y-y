@@ -28,7 +28,13 @@ type config struct {
 	Projects []projectConfig `json:"projects"`
 	// Tools switches optional tools on or off.
 	Tools toolConfig `json:"tools"`
+	// TrashSessions keeps a deleted chat in the sessions trash folder; unset
+	// means on, so only false removes a chat outright.
+	TrashSessions *bool `json:"trashSessions,omitempty"`
 }
+
+// trashSessions reports whether deleting a chat moves it to the trash folder.
+func (c config) trashSessions() bool { return c.TrashSessions == nil || *c.TrashSessions }
 
 // toolConfig is which optional tools the model is given.
 type toolConfig struct {

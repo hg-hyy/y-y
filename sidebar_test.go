@@ -289,14 +289,14 @@ func TestProjectRowFoldsChats(t *testing.T) {
 	if !p.open.Peek() {
 		t.Fatal("a project should start expanded")
 	}
-	if err := tt.Click("Open project "+p.title()); err != nil {
+	if err := tt.Click("Open project " + p.title()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if p.open.Peek() {
 		t.Fatal("clicking the project did not fold its chats")
 	}
-	if err := tt.Click("Open project "+p.title()); err != nil {
+	if err := tt.Click("Open project " + p.title()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

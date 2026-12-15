@@ -49,6 +49,7 @@ func TestSaveSettings(t *testing.T) {
 
 // TestSettingsCloses cancels the dialog without keeping anything.
 func TestSettingsCloses(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()

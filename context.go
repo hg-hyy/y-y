@@ -36,6 +36,7 @@ func (a *app) ensureStore(c *conversation) *transcript.Store {
 		return nil
 	}
 	c.store = st
+	st.SetMeta(func(m *transcript.Meta) { a.fillMeta(c, m) })
 	return st
 }
 

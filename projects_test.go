@@ -153,6 +153,7 @@ func TestExplorerFollowsTheChat(t *testing.T) {
 
 // TestProjectsSurvive reads the projects from the config of the run before.
 func TestProjectsSurvive(t *testing.T) {
+	isolateProfile(t)
 	dir := t.TempDir()
 	a, tt := projectWindow(t)
 	a.addProjectFolder(dir)

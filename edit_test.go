@@ -11,6 +11,7 @@ import (
 // TestEditButtonAfterTime checks that a user's message keeps its time on the
 // left of its actions: copy then edit, all on one row after the message.
 func TestEditButtonAfterTime(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	tt := ui.NewTester(a.view, 1120, 760)
@@ -42,6 +43,7 @@ func TestEditButtonAfterTime(t *testing.T) {
 // TestInlineEditResend edits a message where it sits and resends it: the old
 // answer is dropped and a fresh one takes its place.
 func TestInlineEditResend(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: chatTestServer(t), APIKey: "test", Model: "m", Theme: "dark"})
 	seedConversation(a, false)
 	tt := ui.NewTester(a.view, 1120, 760)
@@ -91,6 +93,7 @@ func TestInlineEditResend(t *testing.T) {
 
 // TestInlineEditCancel leaves the message untouched when the edit is cancelled.
 func TestInlineEditCancel(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	tt := ui.NewTester(a.view, 1120, 760)
@@ -120,6 +123,7 @@ func TestInlineEditCancel(t *testing.T) {
 // TestMessagesAlignWithComposer checks that the answer's left margin matches
 // the composer's left margin, with or without the question rail showing.
 func TestMessagesAlignWithComposer(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	tt := ui.NewTester(a.view, 1120, 760)
@@ -150,6 +154,7 @@ func TestMessagesAlignWithComposer(t *testing.T) {
 // TestChatWidthRespondsToWindow checks that the conversation and composer
 // grow to 1008 on a wide screen and stay 848 otherwise, following resizes.
 func TestChatWidthRespondsToWindow(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	tt := ui.NewTester(a.view, 1440, 800)

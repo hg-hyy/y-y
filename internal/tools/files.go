@@ -53,6 +53,10 @@ type Workspace struct {
 	Sandbox sandbox.Mode
 	// History keeps a copy of a file before a tool overwrites it; nil skips it.
 	History *History
+	// Session and Turn tag the copies with the chat and turn that made the
+	// change, so /undo can restore one turn's files.
+	Session string
+	Turn    int
 }
 
 func (w Workspace) guard() sandbox.Guard {
@@ -237,7 +241,7 @@ func (w Workspace) capture(abs, note string) (Entry, bool) {
 	if w.History == nil {
 		return Entry{}, false
 	}
-	e, err := w.History.Capture(abs, "", note)
+	e, err := w.History.CaptureTurn(abs, w.Session, w.Turn, note)
 	if err != nil {
 		return Entry{}, false
 	}

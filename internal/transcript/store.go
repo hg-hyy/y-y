@@ -31,8 +31,8 @@ const (
 	metaFile       = "meta.json"
 )
 
-// Meta is what meta.json keeps: the transcript fingerprint, the turn count
-// and the token totals shown in the meter line.
+// Meta is what meta.json keeps: the session's name and place, the transcript
+// fingerprint, the turn count and the token totals shown in the meter line.
 type Meta struct {
 	TranscriptSHA         string  `json:"transcript_sha"`
 	TranscriptEditPending bool    `json:"transcript_edit_pending"`
@@ -47,6 +47,18 @@ type Meta struct {
 	CostUSD               float64 `json:"cost_usd"`
 	CostKnown             bool    `json:"cost_known"`
 	ElapsedSeconds        float64 `json:"elapsed_s"`
+
+	// Session metadata, filled by the app when a chat is created or changed,
+	// so the list of chats comes back after a restart.
+	Title       string    `json:"title,omitempty"`
+	ProjectPath string    `json:"project_path,omitempty"`
+	Pinned      bool      `json:"pinned,omitempty"`
+	Provider    string    `json:"provider,omitempty"`
+	Model       string    `json:"model,omitempty"`
+	Cwd         string    `json:"cwd,omitempty"`
+	Trusted     bool      `json:"trusted"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at,omitempty"`
 }
 
 // Store is one conversation's transcript and meta, held in memory and written
@@ -104,9 +116,44 @@ func (s *Store) Path() string {
 	return filepath.Join(s.dir, transcriptFile)
 }
 
+// MetaCopy returns a copy of the store's meta.
+func (s *Store) MetaCopy() Meta {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Meta
+}
+
+// SetMeta changes the meta under the store's lock and writes meta.json.
+func (s *Store) SetMeta(fn func(*Meta)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn(&s.Meta)
+	s.saveMetaLocked()
+}
+
+// ReplaceItems replaces the transcript with repaired items and writes it as
+// the accepted transcript.
+func (s *Store) ReplaceItems(items []*message.Message) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Items = items
+	s.SavedLen = len(items)
+	s.EditedPending = false
+	s.Meta.TranscriptEditPending = false
+	s.saveTranscriptLocked(true)
+}
+
 // Dir is the store's directory.
 func (s *Store) Dir() string {
 	return s.dir
+}
+
+// ItemsCopy returns a copy of the transcript's items, safe to read while a
+// run appends to them.
+func (s *Store) ItemsCopy() []*message.Message {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]*message.Message(nil), s.Items...)
 }
 
 // Empty reports whether the transcript holds no messages yet, as a fresh
@@ -196,6 +243,7 @@ func (s *Store) EndTurn(elapsed time.Duration) string {
 	if elapsed > 0 {
 		s.Meta.ElapsedSeconds += elapsed.Seconds()
 	}
+	s.Meta.UpdatedAt = time.Now()
 	line := s.statusLineLocked()
 	s.Items = append(s.Items, message.NewText(line))
 	s.saveTranscriptLocked(true)

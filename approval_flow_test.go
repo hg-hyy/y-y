@@ -41,6 +41,9 @@ type modelTurn struct {
 	usage   *modelUsage
 	status  int
 	errBody string
+	// delay holds the answer back for that long, so a test can act while
+	// the model call is still in flight (a steer, a stop).
+	delay time.Duration
 }
 
 // fakeModel is a chat-completions stream that answers from a script and keeps
@@ -69,6 +72,13 @@ func newFakeModel(t *testing.T, turns ...modelTurn) (*fakeModel, string) {
 		}
 		fm.mu.Unlock()
 
+		if turn.delay > 0 {
+			select {
+			case <-time.After(turn.delay):
+			case <-r.Context().Done():
+				return
+			}
+		}
 		if turn.status != 0 {
 			body := turn.errBody
 			if body == "" {
@@ -238,6 +248,7 @@ func TestApprovalDialogEndToEnd(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			isolateProfile(t)
 			var hits atomic.Int32
 			page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hits.Add(1)
@@ -302,6 +313,7 @@ func TestApprovalDialogCancelAndExpire(t *testing.T) {
 	t.Cleanup(func() { approvalTimeout = old })
 
 	t.Run("expire", func(t *testing.T) {
+		isolateProfile(t)
 		fm, baseURL := newFakeModel(t,
 			modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
 			modelTurn{text: "all done"},
@@ -325,6 +337,7 @@ func TestApprovalDialogCancelAndExpire(t *testing.T) {
 	})
 
 	t.Run("dismissed", func(t *testing.T) {
+		isolateProfile(t)
 		fm, baseURL := newFakeModel(t,
 			modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
 			modelTurn{text: "all done"},
@@ -434,6 +447,7 @@ func TestUnsafeCommandSessionOnly(t *testing.T) {
 // TestUnsafeRebuildsAgentKeepsSession checks that switching unsafe rebuilds the
 // agent but keeps the chat's memory.
 func TestUnsafeRebuildsAgentKeepsSession(t *testing.T) {
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	ag := a.model.prepare(a)
 	sess, err := a.model.session(t.Context(), ag, 1)

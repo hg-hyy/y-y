@@ -204,9 +204,15 @@ func newApp(cfg config) *app {
 	a.loadDir(homeDir())
 	// The projects the config kept, and the chats already made for them.
 	a.loadProjects(cfg)
-	// The window opens on a chat of its own, listed like the ones after it.
-	a.cur = a.newConversation()
-	a.active.Set(a.cur.id)
+	// The chats kept on disk come back first; the window opens on the newest
+	// of them, or on a fresh one when there are none.
+	a.restoreSessions()
+	if convs := a.convs.Peek(); len(convs) > 0 {
+		a.openConversation(convs[0])
+	} else {
+		a.cur = a.newConversation()
+		a.active.Set(a.cur.id)
+	}
 	return a
 }
 

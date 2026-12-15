@@ -30,6 +30,7 @@ func (a *app) trustAnswer(trusted bool) {
 		p.trusted = trusted
 		p.trustAsked = true
 		a.saveProjects()
+		a.persistMeta(a.cur)
 	}
 	if text != "" {
 		a.beginSend(text)
