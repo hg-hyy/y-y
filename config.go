@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"yy/internal/approval"
+	"yy/internal/mcp"
 )
 
 // config is what the app remembers between runs: the model it asks, and how
@@ -28,10 +29,39 @@ type config struct {
 	Projects []projectConfig `json:"projects"`
 	// Tools switches optional tools on or off.
 	Tools toolConfig `json:"tools"`
+	// MCPServers are the MCP servers the person configured, by name. The
+	// `yy mcp` commands write them; a folder's own files never add one.
+	MCPServers map[string]mcp.Server `json:"mcp_servers,omitempty"`
+	// MCP switches how MCP tools reach the model.
+	MCP mcpConfig `json:"mcp"`
+	// Skills switches how skills reach the model.
+	Skills skillsConfig `json:"skills"`
 	// TrashSessions keeps a deleted chat in the sessions trash folder; unset
 	// means on, so only false removes a chat outright.
 	TrashSessions *bool `json:"trashSessions,omitempty"`
 }
+
+// mcpConfig is how MCP servers are offered to the model: by name in the
+// first message only, or also mounted as function tools.
+type mcpConfig struct {
+	// MountTools mounts every MCP server's tools as function tools named
+	// mcp__<server>__<tool>, each marked approval-required. Unset means off.
+	MountTools *bool `json:"mount_tools,omitempty"`
+}
+
+// mountTools reports whether MCP tools are mounted as function tools.
+func (m mcpConfig) mountTools() bool { return m.MountTools != nil && *m.MountTools }
+
+// skillsConfig is how skills are offered to the model.
+type skillsConfig struct {
+	// Provider turns on the framework's skills provider: the model gets
+	// load_skill, read_skill_resource and run_skill_script, and the skills
+	// are listed in the instructions. Unset means off.
+	Provider *bool `json:"provider,omitempty"`
+}
+
+// provider reports whether the native skills provider is on.
+func (s skillsConfig) provider() bool { return s.Provider != nil && *s.Provider }
 
 // trashSessions reports whether deleting a chat moves it to the trash folder.
 func (c config) trashSessions() bool { return c.TrashSessions == nil || *c.TrashSessions }
@@ -118,6 +148,9 @@ func loadConfig() config {
 	if stored.Tools != nil {
 		cfg.Tools = *stored.Tools
 	}
+	cfg.MCPServers = stored.MCPServers
+	cfg.MCP = stored.MCP
+	cfg.Skills = stored.Skills
 	return cfg
 }
 

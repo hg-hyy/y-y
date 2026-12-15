@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/microsoft/agent-framework-go/agent"
+	agentskills "github.com/microsoft/agent-framework-go/agent/skills"
 	"github.com/microsoft/agent-framework-go/message"
 	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
 	"github.com/microsoft/agent-framework-go/tool"
@@ -20,6 +21,7 @@ import (
 	"github.com/openai/openai-go/v3/option"
 
 	"yy/internal/approval"
+	"yy/internal/mcp"
 	"yy/internal/prompt"
 	"yy/internal/sandbox"
 	"yy/internal/session"
@@ -33,6 +35,11 @@ type model struct {
 	cfg      config
 	agent    *agent.Agent
 	sessions map[int]*agent.Session
+	// mcp is the client of the MCP servers whose tools are mounted, and
+	// skills the native skills provider; both go with the agent they were
+	// made for.
+	mcp    *mcp.Client
+	skills *agentskills.ContextProvider
 }
 
 // prepare returns the agent, making it on first use and after the settings
@@ -47,6 +54,20 @@ func (m *model) prepare(a *app) *agent.Agent {
 		option.WithAPIKey(m.cfg.APIKey),
 		option.WithBaseURL(m.cfg.BaseURL),
 	)
+	// yy's own tools, and when the config asks for them the MCP servers'
+	// tools and the native skills provider.
+	list := a.tools()
+	var mcpClient *mcp.Client
+	if m.cfg.MCP.mountTools() && len(m.cfg.MCPServers) > 0 {
+		mcpClient = mcp.NewClient(m.cfg.MCPServers)
+		list = append(list, a.mcpTools(mcpClient)...)
+	}
+	var providers []agent.ContextProvider
+	var skillsProv *agentskills.ContextProvider
+	if m.cfg.Skills.provider() {
+		skillsProv = newSkillsProvider(a)
+		providers = append(providers, skillsProv)
+	}
 	m.agent = openaiprovider.NewChatCompletionsAgent(client, openaiprovider.AgentConfig{
 		Model: m.cfg.Model,
 		Config: agent.Config{
@@ -60,7 +81,8 @@ func (m *model) prepare(a *app) *agent.Agent {
 			// A message sent while a run is in flight is queued on the
 			// session and picked up by the next model call.
 			EnableMessageInjection: true,
-			Tools:                  a.tools(),
+			Tools:                  list,
+			ContextProviders:       providers,
 			Middlewares: []agent.Middleware{
 				// The guard runs before a tool: a red line is refused there
 				// even if it somehow got past the approval flow.
@@ -71,7 +93,22 @@ func (m *model) prepare(a *app) *agent.Agent {
 			},
 		},
 	})
+	m.mcp = mcpClient
+	m.skills = skillsProv
 	return m.agent
+}
+
+// closeResources ends what the last agent was built with: its MCP servers
+// and its skills provider.
+func (m *model) closeResources() {
+	if m.mcp != nil {
+		_ = m.mcp.Close()
+		m.mcp = nil
+	}
+	if m.skills != nil {
+		_ = m.skills.Close()
+		m.skills = nil
+	}
 }
 
 // session returns the chat's session, making it on first use.
@@ -106,6 +143,7 @@ func (m *model) rebuild() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.agent = nil
+	m.closeResources()
 }
 
 // forgetSessions forgets every chat's session, as a new agent wants.
@@ -122,6 +160,7 @@ func (m *model) reset(cfg config) {
 	m.cfg = cfg
 	m.agent = nil
 	m.sessions = nil
+	m.closeResources()
 }
 
 // forgetSession drops the agent's memory of one chat, so a resent message
@@ -360,11 +399,17 @@ func rejectionReason(err error) (reason, detail string) {
 // describeCall says a tool call the way a step reads: "Read example.com", with
 // the argument in bold.
 func describeCall(name, args string) (lead, strong, tail string) {
+	if server, toolName, ok := mcp.ParseToolName(name); ok {
+		return "Called ", server + " " + toolName, ""
+	}
 	var in struct {
-		URL        string `json:"url"`
-		Expression string `json:"expression"`
-		Command    string `json:"command"`
-		Path       string `json:"path"`
+		URL          string `json:"url"`
+		Expression   string `json:"expression"`
+		Command      string `json:"command"`
+		Path         string `json:"path"`
+		SkillName    string `json:"skillName"`
+		ResourceName string `json:"resourceName"`
+		ScriptName   string `json:"scriptName"`
 	}
 	_ = json.Unmarshal([]byte(args), &in)
 	switch name {
@@ -408,6 +453,21 @@ func describeCall(name, args string) (lead, strong, tail string) {
 			return "Calculated", " an expression", ""
 		}
 		return "Calculated ", in.Expression, ""
+	case "load_skill":
+		if in.SkillName == "" {
+			return "Loaded", " a skill", ""
+		}
+		return "Loaded ", in.SkillName, ""
+	case "read_skill_resource":
+		if in.ResourceName == "" {
+			return "Read", " a skill resource", ""
+		}
+		return "Read ", in.ResourceName, ""
+	case "run_skill_script":
+		if in.ScriptName == "" {
+			return "Ran", " a skill script", ""
+		}
+		return "Ran ", in.ScriptName, ""
 	}
 	return "Called ", name, ""
 }

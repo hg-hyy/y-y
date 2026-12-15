@@ -11,6 +11,7 @@ import (
 	"github.com/microsoft/agent-framework-go/agent/harness/toolapproval"
 	"github.com/microsoft/agent-framework-go/message"
 
+	"yy/internal/mcp"
 	"yy/internal/policy"
 )
 
@@ -40,21 +41,22 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 	if p := policy.Explain(name, argsJSON); p != nil {
 		return Decision{Verdict: Deny, Reason: p.Refusal()}
 	}
+	n := strings.ToLower(strings.TrimSpace(name))
 	switch m {
 	case Unsafe:
 		return Decision{Verdict: Allow}
 	case Always:
-		if RequiresApproval(name) {
+		if RequiresApproval(n) {
 			return Decision{Verdict: Ask}
 		}
 		return Decision{Verdict: Allow}
 	case Network:
-		if policy.ReachesNetwork(name, argsJSON) || policy.IsDangerous(name, argsJSON) {
+		if policy.ReachesNetwork(n, argsJSON) || policy.IsDangerous(n, argsJSON) || externalTool(n) {
 			return Decision{Verdict: Ask}
 		}
 		return Decision{Verdict: Allow}
 	default: // Auto
-		if policy.IsDangerous(name, argsJSON) {
+		if policy.IsDangerous(n, argsJSON) || externalTool(n) {
 			return Decision{Verdict: Ask}
 		}
 		return Decision{Verdict: Allow}
@@ -63,10 +65,19 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 
 // RequiresApproval reports whether a tool is wrapped so that every call goes
 // through the approval flow (and the mode rules decide whether to ask).
-// Read-only local tools (read_file, calculate) are not wrapped.
+// Read-only local tools (read_file, calculate, load_skill, read_skill_resource)
+// are not wrapped.
 func RequiresApproval(name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
-	return policy.IsCommandTool(n) || policy.IsWriteTool(n) || n == "fetch_url"
+	return policy.IsCommandTool(n) || policy.IsWriteTool(n) || n == "fetch_url" || externalTool(n)
+}
+
+// externalTool reports whether name is a tool outside yy's built-in set: a
+// mounted MCP tool (mcp__<server>__<tool>) or a skill's script runner. They
+// run code yy's own sandbox and red lines do not cover, so every mode but
+// unsafe asks before running them.
+func externalTool(n string) bool {
+	return strings.HasPrefix(n, "mcp__") || n == "run_skill_script"
 }
 
 // Answer is what the user answered in the approval dialog.
@@ -128,6 +139,13 @@ func (c Call) args() map[string]string {
 // "bash rm -rf build" or "fetch_url example.com".
 func (c Call) Label() string {
 	args := c.args()
+	if server, tool, ok := mcp.ParseToolName(c.Name); ok {
+		label := "mcp " + oneLine(server, 60) + " " + oneLine(tool, 100)
+		if a := oneLine(c.Arguments, 100); a != "" && a != "{}" && a != "null" {
+			label += " " + a
+		}
+		return label
+	}
 	switch c.Name {
 	case "bash":
 		if cmd := oneLine(args["command"], 100); cmd != "" {
@@ -148,6 +166,13 @@ func (c Call) Label() string {
 		if e := args["expression"]; e != "" {
 			return "calculate " + oneLine(e, 100)
 		}
+	case "run_skill_script":
+		if s := args["scriptName"]; s != "" {
+			if k := args["skillName"]; k != "" {
+				return "run_skill_script " + oneLine(k, 60) + " " + oneLine(s, 100)
+			}
+			return "run_skill_script " + oneLine(s, 100)
+		}
 	}
 	if a := oneLine(c.Arguments, 100); a != "" {
 		return c.Name + " " + a
@@ -159,6 +184,9 @@ func (c Call) Label() string {
 // is about to do.
 func (c Call) Detail() string {
 	args := c.args()
+	if server, tool, ok := mcp.ParseToolName(c.Name); ok {
+		return "Calls the MCP tool " + oneLine(tool, 100) + " on server " + oneLine(server, 100) + "."
+	}
 	switch c.Name {
 	case "bash":
 		if cmd := args["command"]; cmd != "" {
@@ -186,6 +214,11 @@ func (c Call) Detail() string {
 		if e := args["expression"]; e != "" {
 			return "Evaluates " + oneLine(e, 200) + " on this computer."
 		}
+	case "run_skill_script":
+		if s := args["scriptName"]; s != "" {
+			return "Runs the skill's script " + oneLine(s, 200) + " on this computer."
+		}
+		return "Runs a skill's script on this computer."
 	}
 	return "Runs the tool on this computer."
 }

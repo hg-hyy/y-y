@@ -235,6 +235,20 @@ func within(root, dir string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
+// projectBases lists the folders a project's own files are read from: the
+// repository root when cwd is inside one, and cwd.
+func projectBases(cwd, gitRoot string) []string {
+	cwd = filepath.Clean(cwd)
+	var bases []string
+	if gitRoot != "" && within(gitRoot, cwd) {
+		bases = append(bases, filepath.Clean(gitRoot))
+	}
+	if len(bases) == 0 || !strings.EqualFold(bases[0], cwd) {
+		bases = append(bases, cwd)
+	}
+	return bases
+}
+
 // SkillDirs lists the folders skills are discovered in: the person's skills
 // always, the project's (from the repository root and cwd) only when the
 // folder is trusted.
@@ -246,16 +260,25 @@ func SkillDirs(userDir, cwd, gitRoot string, trusted bool) []string {
 	if !trusted || strings.TrimSpace(cwd) == "" {
 		return dirs
 	}
-	cwd = filepath.Clean(cwd)
-	bases := []string{}
-	if gitRoot != "" && within(gitRoot, cwd) {
-		bases = append(bases, filepath.Clean(gitRoot))
-	}
-	if len(bases) == 0 || !strings.EqualFold(bases[0], cwd) {
-		bases = append(bases, cwd)
-	}
-	for _, base := range bases {
+	for _, base := range projectBases(cwd, gitRoot) {
 		dirs = append(dirs, filepath.Join(base, ".agents", "skills"), filepath.Join(base, ".yy", "skills"))
+	}
+	return dirs
+}
+
+// CommandDirs lists the folders custom commands are discovered in: the
+// person's commands always, the project's (.yy/commands, from the repository
+// root and cwd) only when the folder is trusted.
+func CommandDirs(userDir, cwd, gitRoot string, trusted bool) []string {
+	var dirs []string
+	if userDir != "" {
+		dirs = append(dirs, userDir)
+	}
+	if !trusted || strings.TrimSpace(cwd) == "" {
+		return dirs
+	}
+	for _, base := range projectBases(cwd, gitRoot) {
+		dirs = append(dirs, filepath.Join(base, ".yy", "commands"))
 	}
 	return dirs
 }

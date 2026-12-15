@@ -115,6 +115,12 @@ func modelInvocation(value string) bool {
 	return true
 }
 
+// AllowsModel reports whether a SKILL.md's text lets the model see and invoke
+// the skill; disable-model-invocation: true keeps it to its /NAME command.
+func AllowsModel(text string) bool {
+	return modelInvocation(FrontMatter(text)["disable-model-invocation"])
+}
+
 func oneLine(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > max {

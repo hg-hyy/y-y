@@ -533,6 +533,9 @@ func (a *app) errorNote(t *turn) {
 func (a *app) composer() {
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24, 14, 24)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(func() float32 { return a.chatWidth() }), s.Gap(7)).Children(func() {
+			// The / menu sits just above the field while the draft is a
+			// command being typed.
+			ui.Show(func() bool { return len(a.slashMatches()) > 0 }, func() { a.slashMenu() }, nil)
 			ui.Column().Style(s.Padding(8, 11), s.Radius(20), s.Background(bgField),
 				s.BorderWidth(1), s.BorderColor(fgBorder), s.Gap(2)).Children(func() {
 				field := ui.TextArea(a.draft).Lines(1, 8).Placeholder("Ask a follow up")

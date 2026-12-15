@@ -253,3 +253,32 @@ func TestSkillDirs(t *testing.T) {
 		t.Fatalf("root==cwd dirs = %v", got)
 	}
 }
+
+// TestCommandDirs lists the person's commands always, the project's
+// .yy/commands only when trusted.
+func TestCommandDirs(t *testing.T) {
+	user := `C:\appdata\yy\commands`
+	got := CommandDirs(user, `C:\work\sub`, `C:\work`, false)
+	if len(got) != 1 || got[0] != user {
+		t.Fatalf("untrusted dirs = %v", got)
+	}
+	got = CommandDirs(user, `C:\work\sub`, `C:\work`, true)
+	want := []string{
+		user,
+		filepath.Join(`C:\work`, ".yy", "commands"),
+		filepath.Join(`C:\work\sub`, ".yy", "commands"),
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("trusted dirs = %v, want %v", got, want)
+	}
+	got = CommandDirs(user, `C:\work`, `C:\work`, true)
+	if len(got) != 2 {
+		t.Fatalf("root==cwd dirs = %v", got)
+	}
+	if got := CommandDirs("", `C:\work`, `C:\work`, true); len(got) != 1 || got[0] != filepath.Join(`C:\work`, ".yy", "commands") {
+		t.Fatalf("no user dir = %v", got)
+	}
+	if got := CommandDirs(user, "", "", true); len(got) != 1 {
+		t.Fatalf("no cwd = %v", got)
+	}
+}

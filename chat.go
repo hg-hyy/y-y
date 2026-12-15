@@ -88,6 +88,7 @@ func (a *app) send() {
 		a.draft.Set("")
 		return
 	}
+	text = a.expandCommand(text)
 	if a.busy.Peek() {
 		a.draft.Set("")
 		a.steer(text)
@@ -201,6 +202,9 @@ func (a *app) command(text string) bool {
 	case "/undo", "/rewind-files":
 		a.undoFiles()
 		return true
+	case "/skills":
+		a.skillsCommand(text)
+		return true
 	case "/stop":
 		if a.busy.Peek() {
 			a.stop()
@@ -210,6 +214,62 @@ func (a *app) command(text string) bool {
 		return true
 	}
 	return false
+}
+
+// skillsCommand lists the skills the chat's folder offers. A skill that
+// turns off model invocation is marked: the model does not see it, but its
+// /NAME command still works.
+func (a *app) skillsCommand(cmd string) {
+	found := a.skillsFor(a.cur)
+	if len(found) == 0 {
+		a.notice(cmd, "No skills found. Add a folder with a SKILL.md under the yy skills folder, or under .agents/skills or .yy/skills of a trusted project.")
+		return
+	}
+	var b strings.Builder
+	b.WriteString("Skills:")
+	for _, s := range found {
+		b.WriteString("\n- /" + s.Name)
+		if !s.ModelInvocation {
+			b.WriteString(" (slash only)")
+		}
+		if s.Description != "" {
+			b.WriteString(": " + s.Description)
+		}
+	}
+	a.notice(cmd, b.String())
+}
+
+// expandCommand turns a /NAME of a skill or of a custom command into the
+// message the model gets: "Use the NAME skill." for a skill, the command's
+// template with $ARGUMENTS filled for a custom command. A line that is
+// neither is returned unchanged, to be sent as ordinary text.
+func (a *app) expandCommand(text string) string {
+	fields := strings.Fields(text)
+	if len(fields) == 0 || !strings.HasPrefix(fields[0], "/") {
+		return text
+	}
+	name := strings.TrimPrefix(fields[0], "/")
+	args := commandArg(text, fields[0])
+	for _, s := range a.skillsFor(a.cur) {
+		if !strings.EqualFold(s.Name, name) {
+			continue
+		}
+		msg := "Use the " + s.Name + " skill."
+		if args != "" {
+			msg += "\n\n" + args
+		}
+		return msg
+	}
+	for _, c := range a.commandsFor(a.cur) {
+		if !strings.EqualFold(c.Name, name) {
+			continue
+		}
+		if out := c.Expand(args); out != "" {
+			return out
+		}
+		return text
+	}
+	return text
 }
 
 // commandArg is what follows the command word, with the spaces between kept

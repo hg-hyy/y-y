@@ -6,9 +6,12 @@ package main
 
 import (
 	"log"
+	"os"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/mcp"
 )
 
 // minWidth is the narrowest yy goes: the list of chats, the room the composer
@@ -19,6 +22,11 @@ func main() {
 	app := mygo.App
 	// The name decides where the app keeps its data.
 	app.SetName("yy")
+	// `yy mcp ...` is a command line tool: it prints to the console and exits
+	// before a window or the single-instance lock exists.
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		os.Exit(mcp.RunCLI(os.Args[2:], os.Stdout, os.Stderr))
+	}
 
 	a := newApp(loadConfig())
 	// One yy at a time: a second launch brings the running window forward,
