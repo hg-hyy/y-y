@@ -14,13 +14,22 @@ import (
 // and shell tools have a workspace to work in.
 func projectApp(t *testing.T, dir, baseURL string) (*app, *ui.Tester) {
 	t.Helper()
+	isolateHome(t)
+	trusted := true
+	return projectAppWith(t, dir, baseURL, &trusted)
+}
+
+// projectAppWith builds an app in a project folder whose trust answer is
+// trusted: nil leaves the folder unasked, so the first message asks.
+func projectAppWith(t *testing.T, dir, baseURL string, trusted *bool) (*app, *ui.Tester) {
+	t.Helper()
 	a := newApp(config{
 		BaseURL:  baseURL,
 		APIKey:   "test",
 		Model:    "m",
 		Theme:    "dark",
 		Approval: "auto",
-		Projects: []projectConfig{{Name: "work", Path: dir}},
+		Projects: []projectConfig{{Name: "work", Path: dir, Trusted: trusted}},
 	})
 	a.projID.Set(1)
 	a.newChat()

@@ -1,0 +1,648 @@
+// Package transcript keeps a conversation's transcript.json, the file the
+// model owns: the framework writes it after every call, and when the file
+// changes between calls the model's version is what gets sent next. A small
+// meta.json beside it holds the turn counter and the token totals the meter
+// line is built from.
+package transcript
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/microsoft/agent-framework-go/agent"
+	"github.com/microsoft/agent-framework-go/message"
+)
+
+const (
+	transcriptFile = "transcript.json"
+	lastGoodFile   = "transcript.last_good.json"
+	metaFile       = "meta.json"
+)
+
+// Meta is what meta.json keeps: the transcript fingerprint, the turn count
+// and the token totals shown in the meter line.
+type Meta struct {
+	TranscriptSHA         string  `json:"transcript_sha"`
+	TranscriptEditPending bool    `json:"transcript_edit_pending"`
+	TranscriptEdits       int     `json:"transcript_edits"`
+	Turn                  int     `json:"turn"`
+	ModelCalls            int     `json:"model_calls"`
+	InputTokens           int64   `json:"input_tokens"`
+	OutputTokens          int64   `json:"output_tokens"`
+	CachedTokens          int64   `json:"cached_tokens"`
+	ReasoningTokens       int64   `json:"reasoning_tokens"`
+	LastContextTokens     int64   `json:"last_context_tokens"`
+	CostUSD               float64 `json:"cost_usd"`
+	CostKnown             bool    `json:"cost_known"`
+	ElapsedSeconds        float64 `json:"elapsed_s"`
+}
+
+// Store is one conversation's transcript and meta, held in memory and written
+// to its directory.
+type Store struct {
+	mu  sync.Mutex
+	dir string
+
+	// Items is the transcript as the model will see it next: history plus
+	// everything sent and received in this turn so far.
+	Items []*message.Message
+	// SavedLen is how many leading items were in the last loaded or written
+	// transcript.json; Items[SavedLen:] is this turn's unsaved tail.
+	SavedLen int
+	// SHA is the fingerprint of the transcript.json last read or written.
+	SHA string
+	// EditedPending is true after an external edit was adopted, until a model
+	// call accepts it.
+	EditedPending bool
+	Meta          Meta
+
+	// pending notes wait for the next request; inflight notes are being sent
+	// with the current request and are stored after its request messages.
+	pending  []string
+	inflight []*message.Message
+	// lastRequest is what Invoking was asked to send, so a rejected edit can
+	// be retried with the same messages.
+	lastRequest []*message.Message
+	started     time.Time
+}
+
+// Open loads the store in dir, making the directory when needed. A missing
+// transcript is an empty one.
+func Open(dir string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	s := &Store{dir: dir, started: time.Now()}
+	if data, err := os.ReadFile(filepath.Join(dir, metaFile)); err == nil {
+		_ = json.Unmarshal(data, &s.Meta)
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, transcriptFile)); err == nil {
+		if items, perr := parseItems(raw); perr == nil {
+			s.Items = items
+			s.SavedLen = len(items)
+			s.SHA = hash(raw)
+			s.Meta.TranscriptSHA = s.SHA
+		}
+	}
+	return s, nil
+}
+
+// Path is the transcript.json the model may edit.
+func (s *Store) Path() string {
+	return filepath.Join(s.dir, transcriptFile)
+}
+
+// Dir is the store's directory.
+func (s *Store) Dir() string {
+	return s.dir
+}
+
+// Empty reports whether the transcript holds no messages yet, as a fresh
+// chat's does: its first message carries the <context> block.
+func (s *Store) Empty() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.Items) == 0
+}
+
+// PendingEdit reports whether an external edit was adopted and no model call
+// has accepted it yet.
+func (s *Store) PendingEdit() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.EditedPending
+}
+
+// Invoking returns the history followed by the messages of this call and any
+// notes waiting to be sent. Before doing so it adopts an external edit of
+// transcript.json, if the file changed since it was last read or written.
+func (s *Store) Invoking(ctx context.Context, in agent.InvokingContext) ([]*message.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadIfEditedLocked()
+	out := make([]*message.Message, 0, len(s.Items)+len(in.Messages)+len(s.pending))
+	out = append(out, s.Items...)
+	out = append(out, in.Messages...)
+	s.inflight = nil
+	for _, note := range s.pending {
+		s.inflight = append(s.inflight, message.NewText(note))
+	}
+	s.pending = nil
+	out = append(out, s.inflight...)
+	s.lastRequest = in.Messages
+	return out, nil
+}
+
+// Invoked stores what the call sent and what it answered, accounts its usage
+// and notes that any adopted edit was accepted. The transcript itself is
+// written once a turn ends, so that an edit made mid-turn keeps this turn's
+// messages as its tail.
+func (s *Store) Invoked(ctx context.Context, in agent.InvokedContext) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if in.Err != nil {
+		s.inflight = nil
+		return nil
+	}
+	s.Items = append(s.Items, withoutUsage(in.RequestMessages)...)
+	s.Items = append(s.Items, s.inflight...)
+	s.inflight = nil
+	s.Items = append(s.Items, withoutUsage(in.ResponseMessages)...)
+	s.Meta.ModelCalls++
+	s.accountLocked(in.ResponseMessages)
+	s.EditedPending = false
+	s.saveMetaLocked()
+	return nil
+}
+
+// DiscardTurn drops what this turn added to the transcript without saving it,
+// so a failed or stopped turn leaves no unanswered tool call behind.
+func (s *Store) DiscardTurn() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.SavedLen
+	if n < 0 {
+		n = 0
+	}
+	if n > len(s.Items) {
+		n = len(s.Items)
+	}
+	s.Items = append([]*message.Message(nil), s.Items[:n]...)
+	s.pending = nil
+	s.inflight = nil
+	s.lastRequest = nil
+	s.EditedPending = false
+	s.Meta.TranscriptEditPending = false
+}
+
+// EndTurn closes a user turn: it counts the turn, appends the meter line to
+// the transcript and writes both files. It returns the meter line.
+func (s *Store) EndTurn(elapsed time.Duration) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Meta.Turn++
+	if elapsed > 0 {
+		s.Meta.ElapsedSeconds += elapsed.Seconds()
+	}
+	line := s.statusLineLocked()
+	s.Items = append(s.Items, message.NewText(line))
+	s.saveTranscriptLocked(true)
+	return line
+}
+
+// Note queues a line for the model's next request, like the harness notes.
+func (s *Store) Note(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pending = append(s.pending, text)
+}
+
+// RetryMessages returns the messages the last Invoking was asked to send.
+func (s *Store) RetryMessages() []*message.Message {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]*message.Message(nil), s.lastRequest...)
+}
+
+// Revert puts back the last accepted transcript after the API rejected an
+// edited one. It reports whether there was a last good transcript to restore.
+func (s *Store) Revert(reason, detail string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	raw, err := os.ReadFile(filepath.Join(s.dir, lastGoodFile))
+	if err != nil {
+		return false
+	}
+	items, perr := parseItems(raw)
+	if perr != nil {
+		return false
+	}
+	s.Items = items
+	s.SavedLen = len(items)
+	s.EditedPending = false
+	s.Meta.TranscriptEditPending = false
+	note := fmt.Sprintf("[harness] the API rejected your edited transcript (%s); the last accepted transcript was restored.", reason)
+	if detail = strings.TrimSpace(detail); detail != "" {
+		if r := []rune(detail); len(r) > 1500 {
+			detail = string(r[:1500])
+		}
+		note += " Error: " + detail
+	}
+	s.pending = append(s.pending, note)
+	// Write the restored transcript over the rejected edit, so the next call
+	// does not adopt the rejected file again.
+	s.saveTranscriptLocked(false)
+	return true
+}
+
+// Reset clears the transcript and its files, as a fresh session.
+func (s *Store) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Items = nil
+	s.SavedLen = 0
+	s.SHA = ""
+	s.EditedPending = false
+	s.Meta = Meta{}
+	s.pending = nil
+	s.inflight = nil
+	s.lastRequest = nil
+	s.started = time.Now()
+	for _, name := range []string{transcriptFile, lastGoodFile, metaFile} {
+		_ = os.Remove(filepath.Join(s.dir, name))
+	}
+}
+
+// StatusLine is the meter line as it reads now.
+func (s *Store) StatusLine() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.statusLineLocked()
+}
+
+func (s *Store) statusLineLocked() string {
+	m := s.Meta
+	cost := ""
+	if m.CostKnown {
+		cost = fmt.Sprintf(" | $%.2f", m.CostUSD)
+	}
+	return fmt.Sprintf("[harness] turn %d | context %s tokens | total in %s (cached %s) out %s%s | %.1f min elapsed",
+		m.Turn, commas(m.LastContextTokens), commas(m.InputTokens), commas(m.CachedTokens), commas(m.OutputTokens), cost, m.ElapsedSeconds/60)
+}
+
+// loadIfEditedLocked adopts transcript.json when it differs from the copy last
+// read or written. An unreadable edit is ignored and noted; the previous
+// transcript stays in use.
+func (s *Store) loadIfEditedLocked() {
+	path := s.Path()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	sum := hash(raw)
+	if sum == s.SHA {
+		return
+	}
+	items, perr := parseItems(raw)
+	if perr != nil {
+		s.pending = append(s.pending, fmt.Sprintf("[harness] transcript.json was edited but could not be loaded (%s); the previous transcript is used.", perr))
+		s.SHA = sum
+		s.Meta.TranscriptSHA = sum
+		s.saveMetaLocked()
+		return
+	}
+	tail := s.tailLocked()
+	before := s.SavedLen
+	s.Items = append(items, tail...)
+	s.SavedLen = len(items)
+	s.SHA = sum
+	s.Meta.TranscriptSHA = sum
+	s.EditedPending = true
+	s.Meta.TranscriptEditPending = true
+	s.Meta.TranscriptEdits++
+	kept := ""
+	if len(tail) > 0 {
+		kept = fmt.Sprintf("; the %d items of the current turn were appended after them", len(tail))
+	}
+	s.pending = append(s.pending, fmt.Sprintf("[harness] loaded your edited transcript.json (%d -> %d items%s).", before, len(items), kept))
+	s.saveMetaLocked()
+}
+
+func (s *Store) tailLocked() []*message.Message {
+	n := s.SavedLen
+	if n < 0 {
+		n = 0
+	}
+	if n > len(s.Items) {
+		n = len(s.Items)
+	}
+	return append([]*message.Message(nil), s.Items[n:]...)
+}
+
+// saveTranscriptLocked writes transcript.json atomically, updates the
+// fingerprint and, when the transcript is good, keeps a last-good copy.
+func (s *Store) saveTranscriptLocked(good bool) {
+	payload := struct {
+		Items []*message.Message `json:"items"`
+	}{Items: s.Items}
+	if payload.Items == nil {
+		payload.Items = []*message.Message{}
+	}
+	raw, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return
+	}
+	raw = append(raw, '\n')
+	if err := writeAtomic(s.Path(), raw); err != nil {
+		return
+	}
+	s.SHA = hash(raw)
+	s.SavedLen = len(s.Items)
+	s.Meta.TranscriptSHA = s.SHA
+	s.Meta.TranscriptEditPending = s.EditedPending
+	if good && !s.EditedPending {
+		_ = writeAtomic(filepath.Join(s.dir, lastGoodFile), raw)
+	}
+	s.saveMetaLocked()
+}
+
+func (s *Store) saveMetaLocked() {
+	raw, err := json.MarshalIndent(s.Meta, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = writeAtomic(filepath.Join(s.dir, metaFile), append(raw, '\n'))
+}
+
+// accountLocked sums the usage a response carried into the meta totals. With
+// no usage, the context size is estimated from the transcript's text.
+func (s *Store) accountLocked(responses []*message.Message) {
+	var u message.UsageDetails
+	found := false
+	for _, m := range responses {
+		if m == nil {
+			continue
+		}
+		for _, c := range m.Contents {
+			if uc, ok := c.(*message.UsageContent); ok && uc != nil {
+				u.Add(uc.Details)
+				found = true
+			}
+		}
+	}
+	if found {
+		s.Meta.InputTokens += u.InputTokenCount
+		s.Meta.OutputTokens += u.OutputTokenCount
+		s.Meta.CachedTokens += u.CachedInputTokenCount
+		s.Meta.ReasoningTokens += u.ReasoningTokenCount
+		if u.InputTokenCount > 0 {
+			s.Meta.LastContextTokens = u.InputTokenCount
+			return
+		}
+	}
+	s.Meta.LastContextTokens = estimateTokens(s.Items)
+}
+
+// estimateTokens is a rough size for the context when the service reported no
+// usage: about four characters to a token, plus a little per message.
+func estimateTokens(items []*message.Message) int64 {
+	var chars int
+	for _, m := range items {
+		if m == nil {
+			continue
+		}
+		for _, c := range m.Contents {
+			switch v := c.(type) {
+			case *message.TextContent:
+				if v != nil {
+					chars += utf8.RuneCountInString(v.Text)
+				}
+			case *message.FunctionCallContent:
+				if v != nil {
+					chars += utf8.RuneCountInString(v.Name) + utf8.RuneCountInString(v.Arguments)
+				}
+			case *message.FunctionResultContent:
+				if v != nil {
+					if s, ok := v.Result.(string); ok {
+						chars += utf8.RuneCountInString(s)
+					}
+				}
+			}
+		}
+		chars += 16
+	}
+	tokens := int64(chars / 4)
+	if tokens == 0 && len(items) > 0 {
+		tokens = 1
+	}
+	return tokens
+}
+
+// withoutUsage drops UsageContent from messages: usage is accounted in meta,
+// not kept in the transcript.
+func withoutUsage(msgs []*message.Message) []*message.Message {
+	out := make([]*message.Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m == nil {
+			continue
+		}
+		hasUsage := false
+		for _, c := range m.Contents {
+			if _, ok := c.(*message.UsageContent); ok {
+				hasUsage = true
+				break
+			}
+		}
+		if !hasUsage {
+			out = append(out, m.Clone())
+			continue
+		}
+		kept := make(message.Contents, 0, len(m.Contents))
+		for _, c := range m.Contents {
+			if _, ok := c.(*message.UsageContent); !ok {
+				kept = append(kept, c)
+			}
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		cl := m.Clone()
+		cl.Contents = kept
+		out = append(out, cl)
+	}
+	return out
+}
+
+// parseItems reads a transcript file: {"items": [ {...}, ... ]} or a bare list
+// of message objects.
+func parseItems(raw []byte) ([]*message.Message, error) {
+	bad := errors.New(`expected {"items": [ {...}, ... ]}`)
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil, bad
+	}
+	list := trimmed
+	if trimmed[0] == '{' {
+		var wrapper struct {
+			Items json.RawMessage `json:"items"`
+		}
+		if err := json.Unmarshal(trimmed, &wrapper); err != nil || wrapper.Items == nil {
+			return nil, bad
+		}
+		list = bytes.TrimSpace(wrapper.Items)
+	} else if trimmed[0] != '[' {
+		return nil, bad
+	}
+	var raws []json.RawMessage
+	if err := json.Unmarshal(list, &raws); err != nil {
+		return nil, bad
+	}
+	for _, r := range raws {
+		t := bytes.TrimSpace(r)
+		if len(t) == 0 || t[0] != '{' {
+			return nil, bad
+		}
+	}
+	var items []*message.Message
+	if err := json.Unmarshal(list, &items); err != nil {
+		return nil, bad
+	}
+	for _, it := range items {
+		if it == nil {
+			return nil, bad
+		}
+	}
+	return items, nil
+}
+
+func hash(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func writeAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func commas(n int64) string {
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	s := fmt.Sprintf("%d", n)
+	var b strings.Builder
+	if neg {
+		b.WriteByte('-')
+	}
+	for i, r := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// RootDir is where conversation directories live:
+// <user config dir>/yy/sessions.
+func RootDir() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "yy", "sessions"), nil
+}
+
+// SessionDir is a conversation's directory under RootDir.
+func SessionDir(id string) (string, error) {
+	root, err := RootDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, id), nil
+}
+
+// Remove deletes a conversation's directory. A missing directory is fine.
+func Remove(dir string) error {
+	if dir == "" {
+		return nil
+	}
+	err := os.RemoveAll(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// Provider is the agent's HistoryProvider over per-session Stores. Each chat
+// has its own agent.Session; Bind ties the session to the chat's Store before
+// the chat runs.
+type Provider struct {
+	mu     sync.Mutex
+	stores map[*agent.Session]*Store
+}
+
+// NewProvider makes an empty provider.
+func NewProvider() *Provider {
+	return &Provider{stores: map[*agent.Session]*Store{}}
+}
+
+// Bind ties a session to a store.
+func (p *Provider) Bind(sess *agent.Session, s *Store) {
+	if sess == nil || s == nil {
+		return
+	}
+	p.mu.Lock()
+	p.stores[sess] = s
+	p.mu.Unlock()
+}
+
+// Unbind forgets a session's store.
+func (p *Provider) Unbind(sess *agent.Session) {
+	if sess == nil {
+		return
+	}
+	p.mu.Lock()
+	delete(p.stores, sess)
+	p.mu.Unlock()
+}
+
+func (p *Provider) storeFor(opts []agent.Option) *Store {
+	sess, ok := agent.GetOption(opts, agent.WithSession)
+	if !ok || sess == nil {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stores[sess]
+}
+
+// Invoking returns the session's history followed by the messages to send.
+func (p *Provider) Invoking(ctx context.Context, in agent.InvokingContext) ([]*message.Message, error) {
+	if s := p.storeFor(in.Options); s != nil {
+		return s.Invoking(ctx, in)
+	}
+	return in.Messages, nil
+}
+
+// Invoked stores the call's messages in the session's transcript.
+func (p *Provider) Invoked(ctx context.Context, in agent.InvokedContext) error {
+	if s := p.storeFor(in.Options); s != nil {
+		return s.Invoked(ctx, in)
+	}
+	return nil
+}

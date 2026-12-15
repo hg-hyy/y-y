@@ -1,0 +1,609 @@
+package transcript
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/microsoft/agent-framework-go/agent"
+	"github.com/microsoft/agent-framework-go/message"
+)
+
+func textMsg(role message.Role, text string) *message.Message {
+	m := message.NewText(text)
+	m.Role = role
+	return m
+}
+
+func callMsg(id, name, args string) *message.Message {
+	m := message.New(&message.FunctionCallContent{CallID: id, Name: name, Arguments: args})
+	m.Role = message.RoleAssistant
+	return m
+}
+
+func resultMsg(id, result string) *message.Message {
+	m := message.New(&message.FunctionResultContent{CallID: id, Result: result})
+	m.Role = message.RoleTool
+	return m
+}
+
+func invoking(items ...*message.Message) agent.InvokingContext {
+	return agent.InvokingContext{Messages: items}
+}
+
+func invoked(req, resp []*message.Message) agent.InvokedContext {
+	return agent.InvokedContext{RequestMessages: req, ResponseMessages: resp}
+}
+
+func readItems(t *testing.T, dir string) []*message.Message {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, transcriptFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := parseItems(raw)
+	if err != nil {
+		t.Fatalf("transcript.json does not parse: %v\n%s", err, raw)
+	}
+	return items
+}
+
+func texts(items []*message.Message) []string {
+	out := make([]string, 0, len(items))
+	for _, m := range items {
+		out = append(out, string(m.Role)+":"+m.String())
+	}
+	return out
+}
+
+var meterRE = regexp.MustCompile(`^\[harness\] turn \d+ \| context [\d,]+ tokens \| total in [\d,]+ \(cached [\d,]+\) out [\d,]+( \| \$[0-9.]+)? \| [0-9.]+ min elapsed$`)
+
+// TestRoundTrip saves a turn, reads the files back and checks the meter line.
+func TestRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := textMsg(message.RoleUser, "hi")
+	answer := textMsg(message.RoleAssistant, "hello")
+	answer.Contents = append(answer.Contents, &message.UsageContent{Details: message.UsageDetails{
+		InputTokenCount: 120, OutputTokenCount: 30, TotalTokenCount: 150, CachedInputTokenCount: 40,
+	}})
+
+	got, err := s.Invoking(context.Background(), invoking(user))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].String() != "hi" {
+		t.Fatalf("first request = %v, want [hi]", texts(got))
+	}
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{user}, []*message.Message{answer})); err != nil {
+		t.Fatal(err)
+	}
+	line := s.EndTurn(90 * time.Second)
+	if !meterRE.MatchString(line) {
+		t.Fatalf("meter line %q does not match the fixed format", line)
+	}
+	if line != "[harness] turn 1 | context 120 tokens | total in 120 (cached 40) out 30 | 1.5 min elapsed" {
+		t.Fatalf("meter line = %q", line)
+	}
+
+	items := readItems(t, dir)
+	if len(items) != 3 {
+		t.Fatalf("saved %d items, want user, assistant and meter: %v", len(items), texts(items))
+	}
+	if items[0].String() != "hi" || items[1].String() != "hello" || items[2].String() != line {
+		t.Fatalf("saved items = %v", texts(items))
+	}
+	for _, c := range items[1].Contents {
+		if _, ok := c.(*message.UsageContent); ok {
+			t.Fatal("usage was kept in the transcript")
+		}
+	}
+
+	metaRaw, err := os.ReadFile(filepath.Join(dir, metaFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meta Meta
+	if err := json.Unmarshal(metaRaw, &meta); err != nil {
+		t.Fatal(err)
+	}
+	if meta.Turn != 1 || meta.ModelCalls != 1 || meta.InputTokens != 120 || meta.OutputTokens != 30 ||
+		meta.CachedTokens != 40 || meta.LastContextTokens != 120 || meta.TranscriptEdits != 0 {
+		t.Fatalf("meta = %+v", meta)
+	}
+
+	// Reopening reads the same transcript and does not adopt it as an edit.
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reopened.Items) != 3 || reopened.SHA != s.SHA {
+		t.Fatalf("reopened items=%d sha=%q, want 3 and %q", len(reopened.Items), reopened.SHA, s.SHA)
+	}
+	next := textMsg(message.RoleUser, "again")
+	got, err = reopened.Invoking(context.Background(), invoking(next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 || got[0].String() != "hi" || got[3].String() != "again" {
+		t.Fatalf("reopened request = %v", texts(got))
+	}
+	for _, m := range got {
+		if strings.Contains(m.String(), "loaded your edited transcript") {
+			t.Fatalf("unchanged file was adopted as an edit: %v", texts(got))
+		}
+	}
+}
+
+// TestEditAdoptedBetweenTurns replaces transcript.json between turns: the
+// next request uses the edited items and the new message is not lost.
+func TestEditAdoptedBetweenTurns(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := func(user, answer string) {
+		u := textMsg(message.RoleUser, user)
+		a := textMsg(message.RoleAssistant, answer)
+		if _, err := s.Invoking(context.Background(), invoking(u)); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Invoked(context.Background(), invoked([]*message.Message{u}, []*message.Message{a})); err != nil {
+			t.Fatal(err)
+		}
+		s.EndTurn(time.Second)
+	}
+	turn("first question", "first answer")
+
+	// The model rewrites its context down to one short item.
+	edited := []*message.Message{textMsg(message.RoleUser, "short context")}
+	raw, _ := json.Marshal(struct {
+		Items []*message.Message `json:"items"`
+	}{Items: edited})
+	if err := os.WriteFile(filepath.Join(dir, transcriptFile), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	next := textMsg(message.RoleUser, "next question")
+	got, err := s.Invoking(context.Background(), invoking(next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("request = %v, want edited item, next question and the note", texts(got))
+	}
+	if got[0].String() != "short context" {
+		t.Fatalf("request did not use the edited transcript: %v", texts(got))
+	}
+	if got[1].String() != "next question" {
+		t.Fatalf("the new message was lost: %v", texts(got))
+	}
+	if !strings.Contains(got[2].String(), "loaded your edited transcript.json (3 -> 1 items)") {
+		t.Fatalf("no adoption note in %v", texts(got))
+	}
+	if !s.EditedPending {
+		t.Fatal("EditedPending is false after adopting an edit")
+	}
+
+	answer := textMsg(message.RoleAssistant, "second answer")
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{next}, []*message.Message{answer})); err != nil {
+		t.Fatal(err)
+	}
+	if s.EditedPending {
+		t.Fatal("EditedPending is still true after the call was accepted")
+	}
+	line := s.EndTurn(time.Second)
+	items := readItems(t, dir)
+	want := []string{"user:short context", "user:next question",
+		`user:[harness] loaded your edited transcript.json (3 -> 1 items).`,
+		"assistant:second answer", "user:" + line}
+	if strings.Join(texts(items), "|") != strings.Join(want, "|") {
+		t.Fatalf("saved = %v, want %v", texts(items), want)
+	}
+	if s.Meta.TranscriptEdits != 1 {
+		t.Fatalf("TranscriptEdits = %d, want 1", s.Meta.TranscriptEdits)
+	}
+}
+
+// TestEditMidTurnKeepsTail edits transcript.json during a turn, after the
+// model called a tool: the turn's messages so far stay after the edited items.
+func TestEditMidTurnKeepsTail(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Turn 1 is saved: [user1, assistant1, meter].
+	u1 := textMsg(message.RoleUser, "turn one")
+	a1 := textMsg(message.RoleAssistant, "answer one")
+	if _, err := s.Invoking(context.Background(), invoking(u1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{u1}, []*message.Message{a1})); err != nil {
+		t.Fatal(err)
+	}
+	s.EndTurn(time.Second)
+
+	// Turn 2: the model is asked, calls a tool, and the tool edits the file.
+	u2 := textMsg(message.RoleUser, "turn two")
+	call := callMsg("call-1", "edit_file", `{"path":"transcript.json"}`)
+	if _, err := s.Invoking(context.Background(), invoking(u2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{u2}, []*message.Message{call})); err != nil {
+		t.Fatal(err)
+	}
+	edited := []*message.Message{textMsg(message.RoleUser, "trimmed history")}
+	raw, _ := json.Marshal(struct {
+		Items []*message.Message `json:"items"`
+	}{Items: edited})
+	if err := os.WriteFile(filepath.Join(dir, transcriptFile), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	result := resultMsg("call-1", "Edited transcript.json")
+	got, err := s.Invoking(context.Background(), invoking(result))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// edited + tail(user2, call) + tool result + note.
+	if len(got) != 5 {
+		t.Fatalf("request = %v, want edited, tail, tool result and note", texts(got))
+	}
+	if got[0].String() != "trimmed history" {
+		t.Fatalf("first item = %q, want the edited one", got[0].String())
+	}
+	if got[1].String() != "turn two" || got[2].String() != "" {
+		t.Fatalf("tail = %v, want turn two and the tool call", texts(got[1:3]))
+	}
+	if fc, ok := got[2].Contents[0].(*message.FunctionCallContent); !ok || fc.CallID != "call-1" {
+		t.Fatalf("the assistant tool call was lost: %v", texts(got))
+	}
+	if fr, ok := got[3].Contents[0].(*message.FunctionResultContent); !ok || fr.CallID != "call-1" {
+		t.Fatalf("the tool result is not at the end: %v", texts(got))
+	}
+	if !strings.Contains(got[4].String(), "the 2 items of the current turn were appended after them") {
+		t.Fatalf("note = %q", got[4].String())
+	}
+
+	final := textMsg(message.RoleAssistant, "done")
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{result}, []*message.Message{final})); err != nil {
+		t.Fatal(err)
+	}
+	line := s.EndTurn(time.Second)
+	items := readItems(t, dir)
+	if len(items) != 7 {
+		t.Fatalf("saved %d items: %v", len(items), texts(items))
+	}
+	fr, ok := items[3].Contents[0].(*message.FunctionResultContent)
+	if items[0].String() != "trimmed history" || items[1].String() != "turn two" ||
+		!ok || fr.Result != "Edited transcript.json" || items[5].String() != "done" || items[6].String() != line {
+		t.Fatalf("saved = %v", texts(items))
+	}
+}
+
+// TestBadEditFallsBackWithNote breaks transcript.json: the previous
+// transcript stays in use and a note says so once.
+func TestBadEditFallsBackWithNote(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u1 := textMsg(message.RoleUser, "keep me")
+	a1 := textMsg(message.RoleAssistant, "kept")
+	if _, err := s.Invoking(context.Background(), invoking(u1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{u1}, []*message.Message{a1})); err != nil {
+		t.Fatal(err)
+	}
+	s.EndTurn(time.Second)
+
+	if err := os.WriteFile(filepath.Join(dir, transcriptFile), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u2 := textMsg(message.RoleUser, "next")
+	got, err := s.Invoking(context.Background(), invoking(u2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 5 {
+		t.Fatalf("request = %v, want previous 3 items, next and the note", texts(got))
+	}
+	if got[0].String() != "keep me" || got[1].String() != "kept" || got[3].String() != "next" {
+		t.Fatalf("previous transcript was not kept: %v", texts(got))
+	}
+	if !strings.Contains(got[4].String(), "transcript.json was edited but could not be loaded") ||
+		!strings.Contains(got[4].String(), "the previous transcript is used") {
+		t.Fatalf("note = %q", got[4].String())
+	}
+	if s.EditedPending {
+		t.Fatal("a bad edit should not set EditedPending")
+	}
+
+	// A second call without another edit does not repeat the note.
+	got2, err := s.Invoking(context.Background(), invoking(u2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range got2 {
+		if strings.Contains(m.String(), "could not be loaded") {
+			t.Fatalf("the bad-edit note repeated: %v", texts(got2))
+		}
+	}
+
+	// The turn still saves over the broken file.
+	answer := textMsg(message.RoleAssistant, "fine")
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{u2}, []*message.Message{answer})); err != nil {
+		t.Fatal(err)
+	}
+	s.EndTurn(time.Second)
+	items := readItems(t, dir)
+	if items[0].String() != "keep me" || items[len(items)-2].String() != "fine" {
+		t.Fatalf("saved = %v", texts(items))
+	}
+}
+
+// TestRevertRestoresLastGood checks that an edit the API rejects is rolled
+// back to the last accepted transcript, with a note and a restored file.
+func TestRevertRestoresLastGood(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u1 := textMsg(message.RoleUser, "good question")
+	a1 := textMsg(message.RoleAssistant, "good answer")
+	if _, err := s.Invoking(context.Background(), invoking(u1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{u1}, []*message.Message{a1})); err != nil {
+		t.Fatal(err)
+	}
+	s.EndTurn(time.Second)
+
+	// A syntactically valid edit the API will reject.
+	edited := []*message.Message{textMsg(message.RoleUser, "broken context")}
+	raw, _ := json.Marshal(struct {
+		Items []*message.Message `json:"items"`
+	}{Items: edited})
+	if err := os.WriteFile(filepath.Join(dir, transcriptFile), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u2 := textMsg(message.RoleUser, "second question")
+	if _, err := s.Invoking(context.Background(), invoking(u2)); err != nil {
+		t.Fatal(err)
+	}
+	if !s.EditedPending {
+		t.Fatal("edit was not adopted")
+	}
+	retry := s.RetryMessages()
+	if len(retry) != 1 || retry[0].String() != "second question" {
+		t.Fatalf("retry messages = %v", texts(retry))
+	}
+
+	if !s.Revert("HTTP 400", `{"error":{"message":"bad messages"}}`) {
+		t.Fatal("Revert returned false")
+	}
+	if s.EditedPending {
+		t.Fatal("EditedPending is still true after Revert")
+	}
+	// The file is the restored transcript again, not the rejected edit.
+	items := readItems(t, dir)
+	if len(items) != 3 || items[0].String() != "good question" || items[1].String() != "good answer" {
+		t.Fatalf("file after revert = %v", texts(items))
+	}
+
+	got, err := s.Invoking(context.Background(), invoking(retry...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 5 {
+		t.Fatalf("retry request = %v", texts(got))
+	}
+	if got[0].String() != "good question" || got[3].String() != "second question" {
+		t.Fatalf("retry request = %v", texts(got))
+	}
+	note := got[4].String()
+	if !strings.Contains(note, "the API rejected your edited transcript (HTTP 400)") ||
+		!strings.Contains(note, "bad messages") {
+		t.Fatalf("revert note = %q", note)
+	}
+
+	// No last good file: Revert reports false.
+	empty, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.Revert("HTTP 400", "") {
+		t.Fatal("Revert without a last good transcript should return false")
+	}
+}
+
+// TestEstimateWithoutUsage fills the context estimate when the service sends
+// no usage.
+func TestEstimateWithoutUsage(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := textMsg(message.RoleUser, strings.Repeat("word ", 200))
+	a := textMsg(message.RoleAssistant, "ok")
+	if _, err := s.Invoking(context.Background(), invoking(u)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{u}, []*message.Message{a})); err != nil {
+		t.Fatal(err)
+	}
+	if s.Meta.LastContextTokens <= 0 {
+		t.Fatalf("LastContextTokens = %d, want an estimate", s.Meta.LastContextTokens)
+	}
+	line := s.EndTurn(time.Second)
+	if !meterRE.MatchString(line) || !strings.Contains(line, "context 258 tokens") {
+		t.Fatalf("meter line = %q", line)
+	}
+}
+
+// TestDiscardTurn drops a failed turn's unsaved messages.
+func TestDiscardTurn(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u1 := textMsg(message.RoleUser, "saved")
+	a1 := textMsg(message.RoleAssistant, "answer")
+	if _, err := s.Invoking(context.Background(), invoking(u1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{u1}, []*message.Message{a1})); err != nil {
+		t.Fatal(err)
+	}
+	s.EndTurn(time.Second)
+
+	u2 := textMsg(message.RoleUser, "stopped turn")
+	call := callMsg("call-1", "bash", `{"command":"sleep 10"}`)
+	if _, err := s.Invoking(context.Background(), invoking(u2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{u2}, []*message.Message{call})); err != nil {
+		t.Fatal(err)
+	}
+	s.DiscardTurn()
+	if len(s.Items) != 3 {
+		t.Fatalf("items after discard = %v", texts(s.Items))
+	}
+	got, err := s.Invoking(context.Background(), invoking(textMsg(message.RoleUser, "fresh")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 || got[len(got)-1].String() != "fresh" {
+		t.Fatalf("request after discard = %v", texts(got))
+	}
+	for _, m := range got {
+		if m.String() == "stopped turn" || m.String() == "" && len(m.Contents) > 0 {
+			t.Fatalf("the stopped turn leaked into the next request: %v", texts(got))
+		}
+	}
+}
+
+// TestProviderBindsPerSession checks that each agent session reads and writes
+// its own store, and that an unbound session passes messages through.
+func TestProviderBindsPerSession(t *testing.T) {
+	p := NewProvider()
+	sessA := &agent.Session{}
+	sessB := &agent.Session{}
+	storeA, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Bind(sessA, storeA)
+
+	u := textMsg(message.RoleUser, "hello")
+	opts := []agent.Option{agent.WithSession(sessA)}
+	got, err := p.Invoking(context.Background(), agent.InvokingContext{Messages: []*message.Message{u}, Options: opts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("bound session request = %v", texts(got))
+	}
+	if err := p.Invoked(context.Background(), agent.InvokedContext{
+		RequestMessages:  []*message.Message{u},
+		ResponseMessages: []*message.Message{textMsg(message.RoleAssistant, "hi")},
+		Options:          opts,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(storeA.Items) != 2 {
+		t.Fatalf("store A items = %v", texts(storeA.Items))
+	}
+
+	// Session B has no store: its messages pass through untouched.
+	u2 := textMsg(message.RoleUser, "other")
+	got, err = p.Invoking(context.Background(), agent.InvokingContext{
+		Messages: []*message.Message{u2}, Options: []agent.Option{agent.WithSession(sessB)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].String() != "other" {
+		t.Fatalf("unbound session request = %v", texts(got))
+	}
+	// No session option at all also passes through.
+	got, err = p.Invoking(context.Background(), invoking(u2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].String() != "other" {
+		t.Fatalf("option-less request = %v", texts(got))
+	}
+}
+
+// TestParseItems checks the shapes transcript.json may take.
+func TestParseItems(t *testing.T) {
+	good := []string{
+		`{"items": []}`,
+		`[]`,
+		`{"items": [{"role":"user","contents":[{"type":"text","text":"hi"}]}]}`,
+		`[{"role":"assistant","contents":[{"type":"text","text":"yo"}]}]`,
+	}
+	for _, raw := range good {
+		if _, err := parseItems([]byte(raw)); err != nil {
+			t.Errorf("parseItems(%s) failed: %v", raw, err)
+		}
+	}
+	bad := []string{
+		``,
+		`{`,
+		`{"items": 5}`,
+		`{"items": [1]}`,
+		`{"foo": 1}`,
+		`null`,
+		`"text"`,
+		`{"items": [null]}`,
+		`{"items": [{"role": 5}]}`,
+	}
+	for _, raw := range bad {
+		if _, err := parseItems([]byte(raw)); err == nil {
+			t.Errorf("parseItems(%s) succeeded, want an error", raw)
+		}
+	}
+}
+
+// TestReset clears a store's files and state.
+func TestReset(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := textMsg(message.RoleUser, "hi")
+	a := textMsg(message.RoleAssistant, "hello")
+	if _, err := s.Invoking(context.Background(), invoking(u)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{u}, []*message.Message{a})); err != nil {
+		t.Fatal(err)
+	}
+	s.EndTurn(time.Second)
+	s.Reset()
+	if len(s.Items) != 0 || s.Meta.Turn != 0 || s.SHA != "" || s.EditedPending {
+		t.Fatalf("store not empty after Reset: items=%d meta=%+v", len(s.Items), s.Meta)
+	}
+	for _, name := range []string{transcriptFile, lastGoodFile, metaFile} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s still exists after Reset", name)
+		}
+	}
+}

@@ -2,17 +2,22 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/microsoft/agent-framework-go/agent"
+
+	"yy/internal/transcript"
 )
 
 // conversation is one chat: what it holds, the agent's session for it, and
 // what runs in it, so that opening another one leaves this one as it was.
 type conversation struct {
 	id int
+	// sid names the chat's transcript folder under the sessions directory.
+	sid string
 	// proj is the project the chat belongs to, 0 for none.
 	proj int
 	// pinned keeps the chat above the others in its list.
@@ -20,9 +25,16 @@ type conversation struct {
 	title  *ui.Signal[string]
 	turns  []*turn
 	sess   *agent.Session
+	// store is the chat's transcript, made when its first message is sent.
+	store  *transcript.Store
 	busy   bool
 	cancel context.CancelFunc
 	began  time.Time
+}
+
+// newSessionID names a chat's transcript folder: unique across runs and chats.
+func newSessionID(seq int) string {
+	return fmt.Sprintf("%d-%d", time.Now().UnixNano(), seq)
 }
 
 // newConversation makes a chat and puts it at the top of the list.
@@ -30,6 +42,7 @@ func (a *app) newConversation() *conversation {
 	a.convSeq++
 	c := &conversation{
 		id:    a.convSeq,
+		sid:   newSessionID(a.convSeq),
 		proj:  a.projID.Peek(),
 		title: ui.NewSignal("New chat"),
 		began: time.Now(),
@@ -207,6 +220,17 @@ func (a *app) deleteConversation(c *conversation) {
 		}
 		if a.running == 0 {
 			a.ticking = false
+		}
+	}
+	// The chat's memory and its transcript folder go with it.
+	if sess := a.model.forgetSession(c.id); sess != nil && a.history != nil {
+		a.history.Unbind(sess)
+	}
+	if c.store != nil {
+		_ = transcript.Remove(c.store.Dir())
+	} else if c.sid != "" {
+		if dir, err := transcript.SessionDir(c.sid); err == nil {
+			_ = transcript.Remove(dir)
 		}
 	}
 	proj := c.proj

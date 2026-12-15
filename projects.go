@@ -13,10 +13,14 @@ import (
 // project is a folder yy keeps chats under: it shows in the sidebar, and the
 // panel's explorer shows its folder while one of its chats is on show.
 type project struct {
-	id     int
-	name   *ui.Signal[string]
-	path   string
-	open   *ui.Signal[bool] // whether this project's chats are listed
+	id   int
+	name *ui.Signal[string]
+	path string
+	open *ui.Signal[bool] // whether this project's chats are listed
+	// trusted is whether yy may read the folder's AGENTS.md and skills;
+	// trustAsked is whether the person has answered the trust question yet.
+	trusted    bool
+	trustAsked bool
 }
 
 // title is the project's name as it reads now.
@@ -43,7 +47,12 @@ func (a *app) loadProjects(cfg config) {
 			name = filepath.Base(pc.Path)
 		}
 		a.projSeq++
-		list = append(list, &project{id: a.projSeq, name: ui.NewSignal(name), path: pc.Path, open: ui.NewSignal(true)})
+		p := &project{id: a.projSeq, name: ui.NewSignal(name), path: pc.Path, open: ui.NewSignal(true)}
+		if pc.Trusted != nil {
+			p.trusted = *pc.Trusted
+			p.trustAsked = true
+		}
+		list = append(list, p)
 	}
 	a.projects.Set(list)
 }
@@ -61,7 +70,12 @@ func (a *app) newProject(name, path string) *project {
 func (a *app) saveProjects() {
 	cfg := make([]projectConfig, 0, len(a.projects.Peek()))
 	for _, p := range a.projects.Peek() {
-		cfg = append(cfg, projectConfig{Name: p.name.Peek(), Path: p.path})
+		pc := projectConfig{Name: p.name.Peek(), Path: p.path}
+		if p.trustAsked {
+			trusted := p.trusted
+			pc.Trusted = &trusted
+		}
+		cfg = append(cfg, pc)
 	}
 	a.cfg.Projects = cfg
 	if err := a.cfg.save(); err != nil && a.c != nil {

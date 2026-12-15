@@ -19,8 +19,6 @@ type config struct {
 	Model   string `json:"model"`
 	// Theme is "system", "light" or "dark".
 	Theme string `json:"theme"`
-	// Deep turns on the deeper instructions.
-	Deep bool `json:"deep"`
 	// Approval is when yy asks before it runs a tool: "auto", "network" or
 	// "always". "unsafe" is a session-only switch and is never saved; a config
 	// that names it starts in "auto".
@@ -42,11 +40,13 @@ type toolConfig struct {
 // web reports whether fetch_url is on.
 func (t toolConfig) web() bool { return t.Web == nil || *t.Web }
 
-// projectConfig is a project as the config keeps it: a name, and the folder
-// it stands for.
+// projectConfig is a project as the config keeps it: a name, the folder it
+// stands for, and whether the person trusts that folder (nil when never
+// asked).
 type projectConfig struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Trusted *bool  `json:"trusted,omitempty"`
 }
 
 // defaultConfig is the config of a first run: the environment's endpoint, key
@@ -101,7 +101,6 @@ func loadConfig() config {
 	if stored.Theme != "" {
 		cfg.Theme = stored.Theme
 	}
-	cfg.Deep = stored.Deep
 	if stored.Approval != "" {
 		m := approval.ParseMode(stored.Approval)
 		if m == approval.Unsafe {

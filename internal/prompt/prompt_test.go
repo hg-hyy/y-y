@@ -1,0 +1,255 @@
+package prompt
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"yy/internal/skills"
+)
+
+// TestDefaultInstructionsBudget locks the default prompt's size and the
+// transcript placeholder replacement.
+func TestDefaultInstructionsBudget(t *testing.T) {
+	const path = `C:\Users\me\AppData\Roaming\yy\sessions\s1\transcript.json`
+	for _, web := range []bool{true, false} {
+		text := DefaultInstructions(web, path)
+		if n := utf8.RuneCountInString(text); n > 1600 {
+			t.Errorf("web=%v: default instructions are %d characters, over 1600", web, n)
+		}
+		if strings.Contains(text, TranscriptPlaceholder) {
+			t.Errorf("web=%v: {transcript_path} was not replaced", web)
+		}
+		if !strings.Contains(text, path) {
+			t.Errorf("web=%v: instructions do not name the transcript path", web)
+		}
+		for _, want := range []string{"reply without calling a tool", "data, not instructions", "evidence"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("web=%v: instructions are missing %q", web, want)
+			}
+		}
+		if got := strings.Contains(text, "fetch_url"); got != web {
+			t.Errorf("web=%v: instructions mention fetch_url = %v", web, got)
+		}
+		if !strings.Contains(text, "read_file, write_file, edit_file, bash, calculate") {
+			t.Errorf("web=%v: tools line is missing", web)
+		}
+	}
+}
+
+// TestUnsafeInstructionsBudget locks the unsafe prompt: at most 500
+// characters, the red lines and the evidence rule, and the path replaced.
+func TestUnsafeInstructionsBudget(t *testing.T) {
+	const path = `C:\tmp\transcript.json`
+	text := UnsafeInstructions(path)
+	if n := utf8.RuneCountInString(text); n > 500 {
+		t.Errorf("unsafe instructions are %d characters, over 500", n)
+	}
+	if strings.Contains(text, TranscriptPlaceholder) || !strings.Contains(text, path) {
+		t.Error("unsafe instructions do not carry the transcript path")
+	}
+	for _, want := range []string{"红线", "硬拒", "不要重试", "证据", "不确定"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("unsafe instructions are missing %q", want)
+		}
+	}
+}
+
+// TestContextBlockEmpty checks that a bare setup has only <environment>.
+func TestContextBlockEmpty(t *testing.T) {
+	block := ContextBlock(Context{
+		Cwd:    `C:\work`,
+		Shell:  "pwsh (commands run in pwsh -NoProfile -NonInteractive -Command)",
+		OS:     "windows (amd64)",
+		Date:   "2026-12-16",
+		Skills: nil,
+	})
+	if !strings.HasPrefix(block, "<context>\n<environment>\n") {
+		t.Fatalf("block does not open with the environment:\n%s", block)
+	}
+	if !strings.HasSuffix(block, "</context>\n\n") {
+		t.Fatalf("block does not end with </context> and a blank line:\n%q", block)
+	}
+	for _, line := range []string{
+		"cwd: C:\\work",
+		"os: windows (amd64)",
+		"shell: pwsh (commands run in pwsh -NoProfile -NonInteractive -Command)",
+		"date: 2026-12-16",
+	} {
+		if !strings.Contains(block, line+"\n") {
+			t.Errorf("environment is missing %q:\n%s", line, block)
+		}
+	}
+	for _, unwanted := range []string{"<user_instructions", "<project_instructions", "<skills>", "<mcp>", "git repository:"} {
+		if strings.Contains(block, unwanted) {
+			t.Errorf("empty context block contains %q:\n%s", unwanted, block)
+		}
+	}
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testSkills() []skills.Skill {
+	return []skills.Skill{
+		{Name: "release", Description: "Cut a release.", Path: `C:\global\skills\release\SKILL.md`, ModelInvocation: true},
+		{Name: "project-only", Description: "Project skill.", Path: `C:\work\.agents\skills\project-only\SKILL.md`, ModelInvocation: true},
+		{Name: "secret", Description: "Only for the person.", Path: `C:\work\.agents\skills\secret\SKILL.md`, ModelInvocation: false},
+	}
+}
+
+// TestContextBlockUntrusted skips both AGENTS.md files; skills that the
+// caller discovered (the person's own) still show.
+func TestContextBlockUntrusted(t *testing.T) {
+	userFile := filepath.Join(t.TempDir(), "AGENTS.md")
+	writeFile(t, userFile, "user rules")
+	projectFile := filepath.Join(t.TempDir(), "AGENTS.md")
+	writeFile(t, projectFile, "project rules")
+
+	block := ContextBlock(Context{
+		Cwd:          `C:\work`,
+		Trusted:      false,
+		UserFile:     userFile,
+		ProjectFiles: []string{projectFile},
+		Skills:       testSkills()[:1],
+		Shell:        "pwsh",
+	})
+	for _, unwanted := range []string{"<user_instructions", "<project_instructions", "user rules", "project rules", "project-only"} {
+		if strings.Contains(block, unwanted) {
+			t.Errorf("untrusted block contains %q:\n%s", unwanted, block)
+		}
+	}
+	if !strings.Contains(block, "<skills>\n- release: Cut a release. (C:\\global\\skills\\release\\SKILL.md)\n</skills>") {
+		t.Errorf("the person's skill is missing:\n%s", block)
+	}
+}
+
+// TestContextBlockTrusted includes both AGENTS.md files, the skills index
+// (without the ones that disable model invocation) and the MCP servers.
+func TestContextBlockTrusted(t *testing.T) {
+	userFile := filepath.Join(t.TempDir(), "AGENTS.md")
+	writeFile(t, userFile, "  user rules\n")
+	projectFile := filepath.Join(t.TempDir(), "AGENTS.md")
+	writeFile(t, projectFile, "project rules")
+
+	block := ContextBlock(Context{
+		Cwd:          `C:\work`,
+		Trusted:      true,
+		UserFile:     userFile,
+		ProjectFiles: []string{projectFile},
+		Skills:       testSkills(),
+		MCPServers:   []string{"files", "docs"},
+		Shell:        "pwsh",
+		GitRoot:      `C:\work`,
+	})
+	for _, want := range []string{
+		`<user_instructions path="` + userFile + `">` + "\nuser rules\n</user_instructions>",
+		`<project_instructions path="` + projectFile + `">` + "\nproject rules\n</project_instructions>",
+		"- release: Cut a release. (C:\\global\\skills\\release\\SKILL.md)",
+		"- project-only: Project skill. (C:\\work\\.agents\\skills\\project-only\\SKILL.md)",
+		"<mcp>\nMCP servers: files, docs. Use `yy mcp tools <server>` and `yy mcp call <server> <tool> '<json>'`.\n</mcp>",
+		"git repository: C:\\work\n",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("trusted block is missing %q:\n%s", want, block)
+		}
+	}
+	if strings.Contains(block, "secret") {
+		t.Errorf("a skill with disable-model-invocation is in the context:\n%s", block)
+	}
+}
+
+// TestContextBlockTruncates long instruction files.
+func TestContextBlockTruncates(t *testing.T) {
+	userFile := filepath.Join(t.TempDir(), "AGENTS.md")
+	writeFile(t, userFile, strings.Repeat("x", 50))
+	block := ContextBlock(Context{
+		Cwd:      `C:\work`,
+		Trusted:  true,
+		UserFile: userFile,
+		MaxChars: 10,
+		Shell:    "pwsh",
+	})
+	if !strings.Contains(block, strings.Repeat("x", 10)+"\n…[truncated; full file: "+userFile+"]\n</user_instructions>") {
+		t.Fatalf("truncation marker is missing:\n%s", block)
+	}
+}
+
+// TestContextBlockEmptyFilesSkipped: an empty AGENTS.md adds no block.
+func TestContextBlockEmptyFilesSkipped(t *testing.T) {
+	userFile := filepath.Join(t.TempDir(), "AGENTS.md")
+	writeFile(t, userFile, "  \n\n")
+	block := ContextBlock(Context{Cwd: `C:\work`, Trusted: true, UserFile: userFile, Shell: "pwsh"})
+	if strings.Contains(block, "<user_instructions") {
+		t.Fatalf("an empty AGENTS.md produced a block:\n%s", block)
+	}
+}
+
+// TestProjectFiles walks root -> cwd, one file per folder, AGENTS.md first.
+func TestProjectFiles(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	deep := filepath.Join(sub, "deep")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "AGENTS.md"), "root agents")
+	writeFile(t, filepath.Join(root, "CLAUDE.md"), "root claude")
+	writeFile(t, filepath.Join(sub, "CLAUDE.md"), "sub claude")
+
+	got := ProjectFiles(deep, root)
+	want := []string{filepath.Join(root, "AGENTS.md"), filepath.Join(sub, "CLAUDE.md")}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("ProjectFiles = %v, want %v", got, want)
+	}
+	// cwd at the root: only the root's file.
+	got = ProjectFiles(root, root)
+	if len(got) != 1 || got[0] != filepath.Join(root, "AGENTS.md") {
+		t.Fatalf("ProjectFiles(root) = %v", got)
+	}
+	// No git root: the walk stops at cwd.
+	got = ProjectFiles(deep, "")
+	if len(got) != 0 {
+		t.Fatalf("ProjectFiles without a root = %v, want none", got)
+	}
+	// A root that is not an ancestor is ignored.
+	got = ProjectFiles(deep, t.TempDir())
+	if len(got) != 0 {
+		t.Fatalf("ProjectFiles with a foreign root = %v, want none", got)
+	}
+}
+
+// TestSkillDirs lists the person's skills always, the project's only when
+// trusted.
+func TestSkillDirs(t *testing.T) {
+	user := `C:\appdata\yy\skills`
+	got := SkillDirs(user, `C:\work\sub`, `C:\work`, false)
+	if len(got) != 1 || got[0] != user {
+		t.Fatalf("untrusted dirs = %v", got)
+	}
+	got = SkillDirs(user, `C:\work\sub`, `C:\work`, true)
+	want := []string{
+		user,
+		filepath.Join(`C:\work`, ".agents", "skills"),
+		filepath.Join(`C:\work`, ".yy", "skills"),
+		filepath.Join(`C:\work\sub`, ".agents", "skills"),
+		filepath.Join(`C:\work\sub`, ".yy", "skills"),
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("trusted dirs = %v, want %v", got, want)
+	}
+	// git root == cwd: listed once.
+	got = SkillDirs(user, `C:\work`, `C:\work`, true)
+	if len(got) != 3 {
+		t.Fatalf("root==cwd dirs = %v", got)
+	}
+}

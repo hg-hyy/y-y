@@ -119,6 +119,19 @@ func (s Shell) args(command string) []string {
 	}
 }
 
+// Label is how the shell reads in the environment block of the context: the
+// interpreter, and how a command reaches it.
+func (s Shell) Label() string {
+	switch s.kind {
+	case shellPowerShell:
+		return s.Name + " (commands run in " + s.Name + " -NoProfile -NonInteractive -Command)"
+	case shellGitBash:
+		return s.Name + " (commands run in " + s.Name + " --noprofile --norc -c)"
+	default:
+		return s.Name + " (commands run in " + s.Name + " -lc)"
+	}
+}
+
 // ShellRun is one shell call.
 type ShellRun struct {
 	// Command is the script or command line to run.

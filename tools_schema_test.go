@@ -63,7 +63,7 @@ func TestFetchURLIsOptional(t *testing.T) {
 			t.Fatal("fetch_url is registered with tools.web=false")
 		}
 	}
-	if strings.Contains(disabled.instructions(), "fetch_url") {
+	if strings.Contains(disabled.instructions(`C:\tmp\transcript.json`), "fetch_url") {
 		t.Error("the instructions mention fetch_url when tools.web=false")
 	}
 
@@ -77,7 +77,7 @@ func TestFetchURLIsOptional(t *testing.T) {
 	if !found {
 		t.Fatal("fetch_url is not registered by default")
 	}
-	if !strings.Contains(enabled.instructions(), "fetch_url") {
+	if !strings.Contains(enabled.instructions(`C:\tmp\transcript.json`), "fetch_url") {
 		t.Error("the instructions do not mention fetch_url by default")
 	}
 }

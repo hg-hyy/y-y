@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"yy/internal/approval"
+	"yy/internal/transcript"
 )
 
 // app is the window's state: the conversation, the composer, and what the
@@ -63,9 +64,17 @@ type app struct {
 	editID   *ui.Signal[int]
 	editText *ui.Signal[string]
 	busy     *ui.Signal[bool]
-	deep     *ui.Signal[bool]
-	web      *ui.Signal[bool]
 	now      *ui.Signal[time.Time]
+	// history hands each run the chat's transcript, and keeps what the model
+	// said and did in it.
+	history *transcript.Provider
+
+	// The trust question of a folder, asked the first time a message is sent
+	// in it, and the message that waits for the answer.
+	trustOpen *ui.Signal[bool]
+	trustPath *ui.Signal[string]
+	trustProj *project
+	trustText string
 
 	// The selectors of the composer, and the approval dialog. approval holds
 	// the effective mode; baseMode is the one the config file holds, which
@@ -159,9 +168,10 @@ func newApp(cfg config) *app {
 		editID:         ui.NewSignal(0),
 		editText:       ui.NewSignal(""),
 		busy:           ui.NewSignal(false),
-		deep:           ui.NewSignal(cfg.Deep),
-		web:            ui.NewSignal(false),
 		now:            ui.NewSignal(time.Now()),
+		history:        transcript.NewProvider(),
+		trustOpen:      ui.NewSignal(false),
+		trustPath:      ui.NewSignal(""),
 		modelName:      ui.NewSignal(cfg.Model),
 		approval:       ui.NewSignal(int(baseMode)),
 		baseMode:       baseMode,
@@ -265,6 +275,7 @@ func (a *app) view() {
 		a.approvalDialog()
 		a.renameDialog()
 		a.convRenameDialog()
+		a.trustDialog()
 	})
 }
 
@@ -301,35 +312,6 @@ func (a *app) header() {
 		}, nil)
 	})
 	ui.Box().Style(s.Height(1), s.Background(fgLine))
-}
-
-// deepPill is the "Deep mode" switch beside the title.
-func (a *app) deepPill() {
-	ui.ButtonBase().Label("Deep mode").
-		Tooltip("Ask for a considered answer: alternatives, then a recommendation").
-		OnClick(func() { a.deep.Update(func(v bool) bool { return !v }) }).
-		Style(s.Padding(4, 9), s.Gap(5), s.Radius(999), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.BorderColor(fgLine),
-			s.Background(func() s.Color {
-				if a.deep.Get() {
-					return bgFieldHover
-				}
-				return bgField
-			}),
-			s.Hover(s.Background(bgFieldHover))).
-		Children(func() {
-			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(func() s.Color {
-				if a.deep.Get() {
-					return fgAccent
-				}
-				return fgFaint
-			}))
-			ui.Text("Deep mode").Style(s.FontSize(11.5), s.TextColor(func() s.Color {
-				if a.deep.Get() {
-					return fgText
-				}
-				return fgMuted
-			}))
-		})
 }
 
 // iconButton is a square button holding one icon.
@@ -561,7 +543,6 @@ func (a *app) composer() {
 				field.Focus()
 				ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
 					a.ghostButton("Attach", paperclipIcon, a.attach, nil)
-					a.ghostButton("Web", globeIcon, func() { a.web.Update(func(v bool) bool { return !v }) }, func() bool { return a.web.Get() })
 					a.approvalMenu()
 					ui.Spacer()
 					a.modelMenu()
@@ -668,7 +649,6 @@ func (a *app) saveSettings() {
 	a.cfg.BaseURL = strings.TrimSpace(a.fBase.Peek())
 	a.cfg.APIKey = strings.TrimSpace(a.fKey.Peek())
 	a.cfg.Model = strings.TrimSpace(a.fModel.Peek())
-	a.cfg.Deep = a.deep.Peek()
 	if a.cfg.BaseURL == "" {
 		a.cfg.BaseURL = "https://api.openai.com/v1"
 	}

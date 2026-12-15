@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"yy/internal/approval"
+	"yy/internal/transcript"
 )
 
 // step is one line of what the agent did: a tool call, or a longer thought.
@@ -47,6 +48,8 @@ type turn struct {
 	err   *ui.Signal[string]
 	steps *ui.Signal[[]*step]
 	began time.Time
+	// store is the chat's transcript, which the run reads and writes.
+	store *transcript.Store
 }
 
 // newTurn makes a turn, its signals, and its place in the conversation.
@@ -65,12 +68,16 @@ func (a *app) newTurn(mine bool) *turn {
 	if mine {
 		t.done.Set(true)
 	}
+	if a.cur != nil {
+		t.store = a.cur.store
+	}
 	a.turns.Update(func(ts []*turn) []*turn { return append(ts, t) })
 	return t
 }
 
 // send sends what the composer holds, and starts the agent on it. A line that
-// starts with "/" is a command for yy itself and never reaches the model.
+// starts with "/" is a command for yy itself and never reaches the model. The
+// first message in an untrusted folder asks whether to trust it first.
 func (a *app) send() {
 	text := strings.TrimSpace(a.draft.Peek())
 	if text == "" || a.busy.Peek() {
@@ -80,10 +87,23 @@ func (a *app) send() {
 	if a.command(text) {
 		return
 	}
-	nameConversation(a.cur, text)
+	if p := a.projectByID(a.cur.proj); p != nil && !p.trustAsked {
+		a.askTrust(p, text)
+		return
+	}
+	a.beginSend(text)
+}
+
+// beginSend starts the agent on the message: the chat's turns, its transcript
+// and the run itself.
+func (a *app) beginSend(text string) {
+	c := a.cur
+	nameConversation(c, text)
+	store := a.ensureStore(c)
 	mine := a.newTurn(true)
 	mine.text.Set(text)
 	reply := a.newTurn(false)
+	prompt := a.firstPrompt(c, store, text)
 
 	a.cur.busy = true
 	a.busy.Set(true)
@@ -98,7 +118,7 @@ func (a *app) send() {
 	}
 	go func() {
 		defer cancel()
-		err := a.runTurn(ctx, reply, text)
+		err := a.runTurn(ctx, reply, prompt)
 		if err != nil && ctx.Err() == nil {
 			a.fail(reply, err)
 		}

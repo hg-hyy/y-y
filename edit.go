@@ -49,9 +49,20 @@ func (a *app) resend(t *turn) {
 	t.began = time.Now()
 	a.cancelEdit()
 	// The agent's memory holds the answer we just threw away; start fresh.
-	a.model.forgetSession(conv)
-
+	if sess := a.model.forgetSession(conv); sess != nil && a.history != nil {
+		a.history.Unbind(sess)
+	}
+	c := a.conversationOf(t)
+	if c == nil {
+		c = a.cur
+	}
+	store := a.ensureStore(c)
+	if store != nil {
+		store.Reset()
+	}
 	reply := a.newTurn(false)
+	reply.store = store
+	prompt := a.firstPrompt(c, store, text)
 	a.cur.busy = true
 	a.busy.Set(true)
 	a.running++
@@ -64,7 +75,7 @@ func (a *app) resend(t *turn) {
 	}
 	go func() {
 		defer cancel()
-		if err := a.runTurn(ctx, reply, text); err != nil && ctx.Err() == nil {
+		if err := a.runTurn(ctx, reply, prompt); err != nil && ctx.Err() == nil {
 			a.fail(reply, err)
 		}
 		a.done(reply)

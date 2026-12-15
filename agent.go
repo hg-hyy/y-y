@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/openai/openai-go/v3/option"
 
 	"yy/internal/approval"
+	"yy/internal/prompt"
 	"yy/internal/sandbox"
 	"yy/internal/tools"
 )
@@ -45,12 +47,16 @@ func (m *model) prepare(a *app) *agent.Agent {
 		option.WithBaseURL(m.cfg.BaseURL),
 	)
 	m.agent = openaiprovider.NewChatCompletionsAgent(client, openaiprovider.AgentConfig{
-		Model:        m.cfg.Model,
-		Instructions: a.instructions(),
+		Model: m.cfg.Model,
 		Config: agent.Config{
 			Name:        "yy",
 			Description: "a desktop research assistant",
-			Tools:       a.tools(),
+			// The chat's transcript is the agent's memory: the provider below
+			// hands each call its history and stores what was said, so the
+			// transcript file the model may edit is what gets sent next.
+			HistoryProvider:                         a.history,
+			RequirePerServiceCallHistoryPersistence: true,
+			Tools:                                   a.tools(),
 			Middlewares: []agent.Middleware{
 				// The guard runs before a tool: a red line is refused there
 				// even if it somehow got past the approval flow.
@@ -108,40 +114,24 @@ func (m *model) reset(cfg config) {
 }
 
 // forgetSession drops the agent's memory of one chat, so a resent message
-// starts a fresh answer without the old exchange still in its context.
-func (m *model) forgetSession(conv int) {
+// starts a fresh answer without the old exchange still in its context. It
+// returns the dropped session, for the transcript provider to unbind.
+func (m *model) forgetSession(conv int) *agent.Session {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	sess := m.sessions[conv]
 	delete(m.sessions, conv)
+	return sess
 }
 
-// instructions is what the agent is told to be.
-func (a *app) instructions() string {
-	web := ""
-	if a.cfg.Tools.web() {
-		web = ", and `fetch_url` reads an http(s) page"
+// instructions is what the agent is told to be: the runtime description, or
+// the short unsafe prompt when unsafe mode is on. The transcript path is the
+// chat's own, so the instructions are passed with each run.
+func (a *app) instructions(transcriptPath string) string {
+	if a.approval != nil && a.mode() == approval.Unsafe {
+		return prompt.UnsafeInstructions(transcriptPath)
 	}
-	return strings.Join([]string{
-		"You are yy, a desktop research assistant running on the user's own computer.",
-		"Answer in Markdown, briefly and concretely: short paragraphs, lists and tables rather than long prose.",
-		"Say when you do not know something instead of inventing it, and name the tool you would need.",
-		"Your tools: `read_file`, `write_file` and `edit_file` work on text files in the workspace folder, `bash` runs shell commands there, `calculate` evaluates arithmetic" + web + ".",
-		"File paths are relative to the workspace folder. Read a file before editing it, and copy old_text exactly.",
-		"Use a tool when the answer depends on what it returns, and not otherwise.",
-	}, "\n")
-}
-
-// extraInstructions are the run's instructions on top of the agent's, when the
-// user picked Deep mode or Web.
-func (a *app) extraInstructions() string {
-	var parts []string
-	if a.deep.Peek() {
-		parts = append(parts, "Deep mode: think the question through before answering, weigh two or three alternatives, and end with a short recommendation.")
-	}
-	if a.web.Peek() {
-		parts = append(parts, "Web is on: when a URL would settle the question, read it with fetch_url and cite it.")
-	}
-	return strings.Join(parts, "\n")
+	return prompt.DefaultInstructions(a.cfg.Tools.web(), transcriptPath)
 }
 
 // tools are the functions the model may call. Tools that write, execute or
@@ -275,19 +265,25 @@ func (a *app) toolInvoked(ctx context.Context, call approval.Call) {
 // to the window, and answers any tool-approval request through the dialog.
 // It runs in a goroutine.
 func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
+	store := t.store
+	if store == nil {
+		return fmt.Errorf("this chat has no transcript folder to keep its memory in")
+	}
 	ag := a.model.prepare(a)
 	sess, err := a.model.session(ctx, ag, t.conv)
 	if err != nil {
 		return err
 	}
-	opts := []agent.Option{agent.WithSession(sess), agent.Stream(true)}
-	if extra := a.extraInstructions(); extra != "" {
-		opts = append(opts, agent.WithInstructions(extra))
+	a.history.Bind(sess, store)
+	opts := []agent.Option{
+		agent.WithSession(sess),
+		agent.Stream(true),
+		agent.WithInstructions(a.instructions(store.Path())),
 	}
 	ctx = context.WithValue(ctx, turnKey{}, t)
 	bridge := &approval.Bridge{Mode: a.mode, Ask: a.askApproval}
 	var full strings.Builder
-	return bridge.Run(ctx, ag, opts, []*message.Message{message.NewText(prompt)}, func(update *agent.ResponseUpdate) {
+	onUpdate := func(update *agent.ResponseUpdate) {
 		for _, ct := range update.Contents {
 			switch c := ct.(type) {
 			case *message.TextContent:
@@ -309,7 +305,36 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 				a.post(func() { a.endStep(t, callID) })
 			}
 		}
-	})
+	}
+	err = bridge.Run(ctx, ag, opts, []*message.Message{message.NewText(prompt)}, onUpdate)
+	if err != nil && store.PendingEdit() && ctx.Err() == nil {
+		// The model edited its transcript and the API refused it: put the
+		// last accepted transcript back, say so, and try the same messages
+		// once more.
+		reason, detail := rejectionReason(err)
+		if store.Revert(reason, detail) {
+			retry := store.RetryMessages()
+			full.Reset()
+			a.post(func() { t.text.Set("") })
+			err = bridge.Run(ctx, ag, opts, retry, onUpdate)
+		}
+	}
+	if err != nil {
+		store.DiscardTurn()
+		return err
+	}
+	store.EndTurn(time.Since(t.began))
+	return nil
+}
+
+// rejectionReason says why the API refused a call, in the words the revert
+// note uses: the HTTP status and body when the service answered with one.
+func rejectionReason(err error) (reason, detail string) {
+	var apiErr *openai.Error
+	if errors.As(err, &apiErr) {
+		return fmt.Sprintf("HTTP %d", apiErr.StatusCode), apiErr.RawJSON()
+	}
+	return "stream validation", err.Error()
 }
 
 // describeCall says a tool call the way a step reads: "Read example.com", with

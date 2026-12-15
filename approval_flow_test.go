@@ -26,10 +26,21 @@ type modelCall struct {
 	args string
 }
 
-// modelTurn is one scripted model answer: text, or one tool call.
+// modelUsage is the token usage a scripted answer reports.
+type modelUsage struct {
+	prompt     int
+	completion int
+	cached     int
+}
+
+// modelTurn is one scripted model answer: text, or one tool call. A non-zero
+// status answers with that HTTP status and errBody instead of a stream.
 type modelTurn struct {
-	text string
-	call *modelCall
+	text    string
+	call    *modelCall
+	usage   *modelUsage
+	status  int
+	errBody string
 }
 
 // fakeModel is a chat-completions stream that answers from a script and keeps
@@ -58,6 +69,17 @@ func newFakeModel(t *testing.T, turns ...modelTurn) (*fakeModel, string) {
 		}
 		fm.mu.Unlock()
 
+		if turn.status != 0 {
+			body := turn.errBody
+			if body == "" {
+				body = `{"error":{"message":"bad request","type":"invalid_request_error","code":"invalid"}}`
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(turn.status)
+			_, _ = io.WriteString(w, body)
+			return
+		}
+
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		fl, _ := w.(http.Flusher)
@@ -74,6 +96,10 @@ func newFakeModel(t *testing.T, turns ...modelTurn) (*fakeModel, string) {
 		} else {
 			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{"content":%q},"finish_reason":null}]}`+"\n\n", turn.text)
 			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n")
+		}
+		if u := turn.usage; u != nil {
+			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[],"usage":{"prompt_tokens":%d,"completion_tokens":%d,"total_tokens":%d,"prompt_tokens_details":{"cached_tokens":%d}}}`+"\n\n",
+				u.prompt, u.completion, u.prompt+u.completion, u.cached)
 		}
 		write("data: [DONE]\n\n")
 	}))
@@ -107,22 +133,64 @@ func toolResultsOf(body map[string]any) []string {
 		if role, _ := msg["role"].(string); role != "tool" {
 			continue
 		}
-		switch c := msg["content"].(type) {
-		case string:
-			out = append(out, c)
-		case []any:
-			var parts []string
-			for _, p := range c {
-				if pm, ok := p.(map[string]any); ok {
-					if text, ok := pm["text"].(string); ok {
-						parts = append(parts, text)
-					}
-				}
-			}
-			out = append(out, strings.Join(parts, ""))
+		out = append(out, contentText(msg["content"]))
+	}
+	return out
+}
+
+// bodyAt returns the i-th request body the fake received.
+func (fm *fakeModel) bodyAt(i int) map[string]any {
+	fm.mu.Lock()
+	defer fm.mu.Unlock()
+	if i < 0 || i >= len(fm.bodies) {
+		return nil
+	}
+	return fm.bodies[i]
+}
+
+// userTextsOf returns the role=user contents of a chat-completions body.
+func userTextsOf(body map[string]any) []string {
+	var out []string
+	msgs, _ := body["messages"].([]any)
+	for _, m := range msgs {
+		msg, _ := m.(map[string]any)
+		if role, _ := msg["role"].(string); role == "user" {
+			out = append(out, contentText(msg["content"]))
 		}
 	}
 	return out
+}
+
+// systemTextOf returns the system message content of a chat-completions body.
+func systemTextOf(body map[string]any) string {
+	msgs, _ := body["messages"].([]any)
+	for _, m := range msgs {
+		msg, _ := m.(map[string]any)
+		if role, _ := msg["role"].(string); role == "system" {
+			return contentText(msg["content"])
+		}
+	}
+	return ""
+}
+
+// contentText reads a message content, whether it is a string or a list of
+// text parts.
+func contentText(v any) string {
+	switch c := v.(type) {
+	case string:
+		return c
+	case []any:
+		var sb strings.Builder
+		for _, p := range c {
+			if pm, ok := p.(map[string]any); ok {
+				if text, ok := pm["text"].(string); ok {
+					sb.WriteString(text)
+				}
+			}
+		}
+		return sb.String()
+	}
+	return ""
 }
 
 // waitTurnDone frames the window until the reply turn of the last exchange is
