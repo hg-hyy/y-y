@@ -13,7 +13,7 @@ func TestCodeBlockScrolls(t *testing.T) {
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	reply := a.turns.Peek()[1]
-	reply.text.Set(demoReplies[1].text)
+	reply.text.Set(sampleCode)
 
 	tt := ui.NewTester(a.view, 960, 520)
 	defer tt.Close()

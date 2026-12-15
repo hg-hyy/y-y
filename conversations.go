@@ -14,7 +14,9 @@ import (
 type conversation struct {
 	id int
 	// proj is the project the chat belongs to, 0 for none.
-	proj   int
+	proj int
+	// pinned keeps the chat above the others in its list.
+	pinned bool
 	title  *ui.Signal[string]
 	turns  []*turn
 	sess   *agent.Session
@@ -71,6 +73,19 @@ func (a *app) openConversation(c *conversation) {
 
 // newChat starts a conversation, leaving the one before it in the list.
 func (a *app) newChat() {
+	// The window keeps one blank chat alive so the composer always has a
+	// conversation to write into. Starting another on top of it is how two
+	// "New chat" rows end up side by side - reuse the blank one instead,
+	// moving it into the project now on show.
+	if c := a.cur; c != nil && !c.busy && len(a.turns.Peek()) == 0 && c.title.Peek() == "New chat" {
+		if c.proj != a.projID.Peek() {
+			c.proj = a.projID.Peek()
+			a.refreshChats()
+		}
+		a.active.Set(c.id)
+		a.draft.Set("")
+		return
+	}
 	c := a.newConversation()
 	a.openConversation(c)
 	a.draft.Set("")
@@ -141,4 +156,93 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b)
+}
+
+// renameConversation opens the dialog that names a chat.
+func (a *app) renameConversation(c *conversation) {
+	if c == nil {
+		return
+	}
+	a.convRenameFor = c
+	a.convRenameText.Set(c.title.Peek())
+	a.convRenameOpen.Set(true)
+}
+
+// saveConvRename keeps the name the dialog holds.
+func (a *app) saveConvRename() {
+	c := a.convRenameFor
+	a.convRenameOpen.Set(false)
+	if c == nil {
+		return
+	}
+	name := strings.TrimSpace(a.convRenameText.Peek())
+	if name == "" || name == c.title.Peek() {
+		return
+	}
+	c.title.Set(name)
+}
+
+// pinConversation moves a chat above the unpinned ones, or puts it back.
+func (a *app) pinConversation(c *conversation) {
+	if c == nil {
+		return
+	}
+	c.pinned = !c.pinned
+	a.refreshChats()
+}
+
+// deleteConversation takes a chat away, opening another one if it was the
+// chat on show. Messages are not kept anywhere else.
+func (a *app) deleteConversation(c *conversation) {
+	if c == nil {
+		return
+	}
+	if c.busy {
+		// The run will finish unseen, so the window stops waiting for it.
+		if c.cancel != nil {
+			c.cancel()
+		}
+		if a.running > 0 {
+			a.running--
+		}
+		if a.running == 0 {
+			a.ticking = false
+		}
+	}
+	proj := c.proj
+	wasCurrent := a.cur == c
+	a.convs.Update(func(cs []*conversation) []*conversation {
+		out := make([]*conversation, 0, len(cs))
+		for _, x := range cs {
+			if x != c {
+				out = append(out, x)
+			}
+		}
+		return out
+	})
+	if wasCurrent {
+		a.cur = nil
+		a.active.Set(0)
+		// Stay in the chat's project if one of its other chats is left;
+		// otherwise fall back to the newest chat anywhere. Only when no
+		// chat is left at all is a fresh one made - and that one must not
+		// reappear in the project just emptied, or the delete looks undone.
+		next := a.latestChat(proj)
+		if next == nil {
+			for _, x := range a.convs.Peek() {
+				next = x
+				break
+			}
+		}
+		if next != nil {
+			a.openConversation(next)
+		} else {
+			a.projID.Set(0)
+			a.newChat()
+		}
+	}
+	a.refreshChats()
+	if a.c != nil {
+		a.c.Toast("Deleted chat")
+	}
 }

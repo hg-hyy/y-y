@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func TestSettings(t *testing.T) {
 
 // TestStop stops a run in flight.
 func TestStop(t *testing.T) {
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newApp(config{BaseURL: chatTestServer(t), APIKey: "test", Model: "m", Theme: "dark"})
 	tt := ui.NewTester(a.view, 940, 720)
 	defer tt.Close()
 
@@ -64,7 +65,7 @@ func TestStop(t *testing.T) {
 
 // TestNewChat forgets the conversation.
 func TestNewChat(t *testing.T) {
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newApp(config{BaseURL: chatTestServer(t), APIKey: "test", Model: "m", Theme: "dark"})
 	tt := ui.NewTester(a.view, 940, 720)
 	defer tt.Close()
 
@@ -82,5 +83,37 @@ func TestNewChat(t *testing.T) {
 	}
 	if !tt.HasText("Ask anything. I'll read, compare, and summarize.") {
 		t.Fatalf("no empty state in %q", tt.Texts())
+	}
+}
+
+// TestSendWithoutKey shows a clear error in the turn instead of leaving it
+// blank: with demo mode gone, an unset key has nothing to answer with.
+func TestSendWithoutKey(t *testing.T) {
+	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	tt := ui.NewTester(a.view, 940, 720)
+	defer tt.Close()
+
+	tt.Type("hello")
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		turns := a.turns.Peek()
+		if len(turns) == 2 && turns[1].err.Peek() != "" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	turns := a.turns.Peek()
+	if len(turns) != 2 {
+		t.Fatalf("%d turns", len(turns))
+	}
+	if !strings.Contains(turns[1].err.Peek(), "API key") {
+		t.Fatalf("no key hint in %q", turns[1].err.Peek())
+	}
+	if !turns[1].done.Peek() {
+		t.Fatal("the turn did not finish")
 	}
 }

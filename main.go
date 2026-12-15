@@ -61,7 +61,7 @@ func main() {
 		// icon brings it back.
 		a.setUpTray()
 		a.win.OnClose(func(e *mygo.CloseEvent) {
-			if a.tray == nil || a.quitting {
+			if !staysInTray(a.tray != nil, a.quitting) {
 				return
 			}
 			e.PreventDefault()

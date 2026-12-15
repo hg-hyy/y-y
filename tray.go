@@ -47,11 +47,13 @@ func (a *app) showWindow() {
 	a.win.Focus()
 }
 
-// quit ends yy for good: the window closes rather than hiding, and the icon
-// leaves the notification area with it.
+// staysInTray says whether a window close is a hide rather than a quit: while
+// yy has an icon and no quit is under way, the window goes to the tray.
+func staysInTray(hasTray, quitting bool) bool { return hasTray && !quitting }
+
+// quit asks mygo to end yy. The hooks in setUpQuit do the rest: the window
+// closes for good and the icon leaves the notification area with it.
 func (a *app) quit() {
-	a.quitting = true
-	a.dropTray()
 	mygo.App.Quit()
 }
 
@@ -59,6 +61,11 @@ func (a *app) quit() {
 // menu: a tray icon left behind stays as a ghost in the notification area until
 // the shell happens to look at that corner again.
 func (a *app) setUpQuit() {
+	// mygo asks windows to close before it fires OnWillQuit. Our OnClose
+	// hides the window unless the quit is marked, so mark it here, before any
+	// window is asked: a quit the system started (a signal, End task, logoff)
+	// would otherwise be cancelled and the icon would outlive it.
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.dropTray() })
 	// The window refused to close, or something else stopped the quit: yy is
 	// still running, and its window closes to the tray as before.

@@ -50,13 +50,17 @@ func TestProjects(t *testing.T) {
 	if !tt.HasText("notes.md") {
 		t.Fatalf("the explorer does not list the folder: %q", tt.Texts())
 	}
-	// The chat on show belongs to the project.
-	if a.cur.proj != p.id {
-		t.Fatal("the chat on show is not the project's")
+	// A new project starts empty: entering it does not make a chat on its
+	// own, and the chat on show stays outside projects.
+	if n := len(a.chatsIn(p.id)); n != 0 {
+		t.Fatalf("a brand new project has %d chats, want 0", n)
+	}
+	if a.cur.proj != 0 {
+		t.Fatal("a chat was moved into the new project unbidden")
 	}
 
-	// A new chat is the project's too, and the list shows the project's
-	// chats alone.
+	// A new chat reuses that blank one and puts it under the project row,
+	// rather than adding a second blank chat beside it.
 	if err := tt.Click("New chat"); err != nil {
 		t.Fatal(err)
 	}
@@ -64,8 +68,16 @@ func TestProjects(t *testing.T) {
 	if a.cur.proj != p.id {
 		t.Fatal("the new chat is not the project's")
 	}
-	if len(a.chats.Peek()) != len(a.convs.Peek()) {
-		t.Fatalf("the list shows %d of %d chats", len(a.chats.Peek()), len(a.convs.Peek()))
+	if n := len(a.chatsIn(p.id)); n != 1 {
+		t.Fatalf("%d chats under the project, want 1", n)
+	}
+	if n := len(a.chats.Peek()); n != 0 {
+		t.Fatalf("%d chats in CHATS, want 0 for a project with all its chats", n)
+	}
+	for _, c := range a.chats.Peek() {
+		if c.proj != 0 {
+			t.Fatal("a chat in a project is listed in CHATS")
+		}
 	}
 
 	// Back to every chat.
@@ -102,6 +114,7 @@ func TestExplorerFollowsTheChat(t *testing.T) {
 	a, tt := projectWindow(t)
 
 	a.addProjectFolder(dirA)
+	a.newChat() // put the blank chat into the first project
 	first := a.cur
 	a.newTurn(true) // a chat with something in it stays where it is
 	a.addProjectFolder(dirB)
@@ -114,14 +127,20 @@ func TestExplorerFollowsTheChat(t *testing.T) {
 	if first.proj != pa.id {
 		t.Fatal("the first chat did not stay in the first project")
 	}
-	if a.cur.proj != pb.id {
-		t.Fatal("the chat on show is not in the second project")
+	// Entering the second, empty project makes it current but does not drag
+	// the first project's chat over; the explorer shows the new folder.
+	// A New chat there would move the blank chat, but this one has content.
+	if a.projID.Peek() != pb.id {
+		t.Fatal("the window is not in the second project")
 	}
 	if got := a.dirPath.Peek(); got != dirB {
 		t.Fatalf("the explorer shows %q, want %q", got, dirB)
 	}
 
-	// Opening the first project's chat brings its folder back.
+	// Switching away and back to the first project's chat brings its folder
+	// back. (opening the chat already on show is a no-op.)
+	outside := a.newConversation()
+	a.openConversation(outside)
 	a.openConversation(first)
 	tt.Frame()
 	if got := a.dirPath.Peek(); got != dirA {

@@ -225,12 +225,20 @@ func TestComposerKeepsItsRoom(t *testing.T) {
 		if !ok {
 			t.Fatalf("at %v: no send button", width)
 		}
-		div, ok := tt.Find("Divider")
-		if !ok {
+		// There are two splitters now: the sidebar's on the left, and
+		// the panel's on the right. The one the composer must clear is
+		// the panel's, the rightmost of them.
+		var divX float32
+		for _, d := range tt.AccessAll() {
+			if d.Name == "Divider" && d.Bounds.X > divX {
+				divX = d.Bounds.X
+			}
+		}
+		if divX == 0 {
 			t.Fatalf("at %v: no divider", width)
 		}
-		if send.X+send.W > div.X {
-			t.Fatalf("at %v the send button ends at %v, under the panel at %v", width, send.X+send.W, div.X)
+		if send.X+send.W > divX {
+			t.Fatalf("at %v the send button ends at %v, under the panel at %v", width, send.X+send.W, divX)
 		}
 		tt.Close()
 	}

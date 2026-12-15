@@ -85,6 +85,14 @@ func (m *model) reset(cfg config) {
 	m.sessions = nil
 }
 
+// forgetSession drops the agent's memory of one chat, so a resent message
+// starts a fresh answer without the old exchange still in its context.
+func (m *model) forgetSession(conv int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.sessions, conv)
+}
+
 // errDenied is what a tool returns when the user said no.
 var errDenied = errors.New("the user denied this tool call")
 

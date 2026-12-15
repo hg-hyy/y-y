@@ -1,0 +1,72 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"time"
+)
+
+// beginEdit opens the message where it sits, with its current text ready to
+// change. Editing while a run is in flight would race with that run's answer.
+func (a *app) beginEdit(t *turn) {
+	if t == nil || !t.mine || a.busy.Get() {
+		return
+	}
+	a.editText.Set(t.text.Peek())
+	a.editID.Set(t.id)
+}
+
+// cancelEdit closes the editor without touching the message.
+func (a *app) cancelEdit() {
+	a.editID.Set(0)
+}
+
+// resend saves the edited text and answers it again from here: every turn
+// after the edited one is dropped, so the old answer cannot linger beside the
+// new question.
+func (a *app) resend(t *turn) {
+	if t == nil || a.busy.Get() {
+		return
+	}
+	text := strings.TrimSpace(a.editText.Peek())
+	if text == "" {
+		a.cancelEdit()
+		return
+	}
+	conv := t.conv
+	// Drop the turns after this one, then update the message in place.
+	a.turns.Update(func(ts []*turn) []*turn {
+		out := make([]*turn, 0, len(ts))
+		for _, x := range ts {
+			out = append(out, x)
+			if x == t {
+				break
+			}
+		}
+		return out
+	})
+	t.text.Set(text)
+	t.began = time.Now()
+	a.cancelEdit()
+	// The agent's memory holds the answer we just threw away; start fresh.
+	a.model.forgetSession(conv)
+
+	reply := a.newTurn(false)
+	a.cur.busy = true
+	a.busy.Set(true)
+	a.running++
+	a.startTicker()
+	ctx, cancel := context.WithCancel(context.Background())
+	a.cancel = cancel
+	if a.list != nil && a.list.Valid() {
+		a.pinned = true
+		a.list.ScrollToEnd()
+	}
+	go func() {
+		defer cancel()
+		if err := a.runTurn(ctx, reply, text); err != nil && ctx.Err() == nil {
+			a.fail(reply, err)
+		}
+		a.done(reply)
+	}()
+}

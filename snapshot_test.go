@@ -12,44 +12,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// TestChat sends a question and waits for the demo's answer.
-func TestChat(t *testing.T) {
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
-	tt := ui.NewTester(a.view, 940, 720)
-	defer tt.Close()
-
-	tt.Type("Why did signups drop last week?")
-	if err := tt.Click("Send"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("Why did signups drop last week?") {
-		t.Fatalf("no question in %q", tt.Texts())
-	}
-
-	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Frame()
-		if tt.HasText("What changed last week") && len(a.turns.Peek()) == 2 && a.turns.Peek()[1].done.Peek() {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	reply := a.turns.Peek()[1]
-	if !reply.done.Peek() {
-		t.Fatalf("the reply never finished; text %q", reply.text.Peek())
-	}
-	if !strings.Contains(reply.text.Peek(), "Signups fell") {
-		t.Fatalf("unexpected reply %q", reply.text.Peek())
-	}
-	if n := len(reply.steps.Peek()); n != 3 {
-		t.Fatalf("%d steps, want 3", n)
-	}
-	if a.list == nil || !a.list.Valid() || !a.list.AtEnd() {
-		t.Fatal("the thread did not follow the answer to its end")
-	}
-}
-
 // TestSnapshots draws the window offscreen, for the screenshots of the README.
 func TestSnapshots(t *testing.T) {
 	if os.Getenv("YY_SNAPSHOT") == "" {
@@ -120,8 +82,8 @@ func TestSnapshots(t *testing.T) {
 	pt.Close()
 }
 
-// seedConversation fills a window with the demo's first exchange, finished or
-// part way through.
+// seedConversation fills a window with a finished exchange, or one part way
+// through, so the thread can be rendered offscreen.
 func seedConversation(a *app, running bool) {
 	now := time.Now()
 	began := now.Add(-16 * time.Second)
@@ -168,7 +130,7 @@ func seedConversation(a *app, running bool) {
 		mk(12, "Writing ", "a short summary", "", began.Add(12*time.Second), 3*time.Second, !running),
 	}
 	reply.steps.Set(steps)
-	text := demoReplies[0].text
+	text := sampleReport
 	if running {
 		// Cut at a paragraph, as a reply half written would end.
 		cut := len(text) * 11 / 12

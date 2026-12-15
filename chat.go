@@ -11,8 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// step is one line of what the agent did: a tool call, or a longer thought of
-// the demo's.
+// step is one line of what the agent did: a tool call, or a longer thought.
 type step struct {
 	id     int
 	callID string
@@ -108,11 +107,11 @@ func (a *app) stop() {
 	}
 }
 
-// runTurn answers the prompt: the model's answer, or the demo's.
+// runTurn answers the prompt with the model. Without a key there is nothing
+// to ask, so say so in the turn instead of leaving it blank.
 func (a *app) runTurn(ctx context.Context, t *turn, prompt string) error {
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
-		a.demo(ctx, t)
-		return nil
+		return fmt.Errorf("No API key set. Open the settings (⋯) and paste one to talk to a model.")
 	}
 	return a.ask(ctx, t, prompt)
 }

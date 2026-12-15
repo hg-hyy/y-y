@@ -6,3 +6,6 @@ yy.exe
 # Editor and OS droppings
 .DS_Store
 Thumbs.db
+
+# WorkBuddy project data (session memory), not part of the app
+.workbuddy/

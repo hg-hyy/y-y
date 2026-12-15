@@ -23,28 +23,44 @@ type app struct {
 	model model
 
 	// The chats, the one on show, and the list of them.
-	convs   *ui.Signal[[]*conversation]
-	active  *ui.Signal[int]
-	sidebar *ui.Signal[bool]
-	cur     *conversation
-	convSeq int
-	running int
+	convs    *ui.Signal[[]*conversation]
+	active   *ui.Signal[int]
+	sidebar  *ui.Signal[bool]
+	sidebarW *ui.Signal[float32]
+	cur      *conversation
+	convSeq  int
+	running  int
 
 	// The projects, the one the window is in, and the chats the list shows
 	// of it.
-	projects *ui.Signal[[]*project]
-	projID   *ui.Signal[int]
-	chats    *ui.Signal[[]*conversation]
-	projSeq  int
+	projects     *ui.Signal[[]*project]
+	projID       *ui.Signal[int]
+	chats        *ui.Signal[[]*conversation]
+	projSeq      int
+	recentOpen   *ui.Signal[bool]
+	projectsOpen *ui.Signal[bool]
+	chatsOpen    *ui.Signal[bool]
+	// The lists the sidebar is built from, kept so a RECENT click can scroll
+	// the chat it points to into view in its own group.
+	chatList    *ui.ListElement[*conversation, int]
+	projectList *ui.ListElement[*project, int]
 
-	// The dialog that names a project.
-	renameOpen *ui.Signal[bool]
-	renameText *ui.Signal[string]
-	renameFor  *project
+	// The dialogs that name a project and a chat.
+	renameOpen    *ui.Signal[bool]
+	renameText    *ui.Signal[string]
+	renameFor     *project
+	convRenameOpen *ui.Signal[bool]
+	convRenameText *ui.Signal[string]
+	convRenameFor  *conversation
 
 	turns *ui.Signal[[]*turn]
 	draft *ui.Signal[string]
-	busy  *ui.Signal[bool]
+	// The message being edited in place: its turn id (0 for none) and the
+	// text buffer. Keeping them on the window lets the edit survive the list
+	// rebuilding its rows.
+	editID   *ui.Signal[int]
+	editText *ui.Signal[string]
+	busy     *ui.Signal[bool]
 	deep  *ui.Signal[bool]
 	web   *ui.Signal[bool]
 	now   *ui.Signal[time.Time]
@@ -108,7 +124,6 @@ type app struct {
 	// end, cleared when the reader scrolls away from it.
 	pinned bool
 	md     *markdown.Options
-	demoN  int
 }
 
 func newApp(cfg config) *app {
@@ -118,13 +133,21 @@ func newApp(cfg config) *app {
 		convs:      ui.NewSignalFunc[[]*conversation](nil, nil),
 		active:     ui.NewSignal(0),
 		sidebar:    ui.NewSignal(true),
+		sidebarW:   ui.NewSignal[float32](252),
 		projects:   ui.NewSignalFunc[[]*project](nil, nil),
 		projID:     ui.NewSignal(0),
-		chats:      ui.NewSignalFunc[[]*conversation](nil, nil),
-		renameOpen: ui.NewSignal(false),
-		renameText: ui.NewSignal(""),
+		chats:        ui.NewSignalFunc[[]*conversation](nil, nil),
+		recentOpen:   ui.NewSignal(true),
+		projectsOpen: ui.NewSignal(true),
+		chatsOpen:    ui.NewSignal(true),
+		renameOpen:    ui.NewSignal(false),
+		renameText:    ui.NewSignal(""),
+		convRenameOpen: ui.NewSignal(false),
+		convRenameText: ui.NewSignal(""),
 		turns:      ui.NewSignalFunc[[]*turn](nil, nil),
 		draft:      ui.NewSignal(""),
+		editID:     ui.NewSignal(0),
+		editText:   ui.NewSignal(""),
 		busy:       ui.NewSignal(false),
 		deep:       ui.NewSignal(cfg.Deep),
 		web:        ui.NewSignal(false),
@@ -166,6 +189,18 @@ func newApp(cfg config) *app {
 	return a
 }
 
+// chatWidth is how wide the conversation and the composer grow, matching
+// WorkBuddy's chat column: 848 normally, 1008 on a wide screen (1681+). Both
+// use it so the messages and the input field stay the same width; MaxWidth
+// only caps them, so a narrow window shrinks. It reads the window size, so it
+// follows a resize.
+func (a *app) chatWidth() float32 {
+	if a.c != nil && a.c.Size().Get().Width >= 1681 {
+		return 1008
+	}
+	return 848
+}
+
 // view is the window: a header, the conversation, and the composer.
 func (a *app) view() {
 	c := ui.Current()
@@ -189,8 +224,11 @@ func (a *app) view() {
 		}
 	})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bgWindow)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
-			a.sidebarView()
+		// The sidebar and the chat share the window's width: dragging the
+		// divider between them resizes the list of chats, just as the one
+		// at the right resizes the panel. A closed sidebar gives the chat
+		// the whole window.
+		ui.Split(a.sidebarW, a.sidebarView, func() {
 			// The chat, and the panel at the window's right, which the
 			// divider between them resizes.
 			ui.Split(a.panelW, a.room, a.panelView).
@@ -202,11 +240,20 @@ func (a *app) view() {
 				// panel.
 				Limits(ui.SplitLimits{FirstMin: 500, SecondMin: 280, SecondMax: 720}).
 				Reset(400).
-				Style(s.Grow(1), s.Height(s.Fill), s.MinHeight(0))
-		})
+				Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0))
+		}).
+			Collapsed(func() bool { return !a.sidebar.Get() }).
+			// The list stays readable, and leaves the chat and the
+			// panel enough room even when both are open.
+			Limits(ui.SplitLimits{FirstMin: 200, FirstMax: 420, SecondMin: 780}).
+			Reset(252).
+			// The sidebar draws its own line, so no gap is needed here.
+			Gap(0).
+			Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0))
 		a.settingsDialog()
 		a.approvalDialog()
 		a.renameDialog()
+		a.convRenameDialog()
 	})
 }
 
@@ -297,7 +344,7 @@ func (a *app) thread() {
 					}
 					return false
 				}).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(720)).Children(func() { a.turn(t) })
+				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(func() float32 { return a.chatWidth() })).Children(func() { a.turn(t) })
 			})
 		}).Style(s.Grow(1), s.PaddingBottom(24))
 		// The thread opens at its end, then follows it while it shows it
@@ -355,35 +402,69 @@ func (a *app) chip(text string) {
 // turn is one message.
 func (a *app) turn(t *turn) {
 	if t.mine {
-		hover := ui.NewSignal(false)
-		ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(3)).
-			OnHover(func(in bool) { hover.Set(in) }).Children(func() {
-			ui.Row().Style(s.Align(s.End), s.Gap(4)).Children(func() {
-				ui.Row().Style(s.Gap(2), s.PaddingTop(2), s.Invisible(func() bool { return !hover.Get() })).Children(func() {
-					a.messageButton("Copy message", copyIcon, func() {
-						a.c.WriteClipboard(t.text.Peek())
-						a.c.Toast("Copied")
-					})
-					a.messageButton("Edit message", pencilIcon, func() {
-						a.draft.Set(t.text.Peek())
-						if a.field != nil {
-							a.field.Focus()
-						}
-					})
-				})
-				// A bubble with a square bottom right corner, as chat apps
-				// draw the reader's own messages.
-				ui.Text(t.text).Selectable().Style(s.Padding(9, 14), s.Radius(18, 18, 0, 18),
-					s.Background(bgBubble), s.FontSize(14.5), s.TextColor(fgText), s.MaxWidth(520))
-			})
-			ui.Text(t.began.Format("15:04")).Style(s.FontSize(10.5), s.TextColor(fgFaint), s.PaddingRight(4))
-		})
+		ui.Show(func() bool { return a.editID.Get() == t.id },
+			func() { a.editBox(t) },
+			func() { a.myMessage(t) },
+		)
 		return
 	}
 	ui.Column().Style(s.Gap(10)).Children(func() {
 		a.status(t)
 		markdown.Stream(t.text, t.done, a.md)
 		a.errorNote(t)
+	})
+}
+
+// myMessage is one of the reader's own messages: the bubble, and below it the
+// time with the copy and edit buttons just after it. The buttons only show
+// while the pointer rests on the message.
+func (a *app) myMessage(t *turn) {
+	hover := ui.NewSignal(false)
+	ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(3)).
+		OnHover(func(in bool) { hover.Set(in) }).Children(func() {
+		// A bubble with a square bottom right corner, as chat apps draw the
+		// reader's own messages.
+		ui.Text(t.text).Selectable().Style(s.Padding(9, 14), s.Radius(18, 18, 0, 18),
+			s.Background(bgBubble), s.FontSize(14.5), s.TextColor(fgText), s.MaxWidth(520))
+		ui.Row().Style(s.Align(s.Center), s.Gap(2), s.PaddingRight(2)).Children(func() {
+			ui.Text(t.began.Format("15:04")).Style(s.FontSize(10.5), s.TextColor(fgFaint))
+			ui.Row().Style(s.Gap(2), s.Invisible(func() bool { return !hover.Get() })).Children(func() {
+				a.messageButton("Copy message", copyIcon, func() {
+					a.c.WriteClipboard(t.text.Peek())
+					a.c.Toast("Copied")
+				})
+				a.messageButton("Edit message", pencilIcon, func() { a.beginEdit(t) })
+			})
+		})
+	})
+}
+
+// editBox edits a message where it sits. Enter or Send resends it from here;
+// Escape or Cancel leaves the message as it was.
+func (a *app) editBox(t *turn) {
+	ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(6)).Children(func() {
+		field := ui.TextArea(a.editText).Lines(1, 8)
+		field.Style(s.Width(520), s.MaxWidth(s.Fill), s.Padding(9, 14), s.Radius(16),
+			s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgBorder),
+			s.FontSize(14.5), s.TextColor(fgText), s.CaretColor(fgAccent))
+		field.OnTextKey(func(k ui.TextKey) bool {
+			switch k.Key {
+			case ui.KeyEnter:
+				if k.Mods == 0 {
+					a.resend(t)
+					return true
+				}
+			case ui.KeyEscape:
+				a.cancelEdit()
+				return true
+			}
+			return false
+		})
+		field.Focus()
+		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Justify(s.End)).Children(func() {
+			ui.Button("Cancel").OnClick(a.cancelEdit)
+			ui.PrimaryButton("Send").OnClick(func() { a.resend(t) })
+		})
 	})
 }
 
@@ -452,7 +533,7 @@ func (a *app) errorNote(t *turn) {
 // composer is the field the user writes in, with its buttons.
 func (a *app) composer() {
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24, 14, 24)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(720), s.Gap(7)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(func() float32 { return a.chatWidth() }), s.Gap(7)).Children(func() {
 			ui.Column().Style(s.Padding(8, 11), s.Radius(20), s.Background(bgField),
 				s.BorderWidth(1), s.BorderColor(fgBorder), s.Gap(2)).Children(func() {
 				field := ui.TextArea(a.draft).Lines(1, 8).Placeholder("Ask a follow up")
@@ -591,7 +672,7 @@ func (a *app) saveSettings() {
 		return
 	}
 	if a.cfg.APIKey == "" {
-		a.c.Toast("Saved. Demo mode: the replies are canned.")
+		a.c.Toast("Saved. Add an API key in the settings to talk to a model.")
 		return
 	}
 	a.c.Toast("Saved. yy now asks " + a.cfg.Model)

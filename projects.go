@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -12,9 +13,10 @@ import (
 // project is a folder yy keeps chats under: it shows in the sidebar, and the
 // panel's explorer shows its folder while one of its chats is on show.
 type project struct {
-	id   int
-	name *ui.Signal[string]
-	path string
+	id     int
+	name   *ui.Signal[string]
+	path   string
+	open   *ui.Signal[bool] // whether this project's chats are listed
 }
 
 // title is the project's name as it reads now.
@@ -41,7 +43,7 @@ func (a *app) loadProjects(cfg config) {
 			name = filepath.Base(pc.Path)
 		}
 		a.projSeq++
-		list = append(list, &project{id: a.projSeq, name: ui.NewSignal(name), path: pc.Path})
+		list = append(list, &project{id: a.projSeq, name: ui.NewSignal(name), path: pc.Path, open: ui.NewSignal(true)})
 	}
 	a.projects.Set(list)
 }
@@ -49,7 +51,7 @@ func (a *app) loadProjects(cfg config) {
 // newProject adds a project to the list, and to the config.
 func (a *app) newProject(name, path string) *project {
 	a.projSeq++
-	p := &project{id: a.projSeq, name: ui.NewSignal(name), path: path}
+	p := &project{id: a.projSeq, name: ui.NewSignal(name), path: path, open: ui.NewSignal(true)}
 	a.projects.Update(func(ps []*project) []*project { return append(ps, p) })
 	a.saveProjects()
 	return p
@@ -117,24 +119,16 @@ func (a *app) addProjectFolder(path string) {
 }
 
 // selectProject works in a project: its chats in the list, its folder in the
-// explorer, and one of its chats on show.
+// explorer, and one of its chats on show. Entering a project only shows what
+// it already has; it never makes a chat on its own. A chat is made only when
+// the user asks for one, so an empty project stays empty and the chat kept
+// alive outside projects is not swept into the project when it is reopened.
 func (a *app) selectProject(p *project) {
 	if p == nil {
 		return
 	}
-	if a.cur != nil && a.cur.proj != p.id && len(a.turns.Peek()) == 0 {
-		// A chat with nothing in it simply moves into the project.
-		a.cur.proj = p.id
-		a.projID.Set(p.id)
-		a.refreshChats()
-	} else if a.cur == nil || a.cur.proj != p.id {
-		if latest := a.latestChat(p.id); latest != nil {
-			a.openConversation(latest)
-		} else {
-			a.projID.Set(p.id)
-			a.refreshChats()
-			a.newChat()
-		}
+	if latest := a.latestChat(p.id); latest != nil {
+		a.openConversation(latest)
 	} else {
 		a.projID.Set(p.id)
 		a.refreshChats()
@@ -218,22 +212,62 @@ func (a *app) removeProject(p *project) {
 	}
 }
 
-// refreshChats is what the list shows: the chats of the project on show, or
-// every chat.
+// recentChats is the five chats touched most lately, across every project and
+// outside them, newest first. It backs the RECENT group at the top of the list.
+func (a *app) recentChats() []*conversation {
+	all := append([]*conversation(nil), a.convs.Get()...)
+	sort.SliceStable(all, func(i, j int) bool { return all[i].began.After(all[j].began) })
+	if len(all) > 5 {
+		all = all[:5]
+	}
+	return all
+}
+
+// orderChats puts the pinned chats first, newest of each group first.
+func orderChats(cs []*conversation) []*conversation {
+	out := make([]*conversation, 0, len(cs))
+	for _, c := range cs {
+		if c.pinned {
+			out = append(out, c)
+		}
+	}
+	for _, c := range cs {
+		if !c.pinned {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// refreshChats is what the CHATS list shows: the chats in no project. A
+// project's chats sit under their project's row instead, in chatsIn.
 func (a *app) refreshChats() {
 	all := a.convs.Peek()
-	proj := a.projID.Peek()
-	if proj == 0 {
-		a.chats.Set(all)
-		return
-	}
 	out := make([]*conversation, 0, len(all))
 	for _, c := range all {
+		if c.proj == 0 {
+			out = append(out, c)
+		}
+	}
+	a.chats.Set(orderChats(out))
+	// Membership and pinning live on the conversation, not on a signal the
+	// nested rows already read. Wake them when a chat moves or is pinned.
+	a.convs.Notify()
+}
+
+// chatsIn is a project's chats, pinned first. It reads the signal so the
+// nested rows follow chats added to, moved into or pinned in the project.
+func (a *app) chatsIn(proj int) []*conversation {
+	if proj == 0 {
+		return nil
+	}
+	out := []*conversation{}
+	for _, c := range a.convs.Get() {
 		if c.proj == proj {
 			out = append(out, c)
 		}
 	}
-	a.chats.Set(out)
+	return orderChats(out)
 }
 
 // followProject puts a project's folder in the explorer, for the chat on
@@ -262,6 +296,20 @@ func (a *app) renameDialog() {
 		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
 			ui.Button("Cancel").OnClick(func() { a.renameOpen.Set(false) })
 			ui.PrimaryButton("Save").OnClick(a.saveRename)
+		})
+	})
+}
+
+// convRenameDialog names a chat.
+func (a *app) convRenameDialog() {
+	ui.Dialog(a.convRenameOpen, func(panel ui.Element) {
+		panel.Style(s.Width(380), s.Padding(20), s.Gap(14), s.Background(bgCard), s.Radius(18),
+			s.BorderWidth(1), s.BorderColor(fgLine))
+		ui.Text("Rename the chat").Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
+		a.textField("Name", a.convRenameText, "New chat", false)
+		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
+			ui.Button("Cancel").OnClick(func() { a.convRenameOpen.Set(false) })
+			ui.PrimaryButton("Save").OnClick(a.saveConvRename)
 		})
 	})
 }

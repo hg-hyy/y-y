@@ -59,92 +59,204 @@ func approvalTitle(m approvalMode) string {
 	return "Auto"
 }
 
-// sidebarView is the list of chats on the left, and what opens and closes it.
+// sidebarView is the list of chats on the left. The split around it owns
+// its width and its opening and closing, so this pane only fills what it is
+// given: a header, the list that takes the room, and a foot pinned to the
+// bottom below its own line.
 func (a *app) sidebarView() {
-	open := func() bool { return a.sidebar.Get() }
-	ui.Box().Style(
-		s.Width(func() float32 {
-			if open() {
-				return 252
-			}
-			return 0
-		}),
-		s.Height(s.Fill), s.Background(bgSidebar), s.Overflow(s.Clip),
-	).Children(func() {
-		ui.Show(open, func() {
-			// The line between the list and the thread rides on this column,
-			// which a closed sidebar does not make at all.
-			ui.Column().Style(s.Width(252), s.Height(s.Fill),
-				s.BorderWidth(0, 1, 0, 0), s.BorderColor(fgLine)).Children(func() {
-				ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Gap(8), s.Align(s.Center),
-					s.PaddingLeft(16)).DragWindow().Children(func() {
-					a.iconButton("Hide chats", panelIcon, a.toggleSidebar)
+	// The line between the list and the thread rides on this column, which
+	// a closed sidebar does not make at all.
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0),
+		s.Background(bgSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(fgLine)).Children(func() {
+		ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Gap(8), s.Align(s.Center),
+			s.PaddingLeft(16)).DragWindow().Children(func() {
+			a.iconButton("Hide chats", panelIcon, a.toggleSidebar)
+		})
+		ui.Box().Style(s.Height(1), s.Background(fgLine))
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(10), s.Gap(10)).Children(func() {
+			ui.ButtonBase().Label("New chat").OnClick(a.newChat).
+				Style(s.Width(s.Fill), s.Height(32), s.Gap(7), s.Radius(10), s.Padding(0, 9),
+					s.Background(bgField), s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(bgFieldHover))).
+				Children(func() {
+					ui.Icon(plusIcon).Style(s.FontSize(14), s.TextColor(fgMuted))
+					ui.Text("New chat").Style(s.FontSize(13), s.TextColor(fgMuted))
 				})
-				ui.Box().Style(s.Height(1), s.Background(fgLine))
-				ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(10), s.Gap(10)).Children(func() {
-					ui.ButtonBase().Label("New chat").OnClick(a.newChat).
-						Style(s.Width(s.Fill), s.Height(32), s.Gap(7), s.Radius(10), s.Padding(0, 9),
-							s.Background(bgField), s.Cursor(s.CursorPointer),
-							s.Hover(s.Background(bgFieldHover))).
-						Children(func() {
-							ui.Icon(plusIcon).Style(s.FontSize(14), s.TextColor(fgMuted))
-							ui.Text("New chat").Style(s.FontSize(13), s.TextColor(fgMuted))
-							ui.Spacer()
-							ui.Text("⌘N").Style(s.FontSize(11), s.TextColor(fgFaint))
-						})
-					a.projectsView()
-					ui.Row().Style(s.Padding(2, 4), s.Align(s.Center)).Children(func() {
-						ui.Text("CHATS").Style(s.FontSize(10.5), s.LetterSpacing(0.6), s.TextColor(fgFaint))
-						ui.Show(func() bool { return a.projID.Get() != 0 }, func() {
-							ui.Spacer()
-							ui.ButtonBase().Label("All chats").
-								Tooltip("Show every chat, not only this project's").
-								OnClick(a.clearProject).
-								Style(s.Padding(2, 5), s.Radius(6), s.Cursor(s.CursorPointer),
-									s.Hover(s.Background(bgField))).
-								Children(func() {
-									ui.Text("All chats").Style(s.FontSize(10), s.TextColor(fgFaint))
-								})
-						}, nil)
-					})
-					ui.Show(func() bool { return len(a.chats.Get()) == 0 }, func() {
-						ui.Text(func() string {
-							if p := a.projectByID(a.projID.Get()); p != nil {
-								return "No chats in " + p.title() + " yet"
-							}
-							return "No chats yet"
-						}).Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
-					}, func() {
-						ui.List(a.chats, func(c *conversation) int { return c.id }, func(c *conversation, _ ui.ListRow) {
-							a.convRow(c)
-						}).Style(s.Grow(1), s.MinHeight(0))
-					})
-					ui.Box().Style(s.Height(1), s.Background(fgLine))
-					ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Align(s.Center), s.Padding(0, 2)).Children(func() {
-						a.logoButton()
-						ui.Spacer()
-						a.iconButton("Settings", gearIcon, a.openSettings)
-					})
-				})
-			})
-		}, nil)
+			a.recentView()
+			a.projectsView()
+			a.chatsView()
+		})
+		// The mark and the settings sit in their own area at the foot, below
+		// the list, so a longer list can never push them out of place.
+		ui.Box().Style(s.Height(1), s.Background(fgLine))
+		ui.Row().Style(s.Width(s.Fill), s.Height(40), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
+			a.logoButton()
+			ui.Spacer()
+			a.iconButton("Settings", gearIcon, a.openSettings)
+		})
 	})
 }
 
-// projectsView is the list of projects above the chats.
+// jumpToChat opens a chat from RECENT and brings its home into view: a
+// project's chat opens and expands that project, a chat outside projects
+// opens in the CHATS group. The matching list scrolls to the chat so the
+// click does not land somewhere the eye cannot follow.
+func (a *app) jumpToChat(c *conversation) {
+	if c == nil {
+		return
+	}
+	a.openConversation(c)
+	if a.projID.Peek() != c.proj {
+		a.projID.Set(c.proj)
+		a.refreshChats()
+	}
+	if c.proj != 0 {
+		if p := a.projectByID(c.proj); p != nil {
+			p.open.Set(true)
+			a.projectsOpen.Set(true)
+		}
+		// Let the list rebuild with the project expanded, then reveal it.
+		proj := c.proj
+		a.post(func() {
+			if a.projectList == nil {
+				return
+			}
+			for i, p := range a.projects.Peek() {
+				if p.id == proj {
+					a.projectList.ScrollTo(i, s.Center)
+					return
+				}
+			}
+		})
+		return
+	}
+	// A chat outside projects: make sure the CHATS group is present and
+	// scroll to its row.
+	id := c.id
+	a.post(func() {
+		if a.chatList == nil {
+			return
+		}
+		for i, x := range a.chats.Peek() {
+			if x.id == id {
+				a.chatList.ScrollTo(i, s.Center)
+				return
+			}
+		}
+	})
+}
+
+// sectionHeader is a clickable group title. Clicking folds the group; the
+// chevron turns to say which way the fold will go next.
+func (a *app) sectionHeader(label string, open *ui.Signal[bool], trailing func()) {
+	ui.ButtonBase().Label("Toggle " + label).OnClick(func() { open.Update(func(v bool) bool { return !v }) }).
+		Style(s.Width(s.Fill), s.Height(32), s.Radius(10), s.Padding(0, 9), s.Align(s.Center), s.Gap(5),
+			s.Background(bgField), s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
+		Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if open.Get() {
+					return chevronDownIcon
+				}
+				return chevronRightIcon
+			}).Style(s.FontSize(11), s.TextColor(fgFaint))
+			ui.Text(label).Style(s.FontSize(10.5), s.LetterSpacing(0.6), s.TextColor(fgFaint))
+			ui.Spacer()
+			if trailing != nil {
+				trailing()
+			}
+		})
+}
+
+// groupBody is the shared body of every sidebar group: a list that fills the
+// room it is given and scrolls on its own. All three groups use it, so RECENT,
+// PROJECTS and CHATS end up the same height and scroll independently.
+func groupBody(body func()) {
+	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(body)
+	})
+}
+
+// recentView is the band of the five most recent chats, above the projects.
+func (a *app) recentView() {
+	a.sectionHeader("RECENT", a.recentOpen, nil)
+	ui.Show(a.recentOpen, func() {
+		groupBody(func() {
+			ui.For(func() []*conversation { return a.recentChats() },
+				func(c *conversation) int { return c.id },
+				func(c *conversation) {
+					target := c
+					a.convRow(c, func() { a.jumpToChat(target) })
+				})
+		})
+	}, nil)
+}
+
+// projectsView is the list of projects above the chats. It scrolls on its
+// own, separate from the RECENT and CHATS groups.
 func (a *app) projectsView() {
-	ui.Row().Style(s.Padding(2, 4), s.Align(s.Center), s.Gap(4)).Children(func() {
-		ui.Text("PROJECTS").Style(s.FontSize(10.5), s.LetterSpacing(0.6), s.TextColor(fgFaint))
-		ui.Spacer()
+	a.sectionHeader("PROJECTS", a.projectsOpen, func() {
 		a.messageButton("Add a project", plusIcon, a.addProject)
 	})
-	ui.Show(func() bool { return len(a.projects.Get()) == 0 }, func() {
-		ui.Text("Add a folder to keep chats together").
-			Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
-	}, func() {
-		ui.List(a.projects, func(p *project) int { return p.id }, func(p *project, _ ui.ListRow) {
-			a.projectRow(p)
-		}).Style(s.MaxHeight(220), s.MinHeight(0))
+	ui.Show(a.projectsOpen, func() {
+		groupBody(func() {
+			ui.Show(func() bool { return len(a.projects.Get()) == 0 }, func() {
+				ui.Text("Add a folder to keep chats together").
+					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
+			}, func() {
+				a.projectList = ui.List(a.projects, func(p *project) int { return p.id }, func(p *project, _ ui.ListRow) {
+					a.projectGroup(p)
+				}).Style(s.MinHeight(0), s.Gap(6))
+			})
+		})
+	}, nil)
+}
+
+// chatsView is the CHATS group: the chats outside any project. It folds from
+// its own title and takes the same share of the sidebar as the other groups.
+func (a *app) chatsView() {
+	a.sectionHeader("CHATS", a.chatsOpen, func() {
+		ui.Show(func() bool { return a.projID.Get() != 0 }, func() {
+			ui.ButtonBase().Label("All chats").
+				Tooltip("Leave the project — new chats go outside it").
+				OnClick(a.clearProject).
+				Style(s.Padding(2, 5), s.Radius(6), s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(bgField))).
+				Children(func() {
+					ui.Text("All chats").Style(s.FontSize(10), s.TextColor(fgFaint))
+				})
+		}, nil)
+	})
+	ui.Show(a.chatsOpen, func() {
+		groupBody(func() {
+			ui.Show(func() bool { return len(a.chats.Get()) == 0 }, func() {
+				ui.Text("No chats outside a project yet").
+					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
+			}, func() {
+				a.chatList = ui.List(a.chats, func(c *conversation) int { return c.id }, func(c *conversation, _ ui.ListRow) {
+					a.convRow(c)
+				}).Style(s.MinHeight(0), s.Gap(8))
+			})
+		})
+	}, nil)
+}
+
+// projectGroup is a project and the chats kept in it: the row stays first,
+// its chats sit indented below it, so a new chat lands under its project.
+func (a *app) projectGroup(p *project) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+		a.projectRow(p)
+		ui.Show(p.open, func() {
+			ui.Column().Style(s.PaddingLeft(26), s.Gap(6)).Children(func() {
+				ui.Show(func() bool { return len(a.chatsIn(p.id)) == 0 }, func() {
+					ui.Text("No chats yet").
+						Style(s.FontSize(10), s.TextColor(fgFaint), s.Padding(4, 6), s.MaxLines(1))
+				}, func() {
+					ui.For(func() []*conversation { return a.chatsIn(p.id) },
+						func(c *conversation) int { return c.id },
+						func(c *conversation) { a.convRow(c) })
+				})
+			})
+		}, nil)
 	})
 }
 
@@ -159,22 +271,27 @@ func (a *app) projectRow(p *project) {
 			return s.Transparent
 		})).Children(func() {
 		ui.ButtonBase().Label("Open project "+p.title()).Tooltip(p.path).
-			OnClick(func() { a.selectProject(p) }).
+			OnClick(func() {
+				a.selectProject(p)
+				p.open.Update(func(v bool) bool { return !v })
+			}).
 			Style(s.Grow(1), s.Padding(5, 6), s.Radius(7), s.Gap(8), s.Align(s.Center),
 				s.Cursor(s.CursorPointer), s.Hover(s.Background(bgField))).
 			Children(func() {
+				ui.Icon(func() *ui.SVG {
+					if p.open.Get() {
+						return chevronDownIcon
+					}
+					return chevronRightIcon
+				}).Style(s.FontSize(11), s.TextColor(fgFaint))
 				ui.Icon(folderIcon).Style(s.FontSize(14), s.TextColor(func() s.Color {
 					if on() {
 						return fgAccent
 					}
 					return fgMuted
 				}))
-				ui.Column().Style(s.Grow(1), s.Gap(1), s.MinWidth(0)).Children(func() {
-					ui.Text(p.name).
-						Style(s.FontSize(12.5), s.TextColor(fgText), s.MaxLines(1))
-					ui.Text(p.shortPath()).
-						Style(s.FontSize(10.5), s.TextColor(fgFaint), s.MaxLines(1))
-				})
+				ui.Text(p.name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5),
+					s.TextColor(fgText), s.MaxLines(1))
 			})
 		a.projectMenu(p)
 	})
@@ -203,30 +320,64 @@ func (a *app) projectMenu(p *project) {
 		Children(func() { ui.Icon(dotsIcon).Style(s.FontSize(12), s.TextColor(fgFaint)) })
 }
 
-// convRow is a chat in the sidebar.
-func (a *app) convRow(c *conversation) {
+// convRow is a chat in the sidebar: one line, the time on its right, and a
+// menu of the chat's own that the pointer brings up there.
+func (a *app) convRow(c *conversation, onClick ...func()) {
+	open := func() { a.openConversation(c) }
+	if len(onClick) > 0 && onClick[0] != nil {
+		open = onClick[0]
+	}
 	active := func() bool { return a.active.Get() == c.id }
-	ui.ButtonBase().Label("Open chat").OnClick(func() { a.openConversation(c) }).
-		Style(s.Width(s.Fill), s.Padding(6, 8), s.Radius(9), s.Gap(2), s.Cursor(s.CursorPointer),
-			s.Background(func() s.Color {
-				if active() {
-					return bgFieldHover
-				}
-				return s.Transparent
-			}),
-			s.Hover(s.Background(bgField))).
+	hovered := ui.NewSignal(false)
+	menuOpen := ui.NewSignal(false)
+	ui.Row().Style(s.Width(s.Fill), s.Padding(3, 4), s.Radius(9), s.Gap(2), s.Align(s.Center),
+		s.Background(func() s.Color {
+			if active() {
+				return bgFieldHover
+			}
+			return s.Transparent
+		}),
+		s.Hover(s.Background(bgField))).
+		OnHover(func(in bool) { hovered.Set(in) }).
 		Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-				ui.Text(c.title).Style(s.FontSize(12.5), s.MaxLines(1),
-					s.TextColor(func() s.Color {
+			ui.ButtonBase().Label("Open chat").OnClick(open).
+				Style(s.Grow(1), s.MinWidth(0), s.Padding(5, 5), s.Radius(7), s.Gap(6),
+					s.Align(s.Center), s.Cursor(s.CursorPointer)).
+				Children(func() {
+					ui.Icon(docIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
 						if active() {
-							return fgText
+							return fgAccent
 						}
-						return fgMuted
+						return fgFaint
 					}))
-				ui.Text(when(c.began)).Style(s.FontSize(10.5), s.TextColor(fgFaint), s.MaxLines(1))
+					ui.Text(c.title).Style(s.FontSize(12.5), s.MaxLines(1), s.Grow(1), s.MinWidth(0),
+						s.TextColor(func() s.Color {
+							if active() {
+								return fgText
+							}
+							return fgMuted
+						}))
+				})
+			ui.Show(func() bool { return !hovered.Get() && !menuOpen.Get() }, func() {
+				ui.Text(when(c.began)).Style(s.FontSize(10), s.TextColor(fgFaint), s.MaxLines(1), s.Padding(0, 5))
 			})
+			ui.Show(func() bool { return hovered.Get() || menuOpen.Get() }, func() { a.convMenu(c, menuOpen) })
 		})
+}
+
+// convMenu is the menu of one chat: its name, its place in the list, and
+// taking it away.
+func (a *app) convMenu(c *conversation, open *ui.Signal[bool]) {
+	ui.ButtonBase().Label("Chat options").Tooltip("Chat options").
+		PopoverMenuButton(func(m *ui.Menu) {
+			m.Item("Rename…").OnClick(func() { a.renameConversation(c) })
+			m.Item("Pin to top").Checked(c.pinned).OnClick(func() { a.pinConversation(c) })
+			m.Separator()
+			m.Item("Delete").Danger().OnClick(func() { a.deleteConversation(c) })
+		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}, Open: open}).
+		Style(s.Width(22), s.Height(22), s.Radius(6), s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(bgFieldHover))).
+		Children(func() { ui.Icon(dotsIcon).Style(s.FontSize(12), s.TextColor(fgMuted)) })
 }
 
 // toggleSidebar opens or closes the list of chats.
@@ -234,10 +385,12 @@ func (a *app) toggleSidebar() {
 	a.sidebar.Update(func(v bool) bool { return !v })
 }
 
-// navRail is the strip at the thread”s right edge: a mark per question, and
-// the panel of them as the pointer rests on it.
+// navRail is the strip at the thread's right edge: a mark per question, and
+// the panel of them as the pointer rests on it. It floats out of the flow so
+// the thread keeps the full room and stays lined up with the composer.
 func (a *app) navRail() {
 	rail := ui.Box().Style(
+		s.Position(s.Absolute), s.Right(0),
 		s.Width(func() float32 {
 			if a.questionCount() > 0 {
 				return 26
@@ -419,7 +572,7 @@ func (a *app) approvalMenu() {
 				Radio(current == item.mode).
 				OnClick(func() { a.useApproval(item.mode) })
 		}
-	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).Style(s.Padding(4, 7), s.Gap(5), s.Radius(8), s.Cursor(s.CursorPointer),
+	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.Start}}).Style(s.Padding(4, 7), s.Gap(5), s.Radius(8), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(bgFieldHover))).
 		Children(func() {
 			ui.Icon(shieldIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {

@@ -60,3 +60,29 @@ func TestStreamFromServer(t *testing.T) {
 		t.Fatalf("reply %q, want %q", got, "Hello there")
 	}
 }
+
+// chatTestServer returns a local server that streams a short answer one token
+// at a time, with a pause between tokens so a run stays in flight long enough
+// to be stopped. Tests use it instead of the removed demo mode to exercise
+// the send / stop / new-chat flow against a real streaming reply.
+func chatTestServer(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		fl, _ := w.(http.Flusher)
+		for _, tok := range []string{"A ", "slow ", "answer."} {
+			fmt.Fprintf(w, `data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{"content":%q},"finish_reason":null}]}`+"\n\n", tok)
+			if fl != nil {
+				fl.Flush()
+			}
+			time.Sleep(120 * time.Millisecond)
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+		if fl != nil {
+			fl.Flush()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/v1"
+}
