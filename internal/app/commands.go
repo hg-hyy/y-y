@@ -188,6 +188,15 @@ func (a *app) diffCommand(cmd string) {
 		a.notice(cmd, tr("No file changes recorded in this chat yet.", "当前聊天还没有文件修改记录。"))
 		return
 	}
+	// The kept file changes show in the panel's Diff tab as well, newest
+	// first; a chat with only shell snapshots has no text diff to show
+	// there.
+	if len(mine) > 0 {
+		a.showDiff()
+		if list := a.diffChanges.Peek(); len(list) > 0 {
+			a.diffSel.Set(list[0].ID)
+		}
+	}
 	var b strings.Builder
 	if len(mine) > 0 {
 		b.WriteString(tr("File changes in this chat:", "当前聊天的文件修改："))

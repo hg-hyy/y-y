@@ -1,0 +1,339 @@
+package app
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui/editor"
+)
+
+// TestDiffPanelShowsEachChangedFile runs a turn that writes two files, then
+// /diff: the changes panel opens on the right with both files listed, the
+// newest on show in the diff viewer, and a press on a file shows its diff.
+func TestDiffPanelShowsEachChangedFile(t *testing.T) {
+	dir := t.TempDir()
+	writeA, _ := json.Marshal(map[string]string{"path": "a.txt", "content": "hello world\n"})
+	writeB, _ := json.Marshal(map[string]string{"path": "b.go", "content": "package main\n\nfunc main() {}\n"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(writeA)}},
+		modelTurn{call: &modelCall{id: "call-2", name: "write_file", args: string(writeB)}},
+		modelTurn{text: "wrote both"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+
+	sendPrompt(t, tt, "write two files")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+	if a.panel.Get() {
+		t.Fatal("the panel opened before /diff was run")
+	}
+
+	sendPrompt(t, tt, "/diff")
+	tt.Frame()
+	reply := lastReplyText(a)
+	if !strings.Contains(reply, "a.txt (turn 1, created)") || !strings.Contains(reply, "b.go (turn 1, created)") {
+		t.Fatalf("/diff reply = %q, want both files listed", reply)
+	}
+	if !a.panel.Get() || a.panelTab.Peek() != tabDiff {
+		t.Fatalf("/diff left panel open=%v tab=%d, want the changes tab", a.panel.Get(), a.panelTab.Peek())
+	}
+	changes := a.diffChanges.Peek()
+	if len(changes) != 2 {
+		t.Fatalf("the changes are %+v, want two files", changes)
+	}
+	// Newest first: b.go was written after a.txt.
+	if changes[0].Name != "b.go" || changes[1].Name != "a.txt" {
+		t.Fatalf("changes order = %s, %s; want b.go then a.txt", changes[0].Name, changes[1].Name)
+	}
+	if !changes[0].Created || changes[0].Action != "Created" || changes[0].Old != "" ||
+		changes[0].New != "package main\n\nfunc main() {}\n" {
+		t.Fatalf("b.go change = %+v, want a created file diffed against nothing", changes[0])
+	}
+	if !tt.HasText("b.go") || !tt.HasText("a.txt") || !tt.HasText("Created") {
+		t.Fatalf("the changes panel shows %q, want both files marked Created", tt.Texts())
+	}
+	// The newest change is on show in the diff viewer.
+	d := a.diffState
+	if d == nil {
+		t.Fatal("no diff viewer was made")
+	}
+	if d.Old.String() != "" || d.New.String() != "package main\n\nfunc main() {}\n" {
+		t.Fatalf("the viewer compares %q to %q", d.Old.String(), d.New.String())
+	}
+	if d.Layout != editor.DiffUnified {
+		t.Fatalf("the viewer opens in layout %d, want unified", d.Layout)
+	}
+	if hs := d.Hunks(); len(hs) == 0 {
+		t.Fatal("the viewer found no changes for the created file")
+	}
+
+	// Pick the other file: the viewer shows its diff.
+	if err := tt.Click("a.txt (turn 1)"); err != nil {
+		t.Fatalf("the file row is not clickable: %v", err)
+	}
+	tt.Frame()
+	if got := a.diffSel.Peek(); got != changes[1].ID {
+		t.Fatalf("selected %q, want %q", got, changes[1].ID)
+	}
+	d = a.diffState
+	if d == nil || d.Old.String() != "" || d.New.String() != "hello world\n" {
+		t.Fatalf("the viewer after picking a.txt compares %v", d)
+	}
+
+	// Unified and split views switch, and the viewer is made anew in the
+	// layout asked.
+	if err := tt.Click("Split view"); err != nil {
+		t.Fatalf("no split view button: %v", err)
+	}
+	tt.Frame()
+	if a.diffLayout.Peek() != diffSplitLayout || a.diffState == nil || a.diffState.Layout != editor.DiffSplit {
+		t.Fatalf("the split view did not take: layout %d, viewer %v", a.diffLayout.Peek(), a.diffState)
+	}
+	if err := tt.Click("Unified view"); err != nil {
+		t.Fatalf("no unified view button: %v", err)
+	}
+	tt.Frame()
+	if a.diffLayout.Peek() != diffUnifiedLayout || a.diffState == nil || a.diffState.Layout != editor.DiffUnified {
+		t.Fatalf("the unified view did not take: layout %d, viewer %v", a.diffLayout.Peek(), a.diffState)
+	}
+}
+
+// TestDiffPanelShowsEditOldAndNew edits an existing file through the real
+// agent: the diff panel compares the saved copy with the file as it is now.
+func TestDiffPanelShowsEditOldAndNew(t *testing.T) {
+	dir := t.TempDir()
+	note := filepath.Join(dir, "note.txt")
+	const before = "line one\nline two\nline three\n"
+	if err := os.WriteFile(note, []byte(before), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	editArgs, _ := json.Marshal(map[string]string{"path": "note.txt", "old_text": "line two", "new_text": "line 2"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "edit_file", args: string(editArgs)}},
+		modelTurn{text: "edited it"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendPrompt(t, tt, "change line two")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+
+	sendPrompt(t, tt, "/diff")
+	tt.Frame()
+	if a.panelTab.Peek() != tabDiff {
+		t.Fatalf("panel tab = %d, want the changes tab", a.panelTab.Peek())
+	}
+	changes := a.diffChanges.Peek()
+	if len(changes) != 1 {
+		t.Fatalf("changes = %+v, want one", changes)
+	}
+	c := changes[0]
+	if c.Action != "Edited" || c.Created || c.Old != before || c.New != "line one\nline 2\nline three\n" {
+		t.Fatalf("change = %+v, want the edit's old and new text", c)
+	}
+	d := a.diffState
+	if d == nil {
+		t.Fatal("no diff viewer was made")
+	}
+	if added, deleted := d.Stats(); added != 1 || deleted != 1 {
+		t.Fatalf("stats = +%d -%d, want +1 -1", added, deleted)
+	}
+	if !tt.HasText("note.txt") || !tt.HasText("Edited") {
+		t.Fatalf("the changes panel shows %q", tt.Texts())
+	}
+}
+
+// TestDiffPanelShowsRepeatedEdits changes one file over two turns: each
+// turn's change compares what the file was before that turn with what it
+// was after it, not always with the file as it stands now.
+func TestDiffPanelShowsRepeatedEdits(t *testing.T) {
+	dir := t.TempDir()
+	writeArgs, _ := json.Marshal(map[string]string{"path": "x.txt", "content": "v1\n"})
+	editArgs, _ := json.Marshal(map[string]string{"path": "x.txt", "old_text": "v1", "new_text": "v2"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(writeArgs)}},
+		modelTurn{text: "wrote it"},
+		modelTurn{call: &modelCall{id: "call-2", name: "edit_file", args: string(editArgs)}},
+		modelTurn{text: "changed it"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendPrompt(t, tt, "write x")
+	waitTurnDone(t, tt, a, 2)
+	sendPrompt(t, tt, "change x")
+	waitTurnDone(t, tt, a, 4)
+	tt.Frame()
+
+	sendPrompt(t, tt, "/diff")
+	tt.Frame()
+	changes := a.diffChanges.Peek()
+	if len(changes) != 2 {
+		t.Fatalf("changes = %+v, want two turns of one file", changes)
+	}
+	if changes[0].Turn != 2 || changes[0].Old != "v1\n" || changes[0].New != "v2\n" {
+		t.Fatalf("the newest change = %+v, want turn 2 comparing v1 with v2", changes[0])
+	}
+	if changes[1].Turn != 1 || changes[1].Old != "" || changes[1].New != "v1\n" || changes[1].Action != "Created" {
+		t.Fatalf("the first change = %+v, want turn 1 creating v1", changes[1])
+	}
+	d := a.diffState
+	if d == nil {
+		t.Fatal("no diff viewer was made")
+	}
+	if got := d.Old.String(); got != "v1\n" {
+		t.Fatalf("the viewer compares from %q, want v1", got)
+	}
+	if got := d.New.String(); got != "v2\n" {
+		t.Fatalf("the viewer compares to %q, want v2", got)
+	}
+}
+
+// TestDiffPanelUndoButtonRestoresAndMarksUndone presses the panel's undo
+// button: the turn's files are put back, the change is kept in the list
+// marked undone, and its diff is no longer shown.
+func TestDiffPanelUndoButtonRestoresAndMarksUndone(t *testing.T) {
+	dir := t.TempDir()
+	writeA, _ := json.Marshal(map[string]string{"path": "a.txt", "content": "hello\n"})
+	writeB, _ := json.Marshal(map[string]string{"path": "b.txt", "content": "world\n"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(writeA)}},
+		modelTurn{call: &modelCall{id: "call-2", name: "write_file", args: string(writeB)}},
+		modelTurn{text: "wrote both"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendPrompt(t, tt, "write two files")
+	waitTurnDone(t, tt, a, 2)
+	sendPrompt(t, tt, "/diff")
+	tt.Frame()
+	if !a.panel.Get() || a.panelTab.Peek() != tabDiff {
+		t.Fatalf("panel open=%v tab=%d, want the changes tab", a.panel.Get(), a.panelTab.Peek())
+	}
+	if a.diffState == nil {
+		t.Fatal("no diff viewer before the undo")
+	}
+
+	if err := tt.Click("Undo last turn"); err != nil {
+		t.Fatalf("no undo button in the diff panel: %v", err)
+	}
+	tt.Frame()
+	// Both files of the turn are gone again, and the changes are marked
+	// undone rather than taken off the list.
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s still exists after the undo: %v", name, err)
+		}
+	}
+	if reply := lastReplyText(a); !strings.Contains(reply, "Restored 2 file(s) to how they were before turn 1") {
+		t.Fatalf("undo reply = %q", reply)
+	}
+	changes := a.diffChanges.Peek()
+	if len(changes) != 2 {
+		t.Fatalf("changes after undo = %+v, want two kept and marked undone", changes)
+	}
+	for _, c := range changes {
+		if !c.Undone {
+			t.Fatalf("change %s was not marked undone: %+v", c.Name, c)
+		}
+	}
+	if a.diffState != nil {
+		t.Fatalf("the diff viewer stayed on an undone change: %+v", a.diffState)
+	}
+	if !tt.HasText("Undone") || !tt.HasText("This change was undone") {
+		t.Fatalf("the diff panel does not mark the change undone: %q", tt.Texts())
+	}
+	if a.panelTab.Peek() != tabDiff {
+		t.Fatal("the undo left the changes tab")
+	}
+}
+
+// TestDiffPanelFollowsUndoCommand types /undo while the changes tab shows:
+// the file is restored and the change is marked undone in the panel too.
+func TestDiffPanelFollowsUndoCommand(t *testing.T) {
+	dir := t.TempDir()
+	note := filepath.Join(dir, "note.txt")
+	const before = "line one\nline two\nline three\n"
+	if err := os.WriteFile(note, []byte(before), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	editArgs, _ := json.Marshal(map[string]string{"path": "note.txt", "old_text": "line two", "new_text": "line 2"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "edit_file", args: string(editArgs)}},
+		modelTurn{text: "edited it"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendPrompt(t, tt, "change line two")
+	waitTurnDone(t, tt, a, 2)
+	sendPrompt(t, tt, "/diff")
+	tt.Frame()
+	if a.diffState == nil {
+		t.Fatal("no diff viewer before the undo")
+	}
+
+	sendPrompt(t, tt, "/undo")
+	tt.Frame()
+	data, err := os.ReadFile(note)
+	if err != nil || string(data) != before {
+		t.Fatalf("note.txt after /undo = %q, %v, want %q", data, err, before)
+	}
+	if a.panelTab.Peek() != tabDiff {
+		t.Fatalf("the panel left the changes tab: %d", a.panelTab.Peek())
+	}
+	changes := a.diffChanges.Peek()
+	if len(changes) != 1 || !changes[0].Undone {
+		t.Fatalf("changes after /undo = %+v, want one marked undone", changes)
+	}
+	if a.diffState != nil {
+		t.Fatalf("the diff viewer stayed on an undone change: %+v", a.diffState)
+	}
+	if !tt.HasText("Undone") {
+		t.Fatalf("the diff panel does not mark the change undone: %q", tt.Texts())
+	}
+}
+
+// TestDiffPanelEmptyState: /diff in a chat without changes only says so in
+// the chat and leaves the panel alone; the changes tab on its own shows the
+// empty state.
+func TestDiffPanelEmptyState(t *testing.T) {
+	dir := t.TempDir()
+	_, baseURL := newFakeModel(t, modelTurn{text: "hi"})
+	a, tt := projectApp(t, dir, baseURL)
+
+	sendPrompt(t, tt, "/diff")
+	tt.Frame()
+	if reply := lastReplyText(a); !strings.Contains(reply, "No file changes") {
+		t.Fatalf("empty /diff = %q", reply)
+	}
+	if a.panel.Get() {
+		t.Fatal("an empty /diff opened the panel")
+	}
+
+	a.panel.Set(true)
+	a.panelTab.Set(tabDiff)
+	tt.Frame()
+	if !tt.HasText("No file changes recorded in this chat yet.") {
+		t.Fatalf("the empty changes tab shows %q", tt.Texts())
+	}
+	if a.diffState != nil {
+		t.Fatal("an empty changes tab made a diff viewer")
+	}
+}
+
+// TestDiffTabConfigName keeps the changes tab's name in config.json and
+// restores the panel on it.
+func TestDiffTabConfigName(t *testing.T) {
+	isolateProfile(t)
+	if got := panelTabName(tabDiff); got != "diff" {
+		t.Fatalf("the changes tab is named %q in config, want diff", got)
+	}
+	a := newApp(config{
+		BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark",
+		Window: windowConfig{PanelTab: "diff", PanelOpen: true},
+	})
+	if got := a.panelTab.Peek(); got != tabDiff {
+		t.Fatalf("the panel opens on tab %d, want the changes tab", got)
+	}
+	if w := a.windowLayout(); w.PanelTab != "diff" {
+		t.Fatalf("the layout names tab %q, want diff", w.PanelTab)
+	}
+}

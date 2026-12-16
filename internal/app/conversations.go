@@ -84,6 +84,8 @@ func (a *app) openConversation(c *conversation) {
 	a.hydrate(c)
 	a.cur = c
 	a.active.Set(c.id)
+	// The Diff tab follows the chat on show: its own kept changes.
+	a.refreshDiff()
 	// The window is in the chat's project now: its chats in the list, its
 	// folder in the explorer.
 	if a.projID.Peek() != c.proj {

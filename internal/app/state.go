@@ -100,8 +100,8 @@ type windowConfig struct {
 	SidebarClosed bool    `json:"sidebarClosed,omitempty"`
 	PanelWidth    float32 `json:"panelWidth,omitempty"`
 	PanelOpen     bool    `json:"panelOpen,omitempty"`
-	// PanelTab is the tool the panel shows: "web", "files", "doc" or
-	// "term".
+	// PanelTab is the tool the panel shows: "web", "files", "doc",
+	// "term" or "diff".
 	PanelTab string `json:"panelTab,omitempty"`
 }
 
@@ -124,7 +124,7 @@ func clampWidth(v, def, lo, hi float32) float32 {
 }
 
 // panelTabNames are the names config.json gives the panel's tabs.
-var panelTabNames = [...]string{tabWeb: "web", tabFiles: "files", tabDoc: "doc", tabTerm: "term"}
+var panelTabNames = [...]string{tabWeb: "web", tabFiles: "files", tabDoc: "doc", tabTerm: "term", tabDiff: "diff"}
 
 // panelTabName is the name config.json keeps for a tab.
 func panelTabName(tab int) string {

@@ -164,6 +164,17 @@ type app struct {
 	docDirty *ui.Signal[bool]
 	docEd    *editor.State
 
+	// The Diff tab: the file changes kept for the chat on show, newest
+	// first, the one selected (a history entry's id), the layout it shows
+	// in (unified or split), and a counter bumped whenever the changes are
+	// read again, so the viewer is made anew with the new texts. diffState
+	// is the viewer on show, nil when the tab has none.
+	diffChanges *ui.Signal[[]diffChange]
+	diffSel     *ui.Signal[string]
+	diffLayout  *ui.Signal[int]
+	diffRev     *ui.Signal[int]
+	diffState   *editor.DiffState
+
 	// The settings dialog and its fields.
 	open        *ui.Signal[bool]
 	settingsTab *ui.Signal[int]
@@ -314,6 +325,10 @@ func newApp(cfg config) *app {
 		docView:         ui.NewSignal(0),
 		docDirty:        ui.NewSignal(false),
 		docEd:           &editor.State{Buffer: editor.NewBuffer(""), SoftWrap: true, Label: "Editor"},
+		diffChanges:     ui.NewSignalFunc[[]diffChange](nil, nil),
+		diffSel:         ui.NewSignal(""),
+		diffLayout:      ui.NewSignal(diffUnifiedLayout),
+		diffRev:         ui.NewSignal(0),
 		open:            ui.NewSignal(false),
 		settingsTab:     ui.NewSignal(settingsThemeTab),
 		updateVer:       ui.NewSignal(""),

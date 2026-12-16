@@ -525,5 +525,7 @@ func (a *app) undoFiles() {
 		c.store.Note(fmt.Sprintf("[harness] the user undid the file changes of turn %d (%s).", turn, strings.Join(names, ", ")))
 		_ = session.AppendEvent(c.store.Dir(), session.Event{Type: "undo", Turn: turn, Text: strings.Join(names, ", ")})
 	}
+	// The Diff tab shows the restored changes marked undone.
+	a.refreshDiff()
 	a.notice("/undo", msg)
 }

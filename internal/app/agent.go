@@ -707,6 +707,9 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 				a.ids++
 				art.id = a.ids
 				a.addArtifact(t, art)
+				if a.cur != nil && a.cur.id == t.conv {
+					a.refreshDiff()
+				}
 			})
 		},
 	}

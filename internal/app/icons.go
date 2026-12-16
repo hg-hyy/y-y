@@ -36,4 +36,8 @@ var (
 	terminalIcon     = icon(`<path d="m5 17 6-6-6-6"/><path d="M12 19h7"/>`)
 	closeIcon        = icon(`<path d="M6 6l12 12M18 6 6 18"/>`)
 	eyeIcon          = icon(`<path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/>`)
+	diffIcon         = icon(`<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/><path d="M6 9h3M6 13h3M15 9h3M15 13h3"/>`)
+	splitIcon        = icon(`<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/>`)
+	unifiedIcon      = icon(`<path d="M4 6h16M4 10h16M4 14h16M4 18h10"/>`)
+	undoIcon         = icon(`<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>`)
 )

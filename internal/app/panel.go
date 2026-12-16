@@ -15,6 +15,7 @@ const (
 	tabFiles
 	tabDoc
 	tabTerm
+	tabDiff
 )
 
 // panelView is the panel at the window's right: its tabs, and the tool chosen
@@ -27,6 +28,7 @@ func (a *app) panelView() {
 			a.tabButton(tr("Web page", "网页"), globeIcon, tabWeb)
 			a.tabButton(tr("Files", "文件"), folderIcon, tabFiles)
 			a.tabButton(tr("Editor", "编辑器"), docIcon, tabDoc)
+			a.tabButton(tr("Changes", "改动"), diffIcon, tabDiff)
 			a.tabButton(tr("Terminal", "终端"), terminalIcon, tabTerm)
 			ui.Spacer()
 			a.panelToggle()
@@ -35,6 +37,7 @@ func (a *app) panelView() {
 		ui.Show(func() bool { return a.panelTab.Get() == tabWeb }, a.webPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabFiles }, a.filesPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabDoc }, a.docPanel, nil)
+		ui.Show(func() bool { return a.panelTab.Get() == tabDiff }, a.diffPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabTerm }, a.termPanel, nil)
 	})
 }
@@ -59,7 +62,7 @@ func (a *app) panelToggle() {
 			}
 			return tr("Open panel", "打开面板")
 		}).
-		Tooltip(tr("A web page, the files, an editor, and a terminal", "网页、文件、编辑器与终端")).
+		Tooltip(tr("A web page, the files, an editor, the changes, and a terminal", "网页、文件、编辑器、改动与终端")).
 		OnClick(a.togglePanel).
 		Style(s.Width(28), s.Height(28), s.Radius(8), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgField))).
