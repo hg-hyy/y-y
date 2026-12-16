@@ -926,7 +926,7 @@ func (a *app) composer() {
 					a.approvalMenu()
 					ui.Spacer()
 					a.modelMenu()
-					a.ghostButton(tr("Voice", "语音"), micIcon, nil, nil)
+					a.ghostButton(tr("Voice", "语音"), micIcon, a.startVoice, a.voiceOn.Peek)
 					a.sendArea()
 				})
 			})

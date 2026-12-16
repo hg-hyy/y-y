@@ -171,3 +171,38 @@ func minInt(a, b int) int {
 	}
 	return b
 }
+
+// TestVoiceButtonStartsAndStopsRecording checks the Voice button in the
+// composer is wired to voice input: one click starts recording (and lights
+// the button), the next stops it.
+func TestVoiceButtonStartsAndStopsRecording(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark"})
+	a.voiceBackend = fakeAudioBackend{}
+	tt := ui.NewTester(a.view, 900, 600)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("Voice"); err != nil {
+		t.Fatalf("click Voice: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && a.voice == nil {
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if a.voice == nil || !a.voiceOn.Peek() {
+		t.Fatalf("the Voice button did not start recording: %q", tt.Texts())
+	}
+	time.Sleep(100 * time.Millisecond)
+	if err := tt.Click("Voice"); err != nil {
+		t.Fatalf("click Voice again: %v", err)
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && a.voice != nil {
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if a.voice != nil || a.voiceOn.Peek() {
+		t.Fatal("the second Voice click did not stop recording")
+	}
+}
