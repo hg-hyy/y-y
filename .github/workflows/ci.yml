@@ -49,7 +49,24 @@ jobs:
             export PATH="/c/Program Files/LLVM/bin:$PATH"
           fi
           clang --version
-          CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1 -timeout 30m
+          set +e
+          CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1 -timeout 30m > race.log 2>&1
+          code=$?
+          tail -n 80 race.log
+          if [ "$code" -ne 0 ]; then
+            grep -E "^(--- FAIL|FAIL|panic:|WARNING: DATA RACE|# |ok |.*_test\.go:[0-9]+:)" race.log | head -n 30 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit "$code"
+
+      - name: Upload race log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: race-log
+          path: race.log
+          if-no-files-found: ignore
 
   build:
     name: Build (windows-amd64)
