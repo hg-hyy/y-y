@@ -42,19 +42,16 @@ jobs:
       - name: Test
         run: go test ./... -count=1 -timeout 20m
 
-      - name: Race detector (clang)
+      - name: Race detector (gcc)
         shell: bash
-        env:
-          # Go's external link step passes lld-style flags (-T ...); force clang
-          # to use lld-link instead of the MSVC linker on the runner.
-          CGO_LDFLAGS: -fuse-ld=lld
         run: |
-          if [ -d "/c/Program Files/LLVM/bin" ]; then
-            export PATH="/c/Program Files/LLVM/bin:$PATH"
-          fi
-          clang --version
+          # The runner ships MinGW gcc 15 (LLVM 20's lld-link rejects the -T
+          # debug script Go passes on Windows). Locally clang works too.
+          export PATH="/c/mingw64/bin:/c/msys64/mingw64/bin:$PATH"
+          command -v gcc
+          gcc --version | head -n 1
           set +e
-          CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1 -timeout 30m > race.log 2>&1
+          CGO_ENABLED=1 CC=gcc go test -race ./internal/... -count=1 -timeout 30m > race.log 2>&1
           code=$?
           tail -n 80 race.log
           if [ "$code" -ne 0 ]; then
