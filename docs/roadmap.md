@@ -1,34 +1,73 @@
 # yy 后续开发路线图
 
-> 制定：2026-12-16 · 基线 HEAD `c6f2ddc`（工作区含未提交改动）
-> 依据：[`mygo-调研报告.md`](mygo-调研报告.md) 与 `D:\github\mygo` 源码交叉验证、[`handover.md`](handover.md) §3 剩余项、yy 当前实现盘点
+> 初版：2026-12-16 · 第 2 版修订：2026-12-16（交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 新增附录 B.8/C）
+> 基线：HEAD `54261fb`（P0-1..P0-4 已提交并推送；工作区含 P1-5 Diff 视图未提交改动）
+> 依据：[`mygo-调研报告.md`](mygo-调研报告.md)（含附录 B.8/C）、[`harness-调研报告.md`](harness-调研报告.md)、[`yy-调研报告.md`](yy-调研报告.md)、[`yy-internal-app-优化方案.md`](yy-internal-app-优化方案.md) 与 `D:\github\mygo` 源码交叉验证、[`handover.md`](handover.md) §3、yy 当前实现实测
 > 相关文档：[`port-design.md`](port-design.md)（移植设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`../README.md`](../README.md)
 
 ## 0. 交叉验证结论（先读）
 
+### 0.1 MyGo 生态调研（初版结论，保留）
+
 调研报告对 MyGo 框架与生态的判断整体可信，但**涉及 yy 落地前必须注意以下四点**：
 
-1. **yy 实际使用的不是 `mygo@v0.11.1`**：交叉验证时 `go.mod` 用本地 `replace` 指向 `C:/Users/Administrator/Desktop/mygo`（commit `922687f5b`，26 个插件、1,577 个非测试 Go 文件 / 557,356 行；2026-12-16 已改为锁定伪版本，见 §6）。报告里的行号已漂移（如 `NewWindow` 590→603、`NewTray` 923→1099、`NewNotification` 1178→1481、`StateKey` 在 `window.go:264`），**报告坐标只作参考，落地前按本地树复核**。
+1. **yy 实际使用的不是 `mygo@v0.11.1`**：初版交叉验证时 `go.mod` 用本地 `replace` 指向本机源码（commit `922687f5b`，26 个插件、1,577 个非测试 Go 文件 / 557,356 行；2026-12-16 已改为锁定伪版本，见 §6）。报告里的行号已漂移（如 `NewWindow` 590→603、`NewTray` 923→1099、`NewNotification` 1178→1481、`StateKey` 在 `window.go:264`），**报告坐标只作参考，落地前按本地树复核**。
 2. **数字口径有偏差**：v0.11.1 非测试代码实测 1,288 文件 / 437,017 行（报告 411,050，差约 6%）；“811 个导出函数”口径无法复现（`ui` 树顶层导出 290 个，含方法 1,996 个）；`docs-zh/ui` 为 89 篇（报告 92）。方向可信，精确数字不直接引用。报告里 zfm 的构建耗时/体积属此前实测，本轮未复测。
-3. **生态事实核对通过**：MujicaUI 620 个测试文件 / 2,044 张黄金快照且无 CI；zfm 为 **AGPL-3.0**；repi 无 LICENSE；kero CI 只跑 `./internal/...`；onevra 仅 release/website；nsgo-onegit 需 macOS + Xcode；deep-eye 无 CI；FreeHand 明示原生 Windows 未支持；cove CI 覆盖 mac/ubuntu/windows；agent-framework-go 为 4 目标 × Go 1.26/1.27 + `-race -shuffle`。GOPROXY 最新为 `v1.0.0-beta.13`。
-4. **报告附录 B 的“必须自建三层”对 yy 已过时**：yy 已自建 Agent 运行时（agent-framework-go + openai-go）、审批/红线/沙箱、transcript/压缩/快照/会话。真正缺口不在“能不能做 Agent”，而在**交付可复现、桌面集成、体验深化与工程门禁**。
+3. **生态事实核对通过**：MujicaUI 620 个测试文件 / 2,044 张黄金快照且无 CI；zfm 为 **AGPL-3.0**；repi 无 LICENSE；kero CI 只跑 `./internal/...`；onevra 仅 release/website；nsgo-onegit 需 macOS + Xcode；deep-eye 无 CI；FreeHand 明示原生 Windows 未支持；cove CI 覆盖 mac/ubuntu/windows；agent-framework-go 为 4 目标 × Go 1.26/1.27 + `-race -shuffle`。GOPROXY 最新为 `v1.0.0-beta.13`。新增附录 C 补充：AF（.NET/Python）1.0 生产就绪，AF-Go 仅 public preview（缺 DevUI/Handoff/Declarative 等），FreeHand 为 Alpha 且无原生 Windows（`os.killpg`），三者均 MIT。
+4. **报告附录 B 的“必须自建三层”对 yy 已过时**：yy 已自建 Agent 运行时（agent-framework-go + openai-go）、审批/红线/沙箱、transcript/压缩/快照/会话。真正缺口不在“能不能做 Agent”，而在**交付可复现、桌面集成、安全默认值、上下文正确性与工程门禁**。
+
+### 0.2 新增三份文档核实（2026-12-16 对照当前源码复测）
+
+**总判断：`yy-调研报告.md` 的安全发现全部在当前代码中复现；`yy-internal-app-优化方案.md` 的三个缺陷有两个成立、一个（单 `a.cancel` 槽）在当前 UI 路径下未复现；`harness-调研报告.md` 用于校准 yy 的上下文/恢复能力定位。**
+
+| 来源 | 结论 | 复核结果 | roadmap 处理 |
+|---|---|---|---|
+| yy 调研 §6 | 默认 `auto` 下 `write_file`/`edit_file`/`bash`/`fetch_url` 静默执行 | ✅ 仍存在：`config.go:305` 默认 `auto`；`approval.Decide` 的 Auto 分支只询问危险命令与 `externalTool`（写工具、`fetch_url`、`web_search`、非 eval 的 `browser_*`、普通 `ssh` 均放行） | 新增 5.3（推荐默认改 `network`，需产品确认） |
+| yy 调研 §6 | 沙箱只做路径字符串前缀检查，不解析 symlink/junction | ✅ 仍存在：`sandbox.Resolve` 仅 `Clean`+`Rel`；全仓 0 处 `EvalSymlinks` | 新增 5.1（解析链接后判定 + junction 逃逸测试） |
+| yy 调研 §6 | 默认工作区创建失败回落用户主目录 | ✅ 仍存在：`panel.go:118-124` 的 `defaultWorkspace` 失败返回 `homeDir()`；`workspace()` 等 6 处调用（`agent.go:479,680`、`context.go:110`、`sessions.go:132,279`、`terminal.go:149`） | 新增 5.2（fail closed，失败禁用文件工具并明示） |
+| yy 调研 §6 | hooks 从 `config.json` 读 shell 命令、不经审批 | ✅ 仍存在：`hooks.go` 读取 `cfg.Hooks`；`agent.go:539/557/759/832` 直接执行；`bash` 无路径限制可改写 `config.json` | 新增 5.4（拆 `hooks.json` + 配置写入红线 + 审计） |
+| yy 调研 §6 | 红线只覆盖 `bash`/`ssh`；技能脚本/MCP/`browser_eval` 不受约束 | ⚠️ 部分成立：内容级红线确实只查 `bash`/`ssh`（`policy.go` 的 `commandTools`，`Explain` 对非命令工具直接返回 nil）；但非 `unsafe` 模式下三者都走 `externalTool` 审批，且 `unsafe` 与 `/tools on` 只挂 4 个基础工具（`agent.go:299-304,412-415`），不存在“unsafe 会话里跑 `run_skill_script`”。残留风险是审批后脚本内容不扫描、勾选“本会话记住此工具”后不再询问 | 新增 5.5：降级为纵深防御项，不按原表述升级 |
+| yy 调研 §6 | 自动压缩在采纳模型 transcript 编辑之前执行 | ✅ 仍存在：`runCore` 先 `compactHistory`（`ItemsCopy()` 不调用 `loadIfEditedLocked`），命中后 `Compact` 重置 SHA 并覆盖 `transcript.json`，未采纳的编辑丢失 | 新增 6.1 |
+| yy 调研 §6 | 失败/停止回合覆盖同一 `turn-NNNN` 快照 | ✅ 仍存在：`snapshot.Take` 先 `RemoveAll(dir)`；`Turn` 只在 `EndTurn` 递增，失败/停止不递增，下次重试覆盖失败前快照 | 新增 6.2 |
+| yy 调研 §6 | GUI 与 `yy -c` 可同时写同一会话 | ✅ 仍存在：transcript/session 无进程级文件锁；`entry.go` 的 headless 分支不取单实例锁 | 新增 6.4 |
+| yy 调研 §6 | 中文 token 按 `runes/4` 低估 | ✅ 仍存在：`transcript/store.go:606-636` 与 `compact/compact.go:169-177` 均按 4 rune/token | 新增 6.3 |
+| yy 调研 §6 | MCP 结果不截断、技能脚本 `CombinedOutput` 无独立超时/不截断 | ✅ 仍存在：`mcptools.go` 直接返回 `res.Text`（仅 base64 图片取前 120）；`skills_provider.go:119` 只随 turn ctx 取消 | 新增 6.5（与 FreeHand 的大输出落盘合并） |
+| yy 调研 §6 | 红线口径 91 条 vs ≥50 条 | ✅ 实测 `RedlineCases` 为 91 条；`policy_test.go:17` 只断言 ≥50；handover 写 91，README/security 写 ≥50 | 13（统一为 91，测试断言精确值） |
+| yy 调研 §9.2 | 文档漂移 6 处 | ⚠️ 3 处已随 P0 修复（roadmap 无自动更新、roadmap/handover 的 `-skip-installer`、README “六页”）；仍存在：README 设置导航列表（约 212 行）缺 `Updates`、README 功能节缺自动更新条目、`port-design.md:17` 写默认 5 工具、`port-design.md:554` 写 15 工具/5185 预算（现 18/7044） | 13（一次回填） |
+| yy 调研 §5.9 | DiffView/Notification/GlobalShortcut/StateKey 未接线 | ⚠️ 已过时：P0-3（StateKey）、P0-4（通知/全局键）、P1-5 Diff（工作区，待提交）已接入 | §1 状态同步 |
+| 优化方案 §2 | `done()` 提前 return 跳过收尾 | ✅ 成立但需修正表述：`c.busy`/`c.cancel` 已在 return 前按会话清掉；实际泄漏是 `a.running--` 与 `a.ticking=false` 被跳过 → 后台会话结束后 250ms ticker 永不停（`chat.go:478-488,510-520`），`a.running` 计数漂移 | 12（立即小修，建议随 P1 提交） |
+| 优化方案 §2 | `post` 在 `a.c == nil` 时静默丢弃 | ✅ 成立（`chat.go:419-425`）；GUI 交互期 `a.c` 已就绪，主要影响启动/关闭与 headless 路径 | 12（记日志或有界队列） |
+| 优化方案 §2 | 单 `a.cancel` 槽在并行会话时可能停错会话 | ❌ 当前 UI 路径未复现：`openConversation` 切换时保存/恢复 `c.cancel`（`conversations.go:82,106`），`stop()` 始终作用于当前会话；问题是状态两份维护、易碎 | 不作 P0 缺陷；12 拆包时收为会话级一份 |
+| 优化方案 §2 | `doceditor.go` 在 `ui.Effect` 内写信号 | ✅ 成立：mygo 源码明确 effect 的 owned scope 内写信号会被 `WriteInOwnedScope` 报告（`Untrack` 不改变写归属，Tester/inspector 记录 `OwnedWrites`） | 12（改为 `ui.Watch` + apply） |
+| 优化方案 §2 | `visibleSteps` 死代码 | ✅ 仍存在：`chat.go:587`，全仓无调用 | 12（删除） |
+| harness 报告 §8 | FreeHand 可迁移语义 | ✅ yy 已具备：`last_good` 仅在 `good && !EditedPending` 更新、mid-turn tail 保留、孤儿 tool_call 修复、可编辑 transcript、meter 行、压缩摘要隔离；仍缺：完整输出落盘 + 截断视图、会话级 flock、溢出强制压缩兜底、常驻审批规则（仅本会话 map） | 分别并入 6.5、6.4、6.6 与 P4 |
+| mygo 报告 附录 B.8/C | 三个 agent 框架的关系与选型 | 用于定位与风险：AF-Go 仅 public preview；FreeHand 无原生 Windows，不可直接移植，只借鉴语义；yy 的“AF-Go 编排 + FreeHand 式最小提示/上下文所有权”组合与报告结论一致 | §4 风险与 §0 依据 |
+
+### 0.3 数字口径（实测，2026-12-16）
+
+- 基线 `6080193`：仓库 152 个 `.go` / 36,387 行；`internal/app` 46 生产 + 42 测试（11,476 + 10,315 行）。
+- 当前（含工作区 P1-5）：仓库 162 个 `.go`（84 生产 / 78 测试）/ 38,961 行（20,937 / 18,024），375 个顶层 `func Test`；`internal/app` 51 生产文件 / 12,833 行 + 47 测试文件 / 11,532 行；`tr(` 561、`ui.NewSignal` 111、`a.post(` 39、`go func` 12；47 个测试文件仍全部 `package app`。
+- 报告里的 154 文件 / 36,816 行、90 文件 / 22,223 行（yy 报告）与 50 文件 / 12,391 行、46 测试、492 `tr(`、105 Signal、74 测试文件 / 347 函数（优化方案）均为当时口径（部分含未提交改动，且两份互不一致），**本路线图统一使用上列实测值**。
 
 ## 1. 现状盘点
 
 **已具备**
 - 18 个默认工具（schema 预算 7044）、四模式审批与 91 条红线、沙箱、每轮目录快照与 `/undo`、会话持久化与 journal/repair、自动压缩与上下文看板、MCP 客户端与 Skills 安装器。
 - 依赖锁定与 CI：`go.mod` 锁定 `mygo@v1.0.0-beta.13.0.20261215151100-922687f5b0d8` 与 `agent-framework-go@v0.4.1-0.20261215144827-6bb694456d3c`（无本地 `replace`）；`.github/workflows/ci.yml` 在 windows-latest 跑 gofmt/vet/test/gcc `-race`/`build.cmd`，ubuntu 跑 linux 交叉编译；`framework-check.yml` 手动跑框架升级兼容检查；`release.yml` 推送 `v*` 标签签名发布。
-- mygo 集成：`mygo.json`（含 `updates` 更新源）+ `release.cmd`（`go tool mygo build`：安装包、签名更新归档与清单）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量/更新）、自动更新（设置页检查/安装/进度/回滚提示）、中文/英文界面翻译、审批记录、窗口与面板状态记忆（`window-state.json` + `config.json` 的 `window`）、系统通知（后台回复完成/审批/`ask_user`，点击回到窗口或对应聊天）、全局快捷键（显示/隐藏窗口、新建聊天、语音键，冲突提示）。
-- 测试：77 个测试文件、368 个顶层测试函数，`go vet ./...`、`go test ./... -count=1` 与 `-race`（gcc，16 个内部包）全绿。
+- mygo 集成：`mygo.json`（含 `updates` 更新源）+ `release.cmd`（`go tool mygo build`：安装包、签名更新归档与清单）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal/Diff）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量/更新）、自动更新（设置页检查/安装/进度/回滚提示）、中文/英文界面翻译、审批记录、窗口与面板状态记忆（`window-state.json` + `config.json` 的 `window`）、系统通知（后台回复完成/审批/`ask_user`，点击回到窗口或对应聊天）、全局快捷键（显示/隐藏窗口、新建聊天、语音键，冲突提示）、Diff 视图（工作区已实现，待提交）。
+- 测试：78 个测试文件、375 个顶层测试函数（含 Diff 7 个），`go vet ./...`、`go test ./... -count=1` 与 `-race`（gcc，16 个内部包）全绿；GitHub Actions run #9（`54261fb`）success。
 
 **缺口（按影响排序）**
-- **无 Diff 视图**：`edit_file`/`write_file` 改动只能看文本，未用 `ui/editor.DiffView`。
+- **安全默认值与边界（新，最高）**：默认 `auto` 下写文件/命令/fetch 静默；沙箱不解析 symlink/junction；默认工作区创建失败回落用户主目录；hooks 从 `config.json` 读取且无审批；命令可改写 `~/.yy` 的配置与审批记录；无 append-only 审计日志（原 P1-7）。
+- **上下文与恢复正确性（新）**：自动压缩先于 transcript 编辑采纳；失败/停止回合覆盖同一 `turn-NNNN` 快照；中文 token 估算偏低；GUI 与 `yy -c` 无会话锁；大输出（MCP/技能脚本）不截断、bash 截断后不落盘；压缩失败/溢出无兜底。
 - **SSH 只有单条命令**：`ssh` 工具每次独立连接，无持久会话/SFTP；右侧终端仅本机。
 - **子进程隔离不足**：`bash`/`ssh`/工具子进程树在 Windows 上未用 Job Object 兜底，超时/取消可能残留；无 `~/.yy/audit.jsonl` 审计日志。
 - **语音未实现**：Voice 按钮与语音快捷键只 Toast。
 - **编辑器单文件**：无多标签、无未保存保护。
 - **质量门禁**：无 `ui/golden` 视觉回归、无长对话性能基准、Usage 页无趋势图（`ui/chart`）。
-- **遗留**：`docs/handover.md` §3.1 B 真机 GUI 六场景人工走查未做；`mcpskills` 可选来源未启用。
+- **桌面外壳可靠性与单包膨胀（新）**：`done()` 后台完成时 ticker 泄漏；`post` 静默丢弃；`ui.Effect` 写信号；`internal/app` 51 生产文件 / 12,833 行单包，47 个测试全 `package app`。
+- **文档漂移（新，小）**：README 设置导航缺 `Updates`、功能节缺自动更新；`port-design.md` 工具数与预算过期；红线 91/≥50 两种口径。
+- **遗留**：`docs/handover.md` §3.1 B 真机 GUI 六场景人工走查未做；`mcpskills` 可选来源未启用；v0.1.0 标签发布验证未做。
 
 ## 2. 优先级与计划
 
@@ -63,78 +102,125 @@
 - 测试：`notify_test.go` 7 个（后台完成通知/前台静默/点击回到对应聊天/审批与提问通知/截断）、`globalshortcuts_test.go` 9 个（默认注册/冲突与重复/关闭/跟随设置/退出注销/配置默认/显示格式/隐藏判定/设置页显示）；`settings_test.go` 等既有测试同步通过。
 - 验收说明：窗口最小化/后台时通知由 mygo 系统 Toast 显示，点击回窗与定位聊天由自动化测试覆盖（假 notifier）；全局键在窗口失焦时由 mygo 注册回调生效，冲突提示与退出注销由假注册表测试覆盖；真机 Toast 外观需人工确认。
 
-### P1 · Agent 体验与桌面集成（2–4 周）
+### P1 · 安全与上下文正确性（新增，先做）
 
-**5. Diff 视图**
+**5. 安全默认值与边界加固**（来自 `yy-调研报告.md` §6，2026-12-16 复核仍存在）
+- **5.1 沙箱解析链接**：`sandbox.Resolve` 在 `Clean`/`Rel` 判定前解析 symlink/junction（已存在路径 `EvalSymlinks`；新文件解析父目录再拼回文件名），解析后越界即 `Denied`；补 junction/symlink 逃逸测试（Windows 用 `mklink /J` 构造）。
+- **5.2 默认工作区 fail closed**：`defaultWorkspace` 创建 `%USERPROFILE%\.yy\workspace` 失败时不再回落 `homeDir()`；改为返回空并禁用文件工具、明确报错（含修复提示），避免沙箱根变成 `%USERPROFILE%` 让 `.ssh` 等成为“工作区内”。补测试。
+- **5.3 默认审批模式（需产品确认）**：推荐把默认 `approval` 从 `auto` 改为 `network`——工作区内写文件仍自动（有沙箱 + 留底 + `/undo` 兜底），网络外发（`fetch_url`/`web_search`/`browser_*`/`ssh`/带网络 sink 的 `bash`）与外部工具一律询问；已有 `config.json` 中显式保存的 `approval` 不迁移。备选：保持 `auto`，但对 `write_file`/`edit_file` 在 `auto`/`network` 下强制 Ask。补四模式判定测试，并在 README/CHANGELOG 说明变更。
+- **5.4 hooks 与 `~/.yy` 配置保护**：hooks 从 `config.json` 拆到 `~/.yy/hooks.json`；命令类工具（`bash`/`ssh`）命中写入 `~/.yy/config.json`、`hooks.json`、`approvals.json` 的命令文本时按红线拒绝（覆盖 PowerShell 重定向/`Set-Content` 等常见写法）；`policy_test` 补用例。可选：启动时发现 hooks 内容哈希变化在设置页提示确认。
+- **5.5 外部执行类工具纵深防御**：复核确认 `unsafe` 与 `/tools on` 只挂 4 个基础工具（`run_skill_script`/MCP/`browser_eval` 不可用）；对非 `unsafe` 模式，`run_skill_script` 加独立超时（与 6.5 的输出上限共用），并评估“本会话记住此工具”是否对脚本类工具禁用，避免记住后绕过后续询问；红线不做脚本内容扫描（记录为已知边界）。
+- 验收：新增 junction 逃逸拒绝、home 回落禁用、默认模式判定、hooks/配置写入红线 4 组测试；`docs/security.md` 同步安全陈述；`phase8_test.go` 文档断言通过。
+
+**6. 上下文与恢复正确性**（来自 `yy-调研报告.md` §6 + `harness-调研报告.md` §8）
+- **6.1 压缩前先采纳编辑**：`compactHistory` 前先让 store 采纳外部编辑（或让 `ItemsCopy` 先 `loadIfEditedLocked`），`Compact` 不得覆盖未采纳的编辑；补 `TestCompactionDoesNotDropEdit`。
+- **6.2 失败/停止回合不覆盖快照**：快照目录带 attempt 序号（或失败回合不覆盖已有目录），`/undo` 能回到失败前；补 `TestUndoAfterFailedTurn`。
+- **6.3 中文 token 估算**：CJK 字符按约 1 token/字、ASCII 按 4 字符/token 加权（`transcript` 与 `compact` 同步），并用真实 usage 校准阈值。
+- **6.4 会话级互斥**：会话目录加进程级文件锁（GUI 与 `yy -c`、两个 headless 互斥），第二个进程给出明确提示；补 `TestConcurrentSessionLock`。
+- **6.5 大输出落盘 + 截断视图**（FreeHand 语义）：`bash` 完整输出写到会话目录 `outputs/`（>4MB 保留头尾 2MB 并标注），回模型仍走现有截断并附文件路径；MCP 工具结果与 `run_skill_script` 输出套同一上限（如 20k/8k 字符）；技能脚本加独立超时与进程树清理。
+- **6.6 压缩兜底**：开启压缩但摘要失败、或模型报上下文超限时，强制摘要一次并重试（提示可能产生额外调用费用）；自动压缩路径不再 `_, _ =` 吞错，失败写入日志/提示。
+- 验收：上述 5 条新测试 + 现有 `phase*_flow_test` 全绿；长对话与中文样本的估算偏差记录在 `docs/handover.md`。
+
+### P2 · Agent 体验与桌面集成（2–4 周）
+
+**7. Diff 视图**（原 5；状态：代码与测试已在工作区，待提交）
 - 用 `ui/editor.DiffView` 接 `edit_file`/`write_file` 结果与 `/diff` 命令：统一/分栏切换，支持从 Diff 触发 `/undo`。
-- 验收：一次多文件改动可在右侧面板逐个文件查看差异，`/undo` 后 Diff 消失或标记已撤销。
+- 已实现：`internal/app/diffview.go`（右侧面板 Diff 标签、按文件列出本轮/本会话留底改动、点击查看、统一/分栏切换、从面板触发 `/undo`、`/diff` 打开面板并保留文本回复、撤销后标记已撤销）与 `diffview_test.go` 7 个测试（多文件、编辑、重复编辑、面板撤销、跟随 `/undo`、空态、标签配置名）；`TestDiff*` 通过。
+- 验收：一次多文件改动可在右侧面板逐个文件查看差异，`/undo` 后 Diff 消失或标记已撤销（已由 `TestDiffPanelUndoButtonRestoresAndMarksUndone`、`TestDiffPanelFollowsUndoCommand` 覆盖）；待全量测试与提交。
 
-**6. SSH 终端标签 + 持久会话**
+**8. SSH 终端标签 + 持久会话**（原 6）
 - 右侧终端新增 SSH 标签：基于 `x/crypto/ssh` + 终端插件的 `Options.Conn`（`io.ReadWriteCloser`，参考 kero 的 mux/重连思路），支持密码/私钥/agent、`~/.ssh/config` 别名、断线重连提示。
 - 补 SFTP 文件读写工具（或扩展 `read_file`/`write_file` 的远端模式），与 `ssh` 工具共用 `~/.ssh/config` 解析与 `known_hosts` 校验。
 - 验收：交互登录远端 shell、窗口缩放、断线重连；Agent 可读写远端文件并走同一套审批/红线。
 
-**7. Shell 隔离加固与审计日志**
+**9. Shell 隔离加固与审计日志**（原 7）
 - Windows 用 Job Object 包住 `bash`/`ssh`/工具子进程树，超时/取消时整棵树结束；POSIX 用进程组。
-- 新增 `%USERPROFILE%\.yy\audit.jsonl`（0600）：记录工具调用、审批决定、红线拒绝、文件改动，安全页提供最近记录与导出（不含完整输出/密钥）。
+- 新增 `%USERPROFILE%\.yy\audit.jsonl`（0600，append-only + 哈希链防篡改）：记录工具调用、审批决定、红线拒绝、文件改动、hooks 启用/变更；安全页提供最近记录与导出（不含完整输出/密钥）。与 5.4 配套。
 - 验收：取消运行中的长命令后无残留子进程；审计日志可按会话过滤且不泄露密钥。
 
-**8. 语音输入**
+**10. 语音输入**（原 8）
 - 用 `plugins/audiocapture` 采集，调用可配置的 OpenAI 兼容 STT 端点（配置项放模型/快捷键页），接通 Voice 按钮与全局语音键；无端点时保持现有 Toast。
 - 验收：按键开始/停止录音，转写文本进入输入框而非直接发送；无麦克风或端点失败有明确提示。
 
-**9. 编辑器多标签与未保存保护**
+**11. 编辑器多标签与未保存保护**（原 9）
 - 参考 zfm 的 tab 模型，右侧编辑器支持多文件标签、关闭确认、与产物/文件树联动；可选预览同步滚动。
 - 验收：打开多个文件可切换，未保存关闭弹确认，保存后标签脏标记清除。
 
-### P2 · 能力扩展与质量门禁（4–8 周）
+### P3 · 能力扩展与质量门禁（4–8 周）
 
-**10. Git worktree 隔离 / 并行会话**（参考 cove、nsgo-onegit）
+**12. 桌面外壳可靠性修复与架构收敛**（来自 `yy-internal-app-优化方案.md`）
+- 立即小修（建议随 P1 一起提交）：
+  - `done()` 把 `a.running--` 与 `ticking` 收尾移出“非当前会话提前 return”（`c.busy`/`c.cancel` 已按会话处理），补 `TestBackgroundTurnStopsTicker`；`a.cancel` 双份状态在拆 runtime 时合并为会话级一份。
+  - `post()` 在窗口未就绪时不再静默丢：至少记日志；推荐按方案 A1 做有界队列（256）+ 合并，就绪后按序 flush。
+  - `doceditor.go` 把 `ui.Effect` 内写信号改为 `ui.Watch(Version, apply)`（apply 不追踪、可写）。
+  - 删除 `visibleSteps` 死代码（`chat.go:587`）。
+- Phase 0：`internal/archtest`（文件 ≤500/硬上限 700、包 ≤6,000，用 allowlist 逐项清空；依赖方向用 `go list -deps` 断言）接入 CI；采集基线（冷/增量构建耗时、200 轮帧耗时）。
+- Phase 1–3：按 `ui/kit` → `platform` → `runtime`（`Poster`/`Sink`/`Page`/`Approver` 接口）逐步拆包，每阶段独立提交、行为不变；Phase 4–6（UI 四包、`app` ≤1,500 行、i18n）以 17 的 golden 基线为前提再决定。
+- 修正：47 个测试仍 `package app`，迁出成本高；不追求一次到位；行数目标作门禁而非硬性；MyGo 跨包共享 `ui.Context` 需先做最小试验。
+- 验收：`go test ./internal/archtest` 进 CI；立即小修项各带 1 个测试。
+
+**13. 文档一致性回填**（来自 `yy-调研报告.md` §9.2 剩余项，小）
+- README：设置导航列表补 `Updates`；功能节补自动更新条目。
+- `port-design.md`：§0 默认工具 5 → 18；测试段 15 工具/5185 → 18/7044（或指向现状）。
+- 红线口径统一为 91 条（`policy_test.go` 断言精确 91；README/security/handover 同步）。
+- 验收：`phase8_test.go` 通过；`grep` 不再出现旧口径。
+
+**14. Git worktree 隔离 / 并行会话**（原 10，参考 cove、nsgo-onegit）
 - 每个会话可选独立 worktree（分支/目录），删除会话时清理；无 git 仓库时回退当前行为。
 - 验收：同一仓库两个会话并行改动互不覆盖，合并/清理有明确入口。
 
-**11. 子 Agent / Plan-Todo 模式**
+**15. 子 Agent / Plan-Todo（opt-in）**（原 11）
 - 在现有单 Agent 上增加子任务工具（受限工具集、独立上下文）或 plan 只读模式，按需启用框架 workflow。
+- 备注：`harness-调研报告.md` 指出 AF-Go harness 的 plan/todo/进度节流面向弱模型，FreeHand 主张交给强模型；yy 默认关闭是刻意选择，若做只做默认关的只读 plan 或显式子任务工具，并做 A/B 评估。
 - 验收：主 Agent 可派发子任务并汇总结果；plan 模式下写工具被禁用，退出后恢复。
 
-**12. MCP 双向**
+**16. MCP 双向**（原 12）
 - 新增 `yy mcp serve` 暴露 yy 的工具/会话给外部客户端；启用 `mcpskills` 可选来源（默认仍关）。
 - 验收：外部 MCP 客户端可列出并调用 yy 工具；`mcpskills` 开关不影响现有 skills 加载。
 
-**13. 视觉回归与性能基准**
+**17. 视觉回归与性能基准**（原 13）
 - `ui/golden` 子进程快照（亮/暗 × 中/英）接入 CI；长对话（200+ 轮）帧耗时与内存基准；Usage 页用 `ui/chart` 画 token/成本趋势。
-- 验收：UI 改动在 CI 出现可审阅的像素差异；性能回归超过阈值时 CI 失败。
+- 验收：UI 改动在 CI 出现可审阅的像素差异；性能回归超过阈值时 CI 失败（200 轮 p95 帧耗时基准也能捕获 ticker 泄漏类问题）。
 
-**14. 合规与署名**
-- **不复制** zfm（AGPL-3.0）与 repi（无 LICENSE）代码；借鉴 MIT 仓库（cove、kero、FreeHand 等）需保留署名并补 `THIRD_PARTY_NOTICES`。
+**18. 合规与署名**（原 14）
+- **不复制** zfm（AGPL-3.0）与 repi（无 LICENSE）代码；借鉴 MIT 仓库（cove、kero、FreeHand 等）需保留署名并补 `THIRD_PARTY_NOTICES`。FreeHand 无原生 Windows 且为 Alpha，只借鉴语义不复制代码；`harness-调研报告.md` 仅作设计参考。
 - 验收：仓库内有第三方声明文件，新增借鉴代码有来源注释。
 
-### P3 · 探索项（有明确需求再立项）
+### P4 · 探索项（有明确需求再立项）
 
 - `yy serve` / daemon 模式与移动端（mygo mobile）。
 - Linux / macOS 桌面构建（当前仅 Windows 桌面；非 Windows 只有 `headless_other.go` 空实现）。
 - 迁移到 mygo i18n catalog（替换 `internal/app/i18n.go` 自建层，需 `mygo generate` 流程与现有 `go build` 并存）。
 - Windows 11 Mica/Acrylic 材质（`WindowOptions.Vibrancy`，yy 暂未启用）。
+- 常驻审批规则（AF-Go standing rules 的参数粒度“别再问我”，跨会话持久化；需与 9 的审计/红线一起评估）。
+- FreeHand 式额外自愈（图片/推理块被拒时剥离后重试；按 Chat Completions 场景评估后决定）。
+- 参考 AF-Go `contextwindow` 的 50%/80% 阈值策略，作为 6.6 之后的压缩策略备选。
+- 验证 MyGo 的 `ui.Context` 能否跨包共享（12 的 Phase 4 前置试验）。
 
 ## 3. 建议排期与依赖
 
 | 阶段 | 条目 | 依赖 | 主要收益 |
 |---|---|---|---|
-| P0 | 1 → 2 → 3 → 4 | 1 是其余项的门禁；2 依赖 1 的发布流水线 | 可交付、可升级、可日常使用 |
-| P1 | 5、6、7、8、9 | 5/9 共享右侧面板；6/7 共享 SSH 与子进程层 | Agent 体验与安全边界 |
-| P2 | 10、11、12、13、14 | 13 依赖 1 的 CI；10/11 依赖稳定的会话模型 | 能力扩展与质量门禁 |
-| 并行 | 真机 GUI 六场景走查（handover §3.1 B） | 无 | 关闭移植 DoD 最后一项 |
+| P0 | 1 → 2 → 3 → 4（已完成） | 1 是其余项的门禁；2 依赖 1 的发布流水线 | 可交付、可升级、可日常使用 |
+| P1 | 5、6（可并行；建议 5.1/5.2/5.3 先行） | 5.4 与 9 共享审计/配置保护；6.5 与 5.5 共享技能脚本超时/输出上限 | 默认安全与上下文不丢 |
+| P2 | 7（待提交）→ 8、9、10、11 | 9 依赖 5.4；7 复用右侧面板 | Agent 体验与桌面集成 |
+| P3 | 12–18（12 的小修可提前；13 可随时） | 12 的 Phase 4 依赖 17 的截图基线；14/15 依赖稳定的会话模型 | 工程质量与能力扩展 |
+| 并行 | 真机 GUI 六场景走查（handover §3.1 B）；v0.1.0 标签发布验证 | 无 | 关闭移植 DoD 与发布遗留 |
 
 ## 4. 风险与前提
 
-- **MyGo 处于 public preview**：任何框架升级都先跑全量测试 + `-race`，必要时保留旧伪版本回退点；报告中的 API 坐标以本地树为准。
-- **Windows 优先**：Job Object、WebView2、ConPTY、通知/全局快捷键都按 Windows 实现，跨平台项放 P3。
+- **MyGo 与 AF-Go 均处于 preview**：MyGo 为 public preview；AF-Go 也是 public preview（AF 1.0 才生产就绪，Go 版缺 DevUI/Handoff/Declarative 等，见 mygo 报告附录 C）。任何框架升级都先跑 `framework-check.yml` + 全量测试 + `-race`，必要时保留旧伪版本回退点；报告中的 API 坐标以本地树为准。
+- **调研报告的口径**：三份新报告基于 `6080193`，部分数字与实测不一致（§0.3），且 `yy-internal-app-优化方案.md` 的基线自述与数字口径矛盾；引用前按当前源码复核。
+- **默认审批变更影响体验**：5.3 改默认 `network` 会增加网络类询问；保留“本会话记住此工具”与一键切回 `auto`/`always`，变更需产品确认并在 README/CHANGELOG 说明。
+- **架构拆分风险**：47 个 `package app` 测试、MyGo 跨包共享未验证；按 allowlist 渐进，Phase 4 以 golden 基线为前提，不一次到位。
+- **Windows 优先**：Job Object、WebView2、ConPTY、通知/全局快捷键都按 Windows 实现，跨平台项放 P4。
 - **不破坏既有约定**：默认工具顺序与 schema 预算（`tools_schema_test.go`）、安全陈述（`phase8_test.go` 锁定 `README.md`/`docs/security.md`）、界面文案（`TestLanguageTranslatesUI` 等）在改动时同步更新测试与文档。
 - **每次交付**：`gofmt -l`、`go vet ./...`、`go test ./... -count=1`，涉及并发时补 `-race`，并重建 `yy.exe`。
 
 ## 5. 本次文档同步说明
 
-- 新增本文件；`docs/handover.md` 增加路线图链接与“后续路线”指向；`.ai-memory/project_memory.md`、`.ai-memory/handoff.md` 与 `.workbuddy/memory/2026-12-16.md` 记录路线图要点与交叉验证结论。
+- 初版：新增本文件；`docs/handover.md` 增加路线图链接与“后续路线”指向；`.ai-memory/project_memory.md`、`.ai-memory/handoff.md` 与 `.workbuddy/memory/2026-12-16.md` 记录路线图要点与交叉验证结论。
+- 第 2 版（2026-12-16）：交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 新增附录 B.8/C（结论见 §0.2）；新增 P1「安全与上下文正确性」（5、6），原 P1 条目顺延为 7–11 并改归 P2，原 P2 条目顺延为 12–18 并改归 P3，原 P3 探索项改为 P4；修正 §1 现状与缺口、§3 依赖、§4 风险；实测数字统一到 §0.3。同步更新 `docs/handover.md`、`.ai-memory/project_memory.md`、`.ai-memory/handoff.md` 与 `.workbuddy/memory/2026-12-16.md`。
 
 ## 6. 进度记录
 
@@ -165,3 +251,10 @@
   - 新增 `internal/app/globalshortcuts.go`：`GlobalShortcut` 注册显示/隐藏窗口（`Ctrl+Alt+Space`）、新建聊天（`Ctrl+Alt+N`）、语音键（跟随 `config.Shortcuts.voice`）；`config.json` 的 `shortcuts` 新增 `toggleWindow` / `newChat`（`none` 关闭）；冲突原因显示在设置「快捷键」页并 Toast 提示；退出注销全部快捷键。
   - 新增 `notify_test.go`（7 个）与 `globalshortcuts_test.go`（9 个）；README/roadmap/handover/记忆同步；全量 `go test ./... -count=1` 全绿。
   - 下一步：P1-5 Diff 视图（`ui/editor.DiffView` 接 `edit_file`/`write_file` 与 `/diff`）。
+
+- **2026-12-16 · 调研报告交叉验证与 roadmap 第 2 版：已完成**
+  - 通读 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 更新（附录 B.8/C），对照当前源码逐条复核（见 §0.2）。
+  - 复核确认：默认 `auto` 静默写/命令/fetch、沙箱不解析 symlink/junction、默认工作区回落 home、hooks 无审批、压缩先于编辑采纳、失败回合覆盖快照、无会话锁、中文 token 低估、MCP/技能脚本不截断、`done()` ticker 泄漏、`ui.Effect` 写信号、`visibleSteps` 死代码、文档漂移剩余项与 91 条红线口径。
+  - 复核修正：`run_skill_script`/MCP/`browser_eval` 在 `unsafe`/`/tools on` 下不挂载（红线缺口降级为纵深防御）；单 `a.cancel` 槽在当前切换路径下未复现停错会话；yy 报告的 Diff/通知/全局键/状态记忆缺口已被 P0-3/P0-4/P1-5 覆盖。
+  - roadmap 调整：新增 P1（5 安全默认值、6 上下文与恢复正确性），顺延重排 P2/P3/P4，新增 12 架构收敛与 13 文档回填，风险补充 AF-Go preview 与口径说明。
+  - 工作区另有 P1-5 Diff 视图未提交改动（`diffview.go`/`diffview_test.go` 及 `panel.go`/`state.go`/`icons.go`/`view.go`/`commands.go`/`sessions.go`/`agent.go`/`conversations.go`），`TestDiff` 7 个通过；待确认后提交。
