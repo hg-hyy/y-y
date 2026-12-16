@@ -76,13 +76,14 @@ func RequiresApproval(name string) bool {
 // externalTool reports whether name runs code yy's own sandbox and red lines
 // do not cover: a mounted MCP tool (mcp__<server>__<tool>), a skill's script
 // runner, browser_eval, which runs arbitrary JavaScript in the page with the
-// person's sessions on that site, or the two installers (skill_install and
+// person's sessions on that site, the two installers (skill_install and
 // mcp_add), which write into the person's .yy folder outside the file sandbox
-// and make instructions or a command part of later chats. Every mode but
-// unsafe asks before running them.
+// and make instructions or a command part of later chats, or ssh_file, which
+// reads and writes files on a remote host outside the local sandbox, per-turn
+// snapshots and /undo. Every mode but unsafe asks before running them.
 func externalTool(n string) bool {
 	return strings.HasPrefix(n, "mcp__") || n == "run_skill_script" || n == "browser_eval" ||
-		n == "skill_install" || n == "mcp_add"
+		n == "skill_install" || n == "mcp_add" || n == "ssh_file"
 }
 
 // Answer is what the user answered in the approval dialog.
@@ -239,6 +240,20 @@ func (c Call) Label() string {
 			}
 			return label
 		}
+	case "ssh_file":
+		label := "ssh_file"
+		if op := oneLine(args["op"], 20); op != "" {
+			label += " " + op
+		}
+		if host := oneLine(args["host"], 60); host != "" {
+			label += " " + host
+		}
+		if p := oneLine(args["path"], 100); p != "" {
+			label += " " + p
+		}
+		if label != "ssh_file" {
+			return label
+		}
 	case "read_file", "write_file", "edit_file":
 		if p := args["path"]; p != "" {
 			return c.Name + " " + oneLine(p, 100)
@@ -328,6 +343,29 @@ func (c Call) Detail() string {
 			return "Runs this command on " + oneLine(host, 120) + " over SSH: " + oneLine(cmd, 200)
 		}
 		return "Runs a command on " + oneLine(host, 120) + " over SSH."
+	case "ssh_file":
+		host := args["host"]
+		if host == "" {
+			host = "a remote host"
+		}
+		p := oneLine(args["path"], 200)
+		switch strings.ToLower(strings.TrimSpace(args["op"])) {
+		case "write":
+			if p != "" {
+				return "Writes " + p + " on " + oneLine(host, 120) + " over SFTP, replacing its content."
+			}
+			return "Writes a file on " + oneLine(host, 120) + " over SFTP."
+		case "list":
+			if p != "" {
+				return "Lists the folder " + p + " on " + oneLine(host, 120) + " over SFTP."
+			}
+			return "Lists a folder on " + oneLine(host, 120) + " over SFTP."
+		default:
+			if p != "" {
+				return "Reads " + p + " on " + oneLine(host, 120) + " over SFTP."
+			}
+			return "Reads a file on " + oneLine(host, 120) + " over SFTP."
+		}
 	case "now":
 		return "Reads the current date and time on this computer."
 	case "write_file":
@@ -448,14 +486,15 @@ func ToolAllowedRule(allowed func(name string) bool) toolapproval.AutoApprovalRu
 // to a tool. Fixed tools may be remembered; dynamic execution surfaces - MCP
 // tools, skill scripts, browser_eval and the installer tools - always ask, so
 // remembering one cannot silently approve arbitrary later code or config
-// changes.
+// changes. ssh_file is never remembered either: its remote writes sit outside
+// the sandbox, snapshots and /undo, and the host can change on every call.
 func Rememberable(name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
 	if n == "" || strings.HasPrefix(n, "mcp__") {
 		return false
 	}
 	switch n {
-	case "run_skill_script", "browser_eval", "skill_install", "mcp_add":
+	case "run_skill_script", "browser_eval", "skill_install", "mcp_add", "ssh_file":
 		return false
 	}
 	return true

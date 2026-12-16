@@ -311,7 +311,7 @@ func (a *app) instructions(transcriptPath string) string {
 // on: read-only exploration and a written plan, no edits, commands or
 // installs until the person turns it off.
 const planInstructions = "# Plan mode\n\nYou are in PLAN mode for this session: explore with read-only tools only (read_file, rg, calculate, now" +
-	", web reads and ask_user when available). Do not modify files, run shell commands, use ssh, MCP tools, skills scripts or install anything. " +
+	", web reads and ask_user when available). Do not modify files, run shell commands, use ssh or ssh_file, MCP tools, skills scripts or install anything. " +
 	"Return a clear, concrete plan with the files and changes you would make; the person turns plan mode off when they want it carried out."
 
 // planOn reports whether the session-only read-only plan mode is on.
@@ -514,6 +514,12 @@ func (a *app) tools() []tool.Tool {
 		}, func(ctx context.Context, in tools.SSHInput) (string, error) {
 			return toolText(tools.RunSSH(ctx, in))
 		})),
+		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+			Name:        "ssh_file",
+			Description: "Read, write or list one file or folder on a remote host over SFTP (op: read, write, list).",
+		}, func(ctx context.Context, in tools.SSHFileInput) (string, error) {
+			return toolText(tools.RunSSHFile(ctx, in))
+		})),
 		functool.MustNew(functool.Config{
 			Name:        "ask_user",
 			Description: "Ask the user a question and wait for their answer; options become buttons, and the user can always type their own answer.",
@@ -554,7 +560,7 @@ func (a *app) toolNames() []string {
 		names = append(names, "fetch_url", "web_search",
 			"browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_eval")
 	}
-	return append(names, "now", "ssh", "ask_user", "skill_install", "mcp_add")
+	return append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 }
 
 // toolText turns a tool's error into an ordinary result: the framework would
@@ -1029,6 +1035,7 @@ func describeCall(name, args string) (lead, strong, tail string) {
 		Ref          int    `json:"ref"`
 		Script       string `json:"script"`
 		Name         string `json:"name"`
+		Op           string `json:"op"`
 	}
 	_ = json.Unmarshal([]byte(args), &in)
 	switch name {
@@ -1119,6 +1126,28 @@ func describeCall(name, args string) (lead, strong, tail string) {
 			return tr("Connected to ", "连接到 "), in.Host, ""
 		}
 		return tr("Ran", "运行"), tr(" a remote command", "远程命令"), ""
+	case "ssh_file":
+		on := ""
+		if in.Host != "" {
+			on = tr(" on ", " @ ") + in.Host
+		}
+		switch strings.ToLower(strings.TrimSpace(in.Op)) {
+		case "write":
+			if in.Path != "" {
+				return tr("Wrote ", "写入 "), in.Path, on
+			}
+			return tr("Wrote", "写入"), tr(" a remote file", "远程文件"), on
+		case "list":
+			if in.Path != "" {
+				return tr("Listed ", "列出 "), in.Path, on
+			}
+			return tr("Listed", "列出"), tr(" a remote folder", "远程目录"), on
+		default:
+			if in.Path != "" {
+				return tr("Read ", "读取 "), in.Path, on
+			}
+			return tr("Read", "读取"), tr(" a remote file", "远程文件"), on
+		}
 	case "ask_user":
 		if q := oneLineText(in.Question, 70); q != "" {
 			return tr("Asked the user ", "询问用户 "), q, ""

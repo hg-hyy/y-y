@@ -615,7 +615,12 @@ func (a *app) approvalDialog() {
 			Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(4))
 		ui.Text(func() string { return tr("Mode: ", "模式：") + modeTitleName(a.askMode.Get()) }).
 			Style(s.FontSize(11.5), s.TextColor(fgMuted))
-		ui.Checkbox(a.askRemember, tr("Remember this tool for this session", "本会话记住此工具"))
+		// Tools that are never remembered for the session (MCP, skill
+		// scripts, browser_eval, the installers and ssh_file) do not offer
+		// the box at all, so the dialog never promises what it cannot do.
+		ui.Show(func() bool { return a.askRememberable.Get() }, func() {
+			ui.Checkbox(a.askRemember, tr("Remember this tool for this session", "本会话记住此工具"))
+		})
 		ui.Text(tr("yy waits for your answer before it runs the tool.", "yy 会等你回答后再运行该工具。")).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
@@ -642,6 +647,7 @@ func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answ
 		a.askDetail.Set(call.Detail())
 		a.askMode.Set(a.mode().Title())
 		a.askRemember.Set(false)
+		a.askRememberable.Set(approval.Rememberable(call.Name))
 		a.askTool = call.Name
 		a.markDialogCall(call.CallID)
 		a.askReply = reply

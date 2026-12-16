@@ -19,7 +19,7 @@ func TestToolSchemaBudget(t *testing.T) {
 		"read_file", "write_file", "edit_file", "bash", "calculate", "rg",
 		"fetch_url", "web_search",
 		"browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_eval",
-		"now", "ssh", "ask_user", "skill_install", "mcp_add",
+		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add",
 	}
 	if len(list) != len(wantNames) {
 		t.Fatalf("got %d tools, want %d", len(list), len(wantNames))
@@ -49,9 +49,9 @@ func TestToolSchemaBudget(t *testing.T) {
 		perTool[name] = len(schema) + len(desc)
 		total += perTool[name]
 	}
-	// The budget: descriptions plus schemas, all eighteen tools together. Raise
+	// The budget: descriptions plus schemas, all nineteen tools together. Raise
 	// it on purpose when a tool really needs more words.
-	const budget = 7044
+	const budget = 7717
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)
 	}
@@ -102,6 +102,7 @@ func TestToolSchemasMarkRequiredFields(t *testing.T) {
 		{"rg", []string{"pattern"}, []string{"path", "glob", "ignore_case", "max_results"}},
 		{"web_search", []string{"query"}, []string{"max_results"}},
 		{"ssh", []string{"host", "command"}, []string{"port", "identity_file", "timeout_s"}},
+		{"ssh_file", []string{"host", "op", "path"}, []string{"content", "offset", "identity_file"}},
 		{"browser_open", []string{"url"}, nil},
 		{"browser_snapshot", nil, []string{"max_chars"}},
 		{"browser_click", nil, []string{"ref", "selector"}},

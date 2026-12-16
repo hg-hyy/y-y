@@ -138,7 +138,7 @@ func TestNewToolsRegistered(t *testing.T) {
 	if got, want := strings.Join(names, ","), strings.Join(a.toolNames(), ","); got != want {
 		t.Fatalf("mounted tools = %s, toolNames = %s", got, want)
 	}
-	for _, want := range []string{"web_search", "now", "ssh"} {
+	for _, want := range []string{"web_search", "now", "ssh", "ssh_file"} {
 		if !strings.Contains(strings.Join(names, ","), want) {
 			t.Errorf("tool %q is not mounted by default: %v", want, names)
 		}

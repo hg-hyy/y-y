@@ -113,12 +113,14 @@ type app struct {
 	askOpen    *ui.Signal[bool]
 	askName    *ui.Signal[string]
 	askDetail  *ui.Signal[string]
-	// askMode is the approval mode the dialog names, and askRemember the
-	// check box that stops asking about this tool for the session.
-	askMode     *ui.Signal[string]
-	askRemember *ui.Signal[bool]
-	askTool     string
-	askReply    chan approval.Answer
+	// askMode is the approval mode the dialog names, askRemember the check
+	// box that stops asking about this tool for the session, and
+	// askRememberable whether that box applies to the tool being asked about.
+	askMode         *ui.Signal[string]
+	askRemember     *ui.Signal[bool]
+	askRememberable *ui.Signal[bool]
+	askTool         string
+	askReply        chan approval.Answer
 	// The question dialog of ask_user: the question, its options, the answer
 	// field, and the channel its answer goes back on.
 	userAskOpen     *ui.Signal[bool]
@@ -338,6 +340,7 @@ func newApp(cfg config) *app {
 		askDetail:       ui.NewSignal(""),
 		askMode:         ui.NewSignal(baseMode.Title()),
 		askRemember:     ui.NewSignal(false),
+		askRememberable: ui.NewSignal(true),
 		userAskOpen:     ui.NewSignal(false),
 		userAskQuestion: ui.NewSignal(""),
 		userAskOptions:  ui.NewSignalFunc[[]string](nil, nil),

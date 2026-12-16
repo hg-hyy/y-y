@@ -37,7 +37,7 @@ func TestDefaultInstructionsBudget(t *testing.T) {
 				t.Errorf("web=%v: instructions mention %s = %v", web, name, got)
 			}
 		}
-		for _, name := range []string{"now", "ssh", "ask_user", "skill_install", "mcp_add"} {
+		for _, name := range []string{"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add"} {
 			if !strings.Contains(text, name) {
 				t.Errorf("web=%v: instructions are missing %s", web, name)
 			}

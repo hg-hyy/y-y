@@ -621,7 +621,7 @@ func ProtectedConfigWrite(text string) bool {
 // ReachesNetwork reports whether a call touches the network.
 func ReachesNetwork(name, argsJSON string) bool {
 	n := norm(name)
-	if n == "fetch_url" || n == "web_search" || n == "ssh" || IsBrowserTool(n) {
+	if n == "fetch_url" || n == "web_search" || n == "ssh" || n == "ssh_file" || IsBrowserTool(n) {
 		return true
 	}
 	if IsCommandTool(n) {

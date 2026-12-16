@@ -37,10 +37,10 @@ var instructionsMD string
 // the tools are, that the model owns its transcript, and what the meter line
 // means. It stays within 1600 characters.
 func DefaultInstructions(web bool, transcriptPath string) string {
-	tools := "read_file, write_file, edit_file, bash, calculate, rg, now, ssh, ask_user, skill_install, mcp_add"
+	tools := "read_file, write_file, edit_file, bash, calculate, rg, now, ssh, ssh_file, ask_user, skill_install, mcp_add"
 	if web {
 		tools = "read_file, write_file, edit_file, bash, calculate, rg, fetch_url, web_search, " +
-			"browser_open, browser_snapshot, browser_click, browser_type, browser_eval, now, ssh, ask_user, skill_install, mcp_add"
+			"browser_open, browser_snapshot, browser_click, browser_type, browser_eval, now, ssh, ssh_file, ask_user, skill_install, mcp_add"
 	}
 	return instructionsFor(tools, transcriptPath)
 }
