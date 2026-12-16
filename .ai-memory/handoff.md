@@ -42,3 +42,4 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 ```
 
 然后读 `docs/port-design.md`（Phase 8 状态段）、`docs/security.md`、`docs/handover.md` §3、`docs/roadmap.md`。
+- 2026-12-17 剩余工作计划：SFTP 选定 `github.com/pkg/sftp` ≥ v1.13.13（新增仅 `kr/fs`，复用 tools/ssh.go SSH 助手；v2 alpha 不用）；W1 `ssh_file`（read/write/list，8000 字符 / 1 MiB / 200 条 / 60s，`externalTool` 每次询问且不可记住，`/plan` 不挂，schema 18→19）/ W2 `internal/archtest` Phase 0（文件 ≤500/硬 700 allowlist、包预算、依赖方向，不拆包）/ W3 `ui/golden` 4 张基线（`YY_GOLDEN=1` 门控、可选 CI）/ W4 真机走查+发布验证（人工）/ W5 观察后置（只读子 Agent、mcpskills、拆包、port-design 口径声明）。详见 `docs/roadmap.md` §7 与 `docs/handover.md` §9；本次无代码改动（代码基线 `e8017c8`）。

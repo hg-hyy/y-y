@@ -1,6 +1,6 @@
 # yy 交接文档
 
-> 更新：2026-12-16 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成（本次提交）
+> 更新：2026-12-17（新增 §9 剩余工作计划与 SFTP 选型）· 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成（本次提交）
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`roadmap.md`](roadmap.md)（后续开发路线图，含 mygo 调研报告交叉验证）、[`release.md`](release.md)（发布与自动更新）、[`../README.md`](../README.md)（使用与构建）
 > 工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)
 
@@ -225,3 +225,24 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   - 审计：`internal/audit`（`Audit` 哈希链、`Verify`/`Recent`/`Export`），`app.auditEvent/auditCurrent` 接线点（guard 拒绝、toolInvoked、write/edit 文件、recordApproval、hooks 启用）。
   - 测试辅助：`newTestApp(t,cfg)` 自动 `releaseSessionLocks`；`appInProject` 同样注册清理；语音测试用 `fakeAudioBackend`。
 - 仍未完成（后置/可选）：P2-8 的 SFTP 文件读写工具；P3-12 的 `internal/archtest` 与拆包 Phase；P3-15 子 Agent 工具；P3-16 `mcpskills` 可选来源（保持默认关）；P3-17 `ui/golden` 视觉回归基线；`docs/port-design.md` 剩余数字口径（工具 18/预算 7044 已在 §0/§0.3 说明，正文旧数字待逐处回填）；真机 GUI 六场景人工走查与 v0.1.0 标签发布仍属外部动作。
+
+## 9. 2026-12-17 剩余工作计划（SFTP 选型 pkg/sftp）
+
+> 本节只做计划与选型，不含代码改动；下次开工按 `docs/roadmap.md` §7 执行。当前代码基线为 `e8017c8`（已推送 `github` `main`），全量测试与 `-race` 在 2026-12-16 通过；本次文档改动另提交。
+
+### 9.1 SFTP 选型结论
+
+- 选定 **`github.com/pkg/sftp` ≥ v1.13.13**（BSD-2-Clause；v1.13.13 于 2026-11-24 发布，修 GHSA-2cq8-f6vp-3rjq；2026-12 仍活跃；v2 为 alpha，不用）。新增依赖只有 `pkg/sftp` 与间接 `github.com/kr/fs`（BSD-3-Clause）；SSH 层复用已有 `golang.org/x/crypto v0.60.0` 和 `internal/tools/ssh.go` 的 `resolveSSH`/`sshAuth`/`sshHostKeyCallback`。
+- 不选：`melbahja/goph`、`moov-io/go-sftp`（均为 `pkg/sftp` 的更高层包装；后者缺省跳过 host-key 校验、路径语义特殊）；`Clever/sftp`（服务端可插拔后端分支）；`go-filesystems/sftp`（仅服务端）；`drakkan/sftpgo`（完整套件）。mygo 官方插件（26 个）与 `D://github//mygo` 全仓均无 SSH/SFTP 文件协议组件（`plugins/terminal` 只是 PTY 视图 + `Options.Conn`）。
+
+### 9.2 剩余工作顺序（详见 `docs/roadmap.md` §7）
+
+| 阶段 | 内容 | 依赖 | 状态 |
+|---|---|---|---|
+| W1 | 单工具 `ssh_file`（`read`/`write`/`list`）+ `dialSSH` 抽取 + 审批归类 `externalTool`/不可记住 + 测试与文档（工具 18→19，schema 预算重新锁定） | 无 | 待开始 |
+| W2 | `internal/archtest` Phase 0：文件 ≤500/硬 700 带 allowlist、包预算、依赖方向，接入现有 `go test ./...`；不拆包 | 无（可与 W1 并行） | 待开始 |
+| W3 | `ui/golden` 4 张基线（聊天主界面/设置页 × 亮/暗），`YY_GOLDEN=1` 门控 + 可选 CI job | W1 后可做 | 待开始 |
+| W4 | 真机 GUI 六场景 + `ssh_file` 第 7 场景；`v0.1.0` 标签验证 `release.yml`，`v0.1.1` 验证自更新/回滚 | W1 完成 | 待人工/外部 |
+| W5 | 观察后置：只读子 Agent、`mcpskills` 来源、`internal/app` 拆包 Phase 1–3、`port-design` 口径声明 | 触发条件见 roadmap §7.6 | 默认不做 |
+
+**W1 明确边界**：`ssh_file` 每次新建连接（15s 握手 / 60s 整调用），known_hosts 校验、仅密钥/agent；`read` 8000 字符（32 KiB 读取后按 UTF-8 截断，`offset` 字节偏移）；`write` ≤1 MiB；`list` ≤200 条；不提供 `rm`/`rename`/`mkdir`/`chmod`；远端路径不受本地沙箱/快照/`/undo`/`/diff` 约束、不走红线（非命令工具）；`auto`/`network`/`always` 每次询问、`unsafe` 放行、`Rememberable` 为 false。

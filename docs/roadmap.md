@@ -1,6 +1,6 @@
 # yy 后续开发路线图
 
-> 初版：2026-12-16 · 第 2 版修订：2026-12-16（交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 新增附录 B.8/C）
+> 初版：2026-12-16 · 第 2 版修订：2026-12-16（交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 新增附录 B.8/C） · 第 3 版（2026-12-17）：新增 §7 剩余工作开发计划（SFTP 选型 `pkg/sftp`）
 > 基线：HEAD `834ef7d`（P0-1..P0-4 与 P2-7 Diff 视图已完成；本次提交完成 P1-5.3 默认审批改 `network`；roadmap 第 2 版为 `6dc3eec`）
 > 依据：[`mygo-调研报告.md`](mygo-调研报告.md)（含附录 B.8/C）、[`harness-调研报告.md`](harness-调研报告.md)、[`yy-调研报告.md`](yy-调研报告.md)、[`yy-internal-app-优化方案.md`](yy-internal-app-优化方案.md) 与 `D:\github\mygo` 源码交叉验证、[`handover.md`](handover.md) §3、yy 当前实现实测
 > 相关文档：[`port-design.md`](port-design.md)（移植设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`../README.md`](../README.md)
@@ -292,3 +292,89 @@
   - **11 编辑器多标签**：`doceditor.go` 重写为 `docTab` 列表（标题、脏点、关闭按钮），切换保留未保存文本与 Modified 状态，重复打开同文件切换标签，关闭脏标签弹确认 `docCloseDialog`，保存/另存更新标签；`TestEditorTabsKeepEditsAndWarnOnClose`、`TestEditorSaveMarksTabClean`。
   - **仍未完成 / 明确后置**：P2-8 的 SFTP 文件读写工具；P3-12 的 `internal/archtest` 门禁与拆包 Phase；P3-15 子 Agent 工具（Plan 只读模式已做）；P3-16 `mcpskills` 可选来源（保持默认未启用）；P3-17 `ui/golden` 子进程视觉回归基线（Usage 图表与长对话帧预算已做）；P1-13 剩余 `port-design.md` 数字口径回填。
 
+## 7. 剩余工作开发计划（2026-12-17，SFTP 选型 `pkg/sftp`）
+
+> 前置状态：P0/P1 全部与 P2/P3 大部分已在 2026-12-16 夜间完成并推送（`28190e0`；随后 `cf5c0e8`/`c201a90`/`e8017c8` 修 Voice 按钮、无设备提示与 Toast 顶部显示）。剩余项见 §6 末「仍未完成 / 明确后置」与 `docs/handover.md` §8，这里给出顺序、设计与验收。
+
+### 7.1 顺序总览
+
+| 阶段 | 内容 | 前置 | 产物 / 验收 |
+|---|---|---|---|
+| **W1** | SFTP 文件工具：单工具 `ssh_file`（`read`/`write`/`list`），依赖 `github.com/pkg/sftp` | 无 | `internal/tools/sshfile.go` + 测试、approval/policy 分类、schema 预算 18→19 与文档同步；相关测试 + `-race` 全绿 |
+| **W2** | `internal/archtest` Phase 0 门禁（文件/包规模、依赖方向、allowlist，不拆包） | 无（可与 W1 并行） | 新包 `internal/archtest` 测试 + `testdata` 基线；现有 `go test ./...` 自动执行 |
+| **W3** | `ui/golden` 视觉基线 4 张（聊天主界面/设置页 × 亮/暗）+ 可选 CI job | 建议 W1 后（互不依赖） | `internal/app/testdata/golden/*.png`、`MYGO_UPDATE_GOLDEN=1` 更新、门控测试 |
+| **W4** | 真机 GUI 走查（原六场景 + `ssh_file`）+ 发布验证（`v0.1.0` → `v0.1.1` 自更新/回滚） | W1 完成 | `docs/port-design.md` Phase 8 结论、GitHub release 与更新验证记录（人工/外部动作） |
+| **W5** | 观察后置：子 Agent、`mcpskills` 来源、拆包 Phase 1–3、`port-design` 口径声明 | 触发条件见 §7.6 | 默认不做；触发后再立项 |
+
+原则：每阶段独立提交、独立测试、可回滚；不把未测完的改动与文档混在一个提交里；每阶段结束时 `gofmt -l`、`go vet ./...`、`go test ./... -count=1` 与相关 `-race` 全绿。
+
+### 7.2 W1 · SFTP 文件工具（P2-8 剩余）
+
+**选型结论（2026-12-17）**：`github.com/pkg/sftp` **≥ v1.13.13**（BSD-2-Clause；v1.13.13 于 2026-11-24 发布并修 GHSA-2cq8-f6vp-3rjq，2026-12 仍活跃；v2 仍 alpha 不用）。新增依赖只有它本身与间接依赖 `github.com/kr/fs`（BSD-3-Clause）；SSH 层复用已有 `golang.org/x/crypto v0.60.0` 与 `internal/tools/ssh.go` 的 `resolveSSH`/`sshAuth`/`sshHostKeyCallback`。评估后不选的其他包：`melbahja/goph` 与 `moov-io/go-sftp` 都是 `pkg/sftp` 的更高层包装（后者缺省跳过 host-key 校验且路径语义特殊）；`Clever/sftp` 是服务端可插拔后端分支；`go-filesystems/sftp` 只有服务端；`drakkan/sftpgo` 是完整套件。mygo 官方插件（26 个）与 `D://github//mygo` 全仓均无 SSH/SFTP 文件协议组件（`plugins/terminal` 只有 PTY 视图 + `Options.Conn`）。
+
+**工具形态**：一个工具 `ssh_file`（不拆成三个工具，控制 schema 预算与审批噪音）。
+
+```jsonc
+// tools.SSHFileInput
+{
+  "host": "user@host | host:port | ~/.ssh/config 别名（同 ssh 工具）",
+  "op": "read | write | list",
+  "path": "/remote/path",
+  "content": "op=write 时的完整文本，<=1 MiB",
+  "offset": 0,                  // op=read 时的字节偏移，默认 0
+  "identity_file": ""           // 可选私钥路径（不传则按 ssh 工具规则找 ~/.ssh 与 agent）
+}
+```
+
+- **连接**：每次调用新建 SSH 连接（与 `ssh` 工具一致，无持久会话/连接池），`sshDialTimeout` 15s 握手，整次调用 60s 上限（`context.WithTimeout`，超时会话关闭并返回可读超时错误）；主机密钥按 `~/.ssh/known_hosts` 校验（`sshHostKeyCallback`），仅密钥/ssh-agent，不支持密码。
+- **`read`**：`sftp.Open` 后从 `offset` 读取最多 32 KiB，按 UTF-8 边界截到 **8000 字符**（与 `read_file` 一致）；若还有更多内容追加 `[truncated: use offset ...]` 提示。
+- **`write`**：`content` 必填且 ≤ **1 MiB**（超限直接报错、不截断不写）；`sftp.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)`，写后 `Close` 检查错误并返回写入字节数与路径。
+- **`list`**：`ReadDir` 按名称升序返回 `name  size  mode  mtime`，最多 **200 条**，超出注明剩余数量。
+- **校验/错误**：`op` 只接受 `read|write|list`，`path` 非空、不含 NUL；`write` 缺 `content` 报错；`~` 不在远端展开（提示用绝对路径或登录家目录相对路径）；SFTP 状态错误映射为 `no such file` / `permission denied` 等可读文本；主机/密钥错误沿用 `ssh` 工具文案。
+- **明确边界**：远端路径不受本地 `sandbox` 限制、不进每轮 `snapshot`、不可 `/undo`、不进 `/diff`、不扫描红线（非命令工具，不执行远端命令）；无 `rm`/`rename`/`mkdir`/`chmod`。
+
+**接线与分类**
+- `internal/tools/ssh.go`：把 `RunSSH` 与 `OpenSSHTerminal` 重复的 `resolveSSH → sshAuth → sshHostKeyCallback → dial → ssh.NewClientConn` 抽成 `dialSSH(ctx, target) (*ssh.Client, error)`，保持现有错误文案不变（原测试必须继续通过）；新文件 `internal/tools/sshfile.go` 复用同一 helper。
+- `internal/app/agent.go`：`tools()` 在 `ssh` 之后注册 `ssh_file`（`ApprovalRequiredFunc`，描述 ≤2 行）；`/doctor` 与 `toolNames()` 自动跟随；`/plan` 模式**不挂载**（`planTools` 不加）。
+- `internal/approval/approval.go`：`externalTool(n)` 加 `ssh_file` → `auto`/`network`/`always` 每次都询问、`unsafe` 放行；`Rememberable("ssh_file")` 返回 **false**（远端写入在沙箱/快照/红线/`/undo` 之外且 host 可变，不提供「本会话记住」；后续如做按 host 白名单另立项）。
+- `internal/policy/policy.go`：`ReachesNetwork` 将 `ssh_file` 计为联网工具（与 `fetch_url`/`web_search`/`ssh`/`browser_*` 同类）；`Explain` 不作用于 `ssh_file`。
+
+**测试（先写测试）**
+- `internal/tools/ssh_test.go` 的进程内 SSH 测试服务器新增 `subsystem` 请求处理：名为 `sftp` 时 `sftp.NewServer(ch).Serve()`；原 `exec`/PTY 用例保持不变。
+- 新 `internal/tools/sshfile_test.go`：`list`/`write`/`read` 往返与排序；`offset` 与 8000 字符截断；写 >1 MiB 拒绝且远端文件未变；`list` >200 截断；空 `op`/空 `path`/非法 `op`/缺少 `content`；未知主机密钥拒绝（不连 SFTP）；连接超时与调用取消；`no such file` 文案。
+- `internal/approval` 用例：四模式下 `ssh_file` 的判定（`auto`/`network`/`always` 为 Ask，`unsafe` 为 Allow）、`Rememberable("ssh_file") == false`、`ReachesNetwork("ssh_file", ...) == true`。
+- `internal/app/tools_schema_test.go`：`wantNames` 18→**19**，`budget` 按实测新 total 写死（先跑 `go test -run TestToolSchemaBudget -v` 取 `perTool["ssh_file"]` 后的 total）；`prompt` 相关测试若列出工具/描述预算同步。
+- 新 `internal/app/sftp_flow_test.go`：`network` 模式下模型调用 `ssh_file` 弹审批（工具名 + host/path 摘要），拒绝时不建连接；允许后经进程内 SSH 测试服务器完成一次 `read`/`list`；`/plan` 下工具集不含 `ssh_file`；`/doctor` 工具清单含 `ssh_file`；审计日志出现一次 `ssh_file invoked`。
+
+**文档与提交**
+- `THIRD_PARTY_NOTICES.md` 增补 `pkg/sftp`（BSD-2-Clause）与 `kr/fs`（BSD-3-Clause）；README 工具表与数量（18→19）、审批说明、已知边界（无删除/重命名，远端路径不在沙箱，不记住）；`docs/security.md` 工具表、审批矩阵、沙箱边界、上限（8000 字符读 / 1 MiB 写 / 200 条列表 / 60s）、known_hosts；`docs/port-design.md` 工具数与预算；`CHANGELOG.md`；本文件 §6、`docs/handover.md`、`.ai-memory/*`、`.workbuddy/memory`。
+- 验收：`go get github.com/pkg/sftp@v1.13.13`（随后 `go mod tidy`）；`gofmt -l .`、`go build ./...`、`go vet ./...`、`go test ./internal/tools ./internal/approval ./internal/app -count=1`、`CGO_ENABLED=1 CC=clang go test -race ./internal/tools ./internal/approval -count=1`；`build.cmd` 重建 `yy.exe`；建议两个提交：① 依赖 + `dialSSH` 抽取 + `sshfile` 内核 + tools 测试；② app 接线/审批分类 + 流程测试 + 文档。
+
+### 7.3 W2 · `internal/archtest` Phase 0
+
+**目标**：把现有规模与依赖基线变成 CI 门禁，不拆 `internal/app`。
+
+- **文件规模**：生产 `.go` 硬上限 700 行；>500 行须进入 `internal/archtest/testdata/allowlist.txt`（记录当前行数上限，**只减不增**：增长即失败，新文件 >500 失败，文件降到 ≤500 后必须从表里删掉）。当前基线（实现时用 `wc -l` 重新生成）：`internal/app/view.go` 1249、`internal/app/agent.go` 1192、`internal/transcript/store.go` 908、`internal/app/settings.go` 845、`internal/app/sidebar.go` 731、`internal/app/chat.go` 680、`internal/policy/policy.go` 676、`internal/approval/approval.go` 595、`internal/app/browsertools.go` 561。
+- **包预算**：`internal/app` 与 15 个内部包的生产/测试行数上限写入基线（只减不增；上调需在同 PR 更新并说明）。
+- **依赖方向**：`internal/policy`、`internal/sandbox` 不得导入 `internal/app`（及 `github.com/egoist/mygo` UI 包）；`internal/applog`、`internal/yyhome` 保持叶子（仅标准库）；生产代码不得导入 `internal/archtest`；`internal/app` 不被其他 `internal/*` 导入；`internal/tools` 不导入 `internal/app`。实现用 `go list -json ./...` 解析（不新增依赖、不引 `go/packages`）。
+- **接线**：现有 `go test ./...` 自动运行；README「测试」节与 `docs/handover.md` §5 代码地图补一行；`CHANGELOG.md` 记录。禁止顺手改名/拆包。
+
+### 7.4 W3 · `ui/golden` 视觉基线（P3-17 剩余）
+
+- **画面（4 张）**：聊天主界面（中文）× Light / Dark；设置面板（中文，模型页或安全页）× Light / Dark；固定 `ui.Tester` 尺寸（如 1120×760）、固定假数据（无动态时间/token/光标闪烁，多帧稳定后截）。
+- **实现**：基线入库 `internal/app/testdata/golden/*.png`（mygo `ui/golden.Match(t, tt, path, golden.Tolerance{Channel: 2, PerMille: 5})`）；`MYGO_UPDATE_GOLDEN=1 go test ./internal/app -run TestGolden -count=1` 手动更新；默认测试用 `YY_GOLDEN=1` 或 `testing.Short()` 门控（避免任意机器默认跑像素比较）；CI 增加手动触发或单独可选 job，失败上传 `*.got.png`。
+- **维护规则**：用比例阈值而非零差异；若 CI runner 字体/DPI 漂移导致假红，降级为本地/手动 job，不设必需门禁。基线落地后，§7.6 的拆包 Phase 1–3 才有视觉安全网。
+
+### 7.5 W4 · 真机走查与发布验证（外部人工）
+
+- **真机 GUI**：完成 `docs/handover.md` §3.1 B 的六场景（unsafe 放行、红线拒绝、`edit_file` + `/undo`、MCP 调用、SKILL.md 索引、重启续聊），并加第 7 项：`ssh_file` 对真实主机 `list`/`read`/`write` 各一次、拒绝弹窗一次（需先把主机加入 `known_hosts`）。结论补记 `docs/port-design.md` Phase 8 与 `docs/handover.md` §9。
+- **发布**：推送 `v0.1.0` 标签 → 确认 `release.yml` 产出安装包/签名更新归档并发布（`CHANGELOG.md` 对应小节）；随后发 `v0.1.1` 在旧版本上点 `Check for updates`，验证下载、`Install and restart`、失败回滚；把验证日期与结果写入 `docs/port-design.md` Phase 8 与 `CHANGELOG.md`。
+
+### 7.6 W5 · 观察后置（默认不做）
+
+| 项 | 触发条件 | 若启动的最小范围 |
+|---|---|---|
+| 子 Agent 工具（P3-15） | `/plan` 只读模式在真实使用中不够 | 先只读 `delegate`：默认关、独立 transcript、仅 read/rg/web/now、独立 token/超时上限、结果摘要回传；不做可写全权限子 Agent |
+| `mcpskills` 可选来源（P3-16） | 出现真实 MCP skill server 需求 | opt-in `skills.mcp_source=false`：用 `CommandTransport` 复用 `config.mcp_servers`，失败只跳过该来源；测试锁定「默认关且不影响现有 skills 加载」 |
+| 拆包 `internal/app` Phase 1–3（P3-12） | W2 + W3 落地且出现实际维护痛点 | 每阶段独立提交、逐包验收，先 allowlist 再改依赖 |
+| `port-design.md` 旧数字（P1-13 剩余） | 顺手时 | 只加顶部口径声明（当前口径以 roadmap §0.3/§7 与测试为准，正文为阶段记录）；只改仍以现在时误导操作的条目，不重写历史数字 |
