@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -204,5 +205,19 @@ func TestVoiceButtonStartsAndStopsRecording(t *testing.T) {
 	}
 	if a.voice != nil || a.voiceOn.Peek() {
 		t.Fatal("the second Voice click did not stop recording")
+	}
+}
+
+// TestVoiceOpenErrorHintsMissingDevice checks the "no audio input device"
+// error gets an actionable hint, while other errors are passed through.
+func TestVoiceOpenErrorHintsMissingDevice(t *testing.T) {
+	err := errors.New("audiocapture: no audio input device available (IMMDeviceEnumerator.GetDefaultAudioEndpoint)")
+	hint := voiceOpenError(err)
+	if !strings.Contains(hint, "no audio input device") || !strings.Contains(hint, "Record from this computer") {
+		t.Fatalf("hint = %q, want the original error plus the Remote Desktop / microphone hint", hint)
+	}
+	other := errors.New("access is denied")
+	if got := voiceOpenError(other); got != "access is denied" {
+		t.Fatalf("other error changed: %q", got)
 	}
 }

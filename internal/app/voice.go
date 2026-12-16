@@ -88,12 +88,14 @@ func (a *app) beginVoiceRecording() {
 		}
 		rec, err := audiocapture.Open(opts)
 		if err != nil {
-			a.post(func() { a.toast(tr("Could not start the microphone: ", "无法打开麦克风：") + err.Error()) })
+			msg := voiceOpenError(err)
+			a.post(func() { a.toast(tr("Could not start the microphone: ", "无法打开麦克风：") + msg) })
 			return
 		}
 		if err := rec.Start(); err != nil {
 			_ = rec.Close()
-			a.post(func() { a.toast(tr("Could not start the microphone: ", "无法打开麦克风：") + err.Error()) })
+			msg := voiceOpenError(err)
+			a.post(func() { a.toast(tr("Could not start the microphone: ", "无法打开麦克风：") + msg) })
 			return
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -259,4 +261,17 @@ func encodeWAV(pcm []byte, sampleRate, channels int) []byte {
 	_ = binary.Write(&b, binary.LittleEndian, uint32(len(pcm)))
 	b.Write(pcm)
 	return b.Bytes()
+}
+
+// voiceOpenError adds an actionable hint to the audio backend's "no input
+// device" error: Windows reports no default capture endpoint when no
+// microphone is plugged in, or in a Remote Desktop session whose audio
+// settings do not record from the client.
+func voiceOpenError(err error) string {
+	text := err.Error()
+	if strings.Contains(strings.ToLower(text), "no audio input device") {
+		return text + tr(" (No recording device is available in this Windows session: plug in a microphone, or enable \"Record from this computer\" in the Remote Desktop client's Local Resources > Remote audio settings.)",
+			"（当前 Windows 会话里没有可用的录音设备：请插入麦克风；如果通过远程桌面连接，请在远程桌面客户端的“本地资源 › 远程音频 › 设置”里勾选“录制来自此计算机的声音”。）")
+	}
+	return text
 }
