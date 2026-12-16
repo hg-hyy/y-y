@@ -5,6 +5,7 @@
 package app
 
 import (
+	"fmt"
 	"log"
 	"os"
 
@@ -26,6 +27,12 @@ func Main(args []string) int {
 	// before a window or the single-instance lock exists.
 	if len(args) > 0 && args[0] == "mcp" {
 		return mcp.RunCLI(args[1:], os.Stdout, os.Stderr)
+	}
+	// `yy --version` prints the build version and exits.
+	if len(args) > 0 && (args[0] == "--version" || args[0] == "-version" || args[0] == "version") {
+		ensureHeadlessStdio()
+		fmt.Fprintln(os.Stdout, "yy "+Version)
+		return 0
 	}
 	// `yy -p ...` is headless too: it runs one prompt through the same core
 	// the window uses and prints the answer, without creating a window or

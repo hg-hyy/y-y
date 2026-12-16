@@ -60,6 +60,27 @@ go build -trimpath -ldflags "-s -w -H=windowsgui" -o yy.exe ./cmd/yy
 `-H=windowsgui` 决定这个 exe 是 GUI 子系统，双击不会弹出 cmd 窗口。
 GUI 构建下 stdout 默认不可见；headless 模式会在需要时附着父控制台，`yy -p ... > out.txt` 或管道重定向仍然可用。
 
+一键发布（默认先跑全量测试 → 构建 → 打包到 `dist/`）：
+
+```bash
+release.cmd                   # 版本取 git describe（无 tag 时为提交号，如 5b8ffbe）
+release.cmd v0.1.0            # 指定版本号，注入 yy --version 与 /doctor
+release.cmd v0.1.0 -notest    # 跳过测试，只构建与打包
+```
+
+产物在 `dist/`（不纳入版本控制）：
+
+```
+dist/
+  yy-<version>-windows-amd64/
+    yy.exe
+    README.md
+    docs/security.md, docs/port-design.md
+  yy-<version>-windows-amd64.zip
+```
+
+版本号通过 `-ldflags "-X yy/internal/app.Version=<version>"` 注入，`yy --version` 与 `/doctor` 的 `Version:` 行可查看。
+
 窗口用 `TitleBarHidden`（系统按钮仍在右上角），顶栏那一条标记了 `ui.Element.DragWindow()`：
 按住空白处可以拖动窗口，双击按系统标题栏的习惯最大化/还原。
 
@@ -293,7 +314,9 @@ yy/
                   session / skills / tools / transcript
   docs/           port-design.md（设计与阶段验收）、security.md（安全模型）
   screenshots/    深色、浅色、进行中的界面图
-  build.cmd       Windows GUI 构建脚本
+  build.cmd       Windows GUI 快速构建脚本（输出根目录 yy.exe）
+  release.cmd     一键发布：测试 → 构建 → 打包到 dist/（版本号可注入）
+  dist/           发布产物目录（构建生成，不纳入版本控制）
 ```
 
 几个实现要点：

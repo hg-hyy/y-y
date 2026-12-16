@@ -345,7 +345,8 @@ func (a *app) doctorCommand(cmd string) {
 	if err != nil {
 		cfgPath = "(unavailable: " + err.Error() + ")"
 	}
-	b.WriteString("Config: " + cfgPath)
+	b.WriteString("Version: " + Version)
+	b.WriteString("\nConfig: " + cfgPath)
 	if sh, err := tools.FindShell(""); err != nil {
 		b.WriteString("\nShell: none (" + err.Error() + ")")
 	} else {

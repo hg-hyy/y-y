@@ -25,6 +25,7 @@ const headlessUsage = `Usage:
   yy -p -                         read the prompt from stdin
   yy -p "prompt" --json           print one JSON event per line
   yy -c -p "prompt"               continue the most recent chat
+  yy --version                    print the build version
 `
 
 var errNotHeadless = errors.New("not a headless invocation")

@@ -9,3 +9,5 @@ Thumbs.db
 
 # WorkBuddy project data (session memory), not part of the app
 .workbuddy/
+# Release output: release.cmd writes versioned builds here.
+dist/
