@@ -54,6 +54,29 @@ func waitTerm(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
 	}
 }
 
+// tempProjectDir makes a folder for a project whose terminals start in it.
+// It is not t.TempDir: Windows keeps a folder in use until the console
+// host of a shell started there has gone, which can outlast the shell's
+// own exit and so the test, so the folder is removed on a retry instead.
+func tempProjectDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "yy-project-")
+	if err != nil {
+		t.Fatalf("project folder: %v", err)
+	}
+	t.Cleanup(func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			err := os.RemoveAll(dir)
+			if err == nil || time.Now().After(deadline) {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
+	return dir
+}
+
 // waitClosed waits until a terminal's program has ended.
 func waitClosed(t *testing.T, term *terminal.Terminal, what string) {
 	t.Helper()
@@ -149,7 +172,7 @@ func TestPanelTerminal(t *testing.T) {
 func TestTerminalFollowsProject(t *testing.T) {
 	isolateProfile(t)
 	loadTerminalLib(t)
-	dir := t.TempDir()
+	dir := tempProjectDir(t)
 	a, tt := panelWindow(t, tabWeb)
 	t.Cleanup(func() { a.closeTerminalsOnly() })
 
