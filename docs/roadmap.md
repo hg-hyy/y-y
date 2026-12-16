@@ -1,7 +1,7 @@
 # yy 后续开发路线图
 
 > 初版：2026-12-16 · 第 2 版修订：2026-12-16（交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 新增附录 B.8/C）
-> 基线：HEAD `54261fb`（P0-1..P0-4 已提交并推送；工作区含 P1-5 Diff 视图未提交改动）
+> 基线：HEAD `c1fc946`（P0-1..P0-4 已提交并推送；P1-5 Diff 视图已提交为 `c1fc946`，roadmap 第 2 版为 `6dc3eec`；原 P1-5 在本版编号为 P2-7）
 > 依据：[`mygo-调研报告.md`](mygo-调研报告.md)（含附录 B.8/C）、[`harness-调研报告.md`](harness-调研报告.md)、[`yy-调研报告.md`](yy-调研报告.md)、[`yy-internal-app-优化方案.md`](yy-internal-app-优化方案.md) 与 `D:\github\mygo` 源码交叉验证、[`handover.md`](handover.md) §3、yy 当前实现实测
 > 相关文档：[`port-design.md`](port-design.md)（移植设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`../README.md`](../README.md)
 
@@ -34,7 +34,7 @@
 | yy 调研 §6 | MCP 结果不截断、技能脚本 `CombinedOutput` 无独立超时/不截断 | ✅ 仍存在：`mcptools.go` 直接返回 `res.Text`（仅 base64 图片取前 120）；`skills_provider.go:119` 只随 turn ctx 取消 | 新增 6.5（与 FreeHand 的大输出落盘合并） |
 | yy 调研 §6 | 红线口径 91 条 vs ≥50 条 | ✅ 实测 `RedlineCases` 为 91 条；`policy_test.go:17` 只断言 ≥50；handover 写 91，README/security 写 ≥50 | 13（统一为 91，测试断言精确值） |
 | yy 调研 §9.2 | 文档漂移 6 处 | ⚠️ 3 处已随 P0 修复（roadmap 无自动更新、roadmap/handover 的 `-skip-installer`、README “六页”）；仍存在：README 设置导航列表（约 212 行）缺 `Updates`、README 功能节缺自动更新条目、`port-design.md:17` 写默认 5 工具、`port-design.md:554` 写 15 工具/5185 预算（现 18/7044） | 13（一次回填） |
-| yy 调研 §5.9 | DiffView/Notification/GlobalShortcut/StateKey 未接线 | ⚠️ 已过时：P0-3（StateKey）、P0-4（通知/全局键）、P1-5 Diff（工作区，待提交）已接入 | §1 状态同步 |
+| yy 调研 §5.9 | DiffView/Notification/GlobalShortcut/StateKey 未接线 | ⚠️ 已过时：P0-3（StateKey）、P0-4（通知/全局键）、P1-5 Diff（已提交 `c1fc946`）已接入 | §1 状态同步 |
 | 优化方案 §2 | `done()` 提前 return 跳过收尾 | ✅ 成立但需修正表述：`c.busy`/`c.cancel` 已在 return 前按会话清掉；实际泄漏是 `a.running--` 与 `a.ticking=false` 被跳过 → 后台会话结束后 250ms ticker 永不停（`chat.go:478-488,510-520`），`a.running` 计数漂移 | 12（立即小修，建议随 P1 提交） |
 | 优化方案 §2 | `post` 在 `a.c == nil` 时静默丢弃 | ✅ 成立（`chat.go:419-425`）；GUI 交互期 `a.c` 已就绪，主要影响启动/关闭与 headless 路径 | 12（记日志或有界队列） |
 | 优化方案 §2 | 单 `a.cancel` 槽在并行会话时可能停错会话 | ❌ 当前 UI 路径未复现：`openConversation` 切换时保存/恢复 `c.cancel`（`conversations.go:82,106`），`stop()` 始终作用于当前会话；问题是状态两份维护、易碎 | 不作 P0 缺陷；12 拆包时收为会话级一份 |
@@ -54,7 +54,7 @@
 **已具备**
 - 18 个默认工具（schema 预算 7044）、四模式审批与 91 条红线、沙箱、每轮目录快照与 `/undo`、会话持久化与 journal/repair、自动压缩与上下文看板、MCP 客户端与 Skills 安装器。
 - 依赖锁定与 CI：`go.mod` 锁定 `mygo@v1.0.0-beta.13.0.20261215151100-922687f5b0d8` 与 `agent-framework-go@v0.4.1-0.20261215144827-6bb694456d3c`（无本地 `replace`）；`.github/workflows/ci.yml` 在 windows-latest 跑 gofmt/vet/test/gcc `-race`/`build.cmd`，ubuntu 跑 linux 交叉编译；`framework-check.yml` 手动跑框架升级兼容检查；`release.yml` 推送 `v*` 标签签名发布。
-- mygo 集成：`mygo.json`（含 `updates` 更新源）+ `release.cmd`（`go tool mygo build`：安装包、签名更新归档与清单）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal/Diff）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量/更新）、自动更新（设置页检查/安装/进度/回滚提示）、中文/英文界面翻译、审批记录、窗口与面板状态记忆（`window-state.json` + `config.json` 的 `window`）、系统通知（后台回复完成/审批/`ask_user`，点击回到窗口或对应聊天）、全局快捷键（显示/隐藏窗口、新建聊天、语音键，冲突提示）、Diff 视图（工作区已实现，待提交）。
+- mygo 集成：`mygo.json`（含 `updates` 更新源）+ `release.cmd`（`go tool mygo build`：安装包、签名更新归档与清单）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal/Diff）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量/更新）、自动更新（设置页检查/安装/进度/回滚提示）、中文/英文界面翻译、审批记录、窗口与面板状态记忆（`window-state.json` + `config.json` 的 `window`）、系统通知（后台回复完成/审批/`ask_user`，点击回到窗口或对应聊天）、全局快捷键（显示/隐藏窗口、新建聊天、语音键，冲突提示）、Diff 视图（`c1fc946`）。
 - 测试：78 个测试文件、375 个顶层测试函数（含 Diff 7 个），`go vet ./...`、`go test ./... -count=1` 与 `-race`（gcc，16 个内部包）全绿；GitHub Actions run #9（`54261fb`）success。
 
 **缺口（按影响排序）**
@@ -123,7 +123,7 @@
 
 ### P2 · Agent 体验与桌面集成（2–4 周）
 
-**7. Diff 视图**（原 5；状态：代码与测试已在工作区，待提交）
+**7. Diff 视图**（原 5；状态：已完成，提交 `c1fc946`）
 - 用 `ui/editor.DiffView` 接 `edit_file`/`write_file` 结果与 `/diff` 命令：统一/分栏切换，支持从 Diff 触发 `/undo`。
 - 已实现：`internal/app/diffview.go`（右侧面板 Diff 标签、按文件列出本轮/本会话留底改动、点击查看、统一/分栏切换、从面板触发 `/undo`、`/diff` 打开面板并保留文本回复、撤销后标记已撤销）与 `diffview_test.go` 7 个测试（多文件、编辑、重复编辑、面板撤销、跟随 `/undo`、空态、标签配置名）；`TestDiff*` 通过。
 - 验收：一次多文件改动可在右侧面板逐个文件查看差异，`/undo` 后 Diff 消失或标记已撤销（已由 `TestDiffPanelUndoButtonRestoresAndMarksUndone`、`TestDiffPanelFollowsUndoCommand` 覆盖）；待全量测试与提交。
@@ -203,7 +203,7 @@
 |---|---|---|---|
 | P0 | 1 → 2 → 3 → 4（已完成） | 1 是其余项的门禁；2 依赖 1 的发布流水线 | 可交付、可升级、可日常使用 |
 | P1 | 5、6（可并行；建议 5.1/5.2/5.3 先行） | 5.4 与 9 共享审计/配置保护；6.5 与 5.5 共享技能脚本超时/输出上限 | 默认安全与上下文不丢 |
-| P2 | 7（待提交）→ 8、9、10、11 | 9 依赖 5.4；7 复用右侧面板 | Agent 体验与桌面集成 |
+| P2 | 7（已完成）→ 8、9、10、11 | 9 依赖 5.4；7 复用右侧面板 | Agent 体验与桌面集成 |
 | P3 | 12–18（12 的小修可提前；13 可随时） | 12 的 Phase 4 依赖 17 的截图基线；14/15 依赖稳定的会话模型 | 工程质量与能力扩展 |
 | 并行 | 真机 GUI 六场景走查（handover §3.1 B）；v0.1.0 标签发布验证 | 无 | 关闭移植 DoD 与发布遗留 |
 
@@ -257,4 +257,5 @@
   - 复核确认：默认 `auto` 静默写/命令/fetch、沙箱不解析 symlink/junction、默认工作区回落 home、hooks 无审批、压缩先于编辑采纳、失败回合覆盖快照、无会话锁、中文 token 低估、MCP/技能脚本不截断、`done()` ticker 泄漏、`ui.Effect` 写信号、`visibleSteps` 死代码、文档漂移剩余项与 91 条红线口径。
   - 复核修正：`run_skill_script`/MCP/`browser_eval` 在 `unsafe`/`/tools on` 下不挂载（红线缺口降级为纵深防御）；单 `a.cancel` 槽在当前切换路径下未复现停错会话；yy 报告的 Diff/通知/全局键/状态记忆缺口已被 P0-3/P0-4/P1-5 覆盖。
   - roadmap 调整：新增 P1（5 安全默认值、6 上下文与恢复正确性），顺延重排 P2/P3/P4，新增 12 架构收敛与 13 文档回填，风险补充 AF-Go preview 与口径说明。
-  - 工作区另有 P1-5 Diff 视图未提交改动（`diffview.go`/`diffview_test.go` 及 `panel.go`/`state.go`/`icons.go`/`view.go`/`commands.go`/`sessions.go`/`agent.go`/`conversations.go`），`TestDiff` 7 个通过；待确认后提交。
+  - P1-5 Diff 视图代码同步提交为 `c1fc946`（`diffview.go`/`diffview_test.go` 及 `panel.go`/`state.go`/`icons.go`/`view.go`/`commands.go`/`sessions.go`/`agent.go`/`conversations.go`），`TestDiff` 7 个通过；本版将其编号为 P2-7，状态改为已完成。
+  - 下一步：P1-5 安全默认值与边界加固（5.3 默认审批改 `network` 需产品确认）与 6 上下文/恢复正确性；12 的小修（`done()` 收尾、`post()` 日志、`doceditor.go` 改 `ui.Watch`、删 `visibleSteps`）可提前。

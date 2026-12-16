@@ -1,6 +1,6 @@
 # yy 交接文档
 
-> 更新：2026-12-16 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 已推送 `github` 远端 `main`；工作区含 P1-5 Diff 视图代码（待提交）与 roadmap 第 2 版修订（交叉验证三份新调研文档）
+> 更新：2026-12-16 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P1-5 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`roadmap.md`](roadmap.md)（后续开发路线图，含 mygo 调研报告交叉验证）、[`release.md`](release.md)（发布与自动更新）、[`../README.md`](../README.md)（使用与构建）
 > 工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)
 
@@ -36,11 +36,11 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - `1fd09c2`：新增 `release.cmd` 一键发布（测试 → 构建 → `dist/` 打包）与版本注入、`yy --version`、`/doctor` 的 `Version:` 行
 - `c6f2ddc`：新增交接文档与项目工作记忆
 
-工作区（2026-12-16 后续改动，均已提交并推送 `github` `main`）：数据目录统一到 `%USERPROFILE%\.yy\`、运行日志、默认工作区 `.yy/workspace`、产物卡片与右侧面板（Web/Files/Editor/Terminal）、内嵌 `ghostty-vt.dll` 与 `mygo build` 发布、`ssh`/`web_search`/`now`/`ask_user` 工具、插话排队 UI、侧栏两组、红线补齐、`yy skill` 安装器、5 个 `browser_*` 工具、`skill_install`/`mcp_add` 安装工具、`auth.json` 拆分、每轮目录快照（`internal/snapshot`）、`ssh` 工具 `-race` 竞态修复、`agentx` 偏差记录、上下文看板与自动压缩配置（`internal/app/contextmeter.go`、`compaction.percent`）、`rg` 搜索工具、两栏设置面板（`internal/app/settings.go`，主题/快捷键/模型/安全）、发送与语音快捷键配置（`config.Shortcuts`）、审批记录（`internal/app/approvallog.go`、`approvals.json`）、输入框底部固定文案、设置面板语言页（中文/English）与左侧导航背景高亮（模型页不再放压缩设置）、语言接入多语言翻译（`internal/app/i18n.go`，`a.lang` 驱动整组重建）、发送/停止按钮 32px 圆钮与停止态高亮、编辑重发改为 `Store.Rewind(t.start)` 保留历史（修上下文丢失）、右侧问题历史条细化（14×2 标记，悬浮面板/标记同步高亮并加长到 24）、CI + 依赖锁定（P0-1）、发布与自动更新（P0-2：`updates` + `update.go` + `release.yml` + `docs/release.md`）、窗口与面板状态记忆（P0-3：`state.go` + `window-state.json` + `config.json` 的 `window`）、系统通知与全局快捷键（P0-4：`notify.go` + `globalshortcuts.go` + `config.Shortcuts` 的 `toggleWindow`/`newChat`）、Diff 视图（roadmap P1-5，工作区未提交：`internal/app/diffview.go` + `diffview_test.go` 7 个测试，右侧面板 `Diff` 标签、统一/分栏布局、按轮次列出 `write_file`/`edit_file` 改动、支持 `/undo` 恢复并标记 undone、`/diff` 与产物/撤销/切换会话后刷新）。
+工作区（2026-12-16 后续改动，均已提交并推送 `github` `main`）：数据目录统一到 `%USERPROFILE%\.yy\`、运行日志、默认工作区 `.yy/workspace`、产物卡片与右侧面板（Web/Files/Editor/Terminal）、内嵌 `ghostty-vt.dll` 与 `mygo build` 发布、`ssh`/`web_search`/`now`/`ask_user` 工具、插话排队 UI、侧栏两组、红线补齐、`yy skill` 安装器、5 个 `browser_*` 工具、`skill_install`/`mcp_add` 安装工具、`auth.json` 拆分、每轮目录快照（`internal/snapshot`）、`ssh` 工具 `-race` 竞态修复、`agentx` 偏差记录、上下文看板与自动压缩配置（`internal/app/contextmeter.go`、`compaction.percent`）、`rg` 搜索工具、两栏设置面板（`internal/app/settings.go`，主题/快捷键/模型/安全）、发送与语音快捷键配置（`config.Shortcuts`）、审批记录（`internal/app/approvallog.go`、`approvals.json`）、输入框底部固定文案、设置面板语言页（中文/English）与左侧导航背景高亮（模型页不再放压缩设置）、语言接入多语言翻译（`internal/app/i18n.go`，`a.lang` 驱动整组重建）、发送/停止按钮 32px 圆钮与停止态高亮、编辑重发改为 `Store.Rewind(t.start)` 保留历史（修上下文丢失）、右侧问题历史条细化（14×2 标记，悬浮面板/标记同步高亮并加长到 24）、CI + 依赖锁定（P0-1）、发布与自动更新（P0-2：`updates` + `update.go` + `release.yml` + `docs/release.md`）、窗口与面板状态记忆（P0-3：`state.go` + `window-state.json` + `config.json` 的 `window`）、系统通知与全局快捷键（P0-4：`notify.go` + `globalshortcuts.go` + `config.Shortcuts` 的 `toggleWindow`/`newChat`）、Diff 视图（roadmap 原 P1-5 / 本版 P2-7，已提交 `c1fc946`：`internal/app/diffview.go` + `diffview_test.go` 7 个测试，右侧面板 `Diff` 标签、统一/分栏布局、按轮次列出 `write_file`/`edit_file` 改动、支持 `/undo` 恢复并标记 undone、`/diff` 与产物/撤销/切换会话后刷新）。
 
 ## 3. 剩余工作
 
-> **后续路线见 [`roadmap.md`](roadmap.md)（第 2 版，2026-12-16）**：交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 附录 B.8/C 后重排为——P0 交付可复现与桌面基础（1 CI + 依赖锁定、2 发布与自动更新、3 窗口/面板状态记忆、4 通知 + 全局快捷键，**全部完成**）；**P1 安全与上下文正确性**（5 安全默认值与边界加固、6 上下文与恢复正确性）；P2 Agent 体验与桌面集成（7 Diff 视图、8 SSH 终端标签、9 Shell 隔离与审计、10 语音输入、11 编辑器多标签）；P3 能力扩展与质量门禁（12 桌面外壳可靠性与架构收敛、13 文档一致性回填、14 worktree、15 子 Agent/Plan、16 MCP 双向、17 视觉回归与性能、18 合规与署名）；P4 探索项。**下一项为 P1-5/6**；P1-5 Diff 代码已在工作区通过 `TestDiff*`（7 个），待提交。本节 §3.1–§3.4 是移植阶段的收尾缺口与边界，仍然有效。
+> **后续路线见 [`roadmap.md`](roadmap.md)（第 2 版，2026-12-16）**：交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 附录 B.8/C 后重排为——P0 交付可复现与桌面基础（1 CI + 依赖锁定、2 发布与自动更新、3 窗口/面板状态记忆、4 通知 + 全局快捷键，**全部完成**）；**P1 安全与上下文正确性**（5 安全默认值与边界加固、6 上下文与恢复正确性）；P2 Agent 体验与桌面集成（7 Diff 视图、8 SSH 终端标签、9 Shell 隔离与审计、10 语音输入、11 编辑器多标签）；P3 能力扩展与质量门禁（12 桌面外壳可靠性与架构收敛、13 文档一致性回填、14 worktree、15 子 Agent/Plan、16 MCP 双向、17 视觉回归与性能、18 合规与署名）；P4 探索项。**下一项为 P1-5/6**；Diff 视图已完成并提交（`c1fc946`）。本节 §3.1–§3.4 是移植阶段的收尾缺口与边界，仍然有效。
 
 ### 3.1 验收缺口（移植文档 DoD 尚未完全闭环，优先处理）
 
@@ -119,7 +119,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 ### 3.4 发布与运行边界（非阶段项，交付前注意）
 
-> 这些边界中已完成的：本地 `replace`/CI（P0-1）、发布与自动更新（P0-2）、窗口/面板状态记忆（P0-3）、系统通知与全局快捷键（P0-4）、Diff 视图（roadmap P2-7 / 原 P1-5，代码在工作区待提交）；Voice 仍列入 P2-10，按下述现状理解。
+> 这些边界中已完成的：本地 `replace`/CI（P0-1）、发布与自动更新（P0-2）、窗口/面板状态记忆（P0-3）、系统通知与全局快捷键（P0-4）、Diff 视图（roadmap P2-7 / 原 P1-5，已提交 `c1fc946`）；Voice 仍列入 P2-10，按下述现状理解。
 
 - ~~**本地 `replace` 依赖**~~：已解决（2026-12-16，roadmap P0-1）：`go.mod` 改为锁定伪版本，仓库无本机绝对路径；新增 GitHub Actions CI 与框架升级兼容检查 workflow，升级流程见 README。
 - ~~**发布与自动更新**~~：已解决（2026-12-16，roadmap P0-2）：`mygo.json` 的 `updates` + `CHANGELOG.md` + `release.cmd` + `.github/workflows/release.yml` + `docs/release.md`，应用内设置 › 更新页、托盘检查更新与回滚提示；仓库 secret `MYGO_UPDATER_PRIVATE_KEY` 已设置。仍需实际打 `v0.1.0` 标签走一遍 `release.yml`，再发更高版本验证自更新与回滚。
