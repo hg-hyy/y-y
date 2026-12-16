@@ -24,6 +24,7 @@ const (
 	settingsModelTab
 	settingsSecurityTab
 	settingsUsageTab
+	settingsUpdateTab
 )
 
 // choiceOption is one choice of a setting, with the name config.json
@@ -92,6 +93,8 @@ func (a *app) settingsTitle() string {
 		return tr("Security", "安全")
 	case settingsUsageTab:
 		return tr("Token usage", "Token 消耗")
+	case settingsUpdateTab:
+		return tr("Updates", "更新")
 	}
 	return tr("Theme", "主题")
 }
@@ -114,6 +117,7 @@ func (a *app) settingsDialog() {
 				a.settingsNav(tr("Model", "模型"), settingsModelTab)
 				a.settingsNav(tr("Security", "安全"), settingsSecurityTab)
 				a.settingsNav(tr("Usage", "用量"), settingsUsageTab)
+				a.settingsNav(tr("Updates", "更新"), settingsUpdateTab)
 			})
 			// The page on show, with its heading and the actions.
 			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
@@ -122,7 +126,7 @@ func (a *app) settingsDialog() {
 					ui.Text(func() string { return a.settingsTitle() }).
 						Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(fgText))
 				})
-				ui.TabPanels(a.settingsTab, a.settingsTheme, a.settingsLanguage, a.settingsShortcuts, a.settingsModel, a.settingsSecurity, a.settingsUsage).
+				ui.TabPanels(a.settingsTab, a.settingsTheme, a.settingsLanguage, a.settingsShortcuts, a.settingsModel, a.settingsSecurity, a.settingsUsage, a.settingsUpdate).
 					Style(s.Grow(1), s.MinHeight(0))
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(8), s.Padding(12, 18),
 					s.BorderWidth(1, 0, 0, 0), s.BorderColor(fgLine)).Children(func() {
@@ -140,6 +144,11 @@ func (a *app) settingsNav(label string, tab int) {
 	ui.ButtonBase().Label(label).OnClick(func() {
 		if tab == settingsUsageTab {
 			a.refreshUsage()
+		}
+		if tab == settingsUpdateTab {
+			// Opening the page asks the feed: the answer is what the page
+			// shows.
+			a.checkForUpdates(false)
 		}
 		a.settingsTab.Set(tab)
 	}).
@@ -639,6 +648,9 @@ func (a *app) openSettings() {
 // openSettingsOn shows the settings at a page.
 func (a *app) openSettingsOn(tab int) {
 	a.settingsTab.Set(tab)
+	if tab == settingsUpdateTab {
+		a.checkForUpdates(false)
+	}
 	a.openSettings()
 }
 

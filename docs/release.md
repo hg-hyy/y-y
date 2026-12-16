@@ -1,0 +1,102 @@
+# 发布与自动更新
+
+yy 的发布产物由 `go tool mygo build` 生成：安装包（NSIS）、归档、签名后的更新清单
+（`update-windows-amd64.json`）与增量更新。应用内的 `mygo.Updater` 用编译进 exe 的公钥校验
+签名与 SHA-256，再原地替换文件；启动失败的新版本会被自动回滚。
+
+配置在 `mygo.json` 的 `updates` 段：
+
+```json
+"updates": {
+  "publicKey": "NXIJSuzttsbNARCa1cilxugmkWUOFA0r3y2O8C9LX5c=",
+  "github": "hg-hyy/y-y",
+  "tagPrefix": "v"
+}
+```
+
+`publicKey` 是更新签名公钥（`mygo keygen` 生成）；`github` 指向发布更新的公开仓库；
+`tagPrefix: "v"` 表示标签形如 `v0.1.0`，版本号取 `mygo.json` 的 `version`。
+
+## 签名密钥
+
+```bash
+go tool mygo keygen
+```
+
+默认写到 `%APPDATA%\mygo\update-keys\`：
+
+- `mygo-update.key`：私钥，**不要提交进仓库**。`mygo build` 从环境变量
+  `MYGO_UPDATER_PRIVATE_KEY` 读取（`release.cmd` 在变量未设置时会自动读这个默认位置）。
+- `mygo-update.pub`：公钥，内容就是 `mygo.json` 的 `updates.publicKey`。
+
+私钥丢失后已安装的 yy 无法再更新；泄露则任何人都能签出 yy 会接受的更新。请备份到密码管理器，
+并在 GitHub 仓库里添加 Actions secret `MYGO_UPDATER_PRIVATE_KEY`（内容为私钥文件全文）：
+
+```bash
+gh secret set MYGO_UPDATER_PRIVATE_KEY < path/to/mygo-update.key
+```
+
+或在仓库 Settings → Secrets and variables → Actions 里手动添加。
+
+## 发一个新版本
+
+1. 改 `mygo.json` 的 `version`（如 `0.2.0`），并在 `CHANGELOG.md` 加 `## 0.2.0` 一节
+   （该节成为更新窗口/设置页显示的发布说明；文件存在时缺少对应小节会让构建失败）。
+2. 提交并推送 `main`，等 CI 全绿。
+3. 打标签并推送：
+
+   ```bash
+   git tag v0.2.0
+   git push github v0.2.0
+   ```
+
+`.github/workflows/release.yml` 随后：
+
+- `draft-release`：校验标签 `v<version>` 与 `mygo.json` 一致，创建草稿 release；
+- `build`：windows-latest 上 `go vet` + `go test`，再 `go tool mygo build -platform "windows/amd64" -upload`，
+  把安装包、归档、更新清单与增量更新上传到草稿；
+- `publish`：把草稿转为正式发布。应用检查的就是最新正式发布里的 `update-windows-amd64.json`。
+
+发布前可以在 GitHub 的草稿页检查产物与发布说明；需要人工确认时，删掉 `publish` 作业或先停用它。
+
+## 本地发布
+
+```bash
+release.cmd                 # 版本取 mygo.json；先跑全量测试，再 mygo build，打包到 dist/
+release.cmd 0.2.0 -notest   # 指定版本、跳过测试
+```
+
+`release.cmd` 默认生成安装包与（有私钥时）签名更新文件，并复制到
+`dist\yy-<version>-windows-amd64\`：
+
+```
+yy.exe
+yy-setup-<version>-amd64.exe       # NSIS 安装包
+yy-<version>-windows-amd64.tar.gz  # 更新归档
+update-windows-amd64.json          # 更新清单（有签名私钥时）
+install.ps1
+SHA256SUMS
+```
+
+没有私钥时 `mygo build` 会警告 `Not signing an update`，仍生成安装包，但不生成签名更新文件。
+上传到 GitHub 发布请用 `go tool mygo build -upload`（需要 `GH_TOKEN`/`GITHUB_TOKEN` 与
+私钥，以及 PATH 里的 `gh`），一般交给 `release.yml` 完成。
+
+## 应用内的更新体验
+
+- **自动检查**：窗口打开约 4 秒后静默检查一次；发现新版本时弹一条 Toast 提示到
+  “设置 › 更新”安装，不打断当前操作。
+- **设置 › 更新**页：显示当前版本（`yy <version>`）、最近一次检查/安装的状态、发布说明，
+  以及“检查更新”“安装并重启”按钮；打开该页会顺带静默检查一次。
+- **托盘菜单**：“检查更新…”打开设置 › 更新。
+- **安装**：下载并显示百分比进度；校验签名通过后替换文件，成功后自动重启进新版本。
+  失败时保留旧版本并在页面上显示原因（可重试）。
+- **回滚提示**：新版本若在窗口出现前退出，mygo 会在下次启动时换回旧版本并记住失败的版本；
+  yy 启动后在页面上显示回滚提示（同一版本只提示一次），之后的检查不再提供该版本。
+- **不支持的构建**：`go build` 的本地构建（非 `mygo build` 发布版）没有更新公钥，
+  `mygo.Updater.Enabled()` 为假，手动检查会说明“此版本无法自动更新”。
+
+相关代码：`internal/app/update.go`（检查、安装、进度、回滚提示、设置页）、
+`internal/app/settings.go`（更新页入口）、`internal/app/tray.go`（托盘项）、
+`internal/app/version.go`（`go tool mygo build` 未注入 `Version` 时回落到 `mygo.json` 的版本，
+保证 `yy --version` 与更新器比较的版本一致）。

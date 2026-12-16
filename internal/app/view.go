@@ -160,11 +160,20 @@ type app struct {
 	// The settings dialog and its fields.
 	open        *ui.Signal[bool]
 	settingsTab *ui.Signal[int]
-	fBase       *ui.Signal[string]
-	fKey        *ui.Signal[string]
-	fModel      *ui.Signal[string]
-	fTheme      *ui.Signal[int]
-	fLanguage   *ui.Signal[int]
+	// The updates page: the version a check found, its release notes, the
+	// line of status under them, and whether a check or an install is
+	// under way. updatePending is the update installUpdate installs.
+	updateVer     *ui.Signal[string]
+	updateNotes   *ui.Signal[string]
+	updateNote    *ui.Signal[string]
+	updateBusy    *ui.Signal[bool]
+	updateMu      sync.Mutex
+	updatePending *pendingUpdate
+	fBase         *ui.Signal[string]
+	fKey          *ui.Signal[string]
+	fModel        *ui.Signal[string]
+	fTheme        *ui.Signal[int]
+	fLanguage     *ui.Signal[int]
 	// lang is the interface language in force, "en" or "zh": the view is
 	// made again as it changes, so every string follows the setting.
 	lang        *ui.Signal[string]
@@ -282,6 +291,10 @@ func newApp(cfg config) *app {
 		docEd:           &editor.State{Buffer: editor.NewBuffer(""), SoftWrap: true, Label: "Editor"},
 		open:            ui.NewSignal(false),
 		settingsTab:     ui.NewSignal(settingsThemeTab),
+		updateVer:       ui.NewSignal(""),
+		updateNotes:     ui.NewSignal(""),
+		updateNote:      ui.NewSignal(""),
+		updateBusy:      ui.NewSignal(false),
 		fBase:           ui.NewSignal(cfg.BaseURL),
 		fKey:            ui.NewSignal(cfg.APIKey),
 		fModel:          ui.NewSignal(cfg.Model),

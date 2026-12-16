@@ -76,7 +76,8 @@
 - **Headless**：`yy -p "..."`、`yy -p -`（stdin）、`--json`（NDJSON 每行一个事件）、`yy -c -p "..."` 续最近会话。
 
 安全边界（shell 无沙箱、审批不是隔离边界、密钥与 transcript 权限）见 [`docs/security.md`](docs/security.md)；
-剩余工作与交接信息见 [`docs/handover.md`](docs/handover.md)；后续开发路线见 [`docs/roadmap.md`](docs/roadmap.md)。
+剩余工作与交接信息见 [`docs/handover.md`](docs/handover.md)；后续开发路线见 [`docs/roadmap.md`](docs/roadmap.md)；
+发布与自动更新流程见 [`docs/release.md`](docs/release.md)。
 
 ## 构建与运行
 
@@ -106,7 +107,8 @@ build.cmd                # 正式构建：无控制台、可拖动的 yy.exe
 ```
 
 CI（`.github/workflows/ci.yml`）在 windows-latest 上跑 `gofmt`、`go vet`、`go test ./...`、
-clang `-race`（`./internal/...`）与 `build.cmd`，并在 ubuntu 上做 `GOOS=linux go build ./...` 交叉编译检查。
+gcc（MinGW）`-race`（`./internal/...`）与 `build.cmd`，并在 ubuntu 上做 `GOOS=linux go build ./...` 交叉编译检查；
+打 `v*` 标签时 `release.yml` 走签名发布（见下）。
 
 `build.cmd` 里的构建命令就是加上 `-H=windowsgui`：
 
@@ -130,27 +132,35 @@ GUI 构建下 stdout 默认不可见；headless 模式会在需要时附着父�
 
 ### mygo build 发布
 
-仓库根目录有 `mygo.json`（`name`/`slug`/`identifier`/`version`/`main: "./cmd/yy"`/`out: "dist"`/`icon`），
-`go.mod` 用 `tool github.com/egoist/mygo/cmd/mygo` 固定了 mygo CLI，构建走 `go tool mygo build`
-（不依赖 PATH 里的 `mygo`）：
+仓库根目录有 `mygo.json`（`name`/`slug`/`identifier`/`version`/`main: "./cmd/yy"`/`out: "dist"`/`icon`，
+以及 `updates` 段的签名公钥与 GitHub 仓库），`go.mod` 用 `tool github.com/egoist/mygo/cmd/mygo`
+固定了 mygo CLI，构建走 `go tool mygo build`（不依赖 PATH 里的 `mygo`）：
 
 ```bash
-go tool mygo build -skip-installer                 # 输出 dist\windows-amd64\yy.exe
-go tool mygo build -skip-installer -version v0.1.0 # 指定版本（写进 exe 资源与安装包名）
+go tool mygo build                       # 输出 dist\windows-amd64\：yy.exe、安装包、更新归档与清单
+go tool mygo build -version 0.1.0        # 指定版本（默认取 mygo.json 的 version）
+MYGO_UPDATER_PRIVATE_KEY="$(cat path/to/mygo-update.key)" go tool mygo build   # 签名更新文件
 ```
 
-`mygo build` 本身会在输出目录同时放 `yy.exe` 和插件清单要求的 `ghostty-vt.dll`（并支持 NSIS 安装包/zip），
-并不是严格单文件；因为 yy 已经把 DLL 嵌进 exe，发布脚本只取 `yy.exe` 打包。首次 `mygo build`
-若本机缓存里没有该 DLL，会联网下载到 `%LOCALAPPDATA%\mygo\natives\<sha256>\ghostty-vt.dll` 并校验 SHA-256。
-`mygo build` 自动加 `-H=windowsgui`，并复用 `cmd/yy/rsrc_windows_amd64.syso`（图标资源）；
-yy 自己的版本号通过 `MYGO_LDFLAGS="-X yy/internal/app.Version=<version>"` 注入。
+`mygo build` 本身会在输出目录同时放 `yy.exe`、插件清单要求的 `ghostty-vt.dll`、NSIS 安装包
+（`yy-setup-<version>-amd64.exe`）以及（有签名私钥时的）`yy-<version>-windows-amd64.tar.gz`、
+`update-windows-amd64.json` 与 `install.ps1`；因为 yy 已经把 DLL 嵌进 exe，分发时 `yy.exe`
+或安装包单独拷走即可。首次 `mygo build` 若本机缓存里没有该 DLL 或 NSIS，会联网下载到
+`%LOCALAPPDATA%\mygo\` 并校验 SHA-256。`mygo build` 自动加 `-H=windowsgui`，并复用
+`cmd/yy/rsrc_windows_amd64.syso`（图标资源）；版本号同时写入 exe 资源与 `mygo.App.Version()`，
+`yy --version` 在未注入 `internal/app.Version` 时会回落到它。
+
+自动更新用 `mygo.Updater`：私钥只用于构建签名，公钥在 `mygo.json` 里编译进 exe；应用启动后
+静默检查 GitHub 最新发布，发现新版本可在“设置 › 更新”或托盘“检查更新…”里安装并重启，安装前校验
+Ed25519 签名与 SHA-256，新版本启动失败会自动回滚并提示。本地构建（`go build`）不支持自更新。
+完整流程（密钥、secret、打标签、草稿发布）见 [`docs/release.md`](docs/release.md)。
 
 一键发布（默认先跑全量测试 → `go tool mygo build` → 打包到 `dist/`）：
 
 ```bash
-release.cmd                   # 版本取 git describe（无 tag 时为提交号，如 5b8ffbe）
-release.cmd v0.1.0            # 指定版本号，注入 yy --version 与 /doctor
-release.cmd v0.1.0 -notest    # 跳过测试，只构建与打包
+release.cmd                   # 版本取 mygo.json；自动使用 %APPDATA%\mygo\update-keys 下的私钥签名
+release.cmd 0.2.0             # 指定版本号，注入 yy --version 与 /doctor
+release.cmd 0.2.0 -notest     # 跳过测试，只构建与打包
 ```
 
 产物在 `dist/`（不纳入版本控制）：
@@ -159,8 +169,13 @@ release.cmd v0.1.0 -notest    # 跳过测试，只构建与打包
 dist/
   yy-<version>-windows-amd64/
     yy.exe                       # 单文件即可运行（终端库已内嵌）
+    yy-setup-<version>-amd64.exe # NSIS 安装包
+    yy-<version>-windows-amd64.tar.gz  # 更新归档（有私钥时）
+    update-windows-amd64.json    # 更新清单（有私钥时）
+    install.ps1
+    SHA256SUMS
     README.md
-    docs/security.md, docs/port-design.md, docs/handover.md
+    docs/
   yy-<version>-windows-amd64.zip
   mygo-build/windows-amd64/      # mygo build 原始输出（含 ghostty-vt.dll，不打包）
 ```
@@ -450,6 +465,7 @@ yy/
     llm.go        摘要器与 LLM 分类器
     theme.go / icons.go / buttons.go / panel.go / browser.go / explorer.go / doceditor.go / tray.go / logo.go / dib.go
     terminal.go   右侧面板 Terminal：多标签、跟随会话目录、关闭与清理
+    update.go     自动更新：检查、下载安装进度、重启与回滚提示，设置 › 更新 页
     native_windows.go  把内嵌的 ghostty-vt.dll 释放到用户缓存并设置 MYGO_GHOSTTY_VT
     native_other.go    其他平台的空实现
     native/windows_amd64/ghostty-vt.dll  内嵌的终端库（libghostty-vt，SHA-256 见 native_windows.go）
@@ -457,12 +473,13 @@ yy/
   internal/       approval / compact / hooks / mcp / models / policy / prompt / sandbox /
                   session / skills（含 yy skill 安装器）/ snapshot（每轮目录快照）/ tools / transcript /
                   applog / yyhome
-  docs/           port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接与剩余工作）、roadmap.md（后续开发路线）
+  docs/           port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接与剩余工作）、roadmap.md（后续开发路线）、release.md（发布与自动更新）
   .ai-memory/     工作记忆：project_memory.md（项目记忆）、handoff.md（交接检查点）
   screenshots/    深色、浅色、进行中的界面图（`yy-dark-context.png` 是上下文看板）
-  mygo.json       mygo build 的项目配置（名称、标识、版本、入口 ./cmd/yy、图标）
+  mygo.json       mygo build 的项目配置（名称、标识、版本、入口 ./cmd/yy、图标、updates 更新源）
+  CHANGELOG.md    各版本发布说明（`## <version>` 小节进入更新清单）
   build.cmd       Windows GUI 快速构建脚本（输出根目录 yy.exe）
-  release.cmd     一键发布：测试 → go tool mygo build → 打包单 exe 到 dist/（版本号可注入）
+  release.cmd     一键发布：测试 → go tool mygo build（安装包+签名更新）→ 打包到 dist/（版本号可注入）
   dist/           发布产物目录（构建生成，不纳入版本控制）
 ```
 

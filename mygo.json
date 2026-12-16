@@ -5,5 +5,10 @@
   "version": "0.1.0",
   "main": "./cmd/yy",
   "out": "dist",
-  "icon": "internal/app/resources/icon.png"
+  "icon": "internal/app/resources/icon.png",
+  "updates": {
+    "publicKey": "NXIJSuzttsbNARCa1cilxugmkWUOFA0r3y2O8C9LX5c=",
+    "github": "hg-hyy/y-y",
+    "tagPrefix": "v"
+  }
 }

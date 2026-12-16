@@ -17,12 +17,11 @@
 
 **已具备**
 - 18 个默认工具（schema 预算 7044）、四模式审批与 91 条红线、沙箱、每轮目录快照与 `/undo`、会话持久化与 journal/repair、自动压缩与上下文看板、MCP 客户端与 Skills 安装器。
-- 依赖锁定与 CI：`go.mod` 锁定 `mygo@v1.0.0-beta.13.0.20261215151100-922687f5b0d8` 与 `agent-framework-go@v0.4.1-0.20261215144827-6bb694456d3c`（无本地 `replace`）；`.github/workflows/ci.yml` 在 windows-latest 跑 gofmt/vet/test/clang `-race`/`build.cmd`，ubuntu 跑 linux 交叉编译；`framework-check.yml` 手动跑框架升级兼容检查。
-- mygo 集成：`mygo.json` + `release.cmd`（`go tool mygo build -skip-installer`）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量）、中文/英文界面翻译、审批记录。
-- 测试：73 个测试文件、342 个顶层测试函数，`go vet ./...`、`go test ./... -count=1` 与 `-race`（clang，16 个内部包）全绿。
+- 依赖锁定与 CI：`go.mod` 锁定 `mygo@v1.0.0-beta.13.0.20261215151100-922687f5b0d8` 与 `agent-framework-go@v0.4.1-0.20261215144827-6bb694456d3c`（无本地 `replace`）；`.github/workflows/ci.yml` 在 windows-latest 跑 gofmt/vet/test/gcc `-race`/`build.cmd`，ubuntu 跑 linux 交叉编译；`framework-check.yml` 手动跑框架升级兼容检查；`release.yml` 推送 `v*` 标签签名发布。
+- mygo 集成：`mygo.json`（含 `updates` 更新源）+ `release.cmd`（`go tool mygo build`：安装包、签名更新归档与清单）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量/更新）、自动更新（设置页检查/安装/进度/回滚提示）、中文/英文界面翻译、审批记录。
+- 测试：74 个测试文件、347 个顶层测试函数，`go vet ./...`、`go test ./... -count=1` 与 `-race`（gcc，16 个内部包）全绿。
 
 **缺口（按影响排序）**
-- **无自动更新**：`mygo.json` 无 `updates`，未接 `mygo.Updater`。
 - **桌面状态不持久**：未用 `WindowOptions.StateKey`/`SetWindowStateStore`，`panelW`/侧栏宽度不记忆。
 - **无系统通知、无全局快捷键**：后台完成/等待审批/`ask_user` 时只能盯窗口；快捷键目前只在窗口聚焦时生效。
 - **无 Diff 视图**：`edit_file`/`write_file` 改动只能看文本，未用 `ui/editor.DiffView`。
@@ -43,10 +42,15 @@
 - `go.mod` 去掉两个本地 `replace`，改为锁定伪版本（`mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8`、`agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c`），`go.sum` 同步；`go build ./...`、`go vet ./...`、`go test ./... -count=1`（16 个内部包 + app）与 `build.cmd` 均通过。
 - 验收：CI 配置就绪、仓库无本机绝对路径；首次远端运行见 GitHub Actions（推送后触发）。
 
-**2. 发布与自动更新**
-- `mygo.json` 补 `updates` 配置与签名公钥（`mygo keygen`），接入 `mygo.Updater`：检查、下载/安装进度、`ConfirmStart`、失败 `RolledBack` 回滚提示。
-- `release.cmd` 产出带版本的安装包与更新清单，版本号与 `yy --version` 一致。
-- 验收：vN → vN+1 自更新成功，Ed25519 签名与 SHA-256 校验失败时拒绝并保留旧版本，中断可回滚。
+**2. 发布与自动更新** —— ✅ 已完成（2026-12-16）
+- `mygo.json` 补 `updates`（`publicKey` 来自 `mygo keygen`、`github: hg-hyy/y-y`、`tagPrefix: v`），新增 `CHANGELOG.md`（`## 0.1.0` 成为发布说明）。
+- 接入 `mygo.Updater`：启动约 4 秒后静默检查；设置新增“更新”页（当前版本、检查更新、发布说明、安装并重启、状态/进度）；托盘菜单加“检查更新…”；安装进度、失败保留旧版本并可重试、`RolledBack` 回滚提示（`internal/app/update.go`，测试 `update_test.go`）。
+- `version.go` 在未注入 `internal/app.Version` 时回落到 `mygo.App.Version()`，使 `yy --version` 与更新器比较的版本一致。
+- `release.cmd`：版本默认取 `mygo.json`；自动读取 `%APPDATA%\mygo\update-keys\mygo-update.key` 或 `MYGO_UPDATER_PRIVATE_KEY` 签名；产出 `yy.exe`、NSIS 安装包、更新归档、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`。
+- 新增 `.github/workflows/release.yml`：推送 `v*` 标签 → 校验标签与 `mygo.json` 版本一致 → 创建草稿 release → windows-latest 上 `go vet`/`go test` 后 `go tool mygo build -platform "windows/amd64" -upload` → 发布草稿；仓库 secret `MYGO_UPDATER_PRIVATE_KEY` 已设置（私钥存于本机 `%APPDATA%\mygo\update-keys\`，勿入库）。
+- 流程文档：`docs/release.md`；README「mygo build 发布」节同步。
+- 本地验证：`go tool mygo build`（带密钥）产出安装包+签名清单，`yy.exe --version` → `yy 0.1.0`；`release.cmd 0.1.0 -notest` 全流程通过；`gofmt`/`go vet`/`go test ./... -count=1` 全绿。
+- 待办（需对外发布动作）：打 `v0.1.0` 标签实际走一遍 `release.yml`，再发一个更高版本验证 vN→vN+1 自更新与回滚。
 
 **3. 窗口与面板状态记忆**
 - `WindowOptions.StateKey` + `SetWindowStateStore` 记住窗口位置与尺寸；`panelW`、侧栏宽度、右侧面板当前标签写入 `config.json`。
@@ -135,7 +139,14 @@
 - **2026-12-16 · P0-1 CI + 依赖锁定：已完成**
   - 仓库推送到 `https://github.com/hg-hyy/y-y`（远端 `github`，分支 `main`）。
   - `go.mod` 去掉两个本地 `replace`，改为锁定伪版本：`github.com/egoist/mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8`、`github.com/microsoft/agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c`（与本地源码 commit 一致）；`go.sum` 更新。
-  - 新增 `.github/workflows/ci.yml`：windows-latest 跑 `gofmt`、`go vet ./...`、`go test ./... -count=1`、clang `-race ./internal/...`、`build.cmd` + `yy.exe --version`；ubuntu-latest 跑 `GOOS=linux GOARCH=amd64 go build ./...`。
+  - 新增 `.github/workflows/ci.yml`：windows-latest 跑 `gofmt`、`go vet ./...`、`go test ./... -count=1`、MinGW gcc `-race ./internal/...`、`build.cmd` + `yy.exe --version`；ubuntu-latest 跑 `GOOS=linux GOARCH=amd64 go build ./...`。
   - 新增 `.github/workflows/framework-check.yml`（手动触发，输入两个 ref）：升级模块后跑 `go vet`/`go test`，作为框架升级兼容检查。
-  - 本地验证：`go build ./...`、`go vet ./...`、`go test ./... -count=1`（16 个内部包 + app 全绿）、`build.cmd` 与 `go tool mygo --help` 通过（`GOPROXY=off`，全部来自锁定模块缓存）。
-  - 下一步：P0-2 自动更新 → P0-3 窗口/面板状态记忆 → P0-4 通知 + 全局快捷键。
+  - 新增 `.gitattributes` 统一 LF（Windows runner 上 `gofmt -l` 才不误报）；`-race` 改用 runner 自带 MinGW gcc（LLVM 20 的 lld-link 与 Go 的 `-T` 调试脚本不兼容）。
+  - 修复 `TestTerminalFollowsProject` 的 `t.TempDir` 清理竞态（shell 退出后 conhost 仍短暂占用工作目录，改为退出后重试清理的 `tempProjectDir`）。
+  - 本地验证：`go build ./...`、`go vet ./...`、`go test ./... -count=1`（16 个内部包 + app 全绿）、`build.cmd` 与 `go tool mygo --help` 通过（`GOPROXY=off`，全部来自锁定模块缓存）；远端 CI 全绿（含 gcc `-race`）。
+
+- **2026-12-16 · P0-2 发布与自动更新：已完成**
+  - `mygo.json` 加 `updates`（`publicKey`/`github: hg-hyy/y-y`/`tagPrefix: v`），新增 `CHANGELOG.md`。
+  - `internal/app/update.go` + `update_test.go`：检查更新（启动静默检查、设置页与托盘手动检查）、下载进度、安装并重启、失败保留旧版本、`RolledBack` 回滚提示；设置新增“更新”页，托盘加“检查更新…”。
+  - `release.cmd` 产出安装包+签名更新文件；`.github/workflows/release.yml` 推送 `v*` 标签自动构建、签名、上传并发布；`docs/release.md` 记录流程；仓库 secret `MYGO_UPDATER_PRIVATE_KEY` 已设置。
+  - 下一步：P0-3 窗口/面板状态记忆 → P0-4 通知 + 全局快捷键；实际打 tag 发布验证自更新。

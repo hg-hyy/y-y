@@ -1,6 +1,15 @@
 @echo off
-rem One-click release: run tests, build with `go tool mygo build`, package yy.exe under dist\.
+rem One-click release: run tests, build with `go tool mygo build` (installer,
+rem signed update archive and update manifest), package them under dist\.
 rem Usage: release.cmd [version] [-notest]
+rem
+rem The version defaults to mygo.json's, which is what the updater compares
+rem against and what a tag v<version> in GitHub Actions releases.
+rem
+rem Updates are signed with the key in MYGO_UPDATER_PRIVATE_KEY, or with
+rem %APPDATA%\mygo\update-keys\mygo-update.key when that variable is not set
+rem (mygo keygen writes it there). Without a key the build still makes the
+rem installer, but no signed update files.
 rem
 rem The terminal library (ghostty-vt.dll) is embedded in yy.exe, so the
 rem packaged release is a single executable. mygo build still copies the
@@ -25,11 +34,24 @@ for %%A in (%*) do (
 )
 
 if not defined VERSION (
+  for /f "delims=" %%v in ('powershell -NoProfile -Command "(Get-Content -Raw mygo.json ^| ConvertFrom-Json).version" 2^>nul') do set "VERSION=%%v"
+)
+if not defined VERSION (
   for /f "delims=" %%v in ('git describe --tags --always --dirty 2^>nul') do set "VERSION=%%v"
 )
 if not defined VERSION set "VERSION=dev"
+if "%VERSION:~0,1%"=="v" set "VERSION=%VERSION:~1%"
 
 echo ==^> version: %VERSION%
+
+if not defined MYGO_UPDATER_PRIVATE_KEY (
+  if exist "%APPDATA%\mygo\update-keys\mygo-update.key" (
+    set /p MYGO_UPDATER_PRIVATE_KEY=<"%APPDATA%\mygo\update-keys\mygo-update.key"
+    echo ==^> signing updates with %APPDATA%\mygo\update-keys\mygo-update.key
+  ) else (
+    echo ==^> no update key: the build makes no signed update files
+  )
+)
 
 if not defined NOTEST (
   echo ==^> go test ./...
@@ -46,7 +68,7 @@ set "BUILD=dist\mygo-build"
 
 echo ==^> go tool mygo build (windows-amd64)
 set "MYGO_LDFLAGS=-X yy/internal/app.Version=%VERSION%"
-"%GO%" tool mygo build -skip-installer -version "%VERSION%" -o "%BUILD%"
+"%GO%" tool mygo build -version "%VERSION%" -o "%BUILD%"
 if errorlevel 1 (
   echo release failed: mygo build failed
   exit /b 1
@@ -68,6 +90,12 @@ if errorlevel 1 (
   echo release failed: cannot copy yy.exe
   exit /b 1
 )
+rem The installer, the signed update archive's manifest and the install
+rem script go with yy.exe when mygo build made them.
+for %%F in ("%BUILD%\windows-amd64\yy-setup-*.exe" "%BUILD%\windows-amd64\update-windows-amd64.json" "%BUILD%\windows-amd64\install.ps1" "%BUILD%\windows-amd64\yy-*-windows-amd64.tar.gz") do (
+  if exist "%%~F" copy /y "%%~F" "%OUT%\" >nul
+)
+if exist "%BUILD%\SHA256SUMS" copy /y "%BUILD%\SHA256SUMS" "%OUT%\" >nul
 copy /y README.md "%OUT%\" >nul
 if exist docs xcopy /e /i /y docs "%OUT%\docs" >nul
 
@@ -82,5 +110,5 @@ if errorlevel 1 (
   echo warning: zip step failed; release folder is at %OUT%
   exit /b 1
 )
-echo ==^> done: %OUT%\yy.exe and dist\%NAME%.zip
+echo ==^> done: %OUT% and dist\%NAME%.zip
 endlocal

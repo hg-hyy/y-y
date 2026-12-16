@@ -109,6 +109,11 @@ func Main(args []string) int {
 		// Closing the window leaves yy in the notification area, where the
 		// icon brings it back.
 		a.setUpTray()
+		// An update that failed to start was put back before the window
+		// opened: say so once, and then look for the next one in the
+		// background.
+		a.reportRolledBack()
+		a.autoCheckUpdates()
 		a.win.OnClose(func(e *mygo.CloseEvent) {
 			if !staysInTray(a.tray != nil, a.quitting) {
 				a.closeTerminalsOnly()
