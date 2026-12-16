@@ -39,8 +39,10 @@ type config struct {
 	// kept by mygo in window-state.json.
 	Window windowConfig `json:"window"`
 	// Approval is when yy asks before it runs a tool: "auto", "network" or
-	// "always". "unsafe" is a session-only switch and is never saved; a config
-	// that names it starts in "auto".
+	// "always". The default is "network": writes inside the workspace run
+	// without asking, while network calls and external tools ask first.
+	// "unsafe" is a session-only switch and is never saved; a config that
+	// names it (or anything unknown) starts in the default mode.
 	Approval string `json:"approval"`
 	// Sandbox is the file sandbox of the workspace: "off", "workspace_write"
 	// or "danger_full_access". Unsafe mode always turns it off.
@@ -302,7 +304,7 @@ func defaultConfig() config {
 		APIKey:   os.Getenv("OPENAI_API_KEY"),
 		Model:    cmp.Or(os.Getenv("OPENAI_MODEL"), "gpt-4.1-mini"),
 		Theme:    "system",
-		Approval: "auto",
+		Approval: approval.Default.String(),
 		Sandbox:  "workspace_write",
 	}
 }
@@ -434,11 +436,7 @@ func loadConfig() config {
 	}
 	cfg.Window = stored.Window
 	if stored.Approval != "" {
-		m := approval.ParseMode(stored.Approval)
-		if m == approval.Unsafe {
-			m = approval.Auto
-		}
-		cfg.Approval = m.String()
+		cfg.Approval = approval.ParseStored(stored.Approval).String()
 	}
 	if stored.Sandbox != "" {
 		cfg.Sandbox = sandbox.ParseMode(stored.Sandbox).String()

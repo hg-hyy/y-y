@@ -258,8 +258,9 @@ type app struct {
 func newApp(cfg config) *app {
 	baseMode := approval.ParseMode(cfg.Approval)
 	if baseMode == approval.Unsafe {
-		// Unsafe is a session switch only: a config naming it starts in Auto.
-		baseMode = approval.Auto
+		// Unsafe is a session switch only: a config naming it starts in the
+		// default mode.
+		baseMode = approval.Default
 	}
 	// The window opens where it was left: the widths of the chat list and
 	// the panel, which tool the panel showed, and whether each was open.

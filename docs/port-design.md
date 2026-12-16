@@ -222,8 +222,8 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
 
 | 模式 | 非危险调用 | 危险调用 | 红线 | 沙箱 | 提示词/上下文 |
 |---|---|---|---|---|---|
-| `auto`（默认） | 放行 | 弹窗 | 硬拒 | `workspace_write` | 默认最小面 |
-| `network` | 放行 | 触及网络弹窗 | 硬拒 | `workspace_write` | 默认最小面 |
+| `network`（默认） | 放行 | 触及网络弹窗 | 硬拒 | `workspace_write` | 默认最小面 |
+| `auto` | 放行 | 弹窗 | 硬拒 | `workspace_write` | 默认最小面 |
 | `always` | 弹窗 | 弹窗 | 硬拒 | `workspace_write` | 默认最小面 |
 | `unsafe` | 放行 | 放行 | 硬拒 | 旁路 | ≤500 字符，不挂 context provider |
 
@@ -441,7 +441,7 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
 2. 源码无 TestStudio 专属标识（工具名、SOS、WeCom、知识库、浏览器、QA 门禁等）；
 3. 提示词预算锁定：默认 ≤1600 字符、unsafe ≤500 字符；工具描述总量锁定；
 4. 红线表 ≥50 条在四模式下全部拒绝且零执行；审批模式矩阵、拒绝理由、取消/过期措辞测试通过；
-5. 默认配置零配置可用：`workspace_write`、`auto`、压缩关（阈值默认 87%）、todo/plan/memory 关、MCP/skills 为空；
+5. 默认配置零配置可用：`workspace_write`、`network`（默认审批模式；`auto`/`always` 可选）、压缩关（阈值默认 87%）、todo/plan/memory 关、MCP/skills 为空；
 6. 真机演示通过：
    - `unsafe` 下执行"清空回收站"类命令（非红线放行；提示词 ≤500 字符）；
    - 红线命令（如 `rm -rf /` 变体）在任意模式下被拒且工具未执行；

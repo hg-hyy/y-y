@@ -699,7 +699,7 @@ func (a *app) saveSettings() {
 	a.cfg.Shortcuts.Voice = voiceKeyOptions[clampChoice(a.fVoiceKey.Peek(), len(voiceKeyOptions))].key
 	mode := approval.ParseMode(a.fApproval.Peek())
 	if mode == approval.Unsafe {
-		mode = approval.Auto
+		mode = approval.Default
 	}
 	a.cfg.Approval = mode.String()
 	a.baseMode = mode

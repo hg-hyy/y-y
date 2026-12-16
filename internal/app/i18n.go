@@ -99,7 +99,7 @@ func modeHint(m approval.Mode) string {
 func approvalName(v string) string {
 	m := approval.ParseMode(v)
 	if m == approval.Unsafe {
-		m = approval.Auto
+		m = approval.Default
 	}
 	return modeTitle(m)
 }

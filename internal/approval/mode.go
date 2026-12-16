@@ -22,6 +22,11 @@ const (
 // Modes lists every mode, in the order the approval menu shows them.
 var Modes = []Mode{Auto, Network, Always, Unsafe}
 
+// Default is the approval mode a fresh profile starts in: writes inside the
+// workspace still run without asking, while calls that reach the network and
+// external tools ask first.
+const Default = Network
+
 // ParseMode reads a mode name. Anything unknown is Auto.
 func ParseMode(name string) Mode {
 	switch strings.ToLower(strings.TrimSpace(name)) {
@@ -33,6 +38,21 @@ func ParseMode(name string) Mode {
 		return Unsafe
 	}
 	return Auto
+}
+
+// ParseStored reads an approval mode saved in config.json. Only the three
+// saved modes are accepted: unsafe is a session switch and is never saved,
+// and a config naming it, or naming anything unknown, starts in Default.
+func ParseStored(name string) Mode {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "auto":
+		return Auto
+	case "network":
+		return Network
+	case "always":
+		return Always
+	}
+	return Default
 }
 
 // String is the config's name of a mode.

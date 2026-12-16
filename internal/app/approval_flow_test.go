@@ -498,7 +498,8 @@ func TestUnsafeRebuildsAgentKeepsSession(t *testing.T) {
 	}
 }
 
-// TestUnsafeConfigIsNotKept checks that a config naming unsafe starts in auto.
+// TestUnsafeConfigIsNotKept checks that a config naming unsafe starts in the
+// default mode, network.
 func TestUnsafeConfigIsNotKept(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
 	cfgPath, err := configPath()
@@ -511,11 +512,75 @@ func TestUnsafeConfigIsNotKept(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte(`{"approval":"unsafe"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := loadConfig().Approval; got != "auto" {
-		t.Fatalf("loaded approval %q, want auto", got)
+	if got := loadConfig().Approval; got != "network" {
+		t.Fatalf("loaded approval %q, want network", got)
 	}
 	a := newApp(loadConfig())
-	if a.mode() != approval.Auto {
-		t.Fatalf("mode = %v, want auto", a.mode())
+	if a.mode() != approval.Network {
+		t.Fatalf("mode = %v, want network", a.mode())
+	}
+}
+
+// TestDefaultApprovalIsNetwork checks that a fresh profile starts in network
+// mode: workspace writes run without asking, while network calls and external
+// tools ask first.
+func TestDefaultApprovalIsNetwork(t *testing.T) {
+	isolateProfile(t)
+	a := newApp(loadConfig())
+	if a.mode() != approval.Network {
+		t.Fatalf("default mode = %v, want network", a.mode())
+	}
+	for _, tc := range []struct {
+		tool string
+		args string
+		want approval.Verdict
+	}{
+		{"write_file", `{"path":"a.txt","content":"hi"}`, approval.Allow},
+		{"bash", `{"command":"ls -la"}`, approval.Allow},
+		{"fetch_url", `{"url":"https://example.com"}`, approval.Ask},
+		{"bash", `{"command":"curl https://example.com"}`, approval.Ask},
+		{"ssh", `{"host":"example.com","command":"ls"}`, approval.Ask},
+		{"bash", `{"command":"git push --force"}`, approval.Ask},
+		{"bash", `{"command":"rm -rf /"}`, approval.Deny},
+	} {
+		if d := a.mode().Decide(tc.tool, tc.args); d.Verdict != tc.want {
+			t.Errorf("default mode Decide(%s, %s) = %v, want %v", tc.tool, tc.args, d.Verdict, tc.want)
+		}
+	}
+}
+
+// TestStoredApprovalModes checks that a saved mode is kept as written, while
+// unknown names fall back to the default mode.
+func TestStoredApprovalModes(t *testing.T) {
+	for _, tc := range []struct {
+		stored string
+		want   approval.Mode
+	}{
+		{"auto", approval.Auto},
+		{"network", approval.Network},
+		{"always", approval.Always},
+		{"unsafe", approval.Network},
+		{"bogus", approval.Network},
+	} {
+		t.Run(tc.stored, func(t *testing.T) {
+			t.Setenv("APPDATA", t.TempDir())
+			cfgPath, err := configPath()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(cfgPath, []byte(`{"approval":"`+tc.stored+`"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg := loadConfig()
+			if cfg.Approval != tc.want.String() {
+				t.Fatalf("loaded approval %q, want %q", cfg.Approval, tc.want)
+			}
+			if got := newApp(cfg).mode(); got != tc.want {
+				t.Fatalf("mode = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

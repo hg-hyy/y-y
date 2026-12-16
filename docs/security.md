@@ -7,6 +7,9 @@
 
 - **shell 没有沙箱**：`bash` 命令由本机 shell 以当前用户权限直接执行，能做的事和你在终端里手敲一样。
 - **审批是防误操作，不是隔离边界**：审批弹窗和红线表用来拦住手滑和常见危险命令，不构成安全沙箱，也不能替代系统权限或虚拟机隔离。
+- **默认审批模式是 `network`**：工作区内的写文件与普通命令自动放行（受沙箱、每轮快照与 `/undo` 兜底），
+  联网调用（`fetch_url`、`web_search`、`ssh`、`browser_*`、含网络模式的 `bash`）与外部工具先弹窗询问；
+  可切到 `auto`（更少询问）或 `always`（每次询问）。
 - **文件沙箱只管文件工具**：`workspace_write` 限制 `read_file` / `write_file` / `edit_file` 的路径，不管 `bash`。
 - **未信任目录不加载 AGENTS.md 与项目 skills**：项目里的 `.yy/commands`、`.agents/skills`、`.yy/skills`、`AGENTS.md` 只在信任后读取。
 - **密钥文件权限 0600**：API key 单独存在用户配置目录的 `auth.json`（0600，明文），不写进 `config.json`；会话 transcript 也是明文。
@@ -47,10 +50,13 @@
    回归表 ≥50 条）时直接返回拒绝，**不弹窗、不可被批准、工具不执行**，
    并告诉模型不要换个写法重试。
 2. **审批模式**：
+   - `network`（默认）：工作区内的写文件与普通命令自动放行；联网调用（`fetch_url`、`web_search`、`ssh`、`browser_*` 及含网络模式的命令）、危险调用与外部工具询问；
    - `auto`：只读与安全调用自动放行，危险调用与外部工具（MCP 工具、skill 脚本、`browser_eval`、`skill_install`、`mcp_add`）询问；
-   - `network`：联网调用（`fetch_url`、`web_search`、`ssh`、`browser_*` 及含网络模式的命令）也询问；
    - `always`：每个需要审批的工具都询问；
    - `unsafe`：不询问、沙箱关闭、只挂 4 个基础工具，但红线 Guard 仍然硬拒。
+
+配置里 `approval` 的默认值是 `network`；已有 `config.json` 中显式保存的 `auto`/`always` 保持原样，
+写成 `unsafe` 或未知值时按默认的 `network` 读取。
 
 审批弹窗显示工具名、参数摘要与当前模式，可以选「本会话记住此工具」（只记住工具名，红线仍硬拒）。
 每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，以及模式自动放行的调用）都写入
@@ -122,8 +128,8 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 
 | 能力 | 运行方式 | 审批/限制 |
 |---|---|---|
-| `read_file` / `write_file` / `edit_file` | 进程内读写工作区文件 | 受沙箱（`workspace_write`/`off`/`danger_full_access`）限制；写/改需审批（`auto` 下写/改视为危险） |
-| `bash` | 本机 shell，当前用户权限 | 危险命令按模式审批；红线硬拒；**无 OS 沙箱** |
+| `read_file` / `write_file` / `edit_file` | 进程内读写工作区文件 | 受沙箱（`workspace_write`/`off`/`danger_full_access`）限制；写/改走审批闸门：`always` 下询问，默认 `network` 与 `auto` 下工作区内自动放行（有沙箱、留底与 `/undo`） |
+| `bash` | 本机 shell，当前用户权限 | 危险命令与联网命令按模式审批（默认 `network` 下联网命令询问）；红线硬拒；**无 OS 沙箱** |
 | `rg` | 调用本机 ripgrep 进程按正则搜索工作区文本（`path`/`glob`/`ignore_case`/`max_results`，30 秒超时） | 只读、不弹审批；路径经文件沙箱读检查（不能搜工作区之外）；本机需已安装 ripgrep |
 | `fetch_url` | 进程内 HTTP 抓取网页/文本 | 联网工具；`network`/`always` 下询问 |
 | `web_search` | 进程内把查询 POST 到 DuckDuckGo HTML 结果页（或 `YY_SEARCH_ENDPOINT` 指定的镜像/代理）并解析标题/链接/摘要 | 联网工具；`network`/`always` 下询问；`tools.web=false` 与 `fetch_url` 一起关闭；查询内容会发给该端点 |

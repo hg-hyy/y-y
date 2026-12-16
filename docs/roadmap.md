@@ -1,7 +1,7 @@
 # yy 后续开发路线图
 
 > 初版：2026-12-16 · 第 2 版修订：2026-12-16（交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 新增附录 B.8/C）
-> 基线：HEAD `c1fc946`（P0-1..P0-4 已提交并推送；P1-5 Diff 视图已提交为 `c1fc946`，roadmap 第 2 版为 `6dc3eec`；原 P1-5 在本版编号为 P2-7）
+> 基线：HEAD `834ef7d`（P0-1..P0-4 与 P2-7 Diff 视图已完成；本次提交完成 P1-5.3 默认审批改 `network`；roadmap 第 2 版为 `6dc3eec`）
 > 依据：[`mygo-调研报告.md`](mygo-调研报告.md)（含附录 B.8/C）、[`harness-调研报告.md`](harness-调研报告.md)、[`yy-调研报告.md`](yy-调研报告.md)、[`yy-internal-app-优化方案.md`](yy-internal-app-优化方案.md) 与 `D:\github\mygo` 源码交叉验证、[`handover.md`](handover.md) §3、yy 当前实现实测
 > 相关文档：[`port-design.md`](port-design.md)（移植设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`../README.md`](../README.md)
 
@@ -22,7 +22,7 @@
 
 | 来源 | 结论 | 复核结果 | roadmap 处理 |
 |---|---|---|---|
-| yy 调研 §6 | 默认 `auto` 下 `write_file`/`edit_file`/`bash`/`fetch_url` 静默执行 | ✅ 仍存在：`config.go:305` 默认 `auto`；`approval.Decide` 的 Auto 分支只询问危险命令与 `externalTool`（写工具、`fetch_url`、`web_search`、非 eval 的 `browser_*`、普通 `ssh` 均放行） | 新增 5.3（推荐默认改 `network`，需产品确认） |
+| yy 调研 §6 | 默认 `auto` 下 `write_file`/`edit_file`/`bash`/`fetch_url` 静默执行 | ✅ 复核时仍存在（`config.go:305` 默认 `auto`；`approval.Decide` 的 Auto 分支只询问危险命令与 `externalTool`）；**已修复**：默认改为 `network`（`approval.Default`），工作区内写文件与普通命令仍自动，联网调用与外部工具询问 | 5.3 已完成（显式 `auto` 保留，`unsafe`/未知值回落 `network`） |
 | yy 调研 §6 | 沙箱只做路径字符串前缀检查，不解析 symlink/junction | ✅ 仍存在：`sandbox.Resolve` 仅 `Clean`+`Rel`；全仓 0 处 `EvalSymlinks` | 新增 5.1（解析链接后判定 + junction 逃逸测试） |
 | yy 调研 §6 | 默认工作区创建失败回落用户主目录 | ✅ 仍存在：`panel.go:118-124` 的 `defaultWorkspace` 失败返回 `homeDir()`；`workspace()` 等 6 处调用（`agent.go:479,680`、`context.go:110`、`sessions.go:132,279`、`terminal.go:149`） | 新增 5.2（fail closed，失败禁用文件工具并明示） |
 | yy 调研 §6 | hooks 从 `config.json` 读 shell 命令、不经审批 | ✅ 仍存在：`hooks.go` 读取 `cfg.Hooks`；`agent.go:539/557/759/832` 直接执行；`bash` 无路径限制可改写 `config.json` | 新增 5.4（拆 `hooks.json` + 配置写入红线 + 审计） |
@@ -46,19 +46,19 @@
 ### 0.3 数字口径（实测，2026-12-16）
 
 - 基线 `6080193`：仓库 152 个 `.go` / 36,387 行；`internal/app` 46 生产 + 42 测试（11,476 + 10,315 行）。
-- 当前（含工作区 P1-5）：仓库 162 个 `.go`（84 生产 / 78 测试）/ 38,961 行（20,937 / 18,024），375 个顶层 `func Test`；`internal/app` 51 生产文件 / 12,833 行 + 47 测试文件 / 11,532 行；`tr(` 561、`ui.NewSignal` 111、`a.post(` 39、`go func` 12；47 个测试文件仍全部 `package app`。
+- 当前（含 5.3 默认审批改动）：仓库 162 个 `.go`（84 生产 / 78 测试）/ 39,045 行（20,956 / 18,089），377 个顶层 `func Test`；`internal/app` 51 生产文件 / 12,832 行 + 47 测试文件 / 11,597 行；`tr(` 561、`ui.NewSignal` 111、`a.post(` 39、`go func` 12；47 个测试文件仍全部 `package app`。
 - 报告里的 154 文件 / 36,816 行、90 文件 / 22,223 行（yy 报告）与 50 文件 / 12,391 行、46 测试、492 `tr(`、105 Signal、74 测试文件 / 347 函数（优化方案）均为当时口径（部分含未提交改动，且两份互不一致），**本路线图统一使用上列实测值**。
 
 ## 1. 现状盘点
 
 **已具备**
-- 18 个默认工具（schema 预算 7044）、四模式审批与 91 条红线、沙箱、每轮目录快照与 `/undo`、会话持久化与 journal/repair、自动压缩与上下文看板、MCP 客户端与 Skills 安装器。
+- 18 个默认工具（schema 预算 7044）、四模式审批（默认 `network`）与 91 条红线、沙箱、每轮目录快照与 `/undo`、会话持久化与 journal/repair、自动压缩与上下文看板、MCP 客户端与 Skills 安装器。
 - 依赖锁定与 CI：`go.mod` 锁定 `mygo@v1.0.0-beta.13.0.20261215151100-922687f5b0d8` 与 `agent-framework-go@v0.4.1-0.20261215144827-6bb694456d3c`（无本地 `replace`）；`.github/workflows/ci.yml` 在 windows-latest 跑 gofmt/vet/test/gcc `-race`/`build.cmd`，ubuntu 跑 linux 交叉编译；`framework-check.yml` 手动跑框架升级兼容检查；`release.yml` 推送 `v*` 标签签名发布。
 - mygo 集成：`mygo.json`（含 `updates` 更新源）+ `release.cmd`（`go tool mygo build`：安装包、签名更新归档与清单）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal/Diff）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量/更新）、自动更新（设置页检查/安装/进度/回滚提示）、中文/英文界面翻译、审批记录、窗口与面板状态记忆（`window-state.json` + `config.json` 的 `window`）、系统通知（后台回复完成/审批/`ask_user`，点击回到窗口或对应聊天）、全局快捷键（显示/隐藏窗口、新建聊天、语音键，冲突提示）、Diff 视图（`c1fc946`）。
-- 测试：78 个测试文件、375 个顶层测试函数（含 Diff 7 个），`go vet ./...`、`go test ./... -count=1` 与 `-race`（gcc，16 个内部包）全绿；GitHub Actions run #9（`54261fb`）success。
+- 测试：78 个测试文件、377 个顶层测试函数（含 Diff 7 个、默认审批 2 个），`go vet ./...`、`go test ./... -count=1` 与 `-race`（gcc，16 个内部包）全绿；GitHub Actions run #9（`54261fb`）success。
 
 **缺口（按影响排序）**
-- **安全默认值与边界（新，最高）**：默认 `auto` 下写文件/命令/fetch 静默；沙箱不解析 symlink/junction；默认工作区创建失败回落用户主目录；hooks 从 `config.json` 读取且无审批；命令可改写 `~/.yy` 的配置与审批记录；无 append-only 审计日志（原 P1-7）。
+- **安全默认值与边界（新，最高）**：默认 `auto` 静默已由 5.3 修复（默认改 `network`）；沙箱不解析 symlink/junction；默认工作区创建失败回落用户主目录；hooks 从 `config.json` 读取且无审批；命令可改写 `~/.yy` 的配置与审批记录；无 append-only 审计日志（原 P1-7）。
 - **上下文与恢复正确性（新）**：自动压缩先于 transcript 编辑采纳；失败/停止回合覆盖同一 `turn-NNNN` 快照；中文 token 估算偏低；GUI 与 `yy -c` 无会话锁；大输出（MCP/技能脚本）不截断、bash 截断后不落盘；压缩失败/溢出无兜底。
 - **SSH 只有单条命令**：`ssh` 工具每次独立连接，无持久会话/SFTP；右侧终端仅本机。
 - **子进程隔离不足**：`bash`/`ssh`/工具子进程树在 Windows 上未用 Job Object 兜底，超时/取消可能残留；无 `~/.yy/audit.jsonl` 审计日志。
@@ -104,10 +104,10 @@
 
 ### P1 · 安全与上下文正确性（新增，先做）
 
-**5. 安全默认值与边界加固**（来自 `yy-调研报告.md` §6，2026-12-16 复核仍存在）
+**5. 安全默认值与边界加固**（来自 `yy-调研报告.md` §6，2026-12-16 复核仍存在；5.3 已完成，5.1/5.2/5.4/5.5 待做）
 - **5.1 沙箱解析链接**：`sandbox.Resolve` 在 `Clean`/`Rel` 判定前解析 symlink/junction（已存在路径 `EvalSymlinks`；新文件解析父目录再拼回文件名），解析后越界即 `Denied`；补 junction/symlink 逃逸测试（Windows 用 `mklink /J` 构造）。
 - **5.2 默认工作区 fail closed**：`defaultWorkspace` 创建 `%USERPROFILE%\.yy\workspace` 失败时不再回落 `homeDir()`；改为返回空并禁用文件工具、明确报错（含修复提示），避免沙箱根变成 `%USERPROFILE%` 让 `.ssh` 等成为“工作区内”。补测试。
-- **5.3 默认审批模式（需产品确认）**：推荐把默认 `approval` 从 `auto` 改为 `network`——工作区内写文件仍自动（有沙箱 + 留底 + `/undo` 兜底），网络外发（`fetch_url`/`web_search`/`browser_*`/`ssh`/带网络 sink 的 `bash`）与外部工具一律询问；已有 `config.json` 中显式保存的 `approval` 不迁移。备选：保持 `auto`，但对 `write_file`/`edit_file` 在 `auto`/`network` 下强制 Ask。补四模式判定测试，并在 README/CHANGELOG 说明变更。
+- **5.3 默认审批模式** —— ✅ 已完成（2026-12-16）：默认 `approval` 由 `auto` 改为 `network`（`approval.Default`）——工作区内写文件与普通命令仍自动（有沙箱 + 留底 + `/undo` 兜底），网络外发（`fetch_url`/`web_search`/`browser_*`/`ssh`/带网络 sink 的 `bash`）与外部工具一律询问；已有 `config.json` 中显式保存的 `auto`/`always` 不迁移，写成 `unsafe` 或未知值按 `network` 读取（`approval.ParseStored`）。`config.go` 的 `defaultConfig`/`loadConfig`、`view.go` 的 `newApp`、`settings.go` 的 `saveSettings`、`i18n.go` 的 `approvalName` 统一回落到 `approval.Default`；测试 `TestZeroConfigDefaults`/`TestUnsafeConfigIsNotKept` 更新，新增 `TestDefaultApprovalIsNetwork`（默认模式下写文件/普通命令放行，`fetch_url`/网络 `bash`/`ssh`/危险命令询问，红线拒绝）与 `TestStoredApprovalModes`（显式 `auto`/`network`/`always` 保留，`unsafe`/未知值回落 `network`）；README、`docs/security.md`、`CHANGELOG.md`、`docs/port-design.md` 已同步。
 - **5.4 hooks 与 `~/.yy` 配置保护**：hooks 从 `config.json` 拆到 `~/.yy/hooks.json`；命令类工具（`bash`/`ssh`）命中写入 `~/.yy/config.json`、`hooks.json`、`approvals.json` 的命令文本时按红线拒绝（覆盖 PowerShell 重定向/`Set-Content` 等常见写法）；`policy_test` 补用例。可选：启动时发现 hooks 内容哈希变化在设置页提示确认。
 - **5.5 外部执行类工具纵深防御**：复核确认 `unsafe` 与 `/tools on` 只挂 4 个基础工具（`run_skill_script`/MCP/`browser_eval` 不可用）；对非 `unsafe` 模式，`run_skill_script` 加独立超时（与 6.5 的输出上限共用），并评估“本会话记住此工具”是否对脚本类工具禁用，避免记住后绕过后续询问；红线不做脚本内容扫描（记录为已知边界）。
 - 验收：新增 junction 逃逸拒绝、home 回落禁用、默认模式判定、hooks/配置写入红线 4 组测试；`docs/security.md` 同步安全陈述；`phase8_test.go` 文档断言通过。
@@ -202,7 +202,7 @@
 | 阶段 | 条目 | 依赖 | 主要收益 |
 |---|---|---|---|
 | P0 | 1 → 2 → 3 → 4（已完成） | 1 是其余项的门禁；2 依赖 1 的发布流水线 | 可交付、可升级、可日常使用 |
-| P1 | 5、6（可并行；建议 5.1/5.2/5.3 先行） | 5.4 与 9 共享审计/配置保护；6.5 与 5.5 共享技能脚本超时/输出上限 | 默认安全与上下文不丢 |
+| P1 | 5（5.3 已完成；5.1/5.2/5.4/5.5 待做）、6（可并行；建议 5.1/5.2 先行） | 5.4 与 9 共享审计/配置保护；6.5 与 5.5 共享技能脚本超时/输出上限 | 默认安全与上下文不丢 |
 | P2 | 7（已完成）→ 8、9、10、11 | 9 依赖 5.4；7 复用右侧面板 | Agent 体验与桌面集成 |
 | P3 | 12–18（12 的小修可提前；13 可随时） | 12 的 Phase 4 依赖 17 的截图基线；14/15 依赖稳定的会话模型 | 工程质量与能力扩展 |
 | 并行 | 真机 GUI 六场景走查（handover §3.1 B）；v0.1.0 标签发布验证 | 无 | 关闭移植 DoD 与发布遗留 |
@@ -211,7 +211,7 @@
 
 - **MyGo 与 AF-Go 均处于 preview**：MyGo 为 public preview；AF-Go 也是 public preview（AF 1.0 才生产就绪，Go 版缺 DevUI/Handoff/Declarative 等，见 mygo 报告附录 C）。任何框架升级都先跑 `framework-check.yml` + 全量测试 + `-race`，必要时保留旧伪版本回退点；报告中的 API 坐标以本地树为准。
 - **调研报告的口径**：三份新报告基于 `6080193`，部分数字与实测不一致（§0.3），且 `yy-internal-app-优化方案.md` 的基线自述与数字口径矛盾；引用前按当前源码复核。
-- **默认审批变更影响体验**：5.3 改默认 `network` 会增加网络类询问；保留“本会话记住此工具”与一键切回 `auto`/`always`，变更需产品确认并在 README/CHANGELOG 说明。
+- **默认审批变更影响体验**：5.3 已确认并改为默认 `network`，会增加网络类询问；保留“本会话记住此工具”与一键切回 `auto`/`always`，已有配置显式保存的模式不迁移。
 - **架构拆分风险**：47 个 `package app` 测试、MyGo 跨包共享未验证；按 allowlist 渐进，Phase 4 以 golden 基线为前提，不一次到位。
 - **Windows 优先**：Job Object、WebView2、ConPTY、通知/全局快捷键都按 Windows 实现，跨平台项放 P4。
 - **不破坏既有约定**：默认工具顺序与 schema 预算（`tools_schema_test.go`）、安全陈述（`phase8_test.go` 锁定 `README.md`/`docs/security.md`）、界面文案（`TestLanguageTranslatesUI` 等）在改动时同步更新测试与文档。
@@ -221,6 +221,7 @@
 
 - 初版：新增本文件；`docs/handover.md` 增加路线图链接与“后续路线”指向；`.ai-memory/project_memory.md`、`.ai-memory/handoff.md` 与 `.workbuddy/memory/2026-12-16.md` 记录路线图要点与交叉验证结论。
 - 第 2 版（2026-12-16）：交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 新增附录 B.8/C（结论见 §0.2）；新增 P1「安全与上下文正确性」（5、6），原 P1 条目顺延为 7–11 并改归 P2，原 P2 条目顺延为 12–18 并改归 P3，原 P3 探索项改为 P4；修正 §1 现状与缺口、§3 依赖、§4 风险；实测数字统一到 §0.3。同步更新 `docs/handover.md`、`.ai-memory/project_memory.md`、`.ai-memory/handoff.md` 与 `.workbuddy/memory/2026-12-16.md`。
+- 2026-12-16（5.3）：默认审批 `auto`→`network`；新增 `approval.Default`/`ParseStored` 与 2 个测试（`TestDefaultApprovalIsNetwork`、`TestStoredApprovalModes`）；同步 README、`docs/security.md`、`CHANGELOG.md`、`docs/port-design.md`、本文件、`docs/handover.md`、`.ai-memory/project_memory.md`、`.ai-memory/handoff.md` 与 `.workbuddy/memory/2026-12-16.md`。
 
 ## 6. 进度记录
 
@@ -259,3 +260,10 @@
   - roadmap 调整：新增 P1（5 安全默认值、6 上下文与恢复正确性），顺延重排 P2/P3/P4，新增 12 架构收敛与 13 文档回填，风险补充 AF-Go preview 与口径说明。
   - P1-5 Diff 视图代码同步提交为 `c1fc946`（`diffview.go`/`diffview_test.go` 及 `panel.go`/`state.go`/`icons.go`/`view.go`/`commands.go`/`sessions.go`/`agent.go`/`conversations.go`），`TestDiff` 7 个通过；本版将其编号为 P2-7，状态改为已完成。
   - 下一步：P1-5 安全默认值与边界加固（5.3 默认审批改 `network` 需产品确认）与 6 上下文/恢复正确性；12 的小修（`done()` 收尾、`post()` 日志、`doceditor.go` 改 `ui.Watch`、删 `visibleSteps`）可提前。
+
+- **2026-12-16 · P1-5.3 默认审批模式改 `network`：已完成**
+  - `internal/approval/mode.go` 新增 `Default = Network` 与 `ParseStored`（只接受 `auto`/`network`/`always`，`unsafe` 与未知值回落 `Default`）；`internal/app/config.go` 的 `defaultConfig` 改为 `approval.Default.String()`、`loadConfig` 改用 `ParseStored`；`view.go` 的 `newApp`、`settings.go` 的 `saveSettings`、`i18n.go` 的 `approvalName` 的 `unsafe` 回落统一为 `approval.Default`。
+  - 行为：新配置默认 `network`——工作区内 `write_file`/`edit_file`/普通 `bash` 自动放行（沙箱 + 留底 + `/undo` 兜底）；`fetch_url`/`web_search`/`ssh`/`browser_*`/带网络 sink 的 `bash` 与外部工具询问；危险命令询问、红线硬拒。已有配置显式保存的 `auto`/`always` 保持不变。
+  - 测试：更新 `phase8_test.go` 的 `TestZeroConfigDefaults` 与 `approval_flow_test.go` 的 `TestUnsafeConfigIsNotKept`（`unsafe` 读回 `network`）；新增 `TestDefaultApprovalIsNetwork` 与 `TestStoredApprovalModes`。`go test ./... -count=1` 全绿（16 个内部包，`internal/app` 约 105s）。
+  - 文档：README（审批与红线、首次使用表、配置说明/示例/默认值）、`docs/security.md`（默认模式与工具表）、`CHANGELOG.md`、`docs/port-design.md`（模式表与默认配置）、本文件、`docs/handover.md`、`.ai-memory/project_memory.md`、`.ai-memory/handoff.md` 与 `.workbuddy/memory/2026-12-16.md` 同步。
+  - 下一步：P1 5.1（沙箱解析 symlink/junction）、5.2（默认工作区 fail closed）、5.4/5.5 与 6 上下文/恢复正确性。

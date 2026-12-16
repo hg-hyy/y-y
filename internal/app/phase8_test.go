@@ -20,8 +20,8 @@ func TestZeroConfigDefaults(t *testing.T) {
 	if cfg.provider() != "openai" {
 		t.Errorf("provider = %q, want openai", cfg.provider())
 	}
-	if cfg.Approval != "auto" {
-		t.Errorf("approval = %q, want auto", cfg.Approval)
+	if cfg.Approval != "network" {
+		t.Errorf("approval = %q, want network", cfg.Approval)
 	}
 	if got := cfg.sandboxMode(); got != sandbox.WorkspaceWrite {
 		t.Errorf("sandbox = %v, want workspace_write", got)
@@ -54,7 +54,7 @@ func TestZeroConfigDefaults(t *testing.T) {
 	if got, want := cfg.outputMaxChars(), tools.DefaultOutputMaxChars; got != want {
 		t.Errorf("outputMaxChars = %d, want %d", got, want)
 	}
-	// A config that names unsafe starts in auto: unsafe is session-only.
+	// A config that names unsafe starts in the default mode: unsafe is session-only.
 	path, err := configPath()
 	if err != nil {
 		t.Fatal(err)
@@ -65,8 +65,8 @@ func TestZeroConfigDefaults(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"approval":"unsafe"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := loadConfig().Approval; got != approval.Auto.String() {
-		t.Errorf("stored approval unsafe loaded as %q, want auto", got)
+	if got := loadConfig().Approval; got != approval.Default.String() {
+		t.Errorf("stored approval unsafe loaded as %q, want %q", got, approval.Default)
 	}
 }
 

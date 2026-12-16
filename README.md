@@ -52,8 +52,9 @@
   或 HTTP server（`url`/`headers`）写进 `config.json` 的 `mcp_servers`（stdio 命令同样过红线检查；重启 yy 后生效）。
   两者写的是 yy 自己的配置目录，不受文件沙箱限制，但都需要审批（`auto`/`network`/`always` 都会询问），所以可以直接把
   SKILL.md 或 MCP 配置粘贴进输入框让 agent 安装，弹窗确认后再写入。
-- **审批与红线**：四种模式 `auto` / `network` / `always` / `unsafe`；审批弹窗显示工具、参数摘要、当前模式，
-  可勾选「本会话记住此工具」；红线表（≥50 条）在所有模式下硬拒，工具不会执行。
+- **审批与红线**：四种模式 `auto` / `network`（默认）/ `always` / `unsafe`；默认 `network` 下工作区内的写文件与普通命令自动放行，
+  联网调用（`fetch_url`、`web_search`、`ssh`、`browser_*`、带网络模式的 `bash`）与外部工具先询问；`auto` 更少打扰，`always` 每次询问。
+  审批弹窗显示工具、参数摘要、当前模式，可勾选「本会话记住此工具」；红线表（≥50 条）在所有模式下硬拒，工具不会执行。
 - **unsafe 模式**：会话级开关（不落盘），只挂 4 个基础工具，不弹审批、关闭文件沙箱、提示词缩成 4 行；
   窗口标题与界面显示 `UNSAFE` 标记；红线仍然硬拒。
 - **信任目录**：首次在项目文件夹发消息时询问是否信任；未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`。
@@ -201,7 +202,7 @@ dist/
 | Base URL | 例如 `https://api.openai.com/v1`、`https://api.deepseek.com/v1`、本地 vLLM/Ollama 的 `/v1` |
 | API key | 对应服务的密钥 |
 | Model | 模型名，例如 `gpt-4.1-mini`、`deepseek-chat` |
-| Approval mode | `auto` / `network` / `always`（`unsafe` 只能通过 `/unsafe` 临时开启，不落盘） |
+| Approval mode | `auto` / `network`（默认）/ `always`（`unsafe` 只能通过 `/unsafe` 临时开启，不落盘） |
 | Sandbox | `workspace_write`（默认）/ `off` / `danger_full_access` |
 | Auto-compact | 自动压缩开关与阈值（50–95%，默认 87%）；在输入框底部的上下文看板里调整，设置面板不再重复放 |
 | MCP servers | 已配置的 server 列表与 `Mount MCP tools` 开关 |
@@ -215,8 +216,8 @@ dist/
 
 设置保存在 `%USERPROFILE%\.yy\config.json`（目录 0700、文件 0600）；API key 单独保存在同目录的 `auth.json`
 （0600，明文，仅本机使用），`config.json` 里不再写 key。旧版本 `config.json` 里的 `apiKey` 会在首次读取时
-自动迁移到 `auth.json` 并从 `config.json` 去掉。配置里的 `approval` 若写成 `unsafe` 会按 `auto` 读取；
-`sandbox` 默认 `workspace_write`。
+自动迁移到 `auth.json` 并从 `config.json` 去掉。配置里的 `approval` 若写成 `unsafe`（或未知值）会按默认的 `network` 读取；
+已有配置里显式保存的 `auto`/`always` 保持不变；`sandbox` 默认 `workspace_write`。
 
 ## 配置
 
@@ -242,7 +243,7 @@ dist/
     "toggleWindow": "ctrl+alt+space",
     "newChat": "ctrl+alt+n"
   },
-  "approval": "auto",
+  "approval": "network",
   "sandbox": "workspace_write",
   "projects": [{"name": "demo", "path": "D:\\demo", "trusted": true}],
   "tools": {"web": true},
@@ -277,7 +278,7 @@ dist/
 }
 ```
 
-- 默认零配置可用：`workspace_write`、`auto`、压缩关（开启后默认在窗口的 87% 处自动摘要）、todo/plan/memory 等扩展全关、MCP/skills 为空。
+- 默认零配置可用：`workspace_write`、`network`、压缩关（开启后默认在窗口的 87% 处自动摘要）、todo/plan/memory 等扩展全关、MCP/skills 为空。
 - `language`：界面语言，`en`（默认）或 `zh`（也认 `zh-CN` / `zh-hans` / `中文`）；非法值按 `en` 处理，可在设置面板的「语言」页改。界面文案经 `internal/app/i18n.go` 的 `tr(en, zh)` 翻译，切换时用 `ui.DynamicOn` 整体重建视图；会话默认标题、审批记录模式与发给模型的文本仍按英文存储，只在显示层翻译。
 - `window`：窗口布局记忆。`sidebarWidth`（会话栏宽度，200–420，默认 252）、`sidebarClosed`（会话栏折叠）、`panelWidth`（右侧面板宽度，320–720，默认 400）、`panelOpen`（面板是否打开）、`panelTab`（面板标签：`web` / `files` / `doc` / `term`）；越界或未知值按默认/边界处理。窗口自身的位置、尺寸、最大化/全屏记在同目录的 `window-state.json`（mygo 的 `StateKey: "main"`），落在屏幕外时回落到主屏居中。
 - `shortcuts`：`send` 是发送键（`enter` 默认，或 `ctrl+enter`；选 `ctrl+enter` 时 Enter 换行）；`voice` 是语音快捷键（`ctrl+shift+space` 默认，或 `ctrl+alt+v` / `f9`）。全局快捷键 `toggleWindow` 显示/隐藏窗口（默认 `ctrl+alt+space`）、`newChat` 新建聊天（默认 `ctrl+alt+n`），写 `none` 可关闭；三项都由 mygo 的 `GlobalShortcut` 注册，窗口失焦时也生效，退出时注销。键值按 mygo 的加速键格式（如 `ctrl+alt+y`、`f10`），被其他程序占用或与 yy 自己的另一个快捷键重复时不会静默失败，会在设置面板「快捷键」页列出冲突原因并在启动/保存时提示。
