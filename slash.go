@@ -26,6 +26,7 @@ func (a *app) slashItems() []slashItem {
 		{"/undo", "Undo the last turn's file changes"},
 		{"/rewind-files", "Undo the last turn's file changes"},
 		{"/skills", "List the skills this folder offers"},
+		{"/compact", "Summarize older history to free context"},
 		{"/unsafe", "Turn the session-only unsafe mode on or off: /unsafe [on|off]"},
 		{"/stop", "Stop the run in flight"},
 	}

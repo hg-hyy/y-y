@@ -1,0 +1,101 @@
+package hooks
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"yy/internal/tools"
+)
+
+// hookCmd picks the shell syntax for the shell this machine runs hooks in.
+func hookCmd(t *testing.T, posix, powershell string) (tools.Shell, string) {
+	t.Helper()
+	sh, err := tools.FindShell("")
+	if err != nil {
+		t.Skipf("no shell: %v", err)
+	}
+	if sh.Name == "bash" {
+		return sh, posix
+	}
+	return sh, powershell
+}
+
+func TestEmptyConfigIsNoOp(t *testing.T) {
+	r := Runner{}
+	if !r.Config.Empty() {
+		t.Fatal("zero Config is not empty")
+	}
+	out := r.Run(context.Background(), EventPreBash, t.TempDir())
+	if out.Ran {
+		t.Fatalf("empty config ran a hook: %+v", out)
+	}
+	if refusal, blocked := r.PreBash(context.Background(), t.TempDir(), "echo hi"); blocked || refusal != "" {
+		t.Fatalf("empty config blocked a command: %q", refusal)
+	}
+}
+
+func TestPreBashAllowsZeroExit(t *testing.T) {
+	sh, cmd := hookCmd(t, "exit 0", "exit 0")
+	r := Runner{Shell: sh, Config: Config{PreBash: cmd}}
+	if refusal, blocked := r.PreBash(context.Background(), t.TempDir(), "echo hi"); blocked {
+		t.Fatalf("exit 0 blocked the command: %q", refusal)
+	}
+}
+
+func TestPreBashNonZeroRefusesWithStderr(t *testing.T) {
+	sh, cmd := hookCmd(t,
+		`echo "blocked by policy" >&2; exit 1`,
+		`[Console]::Error.WriteLine("blocked by policy"); exit 1`)
+	r := Runner{Shell: sh, Config: Config{PreBash: cmd}}
+	refusal, blocked := r.PreBash(context.Background(), t.TempDir(), "echo hi")
+	if !blocked {
+		t.Fatal("non-zero pre_bash did not block the command")
+	}
+	if !strings.Contains(refusal, "blocked by policy") {
+		t.Fatalf("refusal = %q, want the hook's stderr", refusal)
+	}
+}
+
+func TestPreBashSeesTheCommandInEnv(t *testing.T) {
+	sh, cmd := hookCmd(t,
+		`if [ "$YY_BASH_COMMAND" = "safe" ]; then exit 0; fi; echo "no: $YY_BASH_COMMAND" >&2; exit 1`,
+		`if ($env:YY_BASH_COMMAND -eq "safe") { exit 0 }; [Console]::Error.WriteLine("no: $env:YY_BASH_COMMAND"); exit 1`)
+	r := Runner{Shell: sh, Config: Config{PreBash: cmd}}
+	dir := t.TempDir()
+	if refusal, blocked := r.PreBash(context.Background(), dir, "safe"); blocked {
+		t.Fatalf("safe command blocked: %q", refusal)
+	}
+	refusal, blocked := r.PreBash(context.Background(), dir, "rm -rf build")
+	if !blocked {
+		t.Fatal("unsafe command was not blocked")
+	}
+	if !strings.Contains(refusal, "rm -rf build") {
+		t.Fatalf("refusal = %q, want the command name", refusal)
+	}
+}
+
+func TestHooksRunInDirAndSeeEnv(t *testing.T) {
+	sh, cmd := hookCmd(t,
+		`printf "%s" "$YY_HOOK:$YY_MARK" > hook.txt`,
+		`Set-Content -NoNewline -Path hook.txt -Value "${env:YY_HOOK}:${env:YY_MARK}"`)
+	r := Runner{Shell: sh, Config: Config{PostTurn: cmd}}
+	dir := t.TempDir()
+	r.Fire(context.Background(), EventPostTurn, dir, "YY_MARK=hello")
+	data, err := os.ReadFile(filepath.Join(dir, "hook.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(data)); got != "post_turn:hello" {
+		t.Fatalf("hook wrote %q, want post_turn:hello", got)
+	}
+}
+
+func TestFireIgnoresFailure(t *testing.T) {
+	sh, cmd := hookCmd(t, `exit 3`, `exit 3`)
+	r := Runner{Shell: sh, Config: Config{PostBash: cmd}}
+	// Must not panic or report anything.
+	r.Fire(context.Background(), EventPostBash, t.TempDir())
+}

@@ -1,0 +1,125 @@
+package models
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// TestBuiltinCost checks the price arithmetic against a fake usage, with no
+// tolerance: the result must be the exact micro-dollar amount.
+func TestBuiltinCost(t *testing.T) {
+	table := Builtin()
+	cases := []struct {
+		name   string
+		model  string
+		input  int64
+		cached int64
+		output int64
+		// wantMicro is the expected cost in millionths of a dollar.
+		wantMicro int64
+	}{
+		{
+			// gpt-4.1-mini: input 0.40, cached 0.10, output 1.60 per 1M.
+			// 800 uncached * 0.40 + 200 cached * 0.10 + 500 out * 1.60
+			// = 320 + 20 + 800 = 1140 micro-dollars.
+			name: "gpt-4.1-mini mixed", model: "gpt-4.1-mini",
+			input: 1000, cached: 200, output: 500, wantMicro: 1140,
+		},
+		{
+			name: "gpt-4.1-mini no cache", model: "gpt-4.1-mini",
+			input: 1_000_000, cached: 0, output: 1_000_000, wantMicro: 2_000_000,
+		},
+		{
+			name: "gpt-4o cached", model: "gpt-4o",
+			input: 1_000_000, cached: 1_000_000, output: 0, wantMicro: 1_250_000,
+		},
+		{
+			// cached is clamped to input: everything is cached, nothing uncached.
+			name: "cached over input", model: "gpt-4.1",
+			input: 1000, cached: 5000, output: 0, wantMicro: 500,
+		},
+		{
+			name: "dated model name", model: "gpt-4.1-mini-2025-04-14",
+			input: 1000, cached: 200, output: 500, wantMicro: 1140,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			micro, ok := table.CostMicros(tc.model, tc.input, tc.cached, tc.output)
+			if !ok {
+				t.Fatalf("model %q has no price", tc.model)
+			}
+			if micro != tc.wantMicro {
+				t.Fatalf("cost = %d micro-dollars, want %d", micro, tc.wantMicro)
+			}
+			got, ok := table.Cost(tc.model, tc.input, tc.cached, tc.output)
+			if !ok {
+				t.Fatalf("model %q has no price", tc.model)
+			}
+			want := float64(tc.wantMicro) / 1e6
+			if math.Abs(got-want) != 0 {
+				t.Fatalf("cost = %v, want exactly %v", got, want)
+			}
+		})
+	}
+}
+
+func TestUnknownModelHasNoPrice(t *testing.T) {
+	table := Builtin()
+	if _, ok := table.Cost("m", 100, 0, 100); ok {
+		t.Fatal("unknown model got a price")
+	}
+	if w := table.ContextWindow("m"); w != 0 {
+		t.Fatalf("unknown model context window = %d, want 0", w)
+	}
+	if w := table.ContextWindow("gpt-4.1-mini"); w != 1047576 {
+		t.Fatalf("gpt-4.1-mini context window = %d", w)
+	}
+}
+
+func TestModelsJSONOverrides(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "models.json")
+	content := `{
+		"my-model": {"input": 1, "cached": 0.25, "output": 2, "context_window": 64000},
+		"gpt-4.1-mini": {"input": 0.5, "output": 3}
+	}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	table := LoadFile(path)
+	// my-model: 1M uncached at $1 + 1M out at $2 = $3 exactly.
+	got, ok := table.Cost("my-model", 1_000_000, 0, 1_000_000)
+	if !ok || got != 3.0 {
+		t.Fatalf("my-model cost = %v (ok=%v), want 3", got, ok)
+	}
+	if w := table.ContextWindow("my-model"); w != 64000 {
+		t.Fatalf("my-model context window = %d, want 64000", w)
+	}
+	// The override replaces the built-in entry: 1M in at 0.5 + 1M out at 3.
+	got, ok = table.Cost("gpt-4.1-mini", 1_000_000, 0, 1_000_000)
+	if !ok || got != 3.5 {
+		t.Fatalf("overridden gpt-4.1-mini cost = %v (ok=%v), want 3.5", got, ok)
+	}
+	// Other built-in entries stay.
+	if w := table.ContextWindow("gpt-4o"); w != 128000 {
+		t.Fatalf("gpt-4o context window = %d, want 128000", w)
+	}
+}
+
+func TestLoadFileMissingOrBadKeepsBuiltin(t *testing.T) {
+	table := LoadFile(filepath.Join(t.TempDir(), "missing.json"))
+	if got, ok := table.Cost("gpt-4.1-mini", 1000, 200, 500); !ok || got != 0.00114 {
+		t.Fatalf("missing models.json cost = %v (ok=%v), want 0.00114", got, ok)
+	}
+	bad := filepath.Join(t.TempDir(), "models.json")
+	if err := os.WriteFile(bad, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	table = LoadFile(bad)
+	if _, ok := table.Cost("gpt-4.1-mini", 1, 0, 1); !ok {
+		t.Fatal("a malformed models.json dropped the built-in table")
+	}
+}

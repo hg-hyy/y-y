@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"yy/internal/approval"
+	"yy/internal/compact"
 	"yy/internal/transcript"
 )
 
@@ -148,7 +150,7 @@ func newApp(cfg config) *app {
 	}
 	a := &app{
 		cfg:            cfg,
-		model:          model{cfg: cfg},
+		model:          model{cfg: cfg, window: modelWindow(cfg.Model)},
 		convs:          ui.NewSignalFunc[[]*conversation](nil, nil),
 		active:         ui.NewSignal(0),
 		sidebar:        ui.NewSignal(true),
@@ -479,9 +481,45 @@ func (a *app) status(t *turn) {
 				ui.Text(func() string { return workedFor(t, a.now.Get()) }).
 					Style(s.FontSize(11.5), s.TextColor(fgFaint))
 			})
+			ui.Show(func() bool { return a.meterText(t) != "" }, func() {
+				ui.Text(func() string {
+					_ = a.now.Get()
+					return a.meterText(t)
+				}).Style(s.FontSize(11), s.TextColor(fgFaint))
+			})
 			ui.For(t.steps, func(st *step) int { return st.id }, func(st *step) { a.stepRow(st) })
 		})
 	})
+}
+
+// meterText is the meter under a turn: how full the context is, the tokens
+// spent so far, and the cost when the model's price is known.
+func (a *app) meterText(t *turn) string {
+	if t == nil || t.store == nil {
+		return ""
+	}
+	m := t.store.MetaCopy()
+	if m.LastContextTokens == 0 && m.InputTokens == 0 && m.OutputTokens == 0 {
+		return ""
+	}
+	var parts []string
+	window := a.model.getWindow()
+	if window <= 0 {
+		window = compact.DefaultWindowTokens
+	}
+	if m.LastContextTokens > 0 && window > 0 {
+		share := float64(m.LastContextTokens) / float64(window) * 100
+		parts = append(parts, fmt.Sprintf("context %.0f%%", math.Round(share)))
+	}
+	parts = append(parts, fmt.Sprintf("%d tokens", m.InputTokens+m.OutputTokens))
+	if m.CostKnown {
+		if m.CostUSD < 0.01 && m.CostUSD > 0 {
+			parts = append(parts, fmt.Sprintf("$%.4f", m.CostUSD))
+		} else {
+			parts = append(parts, fmt.Sprintf("$%.2f", m.CostUSD))
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 // stepRow is one line of the trace: a mark, what was done, and how long it took.

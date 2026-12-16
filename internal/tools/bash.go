@@ -142,16 +142,24 @@ type ShellRun struct {
 	Timeout time.Duration
 	// MaxChars bounds the returned text; zero means DefaultOutputMaxChars.
 	MaxChars int
+	// Env adds "KEY=value" entries to the process's environment.
+	Env []string
 }
 
-// Run executes the command and returns the text the model sees: a status
-// line, the combined output, and stderr marked. A non-zero exit is a normal
-// result, not an error. A command that times out is stopped with its child
-// processes and reported as a timeout; the error is only for a shell that
-// could not be started.
-func (s Shell) Run(ctx context.Context, run ShellRun) (string, error) {
+// ShellResult is one finished command's separate streams and status.
+type ShellResult struct {
+	Stdout   string
+	Stderr   string
+	Code     int
+	TimedOut bool
+}
+
+// Exec runs the command and returns its streams and exit code separately. A
+// non-zero exit or a timeout is a normal result, not an error; the error is
+// only for a shell that could not be started or a cancelled context.
+func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 	if strings.TrimSpace(run.Command) == "" {
-		return "", errors.New("the command is empty")
+		return ShellResult{}, errors.New("the command is empty")
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -163,10 +171,6 @@ func (s Shell) Run(ctx context.Context, run ShellRun) (string, error) {
 	if timeout > MaxTimeout {
 		timeout = MaxTimeout
 	}
-	maxChars := run.MaxChars
-	if maxChars <= 0 {
-		maxChars = DefaultOutputMaxChars
-	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -175,6 +179,7 @@ func (s Shell) Run(ctx context.Context, run ShellRun) (string, error) {
 		cmd.Dir = run.Dir
 	}
 	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1")
+	cmd.Env = append(cmd.Env, run.Env...)
 	prepareProcess(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -182,7 +187,7 @@ func (s Shell) Run(ctx context.Context, run ShellRun) (string, error) {
 	// A child that outlives the shell and holds its pipes must not hang Wait.
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("could not start %s: %v", s.Name, err)
+		return ShellResult{}, fmt.Errorf("could not start %s: %v", s.Name, err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -199,7 +204,7 @@ func (s Shell) Run(ctx context.Context, run ShellRun) (string, error) {
 			case <-done:
 			case <-time.After(5 * time.Second):
 			}
-			return "", ctx.Err()
+			return ShellResult{}, ctx.Err()
 		}
 		timedOut = true
 		killTree(cmd)
@@ -216,32 +221,69 @@ func (s Shell) Run(ctx context.Context, run ShellRun) (string, error) {
 		if errors.As(waitErr, &exitErr) {
 			code = exitErr.ExitCode()
 		} else if !timedOut {
-			return "", fmt.Errorf("could not run %s: %v", s.Name, waitErr)
+			return ShellResult{}, fmt.Errorf("could not run %s: %v", s.Name, waitErr)
 		}
 	}
+	return ShellResult{
+		Stdout:   decodeOutput(stdout.Bytes()),
+		Stderr:   decodeOutput(stderr.Bytes()),
+		Code:     code,
+		TimedOut: timedOut,
+	}, nil
+}
 
-	outText := decodeOutput(stdout.Bytes())
-	errText := decodeOutput(stderr.Bytes())
+// Run executes the command and returns the text the model sees: a status
+// line, the combined output, and stderr marked. A non-zero exit is a normal
+// result, not an error. A command that times out is stopped with its child
+// processes and reported as a timeout; the error is only for a shell that
+// could not be started.
+func (s Shell) Run(ctx context.Context, run ShellRun) (string, error) {
+	if strings.TrimSpace(run.Command) == "" {
+		return "", errors.New("the command is empty")
+	}
+	res, err := s.Exec(ctx, run)
+	if err != nil {
+		return "", err
+	}
+	timeout := run.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	if timeout > MaxTimeout {
+		timeout = MaxTimeout
+	}
+	return FormatShellResult(res, timeout, run.MaxChars), nil
+}
+
+// FormatShellResult is the text the model sees for a finished shell call: a
+// status line, the output, stderr marked, and the middle capped at maxChars.
+func FormatShellResult(res ShellResult, timeout time.Duration, maxChars int) string {
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	if maxChars <= 0 {
+		maxChars = DefaultOutputMaxChars
+	}
 	var b strings.Builder
-	if timedOut {
+	if res.TimedOut {
 		fmt.Fprintf(&b, "[timeout] the command did not finish within %s and was stopped together with its child processes\n", timeout)
 	} else {
-		fmt.Fprintf(&b, "[exit %d]\n", code)
+		fmt.Fprintf(&b, "[exit %d]\n", res.Code)
 	}
-	body := strings.TrimRight(outText, "\r\n")
+	body := strings.TrimRight(res.Stdout, "\r\n")
 	if body != "" {
 		b.WriteString(body)
 	}
-	if e := strings.TrimRight(errText, "\r\n"); e != "" {
+	if e := strings.TrimRight(res.Stderr, "\r\n"); e != "" {
 		if b.Len() > 0 && !strings.HasSuffix(b.String(), "\n") {
 			b.WriteString("\n")
 		}
 		b.WriteString("[stderr] " + e)
 	}
-	if body == "" && strings.TrimSpace(errText) == "" && !timedOut {
+	if body == "" && strings.TrimSpace(res.Stderr) == "" && !res.TimedOut {
 		b.WriteString("(no output)")
 	}
-	return TruncateMiddle(b.String(), maxChars), nil
+	return TruncateMiddle(b.String(), maxChars)
 }
 
 // decodeOutput turns process output into text: UTF-8 when valid, otherwise

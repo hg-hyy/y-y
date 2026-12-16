@@ -1,0 +1,181 @@
+// Package models keeps the built-in table of model prices and context
+// windows, and merges the person's models.json over it.
+//
+// Prices are in US dollars per million tokens. A models.json in the user's
+// yy folder may add or override entries with the same shape:
+//
+//	{
+//	  "my-model": {"input": 0.5, "cached": 0.1, "output": 1.5, "context_window": 128000}
+//	}
+package models
+
+import (
+	"encoding/json"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Price is one model's price and context window.
+type Price struct {
+	// Input is the price per million uncached input tokens.
+	Input float64 `json:"input"`
+	// Cached is the price per million cached input tokens; zero means the
+	// same as Input.
+	Cached float64 `json:"cached,omitempty"`
+	// Output is the price per million output tokens.
+	Output float64 `json:"output"`
+	// Context is the model's context window in tokens; zero means unknown.
+	Context int `json:"context_window,omitempty"`
+}
+
+// Table maps model names to their prices.
+type Table map[string]Price
+
+// builtin is the price table shipped with yy.
+var builtin = Table{
+	"gpt-4.1":      {Input: 2.00, Cached: 0.50, Output: 8.00, Context: 1047576},
+	"gpt-4.1-mini": {Input: 0.40, Cached: 0.10, Output: 1.60, Context: 1047576},
+	"gpt-4.1-nano": {Input: 0.10, Cached: 0.025, Output: 0.40, Context: 1047576},
+	"gpt-4o":       {Input: 2.50, Cached: 1.25, Output: 10.00, Context: 128000},
+	"gpt-4o-mini":  {Input: 0.15, Cached: 0.075, Output: 0.60, Context: 128000},
+	"o3-mini":      {Input: 1.10, Cached: 0.55, Output: 4.40, Context: 200000},
+	"gpt-5":        {Input: 1.25, Cached: 0.125, Output: 10.00, Context: 400000},
+	"gpt-5-mini":   {Input: 0.25, Cached: 0.025, Output: 2.00, Context: 400000},
+}
+
+// Builtin returns a copy of the built-in price table.
+func Builtin() Table {
+	t := make(Table, len(builtin))
+	for name, p := range builtin {
+		t[name] = p
+	}
+	return t
+}
+
+// Load returns the built-in table with the user's models.json merged over it.
+func Load() Table {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return Builtin()
+	}
+	return LoadFile(filepath.Join(dir, "yy", "models.json"))
+}
+
+// LoadFile returns the built-in table with the file at path merged over it. A
+// missing or unreadable file leaves the built-in table as it is.
+func LoadFile(path string) Table {
+	t := Builtin()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return t
+	}
+	var raw map[string]Price
+	if err := json.Unmarshal(data, &raw); err != nil {
+		// Also accept {"models": {...}}.
+		var wrapper struct {
+			Models map[string]Price `json:"models"`
+		}
+		if err := json.Unmarshal(data, &wrapper); err != nil || wrapper.Models == nil {
+			return t
+		}
+		raw = wrapper.Models
+	}
+	for name, p := range raw {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		t[name] = p
+	}
+	return t
+}
+
+// Lookup finds a model's price: exact name first, then ignoring case, then
+// the longest name that is a prefix of model followed by "-" or ":" (so
+// gpt-4.1-mini-2025-04-14 finds gpt-4.1-mini).
+func (t Table) Lookup(model string) (Price, bool) {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return Price{}, false
+	}
+	if p, ok := t[model]; ok {
+		return p, true
+	}
+	lower := strings.ToLower(model)
+	for name, p := range t {
+		if strings.ToLower(name) == lower {
+			return p, true
+		}
+	}
+	best := ""
+	var bestPrice Price
+	for name, p := range t {
+		n := strings.ToLower(name)
+		if strings.HasPrefix(lower, n+"-") || strings.HasPrefix(lower, n+":") {
+			if len(n) > len(best) {
+				best, bestPrice = n, p
+			}
+		}
+	}
+	if best != "" {
+		return bestPrice, true
+	}
+	return Price{}, false
+}
+
+// ContextWindow is the model's context window in tokens, or 0 when unknown.
+func (t Table) ContextWindow(model string) int {
+	if p, ok := t.Lookup(model); ok {
+		return p.Context
+	}
+	return 0
+}
+
+// micros converts a USD-per-million price to integer micro-dollars per
+// million tokens, so costs stay exact to the micro-dollar.
+func micros(price float64) int64 {
+	return int64(math.Round(price * 1e6))
+}
+
+// CostMicros is the cost of one call in micro-dollars (millionths of a
+// dollar). cached is the part of input that was served from cache. It
+// reports false when the model has no price.
+func (t Table) CostMicros(model string, input, cached, output int64) (int64, bool) {
+	p, ok := t.Lookup(model)
+	if !ok {
+		return 0, false
+	}
+	if input < 0 {
+		input = 0
+	}
+	if output < 0 {
+		output = 0
+	}
+	if cached < 0 {
+		cached = 0
+	}
+	if cached > input {
+		cached = input
+	}
+	inPrice := micros(p.Input)
+	cachedPrice := micros(p.Cached)
+	if p.Cached == 0 {
+		cachedPrice = inPrice
+	}
+	outPrice := micros(p.Output)
+	sum := (input-cached)*inPrice + cached*cachedPrice + output*outPrice
+	micro := (sum + 500_000) / 1_000_000
+	return micro, true
+}
+
+// Cost is CostMicros in dollars. It reports false when the model has no
+// price.
+func (t Table) Cost(model string, input, cached, output int64) (float64, bool) {
+	micro, ok := t.CostMicros(model, input, cached, output)
+	if !ok {
+		return 0, false
+	}
+	return float64(micro) / 1e6, true
+}

@@ -247,12 +247,42 @@ func AutoRule(mode func() Mode) toolapproval.AutoApprovalRule {
 	}
 }
 
+// ClassifyFunc decides whether a tool call may run without asking the user.
+type ClassifyFunc func(ctx context.Context, name, argsJSON string) bool
+
+// ClassifierRule is an auto-approval rule that asks a classifier about calls
+// the mode would not auto-approve. Red lines are never offered to the
+// classifier and Always mode never uses it. A false result, or a classifier
+// that fails, falls back to the approval dialog: fail-closed.
+func ClassifierRule(mode func() Mode, classify ClassifyFunc) toolapproval.AutoApprovalRule {
+	return func(ctx context.Context, c *toolapproval.ToolAutoApprovalRuleContext) (bool, error) {
+		if classify == nil || c == nil || c.FunctionCall == nil {
+			return false, nil
+		}
+		m := Auto
+		if mode != nil {
+			m = mode()
+		}
+		if m == Always {
+			return false, nil
+		}
+		name, args := c.FunctionCall.Name, c.FunctionCall.Arguments
+		if policy.Explain(name, args) != nil {
+			return false, nil
+		}
+		return classify(ctx, name, args), nil
+	}
+}
+
 // ToolApproval is the framework approval middleware: requests for tools that
 // require approval are auto-approved when the mode allows, and surfaced to the
-// caller otherwise.
-func ToolApproval(mode func() Mode) agent.Middleware {
+// caller otherwise. Extra rules, such as a classifier, run after the mode's
+// own rule.
+func ToolApproval(mode func() Mode, extra ...toolapproval.AutoApprovalRule) agent.Middleware {
+	rules := []toolapproval.AutoApprovalRule{AutoRule(mode)}
+	rules = append(rules, extra...)
 	return toolapproval.New(toolapproval.Config{
-		AutoApprovalRules: []toolapproval.AutoApprovalRule{AutoRule(mode)},
+		AutoApprovalRules: rules,
 	})
 }
 

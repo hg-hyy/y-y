@@ -12,6 +12,7 @@ import (
 	"github.com/microsoft/agent-framework-go/message"
 
 	"yy/internal/approval"
+	"yy/internal/session"
 	"yy/internal/transcript"
 )
 
@@ -205,6 +206,9 @@ func (a *app) command(text string) bool {
 	case "/skills":
 		a.skillsCommand(text)
 		return true
+	case "/compact":
+		a.compactCommand(text)
+		return true
 	case "/stop":
 		if a.busy.Peek() {
 			a.stop()
@@ -239,8 +243,40 @@ func (a *app) skillsCommand(cmd string) {
 	a.notice(cmd, b.String())
 }
 
-// expandCommand turns a /NAME of a skill or of a custom command into the
-// message the model gets: "Use the NAME skill." for a skill, the command's
+// compactCommand summarizes the chat's older history now, whether or not
+// automatic compaction is on, and writes the summary to the transcript.
+func (a *app) compactCommand(cmd string) {
+	if a.busy.Peek() {
+		a.notice(cmd, "A run is in flight: wait for it to finish or stop it before compacting.")
+		return
+	}
+	c := a.cur
+	if c == nil {
+		return
+	}
+	store := a.ensureStore(c)
+	if store == nil || store.Empty() {
+		a.notice(cmd, "Nothing to compact yet.")
+		return
+	}
+	res, err := a.compactHistory(context.Background(), store, true)
+	if err != nil {
+		a.notice(cmd, "Could not compact this chat: "+err.Error())
+		return
+	}
+	if !res.Compacted {
+		a.notice(cmd, "Nothing to compact yet: the history is already short enough to keep as it is.")
+		return
+	}
+	_ = session.AppendEvent(store.Dir(), session.Event{
+		Type: "compact",
+		Text: fmt.Sprintf("%d -> %d messages, %d -> %d tokens", res.BeforeItems, res.AfterItems, res.BeforeTokens, res.AfterTokens),
+	})
+	a.notice(cmd, fmt.Sprintf("Compacted the history: %d messages (%d tokens) became %d messages (%d tokens).",
+		res.BeforeItems, res.BeforeTokens, res.AfterItems, res.AfterTokens))
+}
+
+// expandCommand turns a /NAME of a skill or of a custom command into the// message the model gets: "Use the NAME skill." for a skill, the command's
 // template with $ARGUMENTS filled for a custom command. A line that is
 // neither is returned unchanged, to be sent as ordinary text.
 func (a *app) expandCommand(text string) string {

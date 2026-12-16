@@ -7,25 +7,36 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/microsoft/agent-framework-go/agent"
+	"github.com/microsoft/agent-framework-go/agent/harness/agentmode"
+	"github.com/microsoft/agent-framework-go/agent/harness/filememory"
+	"github.com/microsoft/agent-framework-go/agent/harness/todo"
+	"github.com/microsoft/agent-framework-go/agent/harness/toolapproval"
 	agentskills "github.com/microsoft/agent-framework-go/agent/skills"
 	"github.com/microsoft/agent-framework-go/message"
 	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
+	"github.com/microsoft/agent-framework-go/provider/otelprovider"
 	"github.com/microsoft/agent-framework-go/tool"
 	"github.com/microsoft/agent-framework-go/tool/functool"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 
 	"yy/internal/approval"
+	"yy/internal/compact"
+	"yy/internal/hooks"
 	"yy/internal/mcp"
+	"yy/internal/models"
 	"yy/internal/prompt"
 	"yy/internal/sandbox"
 	"yy/internal/session"
 	"yy/internal/tools"
+	"yy/internal/transcript"
 )
 
 // model is the agent yy talks to: one agent, and a session per chat, so that
@@ -40,6 +51,13 @@ type model struct {
 	// made for.
 	mcp    *mcp.Client
 	skills *agentskills.ContextProvider
+	// memory is the optional file memory provider, closed with the agent.
+	memory *filememory.Provider
+	// compactor is the fallback summary, built with the agent's client.
+	compactor *compact.Compactor
+	// window is the model's context window from the price table; 0 when the
+	// model is unknown.
+	window int
 }
 
 // prepare returns the agent, making it on first use and after the settings
@@ -68,6 +86,38 @@ func (m *model) prepare(a *app) *agent.Agent {
 		skillsProv = newSkillsProvider(a)
 		providers = append(providers, skillsProv)
 	}
+	// The optional framework extensions: all off unless the config turns them
+	// on, so a default build keeps exactly the P3 prompt and tool set.
+	if m.cfg.Extensions.todo() {
+		providers = append(providers, todo.New(nil))
+	}
+	if m.cfg.Extensions.plan() {
+		providers = append(providers, agentmode.New(agentmode.Config{}))
+	}
+	var memory *filememory.Provider
+	if m.cfg.Extensions.fileMemory() {
+		if dir, err := memoryDir(); err == nil {
+			if p, err := filememory.New(dir, filememory.Config{}); err == nil {
+				memory = p
+				providers = append(providers, p)
+			}
+		}
+	}
+	var extraRules []toolapproval.AutoApprovalRule
+	if m.cfg.Extensions.llmClassifier() {
+		extraRules = append(extraRules, approval.ClassifierRule(a.mode, classifier(client, m.cfg.Model)))
+	}
+	middlewares := []agent.Middleware{
+		// The guard runs before a tool: a red line is refused there
+		// even if it somehow got past the approval flow.
+		approval.Guard(approval.GuardConfig{OnInvoke: a.toolInvoked}),
+		// The approval middleware asks the mode whether a call may run
+		// on its own, and surfaces the rest to the Bridge.
+		approval.ToolApproval(a.mode, extraRules...),
+	}
+	if m.cfg.Extensions.otel() {
+		middlewares = append(middlewares, otelprovider.NewMiddleware(otelprovider.MiddlewareConfig{SourceName: "yy"}))
+	}
 	m.agent = openaiprovider.NewChatCompletionsAgent(client, openaiprovider.AgentConfig{
 		Model: m.cfg.Model,
 		Config: agent.Config{
@@ -83,23 +133,61 @@ func (m *model) prepare(a *app) *agent.Agent {
 			EnableMessageInjection: true,
 			Tools:                  list,
 			ContextProviders:       providers,
-			Middlewares: []agent.Middleware{
-				// The guard runs before a tool: a red line is refused there
-				// even if it somehow got past the approval flow.
-				approval.Guard(approval.GuardConfig{OnInvoke: a.toolInvoked}),
-				// The approval middleware asks the mode whether a call may run
-				// on its own, and surfaces the rest to the Bridge.
-				approval.ToolApproval(a.mode),
-			},
+			Middlewares:            middlewares,
 		},
 	})
+	window := m.cfg.Compaction.Window
+	modelWin := modelWindow(m.cfg.Model)
+	if window <= 0 {
+		window = modelWin
+		if window <= 0 {
+			window = compact.DefaultWindowTokens
+		}
+	}
+	m.compactor = compact.New(compact.Config{
+		WindowTokens:     window,
+		ReserveTokens:    m.cfg.Compaction.ReserveTokens,
+		KeepRecentTokens: m.cfg.Compaction.KeepRecentTokens,
+	}, summarizer(client, m.cfg.Model))
+	m.window = modelWin
 	m.mcp = mcpClient
 	m.skills = skillsProv
+	m.memory = memory
 	return m.agent
 }
 
-// closeResources ends what the last agent was built with: its MCP servers
-// and its skills provider.
+// modelWindow is the model's context window from the price table, or 0 when
+// the model is not listed.
+func modelWindow(name string) int {
+	return models.Load().ContextWindow(name)
+}
+
+// getWindow returns the model's context window.
+func (m *model) getWindow() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.window
+}
+
+// memoryDir is where the file memory extension keeps its files:
+// <user config dir>/yy/memory.
+func memoryDir() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "yy", "memory"), nil
+}
+
+// getCompactor returns the fallback summary built with the agent.
+func (m *model) getCompactor() *compact.Compactor {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.compactor
+}
+
+// closeResources ends what the last agent was built with: its MCP servers,
+// its skills provider and its file memory provider.
 func (m *model) closeResources() {
 	if m.mcp != nil {
 		_ = m.mcp.Close()
@@ -109,6 +197,11 @@ func (m *model) closeResources() {
 		_ = m.skills.Close()
 		m.skills = nil
 	}
+	if m.memory != nil {
+		_ = m.memory.Close()
+		m.memory = nil
+	}
+	m.compactor = nil
 }
 
 // session returns the chat's session, making it on first use.
@@ -158,6 +251,7 @@ func (m *model) reset(cfg config) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.cfg = cfg
+	m.window = modelWindow(cfg.Model)
 	m.agent = nil
 	m.sessions = nil
 	m.closeResources()
@@ -281,19 +375,57 @@ func (a *app) workspace(ctx context.Context) tools.Workspace {
 	return ws
 }
 
-// runBash runs one shell command in the workspace folder.
+// runBash runs one shell command in the workspace folder. The person's hooks
+// run around it: a failing pre_bash hook refuses the command and its reason
+// becomes the tool result; post_bash is best effort and never fails the turn.
 func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	ws := a.workspace(ctx)
 	sh, err := tools.FindShell("")
 	if err != nil {
 		return toolText("", err)
 	}
+	runner := hooks.Runner{Config: a.cfg.Hooks, Shell: sh}
+	if reason, blocked := runner.PreBash(ctx, ws.Root, in.Command); blocked {
+		return toolText("the command was refused by the pre_bash hook: "+reason, nil)
+	}
 	timeout := tools.DefaultTimeout
 	if in.TimeoutS > 0 {
 		timeout = time.Duration(in.TimeoutS) * time.Second
 	}
-	out, err := sh.Run(ctx, tools.ShellRun{Command: in.Command, Dir: ws.Root, Timeout: timeout})
-	return toolText(out, err)
+	maxChars := a.cfg.outputMaxChars()
+	res, err := sh.Exec(ctx, tools.ShellRun{
+		Command:  in.Command,
+		Dir:      ws.Root,
+		Timeout:  timeout,
+		MaxChars: maxChars,
+	})
+	if err != nil {
+		return toolText("", err)
+	}
+	runner.Fire(ctx, hooks.EventPostBash, ws.Root,
+		"YY_BASH_COMMAND="+in.Command,
+		"YY_BASH_EXIT="+strconv.Itoa(res.Code))
+	return tools.FormatShellResult(res, timeout, maxChars), nil
+}
+
+// compactHistory runs the fallback summary over the chat's transcript. With
+// force false it only runs when the estimated context is over the window
+// minus the reserve; a successful summary replaces the transcript and is
+// written to transcript.json.
+func (a *app) compactHistory(ctx context.Context, store *transcript.Store, force bool) (compact.Result, error) {
+	comp := a.model.getCompactor()
+	if comp == nil {
+		return compact.Result{}, nil
+	}
+	items := store.ItemsCopy()
+	out, res, err := comp.Compact(ctx, items, force)
+	if err != nil {
+		return res, err
+	}
+	if res.Compacted {
+		store.Compact(out)
+	}
+	return res, nil
 }
 
 // turnKey carries the turn through the context, so a function middleware
@@ -327,18 +459,28 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 	if store == nil {
 		return fmt.Errorf("this chat has no transcript folder to keep its memory in")
 	}
+	ctx = context.WithValue(ctx, turnKey{}, t)
 	ag := a.model.prepare(a)
 	sess, err := a.model.session(ctx, ag, t.conv)
 	if err != nil {
 		return err
 	}
 	a.history.Bind(sess, store)
+	runner := hooks.Runner{Config: a.cfg.Hooks}
+	root := a.workspace(ctx).Root
+	if store.Empty() {
+		runner.Fire(ctx, hooks.EventSessionStart, root, "YY_SESSION="+store.Dir())
+	}
+	// The fallback summary runs before the model call when the history has
+	// outgrown the model's window; it is off unless the config enables it.
+	if a.cfg.Compaction.enabled() {
+		_, _ = a.compactHistory(ctx, store, false)
+	}
 	opts := []agent.Option{
 		agent.WithSession(sess),
 		agent.Stream(true),
 		agent.WithInstructions(a.instructions(store.Path())),
 	}
-	ctx = context.WithValue(ctx, turnKey{}, t)
 	bridge := &approval.Bridge{Mode: a.mode, Ask: a.askApproval}
 	var full strings.Builder
 	onUpdate := func(update *agent.ResponseUpdate) {
@@ -382,7 +524,9 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 		return err
 	}
 	store.EndTurn(time.Since(t.began))
-	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: store.MetaCopy().Turn})
+	turnNo := store.MetaCopy().Turn
+	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo})
+	runner.Fire(ctx, hooks.EventPostTurn, root, "YY_TURN="+strconv.Itoa(turnNo))
 	return nil
 }
 
@@ -468,6 +612,23 @@ func describeCall(name, args string) (lead, strong, tail string) {
 			return "Ran", " a skill script", ""
 		}
 		return "Ran ", in.ScriptName, ""
+	case "todos_add":
+		return "Added", " a todo", ""
+	case "todos_complete":
+		return "Completed", " a todo", ""
+	case "todos_remove":
+		return "Removed", " a todo", ""
+	case "todos_get_remaining":
+		return "Read", " the remaining todos", ""
+	case "todos_get_all":
+		return "Read", " the todos", ""
+	case "mode_get":
+		return "Read", " the agent mode", ""
+	case "mode_set":
+		return "Changed", " the agent mode", ""
+	case "file_memory_read", "file_memory_write", "file_memory_delete",
+		"file_memory_ls", "file_memory_grep", "file_memory_replace", "file_memory_replace_lines":
+		return "Used", " file memory", ""
 	}
 	return "Called ", name, ""
 }

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,8 @@ import (
 
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/models"
 )
 
 const (
@@ -45,6 +48,7 @@ type Meta struct {
 	ReasoningTokens       int64   `json:"reasoning_tokens"`
 	LastContextTokens     int64   `json:"last_context_tokens"`
 	CostUSD               float64 `json:"cost_usd"`
+	CostMicros            int64   `json:"cost_micros,omitempty"`
 	CostKnown             bool    `json:"cost_known"`
 	ElapsedSeconds        float64 `json:"elapsed_s"`
 
@@ -88,6 +92,9 @@ type Store struct {
 	// be retried with the same messages.
 	lastRequest []*message.Message
 	started     time.Time
+
+	// prices is the model price table used to cost each call.
+	prices models.Table
 }
 
 // Open loads the store in dir, making the directory when needed. A missing
@@ -96,9 +103,12 @@ func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, started: time.Now()}
+	s := &Store{dir: dir, started: time.Now(), prices: models.Load()}
 	if data, err := os.ReadFile(filepath.Join(dir, metaFile)); err == nil {
 		_ = json.Unmarshal(data, &s.Meta)
+		if s.Meta.CostKnown && s.Meta.CostMicros == 0 && s.Meta.CostUSD > 0 {
+			s.Meta.CostMicros = int64(math.Round(s.Meta.CostUSD * 1e6))
+		}
 	}
 	if raw, err := os.ReadFile(filepath.Join(dir, transcriptFile)); err == nil {
 		if items, perr := parseItems(raw); perr == nil {
@@ -141,6 +151,21 @@ func (s *Store) ReplaceItems(items []*message.Message) {
 	s.EditedPending = false
 	s.Meta.TranscriptEditPending = false
 	s.saveTranscriptLocked(true)
+}
+
+// Compact replaces the transcript with a summarized history, updates the
+// context estimate and writes it as the accepted transcript. It returns the
+// new estimate.
+func (s *Store) Compact(items []*message.Message) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Items = append([]*message.Message(nil), items...)
+	s.SavedLen = len(s.Items)
+	s.EditedPending = false
+	s.Meta.TranscriptEditPending = false
+	s.Meta.LastContextTokens = estimateTokens(s.Items)
+	s.saveTranscriptLocked(true)
+	return s.Meta.LastContextTokens
 }
 
 // Dir is the store's directory.
@@ -324,7 +349,11 @@ func (s *Store) statusLineLocked() string {
 	m := s.Meta
 	cost := ""
 	if m.CostKnown {
-		cost = fmt.Sprintf(" | $%.2f", m.CostUSD)
+		if m.CostUSD < 0.01 && m.CostUSD > 0 {
+			cost = fmt.Sprintf(" | $%.4f", m.CostUSD)
+		} else {
+			cost = fmt.Sprintf(" | $%.2f", m.CostUSD)
+		}
 	}
 	return fmt.Sprintf("[harness] turn %d | context %s tokens | total in %s (cached %s) out %s%s | %.1f min elapsed",
 		m.Turn, commas(m.LastContextTokens), commas(m.InputTokens), commas(m.CachedTokens), commas(m.OutputTokens), cost, m.ElapsedSeconds/60)
@@ -435,6 +464,11 @@ func (s *Store) accountLocked(responses []*message.Message) {
 		s.Meta.OutputTokens += u.OutputTokenCount
 		s.Meta.CachedTokens += u.CachedInputTokenCount
 		s.Meta.ReasoningTokens += u.ReasoningTokenCount
+		if micro, ok := s.prices.CostMicros(s.Meta.Model, u.InputTokenCount, u.CachedInputTokenCount, u.OutputTokenCount); ok {
+			s.Meta.CostMicros += micro
+			s.Meta.CostUSD = float64(s.Meta.CostMicros) / 1e6
+			s.Meta.CostKnown = true
+		}
 		if u.InputTokenCount > 0 {
 			s.Meta.LastContextTokens = u.InputTokenCount
 			return
@@ -442,6 +476,10 @@ func (s *Store) accountLocked(responses []*message.Message) {
 	}
 	s.Meta.LastContextTokens = estimateTokens(s.Items)
 }
+
+// EstimateTokens is a rough size for a list of messages: about four
+// characters to a token, plus a little per message.
+func EstimateTokens(items []*message.Message) int64 { return estimateTokens(items) }
 
 // estimateTokens is a rough size for the context when the service reported no
 // usage: about four characters to a token, plus a little per message.

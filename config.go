@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 
 	"yy/internal/approval"
+	"yy/internal/hooks"
 	"yy/internal/mcp"
+	"yy/internal/tools"
 )
 
 // config is what the app remembers between runs: the model it asks, and how
@@ -36,6 +38,18 @@ type config struct {
 	MCP mcpConfig `json:"mcp"`
 	// Skills switches how skills reach the model.
 	Skills skillsConfig `json:"skills"`
+	// ToolOutputMaxChars bounds the text a shell command returns to the
+	// model, keeping its head and tail; unset means tools.DefaultOutputMaxChars.
+	ToolOutputMaxChars *int `json:"tool_output_max_chars,omitempty"`
+	// Hooks are the person's lifecycle shell commands. Only this user config
+	// defines them; a project folder cannot add hooks.
+	Hooks hooks.Config `json:"hooks"`
+	// Compaction summarizes older history when the context nears the model's
+	// window. Off unless enabled.
+	Compaction compactionConfig `json:"compaction"`
+	// Extensions switch the optional framework providers on. All off unless
+	// set.
+	Extensions extensionConfig `json:"extensions"`
 	// TrashSessions keeps a deleted chat in the sessions trash folder; unset
 	// means on, so only false removes a chat outright.
 	TrashSessions *bool `json:"trashSessions,omitempty"`
@@ -65,6 +79,45 @@ func (s skillsConfig) provider() bool { return s.Provider != nil && *s.Provider 
 
 // trashSessions reports whether deleting a chat moves it to the trash folder.
 func (c config) trashSessions() bool { return c.TrashSessions == nil || *c.TrashSessions }
+
+// outputMaxChars is how much shell output the model sees before the middle is
+// dropped.
+func (c config) outputMaxChars() int {
+	if c.ToolOutputMaxChars != nil && *c.ToolOutputMaxChars > 0 {
+		return *c.ToolOutputMaxChars
+	}
+	return tools.DefaultOutputMaxChars
+}
+
+// compactionConfig is the fallback summary: off unless enabled, with the
+// window taken from the model table when Window is zero.
+type compactionConfig struct {
+	Enabled          *bool `json:"enabled,omitempty"`
+	Window           int   `json:"window,omitempty"`
+	ReserveTokens    int   `json:"reserve_tokens,omitempty"`
+	KeepRecentTokens int   `json:"keep_recent_tokens,omitempty"`
+}
+
+// enabled reports whether automatic compaction is on.
+func (c compactionConfig) enabled() bool { return c.Enabled != nil && *c.Enabled }
+
+// extensionConfig switches the optional framework extensions on. Every switch
+// is off by default.
+type extensionConfig struct {
+	Todo          *bool `json:"todo,omitempty"`
+	Plan          *bool `json:"plan,omitempty"`
+	FileMemory    *bool `json:"file_memory,omitempty"`
+	LLMClassifier *bool `json:"llm_classifier,omitempty"`
+	OTel          *bool `json:"otel,omitempty"`
+}
+
+func on(v *bool) bool { return v != nil && *v }
+
+func (e extensionConfig) todo() bool          { return on(e.Todo) }
+func (e extensionConfig) plan() bool          { return on(e.Plan) }
+func (e extensionConfig) fileMemory() bool    { return on(e.FileMemory) }
+func (e extensionConfig) llmClassifier() bool { return on(e.LLMClassifier) }
+func (e extensionConfig) otel() bool          { return on(e.OTel) }
 
 // toolConfig is which optional tools the model is given.
 type toolConfig struct {
@@ -151,6 +204,10 @@ func loadConfig() config {
 	cfg.MCPServers = stored.MCPServers
 	cfg.MCP = stored.MCP
 	cfg.Skills = stored.Skills
+	cfg.ToolOutputMaxChars = stored.ToolOutputMaxChars
+	cfg.Hooks = stored.Hooks
+	cfg.Compaction = stored.Compaction
+	cfg.Extensions = stored.Extensions
 	return cfg
 }
 

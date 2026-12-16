@@ -1,0 +1,159 @@
+// Package hooks runs the person's lifecycle hooks: shell commands kept in
+// the user's config.json. A pre_bash hook that fails refuses the command and
+// its stderr becomes the reason the model sees; the other hooks are best
+// effort and never stop a turn.
+package hooks
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"time"
+
+	"yy/internal/tools"
+)
+
+// The hook events.
+const (
+	EventSessionStart = "on_session_start"
+	EventPreBash      = "pre_bash"
+	EventPostBash     = "post_bash"
+	EventPostTurn     = "post_turn"
+)
+
+// DefaultTimeout bounds one hook run.
+const DefaultTimeout = 30 * time.Second
+
+// Config is the hooks section of the user's config.json.
+type Config struct {
+	OnSessionStart string `json:"on_session_start,omitempty"`
+	PreBash        string `json:"pre_bash,omitempty"`
+	PostBash       string `json:"post_bash,omitempty"`
+	PostTurn       string `json:"post_turn,omitempty"`
+}
+
+// Empty reports whether no hook is configured.
+func (c Config) Empty() bool {
+	return strings.TrimSpace(c.OnSessionStart) == "" && strings.TrimSpace(c.PreBash) == "" &&
+		strings.TrimSpace(c.PostBash) == "" && strings.TrimSpace(c.PostTurn) == ""
+}
+
+// command returns the command configured for an event.
+func (c Config) command(event string) string {
+	switch event {
+	case EventSessionStart:
+		return strings.TrimSpace(c.OnSessionStart)
+	case EventPreBash:
+		return strings.TrimSpace(c.PreBash)
+	case EventPostBash:
+		return strings.TrimSpace(c.PostBash)
+	case EventPostTurn:
+		return strings.TrimSpace(c.PostTurn)
+	}
+	return ""
+}
+
+// Runner runs hooks through a shell.
+type Runner struct {
+	Config Config
+	// Shell is the interpreter; empty finds one.
+	Shell tools.Shell
+	// Timeout bounds each hook; zero means DefaultTimeout.
+	Timeout time.Duration
+	// Env is added to every hook run.
+	Env []string
+}
+
+// Outcome is what one hook run did.
+type Outcome struct {
+	Ran    bool
+	Code   int
+	Stdout string
+	Stderr string
+	// TimedOut is true when the hook was stopped at its timeout.
+	TimedOut bool
+	// Err is a hook that could not be started or was cancelled.
+	Err error
+}
+
+// Enabled reports whether an event has a hook command.
+func (r Runner) Enabled(event string) bool {
+	return r.Config.command(event) != ""
+}
+
+// Run runs one event's hook in dir. A missing hook is a no-op. Errors and
+// non-zero exits are reported in the Outcome, never as a panic.
+func (r Runner) Run(ctx context.Context, event, dir string, extraEnv ...string) Outcome {
+	cmd := r.Config.command(event)
+	if cmd == "" {
+		return Outcome{}
+	}
+	sh := r.Shell
+	if sh.Path == "" {
+		found, err := tools.FindShell("")
+		if err != nil {
+			return Outcome{Ran: true, Err: err}
+		}
+		sh = found
+	}
+	timeout := r.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	env := []string{"YY_HOOK=" + event}
+	env = append(env, r.Env...)
+	env = append(env, extraEnv...)
+	res, err := sh.Exec(ctx, tools.ShellRun{
+		Command:  cmd,
+		Dir:      dir,
+		Timeout:  timeout,
+		MaxChars: 4000,
+		Env:      env,
+	})
+	if err != nil {
+		return Outcome{Ran: true, Err: err}
+	}
+	return Outcome{
+		Ran:      true,
+		Code:     res.Code,
+		Stdout:   res.Stdout,
+		Stderr:   res.Stderr,
+		TimedOut: res.TimedOut,
+	}
+}
+
+// PreBash runs the pre_bash hook before a shell command. When the hook fails,
+// times out or exits non-zero, blocked is true and refusal is the text to
+// hand back to the model: the hook's stderr, or stdout when stderr is empty.
+func (r Runner) PreBash(ctx context.Context, dir, command string) (refusal string, blocked bool) {
+	if !r.Enabled(EventPreBash) {
+		return "", false
+	}
+	out := r.Run(ctx, EventPreBash, dir, "YY_BASH_COMMAND="+command)
+	if out.Err != nil {
+		return "the pre_bash hook could not run: " + out.Err.Error(), true
+	}
+	if out.TimedOut {
+		return "the pre_bash hook timed out", true
+	}
+	if out.Code == 0 {
+		return "", false
+	}
+	reason := strings.TrimSpace(out.Stderr)
+	if reason == "" {
+		reason = strings.TrimSpace(out.Stdout)
+	}
+	if reason == "" {
+		reason = "the hook exited with code " + strconv.Itoa(out.Code)
+	}
+	return reason, true
+}
+
+// Fire runs a best-effort hook: a missing hook is skipped and a failure is
+// ignored, so the session goes on.
+func (r Runner) Fire(ctx context.Context, event, dir string, extraEnv ...string) {
+	if !r.Enabled(event) {
+		return
+	}
+	_ = r.Run(ctx, event, dir, extraEnv...)
+}
