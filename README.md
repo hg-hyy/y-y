@@ -33,7 +33,8 @@
   设置面板（Provider、Base URL、Key、Model、审批模式、沙箱、MCP、Skills、信任目录），托盘与单实例。
 - **Headless**：`yy -p "..."`、`yy -p -`（stdin）、`--json`（NDJSON 每行一个事件）、`yy -c -p "..."` 续最近会话。
 
-安全边界（shell 无沙箱、审批不是隔离边界、密钥与 transcript 权限）见 [`docs/security.md`](docs/security.md)。
+安全边界（shell 无沙箱、审批不是隔离边界、密钥与 transcript 权限）见 [`docs/security.md`](docs/security.md)；
+剩余工作与交接信息见 [`docs/handover.md`](docs/handover.md)。
 
 ## 构建与运行
 
@@ -75,7 +76,7 @@ dist/
   yy-<version>-windows-amd64/
     yy.exe
     README.md
-    docs/security.md, docs/port-design.md
+    docs/security.md, docs/port-design.md, docs/handover.md
   yy-<version>-windows-amd64.zip
 ```
 
@@ -312,7 +313,8 @@ yy/
     *_test.go     单元测试与 phase3–7 端到端流程测试（假 SSE + ui.Tester）
   internal/       approval / compact / hooks / mcp / models / policy / prompt / sandbox /
                   session / skills / tools / transcript
-  docs/           port-design.md（设计与阶段验收）、security.md（安全模型）
+  docs/           port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接与剩余工作）
+  .ai-memory/     工作记忆：project_memory.md（项目记忆）、handoff.md（交接检查点）
   screenshots/    深色、浅色、进行中的界面图
   build.cmd       Windows GUI 快速构建脚本（输出根目录 yy.exe）
   release.cmd     一键发布：测试 → 构建 → 打包到 dist/（版本号可注入）

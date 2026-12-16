@@ -9,5 +9,9 @@ Thumbs.db
 
 # WorkBuddy project data (session memory), not part of the app
 .workbuddy/
+
+# Working memory: keep project-level memory, ignore per-day session logs
+.ai-memory/*/
+
 # Release output: release.cmd writes versioned builds here.
 dist/
