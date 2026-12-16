@@ -1,0 +1,17 @@
+# Normalize source files to LF on every checkout (Windows runners otherwise
+# check out CRLF and `gofmt -l` flags every Go file).
+*.go text eol=lf
+*.mod text eol=lf
+*.sum text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.cmd text eol=lf
+*.bat text eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.dll binary
+*.syso binary
