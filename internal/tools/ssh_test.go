@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
@@ -35,6 +36,8 @@ type testSSHServer struct {
 	commands      chan string
 	windows       chan [2]int
 	done          chan struct{}
+	// stallSFTP accepts the sftp subsystem but never answers, to test timeouts.
+	stallSFTP bool
 }
 
 func newTestSSHServer(t *testing.T, user string) *testSSHServer {
@@ -148,6 +151,28 @@ func (s *testSSHServer) handleSession(ch ssh.Channel, requests <-chan *ssh.Reque
 				_ = ch.Close()
 			}()
 			continue
+		case "subsystem":
+			var payload struct{ Name string }
+			if err := ssh.Unmarshal(req.Payload, &payload); err != nil || payload.Name != "sftp" {
+				_ = req.Reply(false, nil)
+				continue
+			}
+			_ = req.Reply(true, nil)
+			if !s.stallSFTP {
+				go func() {
+					svr, err := sftp.NewServer(ch)
+					if err != nil {
+						_ = ch.Close()
+						return
+					}
+					_ = svr.Serve()
+					_ = svr.Close()
+				}()
+			}
+			// Keep the session alive until the client closes its channel.
+			for range requests {
+			}
+			return
 		case "exec":
 		default:
 			_ = req.Reply(false, nil)

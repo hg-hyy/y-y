@@ -62,6 +62,17 @@ type SSHInput struct {
 	TimeoutS     int    `json:"timeout_s,omitempty" jsonschema:"timeout in seconds"`
 }
 
+// SSHFileInput is ssh_file's arguments: read, write or list one file or
+// folder on a remote host over SFTP.
+type SSHFileInput struct {
+	Host         string `json:"host" jsonschema:"user@host, host:port, or a ~/.ssh/config alias"`
+	Op           string `json:"op" jsonschema:"read, write or list"`
+	Path         string `json:"path" jsonschema:"remote file or folder path"`
+	Content      string `json:"content,omitempty" jsonschema:"full text to write (op=write, max 1 MiB)"`
+	Offset       int    `json:"offset,omitempty" jsonschema:"byte offset to start reading from (op=read)"`
+	IdentityFile string `json:"identity_file,omitempty" jsonschema:"private key path (default ~/.ssh keys or ssh-agent)"`
+}
+
 // BrowserOpenInput is browser_open's arguments.
 type BrowserOpenInput struct {
 	URL string `json:"url" jsonschema:"web address, or a local HTML file path, to open in the right-panel browser"`

@@ -54,34 +54,12 @@ func RunSSH(ctx context.Context, in SSHInput) (string, error) {
 	if timeout > MaxTimeout {
 		timeout = MaxTimeout
 	}
-	auths, closeAuth, err := sshAuth(target.identity)
+	client, err := dialSSH(ctx, target)
 	if err != nil {
 		return "", err
 	}
-	defer closeAuth()
-	hostKey, err := sshHostKeyCallback()
-	if err != nil {
-		return "", err
-	}
-	addr := net.JoinHostPort(target.host, strconv.Itoa(target.port))
-	dialer := net.Dialer{Timeout: sshDialTimeout}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return "", fmt.Errorf("cannot reach %s: %v", addr, err)
-	}
-	cfg := &ssh.ClientConfig{
-		User:            target.user,
-		Auth:            auths,
-		HostKeyCallback: hostKey,
-		Timeout:         sshDialTimeout,
-	}
-	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
-	if err != nil {
-		_ = conn.Close()
-		return "", fmt.Errorf("ssh %s@%s: %v (only key or ssh-agent login is supported, not a password)", target.user, addr, err)
-	}
-	client := ssh.NewClient(cc, chans, reqs)
 	defer client.Close()
+	addr := sshAddr(target)
 	session, err := client.NewSession()
 	if err != nil {
 		return "", fmt.Errorf("ssh %s@%s: %v", target.user, addr, err)
@@ -128,6 +106,65 @@ func RunSSH(ctx context.Context, in SSHInput) (string, error) {
 	res.Stdout = decodeOutput(stdout.Bytes())
 	res.Stderr = decodeOutput(stderr.Bytes())
 	return FormatShellResult(res, timeout, DefaultOutputMaxChars), nil
+}
+
+// sshAddr is the host:port a target connects to.
+func sshAddr(target sshTarget) string {
+	return net.JoinHostPort(target.host, strconv.Itoa(target.port))
+}
+
+// dialSSH opens one authenticated SSH connection to target: keys or
+// ssh-agent only, the host key checked against known_hosts, and the TCP dial
+// and handshake bounded by sshDialTimeout and by ctx. Callers close the
+// returned client when they are done. The error messages are the ones the
+// ssh tool has always shown.
+func dialSSH(ctx context.Context, target sshTarget) (*ssh.Client, error) {
+	auths, closeAuth, err := sshAuth(target.identity)
+	if err != nil {
+		return nil, err
+	}
+	defer closeAuth()
+	hostKey, err := sshHostKeyCallback()
+	if err != nil {
+		return nil, err
+	}
+	addr := sshAddr(target)
+	dialer := net.Dialer{Timeout: sshDialTimeout}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("cannot reach %s: %v", addr, err)
+	}
+	cfg := &ssh.ClientConfig{
+		User:            target.user,
+		Auth:            auths,
+		HostKeyCallback: hostKey,
+		Timeout:         sshDialTimeout,
+	}
+	// Let ctx's deadline and cancellation interrupt the handshake too, not
+	// just the TCP dial; the deadline is cleared once the handshake is done
+	// so a caller's context does not cut off an established connection.
+	if dl, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	}
+	stop := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = conn.Close()
+		case <-stop:
+		}
+	}()
+	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	close(stop)
+	if err != nil {
+		_ = conn.Close()
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("cannot reach %s: %v", addr, ctx.Err())
+		}
+		return nil, fmt.Errorf("ssh %s@%s: %v (only key or ssh-agent login is supported, not a password)", target.user, addr, err)
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return ssh.NewClient(cc, chans, reqs), nil
 }
 
 // lockedBuffer is a bytes.Buffer that stays safe to read while the SSH

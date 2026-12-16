@@ -9,8 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -51,33 +49,11 @@ func OpenSSHTerminal(ctx context.Context, target, identity string, cols, rows in
 	if rows <= 0 {
 		rows = 24
 	}
-	auths, closeAuth, err := sshAuth(t.identity)
+	client, err := dialSSH(ctx, t)
 	if err != nil {
 		return nil, err
 	}
-	defer closeAuth()
-	hostKey, err := sshHostKeyCallback()
-	if err != nil {
-		return nil, err
-	}
-	addr := net.JoinHostPort(t.host, strconv.Itoa(t.port))
-	dialer := net.Dialer{Timeout: sshDialTimeout}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return nil, fmt.Errorf("cannot reach %s: %v", addr, err)
-	}
-	cfg := &ssh.ClientConfig{
-		User:            t.user,
-		Auth:            auths,
-		HostKeyCallback: hostKey,
-		Timeout:         sshDialTimeout,
-	}
-	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
-	if err != nil {
-		_ = conn.Close()
-		return nil, fmt.Errorf("ssh %s@%s: %v (only key or ssh-agent login is supported, not a password)", t.user, addr, err)
-	}
-	client := ssh.NewClient(cc, chans, reqs)
+	addr := sshAddr(t)
 	session, err := client.NewSession()
 	if err != nil {
 		_ = client.Close()
