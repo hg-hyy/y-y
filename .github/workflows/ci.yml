@@ -44,6 +44,10 @@ jobs:
 
       - name: Race detector (clang)
         shell: bash
+        env:
+          # Go's external link step passes lld-style flags (-T ...); force clang
+          # to use lld-link instead of the MSVC linker on the runner.
+          CGO_LDFLAGS: -fuse-ld=lld
         run: |
           if [ -d "/c/Program Files/LLVM/bin" ]; then
             export PATH="/c/Program Files/LLVM/bin:$PATH"
@@ -54,7 +58,7 @@ jobs:
           code=$?
           tail -n 80 race.log
           if [ "$code" -ne 0 ]; then
-            grep -E "^(--- FAIL|FAIL|panic:|WARNING: DATA RACE|# |ok |.*_test\.go:[0-9]+:)" race.log | head -n 30 | while IFS= read -r line; do
+            tail -n 15 race.log | while IFS= read -r line; do
               echo "::error::$line"
             done
           fi
