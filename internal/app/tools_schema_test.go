@@ -1,0 +1,144 @@
+package app
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/microsoft/agent-framework-go/tool"
+)
+
+// TestToolSchemaBudget locks the tools' descriptions and JSON schemas: each
+// description stays at two lines or less, and the whole schema stays within
+// the recorded size so the tool list cannot quietly grow.
+func TestToolSchemaBudget(t *testing.T) {
+	a := &app{cfg: config{}}
+	list := a.tools()
+
+	wantNames := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "fetch_url"}
+	if len(list) != len(wantNames) {
+		t.Fatalf("got %d tools, want %d", len(list), len(wantNames))
+	}
+	total := 0
+	perTool := map[string]int{}
+	for i, tl := range list {
+		st, ok := tl.(tool.SchemaTool)
+		if !ok {
+			t.Fatalf("%s has no schema", wantNames[i])
+		}
+		name, desc := tl.Name(), tl.Description()
+		if name != wantNames[i] {
+			t.Errorf("tool %d is %q, want %q", i, name, wantNames[i])
+		}
+		lines := strings.Split(strings.TrimRight(desc, "\n"), "\n")
+		if len(lines) > 2 {
+			t.Errorf("%s description has %d lines, want at most 2: %q", name, len(lines), desc)
+		}
+		if strings.TrimSpace(desc) == "" {
+			t.Errorf("%s has no description", name)
+		}
+		schema, err := json.Marshal(st.Schema())
+		if err != nil {
+			t.Fatalf("%s schema does not marshal: %v", name, err)
+		}
+		perTool[name] = len(schema) + len(desc)
+		total += perTool[name]
+	}
+	// The budget: descriptions plus schemas, all six tools together. Raise it
+	// on purpose when a tool really needs more words.
+	const budget = 2082
+	if total > budget {
+		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)
+	}
+	t.Logf("tool schema sizes: %v total=%d", perTool, total)
+}
+
+// TestFetchURLIsOptional checks tools.web=false drops fetch_url and its line
+// from the instructions, while the default keeps both.
+func TestFetchURLIsOptional(t *testing.T) {
+	off := false
+	disabled := &app{cfg: config{Tools: toolConfig{Web: &off}}}
+	for _, tl := range disabled.tools() {
+		if tl.Name() == "fetch_url" {
+			t.Fatal("fetch_url is registered with tools.web=false")
+		}
+	}
+	if strings.Contains(disabled.instructions(`C:\tmp\transcript.json`), "fetch_url") {
+		t.Error("the instructions mention fetch_url when tools.web=false")
+	}
+
+	enabled := &app{cfg: config{}}
+	found := false
+	for _, tl := range enabled.tools() {
+		if tl.Name() == "fetch_url" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("fetch_url is not registered by default")
+	}
+	if !strings.Contains(enabled.instructions(`C:\tmp\transcript.json`), "fetch_url") {
+		t.Error("the instructions do not mention fetch_url by default")
+	}
+}
+
+// TestToolSchemasMarkRequiredFields checks the argument shapes the model sees.
+func TestToolSchemasMarkRequiredFields(t *testing.T) {
+	a := &app{cfg: config{}}
+	cases := []struct {
+		tool     string
+		required []string
+		optional []string
+	}{
+		{"read_file", []string{"path"}, []string{"offset", "tail"}},
+		{"write_file", []string{"path", "content"}, nil},
+		{"edit_file", []string{"path", "old_text", "new_text"}, []string{"replace_all"}},
+		{"bash", []string{"command"}, []string{"timeout_s", "description"}},
+	}
+	byName := map[string]tool.Tool{}
+	for _, tl := range a.tools() {
+		byName[tl.Name()] = tl
+	}
+	for _, tc := range cases {
+		st, ok := byName[tc.tool].(tool.SchemaTool)
+		if !ok {
+			t.Fatalf("%s has no schema", tc.tool)
+		}
+		raw, err := json.Marshal(st.Schema())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var schema struct {
+			Properties map[string]any `json:"properties"`
+			Required   []string       `json:"required"`
+		}
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range tc.required {
+			if _, ok := schema.Properties[name]; !ok {
+				t.Errorf("%s: no property %q", tc.tool, name)
+			}
+			if !containsString(schema.Required, name) {
+				t.Errorf("%s: %q should be required (required=%v)", tc.tool, name, schema.Required)
+			}
+		}
+		for _, name := range tc.optional {
+			if _, ok := schema.Properties[name]; !ok {
+				t.Errorf("%s: no property %q", tc.tool, name)
+			}
+			if containsString(schema.Required, name) {
+				t.Errorf("%s: %q should be optional (required=%v)", tc.tool, name, schema.Required)
+			}
+		}
+	}
+}
+
+func containsString(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}

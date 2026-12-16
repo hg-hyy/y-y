@@ -1,0 +1,40 @@
+package app
+
+import (
+	"os"
+	"testing"
+)
+
+// TestMain keeps the suite off the real profile: the app reads its config,
+// its sessions and its file history from the home and config folders, and a
+// test must not see (or write) the ones of whoever runs it.
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "yy-test-home-")
+	if err != nil {
+		panic(err)
+	}
+	appdata, err := os.MkdirTemp("", "yy-test-appdata-")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("USERPROFILE", home)
+	os.Setenv("HOME", home)
+	os.Setenv("APPDATA", appdata)
+	os.Setenv("XDG_CONFIG_HOME", appdata)
+	code := m.Run()
+	os.RemoveAll(home)
+	os.RemoveAll(appdata)
+	os.Exit(code)
+}
+
+// isolateProfile points the config, sessions and file history folders at a
+// fresh temp dir, so a test neither sees nor leaves anything in the real
+// profile.
+func isolateProfile(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("HOME", dir)
+}

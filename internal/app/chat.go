@@ -1,0 +1,567 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/approval"
+	"yy/internal/session"
+	"yy/internal/transcript"
+)
+
+// step is one line of what the agent did: a tool call, or a longer thought.
+type step struct {
+	id     int
+	callID string
+	// lead, strong and tail read as one line: "Read **3 dashboards**".
+	lead, strong, tail string
+	started            time.Time
+	doneAt             time.Time
+	done               *ui.Signal[bool]
+}
+
+// duration is how long the step took, or has been running.
+func (s *step) duration(now time.Time) string {
+	end := now
+	if s.done.Peek() {
+		end = s.doneAt
+	}
+	d := end.Sub(s.started)
+	if d < time.Second {
+		return "1s"
+	}
+	return fmt.Sprintf("%ds", int(d.Seconds()+0.5))
+}
+
+// turn is a message: the user's, or the agent's with what it did to answer.
+type turn struct {
+	id    int
+	conv  int
+	mine  bool
+	text  *ui.Signal[string]
+	done  *ui.Signal[bool]
+	err   *ui.Signal[string]
+	steps *ui.Signal[[]*step]
+	began time.Time
+	// store is the chat's transcript, which the run reads and writes.
+	store *transcript.Store
+}
+
+// newTurn makes a turn, its signals, and its place in the conversation.
+func (a *app) newTurn(mine bool) *turn {
+	a.ids++
+	t := &turn{
+		id:    a.ids,
+		conv:  a.cur.id,
+		mine:  mine,
+		text:  ui.NewSignal(""),
+		done:  ui.NewSignal(false),
+		err:   ui.NewSignal(""),
+		steps: ui.NewSignalFunc[[]*step](nil, nil),
+		began: time.Now(),
+	}
+	if mine {
+		t.done.Set(true)
+	}
+	if a.cur != nil {
+		t.store = a.cur.store
+	}
+	a.turns.Update(func(ts []*turn) []*turn { return append(ts, t) })
+	return t
+}
+
+// send sends what the composer holds, and starts the agent on it. A line that
+// starts with "/" is a command for yy itself and never reaches the model. The
+// first message in an untrusted folder asks whether to trust it first.
+func (a *app) send() {
+	text := strings.TrimSpace(a.draft.Peek())
+	if text == "" {
+		return
+	}
+	if a.command(text) {
+		a.draft.Set("")
+		return
+	}
+	if expanded, ok := a.expandCommand(text); ok {
+		text = expanded
+	} else if fields := strings.Fields(text); len(fields) > 0 && strings.HasPrefix(fields[0], "/") {
+		// A /line that is neither a command, a skill nor a custom command
+		// stays local: it is never sent to the model.
+		a.draft.Set("")
+		a.unknownCommand(text)
+		return
+	}
+	if a.busy.Peek() {
+		a.draft.Set("")
+		a.steer(text)
+		return
+	}
+	a.draft.Set("")
+	if p := a.projectByID(a.cur.proj); p != nil && !p.trustAsked {
+		a.askTrust(p, text)
+		return
+	}
+	a.beginSend(text)
+}
+
+// steer hands a message to the run in flight: the agent picks it up after
+// the model call it is waiting on, so the next call sees it. The message
+// shows in the thread as a turn of the user's.
+func (a *app) steer(text string) {
+	c := a.cur
+	if c == nil {
+		return
+	}
+	sess := a.model.getSession(c.id)
+	if sess == nil {
+		a.notice(text, "The run has not started yet: send the message again in a moment.")
+		return
+	}
+	if err := sess.EnqueueMessages(message.NewText(text)); err != nil {
+		a.notice(text, "Could not send this while the run is going: "+err.Error())
+		return
+	}
+	mine := a.newTurn(true)
+	mine.text.Set(text)
+	a.pinToEndFor(mine)
+}
+
+// beginSend starts the agent on the message: the chat's turns, its transcript
+// and the run itself.
+func (a *app) beginSend(text string) {
+	c := a.cur
+	nameConversation(c, text)
+	store := a.ensureStore(c)
+	mine := a.newTurn(true)
+	mine.text.Set(text)
+	reply := a.newTurn(false)
+	prompt := a.firstPrompt(c, store, text)
+
+	a.cur.busy = true
+	a.busy.Set(true)
+	a.running++
+	a.startTicker()
+	ctx, cancel := context.WithCancel(context.Background())
+	a.cancel = cancel
+	// A send shows the new message even if the thread was scrolled up.
+	if a.list != nil && a.list.Valid() {
+		a.pinned = true
+		a.list.ScrollToEnd()
+	}
+	go func() {
+		defer cancel()
+		err := a.runTurn(ctx, reply, prompt)
+		if err != nil && ctx.Err() == nil {
+			a.fail(reply, err)
+		}
+		a.done(reply)
+	}()
+}
+
+// command runs a slash command of yy's own. It reports whether it handled the
+// line; a line it does not know is sent to the model as ordinary text.
+func (a *app) command(text string) bool {
+	fields := strings.Fields(text)
+	if len(fields) == 0 || !strings.HasPrefix(fields[0], "/") {
+		return false
+	}
+	switch strings.ToLower(fields[0]) {
+	case "/unsafe":
+		on := !a.unsafeOn()
+		if len(fields) > 1 {
+			switch strings.ToLower(fields[1]) {
+			case "on":
+				on = true
+			case "off":
+				on = false
+			default:
+				a.notice(text, "Usage: /unsafe [on|off] — switches the session-only unsafe mode.")
+				return true
+			}
+		}
+		a.setUnsafe(on)
+		if on {
+			msg := "Unsafe mode is on for this session: tools run without asking and red lines are still refused. It is not saved and ends when yy closes."
+			if a.toolsOnly != nil && a.toolsOnly.Peek() {
+				a.toolsOnly.Set(false)
+				msg += " /tools is off: unsafe mode already mounts only the four basic tools, and the two switches are mutually exclusive."
+			}
+			a.notice(text, msg)
+		} else {
+			a.notice(text, "Unsafe mode is off: back to "+a.mode().Title()+".")
+		}
+		return true
+	case "/tools":
+		a.toolsCommand(text, commandArg(text, fields[0]))
+		return true
+	case "/mcp":
+		a.mcpCommand(text)
+		return true
+	case "/model":
+		a.modelCommand(text, commandArg(text, fields[0]))
+		return true
+	case "/context":
+		a.contextCommand(text)
+		return true
+	case "/diff":
+		a.diffCommand(text)
+		return true
+	case "/export":
+		a.exportCommand(text)
+		return true
+	case "/doctor":
+		a.doctorCommand(text)
+		return true
+	case "/help":
+		a.helpCommand(text)
+		return true
+	case "/exit":
+		a.exitCommand(text)
+		return true
+	case "/new":
+		a.newChat()
+		return true
+	case "/clear":
+		a.clearChat()
+		return true
+	case "/resume":
+		a.resumeCommand(commandArg(text, fields[0]))
+		return true
+	case "/fork":
+		a.forkChat()
+		return true
+	case "/rename":
+		a.renameCommand(commandArg(text, fields[0]))
+		return true
+	case "/undo", "/rewind-files":
+		a.undoFiles()
+		return true
+	case "/skills":
+		a.skillsCommand(text)
+		return true
+	case "/compact":
+		a.compactCommand(text)
+		return true
+	case "/stop":
+		if a.busy.Peek() {
+			a.stop()
+		} else {
+			a.notice(text, "Nothing is running.")
+		}
+		return true
+	}
+	return false
+}
+
+// skillsCommand lists the skills the chat's folder offers. A skill that
+// turns off model invocation is marked: the model does not see it, but its
+// /NAME command still works.
+func (a *app) skillsCommand(cmd string) {
+	found := a.skillsFor(a.cur)
+	if len(found) == 0 {
+		a.notice(cmd, "No skills found. Add a folder with a SKILL.md under the yy skills folder, or under .agents/skills or .yy/skills of a trusted project.")
+		return
+	}
+	var b strings.Builder
+	b.WriteString("Skills:")
+	for _, s := range found {
+		b.WriteString("\n- /" + s.Name)
+		if !s.ModelInvocation {
+			b.WriteString(" (slash only)")
+		}
+		if s.Description != "" {
+			b.WriteString(": " + s.Description)
+		}
+	}
+	a.notice(cmd, b.String())
+}
+
+// compactCommand summarizes the chat's older history now, whether or not
+// automatic compaction is on, and writes the summary to the transcript.
+func (a *app) compactCommand(cmd string) {
+	if a.busy.Peek() {
+		a.notice(cmd, "A run is in flight: wait for it to finish or stop it before compacting.")
+		return
+	}
+	c := a.cur
+	if c == nil {
+		return
+	}
+	store := a.ensureStore(c)
+	if store == nil || store.Empty() {
+		a.notice(cmd, "Nothing to compact yet.")
+		return
+	}
+	res, err := a.compactHistory(context.Background(), store, true)
+	if err != nil {
+		a.notice(cmd, "Could not compact this chat: "+err.Error())
+		return
+	}
+	if !res.Compacted {
+		a.notice(cmd, "Nothing to compact yet: the history is already short enough to keep as it is.")
+		return
+	}
+	_ = session.AppendEvent(store.Dir(), session.Event{
+		Type: "compact",
+		Text: fmt.Sprintf("%d -> %d messages, %d -> %d tokens", res.BeforeItems, res.AfterItems, res.BeforeTokens, res.AfterTokens),
+	})
+	a.notice(cmd, fmt.Sprintf("Compacted the history: %d messages (%d tokens) became %d messages (%d tokens).",
+		res.BeforeItems, res.BeforeTokens, res.AfterItems, res.AfterTokens))
+}
+
+// expandCommand turns a /NAME of a skill or of a custom command into the
+// message the model gets: "Use the NAME skill." for a skill, the command's
+// template with $ARGUMENTS filled for a custom command. It reports whether
+// the line named a skill or a custom command; a line that names neither is
+// not sent to the model.
+func (a *app) expandCommand(text string) (string, bool) {
+	fields := strings.Fields(text)
+	if len(fields) == 0 || !strings.HasPrefix(fields[0], "/") {
+		return text, true
+	}
+	name := strings.TrimPrefix(fields[0], "/")
+	args := commandArg(text, fields[0])
+	for _, s := range a.skillsFor(a.cur) {
+		if !strings.EqualFold(s.Name, name) {
+			continue
+		}
+		msg := "Use the " + s.Name + " skill."
+		if args != "" {
+			msg += "\n\n" + args
+		}
+		return msg, true
+	}
+	for _, c := range a.commandsFor(a.cur) {
+		if !strings.EqualFold(c.Name, name) {
+			continue
+		}
+		if out := c.Expand(args); out != "" {
+			return out, true
+		}
+		return text, true
+	}
+	return text, false
+}
+
+// commandArg is what follows the command word, with the spaces between kept
+// so a chat name can hold them.
+func commandArg(text, word string) string {
+	rest := strings.TrimPrefix(text, word)
+	return strings.TrimSpace(rest)
+}
+
+// unsafeOn reports whether the session-only unsafe mode is on.
+func (a *app) unsafeOn() bool {
+	return a.mode() == approval.Unsafe
+}
+
+// notice adds a local exchange to the chat: what the user typed and yy's
+// answer, without asking the model.
+func (a *app) notice(cmd, reply string) {
+	mine := a.newTurn(true)
+	mine.text.Set(cmd)
+	t := a.newTurn(false)
+	t.text.Set(reply)
+	t.done.Set(true)
+	a.pinToEndFor(t)
+}
+
+// stop cancels the run in flight.
+func (a *app) stop() {
+	if a.cancel != nil {
+		a.cancel()
+	}
+}
+
+// runTurn answers the prompt with the model. Without a key there is nothing
+// to ask, so say so in the turn instead of leaving it blank.
+func (a *app) runTurn(ctx context.Context, t *turn, prompt string) error {
+	if strings.TrimSpace(a.cfg.APIKey) == "" {
+		return fmt.Errorf("No API key set. Open the settings (⋯) and paste one to talk to a model.")
+	}
+	return a.ask(ctx, t, prompt)
+}
+
+// post runs fn in the window, on the main thread.
+func (a *app) post(fn func()) {
+	a.c.Post(fn)
+}
+
+// fail shows the error in the turn.
+func (a *app) fail(t *turn, err error) {
+	msg := err.Error()
+	if i := strings.IndexByte(msg, '\n'); i >= 0 {
+		msg = msg[:i]
+	}
+	if len(msg) > 300 {
+		msg = msg[:300] + "…"
+	}
+	a.post(func() {
+		t.err.Set(msg)
+	})
+}
+
+// done finishes the turn, and the steps still running.
+func (a *app) done(t *turn) {
+	a.post(func() {
+		for _, st := range t.steps.Peek() {
+			if !st.done.Peek() {
+				st.doneAt = time.Now()
+				st.done.Set(true)
+			}
+		}
+		t.done.Set(true)
+		c := a.conversationOf(t)
+		if c != nil {
+			c.busy = false
+			c.cancel = nil
+		}
+		// The chat's meter in the list follows the turn that just ended.
+		a.now.Set(time.Now())
+		if a.cur == nil || c != a.cur {
+			// Another chat is open: its own state stays as it is.
+			return
+		}
+		a.pinToEndFor(t)
+		a.busy.Set(false)
+		a.running--
+		if a.running <= 0 {
+			a.running = 0
+			a.ticking = false
+		}
+		a.cancel = nil
+	})
+}
+
+// elapsed is how long ago t was, in whole seconds.
+func elapsed(t, now time.Time) string {
+	d := now.Sub(t)
+	if d < time.Second {
+		return "1s"
+	}
+	return fmt.Sprintf("%ds", int(d.Seconds()+0.5))
+}
+
+// startTicker wakes the clock of the running steps, and keeps it waking while
+// something runs.
+func (a *app) startTicker() {
+	if a.ticking {
+		return
+	}
+	a.ticking = true
+	a.now.Set(time.Now())
+	a.tick()
+}
+
+func (a *app) tick() {
+	if !a.ticking {
+		return
+	}
+	a.now.Set(time.Now())
+	a.c.After(250*time.Millisecond, a.tick)
+}
+
+// addStep adds a step to the turn, running. A call that already has a step
+// keeps it: the same call can be reported by both the stream and the guard.
+func (a *app) addStep(t *turn, callID, lead, strong, tail string) {
+	if callID != "" {
+		for _, st := range t.steps.Peek() {
+			if st.callID == callID {
+				return
+			}
+		}
+	}
+	a.ids++
+	st := &step{
+		id:      a.ids,
+		callID:  callID,
+		lead:    lead,
+		strong:  strong,
+		tail:    tail,
+		started: time.Now(),
+		done:    ui.NewSignal(false),
+	}
+	t.steps.Update(func(ss []*step) []*step { return append(ss, st) })
+	a.pinToEndFor(t)
+}
+
+// endStep finishes the step of a call.
+func (a *app) endStep(t *turn, callID string) {
+	for _, st := range t.steps.Peek() {
+		if st.callID == callID && !st.done.Peek() {
+			st.doneAt = time.Now()
+			st.done.Set(true)
+		}
+	}
+}
+
+// pinToEnd keeps the thread at its end while its reader stays there: it does
+// nothing once the reader has scrolled away.
+func (a *app) pinToEnd() {
+	if !a.pinned || a.list == nil || !a.list.Valid() {
+		return
+	}
+	a.list.ScrollToEnd()
+}
+
+// pinToEndFor pins the thread only for a turn of the chat on show: a run of
+// another chat must not scroll this one.
+func (a *app) pinToEndFor(t *turn) {
+	if a.cur == nil || t.conv != a.cur.id {
+		return
+	}
+	a.pinToEnd()
+}
+
+// visibleSteps says whether the turn shows what the agent did.
+func visibleSteps(t *turn) bool {
+	return len(t.steps.Get()) > 0
+}
+
+// workedFor is the line under a finished run: how long it took, and how many
+// steps.
+func workedFor(t *turn, now time.Time) string {
+	d := now.Sub(t.began)
+	if t.done.Get() && len(t.steps.Peek()) == 0 {
+		return ""
+	}
+	secs := int(d.Seconds() + 0.5)
+	if secs < 1 {
+		secs = 1
+	}
+	n := len(t.steps.Peek())
+	if n == 0 {
+		return fmt.Sprintf("Worked for %ds", secs)
+	}
+	return fmt.Sprintf("Worked for %ds · %d steps", secs, n)
+}
+
+// markdownOptions is how yy shows a model's Markdown.
+func markdownOptions() *markdown.Options {
+	return &markdown.Options{
+		Theme: &markdown.Theme{
+			FontSize:       14.5,
+			LineHeight:     1.62,
+			CodeSize:       0.86,
+			BlockSpacing:   0.85,
+			Text:           fgText,
+			Muted:          fgMuted,
+			Link:           fgAccent,
+			Strong:         fgText,
+			StrongWeight:   style.Bold,
+			Code:           fgText,
+			CodeBackground: bgField,
+		},
+		PreserveLineBreaks: false,
+		// Code wraps rather than scrolling sideways: a sideways scroller
+		// takes the wheel over it, and the thread stops scrolling there.
+		WrapCode: true,
+	}
+}

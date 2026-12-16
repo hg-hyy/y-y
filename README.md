@@ -1,6 +1,6 @@
 # yy
 
-<img src="resources/icon.png" width="88" alt="yy">
+<img src="internal/app/resources/icon.png" width="88" alt="yy">
 
 一个用 Go 写的桌面 Agent：窗口由 [mygo](https://github.com/egoist/mygo) 自己绘制（原生 UI，不是 WebView），
 对话与工具调用由 [Microsoft Agent Framework for Go](https://github.com/microsoft/agent-framework-go) 驱动，
@@ -47,14 +47,14 @@ replace github.com/microsoft/agent-framework-go => D:/github/mygo/agent-framewor
 按本机实际路径调整后：
 
 ```bash
-go run .                 # 直接运行（会有控制台，方便看日志）
+go run ./cmd/yy          # 直接运行（会有控制台，方便看日志）
 build.cmd                # 正式构建：无控制台、可拖动的 yy.exe
 ```
 
 `build.cmd` 里的构建命令就是加上 `-H=windowsgui`：
 
 ```bash
-go build -trimpath -ldflags "-s -w -H=windowsgui" -o yy.exe .
+go build -trimpath -ldflags "-s -w -H=windowsgui" -o yy.exe ./cmd/yy
 ```
 
 `-H=windowsgui` 决定这个 exe 是 GUI 子系统，双击不会弹出 cmd 窗口。
@@ -231,12 +231,12 @@ yy mcp remove demo
 
 ## 图标与窗口按钮
 
-图标是靛蓝渐变圆角方块上的白色 `yy`（`#6F68FF → #4633D9`，135°），`resources/icon.png` 为 1024×1024 原图，
-`resources/tray.png` 为 32×32 托盘图标，`app.ico` 与 `rsrc_windows_amd64.syso` 供 exe 使用。重新生成：
+图标是靛蓝渐变圆角方块上的白色 `yy`（`#6F68FF → #4633D9`，135°），`internal/app/resources/icon.png` 为 1024×1024 原图，
+`internal/app/resources/tray.png` 为 32×32 托盘图标，`cmd/yy/app.ico` 与 `cmd/yy/rsrc_windows_amd64.syso` 供 exe 使用。重新生成：
 
 ```bash
-YY_ICON=1 go test -run TestIcon .                      # 画出 resources/icon.png 与 app.ico
-rsrc -ico app.ico -o rsrc_windows_amd64.syso -arch amd64
+YY_ICON=1 go test -run TestIcon ./internal/app         # 画出 internal/app/resources/icon.png 与 cmd/yy/app.ico
+rsrc -ico cmd/yy/app.ico -o cmd/yy/rsrc_windows_amd64.syso -arch amd64
 build.cmd
 ```
 
@@ -245,15 +245,15 @@ build.cmd
 ## 测试
 
 ```bash
-go test ./...            # 全量：内部包 + 主包端到端（假 SSE 服务，不调真实模型）
+go test ./...            # 全量：内部包 + internal/app 端到端（假 SSE 服务，不调真实模型）
 go vet ./...
-YY_SNAPSHOT=1 go test -run TestSnapshots .   # 重新生成 screenshots/yy-*.png
+YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app   # 重新生成 screenshots/yy-*.png
 ```
 
 - 关键包（`internal/policy`、`internal/approval`、`internal/sandbox`、`internal/transcript` 等）可用
   `go test -race ./...` 跑竞态检测，需要本机有 C 编译器（cgo/gcc）；本仓库开发机上未安装 gcc，
   因此 `-race` 需在具备 gcc 的环境补跑。
-- 主包流程测试用 `ui.Tester` 离屏驱动真实视图，覆盖发送/流式渲染、审批通过/拒绝、信任询问、
+- `internal/app` 流程测试用 `ui.Tester` 离屏驱动真实视图，覆盖发送/流式渲染、审批通过/拒绝、信任询问、
   unsafe 与 `/tools`、命令、设置面板、会话恢复、headless NDJSON 与退出码等。
 - 安全回归：`go test ./internal/policy ./internal/approval ./internal/sandbox ./internal/prompt`。
 - 界面图由 `ui.Render` / `ui.Tester.Image` 离屏渲染，web view 是系统子视图，离屏图里没有它。
@@ -262,30 +262,38 @@ YY_SNAPSHOT=1 go test -run TestSnapshots .   # 重新生成 screenshots/yy-*.png
 
 ```
 yy/
-  main.go         入口：mcp / headless 子命令分发、窗口、托盘、单实例
-  view.go         窗口 UI：顶栏 / 对话 / 输入区 / 设置与审批对话框
-  chat.go         会话状态（turn、step、信号）、发送、命令分发、计时、自动滚动
-  commands.go     /mcp /model /context /diff /export /tools /doctor /help /exit 与未知命令建议
-  slash.go        / 候选菜单
-  sidebar.go      左侧会话栏、审批弹窗、模型与审批选择器、会话 meter
-  projects.go     项目：新建 / 进入 / 改名 / 移除
-  conversations.go 会话模型：新建、切换、标题、置顶、删除
-  sessions.go     会话落盘恢复、fork、rename、/undo
-  trust.go        信任询问弹窗
-  context.go      工作区、上下文块、技能与命令发现
-  agent.go        Agent Framework 接线：工具表、审批链、流式更新、runCore
-  skills_provider.go  skills provider 与脚本执行
-  mcptools.go     MCP 工具挂载
-  tools.go        calculate 与 fetch_url
-  headless.go     -p / --json / -c 命令行模式
-  headless_*.go   Windows 下附着控制台 / 其他平台空实现
-  config.go       config.json 读写与默认值
-  llm.go          摘要器与 LLM 分类器
-  theme.go / icons.go / buttons.go / panel.go / browser.go / explorer.go / doceditor.go / tray.go / logo.go / dib.go
+  cmd/yy/
+    main.go       入口：调用 internal/app.Main，传递命令行参数与退出码
+    app.ico       图标源文件
+    rsrc_windows_amd64.syso  Windows 资源（图标），随 main 包链接
+  internal/app/   桌面应用与 CLI 实现（package app）
+    entry.go      Main：mcp / headless 子命令分发、窗口、托盘、单实例
+    resources/    运行时嵌入的资源（icon.png、tray.png）
+    view.go       窗口 UI：顶栏 / 对话 / 输入区 / 设置与审批对话框
+    chat.go       会话状态（turn、step、信号）、发送、命令分发、计时、自动滚动
+    commands.go   /mcp /model /context /diff /export /tools /doctor /help /exit 与未知命令建议
+    slash.go      / 候选菜单
+    sidebar.go    左侧会话栏、审批弹窗、模型与审批选择器、会话 meter
+    projects.go   项目：新建 / 进入 / 改名 / 移除
+    conversations.go 会话模型：新建、切换、标题、置顶、删除
+    sessions.go   会话落盘恢复、fork、rename、/undo
+    trust.go      信任询问弹窗
+    context.go    工作区、上下文块、技能与命令发现
+    agent.go      Agent Framework 接线：工具表、审批链、流式更新、runCore
+    skills_provider.go  skills provider 与脚本执行
+    mcptools.go   MCP 工具挂载
+    tools.go      calculate 与 fetch_url
+    headless.go   -p / --json / -c 命令行模式
+    headless_*.go Windows 下附着控制台 / 其他平台空实现
+    config.go     config.json 读写与默认值
+    llm.go        摘要器与 LLM 分类器
+    theme.go / icons.go / buttons.go / panel.go / browser.go / explorer.go / doceditor.go / tray.go / logo.go / dib.go
+    *_test.go     单元测试与 phase3–7 端到端流程测试（假 SSE + ui.Tester）
+  internal/       approval / compact / hooks / mcp / models / policy / prompt / sandbox /
+                  session / skills / tools / transcript
   docs/           port-design.md（设计与阶段验收）、security.md（安全模型）
-  internal/       policy / approval / sandbox / tools / transcript / session / prompt / skills /
-                  mcp / compact / hooks / models
   screenshots/    深色、浅色、进行中的界面图
+  build.cmd       Windows GUI 构建脚本
 ```
 
 几个实现要点：

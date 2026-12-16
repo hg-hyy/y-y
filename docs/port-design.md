@@ -115,24 +115,28 @@ yy 的例外只有一条：**桌面通用用户需要安全兜底**，因此审�
 
 ## 2. 总体架构
 
-### 2.1 包结构（建议）
+### 2.1 包结构（最终布局）
 
 ```
 yy/
-  main.go                     mygo App / Window / 托盘 / 单实例；子命令分发（mcp、-p headless）
-  view.go chat.go sidebar.go ...   现有 UI（会话列表、审批弹窗、设置、状态行）
+  cmd/yy/main.go              薄入口：调用 internal/app.Main(args)，以返回码退出
+  internal/app/               桌面应用与命令行实现（package app）
+    entry.go                  Main：mcp / headless 子命令分发、mygo App / Window / 托盘 / 单实例
+    view.go chat.go sidebar.go ...    UI（会话列表、审批弹窗、设置、状态行）与 Agent 接线
+    resources/                运行时嵌入资源（icon.png、tray.png）
   internal/
-    agent/       装配：instructions、工具表、中间件链、context provider、provider 构造
     policy/      红线与危险判定（ToolAccessPolicy 的 Go 版）、审批模式
     approval/    红线 guard（Function 中间件）+ toolapproval 接入 + UI 请求/响应桥
-    tools/       read_file / write_file / edit_file / bash / fetch_url
     sandbox/     路径策略与 CheckWrite
-    session/     sessions/<id>/ 读写、fileHistory、fork/rename/delete、transcript 编辑采纳、meter 行
+    tools/       read_file / write_file / edit_file / bash / fetch_url / calculate
+    session/     sessions/<id>/ 读写、fork/rename/delete、journal、repair
+    transcript/  transcript / meta / meter 行 / 编辑采纳 / 成本统计
+    prompt/      系统提示词、unsafe/basic 指令、上下文块
     mcp/         MCP 客户端（stdio / streamable HTTP）+ `yy mcp` CLI
-    skills/      SKILL.md 发现、/skills、/NAME、commands 目录
-    compaction/  兜底摘要（包一层 agent/compaction 或自写）
+    skills/      SKILL.md 发现、自定义命令
+    compact/     兜底摘要（封装 agent/compaction）
     hooks/       pre_bash / post_bash / post_turn / on_session_start
-    meter/       token/成本估算、每轮 meter 行
+    models/      内置价格表与上下文窗口
 ```
 
 ### 2.2 数据目录（`%APPDATA%\yy\`，权限 0700）

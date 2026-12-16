@@ -1,0 +1,121 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"yy/internal/approval"
+	"yy/internal/sandbox"
+	"yy/internal/tools"
+)
+
+// TestZeroConfigDefaults pins the first-run configuration: a fresh profile
+// works without writing any config, with the safe defaults on and every
+// optional extension off.
+func TestZeroConfigDefaults(t *testing.T) {
+	isolateProfile(t)
+	cfg := loadConfig()
+	if cfg.provider() != "openai" {
+		t.Errorf("provider = %q, want openai", cfg.provider())
+	}
+	if cfg.Approval != "auto" {
+		t.Errorf("approval = %q, want auto", cfg.Approval)
+	}
+	if got := cfg.sandboxMode(); got != sandbox.WorkspaceWrite {
+		t.Errorf("sandbox = %v, want workspace_write", got)
+	}
+	if cfg.Compaction.enabled() {
+		t.Error("compaction is on by default, want off")
+	}
+	for name, on := range map[string]bool{
+		"todo":            cfg.Extensions.todo(),
+		"plan":            cfg.Extensions.plan(),
+		"file_memory":     cfg.Extensions.fileMemory(),
+		"llm_classifier":  cfg.Extensions.llmClassifier(),
+		"otel":            cfg.Extensions.otel(),
+		"mcp.mount":       cfg.MCP.mountTools(),
+		"skills.provider": cfg.Skills.provider(),
+	} {
+		if on {
+			t.Errorf("%s is on by default, want off", name)
+		}
+	}
+	if len(cfg.MCPServers) != 0 {
+		t.Errorf("MCP servers = %v, want none", cfg.MCPServers)
+	}
+	if !cfg.Tools.web() {
+		t.Error("fetch_url is off by default, want on")
+	}
+	if !cfg.trashSessions() {
+		t.Error("trashSessions is off by default, want on")
+	}
+	if got, want := cfg.outputMaxChars(), tools.DefaultOutputMaxChars; got != want {
+		t.Errorf("outputMaxChars = %d, want %d", got, want)
+	}
+	// A config that names unsafe starts in auto: unsafe is session-only.
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "yy", "config.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"approval":"unsafe"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadConfig().Approval; got != approval.Auto.String() {
+		t.Errorf("stored approval unsafe loaded as %q, want auto", got)
+	}
+}
+
+// TestSecurityDocStatesBoundaries locks the statements docs/security.md must
+// keep making: the shell has no sandbox, approval is not an isolation
+// boundary, untrusted folders skip project instructions and skills, and the
+// key and transcripts are plaintext with 0600 permissions.
+func TestSecurityDocStatesBoundaries(t *testing.T) {
+	raw, err := os.ReadFile("../../docs/security.md")
+	if err != nil {
+		t.Fatalf("read docs/security.md: %v", err)
+	}
+	doc := string(raw)
+	for _, want := range []string{
+		"shell 没有沙箱",
+		"审批是防误操作，不是隔离边界",
+		"未信任目录不加载 AGENTS.md 与项目 skills",
+		"0600",
+		"auth.json",
+		"明文",
+		"以当前用户权限运行",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("docs/security.md does not state %q", want)
+		}
+	}
+}
+
+// TestReadmeCoversBuildAndHeadless keeps the README usable from a clean
+// checkout: build command, config path, headless flags and command table.
+func TestReadmeCoversBuildAndHeadless(t *testing.T) {
+	raw, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatalf("read README.md: %v", err)
+	}
+	doc := string(raw)
+	for _, want := range []string{
+		"-H=windowsgui",
+		"config.json",
+		"yy -p",
+		"--json",
+		"yy mcp",
+		"/unsafe",
+		"/tools",
+		"docs/security.md",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("README.md does not mention %q", want)
+		}
+	}
+}

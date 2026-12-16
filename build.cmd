@@ -5,7 +5,7 @@ setlocal
 set "GO=go"
 where go >nul 2>nul || set "GO=%USERPROFILE%\.local\go\bin\go.exe"
 
-"%GO%" build -trimpath -ldflags "-s -w -H=windowsgui" -o yy.exe .
+"%GO%" build -trimpath -ldflags "-s -w -H=windowsgui" -o yy.exe ./cmd/yy
 if errorlevel 1 (
   echo build failed
   exit /b 1

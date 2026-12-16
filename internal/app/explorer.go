@@ -1,0 +1,183 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// fsEntry is one row of the explorer: a folder, or a file.
+type fsEntry struct {
+	path string
+	name string
+	dir  bool
+	size int64
+}
+
+// filesPanel is the explorer: the folder on show, and what it holds.
+func (a *app) filesPanel() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Align(s.Center), s.Gap(1),
+			s.Padding(0, 5)).Children(func() {
+			a.iconButton("Up one level", chevronUpIcon, a.dirUp)
+			ui.Text(func() string { return a.shortDir() }).
+				Style(s.Grow(1), s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(1), s.Padding(0, 4))
+			a.iconButton("Choose a folder", folderIcon, a.pickDir)
+		})
+		ui.Box().Style(s.Height(1), s.Background(fgLine))
+		ui.Show(func() bool { return a.dirNote.Get() != "" }, func() {
+			ui.Text(func() string { return a.dirNote.Get() }).
+				Style(s.FontSize(11.5), s.TextColor(fgDanger), s.MaxLines(3), s.Padding(8, 10))
+		}, nil)
+		ui.Show(func() bool { return len(a.entries.Get()) == 0 }, func() {
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(20)).Children(func() {
+				ui.Text("This folder is empty").Style(s.FontSize(11.5), s.TextColor(fgFaint))
+			})
+		}, func() {
+			ui.List(a.entries, func(e fsEntry) string { return e.path }, func(e fsEntry, _ ui.ListRow) {
+				a.fileRow(e)
+			}).Style(s.Grow(1), s.MinHeight(0), s.Padding(4))
+		})
+	})
+}
+
+// fileRow is a folder or a file: a press opens the one, or enters the other.
+func (a *app) fileRow(e fsEntry) {
+	ic := docIcon
+	if e.dir {
+		ic = folderIcon
+	}
+	ui.ButtonBase().Label(e.name).Tooltip(e.path).OnClick(func() {
+		if e.dir {
+			a.loadDir(e.path)
+			return
+		}
+		a.openFile(e.path)
+	}).Style(s.Width(s.Fill), s.Height(27), s.Align(s.Center), s.Gap(8), s.Padding(0, 7),
+		s.Radius(7), s.Cursor(s.CursorPointer), s.Hover(s.Background(bgField))).
+		Children(func() {
+			ui.Icon(ic).Style(s.FontSize(13), s.TextColor(func() s.Color {
+				if e.dir {
+					return fgAccent
+				}
+				return fgMuted
+			}))
+			ui.Text(e.name).Style(s.Grow(1), s.FontSize(12.5), s.TextColor(fgText), s.MaxLines(1))
+			if !e.dir {
+				ui.Text(humanSize(e.size)).Style(s.FontSize(10.5), s.TextColor(fgFaint))
+			}
+		})
+}
+
+// loadDir reads a folder into the explorer.
+func (a *app) loadDir(path string) {
+	path = filepath.Clean(path)
+	ents, err := os.ReadDir(path)
+	if err != nil {
+		a.dirNote.Set(err.Error())
+		return
+	}
+	out := make([]fsEntry, 0, len(ents))
+	for _, ent := range ents {
+		e := fsEntry{path: filepath.Join(path, ent.Name()), name: ent.Name(), dir: ent.IsDir()}
+		if !e.dir {
+			if info, err := ent.Info(); err == nil {
+				e.size = info.Size()
+			}
+		}
+		out = append(out, e)
+	}
+	// The folders first, then both by name, as a file manager lists them.
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].dir != out[j].dir {
+			return out[i].dir
+		}
+		return strings.ToLower(out[i].name) < strings.ToLower(out[j].name)
+	})
+	a.dirPath.Set(path)
+	a.dirNote.Set("")
+	a.entries.Set(out)
+}
+
+// shortDir is the folder on show, with the home folder as "~".
+func (a *app) shortDir() string {
+	path := a.dirPath.Peek()
+	if path == "" {
+		return "No folder"
+	}
+	if home := homeDir(); home != "" && strings.HasPrefix(path, home) {
+		return "~" + strings.TrimPrefix(path, home)
+	}
+	return path
+}
+
+// dirUp shows the folder the one on show is in.
+func (a *app) dirUp() {
+	path := a.dirPath.Peek()
+	if path == "" {
+		return
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return
+	}
+	a.loadDir(parent)
+}
+
+// pickDir asks for a folder to show.
+func (a *app) pickDir() {
+	win := a.win
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Title:     "Choose a folder",
+			Parent:    win,
+			Directory: true,
+		})
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		path := paths[0]
+		a.post(func() { a.loadDir(path) })
+	}()
+}
+
+// openFile reads a text file into the Markdown editor.
+func (a *app) openFile(path string) {
+	name := filepath.Base(path)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		a.c.Toast("Could not read " + name + ": " + err.Error())
+		return
+	}
+	if len(data) > 1<<20 {
+		a.c.Toast(name + " is too large to edit here")
+		return
+	}
+	if strings.IndexByte(string(data), 0) >= 0 {
+		a.c.Toast(name + " does not look like text")
+		return
+	}
+	a.docPath.Set(path)
+	a.docText.Set(string(data))
+	a.docDirty.Set(false)
+	a.panelTab.Set(tabDoc)
+}
+
+// humanSize is a file's size, as short as it reads.
+func humanSize(n int64) string {
+	switch {
+	case n < 1024:
+		return fmt.Sprintf("%d B", n)
+	case n < 1024*1024:
+		return fmt.Sprintf("%.0f KB", float64(n)/1024)
+	case n < 1024*1024*1024:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+	}
+	return fmt.Sprintf("%.1f GB", float64(n)/(1024*1024*1024))
+}
