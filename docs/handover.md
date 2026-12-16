@@ -1,7 +1,7 @@
 # yy 交接文档
 
-> 更新：2026-12-16 · HEAD `c6f2ddc` · 工作区含未提交改动
-> 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`roadmap.md`](roadmap.md)（后续开发路线图，含 mygo 调研报告交叉验证）、[`../README.md`](../README.md)（使用与构建）
+> 更新：2026-12-16 · 最新提交见 `git log` · 工作区干净（roadmap P0-1/P0-2/P0-3 已完成并推送 `github` 远端 `main`）
+> 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`roadmap.md`](roadmap.md)（后续开发路线图，含 mygo 调研报告交叉验证）、[`release.md`](release.md)（发布与自动更新）、[`../README.md`](../README.md)（使用与构建）
 > 工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)
 
 ## 1. 项目概览与当前状态
@@ -9,12 +9,12 @@
 yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 Microsoft Agent Framework for Go 驱动，
 模型走任意 OpenAI 兼容 Chat Completions 接口；同一套内核也支持 `yy mcp ...` 与 `yy -p ...` 无窗口模式。
 
-- 语言/模块：Go 1.27.5，module `yy`；`go.mod` 锁定伪版本 `github.com/egoist/mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8`（上游 `922687f5b`）与 `github.com/microsoft/agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c`（上游 `6bb6944`），**无本地 `replace`**；CI 见 `.github/workflows/ci.yml`（windows：gofmt/vet/test/clang `-race`/build；ubuntu：linux 交叉编译）与手动 `framework-check.yml`
+- 语言/模块：Go 1.27.5，module `yy`；`go.mod` 锁定伪版本 `github.com/egoist/mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8`（上游 `922687f5b`）与 `github.com/microsoft/agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c`（上游 `6bb6944`），**无本地 `replace`**；CI 见 `.github/workflows/ci.yml`（windows：gofmt/vet/test/MinGW gcc `-race`/build；ubuntu：linux 交叉编译）、手动 `framework-check.yml` 与推送 `v*` 标签触发的 `release.yml`
 - 入口：`cmd/yy/main.go` → `internal/app.Main(args []string) int`
-- 代码布局：`internal/app`（桌面 UI + CLI + Agent 接线，87 个 Go 文件含测试），`internal/*` 16 个独立包（`applog`、`approval`、`compact`、`hooks`、`mcp`、`models`、`policy`、`prompt`、`sandbox`、`session`、`skills`、`snapshot`、`tools`、`transcript`、`yyhome` 及 `app`）
-- 测试：`go build ./...`、`go vet ./...`、`go test ./...` 全绿（`internal/app` 约 100s，其余 15 个内部包通过；共 342 个顶层测试函数）；`CGO_ENABLED=1 CC=clang go test -race ./internal/...` 16 个内部包全部通过（本机已装 scoop llvm/clang）
-- 构建：`build.cmd`（根目录 `yy.exe`）或 `release.cmd`（版本化产物到 `dist/`）
-- 版本注入：`-ldflags "-X yy/internal/app.Version=<version>"`，`yy --version` 与 `/doctor` 可查看
+- 代码布局：`internal/app`（桌面 UI + CLI + Agent 接线，含测试约 90 个 Go 文件），`internal/*` 16 个独立包（`applog`、`approval`、`compact`、`hooks`、`mcp`、`models`、`policy`、`prompt`、`sandbox`、`session`、`skills`、`snapshot`、`tools`、`transcript`、`yyhome` 及 `app`）
+- 测试：`go build ./...`、`go vet ./...`、`go test ./... -count=1` 全绿（`internal/app` 约 140s；共 75 个测试文件、352 个顶层测试函数）；`-race`（本机 `CC=clang`，CI 用 MinGW gcc）16 个内部包全部通过
+- 构建：`build.cmd`（根目录 `yy.exe`）或 `release.cmd`（版本化产物到 `dist/`；`go tool mygo build` 产出安装包与签名更新清单）
+- 版本注入：`mygo.json` 的 `version` 与 `-ldflags "-X yy/internal/app.Version=<version>"`，`yy --version` 与 `/doctor` 可查看；未注入时回落到 `mygo.App.Version()`
 
 ## 2. 移植阶段完成情况（对照 `docs/port-design.md`）
 
@@ -36,11 +36,11 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - `1fd09c2`：新增 `release.cmd` 一键发布（测试 → 构建 → `dist/` 打包）与版本注入、`yy --version`、`/doctor` 的 `Version:` 行
 - `c6f2ddc`：新增交接文档与项目工作记忆
 
-工作区（未提交，2026-12-16 后续改动）：数据目录统一到 `%USERPROFILE%\.yy\`、运行日志、默认工作区 `.yy/workspace`、产物卡片与右侧面板（Web/Files/Editor/Terminal）、内嵌 `ghostty-vt.dll` 与 `mygo build` 发布、`ssh`/`web_search`/`now`/`ask_user` 工具、插话排队 UI、侧栏两组、红线补齐、`yy skill` 安装器、5 个 `browser_*` 工具、`skill_install`/`mcp_add` 安装工具、`auth.json` 拆分、每轮目录快照（`internal/snapshot`）、`ssh` 工具 `-race` 竞态修复、`agentx` 偏差记录、上下文看板与自动压缩配置（`internal/app/contextmeter.go`、`compaction.percent`）、`rg` 搜索工具、两栏设置面板（`internal/app/settings.go`，主题/快捷键/模型/安全）、发送与语音快捷键配置（`config.Shortcuts`）、审批记录（`internal/app/approvallog.go`、`approvals.json`）、输入框底部固定文案、设置面板语言页（中文/English）与左侧导航背景高亮（模型页不再放压缩设置）、语言接入多语言翻译（`internal/app/i18n.go`，`a.lang` 驱动整组重建）、发送/停止按钮 32px 圆钮与停止态高亮、编辑重发改为 `Store.Rewind(t.start)` 保留历史（修上下文丢失）、右侧问题历史条细化（14×2 标记，悬浮面板/标记同步高亮并加长到 24）。
+工作区（2026-12-16 后续改动，均已提交并推送 `github` `main`）：数据目录统一到 `%USERPROFILE%\.yy\`、运行日志、默认工作区 `.yy/workspace`、产物卡片与右侧面板（Web/Files/Editor/Terminal）、内嵌 `ghostty-vt.dll` 与 `mygo build` 发布、`ssh`/`web_search`/`now`/`ask_user` 工具、插话排队 UI、侧栏两组、红线补齐、`yy skill` 安装器、5 个 `browser_*` 工具、`skill_install`/`mcp_add` 安装工具、`auth.json` 拆分、每轮目录快照（`internal/snapshot`）、`ssh` 工具 `-race` 竞态修复、`agentx` 偏差记录、上下文看板与自动压缩配置（`internal/app/contextmeter.go`、`compaction.percent`）、`rg` 搜索工具、两栏设置面板（`internal/app/settings.go`，主题/快捷键/模型/安全）、发送与语音快捷键配置（`config.Shortcuts`）、审批记录（`internal/app/approvallog.go`、`approvals.json`）、输入框底部固定文案、设置面板语言页（中文/English）与左侧导航背景高亮（模型页不再放压缩设置）、语言接入多语言翻译（`internal/app/i18n.go`，`a.lang` 驱动整组重建）、发送/停止按钮 32px 圆钮与停止态高亮、编辑重发改为 `Store.Rewind(t.start)` 保留历史（修上下文丢失）、右侧问题历史条细化（14×2 标记，悬浮面板/标记同步高亮并加长到 24）、CI + 依赖锁定（P0-1）、发布与自动更新（P0-2：`updates` + `update.go` + `release.yml` + `docs/release.md`）、窗口与面板状态记忆（P0-3：`state.go` + `window-state.json` + `config.json` 的 `window`）。
 
 ## 3. 剩余工作
 
-> **后续路线见 [`roadmap.md`](roadmap.md)**：P0 交付可复现与桌面基础（CI + 依赖锁定、自动更新、窗口/面板状态记忆、通知 + 全局快捷键）、P1 Agent 体验与桌面集成（Diff 视图、SSH 终端标签、Shell 隔离与审计日志、语音输入、编辑器多标签）、P2 能力扩展与质量门禁（worktree、子 Agent/Plan、MCP 双向、视觉回归与性能、合规署名）、P3 探索项。本节 §3.1–§3.4 是移植阶段的收尾缺口与边界，仍然有效。
+> **后续路线见 [`roadmap.md`](roadmap.md)**：P0 交付可复现与桌面基础（CI + 依赖锁定、自动更新、窗口/面板状态记忆、通知 + 全局快捷键）、P1 Agent 体验与桌面集成（Diff 视图、SSH 终端标签、Shell 隔离与审计日志、语音输入、编辑器多标签）、P2 能力扩展与质量门禁（worktree、子 Agent/Plan、MCP 双向、视觉回归与性能、合规署名）、P3 探索项。**P0-1/P0-2/P0-3 已完成**，下一项 P0-4（系统通知 + 全局快捷键）。本节 §3.1–§3.4 是移植阶段的收尾缺口与边界，仍然有效。
 
 ### 3.1 验收缺口（移植文档 DoD 尚未完全闭环，优先处理）
 
@@ -119,11 +119,13 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 ### 3.4 发布与运行边界（非阶段项，交付前注意）
 
-> 这些边界中的前三项已列入 `roadmap.md` P0（CI + 依赖锁定、自动更新、状态记忆），Voice 列入 P1-8；在完成前仍按下述现状理解。
+> 这些边界中已完成的：本地 `replace`/CI（P0-1）、发布与自动更新（P0-2）、窗口/面板状态记忆（P0-3）；Voice 仍列入 P1-8，按下述现状理解。
 
-- ~~**本地 `replace` 依赖**~~：已解决（2026-12-16，roadmap P0-1）：`go.mod` 改为锁定伪版本，仓库无本机绝对路径；新增 GitHub Actions CI 与框架升级兼容检查 workflow，升级流程见 README。`release.cmd` 的自动更新/安装包仍待 P0-2。
+- ~~**本地 `replace` 依赖**~~：已解决（2026-12-16，roadmap P0-1）：`go.mod` 改为锁定伪版本，仓库无本机绝对路径；新增 GitHub Actions CI 与框架升级兼容检查 workflow，升级流程见 README。
+- ~~**发布与自动更新**~~：已解决（2026-12-16，roadmap P0-2）：`mygo.json` 的 `updates` + `CHANGELOG.md` + `release.cmd` + `.github/workflows/release.yml` + `docs/release.md`，应用内设置 › 更新页、托盘检查更新与回滚提示；仓库 secret `MYGO_UPDATER_PRIVATE_KEY` 已设置。仍需实际打 `v0.1.0` 标签走一遍 `release.yml`，再发更高版本验证自更新与回滚。
+- ~~**窗口与面板状态记忆**~~：已解决（2026-12-16，roadmap P0-3）：`state.go` 的 `windowStateStore` 存 `%USERPROFILE%\.yy\window-state.json`（`StateKey: "main"`），`config.json` 的 `window` 存侧栏/面板宽度、折叠状态与面板标签；拖动 300ms 防抖，退出时 `flushLayout()` 立即落盘。
 - **只接了 OpenAI 兼容 Chat Completions**：Azure/Foundry、Anthropic 等需要另接 provider。
-- **README「已知边界」**：`Voice` 按钮置灰；面板文件浏览器只读、编辑器一次一个文件；窗口大小与面板宽度不持久化；托盘残留旧图标属已知现象；`/undo` 目录快照只覆盖会话工作区（忽略 `.git`/`.yy`/`node_modules`，超限跳过，保留最近 20 轮，不跟踪工作区外改动）。
+- **README「已知边界」**：`Voice` 按钮置灰；面板文件浏览器只读、编辑器一次一个文件；托盘残留旧图标属已知现象；`/undo` 目录快照只覆盖会话工作区（忽略 `.git`/`.yy`/`node_modules`，超限跳过，保留最近 20 轮，不跟踪工作区外改动）。
 - **平台**：桌面与资源构建面向 Windows（`-H=windowsgui`、`rsrc_windows_amd64.syso`、`headless_windows.go`）；非 Windows 仅有 `headless_other.go` 空实现，未做构建验证。
 
 ## 4. 环境与依赖约束
@@ -141,7 +143,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 | 领域 | 主要文件 |
 |---|---|
 | 入口/版本 | `cmd/yy/main.go`、`internal/app/entry.go`、`internal/app/version.go` |
-| 配置 | `internal/app/config.go`（`config.json` 0600 + `auth.json` 0600 存 API key；`loadConfig`/`loadAuthKey`/`saveAuthKey`） |
+| 配置/状态记忆 | `internal/app/config.go`（`config.json` 0600 + `auth.json` 0600 存 API key；`loadConfig`/`loadAuthKey`/`saveAuthKey`）、`internal/app/state.go`（`window-state.json` 的 `windowStateStore`、`windowConfig`、`windowOptions`、布局防抖与 `flushLayout`） |
 | Agent 接线/核心循环 | `internal/app/agent.go`（`runCore`/`runContext`/`runSink`、工具表、`prepare`） |
 | 审批/红线 | `internal/policy/`、`internal/approval/`、`internal/app/approval_flow_test.go` |
 | 工具/沙箱/留底 | `internal/tools/`、`internal/sandbox/` |
@@ -155,7 +157,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 | 安装类工具 | `internal/app/installtools.go`（`skill_install`/`mcp_add`）、`internal/skills/install.go`（`InstallText`）、`internal/mcp/config.go` 的 `AddServer` |
 | 终端 | `internal/app/terminal.go`（多标签、跟随会话目录、关闭清理）、`native_windows.go`/`native_other.go`（内嵌 `native/windows_amd64/ghostty-vt.dll` 并释放到 `%LOCALAPPDATA%\yy\natives\<sha256>\`） |
 | Headless / CLI | `internal/app/headless.go`、`headless_windows.go`、`headless_other.go` |
-| 构建/发布 | `mygo.json`、`build.cmd`、`release.cmd`（`go tool mygo build`）、`cmd/yy/app.ico`、`cmd/yy/rsrc_windows_amd64.syso` |
+| 构建/发布/更新 | `mygo.json`、`CHANGELOG.md`、`build.cmd`、`release.cmd`（`go tool mygo build`）、`internal/app/update.go`（`mygo.Updater` 检查/安装/回滚提示）、`.github/workflows/{ci,release,framework-check}.yml`、`docs/release.md`、`cmd/yy/app.ico`、`cmd/yy/rsrc_windows_amd64.syso` |
 | 测试 | `internal/app/phase3_flow_test.go` … `phase8_test.go`、`approval_flow_test.go`、`tools_flow_test.go` 等；内部包各自 `*_test.go` |
 
 ## 6. 关键行为约定（改动时勿破坏）
@@ -163,7 +165,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - 默认工具（18 个，顺序由 `tools_schema_test.go` 与 `phase6_flow_test.go` 锁定）：`read_file`/`write_file`/`edit_file`/`bash`/`calculate`/`rg`/`fetch_url`/`web_search`/`browser_open`/`browser_snapshot`/`browser_click`/`browser_type`/`browser_eval`/`now`/`ssh`/`ask_user`/`skill_install`/`mcp_add`；`tools.web=false` 同时去掉 `fetch_url`、`web_search` 与 5 个 `browser_*`（含提示词里的名字与 `/doctor` 的 Tools 行），不影响 `rg`；`/doctor` 的 Tools 行由 `a.toolNames()` 动态生成。MCP 工具与 skills provider 默认不挂。schema 预算锁定为 7044（`TestToolSchemaBudget`）。
 - `rg` 搜索工具（`internal/tools/search.go` 的 `Workspace.Search(ctx, RGInput)`，`RGInput{pattern, path?, glob?, ignore_case?, max_results?}`）：`exec.LookPath("rg")` 缺失返回安装提示；`path` 默认工作区根并经 `w.guard().CheckRead(path)` 沙箱校验；`cmd.Dir` 为工作区根，固定参数 `--line-number --no-heading --color never --with-filename --max-columns 400 --max-columns-preview`，可选 `--ignore-case`/`--glob`，`-e <pattern> -- <relpath>`；`DefaultSearchResults=50`、`MaxSearchResults=200`、单次超时 `30s`，超限提前 cancel 并追加 `… stopped after N matches; narrow the pattern, glob or path for more`；rg 退出码 1 视为无匹配返回 `No matches for "<pattern>" in <path>.`（工作区写 `the workspace`）；只读、不弹审批。`toolsMinimal()` 仍只有 4 个基础工具，不含 `rg`。
 - 侧栏底部只留 yy logo（`logo.go`，Label/Tooltip `Settings`），点它打开设置面板；原右侧齿轮 `Theme` 图标已删除（`sidebar_test.go` 的 `TestSidebarFootStaysPut` 断言 `AccessNamed("Settings")`）。
-- 两栏设置面板（`internal/app/settings.go`，原 `view.go` 的单栏对话框已删除）：`ui.Dialog(a.open)` 720×540，左栏宽 168 六个导航按钮 `Theme`/`Language`/`Shortcuts`/`Model`/`Security`/`Usage`（`settingsNav` + `a.settingsTab`），选中项用 `bgNavActive` 填充、悬停 `bgNavHover`、文字 `fgText` + Semibold（浅色主题下原 `bgFieldHover` 与侧栏底色相同，故新增这两个色）；右栏 `settingsTitle()` + `ui.TabPanels(a.settingsTab, settingsTheme, settingsLanguage, settingsShortcuts, settingsModel, settingsSecurity, settingsUsage)` + Cancel/Save；每页 `settingsPage()`（`ui.ScrollView`+`Column`）。主题页 `Segmented(fTheme, "System","Light","Dark").Label("Theme mode")`；语言页 `Segmented(fLanguage, "中文","English").Label("Language")`；模型页 Provider/Base URL/API key/Model + MCP servers + Skills provider（**不含** Auto-compact）；安全页 Approval mode/Sandbox/Trusted folders + 审批记录；`Usage` 页是 token 消耗明细。`openSettingsOn(tab)` 直达某页。`saveSettings()` 写回全部字段并 `model.reset`、`saveAuthKey`、`cfg.save()`、`voiceHotkey.Set(cfg.Shortcuts.voiceKey())`、`applyTheme()`、语言变化时 `setInterfaceLanguage` + `a.lang.Set`（触发视图重建）与 `refreshTray()`、关对话框，**不写 `cfg.Compaction`**；主题、语言与快捷键在 Save 前不生效（`TestThemeButton`、`TestSaveSettings`、`TestLanguageSetting` 锁定）。测试里点开 Settings 后须先点对应导航（`Language`/`Model`/`Shortcuts`/`Security`/`Usage`）再找控件。
+- 两栏设置面板（`internal/app/settings.go`，原 `view.go` 的单栏对话框已删除）：`ui.Dialog(a.open)` 720×540，左栏宽 168 七个导航按钮 `Theme`/`Language`/`Shortcuts`/`Model`/`Security`/`Usage`/`Updates`（`settingsNav` + `a.settingsTab`），选中项用 `bgNavActive` 填充、悬停 `bgNavHover`、文字 `fgText` + Semibold（浅色主题下原 `bgFieldHover` 与侧栏底色相同，故新增这两个色）；右栏 `settingsTitle()` + `ui.TabPanels(a.settingsTab, settingsTheme, settingsLanguage, settingsShortcuts, settingsModel, settingsSecurity, settingsUsage, settingsUpdate)` + Cancel/Save；每页 `settingsPage()`（`ui.ScrollView`+`Column`）。主题页 `Segmented(fTheme, "System","Light","Dark").Label("Theme mode")`；语言页 `Segmented(fLanguage, "中文","English").Label("Language")`；模型页 Provider/Base URL/API key/Model + MCP servers + Skills provider（**不含** Auto-compact）；安全页 Approval mode/Sandbox/Trusted folders + 审批记录；`Usage` 页是 token 消耗明细；`Updates` 页显示版本、`Check for updates`、发布说明与 `Install and restart`（`update.go`，见下）。`openSettingsOn(tab)` 直达某页（`Updates` 页会触发检查更新）。`saveSettings()` 写回全部字段并 `model.reset`、`saveAuthKey`、`cfg.save()`、`voiceHotkey.Set(cfg.Shortcuts.voiceKey())`、`applyTheme()`、语言变化时 `setInterfaceLanguage` + `a.lang.Set`（触发视图重建）与 `refreshTray()`、关对话框，**不写 `cfg.Compaction`**；主题、语言与快捷键在 Save 前不生效（`TestThemeButton`、`TestSaveSettings`、`TestLanguageSetting` 锁定）。测试里点开 Settings 后须先点对应导航（`Language`/`Model`/`Shortcuts`/`Security`/`Usage`/`Updates`）再找控件。
 - Token 消耗页（`settings.go` 的 `settingsUsage`/`collectUsage`/`totalUsage`/`usageRowView`/`usageRowTokens`/`usageRowMeta`/`usageTotalsLine`/`fmtUsageCost`）：读 `session.List(a.sessionRoot())` 各会话 `meta.json`，跳过无 token 记录的会话，按 `InputTokens+OutputTokens` 降序（相同按 `UpdatedAt` 降序）；每行显示标题、总 token（`fmtTokens` + ` tok`）、`in / out / cached`（有推理 token 加 `reasoning`）、成本（`CostKnown` 否显示 `cost unknown`；`CostMicros` 为 0 而 `CostUSD>0` 时回填）、模型、轮数、`2006-01-02 15:04`；顶部汇总卡 `Total tokens` + `in/out/cached/cost/chats`（有未知成本时 `+ unknown` 或 `cost unknown`）。数据在 `a.usageRows *ui.Signal[[]usageRow]`，`openSettings()` 与点击 `Usage` 导航时 `refreshUsage()` 重读；空态 `Token usage` + `No token usage recorded yet.`（`settings_test.go` 的 `TestSettingsPages`、`settings_flow_test.go` 的 `TestUsagePage` 锁定）。
 - 语言配置（`config.json` 的 `language`，`config.Language`）：`en`（默认）或 `zh`，`config.language()` 归一（`zh-CN`/`zh-hans`/`chinese`/`中文` 都算 `zh`，其他非法值回退 `en`）；设置面板「语言」页选 `中文`/`English`，Save 时写入归一后的 key；`loadConfig` 从用户配置拷贝（`settings_flow_test.go` 的 `TestLanguageSetting`/`TestLanguageConfigDefaults` 锁定）。
 - 多语言翻译（`internal/app/i18n.go`）：不依赖 `mygo generate` 的 catalog，自建轻量层——全局 `appLanguage atomic.Value`（`setInterfaceLanguage`/`interfaceLanguage`/`isChinese`）与 `tr(en, zh)`，`newApp` 与 `saveSettings` 播种/更新；`a.lang *ui.Signal[string]`，`view()` 用 `ui.DynamicOn(a.lang, a.viewBody)`，切语言时整组重建，所有构建期求值的文案随之重算；`convTitle`（默认标题 `New chat` 显示为「新聊天」）、`modeTitle`/`modeTitleName`/`modeHint`（审批模式显示名）、`approvalName`/`sandboxName` 供显示层使用。逻辑与存储仍保持英文（默认标题、`approvals.json` 的 `Mode`、`userAsk*` 发给模型的文本、`approvalRecord.Decision`、artifact action `Created/Updated/Edited`），只在显示时翻译（`artifactActionName`、`askChoiceNote` 等）。`describeCall` 的步骤行也经 `tr`。托盘菜单在 `setUpTray` 按当前语言构建，切换语言时 `refreshTray()` 重建。
@@ -192,7 +194,9 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - headless 复用 `runCore`；`--json` 每行一个事件，同一工具调用只发一条 `step`（`runHeadless` 不设 `rc.onStep`）。
 - 安全边界与明文数据口径见 `docs/security.md`；`docs/port-design.md` Phase 8 有对应断言测试（`phase8_test.go` 会读取 `../../README.md`、`../../docs/security.md`）。
 - 右侧面板终端是用户手动操作：不是模型工具，不经审批、不在文件沙箱/红线内；新终端目录跟随当前会话（项目路径或 `%USERPROFILE%\.yy\workspace`），关闭标签/切换或删除聊天/退出时 `term.Close()`。`ghostty-vt.dll` 内嵌进 `yy.exe`（发布只需一个 exe），启动时校验 SHA-256 释放到用户缓存并设 `MYGO_GHOSTTY_VT`。
-- 发布：`release.cmd` 走 `go tool mygo build -skip-installer`（`mygo.json` + `go.mod` 的 `tool` 指令），只把 `dist\mygo-build\windows-amd64\yy.exe` 打进 `dist\yy-<version>-windows-amd64\` 与 zip；`MYGO_LDFLAGS="-X yy/internal/app.Version=<version>"` 注入版本。`mygo build` 首次需要 `ghostty-vt.dll` 在 `%LOCALAPPDATA%\mygo\natives\<sha256>\`（缺失会联网下载校验）。
+- 发布：`release.cmd` 走 `go tool mygo build -version <v> -o dist\mygo-build\windows-amd64`（`mygo.json` + `go.mod` 的 `tool` 指令），产物有 `yy.exe`、NSIS 安装包 `yy-setup-<v>-amd64.exe`、签名更新归档 `yy-<v>-windows-amd64.tar.gz` 与 `update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`；私钥取 `MYGO_UPDATER_PRIVATE_KEY` 或本机 `%APPDATA%\mygo\update-keys\mygo-update.key`（不入库），公钥在 `mygo.json` 的 `updates.publicKey`。`mygo build` 首次需要 `ghostty-vt.dll` 在 `%LOCALAPPDATA%\mygo\natives\<sha256>\`（缺失会联网下载校验）。
+- 自动更新（`internal/app/update.go`）：启动约 4 秒后静默检查；设置 › 更新页与托盘「检查更新…」手动检查；`mygo.Updater.Enabled()` 为假（dev/未打包构建）提示无法自动更新；发现新版本显示发布说明与 `Install and restart`，下载按百分比更新状态，成功后 `mygo.App.Relaunch()` 重启，失败保留旧版本可重试；启动时 `RolledBack()` 提示被回滚的版本。测试用 `updatesEnabled`/`updatesCheck`/`updatesRelaunch` 变量打桩（`update_test.go`）。发布流程见 `docs/release.md`。
+- 窗口与布局记忆（`internal/app/state.go`）：`windowOptions` 给主窗口 `StateKey: "main"`，`Main` 在 `Run` 前 `app.SetWindowStateStore(windowStateStore{})`，状态存 `%USERPROFILE%\.yy\window-state.json`（0600，写临时文件后改名；损坏 JSON 忽略）；`config.json` 的 `window` 存 `sidebarWidth`/`sidebarClosed`/`panelWidth`/`panelOpen`/`panelTab`，`newApp` 用 `windowConfig.normalized()` 取默认并 clamp（侧栏 200–420 默认 252，面板 320–720 默认 400，未知标签回落 `web`）；`viewBody` 的 `ui.Watch` 监听 `windowLayout()`，变化后 300ms 防抖（`saveLayoutSoon`）经 `a.post(a.saveLayout)` 写 `config.json`，`OnWillQuit` 调 `flushLayout()` 立即落盘。`rememberLayout` 在 `entry.go` 创建窗口后置真，测试 app 默认不写真实配置；`TestWindowStateStore`/`TestLayoutRestored`/`TestLayoutClamped`/`TestLayoutSavedAcrossRestart` 锁定。离屏回落由 mygo 的 `restoreWindowStateFrom` 处理（按主屏尺寸适配并居中）。
 - Remote SSH 分两层：Agent 有 `ssh` 工具，可在远端执行单条命令（每次调用独立连接、无持久会话、无 SFTP 文件工具、不支持密码交互/TTY）；右侧面板终端仍只跑本机 shell，尚未内置 SSH 终端标签（可手敲系统 `ssh`）；插件 `Options.Conn` 接受 `io.ReadWriteCloser`，可作为后续接入 SSH 终端标签的扩展点。
 
 ## 7. 交接检查清单

@@ -18,11 +18,10 @@
 **已具备**
 - 18 个默认工具（schema 预算 7044）、四模式审批与 91 条红线、沙箱、每轮目录快照与 `/undo`、会话持久化与 journal/repair、自动压缩与上下文看板、MCP 客户端与 Skills 安装器。
 - 依赖锁定与 CI：`go.mod` 锁定 `mygo@v1.0.0-beta.13.0.20261215151100-922687f5b0d8` 与 `agent-framework-go@v0.4.1-0.20261215144827-6bb694456d3c`（无本地 `replace`）；`.github/workflows/ci.yml` 在 windows-latest 跑 gofmt/vet/test/gcc `-race`/`build.cmd`，ubuntu 跑 linux 交叉编译；`framework-check.yml` 手动跑框架升级兼容检查；`release.yml` 推送 `v*` 标签签名发布。
-- mygo 集成：`mygo.json`（含 `updates` 更新源）+ `release.cmd`（`go tool mygo build`：安装包、签名更新归档与清单）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量/更新）、自动更新（设置页检查/安装/进度/回滚提示）、中文/英文界面翻译、审批记录。
-- 测试：74 个测试文件、347 个顶层测试函数，`go vet ./...`、`go test ./... -count=1` 与 `-race`（gcc，16 个内部包）全绿。
+- mygo 集成：`mygo.json`（含 `updates` 更新源）+ `release.cmd`（`go tool mygo build`：安装包、签名更新归档与清单）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量/更新）、自动更新（设置页检查/安装/进度/回滚提示）、中文/英文界面翻译、审批记录、窗口与面板状态记忆（`window-state.json` + `config.json` 的 `window`）。
+- 测试：75 个测试文件、352 个顶层测试函数，`go vet ./...`、`go test ./... -count=1` 与 `-race`（gcc，16 个内部包）全绿。
 
 **缺口（按影响排序）**
-- **桌面状态不持久**：未用 `WindowOptions.StateKey`/`SetWindowStateStore`，`panelW`/侧栏宽度不记忆。
 - **无系统通知、无全局快捷键**：后台完成/等待审批/`ask_user` 时只能盯窗口；快捷键目前只在窗口聚焦时生效。
 - **无 Diff 视图**：`edit_file`/`write_file` 改动只能看文本，未用 `ui/editor.DiffView`。
 - **SSH 只有单条命令**：`ssh` 工具每次独立连接，无持久会话/SFTP；右侧终端仅本机。
@@ -52,9 +51,11 @@
 - 本地验证：`go tool mygo build`（带密钥）产出安装包+签名清单，`yy.exe --version` → `yy 0.1.0`；`release.cmd 0.1.0 -notest` 全流程通过；`gofmt`/`go vet`/`go test ./... -count=1` 全绿。
 - 待办（需对外发布动作）：打 `v0.1.0` 标签实际走一遍 `release.yml`，再发一个更高版本验证 vN→vN+1 自更新与回滚。
 
-**3. 窗口与面板状态记忆**
-- `WindowOptions.StateKey` + `SetWindowStateStore` 记住窗口位置与尺寸；`panelW`、侧栏宽度、右侧面板当前标签写入 `config.json`。
-- 验收：重启后恢复窗口尺寸/位置、右侧面板宽度与上次打开的标签；窗口在屏幕外时回落到主屏居中。
+**3. 窗口与面板状态记忆** —— ✅ 已完成（2026-12-16）
+- `entry.go` 的窗口选项加 `StateKey: "main"`（`windowOptions`），并通过 `App.SetWindowStateStore(windowStateStore{})` 把状态存到 `%USERPROFILE%\.yy\window-state.json`（0600，与 `config.json` 同目录；`state.go` 实现 `LoadWindowStates`/`SaveWindowStates`，损坏文件忽略）。离屏回落由 mygo 的 `restoreWindowStateFrom` 负责：保存的位置不在任何显示器工作区内时按主屏尺寸适配并居中。
+- `config.json` 新增 `window` 字段（`sidebarWidth` / `sidebarClosed` / `panelWidth` / `panelOpen` / `panelTab`）；`newApp` 读取并 clamp 到分隔线允许范围（会话栏 200–420 默认 252，面板 320–720 默认 400，未知标签回落到 `web`），越界值不会把窗口开坏。
+- 拖动分隔线、折叠/打开会话栏或面板、切换面板标签后由 `ui.Watch` 触发，约 300ms 防抖后写回 `config.json`；退出时 `OnWillQuit` 调 `flushLayout()` 立即落盘。`rememberLayout` 只在窗口创建后置真，测试里的 app 不会写真实用户配置。
+- 测试：`state_test.go`（`TestWindowStateStore`、`TestWindowOptionsRememberState`、`TestLayoutRestored`、`TestLayoutClamped`、`TestLayoutSavedAcrossRestart`）。文档：README 的界面/配置/目录结构/已知边界同步。
 
 **4. 系统通知 + 全局快捷键**
 - `mygo.NewNotification` 在后台轮次完成、等待审批、`ask_user` 时提醒，点击聚焦窗口并定位对应会话（先做“点击激活窗口”，会话定位视通知回调能力而定）。
@@ -150,3 +151,10 @@
   - `internal/app/update.go` + `update_test.go`：检查更新（启动静默检查、设置页与托盘手动检查）、下载进度、安装并重启、失败保留旧版本、`RolledBack` 回滚提示；设置新增“更新”页，托盘加“检查更新…”。
   - `release.cmd` 产出安装包+签名更新文件；`.github/workflows/release.yml` 推送 `v*` 标签自动构建、签名、上传并发布；`docs/release.md` 记录流程；仓库 secret `MYGO_UPDATER_PRIVATE_KEY` 已设置。
   - 下一步：P0-3 窗口/面板状态记忆 → P0-4 通知 + 全局快捷键；实际打 tag 发布验证自更新。
+
+- **2026-12-16 · P0-3 窗口与面板状态记忆：已完成**
+  - 新增 `internal/app/state.go`：`windowStateStore` 把窗口状态存到 `%USERPROFILE%\.yy\window-state.json`（`App.SetWindowStateStore`）；`windowOptions` 加 `StateKey: "main"`；`windowConfig` 读写 `config.json` 的 `window`（`sidebarWidth`/`sidebarClosed`/`panelWidth`/`panelOpen`/`panelTab`），`normalized()` clamp 宽度并把未知标签回落 `web`。
+  - `newApp` 按 `window` 恢复会话栏/面板宽度、折叠状态与面板标签；`viewBody` 的 `ui.Watch` 监听布局变化，300ms 防抖写回 `config.json`；`OnWillQuit` 调 `flushLayout()` 立即落盘；`rememberLayout` 保证测试 app 不写真实用户配置。
+  - 窗口离屏回落沿用 mygo 的 `restoreWindowStateFrom`（不在任何显示器工作区时按主屏尺寸适配并居中）。
+  - 新增 `state_test.go` 5 个测试；README/roadmap/handover/记忆同步；全量 `go test ./... -count=1` 全绿。
+  - 下一步：P0-4 系统通知 + 全局快捷键。

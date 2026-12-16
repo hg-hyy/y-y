@@ -8,6 +8,7 @@
 
 界面是深色单窗口、居中的对话流、底部圆角输入区；左边是可折叠、可拖宽的会话栏，
 右边是可折叠的工具面板（网页 / 文件 / 编辑器 / 终端），中间分隔线可拖动。
+窗口的位置与尺寸、两侧宽度、右侧面板打开的标签在重启后恢复；窗口若落在已断开的显示器上，会回到主屏居中。
 侧栏底部单独一块固定区域放 yy 图标，点一下打开设置面板，不会被会话列表顶走。
 
 ![深色，一次完成的运行](screenshots/yy-dark-answer.png)
@@ -66,7 +67,9 @@
 - **MCP**：`yy mcp` CLI 管理 stdio / streamable HTTP server 与 `tools` / `call`；默认只在首条消息里列 server 名，
   可选把工具挂成 `mcp__<server>__<tool>` 并走审批。也可以把 server 配置粘贴给 agent，由 `mcp_add` 工具写入 `config.json`（需审批，重启后生效）。
 - **桌面界面**：可折叠/可拖宽的会话栏（项目、聊天两组），右侧 Web page / Files / Editor / Terminal 面板，
-  设置面板（两栏：左侧「主题 / 语言 / 快捷键 / 模型 / 安全 / 用量」，当前页有背景高亮，右侧对应配置；语言页选 中文 / English；模型页 Provider、Base URL、Key、Model、MCP、Skills；安全页审批模式、沙箱、信任目录与审批记录），托盘与单实例。
+  设置面板（两栏：左侧「主题 / 语言 / 快捷键 / 模型 / 安全 / 用量 / 更新」，当前页有背景高亮，右侧对应配置；语言页选 中文 / English；模型页 Provider、Base URL、Key、Model、MCP、Skills；安全页审批模式、沙箱、信任目录与审批记录），托盘与单实例。
+  窗口位置/尺寸与最大化状态由 mygo 记住（`%USERPROFILE%\.yy\window-state.json`），会话栏与右侧面板的宽度、折叠状态、
+  面板标签记在 `config.json` 的 `window` 里；拖动分隔线、开关面板或切标签后约 0.3 秒写入，退出时立即落盘。
 - **终端**：右侧面板的 Terminal 标签，基于 mygo 的终端插件（libghostty-vt）在 ConPTY 里跑本机 shell，可开多个标签；
   新终端的工作目录跟随当前会话（项目聊天用项目路径，无项目聊天用 `%USERPROFILE%\.yy\workspace`）；
   关标签、切换/删除聊天、退出时结束对应 shell。终端是给你手动用的，不经过 Agent 审批，也不在文件沙箱里。
@@ -224,6 +227,13 @@ dist/
   "model": "gpt-4.1-mini",
   "theme": "system",
   "language": "en",
+  "window": {
+    "sidebarWidth": 252,
+    "sidebarClosed": false,
+    "panelWidth": 400,
+    "panelOpen": false,
+    "panelTab": "web"
+  },
   "shortcuts": {"send": "enter", "voice": "ctrl+shift+space"},
   "approval": "auto",
   "sandbox": "workspace_write",
@@ -262,6 +272,7 @@ dist/
 
 - 默认零配置可用：`workspace_write`、`auto`、压缩关（开启后默认在窗口的 87% 处自动摘要）、todo/plan/memory 等扩展全关、MCP/skills 为空。
 - `language`：界面语言，`en`（默认）或 `zh`（也认 `zh-CN` / `zh-hans` / `中文`）；非法值按 `en` 处理，可在设置面板的「语言」页改。界面文案经 `internal/app/i18n.go` 的 `tr(en, zh)` 翻译，切换时用 `ui.DynamicOn` 整体重建视图；会话默认标题、审批记录模式与发给模型的文本仍按英文存储，只在显示层翻译。
+- `window`：窗口布局记忆。`sidebarWidth`（会话栏宽度，200–420，默认 252）、`sidebarClosed`（会话栏折叠）、`panelWidth`（右侧面板宽度，320–720，默认 400）、`panelOpen`（面板是否打开）、`panelTab`（面板标签：`web` / `files` / `doc` / `term`）；越界或未知值按默认/边界处理。窗口自身的位置、尺寸、最大化/全屏记在同目录的 `window-state.json`（mygo 的 `StateKey: "main"`），落在屏幕外时回落到主屏居中。
 - `shortcuts`：`send` 是发送键（`enter` 默认，或 `ctrl+enter`；选 `ctrl+enter` 时 Enter 换行）；`voice` 是语音快捷键（`ctrl+shift+space` 默认，或 `ctrl+alt+v` / `f9`）。非法值按默认处理，可在设置面板的「快捷键」页改。
 - `compaction`：`enabled` 开关（默认 `false`，在输入框底部的上下文看板里改）；`percent` 是自动压缩的触发水位
   （窗口的百分比，有效范围 50–95，越界或未写按 87）；`reserve_tokens` 大于 0 时直接按它算水位（优先于 `percent`，
@@ -277,7 +288,8 @@ dist/
 - 数据目录统一在 `%USERPROFILE%\.yy\` 下：`sessions/`（transcript、meta、journal）、`file-history/`（文件改动留底）、
   `snapshots/`（每轮开始前的工作区目录快照，供 `/undo` 使用）、`exports/`（`/export` 输出）、`memory/`（file memory 扩展）、
   `logs/yy.log`（运行日志，超过 1 MB 轮转为 `yy.log.1`）。
-  另有 `approvals.json`（审批记录，最新在前，最多保留 100 条，0600 明文，可在设置面板「安全」页查看与清空）。
+  另有 `approvals.json`（审批记录，最新在前，最多保留 100 条，0600 明文，可在设置面板「安全」页查看与清空）、
+  `window-state.json`（窗口位置、尺寸与最大化/全屏，0600）。
   旧位置 `%APPDATA%\yy\` 下的这些数据会在首次使用时自动迁移过来。
 
 ## 命令
@@ -466,6 +478,7 @@ yy/
     theme.go / icons.go / buttons.go / panel.go / browser.go / explorer.go / doceditor.go / tray.go / logo.go / dib.go
     terminal.go   右侧面板 Terminal：多标签、跟随会话目录、关闭与清理
     update.go     自动更新：检查、下载安装进度、重启与回滚提示，设置 › 更新 页
+    state.go      窗口与布局记忆：window-state.json 读写（mygo StateKey）、config.json 的 window 字段、拖动防抖落盘
     native_windows.go  把内嵌的 ghostty-vt.dll 释放到用户缓存并设置 MYGO_GHOSTTY_VT
     native_other.go    其他平台的空实现
     native/windows_amd64/ghostty-vt.dll  内嵌的终端库（libghostty-vt，SHA-256 见 native_windows.go）
@@ -502,7 +515,7 @@ yy/
   仅作上下文溢出兜底；`todo`/`plan`/`file_memory`/`llm_classifier`/`otel` 扩展默认关闭。
   看板的分项占比是按消息与工具清单估算的，`LastContextTokens` 有记录时按它等比缩放，脚注标 `default` 表示该模型不在价格/窗口表里、按 128K 计算。
 - 语音输入尚未实现：`Voice` 按钮置灰，设置里的语音快捷键触发时只弹提示 `Voice input is not available yet`；
-  面板文件浏览器只读浏览，编辑器一次一个文件；窗口大小与面板宽度只在本次运行有效。
+  面板文件浏览器只读浏览，编辑器一次一个文件。窗口位置/尺寸（`window-state.json`）与会话栏/面板宽度、折叠状态、标签（`config.json` 的 `window`）会跨启动记住；拖动时约 0.3 秒防抖，异常退出可能丢掉最后一次未落盘的布局改动。
 - **Remote SSH**：Agent 有 `ssh` 工具可在远端执行单条命令（密钥/ssh-agent、known_hosts 校验、`~/.ssh/config` 别名；
   不支持密码交互，每次调用独立连接，无持久会话与 SFTP 文件工具）。右侧面板终端仍只跑本机 shell，尚未内置 SSH 标签；
   需要交互式登录远端时可在终端里直接运行系统 `ssh`，或后续基于插件 `Options.Conn` 扩展。

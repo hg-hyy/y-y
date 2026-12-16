@@ -1,0 +1,178 @@
+package app
+
+import (
+	"os"
+	"testing"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"yy/internal/yyhome"
+)
+
+// TestWindowStateStore keeps the window's bounds in the person's yy folder
+// and ignores a damaged file rather than failing to open the window.
+func TestWindowStateStore(t *testing.T) {
+	isolateProfile(t)
+	store := windowStateStore{}
+	if states, err := store.LoadWindowStates(); err != nil || len(states) != 0 {
+		t.Fatalf("a fresh profile has states %v, %v", states, err)
+	}
+	want := map[string]mygo.WindowState{
+		windowStateKey: {X: 120, Y: 80, Width: 1400, Height: 900, Maximized: true},
+	}
+	if err := store.SaveWindowStates(want); err != nil {
+		t.Fatalf("saving the window state: %v", err)
+	}
+	path, err := yyhome.Path(windowStateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("window-state.json is not in the yy folder: %v", err)
+	}
+	got, err := store.LoadWindowStates()
+	if err != nil {
+		t.Fatalf("loading the window state: %v", err)
+	}
+	if got[windowStateKey] != want[windowStateKey] {
+		t.Fatalf("loaded %+v, want %+v", got[windowStateKey], want[windowStateKey])
+	}
+
+	// A damaged file is no state, not an error.
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = store.LoadWindowStates()
+	if err != nil || len(got) != 0 {
+		t.Fatalf("a damaged file gave %v, %v", got, err)
+	}
+}
+
+// TestWindowOptionsRememberState: the window carries a state key, so mygo
+// remembers where it was and how big it was.
+func TestWindowOptionsRememberState(t *testing.T) {
+	isolateProfile(t)
+	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	opts := a.windowOptions("#08080A")
+	if opts.StateKey != windowStateKey {
+		t.Fatalf("the window has state key %q, want %q", opts.StateKey, windowStateKey)
+	}
+	if opts.Width != 1200 || opts.Height != 760 || opts.MinWidth != minWidth {
+		t.Fatalf("the window options changed: %dx%d min %d", opts.Width, opts.Height, opts.MinWidth)
+	}
+}
+
+// TestLayoutRestored: the widths of the chat list and the panel, which
+// tool the panel showed, and whether each was open come back from the
+// config.
+func TestLayoutRestored(t *testing.T) {
+	isolateProfile(t)
+	cfg := config{
+		BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark",
+		Window: windowConfig{SidebarWidth: 300, PanelWidth: 520, PanelTab: "files", PanelOpen: true},
+	}
+	a := newApp(cfg)
+	if got := a.sidebarW.Peek(); got != 300 {
+		t.Fatalf("the chat list opens %v wide, want 300", got)
+	}
+	if !a.sidebar.Peek() {
+		t.Fatal("the chat list opens closed")
+	}
+	if got := a.panelW.Peek(); got != 520 {
+		t.Fatalf("the panel opens %v wide, want 520", got)
+	}
+	if !a.panel.Peek() {
+		t.Fatal("the panel opens closed")
+	}
+	if got := a.panelTab.Peek(); got != tabFiles {
+		t.Fatalf("the panel opens on tab %d, want the files", got)
+	}
+
+	// A closed list and the terminal tab come back too.
+	b := newApp(config{
+		BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark",
+		Window: windowConfig{SidebarClosed: true, PanelTab: "term", PanelOpen: true},
+	})
+	if b.sidebar.Peek() {
+		t.Fatal("the closed chat list opened again")
+	}
+	if got := b.panelTab.Peek(); got != tabTerm {
+		t.Fatalf("the panel opens on tab %d, want the terminal", got)
+	}
+}
+
+// TestLayoutClamped: a config naming impossible widths or an unknown tab
+// still opens a usable window.
+func TestLayoutClamped(t *testing.T) {
+	isolateProfile(t)
+	cases := []struct {
+		in             windowConfig
+		sidebar, panel float32
+		tab            int
+	}{
+		{windowConfig{SidebarWidth: 5000, PanelWidth: 5000, PanelTab: "bogus"}, maxSidebarWidth, maxPanelWidth, tabWeb},
+		{windowConfig{SidebarWidth: 10, PanelWidth: 10, PanelTab: "doc"}, minSidebarWidth, minPanelWidth, tabDoc},
+		{windowConfig{}, defaultSidebarWidth, defaultPanelWidth, tabWeb},
+	}
+	for _, c := range cases {
+		a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark", Window: c.in})
+		if got := a.sidebarW.Peek(); got != c.sidebar {
+			t.Errorf("%+v: the chat list opens %v wide, want %v", c.in, got, c.sidebar)
+		}
+		if got := a.panelW.Peek(); got != c.panel {
+			t.Errorf("%+v: the panel opens %v wide, want %v", c.in, got, c.panel)
+		}
+		if got := a.panelTab.Peek(); got != c.tab {
+			t.Errorf("%+v: the panel opens on tab %d, want %d", c.in, got, c.tab)
+		}
+	}
+}
+
+// TestLayoutSavedAcrossRestart drags the dividers, picks the files tab,
+// and finds the same layout in the next launch.
+func TestLayoutSavedAcrossRestart(t *testing.T) {
+	isolateProfile(t)
+	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	// The window is up: layout changes are kept from here.
+	a.rememberLayout = true
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	// The chat list wider, the panel open on Files, the panel narrower.
+	tt.Drag(ui.Point{X: 252, Y: 300}, ui.Point{X: 292, Y: 300})
+	tt.Frame()
+	a.panel.Set(true)
+	a.panelTab.Set(tabFiles)
+	tt.Frame()
+	tt.Drag(ui.Point{X: 799.5, Y: 300}, ui.Point{X: 839.5, Y: 300})
+	tt.Frame()
+	if got := a.sidebarW.Peek(); got != 292 {
+		t.Fatalf("the chat list is %v wide, want 292", got)
+	}
+	if got := a.panelW.Peek(); got != 360 {
+		t.Fatalf("the panel is %v wide, want 360", got)
+	}
+
+	// The layout is written once it stays still for a moment.
+	waitTerm(t, tt, "the layout to be saved", func() bool {
+		w := loadConfig().Window
+		return w.SidebarWidth == 292 && w.PanelWidth == 360 && w.PanelTab == "files" && w.PanelOpen
+	})
+
+	// The next launch opens as it was left.
+	b := newApp(loadConfig())
+	if got := b.sidebarW.Peek(); got != 292 {
+		t.Fatalf("the chat list opens %v wide, want 292", got)
+	}
+	if got := b.panelW.Peek(); got != 360 {
+		t.Fatalf("the panel opens %v wide, want 360", got)
+	}
+	if !b.panel.Peek() {
+		t.Fatal("the panel opens closed")
+	}
+	if got := b.panelTab.Peek(); got != tabFiles {
+		t.Fatalf("the panel opens on tab %d, want the files", got)
+	}
+}

@@ -81,6 +81,7 @@ func (a *app) setUpQuit() {
 	// would otherwise be cancelled and the icon would outlive it.
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		a.flushLayout()
 		a.closeTerminalsOnly()
 		a.dropTray()
 	})

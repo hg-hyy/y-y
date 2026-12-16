@@ -33,6 +33,11 @@ type config struct {
 	Theme string `json:"theme"`
 	// Language is the interface language: "en" (default) or "zh".
 	Language string `json:"language,omitempty"`
+	// Window is the layout the window remembers between runs: the widths
+	// of the chat list and the panel, the tool the panel shows, and
+	// whether each was open. Where the window sat and how big it was is
+	// kept by mygo in window-state.json.
+	Window windowConfig `json:"window"`
 	// Approval is when yy asks before it runs a tool: "auto", "network" or
 	// "always". "unsafe" is a session-only switch and is never saved; a config
 	// that names it starts in "auto".
@@ -391,6 +396,7 @@ func loadConfig() config {
 	if stored.Language != "" {
 		cfg.Language = stored.Language
 	}
+	cfg.Window = stored.Window
 	if stored.Approval != "" {
 		m := approval.ParseMode(stored.Approval)
 		if m == approval.Unsafe {

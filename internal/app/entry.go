@@ -11,7 +11,6 @@ import (
 	"runtime/debug"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"yy/internal/applog"
 	"yy/internal/mcp"
@@ -36,6 +35,9 @@ func Main(args []string) int {
 	app := mygo.App
 	// The name decides where the app keeps its data.
 	app.SetName("yy")
+	// The window's position and size live in the person's yy folder, beside
+	// config.json, rather than in mygo's own data folder.
+	app.SetWindowStateStore(windowStateStore{})
 	// `yy mcp ...` is a command line tool: it prints to the console and exits
 	// before a window or the single-instance lock exists.
 	if len(args) > 0 && args[0] == "mcp" {
@@ -89,20 +91,9 @@ func Main(args []string) int {
 				dark, background = false, "#EFEFF2"
 			}
 		}
-		a.win = mygo.NewWindow(mygo.WindowOptions{
-			Title:           "yy",
-			Width:           1200,
-			Height:          760,
-			MinWidth:        minWidth,
-			MinHeight:       520,
-			TitleBarStyle:   mygo.TitleBarHidden,
-			TitleBarHeight:  48,
-			BackgroundColor: background,
-			// yy stays where the other windows are: it is an app to work in,
-			// not a HUD over them.
-			AlwaysOnTop: false,
-			Content:     ui.View(a.view),
-		})
+		a.win = mygo.NewWindow(a.windowOptions(background))
+		// From here the layout is kept in config.json as it changes.
+		a.rememberLayout = true
 		// The view was built before the window existed, so its effect on the
 		// theme drew no controls: draw them now, and on every change after.
 		a.syncWindowButtons(dark)

@@ -121,6 +121,13 @@ type app struct {
 	panel    *ui.Signal[bool]
 	panelW   *ui.Signal[float32]
 	panelTab *ui.Signal[int]
+	// The layout as the window last saw it, and the timer that writes it
+	// to config.json once it stops changing. rememberLayout is set once
+	// the window exists, so a test's app never writes the person's config.
+	layout         windowConfig
+	rememberLayout bool
+	layoutMu       sync.Mutex
+	layoutTimer    *time.Timer
 
 	// The page the panel's browser shows, made the first time an address
 	// opens, and what went wrong when it could not. The agent's browser tools
@@ -229,13 +236,16 @@ func newApp(cfg config) *app {
 		// Unsafe is a session switch only: a config naming it starts in Auto.
 		baseMode = approval.Auto
 	}
+	// The window opens where it was left: the widths of the chat list and
+	// the panel, which tool the panel showed, and whether each was open.
+	layout := cfg.Window.normalized()
 	a := &app{
 		cfg:             cfg,
 		model:           model{cfg: cfg, window: modelWindow(cfg.Model)},
 		convs:           ui.NewSignalFunc[[]*conversation](nil, nil),
 		active:          ui.NewSignal(0),
-		sidebar:         ui.NewSignal(true),
-		sidebarW:        ui.NewSignal[float32](252),
+		sidebar:         ui.NewSignal(!layout.SidebarClosed),
+		sidebarW:        ui.NewSignal(layout.SidebarWidth),
 		projects:        ui.NewSignalFunc[[]*project](nil, nil),
 		projID:          ui.NewSignal(0),
 		chats:           ui.NewSignalFunc[[]*conversation](nil, nil),
@@ -272,9 +282,10 @@ func newApp(cfg config) *app {
 		quitter:         func() { mygo.App.Quit() },
 		navOpen:         ui.NewSignal(false),
 		navHover:        ui.NewSignal(0),
-		panel:           ui.NewSignal(false),
-		panelW:          ui.NewSignal[float32](400),
-		panelTab:        ui.NewSignal(tabWeb),
+		panel:           ui.NewSignal(layout.PanelOpen),
+		panelW:          ui.NewSignal(layout.PanelWidth),
+		panelTab:        ui.NewSignal(layout.panelTabIndex()),
+		layout:          layout,
 		webAddr:         ui.NewSignal(""),
 		webOn:           ui.NewSignal(false),
 		webNote:         ui.NewSignal(""),
@@ -412,6 +423,16 @@ func (a *app) viewBody(c *ui.Context) {
 			return
 		}
 		a.applyCompaction(v.on, v.pct)
+	})
+	// The widths of the chat list and the panel, which tool the panel
+	// shows and whether either is open are kept in config.json, so the
+	// next launch opens the window as it was left.
+	ui.Watch(func() windowConfig { return a.windowLayout() }, func(v, _ windowConfig) {
+		if v == a.layout {
+			return
+		}
+		a.layout = v
+		a.saveLayoutSoon()
 	})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bgWindow)).Children(func() {
 		// The sidebar and the chat share the window's width: dragging the

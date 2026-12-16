@@ -1,6 +1,6 @@
 # 交接检查点（L3 handoff）
 
-> 更新：2026-12-16 · HEAD `c6f2ddc` · 工作区含未提交改动 · `go build/vet/test ./...` 全绿
+> 更新：2026-12-16 · 最新提交见 `git log` · 工作区干净（roadmap P0-1/P0-2/P0-3 已完成并推送 `github` `main`） · `go build/vet/test ./...` 全绿（75 个测试文件 / 352 个顶层测试）
 > 完整交接文档：`docs/handover.md`；项目记忆：`.ai-memory/project_memory.md`
 
 ## 当前阶段
@@ -19,14 +19,15 @@
 - 2026-12-16 设置面板细化：左导航选中项背景高亮（`bgNavActive`/`bgNavHover`）；新增「语言」页（中文/English，`config.Language` 存 `config.json` 的 `language`，`config.language()` 归一 `en`/`zh`，目前只持久化偏好）；模型页删除 Auto-compact 整块（`settingsCompaction` 删除，`saveSettings` 不再写 `cfg.Compaction`，压缩只在上下文看板调）；`shortcutOption` 改名 `choiceOption`；新增 `TestLanguageSetting`/`TestLanguageConfigDefaults`/`TestModelPageHasNoAutoCompact` 并同步 `settings_test.go` 与 README/handover/port-design/记忆；全量测试与 `-race` 通过，重建 `yy.exe`。
 - 2026-12-16 右侧问题历史条细化：`sidebar.go` 的 `navRail()` 标记 14×3→14×2（圆角 1，`navMarkW`/`navMarkH`/`navMarkGap`），`view.go` 新增 `navHover *ui.Signal[int]`；`navRow` 与标记的 `OnHover` 共用，悬浮面板行时对应标记高亮 `fgAccent` 并加长到 24（`navMarkHotW`），悬浮标记时面板行同步高亮；`navLeave` 超时与 `jumpTo` 关闭面板清空；`nav_test.go` 新增 `TestQuestionsRailHoverSync`（像素扫描）。
 - 2026-12-16 新增 `docs/roadmap.md`：交叉验证 `docs/mygo-调研报告.md` 与 `D:\github\mygo` 后形成后续计划（P0 CI + 依赖锁定、自动更新、窗口/面板状态记忆、通知 + 全局快捷键；P1 Diff 视图、SSH 终端标签、Shell 隔离与审计、语音输入、编辑器多标签；P2 worktree、子 Agent/Plan、MCP 双向、视觉回归与性能、合规；P3 探索）。要点：yy 实际用本地 replace 的 mygo（`922687f5b`，26 插件）而非 v0.11.1，报告行号漂移；报告部分规模数字有偏差；zfm AGPL-3.0 / repi 无 LICENSE；报告附录 B“必须自建三层”对 yy 已过时。`docs/handover.md` 加路线图链接与取项顺序，`project_memory.md` 同步。
-- 当前工作区含多轮未提交改动（含 `ask_user`、插话排队 UI、`yy skill`、`browser_*`、`auth.json`、目录快照、`rg`、两栏设置面板、快捷键、审批记录、语言设置、界面翻译、发送/停止按钮、重发保留历史、右侧历史条细化及文档/测试同步）；`dist/` 为 gitignore 的发布产物目录。
+- 2026-12-16 按 roadmap 开工（`github` 远端 `main`）：P0-1 CI + 依赖锁定（`fb64ea1`、`411e34e`、`a14d6c0`、`6080193`）——`go.mod` 锁定 `mygo`/`agent-framework-go` 伪版本，`.gitattributes` 统一换行，`.github/workflows/ci.yml` 跑 `gofmt`/`go vet`/`go test` + `-race`（runner 自带 MinGW gcc）；终端测试改用 `tempProjectDir` 退出后重试清理；CI run `49818667758` 全绿。P0-2 发布与自动更新（`c299bb7`）——`internal/app/update.go`、`docs/release.md`、`release.yml`/`release.cmd` 走 `go tool mygo build -version` 产出安装包与签名更新文件、`CHANGELOG.md`；`release.yml` 待真实 `v0.1.0` 标签验证。P0-3 窗口与面板状态记忆——新建 `internal/app/state.go`/`state_test.go`：窗口位置/尺寸/最大化/全屏用 mygo `StateKey: "main"` + `app.SetWindowStateStore(windowStateStore{})` 落到 `%USERPROFILE%\.yy\window-state.json`（0600，tmp+rename，坏 JSON 忽略；离屏由 mygo 回落主屏居中）；侧栏/面板宽度、折叠、当前标签存 `config.json` 的 `window`（`sidebarWidth`/`sidebarClosed`/`panelWidth`/`panelOpen`/`panelTab`，`windowConfig.normalized()` clamp 到 200–420/320–720 默认 252/400、未知标签回落 `web`）；`viewBody` 用 `ui.Watch(windowLayout)` + 300ms 防抖 `saveLayoutSoon()`，`tray.go` `OnWillQuit` 调 `flushLayout()`；`rememberLayout` 仅真实窗口置真避免测试写用户配置；README/roadmap/handover/项目记忆同步；全量测试（75 文件 / 352 测试）与 `go vet` 全绿。
+- 此前多轮未提交改动（`ask_user`、插话排队 UI、`yy skill`、`browser_*`、`auth.json`、目录快照、`rg`、两栏设置面板、快捷键、审批记录、语言设置、界面翻译、发送/停止按钮、重发保留历史、右侧历史条细化及文档/测试同步）均已随上述提交入库；`dist/` 为 gitignore 的发布产物目录。
 
 ## 未完成检查点
 
 1. **真机 GUI 六场景走查（DoD 6）**：unsafe 放行、红线拒绝、`edit_file`+`/undo`、MCP 调用、SKILL.md 技能索引、重启续聊；步骤与对应自动化测试见 `docs/handover.md` §3.1。
-2. **后续路线（`docs/roadmap.md`）**：P0-1 CI + 依赖锁定已完成（2026-12-16：锁定伪版本、无本地 `replace`、`ci.yml` + `framework-check.yml`，推送 GitHub `hg-hyy/y-y`）；接下来 P0-2 自动更新（`mygo.Updater` + `mygo.json` updates）、P0-3 窗口/面板状态记忆（`StateKey`）、P0-4 通知 + 全局快捷键；P1/P2 见路线图。
+2. **后续路线（`docs/roadmap.md`）**：P0-1 CI + 依赖锁定、P0-2 发布与自动更新、P0-3 窗口/面板状态记忆已完成；下一项 P0-4 系统通知 + 全局快捷键（`mygo.NewNotification`、`GlobalShortcutModule`），之后 P1/P2 见路线图。
 3. **可选**：`mcpskills` 可选来源（无需求保持未启用）。
-4. **交付注意**：仅验证 Windows 桌面构建（linux 交叉编译通过）；`-race` 需 clang（本机 scoop llvm）；`mygo.json` 无 `updates`、未接自动更新。
+4. **交付注意**：仅验证 Windows 桌面构建（linux 交叉编译通过）；`-race` 本地用 clang（scoop llvm），CI 用 MinGW gcc；`release.yml` 需真实 `v0.1.0` 标签跑一遍验证 secret 解密/上传/发布，再发更高版本验证 vN→vN+1 自更新与回滚。
 
 ## 接手第一步
 
