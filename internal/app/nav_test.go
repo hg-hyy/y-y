@@ -12,7 +12,7 @@ import (
 // questions, and jumps to one of them.
 func TestQuestionsRail(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
@@ -43,7 +43,7 @@ func TestQuestionsRail(t *testing.T) {
 // it back when the pointer leaves.
 func TestQuestionsRailHoverSync(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	// A second question gives the rail two marks.
 	turns := a.turns.Peek()

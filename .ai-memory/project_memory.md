@@ -99,3 +99,9 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - **目录快照（snapshot）**：每轮开始前的工作区文件副本（`%USERPROFILE%\.yy\snapshots\`），`/undo` 优先用它还原，覆盖 shell 改动。
 - **meter**：每轮追加的 harness 行（轮次、上下文、token、成本、耗时）。
 - **上下文看板（context panel）**：输入框底部小条弹出的 `Context usage` 浮层：分项占比、窗口脚注、自动压缩开关与阈值滑杆。
+
+## 2026-12-16 夜间批量推进（roadmap P1 全部 + P2/P3 大部分）
+- P1：沙箱解析 symlink/junction；默认工作区 fail closed（tools.Workspace.Unavailable）；hooks 迁移 `~/.yy/hooks.json` + `CONFIG_TAMPER` 红线；动态执行工具不可记住 + 技能脚本超时/限长；ItemsCopy 先采纳编辑；快照 attempt 目录；CJK token 估算；会话 `.lock` 互斥；大输出落 `outputs/` 与 MCP/脚本截断；上下文超限强制压缩重试。
+- P2/P3：`/worktree`（独立 git worktree，删除清理）；`/plan` 只读模式；SSH 终端标签（`tools.SSHTerminal`）；Job Object + `audit.jsonl` 哈希链与安全页导出；语音输入（audiocapture + `/audio/transcriptions`，stt 配置）；编辑器多标签/未保存确认；`yy mcp serve`；Usage 柱状图与 240 轮帧预算测试；`THIRD_PARTY_NOTICES.md`；README/security/roadmap/handover 同步。
+- 仍未完成：SFTP 文件工具、archtest/拆包、子 Agent 工具、mcpskills 来源（默认关）、ui/golden 视觉基线、port-design 剩余数字、真机 GUI 走查与 v0.1.0 标签发布。
+- 测试辅助：`newTestApp(t,cfg)` 自动释放会话锁（锁文件在 Windows 会阻塞 t.TempDir 清理）；语音快捷键测试用 `fakeAudioBackend`。

@@ -10,7 +10,7 @@ import (
 // move as the sidebar opens and closes.
 func TestToggleButtonStaysPut(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/audiocapture"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -19,6 +20,7 @@ import (
 
 	"yy/internal/applog"
 	"yy/internal/approval"
+	"yy/internal/audit"
 	"yy/internal/compact"
 	"yy/internal/transcript"
 )
@@ -29,6 +31,12 @@ type app struct {
 	cfg   config
 	c     *ui.Context
 	model model
+	// Updates posted before the window context exists wait in a bounded
+	// backlog (oldest dropped first) and run in order once it is ready, so a
+	// run started early never has its updates silently lost.
+	postMu      sync.Mutex
+	postBacklog []func()
+	postDropped int
 
 	// The chats, the one on show, and the list of them.
 	convs    *ui.Signal[[]*conversation]
@@ -72,9 +80,24 @@ type app struct {
 	// The trust question of a folder, asked the first time a message is sent
 	// in it, and the message that waits for the answer.
 	trustOpen *ui.Signal[bool]
-	trustPath *ui.Signal[string]
-	trustProj *project
-	trustText string
+	// Voice input: whether a recording is on, the session recording, and an
+	// optional audio backend (set in tests).
+	voiceOn      *ui.Signal[bool]
+	voice        *voiceSession
+	voiceBackend audiocapture.Backend
+	fSTTBase     *ui.Signal[string]
+	fSTTModel    *ui.Signal[string]
+	// planMode is the session-only read-only plan mode: only read tools are
+	// mounted and the prompt asks for a plan, no edits or commands.
+	planMode *ui.Signal[bool]
+	// The SSH terminal dialog: whether it is open, the host and an optional
+	// identity file.
+	sshOpen     *ui.Signal[bool]
+	sshHost     *ui.Signal[string]
+	sshIdentity *ui.Signal[string]
+	trustPath   *ui.Signal[string]
+	trustProj   *project
+	trustText   string
 
 	// The selectors of the composer, and the approval dialog. approval holds
 	// the effective mode; baseMode is the one the config file holds, which
@@ -162,7 +185,15 @@ type app struct {
 	docText  *ui.Signal[string]
 	docView  *ui.Signal[int]
 	docDirty *ui.Signal[bool]
-	docEd    *editor.State
+	// The editor's open files as tabs, the one on show, and the dialog that
+	// asks before closing a tab with unsaved changes.
+	docTabs      *ui.Signal[[]*docTab]
+	docSel       *ui.Signal[int]
+	docSeq       int
+	docCloseOpen *ui.Signal[bool]
+	docCloseName *ui.Signal[string]
+	docCloseFor  *docTab
+	docEd        *editor.State
 
 	// The Diff tab: the file changes kept for the chat on show, newest
 	// first, the one selected (a history entry's id), the layout it shows
@@ -290,6 +321,13 @@ func newApp(cfg config) *app {
 		history:         transcript.NewProvider(),
 		trustOpen:       ui.NewSignal(false),
 		trustPath:       ui.NewSignal(""),
+		voiceOn:         ui.NewSignal(false),
+		planMode:        ui.NewSignal(false),
+		fSTTBase:        ui.NewSignal(cfg.STT.BaseURL),
+		fSTTModel:       ui.NewSignal(cfg.STT.Model),
+		sshOpen:         ui.NewSignal(false),
+		sshHost:         ui.NewSignal(""),
+		sshIdentity:     ui.NewSignal(""),
 		modelName:       ui.NewSignal(cfg.Model),
 		approval:        ui.NewSignal(int(baseMode)),
 		baseMode:        baseMode,
@@ -325,6 +363,10 @@ func newApp(cfg config) *app {
 		docText:         ui.NewSignal(""),
 		docView:         ui.NewSignal(0),
 		docDirty:        ui.NewSignal(false),
+		docTabs:         ui.NewSignalFunc[[]*docTab](nil, nil),
+		docSel:          ui.NewSignal(0),
+		docCloseOpen:    ui.NewSignal(false),
+		docCloseName:    ui.NewSignal(""),
 		docEd:           &editor.State{Buffer: editor.NewBuffer(""), SoftWrap: true, Label: "Editor"},
 		diffChanges:     ui.NewSignalFunc[[]diffChange](nil, nil),
 		diffSel:         ui.NewSignal(""),
@@ -366,6 +408,9 @@ func newApp(cfg config) *app {
 	a.loadDir(homeDir())
 	// The projects the config kept, and the chats already made for them.
 	a.loadProjects(cfg)
+	if events := hookedEvents(cfg.Hooks); len(events) > 0 {
+		a.auditWithSession("", audit.TypeHook, "", "enabled", auditHookLine(events))
+	}
 	// The chats kept on disk come back first; the window opens on the newest
 	// of them, or on a fresh one when there are none.
 	a.restoreSessions()
@@ -394,6 +439,7 @@ func (a *app) chatWidth() float32 {
 func (a *app) view() {
 	c := ui.Current()
 	a.c = c
+	a.flushPosted()
 	if a.md == nil {
 		a.md = markdownOptions()
 	}
@@ -498,6 +544,8 @@ func (a *app) viewBody(c *ui.Context) {
 		a.renameDialog()
 		a.convRenameDialog()
 		a.trustDialog()
+		a.docCloseDialog()
+		a.sshDialog()
 		a.userAskDialog()
 	})
 }
@@ -913,14 +961,6 @@ func voiceShortcut(name string) (ui.Modifiers, ui.Key) {
 		return 0, ui.KeyF9
 	}
 	return ui.Cmd | ui.Shift, ui.KeySpace
-}
-
-// startVoice is what the voice shortcut does. Voice input is not built in
-// yet, so it says so rather than doing nothing.
-func (a *app) startVoice() {
-	if a.c != nil {
-		a.c.Toast(tr("Voice input is not available yet", "语音输入暂未实现"))
-	}
 }
 
 // queuedView lists the messages typed while the run is in flight: they wait

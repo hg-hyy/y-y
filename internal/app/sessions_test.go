@@ -15,7 +15,7 @@ func TestRestoredChatsShowInSidebar(t *testing.T) {
 	isolateProfile(t)
 	_, baseURL := newFakeModel(t, modelTurn{text: "hi", usage: &modelUsage{prompt: 1200, completion: 80}})
 	cfg := config{BaseURL: baseURL, APIKey: "test", Model: "gpt-4.1-mini", Theme: "dark", Approval: "auto"}
-	a := newApp(cfg)
+	a := newTestApp(t, cfg)
 	tt := ui.NewTester(a.view, 1120, 760)
 	tt.Frame()
 	sendPrompt(t, tt, "hello")
@@ -24,7 +24,7 @@ func TestRestoredChatsShowInSidebar(t *testing.T) {
 	sid := a.cur.sid
 	tt.Close()
 
-	b := newApp(cfg)
+	b := newTestApp(t, cfg)
 	if got := b.convs.Peek(); len(got) != 1 || got[0].sid != sid {
 		t.Fatalf("restored %d chats, want the one just used", len(got))
 	}
@@ -56,7 +56,7 @@ func TestChatsOrderByLastActive(t *testing.T) {
 		modelTurn{text: "a2"},
 	)
 	cfg := config{BaseURL: baseURL, APIKey: "test", Model: "gpt-4.1-mini", Theme: "dark", Approval: "auto"}
-	a := newApp(cfg)
+	a := newTestApp(t, cfg)
 	tt := ui.NewTester(a.view, 1120, 760)
 	tt.Frame()
 	sendPrompt(t, tt, "first question")
@@ -90,7 +90,7 @@ func TestChatsOrderByLastActive(t *testing.T) {
 	}
 	tt.Close()
 
-	b := newApp(cfg)
+	b := newTestApp(t, cfg)
 	chats := b.chats.Peek()
 	if len(chats) != 2 || chats[0].sid != first.sid || chats[1].sid != second.sid {
 		t.Fatalf("CHATS after a restart holds %d chats, first %q",
@@ -105,7 +105,7 @@ func TestRestoredChatTakesNameOnFirstSend(t *testing.T) {
 	isolateProfile(t)
 	_, baseURL := newFakeModel(t, modelTurn{text: "one"}, modelTurn{text: "two"})
 	cfg := config{BaseURL: baseURL, APIKey: "test", Model: "gpt-4.1-mini", Theme: "dark", Approval: "auto"}
-	a := newApp(cfg)
+	a := newTestApp(t, cfg)
 	tt := ui.NewTester(a.view, 1120, 760)
 	tt.Frame()
 	sendPrompt(t, tt, "old question")
@@ -123,7 +123,7 @@ func TestRestoredChatTakesNameOnFirstSend(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(sessionDirOf(t, sid), "meta.json"), string(raw)+"\n")
 
-	b := newApp(cfg)
+	b := newTestApp(t, cfg)
 	var restored *conversation
 	for _, c := range b.convs.Peek() {
 		if c.sid == sid {
@@ -146,7 +146,7 @@ func TestRestoredChatTakesNameOnFirstSend(t *testing.T) {
 	}
 	tt2.Close()
 
-	c := newApp(cfg)
+	c := newTestApp(t, cfg)
 	for _, conv := range c.convs.Peek() {
 		if conv.sid == sid {
 			if got := conv.title.Peek(); got != "name it now" {

@@ -261,7 +261,7 @@ func TestApprovalDialogEndToEnd(t *testing.T) {
 				modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: string(args)}},
 				modelTurn{text: "all done"},
 			)
-			a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+			a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
 			tt := ui.NewTester(a.view, 1120, 760)
 			defer tt.Close()
 			tt.Frame()
@@ -327,7 +327,7 @@ func TestApprovalDialogCancelAndExpire(t *testing.T) {
 			modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
 			modelTurn{text: "all done"},
 		)
-		a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
@@ -358,7 +358,7 @@ func TestApprovalDialogCancelAndExpire(t *testing.T) {
 			modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
 			modelTurn{text: "all done"},
 		)
-		a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
@@ -394,7 +394,7 @@ func TestUnsafeCommandSessionOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	fm, baseURL := newFakeModel(t, modelTurn{text: "should not be called"})
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -468,7 +468,7 @@ func TestUnsafeCommandSessionOnly(t *testing.T) {
 // agent but keeps the chat's memory.
 func TestUnsafeRebuildsAgentKeepsSession(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	ag := a.model.prepare(a)
 	sess, err := a.model.session(t.Context(), ag, 1)
 	if err != nil {
@@ -515,7 +515,7 @@ func TestUnsafeConfigIsNotKept(t *testing.T) {
 	if got := loadConfig().Approval; got != "network" {
 		t.Fatalf("loaded approval %q, want network", got)
 	}
-	a := newApp(loadConfig())
+	a := newTestApp(t, loadConfig())
 	if a.mode() != approval.Network {
 		t.Fatalf("mode = %v, want network", a.mode())
 	}
@@ -526,7 +526,7 @@ func TestUnsafeConfigIsNotKept(t *testing.T) {
 // tools ask first.
 func TestDefaultApprovalIsNetwork(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(loadConfig())
+	a := newTestApp(t, loadConfig())
 	if a.mode() != approval.Network {
 		t.Fatalf("default mode = %v, want network", a.mode())
 	}
@@ -578,7 +578,7 @@ func TestStoredApprovalModes(t *testing.T) {
 			if cfg.Approval != tc.want.String() {
 				t.Fatalf("loaded approval %q, want %q", cfg.Approval, tc.want)
 			}
-			if got := newApp(cfg).mode(); got != tc.want {
+			if got := newTestApp(t, cfg).mode(); got != tc.want {
 				t.Fatalf("mode = %v, want %v", got, tc.want)
 			}
 		})

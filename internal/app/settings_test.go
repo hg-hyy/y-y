@@ -11,7 +11,7 @@ import (
 // TestSaveSettings keeps the model the dialog holds, and writes it down.
 func TestSaveSettings(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 
@@ -55,7 +55,7 @@ func TestSaveSettings(t *testing.T) {
 // TestSettingsCloses cancels the dialog without keeping anything.
 func TestSettingsCloses(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 
@@ -79,7 +79,7 @@ func TestSettingsCloses(t *testing.T) {
 // navigation on the left.
 func TestSettingsPages(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	if err := tt.Click("Settings"); err != nil {

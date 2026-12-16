@@ -65,7 +65,7 @@ func TestSessionsSurviveRestart(t *testing.T) {
 	tt.Close()
 
 	// Restart: a new app over the same profile.
-	b := newApp(cfg)
+	b := newTestApp(t, cfg)
 	tt2 := ui.NewTester(b.view, 1120, 760)
 	defer tt2.Close()
 	tt2.Frame()
@@ -143,7 +143,7 @@ func TestForkChatIndependently(t *testing.T) {
 	sendPrompt(t, tt, "/fork")
 	tt.Frame()
 	if a.cur == orig {
-		t.Fatal("/fork did not open the copy")
+		t.Fatalf("/fork did not open the copy: %q", tt.Texts())
 	}
 	fork := a.cur
 	if fork.sid == "" || fork.sid == origSID {
@@ -223,7 +223,7 @@ func TestDeleteChatTrashOrRemove(t *testing.T) {
 		trusted := true
 		no := false
 		_, baseURL := newFakeModel(t, modelTurn{text: "answer"})
-		a := newApp(config{
+		a := newTestApp(t, config{
 			BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto",
 			TrashSessions: &no,
 			Projects:      []projectConfig{{Name: "work", Path: dir, Trusted: &trusted}},
@@ -309,7 +309,7 @@ func TestCrashSnapshotRepaired(t *testing.T) {
 	writeTestFile(t, filepath.Join(sdir, "meta.json"), string(meta))
 
 	fm, baseURL := newFakeModel(t, modelTurn{text: "recovered"})
-	a := newApp(config{
+	a := newTestApp(t, config{
 		BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto",
 		Projects: []projectConfig{{Name: "work", Path: dir, Trusted: &trusted}},
 	})
@@ -375,7 +375,7 @@ func TestSteerInjectsMessage(t *testing.T) {
 		modelTurn{text: "first answer", delay: 400 * time.Millisecond},
 		modelTurn{text: "second answer"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -614,7 +614,7 @@ func TestChatCommands(t *testing.T) {
 		modelTurn{text: "answer two"},
 		modelTurn{text: "fresh answer"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -703,7 +703,7 @@ func TestConcurrentChatsStaySeparate(t *testing.T) {
 		modelTurn{text: "alpha answer", delay: 250 * time.Millisecond},
 		modelTurn{text: "beta answer", delay: 250 * time.Millisecond},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

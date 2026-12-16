@@ -1,0 +1,39 @@
+// Plan mode: a session-only read-only mode for exploring and writing a plan
+// before carrying it out. Only read tools are mounted and the prompt asks for
+// a plan; turning it off restores the normal tools at once.
+package app
+
+import "strings"
+
+// planCommand answers /plan [on|off].
+func (a *app) planCommand(cmd string, fields []string) {
+	on := !a.planOn()
+	if len(fields) > 1 {
+		switch strings.ToLower(fields[1]) {
+		case "on":
+			on = true
+		case "off":
+			on = false
+		default:
+			a.notice(cmd, tr("Usage: /plan [on|off] — read-only planning mode: only read tools are mounted until it is turned off.", "用法：/plan [on|off] — 只读规划模式：在关闭前只挂载只读工具。"))
+			return
+		}
+	}
+	if a.planMode.Peek() == on {
+		if on {
+			a.notice(cmd, tr("Plan mode is already on: only read tools are mounted.", "规划模式已经开启：当前只挂载只读工具。"))
+		} else {
+			a.notice(cmd, tr("Plan mode is already off.", "规划模式已经关闭。"))
+		}
+		return
+	}
+	a.planMode.Set(on)
+	// Rebuild the agent with the new tool set, keeping the chats' sessions.
+	a.model.rebuild()
+	if on {
+		msg := tr("Plan mode is on for this session: only read-only tools are mounted and the model is asked to return a plan. Nothing can be edited or run until you turn it off with /plan off.", "本次会话已开启规划模式：只挂载只读工具，模型会给出计划，在 /plan off 之前不能改文件或运行命令。")
+		a.notice(cmd, msg)
+		return
+	}
+	a.notice(cmd, tr("Plan mode is off: the normal tools are back.", "规划模式已关闭：恢复正常工具集。"))
+}

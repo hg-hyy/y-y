@@ -11,7 +11,7 @@ import (
 // TestSettings opens and closes the settings dialog.
 func TestSettings(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 940, 720)
 	defer tt.Close()
 
@@ -41,7 +41,7 @@ func TestSettings(t *testing.T) {
 // TestStop stops a run in flight.
 func TestStop(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: chatTestServer(t), APIKey: "test", Model: "m", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: chatTestServer(t), APIKey: "test", Model: "m", Theme: "dark"})
 	tt := ui.NewTester(a.view, 940, 720)
 	defer tt.Close()
 
@@ -72,7 +72,7 @@ func TestStop(t *testing.T) {
 // TestNewChat forgets the conversation.
 func TestNewChat(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: chatTestServer(t), APIKey: "test", Model: "m", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: chatTestServer(t), APIKey: "test", Model: "m", Theme: "dark"})
 	tt := ui.NewTester(a.view, 940, 720)
 	defer tt.Close()
 
@@ -107,7 +107,7 @@ func TestNewChat(t *testing.T) {
 // blank: with demo mode gone, an unset key has nothing to answer with.
 func TestSendWithoutKey(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 940, 720)
 	defer tt.Close()
 

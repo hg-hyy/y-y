@@ -23,7 +23,7 @@ func projectApp(t *testing.T, dir, baseURL string) (*app, *ui.Tester) {
 // trusted: nil leaves the folder unasked, so the first message asks.
 func projectAppWith(t *testing.T, dir, baseURL string, trusted *bool) (*app, *ui.Tester) {
 	t.Helper()
-	a := newApp(config{
+	a := newTestApp(t, config{
 		BaseURL:  baseURL,
 		APIKey:   "test",
 		Model:    "m",

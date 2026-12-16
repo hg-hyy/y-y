@@ -137,7 +137,7 @@ func TestContextBlocks(t *testing.T) {
 // unknown model falls back to the 128K window.
 func TestContextUsageParts(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
 	u := a.contextUsage()
 	if u.Window != 128000 || !u.WindowDefault {
 		t.Fatalf("window = %d (default %v), want 128000 default", u.Window, u.WindowDefault)
@@ -169,7 +169,7 @@ func TestContextUsageParts(t *testing.T) {
 		t.Errorf("percent = %v", got)
 	}
 	// A model in the price table uses its own window.
-	known := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	known := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	if ku := known.contextUsage(); ku.Window != 1047576 || ku.WindowDefault {
 		t.Errorf("gpt-4.1-mini window = %d (default %v), want 1047576", ku.Window, ku.WindowDefault)
 	}
@@ -179,7 +179,7 @@ func TestContextUsageParts(t *testing.T) {
 // the service reported, scaling the estimated parts to it.
 func TestContextUsageScalesToServiceCount(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
 	st, err := transcript.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestContextUsageScalesToServiceCount(t *testing.T) {
 // and the auto-compact controls.
 func TestContextPanelShowsUsage(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -261,7 +261,7 @@ func TestContextPanelShowsUsage(t *testing.T) {
 // sessions and shows a toast.
 func TestContextPanelAutoCompact(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -346,7 +346,7 @@ func TestContextPanelAutoCompact(t *testing.T) {
 // compaction config alone, and the panel under the composer keeps them.
 func TestModelPageHasNoAutoCompact(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

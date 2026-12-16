@@ -583,6 +583,9 @@ func (a *app) windowTitle() string {
 // toolRemembered reports whether the person chose to stop asking about a
 // tool for this session.
 func (a *app) toolRemembered(name string) bool {
+	if !approval.Rememberable(name) {
+		return false
+	}
 	return a.remembered != nil && a.remembered[name]
 }
 
@@ -690,8 +693,11 @@ func (a *app) recordUnanswered(call approval.Call, decision string) {
 // the session.
 func (a *app) askAnswer(answer approval.Answer) {
 	r := a.askReply
-	remember := answer == approval.AnswerAllow && a.askRemember.Peek()
 	name := a.askTool
+	// Dynamic execution tools (MCP, skill scripts, browser_eval, installers)
+	// always ask: remembering one would turn a single approval into standing
+	// permission for arbitrary later code.
+	remember := answer == approval.AnswerAllow && a.askRemember.Peek() && approval.Rememberable(name)
 	label := a.askName.Peek()
 	mode := a.askMode.Peek()
 	a.askReply = nil

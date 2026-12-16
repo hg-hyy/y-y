@@ -62,21 +62,35 @@ type config struct {
 	// ToolOutputMaxChars bounds the text a shell command returns to the
 	// model, keeping its head and tail; unset means tools.DefaultOutputMaxChars.
 	ToolOutputMaxChars *int `json:"tool_output_max_chars,omitempty"`
-	// Hooks are the person's lifecycle shell commands. Only this user config
-	// defines them; a project folder cannot add hooks.
-	Hooks hooks.Config `json:"hooks"`
+	// Hooks are the person's lifecycle shell commands, read from
+	// %USERPROFILE%\.yy\hooks.json (hooks.Config). Only this user's file
+	// defines them; a project folder cannot add hooks, and config.json no
+	// longer carries them.
+	Hooks hooks.Config `json:"-"`
 	// Compaction summarizes older history when the context nears the model's
 	// window. Off unless enabled.
 	Compaction compactionConfig `json:"compaction"`
 	// Shortcuts are the keyboard shortcuts of the composer: which key sends
 	// and which one starts voice input.
 	Shortcuts shortcutConfig `json:"shortcuts,omitempty"`
+	// STT configures speech-to-text for voice input: an OpenAI-compatible
+	// audio/transcriptions endpoint. Empty base URL uses the model endpoint,
+	// empty model uses "whisper-1".
+	STT sttConfig `json:"stt,omitempty"`
 	// Extensions switch the optional framework providers on. All off unless
 	// set.
 	Extensions extensionConfig `json:"extensions"`
 	// TrashSessions keeps a deleted chat in the sessions trash folder; unset
 	// means on, so only false removes a chat outright.
 	TrashSessions *bool `json:"trashSessions,omitempty"`
+}
+
+// sttConfig is the speech-to-text endpoint of voice input.
+type sttConfig struct {
+	// BaseURL is an OpenAI-compatible API root (…/v1); empty uses BaseURL.
+	BaseURL string `json:"baseURL,omitempty"`
+	// Model is the transcription model; empty uses "whisper-1".
+	Model string `json:"model,omitempty"`
 }
 
 // mcpConfig is how MCP servers are offered to the model: by name in the
@@ -386,6 +400,8 @@ func loadConfig() config {
 	if authKey != "" {
 		cfg.APIKey = authKey
 	}
+	// Hooks come from their own file even when config.json does not exist.
+	cfg.Hooks = hooks.Load()
 	path, err := yyhome.Resolve("config.json")
 	if err != nil {
 		return cfg
@@ -402,6 +418,9 @@ func loadConfig() config {
 		Tools *toolConfig `json:"tools"`
 		// APIKey is the legacy place the key used to be saved in.
 		APIKey string `json:"apiKey"`
+		// Hooks is the legacy place hooks used to be saved in; they live in
+		// hooks.json now.
+		Hooks *hooks.Config `json:"hooks"`
 	}
 	if err := json.Unmarshal(data, &stored); err != nil {
 		applog.Printf("config.json is not valid JSON, using defaults: %v", err)
@@ -449,10 +468,23 @@ func loadConfig() config {
 	cfg.MCP = stored.MCP
 	cfg.Skills = stored.Skills
 	cfg.ToolOutputMaxChars = stored.ToolOutputMaxChars
-	cfg.Hooks = stored.Hooks
 	cfg.Compaction = stored.Compaction
 	cfg.Shortcuts = stored.Shortcuts
+	cfg.STT = stored.STT
 	cfg.Extensions = stored.Extensions
+	// Hooks still in config.json from an older version are moved over once,
+	// then config.json is rewritten without them.
+	if stored.Hooks != nil && !stored.Hooks.Empty() {
+		if cfg.Hooks.Empty() {
+			cfg.Hooks = *stored.Hooks
+			if err := hooks.Save(cfg.Hooks); err != nil {
+				applog.Printf("could not move hooks to hooks.json: %v", err)
+			}
+		}
+		if err := cfg.save(); err != nil {
+			applog.Printf("could not rewrite config.json without hooks: %v", err)
+		}
+	}
 	return cfg
 }
 

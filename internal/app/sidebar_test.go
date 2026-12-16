@@ -12,7 +12,7 @@ import (
 func newSidebarWindow(t *testing.T) (*app, *ui.Tester) {
 	t.Helper()
 	t.Setenv("APPDATA", t.TempDir())
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1200, 760)
 	t.Cleanup(tt.Close)
 	tt.Frame()
@@ -65,7 +65,7 @@ func TestHoverKeepsChatRowHeight(t *testing.T) {
 	isolateProfile(t)
 	_, baseURL := newFakeModel(t, modelTurn{text: "hi", usage: &modelUsage{prompt: 1200, completion: 80}})
 	cfg := config{BaseURL: baseURL, APIKey: "test", Model: "gpt-4.1-mini", Theme: "dark", Approval: "auto"}
-	a := newApp(cfg)
+	a := newTestApp(t, cfg)
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -163,7 +163,7 @@ func TestHeaderNamesCurrentChat(t *testing.T) {
 	isolateProfile(t)
 	_, baseURL := newFakeModel(t, modelTurn{text: "hi"})
 	cfg := config{BaseURL: baseURL, APIKey: "test", Model: "gpt-4.1-mini", Theme: "dark", Approval: "auto"}
-	a := newApp(cfg)
+	a := newTestApp(t, cfg)
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

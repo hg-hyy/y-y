@@ -53,7 +53,7 @@ func TestWindowStateStore(t *testing.T) {
 // remembers where it was and how big it was.
 func TestWindowOptionsRememberState(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	opts := a.windowOptions("#08080A")
 	if opts.StateKey != windowStateKey {
 		t.Fatalf("the window has state key %q, want %q", opts.StateKey, windowStateKey)
@@ -72,7 +72,7 @@ func TestLayoutRestored(t *testing.T) {
 		BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark",
 		Window: windowConfig{SidebarWidth: 300, PanelWidth: 520, PanelTab: "files", PanelOpen: true},
 	}
-	a := newApp(cfg)
+	a := newTestApp(t, cfg)
 	if got := a.sidebarW.Peek(); got != 300 {
 		t.Fatalf("the chat list opens %v wide, want 300", got)
 	}
@@ -90,7 +90,7 @@ func TestLayoutRestored(t *testing.T) {
 	}
 
 	// A closed list and the terminal tab come back too.
-	b := newApp(config{
+	b := newTestApp(t, config{
 		BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark",
 		Window: windowConfig{SidebarClosed: true, PanelTab: "term", PanelOpen: true},
 	})
@@ -116,7 +116,7 @@ func TestLayoutClamped(t *testing.T) {
 		{windowConfig{}, defaultSidebarWidth, defaultPanelWidth, tabWeb},
 	}
 	for _, c := range cases {
-		a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark", Window: c.in})
+		a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark", Window: c.in})
 		if got := a.sidebarW.Peek(); got != c.sidebar {
 			t.Errorf("%+v: the chat list opens %v wide, want %v", c.in, got, c.sidebar)
 		}
@@ -133,7 +133,7 @@ func TestLayoutClamped(t *testing.T) {
 // and finds the same layout in the next launch.
 func TestLayoutSavedAcrossRestart(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	// The window is up: layout changes are kept from here.
 	a.rememberLayout = true
 	tt := ui.NewTester(a.view, 1200, 760)
@@ -162,7 +162,7 @@ func TestLayoutSavedAcrossRestart(t *testing.T) {
 	})
 
 	// The next launch opens as it was left.
-	b := newApp(loadConfig())
+	b := newTestApp(t, loadConfig())
 	if got := b.sidebarW.Peek(); got != 292 {
 		t.Fatalf("the chat list opens %v wide, want 292", got)
 	}

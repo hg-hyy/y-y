@@ -8,8 +8,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/microsoft/agent-framework-go/message"
+	"yy/internal/applog"
 
 	"yy/internal/approval"
 	"yy/internal/session"
@@ -153,6 +155,11 @@ func (a *app) beginSend(text string) {
 	c := a.cur
 	nameConversation(c, text)
 	store := a.ensureStore(c)
+	if store == nil {
+		a.notice(text, tr("Could not open this chat: ", "无法打开此聊天：")+
+			storeErrorText(c, tr("its transcript folder could not be opened.", "无法打开聊天记录文件夹。")))
+		return
+	}
 	// The first question names the chat: write it to meta.json now, even
 	// when the chat was restored and its store was opened before it had a
 	// name, so the name is still there after a restart.
@@ -233,6 +240,12 @@ func (a *app) command(text string) bool {
 		return true
 	case "/diff":
 		a.diffCommand(text)
+		return true
+	case "/worktree":
+		a.worktreeCommand(text, commandArg(text, fields[0]))
+		return true
+	case "/plan":
+		a.planCommand(text, fields)
 		return true
 	case "/export":
 		a.exportCommand(text)
@@ -319,7 +332,12 @@ func (a *app) compactCommand(cmd string) {
 		return
 	}
 	store := a.ensureStore(c)
-	if store == nil || store.Empty() {
+	if store == nil {
+		a.notice(cmd, tr("Could not open this chat: ", "无法打开此聊天：")+
+			storeErrorText(c, tr("its transcript folder could not be opened.", "无法打开聊天记录文件夹。")))
+		return
+	}
+	if store.Empty() {
 		a.notice(cmd, tr("Nothing to compact yet.", "暂无可压缩的内容。"))
 		return
 	}
@@ -416,12 +434,46 @@ func (a *app) runTurn(ctx context.Context, t *turn, prompt string) error {
 	return a.ask(ctx, t, prompt)
 }
 
-// post runs fn in the window, on the main thread.
+// maxPostBacklog bounds the updates kept while the window context is not
+// ready yet; older than that are dropped and counted in the log.
+const maxPostBacklog = 256
+
+// post runs fn in the window, on the main thread. Before the window context
+// exists (startup, headless setup) the update is kept in a bounded backlog
+// and run in order once the window is ready, instead of being lost.
 func (a *app) post(fn func()) {
+	if fn == nil {
+		return
+	}
 	if a.c == nil {
+		a.postMu.Lock()
+		if len(a.postBacklog) >= maxPostBacklog {
+			a.postBacklog = a.postBacklog[1:]
+			a.postDropped++
+			if a.postDropped == 1 || a.postDropped%50 == 0 {
+				applog.Printf("updates posted before the window was ready: dropped %d oldest", a.postDropped)
+			}
+		}
+		a.postBacklog = append(a.postBacklog, fn)
+		a.postMu.Unlock()
 		return
 	}
 	a.c.Post(fn)
+}
+
+// flushPosted runs the updates queued before the window context existed, in
+// the order they were posted.
+func (a *app) flushPosted() {
+	if a.c == nil {
+		return
+	}
+	a.postMu.Lock()
+	backlog := a.postBacklog
+	a.postBacklog = nil
+	a.postMu.Unlock()
+	for _, fn := range backlog {
+		fn()
+	}
 }
 
 // fail shows the error in the turn.
@@ -474,17 +526,20 @@ func (a *app) done(t *turn) {
 		if c != nil {
 			a.notifyTurnDone(c, t.err.Peek())
 		}
+		// The run count and the ticker belong to the app, not to the chat on
+		// show: a run that finishes in the background still ends its count,
+		// or the 250ms ticker would keep running for good.
+		a.running--
+		if a.running <= 0 {
+			a.running = 0
+			a.ticking = false
+		}
 		if a.cur == nil || c != a.cur {
 			// Another chat is open: its own state stays as it is.
 			return
 		}
 		a.pinToEndFor(t)
 		a.busy.Set(false)
-		a.running--
-		if a.running <= 0 {
-			a.running = 0
-			a.ticking = false
-		}
 		a.cancel = nil
 	})
 }
@@ -581,11 +636,6 @@ func (a *app) pinToEndFor(t *turn) {
 		return
 	}
 	a.pinToEnd()
-}
-
-// visibleSteps says whether the turn shows what the agent did.
-func visibleSteps(t *turn) bool {
-	return len(t.steps.Get()) > 0
 }
 
 // workedFor is the line under a finished run: how long it took, and how many

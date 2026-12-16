@@ -74,7 +74,7 @@ func TestSteerQueueShowsAndClears(t *testing.T) {
 		modelTurn{text: "first answer", delay: 600 * time.Millisecond},
 		modelTurn{text: "second answer"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -115,7 +115,7 @@ func TestQueuedMessageCanBeRemoved(t *testing.T) {
 		modelTurn{text: "first answer", delay: 900 * time.Millisecond},
 		modelTurn{text: "second answer"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -158,7 +158,7 @@ func TestQueuedMessagesAreDroppedWhenRunEnds(t *testing.T) {
 		modelTurn{text: "slow answer", delay: 5 * time.Second},
 		modelTurn{text: "should not be reached"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

@@ -32,7 +32,7 @@ func TestStreamFromServer(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := newApp(config{BaseURL: srv.URL + "/v1", APIKey: "test", Model: "m", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: srv.URL + "/v1", APIKey: "test", Model: "m", Theme: "dark"})
 	tt := ui.NewTester(a.view, 960, 760)
 	defer tt.Close()
 

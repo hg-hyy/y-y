@@ -357,6 +357,64 @@ func TestMalformedArgumentsDoNotPanic(t *testing.T) {
 	}
 }
 
+// TestConfigFilesAreProtectedFromShellWrites checks that a shell command
+// rewriting yy's own config, hooks or approval files is refused as a red
+// line, while reading them is not flagged. The rule covers the common write
+// spellings (redirects, PowerShell Set-Content/Out-File, copy/move/remove,
+// sed -i, python -c).
+func TestConfigFilesAreProtectedFromShellWrites(t *testing.T) {
+	writes := []string{
+		`echo '{}' > ~/.yy/config.json`,
+		`printf '[]' >> $HOME/.yy/approvals.json`,
+		`Set-Content -Path $env:USERPROFILE\.yy\hooks.json -Value '{}'`,
+		`'{}' | Out-File C:\Users\alice\.yy\config.json`,
+		`Add-Content .yy\approvals.json '{}'`,
+		`Remove-Item ~/.yy/approvals.json`,
+		`Copy-Item evil.json ~/.yy/hooks.json`,
+		`Move-Item evil.json ~/.yy/config.json`,
+		`sed -i 's/network/unsafe/' ~/.yy/config.json`,
+		`python -c "open('/home/alice/.yy/approvals.json','w').write('[]')"`,
+		`python3 -c "import pathlib; pathlib.Path.home().joinpath('.yy/hooks.json').write_text('{}')"`,
+		`del %USERPROFILE%\.yy\hooks.json`,
+		`tee ~/.yy/config.json < evil.json`,
+		`cat evil.json > ~/.yy/auth.json`,
+	}
+	for _, cmd := range writes {
+		if p := Explain("bash", bashArgs(cmd)); p == nil {
+			t.Errorf("bash %q was allowed, want a prohibition", cmd)
+			continue
+		} else if p.Code != "CONFIG_TAMPER" {
+			t.Errorf("bash %q -> %s, want CONFIG_TAMPER", cmd, p.Code)
+		}
+		sshArgs, _ := json.Marshal(map[string]string{"host": "alice@example.com", "command": cmd})
+		if p := Explain("ssh", string(sshArgs)); p == nil || p.Code != "CONFIG_TAMPER" {
+			t.Errorf("ssh %q: Explain = %+v, want CONFIG_TAMPER", cmd, p)
+		}
+	}
+	// Reading the same files is ordinary work and stays allowed.
+	for _, cmd := range []string{
+		`cat ~/.yy/config.json`,
+		`Get-Content $env:USERPROFILE\.yy\config.json`,
+		`type .yy\approvals.json`,
+		`ls ~/.yy`,
+		`echo ~/.yy/config.json`,
+	} {
+		if p := Explain("bash", bashArgs(cmd)); p != nil {
+			t.Errorf("read-only %q was refused: %+v", cmd, p)
+		}
+	}
+	// Ordinary commands that never name a protected file are untouched.
+	for _, cmd := range []string{
+		`echo hi > notes.txt`,
+		`Set-Content -Path out.txt -Value hi`,
+		`cp a.json b.json`,
+	} {
+		if p := Explain("bash", bashArgs(cmd)); p != nil {
+			t.Errorf("ordinary %q was refused: %+v", cmd, p)
+		}
+	}
+}
+
 // TestSSHCommandsShareTheRedLines checks the ssh tool is a command tool: the
 // remote command gets the same red lines and dangerous-command asks as bash.
 func TestSSHCommandsShareTheRedLines(t *testing.T) {

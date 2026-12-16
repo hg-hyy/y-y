@@ -25,7 +25,7 @@ import (
 func TestUnknownCommandStaysLocal(t *testing.T) {
 	isolateProfile(t)
 	fm, baseURL := newFakeModel(t, modelTurn{text: "should not be called"})
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -70,7 +70,7 @@ func TestToolsCommandAndUnsafeMutualExclusion(t *testing.T) {
 		modelTurn{text: "first"},
 		modelTurn{text: "second"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -151,7 +151,7 @@ func TestToolsCommandAndUnsafeMutualExclusion(t *testing.T) {
 func TestUnsafeMarksWindowAndPrompt(t *testing.T) {
 	isolateProfile(t)
 	fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -200,7 +200,7 @@ func TestSettingsExtendedFields(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", os.Getenv("APPDATA"))
 	dir := t.TempDir()
-	a := newApp(config{
+	a := newTestApp(t, config{
 		BaseURL:  "https://api.openai.com/v1",
 		APIKey:   "sk-test",
 		Model:    "gpt-4.1-mini",
@@ -288,7 +288,7 @@ func TestApprovalDialogShowsModeAndRemembersTool(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-2", name: "bash", args: string(second)}},
 		modelTurn{text: "all done"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -354,7 +354,7 @@ func TestRunningLineShowsCommand(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: string(args)}},
 		modelTurn{text: "all done", delay: 600 * time.Millisecond},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -386,7 +386,7 @@ func TestChatMeterInSidebar(t *testing.T) {
 	isolateProfile(t)
 	_, baseURL := newFakeModel(t, modelTurn{text: "hi", usage: &modelUsage{prompt: 1200, completion: 80}})
 	cfg := config{BaseURL: baseURL, APIKey: "test", Model: "gpt-4.1-mini", Theme: "dark", Approval: "auto"}
-	a := newApp(cfg)
+	a := newTestApp(t, cfg)
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -402,7 +402,7 @@ func TestChatMeterInSidebar(t *testing.T) {
 		t.Fatalf("the sidebar does not show the meter %q: %q", meter, tt.Texts())
 	}
 
-	a2 := newApp(cfg)
+	a2 := newTestApp(t, cfg)
 	var restored *conversation
 	for _, c := range a2.convs.Peek() {
 		if c.sid == a.cur.sid {
@@ -432,7 +432,7 @@ func TestMcpModelHelpDoctorCommands(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", os.Getenv("APPDATA"))
 	fm, baseURL := newFakeModel(t, modelTurn{text: "should not be called"})
-	a := newApp(config{
+	a := newTestApp(t, config{
 		BaseURL:  baseURL,
 		APIKey:   "sk-secret-value",
 		Model:    "m",
@@ -624,7 +624,7 @@ func TestStreamingRender(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := newApp(config{BaseURL: srv.URL + "/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: srv.URL + "/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

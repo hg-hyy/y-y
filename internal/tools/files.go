@@ -57,7 +57,14 @@ type Workspace struct {
 	// change, so /undo can restore one turn's files.
 	Session string
 	Turn    int
+	// Unavailable is set when the workspace folder could not be resolved (the
+	// default workspace could not be created): every file and shell call then
+	// fails with this error instead of falling back to another folder.
+	Unavailable error
 }
+
+// Err returns the reason the workspace cannot be used, or nil.
+func (w Workspace) Err() error { return w.Unavailable }
 
 func (w Workspace) guard() sandbox.Guard {
 	return sandbox.Guard{Mode: w.Sandbox, Root: w.Root}
@@ -66,6 +73,9 @@ func (w Workspace) guard() sandbox.Guard {
 // Read returns a text file the way the model sees it: LF line endings, no
 // BOM, capped at ReadLimitRunes, or the last tail lines.
 func (w Workspace) Read(path string, offset, tail int) (string, error) {
+	if w.Unavailable != nil {
+		return "", w.Unavailable
+	}
 	abs, err := w.guard().CheckRead(path)
 	if err != nil {
 		return "", fmt.Errorf("read refused: %w", err)
@@ -155,6 +165,9 @@ func readFrom(name, text string, offset int) (string, error) {
 // Write writes content to a file in the workspace, creating its folders and
 // keeping the old content in the history first.
 func (w Workspace) Write(path, content string) (string, error) {
+	if w.Unavailable != nil {
+		return "", w.Unavailable
+	}
 	abs, err := w.guard().CheckWrite(path)
 	if err != nil {
 		return "", fmt.Errorf("write refused: %w", err)
@@ -182,6 +195,9 @@ func (w Workspace) Write(path, content string) (string, error) {
 // keeping the old bytes in the history first. The file's encoding, BOM and
 // line-ending style are kept as they were.
 func (w Workspace) Edit(path, oldText, newText string, replaceAll bool) (string, error) {
+	if w.Unavailable != nil {
+		return "", w.Unavailable
+	}
 	abs, err := w.guard().CheckWrite(path)
 	if err != nil {
 		return "", fmt.Errorf("edit refused: %w", err)

@@ -13,7 +13,7 @@ import (
 func panelWindow(t *testing.T, tab int) (*app, *ui.Tester) {
 	t.Helper()
 	t.Setenv("APPDATA", t.TempDir())
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	a.panel.Set(true)
 	a.panelTab.Set(tab)
 	tt := ui.NewTester(a.view, 1200, 760)
@@ -26,7 +26,7 @@ func panelWindow(t *testing.T, tab int) (*app, *ui.Tester) {
 // panel's own header, the button staying where it was.
 func TestPanelToggle(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1200, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -228,7 +228,7 @@ func TestNormalizeURL(t *testing.T) {
 func TestComposerKeepsItsRoom(t *testing.T) {
 	isolateProfile(t)
 	for _, width := range []float32{1200, 1120, minWidth} {
-		a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+		a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 		a.panel.Set(true)
 		a.panelW.Set(600)
 		tt := ui.NewTester(a.view, width, 760)

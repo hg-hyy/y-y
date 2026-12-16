@@ -8,6 +8,7 @@ import (
 	"github.com/microsoft/agent-framework-go/tool"
 
 	"yy/internal/mcp"
+	"yy/internal/tools"
 )
 
 // mcpTool is one MCP server's tool mounted as a function tool, named
@@ -50,6 +51,10 @@ func (t *mcpTool) Schema() any {
 // ReturnSchema is unused: an MCP tool answers text.
 func (t *mcpTool) ReturnSchema() any { return nil }
 
+// mcpMaxResultChars bounds what an MCP tool's answer can put into the
+// context; the middle is cut with a marker when a server returns more.
+const mcpMaxResultChars = 20000
+
 // Call runs the tool on its server and returns what it answered as text. A
 // failure is text too, so the model sees why the call did not work.
 func (t *mcpTool) Call(ctx context.Context, args string) (any, error) {
@@ -61,9 +66,9 @@ func (t *mcpTool) Call(ctx context.Context, args string) (any, error) {
 		if res.Text == "" {
 			return "Error: the MCP tool reported a failure", nil
 		}
-		return "Error: " + res.Text, nil
+		return "Error: " + tools.TruncateMiddle(res.Text, mcpMaxResultChars), nil
 	}
-	return res.Text, nil
+	return tools.TruncateMiddle(res.Text, mcpMaxResultChars), nil
 }
 
 // mcpTools lists every configured server's tools and mounts them as function

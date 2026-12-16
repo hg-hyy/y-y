@@ -429,14 +429,36 @@ func ClassifierRule(mode func() Mode, classify ClassifyFunc) toolapproval.AutoAp
 
 // ToolAllowedRule is an auto-approval rule that approves a tool name the
 // person chose to remember for the session. The guard still refuses red lines
-// before a tool runs, whatever this rule answers.
+// before a tool runs, whatever this rule answers. Dynamic execution surfaces
+// are never remembered (see Rememberable), so a remembered name cannot become
+// standing approval for arbitrary scripts or MCP calls.
 func ToolAllowedRule(allowed func(name string) bool) toolapproval.AutoApprovalRule {
 	return func(_ context.Context, c *toolapproval.ToolAutoApprovalRuleContext) (bool, error) {
 		if allowed == nil || c == nil || c.FunctionCall == nil {
 			return false, nil
 		}
+		if !Rememberable(c.FunctionCall.Name) {
+			return false, nil
+		}
 		return allowed(c.FunctionCall.Name), nil
 	}
+}
+
+// Rememberable reports whether "remember this tool for this session" applies
+// to a tool. Fixed tools may be remembered; dynamic execution surfaces - MCP
+// tools, skill scripts, browser_eval and the installer tools - always ask, so
+// remembering one cannot silently approve arbitrary later code or config
+// changes.
+func Rememberable(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if n == "" || strings.HasPrefix(n, "mcp__") {
+		return false
+	}
+	switch n {
+	case "run_skill_script", "browser_eval", "skill_install", "mcp_add":
+		return false
+	}
+	return true
 }
 
 // ToolApproval is the framework approval middleware: requests for tools that
@@ -457,6 +479,9 @@ type GuardConfig struct {
 	// lets the UI show a step for calls that were auto-approved and therefore
 	// never surfaced as an approval request.
 	OnInvoke func(ctx context.Context, call Call)
+	// OnRefusal, when set, is called when a red line refuses a call, so the
+	// refusal can be written to the audit trail.
+	OnRefusal func(ctx context.Context, call Call, reason *policy.Prohibition)
 }
 
 // Guard is the second line of defense: a function middleware that refuses a
@@ -470,6 +495,9 @@ func Guard(cfg GuardConfig) agent.Middleware {
 		}
 		name := inv.Function.Name()
 		if p := policy.Explain(name, inv.Arguments); p != nil {
+			if cfg.OnRefusal != nil {
+				cfg.OnRefusal(ctx, Call{CallID: inv.CallID, Name: name, Arguments: inv.Arguments}, p)
+			}
 			return p.Refusal(), nil
 		}
 		if cfg.OnInvoke != nil {

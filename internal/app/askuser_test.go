@@ -81,7 +81,7 @@ func TestAskUserDialog(t *testing.T) {
 				modelTurn{call: &modelCall{id: "call-1", name: "ask_user", args: string(args)}},
 				modelTurn{text: "noted"},
 			)
-			a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+			a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 			tt := ui.NewTester(a.view, 1120, 760)
 			defer tt.Close()
 			tt.Frame()
@@ -137,7 +137,7 @@ func TestAskUserNoteRestoresFromTranscript(t *testing.T) {
 		modelTurn{text: "noted"},
 	)
 	cfg := config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"}
-	a := newApp(cfg)
+	a := newTestApp(t, cfg)
 	tt := ui.NewTester(a.view, 1120, 760)
 	tt.Frame()
 	sendPrompt(t, tt, "pick a color")
@@ -148,7 +148,7 @@ func TestAskUserNoteRestoresFromTranscript(t *testing.T) {
 	waitTurnDone(t, tt, a, 2)
 	tt.Close()
 
-	b := newApp(cfg)
+	b := newTestApp(t, cfg)
 	tt2 := ui.NewTester(b.view, 1120, 760)
 	defer tt2.Close()
 	tt2.Frame()
@@ -194,7 +194,7 @@ func awaitAskAnswer(t *testing.T, tt *ui.Tester, ch chan string) string {
 // the model nobody answered, and a question left open too long expires.
 func TestAskUserBusyStoppedAndExpired(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

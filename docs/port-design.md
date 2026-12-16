@@ -14,7 +14,7 @@
 - yy = **FreeHand 式的最小模型面**（约 200 词运行时描述、少量工具、模型自己管上下文、每轮一行 meter）
   + **MAF-Go 的组件**（审批中间件、消息注入、会话、压缩、MCP、技能源）
   + **TestStudio 的安全内核**（红线纯函数、审批分级、`unsafe` 双保险、文件工具语义）。
-- 模型可见面：默认 **5 个工具**（`read_file` / `write_file` / `edit_file` / `bash` / `fetch_url`），
+- 模型可见面：当前默认 **18 个工具**（见 `docs/roadmap.md` §0.3 与 `tools_schema_test.go`；本文该行原为最早阶段的 5 个工具），
   MCP 与 Skills **默认不进工具表**：MCP 通过 `yy mcp` 命令由 `bash` 调用，Skills 只在首条消息里列 `name: description (path)`。
   二者都保留"原生挂载"可选模式（框架 `tool/mcptool`、`agent/skills`），默认关闭。
 - 安全面：**红线永不越过**（所有模式硬拒）→ 审批四模式 `auto` / `network` / `always` / `unsafe` →
@@ -551,7 +551,7 @@ Host / RemoteHost / SSH、`GitHub*`、`Sec*` 安全扫描、MCP/Skills 管理工
     `unsafe` 放行；浏览器工具不是命令/写工具，红线不套用 `browser_eval` 脚本。提示词默认工具行、`describeCall`、审批 `Label`/`Detail`
     同步。测试：`internal/app/browsertools_test.go`（headless 提示、`tools.web=false`、参数校验、JS 文本转义、快照格式化、
     `describeCall`）、`internal/approval/browsertools_test.go`（四模式矩阵与文案）、`internal/policy/browsertools_test.go`。
-  - `tools_schema_test.go` 锁定 15 个工具、预算 5185；`phase6_flow_test.go`、`phase7_flow_test.go`（`/tools off` 后 15）、
+  - `tools_schema_test.go` 锁定 18 个工具、预算 7044（当时为 15 个/5185，后随工具扩充更新）；`phase6_flow_test.go`、`phase7_flow_test.go`（`/tools off` 后 18）、
     `prompt_test.go` 同步；README、`docs/security.md` 更新。
 - **模型自助安装 skill / MCP（2026-12-16）**：默认工具扩到 17 个，末尾追加 `skill_install` 与 `mcp_add`（**后续已扩到 18 个、预算 7044，见文末「rg 搜索工具与两栏设置面板」**）
   （`internal/app/installtools.go`，`tools.SkillInstallInput{name?, content, force?}`、`tools.MCPAddInput{name, command?, args?, env?, url?, headers?}`）：

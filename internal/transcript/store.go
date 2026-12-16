@@ -20,7 +20,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
@@ -55,15 +54,19 @@ type Meta struct {
 
 	// Session metadata, filled by the app when a chat is created or changed,
 	// so the list of chats comes back after a restart.
-	Title       string    `json:"title,omitempty"`
-	ProjectPath string    `json:"project_path,omitempty"`
-	Pinned      bool      `json:"pinned,omitempty"`
-	Provider    string    `json:"provider,omitempty"`
-	Model       string    `json:"model,omitempty"`
-	Cwd         string    `json:"cwd,omitempty"`
-	Trusted     bool      `json:"trusted"`
-	CreatedAt   time.Time `json:"created_at,omitempty"`
-	UpdatedAt   time.Time `json:"updated_at,omitempty"`
+	Title       string `json:"title,omitempty"`
+	ProjectPath string `json:"project_path,omitempty"`
+	Pinned      bool   `json:"pinned,omitempty"`
+	Provider    string `json:"provider,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Cwd         string `json:"cwd,omitempty"`
+	Trusted     bool   `json:"trusted"`
+	// Worktree is the git worktree this chat works in, when /worktree made
+	// one, and WorktreeBranch the branch yy created for it.
+	Worktree       string    `json:"worktree,omitempty"`
+	WorktreeBranch string    `json:"worktree_branch,omitempty"`
+	CreatedAt      time.Time `json:"created_at,omitempty"`
+	UpdatedAt      time.Time `json:"updated_at,omitempty"`
 }
 
 // Store is one conversation's transcript and meta, held in memory and written
@@ -175,10 +178,13 @@ func (s *Store) Dir() string {
 }
 
 // ItemsCopy returns a copy of the transcript's items, safe to read while a
-// run appends to them.
+// run appends to them. An external edit of transcript.json is adopted first,
+// so a reader that summarizes or shows the history sees what the model wrote
+// rather than an older copy it would otherwise overwrite.
 func (s *Store) ItemsCopy() []*message.Message {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.loadIfEditedLocked()
 	return append([]*message.Message(nil), s.Items...)
 }
 
@@ -597,14 +603,66 @@ func (s *Store) accountLocked(responses []*message.Message) {
 	s.Meta.LastContextTokens = estimateTokens(s.Items)
 }
 
-// EstimateTokens is a rough size for a list of messages: about four
-// characters to a token, plus a little per message.
+// EstimateTextTokens estimates how many tokens a piece of text costs: ASCII
+// text about four characters to a token, CJK characters about one token
+// each. A Chinese sentence is not four times cheaper than an English one,
+// so counting every rune as a quarter token would undercount a Chinese chat
+// several times over.
+func EstimateTextTokens(s string) int64 {
+	if s == "" {
+		return 0
+	}
+	ascii := 0
+	tokens := 0.0
+	for _, r := range s {
+		if isCJK(r) {
+			if ascii > 0 {
+				tokens += float64(ascii) / 4
+				ascii = 0
+			}
+			tokens++
+			continue
+		}
+		ascii++
+	}
+	if ascii > 0 {
+		tokens += float64(ascii) / 4
+	}
+	if tokens < 1 {
+		return 1
+	}
+	return int64(math.Ceil(tokens))
+}
+
+// isCJK reports whether r is a CJK character (Han, kana, Hangul, CJK
+// punctuation or fullwidth forms) that costs about one token each.
+func isCJK(r rune) bool {
+	switch {
+	case r >= 0x2E80 && r <= 0x9FFF:
+		return true
+	case r >= 0xAC00 && r <= 0xD7AF:
+		return true
+	case r >= 0xF900 && r <= 0xFAFF:
+		return true
+	case r >= 0xFE30 && r <= 0xFE4F:
+		return true
+	case r >= 0xFF00 && r <= 0xFFEF:
+		return true
+	case r >= 0x20000 && r <= 0x2FA1F:
+		return true
+	}
+	return false
+}
+
+// EstimateTokens is a rough size for a list of messages: CJK characters count
+// about one token each, other text about four characters to a token, plus a
+// little per message.
 func EstimateTokens(items []*message.Message) int64 { return estimateTokens(items) }
 
 // estimateTokens is a rough size for the context when the service reported no
-// usage: about four characters to a token, plus a little per message.
+// usage: weighted text tokens plus a little per message.
 func estimateTokens(items []*message.Message) int64 {
-	var chars int
+	var tokens int64
 	for _, m := range items {
 		if m == nil {
 			continue
@@ -613,23 +671,22 @@ func estimateTokens(items []*message.Message) int64 {
 			switch v := c.(type) {
 			case *message.TextContent:
 				if v != nil {
-					chars += utf8.RuneCountInString(v.Text)
+					tokens += EstimateTextTokens(v.Text)
 				}
 			case *message.FunctionCallContent:
 				if v != nil {
-					chars += utf8.RuneCountInString(v.Name) + utf8.RuneCountInString(v.Arguments)
+					tokens += EstimateTextTokens(v.Name) + EstimateTextTokens(v.Arguments)
 				}
 			case *message.FunctionResultContent:
 				if v != nil {
 					if s, ok := v.Result.(string); ok {
-						chars += utf8.RuneCountInString(s)
+						tokens += EstimateTextTokens(s)
 					}
 				}
 			}
 		}
-		chars += 16
+		tokens += 4
 	}
-	tokens := int64(chars / 4)
 	if tokens == 0 && len(items) > 0 {
 		tokens = 1
 	}

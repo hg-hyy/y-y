@@ -449,8 +449,35 @@ func TestEstimateWithoutUsage(t *testing.T) {
 		t.Fatalf("LastContextTokens = %d, want an estimate", s.Meta.LastContextTokens)
 	}
 	line := s.EndTurn(time.Second)
-	if !meterRE.MatchString(line) || !strings.Contains(line, "context 258 tokens") {
+	if !meterRE.MatchString(line) || !strings.Contains(line, "context 259 tokens") {
 		t.Fatalf("meter line = %q", line)
+	}
+}
+
+// TestEstimateCJKTokens checks CJK text is not undercounted as a quarter
+// token per character: a Chinese message of 100 characters costs about 100
+// tokens, while 100 ASCII characters cost about 25.
+func TestEstimateCJKTokens(t *testing.T) {
+	zh := strings.Repeat("你好世界", 25) // 100 CJK runes
+	en := strings.Repeat("abcd", 25) // 100 ASCII runes
+	zhTokens := EstimateTokens([]*message.Message{textMsg(message.RoleUser, zh)})
+	enTokens := EstimateTokens([]*message.Message{textMsg(message.RoleUser, en)})
+	if zhTokens < 96 || zhTokens > 104 {
+		t.Errorf("100 CJK characters estimate %d tokens, want about 100", zhTokens)
+	}
+	if enTokens < 20 || enTokens > 30 {
+		t.Errorf("100 ASCII characters estimate %d tokens, want about 25", enTokens)
+	}
+	if zhTokens < enTokens*3 {
+		t.Errorf("CJK estimate %d is not clearly higher than ASCII %d", zhTokens, enTokens)
+	}
+	// Mixed text adds both parts.
+	mixed := EstimateTextTokens("abc你好")
+	if mixed != 3 {
+		t.Errorf("EstimateTextTokens(abc你好) = %d, want 3 (3/4 + 2 rounded up)", mixed)
+	}
+	if EstimateTextTokens("") != 0 {
+		t.Errorf("empty text estimate = %d, want 0", EstimateTextTokens(""))
 	}
 }
 

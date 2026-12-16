@@ -27,7 +27,7 @@ func waitFrames(tt *ui.Tester) {
 // TestFollowsEnd keeps the thread at its end as a long answer grows.
 func TestFollowsEnd(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	reply := a.turns.Peek()[1]
 
@@ -56,7 +56,7 @@ func TestFollowsEnd(t *testing.T) {
 // down comes back to it.
 func TestWheelScrolls(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	reply := a.turns.Peek()[1]
 
@@ -91,7 +91,7 @@ func TestWheelScrolls(t *testing.T) {
 // not pull the thread back to its end.
 func TestScrolledUpStaysPut(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, true)
 	reply := a.turns.Peek()[1]
 

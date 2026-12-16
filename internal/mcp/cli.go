@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const usageText = `Usage:
@@ -19,6 +22,7 @@ const usageText = `Usage:
   yy mcp remove <name>                             remove a server
   yy mcp tools <server> [tool]                     list a server's tools, or one tool's schema
   yy mcp call <server> <tool> ['<json>']           call a tool (arguments default to {})
+  yy mcp serve [--workspace <dir>]                 serve yy's tools and chats to MCP clients (stdio)
 
 Servers are stored under mcp_servers in the user's config.json; a folder's own
 files can never add one.
@@ -40,6 +44,8 @@ func RunCLI(args []string, stdout, stderr io.Writer) int {
 		return cmdTools(args[1:], stdout, stderr)
 	case "call":
 		return cmdCall(args[1:], stdout, stderr)
+	case "serve":
+		return cmdServe(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usageText)
 		return 0
@@ -331,4 +337,43 @@ func takeValue(rest []string, i int, a, flag string) (string, int, bool) {
 		return strings.TrimPrefix(a, flag+"="), i, true
 	}
 	return "", i, false
+}
+
+// cmdServe runs yy's own MCP server over stdio for another MCP client. The
+// workspace defaults to the current folder. Nothing but the protocol may be
+// written to stdout, so messages go to stderr.
+func cmdServe(args []string, stdout, stderr io.Writer) int {
+	root := ""
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--workspace" || strings.HasPrefix(a, "--workspace="):
+			v, ni, ok := takeValue(args, i, a, "--workspace")
+			if !ok {
+				return usageErr(stderr, "serve: --workspace needs a folder")
+			}
+			i = ni
+			root = v
+		case a == "-h" || a == "--help":
+			fmt.Fprint(stderr, usageText)
+			return 0
+		default:
+			return usageErr(stderr, "serve: unknown argument %q", a)
+		}
+	}
+	if root == "" {
+		if wd, err := os.Getwd(); err == nil {
+			root = wd
+		}
+	}
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		fmt.Fprintf(stderr, "yy mcp serve: %s is not a folder\n", root)
+		return 2
+	}
+	srv := NewToolServer(root)
+	if err := srv.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+		fmt.Fprintf(stderr, "yy mcp serve: %v\n", err)
+		return 1
+	}
+	return 0
 }

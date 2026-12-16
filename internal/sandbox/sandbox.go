@@ -90,7 +90,8 @@ func (g Guard) root() string {
 
 // Resolve turns a path into the absolute path to use: relative paths resolve
 // under the workspace root. In workspace_write mode a path that escapes the
-// root, through ".." or as an absolute path elsewhere, is denied.
+// root, through "..", as an absolute path elsewhere, or through a symlink or
+// directory junction pointing outside, is denied.
 func (g Guard) Resolve(path string) (string, error) {
 	if strings.TrimSpace(path) == "" {
 		return "", errors.New("the path is empty")
@@ -101,10 +102,57 @@ func (g Guard) Resolve(path string) (string, error) {
 		abs = filepath.Join(root, abs)
 	}
 	abs = filepath.Clean(abs)
-	if g.Mode == WorkspaceWrite && !within(root, abs) {
-		return "", &Denied{Path: abs, Root: root, Mode: g.Mode}
+	if g.Mode == WorkspaceWrite {
+		if !within(root, abs) {
+			return "", &Denied{Path: abs, Root: root, Mode: g.Mode}
+		}
+		// A link inside the workspace can still reach outside it: judge the
+		// target the filesystem will really touch. The root is resolved too,
+		// so a workspace that lives under a linked folder stays usable.
+		realRoot, rerr := resolveReal(root)
+		realAbs, aerr := resolveReal(abs)
+		if rerr != nil || aerr != nil || !within(realRoot, realAbs) {
+			return "", &Denied{Path: abs, Root: root, Mode: g.Mode}
+		}
 	}
 	return abs, nil
+}
+
+// resolveReal follows links to the path the filesystem would really touch.
+// A path that does not exist yet resolves its deepest existing ancestor and
+// appends the rest, so a write through a new name under a linked folder is
+// judged by that folder's real target. A dangling symlink resolves its target.
+func resolveReal(path string) (string, error) {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real, nil
+	}
+	info, err := os.Lstat(path)
+	if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		target, lerr := os.Readlink(path)
+		if lerr != nil {
+			return "", lerr
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		return resolveReal(filepath.Clean(target))
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if err == nil {
+		// It exists but cannot be resolved: treat it as an escape.
+		return "", errors.New("the path could not be resolved")
+	}
+	dir := filepath.Dir(path)
+	if dir == path {
+		return "", err
+	}
+	parent, perr := resolveReal(dir)
+	if perr != nil {
+		return "", perr
+	}
+	return filepath.Join(parent, filepath.Base(path)), nil
 }
 
 // CheckWrite resolves path for writing and reports whether the write is allowed.

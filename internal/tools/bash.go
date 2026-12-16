@@ -189,6 +189,8 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 	if err := cmd.Start(); err != nil {
 		return ShellResult{}, fmt.Errorf("could not start %s: %v", s.Name, err)
 	}
+	job := startProcTree(cmd)
+	defer job.close()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
@@ -199,7 +201,7 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 	case <-runCtx.Done():
 		if ctx.Err() != nil {
 			// The user cancelled the turn: stop the command quietly.
-			killTree(cmd)
+			job.kill(cmd)
 			select {
 			case <-done:
 			case <-time.After(5 * time.Second):
@@ -207,7 +209,7 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 			return ShellResult{}, ctx.Err()
 		}
 		timedOut = true
-		killTree(cmd)
+		job.kill(cmd)
 		select {
 		case waitErr = <-done:
 		case <-time.After(5 * time.Second):
@@ -255,14 +257,11 @@ func (s Shell) Run(ctx context.Context, run ShellRun) (string, error) {
 	return FormatShellResult(res, timeout, run.MaxChars), nil
 }
 
-// FormatShellResult is the text the model sees for a finished shell call: a
-// status line, the output, stderr marked, and the middle capped at maxChars.
-func FormatShellResult(res ShellResult, timeout time.Duration, maxChars int) string {
+// ShellOutput is the full text the model would see for a finished shell
+// call without the length cap: a status line, the output and stderr marked.
+func ShellOutput(res ShellResult, timeout time.Duration) string {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
-	}
-	if maxChars <= 0 {
-		maxChars = DefaultOutputMaxChars
 	}
 	var b strings.Builder
 	if res.TimedOut {
@@ -283,7 +282,16 @@ func FormatShellResult(res ShellResult, timeout time.Duration, maxChars int) str
 	if body == "" && strings.TrimSpace(res.Stderr) == "" && !res.TimedOut {
 		b.WriteString("(no output)")
 	}
-	return TruncateMiddle(b.String(), maxChars)
+	return b.String()
+}
+
+// FormatShellResult is the text the model sees for a finished shell call: a
+// status line, the output, stderr marked, and the middle capped at maxChars.
+func FormatShellResult(res ShellResult, timeout time.Duration, maxChars int) string {
+	if maxChars <= 0 {
+		maxChars = DefaultOutputMaxChars
+	}
+	return TruncateMiddle(ShellOutput(res, timeout), maxChars)
 }
 
 // decodeOutput turns process output into text: UTF-8 when valid, otherwise

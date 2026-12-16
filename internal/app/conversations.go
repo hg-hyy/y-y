@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"yy/internal/applog"
 	"yy/internal/session"
 	"yy/internal/transcript"
 )
@@ -26,11 +27,19 @@ type conversation struct {
 	turns  []*turn
 	// store is the chat's transcript, made when its first message is sent.
 	store *transcript.Store
+	// lock is this process's exclusive lock on the chat's folder, held while
+	// the store is open; storeErr says why it could not be opened.
+	lock     *session.Lock
+	storeErr error
 	// hydrated is whether the chat's turns were loaded from its transcript.
 	hydrated bool
-	busy     bool
-	cancel   context.CancelFunc
-	began    time.Time
+	// worktree is the git worktree this chat works in (empty: its project
+	// folder or the default workspace), and the branch yy made for it.
+	worktree       string
+	worktreeBranch string
+	busy           bool
+	cancel         context.CancelFunc
+	began          time.Time
 	// queue holds the messages typed while this chat's run was in flight:
 	// they wait in the session's injection queue for the next model call.
 	queue []queuedMsg
@@ -272,6 +281,16 @@ func (a *app) deleteConversation(c *conversation) {
 	if sess := a.model.forgetSession(c.id); sess != nil && a.history != nil {
 		a.history.Unbind(sess)
 	}
+	// A chat that worked in its own git worktree takes the worktree (and
+	// the branch yy made) with it.
+	if c.worktree != "" {
+		if err := a.removeWorktree(c); err != nil {
+			applog.Printf("worktree of chat %s not fully removed: %v", c.sid, err)
+		}
+	}
+	// The folder lock is let go first: on Windows an open handle inside the
+	// folder would keep it from being moved to the trash or removed.
+	closeStore(c)
 	if c.sid != "" {
 		if err := session.Delete(a.sessionRoot(), c.sid, a.cfg.trashSessions()); err != nil {
 			if dir, derr := transcript.SessionDir(c.sid); derr == nil {

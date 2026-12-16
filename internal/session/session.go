@@ -213,7 +213,9 @@ func copyDir(src, dst string) error {
 			continue
 		}
 		name := de.Name()
-		if strings.HasPrefix(name, ".tmp-") {
+		// .lock is the source chat's process lock (locked while it is open);
+		// .tmp-* are half-written files. Neither belongs in a copy.
+		if strings.HasPrefix(name, ".tmp-") || name == ".lock" {
 			continue
 		}
 		if err := copyFile(filepath.Join(src, name), filepath.Join(dst, name)); err != nil {

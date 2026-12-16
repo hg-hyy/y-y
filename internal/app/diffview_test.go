@@ -326,7 +326,7 @@ func TestDiffTabConfigName(t *testing.T) {
 	if got := panelTabName(tabDiff); got != "diff" {
 		t.Fatalf("the changes tab is named %q in config, want diff", got)
 	}
-	a := newApp(config{
+	a := newTestApp(t, config{
 		BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark",
 		Window: windowConfig{PanelTab: "diff", PanelOpen: true},
 	})

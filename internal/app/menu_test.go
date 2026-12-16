@@ -36,7 +36,7 @@ func TestProjectMenu(t *testing.T) {
 // TestModelMenuOpens picks a model from the composer's menu.
 func TestModelMenuOpens(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1200, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -61,7 +61,7 @@ func TestModelMenuOpens(t *testing.T) {
 // is written to the config; unsafe is a session switch and is not.
 func TestApprovalMenuOpens(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1200, 760)
 	defer tt.Close()
 	tt.Frame()

@@ -106,7 +106,7 @@ func TestArtifactsRestoreFromTranscript(t *testing.T) {
 	tt.Frame()
 	tt.Close()
 
-	b := newApp(cfg)
+	b := newTestApp(t, cfg)
 	tt2 := ui.NewTester(b.view, 1120, 760)
 	defer tt2.Close()
 	tt2.Frame()
@@ -190,7 +190,7 @@ func TestArtifactsUseDefaultWorkspaceWithoutProject(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(args)}},
 		modelTurn{text: "wrote the page"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

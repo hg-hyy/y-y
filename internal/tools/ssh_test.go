@@ -33,6 +33,7 @@ type testSSHServer struct {
 	hostSigner    ssh.Signer
 	clientPrivate ed25519.PrivateKey
 	commands      chan string
+	windows       chan [2]int
 	done          chan struct{}
 }
 
@@ -59,6 +60,7 @@ func newTestSSHServer(t *testing.T, user string) *testSSHServer {
 		hostSigner:    hostSigner,
 		clientPrivate: clientPriv,
 		commands:      make(chan string, 16),
+		windows:       make(chan [2]int, 16),
 		done:          make(chan struct{}),
 	}
 	cfg := &ssh.ServerConfig{
@@ -117,7 +119,37 @@ func (s *testSSHServer) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 func (s *testSSHServer) handleSession(ch ssh.Channel, requests <-chan *ssh.Request) {
 	defer ch.Close()
 	for req := range requests {
-		if req.Type != "exec" {
+		switch req.Type {
+		case "pty-req":
+			// terminal, cols, rows, pixels, modes: accept as is.
+			_ = req.Reply(true, nil)
+			continue
+		case "window-change":
+			var w struct {
+				Cols, Rows    uint32
+				Width, Height uint32
+			}
+			if err := ssh.Unmarshal(req.Payload, &w); err == nil {
+				select {
+				case s.windows <- [2]int{int(w.Cols), int(w.Rows)}:
+				default:
+				}
+			}
+			if req.WantReply {
+				_ = req.Reply(true, nil)
+			}
+			continue
+		case "shell":
+			_ = req.Reply(true, nil)
+			// Echo whatever the client types back, like a simple shell.
+			go func() {
+				_, _ = io.WriteString(ch, "welcome\r\n")
+				_, _ = io.Copy(ch, ch)
+				_ = ch.Close()
+			}()
+			continue
+		case "exec":
+		default:
 			_ = req.Reply(false, nil)
 			continue
 		}

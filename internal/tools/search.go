@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -31,6 +30,9 @@ const (
 // matching lines as path:line:text. It stops once maxResults lines have been
 // collected, and says so when more were cut off.
 func (w Workspace) Search(ctx context.Context, in RGInput) (string, error) {
+	if w.Unavailable != nil {
+		return "", w.Unavailable
+	}
 	pattern := in.Pattern
 	if strings.TrimSpace(pattern) == "" {
 		return "", errors.New("the pattern is empty")
@@ -41,9 +43,7 @@ func (w Workspace) Search(ctx context.Context, in RGInput) (string, error) {
 	}
 	root := w.Root
 	if root == "" {
-		if wd, err := os.Getwd(); err == nil {
-			root = wd
-		}
+		return "", errors.New("there is no workspace folder to search; open the chat under a project folder or fix the default workspace")
 	}
 	path := strings.TrimSpace(in.Path)
 	if path == "" {

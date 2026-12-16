@@ -40,7 +40,7 @@ func noticeByID(got []raisedNotice, id string) (raisedNotice, bool) {
 func TestTurnDoneNotifiesWhenHidden(t *testing.T) {
 	isolateProfile(t)
 	_, baseURL := newFakeModel(t, modelTurn{text: "hello back"})
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -70,7 +70,7 @@ func TestTurnDoneNotifiesWhenHidden(t *testing.T) {
 func TestTurnDoneQuietInForeground(t *testing.T) {
 	isolateProfile(t)
 	_, baseURL := newFakeModel(t, modelTurn{text: "hello back"})
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -90,7 +90,7 @@ func TestTurnDoneQuietInForeground(t *testing.T) {
 func TestNotificationOpensTheChat(t *testing.T) {
 	isolateProfile(t)
 	fm, baseURL := newFakeModel(t, modelTurn{text: "slow answer", delay: 400 * time.Millisecond})
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -135,7 +135,7 @@ func TestNotificationOpensTheChat(t *testing.T) {
 // raised only when the window is out of sight, and names the call.
 func TestApprovalNoticeOnlyWhenHidden(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
 	got := captureNotices(a)
 	call := approval.Call{Name: "fetch_url", Arguments: `{"url":"http://127.0.0.1/x"}`}
 
@@ -168,7 +168,7 @@ func TestApprovalDialogNotifiesWhenHidden(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
 		modelTurn{text: "all done"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -195,7 +195,7 @@ func TestQuestionDialogNotifiesWhenHidden(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "ask_user", args: `{"question":"Which color?","options":["red","blue"]}`}},
 		modelTurn{text: "noted"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

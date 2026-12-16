@@ -38,3 +38,12 @@ func isolateProfile(t *testing.T) {
 	t.Setenv("USERPROFILE", dir)
 	t.Setenv("HOME", dir)
 }
+
+// newTestApp makes an app for a test and lets go of its chat folder locks when
+// the test ends, so a temporary profile folder can be removed on Windows.
+func newTestApp(t *testing.T, cfg config) *app {
+	t.Helper()
+	a := newApp(cfg)
+	t.Cleanup(a.releaseSessionLocks)
+	return a
+}

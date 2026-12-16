@@ -34,11 +34,12 @@ func appInProject(t *testing.T, dir, baseURL string, trusted *bool, edit func(*c
 	if edit != nil {
 		edit(&cfg)
 	}
-	a := newApp(cfg)
+	a := newTestApp(t, cfg)
 	a.projID.Set(1)
 	a.newChat()
 	tt := ui.NewTester(a.view, 1120, 760)
 	t.Cleanup(tt.Close)
+	t.Cleanup(a.releaseSessionLocks)
 	tt.Frame()
 	return a, tt
 }

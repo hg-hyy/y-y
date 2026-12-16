@@ -54,7 +54,7 @@
   SKILL.md 或 MCP 配置粘贴进输入框让 agent 安装，弹窗确认后再写入。
 - **审批与红线**：四种模式 `auto` / `network`（默认）/ `always` / `unsafe`；默认 `network` 下工作区内的写文件与普通命令自动放行，
   联网调用（`fetch_url`、`web_search`、`ssh`、`browser_*`、带网络模式的 `bash`）与外部工具先询问；`auto` 更少打扰，`always` 每次询问。
-  审批弹窗显示工具、参数摘要、当前模式，可勾选「本会话记住此工具」；红线表（≥50 条）在所有模式下硬拒，工具不会执行。
+  审批弹窗显示工具、参数摘要、当前模式，可勾选「本会话记住此工具」（仅固定工具可记住；`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add` 等动态执行工具每次都询问）；红线表 91 条在所有模式下硬拒，工具不会执行；另有 `CONFIG_TAMPER` 规则拒绝 shell 命令改写 `~/.yy` 下的 `config.json`、`hooks.json`、`approvals.json`、`auth.json`。
 - **unsafe 模式**：会话级开关（不落盘），只挂 4 个基础工具，不弹审批、关闭文件沙箱、提示词缩成 4 行；
   窗口标题与界面显示 `UNSAFE` 标记；红线仍然硬拒。
 - **信任目录**：首次在项目文件夹发消息时询问是否信任；未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`。
@@ -209,8 +209,8 @@ dist/
 | Skills | `Use the skills provider` 开关 |
 | Trusted folders | 已添加项目的信任状态 |
 
-设置面板分两栏：左侧是页面导航（`Theme` 主题、`Language` 语言、`Shortcuts` 快捷键、`Model` 模型、`Security` 安全、`Usage` token 消耗），当前页的导航按钮有背景高亮，右侧是当前页的配置或明细，改动在 `Save` 时生效。
-主题页可选 `System` / `Light` / `Dark`（`System` 跟随 Windows 外观）；语言页可选 `中文` / `English`（保存为 `config.json` 的 `language`，默认 `en`；保存后界面立即切换语言，侧栏、输入框、设置面板、右侧面板、审批/提问弹窗与托盘菜单全部跟着翻译）；快捷键页可改发送键（`Enter` 或 `Ctrl+Enter`）与语音快捷键（`Ctrl+Shift+Space` / `Ctrl+Alt+V` / `F9`，目前触发时提示语音输入尚未实现），并列出三项系统级快捷键（显示/隐藏窗口、新建聊天、语音输入）及冲突原因；安全页除审批模式、沙箱与信任目录外，还列出审批记录（`%USERPROFILE%\.yy\approvals.json`）；`Usage` 页是 token 消耗明细：顶部汇总所有会话的输入/输出/缓存/推理 token 与成本，下方按用量从大到小列出每个聊天（标题、总 token、`in / out / cached`、成本、模型、轮数与最后更新时间；没有价格的模型显示 `cost unknown`），数据来自各会话的 `meta.json`，打开面板或切到该页时重新读取。
+设置面板分两栏：左侧是页面导航（`Theme` 主题、`Language` 语言、`Shortcuts` 快捷键、`Model` 模型、`Security` 安全、`Usage` token 消耗、`Updates` 更新），当前页的导航按钮有背景高亮，右侧是当前页的配置或明细，改动在 `Save` 时生效。
+主题页可选 `System` / `Light` / `Dark`（`System` 跟随 Windows 外观）；语言页可选 `中文` / `English`（保存为 `config.json` 的 `language`，默认 `en`；保存后界面立即切换语言，侧栏、输入框、设置面板、右侧面板、审批/提问弹窗与托盘菜单全部跟着翻译）；快捷键页可改发送键（`Enter` 或 `Ctrl+Enter`）与语音快捷键（`Ctrl+Shift+Space` / `Ctrl+Alt+V` / `F9`），并列出三项系统级快捷键（显示/隐藏窗口、新建聊天、语音输入）及冲突原因；语音输入按下录音、再按停止，经 OpenAI 兼容的 `/audio/transcriptions` 转写后填入输入框（不自动发送；地址/模型可在模型页的 Speech-to-text 两项配置，默认复用模型端点与 `whisper-1`）；模型页还含 MCP 与 skills 开关；安全页除审批模式、沙箱与信任目录外，还列出审批记录（`%USERPROFILE%\.yy\approvals.json`）与审计日志（`audit.jsonl` 最近 8 条 + `Export audit log`）；`Updates` 页可用 `Check for updates` 手动检查更新并按提示 `Install and restart`；`Usage` 页是 token 消耗明细：顶部汇总所有会话的输入/输出/缓存/推理 token 与成本，下方按用量从大到小列出每个聊天（标题、总 token、`in / out / cached`、成本、模型、轮数与最后更新时间；没有价格的模型显示 `cost unknown`），数据来自各会话的 `meta.json`，打开面板或切到该页时重新读取。
 
 首次运行的环境变量也可以给初值：`OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`。
 
@@ -254,12 +254,7 @@ dist/
   "mcp": {"mount_tools": false},
   "skills": {"provider": false},
   "tool_output_max_chars": 20000,
-  "hooks": {
-    "on_session_start": "",
-    "pre_bash": "",
-    "post_bash": "",
-    "post_turn": ""
-  },
+  "stt": {"baseURL": "", "model": ""},
   "compaction": {
     "enabled": false,
     "percent": 87,
@@ -292,7 +287,9 @@ dist/
   `{"my-model": {"input": 0.5, "cached": 0.1, "output": 1.5, "context_window": 128000}}`（美元/百万 token）。
 - 用户级 `AGENTS.md`、`skills/`、`commands/` 都放在 `%USERPROFILE%\.yy\` 下；项目级只读项目自己的 `AGENTS.md`（仅信任目录）。项目里没有 `AGENTS.md` 时可用 `/init` 从用户级拷贝一份。
 - 内置提示词在 `internal/prompt/yy.md`，构建时嵌入二进制；改它需要重新构建，运行时自定义请用用户级 `AGENTS.md`。
-- 仓库内的文件不能新增 MCP server、不能改 hooks 或审批/沙箱设置。
+- 仓库内的文件不能新增 MCP server、不能改 hooks 或审批/沙箱设置；生命周期 hooks 现在存在独立的 `hooks.json`（`{"on_session_start":"", "pre_bash":"", "post_bash":"", "post_turn":""}`，0600），旧 `config.json` 里的 `hooks` 首次读取时自动迁移过去；shell 命令改写这些文件会被 `CONFIG_TAMPER` 红线拒绝。
+- shell 命令输出超过 `tool_output_max_chars` 时，模型只看到中间被截断的视图，完整输出写到会话目录的 `sessions/<id>/outputs/`（>4 MB 时只保留头尾各 2 MB 并在文件中标注）；工具结果附带文件路径。`/undo` 的快照按尝试保存（失败回合重试不覆盖上一份），`/plan [on|off]` 开启只读规划模式（只挂 read_file / calculate / rg / 联网读取 / now / ask_user，关闭后恢复），`/worktree [分支名|off]` 为当前聊天创建独立 git worktree 与分支（删除聊天时一起清理，非 git 项目会提示并保持原样）。
+- `yy mcp serve [--workspace <dir>]` 反向把 yy 的工作区工具（`yy_read_file` / `yy_write_file` / `yy_edit_file` / `yy_search` / `yy_bash` / `yy_now`）与会话读取（`yy_list_sessions` / `yy_read_session`）以 MCP stdio 服务提供给其他 MCP 客户端；文件仍在工作区沙箱内，`yy_bash` 仍拒绝红线命令。
 - 数据目录统一在 `%USERPROFILE%\.yy\` 下：`sessions/`（transcript、meta、journal）、`file-history/`（文件改动留底）、
   `snapshots/`（每轮开始前的工作区目录快照，供 `/undo` 使用）、`exports/`（`/export` 输出）、`memory/`（file memory 扩展）、
   `logs/yy.log`（运行日志，超过 1 MB 轮转为 `yy.log.1`）。
@@ -390,8 +387,8 @@ Windows 上 `npx` 是 `.cmd` 包装脚本，`yy mcp add` 直接用 `exec.Command
 |---|---|
 | Web page | 地址栏 + 后退/前进/刷新，页面由系统 WebView2 渲染；没输地址时是起始页；键入网址回车打开，键入几个词则用 DuckDuckGo 搜索；产物里的网页按 `file://` 直接在这里打开。Agent 的 `browser_*` 工具也操作这个页面（`browser_open` 会切到本标签并更新地址栏） |
 | Files | 文件浏览器：从主目录开始，`↑` 上一级、右侧按钮换文件夹；文本文件点开送进编辑器 |
-| Editor | 基于 mygo `ui/editor` 的代码编辑器（语法高亮、行号、查找替换）/ 预览两态；标题栏右上角一个图标按钮在编辑/预览间切换（编辑时显示眼睛 `Preview`，预览时显示铅笔 `Edit`），旁边是 `Open a file` 与 `Save`；未保存时文件名旁有小圆点 |
-| Terminal | 基于 mygo 终端插件的本机 shell（ConPTY），可开多个标签：`New terminal` 新建、点标签切换、标签上的 `×` 关闭（`Close terminal`）；标签名跟随 shell 标题，退出后提示 `exited (N)` 并保留输出。新终端的工作目录跟随当前会话（项目聊天用项目路径，无项目聊天用 `%USERPROFILE%\.yy\workspace`）；切换或删除聊天、退出 yy 时结束相关 shell。切到别的标签或收起面板只是隐藏，shell 继续运行。字体自动使用已安装的 Nerd Font（`YY_TERMINAL_FONT` 可覆盖） |
+| Editor | 基于 mygo `ui/editor` 的代码编辑器（语法高亮、行号、查找替换）/ 预览两态，支持多文件标签：重复打开同一文件切换其标签，切换标签保留各自的未保存文本与脏标记，关闭有未保存修改的标签会弹确认（Cancel / Discard and close）；标题栏右上角一个图标按钮在编辑/预览间切换（编辑时显示眼睛 `Preview`，预览时显示铅笔 `Edit`），旁边是 `Open a file` 与 `Save`；未保存时文件名与标签旁有小圆点 |
+| Terminal | 基于 mygo 终端插件的本机 shell（ConPTY）+ SSH 标签，可开多个标签：`New terminal` 新建本机终端、地球按钮 `New SSH terminal` 填 host（`user@host` / `host:port` / `~/.ssh/config` 别名）与可选私钥文件后打开远端 PTY shell（同样用密钥/ssh-agent 与 `known_hosts` 校验，支持窗口缩放）、点标签切换、`×` 关闭；标签名跟随标题，退出后提示退出状态并保留输出。新本机终端的工作目录跟随当前会话（项目聊天用项目路径，无项目聊天用 `%USERPROFILE%\.yy\workspace`）；切换或删除聊天、退出 yy 时结束相关 shell。切到别的标签或收起面板只是隐藏，shell 继续运行。字体自动使用已安装的 Nerd Font（`YY_TERMINAL_FONT` 可覆盖） |
 
 - 开合按钮在最小化键左边（面板开着时在面板标题栏里），快捷键 `Ctrl/Cmd+J`；拖中间分隔线调宽
   （默认 400，最小 320，最大 720），双击回到 400。终端是用户手动操作的界面，**不经过 Agent 审批，也不在文件沙箱内**（见 `docs/security.md`）。
@@ -526,12 +523,10 @@ yy/
 - 自动压缩默认关闭，可在输入框底部的上下文看板开启并调阈值（窗口的 50–95%，默认 87%），
   仅作上下文溢出兜底；`todo`/`plan`/`file_memory`/`llm_classifier`/`otel` 扩展默认关闭。
   看板的分项占比是按消息与工具清单估算的，`LastContextTokens` 有记录时按它等比缩放，脚注标 `default` 表示该模型不在价格/窗口表里、按 128K 计算。
-- 语音输入尚未实现：`Voice` 按钮置灰，设置里的语音快捷键与全局语音键触发时只弹提示 `Voice input is not available yet`；
-  面板文件浏览器只读浏览，编辑器一次一个文件。窗口位置/尺寸（`window-state.json`）与会话栏/面板宽度、折叠状态、标签（`config.json` 的 `window`）会跨启动记住；拖动时约 0.3 秒防抖，异常退出可能丢掉最后一次未落盘的布局改动。
+- 语音输入使用系统默认麦克风（`plugins/audiocapture`）录制 16 kHz 单声道 WAV 并 POST 到 OpenAI 兼容的 `/audio/transcriptions`；没有麦克风或端点失败时以 Toast 提示，不会把文本自动发送。面板文件浏览器只读浏览；编辑器支持多文件标签。窗口位置/尺寸（`window-state.json`）与会话栏/面板宽度、折叠状态、标签（`config.json` 的 `window`）会跨启动记住；拖动时约 0.3 秒防抖，异常退出可能丢掉最后一次未落盘的布局改动。
 - **通知与全局快捷键依赖系统**：Windows 的专注助手/勿扰或通知权限关闭时系统可能不显示 Toast（yy 不报错，只记日志）；全局快捷键被其他程序占用时不会生效，原因显示在设置面板「快捷键」页；通知只在窗口不可见/最小化/失焦（或回复来自另一个聊天）时发出，窗口在前台时不打扰。
 - **Remote SSH**：Agent 有 `ssh` 工具可在远端执行单条命令（密钥/ssh-agent、known_hosts 校验、`~/.ssh/config` 别名；
-  不支持密码交互，每次调用独立连接，无持久会话与 SFTP 文件工具）。右侧面板终端仍只跑本机 shell，尚未内置 SSH 标签；
-  需要交互式登录远端时可在终端里直接运行系统 `ssh`，或后续基于插件 `Options.Conn` 扩展。
+  不支持密码交互，每次调用独立连接）；右侧面板终端已内置 SSH 标签（交互式 PTY、可缩放、断线后重新连接需要再开一个标签）。SFTP 文件读写工具尚未提供。
 - **浏览器工具**：`browser_*` 只操作 yy 右侧面板的 WebView2，依赖窗口（headless 下返回提示）；页面渲染与脚本行为跟
   Chromium 有差异（WebView2 无独立浏览器进程的扩展体系），点击后的 SPA 路由更新可能需要再取一次 `browser_snapshot`；
   需要完整 Chromium 自动化时用外部 Playwright/CDP（见上文 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`）。

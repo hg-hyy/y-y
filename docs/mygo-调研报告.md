@@ -758,3 +758,76 @@ MyGo 原生壳
 2. **未实测**：agent-framework-go 与 MyGo 同进程集成的可行性（Go 1.26 与 MyGo 1.27 的 toolchain 组合未跑通）。
 3. **未验证**：MujicaUI / onevra 在当前 MyGo 版本上的实际可用组件数（其兼容矩阵分别停在 v0.8.3 / v0.10.0）。
 4. **满足度百分比是工程判断**，不是可复现指标；如需硬指标，应按 B.6 门禁逐项实测。
+
+## B.8 相关文档与口径同步
+
+本附录与 `outputs/harness.md`（专题文档）共用同一批事实，改动需两边同步：
+
+| 文档 | 覆盖内容 | 与本附录的重叠点 | 以谁为准 |
+|---|---|---|---|
+| `outputs/harness.md` | FreeHand 核心机制（循环/自愈/bash/上下文/provider）+ AF-Go harness 22 项决策对照 + 混搭方案 | AF-Go 作为"原生运行时"选项；FreeHand 的定位与能力 | 机制细节以 harness.md 为准 |
+| 本附录 B.1–B.6 | MyGo 生态满足度、缺口、路线 A/B/C、阶段门禁 | 路线 B 的运行时选型 | 选型结论以本附录为准 |
+| 本报告附录 C | 三个 agent 框架（AF .NET/Python / AF-Go / FreeHand）的关系与成熟度 | FreeHand 与 AF-Go 的定位 | 谱系与版本以附录 C 为准 |
+
+口径约定：成熟度以官方声明为准（AF 1.0 生产就绪 / AF-Go public preview / FreeHand Alpha）；词数、行数为文件块实测，不代表 token 数；百分比类结论为工程判断。
+
+---
+
+# 附录 C：三个 agent 框架的关系与选型（追加）
+
+> 本附录为第 3 轮追加内容，正文与附录 B 未作修改。证据等级沿用正文口径。
+
+## C.1 一句话关系
+
+**同一家公司、三个不同层**：Agent Framework（.NET/Python）是生产级 SDK；`agent-framework-go` 是同一 SDK 的第三种语言实现（Go，public preview）；FreeHand 不是框架，而是微软研究院关于"harness 该怎么设计"的论文产物。【源码 + 自述】
+
+```
+AutoGen  +  Semantic Kernel
+        └──▶ Microsoft Agent Framework  (.NET + Python，1.0 生产就绪)
+                     │
+                     ├──▶ agent-framework-go   （Go 实现，public preview，跟随 .NET 语义）
+                     │
+                     └╌╌ FreeHand  —— 不在谱系上：不是实现，而是 harness 层的另一种答案
+```
+
+## C.2 三者对照
+
+| 维度 | AF（.NET/Python） | agent-framework-go | FreeHand |
+|---|---|---|---|
+| 抽象层 | SDK / 运行时：Agent + Workflow + 记忆 + 观测 | 同左，Go 绑定 | Harness：模型与工具之间的最小循环 |
+| 成熟度 | **1.0 生产就绪**（2026-04，官方博客与 Visual Studio Magazine），另有《Python 2026 重大变更指南》 | **public preview**，官方明说"不是 .NET/Python 的每个特性都有"（`TRANSPARENCY_FAQ.md:47`） | **Alpha**（`pyproject.toml` 标 3-Alpha） |
+| 交付形态 | `pip install agent-framework[-*]` / NuGet | Go module | `pip install freehand-ai` + CLI/TUI/Web/Electron/ACP |
+| 规模 | 多包拆分（core + provider/扩展） | 644 文件 / 242,372 行；测试:实现 ≈ 1.6:1【实测】 | Python 50,449 行 + 前端 28,030 行；154 个离线测试【实测】 |
+| 给模型多少脚手架 | 多：中间件、context provider、审批、harness（Todo/AgentMode/FileMemory/Skills） | 与 .NET 对齐（`agent/harness/harness.go`、`docs/agent-harness.md`） | **极少**：1 个 `bash` + 202 词提示（`prompt.md`，实测 1,159 字节） |
+| 上下文管理 | 框架侧：compaction 策略 + 记忆 | `agent/compaction/*`（默认不挂） | **模型侧**：可编辑 `transcript.json`（`agent.py:1013-1054`） |
+| 工作流 | `WorkflowBuilder` + checkpoint + HITL | `workflow/builder.go:22`、`checkpoint/manager.go:17` | 无（明令不做 plan mode / todo / sub-agent） |
+| 互操作 | MCP / A2A / AG-UI / OpenAPI | MCP、A2A、AG-UI 双向齐备 | 无标准协议；四端 + ACP |
+| 观测 | OpenTelemetry | `otelprovider` + workflow tracer | `journal.jsonl` + calltrace + 状态行 |
+| 安全模型 | 库，边界由宿主决定 | 同左（含 `shelltool`） | **无沙箱、无审批**，命令以用户权限执行（README:41-43） |
+| 平台 | 跨平台 | Windows/macOS/Linux（CI 四平台 `-race`） | **无原生 Windows**（`os.killpg`），需 WSL2/容器 |
+| 许可 | MIT | MIT | MIT |
+
+## C.3 三个容易混淆的点
+
+1. **Go 版不是"移植版"，是"对齐版的第三种实现"**：维护 1.5MB 的 .NET↔Go 符号映射（`_catalog/dotnet-go-sdk-symbol-mapping.json`），并有跨 Go/.NET/Python 的一致性测试（`TRANSPARENCY_FAQ.md:28`）。但 **Python↔Go 没有映射表**——"Go 和 Python 谁更全"没有官方答案。【源码】
+2. **Go 版缺的是"产品集成"，不是"核心编排"**：未实现 Declarative agents、AF Labs、DevUI、Handoff orchestration、Foundry 托管部署（README）；workflow / checkpoint / 中间件 / compaction / skills / RAG / MCP / A2A / AG-UI / OTel 都在。【源码】
+3. **FreeHand 与 AF 是同一问题的相反答案**：AF 的 harness 替你决定 Todo、计划、文件记忆、审批；FreeHand 主张这些交回模型。两者可直接做 A/B（同模型、同 benchmark）。FreeHand 的"5 benchmark 全胜"属**论文/README 自述**，仓库只有 Harbor 适配器，没有竞品对跑编排。【自述】
+
+> 若要逐条看"哪些决策被框架拿走、哪些交给模型"，见 `outputs/harness.md` §4 的 22 项对照。
+
+## C.4 选型
+
+| 场景 | 选择 | 理由 |
+|---|---|---|
+| 生产 Python 服务 | **AF 1.0** | 唯一"生产就绪"标签，生态与文档最全 |
+| 生产 Go 服务 / 单二进制 | **AF-Go** | 核心编排齐、测试密度高；接受 preview 与 DevUI/Handoff 缺失 |
+| 研究 harness 设计、跑 benchmark | **FreeHand** | 设计纯粹、可读、可当 baseline；先备容器 |
+| 桌面 agent 应用 | 都不是首选 | 需要 MyGo 这类壳 + 上面任一运行时（见附录 B 路线 A/B） |
+
+**三条要点**：AF 与 AF-Go 是同一 SDK 的两个语言实现（能力对齐、成熟度不对齐）；FreeHand 与它们不在同一抽象层；三者共同点是 MIT + 微软出品 + 多 provider，但**只有 AF 1.0 能直接对客户承诺生产可用**。
+
+## C.5 本轮未验证项
+
+1. **未验证 Python 1.0 与 Go 版的具体特性差**：官方只维护 .NET↔Go 映射，Python 侧仅能依据文档与公开报道。
+2. **未运行任何一方的示例**：AF-Go 的 `examples/02-agents/harness/*` 未执行。
+3. **版本状态具时效性**：AF/Go/FreeHand 均在快速演进，本附录结论以 2026-12 的公开信息为准。

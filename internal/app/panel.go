@@ -1,6 +1,8 @@
 package app
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -111,14 +113,27 @@ func homeDir() string {
 	return "."
 }
 
-// defaultWorkspace is the folder a chat without a project works in:
-// %USERPROFILE%\.yy\workspace, kept apart from yy's own data folders. It is
-// made when missing, so a file the agent writes lands in a folder that
-// exists. A chat under a project works in the project's folder instead.
-func defaultWorkspace() string {
-	dir := filepath.Join(homeDir(), ".yy", "workspace")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return homeDir()
+// defaultWorkspaceDir makes the folder a chat without a project works in:
+// %USERPROFILE%\.yy\workspace, kept apart from yy's own data folders. It
+// fails closed: when the folder cannot be made the caller gets an error and
+// no folder, never a fallback to the user's home folder (which would turn
+// .ssh and the rest of the profile into "inside the workspace").
+func defaultWorkspaceDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "", errors.New("the default workspace folder is unavailable: the user's home folder could not be found")
 	}
+	dir := filepath.Join(home, ".yy", "workspace")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("the default workspace folder %s could not be created: %v. Create it, or open the chat under a project folder", dir, err)
+	}
+	return dir, nil
+}
+
+// defaultWorkspace is the folder a chat without a project works in, or "" when
+// it cannot be made; callers that run file or shell tools report the failure
+// instead of falling back to another folder.
+func defaultWorkspace() string {
+	dir, _ := defaultWorkspaceDir()
 	return dir
 }

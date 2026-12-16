@@ -10,7 +10,10 @@
 - **默认审批模式是 `network`**：工作区内的写文件与普通命令自动放行（受沙箱、每轮快照与 `/undo` 兜底），
   联网调用（`fetch_url`、`web_search`、`ssh`、`browser_*`、含网络模式的 `bash`）与外部工具先弹窗询问；
   可切到 `auto`（更少询问）或 `always`（每次询问）。
-- **文件沙箱只管文件工具**：`workspace_write` 限制 `read_file` / `write_file` / `edit_file` 的路径，不管 `bash`。
+- **文件沙箱只管文件工具**：`workspace_write` 限制 `read_file` / `write_file` / `edit_file` / `rg` 的路径（解析 symlink/junction 后判定，链接指向工作区外一律拒绝），不管 `bash`。
+- **默认工作区失败即关闭**：无项目聊天的默认工作区 `%USERPROFILE%\.yy\workspace` 创建失败时不回落用户主目录或当前目录，文件/命令工具直接报错（不会把 `.ssh` 等当成“工作区内”）。
+- **hooks 在独立文件**：生命周期钩子存 `%USERPROFILE%\.yy\hooks.json`，不在 `config.json` 里；shell 命令改写 `~/.yy/config.json`、`hooks.json`、`approvals.json`、`auth.json` 命中 `CONFIG_TAMPER` 红线（重定向/`Set-Content` 等常见写法），任何模式都硬拒。
+- **会话文件夹有进程锁**：`sessions/<id>` 同一时刻只允许一个 yy 进程写入（GUI、`yy -c` 或两个 headless 互斥），第二个进程收到“在另一个 yy 进程中打开”的明确提示。
 - **未信任目录不加载 AGENTS.md 与项目 skills**：项目里的 `.yy/commands`、`.agents/skills`、`.yy/skills`、`AGENTS.md` 只在信任后读取。
 - **密钥文件权限 0600**：API key 单独存在用户配置目录的 `auth.json`（0600，明文），不写进 `config.json`；会话 transcript 也是明文。
 - **红线永不越过**：所有模式（含 `unsafe`）下，命中红线表的命令都在进入审批前被硬拒，工具不会执行。
@@ -47,7 +50,7 @@
 
 1. **红线 Guard（硬拒）**：`internal/policy` 的纯规则表检查命令，命中红线（格式化/分区、`rm -rf /` 与
    PowerShell `Remove-Item -Recurse C:\` / `$env:USERPROFILE` 一类无界删除、关机重启、凭据外发等，
-   回归表 ≥50 条）时直接返回拒绝，**不弹窗、不可被批准、工具不执行**，
+   回归表 91 条，另有配置保护 `CONFIG_TAMPER`）时直接返回拒绝，**不弹窗、不可被批准、工具不执行**，
    并告诉模型不要换个写法重试。
 2. **审批模式**：
    - `network`（默认）：工作区内的写文件与普通命令自动放行；联网调用（`fetch_url`、`web_search`、`ssh`、`browser_*` 及含网络模式的命令）、危险调用与外部工具询问；
@@ -58,7 +61,8 @@
 配置里 `approval` 的默认值是 `network`；已有 `config.json` 中显式保存的 `auto`/`always` 保持原样，
 写成 `unsafe` 或未知值时按默认的 `network` 读取。
 
-审批弹窗显示工具名、参数摘要与当前模式，可以选「本会话记住此工具」（只记住工具名，红线仍硬拒）。
+审批弹窗显示工具名、参数摘要与当前模式，可以选「本会话记住此工具」（只记住固定工具名，红线仍硬拒；
+动态执行类工具——`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`——每次都会询问，不能被记住）。
 每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，以及模式自动放行的调用）都写入
 `%USERPROFILE%\.yy\approvals.json`（0600 明文，最新在前，最多 100 条），可在设置面板「安全」页查看或清空。
 `unsafe` 只对当前会话生效，不写配置，窗口标题与界面显示 `UNSAFE` 标记。
@@ -72,7 +76,7 @@
 yy 把「用户级配置」与「项目文件夹」分开：
 
 - **用户级（始终加载）**：`%USERPROFILE%\.yy\AGENTS.md`、`%USERPROFILE%\.yy\skills\`、`%USERPROFILE%\.yy\commands\`、
-  用户 `config.json` 里的 MCP servers、hooks、审批/沙箱设置。这些只有你本人能改。
+  用户 `config.json` 里的 MCP servers、`hooks.json` 里的 hooks、审批/沙箱设置。这些只有你本人能改。
 - **项目级（仅信任目录加载）**：项目的 `AGENTS.md`、`.agents/skills/`、`.yy/skills/`、
   `.yy/commands/`。`/init` 是显式命令：项目没有 `AGENTS.md` 时，从用户级 `AGENTS.md` 拷贝一份到项目根目录。
 
@@ -83,8 +87,9 @@ yy 把「用户级配置」与「项目文件夹」分开：
 - 不发现该目录的项目 skills 与自定义命令（`/NAME` 不展开，未识别命令只在本地提示）；
 - 工具仍然可以在该文件夹里工作（文件沙箱仍生效），但模型看不到项目指令与项目技能。
 
-仓库里的文件**不能**新增 MCP server、不能修改 hooks、不能改审批或沙箱设置：`mcp_servers`、`hooks`、
-审批模式、沙箱、扩展开关只从用户 `config.json` 读取；`yy mcp add` 也只写用户配置。
+仓库里的文件**不能**新增 MCP server、不能修改 hooks、不能改审批或沙箱设置：`mcp_servers`、
+审批模式、沙箱、扩展开关只从用户 `config.json` 读取，hooks 只从用户 `hooks.json` 读取；`yy mcp add` 也只写用户配置。
+旧版放在 `config.json` 里的 `hooks` 首次读取时迁到 `hooks.json` 并从 `config.json` 去掉。
 
 headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按未信任处理，跳过项目指令与项目技能。
 
@@ -92,7 +97,9 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 
 | 数据 | 位置 | 权限 |
 |---|---|---|
-| 用户配置（审批/沙箱、MCP servers、hooks、信任目录、模型名与端点，**不含 API key**） | `%USERPROFILE%\.yy\config.json` | 目录 0700，文件 0600 |
+| 用户配置（审批/沙箱、MCP servers、信任目录、模型名与端点，**不含 API key 与 hooks**） | `%USERPROFILE%\.yy\config.json` | 目录 0700，文件 0600 |
+| 生命周期钩子（`on_session_start`/`pre_bash`/`post_bash`/`post_turn` 的 shell 命令） | `%USERPROFILE%\.yy\hooks.json` | 目录 0700，文件 0600 |
+| shell 命令完整输出（超过模型上限时保存，>4 MB 保留头尾各 2 MB 并标注） | `%USERPROFILE%\.yy\sessions\<id>\outputs\` | 目录 0700，文件 0600 |
 | API key（模型端点密钥，`{"apiKey":"…"}`） | `%USERPROFILE%\.yy\auth.json` | 目录 0700，文件 0600 |
 | 会话 transcript / meta / journal | `%USERPROFILE%\.yy\sessions\<id>\` | 目录 0700，文件 0600 |
 | 文件工具修改前的留底 | `%USERPROFILE%\.yy\file-history\` | 目录 0700，备份 0600 |
@@ -137,10 +144,10 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | `ask_user` | 进程内弹窗向用户提问（`options` 显示为按钮，另有自定义文本输入框），把回答作为工具结果返回 | 只读、无副作用，不需审批；headless 或无人回答时直接告诉模型自行决定；同时只开一个问题，10 分钟超时 |
 | `ssh` | 用 `golang.org/x/crypto/ssh` 连远端主机执行一条命令；私钥来自 `~/.ssh` 或 ssh-agent，主机密钥按 `known_hosts` 校验，不支持密码交互 | 命令工具，与 `bash` 同级：需审批，远端命令文本同样过红线、SECRET_EXFIL 与危险命令规则；`network`/`always` 下询问；远端主机上的权限与文件**不受本机沙箱约束** |
 | MCP tools | `yy mcp` 配置的 stdio 子进程或 HTTP 服务 | 原生挂载时一律按外部工具审批（`unsafe` 外）；stdio server 以当前用户权限运行 |
-| Skills 脚本 | 复制到临时目录后用 python/node/bash/pwsh 执行 | 仅在开启 skills provider 时可用；`run_skill_script` 需审批（`unsafe` 外） |
+| Skills 脚本 | 复制到临时目录后用 python/node/bash/pwsh 执行；独立 60 秒超时并结束子进程树，输出截到 8000 字符 | 仅在开启 skills provider 时可用；`run_skill_script` 需审批（`unsafe` 外），且不能被“本会话记住” |
 | `browser_open` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_eval` | 在右侧面板的 WebView2 页面里加载、读取、点击、输入或执行 JS（headless 无窗口，直接返回提示） | 都需审批：`network`/`always` 下询问；`browser_eval` 按外部工具对待，`auto` 下也询问；`tools.web=false` 时与 `fetch_url`/`web_search` 一起关闭。页面里的操作带着你的登录态，可触发真实提交 |
 | `skill_install` / `mcp_add` | 进程内把粘贴的 SKILL.md 写入 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`，或把 MCP server 写入 `config.json` 的 `mcp_servers` | 写的是 yy 配置目录（不在文件沙箱内）；按外部工具审批：`auto`/`network`/`always` 下询问，`unsafe` 放行；`mcp_add` 的 stdio 命令先过红线；安装的 skill/MCP 在后续会话生效，MCP 的 stdio server 之后以当前用户权限运行 |
-| Hooks | 用户配置里的 shell 命令，在本机执行 | 只来自用户配置；`pre_bash` 失败会拒绝命令，其它 hook 失败只忽略 |
+| Hooks | 用户 `hooks.json` 里的 shell 命令，在本机执行 | 只来自用户 `hooks.json`；`pre_bash` 失败会拒绝命令，其它 hook 失败只忽略；shell 命令不能改写 hooks.json/配置（`CONFIG_TAMPER` 红线） |
 | 右侧面板浏览器 | 系统 WebView2 | 显示网页；网页内容同样可能含提示词注入；用户手动输入地址不经过模型，浏览器工具由模型调用并经审批 |
 | 右侧面板终端 | 本机 shell（Windows 为 ConPTY），当前用户权限，工作目录为当前会话文件夹或默认工作区 | 用户手动操作，不是模型工具；不经审批、不在文件沙箱/红线内；关闭标签、切换或删除聊天、退出时结束 shell |
 
@@ -184,12 +191,13 @@ MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**�
 安全相关行为由测试锁定：
 
 ```bash
-go test ./internal/policy        # 红线表 ≥50 条，全部有 code/reason/alternative；浏览器工具算联网工具
-go test ./internal/approval      # 四模式矩阵、拒绝理由、红线在四模式全部拒绝且工具零执行、审批桥、浏览器与安装工具审批矩阵
-go test ./internal/sandbox       # 路径穿越/越界/模式解析
+go test ./internal/policy        # 红线表 91 条，全部有 code/reason/alternative；配置写入保护 CONFIG_TAMPER；浏览器工具算联网工具
+go test ./internal/approval      # 四模式矩阵、拒绝理由、红线在四模式全部拒绝且工具零执行、审批桥、浏览器与安装工具审批矩阵、动态工具不可记住
+go test ./internal/sandbox       # 路径穿越/越界/模式解析；symlink/junction 越界拒绝
 go test ./internal/prompt        # 提示词预算、unsafe 四行 ≤78 列、信任边界、浏览器工具名随 tools.web 开关
-go test ./internal/tools         # SSH 客户端：远端命令/退出码/stderr、~/.ssh/config 别名、known_hosts 校验、超时
-go test ./internal/snapshot      # 每轮目录快照：/undo 还原 shell 改动、逐轮回退、超限拒绝、只留最近 20 轮
+go test ./internal/tools         # SSH 客户端：远端命令/退出码/stderr、~/.ssh/config 别名、known_hosts 校验、超时；RunCommand 超时与输出上限
+go test ./internal/snapshot      # 每轮目录快照：/undo 还原 shell 改动、失败尝试另存不覆盖、逐轮回退、超限拒绝、只留最近 20 轮
+go test ./internal/session       # 会话文件夹进程锁：同一会话第二个进程得到明确提示，释放后可再开
 go test ./internal/skills        # yy skill 安装器：本地/git 安装、--name/--force、非法名、多 skill、移除；skill_install 文本安装
 go test ./internal/mcp           # MCP CLI 与配置读写；mcp_add 的 AddServer 写入/替换/校验
 go test ./...                    # 含主包端到端流程（假 SSE 服务）

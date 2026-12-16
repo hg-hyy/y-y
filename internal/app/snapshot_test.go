@@ -37,15 +37,15 @@ func TestSnapshots(t *testing.T) {
 		f.Close()
 	}
 	for _, mode := range []string{"dark", "light"} {
-		empty := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: mode})
+		empty := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: mode})
 		save("yy-"+mode+"-empty.png", empty)
 
-		done := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: mode})
+		done := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: mode})
 		seedConversation(done, false)
 		save("yy-"+mode+"-answer.png", done)
 	}
 
-	running := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	running := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(running, true)
 	// A run in flight is a scrolled state: only a Tester gets there, in the
 	// frames a window would draw, so its framebuffer is the picture.
@@ -60,7 +60,7 @@ func TestSnapshots(t *testing.T) {
 	tt.Close()
 
 	// The panel, on a folder of its own, as the README shows it.
-	panel := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	panel := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(panel, false)
 	root := `C:\Users\you\Documents\yy`
 	panel.projects.Set([]*project{
@@ -86,7 +86,7 @@ func TestSnapshots(t *testing.T) {
 	pt.Close()
 
 	// The context usage panel over a chat that has a service count.
-	ctx := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
+	ctx := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
 	seedConversation(ctx, false)
 	if st, err := transcript.Open(t.TempDir()); err == nil {
 		st.ReplaceItems([]*message.Message{

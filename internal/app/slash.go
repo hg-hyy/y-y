@@ -32,6 +32,8 @@ func builtinSlashItems() []slashItem {
 		{"/diff", tr("List the file changes of this chat", "列出当前聊天的文件修改")},
 		{"/export", tr("Export this chat to a Markdown file", "将当前聊天导出为 Markdown 文件")},
 		{"/compact", tr("Summarize older history to free context", "总结较早的历史以释放上下文")},
+		{"/worktree", tr("Work in a git worktree: /worktree [branch|off]", "在独立 git 工作树中工作：/worktree [分支名|off]")},
+		{"/plan", tr("Read-only planning mode: /plan [on|off]", "只读规划模式：/plan [on|off]")},
 		{"/unsafe", tr("Turn the session-only unsafe mode on or off: /unsafe [on|off]", "开启或关闭仅本次会话的无限制模式：/unsafe [on|off]")},
 		{"/tools", tr("Mount only the four basic tools: /tools [on|off]", "仅挂载四个基础工具：/tools [on|off]")},
 		{"/doctor", tr("Show yy's configuration and environment", "查看 yy 的配置与运行环境")},

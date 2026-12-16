@@ -33,6 +33,7 @@ func (a *app) termPanel() {
 				a.termTabRow(t)
 			})
 			ui.Spacer()
+			a.iconButton(tr("New SSH terminal", "新建 SSH 终端"), globeIcon, a.openSSHTerminalDialog)
 			a.iconButton(tr("New terminal", "新建终端"), plusIcon, a.newTerminal)
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
@@ -145,10 +146,15 @@ func (a *app) selectTerminal(t *terminalTab) {
 // workspace when that folder cannot be found.
 func (a *app) terminalDir() string {
 	dir := a.folderFor(a.cur).cwd
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return defaultWorkspace()
+	if st, err := os.Stat(dir); err == nil && st.IsDir() {
+		return dir
 	}
-	return dir
+	if ws := defaultWorkspace(); ws != "" {
+		return ws
+	}
+	// The terminal is the person's own shell, not a model tool: when the
+	// default workspace cannot be made it still opens, in the home folder.
+	return homeDir()
 }
 
 // newTerminal opens a terminal in the folder of the chat on show.

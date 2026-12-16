@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"yy/internal/applog"
+	"yy/internal/audit"
 	"yy/internal/yyhome"
 )
 
@@ -106,6 +108,7 @@ func (a *app) recordApproval(rec approvalRecord) {
 	if err := saveApprovalRecords(recs); err != nil {
 		applog.Printf("approvals.json not saved: %v", err)
 	}
+	a.auditEvent(context.Background(), audit.TypeApproval, rec.Tool, rec.Decision, rec.Label+" · "+rec.Mode)
 }
 
 // clearApprovals empties the approval log, and the file with it.

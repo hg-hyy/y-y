@@ -20,7 +20,7 @@ func TestUserAgentsMDInDefaultWorkspace(t *testing.T) {
 
 	t.Run("plain chat", func(t *testing.T) {
 		fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
-		a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
@@ -138,7 +138,7 @@ func TestInitCopiesUserAgentsMD(t *testing.T) {
 	t.Run("plain chat writes nothing", func(t *testing.T) {
 		home, _ := isolateHome(t)
 		_, baseURL := newFakeModel(t)
-		a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()

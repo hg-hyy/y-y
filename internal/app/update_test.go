@@ -47,7 +47,7 @@ func openUpdateSettings(t *testing.T, a *app, tt *ui.Tester) {
 func TestSettingsUpdatesPage(t *testing.T) {
 	isolateProfile(t)
 	stubUpdates(t, false, nil, nil, nil)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 
@@ -88,7 +88,7 @@ func TestUpdateFoundAndInstalled(t *testing.T) {
 		},
 	}
 	stubUpdates(t, true, up, nil, &relaunched)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 
@@ -118,7 +118,7 @@ func TestUpdateInstallFailure(t *testing.T) {
 		},
 	}
 	stubUpdates(t, true, up, nil, nil)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 
@@ -144,7 +144,7 @@ func TestUpdateInstallFailure(t *testing.T) {
 func TestUpdateCheckError(t *testing.T) {
 	isolateProfile(t)
 	stubUpdates(t, true, nil, errors.New("offline"), nil)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 
@@ -166,7 +166,7 @@ func TestUpdateRolledBackNotice(t *testing.T) {
 	old := updatesRolledBack
 	t.Cleanup(func() { updatesRolledBack = old })
 	updatesRolledBack = func() string { return "0.2.0" }
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 

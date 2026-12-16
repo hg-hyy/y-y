@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -15,7 +16,7 @@ import (
 // theme button at the sidebar's foot.
 func TestComposerFooterText(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -42,7 +43,7 @@ func TestComposerFooterText(t *testing.T) {
 func TestSendShortcut(t *testing.T) {
 	isolateProfile(t)
 	fm, baseURL := newFakeModel(t, modelTurn{text: "first answer"}, modelTurn{text: "second answer"})
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -102,25 +103,47 @@ func TestSendShortcut(t *testing.T) {
 }
 
 // TestVoiceShortcut checks the voice shortcut: the default Ctrl+Shift+Space
-// starts voice input, and one chosen in the settings takes over.
+// starts recording from the microphone, and one chosen in the settings takes
+// over. A fake microphone backend makes the recording deterministic in tests.
 func TestVoiceShortcut(t *testing.T) {
-	const toast = "Voice input is not available yet"
+	const toast = "Recording… press the voice key again to stop"
+
+	waitRecording := func(t *testing.T, a *app, tt *ui.Tester) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			if a.voice != nil && tt.HasText(toast) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("voice recording did not start: %q", tt.Texts())
+	}
+	stopRecording := func(a *app) {
+		if a.voice != nil {
+			a.voice.cancel()
+			_ = a.voice.rec.Close()
+			a.voice = nil
+		}
+	}
 
 	t.Run("default", func(t *testing.T) {
 		isolateProfile(t)
-		a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+		a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+		a.voiceBackend = fakeAudioBackend{}
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
 		tt.Key(ui.Cmd|ui.Shift, ui.KeySpace)
-		if !tt.HasText(toast) {
-			t.Fatalf("Ctrl+Shift+Space did not start voice input: %q", tt.Texts())
-		}
+		waitRecording(t, a, tt)
+		stopRecording(a)
 	})
 
 	t.Run("chosen", func(t *testing.T) {
 		isolateProfile(t)
-		a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+		a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+		a.voiceBackend = fakeAudioBackend{}
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
@@ -147,9 +170,8 @@ func TestVoiceShortcut(t *testing.T) {
 			t.Fatalf("saved voice shortcut = %q", cfg.Shortcuts.Voice)
 		}
 		tt.Key(0, ui.KeyF9)
-		if !tt.HasText(toast) {
-			t.Fatalf("F9 did not start voice input: %q", tt.Texts())
-		}
+		waitRecording(t, a, tt)
+		stopRecording(a)
 	})
 }
 
@@ -157,7 +179,7 @@ func TestVoiceShortcut(t *testing.T) {
 // it is saved with Save and seeded again when the dialog opens.
 func TestLanguageSetting(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -256,7 +278,7 @@ func TestApprovalLogAllowAndClear(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
 		modelTurn{text: "all done"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -350,7 +372,7 @@ func TestApprovalLogDeny(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
 		modelTurn{text: "all done"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -383,7 +405,7 @@ func TestApprovalLogAutoAllowed(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: string(args)}},
 		modelTurn{text: "all done"},
 	)
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -423,7 +445,7 @@ func TestUsagePage(t *testing.T) {
 		modelTurn{text: "small answer", usage: &modelUsage{prompt: 200, completion: 50}},
 	)
 	cfg := config{BaseURL: baseURL, APIKey: "test", Model: "gpt-4.1-mini", Theme: "dark", Approval: "auto"}
-	a := newApp(cfg)
+	a := newTestApp(t, cfg)
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -482,7 +504,7 @@ func TestUsagePage(t *testing.T) {
 	t.Run("unknown model price", func(t *testing.T) {
 		isolateProfile(t)
 		_, baseURL := newFakeModel(t, modelTurn{text: "hi", usage: &modelUsage{prompt: 300, completion: 20}})
-		a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
@@ -510,7 +532,7 @@ func TestUsagePage(t *testing.T) {
 // force.
 func TestLanguageTranslatesUI(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -569,7 +591,7 @@ func TestLanguageTranslatesUI(t *testing.T) {
 // larger icon, and a click cancels the run.
 func TestStopButtonIsHighlighted(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

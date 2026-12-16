@@ -9,6 +9,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/chart"
 
 	"yy/internal/applog"
 	"yy/internal/approval"
@@ -255,6 +256,8 @@ func (a *app) settingsModel() {
 		a.textField(tr("Base URL", "接口地址"), a.fBase, "https://api.openai.com/v1", false)
 		a.textField(tr("API key", "API 密钥"), a.fKey, "sk-…", true)
 		a.textField(tr("Model", "模型"), a.fModel, "gpt-4.1-mini", false)
+		a.textField(tr("Speech-to-text base URL (optional)", "语音转写接口地址（可选）"), a.fSTTBase, "https://api.openai.com/v1", false)
+		a.textField(tr("Speech-to-text model (optional)", "语音转写模型（可选）"), a.fSTTModel, "whisper-1", false)
 		a.settingsMCP()
 		a.settingsSkills()
 	})
@@ -268,7 +271,41 @@ func (a *app) settingsSecurity() {
 		a.selectField(tr("Sandbox", "沙箱"), a.fSandbox, []string{"workspace_write", "off", "danger_full_access"}, sandboxName)
 		a.settingsTrust()
 		a.settingsApprovalLog()
+		a.settingsAuditLog()
 	})
+}
+
+// settingsAuditLog shows the newest audit trail lines and an export button.
+func (a *app) settingsAuditLog() {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingTop(8)).Children(func() {
+		ui.Text(tr("Audit log", "审计日志")).Style(s.FontSize(12), s.TextColor(fgMuted))
+		ui.Spacer()
+		ui.Button(tr("Export audit log", "导出审计日志")).OnClick(func() {
+			go func() {
+				path, err := exportAuditLog()
+				a.post(func() {
+					if a.c == nil {
+						return
+					}
+					if err != nil {
+						a.c.Toast(tr("Could not export the audit log: ", "无法导出审计日志：") + err.Error())
+						return
+					}
+					a.c.Toast(tr("Exported audit log to ", "已导出审计日志到 ") + path)
+				})
+			}()
+		})
+	})
+	ui.Text(tr("Append-only trail of tool calls, approvals, red-line refusals, file changes and hooks; secrets are masked.", "工具调用、审批决定、红线拒绝、文件改动与 hooks 的追加式记录；密钥会打码。")).
+		Style(s.FontSize(11.5), s.TextColor(fgFaint))
+	lines := auditRecentTexts(8)
+	if len(lines) == 0 {
+		ui.Text(tr("No audit records yet.", "暂无审计记录。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
+		return
+	}
+	for _, line := range lines {
+		ui.Text(line).Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(2))
+	}
 }
 
 // settingsApprovalLog lists the approval records, newest first.
@@ -480,6 +517,7 @@ func (a *app) settingsUsage() {
 				})
 				ui.Text(usageTotalsLine(totals)).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(2))
 			})
+			usageChart(rows)
 			ui.Text(tr("Chats by tokens used, largest first.", "按 Token 用量从高到低排列的聊天。")).
 				Style(s.FontSize(11.5), s.TextColor(fgFaint), s.PaddingTop(4))
 			for _, row := range rows {
@@ -655,6 +693,8 @@ func (a *app) openSettings() {
 	a.fBase.Set(a.cfg.BaseURL)
 	a.fKey.Set(a.cfg.APIKey)
 	a.fModel.Set(a.cfg.Model)
+	a.fSTTBase.Set(a.cfg.STT.BaseURL)
+	a.fSTTModel.Set(a.cfg.STT.Model)
 	a.fProvider.Set(a.cfg.provider())
 	a.fApproval.Set(a.baseMode.String())
 	a.fSandbox.Set(a.cfg.sandboxMode().String())
@@ -687,6 +727,8 @@ func (a *app) saveSettings() {
 	a.cfg.BaseURL = strings.TrimSpace(a.fBase.Peek())
 	a.cfg.APIKey = strings.TrimSpace(a.fKey.Peek())
 	a.cfg.Model = strings.TrimSpace(a.fModel.Peek())
+	a.cfg.STT.BaseURL = strings.TrimSpace(a.fSTTBase.Peek())
+	a.cfg.STT.Model = strings.TrimSpace(a.fSTTModel.Peek())
 	if a.cfg.BaseURL == "" {
 		a.cfg.BaseURL = "https://api.openai.com/v1"
 	}
@@ -753,4 +795,51 @@ func (a *app) saveSettings() {
 		return
 	}
 	a.c.Toast(tr("Saved. yy now asks ", "已保存。yy 现在使用 ") + a.cfg.Model)
+}
+
+// usageChart draws the top chats' total tokens as bars: input and output
+// tokens stacked, so the largest users stand out at a glance.
+func usageChart(rows []usageRow) {
+	n := len(rows)
+	if n > 8 {
+		n = 8
+	}
+	if n == 0 {
+		return
+	}
+	labels := make([]string, n)
+	values := make([]float64, n)
+	var maxV float64
+	for i := 0; i < n; i++ {
+		labels[i] = shortUsageLabel(rows[i].Title)
+		values[i] = float64(rows[i].tokens())
+		if values[i] > maxV {
+			maxV = values[i]
+		}
+	}
+	if maxV <= 0 {
+		return
+	}
+	x := chart.NewBand(labels...).Padding(0.3, 0.1)
+	y := chart.NewLinear(0, maxV).Nice(4)
+	chart.Plot(chart.Axes{Left: y.Ticks(4), Bottom: x.Ticks(), Gap: 4}, func(area ui.Element) {
+		for i := 0; i < n; i++ {
+			chart.Rect(x.Band(i), y.Span(0, values[i])).
+				Style(s.Background(fgAccent), s.Radius(3))
+		}
+	}).Style(s.Height(150), s.Width(s.Fill))
+	ui.Text(tr("Top chats by tokens.", "Token 用量最高的聊天。")).
+		Style(s.FontSize(11), s.TextColor(fgFaint))
+}
+
+// shortUsageLabel cuts a chat title for a chart axis label.
+func shortUsageLabel(title string) string {
+	title = convTitle(title)
+	if strings.TrimSpace(title) == "" {
+		title = tr("New chat", "新聊天")
+	}
+	if r := []rune(title); len(r) > 8 {
+		return string(r[:8]) + "…"
+	}
+	return title
 }

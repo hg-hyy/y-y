@@ -11,7 +11,6 @@ package compact
 import (
 	"context"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/microsoft/agent-framework-go/agent/compaction"
 	"github.com/microsoft/agent-framework-go/message"
@@ -165,14 +164,11 @@ func (c *Compactor) Compact(ctx context.Context, items []*message.Message, force
 	return out, res, nil
 }
 
-// tokenCounter estimates tokens the same way the transcript store does: about
-// four runes to a token.
+// tokenCounter estimates tokens the same way the transcript store does: CJK
+// characters about one token each, other text about four characters to a
+// token (transcript.EstimateTextTokens).
 type tokenCounter struct{}
 
 func (tokenCounter) CountTokens(s string) int {
-	n := utf8.RuneCountInString(s) / 4
-	if n == 0 && s != "" {
-		return 1
-	}
-	return n
+	return int(transcript.EstimateTextTokens(s))
 }

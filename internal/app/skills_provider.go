@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -114,15 +113,31 @@ func runSkillScript(ctx context.Context, sk *agentskills.Skill, script *agentski
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, command, cmdArgs...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	text := strings.TrimSpace(string(out))
+	// A skill script gets its own timeout and a bounded output, like a shell
+	// command: a runaway script is stopped with its children and a long
+	// output is cut in the middle rather than flooding the context.
+	res, err := tools.RunCommand(ctx, command, cmdArgs, dir, tools.DefaultScriptTimeout, tools.DefaultScriptOutputChars)
+	if err != nil {
+		return nil, err
+	}
+	text := strings.TrimSpace(res.Output)
+	if res.TimedOut {
+		if text == "" {
+			text = "no output"
+		}
+		return nil, fmt.Errorf("script timed out after %s and was stopped with its child processes: %s", tools.DefaultScriptTimeout, text)
+	}
 	if err != nil {
 		if text == "" {
 			text = err.Error()
 		}
 		return nil, fmt.Errorf("script execution failed: %s", text)
+	}
+	if res.Code != 0 {
+		if text == "" {
+			text = fmt.Sprintf("exit status %d", res.Code)
+		}
+		return nil, fmt.Errorf("script execution failed ([exit %d]): %s", res.Code, text)
 	}
 	if text == "" {
 		return "(no output)", nil

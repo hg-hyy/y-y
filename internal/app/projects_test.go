@@ -12,7 +12,7 @@ import (
 func projectWindow(t *testing.T) (*app, *ui.Tester) {
 	t.Helper()
 	t.Setenv("APPDATA", t.TempDir())
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1200, 760)
 	t.Cleanup(tt.Close)
 	tt.Frame()
@@ -159,7 +159,7 @@ func TestProjectsSurvive(t *testing.T) {
 	a.addProjectFolder(dir)
 	tt.Frame()
 
-	b := newApp(loadConfig())
+	b := newTestApp(t, loadConfig())
 	if n := len(b.projects.Peek()); n != 1 {
 		t.Fatalf("%d projects in the config", n)
 	}
@@ -171,7 +171,7 @@ func TestProjectsSurvive(t *testing.T) {
 // TestRenameProject names a project from the dialog.
 func TestRenameProject(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1200, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -193,7 +193,7 @@ func TestRenameProject(t *testing.T) {
 	if !tt.HasText("Client work") {
 		t.Fatalf("the row did not change: %q", tt.Texts())
 	}
-	if b := newApp(loadConfig()); b.projects.Peek()[0].title() != "Client work" {
+	if b := newTestApp(t, loadConfig()); b.projects.Peek()[0].title() != "Client work" {
 		t.Fatal("the new name did not reach the config")
 	}
 }

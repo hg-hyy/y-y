@@ -44,7 +44,7 @@ func useFakeShortcuts(a *app, f *fakeShortcutRegistry) {
 // window toggle, a new chat, and the voice key of the settings.
 func TestGlobalShortcutsRegister(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
 	f := &fakeShortcutRegistry{}
 	useFakeShortcuts(a, f)
 	a.applyGlobalShortcuts()
@@ -78,7 +78,7 @@ func TestGlobalShortcutsRegister(t *testing.T) {
 func TestGlobalShortcutConflictsReported(t *testing.T) {
 	t.Run("system refuses", func(t *testing.T) {
 		isolateProfile(t)
-		a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+		a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
 		f := &fakeShortcutRegistry{fail: map[string]error{"ctrl+alt+n": errors.New("already taken by another program")}}
 		useFakeShortcuts(a, f)
 		a.applyGlobalShortcuts()
@@ -98,7 +98,7 @@ func TestGlobalShortcutConflictsReported(t *testing.T) {
 
 	t.Run("same key twice", func(t *testing.T) {
 		isolateProfile(t)
-		a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark",
+		a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark",
 			Shortcuts: shortcutConfig{ToggleWindow: "ctrl+shift+space"}})
 		f := &fakeShortcutRegistry{}
 		useFakeShortcuts(a, f)
@@ -121,7 +121,7 @@ func TestGlobalShortcutConflictsReported(t *testing.T) {
 // unregistered.
 func TestGlobalShortcutsCanBeTurnedOff(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark",
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark",
 		Shortcuts: shortcutConfig{ToggleWindow: "none", NewChat: "off"}})
 	f := &fakeShortcutRegistry{}
 	useFakeShortcuts(a, f)
@@ -137,7 +137,7 @@ func TestGlobalShortcutsCanBeTurnedOff(t *testing.T) {
 // keys the person set in config.json stay.
 func TestGlobalShortcutsFollowSettings(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", APIKey: "test", Model: "m", Theme: "dark",
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", APIKey: "test", Model: "m", Theme: "dark",
 		Shortcuts: shortcutConfig{ToggleWindow: "ctrl+alt+t", NewChat: "ctrl+alt+m"}})
 	f := &fakeShortcutRegistry{}
 	useFakeShortcuts(a, f)
@@ -183,7 +183,7 @@ func TestGlobalShortcutsFollowSettings(t *testing.T) {
 // key it holds, and that letting go twice is harmless.
 func TestGlobalShortcutsReleased(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
 	f := &fakeShortcutRegistry{}
 	useFakeShortcuts(a, f)
 	a.applyGlobalShortcuts()
@@ -259,7 +259,7 @@ func TestWindowShouldHide(t *testing.T) {
 // the system-wide keys and names a key that could not be registered.
 func TestShortcutSettingsPageShowsSystemKeys(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
 	f := &fakeShortcutRegistry{fail: map[string]error{"ctrl+alt+n": errors.New("taken by another program")}}
 	useFakeShortcuts(a, f)
 	a.applyGlobalShortcuts()

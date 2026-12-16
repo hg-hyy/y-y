@@ -11,7 +11,7 @@ import (
 // not be swallowed by the block's own sideways scrolling.
 func TestCodeBlockScrolls(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	reply := a.turns.Peek()[1]
 	reply.text.Set(sampleCode)

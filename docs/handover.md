@@ -210,3 +210,18 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 3. 只剩 §3.1 B 的 GUI 六场景人工走查（真机窗口 + 真实模型），做完把结论补记到设计文档 Phase 8；
 4. 发布前检查 §3.4 的平台边界；`mcpskills` 可选来源如无需求保持未启用；
 5. 新需求按 `docs/roadmap.md`（第 2 版）的 P0 → P1 → P2 → P3 → P4 顺序取项，先补测试再改代码，并同步测试锁定的文档字符串；P1-5.3 默认审批改 `network` 已完成，P1 下一项做 5.1/5.2（沙箱链接、默认工作区 fail closed）、5.4/5.5 与上下文/恢复正确性（6.1–6.6），交叉验证表见 roadmap §0.2。
+
+## 8. 2026-12-16 夜间批量推进（roadmap P1/P2/P3）
+
+- 已完成并测试（详见 `docs/roadmap.md` §6 对应条目）：P1-5.1/5.2/5.4/5.5、P1-6.1–6.6；P3-12 小修（`done()` ticker、`post()` 有界队列、`doceditor` 改 `ui.Watch`、删 `visibleSteps`）；P3-13 文档回填与 `THIRD_PARTY_NOTICES.md`；P2-8 SSH 终端标签（SFTP 未做）；P2-9 Job Object + `audit.jsonl`（哈希链、安全页最近记录与导出）；P2-10 语音输入（`stt` 配置、`voice.go`）；P2-11 编辑器多标签与未保存确认；P3-14 `/worktree`；P3-15 `/plan` 只读模式；P3-16 `yy mcp serve`；P3-17 Usage 柱状图与 240 轮帧预算测试。
+- 新增/变化的关键约定：
+  - `hooks` 不再进 `config.json`，改存 `%USERPROFILE%\.yy\hooks.json`（旧 key 首次加载迁移并重写）；shell 改写 `~/.yy/{config,hooks,approvals,auth}.json` 命中 `CONFIG_TAMPER` 红线。
+  - 沙箱解析 symlink/junction；默认工作区创建失败时文件/命令工具直接报错（`tools.Workspace.Unavailable`）；终端仍以主目录兜底。
+  - 会话文件夹 `.lock` 由 `session.Acquire` 独占（GUI/headless 互斥），`ensureStore` 失败写入 `conversation.storeErr`，删除聊天与退出释放；测试用 `newTestApp(t, cfg)` 注册清理（`newApp` 原名只在 main_test.go helper 内出现）。
+  - `transcript.Store.ItemsCopy` 会先采纳外部编辑；`EstimateTextTokens` CJK≈1 token/字；快照目录含 `attempt`（`turn-NNNN-aNN`）。
+  - 外部执行类工具不可被“本会话记住”（`approval.Rememberable`）；`run_skill_script` 60s 超时并结束进程树、8000 字符上限；MCP 结果 20k 上限；bash 完整输出落 `sessions/<id>/outputs/`。
+  - `/worktree`、`/plan`、`/worktree off`、`/plan off`；`yy mcp serve [--workspace <dir>]`；语音 `config.stt.{baseURL,model}`、`whisper-1` 默认，识别文本填输入框不发送。
+  - 编辑器多标签：`docTab{docTabs,docSel}` + `docCloseDialog`，关闭脏标签确认；`openFile/loadDoc` 优先切换已开标签。
+  - 审计：`internal/audit`（`Audit` 哈希链、`Verify`/`Recent`/`Export`），`app.auditEvent/auditCurrent` 接线点（guard 拒绝、toolInvoked、write/edit 文件、recordApproval、hooks 启用）。
+  - 测试辅助：`newTestApp(t,cfg)` 自动 `releaseSessionLocks`；`appInProject` 同样注册清理；语音测试用 `fakeAudioBackend`。
+- 仍未完成（后置/可选）：P2-8 的 SFTP 文件读写工具；P3-12 的 `internal/archtest` 与拆包 Phase；P3-15 子 Agent 工具；P3-16 `mcpskills` 可选来源（保持默认关）；P3-17 `ui/golden` 视觉回归基线；`docs/port-design.md` 剩余数字口径（工具 18/预算 7044 已在 §0/§0.3 说明，正文旧数字待逐处回填）；真机 GUI 六场景人工走查与 v0.1.0 标签发布仍属外部动作。

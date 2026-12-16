@@ -75,12 +75,14 @@ func (a *app) restoreSessions() {
 		}
 		a.convSeq++
 		restored = append(restored, &conversation{
-			id:     a.convSeq,
-			sid:    info.ID,
-			proj:   proj,
-			pinned: info.Meta.Pinned,
-			title:  ui.NewSignal(title),
-			began:  began,
+			id:             a.convSeq,
+			sid:            info.ID,
+			proj:           proj,
+			pinned:         info.Meta.Pinned,
+			title:          ui.NewSignal(title),
+			began:          began,
+			worktree:       info.Meta.Worktree,
+			worktreeBranch: info.Meta.WorktreeBranch,
 		})
 	}
 	a.convs.Set(restored)
@@ -129,10 +131,7 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 	var reply *turn
 	// The folder a file call's relative path resolves in: the chat's
 	// project, or the default workspace folder for a chat without one.
-	root := defaultWorkspace()
-	if p := a.projectByID(c.proj); p != nil && p.path != "" {
-		root = p.path
-	}
+	root := a.chatRoot(c)
 	// Calls that make a file wait here for their result: only a call that
 	// worked shows as an artifact. ask_user calls wait here for the line
 	// under their step saying what the person chose.
@@ -284,6 +283,8 @@ func (a *app) fillMeta(c *conversation, m *transcript.Meta) {
 		m.Trusted = p.trusted
 	}
 	m.Pinned = c.pinned
+	m.Worktree = c.worktree
+	m.WorktreeBranch = c.worktreeBranch
 	m.Provider = "openai"
 	m.Model = a.cfg.Model
 	if m.CreatedAt.IsZero() {

@@ -57,6 +57,12 @@ func (a *app) resend(t *turn) {
 		c = a.cur
 	}
 	store := a.ensureStore(c)
+	if store == nil {
+		reply := a.newTurn(false)
+		reply.err.Set(storeErrorText(c, tr("its transcript folder could not be opened.", "无法打开聊天记录文件夹。")))
+		reply.done.Set(true)
+		return
+	}
 	if store != nil {
 		// Keep the history before the edited message: only what came from
 		// that message on is dropped, so the model still remembers the

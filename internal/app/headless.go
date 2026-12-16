@@ -117,6 +117,7 @@ func runHeadless(args []string, stdin io.Reader, stdout, stderr io.Writer, cfg c
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	a := newApp(cfg)
+	defer a.releaseSessionLocks()
 	defer a.model.closeResources()
 	return a.runHeadless(ctx, o, prompt, stdout, stderr)
 }
@@ -163,7 +164,7 @@ func (a *app) runHeadless(ctx context.Context, o headlessOpts, prompt string, st
 	}
 	store := a.ensureStore(c)
 	if store == nil {
-		return emit.fail("Could not open the chat's transcript folder.")
+		return emit.fail(storeErrorText(c, "Could not open the chat's transcript folder."))
 	}
 	nameConversation(c, prompt)
 	text := a.firstPrompt(c, store, prompt)

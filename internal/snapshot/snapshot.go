@@ -54,9 +54,13 @@ type File struct {
 
 // Meta is what a snapshot recorded before a turn: the chat and turn it
 // belongs to, the workspace root, the files, and whether an undo used it.
+// Attempt counts retries of the same turn (a failed or stopped turn keeps its
+// number): the first try is 0, a retry gets its own folder beside it so it
+// never overwrites the picture taken before the failed try.
 type Meta struct {
 	Session string    `json:"session"`
 	Turn    int       `json:"turn"`
+	Attempt int       `json:"attempt,omitempty"`
 	Root    string    `json:"root"`
 	At      time.Time `json:"at"`
 	Files   []File    `json:"files"`
@@ -114,15 +118,16 @@ func (s *Store) Take(session string, turn int, root string) (Meta, error) {
 	if err != nil {
 		return Meta{}, err
 	}
-	dir := s.turnDir(session, turn)
-	if err := os.RemoveAll(dir); err != nil {
+	dir, attempt, err := s.newTurnDir(session, turn)
+	if err != nil {
 		return Meta{}, err
 	}
 	filesDir := filepath.Join(dir, "files")
 	if err := os.MkdirAll(filesDir, 0o700); err != nil {
+		_ = os.RemoveAll(dir)
 		return Meta{}, err
 	}
-	meta := Meta{Session: session, Turn: turn, Root: absRoot, At: time.Now(), Files: files}
+	meta := Meta{Session: session, Turn: turn, Attempt: attempt, Root: absRoot, At: time.Now(), Files: files}
 	cleanup := func() { _ = os.RemoveAll(dir) }
 	for _, f := range files {
 		src := filepath.Join(absRoot, filepath.FromSlash(f.Path))
@@ -141,7 +146,58 @@ func (s *Store) Take(session string, turn int, root string) (Meta, error) {
 	return meta, nil
 }
 
-// List returns the snapshots of a chat, oldest turn first.
+// maxAttempts bounds retries of one turn kept side by side.
+const maxAttempts = 20
+
+// newTurnDir picks a folder for the next snapshot of a turn without replacing
+// an earlier attempt: the first try is turn-NNNN, a retry turn-NNNN-aNN. An
+// interrupted earlier attempt (a folder with no meta.json or stray files) is
+// moved off the plain name first so it is never overwritten either.
+func (s *Store) newTurnDir(session string, turn int) (string, int, error) {
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		dir := s.attemptDir(session, turn, attempt)
+		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+			return dir, attempt, nil
+		} else if err != nil {
+			return "", 0, err
+		}
+	}
+	return "", 0, fmt.Errorf("turn %d already has %d snapshot attempts", turn, maxAttempts)
+}
+
+// attemptDir is the folder of one attempt: turn-0001 for the first try,
+// turn-0001-a02 for the second, and so on.
+func (s *Store) attemptDir(session string, turn, attempt int) string {
+	base := filepath.Join(s.Dir, session, fmt.Sprintf("turn-%04d", turn))
+	if attempt <= 0 {
+		return base
+	}
+	return fmt.Sprintf("%s-a%02d", base, attempt+1)
+}
+
+// parseTurnDir reads a snapshot folder name, returning the turn and whether
+// it is a retry.
+func parseTurnDir(name string) (turn int, attempt int, ok bool) {
+	if !strings.HasPrefix(name, "turn-") {
+		return 0, 0, false
+	}
+	rest := strings.TrimPrefix(name, "turn-")
+	if i := strings.Index(rest, "-a"); i >= 0 {
+		n, err1 := strconv.Atoi(rest[:i])
+		a, err2 := strconv.Atoi(rest[i+2:])
+		if err1 != nil || err2 != nil || n <= 0 || a <= 1 {
+			return 0, 0, false
+		}
+		return n, a - 1, true
+	}
+	n, err := strconv.Atoi(rest)
+	if err != nil || n <= 0 {
+		return 0, 0, false
+	}
+	return n, 0, true
+}
+
+// List returns the snapshots of a chat, oldest turn and attempt first.
 func (s *Store) List(session string) []Meta {
 	if s == nil || s.Dir == "" || session == "" {
 		return nil
@@ -161,7 +217,12 @@ func (s *Store) List(session string) []Meta {
 		}
 		out = append(out, meta)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Turn < out[j].Turn })
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Turn != out[j].Turn {
+			return out[i].Turn < out[j].Turn
+		}
+		return out[i].Attempt < out[j].Attempt
+	})
 	return out
 }
 
@@ -189,7 +250,7 @@ func (s *Store) UndoLast(session string) (UndoResult, bool, error) {
 			return UndoResult{Turn: m.Turn, Root: m.Root}, true, err
 		}
 		m.Undone = true
-		if err := writeMeta(s.turnDir(session, m.Turn), m); err != nil {
+		if err := writeMeta(s.attemptDir(session, m.Turn, m.Attempt), m); err != nil {
 			return UndoResult{Turn: m.Turn, Root: m.Root}, true, err
 		}
 		if len(restored) == 0 {
@@ -204,7 +265,7 @@ func (s *Store) UndoLast(session string) (UndoResult, bool, error) {
 // removed, files it changed or deleted are put back. It returns the paths it
 // touched, relative to the root with forward slashes.
 func (s *Store) restore(m Meta) ([]string, error) {
-	dir := s.turnDir(m.Session, m.Turn)
+	dir := s.attemptDir(m.Session, m.Turn, m.Attempt)
 	filesDir := filepath.Join(dir, "files")
 	known := make(map[string]bool, len(m.Files))
 	for _, f := range m.Files {
@@ -332,33 +393,36 @@ func listCurrent(root string) ([]string, error) {
 	return out, nil
 }
 
-// turnDir is the folder of one chat's turn snapshot.
-func (s *Store) turnDir(session string, turn int) string {
-	return filepath.Join(s.Dir, session, fmt.Sprintf("turn-%04d", turn))
-}
-
-// prune drops the oldest turn snapshots of a chat beyond KeepTurns.
+// prune drops the oldest turn snapshots of a chat beyond KeepTurns. Attempts
+// of one turn count as separate folders: only the newest KeepTurns entries
+// stay, whatever turn they belong to.
 func (s *Store) prune(session string) {
 	entries, err := os.ReadDir(filepath.Join(s.Dir, session))
 	if err != nil {
 		return
 	}
 	type turnEntry struct {
-		turn int
-		path string
+		turn    int
+		attempt int
+		path    string
 	}
 	var turns []turnEntry
 	for _, de := range entries {
-		if !de.IsDir() || !strings.HasPrefix(de.Name(), "turn-") {
+		if !de.IsDir() {
 			continue
 		}
-		n, err := strconv.Atoi(strings.TrimPrefix(de.Name(), "turn-"))
-		if err != nil {
+		n, a, ok := parseTurnDir(de.Name())
+		if !ok {
 			continue
 		}
-		turns = append(turns, turnEntry{turn: n, path: filepath.Join(s.Dir, session, de.Name())})
+		turns = append(turns, turnEntry{turn: n, attempt: a, path: filepath.Join(s.Dir, session, de.Name())})
 	}
-	sort.Slice(turns, func(i, j int) bool { return turns[i].turn < turns[j].turn })
+	sort.Slice(turns, func(i, j int) bool {
+		if turns[i].turn != turns[j].turn {
+			return turns[i].turn < turns[j].turn
+		}
+		return turns[i].attempt < turns[j].attempt
+	})
 	for len(turns) > KeepTurns {
 		_ = os.RemoveAll(turns[0].path)
 		turns = turns[1:]

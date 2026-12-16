@@ -12,7 +12,7 @@ import (
 func TestAuthKeySavedApartFromConfig(t *testing.T) {
 	isolateProfile(t)
 	t.Setenv("OPENAI_API_KEY", "")
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	a.fKey.Set("sk-auth-only")
 	a.saveSettings()
 

@@ -125,7 +125,7 @@ var meterLineRE = regexp.MustCompile(`^\[harness\] turn \d+ \| context [\d,]+ to
 // the short red-line prompt.
 func TestInstructionsSwitch(t *testing.T) {
 	isolateHome(t)
-	a := newApp(config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	path := `C:\tmp\sessions\s1\transcript.json`
 	normal := a.instructions(path)
 	if n := utf8.RuneCountInString(normal); n > 1600 {
@@ -279,7 +279,7 @@ func TestTrustPromptAndContextBlock(t *testing.T) {
 	t.Run("plain chat carries only the environment", func(t *testing.T) {
 		home, _ := isolateHome(t)
 		fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
-		a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
@@ -309,7 +309,7 @@ func TestTrustPromptAndContextBlock(t *testing.T) {
 func TestUnsafePromptFlow(t *testing.T) {
 	isolateHome(t)
 	fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
-	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

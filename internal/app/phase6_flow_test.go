@@ -9,9 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"yy/internal/hooks"
 	"yy/internal/prompt"
 	"yy/internal/session"
 	"yy/internal/tools"
+	"yy/internal/yyhome"
 )
 
 // testSummary is the three-section summary the scripted model returns for a
@@ -367,25 +369,55 @@ func TestToolOutputMaxCharsConfig(t *testing.T) {
 	if !strings.Contains(joined, "characters omitted") {
 		t.Fatalf("long output was not truncated: %q", joined)
 	}
-	if n := len([]rune(joined)); n > 300 {
+	// The capped view is at most the 300-character budget; the trailing line
+	// naming the saved full output is added on top of it.
+	view := joined
+	if i := strings.Index(view, "\n[full output saved to "); i >= 0 {
+		view = view[:i]
+	}
+	if n := len([]rune(view)); n > 300 {
 		t.Fatalf("tool result is %d characters, want the configured 120 cap: %q", n, joined)
 	}
 }
 
-// TestHooksOnlyFromUserConfig locks that hooks come from the user's
-// config.json alone: a project folder cannot add or replace one.
+// TestHooksOnlyFromUserConfig locks that hooks come from the user's own
+// hooks.json alone: a project folder cannot add or replace one, and hooks
+// still sitting in an older config.json are moved into hooks.json once.
 func TestHooksOnlyFromUserConfig(t *testing.T) {
 	isolateProfile(t)
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, ".yy", "config.json"), `{"hooks":{"pre_bash":"exit 1"}}`)
 	writeTestFile(t, filepath.Join(dir, "yy", "config.json"), `{"hooks":{"pre_bash":"exit 1"}}`)
+	writeTestFile(t, filepath.Join(dir, ".yy", "hooks.json"), `{"pre_bash":"exit 1"}`)
 	if cfg := loadConfig(); !cfg.Hooks.Empty() {
 		t.Fatalf("project files added hooks: %+v", cfg.Hooks)
 	}
-	writeTestFile(t, mustConfigPath(t), `{"hooks":{"pre_bash":"echo no"}}`)
+	hooksPath, err := yyhome.Path(hooks.FileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, hooksPath, `{"pre_bash":"echo no"}`)
 	cfg := loadConfig()
 	if cfg.Hooks.PreBash != "echo no" {
-		t.Fatalf("user config hooks = %+v, want pre_bash from the user's config", cfg.Hooks)
+		t.Fatalf("user hooks.json = %+v, want pre_bash from the user's hooks file", cfg.Hooks)
+	}
+	// Legacy hooks in the user's config.json move to hooks.json and disappear
+	// from config.json on the next read.
+	if err := os.Remove(hooksPath); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, mustConfigPath(t), `{"hooks":{"pre_bash":"echo legacy"}}`)
+	cfg = loadConfig()
+	if cfg.Hooks.PreBash != "echo legacy" {
+		t.Fatalf("legacy hooks were not moved over: %+v", cfg.Hooks)
+	}
+	raw, err := os.ReadFile(hooksPath)
+	if err != nil || !strings.Contains(string(raw), "echo legacy") {
+		t.Fatalf("hooks.json = %s (err %v), want the legacy hook", raw, err)
+	}
+	raw, _ = os.ReadFile(mustConfigPath(t))
+	if strings.Contains(string(raw), "hooks") || strings.Contains(string(raw), "echo legacy") {
+		t.Fatalf("config.json still carries hooks: %s", raw)
 	}
 }
 

@@ -86,6 +86,7 @@ func (a *app) setUpQuit() {
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		a.flushLayout()
 		a.releaseGlobalShortcuts()
+		a.releaseSessionLocks()
 		a.closeTerminalsOnly()
 		a.dropTray()
 	})

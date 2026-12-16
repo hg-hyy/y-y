@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,10 +27,12 @@ import (
 
 	"yy/internal/applog"
 	"yy/internal/approval"
+	"yy/internal/audit"
 	"yy/internal/compact"
 	"yy/internal/hooks"
 	"yy/internal/mcp"
 	"yy/internal/models"
+	"yy/internal/policy"
 	"yy/internal/prompt"
 	"yy/internal/sandbox"
 	"yy/internal/session"
@@ -115,7 +116,16 @@ func (m *model) prepare(a *app) *agent.Agent {
 	middlewares := []agent.Middleware{
 		// The guard runs before a tool: a red line is refused there
 		// even if it somehow got past the approval flow.
-		approval.Guard(approval.GuardConfig{OnInvoke: a.toolInvoked}),
+		approval.Guard(approval.GuardConfig{
+			OnInvoke: a.toolInvoked,
+			OnRefusal: func(ctx context.Context, call approval.Call, p *policy.Prohibition) {
+				code := ""
+				if p != nil {
+					code = p.Code
+				}
+				a.auditEvent(ctx, audit.TypeRedline, call.Name, "refused", code)
+			},
+		}),
 		// The approval middleware asks the mode whether a call may run
 		// on its own, and surfaces the rest to the Bridge.
 		approval.ToolApproval(a.mode, extraRules...),
@@ -288,10 +298,83 @@ func (a *app) instructions(transcriptPath string) string {
 	if a.approval != nil && a.mode() == approval.Unsafe {
 		return prompt.UnsafeInstructions(transcriptPath)
 	}
+	if a.planOn() && !a.toolsMinimal() {
+		return planInstructions + "\n\n" + prompt.DefaultInstructions(a.cfg.Tools.web(), transcriptPath)
+	}
 	if a.toolsMinimal() {
 		return prompt.BasicInstructions(transcriptPath)
 	}
 	return prompt.DefaultInstructions(a.cfg.Tools.web(), transcriptPath)
+}
+
+// planInstructions is put in front of the normal prompt while plan mode is
+// on: read-only exploration and a written plan, no edits, commands or
+// installs until the person turns it off.
+const planInstructions = "# Plan mode\n\nYou are in PLAN mode for this session: explore with read-only tools only (read_file, rg, calculate, now" +
+	", web reads and ask_user when available). Do not modify files, run shell commands, use ssh, MCP tools, skills scripts or install anything. " +
+	"Return a clear, concrete plan with the files and changes you would make; the person turns plan mode off when they want it carried out."
+
+// planOn reports whether the session-only read-only plan mode is on.
+func (a *app) planOn() bool {
+	return a.planMode != nil && a.planMode.Peek()
+}
+
+// planTools are the read-only tools plan mode mounts.
+func (a *app) planTools() []tool.Tool {
+	list := []tool.Tool{
+		functool.MustNew(functool.Config{
+			Name:        "read_file",
+			Description: "Read a text file in the workspace folder, up to 8000 characters; use offset or tail for more.",
+		}, func(ctx context.Context, in tools.ReadInput) (string, error) {
+			return toolText(a.workspace(ctx).Read(in.Path, in.Offset, in.Tail))
+		}),
+		functool.MustNew(functool.Config{
+			Name:        "calculate",
+			Description: "Evaluate an arithmetic expression with +, -, *, /, % and parentheses, and return the number.",
+			ArgName:     "expression",
+		}, func(ctx context.Context, expression string) (string, error) {
+			v, err := eval(expression)
+			if err != nil {
+				return toolText("", err)
+			}
+			return fmt.Sprintf("%s = %s", strings.TrimSpace(expression), formatNumber(v)), nil
+		}),
+		functool.MustNew(functool.Config{
+			Name:        "rg",
+			Description: "Search the workspace with ripgrep and return matching file:line:text lines.",
+		}, func(ctx context.Context, in tools.RGInput) (string, error) {
+			return toolText(a.workspace(ctx).Search(ctx, in))
+		}),
+	}
+	if a.cfg.Tools.web() {
+		list = append(list,
+			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+				Name:        "fetch_url",
+				Description: "Read the text of a web page or a text file at an http or https address.",
+				ArgName:     "url",
+			}, func(ctx context.Context, url string) (string, error) {
+				return toolText(fetchText(ctx, url))
+			})),
+			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+				Name:        "web_search",
+				Description: "Search the web and return the top results: title, URL and a short snippet.",
+			}, func(ctx context.Context, in tools.SearchInput) (string, error) {
+				return toolText(webSearch(ctx, in.Query, in.MaxResults))
+			})),
+		)
+	}
+	list = append(list, functool.MustNew(functool.Config{
+		Name:        "now",
+		Description: "Return the current local date, time, weekday and UTC offset.",
+	}, func(ctx context.Context, _ struct{}) (string, error) {
+		return nowText(time.Now()), nil
+	}), functool.MustNew(functool.Config{
+		Name:        "ask_user",
+		Description: "Ask the user a question and wait for their answer; options become buttons, and the user can always type their own answer.",
+	}, func(ctx context.Context, in tools.AskUserInput) (string, error) {
+		return a.askUser(ctx, in)
+	}))
+	return list
 }
 
 // toolsMinimal reports whether only the four basic tools are mounted: unsafe
@@ -309,6 +392,9 @@ func (a *app) toolsMinimal() bool {
 // The tools themselves do no policy checks; the guard and the approval flow
 // stand in front of them.
 func (a *app) tools() []tool.Tool {
+	if a.planOn() && !a.toolsMinimal() {
+		return a.planTools()
+	}
 	list := []tool.Tool{
 		functool.MustNew(functool.Config{
 			Name:        "read_file",
@@ -323,6 +409,7 @@ func (a *app) tools() []tool.Tool {
 			ws := a.workspace(ctx)
 			out, err := ws.Write(in.Path, in.Content)
 			if err == nil {
+				a.auditEvent(ctx, audit.TypeFile, "write_file", "write", in.Path)
 				a.reportArtifact(ctx, "write_file", in.Path, in.Content, out, ws.Root)
 			}
 			return toolText(out, err)
@@ -334,6 +421,7 @@ func (a *app) tools() []tool.Tool {
 			ws := a.workspace(ctx)
 			out, err := ws.Edit(in.Path, in.OldText, in.NewText, in.ReplaceAll)
 			if err == nil {
+				a.auditEvent(ctx, audit.TypeFile, "edit_file", "edit", in.Path)
 				a.reportArtifact(ctx, "edit_file", in.Path, "", out, ws.Root)
 			}
 			return toolText(out, err)
@@ -454,6 +542,13 @@ func (a *app) toolNames() []string {
 	if a.toolsMinimal() {
 		return []string{"read_file", "write_file", "edit_file", "bash"}
 	}
+	if a.planOn() {
+		names := []string{"read_file", "calculate", "rg"}
+		if a.cfg.Tools.web() {
+			names = append(names, "fetch_url", "web_search")
+		}
+		return append(names, "now", "ask_user")
+	}
 	names := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg"}
 	if a.cfg.Tools.web() {
 		names = append(names, "fetch_url", "web_search",
@@ -476,28 +571,36 @@ func toolText(out string, err error) (string, error) {
 // project folder, or the default workspace folder for a chat without one. The
 // sandbox comes from the config, and unsafe mode lifts it.
 func (a *app) workspace(ctx context.Context) tools.Workspace {
-	root := defaultWorkspace()
-	ws := tools.Workspace{}
+	root := ""
+	var unavailable error
 	if rc := runFrom(ctx); rc != nil {
-		ws.Session = rc.sessionID
-		ws.Turn = rc.turn
-		if rc.root != "" {
-			root = rc.root
-		}
+		root = rc.root
 	} else if t := turnFrom(ctx); t != nil {
 		if c := a.conversationOf(t); c != nil {
-			ws.Session = c.sid
 			if p := a.projectByID(c.proj); p != nil && p.path != "" {
 				root = p.path
 			}
-		}
-		if t.store != nil {
-			ws.Turn = t.store.MetaCopy().Turn + 1
+			if c.worktree != "" {
+				root = c.worktree
+			}
 		}
 	}
 	if root == "" {
-		if wd, err := os.Getwd(); err == nil {
-			root = wd
+		// Fail closed: when the default workspace cannot be made, every tool
+		// reports this error instead of working in the home folder or the
+		// process's current folder.
+		root, unavailable = defaultWorkspaceDir()
+	}
+	ws := tools.Workspace{Unavailable: unavailable}
+	if rc := runFrom(ctx); rc != nil {
+		ws.Session = rc.sessionID
+		ws.Turn = rc.turn
+	} else if t := turnFrom(ctx); t != nil {
+		if c := a.conversationOf(t); c != nil {
+			ws.Session = c.sid
+		}
+		if t.store != nil {
+			ws.Turn = t.store.MetaCopy().Turn + 1
 		}
 	}
 	mode := a.cfg.sandboxMode()
@@ -532,6 +635,9 @@ func (a *app) takeSnapshot(ctx context.Context, root string) {
 // becomes the tool result; post_bash is best effort and never fails the turn.
 func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	ws := a.workspace(ctx)
+	if ws.Unavailable != nil {
+		return toolText("", ws.Unavailable)
+	}
 	sh, err := tools.FindShell("")
 	if err != nil {
 		return toolText("", err)
@@ -557,7 +663,17 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	runner.Fire(ctx, hooks.EventPostBash, ws.Root,
 		"YY_BASH_COMMAND="+in.Command,
 		"YY_BASH_EXIT="+strconv.Itoa(res.Code))
-	return tools.FormatShellResult(res, timeout, maxChars), nil
+	full := tools.ShellOutput(res, timeout)
+	out := tools.TruncateMiddle(full, maxChars)
+	if len([]rune(full)) > maxChars {
+		// The model sees the capped view; the complete output is kept under
+		// the chat's outputs folder so the person (or a later read) can get
+		// the omitted middle.
+		if path, note := a.saveOutputFile(ctx, "bash", full); path != "" {
+			out += fmt.Sprintf("\n[full output saved to %s]%s", path, note)
+		}
+	}
+	return out, nil
 }
 
 // compactHistory runs the fallback summary over the chat's transcript. With
@@ -620,6 +736,7 @@ func turnFrom(ctx context.Context) *turn {
 // approved on its own never showed up as a function call update, so the guard
 // reports it here.
 func (a *app) toolInvoked(ctx context.Context, call approval.Call) {
+	a.auditEvent(ctx, audit.TypeTool, call.Name, "invoked", call.Label())
 	lead, strong, tail := describeCall(call.Name, call.Arguments)
 	// A call the mode let run on its own is logged as such: the dialog's
 	// own answer was logged when it came, so that one is skipped.
@@ -684,6 +801,9 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 		if p := a.projectByID(c.proj); p != nil && p.path != "" {
 			root = p.path
 			trusted = p.trusted
+		}
+		if c.worktree != "" {
+			root = c.worktree
 		}
 	}
 	rc := &runContext{
@@ -759,9 +879,15 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		runner.Fire(ctx, hooks.EventSessionStart, root, "YY_SESSION="+store.Dir())
 	}
 	// The fallback summary runs before the model call when the history has
-	// outgrown the model's window; it is off unless the config enables it.
+	// outgrown the model's window; it is off unless the config enables it. A
+	// failure is logged and the turn goes on with the history as it is.
 	if a.cfg.Compaction.enabled() {
-		_, _ = a.compactHistory(ctx, store, false)
+		if res, err := a.compactHistory(ctx, store, false); err != nil {
+			applog.Printf("automatic compaction failed (chat %d, model %s): %v", conv, a.cfg.Model, err)
+		} else if res.Compacted {
+			applog.Printf("automatic compaction (chat %d): %d -> %d items, %d -> %d tokens", conv,
+				res.BeforeItems, res.AfterItems, res.BeforeTokens, res.AfterTokens)
+		}
 	}
 	opts := []agent.Option{
 		agent.WithSession(sess),
@@ -794,6 +920,22 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		}
 	}
 	err = bridge.Run(ctx, ag, opts, []*message.Message{message.NewText(prompt)}, onUpdate)
+	if err != nil && ctx.Err() == nil && a.cfg.Compaction.enabled() && isContextOverflow(err) {
+		// The model refused the request as too long: summarize older history
+		// now (even below the threshold, which may produce an extra model
+		// call) and send the same turn again.
+		applog.Printf("context overflow (chat %d, model %s): forcing compaction and retrying", conv, a.cfg.Model)
+		res, cerr := a.compactHistory(ctx, store, true)
+		if cerr != nil {
+			applog.Printf("forced compaction failed (chat %d): %v", conv, cerr)
+		} else if res.Compacted {
+			full.Reset()
+			if sink.resetText != nil {
+				sink.resetText()
+			}
+			err = bridge.Run(ctx, ag, opts, []*message.Message{message.NewText(prompt)}, onUpdate)
+		}
+	}
 	if err != nil && store.PendingEdit() && ctx.Err() == nil {
 		// The model edited its transcript and the API refused it: put the
 		// last accepted transcript back, say so, and try the same messages
@@ -831,6 +973,29 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo})
 	runner.Fire(ctx, hooks.EventPostTurn, root, "YY_TURN="+strconv.Itoa(turnNo))
 	return nil
+}
+
+// isContextOverflow reports whether a model error says the request exceeded
+// the model's context window, the case a forced summary can recover from.
+func isContextOverflow(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	var apiErr *openai.Error
+	if errors.As(err, &apiErr) {
+		text += " " + strings.ToLower(apiErr.RawJSON())
+	}
+	for _, needle := range []string{
+		"context_length_exceeded", "maximum context length", "context length", "context window",
+		"too many tokens", "prompt is too long", "reduce the length of the messages",
+		"exceeds the context", "token limit", "max_tokens", "maximum number of tokens",
+	} {
+		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 // rejectionReason says why the API refused a call, in the words the revert

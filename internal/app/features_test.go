@@ -10,7 +10,7 @@ import (
 // before it keeps its messages.
 func TestConversations(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
@@ -54,7 +54,7 @@ func TestConversations(t *testing.T) {
 // TestModelSelector asks for another model, and finds it kept.
 func TestModelSelector(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 
@@ -80,7 +80,7 @@ func TestModelSelector(t *testing.T) {
 // the sidebar's foot opens.
 func TestThemeButton(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -125,7 +125,7 @@ func TestThemeButton(t *testing.T) {
 // TestSidebarToggle keeps one button, at the window's left, open or shut.
 func TestSidebarToggle(t *testing.T) {
 	isolateProfile(t)
-	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
