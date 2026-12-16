@@ -89,13 +89,13 @@ func (a *app) beginVoiceRecording() {
 		rec, err := audiocapture.Open(opts)
 		if err != nil {
 			msg := voiceOpenError(err)
-			a.post(func() { a.toast(tr("Could not start the microphone: ", "无法打开麦克风：") + msg) })
+			a.post(func() { a.toast(msg) })
 			return
 		}
 		if err := rec.Start(); err != nil {
 			_ = rec.Close()
 			msg := voiceOpenError(err)
-			a.post(func() { a.toast(tr("Could not start the microphone: ", "无法打开麦克风：") + msg) })
+			a.post(func() { a.toast(msg) })
 			return
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -263,15 +263,19 @@ func encodeWAV(pcm []byte, sampleRate, channels int) []byte {
 	return b.Bytes()
 }
 
-// voiceOpenError adds an actionable hint to the audio backend's "no input
-// device" error: Windows reports no default capture endpoint when no
-// microphone is plugged in, or in a Remote Desktop session whose audio
-// settings do not record from the client.
+// voiceOpenError turns the audio backend's technical errors into what the
+// person can act on: no input device (no microphone plugged in, or a Remote
+// Desktop session without microphone redirection), blocked permission, or
+// the raw error as a last resort.
 func voiceOpenError(err error) string {
-	text := err.Error()
-	if strings.Contains(strings.ToLower(text), "no audio input device") {
-		return text + tr(" (No recording device is available in this Windows session: plug in a microphone, or enable \"Record from this computer\" in the Remote Desktop client's Local Resources > Remote audio settings.)",
-			"（当前 Windows 会话里没有可用的录音设备：请插入麦克风；如果通过远程桌面连接，请在远程桌面客户端的“本地资源 › 远程音频 › 设置”里勾选“录制来自此计算机的声音”。）")
+	text := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(text, "no audio input device"):
+		return tr("No microphone was found. Plug in a microphone; for Remote Desktop, turn on \"Record from this computer\" in Remote audio settings and reconnect.",
+			"没有检测到可用的麦克风。请插入麦克风；使用远程桌面时，请在“本地资源 › 远程音频 › 设置”里勾选“录制来自此计算机的声音”后重新连接。")
+	case strings.Contains(text, "access is denied") || strings.Contains(text, "permission") || strings.Contains(text, "not allowed"):
+		return tr("Windows blocked access to the microphone. Allow desktop apps to use the microphone in Settings > Privacy & security > Microphone.",
+			"Windows 阻止了麦克风访问。请在“设置 › 隐私和安全性 › 麦克风”里允许桌面应用使用麦克风。")
 	}
-	return text
+	return tr("Could not open the microphone: ", "无法打开麦克风：") + err.Error()
 }

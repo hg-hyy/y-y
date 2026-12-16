@@ -211,13 +211,26 @@ func TestVoiceButtonStartsAndStopsRecording(t *testing.T) {
 // TestVoiceOpenErrorHintsMissingDevice checks the "no audio input device"
 // error gets an actionable hint, while other errors are passed through.
 func TestVoiceOpenErrorHintsMissingDevice(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	_ = a
 	err := errors.New("audiocapture: no audio input device available (IMMDeviceEnumerator.GetDefaultAudioEndpoint)")
 	hint := voiceOpenError(err)
-	if !strings.Contains(hint, "no audio input device") || !strings.Contains(hint, "Record from this computer") {
-		t.Fatalf("hint = %q, want the original error plus the Remote Desktop / microphone hint", hint)
+	if strings.Contains(hint, "IMMDeviceEnumerator") || strings.Contains(hint, "audiocapture:") {
+		t.Fatalf("the toast still leaks the technical error: %q", hint)
 	}
-	other := errors.New("access is denied")
-	if got := voiceOpenError(other); got != "access is denied" {
-		t.Fatalf("other error changed: %q", got)
+	if !strings.Contains(hint, "麦克风") && !strings.Contains(hint, "microphone") {
+		t.Fatalf("hint does not say no microphone was found: %q", hint)
+	}
+	if !strings.Contains(hint, "远程桌面") && !strings.Contains(hint, "Remote Desktop") {
+		t.Fatalf("hint does not mention Remote Desktop: %q", hint)
+	}
+	denied := voiceOpenError(errors.New("audiocapture: access is denied"))
+	if !strings.Contains(denied, "隐私") && !strings.Contains(denied, "Privacy") {
+		t.Fatalf("permission error hint = %q", denied)
+	}
+	other := voiceOpenError(errors.New("device busy"))
+	if !strings.Contains(other, "无法打开麦克风") && !strings.Contains(other, "Could not open the microphone") {
+		t.Fatalf("other error changed: %q", other)
 	}
 }

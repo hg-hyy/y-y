@@ -440,6 +440,11 @@ func (a *app) view() {
 	c := ui.Current()
 	a.c = c
 	a.flushPosted()
+	// Toasts (saved, voice errors, update notes, ...) show at the top center
+	// of the window instead of the framework's default bottom edge.
+	ui.ToastViewport(func(v ui.Element) {
+		v.Style(s.AlignSelf(s.Center), s.Margin(14, 0, 0, 0))
+	})
 	if a.md == nil {
 		a.md = markdownOptions()
 	}
