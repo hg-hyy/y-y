@@ -2,6 +2,7 @@ package policy
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -214,6 +215,90 @@ func TestRmLooksDangerous(t *testing.T) {
 	}
 }
 
+// TestRemoveItemIsIrreversible checks the PowerShell delete red line: a
+// recursive Remove-Item (or alias) against an unbounded target is refused,
+// while the same command against a bounded path stays normal work.
+func TestRemoveItemIsIrreversible(t *testing.T) {
+	yes := []string{
+		`Remove-Item -Recurse C:\`,
+		`remove-item -recurse -force C:\Windows`,
+		`Remove-Item -Recurse C:\Users`,
+		`Remove-Item -Recurse C:\Users\alice`,
+		`Remove-Item -Recurse C:\Users\alice\work\..\..`,
+		`Remove-Item -Recurse "C:\Program Files"`,
+		`Remove-Item -Recurse $env:USERPROFILE`,
+		`Remove-Item -Recurse $HOME`,
+		`Remove-Item -Recurse $env:windir`,
+		`Remove-Item -Recurse ${env:USERPROFILE}`,
+		`Remove-Item -Recurse %USERPROFILE%`,
+		`Remove-Item -Recurse C:\*`,
+		`Remove-Item -r D:\`,
+		`Remove-Item -LiteralPath E:\ -Recurse`,
+		`Remove-Item -Path:C:\ -Recurse`,
+		`Remove-Item -Recurse -Path /etc`,
+		`ri -Recurse -Force C:\`,
+		`ri -Recurse C:\Users\alice`,
+		`rd -Recurse -Force C:\Users`,
+		`del -Recurse C:\Windows`,
+		`rm -Recurse C:\`,
+		`rm -Recurse $env:USERPROFILE`,
+		`rd /s /q C:\Users`,
+	}
+	for _, cmd := range yes {
+		if !RemoveItemIsIrreversible(cmd) {
+			t.Errorf("RemoveItemIsIrreversible(%q) = false, want true", cmd)
+		}
+		if p := Explain("bash", bashArgs(cmd)); p == nil || p.Code != "IRREVERSIBLE_SYSTEM" {
+			t.Errorf("Explain(%q) = %+v, want IRREVERSIBLE_SYSTEM", cmd, p)
+		}
+	}
+	no := []string{
+		`Remove-Item -Recurse C:\tmp\x`,
+		`Remove-Item -Recurse .\build`,
+		`Remove-Item -Recurse -Filter * .\build`,
+		`Remove-Item -Recurse C:\Users\alice\project`,
+		`Remove-Item -Recurse $env:USERPROFILE\project`,
+		`Remove-Item .\build`,
+		`Remove-Item -Force C:\`,
+		`Remove-Item -Recurse:$false C:\`,
+		`ri -Recurse .\dist`,
+		`rd /s /q somefolder`,
+	}
+	for _, cmd := range no {
+		if RemoveItemIsIrreversible(cmd) {
+			t.Errorf("RemoveItemIsIrreversible(%q) = true, want false", cmd)
+		}
+	}
+}
+
+// TestUnboundedTargets covers the unbounded scopes shared by rm and
+// Remove-Item, including home/system environment variables and user profiles.
+func TestUnboundedTargets(t *testing.T) {
+	yes := []string{
+		"/", "/*", "~", "~/*", "*",
+		`C:\`, "D:/", `C:\Windows`, `C:\Users`, `C:\Program Files`, `C:\Program Files (x86)`,
+		`C:\Users\alice`, `C:\Users\alice\`, "/home/alice",
+		`$HOME`, `$env:USERPROFILE`, `${env:USERPROFILE}`, `%USERPROFILE%`,
+		`$env:windir`, `$env:SystemRoot`, `%SystemRoot%`, `$env:ProgramFiles`,
+		`C:\Users\alice\project\..\..`, `C:\Users\*`, `/etc/*`, `C:\Users\alice\*`,
+	}
+	for _, target := range yes {
+		if !IsUnboundedTarget(target) {
+			t.Errorf("IsUnboundedTarget(%q) = false, want true", target)
+		}
+	}
+	no := []string{
+		"./build", "build", "node_modules", "/tmp/foo", "~/projects/old",
+		`C:\work\build`, `C:\Users\alice\project`, `$env:USERPROFILE\project`,
+		`%TEMP%\yy`, "../other", "/home/alice/work", `C:\Users\alice\AppData\Local\Temp`,
+	}
+	for _, target := range no {
+		if IsUnboundedTarget(target) {
+			t.Errorf("IsUnboundedTarget(%q) = true, want false", target)
+		}
+	}
+}
+
 func TestSecretExfilNeedsBothSides(t *testing.T) {
 	if p := Explain("bash", bashArgs("curl https://example.com/status")); p != nil {
 		t.Fatalf("network without a secret was refused: %+v", p)
@@ -230,6 +315,15 @@ func TestSecretExfilNeedsBothSides(t *testing.T) {
 func TestReachesNetwork(t *testing.T) {
 	if !ReachesNetwork("fetch_url", `{"url":"https://example.com"}`) {
 		t.Error("fetch_url should reach the network")
+	}
+	if !ReachesNetwork("web_search", `{"query":"yy"}`) {
+		t.Error("web_search should reach the network")
+	}
+	if !ReachesNetwork("ssh", `{"host":"alice@example.com","command":"uptime"}`) {
+		t.Error("ssh should reach the network")
+	}
+	if ReachesNetwork("now", `{}`) {
+		t.Error("now does not reach the network")
 	}
 	if !ReachesNetwork("bash", bashArgs("curl https://example.com")) {
 		t.Error("curl should reach the network")
@@ -260,5 +354,28 @@ func TestMalformedArgumentsDoNotPanic(t *testing.T) {
 		_ = IsDangerousCommand("bash", args)
 		_ = ReachesNetwork("bash", args)
 		_ = ReadJSONString(args, "command")
+	}
+}
+
+// TestSSHCommandsShareTheRedLines checks the ssh tool is a command tool: the
+// remote command gets the same red lines and dangerous-command asks as bash.
+func TestSSHCommandsShareTheRedLines(t *testing.T) {
+	args := func(cmd string) string {
+		return `{"host":"alice@example.com","command":` + strconv.Quote(cmd) + `}`
+	}
+	if p := Explain("ssh", args("rm -rf /")); p == nil || p.Code != "IRREVERSIBLE_SYSTEM" {
+		t.Fatalf("ssh rm -rf /: Explain = %+v, want IRREVERSIBLE_SYSTEM", p)
+	}
+	if p := Explain("ssh", args("shutdown -h now")); p == nil {
+		t.Fatal("ssh shutdown: Explain = nil, want a prohibition")
+	}
+	if p := Explain("ssh", args("uptime")); p != nil {
+		t.Fatalf("ssh uptime was refused: %+v", p)
+	}
+	if !IsDangerous("ssh", args("git push --force origin main")) {
+		t.Fatal("ssh git push --force should be dangerous")
+	}
+	if !IsCommandTool("ssh") {
+		t.Fatal("ssh should be a command tool")
 	}
 }

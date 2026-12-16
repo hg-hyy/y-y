@@ -202,7 +202,7 @@ func TestMCPContextBlockOnlyNamesServers(t *testing.T) {
 // offers neither its project skills nor its .yy/commands, while the person's
 // own skills still load; trusting the folder brings both in.
 func TestUntrustedFolderSkipsProjectSkillsAndCommands(t *testing.T) {
-	_, appdata := isolateHome(t)
+	home, _ := isolateHome(t)
 	dir := t.TempDir()
 	writeSkill(t, filepath.Join(dir, ".agents", "skills"), "projskill",
 		"---\nname: projskill\ndescription: PROJECT SKILL\n---\nProject skill body.\n")
@@ -210,7 +210,7 @@ func TestUntrustedFolderSkipsProjectSkillsAndCommands(t *testing.T) {
 		"---\nname: yyskill\ndescription: YY SKILL\n---\nYY skill body.\n")
 	writeCommandFile(t, filepath.Join(dir, ".yy", "commands"), "projcmd.md",
 		"---\ndescription: PROJECT COMMAND\n---\nRun $ARGUMENTS\n")
-	writeSkill(t, filepath.Join(appdata, "yy", "skills"), "userskill",
+	writeSkill(t, filepath.Join(home, ".yy", "skills"), "userskill",
 		"---\nname: userskill\ndescription: USER SKILL\n---\nUser skill body.\n")
 
 	untrusted := false
@@ -268,9 +268,9 @@ func TestUntrustedFolderSkipsProjectSkillsAndCommands(t *testing.T) {
 // disable-model-invocation: true stays out of the context block, is listed by
 // /skills with its mark, and still runs through /NAME.
 func TestSkillSlashOnlyAndSkillsCommand(t *testing.T) {
-	_, appdata := isolateHome(t)
+	home, _ := isolateHome(t)
 	dir := t.TempDir()
-	root := filepath.Join(appdata, "yy", "skills")
+	root := filepath.Join(home, ".yy", "skills")
 	writeSkill(t, root, "visible", "---\nname: visible\ndescription: VISIBLE SKILL\n---\nVisible body.\n")
 	writeSkill(t, root, "hidden", "---\nname: hidden\ndescription: HIDDEN SKILL\ndisable-model-invocation: true\n---\nHidden body.\n")
 	trusted := true
@@ -312,11 +312,11 @@ func TestSkillSlashOnlyAndSkillsCommand(t *testing.T) {
 // with their descriptions, a click fills the composer, and a custom command's
 // $ARGUMENTS is replaced before the message reaches the model.
 func TestCustomCommandsAndSlashMenu(t *testing.T) {
-	_, appdata := isolateHome(t)
+	home, _ := isolateHome(t)
 	dir := t.TempDir()
-	writeCommandFile(t, filepath.Join(appdata, "yy", "commands"), "summarize.md",
+	writeCommandFile(t, filepath.Join(home, ".yy", "commands"), "summarize.md",
 		"---\ndescription: Summarize a file\n---\nSummarize this file:\n\n$ARGUMENTS\n")
-	writeSkill(t, filepath.Join(appdata, "yy", "skills"), "notes",
+	writeSkill(t, filepath.Join(home, ".yy", "skills"), "notes",
 		"---\nname: notes\ndescription: Take notes\n---\nNotes body.\n")
 	trusted := true
 	fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
@@ -411,11 +411,11 @@ func TestMountedMCPToolsRunThroughApproval(t *testing.T) {
 // skill tools appear, load_skill runs without asking, and run_skill_script
 // asks in the approval dialog before the script runs.
 func TestSkillsProviderToolsAndScriptApproval(t *testing.T) {
-	_, appdata := isolateHome(t)
+	home, _ := isolateHome(t)
 	dir := t.TempDir()
-	writeSkill(t, filepath.Join(appdata, "yy", "skills"), "calc",
+	writeSkill(t, filepath.Join(home, ".yy", "skills"), "calc",
 		"---\nname: calc\ndescription: Adds numbers with a script\n---\nUse the add script to sum numbers.\n")
-	scriptDir := filepath.Join(appdata, "yy", "skills", "calc", "scripts")
+	scriptDir := filepath.Join(home, ".yy", "skills", "calc", "scripts")
 	if err := os.MkdirAll(scriptDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -473,8 +473,8 @@ func TestSkillsProviderToolsAndScriptApproval(t *testing.T) {
 // TestConfigLoadsMCPAndSkills checks the new config fields are read back from
 // the user's config.json.
 func TestConfigLoadsMCPAndSkills(t *testing.T) {
-	_, appdata := isolateHome(t)
-	path := filepath.Join(appdata, "yy", "config.json")
+	home, _ := isolateHome(t)
+	path := filepath.Join(home, ".yy", "config.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +516,7 @@ func TestConfigLoadsMCPAndSkills(t *testing.T) {
 // TestRepoFilesCannotAddMCPServers checks a repository's own files are never
 // read for MCP servers: only the person's config.json counts.
 func TestRepoFilesCannotAddMCPServers(t *testing.T) {
-	_, appdata := isolateHome(t)
+	home, _ := isolateHome(t)
 	dir := t.TempDir()
 	for _, rel := range []string{".yy/config.json", "config.json", ".mcp.json"} {
 		path := filepath.Join(dir, rel)
@@ -536,7 +536,7 @@ func TestRepoFilesCannotAddMCPServers(t *testing.T) {
 	}
 
 	// Only the user's config.json can add a server.
-	userPath := filepath.Join(appdata, "yy", "config.json")
+	userPath := filepath.Join(home, ".yy", "config.json")
 	if err := os.MkdirAll(filepath.Dir(userPath), 0o700); err != nil {
 		t.Fatal(err)
 	}

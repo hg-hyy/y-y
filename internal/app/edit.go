@@ -23,7 +23,7 @@ func (a *app) cancelEdit() {
 
 // resend saves the edited text and answers it again from here: every turn
 // after the edited one is dropped, so the old answer cannot linger beside the
-// new question.
+// new question, while the turns before it stay in the transcript as history.
 func (a *app) resend(t *turn) {
 	if t == nil || a.busy.Get() {
 		return
@@ -58,7 +58,13 @@ func (a *app) resend(t *turn) {
 	}
 	store := a.ensureStore(c)
 	if store != nil {
-		store.Reset()
+		// Keep the history before the edited message: only what came from
+		// that message on is dropped, so the model still remembers the
+		// earlier turns. An unknown start keeps the transcript as it is.
+		if t.start >= 0 {
+			store.Rewind(t.start)
+		}
+		t.start = store.Len()
 	}
 	reply := a.newTurn(false)
 	reply.store = store

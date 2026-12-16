@@ -497,6 +497,88 @@ func TestDiscardTurn(t *testing.T) {
 	}
 }
 
+// TestStopTurn keeps a stopped turn's progress, adds the prompt when no
+// model call recorded it, and notes the stop for the next request.
+func TestStopTurn(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u1 := textMsg(message.RoleUser, "saved")
+	a1 := textMsg(message.RoleAssistant, "answer")
+	if _, err := s.Invoking(context.Background(), invoking(u1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{u1}, []*message.Message{a1})); err != nil {
+		t.Fatal(err)
+	}
+	s.EndTurn(time.Second)
+
+	// Stopped before the first model call recorded the prompt: it is added
+	// back, followed by the note.
+	s.StopTurn("stopped before answer", "note one", nil)
+	if len(s.Items) != 5 {
+		t.Fatalf("items after a stop before answer = %v", texts(s.Items))
+	}
+	if got := s.Items[3].String(); got != "stopped before answer" {
+		t.Fatalf("the prompt was not kept: %v", texts(s.Items))
+	}
+	if got := s.Items[4].String(); got != "note one" {
+		t.Fatalf("the note was not appended: %v", texts(s.Items))
+	}
+
+	// Stopped after a call was recorded: repair pairs it and the prompt is
+	// not added twice.
+	u2 := textMsg(message.RoleUser, "run something")
+	call := callMsg("call-1", "bash", `{"command":"sleep 10"}`)
+	if _, err := s.Invoking(context.Background(), invoking(u2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{u2}, []*message.Message{call})); err != nil {
+		t.Fatal(err)
+	}
+	repaired := false
+	s.StopTurn("run something", "note two", func(items []*message.Message) []*message.Message {
+		repaired = true
+		out := append([]*message.Message(nil), items...)
+		return append(out, &message.Message{
+			Role:     message.RoleTool,
+			Contents: message.Contents{&message.FunctionResultContent{CallID: "call-1", Result: "no result"}},
+		})
+	})
+	if !repaired {
+		t.Fatal("repair was not called")
+	}
+	prompts := 0
+	for _, m := range s.Items {
+		if m.Role == message.RoleUser && m.String() == "run something" {
+			prompts++
+		}
+	}
+	if prompts != 1 {
+		t.Fatalf("the prompt appears %d times: %v", prompts, texts(s.Items))
+	}
+	if n := len(s.Items); n < 2 || s.Items[n-2].Role != message.RoleTool || s.Items[n-1].String() != "note two" {
+		t.Fatalf("the kept turn ends with %v", texts(s.Items))
+	}
+	// The kept turn is saved: a reopened store and the next request see it.
+	re, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(re.Items) != len(s.Items) || re.Items[len(re.Items)-1].String() != "note two" {
+		t.Fatalf("reopened items = %v, want %v", texts(re.Items), texts(s.Items))
+	}
+	got, err := s.Invoking(context.Background(), invoking(textMsg(message.RoleUser, "next")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[len(got)-2].String() != "note two" || got[len(got)-1].String() != "next" {
+		t.Fatalf("the next request after a stop = %v", texts(got))
+	}
+}
+
 // TestProviderBindsPerSession checks that each agent session reads and writes
 // its own store, and that an unbound session passes messages through.
 func TestProviderBindsPerSession(t *testing.T) {

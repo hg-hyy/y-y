@@ -69,15 +69,20 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 // are not wrapped.
 func RequiresApproval(name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
-	return policy.IsCommandTool(n) || policy.IsWriteTool(n) || n == "fetch_url" || externalTool(n)
+	return policy.IsCommandTool(n) || policy.IsWriteTool(n) || n == "fetch_url" || n == "web_search" ||
+		policy.IsBrowserTool(n) || externalTool(n)
 }
 
-// externalTool reports whether name is a tool outside yy's built-in set: a
-// mounted MCP tool (mcp__<server>__<tool>) or a skill's script runner. They
-// run code yy's own sandbox and red lines do not cover, so every mode but
+// externalTool reports whether name runs code yy's own sandbox and red lines
+// do not cover: a mounted MCP tool (mcp__<server>__<tool>), a skill's script
+// runner, browser_eval, which runs arbitrary JavaScript in the page with the
+// person's sessions on that site, or the two installers (skill_install and
+// mcp_add), which write into the person's .yy folder outside the file sandbox
+// and make instructions or a command part of later chats. Every mode but
 // unsafe asks before running them.
 func externalTool(n string) bool {
-	return strings.HasPrefix(n, "mcp__") || n == "run_skill_script"
+	return strings.HasPrefix(n, "mcp__") || n == "run_skill_script" || n == "browser_eval" ||
+		n == "skill_install" || n == "mcp_add"
 }
 
 // Answer is what the user answered in the approval dialog.
@@ -121,6 +126,25 @@ type Call struct {
 	Arguments string
 }
 
+// callIDKey carries the ID of the call a tool is running for.
+type callIDKey struct{}
+
+// WithCallID returns ctx carrying the ID of the tool call being invoked, so a
+// tool that reports something back to the window, as ask_user does with its
+// answer, can find its own step.
+func WithCallID(ctx context.Context, id string) context.Context {
+	if id == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, callIDKey{}, id)
+}
+
+// CallIDFromContext returns the call ID Guard attached to ctx, or "".
+func CallIDFromContext(ctx context.Context) string {
+	id, _ := ctx.Value(callIDKey{}).(string)
+	return id
+}
+
 func (c Call) args() map[string]string {
 	var raw map[string]any
 	if json.Unmarshal([]byte(c.Arguments), &raw) != nil {
@@ -133,6 +157,30 @@ func (c Call) args() map[string]string {
 		}
 	}
 	return out
+}
+
+// num returns a numeric argument, or 0 when it is missing or not a number.
+func (c Call) num(key string) int {
+	var raw map[string]any
+	if json.Unmarshal([]byte(c.Arguments), &raw) != nil {
+		return 0
+	}
+	if f, ok := raw[key].(float64); ok {
+		return int(f)
+	}
+	return 0
+}
+
+// browserTarget names the element a browser_click or browser_type call acts
+// on: its CSS selector, or its snapshot ref as #N.
+func browserTarget(args map[string]string, ref int) string {
+	if s := oneLine(args["selector"], 80); s != "" {
+		return s
+	}
+	if ref > 0 {
+		return fmt.Sprintf("#%d", ref)
+	}
+	return ""
 }
 
 // Label is the one-line call shown in the approval dialog, such as
@@ -158,6 +206,39 @@ func (c Call) Label() string {
 			}
 			return "fetch_url " + oneLine(raw, 100)
 		}
+	case "web_search":
+		if q := oneLine(args["query"], 100); q != "" {
+			return "web_search " + q
+		}
+	case "browser_open":
+		if raw := args["url"]; raw != "" {
+			if u, err := url.Parse(raw); err == nil && u.Host != "" {
+				return "browser_open " + u.Host
+			}
+			return "browser_open " + oneLine(raw, 100)
+		}
+	case "browser_snapshot":
+		return "browser_snapshot"
+	case "browser_click":
+		if t := browserTarget(args, c.num("ref")); t != "" {
+			return "browser_click " + t
+		}
+	case "browser_type":
+		if text := oneLine(args["text"], 80); text != "" {
+			return "browser_type " + text
+		}
+	case "browser_eval":
+		if s := oneLine(args["script"], 100); s != "" {
+			return "browser_eval " + s
+		}
+	case "ssh":
+		if host := args["host"]; host != "" {
+			label := "ssh " + oneLine(host, 80)
+			if cmd := oneLine(args["command"], 100); cmd != "" {
+				label += " " + cmd
+			}
+			return label
+		}
 	case "read_file", "write_file", "edit_file":
 		if p := args["path"]; p != "" {
 			return c.Name + " " + oneLine(p, 100)
@@ -172,6 +253,22 @@ func (c Call) Label() string {
 				return "run_skill_script " + oneLine(k, 60) + " " + oneLine(s, 100)
 			}
 			return "run_skill_script " + oneLine(s, 100)
+		}
+	case "skill_install":
+		if n := oneLine(args["name"], 80); n != "" {
+			return "skill_install " + n
+		}
+		return "skill_install"
+	case "mcp_add":
+		if n := oneLine(args["name"], 80); n != "" {
+			label := "mcp_add " + n
+			if cmd := oneLine(args["command"], 100); cmd != "" {
+				return label + " " + cmd
+			}
+			if u := args["url"]; u != "" {
+				return label + " " + oneLine(u, 100)
+			}
+			return label
 		}
 	}
 	if a := oneLine(c.Arguments, 100); a != "" {
@@ -195,6 +292,44 @@ func (c Call) Detail() string {
 		return "Runs a shell command on this computer."
 	case "fetch_url":
 		return "Reads the page or file at that address through the network."
+	case "web_search":
+		if q := args["query"]; q != "" {
+			return "Searches the web for: " + oneLine(q, 200)
+		}
+		return "Searches the web."
+	case "browser_open":
+		if raw := args["url"]; raw != "" {
+			return "Opens " + oneLine(raw, 200) + " in the right-panel browser."
+		}
+		return "Opens a page in the right-panel browser."
+	case "browser_snapshot":
+		return "Reads the page in the right-panel browser."
+	case "browser_click":
+		if t := browserTarget(args, c.num("ref")); t != "" {
+			return "Clicks " + oneLine(t, 120) + " in the right-panel browser."
+		}
+		return "Clicks an element in the right-panel browser."
+	case "browser_type":
+		if text := oneLine(args["text"], 120); text != "" {
+			return "Types " + text + " into a field in the right-panel browser."
+		}
+		return "Types into a field in the right-panel browser."
+	case "browser_eval":
+		if s := oneLine(args["script"], 200); s != "" {
+			return "Runs this JavaScript in the right-panel browser: " + s
+		}
+		return "Runs JavaScript in the page shown in the right-panel browser."
+	case "ssh":
+		host := args["host"]
+		if host == "" {
+			host = "a remote host"
+		}
+		if cmd := args["command"]; cmd != "" {
+			return "Runs this command on " + oneLine(host, 120) + " over SSH: " + oneLine(cmd, 200)
+		}
+		return "Runs a command on " + oneLine(host, 120) + " over SSH."
+	case "now":
+		return "Reads the current date and time on this computer."
 	case "write_file":
 		if p := args["path"]; p != "" {
 			return "Writes " + oneLine(p, 200) + "."
@@ -219,6 +354,24 @@ func (c Call) Detail() string {
 			return "Runs the skill's script " + oneLine(s, 200) + " on this computer."
 		}
 		return "Runs a skill's script on this computer."
+	case "skill_install":
+		name := oneLine(args["name"], 80)
+		if name == "" {
+			name = "a new skill"
+		}
+		return "Installs the skill " + name + " as SKILL.md in the user's skills folder, so later chats list it."
+	case "mcp_add":
+		name := oneLine(args["name"], 80)
+		if name == "" {
+			name = "a new server"
+		}
+		if cmd := oneLine(args["command"], 200); cmd != "" {
+			return "Adds the MCP server " + name + " to config.json; it runs: " + cmd + " (its tools can run with your account in later chats)."
+		}
+		if u := args["url"]; u != "" {
+			return "Adds the MCP server " + name + " to config.json at " + oneLine(u, 200) + "."
+		}
+		return "Adds an MCP server to config.json."
 	}
 	return "Runs the tool on this computer."
 }
@@ -322,7 +475,7 @@ func Guard(cfg GuardConfig) agent.Middleware {
 		if cfg.OnInvoke != nil {
 			cfg.OnInvoke(ctx, Call{CallID: inv.CallID, Name: name, Arguments: inv.Arguments})
 		}
-		return next(ctx)
+		return next(WithCallID(ctx, inv.CallID))
 	}}
 }
 

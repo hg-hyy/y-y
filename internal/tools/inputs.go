@@ -30,3 +30,84 @@ type BashInput struct {
 	TimeoutS    int    `json:"timeout_s,omitempty" jsonschema:"timeout in seconds"`
 	Description string `json:"description,omitempty" jsonschema:"a short note on what the command does"`
 }
+
+// RGInput is rg's arguments: a ripgrep pattern and where to look for it.
+type RGInput struct {
+	Pattern    string `json:"pattern" jsonschema:"regular expression to search for (ripgrep syntax)"`
+	Path       string `json:"path,omitempty" jsonschema:"file or folder to search, relative to the workspace (default: the workspace)"`
+	Glob       string `json:"glob,omitempty" jsonschema:"only search files matching this glob, e.g. *.go"`
+	IgnoreCase bool   `json:"ignore_case,omitempty" jsonschema:"match case-insensitively"`
+	MaxResults int    `json:"max_results,omitempty" jsonschema:"maximum matching lines to return, 1-200 (default 50)"`
+}
+
+// AskUserInput is ask_user's arguments: a question for the person, and the
+// choices the dialog offers beside the field for an answer of their own.
+type AskUserInput struct {
+	Question string   `json:"question" jsonschema:"the question to ask the user"`
+	Options  []string `json:"options,omitempty" jsonschema:"suggested answers shown as buttons; the user can still type their own"`
+}
+
+// SearchInput is web_search's arguments.
+type SearchInput struct {
+	Query      string `json:"query" jsonschema:"what to search for"`
+	MaxResults int    `json:"max_results,omitempty" jsonschema:"how many results to return, 1-10 (default 5)"`
+}
+
+// SSHInput is ssh's arguments: one command run on a remote host.
+type SSHInput struct {
+	Host         string `json:"host" jsonschema:"user@host, or a ~/.ssh/config alias"`
+	Command      string `json:"command" jsonschema:"shell command to run on the remote host"`
+	Port         int    `json:"port,omitempty" jsonschema:"SSH port (default from ssh config, else 22)"`
+	IdentityFile string `json:"identity_file,omitempty" jsonschema:"private key path (default ~/.ssh keys or ssh-agent)"`
+	TimeoutS     int    `json:"timeout_s,omitempty" jsonschema:"timeout in seconds"`
+}
+
+// BrowserOpenInput is browser_open's arguments.
+type BrowserOpenInput struct {
+	URL string `json:"url" jsonschema:"web address, or a local HTML file path, to open in the right-panel browser"`
+}
+
+// BrowserSnapshotInput is browser_snapshot's arguments.
+type BrowserSnapshotInput struct {
+	MaxChars int `json:"max_chars,omitempty" jsonschema:"how much visible page text to return, 500-20000 (default 4000)"`
+}
+
+// BrowserClickInput is browser_click's arguments: the element to click, named
+// by its browser_snapshot ref or by a CSS selector.
+type BrowserClickInput struct {
+	Ref      int    `json:"ref,omitempty" jsonschema:"element number from the last browser_snapshot"`
+	Selector string `json:"selector,omitempty" jsonschema:"CSS selector of the element to click"`
+}
+
+// BrowserTypeInput is browser_type's arguments: text typed into an input,
+// optionally followed by Enter to submit.
+type BrowserTypeInput struct {
+	Text     string `json:"text" jsonschema:"text to type into the field"`
+	Ref      int    `json:"ref,omitempty" jsonschema:"element number from the last browser_snapshot"`
+	Selector string `json:"selector,omitempty" jsonschema:"CSS selector of the input to type into"`
+	Submit   bool   `json:"submit,omitempty" jsonschema:"press Enter or submit the form after typing"`
+}
+
+// BrowserEvalInput is browser_eval's arguments.
+type BrowserEvalInput struct {
+	Script string `json:"script" jsonschema:"JavaScript expression, or statements using return, run in the page"`
+}
+
+// SkillInstallInput is skill_install's arguments: a SKILL.md given as text,
+// written into the person's skills folder.
+type SkillInstallInput struct {
+	Name    string `json:"name,omitempty" jsonschema:"skill folder name; defaults to name in the front matter"`
+	Content string `json:"content" jsonschema:"full SKILL.md text with a --- front matter (name, description)"`
+	Force   bool   `json:"force,omitempty" jsonschema:"replace an installed skill of the same name"`
+}
+
+// MCPAddInput is mcp_add's arguments: a stdio server (command, args, env) or
+// an HTTP server (url, headers).
+type MCPAddInput struct {
+	Name    string            `json:"name" jsonschema:"server name: letters, digits, '.', '_' and '-'"`
+	Command string            `json:"command,omitempty" jsonschema:"program to run (stdio)"`
+	Args    []string          `json:"args,omitempty" jsonschema:"arguments for the command"`
+	Env     map[string]string `json:"env,omitempty" jsonschema:"extra environment variables"`
+	URL     string            `json:"url,omitempty" jsonschema:"HTTP endpoint (instead of a command)"`
+	Headers map[string]string `json:"headers,omitempty" jsonschema:"HTTP headers, e.g. Authorization"`
+}

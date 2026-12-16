@@ -36,7 +36,7 @@ type Info struct {
 	Meta transcript.Meta
 }
 
-// RootDir is where sessions live: <user config dir>/yy/sessions.
+// RootDir is where sessions live: %USERPROFILE%\.yy\sessions.
 func RootDir() (string, error) {
 	return transcript.RootDir()
 }

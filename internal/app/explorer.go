@@ -25,10 +25,10 @@ func (a *app) filesPanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Align(s.Center), s.Gap(1),
 			s.Padding(0, 5)).Children(func() {
-			a.iconButton("Up one level", chevronUpIcon, a.dirUp)
+			a.iconButton(tr("Up one level", "上一级"), chevronUpIcon, a.dirUp)
 			ui.Text(func() string { return a.shortDir() }).
 				Style(s.Grow(1), s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(1), s.Padding(0, 4))
-			a.iconButton("Choose a folder", folderIcon, a.pickDir)
+			a.iconButton(tr("Choose a folder", "选择文件夹"), folderIcon, a.pickDir)
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Show(func() bool { return a.dirNote.Get() != "" }, func() {
@@ -37,7 +37,7 @@ func (a *app) filesPanel() {
 		}, nil)
 		ui.Show(func() bool { return len(a.entries.Get()) == 0 }, func() {
 			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(20)).Children(func() {
-				ui.Text("This folder is empty").Style(s.FontSize(11.5), s.TextColor(fgFaint))
+				ui.Text(tr("This folder is empty", "此文件夹为空")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
 			})
 		}, func() {
 			ui.List(a.entries, func(e fsEntry) string { return e.path }, func(e fsEntry, _ ui.ListRow) {
@@ -109,7 +109,7 @@ func (a *app) loadDir(path string) {
 func (a *app) shortDir() string {
 	path := a.dirPath.Peek()
 	if path == "" {
-		return "No folder"
+		return tr("No folder", "未选择文件夹")
 	}
 	if home := homeDir(); home != "" && strings.HasPrefix(path, home) {
 		return "~" + strings.TrimPrefix(path, home)
@@ -135,7 +135,7 @@ func (a *app) pickDir() {
 	win := a.win
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Title:     "Choose a folder",
+			Title:     tr("Choose a folder", "选择文件夹"),
 			Parent:    win,
 			Directory: true,
 		})
@@ -147,25 +147,23 @@ func (a *app) pickDir() {
 	}()
 }
 
-// openFile reads a text file into the Markdown editor.
+// openFile reads a text file into the editor.
 func (a *app) openFile(path string) {
 	name := filepath.Base(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
-		a.c.Toast("Could not read " + name + ": " + err.Error())
+		a.c.Toast(tr("Could not read ", "无法读取 ") + name + tr(": ", "：") + err.Error())
 		return
 	}
 	if len(data) > 1<<20 {
-		a.c.Toast(name + " is too large to edit here")
+		a.c.Toast(name + tr(" is too large to edit here", " 太大，无法在此编辑"))
 		return
 	}
 	if strings.IndexByte(string(data), 0) >= 0 {
-		a.c.Toast(name + " does not look like text")
+		a.c.Toast(name + tr(" does not look like text", " 看起来不是文本文件"))
 		return
 	}
-	a.docPath.Set(path)
-	a.docText.Set(string(data))
-	a.docDirty.Set(false)
+	a.loadDoc(path, string(data))
 	a.panelTab.Set(tabDoc)
 }
 

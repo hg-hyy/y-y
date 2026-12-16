@@ -15,13 +15,13 @@ var trayIcon []byte
 // leaves it running, and the icon brings it back.
 func (a *app) setUpTray() {
 	menu := mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "Open yy", Click: func(*mygo.MenuItem, *mygo.Window) { a.showWindow() }},
-		{Label: "New chat", Click: func(*mygo.MenuItem, *mygo.Window) {
+		{Label: tr("Open yy", "打开 yy"), Click: func(*mygo.MenuItem, *mygo.Window) { a.showWindow() }},
+		{Label: tr("New chat", "新聊天"), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.showWindow()
 			a.newChat()
 		}},
 		mygo.Separator(),
-		{Label: "Quit yy", Click: func(*mygo.MenuItem, *mygo.Window) { a.quit() }},
+		{Label: tr("Quit yy", "退出 yy"), Click: func(*mygo.MenuItem, *mygo.Window) { a.quit() }},
 	})
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:      "yy",
@@ -36,6 +36,15 @@ func (a *app) setUpTray() {
 	}
 	a.tray = tray
 	tray.OnClick(a.showWindow)
+}
+
+// refreshTray rebuilds the tray menu after a language change.
+func (a *app) refreshTray() {
+	if a.tray == nil {
+		return
+	}
+	a.dropTray()
+	a.setUpTray()
 }
 
 // showWindow brings the window back, from the tray or wherever it went.
@@ -66,7 +75,10 @@ func (a *app) setUpQuit() {
 	// window is asked: a quit the system started (a signal, End task, logoff)
 	// would otherwise be cancelled and the icon would outlive it.
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.dropTray() })
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		a.closeTerminalsOnly()
+		a.dropTray()
+	})
 	// The window refused to close, or something else stopped the quit: yy is
 	// still running, and its window closes to the tray as before.
 	mygo.App.OnQuitCanceled(func() { a.quitting = false })

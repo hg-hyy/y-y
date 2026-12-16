@@ -31,6 +31,9 @@ type conversation struct {
 	busy     bool
 	cancel   context.CancelFunc
 	began    time.Time
+	// queue holds the messages typed while this chat's run was in flight:
+	// they wait in the session's injection queue for the next model call.
+	queue []queuedMsg
 }
 
 // newSessionID names a chat's transcript folder: unique across runs and chats.
@@ -57,9 +60,22 @@ func (a *app) newConversation() *conversation {
 
 // openConversation shows c in the window, keeping what the one before it held.
 func (a *app) openConversation(c *conversation) {
-	if c == nil || c == a.cur {
+	if c == nil {
 		return
 	}
+	if c == a.cur {
+		// The chat is on show already: clicking it in the list only brings
+		// the window back to its project when it wandered into another one.
+		if a.projID.Peek() != c.proj {
+			a.projID.Set(c.proj)
+			a.refreshChats()
+			a.followProject()
+		}
+		return
+	}
+	// The terminals of the chat left behind go with it: their folder and
+	// their shell belonged to that chat.
+	a.closeAllTerminals()
 	if a.cur != nil {
 		a.cur.turns = a.turns.Peek()
 		a.cur.busy = a.busy.Peek()
@@ -74,8 +90,17 @@ func (a *app) openConversation(c *conversation) {
 		a.projID.Set(c.proj)
 		a.refreshChats()
 	}
+	// A project's chat opens with its project unfolded, so the row is in
+	// sight in the list.
+	if c.proj != 0 {
+		if p := a.projectByID(c.proj); p != nil {
+			p.open.Set(true)
+			a.projectsOpen.Set(true)
+		}
+	}
 	a.turns.Set(c.turns)
 	a.busy.Set(c.busy)
+	a.queued.Set(cloneQueue(c.queue))
 	a.cancel = c.cancel
 	a.pinned = true
 	a.now.Set(time.Now())
@@ -144,13 +169,16 @@ func when(t time.Time) string {
 	d := time.Since(t)
 	switch {
 	case d < time.Minute:
-		return "just now"
+		return tr("just now", "刚刚")
 	case d < time.Hour:
-		return plural(int(d.Minutes()), "min ago")
+		return plural(int(d.Minutes()), tr("min ago", "分钟前"))
 	case d < 24*time.Hour:
 		return t.Format("15:04")
 	case d < 48*time.Hour:
-		return "yesterday"
+		return tr("yesterday", "昨天")
+	}
+	if isChinese() {
+		return fmt.Sprintf("%d月%d日", int(t.Month()), t.Day())
 	}
 	return t.Format("Jan 2")
 }
@@ -251,6 +279,9 @@ func (a *app) deleteConversation(c *conversation) {
 	}
 	proj := c.proj
 	wasCurrent := a.cur == c
+	if wasCurrent {
+		a.closeAllTerminals()
+	}
 	a.convs.Update(func(cs []*conversation) []*conversation {
 		out := make([]*conversation, 0, len(cs))
 		for _, x := range cs {
@@ -283,6 +314,6 @@ func (a *app) deleteConversation(c *conversation) {
 	}
 	a.refreshChats()
 	if a.c != nil {
-		a.c.Toast("Deleted chat")
+		a.c.Toast(tr("Deleted chat", "已删除聊天"))
 	}
 }

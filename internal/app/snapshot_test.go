@@ -10,6 +10,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/transcript"
 )
 
 // TestSnapshots draws the window offscreen, for the screenshots of the README.
@@ -61,8 +64,8 @@ func TestSnapshots(t *testing.T) {
 	seedConversation(panel, false)
 	root := `C:\Users\you\Documents\yy`
 	panel.projects.Set([]*project{
-		{id: 1, name: ui.NewSignal("yy"), path: root},
-		{id: 2, name: ui.NewSignal("ai-path"), path: `C:\Users\you\Documents\ai-path`},
+		{id: 1, name: ui.NewSignal("yy"), path: root, open: ui.NewSignal(true)},
+		{id: 2, name: ui.NewSignal("ai-path"), path: `C:\Users\you\Documents\ai-path`, open: ui.NewSignal(true)},
 	})
 	panel.projID.Set(1)
 	panel.dirPath.Set(root)
@@ -81,6 +84,27 @@ func TestSnapshots(t *testing.T) {
 	pt.Frame()
 	writePNG(t, filepath.Join(dir, "yy-dark-panel.png"), pt.Image())
 	pt.Close()
+
+	// The context usage panel over a chat that has a service count.
+	ctx := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
+	seedConversation(ctx, false)
+	if st, err := transcript.Open(t.TempDir()); err == nil {
+		st.ReplaceItems([]*message.Message{
+			message.NewText("<context>\n<skills>\n- alpha\n</skills>\n<mcp>\n- github\n</mcp>\n</context>\n\nhello"),
+			message.NewText("first answer"),
+		})
+		st.SetMeta(func(m *transcript.Meta) { m.LastContextTokens = 51000 })
+		ctx.cur.store = st
+	}
+	ct := ui.NewTester(ctx.view, 1120, 760)
+	ct.Frame()
+	if err := ct.Click("Context usage"); err == nil {
+		ct.Frame()
+		ct.Advance(300 * time.Millisecond)
+		ct.Frame()
+		writePNG(t, filepath.Join(dir, "yy-dark-context.png"), ct.Image())
+	}
+	ct.Close()
 }
 
 // seedConversation fills a window with a finished exchange, or one part way

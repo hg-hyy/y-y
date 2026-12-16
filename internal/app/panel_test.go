@@ -191,6 +191,17 @@ func TestPanelPreview(t *testing.T) {
 	if !tt.HasText("Heading") || !tt.HasText("A paragraph.") {
 		t.Fatalf("the preview shows no text: %q", tt.Texts())
 	}
+	// The same button goes back to the editor.
+	if err := tt.Click("Edit"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.docView.Peek() != 0 {
+		t.Fatal("the editor did not take back over")
+	}
+	if !tt.HasText("Preview") {
+		t.Fatal("the button does not offer Preview again")
+	}
 }
 
 // TestNormalizeURL says what the address bar makes of what the user types.

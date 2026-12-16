@@ -9,8 +9,20 @@
 - **审批是防误操作，不是隔离边界**：审批弹窗和红线表用来拦住手滑和常见危险命令，不构成安全沙箱，也不能替代系统权限或虚拟机隔离。
 - **文件沙箱只管文件工具**：`workspace_write` 限制 `read_file` / `write_file` / `edit_file` 的路径，不管 `bash`。
 - **未信任目录不加载 AGENTS.md 与项目 skills**：项目里的 `.yy/commands`、`.agents/skills`、`.yy/skills`、`AGENTS.md` 只在信任后读取。
-- **密钥文件权限 0600**：API key 存在用户配置目录的 `config.json`（0600，明文）；会话 transcript 也是明文。
+- **密钥文件权限 0600**：API key 单独存在用户配置目录的 `auth.json`（0600，明文），不写进 `config.json`；会话 transcript 也是明文。
 - **红线永不越过**：所有模式（含 `unsafe`）下，命中红线表的命令都在进入审批前被硬拒，工具不会执行。
+- **`ssh` 是在另一台机器上以你的密钥执行命令**：`ssh` 工具经 SSH 协议在远端主机运行一条命令，认证只用
+  `~/.ssh` 私钥或 ssh-agent，主机密钥按 `~/.ssh/known_hosts` 校验；它同样受审批与红线/危险命令规则约束，
+  但远端主机上的权限与文件不受本机沙箱保护（见第 5 节）。
+- **右侧面板终端是用户手动操作**：不经过模型、不经过审批、不受红线表与文件沙箱限制，以当前用户权限运行本机 shell；
+  终端库 `ghostty-vt.dll` 内嵌在 `yy.exe` 里，启动时校验并释放到用户缓存（见第 6 节）。
+- **浏览器工具在页面里以你的登录态行动**：`browser_open` / `browser_snapshot` / `browser_click` / `browser_type` /
+  `browser_eval` 操作右侧面板的 WebView2 页面；它们都需审批，`browser_eval` 可执行任意页面脚本（带着你在这站点的
+  cookie/会话），在 `auto` 模式下也会询问；网页内容本身可能包含提示词注入（见第 5 节）。
+- **安装类工具写入 `.yy` 配置目录**：`skill_install` 把粘贴的 SKILL.md 写进 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`，
+  `mcp_add` 把 server 写进 `config.json` 的 `mcp_servers`；两者在文件沙箱之外，但按外部工具审批（`auto`/`network`/`always`
+  都会询问，`unsafe` 放行），`mcp_add` 的 stdio 命令还过红线检查；安装的 skill 会成为后续会话的指令、MCP server 之后以
+  当前用户权限运行（见第 5 节）。
 
 ## 1. shell 没有沙箱
 
@@ -30,16 +42,19 @@
 
 每次工具调用先经过两层：
 
-1. **红线 Guard（硬拒）**：`internal/policy` 的纯规则表检查命令，命中红线（格式化/分区、`rm -rf /`
-   一类无界删除、关机重启、凭据外发等，回归表 ≥50 条）时直接返回拒绝，**不弹窗、不可被批准、工具不执行**，
+1. **红线 Guard（硬拒）**：`internal/policy` 的纯规则表检查命令，命中红线（格式化/分区、`rm -rf /` 与
+   PowerShell `Remove-Item -Recurse C:\` / `$env:USERPROFILE` 一类无界删除、关机重启、凭据外发等，
+   回归表 ≥50 条）时直接返回拒绝，**不弹窗、不可被批准、工具不执行**，
    并告诉模型不要换个写法重试。
 2. **审批模式**：
-   - `auto`：只读与安全调用自动放行，危险或联网调用询问；
-   - `network`：联网调用也询问；
+   - `auto`：只读与安全调用自动放行，危险调用与外部工具（MCP 工具、skill 脚本、`browser_eval`、`skill_install`、`mcp_add`）询问；
+   - `network`：联网调用（`fetch_url`、`web_search`、`ssh`、`browser_*` 及含网络模式的命令）也询问；
    - `always`：每个需要审批的工具都询问；
    - `unsafe`：不询问、沙箱关闭、只挂 4 个基础工具，但红线 Guard 仍然硬拒。
 
 审批弹窗显示工具名、参数摘要与当前模式，可以选「本会话记住此工具」（只记住工具名，红线仍硬拒）。
+每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，以及模式自动放行的调用）都写入
+`%USERPROFILE%\.yy\approvals.json`（0600 明文，最新在前，最多 100 条），可在设置面板「安全」页查看或清空。
 `unsafe` 只对当前会话生效，不写配置，窗口标题与界面显示 `UNSAFE` 标记。
 
 **为什么说审批不是隔离边界**：红线表基于命令文本匹配，可以被编码、脚本、别名或自写程序绕过；
@@ -50,15 +65,15 @@
 
 yy 把「用户级配置」与「项目文件夹」分开：
 
-- **用户级（始终加载）**：`%APPDATA%\yy\AGENTS.md`、`%APPDATA%\yy\skills\`、`%APPDATA%\yy\commands\`、
+- **用户级（始终加载）**：`%USERPROFILE%\.yy\AGENTS.md`、`%USERPROFILE%\.yy\skills\`、`%USERPROFILE%\.yy\commands\`、
   用户 `config.json` 里的 MCP servers、hooks、审批/沙箱设置。这些只有你本人能改。
-- **项目级（仅信任目录加载）**：项目的 `AGENTS.md`（`CLAUDE.md` 兜底）、`.agents/skills/`、`.yy/skills/`、
-  `.yy/commands/`。
+- **项目级（仅信任目录加载）**：项目的 `AGENTS.md`、`.agents/skills/`、`.yy/skills/`、
+  `.yy/commands/`。`/init` 是显式命令：项目没有 `AGENTS.md` 时，从用户级 `AGENTS.md` 拷贝一份到项目根目录。
 
 首次在某个项目文件夹发消息时，yy 弹出「Trust this folder?」询问，答案写入 `config.json` 的
 `projects[].trusted`，之后不再重复询问。选择 **Don't trust** 后：
 
-- 不读取该目录的 `AGENTS.md` / `CLAUDE.md`；
+- 不读取该目录的 `AGENTS.md`；
 - 不发现该目录的项目 skills 与自定义命令（`/NAME` 不展开，未识别命令只在本地提示）；
 - 工具仍然可以在该文件夹里工作（文件沙箱仍生效），但模型看不到项目指令与项目技能。
 
@@ -71,20 +86,37 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 
 | 数据 | 位置 | 权限 |
 |---|---|---|
-| 用户配置（含 API key、审批/沙箱、MCP servers、hooks、信任目录） | `%APPDATA%\yy\config.json` | 目录 0700，文件 0600 |
-| 会话 transcript / meta / journal | `%APPDATA%\yy\sessions\<id>\` | 目录 0700，文件 0600 |
-| 文件工具修改前的留底 | `%APPDATA%\yy\file-history\` | 目录 0700，备份 0600 |
-| `/export` 导出的 Markdown | `%APPDATA%\yy\exports\<sid>.md` | 目录 0700，文件 0600 |
-| 模型价格/窗口覆盖表 | `%APPDATA%\yy\models.json` | 只读，用户自建 |
+| 用户配置（审批/沙箱、MCP servers、hooks、信任目录、模型名与端点，**不含 API key**） | `%USERPROFILE%\.yy\config.json` | 目录 0700，文件 0600 |
+| API key（模型端点密钥，`{"apiKey":"…"}`） | `%USERPROFILE%\.yy\auth.json` | 目录 0700，文件 0600 |
+| 会话 transcript / meta / journal | `%USERPROFILE%\.yy\sessions\<id>\` | 目录 0700，文件 0600 |
+| 文件工具修改前的留底 | `%USERPROFILE%\.yy\file-history\` | 目录 0700，备份 0600 |
+| 每轮开始前的目录快照（工作区文件副本 + `meta.json`） | `%USERPROFILE%\.yy\snapshots\<id>\turn-NNNN\` | 目录 0700，文件 0600；保留最近 20 轮 |
+| `/export` 导出的 Markdown | `%USERPROFILE%\.yy\exports\<sid>.md` | 目录 0700，文件 0600 |
+| 运行日志（启动、轮次、错误、崩溃堆栈，不含对话内容） | `%USERPROFILE%\.yy\logs\yy.log` | 目录 0700，文件 0600 |
+| 审批记录（经过审批闸门的调用：时间、工具、摘要、决定、模式，不含完整参数与输出） | `%USERPROFILE%\.yy\approvals.json` | 目录 0700，文件 0600；最新在前，最多 100 条 |
+| 模型价格/窗口覆盖表 | `%USERPROFILE%\.yy\models.json` | 只读，用户自建 |
+| 无项目聊天的默认工作区（agent 产出的文件） | `%USERPROFILE%\.yy\workspace\` | 与数据目录分开 |
 
-- **API key**：与配置一起以明文保存在 `config.json`（0600）。设计稿预留了独立的 `auth.json` 用来把
-  key 从配置中拆出；当前版本尚未拆分，key 仍随 `config.json` 写入。若后续拆分，`auth.json` 同样必须
-  以 0600 写入，且不能进版本库。界面与 `/doctor` 只显示「是否已设置」，不打印 key。
+旧位置 `%APPDATA%\yy\` 下的 `config.json`、`models.json`、`sessions/`、`file-history/`、`exports/`、
+`memory/` 在首次读取/使用时自动移动到 `%USERPROFILE%\.yy\`；新旧两处同时存在时不合并、不删除旧目录。
+用户级 `AGENTS.md`、`skills/`、`commands/` 也都在这个目录下。
+
+- **API key**：单独保存在 `auth.json`（0600，明文），`config.json` 不再写 key，可放心把配置发给别人排查问题。
+  旧版本把 `apiKey` 写在 `config.json` 里：首次读取时自动迁移到 `auth.json` 并把 `config.json` 里的 key 去掉；
+  `auth.json` 损坏时按未设置 key 处理，不会回退去读 `config.json`。`auth.json` 不能进版本库。
+  界面与 `/doctor` 只显示「是否已设置」，不打印 key。清空设置里的 API key 会删除 `auth.json`。
 - **明文 transcript**：`sessions/<id>/transcript.json`、`meta.json`、`journal.jsonl` 以明文 JSON/JSONL
-  保存完整对话与工具结果（含文件内容、shell 输出、网页抓取文本）。它们不加密，靠目录/文件权限保护；
+  保存完整对话与工具结果（含文件内容、shell 输出、网页抓取文本、`web_search` 查询与结果、`ssh` 远端命令
+  及其输出、浏览器工具读到的页面文本与 `browser_eval` 结果）。它们不加密，靠目录/文件权限保护；
   在共享电脑或同步盘上使用时请自行评估，或用 `/export` 后自行清理。
+- **明文审批记录**：`approvals.json` 以明文 JSON 记录每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，
+  以及模式自动放行的调用）：时间、工具名、摘要、决定、模式与 `auto`/`remembered` 标记，不保存完整参数与工具输出。
+  在设置面板「安全」页可查看与清空（清空会重写为空数组）。它同样靠 0700/0600 权限保护。
+- **明文目录快照**：每轮开始前把工作区文件复制到 `snapshots/<id>/turn-NNNN/files/`（用于 `/undo` 覆盖
+  shell 改动），同样是明文，内容与工作区当时一致（忽略 `.git`、`.yy`、`node_modules` 等目录；单文件 >2 MB、
+  超过 2000 个文件或总量 >64 MB 时跳过该轮快照；只保留最近 20 轮）。这些副本不加密，靠 0700/0600 权限保护。
 - 权限位在 Windows 上依赖 ACL/继承，`0600` 在类 Unix 系统上由 `os.WriteFile`/临时文件创建模式生效。
-  Windows 上请确认 `%APPDATA%\yy` 只对你的账户可读。
+  Windows 上请确认 `%USERPROFILE%\.yy` 只对你的账户可读。
 
 ## 5. 各类执行面
 
@@ -92,25 +124,68 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 |---|---|---|
 | `read_file` / `write_file` / `edit_file` | 进程内读写工作区文件 | 受沙箱（`workspace_write`/`off`/`danger_full_access`）限制；写/改需审批（`auto` 下写/改视为危险） |
 | `bash` | 本机 shell，当前用户权限 | 危险命令按模式审批；红线硬拒；**无 OS 沙箱** |
+| `rg` | 调用本机 ripgrep 进程按正则搜索工作区文本（`path`/`glob`/`ignore_case`/`max_results`，30 秒超时） | 只读、不弹审批；路径经文件沙箱读检查（不能搜工作区之外）；本机需已安装 ripgrep |
 | `fetch_url` | 进程内 HTTP 抓取网页/文本 | 联网工具；`network`/`always` 下询问 |
+| `web_search` | 进程内把查询 POST 到 DuckDuckGo HTML 结果页（或 `YY_SEARCH_ENDPOINT` 指定的镜像/代理）并解析标题/链接/摘要 | 联网工具；`network`/`always` 下询问；`tools.web=false` 与 `fetch_url` 一起关闭；查询内容会发给该端点 |
+| `now` | 进程内读本机时间（日期、时间、星期、UTC 偏移） | 只读、无参数、无副作用，不需审批 |
+| `ask_user` | 进程内弹窗向用户提问（`options` 显示为按钮，另有自定义文本输入框），把回答作为工具结果返回 | 只读、无副作用，不需审批；headless 或无人回答时直接告诉模型自行决定；同时只开一个问题，10 分钟超时 |
+| `ssh` | 用 `golang.org/x/crypto/ssh` 连远端主机执行一条命令；私钥来自 `~/.ssh` 或 ssh-agent，主机密钥按 `known_hosts` 校验，不支持密码交互 | 命令工具，与 `bash` 同级：需审批，远端命令文本同样过红线、SECRET_EXFIL 与危险命令规则；`network`/`always` 下询问；远端主机上的权限与文件**不受本机沙箱约束** |
 | MCP tools | `yy mcp` 配置的 stdio 子进程或 HTTP 服务 | 原生挂载时一律按外部工具审批（`unsafe` 外）；stdio server 以当前用户权限运行 |
 | Skills 脚本 | 复制到临时目录后用 python/node/bash/pwsh 执行 | 仅在开启 skills provider 时可用；`run_skill_script` 需审批（`unsafe` 外） |
+| `browser_open` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_eval` | 在右侧面板的 WebView2 页面里加载、读取、点击、输入或执行 JS（headless 无窗口，直接返回提示） | 都需审批：`network`/`always` 下询问；`browser_eval` 按外部工具对待，`auto` 下也询问；`tools.web=false` 时与 `fetch_url`/`web_search` 一起关闭。页面里的操作带着你的登录态，可触发真实提交 |
+| `skill_install` / `mcp_add` | 进程内把粘贴的 SKILL.md 写入 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`，或把 MCP server 写入 `config.json` 的 `mcp_servers` | 写的是 yy 配置目录（不在文件沙箱内）；按外部工具审批：`auto`/`network`/`always` 下询问，`unsafe` 放行；`mcp_add` 的 stdio 命令先过红线；安装的 skill/MCP 在后续会话生效，MCP 的 stdio server 之后以当前用户权限运行 |
 | Hooks | 用户配置里的 shell 命令，在本机执行 | 只来自用户配置；`pre_bash` 失败会拒绝命令，其它 hook 失败只忽略 |
-| 右侧面板浏览器 | 系统 WebView2 | 显示网页；网页内容同样可能含提示词注入 |
+| 右侧面板浏览器 | 系统 WebView2 | 显示网页；网页内容同样可能含提示词注入；用户手动输入地址不经过模型，浏览器工具由模型调用并经审批 |
+| 右侧面板终端 | 本机 shell（Windows 为 ConPTY），当前用户权限，工作目录为当前会话文件夹或默认工作区 | 用户手动操作，不是模型工具；不经审批、不在文件沙箱/红线内；关闭标签、切换或删除聊天、退出时结束 shell |
 
 MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**，它们拥有和当前用户相同的权限；
-只添加你信任的来源。从网页、项目文件、AGENTS.md 或工具输出里读到的文字都可能包含诱导模型的指令，
-审批弹窗是最后一道人工确认。
+只添加你信任的来源。`skill_install` / `mcp_add` 让模型可以安装你粘贴的内容，批准前请看清弹窗里的技能名与 server 命令/地址：
+装进去的 skill 会成为后续会话的指令，MCP server 的 stdio 命令之后会以当前用户权限运行。
+从网页、项目文件、AGENTS.md 或工具输出里读到的文字都可能包含诱导模型的指令，
+审批弹窗是最后一道人工确认。`ask_user` 的问题和选项同样由模型生成，回答前请自行判断问题是否合理；
+你的回答会进入对话记录与后续模型调用（与普通消息同等对待）。浏览器工具读取的页面文本与 `browser_eval` 的脚本
+同样来自模型，页面里的指令只是数据；`browser_click` / `browser_type` 可能在你已登录的网站上提交表单或确认操作，
+批准前请看清弹窗里的目标与文字。
 
-## 6. 检查与回归
+## 6. 右侧面板终端与终端库
+
+右侧面板的 `Terminal` 标签是**给用户用的本机终端**，和 Agent 的 `bash` 工具是两条互不相干的路径：
+
+- 终端由用户在界面里打开、输入、关闭；模型不能调用它，它不在工具表里，不经过审批弹窗，也不受红线表与
+  `workspace_write` 文件沙箱约束。你在里面敲的命令与直接在系统终端里敲一样，以当前用户权限运行。
+- 新终端的工作目录跟随当前会话：项目聊天用项目路径，无项目聊天用 `%USERPROFILE%\.yy\workspace`。
+  切换或删除聊天、窗口真正关闭或退出 yy 时，会结束该会话打开的 shell；关闭标签同样结束对应 shell
+  （插件先请求退出，超时后强杀），避免残留进程。
+- 切到其他标签或收起右侧面板只是不再显示，shell 仍在后台运行。
+- 终端目前只运行本机 shell；要连远端需自行在终端里执行系统 `ssh`（yy 尚未内置 SSH 终端标签）。
+  这与 Agent 的 `ssh` 工具是两回事：`ssh` 工具由模型调用、经审批、每次执行一条远端命令后断开，
+  不会打开交互式终端，也不支持 TTY 程序或密码输入。
+
+**终端库 `ghostty-vt.dll`（libghostty-vt）**：
+
+- 来源：mygo 终端插件 `mygo-plugin.json` 的 `windows-amd64` 条目
+  （`libghostty-vt-windows-amd64.dll`，来自 `github.com/egoist/mygo` 的 `libghostty-vt-befcdfd2c3a1` 发布），
+  SHA-256 `53e8e2dd979702e8f2c48107af19be5a76efc2e88eb7cf1097218e899665da41`。
+- 分发：DLL 用 `//go:embed` 嵌在 `yy.exe` 内，所以发布只需要一个 exe。启动时 `prepareNativeTerminal`
+  把它释放到 `%LOCALAPPDATA%\yy\natives\<sha256>\ghostty-vt.dll`（先写临时文件再改名，避免半写文件被加载），
+  每次启动都校验缓存文件的 SHA-256，不一致就重写，然后设置 `MYGO_GHOSTTY_VT` 指向它。
+- 缓存写不进去时，插件自己的查找顺序仍会加载 `yy.exe` 同目录的 `ghostty-vt.dll`。该库以当前用户权限加载，
+  与用户目录里其他 DLL 的信任级别相同；不要把它放到他人可写的位置。
+- `mygo build` 仍会在自己的输出目录复制一份 `ghostty-vt.dll`（插件清单要求），发布压缩包里只带 `yy.exe`。
+
+## 7. 检查与回归
 
 安全相关行为由测试锁定：
 
 ```bash
-go test ./internal/policy        # 红线表 ≥50 条，全部有 code/reason/alternative
-go test ./internal/approval      # 四模式矩阵、拒绝理由、红线在四模式全部拒绝且工具零执行、审批桥
+go test ./internal/policy        # 红线表 ≥50 条，全部有 code/reason/alternative；浏览器工具算联网工具
+go test ./internal/approval      # 四模式矩阵、拒绝理由、红线在四模式全部拒绝且工具零执行、审批桥、浏览器与安装工具审批矩阵
 go test ./internal/sandbox       # 路径穿越/越界/模式解析
-go test ./internal/prompt        # 提示词预算、unsafe 四行 ≤78 列、信任边界
+go test ./internal/prompt        # 提示词预算、unsafe 四行 ≤78 列、信任边界、浏览器工具名随 tools.web 开关
+go test ./internal/tools         # SSH 客户端：远端命令/退出码/stderr、~/.ssh/config 别名、known_hosts 校验、超时
+go test ./internal/snapshot      # 每轮目录快照：/undo 还原 shell 改动、逐轮回退、超限拒绝、只留最近 20 轮
+go test ./internal/skills        # yy skill 安装器：本地/git 安装、--name/--force、非法名、多 skill、移除；skill_install 文本安装
+go test ./internal/mcp           # MCP CLI 与配置读写；mcp_add 的 AddServer 写入/替换/校验
 go test ./...                    # 含主包端到端流程（假 SSE 服务）
 ```
 

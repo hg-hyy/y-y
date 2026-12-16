@@ -55,11 +55,10 @@ func TestZeroConfigDefaults(t *testing.T) {
 		t.Errorf("outputMaxChars = %d, want %d", got, want)
 	}
 	// A config that names unsafe starts in auto: unsafe is session-only.
-	dir, err := os.UserConfigDir()
+	path, err := configPath()
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "yy", "config.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +67,30 @@ func TestZeroConfigDefaults(t *testing.T) {
 	}
 	if got := loadConfig().Approval; got != approval.Auto.String() {
 		t.Errorf("stored approval unsafe loaded as %q, want auto", got)
+	}
+}
+
+// TestLegacyConfigMovesToYYDir checks a config still at the old
+// <user config dir>/yy/config.json is read and moved to %USERPROFILE%\.yy.
+func TestLegacyConfigMovesToYYDir(t *testing.T) {
+	home, appdata := isolateHome(t)
+	legacyDir := filepath.Join(appdata, "yy")
+	if err := os.MkdirAll(legacyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(legacyDir, "config.json")
+	if err := os.WriteFile(legacy, []byte(`{"model":"gpt-legacy"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadConfig().Model; got != "gpt-legacy" {
+		t.Fatalf("loadConfig model = %q, want the legacy config's model", got)
+	}
+	moved := filepath.Join(home, ".yy", "config.json")
+	if _, err := os.Stat(moved); err != nil {
+		t.Fatalf("config.json was not moved to %s: %v", moved, err)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("old config.json is still there: %v", err)
 	}
 }
 

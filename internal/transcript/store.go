@@ -26,6 +26,7 @@ import (
 	"github.com/microsoft/agent-framework-go/message"
 
 	"yy/internal/models"
+	"yy/internal/yyhome"
 )
 
 const (
@@ -259,6 +260,55 @@ func (s *Store) DiscardTurn() {
 	s.Meta.TranscriptEditPending = false
 }
 
+// StopTurn keeps what a stopped turn had already done: the messages it added,
+// the prompt it started with when no model call recorded it yet, and a
+// harness note saying the user stopped it. repair pairs tool calls with their
+// results first, so the next request never carries an unanswered call. The
+// transcript is written as the accepted one.
+func (s *Store) StopTurn(prompt, note string, repair func([]*message.Message) []*message.Message) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	saved := s.SavedLen
+	if saved < 0 {
+		saved = 0
+	}
+	if saved > len(s.Items) {
+		saved = len(s.Items)
+	}
+	items := append([]*message.Message(nil), s.Items...)
+	if prompt != "" && !hasUserText(items[saved:], prompt) {
+		items = append(items, message.NewText(prompt))
+	}
+	if repair != nil {
+		items = repair(items)
+	}
+	if note != "" {
+		items = append(items, message.NewText(note))
+	}
+	s.Items = items
+	s.SavedLen = len(items)
+	s.pending = nil
+	s.inflight = nil
+	s.lastRequest = nil
+	s.EditedPending = false
+	s.Meta.TranscriptEditPending = false
+	s.Meta.UpdatedAt = time.Now()
+	s.saveTranscriptLocked(true)
+}
+
+// hasUserText reports whether items carry a user message whose text is text.
+func hasUserText(items []*message.Message, text string) bool {
+	for _, m := range items {
+		if m == nil || m.Role != message.RoleUser {
+			continue
+		}
+		if m.Contents.Text() == text {
+			return true
+		}
+	}
+	return false
+}
+
 // EndTurn closes a user turn: it counts the turn, appends the meter line to
 // the transcript and writes both files. It returns the meter line.
 func (s *Store) EndTurn(elapsed time.Duration) string {
@@ -336,6 +386,76 @@ func (s *Store) Reset() {
 	for _, name := range []string{transcriptFile, lastGoodFile, metaFile} {
 		_ = os.Remove(filepath.Join(s.dir, name))
 	}
+}
+
+// Len is how many items the transcript holds, the accepted history and the
+// current turn's tail together.
+func (s *Store) Len() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.Items)
+}
+
+// Rewind cuts the transcript back to its first n items, keeping them as the
+// history: everything from there on is dropped, as when a message is edited
+// and answered again. The turn counter and the context estimate follow what
+// is left; the spent token totals stay as what was really used. It reports
+// whether anything changed.
+func (s *Store) Rewind(n int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n < 0 {
+		n = 0
+	}
+	if n > len(s.Items) {
+		n = len(s.Items)
+	}
+	if n == len(s.Items) && !s.EditedPending && len(s.pending) == 0 && len(s.inflight) == 0 {
+		return false
+	}
+	dropped := s.Items[n:]
+	s.Items = append([]*message.Message(nil), s.Items[:n]...)
+	s.SavedLen = n
+	s.pending = nil
+	s.inflight = nil
+	s.lastRequest = nil
+	s.EditedPending = false
+	s.Meta.TranscriptEditPending = false
+	// Every completed turn left one meter line behind; the turns those lines
+	// belonged to are gone with the dropped items, so the counter goes back.
+	if turns := meterLines(dropped); turns > 0 {
+		s.Meta.Turn -= turns
+		if s.Meta.Turn < 0 {
+			s.Meta.Turn = 0
+		}
+	}
+	if n == 0 {
+		s.SHA = ""
+		s.Meta.TranscriptSHA = ""
+		s.Meta.LastContextTokens = 0
+		for _, name := range []string{transcriptFile, lastGoodFile} {
+			_ = os.Remove(filepath.Join(s.dir, name))
+		}
+		s.saveMetaLocked()
+		return true
+	}
+	s.Meta.LastContextTokens = estimateTokens(s.Items)
+	s.saveTranscriptLocked(true)
+	return true
+}
+
+// meterLines counts the harness meter lines in items, one per completed turn.
+func meterLines(items []*message.Message) int {
+	n := 0
+	for _, m := range items {
+		if m == nil || m.Role != message.RoleUser {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(m.Contents.Text()), "[harness] turn ") {
+			n++
+		}
+	}
+	return n
 }
 
 // StatusLine is the meter line as it reads now.
@@ -644,13 +764,10 @@ func commas(n int64) string {
 }
 
 // RootDir is where conversation directories live:
-// <user config dir>/yy/sessions.
+// %USERPROFILE%\.yy\sessions. A sessions folder still at the old
+// <user config dir>/yy/sessions is moved over on first use.
 func RootDir() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "yy", "sessions"), nil
+	return yyhome.ResolveDir("sessions")
 }
 
 // SessionDir is a conversation's directory under RootDir.

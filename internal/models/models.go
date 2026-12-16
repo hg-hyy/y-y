@@ -13,8 +13,9 @@ import (
 	"encoding/json"
 	"math"
 	"os"
-	"path/filepath"
 	"strings"
+
+	"yy/internal/yyhome"
 )
 
 // Price is one model's price and context window.
@@ -55,12 +56,14 @@ func Builtin() Table {
 }
 
 // Load returns the built-in table with the user's models.json merged over it.
+// The file lives in the person's yy folder, %USERPROFILE%\.yy\models.json;
+// one still at the old <user config dir>/yy/models.json is moved over first.
 func Load() Table {
-	dir, err := os.UserConfigDir()
+	path, err := yyhome.Resolve("models.json")
 	if err != nil {
 		return Builtin()
 	}
-	return LoadFile(filepath.Join(dir, "yy", "models.json"))
+	return LoadFile(path)
 }
 
 // LoadFile returns the built-in table with the file at path merged over it. A

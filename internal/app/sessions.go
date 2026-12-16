@@ -14,7 +14,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/microsoft/agent-framework-go/message"
 
+	"yy/internal/applog"
 	"yy/internal/session"
+	"yy/internal/snapshot"
 	"yy/internal/tools"
 	"yy/internal/transcript"
 )
@@ -82,6 +84,9 @@ func (a *app) restoreSessions() {
 		})
 	}
 	a.convs.Set(restored)
+	// The sidebar lists read the chats signal: wake it so the restored chats
+	// show in CHATS and under their projects as soon as the window opens.
+	a.refreshChats()
 }
 
 // hasTranscript reports whether the chat has a transcript.json on disk.
@@ -122,6 +127,17 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 	items := st.ItemsCopy()
 	var out []*turn
 	var reply *turn
+	// The folder a file call's relative path resolves in: the chat's
+	// project, or the default workspace folder for a chat without one.
+	root := defaultWorkspace()
+	if p := a.projectByID(c.proj); p != nil && p.path != "" {
+		root = p.path
+	}
+	// Calls that make a file wait here for their result: only a call that
+	// worked shows as an artifact. ask_user calls wait here for the line
+	// under their step saying what the person chose.
+	pending := map[string]artifactCall{}
+	askSteps := map[string]*step{}
 	at := c.began
 	if at.IsZero() {
 		at = time.Now()
@@ -129,22 +145,23 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 	newTurn := func(mine bool) *turn {
 		a.ids++
 		t := &turn{
-			id:    a.ids,
-			conv:  c.id,
-			mine:  mine,
-			text:  ui.NewSignal(""),
-			done:  ui.NewSignal(true),
-			err:   ui.NewSignal(""),
-			steps: ui.NewSignalFunc[[]*step](nil, nil),
-			began: at,
-			store: st,
+			id:        a.ids,
+			conv:      c.id,
+			mine:      mine,
+			text:      ui.NewSignal(""),
+			done:      ui.NewSignal(true),
+			err:       ui.NewSignal(""),
+			steps:     ui.NewSignalFunc[[]*step](nil, nil),
+			artifacts: ui.NewSignalFunc[[]*artifact](nil, nil),
+			began:     at,
+			store:     st,
 		}
 		if mine {
 			t.done.Set(true)
 		}
 		return t
 	}
-	for _, m := range items {
+	for i, m := range items {
 		if m == nil {
 			continue
 		}
@@ -159,8 +176,11 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 				continue
 			}
 			reply = nil
+			pending = map[string]artifactCall{}
+			askSteps = map[string]*step{}
 			t := newTurn(true)
 			t.text.Set(text)
+			t.start = i
 			out = append(out, t)
 		case message.RoleAssistant:
 			for _, ct := range m.Contents {
@@ -189,10 +209,44 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 						started: at,
 						doneAt:  at,
 						done:    ui.NewSignal(true),
+						note:    ui.NewSignal(""),
 					}
 					stp.lead, stp.strong, stp.tail = describeCall(v.Name, v.Arguments)
 					reply.steps.Update(func(ss []*step) []*step { return append(ss, stp) })
+					if isArtifactTool(v.Name) {
+						pending[v.CallID] = artifactCall{tool: v.Name, args: v.Arguments}
+					}
+					if v.Name == "ask_user" {
+						askSteps[v.CallID] = stp
+					}
 				}
+			}
+		case message.RoleTool:
+			for _, ct := range m.Contents {
+				fr, ok := ct.(*message.FunctionResultContent)
+				if !ok || fr == nil {
+					continue
+				}
+				call, ok := pending[fr.CallID]
+				if !ok {
+					if stp, ok := askSteps[fr.CallID]; ok {
+						delete(askSteps, fr.CallID)
+						stp.note.Set(askChoiceNote(resultText(fr.Result)))
+					}
+					continue
+				}
+				delete(pending, fr.CallID)
+				art := artifactFromCall(call.tool, call.args, resultText(fr.Result), root)
+				if art == nil {
+					continue
+				}
+				if reply == nil {
+					reply = newTurn(false)
+					out = append(out, reply)
+				}
+				a.ids++
+				art.id = a.ids
+				reply.artifacts.Update(func(list []*artifact) []*artifact { return append(list, art) })
 			}
 		}
 	}
@@ -222,7 +276,7 @@ func (a *app) fillMeta(c *conversation, m *transcript.Meta) {
 		m.Title = c.title.Peek()
 	}
 	m.ProjectPath = ""
-	m.Cwd = homeDir()
+	m.Cwd = defaultWorkspace()
 	m.Trusted = true
 	if p := a.projectByID(c.proj); p != nil && p.path != "" {
 		m.ProjectPath = p.path
@@ -295,7 +349,7 @@ func (a *app) clearChat() {
 		return
 	}
 	if c.busy {
-		a.notice("/clear", "Stop the run first: /clear works on a chat at rest.")
+		a.notice("/clear", tr("Stop the run first: /clear works on a chat at rest.", "请先停止正在运行的任务：/clear 只能用于空闲的聊天。"))
 		return
 	}
 	if sess := a.model.forgetSession(c.id); sess != nil && a.history != nil {
@@ -309,7 +363,7 @@ func (a *app) clearChat() {
 	c.turns = nil
 	c.hydrated = true
 	a.turns.Set(nil)
-	a.notice("/clear", "Cleared this chat: its transcript and history start again.")
+	a.notice("/clear", tr("Cleared this chat: its transcript and history start again.", "已清空当前聊天：记录与历史将重新开始。"))
 }
 
 // resumeCommand switches to another chat: the most recently active one other
@@ -331,7 +385,7 @@ func (a *app) resumeCommand(arg string) {
 			}
 		}
 		if target == nil {
-			a.notice("/resume", "No other chat to resume.")
+			a.notice("/resume", tr("No other chat to resume.", "没有其他可恢复的聊天。"))
 			return
 		}
 	} else {
@@ -344,7 +398,7 @@ func (a *app) resumeCommand(arg string) {
 			}
 		}
 		if target == nil {
-			a.notice("/resume", fmt.Sprintf("No chat matches %q.", arg))
+			a.notice("/resume", fmt.Sprintf(tr("No chat matches %q.", "没有匹配 %q 的聊天。"), arg))
 			return
 		}
 	}
@@ -360,17 +414,17 @@ func (a *app) forkChat() {
 		return
 	}
 	if c.busy {
-		a.notice("/fork", "Stop the run first: /fork copies a chat at rest.")
+		a.notice("/fork", tr("Stop the run first: /fork copies a chat at rest.", "请先停止正在运行的任务：/fork 只能复制空闲的聊天。"))
 		return
 	}
 	if !a.hasTranscript(c) {
-		a.notice("/fork", "Nothing to fork yet: send a message in this chat first.")
+		a.notice("/fork", tr("Nothing to fork yet: send a message in this chat first.", "暂无可分叉的内容：请先在此聊天中发送一条消息。"))
 		return
 	}
 	a.convSeq++
 	info, err := session.Fork(a.sessionRoot(), c.sid, session.NewID(a.convSeq))
 	if err != nil {
-		a.notice("/fork", "Could not fork this chat: "+err.Error())
+		a.notice("/fork", tr("Could not fork this chat: ", "无法分叉当前聊天：")+err.Error())
 		return
 	}
 	a.convSeq++
@@ -387,7 +441,7 @@ func (a *app) forkChat() {
 	a.refreshChats()
 	a.openConversation(nc)
 	if a.c != nil {
-		a.c.Toast("Forked to a new chat")
+		a.c.Toast(tr("Forked to a new chat", "已分叉到新聊天"))
 	}
 }
 
@@ -399,7 +453,7 @@ func (a *app) renameCommand(arg string) {
 	}
 	name := strings.TrimSpace(arg)
 	if name == "" {
-		a.notice("/rename", "Usage: /rename <new name> — names the chat on show.")
+		a.notice("/rename", tr("Usage: /rename <new name> — names the chat on show.", "用法：/rename <新名称> — 重命名当前显示的聊天。"))
 		return
 	}
 	c.title.Set(name)
@@ -408,45 +462,68 @@ func (a *app) renameCommand(arg string) {
 		_ = session.AppendEvent(c.store.Dir(), session.Event{Type: "rename", Text: name})
 	}
 	if a.c != nil {
-		a.c.Toast("Renamed chat")
+		a.c.Toast(tr("Renamed chat", "已重命名聊天"))
 	}
 }
 
 // undoFiles takes back the file changes of the chat's newest turn that kept
-// copies: every write_file and edit_file of that turn is restored, so the
-// files are byte for byte what they were before the turn.
+// copies. A workspace snapshot taken before that turn is restored first, so
+// shell changes are taken back too; a turn without one falls back to the file
+// copies write_file and edit_file kept.
 func (a *app) undoFiles() {
 	c := a.cur
 	if c == nil {
 		return
 	}
 	if c.busy {
-		a.notice("/undo", "Stop the run first: /undo restores files between turns.")
+		a.notice("/undo", tr("Stop the run first: /undo restores files between turns.", "请先停止正在运行的任务：/undo 只能在两轮之间恢复文件。"))
 		return
 	}
 	h := tools.NewHistory(tools.DefaultHistoryDir())
-	res, ok, err := h.UndoLast(c.sid)
-	if err != nil {
-		a.notice("/undo", "Could not restore the files: "+err.Error())
-		return
+	turn := 0
+	var restored []string
+	if dir := snapshot.DefaultDir(); dir != "" {
+		res, ok, err := snapshot.New(dir).UndoLast(c.sid)
+		if err != nil {
+			a.notice("/undo", tr("Could not restore the files: ", "无法恢复文件：")+err.Error())
+			return
+		}
+		if ok {
+			// The snapshot put the workspace back; mark this turn's file
+			// copies used so /diff and a later /undo agree.
+			if err := h.MarkTurnUndone(c.sid, res.Turn); err != nil {
+				applog.Printf("file history not marked undone for turn %d: %v", res.Turn, err)
+			}
+			turn = res.Turn
+			restored = res.Restored
+		}
 	}
-	if !ok {
-		a.notice("/undo", "Nothing to undo: this chat has no kept file changes.")
-		return
+	if turn == 0 {
+		res, ok, err := h.UndoLast(c.sid)
+		if err != nil {
+			a.notice("/undo", tr("Could not restore the files: ", "无法恢复文件：")+err.Error())
+			return
+		}
+		if !ok {
+			a.notice("/undo", tr("Nothing to undo: this chat has no kept file changes.", "没有可撤销的内容：当前聊天没有保留的文件修改。"))
+			return
+		}
+		turn = res.Turn
+		restored = res.Restored
 	}
 	seen := map[string]bool{}
-	names := make([]string, 0, len(res.Restored))
-	for _, p := range res.Restored {
+	names := make([]string, 0, len(restored))
+	for _, p := range restored {
 		if seen[p] {
 			continue
 		}
 		seen[p] = true
 		names = append(names, p)
 	}
-	msg := fmt.Sprintf("Restored %d file(s) to how they were before turn %d: %s", len(names), res.Turn, strings.Join(names, ", "))
+	msg := fmt.Sprintf(tr("Restored %d file(s) to how they were before turn %d: %s", "已将 %d 个文件恢复到第 %d 轮之前的状态：%s"), len(names), turn, strings.Join(names, ", "))
 	if c.store != nil {
-		c.store.Note(fmt.Sprintf("[harness] the user undid the file changes of turn %d (%s).", res.Turn, strings.Join(names, ", ")))
-		_ = session.AppendEvent(c.store.Dir(), session.Event{Type: "undo", Turn: res.Turn, Text: strings.Join(names, ", ")})
+		c.store.Note(fmt.Sprintf("[harness] the user undid the file changes of turn %d (%s).", turn, strings.Join(names, ", ")))
+		_ = session.AppendEvent(c.store.Dir(), session.Event{Type: "undo", Turn: turn, Text: strings.Join(names, ", ")})
 	}
 	a.notice("/undo", msg)
 }

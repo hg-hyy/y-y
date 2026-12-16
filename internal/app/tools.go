@@ -22,6 +22,19 @@ func formatNumber(v float64) string {
 	return strconv.FormatFloat(v, 'g', -1, 64)
 }
 
+// nowText is the now tool's answer: the local date, time, weekday and UTC
+// offset, so the model can read the exact time instead of only the date its
+// session context carries.
+func nowText(t time.Time) string {
+	_, offset := t.Zone()
+	sign := "+"
+	if offset < 0 {
+		sign = "-"
+		offset = -offset
+	}
+	return fmt.Sprintf("%s (UTC%s%02d:%02d)", t.Format("2006-01-02 15:04:05 Monday"), sign, offset/3600, (offset%3600)/60)
+}
+
 // eval evaluates an arithmetic expression: numbers, + - * / % ^, parentheses
 // and a leading sign.
 func eval(expr string) (float64, error) {

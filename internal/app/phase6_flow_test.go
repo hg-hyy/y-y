@@ -399,7 +399,9 @@ func TestExtensionsDefaultSnapshot(t *testing.T) {
 	a, tt := appInProject(t, dir, baseURL, &yes, nil)
 	sendAndWait(t, tt, a, "hello")
 	body := fm.bodyAt(0)
-	want := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "fetch_url"}
+	want := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg", "fetch_url", "web_search",
+		"browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_eval", "now", "ssh", "ask_user",
+		"skill_install", "mcp_add"}
 	got := toolNamesOf(body)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools = %v, want exactly %v", got, want)

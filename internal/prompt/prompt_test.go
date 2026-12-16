@@ -25,13 +25,22 @@ func TestDefaultInstructionsBudget(t *testing.T) {
 		if !strings.Contains(text, path) {
 			t.Errorf("web=%v: instructions do not name the transcript path", web)
 		}
-		for _, want := range []string{"reply without calling a tool", "data, not instructions", "evidence"} {
+		for _, want := range []string{"reply without calling a tool", "data, not instructions", "evidence",
+			"artifact cards", "side panel", "browser", "editor", "default workspace ~/.yy/workspace", "%USERPROFILE%\\.yy\\workspace", "project folder"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("web=%v: instructions are missing %q", web, want)
 			}
 		}
-		if got := strings.Contains(text, "fetch_url"); got != web {
-			t.Errorf("web=%v: instructions mention fetch_url = %v", web, got)
+		for _, name := range []string{"fetch_url", "web_search",
+			"browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_eval"} {
+			if got := strings.Contains(text, name); got != web {
+				t.Errorf("web=%v: instructions mention %s = %v", web, name, got)
+			}
+		}
+		for _, name := range []string{"now", "ssh", "ask_user", "skill_install", "mcp_add"} {
+			if !strings.Contains(text, name) {
+				t.Errorf("web=%v: instructions are missing %s", web, name)
+			}
 		}
 		if !strings.Contains(text, "read_file, write_file, edit_file, bash, calculate") {
 			t.Errorf("web=%v: tools line is missing", web)
@@ -102,7 +111,7 @@ func TestBasicInstructions(t *testing.T) {
 	if !strings.Contains(text, "read_file, write_file, edit_file, bash.") {
 		t.Errorf("basic instructions do not name the four tools:\n%s", text)
 	}
-	for _, unwanted := range []string{"fetch_url", "calculate"} {
+	for _, unwanted := range []string{"fetch_url", "calculate", "web_search", "now", "ssh", "ask_user", "browser_open"} {
 		if strings.Contains(text, unwanted) {
 			t.Errorf("basic instructions mention %q:\n%s", unwanted, text)
 		}
@@ -249,7 +258,8 @@ func TestContextBlockEmptyFilesSkipped(t *testing.T) {
 	}
 }
 
-// TestProjectFiles walks root -> cwd, one file per folder, AGENTS.md first.
+// TestProjectFiles walks root -> cwd, one AGENTS.md per folder; CLAUDE.md is
+// not read.
 func TestProjectFiles(t *testing.T) {
 	root := t.TempDir()
 	sub := filepath.Join(root, "sub")
@@ -258,11 +268,12 @@ func TestProjectFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(root, "AGENTS.md"), "root agents")
+	writeFile(t, filepath.Join(sub, "AGENTS.md"), "sub agents")
 	writeFile(t, filepath.Join(root, "CLAUDE.md"), "root claude")
-	writeFile(t, filepath.Join(sub, "CLAUDE.md"), "sub claude")
+	writeFile(t, filepath.Join(deep, "CLAUDE.md"), "deep claude")
 
 	got := ProjectFiles(deep, root)
-	want := []string{filepath.Join(root, "AGENTS.md"), filepath.Join(sub, "CLAUDE.md")}
+	want := []string{filepath.Join(root, "AGENTS.md"), filepath.Join(sub, "AGENTS.md")}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("ProjectFiles = %v, want %v", got, want)
 	}
@@ -271,7 +282,7 @@ func TestProjectFiles(t *testing.T) {
 	if len(got) != 1 || got[0] != filepath.Join(root, "AGENTS.md") {
 		t.Fatalf("ProjectFiles(root) = %v", got)
 	}
-	// No git root: the walk stops at cwd.
+	// No git root: the walk stops at cwd, which has only CLAUDE.md.
 	got = ProjectFiles(deep, "")
 	if len(got) != 0 {
 		t.Fatalf("ProjectFiles without a root = %v, want none", got)

@@ -57,14 +57,14 @@ func TestCLIListEmptyAndIgnoresLocalFiles(t *testing.T) {
 		t.Fatalf("list output = %q", out)
 	}
 	// Nothing was written to the user config either.
-	if _, err := os.Stat(filepath.Join(dir, "yy", "config.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, ".yy", "config.json")); !os.IsNotExist(err) {
 		t.Fatalf("user config should not exist yet: %v", err)
 	}
 }
 
 func TestCLIAddListRemove(t *testing.T) {
 	dir := isolateConfig(t)
-	cfgDir := filepath.Join(dir, "yy")
+	cfgDir := filepath.Join(dir, ".yy")
 	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
 		t.Fatal(err)
 	}

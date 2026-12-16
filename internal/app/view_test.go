@@ -22,6 +22,10 @@ func TestSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if err := tt.Click("Model"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if !tt.HasText("Base URL") || !tt.HasText("API key") || !tt.HasText("Model") {
 		t.Fatalf("incomplete dialog: %q", tt.Texts())
 	}

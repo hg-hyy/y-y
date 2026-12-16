@@ -13,6 +13,8 @@ var (
 	bgCard       = style.LightDark(style.Hex("#FFFFFF"), style.Hex("#141416"))
 	bgField      = style.LightDark(style.Hex("#F4F4F6"), style.Hex("#1E1E22"))
 	bgFieldHover = style.LightDark(style.Hex("#E9E9EE"), style.Hex("#26262B"))
+	bgNavHover   = style.LightDark(style.Hex("#DFDFE7"), style.Hex("#1E1E24"))
+	bgNavActive  = style.LightDark(style.Hex("#D3D3DF"), style.Hex("#2E2E38"))
 	bgBubble     = style.LightDark(style.Hex("#EFEFF3"), style.Hex("#242428"))
 	fgLine       = style.LightDark(style.Hex("#DEDEE4"), style.Hex("#26262B"))
 	fgBorder     = style.LightDark(style.Hex("#D2D2DA"), style.Hex("#34343B"))

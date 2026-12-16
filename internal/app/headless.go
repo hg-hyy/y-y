@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"yy/internal/applog"
 	"yy/internal/approval"
 	"yy/internal/transcript"
 )
@@ -203,6 +204,7 @@ func (a *app) runHeadless(ctx context.Context, o headlessOpts, prompt string, st
 		return approval.AnswerDeny
 	}
 	began := time.Now()
+	applog.Printf("headless run (model %s, prompt %d chars)", a.cfg.Model, len(prompt))
 	if err := a.runCore(ctx, store, c.id, text, began, sink, ask); err != nil {
 		return emit.fail(err.Error())
 	}
@@ -296,6 +298,7 @@ func (e *headlessEmitter) result(text string, m transcript.Meta, elapsed time.Du
 
 // fail reports a run error and returns exit code 1.
 func (e *headlessEmitter) fail(msg string) int {
+	applog.Printf("headless run failed: %s", msg)
 	if e.asJSON {
 		e.event(map[string]any{"type": "error", "message": msg})
 	} else {

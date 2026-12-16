@@ -301,6 +301,15 @@ func TestApprovalDialogEndToEnd(t *testing.T) {
 			if reply := turns[len(turns)-1]; !strings.Contains(reply.text.Peek(), "all done") {
 				t.Fatalf("reply %q, want the final answer", reply.text.Peek())
 			}
+			// The answer is in the approval log.
+			wantDecision := approvalDecisionAllowed
+			if tc.button == "Deny" {
+				wantDecision = approvalDecisionDenied
+			}
+			recs := a.approvals.Peek()
+			if len(recs) != 1 || recs[0].Decision != wantDecision || recs[0].Auto {
+				t.Fatalf("approval log = %+v, want one %s record from the dialog", recs, wantDecision)
+			}
 		})
 	}
 }
@@ -309,10 +318,10 @@ func TestApprovalDialogEndToEnd(t *testing.T) {
 // letting it expire reach the model with wordings of their own.
 func TestApprovalDialogCancelAndExpire(t *testing.T) {
 	old := approvalTimeout
-	approvalTimeout = 80 * time.Millisecond
 	t.Cleanup(func() { approvalTimeout = old })
 
 	t.Run("expire", func(t *testing.T) {
+		approvalTimeout = 80 * time.Millisecond
 		isolateProfile(t)
 		fm, baseURL := newFakeModel(t,
 			modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
@@ -334,9 +343,16 @@ func TestApprovalDialogCancelAndExpire(t *testing.T) {
 		if a.askOpen.Peek() {
 			t.Fatal("the expired dialog is still open")
 		}
+		recs := a.approvals.Peek()
+		if len(recs) != 1 || recs[0].Decision != approvalDecisionExpired || recs[0].Auto {
+			t.Fatalf("approval log = %+v, want one expired record", recs)
+		}
 	})
 
 	t.Run("dismissed", func(t *testing.T) {
+		// The dialog waits for the test to dismiss it: the short timeout
+		// would let it expire before a loaded machine sees it open.
+		approvalTimeout = old
 		isolateProfile(t)
 		fm, baseURL := newFakeModel(t,
 			modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
@@ -360,6 +376,10 @@ func TestApprovalDialogCancelAndExpire(t *testing.T) {
 		}
 		if strings.Contains(joined, approval.ReasonDenied) {
 			t.Fatalf("tool result %q reads as a denial", joined)
+		}
+		recs := a.approvals.Peek()
+		if len(recs) != 1 || recs[0].Decision != approvalDecisionCancelled || recs[0].Auto {
+			t.Fatalf("approval log = %+v, want one cancelled record", recs)
 		}
 	})
 }

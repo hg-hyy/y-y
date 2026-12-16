@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image"
 	"testing"
 	"time"
 
@@ -35,4 +36,162 @@ func TestQuestionsRail(t *testing.T) {
 	if a.navOpen.Peek() {
 		t.Fatal("the panel stayed open after a jump")
 	}
+}
+
+// TestQuestionsRailHoverSync checks the rail marks are slim dashes, and that
+// hovering a row in the panel lights its mark and makes it longer, then puts
+// it back when the pointer leaves.
+func TestQuestionsRailHoverSync(t *testing.T) {
+	isolateProfile(t)
+	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	seedConversation(a, false)
+	// A second question gives the rail two marks.
+	turns := a.turns.Peek()
+	second := &turn{
+		id:    3,
+		conv:  a.cur.id,
+		mine:  true,
+		text:  ui.NewSignal("And the follow-up?"),
+		done:  ui.NewSignal(true),
+		err:   ui.NewSignal(""),
+		steps: ui.NewSignalFunc[[]*step](nil, nil),
+		began: time.Now(),
+	}
+	a.ids = 4
+	a.turns.Set(append(turns, second))
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+
+	marks := scanRailMarks(tt.Image())
+	if len(marks) != 2 {
+		t.Fatalf("rail marks = %+v, want 2", marks)
+	}
+	for _, m := range marks {
+		if m.accent {
+			t.Fatalf("a mark is highlighted before any hover: %+v", marks)
+		}
+		if m.height > 3 {
+			t.Fatalf("mark height = %d, want a slim dash: %+v", m.height, marks)
+		}
+	}
+	baseW := marks[0].width
+
+	// Hovering the strip opens the panel; hovering its first row lights the
+	// first mark and makes it longer.
+	tt.MoveTo(ui.Point{X: 1104, Y: 300})
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if !a.navOpen.Peek() {
+		t.Fatal("the rail did not open its panel")
+	}
+	if err := tt.Hover("Go to the question"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := a.navHover.Peek(); got != turns[0].id {
+		t.Fatalf("hovered question = %d, want %d", got, turns[0].id)
+	}
+	marks = scanRailMarks(tt.Image())
+	if len(marks) != 2 {
+		t.Fatalf("rail marks = %+v, want 2", marks)
+	}
+	if !marks[0].accent {
+		t.Fatalf("the hovered question's mark did not light up: %+v", marks)
+	}
+	if marks[1].accent {
+		t.Fatalf("an unhovered mark lit up: %+v", marks)
+	}
+	if marks[0].width <= baseW*3/2 {
+		t.Fatalf("hovered mark width = %d, want longer than %d", marks[0].width, baseW)
+	}
+	if marks[1].width != baseW {
+		t.Fatalf("unhovered mark width = %d, want %d", marks[1].width, baseW)
+	}
+
+	// Leaving closes the panel and puts the mark back.
+	tt.MoveTo(ui.Point{X: 300, Y: 300})
+	tt.Frame()
+	time.Sleep(300 * time.Millisecond)
+	tt.Frame()
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if a.navOpen.Peek() || a.navHover.Peek() != 0 {
+		t.Fatalf("after leaving: open=%v hover=%d", a.navOpen.Peek(), a.navHover.Peek())
+	}
+	marks = scanRailMarks(tt.Image())
+	if len(marks) != 2 || marks[0].accent || marks[0].width != baseW {
+		t.Fatalf("the mark stayed highlighted after leaving: %+v", marks)
+	}
+}
+
+// railMark is one mark found at the thread's right edge: its top row, widest
+// run, rows it covers, and whether it shows in the accent.
+type railMark struct {
+	y, width, height int
+	accent           bool
+}
+
+// scanRailMarks finds the marks of the question rail in the image: runs of
+// rows at the right edge holding faint or accent pixels.
+func scanRailMarks(img *image.RGBA) []railMark {
+	b := img.Rect
+	scale := float32(b.Dx()) / 1120
+	x0 := b.Max.X - int(34*scale)
+	var marks []railMark
+	var cur railMark
+	in := false
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		width, accent, faint := 0, 0, 0
+		for x := x0; x < b.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			switch {
+			case c.B > 200 && int(c.B)-int(c.R) > 60:
+				accent++
+				width++
+			case c.R > 90 && c.R < 180 && absDiff(int(c.R), int(c.G)) < 12 && int(c.B)-int(c.R) < 30:
+				faint++
+				width++
+			}
+		}
+		if width >= int(3*scale) {
+			if !in {
+				cur = railMark{y: y}
+				in = true
+			}
+			cur.height++
+			if width > cur.width {
+				cur.width = width
+			}
+			if accent > faint {
+				cur.accent = true
+			}
+			continue
+		}
+		if in {
+			marks = append(marks, cur)
+			in = false
+		}
+	}
+	if in {
+		marks = append(marks, cur)
+	}
+	// Keep the dashes: a run at least as tall as a mark and clearly wider
+	// than a glyph stroke.
+	out := marks[:0]
+	for _, m := range marks {
+		if m.height >= int(2*scale) && m.width >= int(8*scale) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func absDiff(a, b int) int {
+	if a > b {
+		return a - b
+	}
+	return b - a
 }

@@ -290,8 +290,8 @@ func TestTrustPromptAndContextBlock(t *testing.T) {
 		if !strings.HasPrefix(first, "<context>\n<environment>\n") {
 			t.Fatalf("first message has no context block:\n%s", first)
 		}
-		if !strings.Contains(first, "cwd: "+home+"\n") {
-			t.Errorf("environment cwd is not the home folder %q:\n%s", home, first)
+		if wantCwd := filepath.Join(home, ".yy", "workspace"); !strings.Contains(first, "cwd: "+wantCwd+"\n") {
+			t.Errorf("environment cwd is not the default workspace %q:\n%s", wantCwd, first)
 		}
 		if !strings.HasSuffix(first, "</context>\n\nhello") {
 			t.Errorf("context block does not end before the message:\n%q", first)

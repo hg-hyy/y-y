@@ -97,7 +97,7 @@ func TestModelsJSONOverrideInStore(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", profile)
 	t.Setenv("HOME", profile)
 	t.Setenv("USERPROFILE", profile)
-	dir := filepath.Join(profile, "yy")
+	dir := filepath.Join(profile, ".yy")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

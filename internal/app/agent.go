@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +26,7 @@ import (
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 
+	"yy/internal/applog"
 	"yy/internal/approval"
 	"yy/internal/compact"
 	"yy/internal/hooks"
@@ -35,8 +35,10 @@ import (
 	"yy/internal/prompt"
 	"yy/internal/sandbox"
 	"yy/internal/session"
+	"yy/internal/snapshot"
 	"yy/internal/tools"
 	"yy/internal/transcript"
+	"yy/internal/yyhome"
 )
 
 // model is the agent yy talks to: one agent, and a session per chat, so that
@@ -149,7 +151,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 	}
 	m.compactor = compact.New(compact.Config{
 		WindowTokens:     window,
-		ReserveTokens:    m.cfg.Compaction.ReserveTokens,
+		ReserveTokens:    m.cfg.Compaction.reserveFor(window),
 		KeepRecentTokens: m.cfg.Compaction.KeepRecentTokens,
 	}, summarizer(client, m.cfg.Model))
 	m.window = modelWin
@@ -173,13 +175,9 @@ func (m *model) getWindow() int {
 }
 
 // memoryDir is where the file memory extension keeps its files:
-// <user config dir>/yy/memory.
+// %USERPROFILE%\.yy\memory.
 func memoryDir() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "yy", "memory"), nil
+	return yyhome.ResolveDir("memory")
 }
 
 // getCompactor returns the fallback summary built with the agent.
@@ -260,6 +258,17 @@ func (m *model) reset(cfg config) {
 	m.closeResources()
 }
 
+// setCompaction changes when automatic compaction runs without forgetting
+// the chats' sessions: the next run rebuilds the agent with the new
+// threshold.
+func (m *model) setCompaction(c compactionConfig) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cfg.Compaction = c
+	m.agent = nil
+	m.closeResources()
+}
+
 // forgetSession drops the agent's memory of one chat, so a resent message
 // starts a fresh answer without the old exchange still in its context. It
 // returns the dropped session, for the transcript provider to unbind.
@@ -311,13 +320,23 @@ func (a *app) tools() []tool.Tool {
 			Name:        "write_file",
 			Description: "Create or overwrite a text file in the workspace folder with the full content given.",
 		}, func(ctx context.Context, in tools.WriteInput) (string, error) {
-			return toolText(a.workspace(ctx).Write(in.Path, in.Content))
+			ws := a.workspace(ctx)
+			out, err := ws.Write(in.Path, in.Content)
+			if err == nil {
+				a.reportArtifact(ctx, "write_file", in.Path, in.Content, out, ws.Root)
+			}
+			return toolText(out, err)
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "edit_file",
 			Description: "Replace exact old_text with new_text in an existing file in the workspace folder; the old content is backed up first.",
 		}, func(ctx context.Context, in tools.EditInput) (string, error) {
-			return toolText(a.workspace(ctx).Edit(in.Path, in.OldText, in.NewText, in.ReplaceAll))
+			ws := a.workspace(ctx)
+			out, err := ws.Edit(in.Path, in.OldText, in.NewText, in.ReplaceAll)
+			if err == nil {
+				a.reportArtifact(ctx, "edit_file", in.Path, "", out, ws.Root)
+			}
+			return toolText(out, err)
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "bash",
@@ -336,21 +355,111 @@ func (a *app) tools() []tool.Tool {
 			}
 			return fmt.Sprintf("%s = %s", strings.TrimSpace(expression), formatNumber(v)), nil
 		}),
+		functool.MustNew(functool.Config{
+			Name:        "rg",
+			Description: "Search the workspace with ripgrep and return matching file:line:text lines.",
+		}, func(ctx context.Context, in tools.RGInput) (string, error) {
+			return toolText(a.workspace(ctx).Search(ctx, in))
+		}),
 	}
 	if a.cfg.Tools.web() && !a.toolsMinimal() {
-		list = append(list, tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
-			Name:        "fetch_url",
-			Description: "Read the text of a web page or a text file at an http or https address.",
-			ArgName:     "url",
-		}, func(ctx context.Context, url string) (string, error) {
-			return toolText(fetchText(ctx, url))
-		})))
+		list = append(list,
+			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+				Name:        "fetch_url",
+				Description: "Read the text of a web page or a text file at an http or https address.",
+				ArgName:     "url",
+			}, func(ctx context.Context, url string) (string, error) {
+				return toolText(fetchText(ctx, url))
+			})),
+			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+				Name:        "web_search",
+				Description: "Search the web and return the top results: title, URL and a short snippet.",
+			}, func(ctx context.Context, in tools.SearchInput) (string, error) {
+				return toolText(webSearch(ctx, in.Query, in.MaxResults))
+			})),
+			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+				Name:        "browser_open",
+				Description: "Open a web address or a local HTML file in the right-panel browser and wait until the page loads.",
+			}, func(ctx context.Context, in tools.BrowserOpenInput) (string, error) {
+				return a.browserOpen(ctx, in)
+			})),
+			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+				Name:        "browser_snapshot",
+				Description: "Read the right-panel browser page: title, address, visible text and numbered interactive elements.",
+			}, func(ctx context.Context, in tools.BrowserSnapshotInput) (string, error) {
+				return a.browserSnapshot(ctx, in)
+			})),
+			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+				Name:        "browser_click",
+				Description: "Click an element in the right-panel browser page, by its snapshot ref or a CSS selector.",
+			}, func(ctx context.Context, in tools.BrowserClickInput) (string, error) {
+				return a.browserClick(ctx, in)
+			})),
+			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+				Name:        "browser_type",
+				Description: "Type text into an input in the right-panel browser page, optionally pressing Enter to submit.",
+			}, func(ctx context.Context, in tools.BrowserTypeInput) (string, error) {
+				return a.browserType(ctx, in)
+			})),
+			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+				Name:        "browser_eval",
+				Description: "Run JavaScript in the right-panel browser page and return its result as text or JSON.",
+			}, func(ctx context.Context, in tools.BrowserEvalInput) (string, error) {
+				return a.browserEval(ctx, in)
+			})),
+		)
 	}
 	if a.toolsMinimal() {
 		// Basic tools only: read_file, write_file, edit_file and bash.
 		return list[:4]
 	}
+	list = append(list,
+		functool.MustNew(functool.Config{
+			Name:        "now",
+			Description: "Return the current local date, time, weekday and UTC offset.",
+		}, func(ctx context.Context, _ struct{}) (string, error) {
+			return nowText(time.Now()), nil
+		}),
+		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+			Name:        "ssh",
+			Description: "Run a shell command on a remote host over SSH, with the host key checked against known_hosts.",
+		}, func(ctx context.Context, in tools.SSHInput) (string, error) {
+			return toolText(tools.RunSSH(ctx, in))
+		})),
+		functool.MustNew(functool.Config{
+			Name:        "ask_user",
+			Description: "Ask the user a question and wait for their answer; options become buttons, and the user can always type their own answer.",
+		}, func(ctx context.Context, in tools.AskUserInput) (string, error) {
+			return a.askUser(ctx, in)
+		}),
+		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+			Name:        "skill_install",
+			Description: "Install a skill from pasted SKILL.md text into the user's skills folder, so later chats list it.",
+		}, func(ctx context.Context, in tools.SkillInstallInput) (string, error) {
+			return a.skillInstall(in)
+		})),
+		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+			Name:        "mcp_add",
+			Description: "Add an MCP server (a stdio command or an HTTP url) to the user's config.json, replacing one with the same name.",
+		}, func(ctx context.Context, in tools.MCPAddInput) (string, error) {
+			return a.mcpAdd(in)
+		})),
+	)
 	return list
+}
+
+// toolNames lists the tools the model gets in this session, in the order
+// they are mounted: the basic four first, then the optional ones.
+func (a *app) toolNames() []string {
+	if a.toolsMinimal() {
+		return []string{"read_file", "write_file", "edit_file", "bash"}
+	}
+	names := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg"}
+	if a.cfg.Tools.web() {
+		names = append(names, "fetch_url", "web_search",
+			"browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_eval")
+	}
+	return append(names, "now", "ssh", "ask_user", "skill_install", "mcp_add")
 }
 
 // toolText turns a tool's error into an ordinary result: the framework would
@@ -364,10 +473,10 @@ func toolText(out string, err error) (string, error) {
 }
 
 // workspace is the folder the turn's file and shell tools work in: the chat's
-// project folder, or the home folder for a chat without one. The sandbox
-// comes from the config, and unsafe mode lifts it.
+// project folder, or the default workspace folder for a chat without one. The
+// sandbox comes from the config, and unsafe mode lifts it.
 func (a *app) workspace(ctx context.Context) tools.Workspace {
-	root := homeDir()
+	root := defaultWorkspace()
 	ws := tools.Workspace{}
 	if rc := runFrom(ctx); rc != nil {
 		ws.Session = rc.sessionID
@@ -399,6 +508,23 @@ func (a *app) workspace(ctx context.Context) tools.Workspace {
 	ws.Sandbox = mode
 	ws.History = tools.NewHistory(tools.DefaultHistoryDir())
 	return ws
+}
+
+// takeSnapshot copies the workspace before the turn runs, so /undo can put
+// back what a shell command changed too. A failure is logged and never stops
+// the turn; /undo then falls back to the file history.
+func (a *app) takeSnapshot(ctx context.Context, root string) {
+	rc := runFrom(ctx)
+	if rc == nil || rc.sessionID == "" || rc.turn <= 0 {
+		return
+	}
+	dir := snapshot.DefaultDir()
+	if dir == "" {
+		return
+	}
+	if _, err := snapshot.New(dir).Take(rc.sessionID, rc.turn, root); err != nil {
+		applog.Printf("workspace snapshot for turn %d skipped: %v", rc.turn, err)
+	}
 }
 
 // runBash runs one shell command in the workspace folder. The person's hooks
@@ -464,6 +590,12 @@ type runContext struct {
 	trusted   bool
 	turn      int
 	onStep    func(callID, lead, strong, tail string)
+	// onArtifact reports a file a tool wrote or edited, so the window can
+	// show it in the chat. Headless runs leave it nil.
+	onArtifact func(tool, path, content, result, root string)
+	// onNote adds a line under a call's step, as ask_user does with the
+	// person's answer. Headless runs leave it nil.
+	onNote func(callID, note string)
 }
 
 type runKey struct{}
@@ -489,6 +621,21 @@ func turnFrom(ctx context.Context) *turn {
 // reports it here.
 func (a *app) toolInvoked(ctx context.Context, call approval.Call) {
 	lead, strong, tail := describeCall(call.Name, call.Arguments)
+	// A call the mode let run on its own is logged as such: the dialog's
+	// own answer was logged when it came, so that one is skipped.
+	if !a.takeDialogCall(call.CallID) {
+		label := call.Label()
+		a.post(func() {
+			a.recordApproval(approvalRecord{
+				Time:     time.Now(),
+				Tool:     call.Name,
+				Label:    label,
+				Mode:     a.mode().Title(),
+				Decision: approvalDecisionAllowed,
+				Auto:     true,
+			})
+		})
+	}
 	if rc := runFrom(ctx); rc != nil {
 		if rc.onStep != nil {
 			rc.onStep(call.CallID, lead, strong, tail)
@@ -501,6 +648,16 @@ func (a *app) toolInvoked(ctx context.Context, call approval.Call) {
 	}
 	callID := call.CallID
 	a.post(func() { a.addStep(t, callID, lead, strong, tail) })
+}
+
+// reportArtifact tells the window a tool wrote or edited a file, so the file
+// shows in the chat as an artifact card.
+func (a *app) reportArtifact(ctx context.Context, tool, path, content, result, root string) {
+	rc := runFrom(ctx)
+	if rc == nil || rc.onArtifact == nil {
+		return
+	}
+	rc.onArtifact(tool, path, content, result, root)
 }
 
 // runSink receives what a run streams: its text (cumulative), a reset of the
@@ -520,7 +677,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 		return fmt.Errorf("this chat has no transcript folder to keep its memory in")
 	}
 	sessionID := ""
-	root := homeDir()
+	root := defaultWorkspace()
 	trusted := true
 	if c := a.conversationOf(t); c != nil {
 		sessionID = c.sid
@@ -537,6 +694,20 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 		turn:      t.store.MetaCopy().Turn + 1,
 		onStep: func(callID, lead, strong, tail string) {
 			a.post(func() { a.addStep(t, callID, lead, strong, tail) })
+		},
+		onNote: func(callID, note string) {
+			a.post(func() { a.setStepNote(t, callID, note) })
+		},
+		onArtifact: func(tool, path, content, result, root string) {
+			a.post(func() {
+				art := buildArtifact(tool, path, content, result, root)
+				if art == nil {
+					return
+				}
+				a.ids++
+				art.id = a.ids
+				a.addArtifact(t, art)
+			})
 		},
 	}
 	ctx = context.WithValue(ctx, runKey{}, rc)
@@ -558,6 +729,10 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 	return a.runCore(ctx, t.store, t.conv, prompt, t.began, sink, a.askApproval)
 }
 
+// stoppedTurnNote is the harness line a stopped turn leaves at the end of the
+// transcript, so the model knows the turn was interrupted rather than done.
+const stoppedTurnNote = "[harness] the user stopped this turn before it finished. The messages above are what they asked and what had already been done; continue from them if the next message refers to this task."
+
 // runCore runs one prompt through the agent on a chat's transcript: it binds
 // the history, runs the hooks, compacts when enabled, streams through sink,
 // answers approval requests with ask, and ends the turn. The window and the
@@ -574,6 +749,9 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	a.history.Bind(sess, store)
 	runner := hooks.Runner{Config: a.cfg.Hooks}
 	root := a.workspace(ctx).Root
+	// A copy of the workspace before the turn, so /undo also takes back what
+	// a shell command changed.
+	a.takeSnapshot(ctx, root)
 	if store.Empty() {
 		runner.Fire(ctx, hooks.EventSessionStart, root, "YY_SESSION="+store.Dir())
 	}
@@ -619,6 +797,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		// once more.
 		reason, detail := rejectionReason(err)
 		if store.Revert(reason, detail) {
+			applog.Printf("transcript edit rejected (%s): reverted and retrying", reason)
 			retry := store.RetryMessages()
 			full.Reset()
 			if sink.resetText != nil {
@@ -628,11 +807,24 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		}
 	}
 	if err != nil {
-		store.DiscardTurn()
+		if ctx.Err() != nil {
+			// The user stopped the turn: keep what they asked and what had
+			// been done, so the next message still knows about this task.
+			store.StopTurn(prompt, stoppedTurnNote, func(items []*message.Message) []*message.Message {
+				out, _ := session.RepairItemsWith(items, session.RepairNote)
+				return out
+			})
+			applog.Printf("turn stopped (chat %d, model %s): kept the turn's progress", conv, a.cfg.Model)
+		} else {
+			store.DiscardTurn()
+			applog.Printf("turn failed (chat %d, model %s): %v", conv, a.cfg.Model, err)
+		}
 		return err
 	}
 	store.EndTurn(time.Since(began))
 	turnNo := store.MetaCopy().Turn
+	m := store.MetaCopy()
+	applog.Printf("turn %d done in %s (model %s, in %d out %d)", turnNo, time.Since(began).Round(time.Millisecond), a.cfg.Model, m.InputTokens, m.OutputTokens)
 	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo})
 	runner.Fire(ctx, hooks.EventPostTurn, root, "YY_TURN="+strconv.Itoa(turnNo))
 	return nil
@@ -652,39 +844,46 @@ func rejectionReason(err error) (reason, detail string) {
 // the argument in bold.
 func describeCall(name, args string) (lead, strong, tail string) {
 	if server, toolName, ok := mcp.ParseToolName(name); ok {
-		return "Called ", server + " " + toolName, ""
+		return tr("Called ", "调用 "), server + " " + toolName, ""
 	}
 	var in struct {
 		URL          string `json:"url"`
+		Query        string `json:"query"`
+		Host         string `json:"host"`
 		Expression   string `json:"expression"`
 		Command      string `json:"command"`
 		Path         string `json:"path"`
 		SkillName    string `json:"skillName"`
 		ResourceName string `json:"resourceName"`
 		ScriptName   string `json:"scriptName"`
+		Question     string `json:"question"`
+		Selector     string `json:"selector"`
+		Ref          int    `json:"ref"`
+		Script       string `json:"script"`
+		Name         string `json:"name"`
 	}
 	_ = json.Unmarshal([]byte(args), &in)
 	switch name {
 	case "bash":
 		if cmd := oneLineText(in.Command, 90); cmd != "" {
-			return "Ran ", cmd, ""
+			return tr("Ran ", "运行 "), cmd, ""
 		}
-		return "Ran", " a command", ""
+		return tr("Ran", "运行"), tr(" a command", "命令"), ""
 	case "read_file":
 		if in.Path == "" {
-			return "Read", " a file", ""
+			return tr("Read", "读取"), tr(" a file", "文件"), ""
 		}
-		return "Read ", in.Path, ""
+		return tr("Read ", "读取 "), in.Path, ""
 	case "write_file":
 		if in.Path == "" {
-			return "Wrote", " a file", ""
+			return tr("Wrote", "写入"), tr(" a file", "文件"), ""
 		}
-		return "Wrote ", in.Path, ""
+		return tr("Wrote ", "写入 "), in.Path, ""
 	case "edit_file":
 		if in.Path == "" {
-			return "Edited", " a file", ""
+			return tr("Edited", "编辑"), tr(" a file", "文件"), ""
 		}
-		return "Edited ", in.Path, ""
+		return tr("Edited ", "编辑 "), in.Path, ""
 	case "fetch_url":
 		host := in.URL
 		if u, err := url.Parse(in.URL); err == nil {
@@ -697,46 +896,108 @@ func describeCall(name, args string) (lead, strong, tail string) {
 			}
 		}
 		if host == "" {
-			host = "a page"
+			host = tr("a page", "页面")
 		}
-		return "Read ", host, ""
+		return tr("Read ", "读取 "), host, ""
 	case "calculate":
 		if in.Expression == "" {
-			return "Calculated", " an expression", ""
+			return tr("Calculated", "计算"), tr(" an expression", "表达式"), ""
 		}
-		return "Calculated ", in.Expression, ""
+		return tr("Calculated ", "计算 "), in.Expression, ""
+	case "web_search":
+		if q := oneLineText(in.Query, 80); q != "" {
+			return tr("Searched for ", "搜索 "), q, ""
+		}
+		return tr("Searched", "搜索"), tr(" the web", "网络"), ""
+	case "browser_open":
+		host := in.URL
+		if u, err := url.Parse(in.URL); err == nil && u.Host != "" {
+			host = u.Host
+			if p := strings.Trim(u.Path, "/"); p != "" {
+				if i := strings.IndexByte(p, '/'); i > 0 {
+					p = p[:i]
+				}
+				host += "/" + p
+			}
+		}
+		if host == "" {
+			host = tr("a page", "页面")
+		}
+		return tr("Opened ", "打开 "), host, ""
+	case "browser_snapshot":
+		return tr("Read", "读取"), tr(" the browser page", "浏览器页面"), ""
+	case "browser_click":
+		if t := browserTargetText(in.Ref, in.Selector); t != "" {
+			return tr("Clicked ", "点击 "), t, ""
+		}
+		return tr("Clicked", "点击"), tr(" an element", "元素"), ""
+	case "browser_type":
+		if t := browserTargetText(in.Ref, in.Selector); t != "" {
+			return tr("Typed into ", "输入到 "), t, ""
+		}
+		return tr("Typed", "输入"), tr(" into a field", "输入框"), ""
+	case "browser_eval":
+		if s := oneLineText(in.Script, 70); s != "" {
+			return tr("Ran ", "运行 "), s, ""
+		}
+		return tr("Ran", "运行"), tr(" a script", "脚本"), ""
+	case "now":
+		return tr("Checked", "查看"), tr(" the time", "时间"), ""
+	case "ssh":
+		if in.Host != "" {
+			if cmd := oneLineText(in.Command, 70); cmd != "" {
+				return tr("Ran ", "运行 "), cmd, tr(" on ", " @ ") + in.Host
+			}
+			return tr("Connected to ", "连接到 "), in.Host, ""
+		}
+		return tr("Ran", "运行"), tr(" a remote command", "远程命令"), ""
+	case "ask_user":
+		if q := oneLineText(in.Question, 70); q != "" {
+			return tr("Asked the user ", "询问用户 "), q, ""
+		}
+		return tr("Asked", "询问"), tr(" the user", "用户"), ""
+	case "skill_install":
+		if n := oneLineText(in.Name, 60); n != "" {
+			return tr("Installed skill ", "安装技能 "), n, ""
+		}
+		return tr("Installed", "安装"), tr(" a skill", "技能"), ""
+	case "mcp_add":
+		if n := oneLineText(in.Name, 60); n != "" {
+			return tr("Added MCP server ", "添加 MCP 服务器 "), n, ""
+		}
+		return tr("Added", "添加"), tr(" an MCP server", "MCP 服务器"), ""
 	case "load_skill":
 		if in.SkillName == "" {
-			return "Loaded", " a skill", ""
+			return tr("Loaded", "加载"), tr(" a skill", "技能"), ""
 		}
-		return "Loaded ", in.SkillName, ""
+		return tr("Loaded ", "加载 "), in.SkillName, ""
 	case "read_skill_resource":
 		if in.ResourceName == "" {
-			return "Read", " a skill resource", ""
+			return tr("Read", "读取"), tr(" a skill resource", "技能资源"), ""
 		}
-		return "Read ", in.ResourceName, ""
+		return tr("Read ", "读取 "), in.ResourceName, ""
 	case "run_skill_script":
 		if in.ScriptName == "" {
-			return "Ran", " a skill script", ""
+			return tr("Ran", "运行"), tr(" a skill script", "技能脚本"), ""
 		}
-		return "Ran ", in.ScriptName, ""
+		return tr("Ran ", "运行 "), in.ScriptName, ""
 	case "todos_add":
-		return "Added", " a todo", ""
+		return tr("Added", "添加"), tr(" a todo", "待办"), ""
 	case "todos_complete":
-		return "Completed", " a todo", ""
+		return tr("Completed", "完成"), tr(" a todo", "待办"), ""
 	case "todos_remove":
-		return "Removed", " a todo", ""
+		return tr("Removed", "移除"), tr(" a todo", "待办"), ""
 	case "todos_get_remaining":
-		return "Read", " the remaining todos", ""
+		return tr("Read", "读取"), tr(" the remaining todos", "未完成待办"), ""
 	case "todos_get_all":
-		return "Read", " the todos", ""
+		return tr("Read", "读取"), tr(" the todos", "待办列表"), ""
 	case "mode_get":
-		return "Read", " the agent mode", ""
+		return tr("Read", "读取"), tr(" the agent mode", "Agent 模式"), ""
 	case "mode_set":
-		return "Changed", " the agent mode", ""
+		return tr("Changed", "切换"), tr(" the agent mode", "Agent 模式"), ""
 	case "file_memory_read", "file_memory_write", "file_memory_delete",
 		"file_memory_ls", "file_memory_grep", "file_memory_replace", "file_memory_replace_lines":
-		return "Used", " file memory", ""
+		return tr("Used", "使用"), tr(" file memory", "文件记忆"), ""
 	}
 	return "Called ", name, ""
 }
@@ -748,4 +1009,16 @@ func oneLineText(s string, max int) string {
 		return string(r[:max]) + "…"
 	}
 	return s
+}
+
+// browserTargetText names the element a browser_click or browser_type call
+// acts on: its CSS selector, or its snapshot ref as #N.
+func browserTargetText(ref int, selector string) string {
+	if s := oneLineText(selector, 60); s != "" {
+		return s
+	}
+	if ref > 0 {
+		return fmt.Sprintf("#%d", ref)
+	}
+	return ""
 }

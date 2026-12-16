@@ -106,8 +106,8 @@ func TestToolsCommandAndUnsafeMutualExclusion(t *testing.T) {
 	}
 	sendPrompt(t, tt, "again")
 	waitTurnDone(t, tt, a, 8)
-	if n := len(toolNamesOf(fm.bodyAt(1))); n != 6 {
-		t.Fatalf("tools after /tools off = %d, want 6", n)
+	if n := len(toolNamesOf(fm.bodyAt(1))); n != 18 {
+		t.Fatalf("tools after /tools off = %d, want 18", n)
 	}
 
 	// /tools and /unsafe are mutually exclusive: turning unsafe on turns
@@ -216,14 +216,22 @@ func TestSettingsExtendedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Provider", "Approval mode", "Sandbox", "MCP servers", "Skills", "Trusted folders", "work"} {
+	if err := tt.Click("Model"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Provider", "MCP servers", "Skills"} {
 		if !tt.HasText(want) {
-			t.Fatalf("the settings dialog lacks %q: %q", want, tt.Texts())
+			t.Fatalf("the model page lacks %q: %q", want, tt.Texts())
 		}
 	}
-	for _, banned := range []string{"System", "Light", "Dark"} {
-		if tt.HasText(banned) {
-			t.Fatalf("the settings dialog shows %q: %q", banned, tt.Texts())
+	if err := tt.Click("Security"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Approval mode", "Sandbox", "Trusted folders", "work"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the security page lacks %q: %q", want, tt.Texts())
 		}
 	}
 
@@ -317,6 +325,23 @@ func TestApprovalDialogShowsModeAndRemembersTool(t *testing.T) {
 	}
 	if !a.toolRemembered("bash") {
 		t.Fatal("bash was not remembered for the session")
+	}
+	// The first call was answered with Remember checked, and the second ran
+	// on its own: the log tells the two apart.
+	remembered, auto := false, false
+	for _, rec := range a.approvals.Peek() {
+		if rec.Tool != "bash" || rec.Decision != approvalDecisionAllowed {
+			t.Fatalf("approval log = %+v, want allowed bash records", a.approvals.Peek())
+		}
+		if rec.Remembered && !rec.Auto {
+			remembered = true
+		}
+		if rec.Auto && !rec.Remembered {
+			auto = true
+		}
+	}
+	if !remembered || !auto {
+		t.Fatalf("approval log = %+v, want one remembered and one automatic record", a.approvals.Peek())
 	}
 }
 

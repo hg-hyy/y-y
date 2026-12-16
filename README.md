@@ -7,8 +7,8 @@
 模型走任意 OpenAI 兼容接口。也可以不开窗口，用 `yy -p` 在命令行里问一次。
 
 界面是深色单窗口、居中的对话流、底部圆角输入区；左边是可折叠、可拖宽的会话栏，
-右边是可折叠的工具面板（网页 / 文件 / Markdown 编辑器），中间分隔线可拖动。
-侧栏底部单独一块固定区域放主题按钮和设置齿轮，不会被会话列表顶走。
+右边是可折叠的工具面板（网页 / 文件 / 编辑器 / 终端），中间分隔线可拖动。
+侧栏底部单独一块固定区域放 yy 图标，点一下打开设置面板，不会被会话列表顶走。
 
 ![深色，一次完成的运行](screenshots/yy-dark-answer.png)
 
@@ -16,25 +16,67 @@
 
 - **对话**：流式 Markdown（标题、表格、代码块、引用、任务列表），步骤与耗时显示在回答上方；
   运行中显示当前命令与耗时；每轮 meter 显示上下文占比、token、成本与耗时；可停止、可中途补充指令。
-- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate`，以及可关闭的 `fetch_url`。
+  运行中发的消息进入输入框上方的排队列表（`Queued · sent with the next model call`），等 agent 下一次模型调用时带走；
+  每条可点 × 撤回（同时从会话注入队列移除），运行结束时仍未送出的会丢弃并弹出提示。
+  agent 通过 `write_file` / `edit_file` 生成或修改的文件以产物卡片显示在回答下方（名称、创建/修改标记、大小与前几行预览）：
+  网页（`.html` / `.htm`）直接在右侧面板的浏览器打开，其他文件在右侧编辑器打开（Markdown 默认预览）。
+  没有项目的聊天以 `%USERPROFILE%\.yy\workspace` 为默认工作区，产物落在那里（与 yy 自身的数据目录分开）；项目下的聊天产物落在项目路径。
+- **上下文看板与自动压缩**：输入框底部有一条上下文用量小条（迷你进度条 + `Context 51.0K / 128K · 40%`），
+  点击弹出看板：大号已用百分比与 `used X / Y`、按分项着色的分段条与图例（System prompt、Tools、Messages、
+  Connectors & MCP、Skills，各带 token 数与占比）、脚注（窗口大小与模型，未知模型显示 `default` 并提示回退）、
+  以及自动压缩开关与阈值滑杆（50%–95%，步长 5，默认 87%）。面板里的开关/滑杆即时生效并写入 `config.json`，
+  当前会话的对话不丢（设置面板的模型页不再放这组控件）。开启后每轮开始前检查：
+  上下文超过窗口的设定百分比（或 `reserve_tokens` 换算出的水位）就先摘要较早历史，保留最近若干 token 的对话。
+- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate` / `rg` / `now` / `ssh` / `ask_user` / `skill_install` / `mcp_add`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
+  `browser_open` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_eval`（`tools.web`，默认开）。
   文件工具限制在工作区文件夹内（`workspace_write` 默认），`bash` 由本机 shell 执行。
+  `rg` 调用本机 ripgrep（`rg` 需在 `PATH` 里）按正则搜索工作区文本：`pattern` 必填，可选 `path`（相对工作区的文件或目录）、
+  `glob`、`ignore_case` 与 `max_results`（默认 50，上限 200，30 秒超时）；只读、无副作用，不弹审批，未装 ripgrep 时返回明确提示。
+  `web_search` 走 DuckDuckGo 的 HTML 结果页（无需 API key，可用 `YY_SEARCH_ENDPOINT` 指向镜像或代理），返回标题、链接与摘要；
+  `fetch_url` 用来读整页内容；`now` 返回本机当前日期、时间、星期与 UTC 偏移（无副作用，不需审批）。
+  `ssh` 在远端主机执行一条命令：用 `~/.ssh` 里的私钥或 ssh-agent（`SSH_AUTH_SOCK`），支持 `user@host`、`host:port`
+  与 `~/.ssh/config` 别名（HostName/User/Port/IdentityFile），主机密钥按 `~/.ssh/known_hosts` 校验；
+  不支持密码交互与 TTY 程序，每次调用是一条独立命令（无持久会话）。
+  `web_search`、`ssh` 与 `fetch_url` 一样需要审批（`network`/`always` 下询问），`ssh` 的远端命令同样受红线表与危险命令规则约束。
+  `ask_user` 让 agent 向人提问：弹窗显示问题，`options` 变成按钮，同时总有一个可输入自定义回答的输入框；
+  选按钮、回车发送或点 `Skip` / 按 Esc 跳过，回答会作为工具结果回给模型（无副作用，不需审批；headless 下直接告诉模型无人可答；
+  同时只开一个问题，超时 10 分钟）。
+  浏览器工具直接驱动右侧面板的 WebView2（同一页面、同一个标签，不另开浏览器）：`browser_open` 打开网址或本地 HTML 并等加载完成，
+  `browser_snapshot` 返回标题、地址、可见文本和带编号的可交互元素（`[1] a "…" -> url`），`browser_click` / `browser_type`
+  按编号 `ref` 或 CSS 选择器点击、输入（可选回车提交），`browser_eval` 在页面里执行 JS 并返回结果；
+  五个工具都需要审批（`network`/`always` 下询问），`browser_eval` 在 `auto` 下也会询问（可执行任意页面脚本，带着你在这站点的登录态）；
+  headless 模式没有窗口，调用会返回明确提示；`tools.web=false` 时与 `fetch_url`/`web_search` 一起关闭。
+  `skill_install` 把粘贴的 SKILL.md 文本写进 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`（要求 `---` front matter 里有 name 与 description，
+  `force` 覆盖同名；下次会话进入技能索引，当前会话 `/skills` 与 `/NAME` 立即可用）；`mcp_add` 把 stdio server（`command`/`args`/`env`）
+  或 HTTP server（`url`/`headers`）写进 `config.json` 的 `mcp_servers`（stdio 命令同样过红线检查；重启 yy 后生效）。
+  两者写的是 yy 自己的配置目录，不受文件沙箱限制，但都需要审批（`auto`/`network`/`always` 都会询问），所以可以直接把
+  SKILL.md 或 MCP 配置粘贴进输入框让 agent 安装，弹窗确认后再写入。
 - **审批与红线**：四种模式 `auto` / `network` / `always` / `unsafe`；审批弹窗显示工具、参数摘要、当前模式，
   可勾选「本会话记住此工具」；红线表（≥50 条）在所有模式下硬拒，工具不会执行。
 - **unsafe 模式**：会话级开关（不落盘），只挂 4 个基础工具，不弹审批、关闭文件沙箱、提示词缩成 4 行；
   窗口标题与界面显示 `UNSAFE` 标记；红线仍然硬拒。
 - **信任目录**：首次在项目文件夹发消息时询问是否信任；未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`。
-- **会话**：落盘到 `%APPDATA%\yy\sessions\<id>\`，重启后恢复列表与对话；支持新建、继续、分叉、重命名、
+- **会话**：落盘到 `%USERPROFILE%\.yy\sessions\<id>\`，重启后恢复列表与对话；支持新建、继续、分叉、重命名、
   置顶、删除（进回收站）、撤销文件改动、`/export` 导出 Markdown。
 - **Skills 与自定义命令**：用户级与项目级 `SKILL.md`、`.yy/commands/*.md`（`$ARGUMENTS`），
   `/skills` 列表、`/NAME` 调用；可选的 skills provider 提供 `load_skill` 等原生工具。
+  `yy skill list / add <目录|git地址> [--name <名>] [--force] / remove <名>` 把 skill 安装到 `%USERPROFILE%\.yy\skills\<名>\`
+  （`add` 支持本地文件夹与 git 仓库：根目录、一级子目录或 `skills/` 下找到的 `SKILL.md` 都会安装，复制时跳过 `.git`）。
+  也可以直接把 SKILL.md 内容粘贴给 agent，由 `skill_install` 工具安装（需审批）。
 - **MCP**：`yy mcp` CLI 管理 stdio / streamable HTTP server 与 `tools` / `call`；默认只在首条消息里列 server 名，
-  可选把工具挂成 `mcp__<server>__<tool>` 并走审批。
-- **桌面界面**：可折叠/可拖宽的会话栏（最近、项目、聊天三组），右侧 Web page / Files / Markdown 面板，
-  设置面板（Provider、Base URL、Key、Model、审批模式、沙箱、MCP、Skills、信任目录），托盘与单实例。
+  可选把工具挂成 `mcp__<server>__<tool>` 并走审批。也可以把 server 配置粘贴给 agent，由 `mcp_add` 工具写入 `config.json`（需审批，重启后生效）。
+- **桌面界面**：可折叠/可拖宽的会话栏（项目、聊天两组），右侧 Web page / Files / Editor / Terminal 面板，
+  设置面板（两栏：左侧「主题 / 语言 / 快捷键 / 模型 / 安全 / 用量」，当前页有背景高亮，右侧对应配置；语言页选 中文 / English；模型页 Provider、Base URL、Key、Model、MCP、Skills；安全页审批模式、沙箱、信任目录与审批记录），托盘与单实例。
+- **终端**：右侧面板的 Terminal 标签，基于 mygo 的终端插件（libghostty-vt）在 ConPTY 里跑本机 shell，可开多个标签；
+  新终端的工作目录跟随当前会话（项目聊天用项目路径，无项目聊天用 `%USERPROFILE%\.yy\workspace`）；
+  关标签、切换/删除聊天、退出时结束对应 shell。终端是给你手动用的，不经过 Agent 审批，也不在文件沙箱里。
+  字体自动选用系统已装的 Nerd Font（优先 `… Nerd Font Mono`，没有则用普通 `Nerd Font`，跳过 Propo），
+  oh-my-posh / Starship 等带图标的提示符不会再显示成方框；没装 Nerd Font 时用 `Cascadia Mono, Consolas, Courier New`。
+  可用环境变量 `YY_TERMINAL_FONT="JetBrains Mono, monospace"` 指定字体族列表。
 - **Headless**：`yy -p "..."`、`yy -p -`（stdin）、`--json`（NDJSON 每行一个事件）、`yy -c -p "..."` 续最近会话。
 
 安全边界（shell 无沙箱、审批不是隔离边界、密钥与 transcript 权限）见 [`docs/security.md`](docs/security.md)；
-剩余工作与交接信息见 [`docs/handover.md`](docs/handover.md)。
+剩余工作与交接信息见 [`docs/handover.md`](docs/handover.md)；后续开发路线见 [`docs/roadmap.md`](docs/roadmap.md)。
 
 ## 构建与运行
 
@@ -61,7 +103,35 @@ go build -trimpath -ldflags "-s -w -H=windowsgui" -o yy.exe ./cmd/yy
 `-H=windowsgui` 决定这个 exe 是 GUI 子系统，双击不会弹出 cmd 窗口。
 GUI 构建下 stdout 默认不可见；headless 模式会在需要时附着父控制台，`yy -p ... > out.txt` 或管道重定向仍然可用。
 
-一键发布（默认先跑全量测试 → 构建 → 打包到 `dist/`）：
+### 终端库与单 exe
+
+终端插件运行时加载 `ghostty-vt.dll`（libghostty-vt）。这个 DLL 用 `//go:embed` 嵌进了 `yy.exe`
+（`internal/app/native/windows_amd64/ghostty-vt.dll`，SHA-256 `53e8e2dd…da41`，与插件
+`mygo-plugin.json` 的 `windows-amd64` 条目一致），启动时释放到
+`%LOCALAPPDATA%\yy\natives\<sha256>\ghostty-vt.dll` 并设置 `MYGO_GHOSTTY_VT` 指过去，
+所以**分发时只需要 `yy.exe` 一个文件**：`go build` 出的根目录 `yy.exe` 和 `mygo build` 出的
+`dist\windows-amd64\yy.exe` 单独拷走都能开终端。更新 DLL 时替换
+`internal/app/native/windows_amd64/ghostty-vt.dll` 并同步 `ghosttyVTSum`（`TestEmbeddedGhosttyVT` 会校验）。
+缓存写不进去时，插件自己的查找顺序仍会找 `yy.exe` 同目录的 `ghostty-vt.dll`。
+
+### mygo build 发布
+
+仓库根目录有 `mygo.json`（`name`/`slug`/`identifier`/`version`/`main: "./cmd/yy"`/`out: "dist"`/`icon`），
+`go.mod` 用 `tool github.com/egoist/mygo/cmd/mygo` 固定了 mygo CLI，构建走 `go tool mygo build`
+（不依赖 PATH 里的 `mygo`）：
+
+```bash
+go tool mygo build -skip-installer                 # 输出 dist\windows-amd64\yy.exe
+go tool mygo build -skip-installer -version v0.1.0 # 指定版本（写进 exe 资源与安装包名）
+```
+
+`mygo build` 本身会在输出目录同时放 `yy.exe` 和插件清单要求的 `ghostty-vt.dll`（并支持 NSIS 安装包/zip），
+并不是严格单文件；因为 yy 已经把 DLL 嵌进 exe，发布脚本只取 `yy.exe` 打包。首次 `mygo build`
+若本机缓存里没有该 DLL，会联网下载到 `%LOCALAPPDATA%\mygo\natives\<sha256>\ghostty-vt.dll` 并校验 SHA-256。
+`mygo build` 自动加 `-H=windowsgui`，并复用 `cmd/yy/rsrc_windows_amd64.syso`（图标资源）；
+yy 自己的版本号通过 `MYGO_LDFLAGS="-X yy/internal/app.Version=<version>"` 注入。
+
+一键发布（默认先跑全量测试 → `go tool mygo build` → 打包到 `dist/`）：
 
 ```bash
 release.cmd                   # 版本取 git describe（无 tag 时为提交号，如 5b8ffbe）
@@ -74,20 +144,22 @@ release.cmd v0.1.0 -notest    # 跳过测试，只构建与打包
 ```
 dist/
   yy-<version>-windows-amd64/
-    yy.exe
+    yy.exe                       # 单文件即可运行（终端库已内嵌）
     README.md
     docs/security.md, docs/port-design.md, docs/handover.md
   yy-<version>-windows-amd64.zip
+  mygo-build/windows-amd64/      # mygo build 原始输出（含 ghostty-vt.dll，不打包）
 ```
 
-版本号通过 `-ldflags "-X yy/internal/app.Version=<version>"` 注入，`yy --version` 与 `/doctor` 的 `Version:` 行可查看。
+版本号通过 `-ldflags "-X yy/internal/app.Version=<version>"`（`mygo build` 下为 `MYGO_LDFLAGS`）注入，
+`yy --version` 与 `/doctor` 的 `Version:` 行可查看。
 
 窗口用 `TitleBarHidden`（系统按钮仍在右上角），顶栏那一条标记了 `ui.Element.DragWindow()`：
 按住空白处可以拖动窗口，双击按系统标题栏的习惯最大化/还原。
 
 ## 首次使用
 
-先点侧栏底部的齿轮打开设置，填入下面几项，才能向模型提问；没有 API Key 时，发送会在会话里给出提示，不会模拟回复：
+先点侧栏底部的 yy 图标打开设置面板，在「模型」页填入下面几项，才能向模型提问；没有 API Key 时，发送会在会话里给出提示，不会模拟回复：
 
 | 字段 | 说明 |
 |---|---|
@@ -97,28 +169,33 @@ dist/
 | Model | 模型名，例如 `gpt-4.1-mini`、`deepseek-chat` |
 | Approval mode | `auto` / `network` / `always`（`unsafe` 只能通过 `/unsafe` 临时开启，不落盘） |
 | Sandbox | `workspace_write`（默认）/ `off` / `danger_full_access` |
+| Auto-compact | 自动压缩开关与阈值（50–95%，默认 87%）；在输入框底部的上下文看板里调整，设置面板不再重复放 |
 | MCP servers | 已配置的 server 列表与 `Mount MCP tools` 开关 |
 | Skills | `Use the skills provider` 开关 |
 | Trusted folders | 已添加项目的信任状态 |
 
-主题不在这里：侧栏左下角的 yy 图标点一下就在深色/浅色之间切换。
+设置面板分两栏：左侧是页面导航（`Theme` 主题、`Language` 语言、`Shortcuts` 快捷键、`Model` 模型、`Security` 安全、`Usage` token 消耗），当前页的导航按钮有背景高亮，右侧是当前页的配置或明细，改动在 `Save` 时生效。
+主题页可选 `System` / `Light` / `Dark`（`System` 跟随 Windows 外观）；语言页可选 `中文` / `English`（保存为 `config.json` 的 `language`，默认 `en`；保存后界面立即切换语言，侧栏、输入框、设置面板、右侧面板、审批/提问弹窗与托盘菜单全部跟着翻译）；快捷键页可改发送键（`Enter` 或 `Ctrl+Enter`）与语音快捷键（`Ctrl+Shift+Space` / `Ctrl+Alt+V` / `F9`，目前触发时提示语音输入尚未实现）；安全页除审批模式、沙箱与信任目录外，还列出审批记录（`%USERPROFILE%\.yy\approvals.json`）；`Usage` 页是 token 消耗明细：顶部汇总所有会话的输入/输出/缓存/推理 token 与成本，下方按用量从大到小列出每个聊天（标题、总 token、`in / out / cached`、成本、模型、轮数与最后更新时间；没有价格的模型显示 `cost unknown`），数据来自各会话的 `meta.json`，打开面板或切到该页时重新读取。
 
 首次运行的环境变量也可以给初值：`OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`。
 
-设置保存在 `%APPDATA%\yy\config.json`（目录 0700、文件 0600，Key 以明文存放，仅本机使用）。
-配置里的 `approval` 若写成 `unsafe` 会按 `auto` 读取；`sandbox` 默认 `workspace_write`。
+设置保存在 `%USERPROFILE%\.yy\config.json`（目录 0700、文件 0600）；API key 单独保存在同目录的 `auth.json`
+（0600，明文，仅本机使用），`config.json` 里不再写 key。旧版本 `config.json` 里的 `apiKey` 会在首次读取时
+自动迁移到 `auth.json` 并从 `config.json` 去掉。配置里的 `approval` 若写成 `unsafe` 会按 `auto` 读取；
+`sandbox` 默认 `workspace_write`。
 
 ## 配置
 
-`%APPDATA%\yy\config.json` 的主要字段：
+`%USERPROFILE%\.yy\config.json` 的主要字段：
 
 ```json
 {
   "provider": "openai",
   "baseURL": "https://api.openai.com/v1",
-  "apiKey": "sk-...",
   "model": "gpt-4.1-mini",
   "theme": "system",
+  "language": "en",
+  "shortcuts": {"send": "enter", "voice": "ctrl+shift+space"},
   "approval": "auto",
   "sandbox": "workspace_write",
   "projects": [{"name": "demo", "path": "D:\\demo", "trusted": true}],
@@ -138,8 +215,9 @@ dist/
   },
   "compaction": {
     "enabled": false,
+    "percent": 87,
     "window": 0,
-    "reserve_tokens": 16384,
+    "reserve_tokens": 0,
     "keep_recent_tokens": 20000
   },
   "extensions": {
@@ -153,12 +231,25 @@ dist/
 }
 ```
 
-- 默认零配置可用：`workspace_write`、`auto`、压缩关、todo/plan/memory 等扩展全关、MCP/skills 为空。
-- 模型价格与上下文窗口内置在 `internal/models`，可在 `%APPDATA%\yy\models.json` 覆盖：
+- 默认零配置可用：`workspace_write`、`auto`、压缩关（开启后默认在窗口的 87% 处自动摘要）、todo/plan/memory 等扩展全关、MCP/skills 为空。
+- `language`：界面语言，`en`（默认）或 `zh`（也认 `zh-CN` / `zh-hans` / `中文`）；非法值按 `en` 处理，可在设置面板的「语言」页改。界面文案经 `internal/app/i18n.go` 的 `tr(en, zh)` 翻译，切换时用 `ui.DynamicOn` 整体重建视图；会话默认标题、审批记录模式与发给模型的文本仍按英文存储，只在显示层翻译。
+- `shortcuts`：`send` 是发送键（`enter` 默认，或 `ctrl+enter`；选 `ctrl+enter` 时 Enter 换行）；`voice` 是语音快捷键（`ctrl+shift+space` 默认，或 `ctrl+alt+v` / `f9`）。非法值按默认处理，可在设置面板的「快捷键」页改。
+- `compaction`：`enabled` 开关（默认 `false`，在输入框底部的上下文看板里改）；`percent` 是自动压缩的触发水位
+  （窗口的百分比，有效范围 50–95，越界或未写按 87）；`reserve_tokens` 大于 0 时直接按它算水位（优先于 `percent`，
+  等效水位为 `window - reserve_tokens`）；`window` 大于 0 时覆盖模型窗口，`keep_recent_tokens` 是摘要后保留的最近对话量。
+  `/compact` 随时可以手动压缩，不受 `enabled` 影响。
+- API key 不写进 `config.json`，而是在 `%USERPROFILE%\.yy\auth.json`：`{"apiKey": "sk-..."}`（0600，明文）；
+  在设置面板或首次运行的 `OPENAI_API_KEY` 里填写的 key 都存到这里。`auth.json` 损坏时按未设置 key 处理。
+- 模型价格与上下文窗口内置在 `internal/models`，可在 `%USERPROFILE%\.yy\models.json` 覆盖：
   `{"my-model": {"input": 0.5, "cached": 0.1, "output": 1.5, "context_window": 128000}}`（美元/百万 token）。
-- 用户级 `AGENTS.md`、`skills/`、`commands/` 放在 `%APPDATA%\yy\` 下；项目级内容只在信任目录读取。
+- 用户级 `AGENTS.md`、`skills/`、`commands/` 都放在 `%USERPROFILE%\.yy\` 下；项目级只读项目自己的 `AGENTS.md`（仅信任目录）。项目里没有 `AGENTS.md` 时可用 `/init` 从用户级拷贝一份。
+- 内置提示词在 `internal/prompt/yy.md`，构建时嵌入二进制；改它需要重新构建，运行时自定义请用用户级 `AGENTS.md`。
 - 仓库内的文件不能新增 MCP server、不能改 hooks 或审批/沙箱设置。
-- 数据目录：`sessions/`（transcript、meta、journal）、`file-history/`（文件改动留底）、`exports/`（`/export` 输出）。
+- 数据目录统一在 `%USERPROFILE%\.yy\` 下：`sessions/`（transcript、meta、journal）、`file-history/`（文件改动留底）、
+  `snapshots/`（每轮开始前的工作区目录快照，供 `/undo` 使用）、`exports/`（`/export` 输出）、`memory/`（file memory 扩展）、
+  `logs/yy.log`（运行日志，超过 1 MB 轮转为 `yy.log.1`）。
+  另有 `approvals.json`（审批记录，最新在前，最多保留 100 条，0600 明文，可在设置面板「安全」页查看与清空）。
+  旧位置 `%APPDATA%\yy\` 下的这些数据会在首次使用时自动迁移过来。
 
 ## 命令
 
@@ -172,19 +263,20 @@ dist/
 | `/resume [name\|id]` | 继续指定会话 |
 | `/fork` | 分叉当前会话 |
 | `/rename <name>` | 重命名当前会话 |
-| `/undo`、`/rewind-files` | 撤销上一轮文件工具改动（从留底还原） |
+| `/undo`、`/rewind-files` | 撤销上一轮的文件改动：优先还原每轮开始前的目录快照（覆盖 `bash`/shell 的改动，删除该轮新建的文件），没有快照时退回 `write_file`/`edit_file` 的文件留底 |
 | `/skills` | 列出当前文件夹可用的技能 |
+| `/init` | 为当前项目创建 `AGENTS.md`：从用户级 `%USERPROFILE%\.yy\AGENTS.md` 拷贝，已有则不改 |
 | `/mcp` | 列出配置的 MCP server 与挂载开关 |
 | `/model [name]` | 查看或切换模型（切换后上下文重开） |
 | `/context` | 查看上下文占比、token、成本、轮次与耗时 |
-| `/diff` | 列出本会话记录的文件改动 |
+| `/diff` | 列出本会话记录的文件改动与每轮目录快照（含是否已撤销） |
 | `/export` | 导出当前会话为 Markdown |
-| `/compact` | 手动压缩较早历史（需开启或超窗口） |
+| `/compact` | 手动把较早历史摘要压缩（随时可用，不必开启自动压缩） |
 | `/unsafe [on\|off]` | 会话级 unsafe 开关（不落盘，与 `/tools` 互斥） |
 | `/tools [on\|off]` | 会话级只挂 4 个基础工具（与 `/unsafe` 互斥） |
-| `/doctor` | 显示配置路径、shell、模型、审批、沙箱、扩展、目录等诊断信息 |
+| `/doctor` | 显示配置路径、shell、模型、审批、沙箱、压缩（`Compaction: on (auto at N% of the window)` / `off`）、扩展、目录等诊断信息 |
 | `/help` | 列出内置命令 |
-| `/stop` | 停止当前运行 |
+| `/stop` | 停止当前运行（已提出的问题与已完成的步骤保留在会话记忆里，下一轮可接着追问） |
 | `/exit` | 退出 yy |
 
 ## Headless
@@ -202,7 +294,7 @@ yy -p "列出文件" --json                  # NDJSON：每行一个 JSON 事件
 退出码：`0` 成功；`1` 运行失败（无 API key、模型请求失败等）；`2` 用法错误或空 prompt。
 headless 没有信任弹窗，未信任的项目目录按未信任处理。
 
-MCP 管理同样是命令行子命令，在窗口与单实例锁创建之前分发：
+MCP 与 Skill 管理同样是命令行子命令，在窗口与单实例锁创建之前分发：
 
 ```bash
 yy mcp list
@@ -211,20 +303,35 @@ yy mcp add remote --url https://example.com/mcp --header "Authorization: Bearer 
 yy mcp tools demo
 yy mcp call demo read_file '{"path":"a.txt"}'
 yy mcp remove demo
+
+yy skill list
+yy skill add D:\my-skills\release-notes
+yy skill add https://github.com/example/skills.git --name release-notes
+yy skill add D:\skills --force          # 覆盖已安装的同名 skill
+yy skill remove release-notes
 ```
+
+Windows 上 `npx` 是 `.cmd` 包装脚本，`yy mcp add` 直接用 `exec.Command` 启动 stdio server 时若报找不到可执行文件，
+把命令写成 `yy mcp add demo -- cmd /c npx -y @modelcontextprotocol/server-filesystem D:\demo`。
+新装的 skill 会立刻出现在 `/skills` 与 `/NAME` 里；`<context>` 的 `<skills>` 列表只在会话首条消息注入，旧会话里看不到新 skill 时新开一个会话即可。
+右侧面板 WebView2 若想用外部 Playwright/CDP 工具驱动，可用环境变量
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` 启动 yy，再把 MCP 指向该端口
+（`yy mcp add playwright -- cmd /c npx -y @playwright/mcp@latest --cdp-endpoint http://127.0.0.1:9222` 并开 `mcp.mount_tools`）；
+注意这会在本机暴露一个可控制该页面的调试端口，只在本机使用，日常优先用上面的原生浏览器工具。
 
 ## 界面
 
 ### 侧栏与项目
 
-- 侧栏从上到下是三个分组：`RECENT`（最近 5 条会话，跨所有项目）、`PROJECTS`、`CHATS`（不属于任何项目的会话）。
-  三个分组各占同样高的空间、各有自己的滚动条；点各自的标题行（左边的箭头会跟着变向）就能折叠/展开整个分组。
+- 侧栏从上到下是两个分组：`PROJECTS`（项目，会话缩进挂在项目下）与 `CHATS`（不属于任何项目的会话）。
+  两组各占同样高的空间、各有自己的滚动条；点各自的标题行（左边的箭头会跟着变向）就能折叠/展开整个分组。
+  组内会话都按「置顶优先 → 最近活跃」排序；打开某个项目下的会话时自动展开它所在的项目。
 - 项目行只显示名字，完整路径在悬浮提示里。`PROJECTS` 右边的 `+` 选一个文件夹就是新项目；每行 `⋯` 有
   `New chat`、`Show the folder`、`Rename…`、`Remove`。
 - 会话行显示标题、时间与 meter（`ctx N% · N tok · $cost · Ns`）；悬停时时间位置变成 `⋯`
   （`Rename…` / `Pin to top` / `Delete`）；置顶会话排在组内最前。
 - 侧栏与聊天区之间的分隔线可拖动调宽（默认 252，最小 200，最大 420），双击回到 252；收起时侧栏连分隔线一起消失。
-- 每个会话在 agent 里有自己的 session；重启后从 `%APPDATA%\yy\sessions\<id>\` 恢复列表与对话。
+- 每个会话在 agent 里有自己的 session；重启后从 `%USERPROFILE%\.yy\sessions\<id>\` 恢复列表与对话。
 - 两处踩过的坑：`⋯` 用 `PopoverMenuButton`（左键展开，mygo 的 `PopoverMenu` 是右键菜单）；
   24px 的小按钮上不要加 `Tooltip`，提示浮层会盖住按钮本身导致点击落空。
 
@@ -232,24 +339,29 @@ yy mcp remove demo
 
 | 标签 | 内容 |
 |---|---|
-| Web page | 地址栏 + 后退/前进/刷新，页面由系统 WebView2 渲染；没输地址时是起始页；键入网址回车打开，键入几个词则用 DuckDuckGo 搜索 |
-| Files | 文件浏览器：从主目录开始，`↑` 上一级、右侧按钮换文件夹；文本文件点开送进 Markdown 编辑器 |
-| Markdown | 编辑器 / 预览两态，`Open a file` 选文件、`Save` 存回原路径；未保存时文件名旁有小圆点 |
+| Web page | 地址栏 + 后退/前进/刷新，页面由系统 WebView2 渲染；没输地址时是起始页；键入网址回车打开，键入几个词则用 DuckDuckGo 搜索；产物里的网页按 `file://` 直接在这里打开。Agent 的 `browser_*` 工具也操作这个页面（`browser_open` 会切到本标签并更新地址栏） |
+| Files | 文件浏览器：从主目录开始，`↑` 上一级、右侧按钮换文件夹；文本文件点开送进编辑器 |
+| Editor | 基于 mygo `ui/editor` 的代码编辑器（语法高亮、行号、查找替换）/ 预览两态；标题栏右上角一个图标按钮在编辑/预览间切换（编辑时显示眼睛 `Preview`，预览时显示铅笔 `Edit`），旁边是 `Open a file` 与 `Save`；未保存时文件名旁有小圆点 |
+| Terminal | 基于 mygo 终端插件的本机 shell（ConPTY），可开多个标签：`New terminal` 新建、点标签切换、标签上的 `×` 关闭（`Close terminal`）；标签名跟随 shell 标题，退出后提示 `exited (N)` 并保留输出。新终端的工作目录跟随当前会话（项目聊天用项目路径，无项目聊天用 `%USERPROFILE%\.yy\workspace`）；切换或删除聊天、退出 yy 时结束相关 shell。切到别的标签或收起面板只是隐藏，shell 继续运行。字体自动使用已安装的 Nerd Font（`YY_TERMINAL_FONT` 可覆盖） |
 
 - 开合按钮在最小化键左边（面板开着时在面板标题栏里），快捷键 `Ctrl/Cmd+J`；拖中间分隔线调宽
-  （默认 400，最小 280，最大 720），双击回到 400。
+  （默认 400，最小 320，最大 720），双击回到 400。终端是用户手动操作的界面，**不经过 Agent 审批，也不在文件沙箱内**（见 `docs/security.md`）。
 - `ui.WebView` 放在 `ui.Show(cond, page, startPage)` 里而不是 `ui.Dynamic`（后者按内容量高，web view 会拿到 0 高度）。
 
 ### 对话与对话框
 
-- `Enter` 发送，`Shift+Enter` 换行；运行中点发送键变成的方钮停止。回答流式渲染并自动跟到底部，
-  往上滚不会抢滚轮。
+- 发送键可在设置面板「快捷键」页选 `Enter`（默认，`Shift+Enter` 换行）或 `Ctrl+Enter`（Enter 换行）；
+  输入框底部左侧固定显示「内容由AI生成，请仔细核实」，右侧是上下文用量小条。运行中发送按钮变成 32px 圆形停止按钮：`fgAccent` 高亮背景 + 18px 停止图标（发送态为 `fgText` 背景 + 16px 箭头），悬停略降透明度。
+  回答流式渲染并自动跟到底部，往上滚不会抢滚轮。
 - 自己的消息靠右，可原地编辑重发（Enter/Send 重发，Esc/Cancel 放弃）；右侧边缘是会话导航条。
 - 审批弹窗显示工具名、参数摘要、`Mode: ...` 与 `Remember this tool for this session` 复选框，Deny / Allow；
-  取消或超时按拒绝处理，理由回给模型。
+  取消或超时按拒绝处理，理由回给模型。每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，以及模式自动放行的调用）
+  都记入审批记录，可在设置面板「安全」页查看（时间、工具、摘要、决定与模式，标注 `auto` / `remembered`）或清空。
 - 信任弹窗首次在项目文件夹发送时出现，选择写入配置。
 - 关闭窗口留在托盘（Open yy / New chat / Quit yy）；单实例；`Quit yy` 真正退出并撤掉托盘图标；窗口不置顶。
-- 设置面板可滚动，包含 Provider、Base URL、API key、Model、Approval mode、Sandbox、MCP servers、Skills、Trusted folders。
+- 设置面板两栏：左侧导航 `Theme` / `Language` / `Shortcuts` / `Model` / `Security` / `Usage`（选中项有背景高亮），右侧为当前页（可滚动）：主题页是 `System` / `Light` / `Dark` 分段选择；语言页是 `中文` / `English` 分段选择；快捷键页是发送键与语音快捷键；模型页含 Provider、Base URL、API key、Model、MCP servers、Skills（自动压缩只放在上下文看板，模型页不再重复）；安全页含 Approval mode、Sandbox、Trusted folders 与审批记录列表（`Clear log` 清空）；`Usage` 页是 token 消耗明细（顶部汇总 + 按用量降序的聊天列表，读各会话 `meta.json`）。`Cancel` 不保留改动。
+- 输入框底部右侧是上下文用量小条：迷你进度条（≥70% 转橙、≥90% 转红）与 `Context <已用> / <窗口> · <百分比>`，
+  点击（或再点一次收起）弹出上下文看板，面板内自动压缩开关与阈值滑杆即时生效并落盘，不重置当前会话。
 
 ## 图标与窗口按钮
 
@@ -272,13 +384,18 @@ go vet ./...
 YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app   # 重新生成 screenshots/yy-*.png
 ```
 
-- 关键包（`internal/policy`、`internal/approval`、`internal/sandbox`、`internal/transcript` 等）可用
-  `go test -race ./...` 跑竞态检测，需要本机有 C 编译器（cgo/gcc）；本仓库开发机上未安装 gcc，
-  因此 `-race` 需在具备 gcc 的环境补跑。
+- 竞态检测：`CGO_ENABLED=1 CC=clang go test -race ./internal/...`（需要 cgo 的 C 编译器；本机用
+  `scoop install llvm` 装的 clang，路径 `%USERPROFILE%\scoop\apps\llvm\current\bin`）。关键包
+  （`internal/policy`、`internal/approval`、`internal/sandbox`、`internal/transcript`、`internal/tools` 等）已跑通。
 - `internal/app` 流程测试用 `ui.Tester` 离屏驱动真实视图，覆盖发送/流式渲染、审批通过/拒绝、信任询问、
-  unsafe 与 `/tools`、命令、设置面板、会话恢复、headless NDJSON 与退出码等。
+  unsafe 与 `/tools`、命令、设置面板（两栏页签、主题与快捷键保存、语音快捷键）、审批记录与安全页列表、会话恢复、
+  headless NDJSON 与退出码等；`contextmeter_test.go` 覆盖压缩阈值换算、上下文分项估算与缩放、
+  看板与设置面板里的自动压缩控件、按百分比阈值的端到端自动摘要。
 - 安全回归：`go test ./internal/policy ./internal/approval ./internal/sandbox ./internal/prompt`。
 - 界面图由 `ui.Render` / `ui.Tester.Image` 离屏渲染，web view 是系统子视图，离屏图里没有它。
+- 终端测试（`terminal_test.go`）用内嵌 DLL 的临时副本启动真实 shell：覆盖从面板打开、输入输出、工作目录跟随会话/项目、
+  多标签新建与关闭、切走再切回仍存活、`exit` 后标记退出、切换聊天关闭旧终端、坏命令报错，以及 Nerd Font 的挑选顺序
+  与 `YY_TERMINAL_FONT` 覆盖；`native_windows_test.go` 校验内嵌 DLL 的 SHA-256 与启动时的缓存释放。`-short` 下缺库会跳过。
 
 ## 目录结构
 
@@ -289,9 +406,12 @@ yy/
     app.ico       图标源文件
     rsrc_windows_amd64.syso  Windows 资源（图标），随 main 包链接
   internal/app/   桌面应用与 CLI 实现（package app）
-    entry.go      Main：mcp / headless 子命令分发、窗口、托盘、单实例
+    entry.go      Main：mcp / skill / headless 子命令分发、窗口、托盘、单实例
     resources/    运行时嵌入的资源（icon.png、tray.png）
-    view.go       窗口 UI：顶栏 / 对话 / 输入区 / 设置与审批对话框
+    view.go       窗口 UI：顶栏 / 对话 / 输入区 / 上下文看板 / 快捷键注册
+    settings.go   设置面板（两栏：主题 / 快捷键 / 模型 / 安全）与审批记录列表
+    approvallog.go 审批记录：approvals.json 读写与去重标记
+    contextmeter.go  上下文用量：窗口与分项估算（系统提示词、工具、消息、MCP、技能）、缩放与格式化
     chat.go       会话状态（turn、step、信号）、发送、命令分发、计时、自动滚动
     commands.go   /mcp /model /context /diff /export /tools /doctor /help /exit 与未知命令建议
     slash.go      / 候选菜单
@@ -300,24 +420,35 @@ yy/
     conversations.go 会话模型：新建、切换、标题、置顶、删除
     sessions.go   会话落盘恢复、fork、rename、/undo
     trust.go      信任询问弹窗
-    context.go    工作区、上下文块、技能与命令发现
+    context.go    工作区、上下文块、技能与命令发现（无项目聊天默认工作区 `%USERPROFILE%\.yy\workspace`）
+    agents.go     /init：从用户级 AGENTS.md 生成项目 AGENTS.md
     agent.go      Agent Framework 接线：工具表、审批链、流式更新、runCore
     skills_provider.go  skills provider 与脚本执行
     mcptools.go   MCP 工具挂载
-    tools.go      calculate 与 fetch_url
+    tools.go      calculate、now 与 fetch_url
+    websearch.go  web_search：DuckDuckGo HTML 结果页抓取与解析
+    askuser.go    ask_user 工具与提问弹窗：选项按钮 + 自定义文本输入
+    browsertools.go  浏览器工具：驱动右侧面板 WebView2（open / snapshot / click / type / eval）
+    queue.go      插话排队：镜像会话注入队列、撤回未送出消息、运行结束丢弃
     headless.go   -p / --json / -c 命令行模式
     headless_*.go Windows 下附着控制台 / 其他平台空实现
     config.go     config.json 读写与默认值
     llm.go        摘要器与 LLM 分类器
     theme.go / icons.go / buttons.go / panel.go / browser.go / explorer.go / doceditor.go / tray.go / logo.go / dib.go
+    terminal.go   右侧面板 Terminal：多标签、跟随会话目录、关闭与清理
+    native_windows.go  把内嵌的 ghostty-vt.dll 释放到用户缓存并设置 MYGO_GHOSTTY_VT
+    native_other.go    其他平台的空实现
+    native/windows_amd64/ghostty-vt.dll  内嵌的终端库（libghostty-vt，SHA-256 见 native_windows.go）
     *_test.go     单元测试与 phase3–7 端到端流程测试（假 SSE + ui.Tester）
   internal/       approval / compact / hooks / mcp / models / policy / prompt / sandbox /
-                  session / skills / tools / transcript
-  docs/           port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接与剩余工作）
+                  session / skills（含 yy skill 安装器）/ snapshot（每轮目录快照）/ tools / transcript /
+                  applog / yyhome
+  docs/           port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接与剩余工作）、roadmap.md（后续开发路线）
   .ai-memory/     工作记忆：project_memory.md（项目记忆）、handoff.md（交接检查点）
-  screenshots/    深色、浅色、进行中的界面图
+  screenshots/    深色、浅色、进行中的界面图（`yy-dark-context.png` 是上下文看板）
+  mygo.json       mygo build 的项目配置（名称、标识、版本、入口 ./cmd/yy、图标）
   build.cmd       Windows GUI 快速构建脚本（输出根目录 yy.exe）
-  release.cmd     一键发布：测试 → 构建 → 打包到 dist/（版本号可注入）
+  release.cmd     一键发布：测试 → go tool mygo build → 打包单 exe 到 dist/（版本号可注入）
   dist/           发布产物目录（构建生成，不纳入版本控制）
 ```
 
@@ -331,9 +462,20 @@ yy/
 ## 已知边界
 
 - **shell 无沙箱**：`bash` 以当前用户权限运行，文件沙箱只管文件工具；审批与红线是防误操作，不是隔离边界。
-- **明文数据**：API key 在 `config.json`（0600），transcript、导出与留底均为明文；详见 `docs/security.md`。
+- **明文数据**：API key 在 `auth.json`（0600），transcript、目录快照、导出与留底均为明文；详见 `docs/security.md`。
 - 只接了 OpenAI 兼容的 Chat Completions；Azure/Foundry、Anthropic 需要另接 provider。
-- `/undo` 只还原 `write_file` / `edit_file` 的留底，不覆盖 `bash` 对文件做的改动（每轮目录快照未实现）。
-- 自动压缩默认关闭，仅作上下文溢出兜底；`todo`/`plan`/`file_memory`/`llm_classifier`/`otel` 扩展默认关闭。
-- `Voice` 按钮置灰未实现；面板文件浏览器只读浏览，编辑器一次一个文件；窗口大小与面板宽度只在本次运行有效。
+- `/undo` 的目录快照只覆盖会话工作区（项目目录或无项目聊天的默认工作区），忽略 `.git`、`.yy`、`node_modules` 等目录；
+  单文件 >2 MB、超过 2000 个文件或总量 >64 MB 时跳过该轮快照（退回文件留底），只保留最近 20 轮。
+  不跟踪工作区之外的改动（如 `bash` 里改 `C:\` 别处的文件），也不还原权限位与删除后的空目录结构以外的元数据。
+- 自动压缩默认关闭，可在输入框底部的上下文看板开启并调阈值（窗口的 50–95%，默认 87%），
+  仅作上下文溢出兜底；`todo`/`plan`/`file_memory`/`llm_classifier`/`otel` 扩展默认关闭。
+  看板的分项占比是按消息与工具清单估算的，`LastContextTokens` 有记录时按它等比缩放，脚注标 `default` 表示该模型不在价格/窗口表里、按 128K 计算。
+- 语音输入尚未实现：`Voice` 按钮置灰，设置里的语音快捷键触发时只弹提示 `Voice input is not available yet`；
+  面板文件浏览器只读浏览，编辑器一次一个文件；窗口大小与面板宽度只在本次运行有效。
+- **Remote SSH**：Agent 有 `ssh` 工具可在远端执行单条命令（密钥/ssh-agent、known_hosts 校验、`~/.ssh/config` 别名；
+  不支持密码交互，每次调用独立连接，无持久会话与 SFTP 文件工具）。右侧面板终端仍只跑本机 shell，尚未内置 SSH 标签；
+  需要交互式登录远端时可在终端里直接运行系统 `ssh`，或后续基于插件 `Options.Conn` 扩展。
+- **浏览器工具**：`browser_*` 只操作 yy 右侧面板的 WebView2，依赖窗口（headless 下返回提示）；页面渲染与脚本行为跟
+  Chromium 有差异（WebView2 无独立浏览器进程的扩展体系），点击后的 SPA 路由更新可能需要再取一次 `browser_snapshot`；
+  需要完整 Chromium 自动化时用外部 Playwright/CDP（见上文 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`）。
 - 托盘里如果已经堆着几个 yy 图标，那是旧版每次启动留下的空壳（进程已退出，图标还在），鼠标划过或重启资源管理器会消失。

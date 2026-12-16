@@ -464,16 +464,81 @@ func TestStopCommandKillsToolProcess(t *testing.T) {
 	if fm.requests() != 1 {
 		t.Fatalf("the model was called %d times, want only the one that asked for the command", fm.requests())
 	}
-	if raw, err := os.ReadFile(a.cur.store.Path()); err == nil {
-		var file struct {
-			Items []json.RawMessage `json:"items"`
+	raw, err := os.ReadFile(a.cur.store.Path())
+	if err != nil {
+		t.Fatalf("the stopped turn left no transcript: %v", err)
+	}
+	var file struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatalf("transcript.json: %v\n%s", err, raw)
+	}
+	if len(file.Items) == 0 {
+		t.Fatalf("the stopped turn left an empty transcript:\n%s", raw)
+	}
+	saved := string(raw)
+	if !strings.Contains(saved, "run the slow command") {
+		t.Fatalf("the stopped turn lost the prompt: %s", raw)
+	}
+	if !strings.Contains(saved, session.NoResultText("bash")) {
+		t.Fatalf("the unanswered call got no harness result: %s", raw)
+	}
+	if !strings.Contains(saved, "the user stopped this turn") {
+		t.Fatalf("the stopped turn left no note for the model: %s", raw)
+	}
+	st, err := transcript.Open(a.cur.store.Dir())
+	if err != nil {
+		t.Fatalf("reopen the transcript: %v", err)
+	}
+	if _, changed := session.RepairItemsWith(st.ItemsCopy(), session.RepairNote); changed {
+		t.Fatalf("the stopped turn left an unanswered tool call: %s", raw)
+	}
+}
+
+// TestStoppedTurnKeepsContextForNextMessage stops a turn while the model is
+// still answering and asks a follow-up: the next request must still carry
+// what was asked and the note that the turn was stopped.
+func TestStoppedTurnKeepsContextForNextMessage(t *testing.T) {
+	isolateHome(t)
+	dir := t.TempDir()
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: "late answer", delay: 5 * time.Second},
+		modelTurn{text: "You asked me to remember the blue elephant."},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendPrompt(t, tt, "remember the blue elephant")
+	deadline := time.Now().Add(10 * time.Second)
+	for fm.requests() == 0 && time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if fm.requests() == 0 {
+		t.Fatal("the model was never called")
+	}
+	typeEnter(t, tt, "/stop")
+	waitTurnDone(t, tt, a, 2)
+	if a.busy.Peek() {
+		t.Fatal("still busy after /stop")
+	}
+	sendPrompt(t, tt, "what did I ask you to remember?")
+	waitTurnDone(t, tt, a, 4)
+	body := fm.bodyAt(1)
+	if body == nil {
+		t.Fatal("the follow-up never reached the model")
+	}
+	users := userTextsOf(body)
+	foundPrompt, foundNote := false, false
+	for _, u := range users {
+		if strings.Contains(u, "remember the blue elephant") {
+			foundPrompt = true
 		}
-		if err := json.Unmarshal(raw, &file); err != nil {
-			t.Fatalf("transcript.json: %v\n%s", err, raw)
+		if strings.Contains(u, "the user stopped this turn") {
+			foundNote = true
 		}
-		if len(file.Items) != 0 {
-			t.Fatalf("the stopped turn left %d items in the transcript:\n%s", len(file.Items), raw)
-		}
+	}
+	if !foundPrompt || !foundNote {
+		t.Fatalf("the follow-up lost the stopped turn: prompt %v, note %v, users %q", foundPrompt, foundNote, users)
 	}
 }
 

@@ -43,18 +43,160 @@ func TestSidebarResize(t *testing.T) {
 // list, whichever chat is open.
 func TestSidebarFootStaysPut(t *testing.T) {
 	a, tt := newSidebarWindow(t)
-	theme, ok := tt.AccessNamed("Theme")
+	mark, ok := tt.AccessNamed("Settings")
 	if !ok {
-		t.Fatal("no theme mark at the foot of the list")
+		t.Fatal("no settings mark at the foot of the list")
 	}
 	a.newChat()
 	tt.Frame()
-	after, ok := tt.AccessNamed("Theme")
+	after, ok := tt.AccessNamed("Settings")
 	if !ok {
-		t.Fatal("the theme mark went away with a new chat")
+		t.Fatal("the settings mark went away with a new chat")
 	}
-	if theme.Bounds.Y != after.Bounds.Y {
-		t.Fatalf("the foot moved from %v to %v", theme.Bounds.Y, after.Bounds.Y)
+	if mark.Bounds.Y != after.Bounds.Y {
+		t.Fatalf("the foot moved from %v to %v", mark.Bounds.Y, after.Bounds.Y)
+	}
+}
+
+// TestHoverKeepsChatRowHeight hovers a chat that shows a meter line: the
+// meter stays and the row keeps its height, so the list below does not jump
+// under the pointer.
+func TestHoverKeepsChatRowHeight(t *testing.T) {
+	isolateProfile(t)
+	_, baseURL := newFakeModel(t, modelTurn{text: "hi", usage: &modelUsage{prompt: 1200, completion: 80}})
+	cfg := config{BaseURL: baseURL, APIKey: "test", Model: "gpt-4.1-mini", Theme: "dark", Approval: "auto"}
+	a := newApp(cfg)
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	sendPrompt(t, tt, "hello")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+
+	meter := a.convMeter(a.cur)
+	if meter == "" {
+		t.Fatal("the chat has no meter line")
+	}
+	before, ok := tt.Find("Open chat")
+	if !ok {
+		t.Fatalf("no chat row: %q", tt.Texts())
+	}
+	headBefore, ok := tt.Find("Toggle PROJECTS")
+	if !ok {
+		t.Fatal("no PROJECTS header")
+	}
+	if err := tt.Hover("Open chat"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	after, ok := tt.Find("Open chat")
+	if !ok {
+		t.Fatalf("the hovered chat row is gone: %q", tt.Texts())
+	}
+	headAfter, ok := tt.Find("Toggle PROJECTS")
+	if !ok {
+		t.Fatal("the PROJECTS header went away on hover")
+	}
+	if after.H != before.H {
+		t.Fatalf("hovering changed the row height from %v to %v", before.H, after.H)
+	}
+	if headAfter.Y != headBefore.Y {
+		t.Fatalf("hovering moved the list: PROJECTS from %v to %v", headBefore.Y, headAfter.Y)
+	}
+	if !tt.HasText(meter) {
+		t.Fatalf("hovering hid the meter %q: %q", meter, tt.Texts())
+	}
+	if _, ok := tt.Find("Chat options"); !ok {
+		t.Fatalf("no chat options on hover: %q", tt.Texts())
+	}
+}
+
+// TestFoldedProjectsGiveChatsTheHeight folds PROJECTS: CHATS takes the room
+// it leaves and shows all of its chats, with no five-chat cap.
+func TestFoldedProjectsGiveChatsTheHeight(t *testing.T) {
+	a, tt := newSidebarWindow(t)
+	// The window opens with one chat; add six more so CHATS holds more than
+	// the five the old RECENT band capped at.
+	a.convs.Peek()[0].title.Set("Chat 0")
+	for i := 1; i <= 6; i++ {
+		c := a.newConversation()
+		c.title.Set("Chat " + itoa(i))
+	}
+	tt.Frame()
+	projBefore, ok := tt.Find("Toggle PROJECTS")
+	if !ok {
+		t.Fatal("no PROJECTS header")
+	}
+	chatsBefore, ok := tt.Find("Toggle CHATS")
+	if !ok {
+		t.Fatal("no CHATS header")
+	}
+	if err := tt.Click("Toggle PROJECTS"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	chats, ok := tt.Find("Toggle CHATS")
+	if !ok {
+		t.Fatal("no CHATS header after folding PROJECTS")
+	}
+	if chats.Y >= chatsBefore.Y-100 || chats.Y > projBefore.Y+50 {
+		t.Fatalf("CHATS did not take the folded PROJECTS room: CHATS from %v to %v, PROJECTS at %v",
+			chatsBefore.Y, chats.Y, projBefore.Y)
+	}
+	if got := len(a.chats.Peek()); got != 7 {
+		t.Fatalf("CHATS holds %d chats, want all 7", got)
+	}
+	for _, c := range a.chats.Peek() {
+		r, ok := tt.Find(c.title.Peek())
+		if !ok {
+			t.Fatalf("the chat %q is not shown: %q", c.title.Peek(), tt.Texts())
+		}
+		if r.Y < chats.Y+32 || r.Y+r.H > 760 {
+			t.Fatalf("the chat %q at %v is outside CHATS (from %v)", c.title.Peek(), r, chats.Y+32)
+		}
+	}
+}
+
+// TestHeaderNamesCurrentChat shows the name of the chat on show at the top
+// of the thread, following a new chat, a first question and a rename.
+func TestHeaderNamesCurrentChat(t *testing.T) {
+	isolateProfile(t)
+	_, baseURL := newFakeModel(t, modelTurn{text: "hi"})
+	cfg := config{BaseURL: baseURL, APIKey: "test", Model: "gpt-4.1-mini", Theme: "dark", Approval: "auto"}
+	a := newApp(cfg)
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	// Close the list so the only copy of the name is the one in the header.
+	if err := tt.Click("Hide chats"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	inHeader := func(label string) bool {
+		r, ok := tt.Find(label)
+		return ok && r.W > 0 && r.H > 0 && r.Y >= 0 && r.Y+r.H <= 48
+	}
+	if !inHeader("New chat") {
+		t.Fatalf("the fresh chat is not named in the header: %q", tt.Texts())
+	}
+
+	sendPrompt(t, tt, "hello")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+	if !inHeader("hello") {
+		t.Fatalf("the header did not take the chat's name: %q", tt.Texts())
+	}
+
+	a.cur.title.Set("Renamed chat")
+	tt.Frame()
+	if !inHeader("Renamed chat") {
+		t.Fatalf("the header did not follow the rename: %q", tt.Texts())
+	}
+
+	a.newChat()
+	tt.Frame()
+	if !inHeader("New chat") {
+		t.Fatalf("the header did not follow the new chat: %q", tt.Texts())
 	}
 }
 
@@ -251,29 +393,33 @@ func TestNewChatReusesBlank(t *testing.T) {
 	}
 }
 
-// TestGroupFolds folds RECENT and PROJECTS from their titles.
+// TestGroupFolds folds PROJECTS and CHATS from their titles.
 func TestGroupFolds(t *testing.T) {
 	a, tt := newSidebarWindow(t)
 	p := a.newProject("yy", `C:/Users/you/Documents/yy`)
 	c := a.convs.Peek()[0]
+	c.title.Set("Project chat")
 	c.proj = p.id
 	a.refreshChats()
 	tt.Frame()
-	if !a.recentOpen.Peek() || !a.projectsOpen.Peek() {
+	if !a.projectsOpen.Peek() || !a.chatsOpen.Peek() {
 		t.Fatal("groups should start open")
-	}
-	if err := tt.Click("Toggle RECENT"); err != nil {
-		t.Fatal(err)
 	}
 	if err := tt.Click("Toggle PROJECTS"); err != nil {
 		t.Fatal(err)
 	}
+	if err := tt.Click("Toggle CHATS"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
-	if a.recentOpen.Peek() || a.projectsOpen.Peek() {
+	if a.projectsOpen.Peek() || a.chatsOpen.Peek() {
 		t.Fatal("the group titles did not fold their groups")
 	}
-	if tt.HasText(c.title.Peek()) && !tt.HasText("yy") {
-		t.Fatal("folded rows still show")
+	if _, ok := tt.Find("Open project yy"); ok {
+		t.Fatal("the folded project row still shows")
+	}
+	if r, ok := tt.Find("Project chat"); ok && r.X < 252 {
+		t.Fatalf("the folded chat row still shows in the sidebar: %v", r)
 	}
 }
 
@@ -305,25 +451,29 @@ func TestProjectRowFoldsChats(t *testing.T) {
 	}
 }
 
-// TestRecentJumpToProject opens a project's chat from RECENT and enters its
-// project, expanding it so the chat is visible in its own group.
-func TestRecentJumpToProject(t *testing.T) {
+// TestOpenProjectChatExpandsProject opens a project's chat while its project
+// is folded: the project unfolds and the window enters it, so the chat is
+// visible in its own group.
+func TestOpenProjectChatExpandsProject(t *testing.T) {
 	a, tt := newSidebarWindow(t)
 	p := a.newProject("yy", `C:/Users/you/Documents/yy`)
 	c := a.convs.Peek()[0]
 	c.title.Set("Project chat")
 	c.proj = p.id
+	other := a.newConversation()
+	other.title.Set("Plain chat")
+	a.openConversation(other)
 	p.open.Set(false) // folded, as if the user had closed it
 	a.refreshChats()
 	tt.Frame()
 
-	// The only "Open chat" visible is the one in RECENT (project is folded).
-	if err := tt.Click("Open chat"); err != nil {
-		t.Fatal(err)
+	if _, ok := tt.Find("Project chat"); ok {
+		t.Fatal("the folded project still lists its chat")
 	}
+	a.openConversation(c)
 	tt.Frame()
 	if a.cur != c {
-		t.Fatal("the recent chat did not open")
+		t.Fatal("the project chat did not open")
 	}
 	if a.projID.Peek() != p.id {
 		t.Fatal("the window did not enter the chat's project")
@@ -331,24 +481,30 @@ func TestRecentJumpToProject(t *testing.T) {
 	if !p.open.Peek() {
 		t.Fatal("the project did not expand to show the chat")
 	}
+	if !tt.HasText("Project chat") {
+		t.Fatalf("the chat row is not shown after expanding: %q", tt.Texts())
+	}
 }
 
-// TestRecentJumpToPlainChat opens a chat from RECENT that is outside any
-// project and keeps the window out of projects.
-func TestRecentJumpToPlainChat(t *testing.T) {
+// TestOpenPlainChatLeavesProject opens a chat outside any project while the
+// window is in a project: the window leaves the project for it.
+func TestOpenPlainChatLeavesProject(t *testing.T) {
 	a, tt := newSidebarWindow(t)
-	a.newProject("yy", `C:/Users/you/Documents/yy`)
+	p := a.newProject("yy", `C:/Users/you/Documents/yy`)
 	c := a.convs.Peek()[0]
 	c.title.Set("Plain chat")
 	a.refreshChats()
-	a.selectProject(a.projects.Peek()[0])
+	a.selectProject(p)
 	tt.Frame()
+	if a.projID.Peek() != p.id {
+		t.Fatal("selecting the project did not enter it")
+	}
 	if err := tt.Click("Open chat"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.cur != c {
-		t.Fatal("the recent chat did not open")
+		t.Fatal("the plain chat did not open")
 	}
 	if a.projID.Peek() != 0 {
 		t.Fatal("the window stayed in a project for a chat outside projects")
@@ -356,7 +512,7 @@ func TestRecentJumpToPlainChat(t *testing.T) {
 }
 
 // TestChatsGroupFolds checks that CHATS folds from its own title, like the
-// other two groups.
+// projects group.
 func TestChatsGroupFolds(t *testing.T) {
 	a, tt := newSidebarWindow(t)
 	if !a.chatsOpen.Peek() {
@@ -378,10 +534,10 @@ func TestChatsGroupFolds(t *testing.T) {
 	}
 }
 
-// TestThreeGroupsShareHeight checks that RECENT, PROJECTS and CHATS split
-// the sidebar's room into three equal bands: their content scrollers should
-// each take the same height, whatever they hold.
-func TestThreeGroupsShareHeight(t *testing.T) {
+// TestTwoGroupsShareHeight checks that PROJECTS and CHATS split the
+// sidebar's room into two equal bands: their content scrollers take the same
+// height, whatever they hold.
+func TestTwoGroupsShareHeight(t *testing.T) {
 	a, tt := newSidebarWindow(t)
 	p := a.newProject("yy", `C:/Users/you/Documents/yy`)
 	for i := 0; i < 8; i++ {
@@ -391,11 +547,6 @@ func TestThreeGroupsShareHeight(t *testing.T) {
 	}
 	a.refreshChats()
 	tt.Frame()
-	// Each group header, and the group beneath it, start at a fixed stride.
-	rec, ok := tt.Find("Toggle RECENT")
-	if !ok {
-		t.Fatal("no RECENT header")
-	}
 	proj, ok := tt.Find("Toggle PROJECTS")
 	if !ok {
 		t.Fatal("no PROJECTS header")
@@ -404,20 +555,20 @@ func TestThreeGroupsShareHeight(t *testing.T) {
 	if !ok {
 		t.Fatal("no CHATS header")
 	}
-	if rec.Y >= proj.Y || proj.Y >= chats.Y {
-		t.Fatalf("groups out of order: %v, %v, %v", rec.Y, proj.Y, chats.Y)
+	if proj.Y >= chats.Y {
+		t.Fatalf("groups out of order: PROJECTS at %v, CHATS at %v", proj.Y, chats.Y)
 	}
-	// All three titles are the same height as New chat (32), even though
+	// Both titles are the same height as New chat (32), even though
 	// PROJECTS carries an extra + button.
-	if rec.H != 32 || proj.H != 32 || chats.H != 32 {
-		t.Fatalf("title heights differ from New chat's 32: %v, %v, %v", rec.H, proj.H, chats.H)
+	if proj.H != 32 || chats.H != 32 {
+		t.Fatalf("title heights differ from New chat's 32: %v, %v", proj.H, chats.H)
 	}
-	// With three equal Grow(1) bands the PROJECTS header sits roughly
-	// midway between RECENT and CHATS. A fixed MaxHeight would push it far
-	// off that midpoint.
-	mid := (rec.Y + chats.Y) / 2
-	if proj.Y < mid-40 || proj.Y > mid+40 {
-		t.Fatalf("PROJECTS at %v is not near the midpoint %v of RECENT and CHATS", proj.Y, mid)
+	// Two equal Grow(1) bands put the CHATS title halfway down the list.
+	// The list runs from the PROJECTS title to 10px above the foot's line
+	// (the foot is 40 high plus its 1px line, on a 760-high window).
+	mid := proj.Y + (760-40-1-10-proj.Y)/2
+	if chats.Y < mid-20 || chats.Y > mid+20 {
+		t.Fatalf("CHATS at %v is not near the midpoint %v of the list", chats.Y, mid)
 	}
 }
 

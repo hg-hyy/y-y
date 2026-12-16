@@ -123,3 +123,35 @@ func TestLoadFileMissingOrBadKeepsBuiltin(t *testing.T) {
 		t.Fatal("a malformed models.json dropped the built-in table")
 	}
 }
+
+// TestLoadUsesYYDirAndMovesLegacy checks Load reads %USERPROFILE%\.yy\models.json
+// and moves a file still at the old <config dir>/yy/models.json there.
+func TestLoadUsesYYDirAndMovesLegacy(t *testing.T) {
+	home := t.TempDir()
+	appdata := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
+	t.Setenv("APPDATA", appdata)
+	t.Setenv("XDG_CONFIG_HOME", appdata)
+
+	legacyDir := filepath.Join(appdata, "yy")
+	if err := os.MkdirAll(legacyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(legacyDir, "models.json")
+	if err := os.WriteFile(legacy, []byte(`{"m": {"input": 1, "output": 2}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	table := Load()
+	if p, ok := table.Lookup("m"); !ok || p.Input != 1 || p.Output != 2 {
+		t.Fatalf("models.Load did not read the moved models.json: %+v (ok=%v)", p, ok)
+	}
+	moved := filepath.Join(home, ".yy", "models.json")
+	if _, err := os.Stat(moved); err != nil {
+		t.Fatalf("models.json was not moved to %s: %v", moved, err)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("old models.json is still there: %v", err)
+	}
+}

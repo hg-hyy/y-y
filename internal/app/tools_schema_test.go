@@ -15,7 +15,12 @@ func TestToolSchemaBudget(t *testing.T) {
 	a := &app{cfg: config{}}
 	list := a.tools()
 
-	wantNames := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "fetch_url"}
+	wantNames := []string{
+		"read_file", "write_file", "edit_file", "bash", "calculate", "rg",
+		"fetch_url", "web_search",
+		"browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_eval",
+		"now", "ssh", "ask_user", "skill_install", "mcp_add",
+	}
 	if len(list) != len(wantNames) {
 		t.Fatalf("got %d tools, want %d", len(list), len(wantNames))
 	}
@@ -44,9 +49,9 @@ func TestToolSchemaBudget(t *testing.T) {
 		perTool[name] = len(schema) + len(desc)
 		total += perTool[name]
 	}
-	// The budget: descriptions plus schemas, all six tools together. Raise it
-	// on purpose when a tool really needs more words.
-	const budget = 2082
+	// The budget: descriptions plus schemas, all eighteen tools together. Raise
+	// it on purpose when a tool really needs more words.
+	const budget = 7044
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)
 	}
@@ -94,6 +99,18 @@ func TestToolSchemasMarkRequiredFields(t *testing.T) {
 		{"write_file", []string{"path", "content"}, nil},
 		{"edit_file", []string{"path", "old_text", "new_text"}, []string{"replace_all"}},
 		{"bash", []string{"command"}, []string{"timeout_s", "description"}},
+		{"rg", []string{"pattern"}, []string{"path", "glob", "ignore_case", "max_results"}},
+		{"web_search", []string{"query"}, []string{"max_results"}},
+		{"ssh", []string{"host", "command"}, []string{"port", "identity_file", "timeout_s"}},
+		{"browser_open", []string{"url"}, nil},
+		{"browser_snapshot", nil, []string{"max_chars"}},
+		{"browser_click", nil, []string{"ref", "selector"}},
+		{"browser_type", []string{"text"}, []string{"ref", "selector", "submit"}},
+		{"browser_eval", []string{"script"}, nil},
+		{"now", nil, nil},
+		{"ask_user", []string{"question"}, []string{"options"}},
+		{"skill_install", []string{"content"}, []string{"name", "force"}},
+		{"mcp_add", []string{"name"}, []string{"command", "args", "env", "url", "headers"}},
 	}
 	byName := map[string]tool.Tool{}
 	for _, tl := range a.tools() {

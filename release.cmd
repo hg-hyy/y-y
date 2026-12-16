@@ -1,6 +1,11 @@
 @echo off
-rem One-click release: run tests, build the Windows GUI exe, package it under dist\.
+rem One-click release: run tests, build with `go tool mygo build`, package yy.exe under dist\.
 rem Usage: release.cmd [version] [-notest]
+rem
+rem The terminal library (ghostty-vt.dll) is embedded in yy.exe, so the
+rem packaged release is a single executable. mygo build still copies the
+rem DLL next to its own output (dist\mygo-build\windows-amd64\); it is not
+rem part of the release folder or zip.
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
@@ -37,6 +42,20 @@ if not defined NOTEST (
 
 set "NAME=yy-%VERSION%-windows-amd64"
 set "OUT=dist\%NAME%"
+set "BUILD=dist\mygo-build"
+
+echo ==^> go tool mygo build (windows-amd64)
+set "MYGO_LDFLAGS=-X yy/internal/app.Version=%VERSION%"
+"%GO%" tool mygo build -skip-installer -version "%VERSION%" -o "%BUILD%"
+if errorlevel 1 (
+  echo release failed: mygo build failed
+  exit /b 1
+)
+if not exist "%BUILD%\windows-amd64\yy.exe" (
+  echo release failed: %BUILD%\windows-amd64\yy.exe was not built
+  exit /b 1
+)
+
 if exist "%OUT%" rmdir /s /q "%OUT%"
 mkdir "%OUT%"
 if errorlevel 1 (
@@ -44,19 +63,21 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo ==^> go build %OUT%\yy.exe
-"%GO%" build -trimpath -ldflags "-s -w -H=windowsgui -X yy/internal/app.Version=%VERSION%" -o "%OUT%\yy.exe" ./cmd/yy
+copy /y "%BUILD%\windows-amd64\yy.exe" "%OUT%\yy.exe" >nul
 if errorlevel 1 (
-  echo release failed: build failed
+  echo release failed: cannot copy yy.exe
   exit /b 1
 )
-
 copy /y README.md "%OUT%\" >nul
 if exist docs xcopy /e /i /y docs "%OUT%\docs" >nul
 
 if exist "dist\%NAME%.zip" del /q "dist\%NAME%.zip"
 echo ==^> package dist\%NAME%.zip
-tar -a -cf "dist\%NAME%.zip" -C dist "%NAME%"
+rem Windows' own tar (bsdtar) writes zip with -a; a GNU tar earlier on
+rem PATH would write a plain tar archive under a .zip name.
+set "TAR=%SystemRoot%\System32\tar.exe"
+if not exist "%TAR%" set "TAR=tar"
+"%TAR%" -a -cf "dist\%NAME%.zip" -C dist "%NAME%"
 if errorlevel 1 (
   echo warning: zip step failed; release folder is at %OUT%
   exit /b 1

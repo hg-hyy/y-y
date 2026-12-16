@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"yy/internal/yyhome"
 )
 
 // Entry is one saved copy of a file, taken before a tool overwrote it.
@@ -40,13 +42,14 @@ type History struct {
 func NewHistory(dir string) *History { return &History{Dir: dir} }
 
 // DefaultHistoryDir is where yy keeps its file backups:
-// <user config dir>/yy/file-history.
+// %USERPROFILE%\.yy\file-history. A folder still at the old <user config
+// dir>/yy/file-history is moved over on first use.
 func DefaultHistoryDir() string {
-	dir, err := os.UserConfigDir()
-	if err != nil || dir == "" {
+	dir, err := yyhome.ResolveDir("file-history")
+	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "yy", "file-history")
+	return dir
 }
 
 // Capture saves a copy of path before it is overwritten. A file that does not
@@ -229,6 +232,25 @@ func (h *History) UndoLast(session string) (UndoResult, bool, error) {
 		res.Restored = append(res.Restored, e.Path)
 	}
 	return res, true, nil
+}
+
+// MarkTurnUndone marks the saved copies of one turn as used by an undo
+// without restoring them again: the workspace snapshot already put the turn's
+// files back. /diff then shows them undone and a later /undo goes to the turn
+// before.
+func (h *History) MarkTurnUndone(session string, turn int) error {
+	if h == nil || h.Dir == "" || session == "" || turn <= 0 {
+		return nil
+	}
+	for _, e := range h.List("") {
+		if e.Session != session || e.Turn != turn || e.Undone {
+			continue
+		}
+		if err := h.markUndone(e.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // markUndone writes the undone flag into a saved copy's meta.json.

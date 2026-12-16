@@ -8,25 +8,45 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime/debug"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"yy/internal/applog"
 	"yy/internal/mcp"
+	yyskills "yy/internal/skills"
 )
 
 // minWidth is the narrowest yy goes: the list of chats, the room the composer
-// needs for its buttons, the panel at its narrowest, and the line between them.
-const minWidth = 252 + 500 + 280 + 1
+// needs for its buttons, the panel at its narrowest (its four tabs beside the
+// window's controls), and the line between them.
+const minWidth = 252 + 500 + 320 + 1
 
 func Main(args []string) int {
+	_ = applog.Init()
+	defer applog.Close()
+	// A crash leaves a trace in the log before the window goes away.
+	defer func() {
+		if r := recover(); r != nil {
+			applog.Printf("panic: %v\n%s", r, debug.Stack())
+			panic(r)
+		}
+	}()
 	app := mygo.App
 	// The name decides where the app keeps its data.
 	app.SetName("yy")
 	// `yy mcp ...` is a command line tool: it prints to the console and exits
 	// before a window or the single-instance lock exists.
 	if len(args) > 0 && args[0] == "mcp" {
+		ensureHeadlessStdio()
 		return mcp.RunCLI(args[1:], os.Stdout, os.Stderr)
+	}
+	// `yy skill ...` installs, lists and removes the person's skills under
+	// %USERPROFILE%\.yy\skills, also before any window exists.
+	if len(args) > 0 && (args[0] == "skill" || args[0] == "skills") {
+		ensureHeadlessStdio()
+		return yyskills.RunCLI(args[1:], os.Stdout, os.Stderr)
 	}
 	// `yy --version` prints the build version and exits.
 	if len(args) > 0 && (args[0] == "--version" || args[0] == "-version" || args[0] == "version") {
@@ -45,7 +65,10 @@ func Main(args []string) int {
 		return code
 	}
 
+	applog.Printf("yy %s starting (model %s)", Version, cfg.Model)
+	prepareNativeTerminal()
 	a := newApp(cfg)
+	defer a.closeTerminalsOnly()
 	a.quitter = func() { app.Quit() }
 	// One yy at a time: a second launch brings the running window forward,
 	// rather than starting a process of its own, with an icon of its own in
@@ -88,6 +111,7 @@ func Main(args []string) int {
 		a.setUpTray()
 		a.win.OnClose(func(e *mygo.CloseEvent) {
 			if !staysInTray(a.tray != nil, a.quitting) {
+				a.closeTerminalsOnly()
 				return
 			}
 			e.PreventDefault()
@@ -99,8 +123,10 @@ func Main(args []string) int {
 		a.setUpQuit()
 	})
 	if err := app.Run(); err != nil {
+		applog.Printf("window stopped with error: %v", err)
 		log.Print(err)
 		return 1
 	}
+	applog.Printf("yy %s exited", Version)
 	return 0
 }

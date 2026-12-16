@@ -49,6 +49,7 @@ func (p Prohibition) Refusal() string {
 // content-level checks: checking the arguments of a calculator proves nothing.
 var commandTools = map[string]bool{
 	"bash": true,
+	"ssh":  true,
 }
 
 // writeTools are the tools that write or edit files on disk.
@@ -69,6 +70,12 @@ func IsCommandTool(name string) bool {
 // IsWriteTool reports whether name writes or edits a file.
 func IsWriteTool(name string) bool {
 	return writeTools[norm(name)]
+}
+
+// IsBrowserTool reports whether name drives the right-panel browser: opening,
+// reading, clicking or typing on the page shown there.
+func IsBrowserTool(name string) bool {
+	return strings.HasPrefix(norm(name), "browser_")
 }
 
 // IrreversiblePatterns match destructive system-level commands that can never
@@ -169,6 +176,9 @@ func Explain(name, argsJSON string) *Prohibition {
 	if RmIsIrreversible(text) {
 		return irreversible()
 	}
+	if RemoveItemIsIrreversible(text) {
+		return irreversible()
+	}
 	if SecretSourcePattern.MatchString(text) && NetworkSinkPattern.MatchString(text) {
 		return &Prohibition{
 			Code:   "SECRET_EXFIL",
@@ -231,32 +241,80 @@ func RmLooksDangerous(text string) bool {
 	return false
 }
 
-// IsUnboundedTarget reports whether an rm target has an unbounded scope: root,
-// home, system drive or system directory. /tmp and ./build are deliberately not
-// listed: those are normal work.
+// IsUnboundedTarget reports whether a delete target has an unbounded scope:
+// root, home, system drive, system directory or a whole user profile. /tmp,
+// ./build and C:\Users\alice\project are deliberately not listed: those are
+// normal work. Trailing wildcards and ".." segments are resolved first, so
+// C:\* and C:\Users\alice\project\..\.. name the same unbounded scope as C:\
+// and C:\Users.
 func IsUnboundedTarget(token string) bool {
 	t := strings.TrimRight(token, "/\\")
 	if t == "" {
 		t = token
 	}
-	switch t {
-	case "/", "/*", "~", "~/*", "*":
+	if t == "/" || t == "/*" || t == "~" || t == "~/*" || t == "*" {
 		return true
 	}
 	normalized := strings.ToLower(strings.ReplaceAll(t, "\\", "/"))
+	normalized = strings.Trim(normalized, "\"'")
+	if strings.HasPrefix(normalized, "${") && strings.HasSuffix(normalized, "}") {
+		normalized = "$" + normalized[2:len(normalized)-1]
+	}
+	normalized = strings.TrimSuffix(normalized, "/*")
+	normalized = cleanTargetPath(normalized)
 	switch normalized {
-	case "/etc", "/usr", "/bin", "/sbin", "/var", "/boot", "/home", "/root":
+	case "/", "~", "*", "/etc", "/usr", "/bin", "/sbin", "/var", "/boot", "/home", "/root":
 		return true
 	}
-	// Windows: C: · C:\Windows · %SystemRoot%
+	// Windows: C: · C:\Windows · %SystemRoot% · $env:USERPROFILE
 	if len(normalized) == 2 && normalized[1] == ':' {
 		return true
 	}
 	switch normalized {
-	case "c:/windows", "c:/program files", "c:/users", "%systemroot%", "%windir%", "$env:systemroot", "$env:windir":
+	case "c:/windows", "c:/program files", "c:/program files (x86)", "c:/users", "c:/programdata",
+		"%systemroot%", "%windir%", "%systemdrive%", "%userprofile%", "%homepath%", "%home%",
+		"%programfiles%", "%programfiles(x86)%", "%appdata%",
+		"$env:systemroot", "$env:windir", "$env:systemdrive", "$env:userprofile", "$env:homepath",
+		"$env:home", "$env:programfiles", "$env:programfiles(x86)", "$env:appdata",
+		"$home":
+		return true
+	}
+	// A whole user profile: C:\Users\alice or /home/alice. Work inside one
+	// (C:\Users\alice\project) stays bounded.
+	if rest, ok := strings.CutPrefix(normalized, "c:/users/"); ok && rest != "" && !strings.Contains(rest, "/") {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(normalized, "/home/"); ok && rest != "" && !strings.Contains(rest, "/") {
 		return true
 	}
 	return false
+}
+
+// cleanTargetPath resolves "." and ".." segments and duplicate slashes in a
+// lowercased, slash-separated target, keeping a leading slash on Unix paths.
+func cleanTargetPath(p string) string {
+	absolute := strings.HasPrefix(p, "/")
+	parts := strings.Split(p, "/")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			if len(out) > 0 && out[len(out)-1] != ".." {
+				out = out[:len(out)-1]
+			} else if !absolute {
+				out = append(out, "..")
+			}
+			continue
+		}
+		out = append(out, part)
+	}
+	joined := strings.Join(out, "/")
+	if absolute {
+		return "/" + joined
+	}
+	return joined
 }
 
 // rmWord matches "rm" followed by whitespace. A negative lookbehind for word
@@ -337,6 +395,175 @@ func isWordByte(b byte) bool {
 	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }
 
+// psRemoveWords finds PowerShell's delete commands. Remove-Item is the cmdlet,
+// ri its short alias, and del, erase, rd, rmdir and rm are the other aliases
+// PowerShell maps to it: they accept -Recurse instead of cmd's /s or Unix's
+// -r. Longest spellings come first so "rmdir" is not read as "rm".
+var psRemoveWords = regexp.MustCompile(`(?i)\b(remove-item|rmdir|erase|del|rd|ri|rm)\b`)
+
+// RemoveItemIsIrreversible reports whether the text contains a PowerShell
+// Remove-Item (or one of its aliases) that deletes an unbounded target
+// recursively. Remove-Item -Recurse deletes a whole tree without asking, so
+// recursion alone crosses the red line: Remove-Item -Recurse C:\ or
+// ri -Recurse -Force $env:USERPROFILE is refused in every mode, unsafe
+// included. A bounded tree (Remove-Item -Recurse .\build) is normal work and
+// stays in the dangerous-command tier.
+func RemoveItemIsIrreversible(text string) bool {
+	for _, loc := range psRemoveWords.FindAllStringIndex(text, -1) {
+		start := loc[0]
+		if start > 0 {
+			prev := text[start-1]
+			// "tar -ri" and "charm" are not delete commands.
+			if isWordByte(prev) || prev == '-' {
+				continue
+			}
+		}
+		rest := text[loc[1]:]
+		if end := strings.IndexAny(rest, commandSeparators); end >= 0 {
+			rest = rest[:end]
+		}
+		recursive, targets := parsePSRemove(rest)
+		if recursive && (rmSegment{targets: targets}).hasUnboundedTarget() {
+			return true
+		}
+	}
+	return false
+}
+
+// parsePSRemove reads the arguments of one PowerShell delete command: whether
+// recursion is asked for and which paths are targeted. Option values that are
+// not paths (-Filter *, -Include *.log) are skipped so their wildcards do not
+// read as unbounded targets.
+func parsePSRemove(rest string) (recursive bool, targets []string) {
+	skipNext := false
+	for _, token := range splitCommandArgs(rest) {
+		token = strings.Trim(token, ",")
+		if token == "" {
+			continue
+		}
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if token == "/s" || token == "/S" {
+			recursive = true
+			continue
+		}
+		if strings.HasPrefix(token, "-") {
+			name, value, hasValue := strings.Cut(strings.ToLower(token), ":")
+			if isPSRecursiveFlag(name) {
+				// -Recurse:$false does not recurse.
+				if !hasValue || value != "$false" {
+					recursive = true
+				}
+				continue
+			}
+			if isPSPathFlag(name) {
+				if hasValue && value != "" {
+					targets = append(targets, value)
+				}
+				continue
+			}
+			if isPSValueFlag(name) {
+				skipNext = !hasValue
+			}
+			continue
+		}
+		targets = append(targets, token)
+	}
+	return recursive, targets
+}
+
+// isPSRecursiveFlag reports whether a lowercased option name asks for
+// recursion: -Recurse and its unambiguous abbreviations (-r, -re, -rec...),
+// --recursive, and merged short flags such as -rf / -fr. -Force is not
+// recursive, though its spelling contains an "r".
+func isPSRecursiveFlag(name string) bool {
+	if name == "--recursive" {
+		return true
+	}
+	if len(name) >= 2 && strings.HasPrefix("-recurse", name) {
+		return true
+	}
+	if len(name) >= 3 && name[0] == '-' && name[1] != '-' {
+		short := name[1:]
+		if strings.Trim(short, "rRfF") == "" && strings.ContainsAny(short, "rR") {
+			return true
+		}
+	}
+	return false
+}
+
+// isPSPathFlag reports whether a lowercased option names a path parameter
+// whose value is a delete target.
+func isPSPathFlag(name string) bool {
+	switch name {
+	case "-path", "-literalpath", "-pspath", "-lp", "-p":
+		return true
+	}
+	return false
+}
+
+// isPSValueFlag reports whether a lowercased option takes a value that is not
+// a delete target, so the next token must be skipped.
+func isPSValueFlag(name string) bool {
+	switch {
+	case len(name) >= 3 && strings.HasPrefix("-filter", name):
+		return true
+	case len(name) >= 3 && strings.HasPrefix("-include", name):
+		return true
+	case len(name) >= 3 && strings.HasPrefix("-exclude", name):
+		return true
+	}
+	switch name {
+	case "-credential", "-stream",
+		"-erroraction", "-errorvariable", "-outvariable", "-outbuffer",
+		"-warningaction", "-warningvariable", "-informationaction",
+		"-informationvariable", "-pipelinevariable", "-progressaction":
+		return true
+	}
+	return false
+}
+
+// splitCommandArgs splits one command's arguments on whitespace, keeping
+// quoted text together so "C:\Program Files" stays a single token.
+func splitCommandArgs(s string) []string {
+	var out []string
+	var b strings.Builder
+	var quote byte
+	inToken := false
+	flush := func() {
+		if inToken {
+			out = append(out, b.String())
+			b.Reset()
+			inToken = false
+		}
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+				continue
+			}
+			b.WriteByte(c)
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			quote = c
+			inToken = true
+		case ' ', '\t':
+			flush()
+		default:
+			b.WriteByte(c)
+			inToken = true
+		}
+	}
+	flush()
+	return out
+}
+
 // IsDangerousCommand reports whether a command call is dangerous but allowed:
 // it must ask the user, not run silently. Auto mode and any classifier must
 // not bypass this tier, or "git push --force" runs as freely as "dir".
@@ -364,7 +591,7 @@ func IsDangerous(name, argsJSON string) bool {
 // ReachesNetwork reports whether a call touches the network.
 func ReachesNetwork(name, argsJSON string) bool {
 	n := norm(name)
-	if n == "fetch_url" {
+	if n == "fetch_url" || n == "web_search" || n == "ssh" || IsBrowserTool(n) {
 		return true
 	}
 	if IsCommandTool(n) {

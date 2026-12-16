@@ -76,9 +76,10 @@ func TestModelSelector(t *testing.T) {
 	}
 }
 
-// TestThemeButton turns the theme over from the mark at the sidebar's foot.
+// TestThemeButton turns the theme over from the settings dialog the mark at
+// the sidebar's foot opens.
 func TestThemeButton(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
+	isolateProfile(t)
 	a := newApp(config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
@@ -86,19 +87,38 @@ func TestThemeButton(t *testing.T) {
 	if !a.c.Theme().Dark {
 		t.Fatal("the window is not dark to begin with")
 	}
-	if err := tt.Click("Theme"); err != nil {
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Light"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.cfg.Theme != "dark" {
+		t.Fatalf("the choice applied before Save: config %q", a.cfg.Theme)
+	}
+	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.c.Theme().Dark || a.cfg.Theme != "light" {
-		t.Fatalf("after a click: dark=%v, config %q", a.c.Theme().Dark, a.cfg.Theme)
+		t.Fatalf("after choosing Light: dark=%v, config %q", a.c.Theme().Dark, a.cfg.Theme)
 	}
-	if err := tt.Click("Theme"); err != nil {
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Dark"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if !a.c.Theme().Dark || a.cfg.Theme != "dark" {
-		t.Fatalf("after another click: dark=%v, config %q", a.c.Theme().Dark, a.cfg.Theme)
+		t.Fatalf("after choosing Dark: dark=%v, config %q", a.c.Theme().Dark, a.cfg.Theme)
 	}
 }
 

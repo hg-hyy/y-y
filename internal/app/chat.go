@@ -22,9 +22,12 @@ type step struct {
 	callID string
 	// lead, strong and tail read as one line: "Read **3 dashboards**".
 	lead, strong, tail string
-	started            time.Time
-	doneAt             time.Time
-	done               *ui.Signal[bool]
+	// note, when set, is a second line under the step: what the person chose
+	// in ask_user.
+	note    *ui.Signal[string]
+	started time.Time
+	doneAt  time.Time
+	done    *ui.Signal[bool]
 }
 
 // duration is how long the step took, or has been running.
@@ -42,30 +45,37 @@ func (s *step) duration(now time.Time) string {
 
 // turn is a message: the user's, or the agent's with what it did to answer.
 type turn struct {
-	id    int
-	conv  int
-	mine  bool
-	text  *ui.Signal[string]
-	done  *ui.Signal[bool]
-	err   *ui.Signal[string]
-	steps *ui.Signal[[]*step]
-	began time.Time
+	id        int
+	conv      int
+	mine      bool
+	text      *ui.Signal[string]
+	done      *ui.Signal[bool]
+	err       *ui.Signal[string]
+	steps     *ui.Signal[[]*step]
+	artifacts *ui.Signal[[]*artifact]
+	began     time.Time
 	// store is the chat's transcript, which the run reads and writes.
 	store *transcript.Store
+	// start is where this message's turn begins in the transcript: the index
+	// of its prompt among the store's items. Editing the message rewinds the
+	// transcript there, keeping the history before it. -1 when unknown.
+	start int
 }
 
 // newTurn makes a turn, its signals, and its place in the conversation.
 func (a *app) newTurn(mine bool) *turn {
 	a.ids++
 	t := &turn{
-		id:    a.ids,
-		conv:  a.cur.id,
-		mine:  mine,
-		text:  ui.NewSignal(""),
-		done:  ui.NewSignal(false),
-		err:   ui.NewSignal(""),
-		steps: ui.NewSignalFunc[[]*step](nil, nil),
-		began: time.Now(),
+		id:        a.ids,
+		conv:      a.cur.id,
+		mine:      mine,
+		text:      ui.NewSignal(""),
+		done:      ui.NewSignal(false),
+		err:       ui.NewSignal(""),
+		steps:     ui.NewSignalFunc[[]*step](nil, nil),
+		artifacts: ui.NewSignalFunc[[]*artifact](nil, nil),
+		began:     time.Now(),
+		start:     -1,
 	}
 	if mine {
 		t.done.Set(true)
@@ -113,7 +123,8 @@ func (a *app) send() {
 
 // steer hands a message to the run in flight: the agent picks it up after
 // the model call it is waiting on, so the next call sees it. The message
-// shows in the thread as a turn of the user's.
+// shows in the thread as a turn of the user's, and waits in the composer's
+// queue list until the agent picks it up.
 func (a *app) steer(text string) {
 	c := a.cur
 	if c == nil {
@@ -121,13 +132,16 @@ func (a *app) steer(text string) {
 	}
 	sess := a.model.getSession(c.id)
 	if sess == nil {
-		a.notice(text, "The run has not started yet: send the message again in a moment.")
+		a.notice(text, tr("The run has not started yet: send the message again in a moment.", "任务还没开始：请稍等片刻再发送这条消息。"))
 		return
 	}
 	if err := sess.EnqueueMessages(message.NewText(text)); err != nil {
-		a.notice(text, "Could not send this while the run is going: "+err.Error())
+		a.notice(text, tr("Could not send this while the run is going: ", "任务进行中，无法发送这条消息：")+err.Error())
 		return
 	}
+	a.ids++
+	c.queue = append(c.queue, queuedMsg{id: a.ids, text: text})
+	a.queued.Set(cloneQueue(c.queue))
 	mine := a.newTurn(true)
 	mine.text.Set(text)
 	a.pinToEndFor(mine)
@@ -139,8 +153,15 @@ func (a *app) beginSend(text string) {
 	c := a.cur
 	nameConversation(c, text)
 	store := a.ensureStore(c)
+	// The first question names the chat: write it to meta.json now, even
+	// when the chat was restored and its store was opened before it had a
+	// name, so the name is still there after a restart.
+	a.persistMeta(c)
 	mine := a.newTurn(true)
 	mine.text.Set(text)
+	if store != nil {
+		mine.start = store.Len()
+	}
 	reply := a.newTurn(false)
 	prompt := a.firstPrompt(c, store, text)
 
@@ -182,20 +203,20 @@ func (a *app) command(text string) bool {
 			case "off":
 				on = false
 			default:
-				a.notice(text, "Usage: /unsafe [on|off] — switches the session-only unsafe mode.")
+				a.notice(text, tr("Usage: /unsafe [on|off] — switches the session-only unsafe mode.", "用法：/unsafe [on|off] — 切换仅本次会话生效的无限制模式。"))
 				return true
 			}
 		}
 		a.setUnsafe(on)
 		if on {
-			msg := "Unsafe mode is on for this session: tools run without asking and red lines are still refused. It is not saved and ends when yy closes."
+			msg := tr("Unsafe mode is on for this session: tools run without asking and red lines are still refused. It is not saved and ends when yy closes.", "本次会话已开启无限制模式：工具不再询问直接运行，红线操作仍会被拒绝。该设置不会保存，关闭 yy 后失效。")
 			if a.toolsOnly != nil && a.toolsOnly.Peek() {
 				a.toolsOnly.Set(false)
-				msg += " /tools is off: unsafe mode already mounts only the four basic tools, and the two switches are mutually exclusive."
+				msg += tr(" /tools is off: unsafe mode already mounts only the four basic tools, and the two switches are mutually exclusive.", " /tools 已关闭：无限制模式本身就只挂载四个基础工具，两个开关互斥。")
 			}
 			a.notice(text, msg)
 		} else {
-			a.notice(text, "Unsafe mode is off: back to "+a.mode().Title()+".")
+			a.notice(text, tr("Unsafe mode is off: back to ", "无限制模式已关闭：恢复为")+modeTitle(a.mode())+tr(".", "。"))
 		}
 		return true
 	case "/tools":
@@ -246,6 +267,9 @@ func (a *app) command(text string) bool {
 	case "/skills":
 		a.skillsCommand(text)
 		return true
+	case "/init":
+		a.initCommand(text)
+		return true
 	case "/compact":
 		a.compactCommand(text)
 		return true
@@ -253,7 +277,7 @@ func (a *app) command(text string) bool {
 		if a.busy.Peek() {
 			a.stop()
 		} else {
-			a.notice(text, "Nothing is running.")
+			a.notice(text, tr("Nothing is running.", "当前没有正在运行的任务。"))
 		}
 		return true
 	}
@@ -266,18 +290,18 @@ func (a *app) command(text string) bool {
 func (a *app) skillsCommand(cmd string) {
 	found := a.skillsFor(a.cur)
 	if len(found) == 0 {
-		a.notice(cmd, "No skills found. Add a folder with a SKILL.md under the yy skills folder, or under .agents/skills or .yy/skills of a trusted project.")
+		a.notice(cmd, tr("No skills found. Add a folder with a SKILL.md under the yy skills folder, or under .agents/skills or .yy/skills of a trusted project.", "未找到技能。请在 yy 的 skills 目录、受信任项目的 .agents/skills 或 .yy/skills 下添加包含 SKILL.md 的文件夹。"))
 		return
 	}
 	var b strings.Builder
-	b.WriteString("Skills:")
+	b.WriteString(tr("Skills:", "技能："))
 	for _, s := range found {
 		b.WriteString("\n- /" + s.Name)
 		if !s.ModelInvocation {
-			b.WriteString(" (slash only)")
+			b.WriteString(tr(" (slash only)", "（仅斜杠命令）"))
 		}
 		if s.Description != "" {
-			b.WriteString(": " + s.Description)
+			b.WriteString(tr(": ", "：") + s.Description)
 		}
 	}
 	a.notice(cmd, b.String())
@@ -287,7 +311,7 @@ func (a *app) skillsCommand(cmd string) {
 // automatic compaction is on, and writes the summary to the transcript.
 func (a *app) compactCommand(cmd string) {
 	if a.busy.Peek() {
-		a.notice(cmd, "A run is in flight: wait for it to finish or stop it before compacting.")
+		a.notice(cmd, tr("A run is in flight: wait for it to finish or stop it before compacting.", "有任务正在进行：请等待完成或先停止，再压缩上下文。"))
 		return
 	}
 	c := a.cur
@@ -296,23 +320,23 @@ func (a *app) compactCommand(cmd string) {
 	}
 	store := a.ensureStore(c)
 	if store == nil || store.Empty() {
-		a.notice(cmd, "Nothing to compact yet.")
+		a.notice(cmd, tr("Nothing to compact yet.", "暂无可压缩的内容。"))
 		return
 	}
 	res, err := a.compactHistory(context.Background(), store, true)
 	if err != nil {
-		a.notice(cmd, "Could not compact this chat: "+err.Error())
+		a.notice(cmd, tr("Could not compact this chat: ", "无法压缩此聊天：")+err.Error())
 		return
 	}
 	if !res.Compacted {
-		a.notice(cmd, "Nothing to compact yet: the history is already short enough to keep as it is.")
+		a.notice(cmd, tr("Nothing to compact yet: the history is already short enough to keep as it is.", "暂无可压缩的内容：历史记录已经足够短，无需压缩。"))
 		return
 	}
 	_ = session.AppendEvent(store.Dir(), session.Event{
 		Type: "compact",
 		Text: fmt.Sprintf("%d -> %d messages, %d -> %d tokens", res.BeforeItems, res.AfterItems, res.BeforeTokens, res.AfterTokens),
 	})
-	a.notice(cmd, fmt.Sprintf("Compacted the history: %d messages (%d tokens) became %d messages (%d tokens).",
+	a.notice(cmd, fmt.Sprintf(tr("Compacted the history: %d messages (%d tokens) became %d messages (%d tokens).", "已压缩历史记录：%d 条消息（%d tokens）压缩为 %d 条消息（%d tokens）。"),
 		res.BeforeItems, res.BeforeTokens, res.AfterItems, res.AfterTokens))
 }
 
@@ -367,6 +391,9 @@ func (a *app) unsafeOn() bool {
 func (a *app) notice(cmd, reply string) {
 	mine := a.newTurn(true)
 	mine.text.Set(cmd)
+	if mine.store != nil {
+		mine.start = mine.store.Len()
+	}
 	t := a.newTurn(false)
 	t.text.Set(reply)
 	t.done.Set(true)
@@ -384,13 +411,16 @@ func (a *app) stop() {
 // to ask, so say so in the turn instead of leaving it blank.
 func (a *app) runTurn(ctx context.Context, t *turn, prompt string) error {
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
-		return fmt.Errorf("No API key set. Open the settings (⋯) and paste one to talk to a model.")
+		return fmt.Errorf("%s", tr("No API key set. Open the settings (⋯) and paste one to talk to a model.", "尚未设置 API 密钥。请打开设置（⋯）并粘贴密钥后再与模型对话。"))
 	}
 	return a.ask(ctx, t, prompt)
 }
 
 // post runs fn in the window, on the main thread.
 func (a *app) post(fn func()) {
+	if a.c == nil {
+		return
+	}
 	a.c.Post(fn)
 }
 
@@ -423,8 +453,22 @@ func (a *app) done(t *turn) {
 			c.busy = false
 			c.cancel = nil
 		}
-		// The chat's meter in the list follows the turn that just ended.
+		// Messages the agent did not pick up before the run ended stay in
+		// the session's injection queue; drop them so a later run does not
+		// inject them out of order, and say so when this chat is on show.
+		if c != nil && len(c.queue) > 0 {
+			a.syncQueue()
+			if n := len(c.queue); n > 0 {
+				a.clearQueue(c)
+				if a.cur == c && a.c != nil {
+					a.c.Toast(tr("Dropped ", "已丢弃 ") + plural(n, tr("unsent queued message", "条未发送的排队消息")))
+				}
+			}
+		}
+		// The chat's meter in the list follows the turn that just ended, and
+		// so does its place: a chat just used moves to the top of its group.
 		a.now.Set(time.Now())
+		a.refreshChats()
 		if a.cur == nil || c != a.cur {
 			// Another chat is open: its own state stays as it is.
 			return
@@ -464,6 +508,8 @@ func (a *app) tick() {
 	if !a.ticking {
 		return
 	}
+	// Queued steers leave the composer's list as the agent picks them up.
+	a.syncQueue()
 	a.now.Set(time.Now())
 	a.c.After(250*time.Millisecond, a.tick)
 }
@@ -487,9 +533,21 @@ func (a *app) addStep(t *turn, callID, lead, strong, tail string) {
 		tail:    tail,
 		started: time.Now(),
 		done:    ui.NewSignal(false),
+		note:    ui.NewSignal(""),
 	}
 	t.steps.Update(func(ss []*step) []*step { return append(ss, st) })
 	a.pinToEndFor(t)
+}
+
+// setStepNote puts a line under a step, as the answer ask_user was given.
+func (a *app) setStepNote(t *turn, callID, note string) {
+	for _, st := range t.steps.Peek() {
+		if st.callID == callID {
+			st.note.Set(note)
+			a.pinToEndFor(t)
+			return
+		}
+	}
 }
 
 // endStep finishes the step of a call.
@@ -538,9 +596,9 @@ func workedFor(t *turn, now time.Time) string {
 	}
 	n := len(t.steps.Peek())
 	if n == 0 {
-		return fmt.Sprintf("Worked for %ds", secs)
+		return fmt.Sprintf(tr("Worked for %ds", "已工作 %ds"), secs)
 	}
-	return fmt.Sprintf("Worked for %ds · %d steps", secs, n)
+	return fmt.Sprintf(tr("Worked for %ds · %d steps", "已工作 %ds · %d 步"), secs, n)
 }
 
 // markdownOptions is how yy shows a model's Markdown.

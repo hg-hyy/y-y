@@ -13,10 +13,11 @@ import (
 	"yy/internal/approval"
 	"yy/internal/compact"
 	"yy/internal/mcp"
-	"yy/internal/sandbox"
 	"yy/internal/session"
+	"yy/internal/snapshot"
 	"yy/internal/tools"
 	"yy/internal/transcript"
+	"yy/internal/yyhome"
 )
 
 // unknownCommand answers a /line that is neither a command of yy's nor a
@@ -35,11 +36,11 @@ func (a *app) unknownCommand(text string) {
 			bestD, best = d, it.Name
 		}
 	}
-	reply := "Unknown command " + word + "."
+	reply := tr("Unknown command ", "未知命令 ") + word + tr(".", "。")
 	if best != "" && bestD <= 3 {
-		reply += " Did you mean " + best + "?"
+		reply += tr(" Did you mean ", " 你是不是想输入 ") + best + tr("?", "？")
 	} else {
-		reply += " Type /help for the list of commands."
+		reply += tr(" Type /help for the list of commands.", " 输入 /help 查看命令列表。")
 	}
 	a.notice(text, reply)
 }
@@ -78,11 +79,11 @@ func editDistance(a, b string) int {
 func (a *app) mcpCommand(cmd string) {
 	names := mcpServerNames(a.cfg.MCPServers)
 	if len(names) == 0 {
-		a.notice(cmd, "No MCP servers configured. Add one with: yy mcp add <name> -- <command> [args...]")
+		a.notice(cmd, tr("No MCP servers configured. Add one with: yy mcp add <name> -- <command> [args...]", "尚未配置 MCP 服务器。可通过以下命令添加：yy mcp add <name> -- <command> [args...]"))
 		return
 	}
 	var b strings.Builder
-	b.WriteString("MCP servers:")
+	b.WriteString(tr("MCP servers:", "MCP 服务器："))
 	for _, name := range names {
 		srv := a.cfg.MCPServers[name]
 		b.WriteString("\n- " + name + ": ")
@@ -93,9 +94,9 @@ func (a *app) mcpCommand(cmd string) {
 		}
 	}
 	if a.cfg.MCP.mountTools() {
-		b.WriteString("\nMount tools: on")
+		b.WriteString(tr("\nMount tools: on", "\n挂载工具：开"))
 	} else {
-		b.WriteString("\nMount tools: off (names only in the context block)")
+		b.WriteString(tr("\nMount tools: off (names only in the context block)", "\n挂载工具：关（仅在上下文中列出名称）"))
 	}
 	a.notice(cmd, b.String())
 }
@@ -105,37 +106,37 @@ func (a *app) modelCommand(text, arg string) {
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
 		cur := a.modelName.Peek()
-		a.notice(text, "Model: "+cur+"\nAvailable: "+strings.Join(modelPresets(cur), ", ")+"\nChange it with: /model <name>")
+		a.notice(text, tr("Model: ", "模型：")+cur+tr("\nAvailable: ", "\n可用：")+strings.Join(modelPresets(cur), ", ")+tr("\nChange it with: /model <name>", "\n切换命令：/model <name>"))
 		return
 	}
 	if arg == a.cfg.Model {
-		a.notice(text, "Model is already "+arg+".")
+		a.notice(text, tr("Model is already ", "当前已是模型 ")+arg+tr(".", "。"))
 		return
 	}
 	if !a.useModel(arg) {
-		a.notice(text, "Could not change the model to "+arg+".")
+		a.notice(text, tr("Could not change the model to ", "无法切换到模型 ")+arg+tr(".", "。"))
 		return
 	}
-	a.notice(text, "Model: "+arg+" — the context of this chat starts again.")
+	a.notice(text, tr("Model: ", "模型：")+arg+tr(" — the context of this chat starts again.", " — 当前聊天的上下文将重新开始。"))
 }
 
 // contextCommand shows the chat's context use, tokens, cost and turns.
 func (a *app) contextCommand(cmd string) {
 	c := a.cur
 	if c == nil {
-		a.notice(cmd, "Nothing in this chat yet.")
+		a.notice(cmd, tr("Nothing in this chat yet.", "当前聊天还没有内容。"))
 		return
 	}
 	store := c.store
 	if store == nil {
 		if !a.hasTranscript(c) {
-			a.notice(cmd, "Nothing in this chat yet.")
+			a.notice(cmd, tr("Nothing in this chat yet.", "当前聊天还没有内容。"))
 			return
 		}
 		store = a.ensureStore(c)
 	}
 	if store == nil || store.Empty() {
-		a.notice(cmd, "Nothing in this chat yet.")
+		a.notice(cmd, tr("Nothing in this chat yet.", "当前聊天还没有内容。"))
 		return
 	}
 	m := store.MetaCopy()
@@ -151,16 +152,16 @@ func (a *app) contextCommand(cmd string) {
 		share = float64(m.LastContextTokens) / float64(window) * 100
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Context: %d of %d tokens (%.0f%%)", m.LastContextTokens, window, math.Round(share))
-	fmt.Fprintf(&b, "\nTokens: %d in, %d out, %d cached", m.InputTokens, m.OutputTokens, m.CachedTokens)
+	fmt.Fprintf(&b, tr("Context: %d of %d tokens (%.0f%%)", "上下文：%d / %d tokens（%.0f%%）"), m.LastContextTokens, window, math.Round(share))
+	fmt.Fprintf(&b, tr("\nTokens: %d in, %d out, %d cached", "\nToken：输入 %d，输出 %d，缓存 %d"), m.InputTokens, m.OutputTokens, m.CachedTokens)
 	if m.CostKnown {
-		fmt.Fprintf(&b, "\nCost: $%.4f", m.CostUSD)
+		fmt.Fprintf(&b, tr("\nCost: $%.4f", "\n费用：$%.4f"), m.CostUSD)
 	} else {
-		b.WriteString("\nCost: unknown (no price for this model)")
+		b.WriteString(tr("\nCost: unknown (no price for this model)", "\n费用：未知（该模型暂无定价）"))
 	}
-	fmt.Fprintf(&b, "\nTurns: %d, model calls: %d", m.Turn, m.ModelCalls)
+	fmt.Fprintf(&b, tr("\nTurns: %d, model calls: %d", "\n轮次：%d，模型调用：%d"), m.Turn, m.ModelCalls)
 	if m.ElapsedSeconds > 0 {
-		fmt.Fprintf(&b, "\nElapsed: %ds", int(m.ElapsedSeconds+0.5))
+		fmt.Fprintf(&b, tr("\nElapsed: %ds", "\n耗时：%ds"), int(m.ElapsedSeconds+0.5))
 	}
 	a.notice(cmd, b.String())
 }
@@ -169,7 +170,7 @@ func (a *app) contextCommand(cmd string) {
 func (a *app) diffCommand(cmd string) {
 	c := a.cur
 	if c == nil || c.sid == "" {
-		a.notice(cmd, "No file changes recorded in this chat yet.")
+		a.notice(cmd, tr("No file changes recorded in this chat yet.", "当前聊天还没有文件修改记录。"))
 		return
 	}
 	entries := tools.NewHistory(tools.DefaultHistoryDir()).List("")
@@ -179,68 +180,82 @@ func (a *app) diffCommand(cmd string) {
 			mine = append(mine, e)
 		}
 	}
-	if len(mine) == 0 {
-		a.notice(cmd, "No file changes recorded in this chat yet.")
+	var snaps []snapshot.Meta
+	if dir := snapshot.DefaultDir(); dir != "" {
+		snaps = snapshot.New(dir).List(c.sid)
+	}
+	if len(mine) == 0 && len(snaps) == 0 {
+		a.notice(cmd, tr("No file changes recorded in this chat yet.", "当前聊天还没有文件修改记录。"))
 		return
 	}
 	var b strings.Builder
-	b.WriteString("File changes in this chat:")
-	for _, e := range mine {
-		fmt.Fprintf(&b, "\n- %s (turn %d", e.Path, e.Turn)
-		if !e.Existed {
-			b.WriteString(", created")
+	if len(mine) > 0 {
+		b.WriteString(tr("File changes in this chat:", "当前聊天的文件修改："))
+		for _, e := range mine {
+			fmt.Fprintf(&b, "\n- %s (turn %d", e.Path, e.Turn)
+			if !e.Existed {
+				b.WriteString(tr(", created", "，新建"))
+			}
+			if e.Undone {
+				b.WriteString(tr(", undone", "，已撤销"))
+			}
+			b.WriteString(")")
 		}
-		if e.Undone {
-			b.WriteString(", undone")
+	}
+	if len(snaps) > 0 {
+		if b.Len() > 0 {
+			b.WriteString("\n")
 		}
-		b.WriteString(")")
+		b.WriteString(tr("Workspace snapshots:", "工作区快照："))
+		for _, m := range snaps {
+			fmt.Fprintf(&b, tr("\n- turn %d (%d file(s)", "\n- 第 %d 轮（%d 个文件"), m.Turn, len(m.Files))
+			if m.Undone {
+				b.WriteString(tr(", undone", "，已撤销"))
+			}
+			b.WriteString(")")
+		}
 	}
 	a.notice(cmd, b.String())
 }
 
-// exportCommand writes the chat's transcript as Markdown under the yy config
-// folder and says where it went.
+// exportCommand writes the chat's transcript as Markdown under the yy
+// folder's exports/ and says where it went.
 func (a *app) exportCommand(cmd string) {
 	c := a.cur
 	if c == nil || c.sid == "" {
-		a.notice(cmd, "Nothing to export yet.")
+		a.notice(cmd, tr("Nothing to export yet.", "暂无可导出的内容。"))
 		return
 	}
 	store := c.store
 	if store == nil {
 		if !a.hasTranscript(c) {
-			a.notice(cmd, "Nothing to export yet.")
+			a.notice(cmd, tr("Nothing to export yet.", "暂无可导出的内容。"))
 			return
 		}
 		store = a.ensureStore(c)
 	}
 	if store == nil || store.Empty() {
-		a.notice(cmd, "Nothing to export yet.")
+		a.notice(cmd, tr("Nothing to export yet.", "暂无可导出的内容。"))
 		return
 	}
-	dir, err := os.UserConfigDir()
+	outDir, err := yyhome.ResolveDir("exports")
 	if err != nil {
-		a.notice(cmd, "Could not export this chat: "+err.Error())
-		return
-	}
-	outDir := filepath.Join(dir, "yy", "exports")
-	if err := os.MkdirAll(outDir, 0o700); err != nil {
-		a.notice(cmd, "Could not export this chat: "+err.Error())
+		a.notice(cmd, tr("Could not export this chat: ", "无法导出当前聊天：")+err.Error())
 		return
 	}
 	path := filepath.Join(outDir, c.sid+".md")
 	body := exportMarkdown(c, store.MetaCopy(), store.ItemsCopy())
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		a.notice(cmd, "Could not export this chat: "+err.Error())
+		a.notice(cmd, tr("Could not export this chat: ", "无法导出当前聊天：")+err.Error())
 		return
 	}
-	a.notice(cmd, "Exported this chat to "+path)
+	a.notice(cmd, tr("Exported this chat to ", "已导出当前聊天到 ")+path)
 }
 
 // exportMarkdown turns a transcript into a readable Markdown file: the
 // person's messages and the agent's answers, with the steps it took.
 func exportMarkdown(c *conversation, m transcript.Meta, items []*message.Message) string {
-	title := "Chat"
+	title := tr("Chat", "聊天")
 	if c != nil && c.title != nil {
 		title = c.title.Peek()
 	}
@@ -270,7 +285,7 @@ func exportMarkdown(c *conversation, m transcript.Meta, items []*message.Message
 			if strings.TrimSpace(text) == "" {
 				continue
 			}
-			b.WriteString("## You\n\n" + text + "\n\n")
+			b.WriteString("## " + tr("You", "你") + "\n\n" + text + "\n\n")
 		case message.RoleAssistant:
 			var textParts, steps []string
 			for _, ct := range msg.Contents {
@@ -312,28 +327,28 @@ func (a *app) toolsCommand(text, arg string) {
 		case "off":
 			on = false
 		default:
-			a.notice(text, "Usage: /tools [on|off] — mounts only read_file, write_file, edit_file and bash for this session.")
+			a.notice(text, tr("Usage: /tools [on|off] — mounts only read_file, write_file, edit_file and bash for this session.", "用法：/tools [on|off] — 本次会话仅挂载 read_file、write_file、edit_file 和 bash。"))
 			return
 		}
 	}
 	if on && a.mode() == approval.Unsafe {
-		a.notice(text, "Unsafe mode is on: it already mounts only the four basic tools. /tools and /unsafe are mutually exclusive; turn /unsafe off to choose /tools yourself.")
+		a.notice(text, tr("Unsafe mode is on: it already mounts only the four basic tools. /tools and /unsafe are mutually exclusive; turn /unsafe off to choose /tools yourself.", "无限制模式已开启：它本身就只挂载四个基础工具。\n/tools 与 /unsafe 互斥，请先关闭 /unsafe 再单独选择 /tools。"))
 		return
 	}
 	if on == a.toolsOnly.Peek() {
 		if on {
-			a.notice(text, "Tools: already limited to read_file, write_file, edit_file and bash for this session.")
+			a.notice(text, tr("Tools: already limited to read_file, write_file, edit_file and bash for this session.", "工具：本次会话已限制为 read_file、write_file、edit_file 和 bash。"))
 		} else {
-			a.notice(text, "Tools: already the full set.")
+			a.notice(text, tr("Tools: already the full set.", "工具：当前已是完整工具集。"))
 		}
 		return
 	}
 	a.toolsOnly.Set(on)
 	a.model.rebuild()
 	if on {
-		a.notice(text, "Tools: only read_file, write_file, edit_file and bash for this session. /tools off brings the rest back.")
+		a.notice(text, tr("Tools: only read_file, write_file, edit_file and bash for this session. /tools off brings the rest back.", "工具：本次会话仅使用 read_file、write_file、edit_file 和 bash。执行 /tools off 可恢复其余工具。"))
 	} else {
-		a.notice(text, "Tools: back to the full set for this session.")
+		a.notice(text, tr("Tools: back to the full set for this session.", "工具：本次会话已恢复完整工具集。"))
 	}
 }
 
@@ -345,14 +360,14 @@ func (a *app) doctorCommand(cmd string) {
 	if err != nil {
 		cfgPath = "(unavailable: " + err.Error() + ")"
 	}
-	b.WriteString("Version: " + Version)
-	b.WriteString("\nConfig: " + cfgPath)
+	b.WriteString(tr("Version: ", "版本：") + Version)
+	b.WriteString(tr("\nConfig: ", "\n配置：") + cfgPath)
 	if sh, err := tools.FindShell(""); err != nil {
-		b.WriteString("\nShell: none (" + err.Error() + ")")
+		b.WriteString(tr("\nShell: none (", "\nShell：无（") + err.Error() + ")")
 	} else {
-		b.WriteString("\nShell: " + sh.Label())
+		b.WriteString(tr("\nShell: ", "\nShell：") + sh.Label())
 	}
-	b.WriteString("\nProvider: " + a.cfg.provider())
+	b.WriteString(tr("\nProvider: ", "\n服务商：") + a.cfg.provider())
 	window := a.model.getWindow()
 	if window <= 0 {
 		window = modelWindow(a.cfg.Model)
@@ -360,35 +375,37 @@ func (a *app) doctorCommand(cmd string) {
 	if window <= 0 {
 		window = compact.DefaultWindowTokens
 	}
-	fmt.Fprintf(&b, "\nModel: %s (context window %d)", a.cfg.Model, window)
+	fmt.Fprintf(&b, tr("\nModel: %s (context window %d)", "\n模型：%s（上下文窗口 %d）"), a.cfg.Model, window)
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
-		b.WriteString("\nAPI key: not set")
+		b.WriteString(tr("\nAPI key: not set", "\nAPI 密钥：未设置"))
 	} else {
-		b.WriteString("\nAPI key: set")
+		b.WriteString(tr("\nAPI key: set", "\nAPI 密钥：已设置"))
 	}
-	fmt.Fprintf(&b, "\nApproval: %s (%s)", a.mode().Title(), a.mode().String())
-	b.WriteString("\nSandbox: " + a.cfg.sandboxMode().String())
+	fmt.Fprintf(&b, tr("\nApproval: %s (%s)", "\n审批：%s（%s）"), modeTitle(a.mode()), a.mode().String())
+	b.WriteString(tr("\nSandbox: ", "\n沙箱：") + sandboxName(a.cfg.sandboxMode().String()))
 	if a.mode() == approval.Unsafe {
-		b.WriteString(" (lifted by unsafe mode)")
+		b.WriteString(tr(" (lifted by unsafe mode)", "（无限制模式下已解除）"))
 	}
 	if a.toolsMinimal() {
-		b.WriteString("\nTools: basic (read_file, write_file, edit_file, bash)")
-	} else if a.cfg.Tools.web() {
-		b.WriteString("\nTools: full (read_file, write_file, edit_file, bash, calculate, fetch_url)")
+		b.WriteString(tr("\nTools: basic (", "\n工具：基础（") + strings.Join(a.toolNames(), ", ") + ")")
 	} else {
-		b.WriteString("\nTools: full without fetch_url (read_file, write_file, edit_file, bash, calculate)")
+		b.WriteString(tr("\nTools: full (", "\n工具：完整（") + strings.Join(a.toolNames(), ", ") + ")")
 	}
-	fmt.Fprintf(&b, "\nMCP servers: %d (mount tools: %s)", len(a.cfg.MCPServers), onOff(a.cfg.MCP.mountTools()))
-	b.WriteString("\nSkills provider: " + onOff(a.cfg.Skills.provider()))
-	b.WriteString("\nCompaction: " + onOff(a.cfg.Compaction.enabled()))
+	fmt.Fprintf(&b, tr("\nMCP servers: %d (mount tools: %s)", "\nMCP 服务器：%d（挂载工具：%s）"), len(a.cfg.MCPServers), onOff(a.cfg.MCP.mountTools()))
+	b.WriteString(tr("\nSkills provider: ", "\n技能来源：") + onOff(a.cfg.Skills.provider()))
+	if a.cfg.Compaction.enabled() {
+		fmt.Fprintf(&b, tr("\nCompaction: on (auto at %d%% of the window)", "\n上下文压缩：开（达到窗口 %d%% 时自动压缩）"), a.cfg.Compaction.threshold())
+	} else {
+		b.WriteString(tr("\nCompaction: off", "\n上下文压缩：关"))
+	}
 	ext := a.cfg.Extensions
-	fmt.Fprintf(&b, "\nExtensions: todo=%s plan=%s file_memory=%s llm_classifier=%s otel=%s",
+	fmt.Fprintf(&b, tr("\nExtensions: todo=%s plan=%s file_memory=%s llm_classifier=%s otel=%s", "\n扩展：todo=%s plan=%s file_memory=%s llm_classifier=%s otel=%s"),
 		onOff(ext.todo()), onOff(ext.plan()), onOff(ext.fileMemory()), onOff(ext.llmClassifier()), onOff(ext.otel()))
 	h := a.cfg.Hooks
-	fmt.Fprintf(&b, "\nHooks: on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s",
+	fmt.Fprintf(&b, tr("\nHooks: on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s", "\n钩子：on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s"),
 		onOff(h.OnSessionStart != ""), onOff(h.PreBash != ""), onOff(h.PostBash != ""), onOff(h.PostTurn != ""))
-	b.WriteString("\nSessions: " + a.sessionRoot())
-	b.WriteString("\nFile history: " + tools.DefaultHistoryDir())
+	b.WriteString(tr("\nSessions: ", "\n会话目录：") + a.sessionRoot())
+	b.WriteString(tr("\nFile history: ", "\n文件历史：") + tools.DefaultHistoryDir())
 	trusted, total := 0, 0
 	if a.projects != nil {
 		for _, p := range a.projects.Peek() {
@@ -398,14 +415,14 @@ func (a *app) doctorCommand(cmd string) {
 			}
 		}
 	}
-	fmt.Fprintf(&b, "\nTrusted folders: %d of %d", trusted, total)
+	fmt.Fprintf(&b, tr("\nTrusted folders: %d of %d", "\n受信任目录：%d / %d"), trusted, total)
 	a.notice(cmd, b.String())
 }
 
 // helpCommand lists the commands of yy's own.
 func (a *app) helpCommand(cmd string) {
 	var b strings.Builder
-	b.WriteString("Commands:")
+	b.WriteString(tr("Commands:", "命令："))
 	for _, it := range builtinSlashItems() {
 		b.WriteString("\n" + it.Name + " — " + it.Description)
 	}
@@ -414,7 +431,7 @@ func (a *app) helpCommand(cmd string) {
 
 // exitCommand answers /exit and asks the app to quit.
 func (a *app) exitCommand(cmd string) {
-	a.notice(cmd, "Bye.")
+	a.notice(cmd, tr("Bye.", "再见。"))
 	if a.quitter != nil {
 		a.quitter()
 	}
@@ -422,30 +439,9 @@ func (a *app) exitCommand(cmd string) {
 
 func onOff(v bool) string {
 	if v {
-		return "on"
+		return tr("on", "开")
 	}
-	return "off"
-}
-
-// sandboxName is the human name of a sandbox mode for the settings dialog.
-func sandboxName(v string) string {
-	switch sandbox.ParseMode(v) {
-	case sandbox.Off:
-		return "Off"
-	case sandbox.DangerFullAccess:
-		return "Full access"
-	default:
-		return "Workspace write"
-	}
-}
-
-// approvalName is the human name of an approval mode for the settings dialog.
-func approvalName(v string) string {
-	m := approval.ParseMode(v)
-	if m == approval.Unsafe {
-		m = approval.Auto
-	}
-	return m.Title()
+	return tr("off", "关")
 }
 
 // convMeta reads the chat's transcript meta, from its open store or from
@@ -496,9 +492,9 @@ func (a *app) convMeter(c *conversation) string {
 	}
 	if m.LastContextTokens > 0 && window > 0 {
 		share := float64(m.LastContextTokens) / float64(window) * 100
-		parts = append(parts, fmt.Sprintf("ctx %.0f%%", math.Round(share)))
+		parts = append(parts, fmt.Sprintf(tr("ctx %.0f%%", "上下文 %.0f%%"), math.Round(share)))
 	}
-	parts = append(parts, fmt.Sprintf("%d tok", m.InputTokens+m.OutputTokens))
+	parts = append(parts, fmt.Sprintf(tr("%d tok", "%d tokens"), m.InputTokens+m.OutputTokens))
 	if m.CostKnown {
 		if m.CostUSD < 0.01 && m.CostUSD > 0 {
 			parts = append(parts, fmt.Sprintf("$%.4f", m.CostUSD))

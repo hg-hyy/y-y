@@ -91,6 +91,138 @@ func TestInlineEditResend(t *testing.T) {
 	}
 }
 
+// TestResendKeepsEarlierContext edits a later message and sends it again:
+// the turns before it stay in the transcript and are sent to the model, so
+// the model still knows the conversation, and the chat keeps its name and
+// turn count.
+func TestResendKeepsEarlierContext(t *testing.T) {
+	isolateHome(t)
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: "first answer"},
+		modelTurn{text: "second answer"},
+		modelTurn{text: "third answer"},
+	)
+	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	sendPrompt(t, tt, "first question")
+	waitIdle(t, tt, a)
+	sendPrompt(t, tt, "second question")
+	waitIdle(t, tt, a)
+	turns := a.turns.Peek()
+	if len(turns) != 4 {
+		t.Fatalf("%d turns after two sends, want 4", len(turns))
+	}
+
+	edited := turns[2]
+	a.beginEdit(edited)
+	a.editText.Set("edited question")
+	a.resend(edited)
+	waitIdle(t, tt, a)
+
+	store := a.cur.store
+	if store == nil {
+		t.Fatal("the chat has no transcript")
+	}
+	var texts []string
+	for _, m := range store.ItemsCopy() {
+		texts = append(texts, m.Contents.Text())
+	}
+	all := strings.Join(texts, "\n")
+	for _, want := range []string{"first question", "first answer", "edited question", "third answer"} {
+		if !strings.Contains(all, want) {
+			t.Fatalf("the transcript lost %q: %q", want, all)
+		}
+	}
+	if strings.Contains(all, "second question") || strings.Contains(all, "second answer") {
+		t.Fatalf("the transcript kept the dropped turn: %q", all)
+	}
+	meta := store.MetaCopy()
+	if meta.Turn != 2 {
+		t.Fatalf("turn = %d after the resend, want 2", meta.Turn)
+	}
+	if meta.Title != "first question" {
+		t.Fatalf("title = %q after the resend, want the chat's name kept", meta.Title)
+	}
+	// The resent request carries the earlier turn as history.
+	body := fm.bodyAt(fm.requests() - 1)
+	msgs, _ := body["messages"].([]any)
+	var sent []string
+	for _, m := range msgs {
+		if msg, ok := m.(map[string]any); ok {
+			sent = append(sent, contentText(msg["content"]))
+		}
+	}
+	joined := strings.Join(sent, "\n")
+	if !strings.Contains(joined, "first question") || !strings.Contains(joined, "first answer") {
+		t.Fatalf("the model did not get the earlier turn: %q", joined)
+	}
+	if !strings.Contains(joined, "edited question") {
+		t.Fatalf("the model did not get the edited question: %q", joined)
+	}
+}
+
+// TestResendAfterFailedTurnKeepsContext covers a turn that failed with an API
+// error and is edited and sent again: the earlier turns stay in the
+// transcript instead of being wiped with the failed one.
+func TestResendAfterFailedTurnKeepsContext(t *testing.T) {
+	isolateHome(t)
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: "first answer"},
+		modelTurn{status: 404, errBody: `{"error":{"message":"model not found"}}`},
+		modelTurn{text: "recovered answer"},
+	)
+	a := newApp(config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	sendPrompt(t, tt, "first question")
+	waitIdle(t, tt, a)
+	sendPrompt(t, tt, "continue the plan")
+	waitIdle(t, tt, a)
+	turns := a.turns.Peek()
+	if len(turns) != 4 {
+		t.Fatalf("%d turns after the failed send, want 4", len(turns))
+	}
+	if turns[3].err.Peek() == "" {
+		t.Fatal("the second turn did not fail")
+	}
+
+	failed := turns[2]
+	a.beginEdit(failed)
+	a.editText.Set("continue the plan")
+	a.resend(failed)
+	waitIdle(t, tt, a)
+
+	store := a.cur.store
+	if store == nil {
+		t.Fatal("the chat has no transcript")
+	}
+	var texts []string
+	for _, m := range store.ItemsCopy() {
+		texts = append(texts, m.Contents.Text())
+	}
+	all := strings.Join(texts, "\n")
+	if !strings.Contains(all, "first question") || !strings.Contains(all, "first answer") {
+		t.Fatalf("the failed turn's resend wiped the earlier history: %q", all)
+	}
+	if !strings.Contains(all, "recovered answer") {
+		t.Fatalf("the resent turn's answer is missing: %q", all)
+	}
+	if got := store.MetaCopy().Turn; got != 2 {
+		t.Fatalf("turn = %d after the resend, want 2", got)
+	}
+	// The retried request carries the first turn as history.
+	body := fm.bodyAt(fm.requests() - 1)
+	joined := strings.Join(userTextsOf(body), "\n")
+	if !strings.Contains(joined, "first question") {
+		t.Fatalf("the retried request lost the first turn: %q", joined)
+	}
+}
+
 // TestInlineEditCancel leaves the message untouched when the edit is cancelled.
 func TestInlineEditCancel(t *testing.T) {
 	isolateProfile(t)

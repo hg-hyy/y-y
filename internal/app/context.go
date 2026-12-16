@@ -58,45 +58,56 @@ func (a *app) firstPrompt(c *conversation, store *transcript.Store, text string)
 	return block + text
 }
 
-// folderInfo is where a chat works, what the person allows there, and the
-// person's yy folder.
+// folderInfo is where a chat works and what the person allows there.
 type folderInfo struct {
 	cwd     string
 	trusted bool
 	gitRoot string
-	// configDir is <UserConfigDir>/yy, "" when it cannot be found.
-	configDir string
 }
 
-// userFile is the person's AGENTS.md.
-func (f folderInfo) userFile() string {
-	if f.configDir == "" {
+// userDir is the person's yy folder, %USERPROFILE%\.yy, "" when the home
+// folder cannot be found. It holds AGENTS.md, skills/ and commands/.
+func userDir() string {
+	home := homeDir()
+	if home == "" {
 		return ""
 	}
-	return filepath.Join(f.configDir, "AGENTS.md")
+	return filepath.Join(home, ".yy")
+}
+
+// userFile is the person's AGENTS.md in the user folder:
+// %USERPROFILE%\.yy\AGENTS.md. It applies to every chat, project or not.
+func (f folderInfo) userFile() string {
+	dir := userDir()
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "AGENTS.md")
 }
 
 // userSkills is the folder the person's skills live in.
 func (f folderInfo) userSkills() string {
-	if f.configDir == "" {
+	dir := userDir()
+	if dir == "" {
 		return ""
 	}
-	return filepath.Join(f.configDir, "skills")
+	return filepath.Join(dir, "skills")
 }
 
 // userCommands is the folder the person's custom commands live in.
 func (f folderInfo) userCommands() string {
-	if f.configDir == "" {
+	dir := userDir()
+	if dir == "" {
 		return ""
 	}
-	return filepath.Join(f.configDir, "commands")
+	return filepath.Join(dir, "commands")
 }
 
-// folderFor is the folder of a chat: its project's when it has one, the home
-// folder otherwise, which is trusted. A chat without a project works in the
-// home folder.
+// folderFor is the folder of a chat: its project's when it has one, the
+// default workspace folder otherwise, which is trusted. A chat without a
+// project works in the default workspace folder (%USERPROFILE%\.yy\workspace).
 func (a *app) folderFor(c *conversation) folderInfo {
-	cwd := homeDir()
+	cwd := defaultWorkspace()
 	trusted := true
 	if c != nil {
 		if p := a.projectByID(c.proj); p != nil && p.path != "" {
@@ -109,11 +120,7 @@ func (a *app) folderFor(c *conversation) folderInfo {
 			cwd = wd
 		}
 	}
-	f := folderInfo{cwd: cwd, trusted: trusted, gitRoot: tools.GitRoot(cwd)}
-	if dir, err := os.UserConfigDir(); err == nil {
-		f.configDir = filepath.Join(dir, "yy")
-	}
-	return f
+	return folderInfo{cwd: cwd, trusted: trusted, gitRoot: tools.GitRoot(cwd)}
 }
 
 // skillsFor is the skills a chat's folder offers: the person's always, the

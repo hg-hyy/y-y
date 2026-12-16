@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"yy/internal/yyhome"
 )
 
 // Server is one configured MCP server, as config.json keeps it under
@@ -167,17 +169,13 @@ func Expand(s Server) (Server, error) {
 // ConfigPath is the user's config.json: the only place MCP servers are read
 // from and written to. A repository's own files are never consulted.
 func ConfigPath() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "yy", "config.json"), nil
+	return yyhome.Path("config.json")
 }
 
 // LoadServers reads mcp_servers from the user's config.json. A missing file
 // or key is an empty map.
 func LoadServers() (map[string]Server, error) {
-	path, err := ConfigPath()
+	path, err := yyhome.Resolve("config.json")
 	if err != nil {
 		return nil, err
 	}
@@ -200,10 +198,29 @@ func LoadServers() (map[string]Server, error) {
 	return stored.MCPServers, nil
 }
 
+// AddServer validates srv and stores it under name in the user's config.json,
+// replacing an existing server with the same name. It reports whether an older
+// server with that name was replaced.
+func AddServer(name string, srv Server) (replaced bool, err error) {
+	if err := Validate(name, srv); err != nil {
+		return false, err
+	}
+	servers, err := LoadServers()
+	if err != nil {
+		return false, err
+	}
+	_, replaced = servers[name]
+	servers[name] = srv
+	if err := SaveServers(servers); err != nil {
+		return false, err
+	}
+	return replaced, nil
+}
+
 // SaveServers writes mcp_servers into the user's config.json, keeping every
 // other key the file holds.
 func SaveServers(servers map[string]Server) error {
-	path, err := ConfigPath()
+	path, err := yyhome.Resolve("config.json")
 	if err != nil {
 		return err
 	}

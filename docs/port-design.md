@@ -19,7 +19,7 @@
   二者都保留"原生挂载"可选模式（框架 `tool/mcptool`、`agent/skills`），默认关闭。
 - 安全面：**红线永不越过**（所有模式硬拒）→ 审批四模式 `auto` / `network` / `always` / `unsafe` →
   文件写入沙箱（`workspace_write` 默认）→ 信任文件夹（AGENTS.md 与项目 skills 仅在受信任目录加载）。
-- 上下文：`transcript.json` 归模型所有、可编辑；自动压缩**默认关闭**，仅作溢出兜底；每轮追加 meter 行。
+- 上下文：`transcript.json` 归模型所有、可编辑；自动压缩**默认关闭**，仅作溢出兜底（开启后默认在窗口的 87% 处摘要，阈值可在上下文看板/设置面板调）；每轮追加 meter 行，输入框底部有上下文用量小条，点击弹出上下文看板。
 - 不移植：SOS / WeCom / 知识库 / 浏览器 / 测试编排 / QA 门禁 / 部署 / MCP 管理工具 / 子 Agent /
   TestStudio 的业务提示词（`role.md`、`generation.md` 等）/ 32 个中间件与 40 个 provider 的整套复制。
 
@@ -33,14 +33,14 @@
 |---|---|---|
 | 决定留给模型 | prompt 7 行、1 个 bash 工具、无规则手册 | 默认提示词只描述运行时（工具、工作目录、transcript、meter），不写"怎么做事"的规则 |
 | 模型自管上下文 | `transcript.json` 可编辑，下轮采纳；改坏则回退并报错 | 会话目录内 `transcript.json`，历史 provider 每轮读盘比对 sha |
-| 自动压缩默认关 | `compaction.enabled=false`，仅溢出兜底摘要 | 默认关；估算 token > 窗口 − 16384 时兜底摘要，保留最近约 20000 token |
+| 自动压缩默认关 | `compaction.enabled=false`，仅溢出兜底摘要 | 默认关；开启后默认按窗口的 87% 触发（`percent` 50–95 可调；`reserve_tokens>0` 时按它换算），兜底摘要保留最近约 20000 token |
 | 模型设超时、可后台 | `bash(command, timeout_s)`，detached 用 `nohup ... &` | `bash(command, timeout_s, description)`，超时杀进程树；detached 写法写进工具描述 |
 | 每轮给 meter | 每轮追加一行：轮次、上下文大小、token、成本、耗时 | 同样追加为 harness 行，UI 状态行同步显示 |
 | MCP 不是工具 | `freehand mcp tools/call` 由 bash 调用，首条消息只报 server 名 | `yy mcp tools/call` 同构；可选原生挂载关闭 |
 | Skills 只给索引 | 首条消息列 `- name: desc (path)`，模型自己 Read | 首条消息 `<skills>` 块 + `read_file`；`disable-model-invocation` 只隐藏模型面 |
 | 信任目录 | 首次进目录询问；未信任不加载 AGENTS.md / 项目 skills | `trusted_folders` 存配置；headless 未信任则跳过 |
 | 钩子只归用户 | `pre_bash` 非零退出即拒并回传理由；`post_bash`、`post_turn` | 同名四事件，只读用户配置，仓库不能注入 |
-| 撤销 | 每轮前快照到私有 git 仓库；`/undo` 逐轮还原 | P1 用 FileHistory 逐文件留底；全目录快照作为 P6 可选增强 |
+| 撤销 | 每轮前快照到私有 git 仓库；`/undo` 逐轮还原 | P1 用 FileHistory 逐文件留底；P6 起再加每轮目录快照（`internal/snapshot`，存 `%USERPROFILE%\.yy\snapshots\`，不写项目目录），`/undo` 优先还原快照，覆盖 shell 改动 |
 
 **明确不做的**（FreeHand AGENTS.md 原文）：不默认加 plan mode、todo 工具、子 Agent 工具、自动压缩、审批弹窗。
 yy 的例外只有一条：**桌面通用用户需要安全兜底**，因此审批与红线作为"安全层"存在，但默认不改变模型决策面
@@ -59,7 +59,7 @@ yy 的例外只有一条：**桌面通用用户需要安全兜底**，因此审�
 | 消息注入（steer） | `agent.Config.EnableMessageInjection` + `session.EnqueueMessages` | **用** | 运行中用户再发消息，下一步送达 |
 | 会话状态 | `agent.Session`（`Get/Set/MarshalJSON/UnmarshalJSON`） | **用** | 持久化会话状态（审批 standing rules 等） |
 | 历史 | `agent.HistoryProvider`（默认内存） | **自写** | `fileHistory`：读写 `transcript.json`、采纳模型编辑、每轮持久化 |
-| 压缩 | `agent/compaction`（summarization / slidingwindow / toolresult / truncation / contextwindow + `NewHistoryProvider`） | **用（兜底）** | 默认关；溢出时调用一次摘要策略 |
+| 压缩 | `agent/compaction`（summarization / slidingwindow / toolresult / truncation / contextwindow + `NewHistoryProvider`） | **用（兜底）** | 默认关；开启后到阈值（默认窗口 87%，`percent` 可调）时调用一次摘要策略；`/compact` 随时手动触发 |
 | Todo | `agent/harness/todo` | **可选，默认关** | `todo.enabled=true` 才挂 |
 | Plan/Execute 模式 | `agent/harness/agentmode` | **可选，默认关** | 默认不启用 plan 模式 |
 | 文件记忆 | `agent/harness/filememory` | **可选，默认关** | 默认用 `transcript.json`，不另开 memory 目录 |
@@ -95,8 +95,17 @@ yy 的例外只有一条：**桌面通用用户需要安全兜底**，因此审�
 2. 需要 Gemini/Vertex 原生能力（内置工具、Live、grounding）成为主路径；
 3. MAF-Go 出现无法绕过的不兼容变更或长期停更，且本地 replace 无法自行修补。
 
-**隔离约束（无论用哪个框架都要做）**：框架类型不得越过 `internal/agentx`（模型调用、消息转换、工具执行、审批事件、会话读写）；
-业务层只认 yy 自己的消息/工具/审批/会话类型。这样即使将来切换 ADK，改动也只落在适配层。
+**隔离约束（设计原意）与偏差记录（2026-12-16）**：设计稿原要求"框架类型不得越过 `internal/agentx`（模型调用、消息转换、工具执行、审批事件、会话读写），
+业务层只认 yy 自己的类型，以便将来切换 ADK"。
+
+- **实际做法（偏差）**：没有建立 `internal/agentx`。框架类型直接出现在 `internal/app`（`agent.go`/`chat.go`/`commands.go`/`llm.go`/`mcptools.go`/`queue.go`/`sessions.go`/`skills_provider.go`）
+  与四个内核包 `internal/approval`、`internal/compact`、`internal/session`、`internal/transcript`（及相应测试）。原因是当前为单 Agent 桌面形态，审批、压缩、history、message 注入都直接接在框架的
+  `tool.ApprovalRequiredFunc`、`agent/compaction`、`agent.HistoryProvider`、`message.*Content` 上；中间再套一层自有类型，等于把框架类型抄一遍并在两层间来回转换，
+  在"不切换框架"的前提下只增加维护面、不带来行为收益（且这些接线已被集成测试锁死）。
+- **降级为触发条件**：`internal/agentx` 不再是当前交付项，而是**未来切换框架时的第一步**。出现 §1.3 的迁移触发条件之一（转服务端/云端形态需要图工作流或多 Agent、
+  Gemini/Vertex 成为主路径、MAF-Go 出现无法绕过的变更或停更）时，再按以下顺序抽层：① 模型调用与消息转换（`llm.go` + `message.*`）；② 工具定义与执行/审批事件
+  （`agent.go` 的 `tools()`/`prepare()` + `internal/approval`）；③ 会话与历史读写（`internal/transcript`、`internal/session`、`fileHistory`）。抽层前的风险由本地 `replace` 锁 commit（`6bb6944`）
+  与集成测试兜底（见 §4 风险表）。
 
 ### 1.4 从 TestStudio 移植的通用内核（裁剪后）
 
@@ -128,29 +137,38 @@ yy/
     policy/      红线与危险判定（ToolAccessPolicy 的 Go 版）、审批模式
     approval/    红线 guard（Function 中间件）+ toolapproval 接入 + UI 请求/响应桥
     sandbox/     路径策略与 CheckWrite
-    tools/       read_file / write_file / edit_file / bash / fetch_url / calculate
+    tools/       read_file / write_file / edit_file / bash / fetch_url / calculate / ssh
     session/     sessions/<id>/ 读写、fork/rename/delete、journal、repair
     transcript/  transcript / meta / meter 行 / 编辑采纳 / 成本统计
     prompt/      系统提示词、unsafe/basic 指令、上下文块
     mcp/         MCP 客户端（stdio / streamable HTTP）+ `yy mcp` CLI
-    skills/      SKILL.md 发现、自定义命令
+    skills/      SKILL.md 发现、自定义命令、`yy skill` 安装器（cli.go）
     compact/     兜底摘要（封装 agent/compaction）
     hooks/       pre_bash / post_bash / post_turn / on_session_start
     models/      内置价格表与上下文窗口
 ```
 
-### 2.2 数据目录（`%APPDATA%\yy\`，权限 0700）
+### 2.2 数据目录（`%USERPROFILE%\.yy\`，权限 0700）
+
+yy 的全部数据都在用户目录下的 `.yy`：配置、用户级指令/技能/命令，以及运行时数据。
 
 | 路径 | 内容 |
 |---|---|
-| `config.json` | provider/model/approval/mcp_servers/trusted_folders/compaction/tools 开关（0600） |
-| `auth.json` | API Key（0600，与 config 分离） |
+| `config.json` | provider/model/approval/sandbox/mcp_servers/trusted_folders/compaction/tools 开关（0600，**不含 API key**） |
+| `auth.json` | 模型端点密钥 `{"apiKey":"…"}`（0600；旧 `config.json` 的 `apiKey` 首次读取时自动迁移过来） |
+| `models.json` | 模型上下文窗口/价格缓存（覆盖内置表） |
 | `AGENTS.md` | 用户级指令（每个会话首条消息带上） |
 | `skills/` | 用户级技能（`<name>/SKILL.md`） |
 | `commands/` | 用户级自定义命令（`<name>.md`，`$ARGUMENTS`） |
 | `sessions/<id>/` | `transcript.json`、`meta.json`、`journal.jsonl`、`calls/` |
-| `workspaces/<id>/` | "无项目"会话的持久工作目录 |
-| `models.json` | 模型上下文窗口/价格缓存 |
+| `exports/<sid>.md` | `/export` 导出的 Markdown |
+| `file-history/` | 文件工具修改前的留底（`/undo` 使用） |
+| `snapshots/<session>/turn-NNNN/` | 每轮开始前的目录快照（`meta.json` + `files/`，`/undo` 优先还原它，覆盖 shell 改动；保留最近 20 轮） |
+| `memory/` | file memory 扩展（默认关闭） |
+| `logs/yy.log` | 运行日志（启动、轮次、错误、panic 堆栈；超过 1 MB 轮转为 `yy.log.1`，不记录提示词与对话内容） |
+| `workspace/` | 无项目聊天的默认工作区：agent 产出的文件放在这里，与 yy 自身数据分开 |
+
+旧位置 `%APPDATA%\yy\` 下的同名文件/目录在首次读取或使用时自动迁移过来（`internal/yyhome`）。
 
 项目侧（仅信任目录）：`AGENTS.md`（git root → cwd）、`.agents/skills/`、`.yy/skills/`、`.yy/commands/`。
 
@@ -243,7 +261,7 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
 ### Phase 1 — 策略与审批内核（2–3 天）
 
 **状态：已完成（2026-12-16）**。`internal/policy`（三态判定、`Explain`、不可逆/凭据外发/危险命令规则、
-`RmIsIrreversible`/`RmLooksDangerous`、63 条 `RedlineCases`）与 `internal/approval`（四模式 `Decide`、
+`RmIsIrreversible`/`RmLooksDangerous`/`RemoveItemIsIrreversible`、91 条 `RedlineCases`）与 `internal/approval`（四模式 `Decide`、
 `AutoRule`/`ToolApproval`、`Guard` Function 中间件、`Bridge` 审批往返）落地；yy 的工具改由
 `ApprovalRequiredFunc` 标记，`ask()` 走 `Bridge.Run`（`Run` → `ToolApprovalRequestContent` →
 `CreateResponse` → 下一次 `Run`）；配置四值（`unsafe` 仅会话级、读入归一为 `auto`），`/unsafe [on|off]`
@@ -259,7 +277,8 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
 
 **验收**
 - 红线用例表 ≥50 条（`mkfs`、`dd of=/dev/`、`format X:`、`rd /s /q X:\`、`del /f/s/q X:\`、fork bomb、
-  `rm -rf /`、`rm -rf ~`、`rm -rf /*`、`rm -rf C:\`、`shutdown/reboot`、凭据+网络外发等）：
+  `rm -rf /`、`rm -rf ~`、`rm -rf /*`、`rm -rf C:\`、PowerShell `Remove-Item -Recurse C:\` / `ri -Recurse $env:USERPROFILE`、
+  `shutdown/reboot`、凭据+网络外发等）：
   在 `auto/network/always/unsafe` 四种模式下**全部拒绝且工具未执行**（负向断言 + 假工具调用计数为 0）；
 - `auto`：非危险不弹窗直接执行，危险弹窗；`network`：仅触及网络的危险弹窗；`always`：写/执行全部弹窗；
   `unsafe`：非红线不弹窗，红线仍拒；
@@ -293,7 +312,7 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
 
 ### Phase 3 — 提示词、上下文与 transcript（2–3 天）
 
-**状态：已完成（2026-12-16）**。`internal/transcript`（`Store` 管 `transcript.json`/`transcript.last_good.json`/`meta.json`，原子写、sha 比对采纳外部编辑并保留本轮尾部 `Items[SavedLen:]`、坏 JSON 回退上一版并提示、`Revert` 恢复 last_good 并附 API 拒绝原因、`DiscardTurn`、`EndTurn` 追加 meter 行、usage 统计与无 usage 时估算、`Provider` 按 `agent.Session` 绑定 store，配合 `RequirePerServiceCallHistoryPersistence`）、`internal/prompt`（`DefaultInstructions` ≤1600 含 `{transcript_path}` 替换与 `fetch_url` 随 `tools.web` 开关、`UnsafeInstructions` ≤500 含红线/证据口径、`ContextBlock` 的 `<environment>` 与仅信任目录才带的 `<user_instructions>`/`<project_instructions>`（root→cwd，AGENTS.md 优先 CLAUDE.md）、`<skills>`（过滤 `disable-model-invocation`）、`<mcp>`，空项省略与超长截断、`ProjectFiles`/`SkillDirs`）、`internal/skills`（SKILL.md frontmatter 发现）与 `internal/tools` 的 `GitRoot` 落地；主包 `AgentConfig.Instructions` 留空，每次 run 用 `agent.WithInstructions(a.instructions(store.Path()))`（unsafe 切短提示词），`ask` 绑定 store、失败且有待采纳编辑时 `Revert` 后用原消息重试一次、失败/取消 `DiscardTurn`、成功 `EndTurn`；`context.go` 的 `ensureStore`（`%APPDATA%\yy\sessions\<sid>`）、`firstPrompt`（首条消息且非 unsafe 时前置 `<context>`）、`contextBlock`；`trust.go` 首次在项目发消息弹信任询问（`Trust folder`/`Don't trust`，答案写入 `projectConfig.Trusted` 落盘，之后不再问），未信任只跳过 AGENTS.md 与项目 skills；`send`/`beginSend` 拆分，`/unsafe` 不挂 `<context>`；删除 `config.Deep`、`deepPill`、composer 的 Web 按钮与 `extraInstructions`。测试：`internal/transcript` 覆盖往返与 meter、轮间编辑采纳、轮中编辑保留尾部、坏 JSON 回退、`Revert` 重试消息、无 usage 估算、`DiscardTurn`、Provider 绑定、`parseItems` 表驱动与 `Reset`；`internal/prompt` 覆盖提示词预算与占位符、unsafe 红线、`<context>` 空/未信任/信任/截断/空文件、`ProjectFiles`、`SkillDirs`；主包 `phase3_flow_test.go` 用假 SSE 端到端验证默认/unsafe 提示词切换、信任弹窗与 `<context>`（信任前后、不信任落盘不再问、纯环境会话只有 `<environment>`、后续消息不带 context）、外部编辑被下一轮采纳并保存尾部、坏 JSON 回退提示、HTTP 400 拒绝后恢复 last_good 并重试一次、usage chunk 的 meter 行与 meta 数字。
+**状态：已完成（2026-12-16）**。`internal/transcript`（`Store` 管 `transcript.json`/`transcript.last_good.json`/`meta.json`，原子写、sha 比对采纳外部编辑并保留本轮尾部 `Items[SavedLen:]`、坏 JSON 回退上一版并提示、`Revert` 恢复 last_good 并附 API 拒绝原因、`DiscardTurn`、`EndTurn` 追加 meter 行、usage 统计与无 usage 时估算、`Provider` 按 `agent.Session` 绑定 store，配合 `RequirePerServiceCallHistoryPersistence`）、`internal/prompt`（`DefaultInstructions` ≤1600 含 `{transcript_path}` 替换与 `fetch_url` 随 `tools.web` 开关、`UnsafeInstructions` ≤500 含红线/证据口径、`ContextBlock` 的 `<environment>` 与仅信任目录才带的 `<user_instructions>`/`<project_instructions>`（root→cwd，仅 AGENTS.md）、`<skills>`（过滤 `disable-model-invocation`）、`<mcp>`，空项省略与超长截断、`ProjectFiles`/`SkillDirs`）、`internal/skills`（SKILL.md frontmatter 发现）与 `internal/tools` 的 `GitRoot` 落地；主包 `AgentConfig.Instructions` 留空，每次 run 用 `agent.WithInstructions(a.instructions(store.Path()))`（unsafe 切短提示词），`ask` 绑定 store、失败且有待采纳编辑时 `Revert` 后用原消息重试一次、失败/取消 `DiscardTurn`、成功 `EndTurn`；`context.go` 的 `ensureStore`（`%USERPROFILE%\.yy\sessions\<sid>`）、`firstPrompt`（首条消息且非 unsafe 时前置 `<context>`）、`contextBlock`；`trust.go` 首次在项目发消息弹信任询问（`Trust folder`/`Don't trust`，答案写入 `projectConfig.Trusted` 落盘，之后不再问），未信任只跳过 AGENTS.md 与项目 skills；`send`/`beginSend` 拆分，`/unsafe` 不挂 `<context>`；删除 `config.Deep`、`deepPill`、composer 的 Web 按钮与 `extraInstructions`。测试：`internal/transcript` 覆盖往返与 meter、轮间编辑采纳、轮中编辑保留尾部、坏 JSON 回退、`Revert` 重试消息、无 usage 估算、`DiscardTurn`、Provider 绑定、`parseItems` 表驱动与 `Reset`；`internal/prompt` 覆盖提示词预算与占位符、unsafe 红线、`<context>` 空/未信任/信任/截断/空文件、`ProjectFiles`、`SkillDirs`；主包 `phase3_flow_test.go` 用假 SSE 端到端验证默认/unsafe 提示词切换、信任弹窗与 `<context>`（信任前后、不信任落盘不再问、纯环境会话只有 `<environment>`、后续消息不带 context）、外部编辑被下一轮采纳并保存尾部、坏 JSON 回退提示、HTTP 400 拒绝后恢复 last_good 并重试一次、usage chunk 的 meter 行与 meta 数字。
 
 **目标**
 - 默认 instructions 重写为 FreeHand 式运行时描述（≤1600 字符）；unsafe 提示词 ≤500 字符（含红线与证据口径）；
@@ -325,7 +344,7 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
 - 撤销：`FileHistory` 逐轮留底，`/undo` 还原上一轮 `write_file`/`edit_file` 的改动（`/rewind-files` 同义）；
 - 会话 `meta.json` 记 provider/model/cwd/trusted/created/updated/token 累计。
 
-**状态：已完成（2026-12-16）**。`internal/session`（`List` 按 `UpdatedAt` 降序、跳过隐藏与空目录，无 meta 时按 `transcript.json` 的 mtime 回退；`Fork` 复制整个会话目录、标题加 ` (fork)`、清 `pinned`、双方记 journal，失败清理目标；`Delete` 默认移入 `sessions/.trash/<id>`（重名加时间戳后缀），`config.TrashSessions=false` 时直接移除；`journal.jsonl` 全局锁追加、坏行跳过；`Repair`/`RepairItemsWith` 按 `CallID` 配对修复半截快照，`RepairNote` 补 `[harness] this tool call has no result: <name>`，`RepairDrop` 成对丢弃，游离 result 丢弃、幂等并写盘）、`internal/transcript` 的 `Meta` 增加会话元数据（`title`/`project_path`/`pinned`/`provider`/`model`/`cwd`/`trusted`/`created_at`/`updated_at`）及 `MetaCopy`/`SetMeta`/`ReplaceItems`/`ItemsCopy`，`EndTurn` 写 `updated_at`；`internal/tools` 的 `History` 增加 `Entry.Turn`/`Undone`、`CaptureTurn`、`UndoLast(session)`（取该会话未撤销的最大 Turn，新→旧逐个 `Restore` 并标记 undone，还原前仍留底）与 `Workspace.Session/Turn`；主包 `sessions.go` 负责启动恢复（`restoreSessions` 先修复再建列表并按 `ProjectPath` 归入项目；`hydrate` 首次打开时由 `turnsFromStore` 从 transcript 重建气泡与已完成步骤，跳过 `[harness] ` 行与 meter 行、去掉 `<context>` 块；`fillMeta`/`persistMeta` 写元数据；`clearChat`/`resumeCommand`/`forkChat`/`renameCommand`/`undoFiles`）；`chat.go` 的 `command()` 新增 `/new`、`/clear`、`/resume [名字或 id]`、`/fork`、`/rename <名字>`、`/undo`、`/rewind-files`、`/stop`，`send()` 在运行中经 `a.model.getSession` 取会话后 `EnqueueMessages` 并显示为用户 turn；`agent.go` 开启 `EnableMessageInjection`，`workspace(ctx)` 填入 `Session`/`Turn`，成功后 journal 记 `turn_end`；`meta.json` 记 provider/model/cwd/trusted/created/updated/token 累计。测试：`internal/session` 覆盖列表排序与容错、fork 独立、删除进回收/直接移除、journal 追加读取与并发追加、修复表驱动 7 例与真实 transcript 落盘；`internal/tools` 新增 `TestUndoLastRestoresOneTurn`（同轮多次修改回滚到轮前、二次撤销回上一轮、跨会话互不影响）；主包 `phase4_flow_test.go` 端到端验证重启后会话列表与历史恢复并继续对话（下一请求含旧历史与新消息、`<context>` 只在首条）、fork 后各自独立、删除进 `.trash` 或 `TrashSessions=false` 直接移除、崩溃快照启动即修复且请求体无裸 call、运行中 steer 进入下一请求、`/stop` 杀掉工具进程且不留下未完成 call、`/undo` 与 `/rewind-files` 逐字节还原（含 CRLF）与无留底提示、`/rename`/`/new`/`/resume`/`/clear`/`/stop` 行为、两个会话并发运行互不串写；`main_test.go` 的 `TestMain` 与 `isolateProfile` 把所有测试的 profile 指向临时目录，避免读写真实会话。（本机缺 gcc，`CGO_ENABLED=1 go test -race` 无法执行；并发以并发会话端到端测试与 journal 并发追加单测覆盖，待在具备 cgo 的环境补跑 `go test -race ./...`。）
+**状态：已完成（2026-12-16）**。`internal/session`（`List` 按 `UpdatedAt` 降序、跳过隐藏与空目录，无 meta 时按 `transcript.json` 的 mtime 回退；`Fork` 复制整个会话目录、标题加 ` (fork)`、清 `pinned`、双方记 journal，失败清理目标；`Delete` 默认移入 `sessions/.trash/<id>`（重名加时间戳后缀），`config.TrashSessions=false` 时直接移除；`journal.jsonl` 全局锁追加、坏行跳过；`Repair`/`RepairItemsWith` 按 `CallID` 配对修复半截快照，`RepairNote` 补 `[harness] this tool call has no result: <name>`，`RepairDrop` 成对丢弃，游离 result 丢弃、幂等并写盘）、`internal/transcript` 的 `Meta` 增加会话元数据（`title`/`project_path`/`pinned`/`provider`/`model`/`cwd`/`trusted`/`created_at`/`updated_at`）及 `MetaCopy`/`SetMeta`/`ReplaceItems`/`ItemsCopy`，`EndTurn` 写 `updated_at`；`internal/tools` 的 `History` 增加 `Entry.Turn`/`Undone`、`CaptureTurn`、`UndoLast(session)`（取该会话未撤销的最大 Turn，新→旧逐个 `Restore` 并标记 undone，还原前仍留底）与 `Workspace.Session/Turn`；主包 `sessions.go` 负责启动恢复（`restoreSessions` 先修复再建列表并按 `ProjectPath` 归入项目；`hydrate` 首次打开时由 `turnsFromStore` 从 transcript 重建气泡与已完成步骤，跳过 `[harness] ` 行与 meter 行、去掉 `<context>` 块；`fillMeta`/`persistMeta` 写元数据；`clearChat`/`resumeCommand`/`forkChat`/`renameCommand`/`undoFiles`）；`chat.go` 的 `command()` 新增 `/new`、`/clear`、`/resume [名字或 id]`、`/fork`、`/rename <名字>`、`/undo`、`/rewind-files`、`/stop`，`send()` 在运行中经 `a.model.getSession` 取会话后 `EnqueueMessages` 并显示为用户 turn；`agent.go` 开启 `EnableMessageInjection`，`workspace(ctx)` 填入 `Session`/`Turn`，成功后 journal 记 `turn_end`；`meta.json` 记 provider/model/cwd/trusted/created/updated/token 累计。测试：`internal/session` 覆盖列表排序与容错、fork 独立、删除进回收/直接移除、journal 追加读取与并发追加、修复表驱动 7 例与真实 transcript 落盘；`internal/tools` 新增 `TestUndoLastRestoresOneTurn`（同轮多次修改回滚到轮前、二次撤销回上一轮、跨会话互不影响）；主包 `phase4_flow_test.go` 端到端验证重启后会话列表与历史恢复并继续对话（下一请求含旧历史与新消息、`<context>` 只在首条）、fork 后各自独立、删除进 `.trash` 或 `TrashSessions=false` 直接移除、崩溃快照启动即修复且请求体无裸 call、运行中 steer 进入下一请求、`/stop` 杀掉工具进程且不留下未完成 call、`/undo` 与 `/rewind-files` 逐字节还原（含 CRLF）与无留底提示、`/rename`/`/new`/`/resume`/`/clear`/`/stop` 行为、两个会话并发运行互不串写；`main_test.go` 的 `TestMain` 与 `isolateProfile` 把所有测试的 profile 指向临时目录，避免读写真实会话。（本机缺 C 编译器当时未跑 `-race`；2026-12-16 装 scoop llvm/clang 后已补跑关键包 `-race`，结果见 Phase 8 状态。）
 
 **验收**
 - 关闭进程再启动：会话列表完整、选中会话恢复全部历史并可继续对话；
@@ -344,9 +363,9 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
   `yy mcp remove <name>`、`yy mcp tools <server> [tool]`、`yy mcp call <server> <tool> '<json>'`；
   配置写入 `mcp_servers`，仓库不能添加；
 - 首条消息 `<mcp>` 块只列 server 名与两条命令（无 schema）；
-- Skills：`internal/skills` 发现 `%APPDATA%\yy\skills\` 与信任项目的 `.agents/skills`、`.yy/skills`；
+- Skills：`internal/skills` 发现 `%USERPROFILE%\.yy\skills\` 与信任项目的 `.agents/skills`、`.yy/skills`；
   SKILL.md frontmatter `name`/`description`/`disable-model-invocation`；`/skills` 列出；`/NAME` 发送"使用 NAME 技能"；
-- 自定义命令：`%APPDATA%\yy\commands\<name>.md` 与信任项目 `.yy/commands/<name>.md`，`$ARGUMENTS` 替换，`/` 菜单显示 `description`；
+- 自定义命令：`%USERPROFILE%\.yy\commands\<name>.md` 与信任项目 `.yy/commands/<name>.md`，`$ARGUMENTS` 替换，`/` 菜单显示 `description`；
 - 可选原生挂载（默认关，配置开）：
   - `mcp.mount_tools=true` → `tool/mcptool` 把 MCP 工具挂为函数工具（标记需审批）；
   - `skills.provider=true` → `agent/skills` + `fsskills` + `ScriptRunner`（`load_skill`/`read_skill_resource`/`run_skill_script`），
@@ -366,8 +385,8 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
 ### Phase 6 — 压缩兜底、成本、钩子与可选扩展（2–3 天）
 
 **目标**
-- 兜底压缩：默认关闭；估算 token > 窗口 − `reserve_tokens`(16384) 时，用 `agent/compaction` 摘要策略或自写摘要，
-  保留最近约 `keep_recent_tokens`(20000)；`/compact` 手动触发；
+- 兜底压缩：默认关闭；开启后估算 token 超过窗口的 `percent`（默认 87，可配 50–95）或超过 窗口 − `reserve_tokens`（`reserve_tokens>0` 时优先）时，用 `agent/compaction` 摘要策略或自写摘要，
+  保留最近约 `keep_recent_tokens`(20000)；`/compact` 手动触发；输入框底部的上下文看板可调开关与阈值；
 - `tool_output_max_chars` 中段截断（P2 已实现则在此统一配置与展示）；
 - 成本：内置模型价格表（`models.json` 可覆盖），meter 行与状态行显示 token/成本/上下文占比；
 - 钩子：`on_session_start`、`pre_bash`（非零退出→拒绝并把 stderr 作为理由回给模型）、`post_bash`、`post_turn`；
@@ -385,14 +404,15 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
 - `pre_bash` 非零：命令不执行，stderr 文本进入工具结果；`post_*` 失败不影响会话；
 - 可选开关全关时，提示词与工具表快照与 P3 完全一致（防回归）。
 
-**状态：已完成（2026-12-16）**。`internal/models`：内置价格表（`gpt-4.1/gpt-4.1-mini/gpt-4.1-nano/gpt-4o/gpt-4o-mini/o3-mini/gpt-5/gpt-5-mini`，含 `input/cached/output` 单价与 `context_window`），`Load()` 读取 `%APPDATA%\yy\models.json` 覆盖（裸 map 或 `{"models":{...}}`，缺失/坏 JSON 保持内置），`LoadFile` 供测试注入，`Lookup` 精确→忽略大小写→最长前缀（`name-`/`name:`），`Table.ContextWindow` 查窗口，`CostMicros(model, input, cached, output)` 返回 micro-dollar 整数（误差 0）与 `Cost` 浮点。`internal/transcript`：`Meta` 增加 `CostMicros`（保留 `CostUSD`/`CostKnown` 兼容旧记录，`Open` 时按价格表回填旧 `CostUSD`），`accountLocked` 按 `Meta.Model` 逐 usage 累加，未知模型 `CostKnown=false` 不显示成本；meter 行小额用 `$%.4f`、大额 `$%.2f`；新增 `Compact(items)`（替换 `Items`/`SavedLen`/清 `EditedPending`/重算 `LastContextTokens`/落盘并写快照）与导出 `EstimateTokens(items)`。`internal/compact`：`Compactor` 封装框架 `agent/compaction.SummarizationStrategy`（`Trigger: Always()`、`Target: TokensBelow(keepRecent)`、`MinimumPreservedGroups=&1`、`SummarizationPrompt=&SummaryPrompt` 要求 `## Goal`/`## Progress`/`## Next Steps` 三段 Markdown），`Config{WindowTokens, ReserveTokens(默认 16384), KeepRecentTokens(默认 20000)}`、`DefaultWindowTokens=128000`、`Limit()`、`Needs(items)`（`EstimateTokens > 窗口 − reserve`）、`Compact(ctx, items, force)`（`!force && !Needs` 直接返回不调摘要器；摘要失败恢复原历史并返回 `Compacted=false`；`tokenCounter` 用 rune/4 估算）。`internal/tools`：`Shell.Exec(ctx, ShellRun{Command, Dir, Timeout, MaxChars, Env})` 返回 `ShellResult{Stdout, Stderr, Code, TimedOut}` 不再拼文本，`FormatShellResult(res, timeout, maxChars)` 统一生成 `[timeout]`/`[exit N]`/`[stderr]`/`(no output)` 并走 `TruncateMiddle`（`DefaultOutputMaxChars=20000`），`Run` 委托 `Exec` 保持旧行为。`internal/hooks`：事件 `on_session_start`/`pre_bash`/`post_bash`/`post_turn`，`Runner{Config, Shell, Timeout(默认 30s), Env}` 通过本机 shell 在会话项目根目录执行脚本（env 带 `YY_HOOK`，`pre_bash` 另带 `YY_BASH_COMMAND`）；`PreBash` 非零退出/超时/启动失败一律拒绝并把 `trim(Stderr)`（空则 stdout，再空则 `the hook exited with code N`）作为理由；`Fire` 未配置跳过、失败忽略（`post_*` 不影响会话）。`internal/approval`：`ClassifyFunc`、`ClassifierRule(mode, classify)`（`Always` 跳过、红线不分类、nil 分类器 fail-closed 返回 false 走弹窗、分类器返回 true 自动批准），`ToolApproval(mode, extra ...AutoApprovalRule)` 支持追加规则。`config.go`：`tool_output_max_chars`（指针，`outputMaxChars()` 默认 20000）、`hooks`（`hooks.Config`）、`compaction{enabled, window, reserve_tokens, keep_recent_tokens}`（`enabled()` 默认 false）、`extensions{todo, plan, file_memory, llm_classifier, otel}`（全默认 false，`on(v)` 仅显式 true 开启）；`loadConfig` 只从用户配置拷贝这四项，项目内 `.yy/config.json`/`yy/config.json` 不生效。主包：新增 `llm.go`（`summarizer` 把框架传入的消息列表转成 system/user/assistant 文本请求走 openai 流式 `chatText`，不写 transcript/meter；`classifier` 用 `allow`/`deny` 单词提示词，只有 `allow` 前缀才自动批准，错误/空/其它回答 fail-closed；`messageText` 拼接文本、工具调用与工具结果）；`agent.go`：`model` 增加 `memory`/`compactor`/`window`，`prepare()` 按 `extensions` 追加 `todo.New(nil)`、`agentmode.New`、`filememory.New(<UserConfigDir>/yy/memory)`（`closeResources` 关闭）、`otelprovider.NewMiddleware(SourceName:"yy")` 中间件、`approval.ClassifierRule`，并构建 `compact.New(...)`（窗口取 `compaction.window` 或 `models.ContextWindow` 或 `DefaultWindowTokens`）；`runBash` 先 `PreBash` 拒绝则返回 `the command was refused by the pre_bash hook: <stderr>` 不执行命令，执行后 `Fire(post_bash, YY_BASH_COMMAND/YY_BASH_EXIT)`，`MaxChars` 取 `outputMaxChars()`；`ask()` 首轮 `Fire(on_session_start, YY_SESSION=<store.Dir()>)`、压缩开启时每轮 `compactHistory(force=false)`、`EndTurn` 后写 `session.Event{Type:"turn_end"}` 并 `Fire(post_turn, YY_TURN)`；`compactHistory` 统一入口，压缩成功才 `store.Compact(out)`；`describeCall` 补充 todo/mode/file_memory 工具步骤文案；`chat.go` + `slash.go` 增加 `/compact`（运行中拒绝、空历史/无需压缩提示、成功写 `session.Event{Type:"compact"}` 并在对话里报告前后消息与 token 数）；`view.go` 在状态行 `workedFor` 旁追加 `meterText(t)`（`context N% · N tokens · $cost`，窗口取 `model.getWindow()`，未知模型不显示成本）。测试：`phase6_flow_test.go`（默认配置 0 次摘要且超窗口也不触发、构造超窗口历史恰好一次摘要且保留最近消息完整/摘要带三节/`LastContextTokens` 下降、`/compact` 手动触发写 transcript 与 journal、`gpt-4.1-mini` 假 usage `CostMicros=1140` 与 meter 行 `$0.0011` 及状态行文本、`pre_bash` 非零命令未执行且 stderr 进工具结果、`post_bash`/`post_turn` 非零不影响会话且能看到 env、`tool_output_max_chars` 中段截断、钩子只来自用户配置、扩展全关工具表/提示词与 P3 快照一致、各扩展开启后工具与提示词断言、分类器 `allow` 自动批准与 `maybe` 回退弹窗）及 `internal/models`、`internal/compact`、`internal/hooks`、`internal/approval/classifier_test.go`、`internal/transcript/cost_compact_test.go`。`go.mod` 因 `otelprovider` 新增 otel 相关间接依赖。可选「每轮目录快照 → `/undo` 覆盖 shell 改动」本轮未实现（`/undo` 目前仅回退 `edit_file`/`write_file` 记录）。
+**状态：已完成（2026-12-16）**。`internal/models`：内置价格表（`gpt-4.1/gpt-4.1-mini/gpt-4.1-nano/gpt-4o/gpt-4o-mini/o3-mini/gpt-5/gpt-5-mini`，含 `input/cached/output` 单价与 `context_window`），`Load()` 读取 `%USERPROFILE%\.yy\models.json` 覆盖（裸 map 或 `{"models":{...}}`，缺失/坏 JSON 保持内置），`LoadFile` 供测试注入，`Lookup` 精确→忽略大小写→最长前缀（`name-`/`name:`），`Table.ContextWindow` 查窗口，`CostMicros(model, input, cached, output)` 返回 micro-dollar 整数（误差 0）与 `Cost` 浮点。`internal/transcript`：`Meta` 增加 `CostMicros`（保留 `CostUSD`/`CostKnown` 兼容旧记录，`Open` 时按价格表回填旧 `CostUSD`），`accountLocked` 按 `Meta.Model` 逐 usage 累加，未知模型 `CostKnown=false` 不显示成本；meter 行小额用 `$%.4f`、大额 `$%.2f`；新增 `Compact(items)`（替换 `Items`/`SavedLen`/清 `EditedPending`/重算 `LastContextTokens`/落盘并写快照）与导出 `EstimateTokens(items)`。`internal/compact`：`Compactor` 封装框架 `agent/compaction.SummarizationStrategy`（`Trigger: Always()`、`Target: TokensBelow(keepRecent)`、`MinimumPreservedGroups=&1`、`SummarizationPrompt=&SummaryPrompt` 要求 `## Goal`/`## Progress`/`## Next Steps` 三段 Markdown），`Config{WindowTokens, ReserveTokens(默认 16384), KeepRecentTokens(默认 20000)}`、`DefaultWindowTokens=128000`、`Limit()`、`Needs(items)`（`EstimateTokens > 窗口 − reserve`）、`Compact(ctx, items, force)`（`!force && !Needs` 直接返回不调摘要器；摘要失败恢复原历史并返回 `Compacted=false`；`tokenCounter` 用 rune/4 估算）。`internal/tools`：`Shell.Exec(ctx, ShellRun{Command, Dir, Timeout, MaxChars, Env})` 返回 `ShellResult{Stdout, Stderr, Code, TimedOut}` 不再拼文本，`FormatShellResult(res, timeout, maxChars)` 统一生成 `[timeout]`/`[exit N]`/`[stderr]`/`(no output)` 并走 `TruncateMiddle`（`DefaultOutputMaxChars=20000`），`Run` 委托 `Exec` 保持旧行为。`internal/hooks`：事件 `on_session_start`/`pre_bash`/`post_bash`/`post_turn`，`Runner{Config, Shell, Timeout(默认 30s), Env}` 通过本机 shell 在会话项目根目录执行脚本（env 带 `YY_HOOK`，`pre_bash` 另带 `YY_BASH_COMMAND`）；`PreBash` 非零退出/超时/启动失败一律拒绝并把 `trim(Stderr)`（空则 stdout，再空则 `the hook exited with code N`）作为理由；`Fire` 未配置跳过、失败忽略（`post_*` 不影响会话）。`internal/approval`：`ClassifyFunc`、`ClassifierRule(mode, classify)`（`Always` 跳过、红线不分类、nil 分类器 fail-closed 返回 false 走弹窗、分类器返回 true 自动批准），`ToolApproval(mode, extra ...AutoApprovalRule)` 支持追加规则。`config.go`：`tool_output_max_chars`（指针，`outputMaxChars()` 默认 20000）、`hooks`（`hooks.Config`）、`compaction{enabled, window, reserve_tokens, keep_recent_tokens}`（`enabled()` 默认 false）、`extensions{todo, plan, file_memory, llm_classifier, otel}`（全默认 false，`on(v)` 仅显式 true 开启）；`loadConfig` 只从用户配置拷贝这四项，项目内 `.yy/config.json`/`yy/config.json` 不生效。主包：新增 `llm.go`（`summarizer` 把框架传入的消息列表转成 system/user/assistant 文本请求走 openai 流式 `chatText`，不写 transcript/meter；`classifier` 用 `allow`/`deny` 单词提示词，只有 `allow` 前缀才自动批准，错误/空/其它回答 fail-closed；`messageText` 拼接文本、工具调用与工具结果）；`agent.go`：`model` 增加 `memory`/`compactor`/`window`，`prepare()` 按 `extensions` 追加 `todo.New(nil)`、`agentmode.New`、`filememory.New(<UserConfigDir>/yy/memory)`（`closeResources` 关闭）、`otelprovider.NewMiddleware(SourceName:"yy")` 中间件、`approval.ClassifierRule`，并构建 `compact.New(...)`（窗口取 `compaction.window` 或 `models.ContextWindow` 或 `DefaultWindowTokens`）；`runBash` 先 `PreBash` 拒绝则返回 `the command was refused by the pre_bash hook: <stderr>` 不执行命令，执行后 `Fire(post_bash, YY_BASH_COMMAND/YY_BASH_EXIT)`，`MaxChars` 取 `outputMaxChars()`；`ask()` 首轮 `Fire(on_session_start, YY_SESSION=<store.Dir()>)`、压缩开启时每轮 `compactHistory(force=false)`、`EndTurn` 后写 `session.Event{Type:"turn_end"}` 并 `Fire(post_turn, YY_TURN)`；`compactHistory` 统一入口，压缩成功才 `store.Compact(out)`；`describeCall` 补充 todo/mode/file_memory 工具步骤文案；`chat.go` + `slash.go` 增加 `/compact`（运行中拒绝、空历史/无需压缩提示、成功写 `session.Event{Type:"compact"}` 并在对话里报告前后消息与 token 数）；`view.go` 在状态行 `workedFor` 旁追加 `meterText(t)`（`context N% · N tokens · $cost`，窗口取 `model.getWindow()`，未知模型不显示成本）。测试：`phase6_flow_test.go`（默认配置 0 次摘要且超窗口也不触发、构造超窗口历史恰好一次摘要且保留最近消息完整/摘要带三节/`LastContextTokens` 下降、`/compact` 手动触发写 transcript 与 journal、`gpt-4.1-mini` 假 usage `CostMicros=1140` 与 meter 行 `$0.0011` 及状态行文本、`pre_bash` 非零命令未执行且 stderr 进工具结果、`post_bash`/`post_turn` 非零不影响会话且能看到 env、`tool_output_max_chars` 中段截断、钩子只来自用户配置、扩展全关工具表/提示词与 P3 快照一致、各扩展开启后工具与提示词断言、分类器 `allow` 自动批准与 `maybe` 回退弹窗）及 `internal/models`、`internal/compact`、`internal/hooks`、`internal/approval/classifier_test.go`、`internal/transcript/cost_compact_test.go`。`go.mod` 因 `otelprovider` 新增 otel 相关间接依赖。当时「每轮目录快照 → `/undo` 覆盖 shell 改动」未实现（`/undo` 仅回退 `edit_file`/`write_file` 记录）；2026-12-16 已补上 `internal/snapshot`（见 §6）。
 
 ### Phase 7 — 桌面 UX、命令与 headless（2–3 天）
 
 **目标**
 - 命令集：`/new` `/clear` `/resume` `/fork` `/rename` `/skills` `/mcp` `/model` `/context` `/undo` `/diff`
   `/export` `/unsafe` `/tools` `/doctor` `/help` `/exit`；未识别命令给最近似建议，不发给模型；
-- 设置面板：provider/baseURL/key/model、审批模式、沙箱、MCP servers、skills、信任目录；
+- 设置面板：provider/baseURL/key/model、审批模式、沙箱、Auto-compact（开关与阈值滑杆）、MCP servers、skills、信任目录；
+- 输入框底部上下文用量小条，点击弹出上下文看板（分项占比、脚注、自动压缩开关与阈值）；
 - 审批弹窗（复用现有 sidebar 对话框）：显示工具、参数摘要、模式、记住选择；运行中状态行显示当前命令与耗时；
 - 状态行/会话列表显示 meter（上下文占比、token、成本、耗时）；
 - 信任询问弹窗；unsafe 四行提示（≤78 列）与提示符/标题标记；
@@ -421,7 +441,7 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
 2. 源码无 TestStudio 专属标识（工具名、SOS、WeCom、知识库、浏览器、QA 门禁等）；
 3. 提示词预算锁定：默认 ≤1600 字符、unsafe ≤500 字符；工具描述总量锁定；
 4. 红线表 ≥50 条在四模式下全部拒绝且零执行；审批模式矩阵、拒绝理由、取消/过期措辞测试通过；
-5. 默认配置零配置可用：`workspace_write`、`auto`、压缩关、todo/plan/memory 关、MCP/skills 为空；
+5. 默认配置零配置可用：`workspace_write`、`auto`、压缩关（阈值默认 87%）、todo/plan/memory 关、MCP/skills 为空；
 6. 真机演示通过：
    - `unsafe` 下执行"清空回收站"类命令（非红线放行；提示词 ≤500 字符）；
    - 红线命令（如 `rm -rf /` 变体）在任意模式下被拒且工具未执行；
@@ -432,7 +452,7 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
 7. `docs/security.md` 明确写出：shell 无沙箱（命令以当前用户权限运行）、审批是防误操作不是隔离边界、
    未信任目录不加载 AGENTS.md 与项目 skills、`auth.json` 0600、会话 transcript 为明文。
 
-**状态：已完成（2026-12-16，`-race` 与真机 GUI 走查待补）**。文档：重写 `README.md`（功能、构建与 `-H=windowsgui`、首次使用与设置面板、配置字段与示例、命令表、headless 用法/事件/退出码、`yy mcp` CLI、界面要点、测试命令、目录结构、已知边界），新增 `docs/security.md` 明确写出：shell 无沙箱（`bash` 以当前用户权限运行，文件沙箱只管文件工具）、审批与红线是防误操作不是隔离边界（红线为命令文本匹配，可被绕过）、信任边界（未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`；仓库文件不能新增 MCP/hooks/改设置；headless 无信任弹窗按未信任处理）、密钥 0600（API key 当前随 `config.json` 以 0600 明文保存，设计稿预留的独立 `auth.json` 尚未拆分、若拆分同样必须 0600）、transcript/meta/journal/留底/导出均为明文及各自权限、各类执行面（bash/MCP/技能脚本/hooks/浏览器）与提示词注入风险。源码清理：`internal/policy/policy.go` 与 `internal/sandbox/sandbox.go` 的注释去掉 TestStudio 字样并更新沙箱模式说明；`grep -rni "teststudio\|Sos\|BugGate\|WeCom" --include="*.go" .` 0 命中（仅设计文档保留历史说明）。测试：新增 `phase8_test.go`（`TestZeroConfigDefaults` 锁定零配置默认值：`provider=openai`/`approval=auto`/`sandbox=workspace_write`/压缩与全部扩展及 MCP/skills 开关关/`tools.web` 开/`trashSessions` 开/默认输出上限，且配置中 `approval:unsafe` 读回为 `auto`；`TestSecurityDocStatesBoundaries` 锁定 `docs/security.md` 必含的安全陈述；`TestReadmeCoversBuildAndHeadless` 锁定 README 的构建/配置/headless/命令/安全链接）；顺带修复 headless `--json` 中同一工具调用重复发两条 `step` 事件的问题（`runHeadless` 不再设 `rc.onStep`，步骤统一由 `sink.step` 发出），并在 `phase7_flow_test.go` 的 `TestHeadlessJSONEvents` 增加 `step` 事件恰为 1 条的断言。验证：`go build ./...`、`go vet ./...`、`go test ./...` 全部通过（主包约 61s，12 个内部包通过）；DoD 3 由 `TestDefaultInstructionsBudget`/`TestUnsafeInstructionsBudget`（含四行 ≤78 列）/`TestBasicInstructions`/`TestToolSchemaBudget` 锁定，DoD 4 由 `TestRedlineTableHasAtLeastFiftyCases`（表 63 条）与 `TestRedlineRefusedInEveryModeAndToolNotRun`（四模式 × 全表，工具零执行、不弹窗）及 `TestDecideTable`/`TestAnswerReasons` 等锁定。真机实测（使用本机已配置的 OpenAI 兼容端点，隔离临时 profile 与临时工作区，控制台构建）：① `yy -p "Reply with exactly one word: pong" --json` 退出 0，事件 `text:"pong"` + `result`（1 轮，1224 输入 / 18 输出 token）；② `read_file`：临时工作区 `note.txt` 内容 `real-machine-token-42`，模型调用 `read_file`（`step`/`step_end`）并原样输出内容，退出 0；③ `edit_file`：模型调用 `read_file` 后 `edit_file` 把 `alpha old beta` 改为 `alpha new beta`，退出 0，磁盘文件确认已改。未在本机执行的部分：`go test -race` 需要 C 编译器（本机 `CGO_ENABLED=0` 且无 gcc/clang，`go test -race` 报 `cgo: C compiler "gcc" not found`），需在有 gcc 的环境补跑关键包（`go test -race ./internal/policy ./internal/approval ./internal/sandbox ./internal/transcript` 等）；依赖 GUI 的真机手动六场景走查（unsafe 放行、红线拒绝、`/undo` 还原、MCP 调用、SKILL.md 技能索引、重启续聊）未做人工演示，这些路径已由假 SSE 服务 + `ui.Tester` 的端到端测试逐一锁定（`TestUnsafePromptFlow`/`TestUnsafeCommandSessionOnly`/`TestApprovalDialogEndToEnd`/`TestUndoRestoresFiles`/`TestMountedMCPToolsRunThroughApproval`/`TestSkillSlashOnlyAndSkillsCommand`/`TestSessionsSurviveRestart` 等）。
+**状态：已完成（2026-12-16；`-race` 已补跑，真机 GUI 走查待补）**。文档：重写 `README.md`（功能、构建与 `-H=windowsgui`、首次使用与设置面板、配置字段与示例、命令表、headless 用法/事件/退出码、`yy mcp` CLI、界面要点、测试命令、目录结构、已知边界），新增 `docs/security.md` 明确写出：shell 无沙箱（`bash` 以当前用户权限运行，文件沙箱只管文件工具）、审批与红线是防误操作不是隔离边界（红线为命令文本匹配，可被绕过）、信任边界（未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`；仓库文件不能新增 MCP/hooks/改设置；headless 无信任弹窗按未信任处理）、密钥 0600（API key 存在独立的 `auth.json`，0600 明文，不写进 `config.json`；旧 `config.json` 里的 `apiKey` 首次读取时自动迁移到 `auth.json` 并从 `config.json` 去掉）、transcript/meta/journal/留底/导出均为明文及各自权限、各类执行面（bash/MCP/技能脚本/hooks/浏览器）与提示词注入风险。源码清理：`internal/policy/policy.go` 与 `internal/sandbox/sandbox.go` 的注释去掉 TestStudio 字样并更新沙箱模式说明；`grep -rni "teststudio\|Sos\|BugGate\|WeCom" --include="*.go" .` 0 命中（仅设计文档保留历史说明）。测试：新增 `phase8_test.go`（`TestZeroConfigDefaults` 锁定零配置默认值：`provider=openai`/`approval=auto`/`sandbox=workspace_write`/压缩与全部扩展及 MCP/skills 开关关/`tools.web` 开/`trashSessions` 开/默认输出上限，且配置中 `approval:unsafe` 读回为 `auto`；`TestSecurityDocStatesBoundaries` 锁定 `docs/security.md` 必含的安全陈述；`TestReadmeCoversBuildAndHeadless` 锁定 README 的构建/配置/headless/命令/安全链接）；顺带修复 headless `--json` 中同一工具调用重复发两条 `step` 事件的问题（`runHeadless` 不再设 `rc.onStep`，步骤统一由 `sink.step` 发出），并在 `phase7_flow_test.go` 的 `TestHeadlessJSONEvents` 增加 `step` 事件恰为 1 条的断言。验证：`go build ./...`、`go vet ./...`、`go test ./...` 全部通过（主包约 61s，12 个内部包通过）；DoD 3 由 `TestDefaultInstructionsBudget`/`TestUnsafeInstructionsBudget`（含四行 ≤78 列）/`TestBasicInstructions`/`TestToolSchemaBudget` 锁定，DoD 4 由 `TestRedlineTableHasAtLeastFiftyCases`（表 91 条）与 `TestRedlineRefusedInEveryModeAndToolNotRun`（四模式 × 全表，工具零执行、不弹窗）及 `TestDecideTable`/`TestAnswerReasons` 等锁定。真机实测（使用本机已配置的 OpenAI 兼容端点，隔离临时 profile 与临时工作区，控制台构建）：① `yy -p "Reply with exactly one word: pong" --json` 退出 0，事件 `text:"pong"` + `result`（1 轮，1224 输入 / 18 输出 token）；② `read_file`：临时工作区 `note.txt` 内容 `real-machine-token-42`，模型调用 `read_file`（`step`/`step_end`）并原样输出内容，退出 0；③ `edit_file`：模型调用 `read_file` 后 `edit_file` 把 `alpha old beta` 改为 `alpha new beta`，退出 0，磁盘文件确认已改。当时未在本机执行的部分：`go test -race`（本机原无 C 编译器，报 `cgo: C compiler "gcc" not found`）——2026-12-16 已用 `scoop install llvm` 装 clang 23.1.7 补跑：`CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1` 全部 16 个内部包通过（`internal/app` 118.8s，`snapshot` 39.8s，`mcp` 25.7s，`tools` 21.2s 等）；过程中 `-race` 发现并修掉 `internal/tools/ssh.go` 的真实数据竞争（`RunSSH` 在超时/取消路径读 `bytes.Buffer` 时，ssh 会话的 stdout/stderr 复制 goroutine 仍在写；改为加锁的 `lockedBuffer`，并在关闭会话后等待 `session.Run` 返回再读）；依赖 GUI 的真机手动六场景走查（unsafe 放行、红线拒绝、`/undo` 还原、MCP 调用、SKILL.md 技能索引、重启续聊）未做人工演示，这些路径已由假 SSE 服务 + `ui.Tester` 的端到端测试逐一锁定（`TestUnsafePromptFlow`/`TestUnsafeCommandSessionOnly`/`TestApprovalDialogEndToEnd`/`TestUndoRestoresFiles`/`TestMountedMCPToolsRunThroughApproval`/`TestSkillSlashOnlyAndSkillsCommand`/`TestSessionsSurviveRestart` 等）。
 
 ---
 
@@ -441,7 +461,7 @@ UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具；审批自动�
 | 风险 | 影响 | 应对 |
 |---|---|---|
 | ~~`replace github.com/egoist/mygo => D:/mygo` 路径不存在~~ | 已解决 | 已改为 `C:/Users/Administrator/Desktop/mygo`，构建与测试通过（2026-12-15） |
-| 框架处于 public preview，API 可能变动 | 编译/行为漂移 | `go.mod` 用本地 replace 并记录 commit（`6bb6944`）；核心接线（审批、消息注入、history provider）用集成测试锁住；框架类型隔离在 `internal/agentx` |
+| 框架处于 public preview，API 可能变动 | 编译/行为漂移 | `go.mod` 用本地 replace 并记录 commit（`6bb6944`）；核心接线（审批、消息注入、history provider）用集成测试锁住；框架类型未单独抽 `internal/agentx`（偏差与触发条件见 §1.3），切框架时再抽层 |
 | 审批中间件示例用 Foundry 提供方，Chat Completions 下未验证 | 审批流可能不通 | P1 用假 SSE 服务（OpenAI Chat Completions 格式）先跑通 `ToolApprovalRequestContent` → `CreateResponse` → `RunMessage` |
 | Windows 默认 shell 选择（pwsh / powershell / Git Bash） | 命令语法与编码差异 | 探测 `pwsh` 优先，工具描述写明实际 shell；测试覆盖三种 shell 的命令拼装（可只在本机实测两种） |
 | Chat Completions 端点不支持 hosted web search | 无法用框架 `hostedtool.WebSearch` | 保留自实现 `fetch_url`，不依赖托管搜索 |
@@ -462,3 +482,192 @@ Host / RemoteHost / SSH、`GitHub*`、`Sec*` 安全扫描、MCP/Skills 管理工
 `GenerateTestPlanMindMap`、子 Agent / 多 Agent、`role.md` / `generation.md` / `systemarch.md` / `control.md` /
 `execution.md` 等业务提示词、`LocalCommandPolicy` 的 TestStudio 命令白名单、`AutomationPreferences` /
 `TestGenContextProviders` / `AppSop` 等 provider、32 个中间件与 40 个 provider 的整套复制、WPF/Web/TUI 宿主。
+
+---
+
+## 6. 后续增补（2026-12-16）
+
+- **数据目录统一**：配置、models、sessions、exports、file-history、memory、AGENTS.md/skills/commands、运行日志
+  （`logs/yy.log`）全部在 `%USERPROFILE%\.yy\`；无项目聊天的默认工作区与产物在 `%USERPROFILE%\.yy\workspace`，
+  项目聊天产物在项目路径；旧 `%APPDATA%\yy\` 数据首次使用自动迁移（`internal/yyhome`）。
+- **右侧面板**：Web page（WebView2；产物网页按 `file://` 打开）/ Files / Editor（`ui/editor`，Markdown 预览）/ Terminal；
+  聊天区产物卡片点击后在右侧打开（网页走浏览器、其他走编辑器）。
+- **终端面板**：mygo 终端插件（ConPTY，libghostty-vt），多标签；新终端工作目录跟随当前会话；
+  关闭标签、切换/删除聊天、退出时 `term.Close()`；终端是用户手动操作，不是模型工具，不经审批、不在文件沙箱/红线内
+  （`docs/security.md` 第 5、6 节）。
+- **DLL 分发与单 exe**：`ghostty-vt.dll`（SHA-256 `53e8e2dd…da41`）经 `//go:embed` 嵌入 `yy.exe`，启动时校验并释放到
+  `%LOCALAPPDATA%\yy\natives\<sha256>\ghostty-vt.dll`，设置 `MYGO_GHOSTTY_VT`；因此分发只需一个 exe。
+- **mygo build 发布**：根目录 `mygo.json`，`go.mod` 加 `tool github.com/egoist/mygo/cmd/mygo`，`release.cmd` 用
+  `go tool mygo build -skip-installer -version <v> -o dist\mygo-build`（`MYGO_LDFLAGS` 注入 `yy/internal/app.Version`），
+  只把 `yy.exe` 与文档打进 `dist\yy-<version>-windows-amd64\` 及 zip（`mygo build` 仍会在自己的输出目录复制一份 DLL）。
+- **测试**：`terminal_test.go`（真实 shell：打开/输入输出/目录跟随/多标签/隐藏仍存活/退出标记/切聊天关闭/坏命令）、
+  `native_windows_test.go`（嵌入 DLL 的 SHA-256、启动释放与缓存校验重写）；全量 `go test ./...`、`go vet ./...` 通过。
+- **Agent 新工具（2026-12-16）**：默认工具从 6 个扩到 9 个，顺序
+  `read_file, write_file, edit_file, bash, calculate, fetch_url, web_search, now, ssh`（`tools_schema_test.go` 的
+  `TestToolSchemaBudget` 锁定名称顺序、描述 ≤2 行与 schema 总字符预算 3098；`phase6_flow_test.go` 锁定默认快照）：
+  - `web_search`（`internal/app/websearch.go`）：进程内 POST `https://html.duckduckgo.com/html/`（`YY_SEARCH_ENDPOINT`
+    可指向镜像/代理），用 `golang.org/x/net/html` 解析 `result__a`/`result__snippet`，解包 `uddg` 重定向、丢弃
+    `y.js` 广告；返回编号列表（标题/URL/摘要，`max_results` 1–10，默认 5）；需审批，联网工具；
+    `tools.web=false` 与 `fetch_url` 一起关闭（提示词、`/doctor`、工具表同步）。
+  - `now`（`internal/app/tools.go` 的 `nowText`）：返回本地日期、时间、星期与 UTC 偏移（如 `2026-12-16 14:47:55 Wednesday (UTC+08:00)`）；
+    无参数、只读、不需审批。
+  - `ssh`（`internal/tools/ssh.go`）：`golang.org/x/crypto/ssh` 在远端执行一条命令，输出格式与 `bash` 一致
+    （`[exit N]`/`[timeout]`/`[stderr]`/`(no output)`，20000 字符中段截断）；`~/.ssh/config` 别名/通配/`!` 否定
+    （OpenSSH first-wins）、`user@host`/`host:port`、`~/.ssh` 私钥或 `SSH_AUTH_SOCK` ssh-agent、`known_hosts` 主机密钥校验
+    （无 `known_hosts` 时报错提示先用系统 `ssh` 信任主机）；不支持密码交互与 TTY；需审批，`policy` 的 `commandTools`
+    含 `ssh`，远端命令同过红线、SECRET_EXFIL 与危险命令规则；`ReachesNetwork("ssh")=true`。
+  - **测试**：`internal/tools/ssh_test.go`（进程内 SSH 测试服务器：执行、退出码/stderr、config 别名与模式、known_hosts 拒绝、
+    无密钥、超时）、`internal/app/webtools_test.go`（DuckDuckGo HTML 解析/广告过滤/无结果/错误/`nowText`/工具注册与 `tools.web=false`）、
+    `internal/approval/newtools_test.go`（审批矩阵与弹窗文案）；同步更新 `prompt_test.go`、`policy_test.go`、
+    `phase6_flow_test.go`、`phase7_flow_test.go`（`/tools off` 后 9 工具）、`tools_schema_test.go`。
+  - `fetch_url` 与 `calculate` 暂保留：`web_search` 只返回摘要，读整页与直接抓已知 URL 仍靠 `fetch_url`（且 `tools.web=false`
+    可整体关闭联网工具）；`calculate` 无审批无副作用、schema 仅 210 字符。
+- **`ask_user` 与插话排队 UI（2026-12-16）**：默认工具扩到 10 个，末尾追加 `ask_user`
+  （`internal/app/askuser.go`，`tools.AskUserInput{question, options}`）：弹窗 `The agent asks` 显示问题，`options` 渲染成按钮，
+  另有始终可用的自定义文本输入框（回车/`Send answer` 发送，`Skip` 或 Esc 跳过）；回答以 `The user answered: …` 回给模型，
+  跳过/停止/超时/并发/headless 各有文案常量；只读无副作用、不需审批；headless 直接返回无人可答；同时只开一个问题；超时 10 分钟。
+  插话排队（`internal/app/queue.go` + `view.go` 的 `queuedView`）：运行中 `steer` 的消息记入 `conversation.queue`，输入框上方
+  以 `Queued · sent with the next model call` 卡片列出（`ui.For` 按 id 键控），`syncQueue` 用 `Session.PendingMessages()` 后缀比对
+  剔除已被框架取走的项（`tick()` 每 250ms 与 `done()` 同步），× 走 `dropQueued` 重写 `agent.pendingInjectedMessages` 并按剩余项重新入队，
+  运行结束未送出的由 `clearQueue` 丢弃并 Toast `Dropped N unsent queued message(s)`。测试：`askuser_test.go`（选项/自定义/Skip/Esc、
+  headless/空问题、并发/停止/超时）、`queue_test.go`（排队显示与取走后清空、撤回后下一请求不含、`/stop` 后丢弃与 Toast）；
+  `tools_schema_test.go`（预算 3526，`ask_user` 428）、`phase6_flow_test.go`、`phase7_flow_test.go`（`/tools off` 后 10 工具）、
+  `prompt_test.go`（默认提示词含 `ask_user`、基础提示词不含）同步。
+- **`yy skill` 安装器与右侧面板浏览器工具（2026-12-16）**：
+  - `yy skill list / add <本地目录|git 地址> [--name N] [--force] / remove <name>`（`internal/skills/cli.go`，`entry.go` 把
+    `skill`/`skills` 子命令分发到 `skills.RunCLI`）：安装到 `%USERPROFILE%\.yy\skills\<name>`；git 源（`http(s)://`、`git@`、
+    `ssh://`、`file://` 或 `.git` 结尾）用 `git clone --depth 1`（2 分钟超时）到临时目录；在根目录、一级子目录或 `root/skills`
+    的一级子目录找 `SKILL.md`，可一次装多个；`--name` 重命名（仅单个）、`--force` 覆盖；校验名字（禁 `./..`、`.` 开头、>64 rune、
+    控制字符与 `<>:"/\|?*`）；非法名/选项/子命令退出码 2。测试：`internal/skills/cli_test.go`（目录/git 源、`--name`/`--force`、
+    多 skill 与错误）。
+  - 默认工具扩到 15 个，`web_search` 之后挂 5 个 `browser_*`（`internal/app/browsertools.go`，`tools.web=true && !toolsMinimal()`
+    时挂载）：`browser_open`（网页或本地 HTML，先订阅 `OnDOMReady` 再加载并等待加载完成）、`browser_snapshot`（标题/URL/可见文本 +
+    最多 120 个带 `data-yy-ref` 的可见交互元素，`max_chars` 500–20000 默认 4000）、`browser_click`/`browser_type`（按 `ref` 或 CSS
+    `selector`，`submit` 派发 Enter 并提交表单）、`browser_eval`（页面 JS，结果文本或 JSON，截 8000 字符）。驱动右侧面板 WebView2
+    （`browser.go` 新增 `currentBrowser`/`setBrowser`/`newBrowserView`，`webMu`/`webMakeMu` 保证任意 goroutine 可调用）；`EvalContext`
+    遇导航离开（错误文本 `"navigated away"`）等待新页后重试一次；headless 无窗口返回 `errNoBrowserWindow` 文案。
+  - 审批与策略：5 个都 `ApprovalRequiredFunc` 且 `approval.RequiresApproval` 为真；`policy.IsBrowserTool` 识别 `browser_` 前缀并
+    计入 `ReachesNetwork`；`auto` 只询问 `browser_eval`（`externalTool`，执行任意页面 JS、带登录态），`network`/`always` 全部询问，
+    `unsafe` 放行；浏览器工具不是命令/写工具，红线不套用 `browser_eval` 脚本。提示词默认工具行、`describeCall`、审批 `Label`/`Detail`
+    同步。测试：`internal/app/browsertools_test.go`（headless 提示、`tools.web=false`、参数校验、JS 文本转义、快照格式化、
+    `describeCall`）、`internal/approval/browsertools_test.go`（四模式矩阵与文案）、`internal/policy/browsertools_test.go`。
+  - `tools_schema_test.go` 锁定 15 个工具、预算 5185；`phase6_flow_test.go`、`phase7_flow_test.go`（`/tools off` 后 15）、
+    `prompt_test.go` 同步；README、`docs/security.md` 更新。
+- **模型自助安装 skill / MCP（2026-12-16）**：默认工具扩到 17 个，末尾追加 `skill_install` 与 `mcp_add`（**后续已扩到 18 个、预算 7044，见文末「rg 搜索工具与两栏设置面板」**）
+  （`internal/app/installtools.go`，`tools.SkillInstallInput{name?, content, force?}`、`tools.MCPAddInput{name, command?, args?, env?, url?, headers?}`）：
+  - `skill_install` 调 `skills.InstallText`（`internal/skills/install.go`）把粘贴的 SKILL.md 文本写到
+    `%USERPROFILE%\.yy\skills\<name>\SKILL.md`；要求 front matter 含 name 与 description、名字合法且与 front matter 一致
+    （`name` 省略时取 front matter），已存在需 `force`，CRLF 归一为 LF；新 skill 下次会话进 `<context><skills>`，
+    `/skills` 与 `/NAME` 立即生效。
+  - `mcp_add` 调 `mcp.AddServer`（`internal/mcp/config.go`）写入 `config.json` 的 `mcp_servers`：先 `Validate`
+    （名字格式、stdio 与 HTTP 二选一），stdio 的 `command args...` 按 `bash` 过红线 `policy.Explain`；写入后提示重启 yy
+    生效（`MCPServers` 启动时加载）。
+  - 审批：两者都是 `ApprovalRequiredFunc` 并加入 `approval.externalTool`（写的是 yy 配置目录，不受文件沙箱限制，
+    但会让内容在后续会话生效）；`auto`/`network`/`always` 询问、`unsafe` 放行；`approval.Call` 新增 `Label`/`Detail`
+    文案，`describeCall` 显示 `Installed skill <名>` / `Added MCP server <名>`；提示词 `yy.md` 增加一句“用户粘贴 SKILL.md
+    或 MCP 配置时用 `skill_install`/`mcp_add` 安装并说明生效时机”。
+  - 测试：`internal/skills/install_test.go`（安装/覆盖/非法输入/CRLF）、`internal/mcp/add_test.go`（写入/替换/保留其它键/校验）、
+    `internal/approval/installtools_test.go`（四模式矩阵与文案）、`internal/app/installtools_test.go`（挂载与审批标记、
+    两个工具写入与报错、红线命令拒绝、`describeCall`）；`tools_schema_test.go` 锁定 17 个工具、预算 6408（后改为 18 个 / 7044）；
+    `phase6_flow_test.go`、`phase7_flow_test.go`（`/tools off` 后 17）、`prompt_test.go` 同步；README、`docs/security.md` 更新。
+- **剩余工作收尾（2026-12-16）**：
+  - **`-race`**：本机 `scoop install llvm` 装 clang 23.1.7（`%USERPROFILE%\scoop\apps\llvm\current\bin`），
+    `CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1` 16 个内部包全部通过；修掉 `internal/tools/ssh.go` 的
+    `RunSSH` 数据竞争（`lockedBuffer` + 关闭会话后等 `session.Run` 返回）。
+  - **`internal/agentx` 偏差**：见 §1.3 末「隔离约束（设计原意）与偏差记录」——不建该包，降级为切换框架时的触发条件
+    （§4 风险表同步）；§1.1、§2.2、Phase 4/6/8 状态同步。
+  - **API key 拆到 `auth.json`**：`internal/app/config.go` 的 `APIKey` 改为 `json:"-"`，新增 `authFile`/`authPath`/
+    `loadAuthKey`/`saveAuthKey`（0600，空 key 删除文件）；`loadConfig` 优先读 `auth.json`，旧 `config.json` 的 `apiKey`
+    首次读取时迁移并重写去掉；`saveSettings` 先存 `auth.json` 再存 `config.json`；`/doctor` 仍只显示是否设置。
+    测试：`internal/app/auth_test.go`（拆分保存、旧 key 迁移、auth 优先、空 key 删除、坏 JSON 回退）。
+  - **每轮目录快照**：新包 `internal/snapshot`（`%USERPROFILE%\.yy\snapshots\<session>\turn-NNNN\` 存 `meta.json` + `files/`，
+    忽略 `.git`/`.yy`/`node_modules`/`.hg`/`.svn`；上限单文件 2 MB、2000 文件、总 64 MB，超限跳过并清理；保留最近 20 轮；
+    `UndoLast` 倒序找未撤销且确有差异的轮次，删除快照外新建文件并清理空父目录、按字节比对还原被改/被删文件）；
+    `runCore` 在每轮开始（hooks 前）调用 `a.takeSnapshot`，失败只记日志不阻塞；`/undo` 优先快照还原并用
+    `History.MarkTurnUndone` 把同轮文件留底标 undone，无快照退回 `h.UndoLast`；`/diff` 增加 `Workspace snapshots:` 段。
+    测试：`internal/snapshot/snapshot_test.go`（7 个）、`internal/app/undosnapshot_test.go`（模型经 `bash` 改/建文件后 `/undo` 还原并删新建文件、`/diff` 快照段）。
+  - **文档修正**：README（`auth.json`、`/undo` 覆盖 shell 改动、`/diff`、测试命令的 clang、目录结构加 `snapshot`、已知边界）、
+    `docs/security.md`（`auth.json` 0600、目录快照明文、数据表）、`docs/handover.md`、`.ai-memory/*`、本文件。
+- **自动压缩配置与上下文看板（2026-12-16）**（Phase 6 / Phase 7 状态补充）：
+  - **配置**：`compactionConfig` 新增 `percent`（有效范围 50–95，越界或未写按 `DefaultCompactPercent=87`），
+    `threshold()` 委托 `clampCompactPercent`，`reserveFor(window)`：`reserve_tokens>0` 优先，否则 `percent` 有效且
+    `window>0` 时 `window*(100-percent)/100`，否则 0（走 `compact` 包默认 16384）；`enabled()` 仍默认关。
+    `agent.go` 的 `prepare` 传 `ReserveTokens: m.cfg.Compaction.reserveFor(window)`；新增 `model.setCompaction(c)`
+    只换 `cfg.Compaction`、丢弃 agent 并 `closeResources()`，**保留各会话的 session**（`reset(cfg)` 会清会话）；
+    `/doctor` 输出 `Compaction: on (auto at N% of the window)` / `Compaction: off`。
+  - **用量计算**（新 `internal/app/contextmeter.go`）：`contextUsage{Window, WindowDefault, Model, Used, Estimated, Parts}`、
+    `contextPart{Name, Tokens, Color}.Share(window)`、`contextWindow()`（`model.getWindow()`，否则
+    `compact.DefaultWindowTokens(128000)` 并标 `WindowDefault`）、`contextUsage()` 读 `active/turns/busy/modelName`
+    信号（不读 `now`，避免计时 tick 重算）：System prompt = `textTokens(instructions)` + 用户/项目 AGENTS.md 块，
+    Tools = 遍历 `tools()` 的 schema 估算，Messages = `transcript.EstimateTokens(items)` 减去 skills 与 mcp，
+    Connectors & MCP / Skills 取首条含 `<context>` 的消息（或 `contextBlock`）的 `<mcp>`/`<skills>` 块；
+    `Used` 取 `store.MetaCopy().LastContextTokens`，为 0 时用分项之和并 `Estimated=true`，否则把分项等比缩放到 `Used`
+    （四舍五入，差额归最大项）；格式化 `fmtTokens`（`900`/`1.0K`/`1.2M`）、`fmtPercent`（`0%`/`<0.1%`/`33.1%`）、
+    `fmtWindow`（`128K`/`200K`/`1.5M`/`131.1K`）。用量计算挂在 `app.ctxUsage`（`ui.NewMemoFunc` + `equalContextUsage`），
+    看板与底部小条共用一次计算；工具 schema 的 token 估算按工具集缓存（`toolTokens`），避免流式更新时每帧重建工具（当时 17 个，现 18 个）。
+  - **界面**（`view.go`）：输入框底部右侧 `contextMeter()` 小条（44×4 迷你进度条，≥70% 橙、≥90% 红，文本
+    `Context 51.0K / 128K · 40%`，按钮标签 `Context usage`），点击切换 `ui.Popover`（`SideTop`、`Align End`）：
+    标题 `Context usage` + 关闭按钮、大号 `%.1f%%` 与 `used X / Y`、五色分段条、五行图例（System prompt / Tools /
+    Messages / Connectors & MCP / Skills，各带 token 数与占比）、分隔线、脚注 `128K context · default`（模型不在
+    价格/窗口表时另提示 `No window for this model in models.json · using the default`）、`Auto-compact` 开关
+    （`Auto-compact switch`）与状态说明、`Auto-compact at` 滑杆（`StepSlider` 50–95 步长 5）与右侧百分比。
+    面板里的开关/滑杆即时生效：`applyCompaction` 写 `cfg.Compaction` → `model.setCompaction` → `cfg.save()` →
+    Toast（`Auto-compact on · summarizes at N% of the window` / `Auto-compact off`），不丢当前会话；
+    设置面板 `settingsCompaction()`（当时在 1120×760 单栏对话框的 Sandbox 之后；后改为 720×540 两栏对话框的「模型」页）随 Save 生效并走 `model.reset`；
+    两处共用 `fCompactOn`/`fCompactPct` 信号，打开面板或设置时 `syncCompactForm()` 从 `cfg` 重新播种，
+    设置对话框打开期间 Watch 不即时应用。
+  - **测试**：`internal/app/contextmeter_test.go` 11 个（阈值与换算、格式化、缩放、`<context>` 块估算、
+    分项估算与回退、缩放对齐 `LastContextTokens`、看板显示与开关、面板内开关/滑杆即时生效与落盘、
+    设置对话框保存与取消、按 50% 阈值的端到端自动摘要一次）；`snapshot_test.go` 增上下文看板截图块并生成
+    `screenshots/yy-dark-context.png`（合成的 `project` 补 `open: ui.NewSignal(true)`，原为潜在空指针）。
+    `approval_flow_test.go` 的 `TestApprovalDialogCancelAndExpire` 把 80ms 短超时只留给 `expire` 子测试，
+    `dismissed` 用默认超时（原写法在 `-race`/高负载下弹窗会在 `Frame` 轮询看到之前就过期）。
+- **rg 搜索工具、两栏设置面板与审批记录（2026-12-16）**（取代上文「17 个工具 / 预算 6408」与「1120×760 单栏设置对话框」的描述）：
+  - **`rg` 工具**（`internal/tools/search.go` 的 `Workspace.Search(ctx, RGInput)`、`inputs.go` 的 `RGInput{Pattern, Path, Glob, IgnoreCase, MaxResults}`）：
+    `exec.LookPath("rg")` 找不到时返回安装提示；`path` 默认工作区根，经 `w.guard().CheckRead(path)` 沙箱校验（拒绝写 `search refused: …`）；
+    `cmd.Dir` 设为工作区根，参数 `--line-number --no-heading --color never --with-filename --max-columns 400 --max-columns-preview`，
+    可选 `--ignore-case`、`--glob`，`-e <pattern> -- <relpath>`；`DefaultSearchResults=50`、`MaxSearchResults=200`（越界截到 200）、
+    单次 `searchTimeout=30s`；超过上限时提前 `cancel()` 并在末尾追加 `… stopped after N matches; narrow the pattern, glob or path for more`；
+    rg 退出码 1 视为「无匹配」正常返回 `No matches for "<pattern>" in <path>.`（工作区显示 `the workspace`）；只读、不弹审批、不进 `approval.RequiresApproval`；
+    挂载顺序 `read_file, write_file, edit_file, bash, calculate, rg, fetch_url, web_search, browser_*, now, ssh, ask_user, skill_install, mcp_add`，
+    默认工具 **18 个**、schema 预算 **7044**（`tools_schema_test.go` 锁定名称、参数与预算；`phase6_flow_test.go` 默认快照、`phase7_flow_test.go` `/tools off` 后 18 同步）；
+    `toolsMinimal()` 仍是 4 个基础工具，`rg` 不在其中；`tools.web=false` 不影响 `rg`。
+  - **侧栏底部**：删除右侧齿轮 `Settings` 图标按钮，只留 yy logo（`logo.go`，Label/Tooltip `Settings`），点击打开设置面板；
+    `sidebar_test.go` 的 `TestSidebarFootStaysPut` 改为断言 `AccessNamed("Settings")`（不再有 `Theme` 图标）。
+  - **两栏设置面板**（新文件 `internal/app/settings.go`，原 `view.go` 里的单栏 `settingsDialog`/`saveSettings` 迁入）：
+    `ui.Dialog(a.open)` 720×540，左栏宽 168（`bgSidebar`、右侧 1px 分隔线）四个导航按钮 `Theme` / `Shortcuts` / `Model` / `Security`
+    （`settingsNav`，选中项 `bgFieldHover`），右栏标题 `settingsTitle()` + `ui.TabPanels(a.settingsTab, settingsTheme, settingsShortcuts, settingsModel, settingsSecurity)`
+    + Cancel/Save 行；每页用 `settingsPage()`（`ui.ScrollView` + `ui.Column`，Padding 16/18，Gap 12）。页内容：
+    主题页 `ui.Segmented(fTheme, "System", "Light", "Dark").Label("Theme mode")`；快捷键页见下；
+    模型页 Provider / Base URL / API key / Model / `settingsCompaction`（Auto-compact 开关与 50–95 滑杆）/ MCP servers / Skills provider；
+    安全页 Approval mode / Sandbox / Trusted folders + 审批记录列表。`openSettingsOn(tab)` 供命令直达某页；
+    `saveSettings()` 写回 Provider/BaseURL/APIKey/Model/Theme/Shortcuts/Approval/Sandbox/MCP/Skills/Compaction，成功路径 `model.reset`、
+    `saveAuthKey`、`cfg.save()`、`voiceHotkey.Set(cfg.Shortcuts.voiceKey())`、`applyTheme()`，再 `open.Set(false)`；Cancel 不改配置（主题只改 `fTheme`，Save 才 `cfg.Theme` + `applyTheme()`）。
+  - **快捷键配置**（`internal/app/config.go`）：`config.Shortcuts shortcutConfig \`json:"shortcuts,omitempty"\``，`{Send, Voice}`；
+    常量 `shortcutSendEnter="enter"`（默认）、`shortcutSendCtrlEnter="ctrl+enter"`、`shortcutVoiceDefault="ctrl+shift+space"`（默认）、
+    `shortcutVoiceCtrlAltV="ctrl+alt+v"`、`shortcutVoiceF9="f9"`；`sendKey()`/`voiceKey()` 非法值回退默认；`loadConfig` 从用户配置拷贝。
+    快捷键页两组 `ui.Segmented`（Label `Send shortcut` / `Voice shortcut`，选项文案 `Enter`/`Ctrl+Enter` 与 `Ctrl+Shift+Space`/`Ctrl+Alt+V`/`F9`），
+    下方提示随发送键切换（`Ctrl+Enter sends the message; Enter starts a new line.` / `Enter sends the message; Shift+Enter starts a new line.`）。
+    `isSendKey(key, mods)`：Enter 且（配置 `ctrl+enter` 时 `mods==ui.Cmd`，否则 `mods==0`）；`editBox` 的 Enter 同走它；
+    语音键在 `view()` 用 `ui.DynamicOn(func() string { return a.voiceHotkey.Get() }, …)` 注册 `ui.Shortcut(mods, k, a.startVoice)`，
+    Save 后 `voiceHotkey.Set` 触发重建；`startVoice()` 当前只 Toast `Voice input is not available yet`。
+  - **审批记录**（`internal/app/approvallog.go` + `agent.go`）：`approvalRecord{Time, Tool, Label, Mode, Decision, Auto, Remembered}`，
+    `Decision` 取值 `allowed`/`denied`/`cancelled`/`expired`；存 `%USERPROFILE%\.yy\approvals.json`（目录 0700、文件 0600、最新在前、上限 `approvalLogLimit=100`，
+    不含完整参数与输出）；`app.approvals *ui.Signal[[]approvalRecord]`（`ui.NewSignalFunc(loadApprovalRecords(), nil)`），`recordApproval` 置顶截断后 `Set` 并存盘，
+    `clearApprovals` 清空信号并存空数组。写入点：弹窗路径在 `askAnswer`（allowed/denied + `Remembered`）、`askOpen` watcher（cancelled）、`recordUnanswered`（cancelled/expired）；
+    自动放行在 `toolInvoked` 开头 `takeDialogCall(call.CallID)` 未命中时 `a.post` 记 `Auto:true, Decision:allowed`（位于 `runFrom(ctx)` 早退分支之前，窗口与 headless 均生效）。
+    安全页 `settingsApprovalLog()`：标题 `Approval log` + 有记录时 `Clear log` 按钮、说明文本、`ui.Dynamic` 倒序渲染 `approvalRow`
+    （Tool + 决定文本 `Allowed/Denied/Cancelled/Expired` + ` · auto` / ` · remembered`、Label、`2006-01-02 15:04:05 · <Mode>`），空态 `No approval records yet.`。
+  - **输入框底部**：删除 `Enter to send · Shift+Enter for a new line`，底部行改为固定文案 `内容由AI生成，请仔细核实` + Spacer + `contextMeter()`；
+    发送/语音快捷键改在设置面板「快捷键」页。
+  - **测试**：`internal/app/settings_test.go`（`TestSaveSettings`/`TestSettingsCloses`/`TestSettingsPages` 依次断言四页文本）、
+    新 `internal/app/settings_flow_test.go`（`TestComposerFooterText`、`TestSendShortcut`、`TestVoiceShortcut`、`TestShortcutConfigDefaults`、
+    `TestApprovalLogAllowAndClear`、`TestApprovalLogDeny`、`TestApprovalLogAutoAllowed`）、`approval_flow_test.go` 各子测试末尾断言审批记录条数与决定、
+    `phase7_flow_test.go`（工具数 18、设置扩展字段按「模型」「安全」页断言、记住工具后两条记录）、`features_test.go` 的 `TestThemeButton`（改为经设置面板 Save 才生效）、
+    `view_test.go`/`contextmeter_test.go`/`settings_test.go` 打开设置后先点对应导航、`sidebar_test.go`、`phase6_flow_test.go`、`tools_schema_test.go`。
+    README 与 `docs/security.md` 已同步（`approvals.json` 数据表与明文说明、执行面表加 `rg`、设置面板/快捷键/审批记录描述）。
+  - **文档修正**：README、`docs/security.md`、`docs/handover.md`、`.ai-memory/*`、本文件。
+  - **后续补充（同日）**：设置面板左侧新增 `Usage` 导航（`settingsUsageTab`，标题 `Token usage`），右侧为 token 消耗明细——顶部汇总所有会话的输入/输出/缓存/推理 token 与成本，下方按 `input+output` 降序列出每个聊天（标题、总 token、`in / out / cached`、成本/`cost unknown`、模型、轮数、最后更新时间）；数据来自 `session.List` 读各会话 `meta.json`，`a.usageRows *ui.Signal[[]usageRow]` 在打开设置与切到 `Usage` 页时由 `refreshUsage()` 重读，空态 `No token usage recorded yet.`；测试 `settings_flow_test.go` 的 `TestUsagePage`（含未知价格模型）与 `settings_test.go` 的 `TestSettingsPages`（空态与导航）。
+  - **修复（同日）**：编辑消息重发丢上下文：`transcript.Store` 新增 `Len()`/`Rewind(n)`，`turn` 增加 `start`（prompt 在 transcript 的起始下标），`resend()` 由 `store.Reset()` 改为 `store.Rewind(t.start)`，保留被编辑消息之前的历史、meta 标题与累计用量，仅丢弃该消息之后的轮次并按 `[harness] turn ` 行回退 `Meta.Turn`；`steer` 产生的轮次 `start=-1` 时不截断。新增 `TestResendKeepsEarlierContext`/`TestResendAfterFailedTurnKeepsContext`。
+  - **再接（同日）**：语言设置接入多语言翻译 + 发送按钮重构：新增 `internal/app/i18n.go`（`appLanguage atomic.Value`/`setInterfaceLanguage`/`isChinese`/`tr(en, zh)`/`convTitle`/`modeTitle`/`modeTitleName`/`modeHint`/`approvalName`/`sandboxName`）；`view.go` 增加 `a.lang *ui.Signal[string]`，`view()` 改为 `ui.DynamicOn(a.lang, a.viewBody)`，切语言时整组重建视图，`saveSettings` 在语言变化时 `setInterfaceLanguage` + `a.lang.Set` + `refreshTray()`；`settings.go`/`view.go`/`sidebar.go`/`contextmeter.go`/`chat.go`/`commands.go`/`slash.go`/`conversations.go`/`sessions.go`/`projects.go`/`panel.go`/`explorer.go`/`doceditor.go`/`terminal.go`/`browser.go`/`askuser.go`（弹窗）/`artifacts.go`（显示层）/`trust.go`/`agents.go`/`tray.go`/`logo.go`（Tooltip，Label 仍为 `Settings`）/`agent.go` 的 `describeCall` 全部接入 `tr`；逻辑与存储保持英文（`New chat` 经 `convTitle` 显示、审批模式经 `modeTitle/modeTitleName`、`userAsk*` 发模型、artifact action 经 `artifactActionName`）。发送/停止按钮（`view.go` 的 `sendArea`，`sendButtonSize=32`）：统一 32px 圆钮，停止态 `fgAccent` 高亮背景 + 18px `stopIcon` + `bgWindow` 图标色，发送态 `fgText` 背景 + 16px `arrowUpIcon`，悬停 `Opacity(0.86)`。测试：更新 `TestComposerFooterText`（英文默认）/`TestLanguageSetting`（中文导航），新增 `TestLanguageTranslatesUI`/`TestStopButtonIsHighlighted`；README、`docs/handover.md`、`.ai-memory/*` 同步；`gofmt`、`go vet`、`go test ./... -count=1`、`-race` 全绿，重建 `yy.exe`。
+  - **再补（同日）**：设置面板左导航增加背景高亮（`theme.go` 新增 `bgNavHover`/`bgNavActive`，浅色主题下与侧栏底色区分；选中项文字 `fgText` + Semibold）；新增「语言」页（`settingsLanguageTab`，标题 `Language`，`Segmented(fLanguage, "中文","English")`，`config.Language` 存 `config.json` 的 `language`，`config.language()` 归一 `en`/`zh`，目前只持久化偏好）；模型页删除 Auto-compact 整块（开关、说明、滑杆），`saveSettings` 不再写 `cfg.Compaction`，压缩只在上下文看板里调（`TestModelPageHasNoAutoCompact` 锁定）；新增 `TestLanguageSetting`/`TestLanguageConfigDefaults`，更新 `settings_test.go`/`contextmeter_test.go`/README/handover/记忆。

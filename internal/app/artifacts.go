@@ -1,0 +1,264 @@
+// Artifacts: the files the agent wrote or edited, shown in the chat as cards
+// that open in the panel beside it.
+package app
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// artifact is a file the agent made or changed in a turn.
+type artifact struct {
+	id      int
+	path    string // absolute path on disk
+	name    string // the file's name
+	action  string // "Created", "Updated" or "Edited"
+	size    int64  // bytes
+	preview string // the first lines of the file, for the card
+}
+
+// artifactCall remembers a write_file or edit_file call until its result
+// says whether it worked.
+type artifactCall struct {
+	tool string
+	args string
+}
+
+// isArtifactTool reports whether a tool call makes a file worth showing.
+func isArtifactTool(name string) bool {
+	return name == "write_file" || name == "edit_file"
+}
+
+// artifactFromCall builds the artifact of a tool call recorded in a
+// transcript: the arguments name the file, and the result says whether the
+// call worked.
+func artifactFromCall(tool, args, result, root string) *artifact {
+	var in struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal([]byte(args), &in); err != nil {
+		return nil
+	}
+	return buildArtifact(tool, in.Path, in.Content, result, root)
+}
+
+// buildArtifact builds the card of a file the agent wrote or edited. A call
+// that failed makes no artifact: only a successful write has a product.
+func buildArtifact(tool, path, content, result, root string) *artifact {
+	result = strings.TrimSpace(result)
+	var action string
+	switch tool {
+	case "write_file":
+		if !strings.HasPrefix(result, "Wrote ") {
+			return nil
+		}
+		action = "Updated"
+		if strings.Contains(result, "It is a new file.") {
+			action = "Created"
+		}
+	case "edit_file":
+		if !strings.HasPrefix(result, "Edited ") {
+			return nil
+		}
+		action = "Edited"
+	default:
+		return nil
+	}
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	path = filepath.Clean(path)
+	// An edit carries only the changed text: the card previews the file as
+	// it stands now.
+	if tool == "edit_file" && content == "" {
+		if data, err := os.ReadFile(path); err == nil && len(data) <= 1<<20 {
+			content = string(data)
+		}
+	}
+	size := int64(len(content))
+	if tool == "edit_file" && content == "" {
+		if info, err := os.Stat(path); err == nil {
+			size = info.Size()
+		}
+	}
+	return &artifact{
+		path:    path,
+		name:    filepath.Base(path),
+		action:  action,
+		size:    size,
+		preview: previewOf(content),
+	}
+}
+
+// previewOf is the first few lines of an artifact, cut short to fit the card.
+func previewOf(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	var lines []string
+	for _, ln := range strings.Split(text, "\n") {
+		ln = strings.TrimRight(ln, " \t")
+		if strings.TrimSpace(ln) == "" {
+			continue
+		}
+		if r := []rune(ln); len(r) > 80 {
+			ln = string(r[:80]) + "…"
+		}
+		lines = append(lines, ln)
+		if len(lines) == 4 {
+			break
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// resultText reads a tool result as the text the tools write.
+func resultText(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	default:
+		b, err := json.Marshal(x)
+		if err != nil {
+			return fmt.Sprint(x)
+		}
+		return string(b)
+	}
+}
+
+// addArtifact puts a file the agent just wrote or changed on its turn, as a
+// card under the answer. A file touched twice in one turn keeps one card,
+// still saying it was created when the turn made it.
+func (a *app) addArtifact(t *turn, art *artifact) {
+	if t == nil || art == nil {
+		return
+	}
+	if t.artifacts == nil {
+		t.artifacts = ui.NewSignalFunc[[]*artifact](nil, nil)
+	}
+	t.artifacts.Update(func(list []*artifact) []*artifact {
+		for i, old := range list {
+			if old.path == art.path {
+				art.id = old.id
+				if old.action == "Created" {
+					art.action = "Created"
+				}
+				list[i] = art
+				return list
+			}
+		}
+		return append(list, art)
+	})
+	a.pinToEndFor(t)
+}
+
+// artifactCards shows the files a turn made or changed, under its answer.
+func (a *app) artifactCards(t *turn) {
+	if t == nil || t.artifacts == nil {
+		return
+	}
+	ui.Show(func() bool { return len(t.artifacts.Get()) > 0 }, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			ui.For(t.artifacts, func(art *artifact) int { return art.id }, func(art *artifact) {
+				a.artifactCard(art)
+			})
+		})
+	}, nil)
+}
+
+// artifactCard is one artifact: its name, how the turn changed it, and the
+// first lines of what it holds. A press opens it in the panel.
+func (a *app) artifactCard(art *artifact) {
+	ui.ButtonBase().Label(tr("Open ", "打开 ")+art.name).Tooltip(tr("Open ", "打开 ")+art.path+tr(" in the panel", "（在面板中打开）")).
+		OnClick(func() { a.openArtifact(art) }).
+		Style(s.Width(s.Fill), s.MaxWidth(560), s.Padding(11, 12), s.Gap(8), s.Radius(12),
+			s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
+			s.Cursor(s.CursorPointer), s.Hover(s.Background(bgField))).
+		Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Icon(docIcon).Style(s.FontSize(15), s.TextColor(fgAccent))
+					ui.Text(art.name).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(fgText),
+						s.MaxLines(1), s.Shrink(1))
+					ui.Text(artifactActionName(art.action)).Style(s.FontSize(10), s.TextColor(fgMuted), s.Padding(2, 7),
+						s.Radius(999), s.Background(bgField))
+					ui.Spacer()
+					ui.Text(humanSize(art.size)).Style(s.FontSize(10.5), s.TextColor(fgFaint))
+				})
+				ui.Show(func() bool { return art.preview != "" }, func() {
+					ui.Text(art.preview).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(8),
+						s.Background(bgField), s.Font("monospace"), s.FontSize(11),
+						s.TextColor(fgMuted), s.MaxLines(4))
+				}, nil)
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Text(shortPath(art.path)).Style(s.FontSize(10.5), s.TextColor(fgFaint),
+						s.MaxLines(1), s.Grow(1), s.MinWidth(0))
+					ui.Text(tr("Open in panel", "在面板中打开")).Style(s.FontSize(10.5), s.TextColor(fgMuted))
+				})
+			})
+		})
+}
+
+// artifactActionName is how a card names what the turn did to the file.
+func artifactActionName(action string) string {
+	switch action {
+	case "Created":
+		return tr("Created", "已创建")
+	case "Updated":
+		return tr("Updated", "已更新")
+	case "Edited":
+		return tr("Edited", "已编辑")
+	}
+	return action
+}
+
+// shortPath is a path with the home folder shown as "~".
+func shortPath(path string) string {
+	home := homeDir()
+	if home != "" && len(path) > len(home) && strings.EqualFold(path[:len(home)], home) &&
+		(path[len(home)] == '/' || path[len(home)] == '\\') {
+		return "~" + path[len(home):]
+	}
+	return path
+}
+
+// openArtifact opens an artifact in the panel beside the chat: a web page in
+// the panel's browser, anything else in the editor, previewing Markdown.
+func (a *app) openArtifact(art *artifact) {
+	if art == nil || art.path == "" {
+		return
+	}
+	a.panel.Set(true)
+	if isWebPage(art.path) {
+		a.openLocalPage(art.path)
+		return
+	}
+	a.openFile(art.path)
+	switch strings.ToLower(filepath.Ext(art.path)) {
+	case ".md", ".markdown":
+		a.docView.Set(1)
+	default:
+		a.docView.Set(0)
+	}
+}
+
+// isWebPage reports whether a file is a page the browser panel shows, as an
+// HTML artifact is, rather than text the editor opens.
+func isWebPage(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".html", ".htm", ".xhtml":
+		return true
+	}
+	return false
+}

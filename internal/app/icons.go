@@ -33,4 +33,7 @@ var (
 	pencilIcon       = icon(`<path d="M4 20h4L20 8a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m14.5 5.5 4 4"/>`)
 	shieldIcon       = icon(`<path d="M12 3.5 20 6v6c0 4.4-3.2 7.6-8 9-4.8-1.4-8-4.6-8-9V6z"/><path d="m8.6 12.2 2.4 2.4 4.4-4.6"/>`)
 	docIcon          = icon(`<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>`)
+	terminalIcon     = icon(`<path d="m5 17 6-6-6-6"/><path d="M12 19h7"/>`)
+	closeIcon        = icon(`<path d="M6 6l12 12M18 6 6 18"/>`)
+	eyeIcon          = icon(`<path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/>`)
 )

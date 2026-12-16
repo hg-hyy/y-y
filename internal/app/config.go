@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"yy/internal/applog"
 	"yy/internal/approval"
 	"yy/internal/hooks"
 	"yy/internal/mcp"
 	"yy/internal/sandbox"
 	"yy/internal/tools"
+	"yy/internal/yyhome"
 )
 
 // config is what the app remembers between runs: the model it asks, and how
@@ -23,10 +25,14 @@ type config struct {
 	// the name is kept with the config so a later provider can be chosen.
 	Provider string `json:"provider,omitempty"`
 	BaseURL  string `json:"baseURL"`
-	APIKey   string `json:"apiKey"`
-	Model    string `json:"model"`
+	// APIKey is the model endpoint's secret. It is kept in auth.json, not in
+	// config.json, so the config can be read or shared without it.
+	APIKey string `json:"-"`
+	Model  string `json:"model"`
 	// Theme is "system", "light" or "dark".
 	Theme string `json:"theme"`
+	// Language is the interface language: "en" (default) or "zh".
+	Language string `json:"language,omitempty"`
 	// Approval is when yy asks before it runs a tool: "auto", "network" or
 	// "always". "unsafe" is a session-only switch and is never saved; a config
 	// that names it starts in "auto".
@@ -55,6 +61,9 @@ type config struct {
 	// Compaction summarizes older history when the context nears the model's
 	// window. Off unless enabled.
 	Compaction compactionConfig `json:"compaction"`
+	// Shortcuts are the keyboard shortcuts of the composer: which key sends
+	// and which one starts voice input.
+	Shortcuts shortcutConfig `json:"shortcuts,omitempty"`
 	// Extensions switch the optional framework providers on. All off unless
 	// set.
 	Extensions extensionConfig `json:"extensions"`
@@ -85,6 +94,22 @@ type skillsConfig struct {
 // provider reports whether the native skills provider is on.
 func (s skillsConfig) provider() bool { return s.Provider != nil && *s.Provider }
 
+// The interface languages, as config.json spells them.
+const (
+	languageEnglish = "en"
+	languageChinese = "zh"
+)
+
+// language is the configured interface language: "zh" when chosen, else
+// "en".
+func (c config) language() string {
+	switch strings.ToLower(strings.TrimSpace(c.Language)) {
+	case languageChinese, "zh-cn", "zh-hans", "chinese", "中文":
+		return languageChinese
+	}
+	return languageEnglish
+}
+
 // provider is the endpoint kind, "openai" when unset.
 func (c config) provider() string {
 	if strings.TrimSpace(c.Provider) == "" {
@@ -110,10 +135,16 @@ func (c config) outputMaxChars() int {
 	return tools.DefaultOutputMaxChars
 }
 
+// DefaultCompactPercent is the share of the context window at which automatic
+// compaction runs when the config names none: the point the default reserve
+// of 16384 tokens leaves on a 128K window.
+const DefaultCompactPercent = 87
+
 // compactionConfig is the fallback summary: off unless enabled, with the
 // window taken from the model table when Window is zero.
 type compactionConfig struct {
 	Enabled          *bool `json:"enabled,omitempty"`
+	Percent          int   `json:"percent,omitempty"`
 	Window           int   `json:"window,omitempty"`
 	ReserveTokens    int   `json:"reserve_tokens,omitempty"`
 	KeepRecentTokens int   `json:"keep_recent_tokens,omitempty"`
@@ -121,6 +152,68 @@ type compactionConfig struct {
 
 // enabled reports whether automatic compaction is on.
 func (c compactionConfig) enabled() bool { return c.Enabled != nil && *c.Enabled }
+
+// threshold is the share of the window, in percent, at which automatic
+// compaction runs: Percent when it is between 50 and 95, else
+// DefaultCompactPercent.
+func (c compactionConfig) threshold() int { return clampCompactPercent(c.Percent) }
+
+// clampCompactPercent keeps a threshold in the range the config accepts,
+// 50 to 95, else DefaultCompactPercent.
+func clampCompactPercent(p int) int {
+	if p >= 50 && p <= 95 {
+		return p
+	}
+	return DefaultCompactPercent
+}
+
+// reserveFor is the room left for the next answer on a window: the
+// configured ReserveTokens when set, else the room Percent leaves; zero
+// keeps the compact package's default reserve.
+func (c compactionConfig) reserveFor(window int) int {
+	if c.ReserveTokens > 0 {
+		return c.ReserveTokens
+	}
+	if c.Percent >= 50 && c.Percent <= 95 && window > 0 {
+		return window * (100 - c.Percent) / 100
+	}
+	return 0
+}
+
+// The shortcut choices, as config.json spells them.
+const (
+	shortcutSendEnter     = "enter"
+	shortcutSendCtrlEnter = "ctrl+enter"
+	shortcutVoiceDefault  = "ctrl+shift+space"
+	shortcutVoiceCtrlAltV = "ctrl+alt+v"
+	shortcutVoiceF9       = "f9"
+)
+
+// shortcutConfig is the keyboard shortcuts of the composer.
+type shortcutConfig struct {
+	// Send is "enter" (default) or "ctrl+enter": which key sends the message.
+	Send string `json:"send,omitempty"`
+	// Voice starts voice input: "ctrl+shift+space" (default), "ctrl+alt+v"
+	// or "f9".
+	Voice string `json:"voice,omitempty"`
+}
+
+// sendKey is the configured send shortcut, defaulting to Enter.
+func (s shortcutConfig) sendKey() string {
+	if strings.TrimSpace(s.Send) == shortcutSendCtrlEnter {
+		return shortcutSendCtrlEnter
+	}
+	return shortcutSendEnter
+}
+
+// voiceKey is the configured voice shortcut, defaulting to Ctrl+Shift+Space.
+func (s shortcutConfig) voiceKey() string {
+	switch strings.TrimSpace(s.Voice) {
+	case shortcutVoiceCtrlAltV, shortcutVoiceF9:
+		return strings.TrimSpace(s.Voice)
+	}
+	return shortcutVoiceDefault
+}
 
 // extensionConfig switches the optional framework extensions on. Every switch
 // is off by default.
@@ -173,32 +266,102 @@ func defaultConfig() config {
 	}
 }
 
-// configPath is where the config lives: yy/config.json in the user's config
-// directory.
+// configPath is where the config lives: config.json in the person's yy
+// folder, %USERPROFILE%\.yy\config.json.
 func configPath() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "yy", "config.json"), nil
+	return yyhome.Path("config.json")
 }
 
-// loadConfig reads the config, or the defaults when there is none yet.
+// authFile is what auth.json holds: the secret the model endpoint needs,
+// apart from config.json so the config can be read, copied or shown without
+// it.
+type authFile struct {
+	APIKey string `json:"apiKey,omitempty"`
+}
+
+// authPath is where the secret lives: auth.json in the person's yy folder,
+// %USERPROFILE%\.yy\auth.json.
+func authPath() (string, error) {
+	return yyhome.Path("auth.json")
+}
+
+// loadAuthKey reads the API key from auth.json. A missing, unreadable or
+// broken file means no key; the caller falls back to the legacy key in
+// config.json or the environment.
+func loadAuthKey() string {
+	path, err := yyhome.Resolve("auth.json")
+	if err != nil {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			applog.Printf("auth.json unreadable: %v", err)
+		}
+		return ""
+	}
+	var stored authFile
+	if err := json.Unmarshal(data, &stored); err != nil {
+		applog.Printf("auth.json is not valid JSON, ignoring it: %v", err)
+		return ""
+	}
+	return strings.TrimSpace(stored.APIKey)
+}
+
+// saveAuthKey writes auth.json readable by its owner alone: 0600 in a 0700
+// folder. An empty key removes the file.
+func saveAuthKey(key string) error {
+	path, err := authPath()
+	if err != nil {
+		return err
+	}
+	key = strings.TrimSpace(key)
+	if key == "" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(authFile{APIKey: key}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o600)
+}
+
+// loadConfig reads the config, or the defaults when there is none yet. A
+// config still at the old <user config dir>/yy/config.json is moved over
+// first.
 func loadConfig() config {
 	cfg := defaultConfig()
-	path, err := configPath()
+	// The key lives in auth.json. A key left in config.json by an older
+	// version is moved there on first read.
+	authKey := loadAuthKey()
+	if authKey != "" {
+		cfg.APIKey = authKey
+	}
+	path, err := yyhome.Resolve("config.json")
 	if err != nil {
 		return cfg
 	}
 	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) || err != nil {
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			applog.Printf("config.json unreadable, using defaults: %v", err)
+		}
 		return cfg
 	}
 	var stored struct {
 		config
 		Tools *toolConfig `json:"tools"`
+		// APIKey is the legacy place the key used to be saved in.
+		APIKey string `json:"apiKey"`
 	}
 	if err := json.Unmarshal(data, &stored); err != nil {
+		applog.Printf("config.json is not valid JSON, using defaults: %v", err)
 		return cfg
 	}
 	if stored.Provider != "" {
@@ -207,14 +370,26 @@ func loadConfig() config {
 	if stored.BaseURL != "" {
 		cfg.BaseURL = stored.BaseURL
 	}
-	if stored.APIKey != "" {
-		cfg.APIKey = stored.APIKey
+	if legacyKey := strings.TrimSpace(stored.APIKey); legacyKey != "" {
+		if authKey == "" {
+			cfg.APIKey = legacyKey
+			if err := saveAuthKey(legacyKey); err != nil {
+				applog.Printf("could not move the API key to auth.json: %v", err)
+			}
+		}
+		// Write config.json again so the key is no longer in it.
+		if err := cfg.save(); err != nil {
+			applog.Printf("could not rewrite config.json without the API key: %v", err)
+		}
 	}
 	if stored.Model != "" {
 		cfg.Model = stored.Model
 	}
 	if stored.Theme != "" {
 		cfg.Theme = stored.Theme
+	}
+	if stored.Language != "" {
+		cfg.Language = stored.Language
 	}
 	if stored.Approval != "" {
 		m := approval.ParseMode(stored.Approval)
@@ -236,11 +411,13 @@ func loadConfig() config {
 	cfg.ToolOutputMaxChars = stored.ToolOutputMaxChars
 	cfg.Hooks = stored.Hooks
 	cfg.Compaction = stored.Compaction
+	cfg.Shortcuts = stored.Shortcuts
 	cfg.Extensions = stored.Extensions
 	return cfg
 }
 
-// save writes the config, readable by its owner alone: it holds an API key.
+// save writes the config, readable by its owner alone. It holds no API key:
+// that lives in auth.json (saveAuthKey).
 func (c config) save() error {
 	path, err := configPath()
 	if err != nil {

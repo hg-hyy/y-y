@@ -42,16 +42,16 @@ func (a *app) trustDialog() {
 	ui.Dialog(a.trustOpen, func(panel ui.Element) {
 		panel.Style(s.Width(430), s.Padding(20), s.Gap(12), s.Background(bgCard), s.Radius(16),
 			s.BorderWidth(1), s.BorderColor(fgBorder))
-		ui.Text("Trust this folder?").Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
+		ui.Text(tr("Trust this folder?", "信任此文件夹？")).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
 		ui.Text(func() string { return a.trustPath.Get() }).
 			Style(s.FontSize(12.5), s.Font("monospace"), s.TextColor(fgAccent))
-		ui.Text("yy reads the folder's AGENTS.md and skills only when you trust it. The tools work in the folder either way.").
+		ui.Text(tr("yy reads the folder's AGENTS.md and skills only when you trust it. The tools work in the folder either way.", "只有信任后，yy 才会读取该文件夹中的 AGENTS.md 与技能；工具无论如何都可以在该文件夹中工作。")).
 			Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(4))
-		ui.Text("The answer is saved in the settings.").
+		ui.Text(tr("The answer is saved in the settings.", "该选择会保存到设置中。")).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
-			ui.Button("Don't trust").OnClick(func() { a.trustAnswer(false) })
-			ui.PrimaryButton("Trust folder").OnClick(func() { a.trustAnswer(true) })
+			ui.Button(tr("Don't trust", "不信任")).OnClick(func() { a.trustAnswer(false) })
+			ui.PrimaryButton(tr("Trust folder", "信任文件夹")).OnClick(func() { a.trustAnswer(true) })
 		})
 	})
 }

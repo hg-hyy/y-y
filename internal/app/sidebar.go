@@ -30,86 +30,35 @@ func (a *app) sidebarView() {
 		s.Background(bgSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(fgLine)).Children(func() {
 		ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Gap(8), s.Align(s.Center),
 			s.PaddingLeft(16)).DragWindow().Children(func() {
-			a.iconButton("Hide chats", panelIcon, a.toggleSidebar)
+			a.iconButton(tr("Hide chats", "隐藏聊天"), panelIcon, a.toggleSidebar)
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(10), s.Gap(10)).Children(func() {
-			ui.ButtonBase().Label("New chat").OnClick(a.newChat).
+			ui.ButtonBase().Label(tr("New chat", "新聊天")).OnClick(a.newChat).
 				Style(s.Width(s.Fill), s.Height(32), s.Gap(7), s.Radius(10), s.Padding(0, 9),
 					s.Background(bgField), s.Cursor(s.CursorPointer),
 					s.Hover(s.Background(bgFieldHover))).
 				Children(func() {
 					ui.Icon(plusIcon).Style(s.FontSize(14), s.TextColor(fgMuted))
-					ui.Text("New chat").Style(s.FontSize(13), s.TextColor(fgMuted))
+					ui.Text(tr("New chat", "新聊天")).Style(s.FontSize(13), s.TextColor(fgMuted))
 				})
-			a.recentView()
 			a.projectsView()
 			a.chatsView()
 		})
-		// The mark and the settings sit in their own area at the foot, below
-		// the list, so a longer list can never push them out of place.
+		// The mark sits in its own area at the foot, below the list, so a
+		// longer list can never push it out of place. A click on it opens
+		// the settings.
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Row().Style(s.Width(s.Fill), s.Height(40), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
 			a.logoButton()
-			ui.Spacer()
-			a.iconButton("Settings", gearIcon, a.openSettings)
 		})
-	})
-}
-
-// jumpToChat opens a chat from RECENT and brings its home into view: a
-// project's chat opens and expands that project, a chat outside projects
-// opens in the CHATS group. The matching list scrolls to the chat so the
-// click does not land somewhere the eye cannot follow.
-func (a *app) jumpToChat(c *conversation) {
-	if c == nil {
-		return
-	}
-	a.openConversation(c)
-	if a.projID.Peek() != c.proj {
-		a.projID.Set(c.proj)
-		a.refreshChats()
-	}
-	if c.proj != 0 {
-		if p := a.projectByID(c.proj); p != nil {
-			p.open.Set(true)
-			a.projectsOpen.Set(true)
-		}
-		// Let the list rebuild with the project expanded, then reveal it.
-		proj := c.proj
-		a.post(func() {
-			if a.projectList == nil {
-				return
-			}
-			for i, p := range a.projects.Peek() {
-				if p.id == proj {
-					a.projectList.ScrollTo(i, s.Center)
-					return
-				}
-			}
-		})
-		return
-	}
-	// A chat outside projects: make sure the CHATS group is present and
-	// scroll to its row.
-	id := c.id
-	a.post(func() {
-		if a.chatList == nil {
-			return
-		}
-		for i, x := range a.chats.Peek() {
-			if x.id == id {
-				a.chatList.ScrollTo(i, s.Center)
-				return
-			}
-		}
 	})
 }
 
 // sectionHeader is a clickable group title. Clicking folds the group; the
 // chevron turns to say which way the fold will go next.
 func (a *app) sectionHeader(label string, open *ui.Signal[bool], trailing func()) {
-	ui.ButtonBase().Label("Toggle "+label).OnClick(func() { open.Update(func(v bool) bool { return !v }) }).
+	ui.ButtonBase().Label(tr("Toggle ", "切换 ")+label).OnClick(func() { open.Update(func(v bool) bool { return !v }) }).
 		Style(s.Width(s.Fill), s.Height(32), s.Radius(10), s.Padding(0, 9), s.Align(s.Center), s.Gap(5),
 			s.Background(bgField), s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
 		Children(func() {
@@ -128,42 +77,27 @@ func (a *app) sectionHeader(label string, open *ui.Signal[bool], trailing func()
 }
 
 // groupBody is the shared body of every sidebar group: a list that fills the
-// room it is given and scrolls on its own. All three groups use it, so RECENT,
-// PROJECTS and CHATS end up the same height and scroll independently.
+// room it is given and scrolls on its own. Both groups use it, so PROJECTS
+// and CHATS end up the same height and scroll independently.
 func groupBody(body func()) {
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(body)
 	})
 }
 
-// recentView is the band of the five most recent chats, above the projects.
-func (a *app) recentView() {
-	a.sectionHeader("RECENT", a.recentOpen, nil)
-	ui.Show(a.recentOpen, func() {
-		groupBody(func() {
-			ui.For(func() []*conversation { return a.recentChats() },
-				func(c *conversation) int { return c.id },
-				func(c *conversation) {
-					target := c
-					a.convRow(c, func() { a.jumpToChat(target) })
-				})
-		})
-	}, nil)
-}
-
 // projectsView is the list of projects above the chats. It scrolls on its
-// own, separate from the RECENT and CHATS groups.
+// own, separate from the CHATS group.
 func (a *app) projectsView() {
-	a.sectionHeader("PROJECTS", a.projectsOpen, func() {
-		a.messageButton("Add a project", plusIcon, a.addProject)
+	a.sectionHeader(tr("PROJECTS", "项目"), a.projectsOpen, func() {
+		a.messageButton(tr("Add a project", "添加项目"), plusIcon, a.addProject)
 	})
 	ui.Show(a.projectsOpen, func() {
 		groupBody(func() {
 			ui.Show(func() bool { return len(a.projects.Get()) == 0 }, func() {
-				ui.Text("Add a folder to keep chats together").
+				ui.Text(tr("Add a folder to keep chats together", "添加一个文件夹来归拢聊天")).
 					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
 			}, func() {
-				a.projectList = ui.List(a.projects, func(p *project) int { return p.id }, func(p *project, _ ui.ListRow) {
+				ui.List(a.projects, func(p *project) int { return p.id }, func(p *project, _ ui.ListRow) {
 					a.projectGroup(p)
 				}).Style(s.MinHeight(0), s.Gap(6))
 			})
@@ -171,28 +105,29 @@ func (a *app) projectsView() {
 	}, nil)
 }
 
-// chatsView is the CHATS group: the chats outside any project. It folds from
-// its own title and takes the same share of the sidebar as the other groups.
+// chatsView is the CHATS group: the chats outside any project, pinned first
+// and then the most recently active. It folds from its own title and takes
+// the same share of the sidebar as the projects group.
 func (a *app) chatsView() {
-	a.sectionHeader("CHATS", a.chatsOpen, func() {
+	a.sectionHeader(tr("CHATS", "聊天"), a.chatsOpen, func() {
 		ui.Show(func() bool { return a.projID.Get() != 0 }, func() {
-			ui.ButtonBase().Label("All chats").
-				Tooltip("Leave the project — new chats go outside it").
+			ui.ButtonBase().Label(tr("All chats", "全部聊天")).
+				Tooltip(tr("Leave the project — new chats go outside it", "离开项目——新聊天将不在项目内")).
 				OnClick(a.clearProject).
 				Style(s.Padding(2, 5), s.Radius(6), s.Cursor(s.CursorPointer),
 					s.Hover(s.Background(bgField))).
 				Children(func() {
-					ui.Text("All chats").Style(s.FontSize(10), s.TextColor(fgFaint))
+					ui.Text(tr("All chats", "全部聊天")).Style(s.FontSize(10), s.TextColor(fgFaint))
 				})
 		}, nil)
 	})
 	ui.Show(a.chatsOpen, func() {
 		groupBody(func() {
 			ui.Show(func() bool { return len(a.chats.Get()) == 0 }, func() {
-				ui.Text("No chats outside a project yet").
+				ui.Text(tr("No chats outside a project yet", "项目外还没有聊天")).
 					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
 			}, func() {
-				a.chatList = ui.List(a.chats, func(c *conversation) int { return c.id }, func(c *conversation, _ ui.ListRow) {
+				ui.List(a.chats, func(c *conversation) int { return c.id }, func(c *conversation, _ ui.ListRow) {
 					a.convRow(c)
 				}).Style(s.MinHeight(0), s.Gap(8))
 			})
@@ -208,7 +143,7 @@ func (a *app) projectGroup(p *project) {
 		ui.Show(p.open, func() {
 			ui.Column().Style(s.PaddingLeft(26), s.Gap(6)).Children(func() {
 				ui.Show(func() bool { return len(a.chatsIn(p.id)) == 0 }, func() {
-					ui.Text("No chats yet").
+					ui.Text(tr("No chats yet", "还没有聊天")).
 						Style(s.FontSize(10), s.TextColor(fgFaint), s.Padding(4, 6), s.MaxLines(1))
 				}, func() {
 					ui.For(func() []*conversation { return a.chatsIn(p.id) },
@@ -230,7 +165,7 @@ func (a *app) projectRow(p *project) {
 			}
 			return s.Transparent
 		})).Children(func() {
-		ui.ButtonBase().Label("Open project "+p.title()).Tooltip(p.path).
+		ui.ButtonBase().Label(tr("Open project ", "打开项目 ")+p.title()).Tooltip(p.path).
 			OnClick(func() {
 				a.selectProject(p)
 				p.open.Update(func(v bool) bool { return !v })
@@ -260,20 +195,20 @@ func (a *app) projectRow(p *project) {
 // projectMenu is what a project offers: a chat of its own, its folder, and
 // its name.
 func (a *app) projectMenu(p *project) {
-	ui.ButtonBase().Label("Project options").
+	ui.ButtonBase().Label(tr("Project options", "项目选项")).
 		PopoverMenuButton(func(m *ui.Menu) {
 			proj := p
-			m.Item("New chat").OnClick(func() {
+			m.Item(tr("New chat", "新聊天")).OnClick(func() {
 				a.selectProject(proj)
 				a.newChat()
 			})
-			m.Item("Show the folder").OnClick(func() {
+			m.Item(tr("Show the folder", "显示文件夹")).OnClick(func() {
 				a.selectProject(proj)
 				a.showFiles()
 			})
 			m.Separator()
-			m.Item("Rename…").OnClick(func() { a.renameProject(proj) })
-			m.Item("Remove").OnClick(func() { a.removeProject(proj) })
+			m.Item(tr("Rename…", "重命名…")).OnClick(func() { a.renameProject(proj) })
+			m.Item(tr("Remove", "移除")).OnClick(func() { a.removeProject(proj) })
 		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).
 		Style(s.Width(24), s.Height(24), s.Radius(7), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgField))).
@@ -282,11 +217,8 @@ func (a *app) projectMenu(p *project) {
 
 // convRow is a chat in the sidebar: one line, the time on its right, and a
 // menu of the chat's own that the pointer brings up there.
-func (a *app) convRow(c *conversation, onClick ...func()) {
+func (a *app) convRow(c *conversation) {
 	open := func() { a.openConversation(c) }
-	if len(onClick) > 0 && onClick[0] != nil {
-		open = onClick[0]
-	}
 	active := func() bool { return a.active.Get() == c.id }
 	hovered := ui.NewSignal(false)
 	menuOpen := ui.NewSignal(false)
@@ -300,7 +232,7 @@ func (a *app) convRow(c *conversation, onClick ...func()) {
 		s.Hover(s.Background(bgField))).
 		OnHover(func(in bool) { hovered.Set(in) }).
 		Children(func() {
-			ui.ButtonBase().Label("Open chat").OnClick(open).
+			ui.ButtonBase().Label(tr("Open chat", "打开聊天")).OnClick(open).
 				Style(s.Grow(1), s.MinWidth(0), s.Padding(5, 5), s.Radius(7), s.Gap(6),
 					s.Align(s.Center), s.Cursor(s.CursorPointer)).
 				Children(func() {
@@ -311,16 +243,17 @@ func (a *app) convRow(c *conversation, onClick ...func()) {
 						return fgFaint
 					}))
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-						ui.Text(c.title).Style(s.FontSize(12.5), s.MaxLines(1), s.Grow(1), s.MinWidth(0),
+						ui.Text(func() string { return convTitle(c.title.Get()) }).Style(s.FontSize(12.5), s.MaxLines(1), s.Grow(1), s.MinWidth(0),
 							s.TextColor(func() s.Color {
 								if active() {
 									return fgText
 								}
 								return fgMuted
 							}))
-						ui.Show(func() bool {
-							return !hovered.Get() && !menuOpen.Get() && a.convMeter(c) != ""
-						}, func() {
+						// The meter line stays on hover: hiding it shrank the row
+						// and made the list jump under the pointer. Only the time
+						// at the right gives way to the menu button.
+						ui.Show(func() bool { return a.convMeter(c) != "" }, func() {
 							ui.Text(func() string { return a.convMeter(c) }).
 								Style(s.FontSize(9.5), s.TextColor(fgFaint), s.MaxLines(1))
 						}, nil)
@@ -336,12 +269,12 @@ func (a *app) convRow(c *conversation, onClick ...func()) {
 // convMenu is the menu of one chat: its name, its place in the list, and
 // taking it away.
 func (a *app) convMenu(c *conversation, open *ui.Signal[bool]) {
-	ui.ButtonBase().Label("Chat options").Tooltip("Chat options").
+	ui.ButtonBase().Label(tr("Chat options", "聊天选项")).Tooltip(tr("Chat options", "聊天选项")).
 		PopoverMenuButton(func(m *ui.Menu) {
-			m.Item("Rename…").OnClick(func() { a.renameConversation(c) })
-			m.Item("Pin to top").Checked(c.pinned).OnClick(func() { a.pinConversation(c) })
+			m.Item(tr("Rename…", "重命名…")).OnClick(func() { a.renameConversation(c) })
+			m.Item(tr("Pin to top", "置顶")).Checked(c.pinned).OnClick(func() { a.pinConversation(c) })
 			m.Separator()
-			m.Item("Delete").Danger().OnClick(func() { a.deleteConversation(c) })
+			m.Item(tr("Delete", "删除")).Danger().OnClick(func() { a.deleteConversation(c) })
 		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}, Open: open}).
 		Style(s.Width(22), s.Height(22), s.Radius(6), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgFieldHover))).
@@ -352,6 +285,15 @@ func (a *app) convMenu(c *conversation, open *ui.Signal[bool]) {
 func (a *app) toggleSidebar() {
 	a.sidebar.Update(func(v bool) bool { return !v })
 }
+
+// The marks of the question rail: a slim dash for each question, longer and
+// in the accent while its row is hovered in the panel.
+const (
+	navMarkW    float32 = 14
+	navMarkHotW float32 = 24
+	navMarkH    float32 = 2
+	navMarkGap  float32 = 6
+)
 
 // navRail is the strip at the thread's right edge: a mark per question, and
 // the panel of them as the pointer rests on it. It floats out of the flow so
@@ -367,7 +309,7 @@ func (a *app) navRail() {
 		}),
 		s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
 		s.Cursor(s.CursorPointer),
-	).Tooltip("Questions in this chat").OnHover(func(in bool) {
+	).Tooltip(tr("Questions in this chat", "本聊天的问题")).OnHover(func(in bool) {
 		if in {
 			a.navEnter()
 		} else {
@@ -375,12 +317,33 @@ func (a *app) navRail() {
 		}
 	})
 	rail.Children(func() {
-		ui.Column().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Gap(navMarkGap), s.Align(s.Center)).Children(func() {
 			ui.For(a.turns, func(t *turn) int { return t.id }, func(t *turn) {
 				if !t.mine {
 					return
 				}
-				ui.Box().Style(s.Width(14), s.Height(3), s.Radius(2), s.Background(fgFaint))
+				hot := func() bool { return a.navHover.Get() == t.id }
+				ui.Box().Style(
+					s.Width(func() float32 {
+						if hot() {
+							return navMarkHotW
+						}
+						return navMarkW
+					}),
+					s.Height(navMarkH), s.Radius(1),
+					s.Background(func() s.Color {
+						if hot() {
+							return fgAccent
+						}
+						return fgFaint
+					}),
+				).OnHover(func(in bool) {
+					if in {
+						a.navHover.Set(t.id)
+					} else if a.navHover.Peek() == t.id {
+						a.navHover.Set(0)
+					}
+				})
 			})
 		})
 	})
@@ -400,7 +363,7 @@ func (a *app) navPanel(rail ui.Element) {
 			}
 		})
 		ui.Row().Style(s.Padding(4, 4), s.Align(s.Center)).Children(func() {
-			ui.Text("QUESTIONS").Style(s.FontSize(10.5), s.LetterSpacing(0.6), s.TextColor(fgFaint))
+			ui.Text(tr("QUESTIONS", "问题")).Style(s.FontSize(10.5), s.LetterSpacing(0.6), s.TextColor(fgFaint))
 			ui.Spacer()
 			ui.Text(func() string { return itoa(a.questionCount()) }).Style(s.FontSize(10.5), s.TextColor(fgFaint))
 		})
@@ -417,11 +380,25 @@ func (a *app) navPanel(rail ui.Element) {
 	}, ui.Placement{Side: ui.SideLeft, Align: s.Center, Offset: 8})
 }
 
-// navRow is one question of the panel; a click brings it into view.
+// navRow is one question of the panel; a click brings it into view. Its
+// highlight follows navHover, so the matching mark on the rail lights up
+// with it and the other way around.
 func (a *app) navRow(t *turn) {
-	ui.ButtonBase().Label("Go to the question").OnClick(func() { a.jumpTo(t) }).
+	ui.ButtonBase().Label(tr("Go to the question", "跳到该问题")).OnClick(func() { a.jumpTo(t) }).
 		Style(s.Width(s.Fill), s.Padding(6, 8), s.Radius(8), s.Cursor(s.CursorPointer),
-			s.Hover(s.Background(bgField))).
+			s.Background(func() s.Color {
+				if a.navHover.Get() == t.id {
+					return bgField
+				}
+				return s.Transparent
+			})).
+		OnHover(func(in bool) {
+			if in {
+				a.navHover.Set(t.id)
+			} else if a.navHover.Peek() == t.id {
+				a.navHover.Set(0)
+			}
+		}).
 		Children(func() {
 			ui.Text(t.text).Style(s.FontSize(12), s.MaxLines(2), s.TextColor(fgMuted))
 		})
@@ -430,6 +407,7 @@ func (a *app) navRow(t *turn) {
 // jumpTo scrolls the thread to a question.
 func (a *app) jumpTo(t *turn) {
 	a.navOpen.Set(false)
+	a.navHover.Set(0)
 	turns := a.turns.Peek()
 	for i, x := range turns {
 		if x == t {
@@ -466,6 +444,7 @@ func (a *app) navLeave() {
 		a.post(func() {
 			if seq == a.navSeq {
 				a.navOpen.Set(false)
+				a.navHover.Set(0)
 			}
 		})
 	})
@@ -473,7 +452,7 @@ func (a *app) navLeave() {
 
 // modelMenu is the model selector beside the composer's Voice button.
 func (a *app) modelMenu() {
-	ui.ButtonBase().Label("Model").PopoverMenuButton(func(m *ui.Menu) {
+	ui.ButtonBase().Label(tr("Model", "模型")).PopoverMenuButton(func(m *ui.Menu) {
 		current := a.modelName.Peek()
 		names := modelPresets(current)
 		for _, name := range names {
@@ -481,7 +460,7 @@ func (a *app) modelMenu() {
 			m.Item(n).Checked(current == n).OnClick(func() { a.useModel(n) })
 		}
 		m.Separator()
-		m.Item("Other model…").OnClick(a.openSettings)
+		m.Item(tr("Other model…", "其他模型…")).OnClick(func() { a.openSettingsOn(settingsModelTab) })
 	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).Style(s.Padding(4, 7), s.Gap(5), s.Radius(8), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(bgFieldHover))).
 		Children(func() {
@@ -526,23 +505,23 @@ func (a *app) useModel(name string) bool {
 	a.model.reset(a.cfg)
 	if err := a.cfg.save(); err != nil {
 		if a.c != nil {
-			a.c.Toast("Could not save the model: " + err.Error())
+			a.c.Toast(tr("Could not save the model: ", "无法保存模型：") + err.Error())
 		}
 		return true
 	}
 	if a.c != nil {
-		a.c.Toast("Model: " + name + " — the context of this chat starts again")
+		a.c.Toast(tr("Model: ", "模型：") + name + tr(" — the context of this chat starts again", " — 本聊天的上下文将重新开始"))
 	}
 	return true
 }
 
 // approvalMenu is the selector that says when tools are asked about.
 func (a *app) approvalMenu() {
-	ui.ButtonBase().Label("Approval").PopoverMenuButton(func(m *ui.Menu) {
+	ui.ButtonBase().Label(tr("Approval", "审批")).PopoverMenuButton(func(m *ui.Menu) {
 		current := a.mode()
 		for _, p := range approvalModes {
 			item := p
-			m.Item(item.Title()).Subtitle(item.Hint()).
+			m.Item(modeTitle(item)).Subtitle(modeHint(item)).
 				Radio(current == item).
 				OnClick(func() { a.useApproval(item) })
 		}
@@ -555,7 +534,7 @@ func (a *app) approvalMenu() {
 				}
 				return fgAccent
 			}))
-			ui.Text(func() string { return a.modeShown().Title() }).
+			ui.Text(func() string { return modeTitle(a.modeShown()) }).
 				Style(s.FontSize(12), s.TextColor(fgMuted))
 			ui.Icon(chevronDownIcon).Style(s.FontSize(11), s.TextColor(fgFaint))
 		})
@@ -574,7 +553,7 @@ func (a *app) useApproval(m approval.Mode) {
 	a.model.rebuild()
 	if err := a.cfg.save(); err != nil {
 		if a.c != nil {
-			a.c.Toast("Could not save the approval rule: " + err.Error())
+			a.c.Toast(tr("Could not save the approval rule: ", "无法保存审批规则：") + err.Error())
 		}
 	}
 }
@@ -596,7 +575,7 @@ func (a *app) setUnsafe(on bool) {
 // windowTitle is the window's title: marked while unsafe mode is on.
 func (a *app) windowTitle() string {
 	if a.unsafeOn() {
-		return "yy — UNSAFE"
+		return tr("yy — UNSAFE", "yy — 无限制")
 	}
 	return "yy"
 }
@@ -626,19 +605,19 @@ func (a *app) approvalDialog() {
 	ui.Dialog(a.askOpen, func(panel ui.Element) {
 		panel.Style(s.Width(430), s.Padding(20), s.Gap(12), s.Background(bgCard), s.Radius(16),
 			s.BorderWidth(1), s.BorderColor(fgBorder))
-		ui.Text("Allow this tool call?").Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
+		ui.Text(tr("Allow this tool call?", "允许这次工具调用？")).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
 		ui.Text(func() string { return a.askName.Get() }).
 			Style(s.FontSize(12.5), s.Font("monospace"), s.TextColor(fgAccent))
 		ui.Text(func() string { return a.askDetail.Get() }).
 			Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(4))
-		ui.Text(func() string { return "Mode: " + a.askMode.Get() }).
+		ui.Text(func() string { return tr("Mode: ", "模式：") + modeTitleName(a.askMode.Get()) }).
 			Style(s.FontSize(11.5), s.TextColor(fgMuted))
-		ui.Checkbox(a.askRemember, "Remember this tool for this session")
-		ui.Text("yy waits for your answer before it runs the tool.").
+		ui.Checkbox(a.askRemember, tr("Remember this tool for this session", "本会话记住此工具"))
+		ui.Text(tr("yy waits for your answer before it runs the tool.", "yy 会等你回答后再运行该工具。")).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
-			ui.Button("Deny").OnClick(func() { a.askAnswer(approval.AnswerDeny) })
-			ui.PrimaryButton("Allow").OnClick(func() { a.askAnswer(approval.AnswerAllow) })
+			ui.Button(tr("Deny", "拒绝")).OnClick(func() { a.askAnswer(approval.AnswerDeny) })
+			ui.PrimaryButton(tr("Allow", "允许")).OnClick(func() { a.askAnswer(approval.AnswerAllow) })
 		})
 	})
 }
@@ -661,6 +640,7 @@ func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answ
 		a.askMode.Set(a.mode().Title())
 		a.askRemember.Set(false)
 		a.askTool = call.Name
+		a.markDialogCall(call.CallID)
 		a.askReply = reply
 		a.askOpen.Set(true)
 	})
@@ -678,11 +658,28 @@ func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answ
 	case <-ctx.Done():
 		// The run was stopped: close the dialog and refuse the call.
 		closeDialog()
+		a.recordUnanswered(call, approvalDecisionCancelled)
 		return approval.AnswerCancel
 	case <-time.After(approvalTimeout):
 		closeDialog()
+		a.recordUnanswered(call, approvalDecisionExpired)
 		return approval.AnswerExpire
 	}
+}
+
+// recordUnanswered writes the record of a call the dialog never answered,
+// in the window, once the dialog has closed.
+func (a *app) recordUnanswered(call approval.Call, decision string) {
+	a.post(func() {
+		a.clearDialogCall()
+		a.recordApproval(approvalRecord{
+			Time:     time.Now(),
+			Tool:     call.Name,
+			Label:    call.Label(),
+			Mode:     a.mode().Title(),
+			Decision: decision,
+		})
+	})
 }
 
 // askAnswer closes the dialog with the user's answer. Allowing with the
@@ -692,16 +689,33 @@ func (a *app) askAnswer(answer approval.Answer) {
 	r := a.askReply
 	remember := answer == approval.AnswerAllow && a.askRemember.Peek()
 	name := a.askTool
+	label := a.askName.Peek()
+	mode := a.askMode.Peek()
 	a.askReply = nil
 	a.askTool = ""
 	a.askRemember.Set(false)
 	a.askOpen.Set(false)
+	if answer != approval.AnswerAllow {
+		a.clearDialogCall()
+	}
 	if remember && name != "" {
 		if a.remembered == nil {
 			a.remembered = map[string]bool{}
 		}
 		a.remembered[name] = true
 	}
+	decision := approvalDecisionDenied
+	if answer == approval.AnswerAllow {
+		decision = approvalDecisionAllowed
+	}
+	a.recordApproval(approvalRecord{
+		Time:       time.Now(),
+		Tool:       name,
+		Label:      label,
+		Mode:       mode,
+		Decision:   decision,
+		Remembered: remember,
+	})
 	if r != nil {
 		r <- answer
 	}
