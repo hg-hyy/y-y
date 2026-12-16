@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (windows-amd64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check gofmt
+        shell: bash
+        run: |
+          out=$(gofmt -l cmd internal)
+          if [ -n "$out" ]; then
+            echo "gofmt needed for:"
+            echo "$out"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./... -count=1 -timeout 20m
+
+      - name: Race detector (clang)
+        shell: bash
+        run: |
+          if [ -d "/c/Program Files/LLVM/bin" ]; then
+            export PATH="/c/Program Files/LLVM/bin:$PATH"
+          fi
+          clang --version
+          CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1 -timeout 30m
+
+  build:
+    name: Build (windows-amd64)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: build.cmd
+        shell: cmd
+        run: build.cmd
+
+      - name: Verify binary
+        shell: bash
+        run: |
+          test -f yy.exe
+          ./yy.exe --version
+
+  cross-build:
+    name: Cross-build (linux-amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build all packages for linux/amd64
+        run: GOOS=linux GOARCH=amd64 go build ./...

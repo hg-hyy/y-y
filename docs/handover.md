@@ -9,7 +9,7 @@
 yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 Microsoft Agent Framework for Go 驱动，
 模型走任意 OpenAI 兼容 Chat Completions 接口；同一套内核也支持 `yy mcp ...` 与 `yy -p ...` 无窗口模式。
 
-- 语言/模块：Go 1.27.5，module `yy`（`go.mod` 用本地 `replace` 指向 `C:/Users/Administrator/Desktop/mygo` 与 `D:/github/mygo/agent-framework-go`）
+- 语言/模块：Go 1.27.5，module `yy`；`go.mod` 锁定伪版本 `github.com/egoist/mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8`（上游 `922687f5b`）与 `github.com/microsoft/agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c`（上游 `6bb6944`），**无本地 `replace`**；CI 见 `.github/workflows/ci.yml`（windows：gofmt/vet/test/clang `-race`/build；ubuntu：linux 交叉编译）与手动 `framework-check.yml`
 - 入口：`cmd/yy/main.go` → `internal/app.Main(args []string) int`
 - 代码布局：`internal/app`（桌面 UI + CLI + Agent 接线，87 个 Go 文件含测试），`internal/*` 16 个独立包（`applog`、`approval`、`compact`、`hooks`、`mcp`、`models`、`policy`、`prompt`、`sandbox`、`session`、`skills`、`snapshot`、`tools`、`transcript`、`yyhome` 及 `app`）
 - 测试：`go build ./...`、`go vet ./...`、`go test ./...` 全绿（`internal/app` 约 100s，其余 15 个内部包通过；共 342 个顶层测试函数）；`CGO_ENABLED=1 CC=clang go test -race ./internal/...` 16 个内部包全部通过（本机已装 scoop llvm/clang）
@@ -121,7 +121,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 > 这些边界中的前三项已列入 `roadmap.md` P0（CI + 依赖锁定、自动更新、状态记忆），Voice 列入 P1-8；在完成前仍按下述现状理解。
 
-- **本地 `replace` 依赖**：`go.mod` 指向本机两个框架源码目录；换机器/CI 构建前必须按 README 调整 `replace`，或改为发布版本/vendor。当前 `release.cmd` 只保证本机可复现构建。
+- ~~**本地 `replace` 依赖**~~：已解决（2026-12-16，roadmap P0-1）：`go.mod` 改为锁定伪版本，仓库无本机绝对路径；新增 GitHub Actions CI 与框架升级兼容检查 workflow，升级流程见 README。`release.cmd` 的自动更新/安装包仍待 P0-2。
 - **只接了 OpenAI 兼容 Chat Completions**：Azure/Foundry、Anthropic 等需要另接 provider。
 - **README「已知边界」**：`Voice` 按钮置灰；面板文件浏览器只读、编辑器一次一个文件；窗口大小与面板宽度不持久化；托盘残留旧图标属已知现象；`/undo` 目录快照只覆盖会话工作区（忽略 `.git`/`.yy`/`node_modules`，超限跳过，保留最近 20 轮，不跟踪工作区外改动）。
 - **平台**：桌面与资源构建面向 Windows（`-H=windowsgui`、`rsrc_windows_amd64.syso`、`headless_windows.go`）；非 Windows 仅有 `headless_other.go` 空实现，未做构建验证。
@@ -129,7 +129,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 ## 4. 环境与依赖约束
 
 - Go 1.27.5；`openai-go/v3 v3.111.0`；`modelcontextprotocol/go-sdk v1.9.1`；`golang.org/x/text v0.44.0`；`golang.org/x/crypto v0.60.0`（`ssh` 工具）；`golang.org/x/net v0.63.0`（`web_search` 的 HTML 解析）
-- 框架固定：`agent-framework-go@6bb6944`、`mygo@922687f5b`（本地 replace；框架处于 public preview，API 可能变动）
+- 框架固定：`agent-framework-go@6bb6944`、`mygo@922687f5b`（`go.mod` 锁定伪版本；框架处于 public preview，API 可能变动，升级先跑 `framework-check` 或本地全量 + `-race`）
 - 开发机：Windows，bash shell（Git Bash），python 3.13，node 22；无 PowerShell Core；已用 `scoop install llvm` 装 clang 23.1.7
   （`%USERPROFILE%\scoop\apps\llvm\current\bin`），`CGO_ENABLED=1 CC=clang go test -race ./internal/...` 可用（默认构建仍 `CGO_ENABLED=0`）
 - 测试不调真实模型：全部用假 SSE 服务 + `ui.Tester` 离屏驱动；`main_test.go` 的 `TestMain` 与 `isolateProfile` 把 profile 指向临时目录，避免污染真实 `%USERPROFILE%\.yy`
@@ -202,5 +202,5 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 1. `go build ./... && go vet ./... && go test ./...` 确认基线；有 clang 时可加 `CGO_ENABLED=1 CC=clang go test -race ./internal/...`；
 2. 阅读 `docs/port-design.md` Phase 8 状态段、`docs/security.md`、本文件 §3；
 3. 只剩 §3.1 B 的 GUI 六场景人工走查（真机窗口 + 真实模型），做完把结论补记到设计文档 Phase 8；
-4. 发布前检查 §3.4 的本地 replace 依赖与平台边界；`mcpskills` 可选来源如无需求保持未启用；
+4. 发布前检查 §3.4 的平台边界；`mcpskills` 可选来源如无需求保持未启用；
 5. 新需求按 `docs/roadmap.md` 的 P0 → P1 → P2 顺序取项，先补测试再改代码，并同步测试锁定的文档字符串。

@@ -3,8 +3,8 @@ module yy
 go 1.27.5
 
 require (
-	github.com/egoist/mygo v0.11.1
-	github.com/microsoft/agent-framework-go v0.0.0-00010101000000-000000000000
+	github.com/egoist/mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8
+	github.com/microsoft/agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/openai/openai-go/v3 v3.111.0
 	golang.org/x/crypto v0.60.0
@@ -45,8 +45,6 @@ require (
 	golang.org/x/time v0.15.0 // indirect
 )
 
-replace github.com/egoist/mygo => C:/Users/Administrator/Desktop/mygo
 
-replace github.com/microsoft/agent-framework-go => D:/github/mygo/agent-framework-go
 
 tool github.com/egoist/mygo/cmd/mygo

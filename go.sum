@@ -30,6 +30,8 @@ github.com/coder/websocket v1.8.16 h1:3u7G2/C4IF5ncN2CgWFzJDxi6r2YcAkrH4iuhW9Ufw
 github.com/coder/websocket v1.8.16/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
 github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
+github.com/egoist/mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8 h1:OGwWAYZGtKrC/e6h4Wv8qwN+THSs6604rM1P6HDeRSQ=
+github.com/egoist/mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8/go.mod h1:Ix43RZN0SpQ1RvK34nomLe0t/cbZ68/qaPB0TQ0tirA=
 github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
 github.com/felixge/httpsnoop v1.1.0/go.mod h1:Zqxgdd+1Rkcz8euOqdr7lqgCRJztwr5hp9vDSi5UZCE=
 github.com/github/copilot-sdk/go v1.0.35 h1:RbXPX1agHSYngh9G7wBAFN0WnAOXu4VwG18MsjyYTQo=
@@ -65,6 +67,8 @@ github.com/invopop/jsonschema v0.14.0 h1:MHQqLhvpNUZfw+hM3AZDYK7jxO8FZoQeQM77g8i
 github.com/invopop/jsonschema v0.14.0/go.mod h1:ygm6C2EaVNMBDPpaPlnOA2pFAxBnxGjFlMZABxm9n2I=
 github.com/klauspost/compress v1.18.6 h1:2jupLlAwFm95+YDR+NwD2MEfFO9d4z4Prjl1XXDjuao=
 github.com/klauspost/compress v1.18.6/go.mod h1:cwPg85FWrGar70rWktvGQj8/hthj3wpl0PGDogxkrSQ=
+github.com/microsoft/agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c h1:XcFSpMpwJodCnEio7SObi8hTUXUZ10bYIZ6qkFq/1Mg=
+github.com/microsoft/agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c/go.mod h1:ZBJi4dsHkkSDgvKLb/RV6dZTg4t8xZHSNcZ/5xnejuA=
 github.com/modelcontextprotocol/go-sdk v1.9.1 h1:rNIV7/c0NLIZpknHmxmdQsl8APoJOUpH/L+vf0NChvI=
 github.com/modelcontextprotocol/go-sdk v1.9.1/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=
 github.com/openai/openai-go/v3 v3.111.0 h1:RIMqCxOABWIq2ht4QxVELHA/W3YfRGNtJYaRNdStwGI=

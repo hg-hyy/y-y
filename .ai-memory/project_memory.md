@@ -5,7 +5,7 @@
 ## 项目概览
 
 - **yy**：Go 桌面 Agent，原生窗口（mygo）+ Microsoft Agent Framework for Go + OpenAI 兼容 Chat Completions。
-- 模块 `yy`，Go 1.27.5；`go.mod` 本地 replace：`github.com/egoist/mygo => C:/Users/Administrator/Desktop/mygo`，`github.com/microsoft/agent-framework-go => D:/github/mygo/agent-framework-go`。
+- 模块 `yy`，Go 1.27.5；`go.mod` 锁定伪版本：`github.com/egoist/mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8`（上游 `922687f5b`）、`github.com/microsoft/agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c`（上游 `6bb6944`），无本地 `replace`；远端 `origin`=gitee，`github`=https://github.com/hg-hyy/y-y.git。
 - 布局：`cmd/yy/main.go` 薄入口 → `internal/app`（package app，UI/CLI/Agent 接线，87 个 Go 文件含测试）；`internal/` 16 包：applog、approval、compact、hooks、mcp、models、policy、prompt、sandbox、session、skills、snapshot、tools、transcript、yyhome、app。
 - 移植来源：TestStudio Agent 通用内核 + FreeHand 理念；源码中禁止 TestStudio 专属标识（`teststudio`/`Sos`/`BugGate`/`WeCom` 0 命中，测试有锁）。
 
@@ -62,6 +62,8 @@
 - 右侧问题历史条细化（2026-12-16，`sidebar.go`/`view.go`）：`navRail()` 标记由 14×3 改为 14×2（圆角 1，`navMarkW`/`navMarkH`/`navMarkGap` 常量）；新增 `navHover *ui.Signal[int]`（0 表示无），`navRow` 与轨道标记的 `OnHover` 共用：悬浮面板行时对应标记高亮 `fgAccent` 并加长到 24（`navMarkHotW`），悬浮标记时面板行同步高亮（`Background` 动态取 `bgField`）；`navLeave` 超时与 `jumpTo` 关闭面板时清空 `navHover`。`nav_test.go` 新增 `TestQuestionsRailHoverSync`（像素扫描验证高度、高亮、加长与离开复位）。
 - 后续路线图（2026-12-16，`docs/roadmap.md`）：交叉验证 `docs/mygo-调研报告.md` 与 `D:\github\mygo` 后形成 P0–P3 计划。关键结论：yy 实际用本地 replace 的 mygo（`922687f5b`，26 插件）而非 `v0.11.1`，报告行号已漂移需按本地树复核；报告部分规模数字有偏差（v0.11.1 非测试 1,288 文件/437,017 行；`ui` 顶层导出 290 个）；生态事实与许可（zfm AGPL-3.0、repi 无 LICENSE）核对通过；报告附录 B“必须自建三层”对 yy 已过时。P0：CI + 依赖锁定、自动更新（`mygo.Updater` + `mygo.json` updates）、窗口/面板状态记忆（`StateKey`）、系统通知 + 全局快捷键；P1：Diff 视图、SSH 终端标签 + SFTP、Job Object 子进程隔离与 `audit.jsonl`、语音输入、编辑器多标签；P2：worktree 并行会话、子 Agent/Plan、`yy mcp serve`/`mcpskills`、`ui/golden` 视觉回归与 `ui/chart`、合规署名；P3：daemon/移动端、Linux/macOS、i18n catalog、Vibrancy 材质。`docs/handover.md` 已加路线图链接与取项顺序。
 
+- 依赖锁定与 CI（2026-12-16，roadmap P0-1 完成）：`go.mod` 去掉本地 `replace`，改为伪版本（`mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8`、`agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c`），`go.sum` 同步；`GOPROXY=direct GOPRIVATE=github.com/egoist/mygo,github.com/microsoft/agent-framework-go` 可直连拉取，本地缓存 `D://CS//go//pkg//mod`。新增 `.github/workflows/ci.yml`（windows：gofmt/vet/`go test ./...`/clang `-race ./internal/...`/`build.cmd`+`--version`；ubuntu：`GOOS=linux GOARCH=amd64 go build ./...`）与 `framework-check.yml`（workflow_dispatch 输入 mygo/afg ref → `go get` + tidy + vet + test）。README 构建节改为伪版本与升级流程；仓库已推送到 `github` 远端 main（提交 `22e871b` 为阶段更新，依赖锁定与 CI 另提交）。
+
 ## 关键命令
 
 ```bash
@@ -78,7 +80,7 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - **DoD 缺口**：仅剩真机 GUI 六场景人工走查未做（unsafe 放行、红线拒绝、`/undo`、MCP 调用、SKILL.md 索引、重启续聊；自动化测试已覆盖，见 `docs/handover.md` §3.1）；`-race` 已补跑通过（16 包）。
 - **后续路线**：`docs/roadmap.md`（P0 CI/依赖锁定、自动更新、状态记忆、通知+全局快捷键 → P1 Diff/SSH 终端/隔离审计/语音/多标签 → P2 worktree/子 Agent/MCP 双向/视觉回归/合规 → P3 探索）；新需求按此顺序取项。
 - **可选未做**：`mcpskills` 来源未启用（无需求保持现状）。
-- **发布风险**：`go.mod` 依赖本机绝对路径 replace，换机/CI 需调整或 vendor；桌面构建面向 Windows，非 Windows 仅 `headless_other.go` 空实现未验证；`mygo.json` 无 `updates`、未接自动更新；无 CI workflow。
+- **发布风险**：桌面构建面向 Windows，非 Windows 仅 `headless_other.go` 空实现未验证（linux 仅交叉编译通过）；`mygo.json` 无 `updates`、未接自动更新；真机 GUI 六场景走查未做。
 - **历史坑**：headless 曾对同一工具调用重复发 `step`（已修并加断言）；旧 `phase5` 断言曾与「未知命令不发请求」冲突（已同步）；`settings_test.go` 旧版有不能出现 `System`/`Light`/`Dark` 的断言（现已改为按页断言四页文本）；`models.ContextWindow` 现为 `modelWindow`。
 
 ## 术语

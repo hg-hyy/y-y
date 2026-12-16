@@ -1,0 +1,43 @@
+name: Framework compatibility
+
+# Manual check: bump the two framework modules to the given refs and run the
+# full suite. Use it before upgrading mygo / agent-framework-go in go.mod.
+on:
+  workflow_dispatch:
+    inputs:
+      mygo:
+        description: "github.com/egoist/mygo ref (branch, tag or commit)"
+        required: true
+        default: "main"
+      afg:
+        description: "github.com/microsoft/agent-framework-go ref (branch, tag or commit)"
+        required: true
+        default: "main"
+
+permissions:
+  contents: read
+
+jobs:
+  compat:
+    name: Framework compatibility
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Bump framework modules
+        shell: bash
+        run: |
+          go get "github.com/egoist/mygo@${{ inputs.mygo }}" "github.com/microsoft/agent-framework-go@${{ inputs.afg }}"
+          go mod tidy
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./... -count=1 -timeout 20m

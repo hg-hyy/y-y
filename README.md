@@ -80,19 +80,33 @@
 
 ## 构建与运行
 
-需要 Go 1.27+（mygo 要求 `go 1.27.3`）。仓库里 `go.mod` 用 `replace` 指向本机的两个框架源码：
+需要 Go 1.27+（mygo 要求 `go 1.27.3`）。`go.mod` 直接锁定两个框架模块的伪版本，不依赖本机源码路径：
 
 ```go
-replace github.com/egoist/mygo => C:/Users/Administrator/Desktop/mygo
-replace github.com/microsoft/agent-framework-go => D:/github/mygo/agent-framework-go
+require (
+	github.com/egoist/mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8
+	github.com/microsoft/agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c
+)
 ```
 
-按本机实际路径调整后：
+（对应上游提交 `mygo@922687f5b`、`agent-framework-go@6bb6944`；`go tool mygo` 也来自锁定版本。）
+升级框架时先跑兼容检查，再改 `go.mod`：
+
+```bash
+go get github.com/egoist/mygo@<ref> github.com/microsoft/agent-framework-go@<ref>
+go mod tidy && go vet ./... && go test ./... -count=1
+```
+
+CI 里也可以手动触发 `Framework compatibility` workflow（输入两个 ref）跑同一套检查。
+本机构建：
 
 ```bash
 go run ./cmd/yy          # 直接运行（会有控制台，方便看日志）
 build.cmd                # 正式构建：无控制台、可拖动的 yy.exe
 ```
+
+CI（`.github/workflows/ci.yml`）在 windows-latest 上跑 `gofmt`、`go vet`、`go test ./...`、
+clang `-race`（`./internal/...`）与 `build.cmd`，并在 ubuntu 上做 `GOOS=linux go build ./...` 交叉编译检查。
 
 `build.cmd` 里的构建命令就是加上 `-H=windowsgui`：
 

@@ -8,7 +8,7 @@
 
 调研报告对 MyGo 框架与生态的判断整体可信，但**涉及 yy 落地前必须注意以下四点**：
 
-1. **yy 实际使用的不是 `mygo@v0.11.1`**：`go.mod` 用本地 `replace` 指向 `C:/Users/Administrator/Desktop/mygo`（commit `922687f5b`，26 个插件、1,577 个非测试 Go 文件 / 557,356 行）。报告里的行号已漂移（如 `NewWindow` 590→603、`NewTray` 923→1099、`NewNotification` 1178→1481、`StateKey` 在 `window.go:264`），**报告坐标只作参考，落地前按本地树复核**。
+1. **yy 实际使用的不是 `mygo@v0.11.1`**：交叉验证时 `go.mod` 用本地 `replace` 指向 `C:/Users/Administrator/Desktop/mygo`（commit `922687f5b`，26 个插件、1,577 个非测试 Go 文件 / 557,356 行；2026-12-16 已改为锁定伪版本，见 §6）。报告里的行号已漂移（如 `NewWindow` 590→603、`NewTray` 923→1099、`NewNotification` 1178→1481、`StateKey` 在 `window.go:264`），**报告坐标只作参考，落地前按本地树复核**。
 2. **数字口径有偏差**：v0.11.1 非测试代码实测 1,288 文件 / 437,017 行（报告 411,050，差约 6%）；“811 个导出函数”口径无法复现（`ui` 树顶层导出 290 个，含方法 1,996 个）；`docs-zh/ui` 为 89 篇（报告 92）。方向可信，精确数字不直接引用。报告里 zfm 的构建耗时/体积属此前实测，本轮未复测。
 3. **生态事实核对通过**：MujicaUI 620 个测试文件 / 2,044 张黄金快照且无 CI；zfm 为 **AGPL-3.0**；repi 无 LICENSE；kero CI 只跑 `./internal/...`；onevra 仅 release/website；nsgo-onegit 需 macOS + Xcode；deep-eye 无 CI；FreeHand 明示原生 Windows 未支持；cove CI 覆盖 mac/ubuntu/windows；agent-framework-go 为 4 目标 × Go 1.26/1.27 + `-race -shuffle`。GOPROXY 最新为 `v1.0.0-beta.13`。
 4. **报告附录 B 的“必须自建三层”对 yy 已过时**：yy 已自建 Agent 运行时（agent-framework-go + openai-go）、审批/红线/沙箱、transcript/压缩/快照/会话。真正缺口不在“能不能做 Agent”，而在**交付可复现、桌面集成、体验深化与工程门禁**。
@@ -17,12 +17,11 @@
 
 **已具备**
 - 18 个默认工具（schema 预算 7044）、四模式审批与 91 条红线、沙箱、每轮目录快照与 `/undo`、会话持久化与 journal/repair、自动压缩与上下文看板、MCP 客户端与 Skills 安装器。
+- 依赖锁定与 CI：`go.mod` 锁定 `mygo@v1.0.0-beta.13.0.20261215151100-922687f5b0d8` 与 `agent-framework-go@v0.4.1-0.20261215144827-6bb694456d3c`（无本地 `replace`）；`.github/workflows/ci.yml` 在 windows-latest 跑 gofmt/vet/test/clang `-race`/`build.cmd`，ubuntu 跑 linux 交叉编译；`framework-check.yml` 手动跑框架升级兼容检查。
 - mygo 集成：`mygo.json` + `release.cmd`（`go tool mygo build -skip-installer`）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量）、中文/英文界面翻译、审批记录。
 - 测试：73 个测试文件、342 个顶层测试函数，`go vet ./...`、`go test ./... -count=1` 与 `-race`（clang，16 个内部包）全绿。
 
 **缺口（按影响排序）**
-- **无 CI**：没有 `.github/workflows`，回归只靠本机。
-- **依赖不可移植**：`go.mod` 两个本地绝对路径 `replace`，换机器/CI 即失败；MyGo 处于 public preview，升级无兼容测试兜底。
 - **无自动更新**：`mygo.json` 无 `updates`，未接 `mygo.Updater`。
 - **桌面状态不持久**：未用 `WindowOptions.StateKey`/`SetWindowStateStore`，`panelW`/侧栏宽度不记忆。
 - **无系统通知、无全局快捷键**：后台完成/等待审批/`ask_user` 时只能盯窗口；快捷键目前只在窗口聚焦时生效。
@@ -38,10 +37,11 @@
 
 ### P0 · 交付可复现与桌面基础（1–2 周）
 
-**1. CI + 依赖锁定**
-- 新增 GitHub Actions：Windows 跑 `gofmt -l`、`go vet ./...`、`go test ./... -count=1`，用 clang 跑 `CGO_ENABLED=1 CC=clang go test -race ./internal/...`；Linux 只跑 headless 可测包（`internal/app` 的 GUI 测试需离屏，按实际筛选）。
-- 把 `github.com/egoist/mygo`、`github.com/microsoft/agent-framework-go` 从本地 `replace` 改为锁定伪版本（或 `vendor/`）；记录框架升级流程与兼容测试（升级前后跑全量 + `-race`）。
-- 验收：干净机器/CI 一条命令全绿，仓库无本机绝对路径。
+**1. CI + 依赖锁定** —— ✅ 已完成（2026-12-16）
+- 新增 `.github/workflows/ci.yml`：windows-latest 跑 `gofmt -l`、`go vet ./...`、`go test ./... -count=1`、clang `CGO_ENABLED=1 CC=clang go test -race ./internal/...` 与 `build.cmd` + `yy.exe --version`；ubuntu-latest 跑 `GOOS=linux GOARCH=amd64 go build ./...`。
+- `.github/workflows/framework-check.yml`（手动触发，输入两个 ref）升级框架模块并跑 `go vet`/`go test`，作为升级兼容检查；升级流程写入 README。
+- `go.mod` 去掉两个本地 `replace`，改为锁定伪版本（`mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8`、`agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c`），`go.sum` 同步；`go build ./...`、`go vet ./...`、`go test ./... -count=1`（16 个内部包 + app）与 `build.cmd` 均通过。
+- 验收：CI 配置就绪、仓库无本机绝对路径；首次远端运行见 GitHub Actions（推送后触发）。
 
 **2. 发布与自动更新**
 - `mygo.json` 补 `updates` 配置与签名公钥（`mygo keygen`），接入 `mygo.Updater`：检查、下载/安装进度、`ConfirmStart`、失败 `RolledBack` 回滚提示。
@@ -129,3 +129,13 @@
 ## 5. 本次文档同步说明
 
 - 新增本文件；`docs/handover.md` 增加路线图链接与“后续路线”指向；`.ai-memory/project_memory.md`、`.ai-memory/handoff.md` 与 `.workbuddy/memory/2026-12-16.md` 记录路线图要点与交叉验证结论。
+
+## 6. 进度记录
+
+- **2026-12-16 · P0-1 CI + 依赖锁定：已完成**
+  - 仓库推送到 `https://github.com/hg-hyy/y-y`（远端 `github`，分支 `main`）。
+  - `go.mod` 去掉两个本地 `replace`，改为锁定伪版本：`github.com/egoist/mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8`、`github.com/microsoft/agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c`（与本地源码 commit 一致）；`go.sum` 更新。
+  - 新增 `.github/workflows/ci.yml`：windows-latest 跑 `gofmt`、`go vet ./...`、`go test ./... -count=1`、clang `-race ./internal/...`、`build.cmd` + `yy.exe --version`；ubuntu-latest 跑 `GOOS=linux GOARCH=amd64 go build ./...`。
+  - 新增 `.github/workflows/framework-check.yml`（手动触发，输入两个 ref）：升级模块后跑 `go vet`/`go test`，作为框架升级兼容检查。
+  - 本地验证：`go build ./...`、`go vet ./...`、`go test ./... -count=1`（16 个内部包 + app 全绿）、`build.cmd` 与 `go tool mygo --help` 通过（`GOPROXY=off`，全部来自锁定模块缓存）。
+  - 下一步：P0-2 自动更新 → P0-3 窗口/面板状态记忆 → P0-4 通知 + 全局快捷键。

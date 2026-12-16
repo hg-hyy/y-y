@@ -24,9 +24,9 @@
 ## 未完成检查点
 
 1. **真机 GUI 六场景走查（DoD 6）**：unsafe 放行、红线拒绝、`edit_file`+`/undo`、MCP 调用、SKILL.md 技能索引、重启续聊；步骤与对应自动化测试见 `docs/handover.md` §3.1。
-2. **后续路线（`docs/roadmap.md`）**：P0 先做 CI + 依赖锁定（去掉本地 `replace`）、自动更新（`mygo.Updater` + `mygo.json` updates）、窗口/面板状态记忆（`StateKey`）、通知 + 全局快捷键；P1/P2 见路线图。
+2. **后续路线（`docs/roadmap.md`）**：P0-1 CI + 依赖锁定已完成（2026-12-16：锁定伪版本、无本地 `replace`、`ci.yml` + `framework-check.yml`，推送 GitHub `hg-hyy/y-y`）；接下来 P0-2 自动更新（`mygo.Updater` + `mygo.json` updates）、P0-3 窗口/面板状态记忆（`StateKey`）、P0-4 通知 + 全局快捷键；P1/P2 见路线图。
 3. **可选**：`mcpskills` 可选来源（无需求保持未启用）。
-4. **交付注意**：`go.mod` 本地绝对路径 replace 需换机调整；仅验证 Windows 桌面构建；`-race` 需 clang（本机 scoop llvm）；无 CI workflow、`mygo.json` 无 `updates`。
+4. **交付注意**：仅验证 Windows 桌面构建（linux 交叉编译通过）；`-race` 需 clang（本机 scoop llvm）；`mygo.json` 无 `updates`、未接自动更新。
 
 ## 接手第一步
 
