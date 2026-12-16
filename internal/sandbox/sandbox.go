@@ -1,13 +1,14 @@
 // Package sandbox decides which folders yy's file tools may touch.
 //
-// It is the write-side pre-check ported from TestStudio's SandboxGuard: the
-// real risk is not the model writing to a system folder on purpose, but a path
-// that walks out of the workspace through ".." or an absolute path. The check
-// runs before any file is created or changed, so a refused write leaves
-// nothing behind.
+// It is the write-side pre-check: the real risk is not the model writing to a
+// system folder on purpose, but a path that walks out of the workspace through
+// ".." or an absolute path. The check runs before any file is created or
+// changed, so a refused write leaves nothing behind.
 //
-// Reads follow the same boundary by default; the mode is linked to the
-// approval mode (unsafe turns it off) and is not configured on its own.
+// Reads follow the same boundary by default. The mode comes from the config
+// (workspace_write by default, off or danger_full_access when chosen); unsafe
+// mode always turns it off. This package guards the file tools only: the bash
+// tool runs commands as the current user with no filesystem sandbox.
 package sandbox
 
 import (

@@ -1,6 +1,6 @@
 // Package policy holds yy's pure safety rules: what a tool call is allowed to
-// do at all. It is the generic kernel ported from TestStudio's
-// ToolAccessPolicy, with every TestStudio-specific name and action removed.
+// do at all. It is a generic kernel: the rules know tool names and command
+// shapes, not any particular product or business action.
 //
 // The rules answer one question: does this call cross a red line? They do not
 // decide whether to ask the user; that is the approval package's job. Keeping

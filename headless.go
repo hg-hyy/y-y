@@ -173,9 +173,8 @@ func (a *app) runHeadless(ctx context.Context, o headlessOpts, prompt string, st
 		trusted:   f.trusted,
 		turn:      store.MetaCopy().Turn + 1,
 	}
-	rc.onStep = func(callID, lead, strong, tail string) {
-		emit.step(callID, lead, strong, tail)
-	}
+	// Steps are emitted from the update sink below; onStep stays nil so the
+	// guard's invocation callback does not emit the same call twice.
 	ctx = context.WithValue(ctx, runKey{}, rc)
 	var full strings.Builder
 	sink := runSink{

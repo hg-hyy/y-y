@@ -693,6 +693,7 @@ func TestHeadlessJSONEvents(t *testing.T) {
 	}
 	var text strings.Builder
 	var sawStep, sawEnd, sawResult bool
+	steps := 0
 	for _, line := range lines {
 		var ev map[string]any
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
@@ -704,6 +705,7 @@ func TestHeadlessJSONEvents(t *testing.T) {
 			text.WriteString(s)
 		case "step":
 			sawStep = true
+			steps++
 			if ev["call_id"] != "call-1" || ev["strong"] != "1+1" {
 				t.Fatalf("step event = %v", ev)
 			}
@@ -721,6 +723,9 @@ func TestHeadlessJSONEvents(t *testing.T) {
 	}
 	if !sawStep || !sawEnd || !sawResult {
 		t.Fatalf("events: step=%v step_end=%v result=%v", sawStep, sawEnd, sawResult)
+	}
+	if steps != 1 {
+		t.Fatalf("step events = %d, want 1 per call", steps)
 	}
 	if fm.requests() != 2 {
 		t.Fatalf("requests = %d, want 2", fm.requests())
