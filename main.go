@@ -27,8 +27,19 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
 		os.Exit(mcp.RunCLI(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// `yy -p ...` is headless too: it runs one prompt through the same core
+	// the window uses and prints the answer, without creating a window or
+	// taking the single-instance lock.
+	cfg := loadConfig()
+	if headlessArgs(os.Args[1:]) {
+		ensureHeadlessStdio()
+	}
+	if code := runHeadless(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, cfg); code >= 0 {
+		os.Exit(code)
+	}
 
-	a := newApp(loadConfig())
+	a := newApp(cfg)
+	a.quitter = func() { app.Quit() }
 	// One yy at a time: a second launch brings the running window forward,
 	// rather than starting a process of its own, with an icon of its own in
 	// the notification area.

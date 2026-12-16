@@ -39,8 +39,9 @@ func TestDefaultInstructionsBudget(t *testing.T) {
 	}
 }
 
-// TestUnsafeInstructionsBudget locks the unsafe prompt: at most 500
-// characters, the red lines and the evidence rule, and the path replaced.
+// TestUnsafeInstructionsBudget locks the unsafe prompt: four lines, each at
+// most 78 display columns, at most 500 characters, the four-tool rule, the red
+// lines and the evidence rule, and the path replaced.
 func TestUnsafeInstructionsBudget(t *testing.T) {
 	const path = `C:\tmp\transcript.json`
 	text := UnsafeInstructions(path)
@@ -50,10 +51,64 @@ func TestUnsafeInstructionsBudget(t *testing.T) {
 	if strings.Contains(text, TranscriptPlaceholder) || !strings.Contains(text, path) {
 		t.Error("unsafe instructions do not carry the transcript path")
 	}
-	for _, want := range []string{"红线", "硬拒", "不要重试", "证据", "不确定"} {
+	for _, want := range []string{"UNSAFE", "read_file/write_file/edit_file/bash", "4 个工具", "红线", "硬拒", "不要重试", "证据", "不确定"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("unsafe instructions are missing %q", want)
 		}
+	}
+	lines := strings.Split(text, "\n")
+	if len(lines) != 4 {
+		t.Fatalf("unsafe instructions have %d lines, want 4:\n%s", len(lines), text)
+	}
+	for i, line := range lines {
+		if w := displayWidth(line); w > 78 {
+			t.Errorf("unsafe line %d is %d columns wide, over 78: %q", i+1, w, line)
+		}
+	}
+	// The template itself, before a real path is put in, is also within 78.
+	for i, line := range strings.Split(UnsafeInstructions(TranscriptPlaceholder), "\n") {
+		if w := displayWidth(line); w > 78 {
+			t.Errorf("unsafe template line %d is %d columns wide, over 78: %q", i+1, w, line)
+		}
+	}
+}
+
+// displayWidth counts a CJK character or full-width punctuation as two
+// columns, as a terminal does.
+func displayWidth(s string) int {
+	w := 0
+	for _, r := range s {
+		switch {
+		case r >= 0x1100 && (r <= 0x115F || r == 0x2329 || r == 0x232A ||
+			(r >= 0x2E80 && r <= 0xA4CF) || (r >= 0xAC00 && r <= 0xD7A3) ||
+			(r >= 0xF900 && r <= 0xFAFF) || (r >= 0xFE30 && r <= 0xFE6F) ||
+			(r >= 0xFF00 && r <= 0xFF60) || (r >= 0xFFE0 && r <= 0xFFE6)):
+			w += 2
+		default:
+			w++
+		}
+	}
+	return w
+}
+
+// TestBasicInstructions checks the four-tool instructions: the basic tools
+// are named and calculate/fetch_url are not.
+func TestBasicInstructions(t *testing.T) {
+	const path = `C:\tmp\transcript.json`
+	text := BasicInstructions(path)
+	if n := utf8.RuneCountInString(text); n > 1600 {
+		t.Errorf("basic instructions are %d characters, over 1600", n)
+	}
+	if !strings.Contains(text, "read_file, write_file, edit_file, bash.") {
+		t.Errorf("basic instructions do not name the four tools:\n%s", text)
+	}
+	for _, unwanted := range []string{"fetch_url", "calculate"} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("basic instructions mention %q:\n%s", unwanted, text)
+		}
+	}
+	if !strings.Contains(text, path) {
+		t.Error("basic instructions do not name the transcript path")
 	}
 }
 

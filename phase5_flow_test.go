@@ -233,12 +233,15 @@ func TestUntrustedFolderSkipsProjectSkillsAndCommands(t *testing.T) {
 			t.Fatalf("an untrusted folder's skill leaked into the context: %q", leak)
 		}
 	}
-	// The project's command is not known here, so the line goes to the model
-	// exactly as typed.
+	// The project's command is not known here, so the line stays local: it
+	// is not sent to the model, and yy suggests the closest command.
 	sendPrompt(t, tt, "/projcmd ship it")
-	waitTurnDone(t, tt, a, 4)
-	if got := lastUserText(fm.bodyAt(1)); got != "/projcmd ship it" {
-		t.Fatalf("untrusted /projcmd was expanded: %q", got)
+	tt.Frame()
+	if got := fm.requests(); got != 1 {
+		t.Fatalf("untrusted /projcmd reached the model: %d requests", got)
+	}
+	if reply := lastReplyText(a); !strings.Contains(reply, "Unknown command /projcmd") {
+		t.Fatalf("untrusted /projcmd reply = %q", reply)
 	}
 	tt.Close()
 

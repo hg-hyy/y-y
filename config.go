@@ -7,25 +7,33 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"yy/internal/approval"
 	"yy/internal/hooks"
 	"yy/internal/mcp"
+	"yy/internal/sandbox"
 	"yy/internal/tools"
 )
 
 // config is what the app remembers between runs: the model it asks, and how
 // the window looks.
 type config struct {
-	BaseURL string `json:"baseURL"`
-	APIKey  string `json:"apiKey"`
-	Model   string `json:"model"`
+	// Provider names the endpoint kind. yy talks the OpenAI-compatible API;
+	// the name is kept with the config so a later provider can be chosen.
+	Provider string `json:"provider,omitempty"`
+	BaseURL  string `json:"baseURL"`
+	APIKey   string `json:"apiKey"`
+	Model    string `json:"model"`
 	// Theme is "system", "light" or "dark".
 	Theme string `json:"theme"`
 	// Approval is when yy asks before it runs a tool: "auto", "network" or
 	// "always". "unsafe" is a session-only switch and is never saved; a config
 	// that names it starts in "auto".
 	Approval string `json:"approval"`
+	// Sandbox is the file sandbox of the workspace: "off", "workspace_write"
+	// or "danger_full_access". Unsafe mode always turns it off.
+	Sandbox string `json:"sandbox,omitempty"`
 	// Projects are the folders yy keeps chats under, in the order of the
 	// list.
 	Projects []projectConfig `json:"projects"`
@@ -76,6 +84,19 @@ type skillsConfig struct {
 
 // provider reports whether the native skills provider is on.
 func (s skillsConfig) provider() bool { return s.Provider != nil && *s.Provider }
+
+// provider is the endpoint kind, "openai" when unset.
+func (c config) provider() string {
+	if strings.TrimSpace(c.Provider) == "" {
+		return "openai"
+	}
+	return strings.TrimSpace(c.Provider)
+}
+
+// sandboxMode is the configured file sandbox; unset means workspace_write.
+func (c config) sandboxMode() sandbox.Mode {
+	return sandbox.ParseMode(c.Sandbox)
+}
 
 // trashSessions reports whether deleting a chat moves it to the trash folder.
 func (c config) trashSessions() bool { return c.TrashSessions == nil || *c.TrashSessions }
@@ -142,11 +163,13 @@ type projectConfig struct {
 // and model, and the system's appearance.
 func defaultConfig() config {
 	return config{
+		Provider: "openai",
 		BaseURL:  cmp.Or(os.Getenv("OPENAI_BASE_URL"), "https://api.openai.com/v1"),
 		APIKey:   os.Getenv("OPENAI_API_KEY"),
 		Model:    cmp.Or(os.Getenv("OPENAI_MODEL"), "gpt-4.1-mini"),
 		Theme:    "system",
 		Approval: "auto",
+		Sandbox:  "workspace_write",
 	}
 }
 
@@ -178,6 +201,9 @@ func loadConfig() config {
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return cfg
 	}
+	if stored.Provider != "" {
+		cfg.Provider = stored.Provider
+	}
 	if stored.BaseURL != "" {
 		cfg.BaseURL = stored.BaseURL
 	}
@@ -196,6 +222,9 @@ func loadConfig() config {
 			m = approval.Auto
 		}
 		cfg.Approval = m.String()
+	}
+	if stored.Sandbox != "" {
+		cfg.Sandbox = sandbox.ParseMode(stored.Sandbox).String()
 	}
 	cfg.Projects = stored.Projects
 	if stored.Tools != nil {

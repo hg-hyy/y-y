@@ -16,6 +16,7 @@ import (
 
 	"yy/internal/prompt"
 	yyskills "yy/internal/skills"
+	"yy/internal/tools"
 )
 
 // skillFolderSource feeds the framework's skills provider from the skills a
@@ -35,6 +36,13 @@ func (s skillFolderSource) Skills(ctx context.Context, _ agentskills.SourceConte
 		c = s.a.conversationOf(t)
 	}
 	f := s.a.folderFor(c)
+	// A headless run has no turn; the run context names the folder instead.
+	if rc := runFrom(ctx); rc != nil && rc.root != "" {
+		f = folderInfo{cwd: rc.root, trusted: rc.trusted, gitRoot: tools.GitRoot(rc.root)}
+		if dir, err := os.UserConfigDir(); err == nil {
+			f.configDir = filepath.Join(dir, "yy")
+		}
+	}
 	dirs := prompt.SkillDirs(f.userSkills(), f.cwd, f.gitRoot, f.trusted)
 	var out []*agentskills.Skill
 	for i := len(dirs) - 1; i >= 0; i-- {

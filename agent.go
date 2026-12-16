@@ -103,7 +103,10 @@ func (m *model) prepare(a *app) *agent.Agent {
 			}
 		}
 	}
-	var extraRules []toolapproval.AutoApprovalRule
+	// A tool the person chose to remember in the approval dialog runs without
+	// asking again for the rest of the session; the guard still refuses red
+	// lines before it runs.
+	extraRules := []toolapproval.AutoApprovalRule{approval.ToolAllowedRule(a.toolRemembered)}
 	if m.cfg.Extensions.llmClassifier() {
 		extraRules = append(extraRules, approval.ClassifierRule(a.mode, classifier(client, m.cfg.Model)))
 	}
@@ -268,14 +271,27 @@ func (m *model) forgetSession(conv int) *agent.Session {
 	return sess
 }
 
-// instructions is what the agent is told to be: the runtime description, or
-// the short unsafe prompt when unsafe mode is on. The transcript path is the
-// chat's own, so the instructions are passed with each run.
+// instructions is what the agent is told to be: the runtime description, the
+// four-tool description when only the basic tools are mounted, or the short
+// unsafe prompt when unsafe mode is on. The transcript path is the chat's own,
+// so the instructions are passed with each run.
 func (a *app) instructions(transcriptPath string) string {
 	if a.approval != nil && a.mode() == approval.Unsafe {
 		return prompt.UnsafeInstructions(transcriptPath)
 	}
+	if a.toolsMinimal() {
+		return prompt.BasicInstructions(transcriptPath)
+	}
 	return prompt.DefaultInstructions(a.cfg.Tools.web(), transcriptPath)
+}
+
+// toolsMinimal reports whether only the four basic tools are mounted: unsafe
+// mode always mounts them, and /tools on does for the session.
+func (a *app) toolsMinimal() bool {
+	if a.approval != nil && a.mode() == approval.Unsafe {
+		return true
+	}
+	return a.toolsOnly != nil && a.toolsOnly.Peek()
 }
 
 // tools are the functions the model may call. Tools that write, execute or
@@ -321,7 +337,7 @@ func (a *app) tools() []tool.Tool {
 			return fmt.Sprintf("%s = %s", strings.TrimSpace(expression), formatNumber(v)), nil
 		}),
 	}
-	if a.cfg.Tools.web() {
+	if a.cfg.Tools.web() && !a.toolsMinimal() {
 		list = append(list, tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "fetch_url",
 			Description: "Read the text of a web page or a text file at an http or https address.",
@@ -329,6 +345,10 @@ func (a *app) tools() []tool.Tool {
 		}, func(ctx context.Context, url string) (string, error) {
 			return toolText(fetchText(ctx, url))
 		})))
+	}
+	if a.toolsMinimal() {
+		// Basic tools only: read_file, write_file, edit_file and bash.
+		return list[:4]
 	}
 	return list
 }
@@ -345,11 +365,17 @@ func toolText(out string, err error) (string, error) {
 
 // workspace is the folder the turn's file and shell tools work in: the chat's
 // project folder, or the home folder for a chat without one. The sandbox
-// follows the approval mode, so unsafe mode lifts it.
+// comes from the config, and unsafe mode lifts it.
 func (a *app) workspace(ctx context.Context) tools.Workspace {
 	root := homeDir()
 	ws := tools.Workspace{}
-	if t := turnFrom(ctx); t != nil {
+	if rc := runFrom(ctx); rc != nil {
+		ws.Session = rc.sessionID
+		ws.Turn = rc.turn
+		if rc.root != "" {
+			root = rc.root
+		}
+	} else if t := turnFrom(ctx); t != nil {
 		if c := a.conversationOf(t); c != nil {
 			ws.Session = c.sid
 			if p := a.projectByID(c.proj); p != nil && p.path != "" {
@@ -365,7 +391,7 @@ func (a *app) workspace(ctx context.Context) tools.Workspace {
 			root = wd
 		}
 	}
-	mode := sandbox.WorkspaceWrite
+	mode := a.cfg.sandboxMode()
 	if a.mode() == approval.Unsafe {
 		mode = sandbox.Off
 	}
@@ -428,6 +454,26 @@ func (a *app) compactHistory(ctx context.Context, store *transcript.Store, force
 	return res, nil
 }
 
+// runContext carries what a run's tools need through the context: the chat's
+// session id and workspace folder, the turn number, and the hook that reports
+// a tool call about to run. The window and headless runs share it.
+type runContext struct {
+	sessionID string
+	root      string
+	cwd       string
+	trusted   bool
+	turn      int
+	onStep    func(callID, lead, strong, tail string)
+}
+
+type runKey struct{}
+
+// runFrom returns the run context a run belongs to.
+func runFrom(ctx context.Context) *runContext {
+	rc, _ := ctx.Value(runKey{}).(*runContext)
+	return rc
+}
+
 // turnKey carries the turn through the context, so a function middleware
 // running on the agent's goroutine adds its step to the right turn.
 type turnKey struct{}
@@ -442,26 +488,86 @@ func turnFrom(ctx context.Context) *turn {
 // approved on its own never showed up as a function call update, so the guard
 // reports it here.
 func (a *app) toolInvoked(ctx context.Context, call approval.Call) {
+	lead, strong, tail := describeCall(call.Name, call.Arguments)
+	if rc := runFrom(ctx); rc != nil {
+		if rc.onStep != nil {
+			rc.onStep(call.CallID, lead, strong, tail)
+		}
+		return
+	}
 	t := turnFrom(ctx)
 	if t == nil {
 		return
 	}
-	lead, strong, tail := describeCall(call.Name, call.Arguments)
 	callID := call.CallID
 	a.post(func() { a.addStep(t, callID, lead, strong, tail) })
+}
+
+// runSink receives what a run streams: its text (cumulative), a reset of the
+// text, and the steps of its tool calls.
+type runSink struct {
+	text      func(string)
+	resetText func()
+	step      func(callID, lead, strong, tail string)
+	endStep   func(callID string)
 }
 
 // ask runs the agent for the turn, streaming its text and its tool calls back
 // to the window, and answers any tool-approval request through the dialog.
 // It runs in a goroutine.
 func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
-	store := t.store
+	if t.store == nil {
+		return fmt.Errorf("this chat has no transcript folder to keep its memory in")
+	}
+	sessionID := ""
+	root := homeDir()
+	trusted := true
+	if c := a.conversationOf(t); c != nil {
+		sessionID = c.sid
+		if p := a.projectByID(c.proj); p != nil && p.path != "" {
+			root = p.path
+			trusted = p.trusted
+		}
+	}
+	rc := &runContext{
+		sessionID: sessionID,
+		root:      root,
+		cwd:       root,
+		trusted:   trusted,
+		turn:      t.store.MetaCopy().Turn + 1,
+		onStep: func(callID, lead, strong, tail string) {
+			a.post(func() { a.addStep(t, callID, lead, strong, tail) })
+		},
+	}
+	ctx = context.WithValue(ctx, runKey{}, rc)
+	sink := runSink{
+		text: func(text string) {
+			a.post(func() {
+				t.text.Set(text)
+				a.pinToEnd()
+			})
+		},
+		resetText: func() { a.post(func() { t.text.Set("") }) },
+		step: func(callID, lead, strong, tail string) {
+			a.post(func() { a.addStep(t, callID, lead, strong, tail) })
+		},
+		endStep: func(callID string) {
+			a.post(func() { a.endStep(t, callID) })
+		},
+	}
+	return a.runCore(ctx, t.store, t.conv, prompt, t.began, sink, a.askApproval)
+}
+
+// runCore runs one prompt through the agent on a chat's transcript: it binds
+// the history, runs the hooks, compacts when enabled, streams through sink,
+// answers approval requests with ask, and ends the turn. The window and the
+// headless entry both go through it.
+func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, prompt string, began time.Time, sink runSink, ask func(context.Context, approval.Call) approval.Answer) error {
 	if store == nil {
 		return fmt.Errorf("this chat has no transcript folder to keep its memory in")
 	}
-	ctx = context.WithValue(ctx, turnKey{}, t)
 	ag := a.model.prepare(a)
-	sess, err := a.model.session(ctx, ag, t.conv)
+	sess, err := a.model.session(ctx, ag, conv)
 	if err != nil {
 		return err
 	}
@@ -481,7 +587,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 		agent.Stream(true),
 		agent.WithInstructions(a.instructions(store.Path())),
 	}
-	bridge := &approval.Bridge{Mode: a.mode, Ask: a.askApproval}
+	bridge := &approval.Bridge{Mode: a.mode, Ask: ask}
 	var full strings.Builder
 	onUpdate := func(update *agent.ResponseUpdate) {
 		for _, ct := range update.Contents {
@@ -491,18 +597,18 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 					continue
 				}
 				full.WriteString(c.Text)
-				text := full.String()
-				a.post(func() {
-					t.text.Set(text)
-					a.pinToEnd()
-				})
+				if sink.text != nil {
+					sink.text(full.String())
+				}
 			case *message.FunctionCallContent:
-				callID := c.CallID
 				lead, strong, tail := describeCall(c.Name, c.Arguments)
-				a.post(func() { a.addStep(t, callID, lead, strong, tail) })
+				if sink.step != nil {
+					sink.step(c.CallID, lead, strong, tail)
+				}
 			case *message.FunctionResultContent:
-				callID := c.CallID
-				a.post(func() { a.endStep(t, callID) })
+				if sink.endStep != nil {
+					sink.endStep(c.CallID)
+				}
 			}
 		}
 	}
@@ -515,7 +621,9 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 		if store.Revert(reason, detail) {
 			retry := store.RetryMessages()
 			full.Reset()
-			a.post(func() { t.text.Set("") })
+			if sink.resetText != nil {
+				sink.resetText()
+			}
 			err = bridge.Run(ctx, ag, opts, retry, onUpdate)
 		}
 	}
@@ -523,7 +631,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 		store.DiscardTurn()
 		return err
 	}
-	store.EndTurn(time.Since(t.began))
+	store.EndTurn(time.Since(began))
 	turnNo := store.MetaCopy().Turn
 	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo})
 	runner.Fire(ctx, hooks.EventPostTurn, root, "YY_TURN="+strconv.Itoa(turnNo))

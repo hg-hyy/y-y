@@ -17,6 +17,7 @@ import (
 
 	"yy/internal/approval"
 	"yy/internal/compact"
+	"yy/internal/sandbox"
 	"yy/internal/transcript"
 )
 
@@ -84,10 +85,22 @@ type app struct {
 	modelName *ui.Signal[string]
 	approval  *ui.Signal[int]
 	baseMode  approval.Mode
-	askOpen   *ui.Signal[bool]
-	askName   *ui.Signal[string]
-	askDetail *ui.Signal[string]
-	askReply  chan approval.Answer
+	// toolsOnly is the session-only switch of /tools: only the four basic
+	// tools are mounted. remembered holds the tools the person chose not to
+	// be asked about again in this session.
+	toolsOnly  *ui.Signal[bool]
+	remembered map[string]bool
+	askOpen    *ui.Signal[bool]
+	askName    *ui.Signal[string]
+	askDetail  *ui.Signal[string]
+	// askMode is the approval mode the dialog names, and askRemember the
+	// check box that stops asking about this tool for the session.
+	askMode     *ui.Signal[string]
+	askRemember *ui.Signal[bool]
+	askTool     string
+	askReply    chan approval.Answer
+	// quitter leaves the app; /exit calls it, and a test replaces it.
+	quitter func()
 
 	// The panel of questions at the thread's right edge.
 	navOpen *ui.Signal[bool]
@@ -119,11 +132,16 @@ type app struct {
 	docDirty *ui.Signal[bool]
 
 	// The settings dialog and its fields.
-	open   *ui.Signal[bool]
-	fBase  *ui.Signal[string]
-	fKey   *ui.Signal[string]
-	fModel *ui.Signal[string]
-	fTheme *ui.Signal[int]
+	open        *ui.Signal[bool]
+	fBase       *ui.Signal[string]
+	fKey        *ui.Signal[string]
+	fModel      *ui.Signal[string]
+	fTheme      *ui.Signal[int]
+	fProvider   *ui.Signal[string]
+	fApproval   *ui.Signal[string]
+	fSandbox    *ui.Signal[string]
+	fMCPMount   *ui.Signal[bool]
+	fSkillsProv *ui.Signal[bool]
 
 	win  *mygo.Window
 	tray *mygo.Tray
@@ -177,9 +195,14 @@ func newApp(cfg config) *app {
 		modelName:      ui.NewSignal(cfg.Model),
 		approval:       ui.NewSignal(int(baseMode)),
 		baseMode:       baseMode,
+		toolsOnly:      ui.NewSignal(false),
+		remembered:     map[string]bool{},
 		askOpen:        ui.NewSignal(false),
 		askName:        ui.NewSignal(""),
 		askDetail:      ui.NewSignal(""),
+		askMode:        ui.NewSignal(baseMode.Title()),
+		askRemember:    ui.NewSignal(false),
+		quitter:        func() { mygo.App.Quit() },
 		navOpen:        ui.NewSignal(false),
 		panel:          ui.NewSignal(false),
 		panelW:         ui.NewSignal[float32](400),
@@ -198,6 +221,11 @@ func newApp(cfg config) *app {
 		fBase:          ui.NewSignal(cfg.BaseURL),
 		fKey:           ui.NewSignal(cfg.APIKey),
 		fModel:         ui.NewSignal(cfg.Model),
+		fProvider:      ui.NewSignal(cfg.provider()),
+		fApproval:      ui.NewSignal(baseMode.String()),
+		fSandbox:       ui.NewSignal(cfg.sandboxMode().String()),
+		fMCPMount:      ui.NewSignal(cfg.MCP.mountTools()),
+		fSkillsProv:    ui.NewSignal(cfg.Skills.provider()),
 	}
 	if bmp, err := ui.DecodeBitmap(trayIcon); err == nil {
 		a.logo = bmp
@@ -311,6 +339,12 @@ func (a *app) header() {
 		s.PaddingLeft(left), s.PaddingRight(controlPad())).DragWindow().Children(func() {
 		ui.Show(func() bool { return !a.sidebar.Get() }, func() {
 			a.iconButton("Show chats", panelIcon, a.toggleSidebar)
+		}, nil)
+		// Unsafe mode is marked in the header as well as in the window title.
+		ui.Show(func() bool { return a.modeShown() == approval.Unsafe }, func() {
+			ui.Text("UNSAFE").Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.LetterSpacing(0.6),
+				s.TextColor(fgDanger), s.Padding(2, 8), s.Radius(999), s.Background(bgField),
+				s.BorderWidth(1), s.BorderColor(fgDanger))
 		}, nil)
 		ui.Spacer()
 		// The panel carries the button while it shows: the same place, just
@@ -475,8 +509,10 @@ func (a *app) status(t *turn) {
 		ui.Column().Style(s.Gap(7)).Children(func() {
 			ui.Show(func() bool { return !t.done.Get() }, func() {
 				ui.Text("Looking into it").Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(fgText))
-				ui.Text(func() string { return "Working for " + elapsed(t.began, a.now.Get()) }).
-					Style(s.FontSize(12), s.TextColor(fgMuted))
+				ui.Text(func() string {
+					_ = a.now.Get()
+					return a.runningLine(t)
+				}).Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(1))
 			}, func() {
 				ui.Text(func() string { return workedFor(t, a.now.Get()) }).
 					Style(s.FontSize(11.5), s.TextColor(fgFaint))
@@ -490,6 +526,28 @@ func (a *app) status(t *turn) {
 			ui.For(t.steps, func(st *step) int { return st.id }, func(st *step) { a.stepRow(st) })
 		})
 	})
+}
+
+// runningLine is the status line of a run in flight: how long it has been
+// running, the command it is on, and how long that command has taken.
+func (a *app) runningLine(t *turn) string {
+	line := "Working for " + elapsed(t.began, a.now.Get())
+	steps := t.steps.Peek()
+	if len(steps) == 0 {
+		return line
+	}
+	st := steps[len(steps)-1]
+	for i := len(steps) - 1; i >= 0; i-- {
+		if !steps[i].done.Peek() {
+			st = steps[i]
+			break
+		}
+	}
+	what := oneLineText(st.lead+st.strong+st.tail, 70)
+	if what == "" {
+		return line
+	}
+	return line + " · " + what + " (" + st.duration(a.now.Get()) + ")"
 }
 
 // meterText is the meter under a turn: how full the context is, the tokens
@@ -598,7 +656,12 @@ func (a *app) composer() {
 				})
 			})
 			ui.Row().Style(s.Justify(s.Center)).Children(func() {
-				ui.Text("Enter to send · Shift+Enter for a new line").Style(s.FontSize(11), s.TextColor(fgFaint))
+				ui.Show(func() bool { return a.modeShown() == approval.Unsafe }, func() {
+					ui.Text("UNSAFE · tools run without asking · red lines still refused · Enter to send").
+						Style(s.FontSize(11), s.TextColor(fgDanger), s.MaxLines(1))
+				}, func() {
+					ui.Text("Enter to send · Shift+Enter for a new line").Style(s.FontSize(11), s.TextColor(fgFaint))
+				})
 			})
 		})
 	})
@@ -653,20 +716,86 @@ func (a *app) sendArea() {
 	})
 }
 
-// settingsDialog is the sheet the endpoints and the theme are set in.
+// settingsDialog is the sheet the endpoints, the approval mode, the sandbox,
+// the MCP servers, the skills provider and the trusted folders are set in.
 func (a *app) settingsDialog() {
 	ui.Dialog(a.open, func(panel ui.Element) {
-		panel.Style(s.Width(440), s.Padding(20), s.Gap(14), s.Background(bgCard), s.Radius(18),
+		panel.Style(s.Width(500), s.Padding(20), s.Gap(12), s.Background(bgCard), s.Radius(18),
 			s.BorderWidth(1), s.BorderColor(fgLine))
 		ui.Text("Settings").Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(fgText))
-		a.textField("Base URL", a.fBase, "https://api.openai.com/v1", false)
-		a.textField("API key", a.fKey, "sk-…", true)
-		a.textField("Model", a.fModel, "gpt-4.1-mini", false)
+		ui.ScrollView().Style(s.MaxHeight(520), s.MinWidth(0)).Children(func() {
+			ui.Column().Style(s.Gap(12), s.PaddingRight(6)).Children(func() {
+				a.selectField("Provider", a.fProvider, []string{"openai"}, func(v string) string { return v })
+				a.textField("Base URL", a.fBase, "https://api.openai.com/v1", false)
+				a.textField("API key", a.fKey, "sk-…", true)
+				a.textField("Model", a.fModel, "gpt-4.1-mini", false)
+				a.selectField("Approval mode", a.fApproval, []string{"auto", "network", "always"}, approvalName)
+				a.selectField("Sandbox", a.fSandbox, []string{"workspace_write", "off", "danger_full_access"}, sandboxName)
+				a.settingsMCP()
+				a.settingsSkills()
+				a.settingsTrust()
+			})
+		})
 		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
 			ui.Button("Cancel").OnClick(func() { a.open.Set(false) })
 			ui.PrimaryButton("Save").OnClick(a.saveSettings)
 		})
 	})
+}
+
+// selectField is a labeled drop-down of the settings dialog.
+func (a *app) selectField(label string, value *ui.Signal[string], options []string, name func(string) string) {
+	ui.Column().Style(s.Gap(6)).Children(func() {
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(fgMuted))
+		ui.SelectNamed(value, options, name).Style(s.Height(32), s.Radius(9), s.Padding(4, 9),
+			s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13))
+	})
+}
+
+// settingsMCP lists the configured MCP servers and the mount switch.
+func (a *app) settingsMCP() {
+	ui.Text("MCP servers").Style(s.FontSize(12), s.TextColor(fgMuted))
+	names := mcpServerNames(a.cfg.MCPServers)
+	if len(names) == 0 {
+		ui.Text("No MCP servers configured — add one with yy mcp add.").
+			Style(s.FontSize(11.5), s.TextColor(fgFaint))
+	} else {
+		for _, name := range names {
+			ui.Text("· "+mcpServerSummary(name, a.cfg.MCPServers[name])).
+				Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(1))
+		}
+	}
+	ui.Checkbox(a.fMCPMount, "Mount MCP tools")
+}
+
+// settingsSkills is the skills provider switch.
+func (a *app) settingsSkills() {
+	ui.Text("Skills").Style(s.FontSize(12), s.TextColor(fgMuted))
+	ui.Checkbox(a.fSkillsProv, "Use the skills provider")
+}
+
+// settingsTrust lists the trusted folders with their state.
+func (a *app) settingsTrust() {
+	ui.Text("Trusted folders").Style(s.FontSize(12), s.TextColor(fgMuted))
+	if a.projects == nil || len(a.projects.Peek()) == 0 {
+		ui.Text("No folders added yet.").Style(s.FontSize(11.5), s.TextColor(fgFaint))
+		return
+	}
+	for _, p := range a.projects.Peek() {
+		ui.Text("· "+p.title()+": "+p.path+" ("+trustStatus(p)+")").
+			Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(1))
+	}
+}
+
+// trustStatus says whether a project folder is trusted.
+func trustStatus(p *project) string {
+	if !p.trustAsked {
+		return "not asked yet"
+	}
+	if p.trusted {
+		return "trusted"
+	}
+	return "not trusted"
 }
 
 // textField is a labeled input of the settings dialog.
@@ -687,12 +816,21 @@ func (a *app) openSettings() {
 	a.fBase.Set(a.cfg.BaseURL)
 	a.fKey.Set(a.cfg.APIKey)
 	a.fModel.Set(a.cfg.Model)
+	a.fProvider.Set(a.cfg.provider())
+	a.fApproval.Set(a.baseMode.String())
+	a.fSandbox.Set(a.cfg.sandboxMode().String())
+	a.fMCPMount.Set(a.cfg.MCP.mountTools())
+	a.fSkillsProv.Set(a.cfg.Skills.provider())
 	a.open.Set(true)
 }
 
 // saveSettings keeps what the dialog holds, and restarts the conversation
 // under it.
 func (a *app) saveSettings() {
+	a.cfg.Provider = strings.TrimSpace(a.fProvider.Peek())
+	if a.cfg.Provider == "" {
+		a.cfg.Provider = "openai"
+	}
 	a.cfg.BaseURL = strings.TrimSpace(a.fBase.Peek())
 	a.cfg.APIKey = strings.TrimSpace(a.fKey.Peek())
 	a.cfg.Model = strings.TrimSpace(a.fModel.Peek())
@@ -702,11 +840,30 @@ func (a *app) saveSettings() {
 	if a.cfg.Model == "" {
 		a.cfg.Model = "gpt-4.1-mini"
 	}
+	mode := approval.ParseMode(a.fApproval.Peek())
+	if mode == approval.Unsafe {
+		mode = approval.Auto
+	}
+	a.cfg.Approval = mode.String()
+	a.baseMode = mode
+	if a.mode() != approval.Unsafe {
+		a.approval.Set(int(mode))
+	}
+	a.cfg.Sandbox = sandbox.ParseMode(a.fSandbox.Peek()).String()
+	mount := a.fMCPMount.Peek()
+	a.cfg.MCP.MountTools = &mount
+	prov := a.fSkillsProv.Peek()
+	a.cfg.Skills.Provider = &prov
 	a.model.reset(a.cfg)
 	a.modelName.Set(a.cfg.Model)
 	a.open.Set(false)
 	if err := a.cfg.save(); err != nil {
-		a.c.Toast("Could not save the settings: " + err.Error())
+		if a.c != nil {
+			a.c.Toast("Could not save the settings: " + err.Error())
+		}
+		return
+	}
+	if a.c == nil {
 		return
 	}
 	if a.cfg.APIKey == "" {

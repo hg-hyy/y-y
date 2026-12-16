@@ -310,13 +310,21 @@ func (a *app) convRow(c *conversation, onClick ...func()) {
 						}
 						return fgFaint
 					}))
-					ui.Text(c.title).Style(s.FontSize(12.5), s.MaxLines(1), s.Grow(1), s.MinWidth(0),
-						s.TextColor(func() s.Color {
-							if active() {
-								return fgText
-							}
-							return fgMuted
-						}))
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+						ui.Text(c.title).Style(s.FontSize(12.5), s.MaxLines(1), s.Grow(1), s.MinWidth(0),
+							s.TextColor(func() s.Color {
+								if active() {
+									return fgText
+								}
+								return fgMuted
+							}))
+						ui.Show(func() bool {
+							return !hovered.Get() && !menuOpen.Get() && a.convMeter(c) != ""
+						}, func() {
+							ui.Text(func() string { return a.convMeter(c) }).
+								Style(s.FontSize(9.5), s.TextColor(fgFaint), s.MaxLines(1))
+						}, nil)
+					})
 				})
 			ui.Show(func() bool { return !hovered.Get() && !menuOpen.Get() }, func() {
 				ui.Text(when(c.began)).Style(s.FontSize(10), s.TextColor(fgFaint), s.MaxLines(1), s.Padding(0, 5))
@@ -506,20 +514,26 @@ func shortModel(name string) string {
 	return name
 }
 
-// useModel asks another model from now on.
-func (a *app) useModel(name string) {
+// useModel asks another model from now on. It reports whether the model
+// changed.
+func (a *app) useModel(name string) bool {
 	name = strings.TrimSpace(name)
 	if name == "" || name == a.cfg.Model {
-		return
+		return false
 	}
 	a.cfg.Model = name
 	a.modelName.Set(name)
 	a.model.reset(a.cfg)
 	if err := a.cfg.save(); err != nil {
-		a.c.Toast("Could not save the model: " + err.Error())
-		return
+		if a.c != nil {
+			a.c.Toast("Could not save the model: " + err.Error())
+		}
+		return true
 	}
-	a.c.Toast("Model: " + name + " — the context of this chat starts again")
+	if a.c != nil {
+		a.c.Toast("Model: " + name + " — the context of this chat starts again")
+	}
+	return true
 }
 
 // approvalMenu is the selector that says when tools are asked about.
@@ -536,12 +550,12 @@ func (a *app) approvalMenu() {
 		s.Hover(s.Background(bgFieldHover))).
 		Children(func() {
 			ui.Icon(shieldIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
-				if a.mode() == approval.Auto {
+				if a.modeShown() == approval.Auto {
 					return fgMuted
 				}
 				return fgAccent
 			}))
-			ui.Text(func() string { return a.mode().Title() }).
+			ui.Text(func() string { return a.modeShown().Title() }).
 				Style(s.FontSize(12), s.TextColor(fgMuted))
 			ui.Icon(chevronDownIcon).Style(s.FontSize(11), s.TextColor(fgFaint))
 		})
@@ -559,7 +573,9 @@ func (a *app) useApproval(m approval.Mode) {
 	a.cfg.Approval = m.String()
 	a.model.rebuild()
 	if err := a.cfg.save(); err != nil {
-		a.c.Toast("Could not save the approval rule: " + err.Error())
+		if a.c != nil {
+			a.c.Toast("Could not save the approval rule: " + err.Error())
+		}
 	}
 }
 
@@ -572,11 +588,37 @@ func (a *app) setUnsafe(on bool) {
 		a.approval.Set(int(a.baseMode))
 	}
 	a.model.rebuild()
+	if a.win != nil {
+		a.win.SetTitle(a.windowTitle())
+	}
+}
+
+// windowTitle is the window's title: marked while unsafe mode is on.
+func (a *app) windowTitle() string {
+	if a.unsafeOn() {
+		return "yy — UNSAFE"
+	}
+	return "yy"
+}
+
+// toolRemembered reports whether the person chose to stop asking about a
+// tool for this session.
+func (a *app) toolRemembered(name string) bool {
+	return a.remembered != nil && a.remembered[name]
 }
 
 // mode is when yy asks before it runs a tool right now.
 func (a *app) mode() approval.Mode {
 	return approval.Mode(a.approval.Peek())
+}
+
+// modeShown is mode inside the view: it subscribes the view to changes of
+// the approval mode, so the marks that depend on it follow a switch.
+func (a *app) modeShown() approval.Mode {
+	if a.approval == nil {
+		return approval.Auto
+	}
+	return approval.Mode(a.approval.Get())
 }
 
 // approvalDialog asks the user about a tool call.
@@ -589,6 +631,9 @@ func (a *app) approvalDialog() {
 			Style(s.FontSize(12.5), s.Font("monospace"), s.TextColor(fgAccent))
 		ui.Text(func() string { return a.askDetail.Get() }).
 			Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(4))
+		ui.Text(func() string { return "Mode: " + a.askMode.Get() }).
+			Style(s.FontSize(11.5), s.TextColor(fgMuted))
+		ui.Checkbox(a.askRemember, "Remember this tool for this session")
 		ui.Text("yy waits for your answer before it runs the tool.").
 			Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
@@ -613,6 +658,9 @@ func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answ
 		}
 		a.askName.Set(call.Label())
 		a.askDetail.Set(call.Detail())
+		a.askMode.Set(a.mode().Title())
+		a.askRemember.Set(false)
+		a.askTool = call.Name
 		a.askReply = reply
 		a.askOpen.Set(true)
 	})
@@ -637,11 +685,23 @@ func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answ
 	}
 }
 
-// askAnswer closes the dialog with the user's answer.
+// askAnswer closes the dialog with the user's answer. Allowing with the
+// remember box checked stops yy from asking about that tool for the rest of
+// the session.
 func (a *app) askAnswer(answer approval.Answer) {
 	r := a.askReply
+	remember := answer == approval.AnswerAllow && a.askRemember.Peek()
+	name := a.askTool
 	a.askReply = nil
+	a.askTool = ""
+	a.askRemember.Set(false)
 	a.askOpen.Set(false)
+	if remember && name != "" {
+		if a.remembered == nil {
+			a.remembered = map[string]bool{}
+		}
+		a.remembered[name] = true
+	}
 	if r != nil {
 		r <- answer
 	}

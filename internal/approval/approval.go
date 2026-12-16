@@ -274,6 +274,18 @@ func ClassifierRule(mode func() Mode, classify ClassifyFunc) toolapproval.AutoAp
 	}
 }
 
+// ToolAllowedRule is an auto-approval rule that approves a tool name the
+// person chose to remember for the session. The guard still refuses red lines
+// before a tool runs, whatever this rule answers.
+func ToolAllowedRule(allowed func(name string) bool) toolapproval.AutoApprovalRule {
+	return func(_ context.Context, c *toolapproval.ToolAutoApprovalRuleContext) (bool, error) {
+		if allowed == nil || c == nil || c.FunctionCall == nil {
+			return false, nil
+		}
+		return allowed(c.FunctionCall.Name), nil
+	}
+}
+
 // ToolApproval is the framework approval middleware: requests for tools that
 // require approval are auto-approved when the mode allows, and surfaced to the
 // caller otherwise. Extra rules, such as a classifier, run after the mode's

@@ -89,7 +89,15 @@ func (a *app) send() {
 		a.draft.Set("")
 		return
 	}
-	text = a.expandCommand(text)
+	if expanded, ok := a.expandCommand(text); ok {
+		text = expanded
+	} else if fields := strings.Fields(text); len(fields) > 0 && strings.HasPrefix(fields[0], "/") {
+		// A /line that is neither a command, a skill nor a custom command
+		// stays local: it is never sent to the model.
+		a.draft.Set("")
+		a.unknownCommand(text)
+		return
+	}
 	if a.busy.Peek() {
 		a.draft.Set("")
 		a.steer(text)
@@ -180,10 +188,42 @@ func (a *app) command(text string) bool {
 		}
 		a.setUnsafe(on)
 		if on {
-			a.notice(text, "Unsafe mode is on for this session: tools run without asking and red lines are still refused. It is not saved and ends when yy closes.")
+			msg := "Unsafe mode is on for this session: tools run without asking and red lines are still refused. It is not saved and ends when yy closes."
+			if a.toolsOnly != nil && a.toolsOnly.Peek() {
+				a.toolsOnly.Set(false)
+				msg += " /tools is off: unsafe mode already mounts only the four basic tools, and the two switches are mutually exclusive."
+			}
+			a.notice(text, msg)
 		} else {
 			a.notice(text, "Unsafe mode is off: back to "+a.mode().Title()+".")
 		}
+		return true
+	case "/tools":
+		a.toolsCommand(text, commandArg(text, fields[0]))
+		return true
+	case "/mcp":
+		a.mcpCommand(text)
+		return true
+	case "/model":
+		a.modelCommand(text, commandArg(text, fields[0]))
+		return true
+	case "/context":
+		a.contextCommand(text)
+		return true
+	case "/diff":
+		a.diffCommand(text)
+		return true
+	case "/export":
+		a.exportCommand(text)
+		return true
+	case "/doctor":
+		a.doctorCommand(text)
+		return true
+	case "/help":
+		a.helpCommand(text)
+		return true
+	case "/exit":
+		a.exitCommand(text)
 		return true
 	case "/new":
 		a.newChat()
@@ -276,13 +316,15 @@ func (a *app) compactCommand(cmd string) {
 		res.BeforeItems, res.BeforeTokens, res.AfterItems, res.AfterTokens))
 }
 
-// expandCommand turns a /NAME of a skill or of a custom command into the// message the model gets: "Use the NAME skill." for a skill, the command's
-// template with $ARGUMENTS filled for a custom command. A line that is
-// neither is returned unchanged, to be sent as ordinary text.
-func (a *app) expandCommand(text string) string {
+// expandCommand turns a /NAME of a skill or of a custom command into the
+// message the model gets: "Use the NAME skill." for a skill, the command's
+// template with $ARGUMENTS filled for a custom command. It reports whether
+// the line named a skill or a custom command; a line that names neither is
+// not sent to the model.
+func (a *app) expandCommand(text string) (string, bool) {
 	fields := strings.Fields(text)
 	if len(fields) == 0 || !strings.HasPrefix(fields[0], "/") {
-		return text
+		return text, true
 	}
 	name := strings.TrimPrefix(fields[0], "/")
 	args := commandArg(text, fields[0])
@@ -294,18 +336,18 @@ func (a *app) expandCommand(text string) string {
 		if args != "" {
 			msg += "\n\n" + args
 		}
-		return msg
+		return msg, true
 	}
 	for _, c := range a.commandsFor(a.cur) {
 		if !strings.EqualFold(c.Name, name) {
 			continue
 		}
 		if out := c.Expand(args); out != "" {
-			return out
+			return out, true
 		}
-		return text
+		return text, true
 	}
-	return text
+	return text, false
 }
 
 // commandArg is what follows the command word, with the spaces between kept
@@ -381,6 +423,8 @@ func (a *app) done(t *turn) {
 			c.busy = false
 			c.cancel = nil
 		}
+		// The chat's meter in the list follows the turn that just ended.
+		a.now.Set(time.Now())
 		if a.cur == nil || c != a.cur {
 			// Another chat is open: its own state stays as it is.
 			return
