@@ -18,11 +18,10 @@
 **已具备**
 - 18 个默认工具（schema 预算 7044）、四模式审批与 91 条红线、沙箱、每轮目录快照与 `/undo`、会话持久化与 journal/repair、自动压缩与上下文看板、MCP 客户端与 Skills 安装器。
 - 依赖锁定与 CI：`go.mod` 锁定 `mygo@v1.0.0-beta.13.0.20261215151100-922687f5b0d8` 与 `agent-framework-go@v0.4.1-0.20261215144827-6bb694456d3c`（无本地 `replace`）；`.github/workflows/ci.yml` 在 windows-latest 跑 gofmt/vet/test/gcc `-race`/`build.cmd`，ubuntu 跑 linux 交叉编译；`framework-check.yml` 手动跑框架升级兼容检查；`release.yml` 推送 `v*` 标签签名发布。
-- mygo 集成：`mygo.json`（含 `updates` 更新源）+ `release.cmd`（`go tool mygo build`：安装包、签名更新归档与清单）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量/更新）、自动更新（设置页检查/安装/进度/回滚提示）、中文/英文界面翻译、审批记录、窗口与面板状态记忆（`window-state.json` + `config.json` 的 `window`）。
-- 测试：75 个测试文件、352 个顶层测试函数，`go vet ./...`、`go test ./... -count=1` 与 `-race`（gcc，16 个内部包）全绿。
+- mygo 集成：`mygo.json`（含 `updates` 更新源）+ `release.cmd`（`go tool mygo build`：安装包、签名更新归档与清单）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量/更新）、自动更新（设置页检查/安装/进度/回滚提示）、中文/英文界面翻译、审批记录、窗口与面板状态记忆（`window-state.json` + `config.json` 的 `window`）、系统通知（后台回复完成/审批/`ask_user`，点击回到窗口或对应聊天）、全局快捷键（显示/隐藏窗口、新建聊天、语音键，冲突提示）。
+- 测试：77 个测试文件、368 个顶层测试函数，`go vet ./...`、`go test ./... -count=1` 与 `-race`（gcc，16 个内部包）全绿。
 
 **缺口（按影响排序）**
-- **无系统通知、无全局快捷键**：后台完成/等待审批/`ask_user` 时只能盯窗口；快捷键目前只在窗口聚焦时生效。
 - **无 Diff 视图**：`edit_file`/`write_file` 改动只能看文本，未用 `ui/editor.DiffView`。
 - **SSH 只有单条命令**：`ssh` 工具每次独立连接，无持久会话/SFTP；右侧终端仅本机。
 - **子进程隔离不足**：`bash`/`ssh`/工具子进程树在 Windows 上未用 Job Object 兜底，超时/取消可能残留；无 `~/.yy/audit.jsonl` 审计日志。
@@ -57,10 +56,12 @@
 - 拖动分隔线、折叠/打开会话栏或面板、切换面板标签后由 `ui.Watch` 触发，约 300ms 防抖后写回 `config.json`；退出时 `OnWillQuit` 调 `flushLayout()` 立即落盘。`rememberLayout` 只在窗口创建后置真，测试里的 app 不会写真实用户配置。
 - 测试：`state_test.go`（`TestWindowStateStore`、`TestWindowOptionsRememberState`、`TestLayoutRestored`、`TestLayoutClamped`、`TestLayoutSavedAcrossRestart`）。文档：README 的界面/配置/目录结构/已知边界同步。
 
-**4. 系统通知 + 全局快捷键**
-- `mygo.NewNotification` 在后台轮次完成、等待审批、`ask_user` 时提醒，点击聚焦窗口并定位对应会话（先做“点击激活窗口”，会话定位视通知回调能力而定）。
-- `GlobalShortcutModule` 注册：显示/隐藏窗口、新建聊天、语音键（与 `config.Shortcuts` 联动，冲突时提示）。
-- 验收：窗口最小化/后台时通知可见且可点回；全局键在窗口失焦时生效；退出时注销快捷键。
+**4. 系统通知 + 全局快捷键** —— ✅ 已完成（2026-12-16）
+- `internal/app/notify.go`：`showNotification` 用 `mygo.NewNotification`（ID `yy-turn-done` / `yy-approval` / `yy-question`，同类替换上一条；`Group: "yy"`），点击回调聚焦窗口或定位会话。`notifier` 与 `isForeground` 挂在 `app` 上：只有真实窗口（`entry.go` 的 `WhenReady`）才接 mygo，`isForeground` 为 `IsVisible && !IsMinimized && IsFocused`，测试注入假 notifier 捕获通知。
+- 触发点：`chat.go` 的 `done`（窗口不在前台或回复来自另一个聊天时通知，失败轮标题为 `Turn failed`，点击 `revealConversation` 回到窗口并 `openConversation` 对应聊天）、`sidebar.go` 的 `askApproval`（窗口不在前台时通知，点击 `showWindow`）、`askuser.go` 的 `askUser`（同上）；正文折成单行并截到 120 字符。窗口回到前台（`OnDidBecomeActive`）调 `mygo.ClearNotifications()`；`showWindow` 先 `Restore()` 最小化的窗口再 `Show`/`Focus`。
+- `internal/app/globalshortcuts.go`：`GlobalShortcut` 注册显示/隐藏窗口（`ctrl+alt+space`）、新建聊天（`ctrl+alt+n`）、语音键（`config.Shortcuts.voiceKey()`）；`config.Shortcuts` 新增 `toggleWindow` / `newChat`（`none` 关闭）。`applyGlobalShortcuts` 先注销旧键再注册，系统拒绝或与 yy 自己的另一快捷键重复时记入 `shortcutIssues`，设置面板「快捷键」页列出并显示原因，启动与保存时 Toast 提示；退出时 `OnWillQuit` 调 `releaseGlobalShortcuts()`。`toggleWindow` 在前台时隐藏、最小化或在后面时带到前台（`windowShouldHide` 判定）。
+- 测试：`notify_test.go` 7 个（后台完成通知/前台静默/点击回到对应聊天/审批与提问通知/截断）、`globalshortcuts_test.go` 9 个（默认注册/冲突与重复/关闭/跟随设置/退出注销/配置默认/显示格式/隐藏判定/设置页显示）；`settings_test.go` 等既有测试同步通过。
+- 验收说明：窗口最小化/后台时通知由 mygo 系统 Toast 显示，点击回窗与定位聊天由自动化测试覆盖（假 notifier）；全局键在窗口失焦时由 mygo 注册回调生效，冲突提示与退出注销由假注册表测试覆盖；真机 Toast 外观需人工确认。
 
 ### P1 · Agent 体验与桌面集成（2–4 周）
 
@@ -158,3 +159,9 @@
   - 窗口离屏回落沿用 mygo 的 `restoreWindowStateFrom`（不在任何显示器工作区时按主屏尺寸适配并居中）。
   - 新增 `state_test.go` 5 个测试；README/roadmap/handover/记忆同步；全量 `go test ./... -count=1` 全绿。
   - 下一步：P0-4 系统通知 + 全局快捷键。
+
+- **2026-12-16 · P0-4 系统通知 + 全局快捷键：已完成**
+  - 新增 `internal/app/notify.go`：后台回复完成（含其他聊天）、等待审批、`ask_user` 时用 `mygo.NewNotification` 提醒；点击回到窗口，回复完成直接定位对应聊天；窗口回到前台清通知；`showWindow` 先还原最小化窗口。
+  - 新增 `internal/app/globalshortcuts.go`：`GlobalShortcut` 注册显示/隐藏窗口（`Ctrl+Alt+Space`）、新建聊天（`Ctrl+Alt+N`）、语音键（跟随 `config.Shortcuts.voice`）；`config.json` 的 `shortcuts` 新增 `toggleWindow` / `newChat`（`none` 关闭）；冲突原因显示在设置「快捷键」页并 Toast 提示；退出注销全部快捷键。
+  - 新增 `notify_test.go`（7 个）与 `globalshortcuts_test.go`（9 个）；README/roadmap/handover/记忆同步；全量 `go test ./... -count=1` 全绿。
+  - 下一步：P1-5 Diff 视图（`ui/editor.DiffView` 接 `edit_file`/`write_file` 与 `/diff`）。

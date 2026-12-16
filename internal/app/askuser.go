@@ -65,6 +65,9 @@ func (a *app) askUser(ctx context.Context, in tools.AskUserInput) (string, error
 		a.userAskCustom.Set("")
 		a.userAskReply = reply
 		a.userAskOpen.Set(true)
+		// The dialog is in the window; a notification tells the person when
+		// the window is out of sight.
+		a.notifyQuestion(q)
 	})
 	closeDialog := func() {
 		a.post(func() {

@@ -643,6 +643,9 @@ func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answ
 		a.markDialogCall(call.CallID)
 		a.askReply = reply
 		a.askOpen.Set(true)
+		// The dialog is in the window; a notification tells the person when
+		// the window is out of sight.
+		a.notifyApproval(call)
 	})
 	closeDialog := func() {
 		a.post(func() {

@@ -215,6 +215,20 @@ type app struct {
 
 	win  *mygo.Window
 	tray *mygo.Tray
+	// notifier raises a desktop notification and runs the callback when the
+	// person clicks it. It is nil until the window exists; a test sets its
+	// own to see what yy would raise.
+	notifier func(notice, func())
+	// isForeground reports whether the window is on screen with the focus;
+	// nil counts as in front.
+	isForeground func() bool
+	// The system-wide shortcuts: how mygo's GlobalShortcut is reached, the
+	// accelerators yy holds, and the conflicts last seen. A test replaces
+	// the functions to see what would be registered.
+	registerShortcut   func(acc string, fn func()) error
+	unregisterShortcut func(acc string)
+	globalRegistered   []string
+	shortcutIssues     *ui.Signal[[]shortcutIssue]
 	// quitting is set as yy is asked to quit, from the tray or the system:
 	// the window then closes for good rather than hiding to the tray.
 	quitting bool
@@ -322,6 +336,7 @@ func newApp(cfg config) *app {
 		fSendKey:        ui.NewSignal(choiceIndex(sendKeyOptions, cfg.Shortcuts.sendKey())),
 		fVoiceKey:       ui.NewSignal(choiceIndex(voiceKeyOptions, cfg.Shortcuts.voiceKey())),
 		voiceHotkey:     ui.NewSignal(cfg.Shortcuts.voiceKey()),
+		shortcutIssues:  ui.NewSignalFunc([]shortcutIssue(nil), nil),
 		approvals:       ui.NewSignalFunc(loadApprovalRecords(), nil),
 		usageRows:       ui.NewSignalFunc([]usageRow(nil), nil),
 		ctxOpen:         ui.NewSignal(false),

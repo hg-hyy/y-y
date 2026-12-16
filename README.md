@@ -70,6 +70,8 @@
   设置面板（两栏：左侧「主题 / 语言 / 快捷键 / 模型 / 安全 / 用量 / 更新」，当前页有背景高亮，右侧对应配置；语言页选 中文 / English；模型页 Provider、Base URL、Key、Model、MCP、Skills；安全页审批模式、沙箱、信任目录与审批记录），托盘与单实例。
   窗口位置/尺寸与最大化状态由 mygo 记住（`%USERPROFILE%\.yy\window-state.json`），会话栏与右侧面板的宽度、折叠状态、
   面板标签记在 `config.json` 的 `window` 里；拖动分隔线、开关面板或切标签后约 0.3 秒写入，退出时立即落盘。
+  窗口在后台或最小化时，回复完成、等待审批或 `ask_user` 提问会发系统通知，点击通知回到 yy（回复完成会直接打开对应聊天）；
+  系统级快捷键 `Ctrl+Alt+Space` 显示/隐藏窗口、`Ctrl+Alt+N` 新建聊天、`Ctrl+Shift+Space` 语音键，窗口失焦时也生效。
 - **终端**：右侧面板的 Terminal 标签，基于 mygo 的终端插件（libghostty-vt）在 ConPTY 里跑本机 shell，可开多个标签；
   新终端的工作目录跟随当前会话（项目聊天用项目路径，无项目聊天用 `%USERPROFILE%\.yy\workspace`）；
   关标签、切换/删除聊天、退出时结束对应 shell。终端是给你手动用的，不经过 Agent 审批，也不在文件沙箱里。
@@ -207,7 +209,7 @@ dist/
 | Trusted folders | 已添加项目的信任状态 |
 
 设置面板分两栏：左侧是页面导航（`Theme` 主题、`Language` 语言、`Shortcuts` 快捷键、`Model` 模型、`Security` 安全、`Usage` token 消耗），当前页的导航按钮有背景高亮，右侧是当前页的配置或明细，改动在 `Save` 时生效。
-主题页可选 `System` / `Light` / `Dark`（`System` 跟随 Windows 外观）；语言页可选 `中文` / `English`（保存为 `config.json` 的 `language`，默认 `en`；保存后界面立即切换语言，侧栏、输入框、设置面板、右侧面板、审批/提问弹窗与托盘菜单全部跟着翻译）；快捷键页可改发送键（`Enter` 或 `Ctrl+Enter`）与语音快捷键（`Ctrl+Shift+Space` / `Ctrl+Alt+V` / `F9`，目前触发时提示语音输入尚未实现）；安全页除审批模式、沙箱与信任目录外，还列出审批记录（`%USERPROFILE%\.yy\approvals.json`）；`Usage` 页是 token 消耗明细：顶部汇总所有会话的输入/输出/缓存/推理 token 与成本，下方按用量从大到小列出每个聊天（标题、总 token、`in / out / cached`、成本、模型、轮数与最后更新时间；没有价格的模型显示 `cost unknown`），数据来自各会话的 `meta.json`，打开面板或切到该页时重新读取。
+主题页可选 `System` / `Light` / `Dark`（`System` 跟随 Windows 外观）；语言页可选 `中文` / `English`（保存为 `config.json` 的 `language`，默认 `en`；保存后界面立即切换语言，侧栏、输入框、设置面板、右侧面板、审批/提问弹窗与托盘菜单全部跟着翻译）；快捷键页可改发送键（`Enter` 或 `Ctrl+Enter`）与语音快捷键（`Ctrl+Shift+Space` / `Ctrl+Alt+V` / `F9`，目前触发时提示语音输入尚未实现），并列出三项系统级快捷键（显示/隐藏窗口、新建聊天、语音输入）及冲突原因；安全页除审批模式、沙箱与信任目录外，还列出审批记录（`%USERPROFILE%\.yy\approvals.json`）；`Usage` 页是 token 消耗明细：顶部汇总所有会话的输入/输出/缓存/推理 token 与成本，下方按用量从大到小列出每个聊天（标题、总 token、`in / out / cached`、成本、模型、轮数与最后更新时间；没有价格的模型显示 `cost unknown`），数据来自各会话的 `meta.json`，打开面板或切到该页时重新读取。
 
 首次运行的环境变量也可以给初值：`OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`。
 
@@ -234,7 +236,12 @@ dist/
     "panelOpen": false,
     "panelTab": "web"
   },
-  "shortcuts": {"send": "enter", "voice": "ctrl+shift+space"},
+  "shortcuts": {
+    "send": "enter",
+    "voice": "ctrl+shift+space",
+    "toggleWindow": "ctrl+alt+space",
+    "newChat": "ctrl+alt+n"
+  },
   "approval": "auto",
   "sandbox": "workspace_write",
   "projects": [{"name": "demo", "path": "D:\\demo", "trusted": true}],
@@ -273,7 +280,7 @@ dist/
 - 默认零配置可用：`workspace_write`、`auto`、压缩关（开启后默认在窗口的 87% 处自动摘要）、todo/plan/memory 等扩展全关、MCP/skills 为空。
 - `language`：界面语言，`en`（默认）或 `zh`（也认 `zh-CN` / `zh-hans` / `中文`）；非法值按 `en` 处理，可在设置面板的「语言」页改。界面文案经 `internal/app/i18n.go` 的 `tr(en, zh)` 翻译，切换时用 `ui.DynamicOn` 整体重建视图；会话默认标题、审批记录模式与发给模型的文本仍按英文存储，只在显示层翻译。
 - `window`：窗口布局记忆。`sidebarWidth`（会话栏宽度，200–420，默认 252）、`sidebarClosed`（会话栏折叠）、`panelWidth`（右侧面板宽度，320–720，默认 400）、`panelOpen`（面板是否打开）、`panelTab`（面板标签：`web` / `files` / `doc` / `term`）；越界或未知值按默认/边界处理。窗口自身的位置、尺寸、最大化/全屏记在同目录的 `window-state.json`（mygo 的 `StateKey: "main"`），落在屏幕外时回落到主屏居中。
-- `shortcuts`：`send` 是发送键（`enter` 默认，或 `ctrl+enter`；选 `ctrl+enter` 时 Enter 换行）；`voice` 是语音快捷键（`ctrl+shift+space` 默认，或 `ctrl+alt+v` / `f9`）。非法值按默认处理，可在设置面板的「快捷键」页改。
+- `shortcuts`：`send` 是发送键（`enter` 默认，或 `ctrl+enter`；选 `ctrl+enter` 时 Enter 换行）；`voice` 是语音快捷键（`ctrl+shift+space` 默认，或 `ctrl+alt+v` / `f9`）。全局快捷键 `toggleWindow` 显示/隐藏窗口（默认 `ctrl+alt+space`）、`newChat` 新建聊天（默认 `ctrl+alt+n`），写 `none` 可关闭；三项都由 mygo 的 `GlobalShortcut` 注册，窗口失焦时也生效，退出时注销。键值按 mygo 的加速键格式（如 `ctrl+alt+y`、`f10`），被其他程序占用或与 yy 自己的另一个快捷键重复时不会静默失败，会在设置面板「快捷键」页列出冲突原因并在启动/保存时提示。
 - `compaction`：`enabled` 开关（默认 `false`，在输入框底部的上下文看板里改）；`percent` 是自动压缩的触发水位
   （窗口的百分比，有效范围 50–95，越界或未写按 87）；`reserve_tokens` 大于 0 时直接按它算水位（优先于 `percent`，
   等效水位为 `window - reserve_tokens`）；`window` 大于 0 时覆盖模型窗口，`keep_recent_tokens` 是摘要后保留的最近对话量。
@@ -400,7 +407,9 @@ Windows 上 `npx` 是 `.cmd` 包装脚本，`yy mcp add` 直接用 `exec.Command
   都记入审批记录，可在设置面板「安全」页查看（时间、工具、摘要、决定与模式，标注 `auto` / `remembered`）或清空。
 - 信任弹窗首次在项目文件夹发送时出现，选择写入配置。
 - 关闭窗口留在托盘（Open yy / New chat / Quit yy）；单实例；`Quit yy` 真正退出并撤掉托盘图标；窗口不置顶。
-- 设置面板两栏：左侧导航 `Theme` / `Language` / `Shortcuts` / `Model` / `Security` / `Usage`（选中项有背景高亮），右侧为当前页（可滚动）：主题页是 `System` / `Light` / `Dark` 分段选择；语言页是 `中文` / `English` 分段选择；快捷键页是发送键与语音快捷键；模型页含 Provider、Base URL、API key、Model、MCP servers、Skills（自动压缩只放在上下文看板，模型页不再重复）；安全页含 Approval mode、Sandbox、Trusted folders 与审批记录列表（`Clear log` 清空）；`Usage` 页是 token 消耗明细（顶部汇总 + 按用量降序的聊天列表，读各会话 `meta.json`）。`Cancel` 不保留改动。
+- 系统通知：窗口隐藏到托盘、最小化或不在前台时，回复完成（包括其他聊天里的回复）、审批弹窗出现、`ask_user` 提问会通过 mygo `NewNotification` 发通知；回复完成的通知点击后回到 yy 并打开该聊天，审批/提问通知点击后把窗口带回前台；窗口回到前台时清掉 yy 的通知。同一类通知会替换上一条（ID 为 `yy-turn-done` / `yy-approval` / `yy-question`）。
+- 全局快捷键（窗口失焦也生效）：`Ctrl+Alt+Space` 显示/隐藏窗口（在前台时隐藏，最小化或在后面时带到前台）、`Ctrl+Alt+N` 新建聊天、`Ctrl+Shift+Space` 语音键；语音键与设置面板「快捷键」页的语音快捷键联动（改选 `Ctrl+Alt+V` / `F9` 后全局键跟着变）。快捷键页列出当前三项全局键，冲突时用红色文字写明哪个键、为什么没注册，保存或启动时有 Toast 提示。
+- 设置面板两栏：左侧导航 `Theme` / `Language` / `Shortcuts` / `Model` / `Security` / `Usage`（选中项有背景高亮），右侧为当前页（可滚动）：主题页是 `System` / `Light` / `Dark` 分段选择；语言页是 `中文` / `English` 分段选择；快捷键页是发送键、语音快捷键与系统级快捷键列表（显示/隐藏窗口、新建聊天、语音输入及冲突提示）；模型页含 Provider、Base URL、API key、Model、MCP servers、Skills（自动压缩只放在上下文看板，模型页不再重复）；安全页含 Approval mode、Sandbox、Trusted folders 与审批记录列表（`Clear log` 清空）；`Usage` 页是 token 消耗明细（顶部汇总 + 按用量降序的聊天列表，读各会话 `meta.json`）。`Cancel` 不保留改动。
 - 输入框底部右侧是上下文用量小条：迷你进度条（≥70% 转橙、≥90% 转红）与 `Context <已用> / <窗口> · <百分比>`，
   点击（或再点一次收起）弹出上下文看板，面板内自动压缩开关与阈值滑杆即时生效并落盘，不重置当前会话。
 
@@ -479,6 +488,8 @@ yy/
     terminal.go   右侧面板 Terminal：多标签、跟随会话目录、关闭与清理
     update.go     自动更新：检查、下载安装进度、重启与回滚提示，设置 › 更新 页
     state.go      窗口与布局记忆：window-state.json 读写（mygo StateKey）、config.json 的 window 字段、拖动防抖落盘
+    notify.go     系统通知：后台回复完成、等待审批、ask_user 提问时提醒，点击回到窗口/对应聊天
+    globalshortcuts.go  全局快捷键：显示/隐藏窗口、新建聊天、语音键注册与注销，冲突记录供设置页显示
     native_windows.go  把内嵌的 ghostty-vt.dll 释放到用户缓存并设置 MYGO_GHOSTTY_VT
     native_other.go    其他平台的空实现
     native/windows_amd64/ghostty-vt.dll  内嵌的终端库（libghostty-vt，SHA-256 见 native_windows.go）
@@ -514,8 +525,9 @@ yy/
 - 自动压缩默认关闭，可在输入框底部的上下文看板开启并调阈值（窗口的 50–95%，默认 87%），
   仅作上下文溢出兜底；`todo`/`plan`/`file_memory`/`llm_classifier`/`otel` 扩展默认关闭。
   看板的分项占比是按消息与工具清单估算的，`LastContextTokens` 有记录时按它等比缩放，脚注标 `default` 表示该模型不在价格/窗口表里、按 128K 计算。
-- 语音输入尚未实现：`Voice` 按钮置灰，设置里的语音快捷键触发时只弹提示 `Voice input is not available yet`；
+- 语音输入尚未实现：`Voice` 按钮置灰，设置里的语音快捷键与全局语音键触发时只弹提示 `Voice input is not available yet`；
   面板文件浏览器只读浏览，编辑器一次一个文件。窗口位置/尺寸（`window-state.json`）与会话栏/面板宽度、折叠状态、标签（`config.json` 的 `window`）会跨启动记住；拖动时约 0.3 秒防抖，异常退出可能丢掉最后一次未落盘的布局改动。
+- **通知与全局快捷键依赖系统**：Windows 的专注助手/勿扰或通知权限关闭时系统可能不显示 Toast（yy 不报错，只记日志）；全局快捷键被其他程序占用时不会生效，原因显示在设置面板「快捷键」页；通知只在窗口不可见/最小化/失焦（或回复来自另一个聊天）时发出，窗口在前台时不打扰。
 - **Remote SSH**：Agent 有 `ssh` 工具可在远端执行单条命令（密钥/ssh-agent、known_hosts 校验、`~/.ssh/config` 别名；
   不支持密码交互，每次调用独立连接，无持久会话与 SFTP 文件工具）。右侧面板终端仍只跑本机 shell，尚未内置 SSH 标签；
   需要交互式登录远端时可在终端里直接运行系统 `ssh`，或后续基于插件 `Options.Conn` 扩展。

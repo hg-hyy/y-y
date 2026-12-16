@@ -57,6 +57,9 @@ func (a *app) showWindow() {
 	if a.win == nil {
 		return
 	}
+	if a.win.IsMinimized() {
+		a.win.Restore()
+	}
 	a.win.Show()
 	a.win.Focus()
 }
@@ -82,6 +85,7 @@ func (a *app) setUpQuit() {
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		a.flushLayout()
+		a.releaseGlobalShortcuts()
 		a.closeTerminalsOnly()
 		a.dropTray()
 	})

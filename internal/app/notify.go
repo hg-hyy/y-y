@@ -1,0 +1,125 @@
+package app
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo"
+
+	"yy/internal/applog"
+	"yy/internal/approval"
+)
+
+// notice is one desktop notification yy raises.
+type notice struct {
+	// ID names the kind of notice: a second notice of the same kind
+	// replaces the one still on screen.
+	ID    string
+	Title string
+	Body  string
+}
+
+// The kinds of notification yy raises.
+const (
+	noticeTurnDone = "yy-turn-done"
+	noticeApproval = "yy-approval"
+	noticeQuestion = "yy-question"
+)
+
+// noticeBodyMax is how long a notification body is before it is cut short.
+const noticeBodyMax = 120
+
+// showNotification puts a notification on screen through mygo and runs
+// onClick when the person clicks it.
+func showNotification(n notice, onClick func()) {
+	note := mygo.NewNotification(mygo.NotificationOptions{
+		ID:    n.ID,
+		Title: n.Title,
+		Body:  n.Body,
+		Group: "yy",
+	})
+	if onClick != nil {
+		note.OnClick(onClick)
+	}
+	if err := note.Show(); err != nil {
+		applog.Printf("notification not shown: %v", err)
+	}
+}
+
+// raiseNotice hands a notification to the notifier, if there is one: an app
+// without a window (a test's, a headless run) has none and raises nothing.
+func (a *app) raiseNotice(n notice, onClick func()) {
+	if a.notifier == nil {
+		return
+	}
+	a.notifier(n, onClick)
+}
+
+// inForeground reports whether the window is on screen with the focus.
+// Unknown counts as in the foreground, so a notification is never raised
+// without knowing the person is looking elsewhere.
+func (a *app) inForeground() bool {
+	if a.isForeground == nil {
+		return true
+	}
+	return a.isForeground()
+}
+
+// notifyTurnDone tells the person a reply is ready when the window is out of
+// sight or showing another chat. Clicking the notification brings yy forward
+// on that chat.
+func (a *app) notifyTurnDone(c *conversation, failed string) {
+	if a.notifier == nil || c == nil {
+		return
+	}
+	if c == a.cur && a.inForeground() {
+		return
+	}
+	title := tr("Reply ready", "回复完成")
+	body := convTitle(c.title.Peek())
+	if failed != "" {
+		title = tr("Turn failed", "运行失败")
+		body += " · " + failed
+	}
+	a.raiseNotice(notice{ID: noticeTurnDone, Title: title, Body: truncateNotice(body)}, func() {
+		a.revealConversation(c)
+	})
+}
+
+// notifyApproval tells the person a tool call waits for their answer when
+// the window is not in front of them. Clicking brings the window back.
+func (a *app) notifyApproval(call approval.Call) {
+	if a.notifier == nil || a.inForeground() {
+		return
+	}
+	a.raiseNotice(notice{ID: noticeApproval, Title: tr("Approval needed", "需要审批"), Body: truncateNotice(call.Label())}, a.showWindow)
+}
+
+// notifyQuestion tells the person the model asked a question while the
+// window is not in front of them. Clicking brings the window back.
+func (a *app) notifyQuestion(q string) {
+	if a.notifier == nil || a.inForeground() {
+		return
+	}
+	a.raiseNotice(notice{ID: noticeQuestion, Title: tr("yy has a question", "yy 有问题"), Body: truncateNotice(q)}, a.showWindow)
+}
+
+// revealConversation brings the window forward and opens a chat in it: what
+// a notification's click does.
+func (a *app) revealConversation(c *conversation) {
+	a.showWindow()
+	if c == nil || a.c == nil {
+		return
+	}
+	a.c.Post(func() { a.openConversation(c) })
+}
+
+// truncateNotice folds a text into one line a notification body can show,
+// cut short at noticeBodyMax runes.
+func truncateNotice(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) <= noticeBodyMax {
+		return s
+	}
+	return string(r[:noticeBodyMax-1]) + "…"
+}

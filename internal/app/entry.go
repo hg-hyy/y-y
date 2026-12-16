@@ -94,6 +94,22 @@ func Main(args []string) int {
 		a.win = mygo.NewWindow(a.windowOptions(background))
 		// From here the layout is kept in config.json as it changes.
 		a.rememberLayout = true
+		// Notifications tell the person a reply is ready, a tool call waits,
+		// or the model asked a question while the window is out of sight; a
+		// click on one brings yy back.
+		a.notifier = showNotification
+		a.isForeground = func() bool {
+			return a.win != nil && a.win.IsVisible() && !a.win.IsMinimized() && a.win.IsFocused()
+		}
+		// What the person has seen in the window need not wait in the
+		// notification center.
+		mygo.App.OnDidBecomeActive(func() { mygo.ClearNotifications() })
+		// The system-wide keys work from any program; a key that could not
+		// be registered is named in the settings.
+		a.registerShortcut = mygo.GlobalShortcut.Register
+		a.unregisterShortcut = mygo.GlobalShortcut.Unregister
+		a.applyGlobalShortcuts()
+		a.reportShortcutIssues()
 		// The view was built before the window existed, so its effect on the
 		// theme drew no controls: draw them now, and on every change after.
 		a.syncWindowButtons(dark)

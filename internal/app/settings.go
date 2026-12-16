@@ -218,7 +218,30 @@ func (a *app) settingsShortcuts() {
 
 		ui.Text(tr("Voice input", "语音输入")).Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingTop(4))
 		ui.Segmented(a.fVoiceKey, choiceLabels(voiceKeyOptions)...).Label(tr("Voice shortcut", "语音快捷键"))
-		ui.Text(tr("Starts voice input from anywhere in the window.", "在窗口任意位置触发语音输入。")).
+		ui.Text(tr("Starts voice input from anywhere in the window, and from the system-wide key below when yy is in the background.", "在窗口任意位置或 yy 处于后台时触发语音输入。")).
+			Style(s.FontSize(11.5), s.TextColor(fgFaint))
+
+		// The keys that work while yy is in the background, as config.json
+		// names them; a conflict is named under the list.
+		ui.Text(tr("System-wide shortcuts", "全局快捷键")).Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingTop(4))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+			for _, sc := range a.globalShortcutSpecs() {
+				acc := tr("Off", "已关闭")
+				if sc.acc != "" {
+					acc = prettyAccelerator(sc.acc)
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(tr(sc.en, sc.zh)).Style(s.FontSize(12), s.TextColor(fgText))
+					ui.Spacer()
+					ui.Text(acc).Style(s.FontSize(11.5), s.TextColor(fgMuted))
+				})
+			}
+		})
+		for _, issue := range a.shortcutIssues.Get() {
+			ui.Text(shortcutIssueText(issue)).Style(s.FontSize(11.5), s.TextColor(fgDanger))
+		}
+		ui.Text(tr("These keys work while yy is in the background. Change them in config.json under shortcuts (toggleWindow, newChat, voice); \"none\" turns one off.",
+			"这些按键在 yy 处于后台时也生效。可在 config.json 的 shortcuts（toggleWindow、newChat、voice）中修改；写 none 可关闭。")).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint))
 	})
 }
@@ -672,10 +695,8 @@ func (a *app) saveSettings() {
 	}
 	a.cfg.Theme = themeName(a.fTheme.Peek())
 	a.cfg.Language = languageOptions[clampChoice(a.fLanguage.Peek(), len(languageOptions))].key
-	a.cfg.Shortcuts = shortcutConfig{
-		Send:  sendKeyOptions[clampChoice(a.fSendKey.Peek(), len(sendKeyOptions))].key,
-		Voice: voiceKeyOptions[clampChoice(a.fVoiceKey.Peek(), len(voiceKeyOptions))].key,
-	}
+	a.cfg.Shortcuts.Send = sendKeyOptions[clampChoice(a.fSendKey.Peek(), len(sendKeyOptions))].key
+	a.cfg.Shortcuts.Voice = voiceKeyOptions[clampChoice(a.fVoiceKey.Peek(), len(voiceKeyOptions))].key
 	mode := approval.ParseMode(a.fApproval.Peek())
 	if mode == approval.Unsafe {
 		mode = approval.Auto
@@ -708,6 +729,9 @@ func (a *app) saveSettings() {
 		return
 	}
 	a.voiceHotkey.Set(a.cfg.Shortcuts.voiceKey())
+	// The system-wide keys follow the settings: a new voice key takes over
+	// at once, and a key that could not be registered is named below.
+	a.applyGlobalShortcuts()
 	// A language change makes the view again in the new language.
 	if lang := a.cfg.language(); a.lang.Peek() != lang {
 		setInterfaceLanguage(lang)
@@ -718,6 +742,10 @@ func (a *app) saveSettings() {
 		a.applyTheme()
 	}
 	if a.c == nil {
+		return
+	}
+	if len(a.shortcutIssues.Peek()) > 0 {
+		a.c.Toast(tr("Saved. Some system-wide shortcuts could not be registered; see the shortcuts page.", "已保存。部分全局快捷键无法注册，请查看快捷键页。"))
 		return
 	}
 	if a.cfg.APIKey == "" {
