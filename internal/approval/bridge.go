@@ -24,6 +24,9 @@ type Bridge struct {
 	// Respond. A red line never surfaces as a request, so this is where the
 	// refusal reaches the audit trail.
 	OnRefusal func(ctx context.Context, call Call, reason *policy.Prohibition)
+	// OnRuleRefusal, when set, is called when a sandbox rule refuses a call
+	// in Respond, with the rule's reason.
+	OnRuleRefusal func(ctx context.Context, call Call, reason string)
 }
 
 // maxApprovalRounds bounds how many approval round-trips one user turn may
@@ -84,13 +87,18 @@ func (b *Bridge) Respond(ctx context.Context, req *message.ToolApprovalRequestCo
 	if b.Mode != nil {
 		mode = b.Mode()
 	}
-	switch d := mode.Decide(call.Name, call.Arguments); d.Verdict {
+	switch d := decide(ctx, mode, call.Name, call.Arguments); d.Verdict {
 	case Deny:
-		if b.OnRefusal != nil {
-			b.OnRefusal(ctx, call, policy.Explain(call.Name, call.Arguments))
+		if p := policy.Explain(call.Name, call.Arguments); p != nil {
+			if b.OnRefusal != nil {
+				b.OnRefusal(ctx, call, p)
+			}
+		} else if b.OnRuleRefusal != nil {
+			b.OnRuleRefusal(ctx, call, d.Reason)
 		}
 		return req.CreateResponse(false, d.Reason)
 	case Ask:
+		call.Reason = d.Reason
 		answer := AnswerDeny
 		if b.Ask != nil {
 			answer = b.Ask(ctx, call)

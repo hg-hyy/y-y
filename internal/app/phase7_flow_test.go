@@ -107,7 +107,7 @@ func TestToolsCommandAndUnsafeMutualExclusion(t *testing.T) {
 	}
 	sendPrompt(t, tt, "again")
 	waitTurnDone(t, tt, a, 8)
-	wantTools := 20
+	wantTools := 21
 	if desktop.Supported() {
 		wantTools += 5
 	}
@@ -303,7 +303,7 @@ func TestApprovalDialogShowsModeAndRemembersTool(t *testing.T) {
 	if !tt.HasText("Mode: Ask all") {
 		t.Fatalf("the dialog does not name the mode: %q", tt.Texts())
 	}
-	const remember = "Remember this tool for this session"
+	const remember = "Remember this call for this session"
 	if !tt.HasText(remember) {
 		t.Fatalf("the dialog has no remember box: %q", tt.Texts())
 	}
@@ -328,7 +328,7 @@ func TestApprovalDialogShowsModeAndRemembersTool(t *testing.T) {
 	if !strings.Contains(joined, "hi") || !strings.Contains(joined, "again") {
 		t.Fatalf("tool results = %q, want both bash results", joined)
 	}
-	if !a.toolRemembered("bash") {
+	if !a.toolRemembered("bash", string(first)) {
 		t.Fatal("bash was not remembered for the session")
 	}
 	// The first call was answered with Remember checked, and the second ran

@@ -46,7 +46,7 @@ func DefaultInstructions(web, desktop bool, transcriptPath string) string {
 	if desktop {
 		names = append(names, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard")
 	}
-	names = append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
+	names = append(names, "run_script", "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 	return instructionsFor(strings.Join(names, ", "), transcriptPath)
 }
 

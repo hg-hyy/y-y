@@ -195,7 +195,7 @@ func TestSSHFileApprovalFlow(t *testing.T) {
 		if !tt.HasText("over SFTP") {
 			t.Fatalf("the dialog does not describe the SFTP call: %q", tt.Texts())
 		}
-		if tt.HasText("Remember this tool for this session") {
+		if tt.HasText("Remember this call for this session") {
 			t.Fatalf("ssh_file must not offer remembering for the session: %q", tt.Texts())
 		}
 		if err := tt.Click("Deny"); err != nil {

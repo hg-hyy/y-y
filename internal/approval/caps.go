@@ -1,0 +1,328 @@
+// Capability-level approval: every tool declares what it can do (read or
+// write files, execute, reach the network, take screen pictures, touch
+// credentials or yy's own metadata) and the mode decides per capability.
+// The per-path rule table runs first for the file tools, so a path rule can
+// refuse or ask before the capability default applies.
+package approval
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"yy/internal/policy"
+	"yy/internal/sandbox"
+)
+
+// Capability is one kind of side effect a tool call can have.
+type Capability uint8
+
+const (
+	// CapFSRead reads files on this computer.
+	CapFSRead Capability = 1 << iota
+	// CapFSWrite creates, changes or deletes files on this computer.
+	CapFSWrite
+	// CapExec runs a command or script.
+	CapExec
+	// CapNet reaches the network.
+	CapNet
+	// CapScreen takes a screen picture or drives the screen, mouse and keyboard.
+	CapScreen
+	// CapCred reads credentials or changes authentication.
+	CapCred
+	// CapMeta changes yy's own metadata (config, hooks, approvals, rules).
+	// No mode allows it, including unsafe.
+	CapMeta
+)
+
+// Has reports whether c includes x.
+func (c Capability) Has(x Capability) bool { return c&x != 0 }
+
+// String names the capabilities in the order they are declared.
+func (c Capability) String() string {
+	var parts []string
+	for _, it := range []struct {
+		bit  Capability
+		name string
+	}{
+		{CapFSRead, "fs.read"}, {CapFSWrite, "fs.write"}, {CapExec, "exec"},
+		{CapNet, "net"}, {CapScreen, "screen"}, {CapCred, "cred"}, {CapMeta, "meta"},
+	} {
+		if c.Has(it.bit) {
+			parts = append(parts, it.name)
+		}
+	}
+	if len(parts) == 0 {
+		return "none"
+	}
+	return strings.Join(parts, "|")
+}
+
+// ToolCaps is the capability set of one tool call. The arguments can narrow
+// or widen a tool's capabilities: bash gains CapNet when the command reaches
+// the network, and ssh_file reads or writes depending on op.
+func ToolCaps(name, argsJSON string) Capability {
+	n := strings.ToLower(strings.TrimSpace(name))
+	switch {
+	case n == "read_file" || n == "rg":
+		return CapFSRead
+	case n == "write_file" || n == "edit_file":
+		return CapFSWrite
+	case n == "bash":
+		c := CapExec
+		if policy.ReachesNetwork(n, argsJSON) {
+			c |= CapNet
+		}
+		return c
+	case n == "fetch_url" || n == "web_search" || n == "browser_open" ||
+		n == "browser_snapshot" || n == "browser_click" || n == "browser_type":
+		return CapNet
+	case n == "browser_screenshot":
+		return CapScreen
+	case n == "browser_eval":
+		return CapExec | CapNet
+	case n == "ssh":
+		return CapExec | CapNet
+	case n == "ssh_file":
+		if strings.EqualFold(stringArg(argsJSON, "op"), "write") {
+			return CapFSWrite | CapNet
+		}
+		return CapFSRead | CapNet
+	case n == "run_skill_script" || n == "run_script":
+		return CapExec
+	case n == "skill_install" || n == "mcp_add":
+		return CapFSWrite | CapExec
+	case policy.IsDesktopTool(n):
+		return CapScreen
+	case strings.HasPrefix(n, "mcp__"):
+		return CapExec | CapNet
+	case n == "calculate" || n == "now" || n == "ask_user":
+		return 0
+	}
+	return 0
+}
+
+// DecideCall answers what to do with one tool call in mode m for a run whose
+// workspace is ws. The order is fixed:
+//
+//  1. A red line refuses the call in every mode.
+//  2. CapMeta refuses the call in every mode.
+//  3. The path rules decide read/write tools: deny refuses, ask opens the
+//     dialog (except in unsafe, which never prompts), and a rule the person
+//     wrote that allows the path is honored.
+//  4. Otherwise the call's capabilities against the mode decide: unsafe
+//     allows, always asks, network asks for writes, commands, network and
+//     screen, and auto asks only for dangerous or external calls.
+func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decision {
+	if p := policy.Explain(name, argsJSON); p != nil {
+		return Decision{Verdict: Deny, Reason: p.Refusal()}
+	}
+	caps := ToolCaps(name, argsJSON)
+	if caps.Has(CapMeta) {
+		return Decision{Verdict: Deny, Reason: "this call would change yy's own metadata, which no mode allows"}
+	}
+	if op, p, ok := pathCall(name, argsJSON); ok && ws.Root != "" {
+		d := sandbox.NewRuleset(ws.Root).DecideForMode(ws.Mode, op, p)
+		switch d.Verdict {
+		case sandbox.Deny:
+			return Decision{Verdict: Deny, Reason: ruleReason(d)}
+		case sandbox.Ask:
+			if m == Unsafe {
+				return Decision{Verdict: Allow}
+			}
+			if d.Source == "default" && m == Auto {
+				// Auto asks only for dangerous calls; the capability
+				// default below decides an unremarkable path.
+				break
+			}
+			return Decision{Verdict: Ask, Reason: ruleReason(d)}
+		}
+		if d.Verdict == sandbox.Allow {
+			if d.Source == "user" {
+				return Decision{Verdict: Allow}
+			}
+			// A read the path rules only allow by default (outside the
+			// workspace) asks in the stricter modes.
+			if caps.Has(CapFSRead) && d.Source == "default" && (m == Network || m == Always) {
+				return Decision{Verdict: Ask}
+			}
+		}
+	}
+	return DecideCaps(m, caps, name, argsJSON)
+}
+
+func ruleReason(d sandbox.Decision) string {
+	reason := "sandbox rule " + d.RuleID
+	if d.Reason != "" {
+		reason += ": " + d.Reason
+	}
+	return reason
+}
+
+// DecideCaps applies the capability table for the mode. CapMeta is refused
+// in every mode, including unsafe.
+func DecideCaps(m Mode, caps Capability, name, argsJSON string) Decision {
+	if caps.Has(CapMeta) {
+		return Decision{Verdict: Deny, Reason: "this call would change yy's own metadata, which no mode allows"}
+	}
+	n := strings.ToLower(strings.TrimSpace(name))
+	if m == Unsafe {
+		return Decision{Verdict: Allow}
+	}
+	if policy.IsDangerous(n, argsJSON) || externalTool(n) {
+		return Decision{Verdict: Ask}
+	}
+	if !RequiresApproval(n) && caps == 0 {
+		return Decision{Verdict: Allow}
+	}
+	switch m {
+	case Always:
+		if RequiresApproval(n) || caps.Has(CapFSWrite|CapExec|CapNet|CapScreen|CapCred) {
+			return Decision{Verdict: Ask}
+		}
+		return Decision{Verdict: Allow}
+	case Network:
+		if caps.Has(CapFSWrite) || caps.Has(CapExec) || caps.Has(CapScreen) || caps.Has(CapNet) || policy.ReachesNetwork(n, argsJSON) {
+			return Decision{Verdict: Ask}
+		}
+		return Decision{Verdict: Allow}
+	default: // Auto
+		return Decision{Verdict: Allow}
+	}
+}
+
+// pathCall returns the file operation a tool call does on a local path.
+func pathCall(name, argsJSON string) (sandbox.Op, string, bool) {
+	n := strings.ToLower(strings.TrimSpace(name))
+	switch n {
+	case "read_file", "rg":
+		p := strings.TrimSpace(stringArg(argsJSON, "path"))
+		if p == "" {
+			return sandbox.OpRead, "", false
+		}
+		return sandbox.OpRead, p, true
+	case "write_file", "edit_file":
+		p := strings.TrimSpace(stringArg(argsJSON, "path"))
+		if p == "" {
+			return sandbox.OpWrite, "", false
+		}
+		return sandbox.OpWrite, p, true
+	}
+	return sandbox.OpRead, "", false
+}
+
+// decide answers for a call, using the workspace carried in ctx when the run
+// put one there and falling back to the name-based mode rules otherwise.
+func decide(ctx context.Context, m Mode, name, argsJSON string) Decision {
+	if ws, ok := sandbox.WorkspaceFrom(ctx); ok {
+		return DecideCall(m, name, argsJSON, ws)
+	}
+	return m.Decide(name, argsJSON)
+}
+
+// RememberKey is the call-level key "remember this call for this session"
+// stores. A remembered key approves later calls with the same key and nothing
+// wider: a bash command prefix, one file path, one host, one search query.
+// An empty key means the call is never remembered.
+func RememberKey(name, argsJSON string) string {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if !Rememberable(n) {
+		return ""
+	}
+	switch n {
+	case "bash":
+		if policy.IsDangerous(n, argsJSON) {
+			return ""
+		}
+		cmd := strings.TrimSpace(stringArg(argsJSON, "command"))
+		if cmd == "" {
+			return ""
+		}
+		if policy.ReachesNetwork(n, argsJSON) {
+			// A network command is remembered by its whole command line,
+			// not just the first word: remembering curl must not allow
+			// every later curl to another host.
+			return "bash " + normalizeSpace(cmd)
+		}
+		if f := strings.Fields(cmd); len(f) > 0 {
+			return "bash " + strings.ToLower(f[0])
+		}
+		return ""
+	case "write_file", "edit_file", "read_file":
+		p := strings.TrimSpace(stringArg(argsJSON, "path"))
+		if p == "" {
+			return ""
+		}
+		p = filepath.ToSlash(filepath.Clean(p))
+		if runtime.GOOS == "windows" {
+			p = strings.ToLower(p)
+		}
+		return n + " " + p
+	case "fetch_url", "browser_open":
+		raw := strings.TrimSpace(stringArg(argsJSON, "url"))
+		if raw == "" {
+			return ""
+		}
+		if u, err := url.Parse(raw); err == nil && u.Host != "" {
+			return n + " " + strings.ToLower(u.Host)
+		}
+		return n + " " + raw
+	case "web_search":
+		q := normalizeSpace(stringArg(argsJSON, "query"))
+		if q == "" {
+			return ""
+		}
+		return n + " " + strings.ToLower(q)
+	case "ssh":
+		host := strings.TrimSpace(stringArg(argsJSON, "host"))
+		if host == "" {
+			return ""
+		}
+		return n + " " + strings.ToLower(host)
+	case "browser_click":
+		target := strings.TrimSpace(stringArg(argsJSON, "selector"))
+		if target == "" {
+			target = fmt.Sprintf("ref:%d", numArg(argsJSON, "ref"))
+		}
+		return n + " " + target
+	case "browser_type":
+		target := strings.TrimSpace(stringArg(argsJSON, "selector"))
+		if target == "" {
+			return ""
+		}
+		return n + " " + target
+	case "browser_snapshot", "browser_screenshot":
+		return n
+	}
+	return n
+}
+
+func normalizeSpace(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// stringArg reads one string argument from a JSON object.
+func stringArg(argsJSON, key string) string {
+	var raw map[string]any
+	if json.Unmarshal([]byte(argsJSON), &raw) != nil {
+		return ""
+	}
+	s, _ := raw[key].(string)
+	return s
+}
+
+// numArg reads one numeric argument from a JSON object.
+func numArg(argsJSON, key string) int {
+	var raw map[string]any
+	if json.Unmarshal([]byte(argsJSON), &raw) != nil {
+		return 0
+	}
+	if f, ok := raw[key].(float64); ok {
+		return int(f)
+	}
+	return 0
+}

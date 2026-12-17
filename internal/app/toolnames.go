@@ -1,0 +1,28 @@
+package app
+
+import "yy/internal/desktop"
+
+// toolNames lists the tools the model gets in this session, in the order
+// they are mounted: the basic four first, then the optional ones.
+func (a *app) toolNames() []string {
+	if a.toolsMinimal() {
+		return []string{"read_file", "write_file", "edit_file", "bash"}
+	}
+	if a.planOn() {
+		names := []string{"read_file", "calculate", "rg"}
+		if a.cfg.Tools.web() {
+			names = append(names, "fetch_url", "web_search")
+		}
+		return append(names, "now", "ask_user")
+	}
+	names := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg"}
+	if a.cfg.Tools.web() {
+		names = append(names, "fetch_url", "web_search",
+			"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval")
+	}
+	if desktop.Supported() {
+		names = append(names, desktopToolNames()...)
+	}
+	names = append(names, "run_script")
+	return append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
+}

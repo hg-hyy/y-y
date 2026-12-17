@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"yy/internal/sandbox"
 	"yy/internal/seal"
 	"yy/internal/yyhome"
 )
@@ -287,13 +288,19 @@ func (h *History) UndoLast(session, root string) (UndoResult, bool, error) {
 	}
 	res := UndoResult{Turn: turn}
 	// Check every path of the turn before restoring any of them, so a
-	// tampered entry leaves the whole turn untouched.
+	// tampered entry leaves the whole turn untouched. Besides the workspace
+	// boundary, the path rules apply: a restore may not write git hooks, yy's
+	// own files or other floor-protected paths.
+	rs := sandbox.NewRuleset(root)
 	for _, e := range entries {
 		if e.Turn != turn {
 			continue
 		}
 		if !withinRoot(root, e.Path) || yyDataPath(e.Path) {
 			return res, true, fmt.Errorf("saved copy %s points outside the workspace: %s", e.ID, e.Path)
+		}
+		if d := rs.DecideForMode(sandbox.WorkspaceWrite, sandbox.OpWrite, e.Path); d.Verdict == sandbox.Deny {
+			return res, true, fmt.Errorf("saved copy %s is blocked by sandbox rule %s: %s", e.ID, d.RuleID, d.Reason)
 		}
 	}
 	for _, e := range entries {

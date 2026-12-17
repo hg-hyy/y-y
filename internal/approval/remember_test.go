@@ -30,33 +30,38 @@ func TestRememberableRules(t *testing.T) {
 }
 
 // TestToolAllowedRuleSkipsDynamicTools checks a remembered name cannot
-// auto-approve a dynamic tool even if the map says so.
+// auto-approve a dynamic tool even if the map says so, and that a dangerous
+// call is never approved by a remembered key.
 func TestToolAllowedRuleSkipsDynamicTools(t *testing.T) {
-	rule := ToolAllowedRule(func(name string) bool { return true })
+	rule := ToolAllowedRule(func(name, args string) bool { return true })
 	ctx := context.Background()
 	for _, tc := range []struct {
 		name string
+		args string
 		want bool
 	}{
-		{"bash", true},
-		{"write_file", true},
-		{"mcp__srv__tool", false},
-		{"run_skill_script", false},
-		{"browser_eval", false},
-		{"skill_install", false},
-		{"mcp_add", false},
-		{"desktop_mouse", false},
-		{"desktop_keyboard", false},
+		{"bash", `{"command":"ls -la"}`, true},
+		{"bash", `{"command":"rm -rf /"}`, false},
+		{"write_file", `{"path":"a.txt","content":"hi"}`, true},
+		{"write_file", `{}`, false},
+		{"mcp__srv__tool", `{}`, false},
+		{"run_skill_script", `{"scriptName":"x"}`, false},
+		{"run_script", `{"script":"return 1"}`, false},
+		{"browser_eval", `{"script":"1"}`, false},
+		{"skill_install", `{"name":"x"}`, false},
+		{"mcp_add", `{"name":"x"}`, false},
+		{"desktop_mouse", `{}`, false},
+		{"desktop_keyboard", `{}`, false},
 	} {
 		c := &toolapproval.ToolAutoApprovalRuleContext{
-			FunctionCall: &message.FunctionCallContent{CallID: "1", Name: tc.name, Arguments: "{}"},
+			FunctionCall: &message.FunctionCallContent{CallID: "1", Name: tc.name, Arguments: tc.args},
 		}
 		got, err := rule(ctx, c)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		if got != tc.want {
-			t.Errorf("rule(%q) = %v, want %v", tc.name, got, tc.want)
+			t.Errorf("rule(%q, %s) = %v, want %v", tc.name, tc.args, got, tc.want)
 		}
 	}
 }

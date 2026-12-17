@@ -44,7 +44,7 @@ func TestPlanModeIsReadOnlyUntilTurnedOff(t *testing.T) {
 		t.Fatalf("the plan instruction is missing from the request: %.300s", raw)
 	}
 	without := toolNamesIn(body)
-	for _, banned := range []string{"write_file", "edit_file", "bash", "ssh", "ssh_file", "skill_install", "mcp_add"} {
+	for _, banned := range []string{"write_file", "edit_file", "bash", "run_script", "ssh", "ssh_file", "skill_install", "mcp_add"} {
 		if without[banned] {
 			t.Errorf("plan request still offers %s", banned)
 		}

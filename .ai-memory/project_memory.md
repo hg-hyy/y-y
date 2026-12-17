@@ -159,3 +159,11 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - `internal/tools/inputs.go`、`agent.go`/`browsershot.go`/`desktoptools.go`：描述与 jsonschema 精简，`TestToolSchemaBudget` Windows 9340→7252（预算 7300/6050）。
 - `internal/app/shots.go`：`shotMaxEdge=1600`，`shrinkShot` 用 `golang.org/x/image/draw` CatmullRom 降采样；桌面/浏览器截图在入 shotStore 前调用；`go.mod` x/image 转直接依赖。
 - `budget.txt`：`internal/app 17297/16415`、`internal/prompt 341/408`。测试 `limits_test.go`、`TestShrinkShotDownscalesLargeImages`、`TestSkillsBlockStaysSmall`。
+
+## 路径规则表、能力审批与 `run_script`（2026-12-17，P0-1/P0-2/P1-4）
+- `internal/sandbox/rules.go`、`ruletables.go`：路径规则表（Floor/User `~/.yy/sandbox_rules.json`/Preset），`path × read/write/delete`，字面+`resolveReal` 双路匹配，`**`/`~`/`%VAR%`，默认 read Allow、write/delete Ask；`DecideForMode`：`WorkspaceWrite` 下 default Ask → Deny（fail closed）、其余 Ask → Allow。接入 `sandbox.CheckRead/CheckWrite`、`tools.History.UndoLast`、`snapshot` 校验与恢复删除、`approval.DecideCall`、`run_script`；规则拒绝走 `Bridge.OnRuleRefusal` 写审计 `file/<tool>/refused`。
+- `internal/approval/caps.go`、`bridge.go`、`labels.go`：能力位 `CapFSRead/FSWrite/Exec/Net/Screen/Cred/Meta`，`ToolCaps` + `DecideCall`（红线 → CapMeta 恒拒 → 路径规则 → `DecideCaps`）；`network` 下写文件/编辑/bash/截图询问、`auto` 放行、`unsafe` 放行非 floor Ask；Ask 带 `Reason` 显示在弹窗（`approvaldialog.go` 的 `askWhy`）；`RememberKey` 调用级记住（bash 命令前缀/完整联网命令、文件路径、host、查询、选择器），`ssh_file`/`desktop_*`/`run_script` 不可记住，复选框文案 "Remember this call for this session / 本会话记住这类调用"。
+- `internal/tools/script.go` + `internal/app/scripttool.go`：`run_script`（goja 只读 JS：`read/search/fetch/store/load/print`，无写/exec/desktop/require；脚本 ≤64 KB、30s `Interrupt`、栈 1024、输出 1 MB 硬限/32 KB 结果、store 4 MB/单值 256 KB 落 `~/.yy/script-store/<会话>/`）；脚本内路径过规则表仅 Allow；审批按 `exec`、不可记住、`/plan` 与 `/tools off` 不挂；只有脚本输出回模型。
+- `internal/app` 拆出 `approvaldialog.go`、`toolnames.go`、`empty.go`、`scripttool.go`；`go.mod` goja 直接依赖。
+- 测试：`sandbox/rules_test.go`、`approval/caps_test.go`、`remember_test.go`、`tools/script_test.go`、`app/p0_caps_flow_test.go`、`app/script_flow_test.go`；工具名单/schema 预算 6300/7500（实测 6226/7464）/phase6/phase7（`/tools off` 后 21）/plan/approval_flow/sftp_flow/prompt 同步。
+- `budget.txt`：`internal/app 17392/16726`、`internal/approval 1199/1433`、`internal/sandbox 1031/668`、`internal/snapshot 886/477`、`internal/tools 3110/2473`。文档 security/README/CHANGELOG/handover §23 已同步；全量 23 包测试通过；`yy.exe` 已重建。

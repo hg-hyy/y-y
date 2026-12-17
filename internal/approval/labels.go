@@ -5,6 +5,36 @@ import (
 	"strings"
 )
 
+// String names the verdict for tests and logs.
+func (v Verdict) String() string {
+	switch v {
+	case Allow:
+		return "allow"
+	case Ask:
+		return "ask"
+	case Deny:
+		return "deny"
+	}
+	return "unknown"
+}
+
+// scriptLabel is the approval dialog's one-line call for run_script: the
+// first line of the snippet, not the whole script.
+func scriptLabel(args map[string]string) string {
+	if s := oneLine(args["script"], 100); s != "" {
+		return "run_script " + s
+	}
+	return "run_script"
+}
+
+// scriptDetail is the sentence under a run_script call in the approval dialog.
+func scriptDetail(args map[string]string) string {
+	if s := oneLine(args["script"], 200); s != "" {
+		return "Runs this read-only JavaScript over the workspace; only what it prints comes back: " + s
+	}
+	return "Runs a read-only JavaScript snippet over the workspace; only what it prints comes back."
+}
+
 // oneLine squashes whitespace and cuts a long value to max runes.
 func oneLine(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")

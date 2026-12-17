@@ -225,9 +225,10 @@ func TestCheckWriteRefusesYYDataInEveryMode(t *testing.T) {
 		if _, err := g.CheckWrite("hooks.json"); err == nil {
 			t.Errorf("mode %s: relative CheckWrite(hooks.json) under ~/.yy was allowed", mode)
 		}
-		// Reading the same files is not this rule's business.
-		if _, err := g.CheckRead(filepath.Join(yy, "config.json")); err != nil && mode != WorkspaceWrite {
-			t.Errorf("mode %s: CheckRead(config.json) = %v, want read allowed", mode, err)
+		// Reading the same files is refused by the floor path rules in every
+		// mode: config.json and auth.json hold the person's keys.
+		if _, err := g.CheckRead(filepath.Join(yy, "config.json")); err == nil {
+			t.Errorf("mode %s: CheckRead(config.json) was allowed, want a floor refusal", mode)
 		}
 	}
 	// The workspace and worktrees folders under ~/.yy stay writable.

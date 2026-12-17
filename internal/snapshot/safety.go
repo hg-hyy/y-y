@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 
+	"yy/internal/sandbox"
 	"yy/internal/yyhome"
 )
 
@@ -37,6 +38,10 @@ func (m Meta) validate(session, root string) error {
 			if ignoredDirs[part] {
 				return fmt.Errorf("snapshot turn %d touches ignored folder %s", m.Turn, f.Path)
 			}
+		}
+		target := filepath.Join(m.Root, filepath.FromSlash(f.Path))
+		if d := sandbox.NewRuleset(m.Root).DecideForMode(sandbox.WorkspaceWrite, sandbox.OpWrite, target); d.Verdict == sandbox.Deny {
+			return fmt.Errorf("snapshot turn %d file %s is blocked by sandbox rule %s: %s", m.Turn, f.Path, d.RuleID, d.Reason)
 		}
 	}
 	return nil

@@ -80,7 +80,12 @@ cmd/yy 12 0
 # incremental usage log (limits.go), screenshot downsampling to a 1600 px long
 # edge (shots.go), shorter tool descriptions and schemas, with limits_test.go,
 # shots_test.go and the smaller schema budget in tools_schema_test.go.
-internal/app 17297 16415
+# internal/app prod 17297 -> 17392, test 16415 -> 16726: P0 path rule tables and
+# capability approvals - rule tables and capability decisions reach the approval
+# flow, call-level remember keys, rule refusals audited, approval dialog split out
+# (approvaldialog.go), empty-state helpers split out (empty.go), tool names split
+# out (toolnames.go), and P1 run_script folded tool (scripttool.go) with tests.
+internal/app 17392 16726
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -88,7 +93,11 @@ internal/applog 105 95
 # internal/approval prod 746 -> 821, test 1078 -> 1142: desktop_* tools ask in
 # every mode but unsafe and are never remembered; labels.go split out of
 # approval.go with the desktop labels and desktop_test.go.
-internal/approval 821 1142
+# internal/approval prod 821 -> 1199, test 1142 -> 1433: P0 capability approvals -
+# Capability bits and ToolCaps (caps.go), DecideCall/DecideCaps (path rules first,
+# then capability x mode, CapMeta always denied), call-level RememberKey, rule
+# reason on Call, run_script as an external tool, with caps_test.go.
+internal/approval 1199 1433
 internal/archtest 4 356
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
@@ -145,7 +154,11 @@ internal/prompt 341 408
 # ~/.yy data in every mode and tests.
 # internal/sandbox prod 243 -> 393, test 282 -> 408: N8 handle-based OpenWrite
 # (open_windows.go/open_other.go) closing the check/open gap and its tests.
-internal/sandbox 393 408
+# internal/sandbox prod 393 -> 1031, test 408 -> 668: P0 path rules - rule engine
+# with floor/user/preset layers and dual-path matching (rules.go), built-in floor
+# and preset tables plus ~/.yy/sandbox_rules.json (ruletables.go), the guard uses
+# the rules for reads and writes, with rules_test.go.
+internal/sandbox 1031 668
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
 internal/session 774 676
@@ -156,7 +169,9 @@ internal/skills 722 488
 # and tampered-meta tests.
 # internal/snapshot prod 650 -> 876, test 346 -> 477: N12 per-turn changes read
 # from snapshots for /diff (changes.go, file hashes in snapshot.go) and tests.
-internal/snapshot 876 477
+# internal/snapshot prod 876 -> 886: snapshot validation and restore honour the
+# path rules (no write or delete a rule denies).
+internal/snapshot 886 477
 # internal/tools prod 2539 -> 2592, test 1864 -> 1980: N1 file-history workspace path checks and tests.
 # internal/tools prod 2592 -> 2656, test 1980 -> 2042: N1 signed file-history meta
 # (writeEntryMeta/listAll) and unsigned-meta refusal tests.
@@ -171,7 +186,10 @@ internal/snapshot 876 477
 # on a server that also offers ECDSA, and tests.
 # internal/tools prod 2709 -> 2713: BrowserScreenshotInput in inputs.go.
 # internal/tools prod 2713 -> 2745: Desktop*Input argument shapes in inputs.go.
-internal/tools 2745 2242
+# internal/tools prod 2745 -> 3110, test 2242 -> 2473: P1 run_script folded tool
+# (script.go, goja read-only subset) with script_test.go, and file-history undo
+# checks the path rules (history.go).
+internal/tools 3110 2473
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

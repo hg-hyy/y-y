@@ -442,7 +442,7 @@ func TestExtensionsDefaultSnapshot(t *testing.T) {
 	if desktop.Supported() {
 		want = append(want, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard")
 	}
-	want = append(want, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
+	want = append(want, "run_script", "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 	got := toolNamesOf(body)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools = %v, want exactly %v", got, want)

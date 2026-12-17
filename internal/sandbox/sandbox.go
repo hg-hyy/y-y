@@ -181,8 +181,14 @@ func (g Guard) CheckWrite(path string) (string, error) {
 	if yyOwnedWrite(abs) {
 		return "", &Protected{Path: abs}
 	}
+	if d := g.rules().DecideForMode(g.Mode, OpWrite, abs); d.Verdict == Deny {
+		return "", &RuleDenied{Decision: d}
+	}
 	return abs, nil
 }
+
+// rules builds the path rules for this guard's workspace.
+func (g Guard) rules() *Ruleset { return NewRuleset(g.root()) }
 
 // yyOwnedWrite reports whether path is inside ~/.yy but outside the workspace
 // and worktrees folders under it. Both the path as written and the path the
@@ -226,8 +232,19 @@ func yyWorkspacePath(dir, realDir, candidate string) bool {
 	return false
 }
 
-// CheckRead resolves path for reading under the same boundary.
-func (g Guard) CheckRead(path string) (string, error) { return g.Resolve(path) }
+// CheckRead resolves path for reading under the same boundary, and refuses
+// paths the floor rules protect (SSH keys, credential folders, yy's own data
+// folder) even when the boundary is off or full access.
+func (g Guard) CheckRead(path string) (string, error) {
+	abs, err := g.Resolve(path)
+	if err != nil {
+		return "", err
+	}
+	if d := g.rules().DecideForMode(g.Mode, OpRead, abs); d.Verdict == Deny {
+		return "", &RuleDenied{Decision: d}
+	}
+	return abs, nil
+}
 
 // within reports whether path is root or lies under it. filepath.Rel compares
 // case-insensitively on Windows, where paths are.

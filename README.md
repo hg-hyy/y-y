@@ -32,7 +32,7 @@
   同一调用连续 3 次返回相同结果（失败或空转）时结果末尾附加提示，下一次相同调用直接停止本轮工具循环（截图工具的成功结果不算重复）；
   `yy.log` 每次模型调用记一行 `model call N: in X (cached Y) out Z`，单次输入 ≥100k 或单轮累计 ≥200k 时写 `warning:`；
   桌面/浏览器截图长边超过 1600 px 会先降采样再发给模型；技能索引（`<skills>`）整块压缩在 1000 字符内，工具描述与 JSON schema 也做了精简。
-- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate` / `rg` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
+- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate` / `rg` / `run_script` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
   `browser_open` / `browser_snapshot` / `browser_screenshot` / `browser_click` / `browser_type` / `browser_eval`（`tools.web`，默认开）。
   文件工具限制在工作区文件夹内（`workspace_write` 默认），`bash` 由本机 shell 执行。
   `rg` 调用本机 ripgrep（`rg` 需在 `PATH` 里）按正则搜索工作区文本：`pattern` 必填，可选 `path`（相对工作区的文件或目录）、
@@ -67,14 +67,28 @@
   五个工具都按外部工具审批（`auto`/`network`/`always` 都询问，`unsafe` 放行）且不能「本会话记住」；
   `desktop_keyboard` 的输入文本同样按命令红线检查，`win+r`（打开「运行」）、`win+l`（锁屏）、`alt+f4`（关闭前台窗口）硬拒；
   `/plan` 与 `/tools off` 下不挂载；其他平台不提供这五个工具。全局快捷键 `Ctrl+Alt+Esc` 是急停：取消正在运行的一轮（包括正在输入或滚动的桌面工具）。
+  `run_script` 用一段只读 JavaScript 把多次小调用折叠成一次：在进程内的 goja 解释器里提供 `read(path, offset?, tail?)`（工作区文件，经路径规则与沙箱检查）、
+  `search(pattern, {path, glob, ignoreCase, maxResults})`（ripgrep）、`fetch(url)`（`tools.web` 开启时复用网页抓取）、
+  `store(key, value)` / `load(key)`（JSON 存到 `%USERPROFILE%\.yy\script-store\<会话>\`）、`print(...)` 与 `console.log(...)`；
+  只有打印的内容和最后一个表达式的值回到模型，脚本里读到的文件与搜索结果不进会话记录。没有写文件、shell、桌面或 `require`；
+  脚本里 `read`/`search` 命中路径规则询问或拒绝的路径（`.env`、SSH 私钥、`~/.yy` 数据等）会直接报错而不是弹窗。
+  限制：脚本 ≤64 KiB、30 秒超时、输出 ≤32 KiB（中间截断）、打印超 1 MiB 立即中断、调用栈 1024、单值 ≤256 KiB、store 总量 ≤4 MiB。
+  `run_script` 按外部工具审批（`auto`/`network`/`always` 都询问，`unsafe` 放行）且不能「本会话记住」；`/plan` 与 `/tools off` 下不挂载。
   `skill_install` 把粘贴的 SKILL.md 文本写进 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`（要求 `---` front matter 里有 name 与 description，
   `force` 覆盖同名；下次会话进入技能索引，当前会话 `/skills` 与 `/NAME` 立即可用）；`mcp_add` 把 stdio server（`command`/`args`/`env`）
   或 HTTP server（`url`/`headers`）写进 `config.json` 的 `mcp_servers`（stdio 命令同样过红线检查；重启 yy 后生效）。
   两者写的是 yy 自己的配置目录，不受文件沙箱限制，但都需要审批（`auto`/`network`/`always` 都会询问），所以可以直接把
   SKILL.md 或 MCP 配置粘贴进输入框让 agent 安装，弹窗确认后再写入。
-- **审批与红线**：四种模式 `auto` / `network`（默认）/ `always` / `unsafe`；默认 `network` 下工作区内的写文件与普通命令自动放行，
-  联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、带网络模式的 `bash`）与外部工具（MCP 工具、`desktop_*` 等）先询问；`auto` 更少打扰，`always` 每次询问。
-  审批弹窗显示工具、参数摘要、当前模式，可勾选「本会话记住此工具」（仅固定工具可记住；`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*` 等动态执行/远端/桌面工具每次都询问，弹窗不显示记住复选框）；红线表 91 条在所有模式下硬拒，工具不会执行；另有 `CONFIG_TAMPER` 规则拒绝 shell 命令改写 `~/.yy` 下的 `config.json`、`hooks.json`、`approvals.json`、`auth.json`（含先 `cd ~/.yy` 再写文件名、`WriteAllText`、`curl -o`/`wget -O`/`-OutFile`、`mklink`/`ln -s` 指向 `~/.yy`、`yy mcp add/remove` 与 `yy skill add/remove` 等写法）；`SECRET_EXFIL` 把 `~/.yy` 下的 `auth.json`、`config.json`、`hooks.json`、`approvals.json` 与 `~/.ssh` 私钥、`.aws/credentials`、`.env` 一样视为秘密源，命令同时访问网络即硬拒（本地读取不触发）。文件工具在所有沙箱模式下都不能写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径。
+- **审批与红线**：四种模式 `auto` / `network`（默认）/ `always` / `unsafe`。审批按能力位裁决（`fs.read` / `fs.write` / `exec` / `net` / `screen` / `cred` / `meta`）：
+  默认 `network` 下工作区内的只读放行，写文件、执行命令、联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、带网络模式的 `bash`）、截屏与外部工具（MCP 工具、`desktop_*` 等）先询问；
+  `auto` 只对危险调用与外部工具询问，`always` 对需要审批或有副作用能力的调用询问，`unsafe` 全部放行（红线与 `meta` 除外，`meta` 在任何模式都拒绝）。
+  审批弹窗显示工具、参数摘要、当前模式与询问原因（如命中的路径规则），可勾选「本会话记住这类调用」：
+  记住的是调用粒度的键——`bash` 记命令首词（联网命令记整条命令行）、文件工具记单个路径、`fetch_url`/`browser_open`/`ssh` 记 host、`web_search` 记查询、`browser_click`/`browser_type` 记选择器；
+  `mcp__*`、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*` 等动态执行/远端/桌面工具每次都询问，弹窗不显示记住复选框。
+  **路径规则表**按路径 × read/write/delete 分四层裁决：`floor`（内置、不可放宽：SSH 私钥、云凭据、浏览器 cookie/登录、启动项、系统目录、`~/.yy` 数据与规则文件、工作区 `.git/hooks`/`.git/config`、`.env`/`.env.*` 询问、`~/.ssh/*.pub` 只读）、
+  用户层 `%USERPROFILE%\.yy\sandbox_rules.json`（可选，`{"rules":[{"id":"...","path":"D:/data/**","op":"read|write|delete","verdict":"allow|ask|deny","note":"..."}]}`，相对路径按工作区解析，`~` 与 `%VAR%` 展开，`**` 跨目录，每次裁决重新读取）、
+  `preset`（工作区读写、`node_modules`/`dist`/`build` 与常见开发缓存放行）与默认（read 放行、write/delete 询问）；路径按字面与解析链接后的真实路径双路匹配，规则先于能力默认，规则拒绝不弹窗并写审计（`file`/`refused`，detail 带规则 id），`/undo` 与快照恢复也按同一张表检查。
+  红线表 91 条在所有模式下硬拒，工具不会执行；另有 `CONFIG_TAMPER` 规则拒绝 shell 命令改写 `~/.yy` 下的 `config.json`、`hooks.json`、`approvals.json`、`auth.json`（含先 `cd ~/.yy` 再写文件名、`WriteAllText`、`curl -o`/`wget -O`/`-OutFile`、`mklink`/`ln -s` 指向 `~/.yy`、`yy mcp add/remove` 与 `yy skill add/remove` 等写法）；`SECRET_EXFIL` 把 `~/.yy` 下的 `auth.json`、`config.json`、`hooks.json`、`approvals.json` 与 `~/.ssh` 私钥、`.aws/credentials`、`.env` 一样视为秘密源，命令同时访问网络即硬拒（本地读取不触发）。文件工具在所有沙箱模式下都不能写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径。
 - **unsafe 模式**：会话级开关（不落盘），只挂 4 个基础工具，不弹审批、关闭文件沙箱、提示词缩成 4 行；
   窗口标题与界面显示 `UNSAFE` 标记；红线仍然硬拒。
 - **信任目录**：添加项目选好文件夹后立即询问是否信任（尚未回答的项目首次发消息时仍会询问）；未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`；设置面板「安全」页的 `Trusted folders` 可随时 `Revoke trust` / `Trust` 切换。
@@ -320,6 +334,8 @@ dist/
   `logs/yy.log`（运行日志，超过 1 MB 轮转为 `yy.log.1`）。
   另有 `approvals.json`（审批记录，最新在前，最多保留 100 条，0600 明文，可在设置面板「安全」页查看与清空）、
   `audit.jsonl`（审计日志，0600，哈希链 + HMAC，可在设置面板「安全」页查看与导出）、
+  `script-store/<会话>/`（`run_script` 的 `store`/`load` 数据，0600，单值 ≤256 KiB、每会话 ≤4 MiB）、
+  `sandbox_rules.json`（可选的用户路径规则，见「审批与红线」）、
   `window-state.json`（窗口位置、尺寸与最大化/全屏，0600）。
   签名密钥 `seal.key`、审计密钥/锚点/锁（`audit.key`/`audit.anchor`/`audit.lock`）与各聊天的锁文件（`locks/`）放在
   `%LOCALAPPDATA%\yy\`（不在 `~/.yy` 里，DPAPI 封装）；窗口只锁当前显示或正在运行的聊天。
@@ -483,7 +499,8 @@ MYGO_UPDATE_GOLDEN=1 go test -run TestGolden ./internal/app   # 重写 internal/
   `ssh_file` 的审批拒绝不建连接与允许后经进程内 SSH/SFTP 服务器读写列目录（`sftp_flow_test.go`）、
   headless NDJSON 与退出码等；`contextmeter_test.go` 覆盖压缩阈值换算、上下文分项估算与缩放、
   看板与设置面板里的自动压缩控件、按百分比阈值的端到端自动摘要。
-- 安全回归：`go test ./internal/policy ./internal/approval ./internal/sandbox ./internal/prompt`。
+- 安全回归：`go test ./internal/policy ./internal/approval ./internal/sandbox ./internal/prompt`；路径规则、能力审批与 `run_script` 另有
+  `internal/sandbox/rules_test.go`、`internal/approval/caps_test.go`、`internal/tools/script_test.go` 与 `internal/app/p0_caps_flow_test.go` / `script_flow_test.go` 覆盖。
 - 界面图由 `ui.Render` / `ui.Tester.Image` 离屏渲染，web view 是系统子视图，离屏图里没有它。
 - 终端测试（`terminal_test.go`）用内嵌 DLL 的临时副本启动真实 shell：覆盖从面板打开、输入输出、工作目录跟随会话/项目、
   多标签新建与关闭、切走再切回仍存活、`exit` 后标记退出、切换聊天关闭旧终端、坏命令报错，以及 Nerd Font 的挑选顺序
@@ -507,7 +524,8 @@ yy/
     chat.go       会话状态（turn、step、信号）、发送、命令分发、计时、自动滚动
     commands.go   /mcp /model /context /diff /export /tools /doctor /help /exit 与未知命令建议
     slash.go      / 候选菜单
-    sidebar.go    左侧会话栏、审批弹窗、模型与审批选择器、会话 meter
+    sidebar.go    左侧会话栏、模型与审批选择器、会话 meter
+    approvaldialog.go 审批弹窗：显示调用、模式与询问原因，记住勾选与回答
     projects.go   项目：新建 / 进入 / 改名 / 移除
     conversations.go 会话模型：新建、切换、标题、置顶、删除
     sessions.go   会话落盘恢复、fork、rename、/undo
@@ -515,6 +533,9 @@ yy/
     context.go    工作区、上下文块、技能与命令发现（无项目聊天默认工作区 `%USERPROFILE%\.yy\workspace`）
     agents.go     /init：从用户级 AGENTS.md 生成项目 AGENTS.md
     agent.go      Agent Framework 接线：工具表、审批链、流式更新、runCore
+    toolnames.go  当前会话挂载的工具名清单（按模式与平台）
+    scripttool.go run_script 工具接线：只读脚本引擎、每会话 store 目录
+    empty.go      空会话的引导文案与建议问题
     skills_provider.go  skills provider 与脚本执行
     mcptools.go   MCP 工具挂载
     tools.go      calculate、now 与 fetch_url
@@ -564,7 +585,8 @@ yy/
 
 ## 已知边界
 
-- **shell 无沙箱**：`bash` 以当前用户权限运行，文件沙箱只管文件工具；审批与红线是防误操作，不是隔离边界。文件工具在所有模式下都拒绝写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径，`bash` 不在其内，靠 `CONFIG_TAMPER` 红线与 `SECRET_EXFIL` 拦常见写法（不防刻意绕过的脚本）。
+- **shell 无沙箱**：`bash` 以当前用户权限运行，文件沙箱与路径规则表只管文件工具（含 `run_script` 的读）；审批与红线是防误操作，不是隔离边界。
+- **`run_script` 的边界**：goja 是纯 Go 解释器，不是安全边界；它只暴露只读全局（`read`/`search`/`fetch`/`store`/`load`/`print`），没有写文件、shell、桌面或 `require`；脚本里路径规则询问/拒绝的路径直接报错，`fetch` 只在 `tools.web` 开启时可用（按 `fetch_url` 的抓取实现），`store`/`load` 只写 `~/.yy/script-store/<会话>/` 的 JSON 文件；只有脚本输出进 transcript，中间内容不进；每次调用都需审批且不可记住。文件工具在所有模式下都拒绝写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径，`bash` 不在其内，靠 `CONFIG_TAMPER` 红线与 `SECRET_EXFIL` 拦常见写法（不防刻意绕过的脚本）。
 - **明文数据**：API key 在 `auth.json`（0600，DPAPI 加密），transcript、目录快照、导出与留底均为明文；详见 `docs/security.md`。
 - 只接了 OpenAI 兼容的 Chat Completions；Azure/Foundry、Anthropic 需要另接 provider。
 - `/undo` 的目录快照只覆盖会话工作区（项目目录或无项目聊天的默认工作区），忽略 `.git`、`.yy`、`node_modules` 等目录；

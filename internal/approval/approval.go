@@ -82,7 +82,7 @@ func RequiresApproval(name string) bool {
 // screen, mouse and keyboard outside the workspace sandbox. Every mode but
 // unsafe asks before running them.
 func externalTool(n string) bool {
-	return strings.HasPrefix(n, "mcp__") || n == "run_skill_script" || n == "browser_eval" ||
+	return strings.HasPrefix(n, "mcp__") || n == "run_skill_script" || n == "run_script" || n == "browser_eval" ||
 		n == "skill_install" || n == "mcp_add" || n == "ssh_file" || policy.IsDesktopTool(n)
 }
 
@@ -121,10 +121,13 @@ func (a Answer) Reason() string {
 }
 
 // Call is one tool call that the approval layer is deciding or asking about.
+// Reason, when set on an Ask, says why the call needs the person's answer
+// (for example the sandbox rule that asks about this path).
 type Call struct {
 	CallID    string
 	Name      string
 	Arguments string
+	Reason    string
 }
 
 // callIDKey carries the ID of the call a tool is running for.
@@ -223,6 +226,8 @@ func (c Call) Label() string {
 		if s := oneLine(args["script"], 100); s != "" {
 			return "browser_eval " + s
 		}
+	case "run_script":
+		return scriptLabel(args)
 	case "ssh":
 		if host := args["host"]; host != "" {
 			label := "ssh " + oneLine(host, 80)
@@ -328,6 +333,8 @@ func (c Call) Detail() string {
 			return "Runs this JavaScript in the right-panel browser: " + s
 		}
 		return "Runs JavaScript in the page shown in the right-panel browser."
+	case "run_script":
+		return scriptDetail(args)
 	case "ssh":
 		host := args["host"]
 		if host == "" {
@@ -412,7 +419,7 @@ func (c Call) Detail() string {
 // ever approves calls the mode allows; Ask and Deny both return false so the
 // request is surfaced to the Bridge, which asks the user or refuses a red line.
 func AutoRule(mode func() Mode) toolapproval.AutoApprovalRule {
-	return func(_ context.Context, c *toolapproval.ToolAutoApprovalRuleContext) (bool, error) {
+	return func(ctx context.Context, c *toolapproval.ToolAutoApprovalRuleContext) (bool, error) {
 		if c == nil || c.FunctionCall == nil {
 			return false, nil
 		}
@@ -420,7 +427,7 @@ func AutoRule(mode func() Mode) toolapproval.AutoApprovalRule {
 		if mode != nil {
 			m = mode()
 		}
-		return m.Decide(c.FunctionCall.Name, c.FunctionCall.Arguments).Verdict == Allow, nil
+		return decide(ctx, m, c.FunctionCall.Name, c.FunctionCall.Arguments).Verdict == Allow, nil
 	}
 }
 
@@ -451,20 +458,25 @@ func ClassifierRule(mode func() Mode, classify ClassifyFunc) toolapproval.AutoAp
 	}
 }
 
-// ToolAllowedRule is an auto-approval rule that approves a tool name the
-// person chose to remember for the session. The guard still refuses red lines
-// before a tool runs, whatever this rule answers. Dynamic execution surfaces
-// are never remembered (see Rememberable), so a remembered name cannot become
-// standing approval for arbitrary scripts or MCP calls.
-func ToolAllowedRule(allowed func(name string) bool) toolapproval.AutoApprovalRule {
+// ToolAllowedRule is an auto-approval rule that approves a call the person
+// chose to remember for the session, matched by its call-level key (see
+// RememberKey): a bash command prefix, one file path or one host, not the
+// whole tool. The guard still refuses red lines before a tool runs, whatever
+// this rule answers; dynamic execution surfaces are never remembered (see
+// Rememberable); and a dangerous call is never approved by a remembered key.
+func ToolAllowedRule(allowed func(name, argsJSON string) bool) toolapproval.AutoApprovalRule {
 	return func(_ context.Context, c *toolapproval.ToolAutoApprovalRuleContext) (bool, error) {
 		if allowed == nil || c == nil || c.FunctionCall == nil {
 			return false, nil
 		}
-		if !Rememberable(c.FunctionCall.Name) {
+		name, args := c.FunctionCall.Name, c.FunctionCall.Arguments
+		if !Rememberable(name) || RememberKey(name, args) == "" {
 			return false, nil
 		}
-		return allowed(c.FunctionCall.Name), nil
+		if policy.Explain(name, args) != nil || policy.IsDangerous(name, args) {
+			return false, nil
+		}
+		return allowed(name, args), nil
 	}
 }
 
@@ -480,7 +492,7 @@ func Rememberable(name string) bool {
 		return false
 	}
 	switch n {
-	case "run_skill_script", "browser_eval", "skill_install", "mcp_add", "ssh_file":
+	case "run_skill_script", "run_script", "browser_eval", "skill_install", "mcp_add", "ssh_file":
 		return false
 	}
 	return true

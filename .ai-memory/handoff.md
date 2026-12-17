@@ -100,3 +100,10 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 - 已完成 P1：每轮工具预算默认 30（`tools.max_calls_per_turn`）、重复失败/空转拦截（3 次同结果提示，第 4 次停止）、每次模型调用增量用量日志与 warning（100k/200k）。见 `internal/app/limits.go`、`limits_test.go`。
 - 已完成 P2：`<skills>` ≤1000 runes（`prompt.go`）、工具描述+schema 精简（Windows 总字符 7252）、截图长边 >1600 降采样（`shots.go` 的 `shrinkShot`）。
 - 预算 `internal/app 17297/16415`、`internal/prompt 341/408`；全量测试通过；文档已同步；P3（自动压缩默认开启 70–80%）仍未做。
+
+## 2026-12-17 P0 路径规则表与能力审批 + P1-4 `run_script`
+- P0-1：`internal/sandbox/rules.go`/`ruletables.go` 路径规则表（Floor/User `~/.yy/sandbox_rules.json`/Preset；`path × read/write/delete`；字面+`resolveReal` 双路；`**`/`~`/`%VAR%`；默认 read Allow、write/delete Ask；`DecideForMode` 在 `WorkspaceWrite` 下 default Ask → Deny、其余 Ask → Allow）。接入 `CheckRead/CheckWrite`、`History.UndoLast`、`snapshot`、`approval.DecideCall`、`run_script`；规则拒绝不弹窗，写审计 `file/<tool>/refused/<规则 id: note>`（`Bridge.OnRuleRefusal`）。
+- P0-2：`internal/approval/caps.go` 能力位 `fs.read/fs.write/exec/net/screen/cred/meta` + `ToolCaps` + `DecideCall`（红线 → CapMeta 恒拒 → 路径规则 → `DecideCaps`）；`network` 下工作区写/编辑/bash/截图询问，`auto` 放行，`unsafe` 放行非 floor Ask；Ask 带 `Reason` 由 `approvaldialog.go` 的 `askWhy` 显示；`RememberKey` 调用级记住（bash 前缀/联网整条命令、文件路径、host、查询、选择器），`ssh_file`/`desktop_*`/`run_script` 不可记住，复选框 "Remember this call for this session / 本会话记住这类调用"。
+- P1-4：`internal/tools/script.go`（goja 只读 JS：`read/search/fetch/store/load/print`，脚本 ≤64 KB、30s `Interrupt`、栈 1024、输出 1 MB 硬限/32 KB 结果、store 4 MB/单值 256 KB 落 `~/.yy/script-store/<会话>/`，脚本内路径仅规则 Allow）+ `internal/app/scripttool.go`（审批按 `exec`、不可记住、`/plan` 与 `/tools off` 不挂、只有脚本输出回模型）；`go.mod` goja 直接依赖。
+- `internal/app` 拆出 `approvaldialog.go`、`toolnames.go`、`empty.go`、`scripttool.go`；测试 `rules_test.go`、`caps_test.go`、`remember_test.go`、`script_test.go`、`p0_caps_flow_test.go`、`script_flow_test.go`；schema 预算 6300/7500（实测 6226/7464）、`/tools off` 后 21、plan 不含 `run_script`。
+- `budget.txt` app 17392/16726、approval 1199/1433、sandbox 1031/668、snapshot 886/477、tools 3110/2473；文档 security/README/CHANGELOG/handover §23 同步；全量 23 包测试通过（`internal/app` 239.7s）；`yy.exe` 已重建。未做：P1-5 压缩策略、P1-6 正向存在性回滚、P2 各项、P3（OS 沙箱/目标冻结/IPC）。

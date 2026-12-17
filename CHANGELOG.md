@@ -34,11 +34,43 @@ First release with signed updates.
   approval (`auto`/`network`/`always`; `unsafe` allows it) and cannot be
   remembered for the session.
 - Approval modes, unsafe mode for the session, trusted folders, token usage
-  page, Chinese and English interface. The default approval mode is `network`:
-  writes inside the workspace still run without asking, while network calls
-  (`fetch_url`, `web_search`, `ssh`, `ssh_file`, `browser_*`, network shell
-  commands) and external tools ask first. Configs that already saved `auto` or
-  `always` keep their mode; `unsafe` or unknown values fall back to `network`.
+  page, Chinese and English interface. The default approval mode is `network`
+  and decisions are made per capability (`fs.read`, `fs.write`, `exec`, `net`,
+  `screen`, `cred`, `meta`; `meta` is refused in every mode): in `network`
+  workspace reads run, while writes, commands, network calls, screen capture
+  and external tools ask first; `auto` only asks for dangerous or external
+  calls; `always` asks for every call with side effects. Configs that already
+  saved `auto` or `always` keep their mode; `unsafe` or unknown values fall
+  back to `network`.
+- Path rules decide the file tools (`read_file`, `rg`, `write_file`,
+  `edit_file`, and `run_script` reads) per path and operation
+  (read/write/delete) in four layers: `floor` (built in, never overridable:
+  SSH private keys refused, `~/.ssh/*.pub` read-only, cloud credentials and
+  browser cookies refused, system folders read-only, `~/.yy` data refused,
+  `.git/hooks` and `.git/config` read-only, `.env` asks), the user's
+  `~/.yy/sandbox_rules.json`, `preset` (workspace, build output and dev
+  caches allowed) and the default (read allowed, write/delete ask). Paths
+  are matched both as written and resolved through links; a rule refusal
+  needs no dialog and is written to the audit trail with its rule id, a rule
+  ask shows the rule id and note in the dialog. `/undo` and snapshot restore
+  check writes and deletes against the same table.
+- "Remember for this session" is call-level, not tool-level: a bash command
+  prefix (or the whole command line for network commands), one file path, one
+  host, one search query or one selector. Red lines, dangerous commands and
+  dynamic/remote/desktop tools (`mcp__*`, `run_skill_script`, `run_script`,
+  `browser_eval`, `skill_install`, `mcp_add`, `ssh_file`, `desktop_*`) still
+  ask every time.
+- `run_script` folds many small tool calls into one read-only JavaScript
+  program (goja): globals `read`, `search`, `fetch`, `store`, `load`, `print`
+  and `console.log`; only what the script prints (and its last expression)
+  returns to the model, so intermediate file reads and search hits stay out of
+  the transcript. No file write, shell, desktop or `require`; paths that a
+  path rule asks about or refuses (`.env`, SSH keys, `~/.yy`) fail inside the
+  script without a dialog. Limits: 64 KiB script, 30 s wall clock, 32 KiB
+  output, 1 MiB print hard stop, 1024 call stack, 256 KiB per stored value,
+  4 MiB store under `~/.yy/script-store/<session>/`. It asks for approval as
+  an external tool in every mode except `unsafe`, can never be remembered,
+  and is not mounted in `/plan` or `/tools off`.
 - Signed in-place updates from GitHub Releases, with rollback of an update
   that fails to start.
 - Architecture guardrails (`internal/archtest`, run by `go test ./...`):

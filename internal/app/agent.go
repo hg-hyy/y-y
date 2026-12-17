@@ -317,12 +317,12 @@ func (a *app) planOn() bool {
 // planTools are the read-only tools plan mode mounts.
 func (a *app) planTools() []tool.Tool {
 	list := []tool.Tool{
-		functool.MustNew(functool.Config{
+		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "read_file",
 			Description: "Read a text file in the workspace, up to 8000 chars; use offset or tail.",
 		}, func(ctx context.Context, in tools.ReadInput) (string, error) {
 			return toolText(a.workspace(ctx).Read(in.Path, in.Offset, in.Tail))
-		}),
+		})),
 		functool.MustNew(functool.Config{
 			Name:        "calculate",
 			Description: "Evaluate an arithmetic expression and return the number.",
@@ -334,12 +334,12 @@ func (a *app) planTools() []tool.Tool {
 			}
 			return fmt.Sprintf("%s = %s", strings.TrimSpace(expression), formatNumber(v)), nil
 		}),
-		functool.MustNew(functool.Config{
+		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "rg",
 			Description: "Search the workspace with ripgrep (file:line:text).",
 		}, func(ctx context.Context, in tools.RGInput) (string, error) {
 			return toolText(a.workspace(ctx).Search(ctx, in))
-		}),
+		})),
 	}
 	if a.cfg.Tools.web() {
 		list = append(list,
@@ -391,12 +391,12 @@ func (a *app) tools() []tool.Tool {
 		return a.planTools()
 	}
 	list := []tool.Tool{
-		functool.MustNew(functool.Config{
+		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "read_file",
 			Description: "Read a text file in the workspace, up to 8000 chars; use offset or tail.",
 		}, func(ctx context.Context, in tools.ReadInput) (string, error) {
 			return toolText(a.workspace(ctx).Read(in.Path, in.Offset, in.Tail))
-		}),
+		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "write_file",
 			Description: "Create or overwrite a workspace text file with the given content.",
@@ -438,12 +438,12 @@ func (a *app) tools() []tool.Tool {
 			}
 			return fmt.Sprintf("%s = %s", strings.TrimSpace(expression), formatNumber(v)), nil
 		}),
-		functool.MustNew(functool.Config{
+		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "rg",
 			Description: "Search the workspace with ripgrep (file:line:text).",
 		}, func(ctx context.Context, in tools.RGInput) (string, error) {
 			return toolText(a.workspace(ctx).Search(ctx, in))
-		}),
+		})),
 	}
 	if a.cfg.Tools.web() && !a.toolsMinimal() {
 		list = append(list,
@@ -500,6 +500,7 @@ func (a *app) tools() []tool.Tool {
 	if desktop.Supported() {
 		list = append(list, desktopTools(a)...)
 	}
+	list = append(list, runScriptTool(a))
 	list = append(list,
 		functool.MustNew(functool.Config{
 			Name:        "now",
@@ -539,30 +540,6 @@ func (a *app) tools() []tool.Tool {
 		})),
 	)
 	return list
-}
-
-// toolNames lists the tools the model gets in this session, in the order
-// they are mounted: the basic four first, then the optional ones.
-func (a *app) toolNames() []string {
-	if a.toolsMinimal() {
-		return []string{"read_file", "write_file", "edit_file", "bash"}
-	}
-	if a.planOn() {
-		names := []string{"read_file", "calculate", "rg"}
-		if a.cfg.Tools.web() {
-			names = append(names, "fetch_url", "web_search")
-		}
-		return append(names, "now", "ask_user")
-	}
-	names := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg"}
-	if a.cfg.Tools.web() {
-		names = append(names, "fetch_url", "web_search",
-			"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval")
-	}
-	if desktop.Supported() {
-		names = append(names, desktopToolNames()...)
-	}
-	return append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 }
 
 // toolText turns a tool's error into an ordinary result: the framework would
@@ -742,6 +719,12 @@ func (a *app) redlineRefused(ctx context.Context, call approval.Call, p *policy.
 	a.auditEvent(ctx, audit.TypeRedline, call.Name, "refused", code)
 }
 
+// ruleRefused writes a path-rule refusal to the audit trail, with the rule id
+// and note that decided it.
+func (a *app) ruleRefused(ctx context.Context, call approval.Call, reason string) {
+	a.auditEvent(ctx, audit.TypeFile, call.Name, "refused", reason)
+}
+
 // toolInvoked adds the step of a call that is about to run. A call the mode
 // approved on its own never showed up as a function call update, so the guard
 // reports it here.
@@ -881,7 +864,11 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	}
 	a.history.Bind(sess, store)
 	runner := hooks.Runner{Config: a.cfg.Hooks, OnRun: a.hookRan(ctx)}
-	root := a.workspace(ctx).Root
+	ws := a.workspace(ctx)
+	root := ws.Root
+	// The approval layer reads the workspace and sandbox mode from ctx, so
+	// the path rules judge a call's path in this run's folder.
+	ctx = sandbox.WithWorkspace(ctx, root, ws.Sandbox)
 	// A copy of the workspace before the turn, so /undo also takes back what
 	// a shell command changed.
 	a.takeSnapshot(ctx, root)
@@ -904,7 +891,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		agent.Stream(true),
 		agent.WithInstructions(a.instructions(store.Path())),
 	}
-	bridge := &approval.Bridge{Mode: a.mode, Ask: desktopFocusAsk(ask), OnRefusal: a.redlineRefused}
+	bridge := &approval.Bridge{Mode: a.mode, Ask: desktopFocusAsk(ask), OnRefusal: a.redlineRefused, OnRuleRefusal: a.ruleRefused}
 	lim := newTurnLimits(a.cfg.Tools.maxCalls())
 	ctx = withTurnLimits(ctx, lim)
 	var full strings.Builder

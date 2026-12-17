@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"yy/internal/sandbox"
 	"yy/internal/yyhome"
 )
 
@@ -289,11 +290,15 @@ func (s *Store) restore(m Meta) ([]string, error) {
 	}
 	var touched []string
 	// Files the snapshot does not know were created after it: remove them.
+	rs := sandbox.NewRuleset(m.Root)
 	for _, rel := range current {
 		if known[rel] {
 			continue
 		}
 		p := filepath.Join(m.Root, filepath.FromSlash(rel))
+		if d := rs.DecideForMode(sandbox.WorkspaceWrite, sandbox.OpDelete, p); d.Verdict == sandbox.Deny {
+			return touched, fmt.Errorf("snapshot turn %d cannot remove %s: sandbox rule %s: %s", m.Turn, rel, d.RuleID, d.Reason)
+		}
 		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return touched, err
 		}

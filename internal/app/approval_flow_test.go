@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"yy/internal/approval"
+	"yy/internal/sandbox"
 )
 
 // modelCall is a tool call the fake model streams.
@@ -526,29 +527,34 @@ func TestUnsafeConfigIsNotKept(t *testing.T) {
 }
 
 // TestDefaultApprovalIsNetwork checks that a fresh profile starts in network
-// mode: workspace writes run without asking, while network calls and external
-// tools ask first.
+// mode: reads inside the workspace run on their own, while writes, commands,
+// network calls, screen tools and external tools ask first.
 func TestDefaultApprovalIsNetwork(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, loadConfig())
 	if a.mode() != approval.Network {
 		t.Fatalf("default mode = %v, want network", a.mode())
 	}
+	root := t.TempDir()
+	ws := sandbox.WorkspaceInfo{Root: root, Mode: sandbox.WorkspaceWrite}
 	for _, tc := range []struct {
 		tool string
 		args string
 		want approval.Verdict
 	}{
-		{"write_file", `{"path":"a.txt","content":"hi"}`, approval.Allow},
-		{"bash", `{"command":"ls -la"}`, approval.Allow},
+		{"read_file", `{"path":"a.txt"}`, approval.Allow},
+		{"write_file", `{"path":"a.txt","content":"hi"}`, approval.Ask},
+		{"edit_file", `{"path":"a.txt","old_text":"a","new_text":"b"}`, approval.Ask},
+		{"bash", `{"command":"ls -la"}`, approval.Ask},
 		{"fetch_url", `{"url":"https://example.com"}`, approval.Ask},
 		{"bash", `{"command":"curl https://example.com"}`, approval.Ask},
 		{"ssh", `{"host":"example.com","command":"ls"}`, approval.Ask},
+		{"browser_screenshot", `{}`, approval.Ask},
 		{"bash", `{"command":"git push --force"}`, approval.Ask},
 		{"bash", `{"command":"rm -rf /"}`, approval.Deny},
 	} {
-		if d := a.mode().Decide(tc.tool, tc.args); d.Verdict != tc.want {
-			t.Errorf("default mode Decide(%s, %s) = %v, want %v", tc.tool, tc.args, d.Verdict, tc.want)
+		if d := approval.DecideCall(a.mode(), tc.tool, tc.args, ws); d.Verdict != tc.want {
+			t.Errorf("default mode DecideCall(%s, %s) = %s, want %s", tc.tool, tc.args, d.Verdict, tc.want)
 		}
 	}
 }
