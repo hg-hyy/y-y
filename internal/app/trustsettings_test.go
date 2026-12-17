@@ -28,10 +28,7 @@ func TestSecurityPageRevokesAndRestoresTrust(t *testing.T) {
 	if got := a.skillsFor(a.cur); len(got) != 1 {
 		t.Fatalf("skills of a trusted folder = %+v, want one", got)
 	}
-	if err := tt.Click("Revoke trust"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	clickInSettings(t, tt, "Revoke trust")
 	p := a.projectByID(a.cur.proj)
 	if p == nil || p.trusted || !p.trustAsked {
 		t.Fatalf("project trust state = %+v, want asked and untrusted", p)
@@ -53,10 +50,7 @@ func TestSecurityPageRevokesAndRestoresTrust(t *testing.T) {
 		t.Fatalf("no audit record of revoking trust: %+v", audit.Recent(50))
 	}
 
-	if err := tt.Click("Trust"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	clickInSettings(t, tt, "Trust")
 	if p := a.projectByID(a.cur.proj); p == nil || !p.trusted {
 		t.Fatalf("project trust state = %+v, want trusted again", p)
 	}

@@ -82,11 +82,12 @@
 - **审批与红线**：四种模式 `auto` / `network`（默认）/ `always` / `unsafe`。审批按能力位裁决（`fs.read` / `fs.write` / `exec` / `net` / `screen` / `cred` / `meta`）：
   默认 `network` 下工作区内的只读放行，写文件、执行命令、联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、带网络模式的 `bash`）、截屏与外部工具（MCP 工具、`desktop_*` 等）先询问；
   `auto` 只对危险调用与外部工具询问，`always` 对需要审批或有副作用能力的调用询问，`unsafe` 全部放行（红线与 `meta` 除外，`meta` 在任何模式都拒绝）。
-  审批弹窗显示工具、参数摘要、当前模式与询问原因（如命中的路径规则），可勾选「本会话记住这类调用」：
-  记住的是调用粒度的键——`bash` 记命令首词（联网命令记整条命令行）、文件工具记单个路径、`fetch_url`/`browser_open`/`ssh` 记 host、`web_search` 记查询、`browser_click`/`browser_type` 记选择器；
-  `mcp__*`、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*` 等动态执行/远端/桌面工具每次都询问，弹窗不显示记住复选框。
+  审批弹窗显示工具、参数摘要、当前模式、询问原因（如命中的路径规则）与「将记住」的键，可勾选「本会话记住这类调用」或点「始终允许」：
+  记住的是调用粒度的键——`bash` 记完整规范化命令行（多个空格折叠为一个），文件工具记单个路径、`fetch_url`/`browser_open`/`ssh` 记 host、`web_search` 记查询、`browser_click`/`browser_type` 记选择器；
+  「始终允许」在文件工具（`read_file`/`write_file`/`edit_file`）上会向 `sandbox_rules.json` 添加一条该文件路径的 `allow` 规则（`workspace_write` 的沙箱边界仍会拒绝工作区外的读写），其他调用则把该键写入 `standing_rules.json`，跨会话生效；两者都由 yy 签名（`.sig`），在 yy 之外被改动的文件会被忽略，需在设置面板「安全」页确认或清空后才生效；
+  `mcp__*`、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*` 等动态执行/远端/桌面工具每次都询问，弹窗不显示记住复选框与「始终允许」。
   **路径规则表**按路径 × read/write/delete 分四层裁决：`floor`（内置、不可放宽：SSH 私钥、云凭据、浏览器 cookie/登录、启动项、系统目录、`~/.yy` 数据与规则文件、工作区 `.git/hooks`/`.git/config`、`.env`/`.env.*` 询问、`~/.ssh/*.pub` 只读）、
-  用户层 `%USERPROFILE%\.yy\sandbox_rules.json`（可选，`{"rules":[{"id":"...","path":"D:/data/**","op":"read|write|delete","verdict":"allow|ask|deny","note":"..."}]}`，相对路径按工作区解析，`~` 与 `%VAR%` 展开，`**` 跨目录，每次裁决重新读取）、
+  用户层 `%USERPROFILE%\.yy\sandbox_rules.json`（可选，`{"rules":[{"id":"...","path":"D:/data/**","op":"read|write|delete","verdict":"allow|ask|deny","note":"..."}]}`，相对路径按工作区解析，`~` 与 `%VAR%` 展开，`**` 跨目录，每次裁决重新读取；带 yy 签名 `.sig`，未签名或被改动时整份忽略，可在设置面板「安全」页新增/删除/清空/确认，并预览某路径在某模式下的裁决、查看全部生效规则）、
   `preset`（工作区读写、`node_modules`/`dist`/`build` 与常见开发缓存放行）与默认（read 放行、write/delete 询问）；路径按字面与解析链接后的真实路径双路匹配，规则先于能力默认，规则拒绝不弹窗并写审计（`file`/`refused`，detail 带规则 id），`/undo` 与快照恢复也按同一张表检查。
   红线表 91 条在所有模式下硬拒，工具不会执行；另有 `CONFIG_TAMPER` 规则拒绝 shell 命令改写 `~/.yy` 下的 `config.json`、`hooks.json`、`approvals.json`、`auth.json`（含先 `cd ~/.yy` 再写文件名、`WriteAllText`、`curl -o`/`wget -O`/`-OutFile`、`mklink`/`ln -s` 指向 `~/.yy`、`yy mcp add/remove` 与 `yy skill add/remove` 等写法）；`SECRET_EXFIL` 把 `~/.yy` 下的 `auth.json`、`config.json`、`hooks.json`、`approvals.json` 与 `~/.ssh` 私钥、`.aws/credentials`、`.env` 一样视为秘密源，命令同时访问网络即硬拒（本地读取不触发）。文件工具在所有沙箱模式下都不能写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径。
 - **unsafe 模式**：会话级开关（不落盘），只挂 4 个基础工具，不弹审批、关闭文件沙箱、提示词缩成 4 行；
@@ -247,7 +248,7 @@ dist/
 | Trusted folders | 已添加项目的信任状态，可点 `Revoke trust` / `Trust` 切换（保存到 `config.json` 并写审计） |
 
 设置面板分两栏：左侧是页面导航（`Theme` 主题、`Language` 语言、`Shortcuts` 快捷键、`Model` 模型、`Security` 安全、`Usage` token 消耗、`Updates` 更新），当前页的导航按钮有背景高亮，右侧是当前页的配置或明细，改动在 `Save` 时生效。
-主题页可选 `System` / `Light` / `Dark`（`System` 跟随 Windows 外观）；语言页可选 `中文` / `English`（保存为 `config.json` 的 `language`，默认 `en`；保存后界面立即切换语言，侧栏、输入框、设置面板、右侧面板、审批/提问弹窗与托盘菜单全部跟着翻译）；快捷键页可改发送键（`Enter` 或 `Ctrl+Enter`）与语音快捷键（`Ctrl+Shift+Space` / `Ctrl+Alt+V` / `F9`），并列出四项系统级快捷键（显示/隐藏窗口、新建聊天、语音输入、停止当前任务）及冲突原因；语音输入按下录音、再按停止，经 OpenAI 兼容的 `/audio/transcriptions` 转写后填入输入框（不自动发送；地址/模型/独立 key 可在模型页的 Speech-to-text 三项配置，默认复用模型端点与 `whisper-1`；自定义端点必须 `https`，仅本机回环地址可用 `http`，且首次使用或地址变更后须弹窗确认才会发送录音）；模型页还含 MCP 与 skills 开关；安全页除审批模式、沙箱与信任目录（每项带 `Revoke trust` / `Trust` 按钮）外，还列出 hooks（只显示命令 sha256 前 16 位；`hooks.json` 在 yy 之外被改动时需在这里点 `Confirm hooks` 确认后才会运行）、审批记录（`%USERPROFILE%\.yy\approvals.json`）与审计日志（`audit.jsonl` 最近 8 条 + `Export audit log`）；`Updates` 页可用 `Check for updates` 手动检查更新并按提示 `Install and restart`；`Usage` 页是 token 消耗明细：顶部汇总所有会话的输入/输出/缓存/推理 token 与成本，下方按用量从大到小列出每个聊天（标题、总 token、`in / out / cached`、成本、模型、轮数与最后更新时间；没有价格的模型显示 `cost unknown`），数据来自各会话的 `meta.json`，打开面板或切到该页时重新读取。
+主题页可选 `System` / `Light` / `Dark`（`System` 跟随 Windows 外观）；语言页可选 `中文` / `English`（保存为 `config.json` 的 `language`，默认 `en`；保存后界面立即切换语言，侧栏、输入框、设置面板、右侧面板、审批/提问弹窗与托盘菜单全部跟着翻译）；快捷键页可改发送键（`Enter` 或 `Ctrl+Enter`）与语音快捷键（`Ctrl+Shift+Space` / `Ctrl+Alt+V` / `F9`），并列出四项系统级快捷键（显示/隐藏窗口、新建聊天、语音输入、停止当前任务）及冲突原因；语音输入按下录音、再按停止，经 OpenAI 兼容的 `/audio/transcriptions` 转写后填入输入框（不自动发送；地址/模型/独立 key 可在模型页的 Speech-to-text 三项配置，默认复用模型端点与 `whisper-1`；自定义端点必须 `https`，仅本机回环地址可用 `http`，且首次使用或地址变更后须弹窗确认才会发送录音）；模型页还含 MCP 与 skills 开关；安全页除审批模式、沙箱与信任目录（每项带 `Revoke trust` / `Trust` 按钮）外，还列出 hooks（只显示命令 sha256 前 16 位；`hooks.json` 在 yy 之外被改动时需在这里点 `Confirm hooks` 确认后才会运行）、沙箱规则（新增/删除/清空用户路径规则、确认未签名规则、按当前模式预览某路径的裁决、展开全部生效规则）与始终允许（跨会话常驻键列表，可逐条 `Forget` 或清空）、审批记录（`%USERPROFILE%\.yy\approvals.json`）与审计日志（`audit.jsonl` 最近 8 条 + `Export audit log`）；`Updates` 页可用 `Check for updates` 手动检查更新并按提示 `Install and restart`；`Usage` 页是 token 消耗明细：顶部汇总所有会话的输入/输出/缓存/推理 token 与成本，下方按用量从大到小列出每个聊天（标题、总 token、`in / out / cached`、成本、模型、轮数与最后更新时间；没有价格的模型显示 `cost unknown`），数据来自各会话的 `meta.json`，打开面板或切到该页时重新读取。
 
 首次运行的环境变量也可以给初值：`OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`。
 
@@ -335,7 +336,8 @@ dist/
   另有 `approvals.json`（审批记录，最新在前，最多保留 100 条，0600 明文，可在设置面板「安全」页查看与清空）、
   `audit.jsonl`（审计日志，0600，哈希链 + HMAC，可在设置面板「安全」页查看与导出）、
   `script-store/<会话>/`（`run_script` 的 `store`/`load` 数据，0600，单值 ≤256 KiB、每会话 ≤4 MiB）、
-  `sandbox_rules.json`（可选的用户路径规则，见「审批与红线」）、
+  `sandbox_rules.json`（可选的用户路径规则，带 yy 签名 `.sig`，见「审批与红线」）、
+  `standing_rules.json`（「始终允许」写入的跨会话常驻键，带 yy 签名 `.sig`），
   `window-state.json`（窗口位置、尺寸与最大化/全屏，0600）。
   签名密钥 `seal.key`、审计密钥/锚点/锁（`audit.key`/`audit.anchor`/`audit.lock`）与各聊天的锁文件（`locks/`）放在
   `%LOCALAPPDATA%\yy\`（不在 `~/.yy` 里，DPAPI 封装）；窗口只锁当前显示或正在运行的聊天。

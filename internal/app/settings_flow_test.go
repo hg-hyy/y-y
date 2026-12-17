@@ -349,10 +349,7 @@ func TestApprovalLogAllowAndClear(t *testing.T) {
 	}
 
 	// Clear log empties the page and the file.
-	if err := tt.Click("Clear log"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	clickInSettings(t, tt, "Clear log")
 	if !tt.HasText("No approval records yet.") {
 		t.Fatalf("Clear log left records on the page: %q", tt.Texts())
 	}

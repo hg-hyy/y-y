@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"yy/internal/seal"
 )
 
 // rulesFixture is a hermetic home, workspace and set of environment folders
@@ -198,7 +200,11 @@ func TestRulesUserLayer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(f.home, ".yy", "sandbox_rules.json"), raw, 0o600); err != nil {
+	path := filepath.Join(f.home, ".yy", "sandbox_rules.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := seal.SignFile(path, raw); err != nil {
 		t.Fatal(err)
 	}
 	rs := NewRuleset(f.root)

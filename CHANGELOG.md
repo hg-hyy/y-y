@@ -48,18 +48,29 @@ First release with signed updates.
   SSH private keys refused, `~/.ssh/*.pub` read-only, cloud credentials and
   browser cookies refused, system folders read-only, `~/.yy` data refused,
   `.git/hooks` and `.git/config` read-only, `.env` asks), the user's
-  `~/.yy/sandbox_rules.json`, `preset` (workspace, build output and dev
+  `~/.yy/sandbox_rules.json` (signed; ignored when unsigned or changed
+  outside yy), `preset` (workspace, build output and dev
   caches allowed) and the default (read allowed, write/delete ask). Paths
   are matched both as written and resolved through links; a rule refusal
   needs no dialog and is written to the audit trail with its rule id, a rule
   ask shows the rule id and note in the dialog. `/undo` and snapshot restore
   check writes and deletes against the same table.
-- "Remember for this session" is call-level, not tool-level: a bash command
-  prefix (or the whole command line for network commands), one file path, one
-  host, one search query or one selector. Red lines, dangerous commands and
-  dynamic/remote/desktop tools (`mcp__*`, `run_skill_script`, `run_script`,
-  `browser_eval`, `skill_install`, `mcp_add`, `ssh_file`, `desktop_*`) still
-  ask every time.
+- "Remember for this session" is call-level, not tool-level: bash remembers
+  the whole normalized command line, file tools one path, `fetch_url` /
+  `browser_open` / `ssh` one host, `web_search` one query and
+  `browser_click` / `browser_type` one selector; the dialog shows the key it
+  will remember. Red lines, dangerous commands and dynamic/remote/desktop
+  tools (`mcp__*`, `run_skill_script`, `run_script`, `browser_eval`,
+  `skill_install`, `mcp_add`, `ssh_file`, `desktop_*`) still ask every time.
+- "Always allow" in the approval dialog: for the file tools it adds an
+  `allow` path rule for that file to `~/.yy/sandbox_rules.json` (the
+  `workspace_write` sandbox still refuses paths outside the workspace); for
+  other rememberable calls it stores the key in `~/.yy/standing_rules.json`
+  so later sessions do not ask again. Both files are signed by yy
+  (`.sig`); edits made outside yy are ignored until confirmed. The Security
+  settings page adds, removes, clears and confirms user rules, previews how a
+  path is decided in the current mode, lists every effective rule, and lists
+  or forgets standing allows.
 - `run_script` folds many small tool calls into one read-only JavaScript
   program (goja): globals `read`, `search`, `fetch`, `store`, `load`, `print`
   and `console.log`; only what the script prints (and its last expression)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"yy/internal/sandbox"
+	"yy/internal/seal"
 )
 
 // capsFixture is a hermetic home, workspace and temp folder for the
@@ -219,7 +220,11 @@ func TestDecideCallUserRuleAllow(t *testing.T) {
 		{"id": "user-allow-yy", "path": "~/.yy/**", "op": "read", "verdict": "allow"},
 	}}
 	raw, _ := json.Marshal(rules)
-	if err := os.WriteFile(filepath.Join(f.home, ".yy", "sandbox_rules.json"), raw, 0o600); err != nil {
+	path := filepath.Join(f.home, ".yy", "sandbox_rules.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := seal.SignFile(path, raw); err != nil {
 		t.Fatal(err)
 	}
 	args := pathArgs(filepath.Join(extra, "a.txt"))
@@ -244,13 +249,16 @@ func TestDecideCapsMetaAlwaysDenied(t *testing.T) {
 }
 
 // TestRememberKeyGranularity checks the call-level remember keys: bash by
-// command prefix (whole line when it reaches the network), files by path,
-// network tools by host, and dynamic tools not at all.
+// its whole normalized command line, files by path, network tools by host,
+// and dynamic tools not at all.
 func TestRememberKeyGranularity(t *testing.T) {
 	a := RememberKey("bash", `{"command":"echo hi"}`)
 	b := RememberKey("bash", `{"command":"echo again"}`)
-	if a == "" || a != b {
-		t.Errorf("bash echo keys = %q and %q, want the same prefix key", a, b)
+	if a == "" || a == b {
+		t.Errorf("bash keys = %q and %q, want different keys for different command lines", a, b)
+	}
+	if RememberKey("bash", `{"command":"echo  hi"}`) != a {
+		t.Error("spacing changed the bash command key")
 	}
 	if c := RememberKey("bash", `{"command":"ls -la"}`); c == a {
 		t.Errorf("ls key %q equals echo key %q", c, a)

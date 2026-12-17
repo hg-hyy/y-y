@@ -4,13 +4,9 @@
 package sandbox
 
 import (
-	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"yy/internal/yyhome"
 )
 
 type opVerdict struct {
@@ -132,54 +128,6 @@ func presetRules(root string) []Rule {
 				Source: "preset", Note: "the workspace folder",
 			})
 		}
-	}
-	return out
-}
-
-// userRuleFile is the shape of ~/.yy/sandbox_rules.json. User rules can make
-// a path stricter or allow a path outside the workspace; they can never
-// override a floor rule.
-type userRuleFile struct {
-	Rules []struct {
-		ID      string `json:"id"`
-		Path    string `json:"path"`
-		Op      string `json:"op"`
-		Verdict string `json:"verdict"`
-		Note    string `json:"note"`
-	} `json:"rules"`
-}
-
-func loadUserRules() []Rule {
-	dir, err := yyhome.Dir()
-	if err != nil || dir == "" {
-		return nil
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "sandbox_rules.json"))
-	if err != nil {
-		return nil
-	}
-	var f userRuleFile
-	if json.Unmarshal(data, &f) != nil {
-		return nil
-	}
-	var out []Rule
-	for i, r := range f.Rules {
-		op, ok := parseOp(r.Op)
-		if !ok {
-			continue
-		}
-		v, ok := parseVerdict(r.Verdict)
-		if !ok {
-			continue
-		}
-		if strings.TrimSpace(r.Path) == "" {
-			continue
-		}
-		id := strings.TrimSpace(r.ID)
-		if id == "" {
-			id = fmt.Sprintf("user-%d", i+1)
-		}
-		out = append(out, Rule{ID: id, Path: r.Path, Op: op, Verdict: v, Source: "user", Note: r.Note})
 	}
 	return out
 }

@@ -215,6 +215,43 @@ func pathCall(name, argsJSON string) (sandbox.Op, string, bool) {
 	return sandbox.OpRead, "", false
 }
 
+// PathRule is the user rule the approval dialog adds when the person chooses
+// to always allow a file call: the absolute path of the file the call names
+// (a relative path is inside the workspace folder root) and the operation it
+// does. Only the file tools carry such a rule.
+func PathRule(name, argsJSON, root string) (sandbox.Op, string, bool) {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if n != "read_file" && n != "write_file" && n != "edit_file" {
+		return sandbox.OpRead, "", false
+	}
+	op, p, ok := pathCall(n, argsJSON)
+	if !ok || strings.TrimSpace(p) == "" {
+		return op, "", false
+	}
+	if !filepath.IsAbs(p) && strings.TrimSpace(root) != "" {
+		p = filepath.Join(root, p)
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return op, "", false
+	}
+	return op, filepath.ToSlash(abs), true
+}
+
+// CanAlwaysAllow reports whether the approval dialog offers to always allow a
+// call: a red line or a dangerous call is never offered, a file call can add
+// a path rule, and any other call with a remember key can become a standing
+// allow.
+func CanAlwaysAllow(name, argsJSON, root string) bool {
+	if policy.Explain(name, argsJSON) != nil || policy.IsDangerous(name, argsJSON) {
+		return false
+	}
+	if _, _, ok := PathRule(name, argsJSON, root); ok {
+		return true
+	}
+	return RememberKey(name, argsJSON) != ""
+}
+
 // decide answers for a call, using the workspace carried in ctx when the run
 // put one there and falling back to the name-based mode rules otherwise.
 func decide(ctx context.Context, m Mode, name, argsJSON string) Decision {
@@ -242,16 +279,11 @@ func RememberKey(name, argsJSON string) string {
 		if cmd == "" {
 			return ""
 		}
-		if policy.ReachesNetwork(n, argsJSON) {
-			// A network command is remembered by its whole command line,
-			// not just the first word: remembering curl must not allow
-			// every later curl to another host.
-			return "bash " + normalizeSpace(cmd)
-		}
-		if f := strings.Fields(cmd); len(f) > 0 {
-			return "bash " + strings.ToLower(f[0])
-		}
-		return ""
+		// Every command is remembered by its whole normalized command line,
+		// not its first word: remembering "bash python" must not allow every
+		// later python command, and remembering curl must not allow every
+		// later curl to another host.
+		return "bash " + normalizeSpace(cmd)
 	case "write_file", "edit_file", "read_file":
 		p := strings.TrimSpace(stringArg(argsJSON, "path"))
 		if p == "" {

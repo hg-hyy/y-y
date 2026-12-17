@@ -107,3 +107,8 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 - P1-4：`internal/tools/script.go`（goja 只读 JS：`read/search/fetch/store/load/print`，脚本 ≤64 KB、30s `Interrupt`、栈 1024、输出 1 MB 硬限/32 KB 结果、store 4 MB/单值 256 KB 落 `~/.yy/script-store/<会话>/`，脚本内路径仅规则 Allow）+ `internal/app/scripttool.go`（审批按 `exec`、不可记住、`/plan` 与 `/tools off` 不挂、只有脚本输出回模型）；`go.mod` goja 直接依赖。
 - `internal/app` 拆出 `approvaldialog.go`、`toolnames.go`、`empty.go`、`scripttool.go`；测试 `rules_test.go`、`caps_test.go`、`remember_test.go`、`script_test.go`、`p0_caps_flow_test.go`、`script_flow_test.go`；schema 预算 6300/7500（实测 6226/7464）、`/tools off` 后 21、plan 不含 `run_script`。
 - `budget.txt` app 17392/16726、approval 1199/1433、sandbox 1031/668、snapshot 886/477、tools 3110/2473；文档 security/README/CHANGELOG/handover §23 同步；全量 23 包测试通过（`internal/app` 239.7s）；`yy.exe` 已重建。未做：P1-5 压缩策略、P1-6 正向存在性回滚、P2 各项、P3（OS 沙箱/目标冻结/IPC）。
+
+## 2026-12-17 规则表 UI/持久化签名 + 收紧记住粒度（P0 收尾）
+- 已完成：`sandbox_rules.json` 与 `standing_rules.json` 签名与设置页管理（增删清确认、路径裁决预览、生效规则、常驻允许）；审批弹窗「始终允许」（文件工具加路径规则、其余加常驻键）与 `Remembers:` 键显示；`bash` 记住改为完整规范化命令行；`approval.go` 拆出 `allow.go`；审计 `approval/rule/always` 与 `approvalRecord.Standing`。
+- 测试：`userrules_test.go`、`standing_test.go`、`rules_flow_test.go`、`p0_caps_flow_test.go` 等；文档 README/security/CHANGELOG/handover §24 已同步。
+- 后续顺序（用户指定 1→9）：#34 真机走查 P0/P1-4 → #35 上下文与恢复正确性（6.1/6.2/6.6/6.3）→ #36 `run_script` 存储清理与 `/doctor` 用量 → #37 `THIRD_PARTY_NOTICES` → #38 bash 边界缓解 → #39 体验项（多标签/worktree/mcp serve/Usage 图）→ #40 发布与 CI 收尾。

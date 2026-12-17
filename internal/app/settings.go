@@ -273,6 +273,7 @@ func (a *app) settingsSecurity() {
 	settingsPage(func() {
 		a.selectField(tr("Approval mode", "审批模式"), a.fApproval, []string{"auto", "network", "always"}, approvalName)
 		a.selectField(tr("Sandbox", "沙箱"), a.fSandbox, []string{"workspace_write", "off", "danger_full_access"}, sandboxName)
+		a.settingsRules()
 		a.settingsTrust()
 		a.settingsHooks()
 		a.settingsApprovalLog()
@@ -374,6 +375,9 @@ func approvalDecisionText(rec approvalRecord) string {
 	}
 	if rec.Remembered {
 		b.WriteString(tr(" · remembered", " · 已记住"))
+	}
+	if rec.Standing {
+		b.WriteString(tr(" · always", " · 始终允许"))
 	}
 	return b.String()
 }

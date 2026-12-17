@@ -282,12 +282,13 @@ func TestSettingsExtendedFields(t *testing.T) {
 }
 
 // TestApprovalDialogShowsModeAndRemembersTool checks that the dialog names the
-// approval mode, and that "remember this tool" stops the dialog from asking
-// again for that tool in the same session.
+// approval mode, and that "remember this call" stops the dialog from asking
+// again for that same command line in the same session.
 func TestApprovalDialogShowsModeAndRemembersTool(t *testing.T) {
 	isolateProfile(t)
 	first, _ := json.Marshal(map[string]string{"command": "echo hi"})
-	second, _ := json.Marshal(map[string]string{"command": "echo again"})
+	// The same command with an extra space normalizes to the same key.
+	second, _ := json.Marshal(map[string]string{"command": "echo  hi"})
 	fm, baseURL := newFakeModel(t,
 		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: string(first)}},
 		modelTurn{call: &modelCall{id: "call-2", name: "bash", args: string(second)}},
@@ -325,7 +326,7 @@ func TestApprovalDialogShowsModeAndRemembersTool(t *testing.T) {
 		t.Fatalf("the model was called %d times, want the second call to run", got)
 	}
 	joined := strings.Join(fm.lastToolResults(), "\n")
-	if !strings.Contains(joined, "hi") || !strings.Contains(joined, "again") {
+	if strings.Count(joined, "hi") < 2 {
 		t.Fatalf("tool results = %q, want both bash results", joined)
 	}
 	if !a.toolRemembered("bash", string(first)) {

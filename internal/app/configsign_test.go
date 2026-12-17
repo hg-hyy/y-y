@@ -148,10 +148,7 @@ func TestSettingsHooksConfirm(t *testing.T) {
 	if tt.HasText("hook-secret-9c1d") {
 		t.Fatal("the security page showed the hook command text")
 	}
-	if err := tt.Click("Confirm hooks"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	clickInSettings(t, tt, "Confirm hooks")
 	if got := hooks.Load(); got.PreBash != secret {
 		t.Fatalf("hooks after confirm = %+v, want pre_bash confirmed", got)
 	}

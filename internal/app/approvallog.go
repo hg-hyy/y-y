@@ -38,6 +38,8 @@ type approvalRecord struct {
 	// Remembered is set when the tool was remembered for the session, or the
 	// answer remembered it.
 	Remembered bool `json:"remembered,omitempty"`
+	// Standing is set when the answer saved the call across sessions.
+	Standing bool `json:"standing,omitempty"`
 }
 
 // approvalsPath is where the approval log lives: approvals.json in the

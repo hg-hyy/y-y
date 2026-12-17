@@ -85,7 +85,14 @@ cmd/yy 12 0
 # flow, call-level remember keys, rule refusals audited, approval dialog split out
 # (approvaldialog.go), empty-state helpers split out (empty.go), tool names split
 # out (toolnames.go), and P1 run_script folded tool (scripttool.go) with tests.
-internal/app 17392 16726
+# internal/app prod 17392 -> 17790, test 16726 -> 16958: sandbox rules section
+# of the security page and standing allows (rulessettings.go), approval dialog
+# shows the remember key and an Always allow button (approvaldialog.go), with
+# rules_flow_test.go and the updated remember flow test.
+# internal/app test 16958 -> 16971: clickInSettings scroll helper
+# (scroll_click_test.go) for the taller security page, and the remember flow
+# test uses the same normalized command line.
+internal/app 17790 16971
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -97,7 +104,11 @@ internal/applog 105 95
 # Capability bits and ToolCaps (caps.go), DecideCall/DecideCaps (path rules first,
 # then capability x mode, CapMeta always denied), call-level RememberKey, rule
 # reason on Call, run_script as an external tool, with caps_test.go.
-internal/approval 1199 1433
+# internal/approval prod 1199 -> 1408, test 1433 -> 1585: signed standing allows
+# across sessions (standing.go), ToolAllowedRule/Rememberable split to allow.go,
+# bash keys use the whole command line, PathRule/CanAlwaysAllow for the dialog,
+# with standing_test.go.
+internal/approval 1408 1585
 internal/archtest 4 356
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
@@ -158,7 +169,10 @@ internal/prompt 341 408
 # with floor/user/preset layers and dual-path matching (rules.go), built-in floor
 # and preset tables plus ~/.yy/sandbox_rules.json (ruletables.go), the guard uses
 # the rules for reads and writes, with rules_test.go.
-internal/sandbox 1031 668
+# internal/sandbox prod 1031 -> 1228, test 668 -> 829: signed user rules file -
+# UserRules/SaveUserRules/ConfirmUserRules/AddUserRule/RemoveUserRule/
+# ClearUserRules/EffectiveRules (userrules.go), with userrules_test.go.
+internal/sandbox 1228 829
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
 internal/session 774 676

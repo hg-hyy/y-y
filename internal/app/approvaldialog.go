@@ -7,7 +7,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"yy/internal/applog"
 	"yy/internal/approval"
+	"yy/internal/audit"
+	"yy/internal/sandbox"
 )
 
 // approvalDialog asks the user about a tool call.
@@ -29,13 +32,33 @@ func (a *app) approvalDialog() {
 		// Calls that are never remembered for the session (MCP, skill
 		// scripts, browser_eval, run_script, the installers and ssh_file) do
 		// not offer the box at all, so the dialog never promises what it
-		// cannot do.
+		// cannot do. The key line shows exactly what will be remembered.
 		ui.Show(func() bool { return a.askRememberable.Get() }, func() {
 			ui.Checkbox(a.askRemember, tr("Remember this call for this session", "本会话记住这类调用"))
+			ui.Show(func() bool { return a.askKey.Get() != "" }, func() {
+				ui.Text(func() string { return tr("Remembers: ", "将记住：") + a.askKey.Get() }).
+					Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(2))
+			})
+		})
+		// Always allow persists the call across sessions: a path rule in
+		// ~/.yy/sandbox_rules.json for a file call, a standing key for a
+		// command or host. Red lines and dangerous calls never get here.
+		ui.Show(func() bool { return a.askAlwaysable.Get() }, func() {
+			ui.Text(func() string {
+				if a.askRulePath != "" {
+					return tr("Always allow adds a path rule for this file in Settings > Security.",
+						"始终允许会在 设置 > 安全 中为该文件添加一条路径规则。")
+				}
+				return tr("Always allow keeps this exact call allowed in later sessions.",
+					"始终允许会让这个调用在之后的会话中也免询问。")
+			}).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(2))
 		})
 		ui.Text(tr("yy waits for your answer before it runs the tool.", "yy 会等你回答后再运行该工具。")).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
+			ui.Show(func() bool { return a.askAlwaysable.Get() }, func() {
+				ui.Button(tr("Always allow", "始终允许")).OnClick(func() { a.askAnswerAlways() })
+			})
 			ui.Button(tr("Deny", "拒绝")).OnClick(func() { a.askAnswer(approval.AnswerDeny) })
 			ui.PrimaryButton(tr("Allow", "允许")).OnClick(func() { a.askAnswer(approval.AnswerAllow) })
 		})
@@ -58,9 +81,16 @@ func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answ
 		a.askName.Set(call.Label())
 		a.askDetail.Set(call.Detail())
 		a.askMode.Set(a.mode().Title())
+		root := a.workspace(ctx).Root
 		a.askWhy.Set(call.Reason)
 		a.askRemember.Set(false)
+		a.askKey.Set(approval.RememberKey(call.Name, call.Arguments))
 		a.askRememberable.Set(approval.RememberKey(call.Name, call.Arguments) != "")
+		a.askAlwaysable.Set(approval.CanAlwaysAllow(call.Name, call.Arguments, root))
+		a.askRulePath, a.askRuleOp = "", ""
+		if op, p, ok := approval.PathRule(call.Name, call.Arguments, root); ok {
+			a.askRulePath, a.askRuleOp = p, op.String()
+		}
 		a.askTool = call.Name
 		a.askArgs = call.Arguments
 		a.markDialogCall(call.CallID)
@@ -127,6 +157,9 @@ func (a *app) askAnswer(answer approval.Answer) {
 	a.askArgs = ""
 	a.askRemember.Set(false)
 	a.askWhy.Set("")
+	a.askKey.Set("")
+	a.askAlwaysable.Set(false)
+	a.askRulePath, a.askRuleOp = "", ""
 	a.askOpen.Set(false)
 	if answer != approval.AnswerAllow {
 		a.clearDialogCall()
@@ -151,5 +184,71 @@ func (a *app) askAnswer(answer approval.Answer) {
 	})
 	if r != nil {
 		r <- answer
+	}
+}
+
+// askAnswerAlways allows the call and keeps it allowed in later sessions: a
+// file call adds a user path rule to ~/.yy/sandbox_rules.json, any other call
+// adds its call-level key to ~/.yy/standing_rules.json. Both files are signed
+// by yy. If the rule cannot be saved the call is still allowed once, with a
+// toast saying it will not persist.
+func (a *app) askAnswerAlways() {
+	name := a.askTool
+	args := a.askArgs
+	key := approval.RememberKey(name, args)
+	label := a.askName.Peek()
+	mode := a.askMode.Peek()
+	r := a.askReply
+	var err error
+	var detail string
+	if a.askRulePath != "" {
+		rule := sandbox.UserRule{Path: a.askRulePath, Op: a.askRuleOp, Verdict: "allow", Note: "allowed in the approval dialog"}
+		err = sandbox.AddUserRule(rule)
+		detail = "path rule " + rule.Op + " " + rule.Path
+	} else {
+		err = approval.AddStanding(key)
+		detail = "standing " + key
+	}
+	if err != nil {
+		applog.Printf("always-allow rule not saved: %v", err)
+	}
+	if key != "" {
+		if a.remembered == nil {
+			a.remembered = map[string]bool{}
+		}
+		a.remembered[key] = true
+	}
+	a.askReply = nil
+	a.askTool = ""
+	a.askArgs = ""
+	a.askRemember.Set(false)
+	a.askWhy.Set("")
+	a.askKey.Set("")
+	a.askAlwaysable.Set(false)
+	a.askRulePath, a.askRuleOp = "", ""
+	a.askOpen.Set(false)
+	a.clearDialogCall()
+	if err == nil {
+		a.rules.rev.Set(a.rules.rev.Get() + 1)
+		a.auditCurrent(audit.TypeApproval, "rule", "always", detail)
+	}
+	if a.c != nil {
+		if err != nil {
+			a.c.Toast(tr("Allowed once; the rule was not saved: ", "本次已允许，但规则未保存：") + err.Error())
+		} else {
+			a.c.Toast(tr("Always allowed: ", "已始终允许：") + detail)
+		}
+	}
+	a.recordApproval(approvalRecord{
+		Time:       time.Now(),
+		Tool:       name,
+		Label:      label,
+		Mode:       mode,
+		Decision:   approvalDecisionAllowed,
+		Remembered: key != "",
+		Standing:   err == nil,
+	})
+	if r != nil {
+		r <- approval.AnswerAllow
 	}
 }

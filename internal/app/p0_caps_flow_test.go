@@ -131,7 +131,8 @@ func TestPathRuleDenyIsAudited(t *testing.T) {
 }
 
 // TestRememberedCallIsCallLevel checks the remember box stops asking for the
-// same call key (the bash command prefix) but still asks for a different one.
+// same call key (the whole bash command line) but still asks for a different
+// one, and the dialog shows the key it will remember.
 func TestRememberedCallIsCallLevel(t *testing.T) {
 	isolateProfile(t)
 	first, _ := json.Marshal(map[string]string{"command": "echo one"})
@@ -154,17 +155,30 @@ func TestRememberedCallIsCallLevel(t *testing.T) {
 	if !tt.HasText(remember) {
 		t.Fatalf("the dialog has no remember box: %q", tt.Texts())
 	}
+	if !tt.HasText("Remembers: bash echo one") {
+		t.Fatalf("the dialog does not show the key it remembers: %q", tt.Texts())
+	}
+	if !tt.HasText("Always allow") {
+		t.Fatalf("the dialog has no always-allow button: %q", tt.Texts())
+	}
 	if err := tt.Click(remember); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.Click("Allow"); err != nil {
 		t.Fatal(err)
 	}
-	// The second echo shares the prefix and runs on its own; the third
-	// command is a different prefix and asks again.
+	// A different command line is a different key and asks again.
+	waitDialog(t, tt, a)
+	if !tt.HasText("bash echo two") {
+		t.Fatalf("the second dialog does not ask about echo two: %q", tt.Texts())
+	}
+	if err := tt.Click("Allow"); err != nil {
+		t.Fatal(err)
+	}
+	// So does the third command.
 	waitDialog(t, tt, a)
 	if !tt.HasText("bash pwd") {
-		t.Fatalf("the second dialog does not ask about pwd: %q", tt.Texts())
+		t.Fatalf("the third dialog does not ask about pwd: %q", tt.Texts())
 	}
 	if err := tt.Click("Allow"); err != nil {
 		t.Fatal(err)
@@ -177,9 +191,9 @@ func TestRememberedCallIsCallLevel(t *testing.T) {
 		}
 	}
 	if !a.toolRemembered("bash", string(first)) {
-		t.Fatal("the bash echo prefix was not remembered")
+		t.Fatal("the bash echo one command was not remembered")
 	}
-	if a.toolRemembered("bash", string(third)) {
-		t.Fatal("remembering echo also remembered pwd")
+	if a.toolRemembered("bash", string(second)) || a.toolRemembered("bash", string(third)) {
+		t.Fatal("remembering echo one also remembered another command")
 	}
 }

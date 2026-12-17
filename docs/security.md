@@ -102,20 +102,26 @@
 配置里 `approval` 的默认值是 `network`；已有 `config.json` 中显式保存的 `auto`/`always` 保持原样，
 写成 `unsafe` 或未知值时按默认的 `network` 读取。
 
-审批弹窗显示工具名、参数摘要、当前模式与询问原因（如命中的沙箱规则），可以勾选「本会话记住这类调用」：
-记住的是**调用粒度**的键而不是整个工具名——`bash` 记住命令首词（联网命令记住整条命令行），
+审批弹窗显示工具名、参数摘要、当前模式、询问原因（如命中的沙箱规则）与将记住的键，可以勾选「本会话记住这类调用」或点「始终允许」：
+记住的是**调用粒度**的键而不是整个工具名——`bash` 记住完整规范化命令行（多个空格折叠为一个），
 文件工具记住单个路径，`fetch_url`/`browser_open`/`ssh` 记住单个 host，`web_search` 记住查询，
 `browser_click`/`browser_type` 记住选择器；红线、危险命令与动态执行/远端/桌面工具——`mcp__*`、`run_skill_script`、`run_script`、
 `browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*`——每次都会询问，不能被记住，弹窗也不显示该复选框。
+「始终允许」只在非红线、非危险的调用上出现：文件工具（`read_file`/`write_file`/`edit_file`）会向 `sandbox_rules.json` 添加一条该文件的 `allow` 路径规则
+（`workspace_write` 的沙箱边界仍会拒绝工作区外的读写），其他可记住的调用则把键写入 `%USERPROFILE%\.yy\standing_rules.json`
+（`{"keys":["bash echo hi"]}`，0600，带 yy 签名 `standing_rules.json.sig`），之后的会话也免询问；写文件失败时该次调用仍按允许放行一次并提示原因。
+`standing_rules.json` 与 `sandbox_rules.json` 在 yy 之外被改动或缺少签名时整份忽略（设置面板「安全」页会提示并可清空/确认）。
 每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，以及模式自动放行的调用）都写入
-`%USERPROFILE%\.yy\approvals.json`（0600 明文，最新在前，最多 100 条），可在设置面板「安全」页查看或清空。
+`%USERPROFILE%\.yy\approvals.json`（0600 明文，最新在前，最多 100 条；`standing` 标记经「始终允许」放行的调用），可在设置面板「安全」页查看或清空。
 `unsafe` 只对当前会话生效，不写配置，窗口标题与界面显示 `UNSAFE` 标记。
 
-路径规则表由 `internal/sandbox` 提供（`rules.go` / `ruletables.go`）：`floor` 与 `preset` 层固定在代码里；
+路径规则表由 `internal/sandbox` 提供（`rules.go` / `ruletables.go` / `userrules.go`）：`floor` 与 `preset` 层固定在代码里；
 用户层在 `%USERPROFILE%\.yy\sandbox_rules.json`（可选，格式 `{"rules":[{"id":"...","path":"D:/data/**","op":"read|write|delete","verdict":"allow|ask|deny","note":"..."}]}`，
-相对路径按工作区解析，`~` 与 `%VAR%` 会展开，`**` 跨目录，非法条目被忽略，每次裁决重新读取）。
+相对路径按工作区解析，`~` 与 `%VAR%` 会展开，`**` 跨目录，非法条目被忽略，每次裁决重新读取；文件带 yy 签名 `.sig`，缺失或不符时整份忽略，
+需在设置面板「安全」页点 `Confirm rules` 确认（或重新保存）后才生效）。
 用户规则可以收紧路径（`ask`/`deny`），或放宽工作区外路径的审批（`allow`；`workspace_write` 沙箱边界仍会拒绝工作区外的读写，
 `off` / `danger_full_access` 下才实际生效）；用户规则不能放宽 `floor` 层（`floor` 先匹配，且取更严的一档）。
+设置面板「安全」页可新增/删除/清空用户规则、按当前模式预览某路径的裁决结果，并展开查看 `floor` + 用户层 + `preset` 的全部生效规则。
 
 **为什么说审批不是隔离边界**：红线表基于命令文本匹配，可以被编码、脚本、别名或自写程序绕过；
 审批依赖用户看懂参数后做判断，也可能被误导点击允许；`unsafe` 模式更是主动放弃了询问。
@@ -158,7 +164,8 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 文件工具修改前的留底（`meta.json` 带 yy 签名） | `%USERPROFILE%\.yy\file-history\` | 目录 0700，备份 0600 |
 | 每轮开始前的目录快照（工作区文件副本 + `meta.json`，带 yy 签名） | `%USERPROFILE%\.yy\snapshots\<id>\turn-NNNN\` | 目录 0700，文件 0600；保留最近 20 轮 |
 | `run_script` 的 `store`/`load` 数据（每个会话一个文件夹，JSON 文件） | `%USERPROFILE%\.yy\script-store\<会话>\` | 目录 0700，文件 0600；单个值 ≤256 KiB，总量 ≤4 MiB |
-| 用户路径规则（可选，人工编辑） | `%USERPROFILE%\.yy\sandbox_rules.json` | 只读，用户自建；文件工具与 shell 都不能写（`floor-yy-rules` 拒绝） |
+| 用户路径规则（可选，可在设置面板「安全」页或审批弹窗「始终允许」编辑；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\sandbox_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略；文件工具与 shell 都不能写（`floor-yy-rules` 拒绝） |
+| 跨会话始终允许键（「始终允许」写入；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\standing_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略 |
 | 签名密钥、审计密钥/锚点/锁、会话锁文件 | `%LOCALAPPDATA%\yy\`（`seal.key`、`audit.key`、`audit.anchor`、`audit.lock`、`locks/`） | 目录 0700，密钥 0600；DPAPI 封装，在 `~/.yy` 之外 |
 | `/export` 导出的 Markdown | `%USERPROFILE%\.yy\exports\<sid>.md` | 目录 0700，文件 0600 |
 | 运行日志（启动、轮次、错误、崩溃堆栈，不含对话内容） | `%USERPROFILE%\.yy\logs\yy.log` | 目录 0700，文件 0600 |

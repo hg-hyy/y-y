@@ -124,11 +124,19 @@ type app struct {
 	askMode         *ui.Signal[string]
 	askRemember     *ui.Signal[bool]
 	askRememberable *ui.Signal[bool]
-	// askWhy is the reason an Ask carries (a sandbox rule, say).
-	askWhy   *ui.Signal[string]
-	askTool  string
-	askArgs  string
-	askReply chan approval.Answer
+	// askWhy is the reason an Ask carries (a sandbox rule, say); askKey is
+	// the call-level key the remember box and the always-allow button store,
+	// and askAlwaysable whether that button applies.
+	askWhy        *ui.Signal[string]
+	askKey        *ui.Signal[string]
+	askAlwaysable *ui.Signal[bool]
+	askRulePath   string
+	askRuleOp     string
+	askTool       string
+	askArgs       string
+	askReply      chan approval.Answer
+	// rules is the form and refresh state of the sandbox rules section.
+	rules ruleForm
 	// The question dialog of ask_user: the question, its options, the answer
 	// field, and the channel its answer goes back on.
 	userAskOpen     *ui.Signal[bool]
@@ -365,6 +373,9 @@ func newApp(cfg config) *app {
 		askRemember:     ui.NewSignal(false),
 		askRememberable: ui.NewSignal(true),
 		askWhy:          ui.NewSignal(""),
+		askKey:          ui.NewSignal(""),
+		askAlwaysable:   ui.NewSignal(false),
+		rules:           newRuleForm(),
 		userAskOpen:     ui.NewSignal(false),
 		userAskQuestion: ui.NewSignal(""),
 		userAskOptions:  ui.NewSignalFunc[[]string](nil, nil),
@@ -506,6 +517,9 @@ func (a *app) viewBody(c *ui.Context) {
 			a.askTool = ""
 			a.askArgs = ""
 			a.askWhy.Set("")
+			a.askKey.Set("")
+			a.askAlwaysable.Set(false)
+			a.askRulePath, a.askRuleOp = "", ""
 			r <- approval.AnswerCancel
 		}
 	})

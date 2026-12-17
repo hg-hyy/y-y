@@ -167,3 +167,11 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - `internal/app` 拆出 `approvaldialog.go`、`toolnames.go`、`empty.go`、`scripttool.go`；`go.mod` goja 直接依赖。
 - 测试：`sandbox/rules_test.go`、`approval/caps_test.go`、`remember_test.go`、`tools/script_test.go`、`app/p0_caps_flow_test.go`、`app/script_flow_test.go`；工具名单/schema 预算 6300/7500（实测 6226/7464）/phase6/phase7（`/tools off` 后 21）/plan/approval_flow/sftp_flow/prompt 同步。
 - `budget.txt`：`internal/app 17392/16726`、`internal/approval 1199/1433`、`internal/sandbox 1031/668`、`internal/snapshot 886/477`、`internal/tools 3110/2473`。文档 security/README/CHANGELOG/handover §23 已同步；全量 23 包测试通过；`yy.exe` 已重建。
+
+## 规则表 UI、持久化签名与「始终允许」（2026-12-17，P0 收尾）
+- `internal/sandbox/userrules.go`：`UserRule`/`UserRulesPath`/`parseUserRuleFile`/`UserRules() (rules, signed, err)`/`loadUserRules`/`SaveUserRules`/`ConfirmUserRules`/`AddUserRule`（拒绝未签名）/`RemoveUserRule`/`ClearUserRules`/`EffectiveRules(root)`；文件 0600 + `seal.SignFile`，未签名或改动整份忽略。`ruletables.go` 只留 floor/preset。
+- `internal/approval/standing.go`：`standing_rules.json`（`{"keys":[...]}`，0600 + 签名）`StandingPath`/`StandingKeys`/`StandingAllows`/`SaveStanding`/`AddStanding`/`RemoveStanding`/`ClearStanding`；`allow.go` 拆出 `ToolAllowedRule`/`Rememberable`（`approval.go` 505 行）。
+- `caps.go`：`RememberKey` 的 `bash` 一律完整规范化命令行；新增 `PathRule(name,argsJSON,root)`（仅文件工具，相对路径按工作区）与 `CanAlwaysAllow`。
+- `internal/app/approvaldialog.go`：弹窗显示 `Remembers: <key>`、`Always allow` 按钮与说明；`askAnswerAlways` 文件工具 `sandbox.AddUserRule`（审计 `approval/rule/always` detail `path rule <op> <path>`），其余 `approval.AddStanding`（detail `standing <key>`），`approvalRecord.Standing=true`，失败仍放行一次并 toast。
+- `internal/app/rulessettings.go`：设置「安全」页 `Sandbox rules`（增删清确认、路径裁决预览 `DecideForMode`、生效规则总表）与 `Standing allows`（列表/Forget/Clear）；`view.go` 加 `askKey`/`askAlwaysable`/`askRulePath`/`askRuleOp`/`rules`。
+- 测试：`sandbox/userrules_test.go`、`sandbox/rules_test.go`、`approval/standing_test.go`、`approval/caps_test.go`、`app/rules_flow_test.go`、`app/p0_caps_flow_test.go`。`budget.txt` app 17790/16958、approval 1408/1585、sandbox 1228/829。

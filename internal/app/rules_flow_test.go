@@ -1,0 +1,218 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/microsoft/agent-framework-go/agent/harness/toolapproval"
+	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/approval"
+	"yy/internal/audit"
+	"yy/internal/sandbox"
+)
+
+// standingCallContext is one function call for the approval rule.
+func standingCallContext(name, args string) *toolapproval.ToolAutoApprovalRuleContext {
+	return &toolapproval.ToolAutoApprovalRuleContext{
+		FunctionCall: &message.FunctionCallContent{CallID: "c1", Name: name, Arguments: args},
+	}
+}
+
+// recentAudit is the newest audit entries.
+func recentAudit() []audit.Entry { return audit.Recent(100) }
+
+var _ = context.Background
+
+// TestAlwaysAllowAddsPathRule checks the always-allow button on a file call:
+// it allows the write, adds a signed user rule for that path, and the rule
+// then decides the same call in later sessions without the dialog.
+func TestAlwaysAllowAddsPathRule(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	args, _ := json.Marshal(map[string]string{"path": "a.txt", "content": "hi"})
+	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(args)}},
+		modelTurn{text: "all done"},
+	)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "network" })
+	sendPrompt(t, tt, "write a.txt")
+	waitDialog(t, tt, a)
+	if !tt.HasText("Always allow") {
+		t.Fatalf("the dialog has no always-allow button: %q", tt.Texts())
+	}
+	if !tt.HasText("path rule") {
+		t.Fatalf("the dialog does not say a path rule is added: %q", tt.Texts())
+	}
+	if err := tt.Click("Always allow"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 2)
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err != nil {
+		t.Fatalf("the always-allowed write did not create a.txt: %v", err)
+	}
+	if joined := strings.Join(fm.lastToolResults(), "\n"); strings.Contains(joined, approval.ReasonDenied) {
+		t.Fatalf("the call was denied: %q", joined)
+	}
+	rules, signed, err := sandbox.UserRules()
+	if err != nil || !signed {
+		t.Fatalf("user rules = %+v signed=%v err=%v", rules, signed, err)
+	}
+	found := false
+	for _, r := range rules {
+		if r.Op == "write" && r.Verdict == "allow" && strings.HasSuffix(strings.ToLower(r.Path), "a.txt") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no write allow rule for a.txt in %+v", rules)
+	}
+	ws := sandbox.WorkspaceInfo{Root: dir, Mode: sandbox.WorkspaceWrite}
+	if d := approval.DecideCall(approval.Network, "write_file", string(args), ws); d.Verdict != approval.Allow {
+		t.Fatalf("DecideCall after always allow = %v (%s), want allow", d.Verdict, d.Reason)
+	}
+	if !hasAudit("rule", "always", "path rule") {
+		t.Fatalf("no audit record of the always allow: %+v", recentAudit())
+	}
+}
+
+// TestAlwaysAllowAddsStandingKey checks the always-allow button on a bash
+// call saves the call-level key to standing_rules.json, and a fresh approval
+// rule then allows that exact command line without the session map.
+func TestAlwaysAllowAddsStandingKey(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	args, _ := json.Marshal(map[string]string{"command": "echo hi"})
+	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: string(args)}},
+		modelTurn{text: "all done"},
+	)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "always" })
+	sendPrompt(t, tt, "run echo")
+	waitDialog(t, tt, a)
+	if !tt.HasText("Always allow") || !tt.HasText("later sessions") {
+		t.Fatalf("the dialog does not describe the standing allow: %q", tt.Texts())
+	}
+	if err := tt.Click("Always allow"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 2)
+	if joined := strings.Join(fm.lastToolResults(), "\n"); !strings.Contains(joined, "hi") {
+		t.Fatalf("the always-allowed command did not run: %q", joined)
+	}
+	keys, signed, err := approval.StandingKeys()
+	if err != nil || !signed {
+		t.Fatalf("standing keys=%v signed=%v err=%v", keys, signed, err)
+	}
+	if len(keys) != 1 || keys[0] != "bash echo hi" {
+		t.Fatalf("standing keys = %v, want [bash echo hi]", keys)
+	}
+	rule := approval.ToolAllowedRule(func(name, args string) bool { return false })
+	if ok, _ := rule(context.Background(), standingCallContext("bash", string(args))); !ok {
+		t.Fatal("a fresh session was not allowed by the standing key")
+	}
+	if !hasAudit("rule", "always", "standing bash echo hi") {
+		t.Fatalf("no audit record of the standing allow: %+v", recentAudit())
+	}
+}
+
+// TestSecurityPageRulesSection checks the sandbox rules section of the
+// security page: adding, checking, listing and deleting rules, the effective
+// rules list, and the standing allows list.
+func TestSecurityPageRulesSection(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	trusted := true
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, tt := projectAppWith(t, dir, baseURL, &trusted)
+	a.openSettingsOn(settingsSecurityTab)
+	tt.Frame()
+	if !tt.HasText("Sandbox rules") || !tt.HasText("Standing allows") {
+		t.Fatalf("the security page has no rules section: %q", tt.Texts())
+	}
+	if !tt.HasText("No rules of your own yet.") {
+		t.Fatalf("the empty rules state is missing: %q", tt.Texts())
+	}
+	a.rules.path.Set(filepath.ToSlash(filepath.Join(dir, "data")) + "/**")
+	a.rules.op.Set("write")
+	a.rules.verdict.Set("allow")
+	tt.Frame()
+	if err := tt.Click("Add rule"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	rules, signed, err := sandbox.UserRules()
+	if err != nil || !signed || len(rules) != 1 {
+		t.Fatalf("after Add rule: rules=%+v signed=%v err=%v", rules, signed, err)
+	}
+	if !tt.HasText("write allow") || !tt.HasText("data/**") {
+		t.Fatalf("the added rule is not listed: %q", tt.Texts())
+	}
+	// Check path runs the rule table for the mode on show.
+	a.rules.path.Set(filepath.Join(dir, "data", "a.txt"))
+	tt.Frame()
+	if err := tt.Click("Check path"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := a.rules.check.Peek(); !strings.Contains(got, "allow") || !strings.Contains(got, rules[0].ID) {
+		t.Fatalf("Check path = %q, want allow by %s", got, rules[0].ID)
+	}
+	// Show all effective rules lists the floor layer too.
+	if err := tt.Click("Show all effective rules"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("[floor]") || !tt.HasText("floor-ssh-key") {
+		t.Fatalf("the effective rules list is missing: %q", tt.Texts())
+	}
+	// A standing key is listed and can be removed.
+	if err := approval.AddStanding("bash echo hi"); err != nil {
+		t.Fatal(err)
+	}
+	a.rulesChanged()
+	tt.Frame()
+	if !tt.HasText("bash echo hi") {
+		t.Fatalf("the standing allow is not listed: %q", tt.Texts())
+	}
+	// Delete the user rule from the page.
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	rules, _, _ = sandbox.UserRules()
+	if len(rules) != 0 {
+		t.Fatalf("Delete left rules: %+v", rules)
+	}
+	if !tt.HasText("No rules of your own yet.") {
+		t.Fatalf("the empty rules state did not come back: %q", tt.Texts())
+	}
+	// An unsigned rules file is shown as ignored and can be confirmed.
+	path, err := sandbox.UserRulesPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`{"rules":[{"id":"user-ext","path":"~/notes/**","op":"read","verdict":"allow"}]}`)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.rulesChanged()
+	tt.Frame()
+	if !tt.HasText("changed outside yy") || !tt.HasText("Confirm rules") {
+		t.Fatalf("an unsigned rules file is not flagged: %q", tt.Texts())
+	}
+	if err := tt.Click("Confirm rules"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, signed, _ := sandbox.UserRules(); !signed {
+		t.Fatal("Confirm rules did not sign the file")
+	}
+	if !tt.HasText("user-ext") {
+		t.Fatalf("the confirmed rule is not listed: %q", tt.Texts())
+	}
+}
