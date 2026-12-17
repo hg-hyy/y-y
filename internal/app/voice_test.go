@@ -147,7 +147,7 @@ func TestVoiceCustomSTTConfig(t *testing.T) {
 	cfg := defaultConfig()
 	cfg.BaseURL = "http://127.0.0.1:1/v1"
 	cfg.APIKey = "k"
-	cfg.STT = sttConfig{BaseURL: srv.URL + "/stt", Model: "gpt-4o-mini-transcribe"}
+	cfg.STT = sttConfig{BaseURL: srv.URL + "/stt", Model: "gpt-4o-mini-transcribe", ConfirmedURL: srv.URL + "/stt"}
 	a := newTestApp(t, cfg)
 	tt := ui.NewTester(a.view, 900, 600)
 	defer tt.Close()
@@ -160,6 +160,7 @@ func TestVoiceCustomSTTConfig(t *testing.T) {
 	}
 	// A failed endpoint is reported as an error, not a panic.
 	cfg.STT.BaseURL = "http://127.0.0.1:1/off"
+	cfg.STT.ConfirmedURL = cfg.STT.BaseURL
 	a.cfg = cfg
 	if _, err := a.transcribeVoice(make([]byte, 6400)); err == nil {
 		t.Fatal("an unreachable endpoint returned no error")

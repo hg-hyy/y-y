@@ -38,6 +38,7 @@ const (
 	TypeRedline  = "redline"
 	TypeFile     = "file"
 	TypeHook     = "hook"
+	TypeVoice    = "voice"
 )
 
 // maxDetail bounds one detail string.

@@ -2,8 +2,11 @@
 // default microphone, encode 16 kHz mono WAV and ask an OpenAI-compatible
 // speech-to-text endpoint for the text, which is put into the composer (not
 // sent). The endpoint defaults to the model endpoint and "whisper-1", and can
-// be changed in the settings (stt.baseURL / stt.model). Without a configured
-// microphone or endpoint the failure is reported as a toast.
+// be changed in the settings (stt.baseURL / stt.model); a custom endpoint
+// must use https (localhost may use http), uses only its own key from
+// auth.json (never the model key), must be confirmed before recordings are
+// sent to it, and every send is written to the audit trail. Without a
+// configured microphone or endpoint the failure is reported as a toast.
 package app
 
 import (
@@ -15,13 +18,20 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/textproto"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo/plugins/audiocapture"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"yy/internal/applog"
+	"yy/internal/audit"
 )
 
 const (
@@ -150,38 +160,176 @@ func (a *app) stopVoiceRecording() {
 			})
 			return
 		}
-		text, err := a.transcribeVoice(pcm)
-		if err != nil {
-			a.post(func() { a.toast(tr("Voice input failed: ", "语音输入失败：") + err.Error()) })
+		// A custom endpoint that was never confirmed (or whose address
+		// changed) gets the dialog first; no audio leaves the machine until
+		// the person confirms it.
+		if base, need := voicePendingConfirm(a.cfg); need {
+			a.post(func() { a.askVoiceEndpoint(base, pcm) })
 			return
 		}
-		text = strings.TrimSpace(text)
-		if text == "" {
-			a.post(func() { a.toast(tr("No speech was recognised.", "没有识别到语音内容。")) })
-			return
-		}
-		a.post(func() {
-			old := strings.TrimSpace(a.draft.Peek())
-			if old == "" {
-				a.draft.Set(text)
-			} else {
-				a.draft.Set(old + " " + text)
-			}
-			a.toast(tr("Voice input added to the message", "语音已填入输入框"))
-		})
+		a.finishVoice(pcm)
 	}()
+}
+
+// finishVoice transcribes a finished recording and puts the text into the
+// composer. It runs on a background goroutine.
+func (a *app) finishVoice(pcm []byte) {
+	text, err := a.transcribeVoice(pcm)
+	if err != nil {
+		a.post(func() { a.toast(tr("Voice input failed: ", "语音输入失败：") + err.Error()) })
+		return
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		a.post(func() { a.toast(tr("No speech was recognised.", "没有识别到语音内容。")) })
+		return
+	}
+	a.post(func() {
+		old := strings.TrimSpace(a.draft.Peek())
+		if old == "" {
+			a.draft.Set(text)
+		} else {
+			a.draft.Set(old + " " + text)
+		}
+		a.toast(tr("Voice input added to the message", "语音已填入输入框"))
+	})
+}
+
+// askVoiceEndpoint shows the confirmation dialog for a custom endpoint with
+// the recording that waits for it. It runs on the main thread.
+func (a *app) askVoiceEndpoint(base string, pcm []byte) {
+	a.voiceAsk.url.Set(base)
+	a.voiceAsk.pcm = pcm
+	a.voiceAsk.open.Set(true)
+}
+
+// voiceAsk is the pending confirmation of a custom speech-to-text endpoint
+// and the recording that waits for it.
+type voiceAsk struct {
+	open *ui.Signal[bool]
+	url  *ui.Signal[string]
+	pcm  []byte
+}
+
+// confirmVoiceEndpoint remembers the confirmed endpoint, saves the settings,
+// audits the decision and sends the waiting recording. It runs on the main
+// thread.
+func (a *app) confirmVoiceEndpoint() {
+	base := strings.TrimSpace(a.voiceAsk.url.Get())
+	pcm := a.voiceAsk.pcm
+	a.voiceAsk.pcm = nil
+	a.voiceAsk.open.Set(false)
+	if base == "" || len(pcm) == 0 {
+		return
+	}
+	a.cfg.STT.ConfirmedURL = base
+	a.auditCurrent(audit.TypeVoice, "stt", "confirmed", base)
+	if err := a.cfg.save(); err != nil {
+		applog.Printf("settings not saved: %v", err)
+	}
+	go a.finishVoice(pcm)
+}
+
+// voiceEndpointDialog asks before recordings are sent to a custom
+// speech-to-text endpoint, the first time or after its address changes.
+func (a *app) voiceEndpointDialog() {
+	ui.Dialog(a.voiceAsk.open, func(panel ui.Element) {
+		panel.Style(s.Width(430), s.Padding(20), s.Gap(12), s.Background(bgCard), s.Radius(16),
+			s.BorderWidth(1), s.BorderColor(fgBorder))
+		ui.Text(tr("Send voice recordings to this endpoint?", "将语音录音发送到此端点？")).
+			Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
+		ui.Text(func() string { return a.voiceAsk.url.Get() }).
+			Style(s.FontSize(12.5), s.Font("monospace"), s.TextColor(fgAccent))
+		ui.Text(tr("Voice recordings are sent to this address to be transcribed. Only confirm an endpoint you trust; the choice is saved in the settings.",
+			"语音录音会发送到该地址进行转写。请只确认你信任的端点；该选择会保存到设置中。")).
+			Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(4))
+		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
+			ui.Button(tr("Cancel", "取消")).OnClick(func() {
+				a.voiceAsk.pcm = nil
+				a.voiceAsk.open.Set(false)
+			})
+			ui.PrimaryButton(tr("Confirm and send", "确认并发送")).OnClick(func() { a.confirmVoiceEndpoint() })
+		})
+	})
+}
+
+// voicePendingConfirm reports whether a custom speech-to-text endpoint still
+// needs the person's confirmation before recordings are sent to it.
+func voicePendingConfirm(cfg config) (string, bool) {
+	if strings.TrimSpace(cfg.STT.BaseURL) == "" {
+		return "", false
+	}
+	base, _, err := voiceTarget(cfg)
+	if err != nil {
+		// An invalid or non-https address is refused by transcribeVoice.
+		return "", false
+	}
+	if strings.TrimSpace(cfg.STT.ConfirmedURL) == base {
+		return "", false
+	}
+	return base, true
+}
+
+// voiceTarget resolves the speech-to-text endpoint and the key sent with
+// it. A custom endpoint uses only its own key from auth.json, never the
+// model key; the default endpoint falls back to the model key. The address
+// must be https, except for a loopback address.
+func voiceTarget(cfg config) (base, key string, err error) {
+	if strings.TrimSpace(cfg.STT.BaseURL) != "" {
+		base = strings.TrimSpace(cfg.STT.BaseURL)
+		key = strings.TrimSpace(cfg.STT.APIKey)
+	} else {
+		base = strings.TrimSpace(cfg.BaseURL)
+		key = strings.TrimSpace(cfg.STT.APIKey)
+		if key == "" {
+			key = strings.TrimSpace(cfg.APIKey)
+		}
+	}
+	if base == "" {
+		return "", "", errors.New("no speech-to-text endpoint is configured")
+	}
+	base, err = checkVoiceURL(base)
+	if err != nil {
+		return "", "", err
+	}
+	return base, key, nil
+}
+
+// checkVoiceURL enforces https for the speech-to-text endpoint; plain http
+// is only allowed for a loopback address (a local model server).
+func checkVoiceURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", fmt.Errorf("the speech-to-text endpoint %q is not a valid URL", raw)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+	case "http":
+		if !isLoopbackHost(u.Hostname()) {
+			return "", errors.New("the speech-to-text endpoint must use https (plain http is only allowed for localhost)")
+		}
+	default:
+		return "", fmt.Errorf("the speech-to-text endpoint must use https, not %s", u.Scheme)
+	}
+	return strings.TrimRight(raw, "/"), nil
+}
+
+// isLoopbackHost reports whether host is localhost or a loopback IP.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // transcribeVoice encodes pcm as 16 kHz mono WAV and asks the speech-to-text
 // endpoint for its text.
 func (a *app) transcribeVoice(pcm []byte) (string, error) {
 	cfg := a.cfg
-	base := strings.TrimSpace(cfg.STT.BaseURL)
-	if base == "" {
-		base = strings.TrimSpace(cfg.BaseURL)
-	}
-	if base == "" {
-		return "", errors.New("no speech-to-text endpoint is configured")
+	base, key, err := voiceTarget(cfg)
+	if err != nil {
+		return "", err
 	}
 	model := strings.TrimSpace(cfg.STT.Model)
 	if model == "" {
@@ -205,17 +353,18 @@ func (a *app) transcribeVoice(pcm []byte) (string, error) {
 	if err := mw.Close(); err != nil {
 		return "", err
 	}
-	url := strings.TrimRight(base, "/") + "/audio/transcriptions"
+	endpoint := base + "/audio/transcriptions"
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, &body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	if strings.TrimSpace(cfg.APIKey) != "" {
-		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(cfg.APIKey))
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
 	}
+	a.auditEvent(context.Background(), audit.TypeVoice, "stt", "send", "audio sent to "+base)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return "", err

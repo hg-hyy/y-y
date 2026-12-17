@@ -258,6 +258,7 @@ func (a *app) settingsModel() {
 		a.textField(tr("Model", "模型"), a.fModel, "gpt-4.1-mini", false)
 		a.textField(tr("Speech-to-text base URL (optional)", "语音转写接口地址（可选）"), a.fSTTBase, "https://api.openai.com/v1", false)
 		a.textField(tr("Speech-to-text model (optional)", "语音转写模型（可选）"), a.fSTTModel, "whisper-1", false)
+		a.textField(tr("Speech-to-text API key (optional)", "语音转写 API 密钥（可选）"), a.fSTTKey, "sk-…", true)
 		a.settingsMCP()
 		a.settingsSkills()
 	})
@@ -672,6 +673,7 @@ func (a *app) openSettings() {
 	a.fModel.Set(a.cfg.Model)
 	a.fSTTBase.Set(a.cfg.STT.BaseURL)
 	a.fSTTModel.Set(a.cfg.STT.Model)
+	a.fSTTKey.Set(a.cfg.STT.APIKey)
 	a.fProvider.Set(a.cfg.provider())
 	a.fApproval.Set(a.baseMode.String())
 	a.fSandbox.Set(a.cfg.sandboxMode().String())
@@ -706,6 +708,7 @@ func (a *app) saveSettings() {
 	a.cfg.Model = strings.TrimSpace(a.fModel.Peek())
 	a.cfg.STT.BaseURL = strings.TrimSpace(a.fSTTBase.Peek())
 	a.cfg.STT.Model = strings.TrimSpace(a.fSTTModel.Peek())
+	a.cfg.STT.APIKey = strings.TrimSpace(a.fSTTKey.Peek())
 	if a.cfg.BaseURL == "" {
 		a.cfg.BaseURL = "https://api.openai.com/v1"
 	}
@@ -733,7 +736,7 @@ func (a *app) saveSettings() {
 	a.model.reset(a.cfg)
 	a.modelName.Set(a.cfg.Model)
 	a.open.Set(false)
-	if err := saveAuthKey(a.cfg.APIKey); err != nil {
+	if err := saveAuthKeys(a.cfg.APIKey, a.cfg.STT.APIKey); err != nil {
 		applog.Printf("auth.json not saved: %v", err)
 		if a.c != nil {
 			a.c.Toast(tr("Could not save the API key: ", "无法保存 API 密钥：") + err.Error())

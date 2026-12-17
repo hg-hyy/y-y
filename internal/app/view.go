@@ -87,6 +87,8 @@ type app struct {
 	voiceBackend audiocapture.Backend
 	fSTTBase     *ui.Signal[string]
 	fSTTModel    *ui.Signal[string]
+	fSTTKey      *ui.Signal[string]
+	voiceAsk     *voiceAsk
 	// planMode is the session-only read-only plan mode: only read tools are
 	// mounted and the prompt asks for a plan, no edits or commands.
 	planMode *ui.Signal[bool]
@@ -330,6 +332,8 @@ func newApp(cfg config) *app {
 		planMode:        ui.NewSignal(false),
 		fSTTBase:        ui.NewSignal(cfg.STT.BaseURL),
 		fSTTModel:       ui.NewSignal(cfg.STT.Model),
+		fSTTKey:         ui.NewSignal(cfg.STT.APIKey),
+		voiceAsk:        &voiceAsk{open: ui.NewSignal(false), url: ui.NewSignal("")},
 		sshOpen:         ui.NewSignal(false),
 		sshHost:         ui.NewSignal(""),
 		sshIdentity:     ui.NewSignal(""),
@@ -546,6 +550,7 @@ func (a *app) viewBody(c *ui.Context) {
 		a.trustDialog()
 		a.docCloseDialog()
 		a.sshDialog()
+		a.voiceEndpointDialog()
 		a.userAskDialog()
 	})
 }

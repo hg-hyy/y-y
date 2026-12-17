@@ -92,6 +92,12 @@ type sttConfig struct {
 	BaseURL string `json:"baseURL,omitempty"`
 	// Model is the transcription model; empty uses "whisper-1".
 	Model string `json:"model,omitempty"`
+	// APIKey is the separate speech-to-text key. It lives sealed in
+	// auth.json, never in config.json, and is empty unless set in settings.
+	APIKey string `json:"-"`
+	// ConfirmedURL is the custom STT endpoint the person confirmed; audio
+	// is only sent to a changed custom endpoint after a new confirmation.
+	ConfirmedURL string `json:"confirmedURL,omitempty"`
 }
 
 // mcpConfig is how MCP servers are offered to the model: by name in the
@@ -335,11 +341,14 @@ func configPath() (string, error) {
 // first.
 func loadConfig() config {
 	cfg := defaultConfig()
-	// The key lives in auth.json. A key left in config.json by an older
+	// The keys live in auth.json. A key left in config.json by an older
 	// version is moved there on first read.
-	authKey := loadAuthKey()
+	authKey, sttKey := loadAuthSecrets()
 	if authKey != "" {
 		cfg.APIKey = authKey
+	}
+	if sttKey != "" {
+		cfg.STT.APIKey = sttKey
 	}
 	// Hooks come from their own file even when config.json does not exist.
 	cfg.Hooks = hooks.Load()
@@ -420,6 +429,8 @@ func loadConfig() config {
 	cfg.Compaction = stored.Compaction
 	cfg.Shortcuts = stored.Shortcuts
 	cfg.STT = stored.STT
+	// The speech-to-text key is never in config.json; it comes from auth.json.
+	cfg.STT.APIKey = sttKey
 	cfg.Extensions = stored.Extensions
 	// Hooks still in config.json from an older version are moved over once,
 	// then config.json is rewritten without them.

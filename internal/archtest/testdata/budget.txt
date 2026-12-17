@@ -21,13 +21,16 @@ cmd/yy 12 0
 # page (hooksettings.go, layout.go), and configsign_test.go.
 # internal/app prod 14933 -> 14941, test 13868 -> 13870: N9 SSH connect timeout in
 # sshterminal.go and the /worktree test waiting for the real reply turn.
-internal/app 14941 13870
+# internal/app prod 14941 -> 15171, test 13870 -> 14150: N10 separate STT key in
+# auth.json, https check, endpoint confirmation dialog (voice.go, voice_endpoint_test.go).
+internal/app 15171 14150
 internal/applog 105 95
 internal/approval 729 1053
 internal/archtest 4 356
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
-internal/audit 528 321
+# internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
+internal/audit 529 321
 internal/compact 174 160
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
