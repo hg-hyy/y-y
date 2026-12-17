@@ -353,3 +353,11 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **mygo 能力确认**：框架自带图片组件 `ui.Image`（支持 `*ui.Bitmap`/`*ui.SVG`/函数/Signal，`Fit` 有 `Contain`/`Cover`/`FillBox`/`ScaleDown`/`NaturalSize`，`ObjectPosition`、`Grayscale`）、`ui.DecodeBitmap`/`ui.DecodeBitmapScaled`、`*ui.Bitmap.Size()`/`ui.NewBitmap`；`TextArea.OnPaste` 与 `Clipboard.Data(transfer.PNG)` 可直接支持粘贴图片。无需改框架。
 - **预算**：`budget.txt` `internal/app prod 15779 → 16401, test 15217 → 15538`（同次注释）；`allowlist.txt` `chat.go 680 → 576`（`view.go` 1241 ≤ 1252、`agent.go` 1213 ≤ 1221 不变）。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./... -count=1` 通过、`YY_GOLDEN=1` 视觉基线通过；重建 `yy.exe`。
+
+## 18. 2026-12-17 所有图片可在右侧栏直接预览（产物图片、消息截图、输入框截图）
+
+- **输入框与消息里的截图（`internal/app/images.go`、`view.go`、`docimage.go`、`doceditor.go`）**：新增 `previewAttachment(at)`——打开右侧面板并切到 Editor 标签，`loadImageTab("", at.name, at.bmp, at.w, at.h)` 以内存位图打开预览（不落盘、不显示保存/编辑）。`docTab` 增加 `title` 字段（粘贴图片的文件名，`name()`/`docName()` 优先用它，不再显示 `Untitled.md`）；`loadImageTab(path, title, bmp, w, h)` 支持按 `title` 复用已打开的粘贴图片标签（同一张图不重复开标签），复用空文本标签的条件加上 `cur.img == nil && cur.title == ""`；`loadDoc` 的复用条件同样加上 `img/title` 判断，`syncDocToActive` 跳过图片标签，避免切标签时把编辑器旧 buffer 写进图片标签。输入框上方 `attachmentBar` 的缩略图+文件名改为按钮（Label 为文件名、Tooltip `Preview <name>`），用户消息气泡里的 120×90 缩略图改为按钮（Label/Tooltip `Preview <name>`），点击都调用 `previewAttachment`。
+- **agent 产物图片（`internal/app/artifacts.go`）**：`artifact` 增加 `img *ui.Bitmap`；`buildArtifact` 对图片扩展名（`isImagePath`：png/jpg/jpeg/gif）直接读盘并用 `decodeImageFile` 解码（大小取文件字节数），不再把二进制当文本做 `previewOf`；产物卡片在 `art.img != nil` 时显示 `ui.Image(art.img).Fit(Cover)` 160 高缩略图（替代文字预览），点击卡片走 `openArtifact` → `openFile` → `showFile` → 图片标签预览。转录恢复的产物同样走 `buildArtifact`，图片缩略图可恢复。
+- **测试**：新增 `internal/app/preview_test.go`——`TestAttachmentPreviewsInRightPanel`（输入框缩略图点击 → 面板 Editor + 尺寸 `10 × 8` + 标签名不是 Untitled.md；发送后气泡缩略图 `Preview pasted-1.png` 切回同一标签且不重复开标签）、`TestImageArtifactShowsAndPreviewsInPanel`（`buildArtifact` 解码图片、无文本预览；产物卡片点击 → 面板显示 `40 × 24` 预览、`docPath` 为图片路径）。
+- **预算**：`budget.txt` `internal/app prod 16401 → 16475, test 15538 → 15663`（同次注释）；`view.go` 1247 ≤ allowlist 1252 不变。
+- **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./... -count=1` 通过、`YY_GOLDEN=1` 视觉基线通过；重建 `yy.exe`。

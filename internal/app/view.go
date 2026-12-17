@@ -746,7 +746,13 @@ func (a *app) myMessage(t *turn) {
 				s.Background(bgBubble), s.MaxWidth(520)).Children(func() {
 				ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
 					for _, at := range t.atts {
-						ui.Image(at.bmp).Fit(ui.Cover).Style(s.Width(120), s.Height(90), s.Radius(10))
+						ui.ButtonBase().Label(tr("Preview ", "预览 ")+at.name).
+							Tooltip(tr("Preview ", "预览 ")+at.name).
+							OnClick(func() { a.previewAttachment(at) }).
+							Style(s.Radius(10), s.Cursor(s.CursorPointer)).
+							Children(func() {
+								ui.Image(at.bmp).Fit(ui.Cover).Style(s.Width(120), s.Height(90), s.Radius(10))
+							})
 					}
 				})
 				ui.Show(func() bool { return strings.TrimSpace(t.text.Get()) != "" }, func() {

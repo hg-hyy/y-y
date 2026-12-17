@@ -16,11 +16,12 @@ import (
 // artifact is a file the agent made or changed in a turn.
 type artifact struct {
 	id      int
-	path    string // absolute path on disk
-	name    string // the file's name
-	action  string // "Created", "Updated" or "Edited"
-	size    int64  // bytes
-	preview string // the first lines of the file, for the card
+	path    string     // absolute path on disk
+	name    string     // the file's name
+	action  string     // "Created", "Updated" or "Edited"
+	size    int64      // bytes
+	preview string     // the first lines of the file, for the card
+	img     *ui.Bitmap // the decoded picture of an image file
 }
 
 // artifactCall remembers a write_file or edit_file call until its result
@@ -79,6 +80,20 @@ func buildArtifact(tool, path, content, result, root string) *artifact {
 		path = filepath.Join(root, path)
 	}
 	path = filepath.Clean(path)
+	// An image is previewed as a picture, not as the first lines of its
+	// bytes: the card shows the image itself and a press opens it in the
+	// panel's image tab.
+	if isImagePath(path) {
+		art := &artifact{path: path, name: filepath.Base(path), action: action}
+		if data, err := os.ReadFile(path); err == nil {
+			art.size = int64(len(data))
+			art.img, _ = decodeImageFile(data)
+		}
+		if art.size == 0 {
+			art.size = int64(len(content))
+		}
+		return art
+	}
 	// An edit carries only the changed text: the card previews the file as
 	// it stands now.
 	if tool == "edit_file" && content == "" {
@@ -196,11 +211,16 @@ func (a *app) artifactCard(art *artifact) {
 					ui.Spacer()
 					ui.Text(humanSize(art.size)).Style(s.FontSize(10.5), s.TextColor(fgFaint))
 				})
-				ui.Show(func() bool { return art.preview != "" }, func() {
-					ui.Text(art.preview).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(8),
-						s.Background(bgField), s.Font("monospace"), s.FontSize(11),
-						s.TextColor(fgMuted), s.MaxLines(4))
-				}, nil)
+				ui.Show(func() bool { return art.img != nil }, func() {
+					ui.Image(art.img).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(160), s.Radius(8),
+						s.Background(bgField))
+				}, func() {
+					ui.Show(func() bool { return art.preview != "" }, func() {
+						ui.Text(art.preview).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(8),
+							s.Background(bgField), s.Font("monospace"), s.FontSize(11),
+							s.TextColor(fgMuted), s.MaxLines(4))
+					}, nil)
+				})
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
 					ui.Text(shortPath(art.path)).Style(s.FontSize(10.5), s.TextColor(fgFaint),
 						s.MaxLines(1), s.Grow(1), s.MinWidth(0))

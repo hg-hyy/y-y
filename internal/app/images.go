@@ -81,16 +81,33 @@ func (a *app) takeAtts() []*attachment {
 	return out
 }
 
+// previewAttachment shows a pasted image in a preview tab of the right panel,
+// whether it is still in the composer or already in a message.
+func (a *app) previewAttachment(at *attachment) {
+	if at == nil || at.bmp == nil {
+		return
+	}
+	a.panel.Set(true)
+	a.panelTab.Set(tabDoc)
+	a.loadImageTab("", at.name, at.bmp, at.w, at.h)
+}
+
 // attachmentBar lists the images waiting in the composer, each with a
-// thumbnail and a button that drops it.
+// thumbnail that opens its preview and a button that drops it.
 func (a *app) attachmentBar() {
 	ui.Show(func() bool { return len(a.atts.Get()) > 0 }, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Padding(0, 2, 4, 2)).Children(func() {
 			ui.For(a.atts, func(at *attachment) int { return at.id }, func(at *attachment) {
 				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Padding(3, 5, 3, 3), s.Radius(10),
 					s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder)).Children(func() {
-					ui.Image(at.bmp).Fit(ui.Cover).Style(s.Width(36), s.Height(36), s.Radius(7))
-					ui.Text(at.name).Style(s.FontSize(11.5), s.TextColor(fgText), s.MaxLines(1))
+					ui.ButtonBase().Label(at.name).Tooltip(tr("Preview ", "预览 ")+at.name).
+						OnClick(func() { a.previewAttachment(at) }).
+						Style(s.Align(s.Center), s.Gap(6), s.Radius(7), s.Cursor(s.CursorPointer),
+							s.Hover(s.Background(bgFieldHover))).
+						Children(func() {
+							ui.Image(at.bmp).Fit(ui.Cover).Style(s.Width(36), s.Height(36), s.Radius(7))
+							ui.Text(at.name).Style(s.FontSize(11.5), s.TextColor(fgText), s.MaxLines(1))
+						})
 					ui.ButtonBase().Label(tr("Remove image", "移除图片")).Tooltip(tr("Remove", "移除")).
 						OnClick(func() { a.removeAttachment(at.id) }).
 						Style(s.Width(18), s.Height(18), s.Radius(5), s.Cursor(s.CursorPointer),

@@ -166,7 +166,7 @@ func (a *app) showFile(path string, data []byte) {
 	name := filepath.Base(path)
 	if bmp, ok := decodeImageFile(data); ok {
 		w, h := bmp.Size()
-		a.loadImageTab(path, bmp, w, h)
+		a.loadImageTab(path, "", bmp, w, h)
 		return
 	}
 	if len(data) > 1<<20 {

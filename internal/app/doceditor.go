@@ -22,14 +22,22 @@ type docTab struct {
 	saved string
 	text  string
 	// img is the bitmap of an image tab, nil for a text document, with the
-	// image's own size in pixels.
+	// image's own size in pixels. title names a pasted image that has no
+	// file on disk.
 	img        *ui.Bitmap
 	imgW, imgH int
+	title      string
 }
 
 func (t *docTab) dirty() bool { return t != nil && t.text != t.saved }
 func (t *docTab) name() string {
-	if t == nil || t.path == "" {
+	if t == nil {
+		return tr("Untitled.md", "未命名.md")
+	}
+	if t.title != "" {
+		return t.title
+	}
+	if t.path == "" {
 		return tr("Untitled.md", "未命名.md")
 	}
 	return filepath.Base(t.path)
@@ -174,7 +182,7 @@ func (a *app) docEditor() {
 // so switching tabs or closing one never loses what was typed.
 func (a *app) syncDocToActive() {
 	t := a.activeDoc()
-	if t == nil {
+	if t == nil || t.img != nil {
 		return
 	}
 	text := a.docEd.Buffer.String()
@@ -206,7 +214,7 @@ func (a *app) loadDoc(path, text string) {
 	// Keep the current untitled text if the person typed something into it.
 	a.syncDocToActive()
 	var reuse *docTab
-	if cur := a.activeDoc(); cur != nil && cur.path == "" && cur.text == "" {
+	if cur := a.activeDoc(); cur != nil && cur.path == "" && cur.text == "" && cur.img == nil && cur.title == "" {
 		reuse = cur
 	}
 	if reuse != nil {
@@ -334,6 +342,9 @@ func (a *app) docPreview() {
 
 // docName is the document's file name, or what one would save as.
 func (a *app) docName() string {
+	if t := a.activeDoc(); t != nil && t.title != "" {
+		return t.title
+	}
 	path := a.docPath.Peek()
 	if path == "" {
 		return tr("Untitled.md", "未命名.md")

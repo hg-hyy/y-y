@@ -1,6 +1,9 @@
 package app
 
 import (
+	"path/filepath"
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -16,9 +19,19 @@ func decodeImageFile(data []byte) (*ui.Bitmap, bool) {
 	return bmp, true
 }
 
+// isImagePath reports whether a path names an image file the preview decodes.
+func isImagePath(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".gif":
+		return true
+	}
+	return false
+}
+
 // loadImageTab opens an image in a tab of the editor panel, or switches to
-// the tab already showing it, keeping the text document on show current.
-func (a *app) loadImageTab(path string, bmp *ui.Bitmap, w, h int) {
+// the tab already showing it, keeping the text document on show current. A
+// file image has its path; a pasted image has no path and is named by title.
+func (a *app) loadImageTab(path, title string, bmp *ui.Bitmap, w, h int) {
 	if path != "" {
 		for _, t := range a.docTabs.Peek() {
 			if t.path != "" && sameDocPath(t.path, path) {
@@ -26,14 +39,21 @@ func (a *app) loadImageTab(path string, bmp *ui.Bitmap, w, h int) {
 				return
 			}
 		}
+	} else if title != "" {
+		for _, t := range a.docTabs.Peek() {
+			if t.img != nil && t.path == "" && t.title == title {
+				a.activateDoc(t.id)
+				return
+			}
+		}
 	}
 	a.syncDocToActive()
 	var reuse *docTab
-	if cur := a.activeDoc(); cur != nil && cur.path == "" && cur.text == "" && cur.img == nil {
+	if cur := a.activeDoc(); cur != nil && cur.path == "" && cur.text == "" && cur.img == nil && cur.title == "" {
 		reuse = cur
 	}
 	if reuse != nil {
-		reuse.path = path
+		reuse.path, reuse.title = path, title
 		reuse.saved, reuse.text = "", ""
 		reuse.img, reuse.imgW, reuse.imgH = bmp, w, h
 		a.docSel.Set(reuse.id)
@@ -42,7 +62,7 @@ func (a *app) loadImageTab(path string, bmp *ui.Bitmap, w, h int) {
 		return
 	}
 	a.docSeq++
-	t := &docTab{id: a.docSeq, path: path, img: bmp, imgW: w, imgH: h}
+	t := &docTab{id: a.docSeq, path: path, title: title, img: bmp, imgW: w, imgH: h}
 	a.docTabs.Update(func(ts []*docTab) []*docTab { return append(ts, t) })
 	a.docSel.Set(t.id)
 	a.applyDocTab(t)
