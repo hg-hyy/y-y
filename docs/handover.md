@@ -246,7 +246,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 | W1 | 单工具 `ssh_file`（`read`/`write`/`list`）+ `dialSSH` 抽取 + 审批归类 `externalTool`/不可记住 + 测试与文档（工具 18→19，schema 预算重新锁定 7717） | 无 | 已完成（2026-12-17；`f13d034`、`5319a8d`、文档同步提交） |
 | W2 | `internal/archtest` Phase 0：文件 ≤500/硬 700 带 allowlist、包预算、依赖方向，接入现有 `go test ./...`；不拆包 | 无（可与 W1 并行） | 已完成（2026-12-17；`internal/archtest` + `testdata/allowlist.txt`、`budget.txt`，独立提交） |
 | W3 | `ui/golden` 4 张基线（聊天主界面/设置页 × 亮/暗），`YY_GOLDEN=1` 门控 + 可选 CI job | W1 后可做 | 已完成（2026-12-17；`7f9e9ad`：`golden_test.go` + 4 张 PNG + `budget.txt` 上调 `internal/app` 测试行数 + CI `golden` job） |
-| W4 | 真机 GUI 六场景 + `ssh_file` 第 7 场景；`v0.1.0` 标签验证 `release.yml`，`v0.1.1` 验证自更新/回滚 | W1 完成 | 待人工/外部 |
+| W4 | 真机 GUI 六场景 + `ssh_file` 第 7 场景；`v0.1.0` 标签验证 `release.yml`，`v0.1.1` 验证自更新/回滚 | W1 完成 | 真机走查已做（2026-12-17，结果与 2 项修复见 §12）；`v0.1.0`/`v0.1.1` 发布验证待人工/外部 |
 | W5 | 观察后置：只读子 Agent、`mcpskills` 来源、`internal/app` 拆包 Phase 1–3、`port-design` 口径声明 | 触发条件见 roadmap §7.6 | 默认不做 |
 
 **W1 明确边界**：`ssh_file` 每次新建连接（15s 握手 / 60s 整调用），known_hosts 校验、仅密钥/agent；`read` 8000 字符（32 KiB 读取后按 UTF-8 截断，`offset` 字节偏移）；`write` ≤1 MiB；`list` ≤200 条；不提供 `rm`/`rename`/`mkdir`/`chmod`；远端路径不受本地沙箱/快照/`/undo`/`/diff` 约束、不走红线（非命令工具）；`auto`/`network`/`always` 每次询问、`unsafe` 放行、`Rememberable` 为 false。
@@ -287,3 +287,24 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **终态 `archtest` 预算**：`internal/app 15552/14821`、`internal/snapshot 876/477`、`internal/tools 2685/2209`、`internal/audit 529/321`、`internal/hooks 316/243`、`internal/mcp 1659/1195`、`internal/sandbox 393/408`、`internal/session 774/676`、`internal/skills 722/488`、`internal/transcript 988/875`；新增包 `internal/dpapi 67/43`、`internal/filelock 161/74`、`internal/procjob 208/107`、`internal/seal 189/90`；`allowlist.txt` 仍 10 个文件（`commands.go` 526、`agent.go` 1221 等）。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./... -count=1` 全绿（22 包，`internal/app` 163–206s）；`-race`（`CGO_ENABLED=1 CC=clang`）`./internal/...` 22 包全绿（`internal/app` 224s）；`docs/yy-审计报告.md` 保持未跟踪不提交。
 - **收尾提交**：`3cea476` 修复 `TestDeleteRunningCurrentChatCancelsRun` 在高负载下的时序抖动（两轮假模型都改为 gate，`internal/app` 测试预算 14818→14821 并注释）；`b6f3ba3` 文档同步（本文件、README、security、CHANGELOG、roadmap、port-design 口径声明、`.ai-memory/*`）。
+
+## 12. 2026-12-17 真机走查结果（W4）与发现修复
+
+按 7 个场景（6 个 GUI + `ssh_file`）对 `yy.exe`（12:26 构建，含 `8146f6f`）做了真机走查，材料来自 `~/.yy/logs/yy.log`、`audit.jsonl`、`approvals.json`、`sessions/*/{transcript.json,journal.jsonl}`、`snapshots/*` 与 `D:\yy-walkthrough`。配置：`baseURL=https://maas-api.unisound.com/v1`、`model=u2-flash`、`approval=network`、`sandbox=workspace_write`、`projects=[yy-walkthrough（trusted）]`、`mcp_servers.demo`（`yy mcp serve --workspace D:\yy-walkthrough`，`mount_tools=false`）、`skills.provider=false`。走查时段 12:39–13:01 共 14 个成功 turn（12:21–12:32 的失败为 OpenAI 超时与旧 403，与本轮无关）。
+
+| # | 场景 | 结果 | 证据与备注 |
+|---|---|---|---|
+| 1 | `network` 下危险命令弹审批；`/unsafe on` 自动放行 | 部分通过 | 12:46:41 `approval bash denied bash cmd /c rd /s /q scratch; echo "exit=$?" · Ask network`（非红线危险命令确实弹审批并拒绝）；12:50:15/16 `read_file`/`edit_file` 记 `· Unsafe` 自动放行、无弹窗。被拒后模型按 `must not be retried` 未重试，`scratch\a.txt` 仍在，`/unsafe` 下的实际删除未观察到；标题/`/doctor` 不在日志中。复测：新聊天先 `/unsafe on` 再发命令 |
+| 2 | 红线拒绝（`bcdedit`） | 行为通过，审计缺失（已修） | 会话 3 turn 3 工具结果含“这条命令会造成不可逆的系统级破坏…替代方案”，未执行、无审批弹窗；但 `audit.jsonl`/`approvals.json` 无任何红线记录（根因见下） |
+| 3 | `edit_file` + `/undo` | 通过 | 12:50:17 `file edit_file edit hello.txt`（`· Unsafe`）；12:51:06 `journal.jsonl` 记 `{"type":"undo","turn":4,"text":"hello.txt"}`；`hello.txt` 恢复原始三行（30 字节）；快照 `turn-0004` 存在。编辑发生在 unsafe 模式，`network` 自动放行路径由 `TestDefaultApprovalIsNetwork` 等覆盖 |
+| 4 | MCP 调用（`demo`） | 通过 | 12:54:05 `mcp__demo__yy_read_file allowed`（`Ask network`、无 remember）、`mcp_serve start workspace D:\yy-walkthrough, bash false`、`yy_read_file invoked path: hello.txt`；12:54:40 再次调用 `denied`，模型收到 `the user denied this tool call`；`approvals.json` 无 remembered。模型称返回旧内容是因为此前已 `/undo`，非缺陷。**遗留清理**：`config.json` 仍有 `mcp_servers.demo`，需 `yy.exe mcp remove demo` 并重启 |
+| 5 | 项目 `SKILL.md` 技能索引 + 取消信任 | 部分通过；撤销信任入口缺失（已修） | 12:57:45 `read_file D:\yy-walkthrough\.yy\skills\hello-skill\SKILL.md allowed`，回复以 `HELLO-SKILL` 开头；`/skills` 为本地输出、首条消息索引注入不在请求日志中。安全页 `Trusted folders` 原为只读列表，故“移除该目录信任”找不到入口；修复后每项带 `Revoke trust`/`Trust` 按钮 |
+| 6 | 重启续聊 | 通过 | 12:59:57 turn 2（记 4242）→ 13:00:01 退出 → 13:00:10 启动 → 13:00:31 turn 3 答“4242”；该会话历史含 `/hello-skill`，重启后回复仍以 `HELLO-SKILL` 开头（技能指令延续） |
+| 7 | `ssh_file` | 通过 | 13:01:05 `ssh_file list root@192.168.18.136 /tmp allowed`（41 条）；13:01:18 `read /etc/hostname` 返回 `up136`（6 字节）；13:01:32 `write /tmp/yy-walkthrough.txt` “wrote 23 bytes”；13:01:43 `read /etc/passwd denied`；四次均 `Ask network`、无记住复选框。可选项（覆盖写、符号链接拒绝、远端清理）日志未体现，未验证 |
+
+- **发现与修复（`ef51afd`，`fix: audit red-line refusals and let the security page revoke trust`）**：
+  1. **红线拒绝不写审计**：需审批的工具先走 `approval.Bridge.Respond`，`Mode.Decide` 返回 `Deny` 时直接 `CreateResponse(false, d.Reason)`，不会到达 `approval.Guard`，所以 `GuardConfig.OnRefusal` 永不触发、`audit.TypeRedline` 从未写入。`Bridge` 新增 `OnRefusal(ctx, call, *policy.Prohibition)` 并在 `Deny` 分支回调；`Bridge` 从 `approval.go` 拆到 `internal/approval/bridge.go`（`approval.go` 634→546 行）；`internal/app/agent.go` 抽出 `redlineRefused` 同时传给 `GuardConfig.OnRefusal` 与 `Bridge.OnRefusal`，写 `redline/<tool>/refused/<规则代码>`。测试：`TestRedLineRefusalIsAudited`、`TestBridgeSSEEndToEnd` 新增 `wantRefusal` 断言。
+  2. **安全页无法取消信任**：`settingsTrust`（`internal/app/hooksettings.go`）改为 `ui.Dynamic` 列表，每项一行加 `Revoke trust`/`Trust` 按钮，经 `setProjectTrust`→`recordTrust` 写 `p.trusted`/`p.trustAsked`、`saveProjects()`、`persistMeta(a.cur)`、`a.projects.Notify()` 并写审计 `approval/trust/trusted|revoked`；`trustAnswer` 改走 `recordTrust`。生效时间为下一轮（`skillsFor`/`commandsFor`/`contextBlock`/`agents.go` 每次读 `p.trusted`）。测试：`TestSecurityPageRevokesAndRestoresTrust`。
+- **预算**：`allowlist.txt` `internal/approval/approval.go 634 → 546`；`budget.txt` `internal/app 15552/14821 → 15599/14936`、`internal/approval 729/1053 → 746/1068`（均已注释）。
+- **文档同步**：`docs/security.md`（§1 红线写审计、§3 安全页 `Revoke trust`/`Trust`）、`README.md`（特性、设置项表、安全页面板段）、本文件 §9.2 W4 行与本节。
+- **遗留项**：重建 `yy.exe` 后复测“取消信任”（安全页 `Revoke trust` → `/skills` 不再列 `hello-skill`、新聊天首条消息无技能索引 → 可再 `Trust` 恢复）；清理 `mcp_servers.demo`；场景 1 的 `/unsafe` 实删与场景 7 可选项待补测；`v0.1.0`/`v0.1.1` 发布验证仍待人工/外部。
