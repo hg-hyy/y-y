@@ -319,3 +319,9 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **`/` 菜单换行与补全**：`slashMenu`（`internal/app/slash.go`）名称 `NoWrap(true)+MaxLines(1)+Shrink(0)`、说明 `NoWrap(true)+MaxLines(1)+Shrink(1)+Grow(1)`，不再折行；新增键盘补全 `composerKey`（`view.go` 的 `OnTextKey` 指向它）：`↑`/`↓` 移动高亮（`slashSel`），`Tab` 补全当前项，`Enter` 在草稿是前缀时补全、已是完整命令名时照常发送，点击仍可填入。测试 `TestSlashCompletion`。
 - **预算**：`budget.txt` `internal/app 15599/14936 → 15691/15038`（同次注释）；`allowlist.txt` 不变（`view.go` 1250→1248）。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、全量 `go test ./... -count=1` 通过、`YY_GOLDEN=1` 视觉基线通过；重建 `yy.exe`。
+
+## 14. 2026-12-17 设置弹窗尺寸上限与 SSH 终端配置记忆
+
+- **设置弹窗尺寸**：`ui.Dialog` 的 `dialogStyle()` 基线带 `MaxWidth(560)`，仅设 `Width(880)` 会被钳到 560。`settingsDialog`（`internal/app/settings.go`）补 `s.MaxWidth(880), s.MaxHeight(620)` 解除上限；新增 `TestSettingsDialogSize` 断言 `Save` 按钮位于 880×620 面板右下；golden 重写（含上一提交 hover 时间隐藏后的 chat 基线）。`budget.txt` `internal/app 15715 15101`。
+- **SSH 终端配置记忆**：`config.json` 新增 `ssh: {host, identity}`（`internal/app/config.go` 的 `sshTerminalConfig`）；`connectSSH`（`internal/app/sshterminal.go`）在主机非空时调用 `rememberSSH` 保存，失败/成功都保留输入；`openSSHTerminalDialog` 用上次的 host/identity 预填，不再每次清空。测试 `TestSSHTerminalRemembersHost`。`budget.txt` `internal/app 15747 15129`。
+- **说明**：右侧 SSH 终端是用户自己的交互式 PTY，不是模型工具，Agent 不能读写该标签；Agent 操作远端走 `ssh`（单条命令）与 `ssh_file`（SFTP），都经审批与红线/网络规则。

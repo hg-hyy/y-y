@@ -398,7 +398,7 @@ Windows 上 `npx` 是 `.cmd` 包装脚本，`yy mcp add` 直接用 `exec.Command
 | Web page | 地址栏 + 后退/前进/刷新，页面由系统 WebView2 渲染；没输地址时是起始页；键入网址回车打开，键入几个词则用 DuckDuckGo 搜索；产物里的网页按 `file://` 直接在这里打开。Agent 的 `browser_*` 工具也操作这个页面（`browser_open` 会切到本标签并更新地址栏） |
 | Files | 文件浏览器：从主目录开始，`↑` 上一级、右侧按钮换文件夹；文本文件点开送进编辑器 |
 | Editor | 基于 mygo `ui/editor` 的代码编辑器（语法高亮、行号、查找替换）/ 预览两态，支持多文件标签：重复打开同一文件切换其标签，切换标签保留各自的未保存文本与脏标记，关闭有未保存修改的标签、切换聊天、新建聊天或退出应用时都会弹确认（Cancel / Discard and close / Discard and continue）；写盘期间继续编辑不会被旧文本覆盖；标题栏右上角一个图标按钮在编辑/预览间切换（编辑时显示眼睛 `Preview`，预览时显示铅笔 `Edit`），旁边是 `Open a file` 与 `Save`；未保存时文件名与标签旁有小圆点 |
-| Terminal | 基于 mygo 终端插件的本机 shell（ConPTY）+ SSH 标签，可开多个标签：`New terminal` 新建本机终端、地球按钮 `New SSH terminal` 填 host（`user@host` / `host:port` / `~/.ssh/config` 别名）与可选私钥文件后打开远端 PTY shell（同样用密钥/ssh-agent 与 `known_hosts` 校验，支持窗口缩放）、点标签切换、`×` 关闭；标签名跟随标题，退出后提示退出状态并保留输出。新本机终端的工作目录跟随当前会话（项目聊天用项目路径，无项目聊天用 `%USERPROFILE%\.yy\workspace`）；切换或删除聊天、退出 yy 时结束相关 shell。切到别的标签或收起面板只是隐藏，shell 继续运行。字体自动使用已安装的 Nerd Font（`YY_TERMINAL_FONT` 可覆盖） |
+| Terminal | 基于 mygo 终端插件的本机 shell（ConPTY）+ SSH 标签，可开多个标签：`New terminal` 新建本机终端、地球按钮 `New SSH terminal` 填 host（`user@host` / `host:port` / `~/.ssh/config` 别名）与可选私钥文件后打开远端 PTY shell（同样用密钥/ssh-agent 与 `known_hosts` 校验，支持窗口缩放）、点标签切换、`×` 关闭；标签名跟随标题，退出后提示退出状态并保留输出。新本机终端的工作目录跟随当前会话（项目聊天用项目路径，无项目聊天用 `%USERPROFILE%\.yy\workspace`）；切换或删除聊天、退出 yy 时结束相关 shell。切到别的标签或收起面板只是隐藏，shell 继续运行。字体自动使用已安装的 Nerd Font（`YY_TERMINAL_FONT` 可覆盖）；SSH 对话框记住上次的 host 与私钥路径（`config.json` 的 `ssh` 字段），下次打开自动填入 |
 
 - 开合按钮在最小化键左边（面板开着时在面板标题栏里），快捷键 `Ctrl/Cmd+J`；拖中间分隔线调宽
   （默认 400，最小 320，最大 720），双击回到 400。终端是用户手动操作的界面，**不经过 Agent 审批，也不在文件沙箱内**（见 `docs/security.md`）。

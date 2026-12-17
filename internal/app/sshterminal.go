@@ -13,6 +13,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"yy/internal/applog"
 	"yy/internal/tools"
 )
 
@@ -50,6 +51,9 @@ func (a *app) connectSSH() {
 		a.termNote.Set(tr("Enter a host first: user@host or an SSH config alias.", "请先填写主机：user@host 或 ~/.ssh/config 别名。"))
 		return
 	}
+	// Keep what was typed before connecting, so the next dialog starts with
+	// it and a failed attempt can be corrected without retyping.
+	a.rememberSSH(host, identity)
 	a.sshOpen.Set(false)
 	a.termNote.Set(tr("Connecting to ", "正在连接 ") + host + "…")
 	go func() {
@@ -114,9 +118,25 @@ func (a *app) startSSHTab(conn *tools.SSHTerminal, target string) {
 	a.panelTab.Set(tabTerm)
 }
 
-// openSSHTerminalDialog shows the SSH host dialog from the terminal panel.
+// rememberSSH keeps the host and identity in config.json, so the next SSH
+// terminal dialog opens with them filled in.
+func (a *app) rememberSSH(host, identity string) {
+	if a.cfg.SSH.Host == host && a.cfg.SSH.Identity == identity {
+		return
+	}
+	a.cfg.SSH = sshTerminalConfig{Host: host, Identity: identity}
+	if err := a.cfg.save(); err != nil {
+		applog.Printf("SSH settings not saved: %v", err)
+		if a.c != nil {
+			a.c.Toast(tr("Could not save the SSH settings: ", "无法保存 SSH 设置：") + err.Error())
+		}
+	}
+}
+
+// openSSHTerminalDialog shows the SSH host dialog from the terminal panel,
+// with the last host and identity filled in.
 func (a *app) openSSHTerminalDialog() {
-	a.sshHost.Set("")
-	a.sshIdentity.Set("")
+	a.sshHost.Set(a.cfg.SSH.Host)
+	a.sshIdentity.Set(a.cfg.SSH.Identity)
 	a.sshOpen.Set(true)
 }

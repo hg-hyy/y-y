@@ -84,6 +84,17 @@ type config struct {
 	// TrashSessions keeps a deleted chat in the sessions trash folder; unset
 	// means on, so only false removes a chat outright.
 	TrashSessions *bool `json:"trashSessions,omitempty"`
+	// SSH is the last SSH terminal the person opened, so the dialog starts
+	// with the host and identity filled in.
+	SSH sshTerminalConfig `json:"ssh,omitempty"`
+}
+
+// sshTerminalConfig is the SSH terminal dialog's remembered fields: the
+// target (user@host, host:port or an ~/.ssh/config alias) and the optional
+// identity file.
+type sshTerminalConfig struct {
+	Host     string `json:"host,omitempty"`
+	Identity string `json:"identity,omitempty"`
 }
 
 // sttConfig is the speech-to-text endpoint of voice input.
@@ -432,6 +443,7 @@ func loadConfig() config {
 	// The speech-to-text key is never in config.json; it comes from auth.json.
 	cfg.STT.APIKey = sttKey
 	cfg.Extensions = stored.Extensions
+	cfg.SSH = stored.SSH
 	// Hooks still in config.json from an older version are moved over once,
 	// then config.json is rewritten without them.
 	if stored.Hooks != nil && !stored.Hooks.Empty() {
