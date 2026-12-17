@@ -4,7 +4,7 @@
 # When a file drops to 500 lines or fewer, delete its line from this file.
 internal/app/agent.go 1221
 internal/app/browsertools.go 561
-internal/app/chat.go 680
+internal/app/chat.go 576
 internal/app/commands.go 526
 internal/app/settings.go 845
 internal/app/sidebar.go 737

@@ -209,7 +209,7 @@ func (a *app) runHeadless(ctx context.Context, o headlessOpts, prompt string, st
 	}
 	began := time.Now()
 	applog.Printf("headless run (model %s, prompt %d chars)", a.cfg.Model, len(prompt))
-	if err := a.runCore(ctx, store, c.id, text, began, sink, ask); err != nil {
+	if err := a.runCore(ctx, store, c.id, text, nil, began, sink, ask); err != nil {
 		return emit.fail(err.Error())
 	}
 	emit.result(full.String(), store.MetaCopy(), time.Since(began))

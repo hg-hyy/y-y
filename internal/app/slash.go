@@ -141,10 +141,13 @@ func (a *app) completeSlash() bool {
 }
 
 // composerKey handles the keys pressed in the composer: sending, completing
-// the / menu with Tab or Enter, and moving in it with Up and Down.
+// the / or @ menu with Tab or Enter, and moving in them with Up and Down.
 func (a *app) composerKey(k ui.TextKey) bool {
 	if a.isSendKey(k.Key, k.Mods) {
 		if a.completeSlash() {
+			return true
+		}
+		if a.completeAt() {
 			return true
 		}
 		a.send()
@@ -159,10 +162,20 @@ func (a *app) composerKey(k ui.TextKey) bool {
 			a.fillSlash(items[a.slashIndex(len(items))])
 			return true
 		}
+		if items := a.atMatches(); len(items) > 0 {
+			a.fillAt(items[a.atIndex(len(items))].Path)
+			return true
+		}
 	case ui.KeyUp:
-		return a.moveSlashSel(-1)
+		if a.moveSlashSel(-1) {
+			return true
+		}
+		return a.moveAtSel(-1)
 	case ui.KeyDown:
-		return a.moveSlashSel(1)
+		if a.moveSlashSel(1) {
+			return true
+		}
+		return a.moveAtSel(1)
 	}
 	return false
 }

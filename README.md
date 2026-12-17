@@ -69,6 +69,8 @@
 - **Skills 与自定义命令**：用户级与项目级 `SKILL.md`、`.yy/commands/*.md`（`$ARGUMENTS`），
   `/skills` 列表、`/NAME` 调用；可选的 skills provider 提供 `load_skill` 等原生工具。
 - **`/` 候选菜单**：输入框里输入 `/` 列出技能、自定义命令与内置命令，继续输入按前缀过滤；`↑`/`↓` 选择，`Tab` 补全，`Enter` 补全选中的前缀（草稿已是完整命令名时 `Enter` 直接执行），也可点击填入；名称与说明各占一行不换行。
+- **`@` 引用文件**：输入框里输入 `@` 列出当前工作区的文件（跳过隐藏目录与 `node_modules`/`vendor`/`__pycache__`），继续输入按文件名或路径过滤；`↑`/`↓` 选择，`Tab`/`Enter` 补全，也可点击填入；发送时把 `@相对路径` 展开成带语言标注的代码块（最多 10 个文件、每个最多 48 KB，二进制/目录/越出工作区的路径不展开）。
+- **粘贴图片**：在输入框里粘贴剪贴板中的图片（PNG）成为附件（缩略图 + 文件名，可点 `×` 移除），随消息以 `image_url` 发给模型；只有图片没有文字也能发送；超过 12 MB 或无法解码会 Toast 提示。
   `yy skill list / add <目录|git地址> [--name <名>] [--force] / remove <名>` 把 skill 安装到 `%USERPROFILE%\.yy\skills\<名>\`
   （`add` 支持本地文件夹与 git 仓库：根目录、一级子目录或 `skills/` 下找到的 `SKILL.md` 都会安装，复制时跳过 `.git`）。
   也可以直接把 SKILL.md 内容粘贴给 agent，由 `skill_install` 工具安装（需审批）。
@@ -396,8 +398,8 @@ Windows 上 `npx` 是 `.cmd` 包装脚本，`yy mcp add` 直接用 `exec.Command
 | 标签 | 内容 |
 |---|---|
 | Web page | 地址栏 + 后退/前进/刷新，页面由系统 WebView2 渲染；没输地址时是起始页；键入网址回车打开，键入几个词则用 DuckDuckGo 搜索；产物里的网页按 `file://` 直接在这里打开。Agent 的 `browser_*` 工具也操作这个页面（`browser_open` 会切到本标签并更新地址栏） |
-| Files | 文件浏览器：从主目录开始，`↑` 上一级、右侧按钮换文件夹；文本文件点开送进编辑器 |
-| Editor | 基于 mygo `ui/editor` 的代码编辑器（语法高亮、行号、查找替换）/ 预览两态，支持多文件标签：重复打开同一文件切换其标签，切换标签保留各自的未保存文本与脏标记，关闭有未保存修改的标签、切换聊天、新建聊天或退出应用时都会弹确认（Cancel / Discard and close / Discard and continue）；写盘期间继续编辑不会被旧文本覆盖；标题栏右上角一个图标按钮在编辑/预览间切换（编辑时显示眼睛 `Preview`，预览时显示铅笔 `Edit`），旁边是 `Open a file` 与 `Save`；未保存时文件名与标签旁有小圆点 |
+| Files | 文件浏览器：从主目录开始，`↑` 上一级、右侧按钮换文件夹；文本文件点开送进编辑器，图片（png/jpg/jpeg/gif）点开在编辑器面板预览 |
+| Editor | 图片文件在面板内按比例适配预览并显示尺寸（`W × H`，不显示编辑/保存按钮）；文本文件用基于 mygo `ui/editor` 的代码编辑器（语法高亮、行号、查找替换）/ 预览两态，支持多文件标签：重复打开同一文件切换其标签，切换标签保留各自的未保存文本与脏标记，关闭有未保存修改的标签、切换聊天、新建聊天或退出应用时都会弹确认（Cancel / Discard and close / Discard and continue）；写盘期间继续编辑不会被旧文本覆盖；标题栏右上角一个图标按钮在编辑/预览间切换（编辑时显示眼睛 `Preview`，预览时显示铅笔 `Edit`），旁边是 `Open a file` 与 `Save`；未保存时文件名与标签旁有小圆点 |
 | Terminal | 基于 mygo 终端插件的本机 shell（ConPTY）+ SSH 标签，可开多个标签：`New terminal` 新建本机终端、地球按钮 `New SSH terminal` 填 host（`user@host` / `host:port` / `~/.ssh/config` 别名）与可选私钥文件后打开远端 PTY shell（同样用密钥/ssh-agent 与 `known_hosts` 校验，支持窗口缩放）、点标签切换、`×` 关闭；标签名跟随标题，退出后提示退出状态并保留输出。新本机终端的工作目录跟随当前会话（项目聊天用项目路径，无项目聊天用 `%USERPROFILE%\.yy\workspace`）；切换或删除聊天、退出 yy 时结束相关 shell。切到别的标签或收起面板只是隐藏，shell 继续运行。字体自动使用已安装的 Nerd Font（`YY_TERMINAL_FONT` 可覆盖）；SSH 对话框记住上次的 host 与私钥路径（`config.json` 的 `ssh` 字段），下次打开自动填入 |
 
 - 开合按钮在最小化键左边（面板开着时在面板标题栏里），快捷键 `Ctrl/Cmd+J`；拖中间分隔线调宽

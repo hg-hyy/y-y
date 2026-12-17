@@ -787,7 +787,7 @@ type runSink struct {
 // ask runs the agent for the turn, streaming its text and its tool calls back
 // to the window, and answers any tool-approval request through the dialog.
 // It runs in a goroutine.
-func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
+func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachment) error {
 	if t.store == nil {
 		return fmt.Errorf("this chat has no transcript folder to keep its memory in")
 	}
@@ -847,7 +847,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string) error {
 			a.post(func() { a.endStep(t, callID) })
 		},
 	}
-	return a.runCore(ctx, t.store, t.conv, prompt, t.began, sink, a.askApproval)
+	return a.runCore(ctx, t.store, t.conv, prompt, atts, t.began, sink, a.askApproval)
 }
 
 // stoppedTurnNote is the harness line a stopped turn leaves at the end of the
@@ -858,7 +858,7 @@ const stoppedTurnNote = "[harness] the user stopped this turn before it finished
 // the history, runs the hooks, compacts when enabled, streams through sink,
 // answers approval requests with ask, and ends the turn. The window and the
 // headless entry both go through it.
-func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, prompt string, began time.Time, sink runSink, ask func(context.Context, approval.Call) approval.Answer) error {
+func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, prompt string, atts []*attachment, began time.Time, sink runSink, ask func(context.Context, approval.Call) approval.Answer) error {
 	if store == nil {
 		return fmt.Errorf("this chat has no transcript folder to keep its memory in")
 	}
@@ -917,7 +917,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 			}
 		}
 	}
-	err = bridge.Run(ctx, ag, opts, []*message.Message{message.NewText(prompt)}, onUpdate)
+	err = bridge.Run(ctx, ag, opts, []*message.Message{userMessage(prompt, atts)}, onUpdate)
 	if err != nil && ctx.Err() == nil && a.cfg.Compaction.enabled() && isContextOverflow(err) {
 		// The model refused the request as too long: summarize older history
 		// now (even below the threshold, which may produce an extra model
@@ -931,7 +931,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 			if sink.resetText != nil {
 				sink.resetText()
 			}
-			err = bridge.Run(ctx, ag, opts, []*message.Message{message.NewText(prompt)}, onUpdate)
+			err = bridge.Run(ctx, ag, opts, []*message.Message{userMessage(prompt, atts)}, onUpdate)
 		}
 	}
 	if err != nil && store.PendingEdit() && ctx.Err() == nil {

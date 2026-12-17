@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -201,6 +199,11 @@ type app struct {
 	docCloseFor  *docTab
 	docCloseThen func()
 	docEd        *editor.State
+	// docImg is the image the editor panel previews, nil for a text document.
+	docImg *ui.Signal[*ui.Bitmap]
+	// The composer's pasted images and the @ file menu's state.
+	atts  *ui.Signal[[]*attachment]
+	atRef *atRefState
 
 	// The Diff tab: the file changes kept for the chat on show, newest
 	// first, the one selected (a history entry's id), the layout it shows
@@ -384,6 +387,9 @@ func newApp(cfg config) *app {
 		docCloseOpen:    ui.NewSignal(false),
 		docCloseName:    ui.NewSignal(""),
 		docEd:           &editor.State{Buffer: editor.NewBuffer(""), SoftWrap: true, Label: "Editor"},
+		docImg:          ui.NewSignal[*ui.Bitmap](nil),
+		atts:            ui.NewSignalFunc[[]*attachment](nil, nil),
+		atRef:           &atRefState{sel: ui.NewSignal(0)},
 		diffChanges:     ui.NewSignalFunc[[]diffChange](nil, nil),
 		diffSel:         ui.NewSignal(""),
 		diffLayout:      ui.NewSignal(diffUnifiedLayout),
@@ -734,9 +740,23 @@ func (a *app) myMessage(t *turn) {
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(3)).
 		OnHover(func(in bool) { hover.Set(in) }).Children(func() {
 		// A bubble with a square bottom right corner, as chat apps draw the
-		// reader's own messages.
-		ui.Text(t.text).Selectable().Style(s.Padding(9, 14), s.Radius(18, 18, 0, 18),
-			s.Background(bgBubble), s.FontSize(14.5), s.TextColor(fgText), s.MaxWidth(520))
+		// reader's own messages. Pasted images sit inside it above the text.
+		if len(t.atts) > 0 {
+			ui.Column().Style(s.Padding(9, 14), s.Radius(18, 18, 0, 18), s.Gap(6),
+				s.Background(bgBubble), s.MaxWidth(520)).Children(func() {
+				ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+					for _, at := range t.atts {
+						ui.Image(at.bmp).Fit(ui.Cover).Style(s.Width(120), s.Height(90), s.Radius(10))
+					}
+				})
+				ui.Show(func() bool { return strings.TrimSpace(t.text.Get()) != "" }, func() {
+					ui.Text(t.text).Selectable().Style(s.FontSize(14.5), s.TextColor(fgText))
+				}, nil)
+			})
+		} else {
+			ui.Text(t.text).Selectable().Style(s.Padding(9, 14), s.Radius(18, 18, 0, 18),
+				s.Background(bgBubble), s.FontSize(14.5), s.TextColor(fgText), s.MaxWidth(520))
+		}
 		ui.Row().Style(s.Align(s.Center), s.Gap(2), s.PaddingRight(2)).Children(func() {
 			ui.Text(t.began.Format("15:04")).Style(s.FontSize(10.5), s.TextColor(fgFaint),
 				s.Invisible(func() bool { return !hover.Get() }))
@@ -916,16 +936,19 @@ func (a *app) composer() {
 			// Messages typed while the run is in flight wait here until the
 			// agent picks them up with its next model call.
 			ui.Show(func() bool { return len(a.queued.Get()) > 0 }, func() { a.queuedView() }, nil)
-			// The / menu sits just above the field while the draft is a
-			// command being typed.
+			// The / and @ menus sit just above the field while the draft
+			// is a command or a file mention being typed.
 			ui.DynamicOn(a.slashQuery, a.slashMenu)
+			ui.DynamicOn(a.atQuery, a.atMenu)
 			ui.Column().Style(s.Padding(8, 11), s.Radius(20), s.Background(bgField),
 				s.BorderWidth(1), s.BorderColor(fgBorder), s.Gap(2)).Children(func() {
+				a.attachmentBar()
 				field := ui.TextArea(a.draft).Lines(1, 8).Placeholder(tr("Ask a follow up", "继续提问"))
 				a.field = field
 				field.Style(s.FontSize(14.5), s.TextColor(fgText), s.Background(s.Transparent),
 					s.BorderWidth(0), s.Padding(4, 3), s.CaretColor(fgAccent))
 				field.OnTextKey(a.composerKey)
+				field.OnPaste(a.pasteIntoComposer)
 				field.Focus()
 				ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
 					a.ghostButton(tr("Attach", "附件"), paperclipIcon, a.attach, nil)
@@ -1215,36 +1238,4 @@ func (a *app) contextFooter(u contextUsage) string {
 		return fmtWindow(u.Window) + tr(" context · default", " 上下文 · 默认")
 	}
 	return fmtWindow(u.Window) + tr(" context · ", " 上下文 · ") + shortModel(u.Model)
-}
-
-// attach reads a text file the user picks into the composer.
-func (a *app) attach() {
-	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Title: tr("Attach a text file", "附加文本文件"),
-			Filters: []mygo.FileFilter{{
-				Name:       tr("Text", "文本"),
-				Extensions: []string{"txt", "md", "json", "go", "py", "js", "ts", "csv", "log", "yaml", "yml", "toml", "html"},
-			}},
-		})
-		if err != nil || len(paths) == 0 {
-			return
-		}
-		data, err := os.ReadFile(paths[0])
-		if err != nil {
-			a.post(func() { a.c.Toast(tr("Could not read the file: ", "无法读取文件：") + err.Error()) })
-			return
-		}
-		const limit = 48 << 10
-		if len(data) > limit {
-			data = data[:limit]
-		}
-		ext := strings.TrimPrefix(filepath.Ext(paths[0]), ".")
-		snippet := fmt.Sprintf("\n\n```%s\n%s\n```", ext, strings.TrimRight(string(data), "\n"))
-		name := filepath.Base(paths[0])
-		a.post(func() {
-			a.draft.Set(a.draft.Peek() + snippet)
-			a.c.Toast(tr("Attached ", "已附加 ") + name)
-		})
-	}()
 }

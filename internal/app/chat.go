@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/egoist/mygo/ui/markdown"
-	"github.com/microsoft/agent-framework-go/message"
 	"yy/internal/applog"
 
 	"yy/internal/approval"
@@ -55,7 +54,9 @@ type turn struct {
 	err       *ui.Signal[string]
 	steps     *ui.Signal[[]*step]
 	artifacts *ui.Signal[[]*artifact]
-	began     time.Time
+	// atts are the images pasted with this message, shown in its bubble.
+	atts  []*attachment
+	began time.Time
 	// store is the chat's transcript, which the run reads and writes.
 	store *transcript.Store
 	// start is where this message's turn begins in the transcript: the index
@@ -87,109 +88,6 @@ func (a *app) newTurn(mine bool) *turn {
 	}
 	a.turns.Update(func(ts []*turn) []*turn { return append(ts, t) })
 	return t
-}
-
-// send sends what the composer holds, and starts the agent on it. A line that
-// starts with "/" is a command for yy itself and never reaches the model. The
-// first message in an untrusted folder asks whether to trust it first.
-func (a *app) send() {
-	text := strings.TrimSpace(a.draft.Peek())
-	if text == "" {
-		return
-	}
-	if a.command(text) {
-		a.draft.Set("")
-		return
-	}
-	if expanded, ok := a.expandCommand(text); ok {
-		text = expanded
-	} else if fields := strings.Fields(text); len(fields) > 0 && strings.HasPrefix(fields[0], "/") {
-		// A /line that is neither a command, a skill nor a custom command
-		// stays local: it is never sent to the model.
-		a.draft.Set("")
-		a.unknownCommand(text)
-		return
-	}
-	if a.busy.Peek() {
-		a.draft.Set("")
-		a.steer(text)
-		return
-	}
-	a.draft.Set("")
-	if p := a.projectByID(a.cur.proj); p != nil && !p.trustAsked {
-		a.askTrust(p, text)
-		return
-	}
-	a.beginSend(text)
-}
-
-// steer hands a message to the run in flight: the agent picks it up after
-// the model call it is waiting on, so the next call sees it. The message
-// shows in the thread as a turn of the user's, and waits in the composer's
-// queue list until the agent picks it up.
-func (a *app) steer(text string) {
-	c := a.cur
-	if c == nil {
-		return
-	}
-	sess := a.model.getSession(c.id)
-	if sess == nil {
-		a.notice(text, tr("The run has not started yet: send the message again in a moment.", "任务还没开始：请稍等片刻再发送这条消息。"))
-		return
-	}
-	if err := sess.EnqueueMessages(message.NewText(text)); err != nil {
-		a.notice(text, tr("Could not send this while the run is going: ", "任务进行中，无法发送这条消息：")+err.Error())
-		return
-	}
-	a.ids++
-	c.queue = append(c.queue, queuedMsg{id: a.ids, text: text})
-	a.queued.Set(cloneQueue(c.queue))
-	mine := a.newTurn(true)
-	mine.text.Set(text)
-	a.pinToEndFor(mine)
-}
-
-// beginSend starts the agent on the message: the chat's turns, its transcript
-// and the run itself.
-func (a *app) beginSend(text string) {
-	c := a.cur
-	nameConversation(c, text)
-	store := a.ensureStore(c)
-	if store == nil {
-		a.notice(text, tr("Could not open this chat: ", "无法打开此聊天：")+
-			storeErrorText(c, tr("its transcript folder could not be opened.", "无法打开聊天记录文件夹。")))
-		return
-	}
-	// The first question names the chat: write it to meta.json now, even
-	// when the chat was restored and its store was opened before it had a
-	// name, so the name is still there after a restart.
-	a.persistMeta(c)
-	mine := a.newTurn(true)
-	mine.text.Set(text)
-	if store != nil {
-		mine.start = store.Len()
-	}
-	reply := a.newTurn(false)
-	prompt := a.firstPrompt(c, store, text)
-
-	a.cur.busy = true
-	a.busy.Set(true)
-	a.running++
-	a.startTicker()
-	ctx, cancel := context.WithCancel(context.Background())
-	a.cancel = cancel
-	a.cur.cancel = cancel
-	// A send shows the new message even if the thread was scrolled up.
-	a.pinned = true
-	a.pinToEnd()
-	go func() {
-		defer cancel()
-		err := a.runTurn(ctx, reply, prompt)
-		if err != nil && ctx.Err() == nil {
-			a.fail(reply, err)
-		}
-		a.done(reply)
-	}()
 }
 
 // command runs a slash command of yy's own. It reports whether it handled the
@@ -426,11 +324,11 @@ func (a *app) stop() {
 
 // runTurn answers the prompt with the model. Without a key there is nothing
 // to ask, so say so in the turn instead of leaving it blank.
-func (a *app) runTurn(ctx context.Context, t *turn, prompt string) error {
+func (a *app) runTurn(ctx context.Context, t *turn, prompt string, atts []*attachment) error {
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
 		return fmt.Errorf("%s", tr("No API key set. Open the settings (⋯) and paste one to talk to a model.", "尚未设置 API 密钥。请打开设置（⋯）并粘贴密钥后再与模型对话。"))
 	}
-	return a.ask(ctx, t, prompt)
+	return a.ask(ctx, t, prompt, atts)
 }
 
 // maxPostBacklog bounds the updates kept while the window context is not

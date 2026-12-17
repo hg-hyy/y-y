@@ -1,0 +1,122 @@
+package app
+
+import (
+	"context"
+	"strings"
+
+	"github.com/microsoft/agent-framework-go/message"
+)
+
+// send sends what the composer holds, and starts the agent on it. A line that
+// starts with "/" is a command for yy itself and never reaches the model. The
+// first message in an untrusted folder asks whether to trust it first.
+func (a *app) send() {
+	text := strings.TrimSpace(a.draft.Peek())
+	hasAtts := len(a.atts.Peek()) > 0
+	if text == "" && !hasAtts {
+		return
+	}
+	if text != "" && a.command(text) {
+		a.draft.Set("")
+		return
+	}
+	if text != "" {
+		if expanded, ok := a.expandCommand(text); ok {
+			text = expanded
+		} else if fields := strings.Fields(text); len(fields) > 0 && strings.HasPrefix(fields[0], "/") {
+			// A /line that is neither a command, a skill nor a custom command
+			// stays local: it is never sent to the model.
+			a.draft.Set("")
+			a.unknownCommand(text)
+			return
+		}
+	}
+	if a.busy.Peek() {
+		if text != "" {
+			a.draft.Set("")
+			a.steer(text)
+		}
+		return
+	}
+	a.draft.Set("")
+	if p := a.projectByID(a.cur.proj); p != nil && !p.trustAsked {
+		a.askTrust(p, text)
+		return
+	}
+	a.beginSend(text)
+}
+
+// steer hands a message to the run in flight: the agent picks it up after
+// the model call it is waiting on, so the next call sees it. The message
+// shows in the thread as a turn of the user's, and waits in the composer's
+// queue list until the agent picks it up.
+func (a *app) steer(text string) {
+	c := a.cur
+	if c == nil {
+		return
+	}
+	sess := a.model.getSession(c.id)
+	if sess == nil {
+		a.notice(text, tr("The run has not started yet: send the message again in a moment.", "任务还没开始：请稍等片刻再发送这条消息。"))
+		return
+	}
+	if err := sess.EnqueueMessages(message.NewText(text)); err != nil {
+		a.notice(text, tr("Could not send this while the run is going: ", "任务进行中，无法发送这条消息：")+err.Error())
+		return
+	}
+	a.ids++
+	c.queue = append(c.queue, queuedMsg{id: a.ids, text: text})
+	a.queued.Set(cloneQueue(c.queue))
+	mine := a.newTurn(true)
+	mine.text.Set(text)
+	a.pinToEndFor(mine)
+}
+
+// beginSend starts the agent on the message: the chat's turns, its transcript
+// and the run itself.
+func (a *app) beginSend(text string) {
+	c := a.cur
+	atts := a.takeAtts()
+	if strings.TrimSpace(text) != "" {
+		nameConversation(c, text)
+	} else if len(atts) > 0 {
+		nameConversation(c, tr("Image", "图片"))
+	}
+	store := a.ensureStore(c)
+	if store == nil {
+		a.notice(text, tr("Could not open this chat: ", "无法打开此聊天：")+
+			storeErrorText(c, tr("its transcript folder could not be opened.", "无法打开聊天记录文件夹。")))
+		return
+	}
+	// The first question names the chat: write it to meta.json now, even
+	// when the chat was restored and its store was opened before it had a
+	// name, so the name is still there after a restart.
+	a.persistMeta(c)
+	mine := a.newTurn(true)
+	mine.text.Set(text)
+	mine.atts = atts
+	if store != nil {
+		mine.start = store.Len()
+	}
+	reply := a.newTurn(false)
+	prompt := a.firstPrompt(c, store, a.expandAtRefs(text))
+
+	a.cur.busy = true
+	a.busy.Set(true)
+	a.running++
+	a.startTicker()
+	ctx, cancel := context.WithCancel(context.Background())
+	a.cancel = cancel
+	a.cur.cancel = cancel
+	// A send shows the new message even if the thread was scrolled up.
+	a.pinned = true
+	a.pinToEnd()
+	go func() {
+		defer cancel()
+		err := a.runTurn(ctx, reply, prompt, atts)
+		if err != nil && ctx.Err() == nil {
+			a.fail(reply, err)
+		}
+		a.done(reply)
+	}()
+}

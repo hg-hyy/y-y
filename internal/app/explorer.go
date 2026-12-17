@@ -147,12 +147,26 @@ func (a *app) pickDir() {
 	}()
 }
 
-// openFile reads a text file into the editor.
+// openFile opens a file in the editor panel: an image as a preview, text in
+// the editor.
 func (a *app) openFile(path string) {
 	name := filepath.Base(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		a.c.Toast(tr("Could not read ", "无法读取 ") + name + tr(": ", "：") + err.Error())
+		return
+	}
+	a.showFile(path, data)
+	a.panelTab.Set(tabDoc)
+}
+
+// showFile shows a file whose bytes were read: an image it decodes opens as a
+// preview, anything else as text in the editor.
+func (a *app) showFile(path string, data []byte) {
+	name := filepath.Base(path)
+	if bmp, ok := decodeImageFile(data); ok {
+		w, h := bmp.Size()
+		a.loadImageTab(path, bmp, w, h)
 		return
 	}
 	if len(data) > 1<<20 {
@@ -164,7 +178,6 @@ func (a *app) openFile(path string) {
 		return
 	}
 	a.loadDoc(path, string(data))
-	a.panelTab.Set(tabDoc)
 }
 
 // humanSize is a file's size, as short as it reads.

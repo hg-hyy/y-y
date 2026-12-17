@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,10 @@ type docTab struct {
 	path  string
 	saved string
 	text  string
+	// img is the bitmap of an image tab, nil for a text document, with the
+	// image's own size in pixels.
+	img        *ui.Bitmap
+	imgW, imgH int
 }
 
 func (t *docTab) dirty() bool { return t != nil && t.text != t.saved }
@@ -61,29 +66,42 @@ func (a *app) docPanel() {
 					ui.Box().Style(s.Width(5), s.Height(5), s.Radius(3), s.Background(fgAccent))
 				}, nil)
 			})
-			a.iconToggleButton(func() string {
-				if a.docView.Get() == 0 {
-					return tr("Preview", "预览")
-				}
-				return tr("Edit", "编辑")
-			}, func() *ui.SVG {
-				if a.docView.Get() == 0 {
-					return eyeIcon
-				}
-				return pencilIcon
-			}, func() {
-				if a.docView.Peek() == 0 {
-					a.docView.Set(1)
-				} else {
-					a.docView.Set(0)
-				}
-			})
 			a.iconButton(tr("Open a file", "打开文件"), folderIcon, a.openDoc)
-			a.iconButton(tr("Save", "保存"), saveIcon, a.saveDoc)
+			ui.Show(func() bool { return a.docImg.Get() == nil }, func() {
+				a.iconToggleButton(func() string {
+					if a.docView.Get() == 0 {
+						return tr("Preview", "预览")
+					}
+					return tr("Edit", "编辑")
+				}, func() *ui.SVG {
+					if a.docView.Get() == 0 {
+						return eyeIcon
+					}
+					return pencilIcon
+				}, func() {
+					if a.docView.Peek() == 0 {
+						a.docView.Set(1)
+					} else {
+						a.docView.Set(0)
+					}
+				})
+				a.iconButton(tr("Save", "保存"), saveIcon, a.saveDoc)
+			}, func() {
+				ui.Text(func() string {
+					b := a.docImg.Get()
+					if b == nil {
+						return ""
+					}
+					w, h := b.Size()
+					return fmt.Sprintf("%d × %d", w, h)
+				}).Style(s.FontSize(11.5), s.TextColor(fgMuted))
+			})
 		})
 		ui.Show(func() bool { return len(a.docTabs.Get()) > 0 }, a.docTabBar, nil)
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
-		ui.Show(func() bool { return a.docView.Get() == 0 }, a.docEditor, a.docPreview)
+		ui.Show(func() bool { return a.docImg.Get() != nil }, a.docImageView, func() {
+			ui.Show(func() bool { return a.docView.Get() == 0 }, a.docEditor, a.docPreview)
+		})
 	})
 }
 
@@ -212,6 +230,16 @@ func (a *app) loadDoc(path, text string) {
 // an unsaved change read as modified again after a switch.
 func (a *app) applyDocTab(t *docTab) {
 	a.docPath.Set(t.path)
+	if t.img != nil {
+		a.docImg.Set(t.img)
+		a.docText.Set("")
+		a.docDirty.Set(false)
+		return
+	}
+	// The text goes into the editor before the panel shows it: mounting the
+	// editor runs its Watch once with whatever the buffer holds, so the
+	// buffer must already be this tab's text or that run would read an
+	// empty buffer and clear the tab.
 	a.docEd.Buffer.SetLanguage(editor.LanguageFor(filepath.Base(t.path)))
 	a.docEd.Buffer.Reset(t.saved)
 	if t.text != t.saved {
@@ -219,6 +247,7 @@ func (a *app) applyDocTab(t *docTab) {
 	}
 	a.docText.Set(t.text)
 	a.docDirty.Set(t.dirty())
+	a.docImg.Set(nil)
 }
 
 // activateDoc switches the editor to another tab, keeping the current one's
@@ -277,6 +306,7 @@ func (a *app) closeDocTab(t *docTab) {
 	if len(rest) == 0 {
 		a.docSel.Set(0)
 		a.docPath.Set("")
+		a.docImg.Set(nil)
 		a.docText.Set("")
 		a.docDirty.Set(false)
 		a.docEd.Buffer.SetLanguage(editor.LanguageFor(""))
@@ -330,6 +360,9 @@ func (a *app) openDoc() {
 			Filters: []mygo.FileFilter{{
 				Name:       tr("Text", "文本"),
 				Extensions: []string{"md", "markdown", "txt", "json", "go", "py", "js", "ts", "yaml", "yml", "toml", "csv"},
+			}, {
+				Name:       tr("Images", "图片"),
+				Extensions: []string{"png", "jpg", "jpeg", "gif"},
 			}},
 		})
 		if err != nil || len(paths) == 0 {
@@ -343,7 +376,7 @@ func (a *app) openDoc() {
 			return
 		}
 		a.post(func() {
-			a.loadDoc(path, string(data))
+			a.showFile(path, data)
 			a.panelTab.Set(tabDoc)
 		})
 	}()

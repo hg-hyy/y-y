@@ -74,7 +74,7 @@ func (a *app) resend(t *turn) {
 	}
 	reply := a.newTurn(false)
 	reply.store = store
-	prompt := a.firstPrompt(c, store, text)
+	prompt := a.firstPrompt(c, store, a.expandAtRefs(text))
 	a.cur.busy = true
 	a.busy.Set(true)
 	a.running++
@@ -86,7 +86,7 @@ func (a *app) resend(t *turn) {
 	a.pinToEnd()
 	go func() {
 		defer cancel()
-		if err := a.runTurn(ctx, reply, prompt); err != nil && ctx.Err() == nil {
+		if err := a.runTurn(ctx, reply, prompt, t.atts); err != nil && ctx.Err() == nil {
 			a.fail(reply, err)
 		}
 		a.done(reply)
