@@ -67,6 +67,13 @@ func Resolve(name string) (string, error) {
 		return path, nil
 	}
 	_ = os.Remove(old)
+	// A sidecar signature (.sig) moves with its file, so a signed config
+	// still verifies after the move.
+	if sig, err := os.ReadFile(old + ".sig"); err == nil {
+		if os.WriteFile(path+".sig", sig, 0o600) == nil {
+			_ = os.Remove(old + ".sig")
+		}
+	}
 	return path, nil
 }
 

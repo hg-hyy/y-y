@@ -299,14 +299,12 @@ func TestCrashSnapshotRepaired(t *testing.T) {
 {"role":"assistant","id":"1","contents":[{"type":"functionCall","callID":"call-1","name":"read_file","arguments":"{\"path\":\"note.txt\"}"}]}
 ]}`)
 	at := time.Now().Add(-time.Hour)
-	meta, err := json.Marshal(map[string]any{
-		"title": "crashed chat", "project_path": dir, "trusted": true,
-		"provider": "openai", "model": "m", "created_at": at, "updated_at": at,
-	})
-	if err != nil {
+	if err := transcript.WriteMeta(sdir, transcript.Meta{
+		Title: "crashed chat", ProjectPath: dir, Trusted: true,
+		Provider: "openai", Model: "m", CreatedAt: at, UpdatedAt: at,
+	}); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(sdir, "meta.json"), string(meta))
 
 	fm, baseURL := newFakeModel(t, modelTurn{text: "recovered"})
 	a := newTestApp(t, config{

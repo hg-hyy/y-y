@@ -270,6 +270,7 @@ func (a *app) settingsSecurity() {
 		a.selectField(tr("Approval mode", "审批模式"), a.fApproval, []string{"auto", "network", "always"}, approvalName)
 		a.selectField(tr("Sandbox", "沙箱"), a.fSandbox, []string{"workspace_write", "off", "danger_full_access"}, sandboxName)
 		a.settingsTrust()
+		a.settingsHooks()
 		a.settingsApprovalLog()
 		a.settingsAuditLog()
 	})
@@ -649,30 +650,6 @@ func (a *app) settingsMCP() {
 func (a *app) settingsSkills() {
 	ui.Text(tr("Skills", "技能")).Style(s.FontSize(12), s.TextColor(fgMuted))
 	ui.Checkbox(a.fSkillsProv, tr("Use the skills provider", "使用技能提供器"))
-}
-
-// settingsTrust lists the trusted folders with their state.
-func (a *app) settingsTrust() {
-	ui.Text(tr("Trusted folders", "信任目录")).Style(s.FontSize(12), s.TextColor(fgMuted))
-	if a.projects == nil || len(a.projects.Peek()) == 0 {
-		ui.Text(tr("No folders added yet.", "还没有添加文件夹。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
-		return
-	}
-	for _, p := range a.projects.Peek() {
-		ui.Text("· "+p.title()+": "+p.path+" ("+trustStatus(p)+")").
-			Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(1))
-	}
-}
-
-// trustStatus says whether a project folder is trusted.
-func trustStatus(p *project) string {
-	if !p.trustAsked {
-		return tr("not asked yet", "尚未询问")
-	}
-	if p.trusted {
-		return tr("trusted", "已信任")
-	}
-	return tr("not trusted", "未信任")
 }
 
 // textField is a labeled input of the settings dialog.

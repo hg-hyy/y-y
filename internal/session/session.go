@@ -6,7 +6,6 @@
 package session
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -46,17 +45,9 @@ func TrashDir(root string) string {
 	return filepath.Join(root, trashDirName)
 }
 
-// Read reads a session folder's meta.json.
+// Read reads a session folder's meta.json, checking yy's signature.
 func Read(dir string) (transcript.Meta, error) {
-	var m transcript.Meta
-	raw, err := os.ReadFile(filepath.Join(dir, "meta.json"))
-	if err != nil {
-		return m, err
-	}
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return m, err
-	}
-	return m, nil
+	return transcript.ReadMeta(dir)
 }
 
 // List returns the sessions under root, the most recently updated first. A
@@ -243,37 +234,5 @@ func copyFile(src, dst string) error {
 }
 
 func writeMeta(dir string, m transcript.Meta) error {
-	raw, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeAtomic(filepath.Join(dir, "meta.json"), append(raw, '\n'))
-}
-
-// writeAtomic writes data to a temporary file beside path and renames it over
-// path, so a crash leaves either the old file or the new one.
-func writeAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return transcript.WriteMeta(dir, m)
 }

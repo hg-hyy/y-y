@@ -16,7 +16,10 @@ cmd/yy 12 0
 # internal/app prod 14684 -> 14774, test 13543 -> 13702: N7 locks only for the chat on
 # show or running (sessionlock.go holds the store/lock helpers moved from context.go
 # and sessions.go, plus releaseDoneLock), and lock_scope_test.go with its helper process.
-internal/app 14774 13702
+# internal/app prod 14774 -> 14933, test 13702 -> 13868: N2/N3 config.json signature
+# checks, DPAPI-sealed auth.json (authfile.go), hooks hash confirmation on the security
+# page (hooksettings.go, layout.go), and configsign_test.go.
+internal/app 14933 13868
 internal/applog 105 95
 internal/approval 729 1053
 internal/archtest 4 356
@@ -31,16 +34,23 @@ internal/dpapi 67 43
 # without delete sharing (N7).
 internal/filelock 161 74
 # internal/hooks prod 227 -> 242, test 152 -> 174: N2 Runner.OnRun callback and test.
-internal/hooks 242 174
+# internal/hooks prod 242 -> 316, test 174 -> 243: N2 signed hooks.json (Load/Pending/
+# Confirm/CommandHash in file.go) and file_test.go coverage.
+internal/hooks 316 243
 # internal/mcp prod 1398 -> 1565, test 902 -> 1076: N5 serve hardening (workspace
 # check, --allow-bash switch, workspace-only chats, call audit in safety.go) and tests.
-internal/mcp 1565 1076
+# internal/mcp prod 1565 -> 1576, test 1076 -> 1130: N2 config.json signature check in
+# config.go and configsign_test.go.
+internal/mcp 1576 1130
 internal/models 184 157
 # internal/policy prod 791 -> 835, test 472 -> 495: N2 configwrite.go split from
 # policy.go and bypass-spelling tests.
 # internal/policy prod 835 -> 854, test 495 -> 517: N3 yySecretReference for
 # ~/.yy auth/config/hooks/approvals as SECRET_EXFIL sources and tests.
 internal/policy 854 517
+# internal/seal: HMAC seal key sealed with DPAPI, Sign/Verify and sidecar .sig files
+# (N2 hooks.json/config.json, N1 metadata).
+internal/seal 189 90
 internal/prompt 296 350
 # internal/sandbox prod 175 -> 243, test 184 -> 282: N2 file-layer refusal to write
 # ~/.yy data in every mode and tests.
@@ -50,8 +60,14 @@ internal/sandbox 243 282
 internal/session 774 676
 internal/skills 701 488
 # internal/snapshot prod 486 -> 604, test 232 -> 333: N1 safety.go path validation and tests.
-internal/snapshot 604 333
+# internal/snapshot prod 604 -> 650, test 333 -> 346: N1 signed snapshot meta (meta.go)
+# and tampered-meta tests.
+internal/snapshot 650 346
 # internal/tools prod 2539 -> 2592, test 1864 -> 1980: N1 file-history workspace path checks and tests.
-internal/tools 2592 1980
-internal/transcript 908 875
-internal/yyhome 140 117
+# internal/tools prod 2592 -> 2656, test 1980 -> 2042: N1 signed file-history meta
+# (writeEntryMeta/listAll) and unsigned-meta refusal tests.
+internal/tools 2656 2042
+# internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
+internal/transcript 988 875
+# internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.
+internal/yyhome 147 117

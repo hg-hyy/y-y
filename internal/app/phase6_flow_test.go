@@ -396,7 +396,9 @@ func TestHooksOnlyFromUserConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, hooksPath, `{"pre_bash":"echo no"}`)
+	if err := hooks.Save(hooks.Config{PreBash: "echo no"}); err != nil {
+		t.Fatalf("hooks.Save: %v", err)
+	}
 	cfg := loadConfig()
 	if cfg.Hooks.PreBash != "echo no" {
 		t.Fatalf("user hooks.json = %+v, want pre_bash from the user's hooks file", cfg.Hooks)
@@ -406,7 +408,10 @@ func TestHooksOnlyFromUserConfig(t *testing.T) {
 	if err := os.Remove(hooksPath); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, mustConfigPath(t), `{"hooks":{"pre_bash":"echo legacy"}}`)
+	if err := os.Remove(hooksPath + ".sig"); err != nil {
+		t.Fatal(err)
+	}
+	writeSignedConfig(t, mustConfigPath(t), `{"hooks":{"pre_bash":"echo legacy"}}`)
 	cfg = loadConfig()
 	if cfg.Hooks.PreBash != "echo legacy" {
 		t.Fatalf("legacy hooks were not moved over: %+v", cfg.Hooks)

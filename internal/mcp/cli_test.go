@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"yy/internal/seal"
 )
 
 // isolateConfig points the user config folder at a fresh temp dir.
@@ -70,9 +72,14 @@ func TestCLIAddListRemove(t *testing.T) {
 	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Pre-existing settings must survive every CLI write.
+	// Pre-existing settings must survive every CLI write. yy signed the
+	// file when it wrote it.
 	initial := `{"model":"gpt-x","theme":"dark"}`
-	if err := os.WriteFile(filepath.Join(cfgDir, "config.json"), []byte(initial), 0o600); err != nil {
+	cfgPath := filepath.Join(cfgDir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := seal.SignFile(cfgPath, []byte(initial)); err != nil {
 		t.Fatal(err)
 	}
 

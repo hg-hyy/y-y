@@ -622,8 +622,9 @@ func TestUndoLastRestoresOneTurn(t *testing.T) {
 	}
 }
 
-// rewriteEntryMeta changes one saved copy's meta.json, the way a shell
-// rewriting ~/.yy/file-history could.
+// rewriteEntryMeta changes one saved copy's meta.json the way yy would write
+// it again: the edit is re-signed, so the path and workspace checks are what
+// has to catch it.
 func rewriteEntryMeta(t *testing.T, h *History, id string, edit func(*Entry)) {
 	t.Helper()
 	p := filepath.Join(h.Dir, id, "meta.json")
@@ -636,7 +637,26 @@ func rewriteEntryMeta(t *testing.T, h *History, id string, edit func(*Entry)) {
 		t.Fatal(err)
 	}
 	edit(&e)
-	raw, err := json.Marshal(e)
+	if err := writeEntryMeta(filepath.Dir(p), e); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// rewriteEntryMetaUnsigned edits meta.json without signing it, the way a
+// shell rewriting ~/.yy/file-history could.
+func rewriteEntryMetaUnsigned(t *testing.T, h *History, id string, edit func(map[string]any)) {
+	t.Helper()
+	p := filepath.Join(h.Dir, id, "meta.json")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	edit(m)
+	raw, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -684,6 +704,48 @@ func TestUndoLastRefusesPathOutsideWorkspace(t *testing.T) {
 	}
 	if list := h.List(""); len(list) != 1 || list[0].Undone {
 		t.Fatalf("saved copy = %+v, want left not undone", list)
+	}
+}
+
+// TestUndoLastRefusesUnsignedMeta checks a saved copy whose meta.json was
+// rewritten without yy's signature is neither restored nor listed, and the
+// undo stops with an error instead of touching the file it names.
+func TestUndoLastRefusesUnsignedMeta(t *testing.T) {
+	h := NewHistory(t.TempDir())
+	work := t.TempDir()
+	outside := t.TempDir()
+	a := filepath.Join(work, "a.txt")
+	victim := filepath.Join(outside, "victim.txt")
+	if err := os.WriteFile(a, []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := h.CaptureTurn(a, "s1", 1, "write_file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(a, []byte("v2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rewriteEntryMetaUnsigned(t, h, entry.ID, func(m map[string]any) { m["path"] = victim })
+
+	res, ok, err := h.UndoLast("s1", work)
+	if err == nil || !ok {
+		t.Fatalf("UndoLast with an unsigned meta = %+v, %v, %v; want an error", res, ok, err)
+	}
+	if len(res.Restored) != 0 {
+		t.Fatalf("unsigned undo restored %v, want nothing", res.Restored)
+	}
+	if data, _ := os.ReadFile(victim); string(data) != "keep" {
+		t.Fatalf("victim file = %q, want untouched", data)
+	}
+	if data, _ := os.ReadFile(a); string(data) != "v2" {
+		t.Fatalf("workspace file = %q, want untouched", data)
+	}
+	if list := h.List(""); len(list) != 0 {
+		t.Fatalf("unsigned saved copy listed: %+v", list)
 	}
 }
 

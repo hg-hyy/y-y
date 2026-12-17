@@ -59,12 +59,7 @@ func TestZeroConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(`{"approval":"unsafe"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeSignedConfig(t, path, `{"approval":"unsafe"}`)
 	if got := loadConfig().Approval; got != approval.Default.String() {
 		t.Errorf("stored approval unsafe loaded as %q, want %q", got, approval.Default)
 	}
@@ -79,9 +74,7 @@ func TestLegacyConfigMovesToYYDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := filepath.Join(legacyDir, "config.json")
-	if err := os.WriteFile(legacy, []byte(`{"model":"gpt-legacy"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeSignedConfig(t, legacy, `{"model":"gpt-legacy"}`)
 	if got := loadConfig().Model; got != "gpt-legacy" {
 		t.Fatalf("loadConfig model = %q, want the legacy config's model", got)
 	}

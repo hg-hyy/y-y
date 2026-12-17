@@ -485,9 +485,7 @@ func TestConfigLoadsMCPAndSkills(t *testing.T) {
   "mcp": {"mount_tools": true},
   "skills": {"provider": true}
 }`
-	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeSignedConfig(t, path, data)
 	cfg := loadConfig()
 	if cfg.Model != "gpt-x" {
 		t.Fatalf("model = %q", cfg.Model)
@@ -541,9 +539,7 @@ func TestRepoFilesCannotAddMCPServers(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(userPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(userPath, []byte(`{"mcp_servers":{"mine":{"command":"node"}}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeSignedConfig(t, userPath, `{"mcp_servers":{"mine":{"command":"node"}}}`)
 	if got := loadConfig().MCPServers; len(got) != 1 || got["mine"].Command != "node" {
 		t.Fatalf("loadConfig = %+v, want the user's server only", got)
 	}

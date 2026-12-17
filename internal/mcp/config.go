@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 
+	"yy/internal/seal"
 	"yy/internal/yyhome"
 )
 
@@ -186,6 +187,9 @@ func LoadServers() (map[string]Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !seal.VerifyFile(path, data) {
+		return nil, fmt.Errorf("%s is not signed by yy", path)
+	}
 	var stored struct {
 		MCPServers map[string]Server `json:"mcp_servers"`
 	}
@@ -226,6 +230,9 @@ func SaveServers(servers map[string]Server) error {
 	}
 	raw := map[string]json.RawMessage{}
 	if data, err := os.ReadFile(path); err == nil {
+		if !seal.VerifyFile(path, data) {
+			return fmt.Errorf("%s is not signed by yy", path)
+		}
 		if err := json.Unmarshal(data, &raw); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
@@ -248,5 +255,9 @@ func SaveServers(servers map[string]Server) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(out, '\n'), 0o600)
+	out = append(out, '\n')
+	if err := os.WriteFile(path, out, 0o600); err != nil {
+		return err
+	}
+	return seal.SignFile(path, out)
 }

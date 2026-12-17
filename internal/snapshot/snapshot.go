@@ -7,7 +7,6 @@ package snapshot
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -67,6 +66,9 @@ type Meta struct {
 	At      time.Time `json:"at"`
 	Files   []File    `json:"files"`
 	Undone  bool      `json:"undone,omitempty"`
+	// Sig is the HMAC yy writes over the meta; a snapshot whose signature
+	// does not verify is skipped.
+	Sig string `json:"sig,omitempty"`
 }
 
 // UndoResult is what one snapshot undo changed: the turn it took back and the
@@ -434,29 +436,6 @@ func (s *Store) prune(session string) {
 		_ = os.RemoveAll(turns[0].path)
 		turns = turns[1:]
 	}
-}
-
-func writeMeta(dir string, m Meta) error {
-	data, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, "meta.json"), append(data, '\n'), 0o600)
-}
-
-func readMeta(dir string) (Meta, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "meta.json"))
-	if err != nil {
-		return Meta{}, err
-	}
-	var m Meta
-	if err := json.Unmarshal(data, &m); err != nil {
-		return Meta{}, err
-	}
-	if m.Turn <= 0 || m.Session == "" || m.Root == "" {
-		return Meta{}, errors.New("snapshot meta.json is incomplete")
-	}
-	return m, nil
 }
 
 func copyFile(src, dst string) error {

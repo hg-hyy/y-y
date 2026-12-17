@@ -5,8 +5,6 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"strconv"
 
 	"yy/internal/audit"
@@ -39,8 +37,7 @@ func hookOutcome(o hooks.Outcome) string {
 // hookAuditDetail is the audit detail of one run: the command's hash and the
 // exit code or error, never the command itself.
 func hookAuditDetail(command string, o hooks.Outcome) string {
-	sum := sha256.Sum256([]byte(command))
-	detail := "command sha256:" + hex.EncodeToString(sum[:])[:16]
+	detail := "command sha256:" + hooks.CommandHash(command)
 	if o.Err != nil {
 		return detail + " error:" + o.Err.Error()
 	}

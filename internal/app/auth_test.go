@@ -24,8 +24,11 @@ func TestAuthKeySavedApartFromConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("auth.json was not written: %v", err)
 	}
-	if !strings.Contains(string(data), "sk-auth-only") {
-		t.Fatalf("auth.json = %q, want the key", data)
+	if strings.Contains(string(data), "sk-auth-only") {
+		t.Fatalf("auth.json still holds the plaintext key: %s", data)
+	}
+	if !strings.Contains(string(data), "dpapi") {
+		t.Fatalf("auth.json is not a DPAPI sealed key: %s", data)
 	}
 	cfgPath, err := configPath()
 	if err != nil {
@@ -52,12 +55,7 @@ func TestLegacyAPIKeyMovesToAuthJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(cfgPath, []byte(`{"model":"m","apiKey":"sk-old"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeSignedConfig(t, cfgPath, `{"model":"m","apiKey":"sk-old"}`)
 	if got := loadConfig().APIKey; got != "sk-old" {
 		t.Fatalf("loadConfig key = %q, want the legacy key", got)
 	}
@@ -66,8 +64,8 @@ func TestLegacyAPIKeyMovesToAuthJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(auth)
-	if err != nil || !strings.Contains(string(data), "sk-old") {
-		t.Fatalf("auth.json = %q, %v; want the moved key", data, err)
+	if err != nil || strings.Contains(string(data), "sk-old") {
+		t.Fatalf("auth.json = %q, %v; want the key sealed, not plaintext", data, err)
 	}
 	raw, err := os.ReadFile(cfgPath)
 	if err != nil {
@@ -91,12 +89,7 @@ func TestAuthJSONWinsOverLegacyKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(cfgPath, []byte(`{"apiKey":"sk-old"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeSignedConfig(t, cfgPath, `{"apiKey":"sk-old"}`)
 	if err := saveAuthKey("sk-new"); err != nil {
 		t.Fatal(err)
 	}
@@ -115,8 +108,8 @@ func TestAuthJSONWinsOverLegacyKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(auth)
-	if err != nil || !strings.Contains(string(data), "sk-new") {
-		t.Fatalf("auth.json = %q, %v; want sk-new", data, err)
+	if err != nil || strings.Contains(string(data), "sk-new") {
+		t.Fatalf("auth.json = %q, %v; want the key sealed, not plaintext", data, err)
 	}
 }
 
@@ -159,5 +152,42 @@ func TestBrokenAuthJSONFallsBack(t *testing.T) {
 	}
 	if got := loadConfig().APIKey; got != "" {
 		t.Fatalf("loadConfig key = %q, want none from a broken auth.json", got)
+	}
+}
+
+// TestLegacyPlaintextAuthIsSealed checks a plaintext auth.json written by an
+// older version is read once and rewritten with the DPAPI sealed key.
+func TestLegacyPlaintextAuthIsSealed(t *testing.T) {
+	isolateProfile(t)
+	t.Setenv("OPENAI_API_KEY", "")
+	auth, err := authPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, auth, `{"apiKey":"sk-legacy"}`)
+	if got := loadAuthKey(); got != "sk-legacy" {
+		t.Fatalf("loadAuthKey = %q, want the legacy key", got)
+	}
+	data, err := os.ReadFile(auth)
+	if err != nil || strings.Contains(string(data), "sk-legacy") {
+		t.Fatalf("auth.json = %q, %v; want the key sealed after the first read", data, err)
+	}
+	if got := loadAuthKey(); got != "sk-legacy" {
+		t.Fatalf("sealed auth.json loaded as %q, want the legacy key", got)
+	}
+}
+
+// TestCorruptSealedAuthIgnored checks a damaged DPAPI blob yields no key
+// rather than a wrong one.
+func TestCorruptSealedAuthIgnored(t *testing.T) {
+	isolateProfile(t)
+	t.Setenv("OPENAI_API_KEY", "")
+	auth, err := authPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, auth, `{"dpapi":"bm90IGEgZHBhcGkgYmxvYg=="}`)
+	if got := loadConfig().APIKey; got != "" {
+		t.Fatalf("loadConfig key = %q, want none from a corrupt auth.json", got)
 	}
 }

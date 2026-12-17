@@ -242,6 +242,9 @@ type app struct {
 	voiceHotkey *ui.Signal[string]
 	// approvals is the approval log, newest first.
 	approvals *ui.Signal[[]approvalRecord]
+	// hooksRev changes when the person confirms hooks.json, so the security
+	// page shows the hooks that now run.
+	hooksRev *ui.Signal[int]
 	// usageRows is the token use of every chat, loaded when the usage page
 	// opens: the chats that used the most first.
 	usageRows *ui.Signal[[]usageRow]
@@ -399,6 +402,7 @@ func newApp(cfg config) *app {
 		voiceHotkey:     ui.NewSignal(cfg.Shortcuts.voiceKey()),
 		shortcutIssues:  ui.NewSignalFunc([]shortcutIssue(nil), nil),
 		approvals:       ui.NewSignalFunc(loadApprovalRecords(), nil),
+		hooksRev:        ui.NewSignal(0),
 		usageRows:       ui.NewSignalFunc([]usageRow(nil), nil),
 		ctxOpen:         ui.NewSignal(false),
 	}
@@ -424,18 +428,6 @@ func newApp(cfg config) *app {
 		a.active.Set(a.cur.id)
 	}
 	return a
-}
-
-// chatWidth is how wide the conversation and the composer grow, matching
-// WorkBuddy's chat column: 848 normally, 1008 on a wide screen (1681+). Both
-// use it so the messages and the input field stay the same width; MaxWidth
-// only caps them, so a narrow window shrinks. It reads the window size, so it
-// follows a resize.
-func (a *app) chatWidth() float32 {
-	if a.c != nil && a.c.Size().Get().Width >= 1681 {
-		return 1008
-	}
-	return 848
 }
 
 // view is the window: a header, the conversation, and the composer.

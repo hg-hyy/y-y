@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -516,12 +515,7 @@ func TestUnsafeConfigIsNotKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(cfgPath, []byte(`{"approval":"unsafe"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeSignedConfig(t, cfgPath, `{"approval":"unsafe"}`)
 	if got := loadConfig().Approval; got != "network" {
 		t.Fatalf("loaded approval %q, want network", got)
 	}
@@ -578,12 +572,7 @@ func TestStoredApprovalModes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(cfgPath, []byte(`{"approval":"`+tc.stored+`"}`), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeSignedConfig(t, cfgPath, `{"approval":"`+tc.stored+`"}`)
 			cfg := loadConfig()
 			if cfg.Approval != tc.want.String() {
 				t.Fatalf("loaded approval %q, want %q", cfg.Approval, tc.want)

@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"yy/internal/approval"
+	"yy/internal/seal"
 	"yy/internal/transcript"
 )
 
@@ -64,6 +65,16 @@ func writeTestFile(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// writeSignedConfig writes config.json and its signature, the way yy writes
+// it, for a test that starts from a config file on disk.
+func writeSignedConfig(t *testing.T, path, content string) {
+	t.Helper()
+	writeTestFile(t, path, content)
+	if err := seal.SignFile(path, []byte(content)); err != nil {
+		t.Fatalf("sign %s: %v", path, err)
 	}
 }
 

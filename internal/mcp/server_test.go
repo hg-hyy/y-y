@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -212,8 +211,7 @@ func TestToolServerSessionsStayInWorkspace(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		meta, _ := json.Marshal(map[string]any{"title": "chat " + id, "cwd": cwd, "turn": 1})
-		if err := os.WriteFile(filepath.Join(dir, "meta.json"), meta, 0o600); err != nil {
+		if err := transcript.WriteMeta(dir, transcript.Meta{Title: "chat " + id, Cwd: cwd, Turn: 1}); err != nil {
 			t.Fatal(err)
 		}
 	}

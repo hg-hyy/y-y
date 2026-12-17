@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"yy/internal/seal"
 )
 
 // TestAddServer stores a stdio server, replaces it on a second add and keeps
@@ -17,7 +19,11 @@ func TestAddServer(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cfgPath, []byte(`{"provider":"openai","mcp":{}}`), 0o600); err != nil {
+	initial := []byte(`{"provider":"openai","mcp":{}}`)
+	if err := os.WriteFile(cfgPath, initial, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := seal.SignFile(cfgPath, initial); err != nil {
 		t.Fatal(err)
 	}
 

@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -251,11 +252,23 @@ func TestUndoTamperedMetaStaysInWorkspace(t *testing.T) {
 	}
 	// A shell rewrites the snapshot metadata: root now points at the victim
 	// folder and the file list is emptied, so a restore would delete
-	// everything in it.
-	m := store.List("chat-1")[0]
-	m.Root = victim
-	m.Files = nil
-	if err := writeMeta(store.attemptDir("chat-1", 1, 0), m); err != nil {
+	// everything in it. It cannot re-sign the file.
+	metaPath := filepath.Join(store.attemptDir("chat-1", 1, 0), "meta.json")
+	raw, err := os.ReadFile(metaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		t.Fatal(err)
+	}
+	obj["root"] = victim
+	obj["files"] = []any{}
+	tampered, err := json.MarshalIndent(obj, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(metaPath, tampered, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(victim, "added.txt"), "new\n")
@@ -275,8 +288,8 @@ func TestUndoTamperedMetaStaysInWorkspace(t *testing.T) {
 	if got := readFile(t, filepath.Join(root, "a.txt")); got != "one\n" {
 		t.Fatalf("workspace a.txt = %q, want untouched", got)
 	}
-	if metas := store.List("chat-1"); len(metas) != 1 || metas[0].Undone {
-		t.Fatalf("tampered snapshot = %+v, want left not undone", metas)
+	if metas := store.List("chat-1"); len(metas) != 0 {
+		t.Fatalf("tampered snapshot was trusted: %+v", metas)
 	}
 }
 

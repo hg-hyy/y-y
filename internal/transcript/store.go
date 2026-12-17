@@ -67,6 +67,10 @@ type Meta struct {
 	WorktreeBranch string    `json:"worktree_branch,omitempty"`
 	CreatedAt      time.Time `json:"created_at,omitempty"`
 	UpdatedAt      time.Time `json:"updated_at,omitempty"`
+	// Sig is the HMAC yy writes over the meta. A meta.json without a valid
+	// signature was rewritten by something other than yy: its path and trust
+	// fields are dropped on read.
+	Sig string `json:"sig,omitempty"`
 }
 
 // Store is one conversation's transcript and meta, held in memory and written
@@ -108,8 +112,8 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{dir: dir, started: time.Now(), prices: models.Load()}
-	if data, err := os.ReadFile(filepath.Join(dir, metaFile)); err == nil {
-		_ = json.Unmarshal(data, &s.Meta)
+	if m, err := ReadMeta(dir); err == nil {
+		s.Meta = m
 		if s.Meta.CostKnown && s.Meta.CostMicros == 0 && s.Meta.CostUSD > 0 {
 			s.Meta.CostMicros = int64(math.Round(s.Meta.CostUSD * 1e6))
 		}
@@ -135,14 +139,6 @@ func (s *Store) MetaCopy() Meta {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.Meta
-}
-
-// SetMeta changes the meta under the store's lock and writes meta.json.
-func (s *Store) SetMeta(fn func(*Meta)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	fn(&s.Meta)
-	s.saveMetaLocked()
 }
 
 // ReplaceItems replaces the transcript with repaired items and writes it as
@@ -562,11 +558,7 @@ func (s *Store) saveTranscriptLocked(good bool) {
 }
 
 func (s *Store) saveMetaLocked() {
-	raw, err := json.MarshalIndent(s.Meta, "", "  ")
-	if err != nil {
-		return
-	}
-	_ = writeAtomic(filepath.Join(s.dir, metaFile), append(raw, '\n'))
+	_ = WriteMeta(s.dir, s.Meta)
 }
 
 // accountLocked sums the usage a response carried into the meta totals. With

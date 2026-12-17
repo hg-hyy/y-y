@@ -14,6 +14,7 @@ import (
 	"yy/internal/hooks"
 	"yy/internal/mcp"
 	"yy/internal/sandbox"
+	"yy/internal/seal"
 	"yy/internal/tools"
 	"yy/internal/yyhome"
 )
@@ -329,66 +330,6 @@ func configPath() (string, error) {
 	return yyhome.Path("config.json")
 }
 
-// authFile is what auth.json holds: the secret the model endpoint needs,
-// apart from config.json so the config can be read, copied or shown without
-// it.
-type authFile struct {
-	APIKey string `json:"apiKey,omitempty"`
-}
-
-// authPath is where the secret lives: auth.json in the person's yy folder,
-// %USERPROFILE%\.yy\auth.json.
-func authPath() (string, error) {
-	return yyhome.Path("auth.json")
-}
-
-// loadAuthKey reads the API key from auth.json. A missing, unreadable or
-// broken file means no key; the caller falls back to the legacy key in
-// config.json or the environment.
-func loadAuthKey() string {
-	path, err := yyhome.Resolve("auth.json")
-	if err != nil {
-		return ""
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			applog.Printf("auth.json unreadable: %v", err)
-		}
-		return ""
-	}
-	var stored authFile
-	if err := json.Unmarshal(data, &stored); err != nil {
-		applog.Printf("auth.json is not valid JSON, ignoring it: %v", err)
-		return ""
-	}
-	return strings.TrimSpace(stored.APIKey)
-}
-
-// saveAuthKey writes auth.json readable by its owner alone: 0600 in a 0700
-// folder. An empty key removes the file.
-func saveAuthKey(key string) error {
-	path, err := authPath()
-	if err != nil {
-		return err
-	}
-	key = strings.TrimSpace(key)
-	if key == "" {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(authFile{APIKey: key}, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, append(data, '\n'), 0o600)
-}
-
 // loadConfig reads the config, or the defaults when there is none yet. A
 // config still at the old <user config dir>/yy/config.json is moved over
 // first.
@@ -411,6 +352,14 @@ func loadConfig() config {
 		if !errors.Is(err, fs.ErrNotExist) {
 			applog.Printf("config.json unreadable, using defaults: %v", err)
 		}
+		return cfg
+	}
+	// A config.json yy did not sign (rewritten by a shell, or left by an
+	// older version) is not trusted: the defaults are used instead, so a
+	// tampered approval mode, sandbox, trusted folder or MCP server never
+	// takes effect.
+	if !seal.VerifyFile(path, data) {
+		applog.Printf("config.json is not signed by yy, using defaults: %s", path)
 		return cfg
 	}
 	var stored struct {
@@ -502,5 +451,9 @@ func (c config) save() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o600)
+	data = append(data, '\n')
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return err
+	}
+	return seal.SignFile(path, data)
 }

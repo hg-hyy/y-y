@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"yy/internal/seal"
 	"yy/internal/yyhome"
 )
 
@@ -30,6 +31,9 @@ type Entry struct {
 	Size    int64     `json:"size"`
 	Note    string    `json:"note,omitempty"`
 	Undone  bool      `json:"undone,omitempty"`
+	// Sig is the HMAC yy writes over the entry; a saved copy whose signature
+	// does not verify is never restored.
+	Sig string `json:"sig,omitempty"`
 }
 
 // History keeps a copy of a file before a tool overwrites it, one folder per
@@ -83,27 +87,62 @@ func (h *History) CaptureTurn(path, session string, turn int, note string) (Entr
 			return Entry{}, err
 		}
 	}
-	meta, err := json.MarshalIndent(e, "", "  ")
-	if err != nil {
-		return Entry{}, err
-	}
-	if err := os.WriteFile(filepath.Join(dir, "meta.json"), meta, 0o600); err != nil {
+	if err := writeEntryMeta(dir, e); err != nil {
 		return Entry{}, err
 	}
 	return e, nil
 }
 
-// List returns the saved copies, newest first. An empty path lists every
-// file; otherwise only the entries of that file.
-func (h *History) List(path string) []Entry {
+// signEntry fills e.Sig with the HMAC of the entry without it.
+func signEntry(e *Entry) error {
+	sig := e.Sig
+	e.Sig = ""
+	raw, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	e.Sig = sig
+	sig, err = seal.Sign(raw)
+	if err != nil {
+		return err
+	}
+	e.Sig = sig
+	return nil
+}
+
+// verifyEntry reports whether e carries the signature yy writes.
+func verifyEntry(e Entry) bool {
+	sig := e.Sig
+	e.Sig = ""
+	raw, err := json.Marshal(e)
+	if err != nil {
+		return false
+	}
+	return seal.Verify(raw, sig)
+}
+
+// writeEntryMeta signs e and writes the saved copy's meta.json.
+func writeEntryMeta(dir string, e Entry) error {
+	if err := signEntry(&e); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(e, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "meta.json"), raw, 0o600)
+}
+
+// listAll returns the saved copies: the ones yy signed, and the ones whose
+// meta.json was rewritten (kept only so an undo can refuse them).
+func (h *History) listAll() (valid, tampered []Entry) {
 	if h == nil || h.Dir == "" {
-		return nil
+		return nil, nil
 	}
 	dirs, err := os.ReadDir(h.Dir)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	var out []Entry
 	for _, de := range dirs {
 		if !de.IsDir() {
 			continue
@@ -116,17 +155,32 @@ func (h *History) List(path string) []Entry {
 		if json.Unmarshal(data, &e) != nil || e.ID == "" {
 			continue
 		}
+		if verifyEntry(e) {
+			valid = append(valid, e)
+		} else {
+			tampered = append(tampered, e)
+		}
+	}
+	sort.Slice(valid, func(i, j int) bool {
+		if !valid[i].At.Equal(valid[j].At) {
+			return valid[i].At.After(valid[j].At)
+		}
+		return valid[i].ID > valid[j].ID
+	})
+	return valid, tampered
+}
+
+// List returns the saved copies, newest first. An empty path lists every
+// file; otherwise only the entries of that file.
+func (h *History) List(path string) []Entry {
+	entries, _ := h.listAll()
+	var out []Entry
+	for _, e := range entries {
 		if path != "" && !samePath(e.Path, path) {
 			continue
 		}
 		out = append(out, e)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].At.Equal(out[j].At) {
-			return out[i].At.After(out[j].At)
-		}
-		return out[i].ID > out[j].ID
-	})
 	return out
 }
 
@@ -157,6 +211,9 @@ func (h *History) Restore(id string) error {
 	var e Entry
 	if err := json.Unmarshal(data, &e); err != nil {
 		return fmt.Errorf("saved copy %s has a broken meta.json: %w", id, err)
+	}
+	if !verifyEntry(e) {
+		return fmt.Errorf("saved copy %s has a meta.json yy did not write", id)
 	}
 	var saved []byte
 	if e.Existed {
@@ -204,8 +261,16 @@ func (h *History) UndoLast(session, root string) (UndoResult, bool, error) {
 	if h == nil || h.Dir == "" || session == "" {
 		return UndoResult{}, false, nil
 	}
+	valid, tampered := h.listAll()
+	// A saved copy whose meta.json was rewritten for this chat stops the undo
+	// with an error instead of restoring anything else.
+	for _, e := range tampered {
+		if e.Session == session && !e.Undone && e.Turn > 0 {
+			return UndoResult{}, true, fmt.Errorf("saved copy %s has a meta.json yy did not write", e.ID)
+		}
+	}
 	var entries []Entry
-	for _, e := range h.List("") {
+	for _, e := range valid {
 		if e.Session != session || e.Undone || e.Turn <= 0 {
 			continue
 		}
@@ -317,12 +382,11 @@ func (h *History) markUndone(id string) error {
 	if err := json.Unmarshal(data, &e); err != nil {
 		return err
 	}
-	e.Undone = true
-	raw, err := json.MarshalIndent(e, "", "  ")
-	if err != nil {
-		return err
+	if !verifyEntry(e) {
+		return fmt.Errorf("saved copy %s has a meta.json yy did not write", id)
 	}
-	return os.WriteFile(filepath.Join(dir, "meta.json"), raw, 0o600)
+	e.Undone = true
+	return writeEntryMeta(dir, e)
 }
 
 func samePath(a, b string) bool {
