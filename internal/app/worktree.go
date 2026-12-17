@@ -152,6 +152,7 @@ func (a *app) worktreeCommand(cmd, arg string) {
 			return
 		}
 		a.persistMeta(c)
+		a.followProject()
 		a.notice(cmd, fmt.Sprintf(tr("Removed the worktree %s (branch %s); this chat works in the project folder again.", "已移除工作树 %s（分支 %s），当前聊天回到项目目录工作。"), dir, branch))
 		return
 	}
@@ -200,6 +201,7 @@ func (a *app) worktreeCommand(cmd, arg string) {
 	c.worktree = dir
 	c.worktreeBranch = branch
 	a.persistMeta(c)
+	a.followProject()
 	applog.Printf("worktree created for chat %s: %s (branch %s)", c.sid, dir, branch)
 	a.notice(cmd, fmt.Sprintf(tr("This chat now works in its own worktree: %s on branch %s. Files, snapshots and /undo follow it; deleting the chat removes the worktree and branch.", "当前聊天改为在独立工作树中工作：%s（分支 %s）。文件、快照与 /undo 都跟随它；删除聊天时会移除工作树与分支。"), dir, branch))
 }

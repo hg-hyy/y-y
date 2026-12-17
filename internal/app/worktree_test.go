@@ -149,3 +149,46 @@ func TestWorktreeNeedsGitProject(t *testing.T) {
 	}
 	_ = context.Background()
 }
+
+// TestWorktreeExplorerFollowsWorktree checks the file explorer follows the
+// chat into its worktree and back to the project folder when the worktree is
+// removed.
+func TestWorktreeExplorerFollowsWorktree(t *testing.T) {
+	isolateProfile(t)
+	project := newGitProject(t)
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	yes := true
+	cfg := config{
+		BaseURL:  baseURL,
+		APIKey:   "test",
+		Model:    "m",
+		Theme:    "dark",
+		Approval: "auto",
+		Projects: []projectConfig{{Name: "demo", Path: project, Trusted: &yes}},
+	}
+	a := newTestApp(t, cfg)
+	a.projID.Set(1)
+	a.newChat()
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	a.loadDir(project)
+	tt.Frame()
+
+	c := a.cur
+	a.worktreeCommand("/worktree", "feat-explorer")
+	tt.Frame()
+	if c.worktree == "" {
+		t.Fatalf("worktree was not created: %q", tt.Texts())
+	}
+	if got := a.dirPath.Peek(); got != c.worktree {
+		t.Fatalf("the explorer shows %q, want the worktree %q", got, c.worktree)
+	}
+	a.worktreeCommand("/worktree", "off")
+	tt.Frame()
+	if c.worktree != "" {
+		t.Fatalf("the worktree stayed: %q", c.worktree)
+	}
+	if got := a.dirPath.Peek(); got != project {
+		t.Fatalf("the explorer shows %q, want the project folder %q", got, project)
+	}
+}

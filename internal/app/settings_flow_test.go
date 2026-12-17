@@ -491,9 +491,15 @@ func TestUsagePage(t *testing.T) {
 		"in 5.0K · out 1.0K · cached 800",
 		fmtUsageCost(totals.CostMicros),
 		"2 chats",
+		"Top chats by tokens: input and output stacked.",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("the usage page lacks %q: %q", want, tt.Texts())
+		}
+	}
+	for _, want := range []string{"Input", "Output"} {
+		if !tt.HasExactText(want) {
+			t.Fatalf("the usage chart legend lacks %q: %q", want, tt.Texts())
 		}
 	}
 
@@ -515,7 +521,7 @@ func TestUsagePage(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		for _, want := range []string{"Token usage", "hello", "320 tok", "cost unknown", "1 chat"} {
+		for _, want := range []string{"Token usage", "hello", "320 tok", "cost unknown", "1 chat", "Top chats by tokens: input and output stacked."} {
 			if !tt.HasText(want) {
 				t.Fatalf("the usage page lacks %q: %q", want, tt.Texts())
 			}

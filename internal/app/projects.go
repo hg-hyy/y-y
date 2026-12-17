@@ -293,14 +293,22 @@ func (a *app) chatsIn(proj int) []*conversation {
 	return a.orderChats(out)
 }
 
-// followProject puts a project's folder in the explorer, for the chat on
-// show.
+// followProject puts the chat's folder in the explorer: its worktree when
+// the chat works in one, otherwise its project folder.
 func (a *app) followProject() {
-	p := a.projectByID(a.projID.Peek())
-	if p == nil || p.path == "" || a.dirPath.Peek() == p.path {
+	dir := ""
+	if c := a.cur; c != nil {
+		dir = a.folderFor(c).cwd
+	}
+	if dir == "" {
+		if p := a.projectByID(a.projID.Peek()); p != nil {
+			dir = p.path
+		}
+	}
+	if dir == "" || a.dirPath.Peek() == dir {
 		return
 	}
-	a.loadDir(p.path)
+	a.loadDir(dir)
 }
 
 // showFiles brings the panel up on the explorer.

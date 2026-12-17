@@ -382,3 +382,50 @@ func TestEditorAsksBeforeSwitchingChat(t *testing.T) {
 		t.Fatalf("edits survived the discard: dirty=%v text=%q", a.docDirty.Peek(), a.docEd.Buffer.String())
 	}
 }
+
+// TestEditorOpensSeveralFiles checks the Open file dialog can pick several
+// files at once: each opens in its own tab, and a file that cannot be read is
+// reported without stopping the rest.
+func TestEditorOpensSeveralFiles(t *testing.T) {
+	isolateProfile(t)
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 900, 600)
+	defer tt.Close()
+	a.panel.Set(true)
+	a.panelTab.Set(tabFiles)
+	tt.Frame()
+
+	dir := t.TempDir()
+	p1 := filepath.Join(dir, "one.md")
+	p2 := filepath.Join(dir, "two.md")
+	if err := os.WriteFile(p1, []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p2, []byte("two"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "missing.md")
+	a.openDocPaths([]string{p1, missing, p2})
+	tt.Frame()
+	if n := len(a.docTabs.Peek()); n != 2 {
+		t.Fatalf("tabs = %d, want 2", n)
+	}
+	if a.docPath.Peek() != p2 || a.docText.Peek() != "two" {
+		t.Fatalf("active doc = %q %q, want two.md", a.docPath.Peek(), a.docText.Peek())
+	}
+	if a.panelTab.Peek() != tabDoc {
+		t.Fatalf("panel tab = %v, want the editor", a.panelTab.Peek())
+	}
+	// Only unreadable files leave the panel as it was.
+	tabs := a.docTabs.Peek()
+	a.closeDocTab(tabs[1])
+	a.closeDocTab(tabs[0])
+	a.panelTab.Set(tabFiles)
+	a.openDocPaths([]string{missing})
+	tt.Frame()
+	if len(a.docTabs.Peek()) != 0 || a.panelTab.Peek() != tabFiles {
+		t.Fatalf("after a failed open: tabs=%d tab=%v", len(a.docTabs.Peek()), a.panelTab.Peek())
+	}
+}

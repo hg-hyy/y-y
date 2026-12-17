@@ -35,3 +35,13 @@ func TestVersionFlag(t *testing.T) {
 		t.Fatalf("output = %q, want %q", got, want)
 	}
 }
+
+// TestUsageListsSubcommands checks the usage text names the mcp and skill
+// subcommands, so a bad argument points at them.
+func TestUsageListsSubcommands(t *testing.T) {
+	for _, want := range []string{"yy mcp", "yy skill"} {
+		if !strings.Contains(headlessUsage, want) {
+			t.Fatalf("usage does not mention %q:\n%s", want, headlessUsage)
+		}
+	}
+}

@@ -103,7 +103,15 @@ cmd/yy 12 0
 # internal/app prod 17848 -> 17853, test 17066 -> 17133: the approval dialog hides
 # the remember box for bash calls that write outside the workspace, with
 # shellboundary_flow_test.go (desktop input and outside writes ask in auto mode).
-internal/app 17853 17133
+# internal/app prod 17853 -> 17904, test 17133 -> 17239: the editor's Open file
+# dialog takes several files (openDocPaths, one tab each), the explorer follows
+# the chat into its worktree (followProject uses the chat folder, called after
+# /worktree creates or removes one), the usage chart is stacked input/output with
+# a legend and total cost (usageChart moved to usagechart.go so settings.go stays
+# under 500 lines), and the usage text lists yy mcp and yy skill; with
+# TestEditorOpensSeveralFiles, TestWorktreeExplorerFollowsWorktree, the usage
+# page legend checks and TestUsageListsSubcommands.
+internal/app 17904 17239
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).

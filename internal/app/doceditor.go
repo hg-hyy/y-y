@@ -361,13 +361,14 @@ func sameDocPath(a, b string) bool {
 	return aerr == nil && berr == nil && aa == bb
 }
 
-// openDoc asks for a file to edit.
+// openDoc asks for one or more files to edit, each opened in its own tab.
 func (a *app) openDoc() {
 	win := a.win
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Title:  tr("Open a file", "打开文件"),
-			Parent: win,
+			Title:    tr("Open a file", "打开文件"),
+			Parent:   win,
+			Multiple: true,
 			Filters: []mygo.FileFilter{{
 				Name:       tr("Text", "文本"),
 				Extensions: []string{"md", "markdown", "txt", "json", "go", "py", "js", "ts", "yaml", "yml", "toml", "csv"},
@@ -379,18 +380,26 @@ func (a *app) openDoc() {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		path := paths[0]
+		a.post(func() { a.openDocPaths(paths) })
+	}()
+}
+
+// openDocPaths reads the chosen files and opens each in its own tab; a file
+// that cannot be read is reported and the others still open.
+func (a *app) openDocPaths(paths []string) {
+	opened := 0
+	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
-			msg := err.Error()
-			a.post(func() { a.c.Toast(tr("Could not read the file: ", "无法读取文件：") + msg) })
-			return
+			a.c.Toast(tr("Could not read the file: ", "无法读取文件：") + err.Error())
+			continue
 		}
-		a.post(func() {
-			a.showFile(path, data)
-			a.panelTab.Set(tabDoc)
-		})
-	}()
+		a.showFile(path, data)
+		opened++
+	}
+	if opened > 0 {
+		a.panelTab.Set(tabDoc)
+	}
 }
 
 // saveDoc writes the document where it came from, asking where when it is new.

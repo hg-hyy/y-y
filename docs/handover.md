@@ -476,3 +476,15 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **预算**：`budget.txt` 上调 `internal/app 17853 17133`、`internal/approval 1421 1665`、`internal/policy 1275 691`（同次注释）；`allowlist.txt` 不变。
 - **文档**：`docs/security.md`（一句话结论新条目、桌面工具段、§2 审批顺序与记住/始终允许说明、为什么不是隔离边界、§5 执行面表 `bash` 行）、`README.md`（审批与红线段、已知边界）、`CHANGELOG.md`、本文件、`.ai-memory/*`、`.workbuddy/memory/2026-12-17.md`。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、全量 `go test ./... -count=1` 全绿；重建 `yy.exe`。
+
+## 29. 2026-12-17 体验项核查与补齐：多标签、worktree、mcp serve、Usage 图（#39）
+
+- **核查**：编辑器多标签与未保存保护（`doceditor.go` / `docguard.go`）、`/worktree`（`worktree.go` + `meta.json` 持久化 + 删除清理）、`yy mcp serve`（`internal/mcp/server.go` 8 个工具 + 审计 + 红线）、Usage 柱状图（`ui/chart`）此前均已实现；本轮补齐四处缺口：
+  - **编辑器打开多文件**：`openDoc` 的 `Dialog.Open` 改为 `Multiple: true`，新增 `openDocPaths(paths)` 逐个 `os.ReadFile` + `showFile`（各占一个标签；读失败 Toast 并继续），至少打开一个时 `panelTab.Set(tabDoc)`。
+  - **文件浏览器跟随 worktree**：`projects.go` 的 `followProject` 改为取 `a.folderFor(a.cur).cwd`（worktree 优先，回退当前项目路径）；`worktree.go` 在 `/worktree <分支>` 创建后与 `/worktree off` 移除后调用 `a.followProject()`。
+  - **Usage 图**：`usageChart` 移到新文件 `usagechart.go`（`settings.go` 851 → 784 行，allowlist 上限随之降到 784）：前 8 个聊天按输入/输出堆叠（输入 `fgAccent`、输出 `fgMuted` 圆角顶），下方图例行（Input/Output 色块 + 右对齐总成本，仅 `!totals.UnknownCost` 时显示）与说明 `Top chats by tokens: input and output stacked.`。
+  - **命令行帮助**：`headlessUsage` 补 `yy mcp ...` 与 `yy skill ...` 两行。
+- **测试**：`editor_tabs_test.go` 新增 `TestEditorOpensSeveralFiles`（两好一坏路径：2 个标签、活动为最后一个、坏路径不切标签）；`worktree_test.go` 新增 `TestWorktreeExplorerFollowsWorktree`（创建后 `dirPath == c.worktree`，`off` 后回到项目目录）；`settings_flow_test.go` 的 `TestUsagePage` 断言新说明与图例 `Input`/`Output`（`HasExactText`）；`version_test.go` 新增 `TestUsageListsSubcommands`。
+- **预算**：`budget.txt` 上调 `internal/app 17904 17239` 并注释；`allowlist.txt` 的 `internal/app/settings.go` 上限 845 → 784。
+- **文档**：`README.md`（Usage 页图、编辑器多选、worktree 与文件浏览器、设置面板/目录结构）、`CHANGELOG.md`、本文件、`.ai-memory/*`、`.workbuddy/memory/2026-12-17.md`。
+- **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、全量 `go test ./... -count=1` 全绿；重建 `yy.exe`。

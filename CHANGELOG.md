@@ -185,3 +185,10 @@ First release with signed updates.
   can be remembered for the session or always allowed, and their dialog shows
   no remember box. The checks are text heuristics; scripts or variable-built
   paths can still get past them.
+- Editor and explorer polish: the editor's `Open a file` dialog takes several
+  files at once and opens each in its own tab (a file that cannot be read is
+  reported and the rest still open), and the file explorer follows a chat into
+  its git worktree and back to the project folder when `/worktree off` removes
+  it. The usage page chart now stacks input below output with an
+  Input/Output legend and the total cost beside it, and the command-line usage
+  text lists `yy mcp` and `yy skill`.

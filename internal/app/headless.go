@@ -27,6 +27,8 @@ const headlessUsage = `Usage:
   yy -p "prompt" --json           print one JSON event per line
   yy -c -p "prompt"               continue the most recent chat
   yy --version                    print the build version
+  yy mcp ...                      manage MCP servers or serve yy's tools (yy mcp help)
+  yy skill ...                    list, add or remove skills (yy skill help)
 `
 
 var errNotHeadless = errors.New("not a headless invocation")

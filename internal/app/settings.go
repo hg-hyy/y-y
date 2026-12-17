@@ -9,7 +9,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/chart"
 
 	"yy/internal/applog"
 	"yy/internal/approval"
@@ -526,7 +525,7 @@ func (a *app) settingsUsage() {
 				})
 				ui.Text(usageTotalsLine(totals)).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(2))
 			})
-			usageChart(rows)
+			usageChart(rows, totals)
 			ui.Text(tr("Chats by tokens used, largest first.", "按 Token 用量从高到低排列的聊天。")).
 				Style(s.FontSize(11.5), s.TextColor(fgFaint), s.PaddingTop(4))
 			for _, row := range rows {
@@ -782,51 +781,4 @@ func (a *app) saveSettings() {
 		return
 	}
 	a.c.Toast(tr("Saved. yy now asks ", "已保存。yy 现在使用 ") + a.cfg.Model)
-}
-
-// usageChart draws the top chats' total tokens as bars: input and output
-// tokens stacked, so the largest users stand out at a glance.
-func usageChart(rows []usageRow) {
-	n := len(rows)
-	if n > 8 {
-		n = 8
-	}
-	if n == 0 {
-		return
-	}
-	labels := make([]string, n)
-	values := make([]float64, n)
-	var maxV float64
-	for i := 0; i < n; i++ {
-		labels[i] = shortUsageLabel(rows[i].Title)
-		values[i] = float64(rows[i].tokens())
-		if values[i] > maxV {
-			maxV = values[i]
-		}
-	}
-	if maxV <= 0 {
-		return
-	}
-	x := chart.NewBand(labels...).Padding(0.3, 0.1)
-	y := chart.NewLinear(0, maxV).Nice(4)
-	chart.Plot(chart.Axes{Left: y.Ticks(4), Bottom: x.Ticks(), Gap: 4}, func(area ui.Element) {
-		for i := 0; i < n; i++ {
-			chart.Rect(x.Band(i), y.Span(0, values[i])).
-				Style(s.Background(fgAccent), s.Radius(3))
-		}
-	}).Style(s.Height(150), s.Width(s.Fill))
-	ui.Text(tr("Top chats by tokens.", "Token 用量最高的聊天。")).
-		Style(s.FontSize(11), s.TextColor(fgFaint))
-}
-
-// shortUsageLabel cuts a chat title for a chart axis label.
-func shortUsageLabel(title string) string {
-	title = convTitle(title)
-	if strings.TrimSpace(title) == "" {
-		title = tr("New chat", "新聊天")
-	}
-	if r := []rune(title); len(r) > 8 {
-		return string(r[:8]) + "…"
-	}
-	return title
 }

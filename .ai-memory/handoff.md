@@ -129,3 +129,7 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 ## 2026-12-17 #38 bash 边界缓解
 - 已完成：`internal/policy/shellwrite.go`（`DesktopInputCommand`/`ShellWritesOutside`）；`DecideCall` 非 unsafe 下 bash 桌面输入/写工作区外均 Ask；`CanAlwaysAllow`、`ToolAllowedRule` 不放行；弹窗隐藏记住框；测试 `policy/shellwrite_test.go`、`approval/shellwrite_test.go`、`app/shellboundary_flow_test.go`；文档 security/README/CHANGELOG/handover §28 同步。
 - 下一步：#39 体验项核查（多标签/worktree/mcp serve/Usage 图）→ #40 发布与 CI 收尾。
+
+## 2026-12-17 #39 体验项核查与补齐
+- 已完成：编辑器 `Open a file` 多选多标签（`openDocPaths`）；文件浏览器跟随 worktree（`followProject` 用 `folderFor(c).cwd`，创建/移除后调用）；Usage 图改输入/输出堆叠 + 图例 + 总成本（`usagechart.go` 从 settings.go 拆出，settings.go 784 行）；命令行帮助补 `yy mcp`/`yy skill`。测试 `TestEditorOpensSeveralFiles`、`TestWorktreeExplorerFollowsWorktree`、`TestUsagePage` 图例、`TestUsageListsSubcommands`；`budget.txt` app 17904/17239、allowlist settings.go 784；文档 README/CHANGELOG/handover §29 同步。
+- 下一步：#40 发布与 CI 收尾（CI 加 golden/`-race`、release workflow 核查与人工验证步骤记录、文档与最终提交）。

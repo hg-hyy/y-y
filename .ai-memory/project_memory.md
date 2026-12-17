@@ -196,3 +196,11 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - `internal/policy/shellwrite.go`（新）：`DesktopInputPattern`/`DesktopInputCommand`（bash 匹配 `SendKeys`/`SendWait`/`SendInput`/`keybd_event`/`mouse_event`/`user32`/`WM_CHAR`/`WM_KEYDOWN`/`WM_KEYUP`/`Add-Type`，`IsDangerousCommand` 并入）；`ShellWritesOutside(name,argsJSON,root)`（`shellSegments` 按 `; | & 换行` 切分、识别 `>`/`>>` 与 `shellWriteVerbs`、嵌套 `powershell -Command`/`cmd /c`/`bash -lc`；`pathOutsideWorkspace` 展开 `~`/`$HOME`/`$env:USERPROFILE`/`%USERPROFILE%`、Git Bash `/c/...`、忽略设备名与变量，`withinRoot` 大小写不敏感）。
 - `internal/approval/caps.go`：`DecideCall` 在 `CapMeta` 后、路径规则前：非 `unsafe` 的 `bash` 桌面输入 → Ask（原因指向 `desktop_*`）；写工作区外 → Ask（`this command writes outside the workspace: <root>`）；`CanAlwaysAllow` 对 `ShellWritesOutside` 为 false；`allow.go` 的 `ToolAllowedRule` 在 `WorkspaceFrom(ctx)` 下拒绝写外的 bash 自动放行；`approvaldialog.go` 对写外 bash 把记住键置空（不显示记住框与 Always allow）。
 - 测试：`policy/shellwrite_test.go`、`approval/shellwrite_test.go`、`app/shellboundary_flow_test.go`。`budget.txt` app 17853/17133、approval 1421/1665、policy 1275/691。文档 security/README/CHANGELOG/handover §28 同步。
+
+## 体验项核查与补齐：多标签、worktree、mcp serve、Usage 图（2026-12-17，#39）
+- 核查结论：编辑器多标签/未保存保护、`/worktree`、`yy mcp serve`、Usage 图均已实现；本轮补齐四处缺口。
+- `internal/app/doceditor.go`：`openDoc` 多选（`Multiple: true`）+ `openDocPaths(paths)`（逐个 `showFile`，坏路径 Toast 继续，有打开才切 `tabDoc`）。
+- `internal/app/projects.go`：`followProject` 取 `a.folderFor(a.cur).cwd`（worktree 优先）；`worktree.go` 创建/移除后调用 `followProject()`。
+- `internal/app/usagechart.go`（新，从 settings.go 拆出）：`usageChart(rows, totals)` 输入/输出堆叠柱 + Input/Output 图例 + 总成本（`!totals.UnknownCost`）+ 说明 `Top chats by tokens: input and output stacked.`；`settings.go` 851 → 784 行（allowlist 上限降为 784）。
+- `internal/app/headless.go`：`headlessUsage` 增 `yy mcp ...` 与 `yy skill ...`。
+- 测试：`TestEditorOpensSeveralFiles`、`TestWorktreeExplorerFollowsWorktree`、`TestUsagePage` 图例断言、`TestUsageListsSubcommands`。`budget.txt` app 17904/17239。文档 README/CHANGELOG/handover §29 同步。
