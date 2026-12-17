@@ -13,7 +13,11 @@ func (a *app) toolNames() []string {
 		if a.cfg.Tools.web() {
 			names = append(names, "fetch_url", "web_search")
 		}
-		return append(names, "now", "ask_user")
+		names = append(names, "now", "ask_user")
+		if a.cfg.Memory.enabled() {
+			names = append(names, "memory_read", "memory_search", "memory_list")
+		}
+		return names
 	}
 	names := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg"}
 	if a.cfg.Tools.web() {
@@ -24,5 +28,8 @@ func (a *app) toolNames() []string {
 		names = append(names, desktopToolNames()...)
 	}
 	names = append(names, "run_script")
+	if a.cfg.Memory.enabled() {
+		names = append(names, "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete")
+	}
 	return append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 }

@@ -25,7 +25,9 @@ func TestToolSchemaBudget(t *testing.T) {
 	if desktop.Supported() {
 		wantNames = append(wantNames, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard")
 	}
-	wantNames = append(wantNames, "run_script", "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
+	wantNames = append(wantNames, "run_script",
+		"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
+		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 	if len(list) != len(wantNames) {
 		t.Fatalf("got %d tools, want %d", len(list), len(wantNames))
 	}
@@ -56,9 +58,9 @@ func TestToolSchemaBudget(t *testing.T) {
 	}
 	// The budget: descriptions plus schemas, all tools together. Raise it on
 	// purpose when a tool really needs more words.
-	budget := 6300 // 6226 measured, including run_script
+	budget := 7600 // 7517 measured, including run_script and the memory tools
 	if desktop.Supported() {
-		budget = 7500 // 7464 measured, including the five desktop_* tools and run_script
+		budget = 8800 // 8755 measured, including the five desktop_* tools, run_script and the memory tools
 	}
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)
@@ -118,6 +120,11 @@ func TestToolSchemasMarkRequiredFields(t *testing.T) {
 		{"browser_type", []string{"text"}, []string{"ref", "selector", "submit"}},
 		{"browser_eval", []string{"script"}, nil},
 		{"run_script", []string{"script"}, nil},
+		{"memory_read", []string{"name"}, []string{"scope"}},
+		{"memory_search", []string{"query"}, []string{"scope"}},
+		{"memory_list", nil, []string{"scope"}},
+		{"memory_write", []string{"name", "description", "content"}, []string{"scope", "type"}},
+		{"memory_delete", []string{"name"}, []string{"scope"}},
 		{"desktop_screenshot", nil, nil},
 		{"desktop_windows", nil, nil},
 		{"desktop_focus", []string{"id"}, nil},

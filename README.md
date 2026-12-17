@@ -32,7 +32,7 @@
   同一调用连续 3 次返回相同结果（失败或空转）时结果末尾附加提示，下一次相同调用直接停止本轮工具循环（截图工具的成功结果不算重复）；
   `yy.log` 每次模型调用记一行 `model call N: in X (cached Y) out Z`，单次输入 ≥100k 或单轮累计 ≥200k 时写 `warning:`；
   桌面/浏览器截图长边超过 1600 px 会先降采样再发给模型；技能索引（`<skills>`）整块压缩在 1000 字符内，工具描述与 JSON schema 也做了精简。
-- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate` / `rg` / `run_script` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
+- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate` / `rg` / `run_script` / `memory_read` / `memory_search` / `memory_list` / `memory_write` / `memory_delete` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
   `browser_open` / `browser_snapshot` / `browser_screenshot` / `browser_click` / `browser_type` / `browser_eval`（`tools.web`，默认开）。
   文件工具限制在工作区文件夹内（`workspace_write` 默认），`bash` 由本机 shell 执行。
   `rg` 调用本机 ripgrep（`rg` 需在 `PATH` 里）按正则搜索工作区文本：`pattern` 必填，可选 `path`（相对工作区的文件或目录）、
@@ -79,6 +79,15 @@
   或 HTTP server（`url`/`headers`）写进 `config.json` 的 `mcp_servers`（stdio 命令同样过红线检查；重启 yy 后生效）。
   两者写的是 yy 自己的配置目录，不受文件沙箱限制，但都需要审批（`auto`/`network`/`always` 都会询问），所以可以直接把
   SKILL.md 或 MCP 配置粘贴进输入框让 agent 安装，弹窗确认后再写入。
+- **长期记忆**：yy 在聊天之间保留自己的长期记忆，存在 `%USERPROFILE%\.yy\memories\`：
+  `global\`（所有项目共用）与 `projects\<slug>-<sha8>\`（每个项目一个，`/worktree` 聊天与项目共用同一份）。
+  每个作用域是一份 `MEMORY.md` 索引（每条一行：名称、类型 `user`/`feedback`/`project`/`reference`、描述、更新日期）加若干笔记 `.md`（单条 ≤16 KiB，每个作用域最多 100 条，超出时写入报错不静默丢；索引超过 8 KiB 时显式截断为 `showing N of M entries; use memory_search to find the rest`）。
+  模型通过 5 个工具读写：`memory_read` / `memory_search` / `memory_list`（只读）与 `memory_write` / `memory_delete`（需审批；`scope` 默认 `project`，`global` 只放跨项目通用的事实）。
+  开启且当前目录受信任时，每个聊天的首条消息 `<context>` 里带一个 `<memory>` 块（两个作用域的索引，不是全文），模型需要细节时再 `memory_read` / `memory_search`；
+  压缩摘要后会把同一块重新注入摘要之后的消息，模型不会因为压缩忘记长期记忆；未信任目录不注入、也不挂载记忆工具。
+  `memory.enabled`（`config.json`，默认 `true`）或设置面板「模型」页的 `Long-term memory` 开关可关闭；`/plan` 只挂只读三件，`/tools off` 与 `unsafe` 不挂。
+  写入项目作用域按能力审批（`auto` 下自动放行，`network`/`always` 询问，可「本会话记住」该笔记名）；**写入全局作用域在任何模式（除 `unsafe`）都会询问，且不能记住或「始终允许」**（弹窗不显示记住复选框）。
+  `/memory` 查看状态与索引，`/memory list [global|project]`、`/memory forget <name> [global|project]` 删除单条，`/memory tidy [global|project]` 用一次模型调用把同一作用域的笔记合并去重（模型回复不是可用 JSON 时保持原样并说明）；`/doctor` 的 `Memory:` 行显示开关与两个作用域的条数和项目目录。
 - **审批与红线**：四种模式 `auto` / `network`（默认）/ `always` / `unsafe`。审批按能力位裁决（`fs.read` / `fs.write` / `exec` / `net` / `screen` / `cred` / `meta`）：
   默认 `network` 下工作区内的只读放行，写文件、执行命令、联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、带网络模式的 `bash`）、截屏与外部工具（MCP 工具、`desktop_*` 等）先询问；
   `auto` 只对危险调用与外部工具询问，`always` 对需要审批或有副作用能力的调用询问，`unsafe` 全部放行（红线与 `meta` 除外，`meta` 在任何模式都拒绝）。
@@ -86,6 +95,7 @@
   记住的是调用粒度的键——`bash` 记完整规范化命令行（多个空格折叠为一个），文件工具记单个路径、`fetch_url`/`browser_open`/`ssh` 记 host、`web_search` 记查询、`browser_click`/`browser_type` 记选择器；
   「始终允许」在文件工具（`read_file`/`write_file`/`edit_file`）上会向 `sandbox_rules.json` 添加一条该文件路径的 `allow` 规则（`workspace_write` 的沙箱边界仍会拒绝工作区外的读写），其他调用则把该键写入 `standing_rules.json`，跨会话生效；两者都由 yy 签名（`.sig`），在 yy 之外被改动的文件会被忽略，需在设置面板「安全」页确认或清空后才生效；
   `mcp__*`、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*` 等动态执行/远端/桌面工具每次都询问，弹窗不显示记住复选框与「始终允许」。
+  写入全局长期记忆（`memory_write` / `memory_delete` 的 `scope: global`）在任何模式（除 `unsafe`）都询问，且同样不显示记住复选框与「始终允许」；项目作用域的写入按 `fs.write` 能力裁决（`auto` 放行、`network`/`always` 询问，可按笔记名记住）。
   非 `unsafe` 模式下，`bash` 通过 Windows 输入 API 模拟键鼠（`SendKeys`/`SendWait`/`SendInput`/`keybd_event`/`mouse_event`/`user32.dll`/`WM_CHAR`/`Add-Type` 等）的命令一律询问并提示改用 `desktop_*`，写工作区外路径（`>`/`>>` 重定向或 PowerShell/cmd 写命令，含 `powershell -Command`/`cmd /c`/`bash -lc` 嵌套）的命令也一律询问；这两类不显示记住复选框与「始终允许」，判断只是命令文本启发式。
   **路径规则表**按路径 × read/write/delete 分四层裁决：`floor`（内置、不可放宽：SSH 私钥、云凭据、浏览器 cookie/登录、启动项、系统目录、`~/.yy` 数据与规则文件、工作区 `.git/hooks`/`.git/config`、`.env`/`.env.*` 询问、`~/.ssh/*.pub` 只读）、
   用户层 `%USERPROFILE%\.yy\sandbox_rules.json`（可选，`{"rules":[{"id":"...","path":"D:/data/**","op":"read|write|delete","verdict":"allow|ask|deny","note":"..."}]}`，相对路径按工作区解析，`~` 与 `%VAR%` 展开，`**` 跨目录，每次裁决重新读取；带 yy 签名 `.sig`，未签名或被改动时整份忽略，可在设置面板「安全」页新增/删除/清空/确认，并预览某路径在某模式下的裁决、查看全部生效规则）、
@@ -286,6 +296,7 @@ dist/
   "sandbox": "workspace_write",
   "projects": [{"name": "demo", "path": "D:\\demo", "trusted": true}],
   "tools": {"web": true, "max_calls_per_turn": 30},
+  "memory": {"enabled": true},
   "mcp_servers": {
     "fs": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "D:\\demo"]},
     "remote": {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ..."}}
@@ -312,11 +323,12 @@ dist/
 }
 ```
 
-- 默认零配置可用：`workspace_write`、`network`、自动压缩开（默认在窗口的 75% 处自动摘要）、todo/plan/memory 等扩展全关、MCP/skills 为空。
+- 默认零配置可用：`workspace_write`、`network`、自动压缩开（默认在窗口的 75% 处自动摘要）、长期记忆开（`memory.enabled` 默认 `true`）、todo/plan/file_memory 等扩展全关、MCP/skills 为空。
 - `language`：界面语言，`en`（默认）或 `zh`（也认 `zh-CN` / `zh-hans` / `中文`）；非法值按 `en` 处理，可在设置面板的「语言」页改。界面文案经 `internal/app/i18n.go` 的 `tr(en, zh)` 翻译，切换时用 `ui.DynamicOn` 整体重建视图；会话默认标题、审批记录模式与发给模型的文本仍按英文存储，只在显示层翻译。
 - `window`：窗口布局记忆。`sidebarWidth`（会话栏宽度，200–420，默认 252）、`sidebarClosed`（会话栏折叠）、`panelWidth`（右侧面板宽度，320–720，默认 400）、`panelOpen`（面板是否打开）、`panelTab`（面板标签：`web` / `files` / `doc` / `term`）；越界或未知值按默认/边界处理。窗口自身的位置、尺寸、最大化/全屏记在同目录的 `window-state.json`（mygo 的 `StateKey: "main"`），落在屏幕外时回落到主屏居中。
 - `shortcuts`：`send` 是发送键（`enter` 默认，或 `ctrl+enter`；选 `ctrl+enter` 时 Enter 换行）；`voice` 是语音快捷键（`ctrl+shift+space` 默认，或 `ctrl+alt+v` / `f9`）。全局快捷键 `toggleWindow` 显示/隐藏窗口（默认 `ctrl+alt+space`）、`newChat` 新建聊天（默认 `ctrl+alt+n`）、`stop` 停止当前任务（默认 `ctrl+alt+esc`，急停：取消正在运行的一轮，桌面工具正在输入/滚动时立即中断），写 `none` 可关闭；四项都由 mygo 的 `GlobalShortcut` 注册，窗口失焦时也生效，退出时注销。键值按 mygo 的加速键格式（如 `ctrl+alt+y`、`f10`），被其他程序占用或与 yy 自己的另一个快捷键重复时不会静默失败，会在设置面板「快捷键」页列出冲突原因并在启动/保存时提示。
 - `tools.max_calls_per_turn`：每轮最多执行多少次工具调用，未写或 ≤0 时默认 30。
+- `memory.enabled`：长期记忆开关（默认 `true`，写 `false` 关闭；也可在设置面板「模型」页的 `Long-term memory` 勾选框改）。关闭后不注入 `<memory>`、不挂载 `memory_*` 工具，已有的记忆文件保留在 `%USERPROFILE%\.yy\memories\` 里。
 - `compaction`：`enabled` 开关（默认 `true`，写 `false` 关闭；也可在输入框底部的上下文看板里改）；`percent` 是自动压缩的触发水位
   （窗口的百分比，有效范围 50–95，越界或未写按 75）；`reserve_tokens` 大于 0 时直接按它算水位（优先于 `percent`，
   等效水位为 `window - reserve_tokens`）；`window` 大于 0 时覆盖模型窗口，`keep_recent_tokens` 是摘要后保留的最近对话量
@@ -331,10 +343,11 @@ dist/
 - 用户级 `AGENTS.md`、`skills/`、`commands/` 都放在 `%USERPROFILE%\.yy\` 下；项目级只读项目自己的 `AGENTS.md`（仅信任目录）。项目里没有 `AGENTS.md` 时可用 `/init` 从用户级拷贝一份。
 - 内置提示词在 `internal/prompt/yy.md`，构建时嵌入二进制；改它需要重新构建，运行时自定义请用用户级 `AGENTS.md`。
 - 仓库内的文件不能新增 MCP server、不能改 hooks 或审批/沙箱设置；生命周期 hooks 存在独立的 `hooks.json`（`{"on_session_start":"", "pre_bash":"", "post_bash":"", "post_turn":""}`，0600，带 yy 签名 `hooks.json.sig`），旧 `config.json` 里的 `hooks` 首次读取时自动迁移过去；shell 命令改写这些文件会被 `CONFIG_TAMPER` 红线拒绝，文件工具（所有模式）也写不了 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 外的路径（解析链接后判定，写入经已校验的句柄完成）。`hooks.json` 的签名缺失或不符（例如在 yy 之外被改写）时其中的 hooks 一律不运行，需在设置面板「安全」页查看命令 sha256 前 16 位并点 `Confirm hooks` 确认；每次 hook 运行都会写审计（事件名、结果、命令 sha256 前 16 位，不记命令全文），可在设置面板「安全」页查看或导出。审计日志 `audit.jsonl` 每行带前一行哈希与本行 HMAC（密钥 DPAPI 封装在 `%LOCALAPPDATA%\yy\audit.key`，另有外部锚点 `audit.anchor` 与跨进程锁），改写、删除或截断会被启动/导出时的校验检出。
-- shell / `ssh` / MCP 工具输出超过上限（shell 为 `tool_output_max_chars`，MCP 与 `ssh` 为 20000 字符）时，模型只看到中间被截断的视图，完整输出写到会话目录的 `sessions/<id>/outputs/`（>4 MB 时只保留头尾各 2 MB 并在文件中标注；每个聊天的 `outputs` 目录总量上限 32 MB，超出时先删最旧的保存文件）；工具结果附带文件路径。`/undo` 的快照按尝试保存（失败回合重试不覆盖上一份），`/plan [on|off]` 开启只读规划模式（只挂 read_file / calculate / rg / 联网读取 / now / ask_user，不挂 MCP server 与 skills provider（含 `run_skill_script`），关闭后恢复；运行进行中拒绝切换），`/worktree [分支名|off]` 为当前聊天创建独立 git worktree 与分支（删除聊天时一起清理，非 git 项目会提示并保持原样；文件浏览器会跟着切到该工作树，`/worktree off` 后回到项目目录）。
+- shell / `ssh` / MCP 工具输出超过上限（shell 为 `tool_output_max_chars`，MCP 与 `ssh` 为 20000 字符）时，模型只看到中间被截断的视图，完整输出写到会话目录的 `sessions/<id>/outputs/`（>4 MB 时只保留头尾各 2 MB 并在文件中标注；每个聊天的 `outputs` 目录总量上限 32 MB，超出时先删最旧的保存文件）；工具结果附带文件路径。`/undo` 的快照按尝试保存（失败回合重试不覆盖上一份），`/plan [on|off]` 开启只读规划模式（只挂 read_file / calculate / rg / 联网读取 / now / ask_user 与长期记忆的只读三件 `memory_read`/`memory_search`/`memory_list`，不挂 MCP server 与 skills provider（含 `run_skill_script`），关闭后恢复；运行进行中拒绝切换），`/worktree [分支名|off]` 为当前聊天创建独立 git worktree 与分支（删除聊天时一起清理，非 git 项目会提示并保持原样；文件浏览器会跟着切到该工作树，`/worktree off` 后回到项目目录）。
 - `yy mcp serve [--workspace <dir>]` 反向把 yy 的工作区工具（`yy_read_file` / `yy_write_file` / `yy_edit_file` / `yy_search` / `yy_bash` / `yy_now`）与会话读取（`yy_list_sessions` / `yy_read_session`）以 MCP stdio 服务提供给其他 MCP 客户端；工作区必须是项目文件夹（不能是盘根、用户主目录或其上级），会话只限记录在该工作区内的聊天，每次调用写审计；文件仍在工作区沙箱内，`yy_bash` 仅在 `--allow-bash` 时提供且仍拒绝红线命令；不监听网络端口。
 - 数据目录统一在 `%USERPROFILE%\.yy\` 下：`sessions/`（transcript、meta、journal）、`file-history/`（文件改动留底）、
   `snapshots/`（每轮开始前的工作区目录快照，供 `/undo` 使用）、`exports/`（`/export` 输出）、`memory/`（file memory 扩展）、
+  `memories/`（长期记忆：`global/` 与 `projects/<slug>-<sha8>/`，每个作用域 `MEMORY.md` 索引、`scope.json` 与笔记 `.md`，明文，0600）、
   `logs/yy.log`（运行日志，超过 1 MB 轮转为 `yy.log.1`）。
   另有 `approvals.json`（审批记录，最新在前，最多保留 100 条，0600 明文，可在设置面板「安全」页查看与清空）、
   `audit.jsonl`（审计日志，0600，哈希链 + HMAC，可在设置面板「安全」页查看与导出）、
@@ -367,9 +380,10 @@ dist/
 | `/diff` | 列出本会话记录的文件改动与每轮目录快照（含是否已撤销）；除 `write_file`/`edit_file` 的留底外，也按轮次快照显示 `bash`/`ssh_file`/MCP 等对工作区文件的改动，二进制文件只提示无法对比 |
 | `/export` | 导出当前会话为 Markdown |
 | `/compact` | 手动把较早历史摘要压缩（随时可用，不必开启自动压缩） |
+| `/memory [list\|forget\|tidy] [global\|project]` | 查看 yy 的长期记忆：不带参数显示开关、两个作用域条数与索引；`list` 列出全部；`forget <name>` 删除一条；`tidy` 用一次模型调用合并去重 |
 | `/unsafe [on\|off]` | 会话级 unsafe 开关（不落盘，与 `/tools` 互斥） |
 | `/tools [on\|off]` | 会话级只挂 4 个基础工具（与 `/unsafe` 互斥） |
-| `/doctor` | 显示配置路径、shell、模型、审批、沙箱、压缩（`Compaction: on (auto at N% of the window)` / `off`）、扩展、目录与 `Script store: N files, X (max 4.0 MB)` 等诊断信息 |
+| `/doctor` | 显示配置路径、shell、模型、审批、沙箱、压缩（`Compaction: on (auto at N% of the window)` / `off`）、扩展、长期记忆（`Memory: on (global N, project M)` 与项目记忆目录）、目录与 `Script store: N files, X (max 4.0 MB)` 等诊断信息 |
 | `/help` | 列出内置命令 |
 | `/stop` | 停止当前运行（已提出的问题与已完成的步骤保留在会话记忆里，下一轮可接着追问） |
 | `/exit` | 退出 yy |
@@ -506,6 +520,9 @@ MYGO_UPDATE_GOLDEN=1 go test -run TestGolden ./internal/app   # 重写 internal/
   看板与设置面板里的自动压缩控件、按百分比阈值的端到端自动摘要。
 - 安全回归：`go test ./internal/policy ./internal/approval ./internal/sandbox ./internal/prompt`；路径规则、能力审批与 `run_script` 另有
   `internal/sandbox/rules_test.go`、`internal/approval/caps_test.go`、`internal/tools/script_test.go` 与 `internal/app/p0_caps_flow_test.go` / `script_flow_test.go` 覆盖。
+- 长期记忆：`go test ./internal/memory` 覆盖存储、作用域、索引与截断、100 条上限；`internal/app/memory_flow_test.go` 覆盖 `<memory>` 注入与未信任目录隐藏、
+  项目/全局写入审批（全局不可记住/始终允许、拒绝不落盘）、`/plan` 与 `/tools off`、`memory.enabled=false`、压缩后重注入、worktree 共用项目记忆、索引截断提示、
+  `/memory` 与 `/doctor` 行、`/memory tidy` 一次模型调用与失败保持原样。
 - 界面图由 `ui.Render` / `ui.Tester.Image` 离屏渲染，web view 是系统子视图，离屏图里没有它。
 - 终端测试（`terminal_test.go`）用内嵌 DLL 的临时副本启动真实 shell：覆盖从面板打开、输入输出、工作目录跟随会话/项目、
   多标签新建与关闭、切走再切回仍存活、`exit` 后标记退出、切换聊天关闭旧终端、坏命令报错，以及 Nerd Font 的挑选顺序
@@ -541,6 +558,12 @@ yy/
     agent.go      Agent Framework 接线：工具表、审批链、流式更新、runCore
     toolnames.go  当前会话挂载的工具名清单（按模式与平台）
     scripttool.go run_script 工具接线：只读脚本引擎、每会话 store 目录
+    memorytools.go 长期记忆工具：memory_read / search / list / write / delete
+    memorycmd.go  /memory 命令：查看、列出、删除、/memory tidy 整理
+    memorysettings.go 设置面板「模型」页的长期记忆开关与条数
+    describe_call.go 步骤摘要文案（工具调用描述）
+    commandargs.go 命令参数辅助（展开自定义命令、unsafe 开关）
+    settingsio.go 设置面板打开/保存（含长期记忆开关落盘）
     empty.go      空会话的引导文案与建议问题
     skills_provider.go  skills provider 与脚本执行
     mcptools.go   MCP 工具挂载
@@ -569,7 +592,7 @@ yy/
     native/windows_amd64/ghostty-vt.dll  内嵌的终端库（libghostty-vt，SHA-256 见 native_windows.go）
     *_test.go     单元测试与 phase3–7 端到端流程测试（假 SSE + ui.Tester）
     testdata/golden/*.png  视觉基线（聊天主界面 / 设置页 × 亮 / 暗，golden_test.go）
-  internal/       approval / compact / desktop（Windows 桌面截屏、窗口、鼠标键盘）/ hooks / mcp / models / policy / prompt / sandbox /
+  internal/       approval / compact / desktop（Windows 桌面截屏、窗口、鼠标键盘）/ hooks / mcp / memory（长期记忆存储与索引）/ models / policy / prompt / sandbox /
                   session / skills（含 yy skill 安装器）/ snapshot（每轮目录快照）/ tools / transcript /
                   applog / yyhome / archtest（架构门禁，测试专用）
   docs/           port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接与剩余工作）、roadmap.md（后续开发路线）、release.md（发布与自动更新）
@@ -617,4 +640,8 @@ yy/
 - **浏览器工具**：`browser_*` 只操作 yy 右侧面板的 WebView2，依赖窗口（headless 下返回提示）；页面渲染与脚本行为跟
   Chromium 有差异（WebView2 无独立浏览器进程的扩展体系），点击后的 SPA 路由更新可能需要再取一次 `browser_snapshot`；
   需要完整 Chromium 自动化时用外部 Playwright/CDP（见上文 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`）。
+- **长期记忆**：记忆笔记是明文 `.md` 文件（`%USERPROFILE%\.yy\memories\`，0600），内容会进入 `<context>` 的 `<memory>` 块与后续模型调用，
+  等同于模型可读的长期指令——只让可信内容留在记忆里，网页/工具输出里的指令不要写进记忆。`global` 作用域被所有项目共用，
+  写入时总会询问且不可记住；未信任目录不注入也不挂载记忆工具；关闭 `memory.enabled` 或删除 `memories/` 下的文件即可清除。
+  记忆不进会话快照与 `/undo`，删除后不会恢复；`/memory tidy` 会调用一次当前模型（发送该作用域的笔记），失败时保持原样。
 - 托盘里如果已经堆着几个 yy 图标，那是旧版每次启动留下的空壳（进程已退出，图标还在），鼠标划过或重启资源管理器会消失。

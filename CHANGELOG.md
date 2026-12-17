@@ -3,6 +3,28 @@
 What each release of yy changed. The section of a version becomes the
 release notes the update window shows (see `docs/roadmap.md` P0-2).
 
+## Unreleased
+
+- Long-term memory: yy keeps notes between chats under
+  `%USERPROFILE%\.yy\memories\`, in a `global` scope shared by every project
+  and a per-project scope (a worktree chat shares its project's notes). Each
+  scope has a `MEMORY.md` index and Markdown notes (at most 16 KiB each and
+  100 per scope; a larger index is cut with an explicit
+  `showing N of M entries` line).
+- Five memory tools: `memory_read`, `memory_search` and `memory_list` are
+  read-only (also mounted in `/plan`); `memory_write` and `memory_delete` ask
+  for approval. The model defaults to the project scope; writes to the
+  `global` scope ask in every mode except `unsafe` and can never be
+  remembered or always allowed. Untrusted folders get no `<memory>` block and
+  no memory tools; `memory.enabled` (default `true`) turns the feature off.
+- The first message's `<context>` carries a `<memory>` block with the indexes
+  of both scopes, and the same block is put back after a compaction summary.
+- `/memory` shows the status and indexes, `/memory list [global|project]`,
+  `/memory forget <name> [global|project]` and `/memory tidy [global|project]`
+  (merges duplicates with one model call and leaves the notes alone if the
+  answer is unusable); `/doctor` reports the memory switch and counts, and
+  the model settings page has the switch with both folders.
+
 ## 0.1.0
 
 First release with signed updates.

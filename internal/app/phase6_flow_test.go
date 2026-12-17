@@ -487,12 +487,14 @@ func TestExtensionsDefaultSnapshot(t *testing.T) {
 	if desktop.Supported() {
 		want = append(want, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard")
 	}
-	want = append(want, "run_script", "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
+	want = append(want, "run_script",
+		"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
+		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 	got := toolNamesOf(body)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools = %v, want exactly %v", got, want)
 	}
-	wantPrompt := prompt.DefaultInstructions(true, desktop.Supported(), a.cur.store.Path())
+	wantPrompt := prompt.DefaultInstructions(true, desktop.Supported(), a.cfg.Memory.enabled(), a.cur.store.Path())
 	if sys := systemTextOf(body); sys != wantPrompt {
 		t.Fatalf("system prompt changed from the default:\n--- got ---\n%s\n--- want ---\n%s", sys, wantPrompt)
 	}
@@ -561,7 +563,7 @@ func TestExtensionsSwitchOn(t *testing.T) {
 			if tc.wantPrompt != "" && !strings.Contains(sys, tc.wantPrompt) {
 				t.Errorf("system prompt is missing %q:\n%s", tc.wantPrompt, sys)
 			}
-			if tc.wantTools == nil && !strings.Contains(sys, "editable context is stored in") {
+			if tc.wantTools == nil && !strings.Contains(sys, "editable context is ") {
 				t.Errorf("system prompt lost the default instructions:\n%s", sys)
 			}
 		})

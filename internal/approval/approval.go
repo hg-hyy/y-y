@@ -40,6 +40,13 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 		return Decision{Verdict: Deny, Reason: p.Refusal()}
 	}
 	n := strings.ToLower(strings.TrimSpace(name))
+	if n == "memory_write" || n == "memory_delete" {
+		// A memory write follows the capability table: a global write asks
+		// in every mode but unsafe, a project write follows its file-write
+		// capability. With no workspace in ctx the chat may have a project,
+		// so only an explicit global scope is caught here.
+		return DecideCaps(m, ToolCaps(n, argsJSON), n, argsJSON)
+	}
 	switch m {
 	case Unsafe:
 		return Decision{Verdict: Allow}
@@ -281,6 +288,8 @@ func (c Call) Label() string {
 			}
 			return label
 		}
+	case "memory_read", "memory_write", "memory_delete", "memory_search", "memory_list":
+		return memoryLabel(c.Name, args)
 	}
 	if a := oneLine(c.Arguments, 100); a != "" {
 		return c.Name + " " + a
@@ -411,6 +420,8 @@ func (c Call) Detail() string {
 			return "Adds the MCP server " + name + " to config.json at " + oneLine(u, 200) + "."
 		}
 		return "Adds an MCP server to config.json."
+	case "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete":
+		return memoryDetail(args)
 	}
 	return "Runs the tool on this computer."
 }

@@ -64,6 +64,12 @@
   `mcp_add` 把 server 写进 `config.json` 的 `mcp_servers`；两者在文件沙箱之外，但按外部工具审批（`auto`/`network`/`always`
   都会询问，`unsafe` 放行），`mcp_add` 的 stdio 命令还过红线检查；安装的 skill 会成为后续会话的指令、MCP server 之后以
   当前用户权限运行（见第 5 节）。
+- **长期记忆是模型可读写的明文文件**：`memory_read` / `memory_search` / `memory_list` / `memory_write` / `memory_delete` 读写
+  `%USERPROFILE%\.yy\memories\` 下的 `global\`（所有项目共用）与 `projects\<slug>-<sha8>\`（每个项目一份，`/worktree` 共用项目目录）。
+  记忆开启且目录受信任时，每个聊天的首条消息 `<context>` 注入 `<memory>`（两个作用域的索引，不含全文），压缩摘要后重新注入；
+  未信任目录不注入、不挂载记忆工具。项目作用域的写入按 `fs.write` 能力审批（`auto` 放行、`network`/`always` 询问，可按笔记名记住）；
+  **写入全局作用域在任何模式（除 `unsafe`）都询问，且不能记住或「始终允许」**（弹窗不显示记住复选框）。记忆文件是明文、
+  会进入后续模型调用，等同于模型可读的长期指令，只让可信内容留在里面；`/memory` 可查看、删除或整理（`/memory tidy` 会调用一次模型）。
 
 ## 1. shell 没有沙箱
 
@@ -98,6 +104,7 @@
      写工作区外的路径 → 询问（原因显示工作区根）。命中时不走后面的能力默认放行，也不能被记住或始终允许。
    - 先看路径规则（只对带本地路径的调用：`read_file`/`rg`/`write_file`/`edit_file`）：规则拒绝直接硬拒（不弹窗，写审计）；规则询问则弹窗并显示规则 id 与原因（`unsafe` 不弹）；用户规则允许的路径直接放行；仅由默认规则放行的读（工作区外）在 `network`/`always` 下询问。
    - 其余按能力位裁决：`meta` 在任何模式都拒绝；危险调用与外部工具（MCP 工具、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*`）在 `unsafe` 之外都询问；
+     `memory_write` / `memory_delete` 的全局作用域写入在 `unsafe` 之外一律询问（不能被记住或始终允许），项目作用域按 `fs.write` 裁决；
      - `network`（默认）：有 `fs.write`、`exec`、`net`、`screen` 能力或命令含联网模式的调用询问，工作区内的只读放行；
      - `auto`：只对危险调用与外部工具询问；
      - `always`：需要审批的工具或有副作用能力（写、执行、联网、截屏、凭据）的调用都询问，纯读放行；
@@ -170,6 +177,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 文件工具修改前的留底（`meta.json` 带 yy 签名） | `%USERPROFILE%\.yy\file-history\` | 目录 0700，备份 0600 |
 | 每轮开始前的目录快照（工作区文件副本 + `meta.json`，带 yy 签名） | `%USERPROFILE%\.yy\snapshots\<id>\turn-NNNN\` | 目录 0700，文件 0600；保留最近 20 轮 |
 | `run_script` 的 `store`/`load` 数据（每个会话一个文件夹，JSON 文件） | `%USERPROFILE%\.yy\script-store\<会话>\` | 目录 0700，文件 0600；单个值 ≤256 KiB，每会话 ≤4 MiB（超限先淘汰最旧的值）；删除聊天时一并删除；`/doctor` 显示总用量 |
+| 长期记忆（模型通过 `memory_*` 工具读写的明文 Markdown 笔记与 `MEMORY.md` 索引、`scope.json`） | `%USERPROFILE%\.yy\memories\global\` 与 `projects\<slug>-<sha8>\` | 目录 0700，文件 0600；单条 ≤16 KiB，每个作用域 ≤100 条；明文，内容会进入 `<context>` 与后续模型调用；`/memory` 查看/删除，`memory.enabled=false` 关闭 |
 | 用户路径规则（可选，可在设置面板「安全」页或审批弹窗「始终允许」编辑；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\sandbox_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略；文件工具与 shell 都不能写（`floor-yy-rules` 拒绝） |
 | 跨会话始终允许键（「始终允许」写入；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\standing_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略 |
 | 签名密钥、审计密钥/锚点/锁、会话锁文件 | `%LOCALAPPDATA%\yy\`（`seal.key`、`audit.key`、`audit.anchor`、`audit.lock`、`locks/`） | 目录 0700，密钥 0600；DPAPI 封装，在 `~/.yy` 之外 |
@@ -235,11 +243,12 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | `browser_open` / `browser_snapshot` / `browser_screenshot` / `browser_click` / `browser_type` / `browser_eval` | 在右侧面板的 WebView2 页面里加载、读取、截图、点击、输入或执行 JS（headless 无窗口，直接返回提示）；`browser_screenshot` 用 `WebView.CapturePage()` 取 PNG 并作为图片附给模型（只随该步一次） | 都需审批：`network`/`always` 下询问；`browser_eval` 按外部工具对待，`auto` 下也询问；`tools.web=false` 时与 `fetch_url`/`web_search` 一起关闭。页面里的操作带着你的登录态，可触发真实提交；截图内容会发给模型 |
 | `desktop_screenshot` / `desktop_windows` / `desktop_focus` / `desktop_mouse` / `desktop_keyboard` | 仅 Windows 挂载（`internal/desktop`，Win32 GDI 用 32 位 DIB section + `BitBlt` 截整块虚拟屏、`EnumWindows` 列可见顶层窗口、`SetForegroundWindow` 聚焦、`SendInput` 发鼠标与键盘）；`desktop_keyboard` 的 `type` 按 UTF-16 逐字符输入（≤2000 字符），`key` 支持 `ctrl+s` 一类组合键 | 按外部工具审批：`auto`/`network`/`always` 每次询问、`unsafe` 放行；**不可「本会话记住」**；`desktop_keyboard` 的 `type` 文本按命令红线检查，`win+r`/`win+l`/`alt+f4` 硬拒；`/plan` 与 `/tools off` 下不挂载；批准后先把弹窗前的前台窗口放回前台再执行（`desktopfocus.go`），前台仍是 yy 自己时 `desktop_keyboard` 拒绝；输入发给当时的前台窗口（可能落到预期之外的窗口）；`desktop_screenshot` 画面作为图片发给模型、不进 transcript；取消/急停（`Ctrl+Alt+Esc`）时立即中断 |
 | `run_script` | 进程内 goja 解释器跑一段只读 JavaScript：`read`（工作区文件，经路径规则与沙箱检查）、`search`（ripgrep）、`fetch`（`tools.web=true` 时复用 `fetch_url` 的抓取）、`store`/`load`（`~/.yy/script-store/<会话>/` 的 JSON 文件）、`print`/`console.log`；最后一个表达式的值也作为结果。没有写文件、shell、桌面或 `require` | 按外部工具审批：`auto`/`network`/`always` 每次询问、`unsafe` 放行；**不可「本会话记住」**；`/plan` 与 `/tools off` 下不挂载；脚本内路径规则询问或拒绝的路径（`.env`、SSH 私钥、`~/.yy` 数据）直接报错、不弹窗、不泄露内容；限制脚本 ≤64 KiB、30 秒、输出 ≤32 KiB（打印超 1 MiB 中断）、调用栈 1024、单值 ≤256 KiB、store ≤4 MiB（超限先淘汰最旧的值，删除聊天时清理）；只有脚本输出进 transcript 与该步结果，中间读取内容不进；goja 不是安全边界 |
+| `memory_read` / `memory_search` / `memory_list` / `memory_write` / `memory_delete` | 进程内读写 `%USERPROFILE%\.yy\memories\` 下的长期记忆（`global` 与项目作用域，明文 Markdown 笔记 + `MEMORY.md` 索引，单条 ≤16 KiB、每作用域 ≤100 条）；开启且目录受信任时 `<memory>` 注入首条消息与压缩后的消息 | 只读三件按 `fs.read`；写入/删除按 `fs.write`（项目作用域可记住笔记名）；**全局作用域写入在 `unsafe` 之外一律询问且不可记住/始终允许**；未信任目录不注入也不挂载；`memory.enabled=false`、`/tools off`、`unsafe` 下不挂载，`/plan` 只挂只读三件；记忆内容会进入后续模型调用，视作模型可读的长期指令 |
 | `skill_install` / `mcp_add` | 进程内把粘贴的 SKILL.md 写入 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`，或把 MCP server 写入 `config.json` 的 `mcp_servers` | 写的是 yy 配置目录（不在文件沙箱内）；按外部工具审批：`auto`/`network`/`always` 下询问，`unsafe` 放行；`mcp_add` 的 stdio 命令先过红线；安装的 skill/MCP 在后续会话生效，MCP 的 stdio server 之后以当前用户权限运行 |
 | Hooks | 用户 `hooks.json` 里的 shell 命令，在本机执行 | 只来自用户 `hooks.json`，且文件必须带 yy 签名（未签名/被改动时不运行，设置页确认哈希后重新签名）；`pre_bash` 失败会拒绝命令，其它 hook 失败只忽略；文件工具（所有模式）与 shell 命令都不能写 hooks.json/配置（沙箱 + `CONFIG_TAMPER` 红线）；每次运行写审计（事件、结果、命令哈希，不记命令全文） |
 | 语音输入 | 系统默认麦克风录 16 kHz 单声道 WAV，POST 到 OpenAI 兼容的 `/audio/transcriptions` | 自定义端点必须 `https`（回环地址可用 `http`），只用 `auth.json` 里独立的 `stt` key（绝不发模型 key），首次使用/地址变化须弹窗确认；每次发送写审计（`TypeVoice`）；识别文本填入输入框不自动发送 |
 | `yy mcp serve` | 以 stdio 向另一个 MCP 客户端提供工作区工具与会话读取（不监听网络端口） | 工作区必须是项目文件夹（不能是盘根、用户主目录或其上级）；会话列表/读取只限记录在该工作区内的聊天；每次调用写审计；`yy_bash` 仅在 `--allow-bash` 时提供且仍拒绝红线命令；无审批弹窗（客户端即你本人的程序） |
-| `/plan` 只读规划模式 | 会话级切换工具集与提示词 | 只挂只读工具；MCP server 与 skills provider（含 `run_skill_script`）都不挂载；运行进行中拒绝切换（`/plan` 提示等本轮结束或先停止），避免中途抽掉工具 |
+| `/plan` 只读规划模式 | 会话级切换工具集与提示词 | 只挂只读工具（开启长期记忆时含 `memory_read`/`memory_search`/`memory_list`，不含写入/删除）；MCP server 与 skills provider（含 `run_skill_script`）都不挂载；运行进行中拒绝切换（`/plan` 提示等本轮结束或先停止），避免中途抽掉工具 |
 | 右侧面板浏览器 | 系统 WebView2 | 显示网页；网页内容同样可能含提示词注入；用户手动输入地址不经过模型，浏览器工具由模型调用并经审批 |
 | 右侧面板终端 | 本机 shell（Windows 为 ConPTY）或 SSH 终端标签（PTY + 缩放），当前用户权限，本机终端工作目录为当前会话文件夹或默认工作区 | 用户手动操作，不是模型工具；不经审批、不在文件沙箱/红线内；关闭标签、切换或删除聊天、退出时结束 shell |
 
@@ -300,10 +309,12 @@ go test ./internal/prompt        # 提示词预算、unsafe 四行 ≤78 列、�
 go test ./internal/tools         # SSH 客户端：远端命令/退出码/stderr、~/.ssh/config 别名、identity_file 限于 ~/.ssh、握手超时、known_hosts 校验、超时；ssh_file SFTP 读写列目录、临时文件+改名原子写、拒绝符号链接目标、截断/上限/超时/拒绝未知主机；RunCommand 超时与输出上限；文件写入经 OpenWrite；run_script：只读子集、store/load、fetch 注入、规则路径拒绝、无写/执行全局、取消与输出上限、输出截断
 go test ./internal/snapshot      # 每轮目录快照：/undo 还原 shell 改动、失败尝试另存不覆盖、逐轮回退、超限拒绝、只留最近 20 轮、meta 签名与 Changes 改动对比
 go test ./internal/session       # 会话锁（锁文件在 %LOCALAPPDATA%\yy\locks）：同一会话第二个进程得到明确提示，释放后可再开
+go test ./internal/memory        # 长期记忆：写入/读取/索引、作用域（global/project）、项目 key 稳定、更新保留创建时间、搜索/删除、100 条上限报错、索引截断显式提示、无 frontmatter 兼容
 go test ./internal/transcript    # transcript 读写、meta 签名校验、Rewind/Compact/ItemsCopy 等
 go test ./internal/skills        # yy skill 安装器：本地/git 安装、--name/--force、非法名、多 skill、移除；skill_install 文本安装；git clone 走 procjob
 go test ./internal/mcp           # MCP CLI 与配置读写（config.json 需签名）；mcp_add 的 AddServer 写入/替换/校验；yy mcp serve：工作区/会话范围、yy_bash 开关与红线、审计、stdio 子进程 Job Object
 go test ./internal/app -run 'ToolBudget|LoopGuard|ShrinkShot|RunScript|PathRule|NetworkMode|RememberedCall'  # 每轮工具预算、重复失败/空转拦截、截图降采样、路径规则与能力审批流程、run_script 折叠调用
+go test ./internal/app -run 'Memory'              # 长期记忆流程：<memory> 注入/未信任隐藏、项目/全局写入审批、/plan 与 /tools off、压缩后重注入、/memory 与 /doctor、/memory tidy
 go test ./...                    # 含主包端到端流程（假 SSE 服务）：审计启动校验、配置/ hooks 签名、锁作用域、语音端点（独立 key/https/确认/审计）、/plan 门控与 MCP/skills 不挂载、/diff 快照与二进制提示、outputs 配额、编辑器未保存确认
 ```
 

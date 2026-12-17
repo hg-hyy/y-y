@@ -142,7 +142,7 @@ func TestInstructionsSwitch(t *testing.T) {
 	if n := utf8.RuneCountInString(normal); n > 1600 {
 		t.Fatalf("default instructions are %d characters, over 1600", n)
 	}
-	if !strings.Contains(normal, "editable context is stored in "+path) || !strings.Contains(normal, "fetch_url") {
+	if !strings.Contains(normal, "editable context is "+path) || !strings.Contains(normal, "fetch_url") {
 		t.Fatalf("default instructions:\n%s", normal)
 	}
 	a.setUnsafe(true)
@@ -201,7 +201,7 @@ func TestTrustPromptAndContextBlock(t *testing.T) {
 			t.Errorf("a user AGENTS.md appeared though none exists:\n%s", first)
 		}
 		system := systemTextOf(body)
-		if !strings.Contains(system, "editable context is stored in") {
+		if !strings.Contains(system, "editable context is ") {
 			t.Errorf("system prompt is not the default one:\n%s", system)
 		}
 		if !strings.Contains(system, a.cur.store.Path()) {
@@ -338,7 +338,7 @@ func TestUnsafePromptFlow(t *testing.T) {
 
 	body := fm.bodyAt(0)
 	system := systemTextOf(body)
-	if !strings.Contains(system, "UNSAFE") || strings.Contains(system, "editable context is stored in") {
+	if !strings.Contains(system, "UNSAFE") || strings.Contains(system, "editable context is ") {
 		t.Fatalf("system prompt is not the unsafe one:\n%s", system)
 	}
 	if !strings.Contains(system, a.cur.store.Path()) {

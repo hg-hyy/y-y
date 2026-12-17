@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"yy/internal/applog"
 
-	"yy/internal/approval"
 	"yy/internal/session"
 	"yy/internal/transcript"
 )
@@ -183,6 +182,9 @@ func (a *app) command(text string) bool {
 	case "/compact":
 		a.compactCommand(text)
 		return true
+	case "/memory":
+		a.memoryCommand(text)
+		return true
 	case "/stop":
 		if a.busy.Peek() {
 			a.stop()
@@ -238,7 +240,7 @@ func (a *app) compactCommand(cmd string) {
 		a.notice(cmd, tr("Nothing to compact yet.", "暂无可压缩的内容。"))
 		return
 	}
-	res, err := a.compactHistory(context.Background(), store, true)
+	res, err := a.compactHistory(context.Background(), c, store, true)
 	if err != nil {
 		a.notice(cmd, tr("Could not compact this chat: ", "无法压缩此聊天：")+err.Error())
 		return
@@ -253,52 +255,6 @@ func (a *app) compactCommand(cmd string) {
 	})
 	a.notice(cmd, fmt.Sprintf(tr("Compacted the history: %d messages (%d tokens) became %d messages (%d tokens).", "已压缩历史记录：%d 条消息（%d tokens）压缩为 %d 条消息（%d tokens）。"),
 		res.BeforeItems, res.BeforeTokens, res.AfterItems, res.AfterTokens))
-}
-
-// expandCommand turns a /NAME of a skill or of a custom command into the
-// message the model gets: "Use the NAME skill." for a skill, the command's
-// template with $ARGUMENTS filled for a custom command. It reports whether
-// the line named a skill or a custom command; a line that names neither is
-// not sent to the model.
-func (a *app) expandCommand(text string) (string, bool) {
-	fields := strings.Fields(text)
-	if len(fields) == 0 || !strings.HasPrefix(fields[0], "/") {
-		return text, true
-	}
-	name := strings.TrimPrefix(fields[0], "/")
-	args := commandArg(text, fields[0])
-	for _, s := range a.skillsFor(a.cur) {
-		if !strings.EqualFold(s.Name, name) {
-			continue
-		}
-		msg := "Use the " + s.Name + " skill."
-		if args != "" {
-			msg += "\n\n" + args
-		}
-		return msg, true
-	}
-	for _, c := range a.commandsFor(a.cur) {
-		if !strings.EqualFold(c.Name, name) {
-			continue
-		}
-		if out := c.Expand(args); out != "" {
-			return out, true
-		}
-		return text, true
-	}
-	return text, false
-}
-
-// commandArg is what follows the command word, with the spaces between kept
-// so a chat name can hold them.
-func commandArg(text, word string) string {
-	rest := strings.TrimPrefix(text, word)
-	return strings.TrimSpace(rest)
-}
-
-// unsafeOn reports whether the session-only unsafe mode is on.
-func (a *app) unsafeOn() bool {
-	return a.mode() == approval.Unsafe
 }
 
 // notice adds a local exchange to the chat: what the user typed and yy's

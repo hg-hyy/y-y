@@ -87,7 +87,19 @@ type config struct {
 	// SSH is the last SSH terminal the person opened, so the dialog starts
 	// with the host and identity filled in.
 	SSH sshTerminalConfig `json:"ssh,omitempty"`
+	// Memory is yy's long-term memory: notes the model keeps between chats
+	// in %USERPROFILE%\.yy\memories. On unless turned off.
+	Memory memoryConfig `json:"memory,omitempty"`
 }
+
+// memoryConfig switches yy's long-term memory on or off.
+type memoryConfig struct {
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
+// enabled reports whether long-term memory is on: on by default, so only an
+// explicit false turns it off.
+func (m memoryConfig) enabled() bool { return m.Enabled == nil || *m.Enabled }
 
 // sshTerminalConfig is the SSH terminal dialog's remembered fields: the
 // target (user@host, host:port or an ~/.ssh/config alias) and the optional
@@ -386,6 +398,7 @@ func loadConfig() config {
 	cfg.STT.APIKey = sttKey
 	cfg.Extensions = stored.Extensions
 	cfg.SSH = stored.SSH
+	cfg.Memory = stored.Memory
 	// Hooks still in config.json from an older version are moved over once,
 	// then config.json is rewritten without them.
 	if stored.Hooks != nil && !stored.Hooks.Empty() {

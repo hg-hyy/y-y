@@ -36,8 +36,9 @@ var instructionsMD string
 // DefaultInstructions is the runtime description: what the loop does, what
 // the tools are, that the model owns its transcript, and what the meter line
 // means. It stays within 1600 characters. web adds the web and browser tools;
-// desktop adds the Windows desktop tools.
-func DefaultInstructions(web, desktop bool, transcriptPath string) string {
+// desktop adds the Windows desktop tools; memory adds the long-term memory
+// tools.
+func DefaultInstructions(web, desktop, memory bool, transcriptPath string) string {
 	names := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg"}
 	if web {
 		names = append(names, "fetch_url", "web_search",
@@ -46,7 +47,11 @@ func DefaultInstructions(web, desktop bool, transcriptPath string) string {
 	if desktop {
 		names = append(names, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard")
 	}
-	names = append(names, "run_script", "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
+	names = append(names, "run_script")
+	if memory {
+		names = append(names, "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete")
+	}
+	names = append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 	return instructionsFor(strings.Join(names, ", "), transcriptPath)
 }
 
@@ -90,6 +95,9 @@ type Context struct {
 	Skills []skills.Skill
 	// MCPServers are the configured MCP server names.
 	MCPServers []string
+	// Memory is the <memory> block: how to use the memory tools and the
+	// global and project indexes. Only shown when the folder is trusted.
+	Memory string
 	// Shell is tools.Shell.Label().
 	Shell   string
 	GitRoot string
@@ -120,6 +128,9 @@ func ContextBlock(c Context) string {
 	}
 	if block := skillsBlock(c.Skills); block != "" {
 		parts = append(parts, block)
+	}
+	if c.Trusted && c.Memory != "" {
+		parts = append(parts, c.Memory)
 	}
 	if block := mcpBlock(c.MCPServers); block != "" {
 		parts = append(parts, block)

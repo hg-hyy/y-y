@@ -70,6 +70,10 @@ func ToolCaps(name, argsJSON string) Capability {
 	switch {
 	case n == "read_file" || n == "rg":
 		return CapFSRead
+	case n == "memory_read" || n == "memory_search" || n == "memory_list":
+		return CapFSRead
+	case n == "memory_write" || n == "memory_delete":
+		return CapFSWrite
 	case n == "write_file" || n == "edit_file":
 		return CapFSWrite
 	case n == "bash":
@@ -125,6 +129,9 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 	if caps.Has(CapMeta) {
 		return Decision{Verdict: Deny, Reason: "this call would change yy's own metadata, which no mode allows"}
 	}
+	if m != Unsafe && MemoryGlobalWrite(name, argsJSON, ws.Project != "") {
+		return Decision{Verdict: Ask, Reason: "this writes the global memory shared by every project"}
+	}
 	if m != Unsafe && strings.EqualFold(strings.TrimSpace(name), "bash") {
 		if policy.DesktopInputCommand(name, argsJSON) {
 			return Decision{Verdict: Ask, Reason: "this command drives the desktop keyboard or mouse through Windows APIs; use the desktop_* tools so approval and the emergency stop apply"}
@@ -176,6 +183,11 @@ func ruleReason(d sandbox.Decision) string {
 func DecideCaps(m Mode, caps Capability, name, argsJSON string) Decision {
 	if caps.Has(CapMeta) {
 		return Decision{Verdict: Deny, Reason: "this call would change yy's own metadata, which no mode allows"}
+	}
+	// Only the explicit global scope is caught here; DecideCall also catches
+	// a memory write with no scope in a chat that has no project folder.
+	if m != Unsafe && MemoryGlobalWrite(name, argsJSON, true) {
+		return Decision{Verdict: Ask, Reason: "this writes the global memory shared by every project"}
 	}
 	n := strings.ToLower(strings.TrimSpace(name))
 	if m == Unsafe {
@@ -270,6 +282,24 @@ func decide(ctx context.Context, m Mode, name, argsJSON string) Decision {
 	return m.Decide(name, argsJSON)
 }
 
+// MemoryGlobalWrite reports whether a memory tool call writes the global
+// scope, which every project shares: the scope argument names "global", or
+// it is empty and the chat has no project folder (so global is the default).
+// Such a write asks in every mode, since it affects every later chat.
+func MemoryGlobalWrite(name, argsJSON string, hasProject bool) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if n != "memory_write" && n != "memory_delete" {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(stringArg(argsJSON, "scope"))) {
+	case "global":
+		return true
+	case "project":
+		return false
+	}
+	return !hasProject
+}
+
 // RememberKey is the call-level key "remember this call for this session"
 // stores. A remembered key approves later calls with the same key and nothing
 // wider: a bash command prefix, one file path, one host, one search query.
@@ -338,6 +368,18 @@ func RememberKey(name, argsJSON string) string {
 		return n + " " + target
 	case "browser_snapshot", "browser_screenshot":
 		return n
+	case "memory_write", "memory_delete":
+		// Only an explicit project-scope write can be remembered; a global
+		// write (or one with no scope, whose scope depends on the chat) is
+		// never remembered or always allowed.
+		if strings.ToLower(strings.TrimSpace(stringArg(argsJSON, "scope"))) != "project" {
+			return ""
+		}
+		name := strings.ToLower(strings.TrimSpace(stringArg(argsJSON, "name")))
+		if name == "" {
+			return ""
+		}
+		return n + " " + name
 	}
 	return n
 }

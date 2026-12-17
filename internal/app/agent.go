@@ -2,10 +2,8 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -102,7 +100,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 		providers = append(providers, agentmode.New(agentmode.Config{}))
 	}
 	var memory *filememory.Provider
-	if m.cfg.Extensions.fileMemory() {
+	if !plan && !a.toolsMinimal() && m.cfg.Extensions.fileMemory() {
 		if dir, err := memoryDir(); err == nil {
 			if p, err := filememory.New(dir, filememory.Config{}); err == nil {
 				memory = p
@@ -301,12 +299,12 @@ func (a *app) instructions(transcriptPath string) string {
 		return prompt.UnsafeInstructions(transcriptPath)
 	}
 	if a.planOn() && !a.toolsMinimal() {
-		return planInstructions + "\n\n" + prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), transcriptPath)
+		return planInstructions + "\n\n" + prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), a.cfg.Memory.enabled(), transcriptPath)
 	}
 	if a.toolsMinimal() {
 		return prompt.BasicInstructions(transcriptPath)
 	}
-	return prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), transcriptPath)
+	return prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), a.cfg.Memory.enabled(), transcriptPath)
 }
 
 // planOn reports whether the session-only read-only plan mode is on.
@@ -369,6 +367,9 @@ func (a *app) planTools() []tool.Tool {
 	}, func(ctx context.Context, in tools.AskUserInput) (string, error) {
 		return a.askUser(ctx, in)
 	}))
+	if a.cfg.Memory.enabled() {
+		list = append(list, a.memoryReadTools()...)
+	}
 	return list
 }
 
@@ -501,6 +502,9 @@ func (a *app) tools() []tool.Tool {
 		list = append(list, desktopTools(a)...)
 	}
 	list = append(list, runScriptTool(a))
+	if a.cfg.Memory.enabled() {
+		list = append(list, a.memoryTools()...)
+	}
 	list = append(list,
 		functool.MustNew(functool.Config{
 			Name:        "now",
@@ -656,8 +660,11 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 // compactHistory runs the fallback summary over the chat's transcript. With
 // force false it only runs when the estimated context is over the window
 // minus the reserve; a successful summary replaces the transcript and is
-// written to transcript.json.
-func (a *app) compactHistory(ctx context.Context, store *transcript.Store, force bool) (compact.Result, error) {
+// written to transcript.json. The summary replaces the first message, which
+// carried the <context> block (AGENTS.md, skills, memory index), so a fresh
+// context block is put back in front of the summary: after compaction the
+// model still knows the folder and its long-term memory.
+func (a *app) compactHistory(ctx context.Context, c *conversation, store *transcript.Store, force bool) (compact.Result, error) {
 	comp := a.model.getCompactor()
 	if comp == nil {
 		return compact.Result{}, nil
@@ -668,6 +675,16 @@ func (a *app) compactHistory(ctx context.Context, store *transcript.Store, force
 		return res, err
 	}
 	if res.Compacted {
+		if c != nil && !(a.approval != nil && a.mode() == approval.Unsafe) {
+			if block := a.contextBlock(c); block != "" {
+				note := userMessage(block, nil)
+				if len(out) > 0 {
+					out = append([]*message.Message{out[0], note}, out[1:]...)
+				} else {
+					out = []*message.Message{note}
+				}
+			}
+		}
 		store.Compact(out)
 	}
 	return res, nil
@@ -694,9 +711,13 @@ type runContext struct {
 	sessionID string
 	root      string
 	cwd       string
-	trusted   bool
-	turn      int
-	onStep    func(callID, lead, strong, tail string)
+	// project is the chat's project folder, "" when it has none. It stays
+	// the project folder in a git worktree, so the worktree shares the
+	// project's long-term memory.
+	project string
+	trusted bool
+	turn    int
+	onStep  func(callID, lead, strong, tail string)
 	// onArtifact reports a file a tool wrote or edited, so the window can
 	// show it in the chat. Headless runs leave it nil.
 	onArtifact func(tool, path, content, result, root string)
@@ -802,11 +823,13 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 	}
 	sessionID := ""
 	root := defaultWorkspace()
+	project := ""
 	trusted := true
 	if c := a.conversationOf(t); c != nil {
 		sessionID = c.sid
 		if p := a.projectByID(c.proj); p != nil && p.path != "" {
 			root = p.path
+			project = p.path
 			trusted = p.trusted
 		}
 		if c.worktree != "" {
@@ -817,6 +840,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 		sessionID: sessionID,
 		root:      root,
 		cwd:       root,
+		project:   project,
 		trusted:   trusted,
 		turn:      t.store.MetaCopy().Turn + 1,
 		onStep: func(callID, lead, strong, tail string) {
@@ -883,6 +907,9 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	// The approval layer reads the workspace and sandbox mode from ctx, so
 	// the path rules judge a call's path in this run's folder.
 	ctx = sandbox.WithWorkspace(ctx, root, ws.Sandbox)
+	if rc := runFrom(ctx); rc != nil {
+		ctx = sandbox.WithProject(ctx, rc.project)
+	}
 	// A copy of the workspace before the turn, so /undo also takes back what
 	// a shell command changed.
 	a.takeSnapshot(ctx, root)
@@ -893,7 +920,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	// outgrown the model's window; it is off unless the config enables it. A
 	// failure is logged and the turn goes on with the history as it is.
 	if a.cfg.Compaction.enabled() {
-		if res, err := a.compactHistory(ctx, store, false); err != nil {
+		if res, err := a.compactHistory(ctx, a.conversationByID(conv), store, false); err != nil {
 			applog.Printf("automatic compaction failed (chat %d, model %s): %v", conv, a.cfg.Model, err)
 			a.compactFailedToast()
 		} else if res.Compacted {
@@ -940,7 +967,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		// now (even below the threshold, which may produce an extra model
 		// call) and send the same turn again.
 		applog.Printf("context overflow (chat %d, model %s): forcing compaction and retrying", conv, a.cfg.Model)
-		res, cerr := a.compactHistory(ctx, store, true)
+		res, cerr := a.compactHistory(ctx, a.conversationByID(conv), store, true)
 		if cerr != nil {
 			applog.Printf("forced compaction failed (chat %d): %v", conv, cerr)
 			a.compactFailedToast()
@@ -1022,194 +1049,4 @@ func rejectionReason(err error) (reason, detail string) {
 		return fmt.Sprintf("HTTP %d", apiErr.StatusCode), apiErr.RawJSON()
 	}
 	return "stream validation", err.Error()
-}
-
-// describeCall says a tool call the way a step reads: "Read example.com", with
-// the argument in bold.
-func describeCall(name, args string) (lead, strong, tail string) {
-	if server, toolName, ok := mcp.ParseToolName(name); ok {
-		return tr("Called ", "调用 "), server + " " + toolName, ""
-	}
-	if lead, strong, tail, ok := describeDesktopCall(name, args); ok {
-		return lead, strong, tail
-	}
-	var in struct {
-		URL          string `json:"url"`
-		Query        string `json:"query"`
-		Host         string `json:"host"`
-		Expression   string `json:"expression"`
-		Command      string `json:"command"`
-		Path         string `json:"path"`
-		SkillName    string `json:"skillName"`
-		ResourceName string `json:"resourceName"`
-		ScriptName   string `json:"scriptName"`
-		Question     string `json:"question"`
-		Selector     string `json:"selector"`
-		Ref          int    `json:"ref"`
-		Script       string `json:"script"`
-		Name         string `json:"name"`
-		Op           string `json:"op"`
-	}
-	_ = json.Unmarshal([]byte(args), &in)
-	switch name {
-	case "bash":
-		if cmd := oneLineText(in.Command, 90); cmd != "" {
-			return tr("Ran ", "运行 "), cmd, ""
-		}
-		return tr("Ran", "运行"), tr(" a command", "命令"), ""
-	case "read_file":
-		if in.Path == "" {
-			return tr("Read", "读取"), tr(" a file", "文件"), ""
-		}
-		return tr("Read ", "读取 "), in.Path, ""
-	case "write_file":
-		if in.Path == "" {
-			return tr("Wrote", "写入"), tr(" a file", "文件"), ""
-		}
-		return tr("Wrote ", "写入 "), in.Path, ""
-	case "edit_file":
-		if in.Path == "" {
-			return tr("Edited", "编辑"), tr(" a file", "文件"), ""
-		}
-		return tr("Edited ", "编辑 "), in.Path, ""
-	case "fetch_url":
-		host := in.URL
-		if u, err := url.Parse(in.URL); err == nil {
-			host = u.Host
-			if p := strings.Trim(u.Path, "/"); p != "" {
-				if i := strings.IndexByte(p, '/'); i > 0 {
-					p = p[:i]
-				}
-				host += "/" + p
-			}
-		}
-		if host == "" {
-			host = tr("a page", "页面")
-		}
-		return tr("Read ", "读取 "), host, ""
-	case "calculate":
-		if in.Expression == "" {
-			return tr("Calculated", "计算"), tr(" an expression", "表达式"), ""
-		}
-		return tr("Calculated ", "计算 "), in.Expression, ""
-	case "web_search":
-		if q := oneLineText(in.Query, 80); q != "" {
-			return tr("Searched for ", "搜索 "), q, ""
-		}
-		return tr("Searched", "搜索"), tr(" the web", "网络"), ""
-	case "browser_open":
-		host := in.URL
-		if u, err := url.Parse(in.URL); err == nil && u.Host != "" {
-			host = u.Host
-			if p := strings.Trim(u.Path, "/"); p != "" {
-				if i := strings.IndexByte(p, '/'); i > 0 {
-					p = p[:i]
-				}
-				host += "/" + p
-			}
-		}
-		if host == "" {
-			host = tr("a page", "页面")
-		}
-		return tr("Opened ", "打开 "), host, ""
-	case "browser_snapshot":
-		return tr("Read", "读取"), tr(" the browser page", "浏览器页面"), ""
-	case "browser_screenshot":
-		return tr("Took", "截取"), tr(" a browser screenshot", "浏览器截图"), ""
-	case "browser_click":
-		if t := browserTargetText(in.Ref, in.Selector); t != "" {
-			return tr("Clicked ", "点击 "), t, ""
-		}
-		return tr("Clicked", "点击"), tr(" an element", "元素"), ""
-	case "browser_type":
-		if t := browserTargetText(in.Ref, in.Selector); t != "" {
-			return tr("Typed into ", "输入到 "), t, ""
-		}
-		return tr("Typed", "输入"), tr(" into a field", "输入框"), ""
-	case "browser_eval":
-		if s := oneLineText(in.Script, 70); s != "" {
-			return tr("Ran ", "运行 "), s, ""
-		}
-		return tr("Ran", "运行"), tr(" a script", "脚本"), ""
-	case "now":
-		return tr("Checked", "查看"), tr(" the time", "时间"), ""
-	case "ssh":
-		if in.Host != "" {
-			if cmd := oneLineText(in.Command, 70); cmd != "" {
-				return tr("Ran ", "运行 "), cmd, tr(" on ", " @ ") + in.Host
-			}
-			return tr("Connected to ", "连接到 "), in.Host, ""
-		}
-		return tr("Ran", "运行"), tr(" a remote command", "远程命令"), ""
-	case "ssh_file":
-		on := ""
-		if in.Host != "" {
-			on = tr(" on ", " @ ") + in.Host
-		}
-		switch strings.ToLower(strings.TrimSpace(in.Op)) {
-		case "write":
-			if in.Path != "" {
-				return tr("Wrote ", "写入 "), in.Path, on
-			}
-			return tr("Wrote", "写入"), tr(" a remote file", "远程文件"), on
-		case "list":
-			if in.Path != "" {
-				return tr("Listed ", "列出 "), in.Path, on
-			}
-			return tr("Listed", "列出"), tr(" a remote folder", "远程目录"), on
-		default:
-			if in.Path != "" {
-				return tr("Read ", "读取 "), in.Path, on
-			}
-			return tr("Read", "读取"), tr(" a remote file", "远程文件"), on
-		}
-	case "ask_user":
-		if q := oneLineText(in.Question, 70); q != "" {
-			return tr("Asked the user ", "询问用户 "), q, ""
-		}
-		return tr("Asked", "询问"), tr(" the user", "用户"), ""
-	case "skill_install":
-		if n := oneLineText(in.Name, 60); n != "" {
-			return tr("Installed skill ", "安装技能 "), n, ""
-		}
-		return tr("Installed", "安装"), tr(" a skill", "技能"), ""
-	case "mcp_add":
-		if n := oneLineText(in.Name, 60); n != "" {
-			return tr("Added MCP server ", "添加 MCP 服务器 "), n, ""
-		}
-		return tr("Added", "添加"), tr(" an MCP server", "MCP 服务器"), ""
-	case "load_skill":
-		if in.SkillName == "" {
-			return tr("Loaded", "加载"), tr(" a skill", "技能"), ""
-		}
-		return tr("Loaded ", "加载 "), in.SkillName, ""
-	case "read_skill_resource":
-		if in.ResourceName == "" {
-			return tr("Read", "读取"), tr(" a skill resource", "技能资源"), ""
-		}
-		return tr("Read ", "读取 "), in.ResourceName, ""
-	case "run_skill_script":
-		if in.ScriptName == "" {
-			return tr("Ran", "运行"), tr(" a skill script", "技能脚本"), ""
-		}
-		return tr("Ran ", "运行 "), in.ScriptName, ""
-	case "todos_add":
-		return tr("Added", "添加"), tr(" a todo", "待办"), ""
-	case "todos_complete":
-		return tr("Completed", "完成"), tr(" a todo", "待办"), ""
-	case "todos_remove":
-		return tr("Removed", "移除"), tr(" a todo", "待办"), ""
-	case "todos_get_remaining":
-		return tr("Read", "读取"), tr(" the remaining todos", "未完成待办"), ""
-	case "todos_get_all":
-		return tr("Read", "读取"), tr(" the todos", "待办列表"), ""
-	case "mode_get":
-		return tr("Read", "读取"), tr(" the agent mode", "Agent 模式"), ""
-	case "mode_set":
-		return tr("Changed", "切换"), tr(" the agent mode", "Agent 模式"), ""
-	case "file_memory_read", "file_memory_write", "file_memory_delete",
-		"file_memory_ls", "file_memory_grep", "file_memory_replace", "file_memory_replace_lines":
-		return tr("Used", "使用"), tr(" file memory", "文件记忆"), ""
-	}
-	return "Called ", name, ""
 }

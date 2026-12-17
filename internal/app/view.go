@@ -255,6 +255,7 @@ type app struct {
 	fSandbox    *ui.Signal[string]
 	fMCPMount   *ui.Signal[bool]
 	fSkillsProv *ui.Signal[bool]
+	fMemory     *ui.Signal[bool]
 	fCompactOn  *ui.Signal[bool]
 	fCompactPct *ui.Signal[float64]
 	fSendKey    *ui.Signal[int]
@@ -430,6 +431,7 @@ func newApp(cfg config) *app {
 		fSandbox:        ui.NewSignal(cfg.sandboxMode().String()),
 		fMCPMount:       ui.NewSignal(cfg.MCP.mountTools()),
 		fSkillsProv:     ui.NewSignal(cfg.Skills.provider()),
+		fMemory:         ui.NewSignal(cfg.Memory.enabled()),
 		fCompactOn:      ui.NewSignal(cfg.Compaction.enabled()),
 		fCompactPct:     ui.NewSignal(float64(cfg.Compaction.threshold())),
 		fSendKey:        ui.NewSignal(choiceIndex(sendKeyOptions, cfg.Shortcuts.sendKey())),

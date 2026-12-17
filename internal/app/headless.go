@@ -178,6 +178,7 @@ func (a *app) runHeadless(ctx context.Context, o headlessOpts, prompt string, st
 		sessionID: c.sid,
 		root:      f.cwd,
 		cwd:       f.cwd,
+		project:   f.project,
 		trusted:   f.trusted,
 		turn:      store.MetaCopy().Turn + 1,
 	}

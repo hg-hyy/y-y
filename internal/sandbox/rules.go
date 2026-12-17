@@ -415,6 +415,11 @@ func matchSegments(pat, name []string) bool {
 type WorkspaceInfo struct {
 	Root string
 	Mode Mode
+	// Project is the project folder of the chat, "" when the chat has no
+	// project. A chat working in a git worktree has Root in the worktree and
+	// Project at the project folder; approval uses it to tell a project
+	// memory write from a global one.
+	Project string
 }
 
 type workspaceKey struct{}
@@ -423,6 +428,17 @@ type workspaceKey struct{}
 // the run.
 func WithWorkspace(ctx context.Context, root string, mode Mode) context.Context {
 	return context.WithValue(ctx, workspaceKey{}, WorkspaceInfo{Root: root, Mode: mode})
+}
+
+// WithProject returns ctx carrying the workspace of the run with its project
+// folder set. It does nothing when the context carries no workspace.
+func WithProject(ctx context.Context, project string) context.Context {
+	ws, ok := WorkspaceFrom(ctx)
+	if !ok {
+		return ctx
+	}
+	ws.Project = project
+	return context.WithValue(ctx, workspaceKey{}, ws)
 }
 
 // WorkspaceFrom returns the workspace the run belongs to, when it was put in

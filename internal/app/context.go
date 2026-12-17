@@ -6,10 +6,12 @@ import (
 
 	"yy/internal/approval"
 	"yy/internal/mcp"
+	"yy/internal/memory"
 	"yy/internal/prompt"
 	"yy/internal/skills"
 	"yy/internal/tools"
 	"yy/internal/transcript"
+	"yy/internal/yyhome"
 )
 
 // firstPrompt puts the <context> block in front of a chat's first message.
@@ -33,6 +35,10 @@ type folderInfo struct {
 	cwd     string
 	trusted bool
 	gitRoot string
+	// project is the project folder the chat belongs to, "" for a chat in
+	// the default workspace. It stays the project folder when the chat works
+	// in a git worktree, so the worktree shares the project's memory.
+	project string
 }
 
 // userDir is the person's yy folder, %USERPROFILE%\.yy, "" when the home
@@ -79,9 +85,11 @@ func (f folderInfo) userCommands() string {
 func (a *app) folderFor(c *conversation) folderInfo {
 	cwd := defaultWorkspace()
 	trusted := true
+	project := ""
 	if c != nil {
 		if p := a.projectByID(c.proj); p != nil && p.path != "" {
 			cwd = p.path
+			project = p.path
 			trusted = p.trusted
 		}
 		if c.worktree != "" {
@@ -92,9 +100,9 @@ func (a *app) folderFor(c *conversation) folderInfo {
 		// The default workspace could not be made: keep the folder empty
 		// rather than pretending the process's current folder is the
 		// workspace (file and shell tools fail closed on it as well).
-		return folderInfo{cwd: "", trusted: trusted}
+		return folderInfo{cwd: "", trusted: trusted, project: project}
 	}
-	return folderInfo{cwd: cwd, trusted: trusted, gitRoot: tools.GitRoot(cwd)}
+	return folderInfo{cwd: cwd, trusted: trusted, gitRoot: tools.GitRoot(cwd), project: project}
 }
 
 // skillsFor is the skills a chat's folder offers: the person's always, the
@@ -129,7 +137,27 @@ func (a *app) contextBlock(c *conversation) string {
 		MCPServers:   mcpServerNames(a.cfg.MCPServers),
 		Shell:        shell,
 		GitRoot:      f.gitRoot,
+		Memory:       a.memoryBlock(f),
 	})
+}
+
+// memoryBlock is the <memory> block for a chat's folder: the memory usage
+// note and the global and project indexes. An untrusted folder or a config
+// with memory turned off gets none.
+func (a *app) memoryBlock(f folderInfo) string {
+	if !a.cfg.Memory.enabled() || !f.trusted {
+		return ""
+	}
+	root, err := memoryRoot()
+	if err != nil {
+		return ""
+	}
+	return memory.New(root).Block(f.project)
+}
+
+// memoryRoot is where long-term memories live: %USERPROFILE%\.yy\memories.
+func memoryRoot() (string, error) {
+	return yyhome.ResolveDir("memories")
 }
 
 // mcpServerNames is the configured MCP servers' names, sorted, so the <mcp>

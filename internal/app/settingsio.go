@@ -1,0 +1,123 @@
+package app
+
+import (
+	"strings"
+
+	"yy/internal/applog"
+	"yy/internal/approval"
+	"yy/internal/sandbox"
+)
+
+// openSettings fills the form with what the app uses, and shows it.
+func (a *app) openSettings() {
+	a.fBase.Set(a.cfg.BaseURL)
+	a.fKey.Set(a.cfg.APIKey)
+	a.fModel.Set(a.cfg.Model)
+	a.fSTTBase.Set(a.cfg.STT.BaseURL)
+	a.fSTTModel.Set(a.cfg.STT.Model)
+	a.fSTTKey.Set(a.cfg.STT.APIKey)
+	a.fProvider.Set(a.cfg.provider())
+	a.fApproval.Set(a.baseMode.String())
+	a.fSandbox.Set(a.cfg.sandboxMode().String())
+	a.fMCPMount.Set(a.cfg.MCP.mountTools())
+	a.fSkillsProv.Set(a.cfg.Skills.provider())
+	a.fMemory.Set(a.cfg.Memory.enabled())
+	a.fTheme.Set(themeMode(a.cfg.Theme))
+	a.fLanguage.Set(choiceIndex(languageOptions, a.cfg.language()))
+	a.fSendKey.Set(choiceIndex(sendKeyOptions, a.cfg.Shortcuts.sendKey()))
+	a.fVoiceKey.Set(choiceIndex(voiceKeyOptions, a.cfg.Shortcuts.voiceKey()))
+	a.refreshUsage()
+	a.open.Set(true)
+}
+
+// openSettingsOn shows the settings at a page.
+func (a *app) openSettingsOn(tab int) {
+	a.settingsTab.Set(tab)
+	if tab == settingsUpdateTab {
+		a.checkForUpdates(false)
+	}
+	a.openSettings()
+}
+
+// saveSettings keeps what the dialog holds, and restarts the conversation
+// under it.
+func (a *app) saveSettings() {
+	a.cfg.Provider = strings.TrimSpace(a.fProvider.Peek())
+	if a.cfg.Provider == "" {
+		a.cfg.Provider = "openai"
+	}
+	a.cfg.BaseURL = strings.TrimSpace(a.fBase.Peek())
+	a.cfg.APIKey = strings.TrimSpace(a.fKey.Peek())
+	a.cfg.Model = strings.TrimSpace(a.fModel.Peek())
+	a.cfg.STT.BaseURL = strings.TrimSpace(a.fSTTBase.Peek())
+	a.cfg.STT.Model = strings.TrimSpace(a.fSTTModel.Peek())
+	a.cfg.STT.APIKey = strings.TrimSpace(a.fSTTKey.Peek())
+	if a.cfg.BaseURL == "" {
+		a.cfg.BaseURL = "https://api.openai.com/v1"
+	}
+	if a.cfg.Model == "" {
+		a.cfg.Model = "gpt-4.1-mini"
+	}
+	a.cfg.Theme = themeName(a.fTheme.Peek())
+	a.cfg.Language = languageOptions[clampChoice(a.fLanguage.Peek(), len(languageOptions))].key
+	a.cfg.Shortcuts.Send = sendKeyOptions[clampChoice(a.fSendKey.Peek(), len(sendKeyOptions))].key
+	a.cfg.Shortcuts.Voice = voiceKeyOptions[clampChoice(a.fVoiceKey.Peek(), len(voiceKeyOptions))].key
+	mode := approval.ParseMode(a.fApproval.Peek())
+	if mode == approval.Unsafe {
+		mode = approval.Default
+	}
+	a.cfg.Approval = mode.String()
+	a.baseMode = mode
+	if a.mode() != approval.Unsafe {
+		a.approval.Set(int(mode))
+	}
+	a.cfg.Sandbox = sandbox.ParseMode(a.fSandbox.Peek()).String()
+	mount := a.fMCPMount.Peek()
+	a.cfg.MCP.MountTools = &mount
+	prov := a.fSkillsProv.Peek()
+	a.cfg.Skills.Provider = &prov
+	memOn := a.fMemory.Peek()
+	a.cfg.Memory.Enabled = &memOn
+	a.model.reset(a.cfg)
+	a.modelName.Set(a.cfg.Model)
+	a.open.Set(false)
+	if err := saveAuthKeys(a.cfg.APIKey, a.cfg.STT.APIKey); err != nil {
+		applog.Printf("auth.json not saved: %v", err)
+		if a.c != nil {
+			a.c.Toast(tr("Could not save the API key: ", "无法保存 API 密钥：") + err.Error())
+		}
+		return
+	}
+	if err := a.cfg.save(); err != nil {
+		applog.Printf("settings not saved: %v", err)
+		if a.c != nil {
+			a.c.Toast(tr("Could not save the settings: ", "无法保存设置：") + err.Error())
+		}
+		return
+	}
+	a.voiceHotkey.Set(a.cfg.Shortcuts.voiceKey())
+	// The system-wide keys follow the settings: a new voice key takes over
+	// at once, and a key that could not be registered is named below.
+	a.applyGlobalShortcuts()
+	// A language change makes the view again in the new language.
+	if lang := a.cfg.language(); a.lang.Peek() != lang {
+		setInterfaceLanguage(lang)
+		a.lang.Set(lang)
+		a.refreshTray()
+	}
+	if a.c != nil {
+		a.applyTheme()
+	}
+	if a.c == nil {
+		return
+	}
+	if len(a.shortcutIssues.Peek()) > 0 {
+		a.c.Toast(tr("Saved. Some system-wide shortcuts could not be registered; see the shortcuts page.", "已保存。部分全局快捷键无法注册，请查看快捷键页。"))
+		return
+	}
+	if a.cfg.APIKey == "" {
+		a.c.Toast(tr("Saved. Add an API key in the settings to talk to a model.", "已保存。请在设置中填写 API 密钥后开始对话。"))
+		return
+	}
+	a.c.Toast(tr("Saved. yy now asks ", "已保存。yy 现在使用 ") + a.cfg.Model)
+}

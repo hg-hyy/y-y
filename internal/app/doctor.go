@@ -6,6 +6,7 @@ import (
 
 	"yy/internal/approval"
 	"yy/internal/compact"
+	"yy/internal/memory"
 	"yy/internal/tools"
 )
 
@@ -58,6 +59,21 @@ func (a *app) doctorCommand(cmd string) {
 	ext := a.cfg.Extensions
 	add(fmt.Sprintf(tr("Extensions: todo=%s plan=%s file_memory=%s llm_classifier=%s otel=%s", "扩展：todo=%s plan=%s file_memory=%s llm_classifier=%s otel=%s"),
 		onOff(ext.todo()), onOff(ext.plan()), onOff(ext.fileMemory()), onOff(ext.llmClassifier()), onOff(ext.otel())))
+	if root, err := memoryRoot(); err != nil {
+		add(tr("Memory: unavailable (", "长期记忆：不可用（") + err.Error() + ")")
+	} else {
+		store := memory.New(root)
+		project := ""
+		if f := a.folderFor(a.cur); f.project != "" {
+			project = f.project
+		}
+		global, proj := store.Counts(project)
+		line := fmt.Sprintf(tr("Memory: %s (global %d, project %d)", "长期记忆：%s（全局 %d，项目 %d）"), onOff(a.cfg.Memory.enabled()), global, proj)
+		if project != "" {
+			line += " " + memoryDirPath(store, memory.Project, project)
+		}
+		add(line)
+	}
 	h := a.cfg.Hooks
 	add(fmt.Sprintf(tr("Hooks: on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s", "钩子：on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s"),
 		onOff(h.OnSessionStart != ""), onOff(h.PreBash != ""), onOff(h.PostBash != ""), onOff(h.PostTurn != "")))

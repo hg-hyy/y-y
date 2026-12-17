@@ -137,3 +137,10 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 ## 2026-12-17 #40 发布与 CI 收尾
 - 已完成：`ci.yml` 的 `race` 独立 job、`golden` job 每次运行但 non-gating（失败上传 `*.got.png`）；`release.yml` 加同标签 `concurrency` 与超时；`docs/release.md` 补人工验证清单与重跑说明；README 同步。YAML 校验通过；待最终全量测试/重建/提交。
 - 至此 #34–#40 全部完成；剩余对外动作：推 `v0.1.0` 标签按 `docs/release.md` 清单人工验证发布与自更新/回滚。
+
+## 2026-12-17 yy 自己的长期记忆（P0/P1/P2 完成）
+- 已完成：`internal/memory` 存储/索引/搜索；`config.memory.enabled` 与设置「模型」页开关；`<memory>` 注入与压缩后重注入；5 个 `memory_*` 工具（只读三件 `/plan` 也挂，写入/删除需审批）；全局写入非 unsafe 一律询问且不可记住/始终允许，项目写入可按笔记名记住；worktree 共用项目记忆；`/memory [show|list|forget|tidy]`、`/doctor` Memory 行、`/` 菜单；`/memory tidy` 一次模型调用合并（失败保持原样）。`AGENTS.md @path` 导入为可选未做。
+- 测试：`internal/memory/memory_test.go` 8 个；`internal/app/memory_flow_test.go` 覆盖上述流程；`phase6/phase7/webtools/tools_schema/prompt` 同步（`/tools off` 后 26、schema 预算 7600/8800、`DefaultInstructions` 加 memory 参数）。
+- 预算：`budget.txt` 新增 `internal/memory 641 279`；上调 app 18519/17657、approval 1511/1665、prompt 347/408、sandbox 1244/829。
+- 文档：README（工具/长期记忆/审批/配置/目录/命令/测试/目录结构/边界）、`docs/security.md`（结论/审批/数据表/执行面/测试）、`CHANGELOG.md`（Unreleased）、`docs/handover.md` §31、`.ai-memory/*`、`.workbuddy/memory/2026-12-17.md`。
+- 验收：gofmt/vet/archtest/全量测试/golden 通过；重建 `yy.exe`；待提交。

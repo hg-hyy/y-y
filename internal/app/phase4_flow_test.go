@@ -111,7 +111,7 @@ func TestSessionsSurviveRestart(t *testing.T) {
 	if users[2] != "second question" {
 		t.Fatalf("the new message = %q", users[2])
 	}
-	if !strings.Contains(systemTextOf(body), "editable context is stored in") {
+	if !strings.Contains(systemTextOf(body), "editable context is ") {
 		t.Fatalf("system prompt = %q", systemTextOf(body))
 	}
 	saved := savedTexts(t, b.cur.store.Path())
