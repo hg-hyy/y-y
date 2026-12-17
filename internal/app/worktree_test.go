@@ -80,7 +80,9 @@ func TestWorktreeChatParallel(t *testing.T) {
 	}
 	// Tools write inside the worktree, not the project folder.
 	sendPrompt(t, tt, "create a file")
-	waitTurnDone(t, tt, a, 2)
+	// The /worktree notice added two turns of its own, so the reply is the
+	// fourth turn.
+	waitTurnDone(t, tt, a, 4)
 	raw, err := os.ReadFile(filepath.Join(c.worktree, "in-worktree.txt"))
 	if err != nil || strings.TrimSpace(string(raw)) != "hello" {
 		t.Fatalf("file in worktree = %q (%v)", raw, err)
