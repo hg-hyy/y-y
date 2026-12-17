@@ -2,7 +2,8 @@
 # Format: <package directory relative to repo root> <prod lines> <test lines>
 # Budgets only go down. Raising one requires a note in the same change.
 cmd/yy 12 0
-internal/app 14488 13020
+# internal/app test 13020 -> 13122: +102 lines for golden_test.go (W3 visual baselines).
+internal/app 14488 13122
 internal/applog 105 95
 internal/approval 729 1053
 internal/archtest 4 356

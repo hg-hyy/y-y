@@ -69,6 +69,34 @@ jobs:
           path: race.log
           if-no-files-found: ignore
 
+  golden:
+    name: Visual baselines (windows-amd64, manual)
+    # Pixel comparison depends on the runner's fonts, so this job is optional:
+    # it only runs when the workflow is dispatched by hand and never gates a PR.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Golden tests
+        env:
+          YY_GOLDEN: "1"
+        run: go test ./internal/app -run '^TestGolden$' -count=1 -v
+
+      - name: Upload diff frames
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-got
+          path: internal/app/testdata/golden/*.got.png
+          if-no-files-found: ignore
+
   build:
     name: Build (windows-amd64)
     runs-on: windows-latest
