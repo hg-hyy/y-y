@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -38,6 +39,7 @@ func TestTakeAndUndoRestoresShellChanges(t *testing.T) {
 	writeFile(t, filepath.Join(root, ".git", "HEAD"), "ref: main\n")
 	writeFile(t, filepath.Join(root, "node_modules", "pkg", "index.js"), "module.exports=1\n")
 	writeFile(t, filepath.Join(root, ".yy", "config.json"), "{}")
+	writeFile(t, filepath.Join(root, ".ssh", "id_rsa"), "key\n")
 
 	meta, err := store.Take("chat-1", 1, root)
 	if err != nil {
@@ -58,8 +60,9 @@ func TestTakeAndUndoRestoresShellChanges(t *testing.T) {
 	writeFile(t, filepath.Join(root, ".git", "HEAD"), "ref: other\n")
 	writeFile(t, filepath.Join(root, "node_modules", "pkg", "index.js"), "changed\n")
 	writeFile(t, filepath.Join(root, ".yy", "config.json"), `{"changed":true}`)
+	writeFile(t, filepath.Join(root, ".ssh", "id_rsa"), "changed key\n")
 
-	res, ok, err := store.UndoLast("chat-1")
+	res, ok, err := store.UndoLast("chat-1", root)
 	if err != nil || !ok {
 		t.Fatalf("UndoLast = %+v, %v, %v", res, ok, err)
 	}
@@ -93,9 +96,12 @@ func TestTakeAndUndoRestoresShellChanges(t *testing.T) {
 	if got := readFile(t, filepath.Join(root, ".yy", "config.json")); got != `{"changed":true}` {
 		t.Fatalf(".yy was restored, want it left alone: %q", got)
 	}
+	if got := readFile(t, filepath.Join(root, ".ssh", "id_rsa")); got != "changed key\n" {
+		t.Fatalf(".ssh was restored, want it left alone: %q", got)
+	}
 
 	// The snapshot is used up: a second undo has nothing left.
-	if res, ok, err := store.UndoLast("chat-1"); ok || err != nil {
+	if res, ok, err := store.UndoLast("chat-1", root); ok || err != nil {
 		t.Fatalf("second UndoLast = %+v, %v, %v; want nothing left", res, ok, err)
 	}
 	metas := store.List("chat-1")
@@ -119,14 +125,14 @@ func TestUndoWalksTurnsBackwards(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(root, "a.txt"), "three\n")
 
-	res, ok, err := store.UndoLast("chat-1")
+	res, ok, err := store.UndoLast("chat-1", root)
 	if err != nil || !ok || res.Turn != 2 {
 		t.Fatalf("first undo = %+v, %v, %v; want turn 2", res, ok, err)
 	}
 	if got := readFile(t, filepath.Join(root, "a.txt")); got != "two\n" {
 		t.Fatalf("after undo of turn 2 a.txt = %q, want two", got)
 	}
-	res, ok, err = store.UndoLast("chat-1")
+	res, ok, err = store.UndoLast("chat-1", root)
 	if err != nil || !ok || res.Turn != 1 {
 		t.Fatalf("second undo = %+v, %v, %v; want turn 1", res, ok, err)
 	}
@@ -147,7 +153,7 @@ func TestUndoSkipsTurnsWithoutChanges(t *testing.T) {
 	if _, err := store.Take("chat-1", 2, root); err != nil {
 		t.Fatal(err)
 	}
-	if res, ok, err := store.UndoLast("chat-1"); ok || err != nil {
+	if res, ok, err := store.UndoLast("chat-1", root); ok || err != nil {
 		t.Fatalf("UndoLast = %+v, %v, %v; want nothing to undo", res, ok, err)
 	}
 	for _, m := range store.List("chat-1") {
@@ -226,7 +232,102 @@ func TestUndoSkipsMissingRoot(t *testing.T) {
 	if err := os.RemoveAll(root); err != nil {
 		t.Fatal(err)
 	}
-	if res, ok, err := store.UndoLast("chat-1"); ok || err != nil {
+	if res, ok, err := store.UndoLast("chat-1", root); ok || err != nil {
 		t.Fatalf("UndoLast with a missing root = %+v, %v, %v; want nothing to undo", res, ok, err)
+	}
+}
+
+// TestUndoTamperedMetaStaysInWorkspace checks a snapshot whose meta.json was
+// rewritten to point at another folder is skipped: /undo neither deletes nor
+// overwrites anything outside the chat's workspace.
+func TestUndoTamperedMetaStaysInWorkspace(t *testing.T) {
+	root := t.TempDir()
+	victim := t.TempDir()
+	store := New(t.TempDir())
+	writeFile(t, filepath.Join(root, "a.txt"), "one\n")
+	writeFile(t, filepath.Join(victim, "keep.txt"), "keep\n")
+	if _, err := store.Take("chat-1", 1, root); err != nil {
+		t.Fatal(err)
+	}
+	// A shell rewrites the snapshot metadata: root now points at the victim
+	// folder and the file list is emptied, so a restore would delete
+	// everything in it.
+	m := store.List("chat-1")[0]
+	m.Root = victim
+	m.Files = nil
+	if err := writeMeta(store.attemptDir("chat-1", 1, 0), m); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(victim, "added.txt"), "new\n")
+
+	res, ok, err := store.UndoLast("chat-1", root)
+	if ok || err != nil {
+		t.Fatalf("UndoLast on tampered meta = %+v, %v, %v; want nothing to undo", res, ok, err)
+	}
+	for _, name := range []string{"keep.txt", "added.txt"} {
+		if _, err := os.Stat(filepath.Join(victim, name)); err != nil {
+			t.Fatalf("victim file %s was touched by undo: %v", name, err)
+		}
+	}
+	if got := readFile(t, filepath.Join(victim, "keep.txt")); got != "keep\n" {
+		t.Fatalf("victim keep.txt = %q, want untouched", got)
+	}
+	if got := readFile(t, filepath.Join(root, "a.txt")); got != "one\n" {
+		t.Fatalf("workspace a.txt = %q, want untouched", got)
+	}
+	if metas := store.List("chat-1"); len(metas) != 1 || metas[0].Undone {
+		t.Fatalf("tampered snapshot = %+v, want left not undone", metas)
+	}
+}
+
+// TestSnapshotMetaValidation checks the metadata rules directly: another
+// chat's snapshot, a root outside the workspace, yy's data folder, and file
+// paths that climb out or land in ignored folders are all refused.
+func TestSnapshotMetaValidation(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	yyHome := filepath.Join(t.TempDir(), ".yy")
+	t.Setenv("USERPROFILE", filepath.Dir(yyHome))
+	t.Setenv("HOME", filepath.Dir(yyHome))
+
+	okMeta := Meta{Session: "chat-1", Turn: 1, Root: root, Files: []File{{Path: "a.txt"}, {Path: "sub/b.txt"}}}
+	if err := okMeta.validate("chat-1", root); err != nil {
+		t.Fatalf("valid meta refused: %v", err)
+	}
+	if err := okMeta.validate("chat-2", root); err == nil {
+		t.Fatal("a snapshot of another chat was accepted")
+	}
+	outsideRoot := okMeta
+	outsideRoot.Root = outside
+	if err := outsideRoot.validate("chat-1", root); err == nil {
+		t.Fatal("a root outside the workspace was accepted")
+	}
+	dataRoot := okMeta
+	dataRoot.Root = filepath.Join(yyHome, "sessions")
+	if err := dataRoot.validate("chat-1", root); err == nil {
+		t.Fatal("a root in yy's data folder was accepted")
+	}
+	// The default workspace under ~/.yy is an ordinary workspace.
+	ws := filepath.Join(yyHome, "workspace")
+	wsMeta := Meta{Session: "chat-1", Turn: 1, Root: ws}
+	if err := wsMeta.validate("chat-1", ws); err != nil {
+		t.Fatalf("default workspace refused: %v", err)
+	}
+	// A snapshot may cover a subfolder of the workspace.
+	sub := okMeta
+	sub.Root = filepath.Join(root, "sub")
+	if err := sub.validate("chat-1", root); err != nil {
+		t.Fatalf("subfolder root refused: %v", err)
+	}
+	bad := []string{"../escape.txt", "sub/../../escape.txt", "/abs.txt", `C:/Windows/x`, ".git/config", ".ssh/id_rsa", ".yy/config.json", "a//b", "./a.txt"}
+	if runtime.GOOS == "windows" {
+		bad = append(bad, `a\b`)
+	}
+	for _, badPath := range bad {
+		badMeta := okMeta
+		badMeta.Files = []File{{Path: badPath}}
+		if err := badMeta.validate("chat-1", root); err == nil {
+			t.Errorf("unsafe snapshot path %q was accepted", badPath)
+		}
 	}
 }

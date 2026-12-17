@@ -3,7 +3,9 @@
 # Budgets only go down. Raising one requires a note in the same change.
 cmd/yy 12 0
 # internal/app test 13020 -> 13122: +102 lines for golden_test.go (W3 visual baselines).
-internal/app 14488 13122
+# internal/app prod 14488 -> 14549, test 13122 -> 13311: N1 metadata path checks in
+# worktree.go and metapaths_test.go.
+internal/app 14549 13311
 internal/applog 105 95
 internal/approval 729 1053
 internal/archtest 4 356
@@ -17,7 +19,9 @@ internal/prompt 296 350
 internal/sandbox 175 184
 internal/session 774 556
 internal/skills 701 488
-internal/snapshot 486 232
-internal/tools 2539 1864
+# internal/snapshot prod 486 -> 604, test 232 -> 333: N1 safety.go path validation and tests.
+internal/snapshot 604 333
+# internal/tools prod 2539 -> 2592, test 1864 -> 1980: N1 file-history workspace path checks and tests.
+internal/tools 2592 1980
 internal/transcript 908 875
 internal/yyhome 140 117

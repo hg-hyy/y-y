@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -27,6 +28,53 @@ func gitWorktreeDir(sid string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(base, sid), nil
+}
+
+// sameCleanPath compares two paths after cleaning them, ignoring case on
+// Windows where the file system does.
+func sameCleanPath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// validWorktreeDir reports whether dir is the worktree folder yy keeps for
+// session sid. meta.json can be rewritten by any shell, so a stored worktree
+// path is never trusted as it is.
+func validWorktreeDir(sid, dir string) bool {
+	if strings.TrimSpace(sid) == "" || strings.TrimSpace(dir) == "" {
+		return false
+	}
+	want, err := gitWorktreeDir(sid)
+	if err != nil {
+		return false
+	}
+	return sameCleanPath(want, dir)
+}
+
+// restoredWorktreeDir returns the worktree folder stored in meta.json when
+// it is this chat's own worktree folder; anything else is dropped and logged
+// instead of being trusted later.
+func restoredWorktreeDir(sid, dir string) string {
+	if dir == "" {
+		return ""
+	}
+	if !validWorktreeDir(sid, dir) {
+		applog.Printf("chat %s: ignoring worktree %q from meta.json: not this chat's worktree folder", sid, dir)
+		return ""
+	}
+	return filepath.Clean(dir)
+}
+
+// restoredWorktreeBranch returns the branch stored in meta.json only when the
+// worktree folder stored beside it is this chat's own.
+func restoredWorktreeBranch(sid, dir, branch string) string {
+	if !validWorktreeDir(sid, dir) {
+		return ""
+	}
+	return branch
 }
 
 // runGit runs one git command in dir and returns its combined output.
@@ -77,6 +125,11 @@ func (a *app) worktreeCommand(cmd, arg string) {
 	arg = strings.TrimSpace(arg)
 	switch strings.ToLower(arg) {
 	case "", "status":
+		if c.worktree != "" && !validWorktreeDir(c.sid, c.worktree) {
+			applog.Printf("chat %s: ignoring worktree %q from meta.json: not this chat's worktree folder", c.sid, c.worktree)
+			c.worktree, c.worktreeBranch = "", ""
+			a.persistMeta(c)
+		}
 		if c.worktree == "" {
 			a.notice(cmd, tr("This chat has no worktree yet: /worktree <branch> creates one on a new branch of the project, so parallel chats do not share the same files.", "当前聊天还没有独立工作树：/worktree <分支名> 会在项目的新分支上创建一个，避免并行聊天互相覆盖文件。"))
 			return
@@ -94,6 +147,7 @@ func (a *app) worktreeCommand(cmd, arg string) {
 		}
 		dir, branch := c.worktree, c.worktreeBranch
 		if err := a.removeWorktree(c); err != nil {
+			a.persistMeta(c)
 			a.notice(cmd, tr("Could not remove the worktree: ", "无法移除工作树：")+err.Error())
 			return
 		}
@@ -151,12 +205,19 @@ func (a *app) worktreeCommand(cmd, arg string) {
 }
 
 // removeWorktree removes a chat's worktree and the branch yy made for it,
-// then clears the chat's fields. A missing folder is not an error.
+// then clears the chat's fields. A missing folder is not an error. A folder
+// that is not this chat's own worktree folder is refused and forgotten: the
+// path comes from meta.json, which any shell can rewrite.
 func (a *app) removeWorktree(c *conversation) error {
 	if c == nil || c.worktree == "" {
 		return nil
 	}
 	dir, branch := c.worktree, c.worktreeBranch
+	if !validWorktreeDir(c.sid, dir) {
+		c.worktree, c.worktreeBranch = "", ""
+		applog.Printf("chat %s: refused to remove worktree %q: not this chat's worktree folder", c.sid, dir)
+		return fmt.Errorf("%s", fmt.Sprintf(tr("refusing to remove %s: it is not this chat's worktree folder", "拒绝删除 %s：它不是当前聊天的工作树目录"), dir))
+	}
 	var errs []string
 	if p := a.projectByID(c.proj); p != nil && strings.TrimSpace(p.path) != "" {
 		if root := tools.GitRoot(p.path); root != "" {
@@ -194,7 +255,7 @@ func (a *app) removeWorktree(c *conversation) error {
 // chatRoot is the folder the chat works in: its worktree when it has one,
 // otherwise its project folder, otherwise the default workspace.
 func (a *app) chatRoot(c *conversation) string {
-	if c != nil && c.worktree != "" {
+	if c != nil && c.worktree != "" && validWorktreeDir(c.sid, c.worktree) {
 		return c.worktree
 	}
 	if c != nil {

@@ -196,9 +196,11 @@ type UndoResult struct {
 // UndoLast takes back the file changes of a session's newest turn that has
 // saved copies, newest change first, so a file changed twice in that turn
 // ends as it was before the turn began. The copies it used are marked undone,
-// so a second undo goes to the turn before it. It reports false when the
-// session has nothing left to undo.
-func (h *History) UndoLast(session string) (UndoResult, bool, error) {
+// so a second undo goes to the turn before it. Root is the session's current
+// workspace: saved copies whose path falls outside it, or into yy's own data
+// folder, are refused, because meta.json can be rewritten by any shell. It
+// reports false when the session has nothing left to undo.
+func (h *History) UndoLast(session, root string) (UndoResult, bool, error) {
 	if h == nil || h.Dir == "" || session == "" {
 		return UndoResult{}, false, nil
 	}
@@ -219,6 +221,16 @@ func (h *History) UndoLast(session string) (UndoResult, bool, error) {
 		}
 	}
 	res := UndoResult{Turn: turn}
+	// Check every path of the turn before restoring any of them, so a
+	// tampered entry leaves the whole turn untouched.
+	for _, e := range entries {
+		if e.Turn != turn {
+			continue
+		}
+		if !withinRoot(root, e.Path) || yyDataPath(e.Path) {
+			return res, true, fmt.Errorf("saved copy %s points outside the workspace: %s", e.ID, e.Path)
+		}
+	}
 	for _, e := range entries {
 		if e.Turn != turn {
 			continue
@@ -232,6 +244,47 @@ func (h *History) UndoLast(session string) (UndoResult, bool, error) {
 		res.Restored = append(res.Restored, e.Path)
 	}
 	return res, true, nil
+}
+
+// withinRoot reports whether p is root itself or inside it, comparing
+// absolute clean paths. filepath.Rel ignores case on Windows where the file
+// system does.
+func withinRoot(root, p string) bool {
+	if strings.TrimSpace(root) == "" || strings.TrimSpace(p) == "" {
+		return false
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	pAbs, err := filepath.Abs(p)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(rootAbs, pAbs)
+	if err != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// yyDataPath reports whether p is inside yy's own data folder (~/.yy) and
+// not inside one of the folders that are ordinary workspaces: the default
+// workspace and the chats' worktrees.
+func yyDataPath(p string) bool {
+	home, err := yyhome.Dir()
+	if err != nil || home == "" || !withinRoot(home, p) {
+		return false
+	}
+	for _, ok := range []string{"workspace", "worktrees"} {
+		if withinRoot(filepath.Join(home, ok), p) {
+			return false
+		}
+	}
+	return true
 }
 
 // MarkTurnUndone marks the saved copies of one turn as used by an undo

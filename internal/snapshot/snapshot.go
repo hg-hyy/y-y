@@ -35,11 +35,13 @@ const (
 	KeepTurns = 20
 )
 
-// ignoredDirs are folder names a snapshot never enters: version control and
-// dependency trees that are not the person's work, and yy's own data folder.
+// ignoredDirs are folder names a snapshot never enters and an undo never
+// touches: version control, dependency trees and SSH keys that are not the
+// person's work, and yy's own data folder.
 var ignoredDirs = map[string]bool{
 	".git":         true,
 	".yy":          true,
+	".ssh":         true,
 	"node_modules": true,
 	".hg":          true,
 	".svn":         true,
@@ -229,16 +231,18 @@ func (s *Store) List(session string) []Meta {
 // UndoLast puts the workspace back the way it was before the chat's newest
 // snapshot turn that changed anything, and marks that snapshot undone so a
 // second undo goes to the turn before it. Turns whose files are already as the
-// snapshot left them are skipped and marked undone too. It reports false when
-// the chat has no snapshot left to undo.
-func (s *Store) UndoLast(session string) (UndoResult, bool, error) {
+// snapshot left them are skipped and marked undone too. Root is the chat's
+// current workspace: metadata whose root or file paths fall outside it is
+// skipped, because meta.json is writable by any shell and not trusted. It
+// reports false when the chat has no snapshot left to undo.
+func (s *Store) UndoLast(session, root string) (UndoResult, bool, error) {
 	if s == nil || s.Dir == "" || session == "" {
 		return UndoResult{}, false, nil
 	}
 	metas := s.List(session)
 	for i := len(metas) - 1; i >= 0; i-- {
 		m := metas[i]
-		if m.Undone {
+		if m.Undone || m.validate(session, root) != nil {
 			continue
 		}
 		info, err := os.Stat(m.Root)
@@ -296,6 +300,9 @@ func (s *Store) restore(m Meta) ([]string, error) {
 			return touched, fmt.Errorf("snapshot turn %d is missing %s: %w", m.Turn, f.Path, err)
 		}
 		target := filepath.Join(m.Root, filepath.FromSlash(f.Path))
+		if isSymlink(target) {
+			return touched, fmt.Errorf("snapshot turn %d: %s is a symbolic link", m.Turn, f.Path)
+		}
 		have, err := os.ReadFile(target)
 		if err == nil && bytes.Equal(have, want) {
 			continue

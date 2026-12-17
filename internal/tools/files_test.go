@@ -2,6 +2,7 @@ package tools
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -583,7 +584,7 @@ func TestUndoLastRestoresOneTurn(t *testing.T) {
 	}
 	os.WriteFile(a, []byte("v5"), 0o644)
 
-	res, ok, err := h.UndoLast("s1")
+	res, ok, err := h.UndoLast("s1", work)
 	if err != nil || !ok {
 		t.Fatalf("UndoLast = %+v, %v, %v", res, ok, err)
 	}
@@ -598,25 +599,140 @@ func TestUndoLastRestoresOneTurn(t *testing.T) {
 	}
 
 	// The next undo goes one turn further back.
-	res, ok, err = h.UndoLast("s1")
+	res, ok, err = h.UndoLast("s1", work)
 	if err != nil || !ok || res.Turn != 1 {
 		t.Fatalf("second UndoLast = %+v, %v, %v, want turn 1", res, ok, err)
 	}
 	if data, _ := os.ReadFile(a); string(data) != "v1" {
 		t.Fatalf("a after undoing turn 1 = %q, want v1", data)
 	}
-	if _, ok, _ := h.UndoLast("s1"); ok {
+	if _, ok, _ := h.UndoLast("s1", work); ok {
 		t.Fatal("UndoLast found something to undo after all turns were undone")
 	}
-	if _, ok, _ := h.UndoLast("unknown"); ok {
+	if _, ok, _ := h.UndoLast("unknown", work); ok {
 		t.Fatal("UndoLast found changes for an unknown session")
 	}
 
 	// The other chat's turn still restores its own copy.
-	if _, ok, err := h.UndoLast("s2"); err != nil || !ok {
+	if _, ok, err := h.UndoLast("s2", work); err != nil || !ok {
 		t.Fatalf("UndoLast(s2) = %v, %v", ok, err)
 	}
 	if data, _ := os.ReadFile(a); string(data) != "v4" {
 		t.Fatalf("a after undoing s2's turn = %q, want the copy s2 saved (v4)", data)
+	}
+}
+
+// rewriteEntryMeta changes one saved copy's meta.json, the way a shell
+// rewriting ~/.yy/file-history could.
+func rewriteEntryMeta(t *testing.T, h *History, id string, edit func(*Entry)) {
+	t.Helper()
+	p := filepath.Join(h.Dir, id, "meta.json")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e Entry
+	if err := json.Unmarshal(data, &e); err != nil {
+		t.Fatal(err)
+	}
+	edit(&e)
+	raw, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUndoLastRefusesPathOutsideWorkspace checks /undo refuses a saved copy
+// whose meta.json path was rewritten to a file outside the chat's workspace:
+// the outside file is untouched and nothing of the turn is restored.
+func TestUndoLastRefusesPathOutsideWorkspace(t *testing.T) {
+	h := NewHistory(t.TempDir())
+	work := t.TempDir()
+	outside := t.TempDir()
+	a := filepath.Join(work, "a.txt")
+	victim := filepath.Join(outside, "victim.txt")
+	if err := os.WriteFile(a, []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := h.CaptureTurn(a, "s1", 1, "write_file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(a, []byte("v2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rewriteEntryMeta(t, h, entry.ID, func(e *Entry) { e.Path = victim })
+
+	res, ok, err := h.UndoLast("s1", work)
+	if err == nil || !ok {
+		t.Fatalf("UndoLast with a tampered path = %+v, %v, %v; want an error", res, ok, err)
+	}
+	if len(res.Restored) != 0 {
+		t.Fatalf("tampered undo restored %v, want nothing", res.Restored)
+	}
+	if data, _ := os.ReadFile(victim); string(data) != "keep" {
+		t.Fatalf("victim file = %q, want untouched", data)
+	}
+	if data, _ := os.ReadFile(a); string(data) != "v2" {
+		t.Fatalf("workspace file = %q, want untouched", data)
+	}
+	if list := h.List(""); len(list) != 1 || list[0].Undone {
+		t.Fatalf("saved copy = %+v, want left not undone", list)
+	}
+}
+
+// TestUndoLastRefusesYYDataPath checks a workspace that is the home folder
+// still cannot undo files under ~/.yy: config and credentials there are yy's
+// own data, while the default workspace under ~/.yy/workspace stays ordinary.
+func TestUndoLastRefusesYYDataPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
+	h := NewHistory(t.TempDir())
+	cfg := filepath.Join(home, ".yy", "config.json")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte(`{"k":"old"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.CaptureTurn(cfg, "s1", 1, "write_file"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte(`{"k":"new"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := h.UndoLast("s1", home); err == nil || !ok {
+		t.Fatalf("UndoLast of ~/.yy/config.json = %v, %v; want refused", ok, err)
+	}
+	if data, _ := os.ReadFile(cfg); string(data) != `{"k":"new"}` {
+		t.Fatalf("~/.yy/config.json = %q, want untouched", data)
+	}
+
+	ws := filepath.Join(home, ".yy", "workspace")
+	if err := os.MkdirAll(ws, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	wf := filepath.Join(ws, "a.txt")
+	if err := os.WriteFile(wf, []byte("v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.CaptureTurn(wf, "s2", 1, "write_file"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wf, []byte("v2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := h.UndoLast("s2", ws); err != nil || !ok {
+		t.Fatalf("UndoLast in the default workspace = %v, %v; want restored", ok, err)
+	}
+	if data, _ := os.ReadFile(wf); string(data) != "v1" {
+		t.Fatalf("default workspace file = %q, want v1", data)
 	}
 }

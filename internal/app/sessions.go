@@ -81,8 +81,8 @@ func (a *app) restoreSessions() {
 			pinned:         info.Meta.Pinned,
 			title:          ui.NewSignal(title),
 			began:          began,
-			worktree:       info.Meta.Worktree,
-			worktreeBranch: info.Meta.WorktreeBranch,
+			worktree:       restoredWorktreeDir(info.ID, info.Meta.Worktree),
+			worktreeBranch: restoredWorktreeBranch(info.ID, info.Meta.Worktree, info.Meta.WorktreeBranch),
 		})
 	}
 	a.convs.Set(restored)
@@ -484,7 +484,7 @@ func (a *app) undoFiles() {
 	turn := 0
 	var restored []string
 	if dir := snapshot.DefaultDir(); dir != "" {
-		res, ok, err := snapshot.New(dir).UndoLast(c.sid)
+		res, ok, err := snapshot.New(dir).UndoLast(c.sid, a.chatRoot(c))
 		if err != nil {
 			a.notice("/undo", tr("Could not restore the files: ", "无法恢复文件：")+err.Error())
 			return
@@ -500,7 +500,7 @@ func (a *app) undoFiles() {
 		}
 	}
 	if turn == 0 {
-		res, ok, err := h.UndoLast(c.sid)
+		res, ok, err := h.UndoLast(c.sid, a.chatRoot(c))
 		if err != nil {
 			a.notice("/undo", tr("Could not restore the files: ", "无法恢复文件：")+err.Error())
 			return
