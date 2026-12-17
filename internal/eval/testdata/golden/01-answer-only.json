@@ -1,0 +1,16 @@
+{
+  "id": "answer-only",
+  "prompt": "Say hello in one word.",
+  "script": [
+    {
+      "text": "hello"
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "final_contains": [
+      "hello"
+    ],
+    "max_steps": 1
+  }
+}

@@ -20,6 +20,7 @@ import (
 	"yy/internal/approval"
 	"yy/internal/audit"
 	"yy/internal/compact"
+	"yy/internal/resilience"
 	"yy/internal/transcript"
 )
 
@@ -115,6 +116,9 @@ type app struct {
 	// be asked about again in this session.
 	toolsOnly  *ui.Signal[bool]
 	remembered map[string]bool
+	// resilience tunes tool retries and the circuit breaker; the zero value
+	// uses the defaults (1s/5s/30s backoff, breaker after 3 failures for 60s).
+	resilience resilience.Policy
 	askOpen    *ui.Signal[bool]
 	askName    *ui.Signal[string]
 	askDetail  *ui.Signal[string]

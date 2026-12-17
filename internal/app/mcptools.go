@@ -104,16 +104,33 @@ func (t *mcpTool) Call(ctx context.Context, args string) (any, error) {
 }
 
 // mcpTools lists every configured server's tools and mounts them as function
-// tools. A server that cannot be listed is skipped: one broken server must
-// not keep the others, or yy's own tools, from the model.
+// tools. A server with more tools than the gateway threshold gets its two
+// gateway tools instead of one function tool per schema, so a large server
+// does not crowd the request with tool schemas. A server that cannot be
+// listed is skipped: one broken server must not keep the others, or yy's own
+// tools, from the model.
 func (a *app) mcpTools(client *mcp.Client) []tool.Tool {
+	threshold := a.cfg.MCP.gatewayThreshold()
 	var list []tool.Tool
 	for _, name := range client.ServerNames() {
-		tools, err := client.ListTools(context.Background(), name)
+		ts, err := client.ListTools(context.Background(), name)
 		if err != nil {
 			continue
 		}
-		for _, t := range tools {
+		if threshold > 0 && len(ts) > threshold && !hasGatewayNameClash(ts) {
+			for _, call := range []bool{false, true} {
+				list = append(list, tool.ApprovalRequiredFunc(&mcpGatewayTool{
+					client:     client,
+					server:     name,
+					tools:      ts,
+					call:       call,
+					saveOutput: a.saveOutputFile,
+					shots:      a.shots,
+				}))
+			}
+			continue
+		}
+		for _, t := range ts {
 			list = append(list, tool.ApprovalRequiredFunc(&mcpTool{
 				client:     client,
 				server:     name,
@@ -124,4 +141,162 @@ func (a *app) mcpTools(client *mcp.Client) []tool.Tool {
 		}
 	}
 	return list
+}
+
+// hasGatewayNameClash reports whether a server already has a tool named like
+// one of the gateway tools; such a server keeps its tools mounted one by one,
+// so a real tool is never hidden behind a gateway of the same name.
+func hasGatewayNameClash(ts []mcp.Tool) bool {
+	for _, t := range ts {
+		if t.Name == mcp.GatewayListTool || t.Name == mcp.GatewayCallTool {
+			return true
+		}
+	}
+	return false
+}
+
+// mcpGatewayTool is the per-server stand-in mounted for a server with too
+// many tools to mount one by one: mcp__<server>__list_tools names its tools
+// with a one-line description each, and mcp__<server>__call_tool runs one of
+// them by name with the same result handling as a directly mounted tool.
+type mcpGatewayTool struct {
+	client *mcp.Client
+	server string
+	tools  []mcp.Tool
+	// call is true for the call gateway and false for the list gateway.
+	call       bool
+	saveOutput func(ctx context.Context, kind, content string) (string, string)
+	shots      *shotStore
+}
+
+// Name is the function name the model calls.
+func (g *mcpGatewayTool) Name() string {
+	if g.call {
+		return mcp.ToolName(g.server, mcp.GatewayCallTool)
+	}
+	return mcp.ToolName(g.server, mcp.GatewayListTool)
+}
+
+// Description tells the model what the gateway does and how the two halves
+// work together.
+func (g *mcpGatewayTool) Description() string {
+	if g.call {
+		return fmt.Sprintf("Call one tool on MCP server %s: pass tool (its name) and arguments (an object matching that tool's schema). List the tools with %s first.",
+			g.server, mcp.ToolName(g.server, mcp.GatewayListTool))
+	}
+	return fmt.Sprintf("List the tools on MCP server %s, one line each with its name and what it does. Run one with %s.",
+		g.server, mcp.ToolName(g.server, mcp.GatewayCallTool))
+}
+
+// Schema is the gateway's input schema: an optional filter for the list
+// gateway, a tool name and arguments object for the call gateway.
+func (g *mcpGatewayTool) Schema() any {
+	if g.call {
+		return map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"tool":      map[string]any{"type": "string", "description": "The name of the tool on the server to call."},
+				"arguments": map[string]any{"type": "object", "description": "The arguments object the tool takes; omit when it takes none."},
+			},
+			"required": []string{"tool"},
+		}
+	}
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"query": map[string]any{"type": "string", "description": "Only list tools whose name or description contains this text."},
+		},
+	}
+}
+
+// ReturnSchema is unused: the gateway answers text.
+func (g *mcpGatewayTool) ReturnSchema() any { return nil }
+
+// Call runs the list or call half of the gateway.
+func (g *mcpGatewayTool) Call(ctx context.Context, args string) (any, error) {
+	if g.call {
+		return g.invoke(ctx, args), nil
+	}
+	return g.list(args), nil
+}
+
+// list names the server's tools with a one-line description each, optionally
+// filtered by a query, capped like any other tool answer.
+func (g *mcpGatewayTool) list(args string) string {
+	var in struct {
+		Query string `json:"query"`
+	}
+	_ = json.Unmarshal([]byte(args), &in)
+	q := strings.ToLower(strings.TrimSpace(in.Query))
+	var sb strings.Builder
+	shown := 0
+	for _, t := range g.tools {
+		desc := brief(t.Description)
+		if q != "" && !strings.Contains(strings.ToLower(t.Name+" "+desc), q) {
+			continue
+		}
+		if shown == 0 {
+			fmt.Fprintf(&sb, "Tools on MCP server %s (%d):", g.server, len(g.tools))
+		}
+		sb.WriteString("\n- " + t.Name)
+		if desc != "" {
+			sb.WriteString(": " + desc)
+		}
+		shown++
+	}
+	if shown == 0 {
+		if q != "" {
+			return fmt.Sprintf("No tool on MCP server %s matches %q; call %s to see all of them.", g.server, in.Query, mcp.ToolName(g.server, mcp.GatewayListTool))
+		}
+		return fmt.Sprintf("MCP server %s lists no tools.", g.server)
+	}
+	return tools.TruncateMiddle(sb.String(), mcpMaxResultChars)
+}
+
+// invoke calls one of the server's tools by name through the same path a
+// directly mounted tool takes, so long output, saved files and images work
+// the same way. Unknown names and bad arguments come back as text the model
+// can correct.
+func (g *mcpGatewayTool) invoke(ctx context.Context, args string) any {
+	var in struct {
+		Tool      string          `json:"tool"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if err := json.Unmarshal([]byte(args), &in); err != nil {
+		return fmt.Sprintf("Error: pass an object like {\"tool\":\"<name>\",\"arguments\":{...}}: %v", err)
+	}
+	name := strings.TrimSpace(in.Tool)
+	if name == "" {
+		return fmt.Sprintf("Error: pass the tool to call as {\"tool\":\"<name>\",\"arguments\":{...}}; list the tools with %s.",
+			mcp.ToolName(g.server, mcp.GatewayListTool))
+	}
+	for _, t := range g.tools {
+		if t.Name != name {
+			continue
+		}
+		raw := strings.TrimSpace(string(in.Arguments))
+		if raw == "" || raw == "null" {
+			raw = "{}"
+		}
+		// The model sometimes passes the arguments as a JSON string; unwrap
+		// it so the tool still receives an object.
+		var str string
+		if json.Unmarshal([]byte(raw), &str) == nil && json.Valid([]byte(str)) {
+			raw = strings.TrimSpace(str)
+		}
+		if !json.Valid([]byte(raw)) {
+			return "Error: arguments is not valid JSON; pass it as an object matching the tool's schema."
+		}
+		if !strings.HasPrefix(raw, "{") {
+			return "Error: arguments must be a JSON object matching the tool's schema."
+		}
+		inner := &mcpTool{client: g.client, server: g.server, tool: t, saveOutput: g.saveOutput, shots: g.shots}
+		out, err := inner.Call(ctx, raw)
+		if err != nil {
+			return "Error: " + err.Error()
+		}
+		return out
+	}
+	return fmt.Sprintf("Error: MCP server %s has no tool named %q; call %s to see its tools.",
+		g.server, name, mcp.ToolName(g.server, mcp.GatewayListTool))
 }

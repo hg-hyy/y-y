@@ -24,6 +24,44 @@ release notes the update window shows (see `docs/roadmap.md` P0-2).
   (merges duplicates with one model call and leaves the notes alone if the
   answer is unusable); `/doctor` reports the memory switch and counts, and
   the model settings page has the switch with both folders.
+- Resilience and cost guardrails: read-only tools retry transient failures
+  with 1s / 5s / 30s backoff and break off for 60 seconds after three
+  consecutive transient failures; side-effecting calls are recorded in the
+  per-chat `sideeffects.jsonl` call-id ledger so one call never runs twice,
+  with failed entries kept as dead letters. All of it sits inside the
+  approval middleware, so a retried or replayed approved call never asks
+  again. `cost.max_per_turn_usd` caps what one turn may spend (unset means no
+  cap): the turn stops, keeps its work and says why. A reply cut off by the
+  output token limit is asked to continue once; a turn with no text and no
+  tool call leaves a note for the model. Each turn records its outcome
+  (`completed` / `truncated` / `stopped` / `empty` / `cost_capped`) in the
+  session journal and `yy.log`.
+- Child processes on Windows get a 2 GiB memory cap and a 64-process cap in
+  their Job Object, so one runaway command cannot push the machine into
+  swapping or fork-bomb it.
+- Compaction summaries must carry six Markdown sections (Goal, Constraints,
+  Progress, Files, Open Questions, Next Steps); a summary missing any is
+  asked for once more with the missing headings named and, if still
+  incomplete, refused so the history stays as it was. The context meter now
+  counts CJK characters as about one token each, like the transcript store.
+- Golden evaluation: `internal/eval` runs the ten behavior cases in
+  `internal/eval/testdata/golden` through the real agent (`TestGoldenEval`),
+  records a baseline keyed by prompt fingerprint and model, and reports
+  regressions and pass-rate variance.
+- MCP gateway: a server exposing more tools than `mcp.gateway_threshold`
+  (default 15) is mounted as `mcp__<server>__list_tools` and
+  `mcp__<server>__call_tool` instead of one function tool per schema; both
+  ask for approval like any MCP tool.
+- Read-only research subagent: the new `research` tool runs a subagent in
+  its own context with only read-only tools (read_file, rg, calculate, now,
+  fetch_url, web_search and the read-only memory tools) and hands back a
+  report of at most 8000 characters; file contents read inside the subagent
+  stay out of the main transcript. The subagent cannot write, run commands
+  or ask for approval escalation, and the main call asks like an external
+  network tool (`network` / `always`; never remembered).
+- OpenAI Responses API: set `api` to `"responses"` in `config.json` to talk
+  the Responses API instead of Chat Completions (stateless, `store: false`,
+  the full transcript in `input`); `/doctor` shows the active API.
 
 ## 0.1.0
 

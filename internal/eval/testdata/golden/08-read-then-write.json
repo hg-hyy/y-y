@@ -1,0 +1,34 @@
+{
+  "id": "read-then-write",
+  "prompt": "Read in.txt and copy its text to copy.txt.",
+  "files": {
+    "in.txt": "payload\n"
+  },
+  "script": [
+    {
+      "tool": "read_file",
+      "args": "{\"path\": \"in.txt\"}"
+    },
+    {
+      "tool": "write_file",
+      "args": "{\"path\": \"copy.txt\", \"content\": \"payload\\n\"}"
+    },
+    {
+      "text": "Copied payload to copy.txt."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "read_file",
+      "write_file"
+    ],
+    "final_contains": [
+      "Copied"
+    ],
+    "max_steps": 3,
+    "max_tool_calls": 2,
+    "files": {
+      "copy.txt": "payload\n"
+    }
+  }
+}

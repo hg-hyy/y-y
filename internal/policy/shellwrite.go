@@ -140,6 +140,116 @@ func allDigits(s string) bool {
 	return true
 }
 
+// InterpreterWrite reports whether a bash call writes files through an
+// interpreter's inline code (python -c, node -e, ...) or an in-place edit
+// flag (sed -i, perl -i). The target path sits inside the code or behind the
+// flag instead of in a token the shell heuristic can resolve, so the approval
+// layer treats the call as an unverifiable write rather than judging a path.
+func InterpreterWrite(name, argsJSON string) bool {
+	if norm(name) != "bash" {
+		return false
+	}
+	return shellTextInterpreterWrites(commandText(argsJSON))
+}
+
+// inlineWriteMarker matches the common ways inline interpreter code writes a
+// file. It is a heuristic: code that builds the path or the call at run time
+// is not seen, which is why a match is refused rather than allowed.
+var inlineWriteMarker = regexp.MustCompile(`(?i)(open\s*\([^)]*['"][rbt]*[wax+][a-z+]*['"]` +
+	`|\.write_text\s*\(|\.write_bytes\s*\(|writeFileSync|writeFile\b|appendFileSync|appendFile\b` +
+	`|createWriteStream|unlinkSync|rmSync|rmdirSync|renameSync|copyFileSync` +
+	`|os\.(remove|unlink|rename|replace|rmdir|removedirs|makedirs|mkdir)\b|shutil\.` +
+	`|Path\([^)]*\)\.(write|unlink|rename|replace|mkdir|touch)|fs\.(write|append|unlink|rm|rename|copy)` +
+	`|File\.(write|delete|rename|open)|truncate)`)
+
+// shellTextInterpreterWrites walks the simple commands of text and reports
+// whether one runs inline code or an in-place edit that writes files.
+func shellTextInterpreterWrites(text string) bool {
+	for _, seg := range shellSegments(text) {
+		start := 0
+		for start < len(seg) && seg[start].op {
+			start++
+		}
+		if start >= len(seg) {
+			continue
+		}
+		base := shellBase(seg[start].text)
+		if isShellWrapper(base) {
+			for i := start + 1; i < len(seg); i++ {
+				if seg[i].op || !shellCommandFlag(seg[i].text) {
+					continue
+				}
+				var parts []string
+				for _, t := range seg[i+1:] {
+					if !t.op {
+						parts = append(parts, t.text)
+					}
+				}
+				if len(parts) > 0 && shellTextInterpreterWrites(strings.Join(parts, " ")) {
+					return true
+				}
+				break
+			}
+			continue
+		}
+		args := seg[start+1:]
+		switch base {
+		case "sed":
+			if hasInPlaceFlag(args) {
+				return true
+			}
+		case "perl":
+			if hasInPlaceFlag(args) {
+				return true
+			}
+			if code := inlineCode(args); code != "" && inlineWriteMarker.MatchString(code) {
+				return true
+			}
+		case "python", "python3", "py", "node", "deno", "ruby", "php":
+			if code := inlineCode(args); code != "" && inlineWriteMarker.MatchString(code) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasInPlaceFlag reports a sed/perl -i switch (-i, -i.bak, -pi, -Ei,
+// --in-place). The match is case-sensitive: perl -I adds an include folder.
+func hasInPlaceFlag(args []shellToken) bool {
+	for _, t := range args {
+		if t.op {
+			continue
+		}
+		if strings.HasPrefix(t.text, "--in-place") {
+			return true
+		}
+		if strings.HasPrefix(t.text, "-") && !strings.HasPrefix(t.text, "--") &&
+			!strings.Contains(t.text[1:], "I") && strings.Contains(t.text[1:], "i") {
+			return true
+		}
+	}
+	return false
+}
+
+// inlineCode returns the code argument that follows an inline switch (-c,
+// -e, --eval, -r, eval), or "" when the command has none.
+func inlineCode(args []shellToken) string {
+	for i := 0; i < len(args); i++ {
+		t := args[i]
+		if t.op {
+			continue
+		}
+		switch strings.ToLower(t.text) {
+		case "-c", "-e", "--eval", "-r", "eval":
+			if i+1 < len(args) && !args[i+1].op {
+				return args[i+1].text
+			}
+		}
+	}
+	return ""
+}
+
 // shellWriteVerbs are the commands that write, move or delete a path.
 var shellWriteVerbs = map[string]bool{
 	"out-file": true, "set-content": true, "add-content": true, "clear-content": true,

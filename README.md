@@ -32,7 +32,13 @@
   同一调用连续 3 次返回相同结果（失败或空转）时结果末尾附加提示，下一次相同调用直接停止本轮工具循环（截图工具的成功结果不算重复）；
   `yy.log` 每次模型调用记一行 `model call N: in X (cached Y) out Z`，单次输入 ≥100k 或单轮累计 ≥200k 时写 `warning:`；
   桌面/浏览器截图长边超过 1600 px 会先降采样再发给模型；技能索引（`<skills>`）整块压缩在 1000 字符内，工具描述与 JSON schema 也做了精简。
-- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate` / `rg` / `run_script` / `memory_read` / `memory_search` / `memory_list` / `memory_write` / `memory_delete` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
+  上下文看板的中文估算按 CJK 字符约 1 token 计（与 transcript 一致），不再把中文按 4 字符/token 低估。
+- **稳定性与成本护栏**：只读工具遇到瞬时失败（网络抖动、超时、429/5xx 等）按 1s / 5s / 30s 退避重试，同一工具连续 3 次瞬时失败后熔断 60 秒（期间直接返回错误，不反复打远端）；
+  有副作用的调用记入会话目录的 `sideeffects.jsonl` 调用账本（按 CallID 与参数摘要），同一次调用不会执行两次，失败项进死信记录；
+  这些都在审批中间件之内，重试或重放已批准的调用不会再次弹窗。`config.json` 的 `cost.max_per_turn_usd` 设置单轮费用上限（默认不设），
+  超过后停止本轮、保留已完成的工作并在回答与日志里说明；回答被输出长度截断时自动请模型续写一次；一轮既无文本也无工具调用时写入提示并记 `outcome empty`，
+  每轮结局（`completed` / `truncated` / `stopped` / `empty` / `cost_capped`）记进会话 journal 与 `yy.log`。
+- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate` / `rg` / `run_script` / `memory_read` / `memory_search` / `memory_list` / `memory_write` / `memory_delete` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add` / `research`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
   `browser_open` / `browser_snapshot` / `browser_screenshot` / `browser_click` / `browser_type` / `browser_eval`（`tools.web`，默认开）。
   文件工具限制在工作区文件夹内（`workspace_write` 默认），`bash` 由本机 shell 执行。
   `rg` 调用本机 ripgrep（`rg` 需在 `PATH` 里）按正则搜索工作区文本：`pattern` 必填，可选 `path`（相对工作区的文件或目录）、
@@ -77,6 +83,10 @@
   `skill_install` 把粘贴的 SKILL.md 文本写进 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`（要求 `---` front matter 里有 name 与 description，
   `force` 覆盖同名；下次会话进入技能索引，当前会话 `/skills` 与 `/NAME` 立即可用）；`mcp_add` 把 stdio server（`command`/`args`/`env`）
   或 HTTP server（`url`/`headers`）写进 `config.json` 的 `mcp_servers`（stdio 命令同样过红线检查；重启 yy 后生效）。
+  `research` 启动一个只读研究子代理：它在独立上下文里用只读工具（`read_file`、`rg`、`calculate`、`now`、`fetch_url`、`web_search`、`memory_read`、`memory_search`、`memory_list`）调查问题，
+  把结论压成一份不超过 8000 字符的报告交回主代理（中间文件内容不进主对话，只留报告）；子代理不能写文件、执行命令、装技能或调用 `research`，
+  它自己的审批按 `auto` 裁决、越权或需要询问的调用直接拒绝（不会弹窗），主代理调用 `research` 按 `network` 能力审批（`network`/`always` 询问，危险与联网规则照旧）；
+  单次超时 2 分钟，与主轮次共享工具预算与用量统计；`/plan` 与 `/tools off` 不挂载。
   两者写的是 yy 自己的配置目录，不受文件沙箱限制，但都需要审批（`auto`/`network`/`always` 都会询问），所以可以直接把
   SKILL.md 或 MCP 配置粘贴进输入框让 agent 安装，弹窗确认后再写入。
 - **长期记忆**：yy 在聊天之间保留自己的长期记忆，存在 `%USERPROFILE%\.yy\memories\`：
@@ -115,7 +125,9 @@
   （`add` 支持本地文件夹与 git 仓库：根目录、一级子目录或 `skills/` 下找到的 `SKILL.md` 都会安装，复制时跳过 `.git`）。
   也可以直接把 SKILL.md 内容粘贴给 agent，由 `skill_install` 工具安装（需审批）。
 - **MCP**：`yy mcp` CLI 管理 stdio / streamable HTTP server 与 `tools` / `call`；默认只在首条消息里列 server 名，
-  可选把工具挂成 `mcp__<server>__<tool>` 并走审批（工具结果里的图片同样作为图片交给模型）。也可以把 server 配置粘贴给 agent，由 `mcp_add` 工具写入 `config.json`（需审批，重启后生效）。
+  可选把工具挂成 `mcp__<server>__<tool>` 并走审批（工具结果里的图片同样作为图片交给模型）；单个 server 的工具数超过 `mcp.gateway_threshold`（默认 15）时改挂两个网关工具
+  `mcp__<server>__list_tools`（按关键字列出工具名与一行说明）与 `mcp__<server>__call_tool`（按名字调用其中一个），避免大量 schema 挤占请求。
+  也可以把 server 配置粘贴给 agent，由 `mcp_add` 工具写入 `config.json`（需审批，重启后生效）。
 - **桌面界面**：可折叠/可拖宽的会话栏（项目、聊天两组），右侧 Web page / Files / Editor / Terminal 面板，
   设置面板（两栏：左侧「主题 / 语言 / 快捷键 / 模型 / 安全 / 用量 / 更新」，当前页有背景高亮，右侧对应配置；语言页选 中文 / English；模型页 Provider、Base URL、Key、Model、MCP、Skills；安全页审批模式、沙箱、信任目录与审批记录），托盘与单实例。
   窗口位置/尺寸与最大化状态由 mygo 记住（`%USERPROFILE%\.yy\window-state.json`），会话栏与右侧面板的宽度、折叠状态、
@@ -249,6 +261,7 @@ dist/
 | 字段 | 说明 |
 |---|---|
 | Provider | 目前只有 `openai`（OpenAI 兼容接口） |
+| API | `config.json` 的 `api`：`chat`（默认，Chat Completions）或 `responses`（OpenAI Responses API）；`/doctor` 的 `Provider:` 行显示当前接口 |
 | Base URL | 例如 `https://api.openai.com/v1`、`https://api.deepseek.com/v1`、本地 vLLM/Ollama 的 `/v1` |
 | API key | 对应服务的密钥 |
 | Model | 模型名，例如 `gpt-4.1-mini`、`deepseek-chat` |
@@ -274,6 +287,7 @@ dist/
 ```json
 {
   "provider": "openai",
+  "api": "chat",
   "baseURL": "https://api.openai.com/v1",
   "model": "gpt-4.1-mini",
   "theme": "system",
@@ -296,12 +310,13 @@ dist/
   "sandbox": "workspace_write",
   "projects": [{"name": "demo", "path": "D:\\demo", "trusted": true}],
   "tools": {"web": true, "max_calls_per_turn": 30},
+  "cost": {"max_per_turn_usd": 0},
   "memory": {"enabled": true},
   "mcp_servers": {
     "fs": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "D:\\demo"]},
     "remote": {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ..."}}
   },
-  "mcp": {"mount_tools": false},
+  "mcp": {"mount_tools": false, "gateway_threshold": 15},
   "skills": {"provider": false},
   "tool_output_max_chars": 20000,
   "stt": {"baseURL": "", "model": "", "confirmedURL": ""},
@@ -328,6 +343,9 @@ dist/
 - `window`：窗口布局记忆。`sidebarWidth`（会话栏宽度，200–420，默认 252）、`sidebarClosed`（会话栏折叠）、`panelWidth`（右侧面板宽度，320–720，默认 400）、`panelOpen`（面板是否打开）、`panelTab`（面板标签：`web` / `files` / `doc` / `term`）；越界或未知值按默认/边界处理。窗口自身的位置、尺寸、最大化/全屏记在同目录的 `window-state.json`（mygo 的 `StateKey: "main"`），落在屏幕外时回落到主屏居中。
 - `shortcuts`：`send` 是发送键（`enter` 默认，或 `ctrl+enter`；选 `ctrl+enter` 时 Enter 换行）；`voice` 是语音快捷键（`ctrl+shift+space` 默认，或 `ctrl+alt+v` / `f9`）。全局快捷键 `toggleWindow` 显示/隐藏窗口（默认 `ctrl+alt+space`）、`newChat` 新建聊天（默认 `ctrl+alt+n`）、`stop` 停止当前任务（默认 `ctrl+alt+esc`，急停：取消正在运行的一轮，桌面工具正在输入/滚动时立即中断），写 `none` 可关闭；四项都由 mygo 的 `GlobalShortcut` 注册，窗口失焦时也生效，退出时注销。键值按 mygo 的加速键格式（如 `ctrl+alt+y`、`f10`），被其他程序占用或与 yy 自己的另一个快捷键重复时不会静默失败，会在设置面板「快捷键」页列出冲突原因并在启动/保存时提示。
 - `tools.max_calls_per_turn`：每轮最多执行多少次工具调用，未写或 ≤0 时默认 30。
+- `api`：模型接口，`chat`（默认，Chat Completions）或 `responses`（Responses API，不写 `previous_response_id`、`store: false`，每轮把完整历史放进 `input`，函数调用用 `function_call` / `function_call_output` 项）；大小写与首尾空格忽略，也认 `response`，其他值按 `chat`。
+- `cost.max_per_turn_usd`：单轮费用上限（美元，默认 0 表示不设）。按 `internal/models` 的价格表累计本轮的输入/缓存/输出费用，超过上限时立即停止本轮并保留已完成的工作；模型不在价格表里时无法计费，该上限不生效。
+- `mcp.gateway_threshold`：单个 MCP server 挂载工具数的阈值（默认 15）。超过阈值（且没有与网关同名的真实工具）时只挂 `list_tools` / `call_tool` 两个网关工具；写 `0` 或负数表示不启用网关、逐个挂载；`mcp.mount_tools` 打开时才挂载。
 - `memory.enabled`：长期记忆开关（默认 `true`，写 `false` 关闭；也可在设置面板「模型」页的 `Long-term memory` 勾选框改）。关闭后不注入 `<memory>`、不挂载 `memory_*` 工具，已有的记忆文件保留在 `%USERPROFILE%\.yy\memories\` 里。
 - `compaction`：`enabled` 开关（默认 `true`，写 `false` 关闭；也可在输入框底部的上下文看板里改）；`percent` 是自动压缩的触发水位
   （窗口的百分比，有效范围 50–95，越界或未写按 75）；`reserve_tokens` 大于 0 时直接按它算水位（优先于 `percent`，
@@ -383,7 +401,7 @@ dist/
 | `/memory [list\|forget\|tidy] [global\|project]` | 查看 yy 的长期记忆：不带参数显示开关、两个作用域条数与索引；`list` 列出全部；`forget <name>` 删除一条；`tidy` 用一次模型调用合并去重 |
 | `/unsafe [on\|off]` | 会话级 unsafe 开关（不落盘，与 `/tools` 互斥） |
 | `/tools [on\|off]` | 会话级只挂 4 个基础工具（与 `/unsafe` 互斥） |
-| `/doctor` | 显示配置路径、shell、模型、审批、沙箱、压缩（`Compaction: on (auto at N% of the window)` / `off`）、扩展、长期记忆（`Memory: on (global N, project M)` 与项目记忆目录）、目录与 `Script store: N files, X (max 4.0 MB)` 等诊断信息 |
+| `/doctor` | 显示配置路径、shell、模型（`Provider: openai (API: chat)` 或 `API: responses`）、审批、沙箱、压缩（`Compaction: on (auto at N% of the window)` / `off`）、扩展、长期记忆（`Memory: on (global N, project M)` 与项目记忆目录）、目录与 `Script store: N files, X (max 4.0 MB)` 等诊断信息 |
 | `/help` | 列出内置命令 |
 | `/stop` | 停止当前运行（已提出的问题与已完成的步骤保留在会话记忆里，下一轮可接着追问） |
 | `/exit` | 退出 yy |
@@ -523,6 +541,17 @@ MYGO_UPDATE_GOLDEN=1 go test -run TestGolden ./internal/app   # 重写 internal/
 - 长期记忆：`go test ./internal/memory` 覆盖存储、作用域、索引与截断、100 条上限；`internal/app/memory_flow_test.go` 覆盖 `<memory>` 注入与未信任目录隐藏、
   项目/全局写入审批（全局不可记住/始终允许、拒绝不落盘）、`/plan` 与 `/tools off`、`memory.enabled=false`、压缩后重注入、worktree 共用项目记忆、索引截断提示、
   `/memory` 与 `/doctor` 行、`/memory tidy` 一次模型调用与失败保持原样。
+- 稳定性与成本：`internal/resilience` 覆盖重试退避、熔断、调用账本与死信；`internal/app/resilience_test.go` 覆盖中间件对只读工具重试、副作用工具按 CallID 重放而不重复执行、
+  熔断打开后的快速失败；`internal/app/turnoutcome_test.go` 覆盖截断续写、空轮提示与结局分类、成本上限停止；`internal/procjob` 的 Windows 测试校验 Job Object 的内存与进程数上限。
+- 评测：`internal/eval` 是黄金用例评测器（`LoadCases` / `Run` / `Check` / `BaselineFile` / `Variance` / `Fingerprint`），
+  `internal/eval/testdata/golden/*.json` 有 10 条行为用例（纯回答、读文件、写/改文件、计算、搜索、shell、读写串联、缺文件恢复、截断续写），
+  `internal/app/eval_flow_test.go` 的 `TestGoldenEval` 用真实 agent 跑这 10 条并校验基线记录、回归检出与提示词指纹。
+- 摘要校验：`internal/compact` 要求摘要含 `Goal / Constraints / Progress / Files / Open Questions / Next Steps` 六段，缺段时带缺失标题重试一次，
+  仍缺则拒绝该摘要并保持历史原样；`compact_test.go` 覆盖缺段重试、二次失败拒绝与标题写法容错。
+- MCP 网关与 Responses API：`internal/app/mcpgroup_test.go` 覆盖超过阈值时只挂两个网关工具、`list_tools` 过滤与 `call_tool` 调用、同名冲突回退逐个挂载、`gateway_threshold` 关闭；
+  `internal/app/provider_test.go` 用假 Responses SSE 服务覆盖 `api` 配置选择、文本与函数调用往返（`/v1/responses`、`store: false`、无 `previous_response_id`、usage 落 `meta.json`）与 `/doctor` 行。
+- 只读研究子代理：`internal/app/research_test.go` 覆盖只读工具池、越权调用拒绝、端到端子代理读文件并只回报告（文件内容不进主 transcript）、子代理失败回报主代理、空问题不启动子代理、
+  共享轮次预算、`always` 模式下主代理调用 `research` 的审批弹窗与拒绝。
 - 界面图由 `ui.Render` / `ui.Tester.Image` 离屏渲染，web view 是系统子视图，离屏图里没有它。
 - 终端测试（`terminal_test.go`）用内嵌 DLL 的临时副本启动真实 shell：覆盖从面板打开、输入输出、工作目录跟随会话/项目、
   多标签新建与关闭、切走再切回仍存活、`exit` 后标记退出、切换聊天关闭旧终端、坏命令报错，以及 Nerd Font 的挑选顺序
@@ -556,6 +585,10 @@ yy/
     context.go    工作区、上下文块、技能与命令发现（无项目聊天默认工作区 `%USERPROFILE%\.yy\workspace`）
     agents.go     /init：从用户级 AGENTS.md 生成项目 AGENTS.md
     agent.go      Agent Framework 接线：工具表、审批链、流式更新、runCore
+    resilience.go 重试/熔断/调用账本中间件（审批中间件之内）
+    turnoutcome.go 轮次结局（completed / truncated / stopped / empty / cost_capped）与续写/空轮/成本提示
+    research.go   只读研究子代理工具 research 与子代理策略门
+    provider.go   Chat Completions 与 Responses API 的选择（apiResponses/apiLabel）
     toolnames.go  当前会话挂载的工具名清单（按模式与平台）
     scripttool.go run_script 工具接线：只读脚本引擎、每会话 store 目录
     memorytools.go 长期记忆工具：memory_read / search / list / write / delete
@@ -566,7 +599,7 @@ yy/
     settingsio.go 设置面板打开/保存（含长期记忆开关落盘）
     empty.go      空会话的引导文案与建议问题
     skills_provider.go  skills provider 与脚本执行
-    mcptools.go   MCP 工具挂载
+    mcptools.go   MCP 工具挂载与每 server 网关（list_tools / call_tool）
     tools.go      calculate、now 与 fetch_url
     websearch.go  web_search：DuckDuckGo HTML 结果页抓取与解析
     askuser.go    ask_user 工具与提问弹窗：选项按钮 + 自定义文本输入
@@ -592,7 +625,7 @@ yy/
     native/windows_amd64/ghostty-vt.dll  内嵌的终端库（libghostty-vt，SHA-256 见 native_windows.go）
     *_test.go     单元测试与 phase3–7 端到端流程测试（假 SSE + ui.Tester）
     testdata/golden/*.png  视觉基线（聊天主界面 / 设置页 × 亮 / 暗，golden_test.go）
-  internal/       approval / compact / desktop（Windows 桌面截屏、窗口、鼠标键盘）/ hooks / mcp / memory（长期记忆存储与索引）/ models / policy / prompt / sandbox /
+  internal/       approval / compact / desktop（Windows 桌面截屏、窗口、鼠标键盘）/ eval（黄金用例评测）/ hooks / mcp / memory（长期记忆存储与索引）/ models / policy / prompt / procjob（Job Object 子进程与资源上限）/ resilience（重试、熔断、调用账本）/ sandbox /
                   session / skills（含 yy skill 安装器）/ snapshot（每轮目录快照）/ tools / transcript /
                   applog / yyhome / archtest（架构门禁，测试专用）
   docs/           port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接与剩余工作）、roadmap.md（后续开发路线）、release.md（发布与自动更新）
@@ -618,7 +651,8 @@ yy/
 - **shell 无沙箱**：`bash` 以当前用户权限运行，文件沙箱与路径规则表只管文件工具（含 `run_script` 的读）；审批与红线是防误操作，不是隔离边界。非 `unsafe` 下 `bash` 的桌面输入 API 与写工作区外路径按命令文本启发式强制询问（不能记住或始终允许），脚本、变量拼接或编码的命令可以绕过。
 - **`run_script` 的边界**：goja 是纯 Go 解释器，不是安全边界；它只暴露只读全局（`read`/`search`/`fetch`/`store`/`load`/`print`），没有写文件、shell、桌面或 `require`；脚本里路径规则询问/拒绝的路径直接报错，`fetch` 只在 `tools.web` 开启时可用（按 `fetch_url` 的抓取实现），`store`/`load` 只写 `~/.yy/script-store/<会话>/` 的 JSON 文件；只有脚本输出进 transcript，中间内容不进；每次调用都需审批且不可记住。文件工具在所有模式下都拒绝写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径，`bash` 不在其内，靠 `CONFIG_TAMPER` 红线与 `SECRET_EXFIL` 拦常见写法（不防刻意绕过的脚本）。
 - **明文数据**：API key 在 `auth.json`（0600，DPAPI 加密），transcript、目录快照、导出与留底均为明文；详见 `docs/security.md`。
-- 只接了 OpenAI 兼容的 Chat Completions；Azure/Foundry、Anthropic 需要另接 provider。
+- 模型接口是 OpenAI 兼容的 Chat Completions（默认）或 OpenAI Responses API（`api: "responses"`）；Azure/Foundry、Anthropic 需要另接 provider。
+- 重试、熔断与成本上限是尽力而为的护栏：只读工具的瞬时失败按退避重试并熔断，副作用工具靠会话级 `sideeffects.jsonl` 账本避免同一 CallID 重复执行（账本按会话保存，跨会话或删掉会话后不保留）；成本上限依赖 `internal/models` 价格表，模型不在表里时不生效；Job Object 的 2 GiB 内存与 64 进程上限只在 Windows 生效。
 - `/undo` 的目录快照只覆盖会话工作区（项目目录或无项目聊天的默认工作区），忽略 `.git`、`.yy`、`node_modules` 等目录；
   单文件 >2 MB、超过 2000 个文件或总量 >64 MB 时跳过该轮快照（退回文件留底），只保留最近 20 轮。
   不跟踪工作区之外的改动（如 `bash` 里改 `C:\` 别处的文件），也不还原权限位与删除后的空目录结构以外的元数据。

@@ -1,0 +1,346 @@
+package resilience
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestTransientClassification checks which tool result texts count as
+// transient failures worth retrying and which do not.
+func TestTransientClassification(t *testing.T) {
+	yes := []string{
+		"Error: read tcp: connection reset by peer",
+		"Error: Get \"http://x\": i/o timeout",
+		"Error: context deadline exceeded",
+		"Error: the page answered 503 Service Unavailable",
+		"Error: the page answered 502 Bad Gateway",
+		"Error: the page answered 504 Gateway Timeout",
+		"Error: the page answered 429 Too Many Requests",
+		"Error: the page answered 500 Internal Server Error",
+		"Error: lookup example.com: no such host",
+		"Error: net/http: TLS handshake timeout",
+		"Error: temporary failure in name resolution",
+		"Error: service temporarily unavailable",
+		"Error: unexpected EOF",
+		"Error: write: broken pipe",
+		"Error: server misbehaving",
+		"Error: 503",
+		"Error: HTTP 502",
+		"Error: rate limit exceeded",
+		"Error: command timed out after 30s",
+	}
+	for _, text := range yes {
+		if !Transient(text) {
+			t.Errorf("Transient(%q) = false, want true", text)
+		}
+	}
+	no := []string{
+		"",
+		"ok",
+		"Error: Get \"http://127.0.0.1:1/x\": dial tcp 127.0.0.1:1: connectex: No connection could be made because the target machine actively refused it.",
+		"Error: dial tcp 127.0.0.1:8080: connectex: connection refused",
+		"Error: file not found: a.txt",
+		"Error: no such file or directory",
+		"Error: permission denied",
+		"Error: invalid argument: path is empty",
+		"Error: the page answered 404 Not Found",
+		"Error: old_text not found in the file",
+		"Error: exit status 1",
+		"Error: expression has a syntax error",
+		"hello world",
+	}
+	for _, text := range no {
+		if Transient(text) {
+			t.Errorf("Transient(%q) = true, want false", text)
+		}
+	}
+}
+
+// TestReadOnlyClassification checks which tools may be retried and which
+// count as side-effecting.
+func TestReadOnlyClassification(t *testing.T) {
+	cases := []struct {
+		name string
+		args string
+		want bool
+	}{
+		{"read_file", `{"path":"a.txt"}`, true},
+		{"rg", `{"pattern":"x"}`, true},
+		{"calculate", `{"expression":"1+1"}`, true},
+		{"now", `{}`, true},
+		{"fetch_url", `{"url":"http://example.com"}`, true},
+		{"web_search", `{"query":"go"}`, true},
+		{"browser_snapshot", `{}`, true},
+		{"browser_screenshot", `{}`, true},
+		{"desktop_screenshot", `{}`, true},
+		{"desktop_windows", `{}`, true},
+		{"memory_list", `{}`, true},
+		{"memory_read", `{"name":"a"}`, true},
+		{"memory_search", `{"query":"x"}`, true},
+		{"ssh_file", `{"op":"read","path":"/etc/hosts"}`, true},
+		{"ssh_file", `{"op":"list","path":"/"}`, true},
+		{"ssh_file", `{"op":"","path":"/x"}`, true},
+		{"ssh_file", `{"op":"write","path":"/x","content":"y"}`, false},
+		{"ssh_file", `not json`, false},
+		{"write_file", `{"path":"a.txt","content":"x"}`, false},
+		{"edit_file", `{"path":"a.txt"}`, false},
+		{"bash", `{"command":"echo hi"}`, false},
+		{"ssh", `{"command":"ls"}`, false},
+		{"browser_open", `{"url":"http://x"}`, false},
+		{"browser_click", `{}`, false},
+		{"browser_eval", `{}`, false},
+		{"desktop_mouse", `{}`, false},
+		{"desktop_keyboard", `{}`, false},
+		{"run_script", `{}`, false},
+		{"ask_user", `{}`, false},
+		{"memory_write", `{}`, false},
+		{"memory_delete", `{}`, false},
+		{"mcp__srv__tool", `{}`, false},
+		{"unknown_tool", `{}`, false},
+	}
+	for _, c := range cases {
+		if got := ReadOnly(c.name, c.args); got != c.want {
+			t.Errorf("ReadOnly(%q, %q) = %v, want %v", c.name, c.args, got, c.want)
+		}
+	}
+}
+
+// TestDigest checks the digest is short, stable and hides the arguments.
+func TestDigest(t *testing.T) {
+	a := Digest(`{"path":"secret.txt","content":"hunter2"}`)
+	b := Digest(` {"path":"secret.txt","content":"hunter2"} `)
+	c := Digest(`{"path":"other.txt"}`)
+	if a != b {
+		t.Fatalf("digest changed with whitespace: %s vs %s", a, b)
+	}
+	if a == c {
+		t.Fatalf("different arguments share digest %s", a)
+	}
+	if len(a) != 16 || strings.Contains(a, "secret") {
+		t.Fatalf("digest = %q, want 16 hex chars", a)
+	}
+}
+
+// TestPolicyNormalize checks the zero policy fills in the defaults.
+func TestPolicyNormalize(t *testing.T) {
+	p := Policy{}.Normalize()
+	if len(p.Backoff) != 3 || p.Backoff[0] != time.Second || p.Backoff[1] != 5*time.Second || p.Backoff[2] != 30*time.Second {
+		t.Fatalf("default backoff = %v, want 1s/5s/30s", p.Backoff)
+	}
+	if p.Threshold != DefaultThreshold || p.Cooldown != DefaultCooldown {
+		t.Fatalf("default breaker = %d/%s, want %d/%s", p.Threshold, p.Cooldown, DefaultThreshold, DefaultCooldown)
+	}
+	if p.Now == nil || p.Sleep == nil {
+		t.Fatal("default clock or sleep missing")
+	}
+	custom := Policy{Backoff: []time.Duration{time.Millisecond}, Threshold: 1, Cooldown: time.Second}
+	got := custom.Normalize()
+	if len(got.Backoff) != 1 || got.Threshold != 1 || got.Cooldown != time.Second {
+		t.Fatalf("custom policy changed: %+v", got)
+	}
+}
+
+// TestBreakerOpensAndRecovers checks the breaker: three failures open it for
+// the cooldown, calls fail fast meanwhile, and after the cooldown one trial
+// runs; a failing trial reopens it and a succeeding one clears it.
+func TestBreakerOpensAndRecovers(t *testing.T) {
+	b := NewBreaker(3, 60*time.Second)
+	t0 := time.Unix(1000, 0)
+	for i := 0; i < 2; i++ {
+		if b.Fail("fetch_url", t0) {
+			t.Fatalf("failure %d opened the breaker early", i+1)
+		}
+	}
+	if ok, _ := b.Allow("fetch_url", t0); !ok {
+		t.Fatal("breaker blocked before the threshold")
+	}
+	if !b.Fail("fetch_url", t0) {
+		t.Fatal("third failure did not open the breaker")
+	}
+	if ok, wait := b.Allow("fetch_url", t0.Add(10*time.Second)); ok || wait != 50*time.Second {
+		t.Fatalf("Allow during cooldown = %v, %s; want false, 50s", ok, wait)
+	}
+	if open, wait := b.Open("fetch_url", t0.Add(10*time.Second)); !open || wait != 50*time.Second {
+		t.Fatalf("Open = %v, %s; want true, 50s", open, wait)
+	}
+	if ok, _ := b.Allow("read_file", t0); !ok {
+		t.Fatal("another tool was blocked")
+	}
+	// Cooldown over: one trial call is allowed; failing it reopens at once.
+	after := t0.Add(60 * time.Second)
+	if ok, _ := b.Allow("fetch_url", after); !ok {
+		t.Fatal("trial call after cooldown was blocked")
+	}
+	if !b.Fail("fetch_url", after) {
+		t.Fatal("failing trial did not reopen the breaker")
+	}
+	if ok, _ := b.Allow("fetch_url", after.Add(time.Second)); ok {
+		t.Fatal("breaker allowed a call right after a failed trial")
+	}
+	// Second cooldown: a successful trial clears the breaker.
+	later := after.Add(61 * time.Second)
+	if ok, _ := b.Allow("fetch_url", later); !ok {
+		t.Fatal("trial call after second cooldown was blocked")
+	}
+	b.Succeed("fetch_url")
+	if ok, _ := b.Allow("fetch_url", later); !ok {
+		t.Fatal("breaker stayed open after a success")
+	}
+	if b.Fail("fetch_url", later) {
+		t.Fatal("one failure after success opened the breaker")
+	}
+}
+
+// TestBreakerSuccessResetsStreak checks a success clears consecutive
+// failures.
+func TestBreakerSuccessResetsStreak(t *testing.T) {
+	b := NewBreaker(3, time.Minute)
+	now := time.Unix(2000, 0)
+	b.Fail("rg", now)
+	b.Fail("rg", now)
+	b.Succeed("rg")
+	if b.Fail("rg", now) {
+		t.Fatal("breaker opened after a success reset the streak")
+	}
+	if open, _ := b.Open("rg", now); open {
+		t.Fatal("breaker is open")
+	}
+}
+
+// TestLedgerReplayAndReload checks the ledger writes intent then outcome,
+// returns the outcome on a repeated call id, and reloads both from disk.
+func TestLedgerReplayAndReload(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sideeffects.jsonl")
+	l, err := OpenLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(3000, 0)
+	prior, err := l.Begin("call-1", "write_file", Digest(`{"path":"a.txt"}`), now)
+	if err != nil || prior != nil {
+		t.Fatalf("first Begin = %+v, %v; want nil, nil", prior, err)
+	}
+	if err := l.Complete("call-1", "Wrote a.txt", false, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	prior, err = l.Begin("call-1", "write_file", Digest(`{"path":"b.txt"}`), now.Add(2*time.Second))
+	if err != nil || prior == nil || prior.Phase != PhaseOutcome || prior.Result != "Wrote a.txt" {
+		t.Fatalf("replayed Begin = %+v, %v; want the recorded outcome", prior, err)
+	}
+	recs := l.Records()
+	if len(recs) != 1 || recs[0].Phase != PhaseOutcome || recs[0].Result != "Wrote a.txt" {
+		t.Fatalf("records = %+v, want one outcome", recs)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Reopen from disk: the outcome is still there and replays.
+	l2, err := OpenLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l2.Close()
+	prior, err = l2.Begin("call-1", "write_file", "", now)
+	if err != nil || prior == nil || prior.Phase != PhaseOutcome || prior.Result != "Wrote a.txt" {
+		t.Fatalf("reloaded Begin = %+v, %v; want the recorded outcome", prior, err)
+	}
+	if n := len(l2.Records()); n != 1 {
+		t.Fatalf("reloaded records = %d, want 1", n)
+	}
+}
+
+// TestLedgerIntentOnlyIsUncertain checks an intent with no outcome stays an
+// intent after reload, so the call is reported as uncertain and not re-run.
+func TestLedgerIntentOnlyIsUncertain(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sideeffects.jsonl")
+	l, err := OpenLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Begin("call-x", "bash", Digest(`{"command":"rm -rf build"}`), time.Unix(4000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	l2, err := OpenLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l2.Close()
+	prior, err := l2.Begin("call-x", "bash", "", time.Unix(4001, 0))
+	if err != nil || prior == nil || prior.Phase != PhaseIntent {
+		t.Fatalf("reloaded Begin = %+v, %v; want the intent", prior, err)
+	}
+	if err := l2.Complete("missing-call", "x", false, time.Unix(4002, 0)); err == nil {
+		t.Fatal("Complete without an intent succeeded")
+	}
+}
+
+// TestLedgerDeadLetters checks dead letters append to their own file and can
+// be read back.
+func TestLedgerDeadLetters(t *testing.T) {
+	dir := t.TempDir()
+	l, err := OpenLedger(filepath.Join(dir, "sideeffects.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	e := Entry{At: time.Unix(5000, 0), CallID: "call-9", Tool: "bash", Reason: "outcome unknown"}
+	if err := l.DeadLetter(e); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.DeadLetter(Entry{At: time.Unix(5001, 0), CallID: "call-10", Tool: "fetch_url", Reason: "retries exhausted"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := l.DeadLetters()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].CallID != "call-9" || got[1].Tool != "fetch_url" {
+		t.Fatalf("dead letters = %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "deadletter.jsonl")); err != nil {
+		t.Fatalf("dead-letter file missing: %v", err)
+	}
+}
+
+// TestLedgerCorruptLinesSkipped checks a damaged ledger line does not stop
+// the rest of the file loading.
+func TestLedgerCorruptLinesSkipped(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sideeffects.jsonl")
+	raw := "not json\n" +
+		`{"call_id":"c1","tool":"write_file","phase":"intent","at":"2026-01-01T00:00:00Z"}` + "\n" +
+		`{"call_id":"c1","tool":"write_file","phase":"outcome","result":"done","at":"2026-01-01T00:00:01Z"}` + "\n"
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := OpenLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	prior, err := l.Begin("c1", "write_file", "", time.Now())
+	if err != nil || prior == nil || prior.Result != "done" {
+		t.Fatalf("Begin = %+v, %v; want outcome done", prior, err)
+	}
+}
+
+// TestLedgerInContext checks the context carries the run's ledger.
+func TestLedgerInContext(t *testing.T) {
+	if LedgerFrom(context.Background()) != nil {
+		t.Fatal("background context has a ledger")
+	}
+	l := &Ledger{}
+	ctx := WithLedger(context.Background(), l)
+	if LedgerFrom(ctx) != l {
+		t.Fatal("ledger not found in context")
+	}
+}

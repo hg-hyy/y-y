@@ -526,3 +526,38 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   `prompt.DefaultInstructions` 新增 `memory bool` 参数并在 `yy.md` 压缩两处以守住 1600 字符预算；工具 schema 预算 7600/8800（实测 7517/8755）；`/tools off` 后 26 个工具。
   `phase6/phase7/webtools/tools_schema/prompt` 测试与文档同步。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、全量 `go test ./... -count=1` 全绿、golden 通过；重建 `yy.exe`。
+
+## 32. 2026-12-17 稳定性、评测与子代理（A：P0-3/P0-2/P0-1 → B：P1-3/P1-4 → C：P1-2/P1-1/P1-5）
+
+按用户指定顺序连续落地三个阶段，全部有测试锁定：
+
+- **P0-3 子进程资源上限（`internal/procjob`）**：Windows Job Object 除 `KILL_ON_JOB_CLOSE` 外增加 `JOB_OBJECT_LIMIT_JOB_MEMORY`（`JobMemoryLimit = 2 GiB`）与 `JOB_OBJECT_LIMIT_ACTIVE_PROCESS`（`JobActiveProcessLimit = 64`），整棵进程树共享；`procjob_windows_test.go` 的 `TestJobSetsResourceLimits` 用 `QueryInformationJobObject` 校验标志与数值。
+- **P0-2 截断续写、空转与成本闸（`internal/app`）**：
+  - `config.go` 加 `cost.max_per_turn_usd`（`costConfig.maxPerTurnMicros`）；`limits.go` 的 `turnLimits` 持有价格表 `prices`、累计 `costMicros`、上限 `costCap` 与 `onCostCap`，`observeUsage` 超限时写 `warning:` 并回调取消本轮，`costExceeded`/`costSpent` 供 `runCore` 收尾；`agent.go` 建 `runCtx` 并把 `cancelRun` 接到 `onCostCap`，成本超限时 `StopTurn` + journal `turn_end`（`cost_capped`）+ 错误说明（提示调 `cost.max_per_turn_usd`）。
+  - `turnoutcome.go`（新）：`classifyTurn`（`completed`/`truncated`/`stopped`/`empty`/`cost_capped`）与 `continueTurnNote`/`costCapNote`/`emptyTurnNote`；`runCore` 在 `finish == "length"` 时自动请模型续写一次（`truncated`），空轮（无文本无工具调用）写 `emptyTurnNote` 并记 `empty`，每轮结局写 `turn_end` 事件与 `yy.log`（`outcome X`）；`repairTurn` 抽出。
+- **P0-1 重试、熔断、调用账本与死信（`internal/resilience`，新包 + `internal/app/resilience.go`）**：
+  - `resilience.go`：`Policy`（`DefaultBackoff` 1s/5s/30s、`DefaultThreshold` 3、`DefaultCooldown` 60s）、`Digest`（参数摘要）、`ReadOnly(name,args)`（只读工具清单）、`Transient(text)`（瞬时错误识别）；`breaker.go` 的 `Breaker`（`Allow`/`Fail`/`Succeed`/`Open`）；`ledger.go` 的 `Ledger`（会话目录 `sideeffects.jsonl`，`Begin`/`Complete`/`DeadLetter`/`Records`/`DeadLetters`，`WithLedger`/`LedgerFrom` 进 ctx，坏行跳过）。
+  - `resilience.go`（app）：`resilienceMiddleware(breaker)` 位于审批中间件之内（`limits → Guard → ToolApproval → resilience → otel → shots`）：只读工具瞬时失败按退避重试、连续 3 次失败熔断 60 秒；副作用调用按 CallID 查账本，已完成则重放结果不重复执行，仅开始未完成（`IntentOnly`）时拒绝，无账本时照常执行；`agent.go` 在 `runCore` 打开账本 `resilience.OpenLedger(filepath.Join(store.Dir(), "sideeffects.jsonl"))` 并注入 ctx。
+  - 测试：`internal/resilience/resilience_test.go`（11 个：瞬时错误/只读分类、摘要、策略归一、熔断开合与成功重置、账本重放/重载/IntentOnly/死信/坏行/ctx）；`internal/app/resilience_test.go`（13 个：只读重试/耗尽/非瞬时、副作用不重试/重放跳过/IntentOnly 拒绝/无账本、熔断快速失败、故障注入表、开销上限、账本落聊天目录、`write_file` 重放端到端、`fetch_url` 瞬时 HTTP 重试端到端）。
+- **P1-3 黄金用例评测（`internal/eval`，新包 + `internal/app/eval_flow_test.go`）**：
+  - `eval.go`：`Case`/`Outcome`/`Runner`/`Judge`/`Options`/`Report`/`BaselineFile`，`Check`（期望与判定）、`PromptVersion`、`Fingerprint`（用例+模型+提示词版本）、`Run`（通过率、回归判定）、`Variance`、`LoadBaseline`/`Save`/`Lookup`/`Record`、`LoadCases`。
+  - `internal/eval/testdata/golden/*.json` 10 条行为用例：`01-answer-only`、`02-read-file`、`03-write-file`、`04-edit-file`、`05-calculate`、`06-rg-search`、`07-bash-echo`、`08-read-then-write`、`09-missing-file-recovery`、`10-truncated-continues`。
+  - `TestGoldenEval` 用真实 agent + 假模型跑 10 条，校验全部通过、多次运行方差 <0.10、基线写入与重载、把一条改成失败后判 `regressed` 且基线保留旧通过记录。
+- **P1-4 六段摘要校验与中文 token 估算（`internal/compact`、`internal/app/contextmeter.go`）**：
+  - `compact.go`：`SummarySections` 固定六段 `Goal / Constraints / Progress / Files / Open Questions / Next Steps`，`SummaryPrompt` 改为六段；`MissingSections` 容错标题级别、编号前缀、中英文冒号与大小写；`structuredSummarizer` 缺段时把缺失标题回给模型重试一次，仍缺则返回错误并拒绝该摘要（`Compact` 把摘要器错误交回调用方记录），历史保持原样。
+  - `contextmeter.go` 的 `textTokens` 与 `toolSchemaTokens` 改用 `transcript.EstimateTextTokens`（CJK 约 1 token/字），看板不再把中文按 4 字符/token 低估。
+- **P1-2 MCP 网关（`internal/mcp/gateway.go`、`internal/app/mcptools.go`、`config.go`）**：
+  - `config.mcpConfig` 加 `gateway_threshold`（`DefaultMCPGatewayThreshold = 15`，`gatewayThreshold()`；未写=15，≤0 关闭）；`internal/mcp/gateway.go` 定义 `GatewayListTool = "list_tools"`、`GatewayCallTool = "call_tool"`（从 `client.go` 拆出以守住 500 行）。
+  - `mcptools.go`：`len(ts) > threshold` 且无同名真实工具（`hasGatewayNameClash`）时挂 `mcp__<server>__list_tools`（按 `query` 过滤列出工具名与一行说明）与 `mcp__<server>__call_tool`（`{"tool","arguments"}` 调用，参数须为 JSON 对象，字符串包对象会解包），两者 `ApprovalRequiredFunc`，`invoke` 走与直接挂载相同的 `mcpTool` 路径（输出落盘/图片/截断一致）；`describe_call.go` 加网关文案。
+  - 测试 `internal/app/mcpgroup_test.go`（阈值挂载与不挂载、列表过滤与调用、错误参数/未知工具/坏 JSON、describeCall）。
+- **P1-1 只读研究子代理（`internal/app/research.go`）**：
+  - `research` 工具（参数 `question`）新建独立会话与子代理，白名单 `researchTools = {read_file, rg, calculate, now, fetch_url, web_search, memory_read, memory_search, memory_list}`（`researchToolPool()` 取 `a.tools()` ∩ 白名单）；子代理中间件 `[limitsMiddleware, approval.ToolApproval(Auto), researchGate]`，经 `approval.Bridge`（`Ask` 为空，需要询问即拒绝）驱动；`researchGate` 拒绝白名单外调用与红线，其余按 `Auto` 裁决（有 workspace 时走 `DecideCall`），Ask/Deny 直接返回错误；报告上限 8000 字符（`truncateReport`），单次 2 分钟超时，共享轮次预算（`observeUsage`），失败/超时/空报告返回 `Error: research subagent ...`。
+  - 审批与策略：`approval.RequiresApproval` 与 `policy.ReachesNetwork` 加 `research`；`ToolCaps("research") = CapFSRead|CapNet`；`toolnames.go`/`describe_call.go`/`doctor` 等同步；`prompt/yy.md` 压缩 6 字符守住 1600 字符预算；工具 schema 预算 7900/9100（实测 7814/9052）。
+  - 测试 `internal/app/research_test.go`（8 个：只读工具池、gate 越权拒绝、端到端只回报告且文件内容不进主 transcript、子代理失败回报、空问题、共享预算、`always` 下审批与拒绝、`truncateReport`）；`internal/approval/external_test.go`、`internal/policy/policy_test.go` 加 research 断言。
+- **P1-5 Responses API（`internal/app/provider.go`、`config.go`、`doctor.go`）**：
+  - `config.API`（`json:"api,omitempty"`）与 `apiResponses()`/`apiLabel()`（`responses`/`response` 忽略大小写与空格，默认 `chat`）；`newProviderAgent` 在 `apiResponses()` 时设 `DisableStoreOutput = true` 并返回 `openaiprovider.NewResponsesAgent`，否则 `NewChatCompletionsAgent`；`/doctor` 输出 `Provider: openai (API: chat|responses)`。
+  - 测试 `internal/app/provider_test.go`（假 Responses SSE 服务：`TestConfigAPISelection`、`TestResponsesAPITextAndToolRoundTrip` 校验 `/v1/responses`、`store:false`、无 `previous_response_id`、`input` 中 `function_call`/`function_call_output`、usage 落 `meta.json`、`TestDoctorShowsAPI`）。
+- **拆分与预算**：`config.go`（509 行）把 `apiResponses`/`apiLabel` 移入 `provider.go`、`mcp/client.go`（510 行）把网关常量移入 `gateway.go`，两者回到 500 行以内（allowlist 不变）。`budget.txt` 终值：`internal/app 19340 19622`、`internal/approval 1540 1754`、`internal/compact 269 292`、`internal/eval 375 415`（新增）、`internal/mcp 1686 1199`、`internal/policy 1385 736`、`internal/procjob 223 143`、`internal/resilience 474 346`（新增）；`internal/session` 未变。
+- **文档**：README（稳定性与成本护栏、`research`、MCP 网关、`api`/`cost`/`gateway_threshold` 配置、`/doctor`、测试与目录结构、已知边界）、`docs/security.md`（§2 审批、§5 执行面 `research` 与网关与 Job Object 上限、稳定性护栏、§7 测试）、`CHANGELOG.md`（Unreleased）、本文件 §32、`.ai-memory/*`。
+- **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、`YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$'` 通过、全量 `go test ./... -count=1` 24 包全绿（`internal/app` 单包复跑 326.7s 通过；`TestPanelTerminal` 在高负载全量跑时曾超时一次，单跑 4.5s 通过）、重建 `yy.exe`（sha256 `60b31766b2140ec6b4f4af9ddeab5c2e2ba5bce6c2fece516969861d29328850`）。
+- **未做（明确记录）**：`AGENTS.md @path` 自动导入（可选）；`request_tools`（§16 C3）未做；两份 `yy-vs-TestStudio-agent` 对比文档未修正；`-race` 未重跑。

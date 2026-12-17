@@ -1,0 +1,23 @@
+{
+  "id": "bash-echo",
+  "prompt": "Run echo hi in the shell.",
+  "script": [
+    {
+      "tool": "bash",
+      "args": "{\"command\": \"echo hi\"}"
+    },
+    {
+      "text": "The shell printed hi."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "bash"
+    ],
+    "final_contains": [
+      "hi"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1
+  }
+}

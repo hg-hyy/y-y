@@ -86,7 +86,7 @@ func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answ
 		a.askWhy.Set(call.Reason)
 		a.askRemember.Set(false)
 		key := approval.RememberKey(call.Name, call.Arguments)
-		if policy.ShellWritesOutside(call.Name, call.Arguments, root) {
+		if policy.ShellWritesOutside(call.Name, call.Arguments, root) || policy.InterpreterWrite(call.Name, call.Arguments) {
 			key = ""
 		}
 		a.askKey.Set(key)

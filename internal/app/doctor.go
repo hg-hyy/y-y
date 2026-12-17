@@ -27,7 +27,7 @@ func (a *app) doctorCommand(cmd string) {
 	} else {
 		add(tr("Shell: ", "Shell：") + sh.Label())
 	}
-	add(tr("Provider: ", "服务商：") + a.cfg.provider())
+	add(tr("Provider: ", "服务商：") + a.cfg.provider() + " (" + tr("API: ", "接口：") + a.cfg.apiLabel() + ")")
 	window := max(a.model.getWindow(), modelWindow(a.cfg.Model))
 	if window <= 0 {
 		window = compact.DefaultWindowTokens

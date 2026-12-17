@@ -34,7 +34,7 @@ func TestExternalToolsAskInEveryModeButUnsafe(t *testing.T) {
 }
 
 func TestRequiresApprovalForExternalTools(t *testing.T) {
-	for _, name := range []string{"mcp__fake__echo", "MCP__Fake__Echo", "run_skill_script", " run_skill_script "} {
+	for _, name := range []string{"mcp__fake__echo", "MCP__Fake__Echo", "run_skill_script", " run_skill_script ", "research"} {
 		if !RequiresApproval(name) {
 			t.Errorf("RequiresApproval(%q) = false, want true", name)
 		}
@@ -43,6 +43,35 @@ func TestRequiresApprovalForExternalTools(t *testing.T) {
 		if RequiresApproval(name) {
 			t.Errorf("RequiresApproval(%q) = true, want false", name)
 		}
+	}
+}
+
+// TestResearchToolPolicy checks the research tool's capabilities and how the
+// modes decide it: auto allows it on its own, network and always ask once for
+// the whole call, unsafe allows it, and its dialog label names the question.
+func TestResearchToolPolicy(t *testing.T) {
+	if caps := ToolCaps("research", `{"question":"where is x"}`); caps != CapFSRead|CapNet {
+		t.Errorf("ToolCaps(research) = %v, want fs.read|net", caps)
+	}
+	for _, tc := range []struct {
+		mode Mode
+		want Verdict
+	}{
+		{Auto, Allow},
+		{Network, Ask},
+		{Always, Ask},
+		{Unsafe, Allow},
+	} {
+		if got := tc.mode.Decide("research", `{"question":"where is x"}`).Verdict; got != tc.want {
+			t.Errorf("research in %s = %v, want %v", tc.mode, got, tc.want)
+		}
+	}
+	call := Call{Name: "research", Arguments: `{"question":"where is the config loader?"}`}
+	if got := call.Label(); got != "research where is the config loader?" {
+		t.Errorf("Label() = %q", got)
+	}
+	if got := call.Detail(); !strings.Contains(got, "read-only research subagent") || !strings.Contains(got, "cannot write files") {
+		t.Errorf("Detail() = %q", got)
 	}
 }
 
@@ -66,6 +95,18 @@ func TestLabelsForExternalTools(t *testing.T) {
 			call:       Call{Name: "mcp__web__search", Arguments: `{}`},
 			wantLabel:  "mcp web search",
 			wantDetail: "Calls the MCP tool search on server web.",
+		},
+		{
+			name:       "mcp call gateway names the real tool",
+			call:       Call{Name: "mcp__big__call_tool", Arguments: `{"tool":"tool07","arguments":{"text":"hi"}}`},
+			wantLabel:  `mcp big call_tool {"tool":"tool07","arguments":{"text":"hi"}}`,
+			wantDetail: "Calls the MCP tool tool07 on server big.",
+		},
+		{
+			name:       "mcp call gateway without a tool name",
+			call:       Call{Name: "mcp__big__call_tool", Arguments: `{}`},
+			wantLabel:  "mcp big call_tool",
+			wantDetail: "Calls the MCP tool call_tool on server big.",
 		},
 		{
 			name:       "skill script",

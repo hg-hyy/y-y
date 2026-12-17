@@ -1,0 +1,26 @@
+{
+  "id": "write-file",
+  "prompt": "Create out.txt with the word one.",
+  "script": [
+    {
+      "tool": "write_file",
+      "args": "{\"path\": \"out.txt\", \"content\": \"one\"}"
+    },
+    {
+      "text": "I wrote one to out.txt."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "write_file"
+    ],
+    "final_contains": [
+      "wrote"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1,
+    "files": {
+      "out.txt": "one"
+    }
+  }
+}

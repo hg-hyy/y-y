@@ -120,7 +120,16 @@ cmd/yy 12 0
 # with memory_flow_test.go.
 # internal/app test 17657 -> 17664: memory tool checks in the schema, extensions
 # and tools flow tests, and the shorter editable-context wording in phase3/4/6.
-internal/app 18519 17664
+# internal/app prod 18519 -> 19340, test 17664 -> 19622: P0/P1/P2 resilience,
+# eval, MCP gateway, research subagent and Responses API - cost cap in
+# config.go and the cost gate in limits.go, turn outcomes (turnoutcome.go),
+# retry/circuit breaker/ledger middleware (resilience.go), MCP gateway tools
+# (mcptools.go), the read-only research subagent (research.go), the Responses
+# API switch (provider.go, apiResponses/apiLabel moved there so config.go stays
+# under 500 lines), and tests (eval_flow_test.go, mcpgroup_test.go,
+# provider_test.go, research_test.go, resilience_test.go, turnoutcome_test.go,
+# tools_schema_test.go).
+internal/app 19340 19622
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -144,7 +153,10 @@ internal/applog 105 95
 # capabilities (ToolCaps), MemoryGlobalWrite asks in every mode but unsafe and
 # is never remembered, RememberKey for explicit project memory writes, memory
 # labels and detail (memory.go), with caps_test.go.
-internal/approval 1511 1665
+# internal/approval prod 1511 -> 1540, test 1665 -> 1754: the research subagent
+# tool asks in always and network mode (RequiresApproval, ReachesNetwork) and
+# its policy test.
+internal/approval 1540 1754
 internal/archtest 4 356
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
@@ -153,13 +165,18 @@ internal/audit 529 321
 # internal/compact prod 174 -> 181, test 160 -> 192: the default recent history
 # kept on a small window is capped at a quarter of the window, with
 # TestSmallWindowKeepsAQuarter.
-internal/compact 181 192
+# internal/compact prod 181 -> 269, test 192 -> 292: P0-2 truncation and idle
+# guard plus P1-4 six-section summary and the Chinese token estimate, with tests.
+internal/compact 269 292
 # internal/desktop: Windows computer-use core (screen capture, window list and
 # focus, mouse and keyboard input through SendInput, with ctx checks).
 # internal/desktop prod 847 -> 880: screenshot fills a 32-bit DIB section in
 # place (GetDIBits fails on large screens with no error code), ForegroundWindow
 # and the own-window guard for Keyboard.
 internal/desktop 880 177
+# internal/eval: P1-3 golden-case evaluation runner (eval.go), the ten golden
+# flows in testdata/golden and eval_test.go.
+internal/eval 375 415
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.
@@ -178,7 +195,9 @@ internal/hooks 316 243
 # procjob (proctransport.go) and job_windows_test.go.
 # internal/mcp prod 1659 -> 1673, test 1195 -> 1199: Result carries MCP image bytes
 # instead of pasting base64 into the tool result text, with the updated image test.
-internal/mcp 1673 1199
+# internal/mcp prod 1673 -> 1686: P1-2 gateway tool names in gateway.go, keeping
+# client.go under 500 lines.
+internal/mcp 1686 1199
 # internal/memory: long-term memory store (memory.go), index/search/block
 # (index.go) and memory_test.go.
 internal/memory 641 279
@@ -194,10 +213,14 @@ internal/models 184 157
 # commands that drive the desktop through Windows input APIs and bash writes
 # outside the workspace (redirects, PowerShell/cmd write verbs, nested shells),
 # with shellwrite_test.go.
-internal/policy 1275 691
+# internal/policy prod 1275 -> 1385, test 691 -> 736: research reaches the
+# network (ReachesNetwork) and the shellwrite tests grow.
+internal/policy 1385 736
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
-internal/procjob 208 107
+# internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
+# process caps on Windows, with tests.
+internal/procjob 223 143
 # internal/seal: HMAC seal key sealed with DPAPI, Sign/Verify and sidecar .sig files
 # (N2 hooks.json/config.json, N1 metadata).
 internal/seal 189 90
@@ -211,6 +234,9 @@ internal/seal 189 90
 # memory flag and names the memory tools; yy.md is trimmed to stay under 1600
 # characters, and prompt_test.go covers the flag combinations.
 internal/prompt 352 415
+# internal/resilience: P0-1 retry, circuit breaker, call-id ledger and
+# dead-letter queue (resilience.go, breaker.go, ledger.go) with tests.
+internal/resilience 474 346
 # internal/sandbox prod 175 -> 243, test 184 -> 282: N2 file-layer refusal to write
 # ~/.yy data in every mode and tests.
 # internal/sandbox prod 243 -> 393, test 282 -> 408: N8 handle-based OpenWrite

@@ -1,0 +1,27 @@
+{
+  "id": "rg-search",
+  "prompt": "Find needle in the folder.",
+  "files": {
+    "a.txt": "needle here\n",
+    "b.txt": "nothing\n"
+  },
+  "script": [
+    {
+      "tool": "rg",
+      "args": "{\"pattern\": \"needle\"}"
+    },
+    {
+      "text": "Found needle in a.txt."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "rg"
+    ],
+    "final_contains": [
+      "a.txt"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1
+  }
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ import (
 	"yy/internal/models"
 	"yy/internal/policy"
 	"yy/internal/prompt"
+	"yy/internal/resilience"
 	"yy/internal/sandbox"
 	"yy/internal/session"
 	"yy/internal/snapshot"
@@ -115,6 +117,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 	if m.cfg.Extensions.llmClassifier() {
 		extraRules = append(extraRules, approval.ClassifierRule(a.mode, classifier(client, m.cfg.Model)))
 	}
+	breaker := resilience.NewBreaker(resilience.DefaultThreshold, resilience.DefaultCooldown)
 	middlewares := []agent.Middleware{
 		// The per-turn budget and loop guard wrap a call before it runs, and
 		// can stop the tool loop when a turn is spinning.
@@ -128,12 +131,16 @@ func (m *model) prepare(a *app) *agent.Agent {
 		// The approval middleware asks the mode whether a call may run
 		// on its own, and surfaces the rest to the Bridge.
 		approval.ToolApproval(a.mode, extraRules...),
+		// Inside the approval: an approved call is retried on a transient
+		// failure (read-only tools) or replayed from the call-id ledger
+		// (side-effecting tools) without asking the person again.
+		a.resilienceMiddleware(breaker),
 	}
 	if m.cfg.Extensions.otel() {
 		middlewares = append(middlewares, otelprovider.NewMiddleware(otelprovider.MiddlewareConfig{SourceName: "yy"}))
 	}
 	middlewares = append(middlewares, a.shotMiddleware())
-	m.agent = openaiprovider.NewChatCompletionsAgent(client, openaiprovider.AgentConfig{
+	m.agent = newProviderAgent(client, m.cfg, openaiprovider.AgentConfig{
 		Model: m.cfg.Model,
 		Config: agent.Config{
 			Name:        "yy",
@@ -542,6 +549,7 @@ func (a *app) tools() []tool.Tool {
 		}, func(ctx context.Context, in tools.MCPAddInput) (string, error) {
 			return a.mcpAdd(in)
 		})),
+		a.researchTool(),
 	)
 	return list
 }
@@ -708,6 +716,8 @@ func (a *app) compactFailedToast() {
 // session id and workspace folder, the turn number, and the hook that reports
 // a tool call about to run. The window and headless runs share it.
 type runContext struct {
+	// conv is the chat's id, for log lines that name it.
+	conv      int
 	sessionID string
 	root      string
 	cwd       string
@@ -837,6 +847,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 		}
 	}
 	rc := &runContext{
+		conv:      t.conv,
 		sessionID: sessionID,
 		root:      root,
 		cwd:       root,
@@ -934,10 +945,25 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		agent.WithInstructions(a.instructions(store.Path())),
 	}
 	bridge := &approval.Bridge{Mode: a.mode, Ask: desktopFocusAsk(ask), OnRefusal: a.redlineRefused, OnRuleRefusal: a.ruleRefused}
+	if led, lerr := resilience.OpenLedger(filepath.Join(store.Dir(), "sideeffects.jsonl")); lerr != nil {
+		applog.Printf("side-effect ledger for chat %d unavailable: %v", conv, lerr)
+	} else {
+		defer led.Close()
+		ctx = resilience.WithLedger(ctx, led)
+	}
 	lim := newTurnLimits(a.cfg.Tools.maxCalls())
+	lim.costCap = a.cfg.Cost.maxPerTurnMicros()
 	ctx = withTurnLimits(ctx, lim)
+	runCtx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+	lim.onCostCap = cancelRun
+	finish := ""
+	toolCalls := 0
 	var full strings.Builder
 	onUpdate := func(update *agent.ResponseUpdate) {
+		if update.FinishReason != "" {
+			finish = update.FinishReason
+		}
 		lim.observeUsage(update.Usage(), conv, a.cfg.Model)
 		for _, ct := range update.Contents {
 			switch c := ct.(type) {
@@ -950,6 +976,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 					sink.text(full.String())
 				}
 			case *message.FunctionCallContent:
+				toolCalls++
 				lead, strong, tail := describeCall(c.Name, c.Arguments)
 				if sink.step != nil {
 					sink.step(c.CallID, lead, strong, tail)
@@ -961,8 +988,12 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 			}
 		}
 	}
-	err = bridge.Run(ctx, ag, opts, []*message.Message{userMessage(prompt, atts)}, onUpdate)
-	if err != nil && ctx.Err() == nil && a.cfg.Compaction.enabled() && isContextOverflow(err) {
+	run := func(msgs []*message.Message) error {
+		finish = ""
+		return bridge.Run(runCtx, ag, opts, msgs, onUpdate)
+	}
+	err = run([]*message.Message{userMessage(prompt, atts)})
+	if err != nil && ctx.Err() == nil && !lim.costExceeded() && a.cfg.Compaction.enabled() && isContextOverflow(err) {
 		// The model refused the request as too long: summarize older history
 		// now (even below the threshold, which may produce an extra model
 		// call) and send the same turn again.
@@ -976,10 +1007,10 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 			if sink.resetText != nil {
 				sink.resetText()
 			}
-			err = bridge.Run(ctx, ag, opts, []*message.Message{userMessage(prompt, atts)}, onUpdate)
+			err = run([]*message.Message{userMessage(prompt, atts)})
 		}
 	}
-	if err != nil && store.PendingEdit() && ctx.Err() == nil {
+	if err != nil && store.PendingEdit() && ctx.Err() == nil && !lim.costExceeded() {
 		// The model edited its transcript and the API refused it: put the
 		// last accepted transcript back, say so, and try the same messages
 		// once more.
@@ -991,31 +1022,62 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 			if sink.resetText != nil {
 				sink.resetText()
 			}
-			err = bridge.Run(ctx, ag, opts, retry, onUpdate)
+			err = run(retry)
 		}
+	}
+	// A reply cut off by the output token limit is asked to continue once,
+	// from where it stopped, so a half-finished answer is not left as if it
+	// were complete.
+	if err == nil && ctx.Err() == nil && finish == "length" && !lim.costExceeded() {
+		applog.Printf("model output hit the token limit (chat %d, model %s): asking it to continue once", conv, a.cfg.Model)
+		if cerr := run([]*message.Message{userMessage(continueTurnNote, nil)}); cerr != nil {
+			applog.Printf("continuation after truncation failed (chat %d): %v", conv, cerr)
+			err = cerr
+		}
+	}
+	if lim.costExceeded() {
+		// The turn spent more than its cost cap: stop, keep what was done,
+		// and say so in the turn and the transcript.
+		spent, capMicros := lim.costSpent()
+		store.StopTurn(prompt, fmt.Sprintf(costCapNote, fmtUsageCost(spent), fmtUsageCost(capMicros)), repairTurn)
+		turnNo := store.MetaCopy().Turn + 1
+		applog.Printf("turn stopped by the cost cap (chat %d, model %s): spent %s of %s", conv, a.cfg.Model, fmtUsageCost(spent), fmtUsageCost(capMicros))
+		_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(outcomeCostCapped)})
+		return fmt.Errorf("cost cap reached: this turn spent %s of the %s limit; stopped and kept the work so far. Raise cost.max_per_turn_usd in config.json to allow more.",
+			fmtUsageCost(spent), fmtUsageCost(capMicros))
 	}
 	if err != nil {
 		if ctx.Err() != nil {
 			// The user stopped the turn: keep what they asked and what had
 			// been done, so the next message still knows about this task.
-			store.StopTurn(prompt, stoppedTurnNote, func(items []*message.Message) []*message.Message {
-				out, _ := session.RepairItemsWith(items, session.RepairNote)
-				return out
-			})
+			store.StopTurn(prompt, stoppedTurnNote, repairTurn)
 			applog.Printf("turn stopped (chat %d, model %s): kept the turn's progress", conv, a.cfg.Model)
+			_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: store.MetaCopy().Turn + 1, Text: string(outcomeStopped)})
 		} else {
 			store.DiscardTurn()
 			applog.Printf("turn failed (chat %d, model %s): %v", conv, a.cfg.Model, err)
 		}
 		return err
 	}
+	outcome := classifyTurn(finish, full.Len(), toolCalls)
+	if outcome == outcomeEmpty {
+		store.Note(emptyTurnNote)
+		applog.Printf("warning: turn %d produced no text and no tool call (chat %d, model %s)", store.MetaCopy().Turn+1, conv, a.cfg.Model)
+	}
 	store.EndTurn(time.Since(began))
 	turnNo := store.MetaCopy().Turn
 	m := store.MetaCopy()
-	applog.Printf("turn %d done in %s (model %s, in %d out %d)", turnNo, time.Since(began).Round(time.Millisecond), a.cfg.Model, m.InputTokens, m.OutputTokens)
-	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo})
+	applog.Printf("turn %d done in %s (model %s, in %d out %d, outcome %s)", turnNo, time.Since(began).Round(time.Millisecond), a.cfg.Model, m.InputTokens, m.OutputTokens, outcome)
+	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(outcome)})
 	runner.Fire(ctx, hooks.EventPostTurn, root, "YY_TURN="+strconv.Itoa(turnNo))
 	return nil
+}
+
+// repairTurn pairs every tool call in a kept turn with a result, so the next
+// request never carries an unanswered call.
+func repairTurn(items []*message.Message) []*message.Message {
+	out, _ := session.RepairItemsWith(items, session.RepairNote)
+	return out
 }
 
 // isContextOverflow reports whether a model error says the request exceeded

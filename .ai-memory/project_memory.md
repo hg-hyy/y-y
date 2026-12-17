@@ -218,3 +218,16 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - **命令/诊断/设置**：`/memory [show|list|forget|tidy] [global|project]`（`memorycmd.go`）；`tidy` 一次 `chatText` 模型调用合并去重（只收 JSON 数组，失败保持原样，<2 条或 >60 KB 直接提示）；`/doctor` 加 `Memory: on/off (global N, project M)` 与项目目录；设置「模型」页底部长期记忆开关与条数/路径（`memorysettings.go`，`settingsio.go` 保存写回）；`/` 菜单加 `/memory`。
 - **测试与预算**：`memory_test.go` 8 个；`app/memory_flow_test.go` 覆盖注入/未信任隐藏、项目写入 auto 自动、全局写入弹窗（无记住/始终允许）与拒绝、`/plan` 与 `/tools off`、`memory.enabled=false`、压缩后重注入、索引截断、`/memory` 与 `/doctor`、`tidy` 一次调用与失败保持、worktree 共用；`prompt.DefaultInstructions(web, desktop, memory, path)` 新参数，`yy.md` 压缩守住 1600 字符；工具 schema 预算 7600/8800（实测 7517/8755），`/tools off` 后 26 工具（Windows 默认 31，非 Windows 26）。`budget.txt` 新增 `internal/memory 641 279`，上调 `internal/app 18519 17657`、`internal/approval 1511 1665`、`internal/prompt 347 408`、`internal/sandbox 1244 829`。
 - **未做**：`AGENTS.md` 的 `@path` 导入（可选）。
+
+## 2026-12-17 稳定性、评测与子代理（A→B→C 连续落地）
+- **P0-3**：`internal/procjob` Windows Job Object 加 `JobMemoryLimit = 2 GiB` 与 `JobActiveProcessLimit = 64`；测试 `TestJobSetsResourceLimits`。
+- **P0-2**：`config.cost.max_per_turn_usd`（`costConfig.maxPerTurnMicros`）；`limits.go` 计费与 `onCostCap`；`agent.go` 成本超限停止并保留工作；`turnoutcome.go` 结局分类（completed/truncated/stopped/empty/cost_capped）、截断自动续写一次、空轮提示；`turnoutcome_test.go`。
+- **P0-1**：`internal/resilience`（退避 1s/5s/30s、熔断 3 次/60s、`sideeffects.jsonl` 调用账本与死信）；`internal/app/resilience.go` 中间件位于审批之内；`resilience_test.go`。
+- **P1-3**：`internal/eval` 评测器 + `testdata/golden` 10 条 + `TestGoldenEval`（基线/回归/方差）。
+- **P1-4**：`internal/compact` 六段摘要（Goal/Constraints/Progress/Files/Open Questions/Next Steps）缺段重试一次、仍缺拒绝；`contextmeter.go` 改用 `transcript.EstimateTextTokens`（CJK 约 1 token/字）。
+- **P1-2**：`mcp.gateway_threshold`（默认 15，≤0 关闭）；`internal/mcp/gateway.go` 常量；`mcptools.go` 超阈值挂 `list_tools`/`call_tool` 网关，`mcpgroup_test.go`。
+- **P1-1**：`research.go` 只读研究子代理（白名单 9 个只读工具、独立上下文、报告 ≤8000 字符、2 分钟超时、共享预算、子代理内 Auto 裁决且需询问即拒）；`RequiresApproval`/`ReachesNetwork` 加 research；`research_test.go`；schema 预算 7900/9100。
+- **P1-5**：`config.API`（`responses`/`response` → Responses API，`store:false`、无 `previous_response_id`）；`provider.go` 的 `newProviderAgent`/`apiResponses`/`apiLabel`；`/doctor` 显示 API；`provider_test.go`。
+- **拆分**：`config.go`（apiResponses/apiLabel → provider.go）与 `mcp/client.go`（网关常量 → gateway.go）回到 500 行内。
+- **预算**：`budget.txt` 终值 app 19340/19622、approval 1540/1754、compact 269/292、eval 375/415（新）、mcp 1686/1199、policy 1385/736、procjob 223/143、resilience 474/346（新）。
+- **文档**：README、`docs/security.md`、`CHANGELOG.md`、`docs/handover.md` §32 已同步；未做：`AGENTS.md @path`、`request_tools`、两份对比文档修正、`-race` 重跑。

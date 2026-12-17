@@ -1,0 +1,237 @@
+// The read-only research subagent: the main agent delegates one question to a
+// separate agent with its own context and only read-only tools, and gets back
+// a short report. The subagent's tool calls and tool results stay in its own
+// session, so the main chat's transcript only grows by the question and the
+// report.
+
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/microsoft/agent-framework-go/agent"
+	"github.com/microsoft/agent-framework-go/message"
+	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
+	"github.com/microsoft/agent-framework-go/tool"
+	"github.com/microsoft/agent-framework-go/tool/functool"
+	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
+
+	"yy/internal/applog"
+	"yy/internal/approval"
+	"yy/internal/policy"
+	"yy/internal/sandbox"
+)
+
+const (
+	// researchToolName is the tool the main agent calls to delegate a
+	// read-only research question to the subagent.
+	researchToolName = "research"
+	// researchMaxChars bounds the report the subagent hands back, so a long
+	// report cannot fill the main chat's transcript.
+	researchMaxChars = 8000
+	// researchTimeout bounds one subagent run.
+	researchTimeout = 2 * time.Minute
+)
+
+// researchInstructions is the subagent's whole system prompt: it is a
+// read-only researcher, answers the one question it was given, and ends with
+// a compact report that cites what it read.
+const researchInstructions = `You are a read-only research subagent working for yy. You receive one question; investigate it with the read-only tools you are given (files in the workspace, long-term memory, and the web when mounted) and answer it.
+
+Rules:
+- Only read. You cannot write files, run commands, change settings or ask the user; do not try.
+- Open the files or pages you rely on instead of guessing. When a file or page is cut off, read the part you need.
+- Reply with a short report for the main agent: the answer first, then the evidence (paths with line numbers or URLs). Say what you could not determine.
+- When the question is answered, reply without calling a tool.`
+
+// researchTools is the read-only definition of the research subagent: the
+// subagent's tools are the parent's tool pool intersected with this set.
+// Nothing that writes, runs commands, changes yy's settings, drives the
+// desktop, reaches an MCP server or asks the user is in it, and research
+// itself is left out so the depth stays 1.
+var researchTools = map[string]bool{
+	"read_file": true, "rg": true, "calculate": true, "now": true,
+	"fetch_url": true, "web_search": true,
+	"memory_read": true, "memory_search": true, "memory_list": true,
+}
+
+// researchTool is the main agent's research tool: it takes one self-contained
+// question and returns the subagent's report, or an "Error: ..." text the
+// main agent can read and recover from.
+func (a *app) researchTool() tool.Tool {
+	return tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
+		Name:        researchToolName,
+		Description: "Delegate a research question to a read-only subagent with its own context; it reads files, memory or the web and returns a report. It cannot write files, run commands or ask the user.",
+		ArgName:     "question",
+	}, func(ctx context.Context, question string) (string, error) {
+		return a.research(ctx, question), nil
+	}))
+}
+
+// researchToolPool is the parent's tool pool filtered to the read-only
+// definition, so the subagent gets exactly the intersection of the two.
+func (a *app) researchToolPool() []tool.Tool {
+	var pool []tool.Tool
+	for _, tl := range a.tools() {
+		if researchTools[tl.Name()] {
+			pool = append(pool, tl)
+		}
+	}
+	return pool
+}
+
+// research runs the read-only research subagent for one question: a separate
+// agent with a fresh session and no transcript of its own, so the main chat
+// only receives the question it was asked and the report it returns. The
+// subagent shares the turn's budget, cost cap and workspace through ctx; it
+// returns its report, or an "Error: ..." text the main agent can read and
+// recover from.
+func (a *app) research(ctx context.Context, question string) string {
+	q := strings.TrimSpace(question)
+	if q == "" {
+		return "Error: pass the research question as question."
+	}
+	pool := a.researchToolPool()
+	if len(pool) == 0 {
+		return "Error: no read-only tools are mounted for the research subagent in this session."
+	}
+	client := openai.NewClient(
+		option.WithAPIKey(a.cfg.APIKey),
+		option.WithBaseURL(a.cfg.BaseURL),
+	)
+	ag := newProviderAgent(client, a.cfg, openaiprovider.AgentConfig{
+		Model: a.cfg.Model,
+		Config: agent.Config{
+			Name:        "yy-research",
+			Description: "a read-only research subagent",
+			Tools:       pool,
+			// The turn's shared budget and loop guard wrap the subagent's
+			// calls, the approval middleware auto-approves read-only calls
+			// the mode allows, and the gate enforces the read-only policy.
+			Middlewares: []agent.Middleware{
+				a.limitsMiddleware(),
+				approval.ToolApproval(func() approval.Mode { return approval.Auto }),
+				researchGate(a),
+			},
+		},
+	})
+	sess, err := ag.CreateSession(ctx)
+	if err != nil {
+		return "Error: research subagent could not start: " + err.Error()
+	}
+	runCtx, cancel := context.WithTimeout(ctx, researchTimeout)
+	defer cancel()
+	opts := []agent.Option{
+		agent.WithSession(sess),
+		agent.Stream(true),
+		agent.WithInstructions(researchInstructions),
+	}
+	conv := 0
+	if rc := runFrom(ctx); rc != nil {
+		conv = rc.conv
+	}
+	lim := turnLimitsFrom(ctx)
+	start := time.Now()
+	steps := 0
+	var report strings.Builder
+	// The parent already approved this call in the person's mode, so inside
+	// the subagent every read-only call is decided in auto: the gate refuses
+	// anything the read-only policy does not allow, and a request that
+	// somehow still needs the person is denied because there is no dialog.
+	bridge := &approval.Bridge{
+		Mode:          func() approval.Mode { return approval.Auto },
+		OnRefusal:     a.redlineRefused,
+		OnRuleRefusal: a.ruleRefused,
+	}
+	err = bridge.Run(runCtx, ag, opts, []*message.Message{message.NewText(q)}, func(update *agent.ResponseUpdate) {
+		if update == nil {
+			return
+		}
+		if lim != nil {
+			lim.observeUsage(update.Usage(), conv, a.cfg.Model)
+		}
+		for _, ct := range update.Contents {
+			switch c := ct.(type) {
+			case *message.TextContent:
+				if c != nil && c.Text != "" {
+					report.WriteString(c.Text)
+				}
+			case *message.FunctionCallContent:
+				// A tool call starts a new model round: text before it was
+				// the subagent thinking aloud, not its report.
+				steps++
+				report.Reset()
+			}
+		}
+	})
+	if err != nil {
+		if runCtx.Err() != nil {
+			applog.Printf("research subagent stopped (chat %d, model %s): %v", conv, a.cfg.Model, runCtx.Err())
+			return "Error: research subagent stopped: " + runCtx.Err().Error()
+		}
+		applog.Printf("research subagent failed (chat %d, model %s): %v", conv, a.cfg.Model, err)
+		return "Error: research subagent failed: " + err.Error()
+	}
+	text := strings.TrimSpace(report.String())
+	if text == "" {
+		return "Error: research subagent returned no report."
+	}
+	applog.Printf("research subagent finished (chat %d, model %s): %d tool calls, %d chars in %s",
+		conv, a.cfg.Model, steps, len(text), time.Since(start).Round(time.Millisecond))
+	return truncateReport(text, researchMaxChars)
+}
+
+// truncateReport cuts a subagent report to max runes and marks the cut.
+func truncateReport(s string, max int) string {
+	if max <= 0 || utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:max]) + "\n…(report truncated)"
+}
+
+// researchGate enforces the read-only policy on the subagent's own tool
+// calls: only the research tool set may run, red lines and sandbox denials
+// refuse the call, and an ask (a path rule, a dangerous call) fails closed
+// because the subagent has no dialog to ask through. The parent's call to
+// research was already approved by the person's mode, so the allowed
+// read-only calls inside need no second prompt.
+func researchGate(a *app) agent.Middleware {
+	return agent.Hooks{Function: func(next func(context.Context) (any, error), ctx context.Context, inv *agent.FunctionInvocationContext) (any, error) {
+		if inv == nil || inv.Function == nil {
+			return next(ctx)
+		}
+		name := inv.Function.Name()
+		if !researchTools[name] {
+			return fmt.Sprintf("Error: the read-only research subagent may not call %s.", name), nil
+		}
+		call := approval.Call{CallID: inv.CallID, Name: name, Arguments: inv.Arguments}
+		if p := policy.Explain(name, inv.Arguments); p != nil {
+			if a != nil {
+				a.redlineRefused(ctx, call, p)
+			}
+			return p.Refusal(), nil
+		}
+		d := approval.Auto.Decide(name, inv.Arguments)
+		if ws, ok := sandbox.WorkspaceFrom(ctx); ok {
+			d = approval.DecideCall(approval.Auto, name, inv.Arguments, ws)
+		}
+		switch d.Verdict {
+		case approval.Allow:
+			return next(ctx)
+		case approval.Deny:
+			return "Error: " + d.Reason, nil
+		default:
+			reason := d.Reason
+			if reason == "" {
+				reason = "this call needs approval and the subagent cannot ask the user"
+			}
+			return "Error: the read-only research subagent may not run " + name + " here: " + reason, nil
+		}
+	}}
+}

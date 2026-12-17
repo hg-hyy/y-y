@@ -27,7 +27,7 @@ func TestToolSchemaBudget(t *testing.T) {
 	}
 	wantNames = append(wantNames, "run_script",
 		"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
-		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
+		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research")
 	if len(list) != len(wantNames) {
 		t.Fatalf("got %d tools, want %d", len(list), len(wantNames))
 	}
@@ -58,9 +58,9 @@ func TestToolSchemaBudget(t *testing.T) {
 	}
 	// The budget: descriptions plus schemas, all tools together. Raise it on
 	// purpose when a tool really needs more words.
-	budget := 7600 // 7517 measured, including run_script and the memory tools
+	budget := 7900 // 7814 measured, including run_script, the memory tools and research
 	if desktop.Supported() {
-		budget = 8800 // 8755 measured, including the five desktop_* tools, run_script and the memory tools
+		budget = 9100 // 9052 measured, including the five desktop_* tools, run_script, the memory tools and research
 	}
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)
@@ -134,6 +134,7 @@ func TestToolSchemasMarkRequiredFields(t *testing.T) {
 		{"ask_user", []string{"question"}, []string{"options"}},
 		{"skill_install", []string{"content"}, []string{"name", "force"}},
 		{"mcp_add", []string{"name"}, []string{"command", "args", "env", "url", "headers"}},
+		{"research", []string{"question"}, nil},
 	}
 	byName := map[string]tool.Tool{}
 	for _, tl := range a.tools() {

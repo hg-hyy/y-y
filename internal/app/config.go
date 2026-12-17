@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +26,11 @@ type config struct {
 	// Provider names the endpoint kind. yy talks the OpenAI-compatible API;
 	// the name is kept with the config so a later provider can be chosen.
 	Provider string `json:"provider,omitempty"`
-	BaseURL  string `json:"baseURL"`
+	// API picks which OpenAI API yy talks: "chat" (Chat Completions, the
+	// default) or "responses" (the Responses API). Both use BaseURL, APIKey
+	// and Model.
+	API     string `json:"api,omitempty"`
+	BaseURL string `json:"baseURL"`
 	// APIKey is the model endpoint's secret. It is kept in auth.json, not in
 	// config.json, so the config can be read or shared without it.
 	APIKey string `json:"-"`
@@ -90,6 +95,23 @@ type config struct {
 	// Memory is yy's long-term memory: notes the model keeps between chats
 	// in %USERPROFILE%\.yy\memories. On unless turned off.
 	Memory memoryConfig `json:"memory,omitempty"`
+	// Cost caps what one user turn may spend; unset means no cap.
+	Cost costConfig `json:"cost,omitempty"`
+}
+
+// costConfig is the per-turn cost cap.
+type costConfig struct {
+	// MaxPerTurnUSD is the most one user turn may cost in US dollars; zero
+	// or unset means no cap.
+	MaxPerTurnUSD float64 `json:"max_per_turn_usd,omitempty"`
+}
+
+// maxPerTurnMicros is the turn's cost cap in micro-dollars, 0 when none.
+func (c costConfig) maxPerTurnMicros() int64 {
+	if c.MaxPerTurnUSD <= 0 {
+		return 0
+	}
+	return int64(math.Round(c.MaxPerTurnUSD * 1e6))
 }
 
 // memoryConfig switches yy's long-term memory on or off.
@@ -129,10 +151,30 @@ type mcpConfig struct {
 	// MountTools mounts every MCP server's tools as function tools named
 	// mcp__<server>__<tool>, each marked approval-required. Unset means off.
 	MountTools *bool `json:"mount_tools,omitempty"`
+	// GatewayThreshold is how many tools one server may expose and still
+	// have each one mounted on its own; a server with more tools is mounted
+	// as its two gateway tools (mcp__<server>__list_tools and
+	// mcp__<server>__call_tool) instead, so its schemas do not crowd the
+	// request. Unset means DefaultMCPGatewayThreshold; zero or less mounts
+	// every tool individually.
+	GatewayThreshold *int `json:"gateway_threshold,omitempty"`
 }
+
+// DefaultMCPGatewayThreshold is the tool count above which one MCP server is
+// mounted through its gateway tools instead of one function tool per schema.
+const DefaultMCPGatewayThreshold = 15
 
 // mountTools reports whether MCP tools are mounted as function tools.
 func (m mcpConfig) mountTools() bool { return m.MountTools != nil && *m.MountTools }
+
+// gatewayThreshold is how many tools one server may expose and still have
+// each one mounted on its own; zero or less means no limit.
+func (m mcpConfig) gatewayThreshold() int {
+	if m.GatewayThreshold == nil {
+		return DefaultMCPGatewayThreshold
+	}
+	return *m.GatewayThreshold
+}
 
 // skillsConfig is how skills are offered to the model.
 type skillsConfig struct {
@@ -399,6 +441,7 @@ func loadConfig() config {
 	cfg.Extensions = stored.Extensions
 	cfg.SSH = stored.SSH
 	cfg.Memory = stored.Memory
+	cfg.Cost = stored.Cost
 	// Hooks still in config.json from an older version are moved over once,
 	// then config.json is rewritten without them.
 	if stored.Hooks != nil && !stored.Hooks.Empty() {

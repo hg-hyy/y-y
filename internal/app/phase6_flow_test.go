@@ -17,9 +17,9 @@ import (
 	"yy/internal/yyhome"
 )
 
-// testSummary is the three-section summary the scripted model returns for a
-// compaction request.
-const testSummary = "## Goal\nAnswer the user's questions.\n\n## Progress\n- Said hello.\n\n## Next Steps\n- Answer the next question."
+// testSummary is the six-section summary the scripted model returns for a
+// compaction request, with every heading the summarizer prompt asks for.
+const testSummary = "## Goal\nAnswer the user's questions.\n\n## Constraints\nNone beyond the user's request.\n\n## Progress\n- Said hello.\n\n## Files\n- None.\n\n## Open Questions\n- None.\n\n## Next Steps\n- Answer the next question."
 
 func boolPtr(v bool) *bool { return &v }
 func intPtr(v int) *int    { return &v }
@@ -138,7 +138,7 @@ func TestCompactionCanBeTurnedOff(t *testing.T) {
 
 // TestAutoCompactionTriggersOnceOverWindow runs the fallback summary through
 // the real agent: a history over window-reserve is summarized once, the
-// recent messages stay intact and the summary carries the three sections.
+// recent messages stay intact and the summary carries the six sections.
 func TestAutoCompactionTriggersOnceOverWindow(t *testing.T) {
 	isolateProfile(t)
 	dir := t.TempDir()
@@ -177,7 +177,7 @@ func TestAutoCompactionTriggersOnceOverWindow(t *testing.T) {
 	// older message, not the recent exchange.
 	summaryBody := fm.bodyAt(1)
 	if sys := systemTextOf(summaryBody); !strings.Contains(sys, "## Goal") || !strings.Contains(sys, "## Progress") {
-		t.Fatalf("summary request system prompt is not the three-section prompt:\n%s", sys)
+		t.Fatalf("summary request system prompt is not the six-section prompt:\n%s", sys)
 	}
 	if users := strings.Join(userTextsOf(summaryBody), "\n"); !strings.Contains(users, "BIGPROMPTSTART") {
 		t.Fatalf("summary request did not carry the old message:\n%s", users)
@@ -242,7 +242,7 @@ func TestCompactCommandWritesTranscript(t *testing.T) {
 	saved := savedTexts(t, a.cur.store.Path())
 	all := strings.Join(saved, "\n")
 	if !strings.Contains(all, "[Summary]\n## Goal") || !strings.Contains(all, "## Next Steps") {
-		t.Fatalf("transcript has no three-section summary:\n%s", all)
+		t.Fatalf("transcript has no six-section summary:\n%s", all)
 	}
 	meta := readMeta(t, a.cur.store)
 	if meta.LastContextTokens >= before {
@@ -489,7 +489,7 @@ func TestExtensionsDefaultSnapshot(t *testing.T) {
 	}
 	want = append(want, "run_script",
 		"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
-		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
+		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research")
 	got := toolNamesOf(body)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools = %v, want exactly %v", got, want)

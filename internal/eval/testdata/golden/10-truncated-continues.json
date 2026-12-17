@@ -1,0 +1,20 @@
+{
+  "id": "truncated-continues",
+  "prompt": "Write a long answer.",
+  "script": [
+    {
+      "text": "first half ",
+      "finish": "length"
+    },
+    {
+      "text": "second half"
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "final_contains": [
+      "first half second half"
+    ],
+    "max_steps": 2
+  }
+}

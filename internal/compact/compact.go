@@ -10,6 +10,7 @@ package compact
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/microsoft/agent-framework-go/agent/compaction"
@@ -29,19 +30,32 @@ const (
 	DefaultWindowTokens = 128000
 )
 
-// SummaryPrompt asks the model for the three sections a summary must carry,
-// so the next turn knows the goal, what happened and what comes next.
+// SummarySections are the six Markdown headings a summary must carry, so the
+// next turn knows the goal, the rules it works under, what happened, the
+// files involved, what is still open and what comes next.
+var SummarySections = []string{"Goal", "Constraints", "Progress", "Files", "Open Questions", "Next Steps"}
+
+// SummaryPrompt asks the model for the six sections a summary must carry.
 const SummaryPrompt = `You are a conversation summarizer. Summarize the older part of the conversation below so the assistant can continue the work without the original messages.
 
 Preserve key facts, decisions, user preferences, file paths, commands and tool results that matter. Omit greetings and redundant exchanges. Be factual and brief.
 
-Reply with Markdown that has exactly these three sections:
+Reply with Markdown that has exactly these six sections:
 
 ## Goal
 What the user is trying to achieve.
 
+## Constraints
+Rules, limits and preferences the user stated that must keep being respected.
+
 ## Progress
 What has been done so far, including important findings and tool outcomes.
+
+## Files
+Files, folders and paths that were read, written or mentioned, and what changed in them.
+
+## Open Questions
+Anything still unclear or unverified.
 
 ## Next Steps
 What remains to be done or should happen next.`
@@ -141,10 +155,11 @@ func (c *Compactor) Compact(ctx context.Context, items []*message.Message, force
 	index := compaction.CreateMessageIndex(items, tokenCounter{})
 	minimumPreserved := 1
 	prompt := SummaryPrompt
+	checked := &structuredSummarizer{inner: c.summarizer}
 	strategy := &compaction.SummarizationStrategy{
 		Trigger:                compaction.Always(),
 		Target:                 compaction.TokensBelow(c.cfg.keepRecent()),
-		Summarizer:             c.summarizer,
+		Summarizer:             checked,
 		MinimumPreservedGroups: &minimumPreserved,
 		SummarizationPrompt:    &prompt,
 	}
@@ -153,6 +168,11 @@ func (c *Compactor) Compact(ctx context.Context, items []*message.Message, force
 		return items, res, err
 	}
 	if !changed {
+		// The framework swallows a summarizer error and leaves the history
+		// as it was; hand the reason back so the caller can log it.
+		if checked.lastErr != nil {
+			return items, res, checked.lastErr
+		}
 		return items, res, nil
 	}
 	out := index.IncludedMessages()
@@ -169,6 +189,74 @@ func (c *Compactor) Compact(ctx context.Context, items []*message.Message, force
 		}
 	}
 	return out, res, nil
+}
+
+// structuredSummarizer checks that a summary carries all six sections. One
+// that misses any is asked for again once with the missing headings named;
+// when the second attempt still misses sections the summary is refused, so
+// the history is left as it was rather than replaced by a broken summary.
+type structuredSummarizer struct {
+	inner   compaction.Summarizer
+	lastErr error
+}
+
+// MissingSections returns the SummarySections that text does not carry as a
+// Markdown heading. Heading level, a leading number ("## 1. Goal") and a
+// trailing colon are accepted, and case is ignored.
+func MissingSections(text string) []string {
+	found := map[string]bool{}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimSpace(strings.TrimLeft(line, "#"))
+		line = strings.TrimRight(line, ":：")
+		line = strings.TrimSpace(line)
+		// Drop a leading list number such as "1." or "1)".
+		for i := 0; i < len(line) && line[i] >= '0' && line[i] <= '9'; i++ {
+			if i+1 < len(line) && (line[i+1] == '.' || line[i+1] == ')') {
+				line = strings.TrimSpace(line[i+2:])
+				break
+			}
+		}
+		found[strings.ToLower(line)] = true
+	}
+	var missing []string
+	for _, sec := range SummarySections {
+		if !found[strings.ToLower(sec)] {
+			missing = append(missing, sec)
+		}
+	}
+	return missing
+}
+
+func (s *structuredSummarizer) Summarize(ctx context.Context, msgs []*message.Message) (string, error) {
+	s.lastErr = nil
+	text, err := s.inner.Summarize(ctx, msgs)
+	if err != nil {
+		s.lastErr = err
+		return "", err
+	}
+	missing := MissingSections(text)
+	if len(missing) == 0 {
+		return text, nil
+	}
+	asst := message.NewText(text)
+	asst.Role = message.RoleAssistant
+	fix := message.NewText(fmt.Sprintf("Your summary is missing these sections: %s. Reply again with the complete summary, using exactly the six Markdown headings: %s.",
+		strings.Join(missing, ", "), strings.Join(SummarySections, ", ")))
+	fix.Role = message.RoleUser
+	second, err := s.inner.Summarize(ctx, append(append([]*message.Message(nil), msgs...), asst, fix))
+	if err != nil {
+		s.lastErr = err
+		return "", err
+	}
+	if still := MissingSections(second); len(still) > 0 {
+		s.lastErr = fmt.Errorf("summary is missing sections after a retry: %s", strings.Join(still, ", "))
+		return "", s.lastErr
+	}
+	return second, nil
 }
 
 // tokenCounter estimates tokens the same way the transcript store does: CJK

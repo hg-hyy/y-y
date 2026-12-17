@@ -17,6 +17,17 @@ const (
 	createSuspended = 0x00000004
 )
 
+const (
+	// JobMemoryLimit is the most memory (in bytes) all processes in one job
+	// may commit together: 2 GiB. A command that tries to allocate more is
+	// refused by Windows instead of pushing the machine into swapping.
+	JobMemoryLimit = 2 << 30
+	// JobActiveProcessLimit is the most processes one job may hold at once:
+	// 64. It caps fork-bomb style commands while leaving room for a build or
+	// a test run's workers.
+	JobActiveProcessLimit = 64
+)
+
 // Job is a Windows Job Object holding one started process and its children.
 type Job struct {
 	job windows.Handle
@@ -72,7 +83,10 @@ func newJob(pid uint32) (windows.Handle, error) {
 		return 0, err
 	}
 	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |
+		windows.JOB_OBJECT_LIMIT_JOB_MEMORY | windows.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+	info.BasicLimitInformation.ActiveProcessLimit = JobActiveProcessLimit
+	info.JobMemoryLimit = JobMemoryLimit
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
 		_ = windows.CloseHandle(job)

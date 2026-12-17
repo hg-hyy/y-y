@@ -29,7 +29,7 @@ func ToolAllowedRule(allowed func(name, argsJSON string) bool) toolapproval.Auto
 		if key == "" {
 			return false, nil
 		}
-		if policy.Explain(name, args) != nil || policy.IsDangerous(name, args) {
+		if policy.Explain(name, args) != nil || policy.IsDangerous(name, args) || policy.InterpreterWrite(name, args) {
 			return false, nil
 		}
 		if ws, ok := sandbox.WorkspaceFrom(ctx); ok && policy.ShellWritesOutside(name, args, ws.Root) {

@@ -93,6 +93,48 @@ func TestShellWritesOutside(t *testing.T) {
 	}
 }
 
+// TestInterpreterWrite checks the ten inline/in-place write shapes the shell
+// path heuristic cannot resolve, and the read-only commands that must stay
+// unflagged.
+func TestInterpreterWrite(t *testing.T) {
+	yes := []string{
+		`python -c "open('out.txt','w').write('x')"`,
+		`python3 -c "import os; os.remove('a.txt')"`,
+		`py -c "from pathlib import Path; Path('a.txt').write_text('x')"`,
+		`node -e "require('fs').writeFileSync('a.txt','x')"`,
+		`node -e "require('fs').rmSync('a.txt')"`,
+		`sed -i 's/a/b/' a.txt`,
+		`sed -Ei 's/a/b/' a.txt`,
+		`perl -pi -e 's/a/b/' a.txt`,
+		`perl -i.bak -pe 's/a/b/' a.txt`,
+		`powershell -Command "node -e 'require(1).writeFileSync(2)'"`,
+	}
+	for _, cmd := range yes {
+		if !InterpreterWrite("bash", bashArgs(cmd)) {
+			t.Errorf("InterpreterWrite(%q) = false, want true", cmd)
+		}
+	}
+	no := []string{
+		`python -c "print(1)"`,
+		`python -c "print(open('a.txt').read())"`,
+		`python -c "import sys; sys.stdout.write('hi')"`,
+		`node -e "console.log(1)"`,
+		`sed -n 's/a/b/p' a.txt`,
+		`perl -e 'print 1'`,
+		`perl -Ilib -e 'print 1'`,
+		`python script.py`,
+		`go test ./...`,
+	}
+	for _, cmd := range no {
+		if InterpreterWrite("bash", bashArgs(cmd)) {
+			t.Errorf("InterpreterWrite(%q) = true, want false", cmd)
+		}
+	}
+	if InterpreterWrite("read_file", `{"path":"python -c open('a','w')"}`) {
+		t.Error("InterpreterWrite must ignore non-bash tools")
+	}
+}
+
 // TestShellWritesOutsideRealPaths checks the check against real absolute
 // paths under the profile and under the workspace root.
 func TestShellWritesOutsideRealPaths(t *testing.T) {

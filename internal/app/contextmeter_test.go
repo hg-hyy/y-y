@@ -132,6 +132,24 @@ func TestContextBlocks(t *testing.T) {
 	}
 }
 
+// TestTextTokensCountsCJK checks Chinese text is not undercounted fourfold:
+// each CJK character counts about one token while ASCII text is four
+// characters to a token.
+func TestTextTokensCountsCJK(t *testing.T) {
+	if got := textTokens("你好世界"); got != 4 {
+		t.Errorf("textTokens(你好世界) = %d, want 4", got)
+	}
+	if got := textTokens("hi你好"); got != 3 {
+		t.Errorf("textTokens(hi你好) = %d, want 3", got)
+	}
+	if got := textTokens(strings.Repeat("a", 40)); got != 10 {
+		t.Errorf("textTokens(40 ascii) = %d, want 10", got)
+	}
+	if got := textTokens("中"); got != 1 {
+		t.Errorf("textTokens(中) = %d, want 1", got)
+	}
+}
+
 // TestContextUsageParts checks a fresh chat's estimate: the parts add up to
 // the used count, the system prompt and the tools carry tokens, and an
 // unknown model falls back to the 128K window.

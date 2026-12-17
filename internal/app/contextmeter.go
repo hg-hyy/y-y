@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	"github.com/microsoft/agent-framework-go/message"
@@ -218,13 +217,14 @@ func scaleParts(parts []contextPart, total int64) {
 	}
 }
 
-// textTokens estimates a text's tokens: about four runes to a token, as the
-// transcript store does.
+// textTokens estimates a text's tokens the way the transcript store does: CJK
+// characters count about one token each and other text about four characters
+// to a token, so Chinese history is not undercounted fourfold.
 func textTokens(s string) int {
 	if s == "" {
 		return 0
 	}
-	n := (utf8.RuneCountInString(s) + 3) / 4
+	n := int(transcript.EstimateTextTokens(s))
 	if n == 0 {
 		n = 1
 	}
@@ -232,15 +232,15 @@ func textTokens(s string) int {
 }
 
 // toolSchemaTokens estimates one tool's share of the request: its name, its
-// description and its JSON schema.
+// description and its JSON schema, with the same CJK-aware estimate.
 func toolSchemaTokens(tl tool.Tool) int64 {
-	chars := utf8.RuneCountInString(tl.Name()) + utf8.RuneCountInString(tl.Description())
+	text := tl.Name() + " " + tl.Description()
 	if st, ok := tl.(tool.SchemaTool); ok {
 		if data, err := json.Marshal(st.Schema()); err == nil {
-			chars += utf8.RuneCountInString(string(data))
+			text += string(data)
 		}
 	}
-	return int64((chars + 3) / 4)
+	return transcript.EstimateTextTokens(text)
 }
 
 // contextMessageText is the <context> block in the transcript's first user

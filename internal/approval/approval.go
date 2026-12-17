@@ -75,7 +75,7 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 func RequiresApproval(name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
 	return policy.IsCommandTool(n) || policy.IsWriteTool(n) || n == "fetch_url" || n == "web_search" ||
-		policy.IsBrowserTool(n) || externalTool(n)
+		n == "research" || policy.IsBrowserTool(n) || externalTool(n)
 }
 
 // externalTool reports whether name runs code yy's own sandbox and red lines
@@ -288,6 +288,10 @@ func (c Call) Label() string {
 			}
 			return label
 		}
+	case "research":
+		if q := oneLine(args["question"], 100); q != "" {
+			return "research " + q
+		}
 	case "memory_read", "memory_write", "memory_delete", "memory_search", "memory_list":
 		return memoryLabel(c.Name, args)
 	}
@@ -302,6 +306,13 @@ func (c Call) Label() string {
 func (c Call) Detail() string {
 	args := c.args()
 	if server, tool, ok := mcp.ParseToolName(c.Name); ok {
+		if tool == mcp.GatewayCallTool {
+			// The call gateway names the real tool in its arguments; say which
+			// one it will run.
+			if inner := strings.TrimSpace(args["tool"]); inner != "" {
+				return "Calls the MCP tool " + oneLine(inner, 100) + " on server " + oneLine(server, 100) + "."
+			}
+		}
 		return "Calls the MCP tool " + oneLine(tool, 100) + " on server " + oneLine(server, 100) + "."
 	}
 	if policy.IsDesktopTool(c.Name) {
@@ -420,6 +431,8 @@ func (c Call) Detail() string {
 			return "Adds the MCP server " + name + " to config.json at " + oneLine(u, 200) + "."
 		}
 		return "Adds an MCP server to config.json."
+	case "research":
+		return "Runs a read-only research subagent in its own context: it may read files, search the workspace, read memory or search the web, and returns a report; it cannot write files, run commands or ask you."
 	case "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete":
 		return memoryDetail(args)
 	}

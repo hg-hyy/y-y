@@ -1,0 +1,155 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/microsoft/agent-framework-go/agent"
+
+	"yy/internal/applog"
+	"yy/internal/resilience"
+)
+
+// resilienceMiddleware retries read-only calls that fail transiently, breaks
+// a tool off after repeated transient failures, and keeps side-effecting
+// calls in the call-id ledger so a repeated call id never runs twice. It sits
+// inside the approval middleware: an approved call is retried or replayed
+// without asking again, and a refused call never reaches it.
+func (a *app) resilienceMiddleware(br *resilience.Breaker) agent.Middleware {
+	return agent.Hooks{Function: func(next func(context.Context) (any, error), ctx context.Context, inv *agent.FunctionInvocationContext) (any, error) {
+		if inv == nil || inv.Function == nil {
+			return next(ctx)
+		}
+		name := inv.Function.Name()
+		pol := a.resilience.Normalize()
+		if br != nil {
+			if ok, wait := br.Allow(name, pol.Now()); !ok {
+				applog.Printf("circuit open for %s: %s left of the cooldown", name, wait.Round(time.Second))
+				return fmt.Sprintf("Error: %s is temporarily unavailable after %d consecutive transient failures; try again in %s.",
+					name, pol.Threshold, wait.Round(time.Second)), nil
+			}
+		}
+		if resilience.ReadOnly(name, inv.Arguments) {
+			return a.callReadOnly(next, ctx, inv, name, pol, br)
+		}
+		return a.callSideEffect(next, ctx, inv, name, pol, br)
+	}}
+}
+
+// callReadOnly runs a read-only call, retrying it with the policy's backoff
+// while it fails transiently. When the retries are used up the result gets a
+// harness note and a dead letter is kept.
+func (a *app) callReadOnly(next func(context.Context) (any, error), ctx context.Context, inv *agent.FunctionInvocationContext, name string, pol resilience.Policy, br *resilience.Breaker) (any, error) {
+	attempts := 0
+	var res any
+	var err error
+	text := ""
+	for attempt := 0; ; attempt++ {
+		res, err = next(ctx)
+		text = toolResultText(res, err)
+		attempts++
+		if !transientFailure(text) {
+			if br != nil {
+				br.Succeed(name)
+			}
+			return res, err
+		}
+		if br != nil {
+			if opened := br.Fail(name, pol.Now()); opened {
+				applog.Printf("circuit opened for %s after %d consecutive transient failures", name, pol.Threshold)
+			}
+		}
+		if attempt >= len(pol.Backoff) {
+			break
+		}
+		applog.Printf("transient failure of %s (attempt %d): retrying in %s", name, attempts, pol.Backoff[attempt])
+		if sleepErr := pol.Sleep(ctx, pol.Backoff[attempt]); sleepErr != nil {
+			// The turn ended while waiting: hand back the last failure.
+			return text, nil
+		}
+	}
+	note := fmt.Sprintf("\n[harness] %s failed with a transient error %d times in a row and was not retried further; tell the user it is unavailable right now and continue with what you can.", name, attempts)
+	a.deadLetter(resilience.LedgerFrom(ctx), pol.Now(), inv.CallID, name, resilience.Digest(inv.Arguments), "read-only call failed transiently after retries: "+brief(text))
+	return text + note, nil
+}
+
+// callSideEffect runs a side-effecting call at most once per call id: the
+// intent is written to the ledger before it runs and its outcome after. A
+// call id with an outcome is answered from the ledger; one with only an
+// intent is not run again and is kept as a dead letter.
+func (a *app) callSideEffect(next func(context.Context) (any, error), ctx context.Context, inv *agent.FunctionInvocationContext, name string, pol resilience.Policy, br *resilience.Breaker) (any, error) {
+	led := resilience.LedgerFrom(ctx)
+	callID := inv.CallID
+	digest := resilience.Digest(inv.Arguments)
+	if led != nil && callID != "" {
+		prior, berr := led.Begin(callID, name, digest, pol.Now())
+		if berr != nil {
+			applog.Printf("side-effect ledger write failed (%s): %v", callID, berr)
+		}
+		if prior != nil {
+			if prior.Phase == resilience.PhaseOutcome {
+				applog.Printf("side-effect replay: %s call %s already ran; returning its recorded result", name, callID)
+				return prior.Result, nil
+			}
+			reason := "an earlier run started this call and its outcome is unknown"
+			a.deadLetter(led, pol.Now(), callID, name, digest, reason)
+			return "Error: " + reason + "; it was not run again automatically. Check the workspace state before trying again.", nil
+		}
+	}
+	res, err := next(ctx)
+	text := toolResultText(res, err)
+	transient := transientFailure(text)
+	if br != nil {
+		if transient {
+			if opened := br.Fail(name, pol.Now()); opened {
+				applog.Printf("circuit opened for %s after %d consecutive transient failures", name, pol.Threshold)
+			}
+		} else {
+			br.Succeed(name)
+		}
+	}
+	if led != nil && callID != "" {
+		if cerr := led.Complete(callID, text, err != nil || isFailure(text), pol.Now()); cerr != nil {
+			applog.Printf("side-effect ledger outcome failed (%s): %v", callID, cerr)
+		}
+		if transient {
+			a.deadLetter(led, pol.Now(), callID, name, digest, "side-effecting call failed transiently and was not retried: "+brief(text))
+		}
+	}
+	return res, err
+}
+
+// deadLetter logs a dead letter and appends it to the chat's dead-letter
+// file when a ledger is open.
+func (a *app) deadLetter(led *resilience.Ledger, at time.Time, callID, name, digest, reason string) {
+	applog.Printf("dead letter: %s call %s: %s", name, callID, reason)
+	if led == nil {
+		return
+	}
+	entry := resilience.Entry{At: at, CallID: callID, Tool: name, ArgsDigest: digest, Reason: reason}
+	if err := led.DeadLetter(entry); err != nil {
+		applog.Printf("dead-letter write failed (%s): %v", callID, err)
+	}
+}
+
+// transientFailure reports whether a tool result is an error text describing
+// a transient failure; a successful result that merely mentions "timeout" is
+// not one.
+func transientFailure(text string) bool {
+	return isFailure(text) && resilience.Transient(text)
+}
+
+// brief shortens a result to its first line, at most 160 characters, for a
+// log line or a dead letter.
+func brief(text string) string {
+	line := strings.TrimSpace(text)
+	if i := strings.IndexByte(line, '\n'); i >= 0 {
+		line = strings.TrimSpace(line[:i])
+	}
+	if r := []rune(line); len(r) > 160 {
+		line = string(r[:160]) + "…"
+	}
+	return line
+}

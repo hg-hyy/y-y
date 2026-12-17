@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -68,6 +69,41 @@ func waitDead(t *testing.T, pid int) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// TestJobSetsResourceLimits checks the job carries the memory and process
+// count caps, not only kill-on-close.
+func TestJobSetsResourceLimits(t *testing.T) {
+	cmd := exec.Command("cmd", "/c", "exit", "0")
+	job, err := Start(cmd)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer job.Close()
+	if job.job == 0 {
+		t.Fatal("Start returned a job without a handle")
+	}
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	var ret uint32
+	if err := windows.QueryInformationJobObject(job.job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), &ret); err != nil {
+		t.Fatalf("QueryInformationJobObject: %v", err)
+	}
+	flags := info.BasicLimitInformation.LimitFlags
+	for _, want := range []uint32{windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+		windows.JOB_OBJECT_LIMIT_JOB_MEMORY, windows.JOB_OBJECT_LIMIT_ACTIVE_PROCESS} {
+		if flags&want == 0 {
+			t.Errorf("limit flags = %#x, missing %#x", flags, want)
+		}
+	}
+	if info.JobMemoryLimit != JobMemoryLimit {
+		t.Errorf("JobMemoryLimit = %d, want %d", info.JobMemoryLimit, JobMemoryLimit)
+	}
+	if info.BasicLimitInformation.ActiveProcessLimit != JobActiveProcessLimit {
+		t.Errorf("ActiveProcessLimit = %d, want %d",
+			info.BasicLimitInformation.ActiveProcessLimit, JobActiveProcessLimit)
+	}
+	_ = cmd.Wait()
 }
 
 // TestCloseKillsTheTree checks closing the job handle (kill-on-close) ends

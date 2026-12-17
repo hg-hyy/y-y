@@ -1,0 +1,23 @@
+{
+  "id": "calculate",
+  "prompt": "What is 2+3*4?",
+  "script": [
+    {
+      "tool": "calculate",
+      "args": "{\"expression\": \"2+3*4\"}"
+    },
+    {
+      "text": "2+3*4 is 14."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "calculate"
+    ],
+    "final_contains": [
+      "14"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1
+  }
+}

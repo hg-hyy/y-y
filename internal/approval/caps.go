@@ -106,6 +106,11 @@ func ToolCaps(name, argsJSON string) Capability {
 		return CapExec | CapNet
 	case n == "calculate" || n == "now" || n == "ask_user":
 		return 0
+	case n == "research":
+		// The subagent reads files and may reach the network, so the
+		// stricter modes ask once for the whole research call; inside, the
+		// subagent only runs read-only tools.
+		return CapFSRead | CapNet
 	}
 	return 0
 }
@@ -136,8 +141,19 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 		if policy.DesktopInputCommand(name, argsJSON) {
 			return Decision{Verdict: Ask, Reason: "this command drives the desktop keyboard or mouse through Windows APIs; use the desktop_* tools so approval and the emergency stop apply"}
 		}
+		if policy.InterpreterWrite(name, argsJSON) {
+			reason := "this command writes files through an interpreter or an in-place edit, whose target path cannot be checked against the workspace"
+			if ws.Mode == sandbox.WorkspaceWrite {
+				return Decision{Verdict: Deny, Reason: reason + "; use the file tools or switch the sandbox mode"}
+			}
+			return Decision{Verdict: Ask, Reason: reason}
+		}
 		if ws.Root != "" && policy.ShellWritesOutside(name, argsJSON, ws.Root) {
-			return Decision{Verdict: Ask, Reason: "this command writes outside the workspace: " + ws.Root}
+			reason := "this command writes outside the workspace: " + ws.Root
+			if ws.Mode == sandbox.WorkspaceWrite {
+				return Decision{Verdict: Deny, Reason: reason}
+			}
+			return Decision{Verdict: Ask, Reason: reason}
 		}
 	}
 	if op, p, ok := pathCall(name, argsJSON); ok && ws.Root != "" {
@@ -264,7 +280,7 @@ func PathRule(name, argsJSON, root string) (sandbox.Op, string, bool) {
 // allow.
 func CanAlwaysAllow(name, argsJSON, root string) bool {
 	if policy.Explain(name, argsJSON) != nil || policy.IsDangerous(name, argsJSON) ||
-		policy.ShellWritesOutside(name, argsJSON, root) {
+		policy.ShellWritesOutside(name, argsJSON, root) || policy.InterpreterWrite(name, argsJSON) {
 		return false
 	}
 	if _, _, ok := PathRule(name, argsJSON, root); ok {
@@ -311,7 +327,7 @@ func RememberKey(name, argsJSON string) string {
 	}
 	switch n {
 	case "bash":
-		if policy.IsDangerous(n, argsJSON) {
+		if policy.IsDangerous(n, argsJSON) || policy.InterpreterWrite(n, argsJSON) {
 			return ""
 		}
 		cmd := strings.TrimSpace(stringArg(argsJSON, "command"))

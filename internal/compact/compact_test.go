@@ -25,10 +25,15 @@ func (s *countingSummarizer) Summarize(_ context.Context, msgs []*message.Messag
 	if s.text != "" {
 		return s.text, nil
 	}
-	return "## Goal\nKeep the work going.\n\n## Progress\nOlder turns were summarized.\n\n## Next Steps\nAnswer the latest request.", nil
+	return sixSectionSummary, nil
 }
 
 func (s *countingSummarizer) count() int { return int(atomic.LoadInt32(&s.calls)) }
+
+// sixSectionSummary is a complete summary with all six required headings.
+const sixSectionSummary = "## Goal\nKeep the work going.\n\n## Constraints\nStay in the workspace.\n\n" +
+	"## Progress\nOlder turns were summarized.\n\n## Files\n- main.go\n\n" +
+	"## Open Questions\nNone.\n\n## Next Steps\nAnswer the latest request."
 
 func msg(role message.Role, text string) *message.Message {
 	m := message.NewText(text)
@@ -88,7 +93,7 @@ func TestCompactionTriggeredOnceKeepsRecent(t *testing.T) {
 	if !strings.HasPrefix(res.Summary, "## Goal") ||
 		!strings.Contains(res.Summary, "## Progress") ||
 		!strings.Contains(res.Summary, "## Next Steps") {
-		t.Fatalf("summary lacks the three sections:\n%s", res.Summary)
+		t.Fatalf("summary lacks the required sections:\n%s", res.Summary)
 	}
 	if len(out) == 0 || !strings.HasPrefix(out[0].String(), "[Summary]\n") {
 		t.Fatalf("first compacted message is not the summary: %v", out)
@@ -147,6 +152,101 @@ func TestSummarizerFailureLeavesHistoryAlone(t *testing.T) {
 	}
 	if res.Compacted || len(out) != len(items) {
 		t.Fatalf("failed summarization changed the history: %+v", res)
+	}
+}
+
+// scriptedSummarizer returns the scripted answers in order, one per call.
+type scriptedSummarizer struct {
+	calls    int
+	answers  []string
+	requests [][]*message.Message
+}
+
+func (s *scriptedSummarizer) Summarize(_ context.Context, msgs []*message.Message) (string, error) {
+	s.requests = append(s.requests, append([]*message.Message(nil), msgs...))
+	text := s.answers[len(s.answers)-1]
+	if s.calls < len(s.answers) {
+		text = s.answers[s.calls]
+	}
+	s.calls++
+	return text, nil
+}
+
+// TestMissingSections checks the six-section check accepts heading level,
+// numbering, a trailing colon and case, and names what is missing.
+func TestMissingSections(t *testing.T) {
+	if got := MissingSections(sixSectionSummary); len(got) != 0 {
+		t.Fatalf("complete summary reported missing %v", got)
+	}
+	loose := "# goal\n## 1. Constraints:\n## 2) Progress\n## files：\n### Open Questions\n## NEXT STEPS"
+	if got := MissingSections(loose); len(got) != 0 {
+		t.Fatalf("loose headings reported missing %v", got)
+	}
+	partial := "## Goal\nwork\n\n## Progress\nstuff\n\n## Next Steps\nmore"
+	got := MissingSections(partial)
+	want := []string{"Constraints", "Files", "Open Questions"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("missing = %v, want %v", got, want)
+	}
+	// A section named only in body text is not a heading.
+	body := "## Goal\nMention Constraints, Files and Open Questions in prose.\n## Progress\nx\n## Next Steps\ny"
+	if got := MissingSections(body); len(got) != 3 {
+		t.Fatalf("body text counted as headings: missing = %v", got)
+	}
+}
+
+// TestSummaryMissingSectionsRetriedOnce checks an incomplete summary is asked
+// for again once, with the missing headings named, and the second answer is
+// used when it is complete.
+func TestSummaryMissingSectionsRetriedOnce(t *testing.T) {
+	sum := &scriptedSummarizer{answers: []string{
+		"## Goal\nwork\n\n## Progress\nstuff\n\n## Next Steps\nmore",
+		sixSectionSummary,
+	}}
+	c := New(Config{WindowTokens: 10000, ReserveTokens: 2000, KeepRecentTokens: 5000}, sum)
+	items := longHistory()
+	out, res, err := c.Compact(context.Background(), items, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Compacted || sum.calls != 2 {
+		t.Fatalf("compacted=%v calls=%d, want compacted after one retry", res.Compacted, sum.calls)
+	}
+	if len(sum.requests) != 2 {
+		t.Fatalf("summarizer requests = %d, want 2", len(sum.requests))
+	}
+	second := sum.requests[1]
+	if len(second) < 2 {
+		t.Fatalf("retry request has %d messages, want the conversation plus the repair note", len(second))
+	}
+	last := second[len(second)-1].String()
+	for _, sec := range []string{"Constraints", "Files", "Open Questions"} {
+		if !strings.Contains(last, sec) {
+			t.Fatalf("retry note = %q, want the missing section %s named", last, sec)
+		}
+	}
+	if len(out) == 0 || !strings.Contains(out[0].String(), "## Constraints") {
+		t.Fatalf("compacted history does not start with the complete summary: %v", out)
+	}
+}
+
+// TestSummaryStillMissingAfterRetryLeavesHistoryAlone checks a summary that
+// is still missing sections after the retry is refused: the original history
+// stays and the error names the missing sections.
+func TestSummaryStillMissingAfterRetryLeavesHistoryAlone(t *testing.T) {
+	partial := "## Goal\nwork\n\n## Progress\nstuff"
+	sum := &scriptedSummarizer{answers: []string{partial, partial}}
+	c := New(Config{WindowTokens: 10000, ReserveTokens: 2000, KeepRecentTokens: 5000}, sum)
+	items := longHistory()
+	out, res, err := c.Compact(context.Background(), items, false)
+	if err == nil || !strings.Contains(err.Error(), "Constraints") {
+		t.Fatalf("err = %v, want the missing sections named", err)
+	}
+	if res.Compacted || len(out) != len(items) {
+		t.Fatalf("failed summary changed the history: %+v, items %d -> %d", res, len(items), len(out))
+	}
+	if sum.calls != 2 {
+		t.Fatalf("summarizer calls = %d, want exactly 2 (one retry)", sum.calls)
 	}
 }
 

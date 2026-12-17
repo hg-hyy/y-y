@@ -41,6 +41,9 @@ type modelTurn struct {
 	usage   *modelUsage
 	status  int
 	errBody string
+	// finish is the finish_reason of a text answer; empty means "stop", and
+	// "length" scripts an answer cut off by the output token limit.
+	finish string
 	// delay holds the answer back for that long, so a test can act while
 	// the model call is still in flight (a steer, a stop).
 	delay time.Duration
@@ -115,7 +118,11 @@ func newFakeModel(t *testing.T, turns ...modelTurn) (*fakeModel, string) {
 			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n")
 		} else {
 			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{"content":%q},"finish_reason":null}]}`+"\n\n", turn.text)
-			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n")
+			finish := turn.finish
+			if finish == "" {
+				finish = "stop"
+			}
+			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":%q}]}`+"\n\n", finish)
 		}
 		if u := turn.usage; u != nil {
 			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[],"usage":{"prompt_tokens":%d,"completion_tokens":%d,"total_tokens":%d,"prompt_tokens_details":{"cached_tokens":%d}}}`+"\n\n",

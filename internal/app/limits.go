@@ -10,6 +10,7 @@ import (
 	"github.com/microsoft/agent-framework-go/message"
 
 	"yy/internal/applog"
+	"yy/internal/models"
 )
 
 // DefaultToolCallsPerTurn is how many tool calls one user turn may execute
@@ -51,13 +52,21 @@ type turnLimits struct {
 	usageCalls  int
 	inputTokens int64
 	warnedTurn  bool
+
+	// prices costs each call; costCap (micro-dollars, 0 = no cap) stops the
+	// run through onCostCap when one turn spends more than that.
+	prices     models.Table
+	costMicros int64
+	costCap    int64
+	onCostCap  func()
+	costCapped bool
 }
 
 func newTurnLimits(budget int) *turnLimits {
 	if budget <= 0 {
 		budget = DefaultToolCallsPerTurn
 	}
-	return &turnLimits{budget: budget}
+	return &turnLimits{budget: budget, prices: models.Load()}
 }
 
 // limitsKey carries the turn's guard through the run context.
@@ -162,6 +171,18 @@ func (l *turnLimits) observeUsage(u message.UsageDetails, conv int, model string
 	if warnTurn {
 		l.warnedTurn = true
 	}
+	capHit := false
+	if l.prices != nil {
+		if micro, ok := l.prices.CostMicros(model, u.InputTokenCount, u.CachedInputTokenCount, u.OutputTokenCount); ok {
+			l.costMicros += micro
+			if l.costCap > 0 && l.costMicros > l.costCap && !l.costCapped {
+				l.costCapped = true
+				capHit = true
+			}
+		}
+	}
+	spent, capMicros := l.costMicros, l.costCap
+	stop := l.onCostCap
 	l.mu.Unlock()
 	applog.Printf("model call %d (chat %d, model %s): in %d (cached %d) out %d", n, conv, model, u.InputTokenCount, u.CachedInputTokenCount, u.OutputTokenCount)
 	if u.InputTokenCount >= warnCallInputTokens {
@@ -170,6 +191,26 @@ func (l *turnLimits) observeUsage(u message.UsageDetails, conv int, model string
 	if warnTurn {
 		applog.Printf("warning: chat %d turn used %d input tokens over %d model calls", conv, total, n)
 	}
+	if capHit {
+		applog.Printf("warning: chat %d turn spent %s, over the cost cap %s; stopping", conv, fmtUsageCost(spent), fmtUsageCost(capMicros))
+		if stop != nil {
+			stop()
+		}
+	}
+}
+
+// costExceeded reports whether the turn spent more than its cost cap.
+func (l *turnLimits) costExceeded() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.costCapped
+}
+
+// costSpent returns the turn's cost so far and its cap, in micro-dollars.
+func (l *turnLimits) costSpent() (spent, capMicros int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.costMicros, l.costCap
 }
 
 // toolResultText is a tool result as the model would read it, for the loop guard.

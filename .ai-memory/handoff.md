@@ -144,3 +144,10 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 - 预算：`budget.txt` 新增 `internal/memory 641 279`；上调 app 18519/17657、approval 1511/1665、prompt 347/408、sandbox 1244/829。
 - 文档：README（工具/长期记忆/审批/配置/目录/命令/测试/目录结构/边界）、`docs/security.md`（结论/审批/数据表/执行面/测试）、`CHANGELOG.md`（Unreleased）、`docs/handover.md` §31、`.ai-memory/*`、`.workbuddy/memory/2026-12-17.md`。
 - 验收：gofmt/vet/archtest/全量测试/golden 通过；重建 `yy.exe`；待提交。
+
+## 2026-12-17 稳定性、评测与子代理（A→B→C 完成）
+- A：P0-3 Job Object 内存/进程上限（`internal/procjob`，2 GiB / 64 进程）；P0-2 截断续写一次、空轮提示、结局写入 journal/日志、成本上限 `cost.max_per_turn_usd`（`turnoutcome.go`、`limits.go`、`agent.go`）；P0-1 `internal/resilience` 重试/熔断/调用账本/死信 + `resilience.go` 中间件（审批之内）。
+- B：P1-3 `internal/eval` + 10 条 golden + `TestGoldenEval`；P1-4 六段摘要校验（缺段重试一次、仍缺拒绝）+ 看板中文 token 估算改用 `transcript.EstimateTextTokens`。
+- C：P1-2 MCP 网关（`mcp.gateway_threshold` 默认 15，`list_tools`/`call_tool`，`internal/mcp/gateway.go`）；P1-1 只读研究子代理 `research`（`research.go`，白名单只读工具、独立上下文、报告 ≤8000 字符、子代理内不可升级审批）；P1-5 Responses API（`api: "responses"`，`provider.go`，`/doctor` 显示 API）。
+- 拆分与预算：`config.go`/`mcp/client.go` 回到 500 行内；`budget.txt` app 19340/19622、approval 1540/1754、compact 269/292、eval 375/415（新）、mcp 1686/1199、policy 1385/736、procjob 223/143、resilience 474/346（新）。
+- 文档：README、`docs/security.md`、`CHANGELOG.md`、`docs/handover.md` §32、记忆同步。未做：`AGENTS.md @path`、`request_tools`、两份对比文档修正、`-race` 重跑。

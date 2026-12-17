@@ -1,0 +1,31 @@
+{
+  "id": "missing-file-recovery",
+  "prompt": "Read missing.txt; if it is not there, create it with the word made.",
+  "script": [
+    {
+      "tool": "read_file",
+      "args": "{\"path\": \"missing.txt\"}"
+    },
+    {
+      "tool": "write_file",
+      "args": "{\"path\": \"missing.txt\", \"content\": \"made\"}"
+    },
+    {
+      "text": "missing.txt did not exist, so I created it with made."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "read_file",
+      "write_file"
+    ],
+    "final_contains": [
+      "created"
+    ],
+    "max_steps": 3,
+    "max_tool_calls": 2,
+    "files": {
+      "missing.txt": "made"
+    }
+  }
+}

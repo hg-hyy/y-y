@@ -12,6 +12,16 @@ import (
 // the argument in bold.
 func describeCall(name, args string) (lead, strong, tail string) {
 	if server, toolName, ok := mcp.ParseToolName(name); ok {
+		if toolName == mcp.GatewayCallTool {
+			// The call gateway names the real tool in its arguments, so the
+			// step shows that tool rather than the gateway itself.
+			var in struct {
+				Tool string `json:"tool"`
+			}
+			if json.Unmarshal([]byte(args), &in) == nil && strings.TrimSpace(in.Tool) != "" {
+				return tr("Called ", "调用 "), server + " " + strings.TrimSpace(in.Tool), ""
+			}
+		}
 		return tr("Called ", "调用 "), server + " " + toolName, ""
 	}
 	if lead, strong, tail, ok := describeDesktopCall(name, args); ok {
@@ -162,6 +172,11 @@ func describeCall(name, args string) (lead, strong, tail string) {
 			return tr("Added MCP server ", "添加 MCP 服务器 "), n, ""
 		}
 		return tr("Added", "添加"), tr(" an MCP server", "MCP 服务器"), ""
+	case "research":
+		if q := oneLineText(in.Question, 70); q != "" {
+			return tr("Researched ", "研究 "), q, ""
+		}
+		return tr("Researched", "研究"), tr(" a question", "问题"), ""
 	case "load_skill":
 		if in.SkillName == "" {
 			return tr("Loaded", "加载"), tr(" a skill", "技能"), ""

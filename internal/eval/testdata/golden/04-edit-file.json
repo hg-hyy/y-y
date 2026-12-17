@@ -1,0 +1,29 @@
+{
+  "id": "edit-file",
+  "prompt": "Change world to there in greet.txt.",
+  "files": {
+    "greet.txt": "hello world\n"
+  },
+  "script": [
+    {
+      "tool": "edit_file",
+      "args": "{\"path\": \"greet.txt\", \"old_text\": \"world\", \"new_text\": \"there\"}"
+    },
+    {
+      "text": "Changed world to there."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "edit_file"
+    ],
+    "final_contains": [
+      "Changed"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1,
+    "files": {
+      "greet.txt": "hello there\n"
+    }
+  }
+}
