@@ -27,7 +27,9 @@ internal/dpapi 67 43
 internal/filelock 132 74
 # internal/hooks prod 227 -> 242, test 152 -> 174: N2 Runner.OnRun callback and test.
 internal/hooks 242 174
-internal/mcp 1398 902
+# internal/mcp prod 1398 -> 1565, test 902 -> 1076: N5 serve hardening (workspace
+# check, --allow-bash switch, workspace-only chats, call audit in safety.go) and tests.
+internal/mcp 1565 1076
 internal/models 184 157
 # internal/policy prod 791 -> 835, test 472 -> 495: N2 configwrite.go split from
 # policy.go and bypass-spelling tests.

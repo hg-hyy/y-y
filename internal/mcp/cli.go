@@ -22,10 +22,15 @@ const usageText = `Usage:
   yy mcp remove <name>                             remove a server
   yy mcp tools <server> [tool]                     list a server's tools, or one tool's schema
   yy mcp call <server> <tool> ['<json>']           call a tool (arguments default to {})
-  yy mcp serve [--workspace <dir>]                 serve yy's tools and chats to MCP clients (stdio)
+  yy mcp serve [--workspace <dir>] [--allow-bash]  serve yy's tools and chats to MCP clients (stdio)
 
 Servers are stored under mcp_servers in the user's config.json; a folder's own
 files can never add one.
+
+yy mcp serve exposes one project folder over stdio: the workspace may not be
+your home folder or a drive root, chats are limited to that workspace, and
+yy_bash is only offered with --allow-bash. Every call is written to the audit
+trail.
 `
 
 // RunCLI runs the `yy mcp` subcommands and returns the process exit code.
@@ -344,6 +349,7 @@ func takeValue(rest []string, i int, a, flag string) (string, int, bool) {
 // written to stdout, so messages go to stderr.
 func cmdServe(args []string, stdout, stderr io.Writer) int {
 	root := ""
+	allowBash := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -354,6 +360,8 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 			}
 			i = ni
 			root = v
+		case a == "--allow-bash":
+			allowBash = true
 		case a == "-h" || a == "--help":
 			fmt.Fprint(stderr, usageText)
 			return 0
@@ -366,11 +374,12 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 			root = wd
 		}
 	}
-	if info, err := os.Stat(root); err != nil || !info.IsDir() {
-		fmt.Fprintf(stderr, "yy mcp serve: %s is not a folder\n", root)
+	root, err := workspaceRoot(root)
+	if err != nil {
+		fmt.Fprintf(stderr, "yy mcp serve: %v\n", err)
 		return 2
 	}
-	srv := NewToolServer(root)
+	srv := NewToolServer(root, allowBash)
 	if err := srv.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		fmt.Fprintf(stderr, "yy mcp serve: %v\n", err)
 		return 1

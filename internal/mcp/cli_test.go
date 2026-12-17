@@ -17,6 +17,8 @@ func isolateConfig(t *testing.T) string {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("USERPROFILE", dir)
 	t.Setenv("HOME", dir)
+	t.Setenv("LOCALAPPDATA", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
 	return dir
 }
 

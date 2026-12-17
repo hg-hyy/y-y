@@ -2,12 +2,16 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"yy/internal/audit"
+	"yy/internal/transcript"
 )
 
 func callResultText(res *mcp.CallToolResult) string {
@@ -23,31 +27,40 @@ func callResultText(res *mcp.CallToolResult) string {
 	return b.String()
 }
 
-// TestToolServerExposesToolsAndSessions checks `yy mcp serve`'s server: an
-// external MCP client can list and call yy's workspace tools (sandbox bounded,
-// red lines refused) and list chats.
-func TestToolServerExposesToolsAndSessions(t *testing.T) {
+// isolateMCP points the profile, config and cache folders at a fresh temp dir.
+func isolateMCP(t *testing.T) string {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("HOME", home)
 	t.Setenv("APPDATA", home)
 	t.Setenv("XDG_CONFIG_HOME", home)
-	root := t.TempDir()
-	srv := NewToolServer(root)
+	t.Setenv("LOCALAPPDATA", home)
+	t.Setenv("XDG_CACHE_HOME", home)
+	return home
+}
+
+// connectServer starts an in-memory client for srv.
+func connectServer(t *testing.T, srv *mcp.Server) (*mcp.ClientSession, context.Context) {
+	t.Helper()
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
 	ss, err := srv.Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatalf("server connect: %v", err)
 	}
-	defer ss.Close()
+	t.Cleanup(func() { _ = ss.Close() })
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	cs, err := client.Connect(ctx, ct, nil)
 	if err != nil {
 		t.Fatalf("client connect: %v", err)
 	}
-	defer cs.Close()
+	t.Cleanup(func() { _ = cs.Close() })
+	return cs, ctx
+}
 
+func offeredTools(t *testing.T, cs *mcp.ClientSession, ctx context.Context) map[string]bool {
+	t.Helper()
 	list, err := cs.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
@@ -56,10 +69,27 @@ func TestToolServerExposesToolsAndSessions(t *testing.T) {
 	for _, tl := range list.Tools {
 		names[tl.Name] = true
 	}
-	for _, want := range []string{"yy_read_file", "yy_write_file", "yy_edit_file", "yy_search", "yy_bash", "yy_now", "yy_list_sessions", "yy_read_session"} {
+	return names
+}
+
+// TestToolServerExposesToolsAndSessions checks `yy mcp serve`'s server: an
+// external MCP client can list and call yy's workspace tools (sandbox bounded)
+// and list chats, while yy_bash is withheld unless explicitly enabled. Every
+// call is audited.
+func TestToolServerExposesToolsAndSessions(t *testing.T) {
+	isolateMCP(t)
+	root := t.TempDir()
+	srv := NewToolServer(root, false)
+	cs, ctx := connectServer(t, srv)
+
+	names := offeredTools(t, cs, ctx)
+	for _, want := range []string{"yy_read_file", "yy_write_file", "yy_edit_file", "yy_search", "yy_now", "yy_list_sessions", "yy_read_session"} {
 		if !names[want] {
 			t.Errorf("tool %s is not offered (have %v)", want, names)
 		}
+	}
+	if names["yy_bash"] {
+		t.Errorf("yy_bash is offered without --allow-bash")
 	}
 
 	// Write, read and edit through the workspace tools.
@@ -83,24 +113,16 @@ func TestToolServerExposesToolsAndSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("escape call: %v", err)
 	}
+	if !res.IsError {
+		t.Fatalf("a path outside the workspace was not refused")
+	}
 	if _, statErr := os.Stat(filepath.Join(filepath.Dir(root), "escape.txt")); statErr == nil {
 		t.Fatal("a path outside the workspace was written")
 	}
 
-	// bash runs in the workspace; a red-line command is refused.
-	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_bash", Arguments: map[string]any{"command": "echo mcp-hello"}})
-	if err != nil || res.IsError || !strings.Contains(callResultText(res), "mcp-hello") {
-		t.Fatalf("bash: %v %q", err, callResultText(res))
-	}
-	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_bash", Arguments: map[string]any{"command": "rm -rf /"}})
-	if err != nil {
-		t.Fatalf("redline call: %v", err)
-	}
-	if !res.IsError || !strings.Contains(callResultText(res), "替代方案") {
-		t.Fatalf("red line was not refused: isError=%v %q", res.IsError, callResultText(res))
-	}
-	if _, err := os.Stat(filepath.Join(root, "a.txt")); err != nil {
-		t.Fatalf("the refused command touched the workspace: %v", err)
+	// yy_bash cannot be called when it is not offered.
+	if res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_bash", Arguments: map[string]any{"command": "echo nope"}}); err == nil && !res.IsError {
+		t.Fatalf("yy_bash ran without --allow-bash: %q", callResultText(res))
 	}
 
 	// Sessions: an empty list is fine and a bad id is refused.
@@ -111,5 +133,155 @@ func TestToolServerExposesToolsAndSessions(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_read_session", Arguments: map[string]any{"id": "../x"}})
 	if err != nil || !res.IsError {
 		t.Fatalf("bad session id was not refused: %v %+v", err, res)
+	}
+
+	// Calls and the server start are in the audit trail, which verifies.
+	path, _ := audit.Path()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("MCP calls were not audited: %v", err)
+	}
+	var sawStart, sawWrite, sawEscape bool
+	for _, e := range audit.Recent(200) {
+		if e.Type != audit.TypeTool {
+			continue
+		}
+		switch {
+		case e.Tool == "mcp_serve" && e.Action == "start":
+			sawStart = true
+		case e.Tool == "yy_write_file" && e.Action == "invoked" && strings.Contains(e.Detail, "a.txt"):
+			sawWrite = true
+		case e.Tool == "yy_write_file" && e.Action == "failed" && strings.Contains(e.Detail, "escape.txt"):
+			sawEscape = true
+		}
+	}
+	if !sawStart || !sawWrite || !sawEscape {
+		t.Errorf("audit missing entries: start=%v write=%v refused=%v", sawStart, sawWrite, sawEscape)
+	}
+	if n, err := audit.Verify(); err != nil || n == 0 {
+		t.Errorf("audit trail does not verify: %d, %v", n, err)
+	}
+}
+
+// TestToolServerBashNeedsExplicitSwitch checks yy_bash is offered only with
+// the switch, runs in the workspace and still refuses red lines (audited).
+func TestToolServerBashNeedsExplicitSwitch(t *testing.T) {
+	isolateMCP(t)
+	root := t.TempDir()
+	srv := NewToolServer(root, true)
+	cs, ctx := connectServer(t, srv)
+	names := offeredTools(t, cs, ctx)
+	if !names["yy_bash"] {
+		t.Fatalf("yy_bash is not offered with allowBash (have %v)", names)
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_bash", Arguments: map[string]any{"command": "echo mcp-hello"}})
+	if err != nil || res.IsError || !strings.Contains(callResultText(res), "mcp-hello") {
+		t.Fatalf("bash: %v %q", err, callResultText(res))
+	}
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_bash", Arguments: map[string]any{"command": "rm -rf /"}})
+	if err != nil {
+		t.Fatalf("redline call: %v", err)
+	}
+	if !res.IsError || !strings.Contains(callResultText(res), "替代方案") {
+		t.Fatalf("red line was not refused: isError=%v %q", res.IsError, callResultText(res))
+	}
+	if _, err := os.Stat(filepath.Join(root, "a.txt")); err == nil {
+		t.Fatalf("the refused command touched the workspace")
+	}
+	sawRedline := false
+	for _, e := range audit.Recent(100) {
+		if e.Type == audit.TypeRedline && e.Tool == "yy_bash" && e.Action == "refused" && e.Detail == "IRREVERSIBLE_SYSTEM" {
+			sawRedline = true
+		}
+	}
+	if !sawRedline {
+		t.Errorf("red-line refusal was not audited")
+	}
+}
+
+// TestToolServerSessionsStayInWorkspace checks a server only lists and reads
+// chats recorded in its own workspace.
+func TestToolServerSessionsStayInWorkspace(t *testing.T) {
+	isolateMCP(t)
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+	writeChat := func(id, cwd string) {
+		dir, err := transcript.SessionDir(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		meta, _ := json.Marshal(map[string]any{"title": "chat " + id, "cwd": cwd, "turn": 1})
+		if err := os.WriteFile(filepath.Join(dir, "meta.json"), meta, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeChat("chat-a", rootA)
+	writeChat("chat-b", rootB)
+	writeChat("chat-plain", "")
+
+	srv := NewToolServer(rootA, false)
+	cs, ctx := connectServer(t, srv)
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_list_sessions"})
+	if err != nil || res.IsError {
+		t.Fatalf("list sessions: %v %+v", err, res)
+	}
+	text := callResultText(res)
+	if !strings.Contains(text, "chat-a") {
+		t.Errorf("workspace chat missing from list: %q", text)
+	}
+	if strings.Contains(text, "chat-b") || strings.Contains(text, "chat-plain") {
+		t.Errorf("a chat outside the workspace was listed: %q", text)
+	}
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_read_session", Arguments: map[string]any{"id": "chat-a"}})
+	if err != nil || res.IsError {
+		t.Fatalf("read workspace chat: %v %+v", err, res)
+	}
+	for _, id := range []string{"chat-b", "chat-plain"} {
+		res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_read_session", Arguments: map[string]any{"id": id}})
+		if err != nil || !res.IsError {
+			t.Errorf("read %s = %v %+v; want refused", id, err, res)
+		}
+		if strings.Contains(callResultText(res), "chat") && !strings.Contains(callResultText(res), "not found") {
+			t.Errorf("read %s leaked content: %q", id, callResultText(res))
+		}
+	}
+}
+
+// TestWorkspaceRootRejectsHomeAndDriveRoot checks the folder check used by
+// `yy mcp serve`: home, a parent of home and a drive root are refused.
+func TestWorkspaceRootRejectsHomeAndDriveRoot(t *testing.T) {
+	home := isolateMCP(t)
+	if _, err := workspaceRoot(home); err == nil || !strings.Contains(err.Error(), "home folder") {
+		t.Errorf("workspaceRoot(home) = %v; want a home-folder refusal", err)
+	}
+	parent := filepath.Dir(home)
+	if _, err := workspaceRoot(parent); err == nil || !strings.Contains(err.Error(), "home folder") {
+		t.Errorf("workspaceRoot(parent of home) = %v; want a refusal", err)
+	}
+	root := filepath.VolumeName(home) + string(filepath.Separator)
+	if _, err := workspaceRoot(root); err == nil || !strings.Contains(err.Error(), "drive root") {
+		t.Errorf("workspaceRoot(%q) = %v; want a drive-root refusal", root, err)
+	}
+	proj := filepath.Join(home, "proj")
+	if err := os.MkdirAll(proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := workspaceRoot(proj); err != nil || got != resolvePath(proj) {
+		t.Errorf("workspaceRoot(project) = %q, %v; want %q", got, err, resolvePath(proj))
+	}
+	// The CLI refuses the same folders before starting the server.
+	code, _, errOut := runCLI(t, "serve", "--workspace", home)
+	if code != 2 || !strings.Contains(errOut, "home folder") {
+		t.Errorf("serve --workspace home = %d, %q; want 2 with home refusal", code, errOut)
+	}
+	code, _, errOut = runCLI(t, "serve", "--workspace", root)
+	if code != 2 || !strings.Contains(errOut, "drive root") {
+		t.Errorf("serve --workspace root = %d, %q; want 2 with drive refusal", code, errOut)
+	}
+	code, out, errOut := runCLI(t, "help")
+	if code != 0 || !strings.Contains(out, "--allow-bash") {
+		t.Errorf("help does not mention --allow-bash: %q %q", out, errOut)
 	}
 }

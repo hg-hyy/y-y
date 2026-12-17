@@ -1,9 +1,12 @@
 // The MCP server side: `yy mcp serve` exposes yy's workspace tools and its
 // chats to another MCP client over stdio. It is the reverse of the client in
-// this package: the person who starts it is intentionally sharing the
-// workspace with that client, so the tools run in the workspace folder (the
-// file sandbox still keeps them inside it) and bash commands still refuse red
-// lines. No approval dialog runs: the client is the person's own program.
+// this package: the person who starts it is intentionally sharing one project
+// folder with that client, so file tools stay inside it (sandbox
+// workspace_write) and shell commands are only offered with --allow-bash and
+// still refuse red lines. Chats are limited to those recorded in the
+// workspace, and every call is written to the audit trail. No approval dialog
+// runs: the client is the person's own program. Only stdio is served; adding
+// an HTTP listener later must bring authentication with it.
 package mcp
 
 import (
@@ -18,6 +21,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"yy/internal/audit"
 	"yy/internal/policy"
 	"yy/internal/sandbox"
 	"yy/internal/session"
@@ -26,8 +30,9 @@ import (
 )
 
 // NewToolServer builds the MCP server for one workspace folder and the
-// person's chats. root defaults to the current folder when empty.
-func NewToolServer(root string) *mcp.Server {
+// person's chats. root defaults to the current folder when empty. yy_bash is
+// only offered when allowBash is set.
+func NewToolServer(root string, allowBash bool) *mcp.Server {
 	if strings.TrimSpace(root) == "" {
 		if wd, err := os.Getwd(); err == nil {
 			root = wd
@@ -42,6 +47,7 @@ func NewToolServer(root string) *mcp.Server {
 		History: tools.NewHistory(tools.DefaultHistoryDir()),
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "yy", Version: "0.1.0"}, nil)
+	auditMCP(audit.TypeTool, "mcp_serve", "start", fmt.Sprintf("workspace %s, bash %v", root, allowBash))
 
 	text := func(s string) *mcp.CallToolResult {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: s}}}
@@ -58,10 +64,13 @@ func NewToolServer(root string) *mcp.Server {
 			Description: desc,
 			InputSchema: map[string]any{"type": "object", "properties": props},
 		}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			detail := mcpCallDetail(name, req.Params.Arguments)
 			out, err := fn(ctx, req.Params.Arguments)
 			if err != nil {
+				auditMCP(audit.TypeTool, name, "failed", detail+" · "+err.Error())
 				return fail(err), nil
 			}
+			auditMCP(audit.TypeTool, name, "invoked", detail)
 			return text(out), nil
 		})
 	}
@@ -132,36 +141,39 @@ func NewToolServer(root string) *mcp.Server {
 			return ws.Search(ctx, in)
 		})
 
-	add("yy_bash", "Run a shell command in the workspace folder and return its output and exit code. Red-line commands are refused.",
-		map[string]any{
-			"command":   map[string]any{"type": "string"},
-			"timeout_s": map[string]any{"type": "integer"},
-		}, func(ctx context.Context, raw json.RawMessage) (string, error) {
-			var in struct {
-				Command  string `json:"command"`
-				TimeoutS int    `json:"timeout_s"`
-			}
-			if err := unmarshalArgs(raw, &in); err != nil {
-				return "", err
-			}
-			args, _ := json.Marshal(map[string]string{"command": in.Command})
-			if p := policy.Explain("bash", string(args)); p != nil {
-				return "", errors.New(p.Refusal())
-			}
-			sh, err := tools.FindShell("")
-			if err != nil {
-				return "", err
-			}
-			timeout := tools.DefaultTimeout
-			if in.TimeoutS > 0 {
-				timeout = time.Duration(in.TimeoutS) * time.Second
-			}
-			res, err := sh.Exec(ctx, tools.ShellRun{Command: in.Command, Dir: root, Timeout: timeout, MaxChars: tools.DefaultOutputMaxChars})
-			if err != nil {
-				return "", err
-			}
-			return tools.FormatShellResult(res, timeout, tools.DefaultOutputMaxChars), nil
-		})
+	if allowBash {
+		add("yy_bash", "Run a shell command in the workspace folder and return its output and exit code. Red-line commands are refused.",
+			map[string]any{
+				"command":   map[string]any{"type": "string"},
+				"timeout_s": map[string]any{"type": "integer"},
+			}, func(ctx context.Context, raw json.RawMessage) (string, error) {
+				var in struct {
+					Command  string `json:"command"`
+					TimeoutS int    `json:"timeout_s"`
+				}
+				if err := unmarshalArgs(raw, &in); err != nil {
+					return "", err
+				}
+				args, _ := json.Marshal(map[string]string{"command": in.Command})
+				if p := policy.Explain("bash", string(args)); p != nil {
+					auditMCP(audit.TypeRedline, "yy_bash", "refused", p.Code)
+					return "", errors.New(p.Refusal())
+				}
+				sh, err := tools.FindShell("")
+				if err != nil {
+					return "", err
+				}
+				timeout := tools.DefaultTimeout
+				if in.TimeoutS > 0 {
+					timeout = time.Duration(in.TimeoutS) * time.Second
+				}
+				res, err := sh.Exec(ctx, tools.ShellRun{Command: in.Command, Dir: root, Timeout: timeout, MaxChars: tools.DefaultOutputMaxChars})
+				if err != nil {
+					return "", err
+				}
+				return tools.FormatShellResult(res, timeout, tools.DefaultOutputMaxChars), nil
+			})
+	}
 
 	add("yy_now", "Return the current local date, time, weekday and UTC offset.", nil,
 		func(_ context.Context, _ json.RawMessage) (string, error) {
@@ -175,34 +187,39 @@ func NewToolServer(root string) *mcp.Server {
 			return fmt.Sprintf("%s (%s, UTC%s%02d:%02d)", now.Format("2006-01-02 15:04:05"), now.Weekday(), sign, off/3600, (off%3600)/60), nil
 		})
 
-	add("yy_list_sessions", "List yy chats: id, title, updated time and turn count.", nil,
+	add("yy_list_sessions", "List yy chats recorded in this workspace: id, title, updated time and turn count.", nil,
 		func(_ context.Context, _ json.RawMessage) (string, error) {
-			root, err := transcript.RootDir()
+			rootDir, err := transcript.RootDir()
 			if err != nil {
 				return "", err
 			}
-			infos, err := session.List(root)
+			infos, err := session.List(rootDir)
 			if err != nil {
 				return "", err
-			}
-			if len(infos) == 0 {
-				return "No chats yet.", nil
 			}
 			var b strings.Builder
-			for i, info := range infos {
-				if i >= 100 {
+			shown := 0
+			for _, info := range infos {
+				if !sessionInWorkspace(info.Meta, root) {
+					continue
+				}
+				if shown >= 100 {
 					break
 				}
+				shown++
 				updated := info.Meta.UpdatedAt
 				if updated.IsZero() {
 					updated = info.Meta.CreatedAt
 				}
 				fmt.Fprintf(&b, "%s\t%s\t%s\t%d turns\n", info.ID, sessionTitleLine(info.Meta.Title), updated.Format("2006-01-02 15:04"), info.Meta.Turn)
 			}
+			if shown == 0 {
+				return "No chats in this workspace yet.", nil
+			}
 			return strings.TrimRight(b.String(), "\n"), nil
 		})
 
-	add("yy_read_session", "Read the newest messages of one yy chat by id (text of each message, capped).",
+	add("yy_read_session", "Read the newest messages of one yy chat by id (only chats in this workspace; text of each message, capped).",
 		map[string]any{
 			"id":    map[string]any{"type": "string"},
 			"limit": map[string]any{"type": "integer"},
@@ -220,6 +237,13 @@ func NewToolServer(root string) *mcp.Server {
 			dir, err := transcript.SessionDir(in.ID)
 			if err != nil {
 				return "", err
+			}
+			meta, err := session.Read(dir)
+			if err != nil {
+				return "", errors.New("chat not found in this workspace")
+			}
+			if !sessionInWorkspace(meta, root) {
+				return "", errors.New("chat not found in this workspace")
 			}
 			st, err := transcript.Open(dir)
 			if err != nil {
