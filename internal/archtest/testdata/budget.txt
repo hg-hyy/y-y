@@ -25,7 +25,12 @@ cmd/yy 12 0
 # auth.json, https check, endpoint confirmation dialog (voice.go, voice_endpoint_test.go).
 # internal/app prod 15171 -> 15180, test 14150 -> 14257: N11 plan mode filters
 # MCP and skill tools, /plan busy gate, plan filter tests.
-internal/app 15180 14257
+# internal/app prod 15180 -> 15552, test 14257 -> 14818: N12 unsaved-edit guards
+# before closing the window, quitting or switching chats (docguard.go, tray.go,
+# entry.go, conversations.go), long ssh/MCP output saved under outputs/ with a
+# folder quota (tooloutput.go, outputs.go, mcptools.go), snapshot-backed /diff
+# entries and binary detection (diffview.go), plus tests.
+internal/app 15552 14818
 internal/applog 105 95
 internal/approval 729 1053
 internal/archtest 4 356
@@ -77,7 +82,9 @@ internal/skills 722 488
 # internal/snapshot prod 486 -> 604, test 232 -> 333: N1 safety.go path validation and tests.
 # internal/snapshot prod 604 -> 650, test 333 -> 346: N1 signed snapshot meta (meta.go)
 # and tampered-meta tests.
-internal/snapshot 650 346
+# internal/snapshot prod 650 -> 876, test 346 -> 477: N12 per-turn changes read
+# from snapshots for /diff (changes.go, file hashes in snapshot.go) and tests.
+internal/snapshot 876 477
 # internal/tools prod 2539 -> 2592, test 1864 -> 1980: N1 file-history workspace path checks and tests.
 # internal/tools prod 2592 -> 2656, test 1980 -> 2042: N1 signed file-history meta
 # (writeEntryMeta/listAll) and unsigned-meta refusal tests.
@@ -85,7 +92,9 @@ internal/snapshot 650 346
 # internal/tools prod 2562 -> 2665, test 2042 -> 2180: N9 identity_file limited to
 # ~/.ssh, handshake deadline, SFTP atomic write refusing symlinks (sshconfig.go split)
 # and tests.
-internal/tools 2665 2180
+# internal/tools prod 2665 -> 2685, test 2180 -> 2209: N12 RunSSHOutput keeps the
+# full remote output for saving while RunSSH stays capped, and its test.
+internal/tools 2685 2209
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

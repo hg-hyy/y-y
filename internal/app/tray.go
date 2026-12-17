@@ -81,8 +81,9 @@ func (a *app) setUpQuit() {
 	// mygo asks windows to close before it fires OnWillQuit. Our OnClose
 	// hides the window unless the quit is marked, so mark it here, before any
 	// window is asked: a quit the system started (a signal, End task, logoff)
-	// would otherwise be cancelled and the icon would outlive it.
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
+	// would otherwise be cancelled and the icon would outlive it. With
+	// unsaved edits in the editor the quit waits for the person to agree.
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { a.beforeQuit(e) })
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		a.flushLayout()
 		a.releaseGlobalShortcuts()
@@ -93,6 +94,28 @@ func (a *app) setUpQuit() {
 	// The window refused to close, or something else stopped the quit: yy is
 	// still running, and its window closes to the tray as before.
 	mygo.App.OnQuitCanceled(func() { a.quitting = false })
+}
+
+// beforeQuit runs as yy is asked to quit, before its windows close. A quit
+// the system started cannot be canceled and goes ahead at once; one the
+// person started asks first when the editor has unsaved edits, and runs
+// again once they agree to discard them.
+func (a *app) beforeQuit(e *mygo.QuitEvent) {
+	if e.SessionEnding {
+		a.quitting = true
+		return
+	}
+	if dirty := a.dirtyDocs(); len(dirty) > 0 {
+		e.PreventDefault()
+		a.askDiscardDocs(dirty, func() {
+			a.quitting = true
+			if a.quitter != nil {
+				a.quitter()
+			}
+		})
+		return
+	}
+	a.quitting = true
 }
 
 // dropTray removes the icon, once.

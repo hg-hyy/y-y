@@ -123,12 +123,22 @@ func Main(args []string) int {
 		a.reportAuditBreak()
 		a.autoCheckUpdates()
 		a.win.OnClose(func(e *mygo.CloseEvent) {
-			if !staysInTray(a.tray != nil, a.quitting) {
-				a.closeTerminalsOnly()
+			if staysInTray(a.tray != nil, a.quitting) {
+				e.PreventDefault()
+				a.win.Hide()
 				return
 			}
-			e.PreventDefault()
-			a.win.Hide()
+			if dirty := a.dirtyDocs(); len(dirty) > 0 {
+				e.PreventDefault()
+				a.askDiscardDocs(dirty, func() {
+					a.quitting = true
+					if a.quitter != nil {
+						a.quitter()
+					}
+				})
+				return
+			}
+			a.closeTerminalsOnly()
 		})
 		// Whatever asked yy to quit, its icon goes with it: a tray icon left
 		// behind stays as a ghost in the notification area until the shell

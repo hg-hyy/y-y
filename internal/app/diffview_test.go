@@ -337,3 +337,105 @@ func TestDiffTabConfigName(t *testing.T) {
 		t.Fatalf("the layout names tab %q, want diff", w.PanelTab)
 	}
 }
+
+// TestDiffPanelShowsShellChanges runs a turn whose shell command changes a
+// file the file tools never saved: /diff still lists it and compares the
+// file before the turn with the file after it.
+func TestDiffPanelShowsShellChanges(t *testing.T) {
+	dir := t.TempDir()
+	note := filepath.Join(dir, "note.txt")
+	if err := os.WriteFile(note, []byte("before\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := json.Marshal(map[string]string{"command": "printf 'after\\n' > note.txt"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: string(args)}},
+		modelTurn{text: "changed it"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendPrompt(t, tt, "change note from the shell")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+
+	sendPrompt(t, tt, "/diff")
+	tt.Frame()
+	changes := a.diffChanges.Peek()
+	if len(changes) != 1 {
+		t.Fatalf("changes = %+v, want the one shell change", changes)
+	}
+	c := changes[0]
+	if c.Path != note || c.Name != "note.txt" || c.Action != "Updated" || c.Created || c.Undone {
+		t.Fatalf("change = %+v, want note.txt updated", c)
+	}
+	if c.Old != "before\n" || c.New != "after\n" {
+		t.Fatalf("change compares %q with %q, want before with after", c.Old, c.New)
+	}
+	if !strings.HasPrefix(c.ID, "snapshot:") {
+		t.Fatalf("change id = %q, want a snapshot change", c.ID)
+	}
+	if !a.panel.Get() || a.panelTab.Peek() != tabDiff {
+		t.Fatalf("panel open=%v tab=%d, want the changes tab", a.panel.Get(), a.panelTab.Peek())
+	}
+	d := a.diffState
+	if d == nil {
+		t.Fatal("no diff viewer was made for the shell change")
+	}
+	if d.Old.String() != "before\n" || d.New.String() != "after\n" {
+		t.Fatalf("the viewer compares %q to %q", d.Old.String(), d.New.String())
+	}
+}
+
+// TestDiffPanelShowsBinaryFile writes a file with a NUL byte: the diff panel
+// lists it but says it is binary instead of comparing raw bytes as text.
+func TestDiffPanelShowsBinaryFile(t *testing.T) {
+	dir := t.TempDir()
+	writeArgs, _ := json.Marshal(map[string]string{"path": "bin.dat", "content": "a\x00b"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(writeArgs)}},
+		modelTurn{text: "wrote it"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendPrompt(t, tt, "write a binary file")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+
+	sendPrompt(t, tt, "/diff")
+	tt.Frame()
+	changes := a.diffChanges.Peek()
+	if len(changes) != 1 {
+		t.Fatalf("changes = %+v, want one", changes)
+	}
+	if c := changes[0]; !strings.Contains(c.Err, "binary") {
+		t.Fatalf("change error = %q, want a binary file notice", c.Err)
+	}
+	if a.diffState != nil {
+		t.Fatalf("a binary file was compared as text: %+v", a.diffState)
+	}
+	if !tt.HasText("This is a binary file and cannot be compared here.") {
+		t.Fatalf("the diff panel shows %q, want the binary notice", tt.Texts())
+	}
+}
+
+// TestDiffPanelNoChangesForNoopTurn runs a turn that changes no file: /diff
+// lists no change and leaves the panel closed even though a snapshot exists.
+func TestDiffPanelNoChangesForNoopTurn(t *testing.T) {
+	dir := t.TempDir()
+	args, _ := json.Marshal(map[string]string{"command": "true"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: string(args)}},
+		modelTurn{text: "did nothing"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendPrompt(t, tt, "do nothing")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+
+	sendPrompt(t, tt, "/diff")
+	tt.Frame()
+	if changes := a.diffChanges.Peek(); len(changes) != 0 {
+		t.Fatalf("changes = %+v, want none for a turn that changed nothing", changes)
+	}
+	if a.panel.Get() {
+		t.Fatal("/diff opened the panel for a turn that changed nothing")
+	}
+}

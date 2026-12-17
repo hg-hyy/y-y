@@ -39,13 +39,33 @@ type sshTarget struct {
 // RunSSH runs one command on a remote host and returns its combined output
 // with the exit code, in the same shape as bash's result.
 func RunSSH(ctx context.Context, in SSHInput) (string, error) {
+	res, timeout, err := runSSH(ctx, in)
+	if err != nil {
+		return "", err
+	}
+	return FormatShellResult(res, timeout, DefaultOutputMaxChars), nil
+}
+
+// RunSSHOutput is RunSSH without the middle cut: the whole output, so the
+// part the model does not see can be saved for the person.
+func RunSSHOutput(ctx context.Context, in SSHInput) (string, error) {
+	res, timeout, err := runSSH(ctx, in)
+	if err != nil {
+		return "", err
+	}
+	return ShellOutput(res, timeout), nil
+}
+
+// runSSH runs one command on a remote host and returns its streams, status
+// and the timeout it ran under.
+func runSSH(ctx context.Context, in SSHInput) (ShellResult, time.Duration, error) {
 	command := strings.TrimSpace(in.Command)
 	if command == "" {
-		return "", errors.New("the command is empty")
+		return ShellResult{}, 0, errors.New("the command is empty")
 	}
 	target, err := resolveSSH(in.Host, in.Port, in.IdentityFile)
 	if err != nil {
-		return "", err
+		return ShellResult{}, 0, err
 	}
 	timeout := DefaultTimeout
 	if in.TimeoutS > 0 {
@@ -56,13 +76,13 @@ func RunSSH(ctx context.Context, in SSHInput) (string, error) {
 	}
 	client, err := dialSSH(ctx, target)
 	if err != nil {
-		return "", err
+		return ShellResult{}, 0, err
 	}
 	defer client.Close()
 	addr := sshAddr(target)
 	session, err := client.NewSession()
 	if err != nil {
-		return "", fmt.Errorf("ssh %s@%s: %v", target.user, addr, err)
+		return ShellResult{}, 0, fmt.Errorf("ssh %s@%s: %v", target.user, addr, err)
 	}
 	defer session.Close()
 
@@ -84,9 +104,9 @@ func RunSSH(ctx context.Context, in SSHInput) (string, error) {
 			case errors.As(err, &exitErr):
 				res.Code = exitErr.ExitStatus()
 			case errors.As(err, &missing):
-				return "", fmt.Errorf("ssh %s@%s: the command ended without an exit status (connection lost)", target.user, addr)
+				return ShellResult{}, 0, fmt.Errorf("ssh %s@%s: the command ended without an exit status (connection lost)", target.user, addr)
 			default:
-				return "", fmt.Errorf("ssh %s@%s: %v", target.user, addr, err)
+				return ShellResult{}, 0, fmt.Errorf("ssh %s@%s: %v", target.user, addr, err)
 			}
 		}
 	case <-runCtx.Done():
@@ -99,13 +119,13 @@ func RunSSH(ctx context.Context, in SSHInput) (string, error) {
 		case <-time.After(time.Second):
 		}
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return ShellResult{}, 0, ctx.Err()
 		}
 		res.TimedOut = true
 	}
 	res.Stdout = decodeOutput(stdout.Bytes())
 	res.Stderr = decodeOutput(stderr.Bytes())
-	return FormatShellResult(res, timeout, DefaultOutputMaxChars), nil
+	return res, timeout, nil
 }
 
 // sshAddr is the host:port a target connects to.

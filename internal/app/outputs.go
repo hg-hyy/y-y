@@ -6,9 +6,12 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -22,6 +25,12 @@ const (
 	outputFileMaxBytes  = 4 << 20
 	outputFileKeepBytes = 2 << 20
 )
+
+// outputDirMaxBytes bounds what one chat's outputs folder holds. When a new
+// output would go over it, the oldest saved outputs are removed first; an
+// output that cannot fit even in an empty folder is not written. A variable
+// so tests can lower it.
+var outputDirMaxBytes = int64(32 << 20)
 
 // saveOutputFile writes content under the chat's outputs folder and returns
 // its path and a note for the tool result. It returns "" when there is no
@@ -63,11 +72,86 @@ func (a *app) saveOutputFile(ctx context.Context, kind, content string) (string,
 		data = joined
 		note = " (the file keeps only the first and last 2 MB of a larger output)"
 	}
+	if err := makeOutputRoom(outDir, int64(len(data))); err != nil {
+		applog.Printf("could not make room for the full output: %v", err)
+		return "", ""
+	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		applog.Printf("could not save the full output: %v", err)
 		return "", ""
 	}
 	return path, note
+}
+
+// makeOutputRoom keeps a chat's outputs folder under outputDirMaxBytes by
+// removing the oldest saved outputs until need more bytes fit. A new output
+// that cannot fit even in an empty folder is refused.
+func makeOutputRoom(dir string, need int64) error {
+	if need > outputDirMaxBytes {
+		return fmt.Errorf("the output is %d bytes, over the %d byte folder limit", need, outputDirMaxBytes)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	type saved struct {
+		name string
+		size int64
+		mod  time.Time
+	}
+	var files []saved
+	var total int64
+	for _, de := range entries {
+		if de.IsDir() {
+			continue
+		}
+		info, err := de.Info()
+		if err != nil {
+			continue
+		}
+		files = append(files, saved{name: de.Name(), size: info.Size(), mod: info.ModTime()})
+		total += info.Size()
+	}
+	sort.Slice(files, func(i, j int) bool {
+		if !files[i].mod.Equal(files[j].mod) {
+			return files[i].mod.Before(files[j].mod)
+		}
+		return files[i].name < files[j].name
+	})
+	for _, f := range files {
+		if total+need <= outputDirMaxBytes {
+			break
+		}
+		if err := os.Remove(filepath.Join(dir, f.name)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		total -= f.size
+	}
+	if total+need > outputDirMaxBytes {
+		return errors.New("no room left in the outputs folder")
+	}
+	return nil
+}
+
+// outputKind makes a tool or server name safe for an output file name.
+func outputKind(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+		if b.Len() >= 40 {
+			break
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return "mcp"
+	}
+	return out
 }
 
 // trimTailRune drops a partial trailing UTF-8 character (at most 3 bytes),

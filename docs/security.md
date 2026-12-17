@@ -109,7 +109,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 |---|---|---|
 | 用户配置（审批/沙箱、MCP servers、信任目录、模型名与端点，**不含 API key 与 hooks**） | `%USERPROFILE%\.yy\config.json` | 目录 0700，文件 0600 |
 | 生命周期钩子（`on_session_start`/`pre_bash`/`post_bash`/`post_turn` 的 shell 命令） | `%USERPROFILE%\.yy\hooks.json` | 目录 0700，文件 0600 |
-| shell 命令完整输出（超过模型上限时保存，>4 MB 保留头尾各 2 MB 并标注） | `%USERPROFILE%\.yy\sessions\<id>\outputs\` | 目录 0700，文件 0600 |
+| shell / `ssh` / MCP 工具完整输出（超过模型上限时保存，>4 MB 保留头尾各 2 MB 并标注；每个聊天的 `outputs` 目录总量上限 32 MB，超出时先删最旧的保存文件） | `%USERPROFILE%\.yy\sessions\<id>\outputs\` | 目录 0700，文件 0600 |
 | API key（模型端点密钥，`{"apiKey":"…"}`） | `%USERPROFILE%\.yy\auth.json` | 目录 0700，文件 0600 |
 | 会话 transcript / meta / journal | `%USERPROFILE%\.yy\sessions\<id>\` | 目录 0700，文件 0600 |
 | 文件工具修改前的留底 | `%USERPROFILE%\.yy\file-history\` | 目录 0700，备份 0600 |
@@ -136,8 +136,10 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
   以及模式自动放行的调用）：时间、工具名、摘要、决定、模式与 `auto`/`remembered` 标记，不保存完整参数与工具输出。
   在设置面板「安全」页可查看与清空（清空会重写为空数组）。它同样靠 0700/0600 权限保护。
 - **明文目录快照**：每轮开始前把工作区文件复制到 `snapshots/<id>/turn-NNNN/files/`（用于 `/undo` 覆盖
-  shell 改动），同样是明文，内容与工作区当时一致（忽略 `.git`、`.yy`、`node_modules` 等目录；单文件 >2 MB、
-  超过 2000 个文件或总量 >64 MB 时跳过该轮快照；只保留最近 20 轮）。这些副本不加密，靠 0700/0600 权限保护。
+  shell 改动，也用于 `/diff` 显示 `bash`/`ssh_file`/MCP 等不经过文件工具的工作区改动），同样是明文，内容与工作区当时一致
+  （忽略 `.git`、`.yy`、`node_modules` 等目录；单文件 >2 MB、超过 2000 个文件或总量 >64 MB 时跳过该轮快照；
+  只保留最近 20 轮）。`meta.json` 还记录每个文件的字节数与 sha256（用于快速比较轮次间改动）。
+  `/diff` 对二进制文件（含 NUL 字节）只提示无法对比，不按文本显示。这些副本不加密，靠 0700/0600 权限保护。
 - 权限位在 Windows 上依赖 ACL/继承，`0600` 在类 Unix 系统上由 `os.WriteFile`/临时文件创建模式生效。
   Windows 上请确认 `%USERPROFILE%\.yy` 只对你的账户可读。
 

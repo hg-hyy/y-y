@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/microsoft/agent-framework-go/tool"
@@ -18,6 +19,9 @@ type mcpTool struct {
 	client *mcp.Client
 	server string
 	tool   mcp.Tool
+	// saveOutput keeps an answer longer than the model's cap under the
+	// chat's outputs folder; nil in tests that build a tool on its own.
+	saveOutput func(ctx context.Context, kind, content string) (string, string)
 }
 
 // Name is the function name the model calls.
@@ -56,19 +60,29 @@ func (t *mcpTool) ReturnSchema() any { return nil }
 const mcpMaxResultChars = 20000
 
 // Call runs the tool on its server and returns what it answered as text. A
-// failure is text too, so the model sees why the call did not work.
+// failure is text too, so the model sees why the call did not work. An answer
+// longer than the model's cap is cut in the middle, and the whole answer is
+// saved under the chat's outputs folder with its path in the result.
 func (t *mcpTool) Call(ctx context.Context, args string) (any, error) {
 	res, err := t.client.Call(ctx, t.server, t.tool.Name, json.RawMessage(args))
 	if err != nil {
 		return "Error: " + err.Error(), nil
 	}
+	prefix := ""
 	if res.IsError {
 		if res.Text == "" {
 			return "Error: the MCP tool reported a failure", nil
 		}
-		return "Error: " + tools.TruncateMiddle(res.Text, mcpMaxResultChars), nil
+		prefix = "Error: "
 	}
-	return tools.TruncateMiddle(res.Text, mcpMaxResultChars), nil
+	out := tools.TruncateMiddle(res.Text, mcpMaxResultChars)
+	if len([]rune(res.Text)) > mcpMaxResultChars && t.saveOutput != nil {
+		kind := "mcp-" + outputKind(t.server+"-"+t.tool.Name)
+		if path, note := t.saveOutput(ctx, kind, res.Text); path != "" {
+			out += fmt.Sprintf("\n[full output saved to %s]%s", path, note)
+		}
+	}
+	return prefix + out, nil
 }
 
 // mcpTools lists every configured server's tools and mounts them as function
@@ -83,9 +97,10 @@ func (a *app) mcpTools(client *mcp.Client) []tool.Tool {
 		}
 		for _, t := range tools {
 			list = append(list, tool.ApprovalRequiredFunc(&mcpTool{
-				client: client,
-				server: name,
-				tool:   t,
+				client:     client,
+				server:     name,
+				tool:       t,
+				saveOutput: a.saveOutputFile,
 			}))
 		}
 	}

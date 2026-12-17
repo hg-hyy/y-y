@@ -246,6 +246,7 @@ func (a *app) requestCloseDoc(t *docTab) {
 	a.syncDocToActive()
 	if t.dirty() {
 		a.docCloseFor = t
+		a.docCloseThen = nil
 		a.docCloseName.Set(t.name())
 		a.docCloseOpen.Set(true)
 		return
@@ -288,29 +289,6 @@ func (a *app) closeDocTab(t *docTab) {
 	next := rest[idx]
 	a.docSel.Set(next.id)
 	a.applyDocTab(next)
-}
-
-// docCloseDialog confirms closing a tab with unsaved changes.
-func (a *app) docCloseDialog() {
-	ui.Dialog(a.docCloseOpen, func(panel ui.Element) {
-		panel.Style(s.Width(400), s.Padding(20), s.Gap(12), s.Background(bgCard), s.Radius(16),
-			s.BorderWidth(1), s.BorderColor(fgBorder))
-		ui.Text(tr("Close without saving?", "不保存就关闭？")).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
-		ui.Text(func() string {
-			return tr("Changes to ", "文件 ") + a.docCloseName.Get() + tr(" have not been saved. Closing the tab discards them.", " 的修改尚未保存，关闭标签会丢弃这些修改。")
-		}).Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(3))
-		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
-			ui.Button(tr("Cancel", "取消")).OnClick(func() { a.docCloseOpen.Set(false) })
-			ui.PrimaryButton(tr("Discard and close", "丢弃并关闭")).OnClick(func() {
-				t := a.docCloseFor
-				a.docCloseFor = nil
-				a.docCloseOpen.Set(false)
-				if t != nil {
-					a.closeDocTab(t)
-				}
-			})
-		})
-	})
 }
 
 // docPreview is the document as Markdown makes it.
@@ -374,6 +352,7 @@ func (a *app) openDoc() {
 // saveDoc writes the document where it came from, asking where when it is new.
 func (a *app) saveDoc() {
 	a.syncDocToActive()
+	t := a.activeDoc()
 	path, text := a.docPath.Peek(), a.docText.Peek()
 	win := a.win
 	go func() {
@@ -395,19 +374,40 @@ func (a *app) saveDoc() {
 			return
 		}
 		a.post(func() {
-			a.docPath.Set(path)
-			a.docEd.Buffer.MarkSaved()
-			a.docDirty.Set(false)
-			a.markDocSaved(path, text)
+			a.applyDocSave(t, path, text)
 			a.c.Toast(tr("Saved ", "已保存 ") + filepath.Base(path))
 		})
 	}()
 }
 
-// markDocSaved records a save in the active tab: the path (a Save As puts it
-// there) and the text that was just written become the tab's saved copy.
-func (a *app) markDocSaved(path, text string) {
-	t := a.activeDoc()
+// applyDocSave records a finished write of text to path for tab t. Edits
+// made while the write was in flight stay unsaved: the tab's saved copy is
+// what reached the disk, not what the editor holds now, and the buffer is
+// only marked saved when it still holds exactly that text.
+func (a *app) applyDocSave(t *docTab, path, text string) {
+	if t == nil {
+		a.docPath.Set(path)
+		a.docDirty.Set(false)
+		a.markDocSaved(nil, path, text)
+		return
+	}
+	if a.activeDoc() == t {
+		a.docPath.Set(path)
+		if a.docEd.Buffer.String() == text {
+			a.docEd.Buffer.MarkSaved()
+			a.docDirty.Set(false)
+		} else {
+			a.docDirty.Set(true)
+		}
+	}
+	a.markDocSaved(t, path, text)
+}
+
+// markDocSaved records a save in tab t: the path (a Save As puts it there)
+// and the text that was just written become the tab's saved copy. The tab's
+// current text is left as the editor holds it, so edits made during the
+// write stay dirty.
+func (a *app) markDocSaved(t *docTab, path, text string) {
 	if t == nil {
 		a.docSeq++
 		t = &docTab{id: a.docSeq, path: path, saved: text, text: text}
@@ -418,6 +418,10 @@ func (a *app) markDocSaved(path, text string) {
 	}
 	t.path = path
 	t.saved = text
-	t.text = text
+	if a.activeDoc() == t {
+		if cur := a.docEd.Buffer.String(); cur != t.text {
+			t.text = cur
+		}
+	}
 	a.refreshDocTabs()
 }

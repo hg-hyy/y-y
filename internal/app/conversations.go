@@ -72,7 +72,24 @@ func (a *app) newConversation() *conversation {
 }
 
 // openConversation shows c in the window, keeping what the one before it held.
+// Unsaved edits in the editor are confirmed first: switching chats leaves the
+// tabs open, and the person is asked before their unsaved text is dropped.
 func (a *app) openConversation(c *conversation) {
+	if c == nil || c == a.cur {
+		a.openConversationNow(c)
+		return
+	}
+	if dirty := a.dirtyDocs(); len(dirty) > 0 {
+		a.askDiscardDocs(dirty, func() { a.openConversationNow(c) })
+		return
+	}
+	a.openConversationNow(c)
+}
+
+// openConversationNow is openConversation without the unsaved-edit check:
+// the confirm's own callback and the internal switches (a deleted chat, the
+// first chat at startup) go straight through.
+func (a *app) openConversationNow(c *conversation) {
 	if c == nil {
 		return
 	}
@@ -146,8 +163,17 @@ func (a *app) newChat() {
 		a.draft.Set("")
 		return
 	}
+	if dirty := a.dirtyDocs(); len(dirty) > 0 {
+		a.askDiscardDocs(dirty, a.newChatNow)
+		return
+	}
+	a.newChatNow()
+}
+
+// newChatNow starts a new chat without asking about unsaved editor tabs.
+func (a *app) newChatNow() {
 	c := a.newConversation()
-	a.openConversation(c)
+	a.openConversationNow(c)
 	a.draft.Set("")
 }
 
@@ -318,11 +344,11 @@ func (a *app) leaveDeletedChat(c *conversation) {
 		}
 	}
 	if next != nil {
-		a.openConversation(next)
+		a.openConversationNow(next)
 		return
 	}
 	a.projID.Set(0)
-	a.newChat()
+	a.newChatNow()
 }
 
 // endTurnOf clears the running state of the chat a turn belongs to and
@@ -390,10 +416,10 @@ func (a *app) removeConversation(c *conversation) {
 			}
 		}
 		if next != nil {
-			a.openConversation(next)
+			a.openConversationNow(next)
 		} else {
 			a.projID.Set(0)
-			a.newChat()
+			a.newChatNow()
 		}
 	}
 	a.refreshChats()

@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -122,6 +123,17 @@ func (s *sftpTestServer) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 		go func() {
 			defer ch.Close()
 			for req := range requests {
+				if req.Type == "exec" {
+					var payload struct{ Command string }
+					if err := ssh.Unmarshal(req.Payload, &payload); err != nil {
+						_ = req.Reply(false, nil)
+						continue
+					}
+					_ = req.Reply(true, nil)
+					_, _ = io.WriteString(ch, "ran: "+payload.Command)
+					_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{}))
+					return
+				}
 				if req.Type != "subsystem" {
 					_ = req.Reply(false, nil)
 					continue

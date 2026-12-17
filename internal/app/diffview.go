@@ -4,6 +4,7 @@
 package app
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -11,12 +12,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"yy/internal/snapshot"
 	"yy/internal/tools"
 )
 
@@ -32,6 +35,9 @@ const diffMaxText = 1 << 20
 
 // errDiffTooBig says a file is too large to compare in the panel.
 var errDiffTooBig = errors.New("the file is too large to compare")
+
+// errDiffBinary says a file is binary and has no lines to compare.
+var errDiffBinary = errors.New("the file is binary")
 
 // diffChange is one change kept in the file history for the chat on show:
 // the file before and after the change, and whether an undo took it back.
@@ -61,10 +67,12 @@ type diffViewKey struct {
 // is still there; otherwise the newest is.
 func (a *app) refreshDiff() {
 	sid := ""
+	root := ""
 	if a.cur != nil {
 		sid = a.cur.sid
+		root = a.chatRoot(a.cur)
 	}
-	list := loadDiffChanges(sid)
+	list := loadDiffChanges(sid, root)
 	a.diffChanges.Set(list)
 	sel := a.diffSel.Peek()
 	found := false
@@ -91,15 +99,75 @@ func (a *app) showDiff() {
 	a.panelTab.Set(tabDiff)
 }
 
-// loadDiffChanges reads the changes the file history kept for a chat,
+// loadDiffChanges reads the changes kept for a chat, newest first: the file
+// history's copies and, for files the file tools never saved (a shell
+// command, an SSH transfer or an MCP tool), what the turn snapshots show.
+// A file change the history already records is not listed twice.
+func loadDiffChanges(sid, root string) []diffChange {
+	if sid == "" {
+		return nil
+	}
+	out := loadHistoryDiffChanges(sid)
+	seen := make(map[string]bool, len(out))
+	for _, c := range out {
+		seen[diffKey(c.Turn, c.Path)] = true
+	}
+	if root == "" {
+		return out
+	}
+	dir := snapshot.DefaultDir()
+	if dir == "" {
+		return out
+	}
+	for _, d := range snapshot.New(dir).Changes(sid, root) {
+		abs := filepath.Join(root, filepath.FromSlash(d.Path))
+		if seen[diffKey(d.Turn, abs)] {
+			continue
+		}
+		c := diffChange{
+			ID: fmt.Sprintf("snapshot:%d:%s", d.Turn, d.Path), Path: abs, Name: filepath.Base(abs),
+			Turn: d.Turn, Action: d.Action, Created: d.Action == "Created", Undone: d.Undone,
+		}
+		oldText, err := readDiffPath(d.OldPath)
+		if err == nil {
+			var newText string
+			if newText, err = readDiffPath(d.NewPath); err == nil {
+				c.Old, c.New = oldText, newText
+			}
+		}
+		if err != nil {
+			c.Err = diffErrText(err)
+		}
+		out = append(out, c)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Turn > out[j].Turn })
+	return out
+}
+
+// diffKey names one change for telling a file-history change and a
+// snapshot change of the same turn and file apart.
+func diffKey(turn int, path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	return fmt.Sprintf("%d:%s", turn, diffPathKey(path))
+}
+
+// readDiffPath reads the text of a snapshot change's side; an empty path is
+// a file the turn created or deleted, which compares against nothing.
+func readDiffPath(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	return readDiffText(path)
+}
+
+// loadHistoryDiffChanges reads the changes the file history kept for a chat,
 // newest first. Each change's old text is its saved copy; its new text is
 // the next newer change's saved copy of the same file, or the file as it
 // stands now for the newest change. Entries an undo used are kept, marked
 // undone.
-func loadDiffChanges(sid string) []diffChange {
-	if sid == "" {
-		return nil
-	}
+func loadHistoryDiffChanges(sid string) []diffChange {
 	dir := tools.DefaultHistoryDir()
 	if dir == "" {
 		return nil
@@ -214,6 +282,11 @@ func readDiffText(path string) (string, error) {
 	if len(data) > diffMaxText {
 		return "", errDiffTooBig
 	}
+	// A NUL byte is how a binary file announces itself: there are no lines
+	// to compare in an image, an archive or an executable.
+	if bytes.IndexByte(data, 0) >= 0 {
+		return "", errDiffBinary
+	}
 	// A diff compares lines, not line endings: CRLF reads as LF.
 	return strings.ReplaceAll(string(data), "\r\n", "\n"), nil
 }
@@ -223,6 +296,9 @@ func readDiffText(path string) (string, error) {
 func diffErrText(err error) string {
 	if errors.Is(err, errDiffTooBig) {
 		return tr("This file is too large to compare here.", "该文件太大，无法在此对比。")
+	}
+	if errors.Is(err, errDiffBinary) {
+		return tr("This is a binary file and cannot be compared here.", "这是二进制文件，无法在此对比。")
 	}
 	return tr("Could not read this change: ", "无法读取该改动：") + err.Error()
 }

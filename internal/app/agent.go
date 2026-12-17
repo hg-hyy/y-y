@@ -508,7 +508,7 @@ func (a *app) tools() []tool.Tool {
 			Name:        "ssh",
 			Description: "Run a shell command on a remote host over SSH, with the host key checked against known_hosts.",
 		}, func(ctx context.Context, in tools.SSHInput) (string, error) {
-			return toolText(tools.RunSSH(ctx, in))
+			return a.runSSH(ctx, in)
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "ssh_file",
@@ -667,15 +667,7 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 		"YY_BASH_EXIT="+strconv.Itoa(res.Code))
 	full := tools.ShellOutput(res, timeout)
 	out := tools.TruncateMiddle(full, maxChars)
-	if len([]rune(full)) > maxChars {
-		// The model sees the capped view; the complete output is kept under
-		// the chat's outputs folder so the person (or a later read) can get
-		// the omitted middle.
-		if path, note := a.saveOutputFile(ctx, "bash", full); path != "" {
-			out += fmt.Sprintf("\n[full output saved to %s]%s", path, note)
-		}
-	}
-	return out, nil
+	return a.saveLongOutput(ctx, "bash", full, out, maxChars), nil
 }
 
 // compactHistory runs the fallback summary over the chat's transcript. With

@@ -7,6 +7,8 @@ package snapshot
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -47,10 +49,12 @@ var ignoredDirs = map[string]bool{
 }
 
 // File is one file a snapshot holds: its path relative to the workspace root
-// with forward slashes, and its size.
+// with forward slashes, its size, and the sha256 of its contents so a later
+// snapshot can tell what a turn changed without reading every file again.
 type File struct {
 	Path string `json:"path"`
 	Size int64  `json:"size"`
+	Hash string `json:"hash,omitempty"`
 }
 
 // Meta is what a snapshot recorded before a turn: the chat and turn it
@@ -133,13 +137,15 @@ func (s *Store) Take(session string, turn int, root string) (Meta, error) {
 	}
 	meta := Meta{Session: session, Turn: turn, Attempt: attempt, Root: absRoot, At: time.Now(), Files: files}
 	cleanup := func() { _ = os.RemoveAll(dir) }
-	for _, f := range files {
-		src := filepath.Join(absRoot, filepath.FromSlash(f.Path))
-		dst := filepath.Join(filesDir, filepath.FromSlash(f.Path))
-		if err := copyFile(src, dst); err != nil {
+	for i := range files {
+		src := filepath.Join(absRoot, filepath.FromSlash(files[i].Path))
+		dst := filepath.Join(filesDir, filepath.FromSlash(files[i].Path))
+		hash, err := copyFile(src, dst)
+		if err != nil {
 			cleanup()
 			return Meta{}, err
 		}
+		files[i].Hash = hash
 	}
 	// Meta last: a folder with meta.json is a complete snapshot.
 	if err := writeMeta(dir, meta); err != nil {
@@ -438,24 +444,29 @@ func (s *Store) prune(session string) {
 	}
 }
 
-func copyFile(src, dst string) error {
+// copyFile copies src to dst and returns the sha256 of what it copied.
+func copyFile(src, dst string) (string, error) {
 	in, err := os.Open(src)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer in.Close()
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-		return err
+		return "", err
 	}
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if _, err := io.Copy(out, in); err != nil {
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(out, h), in); err != nil {
 		out.Close()
-		return err
+		return "", err
 	}
-	return out.Close()
+	if err := out.Close(); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // removeEmptyParents removes folders left empty by a removed file, stopping

@@ -197,6 +197,7 @@ type app struct {
 	docCloseOpen *ui.Signal[bool]
 	docCloseName *ui.Signal[string]
 	docCloseFor  *docTab
+	docCloseThen func()
 	docEd        *editor.State
 
 	// The Diff tab: the file changes kept for the chat on show, newest
@@ -426,7 +427,7 @@ func newApp(cfg config) *app {
 	// of them, or on a fresh one when there are none.
 	a.restoreSessions()
 	if convs := a.convs.Peek(); len(convs) > 0 {
-		a.openConversation(convs[0])
+		a.openConversationNow(convs[0])
 	} else {
 		a.cur = a.newConversation()
 		a.active.Set(a.cur.id)

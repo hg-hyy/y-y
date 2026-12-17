@@ -532,3 +532,32 @@ func TestDialSSHHandshakeHasDeadline(t *testing.T) {
 		t.Fatalf("cancelling the handshake took %s, want about 150ms", d)
 	}
 }
+
+// TestRunSSHOutputKeepsFullText checks RunSSHOutput returns the whole remote
+// output while RunSSH cuts the middle at the model's cap.
+func TestRunSSHOutputKeepsFullText(t *testing.T) {
+	srv := newTestSSHServer(t, "alice")
+	writeTestSSHHome(t, srv)
+	host, _, _ := net.SplitHostPort(srv.addr)
+	command := strings.Repeat("x", DefaultOutputMaxChars+500)
+	in := SSHInput{Host: "alice@" + host, Port: sshPort(t, srv.addr), Command: command}
+
+	full, err := RunSSHOutput(context.Background(), in)
+	if err != nil {
+		t.Fatalf("RunSSHOutput: %v", err)
+	}
+	if strings.Contains(full, "characters omitted") {
+		t.Fatalf("RunSSHOutput cut the output: %d chars", len(full))
+	}
+	if !strings.Contains(full, command) {
+		t.Fatalf("RunSSHOutput lost the remote text (%d chars)", len(full))
+	}
+
+	capped, err := RunSSH(context.Background(), in)
+	if err != nil {
+		t.Fatalf("RunSSH: %v", err)
+	}
+	if !strings.Contains(capped, "characters omitted") {
+		t.Fatalf("RunSSH did not cut the long output: %d chars", len(capped))
+	}
+}
