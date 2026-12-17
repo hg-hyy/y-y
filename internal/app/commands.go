@@ -362,59 +362,59 @@ func (a *app) toolsCommand(text, arg string) {
 }
 
 // doctorCommand prints the configuration and environment yy is running in,
-// without ever printing the API key.
+// without ever printing the API key. Each fact is one Markdown list item, so
+// the chat view shows them as separate lines instead of one paragraph.
 func (a *app) doctorCommand(cmd string) {
-	var b strings.Builder
+	var lines []string
+	add := func(line string) { lines = append(lines, "- "+line) }
 	cfgPath, err := configPath()
 	if err != nil {
 		cfgPath = "(unavailable: " + err.Error() + ")"
 	}
-	b.WriteString(tr("Version: ", "版本：") + Version)
-	b.WriteString(tr("\nConfig: ", "\n配置：") + cfgPath)
+	add(tr("Version: ", "版本：") + Version)
+	add(tr("Config: ", "配置：") + cfgPath)
 	if sh, err := tools.FindShell(""); err != nil {
-		b.WriteString(tr("\nShell: none (", "\nShell：无（") + err.Error() + ")")
+		add(tr("Shell: none (", "Shell：无（") + err.Error() + ")")
 	} else {
-		b.WriteString(tr("\nShell: ", "\nShell：") + sh.Label())
+		add(tr("Shell: ", "Shell：") + sh.Label())
 	}
-	b.WriteString(tr("\nProvider: ", "\n服务商：") + a.cfg.provider())
-	window := a.model.getWindow()
-	if window <= 0 {
-		window = modelWindow(a.cfg.Model)
-	}
+	add(tr("Provider: ", "服务商：") + a.cfg.provider())
+	window := max(a.model.getWindow(), modelWindow(a.cfg.Model))
 	if window <= 0 {
 		window = compact.DefaultWindowTokens
 	}
-	fmt.Fprintf(&b, tr("\nModel: %s (context window %d)", "\n模型：%s（上下文窗口 %d）"), a.cfg.Model, window)
+	add(fmt.Sprintf(tr("Model: %s (context window %d)", "模型：%s（上下文窗口 %d）"), a.cfg.Model, window))
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
-		b.WriteString(tr("\nAPI key: not set", "\nAPI 密钥：未设置"))
+		add(tr("API key: not set", "API 密钥：未设置"))
 	} else {
-		b.WriteString(tr("\nAPI key: set", "\nAPI 密钥：已设置"))
+		add(tr("API key: set", "API 密钥：已设置"))
 	}
-	fmt.Fprintf(&b, tr("\nApproval: %s (%s)", "\n审批：%s（%s）"), modeTitle(a.mode()), a.mode().String())
-	b.WriteString(tr("\nSandbox: ", "\n沙箱：") + sandboxName(a.cfg.sandboxMode().String()))
+	add(fmt.Sprintf(tr("Approval: %s (%s)", "审批：%s（%s）"), modeTitle(a.mode()), a.mode().String()))
+	sandbox := tr("Sandbox: ", "沙箱：") + sandboxName(a.cfg.sandboxMode().String())
 	if a.mode() == approval.Unsafe {
-		b.WriteString(tr(" (lifted by unsafe mode)", "（无限制模式下已解除）"))
+		sandbox += tr(" (lifted by unsafe mode)", "（无限制模式下已解除）")
 	}
+	add(sandbox)
 	if a.toolsMinimal() {
-		b.WriteString(tr("\nTools: basic (", "\n工具：基础（") + strings.Join(a.toolNames(), ", ") + ")")
+		add(tr("Tools: basic (", "工具：基础（") + strings.Join(a.toolNames(), ", ") + ")")
 	} else {
-		b.WriteString(tr("\nTools: full (", "\n工具：完整（") + strings.Join(a.toolNames(), ", ") + ")")
+		add(tr("Tools: full (", "工具：完整（") + strings.Join(a.toolNames(), ", ") + ")")
 	}
-	fmt.Fprintf(&b, tr("\nMCP servers: %d (mount tools: %s)", "\nMCP 服务器：%d（挂载工具：%s）"), len(a.cfg.MCPServers), onOff(a.cfg.MCP.mountTools()))
-	b.WriteString(tr("\nSkills provider: ", "\n技能来源：") + onOff(a.cfg.Skills.provider()))
+	add(fmt.Sprintf(tr("MCP servers: %d (mount tools: %s)", "MCP 服务器：%d（挂载工具：%s）"), len(a.cfg.MCPServers), onOff(a.cfg.MCP.mountTools())))
+	add(tr("Skills provider: ", "技能来源：") + onOff(a.cfg.Skills.provider()))
 	if a.cfg.Compaction.enabled() {
-		fmt.Fprintf(&b, tr("\nCompaction: on (auto at %d%% of the window)", "\n上下文压缩：开（达到窗口 %d%% 时自动压缩）"), a.cfg.Compaction.threshold())
+		add(fmt.Sprintf(tr("Compaction: on (auto at %d%% of the window)", "上下文压缩：开（达到窗口 %d%% 时自动压缩）"), a.cfg.Compaction.threshold()))
 	} else {
-		b.WriteString(tr("\nCompaction: off", "\n上下文压缩：关"))
+		add(tr("Compaction: off", "上下文压缩：关"))
 	}
 	ext := a.cfg.Extensions
-	fmt.Fprintf(&b, tr("\nExtensions: todo=%s plan=%s file_memory=%s llm_classifier=%s otel=%s", "\n扩展：todo=%s plan=%s file_memory=%s llm_classifier=%s otel=%s"),
-		onOff(ext.todo()), onOff(ext.plan()), onOff(ext.fileMemory()), onOff(ext.llmClassifier()), onOff(ext.otel()))
+	add(fmt.Sprintf(tr("Extensions: todo=%s plan=%s file_memory=%s llm_classifier=%s otel=%s", "扩展：todo=%s plan=%s file_memory=%s llm_classifier=%s otel=%s"),
+		onOff(ext.todo()), onOff(ext.plan()), onOff(ext.fileMemory()), onOff(ext.llmClassifier()), onOff(ext.otel())))
 	h := a.cfg.Hooks
-	fmt.Fprintf(&b, tr("\nHooks: on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s", "\n钩子：on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s"),
-		onOff(h.OnSessionStart != ""), onOff(h.PreBash != ""), onOff(h.PostBash != ""), onOff(h.PostTurn != ""))
-	b.WriteString(tr("\nSessions: ", "\n会话目录：") + a.sessionRoot())
-	b.WriteString(tr("\nFile history: ", "\n文件历史：") + tools.DefaultHistoryDir())
+	add(fmt.Sprintf(tr("Hooks: on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s", "钩子：on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s"),
+		onOff(h.OnSessionStart != ""), onOff(h.PreBash != ""), onOff(h.PostBash != ""), onOff(h.PostTurn != "")))
+	add(tr("Sessions: ", "会话目录：") + a.sessionRoot())
+	add(tr("File history: ", "文件历史：") + tools.DefaultHistoryDir())
 	trusted, total := 0, 0
 	if a.projects != nil {
 		for _, p := range a.projects.Peek() {
@@ -424,8 +424,8 @@ func (a *app) doctorCommand(cmd string) {
 			}
 		}
 	}
-	fmt.Fprintf(&b, tr("\nTrusted folders: %d of %d", "\n受信任目录：%d / %d"), trusted, total)
-	a.notice(cmd, b.String())
+	add(fmt.Sprintf(tr("Trusted folders: %d of %d", "受信任目录：%d / %d"), trusted, total))
+	a.notice(cmd, strings.Join(lines, "\n"))
 }
 
 // helpCommand lists the commands of yy's own.

@@ -20,15 +20,22 @@ func TestQuestionsRail(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 
-	rail := ui.Point{X: 1104, Y: 300}
-	tt.MoveTo(rail)
+	// The right edge away from the marks must stay quiet: only the middle
+	// band of the rail opens the panel.
+	tt.MoveTo(ui.Point{X: 1104, Y: 60})
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if a.navOpen.Peek() {
+		t.Fatal("the top of the right edge opened the panel")
+	}
+	tt.MoveTo(railHoverPoint(t, tt))
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
 	if !a.navOpen.Peek() {
 		t.Fatal("the rail did not open its panel")
 	}
-	if !tt.HasText("QUESTIONS") {
-		t.Fatalf("no panel: %q", tt.Texts())
+	if tt.HasText("QUESTIONS") {
+		t.Fatalf("the panel still has its header: %q", tt.Texts())
 	}
 	if err := tt.Click("Go to the question"); err != nil {
 		t.Fatal(err)
@@ -81,7 +88,7 @@ func TestQuestionsRailHoverSync(t *testing.T) {
 
 	// Hovering the strip opens the panel; hovering its first row lights the
 	// first mark and makes it longer.
-	tt.MoveTo(ui.Point{X: 1104, Y: 300})
+	tt.MoveTo(railHoverPoint(t, tt))
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
 	if !a.navOpen.Peek() {
@@ -125,6 +132,19 @@ func TestQuestionsRailHoverSync(t *testing.T) {
 	if len(marks) != 2 || marks[0].accent || marks[0].width != baseW {
 		t.Fatalf("the mark stayed highlighted after leaving: %+v", marks)
 	}
+}
+
+// railHoverPoint is a point inside the rail's middle band, just below the
+// last mark: on the rail, off the marks themselves.
+func railHoverPoint(t *testing.T, tt *ui.Tester) ui.Point {
+	t.Helper()
+	marks := scanRailMarks(tt.Image())
+	if len(marks) == 0 {
+		t.Fatal("no rail marks")
+	}
+	scale := float32(tt.Image().Rect.Dx()) / 1120
+	last := marks[len(marks)-1]
+	return ui.Point{X: 1104, Y: float32(last.y+last.height)/scale + 16}
 }
 
 // railMark is one mark found at the thread's right edge: its top row, widest

@@ -495,6 +495,9 @@ func TestMcpModelHelpDoctorCommands(t *testing.T) {
 	if strings.Contains(reply, "sk-secret-value") {
 		t.Fatalf("/doctor printed the API key: %q", reply)
 	}
+	if lines := strings.Split(reply, "\n"); len(lines) < 10 || !strings.HasPrefix(lines[0], "- ") {
+		t.Fatalf("/doctor reply is not one list item per line: %q", reply)
+	}
 
 	sendPrompt(t, tt, "/help")
 	tt.Frame()

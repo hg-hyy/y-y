@@ -48,7 +48,10 @@ cmd/yy 12 0
 # internal/app prod 15715 -> 15747, test 15101 -> 15129: the SSH terminal dialog
 # remembers its host and identity in config.json (config.go, sshterminal.go,
 # sshterminal_test.go).
-internal/app 15747 15129
+# internal/app test 15129 -> 15152: the question rail only takes the pointer in
+# its middle band and drops the panel header (sidebar.go), /doctor prints one
+# Markdown list item per line (commands.go), nav_test.go and phase7_flow_test.go.
+internal/app 15747 15152
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).

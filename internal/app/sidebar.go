@@ -297,8 +297,13 @@ const (
 
 // navRail is the strip at the thread's right edge: a mark per question, and
 // the panel of them as the pointer rests on it. It floats out of the flow so
-// the thread keeps the full room and stays lined up with the composer.
+// the thread keeps the full room and stays lined up with the composer; only
+// the middle band around the marks takes the pointer.
 func (a *app) navRail() {
+	half := float32(48)
+	if h := float32(a.questionCount()*8+22) / 2; h > half {
+		half = h
+	}
 	rail := ui.Box().Style(
 		s.Position(s.Absolute), s.Right(0),
 		s.Width(func() float32 {
@@ -309,7 +314,7 @@ func (a *app) navRail() {
 		}),
 		s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
 		s.Cursor(s.CursorPointer),
-	).Tooltip(tr("Questions in this chat", "本聊天的问题")).OnHover(func(in bool) {
+	).HitTest(func(_ float32, y float32, r ui.Rect) bool { return y >= r.Y+r.H/2-half && y <= r.Y+r.H/2+half }).Tooltip(tr("Questions in this chat", "本聊天的问题")).OnHover(func(in bool) {
 		if in {
 			a.navEnter()
 		} else {
@@ -361,11 +366,6 @@ func (a *app) navPanel(rail ui.Element) {
 			} else {
 				a.navLeave()
 			}
-		})
-		ui.Row().Style(s.Padding(4, 4), s.Align(s.Center)).Children(func() {
-			ui.Text(tr("QUESTIONS", "问题")).Style(s.FontSize(10.5), s.LetterSpacing(0.6), s.TextColor(fgFaint))
-			ui.Spacer()
-			ui.Text(func() string { return itoa(a.questionCount()) }).Style(s.FontSize(10.5), s.TextColor(fgFaint))
 		})
 		ui.ScrollView().Style(s.MaxHeight(360)).Children(func() {
 			ui.Column().Style(s.Gap(1)).Children(func() {
