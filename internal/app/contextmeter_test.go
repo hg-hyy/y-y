@@ -24,12 +24,12 @@ func TestCompactionThreshold(t *testing.T) {
 		wantPct int
 		wantRes int
 	}{
-		{"empty", compactionConfig{}, 128000, DefaultCompactPercent, 0},
+		{"empty", compactionConfig{}, 128000, DefaultCompactPercent, 32000},
 		{"percent 50", compactionConfig{Percent: 50}, 128000, 50, 64000},
 		{"percent 87", compactionConfig{Percent: 87}, 128000, 87, 16640},
 		{"percent 95", compactionConfig{Percent: 95}, 200000, 95, 10000},
-		{"percent too low", compactionConfig{Percent: 10}, 128000, DefaultCompactPercent, 0},
-		{"percent too high", compactionConfig{Percent: 99}, 128000, DefaultCompactPercent, 0},
+		{"percent too low", compactionConfig{Percent: 10}, 128000, DefaultCompactPercent, 32000},
+		{"percent too high", compactionConfig{Percent: 99}, 128000, DefaultCompactPercent, 32000},
 		{"reserve wins", compactionConfig{Percent: 50, ReserveTokens: 500}, 2000, 50, 500},
 		{"window unknown", compactionConfig{Percent: 50}, 0, 50, 0},
 	}
@@ -43,7 +43,7 @@ func TestCompactionThreshold(t *testing.T) {
 			}
 		})
 	}
-	for in, want := range map[int]int{0: 87, 49: 87, 50: 50, 87: 87, 95: 95, 96: 87} {
+	for in, want := range map[int]int{0: DefaultCompactPercent, 49: DefaultCompactPercent, 50: 50, 75: 75, 87: 87, 95: 95, 96: DefaultCompactPercent} {
 		if got := clampCompactPercent(in); got != want {
 			t.Errorf("clampCompactPercent(%d) = %d, want %d", in, got, want)
 		}
@@ -234,7 +234,7 @@ func TestContextPanelShowsUsage(t *testing.T) {
 	for _, want := range []string{
 		"Context usage", "used ", "System prompt", "Tools", "Messages",
 		"Connectors & MCP", "Skills", "128K context · default", "Auto-compact",
-		"Off · the context grows until you run /compact",
+		"Summarize the chat at 75% of the window, keeping the last turns",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the panel is missing %q: %q", want, tt.Texts())
@@ -274,6 +274,22 @@ func TestContextPanelAutoCompact(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if !tt.HasText("Summarize the chat at 75% of the window") {
+		t.Fatalf("the panel does not show auto-compact on at the default 75%%: %q", tt.Texts())
+	}
+	if err := tt.Click("Auto-compact switch"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.cfg.Compaction.enabled() {
+		t.Fatal("the switch did not turn auto-compact off")
+	}
+	if !tt.HasText("Auto-compact off") {
+		t.Errorf("no toast for turning auto-compact off: %q", tt.Texts())
+	}
+	if !tt.HasText("Off · the context grows until you run /compact") {
+		t.Errorf("the panel did not describe auto-compact off: %q", tt.Texts())
+	}
 	if err := tt.Click("Auto-compact switch"); err != nil {
 		t.Fatal(err)
 	}
@@ -284,10 +300,10 @@ func TestContextPanelAutoCompact(t *testing.T) {
 	if got := a.cfg.Compaction.threshold(); got != DefaultCompactPercent {
 		t.Fatalf("threshold = %d, want %d", got, DefaultCompactPercent)
 	}
-	if !tt.HasText("Auto-compact on · summarizes at 87% of the window") {
+	if !tt.HasText("Auto-compact on · summarizes at 75% of the window") {
 		t.Errorf("no toast for turning auto-compact on: %q", tt.Texts())
 	}
-	if !tt.HasText("Summarize the chat at 87% of the window") {
+	if !tt.HasText("Summarize the chat at 75% of the window") {
 		t.Errorf("the panel did not describe the new setting: %q", tt.Texts())
 	}
 	if a.model.getSession(a.cur.id) == nil {
@@ -346,7 +362,8 @@ func TestContextPanelAutoCompact(t *testing.T) {
 // compaction config alone, and the panel under the composer keeps them.
 func TestModelPageHasNoAutoCompact(t *testing.T) {
 	isolateProfile(t)
-	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark",
+		Compaction: compactionConfig{Enabled: boolPtr(false)}})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

@@ -673,6 +673,20 @@ func (a *app) compactHistory(ctx context.Context, store *transcript.Store, force
 	return res, nil
 }
 
+// compactFailedToast tells the person in the window that the summary could
+// not be made; the log already holds the reason. Headless runs have no
+// window to tell.
+func (a *app) compactFailedToast() {
+	if a.c == nil {
+		return
+	}
+	a.post(func() {
+		if a.c != nil {
+			a.c.Toast(tr("Automatic compaction failed; the chat was left as it was.", "自动压缩失败，对话保持原样。"))
+		}
+	})
+}
+
 // runContext carries what a run's tools need through the context: the chat's
 // session id and workspace folder, the turn number, and the hook that reports
 // a tool call about to run. The window and headless runs share it.
@@ -881,6 +895,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	if a.cfg.Compaction.enabled() {
 		if res, err := a.compactHistory(ctx, store, false); err != nil {
 			applog.Printf("automatic compaction failed (chat %d, model %s): %v", conv, a.cfg.Model, err)
+			a.compactFailedToast()
 		} else if res.Compacted {
 			applog.Printf("automatic compaction (chat %d): %d -> %d items, %d -> %d tokens", conv,
 				res.BeforeItems, res.AfterItems, res.BeforeTokens, res.AfterTokens)
@@ -928,6 +943,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		res, cerr := a.compactHistory(ctx, store, true)
 		if cerr != nil {
 			applog.Printf("forced compaction failed (chat %d): %v", conv, cerr)
+			a.compactFailedToast()
 		} else if res.Compacted {
 			full.Reset()
 			if sink.resetText != nil {

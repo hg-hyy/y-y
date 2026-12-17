@@ -26,8 +26,11 @@ func TestZeroConfigDefaults(t *testing.T) {
 	if got := cfg.sandboxMode(); got != sandbox.WorkspaceWrite {
 		t.Errorf("sandbox = %v, want workspace_write", got)
 	}
-	if cfg.Compaction.enabled() {
-		t.Error("compaction is on by default, want off")
+	if !cfg.Compaction.enabled() {
+		t.Error("compaction is off by default, want on")
+	}
+	if got := cfg.Compaction.threshold(); got != DefaultCompactPercent {
+		t.Errorf("compaction threshold = %d, want %d", got, DefaultCompactPercent)
 	}
 	for name, on := range map[string]bool{
 		"todo":            cfg.Extensions.todo(),

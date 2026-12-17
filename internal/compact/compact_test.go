@@ -158,3 +158,35 @@ func contains(list []string, want string) bool {
 	}
 	return false
 }
+
+// TestSmallWindowKeepsAQuarter checks that with no KeepRecentTokens the
+// default keeps at most a quarter of a small window verbatim, so a summary
+// can drop older history instead of keeping everything; a full-size window
+// keeps the standard default.
+func TestSmallWindowKeepsAQuarter(t *testing.T) {
+	if got := (Config{WindowTokens: 2000}).keepRecent(); got != 500 {
+		t.Fatalf("keepRecent on a 2000 window = %d, want 500", got)
+	}
+	if got := (Config{WindowTokens: 128000}).keepRecent(); got != DefaultKeepRecentTokens {
+		t.Fatalf("keepRecent on a 128000 window = %d, want %d", got, DefaultKeepRecentTokens)
+	}
+	sum := &countingSummarizer{}
+	c := New(Config{WindowTokens: 2000, ReserveTokens: 500}, sum)
+	items := longHistory()
+	if !c.Needs(items) {
+		t.Fatal("a long history does not need compaction on a 2000 window")
+	}
+	out, res, err := c.Compact(context.Background(), items, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Compacted || sum.count() != 1 {
+		t.Fatalf("compacted=%v summaries=%d, want one summary", res.Compacted, sum.count())
+	}
+	if res.AfterTokens >= res.BeforeTokens {
+		t.Fatalf("tokens did not drop: %d -> %d", res.BeforeTokens, res.AfterTokens)
+	}
+	if len(out) == 0 || !strings.HasPrefix(out[0].String(), "[Summary]\n") {
+		t.Fatalf("first compacted message is not the summary: %v", out)
+	}
+}

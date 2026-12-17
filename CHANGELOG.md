@@ -154,3 +154,13 @@ First release with signed updates.
   MCP outputs are saved to the chat's `outputs/` folder like shell output
   (20000 characters shown), and each chat's `outputs/` folder is capped at
   32 MB, removing the oldest saved files first.
+- Context and recovery: automatic compaction is now on by default and runs
+  before a turn when the estimated context passes 75% of the window
+  (`compaction.percent`, 50–95; `compaction.enabled=false` turns it off and
+  `/compact` still works at any time). The default reserve follows the
+  threshold, and on small windows the recent history kept verbatim is capped
+  at a quarter of the window, so the summary always has something to drop.
+  When a summary fails the chat is left as it was and the window shows a
+  toast; a context overflow still gets one forced summary retry. The default
+  threshold, toggle and slider in the context panel and the `/doctor` output
+  show the new 75% default.

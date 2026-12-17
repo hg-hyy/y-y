@@ -59,9 +59,53 @@ func writeModelsJSON(t *testing.T, content string) {
 	writeTestFile(t, path, content)
 }
 
-// TestCompactionOffByDefault locks the default: with no compaction section in
-// the config, a history far over the model's window never triggers a summary.
-func TestCompactionOffByDefault(t *testing.T) {
+// TestCompactionOnByDefault locks the default: with no compaction section in
+// the config, a history far over the model's window triggers one summary at
+// the default threshold (75% of the window).
+func TestCompactionOnByDefault(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	writeModelsJSON(t, `{"tiny":{"input":1,"output":1,"context_window":2000}}`)
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: "first answer"},
+		modelTurn{text: testSummary},
+		modelTurn{text: "second answer"},
+	)
+	yes := true
+	a, tt := appInProject(t, dir, baseURL, &yes, func(cfg *config) {
+		cfg.Model = "tiny"
+	})
+	if !a.cfg.Compaction.enabled() || a.cfg.Compaction.threshold() != DefaultCompactPercent {
+		t.Fatalf("default compaction = %+v, want on at %d%%", a.cfg.Compaction, DefaultCompactPercent)
+	}
+	big := "BIGPROMPTSTART " + strings.Repeat("a", 10000) + " BIGPROMPTEND"
+	sendPrompt(t, tt, big)
+	waitTurnDone(t, tt, a, 2)
+	if n := summaryRequests(fm); n != 0 {
+		t.Fatalf("the first turn summarized %d times, want 0", n)
+	}
+	if got := a.model.getCompactor().Limit(); got != 1500 {
+		t.Fatalf("compactor limit = %d, want 1500 (2000 window at 75%%)", got)
+	}
+	sendPrompt(t, tt, "follow up")
+	waitTurnDone(t, tt, a, 4)
+	if n := summaryRequests(fm); n != 1 {
+		t.Fatalf("summarizer requests = %d, want exactly 1", n)
+	}
+	found := false
+	for _, item := range savedTexts(t, a.cur.store.Path()) {
+		if strings.Contains(item, "[Summary]") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("default compaction wrote no summary to the transcript")
+	}
+}
+
+// TestCompactionCanBeTurnedOff checks "enabled": false in the config keeps
+// the automatic summary away even when the history is far over the window.
+func TestCompactionCanBeTurnedOff(t *testing.T) {
 	isolateProfile(t)
 	dir := t.TempDir()
 	writeModelsJSON(t, `{"tiny":{"input":1,"output":1,"context_window":1000}}`)
@@ -69,12 +113,13 @@ func TestCompactionOffByDefault(t *testing.T) {
 	yes := true
 	a, tt := appInProject(t, dir, baseURL, &yes, func(cfg *config) {
 		cfg.Model = "tiny"
+		cfg.Compaction = compactionConfig{Enabled: boolPtr(false)}
 	})
 	big := "BIGPROMPTSTART " + strings.Repeat("a", 10000) + " BIGPROMPTEND"
 	sendPrompt(t, tt, big)
 	waitTurnDone(t, tt, a, 2)
 	if n := summaryRequests(fm); n != 0 {
-		t.Fatalf("default config ran the summarizer %d times, want 0", n)
+		t.Fatalf("disabled compaction ran the summarizer %d times, want 0", n)
 	}
 	if fm.requests() != 1 {
 		t.Fatalf("model requests = %d, want 1", fm.requests())
@@ -82,11 +127,11 @@ func TestCompactionOffByDefault(t *testing.T) {
 	sendPrompt(t, tt, "follow up")
 	waitTurnDone(t, tt, a, 4)
 	if n := summaryRequests(fm); n != 0 {
-		t.Fatalf("default config ran the summarizer %d times after a second turn, want 0", n)
+		t.Fatalf("disabled compaction ran the summarizer %d times after a second turn, want 0", n)
 	}
 	for _, item := range savedTexts(t, a.cur.store.Path()) {
 		if strings.Contains(item, "[Summary]") {
-			t.Fatalf("default config wrote a summary to the transcript: %q", item)
+			t.Fatalf("disabled compaction wrote a summary to the transcript: %q", item)
 		}
 	}
 }

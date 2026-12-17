@@ -77,7 +77,14 @@ func (c Config) keepRecent() int {
 	if c.KeepRecentTokens > 0 {
 		return c.KeepRecentTokens
 	}
-	return DefaultKeepRecentTokens
+	keep := DefaultKeepRecentTokens
+	// A window smaller than the default keeps at most a quarter of itself
+	// verbatim; otherwise the target would sit above the whole history and
+	// the summary would never drop anything.
+	if quarter := c.window() / 4; quarter > 0 && quarter < keep {
+		keep = quarter
+	}
+	return keep
 }
 
 // Limit is the largest estimated token count that needs no compaction: the

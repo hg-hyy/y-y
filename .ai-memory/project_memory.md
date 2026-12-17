@@ -175,3 +175,11 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - `internal/app/approvaldialog.go`：弹窗显示 `Remembers: <key>`、`Always allow` 按钮与说明；`askAnswerAlways` 文件工具 `sandbox.AddUserRule`（审计 `approval/rule/always` detail `path rule <op> <path>`），其余 `approval.AddStanding`（detail `standing <key>`），`approvalRecord.Standing=true`，失败仍放行一次并 toast。
 - `internal/app/rulessettings.go`：设置「安全」页 `Sandbox rules`（增删清确认、路径裁决预览 `DecideForMode`、生效规则总表）与 `Standing allows`（列表/Forget/Clear）；`view.go` 加 `askKey`/`askAlwaysable`/`askRulePath`/`askRuleOp`/`rules`。
 - 测试：`sandbox/userrules_test.go`、`sandbox/rules_test.go`、`approval/standing_test.go`、`approval/caps_test.go`、`app/rules_flow_test.go`、`app/p0_caps_flow_test.go`。`budget.txt` app 17790/16958、approval 1408/1585、sandbox 1228/829。
+
+## 上下文与恢复正确性 + 自动压缩默认开启 75%（2026-12-17，P0 收尾 #34/#35）
+- 真机走查（#34）：真实 `yy.exe` + `/tmp/yyfake` 假模型（127.0.0.1:18765）+ 隔离 profile 验证 headless 审批拒绝事件、`floor-ssh-key` 拒绝与审计 `file/read_file/refused`、`yy.log` 轮次记录；GUI 弹窗/规则页/`run_script` 由流程测试覆盖。
+- `internal/app/config.go`：`DefaultCompactPercent = 75`；`compactionConfig.enabled()` 默认 true（仅显式 `false` 关闭）；`reserveFor(window)` 在 `ReserveTokens<=0 && window>0` 时始终按 `threshold()` 换算。
+- `internal/compact/compact.go`：`keepRecent()` 未配置时 `min(DefaultKeepRecentTokens, window/4)`。
+- `internal/app/agent.go`：`compactFailedToast()`（窗口 Toast，headless 不提示），自动/强制摘要失败都调用。
+- 测试：`TestCompactionOnByDefault`/`TestCompactionCanBeTurnedOff`（phase6_flow）、`contextmeter_test.go`（阈值 75、面板默认/开关/滑杆 50）、`phase8_test.go` 默认断言、`compact_test.go` `TestSmallWindowKeepsAQuarter`。
+- 文档 README/port-design/handover §25/CHANGELOG 同步；待全量测试、预算与提交。

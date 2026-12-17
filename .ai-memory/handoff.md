@@ -112,3 +112,8 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 - 已完成：`sandbox_rules.json` 与 `standing_rules.json` 签名与设置页管理（增删清确认、路径裁决预览、生效规则、常驻允许）；审批弹窗「始终允许」（文件工具加路径规则、其余加常驻键）与 `Remembers:` 键显示；`bash` 记住改为完整规范化命令行；`approval.go` 拆出 `allow.go`；审计 `approval/rule/always` 与 `approvalRecord.Standing`。
 - 测试：`userrules_test.go`、`standing_test.go`、`rules_flow_test.go`、`p0_caps_flow_test.go` 等；文档 README/security/CHANGELOG/handover §24 已同步。
 - 后续顺序（用户指定 1→9）：#34 真机走查 P0/P1-4 → #35 上下文与恢复正确性（6.1/6.2/6.6/6.3）→ #36 `run_script` 存储清理与 `/doctor` 用量 → #37 `THIRD_PARTY_NOTICES` → #38 bash 边界缓解 → #39 体验项（多标签/worktree/mcp serve/Usage 图）→ #40 发布与 CI 收尾。
+
+## 2026-12-17 真机走查（P0/P1-4）+ 自动压缩默认开启 75%（#34/#35）
+- #34 真机走查：headless 审批拒绝事件、`floor-ssh-key` 拒绝+审计、`yy.log` 已用真实 `yy.exe` + 假模型 + 隔离 profile 核对；GUI 路径由流程测试覆盖。
+- #35 已完成：`DefaultCompactPercent=75`、`enabled()` 默认 true、`reserveFor` 始终按阈值、`compact.keepRecent()` 小窗口取 `window/4`、`compactFailedToast()`；6.1/6.2/6.3/6.6 历史已实现并有测试。文档已同步（README/port-design/handover §25/CHANGELOG）。
+- 后续顺序（用户指定 1→9）：#36 `run_script` 存储清理与 `/doctor` 用量 → #37 `THIRD_PARTY_NOTICES`（goja 等）→ #38 bash 边界缓解（桌面输入 API/工作区外写）→ #39 体验项（多标签/worktree/mcp serve/Usage 图）→ #40 发布与 CI 收尾。

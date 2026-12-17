@@ -25,7 +25,7 @@
 - **上下文看板与自动压缩**：输入框底部有一条上下文用量小条（迷你进度条 + `Context 51.0K / 128K · 40%`），
   点击弹出看板：大号已用百分比与 `used X / Y`、按分项着色的分段条与图例（System prompt、Tools、Messages、
   Connectors & MCP、Skills，各带 token 数与占比）、脚注（窗口大小与模型，未知模型显示 `default` 并提示回退）、
-  以及自动压缩开关与阈值滑杆（50%–95%，步长 5，默认 87%）。面板里的开关/滑杆即时生效并写入 `config.json`，
+  以及自动压缩开关与阈值滑杆（50%–95%，步长 5，默认 75%；自动压缩默认开启）。面板里的开关/滑杆即时生效并写入 `config.json`，
   当前会话的对话不丢（设置面板的模型页不再放这组控件）。开启后每轮开始前检查：
   上下文超过窗口的设定百分比（或 `reserve_tokens` 换算出的水位）就先摘要较早历史，保留最近若干 token 的对话。
 - **token 护栏**：每轮最多执行 30 次工具调用（`tools.max_calls_per_turn`，默认 30；超限后模型收到提示，再调用一次就停止本轮工具循环）；
@@ -242,7 +242,7 @@ dist/
 | Model | 模型名，例如 `gpt-4.1-mini`、`deepseek-chat` |
 | Approval mode | `auto` / `network`（默认）/ `always`（`unsafe` 只能通过 `/unsafe` 临时开启，不落盘） |
 | Sandbox | `workspace_write`（默认）/ `off` / `danger_full_access` |
-| Auto-compact | 自动压缩开关与阈值（50–95%，默认 87%）；在输入框底部的上下文看板里调整，设置面板不再重复放 |
+| Auto-compact | 自动压缩开关与阈值（50–95%，默认 75%，默认开启）；在输入框底部的上下文看板里调整，设置面板不再重复放 |
 | MCP servers | 已配置的 server 列表与 `Mount MCP tools` 开关 |
 | Skills | `Use the skills provider` 开关 |
 | Trusted folders | 已添加项目的信任状态，可点 `Revoke trust` / `Trust` 切换（保存到 `config.json` 并写审计） |
@@ -293,8 +293,8 @@ dist/
   "tool_output_max_chars": 20000,
   "stt": {"baseURL": "", "model": "", "confirmedURL": ""},
   "compaction": {
-    "enabled": false,
-    "percent": 87,
+    "enabled": true,
+    "percent": 75,
     "window": 0,
     "reserve_tokens": 0,
     "keep_recent_tokens": 20000
@@ -310,14 +310,15 @@ dist/
 }
 ```
 
-- 默认零配置可用：`workspace_write`、`network`、压缩关（开启后默认在窗口的 87% 处自动摘要）、todo/plan/memory 等扩展全关、MCP/skills 为空。
+- 默认零配置可用：`workspace_write`、`network`、自动压缩开（默认在窗口的 75% 处自动摘要）、todo/plan/memory 等扩展全关、MCP/skills 为空。
 - `language`：界面语言，`en`（默认）或 `zh`（也认 `zh-CN` / `zh-hans` / `中文`）；非法值按 `en` 处理，可在设置面板的「语言」页改。界面文案经 `internal/app/i18n.go` 的 `tr(en, zh)` 翻译，切换时用 `ui.DynamicOn` 整体重建视图；会话默认标题、审批记录模式与发给模型的文本仍按英文存储，只在显示层翻译。
 - `window`：窗口布局记忆。`sidebarWidth`（会话栏宽度，200–420，默认 252）、`sidebarClosed`（会话栏折叠）、`panelWidth`（右侧面板宽度，320–720，默认 400）、`panelOpen`（面板是否打开）、`panelTab`（面板标签：`web` / `files` / `doc` / `term`）；越界或未知值按默认/边界处理。窗口自身的位置、尺寸、最大化/全屏记在同目录的 `window-state.json`（mygo 的 `StateKey: "main"`），落在屏幕外时回落到主屏居中。
 - `shortcuts`：`send` 是发送键（`enter` 默认，或 `ctrl+enter`；选 `ctrl+enter` 时 Enter 换行）；`voice` 是语音快捷键（`ctrl+shift+space` 默认，或 `ctrl+alt+v` / `f9`）。全局快捷键 `toggleWindow` 显示/隐藏窗口（默认 `ctrl+alt+space`）、`newChat` 新建聊天（默认 `ctrl+alt+n`）、`stop` 停止当前任务（默认 `ctrl+alt+esc`，急停：取消正在运行的一轮，桌面工具正在输入/滚动时立即中断），写 `none` 可关闭；四项都由 mygo 的 `GlobalShortcut` 注册，窗口失焦时也生效，退出时注销。键值按 mygo 的加速键格式（如 `ctrl+alt+y`、`f10`），被其他程序占用或与 yy 自己的另一个快捷键重复时不会静默失败，会在设置面板「快捷键」页列出冲突原因并在启动/保存时提示。
 - `tools.max_calls_per_turn`：每轮最多执行多少次工具调用，未写或 ≤0 时默认 30。
-- `compaction`：`enabled` 开关（默认 `false`，在输入框底部的上下文看板里改）；`percent` 是自动压缩的触发水位
-  （窗口的百分比，有效范围 50–95，越界或未写按 87）；`reserve_tokens` 大于 0 时直接按它算水位（优先于 `percent`，
-  等效水位为 `window - reserve_tokens`）；`window` 大于 0 时覆盖模型窗口，`keep_recent_tokens` 是摘要后保留的最近对话量。
+- `compaction`：`enabled` 开关（默认 `true`，写 `false` 关闭；也可在输入框底部的上下文看板里改）；`percent` 是自动压缩的触发水位
+  （窗口的百分比，有效范围 50–95，越界或未写按 75）；`reserve_tokens` 大于 0 时直接按它算水位（优先于 `percent`，
+  等效水位为 `window - reserve_tokens`）；`window` 大于 0 时覆盖模型窗口，`keep_recent_tokens` 是摘要后保留的最近对话量
+  （未写时默认 20000，小窗口下不超过窗口的 1/4）。自动摘要失败时对话保持原样并 Toast 提示；
   `/compact` 随时可以手动压缩，不受 `enabled` 影响。
 - API key 不写进 `config.json`，而是在 `%USERPROFILE%\.yy\auth.json`，用 Windows DPAPI 封装成
   `{"protected": "<base64>", "sttDpapi": "<base64>"}`（0600；`sttDpapi` 是可选的独立语音转写 key）；
@@ -594,8 +595,9 @@ yy/
 - `/undo` 的目录快照只覆盖会话工作区（项目目录或无项目聊天的默认工作区），忽略 `.git`、`.yy`、`node_modules` 等目录；
   单文件 >2 MB、超过 2000 个文件或总量 >64 MB 时跳过该轮快照（退回文件留底），只保留最近 20 轮。
   不跟踪工作区之外的改动（如 `bash` 里改 `C:\` 别处的文件），也不还原权限位与删除后的空目录结构以外的元数据。
-- 自动压缩默认关闭，可在输入框底部的上下文看板开启并调阈值（窗口的 50–95%，默认 87%），
-  仅作上下文溢出兜底；`todo`/`plan`/`file_memory`/`llm_classifier`/`otel` 扩展默认关闭。
+- 自动压缩默认开启，在每轮开始前估算 token 超过窗口的 75% 时摘要较早历史（阈值可在输入框底部的上下文看板调
+  50–95%，或用 `compaction.enabled=false` 关闭），摘要失败时保持对话原样并 Toast 提示，上下文溢出时另有一次强制摘要重试；
+  `todo`/`plan`/`file_memory`/`llm_classifier`/`otel` 扩展默认关闭。
   看板的分项占比是按消息与工具清单估算的，`LastContextTokens` 有记录时按它等比缩放，脚注标 `default` 表示该模型不在价格/窗口表里、按 128K 计算。
 - 语音输入使用系统默认麦克风（`plugins/audiocapture`）录制 16 kHz 单声道 WAV 并 POST 到 OpenAI 兼容的 `/audio/transcriptions`；自定义转写端点必须用 `https`（本机回环地址可用 `http`），只发送 `auth.json` 里独立的 `stt` key（没有则用模型 key，但绝不把模型 key 发给自定义端点），首次使用或地址变更须在弹窗确认后才发送录音，每次发送写审计；没有麦克风或端点失败时以 Toast 提示，不会把文本自动发送。面板文件浏览器只读浏览；编辑器支持多文件标签。窗口位置/尺寸（`window-state.json`）与会话栏/面板宽度、折叠状态、标签（`config.json` 的 `window`）会跨启动记住；拖动时约 0.3 秒防抖，异常退出可能丢掉最后一次未落盘的布局改动。
 - **通知与全局快捷键依赖系统**：Windows 的专注助手/勿扰或通知权限关闭时系统可能不显示 Toast（yy 不报错，只记日志）；全局快捷键被其他程序占用时不会生效，原因显示在设置面板「快捷键」页；通知只在窗口不可见/最小化/失焦（或回复来自另一个聊天）时发出，窗口在前台时不打扰。

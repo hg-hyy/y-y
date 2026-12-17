@@ -175,12 +175,13 @@ func (c config) outputMaxChars() int {
 }
 
 // DefaultCompactPercent is the share of the context window at which automatic
-// compaction runs when the config names none: the point the default reserve
-// of 16384 tokens leaves on a 128K window.
-const DefaultCompactPercent = 87
+// compaction runs when the config names none: 75%, which leaves the last
+// quarter of the window for the next answer and the summary call.
+const DefaultCompactPercent = 75
 
-// compactionConfig is the fallback summary: off unless enabled, with the
-// window taken from the model table when Window is zero.
+// compactionConfig is the fallback summary: on by default at 75% of the
+// window (set "enabled": false to turn it off), with the window taken from
+// the model table when Window is zero.
 type compactionConfig struct {
 	Enabled          *bool `json:"enabled,omitempty"`
 	Percent          int   `json:"percent,omitempty"`
@@ -189,8 +190,9 @@ type compactionConfig struct {
 	KeepRecentTokens int   `json:"keep_recent_tokens,omitempty"`
 }
 
-// enabled reports whether automatic compaction is on.
-func (c compactionConfig) enabled() bool { return c.Enabled != nil && *c.Enabled }
+// enabled reports whether automatic compaction is on: it is on unless the
+// config turned it off explicitly.
+func (c compactionConfig) enabled() bool { return c.Enabled == nil || *c.Enabled }
 
 // threshold is the share of the window, in percent, at which automatic
 // compaction runs: Percent when it is between 50 and 95, else
@@ -207,14 +209,14 @@ func clampCompactPercent(p int) int {
 }
 
 // reserveFor is the room left for the next answer on a window: the
-// configured ReserveTokens when set, else the room Percent leaves; zero
+// configured ReserveTokens when set, else the room the threshold leaves; zero
 // keeps the compact package's default reserve.
 func (c compactionConfig) reserveFor(window int) int {
 	if c.ReserveTokens > 0 {
 		return c.ReserveTokens
 	}
-	if c.Percent >= 50 && c.Percent <= 95 && window > 0 {
-		return window * (100 - c.Percent) / 100
+	if window > 0 {
+		return window * (100 - c.threshold()) / 100
 	}
 	return 0
 }
