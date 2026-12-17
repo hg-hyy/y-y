@@ -332,3 +332,15 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **`/doctor` 输出格式**：此前每行用单 `\n` 连接，而聊天消息走 `markdown.Stream`（`PreserveLineBreaks: false`），所有行被合并成一段。`doctorCommand`（`internal/app/commands.go`）改为每条事实一个 Markdown 列表项（`- Label: value`），逐行显示；`phase7_flow_test.go` 增加“每条一行、以 `- ` 开头”的断言。
 - **右侧问题导航条**：`navRail`（`internal/app/sidebar.go`）原先整条右侧边缘都绑定 `OnHover`，鼠标在任意高度都会弹出问题面板。现用 `.HitTest(...)` 把命中区限制在垂直居中的中间带（半高 48，随问题数按 `8n+22` 扩展），其余右边缘穿透给聊天内容；`navPanel` 删除顶部 `QUESTIONS` 标题与计数行，只保留问题列表。`nav_test.go` 增加“顶部右边缘不触发”与“无 QUESTIONS 标题”断言，悬停点改由 marks 位置计算。
 - **预算**：`internal/app` prod 15747 不变，test 15129 → 15152（`budget.txt` 同次注释）；`allowlist.txt` 不变（`commands.go` 526、`sidebar.go` 737）。`yy.exe` 已重建（14:43，sha256 `eaab1e1b…`）。
+
+## 16. 2026-12-17 `/` 菜单穿透、补全光标与过滤修复
+
+- **现象**：`/` 命令弹窗越出自身盒子，盖到输入框与底栏上（截图中 `/diff` 等项画到输入框上，其余项超出窗口点不到）；补全后光标停在旧位置，继续输入参数会插进命令中间；输入 `/do` 菜单仍列全部命令（只有高亮停在 `/new`），下方命令不可见/点不到。
+- **根因**：① `slashMenu`（`internal/app/slash.go`）用 `Column().MaxHeight(220)` 但没有 `Overflow(Scroll)` 裁剪，23+ 项全部溢出绘制；② `fillSlash` 只 `draft.Set(...)`，`TextArea` 的光标留在原处；③ 菜单由 `ui.Show(条件为 bool)` 包裹，条件只看“是否还有匹配”，输入变化时分支不重建，列表停留在首次构建的内容；高亮 `sel` 也是构建时捕获的常量，`↑/↓` 不刷新。
+- **修复**：
+  - 菜单改为 `ui.DynamicOn(a.slashQuery, a.slashMenu)`（`view.go`），按当前 `/` 词重建；`slashQuery` 直接读原始草稿（含空格即关闭菜单，补全后不再残留），`slashMatchesFor` 按前缀过滤。
+  - 列表放进 `ui.ScrollView().Style(s.MaxHeight(208))`（恰好 7 行），裁剪在卡片内不再盖住输入框；高亮改用 `s.Background(func() ...)` 读 `slashSel.Get()`，`↑/↓` 实时移动；`ui.Watch` 监听选中项调用 `ScrollIntoView`，键盘选到列表下方项时自动滚入视野。
+  - `fillSlash` 用 `a.field.ReplaceText(0, n, text)` + `SetTextSelection(len, len)`，补全后光标在末尾；无 `field`（纯信号测试）时仍 `draft.Set`。
+- **测试**：`slash_test.go` 新增 `TestSlashMenuFollowsTheWordTyped`（`/do` 只剩 `/doctor`、Tab 后光标 8..8、继续输入 `x` 得 `/doctor x`、`↓` 到底后点击最后一项可填入）；原 `TestSlashCompletion`、`TestCustomCommandsAndSlashMenu` 保持通过。
+- **预算**：`budget.txt` `internal/app 15779 15217`（同次注释）；`allowlist.txt` 不变（`view.go` 1248 行、`slash.go` 远低于 500）。
+- **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./... -count=1` 22 包全绿（`internal/app` 254s）、`YY_GOLDEN=1` 视觉基线通过；`yy.exe` 已重建（15:15，sha256 `423216da…`）。

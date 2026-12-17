@@ -56,22 +56,34 @@ func (a *app) slashItems() []slashItem {
 	return append(items, builtinSlashItems()...)
 }
 
-// slashMatches are the items the draft's / word matches, in order. The menu
-// shows only while the draft is one word that starts with /, so a message
-// being written never hides behind it.
-func (a *app) slashMatches() []slashItem {
-	d := strings.TrimSpace(a.draft.Get())
+// slashQuery is the / word the draft is typing, in lower case, or "" when
+// the draft is not one word starting with /. The menu shows only while the
+// draft is such a word, so a message being written never hides behind it.
+func (a *app) slashQuery() string {
+	d := a.draft.Get()
 	if !strings.HasPrefix(d, "/") || strings.ContainsAny(d, " \t\n") {
+		return ""
+	}
+	return strings.ToLower(d)
+}
+
+// slashMatchesFor are the items a / word matches, in order.
+func (a *app) slashMatchesFor(query string) []slashItem {
+	if query == "" {
 		return nil
 	}
-	lower := strings.ToLower(d)
 	var out []slashItem
 	for _, it := range a.slashItems() {
-		if strings.HasPrefix(strings.ToLower(it.Name), lower) {
+		if strings.HasPrefix(strings.ToLower(it.Name), query) {
 			out = append(out, it)
 		}
 	}
 	return out
+}
+
+// slashMatches are the items the draft's / word matches, in order.
+func (a *app) slashMatches() []slashItem {
+	return a.slashMatchesFor(a.slashQuery())
 }
 
 // slashIndex is the item the / menu selects, kept within the matches on show.
@@ -79,7 +91,7 @@ func (a *app) slashIndex(n int) int {
 	if n <= 0 {
 		return 0
 	}
-	i := a.slashSel.Peek()
+	i := a.slashSel.Get()
 	if i < 0 || i >= n {
 		return 0
 	}
@@ -98,13 +110,19 @@ func (a *app) moveSlashSel(delta int) bool {
 	return true
 }
 
-// fillSlash puts a / item in the composer, ready for arguments or Enter.
+// fillSlash puts a / item in the composer, ready for arguments or Enter,
+// with the caret at its end so typing an argument goes after the command.
 func (a *app) fillSlash(it slashItem) {
-	a.draft.Set(it.Name + " ")
+	text := it.Name + " "
 	a.slashSel.Set(0)
 	if a.field != nil {
 		a.field.Focus()
+		a.field.ReplaceText(0, len([]rune(a.draft.Peek())), text)
+		n := len([]rune(text))
+		a.field.SetTextSelection(n, n)
+		return
 	}
+	a.draft.Set(text)
 }
 
 // completeSlash fills the composer with the item the / menu selects. A draft
@@ -150,33 +168,47 @@ func (a *app) composerKey(k ui.TextKey) bool {
 }
 
 // slashMenu lists the / items the draft matches; clicking one fills the
-// composer with it, ready for arguments or Enter.
-func (a *app) slashMenu() {
-	items := a.slashMatches()
-	sel := a.slashIndex(len(items))
+// composer with it, ready for arguments or Enter. The list is rebuilt as
+// the word typed changes, clipped to a scroll view so it never draws over
+// the composer, and the selected item is kept in view as Up and Down move.
+func (a *app) slashMenu(query string) {
+	items := a.slashMatchesFor(query)
+	if len(items) == 0 {
+		return
+	}
+	refs := make([]ui.Element, len(items))
 	ui.Column().Style(s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
-		s.Radius(14), s.Padding(6), s.Gap(2), s.MaxHeight(220)).Children(func() {
-		for i, it := range items {
-			item, idx := it, i
-			ui.ButtonBase().Label(item.Name).OnClick(func() {
-				a.fillSlash(item)
-			}).Style(s.Padding(6, 10), s.Radius(9), s.Cursor(s.CursorPointer),
-				s.Background(func() s.Color {
-					if idx == sel {
-						return bgFieldHover
-					}
-					return s.Transparent
-				}),
-				s.Hover(s.Background(bgFieldHover))).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-					ui.Text(item.Name).Style(s.FontSize(13), s.Font("monospace"), s.TextColor(fgText),
-						s.NoWrap(true), s.MaxLines(1), s.Shrink(0))
-					if item.Description != "" {
-						ui.Text(item.Description).Style(s.FontSize(12), s.TextColor(fgMuted),
-							s.NoWrap(true), s.MaxLines(1), s.Shrink(1), s.Grow(1))
-					}
-				})
+		s.Radius(14), s.Padding(6)).Children(func() {
+		ui.ScrollView().Style(s.MaxHeight(208)).Children(func() {
+			ui.Column().Style(s.Gap(2)).Children(func() {
+				for i, it := range items {
+					item, idx := it, i
+					ui.ButtonBase().Label(item.Name).OnClick(func() {
+						a.fillSlash(item)
+					}).Ref(&refs[idx]).Style(s.Padding(6, 10), s.Radius(9), s.Cursor(s.CursorPointer),
+						s.Background(func() s.Color {
+							if idx == a.slashIndex(len(items)) {
+								return bgFieldHover
+							}
+							return s.Transparent
+						}),
+						s.Hover(s.Background(bgFieldHover))).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+							ui.Text(item.Name).Style(s.FontSize(13), s.Font("monospace"), s.TextColor(fgText),
+								s.NoWrap(true), s.MaxLines(1), s.Shrink(0))
+							if item.Description != "" {
+								ui.Text(item.Description).Style(s.FontSize(12), s.TextColor(fgMuted),
+									s.NoWrap(true), s.MaxLines(1), s.Shrink(1), s.Grow(1))
+							}
+						})
+					})
+				}
 			})
+		})
+	})
+	ui.Watch(func() int { return a.slashIndex(len(items)) }, func(sel, _ int) {
+		if sel >= 0 && sel < len(refs) {
+			refs[sel].ScrollIntoView(ui.ScrollIntoViewOptions{})
 		}
 	})
 }

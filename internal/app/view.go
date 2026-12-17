@@ -918,7 +918,7 @@ func (a *app) composer() {
 			ui.Show(func() bool { return len(a.queued.Get()) > 0 }, func() { a.queuedView() }, nil)
 			// The / menu sits just above the field while the draft is a
 			// command being typed.
-			ui.Show(func() bool { return len(a.slashMatches()) > 0 }, func() { a.slashMenu() }, nil)
+			ui.DynamicOn(a.slashQuery, a.slashMenu)
 			ui.Column().Style(s.Padding(8, 11), s.Radius(20), s.Background(bgField),
 				s.BorderWidth(1), s.BorderColor(fgBorder), s.Gap(2)).Children(func() {
 				field := ui.TextArea(a.draft).Lines(1, 8).Placeholder(tr("Ask a follow up", "继续提问"))
