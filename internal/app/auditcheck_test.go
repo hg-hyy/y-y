@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"yy/internal/audit"
 	"yy/internal/yyhome"
 )
@@ -39,4 +41,37 @@ func TestAuditSelfCheckReportsBreak(t *testing.T) {
 	if _, err := exportAuditLog(); err == nil {
 		t.Errorf("exportAuditLog exported a broken trail")
 	}
+}
+
+// TestRedLineRefusalIsAudited runs a prohibited command through the real
+// agent: no approval dialog opens, the model sees the refusal, and the audit
+// trail records the red line with its rule code.
+func TestRedLineRefusalIsAudited(t *testing.T) {
+	isolateProfile(t)
+	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: `{"command":"bcdedit"}`}},
+		modelTurn{text: "refused"},
+	)
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	sendPrompt(t, tt, "run bcdedit")
+	waitTurnDone(t, tt, a, 2)
+	if a.askOpen.Peek() {
+		t.Fatal("the red line opened an approval dialog")
+	}
+	joined := strings.Join(fm.lastToolResults(), "\n")
+	if !strings.Contains(joined, "替代方案") {
+		t.Fatalf("the model did not see the refusal: %q", joined)
+	}
+	for _, e := range audit.Recent(100) {
+		if e.Type == audit.TypeRedline && e.Tool == "bash" && e.Action == "refused" {
+			if e.Detail != "IRREVERSIBLE_SYSTEM" {
+				t.Fatalf("red-line audit detail = %q, want IRREVERSIBLE_SYSTEM", e.Detail)
+			}
+			return
+		}
+	}
+	t.Fatalf("no red-line audit record: %+v", audit.Recent(100))
 }

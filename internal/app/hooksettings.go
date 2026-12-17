@@ -87,17 +87,63 @@ func (a *app) confirmHooks() {
 	}
 }
 
-// settingsTrust lists the trusted folders with their state.
+// settingsTrust lists the project folders with their trust state and lets the
+// person trust a folder or revoke that trust again.
 func (a *app) settingsTrust() {
 	ui.Text(tr("Trusted folders", "信任目录")).Style(s.FontSize(12), s.TextColor(fgMuted))
-	if a.projects == nil || len(a.projects.Peek()) == 0 {
-		ui.Text(tr("No folders added yet.", "还没有添加文件夹。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
+	if a.projects == nil {
 		return
 	}
-	for _, p := range a.projects.Peek() {
-		ui.Text("· "+p.title()+": "+p.path+" ("+trustStatus(p)+")").
-			Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(1))
+	ui.Dynamic(func() {
+		projects := a.projects.Get()
+		if len(projects) == 0 {
+			ui.Text(tr("No folders added yet.", "还没有添加文件夹。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
+			return
+		}
+		for _, p := range projects {
+			proj := p
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text("· "+proj.title()+": "+proj.path+" ("+trustStatus(proj)+")").
+					Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(1), s.MinWidth(0), s.Grow(1))
+				if proj.trusted {
+					ui.Button(tr("Revoke trust", "取消信任")).OnClick(func() { a.setProjectTrust(proj, false) })
+				} else {
+					ui.Button(tr("Trust", "信任")).OnClick(func() { a.setProjectTrust(proj, true) })
+				}
+			})
+		}
+	})
+}
+
+// setProjectTrust records whether yy may read a folder's AGENTS.md and skills,
+// saves the answer in the config and the chat's metadata, and audits it.
+func (a *app) setProjectTrust(p *project, trusted bool) {
+	if p == nil || (p.trustAsked && p.trusted == trusted) {
+		return
 	}
+	a.recordTrust(p, trusted)
+	if a.c != nil {
+		if trusted {
+			a.c.Toast(tr("Trusted ", "已信任 ") + p.path)
+		} else {
+			a.c.Toast(tr("Revoked trust for ", "已取消信任 ") + p.path)
+		}
+	}
+}
+
+// recordTrust saves a trust decision, wakes the settings list and writes it to
+// the audit trail.
+func (a *app) recordTrust(p *project, trusted bool) {
+	p.trusted = trusted
+	p.trustAsked = true
+	a.saveProjects()
+	a.persistMeta(a.cur)
+	a.projects.Notify()
+	action := "revoked"
+	if trusted {
+		action = "trusted"
+	}
+	a.auditCurrent(audit.TypeApproval, "trust", action, p.path)
 }
 
 // trustStatus says whether a project folder is trusted.

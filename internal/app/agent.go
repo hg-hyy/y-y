@@ -120,14 +120,8 @@ func (m *model) prepare(a *app) *agent.Agent {
 		// The guard runs before a tool: a red line is refused there
 		// even if it somehow got past the approval flow.
 		approval.Guard(approval.GuardConfig{
-			OnInvoke: a.toolInvoked,
-			OnRefusal: func(ctx context.Context, call approval.Call, p *policy.Prohibition) {
-				code := ""
-				if p != nil {
-					code = p.Code
-				}
-				a.auditEvent(ctx, audit.TypeRedline, call.Name, "refused", code)
-			},
+			OnInvoke:  a.toolInvoked,
+			OnRefusal: a.redlineRefused,
 		}),
 		// The approval middleware asks the mode whether a call may run
 		// on its own, and surfaces the rest to the Bridge.
@@ -726,6 +720,16 @@ func turnFrom(ctx context.Context) *turn {
 	return t
 }
 
+// redlineRefused writes a red-line refusal to the audit trail with the rule's
+// code, whether the approval bridge or the function guard refused the call.
+func (a *app) redlineRefused(ctx context.Context, call approval.Call, p *policy.Prohibition) {
+	code := ""
+	if p != nil {
+		code = p.Code
+	}
+	a.auditEvent(ctx, audit.TypeRedline, call.Name, "refused", code)
+}
+
 // toolInvoked adds the step of a call that is about to run. A call the mode
 // approved on its own never showed up as a function call update, so the guard
 // reports it here.
@@ -888,7 +892,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		agent.Stream(true),
 		agent.WithInstructions(a.instructions(store.Path())),
 	}
-	bridge := &approval.Bridge{Mode: a.mode, Ask: ask}
+	bridge := &approval.Bridge{Mode: a.mode, Ask: ask, OnRefusal: a.redlineRefused}
 	var full strings.Builder
 	onUpdate := func(update *agent.ResponseUpdate) {
 		for _, ct := range update.Contents {

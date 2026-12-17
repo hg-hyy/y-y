@@ -17,7 +17,7 @@
 - **会话文件夹有进程锁**：锁文件在 `%LOCALAPPDATA%\yy\locks`（按会话目录真实路径的小写哈希命名），不在聊天文件夹里；窗口只锁当前显示或正在运行的聊天（后台聊天结束后释放，其他聊天 `yy -c` 仍可继续），同一时刻只有一个 yy 进程能写同一聊天（GUI、`yy -c` 或两个 headless 互斥），第二个进程收到“在另一个 yy 进程中打开”的明确提示。
 - **未信任目录不加载 AGENTS.md 与项目 skills**：项目里的 `.yy/commands`、`.agents/skills`、`.yy/skills`、`AGENTS.md` 只在信任后读取。
 - **密钥文件 0600 且 DPAPI 封装**：模型 API key 与可选的独立语音转写 key 单独存在用户配置目录的 `auth.json`，用 Windows DPAPI 加密（只有当前 Windows 账户能解开），不写进 `config.json`；旧版本留下的明文 key 首次读取时自动封装。会话 transcript 仍是明文。
-- **红线永不越过**：所有模式（含 `unsafe`）下，命中红线表的命令都在进入审批前被硬拒，工具不会执行。
+- **红线永不越过**：所有模式（含 `unsafe`）下，命中红线表的命令都在进入审批前被硬拒，工具不会执行；每次硬拒都写审计（`redline`，含规则代码）。
 - **`ssh` 是在另一台机器上以你的密钥执行命令**：`ssh` 工具经 SSH 协议在远端主机运行一条命令，认证只用
   `~/.ssh` 私钥或 ssh-agent（`identity_file` 解析链接后必须仍在 `~/.ssh` 内），TCP 连接与握手受 15 秒上限约束，
   主机密钥按 `~/.ssh/known_hosts` 校验；它同样受审批与红线/危险命令规则约束，
@@ -97,7 +97,9 @@ yy 把「用户级配置」与「项目文件夹」分开：
   `.yy/commands/`。`/init` 是显式命令：项目没有 `AGENTS.md` 时，从用户级 `AGENTS.md` 拷贝一份到项目根目录。
 
 首次在某个项目文件夹发消息时，yy 弹出「Trust this folder?」询问，答案写入 `config.json` 的
-`projects[].trusted`，之后不再重复询问。选择 **Don't trust** 后：
+`projects[].trusted`，之后不再重复询问。设置面板「安全」页的 `Trusted folders` 列出每个项目，
+可随时点 `Revoke trust` 取消信任或 `Trust` 重新信任（写入 `projects[].trusted` 并记入审计，下一次对话起生效）。
+选择 **Don't trust**（或取消信任）后：
 
 - 不读取该目录的 `AGENTS.md`；
 - 不发现该目录的项目 skills 与自定义命令（`/NAME` 不展开，未识别命令只在本地提示）；

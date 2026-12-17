@@ -32,9 +32,14 @@ cmd/yy 12 0
 # entries and binary detection (diffview.go), plus tests.
 # internal/app test 14818 -> 14821: deleterunning_test.go gates both fake model
 # turns instead of relying on delays, so the two-run check cannot race a turn end.
-internal/app 15552 14821
+# internal/app prod 15552 -> 15599, test 14821 -> 14936: trust/revoke buttons on the
+# security page and red-line audit through the approval bridge (hooksettings.go,
+# trust.go, agent.go, auditcheck_test.go, trustsettings_test.go).
+internal/app 15599 14936
 internal/applog 105 95
-internal/approval 729 1053
+# internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
+# refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
+internal/approval 746 1068
 internal/archtest 4 356
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.

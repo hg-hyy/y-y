@@ -343,6 +343,9 @@ func TestBridgeSSEEndToEnd(t *testing.T) {
 		wantAsk   int
 		wantCalls int32
 		wantText  []string // substrings expected in the tool result
+		// wantRefusal is the red-line code the bridge reports through
+		// OnRefusal; empty means no refusal is reported.
+		wantRefusal string
 	}{
 		{
 			name: "auto safe bash runs without asking", mode: Auto,
@@ -397,6 +400,7 @@ func TestBridgeSSEEndToEnd(t *testing.T) {
 			name: "unsafe still refuses a red line", mode: Unsafe,
 			toolName: "bash", argName: "command", argValue: "rm -rf /",
 			wantAsk: 0, wantCalls: 0, wantText: []string{"替代方案", "must not be retried"},
+			wantRefusal: "IRREVERSIBLE_SYSTEM",
 		},
 	}
 	for _, tc := range cases {
@@ -429,11 +433,15 @@ func TestBridgeSSEEndToEnd(t *testing.T) {
 				t.Fatal(err)
 			}
 			var asked []Call
+			var refusals []*policy.Prohibition
 			bridge := &Bridge{
 				Mode: func() Mode { return tc.mode },
 				Ask: func(_ context.Context, call Call) Answer {
 					asked = append(asked, call)
 					return tc.answer
+				},
+				OnRefusal: func(_ context.Context, _ Call, p *policy.Prohibition) {
+					refusals = append(refusals, p)
 				},
 			}
 			var texts []string
@@ -451,6 +459,13 @@ func TestBridgeSSEEndToEnd(t *testing.T) {
 			}
 			if len(asked) != tc.wantAsk {
 				t.Fatalf("the dialog opened %d times, want %d", len(asked), tc.wantAsk)
+			}
+			if tc.wantRefusal == "" {
+				if len(refusals) != 0 {
+					t.Fatalf("the bridge reported %d refusals, want none", len(refusals))
+				}
+			} else if len(refusals) != 1 || refusals[0] == nil || refusals[0].Code != tc.wantRefusal {
+				t.Fatalf("refusals = %v, want one %s", refusals, tc.wantRefusal)
 			}
 			if tc.wantAsk > 0 {
 				if asked[0].Name != tc.toolName || asked[0].Arguments != string(args) {

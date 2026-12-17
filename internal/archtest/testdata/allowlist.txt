@@ -9,6 +9,6 @@ internal/app/commands.go 526
 internal/app/settings.go 845
 internal/app/sidebar.go 737
 internal/app/view.go 1252
-internal/approval/approval.go 634
+internal/approval/approval.go 546
 internal/policy/policy.go 676
 internal/transcript/store.go 908

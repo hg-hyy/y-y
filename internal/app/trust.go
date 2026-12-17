@@ -27,10 +27,7 @@ func (a *app) trustAnswer(trusted bool) {
 	a.trustText = ""
 	a.trustOpen.Set(false)
 	if p != nil {
-		p.trusted = trusted
-		p.trustAsked = true
-		a.saveProjects()
-		a.persistMeta(a.cur)
+		a.recordTrust(p, trusted)
 	}
 	if text != "" {
 		a.beginSend(text)
