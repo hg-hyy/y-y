@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"yy/internal/procjob"
 )
 
 // GitRoot returns the root of the git repository that holds dir, or "" when
@@ -19,7 +20,7 @@ func GitRoot(dir string) string {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel")
 	cmd.Dir = dir
-	prepareProcess(cmd)
+	procjob.Prepare(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return ""

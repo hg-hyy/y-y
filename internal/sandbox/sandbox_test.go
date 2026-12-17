@@ -280,3 +280,59 @@ func TestCheckWriteRefusesLinkToYYData(t *testing.T) {
 		t.Errorf("write to ~/.yy/workspace through a link was denied: %v", err)
 	}
 }
+
+// TestOpenWriteUsesOneCheckedHandle covers the write path: a new file is
+// created and written through the checked handle, an existing file is opened
+// without truncation and positioned at its start, create=false never makes a
+// missing file, and paths outside the workspace are refused before opening.
+func TestOpenWriteUsesOneCheckedHandle(t *testing.T) {
+	root := t.TempDir()
+	g := Guard{Mode: WorkspaceWrite, Root: root}
+
+	fresh := filepath.Join(root, "fresh.txt")
+	f, err := g.OpenWrite(fresh, 0o644, true)
+	if err != nil {
+		t.Fatalf("OpenWrite(new) = %v", err)
+	}
+	if _, err := f.Write([]byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(fresh)
+	if err != nil || string(got) != "hello" {
+		t.Fatalf("new file = %q, %v; want hello", got, err)
+	}
+
+	f, err = g.OpenWrite(fresh, 0o644, false)
+	if err != nil {
+		t.Fatalf("OpenWrite(existing) = %v", err)
+	}
+	if _, err := f.Write([]byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err = os.ReadFile(fresh)
+	if err != nil || string(got) != "hillo" {
+		t.Fatalf("existing file = %q, %v; want hillo (no truncation)", got, err)
+	}
+
+	missing := filepath.Join(root, "missing.txt")
+	if _, err := g.OpenWrite(missing, 0o644, false); err == nil {
+		t.Fatal("OpenWrite(create=false) created a missing file")
+	}
+	if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing file was created: %v", err)
+	}
+
+	outside := filepath.Join(filepath.Dir(root), "outside-openwrite.txt")
+	if _, err := g.OpenWrite(outside, 0o644, true); err == nil {
+		t.Fatal("OpenWrite outside the workspace was allowed")
+	}
+	if _, err := os.Stat(outside); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("outside file was created: %v", err)
+	}
+}

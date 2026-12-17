@@ -264,7 +264,7 @@ func (c *Client) connect(ctx context.Context, name string, srv Server, keep bool
 	cmd.Env = mergeEnv(srv.Env)
 	tail := &tailBuffer{max: maxStderr}
 	cmd.Stderr = tail
-	tr := &mcp.CommandTransport{Command: cmd, TerminateDuration: 2 * time.Second}
+	tr := &commandTransport{cmd: cmd, terminate: 2 * time.Second}
 	sess, err := client.Connect(ctx, tr, nil)
 	if err != nil {
 		// A failed handshake closes the session, which ends the process and

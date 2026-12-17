@@ -18,6 +18,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
+
+	"yy/internal/procjob"
 )
 
 const (
@@ -180,17 +182,16 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 	}
 	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1")
 	cmd.Env = append(cmd.Env, run.Env...)
-	prepareProcess(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	// A child that outlives the shell and holds its pipes must not hang Wait.
 	cmd.WaitDelay = 2 * time.Second
-	if err := cmd.Start(); err != nil {
+	job, err := procjob.Start(cmd)
+	if err != nil {
 		return ShellResult{}, fmt.Errorf("could not start %s: %v", s.Name, err)
 	}
-	job := startProcTree(cmd)
-	defer job.close()
+	defer job.Close()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
@@ -201,7 +202,7 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 	case <-runCtx.Done():
 		if ctx.Err() != nil {
 			// The user cancelled the turn: stop the command quietly.
-			job.kill(cmd)
+			job.Kill(cmd)
 			select {
 			case <-done:
 			case <-time.After(5 * time.Second):
@@ -209,7 +210,7 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 			return ShellResult{}, ctx.Err()
 		}
 		timedOut = true
-		job.kill(cmd)
+		job.Kill(cmd)
 		select {
 		case waitErr = <-done:
 		case <-time.After(5 * time.Second):

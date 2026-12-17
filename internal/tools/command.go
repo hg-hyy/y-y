@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"os/exec"
 	"time"
+
+	"yy/internal/procjob"
 )
 
 const (
@@ -60,15 +62,14 @@ func RunCommand(ctx context.Context, name string, args []string, dir string, tim
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	cmd.WaitDelay = 2 * time.Second
-	prepareProcess(cmd)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
-	if err := cmd.Start(); err != nil {
+	job, err := procjob.Start(cmd)
+	if err != nil {
 		return CommandResult{}, fmt.Errorf("could not start %s: %v", name, err)
 	}
-	job := startProcTree(cmd)
-	defer job.close()
+	defer job.Close()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
@@ -81,7 +82,7 @@ func RunCommand(ctx context.Context, name string, args []string, dir string, tim
 		// In either case the tree is stopped and reported as a stop, not a
 		// script failure.
 		timedOut = true
-		job.kill(cmd)
+		job.Kill(cmd)
 		select {
 		case waitErr = <-done:
 		case <-time.After(5 * time.Second):

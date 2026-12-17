@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"yy/internal/procjob"
 	"yy/internal/yyhome"
 )
 
@@ -217,12 +219,31 @@ func fetchSource(source string) (dir, defaultName string, cleanup func(), err er
 	target := filepath.Join(parent, "src")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "clone", "--depth", "1", "--", source, target)
-	out, err := cmd.CombinedOutput()
+	cmd := exec.Command("git", "clone", "--depth", "1", "--", source, target)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	job, err := procjob.Start(cmd)
 	if err != nil {
-		text := strings.TrimSpace(string(out))
+		return "", "", cleanup, fmt.Errorf("git clone %s: %v", source, err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var waitErr error
+	select {
+	case waitErr = <-done:
+	case <-ctx.Done():
+		job.Kill(cmd)
+		waitErr = <-done
+		if waitErr == nil {
+			waitErr = ctx.Err()
+		}
+	}
+	job.Close()
+	if waitErr != nil {
+		text := strings.TrimSpace(out.String())
 		if text == "" {
-			text = err.Error()
+			text = waitErr.Error()
 		}
 		return "", "", cleanup, fmt.Errorf("git clone %s: %s", source, text)
 	}

@@ -7,6 +7,7 @@ package tools
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -178,7 +179,11 @@ func (w Workspace) Write(path, content string) (string, error) {
 		}
 	}
 	entry, backed := w.capture(abs, "write_file")
-	if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
+	f, err := w.guard().OpenWrite(abs, 0o644, true)
+	if err != nil {
+		return "", fmt.Errorf("could not write %s: %v", abs, err)
+	}
+	if err := writeAndClose(f, []byte(content)); err != nil {
 		return "", fmt.Errorf("could not write %s: %v", abs, err)
 	}
 	note := ""
@@ -216,16 +221,24 @@ func (w Workspace) Edit(path, oldText, newText string, replaceAll bool) (string,
 		return "", fmt.Errorf("the file is too large (%d KB > %d KB). edit_file does point edits; use a script or split the file",
 			info.Size()/1024, MaxEditBytes/1024)
 	}
-	data, err := os.ReadFile(abs)
+	perm := info.Mode().Perm() | 0o600
+	f, err := w.guard().OpenWrite(abs, perm, false)
 	if err != nil {
+		return "", fmt.Errorf("could not open %s: %v", path, err)
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		_ = f.Close()
 		return "", fmt.Errorf("could not read %s: %v", path, err)
 	}
 	text, enc, err := decodeText(data)
 	if err != nil {
+		_ = f.Close()
 		return "", fmt.Errorf("could not decode %s as UTF-8 or GB18030: %v", path, err)
 	}
 	out, err := ApplyTextEdit(text, oldText, newText, replaceAll)
 	if err != nil {
+		_ = f.Close()
 		return "", err
 	}
 	newline := "\n"
@@ -238,11 +251,11 @@ func (w Workspace) Edit(path, oldText, newText string, replaceAll bool) (string,
 	}
 	encoded, err := enc.encode(final)
 	if err != nil {
+		_ = f.Close()
 		return "", fmt.Errorf("could not encode %s: %v", path, err)
 	}
 	entry, backed := w.capture(abs, "edit_file")
-	perm := info.Mode().Perm() | 0o600
-	if err := os.WriteFile(abs, encoded, perm); err != nil {
+	if err := writeAndClose(f, encoded); err != nil {
 		return "", fmt.Errorf("could not write %s: %v", abs, err)
 	}
 	note := ""
@@ -251,6 +264,20 @@ func (w Workspace) Edit(path, oldText, newText string, replaceAll bool) (string,
 	}
 	return fmt.Sprintf("Edited %s: replaced %d match(es), first at line %d (%d → %d characters).%s",
 		abs, out.Count, out.Line, utf8.RuneCountInString(text), utf8.RuneCountInString(final), note), nil
+}
+
+// writeAndClose truncates the open file, writes data at its start and closes
+// it, so the write lands in the very file the guard checked.
+func writeAndClose(f *os.File, data []byte) error {
+	if err := f.Truncate(0); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err := f.WriteAt(data, 0); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func (w Workspace) capture(abs, note string) (Entry, bool) {

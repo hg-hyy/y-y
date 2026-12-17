@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"yy/internal/procjob"
 )
 
 const (
@@ -86,7 +88,7 @@ func (w Workspace) Search(ctx context.Context, in RGInput) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, rg, args...)
 	cmd.Dir = root
-	prepareProcess(cmd)
+	procjob.Prepare(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return "", err
