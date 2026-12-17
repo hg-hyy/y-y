@@ -120,6 +120,7 @@ func Main(args []string) int {
 		// opened: say so once, and then look for the next one in the
 		// background.
 		a.reportRolledBack()
+		a.reportAuditBreak()
 		a.autoCheckUpdates()
 		a.win.OnClose(func(e *mygo.CloseEvent) {
 			if !staysInTray(a.tray != nil, a.quitting) {

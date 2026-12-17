@@ -10,12 +10,21 @@ cmd/yy 12 0
 # internal/app prod 14600 -> 14656, test 13366 -> 13497: N6 delete of a running chat
 # (deleted flag, finishDeleted/leaveDeletedChat/endTurnOf), gate in the fake model
 # and the gate-based TestBackgroundTurnStopsTicker plus deleterunning_test.go.
-internal/app 14656 13497
+# internal/app prod 14656 -> 14684, test 13497 -> 13543: N4 audit integrity check at
+# startup (reportAuditBreak in auditlog.go/notify.go/entry.go, headless warning),
+# auditcheck_test.go and LOCALAPPDATA/XDG_CACHE_HOME isolation in main_test.go.
+internal/app 14684 13543
 internal/applog 105 95
 internal/approval 729 1053
 internal/archtest 4 356
-internal/audit 242 109
+# internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
+# key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
+internal/audit 528 321
 internal/compact 174 160
+# internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
+internal/dpapi 67 43
+# internal/filelock: cross-process file lock shared by audit (N4) and session locks.
+internal/filelock 132 74
 # internal/hooks prod 227 -> 242, test 152 -> 174: N2 Runner.OnRun callback and test.
 internal/hooks 242 174
 internal/mcp 1398 902

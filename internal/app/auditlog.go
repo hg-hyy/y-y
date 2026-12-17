@@ -97,6 +97,29 @@ func exportAuditLog() (string, error) {
 	return dst, nil
 }
 
+// auditSelfCheck verifies the audit chain at startup and before export; a
+// break is logged and returned, never swallowed.
+func auditSelfCheck() error {
+	n, err := audit.Verify()
+	if err != nil {
+		audit.Logf("integrity check failed after %d entries: %v", n, err)
+		return err
+	}
+	return nil
+}
+
+// reportAuditBreak tells the person at startup when the audit trail does not
+// verify, so a broken chain is never silent.
+func (a *app) reportAuditBreak() {
+	err := auditSelfCheck()
+	if err == nil {
+		return
+	}
+	msg := tr("The audit log failed its integrity check: ", "审计日志完整性校验失败：") + err.Error()
+	a.toast(msg)
+	a.raiseNotice(notice{ID: noticeAudit, Title: tr("Audit log problem", "审计日志异常"), Body: truncateNotice(msg)}, a.showWindow)
+}
+
 // auditRecentTexts gives the recent audit entries as display lines for the
 // security page: time, type, tool and action summary.
 func auditRecentTexts(n int) []string {

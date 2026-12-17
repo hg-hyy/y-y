@@ -23,6 +23,7 @@ const (
 	noticeTurnDone = "yy-turn-done"
 	noticeApproval = "yy-approval"
 	noticeQuestion = "yy-question"
+	noticeAudit    = "yy-audit"
 )
 
 // noticeBodyMax is how long a notification body is before it is cut short.

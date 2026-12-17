@@ -21,15 +21,17 @@ func TestMain(m *testing.M) {
 	os.Setenv("HOME", home)
 	os.Setenv("APPDATA", appdata)
 	os.Setenv("XDG_CONFIG_HOME", appdata)
+	os.Setenv("LOCALAPPDATA", appdata)
+	os.Setenv("XDG_CACHE_HOME", appdata)
 	code := m.Run()
 	os.RemoveAll(home)
 	os.RemoveAll(appdata)
 	os.Exit(code)
 }
 
-// isolateProfile points the config, sessions and file history folders at a
-// fresh temp dir, so a test neither sees nor leaves anything in the real
-// profile.
+// isolateProfile points the config, sessions, file history and cache folders
+// at a fresh temp dir, so a test neither sees nor leaves anything in the
+// real profile.
 func isolateProfile(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
@@ -37,6 +39,8 @@ func isolateProfile(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("USERPROFILE", dir)
 	t.Setenv("HOME", dir)
+	t.Setenv("LOCALAPPDATA", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
 }
 
 // newTestApp makes an app for a test and lets go of its chat folder locks when

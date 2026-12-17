@@ -101,6 +101,9 @@ func runHeadless(args []string, stdin io.Reader, stdout, stderr io.Writer, cfg c
 		fmt.Fprint(stderr, headlessUsage)
 		return 2
 	}
+	if err := auditSelfCheck(); err != nil {
+		fmt.Fprintln(stderr, "yy: warning: audit log failed its integrity check: "+err.Error())
+	}
 	prompt := o.prompt
 	if prompt == "-" {
 		data, err := io.ReadAll(stdin)

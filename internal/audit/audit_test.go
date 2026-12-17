@@ -1,9 +1,13 @@
 package audit
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -14,10 +18,21 @@ func isolateAudit(t *testing.T) string {
 	t.Setenv("HOME", home)
 	t.Setenv("APPDATA", home)
 	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("LOCALAPPDATA", home)
+	t.Setenv("XDG_CACHE_HOME", home)
 	return home
 }
 
-// TestAuditChainAppendAndVerify checks the trail appends hash-chained lines
+func readLines(t *testing.T, path string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return strings.Split(strings.TrimSpace(string(raw)), "\n")
+}
+
+// TestAuditChainAppendAndVerify checks the trail appends HMAC-chained lines
 // and Verify walks them cleanly; each line records 0600.
 func TestAuditChainAppendAndVerify(t *testing.T) {
 	home := isolateAudit(t)
@@ -46,12 +61,19 @@ func TestAuditChainAppendAndVerify(t *testing.T) {
 	if err != nil {
 		t.Fatalf("audit.jsonl: %v", err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	lines := readLines(t, path)
 	if len(lines) != 3 {
 		t.Fatalf("audit.jsonl has %d lines, want 3", len(lines))
 	}
 	if !strings.Contains(lines[1], `"prev":"`) || !strings.Contains(lines[1], `"hash":"`) {
 		t.Errorf("second line lacks chain fields: %s", lines[1])
+	}
+	// The key and the anchor live outside ~/.yy, the key sealed by DPAPI.
+	if _, err := os.Stat(filepath.Join(home, "yy", keyFileName)); err != nil {
+		t.Errorf("audit key not written outside ~/.yy: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "yy", anchorFileName)); err != nil {
+		t.Errorf("audit anchor not written outside ~/.yy: %v", err)
 	}
 	// Export copies the trail.
 	dst := filepath.Join(t.TempDir(), "export", "audit.jsonl")
@@ -73,8 +95,7 @@ func TestAuditVerifyDetectsTampering(t *testing.T) {
 		}
 	}
 	path := filepath.Join(home, ".yy", FileName)
-	raw, _ := os.ReadFile(path)
-	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	lines := readLines(t, path)
 	// Editing a detail keeps the old hash: detected on that line.
 	tampered := strings.Replace(lines[1], `"call"`, `"changed"`, 1)
 	if err := os.WriteFile(path, []byte(lines[0]+"\n"+tampered+"\n"+lines[2]+"\n"), 0o600); err != nil {
@@ -89,6 +110,197 @@ func TestAuditVerifyDetectsTampering(t *testing.T) {
 	}
 	if n, err := Verify(); err == nil || n != 2 {
 		t.Fatalf("Verify after deletion = %d, %v; want a failure on line 2", n, err)
+	}
+}
+
+// TestAuditVerifyRejectsRecomputedChain checks an attacker who edits a line
+// and recomputes the old SHA-256 chain without the HMAC key is still caught.
+func TestAuditVerifyRejectsRecomputedChain(t *testing.T) {
+	home := isolateAudit(t)
+	for i := 0; i < 3; i++ {
+		if err := Append(Entry{Type: TypeTool, Tool: "bash", Action: "invoked", Detail: "call"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(home, ".yy", FileName)
+	lines := readLines(t, path)
+	var entries []Entry
+	for _, l := range lines {
+		var e Entry
+		if err := json.Unmarshal([]byte(l), &e); err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, e)
+	}
+	entries[0].Detail = "changed"
+	prev := ""
+	var out []string
+	for i := range entries {
+		entries[i].Prev = prev
+		entries[i].Hash = ""
+		raw, _ := json.Marshal(entries[i])
+		sum := sha256.Sum256(append([]byte(prev+"\n"), raw...))
+		entries[i].Hash = hex.EncodeToString(sum[:])
+		prev = entries[i].Hash
+		line, _ := json.Marshal(entries[i])
+		out = append(out, string(line))
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(out, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := Verify(); err == nil || n != 1 {
+		t.Fatalf("Verify after recomputed chain = %d, %v; want a failure on line 1", n, err)
+	}
+}
+
+// TestAuditVerifyDetectsTrimmedOrRemovedTrail checks the outside anchor
+// catches a deleted last line, a deleted file and a deleted anchor.
+func TestAuditVerifyDetectsTrimmedOrRemovedTrail(t *testing.T) {
+	home := isolateAudit(t)
+	for i := 0; i < 3; i++ {
+		if err := Append(Entry{Type: TypeTool, Tool: "bash", Action: "invoked", Detail: "call"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(home, ".yy", FileName)
+	lines := readLines(t, path)
+	// Dropping the last line leaves a valid prefix, but the anchor knows.
+	if err := os.WriteFile(path, []byte(strings.Join(lines[:2], "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := Verify(); err == nil || n != 2 || !strings.Contains(err.Error(), "anchor") {
+		t.Fatalf("Verify after trimming tail = %d, %v; want an anchor failure at 2", n, err)
+	}
+	// Removing the whole trail while the anchor stays is caught too.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(); err == nil || !strings.Contains(err.Error(), "anchor") {
+		t.Fatalf("Verify after removing the file = %v; want an anchor failure", err)
+	}
+	// Restore the trail and remove the anchor: the end can no longer be
+	// trusted, so Verify refuses.
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(home, "yy", anchorFileName)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(); err == nil || !strings.Contains(err.Error(), "anchor is missing") {
+		t.Fatalf("Verify without anchor = %v; want a missing-anchor failure", err)
+	}
+}
+
+// TestAuditVerifyNeedsKey checks a trail cannot be checked when the key is
+// gone, and that a damaged key is refused rather than trusted.
+func TestAuditVerifyNeedsKey(t *testing.T) {
+	home := isolateAudit(t)
+	if err := Append(Entry{Type: TypeTool, Detail: "call"}); err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(home, "yy", keyFileName)
+	if err := os.Remove(keyPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(); err == nil || !strings.Contains(err.Error(), "key is missing") {
+		t.Fatalf("Verify without key = %v; want a missing-key failure", err)
+	}
+	if err := os.WriteFile(keyPath, []byte("not a sealed key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(); err == nil || !strings.Contains(err.Error(), "key cannot be unlocked") {
+		t.Fatalf("Verify with damaged key = %v; want an unlock failure", err)
+	}
+}
+
+// TestAuditConcurrentAppend checks concurrent writers leave one clean chain.
+func TestAuditConcurrentAppend(t *testing.T) {
+	isolateAudit(t)
+	const writers, each = 12, 4
+	var wg sync.WaitGroup
+	for w := 0; w < writers; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; i < each; i++ {
+				if err := Append(Entry{Type: TypeTool, Tool: "bash", Detail: "concurrent"}); err != nil {
+					t.Errorf("Append: %v", err)
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+	n, err := Verify()
+	if err != nil || n != writers*each {
+		t.Fatalf("Verify = %d, %v; want %d", n, err, writers*each)
+	}
+	entries := Recent(writers * each)
+	for i, e := range entries {
+		if e.Seq != i+1 {
+			t.Fatalf("entry %d has seq %d", i, e.Seq)
+		}
+	}
+}
+
+// TestAuditBadLineDoesNotStallWrites checks an unreadable line or a partial
+// last line is reported by Verify but does not stop later events.
+func TestAuditBadLineDoesNotStallWrites(t *testing.T) {
+	home := isolateAudit(t)
+	if err := Append(Entry{Type: TypeTool, Detail: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Append(Entry{Type: TypeTool, Detail: "two"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".yy", FileName)
+	// A partial trailing line (no newline) must not glue the next entry on.
+	lines := readLines(t, path)
+	if err := os.WriteFile(path, []byte(lines[0]+"\n"+lines[1]+"\n{\"seq\":3"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Append(Entry{Type: TypeTool, Detail: "three"}); err != nil {
+		t.Fatalf("Append after partial line: %v", err)
+	}
+	if _, err := Verify(); err == nil || !strings.Contains(err.Error(), "line 3") {
+		t.Fatalf("Verify with bad line = %v; want line 3 named", err)
+	}
+	raw, _ := os.ReadFile(path)
+	all := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(all) != 4 {
+		t.Fatalf("trail has %d lines after recovery, want 4: %q", len(all), string(raw))
+	}
+	var last Entry
+	if err := json.Unmarshal([]byte(all[3]), &last); err != nil {
+		t.Fatalf("recovered last line is not JSON: %v (%q)", err, all[3])
+	}
+	if last.Detail != "three" || last.Seq != 3 {
+		t.Fatalf("recovered entry = %+v, want seq 3 detail three", last)
+	}
+	if got := Recent(10); len(got) != 3 {
+		t.Fatalf("Recent = %d entries, want the 3 good ones", len(got))
+	}
+}
+
+// TestAuditExportRefusesBrokenTrail checks Export verifies first and leaves
+// no file behind when the trail is broken.
+func TestAuditExportRefusesBrokenTrail(t *testing.T) {
+	home := isolateAudit(t)
+	for i := 0; i < 3; i++ {
+		if err := Append(Entry{Type: TypeTool, Detail: "call"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(home, ".yy", FileName)
+	lines := readLines(t, path)
+	if err := os.WriteFile(path, []byte(strings.Join(lines[:2], "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "audit.jsonl")
+	if err := Export(dst); err == nil || !strings.Contains(err.Error(), "failed verification") {
+		t.Fatalf("Export of trimmed trail = %v; want a verification failure", err)
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Errorf("Export left a file behind on failure")
 	}
 }
 
