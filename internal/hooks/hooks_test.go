@@ -99,3 +99,25 @@ func TestFireIgnoresFailure(t *testing.T) {
 	// Must not panic or report anything.
 	r.Fire(context.Background(), EventPostBash, t.TempDir())
 }
+
+// TestOnRunSeesEveryHookRun checks the audit callback fires once per real
+// hook run with the event, command and outcome, and not for a missing hook.
+func TestOnRunSeesEveryHookRun(t *testing.T) {
+	sh, cmd := hookCmd(t, `exit 0`, `exit 0`)
+	var events, cmds []string
+	var outs []Outcome
+	r := Runner{Shell: sh, Config: Config{PreBash: cmd}, OnRun: func(event, command string, o Outcome) {
+		events = append(events, event)
+		cmds = append(cmds, command)
+		outs = append(outs, o)
+	}}
+	if _, blocked := r.PreBash(context.Background(), t.TempDir(), "echo hi"); blocked {
+		t.Fatal("exit 0 blocked the command")
+	}
+	if len(events) != 1 || events[0] != EventPreBash || cmds[0] != cmd || outs[0].Code != 0 || outs[0].Err != nil {
+		t.Fatalf("OnRun saw events=%v cmds=%v outs=%+v, want one ok pre_bash run", events, cmds, outs)
+	}
+	if out := r.Run(context.Background(), EventPostBash, t.TempDir()); out.Ran || len(events) != 1 {
+		t.Fatalf("a missing hook reported a run: %+v, events=%v", out, events)
+	}
+}

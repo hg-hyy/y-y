@@ -17,6 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"yy/internal/yyhome"
 )
 
 // Mode is how far the file sandbox reaches.
@@ -76,6 +78,18 @@ type Denied struct {
 
 func (e *Denied) Error() string {
 	return fmt.Sprintf("path %s is outside the workspace %s (sandbox %s)", e.Path, e.Root, e.Mode)
+}
+
+// Protected is returned when a write targets yy's own data folder (~/.yy)
+// outside its workspace folders. Config, hooks, approvals, auth and the
+// session store belong to the person, never to a tool, in every mode: a tool
+// that could rewrite them would leave a backdoor that runs on the next start.
+type Protected struct {
+	Path string
+}
+
+func (e *Protected) Error() string {
+	return fmt.Sprintf("path %s is in yy's own data folder (~/.yy), which tools may not write", e.Path)
 }
 
 func (g Guard) root() string {
@@ -155,8 +169,62 @@ func resolveReal(path string) (string, error) {
 	return filepath.Join(parent, filepath.Base(path)), nil
 }
 
-// CheckWrite resolves path for writing and reports whether the write is allowed.
-func (g Guard) CheckWrite(path string) (string, error) { return g.Resolve(path) }
+// CheckWrite resolves path for writing and reports whether the write is
+// allowed. Besides the mode's boundary, yy's own data folder (~/.yy) is
+// refused in every mode, including off and danger_full_access; the workspace
+// and worktrees folders under it stay writable.
+func (g Guard) CheckWrite(path string) (string, error) {
+	abs, err := g.Resolve(path)
+	if err != nil {
+		return "", err
+	}
+	if yyOwnedWrite(abs) {
+		return "", &Protected{Path: abs}
+	}
+	return abs, nil
+}
+
+// yyOwnedWrite reports whether path is inside ~/.yy but outside the workspace
+// and worktrees folders under it. Both the path as written and the path the
+// filesystem would really touch are judged, so a link or junction pointing at
+// ~/.yy is caught too.
+func yyOwnedWrite(path string) bool {
+	dir, err := yyhome.Dir()
+	if err != nil || dir == "" {
+		return false
+	}
+	realDir, err := resolveReal(dir)
+	if err != nil {
+		realDir = dir
+	}
+	realPath, err := resolveReal(path)
+	if err != nil {
+		realPath = path
+	}
+	for _, candidate := range []string{path, realPath} {
+		if !within(dir, candidate) && !within(realDir, candidate) {
+			continue
+		}
+		if yyWorkspacePath(dir, realDir, candidate) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// yyWorkspacePath reports whether candidate lies under the workspace or
+// worktrees folder of ~/.yy, where tools may write as in any other folder.
+func yyWorkspacePath(dir, realDir, candidate string) bool {
+	for _, base := range []string{dir, realDir} {
+		for _, name := range []string{"workspace", "worktrees"} {
+			if within(filepath.Join(base, name), candidate) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // CheckRead resolves path for reading under the same boundary.
 func (g Guard) CheckRead(path string) (string, error) { return g.Resolve(path) }

@@ -182,3 +182,101 @@ func TestResolveDeniesLinkEscape(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckWriteRefusesYYDataInEveryMode locks the file-layer rule: no tool
+// writes yy's own config, hooks, approvals, auth or session files, whatever
+// the sandbox mode; the workspace and worktrees folders stay writable.
+func TestCheckWriteRefusesYYDataInEveryMode(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
+	yy := filepath.Join(home, ".yy")
+	for _, d := range []string{filepath.Join(yy, "workspace"), filepath.Join(yy, "worktrees"), filepath.Join(yy, "sessions", "s1")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := t.TempDir()
+	owned := []string{
+		filepath.Join(yy, "config.json"),
+		filepath.Join(yy, "hooks.json"),
+		filepath.Join(yy, "approvals.json"),
+		filepath.Join(yy, "auth.json"),
+		filepath.Join(yy, "sessions", "s1", "meta.json"),
+	}
+	for _, mode := range []Mode{Off, WorkspaceWrite, DangerFullAccess} {
+		g := Guard{Mode: mode, Root: root}
+		for _, p := range owned {
+			_, err := g.CheckWrite(p)
+			if err == nil {
+				t.Errorf("mode %s: CheckWrite(%q) was allowed, want a refusal", mode, p)
+				continue
+			}
+			// With workspace_write and a workspace elsewhere the ordinary
+			// boundary already refuses it; the other modes must refuse it as
+			// yy's own data.
+			var prot *Protected
+			if mode != WorkspaceWrite && !errors.As(err, &prot) {
+				t.Errorf("mode %s: CheckWrite(%q) error = %T (%v), want *Protected", mode, p, err, err)
+			}
+		}
+		// A relative path resolved under ~/.yy itself is caught too.
+		g = Guard{Mode: mode, Root: yy}
+		if _, err := g.CheckWrite("hooks.json"); err == nil {
+			t.Errorf("mode %s: relative CheckWrite(hooks.json) under ~/.yy was allowed", mode)
+		}
+		// Reading the same files is not this rule's business.
+		if _, err := g.CheckRead(filepath.Join(yy, "config.json")); err != nil && mode != WorkspaceWrite {
+			t.Errorf("mode %s: CheckRead(config.json) = %v, want read allowed", mode, err)
+		}
+	}
+	// The workspace and worktrees folders under ~/.yy stay writable.
+	for _, mode := range []Mode{Off, DangerFullAccess} {
+		g := Guard{Mode: mode, Root: root}
+		for _, p := range []string{
+			filepath.Join(yy, "workspace", "notes.txt"),
+			filepath.Join(yy, "worktrees", "c1", "a.txt"),
+		} {
+			if _, err := g.CheckWrite(p); err != nil {
+				t.Errorf("mode %s: CheckWrite(%q) failed: %v", mode, p, err)
+			}
+		}
+	}
+	ws := Guard{Mode: WorkspaceWrite, Root: filepath.Join(yy, "workspace")}
+	if _, err := ws.CheckWrite("notes.txt"); err != nil {
+		t.Errorf("write inside the default workspace was denied: %v", err)
+	}
+}
+
+// TestCheckWriteRefusesLinkToYYData checks that a link or junction pointing at
+// ~/.yy cannot be used as a second name for writing its files, even with the
+// sandbox off.
+func TestCheckWriteRefusesLinkToYYData(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
+	yy := filepath.Join(home, ".yy")
+	if err := os.MkdirAll(filepath.Join(yy, "workspace"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(yy, "hooks.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	alias := filepath.Join(root, "yy2")
+	if !linkDir(t, yy, alias) {
+		t.Skip("directory links are not available on this machine")
+	}
+	g := Guard{Mode: DangerFullAccess, Root: root}
+	if _, err := g.CheckWrite(filepath.Join(alias, "hooks.json")); err == nil {
+		t.Fatal("write through a link to ~/.yy was allowed")
+	} else {
+		var prot *Protected
+		if !errors.As(err, &prot) {
+			t.Fatalf("error = %T (%v), want *Protected", err, err)
+		}
+	}
+	if _, err := g.CheckWrite(filepath.Join(alias, "workspace", "ok.txt")); err != nil {
+		t.Errorf("write to ~/.yy/workspace through a link was denied: %v", err)
+	}
+}

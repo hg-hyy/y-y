@@ -1,6 +1,6 @@
 // Package hooks runs the person's lifecycle hooks: shell commands kept in
-// the user's config.json. A pre_bash hook that fails refuses the command and
-// its stderr becomes the reason the model sees; the other hooks are best
+// the user's hooks.json file. A pre_bash hook that fails refuses the command
+// and its stderr becomes the reason the model sees; the other hooks are best
 // effort and never stop a turn.
 package hooks
 
@@ -24,7 +24,7 @@ const (
 // DefaultTimeout bounds one hook run.
 const DefaultTimeout = 30 * time.Second
 
-// Config is the hooks section of the user's config.json.
+// Config is the hooks section of the user's hooks.json file.
 type Config struct {
 	OnSessionStart string `json:"on_session_start,omitempty"`
 	PreBash        string `json:"pre_bash,omitempty"`
@@ -62,6 +62,11 @@ type Runner struct {
 	Timeout time.Duration
 	// Env is added to every hook run.
 	Env []string
+	// OnRun, when set, is called after every hook run with the event, the
+	// command that ran and how it ended, so the caller can audit it. The
+	// command is handed over for hashing only: never log it as it is, since
+	// a hook may carry a secret.
+	OnRun func(event, command string, o Outcome)
 }
 
 // Outcome is what one hook run did.
@@ -88,6 +93,15 @@ func (r Runner) Run(ctx context.Context, event, dir string, extraEnv ...string) 
 	if cmd == "" {
 		return Outcome{}
 	}
+	out := r.run(ctx, cmd, event, dir, extraEnv...)
+	if r.OnRun != nil {
+		r.OnRun(event, cmd, out)
+	}
+	return out
+}
+
+// run executes one hook command and reports how it ended.
+func (r Runner) run(ctx context.Context, cmd, event, dir string, extraEnv ...string) Outcome {
 	sh := r.Shell
 	if sh.Path == "" {
 		found, err := tools.FindShell("")

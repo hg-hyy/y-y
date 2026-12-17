@@ -1,7 +1,8 @@
 // The hooks file: the person's lifecycle shell commands live in
-// %USERPROFILE%\.yy\hooks.json, apart from config.json. A command running in
-// a shell can rewrite config.json more easily than a separate file that the
-// model never needs to read, and the red lines refuse writes to it anyway.
+// %USERPROFILE%\.yy\hooks.json, apart from config.json. A hook runs on its
+// own in every session, so the file is kept out of reach of tools (the
+// sandbox refuses writes to it) and of shell commands (the red lines refuse
+// them); the settings page is the only writer.
 package hooks
 
 import (

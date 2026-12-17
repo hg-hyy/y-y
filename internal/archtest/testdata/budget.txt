@@ -5,18 +5,25 @@ cmd/yy 12 0
 # internal/app test 13020 -> 13122: +102 lines for golden_test.go (W3 visual baselines).
 # internal/app prod 14488 -> 14549, test 13122 -> 13311: N1 metadata path checks in
 # worktree.go and metapaths_test.go.
-internal/app 14549 13311
+# internal/app prod 14549 -> 14600, test 13311 -> 13366: N2 hook audit callback in
+# agent.go, hookaudit.go and hookaudit_test.go.
+internal/app 14600 13366
 internal/applog 105 95
 internal/approval 729 1053
 internal/archtest 4 356
 internal/audit 242 109
 internal/compact 174 160
-internal/hooks 227 152
+# internal/hooks prod 227 -> 242, test 152 -> 174: N2 Runner.OnRun callback and test.
+internal/hooks 242 174
 internal/mcp 1398 902
 internal/models 184 157
-internal/policy 791 472
+# internal/policy prod 791 -> 835, test 472 -> 495: N2 configwrite.go split from
+# policy.go and bypass-spelling tests.
+internal/policy 835 495
 internal/prompt 296 350
-internal/sandbox 175 184
+# internal/sandbox prod 175 -> 243, test 184 -> 282: N2 file-layer refusal to write
+# ~/.yy data in every mode and tests.
+internal/sandbox 243 282
 internal/session 774 556
 internal/skills 701 488
 # internal/snapshot prod 486 -> 604, test 232 -> 333: N1 safety.go path validation and tests.

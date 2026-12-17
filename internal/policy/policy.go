@@ -596,28 +596,6 @@ func IsDangerous(name, argsJSON string) bool {
 	return IsDangerousCommand(name, argsJSON)
 }
 
-// ProtectedConfigTarget matches yy's own configuration and approval files
-// under ~/.yy: a shell command that would write one of them crosses a red
-// line. Hooks moving to hooks.json and approvals being a separate record
-// only help if the model's shell cannot simply rewrite the files.
-var ProtectedConfigTarget = regexp.MustCompile(`(?i)\.yy[\\/]+(config\.json|hooks\.json|approvals\.json|auth\.json)\b`)
-
-// ConfigWriteMarker matches the common ways a shell command writes a file
-// (PowerShell Out-File/Set-Content/Add-Content, redirections, copy/move/
-// remove, tee, sed -i, ...).
-var ConfigWriteMarker = regexp.MustCompile(`(?i)(>>?|Out-File|Set-Content|Add-Content|Clear-Content|New-Item|Copy-Item|Move-Item|Rename-Item|Remove-Item` +
-	`|\b(set|add|clear|new|copy|move|rename|remove|del|erase|rd|rm|ri|cp|mv|ren|tee|truncate|dd|patch)\b` +
-	`|\bsed\s+(-[a-z]*i|--in-place)|\bperl\s+-[a-z]*i\b|\bpython[0-9.]*\s+-c\b|\bnode\s+-e\b)`)
-
-// ProtectedConfigWrite reports whether a command text writes one of yy's own
-// config/approval files. Reading them (Get-Content, cat) is not flagged.
-func ProtectedConfigWrite(text string) bool {
-	if text == "" || !ProtectedConfigTarget.MatchString(text) {
-		return false
-	}
-	return ConfigWriteMarker.MatchString(text)
-}
-
 // ReachesNetwork reports whether a call touches the network.
 func ReachesNetwork(name, argsJSON string) bool {
 	n := norm(name)
