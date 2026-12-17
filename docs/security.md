@@ -58,7 +58,9 @@
 1. **红线 Guard（硬拒）**：`internal/policy` 的纯规则表检查命令，命中红线（格式化/分区、`rm -rf /` 与
    PowerShell `Remove-Item -Recurse C:\` / `$env:USERPROFILE` 一类无界删除、关机重启、凭据外发等，
    回归表 91 条，另有配置保护 `CONFIG_TAMPER`）时直接返回拒绝，**不弹窗、不可被批准、工具不执行**，
-   并告诉模型不要换个写法重试。
+   并告诉模型不要换个写法重试。`SECRET_EXFIL` 把 `~/.yy` 下的 `auth.json`、`config.json`、`hooks.json`、`approvals.json`
+   与 `~/.ssh` 私钥、`.aws/credentials`、`.env` 等一样视为秘密源：只要命令同时访问网络（`curl`/`wget`/`scp`/`Invoke-WebRequest` 等）就硬拒；
+   本地读取这些文件不触发该红线（读到的内容仍受审批与文件沙箱约束，但 shell 本身无沙箱）。
 2. **审批模式**：
    - `network`（默认）：工作区内的写文件与普通命令自动放行；联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*` 及含网络模式的命令）、危险调用与外部工具询问；
    - `auto`：只读与安全调用自动放行，危险调用与外部工具（MCP 工具、skill 脚本、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`）询问；

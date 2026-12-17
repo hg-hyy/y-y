@@ -64,3 +64,22 @@ func ProtectedConfigWrite(text string) bool {
 	// 4. yy's own CLI rewrites config.json or the skills folder.
 	return yyCLIWrite.MatchString(text)
 }
+
+// yyDownloadMarker matches downloaders writing INTO a file (curl -o, wget -O,
+// Invoke-WebRequest -OutFile): that is a tamper attempt on yy's file, not a
+// secret read out of it.
+var yyDownloadMarker = regexp.MustCompile(`(?i)\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n]*\s(-o\b|-O\b|--output\b|-outfile\b)`)
+
+// yySecretReference reports whether a command text reads one of yy's own
+// files under ~/.yy (auth.json, config.json, hooks.json, approvals.json),
+// either by full path or by the folder plus the file name. Sending one of
+// them over the network is exfiltration, like sending a private key.
+func yySecretReference(text string) bool {
+	if yyDownloadMarker.MatchString(text) {
+		return false
+	}
+	if ProtectedConfigTarget.MatchString(text) {
+		return true
+	}
+	return yyFolderReference.MatchString(text) && ProtectedConfigName.MatchString(text)
+}

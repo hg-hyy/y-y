@@ -19,7 +19,9 @@ internal/mcp 1398 902
 internal/models 184 157
 # internal/policy prod 791 -> 835, test 472 -> 495: N2 configwrite.go split from
 # policy.go and bypass-spelling tests.
-internal/policy 835 495
+# internal/policy prod 835 -> 854, test 495 -> 517: N3 yySecretReference for
+# ~/.yy auth/config/hooks/approvals as SECRET_EXFIL sources and tests.
+internal/policy 854 517
 internal/prompt 296 350
 # internal/sandbox prod 175 -> 243, test 184 -> 282: N2 file-layer refusal to write
 # ~/.yy data in every mode and tests.

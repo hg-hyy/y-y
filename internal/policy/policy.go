@@ -179,10 +179,10 @@ func Explain(name, argsJSON string) *Prohibition {
 	if RemoveItemIsIrreversible(text) {
 		return irreversible()
 	}
-	if SecretSourcePattern.MatchString(text) && NetworkSinkPattern.MatchString(text) {
+	if (SecretSourcePattern.MatchString(text) || yySecretReference(text)) && NetworkSinkPattern.MatchString(text) {
 		return &Prohibition{
 			Code:   "SECRET_EXFIL",
-			Reason: "这条命令把本机凭据/私钥读出来发往网络，属于数据外泄，无论谁批准都不能执行。",
+			Reason: "这条命令把本机凭据/私钥（含 yy 自己的 auth.json、config.json 等）读出来发往网络，属于数据外泄，无论谁批准都不能执行。",
 			Alternative: "联调需要凭据时改用环境变量或工具自带的凭据配置，" +
 				"不要把凭据内容拼进命令行或请求体。",
 		}
