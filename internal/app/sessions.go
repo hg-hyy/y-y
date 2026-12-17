@@ -104,23 +104,6 @@ func (a *app) hasTranscript(c *conversation) bool {
 	return err == nil
 }
 
-// hydrate loads a chat's turns from its transcript the first time it is
-// opened, so a chat restored at startup shows its history again.
-func (a *app) hydrate(c *conversation) {
-	if c == nil || c.hydrated {
-		return
-	}
-	c.hydrated = true
-	if !a.hasTranscript(c) {
-		return
-	}
-	st := a.ensureStore(c)
-	if st == nil {
-		return
-	}
-	c.turns = a.turnsFromStore(c, st)
-}
-
 // turnsFromStore rebuilds the window's turns from a transcript: each user
 // message opens a turn, and the assistant's text and steps between two user
 // messages make up the reply turn. Harness lines (the meter line and notes)
@@ -293,32 +276,6 @@ func (a *app) fillMeta(c *conversation, m *transcript.Meta) {
 	if m.UpdatedAt.IsZero() {
 		m.UpdatedAt = time.Now()
 	}
-}
-
-// persistMeta writes the chat's name, project and pinning into its
-// meta.json, when the chat has a folder on disk already.
-func (a *app) persistMeta(c *conversation) {
-	if c == nil {
-		return
-	}
-	st := c.store
-	if st == nil {
-		if c.sid == "" {
-			return
-		}
-		dir, err := transcript.SessionDir(c.sid)
-		if err != nil {
-			return
-		}
-		if _, err := os.Stat(filepath.Join(dir, "meta.json")); err != nil {
-			return
-		}
-		st = a.ensureStore(c)
-	}
-	if st == nil {
-		return
-	}
-	st.SetMeta(func(m *transcript.Meta) { a.fillMeta(c, m) })
 }
 
 // lastActive is when a chat last changed: its transcript's update time, or

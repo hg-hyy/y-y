@@ -28,7 +28,8 @@ type conversation struct {
 	// store is the chat's transcript, made when its first message is sent.
 	store *transcript.Store
 	// lock is this process's exclusive lock on the chat's folder, held while
-	// the store is open; storeErr says why it could not be opened.
+	// the chat is on show or running; storeErr says why it could not be
+	// opened.
 	lock     *session.Lock
 	storeErr error
 	// hydrated is whether the chat's turns were loaded from its transcript.
@@ -96,6 +97,10 @@ func (a *app) openConversation(c *conversation) {
 	a.hydrate(c)
 	a.cur = c
 	a.active.Set(c.id)
+	// The chat left behind is not on show any more: its lock is let go so
+	// another yy process (`yy -c`) can continue it, unless it is still
+	// running in the background.
+	a.releaseInactiveLocks()
 	// The Diff tab follows the chat on show: its own kept changes.
 	a.refreshDiff()
 	// The window is in the chat's project now: its chats in the list, its
@@ -239,7 +244,7 @@ func (a *app) saveConvRename() {
 	}
 	c.title.Set(name)
 	a.persistMeta(c)
-	if c.store != nil {
+	if c.store != nil && c.lock != nil {
 		_ = session.AppendEvent(c.store.Dir(), session.Event{Type: "rename", Text: name})
 	}
 }
@@ -252,7 +257,7 @@ func (a *app) pinConversation(c *conversation) {
 	c.pinned = !c.pinned
 	a.refreshChats()
 	a.persistMeta(c)
-	if c.store != nil {
+	if c.store != nil && c.lock != nil {
 		kind := "unpin"
 		if c.pinned {
 			kind = "pin"

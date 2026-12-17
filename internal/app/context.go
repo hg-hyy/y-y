@@ -1,92 +1,16 @@
 package app
 
 import (
-	"fmt"
 	"path/filepath"
 	"sort"
 
 	"yy/internal/approval"
 	"yy/internal/mcp"
 	"yy/internal/prompt"
-	"yy/internal/session"
 	"yy/internal/skills"
 	"yy/internal/tools"
 	"yy/internal/transcript"
 )
-
-// ensureStore opens the chat's transcript folder, making it the first time a
-// message is sent in the chat. The folder is locked for this process while
-// the chat is open: another yy process (the window and `yy -c`, or two
-// headless runs) gets a clear "open in another process" error instead of
-// both writing the same transcript.
-func (a *app) ensureStore(c *conversation) *transcript.Store {
-	if c == nil {
-		return nil
-	}
-	if c.store != nil {
-		return c.store
-	}
-	if c.sid == "" {
-		c.sid = newSessionID(c.id)
-	}
-	dir, err := transcript.SessionDir(c.sid)
-	if err != nil {
-		c.storeErr = fmt.Errorf("could not find the sessions folder: %w", err)
-		return nil
-	}
-	if c.lock == nil {
-		lock, lerr := session.Acquire(dir)
-		if lerr != nil {
-			c.storeErr = lerr
-			return nil
-		}
-		c.lock = lock
-	}
-	st, err := transcript.Open(dir)
-	if err != nil {
-		c.storeErr = fmt.Errorf("could not open the chat's transcript folder %s: %w", dir, err)
-		return nil
-	}
-	c.storeErr = nil
-	c.store = st
-	st.SetMeta(func(m *transcript.Meta) { a.fillMeta(c, m) })
-	return st
-}
-
-// storeErrorText says why a chat's transcript folder could not be opened:
-// the lock held by another process, or the folder error.
-func storeErrorText(c *conversation, fallback string) string {
-	if c != nil && c.storeErr != nil {
-		return c.storeErr.Error()
-	}
-	return fallback
-}
-
-// releaseSessionLocks lets go of every chat folder lock this process holds,
-// at exit or when a test's app is torn down.
-func (a *app) releaseSessionLocks() {
-	if a == nil || a.convs == nil {
-		return
-	}
-	for _, c := range a.convs.Peek() {
-		if c != nil && c.lock != nil {
-			_ = c.lock.Release()
-			c.lock = nil
-		}
-	}
-}
-
-// closeStore releases a chat's store lock, as deleting the chat does.
-func closeStore(c *conversation) {
-	if c == nil {
-		return
-	}
-	if c.lock != nil {
-		_ = c.lock.Release()
-		c.lock = nil
-	}
-	c.store = nil
-}
 
 // firstPrompt puts the <context> block in front of a chat's first message.
 // Unsafe mode attaches no context; later messages carry none either.

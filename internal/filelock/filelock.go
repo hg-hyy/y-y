@@ -43,6 +43,35 @@ func With(path string, fn func() error) error {
 	return fn()
 }
 
+// OpenLocked opens (or makes) path and takes its exclusive lock without
+// waiting, returning ErrLocked when another handle holds it. The caller keeps
+// the returned file and lets it go with Release. The lock file is opened
+// without delete sharing, so another process cannot remove or rename it while
+// the lock is held.
+func OpenLocked(path string) (*os.File, error) {
+	if err := ensureDir(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
+	f, err := openLockFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := Try(f); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// Release unlocks f and closes it, letting another process take the lock.
+func Release(f *os.File) error {
+	if f == nil {
+		return nil
+	}
+	_ = Unlock(f)
+	return f.Close()
+}
+
 // openLockFile opens path, retrying briefly when Windows reports access
 // denied: two processes creating the same lock file at once can see that
 // transiently.

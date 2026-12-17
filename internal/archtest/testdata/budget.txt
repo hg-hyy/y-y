@@ -13,7 +13,10 @@ cmd/yy 12 0
 # internal/app prod 14656 -> 14684, test 13497 -> 13543: N4 audit integrity check at
 # startup (reportAuditBreak in auditlog.go/notify.go/entry.go, headless warning),
 # auditcheck_test.go and LOCALAPPDATA/XDG_CACHE_HOME isolation in main_test.go.
-internal/app 14684 13543
+# internal/app prod 14684 -> 14774, test 13543 -> 13702: N7 locks only for the chat on
+# show or running (sessionlock.go holds the store/lock helpers moved from context.go
+# and sessions.go, plus releaseDoneLock), and lock_scope_test.go with its helper process.
+internal/app 14774 13702
 internal/applog 105 95
 internal/approval 729 1053
 internal/archtest 4 356
@@ -24,7 +27,9 @@ internal/compact 174 160
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.
-internal/filelock 132 74
+# internal/filelock prod 132 -> 161: OpenLocked/Release keep the session lock file open
+# without delete sharing (N7).
+internal/filelock 161 74
 # internal/hooks prod 227 -> 242, test 152 -> 174: N2 Runner.OnRun callback and test.
 internal/hooks 242 174
 # internal/mcp prod 1398 -> 1565, test 902 -> 1076: N5 serve hardening (workspace
@@ -40,7 +45,9 @@ internal/prompt 296 350
 # internal/sandbox prod 175 -> 243, test 184 -> 282: N2 file-layer refusal to write
 # ~/.yy data in every mode and tests.
 internal/sandbox 243 282
-internal/session 774 556
+# internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
+# held, real path/case key).
+internal/session 774 676
 internal/skills 701 488
 # internal/snapshot prod 486 -> 604, test 232 -> 333: N1 safety.go path validation and tests.
 internal/snapshot 604 333

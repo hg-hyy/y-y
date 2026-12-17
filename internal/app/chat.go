@@ -532,7 +532,9 @@ func (a *app) done(t *turn) {
 			a.ticking = false
 		}
 		if a.finishDeleted(c) || a.cur == nil || c != a.cur {
-			// Another chat is open: its own state stays as it is.
+			// Another chat is open: its own state stays as it is, and a
+			// finished background chat lets go of its lock for `yy -c`.
+			releaseDoneLock(c, a.cur)
 			return
 		}
 		a.pinToEndFor(t)

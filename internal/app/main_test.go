@@ -7,26 +7,31 @@ import (
 
 // TestMain keeps the suite off the real profile: the app reads its config,
 // its sessions and its file history from the home and config folders, and a
-// test must not see (or write) the ones of whoever runs it.
+// test must not see (or write) the ones of whoever runs it. A helper process
+// started by a test keeps the profile it inherited, so the two processes
+// share one lock folder.
 func TestMain(m *testing.M) {
-	home, err := os.MkdirTemp("", "yy-test-home-")
-	if err != nil {
-		panic(err)
+	if os.Getenv("YY_LOCK_CHILD") == "" {
+		home, err := os.MkdirTemp("", "yy-test-home-")
+		if err != nil {
+			panic(err)
+		}
+		appdata, err := os.MkdirTemp("", "yy-test-appdata-")
+		if err != nil {
+			panic(err)
+		}
+		os.Setenv("USERPROFILE", home)
+		os.Setenv("HOME", home)
+		os.Setenv("APPDATA", appdata)
+		os.Setenv("XDG_CONFIG_HOME", appdata)
+		os.Setenv("LOCALAPPDATA", appdata)
+		os.Setenv("XDG_CACHE_HOME", appdata)
+		code := m.Run()
+		os.RemoveAll(home)
+		os.RemoveAll(appdata)
+		os.Exit(code)
 	}
-	appdata, err := os.MkdirTemp("", "yy-test-appdata-")
-	if err != nil {
-		panic(err)
-	}
-	os.Setenv("USERPROFILE", home)
-	os.Setenv("HOME", home)
-	os.Setenv("APPDATA", appdata)
-	os.Setenv("XDG_CONFIG_HOME", appdata)
-	os.Setenv("LOCALAPPDATA", appdata)
-	os.Setenv("XDG_CACHE_HOME", appdata)
-	code := m.Run()
-	os.RemoveAll(home)
-	os.RemoveAll(appdata)
-	os.Exit(code)
+	os.Exit(m.Run())
 }
 
 // isolateProfile points the config, sessions, file history and cache folders
