@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/microsoft/agent-framework-go/tool"
+
+	"yy/internal/desktop"
 )
 
 // TestToolSchemaBudget locks the tools' descriptions and JSON schemas: each
@@ -19,8 +21,11 @@ func TestToolSchemaBudget(t *testing.T) {
 		"read_file", "write_file", "edit_file", "bash", "calculate", "rg",
 		"fetch_url", "web_search",
 		"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval",
-		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add",
 	}
+	if desktop.Supported() {
+		wantNames = append(wantNames, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard")
+	}
+	wantNames = append(wantNames, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 	if len(list) != len(wantNames) {
 		t.Fatalf("got %d tools, want %d", len(list), len(wantNames))
 	}
@@ -49,9 +54,12 @@ func TestToolSchemaBudget(t *testing.T) {
 		perTool[name] = len(schema) + len(desc)
 		total += perTool[name]
 	}
-	// The budget: descriptions plus schemas, all twenty tools together. Raise
-	// it on purpose when a tool really needs more words.
-	const budget = 7848
+	// The budget: descriptions plus schemas, all tools together. Raise it on
+	// purpose when a tool really needs more words.
+	budget := 7848
+	if desktop.Supported() {
+		budget = 9340 // the five desktop_* tools of computer-use step B
+	}
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)
 	}
@@ -109,6 +117,11 @@ func TestToolSchemasMarkRequiredFields(t *testing.T) {
 		{"browser_click", nil, []string{"ref", "selector"}},
 		{"browser_type", []string{"text"}, []string{"ref", "selector", "submit"}},
 		{"browser_eval", []string{"script"}, nil},
+		{"desktop_screenshot", nil, nil},
+		{"desktop_windows", nil, nil},
+		{"desktop_focus", []string{"id"}, nil},
+		{"desktop_mouse", []string{"action"}, []string{"x", "y", "button", "count", "amount"}},
+		{"desktop_keyboard", []string{"action"}, []string{"text", "keys"}},
 		{"now", nil, nil},
 		{"ask_user", []string{"question"}, []string{"options"}},
 		{"skill_install", []string{"content"}, []string{"name", "force"}},

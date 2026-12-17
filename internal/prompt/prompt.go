@@ -35,14 +35,19 @@ var instructionsMD string
 
 // DefaultInstructions is the runtime description: what the loop does, what
 // the tools are, that the model owns its transcript, and what the meter line
-// means. It stays within 1600 characters.
-func DefaultInstructions(web bool, transcriptPath string) string {
-	tools := "read_file, write_file, edit_file, bash, calculate, rg, now, ssh, ssh_file, ask_user, skill_install, mcp_add"
+// means. It stays within 1600 characters. web adds the web and browser tools;
+// desktop adds the Windows desktop tools.
+func DefaultInstructions(web, desktop bool, transcriptPath string) string {
+	names := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg"}
 	if web {
-		tools = "read_file, write_file, edit_file, bash, calculate, rg, fetch_url, web_search, " +
-			"browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, now, ssh, ssh_file, ask_user, skill_install, mcp_add"
+		names = append(names, "fetch_url", "web_search",
+			"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval")
 	}
-	return instructionsFor(tools, transcriptPath)
+	if desktop {
+		names = append(names, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard")
+	}
+	names = append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
+	return instructionsFor(strings.Join(names, ", "), transcriptPath)
 }
 
 // BasicInstructions is the runtime description when only the four basic tools

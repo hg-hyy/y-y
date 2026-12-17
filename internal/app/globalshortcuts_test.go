@@ -49,15 +49,15 @@ func TestGlobalShortcutsRegister(t *testing.T) {
 	useFakeShortcuts(a, f)
 	a.applyGlobalShortcuts()
 
-	want := "ctrl+alt+space,ctrl+alt+n,ctrl+shift+space"
+	want := "ctrl+alt+space,ctrl+alt+n,ctrl+shift+space,ctrl+alt+esc"
 	if got := strings.Join(f.registered, ","); got != want {
 		t.Fatalf("registered %q, want %q", got, want)
 	}
 	if len(a.shortcutIssues.Peek()) != 0 {
 		t.Fatalf("unexpected shortcut issues: %+v", a.shortcutIssues.Peek())
 	}
-	if len(a.globalRegistered) != 3 {
-		t.Fatalf("yy holds %d shortcuts, want 3", len(a.globalRegistered))
+	if len(a.globalRegistered) != 4 {
+		t.Fatalf("yy holds %d shortcuts, want 4", len(a.globalRegistered))
 	}
 
 	// The new chat key starts a chat from wherever the person is.
@@ -83,8 +83,8 @@ func TestGlobalShortcutConflictsReported(t *testing.T) {
 		useFakeShortcuts(a, f)
 		a.applyGlobalShortcuts()
 
-		if got := strings.Join(f.registered, ","); got != "ctrl+alt+space,ctrl+shift+space" {
-			t.Fatalf("registered %q, want the other two keys", got)
+		if got := strings.Join(f.registered, ","); got != "ctrl+alt+space,ctrl+shift+space,ctrl+alt+esc" {
+			t.Fatalf("registered %q, want the other keys", got)
 		}
 		issues := a.shortcutIssues.Peek()
 		if len(issues) != 1 || issues[0].acc != "Ctrl+Alt+N" || issues[0].duplicate {
@@ -104,8 +104,8 @@ func TestGlobalShortcutConflictsReported(t *testing.T) {
 		useFakeShortcuts(a, f)
 		a.applyGlobalShortcuts()
 
-		if got := strings.Join(f.registered, ","); got != "ctrl+shift+space,ctrl+alt+n" {
-			t.Fatalf("registered %q, want the shared key once and the new chat key", got)
+		if got := strings.Join(f.registered, ","); got != "ctrl+shift+space,ctrl+alt+n,ctrl+alt+esc" {
+			t.Fatalf("registered %q, want the shared key once and the other keys", got)
 		}
 		issues := a.shortcutIssues.Peek()
 		if len(issues) != 1 || !issues[0].duplicate || issues[0].acc != "Ctrl+Shift+Space" {
@@ -127,8 +127,8 @@ func TestGlobalShortcutsCanBeTurnedOff(t *testing.T) {
 	useFakeShortcuts(a, f)
 	a.applyGlobalShortcuts()
 
-	if got := strings.Join(f.registered, ","); got != "ctrl+shift+space" {
-		t.Fatalf("registered %q, want only the voice key", got)
+	if got := strings.Join(f.registered, ","); got != "ctrl+shift+space,ctrl+alt+esc" {
+		t.Fatalf("registered %q, want only the voice and stop keys", got)
 	}
 }
 
@@ -142,7 +142,7 @@ func TestGlobalShortcutsFollowSettings(t *testing.T) {
 	f := &fakeShortcutRegistry{}
 	useFakeShortcuts(a, f)
 	a.applyGlobalShortcuts()
-	if got := strings.Join(f.registered, ","); got != "ctrl+alt+t,ctrl+alt+m,ctrl+shift+space" {
+	if got := strings.Join(f.registered, ","); got != "ctrl+alt+t,ctrl+alt+m,ctrl+shift+space,ctrl+alt+esc" {
 		t.Fatalf("registered %q, want the configured keys", got)
 	}
 	f.registered, f.unregistered = nil, nil
@@ -167,10 +167,10 @@ func TestGlobalShortcutsFollowSettings(t *testing.T) {
 	}
 	tt.Frame()
 
-	if got := strings.Join(f.unregistered, ","); got != "ctrl+alt+t,ctrl+alt+m,ctrl+shift+space" {
+	if got := strings.Join(f.unregistered, ","); got != "ctrl+alt+t,ctrl+alt+m,ctrl+shift+space,ctrl+alt+esc" {
 		t.Fatalf("unregistered %q, want the previous keys", got)
 	}
-	if got := strings.Join(f.registered, ","); got != "ctrl+alt+t,ctrl+alt+m,f9" {
+	if got := strings.Join(f.registered, ","); got != "ctrl+alt+t,ctrl+alt+m,f9,ctrl+alt+esc" {
 		t.Fatalf("registered %q, want the new voice key and the kept keys", got)
 	}
 	cfg := loadConfig()
@@ -189,7 +189,7 @@ func TestGlobalShortcutsReleased(t *testing.T) {
 	a.applyGlobalShortcuts()
 	a.releaseGlobalShortcuts()
 
-	want := "ctrl+alt+space,ctrl+alt+n,ctrl+shift+space"
+	want := "ctrl+alt+space,ctrl+alt+n,ctrl+shift+space,ctrl+alt+esc"
 	if got := strings.Join(f.unregistered, ","); got != want {
 		t.Fatalf("unregistered %q, want %q", got, want)
 	}
@@ -197,8 +197,8 @@ func TestGlobalShortcutsReleased(t *testing.T) {
 		t.Fatalf("yy still holds %v", a.globalRegistered)
 	}
 	a.releaseGlobalShortcuts()
-	if len(f.unregistered) != 3 {
-		t.Fatalf("unregistered %d keys after a second release, want 3", len(f.unregistered))
+	if len(f.unregistered) != 4 {
+		t.Fatalf("unregistered %d keys after a second release, want 4", len(f.unregistered))
 	}
 }
 
@@ -209,13 +209,33 @@ func TestShortcutConfigGlobalDefaults(t *testing.T) {
 	if empty.toggleWindowKey() != shortcutToggleDefault || empty.newChatKey() != shortcutNewChatDefault {
 		t.Fatalf("defaults = %q / %q", empty.toggleWindowKey(), empty.newChatKey())
 	}
-	off := shortcutConfig{ToggleWindow: " none ", NewChat: "Disabled"}
-	if off.toggleWindowKey() != "" || off.newChatKey() != "" {
-		t.Fatalf("turned off = %q / %q, want empty", off.toggleWindowKey(), off.newChatKey())
+	if empty.stopKey() != shortcutStopDefault {
+		t.Fatalf("stop default = %q, want %q", empty.stopKey(), shortcutStopDefault)
 	}
-	custom := shortcutConfig{ToggleWindow: " Ctrl+Alt+Y ", NewChat: "f10"}
-	if custom.toggleWindowKey() != "Ctrl+Alt+Y" || custom.newChatKey() != "f10" {
-		t.Fatalf("custom = %q / %q", custom.toggleWindowKey(), custom.newChatKey())
+	off := shortcutConfig{ToggleWindow: " none ", NewChat: "Disabled", Stop: "off"}
+	if off.toggleWindowKey() != "" || off.newChatKey() != "" || off.stopKey() != "" {
+		t.Fatalf("turned off = %q / %q / %q, want empty", off.toggleWindowKey(), off.newChatKey(), off.stopKey())
+	}
+	custom := shortcutConfig{ToggleWindow: " Ctrl+Alt+Y ", NewChat: "f10", Stop: "ctrl+alt+x"}
+	if custom.toggleWindowKey() != "Ctrl+Alt+Y" || custom.newChatKey() != "f10" || custom.stopKey() != "ctrl+alt+x" {
+		t.Fatalf("custom = %q / %q / %q", custom.toggleWindowKey(), custom.newChatKey(), custom.stopKey())
+	}
+}
+
+// TestEmergencyStopShortcutCancelsTheRun checks the stop key cancels the run
+// in flight from anywhere: the way out when a desktop tool is driving another
+// window and yy's own Stop button is not in front.
+func TestEmergencyStopShortcutCancelsTheRun(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	f := &fakeShortcutRegistry{}
+	useFakeShortcuts(a, f)
+	a.applyGlobalShortcuts()
+	cancelled := false
+	a.cancel = func() { cancelled = true }
+	f.fns["ctrl+alt+esc"]()
+	if !cancelled {
+		t.Fatal("the stop shortcut did not cancel the running task")
 	}
 }
 
@@ -276,7 +296,7 @@ func TestShortcutSettingsPageShowsSystemKeys(t *testing.T) {
 	}
 	tt.Frame()
 	for _, want := range []string{"System-wide shortcuts", "Show or hide the window", "Ctrl+Alt+Space",
-		"New chat", "Ctrl+Alt+N", "Voice input", "Ctrl+Shift+Space"} {
+		"New chat", "Ctrl+Alt+N", "Voice input", "Ctrl+Shift+Space", "Stop the running task", "Ctrl+Alt+Esc"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the shortcuts page lacks %q: %q", want, tt.Texts())
 		}

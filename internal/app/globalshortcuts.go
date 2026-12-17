@@ -64,7 +64,8 @@ func prettyAccelerator(acc string) string {
 }
 
 // globalShortcutSpecs are the system-wide keys yy registers: show or hide
-// the window, start a chat, and the voice key from the settings.
+// the window, start a chat, the voice key from the settings, and the
+// emergency stop that cancels the running task from anywhere.
 func (a *app) globalShortcutSpecs() []globalShortcut {
 	return []globalShortcut{
 		{
@@ -90,6 +91,12 @@ func (a *app) globalShortcutSpecs() []globalShortcut {
 				a.showWindow()
 				a.startVoice()
 			},
+		},
+		{
+			en:  "Stop the running task",
+			zh:  "停止当前任务",
+			acc: a.cfg.Shortcuts.stopKey(),
+			run: a.stop,
 		},
 	}
 }

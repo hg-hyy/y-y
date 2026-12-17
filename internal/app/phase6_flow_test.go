@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"yy/internal/desktop"
 	"yy/internal/hooks"
 	"yy/internal/prompt"
 	"yy/internal/session"
@@ -437,13 +438,16 @@ func TestExtensionsDefaultSnapshot(t *testing.T) {
 	sendAndWait(t, tt, a, "hello")
 	body := fm.bodyAt(0)
 	want := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg", "fetch_url", "web_search",
-		"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval", "now", "ssh", "ssh_file", "ask_user",
-		"skill_install", "mcp_add"}
+		"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"}
+	if desktop.Supported() {
+		want = append(want, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard")
+	}
+	want = append(want, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 	got := toolNamesOf(body)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools = %v, want exactly %v", got, want)
 	}
-	wantPrompt := prompt.DefaultInstructions(true, a.cur.store.Path())
+	wantPrompt := prompt.DefaultInstructions(true, desktop.Supported(), a.cur.store.Path())
 	if sys := systemTextOf(body); sys != wantPrompt {
 		t.Fatalf("system prompt changed from the default:\n--- got ---\n%s\n--- want ---\n%s", sys, wantPrompt)
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"yy/internal/approval"
+	"yy/internal/desktop"
 	"yy/internal/mcp"
 	"yy/internal/sandbox"
 	"yy/internal/session"
@@ -106,8 +107,12 @@ func TestToolsCommandAndUnsafeMutualExclusion(t *testing.T) {
 	}
 	sendPrompt(t, tt, "again")
 	waitTurnDone(t, tt, a, 8)
-	if n := len(toolNamesOf(fm.bodyAt(1))); n != 20 {
-		t.Fatalf("tools after /tools off = %d, want 20", n)
+	wantTools := 20
+	if desktop.Supported() {
+		wantTools += 5
+	}
+	if n := len(toolNamesOf(fm.bodyAt(1))); n != wantTools {
+		t.Fatalf("tools after /tools off = %d, want %d", n, wantTools)
 	}
 
 	// /tools and /unsafe are mutually exclusive: turning unsafe on turns

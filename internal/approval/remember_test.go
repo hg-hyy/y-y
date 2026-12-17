@@ -13,7 +13,8 @@ import (
 // scripts, browser_eval and the installers ask every time.
 func TestRememberableRules(t *testing.T) {
 	yes := []string{"bash", "write_file", "fetch_url", "browser_open", "ssh", "skill_install"}
-	no := []string{"", "mcp__srv__tool", "run_skill_script", "browser_eval", "skill_install", "mcp_add"}
+	no := []string{"", "mcp__srv__tool", "run_skill_script", "browser_eval", "skill_install", "mcp_add",
+		"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard"}
 	// skill_install is an installer: it must not be rememberable.
 	yes = []string{"bash", "write_file", "fetch_url", "browser_open", "ssh"}
 	for _, name := range yes {
@@ -44,6 +45,8 @@ func TestToolAllowedRuleSkipsDynamicTools(t *testing.T) {
 		{"browser_eval", false},
 		{"skill_install", false},
 		{"mcp_add", false},
+		{"desktop_mouse", false},
+		{"desktop_keyboard", false},
 	} {
 		c := &toolapproval.ToolAutoApprovalRuleContext{
 			FunctionCall: &message.FunctionCallContent{CallID: "1", Name: tc.name, Arguments: "{}"},

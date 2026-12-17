@@ -108,6 +108,38 @@ type BrowserEvalInput struct {
 	Script string `json:"script" jsonschema:"JavaScript expression, or statements using return, run in the page"`
 }
 
+// DesktopScreenshotInput is desktop_screenshot's arguments: none, it captures
+// the whole desktop as it is.
+type DesktopScreenshotInput struct{}
+
+// DesktopWindowsInput is desktop_windows' arguments: none.
+type DesktopWindowsInput struct{}
+
+// DesktopFocusInput is desktop_focus' arguments: a window id from
+// desktop_windows.
+type DesktopFocusInput struct {
+	ID uint64 `json:"id" jsonschema:"window id from desktop_windows"`
+}
+
+// DesktopMouseInput is desktop_mouse's arguments: one pointer action at a
+// screen position in virtual-screen pixels.
+type DesktopMouseInput struct {
+	Action string `json:"action" jsonschema:"move, click or scroll"`
+	X      int    `json:"x,omitempty" jsonschema:"screen x in pixels"`
+	Y      int    `json:"y,omitempty" jsonschema:"screen y in pixels"`
+	Button string `json:"button,omitempty" jsonschema:"click button: left (default), right or middle"`
+	Count  int    `json:"count,omitempty" jsonschema:"clicks, 1-3 (default 1)"`
+	Amount int    `json:"amount,omitempty" jsonschema:"scroll notches, -20 to 20, positive is up"`
+}
+
+// DesktopKeyboardInput is desktop_keyboard's arguments: text typed as
+// keystrokes, or one key chord such as ctrl+s.
+type DesktopKeyboardInput struct {
+	Action string `json:"action" jsonschema:"type or key"`
+	Text   string `json:"text,omitempty" jsonschema:"text to type (action=type, max 2000 characters)"`
+	Keys   string `json:"keys,omitempty" jsonschema:"key chord like ctrl+s or enter (action=key)"`
+}
+
 // SkillInstallInput is skill_install's arguments: a SKILL.md given as text,
 // written into the person's skills folder.
 type SkillInstallInput struct {

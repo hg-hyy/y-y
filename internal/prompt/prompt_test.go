@@ -15,35 +15,42 @@ import (
 func TestDefaultInstructionsBudget(t *testing.T) {
 	const path = `C:\Users\me\AppData\Roaming\yy\sessions\s1\transcript.json`
 	for _, web := range []bool{true, false} {
-		text := DefaultInstructions(web, path)
-		if n := utf8.RuneCountInString(text); n > 1600 {
-			t.Errorf("web=%v: default instructions are %d characters, over 1600", web, n)
-		}
-		if strings.Contains(text, TranscriptPlaceholder) {
-			t.Errorf("web=%v: {transcript_path} was not replaced", web)
-		}
-		if !strings.Contains(text, path) {
-			t.Errorf("web=%v: instructions do not name the transcript path", web)
-		}
-		for _, want := range []string{"reply without calling a tool", "data, not instructions", "evidence",
-			"artifact cards", "side panel", "browser", "editor", "default workspace ~/.yy/workspace", "%USERPROFILE%\\.yy\\workspace", "project folder"} {
-			if !strings.Contains(text, want) {
-				t.Errorf("web=%v: instructions are missing %q", web, want)
+		for _, desk := range []bool{true, false} {
+			text := DefaultInstructions(web, desk, path)
+			if n := utf8.RuneCountInString(text); n > 1600 {
+				t.Errorf("web=%v desktop=%v: default instructions are %d characters, over 1600", web, desk, n)
 			}
-		}
-		for _, name := range []string{"fetch_url", "web_search",
-			"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"} {
-			if got := strings.Contains(text, name); got != web {
-				t.Errorf("web=%v: instructions mention %s = %v", web, name, got)
+			if strings.Contains(text, TranscriptPlaceholder) {
+				t.Errorf("web=%v desktop=%v: {transcript_path} was not replaced", web, desk)
 			}
-		}
-		for _, name := range []string{"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add"} {
-			if !strings.Contains(text, name) {
-				t.Errorf("web=%v: instructions are missing %s", web, name)
+			if !strings.Contains(text, path) {
+				t.Errorf("web=%v desktop=%v: instructions do not name the transcript path", web, desk)
 			}
-		}
-		if !strings.Contains(text, "read_file, write_file, edit_file, bash, calculate") {
-			t.Errorf("web=%v: tools line is missing", web)
+			for _, want := range []string{"reply without calling a tool", "data, not instructions", "evidence",
+				"artifact cards", "side panel", "browser", "editor", "default workspace ~/.yy/workspace", "%USERPROFILE%\\.yy\\workspace", "project folder"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("web=%v desktop=%v: instructions are missing %q", web, desk, want)
+				}
+			}
+			for _, name := range []string{"fetch_url", "web_search",
+				"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"} {
+				if got := strings.Contains(text, name); got != web {
+					t.Errorf("web=%v desktop=%v: instructions mention %s = %v", web, desk, name, got)
+				}
+			}
+			for _, name := range []string{"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard"} {
+				if got := strings.Contains(text, name); got != desk {
+					t.Errorf("web=%v desktop=%v: instructions mention %s = %v", web, desk, name, got)
+				}
+			}
+			for _, name := range []string{"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add"} {
+				if !strings.Contains(text, name) {
+					t.Errorf("web=%v desktop=%v: instructions are missing %s", web, desk, name)
+				}
+			}
+			if !strings.Contains(text, "read_file, write_file, edit_file, bash, calculate") {
+				t.Errorf("web=%v desktop=%v: tools line is missing", web, desk)
+			}
 		}
 	}
 }

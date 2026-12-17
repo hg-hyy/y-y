@@ -13,10 +13,19 @@ First release with signed updates.
   (`ssh_file`: read, write and list remote files over SFTP), browser
   (including `browser_screenshot`, which attaches a PNG of the right-panel
   page to the next model step), web search, time, MCP servers, skills.
-  Images returned by tools (`browser_screenshot` and MCP image results)
-  reach the model as images; the text result only keeps an
+  Images returned by tools (`browser_screenshot`, `desktop_screenshot` and
+  MCP image results) reach the model as images; the text result only keeps an
   `[image <mime>, N bytes]` placeholder and the picture is not written to
   the transcript.
+- Desktop computer-use tools on Windows: `desktop_screenshot` (PNG of the
+  whole desktop, shown to the model as an image), `desktop_windows`,
+  `desktop_focus`, `desktop_mouse` and `desktop_keyboard`. All five ask for
+  approval in every mode except `unsafe`, can never be remembered for the
+  session, and are not mounted in `/plan` or with `/tools off`. The keyboard
+  tool's typed text goes through the command red lines, and `win+r`, `win+l`
+  and `alt+f4` are always refused. `Ctrl+Alt+Esc` (configurable as
+  `shortcuts.stop`) is a global emergency stop that cancels the running turn
+  and interrupts a desktop tool mid-input or mid-scroll.
 - `ssh_file` reads up to 8000 characters (32 KiB fetched, byte `offset` to
   continue), writes up to 1 MiB, lists up to 200 entries sorted by name, and
   times out after 60 seconds; it never deletes, renames, creates folders or

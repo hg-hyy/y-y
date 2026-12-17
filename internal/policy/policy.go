@@ -158,13 +158,22 @@ func LevelOf(name, argsJSON string, requiresApproval bool) Access {
 }
 
 // Explain returns the prohibition when the call crosses a red line, and nil
-// otherwise. Only command tools are checked: content checks make sense only for
-// tools that can run arbitrary commands.
+// otherwise. Command tools and desktop_keyboard are checked: content checks
+// make sense only for tools whose arguments can carry arbitrary commands.
 func Explain(name, argsJSON string) *Prohibition {
+	if IsDesktopTool(name) {
+		return explainDesktop(name, argsJSON)
+	}
 	if !IsCommandTool(name) {
 		return nil
 	}
-	text := commandText(argsJSON)
+	return explainText(commandText(argsJSON))
+}
+
+// explainText applies the red lines to text that would run as a command,
+// whether it is a shell command line or text about to be typed into another
+// program through desktop_keyboard.
+func explainText(text string) *Prohibition {
 	if text == "" {
 		return nil
 	}

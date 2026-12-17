@@ -52,7 +52,7 @@
 ## 1. 现状盘点
 
 **已具备**
-- 20 个默认工具（含 `browser_screenshot`，schema 预算 7848）、四模式审批（默认 `network`）与 91 条红线、沙箱、每轮目录快照与 `/undo`、会话持久化与 journal/repair、自动压缩与上下文看板、MCP 客户端与 Skills 安装器。
+- 20 个默认工具（Windows 上再加 5 个 `desktop_*` 桌面工具共 25 个；含 `browser_screenshot`，schema 预算 7848 / Windows 9340）、四模式审批（默认 `network`）与 91 条红线、沙箱、每轮目录快照与 `/undo`、会话持久化与 journal/repair、自动压缩与上下文看板、MCP 客户端与 Skills 安装器。
 - 依赖锁定与 CI：`go.mod` 锁定 `mygo@v1.0.0-beta.13.0.20261215151100-922687f5b0d8` 与 `agent-framework-go@v0.4.1-0.20261215144827-6bb694456d3c`（无本地 `replace`）；`.github/workflows/ci.yml` 在 windows-latest 跑 gofmt/vet/test/gcc `-race`/`build.cmd`，ubuntu 跑 linux 交叉编译；`framework-check.yml` 手动跑框架升级兼容检查；`release.yml` 推送 `v*` 标签签名发布。
 - mygo 集成：`mygo.json`（含 `updates` 更新源）+ `release.cmd`（`go tool mygo build`：安装包、签名更新归档与清单）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal/Diff）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量/更新）、自动更新（设置页检查/安装/进度/回滚提示）、中文/英文界面翻译、审批记录、窗口与面板状态记忆（`window-state.json` + `config.json` 的 `window`）、系统通知（后台回复完成/审批/`ask_user`，点击回到窗口或对应聊天）、全局快捷键（显示/隐藏窗口、新建聊天、语音键，冲突提示）、Diff 视图（`c1fc946`）。
 - 测试：78 个测试文件、377 个顶层测试函数（含 Diff 7 个、默认审批 2 个），`go vet ./...`、`go test ./... -count=1` 与 `-race`（gcc，16 个内部包）全绿；GitHub Actions run #9（`54261fb`）success。
@@ -407,3 +407,11 @@
   - **N12（`1e02d0a`）**：`/diff` 用每轮快照（`internal/snapshot/changes.go`，`meta.json` 记录 sha256）显示 `bash`/`ssh_file`/MCP 的工作区改动（Created/Updated/Deleted/undone，新→旧按轮），二进制文件只提示无法对比；编辑器切换聊天/新建聊天/关窗/退出前确认未保存修改（`docguard.go`），保存不再覆盖写盘期间的编辑；`ssh`/MCP 超长输出落 `outputs/`（20000 字符上限），每聊天 `outputs` 总量 32 MB 配额（删最旧）。
 - **文档与验收**：`docs/security.md`、`README.md`、`CHANGELOG.md`、`docs/handover.md` §10/§11、`.ai-memory/*`、`.workbuddy/memory/2026-12-17.md` 全部同步；终态 `archtest` 预算 `internal/app 15552/14821`、`internal/snapshot 876/477`、`internal/tools 2685/2209` 等；全量 `go test ./... -count=1` 与 `-race`（clang）通过（见 handover §11）。
 - **报告中 P2 #9–#13 的对应关系**：N8 写句柄/Job Object、N9 SSH 边界、N10 语音、N12 Diff/编辑器/outputs 已覆盖报告对应发现；其余“拆包 Phase 1–3 / 只读子 Agent / mcpskills”仍按 §7.6 观察后置。
+
+## 9. 2026-12-17 computer-use：步骤 A 与 B
+
+- **背景**：用户问「yy 是否具备 computer-use 能力」，确认现状只有右侧面板 WebView 的 DOM 级浏览器自动化（`browser_*`）、`bash`/`ssh`/MCP，缺截屏、工具结果图片进上下文、鼠标键盘窗口控制；定「先 A 后 B」。
+- **步骤 A（已完成）**：`browser_screenshot`（`internal/app/browsershot.go`）把右侧页面 PNG 作为图片交给模型；工具结果图片通道（`internal/app/shots.go`）按 `CallID` 在 Provider 中间件追加 `RoleUser` 图片消息，只随该步发送、不进 transcript；MCP 图片结果同走该通道（`internal/mcp` 的 `Result.Images`）。
+- **步骤 B（已完成）**：新增 `internal/desktop`（Windows 截屏/列窗口/聚焦/鼠标键盘）与 5 个 `desktop_*` 工具（仅 Windows 挂载，位置 `browser_*` 之后、`now` 之前；`/plan` 与 `/tools off` 不挂载）；`approval.externalTool` 含 `desktop_*`（`auto`/`network`/`always` 询问、`unsafe` 放行、不可记住）；`policy` 的桌面红线（`desktop_keyboard type` 文本按命令红线、`win+r`/`win+l`/`alt+f4` 硬拒）；`shortcuts.stop`（默认 `ctrl+alt+esc`）为第 4 个全局急停键，取消运行 ctx 时桌面工具循环立即中断；提示词/schema/flow/审批/红线测试按 `desktop.Supported()` 条件化（Windows 25 工具、schema 预算 9340；非 Windows 20 / 7848）；`internal/archtest` 预算新增 `internal/desktop 847 177` 并上调 app/approval/policy/prompt/tools（同次注释）。
+- **文档**：README、`docs/security.md`、`docs/port-design.md` 口径与文末补充、`docs/handover.md` §19/§20、`CHANGELOG.md`、`.ai-memory/*`、`.workbuddy/memory/2026-12-17.md`。
+- **后续可选**：真机验证桌面工具（审批弹窗、截图进上下文、鼠标键盘、急停键、`desktop_focus` 被系统拒绝时的提示）。

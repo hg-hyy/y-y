@@ -54,15 +54,22 @@
   `browser_screenshot` 截取右侧页面当前画面（PNG）并作为图片附给模型（只随该步发送一次，不进会话记录）；
   六个工具都需要审批（`network`/`always` 下询问），`browser_eval` 在 `auto` 下也会询问（可执行任意页面脚本，带着你在这站点的登录态）；
   headless 模式没有窗口，调用会返回明确提示；`tools.web=false` 时与 `fetch_url`/`web_search` 一起关闭。
-  工具返回的图片（`browser_screenshot` 与返回 image 内容的 MCP 工具）都以图片形式交给模型，文本里只留 `[image <mime>, N bytes]` 占位。
+  工具返回的图片（`browser_screenshot`、`desktop_screenshot` 与返回 image 内容的 MCP 工具）都以图片形式交给模型，文本里只留 `[image <mime>, N bytes]` 占位。
+  Windows 上还会挂 5 个桌面 computer-use 工具：`desktop_screenshot` 截取整块桌面（所有显示器，PNG）并作为图片交给模型（只随该步发送一次，不进会话记录）、
+  `desktop_windows` 列出可见的顶层窗口（编号、标题、类名、位置与尺寸，前台窗口排最前，最多 200 个）、
+  `desktop_focus` 把指定编号的窗口带到前台（最小化的先还原）、`desktop_mouse` 在屏幕像素坐标移动指针、点击（左/右/中键，1–3 次）或滚动滚轮（±20 格）、
+  `desktop_keyboard` 向当前前台窗口输入文本（≤2000 字符）或按下按键/组合键（如 `ctrl+s`、`enter`）。
+  五个工具都按外部工具审批（`auto`/`network`/`always` 都询问，`unsafe` 放行）且不能「本会话记住」；
+  `desktop_keyboard` 的输入文本同样按命令红线检查，`win+r`（打开「运行」）、`win+l`（锁屏）、`alt+f4`（关闭前台窗口）硬拒；
+  `/plan` 与 `/tools off` 下不挂载；其他平台不提供这五个工具。全局快捷键 `Ctrl+Alt+Esc` 是急停：取消正在运行的一轮（包括正在输入或滚动的桌面工具）。
   `skill_install` 把粘贴的 SKILL.md 文本写进 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`（要求 `---` front matter 里有 name 与 description，
   `force` 覆盖同名；下次会话进入技能索引，当前会话 `/skills` 与 `/NAME` 立即可用）；`mcp_add` 把 stdio server（`command`/`args`/`env`）
   或 HTTP server（`url`/`headers`）写进 `config.json` 的 `mcp_servers`（stdio 命令同样过红线检查；重启 yy 后生效）。
   两者写的是 yy 自己的配置目录，不受文件沙箱限制，但都需要审批（`auto`/`network`/`always` 都会询问），所以可以直接把
   SKILL.md 或 MCP 配置粘贴进输入框让 agent 安装，弹窗确认后再写入。
 - **审批与红线**：四种模式 `auto` / `network`（默认）/ `always` / `unsafe`；默认 `network` 下工作区内的写文件与普通命令自动放行，
-  联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、带网络模式的 `bash`）与外部工具先询问；`auto` 更少打扰，`always` 每次询问。
-  审批弹窗显示工具、参数摘要、当前模式，可勾选「本会话记住此工具」（仅固定工具可记住；`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file` 等动态执行/远端工具每次都询问，弹窗不显示记住复选框）；红线表 91 条在所有模式下硬拒，工具不会执行；另有 `CONFIG_TAMPER` 规则拒绝 shell 命令改写 `~/.yy` 下的 `config.json`、`hooks.json`、`approvals.json`、`auth.json`（含先 `cd ~/.yy` 再写文件名、`WriteAllText`、`curl -o`/`wget -O`/`-OutFile`、`mklink`/`ln -s` 指向 `~/.yy`、`yy mcp add/remove` 与 `yy skill add/remove` 等写法）；`SECRET_EXFIL` 把 `~/.yy` 下的 `auth.json`、`config.json`、`hooks.json`、`approvals.json` 与 `~/.ssh` 私钥、`.aws/credentials`、`.env` 一样视为秘密源，命令同时访问网络即硬拒（本地读取不触发）。文件工具在所有沙箱模式下都不能写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径。
+  联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、带网络模式的 `bash`）与外部工具（MCP 工具、`desktop_*` 等）先询问；`auto` 更少打扰，`always` 每次询问。
+  审批弹窗显示工具、参数摘要、当前模式，可勾选「本会话记住此工具」（仅固定工具可记住；`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*` 等动态执行/远端/桌面工具每次都询问，弹窗不显示记住复选框）；红线表 91 条在所有模式下硬拒，工具不会执行；另有 `CONFIG_TAMPER` 规则拒绝 shell 命令改写 `~/.yy` 下的 `config.json`、`hooks.json`、`approvals.json`、`auth.json`（含先 `cd ~/.yy` 再写文件名、`WriteAllText`、`curl -o`/`wget -O`/`-OutFile`、`mklink`/`ln -s` 指向 `~/.yy`、`yy mcp add/remove` 与 `yy skill add/remove` 等写法）；`SECRET_EXFIL` 把 `~/.yy` 下的 `auth.json`、`config.json`、`hooks.json`、`approvals.json` 与 `~/.ssh` 私钥、`.aws/credentials`、`.env` 一样视为秘密源，命令同时访问网络即硬拒（本地读取不触发）。文件工具在所有沙箱模式下都不能写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径。
 - **unsafe 模式**：会话级开关（不落盘），只挂 4 个基础工具，不弹审批、关闭文件沙箱、提示词缩成 4 行；
   窗口标题与界面显示 `UNSAFE` 标记；红线仍然硬拒。
 - **信任目录**：添加项目选好文件夹后立即询问是否信任（尚未回答的项目首次发消息时仍会询问）；未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`；设置面板「安全」页的 `Trusted folders` 可随时 `Revoke trust` / `Trust` 切换。
@@ -83,7 +90,7 @@
   窗口位置/尺寸与最大化状态由 mygo 记住（`%USERPROFILE%\.yy\window-state.json`），会话栏与右侧面板的宽度、折叠状态、
   面板标签记在 `config.json` 的 `window` 里；拖动分隔线、开关面板或切标签后约 0.3 秒写入，退出时立即落盘。
   窗口在后台或最小化时，回复完成、等待审批或 `ask_user` 提问会发系统通知，点击通知回到 yy（回复完成会直接打开对应聊天）；
-  系统级快捷键 `Ctrl+Alt+Space` 显示/隐藏窗口、`Ctrl+Alt+N` 新建聊天、`Ctrl+Shift+Space` 语音键，窗口失焦时也生效。
+  系统级快捷键 `Ctrl+Alt+Space` 显示/隐藏窗口、`Ctrl+Alt+N` 新建聊天、`Ctrl+Shift+Space` 语音键、`Ctrl+Alt+Esc` 停止当前任务（急停），窗口失焦时也生效。
 - **终端**：右侧面板的 Terminal 标签，基于 mygo 的终端插件（libghostty-vt）在 ConPTY 里跑本机 shell，可开多个标签；
   新终端的工作目录跟随当前会话（项目聊天用项目路径，无项目聊天用 `%USERPROFILE%\.yy\workspace`）；
   关标签、切换/删除聊天、退出时结束对应 shell。终端是给你手动用的，不经过 Agent 审批，也不在文件沙箱里。
@@ -221,7 +228,7 @@ dist/
 | Trusted folders | 已添加项目的信任状态，可点 `Revoke trust` / `Trust` 切换（保存到 `config.json` 并写审计） |
 
 设置面板分两栏：左侧是页面导航（`Theme` 主题、`Language` 语言、`Shortcuts` 快捷键、`Model` 模型、`Security` 安全、`Usage` token 消耗、`Updates` 更新），当前页的导航按钮有背景高亮，右侧是当前页的配置或明细，改动在 `Save` 时生效。
-主题页可选 `System` / `Light` / `Dark`（`System` 跟随 Windows 外观）；语言页可选 `中文` / `English`（保存为 `config.json` 的 `language`，默认 `en`；保存后界面立即切换语言，侧栏、输入框、设置面板、右侧面板、审批/提问弹窗与托盘菜单全部跟着翻译）；快捷键页可改发送键（`Enter` 或 `Ctrl+Enter`）与语音快捷键（`Ctrl+Shift+Space` / `Ctrl+Alt+V` / `F9`），并列出三项系统级快捷键（显示/隐藏窗口、新建聊天、语音输入）及冲突原因；语音输入按下录音、再按停止，经 OpenAI 兼容的 `/audio/transcriptions` 转写后填入输入框（不自动发送；地址/模型/独立 key 可在模型页的 Speech-to-text 三项配置，默认复用模型端点与 `whisper-1`；自定义端点必须 `https`，仅本机回环地址可用 `http`，且首次使用或地址变更后须弹窗确认才会发送录音）；模型页还含 MCP 与 skills 开关；安全页除审批模式、沙箱与信任目录（每项带 `Revoke trust` / `Trust` 按钮）外，还列出 hooks（只显示命令 sha256 前 16 位；`hooks.json` 在 yy 之外被改动时需在这里点 `Confirm hooks` 确认后才会运行）、审批记录（`%USERPROFILE%\.yy\approvals.json`）与审计日志（`audit.jsonl` 最近 8 条 + `Export audit log`）；`Updates` 页可用 `Check for updates` 手动检查更新并按提示 `Install and restart`；`Usage` 页是 token 消耗明细：顶部汇总所有会话的输入/输出/缓存/推理 token 与成本，下方按用量从大到小列出每个聊天（标题、总 token、`in / out / cached`、成本、模型、轮数与最后更新时间；没有价格的模型显示 `cost unknown`），数据来自各会话的 `meta.json`，打开面板或切到该页时重新读取。
+主题页可选 `System` / `Light` / `Dark`（`System` 跟随 Windows 外观）；语言页可选 `中文` / `English`（保存为 `config.json` 的 `language`，默认 `en`；保存后界面立即切换语言，侧栏、输入框、设置面板、右侧面板、审批/提问弹窗与托盘菜单全部跟着翻译）；快捷键页可改发送键（`Enter` 或 `Ctrl+Enter`）与语音快捷键（`Ctrl+Shift+Space` / `Ctrl+Alt+V` / `F9`），并列出四项系统级快捷键（显示/隐藏窗口、新建聊天、语音输入、停止当前任务）及冲突原因；语音输入按下录音、再按停止，经 OpenAI 兼容的 `/audio/transcriptions` 转写后填入输入框（不自动发送；地址/模型/独立 key 可在模型页的 Speech-to-text 三项配置，默认复用模型端点与 `whisper-1`；自定义端点必须 `https`，仅本机回环地址可用 `http`，且首次使用或地址变更后须弹窗确认才会发送录音）；模型页还含 MCP 与 skills 开关；安全页除审批模式、沙箱与信任目录（每项带 `Revoke trust` / `Trust` 按钮）外，还列出 hooks（只显示命令 sha256 前 16 位；`hooks.json` 在 yy 之外被改动时需在这里点 `Confirm hooks` 确认后才会运行）、审批记录（`%USERPROFILE%\.yy\approvals.json`）与审计日志（`audit.jsonl` 最近 8 条 + `Export audit log`）；`Updates` 页可用 `Check for updates` 手动检查更新并按提示 `Install and restart`；`Usage` 页是 token 消耗明细：顶部汇总所有会话的输入/输出/缓存/推理 token 与成本，下方按用量从大到小列出每个聊天（标题、总 token、`in / out / cached`、成本、模型、轮数与最后更新时间；没有价格的模型显示 `cost unknown`），数据来自各会话的 `meta.json`，打开面板或切到该页时重新读取。
 
 首次运行的环境变量也可以给初值：`OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`。
 
@@ -250,7 +257,8 @@ dist/
     "send": "enter",
     "voice": "ctrl+shift+space",
     "toggleWindow": "ctrl+alt+space",
-    "newChat": "ctrl+alt+n"
+    "newChat": "ctrl+alt+n",
+    "stop": "ctrl+alt+esc"
   },
   "approval": "network",
   "sandbox": "workspace_write",
@@ -285,7 +293,7 @@ dist/
 - 默认零配置可用：`workspace_write`、`network`、压缩关（开启后默认在窗口的 87% 处自动摘要）、todo/plan/memory 等扩展全关、MCP/skills 为空。
 - `language`：界面语言，`en`（默认）或 `zh`（也认 `zh-CN` / `zh-hans` / `中文`）；非法值按 `en` 处理，可在设置面板的「语言」页改。界面文案经 `internal/app/i18n.go` 的 `tr(en, zh)` 翻译，切换时用 `ui.DynamicOn` 整体重建视图；会话默认标题、审批记录模式与发给模型的文本仍按英文存储，只在显示层翻译。
 - `window`：窗口布局记忆。`sidebarWidth`（会话栏宽度，200–420，默认 252）、`sidebarClosed`（会话栏折叠）、`panelWidth`（右侧面板宽度，320–720，默认 400）、`panelOpen`（面板是否打开）、`panelTab`（面板标签：`web` / `files` / `doc` / `term`）；越界或未知值按默认/边界处理。窗口自身的位置、尺寸、最大化/全屏记在同目录的 `window-state.json`（mygo 的 `StateKey: "main"`），落在屏幕外时回落到主屏居中。
-- `shortcuts`：`send` 是发送键（`enter` 默认，或 `ctrl+enter`；选 `ctrl+enter` 时 Enter 换行）；`voice` 是语音快捷键（`ctrl+shift+space` 默认，或 `ctrl+alt+v` / `f9`）。全局快捷键 `toggleWindow` 显示/隐藏窗口（默认 `ctrl+alt+space`）、`newChat` 新建聊天（默认 `ctrl+alt+n`），写 `none` 可关闭；三项都由 mygo 的 `GlobalShortcut` 注册，窗口失焦时也生效，退出时注销。键值按 mygo 的加速键格式（如 `ctrl+alt+y`、`f10`），被其他程序占用或与 yy 自己的另一个快捷键重复时不会静默失败，会在设置面板「快捷键」页列出冲突原因并在启动/保存时提示。
+- `shortcuts`：`send` 是发送键（`enter` 默认，或 `ctrl+enter`；选 `ctrl+enter` 时 Enter 换行）；`voice` 是语音快捷键（`ctrl+shift+space` 默认，或 `ctrl+alt+v` / `f9`）。全局快捷键 `toggleWindow` 显示/隐藏窗口（默认 `ctrl+alt+space`）、`newChat` 新建聊天（默认 `ctrl+alt+n`）、`stop` 停止当前任务（默认 `ctrl+alt+esc`，急停：取消正在运行的一轮，桌面工具正在输入/滚动时立即中断），写 `none` 可关闭；四项都由 mygo 的 `GlobalShortcut` 注册，窗口失焦时也生效，退出时注销。键值按 mygo 的加速键格式（如 `ctrl+alt+y`、`f10`），被其他程序占用或与 yy 自己的另一个快捷键重复时不会静默失败，会在设置面板「快捷键」页列出冲突原因并在启动/保存时提示。
 - `compaction`：`enabled` 开关（默认 `false`，在输入框底部的上下文看板里改）；`percent` 是自动压缩的触发水位
   （窗口的百分比，有效范围 50–95，越界或未写按 87）；`reserve_tokens` 大于 0 时直接按它算水位（优先于 `percent`，
   等效水位为 `window - reserve_tokens`）；`window` 大于 0 时覆盖模型窗口，`keep_recent_tokens` 是摘要后保留的最近对话量。
@@ -415,14 +423,14 @@ Windows 上 `npx` 是 `.cmd` 包装脚本，`yy mcp add` 直接用 `exec.Command
   回答流式渲染并自动跟到底部，往上滚不会抢滚轮。
 - 自己的消息靠右，可原地编辑重发（Enter/Send 重发，Esc/Cancel 放弃）；右侧边缘是会话导航条。
 - 审批弹窗显示工具名、参数摘要、`Mode: ...` 与 `Remember this tool for this session` 复选框（不可记住的工具如 `ssh_file`、
-  `browser_eval`、`skill_install`、`mcp_add` 不显示该复选框），Deny / Allow；
+  `browser_eval`、`skill_install`、`mcp_add`、`desktop_*` 不显示该复选框），Deny / Allow；
   取消或超时按拒绝处理，理由回给模型。每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，以及模式自动放行的调用）
   都记入审批记录，可在设置面板「安全」页查看（时间、工具、摘要、决定与模式，标注 `auto` / `remembered`）或清空。
 - 信任弹窗首次在项目文件夹发送时出现，选择写入配置。
 - 关闭窗口留在托盘（Open yy / New chat / Quit yy）；单实例；`Quit yy` 真正退出并撤掉托盘图标；窗口不置顶。
 - 系统通知：窗口隐藏到托盘、最小化或不在前台时，回复完成（包括其他聊天里的回复）、审批弹窗出现、`ask_user` 提问会通过 mygo `NewNotification` 发通知；回复完成的通知点击后回到 yy 并打开该聊天，审批/提问通知点击后把窗口带回前台；窗口回到前台时清掉 yy 的通知。同一类通知会替换上一条（ID 为 `yy-turn-done` / `yy-approval` / `yy-question`）。
-- 全局快捷键（窗口失焦也生效）：`Ctrl+Alt+Space` 显示/隐藏窗口（在前台时隐藏，最小化或在后面时带到前台）、`Ctrl+Alt+N` 新建聊天、`Ctrl+Shift+Space` 语音键；语音键与设置面板「快捷键」页的语音快捷键联动（改选 `Ctrl+Alt+V` / `F9` 后全局键跟着变）。快捷键页列出当前三项全局键，冲突时用红色文字写明哪个键、为什么没注册，保存或启动时有 Toast 提示。
-- 设置面板两栏：左侧导航 `Theme` / `Language` / `Shortcuts` / `Model` / `Security` / `Usage`（选中项有背景高亮），右侧为当前页（可滚动）：主题页是 `System` / `Light` / `Dark` 分段选择；语言页是 `中文` / `English` 分段选择；快捷键页是发送键、语音快捷键与系统级快捷键列表（显示/隐藏窗口、新建聊天、语音输入及冲突提示）；模型页含 Provider、Base URL、API key、Model、MCP servers、Skills（自动压缩只放在上下文看板，模型页不再重复）；安全页含 Approval mode、Sandbox、Trusted folders 与审批记录列表（`Clear log` 清空）；`Usage` 页是 token 消耗明细（顶部汇总 + 按用量降序的聊天列表，读各会话 `meta.json`）。`Cancel` 不保留改动。
+- 全局快捷键（窗口失焦也生效）：`Ctrl+Alt+Space` 显示/隐藏窗口（在前台时隐藏，最小化或在后面时带到前台）、`Ctrl+Alt+N` 新建聊天、`Ctrl+Shift+Space` 语音键、`Ctrl+Alt+Esc` 停止当前任务（急停：取消正在运行的一轮，桌面工具正在输入或滚动时立即停下）；语音键与设置面板「快捷键」页的语音快捷键联动（改选 `Ctrl+Alt+V` / `F9` 后全局键跟着变）。快捷键页列出当前四项全局键，冲突时用红色文字写明哪个键、为什么没注册，保存或启动时有 Toast 提示。
+- 设置面板两栏：左侧导航 `Theme` / `Language` / `Shortcuts` / `Model` / `Security` / `Usage`（选中项有背景高亮），右侧为当前页（可滚动）：主题页是 `System` / `Light` / `Dark` 分段选择；语言页是 `中文` / `English` 分段选择；快捷键页是发送键、语音快捷键与系统级快捷键列表（显示/隐藏窗口、新建聊天、语音输入、停止当前任务及冲突提示）；模型页含 Provider、Base URL、API key、Model、MCP servers、Skills（自动压缩只放在上下文看板，模型页不再重复）；安全页含 Approval mode、Sandbox、Trusted folders 与审批记录列表（`Clear log` 清空）；`Usage` 页是 token 消耗明细（顶部汇总 + 按用量降序的聊天列表，读各会话 `meta.json`）。`Cancel` 不保留改动。
 - 输入框底部右侧是上下文用量小条：迷你进度条（≥70% 转橙、≥90% 转红）与 `Context <已用> / <窗口> · <百分比>`，
   点击（或再点一次收起）弹出上下文看板，面板内自动压缩开关与阈值滑杆即时生效并落盘，不重置当前会话。
 
@@ -506,7 +514,12 @@ yy/
     tools.go      calculate、now 与 fetch_url
     websearch.go  web_search：DuckDuckGo HTML 结果页抓取与解析
     askuser.go    ask_user 工具与提问弹窗：选项按钮 + 自定义文本输入
-    browsertools.go  浏览器工具：驱动右侧面板 WebView2（open / snapshot / click / type / eval）
+    browsertools.go  浏览器工具：驱动右侧面板 WebView2（open / snapshot / screenshot / click / type / eval）
+    browsershot.go   browser_screenshot：截取右侧页面 PNG 并经图片通道交给模型
+    desktoptools.go  桌面 computer-use 工具（Windows）：desktop_screenshot / windows / focus / mouse / keyboard
+    shots.go      工具结果图片通道：按 CallID 把图片附在下一步请求里（不进 transcript）
+    describe.go   步骤摘要文案：oneLineText 与 browserTargetText
+    shortcuts.go  快捷键配置（发送键、语音键、全局键含急停 stopKey）
     queue.go      插话排队：镜像会话注入队列、撤回未送出消息、运行结束丢弃
     headless.go   -p / --json / -c 命令行模式
     headless_*.go Windows 下附着控制台 / 其他平台空实现
@@ -523,7 +536,7 @@ yy/
     native/windows_amd64/ghostty-vt.dll  内嵌的终端库（libghostty-vt，SHA-256 见 native_windows.go）
     *_test.go     单元测试与 phase3–7 端到端流程测试（假 SSE + ui.Tester）
     testdata/golden/*.png  视觉基线（聊天主界面 / 设置页 × 亮 / 暗，golden_test.go）
-  internal/       approval / compact / hooks / mcp / models / policy / prompt / sandbox /
+  internal/       approval / compact / desktop（Windows 桌面截屏、窗口、鼠标键盘）/ hooks / mcp / models / policy / prompt / sandbox /
                   session / skills（含 yy skill 安装器）/ snapshot（每轮目录快照）/ tools / transcript /
                   applog / yyhome / archtest（架构门禁，测试专用）
   docs/           port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接与剩余工作）、roadmap.md（后续开发路线）、release.md（发布与自动更新）
@@ -560,6 +573,11 @@ yy/
   不支持密码交互，每次调用独立连接，超过 20000 字符的输出完整保存到会话 `outputs/` 目录）；`ssh_file` 用 SFTP 读写远端文件（`read`/`write`/`list`，上限 8000 字符 / 1 MiB / 200 条，
   60 秒超时，写入先写临时文件再改名覆盖、目标是符号链接时拒绝，无删除/重命名/建目录/改权限；远端路径不在本地沙箱、快照、`/undo`、`/diff` 与红线内，每次都询问且不可记住）；
   右侧面板终端已内置 SSH 标签（交互式 PTY、可缩放、连接/打开受 30 秒上限约束、断线后重新连接需要再开一个标签）。
+- **桌面工具（Windows computer-use）**：`desktop_*` 五个工具只在 Windows 上挂载，直接操作这台机器的桌面——截屏是整块虚拟屏（所有显示器），
+  输入发给当前前台窗口，`desktop_focus` 不保证系统一定把目标窗口带到最前（被系统拒绝时会返回明确提示）；每次调用都询问且不可记住，
+  `desktop_keyboard` 的文本按命令红线检查、`win+r`/`win+l`/`alt+f4` 硬拒，但鼠标键盘仍可能点到或输入到预期之外的窗口，
+  批准前请看清弹窗里的目标坐标、按钮与文字；截图会发给模型但不写入 transcript。全局快捷键 `Ctrl+Alt+Esc` 可随时急停（取消当前一轮）。
+  `desktop_*` 不挂载在 `/plan` 与 `/tools off` 下，`unsafe` 模式下只挂 4 个基础工具，因此也没有桌面工具。
 - **浏览器工具**：`browser_*` 只操作 yy 右侧面板的 WebView2，依赖窗口（headless 下返回提示）；页面渲染与脚本行为跟
   Chromium 有差异（WebView2 无独立浏览器进程的扩展体系），点击后的 SPA 路由更新可能需要再取一次 `browser_snapshot`；
   需要完整 Chromium 自动化时用外部 Playwright/CDP（见上文 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`）。

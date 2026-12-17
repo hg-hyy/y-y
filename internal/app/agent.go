@@ -29,6 +29,7 @@ import (
 	"yy/internal/approval"
 	"yy/internal/audit"
 	"yy/internal/compact"
+	"yy/internal/desktop"
 	"yy/internal/hooks"
 	"yy/internal/mcp"
 	"yy/internal/models"
@@ -297,12 +298,12 @@ func (a *app) instructions(transcriptPath string) string {
 		return prompt.UnsafeInstructions(transcriptPath)
 	}
 	if a.planOn() && !a.toolsMinimal() {
-		return planInstructions + "\n\n" + prompt.DefaultInstructions(a.cfg.Tools.web(), transcriptPath)
+		return planInstructions + "\n\n" + prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), transcriptPath)
 	}
 	if a.toolsMinimal() {
 		return prompt.BasicInstructions(transcriptPath)
 	}
-	return prompt.DefaultInstructions(a.cfg.Tools.web(), transcriptPath)
+	return prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), transcriptPath)
 }
 
 // planOn reports whether the session-only read-only plan mode is on.
@@ -493,6 +494,9 @@ func (a *app) tools() []tool.Tool {
 		// Basic tools only: read_file, write_file, edit_file and bash.
 		return list[:4]
 	}
+	if desktop.Supported() {
+		list = append(list, desktopTools(a)...)
+	}
 	list = append(list,
 		functool.MustNew(functool.Config{
 			Name:        "now",
@@ -551,6 +555,9 @@ func (a *app) toolNames() []string {
 	if a.cfg.Tools.web() {
 		names = append(names, "fetch_url", "web_search",
 			"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval")
+	}
+	if desktop.Supported() {
+		names = append(names, desktopToolNames()...)
 	}
 	return append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 }
@@ -1014,6 +1021,9 @@ func describeCall(name, args string) (lead, strong, tail string) {
 	if server, toolName, ok := mcp.ParseToolName(name); ok {
 		return tr("Called ", "调用 "), server + " " + toolName, ""
 	}
+	if lead, strong, tail, ok := describeDesktopCall(name, args); ok {
+		return lead, strong, tail
+	}
 	var in struct {
 		URL          string `json:"url"`
 		Query        string `json:"query"`
@@ -1193,25 +1203,4 @@ func describeCall(name, args string) (lead, strong, tail string) {
 		return tr("Used", "使用"), tr(" file memory", "文件记忆"), ""
 	}
 	return "Called ", name, ""
-}
-
-// oneLineText squashes whitespace and cuts a long argument to max runes.
-func oneLineText(s string, max int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > max {
-		return string(r[:max]) + "…"
-	}
-	return s
-}
-
-// browserTargetText names the element a browser_click or browser_type call
-// acts on: its CSS selector, or its snapshot ref as #N.
-func browserTargetText(ref int, selector string) string {
-	if s := oneLineText(selector, 60); s != "" {
-		return s
-	}
-	if ref > 0 {
-		return fmt.Sprintf("#%d", ref)
-	}
-	return ""
 }

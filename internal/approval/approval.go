@@ -3,7 +3,6 @@ package approval
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"strings"
 
@@ -77,12 +76,14 @@ func RequiresApproval(name string) bool {
 // runner, browser_eval, which runs arbitrary JavaScript in the page with the
 // person's sessions on that site, the two installers (skill_install and
 // mcp_add), which write into the person's .yy folder outside the file sandbox
-// and make instructions or a command part of later chats, or ssh_file, which
+// and make instructions or a command part of later chats, ssh_file, which
 // reads and writes files on a remote host outside the local sandbox, per-turn
-// snapshots and /undo. Every mode but unsafe asks before running them.
+// snapshots and /undo, or the desktop_* tools, which drive this computer's
+// screen, mouse and keyboard outside the workspace sandbox. Every mode but
+// unsafe asks before running them.
 func externalTool(n string) bool {
 	return strings.HasPrefix(n, "mcp__") || n == "run_skill_script" || n == "browser_eval" ||
-		n == "skill_install" || n == "mcp_add" || n == "ssh_file"
+		n == "skill_install" || n == "mcp_add" || n == "ssh_file" || policy.IsDesktopTool(n)
 }
 
 // Answer is what the user answered in the approval dialog.
@@ -171,18 +172,6 @@ func (c Call) num(key string) int {
 	return 0
 }
 
-// browserTarget names the element a browser_click or browser_type call acts
-// on: its CSS selector, or its snapshot ref as #N.
-func browserTarget(args map[string]string, ref int) string {
-	if s := oneLine(args["selector"], 80); s != "" {
-		return s
-	}
-	if ref > 0 {
-		return fmt.Sprintf("#%d", ref)
-	}
-	return ""
-}
-
 // Label is the one-line call shown in the approval dialog, such as
 // "bash rm -rf build" or "fetch_url example.com".
 func (c Call) Label() string {
@@ -193,6 +182,9 @@ func (c Call) Label() string {
 			label += " " + a
 		}
 		return label
+	}
+	if policy.IsDesktopTool(c.Name) {
+		return desktopLabel(c)
 	}
 	switch c.Name {
 	case "bash":
@@ -297,6 +289,9 @@ func (c Call) Detail() string {
 	args := c.args()
 	if server, tool, ok := mcp.ParseToolName(c.Name); ok {
 		return "Calls the MCP tool " + oneLine(tool, 100) + " on server " + oneLine(server, 100) + "."
+	}
+	if policy.IsDesktopTool(c.Name) {
+		return desktopDetail(c.Name, args)
 	}
 	switch c.Name {
 	case "bash":
@@ -413,14 +408,6 @@ func (c Call) Detail() string {
 	return "Runs the tool on this computer."
 }
 
-func oneLine(s string, max int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > max {
-		return string(r[:max]) + "…"
-	}
-	return s
-}
-
 // AutoRule turns the mode into an auto-approval rule for toolapproval. It only
 // ever approves calls the mode allows; Ask and Deny both return false so the
 // request is surfaced to the Bridge, which asks the user or refuses a red line.
@@ -489,7 +476,7 @@ func ToolAllowedRule(allowed func(name string) bool) toolapproval.AutoApprovalRu
 // the sandbox, snapshots and /undo, and the host can change on every call.
 func Rememberable(name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
-	if n == "" || strings.HasPrefix(n, "mcp__") {
+	if n == "" || strings.HasPrefix(n, "mcp__") || policy.IsDesktopTool(n) {
 		return false
 	}
 	switch n {

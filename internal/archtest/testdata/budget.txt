@@ -67,18 +67,29 @@ cmd/yy 12 0
 # browser_screenshot (browsershot.go), pictures tools take reach the model as
 # image_url parts through a function+provider middleware (shots.go) and MCP
 # image results (mcptools.go), with shots_test.go and the MCP image test.
-internal/app 16717 15928
+# internal/app prod 16717 -> 17005, test 15928 -> 16134: computer-use step B -
+# desktop_* tools (desktoptools.go, describe.go moved out of agent.go,
+# shortcuts.go split from config.go), the stop shortcut in globalshortcuts.go,
+# and tests (desktoptools_test.go, globalshortcuts_test.go, tools_schema_test.go,
+# phase6/phase7 flow tests).
+internal/app 17005 16134
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
 # internal/approval test 1068 -> 1078: browser_screenshot gating and label cases.
-internal/approval 746 1078
+# internal/approval prod 746 -> 821, test 1078 -> 1142: desktop_* tools ask in
+# every mode but unsafe and are never remembered; labels.go split out of
+# approval.go with the desktop labels and desktop_test.go.
+internal/approval 821 1142
 internal/archtest 4 356
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
 internal/audit 529 321
 internal/compact 174 160
+# internal/desktop: Windows computer-use core (screen capture, window list and
+# focus, mouse and keyboard input through SendInput, with ctx checks).
+internal/desktop 847 177
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.
@@ -103,14 +114,19 @@ internal/models 184 157
 # policy.go and bypass-spelling tests.
 # internal/policy prod 835 -> 854, test 495 -> 517: N3 yySecretReference for
 # ~/.yy auth/config/hooks/approvals as SECRET_EXFIL sources and tests.
-internal/policy 854 517
+# internal/policy prod 854 -> 948, test 517 -> 579: desktop.go applies the red
+# lines to desktop_keyboard (typed text as a command, refused chords) and
+# desktop_test.go.
+internal/policy 948 579
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 internal/procjob 208 107
 # internal/seal: HMAC seal key sealed with DPAPI, Sign/Verify and sidecar .sig files
 # (N2 hooks.json/config.json, N1 metadata).
 internal/seal 189 90
-internal/prompt 296 350
+# internal/prompt prod 296 -> 301, test 350 -> 357: DefaultInstructions takes a
+# desktop flag and names the desktop_* tools; prompt_test.go covers it.
+internal/prompt 301 357
 # internal/sandbox prod 175 -> 243, test 184 -> 282: N2 file-layer refusal to write
 # ~/.yy data in every mode and tests.
 # internal/sandbox prod 243 -> 393, test 282 -> 408: N8 handle-based OpenWrite
@@ -140,7 +156,8 @@ internal/snapshot 876 477
 # key like OpenSSH so an ed25519-only known_hosts entry is not a key mismatch
 # on a server that also offers ECDSA, and tests.
 # internal/tools prod 2709 -> 2713: BrowserScreenshotInput in inputs.go.
-internal/tools 2713 2242
+# internal/tools prod 2713 -> 2745: Desktop*Input argument shapes in inputs.go.
+internal/tools 2745 2242
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.
