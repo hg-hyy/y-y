@@ -35,13 +35,14 @@
   `glob`、`ignore_case` 与 `max_results`（默认 50，上限 200，30 秒超时）；只读、无副作用，不弹审批，未装 ripgrep 时返回明确提示。
   `web_search` 走 DuckDuckGo 的 HTML 结果页（无需 API key，可用 `YY_SEARCH_ENDPOINT` 指向镜像或代理），返回标题、链接与摘要；
   `fetch_url` 用来读整页内容；`now` 返回本机当前日期、时间、星期与 UTC 偏移（无副作用，不需审批）。
-  `ssh` 在远端主机执行一条命令：用 `~/.ssh` 里的私钥或 ssh-agent（`SSH_AUTH_SOCK`），支持 `user@host`、`host:port`
-  与 `~/.ssh/config` 别名（HostName/User/Port/IdentityFile），主机密钥按 `~/.ssh/known_hosts` 校验；
+  `ssh` 在远端主机执行一条命令：用 `~/.ssh` 里的私钥或 ssh-agent（`SSH_AUTH_SOCK`；`identity_file` 解析链接后必须仍在 `~/.ssh` 内），
+  支持 `user@host`、`host:port` 与 `~/.ssh/config` 别名（HostName/User/Port/IdentityFile，含通配与 `!` 否定），
+  连接与握手受 15 秒上限约束，主机密钥按 `~/.ssh/known_hosts` 校验；
   不支持密码交互与 TTY 程序，每次调用是一条独立命令（无持久会话）。
   `web_search`、`ssh` 与 `fetch_url` 一样需要审批（`network`/`always` 下询问），`ssh` 的远端命令同样受红线表与危险命令规则约束。
   `ssh_file` 用 SFTP 读写远端文件（`op` 为 `read` / `write` / `list`，`host` 规则与 `ssh` 相同，每次调用新建连接、15 秒握手、
   整次 60 秒超时）：`read` 从字节 `offset` 起读最多 32 KiB 并按 UTF-8 截到 8000 字符（截断时提示下次 `offset`），
-  `write` 用 `content` 覆盖写入（≤1 MiB，超限报错不写），`list` 按名称升序列出文件/目录（`name size mode mtime`，最多 200 条）；
+  `write` 用 `content` 覆盖写入（≤1 MiB，超限报错不写；先写同目录临时文件再改名覆盖，目标是符号链接时拒绝），`list` 按名称升序列出文件/目录（`name size mode mtime`，最多 200 条）；
   远端路径不展开 `~`，不支持 `rm`/`rename`/`mkdir`/`chmod`；远端文件不受本地沙箱、每轮快照、`/undo`、`/diff` 与红线约束，
   每次调用都需审批（`auto`/`network`/`always` 询问，`unsafe` 放行）且不能「本会话记住」；`/plan` 下不挂载。
   `ask_user` 让 agent 向人提问：弹窗显示问题，`options` 变成按钮，同时总有一个可输入自定义回答的输入框；
@@ -215,13 +216,11 @@ dist/
 | Trusted folders | 已添加项目的信任状态 |
 
 设置面板分两栏：左侧是页面导航（`Theme` 主题、`Language` 语言、`Shortcuts` 快捷键、`Model` 模型、`Security` 安全、`Usage` token 消耗、`Updates` 更新），当前页的导航按钮有背景高亮，右侧是当前页的配置或明细，改动在 `Save` 时生效。
-主题页可选 `System` / `Light` / `Dark`（`System` 跟随 Windows 外观）；语言页可选 `中文` / `English`（保存为 `config.json` 的 `language`，默认 `en`；保存后界面立即切换语言，侧栏、输入框、设置面板、右侧面板、审批/提问弹窗与托盘菜单全部跟着翻译）；快捷键页可改发送键（`Enter` 或 `Ctrl+Enter`）与语音快捷键（`Ctrl+Shift+Space` / `Ctrl+Alt+V` / `F9`），并列出三项系统级快捷键（显示/隐藏窗口、新建聊天、语音输入）及冲突原因；语音输入按下录音、再按停止，经 OpenAI 兼容的 `/audio/transcriptions` 转写后填入输入框（不自动发送；地址/模型可在模型页的 Speech-to-text 两项配置，默认复用模型端点与 `whisper-1`）；模型页还含 MCP 与 skills 开关；安全页除审批模式、沙箱与信任目录外，还列出审批记录（`%USERPROFILE%\.yy\approvals.json`）与审计日志（`audit.jsonl` 最近 8 条 + `Export audit log`）；`Updates` 页可用 `Check for updates` 手动检查更新并按提示 `Install and restart`；`Usage` 页是 token 消耗明细：顶部汇总所有会话的输入/输出/缓存/推理 token 与成本，下方按用量从大到小列出每个聊天（标题、总 token、`in / out / cached`、成本、模型、轮数与最后更新时间；没有价格的模型显示 `cost unknown`），数据来自各会话的 `meta.json`，打开面板或切到该页时重新读取。
+主题页可选 `System` / `Light` / `Dark`（`System` 跟随 Windows 外观）；语言页可选 `中文` / `English`（保存为 `config.json` 的 `language`，默认 `en`；保存后界面立即切换语言，侧栏、输入框、设置面板、右侧面板、审批/提问弹窗与托盘菜单全部跟着翻译）；快捷键页可改发送键（`Enter` 或 `Ctrl+Enter`）与语音快捷键（`Ctrl+Shift+Space` / `Ctrl+Alt+V` / `F9`），并列出三项系统级快捷键（显示/隐藏窗口、新建聊天、语音输入）及冲突原因；语音输入按下录音、再按停止，经 OpenAI 兼容的 `/audio/transcriptions` 转写后填入输入框（不自动发送；地址/模型/独立 key 可在模型页的 Speech-to-text 三项配置，默认复用模型端点与 `whisper-1`；自定义端点必须 `https`，仅本机回环地址可用 `http`，且首次使用或地址变更后须弹窗确认才会发送录音）；模型页还含 MCP 与 skills 开关；安全页除审批模式、沙箱与信任目录外，还列出 hooks（只显示命令 sha256 前 16 位；`hooks.json` 在 yy 之外被改动时需在这里点 `Confirm hooks` 确认后才会运行）、审批记录（`%USERPROFILE%\.yy\approvals.json`）与审计日志（`audit.jsonl` 最近 8 条 + `Export audit log`）；`Updates` 页可用 `Check for updates` 手动检查更新并按提示 `Install and restart`；`Usage` 页是 token 消耗明细：顶部汇总所有会话的输入/输出/缓存/推理 token 与成本，下方按用量从大到小列出每个聊天（标题、总 token、`in / out / cached`、成本、模型、轮数与最后更新时间；没有价格的模型显示 `cost unknown`），数据来自各会话的 `meta.json`，打开面板或切到该页时重新读取。
 
 首次运行的环境变量也可以给初值：`OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`。
 
-设置保存在 `%USERPROFILE%\.yy\config.json`（目录 0700、文件 0600）；API key 单独保存在同目录的 `auth.json`
-（0600，明文，仅本机使用），`config.json` 里不再写 key。旧版本 `config.json` 里的 `apiKey` 会在首次读取时
-自动迁移到 `auth.json` 并从 `config.json` 去掉。配置里的 `approval` 若写成 `unsafe`（或未知值）会按默认的 `network` 读取；
+设置保存在 `%USERPROFILE%\.yy\config.json`（目录 0700、文件 0600，带 yy 签名 `config.json.sig`；未签名或被改动的文件按默认配置读取）；API key 单独保存在同目录的 `auth.json`（0600，用 Windows DPAPI 加密，仅当前 Windows 账户可解），`config.json` 里不再写 key。旧版本 `config.json` 里的 `apiKey` 与 `auth.json` 里的明文 key 会在首次读取时自动迁移/加密。配置里的 `approval` 若写成 `unsafe`（或未知值）会按默认的 `network` 读取；
 已有配置里显式保存的 `auto`/`always` 保持不变；`sandbox` 默认 `workspace_write`。
 
 ## 配置
@@ -259,7 +258,7 @@ dist/
   "mcp": {"mount_tools": false},
   "skills": {"provider": false},
   "tool_output_max_chars": 20000,
-  "stt": {"baseURL": "", "model": ""},
+  "stt": {"baseURL": "", "model": "", "confirmedURL": ""},
   "compaction": {
     "enabled": false,
     "percent": 87,
@@ -286,20 +285,25 @@ dist/
   （窗口的百分比，有效范围 50–95，越界或未写按 87）；`reserve_tokens` 大于 0 时直接按它算水位（优先于 `percent`，
   等效水位为 `window - reserve_tokens`）；`window` 大于 0 时覆盖模型窗口，`keep_recent_tokens` 是摘要后保留的最近对话量。
   `/compact` 随时可以手动压缩，不受 `enabled` 影响。
-- API key 不写进 `config.json`，而是在 `%USERPROFILE%\.yy\auth.json`：`{"apiKey": "sk-..."}`（0600，明文）；
-  在设置面板或首次运行的 `OPENAI_API_KEY` 里填写的 key 都存到这里。`auth.json` 损坏时按未设置 key 处理。
+- API key 不写进 `config.json`，而是在 `%USERPROFILE%\.yy\auth.json`，用 Windows DPAPI 封装成
+  `{"protected": "<base64>", "sttDpapi": "<base64>"}`（0600；`sttDpapi` 是可选的独立语音转写 key）；
+  在设置面板或首次运行的 `OPENAI_API_KEY` 里填写的 key 都存到这里，旧版明文 key 首次读取时自动加密。
+  `auth.json` 损坏或复制到别的 Windows 账户时按未设置 key 处理；界面与 `/doctor` 只显示是否已设置。
 - 模型价格与上下文窗口内置在 `internal/models`，可在 `%USERPROFILE%\.yy\models.json` 覆盖：
   `{"my-model": {"input": 0.5, "cached": 0.1, "output": 1.5, "context_window": 128000}}`（美元/百万 token）。
 - 用户级 `AGENTS.md`、`skills/`、`commands/` 都放在 `%USERPROFILE%\.yy\` 下；项目级只读项目自己的 `AGENTS.md`（仅信任目录）。项目里没有 `AGENTS.md` 时可用 `/init` 从用户级拷贝一份。
 - 内置提示词在 `internal/prompt/yy.md`，构建时嵌入二进制；改它需要重新构建，运行时自定义请用用户级 `AGENTS.md`。
-- 仓库内的文件不能新增 MCP server、不能改 hooks 或审批/沙箱设置；生命周期 hooks 存在独立的 `hooks.json`（`{"on_session_start":"", "pre_bash":"", "post_bash":"", "post_turn":""}`，0600），旧 `config.json` 里的 `hooks` 首次读取时自动迁移过去；shell 命令改写这些文件会被 `CONFIG_TAMPER` 红线拒绝，文件工具（所有模式）也写不了 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 外的路径（解析链接后判定）。每次 hook 运行都会写审计（事件名、结果、命令 sha256 前 16 位，不记命令全文），可在设置面板「安全」页查看或导出。
-- shell / `ssh` / MCP 工具输出超过上限（shell 为 `tool_output_max_chars`，MCP 与 `ssh` 为 20000 字符）时，模型只看到中间被截断的视图，完整输出写到会话目录的 `sessions/<id>/outputs/`（>4 MB 时只保留头尾各 2 MB 并在文件中标注；每个聊天的 `outputs` 目录总量上限 32 MB，超出时先删最旧的保存文件）；工具结果附带文件路径。`/undo` 的快照按尝试保存（失败回合重试不覆盖上一份），`/plan [on|off]` 开启只读规划模式（只挂 read_file / calculate / rg / 联网读取 / now / ask_user，关闭后恢复），`/worktree [分支名|off]` 为当前聊天创建独立 git worktree 与分支（删除聊天时一起清理，非 git 项目会提示并保持原样）。
-- `yy mcp serve [--workspace <dir>]` 反向把 yy 的工作区工具（`yy_read_file` / `yy_write_file` / `yy_edit_file` / `yy_search` / `yy_bash` / `yy_now`）与会话读取（`yy_list_sessions` / `yy_read_session`）以 MCP stdio 服务提供给其他 MCP 客户端；文件仍在工作区沙箱内，`yy_bash` 仍拒绝红线命令。
+- 仓库内的文件不能新增 MCP server、不能改 hooks 或审批/沙箱设置；生命周期 hooks 存在独立的 `hooks.json`（`{"on_session_start":"", "pre_bash":"", "post_bash":"", "post_turn":""}`，0600，带 yy 签名 `hooks.json.sig`），旧 `config.json` 里的 `hooks` 首次读取时自动迁移过去；shell 命令改写这些文件会被 `CONFIG_TAMPER` 红线拒绝，文件工具（所有模式）也写不了 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 外的路径（解析链接后判定，写入经已校验的句柄完成）。`hooks.json` 的签名缺失或不符（例如在 yy 之外被改写）时其中的 hooks 一律不运行，需在设置面板「安全」页查看命令 sha256 前 16 位并点 `Confirm hooks` 确认；每次 hook 运行都会写审计（事件名、结果、命令 sha256 前 16 位，不记命令全文），可在设置面板「安全」页查看或导出。审计日志 `audit.jsonl` 每行带前一行哈希与本行 HMAC（密钥 DPAPI 封装在 `%LOCALAPPDATA%\yy\audit.key`，另有外部锚点 `audit.anchor` 与跨进程锁），改写、删除或截断会被启动/导出时的校验检出。
+- shell / `ssh` / MCP 工具输出超过上限（shell 为 `tool_output_max_chars`，MCP 与 `ssh` 为 20000 字符）时，模型只看到中间被截断的视图，完整输出写到会话目录的 `sessions/<id>/outputs/`（>4 MB 时只保留头尾各 2 MB 并在文件中标注；每个聊天的 `outputs` 目录总量上限 32 MB，超出时先删最旧的保存文件）；工具结果附带文件路径。`/undo` 的快照按尝试保存（失败回合重试不覆盖上一份），`/plan [on|off]` 开启只读规划模式（只挂 read_file / calculate / rg / 联网读取 / now / ask_user，不挂 MCP server 与 skills provider（含 `run_skill_script`），关闭后恢复；运行进行中拒绝切换），`/worktree [分支名|off]` 为当前聊天创建独立 git worktree 与分支（删除聊天时一起清理，非 git 项目会提示并保持原样）。
+- `yy mcp serve [--workspace <dir>]` 反向把 yy 的工作区工具（`yy_read_file` / `yy_write_file` / `yy_edit_file` / `yy_search` / `yy_bash` / `yy_now`）与会话读取（`yy_list_sessions` / `yy_read_session`）以 MCP stdio 服务提供给其他 MCP 客户端；工作区必须是项目文件夹（不能是盘根、用户主目录或其上级），会话只限记录在该工作区内的聊天，每次调用写审计；文件仍在工作区沙箱内，`yy_bash` 仅在 `--allow-bash` 时提供且仍拒绝红线命令；不监听网络端口。
 - 数据目录统一在 `%USERPROFILE%\.yy\` 下：`sessions/`（transcript、meta、journal）、`file-history/`（文件改动留底）、
   `snapshots/`（每轮开始前的工作区目录快照，供 `/undo` 使用）、`exports/`（`/export` 输出）、`memory/`（file memory 扩展）、
   `logs/yy.log`（运行日志，超过 1 MB 轮转为 `yy.log.1`）。
   另有 `approvals.json`（审批记录，最新在前，最多保留 100 条，0600 明文，可在设置面板「安全」页查看与清空）、
+  `audit.jsonl`（审计日志，0600，哈希链 + HMAC，可在设置面板「安全」页查看与导出）、
   `window-state.json`（窗口位置、尺寸与最大化/全屏，0600）。
+  签名密钥 `seal.key`、审计密钥/锚点/锁（`audit.key`/`audit.anchor`/`audit.lock`）与各聊天的锁文件（`locks/`）放在
+  `%LOCALAPPDATA%\yy\`（不在 `~/.yy` 里，DPAPI 封装）；窗口只锁当前显示或正在运行的聊天。
   旧位置 `%APPDATA%\yy\` 下的这些数据会在首次使用时自动迁移过来。
 
 ## 命令
@@ -537,7 +541,7 @@ yy/
 ## 已知边界
 
 - **shell 无沙箱**：`bash` 以当前用户权限运行，文件沙箱只管文件工具；审批与红线是防误操作，不是隔离边界。文件工具在所有模式下都拒绝写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径，`bash` 不在其内，靠 `CONFIG_TAMPER` 红线与 `SECRET_EXFIL` 拦常见写法（不防刻意绕过的脚本）。
-- **明文数据**：API key 在 `auth.json`（0600），transcript、目录快照、导出与留底均为明文；详见 `docs/security.md`。
+- **明文数据**：API key 在 `auth.json`（0600，DPAPI 加密），transcript、目录快照、导出与留底均为明文；详见 `docs/security.md`。
 - 只接了 OpenAI 兼容的 Chat Completions；Azure/Foundry、Anthropic 需要另接 provider。
 - `/undo` 的目录快照只覆盖会话工作区（项目目录或无项目聊天的默认工作区），忽略 `.git`、`.yy`、`node_modules` 等目录；
   单文件 >2 MB、超过 2000 个文件或总量 >64 MB 时跳过该轮快照（退回文件留底），只保留最近 20 轮。
@@ -545,12 +549,12 @@ yy/
 - 自动压缩默认关闭，可在输入框底部的上下文看板开启并调阈值（窗口的 50–95%，默认 87%），
   仅作上下文溢出兜底；`todo`/`plan`/`file_memory`/`llm_classifier`/`otel` 扩展默认关闭。
   看板的分项占比是按消息与工具清单估算的，`LastContextTokens` 有记录时按它等比缩放，脚注标 `default` 表示该模型不在价格/窗口表里、按 128K 计算。
-- 语音输入使用系统默认麦克风（`plugins/audiocapture`）录制 16 kHz 单声道 WAV 并 POST 到 OpenAI 兼容的 `/audio/transcriptions`；没有麦克风或端点失败时以 Toast 提示，不会把文本自动发送。面板文件浏览器只读浏览；编辑器支持多文件标签。窗口位置/尺寸（`window-state.json`）与会话栏/面板宽度、折叠状态、标签（`config.json` 的 `window`）会跨启动记住；拖动时约 0.3 秒防抖，异常退出可能丢掉最后一次未落盘的布局改动。
+- 语音输入使用系统默认麦克风（`plugins/audiocapture`）录制 16 kHz 单声道 WAV 并 POST 到 OpenAI 兼容的 `/audio/transcriptions`；自定义转写端点必须用 `https`（本机回环地址可用 `http`），只发送 `auth.json` 里独立的 `stt` key（没有则用模型 key，但绝不把模型 key 发给自定义端点），首次使用或地址变更须在弹窗确认后才发送录音，每次发送写审计；没有麦克风或端点失败时以 Toast 提示，不会把文本自动发送。面板文件浏览器只读浏览；编辑器支持多文件标签。窗口位置/尺寸（`window-state.json`）与会话栏/面板宽度、折叠状态、标签（`config.json` 的 `window`）会跨启动记住；拖动时约 0.3 秒防抖，异常退出可能丢掉最后一次未落盘的布局改动。
 - **通知与全局快捷键依赖系统**：Windows 的专注助手/勿扰或通知权限关闭时系统可能不显示 Toast（yy 不报错，只记日志）；全局快捷键被其他程序占用时不会生效，原因显示在设置面板「快捷键」页；通知只在窗口不可见/最小化/失焦（或回复来自另一个聊天）时发出，窗口在前台时不打扰。
-- **Remote SSH**：Agent 有 `ssh` 工具可在远端执行单条命令（密钥/ssh-agent、known_hosts 校验、`~/.ssh/config` 别名；
+- **Remote SSH**：Agent 有 `ssh` 工具可在远端执行单条命令（密钥/ssh-agent、`identity_file` 限于 `~/.ssh`、known_hosts 校验、`~/.ssh/config` 别名、15 秒握手上限；
   不支持密码交互，每次调用独立连接，超过 20000 字符的输出完整保存到会话 `outputs/` 目录）；`ssh_file` 用 SFTP 读写远端文件（`read`/`write`/`list`，上限 8000 字符 / 1 MiB / 200 条，
-  60 秒超时，无删除/重命名/建目录/改权限；远端路径不在本地沙箱、快照、`/undo`、`/diff` 与红线内，每次都询问且不可记住）；
-  右侧面板终端已内置 SSH 标签（交互式 PTY、可缩放、断线后重新连接需要再开一个标签）。
+  60 秒超时，写入先写临时文件再改名覆盖、目标是符号链接时拒绝，无删除/重命名/建目录/改权限；远端路径不在本地沙箱、快照、`/undo`、`/diff` 与红线内，每次都询问且不可记住）；
+  右侧面板终端已内置 SSH 标签（交互式 PTY、可缩放、连接/打开受 30 秒上限约束、断线后重新连接需要再开一个标签）。
 - **浏览器工具**：`browser_*` 只操作 yy 右侧面板的 WebView2，依赖窗口（headless 下返回提示）；页面渲染与脚本行为跟
   Chromium 有差异（WebView2 无独立浏览器进程的扩展体系），点击后的 SPA 路由更新可能需要再取一次 `browser_snapshot`；
   需要完整 Chromium 自动化时用外部 Playwright/CDP（见上文 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`）。

@@ -6,6 +6,8 @@
 >
 > 目标：把 TestStudio Agent 里**通用的内核**（红线、审批、工具语义、纪律口径、会话）移植进 yy，
 > 用 FreeHand 的理念裁剪模型可见面，用 agent-framework-go 的组件落地，不引入任何 TestStudio 业务。
+>
+> 口径声明（2026-12-17）：本文是设计与阶段验收记录，正文保留当时口径；后续变更以文末「后续补充」与 `docs/security.md`、`docs/handover.md` 为准。当前口径：默认 19 个工具（schema 预算 7717）；`auth.json` 为 DPAPI 封装（`protected`/`sttDpapi`）；会话锁在 `%LOCALAPPDATA%\yy\locks`（只锁当前显示或运行中的聊天）；`audit.jsonl` 为 HMAC 哈希链（`audit.key`/`audit.anchor`，启动与导出校验）；`config.json`/`hooks.json`/`meta.json` 带 yy 签名（`.sig`）；`internal/` 共 22 包（新增 `archtest`/`audit`/`dpapi`/`filelock`/`procjob`/`seal` 等）。
 
 ---
 
@@ -155,7 +157,7 @@ yy 的全部数据都在用户目录下的 `.yy`：配置、用户级指令/技�
 | 路径 | 内容 |
 |---|---|
 | `config.json` | provider/model/approval/sandbox/mcp_servers/trusted_folders/compaction/tools 开关（0600，**不含 API key**） |
-| `auth.json` | 模型端点密钥 `{"apiKey":"…"}`（0600；旧 `config.json` 的 `apiKey` 首次读取时自动迁移过来） |
+| `auth.json` | 模型端点密钥与可选的独立语音转写 key（`{"protected":"…","sttDpapi":"…"}`，0600，DPAPI 封装；旧明文 `apiKey` 首次读取时自动封装，旧 `config.json` 的 `apiKey` 首次读取时自动迁移过来） |
 | `models.json` | 模型上下文窗口/价格缓存（覆盖内置表） |
 | `AGENTS.md` | 用户级指令（每个会话首条消息带上） |
 | `skills/` | 用户级技能（`<name>/SKILL.md`） |

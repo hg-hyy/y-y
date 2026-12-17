@@ -12,18 +12,24 @@
   可切到 `auto`（更少询问）或 `always`（每次询问）。
 - **文件沙箱只管文件工具**：`workspace_write` 限制 `read_file` / `write_file` / `edit_file` / `rg` 的路径（解析 symlink/junction 后判定，链接指向工作区外一律拒绝），不管 `bash`，也不管 `ssh_file` 的远端路径。**所有模式**（含 `off` 与 `danger_full_access`）下，文件工具都不能写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径（`config.json`、`hooks.json`、`approvals.json`、`auth.json`、`sessions/` 等），同样解析 symlink/junction 后判定。
 - **默认工作区失败即关闭**：无项目聊天的默认工作区 `%USERPROFILE%\.yy\workspace` 创建失败时不回落用户主目录或当前目录，文件/命令工具直接报错（不会把 `.ssh` 等当成“工作区内”）。
-- **hooks 在独立文件**：生命周期钩子存 `%USERPROFILE%\.yy\hooks.json`，不在 `config.json` 里；shell 命令改写 `~/.yy/config.json`、`hooks.json`、`approvals.json`、`auth.json` 命中 `CONFIG_TAMPER` 红线，任何模式都硬拒——除完整路径与常见写命令外，也覆盖“先 `cd` 进 `~/.yy` 再只写文件名”、`[IO.File]::WriteAllText`、`curl -o` / `wget -O` / `Invoke-WebRequest -OutFile`、`mklink`/`ln -s` 指向 `~/.yy`，以及经 shell 调用 `yy mcp add/remove`、`yy skill add/install/remove`。文件工具一侧由沙箱兜底；shell 本身仍无沙箱（见第 1 节）。每次 hook 运行都会写审计（事件名、结果、命令 sha256 前 16 位，不记命令全文）。
-- **会话文件夹有进程锁**：`sessions/<id>` 同一时刻只允许一个 yy 进程写入（GUI、`yy -c` 或两个 headless 互斥），第二个进程收到“在另一个 yy 进程中打开”的明确提示。
+- **hooks 在独立文件且带签名**：生命周期钩子存 `%USERPROFILE%\.yy\hooks.json`，不在 `config.json` 里；shell 命令改写 `~/.yy/config.json`、`hooks.json`、`approvals.json`、`auth.json` 命中 `CONFIG_TAMPER` 红线，任何模式都硬拒——除完整路径与常见写命令外，也覆盖“先 `cd` 进 `~/.yy` 再只写文件名”、`[IO.File]::WriteAllText`、`curl -o` / `wget -O` / `Invoke-WebRequest -OutFile`、`mklink`/`ln -s` 指向 `~/.yy`，以及经 shell 调用 `yy mcp add/remove`、`yy skill add/install/remove`。文件工具一侧由沙箱兜底；shell 本身仍无沙箱（见第 1 节）。`hooks.json` 由 yy 用 `%LOCALAPPDATA%\yy\seal.key`（DPAPI 封装的 HMAC 密钥，在 `~/.yy` 之外）签名：签名缺失或不符时其中的 hooks 一律不运行，设置面板「安全」页只列出各命令的 sha256 前 16 位，确认（`Confirm hooks`）后才重新签名生效。`config.json`、会话/快照/留底的 `meta.json` 同样签名，未签名的 `config.json` 按默认配置读取。每次 hook 运行都会写审计（事件名、结果、命令 sha256 前 16 位，不记命令全文）。
+- **审计日志带密钥哈希链**：`audit.jsonl` 每行记录前一行哈希与本行 HMAC（密钥 DPAPI 封装在 `%LOCALAPPDATA%\yy\audit.key`），外部锚点 `audit.anchor` 记住最后一行，写入经跨进程锁串行化；改写、删除或截断都会被 `Verify` 检出。窗口启动与 headless 启动都会校验（不通过时 Toast/系统通知或 stderr 警告），导出前也会校验。
+- **会话文件夹有进程锁**：锁文件在 `%LOCALAPPDATA%\yy\locks`（按会话目录真实路径的小写哈希命名），不在聊天文件夹里；窗口只锁当前显示或正在运行的聊天（后台聊天结束后释放，其他聊天 `yy -c` 仍可继续），同一时刻只有一个 yy 进程能写同一聊天（GUI、`yy -c` 或两个 headless 互斥），第二个进程收到“在另一个 yy 进程中打开”的明确提示。
 - **未信任目录不加载 AGENTS.md 与项目 skills**：项目里的 `.yy/commands`、`.agents/skills`、`.yy/skills`、`AGENTS.md` 只在信任后读取。
-- **密钥文件权限 0600**：API key 单独存在用户配置目录的 `auth.json`（0600，明文），不写进 `config.json`；会话 transcript 也是明文。
+- **密钥文件 0600 且 DPAPI 封装**：模型 API key 与可选的独立语音转写 key 单独存在用户配置目录的 `auth.json`，用 Windows DPAPI 加密（只有当前 Windows 账户能解开），不写进 `config.json`；旧版本留下的明文 key 首次读取时自动封装。会话 transcript 仍是明文。
 - **红线永不越过**：所有模式（含 `unsafe`）下，命中红线表的命令都在进入审批前被硬拒，工具不会执行。
 - **`ssh` 是在另一台机器上以你的密钥执行命令**：`ssh` 工具经 SSH 协议在远端主机运行一条命令，认证只用
-  `~/.ssh` 私钥或 ssh-agent，主机密钥按 `~/.ssh/known_hosts` 校验；它同样受审批与红线/危险命令规则约束，
+  `~/.ssh` 私钥或 ssh-agent（`identity_file` 解析链接后必须仍在 `~/.ssh` 内），TCP 连接与握手受 15 秒上限约束，
+  主机密钥按 `~/.ssh/known_hosts` 校验；它同样受审批与红线/危险命令规则约束，
   但远端主机上的权限与文件不受本机沙箱保护（见第 5 节）。
 - **`ssh_file` 用你的密钥读写另一台机器上的文件**：`ssh_file` 经 SFTP 在远端主机读/写/列目录（`read`/`write`/`list`），
   认证与主机密钥校验同 `ssh`；每次调用都需审批（`auto`/`network`/`always` 询问，`unsafe` 放行）且**不可「本会话记住」**；
   远端路径不受本地沙箱、每轮快照、`/undo`、`/diff` 与红线约束（不是命令工具，不执行远端命令）；`read` 最多 8000 字符、
-  `write` 最多 1 MiB、`list` 最多 200 条，单次调用 60 秒超时（握手 15 秒）；不提供删除/重命名/建目录/改权限（见第 5 节）。
+  `write` 最多 1 MiB、`list` 最多 200 条，单次调用 60 秒超时（握手 15 秒）；`write` 先写同目录临时文件再改名覆盖
+  （优先 OpenSSH `posix-rename`），目标是符号链接时拒绝；不提供删除/重命名/建目录/改权限（见第 5 节）。
+- **语音输入只把录音发给你确认过的端点**：语音转写默认复用模型端点与 `whisper-1`，也可在设置里单独配置
+  `stt.baseURL`/`stt.model` 与独立的 `stt` key；自定义端点必须用 `https`（本机回环地址可用 `http`），只发送
+  `auth.json` 里它自己的 key（绝不发送模型 key），首次使用或地址变更后须在弹窗里确认才发送录音，每次发送都写审计（见第 5 节）。
 - **右侧面板终端是用户手动操作**：不经过模型、不经过审批、不受红线表与文件沙箱限制，以当前用户权限运行本机 shell；
   终端库 `ghostty-vt.dll` 内嵌在 `yy.exe` 里，启动时校验并释放到用户缓存（见第 6 节）。
 - **浏览器工具在页面里以你的登录态行动**：`browser_open` / `browser_snapshot` / `browser_click` / `browser_type` /
@@ -107,13 +113,15 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 
 | 数据 | 位置 | 权限 |
 |---|---|---|
-| 用户配置（审批/沙箱、MCP servers、信任目录、模型名与端点，**不含 API key 与 hooks**） | `%USERPROFILE%\.yy\config.json` | 目录 0700，文件 0600 |
-| 生命周期钩子（`on_session_start`/`pre_bash`/`post_bash`/`post_turn` 的 shell 命令） | `%USERPROFILE%\.yy\hooks.json` | 目录 0700，文件 0600 |
+| 用户配置（审批/沙箱、MCP servers、信任目录、模型名与端点，**不含 API key 与 hooks**；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\config.json` | 目录 0700，文件 0600 |
+| 生命周期钩子（`on_session_start`/`pre_bash`/`post_bash`/`post_turn` 的 shell 命令；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\hooks.json` | 目录 0700，文件 0600 |
 | shell / `ssh` / MCP 工具完整输出（超过模型上限时保存，>4 MB 保留头尾各 2 MB 并标注；每个聊天的 `outputs` 目录总量上限 32 MB，超出时先删最旧的保存文件） | `%USERPROFILE%\.yy\sessions\<id>\outputs\` | 目录 0700，文件 0600 |
-| API key（模型端点密钥，`{"apiKey":"…"}`） | `%USERPROFILE%\.yy\auth.json` | 目录 0700，文件 0600 |
-| 会话 transcript / meta / journal | `%USERPROFILE%\.yy\sessions\<id>\` | 目录 0700，文件 0600 |
-| 文件工具修改前的留底 | `%USERPROFILE%\.yy\file-history\` | 目录 0700，备份 0600 |
-| 每轮开始前的目录快照（工作区文件副本 + `meta.json`） | `%USERPROFILE%\.yy\snapshots\<id>\turn-NNNN\` | 目录 0700，文件 0600；保留最近 20 轮 |
+| 模型 API key 与可选的独立语音转写 key（DPAPI 封装，`protected`/`sttDpapi`） | `%USERPROFILE%\.yy\auth.json` | 目录 0700，文件 0600 |
+| 审计日志（哈希链 + HMAC，详见下文） | `%USERPROFILE%\.yy\audit.jsonl` | 目录 0700，文件 0600 |
+| 会话 transcript / meta / journal（`meta.json` 带 yy 签名） | `%USERPROFILE%\.yy\sessions\<id>\` | 目录 0700，文件 0600 |
+| 文件工具修改前的留底（`meta.json` 带 yy 签名） | `%USERPROFILE%\.yy\file-history\` | 目录 0700，备份 0600 |
+| 每轮开始前的目录快照（工作区文件副本 + `meta.json`，带 yy 签名） | `%USERPROFILE%\.yy\snapshots\<id>\turn-NNNN\` | 目录 0700，文件 0600；保留最近 20 轮 |
+| 签名密钥、审计密钥/锚点/锁、会话锁文件 | `%LOCALAPPDATA%\yy\`（`seal.key`、`audit.key`、`audit.anchor`、`audit.lock`、`locks/`） | 目录 0700，密钥 0600；DPAPI 封装，在 `~/.yy` 之外 |
 | `/export` 导出的 Markdown | `%USERPROFILE%\.yy\exports\<sid>.md` | 目录 0700，文件 0600 |
 | 运行日志（启动、轮次、错误、崩溃堆栈，不含对话内容） | `%USERPROFILE%\.yy\logs\yy.log` | 目录 0700，文件 0600 |
 | 审批记录（经过审批闸门的调用：时间、工具、摘要、决定、模式，不含完整参数与输出） | `%USERPROFILE%\.yy\approvals.json` | 目录 0700，文件 0600；最新在前，最多 100 条 |
@@ -124,13 +132,26 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 `memory/` 在首次读取/使用时自动移动到 `%USERPROFILE%\.yy\`；新旧两处同时存在时不合并、不删除旧目录。
 用户级 `AGENTS.md`、`skills/`、`commands/` 也都在这个目录下。
 
-- **API key**：单独保存在 `auth.json`（0600，明文），`config.json` 不再写 key，可放心把配置发给别人排查问题。
-  旧版本把 `apiKey` 写在 `config.json` 里：首次读取时自动迁移到 `auth.json` 并把 `config.json` 里的 key 去掉；
-  `auth.json` 损坏时按未设置 key 处理，不会回退去读 `config.json`。`auth.json` 不能进版本库。
-  界面与 `/doctor` 只显示「是否已设置」，不打印 key。清空设置里的 API key 会删除 `auth.json`。
+- **API key**：模型 API key 与可选的独立语音转写 key 保存在 `auth.json`，用 Windows DPAPI 封装成
+  `{"protected":"<base64>","sttDpapi":"<base64>"}`（0600；只有当前 Windows 账户能解开，复制到别的账户无效）。
+  `config.json` 不再写 key，可放心把配置发给别人排查问题。旧版本把 `apiKey` 写在 `config.json` 或明文写在
+  `auth.json` 里：首次读取时自动迁移/封装并重写。`auth.json` 损坏时按未设置 key 处理，不会回退去读 `config.json`。
+  `auth.json` 不能进版本库。界面与 `/doctor` 只显示「是否已设置」，不打印 key。清空设置里的 API key 会删除 `auth.json`
+  （若同时配置了语音转写 key 则保留后者）。
+- **签名与未签名文件**：`seal.key` 是 yy 自己的 32 字节 HMAC 密钥（DPAPI 封装，存在 `%LOCALAPPDATA%\yy\seal.key`）。
+  `config.json`、`hooks.json` 用同名 `.sig` 旁路签名；会话/快照/留底的 `meta.json` 把签名写在 `sig` 字段里。
+  签名缺失或不符时：`config.json` 按默认配置读取（改过的审批模式、沙箱、信任目录、MCP server 不生效），
+  `hooks.json` 里的 hooks 不运行（设置页可看命令哈希并确认），被改过的会话元数据（工作目录、worktree、信任标记等）不被采信。
+- **审计日志**：`audit.jsonl` 每行是一条 JSON 事件（`seq`、`time`、`type`、`session`、`tool`、`action`、`detail`、
+  `prev`、`hash`），`hash` 是带密钥的 HMAC-SHA256（覆盖 `prev` 与整行内容），密钥 `audit.key` 由 DPAPI 封装在
+  `%LOCALAPPDATA%\yy\`；外部锚点 `audit.anchor` 记录最后一条的序号与哈希。只改写、删除、插入或截断 `audit.jsonl`
+  都会与锚点或链不一致而被 `Verify` 检出；写入与校验经跨进程锁 `audit.lock` 串行化，`detail` 先经 `Sanitize`
+  折叠空白、打码类密钥文本并截到 300 字符（不记完整输出与文件内容）。窗口启动、headless 启动与导出前都会校验，
+  不通过时明确提示（窗口 Toast + 系统通知、headless 写 stderr），不会静默忽略。
 - **明文 transcript**：`sessions/<id>/transcript.json`、`meta.json`、`journal.jsonl` 以明文 JSON/JSONL
   保存完整对话与工具结果（含文件内容、shell 输出、网页抓取文本、`web_search` 查询与结果、`ssh` 远端命令
-  及其输出、`ssh_file` 读到的远端文件内容、浏览器工具读到的页面文本与 `browser_eval` 结果）。它们不加密，靠目录/文件权限保护；
+  及其输出、`ssh_file` 读到的远端文件内容、浏览器工具读到的页面文本与 `browser_eval` 结果）。它们不加密，靠目录/文件权限保护
+  （`meta.json` 带签名防篡改，但内容仍是明文）；
   在共享电脑或同步盘上使用时请自行评估，或用 `/export` 后自行清理。
 - **明文审批记录**：`approvals.json` 以明文 JSON 记录每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，
   以及模式自动放行的调用）：时间、工具名、摘要、决定、模式与 `auto`/`remembered` 标记，不保存完整参数与工具输出。
@@ -147,20 +168,23 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 
 | 能力 | 运行方式 | 审批/限制 |
 |---|---|---|
-| `read_file` / `write_file` / `edit_file` | 进程内读写工作区文件 | 受沙箱（`workspace_write`/`off`/`danger_full_access`）限制；写/改走审批闸门：`always` 下询问，默认 `network` 与 `auto` 下工作区内自动放行（有沙箱、留底与 `/undo`） |
-| `bash` | 本机 shell，当前用户权限 | 危险命令与联网命令按模式审批（默认 `network` 下联网命令询问）；红线硬拒；**无 OS 沙箱** |
+| `read_file` / `write_file` / `edit_file` | 进程内读写工作区文件 | 受沙箱（`workspace_write`/`off`/`danger_full_access`）限制；写/改走审批闸门：`always` 下询问，默认 `network` 与 `auto` 下工作区内自动放行（有沙箱、留底与 `/undo`）。写入通过已校验的句柄完成（`sandbox.OpenWrite`：不跟随重解析点打开，核对句柄最终路径仍在工作区内且不在 `~/.yy` 数据目录），防止检查后被换成链接（见第 1 节） |
+| `bash` | 本机 shell，当前用户权限；子进程在 Windows 上以挂起方式创建并加入 kill-on-close 的 Job Object，其他系统放入独立进程组 | 危险命令与联网命令按模式审批（默认 `network` 下联网命令询问）；红线硬拒；**无 OS 沙箱**；超时/取消/结束时结束整棵子进程树（`internal/procjob`） |
 | `rg` | 调用本机 ripgrep 进程按正则搜索工作区文本（`path`/`glob`/`ignore_case`/`max_results`，30 秒超时） | 只读、不弹审批；路径经文件沙箱读检查（不能搜工作区之外）；本机需已安装 ripgrep |
 | `fetch_url` | 进程内 HTTP 抓取网页/文本 | 联网工具；`network`/`always` 下询问 |
 | `web_search` | 进程内把查询 POST 到 DuckDuckGo HTML 结果页（或 `YY_SEARCH_ENDPOINT` 指定的镜像/代理）并解析标题/链接/摘要 | 联网工具；`network`/`always` 下询问；`tools.web=false` 与 `fetch_url` 一起关闭；查询内容会发给该端点 |
 | `now` | 进程内读本机时间（日期、时间、星期、UTC 偏移） | 只读、无参数、无副作用，不需审批 |
 | `ask_user` | 进程内弹窗向用户提问（`options` 显示为按钮，另有自定义文本输入框），把回答作为工具结果返回 | 只读、无副作用，不需审批；headless 或无人回答时直接告诉模型自行决定；同时只开一个问题，10 分钟超时 |
-| `ssh` | 用 `golang.org/x/crypto/ssh` 连远端主机执行一条命令；私钥来自 `~/.ssh` 或 ssh-agent，主机密钥按 `known_hosts` 校验，不支持密码交互 | 命令工具，与 `bash` 同级：需审批，远端命令文本同样过红线、SECRET_EXFIL 与危险命令规则；`network`/`always` 下询问；远端主机上的权限与文件**不受本机沙箱约束** |
-| `ssh_file` | 用 `github.com/pkg/sftp` 在远端主机读写文件（`read`/`write`/`list`）；认证与 `known_hosts` 校验同 `ssh`，每次调用新建连接（15 秒握手、整次 60 秒超时），`read` 读 32 KiB 后按 UTF-8 截到 8000 字符（`offset` 字节偏移），`write` ≤1 MiB（超限报错不写），`list` 按名升序 ≤200 条；不展开 `~`，无删除/重命名/建目录/改权限 | 按外部工具审批：`auto`/`network`/`always` 每次询问、`unsafe` 放行；**不可「本会话记住」**（弹窗不显示复选框）；`policy.ReachesNetwork` 计为联网工具；不是命令工具，不走红线；远端路径**不受本地沙箱、快照、`/undo`、`/diff` 约束**；`/plan` 下不挂载 |
-| MCP tools | `yy mcp` 配置的 stdio 子进程或 HTTP 服务 | 原生挂载时一律按外部工具审批（`unsafe` 外）；stdio server 以当前用户权限运行 |
-| Skills 脚本 | 复制到临时目录后用 python/node/bash/pwsh 执行；独立 60 秒超时并结束子进程树，输出截到 8000 字符 | 仅在开启 skills provider 时可用；`run_skill_script` 需审批（`unsafe` 外），且不能被“本会话记住” |
+| `ssh` | 用 `golang.org/x/crypto/ssh` 连远端主机执行一条命令；私钥来自 `~/.ssh` 或 ssh-agent（`identity_file` 解析链接后必须仍在 `~/.ssh` 内），连接与握手受 15 秒上限约束，主机密钥按 `known_hosts` 校验，不支持密码交互 | 命令工具，与 `bash` 同级：需审批，远端命令文本同样过红线、SECRET_EXFIL 与危险命令规则；`network`/`always` 下询问；超过 20000 字符的输出完整保存到会话 `outputs/`；远端主机上的权限与文件**不受本机沙箱约束** |
+| `ssh_file` | 用 `github.com/pkg/sftp` 在远端主机读写文件（`read`/`write`/`list`）；认证与 `known_hosts` 校验同 `ssh`，每次调用新建连接（15 秒握手、整次 60 秒超时），`read` 读 32 KiB 后按 UTF-8 截到 8000 字符（`offset` 字节偏移），`write` ≤1 MiB（超限报错不写，先写同目录临时文件再改名覆盖，目标为符号链接时拒绝），`list` 按名升序 ≤200 条；不展开 `~`，无删除/重命名/建目录/改权限 | 按外部工具审批：`auto`/`network`/`always` 每次询问、`unsafe` 放行；**不可「本会话记住」**（弹窗不显示复选框）；`policy.ReachesNetwork` 计为联网工具；不是命令工具，不走红线；远端路径**不受本地沙箱、快照、`/undo`、`/diff` 约束**；`/plan` 下不挂载 |
+| MCP tools | `yy mcp` 配置的 stdio 子进程或 HTTP 服务；stdio 子进程同样放进 kill-on-close 的 Job Object | 原生挂载时一律按外部工具审批（`unsafe` 外）；stdio server 以当前用户权限运行；超过 20000 字符的结果截断显示，完整内容保存到会话 `outputs/` |
+| Skills 脚本 | 复制到临时目录后用 python/node/bash/pwsh 执行；独立 60 秒超时并结束子进程树，输出截到 8000 字符 | 仅在开启 skills provider 时可用；`run_skill_script` 需审批（`unsafe` 外），且不能被“本会话记住”；`/plan` 下不挂载 |
 | `browser_open` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_eval` | 在右侧面板的 WebView2 页面里加载、读取、点击、输入或执行 JS（headless 无窗口，直接返回提示） | 都需审批：`network`/`always` 下询问；`browser_eval` 按外部工具对待，`auto` 下也询问；`tools.web=false` 时与 `fetch_url`/`web_search` 一起关闭。页面里的操作带着你的登录态，可触发真实提交 |
 | `skill_install` / `mcp_add` | 进程内把粘贴的 SKILL.md 写入 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`，或把 MCP server 写入 `config.json` 的 `mcp_servers` | 写的是 yy 配置目录（不在文件沙箱内）；按外部工具审批：`auto`/`network`/`always` 下询问，`unsafe` 放行；`mcp_add` 的 stdio 命令先过红线；安装的 skill/MCP 在后续会话生效，MCP 的 stdio server 之后以当前用户权限运行 |
-| Hooks | 用户 `hooks.json` 里的 shell 命令，在本机执行 | 只来自用户 `hooks.json`；`pre_bash` 失败会拒绝命令，其它 hook 失败只忽略；文件工具（所有模式）与 shell 命令都不能写 hooks.json/配置（沙箱 + `CONFIG_TAMPER` 红线）；每次运行写审计（事件、结果、命令哈希，不记命令全文） |
+| Hooks | 用户 `hooks.json` 里的 shell 命令，在本机执行 | 只来自用户 `hooks.json`，且文件必须带 yy 签名（未签名/被改动时不运行，设置页确认哈希后重新签名）；`pre_bash` 失败会拒绝命令，其它 hook 失败只忽略；文件工具（所有模式）与 shell 命令都不能写 hooks.json/配置（沙箱 + `CONFIG_TAMPER` 红线）；每次运行写审计（事件、结果、命令哈希，不记命令全文） |
+| 语音输入 | 系统默认麦克风录 16 kHz 单声道 WAV，POST 到 OpenAI 兼容的 `/audio/transcriptions` | 自定义端点必须 `https`（回环地址可用 `http`），只用 `auth.json` 里独立的 `stt` key（绝不发模型 key），首次使用/地址变化须弹窗确认；每次发送写审计（`TypeVoice`）；识别文本填入输入框不自动发送 |
+| `yy mcp serve` | 以 stdio 向另一个 MCP 客户端提供工作区工具与会话读取（不监听网络端口） | 工作区必须是项目文件夹（不能是盘根、用户主目录或其上级）；会话列表/读取只限记录在该工作区内的聊天；每次调用写审计；`yy_bash` 仅在 `--allow-bash` 时提供且仍拒绝红线命令；无审批弹窗（客户端即你本人的程序） |
+| `/plan` 只读规划模式 | 会话级切换工具集与提示词 | 只挂只读工具；MCP server 与 skills provider（含 `run_skill_script`）都不挂载；运行进行中拒绝切换（`/plan` 提示等本轮结束或先停止），避免中途抽掉工具 |
 | 右侧面板浏览器 | 系统 WebView2 | 显示网页；网页内容同样可能含提示词注入；用户手动输入地址不经过模型，浏览器工具由模型调用并经审批 |
 | 右侧面板终端 | 本机 shell（Windows 为 ConPTY）或 SSH 终端标签（PTY + 缩放），当前用户权限，本机终端工作目录为当前会话文件夹或默认工作区 | 用户手动操作，不是模型工具；不经审批、不在文件沙箱/红线内；关闭标签、切换或删除聊天、退出时结束 shell |
 
@@ -208,16 +232,21 @@ MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**�
 ```bash
 go test ./internal/policy        # 红线表 91 条，全部有 code/reason/alternative；配置写入保护 CONFIG_TAMPER（含 ~/.yy 文件层/别名/下载写入/yy CLI 写入）；SECRET_EXFIL 含 auth.json/config.json/hooks.json/approvals.json 与本地读取放行；浏览器与 ssh_file 算联网工具
 go test ./internal/approval      # 四模式矩阵、拒绝理由、红线在四模式全部拒绝且工具零执行、审批桥、浏览器/安装/ssh_file 审批矩阵、动态工具不可记住
-go test ./internal/sandbox       # 路径穿越/越界/模式解析；symlink/junction 越界拒绝；所有模式拒绝写 ~/.yy 下除 workspace/worktrees 外的路径（含经链接别名）
-go test ./internal/hooks         # hooks.json 读取与迁移、事件命令执行、OnRun 回调（每次运行上报审计，缺失 hook 不回调）
-go test ./internal/audit         # 审计哈希链、Verify/Recent/Export
+go test ./internal/sandbox       # 路径穿越/越界/模式解析；symlink/junction 越界拒绝；所有模式拒绝写 ~/.yy 下除 workspace/worktrees 外的路径（含经链接别名）；OpenWrite 按句柄校验最终路径、拒绝重解析点
+go test ./internal/hooks         # hooks.json 读取/签名/迁移、未签名不运行与 Pending/Confirm、事件命令执行、OnRun 回调（每次运行上报审计，缺失 hook 不回调）
+go test ./internal/seal          # 签名密钥（DPAPI 封装）签名/校验/旁路签名文件/原子写；篡改内容或签名不通过
+go test ./internal/dpapi         # Windows DPAPI 封装/解封与损坏数据处理
+go test ./internal/audit         # 审计 HMAC 哈希链、外部锚点、跨进程锁、篡改/删除/截断检出、Verify/Recent/Export、Sanitize
+go test ./internal/filelock      # 跨进程独占锁：占用时 Try 返回 ErrLocked、释放后可再取、With 串行化
+go test ./internal/procjob       # 子进程以挂起方式创建并加入 kill-on-close Job Object；Kill/Close 结束整棵进程树（非 Windows 为独立进程组）
 go test ./internal/prompt        # 提示词预算、unsafe 四行 ≤78 列、信任边界、浏览器工具名随 tools.web 开关
-go test ./internal/tools         # SSH 客户端：远端命令/退出码/stderr、~/.ssh/config 别名、known_hosts 校验、超时；ssh_file SFTP 读写列目录、截断/上限/超时/拒绝未知主机；RunCommand 超时与输出上限
-go test ./internal/snapshot      # 每轮目录快照：/undo 还原 shell 改动、失败尝试另存不覆盖、逐轮回退、超限拒绝、只留最近 20 轮
-go test ./internal/session       # 会话文件夹进程锁：同一会话第二个进程得到明确提示，释放后可再开
-go test ./internal/skills        # yy skill 安装器：本地/git 安装、--name/--force、非法名、多 skill、移除；skill_install 文本安装
-go test ./internal/mcp           # MCP CLI 与配置读写；mcp_add 的 AddServer 写入/替换/校验
-go test ./...                    # 含主包端到端流程（假 SSE 服务）
+go test ./internal/tools         # SSH 客户端：远端命令/退出码/stderr、~/.ssh/config 别名、identity_file 限于 ~/.ssh、握手超时、known_hosts 校验、超时；ssh_file SFTP 读写列目录、临时文件+改名原子写、拒绝符号链接目标、截断/上限/超时/拒绝未知主机；RunCommand 超时与输出上限；文件写入经 OpenWrite
+go test ./internal/snapshot      # 每轮目录快照：/undo 还原 shell 改动、失败尝试另存不覆盖、逐轮回退、超限拒绝、只留最近 20 轮、meta 签名与 Changes 改动对比
+go test ./internal/session       # 会话锁（锁文件在 %LOCALAPPDATA%\yy\locks）：同一会话第二个进程得到明确提示，释放后可再开
+go test ./internal/transcript    # transcript 读写、meta 签名校验、Rewind/Compact/ItemsCopy 等
+go test ./internal/skills        # yy skill 安装器：本地/git 安装、--name/--force、非法名、多 skill、移除；skill_install 文本安装；git clone 走 procjob
+go test ./internal/mcp           # MCP CLI 与配置读写（config.json 需签名）；mcp_add 的 AddServer 写入/替换/校验；yy mcp serve：工作区/会话范围、yy_bash 开关与红线、审计、stdio 子进程 Job Object
+go test ./...                    # 含主包端到端流程（假 SSE 服务）：审计启动校验、配置/ hooks 签名、锁作用域、语音端点（独立 key/https/确认/审计）、/plan 门控与 MCP/skills 不挂载、/diff 快照与二进制提示、outputs 配额、编辑器未保存确认
 ```
 
 验收口径见 `docs/port-design.md` 的 Phase 8 与总 DoD。

@@ -395,4 +395,15 @@
   - **N3（`f166b04`）**：`SECRET_EXFIL` 纳入 `~/.yy` 下 `auth.json`/`config.json`/`hooks.json`/`approvals.json` 作为秘密源（下载写入归 `CONFIG_TAMPER`；本地读取放行）。
   - **N6（`e9e02f7`）**：删除运行中会话取消运行、结束时延迟删除（`deleted`/`finishDeleted`/`leaveDeletedChat`/`endTurnOf`），`running` 单点递减；`TestBackgroundTurnStopsTicker` 改闸门式假模型；新增 `deleterunning_test.go`。
 - **测试稳定化与文档**：`docs/security.md` 修正过时的“未内置 SSH 终端标签”说明并更新 §7 测试清单；README/CHANGELOG/handover §10/记忆同步。
-- **明确留待后续批次**：`hooks.json`/`config.json` HMAC 与设置页命令哈希确认、`auth.json` DPAPI 加密、报告 §7 P1 #4（审计 HMAC/锚点/锁/`Verify` 接线）、#5（`yy mcp serve` 安全）、#7（会话锁迁移）与 P2 #9–#13。
+- **后续批次已全部落地（2026-12-17，每项独立提交与测试）**：
+  - **N4（`8ad36e6`）**：审计日志改为 HMAC 哈希链（密钥 DPAPI 封装在 `%LOCALAPPDATA%\yy\audit.key`），外部锚点 `audit.anchor` + 跨进程锁 `audit.lock`；`Verify` 检出改写/删除/截断，窗口启动 Toast+通知、headless stderr 警告、导出前校验；新增 `internal/dpapi`、`internal/filelock`。
+  - **N5（`551cbc5`）**：`yy mcp serve` 加固（`internal/mcp/safety.go`）：工作区必须是项目文件夹（非盘根/主目录或其上级）、会话只限记录在工作区内的聊天、每次调用写审计（参数摘要不含文件内容）、`yy_bash` 仅 `--allow-bash` 且仍拒绝红线；仅 stdio。
+  - **N2/N3 补充（`7d6fa63`）**：新增 `internal/seal`（DPAPI 封装的 HMAC 密钥 `seal.key` 在 `~/.yy` 之外）；`config.json`/`hooks.json` 带 `.sig` 旁路签名，会话/快照/留底 `meta.json` 内嵌签名；未签名 `config.json` 按默认读取、未签名 `hooks.json` 不运行，安全页按命令 sha256 前 16 位确认（`internal/app/hooksettings.go`）；`auth.json` 改 DPAPI 封装（`internal/app/authfile.go`），旧明文首次读取自动加密。
+  - **N7（`9f83393`）**：会话锁文件迁到 `%LOCALAPPDATA%\yy\locks`（按真实路径小写哈希命名），窗口只锁当前显示或运行中的聊天（后台/离开后释放，`yy -c` 可继续其他聊天）；`internal/app/sessionlock.go` 与 `internal/session/lock.go`。
+  - **N8（`e7942ce`）**：文件写入经已校验句柄（`sandbox.OpenWrite`：`FILE_FLAG_OPEN_REPARSE_POINT` 打开并复核句柄最终路径）防止链接替换；新增 `internal/procjob`（Windows 挂起创建 + kill-on-close Job Object，其他系统独立进程组），`bash`/`git clone`/MCP stdio/技能脚本/`rg` 等子进程统一使用。
+  - **N9（`ec58426`）**：SSH `identity_file` 解析链接后限于 `~/.ssh`；握手受 15 秒上限（无 ctx 截止也生效）；SSH 终端连接/打开 30 秒上限；SFTP `write` 先写同目录临时文件再改名覆盖（优先 `posix-rename`），目标为符号链接时拒绝；`~/.ssh/config` 解析抽到 `sshconfig.go`（含通配与 `!` 否定）。
+  - **N10（`9687968`）**：语音转写独立 key（`auth.json` 的 `sttDpapi`，绝不给自定义端点发模型 key）；自定义端点必须 `https`（回环可 `http`），首次使用/地址变更须弹窗确认（`stt.confirmedURL`），每次发送写审计。
+  - **N11（`baec172`）**：`/plan` 只读模式不挂 MCP server 与 skills provider（含 `run_skill_script`）；运行进行中拒绝切换（`plancmd.go`）。
+  - **N12（`1e02d0a`）**：`/diff` 用每轮快照（`internal/snapshot/changes.go`，`meta.json` 记录 sha256）显示 `bash`/`ssh_file`/MCP 的工作区改动（Created/Updated/Deleted/undone，新→旧按轮），二进制文件只提示无法对比；编辑器切换聊天/新建聊天/关窗/退出前确认未保存修改（`docguard.go`），保存不再覆盖写盘期间的编辑；`ssh`/MCP 超长输出落 `outputs/`（20000 字符上限），每聊天 `outputs` 总量 32 MB 配额（删最旧）。
+- **文档与验收**：`docs/security.md`、`README.md`、`CHANGELOG.md`、`docs/handover.md` §10/§11、`.ai-memory/*`、`.workbuddy/memory/2026-12-17.md` 全部同步；终态 `archtest` 预算 `internal/app 15552/14821`、`internal/snapshot 876/477`、`internal/tools 2685/2209` 等；全量 `go test ./... -count=1` 与 `-race`（clang）通过（见 handover §11）。
+- **报告中 P2 #9–#13 的对应关系**：N8 写句柄/Job Object、N9 SSH 边界、N10 语音、N12 Diff/编辑器/outputs 已覆盖报告对应发现；其余“拆包 Phase 1–3 / 只读子 Agent / mcpskills”仍按 §7.6 观察后置。

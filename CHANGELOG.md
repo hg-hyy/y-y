@@ -49,3 +49,43 @@ First release with signed updates.
   command text); metadata paths (worktree/snapshot/file-history) are
   validated; deleting a running chat cancels its run, removes it once the
   turn ends, and `running`/`ticking` are always updated.
+- Audit, signing and secrets: the audit trail (`audit.jsonl`) is an HMAC
+  chain keyed with a DPAPI-sealed key in `%LOCALAPPDATA%\yy\audit.key`, with
+  an outside anchor (`audit.anchor`) and cross-process lock (`audit.lock`);
+  editing, removing or trimming it is caught by the check at startup
+  (toast/notification in the window, stderr warning in headless) and before
+  export. `config.json`, `hooks.json` and session/snapshot/file-history
+  metadata carry yy signatures (`seal.key`, DPAPI-sealed outside `~/.yy`):
+  an unsigned `config.json` reads as defaults, and an unsigned or changed
+  `hooks.json` runs nothing until you confirm its command hashes in
+  Settings > Security. `auth.json` (model key and the optional separate
+  speech-to-text key) is sealed with Windows DPAPI; plaintext keys from
+  older versions are sealed on first read.
+- Boundaries: `yy mcp serve` only exposes a project folder (not a drive
+  root, the home folder or a parent of it), lists only chats recorded in
+  that workspace, audits every call and offers `yy_bash` only with
+  `--allow-bash` (red lines still refused). Session locks moved to
+  `%LOCALAPPDATA%\yy\locks` (named by the real path's hash) and the window
+  locks only the chat on show or running, so `yy -c` can continue any other
+  chat. File writes open the checked handle itself
+  (`FILE_FLAG_OPEN_REPARSE_POINT`, final path rechecked) instead of
+  resolving a path twice; child processes start suspended inside
+  kill-on-close Job Objects on Windows (own process group elsewhere) so
+  timeouts, cancel and exit end the whole tree. SSH `identity_file` is
+  limited to `~/.ssh` after resolving links, handshakes are bounded
+  (15 seconds for the tools, 30 for the SSH terminal), and SFTP writes go
+  to a temporary file renamed over the target (symlink targets refused).
+  Voice uses its own sealed speech-to-text key, requires `https` for custom
+  endpoints (loopback may use `http`), confirms a custom endpoint before
+  sending audio and audits every send. Plan mode leaves MCP servers and the
+  skills provider out and `/plan` refuses to switch while a run is in flight.
+- Diff, editor and outputs: `/diff` now shows the workspace changes each
+  turn's snapshot found, so `bash`, `ssh_file` and MCP edits appear by turn
+  (Created/Updated/Deleted, undone marked), binary files only say they
+  cannot be compared, and `/diff` opens the panel for snapshot-only changes.
+  The editor asks before discarding unsaved edits when switching chats,
+  starting a new chat, closing the window or quitting, and saving no longer
+  overwrites text typed while the file was being written. Long `ssh` and
+  MCP outputs are saved to the chat's `outputs/` folder like shell output
+  (20000 characters shown), and each chat's `outputs/` folder is capped at
+  32 MB, removing the oldest saved files first.
