@@ -168,3 +168,9 @@ First release with signed updates.
   writing past the cap now removes the oldest stored values (by write time)
   until the new value fits instead of failing; deleting a chat deletes its
   store folder, and `/doctor` reports `Script store: N files, X (max 4.0 MB)`.
+- Third-party notices: `THIRD_PARTY_NOTICES.md` now lists the JavaScript
+  interpreter `goja` and the modules it and `golang.org/x/image` bring into
+  `yy.exe` (regexp2, sourcemap, pprof, jsonschema-go, uuid, tidwall, segmentio,
+  websocket, typesetting, purego, xxhash, logr, otel, oauth2/sync/time) with
+  their licenses, and notes which modules in `go.mod` are test-only and not
+  distributed.

@@ -574,6 +574,7 @@ yy/
   screenshots/    深色、浅色、进行中的界面图（`yy-dark-context.png` 是上下文看板）
   mygo.json       mygo build 的项目配置（名称、标识、版本、入口 ./cmd/yy、图标、updates 更新源）
   CHANGELOG.md    各版本发布说明（`## <version>` 小节进入更新清单）
+  THIRD_PARTY_NOTICES.md  第三方声明：直接/间接依赖与许可证、内嵌库、借鉴来源
   build.cmd       Windows GUI 快速构建脚本（输出根目录 yy.exe）
   release.cmd     一键发布：测试 → go tool mygo build（安装包+签名更新）→ 打包到 dist/（版本号可注入）
   dist/           发布产物目录（构建生成，不纳入版本控制）

@@ -188,3 +188,6 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - `internal/tools/script.go`：`makeStoreRoom` 超限按 `ModTime` 淘汰最旧值；`ScriptStoreUsage`（WalkDir 递归）；`ScriptMaxStoreBytes` 导出。
 - `internal/app/scripttool.go`：`scriptStoreRoot`/`removeScriptStore`；`conversations.go` 的 `removeConversation` 调 `removeScriptStore(c.sid)`；`commands.go` `/doctor` 加 `Script store: N files, X (max 4.0 MB)`。
 - 测试：`TestRunScriptStoreEvictsOldest`、`TestScriptStoreUsageMissing`、`TestDeleteChatRemovesScriptStore`；文档 README/security/CHANGELOG/handover §26 同步。
+
+## 补全 THIRD_PARTY_NOTICES（2026-12-17，#37）
+- 直接依赖补 `dop251/goja`（MIT）与 `golang.org/x/image`（BSD-3-Clause），mygo 标为 MIT；新增间接依赖表（按 `go list -deps ./cmd/yy` 实际编入二进制的模块核对许可证：regexp2、sourcemap、pprof、jsonschema-go、uuid、tidwall、segmentio、uritemplate、websocket、typesetting、purego、xxhash、logr、otel、oauth2/sync/time）；注明仅测试/工具链模块不分发。README/CHANGELOG/handover §27 同步。

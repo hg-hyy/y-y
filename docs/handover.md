@@ -455,3 +455,10 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **文档**：`README.md`（`run_script`、数据目录、`/doctor`）、`docs/security.md`（§2、§4 数据表、执行面表）、`CHANGELOG.md`、本文件、`.ai-memory/*`、`.workbuddy/memory/2026-12-17.md`。
 - **预算**：`budget.txt` 按实测上调 `internal/tools`/`internal/app` 并加注释。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、全量 `go test ./... -count=1` 全绿；重建 `yy.exe`。
+
+## 27. 2026-12-17 补全 `THIRD_PARTY_NOTICES.md`（#37）
+
+- **直接依赖表**：补 `github.com/dop251/goja`（`v0.0.0-20261216232457-32574441cf84`，MIT，`run_script` 的 JS 解释器）与 `golang.org/x/image`（`v0.46.0`，BSD-3-Clause，截图降采样）；`github.com/egoist/mygo` 的许可证按模块内 LICENSE 写为 MIT。
+- **间接依赖表**（用 `go list -deps -f '{{.Module.Path}} {{.Module.Version}}' ./cmd/yy` 列出实际编入二进制的模块，逐个核对模块缓存中的 LICENSE）：`regexp2/v2`（MIT）、`go-sourcemap/sourcemap`（BSD-3-Clause）、`google/pprof`（Apache-2.0）来自 goja；`google/jsonschema-go`（MIT）、`google/uuid`（BSD-3-Clause）、`tidwall/{gjson,match,pretty,sjson}`（MIT）、`segmentio/{encoding,asm}`（MIT）、`yosida95/uritemplate/v3`（BSD-3-Clause）、`coder/websocket`（ISC）来自 MCP SDK；`go-text/typesetting`（Unlicense OR BSD-3-Clause）、`ebitengine/purego`（Apache-2.0）、`cespare/xxhash/v2`（MIT）来自 mygo/openai；`go-logr/{logr,stdr}`、`go.opentelemetry.io/otel`（log/metric/trace）与 `auto/sdk`（Apache-2.0）；`golang.org/x/oauth2`、`sync`、`time`（BSD-3-Clause）。
+- **未分发说明**：`go.mod` 中仅测试/构建工具使用、未编入 `yy.exe` 的模块（`go.digitalxero.dev/rpm`、`ProtonMail/go-crypto`、`klauspost/compress`、`ulikunitz/xz` 等）在文件中注明不随二进制分发。
+- **文档**：`README.md` 目录结构加 `THIRD_PARTY_NOTICES.md` 行；`CHANGELOG.md` 追加条目；本文件。

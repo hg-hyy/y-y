@@ -121,3 +121,7 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 ## 2026-12-17 #36 `run_script` 存储清理与 `/doctor` 用量
 - 已完成：`makeStoreRoom` 超限淘汰最旧值、`ScriptStoreUsage` 递归统计、删除聊天清理 `script-store/<sid>`、`/doctor` 新增 `Script store:` 行；测试与文档同步。
 - 下一步：#37 `THIRD_PARTY_NOTICES`（goja 等）→ #38 bash 边界缓解 → #39 体验项 → #40 发布与 CI。
+
+## 2026-12-17 #37 补全 THIRD_PARTY_NOTICES
+- 已完成：goja、x/image 与全部编译进二进制的间接依赖许可证；README 目录结构、CHANGELOG、handover §27 同步。
+- 下一步：#38 bash 边界缓解 → #39 体验项核查（多标签/worktree/mcp serve/Usage 图）→ #40 发布与 CI 收尾。
