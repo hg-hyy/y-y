@@ -164,3 +164,7 @@ First release with signed updates.
   toast; a context overflow still gets one forced summary retry. The default
   threshold, toggle and slider in the context panel and the `/doctor` output
   show the new 75% default.
+- `run_script` store cleanup: each chat's script store is capped at 4 MiB and
+  writing past the cap now removes the oldest stored values (by write time)
+  until the new value fits instead of failing; deleting a chat deletes its
+  store folder, and `/doctor` reports `Script store: N files, X (max 4.0 MB)`.

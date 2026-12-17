@@ -444,3 +444,14 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **预算**：`budget.txt` 上调 `internal/app` 测试行数（新增 `clickInSettings` 等，见文件注释）。
 - **文档**：`README.md`（上下文看板、配置示例、零配置默认、已知边界）、`docs/port-design.md`（默认值、对比表、验收清单、配置补充）、`docs/handover.md`（Phase 6 行与自动压缩配置段）、`CHANGELOG.md`、`.ai-memory/*`、`.workbuddy/memory/2026-12-17.md`。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./... -count=1` 全绿、`internal/archtest` 通过；重建 `yy.exe`。
+
+## 26. 2026-12-17 `run_script` 存储清理与 `/doctor` 用量（#36）
+
+- **超限淘汰最旧值**：`internal/tools/script.go` 的 `checkStoreSize` 改为 `makeStoreRoom(dir, path, add)`：写入前统计同目录其他文件总量，`total+add > scriptMaxStore` 时按 `ModTime`（相同则按文件名）从旧到新删除直到新值放得下；仍放不下才返回 `the script store is full`。新增导出常量 `ScriptMaxStoreBytes = scriptMaxStore`（供 `/doctor` 显示）。
+- **用量统计**：`tools.ScriptStoreUsage(dir)` 用 `filepath.WalkDir` 递归统计文件数与字节数（根目录是 `script-store/` 时覆盖所有会话子目录；目录不存在视为 0）。
+- **删除聊天清理**：`internal/app/scripttool.go` 新增 `scriptStoreRoot()`（`~/.yy/script-store`）、`removeScriptStore(sid)`（`os.RemoveAll(scriptStoreDir(sid))`，空 sid 不动 `default`，失败只写 `applog`）；`conversations.go` 的 `removeConversation` 在 `session.Delete` 前调用。
+- **`/doctor`**：`doctorCommand` 从 `commands.go`（529 行）拆到 `internal/app/doctor.go`（79 行），`commands.go` 降到 459 行并移出 `allowlist.txt`；`doctor.go` 在 `File history` 后新增 `Script store: %d files, %s (max %s)`（`humanSize` 格式化，上限 `tools.ScriptMaxStoreBytes`）；`phase7_flow_test.go` 的期望列表加入 `Script store:`。
+- **测试**：`internal/tools/script_test.go` 新增 `TestRunScriptStoreEvictsOldest`（预置 5 MB 旧文件后写入新值，只淘汰最旧项，`ScriptStoreUsage` 计数与字节在限内）与 `TestScriptStoreUsageMissing`；`internal/app/script_flow_test.go` 新增 `TestDeleteChatRemovesScriptStore`（`/doctor` 显示 1 个文件，删除聊天后会话存储目录消失）。
+- **文档**：`README.md`（`run_script`、数据目录、`/doctor`）、`docs/security.md`（§2、§4 数据表、执行面表）、`CHANGELOG.md`、本文件、`.ai-memory/*`、`.workbuddy/memory/2026-12-17.md`。
+- **预算**：`budget.txt` 按实测上调 `internal/tools`/`internal/app` 并加注释。
+- **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、全量 `go test ./... -count=1` 全绿；重建 `yy.exe`。

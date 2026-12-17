@@ -69,7 +69,7 @@
   `/plan` 与 `/tools off` 下不挂载；其他平台不提供这五个工具。全局快捷键 `Ctrl+Alt+Esc` 是急停：取消正在运行的一轮（包括正在输入或滚动的桌面工具）。
   `run_script` 用一段只读 JavaScript 把多次小调用折叠成一次：在进程内的 goja 解释器里提供 `read(path, offset?, tail?)`（工作区文件，经路径规则与沙箱检查）、
   `search(pattern, {path, glob, ignoreCase, maxResults})`（ripgrep）、`fetch(url)`（`tools.web` 开启时复用网页抓取）、
-  `store(key, value)` / `load(key)`（JSON 存到 `%USERPROFILE%\.yy\script-store\<会话>\`）、`print(...)` 与 `console.log(...)`；
+  `store(key, value)` / `load(key)`（JSON 存到 `%USERPROFILE%\.yy\script-store\<会话>\`，超 4 MiB 时先淘汰最旧的值，删除聊天时该会话的存储一并删除）、`print(...)` 与 `console.log(...)`；
   只有打印的内容和最后一个表达式的值回到模型，脚本里读到的文件与搜索结果不进会话记录。没有写文件、shell、桌面或 `require`；
   脚本里 `read`/`search` 命中路径规则询问或拒绝的路径（`.env`、SSH 私钥、`~/.yy` 数据等）会直接报错而不是弹窗。
   限制：脚本 ≤64 KiB、30 秒超时、输出 ≤32 KiB（中间截断）、打印超 1 MiB 立即中断、调用栈 1024、单值 ≤256 KiB、store 总量 ≤4 MiB。
@@ -336,7 +336,7 @@ dist/
   `logs/yy.log`（运行日志，超过 1 MB 轮转为 `yy.log.1`）。
   另有 `approvals.json`（审批记录，最新在前，最多保留 100 条，0600 明文，可在设置面板「安全」页查看与清空）、
   `audit.jsonl`（审计日志，0600，哈希链 + HMAC，可在设置面板「安全」页查看与导出）、
-  `script-store/<会话>/`（`run_script` 的 `store`/`load` 数据，0600，单值 ≤256 KiB、每会话 ≤4 MiB）、
+  `script-store/<会话>/`（`run_script` 的 `store`/`load` 数据，0600，单值 ≤256 KiB、每会话 ≤4 MiB，超限先淘汰最旧的值，删除聊天时删除该会话目录）、
   `sandbox_rules.json`（可选的用户路径规则，带 yy 签名 `.sig`，见「审批与红线」）、
   `standing_rules.json`（「始终允许」写入的跨会话常驻键，带 yy 签名 `.sig`），
   `window-state.json`（窗口位置、尺寸与最大化/全屏，0600）。
@@ -367,7 +367,7 @@ dist/
 | `/compact` | 手动把较早历史摘要压缩（随时可用，不必开启自动压缩） |
 | `/unsafe [on\|off]` | 会话级 unsafe 开关（不落盘，与 `/tools` 互斥） |
 | `/tools [on\|off]` | 会话级只挂 4 个基础工具（与 `/unsafe` 互斥） |
-| `/doctor` | 显示配置路径、shell、模型、审批、沙箱、压缩（`Compaction: on (auto at N% of the window)` / `off`）、扩展、目录等诊断信息 |
+| `/doctor` | 显示配置路径、shell、模型、审批、沙箱、压缩（`Compaction: on (auto at N% of the window)` / `off`）、扩展、目录与 `Script store: N files, X (max 4.0 MB)` 等诊断信息 |
 | `/help` | 列出内置命令 |
 | `/stop` | 停止当前运行（已提出的问题与已完成的步骤保留在会话记忆里，下一轮可接着追问） |
 | `/exit` | 退出 yy |

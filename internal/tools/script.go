@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -44,6 +45,8 @@ const (
 	scriptMaxValue = 256 * 1024
 	// scriptMaxStore bounds the whole store folder.
 	scriptMaxStore = 4 << 20
+	// ScriptMaxStoreBytes is the exported cap for display (/doctor).
+	ScriptMaxStoreBytes = scriptMaxStore
 )
 
 // ScriptEnv is what a script may touch: the workspace for reads and searches,
@@ -285,7 +288,7 @@ func scriptStore(dir, key string, value goja.Value) (bool, error) {
 	if len(raw) > scriptMaxValue {
 		return false, fmt.Errorf("the value for %q is too large (%d bytes, max %d)", key, len(raw), scriptMaxValue)
 	}
-	if err := checkStoreSize(dir, path, len(raw)); err != nil {
+	if err := makeStoreRoom(dir, path, len(raw)); err != nil {
 		return false, err
 	}
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
@@ -294,25 +297,77 @@ func scriptStore(dir, key string, value goja.Value) (bool, error) {
 	return true, nil
 }
 
-// checkStoreSize keeps the store folder under its cap.
-func checkStoreSize(dir, path string, add int) error {
+// storeFile is one stored value, kept for the oldest-first eviction.
+type storeFile struct {
+	name string
+	size int64
+	mod  time.Time
+}
+
+// makeStoreRoom keeps the store folder under its cap: when writing add more
+// bytes would pass scriptMaxStore, the oldest values (by write time, then
+// name) are removed until the new one fits.
+func makeStoreRoom(dir, path string, add int) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
+	self := filepath.Base(path)
+	var files []storeFile
 	total := 0
 	for _, e := range entries {
-		if e.IsDir() || e.Name() == filepath.Base(path) {
+		if e.IsDir() || e.Name() == self {
 			continue
 		}
-		if info, err := e.Info(); err == nil {
-			total += int(info.Size())
+		info, err := e.Info()
+		if err != nil {
+			continue
 		}
+		files = append(files, storeFile{name: e.Name(), size: info.Size(), mod: info.ModTime()})
+		total += int(info.Size())
+	}
+	if total+add <= scriptMaxStore {
+		return nil
+	}
+	sort.Slice(files, func(i, j int) bool {
+		if !files[i].mod.Equal(files[j].mod) {
+			return files[i].mod.Before(files[j].mod)
+		}
+		return files[i].name < files[j].name
+	})
+	for _, f := range files {
+		if total+add <= scriptMaxStore {
+			break
+		}
+		if err := os.Remove(filepath.Join(dir, f.name)); err != nil {
+			continue
+		}
+		total -= int(f.size)
 	}
 	if total+add > scriptMaxStore {
 		return fmt.Errorf("the script store is full (%d bytes max)", scriptMaxStore)
 	}
 	return nil
+}
+
+// ScriptStoreUsage reports how many values and bytes a store folder (or the
+// root of every chat's store) holds, for /doctor. A missing folder counts as
+// empty.
+func ScriptStoreUsage(dir string) (files int, bytes int64) {
+	if strings.TrimSpace(dir) == "" {
+		return 0, 0
+	}
+	_ = filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, ierr := d.Info(); ierr == nil {
+			files++
+			bytes += info.Size()
+		}
+		return nil
+	})
+	return files, bytes
 }
 
 func scriptLoad(dir, key string) ([]byte, bool, error) {

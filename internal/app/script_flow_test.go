@@ -102,6 +102,36 @@ func TestRunScriptRefusesSecrets(t *testing.T) {
 	}
 }
 
+// TestDeleteChatRemovesScriptStore checks a deleted chat's run_script store
+// goes with it and /doctor reports the store's usage.
+func TestDeleteChatRemovesScriptStore(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	_, baseURL := newFakeModel(t, modelTurn{text: "answer"})
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+	sendPrompt(t, tt, "hi")
+	waitTurnDone(t, tt, a, 2)
+	sid := a.cur.sid
+	store := scriptStoreDir(sid)
+	if err := os.MkdirAll(store, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(store, "k.json"), []byte(`{"a":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sendPrompt(t, tt, "/doctor")
+	tt.Frame()
+	reply := lastReplyText(a)
+	if !strings.Contains(reply, "Script store: 1 files") {
+		t.Fatalf("/doctor does not report the script store: %q", reply)
+	}
+	a.deleteConversation(a.cur)
+	tt.Frame()
+	if _, err := os.Stat(store); !os.IsNotExist(err) {
+		t.Fatalf("the script store stayed at %s", store)
+	}
+}
+
 // TestScriptStoreDir checks the store lives under yy's home folder, one
 // folder per session, out of the workspace.
 func TestScriptStoreDir(t *testing.T) {

@@ -183,3 +183,8 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - `internal/app/agent.go`：`compactFailedToast()`（窗口 Toast，headless 不提示），自动/强制摘要失败都调用。
 - 测试：`TestCompactionOnByDefault`/`TestCompactionCanBeTurnedOff`（phase6_flow）、`contextmeter_test.go`（阈值 75、面板默认/开关/滑杆 50）、`phase8_test.go` 默认断言、`compact_test.go` `TestSmallWindowKeepsAQuarter`。
 - 文档 README/port-design/handover §25/CHANGELOG 同步；待全量测试、预算与提交。
+
+## `run_script` 存储清理与 `/doctor` 用量（2026-12-17，#36）
+- `internal/tools/script.go`：`makeStoreRoom` 超限按 `ModTime` 淘汰最旧值；`ScriptStoreUsage`（WalkDir 递归）；`ScriptMaxStoreBytes` 导出。
+- `internal/app/scripttool.go`：`scriptStoreRoot`/`removeScriptStore`；`conversations.go` 的 `removeConversation` 调 `removeScriptStore(c.sid)`；`commands.go` `/doctor` 加 `Script store: N files, X (max 4.0 MB)`。
+- 测试：`TestRunScriptStoreEvictsOldest`、`TestScriptStoreUsageMissing`、`TestDeleteChatRemovesScriptStore`；文档 README/security/CHANGELOG/handover §26 同步。

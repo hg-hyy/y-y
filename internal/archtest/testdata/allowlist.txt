@@ -5,7 +5,6 @@
 internal/app/agent.go 1221
 internal/app/browsertools.go 561
 internal/app/chat.go 576
-internal/app/commands.go 526
 internal/app/settings.go 845
 internal/app/sidebar.go 737
 internal/app/view.go 1252

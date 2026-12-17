@@ -492,7 +492,7 @@ func TestMcpModelHelpDoctorCommands(t *testing.T) {
 	for _, want := range []string{
 		"Config:", "Shell:", "Provider: openai", "Model: deepseek-chat", "API key: set",
 		"Approval:", "Sandbox:", "MCP servers: 2", "Skills provider:", "Compaction:",
-		"Extensions:", "Hooks:", "Sessions:", "File history:", "Trusted folders:",
+		"Extensions:", "Hooks:", "Sessions:", "File history:", "Script store:", "Trusted folders:",
 	} {
 		if !strings.Contains(reply, want) {
 			t.Fatalf("/doctor reply lacks %q: %q", want, reply)

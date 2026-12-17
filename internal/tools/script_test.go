@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"yy/internal/sandbox"
 )
@@ -109,6 +110,58 @@ func TestRunScriptStoreRejectsBadKeyAndSize(t *testing.T) {
 		if e.Name() == "escape.json" {
 			t.Errorf("bad key wrote %s", e.Name())
 		}
+	}
+}
+
+// TestRunScriptStoreEvictsOldest checks the store stays under its cap by
+// removing the oldest values first.
+func TestRunScriptStoreEvictsOldest(t *testing.T) {
+	_, env := scriptFixture(t)
+	if err := os.MkdirAll(env.StoreDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	write := func(name, data string, mod time.Time) {
+		t.Helper()
+		p := filepath.Join(env.StoreDir, name)
+		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("old.json", strings.Repeat("o", 2<<20), now.Add(-3*time.Hour))
+	write("mid.json", strings.Repeat("m", 2<<20), now.Add(-2*time.Hour))
+	write("keep.json", strings.Repeat("k", 1<<20), now.Add(-time.Hour))
+	if _, err := RunScript(context.Background(), `store("fresh", "x".repeat(200000))`, env); err != nil {
+		t.Fatalf("RunScript: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(env.StoreDir, "old.json")); !os.IsNotExist(err) {
+		t.Error("the oldest value stayed after the store went over its cap")
+	}
+	for _, name := range []string{"mid.json", "keep.json", "fresh.json"} {
+		if _, err := os.Stat(filepath.Join(env.StoreDir, name)); err != nil {
+			t.Errorf("%s was removed though only the oldest had to go: %v", name, err)
+		}
+	}
+	files, bytes := ScriptStoreUsage(env.StoreDir)
+	if files != 3 {
+		t.Errorf("ScriptStoreUsage files = %d, want 3", files)
+	}
+	if bytes <= 0 || bytes > ScriptMaxStoreBytes {
+		t.Errorf("ScriptStoreUsage bytes = %d, want within the %d cap", bytes, ScriptMaxStoreBytes)
+	}
+}
+
+// TestScriptStoreUsageMissing checks a store that was never made counts as
+// empty instead of failing.
+func TestScriptStoreUsageMissing(t *testing.T) {
+	if files, bytes := ScriptStoreUsage(filepath.Join(t.TempDir(), "nope")); files != 0 || bytes != 0 {
+		t.Errorf("usage of a missing folder = %d files, %d bytes, want 0, 0", files, bytes)
+	}
+	if files, bytes := ScriptStoreUsage(""); files != 0 || bytes != 0 {
+		t.Errorf("usage of an empty dir = %d files, %d bytes, want 0, 0", files, bytes)
 	}
 }
 

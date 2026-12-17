@@ -96,7 +96,11 @@ cmd/yy 12 0
 # by default at 75% (DefaultCompactPercent, enabled(), reserveFor) and a toast
 # when a summary fails (compactFailedToast), with the updated compaction flow
 # and context meter tests.
-internal/app 17808 17036
+# internal/app prod 17808 -> 17848, test 17036 -> 17066: script store cleanup on
+# chat delete (removeScriptStore) and its usage on /doctor, with
+# TestDeleteChatRemovesScriptStore and the /doctor expected line; doctorCommand
+# moved to doctor.go so commands.go drops below 500 lines (allowlist entry removed).
+internal/app 17848 17066
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -210,7 +214,10 @@ internal/snapshot 886 477
 # internal/tools prod 2745 -> 3110, test 2242 -> 2473: P1 run_script folded tool
 # (script.go, goja read-only subset) with script_test.go, and file-history undo
 # checks the path rules (history.go).
-internal/tools 3110 2473
+# internal/tools prod 3110 -> 3165, test 2473 -> 2526: run_script store evicts the
+# oldest values when over its cap (makeStoreRoom), ScriptStoreUsage for /doctor
+# and ScriptMaxStoreBytes, with eviction and usage tests.
+internal/tools 3165 2526
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

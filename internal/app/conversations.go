@@ -381,6 +381,7 @@ func (a *app) removeConversation(c *conversation) {
 	// folder would keep it from being moved to the trash or removed.
 	closeStore(c)
 	if c.sid != "" {
+		removeScriptStore(c.sid)
 		if err := session.Delete(a.sessionRoot(), c.sid, a.cfg.trashSessions()); err != nil {
 			if dir, derr := transcript.SessionDir(c.sid); derr == nil {
 				_ = transcript.Remove(dir)

@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 
 	"github.com/microsoft/agent-framework-go/tool"
 	"github.com/microsoft/agent-framework-go/tool/functool"
 
+	"yy/internal/applog"
 	"yy/internal/tools"
 	"yy/internal/yyhome"
 )
@@ -30,16 +32,40 @@ func runScriptTool(a *app) tool.Tool {
 	}))
 }
 
+// scriptStoreRoot is the folder holding every chat's run_script store.
+func scriptStoreRoot() string {
+	dir, err := yyhome.Dir()
+	if err != nil || dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "script-store")
+}
+
 // scriptStoreDir is the per-session folder run_script's store/load uses. It
 // lives under yy's home folder, out of the workspace, its snapshots and the
 // file sandbox.
 func scriptStoreDir(session string) string {
-	dir, err := yyhome.Dir()
-	if err != nil || dir == "" {
+	root := scriptStoreRoot()
+	if root == "" {
 		return ""
 	}
 	if session == "" {
 		session = "default"
 	}
-	return filepath.Join(dir, "script-store", session)
+	return filepath.Join(root, session)
+}
+
+// removeScriptStore drops a deleted chat's run_script store; it is keyed by
+// the chat id, so nothing else can reach it once the chat is gone.
+func removeScriptStore(session string) {
+	if session == "" {
+		return
+	}
+	dir := scriptStoreDir(session)
+	if dir == "" {
+		return
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		applog.Printf("script store of chat %s not removed: %v", session, err)
+	}
 }

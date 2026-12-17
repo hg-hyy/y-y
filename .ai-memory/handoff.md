@@ -117,3 +117,7 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 - #34 真机走查：headless 审批拒绝事件、`floor-ssh-key` 拒绝+审计、`yy.log` 已用真实 `yy.exe` + 假模型 + 隔离 profile 核对；GUI 路径由流程测试覆盖。
 - #35 已完成：`DefaultCompactPercent=75`、`enabled()` 默认 true、`reserveFor` 始终按阈值、`compact.keepRecent()` 小窗口取 `window/4`、`compactFailedToast()`；6.1/6.2/6.3/6.6 历史已实现并有测试。文档已同步（README/port-design/handover §25/CHANGELOG）。
 - 后续顺序（用户指定 1→9）：#36 `run_script` 存储清理与 `/doctor` 用量 → #37 `THIRD_PARTY_NOTICES`（goja 等）→ #38 bash 边界缓解（桌面输入 API/工作区外写）→ #39 体验项（多标签/worktree/mcp serve/Usage 图）→ #40 发布与 CI 收尾。
+
+## 2026-12-17 #36 `run_script` 存储清理与 `/doctor` 用量
+- 已完成：`makeStoreRoom` 超限淘汰最旧值、`ScriptStoreUsage` 递归统计、删除聊天清理 `script-store/<sid>`、`/doctor` 新增 `Script store:` 行；测试与文档同步。
+- 下一步：#37 `THIRD_PARTY_NOTICES`（goja 等）→ #38 bash 边界缓解 → #39 体验项 → #40 发布与 CI。
