@@ -75,6 +75,14 @@ First release with signed updates.
   Settings > Security. `auth.json` (model key and the optional separate
   speech-to-text key) is sealed with Windows DPAPI; plaintext keys from
   older versions are sealed on first read.
+- Token and loop guardrails: each turn may execute at most 30 tool calls
+  (`tools.max_calls_per_turn`); an identical call returning the same result
+  three times gets a warning note and the next attempt stops the tool loop;
+  desktop and browser screenshots longer than 1600 px are downsampled before
+  they are sent; the `<skills>` index is capped at 1000 characters and the
+  tool descriptions and schemas were trimmed (7252 characters on Windows).
+  `yy.log` records one line per model call with input, cached and output
+  tokens, and warns at 100k input tokens for one call or 200k for a turn.
 - Boundaries: `yy mcp serve` only exposes a project folder (not a drive
   root, the home folder or a parent of it), lists only chats recorded in
   that workspace, audits every call and offers `yy_bash` only with

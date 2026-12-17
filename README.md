@@ -28,6 +28,10 @@
   以及自动压缩开关与阈值滑杆（50%–95%，步长 5，默认 87%）。面板里的开关/滑杆即时生效并写入 `config.json`，
   当前会话的对话不丢（设置面板的模型页不再放这组控件）。开启后每轮开始前检查：
   上下文超过窗口的设定百分比（或 `reserve_tokens` 换算出的水位）就先摘要较早历史，保留最近若干 token 的对话。
+- **token 护栏**：每轮最多执行 30 次工具调用（`tools.max_calls_per_turn`，默认 30；超限后模型收到提示，再调用一次就停止本轮工具循环）；
+  同一调用连续 3 次返回相同结果（失败或空转）时结果末尾附加提示，下一次相同调用直接停止本轮工具循环（截图工具的成功结果不算重复）；
+  `yy.log` 每次模型调用记一行 `model call N: in X (cached Y) out Z`，单次输入 ≥100k 或单轮累计 ≥200k 时写 `warning:`；
+  桌面/浏览器截图长边超过 1600 px 会先降采样再发给模型；技能索引（`<skills>`）整块压缩在 1000 字符内，工具描述与 JSON schema 也做了精简。
 - **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate` / `rg` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
   `browser_open` / `browser_snapshot` / `browser_screenshot` / `browser_click` / `browser_type` / `browser_eval`（`tools.web`，默认开）。
   文件工具限制在工作区文件夹内（`workspace_write` 默认），`bash` 由本机 shell 执行。
@@ -264,7 +268,7 @@ dist/
   "approval": "network",
   "sandbox": "workspace_write",
   "projects": [{"name": "demo", "path": "D:\\demo", "trusted": true}],
-  "tools": {"web": true},
+  "tools": {"web": true, "max_calls_per_turn": 30},
   "mcp_servers": {
     "fs": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "D:\\demo"]},
     "remote": {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ..."}}
@@ -295,6 +299,7 @@ dist/
 - `language`：界面语言，`en`（默认）或 `zh`（也认 `zh-CN` / `zh-hans` / `中文`）；非法值按 `en` 处理，可在设置面板的「语言」页改。界面文案经 `internal/app/i18n.go` 的 `tr(en, zh)` 翻译，切换时用 `ui.DynamicOn` 整体重建视图；会话默认标题、审批记录模式与发给模型的文本仍按英文存储，只在显示层翻译。
 - `window`：窗口布局记忆。`sidebarWidth`（会话栏宽度，200–420，默认 252）、`sidebarClosed`（会话栏折叠）、`panelWidth`（右侧面板宽度，320–720，默认 400）、`panelOpen`（面板是否打开）、`panelTab`（面板标签：`web` / `files` / `doc` / `term`）；越界或未知值按默认/边界处理。窗口自身的位置、尺寸、最大化/全屏记在同目录的 `window-state.json`（mygo 的 `StateKey: "main"`），落在屏幕外时回落到主屏居中。
 - `shortcuts`：`send` 是发送键（`enter` 默认，或 `ctrl+enter`；选 `ctrl+enter` 时 Enter 换行）；`voice` 是语音快捷键（`ctrl+shift+space` 默认，或 `ctrl+alt+v` / `f9`）。全局快捷键 `toggleWindow` 显示/隐藏窗口（默认 `ctrl+alt+space`）、`newChat` 新建聊天（默认 `ctrl+alt+n`）、`stop` 停止当前任务（默认 `ctrl+alt+esc`，急停：取消正在运行的一轮，桌面工具正在输入/滚动时立即中断），写 `none` 可关闭；四项都由 mygo 的 `GlobalShortcut` 注册，窗口失焦时也生效，退出时注销。键值按 mygo 的加速键格式（如 `ctrl+alt+y`、`f10`），被其他程序占用或与 yy 自己的另一个快捷键重复时不会静默失败，会在设置面板「快捷键」页列出冲突原因并在启动/保存时提示。
+- `tools.max_calls_per_turn`：每轮最多执行多少次工具调用，未写或 ≤0 时默认 30。
 - `compaction`：`enabled` 开关（默认 `false`，在输入框底部的上下文看板里改）；`percent` 是自动压缩的触发水位
   （窗口的百分比，有效范围 50–95，越界或未写按 87）；`reserve_tokens` 大于 0 时直接按它算水位（优先于 `percent`，
   等效水位为 `window - reserve_tokens`）；`window` 大于 0 时覆盖模型窗口，`keep_recent_tokens` 是摘要后保留的最近对话量。

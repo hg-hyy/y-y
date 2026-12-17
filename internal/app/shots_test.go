@@ -174,3 +174,30 @@ func TestShotReachesModelAsImage(t *testing.T) {
 		t.Fatalf("tool message at %d, image message at %d; want the image after the tool result: %v", toolAt, imageAt, msgs)
 	}
 }
+
+// TestShrinkShotDownscalesLargeImages checks the long-edge cap: a wide or
+// tall screenshot comes back with its long edge at 1600 px and its aspect
+// ratio kept, and a small image is returned as is.
+func TestShrinkShotDownscalesLargeImages(t *testing.T) {
+	wide := testPNG(t, 3200, 900)
+	out, w, h := shrinkShot(wide, 3200, 900)
+	if w != 1600 || h != 450 {
+		t.Fatalf("wide image = %dx%d, want 1600x450", w, h)
+	}
+	if gw, gh := imageSize(out); gw != w || gh != h {
+		t.Fatalf("wide PNG is %dx%d, want %dx%d", gw, gh, w, h)
+	}
+	tall := testPNG(t, 400, 2000)
+	out, w, h = shrinkShot(tall, 400, 2000)
+	if w != 320 || h != 1600 {
+		t.Fatalf("tall image = %dx%d, want 320x1600", w, h)
+	}
+	if gw, gh := imageSize(out); gw != w || gh != h {
+		t.Fatalf("tall PNG is %dx%d, want %dx%d", gw, gh, w, h)
+	}
+	small := testPNG(t, 40, 30)
+	out, w, h = shrinkShot(small, 40, 30)
+	if w != 40 || h != 30 || len(out) != len(small) || &out[0] != &small[0] {
+		t.Fatalf("small image changed: %dx%d", w, h)
+	}
+}

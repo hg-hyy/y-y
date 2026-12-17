@@ -118,6 +118,9 @@ func (m *model) prepare(a *app) *agent.Agent {
 		extraRules = append(extraRules, approval.ClassifierRule(a.mode, classifier(client, m.cfg.Model)))
 	}
 	middlewares := []agent.Middleware{
+		// The per-turn budget and loop guard wrap a call before it runs, and
+		// can stop the tool loop when a turn is spinning.
+		a.limitsMiddleware(),
 		// The guard runs before a tool: a red line is refused there
 		// even if it somehow got past the approval flow.
 		approval.Guard(approval.GuardConfig{
@@ -316,13 +319,13 @@ func (a *app) planTools() []tool.Tool {
 	list := []tool.Tool{
 		functool.MustNew(functool.Config{
 			Name:        "read_file",
-			Description: "Read a text file in the workspace folder, up to 8000 characters; use offset or tail for more.",
+			Description: "Read a text file in the workspace, up to 8000 chars; use offset or tail.",
 		}, func(ctx context.Context, in tools.ReadInput) (string, error) {
 			return toolText(a.workspace(ctx).Read(in.Path, in.Offset, in.Tail))
 		}),
 		functool.MustNew(functool.Config{
 			Name:        "calculate",
-			Description: "Evaluate an arithmetic expression with +, -, *, /, % and parentheses, and return the number.",
+			Description: "Evaluate an arithmetic expression and return the number.",
 			ArgName:     "expression",
 		}, func(ctx context.Context, expression string) (string, error) {
 			v, err := eval(expression)
@@ -333,7 +336,7 @@ func (a *app) planTools() []tool.Tool {
 		}),
 		functool.MustNew(functool.Config{
 			Name:        "rg",
-			Description: "Search the workspace with ripgrep and return matching file:line:text lines.",
+			Description: "Search the workspace with ripgrep (file:line:text).",
 		}, func(ctx context.Context, in tools.RGInput) (string, error) {
 			return toolText(a.workspace(ctx).Search(ctx, in))
 		}),
@@ -342,14 +345,14 @@ func (a *app) planTools() []tool.Tool {
 		list = append(list,
 			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 				Name:        "fetch_url",
-				Description: "Read the text of a web page or a text file at an http or https address.",
+				Description: "Read the text of an http/https page or text file.",
 				ArgName:     "url",
 			}, func(ctx context.Context, url string) (string, error) {
 				return toolText(fetchText(ctx, url))
 			})),
 			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 				Name:        "web_search",
-				Description: "Search the web and return the top results: title, URL and a short snippet.",
+				Description: "Search the web; return titles, URLs and snippets.",
 			}, func(ctx context.Context, in tools.SearchInput) (string, error) {
 				return toolText(webSearch(ctx, in.Query, in.MaxResults))
 			})),
@@ -357,12 +360,12 @@ func (a *app) planTools() []tool.Tool {
 	}
 	list = append(list, functool.MustNew(functool.Config{
 		Name:        "now",
-		Description: "Return the current local date, time, weekday and UTC offset.",
+		Description: "Return the current local date, time and UTC offset.",
 	}, func(ctx context.Context, _ struct{}) (string, error) {
 		return nowText(time.Now()), nil
 	}), functool.MustNew(functool.Config{
 		Name:        "ask_user",
-		Description: "Ask the user a question and wait for their answer; options become buttons, and the user can always type their own answer.",
+		Description: "Ask the user; options become buttons and they can type their own answer.",
 	}, func(ctx context.Context, in tools.AskUserInput) (string, error) {
 		return a.askUser(ctx, in)
 	}))
@@ -390,13 +393,13 @@ func (a *app) tools() []tool.Tool {
 	list := []tool.Tool{
 		functool.MustNew(functool.Config{
 			Name:        "read_file",
-			Description: "Read a text file in the workspace folder, up to 8000 characters; use offset or tail for more.",
+			Description: "Read a text file in the workspace, up to 8000 chars; use offset or tail.",
 		}, func(ctx context.Context, in tools.ReadInput) (string, error) {
 			return toolText(a.workspace(ctx).Read(in.Path, in.Offset, in.Tail))
 		}),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "write_file",
-			Description: "Create or overwrite a text file in the workspace folder with the full content given.",
+			Description: "Create or overwrite a workspace text file with the given content.",
 		}, func(ctx context.Context, in tools.WriteInput) (string, error) {
 			ws := a.workspace(ctx)
 			out, err := ws.Write(in.Path, in.Content)
@@ -408,7 +411,7 @@ func (a *app) tools() []tool.Tool {
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "edit_file",
-			Description: "Replace exact old_text with new_text in an existing file in the workspace folder; the old content is backed up first.",
+			Description: "Replace exact old_text with new_text in a workspace file (backup first).",
 		}, func(ctx context.Context, in tools.EditInput) (string, error) {
 			ws := a.workspace(ctx)
 			out, err := ws.Edit(in.Path, in.OldText, in.NewText, in.ReplaceAll)
@@ -420,13 +423,13 @@ func (a *app) tools() []tool.Tool {
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "bash",
-			Description: "Run a shell command in the workspace folder and return its output and exit code.",
+			Description: "Run a shell command in the workspace; return output and exit code.",
 		}, func(ctx context.Context, in tools.BashInput) (string, error) {
 			return a.runBash(ctx, in)
 		})),
 		functool.MustNew(functool.Config{
 			Name:        "calculate",
-			Description: "Evaluate an arithmetic expression with +, -, *, /, % and parentheses, and return the number.",
+			Description: "Evaluate an arithmetic expression and return the number.",
 			ArgName:     "expression",
 		}, func(ctx context.Context, expression string) (string, error) {
 			v, err := eval(expression)
@@ -437,7 +440,7 @@ func (a *app) tools() []tool.Tool {
 		}),
 		functool.MustNew(functool.Config{
 			Name:        "rg",
-			Description: "Search the workspace with ripgrep and return matching file:line:text lines.",
+			Description: "Search the workspace with ripgrep (file:line:text).",
 		}, func(ctx context.Context, in tools.RGInput) (string, error) {
 			return toolText(a.workspace(ctx).Search(ctx, in))
 		}),
@@ -446,45 +449,45 @@ func (a *app) tools() []tool.Tool {
 		list = append(list,
 			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 				Name:        "fetch_url",
-				Description: "Read the text of a web page or a text file at an http or https address.",
+				Description: "Read the text of an http/https page or text file.",
 				ArgName:     "url",
 			}, func(ctx context.Context, url string) (string, error) {
 				return toolText(fetchText(ctx, url))
 			})),
 			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 				Name:        "web_search",
-				Description: "Search the web and return the top results: title, URL and a short snippet.",
+				Description: "Search the web; return titles, URLs and snippets.",
 			}, func(ctx context.Context, in tools.SearchInput) (string, error) {
 				return toolText(webSearch(ctx, in.Query, in.MaxResults))
 			})),
 			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 				Name:        "browser_open",
-				Description: "Open a web address or a local HTML file in the right-panel browser and wait until the page loads.",
+				Description: "Open a URL or local HTML file in the right-panel browser and wait.",
 			}, func(ctx context.Context, in tools.BrowserOpenInput) (string, error) {
 				return a.browserOpen(ctx, in)
 			})),
 			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 				Name:        "browser_snapshot",
-				Description: "Read the right-panel browser page: title, address, visible text and numbered interactive elements.",
+				Description: "Read the right-panel page: title, URL, text, numbered elements.",
 			}, func(ctx context.Context, in tools.BrowserSnapshotInput) (string, error) {
 				return a.browserSnapshot(ctx, in)
 			})),
 			browserScreenshotTool(a),
 			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 				Name:        "browser_click",
-				Description: "Click an element in the right-panel browser page, by its snapshot ref or a CSS selector.",
+				Description: "Click an element by snapshot ref or CSS selector.",
 			}, func(ctx context.Context, in tools.BrowserClickInput) (string, error) {
 				return a.browserClick(ctx, in)
 			})),
 			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 				Name:        "browser_type",
-				Description: "Type text into an input in the right-panel browser page, optionally pressing Enter to submit.",
+				Description: "Type text into a page input; optionally press Enter.",
 			}, func(ctx context.Context, in tools.BrowserTypeInput) (string, error) {
 				return a.browserType(ctx, in)
 			})),
 			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 				Name:        "browser_eval",
-				Description: "Run JavaScript in the right-panel browser page and return its result as text or JSON.",
+				Description: "Run JavaScript in the right-panel page and return its result.",
 			}, func(ctx context.Context, in tools.BrowserEvalInput) (string, error) {
 				return a.browserEval(ctx, in)
 			})),
@@ -500,37 +503,37 @@ func (a *app) tools() []tool.Tool {
 	list = append(list,
 		functool.MustNew(functool.Config{
 			Name:        "now",
-			Description: "Return the current local date, time, weekday and UTC offset.",
+			Description: "Return the current local date, time and UTC offset.",
 		}, func(ctx context.Context, _ struct{}) (string, error) {
 			return nowText(time.Now()), nil
 		}),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "ssh",
-			Description: "Run a shell command on a remote host over SSH, with the host key checked against known_hosts.",
+			Description: "Run a shell command on a remote host over SSH (host key checked).",
 		}, func(ctx context.Context, in tools.SSHInput) (string, error) {
 			return a.runSSH(ctx, in)
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "ssh_file",
-			Description: "Read, write or list one file or folder on a remote host over SFTP (op: read, write, list).",
+			Description: "Read, write or list a remote path over SFTP (op: read/write/list).",
 		}, func(ctx context.Context, in tools.SSHFileInput) (string, error) {
 			return toolText(tools.RunSSHFile(ctx, in))
 		})),
 		functool.MustNew(functool.Config{
 			Name:        "ask_user",
-			Description: "Ask the user a question and wait for their answer; options become buttons, and the user can always type their own answer.",
+			Description: "Ask the user; options become buttons and they can type their own answer.",
 		}, func(ctx context.Context, in tools.AskUserInput) (string, error) {
 			return a.askUser(ctx, in)
 		}),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "skill_install",
-			Description: "Install a skill from pasted SKILL.md text into the user's skills folder, so later chats list it.",
+			Description: "Install a skill from SKILL.md text into the user's skills folder.",
 		}, func(ctx context.Context, in tools.SkillInstallInput) (string, error) {
 			return a.skillInstall(in)
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "mcp_add",
-			Description: "Add an MCP server (a stdio command or an HTTP url) to the user's config.json, replacing one with the same name.",
+			Description: "Add a stdio or HTTP MCP server to config.json (replaces same name).",
 		}, func(ctx context.Context, in tools.MCPAddInput) (string, error) {
 			return a.mcpAdd(in)
 		})),
@@ -902,8 +905,11 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		agent.WithInstructions(a.instructions(store.Path())),
 	}
 	bridge := &approval.Bridge{Mode: a.mode, Ask: desktopFocusAsk(ask), OnRefusal: a.redlineRefused}
+	lim := newTurnLimits(a.cfg.Tools.maxCalls())
+	ctx = withTurnLimits(ctx, lim)
 	var full strings.Builder
 	onUpdate := func(update *agent.ResponseUpdate) {
+		lim.observeUsage(update.Usage(), conv, a.cfg.Model)
 		for _, ct := range update.Contents {
 			switch c := ct.(type) {
 			case *message.TextContent:

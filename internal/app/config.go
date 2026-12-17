@@ -242,10 +242,21 @@ type toolConfig struct {
 	// Web gives the model fetch_url; unset means on, so only false turns it
 	// off.
 	Web *bool `json:"web,omitempty"`
+	// MaxCallsPerTurn caps how many tool calls one user turn may execute;
+	// unset or zero means DefaultToolCallsPerTurn.
+	MaxCallsPerTurn int `json:"max_calls_per_turn,omitempty"`
 }
 
 // web reports whether fetch_url is on.
 func (t toolConfig) web() bool { return t.Web == nil || *t.Web }
+
+// maxCalls is the per-turn tool call budget.
+func (t toolConfig) maxCalls() int {
+	if t.MaxCallsPerTurn <= 0 {
+		return DefaultToolCallsPerTurn
+	}
+	return t.MaxCallsPerTurn
+}
 
 // projectConfig is a project as the config keeps it: a name, the folder it
 // stands for, and whether the person trusts that folder (nil when never

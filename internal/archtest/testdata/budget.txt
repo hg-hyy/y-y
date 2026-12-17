@@ -75,7 +75,12 @@ cmd/yy 12 0
 # internal/app prod 17005 -> 17036, test 16134 -> 16182: desktopFocusAsk
 # (desktopfocus.go) puts the pre-dialog foreground window back after Allow so
 # desktop input does not land in yy's own window, with desktopfocus_test.go.
-internal/app 17036 16182
+# internal/app prod 17036 -> 17297, test 16182 -> 16415: P1/P2 token trim -
+# per-turn tool budget (default 30), loop guard for repeated failures and the
+# incremental usage log (limits.go), screenshot downsampling to a 1600 px long
+# edge (shots.go), shorter tool descriptions and schemas, with limits_test.go,
+# shots_test.go and the smaller schema budget in tools_schema_test.go.
+internal/app 17297 16415
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -132,7 +137,10 @@ internal/procjob 208 107
 internal/seal 189 90
 # internal/prompt prod 296 -> 301, test 350 -> 357: DefaultInstructions takes a
 # desktop flag and names the desktop_* tools; prompt_test.go covers it.
-internal/prompt 301 357
+# internal/prompt prod 301 -> 341, test 357 -> 408: P2 skills index trim -
+# skillsBlockBudget caps the <skills> block at 1000 runes by shortening long
+# descriptions (shortDescription), with tests.
+internal/prompt 341 408
 # internal/sandbox prod 175 -> 243, test 184 -> 282: N2 file-layer refusal to write
 # ~/.yy data in every mode and tests.
 # internal/sandbox prod 243 -> 393, test 282 -> 408: N8 handle-based OpenWrite

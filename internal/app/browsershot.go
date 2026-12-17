@@ -16,7 +16,7 @@ import (
 func browserScreenshotTool(a *app) tool.Tool {
 	return tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 		Name:        "browser_screenshot",
-		Description: "Take a PNG screenshot of the right-panel browser page and show it to you as an image.",
+		Description: "Take a PNG screenshot of the right-panel browser page as an image.",
 	}, func(ctx context.Context, in tools.BrowserScreenshotInput) (string, error) {
 		return a.browserScreenshot(ctx, in)
 	}))
@@ -43,6 +43,7 @@ func (a *app) browserScreenshot(ctx context.Context, _ tools.BrowserScreenshotIn
 		return toolText("", errors.New("the browser returned an empty screenshot"))
 	}
 	w, h := imageSize(data)
+	data, w, h = shrinkShot(data, w, h)
 	summary := a.pageSummary(ctx, page)
 	attached := false
 	if a.shots != nil {

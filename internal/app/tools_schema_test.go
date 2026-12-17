@@ -56,9 +56,9 @@ func TestToolSchemaBudget(t *testing.T) {
 	}
 	// The budget: descriptions plus schemas, all tools together. Raise it on
 	// purpose when a tool really needs more words.
-	budget := 7848
+	budget := 6050 // 6014 measured after the P2 schema trim
 	if desktop.Supported() {
-		budget = 9340 // the five desktop_* tools of computer-use step B
+		budget = 7300 // 7252 measured, including the five desktop_* tools
 	}
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)

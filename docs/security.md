@@ -36,6 +36,7 @@
   `browser_type` / `browser_eval` 操作右侧面板的 WebView2 页面；它们都需审批，`browser_eval` 可执行任意页面脚本（带着你在这站点的
   cookie/会话），在 `auto` 模式下也会询问；`browser_screenshot` 把页面画面（PNG）作为图片发给模型（随该步一次，不进 transcript）；
   网页内容本身可能包含提示词注入（见第 5 节）。返回图片的 MCP 工具结果同样以图片交给模型。
+- **token 与循环护栏**：每轮最多执行 30 次工具调用（`tools.max_calls_per_turn`，默认 30；超限调用不执行并提示模型回答，再次超限停止本轮工具循环）；同一调用连续 3 次返回相同结果时附加提示，下一次相同调用直接停止本轮工具循环（成功截图不算重复）；`yy.log` 只记录每次模型调用的 token 数与 `warning:`（不含提示词与消息文本）；截图长边超过 1600 px 先降采样，`<skills>` 索引 ≤1000 字符。护栏只减少失控开销，不改变审批、红线与沙箱的判定。
 - **桌面工具直接操作这台 Windows 机器的桌面**：`desktop_screenshot` / `desktop_windows` / `desktop_focus` / `desktop_mouse` /
   `desktop_keyboard` 只在 Windows 上挂载，截取整块虚拟屏（所有显示器）、列出并聚焦顶层窗口、移动/点击/滚动鼠标、向当前前台窗口输入文本或按键。
   五个工具都按外部工具审批（`auto`/`network`/`always` 每次询问，`unsafe` 放行）且**不可「本会话记住」**；`/plan` 与 `/tools off` 下不挂载；
@@ -264,6 +265,7 @@ go test ./internal/session       # 会话锁（锁文件在 %LOCALAPPDATA%\yy\lo
 go test ./internal/transcript    # transcript 读写、meta 签名校验、Rewind/Compact/ItemsCopy 等
 go test ./internal/skills        # yy skill 安装器：本地/git 安装、--name/--force、非法名、多 skill、移除；skill_install 文本安装；git clone 走 procjob
 go test ./internal/mcp           # MCP CLI 与配置读写（config.json 需签名）；mcp_add 的 AddServer 写入/替换/校验；yy mcp serve：工作区/会话范围、yy_bash 开关与红线、审计、stdio 子进程 Job Object
+go test ./internal/app -run 'ToolBudget|LoopGuard|ShrinkShot'  # 每轮工具预算、重复失败/空转拦截、截图降采样
 go test ./...                    # 含主包端到端流程（假 SSE 服务）：审计启动校验、配置/ hooks 签名、锁作用域、语音端点（独立 key/https/确认/审计）、/plan 门控与 MCP/skills 不挂载、/diff 快照与二进制提示、outputs 配额、编辑器未保存确认
 ```
 

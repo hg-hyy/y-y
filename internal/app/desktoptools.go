@@ -38,31 +38,31 @@ func desktopTools(a *app) []tool.Tool {
 	return []tool.Tool{
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "desktop_screenshot",
-			Description: "Take a PNG screenshot of this computer's screen and show it to you as an image.",
+			Description: "Take a PNG screenshot of this computer's screen as an image.",
 		}, func(ctx context.Context, _ tools.DesktopScreenshotInput) (string, error) {
 			return a.desktopScreenshot(ctx)
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "desktop_windows",
-			Description: "List the visible top-level windows on this computer: id, title, class, position and size.",
+			Description: "List visible top-level windows: id, title, class, bounds.",
 		}, func(ctx context.Context, _ tools.DesktopWindowsInput) (string, error) {
 			return a.desktopWindows(ctx)
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "desktop_focus",
-			Description: "Bring a window from desktop_windows to the front on this computer, restoring it if minimized.",
+			Description: "Bring a window from desktop_windows to the front.",
 		}, func(ctx context.Context, in tools.DesktopFocusInput) (string, error) {
 			return a.desktopFocus(ctx, in)
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "desktop_mouse",
-			Description: "Move the mouse pointer, click or scroll the wheel at a screen position in pixels.",
+			Description: "Move, click or scroll the mouse at a screen pixel.",
 		}, func(ctx context.Context, in tools.DesktopMouseInput) (string, error) {
 			return a.desktopMouse(ctx, in)
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "desktop_keyboard",
-			Description: "Type text into the focused window, or press a key or key chord such as ctrl+s.",
+			Description: "Type text into the focused window or press a key chord.",
 		}, func(ctx context.Context, in tools.DesktopKeyboardInput) (string, error) {
 			return a.desktopKeyboard(ctx, in)
 		})),
@@ -83,6 +83,7 @@ func (a *app) desktopScreenshot(ctx context.Context) (string, error) {
 	if len(data) == 0 {
 		return toolText("", errors.New("the desktop returned an empty screenshot"))
 	}
+	data, w, h = shrinkShot(data, w, h)
 	attached := false
 	if a.shots != nil {
 		if id := shotCallID(ctx); id != "" {

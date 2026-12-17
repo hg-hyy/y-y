@@ -179,25 +179,65 @@ func truncateRunes(s string, max int) string {
 	return string(r[:max])
 }
 
+// skillsBlockBudget caps the whole <skills> index in the first message: a
+// long SKILL.md description is shortened so the index stays a routing list,
+// not a second copy of the skills. The full text is in each SKILL.md.
+const skillsBlockBudget = 1000
+
 func skillsBlock(list []skills.Skill) string {
-	var lines []string
+	type entry struct{ name, desc, path string }
+	var items []entry
 	for _, s := range list {
 		if !s.ModelInvocation {
 			continue
 		}
-		line := "- " + s.Name
-		if s.Description != "" {
-			line += ": " + s.Description
-		}
-		if s.Path != "" {
-			line += " (" + s.Path + ")"
-		}
-		lines = append(lines, line)
+		items = append(items, entry{name: s.Name, desc: s.Description, path: s.Path})
 	}
-	if len(lines) == 0 {
+	if len(items) == 0 {
 		return ""
 	}
-	return "<skills>\n" + strings.Join(lines, "\n") + "\n</skills>"
+	// Shorten descriptions in steps until the block fits; names and paths
+	// always stay so the model can still find and read every skill.
+	var block string
+	for _, max := range []int{60, 40, 24, 12, 0} {
+		lines := make([]string, 0, len(items))
+		for _, it := range items {
+			line := "- " + it.name
+			if d := shortDescription(it.desc, max); d != "" {
+				line += ": " + d
+			}
+			if it.path != "" {
+				line += " (" + it.path + ")"
+			}
+			lines = append(lines, line)
+		}
+		block = "<skills>\n" + strings.Join(lines, "\n") + "\n</skills>"
+		if utf8.RuneCountInString(block) <= skillsBlockBudget {
+			return block
+		}
+	}
+	return block
+}
+
+// shortDescription trims a skill description to at most max runes on one
+// line, cutting at a word boundary and marking the cut with "…".
+func shortDescription(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if max <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	cut := max - 1
+	for i := cut; i > cut/2; i-- {
+		if r[i] == ' ' {
+			cut = i
+			break
+		}
+	}
+	return strings.TrimRight(string(r[:cut]), " ,;.") + "…"
 }
 
 func mcpBlock(names []string) string {

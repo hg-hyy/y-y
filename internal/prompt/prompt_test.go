@@ -239,6 +239,57 @@ func TestContextBlockTrusted(t *testing.T) {
 	}
 }
 
+// TestSkillsBlockStaysSmall checks the <skills> index in the first message
+// stays within 1000 characters even when every SKILL.md description is long:
+// descriptions are shortened, while names and SKILL.md paths stay so the
+// model can still route to and read each skill.
+func TestSkillsBlockStaysSmall(t *testing.T) {
+	long := "Build a small, honest eval suite for an agent or a prompt change - 20 to 50 real cases, code-based graders first, calibrated model judges second, pass@k and pass^k reported separately, and a regression gate that fails CI on real regressions. Use when deciding whether a prompt or model change actually helped."
+	var list []skills.Skill
+	for _, name := range []string{"agent-evals", "agent-harness", "context-engineering", "mcp-tool-design", "skill-design"} {
+		list = append(list, skills.Skill{
+			Name:            name,
+			Description:     long,
+			Path:            `C:\Users\Administrator\.yy\skills\` + name + `\SKILL.md`,
+			ModelInvocation: true,
+		})
+	}
+	block := skillsBlock(list)
+	if n := utf8.RuneCountInString(block); n >= 1000 {
+		t.Errorf("skills block is %d characters, want under 1000:\n%s", n, block)
+	}
+	for _, s := range list {
+		if !strings.Contains(block, "- "+s.Name+": ") || !strings.Contains(block, "("+s.Path+")") {
+			t.Errorf("skills block lost %s or its path:\n%s", s.Name, block)
+		}
+	}
+	if !strings.Contains(block, "…") {
+		t.Errorf("long descriptions were not shortened:\n%s", block)
+	}
+	// A short description is left exactly as it is.
+	if got := skillsBlock([]skills.Skill{{Name: "release", Description: "Cut a release.", Path: `C:\s\release\SKILL.md`, ModelInvocation: true}}); got != "<skills>\n- release: Cut a release. (C:\\s\\release\\SKILL.md)\n</skills>" {
+		t.Errorf("short skill block = %q", got)
+	}
+}
+
+// TestShortDescription checks the cut: one line, word boundary, "…", and
+// never more than max runes.
+func TestShortDescription(t *testing.T) {
+	got := shortDescription("  alpha   beta\ngamma delta epsilon  ", 12)
+	if got != "alpha beta…" {
+		t.Errorf("shortDescription = %q, want %q", got, "alpha beta…")
+	}
+	if n := utf8.RuneCountInString(got); n > 12 {
+		t.Errorf("shortDescription is %d runes, want at most 12: %q", n, got)
+	}
+	if got := shortDescription("short", 20); got != "short" {
+		t.Errorf("short description changed: %q", got)
+	}
+	if got := shortDescription("anything", 0); got != "" {
+		t.Errorf("zero budget = %q, want empty", got)
+	}
+}
+
 // TestContextBlockTruncates long instruction files.
 func TestContextBlockTruncates(t *testing.T) {
 	userFile := filepath.Join(t.TempDir(), "AGENTS.md")

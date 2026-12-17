@@ -7,12 +7,14 @@ import (
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
-	_ "image/png"
+	"image/png"
 	"iter"
+	"math"
 	"sync"
 
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
+	"golang.org/x/image/draw"
 )
 
 // shot is a picture a tool took - a browser page or the desktop - waiting to
@@ -83,6 +85,38 @@ func imageSize(data []byte) (int, int) {
 		return 0, 0
 	}
 	return cfg.Width, cfg.Height
+}
+
+// shotMaxEdge caps the long edge of a screenshot sent to the model. A 4K
+// desktop shot is a 1.5 MB PNG and costs thousands of image tokens; 1600 px
+// keeps text readable and the cost down.
+const shotMaxEdge = 1600
+
+// shrinkShot downscales an image whose long edge is over shotMaxEdge, keeping
+// its aspect ratio, and returns PNG bytes with the new size. Smaller images
+// and data that cannot be decoded come back unchanged.
+func shrinkShot(data []byte, w, h int) ([]byte, int, int) {
+	if w <= 0 || h <= 0 {
+		w, h = imageSize(data)
+	}
+	if w <= 0 || h <= 0 || (w <= shotMaxEdge && h <= shotMaxEdge) {
+		return data, w, h
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return data, w, h
+	}
+	nw, nh := shotMaxEdge, max(1, int(math.Round(float64(h)*shotMaxEdge/float64(w))))
+	if h > w {
+		nh, nw = shotMaxEdge, max(1, int(math.Round(float64(w)*shotMaxEdge/float64(h))))
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	draw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Over, nil)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, dst); err != nil {
+		return data, w, h
+	}
+	return buf.Bytes(), nw, nh
 }
 
 // shotMessage is the user message that carries a picture to the model: the
