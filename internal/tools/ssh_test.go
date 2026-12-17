@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
@@ -50,6 +52,16 @@ func newTestSSHServer(t *testing.T, user string) *testSSHServer {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A second host key of another type, as an OpenSSH server offers: the
+	// client must still pick the ed25519 key known_hosts trusts.
+	ecdsaPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecdsaSigner, err := ssh.NewSignerFromKey(ecdsaPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, clientPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +90,7 @@ func newTestSSHServer(t *testing.T, user string) *testSSHServer {
 		},
 	}
 	cfg.AddHostKey(hostSigner)
+	cfg.AddHostKey(ecdsaSigner)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -246,6 +259,26 @@ func sshPort(t *testing.T, addr string) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// TestRunSSHPrefersEd25519HostKey checks the client picks the ed25519 host
+// key OpenSSH would pick when the server also offers ECDSA, so a known_hosts
+// entry for the ed25519 key alone is enough.
+func TestRunSSHPrefersEd25519HostKey(t *testing.T) {
+	srv := newTestSSHServer(t, "alice")
+	writeTestSSHHome(t, srv)
+	host, _, _ := net.SplitHostPort(srv.addr)
+	out, err := RunSSH(context.Background(), SSHInput{
+		Host:    "alice@" + host,
+		Port:    sshPort(t, srv.addr),
+		Command: "echo hi",
+	})
+	if err != nil {
+		t.Fatalf("RunSSH: %v", err)
+	}
+	if want := "[exit 0]\nran: echo hi"; out != want {
+		t.Fatalf("output = %q, want %q", out, want)
+	}
 }
 
 func TestRunSSHExecutesRemoteCommand(t *testing.T) {

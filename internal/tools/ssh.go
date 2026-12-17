@@ -28,6 +28,26 @@ import (
 // may take, separate from the command's own timeout.
 const sshDialTimeout = 15 * time.Second
 
+// sshHostKeyAlgorithms puts ed25519 first, as OpenSSH does. The ssh package's
+// default prefers ECDSA, so a host that offers both and is trusted in
+// known_hosts by its ed25519 key would be refused as a key mismatch even
+// though the server holds the trusted key.
+var sshHostKeyAlgorithms = []string{
+	ssh.CertAlgoED25519v01,
+	ssh.CertAlgoECDSA256v01,
+	ssh.CertAlgoECDSA384v01,
+	ssh.CertAlgoECDSA521v01,
+	ssh.CertAlgoRSASHA256v01,
+	ssh.CertAlgoRSASHA512v01,
+	ssh.KeyAlgoED25519,
+	ssh.KeyAlgoECDSA256,
+	ssh.KeyAlgoECDSA384,
+	ssh.KeyAlgoECDSA521,
+	ssh.KeyAlgoRSASHA256,
+	ssh.KeyAlgoRSASHA512,
+	ssh.KeyAlgoRSA,
+}
+
 // sshTarget is where a call connects and as whom.
 type sshTarget struct {
 	host     string
@@ -162,10 +182,11 @@ func dialSSHTimeout(ctx context.Context, target sshTarget, timeout time.Duration
 		return nil, fmt.Errorf("cannot reach %s: %v", addr, err)
 	}
 	cfg := &ssh.ClientConfig{
-		User:            target.user,
-		Auth:            auths,
-		HostKeyCallback: hostKey,
-		Timeout:         timeout,
+		User:              target.user,
+		Auth:              auths,
+		HostKeyCallback:   hostKey,
+		HostKeyAlgorithms: sshHostKeyAlgorithms,
+		Timeout:           timeout,
 	}
 	// Bound the handshake: the earlier of ctx's deadline and the internal
 	// one. The deadline is cleared once the handshake is done so a caller's
@@ -190,7 +211,10 @@ func dialSSHTimeout(ctx context.Context, target sshTarget, timeout time.Duration
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("cannot reach %s: %v", addr, ctx.Err())
 		}
-		return nil, fmt.Errorf("ssh %s@%s: %v (only key or ssh-agent login is supported, not a password)", target.user, addr, err)
+		if strings.Contains(err.Error(), "unable to authenticate") {
+			return nil, fmt.Errorf("ssh %s@%s: %v (only key or ssh-agent login is supported, not a password)", target.user, addr, err)
+		}
+		return nil, fmt.Errorf("ssh %s@%s: %v", target.user, addr, err)
 	}
 	_ = conn.SetDeadline(time.Time{})
 	return ssh.NewClient(cc, chans, reqs), nil

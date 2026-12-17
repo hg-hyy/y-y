@@ -96,7 +96,10 @@ internal/snapshot 876 477
 # and tests.
 # internal/tools prod 2665 -> 2685, test 2180 -> 2209: N12 RunSSHOutput keeps the
 # full remote output for saving while RunSSH stays capped, and its test.
-internal/tools 2685 2209
+# internal/tools prod 2685 -> 2709, test 2209 -> 2242: prefer the ed25519 host
+# key like OpenSSH so an ed25519-only known_hosts entry is not a key mismatch
+# on a server that also offers ECDSA, and tests.
+internal/tools 2709 2242
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.
