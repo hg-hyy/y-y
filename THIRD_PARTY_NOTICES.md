@@ -11,6 +11,8 @@ LICENSE 的 repi 中的任何代码。
 | `github.com/egoist/mygo` | `v1.0.0-beta.13.0.20261215151100-922687f5b0d8` | 见其仓库 LICENSE |
 | `github.com/openai/openai-go/v3` | `v3.111.0` | Apache-2.0 |
 | `github.com/modelcontextprotocol/go-sdk` | `v1.9.1` | MIT |
+| `github.com/pkg/sftp` | `v1.13.13` | BSD-2-Clause |
+| `github.com/kr/fs`（间接，由 `pkg/sftp` 引入） | `v0.1.0` | BSD-3-Clause |
 | `golang.org/x/crypto` | `v0.60.0` | BSD-3-Clause |
 | `golang.org/x/net` | `v0.63.0` | BSD-3-Clause |
 | `golang.org/x/text` | `v0.44.0` | BSD-3-Clause |

@@ -8,9 +8,9 @@
 - **shell 没有沙箱**：`bash` 命令由本机 shell 以当前用户权限直接执行，能做的事和你在终端里手敲一样。
 - **审批是防误操作，不是隔离边界**：审批弹窗和红线表用来拦住手滑和常见危险命令，不构成安全沙箱，也不能替代系统权限或虚拟机隔离。
 - **默认审批模式是 `network`**：工作区内的写文件与普通命令自动放行（受沙箱、每轮快照与 `/undo` 兜底），
-  联网调用（`fetch_url`、`web_search`、`ssh`、`browser_*`、含网络模式的 `bash`）与外部工具先弹窗询问；
+  联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、含网络模式的 `bash`）与外部工具先弹窗询问；
   可切到 `auto`（更少询问）或 `always`（每次询问）。
-- **文件沙箱只管文件工具**：`workspace_write` 限制 `read_file` / `write_file` / `edit_file` / `rg` 的路径（解析 symlink/junction 后判定，链接指向工作区外一律拒绝），不管 `bash`。
+- **文件沙箱只管文件工具**：`workspace_write` 限制 `read_file` / `write_file` / `edit_file` / `rg` 的路径（解析 symlink/junction 后判定，链接指向工作区外一律拒绝），不管 `bash`，也不管 `ssh_file` 的远端路径。
 - **默认工作区失败即关闭**：无项目聊天的默认工作区 `%USERPROFILE%\.yy\workspace` 创建失败时不回落用户主目录或当前目录，文件/命令工具直接报错（不会把 `.ssh` 等当成“工作区内”）。
 - **hooks 在独立文件**：生命周期钩子存 `%USERPROFILE%\.yy\hooks.json`，不在 `config.json` 里；shell 命令改写 `~/.yy/config.json`、`hooks.json`、`approvals.json`、`auth.json` 命中 `CONFIG_TAMPER` 红线（重定向/`Set-Content` 等常见写法），任何模式都硬拒。
 - **会话文件夹有进程锁**：`sessions/<id>` 同一时刻只允许一个 yy 进程写入（GUI、`yy -c` 或两个 headless 互斥），第二个进程收到“在另一个 yy 进程中打开”的明确提示。
@@ -20,6 +20,10 @@
 - **`ssh` 是在另一台机器上以你的密钥执行命令**：`ssh` 工具经 SSH 协议在远端主机运行一条命令，认证只用
   `~/.ssh` 私钥或 ssh-agent，主机密钥按 `~/.ssh/known_hosts` 校验；它同样受审批与红线/危险命令规则约束，
   但远端主机上的权限与文件不受本机沙箱保护（见第 5 节）。
+- **`ssh_file` 用你的密钥读写另一台机器上的文件**：`ssh_file` 经 SFTP 在远端主机读/写/列目录（`read`/`write`/`list`），
+  认证与主机密钥校验同 `ssh`；每次调用都需审批（`auto`/`network`/`always` 询问，`unsafe` 放行）且**不可「本会话记住」**；
+  远端路径不受本地沙箱、每轮快照、`/undo`、`/diff` 与红线约束（不是命令工具，不执行远端命令）；`read` 最多 8000 字符、
+  `write` 最多 1 MiB、`list` 最多 200 条，单次调用 60 秒超时（握手 15 秒）；不提供删除/重命名/建目录/改权限（见第 5 节）。
 - **右侧面板终端是用户手动操作**：不经过模型、不经过审批、不受红线表与文件沙箱限制，以当前用户权限运行本机 shell；
   终端库 `ghostty-vt.dll` 内嵌在 `yy.exe` 里，启动时校验并释放到用户缓存（见第 6 节）。
 - **浏览器工具在页面里以你的登录态行动**：`browser_open` / `browser_snapshot` / `browser_click` / `browser_type` /
@@ -53,8 +57,8 @@
    回归表 91 条，另有配置保护 `CONFIG_TAMPER`）时直接返回拒绝，**不弹窗、不可被批准、工具不执行**，
    并告诉模型不要换个写法重试。
 2. **审批模式**：
-   - `network`（默认）：工作区内的写文件与普通命令自动放行；联网调用（`fetch_url`、`web_search`、`ssh`、`browser_*` 及含网络模式的命令）、危险调用与外部工具询问；
-   - `auto`：只读与安全调用自动放行，危险调用与外部工具（MCP 工具、skill 脚本、`browser_eval`、`skill_install`、`mcp_add`）询问；
+   - `network`（默认）：工作区内的写文件与普通命令自动放行；联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*` 及含网络模式的命令）、危险调用与外部工具询问；
+   - `auto`：只读与安全调用自动放行，危险调用与外部工具（MCP 工具、skill 脚本、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`）询问；
    - `always`：每个需要审批的工具都询问；
    - `unsafe`：不询问、沙箱关闭、只挂 4 个基础工具，但红线 Guard 仍然硬拒。
 
@@ -62,7 +66,8 @@
 写成 `unsafe` 或未知值时按默认的 `network` 读取。
 
 审批弹窗显示工具名、参数摘要与当前模式，可以选「本会话记住此工具」（只记住固定工具名，红线仍硬拒；
-动态执行类工具——`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`——每次都会询问，不能被记住）。
+动态执行/远端工具——`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`——每次都会询问，不能被记住，
+弹窗也不显示该复选框）。
 每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，以及模式自动放行的调用）都写入
 `%USERPROFILE%\.yy\approvals.json`（0600 明文，最新在前，最多 100 条），可在设置面板「安全」页查看或清空。
 `unsafe` 只对当前会话生效，不写配置，窗口标题与界面显示 `UNSAFE` 标记。
@@ -120,7 +125,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
   界面与 `/doctor` 只显示「是否已设置」，不打印 key。清空设置里的 API key 会删除 `auth.json`。
 - **明文 transcript**：`sessions/<id>/transcript.json`、`meta.json`、`journal.jsonl` 以明文 JSON/JSONL
   保存完整对话与工具结果（含文件内容、shell 输出、网页抓取文本、`web_search` 查询与结果、`ssh` 远端命令
-  及其输出、浏览器工具读到的页面文本与 `browser_eval` 结果）。它们不加密，靠目录/文件权限保护；
+  及其输出、`ssh_file` 读到的远端文件内容、浏览器工具读到的页面文本与 `browser_eval` 结果）。它们不加密，靠目录/文件权限保护；
   在共享电脑或同步盘上使用时请自行评估，或用 `/export` 后自行清理。
 - **明文审批记录**：`approvals.json` 以明文 JSON 记录每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，
   以及模式自动放行的调用）：时间、工具名、摘要、决定、模式与 `auto`/`remembered` 标记，不保存完整参数与工具输出。
@@ -143,6 +148,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | `now` | 进程内读本机时间（日期、时间、星期、UTC 偏移） | 只读、无参数、无副作用，不需审批 |
 | `ask_user` | 进程内弹窗向用户提问（`options` 显示为按钮，另有自定义文本输入框），把回答作为工具结果返回 | 只读、无副作用，不需审批；headless 或无人回答时直接告诉模型自行决定；同时只开一个问题，10 分钟超时 |
 | `ssh` | 用 `golang.org/x/crypto/ssh` 连远端主机执行一条命令；私钥来自 `~/.ssh` 或 ssh-agent，主机密钥按 `known_hosts` 校验，不支持密码交互 | 命令工具，与 `bash` 同级：需审批，远端命令文本同样过红线、SECRET_EXFIL 与危险命令规则；`network`/`always` 下询问；远端主机上的权限与文件**不受本机沙箱约束** |
+| `ssh_file` | 用 `github.com/pkg/sftp` 在远端主机读写文件（`read`/`write`/`list`）；认证与 `known_hosts` 校验同 `ssh`，每次调用新建连接（15 秒握手、整次 60 秒超时），`read` 读 32 KiB 后按 UTF-8 截到 8000 字符（`offset` 字节偏移），`write` ≤1 MiB（超限报错不写），`list` 按名升序 ≤200 条；不展开 `~`，无删除/重命名/建目录/改权限 | 按外部工具审批：`auto`/`network`/`always` 每次询问、`unsafe` 放行；**不可「本会话记住」**（弹窗不显示复选框）；`policy.ReachesNetwork` 计为联网工具；不是命令工具，不走红线；远端路径**不受本地沙箱、快照、`/undo`、`/diff` 约束**；`/plan` 下不挂载 |
 | MCP tools | `yy mcp` 配置的 stdio 子进程或 HTTP 服务 | 原生挂载时一律按外部工具审批（`unsafe` 外）；stdio server 以当前用户权限运行 |
 | Skills 脚本 | 复制到临时目录后用 python/node/bash/pwsh 执行；独立 60 秒超时并结束子进程树，输出截到 8000 字符 | 仅在开启 skills provider 时可用；`run_skill_script` 需审批（`unsafe` 外），且不能被“本会话记住” |
 | `browser_open` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_eval` | 在右侧面板的 WebView2 页面里加载、读取、点击、输入或执行 JS（headless 无窗口，直接返回提示） | 都需审批：`network`/`always` 下询问；`browser_eval` 按外部工具对待，`auto` 下也询问；`tools.web=false` 时与 `fetch_url`/`web_search` 一起关闭。页面里的操作带着你的登录态，可触发真实提交 |
@@ -191,11 +197,11 @@ MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**�
 安全相关行为由测试锁定：
 
 ```bash
-go test ./internal/policy        # 红线表 91 条，全部有 code/reason/alternative；配置写入保护 CONFIG_TAMPER；浏览器工具算联网工具
-go test ./internal/approval      # 四模式矩阵、拒绝理由、红线在四模式全部拒绝且工具零执行、审批桥、浏览器与安装工具审批矩阵、动态工具不可记住
+go test ./internal/policy        # 红线表 91 条，全部有 code/reason/alternative；配置写入保护 CONFIG_TAMPER；浏览器与 ssh_file 算联网工具
+go test ./internal/approval      # 四模式矩阵、拒绝理由、红线在四模式全部拒绝且工具零执行、审批桥、浏览器/安装/ssh_file 审批矩阵、动态工具不可记住
 go test ./internal/sandbox       # 路径穿越/越界/模式解析；symlink/junction 越界拒绝
 go test ./internal/prompt        # 提示词预算、unsafe 四行 ≤78 列、信任边界、浏览器工具名随 tools.web 开关
-go test ./internal/tools         # SSH 客户端：远端命令/退出码/stderr、~/.ssh/config 别名、known_hosts 校验、超时；RunCommand 超时与输出上限
+go test ./internal/tools         # SSH 客户端：远端命令/退出码/stderr、~/.ssh/config 别名、known_hosts 校验、超时；ssh_file SFTP 读写列目录、截断/上限/超时/拒绝未知主机；RunCommand 超时与输出上限
 go test ./internal/snapshot      # 每轮目录快照：/undo 还原 shell 改动、失败尝试另存不覆盖、逐轮回退、超限拒绝、只留最近 20 轮
 go test ./internal/session       # 会话文件夹进程锁：同一会话第二个进程得到明确提示，释放后可再开
 go test ./internal/skills        # yy skill 安装器：本地/git 安装、--name/--force、非法名、多 skill、移除；skill_install 文本安装

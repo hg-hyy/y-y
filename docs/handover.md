@@ -1,6 +1,6 @@
 # yy 交接文档
 
-> 更新：2026-12-17（新增 §9 剩余工作计划与 SFTP 选型）· 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成（本次提交）
+> 更新：2026-12-17（新增 §9 剩余工作计划与 SFTP 选型；W1 `ssh_file` 已完成）· 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d` 与文档同步提交）
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`roadmap.md`](roadmap.md)（后续开发路线图，含 mygo 调研报告交叉验证）、[`release.md`](release.md)（发布与自动更新）、[`../README.md`](../README.md)（使用与构建）
 > 工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)
 
@@ -22,7 +22,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 |---|---|---|
 | Phase 0 依赖归位与基线 | 已完成 | `replace` 修正、构建/测试基线、框架 commit 锁定 |
 | Phase 1 策略与审批内核 | 已完成 | `internal/policy`（91 条红线、三态判定、Explain；含 PowerShell `Remove-Item`/`ri` 无界递归删除与 `$HOME`/`$env:USERPROFILE` 等变量）、`internal/approval`（四模式、Guard、审批桥、ToolAllowedRule） |
-| Phase 2 工具集 | 已完成 | `internal/sandbox`、`internal/tools`（read/write/edit/bash/history/ssh）、`calculate`/`fetch_url`/`web_search`/`now`、右侧面板浏览器工具 `browser_*` |
+| Phase 2 工具集 | 已完成 | `internal/sandbox`、`internal/tools`（read/write/edit/bash/history/ssh/ssh_file）、`calculate`/`fetch_url`/`web_search`/`now`、右侧面板浏览器工具 `browser_*` |
 | Phase 3 提示词、上下文与 transcript | 已完成 | `internal/prompt`、`internal/transcript`、信任目录、`AGENTS.md`/skills/MCP 上下文块 |
 | Phase 4 会话持久化、恢复与撤销 | 已完成 | `internal/session`、journal/repair、fork/rename/delete、`/undo` 文件留底、运行中 steer（输入框上方排队列表、撤回、结束丢弃） |
 | Phase 5 MCP 与 Skills | 已完成 | `internal/mcp` 客户端与 `yy mcp` CLI、挂载工具、`internal/skills` 自定义命令与 `yy skill` 安装器（list/add/remove）、`/` 菜单 |
@@ -163,7 +163,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 ## 6. 关键行为约定（改动时勿破坏）
 
-- 默认工具（18 个，顺序由 `tools_schema_test.go` 与 `phase6_flow_test.go` 锁定）：`read_file`/`write_file`/`edit_file`/`bash`/`calculate`/`rg`/`fetch_url`/`web_search`/`browser_open`/`browser_snapshot`/`browser_click`/`browser_type`/`browser_eval`/`now`/`ssh`/`ask_user`/`skill_install`/`mcp_add`；`tools.web=false` 同时去掉 `fetch_url`、`web_search` 与 5 个 `browser_*`（含提示词里的名字与 `/doctor` 的 Tools 行），不影响 `rg`；`/doctor` 的 Tools 行由 `a.toolNames()` 动态生成。MCP 工具与 skills provider 默认不挂。schema 预算锁定为 7044（`TestToolSchemaBudget`）。
+- 默认工具（19 个，顺序由 `tools_schema_test.go` 与 `phase6_flow_test.go` 锁定）：`read_file`/`write_file`/`edit_file`/`bash`/`calculate`/`rg`/`fetch_url`/`web_search`/`browser_open`/`browser_snapshot`/`browser_click`/`browser_type`/`browser_eval`/`now`/`ssh`/`ssh_file`/`ask_user`/`skill_install`/`mcp_add`；`tools.web=false` 同时去掉 `fetch_url`、`web_search` 与 5 个 `browser_*`（含提示词里的名字与 `/doctor` 的 Tools 行），不影响 `rg`；`/doctor` 的 Tools 行由 `a.toolNames()` 动态生成。MCP 工具与 skills provider 默认不挂。schema 预算锁定为 7717（`TestToolSchemaBudget`，`perTool["ssh_file"]=673`）。
 - `rg` 搜索工具（`internal/tools/search.go` 的 `Workspace.Search(ctx, RGInput)`，`RGInput{pattern, path?, glob?, ignore_case?, max_results?}`）：`exec.LookPath("rg")` 缺失返回安装提示；`path` 默认工作区根并经 `w.guard().CheckRead(path)` 沙箱校验；`cmd.Dir` 为工作区根，固定参数 `--line-number --no-heading --color never --with-filename --max-columns 400 --max-columns-preview`，可选 `--ignore-case`/`--glob`，`-e <pattern> -- <relpath>`；`DefaultSearchResults=50`、`MaxSearchResults=200`、单次超时 `30s`，超限提前 cancel 并追加 `… stopped after N matches; narrow the pattern, glob or path for more`；rg 退出码 1 视为无匹配返回 `No matches for "<pattern>" in <path>.`（工作区写 `the workspace`）；只读、不弹审批。`toolsMinimal()` 仍只有 4 个基础工具，不含 `rg`。
 - 侧栏底部只留 yy logo（`logo.go`，Label/Tooltip `Settings`），点它打开设置面板；原右侧齿轮 `Theme` 图标已删除（`sidebar_test.go` 的 `TestSidebarFootStaysPut` 断言 `AccessNamed("Settings")`）。
 - 两栏设置面板（`internal/app/settings.go`，原 `view.go` 的单栏对话框已删除）：`ui.Dialog(a.open)` 720×540，左栏宽 168 七个导航按钮 `Theme`/`Language`/`Shortcuts`/`Model`/`Security`/`Usage`/`Updates`（`settingsNav` + `a.settingsTab`），选中项用 `bgNavActive` 填充、悬停 `bgNavHover`、文字 `fgText` + Semibold（浅色主题下原 `bgFieldHover` 与侧栏底色相同，故新增这两个色）；右栏 `settingsTitle()` + `ui.TabPanels(a.settingsTab, settingsTheme, settingsLanguage, settingsShortcuts, settingsModel, settingsSecurity, settingsUsage, settingsUpdate)` + Cancel/Save；每页 `settingsPage()`（`ui.ScrollView`+`Column`）。主题页 `Segmented(fTheme, "System","Light","Dark").Label("Theme mode")`；语言页 `Segmented(fLanguage, "中文","English").Label("Language")`；模型页 Provider/Base URL/API key/Model + MCP servers + Skills provider（**不含** Auto-compact）；安全页 Approval mode/Sandbox/Trusted folders + 审批记录；`Usage` 页是 token 消耗明细；`Updates` 页显示版本、`Check for updates`、发布说明与 `Install and restart`（`update.go`，见下）。`openSettingsOn(tab)` 直达某页（`Updates` 页会触发检查更新）。`saveSettings()` 写回全部字段并 `model.reset`、`saveAuthKey`、`cfg.save()`、`voiceHotkey.Set(cfg.Shortcuts.voiceKey())`、`applyTheme()`、语言变化时 `setInterfaceLanguage` + `a.lang.Set`（触发视图重建）与 `refreshTray()`、关对话框，**不写 `cfg.Compaction`**；主题、语言与快捷键在 Save 前不生效（`TestThemeButton`、`TestSaveSettings`、`TestLanguageSetting` 锁定）。测试里点开 Settings 后须先点对应导航（`Language`/`Model`/`Shortcuts`/`Security`/`Usage`/`Updates`）再找控件。
@@ -178,7 +178,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - 安装类工具（`internal/app/installtools.go`）：`skill_install{name?, content, force?}` 调 `skills.InstallText`（`internal/skills/install.go`）把粘贴的 SKILL.md 写到 `%USERPROFILE%\.yy\skills\<name>\SKILL.md`（要求 front matter 有 name 与 description；名字与 front matter 不一致、非法名、已存在未 `force` 均报错；CRLF 归一为 LF）；`mcp_add{name, command?, args?, env?, url?, headers?}` 调 `mcp.AddServer`（`internal/mcp/config.go`）写入 `config.json` 的 `mcp_servers`（先 `Validate`，stdio 命令拼成 `command args...` 后按 `bash` 过红线 `policy.Explain`）。两者都是 `ApprovalRequiredFunc` 且属 `approval.externalTool`：`auto`/`network`/`always` 询问、`unsafe` 放行；写的是 yy 配置目录，不受文件沙箱限制。新 skill 下次会话进 `<context><skills>`（`/skills`、`/NAME` 立即生效）；新 MCP server 需重启 yy（配置启动时加载）。
 - `browser_*`（`internal/app/browsertools.go`，5 个）：操作右侧面板 WebView2，由 `browser_open` 打开网页或本地 HTML，`browser_snapshot` 返回标题/URL/可见文本与编号交互元素（`data-yy-ref`，最多 120 个），`browser_click`/`browser_type` 按 `ref` 或 CSS `selector` 操作（`browser_type` 可 `submit`），`browser_eval` 执行页面 JS。5 个都标记 `ApprovalRequiredFunc`，`policy.IsBrowserTool` 为 `browser_` 前缀；审批模式：`network`/`always` 全部询问，`auto` 只询问 `browser_eval`（执行任意页面 JS、带登录态，属 `externalTool`），`unsafe` 放行。headless 无窗口时返回明确提示（`errNoBrowserWindow`）；`a.browser` 由 `webMu`/`webMakeMu` 保护，`newBrowserView` 可在任意 goroutine 调用。
 - `yy skill`（`internal/skills/cli.go`，`yy skill`/`yy skills` 分发到 `skills.RunCLI`）：`list`、`add <本地目录|git 地址> [--name N] [--force]`（git 源 2 分钟超时克隆到临时目录；找根/一级子目录/`root/skills` 下的 `SKILL.md`，可一次装多个）、`remove <name>`；安装到 `%USERPROFILE%\.yy\skills\<name>`，非法名/选项/子命令退出码 2；新装 skill 在下次会话首条消息的 `<context><skills>` 中出现，也可 `/skills` 或 `/NAME` 立即使用。
-- `web_search`：进程内 POST DuckDuckGo HTML 结果页并解析标题/链接/摘要（`internal/app/websearch.go`，`YY_SEARCH_ENDPOINT` 可指向镜像/代理）；`now`：本机日期/时间/星期/UTC 偏移（`nowText`），无参数、不需审批；`ssh`：`internal/tools/ssh.go` 用 `x/crypto/ssh` 执行一条远端命令，私钥来自 `~/.ssh` 或 ssh-agent，`known_hosts` 校验主机密钥，支持 `user@host`/`host:port`/`~/.ssh/config` 别名，输出格式同 `bash`（`[exit N]`/`[timeout]`/`[stderr]`），不支持密码与 TTY。
+- `web_search`：进程内 POST DuckDuckGo HTML 结果页并解析标题/链接/摘要（`internal/app/websearch.go`，`YY_SEARCH_ENDPOINT` 可指向镜像/代理）；`now`：本机日期/时间/星期/UTC 偏移（`nowText`），无参数、不需审批；`ssh`：`internal/tools/ssh.go` 用 `x/crypto/ssh` 执行一条远端命令，私钥来自 `~/.ssh` 或 ssh-agent，`known_hosts` 校验主机密钥，支持 `user@host`/`host:port`/`~/.ssh/config` 别名，输出格式同 `bash`（`[exit N]`/`[timeout]`/`[stderr]`），不支持密码与 TTY。`ssh_file`（`internal/tools/sshfile.go`，复用 `ssh.go` 抽出的 `dialSSH`）：单工具 SFTP（`github.com/pkg/sftp`），`op` 为 `read`/`write`/`list`，每次调用新建连接（15s 握手、整次 60s 超时），`read` 读 32 KiB 后按 UTF-8 截到 8000 字符并给出续读 `offset`（字节偏移），`write` ≤1 MiB（超限报错不写，`O_WRONLY|O_CREATE|O_TRUNC`），`list` 按名升序 ≤200 条（`name size mode mtime`）；不展开 `~`，无删除/重命名/建目录/改权限；远端路径不进沙箱/快照/`/undo`/`/diff`、不走红线；`/plan` 不挂载。
 - `ask_user`（`internal/app/askuser.go`）：模型向用户提问，弹窗 `The agent asks` 显示问题，`options` 渲染成按钮，另有始终可用的自定义文本输入框（回车或 `Send answer` 发送，`Skip`/Esc 视为跳过）；回答以 `The user answered: …` 作为工具结果返回，跳过/停止/超时/并发/headless 各有不同文案常量。不需审批（只读无副作用）；headless（`a.c == nil`）直接返回 `userAskHeadless`；同时只开一个问题（第二个返回 `userAskBusy`）；`userAskTimeout` 默认 10 分钟，测试可覆盖。
 - 插话排队 UI（`internal/app/queue.go` + `view.go` 的 `queuedView`）：运行中发送的消息由 `steer` 写入 `session.EnqueueMessages` 并记入 `conversation.queue`（`queuedMsg{id,text}`），输入框上方以 `Queued · sent with the next model call` 卡片列出（`ui.For` 按 id 键控）；`syncQueue` 用 `Session.PendingMessages()` 与 `conversation.queue` 的后缀关系（`pendingSuffix`）判断已被框架取走的前缀并剔除，`tick()` 每 250ms 与 `done()` 各同步一次；点 × 走 `dropQueued`，重写 session state 键 `agent.pendingInjectedMessages` 后按剩余项重新入队；运行结束时仍未送出的由 `clearQueue` 丢弃并 Toast `Dropped N unsent queued message(s)`。
 - 零配置默认值：`provider=openai`、`approval=network`（`approval.Default`：工作区内写文件/普通命令自动，联网调用与外部工具询问）、`sandbox=workspace_write`、压缩关（开启后阈值默认 87%）、全部扩展关、`tools.web=true`、`trashSessions=true`（`TestZeroConfigDefaults` 锁定）。已有 `config.json` 显式保存的 `auto`/`always` 不迁移；写成 `unsafe` 或未知值按 `network` 读取（`approval.ParseStored`，`TestStoredApprovalModes` 锁定）。
@@ -189,9 +189,9 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - `internal/agentx` 不存在：框架类型直接在 `internal/app` 与 `approval`/`compact`/`session`/`transcript`；这是已记录的偏差，`agentx` 是切换框架时的触发条件（`docs/port-design.md` §1.3 末）。
 - 红线在四模式全部硬拒且工具零执行；`approval:"unsafe"` 读回归一为 `network`（默认模式），`/unsafe` 仅会话级。
 - `/unsafe` 与 `/tools` 互斥；`/tools` 只挂 4 工具并切 `prompt.BasicInstructions`；unsafe 切 `prompt.UnsafeInstructions`（四行、每行 ≤78 显示列）。
-- 审批：`RequiresApproval` 含命令工具（`bash`、`ssh`）、写工具、`fetch_url`、`web_search`、`browser_*` 与外部工具（`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`）；`now` 不需审批。`policy.ReachesNetwork` 对 `fetch_url`/`web_search`/`ssh`/`browser_*` 为 true；`ssh` 的 `command` 字段与 `bash` 同走红线、SECRET_EXFIL 与危险命令规则（`TestSSHCommandsShareTheRedLines` 锁定）；浏览器工具不是命令/写工具，红线不套用 `browser_eval` 的脚本。
+- 审批：`RequiresApproval` 含命令工具（`bash`、`ssh`）、写工具、`fetch_url`、`web_search`、`browser_*` 与外部工具（`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`）；`now` 不需审批。`policy.ReachesNetwork` 对 `fetch_url`/`web_search`/`ssh`/`ssh_file`/`browser_*` 为 true；`ssh` 的 `command` 字段与 `bash` 同走红线、SECRET_EXFIL 与危险命令规则（`TestSSHCommandsShareTheRedLines` 锁定）；`ssh_file` 不是命令工具，红线不套用（`Explain("ssh_file", …) == nil`）；浏览器工具不是命令/写工具，红线不套用 `browser_eval` 的脚本。
 - 未识别 `/xxx` 本地提示 + 最近似命令建议，不发请求。
-- 审批「Remember this tool for this session」只写会话级 `remembered`，红线 Guard 仍硬拒。
+- 审批「Remember this tool for this session」只写会话级 `remembered`，红线 Guard 仍硬拒；`approval.Rememberable` 为 false 的工具（`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`）每次询问，审批弹窗用 `askRememberable` 信号隐藏该复选框。
 - 未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`；仓库文件不能新增 MCP/hooks/改设置。
 - headless 复用 `runCore`；`--json` 每行一个事件，同一工具调用只发一条 `step`（`runHeadless` 不设 `rc.onStep`）。
 - 安全边界与明文数据口径见 `docs/security.md`；`docs/port-design.md` Phase 8 有对应断言测试（`phase8_test.go` 会读取 `../../README.md`、`../../docs/security.md`）。
@@ -199,7 +199,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - 发布：`release.cmd` 走 `go tool mygo build -version <v> -o dist\mygo-build\windows-amd64`（`mygo.json` + `go.mod` 的 `tool` 指令），产物有 `yy.exe`、NSIS 安装包 `yy-setup-<v>-amd64.exe`、签名更新归档 `yy-<v>-windows-amd64.tar.gz` 与 `update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`；私钥取 `MYGO_UPDATER_PRIVATE_KEY` 或本机 `%APPDATA%\mygo\update-keys\mygo-update.key`（不入库），公钥在 `mygo.json` 的 `updates.publicKey`。`mygo build` 首次需要 `ghostty-vt.dll` 在 `%LOCALAPPDATA%\mygo\natives\<sha256>\`（缺失会联网下载校验）。
 - 自动更新（`internal/app/update.go`）：启动约 4 秒后静默检查；设置 › 更新页与托盘「检查更新…」手动检查；`mygo.Updater.Enabled()` 为假（dev/未打包构建）提示无法自动更新；发现新版本显示发布说明与 `Install and restart`，下载按百分比更新状态，成功后 `mygo.App.Relaunch()` 重启，失败保留旧版本可重试；启动时 `RolledBack()` 提示被回滚的版本。测试用 `updatesEnabled`/`updatesCheck`/`updatesRelaunch` 变量打桩（`update_test.go`）。发布流程见 `docs/release.md`。
 - 窗口与布局记忆（`internal/app/state.go`）：`windowOptions` 给主窗口 `StateKey: "main"`，`Main` 在 `Run` 前 `app.SetWindowStateStore(windowStateStore{})`，状态存 `%USERPROFILE%\.yy\window-state.json`（0600，写临时文件后改名；损坏 JSON 忽略）；`config.json` 的 `window` 存 `sidebarWidth`/`sidebarClosed`/`panelWidth`/`panelOpen`/`panelTab`，`newApp` 用 `windowConfig.normalized()` 取默认并 clamp（侧栏 200–420 默认 252，面板 320–720 默认 400，未知标签回落 `web`）；`viewBody` 的 `ui.Watch` 监听 `windowLayout()`，变化后 300ms 防抖（`saveLayoutSoon`）经 `a.post(a.saveLayout)` 写 `config.json`，`OnWillQuit` 调 `flushLayout()` 立即落盘。`rememberLayout` 在 `entry.go` 创建窗口后置真，测试 app 默认不写真实配置；`TestWindowStateStore`/`TestLayoutRestored`/`TestLayoutClamped`/`TestLayoutSavedAcrossRestart` 锁定。离屏回落由 mygo 的 `restoreWindowStateFrom` 处理（按主屏尺寸适配并居中）。
-- Remote SSH 分两层：Agent 有 `ssh` 工具，可在远端执行单条命令（每次调用独立连接、无持久会话、无 SFTP 文件工具、不支持密码交互/TTY）；右侧面板终端仍只跑本机 shell，尚未内置 SSH 终端标签（可手敲系统 `ssh`）；插件 `Options.Conn` 接受 `io.ReadWriteCloser`，可作为后续接入 SSH 终端标签的扩展点。
+- Remote SSH 分两层：Agent 有 `ssh` 工具（远端执行单条命令，每次调用独立连接、无持久会话、不支持密码交互/TTY）与 `ssh_file` 工具（SFTP `read`/`write`/`list`，每次调用独立连接、60s 超时，远端路径不在本地沙箱/快照/`/undo`/`/diff`/红线内，每次询问且不可记住）；右侧面板终端仍只跑本机 shell，尚未内置 SSH 终端标签（可手敲系统 `ssh`）；插件 `Options.Conn` 接受 `io.ReadWriteCloser`，可作为后续接入 SSH 终端标签的扩展点。
 
 ## 7. 交接检查清单
 
@@ -224,11 +224,11 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   - 编辑器多标签：`docTab{docTabs,docSel}` + `docCloseDialog`，关闭脏标签确认；`openFile/loadDoc` 优先切换已开标签。
   - 审计：`internal/audit`（`Audit` 哈希链、`Verify`/`Recent`/`Export`），`app.auditEvent/auditCurrent` 接线点（guard 拒绝、toolInvoked、write/edit 文件、recordApproval、hooks 启用）。
   - 测试辅助：`newTestApp(t,cfg)` 自动 `releaseSessionLocks`；`appInProject` 同样注册清理；语音测试用 `fakeAudioBackend`。
-- 仍未完成（后置/可选）：P2-8 的 SFTP 文件读写工具；P3-12 的 `internal/archtest` 与拆包 Phase；P3-15 子 Agent 工具；P3-16 `mcpskills` 可选来源（保持默认关）；P3-17 `ui/golden` 视觉回归基线；`docs/port-design.md` 剩余数字口径（工具 18/预算 7044 已在 §0/§0.3 说明，正文旧数字待逐处回填）；真机 GUI 六场景人工走查与 v0.1.0 标签发布仍属外部动作。
+- 仍未完成（后置/可选）：P3-12 的 `internal/archtest` 与拆包 Phase；P3-15 子 Agent 工具；P3-16 `mcpskills` 可选来源（保持默认关）；P3-17 `ui/golden` 视觉回归基线；`docs/port-design.md` 旧数字已在文末追加现状条目（默认工具 19 / 预算 7717）；真机 GUI 六场景人工走查与 v0.1.0 标签发布仍属外部动作。P2-8 的 SFTP 文件读写工具（`ssh_file`）已完成。
 
 ## 9. 2026-12-17 剩余工作计划（SFTP 选型 pkg/sftp）
 
-> 本节只做计划与选型，不含代码改动；下次开工按 `docs/roadmap.md` §7 执行。当前代码基线为 `e8017c8`（已推送 `github` `main`），全量测试与 `-race` 在 2026-12-16 通过；本次文档改动另提交。
+> 本节记录计划与选型；按 `docs/roadmap.md` §7 执行。代码基线原为 `e8017c8`（已推送 `github` `main`），W1 已完成（`f13d034`、`5319a8d` 与文档同步提交），下一步按顺序做 W2、W3。
 
 ### 9.1 SFTP 选型结论
 
@@ -239,7 +239,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 | 阶段 | 内容 | 依赖 | 状态 |
 |---|---|---|---|
-| W1 | 单工具 `ssh_file`（`read`/`write`/`list`）+ `dialSSH` 抽取 + 审批归类 `externalTool`/不可记住 + 测试与文档（工具 18→19，schema 预算重新锁定） | 无 | 待开始 |
+| W1 | 单工具 `ssh_file`（`read`/`write`/`list`）+ `dialSSH` 抽取 + 审批归类 `externalTool`/不可记住 + 测试与文档（工具 18→19，schema 预算重新锁定 7717） | 无 | 已完成（2026-12-17；`f13d034`、`5319a8d`、文档同步提交） |
 | W2 | `internal/archtest` Phase 0：文件 ≤500/硬 700 带 allowlist、包预算、依赖方向，接入现有 `go test ./...`；不拆包 | 无（可与 W1 并行） | 待开始 |
 | W3 | `ui/golden` 4 张基线（聊天主界面/设置页 × 亮/暗），`YY_GOLDEN=1` 门控 + 可选 CI job | W1 后可做 | 待开始 |
 | W4 | 真机 GUI 六场景 + `ssh_file` 第 7 场景；`v0.1.0` 标签验证 `release.yml`，`v0.1.1` 验证自更新/回滚 | W1 完成 | 待人工/外部 |

@@ -28,7 +28,7 @@
   以及自动压缩开关与阈值滑杆（50%–95%，步长 5，默认 87%）。面板里的开关/滑杆即时生效并写入 `config.json`，
   当前会话的对话不丢（设置面板的模型页不再放这组控件）。开启后每轮开始前检查：
   上下文超过窗口的设定百分比（或 `reserve_tokens` 换算出的水位）就先摘要较早历史，保留最近若干 token 的对话。
-- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate` / `rg` / `now` / `ssh` / `ask_user` / `skill_install` / `mcp_add`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
+- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate` / `rg` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
   `browser_open` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_eval`（`tools.web`，默认开）。
   文件工具限制在工作区文件夹内（`workspace_write` 默认），`bash` 由本机 shell 执行。
   `rg` 调用本机 ripgrep（`rg` 需在 `PATH` 里）按正则搜索工作区文本：`pattern` 必填，可选 `path`（相对工作区的文件或目录）、
@@ -39,6 +39,11 @@
   与 `~/.ssh/config` 别名（HostName/User/Port/IdentityFile），主机密钥按 `~/.ssh/known_hosts` 校验；
   不支持密码交互与 TTY 程序，每次调用是一条独立命令（无持久会话）。
   `web_search`、`ssh` 与 `fetch_url` 一样需要审批（`network`/`always` 下询问），`ssh` 的远端命令同样受红线表与危险命令规则约束。
+  `ssh_file` 用 SFTP 读写远端文件（`op` 为 `read` / `write` / `list`，`host` 规则与 `ssh` 相同，每次调用新建连接、15 秒握手、
+  整次 60 秒超时）：`read` 从字节 `offset` 起读最多 32 KiB 并按 UTF-8 截到 8000 字符（截断时提示下次 `offset`），
+  `write` 用 `content` 覆盖写入（≤1 MiB，超限报错不写），`list` 按名称升序列出文件/目录（`name size mode mtime`，最多 200 条）；
+  远端路径不展开 `~`，不支持 `rm`/`rename`/`mkdir`/`chmod`；远端文件不受本地沙箱、每轮快照、`/undo`、`/diff` 与红线约束，
+  每次调用都需审批（`auto`/`network`/`always` 询问，`unsafe` 放行）且不能「本会话记住」；`/plan` 下不挂载。
   `ask_user` 让 agent 向人提问：弹窗显示问题，`options` 变成按钮，同时总有一个可输入自定义回答的输入框；
   选按钮、回车发送或点 `Skip` / 按 Esc 跳过，回答会作为工具结果回给模型（无副作用，不需审批；headless 下直接告诉模型无人可答；
   同时只开一个问题，超时 10 分钟）。
@@ -53,8 +58,8 @@
   两者写的是 yy 自己的配置目录，不受文件沙箱限制，但都需要审批（`auto`/`network`/`always` 都会询问），所以可以直接把
   SKILL.md 或 MCP 配置粘贴进输入框让 agent 安装，弹窗确认后再写入。
 - **审批与红线**：四种模式 `auto` / `network`（默认）/ `always` / `unsafe`；默认 `network` 下工作区内的写文件与普通命令自动放行，
-  联网调用（`fetch_url`、`web_search`、`ssh`、`browser_*`、带网络模式的 `bash`）与外部工具先询问；`auto` 更少打扰，`always` 每次询问。
-  审批弹窗显示工具、参数摘要、当前模式，可勾选「本会话记住此工具」（仅固定工具可记住；`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add` 等动态执行工具每次都询问）；红线表 91 条在所有模式下硬拒，工具不会执行；另有 `CONFIG_TAMPER` 规则拒绝 shell 命令改写 `~/.yy` 下的 `config.json`、`hooks.json`、`approvals.json`、`auth.json`。
+  联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、带网络模式的 `bash`）与外部工具先询问；`auto` 更少打扰，`always` 每次询问。
+  审批弹窗显示工具、参数摘要、当前模式，可勾选「本会话记住此工具」（仅固定工具可记住；`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file` 等动态执行/远端工具每次都询问，弹窗不显示记住复选框）；红线表 91 条在所有模式下硬拒，工具不会执行；另有 `CONFIG_TAMPER` 规则拒绝 shell 命令改写 `~/.yy` 下的 `config.json`、`hooks.json`、`approvals.json`、`auth.json`。
 - **unsafe 模式**：会话级开关（不落盘），只挂 4 个基础工具，不弹审批、关闭文件沙箱、提示词缩成 4 行；
   窗口标题与界面显示 `UNSAFE` 标记；红线仍然硬拒。
 - **信任目录**：首次在项目文件夹发消息时询问是否信任；未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`。
@@ -400,7 +405,8 @@ Windows 上 `npx` 是 `.cmd` 包装脚本，`yy mcp add` 直接用 `exec.Command
   输入框底部左侧固定显示「内容由AI生成，请仔细核实」，右侧是上下文用量小条。运行中发送按钮变成 32px 圆形停止按钮：`fgAccent` 高亮背景 + 18px 停止图标（发送态为 `fgText` 背景 + 16px 箭头），悬停略降透明度。
   回答流式渲染并自动跟到底部，往上滚不会抢滚轮。
 - 自己的消息靠右，可原地编辑重发（Enter/Send 重发，Esc/Cancel 放弃）；右侧边缘是会话导航条。
-- 审批弹窗显示工具名、参数摘要、`Mode: ...` 与 `Remember this tool for this session` 复选框，Deny / Allow；
+- 审批弹窗显示工具名、参数摘要、`Mode: ...` 与 `Remember this tool for this session` 复选框（不可记住的工具如 `ssh_file`、
+  `browser_eval`、`skill_install`、`mcp_add` 不显示该复选框），Deny / Allow；
   取消或超时按拒绝处理，理由回给模型。每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，以及模式自动放行的调用）
   都记入审批记录，可在设置面板「安全」页查看（时间、工具、摘要、决定与模式，标注 `auto` / `remembered`）或清空。
 - 信任弹窗首次在项目文件夹发送时出现，选择写入配置。
@@ -437,6 +443,7 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app   # 重新生成 screens
   （`internal/policy`、`internal/approval`、`internal/sandbox`、`internal/transcript`、`internal/tools` 等）已跑通。
 - `internal/app` 流程测试用 `ui.Tester` 离屏驱动真实视图，覆盖发送/流式渲染、审批通过/拒绝、信任询问、
   unsafe 与 `/tools`、命令、设置面板（两栏页签、主题与快捷键保存、语音快捷键）、审批记录与安全页列表、会话恢复、
+  `ssh_file` 的审批拒绝不建连接与允许后经进程内 SSH/SFTP 服务器读写列目录（`sftp_flow_test.go`）、
   headless NDJSON 与退出码等；`contextmeter_test.go` 覆盖压缩阈值换算、上下文分项估算与缩放、
   看板与设置面板里的自动压缩控件、按百分比阈值的端到端自动摘要。
 - 安全回归：`go test ./internal/policy ./internal/approval ./internal/sandbox ./internal/prompt`。
@@ -526,7 +533,9 @@ yy/
 - 语音输入使用系统默认麦克风（`plugins/audiocapture`）录制 16 kHz 单声道 WAV 并 POST 到 OpenAI 兼容的 `/audio/transcriptions`；没有麦克风或端点失败时以 Toast 提示，不会把文本自动发送。面板文件浏览器只读浏览；编辑器支持多文件标签。窗口位置/尺寸（`window-state.json`）与会话栏/面板宽度、折叠状态、标签（`config.json` 的 `window`）会跨启动记住；拖动时约 0.3 秒防抖，异常退出可能丢掉最后一次未落盘的布局改动。
 - **通知与全局快捷键依赖系统**：Windows 的专注助手/勿扰或通知权限关闭时系统可能不显示 Toast（yy 不报错，只记日志）；全局快捷键被其他程序占用时不会生效，原因显示在设置面板「快捷键」页；通知只在窗口不可见/最小化/失焦（或回复来自另一个聊天）时发出，窗口在前台时不打扰。
 - **Remote SSH**：Agent 有 `ssh` 工具可在远端执行单条命令（密钥/ssh-agent、known_hosts 校验、`~/.ssh/config` 别名；
-  不支持密码交互，每次调用独立连接）；右侧面板终端已内置 SSH 标签（交互式 PTY、可缩放、断线后重新连接需要再开一个标签）。SFTP 文件读写工具尚未提供。
+  不支持密码交互，每次调用独立连接）；`ssh_file` 用 SFTP 读写远端文件（`read`/`write`/`list`，上限 8000 字符 / 1 MiB / 200 条，
+  60 秒超时，无删除/重命名/建目录/改权限；远端路径不在本地沙箱、快照、`/undo`、`/diff` 与红线内，每次都询问且不可记住）；
+  右侧面板终端已内置 SSH 标签（交互式 PTY、可缩放、断线后重新连接需要再开一个标签）。
 - **浏览器工具**：`browser_*` 只操作 yy 右侧面板的 WebView2，依赖窗口（headless 下返回提示）；页面渲染与脚本行为跟
   Chromium 有差异（WebView2 无独立浏览器进程的扩展体系），点击后的 SPA 路由更新可能需要再取一次 `browser_snapshot`；
   需要完整 Chromium 自动化时用外部 Playwright/CDP（见上文 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`）。

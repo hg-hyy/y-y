@@ -52,7 +52,7 @@
 ## 1. 现状盘点
 
 **已具备**
-- 18 个默认工具（schema 预算 7044）、四模式审批（默认 `network`）与 91 条红线、沙箱、每轮目录快照与 `/undo`、会话持久化与 journal/repair、自动压缩与上下文看板、MCP 客户端与 Skills 安装器。
+- 19 个默认工具（schema 预算 7717）、四模式审批（默认 `network`）与 91 条红线、沙箱、每轮目录快照与 `/undo`、会话持久化与 journal/repair、自动压缩与上下文看板、MCP 客户端与 Skills 安装器。
 - 依赖锁定与 CI：`go.mod` 锁定 `mygo@v1.0.0-beta.13.0.20261215151100-922687f5b0d8` 与 `agent-framework-go@v0.4.1-0.20261215144827-6bb694456d3c`（无本地 `replace`）；`.github/workflows/ci.yml` 在 windows-latest 跑 gofmt/vet/test/gcc `-race`/`build.cmd`，ubuntu 跑 linux 交叉编译；`framework-check.yml` 手动跑框架升级兼容检查；`release.yml` 推送 `v*` 标签签名发布。
 - mygo 集成：`mygo.json`（含 `updates` 更新源）+ `release.cmd`（`go tool mygo build`：安装包、签名更新归档与清单）、单实例、托盘、终端插件（内嵌 `ghostty-vt.dll`）、右侧面板（Web/Files/Editor/Terminal/Diff）、Markdown、WebView2 与 `browser_*` 工具、两栏设置面板（主题/语言/快捷键/模型/安全/用量/更新）、自动更新（设置页检查/安装/进度/回滚提示）、中文/英文界面翻译、审批记录、窗口与面板状态记忆（`window-state.json` + `config.json` 的 `window`）、系统通知（后台回复完成/审批/`ask_user`，点击回到窗口或对应聊天）、全局快捷键（显示/隐藏窗口、新建聊天、语音键，冲突提示）、Diff 视图（`c1fc946`）。
 - 测试：78 个测试文件、377 个顶层测试函数（含 Diff 7 个、默认审批 2 个），`go vet ./...`、`go test ./... -count=1` 与 `-race`（gcc，16 个内部包）全绿；GitHub Actions run #9（`54261fb`）success。
@@ -290,7 +290,7 @@
   - **9 Shell 隔离 + 审计**：`proc_job`（Windows Job Object `startProcTree`，超时/取消 `TerminateJobObject` + taskkill 兜底；非 Windows 进程组）用于 `Shell.Exec` 与 `RunCommand`；`internal/audit`（`%USERPROFILE%\.yy\audit.jsonl`，0600，append-only + SHA-256 哈希链，`Verify` 检出改动/删除，`Sanitize` 打码密钥并截 300 字，`Recent`/`Export`）；接入工具调用、审批决定、红线拒绝（`GuardConfig.OnRefusal`）、文件改动、hooks 启用；安全页显示最近 8 条并提供 `Export audit log`；`internal/audit/audit_test.go`。
   - **10 语音输入**：`voice.go` 用 `plugins/audiocapture` 录 16 kHz 单声道 PCM，二次按键停止后编码 WAV POST 到 OpenAI 兼容 `/audio/transcriptions`（`config.stt.baseURL/model`，空则复用模型端点与 `whisper-1`），识别文本填入输入框不自动发送；失败/无麦克风/录音过短均有 Toast；设置模型页新增 Speech-to-text 两项；`TestVoiceInputRecordsAndFillsDraft`、`TestVoiceCustomSTTConfig`、更新 `TestVoiceShortcut`（假麦克风后端）。
   - **11 编辑器多标签**：`doceditor.go` 重写为 `docTab` 列表（标题、脏点、关闭按钮），切换保留未保存文本与 Modified 状态，重复打开同文件切换标签，关闭脏标签弹确认 `docCloseDialog`，保存/另存更新标签；`TestEditorTabsKeepEditsAndWarnOnClose`、`TestEditorSaveMarksTabClean`。
-  - **仍未完成 / 明确后置**：P2-8 的 SFTP 文件读写工具；P3-12 的 `internal/archtest` 门禁与拆包 Phase；P3-15 子 Agent 工具（Plan 只读模式已做）；P3-16 `mcpskills` 可选来源（保持默认未启用）；P3-17 `ui/golden` 子进程视觉回归基线（Usage 图表与长对话帧预算已做）；P1-13 剩余 `port-design.md` 数字口径回填。
+  - **仍未完成 / 明确后置**：P3-12 的 `internal/archtest` 门禁与拆包 Phase；P3-15 子 Agent 工具（Plan 只读模式已做）；P3-16 `mcpskills` 可选来源（保持默认未启用）；P3-17 `ui/golden` 子进程视觉回归基线（Usage 图表与长对话帧预算已做）。P2-8 的 SFTP 文件读写工具（`ssh_file`）已于 2026-12-17 完成，见 §7.2。
 
 ## 7. 剩余工作开发计划（2026-12-17，SFTP 选型 `pkg/sftp`）
 
@@ -308,7 +308,9 @@
 
 原则：每阶段独立提交、独立测试、可回滚；不把未测完的改动与文档混在一个提交里；每阶段结束时 `gofmt -l`、`go vet ./...`、`go test ./... -count=1` 与相关 `-race` 全绿。
 
-### 7.2 W1 · SFTP 文件工具（P2-8 剩余）
+**当前状态（2026-12-17）**：W1 已完成（内核 `f13d034`、app 接线 `5319a8d`、文档同步见后续提交；工具 19 个 / schema 预算 7717）；W2、W3 待开始；W4 待人工/外部；W5 默认不做。
+
+### 7.2 W1 · SFTP 文件工具（P2-8 剩余）—— ✅ 已完成（2026-12-17）
 
 **选型结论（2026-12-17）**：`github.com/pkg/sftp` **≥ v1.13.13**（BSD-2-Clause；v1.13.13 于 2026-11-24 发布并修 GHSA-2cq8-f6vp-3rjq，2026-12 仍活跃；v2 仍 alpha 不用）。新增依赖只有它本身与间接依赖 `github.com/kr/fs`（BSD-3-Clause）；SSH 层复用已有 `golang.org/x/crypto v0.60.0` 与 `internal/tools/ssh.go` 的 `resolveSSH`/`sshAuth`/`sshHostKeyCallback`。评估后不选的其他包：`melbahja/goph` 与 `moov-io/go-sftp` 都是 `pkg/sftp` 的更高层包装（后者缺省跳过 host-key 校验且路径语义特殊）；`Clever/sftp` 是服务端可插拔后端分支；`go-filesystems/sftp` 只有服务端；`drakkan/sftpgo` 是完整套件。mygo 官方插件（26 个）与 `D://github//mygo` 全仓均无 SSH/SFTP 文件协议组件（`plugins/terminal` 只有 PTY 视图 + `Options.Conn`）。
 
@@ -349,6 +351,8 @@
 **文档与提交**
 - `THIRD_PARTY_NOTICES.md` 增补 `pkg/sftp`（BSD-2-Clause）与 `kr/fs`（BSD-3-Clause）；README 工具表与数量（18→19）、审批说明、已知边界（无删除/重命名，远端路径不在沙箱，不记住）；`docs/security.md` 工具表、审批矩阵、沙箱边界、上限（8000 字符读 / 1 MiB 写 / 200 条列表 / 60s）、known_hosts；`docs/port-design.md` 工具数与预算；`CHANGELOG.md`；本文件 §6、`docs/handover.md`、`.ai-memory/*`、`.workbuddy/memory`。
 - 验收：`go get github.com/pkg/sftp@v1.13.13`（随后 `go mod tidy`）；`gofmt -l .`、`go build ./...`、`go vet ./...`、`go test ./internal/tools ./internal/approval ./internal/app -count=1`、`CGO_ENABLED=1 CC=clang go test -race ./internal/tools ./internal/approval -count=1`；`build.cmd` 重建 `yy.exe`；建议两个提交：① 依赖 + `dialSSH` 抽取 + `sshfile` 内核 + tools 测试；② app 接线/审批分类 + 流程测试 + 文档。
+
+**完成记录（2026-12-17）**：提交 `f13d034`（依赖、`dialSSH`、`sshfile.go`、tools/approval/policy/prompt 测试）与 `5319a8d`（`agent.go` 接线、审批不可记住与弹窗隐藏复选框、`sftp_flow_test.go`、schema 预算 7717）；文档同步单独提交。验收命令全部通过（含 `-race`）。
 
 ### 7.3 W2 · `internal/archtest` Phase 0
 

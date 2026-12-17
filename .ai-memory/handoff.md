@@ -1,6 +1,6 @@
 # 交接检查点（L3 handoff）
 
-> 更新：2026-12-16 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成（本次提交） · `go build/vet/test ./...` 全绿（78 个测试文件 / 377 个顶层测试，含 Diff 7 个、默认审批 2 个）
+> 更新：2026-12-17 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d` 与文档同步提交；工具 19 个 / schema 预算 7717） · `go build/vet/test ./...` 全绿
 > 完整交接文档：`docs/handover.md`；项目记忆：`.ai-memory/project_memory.md`
 
 ## 当前阶段
@@ -43,3 +43,4 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 
 然后读 `docs/port-design.md`（Phase 8 状态段）、`docs/security.md`、`docs/handover.md` §3、`docs/roadmap.md`。
 - 2026-12-17 剩余工作计划：SFTP 选定 `github.com/pkg/sftp` ≥ v1.13.13（新增仅 `kr/fs`，复用 tools/ssh.go SSH 助手；v2 alpha 不用）；W1 `ssh_file`（read/write/list，8000 字符 / 1 MiB / 200 条 / 60s，`externalTool` 每次询问且不可记住，`/plan` 不挂，schema 18→19）/ W2 `internal/archtest` Phase 0（文件 ≤500/硬 700 allowlist、包预算、依赖方向，不拆包）/ W3 `ui/golden` 4 张基线（`YY_GOLDEN=1` 门控、可选 CI）/ W4 真机走查+发布验证（人工）/ W5 观察后置（只读子 Agent、mcpskills、拆包、port-design 口径声明）。详见 `docs/roadmap.md` §7 与 `docs/handover.md` §9；本次无代码改动（代码基线 `e8017c8`）。
+- 2026-12-17 W1 完成：`ssh_file` SFTP 单工具（`internal/tools/sshfile.go`，`github.com/pkg/sftp v1.13.13` + 间接 `kr/fs v0.1.0`；`dialSSH` 抽取复用）；`approval.externalTool` + `Rememberable=false` + 弹窗 `askRememberable` 隐藏复选框；`policy.ReachesNetwork` 计联网、红线不套用；`/plan` 不挂；schema 预算 18→19 / 7044→7717（`perTool["ssh_file"]=673`）；测试 `internal/tools/sshfile_test.go`（进程内 SSH 服务器 `subsystem sftp`、stall 超时）、`internal/approval/sshfile_test.go`、`internal/app/sftp_flow_test.go`（拒绝不建连接、允许读写列目录、`/plan`、`/doctor`）；文档 README/security/port-design/CHANGELOG/THIRD_PARTY_NOTICES/roadmap/handover/记忆同步。提交 `f13d034`、`5319a8d` + 文档同步提交。下一步：W2 `internal/archtest`，然后 W3 `ui/golden`。
