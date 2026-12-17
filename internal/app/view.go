@@ -293,7 +293,9 @@ type app struct {
 	// pinned is whether the thread follows its end: set while it shows the
 	// end, cleared when the reader scrolls away from it.
 	pinned bool
-	md     *markdown.Options
+	// pinPending is a scroll to the end waiting for the next layout.
+	pinPending bool
+	md         *markdown.Options
 }
 
 func newApp(cfg config) *app {
@@ -736,7 +738,8 @@ func (a *app) myMessage(t *turn) {
 		ui.Text(t.text).Selectable().Style(s.Padding(9, 14), s.Radius(18, 18, 0, 18),
 			s.Background(bgBubble), s.FontSize(14.5), s.TextColor(fgText), s.MaxWidth(520))
 		ui.Row().Style(s.Align(s.Center), s.Gap(2), s.PaddingRight(2)).Children(func() {
-			ui.Text(t.began.Format("15:04")).Style(s.FontSize(10.5), s.TextColor(fgFaint))
+			ui.Text(t.began.Format("15:04")).Style(s.FontSize(10.5), s.TextColor(fgFaint),
+				s.Invisible(func() bool { return !hover.Get() }))
 			ui.Row().Style(s.Gap(2), s.Invisible(func() bool { return !hover.Get() })).Children(func() {
 				a.messageButton(tr("Copy message", "复制消息"), copyIcon, func() {
 					a.c.WriteClipboard(t.text.Peek())

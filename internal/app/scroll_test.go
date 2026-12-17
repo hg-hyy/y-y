@@ -116,3 +116,33 @@ func TestScrolledUpStaysPut(t *testing.T) {
 		t.Fatal("growing the answer pulled the thread back to its end")
 	}
 }
+
+// TestCommandScrollsToEnd keeps the thread at its end after a slash command:
+// the answer is local, with no run streaming to scroll it.
+func TestCommandScrollsToEnd(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	seedConversation(a, false)
+	reply := a.turns.Peek()[1]
+	reply.done.Set(true)
+
+	tt := ui.NewTester(a.view, 960, 560)
+	defer tt.Close()
+	tt.Frame()
+	for range 6 {
+		grow(t, a, reply, strings.Repeat("A paragraph of the answer, so the thread is taller than the window.\n\n", 4))
+		waitFrames(tt)
+	}
+	if !a.list.AtEnd() {
+		t.Fatal("the thread did not follow its end")
+	}
+	a.draft.Set("/help")
+	a.send()
+	waitFrames(tt)
+	if !a.list.AtEnd() {
+		t.Fatal("the command answer is not at the end")
+	}
+	if _, last := a.list.Visible(); last != len(a.turns.Peek()) {
+		t.Fatalf("the command rows are not shown: last %d of %d", last, len(a.turns.Peek()))
+	}
+}

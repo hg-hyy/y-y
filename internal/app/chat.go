@@ -180,10 +180,8 @@ func (a *app) beginSend(text string) {
 	a.cancel = cancel
 	a.cur.cancel = cancel
 	// A send shows the new message even if the thread was scrolled up.
-	if a.list != nil && a.list.Valid() {
-		a.pinned = true
-		a.list.ScrollToEnd()
-	}
+	a.pinned = true
+	a.pinToEnd()
 	go func() {
 		defer cancel()
 		err := a.runTurn(ctx, reply, prompt)
@@ -626,6 +624,7 @@ func (a *app) pinToEnd() {
 		return
 	}
 	a.list.ScrollToEnd()
+	a.pinToEndSoon()
 }
 
 // pinToEndFor pins the thread only for a turn of the chat on show: a run of

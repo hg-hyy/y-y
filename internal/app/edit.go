@@ -82,10 +82,8 @@ func (a *app) resend(t *turn) {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancel = cancel
 	a.cur.cancel = cancel
-	if a.list != nil && a.list.Valid() {
-		a.pinned = true
-		a.list.ScrollToEnd()
-	}
+	a.pinned = true
+	a.pinToEnd()
 	go func() {
 		defer cancel()
 		if err := a.runTurn(ctx, reply, prompt); err != nil && ctx.Err() == nil {
