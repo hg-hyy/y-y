@@ -100,7 +100,10 @@ cmd/yy 12 0
 # chat delete (removeScriptStore) and its usage on /doctor, with
 # TestDeleteChatRemovesScriptStore and the /doctor expected line; doctorCommand
 # moved to doctor.go so commands.go drops below 500 lines (allowlist entry removed).
-internal/app 17848 17066
+# internal/app prod 17848 -> 17853, test 17066 -> 17133: the approval dialog hides
+# the remember box for bash calls that write outside the workspace, with
+# shellboundary_flow_test.go (desktop input and outside writes ask in auto mode).
+internal/app 17853 17133
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -116,7 +119,11 @@ internal/applog 105 95
 # across sessions (standing.go), ToolAllowedRule/Rememberable split to allow.go,
 # bash keys use the whole command line, PathRule/CanAlwaysAllow for the dialog,
 # with standing_test.go.
-internal/approval 1408 1585
+# internal/approval prod 1408 -> 1421, test 1585 -> 1665: bash desktop input
+# (SendKeys and other Windows input APIs) asks in every mode but unsafe, bash
+# writes outside the workspace ask and cannot be remembered or always allowed,
+# with shellwrite_test.go.
+internal/approval 1421 1665
 internal/archtest 4 356
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
@@ -159,7 +166,11 @@ internal/models 184 157
 # internal/policy prod 854 -> 948, test 517 -> 579: desktop.go applies the red
 # lines to desktop_keyboard (typed text as a command, refused chords) and
 # desktop_test.go.
-internal/policy 948 579
+# internal/policy prod 948 -> 1275, test 579 -> 691: shellwrite.go detects bash
+# commands that drive the desktop through Windows input APIs and bash writes
+# outside the workspace (redirects, PowerShell/cmd write verbs, nested shells),
+# with shellwrite_test.go.
+internal/policy 1275 691
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 internal/procjob 208 107

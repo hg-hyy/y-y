@@ -125,6 +125,14 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 	if caps.Has(CapMeta) {
 		return Decision{Verdict: Deny, Reason: "this call would change yy's own metadata, which no mode allows"}
 	}
+	if m != Unsafe && strings.EqualFold(strings.TrimSpace(name), "bash") {
+		if policy.DesktopInputCommand(name, argsJSON) {
+			return Decision{Verdict: Ask, Reason: "this command drives the desktop keyboard or mouse through Windows APIs; use the desktop_* tools so approval and the emergency stop apply"}
+		}
+		if ws.Root != "" && policy.ShellWritesOutside(name, argsJSON, ws.Root) {
+			return Decision{Verdict: Ask, Reason: "this command writes outside the workspace: " + ws.Root}
+		}
+	}
 	if op, p, ok := pathCall(name, argsJSON); ok && ws.Root != "" {
 		d := sandbox.NewRuleset(ws.Root).DecideForMode(ws.Mode, op, p)
 		switch d.Verdict {
@@ -243,7 +251,8 @@ func PathRule(name, argsJSON, root string) (sandbox.Op, string, bool) {
 // a path rule, and any other call with a remember key can become a standing
 // allow.
 func CanAlwaysAllow(name, argsJSON, root string) bool {
-	if policy.Explain(name, argsJSON) != nil || policy.IsDangerous(name, argsJSON) {
+	if policy.Explain(name, argsJSON) != nil || policy.IsDangerous(name, argsJSON) ||
+		policy.ShellWritesOutside(name, argsJSON, root) {
 		return false
 	}
 	if _, _, ok := PathRule(name, argsJSON, root); ok {

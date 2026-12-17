@@ -174,3 +174,14 @@ First release with signed updates.
   websocket, typesetting, purego, xxhash, logr, otel, oauth2/sync/time) with
   their licenses, and notes which modules in `go.mod` are test-only and not
   distributed.
+- `bash` boundary: outside `unsafe`, a `bash` command that drives the keyboard
+  or mouse through Windows input APIs (`SendKeys`/`SendWait`, `SendInput`,
+  `keybd_event`, `mouse_event`, `user32.dll`, `WM_CHAR`/`WM_KEYDOWN`/
+  `WM_KEYUP`, `Add-Type`) always asks and points to the `desktop_*` tools, and
+  a command that writes outside the workspace (a `>`/`>>` redirection or a
+  PowerShell/cmd/POSIX write command such as `Set-Content`, `Remove-Item`,
+  `cp`, `rm`, `mkdir`, `tee`, including inside `powershell -Command`,
+  `cmd /c` or `bash -lc`) also always asks, naming the workspace root. Neither
+  can be remembered for the session or always allowed, and their dialog shows
+  no remember box. The checks are text heuristics; scripts or variable-built
+  paths can still get past them.

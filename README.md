@@ -86,6 +86,7 @@
   记住的是调用粒度的键——`bash` 记完整规范化命令行（多个空格折叠为一个），文件工具记单个路径、`fetch_url`/`browser_open`/`ssh` 记 host、`web_search` 记查询、`browser_click`/`browser_type` 记选择器；
   「始终允许」在文件工具（`read_file`/`write_file`/`edit_file`）上会向 `sandbox_rules.json` 添加一条该文件路径的 `allow` 规则（`workspace_write` 的沙箱边界仍会拒绝工作区外的读写），其他调用则把该键写入 `standing_rules.json`，跨会话生效；两者都由 yy 签名（`.sig`），在 yy 之外被改动的文件会被忽略，需在设置面板「安全」页确认或清空后才生效；
   `mcp__*`、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*` 等动态执行/远端/桌面工具每次都询问，弹窗不显示记住复选框与「始终允许」。
+  非 `unsafe` 模式下，`bash` 通过 Windows 输入 API 模拟键鼠（`SendKeys`/`SendWait`/`SendInput`/`keybd_event`/`mouse_event`/`user32.dll`/`WM_CHAR`/`Add-Type` 等）的命令一律询问并提示改用 `desktop_*`，写工作区外路径（`>`/`>>` 重定向或 PowerShell/cmd 写命令，含 `powershell -Command`/`cmd /c`/`bash -lc` 嵌套）的命令也一律询问；这两类不显示记住复选框与「始终允许」，判断只是命令文本启发式。
   **路径规则表**按路径 × read/write/delete 分四层裁决：`floor`（内置、不可放宽：SSH 私钥、云凭据、浏览器 cookie/登录、启动项、系统目录、`~/.yy` 数据与规则文件、工作区 `.git/hooks`/`.git/config`、`.env`/`.env.*` 询问、`~/.ssh/*.pub` 只读）、
   用户层 `%USERPROFILE%\.yy\sandbox_rules.json`（可选，`{"rules":[{"id":"...","path":"D:/data/**","op":"read|write|delete","verdict":"allow|ask|deny","note":"..."}]}`，相对路径按工作区解析，`~` 与 `%VAR%` 展开，`**` 跨目录，每次裁决重新读取；带 yy 签名 `.sig`，未签名或被改动时整份忽略，可在设置面板「安全」页新增/删除/清空/确认，并预览某路径在某模式下的裁决、查看全部生效规则）、
   `preset`（工作区读写、`node_modules`/`dist`/`build` 与常见开发缓存放行）与默认（read 放行、write/delete 询问）；路径按字面与解析链接后的真实路径双路匹配，规则先于能力默认，规则拒绝不弹窗并写审计（`file`/`refused`，detail 带规则 id），`/undo` 与快照恢复也按同一张表检查。
@@ -589,7 +590,7 @@ yy/
 
 ## 已知边界
 
-- **shell 无沙箱**：`bash` 以当前用户权限运行，文件沙箱与路径规则表只管文件工具（含 `run_script` 的读）；审批与红线是防误操作，不是隔离边界。
+- **shell 无沙箱**：`bash` 以当前用户权限运行，文件沙箱与路径规则表只管文件工具（含 `run_script` 的读）；审批与红线是防误操作，不是隔离边界。非 `unsafe` 下 `bash` 的桌面输入 API 与写工作区外路径按命令文本启发式强制询问（不能记住或始终允许），脚本、变量拼接或编码的命令可以绕过。
 - **`run_script` 的边界**：goja 是纯 Go 解释器，不是安全边界；它只暴露只读全局（`read`/`search`/`fetch`/`store`/`load`/`print`），没有写文件、shell、桌面或 `require`；脚本里路径规则询问/拒绝的路径直接报错，`fetch` 只在 `tools.web` 开启时可用（按 `fetch_url` 的抓取实现），`store`/`load` 只写 `~/.yy/script-store/<会话>/` 的 JSON 文件；只有脚本输出进 transcript，中间内容不进；每次调用都需审批且不可记住。文件工具在所有模式下都拒绝写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径，`bash` 不在其内，靠 `CONFIG_TAMPER` 红线与 `SECRET_EXFIL` 拦常见写法（不防刻意绕过的脚本）。
 - **明文数据**：API key 在 `auth.json`（0600，DPAPI 加密），transcript、目录快照、导出与留底均为明文；详见 `docs/security.md`。
 - 只接了 OpenAI 兼容的 Chat Completions；Azure/Foundry、Anthropic 需要另接 provider。

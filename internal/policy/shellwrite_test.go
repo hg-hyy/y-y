@@ -1,0 +1,112 @@
+package policy
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestDesktopInputCommand(t *testing.T) {
+	yes := []string{
+		`powershell -Command "[System.Windows.Forms.SendKeys]::SendWait('hello')"`,
+		`Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class K { [DllImport("user32.dll")] public static extern void keybd_event(byte b, byte c, uint d, UIntPtr e); }'`,
+		`pwsh -Command "[K]::SendInput(...)"`,
+		`python -c "import ctypes; ctypes.windll.user32.SendInput(...)"`,
+		`powershell -Command "[K]::PostMessage($h, 0x0102, [int][char]'a', 0)" # WM_CHAR`,
+		`powershell -Command "[K]::mouse_event(2, 0, 0, 0, 0)"`,
+	}
+	for _, cmd := range yes {
+		if !DesktopInputCommand("bash", bashArgs(cmd)) {
+			t.Errorf("DesktopInputCommand(%q) = false, want true", cmd)
+		}
+		if !IsDangerousCommand("bash", bashArgs(cmd)) {
+			t.Errorf("IsDangerousCommand(%q) = false, want true", cmd)
+		}
+	}
+	no := []string{
+		"ls -la",
+		"go test ./...",
+		"powershell -Command \"Get-Process | Select-Object -First 5\"",
+		"echo Add",
+	}
+	for _, cmd := range no {
+		if DesktopInputCommand("bash", bashArgs(cmd)) {
+			t.Errorf("DesktopInputCommand(%q) = true, want false", cmd)
+		}
+	}
+	if DesktopInputCommand("ssh", bashArgs("powershell -Command SendKeys")) {
+		t.Error("DesktopInputCommand must only look at local bash calls")
+	}
+	if DesktopInputCommand("read_file", `{"path":"user32.txt"}`) {
+		t.Error("DesktopInputCommand must ignore non-command tools")
+	}
+}
+
+func TestShellWritesOutside(t *testing.T) {
+	root := t.TempDir()
+	outsideDir := t.TempDir()
+	outside := filepath.Join(outsideDir, "x.txt")
+	cases := []struct {
+		cmd  string
+		want bool
+	}{
+		{`echo hi > out.txt`, false},
+		{`echo hi >> build/log.txt`, false},
+		{`echo hi > ` + outside, true},
+		{`echo hi >> "` + outside + `"`, true},
+		{`echo hi > ../escape.txt`, true},
+		{`echo hi 2> ` + outside, true},
+		{`echo hi >&2`, false},
+		{`echo hi 2>&1`, false},
+		{`echo hi > nul`, false},
+		{`echo hi > /dev/null`, false},
+		{`echo hi > "$HOME/outside.txt"`, true},
+		{`echo hi > "$env:USERPROFILE\\outside.txt"`, true},
+		{`Set-Content -Path a.txt -Value hi`, false},
+		{`Set-Content -Path ` + outside + ` -Value hi`, true},
+		{`Remove-Item -Recurse ../other`, true},
+		{`Remove-Item -Recurse ./build`, false},
+		{`powershell -NoProfile -Command "Set-Content -Path ` + outside + ` -Value hi"`, true},
+		{`powershell -NoProfile -Command "Set-Content -Path a.txt -Value hi"`, false},
+		{`cmd /c "copy ` + outside + ` b.txt"`, true},
+		{`bash -lc 'echo x > /tmp/yy-out.txt'`, true},
+		{`cp a.txt b.txt`, false},
+		{`cp ../outside.txt .`, true},
+		{`rm -rf ./build`, false},
+		{`rm -rf ../other`, true},
+		{`cat ` + outside, false},
+		{`git status`, false},
+		{`echo "a > ` + outside + `"`, false},
+		{`python script.py > log.txt`, false},
+		{`cmd /c dir`, false},
+	}
+	for _, tc := range cases {
+		if got := ShellWritesOutside("bash", bashArgs(tc.cmd), root); got != tc.want {
+			t.Errorf("ShellWritesOutside(%q) = %v, want %v", tc.cmd, got, tc.want)
+		}
+	}
+	if ShellWritesOutside("read_file", bashArgs(`echo hi > `+outside), root) {
+		t.Error("ShellWritesOutside must ignore non-bash tools")
+	}
+	if ShellWritesOutside("bash", bashArgs(`echo hi > `+outside), "") {
+		t.Error("ShellWritesOutside must not judge without a workspace root")
+	}
+}
+
+// TestShellWritesOutsideRealPaths checks the check against real absolute
+// paths under the profile and under the workspace root.
+func TestShellWritesOutsideRealPaths(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		t.Skip("no home folder")
+	}
+	root := t.TempDir()
+	in := filepath.Join(root, "in.txt")
+	out := filepath.Join(home, "yy-outside-test.txt")
+	if got := ShellWritesOutside("bash", bashArgs(`echo hi > "`+in+`"`), root); got {
+		t.Errorf("write inside the workspace flagged as outside: %s", in)
+	}
+	if got := ShellWritesOutside("bash", bashArgs(`echo hi > "`+out+`"`), root); !got {
+		t.Errorf("write to %s not flagged as outside", out)
+	}
+}

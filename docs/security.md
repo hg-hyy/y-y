@@ -7,6 +7,7 @@
 
 - **shell 没有沙箱**：`bash` 命令由本机 shell 以当前用户权限直接执行，能做的事和你在终端里手敲一样。
 - **审批是防误操作，不是隔离边界**：审批弹窗和红线表用来拦住手滑和常见危险命令，不构成安全沙箱，也不能替代系统权限或虚拟机隔离。
+- **`bash` 驱动桌面输入与写工作区外单独询问**：非 `unsafe` 模式下，`bash` 命令若通过 Windows 输入 API（PowerShell `SendKeys`/`SendWait`、`SendInput`、`keybd_event`、`mouse_event`、`user32.dll`、`WM_CHAR`/`WM_KEYDOWN`/`WM_KEYUP`、`Add-Type`）模拟键鼠，一律询问并提示改用 `desktop_*`；若命令会写工作区之外的路径（`>`/`>>` 重定向或 `Out-File`/`Set-Content`/`Add-Content`/`New-Item`/`Remove-Item`/`cp`/`rm`/`mkdir`/`tee` 等写命令，含经 `powershell -Command`、`cmd /c`、`bash -lc` 嵌套），也一律询问（原因显示工作区根）。这两类调用不能被「本会话记住」，弹窗也不出现「始终允许」；判断只是命令文本启发式，脚本或拼接路径可以绕过。
 - **默认审批模式是 `network`**：按能力裁决——工作区内的只读自动放行，写文件、执行命令、联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、含网络模式的 `bash`）与截屏/外部工具（MCP 工具、`desktop_*` 等）先弹窗询问；
   可切到 `auto`（只对危险调用与外部工具询问）或 `always`（每次询问）。
 - **审批按能力裁决**：每个工具声明能力位（`fs.read` / `fs.write` / `exec` / `net` / `screen` / `cred` / `meta`），
@@ -56,8 +57,9 @@
   三个组合键硬拒；`desktop_screenshot` 的画面（PNG）作为图片随该步发给模型，不进 transcript。鼠标键盘输入发给当时的前台窗口，
   可能落到预期之外的窗口（见第 5 节）。审批按钮在 yy 窗口里，点 Allow 会让 yy 成为前台，所以批准后 yy 先把弹窗前的前台窗口
   放回前台再执行工具；若那时前台仍是 yy 自己，`desktop_keyboard` 直接拒绝而不是把字打进 yy 的输入框。桌面红线只约束
-  `desktop_keyboard`：`bash` 在 `network` 模式下自动放行的普通命令同样能用 PowerShell 的 `SendKeys`/`WM_CHAR` 模拟键鼠，
-  需要严格把关时请切到 `always`（每条命令都问）或 `/plan`（只读）。
+  `desktop_keyboard`；`bash` 里通过 PowerShell `SendKeys`/`SendWait`、`SendInput`、`keybd_event`、`mouse_event`、`user32.dll`、
+  `WM_CHAR`/`WM_KEYDOWN`/`WM_KEYUP`、`Add-Type` 等 Windows 输入 API 模拟键鼠的命令在 `unsafe` 之外一律询问（提示改用 `desktop_*`），
+  且不能记住或始终允许（见第 2 节）；文本匹配可被脚本或编码绕过，需要严格把关时请切到 `always`（每条命令都问）或 `/plan`（只读）。
 - **安装类工具写入 `.yy` 配置目录**：`skill_install` 把粘贴的 SKILL.md 写进 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`，
   `mcp_add` 把 server 写进 `config.json` 的 `mcp_servers`；两者在文件沙箱之外，但按外部工具审批（`auto`/`network`/`always`
   都会询问，`unsafe` 放行），`mcp_add` 的 stdio 命令还过红线检查；安装的 skill 会成为后续会话的指令、MCP server 之后以
@@ -92,6 +94,8 @@
    与 `~/.ssh` 私钥、`.aws/credentials`、`.env` 等一样视为秘密源：只要命令同时访问网络（`curl`/`wget`/`scp`/`Invoke-WebRequest` 等）就硬拒；
    本地读取这些文件不触发该红线（读到的内容仍受审批与文件沙箱约束，但 shell 本身无沙箱）。
 2. **路径规则与能力审批**：
+   - `bash` 在非 `unsafe` 模式下先过两条命令文本检查：通过 Windows 输入 API 模拟键鼠 → 询问并提示改用 `desktop_*`；
+     写工作区外的路径 → 询问（原因显示工作区根）。命中时不走后面的能力默认放行，也不能被记住或始终允许。
    - 先看路径规则（只对带本地路径的调用：`read_file`/`rg`/`write_file`/`edit_file`）：规则拒绝直接硬拒（不弹窗，写审计）；规则询问则弹窗并显示规则 id 与原因（`unsafe` 不弹）；用户规则允许的路径直接放行；仅由默认规则放行的读（工作区外）在 `network`/`always` 下询问。
    - 其余按能力位裁决：`meta` 在任何模式都拒绝；危险调用与外部工具（MCP 工具、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*`）在 `unsafe` 之外都询问；
      - `network`（默认）：有 `fs.write`、`exec`、`net`、`screen` 能力或命令含联网模式的调用询问，工作区内的只读放行；
@@ -107,6 +111,7 @@
 文件工具记住单个路径，`fetch_url`/`browser_open`/`ssh` 记住单个 host，`web_search` 记住查询，
 `browser_click`/`browser_type` 记住选择器；红线、危险命令与动态执行/远端/桌面工具——`mcp__*`、`run_skill_script`、`run_script`、
 `browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*`——每次都会询问，不能被记住，弹窗也不显示该复选框。
+`bash` 写工作区外的调用同样不显示记住框与「始终允许」；`bash` 通过 Windows 输入 API 驱动桌面的命令按危险命令处理（每次询问、不能记住、无「始终允许」）。
 「始终允许」只在非红线、非危险的调用上出现：文件工具（`read_file`/`write_file`/`edit_file`）会向 `sandbox_rules.json` 添加一条该文件的 `allow` 路径规则
 （`workspace_write` 的沙箱边界仍会拒绝工作区外的读写），其他可记住的调用则把键写入 `%USERPROFILE%\.yy\standing_rules.json`
 （`{"keys":["bash echo hi"]}`，0600，带 yy 签名 `standing_rules.json.sig`），之后的会话也免询问；写文件失败时该次调用仍按允许放行一次并提示原因。
@@ -124,6 +129,7 @@
 设置面板「安全」页可新增/删除/清空用户规则、按当前模式预览某路径的裁决结果，并展开查看 `floor` + 用户层 + `preset` 的全部生效规则。
 
 **为什么说审批不是隔离边界**：红线表基于命令文本匹配，可以被编码、脚本、别名或自写程序绕过；
+`bash` 的桌面输入与写工作区外检查同样只匹配命令文本（变量拼接、脚本文件或编码的命令看不到），
 审批依赖用户看懂参数后做判断，也可能被误导点击允许；`unsafe` 模式更是主动放弃了询问。
 因此审批解决的是「模型手滑」与「常见危险命令」，不能用来防御恶意模型或被提示词注入控制的模型。
 
@@ -216,7 +222,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 能力 | 运行方式 | 审批/限制 |
 |---|---|---|
 | `read_file` / `write_file` / `edit_file` | 进程内读写工作区文件 | 受沙箱（`workspace_write`/`off`/`danger_full_access`）与路径规则表限制（`floor`/用户/`preset`/默认；规则拒绝直接拒绝并写审计，规则询问弹窗显示规则 id）；`always` 下写/改询问，`network` 下写/改询问，`auto` 下工作区内自动放行；工作区外的读在 `network`/`always` 下询问；写入通过已校验的句柄完成（`sandbox.OpenWrite`：不跟随重解析点打开，核对句柄最终路径仍在工作区内且不在 `~/.yy` 数据目录），防止检查后被换成链接（见第 1 节） |
-| `bash` | 本机 shell，当前用户权限；子进程在 Windows 上以挂起方式创建并加入 kill-on-close 的 Job Object，其他系统放入独立进程组 | 危险命令与联网命令按模式审批（默认 `network` 下联网命令询问）；红线硬拒；**无 OS 沙箱**；超时/取消/结束时结束整棵子进程树（`internal/procjob`） |
+| `bash` | 本机 shell，当前用户权限；子进程在 Windows 上以挂起方式创建并加入 kill-on-close 的 Job Object，其他系统放入独立进程组 | 危险命令与联网命令按模式审批（默认 `network` 下联网命令询问）；红线硬拒；**无 OS 沙箱**；`unsafe` 之外，通过 Windows 输入 API 模拟键鼠的命令一律询问（提示改用 `desktop_*`），写工作区外路径的命令一律询问（`>`/`>>`、PowerShell/cmd 写命令、嵌套 shell），这两类不能记住或始终允许；超时/取消/结束时结束整棵子进程树（`internal/procjob`） |
 | `rg` | 调用本机 ripgrep 进程按正则搜索工作区文本（`path`/`glob`/`ignore_case`/`max_results`，30 秒超时） | 只读、不弹审批；路径经文件沙箱读检查（不能搜工作区之外）；本机需已安装 ripgrep |
 | `fetch_url` | 进程内 HTTP 抓取网页/文本 | 联网工具；`network`/`always` 下询问 |
 | `web_search` | 进程内把查询 POST 到 DuckDuckGo HTML 结果页（或 `YY_SEARCH_ENDPOINT` 指定的镜像/代理）并解析标题/链接/摘要 | 联网工具；`network`/`always` 下询问；`tools.web=false` 与 `fetch_url` 一起关闭；查询内容会发给该端点 |

@@ -7,6 +7,7 @@ import (
 	"github.com/microsoft/agent-framework-go/agent/harness/toolapproval"
 
 	"yy/internal/policy"
+	"yy/internal/sandbox"
 )
 
 // ToolAllowedRule is an auto-approval rule that approves a call the person
@@ -16,7 +17,7 @@ import (
 // this rule answers; dynamic execution surfaces are never remembered (see
 // Rememberable); and a dangerous call is never approved by a remembered key.
 func ToolAllowedRule(allowed func(name, argsJSON string) bool) toolapproval.AutoApprovalRule {
-	return func(_ context.Context, c *toolapproval.ToolAutoApprovalRuleContext) (bool, error) {
+	return func(ctx context.Context, c *toolapproval.ToolAutoApprovalRuleContext) (bool, error) {
 		if c == nil || c.FunctionCall == nil {
 			return false, nil
 		}
@@ -29,6 +30,9 @@ func ToolAllowedRule(allowed func(name, argsJSON string) bool) toolapproval.Auto
 			return false, nil
 		}
 		if policy.Explain(name, args) != nil || policy.IsDangerous(name, args) {
+			return false, nil
+		}
+		if ws, ok := sandbox.WorkspaceFrom(ctx); ok && policy.ShellWritesOutside(name, args, ws.Root) {
 			return false, nil
 		}
 		if StandingAllows(key) {

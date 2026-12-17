@@ -191,3 +191,8 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 
 ## 补全 THIRD_PARTY_NOTICES（2026-12-17，#37）
 - 直接依赖补 `dop251/goja`（MIT）与 `golang.org/x/image`（BSD-3-Clause），mygo 标为 MIT；新增间接依赖表（按 `go list -deps ./cmd/yy` 实际编入二进制的模块核对许可证：regexp2、sourcemap、pprof、jsonschema-go、uuid、tidwall、segmentio、uritemplate、websocket、typesetting、purego、xxhash、logr、otel、oauth2/sync/time）；注明仅测试/工具链模块不分发。README/CHANGELOG/handover §27 同步。
+
+## `bash` 边界缓解：桌面输入与写工作区外强制询问（2026-12-17，#38）
+- `internal/policy/shellwrite.go`（新）：`DesktopInputPattern`/`DesktopInputCommand`（bash 匹配 `SendKeys`/`SendWait`/`SendInput`/`keybd_event`/`mouse_event`/`user32`/`WM_CHAR`/`WM_KEYDOWN`/`WM_KEYUP`/`Add-Type`，`IsDangerousCommand` 并入）；`ShellWritesOutside(name,argsJSON,root)`（`shellSegments` 按 `; | & 换行` 切分、识别 `>`/`>>` 与 `shellWriteVerbs`、嵌套 `powershell -Command`/`cmd /c`/`bash -lc`；`pathOutsideWorkspace` 展开 `~`/`$HOME`/`$env:USERPROFILE`/`%USERPROFILE%`、Git Bash `/c/...`、忽略设备名与变量，`withinRoot` 大小写不敏感）。
+- `internal/approval/caps.go`：`DecideCall` 在 `CapMeta` 后、路径规则前：非 `unsafe` 的 `bash` 桌面输入 → Ask（原因指向 `desktop_*`）；写工作区外 → Ask（`this command writes outside the workspace: <root>`）；`CanAlwaysAllow` 对 `ShellWritesOutside` 为 false；`allow.go` 的 `ToolAllowedRule` 在 `WorkspaceFrom(ctx)` 下拒绝写外的 bash 自动放行；`approvaldialog.go` 对写外 bash 把记住键置空（不显示记住框与 Always allow）。
+- 测试：`policy/shellwrite_test.go`、`approval/shellwrite_test.go`、`app/shellboundary_flow_test.go`。`budget.txt` app 17853/17133、approval 1421/1665、policy 1275/691。文档 security/README/CHANGELOG/handover §28 同步。

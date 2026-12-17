@@ -125,3 +125,7 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 ## 2026-12-17 #37 补全 THIRD_PARTY_NOTICES
 - 已完成：goja、x/image 与全部编译进二进制的间接依赖许可证；README 目录结构、CHANGELOG、handover §27 同步。
 - 下一步：#38 bash 边界缓解 → #39 体验项核查（多标签/worktree/mcp serve/Usage 图）→ #40 发布与 CI 收尾。
+
+## 2026-12-17 #38 bash 边界缓解
+- 已完成：`internal/policy/shellwrite.go`（`DesktopInputCommand`/`ShellWritesOutside`）；`DecideCall` 非 unsafe 下 bash 桌面输入/写工作区外均 Ask；`CanAlwaysAllow`、`ToolAllowedRule` 不放行；弹窗隐藏记住框；测试 `policy/shellwrite_test.go`、`approval/shellwrite_test.go`、`app/shellboundary_flow_test.go`；文档 security/README/CHANGELOG/handover §28 同步。
+- 下一步：#39 体验项核查（多标签/worktree/mcp serve/Usage 图）→ #40 发布与 CI 收尾。

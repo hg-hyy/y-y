@@ -597,7 +597,7 @@ func IsDangerousCommand(name, argsJSON string) bool {
 			return true
 		}
 	}
-	return RmLooksDangerous(command)
+	return RmLooksDangerous(command) || DesktopInputCommand(name, argsJSON)
 }
 
 // IsDangerous reports whether a call is dangerous but not prohibited.

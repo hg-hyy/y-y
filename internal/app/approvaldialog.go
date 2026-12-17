@@ -10,6 +10,7 @@ import (
 	"yy/internal/applog"
 	"yy/internal/approval"
 	"yy/internal/audit"
+	"yy/internal/policy"
 	"yy/internal/sandbox"
 )
 
@@ -84,8 +85,12 @@ func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answ
 		root := a.workspace(ctx).Root
 		a.askWhy.Set(call.Reason)
 		a.askRemember.Set(false)
-		a.askKey.Set(approval.RememberKey(call.Name, call.Arguments))
-		a.askRememberable.Set(approval.RememberKey(call.Name, call.Arguments) != "")
+		key := approval.RememberKey(call.Name, call.Arguments)
+		if policy.ShellWritesOutside(call.Name, call.Arguments, root) {
+			key = ""
+		}
+		a.askKey.Set(key)
+		a.askRememberable.Set(key != "")
 		a.askAlwaysable.Set(approval.CanAlwaysAllow(call.Name, call.Arguments, root))
 		a.askRulePath, a.askRuleOp = "", ""
 		if op, p, ok := approval.PathRule(call.Name, call.Arguments, root); ok {
