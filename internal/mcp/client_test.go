@@ -98,13 +98,17 @@ func TestStdioListAndCall(t *testing.T) {
 		})
 	}
 
-	// The image payload is shown as base64 (hello = aGVsbG8=).
+	// The image bytes come back in Images with a short placeholder in the
+	// text instead of base64 pasted into the model's context.
 	res, err := c.Call(ctx, "fake", "image", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(res.Text, "aGVsbG8=") || !strings.Contains(res.Text, "5 bytes") {
-		t.Fatalf("image result = %q, want mime, size and base64", res.Text)
+	if !strings.Contains(res.Text, "[image image/png, 5 bytes]") || strings.Contains(res.Text, "aGVsbG8=") {
+		t.Fatalf("image result = %q, want a placeholder without base64", res.Text)
+	}
+	if len(res.Images) != 1 || res.Images[0].MediaType != "image/png" || string(res.Images[0].Data) != "hello" {
+		t.Fatalf("image result images = %+v, want the raw png bytes", res.Images)
 	}
 }
 

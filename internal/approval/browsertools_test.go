@@ -10,7 +10,7 @@ import (
 // browser_eval (arbitrary page script) but lets the other four run, and
 // unsafe mode lets them all run.
 func TestBrowserToolsApproval(t *testing.T) {
-	for _, name := range []string{"browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_eval"} {
+	for _, name := range []string{"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"} {
 		if !RequiresApproval(name) {
 			t.Errorf("RequiresApproval(%q) = false, want true", name)
 		}
@@ -28,6 +28,9 @@ func TestBrowserToolsApproval(t *testing.T) {
 		{Auto, "browser_snapshot", `{}`, Allow},
 		{Network, "browser_snapshot", `{}`, Ask},
 		{Always, "browser_snapshot", `{}`, Ask},
+		{Auto, "browser_screenshot", `{}`, Allow},
+		{Network, "browser_screenshot", `{}`, Ask},
+		{Always, "browser_screenshot", `{}`, Ask},
 		{Auto, "browser_click", `{"ref":1}`, Allow},
 		{Network, "browser_click", `{"selector":"#go"}`, Ask},
 		{Auto, "browser_type", `{"ref":2,"text":"yy","submit":true}`, Allow},
@@ -60,6 +63,13 @@ func TestBrowserToolLabels(t *testing.T) {
 	}
 	if got := call.Detail(); !strings.Contains(got, "right-panel browser") {
 		t.Errorf("browser_snapshot Detail = %q", got)
+	}
+	call = Call{Name: "browser_screenshot", Arguments: `{}`}
+	if got := call.Label(); got != "browser_screenshot" {
+		t.Errorf("browser_screenshot Label = %q", got)
+	}
+	if got := call.Detail(); !strings.Contains(got, "right-panel browser") {
+		t.Errorf("browser_screenshot Detail = %q", got)
 	}
 	call = Call{Name: "browser_click", Arguments: `{"ref":3}`}
 	if got := call.Label(); got != "browser_click #3" {

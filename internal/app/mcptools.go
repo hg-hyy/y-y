@@ -22,6 +22,9 @@ type mcpTool struct {
 	// saveOutput keeps an answer longer than the model's cap under the
 	// chat's outputs folder; nil in tests that build a tool on its own.
 	saveOutput func(ctx context.Context, kind, content string) (string, string)
+	// shots holds the pictures the answer carries until the model's next
+	// step sees them as images; nil in tests that build a tool on its own.
+	shots *shotStore
 }
 
 // Name is the function name the model calls.
@@ -82,6 +85,21 @@ func (t *mcpTool) Call(ctx context.Context, args string) (any, error) {
 			out += fmt.Sprintf("\n[full output saved to %s]%s", path, note)
 		}
 	}
+	if len(res.Images) > 0 && t.shots != nil {
+		if id := shotCallID(ctx); id != "" {
+			for i, img := range res.Images {
+				w, h := imageSize(img.Data)
+				t.shots.put(id, &shot{
+					Data:      img.Data,
+					MediaType: img.MediaType,
+					Name:      fmt.Sprintf("mcp-%s-%s-%d.png", t.server, t.tool.Name, i+1),
+					W:         w,
+					H:         h,
+					Note:      fmt.Sprintf("Image %d returned by the MCP tool %s on server %s.", i+1, t.tool.Name, t.server),
+				})
+			}
+		}
+	}
 	return prefix + out, nil
 }
 
@@ -101,6 +119,7 @@ func (a *app) mcpTools(client *mcp.Client) []tool.Tool {
 				server:     name,
 				tool:       t,
 				saveOutput: a.saveOutputFile,
+				shots:      a.shots,
 			}))
 		}
 	}

@@ -130,6 +130,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 	if m.cfg.Extensions.otel() {
 		middlewares = append(middlewares, otelprovider.NewMiddleware(otelprovider.MiddlewareConfig{SourceName: "yy"}))
 	}
+	middlewares = append(middlewares, a.shotMiddleware())
 	m.agent = openaiprovider.NewChatCompletionsAgent(client, openaiprovider.AgentConfig{
 		Model: m.cfg.Model,
 		Config: agent.Config{
@@ -467,6 +468,7 @@ func (a *app) tools() []tool.Tool {
 			}, func(ctx context.Context, in tools.BrowserSnapshotInput) (string, error) {
 				return a.browserSnapshot(ctx, in)
 			})),
+			browserScreenshotTool(a),
 			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 				Name:        "browser_click",
 				Description: "Click an element in the right-panel browser page, by its snapshot ref or a CSS selector.",
@@ -548,7 +550,7 @@ func (a *app) toolNames() []string {
 	names := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg"}
 	if a.cfg.Tools.web() {
 		names = append(names, "fetch_url", "web_search",
-			"browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_eval")
+			"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval")
 	}
 	return append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 }
@@ -1093,6 +1095,8 @@ func describeCall(name, args string) (lead, strong, tail string) {
 		return tr("Opened ", "打开 "), host, ""
 	case "browser_snapshot":
 		return tr("Read", "读取"), tr(" the browser page", "浏览器页面"), ""
+	case "browser_screenshot":
+		return tr("Took", "截取"), tr(" a browser screenshot", "浏览器截图"), ""
 	case "browser_click":
 		if t := browserTargetText(in.Ref, in.Selector); t != "" {
 			return tr("Clicked ", "点击 "), t, ""

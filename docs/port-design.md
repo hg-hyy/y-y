@@ -7,7 +7,7 @@
 > 目标：把 TestStudio Agent 里**通用的内核**（红线、审批、工具语义、纪律口径、会话）移植进 yy，
 > 用 FreeHand 的理念裁剪模型可见面，用 agent-framework-go 的组件落地，不引入任何 TestStudio 业务。
 >
-> 口径声明（2026-12-17）：本文是设计与阶段验收记录，正文保留当时口径；后续变更以文末「后续补充」与 `docs/security.md`、`docs/handover.md` 为准。当前口径：默认 19 个工具（schema 预算 7717）；`auth.json` 为 DPAPI 封装（`protected`/`sttDpapi`）；会话锁在 `%LOCALAPPDATA%\yy\locks`（只锁当前显示或运行中的聊天）；`audit.jsonl` 为 HMAC 哈希链（`audit.key`/`audit.anchor`，启动与导出校验）；`config.json`/`hooks.json`/`meta.json` 带 yy 签名（`.sig`）；`internal/` 共 22 包（新增 `archtest`/`audit`/`dpapi`/`filelock`/`procjob`/`seal` 等）。
+> 口径声明（2026-12-17）：本文是设计与阶段验收记录，正文保留当时口径；后续变更以文末「后续补充」与 `docs/security.md`、`docs/handover.md` 为准。当前口径：默认 20 个工具（含 `browser_screenshot`，schema 预算 7848）；`auth.json` 为 DPAPI 封装（`protected`/`sttDpapi`）；会话锁在 `%LOCALAPPDATA%\yy\locks`（只锁当前显示或运行中的聊天）；`audit.jsonl` 为 HMAC 哈希链（`audit.key`/`audit.anchor`，启动与导出校验）；`config.json`/`hooks.json`/`meta.json` 带 yy 签名（`.sig`）；`internal/` 共 22 包（新增 `archtest`/`audit`/`dpapi`/`filelock`/`procjob`/`seal` 等）。
 
 ---
 
@@ -16,7 +16,7 @@
 - yy = **FreeHand 式的最小模型面**（约 200 词运行时描述、少量工具、模型自己管上下文、每轮一行 meter）
   + **MAF-Go 的组件**（审批中间件、消息注入、会话、压缩、MCP、技能源）
   + **TestStudio 的安全内核**（红线纯函数、审批分级、`unsafe` 双保险、文件工具语义）。
-- 模型可见面：当前默认 **19 个工具**（见 `docs/roadmap.md` §0.3 与 `tools_schema_test.go`；本文该行原为最早阶段的 5 个工具），
+- 模型可见面：当前默认 **20 个工具**（见 `docs/roadmap.md` §0.3 与 `tools_schema_test.go`；本文该行原为最早阶段的 5 个工具），
   MCP 与 Skills **默认不进工具表**：MCP 通过 `yy mcp` 命令由 `bash` 调用，Skills 只在首条消息里列 `name: description (path)`。
   二者都保留"原生挂载"可选模式（框架 `tool/mcptool`、`agent/skills`），默认关闭。
 - 安全面：**红线永不越过**（所有模式硬拒）→ 审批四模式 `auto` / `network` / `always` / `unsafe` →

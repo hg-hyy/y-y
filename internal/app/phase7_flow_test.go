@@ -106,8 +106,8 @@ func TestToolsCommandAndUnsafeMutualExclusion(t *testing.T) {
 	}
 	sendPrompt(t, tt, "again")
 	waitTurnDone(t, tt, a, 8)
-	if n := len(toolNamesOf(fm.bodyAt(1))); n != 19 {
-		t.Fatalf("tools after /tools off = %d, want 19", n)
+	if n := len(toolNamesOf(fm.bodyAt(1))); n != 20 {
+		t.Fatalf("tools after /tools off = %d, want 20", n)
 	}
 
 	// /tools and /unsafe are mutually exclusive: turning unsafe on turns

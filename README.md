@@ -29,7 +29,7 @@
   当前会话的对话不丢（设置面板的模型页不再放这组控件）。开启后每轮开始前检查：
   上下文超过窗口的设定百分比（或 `reserve_tokens` 换算出的水位）就先摘要较早历史，保留最近若干 token 的对话。
 - **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate` / `rg` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
-  `browser_open` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_eval`（`tools.web`，默认开）。
+  `browser_open` / `browser_snapshot` / `browser_screenshot` / `browser_click` / `browser_type` / `browser_eval`（`tools.web`，默认开）。
   文件工具限制在工作区文件夹内（`workspace_write` 默认），`bash` 由本机 shell 执行。
   `rg` 调用本机 ripgrep（`rg` 需在 `PATH` 里）按正则搜索工作区文本：`pattern` 必填，可选 `path`（相对工作区的文件或目录）、
   `glob`、`ignore_case` 与 `max_results`（默认 50，上限 200，30 秒超时）；只读、无副作用，不弹审批，未装 ripgrep 时返回明确提示。
@@ -50,9 +50,11 @@
   同时只开一个问题，超时 10 分钟）。
   浏览器工具直接驱动右侧面板的 WebView2（同一页面、同一个标签，不另开浏览器）：`browser_open` 打开网址或本地 HTML 并等加载完成，
   `browser_snapshot` 返回标题、地址、可见文本和带编号的可交互元素（`[1] a "…" -> url`），`browser_click` / `browser_type`
-  按编号 `ref` 或 CSS 选择器点击、输入（可选回车提交），`browser_eval` 在页面里执行 JS 并返回结果；
-  五个工具都需要审批（`network`/`always` 下询问），`browser_eval` 在 `auto` 下也会询问（可执行任意页面脚本，带着你在这站点的登录态）；
+  按编号 `ref` 或 CSS 选择器点击、输入（可选回车提交），`browser_eval` 在页面里执行 JS 并返回结果，
+  `browser_screenshot` 截取右侧页面当前画面（PNG）并作为图片附给模型（只随该步发送一次，不进会话记录）；
+  六个工具都需要审批（`network`/`always` 下询问），`browser_eval` 在 `auto` 下也会询问（可执行任意页面脚本，带着你在这站点的登录态）；
   headless 模式没有窗口，调用会返回明确提示；`tools.web=false` 时与 `fetch_url`/`web_search` 一起关闭。
+  工具返回的图片（`browser_screenshot` 与返回 image 内容的 MCP 工具）都以图片形式交给模型，文本里只留 `[image <mime>, N bytes]` 占位。
   `skill_install` 把粘贴的 SKILL.md 文本写进 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`（要求 `---` front matter 里有 name 与 description，
   `force` 覆盖同名；下次会话进入技能索引，当前会话 `/skills` 与 `/NAME` 立即可用）；`mcp_add` 把 stdio server（`command`/`args`/`env`）
   或 HTTP server（`url`/`headers`）写进 `config.json` 的 `mcp_servers`（stdio 命令同样过红线检查；重启 yy 后生效）。
@@ -75,7 +77,7 @@
   （`add` 支持本地文件夹与 git 仓库：根目录、一级子目录或 `skills/` 下找到的 `SKILL.md` 都会安装，复制时跳过 `.git`）。
   也可以直接把 SKILL.md 内容粘贴给 agent，由 `skill_install` 工具安装（需审批）。
 - **MCP**：`yy mcp` CLI 管理 stdio / streamable HTTP server 与 `tools` / `call`；默认只在首条消息里列 server 名，
-  可选把工具挂成 `mcp__<server>__<tool>` 并走审批。也可以把 server 配置粘贴给 agent，由 `mcp_add` 工具写入 `config.json`（需审批，重启后生效）。
+  可选把工具挂成 `mcp__<server>__<tool>` 并走审批（工具结果里的图片同样作为图片交给模型）。也可以把 server 配置粘贴给 agent，由 `mcp_add` 工具写入 `config.json`（需审批，重启后生效）。
 - **桌面界面**：可折叠/可拖宽的会话栏（项目、聊天两组），右侧 Web page / Files / Editor / Terminal 面板，
   设置面板（两栏：左侧「主题 / 语言 / 快捷键 / 模型 / 安全 / 用量 / 更新」，当前页有背景高亮，右侧对应配置；语言页选 中文 / English；模型页 Provider、Base URL、Key、Model、MCP、Skills；安全页审批模式、沙箱、信任目录与审批记录），托盘与单实例。
   窗口位置/尺寸与最大化状态由 mygo 记住（`%USERPROFILE%\.yy\window-state.json`），会话栏与右侧面板的宽度、折叠状态、

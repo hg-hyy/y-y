@@ -10,8 +10,13 @@ First release with signed updates.
 - Desktop window with chats, projects, and the right-hand panel (web, files,
   terminal, editor).
 - Agent tools: files, search (ripgrep), shell, SSH, SFTP file access
-  (`ssh_file`: read, write and list remote files over SFTP), browser, web
-  search, time, MCP servers, skills.
+  (`ssh_file`: read, write and list remote files over SFTP), browser
+  (including `browser_screenshot`, which attaches a PNG of the right-panel
+  page to the next model step), web search, time, MCP servers, skills.
+  Images returned by tools (`browser_screenshot` and MCP image results)
+  reach the model as images; the text result only keeps an
+  `[image <mime>, N bytes]` placeholder and the picture is not written to
+  the transcript.
 - `ssh_file` reads up to 8000 characters (32 KiB fetched, byte `offset` to
   continue), writes up to 1 MiB, lists up to 200 entries sorted by name, and
   times out after 60 seconds; it never deletes, renames, creates folders or

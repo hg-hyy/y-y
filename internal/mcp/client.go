@@ -56,10 +56,19 @@ func ParseToolName(name string) (server, tool string, ok bool) {
 	return server, tool, true
 }
 
+// Image is a picture a tool returned in its result, kept as its raw bytes so
+// yy can show it to the model instead of pasting base64 into the text.
+type Image struct {
+	MediaType string
+	Data      []byte
+}
+
 // Result is what a tool call answered, rendered as text for the model or the
-// terminal. IsError is the server saying the call failed, not the transport.
+// terminal, plus the pictures the answer carried. IsError is the server saying
+// the call failed, not the transport.
 type Result struct {
 	Text    string
+	Images  []Image
 	IsError bool
 }
 
@@ -179,8 +188,7 @@ func (c *Client) Call(ctx context.Context, name, toolName string, args json.RawM
 	if err != nil {
 		return Result{}, err
 	}
-	text, isErr := Render(res)
-	return Result{Text: text, IsError: isErr}, nil
+	return Render(res), nil
 }
 
 // Close ends every persistent stdio server.
@@ -414,14 +422,16 @@ func (t *tailBuffer) String() string {
 	return s
 }
 
-// Render turns a tool result into text. Text is kept as it is; images, audio,
-// links and embedded resources are named with their type and size so the
-// model knows what came back.
-func Render(res *mcp.CallToolResult) (string, bool) {
+// Render turns a tool result into text and the pictures it carries. Text is
+// kept as it is; an image's bytes go into Images with a short placeholder in
+// the text, so the model can be shown the picture; audio, links and embedded
+// resources are named with their type and size.
+func Render(res *mcp.CallToolResult) Result {
 	if res == nil {
-		return "", false
+		return Result{}
 	}
 	var parts []string
+	var images []Image
 	for _, ct := range res.Content {
 		switch c := ct.(type) {
 		case *mcp.TextContent:
@@ -430,7 +440,11 @@ func Render(res *mcp.CallToolResult) (string, bool) {
 			}
 		case *mcp.ImageContent:
 			if c != nil {
-				parts = append(parts, fmt.Sprintf("[image %s, %d bytes] %s", mimeOr(c.MIMEType, "image/png"), len(c.Data), clipBase64(c.Data)))
+				mime := mimeOr(c.MIMEType, "image/png")
+				parts = append(parts, fmt.Sprintf("[image %s, %d bytes]", mime, len(c.Data)))
+				if len(c.Data) > 0 {
+					images = append(images, Image{MediaType: mime, Data: append([]byte(nil), c.Data...)})
+				}
 			}
 		case *mcp.AudioContent:
 			if c != nil {
@@ -463,7 +477,7 @@ func Render(res *mcp.CallToolResult) (string, bool) {
 			parts = append(parts, string(b))
 		}
 	}
-	return strings.TrimRight(strings.Join(parts, "\n"), "\n"), res.IsError
+	return Result{Text: strings.TrimRight(strings.Join(parts, "\n"), "\n"), Images: images, IsError: res.IsError}
 }
 
 func mimeOr(mime, fallback string) string {
@@ -473,8 +487,8 @@ func mimeOr(mime, fallback string) string {
 	return mime
 }
 
-// clipBase64 shows the start of an image or audio payload without filling
-// the model's context or the terminal with it.
+// clipBase64 shows the start of an audio payload without filling the model's
+// context or the terminal with it.
 func clipBase64(data []byte) string {
 	const limit = 120
 	s := base64.StdEncoding.EncodeToString(data)

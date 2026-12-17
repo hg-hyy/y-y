@@ -32,7 +32,7 @@ func TestDefaultInstructionsBudget(t *testing.T) {
 			}
 		}
 		for _, name := range []string{"fetch_url", "web_search",
-			"browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_eval"} {
+			"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"} {
 			if got := strings.Contains(text, name); got != web {
 				t.Errorf("web=%v: instructions mention %s = %v", web, name, got)
 			}

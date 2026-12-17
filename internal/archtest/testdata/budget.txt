@@ -63,11 +63,16 @@ cmd/yy 12 0
 # the right panel - pasted screenshots from the composer and their message
 # bubbles (images.go, view.go, docimage.go, doceditor.go), and image artifacts
 # shown as thumbnails on their cards (artifacts.go), with preview_test.go.
-internal/app 16475 15663
+# internal/app prod 16475 -> 16717, test 15663 -> 15928: computer-use step A -
+# browser_screenshot (browsershot.go), pictures tools take reach the model as
+# image_url parts through a function+provider middleware (shots.go) and MCP
+# image results (mcptools.go), with shots_test.go and the MCP image test.
+internal/app 16717 15928
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
-internal/approval 746 1068
+# internal/approval test 1068 -> 1078: browser_screenshot gating and label cases.
+internal/approval 746 1078
 internal/archtest 4 356
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
@@ -90,7 +95,9 @@ internal/hooks 316 243
 # config.go and configsign_test.go.
 # internal/mcp prod 1576 -> 1659, test 1130 -> 1195: N8 stdio servers start through
 # procjob (proctransport.go) and job_windows_test.go.
-internal/mcp 1659 1195
+# internal/mcp prod 1659 -> 1673, test 1195 -> 1199: Result carries MCP image bytes
+# instead of pasting base64 into the tool result text, with the updated image test.
+internal/mcp 1673 1199
 internal/models 184 157
 # internal/policy prod 791 -> 835, test 472 -> 495: N2 configwrite.go split from
 # policy.go and bypass-spelling tests.
@@ -132,7 +139,8 @@ internal/snapshot 876 477
 # internal/tools prod 2685 -> 2709, test 2209 -> 2242: prefer the ed25519 host
 # key like OpenSSH so an ed25519-only known_hosts entry is not a key mismatch
 # on a server that also offers ECDSA, and tests.
-internal/tools 2709 2242
+# internal/tools prod 2709 -> 2713: BrowserScreenshotInput in inputs.go.
+internal/tools 2713 2242
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

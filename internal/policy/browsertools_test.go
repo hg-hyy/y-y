@@ -7,7 +7,7 @@ import "testing"
 // tools nor write tools: browser_eval's script is page JavaScript, not a
 // shell command.
 func TestBrowserToolsReachNetwork(t *testing.T) {
-	for _, name := range []string{"browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_eval"} {
+	for _, name := range []string{"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"} {
 		if !IsBrowserTool(name) {
 			t.Errorf("IsBrowserTool(%q) = false, want true", name)
 		}

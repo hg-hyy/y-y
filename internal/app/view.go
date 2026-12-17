@@ -76,6 +76,9 @@ type app struct {
 	// history hands each run the chat's transcript, and keeps what the model
 	// said and did in it.
 	history *transcript.Provider
+	// shots holds the pictures tools took until the model's next step sees
+	// them as images.
+	shots *shotStore
 
 	// The trust question of a folder, asked the first time a message is sent
 	// in it, and the message that waits for the answer.
@@ -335,6 +338,7 @@ func newApp(cfg config) *app {
 		busy:            ui.NewSignal(false),
 		now:             ui.NewSignal(time.Now()),
 		history:         transcript.NewProvider(),
+		shots:           newShotStore(),
 		trustOpen:       ui.NewSignal(false),
 		trustPath:       ui.NewSignal(""),
 		voiceOn:         ui.NewSignal(false),

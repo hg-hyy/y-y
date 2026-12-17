@@ -33,11 +33,12 @@ func browserTool(t *testing.T, a *app, name string) tool.FuncTool {
 func TestBrowserToolsHeadless(t *testing.T) {
 	a := &app{cfg: config{}}
 	calls := map[string]string{
-		"browser_open":     `{"url":"https://example.com"}`,
-		"browser_snapshot": `{}`,
-		"browser_click":    `{"ref":1}`,
-		"browser_type":     `{"text":"hi","selector":"#q"}`,
-		"browser_eval":     `{"script":"document.title"}`,
+		"browser_open":       `{"url":"https://example.com"}`,
+		"browser_snapshot":   `{}`,
+		"browser_screenshot": `{}`,
+		"browser_click":      `{"ref":1}`,
+		"browser_type":       `{"text":"hi","selector":"#q"}`,
+		"browser_eval":       `{"script":"document.title"}`,
 	}
 	for name, args := range calls {
 		tl := browserTool(t, a, name)
@@ -70,7 +71,7 @@ func TestBrowserToolsFollowToolsWeb(t *testing.T) {
 	for _, name := range (&app{cfg: config{}}).toolNames() {
 		mounted[name] = true
 	}
-	for _, name := range []string{"browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_eval"} {
+	for _, name := range []string{"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"} {
 		if !mounted[name] {
 			t.Errorf("%s is not mounted by default", name)
 		}
@@ -218,6 +219,7 @@ func TestDescribeBrowserCalls(t *testing.T) {
 	}{
 		{"browser_open", `{"url":"https://example.com/docs/page"}`, "Opened ", "example.com/docs"},
 		{"browser_snapshot", `{}`, "Read", " the browser page"},
+		{"browser_screenshot", `{}`, "Took", " a browser screenshot"},
 		{"browser_click", `{"ref":3}`, "Clicked ", "#3"},
 		{"browser_click", `{"selector":"#signin"}`, "Clicked ", "#signin"},
 		{"browser_type", `{"ref":2,"text":"yy"}`, "Typed into ", "#2"},

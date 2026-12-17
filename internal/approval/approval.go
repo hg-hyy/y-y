@@ -217,8 +217,8 @@ func (c Call) Label() string {
 			}
 			return "browser_open " + oneLine(raw, 100)
 		}
-	case "browser_snapshot":
-		return "browser_snapshot"
+	case "browser_snapshot", "browser_screenshot":
+		return c.Name
 	case "browser_click":
 		if t := browserTarget(args, c.num("ref")); t != "" {
 			return "browser_click " + t
@@ -316,8 +316,8 @@ func (c Call) Detail() string {
 			return "Opens " + oneLine(raw, 200) + " in the right-panel browser."
 		}
 		return "Opens a page in the right-panel browser."
-	case "browser_snapshot":
-		return "Reads the page in the right-panel browser."
+	case "browser_snapshot", "browser_screenshot":
+		return "Reads the page or takes a picture of it in the right-panel browser."
 	case "browser_click":
 		if t := browserTarget(args, c.num("ref")); t != "" {
 			return "Clicks " + oneLine(t, 120) + " in the right-panel browser."

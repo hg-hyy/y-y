@@ -1,11 +1,17 @@
 package app
 
 import (
+	"context"
+	"encoding/base64"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"yy/internal/mcp"
 )
@@ -50,5 +56,85 @@ func TestMCPLongOutputSaved(t *testing.T) {
 	}
 	if got := string(raw); got != "echo: "+long {
 		t.Fatalf("saved MCP output has %d chars, want the whole answer", len(got))
+	}
+}
+
+// fakeMCPImageHTTP starts a streamable HTTP MCP server with one tool that
+// answers with a PNG.
+func fakeMCPImageHTTP(t *testing.T, raw []byte) string {
+	t.Helper()
+	srv := sdk.NewServer(&sdk.Implementation{Name: "fake", Version: "1"}, nil)
+	srv.AddTool(&sdk.Tool{
+		Name:        "image",
+		Description: "Return a small image",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+	}, func(_ context.Context, _ *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{
+			&sdk.ImageContent{Data: raw, MIMEType: "image/png"},
+		}}, nil
+	})
+	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv },
+		&sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	return ts.URL
+}
+
+// TestMCPImageReachesModel calls a mounted MCP tool that returns a PNG: the
+// tool result carries a short placeholder, and the next model request has the
+// picture in a user message as an image_url part.
+func TestMCPImageReachesModel(t *testing.T) {
+	_, _ = isolateHome(t)
+	dir := t.TempDir()
+	raw := testPNG(t, 3, 2)
+	url := fakeMCPImageHTTP(t, raw)
+	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-img", name: "mcp__fake__image", args: "{}"}},
+		modelTurn{text: "I see it"},
+	)
+	trusted := true
+	on := true
+	a, tt := appInProject(t, dir, baseURL, &trusted, func(c *config) {
+		c.MCPServers = map[string]mcp.Server{"fake": {URL: url}}
+		c.MCP = mcpConfig{MountTools: &on}
+	})
+	sendPrompt(t, tt, "show me the image")
+	waitDialog(t, tt, a)
+	if err := tt.Click("Allow"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 2)
+
+	results := fm.lastToolResults()
+	if len(results) != 1 || !strings.Contains(results[0], "[image image/png") {
+		t.Fatalf("MCP tool results = %q, want the image placeholder", results)
+	}
+	want := base64.StdEncoding.EncodeToString(raw)
+	if strings.Contains(results[0], want) {
+		t.Fatal("the tool result text carries the base64 image payload")
+	}
+	body := fm.bodyAt(1)
+	msgs, _ := body["messages"].([]any)
+	found := false
+	for _, m := range msgs {
+		msg, _ := m.(map[string]any)
+		if role, _ := msg["role"].(string); role != "user" {
+			continue
+		}
+		parts, _ := msg["content"].([]any)
+		for _, p := range parts {
+			pm, _ := p.(map[string]any)
+			if pm["type"] != "image_url" {
+				continue
+			}
+			iu, _ := pm["image_url"].(map[string]any)
+			u, _ := iu["url"].(string)
+			if strings.HasPrefix(u, "data:image/png;base64,") && strings.HasSuffix(u, want) {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("the request is missing the MCP image as an image_url part: %v", body["messages"])
 	}
 }

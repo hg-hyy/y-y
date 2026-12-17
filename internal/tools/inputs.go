@@ -83,6 +83,10 @@ type BrowserSnapshotInput struct {
 	MaxChars int `json:"max_chars,omitempty" jsonschema:"how much visible page text to return, 500-20000 (default 4000)"`
 }
 
+// BrowserScreenshotInput is browser_screenshot's arguments: none, it captures
+// the page as it is.
+type BrowserScreenshotInput struct{}
+
 // BrowserClickInput is browser_click's arguments: the element to click, named
 // by its browser_snapshot ref or by a CSS selector.
 type BrowserClickInput struct {
