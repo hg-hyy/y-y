@@ -308,7 +308,7 @@
 
 原则：每阶段独立提交、独立测试、可回滚；不把未测完的改动与文档混在一个提交里；每阶段结束时 `gofmt -l`、`go vet ./...`、`go test ./... -count=1` 与相关 `-race` 全绿。
 
-**当前状态（2026-12-17）**：W1 已完成（内核 `f13d034`、app 接线 `5319a8d`、文档同步 `7b1d858`；工具 19 个 / schema 预算 7717）；W2 已完成（`internal/archtest` Phase 0）；W3 待开始；W4 待人工/外部；W5 默认不做。
+**当前状态（2026-12-17）**：W1 已完成（内核 `f13d034`、app 接线 `5319a8d`、文档同步 `7b1d858`；工具 19 个 / schema 预算 7717）；W2 已完成（`internal/archtest` Phase 0）；W3 已完成（`7f9e9ad`：4 张视觉基线 + `YY_GOLDEN=1` 门控 + 手动 CI job）；W4 待人工/外部；W5 默认不做。
 
 ### 7.2 W1 · SFTP 文件工具（P2-8 剩余）—— ✅ 已完成（2026-12-17）
 
@@ -354,7 +354,7 @@
 
 **完成记录（2026-12-17）**：提交 `f13d034`（依赖、`dialSSH`、`sshfile.go`、tools/approval/policy/prompt 测试）与 `5319a8d`（`agent.go` 接线、审批不可记住与弹窗隐藏复选框、`sftp_flow_test.go`、schema 预算 7717）；文档同步单独提交。验收命令全部通过（含 `-race`）。
 
-### 7.3 W2 · `internal/archtest` Phase 0
+### 7.3 W2 · `internal/archtest` Phase 0 —— ✅ 已完成（2026-12-17）
 
 **目标**：把现有规模与依赖基线变成 CI 门禁，不拆 `internal/app`。
 
@@ -365,11 +365,13 @@
 
 **完成记录（2026-12-17）**：新增 `internal/archtest/`（`doc.go` + `archtest_test.go` + `testdata/allowlist.txt`、`testdata/budget.txt`）。按实测基线，allowlist 为 12 个文件（`view.go` 1252、`agent.go` 1221、`store.go` 908、`settings.go` 845、`sidebar.go` 737、`chat.go` 680、`policy.go` 676、`approval.go` 634、`browsertools.go` 561、`sessions.go` 532、`commands.go` 526、`config.go` 506）；包预算覆盖 `cmd/yy` 与 17 个 `internal/*` 包；`applog` 实际依赖 `yyhome`，故规则为 `applog` 仅标准库 + `yyhome`（`yyhome` 仅标准库），未改代码。三个测试 `TestProductionFileSize`/`TestPackageLineBudget`/`TestDependencyDirection` 随 `go test ./...` 运行，探针验证 503 行新文件会被拦截。
 
-### 7.4 W3 · `ui/golden` 视觉基线（P3-17 剩余）
+### 7.4 W3 · `ui/golden` 视觉基线（P3-17 剩余）—— ✅ 已完成（2026-12-17）
 
 - **画面（4 张）**：聊天主界面（中文）× Light / Dark；设置面板（中文，模型页或安全页）× Light / Dark；固定 `ui.Tester` 尺寸（如 1120×760）、固定假数据（无动态时间/token/光标闪烁，多帧稳定后截）。
 - **实现**：基线入库 `internal/app/testdata/golden/*.png`（mygo `ui/golden.Match(t, tt, path, golden.Tolerance{Channel: 2, PerMille: 5})`）；`MYGO_UPDATE_GOLDEN=1 go test ./internal/app -run TestGolden -count=1` 手动更新；默认测试用 `YY_GOLDEN=1` 或 `testing.Short()` 门控（避免任意机器默认跑像素比较）；CI 增加手动触发或单独可选 job，失败上传 `*.got.png`。
 - **维护规则**：用比例阈值而非零差异；若 CI runner 字体/DPI 漂移导致假红，降级为本地/手动 job，不设必需门禁。基线落地后，§7.6 的拆包 Phase 1–3 才有视觉安全网。
+
+**完成记录（2026-12-17）**：提交 `7f9e9ad`（`internal/app/golden_test.go`、`internal/app/testdata/golden/{chat,settings}_{light,dark}.png`、`internal/archtest/testdata/budget.txt`、`.github/workflows/ci.yml`）与文档同步提交。`golden_test.go` 用固定时钟 `2026-12-17 09:30 UTC` 与一段中文假对话（3 个步骤 + Markdown 回复），`ui.NewTester(a.view, 1120, 760)` 跑一帧；`settings` 用 `openSettingsOn(settingsModelTab)`。`YY_GOLDEN=1` 比对 4 张全部 PASS（0.5s），无门控时跳过；失败写同名 `*.got.png`。CI 新增 `golden` job：`if: github.event_name == 'workflow_dispatch'`，不参与 push/PR，失败用 `actions/upload-artifact@v4` 上传 `internal/app/testdata/golden/*.got.png`。因新增 102 行测试，`budget.txt` 的 `internal/app` 测试预算由 13020 上调到 13122 并在同次改动注释说明。`gofmt`/`go vet` 干净，`go test ./... -count=1` 除 `TestPanelTerminal` 一次高负载抖动（单跑 2.08s 通过）外全绿，`build.cmd` 重建 `yy.exe`。
 
 ### 7.5 W4 · 真机走查与发布验证（外部人工）
 

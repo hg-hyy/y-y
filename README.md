@@ -437,6 +437,8 @@ go test ./...            # 全量：内部包 + internal/app 端到端（假 SSE
 go test ./internal/archtest   # 架构门禁：生产文件 ≤500 行（超限仅允许 allowlist 只减不增）、包行数预算、依赖方向
 go vet ./...
 YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app   # 重新生成 screenshots/yy-*.png
+YY_GOLDEN=1 go test -run TestGolden ./internal/app   # 视觉基线：聊天主界面 / 设置页 × 亮 / 暗（默认跳过）
+MYGO_UPDATE_GOLDEN=1 go test -run TestGolden ./internal/app   # 重写 internal/app/testdata/golden/*.png
 ```
 
 - 架构门禁（`internal/archtest`，随 `go test ./...` 自动运行）：生产 `.go` 文件超过 500 行必须登记在
@@ -445,6 +447,11 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app   # 重新生成 screens
   依赖方向用 `go list -json ./...` 断言：`policy`/`sandbox` 不导入 `app` 与 mygo 包，`yyhome` 仅标准库、`applog` 仅标准库加 `yyhome`，
   生产代码不导入 `archtest`，其他 `internal/*` 不导入 `app`，`tools` 不导入 `app`。新增包或有意上调预算时同步改 `budget.txt`。
 
+- 视觉基线（`golden_test.go`，mygo `ui/golden`）：4 张 PNG 存在 `internal/app/testdata/golden/`（`chat_light` / `chat_dark` /
+  `settings_light` / `settings_dark`，1120×760、中文界面、固定时钟与固定假数据），容差 `Channel: 2` / `PerMille: 5`。
+  像素比对依赖平台字体，所以默认跳过（`-short` 也跳过），用 `YY_GOLDEN=1` 手动运行；失败时把当前帧写成同名 `*.got.png`
+  并让测试失败。CI 的 `golden` job 只在手动 `workflow_dispatch` 时运行，不作为 PR 门禁，失败上传 `*.got.png`。
+  改界面后用 `MYGO_UPDATE_GOLDEN=1` 重写基线并人工看一眼图再提交。
 - 竞态检测：`CGO_ENABLED=1 CC=clang go test -race ./internal/...`（需要 cgo 的 C 编译器；本机用
   `scoop install llvm` 装的 clang，路径 `%USERPROFILE%\scoop\apps\llvm\current\bin`）。关键包
   （`internal/policy`、`internal/approval`、`internal/sandbox`、`internal/transcript`、`internal/tools` 等）已跑通。
@@ -506,6 +513,7 @@ yy/
     native_other.go    其他平台的空实现
     native/windows_amd64/ghostty-vt.dll  内嵌的终端库（libghostty-vt，SHA-256 见 native_windows.go）
     *_test.go     单元测试与 phase3–7 端到端流程测试（假 SSE + ui.Tester）
+    testdata/golden/*.png  视觉基线（聊天主界面 / 设置页 × 亮 / 暗，golden_test.go）
   internal/       approval / compact / hooks / mcp / models / policy / prompt / sandbox /
                   session / skills（含 yy skill 安装器）/ snapshot（每轮目录快照）/ tools / transcript /
                   applog / yyhome / archtest（架构门禁，测试专用）

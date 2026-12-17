@@ -32,3 +32,9 @@ First release with signed updates.
   package line budgets can only go down, and dependency direction is enforced
   via `go list -json` (pure `policy`/`sandbox` kernels, stdlib-only `yyhome`,
   no imports of `internal/app` from other internal packages).
+- Visual baselines (`internal/app/golden_test.go`, mygo `ui/golden`): four
+  frames in `internal/app/testdata/golden/` (chat window and settings dialog,
+  light and dark, Chinese UI, fixed clock and fake data) compared with a
+  tolerance of 2/255 per channel and 5‰ of pixels. Skipped by default; run
+  with `YY_GOLDEN=1`, rewrite with `MYGO_UPDATE_GOLDEN=1`; the optional CI job
+  runs only on manual dispatch and uploads `*.got.png` when a frame drifts.

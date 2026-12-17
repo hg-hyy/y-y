@@ -1,6 +1,6 @@
 # yy 交接文档
 
-> 更新：2026-12-17（新增 §9 剩余工作计划与 SFTP 选型；W1 `ssh_file` 与 W2 `internal/archtest` 已完成）· 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`）；W2 架构门禁已完成（`internal/archtest`）
+> 更新：2026-12-17（新增 §9 剩余工作计划与 SFTP 选型；W1 `ssh_file`、W2 `internal/archtest` 与 W3 `ui/golden` 视觉基线已完成）· 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`）；W2 架构门禁已完成（`internal/archtest`）；W3 视觉基线已完成（`7f9e9ad`）
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`roadmap.md`](roadmap.md)（后续开发路线图，含 mygo 调研报告交叉验证）、[`release.md`](release.md)（发布与自动更新）、[`../README.md`](../README.md)（使用与构建）
 > 工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)
 
@@ -161,6 +161,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 | 构建/发布/更新 | `mygo.json`、`CHANGELOG.md`、`build.cmd`、`release.cmd`（`go tool mygo build`）、`internal/app/update.go`（`mygo.Updater` 检查/安装/回滚提示）、`.github/workflows/{ci,release,framework-check}.yml`、`docs/release.md`、`cmd/yy/app.ico`、`cmd/yy/rsrc_windows_amd64.syso` |
 | 测试 | `internal/app/phase3_flow_test.go` … `phase8_test.go`、`approval_flow_test.go`、`tools_flow_test.go` 等；内部包各自 `*_test.go` |
 | 架构门禁 | `internal/archtest/`（`doc.go` + `archtest_test.go`）：生产文件 ≤500 行、超限仅允许 `testdata/allowlist.txt` 登记且只减不增、包生产/测试行数预算 `testdata/budget.txt`、依赖方向（`go list -json ./...`；`policy`/`sandbox` 不导入 `app`/mygo、`yyhome` 仅标准库、`applog` 仅标准库+`yyhome`、生产不导入 `archtest`、其他 `internal/*` 与 `tools` 不导入 `app`） |
+| 视觉基线 | `internal/app/golden_test.go` + `internal/app/testdata/golden/{chat,settings}_{light,dark}.png`（4 张，1120×760、中文界面、固定时钟与假数据、容差 Channel 2 / PerMille 5）：默认与 `-short` 跳过，`YY_GOLDEN=1` 比对、`MYGO_UPDATE_GOLDEN=1` 重写、失败写同名 `*.got.png`；CI `golden` job 仅手动 `workflow_dispatch` 触发并上传 `*.got.png` |
 
 ## 6. 关键行为约定（改动时勿破坏）
 
@@ -225,7 +226,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   - 编辑器多标签：`docTab{docTabs,docSel}` + `docCloseDialog`，关闭脏标签确认；`openFile/loadDoc` 优先切换已开标签。
   - 审计：`internal/audit`（`Audit` 哈希链、`Verify`/`Recent`/`Export`），`app.auditEvent/auditCurrent` 接线点（guard 拒绝、toolInvoked、write/edit 文件、recordApproval、hooks 启用）。
   - 测试辅助：`newTestApp(t,cfg)` 自动 `releaseSessionLocks`；`appInProject` 同样注册清理；语音测试用 `fakeAudioBackend`。
-- 仍未完成（后置/可选）：P3-12 的 `internal/archtest` 与拆包 Phase；P3-15 子 Agent 工具；P3-16 `mcpskills` 可选来源（保持默认关）；P3-17 `ui/golden` 视觉回归基线；`docs/port-design.md` 旧数字已在文末追加现状条目（默认工具 19 / 预算 7717）；真机 GUI 六场景人工走查与 v0.1.0 标签发布仍属外部动作。P2-8 的 SFTP 文件读写工具（`ssh_file`）已完成。
+- 仍未完成（后置/可选）：P3-12 的拆包 Phase 1–3（`internal/archtest` Phase 0 已落地）；P3-15 子 Agent 工具；P3-16 `mcpskills` 可选来源（保持默认关）；`docs/port-design.md` 旧数字已在文末追加现状条目（默认工具 19 / 预算 7717）；真机 GUI 六场景人工走查与 v0.1.0 标签发布仍属外部动作。P2-8 的 SFTP 文件读写工具（`ssh_file`）与 P3-17 的 `ui/golden` 视觉基线（4 张，`YY_GOLDEN=1` 门控）已完成。
 
 ## 9. 2026-12-17 剩余工作计划（SFTP 选型 pkg/sftp）
 
@@ -242,7 +243,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 |---|---|---|---|
 | W1 | 单工具 `ssh_file`（`read`/`write`/`list`）+ `dialSSH` 抽取 + 审批归类 `externalTool`/不可记住 + 测试与文档（工具 18→19，schema 预算重新锁定 7717） | 无 | 已完成（2026-12-17；`f13d034`、`5319a8d`、文档同步提交） |
 | W2 | `internal/archtest` Phase 0：文件 ≤500/硬 700 带 allowlist、包预算、依赖方向，接入现有 `go test ./...`；不拆包 | 无（可与 W1 并行） | 已完成（2026-12-17；`internal/archtest` + `testdata/allowlist.txt`、`budget.txt`，独立提交） |
-| W3 | `ui/golden` 4 张基线（聊天主界面/设置页 × 亮/暗），`YY_GOLDEN=1` 门控 + 可选 CI job | W1 后可做 | 待开始 |
+| W3 | `ui/golden` 4 张基线（聊天主界面/设置页 × 亮/暗），`YY_GOLDEN=1` 门控 + 可选 CI job | W1 后可做 | 已完成（2026-12-17；`7f9e9ad`：`golden_test.go` + 4 张 PNG + `budget.txt` 上调 `internal/app` 测试行数 + CI `golden` job） |
 | W4 | 真机 GUI 六场景 + `ssh_file` 第 7 场景；`v0.1.0` 标签验证 `release.yml`，`v0.1.1` 验证自更新/回滚 | W1 完成 | 待人工/外部 |
 | W5 | 观察后置：只读子 Agent、`mcpskills` 来源、`internal/app` 拆包 Phase 1–3、`port-design` 口径声明 | 触发条件见 roadmap §7.6 | 默认不做 |
 

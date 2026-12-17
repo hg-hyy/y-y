@@ -1,6 +1,6 @@
 # yy 项目记忆（L3）
 
-> 更新：2026-12-17 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`）；W2 `internal/archtest` 架构门禁已完成 · 详见 `docs/handover.md` 与 `.ai-memory/handoff.md`；后续路线见 `docs/roadmap.md`（§7 W1–W5）
+> 更新：2026-12-17 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`）；W2 `internal/archtest` 架构门禁已完成；W3 `ui/golden` 视觉基线已完成（`7f9e9ad`） · 详见 `docs/handover.md` 与 `.ai-memory/handoff.md`；后续路线见 `docs/roadmap.md`（§7 W1–W5）
 
 ## 项目概览
 
@@ -104,7 +104,7 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 ## 2026-12-16 夜间批量推进（roadmap P1 全部 + P2/P3 大部分）
 - P1：沙箱解析 symlink/junction；默认工作区 fail closed（tools.Workspace.Unavailable）；hooks 迁移 `~/.yy/hooks.json` + `CONFIG_TAMPER` 红线；动态执行工具不可记住 + 技能脚本超时/限长；ItemsCopy 先采纳编辑；快照 attempt 目录；CJK token 估算；会话 `.lock` 互斥；大输出落 `outputs/` 与 MCP/脚本截断；上下文超限强制压缩重试。
 - P2/P3：`/worktree`（独立 git worktree，删除清理）；`/plan` 只读模式；SSH 终端标签（`tools.SSHTerminal`）；Job Object + `audit.jsonl` 哈希链与安全页导出；语音输入（audiocapture + `/audio/transcriptions`，stt 配置）；编辑器多标签/未保存确认；`yy mcp serve`；Usage 柱状图与 240 轮帧预算测试；`THIRD_PARTY_NOTICES.md`；README/security/roadmap/handover 同步。
-- 仍未完成：archtest/拆包、子 Agent 工具、mcpskills 来源（默认关）、ui/golden 视觉基线、port-design 旧正文数字、真机 GUI 走查与 v0.1.0 标签发布。SFTP 文件工具（`ssh_file`）已于 2026-12-17 完成。
+- 仍未完成：`internal/app` 拆包 Phase 1–3（archtest Phase 0 已落地）、子 Agent 工具、mcpskills 来源（默认关）、port-design 旧正文数字、真机 GUI 走查与 v0.1.0 标签发布。SFTP 文件工具（`ssh_file`）与 `ui/golden` 视觉基线已于 2026-12-17 完成。
 - 测试辅助：`newTestApp(t,cfg)` 自动释放会话锁（锁文件在 Windows 会阻塞 t.TempDir 清理）；语音快捷键测试用 `fakeAudioBackend`。
 
 ## 2026-12-17 剩余工作计划（SFTP 选定 pkg/sftp）
@@ -112,3 +112,4 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - 顺序：W1 `ssh_file`（单工具 read/write/list；8000 字符读 / 32 KiB 读取 / 1 MiB 写 / 200 条 list / 15s 握手 / 60s 整调用；known_hosts 校验；`externalTool` 每次询问、`Rememberable=false`、`ReachesNetwork=true`；`/plan` 不挂；`tools_schema_test` 18→19 实测后重锁预算；进程内 SSH 测试服务器加 `subsystem sftp`；writes 不进快照/`/undo`/`/diff`/沙箱/红线）；W2 `internal/archtest` Phase 0（文件 ≤500/硬 700 allowlist 只减不增、包预算、依赖方向，用 `go list -json` 不新增依赖，不拆包）；W3 `ui/golden` 4 张基线（聊天主界面/设置页 × 亮/暗，容差 Channel 2 / PerMille 5，`YY_GOLDEN=1` 门控、可选 CI job）；W4 真机六场景+`ssh_file` 与 `v0.1.0`/`v0.1.1` 发布验证（人工/外部）；W5 观察后置（只读子 Agent、mcpskills 来源、拆包、port-design 口径声明）。
 - **W1 完成（2026-12-17）**：`f13d034` 依赖 + `dialSSH` + `sshfile.go` + tools/approval/policy/prompt 测试；`5319a8d` app 接线、审批不可记住与弹窗隐藏复选框、`sftp_flow_test.go`、schema 预算 7717；文档同步单独提交（`7b1d858`）。验收 `gofmt`/`go build`/`go vet`/`go test ./...`/`-race`（tools、approval）全绿，重建 `yy.exe`。
 - **W2 完成（2026-12-17）**：新增 `internal/archtest/`（`doc.go` + `archtest_test.go` + `testdata/allowlist.txt`、`testdata/budget.txt`），随 `go test ./...` 自动运行：生产 `.go` 超 500 行必须登记 allowlist（记录上限只减不增，新文件 >500 失败，降到 ≤500 须删登记；当前 12 个文件入基线）、包生产/测试行数预算（`cmd/yy` + 17 个 `internal/*`，只减不增，上调需同 PR 说明）、依赖方向（`go list -json ./...`：`policy`/`sandbox` 不导入 `app`/mygo，`yyhome` 仅标准库，`applog` 仅标准库+`yyhome`，生产不导入 `archtest`，其他 `internal/*` 与 `tools` 不导入 `app`）；不拆包、不新增依赖；README 测试节与 handover §5/§9 同步。下一步 W3 `ui/golden`。
+- **W3 完成（2026-12-17）**：`7f9e9ad` 新增 `internal/app/golden_test.go`（`TestGolden`：`-short` 或未设 `YY_GOLDEN`/`MYGO_UPDATE_GOLDEN` 时跳过；固定时钟 `2026-12-17 09:30 UTC` + 中文假对话/3 步骤，`ui.NewTester(a.view, 1120, 760)` 一帧；设置页 `openSettingsOn(settingsModelTab)`；容差 `Channel: 2` / `PerMille: 5`）与 4 张基线 `internal/app/testdata/golden/{chat,settings}_{light,dark}.png`；`YY_GOLDEN=1` 比对全 PASS，失败写同名 `*.got.png`；`budget.txt` 的 `internal/app` 测试预算 13020→13122（+102 行 golden_test.go，同次改动注释说明）；`.github/workflows/ci.yml` 新增 `golden` job（`if: github.event_name == 'workflow_dispatch'`，不参与 push/PR，失败上传 `internal/app/testdata/golden/*.got.png`）；README 测试节/目录结构、handover §5/§9.2、roadmap §7、CHANGELOG 与记忆同步。剩余 W4 属人工/外部，W5 默认不做。
