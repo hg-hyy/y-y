@@ -83,6 +83,7 @@ func (a *app) restoreSessions() {
 			began:          began,
 			worktree:       restoredWorktreeDir(info.ID, info.Meta.Worktree),
 			worktreeBranch: restoredWorktreeBranch(info.ID, info.Meta.Worktree, info.Meta.WorktreeBranch),
+			running:        ui.NewSignal(false),
 		})
 	}
 	a.convs.Set(restored)
@@ -387,11 +388,12 @@ func (a *app) forkChat() {
 	}
 	a.convSeq++
 	nc := &conversation{
-		id:    a.convSeq,
-		sid:   info.ID,
-		proj:  c.proj,
-		title: ui.NewSignal(info.Meta.Title),
-		began: time.Now(),
+		id:      a.convSeq,
+		sid:     info.ID,
+		proj:    c.proj,
+		title:   ui.NewSignal(info.Meta.Title),
+		began:   time.Now(),
+		running: ui.NewSignal(false),
 	}
 	a.convs.Update(func(cs []*conversation) []*conversation {
 		return append([]*conversation{nc}, cs...)

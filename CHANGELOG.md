@@ -70,6 +70,13 @@ release notes the update window shows (see `docs/roadmap.md` P0-2).
   read-only tools are mounted (like `/plan`, which it replaces and which
   replaces it); refused while a run is in flight and under `/unsafe` or
   `/tools on`.
+- A chat with a turn in flight shows a spinning loader in place of its
+  document icon in the sidebar list (accessible label `Running` / `正在运行`),
+  also after switching to another chat; the icon comes back when the turn
+  ends. Several chats can run at once in the background, each with its own
+  turn and cancel; `/stop` and the stop button act on the chat on show, and
+  the single approval dialog refuses a second concurrent request. Multiple
+  tool calls in one model response still run one after another.
 
 ## 0.1.0
 

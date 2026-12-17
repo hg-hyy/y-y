@@ -2,7 +2,9 @@ package app
 
 import (
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -583,5 +585,72 @@ func TestProjectRowHasNoPath(t *testing.T) {
 		if strings.Contains(text, "long-folder-name") || strings.Contains(text, "Documents") {
 			t.Fatalf("the project row still shows its path: %q", text)
 		}
+	}
+}
+
+// TestRunningChatShowsSpinnerInSidebar marks the chat whose turn is in flight
+// with a spinner in the list, also after the person switches to another chat;
+// the mark goes when the turn ends.
+func TestRunningChatShowsSpinnerInSidebar(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	gate := make(chan struct{})
+	var once sync.Once
+	open := func() { once.Do(func() { close(gate) }) }
+	// Release the held model call before the test's cleanups close the
+	// window and the fake server, also when an assertion fails.
+	defer open()
+	fm, baseURL := newFakeModel(t, modelTurn{text: "done", gate: gate})
+	yes := true
+	a, tt := appInProject(t, dir, baseURL, &yes, nil)
+	// The spinner carries the "Running" label; it is the only such text in
+	// the window while a turn is in flight.
+	spinner := func() bool {
+		return tt.HasText("Running")
+	}
+	if spinner() {
+		t.Fatal("a chat that is not running shows a spinner")
+	}
+	sendPrompt(t, tt, "hello from chat a")
+	running := a.cur
+	deadline := time.Now().Add(10 * time.Second)
+	for fm.requests() == 0 && time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if fm.requests() == 0 {
+		t.Fatal("the model call never reached the fake model")
+	}
+	tt.Frame()
+	if !running.isRunning() {
+		t.Fatal("the chat with a turn in flight is not marked running")
+	}
+	if !spinner() {
+		t.Fatalf("the running chat shows no spinner: %q", tt.Texts())
+	}
+	// Switching to another chat leaves the spinner on the one still running.
+	a.newChat()
+	tt.Frame()
+	if !running.isRunning() {
+		t.Fatal("the background chat lost its running mark")
+	}
+	if !spinner() {
+		t.Fatalf("the background chat shows no spinner: %q", tt.Texts())
+	}
+	open()
+	deadline = time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if a.running == 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	tt.Frame()
+	if running.isRunning() {
+		t.Fatal("the chat still shows running after its turn ended")
+	}
+	if spinner() {
+		t.Fatalf("the spinner stayed after the turn ended: %q", tt.Texts())
 	}
 }

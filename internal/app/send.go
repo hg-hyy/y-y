@@ -102,6 +102,9 @@ func (a *app) beginSend(text string) {
 	prompt := a.firstPrompt(c, store, a.expandAtRefs(text))
 
 	a.cur.busy = true
+	if a.cur.running != nil {
+		a.cur.running.Set(true)
+	}
 	a.busy.Set(true)
 	a.running++
 	a.startTicker()

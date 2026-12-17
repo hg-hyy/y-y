@@ -40,6 +40,9 @@ type conversation struct {
 	worktreeBranch string
 	busy           bool
 	cancel         context.CancelFunc
+	// running is busy as a signal the sidebar reads: a chat whose turn is in
+	// flight shows a spinner in the list, whichever chat is on show.
+	running *ui.Signal[bool]
 	// deleted is set when the person deletes a chat whose run is still in
 	// flight: the run is cancelled and removeConversation waits for done.
 	deleted bool
@@ -58,11 +61,12 @@ func newSessionID(seq int) string {
 func (a *app) newConversation() *conversation {
 	a.convSeq++
 	c := &conversation{
-		id:    a.convSeq,
-		sid:   newSessionID(a.convSeq),
-		proj:  a.projID.Peek(),
-		title: ui.NewSignal("New chat"),
-		began: time.Now(),
+		id:      a.convSeq,
+		sid:     newSessionID(a.convSeq),
+		proj:    a.projID.Peek(),
+		title:   ui.NewSignal("New chat"),
+		began:   time.Now(),
+		running: ui.NewSignal(false),
 	}
 	a.convs.Update(func(cs []*conversation) []*conversation {
 		return append([]*conversation{c}, cs...)
@@ -351,6 +355,12 @@ func (a *app) leaveDeletedChat(c *conversation) {
 	a.newChatNow()
 }
 
+// isRunning reports whether a turn is in flight in the chat; the sidebar
+// reads it for the running mark.
+func (c *conversation) isRunning() bool {
+	return c != nil && c.running != nil && c.running.Get()
+}
+
 // endTurnOf clears the running state of the chat a turn belongs to and
 // returns that chat.
 func (a *app) endTurnOf(t *turn) *conversation {
@@ -358,6 +368,9 @@ func (a *app) endTurnOf(t *turn) *conversation {
 	if c != nil {
 		c.busy = false
 		c.cancel = nil
+		if c.running != nil {
+			c.running.Set(false)
+		}
 	}
 	return c
 }

@@ -234,3 +234,8 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 
 ## 2026-12-17 `/grill-me` 追问模式
 - `internal/app/grillcmd.go`：会话级 GRILL ME 模式，只挂只读工具（与 `/plan` 共用 `readOnlyOn()`/`planTools()`，不挂 MCP/skills/`research`），逐轮编号提问并附推荐答案、先用只读工具查证、不直接动手；`/grill-me 主题` 开启并立即发出首条消息；与 `/plan` 互斥，运行中、`/unsafe`、`/tools on` 下拒绝。测试 `grill_test.go`（5 个）；`budget.txt` app 19459/19818。
+
+## 2026-12-17 侧栏运行中加载图标与并发现状
+- 会话行运行中显示旋转 `ui.Spinner()`（Label `Running`/`正在运行`）替代文档图标：`conversation.running` 信号（`conversations.go`），`beginSend` 置 true，`endTurnOf` 清 false，`sessions.go`/`headless.go` 初始化；`sidebar.go` 用 `ui.Show` 切换。测试 `TestRunningChatShowsSpinnerInSidebar`；`budget.txt` app 19483/19887。
+- 多会话并发已支持：每会话独立运行/取消，后台完成通知，`/stop` 只停当前展示会话，运行中删除先取消，`/worktree` 隔离文件；限制是审批弹窗全局单例（`askApproval` 在 `a.askReply != nil` 时直接 Deny）。
+- 并行工具调用当前关闭：框架 `toolautocall.Config.AllowConcurrentInvocations` 默认 false，`newProviderAgent` 未设 `ToolAutoCall`；同一模型响应的多个工具调用串行执行。

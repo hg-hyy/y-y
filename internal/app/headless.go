@@ -143,10 +143,11 @@ func (a *app) headlessConversation(cont bool) *conversation {
 	}
 	a.convSeq++
 	c := &conversation{
-		id:    a.convSeq,
-		sid:   newSessionID(a.convSeq),
-		title: ui.NewSignal("New chat"),
-		began: time.Now(),
+		id:      a.convSeq,
+		sid:     newSessionID(a.convSeq),
+		title:   ui.NewSignal("New chat"),
+		began:   time.Now(),
+		running: ui.NewSignal(false),
 	}
 	a.convs.Update(func(cs []*conversation) []*conversation { return append([]*conversation{c}, cs...) })
 	a.cur = c

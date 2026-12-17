@@ -235,12 +235,17 @@ func (a *app) convRow(c *conversation) {
 				Style(s.Grow(1), s.MinWidth(0), s.Padding(5, 5), s.Radius(7), s.Gap(6),
 					s.Align(s.Center), s.Cursor(s.CursorPointer)).
 				Children(func() {
-					ui.Icon(docIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
-						if active() {
-							return fgAccent
-						}
-						return fgFaint
-					}))
+					ui.Show(func() bool { return c.isRunning() }, func() {
+						ui.Spinner().Label(tr("Running", "正在运行")).
+							Style(s.FontSize(13), s.TextColor(fgAccent))
+					}, func() {
+						ui.Icon(docIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
+							if active() {
+								return fgAccent
+							}
+							return fgFaint
+						}))
+					})
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 						ui.Text(func() string { return convTitle(c.title.Get()) }).Style(s.FontSize(12.5), s.MaxLines(1), s.Grow(1), s.MinWidth(0),
 							s.TextColor(func() s.Color {

@@ -156,3 +156,10 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 - 新增 `grillcmd.go`（`grillInstructions`/`grillOn`/`readOnlyOn`/`grillCommand`），`view.go` 加 `grillMode`，`chat.go`/`slash.go` 接线；`/grill-me [on|off|主题]`，与 `/plan` 共用只读工具集并互斥，运行中与 `/unsafe`、`/tools on` 下拒绝开启。
 - 提示词按 Matt Pocock grill-me/grilling 方法：逐轮编号提问 + 推荐答案 + 先自己查代码，深度优先走决策树，问完说 shared understanding reached。
 - 测试 `grill_test.go` 5 个通过；`budget.txt` app 19459/19818；README/CHANGELOG/handover §33/记忆已同步。
+
+## 2026-12-17 侧栏运行中加载图标
+- 已完成：`conversation` 加 `running *ui.Signal[bool]` 与 `isRunning()`（`conversations.go`），`beginSend` 置 true（`send.go`），`endTurnOf` 清 false，`sessions.go`/`headless.go` 构造处初始化信号；`sidebar.go` 的 `convRow` 用 `ui.Show(c.isRunning, ui.Spinner().Label(tr("Running","正在运行")), docIcon)` 替换文档图标。后台会话结束或切到别的聊天时标记随信号更新。
+- 测试：`sidebar_test.go` 的 `TestRunningChatShowsSpinnerInSidebar`（运行前无 Running、运行中有、切到新聊天后仍在、结束消失；`defer open()` 防阻塞清理）。
+- 预算：`budget.txt` app 19483/19887（同次注释）。
+- 文档：README（侧栏运行图标、多会话并发与审批单对话框限制、工具调用串行）、`CHANGELOG.md`（Unreleased）、`docs/handover.md` §34、`.ai-memory/*`。
+- 结论（回答用户）：多会话同时执行已支持（独立 goroutine/context、`a.running` 计数、后台完成通知、`/stop` 只停当前、`/worktree` 隔离；审批弹窗全局单例，第二个并发审批请求直接拒绝）；并行工具调用未开启（框架 `toolautocall.Config.AllowConcurrentInvocations` 默认 false，yy 未设 `ToolAutoCall`）。

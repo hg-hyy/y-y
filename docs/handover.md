@@ -573,3 +573,13 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - 预算：`internal/app` prod 19340 → 19459，test 19622 → 19818（`budget.txt` 已注明）。
 - 文档：README（命令表 `/plan`、`/grill-me` 行与相关段落）、`CHANGELOG.md`（Unreleased）、本文件、`.ai-memory/*`。
 - 验收：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、`go test ./internal/app -run 'TestGrill'` 5 个通过、`internal/app` 全量 259.5s 通过、`YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$'` 通过；重建 `yy.exe`（sha256 `acc915c25f0ca81fb63e33f1cfadb0dfac59dc17c15346c8f5db5fc5fd62b72b`）。
+
+## 34. 2026-12-17 侧栏运行中加载图标（并回答并发能力）
+
+- **运行中标记**：`conversation` 加 `running *ui.Signal[bool]` 与 `isRunning()`（`conversations.go`），`beginSend` 置 true（`send.go`），`endTurnOf` 清 false；`restoreConversations`/`forkChat`（`sessions.go`）与 headless 构造处初始化信号。`sidebar.go` 的 `convRow` 用 `ui.Show(c.isRunning, ui.Spinner().Label(tr("Running", "正在运行")), docIcon)`：运行中的会话行左侧文档图标换成旋转加载图标（无障碍标签 `Running` / `正在运行`），切到别的会话仍在原会话行显示，本轮结束后恢复文档图标。
+- **测试**：`sidebar_test.go` 的 `TestRunningChatShowsSpinnerInSidebar`（运行前无 `Running`、运行中有、切到新聊天后仍在、结束后消失；用 `defer open()` 释放被 gate 阻塞的模型请求，避免失败时 `srv.Close` 挂起）。
+- **多会话并发（已有能力，本轮确认并写入文档）**：每会话独立 goroutine/context、`conversation.busy/cancel`、`a.running` 计数与 ticker、后台完成通知；`/stop` 与停止按钮只停当前展示会话，运行中删除先取消再清理，后台会话结束才释放会话锁，`/worktree` 为并行聊天隔离文件。限制：审批弹窗全局单例（`askApproval` 在 `a.askReply != nil` 时直接回 `AnswerDeny`），同一时刻第二个需要审批的调用会被拒绝。
+- **并行工具调用（当前未开启）**：框架 `toolautocall.Config.AllowConcurrentInvocations` 默认 false，`newProviderAgent` 未设 `ToolAutoCall`，同一模型响应里的多个工具调用串行执行。若要开启需在 `provider.go`/`agent.go` 传 `ToolAutoCall: &toolautocall.Config{AllowConcurrentInvocations: true}`，并处理审批单对话框、`addStep`/账本/`limitsMiddleware` 并发与 transcript 工具结果顺序。
+- **预算**：`internal/app` prod 19459 → 19483，test 19818 → 19887（`budget.txt` 已注明）。
+- **文档**：README（侧栏运行图标、多会话并发与审批限制、工具调用串行）、`CHANGELOG.md`（Unreleased）、本文件、`.ai-memory/*`。
+- **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、`go test ./internal/app -run 'TestRunningChatShowsSpinnerInSidebar|TestBackgroundTurnStopsTicker|TestSidebar|TestHoverKeepsChatRowHeight|TestChatMenu|TestFoldedProjects|TestHeaderNames|TestGroupFolds|TestProjectRow|TestOpenProjectChat|TestOpenPlainChat|TestChatsGroupFolds|TestTwoGroupsShareHeight|TestNewProjectStartsEmpty|TestNewChatReusesBlank|TestDeleteProjectChat|TestChatMeterInSidebar|TestGrill'` 通过、`YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$'` 通过、`go test ./internal/app -count=1` 249.2s 通过；重建 `yy.exe`（sha256 `e1af4ae580480e63d6cc0edf2d05298a1cee8e0413a6da46ce6298d1e4bc35f5`）。
