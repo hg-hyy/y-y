@@ -63,11 +63,12 @@
   审批弹窗显示工具、参数摘要、当前模式，可勾选「本会话记住此工具」（仅固定工具可记住；`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file` 等动态执行/远端工具每次都询问，弹窗不显示记住复选框）；红线表 91 条在所有模式下硬拒，工具不会执行；另有 `CONFIG_TAMPER` 规则拒绝 shell 命令改写 `~/.yy` 下的 `config.json`、`hooks.json`、`approvals.json`、`auth.json`（含先 `cd ~/.yy` 再写文件名、`WriteAllText`、`curl -o`/`wget -O`/`-OutFile`、`mklink`/`ln -s` 指向 `~/.yy`、`yy mcp add/remove` 与 `yy skill add/remove` 等写法）；`SECRET_EXFIL` 把 `~/.yy` 下的 `auth.json`、`config.json`、`hooks.json`、`approvals.json` 与 `~/.ssh` 私钥、`.aws/credentials`、`.env` 一样视为秘密源，命令同时访问网络即硬拒（本地读取不触发）。文件工具在所有沙箱模式下都不能写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径。
 - **unsafe 模式**：会话级开关（不落盘），只挂 4 个基础工具，不弹审批、关闭文件沙箱、提示词缩成 4 行；
   窗口标题与界面显示 `UNSAFE` 标记；红线仍然硬拒。
-- **信任目录**：首次在项目文件夹发消息时询问是否信任；未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`；设置面板「安全」页的 `Trusted folders` 可随时 `Revoke trust` / `Trust` 切换。
+- **信任目录**：添加项目选好文件夹后立即询问是否信任（尚未回答的项目首次发消息时仍会询问）；未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`；设置面板「安全」页的 `Trusted folders` 可随时 `Revoke trust` / `Trust` 切换。
 - **会话**：落盘到 `%USERPROFILE%\.yy\sessions\<id>\`，重启后恢复列表与对话；支持新建、继续、分叉、重命名、
   置顶、删除（进回收站）、撤销文件改动、`/export` 导出 Markdown。
 - **Skills 与自定义命令**：用户级与项目级 `SKILL.md`、`.yy/commands/*.md`（`$ARGUMENTS`），
   `/skills` 列表、`/NAME` 调用；可选的 skills provider 提供 `load_skill` 等原生工具。
+- **`/` 候选菜单**：输入框里输入 `/` 列出技能、自定义命令与内置命令，继续输入按前缀过滤；`↑`/`↓` 选择，`Tab` 补全，`Enter` 补全选中的前缀（草稿已是完整命令名时 `Enter` 直接执行），也可点击填入；名称与说明各占一行不换行。
   `yy skill list / add <目录|git地址> [--name <名>] [--force] / remove <名>` 把 skill 安装到 `%USERPROFILE%\.yy\skills\<名>\`
   （`add` 支持本地文件夹与 git 仓库：根目录、一级子目录或 `skills/` 下找到的 `SKILL.md` 都会安装，复制时跳过 `.git`）。
   也可以直接把 SKILL.md 内容粘贴给 agent，由 `skill_install` 工具安装（需审批）。

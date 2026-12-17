@@ -131,6 +131,9 @@ func (a *app) addProjectFolder(path string) {
 	if a.c != nil {
 		a.c.Toast(tr("Project ", "项目 ") + p.title())
 	}
+	// Ask about trust as soon as the folder is added, so the choice is made
+	// before any chat in it is started.
+	a.askTrust(p, "")
 }
 
 // selectProject works in a project: its chats in the list, its folder in the

@@ -455,6 +455,17 @@ func (c config) save() error {
 	if err != nil {
 		return err
 	}
+	// MCP servers can be added or removed by `yy mcp add/remove` or the
+	// mcp_add tool while yy is running. Take them from the file on disk so
+	// saving another setting never writes back a server that was removed.
+	if data, err := os.ReadFile(path); err == nil && seal.VerifyFile(path, data) {
+		var onDisk struct {
+			MCPServers map[string]mcp.Server `json:"mcp_servers"`
+		}
+		if err := json.Unmarshal(data, &onDisk); err == nil {
+			c.MCPServers = onDisk.MCPServers
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

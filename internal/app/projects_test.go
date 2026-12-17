@@ -11,7 +11,7 @@ import (
 // projectWindow is a window with a folder for the tests to add.
 func projectWindow(t *testing.T) (*app, *ui.Tester) {
 	t.Helper()
-	t.Setenv("APPDATA", t.TempDir())
+	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1200, 760)
 	t.Cleanup(tt.Close)
@@ -37,6 +37,17 @@ func TestProjects(t *testing.T) {
 		t.Fatalf("%d projects", n)
 	}
 	p := a.projects.Peek()[0]
+	// A new project asks about trust right away, with its folder named.
+	if !a.trustOpen.Peek() || !tt.HasText("Trust this folder?") || !tt.HasText(dir) {
+		t.Fatalf("adding a project did not ask about trust: %q", tt.Texts())
+	}
+	if err := tt.Click("Trust folder"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !p.trusted || !p.trustAsked || a.trustOpen.Peek() {
+		t.Fatalf("trust answer not kept: trusted=%v asked=%v open=%v", p.trusted, p.trustAsked, a.trustOpen.Peek())
+	}
 	if a.projID.Peek() != p.id {
 		t.Fatal("the window is not in the new project")
 	}
@@ -114,10 +125,12 @@ func TestExplorerFollowsTheChat(t *testing.T) {
 	a, tt := projectWindow(t)
 
 	a.addProjectFolder(dirA)
+	a.trustAnswer(false)
 	a.newChat() // put the blank chat into the first project
 	first := a.cur
 	a.newTurn(true) // a chat with something in it stays where it is
 	a.addProjectFolder(dirB)
+	a.trustAnswer(false)
 	tt.Frame()
 
 	if len(a.projects.Peek()) != 2 {
@@ -157,6 +170,7 @@ func TestProjectsSurvive(t *testing.T) {
 	dir := t.TempDir()
 	a, tt := projectWindow(t)
 	a.addProjectFolder(dir)
+	a.trustAnswer(false)
 	tt.Frame()
 
 	b := newTestApp(t, loadConfig())
@@ -176,6 +190,7 @@ func TestRenameProject(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 	a.addProjectFolder(t.TempDir())
+	a.trustAnswer(false)
 	tt.Frame()
 	p := a.projects.Peek()[0]
 

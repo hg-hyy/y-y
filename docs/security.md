@@ -96,7 +96,7 @@ yy 把「用户级配置」与「项目文件夹」分开：
 - **项目级（仅信任目录加载）**：项目的 `AGENTS.md`、`.agents/skills/`、`.yy/skills/`、
   `.yy/commands/`。`/init` 是显式命令：项目没有 `AGENTS.md` 时，从用户级 `AGENTS.md` 拷贝一份到项目根目录。
 
-首次在某个项目文件夹发消息时，yy 弹出「Trust this folder?」询问，答案写入 `config.json` 的
+添加项目选好文件夹后立即弹出「Trust this folder?」询问（尚未回答的项目在首次发消息时仍会询问），答案写入 `config.json` 的
 `projects[].trusted`，之后不再重复询问。设置面板「安全」页的 `Trusted folders` 列出每个项目，
 可随时点 `Revoke trust` 取消信任或 `Trust` 重新信任（写入 `projects[].trusted` 并记入审计，下一次对话起生效）。
 选择 **Don't trust**（或取消信任）后：

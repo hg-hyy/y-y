@@ -13,6 +13,7 @@ func TestProjectMenu(t *testing.T) {
 	dir := t.TempDir()
 	a, tt := projectWindow(t)
 	a.addProjectFolder(dir)
+	a.trustAnswer(false)
 	tt.Frame()
 
 	if err := tt.Click("Project options"); err != nil {

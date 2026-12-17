@@ -74,25 +74,106 @@ func (a *app) slashMatches() []slashItem {
 	return out
 }
 
+// slashIndex is the item the / menu selects, kept within the matches on show.
+func (a *app) slashIndex(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	i := a.slashSel.Peek()
+	if i < 0 || i >= n {
+		return 0
+	}
+	return i
+}
+
+// moveSlashSel moves the / menu's selection by delta, wrapping around it.
+// It reports whether there was a menu to move in.
+func (a *app) moveSlashSel(delta int) bool {
+	items := a.slashMatches()
+	if len(items) == 0 {
+		return false
+	}
+	i := (a.slashIndex(len(items)) + delta + len(items)) % len(items)
+	a.slashSel.Set(i)
+	return true
+}
+
+// fillSlash puts a / item in the composer, ready for arguments or Enter.
+func (a *app) fillSlash(it slashItem) {
+	a.draft.Set(it.Name + " ")
+	a.slashSel.Set(0)
+	if a.field != nil {
+		a.field.Focus()
+	}
+}
+
+// completeSlash fills the composer with the item the / menu selects. A draft
+// that already names the item exactly is left alone, so Enter runs it instead.
+func (a *app) completeSlash() bool {
+	items := a.slashMatches()
+	if len(items) == 0 {
+		return false
+	}
+	it := items[a.slashIndex(len(items))]
+	if strings.EqualFold(strings.TrimSpace(a.draft.Get()), it.Name) {
+		return false
+	}
+	a.fillSlash(it)
+	return true
+}
+
+// composerKey handles the keys pressed in the composer: sending, completing
+// the / menu with Tab or Enter, and moving in it with Up and Down.
+func (a *app) composerKey(k ui.TextKey) bool {
+	if a.isSendKey(k.Key, k.Mods) {
+		if a.completeSlash() {
+			return true
+		}
+		a.send()
+		return true
+	}
+	if k.Mods != 0 {
+		return false
+	}
+	switch k.Key {
+	case ui.KeyTab:
+		if items := a.slashMatches(); len(items) > 0 {
+			a.fillSlash(items[a.slashIndex(len(items))])
+			return true
+		}
+	case ui.KeyUp:
+		return a.moveSlashSel(-1)
+	case ui.KeyDown:
+		return a.moveSlashSel(1)
+	}
+	return false
+}
+
 // slashMenu lists the / items the draft matches; clicking one fills the
 // composer with it, ready for arguments or Enter.
 func (a *app) slashMenu() {
 	items := a.slashMatches()
+	sel := a.slashIndex(len(items))
 	ui.Column().Style(s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
 		s.Radius(14), s.Padding(6), s.Gap(2), s.MaxHeight(220)).Children(func() {
-		for _, it := range items {
-			item := it
+		for i, it := range items {
+			item, idx := it, i
 			ui.ButtonBase().Label(item.Name).OnClick(func() {
-				a.draft.Set(item.Name + " ")
-				if a.field != nil {
-					a.field.Focus()
-				}
+				a.fillSlash(item)
 			}).Style(s.Padding(6, 10), s.Radius(9), s.Cursor(s.CursorPointer),
+				s.Background(func() s.Color {
+					if idx == sel {
+						return bgFieldHover
+					}
+					return s.Transparent
+				}),
 				s.Hover(s.Background(bgFieldHover))).Children(func() {
-				ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
-					ui.Text(item.Name).Style(s.FontSize(13), s.Font("monospace"), s.TextColor(fgText))
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+					ui.Text(item.Name).Style(s.FontSize(13), s.Font("monospace"), s.TextColor(fgText),
+						s.NoWrap(true), s.MaxLines(1), s.Shrink(0))
 					if item.Description != "" {
-						ui.Text(item.Description).Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(1))
+						ui.Text(item.Description).Style(s.FontSize(12), s.TextColor(fgMuted),
+							s.NoWrap(true), s.MaxLines(1), s.Shrink(1), s.Grow(1))
 					}
 				})
 			})

@@ -10,6 +10,7 @@ import (
 
 	"yy/internal/audit"
 	"yy/internal/hooks"
+	"yy/internal/mcp"
 	"yy/internal/seal"
 	"yy/internal/yyhome"
 )
@@ -74,6 +75,44 @@ func TestTamperedSignedConfigIsIgnored(t *testing.T) {
 	}
 	if got := loadConfig(); got.Model != "gpt-y" || got.Approval != "always" {
 		t.Fatalf("saved config not loaded: model=%q approval=%q", got.Model, got.Approval)
+	}
+}
+
+// TestConfigSaveKeepsMCPServersFromDisk checks a running window saving
+// another setting does not put back an MCP server that `yy mcp remove`
+// deleted from config.json, and keeps one `yy mcp add` wrote there.
+func TestConfigSaveKeepsMCPServersFromDisk(t *testing.T) {
+	isolateProfile(t)
+	base := defaultConfig()
+	base.Model = "gpt-a"
+	base.MCPServers = map[string]mcp.Server{"demo": {Command: "yy"}}
+	if err := base.save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := mcp.SaveServers(map[string]mcp.Server{}); err != nil {
+		t.Fatal(err)
+	}
+	stale := base
+	stale.Model = "gpt-b"
+	if err := stale.save(); err != nil {
+		t.Fatal(err)
+	}
+	got := loadConfig()
+	if got.Model != "gpt-b" {
+		t.Fatalf("model = %q, want gpt-b", got.Model)
+	}
+	if len(got.MCPServers) != 0 {
+		t.Fatalf("config.save wrote back the removed MCP server: %+v", got.MCPServers)
+	}
+	if err := mcp.SaveServers(map[string]mcp.Server{"other": {Command: "yy"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stale.save(); err != nil {
+		t.Fatal(err)
+	}
+	got = loadConfig()
+	if len(got.MCPServers) != 1 || got.MCPServers["other"].Command != "yy" {
+		t.Fatalf("config.save dropped the server added on disk: %+v", got.MCPServers)
 	}
 }
 

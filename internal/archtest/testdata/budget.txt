@@ -35,7 +35,11 @@ cmd/yy 12 0
 # internal/app prod 15552 -> 15599, test 14821 -> 14936: trust/revoke buttons on the
 # security page and red-line audit through the approval bridge (hooksettings.go,
 # trust.go, agent.go, auditcheck_test.go, trustsettings_test.go).
-internal/app 15599 14936
+# internal/app prod 15599 -> 15691, test 14936 -> 15038: trust prompt when a project
+# is added (projects.go, projects_test.go), config.save keeps mcp_servers from disk
+# (config.go, configsign_test.go), / completion keys and no-wrap rows (slash.go,
+# view.go composerKey, slash_test.go), larger settings dialog (settings.go).
+internal/app 15691 15038
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).

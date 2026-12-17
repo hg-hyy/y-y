@@ -66,6 +66,8 @@ type app struct {
 
 	turns *ui.Signal[[]*turn]
 	draft *ui.Signal[string]
+	// slashSel is the item of the / menu the keyboard has selected.
+	slashSel *ui.Signal[int]
 	// The message being edited in place: its turn id (0 for none) and the
 	// text buffer. Keeping them on the window lets the edit survive the list
 	// rebuilding its rows.
@@ -322,6 +324,7 @@ func newApp(cfg config) *app {
 		convRenameText:  ui.NewSignal(""),
 		turns:           ui.NewSignalFunc[[]*turn](nil, nil),
 		draft:           ui.NewSignal(""),
+		slashSel:        ui.NewSignal(0),
 		editID:          ui.NewSignal(0),
 		editText:        ui.NewSignal(""),
 		busy:            ui.NewSignal(false),
@@ -919,13 +922,7 @@ func (a *app) composer() {
 				a.field = field
 				field.Style(s.FontSize(14.5), s.TextColor(fgText), s.Background(s.Transparent),
 					s.BorderWidth(0), s.Padding(4, 3), s.CaretColor(fgAccent))
-				field.OnTextKey(func(k ui.TextKey) bool {
-					if a.isSendKey(k.Key, k.Mods) {
-						a.send()
-						return true
-					}
-					return false
-				})
+				field.OnTextKey(a.composerKey)
 				field.Focus()
 				ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
 					a.ghostButton(tr("Attach", "附件"), paperclipIcon, a.attach, nil)
