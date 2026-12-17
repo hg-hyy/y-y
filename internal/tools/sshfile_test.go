@@ -351,3 +351,50 @@ func TestSSHFileTimeoutAndCancel(t *testing.T) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }
+
+// TestSSHFileWriteAtomicAndRefusesSymlink checks a write leaves no temporary
+// file behind and refuses to follow a symbolic link at the target path.
+func TestSSHFileWriteAtomicAndRefusesSymlink(t *testing.T) {
+	srv := newTestSSHServer(t, "alice")
+	writeTestSSHHome(t, srv)
+	dir := t.TempDir()
+	slash := filepath.ToSlash(dir)
+	target := slash + "/a.txt"
+	for _, text := range []string{"one", "two"} {
+		if _, err := RunSSHFile(context.Background(), SSHFileInput{
+			Host: sftpHost(srv), Op: "write", Path: target, Content: text,
+		}); err != nil {
+			t.Fatalf("write %q: %v", text, err)
+		}
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "a.txt")); err != nil || string(got) != "two" {
+		t.Fatalf("a.txt = %q (%v), want two", got, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.Contains(e.Name(), ".yy-tmp-") {
+			t.Fatalf("write left temporary file %q behind", e.Name())
+		}
+	}
+
+	realPath := filepath.Join(dir, "real.txt")
+	if err := os.WriteFile(realPath, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(dir, "link.txt")
+	if err := os.Symlink(realPath, linkPath); err != nil {
+		t.Skipf("file symlinks are not available on this machine: %v", err)
+	}
+	_, err = RunSSHFile(context.Background(), SSHFileInput{
+		Host: sftpHost(srv), Op: "write", Path: slash + "/link.txt", Content: "evil",
+	})
+	if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("write through symlink err = %v, want a symbolic link refusal", err)
+	}
+	if got, err := os.ReadFile(realPath); err != nil || string(got) != "keep" {
+		t.Fatalf("symlink target = %q (%v), want keep", got, err)
+	}
+}

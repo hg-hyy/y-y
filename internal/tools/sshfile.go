@@ -4,6 +4,8 @@
 // connection and closes it when done. Remote paths are not covered by the
 // local sandbox, per-turn snapshots, /undo or the red-line checks: the tool
 // only offers read, write and list, never delete, rename, mkdir or chmod.
+// A write goes to a temporary file beside the target and is renamed over it,
+// and a target that is a symbolic link is refused instead of followed.
 package tools
 
 import (
@@ -201,24 +203,71 @@ func truncateUTF8(data []byte, max int) (string, int) {
 }
 
 // sftpWrite replaces path with content and reports how many bytes were
-// written.
+// written. The content is written to a temporary file in the same folder and
+// renamed over the target, and a target that is a symbolic link is refused.
 func sftpWrite(sc *sftp.Client, path, content string) (string, error) {
-	f, err := sc.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+	info, err := sc.Lstat(path)
+	switch {
+	case err == nil:
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("write %s: refusing to write through a symbolic link", path)
+		}
+		if info.IsDir() {
+			return "", fmt.Errorf("write %s: it is a directory", path)
+		}
+	case !sftpNotFound(err):
+		return "", sftpOpError("write", path, err)
+	}
+	tmp := fmt.Sprintf("%s.yy-tmp-%d-%d", path, os.Getpid(), time.Now().UnixNano())
+	f, err := sc.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if err != nil {
 		return "", sftpOpError("write", path, err)
 	}
 	n, werr := f.Write([]byte(content))
-	cerr := f.Close()
 	if werr == nil && n != len(content) {
 		werr = io.ErrShortWrite
 	}
+	if werr == nil {
+		_ = f.Sync()
+	}
+	cerr := f.Close()
 	if werr != nil {
+		_ = sc.Remove(tmp)
 		return "", sftpOpError("write", path, werr)
 	}
 	if cerr != nil {
+		_ = sc.Remove(tmp)
 		return "", sftpOpError("write", path, cerr)
 	}
+	if err := sftpReplace(sc, tmp, path); err != nil {
+		_ = sc.Remove(tmp)
+		return "", sftpOpError("write", path, err)
+	}
 	return fmt.Sprintf("wrote %d bytes to %s", n, path), nil
+}
+
+// sftpReplace renames tmp over path. The OpenSSH posix-rename extension
+// replaces an existing target atomically; without it the old file is removed
+// only after the new content is fully on disk.
+func sftpReplace(sc *sftp.Client, tmp, path string) error {
+	if _, ok := sc.HasExtension("posix-rename@openssh.com"); ok {
+		return sc.PosixRename(tmp, path)
+	}
+	if _, err := sc.Lstat(path); err == nil {
+		if err := sc.Remove(path); err != nil {
+			return err
+		}
+	}
+	return sc.Rename(tmp, path)
+}
+
+// sftpNotFound reports whether err says the remote path does not exist.
+func sftpNotFound(err error) bool {
+	var st *sftp.StatusError
+	if errors.As(err, &st) {
+		return st.FxCode() == sftp.ErrSSHFxNoSuchFile
+	}
+	return errors.Is(err, os.ErrNotExist)
 }
 
 // sftpList lists a folder sorted by name, at most sftpListMax entries.

@@ -19,7 +19,9 @@ cmd/yy 12 0
 # internal/app prod 14774 -> 14933, test 13702 -> 13868: N2/N3 config.json signature
 # checks, DPAPI-sealed auth.json (authfile.go), hooks hash confirmation on the security
 # page (hooksettings.go, layout.go), and configsign_test.go.
-internal/app 14933 13868
+# internal/app prod 14933 -> 14941, test 13868 -> 13870: N9 SSH connect timeout in
+# sshterminal.go and the /worktree test waiting for the real reply turn.
+internal/app 14941 13870
 internal/applog 105 95
 internal/approval 729 1053
 internal/archtest 4 356
@@ -75,7 +77,10 @@ internal/snapshot 650 346
 # internal/tools prod 2592 -> 2656, test 1980 -> 2042: N1 signed file-history meta
 # (writeEntryMeta/listAll) and unsigned-meta refusal tests.
 # internal/tools prod 2656 -> 2562: N8 process jobs moved to internal/procjob.
-internal/tools 2562 2042
+# internal/tools prod 2562 -> 2665, test 2042 -> 2180: N9 identity_file limited to
+# ~/.ssh, handshake deadline, SFTP atomic write refusing symlinks (sshconfig.go split)
+# and tests.
+internal/tools 2665 2180
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

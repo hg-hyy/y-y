@@ -441,3 +441,94 @@ func TestResolveSSHRejectsEmptyHost(t *testing.T) {
 		t.Fatal("an empty command should be rejected")
 	}
 }
+
+// TestSSHIdentityFileMustBeInSSHDir checks an identity_file argument cannot
+// point at a private key outside ~/.ssh, including through a link.
+func TestSSHIdentityFileMustBeInSSHDir(t *testing.T) {
+	srv := newTestSSHServer(t, "alice")
+	home := writeTestSSHHome(t, srv)
+	host, _, _ := net.SplitHostPort(srv.addr)
+	outside := filepath.Join(t.TempDir(), "id_ed25519")
+	block, err := ssh.MarshalPrivateKey(srv.clientPrivate, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(outside, pem.EncodeToMemory(block), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = RunSSH(context.Background(), SSHInput{
+		Host: "alice@" + host, Port: sshPort(t, srv.addr), Command: "echo hi", IdentityFile: outside,
+	})
+	if err == nil || !strings.Contains(err.Error(), "inside ~/.ssh") {
+		t.Fatalf("err = %v, want an identity_file outside ~/.ssh to be refused", err)
+	}
+	if _, err := resolveSSH("alice@"+host, 0, outside); err == nil {
+		t.Fatal("resolveSSH accepted a key outside ~/.ssh")
+	}
+	link := filepath.Join(home, ".ssh", "linked")
+	if err := os.Symlink(outside, link); err == nil {
+		if _, err := resolveSSH("alice@"+host, 0, link); err == nil {
+			t.Fatal("resolveSSH accepted a link to a key outside ~/.ssh")
+		}
+	}
+	inside := filepath.Join(home, ".ssh", "id_ed25519")
+	if _, err := resolveSSH("alice@"+host, 0, inside); err != nil {
+		t.Fatalf("resolveSSH refused a key inside ~/.ssh: %v", err)
+	}
+}
+
+// TestDialSSHHandshakeHasDeadline checks a server that accepts TCP and never
+// answers the SSH handshake cannot hang a call, with or without a context
+// deadline.
+func TestDialSSHHandshakeHasDeadline(t *testing.T) {
+	srv := newTestSSHServer(t, "alice")
+	writeTestSSHHome(t, srv)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	t.Cleanup(func() {
+		close(done)
+		_ = ln.Close()
+	})
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				<-done
+				_ = c.Close()
+			}()
+		}
+	}()
+	_, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := sshTarget{host: "127.0.0.1", user: "alice", port: port}
+
+	start := time.Now()
+	if _, err := dialSSHTimeout(context.Background(), target, 300*time.Millisecond); err == nil {
+		t.Fatal("the handshake with a silent server succeeded")
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("the internal handshake deadline took %s, want about 300ms", d)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		cancel()
+	}()
+	start = time.Now()
+	if _, err := dialSSH(ctx, target); err == nil {
+		t.Fatal("the cancelled handshake succeeded")
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("cancelling the handshake took %s, want about 150ms", d)
+	}
+}

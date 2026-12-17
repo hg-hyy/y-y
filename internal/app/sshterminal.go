@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	s "github.com/egoist/mygo/style"
@@ -14,6 +15,11 @@ import (
 
 	"yy/internal/tools"
 )
+
+// sshConnectTimeout bounds connecting and opening the remote shell, so a host
+// that accepts the connection and then stops answering does not leave the
+// panel stuck on "Connecting…".
+const sshConnectTimeout = 30 * time.Second
 
 // sshDialog asks for the host (and an optional identity file) of an SSH
 // terminal.
@@ -47,7 +53,9 @@ func (a *app) connectSSH() {
 	a.sshOpen.Set(false)
 	a.termNote.Set(tr("Connecting to ", "正在连接 ") + host + "…")
 	go func() {
-		conn, err := tools.OpenSSHTerminal(context.Background(), host, identity, 100, 30)
+		ctx, cancel := context.WithTimeout(context.Background(), sshConnectTimeout)
+		defer cancel()
+		conn, err := tools.OpenSSHTerminal(ctx, host, identity, 100, 30)
 		if err != nil {
 			msg := err.Error()
 			a.post(func() {

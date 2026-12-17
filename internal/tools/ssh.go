@@ -119,6 +119,13 @@ func sshAddr(target sshTarget) string {
 // returned client when they are done. The error messages are the ones the
 // ssh tool has always shown.
 func dialSSH(ctx context.Context, target sshTarget) (*ssh.Client, error) {
+	return dialSSHTimeout(ctx, target, sshDialTimeout)
+}
+
+// dialSSHTimeout is dialSSH with an explicit handshake bound. The bound is
+// applied even when ctx has no deadline, so a server that accepts the TCP
+// connection and never finishes the handshake cannot hang the caller.
+func dialSSHTimeout(ctx context.Context, target sshTarget, timeout time.Duration) (*ssh.Client, error) {
 	auths, closeAuth, err := sshAuth(target.identity)
 	if err != nil {
 		return nil, err
@@ -129,7 +136,7 @@ func dialSSH(ctx context.Context, target sshTarget) (*ssh.Client, error) {
 		return nil, err
 	}
 	addr := sshAddr(target)
-	dialer := net.Dialer{Timeout: sshDialTimeout}
+	dialer := net.Dialer{Timeout: timeout}
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach %s: %v", addr, err)
@@ -138,14 +145,16 @@ func dialSSH(ctx context.Context, target sshTarget) (*ssh.Client, error) {
 		User:            target.user,
 		Auth:            auths,
 		HostKeyCallback: hostKey,
-		Timeout:         sshDialTimeout,
+		Timeout:         timeout,
 	}
-	// Let ctx's deadline and cancellation interrupt the handshake too, not
-	// just the TCP dial; the deadline is cleared once the handshake is done
-	// so a caller's context does not cut off an established connection.
-	if dl, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(dl)
+	// Bound the handshake: the earlier of ctx's deadline and the internal
+	// one. The deadline is cleared once the handshake is done so a caller's
+	// context does not cut off an established connection.
+	deadline := time.Now().Add(timeout)
+	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
+		deadline = dl
 	}
+	_ = conn.SetDeadline(deadline)
 	stop := make(chan struct{})
 	go func() {
 		select {
@@ -216,14 +225,22 @@ func resolveSSH(input string, port int, identity string) (sshTarget, error) {
 			t.port = c.port
 		}
 		if c.identity != "" {
-			t.identity = expandHome(c.identity)
+			id, err := sshIdentityPath(expandHome(c.identity))
+			if err != nil {
+				return sshTarget{}, err
+			}
+			t.identity = id
 		}
 	}
 	if port > 0 {
 		t.port = port
 	}
 	if strings.TrimSpace(identity) != "" {
-		t.identity = expandHome(strings.TrimSpace(identity))
+		id, err := sshIdentityPath(strings.TrimSpace(identity))
+		if err != nil {
+			return sshTarget{}, err
+		}
+		t.identity = id
 	}
 	if t.user == "" {
 		t.user = currentUsername()
@@ -267,119 +284,6 @@ func currentUsername() string {
 	return ""
 }
 
-// sshConfigEntry is what ~/.ssh/config says about one host.
-type sshConfigEntry struct {
-	hostName string
-	user     string
-	port     int
-	identity string
-}
-
-// sshConfigLookup reads ~/.ssh/config and returns the options set for host:
-// a Host block matches by alias, hostname or glob pattern (with ! negation),
-// global options before the first Host apply to every host, and the first
-// value found for an option wins, as in OpenSSH.
-func sshConfigLookup(host string) sshConfigEntry {
-	home, err := os.UserHomeDir()
-	if err != nil || host == "" {
-		return sshConfigEntry{}
-	}
-	data, err := os.ReadFile(filepath.Join(home, ".ssh", "config"))
-	if err != nil {
-		return sshConfigEntry{}
-	}
-	var out sshConfigEntry
-	active := true
-	for _, raw := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, value := splitSSHConfigLine(line)
-		if key == "" {
-			continue
-		}
-		switch strings.ToLower(key) {
-		case "host":
-			active = sshHostMatches(value, host)
-			continue
-		case "match":
-			// Match blocks use criteria this resolver does not evaluate.
-			active = false
-			continue
-		}
-		if !active {
-			continue
-		}
-		switch strings.ToLower(key) {
-		case "hostname":
-			if out.hostName == "" {
-				out.hostName = sshFirstField(value)
-			}
-		case "user":
-			if out.user == "" {
-				out.user = sshFirstField(value)
-			}
-		case "port":
-			if out.port == 0 {
-				if n, err := strconv.Atoi(sshFirstField(value)); err == nil && n > 0 {
-					out.port = n
-				}
-			}
-		case "identityfile":
-			if out.identity == "" {
-				out.identity = value
-			}
-		}
-	}
-	return out
-}
-
-// splitSSHConfigLine splits "Key Value" or "Key=Value" and strips quotes.
-func splitSSHConfigLine(line string) (string, string) {
-	i := strings.IndexAny(line, " \t=")
-	if i < 0 {
-		return line, ""
-	}
-	key := strings.TrimSpace(line[:i])
-	value := strings.TrimSpace(strings.TrimLeft(line[i:], "= \t"))
-	if len(value) >= 2 {
-		if (value[0] == '"' && value[len(value)-1] == '"') || (value[0] == '\'' && value[len(value)-1] == '\'') {
-			value = value[1 : len(value)-1]
-		}
-	}
-	return key, value
-}
-
-func sshFirstField(s string) string {
-	if f := strings.Fields(s); len(f) > 0 {
-		return f[0]
-	}
-	return ""
-}
-
-// sshHostMatches reports whether any Host pattern matches host, honoring !
-// negations.
-func sshHostMatches(patterns, host string) bool {
-	host = strings.ToLower(host)
-	matched := false
-	for _, p := range strings.Fields(patterns) {
-		neg := strings.HasPrefix(p, "!")
-		p = strings.TrimPrefix(p, "!")
-		ok, err := filepath.Match(strings.ToLower(p), host)
-		if err != nil {
-			continue
-		}
-		if ok {
-			if neg {
-				return false
-			}
-			matched = true
-		}
-	}
-	return matched
-}
-
 // expandHome turns ~ and ~/x into the user's home folder.
 func expandHome(p string) string {
 	if p != "~" && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, `~\`) {
@@ -393,6 +297,33 @@ func expandHome(p string) string {
 		return home
 	}
 	return filepath.Join(home, p[2:])
+}
+
+// sshIdentityPath resolves identity and requires the private key to live
+// inside ~/.ssh, so an identity_file argument cannot point at another
+// secret on disk. Links are resolved before the check.
+func sshIdentityPath(identity string) (string, error) {
+	p := expandHome(strings.TrimSpace(identity))
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("cannot find the home folder: %v", err)
+	}
+	dir := filepath.Join(home, ".ssh")
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	}
+	rel, err := filepath.Rel(dir, abs)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("identity_file must be a private key inside ~/.ssh: %q is outside", identity)
+	}
+	return abs, nil
 }
 
 // sshAuth collects the ways this call can authenticate: an agent through
