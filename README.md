@@ -434,9 +434,16 @@ build.cmd
 
 ```bash
 go test ./...            # 全量：内部包 + internal/app 端到端（假 SSE 服务，不调真实模型）
+go test ./internal/archtest   # 架构门禁：生产文件 ≤500 行（超限仅允许 allowlist 只减不增）、包行数预算、依赖方向
 go vet ./...
 YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app   # 重新生成 screenshots/yy-*.png
 ```
+
+- 架构门禁（`internal/archtest`，随 `go test ./...` 自动运行）：生产 `.go` 文件超过 500 行必须登记在
+  `internal/archtest/testdata/allowlist.txt`（记录当前行数上限，只减不增；新文件 >500 行直接失败，文件降到 ≤500 行后须删掉登记项）；
+  各包生产/测试行数上限在 `internal/archtest/testdata/budget.txt`（只减不增，上调需在同一次改动里说明）；
+  依赖方向用 `go list -json ./...` 断言：`policy`/`sandbox` 不导入 `app` 与 mygo 包，`yyhome` 仅标准库、`applog` 仅标准库加 `yyhome`，
+  生产代码不导入 `archtest`，其他 `internal/*` 不导入 `app`，`tools` 不导入 `app`。新增包或有意上调预算时同步改 `budget.txt`。
 
 - 竞态检测：`CGO_ENABLED=1 CC=clang go test -race ./internal/...`（需要 cgo 的 C 编译器；本机用
   `scoop install llvm` 装的 clang，路径 `%USERPROFILE%\scoop\apps\llvm\current\bin`）。关键包
@@ -501,7 +508,7 @@ yy/
     *_test.go     单元测试与 phase3–7 端到端流程测试（假 SSE + ui.Tester）
   internal/       approval / compact / hooks / mcp / models / policy / prompt / sandbox /
                   session / skills（含 yy skill 安装器）/ snapshot（每轮目录快照）/ tools / transcript /
-                  applog / yyhome
+                  applog / yyhome / archtest（架构门禁，测试专用）
   docs/           port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接与剩余工作）、roadmap.md（后续开发路线）、release.md（发布与自动更新）
   .ai-memory/     工作记忆：project_memory.md（项目记忆）、handoff.md（交接检查点）
   screenshots/    深色、浅色、进行中的界面图（`yy-dark-context.png` 是上下文看板）

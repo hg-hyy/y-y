@@ -27,3 +27,8 @@ First release with signed updates.
   `always` keep their mode; `unsafe` or unknown values fall back to `network`.
 - Signed in-place updates from GitHub Releases, with rollback of an update
   that fails to start.
+- Architecture guardrails (`internal/archtest`, run by `go test ./...`):
+  production Go files are capped at 500 lines with a shrink-only allowlist,
+  package line budgets can only go down, and dependency direction is enforced
+  via `go list -json` (pure `policy`/`sandbox` kernels, stdlib-only `yyhome`,
+  no imports of `internal/app` from other internal packages).

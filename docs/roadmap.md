@@ -308,7 +308,7 @@
 
 原则：每阶段独立提交、独立测试、可回滚；不把未测完的改动与文档混在一个提交里；每阶段结束时 `gofmt -l`、`go vet ./...`、`go test ./... -count=1` 与相关 `-race` 全绿。
 
-**当前状态（2026-12-17）**：W1 已完成（内核 `f13d034`、app 接线 `5319a8d`、文档同步见后续提交；工具 19 个 / schema 预算 7717）；W2、W3 待开始；W4 待人工/外部；W5 默认不做。
+**当前状态（2026-12-17）**：W1 已完成（内核 `f13d034`、app 接线 `5319a8d`、文档同步 `7b1d858`；工具 19 个 / schema 预算 7717）；W2 已完成（`internal/archtest` Phase 0）；W3 待开始；W4 待人工/外部；W5 默认不做。
 
 ### 7.2 W1 · SFTP 文件工具（P2-8 剩余）—— ✅ 已完成（2026-12-17）
 
@@ -362,6 +362,8 @@
 - **包预算**：`internal/app` 与 15 个内部包的生产/测试行数上限写入基线（只减不增；上调需在同 PR 更新并说明）。
 - **依赖方向**：`internal/policy`、`internal/sandbox` 不得导入 `internal/app`（及 `github.com/egoist/mygo` UI 包）；`internal/applog`、`internal/yyhome` 保持叶子（仅标准库）；生产代码不得导入 `internal/archtest`；`internal/app` 不被其他 `internal/*` 导入；`internal/tools` 不导入 `internal/app`。实现用 `go list -json ./...` 解析（不新增依赖、不引 `go/packages`）。
 - **接线**：现有 `go test ./...` 自动运行；README「测试」节与 `docs/handover.md` §5 代码地图补一行；`CHANGELOG.md` 记录。禁止顺手改名/拆包。
+
+**完成记录（2026-12-17）**：新增 `internal/archtest/`（`doc.go` + `archtest_test.go` + `testdata/allowlist.txt`、`testdata/budget.txt`）。按实测基线，allowlist 为 12 个文件（`view.go` 1252、`agent.go` 1221、`store.go` 908、`settings.go` 845、`sidebar.go` 737、`chat.go` 680、`policy.go` 676、`approval.go` 634、`browsertools.go` 561、`sessions.go` 532、`commands.go` 526、`config.go` 506）；包预算覆盖 `cmd/yy` 与 17 个 `internal/*` 包；`applog` 实际依赖 `yyhome`，故规则为 `applog` 仅标准库 + `yyhome`（`yyhome` 仅标准库），未改代码。三个测试 `TestProductionFileSize`/`TestPackageLineBudget`/`TestDependencyDirection` 随 `go test ./...` 运行，探针验证 503 行新文件会被拦截。
 
 ### 7.4 W3 · `ui/golden` 视觉基线（P3-17 剩余）
 

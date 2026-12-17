@@ -1,0 +1,16 @@
+# Production Go files above 500 lines.
+# Format: <path relative to repo root> <current line count>
+# The recorded count is the ceiling: files may only shrink.
+# When a file drops to 500 lines or fewer, delete its line from this file.
+internal/app/agent.go 1221
+internal/app/browsertools.go 561
+internal/app/chat.go 680
+internal/app/commands.go 526
+internal/app/config.go 506
+internal/app/sessions.go 532
+internal/app/settings.go 845
+internal/app/sidebar.go 737
+internal/app/view.go 1252
+internal/approval/approval.go 634
+internal/policy/policy.go 676
+internal/transcript/store.go 908

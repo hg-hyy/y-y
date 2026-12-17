@@ -1,6 +1,6 @@
 # yy 交接文档
 
-> 更新：2026-12-17（新增 §9 剩余工作计划与 SFTP 选型；W1 `ssh_file` 已完成）· 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d` 与文档同步提交）
+> 更新：2026-12-17（新增 §9 剩余工作计划与 SFTP 选型；W1 `ssh_file` 与 W2 `internal/archtest` 已完成）· 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`）；W2 架构门禁已完成（`internal/archtest`）
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`roadmap.md`](roadmap.md)（后续开发路线图，含 mygo 调研报告交叉验证）、[`release.md`](release.md)（发布与自动更新）、[`../README.md`](../README.md)（使用与构建）
 > 工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)
 
@@ -160,6 +160,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 | Headless / CLI | `internal/app/headless.go`、`headless_windows.go`、`headless_other.go` |
 | 构建/发布/更新 | `mygo.json`、`CHANGELOG.md`、`build.cmd`、`release.cmd`（`go tool mygo build`）、`internal/app/update.go`（`mygo.Updater` 检查/安装/回滚提示）、`.github/workflows/{ci,release,framework-check}.yml`、`docs/release.md`、`cmd/yy/app.ico`、`cmd/yy/rsrc_windows_amd64.syso` |
 | 测试 | `internal/app/phase3_flow_test.go` … `phase8_test.go`、`approval_flow_test.go`、`tools_flow_test.go` 等；内部包各自 `*_test.go` |
+| 架构门禁 | `internal/archtest/`（`doc.go` + `archtest_test.go`）：生产文件 ≤500 行、超限仅允许 `testdata/allowlist.txt` 登记且只减不增、包生产/测试行数预算 `testdata/budget.txt`、依赖方向（`go list -json ./...`；`policy`/`sandbox` 不导入 `app`/mygo、`yyhome` 仅标准库、`applog` 仅标准库+`yyhome`、生产不导入 `archtest`、其他 `internal/*` 与 `tools` 不导入 `app`） |
 
 ## 6. 关键行为约定（改动时勿破坏）
 
@@ -240,7 +241,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 | 阶段 | 内容 | 依赖 | 状态 |
 |---|---|---|---|
 | W1 | 单工具 `ssh_file`（`read`/`write`/`list`）+ `dialSSH` 抽取 + 审批归类 `externalTool`/不可记住 + 测试与文档（工具 18→19，schema 预算重新锁定 7717） | 无 | 已完成（2026-12-17；`f13d034`、`5319a8d`、文档同步提交） |
-| W2 | `internal/archtest` Phase 0：文件 ≤500/硬 700 带 allowlist、包预算、依赖方向，接入现有 `go test ./...`；不拆包 | 无（可与 W1 并行） | 待开始 |
+| W2 | `internal/archtest` Phase 0：文件 ≤500/硬 700 带 allowlist、包预算、依赖方向，接入现有 `go test ./...`；不拆包 | 无（可与 W1 并行） | 已完成（2026-12-17；`internal/archtest` + `testdata/allowlist.txt`、`budget.txt`，独立提交） |
 | W3 | `ui/golden` 4 张基线（聊天主界面/设置页 × 亮/暗），`YY_GOLDEN=1` 门控 + 可选 CI job | W1 后可做 | 待开始 |
 | W4 | 真机 GUI 六场景 + `ssh_file` 第 7 场景；`v0.1.0` 标签验证 `release.yml`，`v0.1.1` 验证自更新/回滚 | W1 完成 | 待人工/外部 |
 | W5 | 观察后置：只读子 Agent、`mcpskills` 来源、`internal/app` 拆包 Phase 1–3、`port-design` 口径声明 | 触发条件见 roadmap §7.6 | 默认不做 |

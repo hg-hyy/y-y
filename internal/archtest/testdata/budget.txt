@@ -1,0 +1,22 @@
+# Package line budgets (production .go lines, _test.go lines).
+# Format: <package directory relative to repo root> <prod lines> <test lines>
+# Budgets only go down. Raising one requires a note in the same change.
+cmd/yy 12 0
+internal/app 14488 13020
+internal/applog 105 95
+internal/approval 729 1053
+internal/archtest 4 356
+internal/audit 242 109
+internal/compact 174 160
+internal/hooks 227 152
+internal/mcp 1398 902
+internal/models 184 157
+internal/policy 791 472
+internal/prompt 296 350
+internal/sandbox 175 184
+internal/session 774 556
+internal/skills 701 488
+internal/snapshot 486 232
+internal/tools 2539 1864
+internal/transcript 908 875
+internal/yyhome 140 117
