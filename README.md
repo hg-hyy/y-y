@@ -59,7 +59,7 @@
   SKILL.md 或 MCP 配置粘贴进输入框让 agent 安装，弹窗确认后再写入。
 - **审批与红线**：四种模式 `auto` / `network`（默认）/ `always` / `unsafe`；默认 `network` 下工作区内的写文件与普通命令自动放行，
   联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、带网络模式的 `bash`）与外部工具先询问；`auto` 更少打扰，`always` 每次询问。
-  审批弹窗显示工具、参数摘要、当前模式，可勾选「本会话记住此工具」（仅固定工具可记住；`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file` 等动态执行/远端工具每次都询问，弹窗不显示记住复选框）；红线表 91 条在所有模式下硬拒，工具不会执行；另有 `CONFIG_TAMPER` 规则拒绝 shell 命令改写 `~/.yy` 下的 `config.json`、`hooks.json`、`approvals.json`、`auth.json`。
+  审批弹窗显示工具、参数摘要、当前模式，可勾选「本会话记住此工具」（仅固定工具可记住；`mcp__*`、`run_skill_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file` 等动态执行/远端工具每次都询问，弹窗不显示记住复选框）；红线表 91 条在所有模式下硬拒，工具不会执行；另有 `CONFIG_TAMPER` 规则拒绝 shell 命令改写 `~/.yy` 下的 `config.json`、`hooks.json`、`approvals.json`、`auth.json`（含先 `cd ~/.yy` 再写文件名、`WriteAllText`、`curl -o`/`wget -O`/`-OutFile`、`mklink`/`ln -s` 指向 `~/.yy`、`yy mcp add/remove` 与 `yy skill add/remove` 等写法）；`SECRET_EXFIL` 把 `~/.yy` 下的 `auth.json`、`config.json`、`hooks.json`、`approvals.json` 与 `~/.ssh` 私钥、`.aws/credentials`、`.env` 一样视为秘密源，命令同时访问网络即硬拒（本地读取不触发）。文件工具在所有沙箱模式下都不能写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径。
 - **unsafe 模式**：会话级开关（不落盘），只挂 4 个基础工具，不弹审批、关闭文件沙箱、提示词缩成 4 行；
   窗口标题与界面显示 `UNSAFE` 标记；红线仍然硬拒。
 - **信任目录**：首次在项目文件夹发消息时询问是否信任；未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`。
@@ -292,7 +292,7 @@ dist/
   `{"my-model": {"input": 0.5, "cached": 0.1, "output": 1.5, "context_window": 128000}}`（美元/百万 token）。
 - 用户级 `AGENTS.md`、`skills/`、`commands/` 都放在 `%USERPROFILE%\.yy\` 下；项目级只读项目自己的 `AGENTS.md`（仅信任目录）。项目里没有 `AGENTS.md` 时可用 `/init` 从用户级拷贝一份。
 - 内置提示词在 `internal/prompt/yy.md`，构建时嵌入二进制；改它需要重新构建，运行时自定义请用用户级 `AGENTS.md`。
-- 仓库内的文件不能新增 MCP server、不能改 hooks 或审批/沙箱设置；生命周期 hooks 现在存在独立的 `hooks.json`（`{"on_session_start":"", "pre_bash":"", "post_bash":"", "post_turn":""}`，0600），旧 `config.json` 里的 `hooks` 首次读取时自动迁移过去；shell 命令改写这些文件会被 `CONFIG_TAMPER` 红线拒绝。
+- 仓库内的文件不能新增 MCP server、不能改 hooks 或审批/沙箱设置；生命周期 hooks 存在独立的 `hooks.json`（`{"on_session_start":"", "pre_bash":"", "post_bash":"", "post_turn":""}`，0600），旧 `config.json` 里的 `hooks` 首次读取时自动迁移过去；shell 命令改写这些文件会被 `CONFIG_TAMPER` 红线拒绝，文件工具（所有模式）也写不了 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 外的路径（解析链接后判定）。每次 hook 运行都会写审计（事件名、结果、命令 sha256 前 16 位，不记命令全文），可在设置面板「安全」页查看或导出。
 - shell 命令输出超过 `tool_output_max_chars` 时，模型只看到中间被截断的视图，完整输出写到会话目录的 `sessions/<id>/outputs/`（>4 MB 时只保留头尾各 2 MB 并在文件中标注）；工具结果附带文件路径。`/undo` 的快照按尝试保存（失败回合重试不覆盖上一份），`/plan [on|off]` 开启只读规划模式（只挂 read_file / calculate / rg / 联网读取 / now / ask_user，关闭后恢复），`/worktree [分支名|off]` 为当前聊天创建独立 git worktree 与分支（删除聊天时一起清理，非 git 项目会提示并保持原样）。
 - `yy mcp serve [--workspace <dir>]` 反向把 yy 的工作区工具（`yy_read_file` / `yy_write_file` / `yy_edit_file` / `yy_search` / `yy_bash` / `yy_now`）与会话读取（`yy_list_sessions` / `yy_read_session`）以 MCP stdio 服务提供给其他 MCP 客户端；文件仍在工作区沙箱内，`yy_bash` 仍拒绝红线命令。
 - 数据目录统一在 `%USERPROFILE%\.yy\` 下：`sessions/`（transcript、meta、journal）、`file-history/`（文件改动留底）、
@@ -536,7 +536,7 @@ yy/
 
 ## 已知边界
 
-- **shell 无沙箱**：`bash` 以当前用户权限运行，文件沙箱只管文件工具；审批与红线是防误操作，不是隔离边界。
+- **shell 无沙箱**：`bash` 以当前用户权限运行，文件沙箱只管文件工具；审批与红线是防误操作，不是隔离边界。文件工具在所有模式下都拒绝写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径，`bash` 不在其内，靠 `CONFIG_TAMPER` 红线与 `SECRET_EXFIL` 拦常见写法（不防刻意绕过的脚本）。
 - **明文数据**：API key 在 `auth.json`（0600），transcript、目录快照、导出与留底均为明文；详见 `docs/security.md`。
 - 只接了 OpenAI 兼容的 Chat Completions；Azure/Foundry、Anthropic 需要另接 provider。
 - `/undo` 的目录快照只覆盖会话工作区（项目目录或无项目聊天的默认工作区），忽略 `.git`、`.yy`、`node_modules` 等目录；

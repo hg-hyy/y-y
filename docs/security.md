@@ -160,7 +160,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | `skill_install` / `mcp_add` | 进程内把粘贴的 SKILL.md 写入 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`，或把 MCP server 写入 `config.json` 的 `mcp_servers` | 写的是 yy 配置目录（不在文件沙箱内）；按外部工具审批：`auto`/`network`/`always` 下询问，`unsafe` 放行；`mcp_add` 的 stdio 命令先过红线；安装的 skill/MCP 在后续会话生效，MCP 的 stdio server 之后以当前用户权限运行 |
 | Hooks | 用户 `hooks.json` 里的 shell 命令，在本机执行 | 只来自用户 `hooks.json`；`pre_bash` 失败会拒绝命令，其它 hook 失败只忽略；文件工具（所有模式）与 shell 命令都不能写 hooks.json/配置（沙箱 + `CONFIG_TAMPER` 红线）；每次运行写审计（事件、结果、命令哈希，不记命令全文） |
 | 右侧面板浏览器 | 系统 WebView2 | 显示网页；网页内容同样可能含提示词注入；用户手动输入地址不经过模型，浏览器工具由模型调用并经审批 |
-| 右侧面板终端 | 本机 shell（Windows 为 ConPTY），当前用户权限，工作目录为当前会话文件夹或默认工作区 | 用户手动操作，不是模型工具；不经审批、不在文件沙箱/红线内；关闭标签、切换或删除聊天、退出时结束 shell |
+| 右侧面板终端 | 本机 shell（Windows 为 ConPTY）或 SSH 终端标签（PTY + 缩放），当前用户权限，本机终端工作目录为当前会话文件夹或默认工作区 | 用户手动操作，不是模型工具；不经审批、不在文件沙箱/红线内；关闭标签、切换或删除聊天、退出时结束 shell |
 
 MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**，它们拥有和当前用户相同的权限；
 只添加你信任的来源。`skill_install` / `mcp_add` 让模型可以安装你粘贴的内容，批准前请看清弹窗里的技能名与 server 命令/地址：
@@ -181,8 +181,10 @@ MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**�
   切换或删除聊天、窗口真正关闭或退出 yy 时，会结束该会话打开的 shell；关闭标签同样结束对应 shell
   （插件先请求退出，超时后强杀），避免残留进程。
 - 切到其他标签或收起右侧面板只是不再显示，shell 仍在后台运行。
-- 终端目前只运行本机 shell；要连远端需自行在终端里执行系统 `ssh`（yy 尚未内置 SSH 终端标签）。
-  这与 Agent 的 `ssh` 工具是两回事：`ssh` 工具由模型调用、经审批、每次执行一条远端命令后断开，
+- 终端可以只连本机 shell，也可以在终端面板点地球按钮打开 **SSH 终端标签**（填 host 与可选私钥文件，
+  走 `tools.OpenSSHTerminal`：交互式 PTY、支持窗口缩放、用密钥或 ssh-agent 认证、主机密钥按 `known_hosts` 校验）。
+  SSH 终端和本机终端一样由你手动操作、不经审批；它连的是另一台机器，远端上的权限与文件不受本机沙箱保护。
+  这与 Agent 的 `ssh` / `ssh_file` 工具是两回事：那两个工具由模型调用、经审批，`ssh` 每次执行一条远端命令后断开，
   不会打开交互式终端，也不支持 TTY 程序或密码输入。
 
 **终端库 `ghostty-vt.dll`（libghostty-vt）**：
@@ -202,9 +204,11 @@ MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**�
 安全相关行为由测试锁定：
 
 ```bash
-go test ./internal/policy        # 红线表 91 条，全部有 code/reason/alternative；配置写入保护 CONFIG_TAMPER；浏览器与 ssh_file 算联网工具
+go test ./internal/policy        # 红线表 91 条，全部有 code/reason/alternative；配置写入保护 CONFIG_TAMPER（含 ~/.yy 文件层/别名/下载写入/yy CLI 写入）；SECRET_EXFIL 含 auth.json/config.json/hooks.json/approvals.json 与本地读取放行；浏览器与 ssh_file 算联网工具
 go test ./internal/approval      # 四模式矩阵、拒绝理由、红线在四模式全部拒绝且工具零执行、审批桥、浏览器/安装/ssh_file 审批矩阵、动态工具不可记住
-go test ./internal/sandbox       # 路径穿越/越界/模式解析；symlink/junction 越界拒绝
+go test ./internal/sandbox       # 路径穿越/越界/模式解析；symlink/junction 越界拒绝；所有模式拒绝写 ~/.yy 下除 workspace/worktrees 外的路径（含经链接别名）
+go test ./internal/hooks         # hooks.json 读取与迁移、事件命令执行、OnRun 回调（每次运行上报审计，缺失 hook 不回调）
+go test ./internal/audit         # 审计哈希链、Verify/Recent/Export
 go test ./internal/prompt        # 提示词预算、unsafe 四行 ≤78 列、信任边界、浏览器工具名随 tools.web 开关
 go test ./internal/tools         # SSH 客户端：远端命令/退出码/stderr、~/.ssh/config 别名、known_hosts 校验、超时；ssh_file SFTP 读写列目录、截断/上限/超时/拒绝未知主机；RunCommand 超时与输出上限
 go test ./internal/snapshot      # 每轮目录快照：/undo 还原 shell 改动、失败尝试另存不覆盖、逐轮回退、超限拒绝、只留最近 20 轮

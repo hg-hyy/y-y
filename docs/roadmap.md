@@ -386,3 +386,13 @@
 | `mcpskills` 可选来源（P3-16） | 出现真实 MCP skill server 需求 | opt-in `skills.mcp_source=false`：用 `CommandTransport` 复用 `config.mcp_servers`，失败只跳过该来源；测试锁定「默认关且不影响现有 skills 加载」 |
 | 拆包 `internal/app` Phase 1–3（P3-12） | W2 + W3 落地且出现实际维护痛点 | 每阶段独立提交、逐包验收，先 allowlist 再改依赖 |
 | `port-design.md` 旧数字（P1-13 剩余） | 顺手时 | 只加顶部口径声明（当前口径以 roadmap §0.3/§7 与测试为准，正文为阶段记录）；只改仍以现在时误导操作的条目，不重写历史数字 |
+
+## 8. 2026-12-17 审计报告交叉验证与修复批次（`docs/yy-审计报告.md`）
+
+- **交叉验证**：报告基于快照 `5319a8d`（W1 完成、W2/W3 之前）。逐条对照源码复核后，报告 §7 的修复清单与当前代码一致；其中三条 P0 与 N6 优先落地（独立提交、各自测试与 `archtest` 预算同次说明）：
+  - **N1（`045dc55`）**：元数据路径白名单（worktree/snapshot/file-history）。
+  - **N2（`8633d74`）**：文件层禁止写 `~/.yy` 敏感路径（`sandbox.CheckWrite` 全模式，解析 symlink/junction，放行 `workspace`/`worktrees`）；`CONFIG_TAMPER` 加固（`internal/policy/configwrite.go`：`cd ~/.yy` 后只写文件名、`WriteAllText` 等 .NET 写入、`curl -o`/`wget -O`/`-OutFile`、`mklink`/`ln -s`、`yy mcp add/remove`、`yy skill add/install/remove`）；hook 运行审计（`hooks.Runner.OnRun` → `internal/app/hookaudit.go`，记事件、结果、命令 sha256 前 16 位）。
+  - **N3（`f166b04`）**：`SECRET_EXFIL` 纳入 `~/.yy` 下 `auth.json`/`config.json`/`hooks.json`/`approvals.json` 作为秘密源（下载写入归 `CONFIG_TAMPER`；本地读取放行）。
+  - **N6（`e9e02f7`）**：删除运行中会话取消运行、结束时延迟删除（`deleted`/`finishDeleted`/`leaveDeletedChat`/`endTurnOf`），`running` 单点递减；`TestBackgroundTurnStopsTicker` 改闸门式假模型；新增 `deleterunning_test.go`。
+- **测试稳定化与文档**：`docs/security.md` 修正过时的“未内置 SSH 终端标签”说明并更新 §7 测试清单；README/CHANGELOG/handover §10/记忆同步。
+- **明确留待后续批次**：`hooks.json`/`config.json` HMAC 与设置页命令哈希确认、`auth.json` DPAPI 加密、报告 §7 P1 #4（审计 HMAC/锚点/锁/`Verify` 接线）、#5（`yy mcp serve` 安全）、#7（会话锁迁移）与 P2 #9–#13。

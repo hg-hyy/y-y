@@ -1,6 +1,6 @@
 # 交接检查点（L3 handoff）
 
-> 更新：2026-12-17 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`；工具 19 个 / schema 预算 7717）；W2 `internal/archtest` 架构门禁已完成；W3 `ui/golden` 视觉基线已完成（`7f9e9ad`） · `go build/vet/test ./...` 全绿
+> 更新：2026-12-17 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`；工具 19 个 / schema 预算 7717）；W2 `internal/archtest` 架构门禁已完成；W3 `ui/golden` 视觉基线已完成（`7f9e9ad`）；审计报告批次 N1 `045dc55`、N2 `8633d74`、N3 `f166b04`、N6 `e9e02f7` 已完成 · `go build/vet/test ./...` 全绿
 > 完整交接文档：`docs/handover.md`；项目记忆：`.ai-memory/project_memory.md`
 
 ## 当前阶段
@@ -42,6 +42,18 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 ```
 
 然后读 `docs/port-design.md`（Phase 8 状态段）、`docs/security.md`、`docs/handover.md` §3、`docs/roadmap.md`。
+
+## 2026-12-17 审计报告交叉验证与修复批次（N1/N2/N3/N6）
+
+- 通读 `docs/yy-审计报告.md`（基于快照 `5319a8d`，本地未跟踪文件）并逐条对照源码复核，报告 §7 修复清单成立；先落地三条 P0 与建议一并处理的 N6：
+  - **N1 `045dc55`**：元数据路径白名单（worktree/snapshot/file-history），路径先过白名单再落盘，拒绝 `..`/绝对路径/别名逃逸。
+  - **N2 `8633d74`**：`sandbox.CheckWrite` 全模式拒绝写 `~/.yy` 下除 `workspace`/`worktrees` 外的路径（`yyOwnedWrite` 同时看 `path` 与 `resolveReal(path)`，返回 `*sandbox.Protected`）；`CONFIG_TAMPER` 拆到 `internal/policy/configwrite.go` 并加固（`cd ~/.yy` 后只写文件名、`Set-ItemProperty`/`WriteAllText`/`WriteAllBytes`/`WriteAllLines`/`AppendAllText`、`curl -o`/`wget -O`/`Invoke-WebRequest -OutFile`/`-InFile`、`mklink`/`ln -s`/`New-Item -ItemType junction|symboliclink`、`yy mcp add/remove`、`yy skill(s) add/install/remove`）；`hooks.Runner.OnRun` 回调 + `internal/app/hookaudit.go` 每次 hook 运行写审计（`audit.TypeHook`，事件、结果、`command sha256:<16hex> exit:N`，不记命令全文）；`policy.go` 维持 676 行。
+  - **N3 `f166b04`**：`SECRET_EXFIL` 条件加 `yySecretReference(text)`（`ProtectedConfigTarget` 或 `yyFolderReference && ProtectedConfigName`，`yyDownloadMarker` 命中时返回 false 归 `CONFIG_TAMPER`），reason 更新；本地读取 `~/.yy/auth.json` 等仍放行。
+  - **N6 `e9e02f7`**：删除运行中会话先 `c.deleted=true` + `c.cancel()`，当前会话经 `leaveDeletedChat` 切走，`done()` 里 `endTurnOf` 单点 `running--`/清 `busy`/`cancel`、`finishDeleted` 延迟移除（`.trash/<sid>/transcript.json`）；`beginSend`/`resend` 同步 `a.cur.cancel`；`TestBackgroundTurnStopsTicker` 改闸门式假模型（`modelTurn.gate`），新增 `deleterunning_test.go`。
+- 测试与预算：`internal/sandbox` 新增 `TestCheckWriteRefusesYYDataInEveryMode`/`TestCheckWriteRefusesLinkToYYData`；`internal/policy` 扩展 writes/reads/exfil 用例；`internal/hooks` 新增 `TestOnRunSeesEveryHookRun`；`internal/app/hookaudit_test.go` 与 `deleterunning_test.go` 新建；`archtest/testdata/budget.txt` 每次同次上调并注释（终值 `internal/app 14656/13497`、`internal/hooks 242/174`、`internal/policy 854/517`、`internal/sandbox 243/282`）。
+- 文档：`docs/security.md`（修正过时的“yy 尚未内置 SSH 终端标签”为已内置 SSH 终端标签 `internal/app/sshterminal.go`，更新 §1/§2/§5/§6/§7）、`README.md`、`CHANGELOG.md`、`docs/handover.md` §10、`docs/roadmap.md` §8、记忆同步。
+- 验收：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./... -count=1` 18 包全绿（`internal/app` 162.8s）；`-race`（`CGO_ENABLED=1 CC=clang`）`sandbox`/`policy`/`hooks`/`snapshot`/`tools`/`app` 全过（`internal/app` 161.5s，仅 `_errno` LNK4217 无害警告）。
+- 未在本批落地（后续批次）：`hooks.json`/`config.json` HMAC 与设置页命令哈希确认、`auth.json` DPAPI 加密、报告 §7 P1 #4（审计 HMAC/锚点/锁/`Verify` 接线）、#5（`yy mcp serve` 安全）、#7（会话锁迁移）、P2 #9–#13。
 - 2026-12-17 剩余工作计划：SFTP 选定 `github.com/pkg/sftp` ≥ v1.13.13（新增仅 `kr/fs`，复用 tools/ssh.go SSH 助手；v2 alpha 不用）；W1 `ssh_file`（read/write/list，8000 字符 / 1 MiB / 200 条 / 60s，`externalTool` 每次询问且不可记住，`/plan` 不挂，schema 18→19）/ W2 `internal/archtest` Phase 0（文件 ≤500/硬 700 allowlist、包预算、依赖方向，不拆包）/ W3 `ui/golden` 4 张基线（`YY_GOLDEN=1` 门控、可选 CI）/ W4 真机走查+发布验证（人工）/ W5 观察后置（只读子 Agent、mcpskills、拆包、port-design 口径声明）。详见 `docs/roadmap.md` §7 与 `docs/handover.md` §9；本次无代码改动（代码基线 `e8017c8`）。
 - 2026-12-17 W1 完成：`ssh_file` SFTP 单工具（`internal/tools/sshfile.go`，`github.com/pkg/sftp v1.13.13` + 间接 `kr/fs v0.1.0`；`dialSSH` 抽取复用）；`approval.externalTool` + `Rememberable=false` + 弹窗 `askRememberable` 隐藏复选框；`policy.ReachesNetwork` 计联网、红线不套用；`/plan` 不挂；schema 预算 18→19 / 7044→7717（`perTool["ssh_file"]=673`）；测试 `internal/tools/sshfile_test.go`（进程内 SSH 服务器 `subsystem sftp`、stall 超时）、`internal/approval/sshfile_test.go`、`internal/app/sftp_flow_test.go`（拒绝不建连接、允许读写列目录、`/plan`、`/doctor`）；文档 README/security/port-design/CHANGELOG/THIRD_PARTY_NOTICES/roadmap/handover/记忆同步。提交 `f13d034`、`5319a8d`、`7b1d858`。下一步：W2 `internal/archtest`，然后 W3 `ui/golden`。
 - 2026-12-17 W2 完成：新增 `internal/archtest/`（`doc.go`、`archtest_test.go`、`testdata/allowlist.txt` 12 个文件、`testdata/budget.txt` 覆盖 `cmd/yy` + 17 个 `internal/*` 包）；`TestProductionFileSize`（生产 .go >500 行须 allowlist 且只减不增、新文件 >500 失败、降到 ≤500 须删登记）、`TestPackageLineBudget`（生产/测试行数只减不增，新包须登记）、`TestDependencyDirection`（`go list -json ./...`：`policy`/`sandbox` 不导入 `app`/mygo、`yyhome` 仅标准库、`applog` 仅标准库+`yyhome`、生产不导入 `archtest`、其他 `internal/*` 与 `tools` 不导入 `app`）；不拆包、不新增依赖；README 测试节/目录结构、handover §5/§9.2、roadmap §7 与记忆同步；`go test ./internal/archtest` 通过并验证 503 行探针被拦截。下一步 W3 `ui/golden` 4 张视觉基线。

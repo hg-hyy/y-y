@@ -38,3 +38,14 @@ First release with signed updates.
   tolerance of 2/255 per channel and 5‰ of pixels. Skipped by default; run
   with `YY_GOLDEN=1`, rewrite with `MYGO_UPDATE_GOLDEN=1`; the optional CI job
   runs only on manual dispatch and uploads `*.got.png` when a frame drifts.
+- Security hardening: file tools refuse to write under `%USERPROFILE%\.yy`
+  outside `workspace`/`worktrees` in every sandbox mode (symlinks and
+  junctions resolved first); `CONFIG_TAMPER` also catches `cd ~/.yy` writes,
+  `WriteAllText`/`curl -o`/`wget -O`/`-OutFile`, links into `~/.yy` and
+  `yy mcp add/remove` / `yy skill add/remove`; `SECRET_EXFIL` treats
+  `~/.yy/{auth,config,hooks,approvals}.json` as secret sources when a command
+  also reaches the network; every hook run is written to the audit log
+  (event, outcome, first 16 hex digits of the command's SHA-256, never the
+  command text); metadata paths (worktree/snapshot/file-history) are
+  validated; deleting a running chat cancels its run, removes it once the
+  turn ends, and `running`/`ticking` are always updated.

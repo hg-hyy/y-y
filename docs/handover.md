@@ -1,6 +1,6 @@
 # yy 交接文档
 
-> 更新：2026-12-17（新增 §9 剩余工作计划与 SFTP 选型；W1 `ssh_file`、W2 `internal/archtest` 与 W3 `ui/golden` 视觉基线已完成）· 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`）；W2 架构门禁已完成（`internal/archtest`）；W3 视觉基线已完成（`7f9e9ad`）
+> 更新：2026-12-17（新增 §9 剩余工作计划与 SFTP 选型；W1 `ssh_file`、W2 `internal/archtest` 与 W3 `ui/golden` 视觉基线已完成；按 `docs/yy-审计报告.md` 交叉验证修复 N1/N2/N3/N6，见 §10）· 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`）；W2 架构门禁已完成（`internal/archtest`）；W3 视觉基线已完成（`7f9e9ad`）；审计报告批次 N1 `045dc55`、N2 `8633d74`、N3 `f166b04`、N6 `e9e02f7`
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`roadmap.md`](roadmap.md)（后续开发路线图，含 mygo 调研报告交叉验证）、[`release.md`](release.md)（发布与自动更新）、[`../README.md`](../README.md)（使用与构建）
 > 工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)
 
@@ -201,7 +201,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - 发布：`release.cmd` 走 `go tool mygo build -version <v> -o dist\mygo-build\windows-amd64`（`mygo.json` + `go.mod` 的 `tool` 指令），产物有 `yy.exe`、NSIS 安装包 `yy-setup-<v>-amd64.exe`、签名更新归档 `yy-<v>-windows-amd64.tar.gz` 与 `update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`；私钥取 `MYGO_UPDATER_PRIVATE_KEY` 或本机 `%APPDATA%\mygo\update-keys\mygo-update.key`（不入库），公钥在 `mygo.json` 的 `updates.publicKey`。`mygo build` 首次需要 `ghostty-vt.dll` 在 `%LOCALAPPDATA%\mygo\natives\<sha256>\`（缺失会联网下载校验）。
 - 自动更新（`internal/app/update.go`）：启动约 4 秒后静默检查；设置 › 更新页与托盘「检查更新…」手动检查；`mygo.Updater.Enabled()` 为假（dev/未打包构建）提示无法自动更新；发现新版本显示发布说明与 `Install and restart`，下载按百分比更新状态，成功后 `mygo.App.Relaunch()` 重启，失败保留旧版本可重试；启动时 `RolledBack()` 提示被回滚的版本。测试用 `updatesEnabled`/`updatesCheck`/`updatesRelaunch` 变量打桩（`update_test.go`）。发布流程见 `docs/release.md`。
 - 窗口与布局记忆（`internal/app/state.go`）：`windowOptions` 给主窗口 `StateKey: "main"`，`Main` 在 `Run` 前 `app.SetWindowStateStore(windowStateStore{})`，状态存 `%USERPROFILE%\.yy\window-state.json`（0600，写临时文件后改名；损坏 JSON 忽略）；`config.json` 的 `window` 存 `sidebarWidth`/`sidebarClosed`/`panelWidth`/`panelOpen`/`panelTab`，`newApp` 用 `windowConfig.normalized()` 取默认并 clamp（侧栏 200–420 默认 252，面板 320–720 默认 400，未知标签回落 `web`）；`viewBody` 的 `ui.Watch` 监听 `windowLayout()`，变化后 300ms 防抖（`saveLayoutSoon`）经 `a.post(a.saveLayout)` 写 `config.json`，`OnWillQuit` 调 `flushLayout()` 立即落盘。`rememberLayout` 在 `entry.go` 创建窗口后置真，测试 app 默认不写真实配置；`TestWindowStateStore`/`TestLayoutRestored`/`TestLayoutClamped`/`TestLayoutSavedAcrossRestart` 锁定。离屏回落由 mygo 的 `restoreWindowStateFrom` 处理（按主屏尺寸适配并居中）。
-- Remote SSH 分两层：Agent 有 `ssh` 工具（远端执行单条命令，每次调用独立连接、无持久会话、不支持密码交互/TTY）与 `ssh_file` 工具（SFTP `read`/`write`/`list`，每次调用独立连接、60s 超时，远端路径不在本地沙箱/快照/`/undo`/`/diff`/红线内，每次询问且不可记住）；右侧面板终端仍只跑本机 shell，尚未内置 SSH 终端标签（可手敲系统 `ssh`）；插件 `Options.Conn` 接受 `io.ReadWriteCloser`，可作为后续接入 SSH 终端标签的扩展点。
+- Remote SSH 分两层：Agent 有 `ssh` 工具（远端执行单条命令，每次调用独立连接、无持久会话、不支持密码交互/TTY）与 `ssh_file` 工具（SFTP `read`/`write`/`list`，每次调用独立连接、60s 超时，远端路径不在本地沙箱/快照/`/undo`/`/diff`/红线内，每次询问且不可记住）；右侧面板终端除本机 shell 外已内置 SSH 终端标签（`internal/app/sshterminal.go`：终端面板地球按钮 → 主机/私钥对话框 → `tools.OpenSSHTerminal` 交互式 PTY、可缩放、密钥或 ssh-agent、`known_hosts` 校验；用户手动操作、不经审批；与 Agent 的 `ssh`/`ssh_file` 工具是两条路径）。
 
 ## 7. 交接检查清单
 
@@ -248,3 +248,18 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 | W5 | 观察后置：只读子 Agent、`mcpskills` 来源、`internal/app` 拆包 Phase 1–3、`port-design` 口径声明 | 触发条件见 roadmap §7.6 | 默认不做 |
 
 **W1 明确边界**：`ssh_file` 每次新建连接（15s 握手 / 60s 整调用），known_hosts 校验、仅密钥/agent；`read` 8000 字符（32 KiB 读取后按 UTF-8 截断，`offset` 字节偏移）；`write` ≤1 MiB；`list` ≤200 条；不提供 `rm`/`rename`/`mkdir`/`chmod`；远端路径不受本地沙箱/快照/`/undo`/`/diff` 约束、不走红线（非命令工具）；`auto`/`network`/`always` 每次询问、`unsafe` 放行、`Rememberable` 为 false。
+
+## 10. 2026-12-17 审计报告交叉验证与修复批次（N1/N2/N3/N6）
+
+`docs/yy-审计报告.md`（基于快照 `5319a8d`，本地未跟踪文件）逐条对照源码复核后，先修报告 §7 清单里的三条 P0 与建议一并处理的 N6：
+
+| 编号 | 提交 | 改动 |
+|---|---|---|
+| N1 | `045dc55` | 元数据路径白名单（worktree/snapshot/file-history）：路径先经白名单校验再落盘，拒绝 `..`/绝对路径/别名逃逸 |
+| N2 | `8633d74` | 文件层禁止写 `~/.yy` 敏感路径（`sandbox.CheckWrite` 所有模式，解析 symlink/junction 后判定，放行 `workspace`/`worktrees`）；`CONFIG_TAMPER` 加固（拆到 `internal/policy/configwrite.go`：`cd ~/.yy` 后只写文件名、`WriteAllText`/`WriteAllBytes`/`Set-ItemProperty`、`curl -o`/`wget -O`/`-OutFile`、`mklink`/`ln -s`、`yy mcp add/remove`、`yy skill add/install/remove`）；hook 运行写审计（`hooks.Runner.OnRun` → `internal/app/hookaudit.go`，记事件、结果、命令 sha256 前 16 位，不记命令全文） |
+| N3 | `f166b04` | `SECRET_EXFIL` 把 `~/.yy` 下 `auth.json`/`config.json`/`hooks.json`/`approvals.json` 纳入秘密源（`yySecretReference`；`curl -o`/`wget -O` 等下载写入归 `CONFIG_TAMPER` 不误报；本地读取仍放行） |
+| N6 | `e9e02f7` | 删除运行中会话：`deleteConversation` 取消运行并标记 `deleted`，`done()` 结束时 `finishDeleted` 才真正移除（`leaveDeletedChat` 切到其它会话或新聊天），`endTurnOf` 单点递减 `running`；`TestBackgroundTurnStopsTicker` 改闸门式假模型消除时序抖动；新增 `deleterunning_test.go` |
+
+- **文档同步**：`docs/security.md`（§1/§2/§5/§6/§7，含修正“yy 尚未内置 SSH 终端标签”的过时句）、`README.md`（审批与红线、hooks、已知边界）、`CHANGELOG.md`、本文件 §10。
+- **未在本批落地（留待后续批次，报告中较重项）**：`hooks.json`/`config.json` 的 HMAC 绑定、设置页改 hook 命令时的哈希确认、`auth.json` 迁 Windows DPAPI 加密、报告 §7 的 P1 #4 审计 HMAC/锚点/锁/`Verify` 接线、#5 `yy mcp serve` 安全、#7 会话锁迁移，以及 P2 #9–#13。现有边界：文件层沙箱（文件工具全模式拒写 `~/.yy` 敏感路径）+ `CONFIG_TAMPER`/`SECRET_EXFIL` 红线 + hooks 运行审计；shell 本身仍无沙箱，红线基于命令文本，可被刻意绕过的脚本规避。
+- **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./... -count=1` 全绿（18 包，`internal/app` 162.8s）；`-race` 用 clang 补跑通过：`sandbox`/`policy`/`hooks`/`snapshot`/`tools`/`app`（`CGO_ENABLED=1 CC=clang go test -race ...`，`internal/app` 161.5s，仅 `_errno` LNK4217 无害警告）。`internal/archtest` 预算在每次提交同次上调并带注释（`internal/app 14656/13497`、`internal/hooks 242/174`、`internal/policy 854/517`、`internal/sandbox 243/282`）。
