@@ -30,7 +30,9 @@ cmd/yy 12 0
 # entry.go, conversations.go), long ssh/MCP output saved under outputs/ with a
 # folder quota (tooloutput.go, outputs.go, mcptools.go), snapshot-backed /diff
 # entries and binary detection (diffview.go), plus tests.
-internal/app 15552 14818
+# internal/app test 14818 -> 14821: deleterunning_test.go gates both fake model
+# turns instead of relying on delays, so the two-run check cannot race a turn end.
+internal/app 15552 14821
 internal/applog 105 95
 internal/approval 729 1053
 internal/archtest 4 356

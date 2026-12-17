@@ -15,9 +15,11 @@ func TestDeleteRunningCurrentChatCancelsRun(t *testing.T) {
 	isolateProfile(t)
 	dir := t.TempDir()
 	yes := true
+	gateA := make(chan struct{})
+	gateB := make(chan struct{})
 	fm, baseURL := newFakeModel(t,
-		modelTurn{text: "first answer", delay: 1500 * time.Millisecond},
-		modelTurn{text: "second answer", delay: 5 * time.Second},
+		modelTurn{text: "first answer", gate: gateA},
+		modelTurn{text: "second answer", gate: gateB},
 	)
 	a, tt := appInProject(t, dir, baseURL, &yes, nil)
 	// Chat A starts a run that stays in flight in the background.
@@ -70,6 +72,7 @@ func TestDeleteRunningCurrentChatCancelsRun(t *testing.T) {
 		t.Fatalf("the session folder stayed at %s", dirOf)
 	}
 	// Chat A finishes on its own: the count reaches zero and the ticker stops.
+	close(gateA)
 	deadline = time.Now().Add(10 * time.Second)
 	for a.running > 0 && time.Now().Before(deadline) {
 		tt.Frame()
