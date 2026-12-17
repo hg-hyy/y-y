@@ -129,7 +129,11 @@ cmd/yy 12 0
 # under 500 lines), and tests (eval_flow_test.go, mcpgroup_test.go,
 # provider_test.go, research_test.go, resilience_test.go, turnoutcome_test.go,
 # tools_schema_test.go).
-internal/app 19340 19622
+# internal/app prod 19340 -> 19459, test 19622 -> 19818: /grill-me interview
+# mode (grillcmd.go, readOnlyOn shared with plan mode in agent.go/toolnames.go,
+# the signal in view.go, the command case in chat.go, the menu item in
+# slash.go, the plan/grill mutual exclusion in plancmd.go) and grill_test.go.
+internal/app 19459 19818
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).

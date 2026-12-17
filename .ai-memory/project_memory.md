@@ -231,3 +231,6 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - **拆分**：`config.go`（apiResponses/apiLabel → provider.go）与 `mcp/client.go`（网关常量 → gateway.go）回到 500 行内。
 - **预算**：`budget.txt` 终值 app 19340/19622、approval 1540/1754、compact 269/292、eval 375/415（新）、mcp 1686/1199、policy 1385/736、procjob 223/143、resilience 474/346（新）。
 - **文档**：README、`docs/security.md`、`CHANGELOG.md`、`docs/handover.md` §32 已同步；未做：`AGENTS.md @path`、`request_tools`、两份对比文档修正、`-race` 重跑。
+
+## 2026-12-17 `/grill-me` 追问模式
+- `internal/app/grillcmd.go`：会话级 GRILL ME 模式，只挂只读工具（与 `/plan` 共用 `readOnlyOn()`/`planTools()`，不挂 MCP/skills/`research`），逐轮编号提问并附推荐答案、先用只读工具查证、不直接动手；`/grill-me 主题` 开启并立即发出首条消息；与 `/plan` 互斥，运行中、`/unsafe`、`/tools on` 下拒绝。测试 `grill_test.go`（5 个）；`budget.txt` app 19459/19818。

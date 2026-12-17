@@ -151,3 +151,8 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 - C：P1-2 MCP 网关（`mcp.gateway_threshold` 默认 15，`list_tools`/`call_tool`，`internal/mcp/gateway.go`）；P1-1 只读研究子代理 `research`（`research.go`，白名单只读工具、独立上下文、报告 ≤8000 字符、子代理内不可升级审批）；P1-5 Responses API（`api: "responses"`，`provider.go`，`/doctor` 显示 API）。
 - 拆分与预算：`config.go`/`mcp/client.go` 回到 500 行内；`budget.txt` app 19340/19622、approval 1540/1754、compact 269/292、eval 375/415（新）、mcp 1686/1199、policy 1385/736、procjob 223/143、resilience 474/346（新）。
 - 文档：README、`docs/security.md`、`CHANGELOG.md`、`docs/handover.md` §32、记忆同步。未做：`AGENTS.md @path`、`request_tools`、两份对比文档修正、`-race` 重跑。
+
+## 2026-12-17 `/grill-me` 追问模式
+- 新增 `grillcmd.go`（`grillInstructions`/`grillOn`/`readOnlyOn`/`grillCommand`），`view.go` 加 `grillMode`，`chat.go`/`slash.go` 接线；`/grill-me [on|off|主题]`，与 `/plan` 共用只读工具集并互斥，运行中与 `/unsafe`、`/tools on` 下拒绝开启。
+- 提示词按 Matt Pocock grill-me/grilling 方法：逐轮编号提问 + 推荐答案 + 先自己查代码，深度优先走决策树，问完说 shared understanding reached。
+- 测试 `grill_test.go` 5 个通过；`budget.txt` app 19459/19818；README/CHANGELOG/handover §33/记忆已同步。

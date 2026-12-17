@@ -54,7 +54,7 @@
   整次 60 秒超时）：`read` 从字节 `offset` 起读最多 32 KiB 并按 UTF-8 截到 8000 字符（截断时提示下次 `offset`），
   `write` 用 `content` 覆盖写入（≤1 MiB，超限报错不写；先写同目录临时文件再改名覆盖，目标是符号链接时拒绝），`list` 按名称升序列出文件/目录（`name size mode mtime`，最多 200 条）；
   远端路径不展开 `~`，不支持 `rm`/`rename`/`mkdir`/`chmod`；远端文件不受本地沙箱、每轮快照、`/undo`、`/diff` 与红线约束，
-  每次调用都需审批（`auto`/`network`/`always` 询问，`unsafe` 放行）且不能「本会话记住」；`/plan` 下不挂载。
+  每次调用都需审批（`auto`/`network`/`always` 询问，`unsafe` 放行）且不能「本会话记住」；`/plan`、`/grill-me` 下不挂载。
   `ask_user` 让 agent 向人提问：弹窗显示问题，`options` 变成按钮，同时总有一个可输入自定义回答的输入框；
   选按钮、回车发送或点 `Skip` / 按 Esc 跳过，回答会作为工具结果回给模型（无副作用，不需审批；headless 下直接告诉模型无人可答；
   同时只开一个问题，超时 10 分钟）。
@@ -72,21 +72,21 @@
   所以批准后 yy 会先把弹窗前在最前的窗口放回前台再执行工具；若那时前台仍是 yy 自己，`desktop_keyboard` 直接拒绝（不会把字打进 yy 的输入框）。
   五个工具都按外部工具审批（`auto`/`network`/`always` 都询问，`unsafe` 放行）且不能「本会话记住」；
   `desktop_keyboard` 的输入文本同样按命令红线检查，`win+r`（打开「运行」）、`win+l`（锁屏）、`alt+f4`（关闭前台窗口）硬拒；
-  `/plan` 与 `/tools off` 下不挂载；其他平台不提供这五个工具。全局快捷键 `Ctrl+Alt+Esc` 是急停：取消正在运行的一轮（包括正在输入或滚动的桌面工具）。
+  `/plan`/`/grill-me` 与 `/tools off` 下不挂载；其他平台不提供这五个工具。全局快捷键 `Ctrl+Alt+Esc` 是急停：取消正在运行的一轮（包括正在输入或滚动的桌面工具）。
   `run_script` 用一段只读 JavaScript 把多次小调用折叠成一次：在进程内的 goja 解释器里提供 `read(path, offset?, tail?)`（工作区文件，经路径规则与沙箱检查）、
   `search(pattern, {path, glob, ignoreCase, maxResults})`（ripgrep）、`fetch(url)`（`tools.web` 开启时复用网页抓取）、
   `store(key, value)` / `load(key)`（JSON 存到 `%USERPROFILE%\.yy\script-store\<会话>\`，超 4 MiB 时先淘汰最旧的值，删除聊天时该会话的存储一并删除）、`print(...)` 与 `console.log(...)`；
   只有打印的内容和最后一个表达式的值回到模型，脚本里读到的文件与搜索结果不进会话记录。没有写文件、shell、桌面或 `require`；
   脚本里 `read`/`search` 命中路径规则询问或拒绝的路径（`.env`、SSH 私钥、`~/.yy` 数据等）会直接报错而不是弹窗。
   限制：脚本 ≤64 KiB、30 秒超时、输出 ≤32 KiB（中间截断）、打印超 1 MiB 立即中断、调用栈 1024、单值 ≤256 KiB、store 总量 ≤4 MiB。
-  `run_script` 按外部工具审批（`auto`/`network`/`always` 都询问，`unsafe` 放行）且不能「本会话记住」；`/plan` 与 `/tools off` 下不挂载。
+  `run_script` 按外部工具审批（`auto`/`network`/`always` 都询问，`unsafe` 放行）且不能「本会话记住」；`/plan`/`/grill-me` 与 `/tools off` 下不挂载。
   `skill_install` 把粘贴的 SKILL.md 文本写进 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`（要求 `---` front matter 里有 name 与 description，
   `force` 覆盖同名；下次会话进入技能索引，当前会话 `/skills` 与 `/NAME` 立即可用）；`mcp_add` 把 stdio server（`command`/`args`/`env`）
   或 HTTP server（`url`/`headers`）写进 `config.json` 的 `mcp_servers`（stdio 命令同样过红线检查；重启 yy 后生效）。
   `research` 启动一个只读研究子代理：它在独立上下文里用只读工具（`read_file`、`rg`、`calculate`、`now`、`fetch_url`、`web_search`、`memory_read`、`memory_search`、`memory_list`）调查问题，
   把结论压成一份不超过 8000 字符的报告交回主代理（中间文件内容不进主对话，只留报告）；子代理不能写文件、执行命令、装技能或调用 `research`，
   它自己的审批按 `auto` 裁决、越权或需要询问的调用直接拒绝（不会弹窗），主代理调用 `research` 按 `network` 能力审批（`network`/`always` 询问，危险与联网规则照旧）；
-  单次超时 2 分钟，与主轮次共享工具预算与用量统计；`/plan` 与 `/tools off` 不挂载。
+  单次超时 2 分钟，与主轮次共享工具预算与用量统计；`/plan`/`/grill-me` 与 `/tools off` 不挂载。
   两者写的是 yy 自己的配置目录，不受文件沙箱限制，但都需要审批（`auto`/`network`/`always` 都会询问），所以可以直接把
   SKILL.md 或 MCP 配置粘贴进输入框让 agent 安装，弹窗确认后再写入。
 - **长期记忆**：yy 在聊天之间保留自己的长期记忆，存在 `%USERPROFILE%\.yy\memories\`：
@@ -95,7 +95,7 @@
   模型通过 5 个工具读写：`memory_read` / `memory_search` / `memory_list`（只读）与 `memory_write` / `memory_delete`（需审批；`scope` 默认 `project`，`global` 只放跨项目通用的事实）。
   开启且当前目录受信任时，每个聊天的首条消息 `<context>` 里带一个 `<memory>` 块（两个作用域的索引，不是全文），模型需要细节时再 `memory_read` / `memory_search`；
   压缩摘要后会把同一块重新注入摘要之后的消息，模型不会因为压缩忘记长期记忆；未信任目录不注入、也不挂载记忆工具。
-  `memory.enabled`（`config.json`，默认 `true`）或设置面板「模型」页的 `Long-term memory` 开关可关闭；`/plan` 只挂只读三件，`/tools off` 与 `unsafe` 不挂。
+  `memory.enabled`（`config.json`，默认 `true`）或设置面板「模型」页的 `Long-term memory` 开关可关闭；`/plan`/`/grill-me` 只挂只读三件，`/tools off` 与 `unsafe` 不挂。
   写入项目作用域按能力审批（`auto` 下自动放行，`network`/`always` 询问，可「本会话记住」该笔记名）；**写入全局作用域在任何模式（除 `unsafe`）都会询问，且不能记住或「始终允许」**（弹窗不显示记住复选框）。
   `/memory` 查看状态与索引，`/memory list [global|project]`、`/memory forget <name> [global|project]` 删除单条，`/memory tidy [global|project]` 用一次模型调用把同一作用域的笔记合并去重（模型回复不是可用 JSON 时保持原样并说明）；`/doctor` 的 `Memory:` 行显示开关与两个作用域的条数和项目目录。
 - **审批与红线**：四种模式 `auto` / `network`（默认）/ `always` / `unsafe`。审批按能力位裁决（`fs.read` / `fs.write` / `exec` / `net` / `screen` / `cred` / `meta`）：
@@ -361,7 +361,7 @@ dist/
 - 用户级 `AGENTS.md`、`skills/`、`commands/` 都放在 `%USERPROFILE%\.yy\` 下；项目级只读项目自己的 `AGENTS.md`（仅信任目录）。项目里没有 `AGENTS.md` 时可用 `/init` 从用户级拷贝一份。
 - 内置提示词在 `internal/prompt/yy.md`，构建时嵌入二进制；改它需要重新构建，运行时自定义请用用户级 `AGENTS.md`。
 - 仓库内的文件不能新增 MCP server、不能改 hooks 或审批/沙箱设置；生命周期 hooks 存在独立的 `hooks.json`（`{"on_session_start":"", "pre_bash":"", "post_bash":"", "post_turn":""}`，0600，带 yy 签名 `hooks.json.sig`），旧 `config.json` 里的 `hooks` 首次读取时自动迁移过去；shell 命令改写这些文件会被 `CONFIG_TAMPER` 红线拒绝，文件工具（所有模式）也写不了 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 外的路径（解析链接后判定，写入经已校验的句柄完成）。`hooks.json` 的签名缺失或不符（例如在 yy 之外被改写）时其中的 hooks 一律不运行，需在设置面板「安全」页查看命令 sha256 前 16 位并点 `Confirm hooks` 确认；每次 hook 运行都会写审计（事件名、结果、命令 sha256 前 16 位，不记命令全文），可在设置面板「安全」页查看或导出。审计日志 `audit.jsonl` 每行带前一行哈希与本行 HMAC（密钥 DPAPI 封装在 `%LOCALAPPDATA%\yy\audit.key`，另有外部锚点 `audit.anchor` 与跨进程锁），改写、删除或截断会被启动/导出时的校验检出。
-- shell / `ssh` / MCP 工具输出超过上限（shell 为 `tool_output_max_chars`，MCP 与 `ssh` 为 20000 字符）时，模型只看到中间被截断的视图，完整输出写到会话目录的 `sessions/<id>/outputs/`（>4 MB 时只保留头尾各 2 MB 并在文件中标注；每个聊天的 `outputs` 目录总量上限 32 MB，超出时先删最旧的保存文件）；工具结果附带文件路径。`/undo` 的快照按尝试保存（失败回合重试不覆盖上一份），`/plan [on|off]` 开启只读规划模式（只挂 read_file / calculate / rg / 联网读取 / now / ask_user 与长期记忆的只读三件 `memory_read`/`memory_search`/`memory_list`，不挂 MCP server 与 skills provider（含 `run_skill_script`），关闭后恢复；运行进行中拒绝切换），`/worktree [分支名|off]` 为当前聊天创建独立 git worktree 与分支（删除聊天时一起清理，非 git 项目会提示并保持原样；文件浏览器会跟着切到该工作树，`/worktree off` 后回到项目目录）。
+- shell / `ssh` / MCP 工具输出超过上限（shell 为 `tool_output_max_chars`，MCP 与 `ssh` 为 20000 字符）时，模型只看到中间被截断的视图，完整输出写到会话目录的 `sessions/<id>/outputs/`（>4 MB 时只保留头尾各 2 MB 并在文件中标注；每个聊天的 `outputs` 目录总量上限 32 MB，超出时先删最旧的保存文件）；工具结果附带文件路径。`/undo` 的快照按尝试保存（失败回合重试不覆盖上一份），`/plan [on|off]` 开启只读规划模式（只挂 read_file / calculate / rg / 联网读取 / now / ask_user 与长期记忆的只读三件 `memory_read`/`memory_search`/`memory_list`，不挂 MCP server 与 skills provider（含 `run_skill_script`），关闭后恢复；运行进行中拒绝切换），`/grill-me [on|off|主题]` 开启会话级追问模式（同样只挂只读工具，模型逐轮就方案提问、每题附推荐答案、能自己查的先用只读工具查证，不直接动手；与 `/plan` 互斥，`/grill-me 主题` 开启并立刻开始第一轮，`/grill-me off` 恢复正常工具集；运行进行中拒绝切换，`/unsafe` 或 `/tools on` 下拒绝开启），`/worktree [分支名|off]` 为当前聊天创建独立 git worktree 与分支（删除聊天时一起清理，非 git 项目会提示并保持原样；文件浏览器会跟着切到该工作树，`/worktree off` 后回到项目目录）。
 - `yy mcp serve [--workspace <dir>]` 反向把 yy 的工作区工具（`yy_read_file` / `yy_write_file` / `yy_edit_file` / `yy_search` / `yy_bash` / `yy_now`）与会话读取（`yy_list_sessions` / `yy_read_session`）以 MCP stdio 服务提供给其他 MCP 客户端；工作区必须是项目文件夹（不能是盘根、用户主目录或其上级），会话只限记录在该工作区内的聊天，每次调用写审计；文件仍在工作区沙箱内，`yy_bash` 仅在 `--allow-bash` 时提供且仍拒绝红线命令；不监听网络端口。
 - 数据目录统一在 `%USERPROFILE%\.yy\` 下：`sessions/`（transcript、meta、journal）、`file-history/`（文件改动留底）、
   `snapshots/`（每轮开始前的工作区目录快照，供 `/undo` 使用）、`exports/`（`/export` 输出）、`memory/`（file memory 扩展）、
@@ -399,6 +399,8 @@ dist/
 | `/export` | 导出当前会话为 Markdown |
 | `/compact` | 手动把较早历史摘要压缩（随时可用，不必开启自动压缩） |
 | `/memory [list\|forget\|tidy] [global\|project]` | 查看 yy 的长期记忆：不带参数显示开关、两个作用域条数与索引；`list` 列出全部；`forget <name>` 删除一条；`tidy` 用一次模型调用合并去重 |
+| `/plan [on\|off]` | 会话级只读规划模式：只挂只读工具并请模型给出计划，`/plan off` 前不改文件、不运行命令；运行进行中拒绝切换 |
+| `/grill-me [on\|off\|主题]` | 会话级追问模式：模型围绕你的方案逐轮列出编号问题、每题给出推荐答案并先自己用只读工具查证，不直接动手；`/grill-me 主题` 开启并立刻开始第一轮；与 `/plan` 互斥，`/unsafe` 或 `/tools on` 下不可用 |
 | `/unsafe [on\|off]` | 会话级 unsafe 开关（不落盘，与 `/tools` 互斥） |
 | `/tools [on\|off]` | 会话级只挂 4 个基础工具（与 `/unsafe` 互斥） |
 | `/doctor` | 显示配置路径、shell、模型（`Provider: openai (API: chat)` 或 `API: responses`）、审批、沙箱、压缩（`Compaction: on (auto at N% of the window)` / `off`）、扩展、长期记忆（`Memory: on (global N, project M)` 与项目记忆目录）、目录与 `Script store: N files, X (max 4.0 MB)` 等诊断信息 |
@@ -539,7 +541,7 @@ MYGO_UPDATE_GOLDEN=1 go test -run TestGolden ./internal/app   # 重写 internal/
 - 安全回归：`go test ./internal/policy ./internal/approval ./internal/sandbox ./internal/prompt`；路径规则、能力审批与 `run_script` 另有
   `internal/sandbox/rules_test.go`、`internal/approval/caps_test.go`、`internal/tools/script_test.go` 与 `internal/app/p0_caps_flow_test.go` / `script_flow_test.go` 覆盖。
 - 长期记忆：`go test ./internal/memory` 覆盖存储、作用域、索引与截断、100 条上限；`internal/app/memory_flow_test.go` 覆盖 `<memory>` 注入与未信任目录隐藏、
-  项目/全局写入审批（全局不可记住/始终允许、拒绝不落盘）、`/plan` 与 `/tools off`、`memory.enabled=false`、压缩后重注入、worktree 共用项目记忆、索引截断提示、
+  项目/全局写入审批（全局不可记住/始终允许、拒绝不落盘）、`/plan`/`/grill-me` 与 `/tools off`、`memory.enabled=false`、压缩后重注入、worktree 共用项目记忆、索引截断提示、
   `/memory` 与 `/doctor` 行、`/memory tidy` 一次模型调用与失败保持原样。
 - 稳定性与成本：`internal/resilience` 覆盖重试退避、熔断、调用账本与死信；`internal/app/resilience_test.go` 覆盖中间件对只读工具重试、副作用工具按 CallID 重放而不重复执行、
   熔断打开后的快速失败；`internal/app/turnoutcome_test.go` 覆盖截断续写、空轮提示与结局分类、成本上限停止；`internal/procjob` 的 Windows 测试校验 Job Object 的内存与进程数上限。
@@ -670,7 +672,7 @@ yy/
   输入发给当前前台窗口（批准后 yy 会先把弹窗前的前台窗口放回前台；前台仍是 yy 自己时 `desktop_keyboard` 拒绝），`desktop_focus` 不保证系统一定把目标窗口带到最前（被系统拒绝时会返回明确提示）；每次调用都询问且不可记住，
   `desktop_keyboard` 的文本按命令红线检查、`win+r`/`win+l`/`alt+f4` 硬拒，但鼠标键盘仍可能点到或输入到预期之外的窗口，
   批准前请看清弹窗里的目标坐标、按钮与文字；截图会发给模型但不写入 transcript。全局快捷键 `Ctrl+Alt+Esc` 可随时急停（取消当前一轮）。
-  `desktop_*` 不挂载在 `/plan` 与 `/tools off` 下，`unsafe` 模式下只挂 4 个基础工具，因此也没有桌面工具。
+  `desktop_*` 不挂载在 `/plan`/`/grill-me` 与 `/tools off` 下，`unsafe` 模式下只挂 4 个基础工具，因此也没有桌面工具。
 - **浏览器工具**：`browser_*` 只操作 yy 右侧面板的 WebView2，依赖窗口（headless 下返回提示）；页面渲染与脚本行为跟
   Chromium 有差异（WebView2 无独立浏览器进程的扩展体系），点击后的 SPA 路由更新可能需要再取一次 `browser_snapshot`；
   需要完整 Chromium 自动化时用外部 Playwright/CDP（见上文 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`）。

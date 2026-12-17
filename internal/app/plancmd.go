@@ -41,10 +41,18 @@ func (a *app) planCommand(cmd string, fields []string) {
 		return
 	}
 	a.planMode.Set(on)
+	grillOff := false
+	if on && a.grillOn() {
+		a.grillMode.Set(false)
+		grillOff = true
+	}
 	// Rebuild the agent with the new tool set, keeping the chats' sessions.
 	a.model.rebuild()
 	if on {
 		msg := tr("Plan mode is on for this session: only read-only tools are mounted and the model is asked to return a plan. Nothing can be edited or run until you turn it off with /plan off.", "本次会话已开启规划模式：只挂载只读工具，模型会给出计划，在 /plan off 之前不能改文件或运行命令。")
+		if grillOff {
+			msg += tr(" Grill mode is off: the two modes are mutually exclusive.", " 追问模式已关闭：两个模式互斥。")
+		}
 		a.notice(cmd, msg)
 		return
 	}

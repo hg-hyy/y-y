@@ -143,6 +143,9 @@ func (a *app) command(text string) bool {
 	case "/plan":
 		a.planCommand(text, fields)
 		return true
+	case "/grill-me":
+		a.grillCommand(text, fields)
+		return true
 	case "/export":
 		a.exportCommand(text)
 		return true

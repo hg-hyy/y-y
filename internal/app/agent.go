@@ -77,19 +77,19 @@ func (m *model) prepare(a *app) *agent.Agent {
 		option.WithBaseURL(m.cfg.BaseURL),
 	)
 	// yy's own tools, and when the config asks for them the MCP servers'
-	// tools and the native skills provider. Plan mode mounts read-only tools
-	// only: no MCP server is started and the skills provider (whose tools
-	// include run_skill_script) stays out until plan mode is turned off.
-	plan := a.planOn() && !a.toolsMinimal()
+	// tools and the native skills provider. Plan mode and grill mode mount
+	// read-only tools only: no MCP server is started and the skills provider
+	// (whose tools include run_skill_script) stays out until they are off.
+	readOnly := a.readOnlyOn() && !a.toolsMinimal()
 	list := a.tools()
 	var mcpClient *mcp.Client
-	if !plan && m.cfg.MCP.mountTools() && len(m.cfg.MCPServers) > 0 {
+	if !readOnly && m.cfg.MCP.mountTools() && len(m.cfg.MCPServers) > 0 {
 		mcpClient = mcp.NewClient(m.cfg.MCPServers)
 		list = append(list, a.mcpTools(mcpClient)...)
 	}
 	var providers []agent.ContextProvider
 	var skillsProv *agentskills.ContextProvider
-	if !plan && m.cfg.Skills.provider() {
+	if !readOnly && m.cfg.Skills.provider() {
 		skillsProv = newSkillsProvider(a)
 		providers = append(providers, skillsProv)
 	}
@@ -102,7 +102,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 		providers = append(providers, agentmode.New(agentmode.Config{}))
 	}
 	var memory *filememory.Provider
-	if !plan && !a.toolsMinimal() && m.cfg.Extensions.fileMemory() {
+	if !readOnly && !a.toolsMinimal() && m.cfg.Extensions.fileMemory() {
 		if dir, err := memoryDir(); err == nil {
 			if p, err := filememory.New(dir, filememory.Config{}); err == nil {
 				memory = p
@@ -305,6 +305,9 @@ func (a *app) instructions(transcriptPath string) string {
 	if a.approval != nil && a.mode() == approval.Unsafe {
 		return prompt.UnsafeInstructions(transcriptPath)
 	}
+	if a.grillOn() && !a.toolsMinimal() {
+		return grillInstructions + "\n\n" + prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), a.cfg.Memory.enabled(), transcriptPath)
+	}
 	if a.planOn() && !a.toolsMinimal() {
 		return planInstructions + "\n\n" + prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), a.cfg.Memory.enabled(), transcriptPath)
 	}
@@ -395,7 +398,7 @@ func (a *app) toolsMinimal() bool {
 // The tools themselves do no policy checks; the guard and the approval flow
 // stand in front of them.
 func (a *app) tools() []tool.Tool {
-	if a.planOn() && !a.toolsMinimal() {
+	if a.readOnlyOn() && !a.toolsMinimal() {
 		return a.planTools()
 	}
 	list := []tool.Tool{

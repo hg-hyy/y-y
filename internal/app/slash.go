@@ -35,6 +35,7 @@ func builtinSlashItems() []slashItem {
 		{"/memory", tr("Show yy's long-term memory: /memory [list|forget|tidy]", "查看 yy 的长期记忆：/memory [list|forget|tidy]")},
 		{"/worktree", tr("Work in a git worktree: /worktree [branch|off]", "在独立 git 工作树中工作：/worktree [分支名|off]")},
 		{"/plan", tr("Read-only planning mode: /plan [on|off]", "只读规划模式：/plan [on|off]")},
+		{"/grill-me", tr("Interview you about a plan before doing it: /grill-me [on|off|topic]", "先就方案逐题追问你，不直接动手：/grill-me [on|off|主题]")},
 		{"/unsafe", tr("Turn the session-only unsafe mode on or off: /unsafe [on|off]", "开启或关闭仅本次会话的无限制模式：/unsafe [on|off]")},
 		{"/tools", tr("Mount only the four basic tools: /tools [on|off]", "仅挂载四个基础工具：/tools [on|off]")},
 		{"/doctor", tr("Show yy's configuration and environment", "查看 yy 的配置与运行环境")},

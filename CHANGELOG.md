@@ -62,6 +62,14 @@ release notes the update window shows (see `docs/roadmap.md` P0-2).
 - OpenAI Responses API: set `api` to `"responses"` in `config.json` to talk
   the Responses API instead of Chat Completions (stateless, `store: false`,
   the full transcript in `input`); `/doctor` shows the active API.
+- `/grill-me [on|off|topic]`: session-only interview mode. The model grills
+  you about a plan or design one round of numbered questions at a time, each
+  with its recommended answer, looks facts up with read-only tools instead of
+  asking, and changes nothing until you turn it off with `/grill-me off`. A
+  topic turns the mode on and starts the interview with it at once; only
+  read-only tools are mounted (like `/plan`, which it replaces and which
+  replaces it); refused while a run is in flight and under `/unsafe` or
+  `/tools on`.
 
 ## 0.1.0
 

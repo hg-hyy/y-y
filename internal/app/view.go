@@ -96,6 +96,10 @@ type app struct {
 	// planMode is the session-only read-only plan mode: only read tools are
 	// mounted and the prompt asks for a plan, no edits or commands.
 	planMode *ui.Signal[bool]
+	// grillMode is the session-only interview mode of /grill-me: only read
+	// tools are mounted and the model grills the person about a plan one
+	// round of questions at a time instead of carrying it out.
+	grillMode *ui.Signal[bool]
 	// The SSH terminal dialog: whether it is open, the host and an optional
 	// identity file.
 	sshOpen     *ui.Signal[bool]
@@ -359,6 +363,7 @@ func newApp(cfg config) *app {
 		trustPath:       ui.NewSignal(""),
 		voiceOn:         ui.NewSignal(false),
 		planMode:        ui.NewSignal(false),
+		grillMode:       ui.NewSignal(false),
 		fSTTBase:        ui.NewSignal(cfg.STT.BaseURL),
 		fSTTModel:       ui.NewSignal(cfg.STT.Model),
 		fSTTKey:         ui.NewSignal(cfg.STT.APIKey),

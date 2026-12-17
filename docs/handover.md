@@ -561,3 +561,15 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **文档**：README（稳定性与成本护栏、`research`、MCP 网关、`api`/`cost`/`gateway_threshold` 配置、`/doctor`、测试与目录结构、已知边界）、`docs/security.md`（§2 审批、§5 执行面 `research` 与网关与 Job Object 上限、稳定性护栏、§7 测试）、`CHANGELOG.md`（Unreleased）、本文件 §32、`.ai-memory/*`。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、`YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$'` 通过、全量 `go test ./... -count=1` 24 包全绿（`internal/app` 单包复跑 326.7s 通过；`TestPanelTerminal` 在高负载全量跑时曾超时一次，单跑 4.5s 通过）、重建 `yy.exe`（sha256 `60b31766b2140ec6b4f4af9ddeab5c2e2ba5bce6c2fece516969861d29328850`）。
 - **未做（明确记录）**：`AGENTS.md @path` 自动导入（可选）；`request_tools`（§16 C3）未做；两份 `yy-vs-TestStudio-agent` 对比文档未修正；`-race` 未重跑。
+
+## 33. 2026-12-17 `/grill-me` 追问模式
+
+- 会话级模式，与 `/plan` 同类：`/grill-me` 切换，`/grill-me on|off` 显式开关，`/grill-me <主题>` 开启并立刻把主题作为首条消息发出开始第一轮。
+- 实现：`internal/app/grillcmd.go`（`grillInstructions`、`grillOn()`、`readOnlyOn()`、`grillCommand`）；`view.go` 加 `grillMode` 信号；`chat.go` 分发 `/grill-me`；`slash.go` 菜单项。
+- 提示词：GRILL ME 模式——不实现、不改文件、不跑命令；按轮提问（编号列出当前能问的所有问题，每题给推荐答案和一句为什么重要）；代码/文档/日志能查到的先用只读工具查；深度优先按依赖顺序走决策树，挑战假设、取舍、失败模式、边界与不可逆点；用户可说 softer/harder/skip basics；问题问完说 "shared understanding reached" 并列出锁定决策与剩余风险，`/grill-me off` 退出。
+- 工具：与 `/plan` 共用只读工具集（`readOnlyOn()` → `planTools()`；不挂 MCP server、skills provider、`research`），`prepare`/`tools`/`toolNames` 三处共用该判断；切换时 `model.rebuild()`。
+- 约束：运行进行中拒绝切换；`/unsafe` 或 `/tools on`（只挂 4 个基础工具）下拒绝开启；与 `/plan` 互斥（`grillCommand` 与 `planCommand` 互相关闭并提示）。
+- 测试：`internal/app/grill_test.go` 5 个（只读工具与提示词、主题直达首轮、运行中拒绝、与 `/plan` 互斥与菜单项、unsafe 下拒绝）。
+- 预算：`internal/app` prod 19340 → 19459，test 19622 → 19818（`budget.txt` 已注明）。
+- 文档：README（命令表 `/plan`、`/grill-me` 行与相关段落）、`CHANGELOG.md`（Unreleased）、本文件、`.ai-memory/*`。
+- 验收：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、`go test ./internal/app -run 'TestGrill'` 5 个通过、`internal/app` 全量 259.5s 通过、`YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$'` 通过；重建 `yy.exe`（sha256 `acc915c25f0ca81fb63e33f1cfadb0dfac59dc17c15346c8f5db5fc5fd62b72b`）。

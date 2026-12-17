@@ -8,7 +8,7 @@ func (a *app) toolNames() []string {
 	if a.toolsMinimal() {
 		return []string{"read_file", "write_file", "edit_file", "bash"}
 	}
-	if a.planOn() {
+	if a.readOnlyOn() {
 		names := []string{"read_file", "calculate", "rg"}
 		if a.cfg.Tools.web() {
 			names = append(names, "fetch_url", "web_search")
