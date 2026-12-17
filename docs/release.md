@@ -59,6 +59,29 @@ gh secret set MYGO_UPDATER_PRIVATE_KEY < path/to/mygo-update.key
 
 发布前可以在 GitHub 的草稿页检查产物与发布说明；需要人工确认时，删掉 `publish` 作业或先停用它。
 
+若某个作业失败（例如 secret 未设置、上传中断），在 Actions 页面对该次运行点 **Re-run failed jobs**
+（或 `gh run rerun <run-id> --failed`）：`draft-release` 发现草稿已存在会跳过创建，`build` 重新构建并上传，
+`publish` 再把草稿转正。同一标签的发布不会并发执行（`concurrency: release-<tag>`，后者排队等待）。
+
+## 发布后的人工验证
+
+`release.yml` 只证明构建、签名与上传成功；下面几步需要在一台干净的 Windows 机器（或虚拟机）上人工确认，
+结果记到 `docs/handover.md` 与 `CHANGELOG.md`：
+
+1. **安装包**：从草稿/正式 release 下载 `yy-setup-<v>-amd64.exe`，安装后运行 `yy --version` 应输出 `yy <v>`；
+   托盘、单实例与「设置 › 更新」页能打开。
+2. **更新检查**：在已安装的旧版本（如 v0.1.0）里打开「设置 › 更新」点 `Check for updates`，应显示新版本号与
+   `CHANGELOG.md` 对应小节的发布说明；确认前不应下载。
+3. **安装与重启**：点 `Install and restart`，应显示下载百分比，校验签名与 SHA-256 通过后自动重启，
+   `yy --version` 变为新版本。
+4. **回滚**：让新版本在窗口出现前退出（例如临时替换/破坏新版本目录里的 `yy.exe`）后再启动，mygo 应换回旧版本
+   并在「更新」页提示被回滚的版本，同一版本不再提示更新。
+5. **拒绝篡改**：把 `update-windows-amd64.json` 或更新归档换成改过的文件，检查更新/安装应被签名或校验拒绝并保留旧版本。
+6. **发布记录**：把验证日期、版本号与结果写入 `docs/handover.md`（并更新 `docs/roadmap.md` 的 W4 行）。
+
+> 现状：`v0.1.0` 标签尚未实际推送，`release.yml` 与自更新/回滚的验证属于对外动作，待人工执行后补记录
+> （见 `docs/handover.md`）。
+
 ## 本地发布
 
 ```bash

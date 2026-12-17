@@ -42,6 +42,21 @@ jobs:
       - name: Test
         run: go test ./... -count=1 -timeout 20m
 
+  race:
+    name: Race detector (windows-amd64)
+    # Kept in its own job so a slow race run does not use up the test job's
+    # time budget; the whole ./internal/... tree is feasible here with MinGW
+    # gcc (see the note in the step below).
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
       - name: Race detector (gcc)
         shell: bash
         run: |
@@ -51,7 +66,7 @@ jobs:
           command -v gcc
           gcc --version | head -n 1
           set +e
-          CGO_ENABLED=1 CC=gcc go test -race ./internal/... -count=1 -timeout 30m > race.log 2>&1
+          CGO_ENABLED=1 CC=gcc go test -race ./internal/... -count=1 -timeout 45m > race.log 2>&1
           code=$?
           tail -n 80 race.log
           if [ "$code" -ne 0 ]; then
@@ -70,10 +85,11 @@ jobs:
           if-no-files-found: ignore
 
   golden:
-    name: Visual baselines (windows-amd64, manual)
-    # Pixel comparison depends on the runner's fonts, so this job is optional:
-    # it only runs when the workflow is dispatched by hand and never gates a PR.
-    if: github.event_name == 'workflow_dispatch'
+    name: Visual baselines (windows-amd64, non-gating)
+    # Pixel comparison depends on the runner's fonts, so this job reports a
+    # diff without failing the run: a mismatch uploads the *.got.png frames
+    # for a look instead. Gate on a machine that owns the baselines with
+    # YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$' -count=1.
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -85,12 +101,14 @@ jobs:
           cache: true
 
       - name: Golden tests
+        id: golden
+        continue-on-error: true
         env:
           YY_GOLDEN: "1"
         run: go test ./internal/app -run '^TestGolden$' -count=1 -v
 
       - name: Upload diff frames
-        if: failure()
+        if: steps.golden.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: golden-got

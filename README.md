@@ -152,7 +152,8 @@ build.cmd                # 正式构建：无控制台、可拖动的 yy.exe
 ```
 
 CI（`.github/workflows/ci.yml`）在 windows-latest 上跑 `gofmt`、`go vet`、`go test ./...`、
-gcc（MinGW）`-race`（`./internal/...`）与 `build.cmd`，并在 ubuntu 上做 `GOOS=linux go build ./...` 交叉编译检查；
+gcc（MinGW）`-race ./internal/...`（独立 `race` job）与 `build.cmd`，`golden` job 每次运行都跑视觉基线但标为
+non-gating（字体随 runner 变化，失败只上传 `*.got.png`），并在 ubuntu 上做 `GOOS=linux go build ./...` 交叉编译检查；
 打 `v*` 标签时 `release.yml` 走签名发布（见下）。
 
 `build.cmd` 里的构建命令就是加上 `-H=windowsgui`：
@@ -493,7 +494,7 @@ MYGO_UPDATE_GOLDEN=1 go test -run TestGolden ./internal/app   # 重写 internal/
 - 视觉基线（`golden_test.go`，mygo `ui/golden`）：4 张 PNG 存在 `internal/app/testdata/golden/`（`chat_light` / `chat_dark` /
   `settings_light` / `settings_dark`，1120×760、中文界面、固定时钟与固定假数据），容差 `Channel: 2` / `PerMille: 5`。
   像素比对依赖平台字体，所以默认跳过（`-short` 也跳过），用 `YY_GOLDEN=1` 手动运行；失败时把当前帧写成同名 `*.got.png`
-  并让测试失败。CI 的 `golden` job 只在手动 `workflow_dispatch` 时运行，不作为 PR 门禁，失败上传 `*.got.png`。
+  并让测试失败。CI 的 `golden` job 每次 CI 都运行（`continue-on-error`，不作为门禁），失败上传 `*.got.png`。
   改界面后用 `MYGO_UPDATE_GOLDEN=1` 重写基线并人工看一眼图再提交。
 - 竞态检测：`CGO_ENABLED=1 CC=clang go test -race ./internal/...`（需要 cgo 的 C 编译器；本机用
   `scoop install llvm` 装的 clang，路径 `%USERPROFILE%\scoop\apps\llvm\current\bin`）。关键包

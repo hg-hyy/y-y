@@ -204,3 +204,9 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - `internal/app/usagechart.go`（新，从 settings.go 拆出）：`usageChart(rows, totals)` 输入/输出堆叠柱 + Input/Output 图例 + 总成本（`!totals.UnknownCost`）+ 说明 `Top chats by tokens: input and output stacked.`；`settings.go` 851 → 784 行（allowlist 上限降为 784）。
 - `internal/app/headless.go`：`headlessUsage` 增 `yy mcp ...` 与 `yy skill ...`。
 - 测试：`TestEditorOpensSeveralFiles`、`TestWorktreeExplorerFollowsWorktree`、`TestUsagePage` 图例断言、`TestUsageListsSubcommands`。`budget.txt` app 17904/17239。文档 README/CHANGELOG/handover §29 同步。
+
+## 发布与 CI 收尾（2026-12-17，#40）
+- `.github/workflows/ci.yml`：`race` 拆为独立 job（windows-latest，60m，`go test -race ./internal/... -timeout 45m`，MinGW gcc，失败上传 `race.log`）；`golden` job 每次 push/PR/dispatch 运行，`Golden tests` 步骤 `continue-on-error: true`（non-gating），失败按 `steps.golden.outcome == 'failure'` 上传 `*.got.png`；`test`/`build`/`cross-build` 不变。
+- `.github/workflows/release.yml`：加 `concurrency: release-${{ github.ref }}`（`cancel-in-progress: false`）与 `draft-release`/`publish` 的 `timeout-minutes: 10`；构建/上传命令与 `release.cmd`/`mygo.json` 一致。
+- `docs/release.md`：新增「发布后的人工验证」6 步清单与失败重跑说明（`Re-run failed jobs` / `gh run rerun --failed`），注明 `v0.1.0` 标签尚未实际推送。
+- `README.md`：CI 段与视觉基线说明同步（`race` 独立 job、`golden` 每次运行 non-gating）。三个 workflow YAML 已用 PyYAML 校验。

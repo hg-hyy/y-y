@@ -7,9 +7,16 @@ on:
 permissions:
   contents: write # the draft release, and the uploads to it
 
+# One release per tag at a time: a second push of the same tag waits instead
+# of uploading into the same draft at the same time.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   draft-release:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Check the version
@@ -53,6 +60,7 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}

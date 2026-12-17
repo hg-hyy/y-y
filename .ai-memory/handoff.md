@@ -133,3 +133,7 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 ## 2026-12-17 #39 体验项核查与补齐
 - 已完成：编辑器 `Open a file` 多选多标签（`openDocPaths`）；文件浏览器跟随 worktree（`followProject` 用 `folderFor(c).cwd`，创建/移除后调用）；Usage 图改输入/输出堆叠 + 图例 + 总成本（`usagechart.go` 从 settings.go 拆出，settings.go 784 行）；命令行帮助补 `yy mcp`/`yy skill`。测试 `TestEditorOpensSeveralFiles`、`TestWorktreeExplorerFollowsWorktree`、`TestUsagePage` 图例、`TestUsageListsSubcommands`；`budget.txt` app 17904/17239、allowlist settings.go 784；文档 README/CHANGELOG/handover §29 同步。
 - 下一步：#40 发布与 CI 收尾（CI 加 golden/`-race`、release workflow 核查与人工验证步骤记录、文档与最终提交）。
+
+## 2026-12-17 #40 发布与 CI 收尾
+- 已完成：`ci.yml` 的 `race` 独立 job、`golden` job 每次运行但 non-gating（失败上传 `*.got.png`）；`release.yml` 加同标签 `concurrency` 与超时；`docs/release.md` 补人工验证清单与重跑说明；README 同步。YAML 校验通过；待最终全量测试/重建/提交。
+- 至此 #34–#40 全部完成；剩余对外动作：推 `v0.1.0` 标签按 `docs/release.md` 清单人工验证发布与自更新/回滚。

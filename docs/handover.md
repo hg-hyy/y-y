@@ -488,3 +488,14 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **预算**：`budget.txt` 上调 `internal/app 17904 17239` 并注释；`allowlist.txt` 的 `internal/app/settings.go` 上限 845 → 784。
 - **文档**：`README.md`（Usage 页图、编辑器多选、worktree 与文件浏览器、设置面板/目录结构）、`CHANGELOG.md`、本文件、`.ai-memory/*`、`.workbuddy/memory/2026-12-17.md`。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、全量 `go test ./... -count=1` 全绿；重建 `yy.exe`。
+
+## 30. 2026-12-17 发布与 CI 收尾（#40）
+
+- **CI（`.github/workflows/ci.yml`）**：
+  - `race` 从 `test` job 拆出为独立 job（windows-latest，60 分钟，`go test -race ./internal/... -count=1 -timeout 45m`，MinGW gcc，失败上传 `race.log`），不再占用测试 job 的 45 分钟预算，并与测试并行；`test` job 保留 gofmt / vet / `go test ./...`。
+  - `golden` job 改为每次 push/PR/dispatch 都运行（不再只限手动）：`Golden tests` 步骤 `continue-on-error: true`（non-gating，像素比对依赖 runner 字体），失败时按 `steps.golden.outcome == 'failure'` 上传 `*.got.png`；真正的门禁仍是本机 `YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$' -count=1`。
+  - 其余不变：`build` job 跑 `build.cmd` 并验证 `yy.exe --version`；`cross-build` 在 ubuntu 上 `GOOS=linux GOARCH=amd64 go build ./...`。
+- **release.yml**：新增 `concurrency: release-${{ github.ref }}`（同标签发布排队，不并发上传到同一草稿）与 `draft-release`/`publish` 的 `timeout-minutes: 10`；三步流程（校验标签版本 → windows 上 vet/test 后 `go tool mygo build -platform "windows/amd64" -upload` → 草稿转正）经核查与 `docs/release.md`、`release.cmd`、`mygo.json` 一致，无需改动命令。
+- **文档**：`docs/release.md` 新增「发布后的人工验证」清单（安装包与 `yy --version`、`Check for updates` 显示版本与发布说明、`Install and restart` 与签名/SHA-256 校验、失败回滚提示、篡改更新文件被拒、验证记录写入 handover/roadmap）与失败重跑说明（`Re-run failed jobs` / `gh run rerun --failed`），并注明 `v0.1.0` 标签尚未实际推送；`README.md` 的 CI 段与视觉基线说明同步（`race` 独立 job、`golden` 每次运行 non-gating）。
+- **验证**：三个 workflow YAML 用 `yaml.safe_load` 校验可解析；本机无法运行 GitHub Actions，`release.yml` 的实际发布与自更新/回滚按 `docs/release.md` 的清单待人工执行后补记录。
+- **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、全量 `go test ./... -count=1` 全绿；重建 `yy.exe`。
