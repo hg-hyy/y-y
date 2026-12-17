@@ -9,21 +9,37 @@ import (
 
 // TestBackgroundTurnStopsTicker checks a run that finishes while another
 // chat is on show still ends its count and stops the 250ms ticker: the
-// cleanup must not sit behind the "another chat is open" early return.
+// cleanup must not sit behind the "another chat is open" early return. The
+// model call is held behind a gate, so the test acts while it is in flight
+// and no wall-clock delay can make the check flaky.
 func TestBackgroundTurnStopsTicker(t *testing.T) {
 	isolateProfile(t)
 	dir := t.TempDir()
-	_, baseURL := newFakeModel(t, modelTurn{text: "background reply", delay: 300 * time.Millisecond})
+	gate := make(chan struct{})
+	fm, baseURL := newFakeModel(t, modelTurn{text: "background reply", gate: gate})
 	yes := true
 	a, tt := appInProject(t, dir, baseURL, &yes, nil)
 	sendPrompt(t, tt, "hello from chat a")
-	// Switch away while chat A's run is still in flight.
+	background := a.cur
+	// Switch away while chat A's run is held at the model call.
 	a.newChat()
 	tt.Frame()
 	if a.running != 1 {
 		t.Fatalf("running = %d after starting a run in another chat, want 1", a.running)
 	}
+	if !a.ticking {
+		t.Fatal("the ticker stopped while the background chat is still answering")
+	}
 	deadline := time.Now().Add(10 * time.Second)
+	for fm.requests() == 0 && time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if fm.requests() == 0 {
+		t.Fatal("the model call never reached the fake model")
+	}
+	close(gate)
+	deadline = time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Frame()
 		if a.running == 0 {
@@ -36,6 +52,13 @@ func TestBackgroundTurnStopsTicker(t *testing.T) {
 	}
 	if a.ticking {
 		t.Fatal("the ticker is still running after the background turn finished")
+	}
+	if background.busy || background.cancel != nil {
+		t.Fatalf("the background chat kept busy=%v cancelSet=%v after its turn ended", background.busy, background.cancel != nil)
+	}
+	turns := background.turns
+	if len(turns) != 2 || !turns[1].done.Peek() {
+		t.Fatalf("the background reply did not finish: %d turns", len(turns))
 	}
 }
 

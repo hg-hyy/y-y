@@ -81,6 +81,7 @@ func (a *app) resend(t *turn) {
 	a.startTicker()
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancel = cancel
+	a.cur.cancel = cancel
 	if a.list != nil && a.list.Valid() {
 		a.pinned = true
 		a.list.ScrollToEnd()

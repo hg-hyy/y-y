@@ -44,6 +44,9 @@ type modelTurn struct {
 	// delay holds the answer back for that long, so a test can act while
 	// the model call is still in flight (a steer, a stop).
 	delay time.Duration
+	// gate holds the answer until the test closes it, so a test can act
+	// while the model call is certainly in flight, with no wall-clock slack.
+	gate <-chan struct{}
 }
 
 // fakeModel is a chat-completions stream that answers from a script and keeps
@@ -75,6 +78,13 @@ func newFakeModel(t *testing.T, turns ...modelTurn) (*fakeModel, string) {
 		if turn.delay > 0 {
 			select {
 			case <-time.After(turn.delay):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		if turn.gate != nil {
+			select {
+			case <-turn.gate:
 			case <-r.Context().Done():
 				return
 			}

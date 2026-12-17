@@ -7,7 +7,10 @@ cmd/yy 12 0
 # worktree.go and metapaths_test.go.
 # internal/app prod 14549 -> 14600, test 13311 -> 13366: N2 hook audit callback in
 # agent.go, hookaudit.go and hookaudit_test.go.
-internal/app 14600 13366
+# internal/app prod 14600 -> 14656, test 13366 -> 13497: N6 delete of a running chat
+# (deleted flag, finishDeleted/leaveDeletedChat/endTurnOf), gate in the fake model
+# and the gate-based TestBackgroundTurnStopsTicker plus deleterunning_test.go.
+internal/app 14656 13497
 internal/applog 105 95
 internal/approval 729 1053
 internal/archtest 4 356

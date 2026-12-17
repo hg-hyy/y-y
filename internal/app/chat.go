@@ -178,6 +178,7 @@ func (a *app) beginSend(text string) {
 	a.startTicker()
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancel = cancel
+	a.cur.cancel = cancel
 	// A send shows the new message even if the thread was scrolled up.
 	if a.list != nil && a.list.Valid() {
 		a.pinned = true
@@ -500,11 +501,7 @@ func (a *app) done(t *turn) {
 			}
 		}
 		t.done.Set(true)
-		c := a.conversationOf(t)
-		if c != nil {
-			c.busy = false
-			c.cancel = nil
-		}
+		c := a.endTurnOf(t)
 		// Messages the agent did not pick up before the run ended stay in
 		// the session's injection queue; drop them so a later run does not
 		// inject them out of order, and say so when this chat is on show.
@@ -523,7 +520,7 @@ func (a *app) done(t *turn) {
 		a.refreshChats()
 		// A reply that arrives while the window is hidden or showing another
 		// chat raises a notification; clicking it brings yy back to the chat.
-		if c != nil {
+		if c != nil && !c.deleted {
 			a.notifyTurnDone(c, t.err.Peek())
 		}
 		// The run count and the ticker belong to the app, not to the chat on
@@ -534,7 +531,7 @@ func (a *app) done(t *turn) {
 			a.running = 0
 			a.ticking = false
 		}
-		if a.cur == nil || c != a.cur {
+		if a.finishDeleted(c) || a.cur == nil || c != a.cur {
 			// Another chat is open: its own state stays as it is.
 			return
 		}

@@ -39,7 +39,10 @@ type conversation struct {
 	worktreeBranch string
 	busy           bool
 	cancel         context.CancelFunc
-	began          time.Time
+	// deleted is set when the person deletes a chat whose run is still in
+	// flight: the run is cancelled and removeConversation waits for done.
+	deleted bool
+	began   time.Time
 	// queue holds the messages typed while this chat's run was in flight:
 	// they wait in the session's injection queue for the next model call.
 	queue []queuedMsg
@@ -259,23 +262,78 @@ func (a *app) pinConversation(c *conversation) {
 }
 
 // deleteConversation takes a chat away, opening another one if it was the
-// chat on show. Messages are not kept anywhere else.
+// chat on show. A chat with a run in flight is cancelled first: the window
+// leaves it at once, and the folder and row are removed by done once the
+// turn has ended, so nothing deletes the store under the running turn. The
+// run count is decremented in done alone.
 func (a *app) deleteConversation(c *conversation) {
-	if c == nil {
+	if c == nil || c.deleted {
 		return
 	}
 	if c.busy {
-		// The run will finish unseen, so the window stops waiting for it.
+		c.deleted = true
 		if c.cancel != nil {
 			c.cancel()
 		}
-		if a.running > 0 {
-			a.running--
+		if a.cur == c {
+			a.leaveDeletedChat(c)
 		}
-		if a.running == 0 {
-			a.ticking = false
+		a.refreshChats()
+		return
+	}
+	a.removeConversation(c)
+}
+
+// finishDeleted removes a chat whose run was cancelled by a delete, now that
+// the turn has ended. It reports whether the chat was deleted.
+func (a *app) finishDeleted(c *conversation) bool {
+	if c == nil || !c.deleted {
+		return false
+	}
+	a.removeConversation(c)
+	return true
+}
+
+// leaveDeletedChat moves the window off a chat whose delete is waiting for
+// its cancelled run to end, opening another chat the way a delete does.
+func (a *app) leaveDeletedChat(c *conversation) {
+	a.closeAllTerminals()
+	a.cur = nil
+	a.active.Set(0)
+	var next *conversation
+	if best := a.latestChat(c.proj); best != nil && best != c {
+		next = best
+	}
+	if next == nil {
+		for _, x := range a.convs.Peek() {
+			if x != c {
+				next = x
+				break
+			}
 		}
 	}
+	if next != nil {
+		a.openConversation(next)
+		return
+	}
+	a.projID.Set(0)
+	a.newChat()
+}
+
+// endTurnOf clears the running state of the chat a turn belongs to and
+// returns that chat.
+func (a *app) endTurnOf(t *turn) *conversation {
+	c := a.conversationOf(t)
+	if c != nil {
+		c.busy = false
+		c.cancel = nil
+	}
+	return c
+}
+
+// removeConversation takes the chat's folder, worktree and row away and
+// opens another chat if it was the one on show.
+func (a *app) removeConversation(c *conversation) {
 	// The chat's memory and its transcript folder go with it: to the trash
 	// folder, or removed outright when the config says so.
 	if sess := a.model.forgetSession(c.id); sess != nil && a.history != nil {
