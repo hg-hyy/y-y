@@ -41,7 +41,10 @@
   五个工具都按外部工具审批（`auto`/`network`/`always` 每次询问，`unsafe` 放行）且**不可「本会话记住」**；`/plan` 与 `/tools off` 下不挂载；
   `desktop_keyboard` 的 `type` 文本按命令红线检查（`explainText`），`win+r`（打开「运行」）、`win+l`（锁屏）、`alt+f4`（关闭前台窗口）
   三个组合键硬拒；`desktop_screenshot` 的画面（PNG）作为图片随该步发给模型，不进 transcript。鼠标键盘输入发给当时的前台窗口，
-  可能落到预期之外的窗口（见第 5 节）。
+  可能落到预期之外的窗口（见第 5 节）。审批按钮在 yy 窗口里，点 Allow 会让 yy 成为前台，所以批准后 yy 先把弹窗前的前台窗口
+  放回前台再执行工具；若那时前台仍是 yy 自己，`desktop_keyboard` 直接拒绝而不是把字打进 yy 的输入框。桌面红线只约束
+  `desktop_keyboard`：`bash` 在 `network` 模式下自动放行的普通命令同样能用 PowerShell 的 `SendKeys`/`WM_CHAR` 模拟键鼠，
+  需要严格把关时请切到 `always`（每条命令都问）或 `/plan`（只读）。
 - **安装类工具写入 `.yy` 配置目录**：`skill_install` 把粘贴的 SKILL.md 写进 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`，
   `mcp_add` 把 server 写进 `config.json` 的 `mcp_servers`；两者在文件沙箱之外，但按外部工具审批（`auto`/`network`/`always`
   都会询问，`unsafe` 放行），`mcp_add` 的 stdio 命令还过红线检查；安装的 skill 会成为后续会话的指令、MCP server 之后以
@@ -192,7 +195,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | MCP tools | `yy mcp` 配置的 stdio 子进程或 HTTP 服务；stdio 子进程同样放进 kill-on-close 的 Job Object | 原生挂载时一律按外部工具审批（`unsafe` 外）；stdio server 以当前用户权限运行；超过 20000 字符的结果截断显示，完整内容保存到会话 `outputs/` |
 | Skills 脚本 | 复制到临时目录后用 python/node/bash/pwsh 执行；独立 60 秒超时并结束子进程树，输出截到 8000 字符 | 仅在开启 skills provider 时可用；`run_skill_script` 需审批（`unsafe` 外），且不能被“本会话记住”；`/plan` 下不挂载 |
 | `browser_open` / `browser_snapshot` / `browser_screenshot` / `browser_click` / `browser_type` / `browser_eval` | 在右侧面板的 WebView2 页面里加载、读取、截图、点击、输入或执行 JS（headless 无窗口，直接返回提示）；`browser_screenshot` 用 `WebView.CapturePage()` 取 PNG 并作为图片附给模型（只随该步一次） | 都需审批：`network`/`always` 下询问；`browser_eval` 按外部工具对待，`auto` 下也询问；`tools.web=false` 时与 `fetch_url`/`web_search` 一起关闭。页面里的操作带着你的登录态，可触发真实提交；截图内容会发给模型 |
-| `desktop_screenshot` / `desktop_windows` / `desktop_focus` / `desktop_mouse` / `desktop_keyboard` | 仅 Windows 挂载（`internal/desktop`，Win32 GDI `BitBlt` 截整块虚拟屏、`EnumWindows` 列可见顶层窗口、`SetForegroundWindow` 聚焦、`SendInput` 发鼠标与键盘）；`desktop_keyboard` 的 `type` 按 UTF-16 逐字符输入（≤2000 字符），`key` 支持 `ctrl+s` 一类组合键 | 按外部工具审批：`auto`/`network`/`always` 每次询问、`unsafe` 放行；**不可「本会话记住」**；`desktop_keyboard` 的 `type` 文本按命令红线检查，`win+r`/`win+l`/`alt+f4` 硬拒；`/plan` 与 `/tools off` 下不挂载；输入发给当时的前台窗口（可能落到预期之外的窗口）；`desktop_screenshot` 画面作为图片发给模型、不进 transcript；取消/急停（`Ctrl+Alt+Esc`）时立即中断 |
+| `desktop_screenshot` / `desktop_windows` / `desktop_focus` / `desktop_mouse` / `desktop_keyboard` | 仅 Windows 挂载（`internal/desktop`，Win32 GDI 用 32 位 DIB section + `BitBlt` 截整块虚拟屏、`EnumWindows` 列可见顶层窗口、`SetForegroundWindow` 聚焦、`SendInput` 发鼠标与键盘）；`desktop_keyboard` 的 `type` 按 UTF-16 逐字符输入（≤2000 字符），`key` 支持 `ctrl+s` 一类组合键 | 按外部工具审批：`auto`/`network`/`always` 每次询问、`unsafe` 放行；**不可「本会话记住」**；`desktop_keyboard` 的 `type` 文本按命令红线检查，`win+r`/`win+l`/`alt+f4` 硬拒；`/plan` 与 `/tools off` 下不挂载；批准后先把弹窗前的前台窗口放回前台再执行（`desktopfocus.go`），前台仍是 yy 自己时 `desktop_keyboard` 拒绝；输入发给当时的前台窗口（可能落到预期之外的窗口）；`desktop_screenshot` 画面作为图片发给模型、不进 transcript；取消/急停（`Ctrl+Alt+Esc`）时立即中断 |
 | `skill_install` / `mcp_add` | 进程内把粘贴的 SKILL.md 写入 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`，或把 MCP server 写入 `config.json` 的 `mcp_servers` | 写的是 yy 配置目录（不在文件沙箱内）；按外部工具审批：`auto`/`network`/`always` 下询问，`unsafe` 放行；`mcp_add` 的 stdio 命令先过红线；安装的 skill/MCP 在后续会话生效，MCP 的 stdio server 之后以当前用户权限运行 |
 | Hooks | 用户 `hooks.json` 里的 shell 命令，在本机执行 | 只来自用户 `hooks.json`，且文件必须带 yy 签名（未签名/被改动时不运行，设置页确认哈希后重新签名）；`pre_bash` 失败会拒绝命令，其它 hook 失败只忽略；文件工具（所有模式）与 shell 命令都不能写 hooks.json/配置（沙箱 + `CONFIG_TAMPER` 红线）；每次运行写审计（事件、结果、命令哈希，不记命令全文） |
 | 语音输入 | 系统默认麦克风录 16 kHz 单声道 WAV，POST 到 OpenAI 兼容的 `/audio/transcriptions` | 自定义端点必须 `https`（回环地址可用 `http`），只用 `auth.json` 里独立的 `stt` key（绝不发模型 key），首次使用/地址变化须弹窗确认；每次发送写审计（`TypeVoice`）；识别文本填入输入框不自动发送 |

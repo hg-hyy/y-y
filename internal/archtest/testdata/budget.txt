@@ -72,7 +72,10 @@ cmd/yy 12 0
 # shortcuts.go split from config.go), the stop shortcut in globalshortcuts.go,
 # and tests (desktoptools_test.go, globalshortcuts_test.go, tools_schema_test.go,
 # phase6/phase7 flow tests).
-internal/app 17005 16134
+# internal/app prod 17005 -> 17036, test 16134 -> 16182: desktopFocusAsk
+# (desktopfocus.go) puts the pre-dialog foreground window back after Allow so
+# desktop input does not land in yy's own window, with desktopfocus_test.go.
+internal/app 17036 16182
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -89,7 +92,10 @@ internal/audit 529 321
 internal/compact 174 160
 # internal/desktop: Windows computer-use core (screen capture, window list and
 # focus, mouse and keyboard input through SendInput, with ctx checks).
-internal/desktop 847 177
+# internal/desktop prod 847 -> 880: screenshot fills a 32-bit DIB section in
+# place (GetDIBits fails on large screens with no error code), ForegroundWindow
+# and the own-window guard for Keyboard.
+internal/desktop 880 177
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.

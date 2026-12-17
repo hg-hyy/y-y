@@ -15,6 +15,9 @@ func Windows(context.Context) ([]Window, error) { return nil, ErrUnsupported }
 // FocusWindow is not available on this system.
 func FocusWindow(context.Context, uintptr) error { return ErrUnsupported }
 
+// ForegroundWindow is not available on this system.
+func ForegroundWindow() uintptr { return 0 }
+
 // Mouse is not available on this system.
 func Mouse(context.Context, MouseAction) error { return ErrUnsupported }
 

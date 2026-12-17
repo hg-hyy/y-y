@@ -901,7 +901,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		agent.Stream(true),
 		agent.WithInstructions(a.instructions(store.Path())),
 	}
-	bridge := &approval.Bridge{Mode: a.mode, Ask: ask, OnRefusal: a.redlineRefused}
+	bridge := &approval.Bridge{Mode: a.mode, Ask: desktopFocusAsk(ask), OnRefusal: a.redlineRefused}
 	var full strings.Builder
 	onUpdate := func(update *agent.ResponseUpdate) {
 		for _, ct := range update.Contents {

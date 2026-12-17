@@ -221,6 +221,11 @@ func Keyboard(ctx context.Context, a KeyAction) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if ownWindowInFront() {
+		// Approval is clicked inside yy, and a failed focus restore leaves yy
+		// in front: typing would land in yy's own chat box.
+		return errors.New("yy's own window has the keyboard focus; call desktop_focus on the target window first")
+	}
 	return withDPI(func() error {
 		if a.Action == "key" {
 			return pressChord(ctx, a.Keys)

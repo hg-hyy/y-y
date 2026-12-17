@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"os"
 	"runtime"
 	"sort"
 	"strings"
@@ -42,14 +43,14 @@ var (
 	procSendInput                    = user32.NewProc("SendInput")
 	procVkKeyScanW                   = user32.NewProc("VkKeyScanW")
 	procSetThreadDpiAwarenessContext = user32.NewProc("SetThreadDpiAwarenessContext")
+	procGetWindowThreadProcessId     = user32.NewProc("GetWindowThreadProcessId")
 
-	procCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
-	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
-	procSelectObject           = gdi32.NewProc("SelectObject")
-	procBitBlt                 = gdi32.NewProc("BitBlt")
-	procGetDIBits              = gdi32.NewProc("GetDIBits")
-	procDeleteObject           = gdi32.NewProc("DeleteObject")
-	procDeleteDC               = gdi32.NewProc("DeleteDC")
+	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
+	procCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
+	procSelectObject       = gdi32.NewProc("SelectObject")
+	procBitBlt             = gdi32.NewProc("BitBlt")
+	procDeleteObject       = gdi32.NewProc("DeleteObject")
+	procDeleteDC           = gdi32.NewProc("DeleteDC")
 )
 
 const (
@@ -89,7 +90,12 @@ func lastErr(err error) error {
 	if err != nil && !errors.Is(err, windows.ERROR_SUCCESS) {
 		return err
 	}
-	return windows.GetLastError()
+	if e := windows.GetLastError(); e != nil {
+		return e
+	}
+	// Some GDI calls fail without setting a last error; never hand a nil
+	// error to %w, which would print %!w(<nil>).
+	return errors.New("Windows gave no error detail")
 }
 
 // Screenshot captures the whole virtual screen (every monitor) as a PNG and
@@ -116,17 +122,9 @@ func Screenshot(ctx context.Context) ([]byte, int, int, error) {
 			return errors.New("CreateCompatibleDC failed")
 		}
 		defer procDeleteDC.Call(hdcMem)
-		hbmp, _, _ := procCreateCompatibleBitmap.Call(hdcScreen, uintptr(vw), uintptr(vh))
-		if hbmp == 0 {
-			return errors.New("CreateCompatibleBitmap failed")
-		}
-		defer procDeleteObject.Call(hbmp)
-		old, _, _ := procSelectObject.Call(hdcMem, hbmp)
-		ok, _, callErr := procBitBlt.Call(hdcMem, 0, 0, uintptr(vw), uintptr(vh), hdcScreen, uintptr(int64(vx)), uintptr(int64(vy)), srcCopy|captureBlt)
-		procSelectObject.Call(hdcMem, old)
-		if ok == 0 {
-			return fmt.Errorf("BitBlt failed: %w", lastErr(callErr))
-		}
+		// A top-down 32-bit DIB section is filled in place by BitBlt, so
+		// the pixels are read straight from its memory: no GetDIBits copy,
+		// which fails with no error code on large screens in some sessions.
 		bmi := bitmapInfoHeader{
 			biSize:        40,
 			biWidth:       int32(vw),
@@ -135,14 +133,22 @@ func Screenshot(ctx context.Context) ([]byte, int, int, error) {
 			biBitCount:    32,
 			biCompression: 0, // BI_RGB
 		}
-		buf := make([]byte, vw*vh*4)
-		lines, _, callErr := procGetDIBits.Call(hdcMem, hbmp, 0, uintptr(vh), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&bmi)), 0)
-		if lines == 0 {
-			return fmt.Errorf("GetDIBits failed: %w", lastErr(callErr))
+		var bits unsafe.Pointer
+		hbmp, _, callErr := procCreateDIBSection.Call(hdcMem, uintptr(unsafe.Pointer(&bmi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+		if hbmp == 0 || bits == nil {
+			return fmt.Errorf("CreateDIBSection failed: %w", lastErr(callErr))
 		}
+		defer procDeleteObject.Call(hbmp)
+		old, _, _ := procSelectObject.Call(hdcMem, hbmp)
+		ok, _, callErr := procBitBlt.Call(hdcMem, 0, 0, uintptr(vw), uintptr(vh), hdcScreen, uintptr(int64(vx)), uintptr(int64(vy)), srcCopy|captureBlt)
+		procSelectObject.Call(hdcMem, old)
+		if ok == 0 {
+			return fmt.Errorf("BitBlt failed: %w", lastErr(callErr))
+		}
+		pix := unsafe.Slice((*byte)(bits), vw*vh*4)
 		img := image.NewNRGBA(image.Rect(0, 0, vw, vh))
 		for i := 0; i < vw*vh; i++ {
-			b, g, r := buf[i*4], buf[i*4+1], buf[i*4+2]
+			b, g, r := pix[i*4], pix[i*4+1], pix[i*4+2]
 			img.Pix[i*4] = r
 			img.Pix[i*4+1] = g
 			img.Pix[i*4+2] = b
@@ -159,6 +165,25 @@ func Screenshot(ctx context.Context) ([]byte, int, int, error) {
 		return nil, 0, 0, err
 	}
 	return data, w, h, nil
+}
+
+// ForegroundWindow returns the window that has the keyboard focus, or 0 when
+// there is none.
+func ForegroundWindow() uintptr {
+	fg, _, _ := procGetForegroundWindow.Call()
+	return fg
+}
+
+// ownWindowInFront reports whether yy itself is the foreground window. Input
+// aimed at another program would otherwise land in yy's own chat box.
+func ownWindowInFront() bool {
+	fg := ForegroundWindow()
+	if fg == 0 {
+		return false
+	}
+	var pid uint32
+	procGetWindowThreadProcessId.Call(fg, uintptr(unsafe.Pointer(&pid)))
+	return pid == uint32(os.Getpid())
 }
 
 // bitmapInfoHeader is Win32 BITMAPINFOHEADER (BITMAPINFO without the colour
