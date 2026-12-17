@@ -76,16 +76,19 @@ func (m *model) prepare(a *app) *agent.Agent {
 		option.WithBaseURL(m.cfg.BaseURL),
 	)
 	// yy's own tools, and when the config asks for them the MCP servers'
-	// tools and the native skills provider.
+	// tools and the native skills provider. Plan mode mounts read-only tools
+	// only: no MCP server is started and the skills provider (whose tools
+	// include run_skill_script) stays out until plan mode is turned off.
+	plan := a.planOn() && !a.toolsMinimal()
 	list := a.tools()
 	var mcpClient *mcp.Client
-	if m.cfg.MCP.mountTools() && len(m.cfg.MCPServers) > 0 {
+	if !plan && m.cfg.MCP.mountTools() && len(m.cfg.MCPServers) > 0 {
 		mcpClient = mcp.NewClient(m.cfg.MCPServers)
 		list = append(list, a.mcpTools(mcpClient)...)
 	}
 	var providers []agent.ContextProvider
 	var skillsProv *agentskills.ContextProvider
-	if m.cfg.Skills.provider() {
+	if !plan && m.cfg.Skills.provider() {
 		skillsProv = newSkillsProvider(a)
 		providers = append(providers, skillsProv)
 	}
@@ -306,13 +309,6 @@ func (a *app) instructions(transcriptPath string) string {
 	}
 	return prompt.DefaultInstructions(a.cfg.Tools.web(), transcriptPath)
 }
-
-// planInstructions is put in front of the normal prompt while plan mode is
-// on: read-only exploration and a written plan, no edits, commands or
-// installs until the person turns it off.
-const planInstructions = "# Plan mode\n\nYou are in PLAN mode for this session: explore with read-only tools only (read_file, rg, calculate, now" +
-	", web reads and ask_user when available). Do not modify files, run shell commands, use ssh or ssh_file, MCP tools, skills scripts or install anything. " +
-	"Return a clear, concrete plan with the files and changes you would make; the person turns plan mode off when they want it carried out."
 
 // planOn reports whether the session-only read-only plan mode is on.
 func (a *app) planOn() bool {

@@ -1,8 +1,12 @@
 package app
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"yy/internal/mcp"
 )
 
 // TestPlanModeIsReadOnlyUntilTurnedOff checks /plan on mounts only read tools
@@ -60,6 +64,109 @@ func TestPlanModeIsReadOnlyUntilTurnedOff(t *testing.T) {
 	with := toolNamesIn(fm.bodyAt(1))
 	if !with["write_file"] || !with["bash"] || !with["read_file"] {
 		t.Fatalf("normal tools were not restored: %v", with)
+	}
+}
+
+// TestPlanModeFiltersMCPAndSkillTools checks plan mode does not mount the
+// MCP servers' tools or the skills provider's tools (load_skill,
+// read_skill_resource, run_skill_script), and that /plan off restores them.
+func TestPlanModeFiltersMCPAndSkillTools(t *testing.T) {
+	home, _ := isolateHome(t)
+	dir := t.TempDir()
+	writeSkill(t, filepath.Join(home, ".yy", "skills"), "calc",
+		"---\nname: calc\ndescription: Adds numbers with a script\n---\nUse the add script to sum numbers.\n")
+	url := fakeMCPHTTP(t, "echo", "Echo text back", "text")
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: "here is the plan"},
+		modelTurn{text: "done"},
+	)
+	trusted := true
+	mount := true
+	provider := true
+	a, tt := appInProject(t, dir, baseURL, &trusted, func(c *config) {
+		c.MCPServers = map[string]mcp.Server{"fake": {URL: url}}
+		c.MCP = mcpConfig{MountTools: &mount}
+		c.Skills = skillsConfig{Provider: &provider}
+	})
+	sendPrompt(t, tt, "/plan on")
+	tt.Frame()
+	if !a.planOn() {
+		t.Fatalf("plan mode is not on: %q", tt.Texts())
+	}
+	sendPrompt(t, tt, "look around and make a plan")
+	waitTurnDone(t, tt, a, 4)
+	body := fm.bodyAt(0)
+	if body == nil {
+		t.Fatal("the model was not called in plan mode")
+	}
+	without := toolNamesIn(body)
+	for _, banned := range []string{"mcp__fake__echo", "load_skill", "read_skill_resource", "run_skill_script"} {
+		if without[banned] {
+			t.Errorf("plan request still offers %s", banned)
+		}
+	}
+	if !without["read_file"] || !without["rg"] {
+		t.Errorf("plan request lacks read tools: %v", without)
+	}
+
+	// Turning plan mode off restores the MCP and skill tools.
+	sendPrompt(t, tt, "/plan off")
+	tt.Frame()
+	if a.planOn() {
+		t.Fatal("plan mode is still on after /plan off")
+	}
+	sendPrompt(t, tt, "carry it out")
+	waitTurnDone(t, tt, a, 8)
+	with := toolNamesIn(fm.bodyAt(1))
+	for _, want := range []string{"mcp__fake__echo", "load_skill", "read_skill_resource", "run_skill_script"} {
+		if !with[want] {
+			t.Errorf("normal request lacks %s: %v", want, with)
+		}
+	}
+}
+
+// TestPlanCommandWaitsForRunningTurn checks /plan is refused while a reply is
+// in flight and works again once the run has stopped.
+func TestPlanCommandWaitsForRunningTurn(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: "slow answer", delay: 5 * time.Second},
+		modelTurn{text: "done"},
+	)
+	trusted := true
+	a, tt := appInProject(t, dir, baseURL, &trusted, nil)
+	sendPrompt(t, tt, "start")
+	waitRequests(t, tt, fm, 1)
+	if !a.busy.Peek() {
+		t.Fatal("not busy while the slow reply is in flight")
+	}
+	typeEnter(t, tt, "/plan on")
+	if a.planOn() {
+		t.Fatal("plan mode turned on while a run was in flight")
+	}
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "before changing plan mode") {
+		t.Fatalf("no notice that /plan waits for the run: %q", tt.Texts())
+	}
+	// The run can still be stopped, and /plan works once it is idle.
+	typeEnter(t, tt, "/stop")
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && a.busy.Peek() {
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if a.busy.Peek() {
+		t.Fatal("still busy after /stop")
+	}
+	sendPrompt(t, tt, "/plan on")
+	tt.Frame()
+	if !a.planOn() {
+		t.Fatalf("/plan on was refused after the run stopped: %q", tt.Texts())
+	}
+	sendPrompt(t, tt, "/plan off")
+	tt.Frame()
+	if a.planOn() {
+		t.Fatal("plan mode stayed on after /plan off")
 	}
 }
 

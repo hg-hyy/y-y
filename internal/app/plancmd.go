@@ -5,8 +5,21 @@ package app
 
 import "strings"
 
+// planInstructions is put in front of the normal prompt while plan mode is
+// on: read-only exploration and a written plan, no edits, commands or
+// installs until the person turns it off.
+const planInstructions = "# Plan mode\n\nYou are in PLAN mode for this session: explore with read-only tools only (read_file, rg, calculate, now" +
+	", web reads and ask_user when available). Do not modify files, run shell commands, use ssh or ssh_file, MCP tools, skills scripts or install anything. " +
+	"Return a clear, concrete plan with the files and changes you would make; the person turns plan mode off when they want it carried out."
+
 // planCommand answers /plan [on|off].
 func (a *app) planCommand(cmd string, fields []string) {
+	// Switching rebuilds the agent and its tool set; wait until the run in
+	// flight has finished so a tool is never pulled out from under it.
+	if a.busy.Peek() {
+		a.notice(cmd, tr("A run is in flight: wait for it to finish or stop it before changing plan mode.", "有任务正在进行：请等待完成或先停止，再切换规划模式。"))
+		return
+	}
 	on := !a.planOn()
 	if len(fields) > 1 {
 		switch strings.ToLower(fields[1]) {

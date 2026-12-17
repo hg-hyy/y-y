@@ -23,7 +23,9 @@ cmd/yy 12 0
 # sshterminal.go and the /worktree test waiting for the real reply turn.
 # internal/app prod 14941 -> 15171, test 13870 -> 14150: N10 separate STT key in
 # auth.json, https check, endpoint confirmation dialog (voice.go, voice_endpoint_test.go).
-internal/app 15171 14150
+# internal/app prod 15171 -> 15180, test 14150 -> 14257: N11 plan mode filters
+# MCP and skill tools, /plan busy gate, plan filter tests.
+internal/app 15180 14257
 internal/applog 105 95
 internal/approval 729 1053
 internal/archtest 4 356
