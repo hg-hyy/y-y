@@ -104,7 +104,10 @@ func (a *app) settingsTitle() string {
 // left, the page on show to the right.
 func (a *app) settingsDialog() {
 	ui.Dialog(a.open, func(panel ui.Element) {
-		panel.Style(s.Width(880), s.Height(620), s.Padding(0), s.Gap(0), s.Background(bgCard),
+		// ui.Dialog's base style caps a panel at 560 wide; the sheet asks for
+		// more, so its own MaxWidth/MaxHeight must lift that cap too.
+		panel.Style(s.Width(880), s.Height(620), s.MaxWidth(880), s.MaxHeight(620),
+			s.Padding(0), s.Gap(0), s.Background(bgCard),
 			s.Radius(18), s.BorderWidth(1), s.BorderColor(fgLine), s.Overflow(s.Clip))
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 			// The navigation: one button per page, the page on show lit.

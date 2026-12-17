@@ -1,5 +1,6 @@
 # Build output: yy.exe is rebuilt by build.cmd, not tracked.
 yy.exe
+yy.new.exe
 *.exe
 *.exe~
 

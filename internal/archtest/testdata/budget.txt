@@ -42,7 +42,10 @@ cmd/yy 12 0
 # internal/app prod 15691 -> 15712, test 15038 -> 15068: pinToEnd scrolls again
 # after layout (scroll.go, chat.go, edit.go, view.go) and the command scroll test
 # (scroll_test.go); the user message time shows on hover only.
-internal/app 15712 15068
+# internal/app prod 15712 -> 15715, test 15068 -> 15101: the settings sheet lifts
+# ui.Dialog's 560px MaxWidth/MaxHeight cap (settings.go) and settings_size_test.go
+# guards the 880x620 size.
+internal/app 15715 15101
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
