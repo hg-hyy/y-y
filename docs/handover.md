@@ -713,3 +713,11 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **更新区三卡片（`update.go` `settingsUpdateSection`）**：通用页「更新」用 `settingsSection` 不再套卡片，内含三张 `cardFrame()` 条目卡——① 检查更新：状态（`updateNote`，空时「尚未检查更新」）、当前版本 `yy v<Version>`、右侧「检查更新」与「安装并重启」；② 自动检查更新：图标 + 标题 + 「启动时检查一次」+ `settingsSwitch` 开关（`ui.ToggleBase` + `Draw` 画圆角滑轨与白色旋钮）；③ 更新内容：`CollapsibleBase` 折叠卡片，标题行含 `docIcon`、标题、副标题（`yy v<version>` 或「暂无新版本」）与上下 chevron，展开显示 `updateNoteItems` 列表（空时「暂无更新内容。」）。新增 `clockIcon`（`icons.go`）。
 - **新配置项**：`config.CheckUpdates *bool json:"checkUpdates,omitempty"`（未写默认开启，`checkUpdates()`），`view.go` 新增 `fAutoCheck` 信号，`openSettings` 读取、`saveSettings` 写回，`entry.go` 启动时仅当开启才 `autoCheckUpdates()`；README `config.json` 示例与字段说明补充 `checkUpdates`。
 - **测试**：`TestUpdateFoundAndInstalled`、`TestUpdateNotesShownAsList` 先点「Release notes/更新内容」展开再断言说明列表；golden `settings_light/dark` 重录并通过 `YY_GOLDEN=1`；`view.go` 压回 1252 行（压缩两处字段注释）；`budget.txt` `internal/app 21361 21612`（并注明原因）；`internal/archtest` 通过。
+
+## 45. 2026-12-18 模型页表单三列（配置名称 / 配置项 / 配置说明）
+
+- **范围**：仅模型页（`settingsModel` 的「模型接口」与「语音转写」两张卡）；通用页、安全页、规则表、审批/审计等其余设置项保持原布局（通用页仍是名称左、控件右的 space between；`selectField`/`textField` 仍是标签在上）。
+- **三列（`internal/app/settings.go`）**：`modelField(label, hint, control)` 为一行 `ui.Row`（`Width(Fill)`、`Align(Center)`、`Gap(12)`）——左列配置名称（12.5px `fgText`、宽 160、`NoShrink`、最多 2 行）；中列配置项（`ui.Column` `Grow(1)` + `MinWidth(0)`）；右列配置说明（11.5px `fgFaint`、宽 200、`NoShrink`、最多 2 行）。`modelSelect(label, hint, value, options, name)` 为下拉行（`Width(Fill)`、高 32、圆角 9、`bgCard`、`fgBorder`、13px、`Justify(Center)`、`Gap(6)`，文字与箭头居中）；`modelText(label, hint, value, placeholder, password)` 为输入行（`Width(Fill)`、高 32、圆角 9、`bgCard`、`fgBorder`、13px）。
+- **说明列文案**：服务商 `openai`；接口地址 `示例 https://api.openai.com/v1 · 必填`；API 密钥 `示例 sk-… · 必填`；模型 `示例 gpt-4.1-mini · 必填`；语音转写三项 `示例 https://api.openai.com/v1 · 可选`、`示例 whisper-1 · 可选`、`示例 sk-… · 可选`（标签里的「（可选）/(optional)」移除，由说明列承载）。
+- **未改动的部分**：`projects.go`/`sshterminal.go` 的 `textField` 调用保持标签在上；golden 仅 `settings_light/dark`（截取模型页）重录并通过 `YY_GOLDEN=1`。
+- **门禁**：`budget.txt` `internal/app 21361 21612` → `21391 21612`（并注明原因）；`go test ./internal/archtest -count=1` 通过。

@@ -139,15 +139,15 @@ func settingsPage(body func()) {
 func (a *app) settingsModel() {
 	settingsPage(func() {
 		settingsCard(tr("Model endpoint", "模型接口"), func() {
-			a.selectField(tr("Provider", "服务商"), a.fProvider, []string{"openai"}, func(v string) string { return v })
-			a.textField(tr("Base URL", "接口地址"), a.fBase, "https://api.openai.com/v1", false)
-			a.textField(tr("API key", "API 密钥"), a.fKey, "sk-…", true)
-			a.textField(tr("Model", "模型"), a.fModel, "gpt-4.1-mini", false)
+			a.modelSelect(tr("Provider", "服务商"), "openai", a.fProvider, []string{"openai"}, func(v string) string { return v })
+			a.modelText(tr("Base URL", "接口地址"), tr("e.g. https://api.openai.com/v1 · required", "示例 https://api.openai.com/v1 · 必填"), a.fBase, "https://api.openai.com/v1", false)
+			a.modelText(tr("API key", "API 密钥"), tr("e.g. sk-… · required", "示例 sk-… · 必填"), a.fKey, "sk-…", true)
+			a.modelText(tr("Model", "模型"), tr("e.g. gpt-4.1-mini · required", "示例 gpt-4.1-mini · 必填"), a.fModel, "gpt-4.1-mini", false)
 		})
 		settingsCard(tr("Speech-to-text", "语音转写"), func() {
-			a.textField(tr("Speech-to-text base URL (optional)", "语音转写接口地址（可选）"), a.fSTTBase, "https://api.openai.com/v1", false)
-			a.textField(tr("Speech-to-text model (optional)", "语音转写模型（可选）"), a.fSTTModel, "whisper-1", false)
-			a.textField(tr("Speech-to-text API key (optional)", "语音转写 API 密钥（可选）"), a.fSTTKey, "sk-…", true)
+			a.modelText(tr("Speech-to-text base URL", "语音转写接口地址"), tr("e.g. https://api.openai.com/v1 · optional", "示例 https://api.openai.com/v1 · 可选"), a.fSTTBase, "https://api.openai.com/v1", false)
+			a.modelText(tr("Speech-to-text model", "语音转写模型"), tr("e.g. whisper-1 · optional", "示例 whisper-1 · 可选"), a.fSTTModel, "whisper-1", false)
+			a.modelText(tr("Speech-to-text API key", "语音转写 API 密钥"), tr("e.g. sk-… · optional", "示例 sk-… · 可选"), a.fSTTKey, "sk-…", true)
 		})
 		settingsCard(tr("MCP servers", "MCP 服务"), a.settingsMCP)
 		settingsCard(tr("Skills", "技能"), a.settingsSkills)
@@ -359,6 +359,37 @@ func (a *app) textField(label string, value *ui.Signal[string], placeholder stri
 			input.Password(true)
 		}
 		input.Style(s.Height(32), s.Padding(4, 9), s.Radius(9), s.Background(bgCard),
+			s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13), s.TextColor(fgText))
+	})
+}
+
+// modelField is one three-column row of the model page: the name, the control
+// and a hint with an example and whether the value is required.
+func modelField(label, hint string, control func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+		ui.Text(label).Style(s.FontSize(12.5), s.TextColor(fgText), s.Width(160), s.NoShrink(true), s.MaxLines(2))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(control)
+		ui.Text(hint).Style(s.FontSize(11.5), s.TextColor(fgFaint), s.Width(200), s.NoShrink(true), s.MaxLines(2))
+	})
+}
+
+// modelSelect is a drop-down row of the model page.
+func (a *app) modelSelect(label, hint string, value *ui.Signal[string], options []string, name func(string) string) {
+	modelField(label, hint, func() {
+		ui.SelectNamed(value, options, name).Style(s.Width(s.Fill), s.Height(32), s.Radius(9), s.Padding(4, 9),
+			s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13),
+			s.Justify(s.Center), s.Gap(6))
+	})
+}
+
+// modelText is an input row of the model page.
+func (a *app) modelText(label, hint string, value *ui.Signal[string], placeholder string, password bool) {
+	modelField(label, hint, func() {
+		input := ui.TextInput(value).Placeholder(placeholder)
+		if password {
+			input.Password(true)
+		}
+		input.Style(s.Width(s.Fill), s.Height(32), s.Padding(4, 9), s.Radius(9), s.Background(bgCard),
 			s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13), s.TextColor(fgText))
 	})
 }

@@ -177,7 +177,10 @@ cmd/yy 12 0
 # selects center their value, approval and audit rows show two lines, and the
 # updates area becomes three item cards with a startup check switch
 # (CheckUpdates in config.json) and a foldable release notes item.
-internal/app 21361 21612
+# internal/app prod 21361 -> 21391: the model page forms (model endpoint and
+# speech-to-text) use three columns - name, control, hint with an example and
+# required/optional (modelField, modelSelect, modelText in settings.go).
+internal/app 21391 21612
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
