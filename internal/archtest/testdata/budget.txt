@@ -194,9 +194,9 @@ internal/applog 105 95
 # never remembered, and its dialog label/detail name the group; with
 # requesttools_test.go.
 internal/approval 1560 1832
-# internal/archtest test 356 -> 576: docs gate D0-D7 in docs_test.go
+# internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
-internal/archtest 4 576
+internal/archtest 4 606
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.

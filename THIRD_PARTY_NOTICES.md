@@ -58,7 +58,7 @@ LICENSE 的 repi 中的任何代码。
 - **kero**（MIT）：SSH 终端插件 `Options.Conn` / 重连界面思路的设计参考。
 - **FreeHand**（MIT，Alpha，无原生 Windows 支持）：大输出落盘、截断视图与压缩兜底等
   语义参考。
-- **harness-调研报告 / yy-调研报告 / yy-internal-app-优化方案**：内部调研文档，
+- **harness-research / yy-research-report-2026-12-16 / internal-app-optimization**：内部调研文档，
   只作设计依据。
 
 ## 明确未使用

@@ -36,16 +36,16 @@
     "note": "路线；已完成项见 handover 日志"
   },
   {
-    "path": "docs/2026-12-18-docs-治理方案.md",
+    "path": "docs/docs-governance.md",
     "status": "active",
     "title": "docs 治理方案 v2：借鉴 TestStudio 文档门禁 + yy 文档整理",
     "date": "2026-12-18",
     "topic": "docs-governance",
     "as_of": "a1f1376",
-    "note": "本文即 docs 目录的维护约定"
+    "note": "docs 目录的维护约定：命名规则、registry schema、门禁 D0–D12"
   },
   {
-    "path": "docs/2026-12-18-yy-agent-评测集设计.md",
+    "path": "docs/eval-set-design.md",
     "status": "implemented",
     "title": "yy Agent 评测集设计（2026-12-18）",
     "date": "2026-12-18",
@@ -54,16 +54,16 @@
     "note": "S1–S4 已落地（internal/eval）"
   },
   {
-    "path": "docs/yy-vs-TestStudio-agent-差异比对.md",
+    "path": "docs/yy-vs-teststudio-agent-compare.md",
     "status": "active",
     "title": "yy × TestStudio：Agent 层交叉比对",
     "date": "2026-12-18",
     "topic": "agent-compare",
     "as_of": "a1f1376",
-    "note": "唯一权威对比文档；§19 已并入原 对比.md 独有内容"
+    "note": "唯一权威对比文档；§19 已并入原对比文档独有内容"
   },
   {
-    "path": "docs/yy-sandbox-rules-设计.md",
+    "path": "docs/sandbox-rules-design.md",
     "status": "implemented",
     "title": "yy sandbox 规则设计：per-path × read/write/delete",
     "date": "2026-12-17",
@@ -72,7 +72,7 @@
     "note": "规则表已落地"
   },
   {
-    "path": "docs/yy-审计报告.md",
+    "path": "docs/audit-report.md",
     "status": "reference",
     "title": "yy 安全与质量审计报告",
     "date": "2026-12-17",
@@ -81,7 +81,7 @@
     "note": "对 5319a8d 的审计；N1–N12 已修复"
   },
   {
-    "path": "docs/yy-借鉴方案.md",
+    "path": "docs/adoption-plan.md",
     "status": "reference",
     "title": "yy 借鉴方案：从 Pi / ConeCode / FreeHand / cove 取什么，怎么落",
     "date": "2026-12-17",
@@ -89,7 +89,7 @@
     "note": "决策依据；落地见 roadmap 与 handover"
   },
   {
-    "path": "docs/yy-internal-app-优化方案.md",
+    "path": "docs/internal-app-optimization.md",
     "status": "reference",
     "title": "internal/app 优化方案（yy）",
     "date": "2026-12-16",
@@ -98,7 +98,7 @@
     "note": "基线为 6080193；现状以 facts 为准"
   },
   {
-    "path": "docs/mygo-调研报告.md",
+    "path": "docs/mygo-research.md",
     "status": "reference",
     "title": "MyGo 生态工作区调研报告",
     "date": "2026-12-16",
@@ -106,7 +106,7 @@
     "note": "冻结调研"
   },
   {
-    "path": "docs/harness-调研报告.md",
+    "path": "docs/harness-research.md",
     "status": "reference",
     "title": "harness.md —— 最小 harness 与重 harness：FreeHand 与 AF-Go 的逐条对照",
     "date": "2026-12-16",
@@ -114,7 +114,7 @@
     "note": "冻结调研"
   },
   {
-    "path": "docs/pi-调研报告.md",
+    "path": "docs/pi-research.md",
     "status": "reference",
     "title": "Pi 深度调研报告",
     "date": "2026-12-17",
@@ -122,7 +122,7 @@
     "note": "冻结调研"
   },
   {
-    "path": "docs/conecode-调研报告.md",
+    "path": "docs/conecode-research.md",
     "status": "reference",
     "title": "ConeCode 深度调研报告",
     "date": "2026-12-17",
@@ -130,7 +130,7 @@
     "note": "冻结调研"
   },
   {
-    "path": "docs/antigravity-调研报告.md",
+    "path": "docs/antigravity-research.md",
     "status": "reference",
     "title": "Google Antigravity 深度调研",
     "date": "2026-12-17",
@@ -138,7 +138,7 @@
     "note": "冻结调研"
   },
   {
-    "path": "docs/claude-code-best-practice-调研报告.md",
+    "path": "docs/claude-code-best-practice-research.md",
     "status": "reference",
     "title": "claude-code-best-practice 深度调研报告",
     "date": "2026-12-17",
@@ -146,7 +146,7 @@
     "note": "冻结调研"
   },
   {
-    "path": "docs/agent-memory-context-仓库调研.md",
+    "path": "docs/agent-memory-context-research.md",
     "status": "reference",
     "title": "Agent 记忆与上下文：GitHub 优质仓库调研",
     "date": "2026-12-17",
@@ -162,12 +162,12 @@
     "note": "只追加；最新批次在文末"
   },
   {
-    "path": "docs/reference/teststudio/Agent-Harness横向交叉验证-8个主流Agent×五层质量闸门.md",
+    "path": "docs/reference/teststudio/agent-harness-cross-validation.md",
     "status": "reference",
     "title": "Agent Harness 横向交叉验证报告（8 个主流 Agent × 五层质量闸门）",
     "date": "2026-12-18",
     "topic": "ts-ref-harness-gates",
-    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+    "note": "TestStudio docs 复制（冻结参考，正文未改）；原文件名 Agent-Harness横向交叉验证-8个主流Agent×五层质量闸门.md"
   },
   {
     "path": "docs/reference/teststudio/agent-budget-2026-11-17.md",
@@ -258,12 +258,12 @@
     "note": "TestStudio docs 复制（冻结参考，正文未改）"
   },
   {
-    "path": "docs/reference/teststudio/system-prompts-leaks-深度调研.md",
+    "path": "docs/reference/teststudio/system-prompts-leaks-research.md",
     "status": "reference",
     "title": "系统提示词语料库调研：system_prompts_leaks",
     "date": "2026-12-18",
     "topic": "ts-ref-system-prompts",
-    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+    "note": "TestStudio docs 复制（冻结参考，正文未改）；原文件名 system-prompts-leaks-深度调研.md"
   },
   {
     "path": "docs/reference/teststudio/tool-boundaries-research-2026-12-08.md",

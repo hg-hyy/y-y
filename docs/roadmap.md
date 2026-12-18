@@ -1,8 +1,8 @@
 # yy 后续开发路线图
 
-> 初版：2026-12-16 · 第 2 版修订：2026-12-16（交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 新增附录 B.8/C） · 第 3 版（2026-12-17）：新增 §7 剩余工作开发计划（SFTP 选型 `pkg/sftp`） · 2026-12-18：docs 整理（`yy-调研报告.md` 归档至 `_archive/`，基线更新）
+> 初版：2026-12-16 · 第 2 版修订：2026-12-16（交叉验证 `_archive/yy-research-report-2026-12-16.md`、`harness-research.md`、`internal-app-optimization.md` 与 `mygo-research.md` 新增附录 B.8/C） · 第 3 版（2026-12-17）：新增 §7 剩余工作开发计划（SFTP 选型 `pkg/sftp`） · 2026-12-18：docs 整理（`_archive/yy-research-report-2026-12-16.md` 归档至 `_archive/`，基线更新）
 > 基线：文档整理时 HEAD `a1f1376`（当前代码/测试数字以 `git log` 与 `docs/generated/facts.md` 为准，不在此手写；初版基线为 `834ef7d`）
-> 依据：[`mygo-调研报告.md`](mygo-调研报告.md)（含附录 B.8/C）、[`harness-调研报告.md`](harness-调研报告.md)、[`_archive/yy-调研报告-2026-12-16.md`](_archive/yy-调研报告-2026-12-16.md)（已归档，历史基线）、[`yy-internal-app-优化方案.md`](yy-internal-app-优化方案.md) 与 `D:\github\mygo` 源码交叉验证、[`handover.md`](handover.md) §3、yy 当前实现实测
+> 依据：[`mygo-research.md`](mygo-research.md)（含附录 B.8/C）、[`harness-research.md`](harness-research.md)、[`_archive/yy-research-report-2026-12-16.md`](_archive/yy-research-report-2026-12-16.md)（已归档，历史基线）、[`internal-app-optimization.md`](internal-app-optimization.md) 与 `D:\github\mygo` 源码交叉验证、[`handover.md`](handover.md) §3、yy 当前实现实测
 > 相关文档：[`port-design.md`](port-design.md)（移植设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`../README.md`](../README.md)
 
 ## 0. 交叉验证结论（先读）
@@ -18,7 +18,7 @@
 
 ### 0.2 新增三份文档核实（2026-12-16 对照当前源码复测）
 
-**总判断：`yy-调研报告.md` 的安全发现全部在当前代码中复现；`yy-internal-app-优化方案.md` 的三个缺陷有两个成立、一个（单 `a.cancel` 槽）在当前 UI 路径下未复现；`harness-调研报告.md` 用于校准 yy 的上下文/恢复能力定位。**
+**总判断：`_archive/yy-research-report-2026-12-16.md` 的安全发现全部在当前代码中复现；`internal-app-optimization.md` 的三个缺陷有两个成立、一个（单 `a.cancel` 槽）在当前 UI 路径下未复现；`harness-research.md` 用于校准 yy 的上下文/恢复能力定位。**
 
 | 来源 | 结论 | 复核结果 | roadmap 处理 |
 |---|---|---|---|
@@ -104,7 +104,7 @@
 
 ### P1 · 安全与上下文正确性（新增，先做）
 
-**5. 安全默认值与边界加固**（来自 `yy-调研报告.md` §6，2026-12-16 复核仍存在；5.3 已完成，5.1/5.2/5.4/5.5 待做）
+**5. 安全默认值与边界加固**（来自 `_archive/yy-research-report-2026-12-16.md` §6，2026-12-16 复核仍存在；5.3 已完成，5.1/5.2/5.4/5.5 待做）
 - **5.1 沙箱解析链接**：`sandbox.Resolve` 在 `Clean`/`Rel` 判定前解析 symlink/junction（已存在路径 `EvalSymlinks`；新文件解析父目录再拼回文件名），解析后越界即 `Denied`；补 junction/symlink 逃逸测试（Windows 用 `mklink /J` 构造）。
 - **5.2 默认工作区 fail closed**：`defaultWorkspace` 创建 `%USERPROFILE%\.yy\workspace` 失败时不再回落 `homeDir()`；改为返回空并禁用文件工具、明确报错（含修复提示），避免沙箱根变成 `%USERPROFILE%` 让 `.ssh` 等成为“工作区内”。补测试。
 - **5.3 默认审批模式** —— ✅ 已完成（2026-12-16）：默认 `approval` 由 `auto` 改为 `network`（`approval.Default`）——工作区内写文件与普通命令仍自动（有沙箱 + 留底 + `/undo` 兜底），网络外发（`fetch_url`/`web_search`/`browser_*`/`ssh`/带网络 sink 的 `bash`）与外部工具一律询问；已有 `config.json` 中显式保存的 `auto`/`always` 不迁移，写成 `unsafe` 或未知值按 `network` 读取（`approval.ParseStored`）。`config.go` 的 `defaultConfig`/`loadConfig`、`view.go` 的 `newApp`、`settings.go` 的 `saveSettings`、`i18n.go` 的 `approvalName` 统一回落到 `approval.Default`；测试 `TestZeroConfigDefaults`/`TestUnsafeConfigIsNotKept` 更新，新增 `TestDefaultApprovalIsNetwork`（默认模式下写文件/普通命令放行，`fetch_url`/网络 `bash`/`ssh`/危险命令询问，红线拒绝）与 `TestStoredApprovalModes`（显式 `auto`/`network`/`always` 保留，`unsafe`/未知值回落 `network`）；README、`docs/security.md`、`CHANGELOG.md`、`docs/port-design.md` 已同步。
@@ -112,7 +112,7 @@
 - **5.5 外部执行类工具纵深防御**：复核确认 `unsafe` 与 `/tools on` 只挂 4 个基础工具（`run_skill_script`/MCP/`browser_eval` 不可用）；对非 `unsafe` 模式，`run_skill_script` 加独立超时（与 6.5 的输出上限共用），并评估“本会话记住此工具”是否对脚本类工具禁用，避免记住后绕过后续询问；红线不做脚本内容扫描（记录为已知边界）。
 - 验收：新增 junction 逃逸拒绝、home 回落禁用、默认模式判定、hooks/配置写入红线 4 组测试；`docs/security.md` 同步安全陈述；`phase8_test.go` 文档断言通过。
 
-**6. 上下文与恢复正确性**（来自 `yy-调研报告.md` §6 + `harness-调研报告.md` §8）
+**6. 上下文与恢复正确性**（来自 `_archive/yy-research-report-2026-12-16.md` §6 + `harness-research.md` §8）
 - **6.1 压缩前先采纳编辑**：`compactHistory` 前先让 store 采纳外部编辑（或让 `ItemsCopy` 先 `loadIfEditedLocked`），`Compact` 不得覆盖未采纳的编辑；补 `TestCompactionDoesNotDropEdit`。
 - **6.2 失败/停止回合不覆盖快照**：快照目录带 attempt 序号（或失败回合不覆盖已有目录），`/undo` 能回到失败前；补 `TestUndoAfterFailedTurn`。
 - **6.3 中文 token 估算**：CJK 字符按约 1 token/字、ASCII 按 4 字符/token 加权（`transcript` 与 `compact` 同步），并用真实 usage 校准阈值。
@@ -148,7 +148,7 @@
 
 ### P3 · 能力扩展与质量门禁（4–8 周）
 
-**12. 桌面外壳可靠性修复与架构收敛**（来自 `yy-internal-app-优化方案.md`）
+**12. 桌面外壳可靠性修复与架构收敛**（来自 `internal-app-optimization.md`）
 - 立即小修（建议随 P1 一起提交）：
   - `done()` 把 `a.running--` 与 `ticking` 收尾移出“非当前会话提前 return”（`c.busy`/`c.cancel` 已按会话处理），补 `TestBackgroundTurnStopsTicker`；`a.cancel` 双份状态在拆 runtime 时合并为会话级一份。
   - `post()` 在窗口未就绪时不再静默丢：至少记日志；推荐按方案 A1 做有界队列（256）+ 合并，就绪后按序 flush。
@@ -159,7 +159,7 @@
 - 修正：47 个测试仍 `package app`，迁出成本高；不追求一次到位；行数目标作门禁而非硬性；MyGo 跨包共享 `ui.Context` 需先做最小试验。
 - 验收：`go test ./internal/archtest` 进 CI；立即小修项各带 1 个测试。
 
-**13. 文档一致性回填**（来自 `yy-调研报告.md` §9.2 剩余项，小）
+**13. 文档一致性回填**（来自 `_archive/yy-research-report-2026-12-16.md` §9.2 剩余项，小）
 - README：设置导航列表补 `Updates`；功能节补自动更新条目。
 - `port-design.md`：§0 默认工具 5 → 18；测试段 15 工具/5185 → 18/7044（或指向现状）。
 - 红线口径统一为 91 条（`policy_test.go` 断言精确 91；README/security/handover 同步）。
@@ -171,7 +171,7 @@
 
 **15. 子 Agent / Plan-Todo（opt-in）**（原 11）
 - 在现有单 Agent 上增加子任务工具（受限工具集、独立上下文）或 plan 只读模式，按需启用框架 workflow。
-- 备注：`harness-调研报告.md` 指出 AF-Go harness 的 plan/todo/进度节流面向弱模型，FreeHand 主张交给强模型；yy 默认关闭是刻意选择，若做只做默认关的只读 plan 或显式子任务工具，并做 A/B 评估。
+- 备注：`harness-research.md` 指出 AF-Go harness 的 plan/todo/进度节流面向弱模型，FreeHand 主张交给强模型；yy 默认关闭是刻意选择，若做只做默认关的只读 plan 或显式子任务工具，并做 A/B 评估。
 - 验收：主 Agent 可派发子任务并汇总结果；plan 模式下写工具被禁用，退出后恢复。
 
 **16. MCP 双向**（原 12）
@@ -183,7 +183,7 @@
 - 验收：UI 改动在 CI 出现可审阅的像素差异；性能回归超过阈值时 CI 失败（200 轮 p95 帧耗时基准也能捕获 ticker 泄漏类问题）。
 
 **18. 合规与署名**（原 14）
-- **不复制** zfm（AGPL-3.0）与 repi（无 LICENSE）代码；借鉴 MIT 仓库（cove、kero、FreeHand 等）需保留署名并补 `THIRD_PARTY_NOTICES`。FreeHand 无原生 Windows 且为 Alpha，只借鉴语义不复制代码；`harness-调研报告.md` 仅作设计参考。
+- **不复制** zfm（AGPL-3.0）与 repi（无 LICENSE）代码；借鉴 MIT 仓库（cove、kero、FreeHand 等）需保留署名并补 `THIRD_PARTY_NOTICES`。FreeHand 无原生 Windows 且为 Alpha，只借鉴语义不复制代码；`harness-research.md` 仅作设计参考。
 - 验收：仓库内有第三方声明文件，新增借鉴代码有来源注释。
 
 ### P4 · 探索项（有明确需求再立项）
@@ -210,7 +210,7 @@
 ## 4. 风险与前提
 
 - **MyGo 与 AF-Go 均处于 preview**：MyGo 为 public preview；AF-Go 也是 public preview（AF 1.0 才生产就绪，Go 版缺 DevUI/Handoff/Declarative 等，见 mygo 报告附录 C）。任何框架升级都先跑 `framework-check.yml` + 全量测试 + `-race`，必要时保留旧伪版本回退点；报告中的 API 坐标以本地树为准。
-- **调研报告的口径**：三份新报告基于 `6080193`，部分数字与实测不一致（§0.3），且 `yy-internal-app-优化方案.md` 的基线自述与数字口径矛盾；引用前按当前源码复核。
+- **调研报告的口径**：三份新报告基于 `6080193`，部分数字与实测不一致（§0.3），且 `internal-app-optimization.md` 的基线自述与数字口径矛盾；引用前按当前源码复核。
 - **默认审批变更影响体验**：5.3 已确认并改为默认 `network`，会增加网络类询问；保留“本会话记住此工具”与一键切回 `auto`/`always`，已有配置显式保存的模式不迁移。
 - **架构拆分风险**：47 个 `package app` 测试、MyGo 跨包共享未验证；按 allowlist 渐进，Phase 4 以 golden 基线为前提，不一次到位。
 - **Windows 优先**：Job Object、WebView2、ConPTY、通知/全局快捷键都按 Windows 实现，跨平台项放 P4。
@@ -220,7 +220,7 @@
 ## 5. 本次文档同步说明
 
 - 初版：新增本文件；`docs/handover.md` 增加路线图链接与“后续路线”指向；`.ai-memory/project_memory.md`、`.ai-memory/handoff.md` 与 `.workbuddy/memory/2026-12-16.md` 记录路线图要点与交叉验证结论。
-- 第 2 版（2026-12-16）：交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 新增附录 B.8/C（结论见 §0.2）；新增 P1「安全与上下文正确性」（5、6），原 P1 条目顺延为 7–11 并改归 P2，原 P2 条目顺延为 12–18 并改归 P3，原 P3 探索项改为 P4；修正 §1 现状与缺口、§3 依赖、§4 风险；实测数字统一到 §0.3。同步更新 `docs/handover.md`、`.ai-memory/project_memory.md`、`.ai-memory/handoff.md` 与 `.workbuddy/memory/2026-12-16.md`。
+- 第 2 版（2026-12-16）：交叉验证 `_archive/yy-research-report-2026-12-16.md`、`harness-research.md`、`internal-app-optimization.md` 与 `mygo-research.md` 新增附录 B.8/C（结论见 §0.2）；新增 P1「安全与上下文正确性」（5、6），原 P1 条目顺延为 7–11 并改归 P2，原 P2 条目顺延为 12–18 并改归 P3，原 P3 探索项改为 P4；修正 §1 现状与缺口、§3 依赖、§4 风险；实测数字统一到 §0.3。同步更新 `docs/handover.md`、`.ai-memory/project_memory.md`、`.ai-memory/handoff.md` 与 `.workbuddy/memory/2026-12-16.md`。
 - 2026-12-16（5.3）：默认审批 `auto`→`network`；新增 `approval.Default`/`ParseStored` 与 2 个测试（`TestDefaultApprovalIsNetwork`、`TestStoredApprovalModes`）；同步 README、`docs/security.md`、`CHANGELOG.md`、`docs/port-design.md`、本文件、`docs/handover.md`、`.ai-memory/project_memory.md`、`.ai-memory/handoff.md` 与 `.workbuddy/memory/2026-12-16.md`。
 
 ## 6. 进度记录
@@ -254,7 +254,7 @@
   - 下一步：P1-5 Diff 视图（`ui/editor.DiffView` 接 `edit_file`/`write_file` 与 `/diff`）。
 
 - **2026-12-16 · 调研报告交叉验证与 roadmap 第 2 版：已完成**
-  - 通读 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 更新（附录 B.8/C），对照当前源码逐条复核（见 §0.2）。
+  - 通读 `_archive/yy-research-report-2026-12-16.md`、`harness-research.md`、`internal-app-optimization.md` 与 `mygo-research.md` 更新（附录 B.8/C），对照当前源码逐条复核（见 §0.2）。
   - 复核确认：默认 `auto` 静默写/命令/fetch、沙箱不解析 symlink/junction、默认工作区回落 home、hooks 无审批、压缩先于编辑采纳、失败回合覆盖快照、无会话锁、中文 token 低估、MCP/技能脚本不截断、`done()` ticker 泄漏、`ui.Effect` 写信号、`visibleSteps` 死代码、文档漂移剩余项与 91 条红线口径。
   - 复核修正：`run_skill_script`/MCP/`browser_eval` 在 `unsafe`/`/tools on` 下不挂载（红线缺口降级为纵深防御）；单 `a.cancel` 槽在当前切换路径下未复现停错会话；yy 报告的 Diff/通知/全局键/状态记忆缺口已被 P0-3/P0-4/P1-5 覆盖。
   - roadmap 调整：新增 P1（5 安全默认值、6 上下文与恢复正确性），顺延重排 P2/P3/P4，新增 12 架构收敛与 13 文档回填，风险补充 AF-Go preview 与口径说明。
@@ -387,7 +387,7 @@
 | 拆包 `internal/app` Phase 1–3（P3-12） | W2 + W3 落地且出现实际维护痛点 | 每阶段独立提交、逐包验收，先 allowlist 再改依赖 |
 | `port-design.md` 旧数字（P1-13 剩余） | 顺手时 | 只加顶部口径声明（当前口径以 roadmap §0.3/§7 与测试为准，正文为阶段记录）；只改仍以现在时误导操作的条目，不重写历史数字 |
 
-## 8. 2026-12-17 审计报告交叉验证与修复批次（`docs/yy-审计报告.md`）
+## 8. 2026-12-17 审计报告交叉验证与修复批次（`docs/audit-report.md`）
 
 - **交叉验证**：报告基于快照 `5319a8d`（W1 完成、W2/W3 之前）。逐条对照源码复核后，报告 §7 的修复清单与当前代码一致；其中三条 P0 与 N6 优先落地（独立提交、各自测试与 `archtest` 预算同次说明）：
   - **N1（`045dc55`）**：元数据路径白名单（worktree/snapshot/file-history）。

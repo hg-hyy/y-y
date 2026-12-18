@@ -11,8 +11,8 @@
 
 | 文档 | 覆盖内容 | 与本文件的重叠点 |
 |---|---|---|
-| `outputs/mygo-调研报告.md` 附录 B | MyGo 生态能否支撑 agent 桌面应用（满足度、缺口、路线 A/B/C） | AF-Go 作为"原生运行时"选项、FreeHand 的定位 |
-| `outputs/mygo-调研报告.md` 附录 C | 三个 agent 框架（AF .NET/Python、AF-Go、FreeHand）的关系与选型 | 谱系图、成熟度、选型矩阵 |
+| `outputs/mygo-research.md` 附录 B | MyGo 生态能否支撑 agent 桌面应用（满足度、缺口、路线 A/B/C） | AF-Go 作为"原生运行时"选项、FreeHand 的定位 |
+| `outputs/mygo-research.md` 附录 C | 三个 agent 框架（AF .NET/Python、AF-Go、FreeHand）的关系与选型 | 谱系图、成熟度、选型矩阵 |
 | 本文件 §4 | 22 项决策点逐条对照 | 附录 C 只给结论，细节以本文件为准 |
 
 口径约定：**成熟度与版本以官方声明为准**（AF 1.0 生产就绪、AF-Go public preview、FreeHand Alpha）；**词数与行数为文件块实测**，不作为 token 数；百分比类结论是工程判断，标注【推断】。

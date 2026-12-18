@@ -270,3 +270,9 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - **门禁**：`internal/archtest/docs_test.go` D0–D7（注册表可解析≥25、正向存在、status 枚举、title 非空、无重复 path、`_archive/` 不登记、`docs/*.md` + `docs/reference/**/*.md` 除 README 全登记、README 反引号文档名可解析）；`budget.txt` `internal/archtest 4 576`。D8–D11（同 topic 唯一、as_of、链接、log 只追加、facts 一致）见 `docs/2026-12-18-docs-治理方案.md` §6，未实现。
 - **参考**：`docs/reference/teststudio/` 14 篇冻结参考（TestStudio 数字/路径不适用于 yy，只借方法）；`docs/reference/README.md` 用途表。
 - **归档**：`docs/_archive/yy-调研报告-2026-12-16.md`、`Rethinking-Claude-Code-best-practices.md`、`agent-上下文.md`；`yy-vs-TestStudio-agent-对比.md` 已并入 `差异比对.md` §19 并删除。
+
+## 2026-12-18 docs 文件名英文统一（D12）
+
+- 规则（`docs/docs-governance.md` §5.1）：全小写 ASCII kebab-case；按内容定名、不加 `yy-` 前缀、日期不进 yy 文件名（在 registry `date`/`as_of`）；稳定文档短名，一次性文档带 `-research`/`-plan`/`-optimization`/`-compare` 后缀；`reference/<来源>/` 保留来源原名（非 ASCII 改名并记原文件名）；`_archive/<stem>-<日期>.md`。
+- 现状：顶层 19 篇全部英文名（`docs-governance.md`、`eval-set-design.md`、`yy-vs-teststudio-agent-compare.md`、`sandbox-rules-design.md`、`audit-report.md`、`adoption-plan.md`、`internal-app-optimization.md`、`*-research.md`、`port-design.md`、`security.md`、`release.md`、`roadmap.md`、`handover.md`）。
+- 门禁：`internal/archtest/docs_test.go` 增 `TestDocsFileNames`（D12，`docs/**/*.md` 除 `README.md` 必须匹配 `^[a-z0-9]+(-[a-z0-9]+)*\.md$`）；`budget.txt` `internal/archtest 4 606`。D0–D7 + D12 已生效，D8–D11 未实现。

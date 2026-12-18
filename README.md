@@ -680,7 +680,7 @@ yy/
   internal/       approval / compact / desktop（Windows 桌面截屏、窗口、鼠标键盘）/ eval（黄金用例评测：用例、判据、基线）/ hooks / mcp / memory（长期记忆存储与索引）/ models / policy / prompt（含 `@path` 导入）/ procjob（Job Object 子进程与资源上限）/ resilience（重试、熔断、调用账本）/ sandbox /
                   session / skills（含 yy skill 安装器）/ snapshot（每轮目录快照）/ tools / transcript /
                   applog / yyhome / archtest（架构门禁，测试专用）
-  docs/           索引见 docs/README.md、注册表 docs/registry.json（门禁 internal/archtest/docs_test.go）；port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接日志）、roadmap.md（后续开发路线）、release.md（发布与自动更新）、yy-vs-TestStudio-agent-差异比对.md（与 TestStudio 对比）、reference/teststudio/（14 篇冻结参考）、_archive/（归档）
+  docs/           索引见 docs/README.md、注册表 docs/registry.json（门禁 internal/archtest/docs_test.go D0–D7/D12；命名全小写英文 kebab-case，规则见 docs/docs-governance.md）；port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接日志）、roadmap.md（后续开发路线）、release.md（发布与自动更新）、yy-vs-teststudio-agent-compare.md（与 TestStudio 对比）、reference/teststudio/（14 篇冻结参考）、_archive/（归档）
   .ai-memory/     工作记忆：project_memory.md（项目记忆）、handoff.md（交接检查点）
   screenshots/    深色、浅色、进行中的界面图（`yy-dark-context.png` 是上下文看板）
   mygo.json       mygo build 的项目配置（名称、标识、版本、入口 ./cmd/yy、图标、updates 更新源）

@@ -650,3 +650,14 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **门禁 `internal/archtest/docs_test.go`（220 行）**：D0 注册表可解析且 ≥25 条、必填 path/date；D1 正向存在；D2 status ∈ active/implemented/todo/reference/log；D3 title 非空；D4 无重复 path；D5 `_archive/` 不登记；D6 反向：`docs/*.md` + `docs/reference/**/*.md`（除 README、`_archive/`、`generated/`）全部登记；D7 `docs/README.md` 反引号文档名必须落到注册表或 `_archive/` stem（跳过纯日期、`README`/`MEMORY`、`generated/`、命令模板）。`budget.txt` 同次上调 `internal/archtest 4 356 → 4 576` 并注释。
 - **文档**：`docs/2026-12-18-docs-治理方案.md` 重写为 v2（复制清单、未复制理由、23 篇处置表、目标结构、registry schema、D0–D11 门禁、P0–P3 验收、未验证项）、`docs/README.md`、`docs/reference/README.md`、`docs/_archive/README.md`、`README.md`（docs 目录说明与总索引链接）、`CHANGELOG.md`（Unreleased）、本文件 §38、`.ai-memory/*`。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./internal/archtest -count=1` 全绿（含新增 3 个测试）；负向验证：删注册条目 → D6/D7 红，改非法 status → D2 红，加不存在 path → D1 红；恢复后全绿。
+
+## 39. 2026-12-18 docs 文件名统一英文 kebab-case（D12）
+
+按"文档名称根据内容修正、保持英文统一格式"执行：19 篇顶层 + 3 篇归档 + 2 篇参考全部 `git mv` 改名，正文未改（仅 `conecode-research.md` 去掉 BOM）：
+
+- **顶层**：`docs-governance.md`（原 `2026-12-18-docs-治理方案.md`）、`eval-set-design.md`（原 `2026-12-18-yy-agent-评测集设计.md`）、`yy-vs-teststudio-agent-compare.md`（原 `yy-vs-TestStudio-agent-差异比对.md`）、`sandbox-rules-design.md`（原 `yy-sandbox-rules-设计.md`）、`audit-report.md`（原 `yy-审计报告.md`）、`adoption-plan.md`（原 `yy-借鉴方案.md`）、`internal-app-optimization.md`（原 `yy-internal-app-优化方案.md`）、`mygo-research.md` / `harness-research.md` / `pi-research.md` / `conecode-research.md` / `antigravity-research.md` / `claude-code-best-practice-research.md`（原 `*-调研报告.md`）、`agent-memory-context-research.md`（原 `agent-memory-context-仓库调研.md`）。
+- **归档**：`_archive/yy-research-report-2026-12-16.md`、`_archive/rethinking-claude-code-best-practices.md`、`_archive/agent-context-notes.md`。
+- **参考**：`reference/teststudio/agent-harness-cross-validation.md`、`reference/teststudio/system-prompts-leaks-research.md`；原文件名记入 `docs/reference/README.md` 与 registry `note`。
+- **同步**：`docs/registry.json`、`docs/README.md`（命名规则 + 维护约定）、`docs/docs-governance.md` §4/§5.1（命名规则与改名流程）、`docs/reference/README.md`、`docs/_archive/README.md`、`README.md`、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`roadmap.md` 与各文档相对链接。
+- **门禁**：`docs_test.go` 新增 `TestDocsFileNames`（D12：`docs/**/*.md` 除 `README.md` 必须匹配 `^[a-z0-9]+(-[a-z0-9]+)*\.md$`），220 → 250 行；`budget.txt` `internal/archtest 4 576 → 4 606` 并注释。
+- **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./internal/archtest -count=1` 全绿；负向：把文件名改回含中文 → D12 红，恢复后绿。

@@ -11,11 +11,12 @@ import (
 	"testing"
 )
 
-// Documentation gate D0–D7, modelled on TestStudio's docs registry
+// Documentation gate D0–D7 + D12, modelled on TestStudio's docs registry
 // (docs/registry.json + verify-docs-registry): the registry is the single
 // source of truth, docs/README.md is the human view, and both directions are
 // checked — registered files must exist, and existing files must be registered.
-// Design and P2/P3 rules (D8–D11) live in docs/2026-12-18-docs-治理方案.md.
+// D12 keeps every doc file name lowercase ASCII kebab-case. Design and P2/P3
+// rules (D8–D11) live in docs/docs-governance.md.
 
 const (
 	docRegistryPath = "docs/registry.json"
@@ -35,6 +36,7 @@ var (
 	docBacktickRe = regexp.MustCompile("`([^`\\n]+)`")
 	docDateToken  = regexp.MustCompile(`20\d\d-\d\d`)
 	docPureDate   = regexp.MustCompile(`^(\d{4}|\d{4}-\d{2}-\d{2})$`)
+	docFileNameRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*\.md$`)
 )
 
 type docEntry struct {
@@ -154,6 +156,34 @@ func TestDocsReverseCoverage(t *testing.T) {
 		if !registered[rel] {
 			t.Errorf("D6: %s: not in %s (add an entry with path/status/title/date, then list it in docs/README.md)", rel, docRegistryPath)
 		}
+	}
+}
+
+// TestDocsFileNames covers D12: every markdown file under docs/ (including
+// _archive/, reference/ and generated/) must use a lowercase ASCII kebab-case
+// name. Dates belong in registry.json, not in yy's own file names; frozen
+// copies under reference/ keep their source name only when it is already ASCII.
+func TestDocsFileNames(t *testing.T) {
+	root := repoRoot(t)
+	docsDir := filepath.Join(root, "docs")
+	err := filepath.WalkDir(docsDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".md") || d.Name() == "README.md" {
+			return nil
+		}
+		if !docFileNameRe.MatchString(d.Name()) {
+			rel, relErr := filepath.Rel(root, path)
+			if relErr != nil {
+				rel = path
+			}
+			t.Errorf("D12: %s: file name must be lowercase kebab-case ASCII (.md)", filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk docs: %v", err)
 	}
 }
 

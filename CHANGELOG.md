@@ -7,14 +7,19 @@ release notes the update window shows (see `docs/roadmap.md` P0-2).
 
 - Docs governance: `docs/` is now indexed by `docs/README.md` with machine-readable
   metadata in `docs/registry.json` (status, title, date, topic, as_of). A new
-  `internal/archtest` gate (`docs_test.go`, D0–D7) checks that every registered
+  `internal/archtest` gate (`docs_test.go`, D0–D7 and D12) checks that every registered
   file exists, statuses are known, paths are unique, archived files are not
   registered, every `docs/**/*.md` (except READMEs, `_archive/` and `generated/`)
-  is registered, and document names mentioned in `docs/README.md` resolve.
-  14 reference documents from TestStudio were copied to `docs/reference/teststudio/`;
-  the two agent comparison docs were merged into `yy-vs-TestStudio-agent-差异比对.md`
-  (§19); superseded research and raw notes moved to `docs/_archive/`.
-  Design and P2/P3 rules (D8–D11): `docs/2026-12-18-docs-治理方案.md`.
+  is registered, document names mentioned in `docs/README.md` resolve, and every
+  doc file name is lowercase ASCII kebab-case. All yy docs were renamed to
+  English kebab-case matching their content (e.g. `audit-report.md`,
+  `mygo-research.md`, `docs-governance.md`), with registry, index and links
+  updated. 14 reference documents from TestStudio were copied to
+  `docs/reference/teststudio/` (two non-ASCII source names anglicised, original
+  names recorded); the two agent comparison docs were merged into
+  `yy-vs-teststudio-agent-compare.md` (§19); superseded research and raw notes
+  moved to `docs/_archive/`. Design and P2/P3 rules (D8–D11):
+  `docs/docs-governance.md`.
 - `AGENTS.md` imports: a line starting with `@path` (or mentioning `@path`
   after whitespace) in an `AGENTS.md` file is expanded when the file is read
   into an `<import path="...">` block. Relative paths resolve against the

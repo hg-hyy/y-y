@@ -202,3 +202,9 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 - **注册表**：`docs/registry.json` 33 条（active 6 / implemented 2 / reference 24 / log 1）；`docs/README.md` 人读索引 + 维护约定；`docs/2026-12-18-docs-治理方案.md` 重写 v2（D0–D11、facts、P0–P3）。
 - **门禁**：`internal/archtest/docs_test.go`（220 行）D0–D7；`budget.txt` `internal/archtest 4 576`。负向验证：删条目 → D6/D7 红，非法 status → D2 红，不存在 path → D1 红；恢复全绿。
 - **验收**：gofmt/vet/archtest 全绿；README、CHANGELOG、handover §38、`.ai-memory/*` 同步。
+
+## 2026-12-18 docs 文件名统一英文 kebab-case（D12）
+
+- 19 篇顶层 + 3 篇归档 + 2 篇参考 `git mv` 改英文名（按内容定名、去 `yy-` 前缀、日期不进文件名）：`docs-governance.md`、`eval-set-design.md`、`yy-vs-teststudio-agent-compare.md`、`sandbox-rules-design.md`、`audit-report.md`、`adoption-plan.md`、`internal-app-optimization.md`、`mygo-research.md`、`harness-research.md`、`pi-research.md`、`conecode-research.md`、`antigravity-research.md`、`claude-code-best-practice-research.md`、`agent-memory-context-research.md`；归档 `yy-research-report-2026-12-16.md`、`rethinking-claude-code-best-practices.md`、`agent-context-notes.md`；参考 `agent-harness-cross-validation.md`、`system-prompts-leaks-research.md`（原文件名记入 reference README 与 registry note）。
+- 同步 `docs/registry.json`、`docs/README.md`（命名规则）、`docs/docs-governance.md` §5.1 命名规则、`reference/README.md`、`_archive/README.md`、`README.md`、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`roadmap.md` 与正文相对链接；`conecode-research.md` 去 BOM。
+- 门禁 `docs_test.go` 新增 `TestDocsFileNames`（D12：`docs/**/*.md` 除 README 必须匹配 `^[a-z0-9]+(-[a-z0-9]+)*\.md$`），250 行；`budget.txt` `internal/archtest 4 606`。

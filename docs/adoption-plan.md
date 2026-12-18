@@ -1,9 +1,9 @@
 # yy 借鉴方案：从 Pi / ConeCode / FreeHand / cove 取什么，怎么落
 
 - 性质：**决策 + 设计文档**，不改源码
-- 输入：`mygo-调研报告.md`、`harness.md`、`pi-调研报告.md`、`conecode-调研报告.md`、`yy-审计报告.md`、`yy-internal-app-优化方案.md`、`yy-sandbox-rules-设计.md`
+- 输入：`mygo-research.md`、`harness.md`、`pi-research.md`、`conecode-research.md`、`audit-report.md`、`internal-app-optimization.md`、`sandbox-rules-design.md`
 - 证据分级：【实测】本机跑出来的；【源码】读到的代码；【自述】项目文档；【推断】按结构推演
-- 缺陷编号沿用 `yy-审计报告.md` 的 N1–N12，包结构沿用 `yy-internal-app-优化方案.md` 的 `kit/runtime/ui/platform/app`
+- 缺陷编号沿用 `audit-report.md` 的 N1–N12，包结构沿用 `internal-app-optimization.md` 的 `kit/runtime/ui/platform/app`
 
 ---
 
@@ -36,15 +36,15 @@
 
 | 主题 | 权威文档 | 本方案的角色 |
 |---|---|---|
-| MyGo 能力与生态满足度 | `mygo-调研报告.md` | 引用结论，不重复论证 |
+| MyGo 能力与生态满足度 | `mygo-research.md` | 引用结论，不重复论证 |
 | harness 设计谱系（AF-Go / FreeHand） | `harness.md` | 引用，不重复对照 |
-| Pi 的机制与证据 | `pi-调研报告.md` | 取机制，标注出处行号 |
-| ConeCode 的机制与安全教训 | `conecode-调研报告.md` | 取"该借的"与"该避免的" |
-| yy 的安全缺陷与门禁 | `yy-审计报告.md` | 唯一缺陷编号来源（N1–N12） |
-| yy 的包结构目标 | `yy-internal-app-优化方案.md` | 唯一包名/依赖方向来源 |
-| 规则表模型 | `yy-sandbox-rules-设计.md` | 直接复用其 Floor/User/Preset 三层 |
+| Pi 的机制与证据 | `pi-research.md` | 取机制，标注出处行号 |
+| ConeCode 的机制与安全教训 | `conecode-research.md` | 取"该借的"与"该避免的" |
+| yy 的安全缺陷与门禁 | `audit-report.md` | 唯一缺陷编号来源（N1–N12） |
+| yy 的包结构目标 | `internal-app-optimization.md` | 唯一包名/依赖方向来源 |
+| 规则表模型 | `sandbox-rules-design.md` | 直接复用其 Floor/User/Preset 三层 |
 
-> 漂移风险：`yy-sandbox-rules-设计.md` 的规则表与本方案 §3.2 是同一机制的两层（规则表达 vs 能力推导）。实现时以本方案的能力分类为准，路径表仍以该文档为准。
+> 漂移风险：`sandbox-rules-design.md` 的规则表与本方案 §3.2 是同一机制的两层（规则表达 vs 能力推导）。实现时以本方案的能力分类为准，路径表仍以该文档为准。
 
 ---
 
@@ -120,7 +120,7 @@ func Restore(ws string, meta SealedMeta, fs FS) (Report, error)
 
 **为什么不能只加规则**
 
-ConeCode 的实证：它有 43 个工具、三种审批模式、默认"确认每一步"，但 `create_file`（任意绝对路径、自动应用）、`open_app`（`shell.openExternal`）、`download`（dest 任意）、`mcp_call`、`computer`、`page_eval` **全部绕过审批**（`conecode-调研报告.md` §5 P0-1）。根因不是漏配，而是**审批模型按"工具名"建，而权限按"能力"生效**。
+ConeCode 的实证：它有 43 个工具、三种审批模式、默认"确认每一步"，但 `create_file`（任意绝对路径、自动应用）、`open_app`（`shell.openExternal`）、`download`（dest 任意）、`mcp_call`、`computer`、`page_eval` **全部绕过审批**（`conecode-research.md` §5 P0-1）。根因不是漏配，而是**审批模型按"工具名"建，而权限按"能力"生效**。
 
 yy 当前更弱：默认模式 `Network` 只对"联网/危险/外部"询问，普通 `write_file`、`bash` 静默执行（`internal/approval/mode.go:28`、`approval.go:53-57`）。
 
@@ -170,7 +170,7 @@ type Tool interface {
 | **CapMeta** | **deny** | **deny** | **deny** | **deny** |
 | 红线命中 | deny | deny | deny | deny |
 
-> 关键改动：**默认模式不再"写文件静默执行"**。这是与 `yy-sandbox-rules-设计.md` 的 `default: ask` 对齐，也是修 N2 的前提——只要"写 `~/.yy`"在能力层被 deny，`cd ~/.yy; Set-Content`、`WriteAllText`、`curl -o`、junction 别名这些文本绕过全部失效。
+> 关键改动：**默认模式不再"写文件静默执行"**。这是与 `sandbox-rules-design.md` 的 `default: ask` 对齐，也是修 N2 的前提——只要"写 `~/.yy`"在能力层被 deny，`cd ~/.yy; Set-Content`、`WriteAllText`、`curl -o`、junction 别名这些文本绕过全部失效。
 
 **配套三件事**
 
@@ -344,7 +344,7 @@ Pi p4 的 Windows 方案值得整段抄：管道名 = socket 路径小写 SHA-25
 
 ## 4. 落位：包与依赖
 
-与 `yy-internal-app-优化方案.md` 的目标结构对齐（不新增横向依赖）：
+与 `internal-app-optimization.md` 的目标结构对齐（不新增横向依赖）：
 
 | 模块 | 目标包 | 新增/修改 | 依赖约束 |
 |---|---|---|---|
@@ -441,18 +441,18 @@ go build ./...                  → exit 0
 
 | 机制 | 证据位置 |
 |---|---|
-| 声明式工具装载 | `pi-调研报告.md` §4.1；`packages/agent/src/agent-loop.ts:342` |
-| 会话树 / 分支摘要 | `pi-调研报告.md` §4.2；`packages/coding-agent/docs/session-format.md` |
-| 每会话 worker + 进程锁 | `pi-调研报告.md` §4.9；`apps/p4/src/worker.ts:1-40` |
-| 管道名即锁 + HMAC 证明 | `pi-调研报告.md` §4.10；`apps/p4/src/local-pipe.ts:1-60` |
-| codemode 折叠 | `pi-调研报告.md` §4.4；`packages/coding-agent/docs/codemode.md` |
-| 正向存在性快照 | `conecode-调研报告.md` §4.3；`docs/rsi/RSI_TECHNICAL_REPORT.md` §4.2 |
+| 声明式工具装载 | `pi-research.md` §4.1；`packages/agent/src/agent-loop.ts:342` |
+| 会话树 / 分支摘要 | `pi-research.md` §4.2；`packages/coding-agent/docs/session-format.md` |
+| 每会话 worker + 进程锁 | `pi-research.md` §4.9；`apps/p4/src/worker.ts:1-40` |
+| 管道名即锁 + HMAC 证明 | `pi-research.md` §4.10；`apps/p4/src/local-pipe.ts:1-60` |
+| codemode 折叠 | `pi-research.md` §4.4；`packages/coding-agent/docs/codemode.md` |
+| 正向存在性快照 | `conecode-research.md` §4.3；`docs/rsi/RSI_TECHNICAL_REPORT.md` §4.2 |
 | 目标冻结 + 哈希 | 同上 §3.2；`rsiPersistence.ts:32` |
 | 验证级联 + 早停 | 同上 §5.1；`rsiVerify.ts` |
 | 奖励硬门控 | 同上 §5.2；`rsiReward.ts:52,126` |
-| 审批缺口（反面） | `conecode-调研报告.md` §5 P0-1；`chat.store.ts:3819/3861/3946/3961/4366` |
+| 审批缺口（反面） | `conecode-research.md` §5 P0-1；`chat.store.ts:3819/3861/3946/3961/4366` |
 | 远程 exec 直通（反面） | 同上 §5 P0-2；`src/core/remote/bridge.ts:689` |
 | last_good 语义 | `harness.md` §2.6；`FreeHand/src/freehand/runtime/agent.py:1009-1011` |
-| 规则表三层 | `yy-sandbox-rules-设计.md` §2.2 |
-| yy 缺陷编号 | `yy-审计报告.md` §3（N1–N12） |
-| yy 目标包结构 | `yy-internal-app-优化方案.md` §3 |
+| 规则表三层 | `sandbox-rules-design.md` §2.2 |
+| yy 缺陷编号 | `audit-report.md` §3（N1–N12） |
+| yy 目标包结构 | `internal-app-optimization.md` §3 |

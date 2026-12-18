@@ -1,6 +1,6 @@
 # yy docs 索引
 
-> 本目录的**唯一人读索引**。机器可读元数据在 [`registry.json`](registry.json)；门禁由 `internal/archtest/docs_test.go`（D0–D7）检查；维护约定见 [`2026-12-18-docs-治理方案.md`](2026-12-18-docs-治理方案.md)。
+> 本目录的**唯一人读索引**。机器可读元数据在 [`registry.json`](registry.json)；门禁由 `internal/archtest/docs_test.go`（D0–D7、D12）检查；命名规则、维护约定与 P2/P3 门禁见 [`docs-governance.md`](docs-governance.md)。
 
 ## 状态图例
 
@@ -18,30 +18,30 @@
 | [`security.md`](security.md) | 🟢 安全模型与边界（shell 无沙箱、审批不是隔离边界） |
 | [`release.md`](release.md) | 🟢 发布与自动更新（构建、签名、回滚） |
 | [`roadmap.md`](roadmap.md) | 🟢 后续开发路线图 |
-| [`2026-12-18-docs-治理方案.md`](2026-12-18-docs-治理方案.md) | 🟢 docs 治理方案 v2（门禁 D0–D11、registry schema、维护约定） |
+| [`docs-governance.md`](docs-governance.md) | 🟢 docs 治理方案 v2（命名规则、registry schema、门禁 D0–D12、维护约定） |
 
 ## 对比与设计（active / implemented）
 
 | 文档 | 说明 |
 |---|---|
-| [`yy-vs-TestStudio-agent-差异比对.md`](yy-vs-TestStudio-agent-差异比对.md) | 🟢 yy × TestStudio Agent 层交叉比对（唯一权威；§19 含已合并的原对比文档独有内容） |
-| [`2026-12-18-yy-agent-评测集设计.md`](2026-12-18-yy-agent-评测集设计.md) | ✅ 评测集设计（S1–S4 已落地 `internal/eval`） |
-| [`yy-sandbox-rules-设计.md`](yy-sandbox-rules-设计.md) | ✅ 沙箱路径规则表设计（已落地） |
+| [`yy-vs-teststudio-agent-compare.md`](yy-vs-teststudio-agent-compare.md) | 🟢 yy × TestStudio Agent 层交叉比对（唯一权威；§19 含已合并的原对比文档独有内容） |
+| [`eval-set-design.md`](eval-set-design.md) | ✅ 评测集设计（S1–S4 已落地 `internal/eval`） |
+| [`sandbox-rules-design.md`](sandbox-rules-design.md) | ✅ 沙箱路径规则表设计（已落地） |
 
 ## 调研与审计（reference）
 
 | 文档 | 说明 |
 |---|---|
-| [`yy-审计报告.md`](yy-审计报告.md) | 🔵 安全与质量审计报告（`as_of 5319a8d`，N1–N12 已修复） |
-| [`yy-借鉴方案.md`](yy-借鉴方案.md) | 🔵 从 Pi / ConeCode / FreeHand / cove 取什么、怎么落 |
-| [`yy-internal-app-优化方案.md`](yy-internal-app-优化方案.md) | 🔵 `internal/app` 优化方案（`as_of 6080193`） |
-| [`mygo-调研报告.md`](mygo-调研报告.md) | 🔵 MyGo 生态调研 |
-| [`harness-调研报告.md`](harness-调研报告.md) | 🔵 最小 harness vs 重 harness 对照 |
-| [`pi-调研报告.md`](pi-调研报告.md) | 🔵 Pi 深度调研 |
-| [`conecode-调研报告.md`](conecode-调研报告.md) | 🔵 ConeCode 深度调研 |
-| [`antigravity-调研报告.md`](antigravity-调研报告.md) | 🔵 Google Antigravity 深度调研 |
-| [`claude-code-best-practice-调研报告.md`](claude-code-best-practice-调研报告.md) | 🔵 claude-code-best-practice 深度调研 |
-| [`agent-memory-context-仓库调研.md`](agent-memory-context-仓库调研.md) | 🔵 Agent 记忆与上下文仓库调研（长期记忆依据） |
+| [`audit-report.md`](audit-report.md) | 🔵 安全与质量审计报告（`as_of 5319a8d`，N1–N12 已修复） |
+| [`adoption-plan.md`](adoption-plan.md) | 🔵 从 Pi / ConeCode / FreeHand / cove 取什么、怎么落 |
+| [`internal-app-optimization.md`](internal-app-optimization.md) | 🔵 `internal/app` 优化方案（`as_of 6080193`） |
+| [`mygo-research.md`](mygo-research.md) | 🔵 MyGo 生态调研 |
+| [`harness-research.md`](harness-research.md) | 🔵 最小 harness vs 重 harness 对照 |
+| [`pi-research.md`](pi-research.md) | 🔵 Pi 深度调研 |
+| [`conecode-research.md`](conecode-research.md) | 🔵 ConeCode 深度调研 |
+| [`antigravity-research.md`](antigravity-research.md) | 🔵 Google Antigravity 深度调研 |
+| [`claude-code-best-practice-research.md`](claude-code-best-practice-research.md) | 🔵 claude-code-best-practice 深度调研 |
+| [`agent-memory-context-research.md`](agent-memory-context-research.md) | 🔵 Agent 记忆与上下文仓库调研（长期记忆依据） |
 | [`reference/README.md`](reference/README.md) | 🔵 TestStudio 参考文档索引（14 篇，`reference/teststudio/`） |
 
 ## 日志（log，只追加）
@@ -54,16 +54,27 @@
 
 | 文档 | 归档原因 |
 |---|---|
-| [`_archive/yy-调研报告-2026-12-16.md`](_archive/yy-调研报告-2026-12-16.md) | 结论已被 roadmap / 借鉴方案取代 |
-| [`_archive/Rethinking-Claude-Code-best-practices.md`](_archive/Rethinking-Claude-Code-best-practices.md) | 原文摘录，非结论 |
-| [`_archive/agent-上下文.md`](_archive/agent-上下文.md) | 推文合集素材 |
+| [`_archive/yy-research-report-2026-12-16.md`](_archive/yy-research-report-2026-12-16.md) | 结论已被 roadmap / adoption-plan 取代 |
+| [`_archive/rethinking-claude-code-best-practices.md`](_archive/rethinking-claude-code-best-practices.md) | 原文摘录，非结论 |
+| [`_archive/agent-context-notes.md`](_archive/agent-context-notes.md) | 推文合集素材 |
+
+## 命名规则
+
+- 全小写 ASCII kebab-case（`a-z0-9-`），不含中文、空格、大写、下划线；门禁 D12 强制。
+- 按内容定名，日期不写进 yy 自己的文件名（日期在 `registry.json` 的 `date`，基线在 `as_of`）。
+- 稳定文档（宪法 / 路线 / 日志 / 已实现设计）用短名：`port-design.md`、`security.md`、`docs-governance.md`。
+- 一次性文档带类别后缀：`-research`（调研）、`-audit` / `audit-report`（审计）、`-plan`（方案）、`-optimization`、`-compare`（对比）。
+- 不加 `yy-` 前缀（仓库即 yy）；仅对比类保留 `yy-vs-…`。
+- `reference/<来源>/` 保留来源原名（含日期）；来源名含非 ASCII 时改英文，并在 `reference/README.md` 记原文件名。
+- 归档加日期后缀：`_archive/<stem>-<YYYY-MM-DD>.md`。
 
 ## 维护约定
 
-1. **新增文档**：放进 `docs/`（外部冻结参考放 `docs/reference/<来源>/`），在 `registry.json` 加一条，并在本文件对应分区加一行。
-2. **改状态**：只改 `registry.json` 的 `status` / `as_of` / `note`，正文不用动。
-3. **同主题只留一篇 active**（`topic` 相同）；被取代的改 `reference` 并在 `note` 写"被 `<file>` 取代"。
-4. **归档**：用 `git mv docs/<file> docs/_archive/<file>-<日期>.md`，从 `registry.json` 删除，在本文件"归档"表加一行；不要 `rm`。
-5. **数字不手写**：代码量 / 工具数 / 测试数引用 `docs/generated/facts.md`（P2 落地）。
-6. **不写"最终版 / v2 / 最新"**：用 `status` + `as_of` 表达。
-7. 门禁：`go test ./internal/archtest -count=1`（D0–D7 当前生效；D8–D11 见治理方案 §6）。
+1. **新增文档**：按命名规则放进 `docs/`（外部冻结参考放 `docs/reference/<来源>/`），在 `registry.json` 加一条，并在本文件对应分区加一行。
+2. **改名**：`git mv` + 同步 `registry.json`、本文件、正文相对链接（D9）；不要留旧名副本。
+3. **改状态**：只改 `registry.json` 的 `status` / `as_of` / `note`，正文不用动。
+4. **同主题只留一篇 active**（`topic` 相同）；被取代的改 `reference` 并在 `note` 写"被 `<file>` 取代"。
+5. **归档**：用 `git mv docs/<file> docs/_archive/<stem>-<日期>.md`，从 `registry.json` 删除，在本文件"归档"表加一行；不要 `rm`。
+6. **数字不手写**：代码量 / 工具数 / 测试数引用 `docs/generated/facts.md`（P2 落地）。
+7. **不写"最终版 / v2 / 最新"**：用 `status` + `as_of` 表达。
+8. 门禁：`go test ./internal/archtest -count=1`（D0–D7、D12 当前生效；D8–D11 见治理方案 §6）。

@@ -1,4 +1,4 @@
-﻿# ConeCode 深度调研报告
+# ConeCode 深度调研报告
 
 - 对象：`D:\github\agents\ConeCode`（`https://github.com/songguomix/ConeCode`）
 - 版本：`2.4.30`（`package.json`），HEAD `c57168c`（2026-12-10 17:49 +0800）
