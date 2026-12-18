@@ -1,6 +1,10 @@
 package app
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // The shortcut choices, as config.json spells them.
 const (
@@ -82,4 +86,30 @@ func shortcutOr(v, def string) string {
 		return ""
 	}
 	return v
+}
+
+// shortcutOf is the shortcut recorder's value of an accelerator: the zero
+// shortcut when there is none or it cannot be read.
+func shortcutOf(acc string) ui.KeyShortcut {
+	if strings.TrimSpace(acc) == "" {
+		return ui.KeyShortcut{}
+	}
+	k, err := ui.ParseKeyShortcut(acc)
+	if err != nil {
+		return ui.KeyShortcut{}
+	}
+	return k
+}
+
+// shortcutValue is what saving a recorded system-wide shortcut writes:
+// the config value as it was while the field still holds it, "none" when
+// the field was cleared, and the accelerator the field holds otherwise.
+func shortcutValue(raw, effective string, k ui.KeyShortcut) string {
+	if k == shortcutOf(effective) {
+		return raw
+	}
+	if k.IsZero() {
+		return "none"
+	}
+	return strings.ToLower(k.Accelerator())
 }

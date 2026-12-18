@@ -38,9 +38,6 @@ func hookHashLines(c hooks.Config) []string {
 // a hooks.json that yy did not sign before its hooks can run.
 func (a *app) settingsHooks() {
 	ui.Text(tr("Hooks", "Hooks")).Style(s.FontSize(12), s.TextColor(fgMuted))
-	ui.Text(tr("Hooks run shell commands on lifecycle events. hooks.json is signed by yy; a file changed outside yy does not run until you confirm its command hashes here.",
-		"Hooks 在生命周期事件上运行 shell 命令。hooks.json 由 yy 签名；在 yy 之外改动的文件不会运行，直到你在此确认其命令哈希。")).
-		Style(s.FontSize(11.5), s.TextColor(fgFaint))
 	ui.Dynamic(func() {
 		_ = a.hooksRev.Get()
 		if pending, ok := hooks.Pending(); ok {

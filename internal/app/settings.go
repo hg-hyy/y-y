@@ -16,13 +16,10 @@ import (
 
 // The pages of the settings dialog, in the order of its navigation.
 const (
-	settingsThemeTab = iota
-	settingsLanguageTab
-	settingsShortcutsTab
+	settingsGeneralTab = iota
 	settingsModelTab
 	settingsSecurityTab
 	settingsUsageTab
-	settingsUpdateTab
 )
 
 // choiceOption is one choice of a setting, with the name config.json
@@ -51,50 +48,17 @@ var languageOptions = []choiceOption{
 	{languageEnglish, "English"},
 }
 
-// choiceIndex is the choice a config name stands for, 0 when unknown.
-func choiceIndex(options []choiceOption, key string) int {
-	for i, o := range options {
-		if o.key == key {
-			return i
-		}
-	}
-	return 0
-}
-
-// choiceLabels are the labels of the choices, for a segmented control.
-func choiceLabels(options []choiceOption) []string {
-	labels := make([]string, len(options))
-	for i, o := range options {
-		labels[i] = o.label
-	}
-	return labels
-}
-
-// clampChoice keeps a choice inside its options.
-func clampChoice(i, n int) int {
-	if i < 0 || i >= n {
-		return 0
-	}
-	return i
-}
-
 // settingsTitle is the heading of the page on show.
 func (a *app) settingsTitle() string {
 	switch a.settingsTab.Get() {
-	case settingsLanguageTab:
-		return tr("Language", "语言")
-	case settingsShortcutsTab:
-		return tr("Shortcuts", "快捷键")
 	case settingsModelTab:
 		return tr("Model", "模型")
 	case settingsSecurityTab:
 		return tr("Security", "安全")
 	case settingsUsageTab:
 		return tr("Token usage", "Token 消耗")
-	case settingsUpdateTab:
-		return tr("Updates", "更新")
 	}
-	return tr("Theme", "主题")
+	return tr("General", "通用")
 }
 
 // settingsDialog is the sheet the settings are set in: the pages down the
@@ -112,13 +76,10 @@ func (a *app) settingsDialog() {
 				s.Background(bgSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(fgLine)).Children(func() {
 				ui.Text(tr("Settings", "设置")).Style(s.FontSize(11), s.FontWeight(s.Semibold),
 					s.LetterSpacing(0.6), s.TextColor(fgFaint), s.Padding(4, 8))
-				a.settingsNav(tr("Theme", "主题"), settingsThemeTab)
-				a.settingsNav(tr("Language", "语言"), settingsLanguageTab)
-				a.settingsNav(tr("Shortcuts", "快捷键"), settingsShortcutsTab)
+				a.settingsNav(tr("General", "通用"), settingsGeneralTab)
 				a.settingsNav(tr("Model", "模型"), settingsModelTab)
 				a.settingsNav(tr("Security", "安全"), settingsSecurityTab)
 				a.settingsNav(tr("Usage", "用量"), settingsUsageTab)
-				a.settingsNav(tr("Updates", "更新"), settingsUpdateTab)
 			})
 			// The page on show, with its heading and the actions.
 			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
@@ -127,11 +88,11 @@ func (a *app) settingsDialog() {
 					ui.Text(func() string { return a.settingsTitle() }).
 						Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(fgText))
 				})
-				ui.TabPanels(a.settingsTab, a.settingsTheme, a.settingsLanguage, a.settingsShortcuts, a.settingsModel, a.settingsSecurity, a.settingsUsage, a.settingsUpdate).
+				ui.TabPanels(a.settingsTab, a.settingsGeneral, a.settingsModel, a.settingsSecurity, a.settingsUsage).
 					Style(s.Grow(1), s.MinHeight(0))
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(8), s.Padding(12, 18),
 					s.BorderWidth(1, 0, 0, 0), s.BorderColor(fgLine)).Children(func() {
-					ui.Button(tr("Cancel", "取消")).OnClick(func() { a.open.Set(false) })
+					ui.Button(tr("Cancel", "取消")).OnClick(a.cancelSettings)
 					ui.PrimaryButton(tr("Save", "保存")).OnClick(a.saveSettings)
 				})
 			})
@@ -145,11 +106,6 @@ func (a *app) settingsNav(label string, tab int) {
 	ui.ButtonBase().Label(label).OnClick(func() {
 		if tab == settingsUsageTab {
 			a.refreshUsage()
-		}
-		if tab == settingsUpdateTab {
-			// Opening the page asks the feed: the answer is what the page
-			// shows.
-			a.checkForUpdates(false)
 		}
 		a.settingsTab.Set(tab)
 	}).
@@ -181,69 +137,6 @@ func (a *app) settingsNav(label string, tab int) {
 func settingsPage(body func()) {
 	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Gap(12), s.Padding(16, 18)).Children(body)
-	})
-}
-
-// settingsTheme is the page of the window's appearance.
-func (a *app) settingsTheme() {
-	settingsPage(func() {
-		ui.Text(tr("Appearance", "外观")).Style(s.FontSize(12), s.TextColor(fgMuted))
-		ui.Segmented(a.fTheme, tr("System", "跟随系统"), tr("Light", "浅色"), tr("Dark", "深色")).Label(tr("Theme mode", "主题模式"))
-		ui.Text(tr("System follows the appearance of Windows; Light and Dark keep yy as chosen.", "跟随系统会使用 Windows 的外观；浅色和深色固定使用所选主题。")).
-			Style(s.FontSize(11.5), s.TextColor(fgFaint))
-	})
-}
-
-// settingsLanguage is the page of the interface language.
-func (a *app) settingsLanguage() {
-	settingsPage(func() {
-		ui.Text(tr("Interface language", "界面语言")).Style(s.FontSize(12), s.TextColor(fgMuted))
-		ui.Segmented(a.fLanguage, choiceLabels(languageOptions)...).Label(tr("Language", "语言"))
-		ui.Text(tr("Choose 中文 or English for the interface; saved as language in config.json.", "选择界面的显示语言；保存为 config.json 的 language 字段。")).
-			Style(s.FontSize(11.5), s.TextColor(fgFaint))
-	})
-}
-
-// settingsShortcuts is the page of the keyboard shortcuts: which key sends
-// the message, and which starts voice input.
-func (a *app) settingsShortcuts() {
-	settingsPage(func() {
-		ui.Text(tr("Send message", "发送消息")).Style(s.FontSize(12), s.TextColor(fgMuted))
-		ui.Segmented(a.fSendKey, choiceLabels(sendKeyOptions)...).Label(tr("Send shortcut", "发送快捷键"))
-		ui.Text(func() string {
-			if a.fSendKey.Get() == choiceIndex(sendKeyOptions, shortcutSendCtrlEnter) {
-				return tr("Ctrl+Enter sends the message; Enter starts a new line.", "Ctrl+Enter 发送消息；Enter 换行。")
-			}
-			return tr("Enter sends the message; Shift+Enter starts a new line.", "Enter 发送消息；Shift+Enter 换行。")
-		}).Style(s.FontSize(11.5), s.TextColor(fgFaint))
-
-		ui.Text(tr("Voice input", "语音输入")).Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingTop(4))
-		ui.Segmented(a.fVoiceKey, choiceLabels(voiceKeyOptions)...).Label(tr("Voice shortcut", "语音快捷键"))
-		ui.Text(tr("Starts voice input from anywhere in the window, and from the system-wide key below when yy is in the background.", "在窗口任意位置或 yy 处于后台时触发语音输入。")).
-			Style(s.FontSize(11.5), s.TextColor(fgFaint))
-
-		// The keys that work while yy is in the background, as config.json
-		// names them; a conflict is named under the list.
-		ui.Text(tr("System-wide shortcuts", "全局快捷键")).Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingTop(4))
-		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-			for _, sc := range a.globalShortcutSpecs() {
-				acc := tr("Off", "已关闭")
-				if sc.acc != "" {
-					acc = prettyAccelerator(sc.acc)
-				}
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Text(tr(sc.en, sc.zh)).Style(s.FontSize(12), s.TextColor(fgText))
-					ui.Spacer()
-					ui.Text(acc).Style(s.FontSize(11.5), s.TextColor(fgMuted))
-				})
-			}
-		})
-		for _, issue := range a.shortcutIssues.Get() {
-			ui.Text(shortcutIssueText(issue)).Style(s.FontSize(11.5), s.TextColor(fgDanger))
-		}
-		ui.Text(tr("These keys work while yy is in the background. Change them in config.json under shortcuts (toggleWindow, newChat, voice); \"none\" turns one off.",
-			"这些按键在 yy 处于后台时也生效。可在 config.json 的 shortcuts（toggleWindow、newChat、voice）中修改；写 none 可关闭。")).
-			Style(s.FontSize(11.5), s.TextColor(fgFaint))
 	})
 }
 
@@ -300,8 +193,6 @@ func (a *app) settingsAuditLog() {
 			}()
 		})
 	})
-	ui.Text(tr("Append-only trail of tool calls, approvals, red-line refusals, file changes and hooks; secrets are masked.", "工具调用、审批决定、红线拒绝、文件改动与 hooks 的追加式记录；密钥会打码。")).
-		Style(s.FontSize(11.5), s.TextColor(fgFaint))
 	lines := auditRecentTexts(8)
 	if len(lines) == 0 {
 		ui.Text(tr("No audit records yet.", "暂无审计记录。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
@@ -321,8 +212,6 @@ func (a *app) settingsApprovalLog() {
 			ui.Button(tr("Clear log", "清空记录")).OnClick(a.clearApprovals)
 		}, nil)
 	})
-	ui.Text(tr("Every tool call that went through the approval gate, newest first.", "所有经过审批校验的工具调用，最新的在前。")).
-		Style(s.FontSize(11.5), s.TextColor(fgFaint))
 	ui.Dynamic(func() {
 		recs := a.approvals.Get()
 		if len(recs) == 0 {
@@ -525,8 +414,6 @@ func (a *app) settingsUsage() {
 				ui.Text(usageTotalsLine(totals)).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(2))
 			})
 			usageChart(rows, totals)
-			ui.Text(tr("Chats by tokens used, largest first.", "按 Token 用量从高到低排列的聊天。")).
-				Style(s.FontSize(11.5), s.TextColor(fgFaint), s.PaddingTop(4))
 			for _, row := range rows {
 				usageRowView(row)
 			}
@@ -641,7 +528,7 @@ func (a *app) settingsMCP() {
 	ui.Text(tr("MCP servers", "MCP 服务")).Style(s.FontSize(12), s.TextColor(fgMuted))
 	names := mcpServerNames(a.cfg.MCPServers)
 	if len(names) == 0 {
-		ui.Text(tr("No MCP servers configured — add one with yy mcp add.", "尚未配置 MCP 服务 — 可用 yy mcp add 添加。")).
+		ui.Text(tr("No MCP servers configured.", "尚未配置 MCP 服务。")).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint))
 	} else {
 		for _, name := range names {

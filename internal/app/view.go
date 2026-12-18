@@ -269,20 +269,21 @@ type app struct {
 	fKey          *ui.Signal[string]
 	fModel        *ui.Signal[string]
 	fTheme        *ui.Signal[int]
-	fLanguage     *ui.Signal[int]
+	fLanguage     *ui.Signal[string]
 	// lang is the interface language in force, "en" or "zh": the view is
 	// made again as it changes, so every string follows the setting.
-	lang        *ui.Signal[string]
-	fProvider   *ui.Signal[string]
-	fApproval   *ui.Signal[string]
-	fSandbox    *ui.Signal[string]
-	fMCPMount   *ui.Signal[bool]
-	fSkillsProv *ui.Signal[bool]
-	fMemory     *ui.Signal[bool]
-	fCompactOn  *ui.Signal[bool]
-	fCompactPct *ui.Signal[float64]
-	fSendKey    *ui.Signal[int]
-	fVoiceKey   *ui.Signal[int]
+	lang                              *ui.Signal[string]
+	fProvider                         *ui.Signal[string]
+	fApproval                         *ui.Signal[string]
+	fSandbox                          *ui.Signal[string]
+	fMCPMount                         *ui.Signal[bool]
+	fSkillsProv                       *ui.Signal[bool]
+	fMemory                           *ui.Signal[bool]
+	fCompactOn                        *ui.Signal[bool]
+	fCompactPct                       *ui.Signal[float64]
+	fSendKey                          *ui.Signal[string]
+	fVoiceKey                         *ui.Signal[string]
+	fToggleKey, fNewChatKey, fStopKey *ui.Signal[ui.KeyShortcut]
 	// voiceHotkey is the voice shortcut in force: the window's shortcuts
 	// follow it, and Save sets it.
 	voiceHotkey *ui.Signal[string]
@@ -440,7 +441,7 @@ func newApp(cfg config) *app {
 		diffLayout:      ui.NewSignal(diffUnifiedLayout),
 		diffRev:         ui.NewSignal(0),
 		open:            ui.NewSignal(false),
-		settingsTab:     ui.NewSignal(settingsThemeTab),
+		settingsTab:     ui.NewSignal(settingsGeneralTab),
 		updateVer:       ui.NewSignal(""),
 		updateNotes:     ui.NewSignal(""),
 		updateNote:      ui.NewSignal(""),
@@ -449,7 +450,7 @@ func newApp(cfg config) *app {
 		fKey:            ui.NewSignal(cfg.APIKey),
 		fModel:          ui.NewSignal(cfg.Model),
 		fTheme:          ui.NewSignal(themeMode(cfg.Theme)),
-		fLanguage:       ui.NewSignal(choiceIndex(languageOptions, cfg.language())),
+		fLanguage:       ui.NewSignal(cfg.language()),
 		lang:            ui.NewSignal(cfg.language()),
 		fProvider:       ui.NewSignal(cfg.provider()),
 		fApproval:       ui.NewSignal(baseMode.String()),
@@ -459,8 +460,11 @@ func newApp(cfg config) *app {
 		fMemory:         ui.NewSignal(cfg.Memory.enabled()),
 		fCompactOn:      ui.NewSignal(cfg.Compaction.enabled()),
 		fCompactPct:     ui.NewSignal(float64(cfg.Compaction.threshold())),
-		fSendKey:        ui.NewSignal(choiceIndex(sendKeyOptions, cfg.Shortcuts.sendKey())),
-		fVoiceKey:       ui.NewSignal(choiceIndex(voiceKeyOptions, cfg.Shortcuts.voiceKey())),
+		fSendKey:        ui.NewSignal(cfg.Shortcuts.sendKey()),
+		fVoiceKey:       ui.NewSignal(cfg.Shortcuts.voiceKey()),
+		fToggleKey:      ui.NewSignal(shortcutOf(cfg.Shortcuts.toggleWindowKey())),
+		fNewChatKey:     ui.NewSignal(shortcutOf(cfg.Shortcuts.newChatKey())),
+		fStopKey:        ui.NewSignal(shortcutOf(cfg.Shortcuts.stopKey())),
 		voiceHotkey:     ui.NewSignal(cfg.Shortcuts.voiceKey()),
 		shortcutIssues:  ui.NewSignalFunc([]shortcutIssue(nil), nil),
 		approvals:       ui.NewSignalFunc(loadApprovalRecords(), nil),

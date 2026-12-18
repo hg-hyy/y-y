@@ -23,19 +23,22 @@ func (a *app) openSettings() {
 	a.fSkillsProv.Set(a.cfg.Skills.provider())
 	a.fMemory.Set(a.cfg.Memory.enabled())
 	a.fTheme.Set(themeMode(a.cfg.Theme))
-	a.fLanguage.Set(choiceIndex(languageOptions, a.cfg.language()))
-	a.fSendKey.Set(choiceIndex(sendKeyOptions, a.cfg.Shortcuts.sendKey()))
-	a.fVoiceKey.Set(choiceIndex(voiceKeyOptions, a.cfg.Shortcuts.voiceKey()))
+	a.fLanguage.Set(a.cfg.language())
+	a.fSendKey.Set(a.cfg.Shortcuts.sendKey())
+	a.fVoiceKey.Set(a.cfg.Shortcuts.voiceKey())
+	a.fToggleKey.Set(shortcutOf(a.cfg.Shortcuts.toggleWindowKey()))
+	a.fNewChatKey.Set(shortcutOf(a.cfg.Shortcuts.newChatKey()))
+	a.fStopKey.Set(shortcutOf(a.cfg.Shortcuts.stopKey()))
 	a.refreshUsage()
+	// The general page shows the updater's state: ask the feed quietly so
+	// it is current whenever the dialog opens.
+	a.checkForUpdates(false)
 	a.open.Set(true)
 }
 
 // openSettingsOn shows the settings at a page.
 func (a *app) openSettingsOn(tab int) {
 	a.settingsTab.Set(tab)
-	if tab == settingsUpdateTab {
-		a.checkForUpdates(false)
-	}
 	a.openSettings()
 }
 
@@ -59,9 +62,15 @@ func (a *app) saveSettings() {
 		a.cfg.Model = "gpt-4.1-mini"
 	}
 	a.cfg.Theme = themeName(a.fTheme.Peek())
-	a.cfg.Language = languageOptions[clampChoice(a.fLanguage.Peek(), len(languageOptions))].key
-	a.cfg.Shortcuts.Send = sendKeyOptions[clampChoice(a.fSendKey.Peek(), len(sendKeyOptions))].key
-	a.cfg.Shortcuts.Voice = voiceKeyOptions[clampChoice(a.fVoiceKey.Peek(), len(voiceKeyOptions))].key
+	a.cfg.Language = (config{Language: a.fLanguage.Peek()}).language()
+	a.cfg.Shortcuts.Send = (shortcutConfig{Send: a.fSendKey.Peek()}).sendKey()
+	a.cfg.Shortcuts.Voice = (shortcutConfig{Voice: a.fVoiceKey.Peek()}).voiceKey()
+	a.cfg.Shortcuts.ToggleWindow = shortcutValue(a.cfg.Shortcuts.ToggleWindow,
+		a.cfg.Shortcuts.toggleWindowKey(), a.fToggleKey.Peek())
+	a.cfg.Shortcuts.NewChat = shortcutValue(a.cfg.Shortcuts.NewChat,
+		a.cfg.Shortcuts.newChatKey(), a.fNewChatKey.Peek())
+	a.cfg.Shortcuts.Stop = shortcutValue(a.cfg.Shortcuts.Stop,
+		a.cfg.Shortcuts.stopKey(), a.fStopKey.Peek())
 	mode := approval.ParseMode(a.fApproval.Peek())
 	if mode == approval.Unsafe {
 		mode = approval.Default
@@ -112,7 +121,7 @@ func (a *app) saveSettings() {
 		return
 	}
 	if len(a.shortcutIssues.Peek()) > 0 {
-		a.c.Toast(tr("Saved. Some system-wide shortcuts could not be registered; see the shortcuts page.", "已保存。部分全局快捷键无法注册，请查看快捷键页。"))
+		a.c.Toast(tr("Saved. Some system-wide shortcuts could not be registered; see the General page.", "已保存。部分全局快捷键无法注册，请查看通用页。"))
 		return
 	}
 	if a.cfg.APIKey == "" {

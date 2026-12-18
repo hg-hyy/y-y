@@ -29,21 +29,19 @@ func stubUpdates(t *testing.T, enabled bool, up *pendingUpdate, err error, relau
 	}
 }
 
-// openUpdateSettings opens the settings at the updates page.
+// openUpdateSettings opens the settings: the general page holds the
+// updates area, and opening the dialog asks the feed.
 func openUpdateSettings(t *testing.T, a *app, tt *ui.Tester) {
 	t.Helper()
 	if err := tt.Click("Settings"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("Updates"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 }
 
-// TestSettingsUpdatesPage shows the version of this build on the updates
-// page, and says that a development build cannot update itself.
+// TestSettingsUpdatesPage shows the version of this build in the updates
+// area of the general page, and says that a development build cannot
+// update itself.
 func TestSettingsUpdatesPage(t *testing.T) {
 	isolateProfile(t)
 	stubUpdates(t, false, nil, nil, nil)
@@ -56,19 +54,12 @@ func TestSettingsUpdatesPage(t *testing.T) {
 	}
 	tt.Frame()
 	if !tt.HasText("Updates") {
-		t.Fatalf("the settings lack the updates page: %q", tt.Texts())
+		t.Fatalf("the settings lack the updates area: %q", tt.Texts())
 	}
-	if err := tt.Click("Updates"); err != nil {
-		t.Fatal(err)
+	if !tt.HasText("yy v" + Version) {
+		t.Fatalf("the updates area does not name the version: %q", tt.Texts())
 	}
-	tt.Frame()
-	if !tt.HasText("yy " + Version) {
-		t.Fatalf("the updates page does not name the version: %q", tt.Texts())
-	}
-	if err := tt.Click("Check for updates"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	clickInSettings(t, tt, "Check for updates")
 	if !tt.HasText("This build cannot update itself") {
 		t.Fatalf("a manual check said nothing about a build without updates: %q", tt.Texts())
 	}
@@ -94,12 +85,11 @@ func TestUpdateFoundAndInstalled(t *testing.T) {
 
 	openUpdateSettings(t, a, tt)
 	waitTerm(t, tt, "the update to be offered", func() bool { return a.updateVer.Peek() == "0.2.0" })
-	if !tt.HasText("Faster search") {
+	tt.Frame()
+	if !tt.HasText("Faster search") || !tt.HasText("Release notes") {
 		t.Fatalf("the release notes are not shown: %q", tt.Texts())
 	}
-	if err := tt.Click("Install and restart"); err != nil {
-		t.Fatal(err)
-	}
+	clickInSettings(t, tt, "Install and restart")
 	waitTerm(t, tt, "the update to install", func() bool { return relaunched.Load() == 1 })
 	tt.Frame()
 	if !tt.HasText("installed") {
@@ -124,9 +114,7 @@ func TestUpdateInstallFailure(t *testing.T) {
 
 	openUpdateSettings(t, a, tt)
 	waitTerm(t, tt, "the update to be offered", func() bool { return a.updateVer.Peek() == "0.2.0" })
-	if err := tt.Click("Install and restart"); err != nil {
-		t.Fatal(err)
-	}
+	clickInSettings(t, tt, "Install and restart")
 	waitTerm(t, tt, "the install to fail", func() bool {
 		return strings.Contains(a.updateNote.Peek(), "signature mismatch")
 	})

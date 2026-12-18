@@ -32,7 +32,4 @@ func (a *app) settingsMemory() {
 		ui.Text(fmt.Sprintf(tr("This project: %d notes in %s", "本项目：%d 条，位于 %s"), proj, store.ProjectDir(project))).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint), s.MaxLines(2))
 	}
-	ui.Text(tr("The model reads and writes notes with the memory_* tools; /memory lists, forgets or tidies them. Writes to the global scope always ask first.",
-		"模型通过 memory_* 工具读写记忆；/memory 可列出、删除或整理记忆。写入全局作用域前总会询问。")).
-		Style(s.FontSize(11.5), s.TextColor(fgFaint))
 }

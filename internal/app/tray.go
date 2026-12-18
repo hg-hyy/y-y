@@ -23,7 +23,7 @@ func (a *app) setUpTray() {
 		mygo.Separator(),
 		{Label: tr("Check for updates…", "检查更新…"), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.showWindow()
-			a.openSettingsOn(settingsUpdateTab)
+			a.openSettingsOn(settingsGeneralTab)
 		}},
 		mygo.Separator(),
 		{Label: tr("Quit yy", "退出 yy"), Click: func(*mygo.MenuItem, *mygo.Window) { a.quit() }},

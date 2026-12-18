@@ -33,7 +33,7 @@
 | yy 调研 §6 | 中文 token 按 `runes/4` 低估 | ✅ 仍存在：`transcript/store.go:606-636` 与 `compact/compact.go:169-177` 均按 4 rune/token | 新增 6.3 |
 | yy 调研 §6 | MCP 结果不截断、技能脚本 `CombinedOutput` 无独立超时/不截断 | ✅ 仍存在：`mcptools.go` 直接返回 `res.Text`（仅 base64 图片取前 120）；`skills_provider.go:119` 只随 turn ctx 取消 | 新增 6.5（与 FreeHand 的大输出落盘合并） |
 | yy 调研 §6 | 红线口径 91 条 vs ≥50 条 | ✅ 实测 `RedlineCases` 为 91 条；`policy_test.go:17` 只断言 ≥50；handover 写 91，README/security 写 ≥50 | 13（统一为 91，测试断言精确值） |
-| yy 调研 §9.2 | 文档漂移 6 处 | ⚠️ 3 处已随 P0 修复（roadmap 无自动更新、roadmap/handover 的 `-skip-installer`、README “六页”）；仍存在：README 设置导航列表（约 212 行）缺 `Updates`、README 功能节缺自动更新条目、`port-design.md:17` 写默认 5 工具、`port-design.md:554` 写 15 工具/5185 预算（现 18/7044） | 13（一次回填） |
+| yy 调研 §9.2 | 文档漂移 6 处 | ⚠️ 3 处已随 P0 修复（roadmap 无自动更新、roadmap/handover 的 `-skip-installer`、README “六页”）；仍存在：README 功能节缺自动更新条目、`port-design.md:17` 写默认 5 工具、`port-design.md:554` 写 15 工具/5185 预算（现 18/7044）；README 设置导航已改为四页（通用/模型/安全/用量，2026-12-18） | 13（一次回填） |
 | yy 调研 §5.9 | DiffView/Notification/GlobalShortcut/StateKey 未接线 | ⚠️ 已过时：P0-3（StateKey）、P0-4（通知/全局键）、P1-5 Diff（已提交 `c1fc946`）已接入 | §1 状态同步 |
 | 优化方案 §2 | `done()` 提前 return 跳过收尾 | ✅ 成立但需修正表述：`c.busy`/`c.cancel` 已在 return 前按会话清掉；实际泄漏是 `a.running--` 与 `a.ticking=false` 被跳过 → 后台会话结束后 250ms ticker 永不停（`chat.go:478-488,510-520`），`a.running` 计数漂移 | 12（立即小修，建议随 P1 提交） |
 | 优化方案 §2 | `post` 在 `a.c == nil` 时静默丢弃 | ✅ 成立（`chat.go:419-425`）；GUI 交互期 `a.c` 已就绪，主要影响启动/关闭与 headless 路径 | 12（记日志或有界队列） |
@@ -66,7 +66,7 @@
 - **编辑器单文件**：无多标签、无未保存保护。
 - **质量门禁**：无 `ui/golden` 视觉回归、无长对话性能基准、Usage 页无趋势图（`ui/chart`）。
 - **桌面外壳可靠性与单包膨胀（新）**：`done()` 后台完成时 ticker 泄漏；`post` 静默丢弃；`ui.Effect` 写信号；`internal/app` 51 生产文件 / 12,833 行单包，47 个测试全 `package app`。
-- **文档漂移（新，小）**：README 设置导航缺 `Updates`、功能节缺自动更新；`port-design.md` 工具数与预算过期；红线 91/≥50 两种口径。
+- **文档漂移（新，小）**：README 功能节缺自动更新（设置导航已随四页重构同步）；`port-design.md` 工具数与预算过期；红线 91/≥50 两种口径。
 - **遗留**：`docs/handover.md` §3.1 B 真机 GUI 六场景人工走查未做；`mcpskills` 可选来源未启用；v0.1.0 标签发布验证未做。
 
 ## 2. 优先级与计划
@@ -160,7 +160,7 @@
 - 验收：`go test ./internal/archtest` 进 CI；立即小修项各带 1 个测试。
 
 **13. 文档一致性回填**（来自 `_archive/yy-research-report-2026-12-16.md` §9.2 剩余项，小）
-- README：设置导航列表补 `Updates`；功能节补自动更新条目。
+- README：设置导航已改为四页（通用/模型/安全/用量，2026-12-18）；功能节补自动更新条目。
 - `port-design.md`：§0 默认工具 5 → 18；测试段 15 工具/5185 → 18/7044（或指向现状）。
 - 红线口径统一为 91 条（`policy_test.go` 断言精确 91；README/security/handover 同步）。
 - 验收：`phase8_test.go` 通过；`grep` 不再出现旧口径。

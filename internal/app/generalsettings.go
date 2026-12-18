@@ -1,0 +1,230 @@
+// The general page of the settings: appearance, language, shortcuts and
+// updates, in that order.
+package app
+
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// settingsGeneral is the page of the appearance, the language, the
+// shortcuts and the updater.
+func (a *app) settingsGeneral() {
+	settingsPage(func() {
+		settingsSection(tr("Appearance", "外观"), func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+				a.themeCard(tr("System", "跟随系统"), themeSystem)
+				a.themeCard(tr("Light", "浅色"), themeLight)
+				a.themeCard(tr("Dark", "深色"), themeDark)
+			})
+		})
+		settingsSection(tr("Language", "语言"), func() {
+			settingsRow(tr("Language", "语言"), func() {
+				a.settingsSelect(a.fLanguage, languageOptions, tr("Language", "语言"))
+			})
+		})
+		settingsSection(tr("Shortcuts", "快捷键"), func() {
+			settingsRow(tr("Send message", "发送消息"), func() {
+				a.settingsSelect(a.fSendKey, sendKeyOptions, tr("Send message", "发送消息"))
+			})
+			settingsRow(tr("Voice input", "语音输入"), func() {
+				a.settingsSelect(a.fVoiceKey, voiceKeyOptions, tr("Voice input", "语音输入"))
+			})
+			a.shortcutRecorderRow(tr("Show window", "显示窗口"), a.fToggleKey)
+			a.shortcutRecorderRow(tr("New chat", "新建聊天"), a.fNewChatKey)
+			a.shortcutRecorderRow(tr("Stop task", "停止任务"), a.fStopKey)
+			for _, issue := range a.shortcutIssues.Get() {
+				ui.Text(shortcutIssueText(issue)).Style(s.FontSize(11.5), s.TextColor(fgDanger))
+			}
+		})
+		settingsSection(tr("Updates", "更新"), func() {
+			a.settingsUpdateSection()
+		})
+	})
+}
+
+// settingsSection is one area of a settings page, with its heading.
+func settingsSection(title string, body func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(fgMuted))
+		body()
+	})
+}
+
+// settingsRow is one labeled line of a settings page.
+func settingsRow(label string, control func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+		ui.Text(label).Style(s.FontSize(12.5), s.TextColor(fgText), s.Width(120), s.NoShrink(true))
+		control()
+	})
+}
+
+// settingsSelect is a drop-down of a settings row choosing one of
+// options, named as the options name them.
+func (a *app) settingsSelect(value *ui.Signal[string], options []choiceOption, label string) {
+	keys := make([]string, len(options))
+	names := make(map[string]string, len(options))
+	for i, o := range options {
+		keys[i] = o.key
+		names[o.key] = o.label
+	}
+	ui.SelectNamed(value, keys, func(v string) string {
+		if name, ok := names[v]; ok {
+			return name
+		}
+		return v
+	}).Label(label).Style(s.Width(220), s.Height(32), s.Radius(9), s.Padding(4, 9),
+		s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13))
+}
+
+// shortcutRecorderRow is a settings row whose field records a system-wide
+// shortcut from the keys pressed.
+func (a *app) shortcutRecorderRow(label string, value *ui.Signal[ui.KeyShortcut]) {
+	settingsRow(label, func() {
+		ui.ShortcutRecorder(value).Label(label).
+			Placeholder(tr("Click to record", "点击录制")).
+			OnRecording(func(recording bool) {
+				// A global key would run before the field sees it: yy
+				// lets go of its keys while a shortcut is recorded.
+				if recording {
+					a.releaseGlobalShortcuts()
+					return
+				}
+				a.applyGlobalShortcuts()
+			}).
+			Style(s.Width(220), s.Height(32))
+	})
+}
+
+// themeCard is one of the three appearance cards: a sketch of the window
+// in that mode, the card picked framed in the accent color.
+func (a *app) themeCard(label string, mode int) {
+	selected := func() bool { return a.fTheme.Get() == mode }
+	ui.ButtonBase().Label(label).OnClick(func() { a.previewTheme(mode) }).
+		Style(s.Direction(s.Vertical), s.Align(s.Start), s.Justify(s.Start), s.NoShrink(false),
+			s.Grow(1), s.Gap(8), s.Padding(8), s.Radius(12), s.Cursor(s.CursorPointer),
+			s.Background(func() s.Color {
+				if selected() {
+					return bgField
+				}
+				return s.Transparent
+			}),
+			s.BorderWidth(1),
+			s.BorderColor(func() s.Color {
+				if selected() {
+					return fgAccent
+				}
+				return fgLine
+			}),
+			s.Hover(s.Background(bgFieldHover))).
+		Children(func() {
+			ui.Box().Style(s.Width(s.Fill), s.Height(72), s.Radius(8), s.Overflow(s.Clip),
+				s.BorderWidth(1), s.BorderColor(fgLine)).
+				Draw(func(p *ui.Painter, r ui.Rect) { paintThemePreview(p, r, mode) })
+			ui.Text(label).Style(s.FontSize(12), s.FontWeight(func() s.Weight {
+				if selected() {
+					return s.Semibold
+				}
+				return s.Regular
+			}), s.TextColor(func() s.Color {
+				if selected() {
+					return fgText
+				}
+				return fgMuted
+			}))
+		})
+}
+
+// previewTheme shows the theme a card picks at once, before Save keeps
+// it; cfg.Theme stays as it was, so Cancel puts it back.
+func (a *app) previewTheme(mode int) {
+	a.fTheme.Set(mode)
+	if a.c == nil {
+		return
+	}
+	switch mode {
+	case themeLight:
+		a.c.SetTheme(lightTheme())
+	case themeDark:
+		a.c.SetTheme(darkTheme())
+	default:
+		a.c.SetTheme(nil)
+	}
+}
+
+// cancelSettings closes the dialog without keeping the form: the theme
+// previewed goes back to the one saved.
+func (a *app) cancelSettings() {
+	a.open.Set(false)
+	if a.c != nil {
+		a.applyTheme()
+	}
+}
+
+// previewColors are the colors of a sketch of the window in one theme.
+type previewColors struct {
+	bg, side, line, bar, accent s.Color
+}
+
+var (
+	lightPreview = previewColors{
+		bg:     s.Hex("#FFFFFF"),
+		side:   s.Hex("#F1F1F4"),
+		line:   s.Hex("#E3E3E8"),
+		bar:    s.Hex("#CFCFD8"),
+		accent: s.Hex("#4F46E5"),
+	}
+	darkPreview = previewColors{
+		bg:     s.Hex("#141416"),
+		side:   s.Hex("#0C0C0F"),
+		line:   s.Hex("#2A2A2F"),
+		bar:    s.Hex("#3A3A44"),
+		accent: s.Hex("#8B8BF8"),
+	}
+)
+
+// paintThemePreview draws the sketch of a window in a theme mode: the
+// light or dark one, or the light one with its right half dark for the
+// system mode.
+func paintThemePreview(p *ui.Painter, r ui.Rect, mode int) {
+	p.Clip(r, 6, func() {
+		switch mode {
+		case themeLight:
+			paintPreviewWindow(p, r, lightPreview)
+		case themeDark:
+			paintPreviewWindow(p, r, darkPreview)
+		default:
+			paintPreviewWindow(p, r, lightPreview)
+			half := ui.Rect{X: r.X + r.W/2, Y: r.Y, W: r.W / 2, H: r.H}
+			p.Clip(half, 0, func() { paintPreviewWindow(p, r, darkPreview) })
+		}
+	})
+}
+
+// paintPreviewWindow draws a window with a sidebar, a few lines of text
+// and an accent button in c, inside r.
+func paintPreviewWindow(p *ui.Painter, r ui.Rect, c previewColors) {
+	p.Fill(r, c.bg, 0)
+	sw := r.W * 0.32
+	p.Fill(ui.Rect{X: r.X, Y: r.Y, W: sw, H: r.H}, c.side, 0)
+	p.Fill(ui.Rect{X: r.X + sw, Y: r.Y, W: 1, H: r.H}, c.line, 0)
+	for i := 0; i < 3; i++ {
+		y := r.Y + 12 + float32(i)*11
+		w := sw - 22
+		if i == 2 {
+			w *= 0.6
+		}
+		p.Fill(ui.Rect{X: r.X + 8, Y: y, W: w, H: 4}, c.bar, 2)
+	}
+	mx := r.X + sw + 10
+	mw := r.W - sw - 20
+	for i := 0; i < 3; i++ {
+		y := r.Y + 13 + float32(i)*11
+		w := mw
+		if i == 2 {
+			w *= 0.55
+		}
+		p.Fill(ui.Rect{X: mx, Y: y, W: w, H: 4}, c.bar, 2)
+	}
+	p.Fill(ui.Rect{X: mx, Y: r.Y + r.H - 17, W: 26, H: 7}, c.accent, 3.5)
+}

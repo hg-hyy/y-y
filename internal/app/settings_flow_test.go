@@ -64,7 +64,7 @@ func TestSendShortcut(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("Shortcuts"); err != nil {
+	if err := tt.Click("Send message"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -151,7 +151,7 @@ func TestVoiceShortcut(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if err := tt.Click("Shortcuts"); err != nil {
+		if err := tt.Click("Voice input"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
@@ -194,9 +194,9 @@ func TestLanguageSetting(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Interface language", "中文", "English"} {
+	for _, want := range []string{"中文", "English"} {
 		if !tt.HasText(want) {
-			t.Fatalf("the language page lacks %q: %q", want, tt.Texts())
+			t.Fatalf("the language drop-down lacks %q: %q", want, tt.Texts())
 		}
 	}
 	if err := tt.Click("中文"); err != nil {
@@ -225,8 +225,8 @@ func TestLanguageSetting(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.fLanguage.Peek() != 0 {
-		t.Fatalf("the reopened dialog seeded language choice %d, want 中文", a.fLanguage.Peek())
+	if a.fLanguage.Peek() != languageChinese {
+		t.Fatalf("the reopened dialog seeded language %q, want 中文", a.fLanguage.Peek())
 	}
 	// Cancel keeps the saved language when another is picked.
 	if err := tt.Click("English"); err != nil {
@@ -491,7 +491,6 @@ func TestUsagePage(t *testing.T) {
 		"in 5.0K · out 1.0K · cached 800",
 		fmtUsageCost(totals.CostMicros),
 		"2 chats",
-		"Top chats by tokens: input and output stacked.",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("the usage page lacks %q: %q", want, tt.Texts())
@@ -521,7 +520,7 @@ func TestUsagePage(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		for _, want := range []string{"Token usage", "hello", "320 tok", "cost unknown", "1 chat", "Top chats by tokens: input and output stacked."} {
+		for _, want := range []string{"Token usage", "hello", "320 tok", "cost unknown", "1 chat"} {
 			if !tt.HasText(want) {
 				t.Fatalf("the usage page lacks %q: %q", want, tt.Texts())
 			}
@@ -571,7 +570,7 @@ func TestLanguageTranslatesUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"主题", "语言", "快捷键", "模型", "安全", "用量"} {
+	for _, want := range []string{"通用", "模型", "安全", "用量", "外观", "语言", "快捷键", "更新"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the settings dialog lacks %q: %q", want, tt.Texts())
 		}

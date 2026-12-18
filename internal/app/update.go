@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -97,8 +98,8 @@ func (a *app) updateChecked(manual bool, up *pendingUpdate, err error) {
 	a.updateNotes.Set(up.notes)
 	a.updateNote.Set(tr("Version "+up.version+" is available.", "发现新版本 "+up.version+"。"))
 	if !manual {
-		a.toast(tr("yy "+up.version+" is available: Settings › Updates installs it.",
-			"yy "+up.version+" 可用：在 设置 › 更新 中安装。"))
+		a.toast(tr("yy "+up.version+" is available: Settings › General installs it.",
+			"yy "+up.version+" 可用：在 设置 › 通用 中安装。"))
 	}
 }
 
@@ -177,29 +178,71 @@ func (a *app) autoCheckUpdates() {
 	}()
 }
 
-// settingsUpdate is the page of the app version and the updater: which
-// version this build is, what the last check or install said, and the
-// buttons that start them.
-func (a *app) settingsUpdate() {
-	settingsPage(func() {
-		ui.Text(tr("Version", "版本")).Style(s.FontSize(12), s.TextColor(fgMuted))
-		ui.Text("yy "+Version).Style(s.FontSize(13), s.TextColor(fgText))
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingTop(4)).Children(func() {
-			ui.Button(tr("Check for updates", "检查更新")).OnClick(func() { a.checkForUpdates(true) })
-			ui.Show(func() bool { return a.updateVer.Get() != "" && !a.updateBusy.Get() }, func() {
-				ui.PrimaryButton(tr("Install and restart", "安装并重启")).OnClick(a.installUpdate)
-			}, nil)
-		})
-		ui.Dynamic(func() {
-			if note := a.updateNote.Get(); note != "" {
-				ui.Text(note).Style(s.FontSize(12), s.TextColor(fgMuted))
-			}
-			if notes := a.updateNotes.Get(); notes != "" && a.updateVer.Get() != "" && !a.updateBusy.Get() {
-				ui.Text(notes).Style(s.FontSize(11.5), s.TextColor(fgMuted))
-			}
-		})
-		ui.Text(tr("Updates are signed and checked before they are installed; a new version that fails to start is rolled back to the one before.",
-			"更新在安装前会校验签名；新版本若无法启动，yy 会自动回滚到上一个版本。")).
-			Style(s.FontSize(11.5), s.TextColor(fgFaint))
+// settingsUpdateSection is the updates area of the general page: the
+// version this build is, the buttons that check and install, and the
+// release notes in a short list.
+func (a *app) settingsUpdateSection() {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Text(tr("Version", "版本")).Style(s.FontSize(12.5), s.TextColor(fgText), s.Width(120), s.NoShrink(true))
+		ui.Text("yy v"+Version).Style(s.FontSize(13), s.TextColor(fgMuted))
+		ui.Spacer()
+		ui.Button(tr("Check for updates", "检查更新")).OnClick(func() { a.checkForUpdates(true) })
+		ui.Show(func() bool { return a.updateVer.Get() != "" && !a.updateBusy.Get() }, func() {
+			ui.PrimaryButton(tr("Install and restart", "安装并重启")).OnClick(a.installUpdate)
+		}, nil)
 	})
+	ui.Dynamic(func() {
+		if note := a.updateNote.Get(); note != "" {
+			ui.Text(note).Style(s.FontSize(12), s.TextColor(fgMuted))
+		}
+		if a.updateVer.Get() == "" || a.updateBusy.Get() {
+			return
+		}
+		items := updateNoteItems(a.updateNotes.Get())
+		if len(items) == 0 {
+			return
+		}
+		ui.Text(tr("Release notes", "更新说明")).Style(s.FontSize(12), s.TextColor(fgMuted))
+		for _, item := range items {
+			ui.Text("• "+item).Style(s.FontSize(12), s.TextColor(fgText))
+		}
+	})
+}
+
+// updateNotesLimit is the most text of the release notes the settings
+// show, in characters.
+const updateNotesLimit = 100
+
+// updateNoteItems turns release notes, Markdown lines from the release,
+// into at most updateNotesLimit characters of list items: headings are
+// skipped and the last item is cut with an ellipsis when the notes run
+// longer.
+func updateNoteItems(notes string) []string {
+	var items []string
+	used := 0
+	for _, raw := range strings.Split(notes, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimSpace(strings.TrimLeft(line, "-*• "))
+		if line == "" {
+			continue
+		}
+		remain := updateNotesLimit - used
+		if remain <= 0 {
+			break
+		}
+		r := []rune(line)
+		if len(r) > remain {
+			if remain == 1 {
+				r = []rune("…")
+			} else {
+				r = append(r[:remain-1], '…')
+			}
+		}
+		items = append(items, string(r))
+		used += len(r)
+	}
+	return items
 }

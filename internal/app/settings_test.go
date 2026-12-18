@@ -19,8 +19,10 @@ func TestSaveSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	// The dialog opens on the theme page, with the navigation beside it.
-	for _, want := range []string{"Theme", "Language", "Shortcuts", "Model", "Security", "Usage", "System", "Light", "Dark"} {
+	// The dialog opens on the general page, with the navigation beside it.
+	for _, want := range []string{"General", "Model", "Security", "Usage",
+		"System", "Light", "Dark", "Language", "Send message", "Voice input",
+		"Show window", "New chat", "Stop task", "Updates", "Version", "yy v" + Version} {
 		if !tt.HasText(want) {
 			t.Fatalf("the dialog lacks %q: %q", want, tt.Texts())
 		}
@@ -75,8 +77,8 @@ func TestSettingsCloses(t *testing.T) {
 	}
 }
 
-// TestSettingsPages switches the settings dialog between its pages from the
-// navigation on the left.
+// TestSettingsPages checks the four areas of the general page and the
+// navigation to the other pages.
 func TestSettingsPages(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
@@ -86,36 +88,35 @@ func TestSettingsPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("System follows the appearance of Windows; Light and Dark keep yy as chosen.") {
-		t.Fatalf("the theme page is not on show: %q", tt.Texts())
+	for _, want := range []string{"Appearance", "System", "Light", "Dark",
+		"Language", "Shortcuts", "Send message", "Enter", "Voice input", "Ctrl+Shift+Space",
+		"Show window", "Ctrl+Alt+Space", "New chat", "Ctrl+Alt+N", "Stop task", "Ctrl+Alt+Esc",
+		"Updates", "Version", "yy v" + Version, "Check for updates"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the general page lacks %q: %q", want, tt.Texts())
+		}
 	}
-
-	if err := tt.Click("Language"); err != nil {
+	// The shortcut drop-downs list their other choices when opened.
+	if err := tt.Click("Send message"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Interface language", "中文", "English"} {
-		if !tt.HasText(want) {
-			t.Fatalf("the language page lacks %q: %q", want, tt.Texts())
-		}
+	if !tt.HasText("Ctrl+Enter") {
+		t.Fatalf("the send shortcut drop-down lacks Ctrl+Enter: %q", tt.Texts())
 	}
-	if tt.HasText("System follows the appearance of Windows; Light and Dark keep yy as chosen.") {
-		t.Fatalf("the theme page showed on the language page: %q", tt.Texts())
-	}
-
-	if err := tt.Click("Shortcuts"); err != nil {
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if err := tt.Click("Voice input"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Send message", "Enter", "Ctrl+Enter", "Voice input",
-		"Ctrl+Shift+Space", "Ctrl+Alt+V", "F9"} {
+	for _, want := range []string{"Ctrl+Alt+V", "F9"} {
 		if !tt.HasText(want) {
-			t.Fatalf("the shortcuts page lacks %q: %q", want, tt.Texts())
+			t.Fatalf("the voice shortcut drop-down lacks %q: %q", want, tt.Texts())
 		}
 	}
-	if tt.HasText("Base URL") {
-		t.Fatalf("the model page showed on the shortcuts page: %q", tt.Texts())
-	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 
 	if err := tt.Click("Model"); err != nil {
 		t.Fatal(err)

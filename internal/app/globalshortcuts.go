@@ -169,6 +169,6 @@ func (a *app) reportShortcutIssues() {
 	if a.c == nil || len(a.shortcutIssues.Peek()) == 0 {
 		return
 	}
-	a.c.Toast(tr("Some system-wide shortcuts could not be registered. See Settings → Shortcuts.",
-		"部分全局快捷键无法注册，请在 设置 → 快捷键 查看。"))
+	a.c.Toast(tr("Some system-wide shortcuts could not be registered. See Settings → General.",
+		"部分全局快捷键无法注册，请在 设置 → 通用 查看。"))
 }

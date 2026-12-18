@@ -30,7 +30,7 @@
 |---|---:|---|
 | `view.go` | 1,188 | 窗口骨架、布局、聊天流、composer、上下文面板、`app` 结构体（105 个 Signal） |
 | `agent.go` | 1,024 | agent 装配、18 个工具 schema、审批桥、`runCore`、快照/压缩调用、工具名可读化 |
-| `settings.go` | 756 | 设置七页（主题/语言/快捷键/模型/安全/用量/更新） |
+| `settings.go` + `generalsettings.go` | 789 | 设置四页（通用/模型/安全/用量）；通用页含外观、语言、快捷键、更新 |
 | `sidebar.go` | 725 | 会话/项目侧栏、审批弹窗、模型菜单 |
 | `chat.go` | 630 | 发送、停止、`post`、`done`、排队、滚动跟随 |
 | `browsertools.go` | 561 | 5 个 browser_* 工具（驱动面板 WebView） |
@@ -135,7 +135,7 @@
 | `internal/ui/chatside` | `sidebar.go`、`sessions.go`、`projects.go`、`conversations.go`、`queue.go`、`slash.go`、`commands.go` | ~2,400 | 侧栏、会话列表、项目、队列、斜杠命令 |
 | `internal/ui/transcript` | `chat.go`、`artifacts.go`、`contextmeter.go`、`edit.go`、`view.go` 的 turn/composer 部分 | ~1,900 | 消息流、步骤行、产物卡、上下文条、停止/重发 |
 | `internal/ui/panel` | `browser.go`、`explorer.go`、`doceditor.go`、`terminal.go` | ~1,000 | 右侧四页；对 runtime 只暴露 `Page` 接口 |
-| `internal/ui/settings` | `settings.go`、`approvallog.go`（展示部分） | ~900 | 七页设置与用量 |
+| `internal/ui/settings` | `settings.go`、`generalsettings.go`、`approvallog.go`（展示部分） | ~1,000 | 四页设置与用量（通用页含外观/语言/快捷键/更新） |
 | `internal/runtime` | `agent.go`、`agents.go`、`tools.go`、`context.go`、`trust.go`、`llm.go`、`websearch.go`、`mcptools.go`、`skills_provider.go`、`installtools.go`、`browsertools.go` | ~3,400 | agent 装配、工具集、审批桥、runCore、browser 工具（经 Page 接口） |
 
 > 校验：上表合计 ≈13,100 行，与现状 12,391 行相差 ~700，差额是跨包后新增的接口声明与文档注释——符合"拆包不消灭代码，只增加契约"的预期【推断】。

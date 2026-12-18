@@ -61,8 +61,6 @@ func usageChart(rows []usageRow, totals usageTotals) {
 			ui.Text(fmtUsageCost(totals.CostMicros)).Style(s.FontSize(11), s.TextColor(fgMuted))
 		}
 	})
-	ui.Text(tr("Top chats by tokens: input and output stacked.", "Token 用量最高的聊天：输入与输出堆叠。")).
-		Style(s.FontSize(11), s.TextColor(fgFaint))
 }
 
 // shortUsageLabel cuts a chat title for a chart axis label.

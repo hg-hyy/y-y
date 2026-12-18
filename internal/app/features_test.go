@@ -98,6 +98,9 @@ func TestThemeButton(t *testing.T) {
 	if a.cfg.Theme != "dark" {
 		t.Fatalf("the choice applied before Save: config %q", a.cfg.Theme)
 	}
+	if a.c.Theme().Dark {
+		t.Fatal("choosing Light did not preview the theme at once")
+	}
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}

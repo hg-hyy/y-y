@@ -161,7 +161,13 @@ cmd/yy 12 0
 # new golden cases, and the -tags live smoke test in eval_live_test.go.
 # internal/app test 21378 -> 21390: waitTurnDone frames until a finished reply's
 # streamed text settles, so tests do not read a half-revealed answer on CI.
-internal/app 20898 21390
+# internal/app prod 20898 -> 21088, test 21390 -> 21598: settings general page
+# merges appearance, language, shortcuts and updates (generalsettings.go,
+# settings.go, settingsio.go, update.go) with live theme preview, shortcut
+# recorders and release notes capped at 100 characters; explanatory text is
+# removed from the settings pages, with generalsettings_test.go and the
+# updated settings, update and shortcut tests.
+internal/app 21088 21598
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).

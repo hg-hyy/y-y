@@ -71,15 +71,15 @@ gh secret set MYGO_UPDATER_PRIVATE_KEY < path/to/mygo-update.key
 结果记到 `docs/handover.md` 与 `CHANGELOG.md`：
 
 1. **安装包**：从草稿/正式 release 下载 `yy-setup-<v>-amd64.exe`，安装后运行 `yy --version` 应输出 `yy <v>`；
-   托盘、单实例与「设置 › 更新」页能打开。
+   托盘、单实例与「设置 › 通用」页能打开。
 2. **免安装版**：下载 `yy-<v>-windows-amd64-portable.zip`，解压到任意目录运行 `yy.exe`，`yy --version` 应输出
    `yy <v>`，右侧面板能开终端标签（`ghostty-vt.dll` 已内嵌，目录里没有附带文件）；`SHA256SUMS` 里有该 zip 的一行。
-3. **更新检查**：在已安装的旧版本（如 v0.1.0）里打开「设置 › 更新」点 `Check for updates`，应显示新版本号与
-   `CHANGELOG.md` 对应小节的发布说明；确认前不应下载。
+3. **更新检查**：在已安装的旧版本（如 v0.1.0）里打开「设置 › 通用」的更新区域点 `Check for updates`（检查更新），
+   应显示新版本号与 `CHANGELOG.md` 对应小节的发布说明；确认前不应下载。
 4. **安装与重启**：点 `Install and restart`，应显示下载百分比，校验签名与 SHA-256 通过后自动重启，
    `yy --version` 变为新版本。
 5. **回滚**：让新版本在窗口出现前退出（例如临时替换/破坏新版本目录里的 `yy.exe`）后再启动，mygo 应换回旧版本
-   并在「更新」页提示被回滚的版本，同一版本不再提示更新。
+   并在「通用」页提示被回滚的版本，同一版本不再提示更新。
 6. **拒绝篡改**：把 `update-windows-amd64.json` 或更新归档换成改过的文件，检查更新/安装应被签名或校验拒绝并保留旧版本。
 7. **发布记录**：把验证日期、版本号与结果写入 `docs/handover.md`（并更新 `docs/roadmap.md` 的 W4 行）。
 
@@ -119,10 +119,10 @@ SHA256SUMS
 ## 应用内的更新体验
 
 - **自动检查**：窗口打开约 4 秒后静默检查一次；发现新版本时弹一条 Toast 提示到
-  “设置 › 更新”安装，不打断当前操作。
-- **设置 › 更新**页：显示当前版本（`yy <version>`）、最近一次检查/安装的状态、发布说明，
-  以及“检查更新”“安装并重启”按钮；打开该页会顺带静默检查一次。
-- **托盘菜单**：“检查更新…”打开设置 › 更新。
+  “设置 › 通用”安装，不打断当前操作。
+- **设置 › 通用 › 更新**：显示当前版本（`yy v<version>`）、“检查更新”“安装并重启”按钮，
+  以及更新说明（发布说明整理为列表，截断在 100 字以内）；打开设置时会顺带静默检查一次。
+- **托盘菜单**：“检查更新…”打开设置 › 通用。
 - **安装**：下载并显示百分比进度；校验签名通过后替换文件，成功后自动重启进新版本。
   失败时保留旧版本并在页面上显示原因（可重试）。
 - **回滚提示**：新版本若在窗口出现前退出，mygo 会在下次启动时换回旧版本并记住失败的版本；
@@ -130,7 +130,8 @@ SHA256SUMS
 - **不支持的构建**：`go build` 的本地构建（非 `mygo build` 发布版）没有更新公钥，
   `mygo.Updater.Enabled()` 为假，手动检查会说明“此版本无法自动更新”。
 
-相关代码：`internal/app/update.go`（检查、安装、进度、回滚提示、设置页）、
-`internal/app/settings.go`（更新页入口）、`internal/app/tray.go`（托盘项）、
+相关代码：`internal/app/update.go`（检查、安装、进度、回滚提示、通用页更新区域）、
+`internal/app/generalsettings.go`（通用页布局与外观/语言/快捷键区域）、
+`internal/app/settings.go`（设置弹窗入口）、`internal/app/tray.go`（托盘项）、
 `internal/app/version.go`（`go tool mygo build` 未注入 `Version` 时回落到 `mygo.json` 的版本，
 保证 `yy --version` 与更新器比较的版本一致）。

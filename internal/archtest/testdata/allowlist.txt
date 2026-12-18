@@ -5,7 +5,7 @@
 internal/app/agent.go 1221
 internal/app/browsertools.go 561
 internal/app/chat.go 576
-internal/app/settings.go 784
+internal/app/settings.go 559
 internal/app/sidebar.go 737
 internal/app/view.go 1252
 internal/approval/approval.go 546

@@ -224,3 +224,11 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 - 验证：gofmt 空、vet 通过、`go test ./... -count=1` 全绿（app 399.679s）、`release.cmd 0.1.1 -notest` 通过；提交 `4018681` → CI run `50229384634` 成功；标签 `v0.1.1` → Release run `50230409969` 成功；Release https://github.com/hg-hyy/y-y/releases/tag/v0.1.1 （setup exe 14,871,044 B、portable zip 19,793,241 B sha256 `0c766c2e…a2ea`、tar.gz 21,230,472 B、delta 0.1.0→0.1.1 63,071 B、update json 26,310 B、install.ps1、SHA256SUMS 5 行，与 GitHub 资产 digest 一致）。
 - "新安装已有上下文与模型"：安装包不清理 `%USERPROFILE%\.yy\`（升级保留配置/会话/记忆），本机已有 `maas-api.unisound.com/v1` + `u2-flash` + 12 会话；全新目录默认 `gpt-4.1-mini` + `https://api.openai.com/v1`（可被 `OPENAI_*` 覆盖），空会话的上下文看板显示系统提示词 + 工具 schema 估算（`Estimated=true`）。
 - 待人工：已装 v0.1.0 里 `Check for updates` → `v0.1.1` 下载/安装重启/回滚/拒篡改；免安装版解压运行 + 终端标签；真机六场景 + `ssh_file`（W4）。
+
+## 2026-12-18 设置弹窗重构：四页 + 通用页四区域
+
+- `settings.go`（559 行）改为四页 `General/通用`、`Model/模型`、`Security/安全`、`Usage/用量`；原主题/语言/快捷键/更新四页与 `choiceIndex`/`choiceLabels`/`clampChoice` 删除；设置弹窗所有解释/说明文字删除（只留空态/冲突/哈希确认提示）；`settingsTitle()` 默认通用，`openSettings()` 统一静默 `checkForUpdates(false)`，托盘「检查更新…」与更新 Toast 指向通用页。
+- 新 `generalsettings.go`（230 行）：外观三骨架卡片（System/Light/Dark，`paintThemePreview` 画迷你窗口，点击 `fTheme.Set` + `a.c.SetTheme` 实时预览，`cancelSettings()` 的 `applyTheme()` 在 Cancel 恢复，Save 才落盘 `cfg.Theme`）→ 语言下拉（中文/English）→ 快捷键（发送 `enter`/`ctrl+enter`、语音 `ctrl+shift+space`/`ctrl+alt+v`/`f9` 下拉；显示窗口/新建聊天/停止任务 `ui.ShortcutRecorder` 录制框，录制时 `releaseGlobalShortcuts()`、结束 `applyGlobalShortcuts()`，冲突红字）→ 更新（`update.go` 的 `settingsUpdateSection()`：`yy v<Version>`、检查更新、安装并重启、更新说明列表 `updateNoteItems` ≤100 rune 截断 `…`）。
+- 快捷键保存：`shortcuts.go` 新增 `shortcutOf(acc)` 与 `shortcutValue(raw, effective, k)`（未改动保留原值、清空写 `none`、改动写小写 `Accelerator()`）；`saveSettings()` 对 ToggleWindow/NewChat/Stop 使用。
+- 测试：新 `generalsettings_test.go` 5 个（页面顺序、预览取消恢复、录制/清空快捷键与全局键暂停、更新说明 100 字截断、列表展示）；更新 settings/settings_flow/update/globalshortcuts/features 测试；golden `settings_light/dark` 重录并通过 `YY_GOLDEN=1`；`allowlist.txt` `settings.go` 559、`budget.txt` `internal/app 21088 21598`；`archtest` 通过。
+- 文档：README、`docs/release.md`、`docs/handover.md` §42 + §3.4/代码地图/关键行为约定、`docs/internal-app-optimization.md`、`docs/roadmap.md` 同步。

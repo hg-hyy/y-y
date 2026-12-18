@@ -81,9 +81,6 @@ func effectiveRuleLine(r sandbox.Rule) string {
 // settingsRules is the sandbox rules section of the security page.
 func (a *app) settingsRules() {
 	ui.Text(tr("Sandbox rules", "沙箱规则")).Style(s.FontSize(12), s.TextColor(fgMuted))
-	ui.Text(tr("Every file operation is checked against the rule table: floor rules (built in, never loosened), your rules in ~/.yy/sandbox_rules.json (signed by yy) and presets. A rule file yy did not sign is ignored until you confirm it.",
-		"每个文件操作都会查规则表：floor 规则（内置，不可放宽）、~/.yy/sandbox_rules.json 中你自己的规则（由 yy 签名）与预设。在 yy 之外改动的规则文件不会生效，直到你确认。")).
-		Style(s.FontSize(11.5), s.TextColor(fgFaint))
 	ui.Dynamic(func() {
 		_ = a.rules.rev.Get()
 		rules, signed, err := sandbox.UserRules()
@@ -137,9 +134,6 @@ func (a *app) settingsRules() {
 			ui.Text(func() string { return a.rules.check.Get() }).
 				Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(3))
 		})
-		ui.Text(tr("Patterns accept ~, %VARS%, * and **; a relative path is inside the workspace folder. Check path runs the rules for the mode on show.",
-			"模式支持 ~、%VARS%、* 与 **；相对路径位于工作区目录内。检查路径按当前模式运行规则表。")).
-			Style(s.FontSize(11), s.TextColor(fgFaint))
 		ui.Checkbox(a.rules.showAll, tr("Show all effective rules", "显示全部生效规则"))
 		ui.Show(func() bool { return a.rules.showAll.Get() }, func() {
 			root := a.activeRoot()
@@ -149,9 +143,6 @@ func (a *app) settingsRules() {
 		})
 	})
 	ui.Text(tr("Standing allows", "始终允许（跨会话）")).Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingTop(6))
-	ui.Text(tr("Calls you chose to always allow outside the file tools, kept in ~/.yy/standing_rules.json (signed by yy). Red lines and dangerous calls still always ask.",
-		"你在文件工具之外选择始终允许的调用，保存在 ~/.yy/standing_rules.json（由 yy 签名）。红线与危险调用仍会询问。")).
-		Style(s.FontSize(11.5), s.TextColor(fgFaint))
 	ui.Dynamic(func() {
 		_ = a.rules.rev.Get()
 		keys, signed, err := approval.StandingKeys()

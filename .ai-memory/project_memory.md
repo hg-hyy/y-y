@@ -293,3 +293,11 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - 经验：`mygo build -upload` 只上传安装包 / 更新归档 / 清单 / install.ps1 / SHA256SUMS，免安装 zip 需 workflow 自己打包并用 `gh release upload --clobber` 补传，同时把 sha256 追加进 `SHA256SUMS` 再覆盖上传；Git Bash 里要用 `C://Windows//System32//tar.exe -a`（bsdtar）而不是 GNU tar。
 - 用户问答：新安装看到已有模型与上下文数据，是因为安装包不清理 `%USERPROFILE%\.yy\`（升级保留配置/会话/记忆）；本机 `config.json` 已有 `baseURL=https://maas-api.unisound.com/v1`、`model=u2-flash` 与 12 个会话。全新目录默认 `gpt-4.1-mini` + `https://api.openai.com/v1`（可被 `OPENAI_BASE_URL`/`OPENAI_MODEL`/`OPENAI_API_KEY` 覆盖）；空会话的上下文看板显示系统提示词 + 工具 schema 估算（`Estimated=true`），不是历史数据。
 - 待人工：已装 v0.1.0 里 `Check for updates` → `v0.1.1` 下载 / 安装重启 / 回滚 / 拒绝篡改；免安装版解压运行 + 终端标签；真机六场景 + `ssh_file`（W4）。
+
+## 2026-12-18 设置弹窗重构（四页 + 通用页四区域）
+
+- 设置弹窗导航从七页合并为四页：`General/通用`、`Model/模型`、`Security/安全`、`Usage/用量`（`settingsGeneralTab` 等）；原主题/语言/快捷键/更新页删除，设置内解释/说明文字全部删除（仅留空态、冲突、哈希确认等必要提示）。
+- 通用页（`internal/app/generalsettings.go`）四区域按序：外观（跟随系统/浅色/深色三个骨架卡片，点击实时预览 `a.c.SetTheme`，Cancel 由 `cancelSettings()` 的 `applyTheme()` 恢复，Save 才写 `cfg.Theme`）；语言（下拉 中文/English）；快捷键（发送消息 `enter`/`ctrl+enter`、语音输入 `ctrl+shift+space`/`ctrl+alt+v`/`f9` 下拉；显示窗口/新建聊天/停止任务 `ui.ShortcutRecorder` 录制框，录制期间暂停全局键，结束恢复，冲突红字）；更新（版本 `yy v<Version>`、检查更新、安装并重启、更新说明列表 ≤100 字）。
+- 快捷键保存规则（`shortcuts.go`）：`shortcutOf` 解析；`shortcutValue(raw, effective, k)` 未改动保留原值（含手写/默认）、清空写 `none`、改动写小写 `Accelerator()`。
+- 更新说明：`updateNoteItems` 去掉 Markdown 标题/列表符号并逐行列出，累计 ≤100 rune（末位 `…`）；`openSettings()` 打开即静默检查更新，托盘「检查更新…」打开通用页。
+- 门禁：`allowlist.txt` `settings.go` 559、`view.go` 1252；`budget.txt` `internal/app 21088 21598`；golden `settings_light/dark` 重录；新增 `generalsettings_test.go`（5 个），更新 settings/update/globalshortcuts/features 测试；文档 README/release/handover §42/internal-app-optimization/roadmap 同步。

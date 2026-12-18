@@ -154,7 +154,7 @@ func TestGlobalShortcutsFollowSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("Shortcuts"); err != nil {
+	if err := tt.Click("Voice input"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -275,8 +275,9 @@ func TestWindowShouldHide(t *testing.T) {
 	}
 }
 
-// TestShortcutSettingsPageShowsSystemKeys checks the shortcuts page lists
-// the system-wide keys and names a key that could not be registered.
+// TestShortcutSettingsPageShowsSystemKeys checks the general page's
+// shortcut area shows the system-wide keys in their recorder fields and
+// names a key that could not be registered.
 func TestShortcutSettingsPageShowsSystemKeys(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
@@ -291,17 +292,13 @@ func TestShortcutSettingsPageShowsSystemKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("Shortcuts"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	for _, want := range []string{"System-wide shortcuts", "Show or hide the window", "Ctrl+Alt+Space",
-		"New chat", "Ctrl+Alt+N", "Voice input", "Ctrl+Shift+Space", "Stop the running task", "Ctrl+Alt+Esc"} {
+	for _, want := range []string{"Show window", "Ctrl+Alt+Space",
+		"New chat", "Ctrl+Alt+N", "Voice input", "Ctrl+Shift+Space", "Stop task", "Ctrl+Alt+Esc"} {
 		if !tt.HasText(want) {
-			t.Fatalf("the shortcuts page lacks %q: %q", want, tt.Texts())
+			t.Fatalf("the general page lacks %q: %q", want, tt.Texts())
 		}
 	}
 	if !tt.HasText("could not be registered") || !tt.HasText("taken by another program") {
-		t.Fatalf("the shortcuts page does not name the refused key: %q", tt.Texts())
+		t.Fatalf("the general page does not name the refused key: %q", tt.Texts())
 	}
 }

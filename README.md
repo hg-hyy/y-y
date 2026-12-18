@@ -14,7 +14,7 @@
 
 | 方式 | 文件 | 说明 |
 |---|---|---|
-| 安装包（推荐） | `yy-setup-<版本>-amd64.exe` | 装到本机，支持应用内自动更新（设置 › 更新） |
+| 安装包（推荐） | `yy-setup-<版本>-amd64.exe` | 装到本机，支持应用内自动更新（设置 › 通用 › 更新） |
 | 免安装版 | `yy-<版本>-windows-amd64-portable.zip` | 解压即用，只要 `yy.exe` 一个文件 |
 | 一行命令 | `install.ps1` | `irm https://github.com/hg-hyy/y-y/releases/latest/download/install.ps1 \| iex` |
 | 更新归档 | `yy-<版本>-windows-amd64.tar.gz`、`update-windows-amd64.json` | 供应用内自动更新使用，一般无需手动下载 |
@@ -43,7 +43,7 @@
 | 工具 | 文件读写改、shell 与后台任务、ripgrep、`run_script`、SSH/SFTP、网页抓取与搜索、右侧面板浏览器、Windows 桌面 computer-use、`ask_user`、长期记忆、定时任务、只读研究子代理（见下表） |
 | 护栏 | 每轮最多 30 次工具调用；同一调用重复返回熔断；只读工具退避重试与熔断；副作用调用账本防重放；单轮费用上限；输出截断自动续写；轮次结局分类 |
 | 审批与红线 | `auto` / `network`（默认）/ `always` / `unsafe` 四种模式；按能力位裁决；审批可记住本会话或始终允许；四层路径规则表；91 条红线硬拒；`CONFIG_TAMPER` / `SECRET_EXFIL` 防篡改与外泄 |
-| 界面 | 深色 / 浅色 / 跟随系统；中文 / English；可拖宽的会话栏与右侧面板（Web page / Files / Editor / Terminal）；全局快捷键；托盘与系统通知 |
+| 界面 | 深色 / 浅色 / 跟随系统（设置里实时预览）；中文 / English；可拖宽的会话栏与右侧面板（Web page / Files / Editor / Terminal）；全局快捷键；托盘与系统通知 |
 | 扩展 | Skills（`SKILL.md`）、自定义命令、MCP（按组解锁与网关）、`@` 引用工作区文件、粘贴图片、语音输入 |
 | 其他入口 | Headless `yy -p`（含 `--json` NDJSON）、`yy mcp` / `yy skill` CLI、`yy mcp serve` 反向暴露工作区工具 |
 
@@ -91,9 +91,9 @@
 
 - **布局**：左侧会话栏（`PROJECTS` / `CHATS` 两组，可折叠、可拖宽 200–420）；中间对话流；右侧面板
   （Web page / Files / Editor / Terminal，可拖宽 320–720，`Ctrl+J` 开合）；设置面板两栏
-  （Theme / Language / Shortcuts / Model / Security / Usage / Updates）。
+  （General / Model / Security / Usage，通用页含外观、语言、快捷键、更新）。
 - **全局快捷键**：`Ctrl+Alt+Space` 显示/隐藏窗口、`Ctrl+Alt+N` 新建聊天、`Ctrl+Shift+Space` 语音输入、
-  `Ctrl+Alt+Esc` 停止当前任务（急停）；发送键与语音键可在设置 › 快捷键修改。
+  `Ctrl+Alt+Esc` 停止当前任务（急停）；发送键与语音键在设置 › 通用 选择，系统快捷键在通用页点击录制或清空。
 - **终端**：右侧面板 Terminal 标签，ConPTY 本机 shell 与 SSH 标签（多标签、跟随会话目录、自动选 Nerd Font）；
   终端由你手动操作，不经 Agent 审批，也不在文件沙箱内。
 - 窗口后台或最小化时，回复完成 / 等待审批 / `ask_user` 提问发系统通知；关闭窗口留在托盘，单实例。
