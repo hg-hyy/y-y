@@ -6,6 +6,7 @@ package app
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"yy/internal/ui/kit"
 )
 
 // cardFrame is the look of a settings card.
@@ -51,9 +52,9 @@ func settingsCardOpen(title, summary string, action func(), open *ui.Signal[bool
 				Children(func() {
 					ui.Icon(func() *ui.SVG {
 						if open.Get() {
-							return chevronDownIcon
+							return kit.ChevronDownIcon
 						}
-						return chevronRightIcon
+						return kit.ChevronRightIcon
 					}).Style(s.FontSize(11), s.TextColor(fgMuted))
 					ui.Text(title).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(fgText))
 					if summary != "" {

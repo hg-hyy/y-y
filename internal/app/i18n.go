@@ -1,47 +1,25 @@
 package app
 
 import (
-	"sync/atomic"
-
 	"yy/internal/approval"
 	"yy/internal/sandbox"
+	"yy/internal/ui/kit"
 )
 
-// appLanguage is the interface language the app shows right now, as
-// config's language() names it: "en" or "zh". newApp and saveSettings set
-// it, so the helpers below work from any goroutine, the view's and the
-// agent's alike.
-var appLanguage atomic.Value
-
-// setInterfaceLanguage records the language the interface shows.
-func setInterfaceLanguage(lang string) {
-	if lang == languageChinese {
-		appLanguage.Store(languageChinese)
-		return
-	}
-	appLanguage.Store(languageEnglish)
-}
+// setInterfaceLanguage records the language the interface shows; the
+// language itself lives in the shared ui kit.
+func setInterfaceLanguage(lang string) { kit.SetLanguage(lang) }
 
 // interfaceLanguage is the language the interface shows: "zh" when the
 // settings chose Chinese, "en" otherwise.
-func interfaceLanguage() string {
-	if v, ok := appLanguage.Load().(string); ok && v != "" {
-		return v
-	}
-	return languageEnglish
-}
+func interfaceLanguage() string { return kit.Language() }
 
 // isChinese reports whether the interface is shown in Chinese.
-func isChinese() bool { return interfaceLanguage() == languageChinese }
+func isChinese() bool { return kit.IsChinese() }
 
-// t returns the English form en, or the Chinese form zh when the interface
+// tr returns the English form en, or the Chinese form zh when the interface
 // is Chinese.
-func tr(en, zh string) string {
-	if isChinese() {
-		return zh
-	}
-	return en
-}
+func tr(en, zh string) string { return kit.T(en, zh) }
 
 // convTitle is a chat's title as the interface shows it: the default title
 // is translated, while the stored title stays "New chat" for the logic that

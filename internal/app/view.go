@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/audiocapture"
@@ -531,7 +532,7 @@ func (a *app) view() {
 	if a.md == nil {
 		a.md = markdownOptions()
 	}
-	c.SetThemes(lightTheme(), darkTheme())
+	c.SetThemes(kit.LightTheme(), kit.DarkTheme())
 	a.applyTheme()
 	// The interface is made again when the language changes, so every
 	// string it says follows the setting. State lives in the app's signals
@@ -667,7 +668,7 @@ func (a *app) header() {
 	ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Align(s.Center), s.Gap(10),
 		s.PaddingLeft(left), s.PaddingRight(controlPad())).DragWindow().Children(func() {
 		ui.Show(func() bool { return !a.sidebar.Get() }, func() {
-			a.iconButton(tr("Show chats", "显示聊天"), panelIcon, a.toggleSidebar)
+			a.iconButton(tr("Show chats", "显示聊天"), kit.PanelIcon, a.toggleSidebar)
 		}, nil)
 		// Unsafe mode is marked in the header as well as in the window title.
 		ui.Show(func() bool { return a.modeShown() == approval.Unsafe }, func() {
@@ -811,11 +812,11 @@ func (a *app) myMessage(t *turn) {
 			ui.Text(t.began.Format("15:04")).Style(s.FontSize(10.5), s.TextColor(fgFaint),
 				s.Invisible(func() bool { return !hover.Get() }))
 			ui.Row().Style(s.Gap(2), s.Invisible(func() bool { return !hover.Get() })).Children(func() {
-				a.messageButton(tr("Copy message", "复制消息"), copyIcon, func() {
+				a.messageButton(tr("Copy message", "复制消息"), kit.CopyIcon, func() {
 					a.c.WriteClipboard(t.text.Peek())
 					a.c.Toast(tr("Copied", "已复制"))
 				})
-				a.messageButton(tr("Edit message", "编辑消息"), pencilIcon, func() { a.beginEdit(t) })
+				a.messageButton(tr("Edit message", "编辑消息"), kit.PencilIcon, func() { a.beginEdit(t) })
 			})
 		})
 	})
@@ -940,7 +941,7 @@ func (a *app) stepRow(st *step) {
 					return s.Transparent
 				})).Children(func() {
 				ui.Show(func() bool { return st.done.Get() },
-					func() { ui.Icon(checkIcon).Style(s.FontSize(10), s.TextColor(fgMuted)) },
+					func() { ui.Icon(kit.CheckIcon).Style(s.FontSize(10), s.TextColor(fgMuted)) },
 					func() { ui.Spinner().Style(s.FontSize(11), s.TextColor(fgMuted)) })
 			})
 			ui.Spans([]ui.Span{
@@ -1004,11 +1005,11 @@ func (a *app) composer() {
 				field.OnPaste(a.pasteIntoComposer)
 				field.Focus()
 				ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-					a.ghostButton(tr("Attach", "附件"), paperclipIcon, a.attach, nil)
+					a.ghostButton(tr("Attach", "附件"), kit.PaperclipIcon, a.attach, nil)
 					a.approvalMenu()
 					ui.Spacer()
 					a.modelMenu()
-					a.ghostButton(tr("Voice", "语音"), micIcon, a.startVoice, a.voiceOn.Peek)
+					a.ghostButton(tr("Voice", "语音"), kit.MicIcon, a.startVoice, a.voiceOn.Peek)
 					a.sendArea()
 				})
 			})
@@ -1033,7 +1034,7 @@ func (a *app) queuedView() {
 				ui.Text(q.text).Style(s.FontSize(12.5), s.TextColor(fgText),
 					s.MaxLines(1), s.MinWidth(0), s.Shrink(1))
 				ui.Spacer()
-				a.messageButton(tr("Remove queued message: ", "移除排队消息：")+oneLineText(q.text, 30), closeIcon, func() {
+				a.messageButton(tr("Remove queued message: ", "移除排队消息：")+oneLineText(q.text, 30), kit.CloseIcon, func() {
 					a.dropQueued(a.cur, q.id)
 				})
 			})
@@ -1087,14 +1088,14 @@ func (a *app) sendArea() {
 		ui.ButtonBase().Label(tr("Stop", "停止")).Tooltip(tr("Stop", "停止")).OnClick(a.stop).
 			Style(s.Width(sendButtonSize), s.Height(sendButtonSize), s.Radius(sendButtonSize/2),
 				s.Background(fgAccent), s.Cursor(s.CursorPointer), s.Hover(s.Opacity(0.86))).
-			Children(func() { ui.Icon(stopIcon).Style(s.FontSize(18), s.TextColor(bgWindow)) })
+			Children(func() { ui.Icon(kit.StopIcon).Style(s.FontSize(18), s.TextColor(bgWindow)) })
 	}, func() {
 		ui.ButtonBase().Label(tr("Send", "发送")).Tooltip(tr("Send", "发送")).OnClick(a.send).
 			Disabled(func() bool { return strings.TrimSpace(a.draft.Get()) == "" }).
 			Style(s.Width(sendButtonSize), s.Height(sendButtonSize), s.Radius(sendButtonSize/2),
 				s.Cursor(s.CursorPointer)).
 			Material(glass.Glass{Style: glass.Regular, Tint: s.RGBA(38, 108, 246, 0.92), Interactive: true}).
-			Children(func() { ui.Icon(arrowUpIcon).Style(s.FontSize(16), s.TextColor(s.RGBA(255, 255, 255, 1))) })
+			Children(func() { ui.Icon(kit.ArrowUpIcon).Style(s.FontSize(16), s.TextColor(s.RGBA(255, 255, 255, 1))) })
 	})
 }
 

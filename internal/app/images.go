@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -112,7 +113,7 @@ func (a *app) attachmentBar() {
 						OnClick(func() { a.removeAttachment(at.id) }).
 						Style(s.Width(18), s.Height(18), s.Radius(5), s.Cursor(s.CursorPointer),
 							s.Hover(s.Background(bgFieldHover))).
-						Children(func() { ui.Icon(closeIcon).Style(s.FontSize(9), s.TextColor(fgMuted)) })
+						Children(func() { ui.Icon(kit.CloseIcon).Style(s.FontSize(9), s.TextColor(fgMuted)) })
 				})
 			})
 		})

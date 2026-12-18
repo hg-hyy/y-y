@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"yy/internal/ui/kit"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -124,7 +125,7 @@ type docImageState struct {
 func (a *app) docImageView() {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 8, 8, 8), s.Gap(6)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2)).Children(func() {
-			a.iconButton(tr("Zoom out", "缩小"), minusIcon, a.docZoomOut)
+			a.iconButton(tr("Zoom out", "缩小"), kit.MinusIcon, a.docZoomOut)
 			ui.Text(func() string {
 				z := a.docZoom.Get()
 				if z <= 0 {
@@ -132,7 +133,7 @@ func (a *app) docImageView() {
 				}
 				return fmt.Sprintf("%d%%", z)
 			}).Style(s.FontSize(11.5), s.TextColor(fgMuted))
-			a.iconButton(tr("Zoom in", "放大"), plusIcon, a.docZoomIn)
+			a.iconButton(tr("Zoom in", "放大"), kit.PlusIcon, a.docZoomIn)
 			ui.Show(func() bool { return a.docZoom.Get() > 0 }, func() {
 				ui.ButtonBase().Label(tr("Fit to panel", "适应窗口")).Tooltip(tr("Fit to panel", "适应窗口")).
 					OnClick(func() { a.docZoom.Set(0) }).

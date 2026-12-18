@@ -8,6 +8,7 @@ package app
 
 import (
 	"strings"
+	"yy/internal/ui/kit"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -143,9 +144,9 @@ func ruleFold(title, summary string, open *ui.Signal[bool], body func()) {
 			Children(func() {
 				ui.Icon(func() *ui.SVG {
 					if open.Get() {
-						return chevronDownIcon
+						return kit.ChevronDownIcon
 					}
-					return chevronRightIcon
+					return kit.ChevronRightIcon
 				}).Style(s.FontSize(11), s.TextColor(fgMuted))
 				ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(fgText))
 				ui.Spacer()

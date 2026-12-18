@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"yy/internal/ui/kit"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -27,11 +28,11 @@ func (a *app) panelView() {
 		s.Background(bgSidebar)).Children(func() {
 		ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Align(s.Center), s.Gap(2),
 			s.PaddingLeft(12), s.PaddingRight(controlPad)).DragWindow().Children(func() {
-			a.tabButton(tr("Web page", "网页"), globeIcon, tabWeb)
-			a.tabButton(tr("Files", "文件"), folderIcon, tabFiles)
-			a.tabButton(tr("Editor", "编辑器"), docIcon, tabDoc)
-			a.tabButton(tr("Changes", "改动"), diffIcon, tabDiff)
-			a.tabButton(tr("Terminal", "终端"), terminalIcon, tabTerm)
+			a.tabButton(tr("Web page", "网页"), kit.GlobeIcon, tabWeb)
+			a.tabButton(tr("Files", "文件"), kit.FolderIcon, tabFiles)
+			a.tabButton(tr("Editor", "编辑器"), kit.DocIcon, tabDoc)
+			a.tabButton(tr("Changes", "改动"), kit.DiffIcon, tabDiff)
+			a.tabButton(tr("Terminal", "终端"), kit.TerminalIcon, tabTerm)
 			ui.Spacer()
 			a.panelToggle()
 		})
@@ -68,7 +69,7 @@ func (a *app) panelToggle() {
 		OnClick(a.togglePanel).
 		Style(s.Width(28), s.Height(28), s.Radius(8), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgField))).
-		Children(func() { ui.Icon(panelRightIcon).Style(s.FontSize(17), s.TextColor(fgMuted)) })
+		Children(func() { ui.Icon(kit.PanelRightIcon).Style(s.FontSize(17), s.TextColor(fgMuted)) })
 }
 
 // togglePanel shows or hides the panel.

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"yy/internal/ui/kit"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -326,7 +327,7 @@ func (a *app) diffPanel() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.Align(s.Center), s.Gap(4),
 			s.Padding(0, 5)).Children(func() {
 			ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Gap(6), s.Padding(0, 4)).Children(func() {
-				ui.Icon(diffIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
+				ui.Icon(kit.DiffIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
 				ui.Text(tr("Changes", "改动")).Style(s.FontSize(12), s.TextColor(fgText), s.MaxLines(1))
 			})
 			a.iconToggleButton(func() string {
@@ -336,9 +337,9 @@ func (a *app) diffPanel() {
 				return tr("Unified view", "统一视图")
 			}, func() *ui.SVG {
 				if a.diffLayout.Get() == diffUnifiedLayout {
-					return splitIcon
+					return kit.SplitIcon
 				}
-				return unifiedIcon
+				return kit.UnifiedIcon
 			}, func() {
 				if a.diffLayout.Peek() == diffUnifiedLayout {
 					a.diffLayout.Set(diffSplitLayout)
@@ -346,7 +347,7 @@ func (a *app) diffPanel() {
 					a.diffLayout.Set(diffUnifiedLayout)
 				}
 			})
-			a.iconButton(tr("Undo last turn", "撤销上一轮改动"), undoIcon, a.undoFiles)
+			a.iconButton(tr("Undo last turn", "撤销上一轮改动"), kit.UndoIcon, a.undoFiles)
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Show(func() bool { return len(a.diffChanges.Get()) == 0 }, func() {
@@ -398,7 +399,7 @@ func (a *app) diffRow(c diffChange) {
 			}),
 			s.Hover(s.Background(bgField))).
 		Children(func() {
-			ui.Icon(docIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
+			ui.Icon(kit.DocIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
 				if c.Undone {
 					return fgFaint
 				}

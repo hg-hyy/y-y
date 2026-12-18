@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"yy/internal/ui/kit"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -203,7 +204,7 @@ func (a *app) artifactCard(art *artifact) {
 		Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Icon(docIcon).Style(s.FontSize(15), s.TextColor(fgAccent))
+					ui.Icon(kit.DocIcon).Style(s.FontSize(15), s.TextColor(fgAccent))
 					ui.Text(art.name).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(fgText),
 						s.MaxLines(1), s.Shrink(1))
 					ui.Text(artifactActionName(art.action)).Style(s.FontSize(10), s.TextColor(fgMuted), s.Padding(2, 7),

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -67,14 +68,14 @@ func (a *app) docPanel() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.Align(s.Center), s.Gap(4),
 			s.Padding(0, 5)).Children(func() {
 			ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Gap(6), s.Padding(0, 4)).Children(func() {
-				ui.Icon(docIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
+				ui.Icon(kit.DocIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
 				ui.Text(func() string { return a.docName() }).
 					Style(s.FontSize(12), s.TextColor(fgText), s.MaxLines(1))
 				ui.Show(func() bool { return a.docDirty.Get() }, func() {
 					ui.Box().Style(s.Width(5), s.Height(5), s.Radius(3), s.Background(fgAccent))
 				}, nil)
 			})
-			a.iconButton(tr("Open a file", "打开文件"), folderIcon, a.openDoc)
+			a.iconButton(tr("Open a file", "打开文件"), kit.FolderIcon, a.openDoc)
 			ui.Show(func() bool { return a.docImg.Get() == nil }, func() {
 				a.iconToggleButton(func() string {
 					if a.docView.Get() == 0 {
@@ -83,9 +84,9 @@ func (a *app) docPanel() {
 					return tr("Edit", "编辑")
 				}, func() *ui.SVG {
 					if a.docView.Get() == 0 {
-						return eyeIcon
+						return kit.EyeIcon
 					}
-					return pencilIcon
+					return kit.PencilIcon
 				}, func() {
 					if a.docView.Peek() == 0 {
 						a.docView.Set(1)
@@ -93,7 +94,7 @@ func (a *app) docPanel() {
 						a.docView.Set(0)
 					}
 				})
-				a.iconButton(tr("Save", "保存"), saveIcon, a.saveDoc)
+				a.iconButton(tr("Save", "保存"), kit.SaveIcon, a.saveDoc)
 			}, func() {
 				ui.Text(func() string {
 					b := a.docImg.Get()
@@ -146,7 +147,7 @@ func (a *app) docTabRow(t *docTab) {
 			OnClick(func() { a.requestCloseDoc(t) }).
 			Style(s.Width(20), s.Height(20), s.Radius(6), s.Cursor(s.CursorPointer),
 				s.Hover(s.Background(bgField))).
-			Children(func() { ui.Icon(closeIcon).Style(s.FontSize(10), s.TextColor(fgMuted)) })
+			Children(func() { ui.Icon(kit.CloseIcon).Style(s.FontSize(10), s.TextColor(fgMuted)) })
 	})
 }
 

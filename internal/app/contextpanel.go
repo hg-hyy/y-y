@@ -5,6 +5,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"yy/internal/ui/kit"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -23,7 +24,7 @@ func (a *app) contextPanel(anchor ui.Element) {
 				ui.Text(tr("estimated", "估算")).Style(s.FontSize(10.5), s.TextColor(fgFaint), s.PaddingLeft(6))
 			}
 			ui.Spacer()
-			a.messageButton(tr("Close context usage", "关闭上下文用量"), closeIcon, func() { a.ctxOpen.Set(false) })
+			a.messageButton(tr("Close context usage", "关闭上下文用量"), kit.CloseIcon, func() { a.ctxOpen.Set(false) })
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8)).Children(func() {
 			ui.Text(fmt.Sprintf("%.1f%%", u.Percent())).

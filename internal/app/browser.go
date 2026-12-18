@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -19,9 +20,9 @@ func (a *app) webPanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(40), s.Align(s.Center), s.Gap(1),
 			s.Padding(0, 5)).Children(func() {
-			a.iconButton(tr("Back", "后退"), chevronLeftIcon, a.webBack)
-			a.iconButton(tr("Forward", "前进"), chevronRightIcon, a.webForward)
-			a.iconButton(tr("Reload", "刷新"), refreshIcon, a.webReload)
+			a.iconButton(tr("Back", "后退"), kit.ChevronLeftIcon, a.webBack)
+			a.iconButton(tr("Forward", "前进"), kit.ChevronRightIcon, a.webForward)
+			a.iconButton(tr("Reload", "刷新"), kit.RefreshIcon, a.webReload)
 			field := ui.TextInput(a.webAddr).Placeholder(tr("go.dev or a search", "输入网址或搜索内容"))
 			field.OnSubmit(func() { a.openPage(a.webAddr.Peek()) })
 			field.Style(s.Grow(1), s.Height(28), s.Padding(4, 8), s.Radius(8),
@@ -44,7 +45,7 @@ func (a *app) webPanel() {
 func (a *app) webStart() {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center),
 		s.Gap(9), s.Padding(24)).Children(func() {
-		ui.Icon(globeIcon).Style(s.FontSize(24), s.TextColor(fgFaint))
+		ui.Icon(kit.GlobeIcon).Style(s.FontSize(24), s.TextColor(fgFaint))
 		ui.Text(tr("Open a web page", "打开网页")).Style(s.FontSize(13.5), s.FontWeight(s.Medium), s.TextColor(fgText))
 		ui.Text(tr("Type an address above, and the page shows here beside the chat.", "在上方输入地址，网页会显示在聊天旁边。")).
 			Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(3), s.TextAlign(s.Center))

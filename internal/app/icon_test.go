@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"yy/internal/ui/kit"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -193,7 +194,7 @@ func writeICO(t *testing.T, path string, imgs map[int]*image.RGBA, sizes []int) 
 		if n <= 64 {
 			// Small icons as bitmaps with a mask, which every shell reads,
 			// and whose clear pixels are clear to those that know no alpha.
-			datas[i] = dibEntry(imgs[n])
+			datas[i] = kit.DIBEntry(imgs[n])
 			continue
 		}
 		var p bytes.Buffer

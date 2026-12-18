@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"yy/internal/ui/kit"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -259,7 +260,7 @@ func (a *app) atMenu(key string) {
 						}),
 						s.Hover(s.Background(bgFieldHover))).Children(func() {
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-							ui.Icon(docIcon).Style(s.FontSize(12), s.TextColor(fgMuted), s.Shrink(0))
+							ui.Icon(kit.DocIcon).Style(s.FontSize(12), s.TextColor(fgMuted), s.Shrink(0))
 							ui.Text(item.Path).Style(s.FontSize(13), s.Font("monospace"), s.TextColor(fgText),
 								s.NoWrap(true), s.MaxLines(1), s.Shrink(1), s.Grow(1))
 						})

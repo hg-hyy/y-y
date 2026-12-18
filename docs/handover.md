@@ -856,3 +856,10 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **子代理记录（`internal/app/research.go`）**：`research()` 每次运行在 `sessions/<id>/research/` 下写一条 `research-turn-<turn>-<nano>.json`（`researchRecord`：`question`、`model`、`chat`、`status`（`ok`/`failed`/`stopped`/`empty`）、`error`、`steps`、`chars`、`elapsed_ms`、`report`、`at`），成功、失败、超时、空报告四条路径都记；写入失败只写日志、不影响返回给主代理的报告；子代理自己的工具调用与工具结果仍只留在它的独立会话里，主 transcript 只多问题与报告，记录里也不含子代理读到的文件内容。
 - **测试（`internal/app/research_test.go`）**：`TestResearchRecordIsSaved`（端到端：`sessions/*/research/research-turn-*.json` 恰好一条，`status=ok`、`steps=1`、问题与报告一致、元数据齐全、记录里不含 `SUBSECRET-1234`）、`TestResearchFailureRecordIsSaved`（子代理 400 失败后记录 `status=failed`、`error` 非空、无报告）。
 - **门禁与文档**：`budget.txt` 上调 `internal/app 23798 22882`（注明原因）；`docs/security.md` 的 `research` 行补充记录落盘说明。
+
+## 64. 2026-12-18 拆包 Phase 1：抽出 `internal/ui/kit`
+
+- **新包（`internal/ui/kit`，206 行）**：`icons.go`（`Icon(shapes)` 与 34 个导出图标 `PlusIcon`…`UndoIcon`）、`dib.go`（`DIBEntry`）、`i18n.go`（`SetLanguage`/`Language`/`IsChinese`/`T` 与 `LanguageEnglish`/`LanguageChinese`）、`theme.go`（`BgWindow`…`FgDanger` 调色板与 `LightTheme`/`DarkTheme`）。只依赖 stdlib 与 `github.com/egoist/mygo/{ui,style}`，不 import 任何 yy 包。
+- **`internal/app` 收敛**：删除 `icons.go`/`dib.go`；`theme.go` 保留 15 个调色板别名（`var bgWindow = kit.BgWindow`…）与 `applyTheme`/`themeName`/`themeMode`；`i18n.go` 保留 `setInterfaceLanguage`/`interfaceLanguage`/`isChinese`/`tr` 薄包装与审批/沙箱名称翻译；17 个文件里的图标引用改为 `kit.*Icon`，3 处 `lightTheme()`/`darkTheme()` 改为 `kit.LightTheme()`/`kit.DarkTheme()`，`icon_test.go` 改用 `kit.DIBEntry`。`internal/app` 生产行 23798 → 23659。
+- **门禁**：`archtest_test.go` 的 `TestDependencyDirection` 增加第 2b 条：`yy/internal/ui/kit` 只允许 stdlib 与 `github.com/egoist/mygo`；`budget.txt` 新增 `internal/ui/kit 206 0`、下调 `internal/app 23659 22883`、上调 `internal/archtest 4 637`（注明原因）。
+- **验收**：`go build ./...`、`go vet ./internal/... ./cmd/...`、`go test ./internal/archtest -count=1`、`go test ./internal/app -run 'TestIcon|TestResearch|TestTheme|TestLanguage' -count=1` 全绿。

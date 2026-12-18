@@ -1,4 +1,4 @@
-package app
+package kit
 
 import (
 	"bytes"
@@ -6,9 +6,9 @@ import (
 	"image"
 )
 
-// dibEntry is an icon image as a bitmap with its mask, bottom row first, which
+// DIBEntry is an icon image as a bitmap with its mask, bottom row first, which
 // every shell since Windows 95 reads: the mask says which pixels are clear.
-func dibEntry(img *image.RGBA) []byte {
+func DIBEntry(img *image.RGBA) []byte {
 	w, h := img.Bounds().Dx(), img.Bounds().Dy()
 	var buf bytes.Buffer
 	write := func(v any) { _ = binary.Write(&buf, binary.LittleEndian, v) }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	s "github.com/egoist/mygo/style"
@@ -33,8 +34,8 @@ func (a *app) termPanel() {
 				a.termTabRow(t)
 			})
 			ui.Spacer()
-			a.iconButton(tr("New SSH terminal", "新建 SSH 终端"), globeIcon, a.openSSHTerminalDialog)
-			a.iconButton(tr("New terminal", "新建终端"), plusIcon, a.newTerminal)
+			a.iconButton(tr("New SSH terminal", "新建 SSH 终端"), kit.GlobeIcon, a.openSSHTerminalDialog)
+			a.iconButton(tr("New terminal", "新建终端"), kit.PlusIcon, a.newTerminal)
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Show(func() bool { return a.termNote.Get() != "" }, func() {
@@ -56,7 +57,7 @@ func (a *app) termPanel() {
 // termEmpty is what the terminal panel shows before one is open.
 func (a *app) termEmpty() {
 	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(20)).Children(func() {
-		ui.Icon(terminalIcon).Style(s.FontSize(22), s.TextColor(fgFaint))
+		ui.Icon(kit.TerminalIcon).Style(s.FontSize(22), s.TextColor(fgFaint))
 		ui.Text(tr("No terminal open", "未打开终端")).Style(s.FontSize(12), s.TextColor(fgMuted))
 		ui.Text(tr("It starts in the chat's folder, and runs what you type as you, outside the agent's approval.", "终端会在当前聊天的目录中启动，以你的身份运行输入的命令，不经过 Agent 的审批。")).
 			Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(3))
@@ -92,7 +93,7 @@ func (a *app) termTabRow(t *terminalTab) {
 			OnClick(func() { a.closeTerminal(t) }).
 			Style(s.Width(22), s.Height(22), s.Radius(6), s.Cursor(s.CursorPointer),
 				s.Hover(s.Background(bgField))).
-			Children(func() { ui.Icon(closeIcon).Style(s.FontSize(11), s.TextColor(fgMuted)) })
+			Children(func() { ui.Icon(kit.CloseIcon).Style(s.FontSize(11), s.TextColor(fgMuted)) })
 	})
 }
 

@@ -5,6 +5,7 @@ package app
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"yy/internal/ui/kit"
 )
 
 // settingsGeneral is the page of the appearance, the language, the
@@ -153,9 +154,9 @@ func (a *app) previewTheme(mode int) {
 	}
 	switch mode {
 	case themeLight:
-		a.c.SetTheme(lightTheme())
+		a.c.SetTheme(kit.LightTheme())
 	case themeDark:
-		a.c.SetTheme(darkTheme())
+		a.c.SetTheme(kit.DarkTheme())
 	default:
 		a.c.SetTheme(nil)
 	}

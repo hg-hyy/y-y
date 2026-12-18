@@ -3,6 +3,7 @@ package app
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"yy/internal/ui/kit"
 )
 
 // runningTurnOf returns the assistant turn still in flight in the chat, or
@@ -76,7 +77,7 @@ func (a *app) backgroundChatRow(c *conversation) {
 					}).Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(1), s.MinWidth(0))
 				})
 			})
-		a.messageButton(tr("Stop background chat: ", "停止后台聊天：")+title, stopIcon, func() {
+		a.messageButton(tr("Stop background chat: ", "停止后台聊天：")+title, kit.StopIcon, func() {
 			a.stopBackgroundChat(c)
 		})
 	})
@@ -106,9 +107,9 @@ func (a *app) backgroundTaskRow(t bgTask) {
 			a.openConversation(c)
 		}
 	}
-	ic, col := checkIcon, fgMuted
+	ic, col := kit.CheckIcon, fgMuted
 	if taskFailed(t) {
-		ic, col = closeIcon, fgDanger
+		ic, col = kit.CloseIcon, fgDanger
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 		ui.ButtonBase().Label(tr("Open background task: ", "打开后台任务：")+t.title).
@@ -129,11 +130,11 @@ func (a *app) backgroundTaskRow(t bgTask) {
 				})
 			})
 		ui.Show(func() bool { return !t.done }, func() {
-			a.messageButton(tr("Stop background task: ", "停止后台任务：")+t.title, stopIcon, func() {
+			a.messageButton(tr("Stop background task: ", "停止后台任务：")+t.title, kit.StopIcon, func() {
 				a.stopTask(t.id)
 			})
 		}, func() {
-			a.messageButton(tr("Dismiss background task: ", "移除后台任务：")+t.title, closeIcon, func() {
+			a.messageButton(tr("Dismiss background task: ", "移除后台任务：")+t.title, kit.CloseIcon, func() {
 				a.dismissTask(t.id)
 			})
 		})

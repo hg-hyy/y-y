@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -25,10 +26,10 @@ func (a *app) filesPanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Align(s.Center), s.Gap(1),
 			s.Padding(0, 5)).Children(func() {
-			a.iconButton(tr("Up one level", "上一级"), chevronUpIcon, a.dirUp)
+			a.iconButton(tr("Up one level", "上一级"), kit.ChevronUpIcon, a.dirUp)
 			ui.Text(func() string { return a.shortDir() }).
 				Style(s.Grow(1), s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(1), s.Padding(0, 4))
-			a.iconButton(tr("Choose a folder", "选择文件夹"), folderIcon, a.pickDir)
+			a.iconButton(tr("Choose a folder", "选择文件夹"), kit.FolderIcon, a.pickDir)
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Show(func() bool { return a.dirNote.Get() != "" }, func() {
@@ -49,9 +50,9 @@ func (a *app) filesPanel() {
 
 // fileRow is a folder or a file: a press opens the one, or enters the other.
 func (a *app) fileRow(e fsEntry) {
-	ic := docIcon
+	ic := kit.DocIcon
 	if e.dir {
-		ic = folderIcon
+		ic = kit.FolderIcon
 	}
 	ui.ButtonBase().Label(e.name).Tooltip(e.path).OnClick(func() {
 		if e.dir {

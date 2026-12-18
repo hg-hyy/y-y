@@ -184,11 +184,12 @@ type Page interface {
 - 新增 `internal/archtest/arch_test.go`：断言"文件 ≤500 行""包 ≤6,000 行"（超标清单先设为 allowlist，后续逐项清空）。
 - 验收：`go test ./internal/archtest` 通过；CI 增加该门禁。
 
-### Phase 1 — 抽 `ui/kit`（叶子，零风险）
+### Phase 1 — 抽 `ui/kit`（叶子，零风险）✅ 已落地
 
-- 迁 `icons.go`、`logo.go`、`dib.go`、`i18n.go`、`askuser.go`、`theme.go`。
-- 交互方式：`kit` 暴露 `Theme()` 与 `T(en, zh string) string`，`app` 侧保留同名薄包装，调用点不改。
-- 验收：行数不变（±20）、测试全绿、无新增依赖边。
+- 已迁 `icons.go`（`kit.Icon` + 34 个导出图标）、`dib.go`（`kit.DIBEntry`）、`i18n.go`（`kit.SetLanguage`/`Language`/`IsChinese`/`T`）、`theme.go`（`kit.BgWindow`…`kit.FgDanger`、`kit.LightTheme`/`DarkTheme`）；`logo.go`、`askuser.go` 依赖 `*app` 与窗口状态，留待 Phase 4。
+- 交互方式：`app` 侧保留 `tr`/`isChinese`/`setInterfaceLanguage`/`bg*`/`fg*` 薄别名，调用点直接改为 `kit.*`（图标、主题构造函数）；`app/i18n.go` 保留审批/沙箱名称翻译。
+- 门禁：`archtest` 新增 `internal/ui/kit` 只允许 stdlib + `github.com/egoist/mygo` 的依赖断言；`budget.txt` 新增 `internal/ui/kit 206 0`，`internal/app` 下调到 `23659 22883`。
+- 验收：`go build ./...`、`go vet`、`internal/archtest`、`TestResearch|TestIcon|TestTheme|TestLanguage` 全绿。
 
 ### Phase 2 — 抽 `internal/platform`
 

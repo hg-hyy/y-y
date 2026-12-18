@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"time"
+	"yy/internal/ui/kit"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -29,7 +30,7 @@ func (a *app) sidebarView() {
 		s.Background(bgSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(fgLine)).Children(func() {
 		ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Gap(8), s.Align(s.Center),
 			s.PaddingLeft(16)).DragWindow().Children(func() {
-			a.iconButton(tr("Hide chats", "隐藏聊天"), panelIcon, a.toggleSidebar)
+			a.iconButton(tr("Hide chats", "隐藏聊天"), kit.PanelIcon, a.toggleSidebar)
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(10), s.Gap(10)).Children(func() {
@@ -38,7 +39,7 @@ func (a *app) sidebarView() {
 					s.Background(bgField), s.Cursor(s.CursorPointer),
 					s.Hover(s.Background(bgFieldHover))).
 				Children(func() {
-					ui.Icon(plusIcon).Style(s.FontSize(14), s.TextColor(fgMuted))
+					ui.Icon(kit.PlusIcon).Style(s.FontSize(14), s.TextColor(fgMuted))
 					ui.Text(tr("New chat", "新聊天")).Style(s.FontSize(13), s.TextColor(fgMuted))
 				})
 			a.projectsView()
@@ -63,9 +64,9 @@ func (a *app) sectionHeader(label string, open *ui.Signal[bool], trailing func()
 		Children(func() {
 			ui.Icon(func() *ui.SVG {
 				if open.Get() {
-					return chevronDownIcon
+					return kit.ChevronDownIcon
 				}
-				return chevronRightIcon
+				return kit.ChevronRightIcon
 			}).Style(s.FontSize(11), s.TextColor(fgFaint))
 			ui.Text(label).Style(s.FontSize(10.5), s.LetterSpacing(0.6), s.TextColor(fgFaint))
 			ui.Spacer()
@@ -88,7 +89,7 @@ func groupBody(body func()) {
 // own, separate from the CHATS group.
 func (a *app) projectsView() {
 	a.sectionHeader(tr("PROJECTS", "项目"), a.projectsOpen, func() {
-		a.messageButton(tr("Add a project", "添加项目"), plusIcon, a.addProject)
+		a.messageButton(tr("Add a project", "添加项目"), kit.PlusIcon, a.addProject)
 	})
 	ui.Show(a.projectsOpen, func() {
 		groupBody(func() {
@@ -174,11 +175,11 @@ func (a *app) projectRow(p *project) {
 			Children(func() {
 				ui.Icon(func() *ui.SVG {
 					if p.open.Get() {
-						return chevronDownIcon
+						return kit.ChevronDownIcon
 					}
-					return chevronRightIcon
+					return kit.ChevronRightIcon
 				}).Style(s.FontSize(11), s.TextColor(fgFaint))
-				ui.Icon(folderIcon).Style(s.FontSize(14), s.TextColor(func() s.Color {
+				ui.Icon(kit.FolderIcon).Style(s.FontSize(14), s.TextColor(func() s.Color {
 					if on() {
 						return fgAccent
 					}
@@ -211,7 +212,7 @@ func (a *app) projectMenu(p *project) {
 		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).
 		Style(s.Width(24), s.Height(24), s.Radius(7), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgField))).
-		Children(func() { ui.Icon(dotsIcon).Style(s.FontSize(12), s.TextColor(fgFaint)) })
+		Children(func() { ui.Icon(kit.DotsIcon).Style(s.FontSize(12), s.TextColor(fgFaint)) })
 }
 
 // convRow is a chat in the sidebar: one line, the time on its right, and a
@@ -239,7 +240,7 @@ func (a *app) convRow(c *conversation) {
 						ui.Spinner().Label(tr("Running", "正在运行")).
 							Style(s.FontSize(13), s.TextColor(fgAccent))
 					}, func() {
-						ui.Icon(docIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
+						ui.Icon(kit.DocIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
 							if active() {
 								return fgAccent
 							}
@@ -282,7 +283,7 @@ func (a *app) convMenu(c *conversation, open *ui.Signal[bool]) {
 		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}, Open: open}).
 		Style(s.Width(22), s.Height(22), s.Radius(6), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgFieldHover))).
-		Children(func() { ui.Icon(dotsIcon).Style(s.FontSize(12), s.TextColor(fgMuted)) })
+		Children(func() { ui.Icon(kit.DotsIcon).Style(s.FontSize(12), s.TextColor(fgMuted)) })
 }
 
 // toggleSidebar opens or closes the list of chats.
@@ -468,10 +469,10 @@ func (a *app) modelMenu() {
 	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).Style(s.Padding(4, 7), s.Gap(5), s.Radius(8), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(bgFieldHover))).
 		Children(func() {
-			ui.Icon(sparkIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
+			ui.Icon(kit.SparkIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
 			ui.Text(func() string { return shortModel(a.modelName.Get()) }).
 				Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxWidth(130), s.MaxLines(1))
-			ui.Icon(chevronDownIcon).Style(s.FontSize(11), s.TextColor(fgFaint))
+			ui.Icon(kit.ChevronDownIcon).Style(s.FontSize(11), s.TextColor(fgFaint))
 		})
 }
 
@@ -532,7 +533,7 @@ func (a *app) approvalMenu() {
 	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.Start}}).Style(s.Padding(4, 7), s.Gap(5), s.Radius(8), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(bgFieldHover))).
 		Children(func() {
-			ui.Icon(shieldIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
+			ui.Icon(kit.ShieldIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
 				if a.modeShown() == approval.Auto {
 					return fgMuted
 				}
@@ -540,7 +541,7 @@ func (a *app) approvalMenu() {
 			}))
 			ui.Text(func() string { return modeTitle(a.modeShown()) }).
 				Style(s.FontSize(12), s.TextColor(fgMuted))
-			ui.Icon(chevronDownIcon).Style(s.FontSize(11), s.TextColor(fgFaint))
+			ui.Icon(kit.ChevronDownIcon).Style(s.FontSize(11), s.TextColor(fgFaint))
 		})
 }
 

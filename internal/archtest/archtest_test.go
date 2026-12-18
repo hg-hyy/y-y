@@ -317,6 +317,18 @@ func TestDependencyDirection(t *testing.T) {
 		}
 	}
 
+	// 2b. the shared ui kit is a view-level leaf: stdlib and the mygo toolkit
+	// only, so the runtime and platform layers can stay free of it.
+	if p, ok := pkgs["yy/internal/ui/kit"]; ok {
+		for _, imp := range allImports(p) {
+			if !isStdlib(imp) && !strings.HasPrefix(imp, "github.com/egoist/mygo") {
+				t.Errorf("yy/internal/ui/kit must import stdlib and mygo only, found %s", imp)
+			}
+		}
+	} else {
+		t.Error("package yy/internal/ui/kit not found")
+	}
+
 	// 3. production code never imports the archtest guardrail package.
 	for path, p := range pkgs {
 		if path == "yy/internal/archtest" {

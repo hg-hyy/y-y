@@ -238,7 +238,11 @@ cmd/yy 12 0
 # internal/app prod 23722 -> 23798, test 22789 -> 22882: the research subagent
 # saves one record per run under sessions/<id>/research/ (question, status, steps,
 # report, elapsed) and tests cover the saved record and the failure record.
-internal/app 23798 22882
+# internal/app prod 23798 -> 23659, test 22882 -> 22883: Phase 1 of the split moves the
+# icon set, the DIB encoder, the language helpers and the palette/themes into
+# internal/ui/kit; app keeps thin aliases and call sites use kit.* directly.
+internal/app 23659 22883
+internal/ui/kit 206 0
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -285,7 +289,8 @@ internal/approval 1820 2025
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
 # internal/app/changelog.md identical to the root CHANGELOG.md.
-internal/archtest 4 625
+# internal/archtest test 625 -> 637: the ui kit dependency rule (stdlib + mygo only).
+internal/archtest 4 637
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.

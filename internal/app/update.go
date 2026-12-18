@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"time"
+	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -264,7 +265,7 @@ func (a *app) settingsUpdateSection() {
 func (a *app) updateCheckItem() {
 	ui.Column().Style(cardFrame()).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-			ui.Icon(refreshIcon).Style(s.FontSize(16), s.TextColor(fgMuted))
+			ui.Icon(kit.RefreshIcon).Style(s.FontSize(16), s.TextColor(fgMuted))
 			ui.Column().Style(s.Grow(1), s.Gap(3), s.MinWidth(0)).Children(func() {
 				ui.Text(func() string {
 					if note := a.updateNote.Get(); note != "" {
@@ -289,7 +290,7 @@ func (a *app) updateAutoCheckItem() {
 	label := tr("Check for updates automatically", "自动检查更新")
 	ui.Column().Style(cardFrame()).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-			ui.Icon(clockIcon).Style(s.FontSize(16), s.TextColor(fgMuted))
+			ui.Icon(kit.ClockIcon).Style(s.FontSize(16), s.TextColor(fgMuted))
 			ui.Column().Style(s.Grow(1), s.Gap(3), s.MinWidth(0)).Children(func() {
 				ui.Text(label).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText))
 				ui.Text(tr("Checks once when yy starts", "启动时检查一次")).
@@ -313,7 +314,7 @@ func (a *app) updateNotesItem() {
 			card.Trigger.Label(title).
 				Style(s.Grow(1), s.Align(s.Center), s.Gap(12), s.Cursor(s.CursorPointer)).
 				Children(func() {
-					ui.Icon(docIcon).Style(s.FontSize(16), s.TextColor(fgMuted))
+					ui.Icon(kit.DocIcon).Style(s.FontSize(16), s.TextColor(fgMuted))
 					ui.Column().Style(s.Grow(1), s.Gap(3), s.MinWidth(0)).Children(func() {
 						ui.Text(title).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText))
 						ui.Text(func() string {
@@ -325,9 +326,9 @@ func (a *app) updateNotesItem() {
 					})
 					ui.Icon(func() *ui.SVG {
 						if open.Get() {
-							return chevronUpIcon
+							return kit.ChevronUpIcon
 						}
-						return chevronDownIcon
+						return kit.ChevronDownIcon
 					}).Style(s.FontSize(12), s.TextColor(fgMuted))
 				})
 		})
