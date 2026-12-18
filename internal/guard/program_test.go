@@ -1,0 +1,121 @@
+package guard
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"yy/internal/yyhome"
+)
+
+func guardFixture(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	for _, d := range []string{"AppData/Roaming", "AppData/Local", "Temp"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+	t.Setenv("TEMP", filepath.Join(home, "Temp"))
+	t.Setenv("TMP", filepath.Join(home, "Temp"))
+}
+
+// TestProgramBlacklist checks adding, matching, switching, confirming and
+// removing blacklist entries, and that the blacklist refuses a command that
+// runs a blocked program.
+func TestProgramBlacklist(t *testing.T) {
+	guardFixture(t)
+	if blocked := BlockedProgram("bash", `{"command":"curl https://x"}`); blocked != "" {
+		t.Fatalf("empty blacklist blocked %q", blocked)
+	}
+	if err := AddProgram(`C:\Windows\System32\CURL.EXE`, "no network"); err != nil {
+		t.Fatal(err)
+	}
+	list, signed, err := Programs()
+	if err != nil || !signed || len(list) != 1 || list[0].Name != "curl" || list[0].Note != "no network" {
+		t.Fatalf("after AddProgram: %+v signed=%v err=%v", list, signed, err)
+	}
+	for _, command := range []string{
+		"curl https://example.com",
+		"echo hi && /usr/bin/curl -s https://example.com",
+		`powershell -Command "curl https://example.com"`,
+	} {
+		if got := BlockedProgram("bash", `{"command":`+jsonQuote(command)+`}`); got != "curl" {
+			t.Errorf("BlockedProgram(%q) = %q, want curl", command, got)
+		}
+	}
+	if got := BlockedProgram("bash", `{"command":"echo hi"}`); got != "" {
+		t.Errorf("echo was blocked by %q", got)
+	}
+	// A glob pattern covers every matching program name.
+	if err := AddProgram("python*", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := BlockedProgram("bash_async", `{"command":"python3 -m http.server"}`); got != "python3" {
+		t.Errorf("glob blocked %q, want python3", got)
+	}
+	// Adding the same program again switches it on instead of listing twice.
+	if err := SetProgramDisabled("curl", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := BlockedProgram("bash", `{"command":"curl https://x"}`); got != "" {
+		t.Errorf("a disabled entry still blocked %q", got)
+	}
+	if err := AddProgram("curl", ""); err != nil {
+		t.Fatal(err)
+	}
+	list, _, _ = Programs()
+	if len(list) != 2 || list[0].Name != "curl" || list[0].Disabled {
+		t.Fatalf("re-adding curl left %+v", list)
+	}
+	// An unsigned file is shown but not applied until confirmed.
+	dir, _ := yyhome.Dir()
+	path := filepath.Join(dir, programsFile)
+	raw := []byte(`{"programs":[{"name":"wget"}]}`)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list, signed, err = Programs()
+	if err != nil || signed || len(list) != 1 || list[0].Name != "wget" {
+		t.Fatalf("unsigned file: %+v signed=%v err=%v", list, signed, err)
+	}
+	if got := BlockedProgram("bash", `{"command":"wget https://x"}`); got != "" {
+		t.Errorf("an unsigned blacklist blocked %q", got)
+	}
+	if err := AddProgram("nc", ""); err == nil {
+		t.Fatal("AddProgram over an unsigned file was allowed")
+	}
+	if err := ConfirmPrograms(); err != nil {
+		t.Fatal(err)
+	}
+	if got := BlockedProgram("bash", `{"command":"wget https://x"}`); got != "wget" {
+		t.Errorf("a confirmed blacklist did not block wget (got %q)", got)
+	}
+	if err := RemoveProgram("wget"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ClearPrograms(); err != nil {
+		t.Fatal(err)
+	}
+	if list, signed, err := Programs(); err != nil || !signed || len(list) != 0 {
+		t.Fatalf("after ClearPrograms: %+v signed=%v err=%v", list, signed, err)
+	}
+}
+
+func jsonQuote(s string) string {
+	b := []byte{'"'}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '"' || c == '\\' {
+			b = append(b, '\\', c)
+		} else {
+			b = append(b, c)
+		}
+	}
+	b = append(b, '"')
+	return string(b)
+}

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 
+	"yy/internal/guard"
 	"yy/internal/policy"
 	"yy/internal/sandbox"
 )
@@ -132,6 +133,9 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 	if p := policy.Explain(name, argsJSON); p != nil {
 		return Decision{Verdict: Deny, Reason: p.Refusal()}
 	}
+	if blocked := guard.BlockedProgram(name, argsJSON); blocked != "" {
+		return Decision{Verdict: Deny, Reason: programBlockedReason(blocked)}
+	}
 	caps := ToolCaps(name, argsJSON)
 	if caps.Has(CapMeta) {
 		return Decision{Verdict: Deny, Reason: "this call would change yy's own metadata, which no mode allows"}
@@ -186,6 +190,11 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 		}
 	}
 	return DecideCaps(m, caps, name, argsJSON)
+}
+
+// programBlockedReason is the refusal for a program the blacklist blocks.
+func programBlockedReason(program string) string {
+	return "the program " + program + " is blocked by the program blacklist"
 }
 
 func ruleReason(d sandbox.Decision) string {

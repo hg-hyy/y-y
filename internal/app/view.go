@@ -138,16 +138,15 @@ type app struct {
 	// askWhy is the reason an Ask carries (a sandbox rule, say); askKey is
 	// the call-level key the remember box and the always-allow button store,
 	// and askAlwaysable whether that button applies.
-	askWhy        *ui.Signal[string]
-	askKey        *ui.Signal[string]
-	askAlwaysable *ui.Signal[bool]
-	askRulePath   string
-	askRuleOp     string
-	askTool       string
-	askArgs       string
-	askReply      chan approval.Answer
-	// rules is the form and refresh state of the sandbox rules section.
+	askWhy                 *ui.Signal[string]
+	askKey                 *ui.Signal[string]
+	askAlwaysable          *ui.Signal[bool]
+	askRulePath, askRuleOp string
+	askTool, askArgs       string
+	askReply               chan approval.Answer
+	// rules and guard are the form and refresh state of the rules and guard lists.
 	rules ruleForm
+	guard guardForm
 	// The question dialog of ask_user: the question, its options, the answer
 	// field, and the channel its answer goes back on.
 	userAskOpen     *ui.Signal[bool]
@@ -401,6 +400,7 @@ func newApp(cfg config) *app {
 		askKey:          ui.NewSignal(""),
 		askAlwaysable:   ui.NewSignal(false),
 		rules:           newRuleForm(),
+		guard:           newGuardForm(),
 		userAskOpen:     ui.NewSignal(false),
 		userAskQuestion: ui.NewSignal(""),
 		userAskOptions:  ui.NewSignalFunc[[]string](nil, nil),

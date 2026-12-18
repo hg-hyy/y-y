@@ -133,8 +133,9 @@ func (m *model) prepare(a *app) *agent.Agent {
 		// The guard runs before a tool: a red line is refused there
 		// even if it somehow got past the approval flow.
 		approval.Guard(approval.GuardConfig{
-			OnInvoke:  a.toolInvoked,
-			OnRefusal: a.redlineRefused,
+			OnInvoke:      a.toolInvoked,
+			OnRefusal:     a.redlineRefused,
+			OnRuleRefusal: a.ruleRefused,
 		}),
 		// The approval middleware asks the mode whether a call may run
 		// on its own, and surfaces the rest to the Bridge.

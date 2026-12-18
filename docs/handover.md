@@ -751,3 +751,11 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **路径行三列（`settingsRules`）**：路径模式改为 `Width(Fill)` 的 `ui.Row`（`Align(Center)`、`Gap(8)`）——左侧「路径模式」标签（`NoShrink`）、中间输入框 `Grow(1)` + `MinWidth(0)` 撑满剩余宽度、右侧「检查路径」按钮，整行左对齐并占满卡片宽度。
 - **动作下拉宽度（`verdictSelect`）**：新增常量 `ruleActionWidth = 96`，读取/写入/删除三个 `SelectNamed` 设为 `Width(96)` + `MinWidth(96)`（覆盖组件默认 `MinWidth(140)`），「添加规则」按钮同样 `Width(96)`，两者宽度一致。
 - **测试与门禁**：`rules_flow_test.go` 断言单条规则时卡片仍有 Up/Down 且越界移动不报错；`budget.txt` `internal/app 21573 21680`（prod 未增，test 因该断言 +8，注明原因）；`go vet`、`archtest`、`TestSecurityPageRulesSection`、`TestUserRule*` 通过，已构建 `yy.new.exe`。
+
+## 50. 2026-12-18 P0-2 程序黑名单
+
+- **命令程序名解析（`internal/policy/programs.go`）**：新增 `CommandPrograms(name, argsJSON)`，对 `bash`/`bash_async` 的命令文本用 `shellSegments` 拆简单命令，取首词 `shellBase`（小写、去路径与 `.exe`）；跳过环境变量赋值（`FOO=1`）、前导 `-` 参数与 `sudo`/`env`/`nohup`/`command`/`exec`/`time`/`start`/`runas` 等前缀；遇到 `powershell`/`pwsh`/`cmd`/`bash`/`sh`/`zsh`/`wsl` 包装器时递归解析 `-Command`/`/c`/`-c` 后的嵌套命令（最多 4 层）。
+- **签名黑名单存储（`internal/guard/`）**：新包 `internal/guard`——`guard.go` 提供 `~/.yy` 下签名 JSON 的通用读写/确认/清空（`seal.VerifyFile`/`SignFile`）；`program.go` 定义 `Program{Name, Note, Disabled}` 与 `program_blacklist.json`（`{"programs":[...]}`），`Programs`/`SavePrograms`/`AddProgram`（置顶、同名合并并启用）/`RemoveProgram`/`SetProgramDisabled`/`ClearPrograms`/`ConfirmPrograms`/`BlockedProgram`；程序名统一小写去路径与 `.exe`，含 `*`/`?`/`[` 时按 `path.Match` 通配；未签名文件展示但不生效。
+- **审批与 Guard 接入**：`approval.DecideCall` 与 `Mode.Decide` 在红线之后检查 `guard.BlockedProgram`，命中返回 `Deny`（原因 `the program X is blocked by the program blacklist`），所有模式含 `unsafe` 都拒绝；`approval.Guard` 在工具执行前再做一次黑名单检查（`GuardConfig` 新增 `OnRuleRefusal`，`agent.go` 接到 `a.ruleRefused` 写审计）；`Guard` 与 `GuardConfig` 拆到 `internal/approval/guard.go` 以保持 `approval.go` 在 allowlist 上限内。
+- **设置页（`internal/app/guardsettings.go`）**：安全页新增「程序黑名单 / Program blacklist」卡片（`guardForm{program, rev}` 存入 `app.guard`）：列表卡片显示程序名与「禁用/启用」「删除」，底部右对齐「清空黑名单」；表单行为「程序名」标签 + 输入框 + 与规则按钮同宽的「添加黑名单」；未签名时显示警告、条目与「确认黑名单」；每次增删改禁用/清空/确认都记 `approval`/`program` 审计并弹提示。
+- **文档与测试**：`docs/security.md` 补黑名单层与文件表；`policy/programs_test.go`、`guard/program_test.go`、`approval/program_test.go`、`app/guardsettings_test.go` 覆盖解析（含嵌套/前缀/通配）、签名与确认、四模式拒绝、页面增删禁用启用；`budget.txt` 新增 `internal/guard 305 121` 并上调 `app`/`approval`/`policy`（注明原因）。

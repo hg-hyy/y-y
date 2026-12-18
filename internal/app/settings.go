@@ -164,6 +164,7 @@ func (a *app) settingsSecurity() {
 			a.selectField(tr("Sandbox", "沙箱"), a.fSandbox, []string{"workspace_write", "off", "danger_full_access"}, sandboxName)
 		})
 		settingsCard(tr("Sandbox rules", "沙箱规则"), a.settingsRules)
+		settingsCard(tr("Program blacklist", "程序黑名单"), a.settingsPrograms)
 		settingsCard(tr("Standing allows", "始终允许"), a.settingsStandingAllows)
 		settingsCard(tr("Trusted folders", "信任目录"), a.settingsTrust)
 		settingsCard(tr("Hooks", "Hooks"), a.settingsHooks)

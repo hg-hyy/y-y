@@ -1,0 +1,209 @@
+// The program blacklist in ~/.yy/program_blacklist.json: program names or
+// glob patterns a shell command may not run. A blocked program is refused in
+// every approval mode, unsafe included; the check reads the command text, so
+// a program started indirectly by a script is not seen.
+package guard
+
+import (
+	"errors"
+	"path"
+	"strings"
+
+	"yy/internal/policy"
+)
+
+// programsFile is the program blacklist's file in the person's yy folder.
+const programsFile = "program_blacklist.json"
+
+// Program is one entry of the program blacklist: a program name or glob
+// pattern such as curl, python* or nc.exe.
+type Program struct {
+	Name     string `json:"name"`
+	Note     string `json:"note,omitempty"`
+	Disabled bool   `json:"disabled,omitempty"`
+}
+
+type programFile struct {
+	Programs []Program `json:"programs"`
+}
+
+var errUnsignedPrograms = errors.New("program_blacklist.json was changed outside yy; confirm it in Settings > Security first")
+
+// normalizeProgram trims a program entry and folds a path or .exe suffix to
+// the bare program name.
+func normalizeProgram(p Program) (Program, error) {
+	name := baseName(p.Name)
+	if name == "" {
+		return Program{}, errors.New("the program name is empty")
+	}
+	return Program{Name: name, Note: strings.TrimSpace(p.Note), Disabled: p.Disabled}, nil
+}
+
+// baseName lower-cases a program name or path and drops its folder and .exe.
+func baseName(w string) string {
+	w = strings.ReplaceAll(strings.TrimSpace(w), `\`, "/")
+	if i := strings.LastIndex(w, "/"); i >= 0 {
+		w = w[i+1:]
+	}
+	return strings.TrimSuffix(strings.ToLower(w), ".exe")
+}
+
+// programMatches reports whether a blacklist pattern covers a program name.
+// A plain name matches exactly; a pattern with * ? or [ uses glob matching.
+func programMatches(pattern, program string) bool {
+	pattern = strings.ToLower(strings.TrimSpace(pattern))
+	if pattern == "" {
+		return false
+	}
+	if strings.ContainsAny(pattern, "*?[") {
+		ok, err := path.Match(pattern, program)
+		return err == nil && ok
+	}
+	return pattern == program
+}
+
+// Programs returns the blacklist entries and whether yy's signature on the
+// file verified. A missing file is no entries and signed.
+func Programs() (list []Program, signed bool, err error) {
+	f, signed, err := loadFile[programFile](programsFile)
+	if err != nil {
+		return nil, signed, err
+	}
+	out := make([]Program, 0, len(f.Programs))
+	for _, p := range f.Programs {
+		u, err := normalizeProgram(p)
+		if err != nil {
+			continue
+		}
+		out = append(out, u)
+	}
+	return out, signed, nil
+}
+
+// SavePrograms validates and writes the blacklist and signs it.
+func SavePrograms(list []Program) error {
+	f := programFile{Programs: make([]Program, 0, len(list))}
+	seen := map[string]bool{}
+	for i, p := range list {
+		u, err := normalizeProgram(p)
+		if err != nil {
+			return errors.New("program " + itoa(i+1) + ": " + err.Error())
+		}
+		if seen[u.Name] {
+			continue
+		}
+		seen[u.Name] = true
+		f.Programs = append(f.Programs, u)
+	}
+	return saveFile(programsFile, f)
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
+
+// AddProgram adds a program to the top of the blacklist. A program already
+// listed is switched on and its note updated instead of being listed twice.
+func AddProgram(name, note string) error {
+	list, signed, err := Programs()
+	if err != nil {
+		return err
+	}
+	if !signed {
+		return errUnsignedPrograms
+	}
+	u, err := normalizeProgram(Program{Name: name, Note: note})
+	if err != nil {
+		return err
+	}
+	kept := make([]Program, 0, len(list)+1)
+	for _, existing := range list {
+		if existing.Name == u.Name {
+			if u.Note == "" {
+				u.Note = existing.Note
+			}
+			continue
+		}
+		kept = append(kept, existing)
+	}
+	return SavePrograms(append([]Program{u}, kept...))
+}
+
+// RemoveProgram removes a program from the blacklist.
+func RemoveProgram(name string) error {
+	list, _, err := Programs()
+	if err != nil {
+		return err
+	}
+	want := baseName(name)
+	kept := make([]Program, 0, len(list))
+	for _, p := range list {
+		if p.Name != want {
+			kept = append(kept, p)
+		}
+	}
+	return SavePrograms(kept)
+}
+
+// SetProgramDisabled switches one blacklist entry on or off.
+func SetProgramDisabled(name string, disabled bool) error {
+	list, signed, err := Programs()
+	if err != nil {
+		return err
+	}
+	if !signed {
+		return errUnsignedPrograms
+	}
+	want := baseName(name)
+	found := false
+	for i := range list {
+		if list[i].Name == want {
+			list[i].Disabled = disabled
+			found = true
+		}
+	}
+	if !found {
+		return errors.New("no program " + want + " in the blacklist")
+	}
+	return SavePrograms(list)
+}
+
+// ClearPrograms removes program_blacklist.json and its signature.
+func ClearPrograms() error { return clearFile(programsFile) }
+
+// ConfirmPrograms signs a program_blacklist.json that yy did not sign.
+func ConfirmPrograms() error { return confirmFile(programsFile) }
+
+// BlockedProgram returns the program a shell command would run that the
+// signed, enabled blacklist blocks, or "" when none does.
+func BlockedProgram(toolName, argsJSON string) string {
+	list, signed, err := Programs()
+	if err != nil || !signed {
+		return ""
+	}
+	programs := policy.CommandPrograms(toolName, argsJSON)
+	if len(programs) == 0 {
+		return ""
+	}
+	for _, p := range list {
+		if p.Disabled {
+			continue
+		}
+		for _, prog := range programs {
+			if programMatches(p.Name, prog) {
+				return prog
+			}
+		}
+	}
+	return ""
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/agent/harness/toolapproval"
 
+	"yy/internal/guard"
 	"yy/internal/mcp"
 	"yy/internal/policy"
 )
@@ -38,6 +39,9 @@ type Decision struct {
 func (m Mode) Decide(name, argsJSON string) Decision {
 	if p := policy.Explain(name, argsJSON); p != nil {
 		return Decision{Verdict: Deny, Reason: p.Refusal()}
+	}
+	if blocked := guard.BlockedProgram(name, argsJSON); blocked != "" {
+		return Decision{Verdict: Deny, Reason: programBlockedReason(blocked)}
 	}
 	n := strings.ToLower(strings.TrimSpace(name))
 	if n == "memory_write" || n == "memory_delete" {
@@ -508,38 +512,4 @@ func ToolApproval(mode func() Mode, extra ...toolapproval.AutoApprovalRule) agen
 	return toolapproval.New(toolapproval.Config{
 		AutoApprovalRules: rules,
 	})
-}
-
-// GuardConfig configures the function guard.
-type GuardConfig struct {
-	// OnInvoke, when set, is called just before a permitted tool executes. It
-	// lets the UI show a step for calls that were auto-approved and therefore
-	// never surfaced as an approval request.
-	OnInvoke func(ctx context.Context, call Call)
-	// OnRefusal, when set, is called when a red line refuses a call, so the
-	// refusal can be written to the audit trail.
-	OnRefusal func(ctx context.Context, call Call, reason *policy.Prohibition)
-}
-
-// Guard is the second line of defense: a function middleware that refuses a
-// prohibited call before the tool runs, even if it somehow got past the
-// approval flow. It returns the refusal as the tool's result string so the
-// model sees why, and the tool is never invoked.
-func Guard(cfg GuardConfig) agent.Middleware {
-	return agent.Hooks{Function: func(next func(context.Context) (any, error), ctx context.Context, inv *agent.FunctionInvocationContext) (any, error) {
-		if inv == nil || inv.Function == nil {
-			return next(ctx)
-		}
-		name := inv.Function.Name()
-		if p := policy.Explain(name, inv.Arguments); p != nil {
-			if cfg.OnRefusal != nil {
-				cfg.OnRefusal(ctx, Call{CallID: inv.CallID, Name: name, Arguments: inv.Arguments}, p)
-			}
-			return p.Refusal(), nil
-		}
-		if cfg.OnInvoke != nil {
-			cfg.OnInvoke(ctx, Call{CallID: inv.CallID, Name: name, Arguments: inv.Arguments})
-		}
-		return next(WithCallID(ctx, inv.CallID))
-	}}
 }
