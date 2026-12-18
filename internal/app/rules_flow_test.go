@@ -132,6 +132,10 @@ func TestSecurityPageRulesSection(t *testing.T) {
 	a, tt := projectAppWith(t, dir, baseURL, &trusted)
 	a.openSettingsOn(settingsSecurityTab)
 	tt.Frame()
+	if err := tt.Click("Sandbox & rules"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if !tt.HasText("Sandbox rules") || !tt.HasText("Standing allows") {
 		t.Fatalf("the security page has no rules section: %q", tt.Texts())
 	}

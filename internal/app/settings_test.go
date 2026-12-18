@@ -132,10 +132,29 @@ func TestSettingsPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Approval mode", "Sandbox", "Trusted folders", "Approval log",
-		"No approval records yet."} {
+	for _, want := range []string{"Approval", "Sandbox & rules", "Logs",
+		"Approval mode", "Sandbox", "Trusted folders", "Snapshots"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the security page lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Sandbox & rules"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Sandbox rules", "Standing allows", "Program blacklist",
+		"Command rules", "Network rules"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the security rules group lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Logs"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Approval log", "Audit log", "No approval records yet."} {
+		if !tt.HasText(want) {
+			t.Fatalf("the security logs group lacks %q: %q", want, tt.Texts())
 		}
 	}
 

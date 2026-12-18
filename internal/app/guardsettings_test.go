@@ -20,6 +20,10 @@ func TestSecurityPageProgramBlacklist(t *testing.T) {
 	a, tt := projectAppWith(t, dir, baseURL, &trusted)
 	a.openSettingsOn(settingsSecurityTab)
 	tt.Frame()
+	if err := tt.Click("Sandbox & rules"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if !tt.HasText("Program blacklist") || !tt.HasText("No blocked programs yet.") {
 		t.Fatalf("the program blacklist card is missing: %q", tt.Texts())
 	}
@@ -61,9 +65,7 @@ func TestSecurityPageProgramBlacklist(t *testing.T) {
 	if !tt.HasText("changed outside yy") || !tt.HasText("Confirm blacklist") {
 		t.Fatalf("an unsigned blacklist is not flagged: %q", tt.Texts())
 	}
-	if err := tt.Click("Confirm blacklist"); err != nil {
-		t.Fatal(err)
-	}
+	clickInSettings(t, tt, "Confirm blacklist")
 	tt.Frame()
 	if _, signed, _ := guard.Programs(); !signed {
 		t.Fatal("Confirm blacklist did not sign the file")
@@ -80,6 +82,10 @@ func TestSecurityPageCommandRules(t *testing.T) {
 	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
 	a, tt := projectAppWith(t, dir, baseURL, &trusted)
 	a.openSettingsOn(settingsSecurityTab)
+	tt.Frame()
+	if err := tt.Click("Sandbox & rules"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	if !tt.HasText("Command rules") || !tt.HasText("No command rules yet.") {
 		t.Fatalf("the command rules card is missing: %q", tt.Texts())
@@ -135,9 +141,7 @@ func TestSecurityPageCommandRules(t *testing.T) {
 	if !tt.HasText("changed outside yy") || !tt.HasText("Confirm command rules") {
 		t.Fatalf("an unsigned command rules file is not flagged: %q", tt.Texts())
 	}
-	if err := tt.Click("Confirm command rules"); err != nil {
-		t.Fatal(err)
-	}
+	clickInSettings(t, tt, "Confirm command rules")
 	tt.Frame()
 	if _, signed, _ := guard.CommandRules(); !signed {
 		t.Fatal("Confirm command rules did not sign the file")
@@ -154,6 +158,10 @@ func TestSecurityPageNetworkRules(t *testing.T) {
 	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
 	a, tt := projectAppWith(t, dir, baseURL, &trusted)
 	a.openSettingsOn(settingsSecurityTab)
+	tt.Frame()
+	if err := tt.Click("Sandbox & rules"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	if !tt.HasText("Network rules") || !tt.HasText("No network rules yet.") {
 		t.Fatalf("the network rules card is missing: %q", tt.Texts())
@@ -208,9 +216,7 @@ func TestSecurityPageNetworkRules(t *testing.T) {
 	if !tt.HasText("changed outside yy") || !tt.HasText("Confirm network rules") {
 		t.Fatalf("an unsigned network rules file is not flagged: %q", tt.Texts())
 	}
-	if err := tt.Click("Confirm network rules"); err != nil {
-		t.Fatal(err)
-	}
+	clickInSettings(t, tt, "Confirm network rules")
 	tt.Frame()
 	if _, signed, _ := guard.NetworkRules(); !signed {
 		t.Fatal("Confirm network rules did not sign the file")

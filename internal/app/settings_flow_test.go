@@ -339,6 +339,10 @@ func TestApprovalLogAllowAndClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if err := tt.Click("Logs"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	clickInSettings(t, tt, "Approval log")
 	for _, want := range []string{"Approval log", "fetch_url", "Allowed"} {
 		if !tt.HasText(want) {
@@ -426,6 +430,10 @@ func TestApprovalLogAutoAllowed(t *testing.T) {
 	}
 	tt.Frame()
 	if err := tt.Click("Security"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Logs"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

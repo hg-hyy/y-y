@@ -100,6 +100,9 @@ func (a *app) settingsNav(label string, tab int) {
 		if tab == settingsUsageTab {
 			a.refreshUsage()
 		}
+		if tab == settingsSecurityTab {
+			a.securityTab.Set(securityPolicyTab)
+		}
 		a.settingsTab.Set(tab)
 	}).
 		Style(s.Width(s.Fill), s.Height(32), s.Radius(8), s.Padding(0, 10), s.Align(s.Center),
@@ -152,34 +155,6 @@ func (a *app) settingsModel() {
 		settingsCard(tr("MCP servers", "MCP 服务"), a.settingsMCP)
 		settingsCard(tr("Skills", "技能"), a.settingsSkills)
 		settingsCard(tr("Long-term memory", "长期记忆"), a.settingsMemory)
-	})
-}
-
-// settingsSecurity is the page of the approval gate: its mode, the sandbox,
-// the rules, the trusted folders, the hooks and the two logs.
-func (a *app) settingsSecurity() {
-	settingsPage(func() {
-		settingsCard(tr("Approval", "审批"), func() {
-			a.selectField(tr("Approval mode", "审批模式"), a.fApproval, []string{"auto", "network", "always"}, approvalName)
-			a.selectField(tr("Sandbox", "沙箱"), a.fSandbox, []string{"workspace_write", "off", "danger_full_access"}, sandboxName)
-		})
-		settingsCard(tr("Snapshots", "快照"), func() {
-			settingsRow(tr("Snapshots kept per chat", "每个聊天保留快照数"), func() {
-				ui.TextInput(a.fSnapKeep).Placeholder("20").
-					Style(s.Width(220), s.Height(32), s.Padding(4, 9), s.Radius(9),
-						s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
-						s.FontSize(13), s.TextColor(fgText))
-			})
-		})
-		settingsCard(tr("Sandbox rules", "沙箱规则"), a.settingsRules)
-		settingsCard(tr("Program blacklist", "程序黑名单"), a.settingsPrograms)
-		settingsCard(tr("Command rules", "命令规则"), a.settingsCommands)
-		settingsCard(tr("Network rules", "网络规则"), a.settingsNetworkRules)
-		settingsCard(tr("Standing allows", "始终允许"), a.settingsStandingAllows)
-		settingsCard(tr("Trusted folders", "信任目录"), a.settingsTrust)
-		settingsCard(tr("Hooks", "Hooks"), a.settingsHooks)
-		a.settingsApprovalLog()
-		a.settingsAuditLog()
 	})
 }
 

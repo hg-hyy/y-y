@@ -41,6 +41,9 @@ func (a *app) openSettings() {
 // openSettingsOn shows the settings at a page.
 func (a *app) openSettingsOn(tab int) {
 	a.settingsTab.Set(tab)
+	if tab == settingsSecurityTab {
+		a.securityTab.Set(securityPolicyTab)
+	}
 	a.openSettings()
 }
 
