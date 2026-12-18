@@ -212,7 +212,10 @@ cmd/yy 12 0
 # internal/app prod 22304 -> 22384, test 22029 -> 22064: P2 security page split
 # into three groups with a sub-navigation (securitysettings.go, settings.go,
 # settingsio.go, view.go signal) and the updated settings/rules/guard tests.
-internal/app 22384 22064
+# internal/app prod 22384 -> 22393, test 22064 -> 22097: security page regrouped
+# by responsibility into four groups (approval, sandbox, guard rules, trust and
+# records) plus narrower selects, inputs and content-width add buttons.
+internal/app 22393 22097
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).

@@ -22,6 +22,10 @@ func TestSecurityPageRevokesAndRestoresTrust(t *testing.T) {
 	a, tt := projectAppWith(t, dir, baseURL, &trusted)
 	a.openSettingsOn(settingsSecurityTab)
 	tt.Frame()
+	if err := tt.Click("Trust & records"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if !tt.HasText("(trusted)") || !tt.HasText("Revoke trust") {
 		t.Fatalf("the security page does not offer revoking trust: %q", tt.Texts())
 	}

@@ -132,29 +132,37 @@ func TestSettingsPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Approval", "Sandbox & rules", "Logs",
-		"Approval mode", "Sandbox", "Trusted folders", "Snapshots"} {
+	for _, want := range []string{"Approval", "Sandbox", "Guard rules", "Trust & records",
+		"Approval mode", "Approval log", "No approval records yet.", "Standing allows"} {
 		if !tt.HasText(want) {
-			t.Fatalf("the security page lacks %q: %q", want, tt.Texts())
+			t.Fatalf("the security approval group lacks %q: %q", want, tt.Texts())
 		}
 	}
-	if err := tt.Click("Sandbox & rules"); err != nil {
+	if err := tt.Click("Sandbox"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Sandbox rules", "Standing allows", "Program blacklist",
-		"Command rules", "Network rules"} {
+	for _, want := range []string{"Sandbox mode", "Sandbox rules"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the security sandbox group lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Guard rules"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Program blacklist", "Command rules", "Network rules"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the security rules group lacks %q: %q", want, tt.Texts())
 		}
 	}
-	if err := tt.Click("Logs"); err != nil {
+	if err := tt.Click("Trust & records"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Approval log", "Audit log", "No approval records yet."} {
+	for _, want := range []string{"Trusted folders", "Hooks", "Audit log", "Snapshots", "Snapshots kept per chat"} {
 		if !tt.HasText(want) {
-			t.Fatalf("the security logs group lacks %q: %q", want, tt.Texts())
+			t.Fatalf("the security records group lacks %q: %q", want, tt.Texts())
 		}
 	}
 

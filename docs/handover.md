@@ -799,3 +799,10 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **分组与子导航（`internal/app/securitysettings.go`、`settings.go`、`settingsio.go`、`view.go`）**：安全页顶部新增三个子导航按钮（`securityNav`，与左导航同样的选中底色/悬停/字重）：**审批 / Approval**（审批与沙箱模式卡、快照卡、信任目录卡、Hooks 卡）、**沙箱与规则 / Sandbox & rules**（沙箱规则、程序黑名单、命令规则、网络规则、始终允许）、**日志 / Logs**（审批记录、审计日志）；内容用 `ui.TabPanels(a.securityTab, ...)` 切换。`view.go` 新增 `securityTab *ui.Signal[int]`（默认 `securityPolicyTab`），`openSettingsOn(settingsSecurityTab)` 与左导航点击「安全」时重置回审批组。原「审批」卡标题改为「审批与沙箱 / Approval & sandbox」避免与子导航重名。安全页实现拆到新文件 `securitysettings.go` 以保持 `settings.go` 不超 500 行。
 - **测试**：`settings_test.go` 的 `TestSettingsPages` 覆盖三个子导航与各组的代表卡片；`rules_flow_test.go`、`guardsettings_test.go` 打开安全页后先点「Sandbox & rules」；`settings_flow_test.go` 的审批记录检查先点「Logs」；`guardsettings_test.go` 的「Confirm …」按钮改用 `clickInSettings` 滚动点击；`snapshotsettings_test.go`、`trustsettings_test.go`、`configsign_test.go`（Hooks）与 `phase7_flow_test.go` 默认审批组不受影响。
 - **文档与门禁**：`docs/security.md` 补三个分组导航说明；`budget.txt` 上调 `internal/app 22384 22064`（注明原因）。
+
+## 56. 2026-12-18 安全页按职责四分组的布局整理
+
+- **四分组（`internal/app/securitysettings.go`）**：安全页顶部子导航由三个改为四个，常量 `securityPolicyTab`/`securitySandboxTab`/`securityRulesTab`/`securityRecordsTab`：**审批 / Approval**（审批策略卡：审批模式；审批记录；始终允许）、**沙箱 / Sandbox**（沙箱模式；沙箱规则）、**拦截规则 / Guard rules**（程序黑名单；命令规则；网络规则）、**信任与记录 / Trust & records**（信任目录；Hooks；审计日志；快照配额）。沙箱模式从审批组移到沙箱组，审批记录从原日志组移到审批组，原「日志」组取消；进入安全页仍默认审批组。
+- **宽度修正（`settings.go`、`securitysettings.go`、`guardsettings.go`、`networksettings.go`）**：`selectField` 的下拉框由 220 收窄到 150（审批模式、沙箱）；快照保留输入框由 220 收窄到 96；「添加命令规则 / 添加网络规则 / 添加黑名单」去掉固定 96 宽度，按内容自适应（英文标签不再截断）。
+- **测试**：`settings_test.go` 覆盖四组导航与各组卡片；`guardsettings_test.go` 改点「Guard rules」；`rules_flow_test.go` 在「审批」组检查始终允许、在「沙箱」组操作沙箱规则；`settings_flow_test.go` 的审批记录直接进入默认审批组；`snapshotsettings_test.go`、`trustsettings_test.go`、`configsign_test.go`（Hooks）改点「Trust & records」；`phase7_flow_test.go` 检查审批组与信任目录组。
+- **文档与门禁**：`docs/security.md` 更新为四分组说明；`budget.txt` 上调 `internal/app 22393 22097`（注明原因）。

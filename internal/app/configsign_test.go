@@ -141,6 +141,10 @@ func TestSettingsHooksConfirm(t *testing.T) {
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
+	if err := tt.Click("Trust & records"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	wantHash := "pre_bash  command sha256:" + hooks.CommandHash(secret)
 	if !tt.HasText(wantHash) {
 		t.Fatalf("the security page lacks the hook hash %q: %q", wantHash, tt.Texts())

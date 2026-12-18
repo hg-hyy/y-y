@@ -29,6 +29,10 @@ func TestSnapshotKeepSetting(t *testing.T) {
 	a, tt := projectAppWith(t, dir, baseURL, &trusted)
 	a.openSettingsOn(settingsSecurityTab)
 	tt.Frame()
+	if err := tt.Click("Trust & records"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if !tt.HasText("Snapshots") || !tt.HasText("Snapshots kept per chat") {
 		t.Fatalf("the snapshots card is missing: %q", tt.Texts())
 	}
@@ -62,6 +66,10 @@ func TestSnapshotKeepSetting(t *testing.T) {
 	}
 	// An empty field goes back to the default.
 	a.openSettingsOn(settingsSecurityTab)
+	tt.Frame()
+	if err := tt.Click("Trust & records"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	a.fSnapKeep.Set("")
 	tt.Frame()

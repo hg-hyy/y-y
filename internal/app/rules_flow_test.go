@@ -132,12 +132,15 @@ func TestSecurityPageRulesSection(t *testing.T) {
 	a, tt := projectAppWith(t, dir, baseURL, &trusted)
 	a.openSettingsOn(settingsSecurityTab)
 	tt.Frame()
-	if err := tt.Click("Sandbox & rules"); err != nil {
+	if !tt.HasText("Standing allows") {
+		t.Fatalf("the security approval group has no standing allows card: %q", tt.Texts())
+	}
+	if err := tt.Click("Sandbox"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Sandbox rules") || !tt.HasText("Standing allows") {
-		t.Fatalf("the security page has no rules section: %q", tt.Texts())
+	if !tt.HasText("Sandbox rules") {
+		t.Fatalf("the security sandbox group has no sandbox rules card: %q", tt.Texts())
 	}
 	if !tt.HasText("No rules of your own yet.") {
 		t.Fatalf("the empty rules state is missing: %q", tt.Texts())
@@ -218,15 +221,22 @@ func TestSecurityPageRulesSection(t *testing.T) {
 		t.Fatalf("the system rules list is missing: %q", tt.Texts())
 	}
 	clickInSettings(t, tt, "System rules")
-	// A standing key is listed and can be removed.
+	// A standing key is listed on the approval group and can be removed.
 	if err := approval.AddStanding("bash echo hi"); err != nil {
 		t.Fatal(err)
 	}
 	a.rulesChanged()
+	if err := tt.Click("Approval"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	if !tt.HasText("bash echo hi") {
 		t.Fatalf("the standing allow is not listed: %q", tt.Texts())
 	}
+	if err := tt.Click("Sandbox"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	// A new rule goes to the top; Down moves it below the next one.
 	if err := sandbox.AddUserRule(sandbox.UserRule{Path: "~/second/**", Read: "allow", Write: "allow", Delete: "allow"}); err != nil {
 		t.Fatal(err)

@@ -101,7 +101,7 @@ func (a *app) settingsNetworkRules() {
 						ui.Button(tr("Save changes", "保存修改")).OnClick(a.saveNetworkEdit)
 						return
 					}
-					ui.Button(tr("Add network rule", "添加网络规则")).Style(s.Width(ruleActionWidth)).OnClick(a.addNetworkRule)
+					ui.Button(tr("Add network rule", "添加网络规则")).OnClick(a.addNetworkRule)
 				})
 			})
 		})

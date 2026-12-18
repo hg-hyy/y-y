@@ -310,7 +310,7 @@ func approvalDecisionColor(decision string) s.Color {
 // at the left and the drop-down at the right.
 func (a *app) selectField(label string, value *ui.Signal[string], options []string, name func(string) string) {
 	settingsRow(label, func() {
-		ui.SelectNamed(value, options, name).Style(s.Width(220), s.Height(32), s.Radius(9), s.Padding(4, 9),
+		ui.SelectNamed(value, options, name).Style(s.Width(150), s.Height(32), s.Radius(9), s.Padding(4, 9),
 			s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13),
 			s.Justify(s.Center), s.Gap(6))
 	})

@@ -20,7 +20,7 @@ func TestSecurityPageProgramBlacklist(t *testing.T) {
 	a, tt := projectAppWith(t, dir, baseURL, &trusted)
 	a.openSettingsOn(settingsSecurityTab)
 	tt.Frame()
-	if err := tt.Click("Sandbox & rules"); err != nil {
+	if err := tt.Click("Guard rules"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -83,7 +83,7 @@ func TestSecurityPageCommandRules(t *testing.T) {
 	a, tt := projectAppWith(t, dir, baseURL, &trusted)
 	a.openSettingsOn(settingsSecurityTab)
 	tt.Frame()
-	if err := tt.Click("Sandbox & rules"); err != nil {
+	if err := tt.Click("Guard rules"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -159,7 +159,7 @@ func TestSecurityPageNetworkRules(t *testing.T) {
 	a, tt := projectAppWith(t, dir, baseURL, &trusted)
 	a.openSettingsOn(settingsSecurityTab)
 	tt.Frame()
-	if err := tt.Click("Sandbox & rules"); err != nil {
+	if err := tt.Click("Guard rules"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

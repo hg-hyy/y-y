@@ -77,7 +77,7 @@ func (a *app) settingsPrograms() {
 				Style(s.Grow(1), s.MinWidth(0), s.Height(32), s.Padding(4, 9), s.Radius(9),
 					s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
 					s.FontSize(13), s.TextColor(fgText))
-			ui.Button(tr("Block program", "添加黑名单")).Style(s.Width(ruleActionWidth)).OnClick(a.addProgram)
+			ui.Button(tr("Block program", "添加黑名单")).OnClick(a.addProgram)
 		})
 	})
 }
@@ -260,7 +260,7 @@ func (a *app) settingsCommands() {
 						ui.Button(tr("Save changes", "保存修改")).OnClick(a.saveCommandEdit)
 						return
 					}
-					ui.Button(tr("Add command rule", "添加命令规则")).Style(s.Width(ruleActionWidth)).OnClick(a.addCommandRule)
+					ui.Button(tr("Add command rule", "添加命令规则")).OnClick(a.addCommandRule)
 				})
 			})
 		})

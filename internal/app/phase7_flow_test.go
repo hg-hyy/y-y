@@ -234,9 +234,16 @@ func TestSettingsExtendedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Approval mode", "Sandbox", "Trusted folders", "work"} {
+	if !tt.HasText("Approval mode") {
+		t.Fatalf("the security approval group lacks Approval mode: %q", tt.Texts())
+	}
+	if err := tt.Click("Trust & records"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Trusted folders", "work"} {
 		if !tt.HasText(want) {
-			t.Fatalf("the security page lacks %q: %q", want, tt.Texts())
+			t.Fatalf("the security records group lacks %q: %q", want, tt.Texts())
 		}
 	}
 
