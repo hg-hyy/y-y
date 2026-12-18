@@ -41,8 +41,8 @@
     "title": "docs 治理方案 v2：借鉴 TestStudio 文档门禁 + yy 文档整理",
     "date": "2026-12-18",
     "topic": "docs-governance",
-    "as_of": "a1f1376",
-    "note": "docs 目录的维护约定：命名规则、registry schema、门禁 D0–D12"
+    "as_of": "4b441c2",
+    "note": "docs 目录的维护约定：命名规则、registry schema、门禁 D0–D12（已全部落地）、facts 生成器与 handover 切分"
   },
   {
     "path": "docs/eval-set-design.md",
@@ -50,8 +50,8 @@
     "title": "yy Agent 评测集设计（2026-12-18）",
     "date": "2026-12-18",
     "topic": "eval-set",
-    "as_of": "a1f1376",
-    "note": "S1–S4 已落地（internal/eval）"
+    "as_of": "4b441c2",
+    "note": "S1–S5 已落地（internal/eval：回放层 + OpenAIJudge）"
   },
   {
     "path": "docs/yy-vs-teststudio-agent-compare.md",
@@ -155,11 +155,20 @@
   },
   {
     "path": "docs/handover.md",
-    "status": "log",
-    "title": "yy 交接文档（日志）",
+    "status": "active",
+    "title": "yy 交接文档（当前状态）",
     "date": "2026-12-18",
     "topic": "handover",
-    "note": "只追加；最新批次在文末"
+    "as_of": "4b441c2",
+    "note": "当前状态、入口、门禁与下一步；历史批次见 handover-log.md"
+  },
+  {
+    "path": "docs/handover-log.md",
+    "status": "log",
+    "title": "yy 交接日志（历史批次，只追加）",
+    "date": "2026-12-18",
+    "topic": "handover-log",
+    "note": "只追加；最新批次在文末；2026-12-18 从 handover.md 切分"
   },
   {
     "path": "docs/reference/teststudio/agent-harness-cross-validation.md",

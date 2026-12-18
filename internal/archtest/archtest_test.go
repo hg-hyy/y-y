@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,54 +29,14 @@ func repoRoot(t *testing.T) string {
 	return root
 }
 
-// goFiles walks production (non-test) and test .go files under internal/ and cmd/.
-// It returns paths relative to root, using forward slashes, and their line counts.
-type goFile struct {
-	rel   string
-	lines int
-}
-
+// collectGoFiles returns the production and test .go files under internal/
+// and cmd/, relative to root.
 func collectGoFiles(t *testing.T, root string) (prod, test []goFile) {
 	t.Helper()
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if path != root && (name == "testdata" || name == "vendor" || name == "node_modules" || strings.HasPrefix(name, ".")) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(d.Name(), ".go") {
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if !strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "cmd/") {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		f := goFile{rel: rel, lines: bytes.Count(data, []byte("\n"))}
-		if strings.HasSuffix(d.Name(), "_test.go") {
-			test = append(test, f)
-		} else {
-			prod = append(prod, f)
-		}
-		return nil
-	})
+	prod, test, err := walkGoFiles(root)
 	if err != nil {
 		t.Fatalf("walk repository: %v", err)
 	}
-	sort.Slice(prod, func(i, j int) bool { return prod[i].rel < prod[j].rel })
-	sort.Slice(test, func(i, j int) bool { return test[i].rel < test[j].rel })
 	return prod, test
 }
 

@@ -204,7 +204,15 @@ docs/
 | `#build` | exe 大小、go 版本、依赖版本 | `go version -m yy.exe` / `go.mod` |
 | `#commit` | HEAD 短 hash、日期 | `git log -1` |
 
-写法：`35 个工具（见 docs/generated/facts.md#tools）`。生成器建议 `go run ./internal/tools/factsdoc -update` 或 `go test ./internal/archtest -run TestDocs -update`，P2 再定。
+写法：`工具数见 docs/generated/facts.md#tools`（不手写数字）。生成器已落地在 `internal/archtest/facts.go`，更新命令：
+
+```bash
+YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1
+```
+
+- 生成内容：`#code`（生产/测试文件数、行数、包数、最大文件）、`#tools`（原生工具数 + 完整清单 + MCP 网关阈值）、`#tests`（顶层 `Test*` 函数数）、`#build`（module、go.mod 的 go 指令、直接依赖版本）、`#commit`（生成时 HEAD 短 hash 与日期）。
+- `commit.*` 只记录生成时 HEAD，不参与 D11 校验（否则每个提交都要重生成）；其余键与现算逐项比对，不一致即失败（facts.md 与生成器同次落地，因此直接按 error 生效，无需 30 天 warning 期）。
+- 原生工具清单取自 `prompt.DefaultInstructions(true,true,true,true,"")` 的 `Tools:` 行，MCP 阈值取自 `internal/app/config.go` 的 `DefaultMCPGatewayThreshold`，因此不会与模型实际拿到的工具表漂移。
 
 ---
 
@@ -225,12 +233,15 @@ docs/
 - [x] `budget.txt` 同步上调 + 注释
 - **验收**：删一条注册 → D1 红；删一篇登记 → D6 红；改坏 status → D2 红；中文/大写文件名 → D12 红。
 
-**P2（后续）**
-- [ ] D8 / D9 / D11
-- [ ] `generated/facts.md` 生成器
+**P2（2026-12-18 已执行）**
+- [x] D8 / D9 / D11：`internal/archtest/docs_test.go` 的 `TestDocsTopicsAndAsOf`、`TestDocsLinks`、`TestDocsFacts`
+- [x] `generated/facts.md` 生成器：`internal/archtest/facts.go` + `TestDocsFacts`（`YY_FACTS_UPDATE=1` 重新生成）
+- **验收**：改 registry 的 `topic` 使同主题出现两篇 active → D8 红；`as_of` 写不存在的提交 → D8 红；把已登记文档里的相对链接改坏 → D9 红；改代码后不重新生成 facts → D11 红（报出具体键的旧值与新值）。
 
-**P3（后续）**
-- [ ] D10 + `handover.md` 切分为"当前状态 + 历史日志归档"
+**P3（2026-12-18 已执行）**
+- [x] D10：`TestDocsAppendOnly`，`log` 文档的 HEAD 版本（CRLF 归一）必须是工作区内容前缀；新 log 未入库时跳过
+- [x] `handover.md` 切分：`docs/handover.md` 改为 active 的当前状态（入口、门禁命令、下一步），§1–§67 历史批次迁入 `docs/handover-log.md`（`log`，只追加）；registry 两条目 + README 同步
+- **验收**：删改 `handover-log.md` 已有段落 → D10 红；末尾追加新 § → D10 绿。
 
 ---
 
@@ -248,7 +259,7 @@ docs/
 
 ## 10. 未验证项
 
-1. **D8–D11 未实现**：目前只落地 D0–D7 与 D12；D8 的 `git rev-parse` 在非 git 环境需 `t.Skip`，未实测。
+1. **D8–D11 已实现**：D8 的 `as_of` 与 D10 的只追加检查在非 git 环境（无 `.git` 或无 `git` 命令）记录日志后跳过；D11 的 `commit.*` 段不校验（只记录生成时 HEAD）。
 2. **D7 正则口径**：TestStudio 的跳过清单按本仓 README 措辞调整，可能漏掉中文书名号引用（如 `「安全模型」`），首版只查反引号。
 3. **`as_of` 取值**：`audit-report.md` / `internal-app-optimization.md` 的基线提交是凭历史记录填的（`5319a8d` / `6080193`），未逐一 `git show` 核对内容。
 4. **归档 3 篇是否可彻底删除**：`rethinking-claude-code-best-practices.md`（原文摘录）与 `agent-context-notes.md`（推文素材）价值低，先归档保留，确认无人引用后可删。

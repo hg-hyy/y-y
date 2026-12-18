@@ -1,6 +1,6 @@
 # yy docs 索引
 
-> 本目录的**唯一人读索引**。机器可读元数据在 [`registry.json`](registry.json)；门禁由 `internal/archtest/docs_test.go`（D0–D7、D12）检查；命名规则、维护约定与 P2/P3 门禁见 [`docs-governance.md`](docs-governance.md)。
+> 本目录的**唯一人读索引**。机器可读元数据在 [`registry.json`](registry.json)；门禁由 `internal/archtest/docs_test.go`（D0–D12）检查；命名规则、维护约定与 P2/P3 门禁见 [`docs-governance.md`](docs-governance.md)。
 
 ## 状态图例
 
@@ -19,13 +19,14 @@
 | [`release.md`](release.md) | 🟢 发布与自动更新（构建、签名、回滚） |
 | [`roadmap.md`](roadmap.md) | 🟢 后续开发路线图 |
 | [`docs-governance.md`](docs-governance.md) | 🟢 docs 治理方案 v2（命名规则、registry schema、门禁 D0–D12、维护约定） |
+| [`handover.md`](handover.md) | 🟢 交接当前状态（入口、门禁命令、下一步；历史批次见 `handover-log.md`） |
 
 ## 对比与设计（active / implemented）
 
 | 文档 | 说明 |
 |---|---|
 | [`yy-vs-teststudio-agent-compare.md`](yy-vs-teststudio-agent-compare.md) | 🟢 yy × TestStudio Agent 层交叉比对（唯一权威；§19 含已合并的原对比文档独有内容） |
-| [`eval-set-design.md`](eval-set-design.md) | ✅ 评测集设计（S1–S4 已落地 `internal/eval`） |
+| [`eval-set-design.md`](eval-set-design.md) | ✅ 评测集设计（S1–S5 已落地 `internal/eval`，含回放层与 OpenAIJudge） |
 | [`sandbox-rules-design.md`](sandbox-rules-design.md) | ✅ 沙箱路径规则表设计（已落地） |
 
 ## 调研与审计（reference）
@@ -55,7 +56,7 @@
 
 | 文档 | 说明 |
 |---|---|
-| [`handover.md`](handover.md) | 📜 yy 交接日志（最新批次在文末） |
+| [`handover-log.md`](handover-log.md) | 📜 yy 交接历史批次（§1–§67，最新批次在文末；D10 只追加） |
 
 ## 归档（`_archive/`，不登记、只读）
 
@@ -82,6 +83,6 @@
 3. **改状态**：只改 `registry.json` 的 `status` / `as_of` / `note`，正文不用动。
 4. **同主题只留一篇 active**（`topic` 相同）；被取代的改 `reference` 并在 `note` 写"被 `<file>` 取代"。
 5. **归档**：用 `git mv docs/<file> docs/_archive/<stem>-<日期>.md`，从 `registry.json` 删除，在本文件"归档"表加一行；不要 `rm`。
-6. **数字不手写**：代码量 / 工具数 / 测试数引用 `docs/generated/facts.md`（P2 落地）。
+6. **数字不手写**：代码量 / 工具数 / 测试数 / 依赖版本引用 `generated/facts.md`；改代码后用 `YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1` 重新生成（D11 校验一致）。
 7. **不写"最终版 / v2 / 最新"**：用 `status` + `as_of` 表达。
-8. 门禁：`go test ./internal/archtest -count=1`（D0–D7、D12 当前生效；D8–D11 见治理方案 §6）。
+8. 门禁：`go test ./internal/archtest -count=1`（D0–D12 全部生效：D8 topic 唯一 + `as_of` 可解析、D9 相对链接存在、D10 log 只追加、D11 facts 一致；规则见 `docs-governance.md` §6）。

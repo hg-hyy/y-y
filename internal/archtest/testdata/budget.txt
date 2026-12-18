@@ -301,7 +301,11 @@ internal/approval 1820 2025
 # internal/archtest test 625 -> 637: the ui kit dependency rule (stdlib + mygo only).
 # internal/archtest test 637 -> 655: the platform dependency rule.
 # internal/archtest test 655 -> 673: the runtime dependency rule.
-internal/archtest 4 673
+# internal/archtest prod 4 -> 312, test 673 -> 828: facts.go generator
+# (walkGoFiles, computeFacts, renderFacts/parseFacts, writeFacts) and docs_test.go
+# gates D8 (topics and as_of), D9 (links), D10 (append-only log), D11 (facts in
+# sync with docs/generated/facts.md).
+internal/archtest 312 828
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.

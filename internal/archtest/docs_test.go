@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -246,5 +247,205 @@ func TestDocsReadmeIndex(t *testing.T) {
 		}
 		reported[token] = true
 		t.Errorf("D7: %s: mentions %q but no such registered doc (fix the name, register the doc, or archive it)", docReadmePath, token)
+	}
+}
+
+// isGitRepo reports whether root is inside a git work tree with the git
+// binary available; D8's as_of and D10's history checks skip outside one.
+func isGitRepo(root string) bool {
+	out, err := exec.Command("git", "-C", root, "rev-parse", "--is-inside-work-tree").Output()
+	return err == nil && strings.TrimSpace(string(out)) == "true"
+}
+
+// TestDocsTopicsAndAsOf covers D8: one active doc per topic, and every as_of
+// must name a commit that exists in this repository.
+func TestDocsTopicsAndAsOf(t *testing.T) {
+	root := repoRoot(t)
+	entries := loadDocRegistry(t, root)
+	byTopic := map[string][]string{}
+	for _, e := range entries {
+		if e.Status == "active" && strings.TrimSpace(e.Topic) != "" {
+			byTopic[e.Topic] = append(byTopic[e.Topic], e.Path)
+		}
+	}
+	topics := make([]string, 0, len(byTopic))
+	for topic := range byTopic {
+		topics = append(topics, topic)
+	}
+	sort.Strings(topics)
+	for _, topic := range topics {
+		if paths := byTopic[topic]; len(paths) > 1 {
+			sort.Strings(paths)
+			t.Errorf("D8: topic %s has %d active docs: %s (keep one active and mark the others reference/todo)", topic, len(paths), strings.Join(paths, ", "))
+		}
+	}
+	if !isGitRepo(root) {
+		t.Log("D8: not a git checkout; skipping as_of commit check")
+		return
+	}
+	for _, e := range entries {
+		asOf := strings.TrimSpace(e.AsOf)
+		if asOf == "" {
+			continue
+		}
+		if err := exec.Command("git", "-C", root, "rev-parse", "--verify", asOf+"^{commit}").Run(); err != nil {
+			t.Errorf("D8: %s: as_of %q is not a commit in this repository", e.Path, asOf)
+		}
+	}
+}
+
+var (
+	docLinkRe = regexp.MustCompile(`\[[^\]]*\]\(([^)]+)\)`)
+	fenceLine = "```"
+)
+
+// stripFenced removes fenced code blocks so links shown as examples do not
+// count as real links.
+func stripFenced(text string) string {
+	var b strings.Builder
+	inFence := false
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), fenceLine) {
+			inFence = !inFence
+			continue
+		}
+		if !inFence {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
+}
+
+// TestDocsLinks covers D9: relative .md links in registered docs (and the two
+// index files) must resolve. Logs are append-only history and are skipped; an
+// archived file with the same stem counts as present.
+func TestDocsLinks(t *testing.T) {
+	root := repoRoot(t)
+	entries := loadDocRegistry(t, root)
+	check := func(rel string, data []byte) {
+		for _, m := range docLinkRe.FindAllStringSubmatch(stripFenced(string(data)), -1) {
+			target := strings.TrimSpace(m[1])
+			if i := strings.IndexAny(target, " \t"); i >= 0 {
+				target = target[:i]
+			}
+			target = strings.Trim(target, "<>")
+			if target == "" || strings.HasPrefix(target, "#") || strings.HasPrefix(target, "/") || strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") {
+				continue
+			}
+			if i := strings.IndexByte(target, '#'); i >= 0 {
+				target = target[:i]
+			}
+			if !strings.HasSuffix(target, ".md") {
+				continue
+			}
+			resolved := filepath.Clean(filepath.Join(filepath.Dir(filepath.FromSlash(rel)), filepath.FromSlash(target)))
+			if info, err := os.Stat(filepath.Join(root, resolved)); err == nil && !info.IsDir() {
+				continue
+			}
+			stem := strings.TrimSuffix(filepath.Base(target), ".md")
+			if _, err := os.Stat(filepath.Join(root, "docs", "_archive", stem+".md")); err == nil {
+				continue
+			}
+			t.Errorf("D9: %s -> %s: no such file", rel, target)
+		}
+	}
+	for _, e := range entries {
+		if e.Status == "log" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(e.Path)))
+		if err != nil {
+			continue // D1 reports a missing registered file
+		}
+		check(e.Path, data)
+	}
+	for _, rel := range []string{docReadmePath, "docs/reference/README.md"} {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			continue
+		}
+		check(rel, data)
+	}
+}
+
+// TestDocsAppendOnly covers D10: a log doc may only grow. The committed
+// version (HEAD, CRLF-normalized) must be a prefix of the working copy, so
+// rewriting history fails. A log that is not in HEAD yet (new file) is fine.
+func TestDocsAppendOnly(t *testing.T) {
+	root := repoRoot(t)
+	if !isGitRepo(root) {
+		t.Log("D10: not a git checkout; skipping append-only check")
+		return
+	}
+	entries := loadDocRegistry(t, root)
+	for _, e := range entries {
+		if e.Status != "log" {
+			continue
+		}
+		if err := exec.Command("git", "-C", root, "cat-file", "-e", "HEAD:"+e.Path).Run(); err != nil {
+			continue // new log, not committed yet
+		}
+		old, err := exec.Command("git", "-C", root, "show", "HEAD:"+e.Path).Output()
+		if err != nil {
+			t.Errorf("D10: %s: read HEAD version: %v", e.Path, err)
+			continue
+		}
+		cur, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(e.Path)))
+		if err != nil {
+			t.Errorf("D10: %s: %v", e.Path, err)
+			continue
+		}
+		oldText := strings.ReplaceAll(string(old), "\r\n", "\n")
+		curText := strings.ReplaceAll(string(cur), "\r\n", "\n")
+		if !strings.HasPrefix(curText, oldText) {
+			t.Errorf("D10: %s: history was rewritten (a log may only append; the committed text must stay a prefix)", e.Path)
+		}
+	}
+}
+
+// TestDocsFacts covers D11: docs/generated/facts.md matches a fresh
+// computation. With YY_FACTS_UPDATE=1 the file is regenerated first. The
+// commit.* keys record the HEAD at generation time and are not checked.
+func TestDocsFacts(t *testing.T) {
+	root := repoRoot(t)
+	facts, err := computeFacts(root)
+	if err != nil {
+		t.Fatalf("compute facts: %v", err)
+	}
+	if os.Getenv(factsUpdateEnv) == "1" {
+		if err := writeFacts(root, facts); err != nil {
+			t.Fatalf("write %s: %v", factsPath, err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(factsPath)))
+	if err != nil {
+		t.Fatalf("D11: read %s: %v (generate it with %s=1 go test ./internal/archtest -run TestDocsFacts -count=1)", factsPath, err, factsUpdateEnv)
+	}
+	got, _, err := parseFacts(string(data))
+	if err != nil {
+		t.Fatalf("D11: %s: %v", factsPath, err)
+	}
+	for _, key := range facts.Keys {
+		if strings.HasPrefix(key, "commit.") {
+			continue
+		}
+		want := facts.Values[key]
+		have, ok := got[key]
+		if !ok {
+			t.Errorf("D11: %s: missing %s (want %s; run %s=1 go test ./internal/archtest -run TestDocsFacts -count=1)", factsPath, key, want, factsUpdateEnv)
+			continue
+		}
+		if have != want {
+			t.Errorf("D11: %s: %s = %q, want %q (run %s=1 go test ./internal/archtest -run TestDocsFacts -count=1)", factsPath, key, have, want, factsUpdateEnv)
+		}
+	}
+	for key := range got {
+		if strings.HasPrefix(key, "commit.") {
+			continue
+		}
+		if _, ok := facts.Values[key]; !ok {
+			t.Errorf("D11: %s: unexpected key %s", factsPath, key)
+		}
 	}
 }

@@ -1,0 +1,46 @@
+# yy facts（自动生成，勿手改）
+
+> 由 `internal/archtest/facts.go` 生成，门禁 D11 校验。
+> 更新：`YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1`
+> `commit.*` 只记录生成时的 HEAD，不参与 D11 校验；其余数字与现算一致。
+
+
+## code
+
+- code.prod_files: 233
+- code.prod_lines: 46905
+- code.test_files: 183
+- code.test_lines: 39341
+- code.packages: 31
+- code.max_file: internal/app/view.go (1192 lines)
+
+## tools
+
+- tools.native: 43
+- tools.list: read_file, write_file, edit_file, bash, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, bash_async, task_status, task_stop
+- tools.mcp_gateway_threshold: 15
+
+## tests
+
+- tests.funcs: 810
+
+## build
+
+- build.module: yy
+- build.go_directive: 1.27.5
+- build.dep.github.com/dop251/goja: v0.0.0-20261216232457-32574441cf84
+- build.dep.github.com/egoist/mygo: v1.0.0-beta.13.0.20261215151100-922687f5b0d8
+- build.dep.github.com/microsoft/agent-framework-go: v0.4.1-0.20261215144827-6bb694456d3c
+- build.dep.github.com/modelcontextprotocol/go-sdk: v1.9.1
+- build.dep.github.com/openai/openai-go/v3: v3.111.0
+- build.dep.github.com/pkg/sftp: v1.13.13
+- build.dep.golang.org/x/crypto: v0.60.0
+- build.dep.golang.org/x/image: v0.46.0
+- build.dep.golang.org/x/net: v0.63.0
+- build.dep.golang.org/x/sys: v0.50.0
+- build.dep.golang.org/x/text: v0.44.0
+
+## commit
+
+- commit.head: 4b441c2
+- commit.date: 2026-12-18
