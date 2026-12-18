@@ -737,3 +737,10 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **系统规则**：新增 `sandbox.SystemRules(root)`（只含内置 floor 与 preset，按评估顺序，只读）；页面最上方 `ruleFold("System rules"/"系统规则", 条数, a.rules.open)` 默认折叠，展开后为只读卡片（ID、`[source]`、`op verdict · path`、备注）。
 - **自定义规则**：`ruleFold("Custom rules"/"自定义规则", 条数, a.rules.customOpen)` 默认展开、可折叠；折叠体内依次为规则卡片（修改/禁用·启用/删除）、右对齐「清空规则」、添加/编辑表单（路径模式+检查路径、操作、裁决、添加规则/保存修改）、检查路径结果。`ruleForm` 新增 `customOpen` 信号。
 - **测试**：`rules_flow_test.go` 改点「System rules」并断言用户规则不在系统规则中，展开后折叠回去；`Save changes` 改用 `clickInSettings`。`budget.txt`：`internal/app 21517 21648`、`internal/sandbox 1347 857`（注明原因）。
+
+## 48. 2026-12-18 文件规则升级：一条规则三动作、首条命中、排序置顶（P0-1）
+
+- **数据模型（`internal/sandbox/userrules.go`）**：`UserRule` 新增 `read`/`write`/`delete` 三个裁决字段（`allow|ask|deny`，留空表示该动作交给下一条规则）；旧的 `op`+`verdict` 字段保留读取兼容，`normalizeUserRule` 将其折叠进对应动作，保存时写回新格式并省略旧字段。`VerdictFor(op)` 取某动作裁决；`loadUserRules` 按文件顺序为每个已设动作生成一行 `Rule`，规则集内仍是 floor → user → preset，用户层首条命中生效。
+- **新增/移动/合并**：`AddUserRule` 把新规则放到文件最顶部；同路径（忽略大小写）的规则合并更新（只覆盖新设的动作）、重新启用并置顶；`MoveUserRule(id, delta)` 上移/下移；`SaveUserRules` 生成 `user-N` 时跳过已有 ID，避免置顶后把旧规则改名。`UpdateUserRule` 保留禁用状态与位置。
+- **安全页（`internal/app/rulessettings.go`）**：表单去掉「操作」「裁决」两行，改为「读取」「写入」「删除」三行下拉（默认 allow/ask/ask，显示 允许/询问/拒绝）；规则卡片依次显示 ID 与按钮（上移、下移、修改、禁用/启用、删除）、路径、三动作裁决行、备注；「检查路径」对 read/write/delete 各给一行结果；审计 detail 用三动作裁决 + 路径。
+- **文档与测试**：`docs/security.md` 更新规则文件格式与页面说明，`README.md` 补一句；`userrules_test.go` 新增三动作/顺序/移动/旧文件迁移测试并更新编辑测试；`rules_flow_test.go` 覆盖三动作保存、编辑、上移下移。`budget.txt`：`internal/app 21573 21672`、`internal/sandbox 1463 950`（注明原因）。

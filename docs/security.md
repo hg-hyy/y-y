@@ -129,12 +129,14 @@
 `unsafe` 只对当前会话生效，不写配置，窗口标题与界面显示 `UNSAFE` 标记。
 
 路径规则表由 `internal/sandbox` 提供（`rules.go` / `ruletables.go` / `userrules.go`）：`floor` 与 `preset` 层固定在代码里；
-用户层在 `%USERPROFILE%\.yy\sandbox_rules.json`（可选，格式 `{"rules":[{"id":"...","path":"D:/data/**","op":"read|write|delete","verdict":"allow|ask|deny","note":"..."}]}`，
+用户层在 `%USERPROFILE%\.yy\sandbox_rules.json`（可选，格式 `{"rules":[{"id":"...","path":"D:/data/**","read":"allow|ask|deny","write":"allow|ask|deny","delete":"allow|ask|deny","note":"..."}]}`，
+一条规则同时给出读取、写入、删除三个动作的裁决（旧版 `op` + `verdict` 单动作格式仍可读，保存时自动改写为新格式；某动作留空表示交给下一条规则），
+规则从上到下匹配、首条命中生效，新增规则放在最顶部，可在设置页上移/下移排序；
 相对路径按工作区解析，`~` 与 `%VAR%` 会展开，`**` 跨目录，非法条目被忽略，每次裁决重新读取；文件带 yy 签名 `.sig`，缺失或不符时整份忽略，
 需在设置面板「安全」页点 `Confirm rules` 确认（或重新保存）后才生效）。
 用户规则可以收紧路径（`ask`/`deny`），或放宽工作区外路径的审批（`allow`；`workspace_write` 沙箱边界仍会拒绝工作区外的读写，
 `off` / `danger_full_access` 下才实际生效）；用户规则不能放宽 `floor` 层（`floor` 先匹配，且取更严的一档）。
-设置面板「安全」页可新增/删除/清空用户规则、按当前模式预览某路径的裁决结果，并展开查看 `floor` + 用户层 + `preset` 的全部生效规则。
+设置面板「安全」页把只读的「系统规则」（`floor` + `preset`）与可编辑的「自定义规则」（增、删、改、禁用/启用、上移/下移、清空）分成两个折叠区，新增/编辑表单分别设置读取、写入、删除三个动作的裁决，并可按当前模式预览某路径三项操作的裁决结果。
 
 **为什么说审批不是隔离边界**：红线表基于命令文本匹配，可以被编码、脚本、别名或自写程序绕过；
 `bash` 的桌面输入与写工作区外检查同样只匹配命令文本（变量拼接、脚本文件或编码的命令看不到），

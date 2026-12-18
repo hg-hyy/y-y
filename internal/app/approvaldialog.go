@@ -209,7 +209,7 @@ func (a *app) askAnswerAlways() {
 	if a.askRulePath != "" {
 		rule := sandbox.UserRule{Path: a.askRulePath, Op: a.askRuleOp, Verdict: "allow", Note: "allowed in the approval dialog"}
 		err = sandbox.AddUserRule(rule)
-		detail = "path rule " + rule.Op + " " + rule.Path
+		detail = "path rule " + a.askRuleOp + " " + rule.Path
 	} else {
 		err = approval.AddStanding(key)
 		detail = "standing " + key

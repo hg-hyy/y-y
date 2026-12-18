@@ -1,8 +1,9 @@
-// The sandbox rules part of the security page: the person's own rules in
-// ~/.yy/sandbox_rules.json (add, remove, clear, confirm a file changed
-// outside yy), a preview of what the rules say about a path, the full
-// effective table behind a checkbox, and the standing allows that keep a call
-// allowed across sessions.
+// The sandbox rules part of the security page: the read-only system rules,
+// the person's own rules in ~/.yy/sandbox_rules.json (one path rule with a
+// verdict for read, write and delete, ordered so the first match wins; add,
+// move, edit, disable, delete, clear, confirm a file changed outside yy), a
+// preview of what the rules say about a path, and the standing allows that
+// keep a call allowed across sessions.
 package app
 
 import (
@@ -20,8 +21,9 @@ import (
 // ruleForm is the form state and refresh counter of the rules section.
 type ruleForm struct {
 	path       *ui.Signal[string]
-	op         *ui.Signal[string]
-	verdict    *ui.Signal[string]
+	read       *ui.Signal[string]
+	write      *ui.Signal[string]
+	del        *ui.Signal[string]
 	check      *ui.Signal[string]
 	rev        *ui.Signal[int]
 	edit       *ui.Signal[string]
@@ -32,8 +34,9 @@ type ruleForm struct {
 func newRuleForm() ruleForm {
 	return ruleForm{
 		path:       ui.NewSignal(""),
-		op:         ui.NewSignal("read"),
-		verdict:    ui.NewSignal("ask"),
+		read:       ui.NewSignal("allow"),
+		write:      ui.NewSignal("ask"),
+		del:        ui.NewSignal("ask"),
 		check:      ui.NewSignal(""),
 		rev:        ui.NewSignal(0),
 		edit:       ui.NewSignal(""),
@@ -56,18 +59,22 @@ func (a *app) activeRoot() string {
 	return defaultWorkspace()
 }
 
-func ruleOp(s string) sandbox.Op {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "write":
-		return sandbox.OpWrite
-	case "delete":
-		return sandbox.OpDelete
+// ruleVerdictsLine is the three actions of one rule, e.g. "read allow ·
+// write ask · delete deny"; an action the rule leaves unset is skipped.
+func ruleVerdictsLine(r sandbox.UserRule) string {
+	var parts []string
+	for _, a := range []struct{ op, verdict string }{
+		{"read", r.Read}, {"write", r.Write}, {"delete", r.Delete},
+	} {
+		if a.verdict != "" {
+			parts = append(parts, a.op+" "+a.verdict)
+		}
 	}
-	return sandbox.OpRead
+	return strings.Join(parts, " · ")
 }
 
 func userRuleLine(r sandbox.UserRule) string {
-	line := r.ID + "  " + r.Op + " " + r.Verdict + "  " + r.Path
+	line := r.ID + "  " + ruleVerdictsLine(r) + "  " + r.Path
 	if r.Note != "" {
 		line += "  (" + r.Note + ")"
 	}
@@ -94,14 +101,20 @@ func ruleCard(id, tag, line, note string) {
 	})
 }
 
-// userRuleCard is one of the person's own rules with its buttons: edit it
-// in the form, switch it off or on, or delete it.
-func (a *app) userRuleCard(r sandbox.UserRule) {
+// userRuleCard is one of the person's own rules with its buttons: move it up
+// or down the list, edit it in the form, switch it off or on, or delete it.
+func (a *app) userRuleCard(r sandbox.UserRule, index, total int) {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(4), s.Radius(8),
 		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(r.ID).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText),
 				s.MaxLines(1), s.MinWidth(0), s.Grow(1))
+			if index > 0 {
+				ui.Button(tr("Up", "上移")).OnClick(func() { a.moveRule(r.ID, -1) })
+			}
+			if index < total-1 {
+				ui.Button(tr("Down", "下移")).OnClick(func() { a.moveRule(r.ID, 1) })
+			}
 			ui.Button(tr("Edit", "修改")).OnClick(func() { a.editRule(r) })
 			if r.Disabled {
 				ui.Button(tr("Enable", "启用")).OnClick(func() { a.setRuleDisabled(r.ID, false) })
@@ -110,7 +123,8 @@ func (a *app) userRuleCard(r sandbox.UserRule) {
 			}
 			ui.Button(tr("Delete", "删除")).OnClick(func() { a.removeRule(r.ID) })
 		})
-		line := r.Op + " " + r.Verdict + " · " + r.Path
+		ui.Text(r.Path).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(2))
+		line := ruleVerdictsLine(r)
 		if r.Disabled {
 			line += " · " + tr("disabled", "已禁用")
 		}
@@ -147,9 +161,22 @@ func ruleFold(title, summary string, open *ui.Signal[bool], body func()) {
 	})
 }
 
-// ruleSelect is a drop-down of the rule form.
-func ruleSelect(value *ui.Signal[string], options []string) {
-	ui.SelectNamed(value, options, func(v string) string { return v }).
+// verdictName is the label of a verdict in the rule form and cards.
+func verdictName(v string) string {
+	switch v {
+	case "allow":
+		return tr("Allow", "允许")
+	case "ask":
+		return tr("Ask", "询问")
+	case "deny":
+		return tr("Deny", "拒绝")
+	}
+	return v
+}
+
+// verdictSelect is a drop-down of the rule form.
+func verdictSelect(value *ui.Signal[string]) {
+	ui.SelectNamed(value, []string{"allow", "ask", "deny"}, verdictName).
 		Style(s.Width(220), s.Height(32), s.Radius(9), s.Padding(4, 9), s.Background(bgCard),
 			s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13), s.Justify(s.Center), s.Gap(6))
 }
@@ -182,8 +209,8 @@ func (a *app) settingsRules() {
 			} else if len(rules) == 0 {
 				ui.Text(tr("No rules of your own yet.", "还没有自定义规则。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
 			} else {
-				for _, r := range rules {
-					a.userRuleCard(r)
+				for i, r := range rules {
+					a.userRuleCard(r, i, len(rules))
 				}
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
 					ui.Button(tr("Clear rules", "清空规则")).OnClick(a.clearRules)
@@ -202,8 +229,9 @@ func (a *app) settingsRules() {
 						ui.Button(tr("Check path", "检查路径")).OnClick(a.checkRulePath)
 					})
 				})
-				settingsRow(tr("Operation", "操作"), func() { ruleSelect(a.rules.op, []string{"read", "write", "delete"}) })
-				settingsRow(tr("Verdict", "裁决"), func() { ruleSelect(a.rules.verdict, []string{"allow", "ask", "deny"}) })
+				settingsRow(tr("Read", "读取"), func() { verdictSelect(a.rules.read) })
+				settingsRow(tr("Write", "写入"), func() { verdictSelect(a.rules.write) })
+				settingsRow(tr("Delete", "删除"), func() { verdictSelect(a.rules.del) })
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
 					ui.Dynamic(func() {
 						if a.rules.edit.Get() != "" {
@@ -256,12 +284,17 @@ func (a *app) rulesChanged() {
 	a.rules.rev.Set(a.rules.rev.Get() + 1)
 }
 
-func (a *app) addRule() {
-	rule := sandbox.UserRule{
-		Path:    strings.TrimSpace(a.rules.path.Peek()),
-		Op:      strings.ToLower(strings.TrimSpace(a.rules.op.Peek())),
-		Verdict: strings.ToLower(strings.TrimSpace(a.rules.verdict.Peek())),
+func (a *app) formRule() sandbox.UserRule {
+	return sandbox.UserRule{
+		Path:   strings.TrimSpace(a.rules.path.Peek()),
+		Read:   strings.ToLower(strings.TrimSpace(a.rules.read.Peek())),
+		Write:  strings.ToLower(strings.TrimSpace(a.rules.write.Peek())),
+		Delete: strings.ToLower(strings.TrimSpace(a.rules.del.Peek())),
 	}
+}
+
+func (a *app) addRule() {
+	rule := a.formRule()
 	if err := sandbox.AddUserRule(rule); err != nil {
 		applog.Printf("sandbox rule not added: %v", err)
 		a.toast(tr("Could not add the rule: ", "无法添加规则：") + err.Error())
@@ -270,34 +303,40 @@ func (a *app) addRule() {
 	a.rules.path.Set("")
 	a.rules.check.Set("")
 	a.rulesChanged()
-	a.auditCurrent(audit.TypeApproval, "rule", "added", rule.Op+" "+rule.Verdict+" "+rule.Path)
-	a.toast(tr("Added rule: ", "已添加规则：") + rule.Op + " " + rule.Verdict + " " + rule.Path)
+	detail := ruleVerdictsLine(rule) + " " + rule.Path
+	a.auditCurrent(audit.TypeApproval, "rule", "added", detail)
+	a.toast(tr("Added rule: ", "已添加规则：") + detail)
 }
 
 func (a *app) editRule(r sandbox.UserRule) {
 	a.rules.edit.Set(r.ID)
 	a.rules.path.Set(r.Path)
-	a.rules.op.Set(r.Op)
-	a.rules.verdict.Set(r.Verdict)
+	a.rules.read.Set(orDefault(r.Read, "allow"))
+	a.rules.write.Set(orDefault(r.Write, "ask"))
+	a.rules.del.Set(orDefault(r.Delete, "ask"))
 	a.rules.check.Set("")
+}
+
+func orDefault(v, fallback string) string {
+	if v == "" {
+		return fallback
+	}
+	return v
 }
 
 func (a *app) cancelRuleEdit() {
 	a.rules.edit.Set("")
 	a.rules.path.Set("")
-	a.rules.op.Set("read")
-	a.rules.verdict.Set("ask")
+	a.rules.read.Set("allow")
+	a.rules.write.Set("ask")
+	a.rules.del.Set("ask")
 	a.rules.check.Set("")
 }
 
 func (a *app) saveRuleEdit() {
 	id := a.rules.edit.Peek()
-	rule := sandbox.UserRule{
-		ID:      id,
-		Path:    strings.TrimSpace(a.rules.path.Peek()),
-		Op:      strings.ToLower(strings.TrimSpace(a.rules.op.Peek())),
-		Verdict: strings.ToLower(strings.TrimSpace(a.rules.verdict.Peek())),
-	}
+	rule := a.formRule()
+	rule.ID = id
 	if err := sandbox.UpdateUserRule(rule); err != nil {
 		applog.Printf("sandbox rule not updated: %v", err)
 		a.toast(tr("Could not update the rule: ", "无法修改规则：") + err.Error())
@@ -305,8 +344,47 @@ func (a *app) saveRuleEdit() {
 	}
 	a.cancelRuleEdit()
 	a.rulesChanged()
-	a.auditCurrent(audit.TypeApproval, "rule", "updated", rule.Op+" "+rule.Verdict+" "+rule.Path)
+	a.auditCurrent(audit.TypeApproval, "rule", "updated", ruleVerdictsLine(rule)+" "+rule.Path)
 	a.toast(tr("Updated rule ", "已修改规则 ") + id)
+}
+
+func (a *app) moveRule(id string, delta int) {
+	if err := sandbox.MoveUserRule(id, delta); err != nil {
+		applog.Printf("sandbox rule not moved: %v", err)
+		a.toast(tr("Could not move the rule: ", "无法移动规则：") + err.Error())
+		return
+	}
+	a.rulesChanged()
+}
+
+// checkRulePath previews what the rules say about the typed path for reading,
+// writing and deleting.
+func (a *app) checkRulePath() {
+	p := strings.TrimSpace(a.rules.path.Peek())
+	if p == "" {
+		a.rules.check.Set(tr("Type a path first.", "请先输入路径。"))
+		return
+	}
+	root := a.activeRoot()
+	mode := a.cfg.sandboxMode()
+	if a.mode() == approval.Unsafe {
+		mode = sandbox.Off
+	}
+	rs := sandbox.NewRuleset(root)
+	var parts []string
+	for _, op := range []sandbox.Op{sandbox.OpRead, sandbox.OpWrite, sandbox.OpDelete} {
+		d := rs.DecideForMode(mode, op, p)
+		line := op.String() + " " + d.Verdict.String() + " · " + d.RuleID
+		if d.Reason != "" {
+			line += " · " + d.Reason
+		}
+		parts = append(parts, line)
+	}
+	line := strings.Join(parts, "  |  ")
+	if root != "" {
+		line = tr("Mode ", "模式 ") + mode.String() + " · " + line
+	}
+	a.rules.check.Set(line)
 }
 
 func (a *app) setRuleDisabled(id string, disabled bool) {
@@ -356,28 +434,6 @@ func (a *app) confirmRules() {
 	a.rulesChanged()
 	a.auditCurrent(audit.TypeApproval, "rule", "confirmed", "")
 	a.toast(tr("Sandbox rules confirmed.", "已确认沙箱规则。"))
-}
-
-func (a *app) checkRulePath() {
-	p := strings.TrimSpace(a.rules.path.Peek())
-	if p == "" {
-		a.rules.check.Set(tr("Type a path first.", "请先输入路径。"))
-		return
-	}
-	root := a.activeRoot()
-	mode := a.cfg.sandboxMode()
-	if a.mode() == approval.Unsafe {
-		mode = sandbox.Off
-	}
-	d := sandbox.NewRuleset(root).DecideForMode(mode, ruleOp(a.rules.op.Peek()), p)
-	line := d.Verdict.String() + " · " + d.RuleID
-	if d.Reason != "" {
-		line += " · " + d.Reason
-	}
-	if root != "" {
-		line = tr("Mode ", "模式 ") + mode.String() + " · " + line
-	}
-	a.rules.check.Set(line)
 }
 
 func (a *app) removeStanding(key string) {

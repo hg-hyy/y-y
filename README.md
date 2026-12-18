@@ -73,7 +73,8 @@
 - **记住**：审批弹窗可勾选「本会话记住这类调用」或点「始终允许」（写入带签名的规则文件，跨会话生效）；
   动态执行 / 远端 / 桌面类工具（`run_script`、`browser_eval`、`ssh_file`、`desktop_*`、`mcp__*` 等）每次都询问且不可记住。
 - **路径规则表**：`floor`（内置、不可放宽）→ 用户 `%USERPROFILE%\.yy\sandbox_rules.json` → `preset` → 默认，
-  按路径 × read/write/delete 裁决；带 yy 签名，可在设置 › 安全页管理并预览裁决结果。
+  按路径 × read/write/delete 裁决；用户规则一条路径同时设置读取/写入/删除三档裁决，从上到下首条命中、新规则置顶、可上移下移；
+  带 yy 签名，可在设置 › 安全页管理并预览裁决结果。
 - **红线**：91 条在所有模式下硬拒（不弹窗、不可批准、工具不执行）；`CONFIG_TAMPER` 拒绝 shell 改写 `~/.yy` 配置，
   `SECRET_EXFIL` 拒绝把凭据发往网络。
 - **信任目录**：未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`、不注入长期记忆。

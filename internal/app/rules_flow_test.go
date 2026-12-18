@@ -64,7 +64,7 @@ func TestAlwaysAllowAddsPathRule(t *testing.T) {
 	}
 	found := false
 	for _, r := range rules {
-		if r.Op == "write" && r.Verdict == "allow" && strings.HasSuffix(strings.ToLower(r.Path), "a.txt") {
+		if r.Write == "allow" && strings.HasSuffix(strings.ToLower(r.Path), "a.txt") {
 			found = true
 		}
 	}
@@ -138,8 +138,9 @@ func TestSecurityPageRulesSection(t *testing.T) {
 		t.Fatalf("the empty rules state is missing: %q", tt.Texts())
 	}
 	a.rules.path.Set(filepath.ToSlash(filepath.Join(dir, "data")) + "/**")
-	a.rules.op.Set("write")
-	a.rules.verdict.Set("allow")
+	a.rules.read.Set("allow")
+	a.rules.write.Set("allow")
+	a.rules.del.Set("ask")
 	tt.Frame()
 	if err := tt.Click("Add rule"); err != nil {
 		t.Fatal(err)
@@ -148,6 +149,9 @@ func TestSecurityPageRulesSection(t *testing.T) {
 	rules, signed, err := sandbox.UserRules()
 	if err != nil || !signed || len(rules) != 1 {
 		t.Fatalf("after Add rule: rules=%+v signed=%v err=%v", rules, signed, err)
+	}
+	if rules[0].Read != "allow" || rules[0].Write != "allow" || rules[0].Delete != "ask" {
+		t.Fatalf("the added rule does not hold its three actions: %+v", rules[0])
 	}
 	if !tt.HasText("write allow") || !tt.HasText("data/**") {
 		t.Fatalf("the added rule is not listed: %q", tt.Texts())
@@ -168,11 +172,11 @@ func TestSecurityPageRulesSection(t *testing.T) {
 	if a.rules.edit.Peek() != rules[0].ID || a.rules.path.Peek() != rules[0].Path {
 		t.Fatalf("Edit did not fill the form: edit=%q path=%q", a.rules.edit.Peek(), a.rules.path.Peek())
 	}
-	a.rules.verdict.Set("ask")
+	a.rules.write.Set("ask")
 	tt.Frame()
 	clickInSettings(t, tt, "Save changes")
 	rules, _, _ = sandbox.UserRules()
-	if len(rules) != 1 || rules[0].Verdict != "ask" || rules[0].ID != ruleID {
+	if len(rules) != 1 || rules[0].Write != "ask" || rules[0].ID != ruleID {
 		t.Fatalf("Save changes left rules=%+v", rules)
 	}
 	// Disable keeps the rule in the file but drops it from the rule table.
@@ -213,6 +217,26 @@ func TestSecurityPageRulesSection(t *testing.T) {
 	if !tt.HasText("bash echo hi") {
 		t.Fatalf("the standing allow is not listed: %q", tt.Texts())
 	}
+	// A new rule goes to the top; Down moves it below the next one.
+	if err := sandbox.AddUserRule(sandbox.UserRule{Path: "~/second/**", Read: "allow", Write: "allow", Delete: "allow"}); err != nil {
+		t.Fatal(err)
+	}
+	a.rulesChanged()
+	tt.Frame()
+	rules, _, _ = sandbox.UserRules()
+	if len(rules) != 2 || rules[0].Path != "~/second/**" {
+		t.Fatalf("a new rule did not go to the top: %+v", rules)
+	}
+	clickInSettings(t, tt, "Down")
+	rules, _, _ = sandbox.UserRules()
+	if len(rules) != 2 || rules[0].ID != ruleID {
+		t.Fatalf("Down did not move the rule below: %+v", rules)
+	}
+	if err := sandbox.RemoveUserRule(rules[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	a.rulesChanged()
+	tt.Frame()
 	// Delete the user rule from the page.
 	clickInSettings(t, tt, "Delete")
 	tt.Frame()

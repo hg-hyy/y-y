@@ -18,14 +18,87 @@ import (
 	"yy/internal/yyhome"
 )
 
-// UserRule is one rule in ~/.yy/sandbox_rules.json, as the file spells it.
+// UserRule is one rule in ~/.yy/sandbox_rules.json: a path pattern and what
+// reading, writing and deleting a matching path may do. An empty action leaves
+// that operation to the next rule. The old single-operation form (op and
+// verdict) is still read and folded into the matching action.
 type UserRule struct {
 	ID       string `json:"id"`
 	Path     string `json:"path"`
-	Op       string `json:"op"`
-	Verdict  string `json:"verdict"`
+	Read     string `json:"read,omitempty"`
+	Write    string `json:"write,omitempty"`
+	Delete   string `json:"delete,omitempty"`
+	Op       string `json:"op,omitempty"`
+	Verdict  string `json:"verdict,omitempty"`
 	Note     string `json:"note,omitempty"`
 	Disabled bool   `json:"disabled,omitempty"`
+}
+
+// VerdictFor returns the verdict the rule sets for op and whether it sets one.
+func (r UserRule) VerdictFor(op Op) (Verdict, bool) {
+	var s string
+	switch op {
+	case OpRead:
+		s = r.Read
+	case OpWrite:
+		s = r.Write
+	case OpDelete:
+		s = r.Delete
+	}
+	if s == "" {
+		return Allow, false
+	}
+	v, ok := parseVerdict(s)
+	return v, ok
+}
+
+// normalizeUserRule trims and checks one rule, folding the old op and verdict
+// fields into the matching action.
+func normalizeUserRule(r UserRule) (UserRule, error) {
+	u := UserRule{
+		ID:       strings.TrimSpace(r.ID),
+		Path:     strings.TrimSpace(r.Path),
+		Read:     strings.ToLower(strings.TrimSpace(r.Read)),
+		Write:    strings.ToLower(strings.TrimSpace(r.Write)),
+		Delete:   strings.ToLower(strings.TrimSpace(r.Delete)),
+		Note:     strings.TrimSpace(r.Note),
+		Disabled: r.Disabled,
+	}
+	op := strings.ToLower(strings.TrimSpace(r.Op))
+	verdict := strings.ToLower(strings.TrimSpace(r.Verdict))
+	if op != "" || verdict != "" {
+		o, ok := parseOp(op)
+		if !ok {
+			return u, fmt.Errorf("unknown operation %q", r.Op)
+		}
+		v, ok := parseVerdict(verdict)
+		if !ok {
+			return u, fmt.Errorf("unknown verdict %q", r.Verdict)
+		}
+		switch o {
+		case OpRead:
+			if u.Read == "" {
+				u.Read = v.String()
+			}
+		case OpWrite:
+			if u.Write == "" {
+				u.Write = v.String()
+			}
+		case OpDelete:
+			if u.Delete == "" {
+				u.Delete = v.String()
+			}
+		}
+	}
+	for _, f := range []struct{ name, value string }{{"read", u.Read}, {"write", u.Write}, {"delete", u.Delete}} {
+		if f.value == "" {
+			continue
+		}
+		if _, ok := parseVerdict(f.value); !ok {
+			return u, fmt.Errorf("unknown verdict %q for %s", f.value, f.name)
+		}
+	}
+	return u, nil
 }
 
 // errUnsignedRules is returned when sandbox_rules.json was written outside yy.
@@ -59,21 +132,11 @@ func parseUserRuleFile(data []byte) ([]UserRule, error) {
 	}
 	var out []UserRule
 	for i, r := range f.Rules {
-		u := UserRule{
-			ID:       strings.TrimSpace(r.ID),
-			Path:     strings.TrimSpace(r.Path),
-			Op:       strings.ToLower(strings.TrimSpace(r.Op)),
-			Verdict:  strings.ToLower(strings.TrimSpace(r.Verdict)),
-			Note:     strings.TrimSpace(r.Note),
-			Disabled: r.Disabled,
-		}
-		if u.Path == "" {
+		u, err := normalizeUserRule(r)
+		if err != nil || u.Path == "" {
 			continue
 		}
-		if _, ok := parseOp(u.Op); !ok {
-			continue
-		}
-		if _, ok := parseVerdict(u.Verdict); !ok {
+		if u.Read == "" && u.Write == "" && u.Delete == "" {
 			continue
 		}
 		if u.ID == "" {
@@ -109,25 +172,25 @@ func UserRules() (rules []UserRule, signed bool, err error) {
 }
 
 // loadUserRules is the layer the ruleset compiles: only a signed file counts.
+// Each rule becomes one row per action it sets, in file order, so the first
+// matching rule wins.
 func loadUserRules() []Rule {
 	rules, signed, err := UserRules()
 	if err != nil || !signed {
 		return nil
 	}
-	out := make([]Rule, 0, len(rules))
+	out := make([]Rule, 0, len(rules)*3)
 	for _, r := range rules {
 		if r.Disabled {
 			continue
 		}
-		op, ok := parseOp(r.Op)
-		if !ok {
-			continue
+		for _, op := range []Op{OpRead, OpWrite, OpDelete} {
+			v, ok := r.VerdictFor(op)
+			if !ok {
+				continue
+			}
+			out = append(out, Rule{ID: r.ID, Path: r.Path, Op: op, Verdict: v, Source: "user", Note: r.Note})
 		}
-		v, ok := parseVerdict(r.Verdict)
-		if !ok {
-			continue
-		}
-		out = append(out, Rule{ID: r.ID, Path: r.Path, Op: op, Verdict: v, Source: "user", Note: r.Note})
 	}
 	return out
 }
@@ -140,27 +203,29 @@ func SaveUserRules(rules []UserRule) error {
 		return err
 	}
 	f := userRuleFile{Rules: make([]UserRule, 0, len(rules))}
+	used := map[string]bool{}
+	for _, r := range rules {
+		if id := strings.TrimSpace(r.ID); id != "" {
+			used[id] = true
+		}
+	}
+	next := 1
 	seen := map[string]int{}
 	for i, r := range rules {
-		u := UserRule{
-			ID:       strings.TrimSpace(r.ID),
-			Path:     strings.TrimSpace(r.Path),
-			Op:       strings.ToLower(strings.TrimSpace(r.Op)),
-			Verdict:  strings.ToLower(strings.TrimSpace(r.Verdict)),
-			Note:     strings.TrimSpace(r.Note),
-			Disabled: r.Disabled,
+		u, err := normalizeUserRule(r)
+		if err != nil {
+			return fmt.Errorf("rule %d: %w", i+1, err)
 		}
 		if u.Path == "" {
 			return fmt.Errorf("rule %d has no path", i+1)
 		}
-		if _, ok := parseOp(u.Op); !ok {
-			return fmt.Errorf("rule %d has an unknown operation %q", i+1, r.Op)
-		}
-		if _, ok := parseVerdict(u.Verdict); !ok {
-			return fmt.Errorf("rule %d has an unknown verdict %q", i+1, r.Verdict)
-		}
 		if u.ID == "" {
-			u.ID = fmt.Sprintf("user-%d", i+1)
+			for used[fmt.Sprintf("user-%d", next)] {
+				next++
+			}
+			u.ID = fmt.Sprintf("user-%d", next)
+			used[u.ID] = true
+			next++
 		}
 		if n := seen[u.ID]; n > 0 {
 			seen[u.ID] = n + 1
@@ -202,8 +267,9 @@ func ConfirmUserRules() error {
 	return SaveUserRules(rules)
 }
 
-// AddUserRule appends a rule and saves the file. The same path, operation
-// and verdict twice is not added again. An unsigned file must be confirmed
+// AddUserRule puts a new rule at the top of the file, where the first match
+// wins. A rule with the same path is updated, switched on and moved to the
+// top instead of being listed twice. An unsigned file must be confirmed
 // first, so adding a rule never quietly replaces what a shell wrote.
 func AddUserRule(r UserRule) error {
 	rules, signed, err := UserRules()
@@ -213,23 +279,39 @@ func AddUserRule(r UserRule) error {
 	if !signed {
 		return errUnsignedRules
 	}
-	op := strings.ToLower(strings.TrimSpace(r.Op))
-	v := strings.ToLower(strings.TrimSpace(r.Verdict))
-	for i, existing := range rules {
-		if strings.EqualFold(existing.Path, strings.TrimSpace(r.Path)) && existing.Op == op && existing.Verdict == v {
-			if !existing.Disabled {
-				return nil
-			}
-			rules[i].Disabled = false
-			return SaveUserRules(rules)
+	u, err := normalizeUserRule(r)
+	if err != nil {
+		return err
+	}
+	if u.Path == "" {
+		return errors.New("the rule has no path")
+	}
+	kept := make([]UserRule, 0, len(rules)+1)
+	for _, existing := range rules {
+		if !strings.EqualFold(existing.Path, u.Path) {
+			kept = append(kept, existing)
+			continue
+		}
+		u.ID = existing.ID
+		if u.Read == "" {
+			u.Read = existing.Read
+		}
+		if u.Write == "" {
+			u.Write = existing.Write
+		}
+		if u.Delete == "" {
+			u.Delete = existing.Delete
+		}
+		u.Disabled = false
+		if u.Note == "" {
+			u.Note = existing.Note
 		}
 	}
-	rules = append(rules, r)
-	return SaveUserRules(rules)
+	return SaveUserRules(append([]UserRule{u}, kept...))
 }
 
-// UpdateUserRule replaces the path, operation, verdict and note of the rule
-// with r.ID and saves the file. A disabled rule stays disabled.
+// UpdateUserRule replaces the path, actions and note of the rule with r.ID
+// and saves the file. A disabled rule stays disabled and the order is kept.
 func UpdateUserRule(r UserRule) error {
 	rules, signed, err := UserRules()
 	if err != nil {
@@ -238,20 +320,54 @@ func UpdateUserRule(r UserRule) error {
 	if !signed {
 		return errUnsignedRules
 	}
+	u, err := normalizeUserRule(r)
+	if err != nil {
+		return err
+	}
+	if u.Path == "" {
+		return errors.New("the rule has no path")
+	}
 	found := false
 	for i := range rules {
 		if rules[i].ID != r.ID {
 			continue
 		}
-		rules[i].Path = strings.TrimSpace(r.Path)
-		rules[i].Op = strings.ToLower(strings.TrimSpace(r.Op))
-		rules[i].Verdict = strings.ToLower(strings.TrimSpace(r.Verdict))
-		rules[i].Note = strings.TrimSpace(r.Note)
+		u.ID = rules[i].ID
+		u.Disabled = rules[i].Disabled
+		rules[i] = u
 		found = true
 	}
 	if !found {
 		return fmt.Errorf("no rule with id %q", r.ID)
 	}
+	return SaveUserRules(rules)
+}
+
+// MoveUserRule moves the rule with id by delta places (negative is up) and
+// saves the file; a move past either end does nothing.
+func MoveUserRule(id string, delta int) error {
+	rules, signed, err := UserRules()
+	if err != nil {
+		return err
+	}
+	if !signed {
+		return errUnsignedRules
+	}
+	idx := -1
+	for i := range rules {
+		if rules[i].ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return fmt.Errorf("no rule with id %q", id)
+	}
+	next := idx + delta
+	if delta == 0 || next < 0 || next >= len(rules) {
+		return nil
+	}
+	rules[idx], rules[next] = rules[next], rules[idx]
 	return SaveUserRules(rules)
 }
 

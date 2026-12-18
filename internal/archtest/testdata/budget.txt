@@ -189,7 +189,11 @@ cmd/yy 12 0
 # the read-only system rules (floor and preset) above the custom rules, which
 # fold too and hold the add/edit form; the rules flow test opens the system
 # rules and clicks Save changes through the scroll helper.
-internal/app 21517 21648
+# internal/app prod 21517 -> 21572, test 21648 -> 21672: the custom rules form
+# has one verdict select per action (read, write, delete), rule cards show the
+# three actions, can move up and down, and Check path judges all three actions
+# (rulessettings.go); the rules flow test covers the three actions and moving.
+internal/app 21573 21672
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -344,7 +348,13 @@ internal/resilience 474 346
 # off (UpdateUserRule, SetUserRuleDisabled).
 # internal/sandbox prod 1339 -> 1347: SystemRules lists the built-in floor and
 # preset rules without the person's own rules.
-internal/sandbox 1347 857
+# internal/sandbox prod 1347 -> 1463, test 857 -> 950: a user rule sets read,
+# write and delete verdicts separately (UserRule.Read/Write/Delete, VerdictFor,
+# normalizeUserRule folds the old op and verdict into the matching action),
+# new rules go to the top and same-path adds merge (AddUserRule), MoveUserRule
+# reorders, generated ids skip existing ids, with tests for actions, order,
+# moving and legacy files.
+internal/sandbox 1463 950
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
 internal/session 774 676
