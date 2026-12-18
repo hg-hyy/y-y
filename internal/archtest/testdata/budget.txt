@@ -248,7 +248,11 @@ cmd/yy 12 0
 # internal/app prod 23152 -> 22629: Phase 3a of the split moves the runtime kernel
 # helpers (turn outcome, one-line/browser target text, calculator, page reader,
 # web search, URL normalization) to internal/runtime (614 prod / 91 test lines).
-internal/app 22629 23076
+# internal/app prod 22629 -> 22640: OS-level sandbox - osSandbox() helper and the
+# Sandbox field on the bash and bash_async shell calls (agent.go, async.go).
+# internal/app test 23076 -> 23080: TestSecurityDocStatesBoundaries locks the new
+# security.md statements (OS sandbox on Windows and its limits).
+internal/app 22640 23080
 internal/runtime 614 91
 internal/platform 720 69
 internal/ui/kit 206 0
@@ -305,7 +309,9 @@ internal/approval 1820 2025
 # (walkGoFiles, computeFacts, renderFacts/parseFacts, writeFacts) and docs_test.go
 # gates D8 (topics and as_of), D9 (links), D10 (append-only log), D11 (facts in
 # sync with docs/generated/facts.md).
-internal/archtest 312 828
+# internal/archtest test 828 -> 841: the ossandbox dependency rule (stdlib and
+# golang.org/x/sys only).
+internal/archtest 312 841
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -473,7 +479,9 @@ internal/resilience 474 346
 # new rules go to the top and same-path adds merge (AddUserRule), MoveUserRule
 # reorders, generated ids skip existing ids, with tests for actions, order,
 # moving and legacy files.
-internal/sandbox 1463 950
+# internal/sandbox prod 1463 -> 1464: package comment notes that the bash tool
+# is guarded by internal/ossandbox where the platform has one.
+internal/sandbox 1464 950
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
 internal/session 774 676
@@ -522,7 +530,15 @@ internal/snapshot 927 507
 # DesktopClipboardInput and DesktopProcsInput argument shapes (inputs.go).
 # internal/tools prod 3308 -> 3383, test 2539 -> 2594: env.go (ScrubEnv, used
 # by the shell and MCP stdio children) and env_test.go.
-internal/tools 3383 2594
+# internal/tools prod 3383 -> 3456, test 2594 -> 2684: ShellRun.Sandbox runs a
+# command under the OS-level sandbox (sandboxSpec, sandboxTempRoot, Check and
+# Prepare around the start), with sandbox_windows_test.go.
+internal/tools 3456 2684
+# internal/ossandbox 505 213: new leaf package for the OS-level sandbox - the
+# low-integrity token (newToken), the Low label on writable folders
+# (labelWritable), the fail-closed probe (Probe) and the per-spec cache
+# (Check), with the Windows tests.
+internal/ossandbox 505 213
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

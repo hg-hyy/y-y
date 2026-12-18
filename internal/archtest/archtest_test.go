@@ -319,6 +319,19 @@ func TestDependencyDirection(t *testing.T) {
 		t.Error("package yy/internal/runtime not found")
 	}
 
+	// 2e. ossandbox is the OS-level sandbox leaf: it may use the standard
+	// library and golang.org/x/sys only, never the app, tools or any other
+	// yy package.
+	if p, ok := pkgs["yy/internal/ossandbox"]; ok {
+		for _, imp := range allImports(p) {
+			if !isStdlib(imp) && !strings.HasPrefix(imp, "golang.org/x/sys/") {
+				t.Errorf("yy/internal/ossandbox must import stdlib and golang.org/x/sys only, found %s", imp)
+			}
+		}
+	} else {
+		t.Error("package yy/internal/ossandbox not found")
+	}
+
 	// 3. production code never imports the archtest guardrail package.
 	for path, p := range pkgs {
 		if path == "yy/internal/archtest" {

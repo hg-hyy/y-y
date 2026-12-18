@@ -14,7 +14,7 @@
     "title": "yy 安全模型",
     "date": "2026-12-18",
     "topic": "security",
-    "as_of": "a1f1376",
+    "as_of": "6f86513",
     "note": "宪法：安全边界与诚实声明"
   },
   {
@@ -342,7 +342,7 @@
     "title": "Agent Sandbox 的七道锁：一篇推文的干货提炼",
     "date": "2026-12-18",
     "topic": "research-sandbox",
-    "as_of": "1a6249b",
-    "note": "冻结调研：七层沙箱防线（进程组/环境变量/Mount+Namespace/bwrap/断网+出口代理/OverlayFS）；对照 yy 现状见正文"
+    "as_of": "6f86513",
+    "note": "调研：七层沙箱防线（进程组/环境变量/Mount+Namespace/bwrap/断网+出口代理/OverlayFS）；第八节为 yy 的 Windows 实现对照（internal/ossandbox，Low 完整性令牌 + Low 标签 + Fail-Closed 探针）与已知边界"
   }
 ]

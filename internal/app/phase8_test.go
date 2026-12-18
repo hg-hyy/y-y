@@ -91,9 +91,10 @@ func TestLegacyConfigMovesToYYDir(t *testing.T) {
 }
 
 // TestSecurityDocStatesBoundaries locks the statements docs/security.md must
-// keep making: the shell has no sandbox, approval is not an isolation
-// boundary, untrusted folders skip project instructions and skills, and the
-// key and transcripts are plaintext with 0600 permissions.
+// keep making: the shell's OS sandbox on Windows and its limits (reads and
+// the network are not blocked), approval is not an isolation boundary,
+// untrusted folders skip project instructions and skills, and the key and
+// transcripts are plaintext with 0600 permissions.
 func TestSecurityDocStatesBoundaries(t *testing.T) {
 	raw, err := os.ReadFile("../../docs/security.md")
 	if err != nil {
@@ -101,7 +102,10 @@ func TestSecurityDocStatesBoundaries(t *testing.T) {
 	}
 	doc := string(raw)
 	for _, want := range []string{
-		"shell 没有沙箱",
+		"Windows 上有 OS 级沙箱",
+		"只拦写、不拦读",
+		"不拦网络",
+		"Fail-Closed",
 		"审批是防误操作，不是隔离边界",
 		"未信任目录不加载 AGENTS.md 与项目 skills",
 		"0600",

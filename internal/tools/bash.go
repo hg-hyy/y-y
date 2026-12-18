@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 
 	"golang.org/x/text/encoding/simplifiedchinese"
 
+	"yy/internal/ossandbox"
 	"yy/internal/procjob"
 )
 
@@ -151,6 +153,11 @@ type ShellRun struct {
 	// its executable path; a non-empty return value names a blocked program
 	// and stops that process (the runtime program blacklist check).
 	BlockProgram func(exePath string) string
+	// Sandbox, when true, runs the command behind the OS-level sandbox (see
+	// internal/ossandbox): Dir and a fresh per-command temp folder are the
+	// only writable places. The sandbox is probed first and the command is
+	// refused when it cannot be enforced (fail closed).
+	Sandbox bool
 }
 
 // ShellResult is one finished command's separate streams and status.
@@ -190,6 +197,30 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 	}
 	cmd.Env = append(ScrubEnv(os.Environ()), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1")
 	cmd.Env = append(cmd.Env, run.Env...)
+	var release func()
+	if run.Sandbox {
+		spec, tmp, err := sandboxSpec(run.Dir)
+		if err != nil {
+			return ShellResult{}, err
+		}
+		defer os.RemoveAll(tmp)
+		if err := ossandbox.Check(spec); err != nil {
+			return ShellResult{}, fmt.Errorf("the OS sandbox is not in force, so the command was refused: %v", err)
+		}
+		rel, err := ossandbox.Prepare(cmd, spec)
+		if err != nil {
+			return ShellResult{}, fmt.Errorf("could not run %s under the OS sandbox: %v", s.Name, err)
+		}
+		release = rel
+		defer func() {
+			if release != nil {
+				release()
+			}
+		}()
+		// Tools that use the temp folder (build caches, here-docs, editor
+		// scratch files) get the one folder the sandbox made writable.
+		cmd.Env = append(cmd.Env, "TMP="+tmp, "TEMP="+tmp, "TMPDIR="+tmp)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -269,6 +300,48 @@ func appendBlocked(list []string, program string) []string {
 		}
 	}
 	return append(list, program)
+}
+
+// sandboxSpec builds the writable set for one sandboxed command: the
+// command's folder and the process-wide sandbox temp root (stable, so the
+// probe result is cached), plus a fresh per-command temp folder that
+// inherits the root's Low label and is removed when the command ends.
+func sandboxSpec(dir string) (ossandbox.Spec, string, error) {
+	if dir == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return ossandbox.Spec{}, "", fmt.Errorf("could not find the command's folder: %w", err)
+		}
+		dir = wd
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ossandbox.Spec{}, "", fmt.Errorf("could not find the command's folder: %w", err)
+	}
+	root, err := sandboxTempRoot()
+	if err != nil {
+		return ossandbox.Spec{}, "", fmt.Errorf("could not make the sandbox temp folder: %w", err)
+	}
+	tmp, err := os.MkdirTemp(root, "cmd-")
+	if err != nil {
+		return ossandbox.Spec{}, "", fmt.Errorf("could not make the command's temp folder: %w", err)
+	}
+	return ossandbox.Spec{Writable: []string{abs, root}}, tmp, nil
+}
+
+var (
+	sandboxTmpOnce sync.Once
+	sandboxTmpDir  string
+	sandboxTmpErr  error
+)
+
+// sandboxTempRoot is the one temp folder the sandbox makes writable for the
+// life of the process; per-command folders are made inside it.
+func sandboxTempRoot() (string, error) {
+	sandboxTmpOnce.Do(func() {
+		sandboxTmpDir, sandboxTmpErr = os.MkdirTemp("", "yy-sandbox-")
+	})
+	return sandboxTmpDir, sandboxTmpErr
 }
 
 // Run executes the command and returns the text the model sees: a status

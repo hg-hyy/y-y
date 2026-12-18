@@ -11,7 +11,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 
 - 入口：`cmd/yy/main.go` → `internal/app.Main(args []string) int`。
 - 模块：Go 1.27.5，module `yy`；`go.mod` 锁定 `github.com/egoist/mygo` 与 `github.com/microsoft/agent-framework-go` 伪版本，无本地 `replace`（版本见 `docs/generated/facts.md#build`）。
-- 代码布局：`internal/app` 是桌面 UI + CLI + Agent 接线；其余是独立内核包，包括 `policy`/`approval`/`sandbox`/`tools`/`prompt`/`transcript`/`session`/`skills`/`mcp`/`memory`/`compact`/`models`/`hooks`/`eval`/`desktop`/`procjob`/`snapshot`/`audit`/`seal`/`resilience`/`dpapi`/`filelock`/`yyhome`/`applog`，以及拆包新增的 `internal/ui/kit`、`internal/platform`、`internal/runtime`。
+- 代码布局：`internal/app` 是桌面 UI + CLI + Agent 接线；其余是独立内核包，包括 `policy`/`approval`/`sandbox`/`ossandbox`/`tools`/`prompt`/`transcript`/`session`/`skills`/`mcp`/`memory`/`compact`/`models`/`hooks`/`eval`/`desktop`/`procjob`/`snapshot`/`audit`/`seal`/`resilience`/`dpapi`/`filelock`/`yyhome`/`applog`，以及拆包新增的 `internal/ui/kit`、`internal/platform`、`internal/runtime`。
 - 构建：`build.cmd`（根目录 `yy.exe`）或 `release.cmd`（版本化产物到 `dist/`）；版本注入 `mygo.json` 的 `version` 与 `-ldflags "-X yy/internal/app.Version=<version>"`。
 
 ## 2. 当前状态（2026-12-18）
@@ -21,13 +21,14 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   2. 拆包 **Phase 1–3a**：抽出 `internal/ui/kit`（图标/DIB/主题/语言）、`internal/platform`（窗口状态、通知、快捷键辅助、托盘、headless、原生终端库、stdio、退出钩子）、`internal/runtime` 内核（回合分类、文本/工具函数、搜索、URL 归一化）。`internal/archtest` 增加依赖方向规则 2b/2c/2d。
   3. eval **S5 回放层 + LLM Judge**：`internal/eval/replay.go`（`Recorder`/`ReplayServer`/`DiffReplay`，请求 hash 归一化易变上下文）、`internal/eval/judge.go`（`OpenAIJudge`/`ParseJudgeReply`，fail-closed）；`-tags live` smoke 的 redline 保持确定性、其余 rubric 走 `OpenAIJudge`。
   4. docs 治理 **P2/P3**：门禁 D8（topic 唯一 + `as_of` 可解析）、D9（相对链接存在）、D10（log 只追加）、D11（facts 一致）；`docs/generated/facts.md` 生成器；`handover.md` 切分为当前状态 + [`handover-log.md`](handover-log.md)。
+  5. OS 级沙箱 **Windows 第一版**（`internal/ossandbox`）：`workspace_write` 下 `bash`/`bash_async` 的命令以「去特权 + 禁用管理员 + Low 完整性」令牌运行，内核只允许写工作区与每条命令的临时文件夹；Low 标签打在可写目录（幂等、可继承）；`Probe` 探针 Fail-Closed + `Check` 按可写目录缓存；`tools.ShellRun.Sandbox` 接入，`off`/`danger_full_access`/`unsafe` 不启用。边界（只拦写不拦读、不拦网络、`LocalLow` 可写、命名管道/COM 不受 MIC 保护、hooks 不套沙箱、非 Windows 无实现）见 [`security.md`](security.md) 第 1 节与 [`sandbox.md`](sandbox.md) 第八节。
 - 设计阶段 Phase 0–8 已全部完成（真机 GUI 六场景人工走查待补，见 `handover-log.md` §3.1 B）。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§67）。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§69）。
 
 ## 3. 未做与下一步
 
 1. **拆包 Phase 3b（未做）**：把 `agent.go`/`runCore`/`mcptools`/`skills_provider`/`installtools`/`browsertools` 迁入 `internal/runtime`，用 `Sink`/`Approver`/`Page` 接口替换 `a.post`/`a.busy`/`a.cancel`，`done()` 收尾入 `defer`，`cancel` 改按会话 map。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
-2. **OS 级沙箱（未做）**：按 [`sandbox.md`](sandbox.md) 的 Windows 映射实现受限令牌/低完整性 + 探针 Fail-Closed，并与进程内文件工具共享可写白名单；接入 `tools.ShellRun`/`procjob`，跨平台 build tags，诚实记录边界。安全模型见 [`security.md`](security.md)。
+2. **OS 级沙箱后续（未做）**：断网（WFP/防火墙按进程规则或出口代理）、非 Windows 后端（Linux bwrap/Landlock、macOS Seatbelt）、hooks 命令套沙箱、沙箱内 `~/.ssh`/`~/.aws` 隐藏；已做的 Windows 写边界见 [`security.md`](security.md) 第 1 节。
 3. **发版 v0.1.4（可选）**：`CHANGELOG.md` 增小节、`mygo.json` 升版本、`internal/app/changelog.md` 同步副本（门禁 `TestEmbeddedChangelogInSync`）、推送 `v*` 标签触发 `release.yml`。步骤见 [`release.md`](release.md)。
 4. 其他路线项见 [`roadmap.md`](roadmap.md)。
 
@@ -39,6 +40,7 @@ go vet ./internal/... ./cmd/...
 gofmt -l internal/ cmd/
 go test ./internal/archtest -count=1                 # 架构/预算/文档 D0–D12/facts 一致
 go test ./internal/eval -count=1                     # 评测内核、回放层、Judge
+go test ./internal/ossandbox -count=1                # OS 级沙箱（Windows：令牌/Low 标签/探针）
 go test ./internal/app -run 'TestGoldenEval|TestReplay' -count=1
 go test ./... -count=1                               # 全量（internal/app 约 2–3 分钟）
 ```

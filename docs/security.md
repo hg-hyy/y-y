@@ -5,7 +5,7 @@
 
 ## 一句话结论
 
-- **shell 没有沙箱**：`bash` 命令由本机 shell 以当前用户权限直接执行，能做的事和你在终端里手敲一样。
+- **shell 在 Windows 上有 OS 级沙箱**：`workspace_write`（默认）模式下，`bash`/`bash_async` 的命令以**低完整性、去特权的受限令牌**运行，内核只允许写会话工作区与 yy 每条命令的临时文件夹，其他位置只读（细节与边界见第 1 节）。其他系统上 shell 仍以当前用户权限直接执行，没有 OS 沙箱。
 - **子进程环境已清洗**：`bash`/`bash_async` 与 MCP stdio 子进程不整表继承父进程环境，启动前先经 `ScrubEnv`（`internal/tools/env.go`）去掉名字带 `KEY`/`APIKEY`/`TOKEN`/`SECRET`/`PASSWORD`/`PASSWD`/`CREDENTIAL`/`AUTH`/`COOKIE` 的变量（如 `OPENAI_API_KEY`、`GITHUB_TOKEN`、`DB_PASSWORD`、`GOOGLE_APPLICATION_CREDENTIALS`），只保留 `PATH`/`USERPROFILE`/`SystemRoot`/`TEMP` 等常规变量与 `SSH_AUTH_SOCK`（agent 管道句柄）；MCP server 在 `env` 里显式配置的变量照常传入。只按变量名匹配：值里带口令的连接串（如 `DATABASE_URL`）不会被识别，也不构成隔离。
 - **审批是防误操作，不是隔离边界**：审批弹窗和红线表用来拦住手滑和常见危险命令，不构成安全沙箱，也不能替代系统权限或虚拟机隔离。
 - **`bash` 驱动桌面输入与写工作区外单独询问**：非 `unsafe` 模式下，`bash` 命令若通过 Windows 输入 API（PowerShell `SendKeys`/`SendWait`、`SendInput`、`keybd_event`、`mouse_event`、`user32.dll`、`WM_CHAR`/`WM_KEYDOWN`/`WM_KEYUP`、`Add-Type`）模拟键鼠，一律询问并提示改用 `desktop_*`；若命令会写工作区之外的路径（`>`/`>>` 重定向或 `Out-File`/`Set-Content`/`Add-Content`/`New-Item`/`Remove-Item`/`cp`/`rm`/`mkdir`/`tee` 等写命令，含经 `powershell -Command`、`cmd /c`、`bash -lc` 嵌套），也一律询问（原因显示工作区根）。这两类调用不能被「本会话记住」，弹窗也不出现「始终允许」；判断只是命令文本启发式，脚本或拼接路径可以绕过。
@@ -15,10 +15,10 @@
   再按「能力 × 模式」决定放行或询问；`meta`（改 yy 自己的配置、规则、审批记录）在任何模式都硬拒。
   默认模式 `network` 下，写文件、执行命令、联网、截屏/桌面操作与外部工具先弹窗询问，工作区内的只读放行；
   `auto` 只对危险调用与外部工具询问；`always` 对所有需要审批或有副作用能力的调用询问；`unsafe` 全部放行（红线与 `meta` 除外）。
-- **文件沙箱只管文件工具**：`workspace_write` 限制 `read_file` / `write_file` / `edit_file` / `rg` 的路径（解析 symlink/junction 后判定，链接指向工作区外一律拒绝），不管 `bash`，也不管 `ssh_file` 的远端路径。**所有模式**（含 `off` 与 `danger_full_access`）下，文件工具都不能写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径（`config.json`、`hooks.json`、`approvals.json`、`auth.json`、`sessions/` 等），同样解析 symlink/junction 后判定。
+- **文件沙箱只管文件工具**：`workspace_write` 限制 `read_file` / `write_file` / `edit_file` / `rg` 的路径（解析 symlink/junction 后判定，链接指向工作区外一律拒绝），不管 `ssh_file` 的远端路径；`bash` 在 Windows 上由第 1 节的 OS 级沙箱约束（可写范围同为工作区 + 每命令临时文件夹），其他系统上不受限。**所有模式**（含 `off` 与 `danger_full_access`）下，文件工具都不能写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径（`config.json`、`hooks.json`、`approvals.json`、`auth.json`、`sessions/` 等），同样解析 symlink/junction 后判定。
 - **路径规则表（按路径 × read/write/delete）**：文件工具与 `run_script` 的 `read`/`search` 在沙箱边界之外还过一张规则表，分四层：`floor`（代码内置、用户规则不能放宽：SSH 私钥拒绝、`~/.ssh/*.pub` 只读、`~/.gnupg`/`~/.aws`/`~/.azure`/gcloud 拒绝、浏览器 cookie 与保存的登录拒绝、启动目录拒绝、Windows/Program Files/ProgramData 只读、`~/.yy` 数据目录与规则文件拒绝、工作区内 `.git/hooks` 与 `.git/config` 只读、`.env`/`.env.*` 询问）、用户层（`%USERPROFILE%\.yy\sandbox_rules.json`）、`preset`（工作区读写、`node_modules`/`dist`/`build` 与各类开发缓存目录放行）、默认（read 放行，write/delete 询问）。路径按字面与解析链接后的真实路径双路匹配，规则先于能力默认；规则拒绝不弹窗、直接拒绝并写审计（`file`/`refused`，detail 带规则 id 与说明），规则询问在弹窗里显示规则 id 与原因；`/undo` 与快照恢复也按同一张表检查写/删。
 - **默认工作区失败即关闭**：无项目聊天的默认工作区 `%USERPROFILE%\.yy\workspace` 创建失败时不回落用户主目录或当前目录，文件/命令工具直接报错（不会把 `.ssh` 等当成“工作区内”）。
-- **hooks 在独立文件且带签名**：生命周期钩子存 `%USERPROFILE%\.yy\hooks.json`，不在 `config.json` 里；shell 命令改写 `~/.yy/config.json`、`hooks.json`、`approvals.json`、`auth.json` 命中 `CONFIG_TAMPER` 红线，任何模式都硬拒——除完整路径与常见写命令外，也覆盖“先 `cd` 进 `~/.yy` 再只写文件名”、`[IO.File]::WriteAllText`、`curl -o` / `wget -O` / `Invoke-WebRequest -OutFile`、`mklink`/`ln -s` 指向 `~/.yy`，以及经 shell 调用 `yy mcp add/remove`、`yy skill add/install/remove`。文件工具一侧由沙箱兜底；shell 本身仍无沙箱（见第 1 节）。`hooks.json` 由 yy 用 `%LOCALAPPDATA%\yy\seal.key`（DPAPI 封装的 HMAC 密钥，在 `~/.yy` 之外）签名：签名缺失或不符时其中的 hooks 一律不运行，设置面板「安全」页只列出各命令的 sha256 前 16 位，确认（`Confirm hooks`）后才重新签名生效。`config.json`、会话/快照/留底的 `meta.json` 同样签名，未签名的 `config.json` 按默认配置读取。每次 hook 运行都会写审计（事件名、结果、命令 sha256 前 16 位，不记命令全文）。
+- **hooks 在独立文件且带签名**：生命周期钩子存 `%USERPROFILE%\.yy\hooks.json`，不在 `config.json` 里；shell 命令改写 `~/.yy/config.json`、`hooks.json`、`approvals.json`、`auth.json` 命中 `CONFIG_TAMPER` 红线，任何模式都硬拒——除完整路径与常见写命令外，也覆盖“先 `cd` 进 `~/.yy` 再只写文件名”、`[IO.File]::WriteAllText`、`curl -o` / `wget -O` / `Invoke-WebRequest -OutFile`、`mklink`/`ln -s` 指向 `~/.yy`，以及经 shell 调用 `yy mcp add/remove`、`yy skill add/install/remove`。文件工具一侧由沙箱兜底；shell 一侧在 Windows 上由 OS 级沙箱兜底（Low 完整性写不了 Medium 文件，见第 1 节），其他系统仍无沙箱。`hooks.json` 由 yy 用 `%LOCALAPPDATA%\yy\seal.key`（DPAPI 封装的 HMAC 密钥，在 `~/.yy` 之外）签名：签名缺失或不符时其中的 hooks 一律不运行，设置面板「安全」页只列出各命令的 sha256 前 16 位，确认（`Confirm hooks`）后才重新签名生效。`config.json`、会话/快照/留底的 `meta.json` 同样签名，未签名的 `config.json` 按默认配置读取。每次 hook 运行都会写审计（事件名、结果、命令 sha256 前 16 位，不记命令全文）。
 - **审计日志带密钥哈希链**：`audit.jsonl` 每行记录前一行哈希与本行 HMAC（密钥 DPAPI 封装在 `%LOCALAPPDATA%\yy\audit.key`），外部锚点 `audit.anchor` 记住最后一行，写入经跨进程锁串行化；改写、删除或截断都会被 `Verify` 检出。窗口启动与 headless 启动都会校验（不通过时 Toast/系统通知或 stderr 警告），导出前也会校验。
 - **会话文件夹有进程锁**：锁文件在 `%LOCALAPPDATA%\yy\locks`（按会话目录真实路径的小写哈希命名），不在聊天文件夹里；窗口只锁当前显示或正在运行的聊天（后台聊天结束后释放，其他聊天 `yy -c` 仍可继续），同一时刻只有一个 yy 进程能写同一聊天（GUI、`yy -c` 或两个 headless 互斥），第二个进程收到“在另一个 yy 进程中打开”的明确提示。
 - **未信任目录不加载 AGENTS.md 与项目 skills**：项目里的 `.yy/commands`、`.agents/skills`、`.yy/skills`、`AGENTS.md` 只在信任后读取。
@@ -76,14 +76,40 @@
   **写入全局作用域在任何模式（除 `unsafe`）都询问，且不能记住或「始终允许」**（弹窗不显示记住复选框）。记忆文件是明文、
   会进入后续模型调用，等同于模型可读的长期指令，只让可信内容留在里面；`/memory` 可查看、删除或整理（`/memory tidy` 会调用一次模型）。
 
-## 1. shell 没有沙箱
+## 1. shell：Windows 上有 OS 级沙箱，其他系统没有
 
 `bash` 工具通过本机可用的 shell 执行模型给出的命令：
 
 - Windows 上依次探测 `pwsh`、`powershell.exe`、Git Bash；
 - 其他系统使用 `bash -lc`（或本机可用的 shell）。
 
-命令**以当前用户权限运行**，工作目录是会话项目文件夹（无项目时是主目录）。它可以读写你有权限的
+**Windows（`workspace_write` 模式，默认）**：`bash`/`bash_async` 的命令在 `internal/ossandbox` 的 OS 级沙箱里运行。
+子进程用 `CreateRestrictedToken` 从 yy 自己的令牌派生（去掉除 `SeChangeNotifyPrivilege` 以外的全部特权、
+禁用 Administrators 组的允许检查），再把完整性级别降到 **Low**。内核的强制完整性控制（MIC）因此拒绝对任何
+Medium 对象（用户文件与目录的默认标签）的写入、改名与删除，无论命令调用的是哪个 API、是脚本还是编译出来的
+程序；读取仍按你的权限放行，所以程序照常加载。可写范围只有两处：会话工作区文件夹与 yy 每条命令新建的临时
+文件夹（`TMP`/`TEMP`/`TMPDIR` 指向它，命令结束后删除）。yy 给这两个文件夹打上可继承的 Low 标签
+（`icacls <文件夹>` 里显示 `Mandatory Label\Low Mandatory Level:(OI)(CI)(NW)`，已有文件会被继承更新），
+普通程序不受影响。
+
+第一次执行前 yy 会跑一次**探针**（`Probe`）：用同一个令牌起一个子进程，确认它能运行、能写可写文件夹、写不了
+用户主目录里的哨兵文件、还能读它；探针失败则**拒绝执行命令（Fail-Closed）**，绝不悄悄退回裸跑。探针结果按
+可写文件夹集合缓存（`Check`）。`off`、`danger_full_access` 与 `unsafe` 模式不套 OS 沙箱（与文件工具的沙箱
+模式一致）。
+
+诚实的边界：
+
+- **只拦写、不拦读**：模型仍可让命令读取你账号能读的文件（`~/.ssh` 等敏感路径靠红线 `SECRET_EXFIL` 与审批，
+  不是 OS 沙箱）。
+- **不拦网络**：没有防火墙/WFP 规则，命令仍可联网（外发凭据由 `SECRET_EXFIL` 红线拦常见写法）。
+- **已标 Low 的位置仍可写**：例如 `%USERPROFILE%\AppData\LocalLow`，内核分不清 yy 的 Low 子进程与其他 Low 进程。
+- **不保护命名管道与 COM**：文件与注册表写入受 MIC 约束（Low 写 HKCU/HKLM 被拒绝），命名管道与 COM 对象不在其列。
+- **hooks 不套 OS 沙箱**：`hooks.json` 里的命令是你自己配置的自动化，仍按当前用户权限直接运行（受运行时程序
+  黑名单与审计约束）。
+- **只有 Windows 实现了**：其他系统上 `internal/ossandbox` 返回 `ErrNotSupported`，`bash` 仍以当前用户权限运行，
+  只有路径规则与审批。
+
+**其他系统**：命令以当前用户权限运行，工作目录是会话项目文件夹（无项目时是主目录）。它可以读写你有权限的
 任何文件、访问网络、启动子进程。yy 没有容器、没有低权限账户、没有系统调用过滤，也没有把命令放进
 虚拟机。想获得真正的隔离，请自行在受限账户、容器或虚拟机里运行 yy。
 
@@ -92,11 +118,11 @@
 与 MCP stdio 子进程，只留常规路径变量和 `SSH_AUTH_SOCK`，所以模型执行 `env` 看不到你在自己 shell 里导出的 key。
 这是按变量名过滤：值里带凭据的变量（如带口令的连接串）仍会传下去；MCP server 自己 `env` 里配的变量也照常传入。
 
-`workspace_write` 沙箱只作用于文件工具（`read_file` / `write_file` / `edit_file`），阻止通过 `..`
-或绝对路径走出工作区；它不限制 shell，也不限制 `bash` 里执行的 `rm`、`mv`、重定向等操作。
+`workspace_write` 对文件工具（`read_file` / `write_file` / `edit_file` / `rg`）是路径规则 + 沙箱边界，阻止通过 `..`
+或绝对路径走出工作区；Windows 上 shell 另有上面的 OS 级沙箱，其他系统上 shell 不受限。
 无论沙箱是 `workspace_write`、`off` 还是 `danger_full_access`，文件工具都写不了 `%USERPROFILE%\.yy`
 下除 `workspace`/`worktrees` 以外的文件（配置、hooks、审批记录、`auth.json`、会话记录）；这条限制在文件层，
-`bash` 不在其内，靠红线与 `CONFIG_TAMPER` 拦常见写法。
+Windows 上 shell 因 Low 完整性同样写不了这些 Medium 文件（另有红线 `CONFIG_TAMPER` 拦常见写法），其他系统上只靠红线与 `CONFIG_TAMPER`。
 
 ## 2. 审批是防误操作，不是隔离边界
 
@@ -108,7 +134,7 @@
    并告诉模型不要换个写法重试。`desktop_keyboard` 也过红线：`type` 的文本按 `explainText` 检查，`win+r`（`DESKTOP_RUN_DIALOG`）、
    `win+l`（`DESKTOP_LOCK_SESSION`）、`alt+f4`（`DESKTOP_CLOSE_WINDOW`）三个组合键硬拒。`SECRET_EXFIL` 把 `~/.yy` 下的 `auth.json`、`config.json`、`hooks.json`、`approvals.json`
    与 `~/.ssh` 私钥、`.aws/credentials`、`.env` 等一样视为秘密源：只要命令同时访问网络（`curl`/`wget`/`scp`/`Invoke-WebRequest` 等）就硬拒；
-   本地读取这些文件不触发该红线（读到的内容仍受审批与文件沙箱约束，但 shell 本身无沙箱）。
+   本地读取这些文件不触发该红线（读到的内容仍受审批与文件沙箱约束；Windows 上 shell 另有 Low 完整性沙箱，其他系统上 shell 无沙箱）。
    **程序黑名单（硬拒 + 运行时拦截）**：`%USERPROFILE%\.yy\program_blacklist.json`（签名）列出禁止运行的程序名或通配模式（如 `curl`、`python*`），
    从 `bash`/`bash_async` 的命令文本解析程序名（含 `powershell -Command`、`cmd /c`、`bash -c` 嵌套命令与 `sudo`/`env` 等前缀），
    命中即拒绝（所有模式包括 `unsafe`，不弹窗、写审计 `file`/`refused`）；设置面板「安全」页的「程序黑名单」卡片可增删、禁用/启用、清空、确认未签名文件。

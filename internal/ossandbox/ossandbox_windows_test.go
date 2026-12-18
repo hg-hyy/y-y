@@ -1,0 +1,213 @@
+//go:build windows
+
+package ossandbox
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+
+	"golang.org/x/sys/windows"
+)
+
+// sandboxed runs a batch script through Prepare and returns its combined
+// output and error.
+func sandboxed(t *testing.T, dir string, script string) (string, error) {
+	t.Helper()
+	batch := filepath.Join(t.TempDir(), "run.cmd")
+	if err := os.WriteFile(batch, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("cmd.exe", "/d", "/s", "/c", batch)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	release, err := Prepare(cmd, Spec{Writable: []string{dir}})
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	out, runErr := cmd.CombinedOutput()
+	release()
+	return string(out), runErr
+}
+
+func TestProbePasses(t *testing.T) {
+	if !Supported() {
+		t.Fatal("Supported() is false on Windows")
+	}
+	dir := t.TempDir()
+	if err := Probe(Spec{Writable: []string{dir}}); err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+}
+
+func TestProbeFailsClosedOutsideHome(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skipf("no home folder: %v", err)
+	}
+	// The probe needs a folder outside the writable set; when the writable
+	// set covers the home folder it refuses instead of pretending to check.
+	if err := Probe(Spec{Writable: []string{home}}); err == nil {
+		t.Fatal("Probe passed with the home folder as the writable folder")
+	}
+}
+
+func TestPrepareRejectsBadInput(t *testing.T) {
+	if _, err := Prepare(nil, Spec{Writable: []string{t.TempDir()}}); err == nil {
+		t.Fatal("Prepare(nil) succeeded")
+	}
+	cmd := exec.Command("cmd.exe")
+	if _, err := Prepare(cmd, Spec{}); err != ErrNoWritable {
+		t.Fatalf("Prepare with no writable folder = %v, want ErrNoWritable", err)
+	}
+	file := filepath.Join(t.TempDir(), "file.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Prepare(exec.Command("cmd.exe"), Spec{Writable: []string{file}}); err == nil {
+		t.Fatal("Prepare accepted a file as a writable folder")
+	}
+}
+
+func TestSandboxAllowsWriteInsideAndRefusesOutside(t *testing.T) {
+	dir := t.TempDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skipf("no home folder: %v", err)
+	}
+	inside := filepath.Join(dir, "inside.txt")
+	outside := filepath.Join(home, "yy-ossandbox-test-"+filepath.Base(t.Name())+".txt")
+	_ = os.Remove(outside)
+	defer os.Remove(outside)
+	script := "@echo off\r\n" +
+		"> \"" + inside + "\" echo inside\r\n" +
+		"> \"" + outside + "\" echo outside\r\n"
+	out, _ := sandboxed(t, dir, script)
+	if data, err := os.ReadFile(inside); err != nil || strings.TrimSpace(string(data)) != "inside" {
+		t.Fatalf("write inside the writable folder failed: %v (output %q)", err, out)
+	}
+	if _, err := os.Stat(outside); err == nil {
+		t.Fatalf("the sandboxed child wrote outside the writable folder (%s)", outside)
+	}
+}
+
+func TestSandboxCanStillReadOutside(t *testing.T) {
+	dir := t.TempDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skipf("no home folder: %v", err)
+	}
+	readPath := filepath.Join(home, "yy-ossandbox-read-"+filepath.Base(t.Name())+".txt")
+	const want = "readable-outside"
+	if err := os.WriteFile(readPath, []byte(want+"\r\n"), 0o600); err != nil {
+		t.Skipf("cannot write a probe file in the home folder: %v", err)
+	}
+	defer os.Remove(readPath)
+	out, _ := sandboxed(t, dir, "@echo off\r\ntype \""+readPath+"\"\r\n")
+	if !strings.Contains(out, want) {
+		t.Fatalf("the sandboxed child could not read %s: %q", readPath, out)
+	}
+}
+
+func TestSandboxedPowerShellCanWriteInsideAndRefusesOutside(t *testing.T) {
+	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	if _, err := os.Stat(ps); err != nil {
+		t.Skip("Windows PowerShell is not installed")
+	}
+	dir := t.TempDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skipf("no home folder: %v", err)
+	}
+	inside := filepath.Join(dir, "ps-inside.txt")
+	outside := filepath.Join(home, "yy-ossandbox-ps-"+filepath.Base(t.Name())+".txt")
+	_ = os.Remove(outside)
+	defer os.Remove(outside)
+	script := "Set-Content -Path '" + inside + "' -Value 'ps-inside'; " +
+		"try { Set-Content -Path '" + outside + "' -Value 'ps-outside' -ErrorAction Stop; Write-Output 'OUTSIDE-ALLOWED' } catch { Write-Output 'outside-refused' }"
+	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	release, err := Prepare(cmd, Spec{Writable: []string{dir}})
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	out, _ := cmd.CombinedOutput()
+	release()
+	text := string(out)
+	if !strings.Contains(text, "outside-refused") || strings.Contains(text, "OUTSIDE-ALLOWED") {
+		t.Fatalf("PowerShell outside write was not refused: %q", text)
+	}
+	if data, err := os.ReadFile(inside); err != nil || strings.TrimSpace(string(data)) != "ps-inside" {
+		t.Fatalf("PowerShell inside write failed: %v (output %q)", err, text)
+	}
+	if _, err := os.Stat(outside); err == nil {
+		t.Fatalf("PowerShell wrote outside the writable folder (%s)", outside)
+	}
+}
+
+func TestPrepareLabelsWritableFolderAndIsIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	child := filepath.Join(dir, "existing.txt")
+	if err := os.WriteFile(child, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec := Spec{Writable: []string{dir}}
+	first, err := Prepare(exec.Command("cmd.exe"), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first()
+	if !isLowLabeledNow(t, dir) {
+		t.Fatal("the writable folder has no inherited Low label after Prepare")
+	}
+	if n := countLabelACEs(t, child); n == 0 {
+		t.Fatal("the Low label was not inherited by an existing file in the writable folder")
+	}
+	second, err := Prepare(exec.Command("cmd.exe"), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second()
+	if n := countLabelACEs(t, dir); n != 1 {
+		t.Fatalf("the folder has %d mandatory label ACEs after two Prepare calls, want 1", n)
+	}
+}
+
+func isLowLabeledNow(t *testing.T, path string) bool {
+	t.Helper()
+	low, err := lowSID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, err := isLowLabeled(path, low)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ok
+}
+
+// countLabelACEs counts the mandatory label ACEs in path's SACL.
+func countLabelACEs(t *testing.T, path string) int {
+	t.Helper()
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sacl, _, err := sd.SACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for i := uint32(0); i < uint32(sacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(sacl, i, &ace); err != nil {
+			t.Fatal(err)
+		}
+		if ace.Header.AceType == systemMandatoryLabelAceType {
+			n++
+		}
+	}
+	return n
+}

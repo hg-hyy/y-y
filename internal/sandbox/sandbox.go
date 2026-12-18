@@ -8,7 +8,8 @@
 // Reads follow the same boundary by default. The mode comes from the config
 // (workspace_write by default, off or danger_full_access when chosen); unsafe
 // mode always turns it off. This package guards the file tools only: the bash
-// tool runs commands as the current user with no filesystem sandbox.
+// tool is guarded by the OS-level sandbox (internal/ossandbox) where the
+// platform implements one (Windows), and runs as the current user elsewhere.
 package sandbox
 
 import (

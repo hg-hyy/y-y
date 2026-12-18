@@ -137,7 +137,7 @@ func (a *app) startBackgroundTask(ctx context.Context, in tools.BashInput) (stri
 		a.startTicker()
 	})
 	maxChars := a.cfg.outputMaxChars()
-	go a.runBackgroundTask(taskCtx, bgCtx, task, sh, runner, ws.Root, in.Command, timeout, maxChars)
+	go a.runBackgroundTask(taskCtx, bgCtx, task, sh, runner, ws.Root, in.Command, timeout, maxChars, a.osSandbox(ws))
 	return fmt.Sprintf("Started background task %d: %s. It runs on its own and does not hold up this turn; its output is saved to the chat's outputs folder when it ends and the task shows above the composer. Check it with task_status (id %d) or stop it with task_stop.",
 		task.id, oneLineText(in.Command, 80), task.id), nil
 }
@@ -145,13 +145,14 @@ func (a *app) startBackgroundTask(ctx context.Context, in tools.BashInput) (stri
 // runBackgroundTask waits for one background command, saves its output under
 // the chat's outputs folder, records it in the chat's journal and notifies
 // the person when it ended.
-func (a *app) runBackgroundTask(taskCtx, bgCtx context.Context, task *bgTask, sh tools.Shell, runner hooks.Runner, dir, command string, timeout time.Duration, maxChars int) {
+func (a *app) runBackgroundTask(taskCtx, bgCtx context.Context, task *bgTask, sh tools.Shell, runner hooks.Runner, dir, command string, timeout time.Duration, maxChars int, sandboxed bool) {
 	res, err := sh.Exec(taskCtx, tools.ShellRun{
 		Command:      command,
 		Dir:          dir,
 		Timeout:      timeout,
 		MaxChars:     maxChars,
 		BlockProgram: programBlocker(),
+		Sandbox:      sandboxed,
 	})
 	a.auditBlockedPrograms(bgCtx, "bash_async", res.Blocked)
 	stopped := taskCtx.Err() != nil

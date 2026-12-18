@@ -33,6 +33,7 @@ import (
 	"yy/internal/hooks"
 	"yy/internal/mcp"
 	"yy/internal/models"
+	"yy/internal/ossandbox"
 	"yy/internal/policy"
 	"yy/internal/prompt"
 	"yy/internal/resilience"
@@ -638,6 +639,14 @@ func (a *app) workspace(ctx context.Context) tools.Workspace {
 	return ws
 }
 
+// osSandbox reports whether shell commands in this workspace run behind the
+// OS-level sandbox: only in workspace_write mode, and only where the platform
+// implements it (Windows). On a platform without an OS sandbox the command
+// still runs under the path-rule guard, and the docs say so.
+func (a *app) osSandbox(ws tools.Workspace) bool {
+	return ws.Sandbox == sandbox.WorkspaceWrite && ossandbox.Supported()
+}
+
 // takeSnapshot copies the workspace before the turn runs, so /undo can put
 // back what a shell command changed too. A failure is logged and never stops
 // the turn; /undo then falls back to the file history.
@@ -682,6 +691,7 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 		Timeout:      timeout,
 		MaxChars:     maxChars,
 		BlockProgram: programBlocker(),
+		Sandbox:      a.osSandbox(ws),
 	})
 	if err != nil {
 		return toolText("", err)
