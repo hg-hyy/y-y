@@ -42,6 +42,12 @@
 | [`antigravity-research.md`](antigravity-research.md) | 🔵 Google Antigravity 深度调研 |
 | [`claude-code-best-practice-research.md`](claude-code-best-practice-research.md) | 🔵 claude-code-best-practice 深度调研 |
 | [`agent-memory-context-research.md`](agent-memory-context-research.md) | 🔵 Agent 记忆与上下文仓库调研（长期记忆依据） |
+| [`kubai-icons-usage-report.md`](kubai-icons-usage-report.md) | 🔵 Kubai Icons 体积与可用性实测（JS 打包 / 静态 SVG / go:embed 三口径；`as_of 1a6249b`） |
+| [`liquid-glass-feasibility-report.md`](liquid-glass-feasibility-report.md) | 🔵 Liquid Glass 组件库落到 MyGo 的可行性（`plugins/glass` 实测、21 组件映射、§3.6 体积/帧耗成本模型；`as_of 1a6249b`） |
+| [`rsi-paper-landscape.md`](rsi-paper-landscape.md) | 🔵 Awesome RSI 论文脉络梳理（34 benchmark / 172 method；结论：从可验证反馈闭环入门） |
+| [`windows-agent-toolkit-spec.md`](windows-agent-toolkit-spec.md) | 🔵 Windows Agent Toolkit 规格草案 v0.3.0（9 工具 / 96 op；评审后收敛 v1） |
+| [`windows-agent-toolkit-spec-review.md`](windows-agent-toolkit-spec-review.md) | 🔵 对上述规格的评审（S1–S7、B1–B18、v1 范围建议） |
+| [`agent-discipline-memory-token-design.md`](agent-discipline-memory-token-design.md) | 🔵 错误→纪律、任务→记忆、token 预算的自改进机制设计（轻量部分已落地） |
 | [`reference/README.md`](reference/README.md) | 🔵 TestStudio 参考文档索引（14 篇，`reference/teststudio/`） |
 
 ## 日志（log，只追加）

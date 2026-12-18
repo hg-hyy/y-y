@@ -272,5 +272,59 @@
     "date": "2026-12-18",
     "topic": "ts-ref-tool-boundaries",
     "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/kubai-icons-usage-report.md",
+    "status": "reference",
+    "title": "Kubai Icons 在 yy / MyGo 中的使用报告：体积与可用性实测",
+    "date": "2026-12-18",
+    "topic": "research-kubai-icons",
+    "as_of": "1a6249b",
+    "note": "冻结测量：JS 打包 / 静态 SVG / go:embed 三种口径的体积数据与 MyGo filter 限制"
+  },
+  {
+    "path": "docs/liquid-glass-feasibility-report.md",
+    "status": "reference",
+    "title": "Liquid Glass 组件库在 MyGo 上的可行性报告",
+    "date": "2026-12-18",
+    "topic": "research-liquid-glass",
+    "as_of": "1a6249b",
+    "note": "冻结测量：plugins/glass 能力面、D3D11 一致性、Merge 行为、21 组件映射、§3.5 输入框发送/停止原型（docs/assets）、§3.6 成本模型（体积归因：1.42 MB 编译器 + 0.1 MB 材质；帧耗 12 ms/块；启动 +9 ms）"
+  },
+  {
+    "path": "docs/rsi-paper-landscape.md",
+    "status": "reference",
+    "title": "Awesome RSI 论文脉络梳理（2026-12-17 快照）",
+    "date": "2026-12-18",
+    "topic": "research-rsi",
+    "as_of": "1a6249b",
+    "note": "冻结调研：34 benchmark / 172 method；结论：从可验证反馈闭环入门，不做参数化自训练"
+  },
+  {
+    "path": "docs/windows-agent-toolkit-spec.md",
+    "status": "reference",
+    "title": "windows-agent-toolkit 规格说明（Spec v0.3.0 draft）",
+    "date": "2026-12-18",
+    "topic": "spec-windows-agent-toolkit",
+    "as_of": "1a6249b",
+    "note": "草案规格；评审见 windows-agent-toolkit-spec-review.md；yy 只借鉴收敛后的 v1 桌面能力"
+  },
+  {
+    "path": "docs/windows-agent-toolkit-spec-review.md",
+    "status": "reference",
+    "title": "评审：windows-agent-toolkit-spec v0.3.0",
+    "date": "2026-12-18",
+    "topic": "spec-windows-agent-toolkit-review",
+    "as_of": "1a6249b",
+    "note": "逐节评审：S1–S7 结构问题、B1–B18 契约 bug、v1 范围建议"
+  },
+  {
+    "path": "docs/agent-discipline-memory-token-design.md",
+    "status": "reference",
+    "title": "错误→纪律、任务→记忆、token 预算：agent 自改进机制设计",
+    "date": "2026-12-18",
+    "topic": "research-agent-discipline",
+    "as_of": "1a6249b",
+    "note": "设计草案；轻量部分（工作记忆日文件、第一层上限/淘汰、4 项度量）已落地，见 handover"
   }
 ]
