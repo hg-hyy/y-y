@@ -16,3 +16,6 @@ Thumbs.db
 
 # Release output: release.cmd writes versioned builds here.
 dist/
+
+# Golden failure artifacts
+*.got.png
