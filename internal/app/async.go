@@ -146,7 +146,14 @@ func (a *app) startBackgroundTask(ctx context.Context, in tools.BashInput) (stri
 // the chat's outputs folder, records it in the chat's journal and notifies
 // the person when it ended.
 func (a *app) runBackgroundTask(taskCtx, bgCtx context.Context, task *bgTask, sh tools.Shell, runner hooks.Runner, dir, command string, timeout time.Duration, maxChars int) {
-	res, err := sh.Exec(taskCtx, tools.ShellRun{Command: command, Dir: dir, Timeout: timeout, MaxChars: maxChars})
+	res, err := sh.Exec(taskCtx, tools.ShellRun{
+		Command:      command,
+		Dir:          dir,
+		Timeout:      timeout,
+		MaxChars:     maxChars,
+		BlockProgram: programBlocker(),
+	})
+	a.auditBlockedPrograms(bgCtx, "bash_async", res.Blocked)
 	stopped := taskCtx.Err() != nil
 	full := ""
 	if err != nil {

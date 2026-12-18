@@ -22,6 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"yy/internal/audit"
+	"yy/internal/guard"
 	"yy/internal/policy"
 	"yy/internal/sandbox"
 	"yy/internal/session"
@@ -167,9 +168,18 @@ func NewToolServer(root string, allowBash bool) *mcp.Server {
 				if in.TimeoutS > 0 {
 					timeout = time.Duration(in.TimeoutS) * time.Second
 				}
-				res, err := sh.Exec(ctx, tools.ShellRun{Command: in.Command, Dir: root, Timeout: timeout, MaxChars: tools.DefaultOutputMaxChars})
+				res, err := sh.Exec(ctx, tools.ShellRun{
+					Command:      in.Command,
+					Dir:          root,
+					Timeout:      timeout,
+					MaxChars:     tools.DefaultOutputMaxChars,
+					BlockProgram: guard.ProgramBlocker(),
+				})
 				if err != nil {
 					return "", err
+				}
+				for _, program := range res.Blocked {
+					auditMCP(audit.TypeFile, "yy_bash", "refused", "the program "+program+" is blocked by the program blacklist")
 				}
 				return tools.FormatShellResult(res, timeout, tools.DefaultOutputMaxChars), nil
 			})

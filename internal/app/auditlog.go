@@ -53,6 +53,22 @@ func (a *app) auditCurrent(typ, tool, action, detail string) {
 }
 
 func (a *app) auditWithSession(sid, typ, tool, action, detail string) {
+	appendAudit(sid, typ, tool, action, detail)
+}
+
+// auditEventFor appends one event with the session taken from ctx; it is the
+// form code without an app (a skill script runner) uses.
+func auditEventFor(ctx context.Context, typ, tool, action, detail string) {
+	sid := ""
+	if rc := runFrom(ctx); rc != nil {
+		sid = rc.sessionID
+	}
+	appendAudit(sid, typ, tool, action, detail)
+}
+
+// appendAudit writes one entry and logs a failure instead of failing the
+// tool call or the turn.
+func appendAudit(sid, typ, tool, action, detail string) {
 	err := audit.Append(audit.Entry{
 		Time:    time.Now(),
 		Type:    typ,

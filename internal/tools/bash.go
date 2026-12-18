@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -146,6 +147,10 @@ type ShellRun struct {
 	MaxChars int
 	// Env adds "KEY=value" entries to the process's environment.
 	Env []string
+	// BlockProgram, when set, checks every process the command starts by
+	// its executable path; a non-empty return value names a blocked program
+	// and stops that process (the runtime program blacklist check).
+	BlockProgram func(exePath string) string
 }
 
 // ShellResult is one finished command's separate streams and status.
@@ -154,6 +159,9 @@ type ShellResult struct {
 	Stderr   string
 	Code     int
 	TimedOut bool
+	// Blocked names the programs the runtime check stopped while the
+	// command ran, without repeats.
+	Blocked []string
 }
 
 // Exec runs the command and returns its streams and exit code separately. A
@@ -187,7 +195,17 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 	cmd.Stderr = &stderr
 	// A child that outlives the shell and holds its pipes must not hang Wait.
 	cmd.WaitDelay = 2 * time.Second
-	job, err := procjob.Start(cmd)
+	var blocked []string
+	var blockedMu sync.Mutex
+	opt := procjob.Options{Block: run.BlockProgram}
+	if run.BlockProgram != nil {
+		opt.Blocked = func(program string) {
+			blockedMu.Lock()
+			blocked = appendBlocked(blocked, program)
+			blockedMu.Unlock()
+		}
+	}
+	job, err := procjob.StartWith(cmd, opt)
 	if err != nil {
 		return ShellResult{}, fmt.Errorf("could not start %s: %v", s.Name, err)
 	}
@@ -218,6 +236,13 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 		}
 	}
 
+	// Stop the job and its process monitor before reading the blocked list,
+	// so no callback is still running.
+	job.Close()
+	blockedMu.Lock()
+	stopped := blocked
+	blockedMu.Unlock()
+
 	code := 0
 	if waitErr != nil {
 		var exitErr *exec.ExitError
@@ -232,7 +257,18 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 		Stderr:   decodeOutput(stderr.Bytes()),
 		Code:     code,
 		TimedOut: timedOut,
+		Blocked:  stopped,
 	}, nil
+}
+
+// appendBlocked adds a program name to the blocked list once.
+func appendBlocked(list []string, program string) []string {
+	for _, p := range list {
+		if p == program {
+			return list
+		}
+	}
+	return append(list, program)
 }
 
 // Run executes the command and returns the text the model sees: a status
@@ -269,6 +305,9 @@ func ShellOutput(res ShellResult, timeout time.Duration) string {
 		fmt.Fprintf(&b, "[timeout] the command did not finish within %s and was stopped together with its child processes\n", timeout)
 	} else {
 		fmt.Fprintf(&b, "[exit %d]\n", res.Code)
+	}
+	if len(res.Blocked) > 0 {
+		fmt.Fprintf(&b, "[blocked] the program blacklist stopped: %s\n", strings.Join(res.Blocked, ", "))
 	}
 	body := strings.TrimRight(res.Stdout, "\r\n")
 	if body != "" {

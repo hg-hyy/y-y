@@ -198,3 +198,12 @@ func TestShellRun(t *testing.T) {
 		}
 	})
 }
+
+// TestShellOutputBlockedLine checks the model-visible result names the
+// programs the runtime blacklist check stopped.
+func TestShellOutputBlockedLine(t *testing.T) {
+	out := ShellOutput(ShellResult{Code: 1, Blocked: []string{"curl", "ping"}}, time.Second)
+	if !strings.Contains(out, "[blocked]") || !strings.Contains(out, "curl, ping") {
+		t.Fatalf("ShellOutput = %q, want the blocked programs listed", out)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	agentskills "github.com/microsoft/agent-framework-go/agent/skills"
 	"github.com/microsoft/agent-framework-go/agent/skills/fsskills"
 
+	"yy/internal/audit"
 	"yy/internal/prompt"
 	yyskills "yy/internal/skills"
 	"yy/internal/tools"
@@ -116,9 +117,22 @@ func runSkillScript(ctx context.Context, sk *agentskills.Skill, script *agentski
 	// A skill script gets its own timeout and a bounded output, like a shell
 	// command: a runaway script is stopped with its children and a long
 	// output is cut in the middle rather than flooding the context.
-	res, err := tools.RunCommand(ctx, command, cmdArgs, dir, tools.DefaultScriptTimeout, tools.DefaultScriptOutputChars)
+	res, err := tools.RunCommandWith(ctx, tools.RunOptions{
+		Name:         command,
+		Args:         cmdArgs,
+		Dir:          dir,
+		Timeout:      tools.DefaultScriptTimeout,
+		MaxChars:     tools.DefaultScriptOutputChars,
+		BlockProgram: programBlocker(),
+	})
 	if err != nil {
 		return nil, err
+	}
+	for _, program := range res.Blocked {
+		auditEventFor(ctx, audit.TypeFile, "run_skill_script", "refused", programBlockedReason(program))
+	}
+	if len(res.Blocked) > 0 {
+		return nil, fmt.Errorf("%s; the script was stopped", programBlockedReason(res.Blocked[0]))
 	}
 	text := strings.TrimSpace(res.Output)
 	if res.TimedOut {

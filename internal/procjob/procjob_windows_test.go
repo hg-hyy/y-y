@@ -141,3 +141,84 @@ func TestKillEndsTheTree(t *testing.T) {
 	}
 	waitDead(t, pid)
 }
+
+// blockPing is a runtime check that stops ping.exe and lets everything else
+// run.
+func blockPing(exePath string) string {
+	if strings.EqualFold(filepath.Base(exePath), "ping.exe") {
+		return "ping"
+	}
+	return ""
+}
+
+// TestBlockStopsChildProcess checks a process the command starts indirectly
+// (a shell launching ping) is stopped by the runtime check and reported, so
+// the command goes on instead of waiting for ping.
+func TestBlockStopsChildProcess(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "after.txt")
+	blocked := make(chan string, 4)
+	script := "ping -n 60 127.0.0.1 | Out-Null; Set-Content -Path '" + marker + "' -Value 'after'"
+	cmd := exec.Command("powershell", "-NoProfile", "-Command", script)
+	var out strings.Builder
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	job, err := StartWith(cmd, Options{
+		Block:   blockPing,
+		Blocked: func(program string) { blocked <- program },
+	})
+	if err != nil {
+		t.Fatalf("StartWith: %v", err)
+	}
+	defer job.Close()
+	select {
+	case program := <-blocked:
+		if program != "ping" {
+			t.Fatalf("blocked program = %q, want ping", program)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatalf("the runtime check did not report the started ping; output: %s", out.String())
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the shell kept waiting for the stopped ping; output: %s", out.String())
+	}
+	if data, err := os.ReadFile(marker); err != nil || strings.TrimSpace(string(data)) != "after" {
+		t.Fatalf("the command did not go on after the block: %v %q", err, data)
+	}
+}
+
+// TestBlockStopsRootProcess checks the command's own process is checked too:
+// a blacklisted interpreter does not keep running.
+func TestBlockStopsRootProcess(t *testing.T) {
+	blocked := make(chan string, 4)
+	cmd := exec.Command("ping", "-n", "60", "127.0.0.1")
+	job, err := StartWith(cmd, Options{
+		Block:   blockPing,
+		Blocked: func(program string) { blocked <- program },
+	})
+	if err != nil {
+		t.Fatalf("StartWith: %v", err)
+	}
+	defer job.Close()
+	select {
+	case program := <-blocked:
+		if program != "ping" {
+			t.Fatalf("blocked program = %q, want ping", program)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the runtime check did not report the root ping")
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("the blocked root process exited normally")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the blocked root process kept running")
+	}
+}

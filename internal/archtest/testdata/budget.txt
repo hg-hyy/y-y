@@ -205,7 +205,11 @@ cmd/yy 12 0
 # internal/app prod 22172 -> 22232, test 21898 -> 21973: P1 snapshot quota setting
 # (snapshotconfig.go, settings.go row, settingsio.go, view.go signal, agent.go
 # WithKeep) and snapshotsettings_test.go.
-internal/app 22232 21973
+# internal/app prod 22232 -> 22304, test 21973 -> 22029: P2 runtime program
+# blacklist - programBlocker and auditBlockedPrograms (procguard.go), auditEventFor
+# (auditlog.go), the BlockProgram wiring in agent.go/async.go/skills_provider.go
+# and procguard_test.go.
+internal/app 22304 22029
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -287,7 +291,9 @@ internal/filelock 161 74
 # (command.go: ordered allow/ask/deny patterns, glob matching, CRUD, confirm).
 # internal/guard prod 611 -> 913, test 236 -> 359: P1 network rules (network.go:
 # ordered host patterns, wildcard matching, CRUD, confirm) with network_test.go.
-internal/guard 913 359
+# internal/guard prod 913 -> 947, test 359 -> 402: P2 ProgramBlocker for the
+# runtime process check (program.go) with TestProgramBlocker.
+internal/guard 947 402
 internal/hooks 316 243
 # internal/mcp prod 1398 -> 1565, test 902 -> 1076: N5 serve hardening (workspace
 # check, --allow-bash switch, workspace-only chats, call audit in safety.go) and tests.
@@ -299,7 +305,9 @@ internal/hooks 316 243
 # instead of pasting base64 into the tool result text, with the updated image test.
 # internal/mcp prod 1673 -> 1686: P1-2 gateway tool names in gateway.go, keeping
 # client.go under 500 lines.
-internal/mcp 1686 1199
+# internal/mcp prod 1686 -> 1696: P2 yy_bash checks started programs at runtime
+# (server.go).
+internal/mcp 1696 1199
 # internal/memory: long-term memory store (memory.go), index/search/block
 # (index.go) and memory_test.go.
 internal/memory 641 279
@@ -331,7 +339,10 @@ internal/policy 1661 879
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
 # process caps on Windows, with tests.
-internal/procjob 223 143
+# internal/procjob prod 223 -> 516, test 143 -> 224: P2 runtime process check -
+# completion port monitor on the job plus a process-tree scan fallback for
+# children a packaged app starts outside the job (procjob_windows.go), with tests.
+internal/procjob 516 224
 # internal/seal: HMAC seal key sealed with DPAPI, Sign/Verify and sidecar .sig files
 # (N2 hooks.json/config.json, N1 metadata).
 internal/seal 189 90
@@ -427,7 +438,10 @@ internal/snapshot 927 507
 # internal/tools prod 3176 -> 3182: RequestToolsInput argument shape.
 # internal/tools test 2526 -> 2530: TestRunScriptSearchStoreLoad skips when rg is
 # not on PATH (the CI Windows runner has no ripgrep).
-internal/tools 3182 2530
+# internal/tools prod 3182 -> 3268, test 2530 -> 2539: P2 runtime program check -
+# ShellRun.BlockProgram and ShellResult.Blocked (bash.go), RunOptions and
+# RunCommandWith (command.go), with the blocked line test.
+internal/tools 3268 2539
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

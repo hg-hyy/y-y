@@ -25,6 +25,12 @@ func Prepare(cmd *exec.Cmd) {
 
 // Start starts cmd in its own process group.
 func Start(cmd *exec.Cmd) (*Job, error) {
+	return StartWith(cmd, Options{})
+}
+
+// StartWith is Start; the runtime process check is Windows-only, so the
+// options are ignored here.
+func StartWith(cmd *exec.Cmd, _ Options) (*Job, error) {
 	if cmd == nil {
 		return nil, errors.New("no process to start")
 	}

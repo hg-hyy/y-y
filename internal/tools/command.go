@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"sync"
 	"time"
 
 	"yy/internal/procjob"
@@ -34,6 +35,28 @@ type CommandResult struct {
 	TimedOut bool
 	// Truncated is true when the output was longer than the cap.
 	Truncated bool
+	// Blocked names the programs the runtime check stopped while the run
+	// went on, without repeats.
+	Blocked []string
+}
+
+// RunOptions is one direct program run: the program, its arguments, where it
+// runs, its bounds and an optional runtime process check.
+type RunOptions struct {
+	// Name is the program to run.
+	Name string
+	// Args are the program's arguments.
+	Args []string
+	// Dir is the working folder.
+	Dir string
+	// Timeout bounds the run; zero means DefaultScriptTimeout.
+	Timeout time.Duration
+	// MaxChars bounds the output; zero means DefaultScriptOutputChars.
+	MaxChars int
+	// BlockProgram, when set, checks every process the run starts by its
+	// executable path; a non-empty return value names a blocked program and
+	// stops that process.
+	BlockProgram func(exePath string) string
 }
 
 // RunCommand runs name with args in dir, combines its output and bounds the
@@ -41,18 +64,26 @@ type CommandResult struct {
 // started are ended, so a script that leaves children behind does not leak
 // them into the rest of the turn.
 func RunCommand(ctx context.Context, name string, args []string, dir string, timeout time.Duration, maxChars int) (CommandResult, error) {
+	return RunCommandWith(ctx, RunOptions{Name: name, Args: args, Dir: dir, Timeout: timeout, MaxChars: maxChars})
+}
+
+// RunCommandWith is RunCommand with a runtime process check.
+func RunCommandWith(ctx context.Context, opt RunOptions) (CommandResult, error) {
+	name, args, dir := opt.Name, opt.Args, opt.Dir
 	if name == "" {
 		return CommandResult{}, errors.New("no program to run")
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	timeout := opt.Timeout
 	if timeout <= 0 {
 		timeout = DefaultScriptTimeout
 	}
 	if timeout > MaxTimeout {
 		timeout = MaxTimeout
 	}
+	maxChars := opt.MaxChars
 	if maxChars <= 0 {
 		maxChars = DefaultScriptOutputChars
 	}
@@ -65,7 +96,17 @@ func RunCommand(ctx context.Context, name string, args []string, dir string, tim
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
-	job, err := procjob.Start(cmd)
+	var blocked []string
+	var blockedMu sync.Mutex
+	jobOpt := procjob.Options{Block: opt.BlockProgram}
+	if opt.BlockProgram != nil {
+		jobOpt.Blocked = func(program string) {
+			blockedMu.Lock()
+			blocked = appendBlocked(blocked, program)
+			blockedMu.Unlock()
+		}
+	}
+	job, err := procjob.StartWith(cmd, jobOpt)
 	if err != nil {
 		return CommandResult{}, fmt.Errorf("could not start %s: %v", name, err)
 	}
@@ -89,7 +130,13 @@ func RunCommand(ctx context.Context, name string, args []string, dir string, tim
 			_ = cmd.Process.Kill()
 		}
 	}
-	res := CommandResult{TimedOut: timedOut}
+	// Stop the job and its process monitor before reading the blocked list,
+	// so no callback is still running.
+	job.Close()
+	blockedMu.Lock()
+	stopped := blocked
+	blockedMu.Unlock()
+	res := CommandResult{TimedOut: timedOut, Blocked: stopped}
 	if waitErr != nil && !timedOut {
 		var exitErr *exec.ExitError
 		if errors.As(waitErr, &exitErr) {

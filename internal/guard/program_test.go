@@ -106,6 +106,49 @@ func TestProgramBlacklist(t *testing.T) {
 	}
 }
 
+// TestProgramBlocker checks the runtime check matches executable paths the
+// same way as the command-text check, and is nil when nothing is blocked.
+func TestProgramBlocker(t *testing.T) {
+	guardFixture(t)
+	if b := ProgramBlocker(); b != nil {
+		t.Fatal("an empty blacklist returned a blocker")
+	}
+	if err := AddProgram("curl", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddProgram("python*", ""); err != nil {
+		t.Fatal(err)
+	}
+	b := ProgramBlocker()
+	if b == nil {
+		t.Fatal("no blocker after AddProgram")
+	}
+	if got := b(`C:\Windows\System32\CURL.EXE`); got != "curl" {
+		t.Errorf("blocker(curl.exe) = %q, want curl", got)
+	}
+	if got := b(`C:\Python\python3.12.exe`); got != "python3.12" {
+		t.Errorf("blocker(python3.12.exe) = %q, want python3.12", got)
+	}
+	if got := b(`C:\Windows\System32\notepad.exe`); got != "" {
+		t.Errorf("blocker(notepad.exe) = %q, want allowed", got)
+	}
+	if err := SetProgramDisabled("curl", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := ProgramBlocker()(`C:\Windows\System32\curl.exe`); got != "" {
+		t.Errorf("a disabled entry still blocked %q", got)
+	}
+	// An unsigned file is not applied at runtime either.
+	dir, _ := yyhome.Dir()
+	if err := os.WriteFile(filepath.Join(dir, programsFile),
+		[]byte(`{"programs":[{"name":"wget"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b := ProgramBlocker(); b != nil {
+		t.Fatal("an unsigned blacklist returned a blocker")
+	}
+}
+
 func jsonQuote(s string) string {
 	b := []byte{'"'}
 	for i := 0; i < len(s); i++ {

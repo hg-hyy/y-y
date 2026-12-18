@@ -675,14 +675,16 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	}
 	maxChars := a.cfg.outputMaxChars()
 	res, err := sh.Exec(ctx, tools.ShellRun{
-		Command:  in.Command,
-		Dir:      ws.Root,
-		Timeout:  timeout,
-		MaxChars: maxChars,
+		Command:      in.Command,
+		Dir:          ws.Root,
+		Timeout:      timeout,
+		MaxChars:     maxChars,
+		BlockProgram: programBlocker(),
 	})
 	if err != nil {
 		return toolText("", err)
 	}
+	a.auditBlockedPrograms(ctx, "bash", res.Blocked)
 	runner.Fire(ctx, hooks.EventPostBash, ws.Root,
 		"YY_BASH_COMMAND="+in.Command,
 		"YY_BASH_EXIT="+strconv.Itoa(res.Code))

@@ -1,7 +1,8 @@
 // The program blacklist in ~/.yy/program_blacklist.json: program names or
 // glob patterns a shell command may not run. A blocked program is refused in
-// every approval mode, unsafe included; the check reads the command text, so
-// a program started indirectly by a script is not seen.
+// every approval mode, unsafe included. The check reads the command text, so
+// a program started indirectly by a script is not seen there; ProgramBlocker
+// is the runtime check for those, applied to every process a command starts.
 package guard
 
 import (
@@ -206,4 +207,37 @@ func BlockedProgram(toolName, argsJSON string) string {
 		}
 	}
 	return ""
+}
+
+// ProgramBlocker returns the runtime check for programs a command starts
+// indirectly: given the executable path of a new process, it returns the
+// program name the signed, enabled blacklist blocks, or "" to let it run.
+// It returns nil when nothing is blocked or the file is not yy's, so the
+// caller pays nothing per process in that case. The list is read once.
+func ProgramBlocker() func(exePath string) string {
+	list, signed, err := Programs()
+	if err != nil || !signed {
+		return nil
+	}
+	active := make([]Program, 0, len(list))
+	for _, p := range list {
+		if !p.Disabled {
+			active = append(active, p)
+		}
+	}
+	if len(active) == 0 {
+		return nil
+	}
+	return func(exePath string) string {
+		name := baseName(exePath)
+		if name == "" {
+			return ""
+		}
+		for _, p := range active {
+			if programMatches(p.Name, name) {
+				return name
+			}
+		}
+		return ""
+	}
 }

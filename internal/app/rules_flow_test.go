@@ -143,9 +143,7 @@ func TestSecurityPageRulesSection(t *testing.T) {
 	a.rules.write.Set("allow")
 	a.rules.del.Set("ask")
 	tt.Frame()
-	if err := tt.Click("Add rule"); err != nil {
-		t.Fatal(err)
-	}
+	clickInSettings(t, tt, "Add rule")
 	tt.Frame()
 	rules, signed, err := sandbox.UserRules()
 	if err != nil || !signed || len(rules) != 1 {

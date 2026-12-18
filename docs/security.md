@@ -99,10 +99,14 @@
    `win+l`（`DESKTOP_LOCK_SESSION`）、`alt+f4`（`DESKTOP_CLOSE_WINDOW`）三个组合键硬拒。`SECRET_EXFIL` 把 `~/.yy` 下的 `auth.json`、`config.json`、`hooks.json`、`approvals.json`
    与 `~/.ssh` 私钥、`.aws/credentials`、`.env` 等一样视为秘密源：只要命令同时访问网络（`curl`/`wget`/`scp`/`Invoke-WebRequest` 等）就硬拒；
    本地读取这些文件不触发该红线（读到的内容仍受审批与文件沙箱约束，但 shell 本身无沙箱）。
-   **程序黑名单（硬拒）**：`%USERPROFILE%\.yy\program_blacklist.json`（签名）列出禁止运行的程序名或通配模式（如 `curl`、`python*`），
+   **程序黑名单（硬拒 + 运行时拦截）**：`%USERPROFILE%\.yy\program_blacklist.json`（签名）列出禁止运行的程序名或通配模式（如 `curl`、`python*`），
    从 `bash`/`bash_async` 的命令文本解析程序名（含 `powershell -Command`、`cmd /c`、`bash -c` 嵌套命令与 `sudo`/`env` 等前缀），
    命中即拒绝（所有模式包括 `unsafe`，不弹窗、写审计 `file`/`refused`）；设置面板「安全」页的「程序黑名单」卡片可增删、禁用/启用、清空、确认未签名文件。
-   黑名单只看命令文本，脚本或变量间接启动的程序看不到。
+   命令文本看不到的间接启动（脚本、变量、`start`/`Start-Process`）由**运行时检查**兜底：`bash`/`bash_async`/`run_skill_script`/MCP `yy_bash` 执行的进程
+   在 Windows Job Object 内启动，Job 的完成端口报告每个加入的进程，并按可执行文件路径交给黑名单判定，命中立即 `TerminateProcess`；
+   对打包应用（如 Microsoft Store 版 PowerShell 7）把子进程启动在 Job 之外的情况，另有约每 250ms 一次的后代进程树扫描兜底。
+   被拦截的程序名追加在命令结果末尾（`[blocked] the program blacklist stopped: <names>`），每次拦截写审计 `file`/`refused`（工具名为 `bash`/`bash_async`/`run_skill_script`/`yy_bash`），
+   `run_skill_script` 还会直接报错终止脚本。检测到拦截前已产生的副作用无法撤销；用户自配置的 hooks 命令不经过该检查。
    **命令规则**：`%USERPROFILE%\.yy\command_rules.json`（签名）按顺序保存 `allow`/`ask`/`deny` 命令模式（如 `git status*`、`curl *`、`rm -rf *`，`*` 匹配任意字符含空格与斜杠、`?` 匹配单字符、忽略大小写），
    对 `bash`/`bash_async` 的每条简单命令（含嵌套 wrapper 内命令）匹配，**首条命中生效**：`deny` 在所有模式（含 `unsafe`）硬拒并写审计 `file`/`refused`；
    `ask` 除 `unsafe` 外弹窗询问；`allow` 直接放行该命令（跳过能力审批与 shell 写检查，但红线与程序黑名单仍先判）。设置面板「安全」页的「命令规则」卡片可添加、修改、上移/下移、禁用/启用、删除、清空、确认未签名文件。
