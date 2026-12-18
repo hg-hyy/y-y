@@ -105,9 +105,10 @@ func TestMCPGatewayThreshold(t *testing.T) {
 }
 
 // TestMCPGatewayListsAndCalls plays a large server through the real agent:
-// the model sees only the two gateway tools, lists the server's tools with a
-// filter, calls one by name, and the request's tool schemas grow by under 20%
-// compared with the same app with no MCP server.
+// the model sees only request_tools, unlocks the server's group with it,
+// then lists the server's tools with the gateway and calls one by name. The
+// request's tool schemas grow by under 20% compared with the same app with
+// no MCP server.
 func TestMCPGatewayListsAndCalls(t *testing.T) {
 	_, _ = isolateHome(t)
 	url := fakeMCPManyHTTP(t, manyToolNames(20)...)
@@ -123,6 +124,7 @@ func TestMCPGatewayListsAndCalls(t *testing.T) {
 	baseTT.Close()
 
 	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-request", name: "request_tools", args: `{"group":"big"}`}},
 		modelTurn{call: &modelCall{id: "call-list", name: "mcp__big__list_tools", args: `{"query":"tool0"}`}},
 		modelTurn{call: &modelCall{id: "call-run", name: "mcp__big__call_tool", args: `{"tool":"tool07","arguments":{"text":"hi"}}`}},
 		modelTurn{text: "all done"},
@@ -135,12 +137,10 @@ func TestMCPGatewayListsAndCalls(t *testing.T) {
 	sendPrompt(t, tt, "use the big server")
 
 	names := toolNamesOf(fm.bodyAt(0))
-	for _, want := range []string{"mcp__big__list_tools", "mcp__big__call_tool"} {
-		if !hasString(names, want) {
-			t.Fatalf("request tools = %v, want %s", names, want)
-		}
+	if !hasString(names, "request_tools") {
+		t.Fatalf("request tools = %v, want request_tools", names)
 	}
-	for _, banned := range []string{"mcp__big__tool01", "mcp__big__tool07", "mcp__big__tool20"} {
+	for _, banned := range []string{"mcp__big__list_tools", "mcp__big__call_tool", "mcp__big__tool01", "mcp__big__tool07", "mcp__big__tool20"} {
 		if hasString(names, banned) {
 			t.Fatalf("request tools = %v, must not mount %s", names, banned)
 		}
@@ -153,7 +153,19 @@ func TestMCPGatewayListsAndCalls(t *testing.T) {
 			baseTokens, withTokens, growth*100)
 	}
 
-	// First call: list_tools, which still asks for approval like any MCP tool.
+	// First call: request_tools unlocks the group, asking like any external tool.
+	waitDialog(t, tt, a)
+	if !tt.HasText("request_tools big") {
+		t.Fatalf("the dialog does not name the requested group: %q", tt.Texts())
+	}
+	if !tt.HasText("Unlocks the MCP server group big for this turn") {
+		t.Fatalf("the dialog does not explain the unlock: %q", tt.Texts())
+	}
+	if err := tt.Click("Allow"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Second call: list_tools, which still asks for approval like any MCP tool.
 	waitDialog(t, tt, a)
 	if !tt.HasText("Calls the MCP tool list_tools on server big.") {
 		t.Fatalf("the dialog does not describe the list gateway: %q", tt.Texts())
@@ -162,7 +174,7 @@ func TestMCPGatewayListsAndCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Second call: call_tool names the real tool in its label and detail.
+	// Third call: call_tool names the real tool in its label and detail.
 	waitDialog(t, tt, a)
 	if !tt.HasText(`mcp big call_tool {"tool":"tool07","arguments":{"text":"hi"}}`) {
 		t.Fatalf("the dialog does not name the gateway call: %q", tt.Texts())
@@ -176,10 +188,16 @@ func TestMCPGatewayListsAndCalls(t *testing.T) {
 	waitTurnDone(t, tt, a, 2)
 
 	results := fm.lastToolResults()
-	if len(results) != 2 {
-		t.Fatalf("tool results = %d (%q), want 2", len(results), results)
+	if len(results) != 3 {
+		t.Fatalf("tool results = %d (%q), want 3", len(results), results)
 	}
-	listing := results[0]
+	unlocked := results[0]
+	for _, want := range []string{`Group "big" is now active (20 tools)`, "mcp__big__list_tools", "mcp__big__call_tool"} {
+		if !strings.Contains(unlocked, want) {
+			t.Fatalf("unlock result lacks %q: %q", want, unlocked)
+		}
+	}
+	listing := results[1]
 	if !strings.HasPrefix(listing, "Tools on MCP server big (20):") {
 		t.Fatalf("listing = %q, want the server's tool count", listing)
 	}
@@ -191,8 +209,8 @@ func TestMCPGatewayListsAndCalls(t *testing.T) {
 	if strings.Contains(listing, "- tool10:") || strings.Contains(listing, "second line") {
 		t.Fatalf("listing did not apply the query or showed a second description line: %q", listing)
 	}
-	if results[1] != "echo tool07: hi" {
-		t.Fatalf("call result = %q, want the server's answer", results[1])
+	if results[2] != "echo tool07: hi" {
+		t.Fatalf("call result = %q, want the server's answer", results[2])
 	}
 	if reply := lastReplyText(a); !strings.Contains(reply, "all done") {
 		t.Fatalf("reply = %q", reply)

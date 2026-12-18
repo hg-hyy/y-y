@@ -104,7 +104,9 @@ func ToolCaps(name, argsJSON string) Capability {
 		return CapScreen
 	case strings.HasPrefix(n, "mcp__"):
 		return CapExec | CapNet
-	case n == "calculate" || n == "now" || n == "ask_user":
+	case n == "calculate" || n == "now" || n == "ask_user" || n == "request_tools":
+		// request_tools runs nothing itself: it lists or unlocks one MCP
+		// group, and each of that group's tools asks on its own.
 		return 0
 	case n == "research":
 		// The subagent reads files and may reach the network, so the

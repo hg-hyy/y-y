@@ -80,6 +80,9 @@ type app struct {
 	// shots holds the pictures tools took until the model's next step sees
 	// them as images.
 	shots *shotStore
+	// toolGroups remembers which MCP server group request_tools unlocked in
+	// each chat for the current turn.
+	toolGroups toolGroupState
 
 	// The trust question of a folder, asked the first time a message is sent
 	// in it, and the message that waits for the answer.

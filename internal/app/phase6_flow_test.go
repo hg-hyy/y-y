@@ -495,7 +495,7 @@ func TestExtensionsDefaultSnapshot(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools = %v, want exactly %v", got, want)
 	}
-	wantPrompt := prompt.DefaultInstructions(true, desktop.Supported(), a.cfg.Memory.enabled(), a.cur.store.Path())
+	wantPrompt := prompt.DefaultInstructions(true, desktop.Supported(), a.cfg.Memory.enabled(), a.requestToolsOn(), a.cur.store.Path())
 	if sys := systemTextOf(body); sys != wantPrompt {
 		t.Fatalf("system prompt changed from the default:\n--- got ---\n%s\n--- want ---\n%s", sys, wantPrompt)
 	}

@@ -521,7 +521,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   `/doctor` 加 `Memory: on/off (global N, project M)` 与项目记忆目录；设置面板「模型」页底部加长期记忆开关与两个作用域的条数/路径（`memorysettings.go`，保存写回 `memory.enabled`，打开/保存拆到 `settingsio.go`）。
   `/` 菜单加 `/memory`。
 - **P1/P2 覆盖**：worktree 共用项目记忆、全局写入审批流（允许落盘/拒绝不落盘、无记住框）、索引截断提示、`/memory forget` 均有流程测试（`memory_flow_test.go`）；
-  `/memory tidy` 一次模型调用合并与失败保持原样有测试；`AGENTS.md` 的 `@path` 导入为可选未做。
+  `/memory tidy` 一次模型调用合并与失败保持原样有测试；`AGENTS.md` 的 `@path` 导入为可选未做（已在 §36 补做）。
 - **测试与预算**：`internal/memory` 新增 budget 行 `641 279`；上调 `internal/app 18519 17657`、`internal/approval 1511 1665`、`internal/prompt 347 408`、`internal/sandbox 1244 829`（同次注释）。
   `prompt.DefaultInstructions` 新增 `memory bool` 参数并在 `yy.md` 压缩两处以守住 1600 字符预算；工具 schema 预算 7600/8800（实测 7517/8755）；`/tools off` 后 26 个工具。
   `phase6/phase7/webtools/tools_schema/prompt` 测试与文档同步。
@@ -560,7 +560,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **拆分与预算**：`config.go`（509 行）把 `apiResponses`/`apiLabel` 移入 `provider.go`、`mcp/client.go`（510 行）把网关常量移入 `gateway.go`，两者回到 500 行以内（allowlist 不变）。`budget.txt` 终值：`internal/app 19340 19622`、`internal/approval 1540 1754`、`internal/compact 269 292`、`internal/eval 375 415`（新增）、`internal/mcp 1686 1199`、`internal/policy 1385 736`、`internal/procjob 223 143`、`internal/resilience 474 346`（新增）；`internal/session` 未变。
 - **文档**：README（稳定性与成本护栏、`research`、MCP 网关、`api`/`cost`/`gateway_threshold` 配置、`/doctor`、测试与目录结构、已知边界）、`docs/security.md`（§2 审批、§5 执行面 `research` 与网关与 Job Object 上限、稳定性护栏、§7 测试）、`CHANGELOG.md`（Unreleased）、本文件 §32、`.ai-memory/*`。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、`YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$'` 通过、全量 `go test ./... -count=1` 24 包全绿（`internal/app` 单包复跑 326.7s 通过；`TestPanelTerminal` 在高负载全量跑时曾超时一次，单跑 4.5s 通过）、重建 `yy.exe`（sha256 `60b31766b2140ec6b4f4af9ddeab5c2e2ba5bce6c2fece516969861d29328850`）。
-- **未做（明确记录）**：`AGENTS.md @path` 自动导入（可选）；`request_tools`（§16 C3）未做；两份 `yy-vs-TestStudio-agent` 对比文档未修正；`-race` 未重跑。
+- **未做（明确记录）**：`AGENTS.md @path` 自动导入（可选）；`request_tools`（§16 C3）未做；两份 `yy-vs-TestStudio-agent` 对比文档未修正；`-race` 未重跑。以上四项均已在 §36 完成。
 
 ## 33. 2026-12-17 `/grill-me` 追问模式
 
@@ -607,3 +607,17 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **测试**：`async_task_test.go`（后台任务运行到结束并落盘/通知/移除、`task_stop`+`task_status`）、`background_test.go`（后台会话条目与打开）、`schedule_test.go`（命令全链路、到期只补一次、`--same` 复用、未信任跳过、签名与篡改忽略、`nextRun`）、`approval/caps_test.go`（`bash_async` 能力/裁决/记住键）、`tools_schema_test.go` 与 `prompt_test.go` 同步。
 - **文档**：README（功能、工具、`/schedule` 命令表、存储 `schedules.json`、`/doctor`、测试、目录结构、已知边界）、`CHANGELOG.md`（Unreleased）、本文件 §35、`.ai-memory/*`。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、`YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$'` 通过、非 app 24 包 `go test` 全绿、`go test ./internal/app -count=1` 536.0s 通过（首轮全量因 `phase6_flow_test.go` 的 `TestExtensionsDefaultSnapshot` 与 `phase7_flow_test.go` 的 `TestToolsCommandAndUnsafeMutualExclusion` 未列三名新工具而失败，已同步断言并复跑通过）；重建 `yy.exe`（sha256 `7de6b6f3915c7df03e6a7ca332de76bd9d363bacd7de844c1e0d9250756df415`）。
+
+## 36. 2026-12-18 `AGENTS.md @path` 导入与 `request_tools`（MCP 分组解锁）
+
+按用户「完成挂起的可选任务」完成两项代码任务（另两项为修正两份 `yy-vs-TestStudio-agent` 对比文档与 `-race` 重跑），并做发布校验：
+
+- **`@path` 导入（`internal/prompt/imports.go`）**：`readInstruction` 读入 AGENTS.md 后调用 `expandImports(text, path, max)`；行首或空白后的 `@path` 独占行替换为 `<import path="...">` 块，行内提及保留原行并附块；相对路径按当前指令文件目录解析，支持绝对路径与 `~/`；最多 4 跳（`maxImportDepth = 4`），`seen` 按 `pathKey`（Windows 小写）去重；围栏代码块与行内 `` `code` `` 不展开；跳过不存在/目录/超 512 KiB（`maxImportBytes`）/二进制（前 512 字节含 NUL）/空文件以及 `sandbox.FloorReadDenied` 拒绝的文件；总 rune 预算为该指令文件 `max`（`DefaultMaxChars = 40000`），超预算在导入体内截断并附 `\n…[truncated; full file: <abs>]`。
+- **`sandbox.FloorReadDenied`（`internal/sandbox/rules.go`）**：只编译 `floorRules("")`，按 `OpRead` 同时匹配字面与 `resolveReal` 真实路径，`Verdict != Allow` 即拒绝（`~/.ssh/id_*`、`~/.aws/**`、`~/.gnupg/**`、`~/.yy/**`（除 `workspace`/`worktrees`）等拒绝，`~/.ssh/*.pub` 允许）。
+- **MCP 分组与 `request_tools`（`internal/app/requesttools.go`、`mcptools.go`）**：`mcptools.go` 拆出 `mcpGroup{name,tools,count,gateway}`、`mcpGroups(client)`（原 `mcpTools` 逻辑）与展平的 `mcpTools(client)`；`requesttools.go`（187 行）提供 `requestToolsName = "request_tools"`、`toolGroupState{mu, active map[int]string}`（`get`/`set` 空串删除、`activeToolGroup(ctx)`、`resetToolGroup(conv)`）、`requestToolsTool(groups)`（`tool.ApprovalRequiredFunc(functool.MustNew(...))`，参数 `tools.RequestToolsInput{Group}`）、`requestToolGroup`（空→`listToolGroups`；`EqualFold` 匹配→`a.toolGroups.set` + `describeToolGroup` 列工具名、说明与 schema；未知→错误）、`gatedTool{FuncTool; group; active}`（`ApprovalRequired() true`，`Call` 在激活分组不匹配时返回 `the tools of group %q are locked; call request_tools with group %q first (one group at a time).` / `... because group %q is active; ...`）与 `deferredMCPTools(groups)`。
+- **接线**：`internal/app/agent.go` 的 `prepare` 在非只读且 `mcp.mount_tools` 且有 server 时把 `request_tools` 加入请求工具、把 `deferredMCPTools` 放进 `toolautocall.Config{AdditionalTools}`（不进入 provider 请求，批准后由 autocall 按名调用）；`internal/app/view.go` 的 `app` 加 `toolGroups toolGroupState`；`runCore` 开头 `resetToolGroup(conv)`；新增 `requestToolsOn()` 供 `instructions()` 与 `DefaultInstructions(web, desktop, memory, requestTools, transcriptPath)` 使用；`internal/prompt/yy.md` 13 行 / 1,103 字节（预算 1600 通过）；`internal/tools/inputs.go` 加 `RequestToolsInput`。
+- **审批与文案**：`approval.externalTool` 加 `request_tools`（`auto`/`network`/`always` 询问、`unsafe` 放行，`Rememberable`/`RememberKey` 不记住、`ToolCaps` 0）；`approval.Call.Label()` → `request_tools <group>`/`request_tools`，`Detail()` 说明解锁该组且组内工具仍逐个询问 / 仅列组；`describe_call.go` 文案；`request_tools` 不在 `toolNames()` 静态清单里。
+- **测试**：`internal/prompt/imports_test.go`（5 个）、`internal/sandbox/rules_test.go` 的 `TestFloorReadDenied`、`internal/app/requesttools_test.go`（列组与解锁、一次一组、schema、未解锁被拒）、`internal/app/mcpgroup_test.go` 重写 `TestMCPGatewayListsAndCalls`（20 工具 MCP 首请求只带 `request_tools`、schema 增长 <20%、4 回合解锁→`list_tools`→`call_tool`→完成）、`internal/approval/requesttools_test.go`；既有 `mcptools_test.go`（2 个）、`phase5_flow_test.go` 的 `TestMountedMCPToolsRunThroughApproval`、`plan_test.go` 的 `TestPlanModeFiltersMCPAndSkillTools` 改为先经 `request_tools` 解锁并断言首请求带 `request_tools` 不带 `mcp__fake__echo`。
+- **预算**：`budget.txt`：`internal/app 20898 20754`、`internal/approval 1560 1832`、`internal/prompt 608 570`、`internal/sandbox 1276 857`、`internal/tools 3182 2526`（同次注释）；工具 schema 预算 8700/9950（实测 8595/9833）。
+- **文档**：README（工具列表、MCP 分组与 `request_tools`、审批外部工具、`AGENTS.md @path`、测试、目录结构、已知边界）、`docs/security.md`（审批、项目级 `@path`、MCP 行）、`CHANGELOG.md`（Unreleased）、本文件 §31/§32 的未做记录改为已完成、§36、`.ai-memory/*`；untracked 的两份 `docs/yy-vs-TestStudio-agent-*.md` 按 2026-12-18 实测与代码现状修正（不提交）。
+- **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、`YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$'` 通过、非 app 24 包 `go test -count=1` 全绿、`go test ./internal/app -count=1` 415.2s 通过（首轮全量 329.2s 失败于 4 个旧 MCP 测试，已同步断言并复跑通过）；`-race`：`CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1` 26 包全绿（`internal/app` 443.6s）；重建 `yy.exe`（sha256 `40a5b756d8facd5a51eac5cad454bf966c45d2c8f500a6c842da279255a2d0c6`）。

@@ -51,13 +51,15 @@ func ToolAllowedRule(allowed func(name, argsJSON string) bool) toolapproval.Auto
 // remembering one cannot silently approve arbitrary later code or config
 // changes. ssh_file is never remembered either: its remote writes sit outside
 // the sandbox, snapshots and /undo, and the host can change on every call.
+// request_tools is never remembered: remembering it would unlock any MCP
+// group without asking again.
 func Rememberable(name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
 	if n == "" || strings.HasPrefix(n, "mcp__") || policy.IsDesktopTool(n) {
 		return false
 	}
 	switch n {
-	case "run_skill_script", "run_script", "browser_eval", "skill_install", "mcp_add", "ssh_file":
+	case "run_skill_script", "run_script", "browser_eval", "skill_install", "mcp_add", "ssh_file", "request_tools":
 		return false
 	}
 	return true

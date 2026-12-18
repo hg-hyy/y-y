@@ -246,3 +246,11 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - **定时任务**：`schedules.go`（`~/.yy/schedules.json` 0600 + `.sig`，篡改忽略）；`/schedule list|add|remove|on|off|run`，`add every 30m|daily 09:00 [--same] <提示词>`；调度器只在窗口 `view()` 启动（headless 不启动），1s 轮询，错过只补跑一次，项目未信任或 `--same` busy 跳过并通知；`/doctor` 输出 `Scheduled prompts: N (M on)`。
 - **拆分与预算**：`composerkeys.go` 拆出 `isSendKey`/`voiceShortcut`；`budget.txt` app 20656/20481、approval 1545/1775、policy 1396/736、prompt 353/416、tools 3176/2526。
 - **文档**：README、`CHANGELOG.md`、`docs/handover.md` §35、`.ai-memory/*` 已同步。
+
+## 2026-12-18 `AGENTS.md @path` 导入与 `request_tools`
+- **`@path` 导入**：`internal/prompt/imports.go` 的 `expandImports(text, path, max)`：行首/空白后 `@path` 展开为 `<import path="...">`（独占行替换，行内提及保留并附块）；相对路径按指令文件目录，支持绝对与 `~/`；4 跳上限、`seen` 去重（Windows 小写）；围栏/行内代码不展开；跳过不存在/目录/>512 KiB/二进制/空/`sandbox.FloorReadDenied`；共享 40,000 rune 预算并截断注明完整路径。`sandbox.FloorReadDenied(p)` 仅按 `floorRules("")` 的 `OpRead` 判定。
+- **MCP 分组与 `request_tools`**：`mcptools.go` 的 `mcpGroups` 按 server 分组；`requesttools.go` 提供 `request_tools`（列分组/解锁一组，`ApprovalRequiredFunc`、外部工具不可记住）、`gatedTool`（组内 `FuncTool` 包一层 `ApprovalRequired`，激活组不匹配即返回 locked 错误）与 `toolGroupState`（会话级，`runCore` 开头重置）；`prepare` 把 `request_tools` 放请求工具、分组工具放 `toolautocall.Config.AdditionalTools`；`requestToolsOn()` 控制提示词与挂载；`DefaultInstructions(web, desktop, memory, requestTools, transcriptPath)`。
+- **审批**：`approval.externalTool` 加 `request_tools`（Auto/Network/Always 询问、Unsafe 放行、不可记住）；`describe_call.go` 有解锁/查看文案。
+- **测试与预算**：`app/requesttools_test.go`、`app/mcpgroup_test.go`（`TestMCPGatewayListsAndCalls` 20 工具首请求 schema 增长 <20%）、`approval/requesttools_test.go`、`prompt/imports_test.go`、`sandbox/rules_test.go`；`budget.txt` app 20898/20726、approval 1560/1832、prompt 608/570、sandbox 1276/857、tools 3182/2526；schema 预算 8700/9950（实测 8595/9833）；`yy.md` 13 行 / 1,103 字节。
+- **文档**：README、`CHANGELOG.md`、`docs/handover.md` §36、`.ai-memory/*`；两份 `yy-vs-TestStudio-agent` 对比文档已按 2026-12-18 实测修正（untracked，不提交）。
+- **验收**：archtest/golden/非 app 24 包/app 全量 415.2s/`-race ./internal/...` 26 包全绿（app 443.6s）均通过；`yy.exe` sha256 `40a5b756d8facd5a51eac5cad454bf966c45d2c8f500a6c842da279255a2d0c6`。

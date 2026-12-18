@@ -5,6 +5,26 @@ release notes the update window shows (see `docs/roadmap.md` P0-2).
 
 ## Unreleased
 
+- `AGENTS.md` imports: a line starting with `@path` (or mentioning `@path`
+  after whitespace) in an `AGENTS.md` file is expanded when the file is read
+  into an `<import path="...">` block. Relative paths resolve against the
+  importing file's folder, absolute paths and `~/` work too, imports nest at
+  most four levels deep and repeat files are skipped. Fenced code blocks and
+  inline code are left alone, and missing files, folders, files over 512 KiB,
+  binary or empty files and paths refused by the sandbox floor read rule
+  (`~/.ssh/id_*`, `~/.aws/**` and the like) are skipped silently. Imported
+  text shares the file's 40,000-rune budget and is cut with a note naming the
+  full path when it does not fit.
+- MCP tool groups and `request_tools`: when `mcp.mount_tools` is on and MCP
+  servers are configured, the request carries only `request_tools` instead of
+  every MCP schema. Calling it without a group lists the server groups;
+  calling it with `group` unlocks one group so its tools can be called by
+  name. Only one group is active at a time, unlocking another replaces it,
+  and the choice resets at the start of each run. Unlocking and every tool
+  call in the group ask for approval and can never be remembered; a server
+  over `mcp.gateway_threshold` still exposes `list_tools` / `call_tool` in
+  its group. `/plan`, `/grill-me`, `/tools off` and `unsafe` mount neither.
+
 - Long-term memory: yy keeps notes between chats under
   `%USERPROFILE%\.yy\memories\`, in a `global` scope shared by every project
   and a per-project scope (a worktree chat shares its project's notes). Each

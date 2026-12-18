@@ -43,6 +43,7 @@ func describeCall(name, args string) (lead, strong, tail string) {
 		Script       string `json:"script"`
 		Name         string `json:"name"`
 		Op           string `json:"op"`
+		Group        string `json:"group"`
 	}
 	_ = json.Unmarshal([]byte(args), &in)
 	switch name {
@@ -186,6 +187,11 @@ func describeCall(name, args string) (lead, strong, tail string) {
 			return tr("Researched ", "研究 "), q, ""
 		}
 		return tr("Researched", "研究"), tr(" a question", "问题"), ""
+	case "request_tools":
+		if g := oneLineText(in.Group, 60); g != "" {
+			return tr("Unlocked MCP group ", "解锁 MCP 分组 "), g, ""
+		}
+		return tr("Listed", "查看"), tr(" the MCP tool groups", "MCP 工具分组"), ""
 	case "load_skill":
 		if in.SkillName == "" {
 			return tr("Loaded", "加载"), tr(" a skill", "技能"), ""

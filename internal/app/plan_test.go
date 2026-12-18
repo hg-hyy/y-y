@@ -100,7 +100,7 @@ func TestPlanModeFiltersMCPAndSkillTools(t *testing.T) {
 		t.Fatal("the model was not called in plan mode")
 	}
 	without := toolNamesIn(body)
-	for _, banned := range []string{"mcp__fake__echo", "load_skill", "read_skill_resource", "run_skill_script"} {
+	for _, banned := range []string{"request_tools", "mcp__fake__echo", "load_skill", "read_skill_resource", "run_skill_script"} {
 		if without[banned] {
 			t.Errorf("plan request still offers %s", banned)
 		}
@@ -118,10 +118,13 @@ func TestPlanModeFiltersMCPAndSkillTools(t *testing.T) {
 	sendPrompt(t, tt, "carry it out")
 	waitTurnDone(t, tt, a, 8)
 	with := toolNamesIn(fm.bodyAt(1))
-	for _, want := range []string{"mcp__fake__echo", "load_skill", "read_skill_resource", "run_skill_script"} {
+	for _, want := range []string{"request_tools", "load_skill", "read_skill_resource", "run_skill_script"} {
 		if !with[want] {
 			t.Errorf("normal request lacks %s: %v", want, with)
 		}
+	}
+	if with["mcp__fake__echo"] {
+		t.Errorf("normal request still mounts the MCP schema directly: %v", with)
 	}
 }
 

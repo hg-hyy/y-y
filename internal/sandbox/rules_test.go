@@ -263,3 +263,31 @@ func TestRulesGuardIntegration(t *testing.T) {
 		t.Fatal("CheckRead of a private key with the sandbox off was allowed")
 	}
 }
+
+// TestFloorReadDenied: the helper used by prompt @path imports refuses
+// private keys, credential folders, yy's own data and anything the floor
+// only allows after asking, while a normal file is readable.
+func TestFloorReadDenied(t *testing.T) {
+	f := newRulesFixture(t)
+	denied := []string{
+		filepath.Join(f.home, ".ssh", "id_rsa"),
+		filepath.Join(f.home, ".ssh", "config"),
+		filepath.Join(f.home, ".aws", "credentials"),
+		filepath.Join(f.home, ".yy", "auth.json"),
+	}
+	for _, p := range denied {
+		if !FloorReadDenied(p) {
+			t.Errorf("FloorReadDenied(%s) = false, want true", p)
+		}
+	}
+	allowed := []string{
+		filepath.Join(f.root, "AGENTS.md"),
+		filepath.Join(f.home, ".ssh", "id_rsa.pub"),
+		filepath.Join(f.home, ".yy", "workspace", "notes.md"),
+	}
+	for _, p := range allowed {
+		if FloorReadDenied(p) {
+			t.Errorf("FloorReadDenied(%s) = true, want false", p)
+		}
+	}
+}

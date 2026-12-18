@@ -169,3 +169,9 @@ type TaskStatusInput struct {
 type TaskStopInput struct {
 	ID int `json:"id" jsonschema:"id of the running background task"`
 }
+
+// RequestToolsInput is request_tools' arguments: an MCP server group to
+// unlock, or empty to list the groups.
+type RequestToolsInput struct {
+	Group string `json:"group,omitempty" jsonschema:"MCP server group to unlock; omit to list groups"`
+}

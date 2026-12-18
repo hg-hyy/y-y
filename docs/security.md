@@ -103,7 +103,7 @@
    - `bash` 在非 `unsafe` 模式下先过两条命令文本检查：通过 Windows 输入 API 模拟键鼠 → 询问并提示改用 `desktop_*`；
      写工作区外的路径 → 询问（原因显示工作区根）。命中时不走后面的能力默认放行，也不能被记住或始终允许。
    - 先看路径规则（只对带本地路径的调用：`read_file`/`rg`/`write_file`/`edit_file`）：规则拒绝直接硬拒（不弹窗，写审计）；规则询问则弹窗并显示规则 id 与原因（`unsafe` 不弹）；用户规则允许的路径直接放行；仅由默认规则放行的读（工作区外）在 `network`/`always` 下询问。
-   - 其余按能力位裁决：`meta` 在任何模式都拒绝；危险调用与外部工具（MCP 工具、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*`、`research`）在 `unsafe` 之外都询问；`research` 还计为联网工具（`network` 下询问）；
+   - 其余按能力位裁决：`meta` 在任何模式都拒绝；危险调用与外部工具（MCP 工具、`request_tools`、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*`、`research`）在 `unsafe` 之外都询问；`research` 还计为联网工具（`network` 下询问）；
      `research` 启动的只读子代理有自己的工具白名单（`read_file`/`rg`/`calculate`/`now`/`fetch_url`/`web_search`/`memory_read`/`memory_search`/`memory_list`），子代理内的每次调用再过同一张红线表与 `auto` 模式裁决，需要询问或越权的调用直接拒绝、不会弹窗，也不能再启动子代理；
      `memory_write` / `memory_delete` 的全局作用域写入在 `unsafe` 之外一律询问（不能被记住或始终允许），项目作用域按 `fs.write` 裁决；
      - `network`（默认）：有 `fs.write`、`exec`、`net`、`screen` 能力或命令含联网模式的调用询问，工作区内的只读放行；
@@ -118,7 +118,7 @@
 记住的是**调用粒度**的键而不是整个工具名——`bash` 记住完整规范化命令行（多个空格折叠为一个），
 文件工具记住单个路径，`fetch_url`/`browser_open`/`ssh` 记住单个 host，`web_search` 记住查询，
 `browser_click`/`browser_type` 记住选择器；红线、危险命令与动态执行/远端/桌面工具——`mcp__*`、`run_skill_script`、`run_script`、
-`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*`、`research`——每次都会询问，不能被记住，弹窗也不显示该复选框。
+`browser_eval`、`skill_install`、`mcp_add`、`request_tools`、`ssh_file`、`desktop_*`、`research`——每次都会询问，不能被记住，弹窗也不显示该复选框。
 `bash` 写工作区外的调用同样不显示记住框与「始终允许」；`bash` 通过 Windows 输入 API 驱动桌面的命令按危险命令处理（每次询问、不能记住、无「始终允许」）。
 「始终允许」只在非红线、非危险的调用上出现：文件工具（`read_file`/`write_file`/`edit_file`）会向 `sandbox_rules.json` 添加一条该文件的 `allow` 路径规则
 （`workspace_write` 的沙箱边界仍会拒绝工作区外的读写），其他可记住的调用则把键写入 `%USERPROFILE%\.yy\standing_rules.json`
@@ -149,6 +149,7 @@ yy 把「用户级配置」与「项目文件夹」分开：
   用户 `config.json` 里的 MCP servers、`hooks.json` 里的 hooks、审批/沙箱设置。这些只有你本人能改。
 - **项目级（仅信任目录加载）**：项目的 `AGENTS.md`、`.agents/skills/`、`.yy/skills/`、
   `.yy/commands/`。`/init` 是显式命令：项目没有 `AGENTS.md` 时，从用户级 `AGENTS.md` 拷贝一份到项目根目录。
+  读入 `AGENTS.md` 时行首或空白后的 `@path` 会展开为 `<import path="...">` 块（相对该文件目录，支持绝对路径与 `~/`，最多 4 跳并去重，围栏/行内代码不展开）；不存在、目录、>512 KiB、二进制、空文件以及被沙箱 floor 读规则拒绝的敏感路径（`~/.ssh/id_*`、`~/.aws/**` 等）直接跳过，导入内容与正文共享 40,000 rune 预算，超出截断并注明完整路径。
 
 添加项目选好文件夹后立即弹出「Trust this folder?」询问（尚未回答的项目在首次发消息时仍会询问），答案写入 `config.json` 的
 `projects[].trusted`，之后不再重复询问。设置面板「安全」页的 `Trusted folders` 列出每个项目，
@@ -239,7 +240,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | `ask_user` | 进程内弹窗向用户提问（`options` 显示为按钮，另有自定义文本输入框），把回答作为工具结果返回 | 只读、无副作用，不需审批；headless 或无人回答时直接告诉模型自行决定；同时只开一个问题，10 分钟超时 |
 | `ssh` | 用 `golang.org/x/crypto/ssh` 连远端主机执行一条命令；私钥来自 `~/.ssh` 或 ssh-agent（`identity_file` 解析链接后必须仍在 `~/.ssh` 内），连接与握手受 15 秒上限约束，主机密钥按 `known_hosts` 校验，不支持密码交互 | 命令工具，与 `bash` 同级：需审批，远端命令文本同样过红线、SECRET_EXFIL 与危险命令规则；`network`/`always` 下询问；超过 20000 字符的输出完整保存到会话 `outputs/`；远端主机上的权限与文件**不受本机沙箱约束** |
 | `ssh_file` | 用 `github.com/pkg/sftp` 在远端主机读写文件（`read`/`write`/`list`）；认证与 `known_hosts` 校验同 `ssh`，每次调用新建连接（15 秒握手、整次 60 秒超时），`read` 读 32 KiB 后按 UTF-8 截到 8000 字符（`offset` 字节偏移），`write` ≤1 MiB（超限报错不写，先写同目录临时文件再改名覆盖，目标为符号链接时拒绝），`list` 按名升序 ≤200 条；不展开 `~`，无删除/重命名/建目录/改权限 | 按外部工具审批：`auto`/`network`/`always` 每次询问、`unsafe` 放行；**不可「本会话记住」**（弹窗不显示复选框）；`policy.ReachesNetwork` 计为联网工具；不是命令工具，不走红线；远端路径**不受本地沙箱、快照、`/undo`、`/diff` 约束**；`/plan` 下不挂载 |
-| MCP tools | `yy mcp` 配置的 stdio 子进程或 HTTP 服务；stdio 子进程同样放进 kill-on-close 的 Job Object（含内存与进程上限） | 原生挂载时一律按外部工具审批（`unsafe` 外）；单个 server 工具数超过 `mcp.gateway_threshold`（默认 15）时改挂 `mcp__<server>__list_tools` 与 `mcp__<server>__call_tool` 两个网关工具，网关本身同样按外部工具审批，`call_tool` 再按直接挂载的同一路径调用（输出落盘、图片与截断一致），参数必须是 JSON 对象；stdio server 以当前用户权限运行；超过 20000 字符的结果截断显示，完整内容保存到会话 `outputs/` |
+| MCP tools | `yy mcp` 配置的 stdio 子进程或 HTTP 服务；stdio 子进程同样放进 kill-on-close 的 Job Object（含内存与进程上限） | 打开 `mcp.mount_tools` 时请求里只挂 `request_tools`：它按 server 分组列组或解锁一组（一次一组、换组替换、每次运行开始重置），组内工具以 `mcp__<server>__<tool>` 形式在解锁后才能调用，未解锁调用被 `gatedTool` 拒绝；`request_tools` 与组内每次调用都按外部工具审批（`unsafe` 外，不可记住）；单个 server 工具数超过 `mcp.gateway_threshold`（默认 15）时该组改为 `mcp__<server>__list_tools` 与 `mcp__<server>__call_tool` 两个网关工具，网关本身同样按外部工具审批，`call_tool` 再按直接挂载的同一路径调用（输出落盘、图片与截断一致），参数必须是 JSON 对象；stdio server 以当前用户权限运行；超过 20000 字符的结果截断显示，完整内容保存到会话 `outputs/` |
 | `research` | 进程内只读研究子代理：新建独立会话，只挂白名单只读工具（`read_file`、`rg`、`calculate`、`now`、`fetch_url`、`web_search`、`memory_read`、`memory_search`、`memory_list`），在独立上下文里调查后把不超过 8000 字符的报告交回主代理；中间文件内容不进主 transcript；单次 2 分钟超时，与主轮次共享工具预算与用量统计 | 主代理调用按外部工具且计为联网：`network`/`always` 询问、`auto` 也询问、`unsafe` 放行，**不可「本会话记住」**；子代理内每次调用过红线与 `auto` 裁决，需要询问或不在白名单的调用直接拒绝（不弹窗、不能升级为人工审批），不能调用 `research`/`bash`/写文件/装技能；`/plan` 与 `/tools off` 下不挂载 |
 | Skills 脚本 | 复制到临时目录后用 python/node/bash/pwsh 执行；独立 60 秒超时并结束子进程树，输出截到 8000 字符 | 仅在开启 skills provider 时可用；`run_skill_script` 需审批（`unsafe` 外），且不能被“本会话记住”；`/plan` 下不挂载 |
 | `browser_open` / `browser_snapshot` / `browser_screenshot` / `browser_click` / `browser_type` / `browser_eval` | 在右侧面板的 WebView2 页面里加载、读取、截图、点击、输入或执行 JS（headless 无窗口，直接返回提示）；`browser_screenshot` 用 `WebView.CapturePage()` 取 PNG 并作为图片附给模型（只随该步一次） | 都需审批：`network`/`always` 下询问；`browser_eval` 按外部工具对待，`auto` 下也询问；`tools.web=false` 时与 `fetch_url`/`web_search` 一起关闭。页面里的操作带着你的登录态，可触发真实提交；截图内容会发给模型 |

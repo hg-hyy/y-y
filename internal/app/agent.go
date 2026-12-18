@@ -15,6 +15,7 @@ import (
 	"github.com/microsoft/agent-framework-go/agent/harness/filememory"
 	"github.com/microsoft/agent-framework-go/agent/harness/todo"
 	"github.com/microsoft/agent-framework-go/agent/harness/toolapproval"
+	"github.com/microsoft/agent-framework-go/agent/harness/toolautocall"
 	agentskills "github.com/microsoft/agent-framework-go/agent/skills"
 	"github.com/microsoft/agent-framework-go/message"
 	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
@@ -83,9 +84,16 @@ func (m *model) prepare(a *app) *agent.Agent {
 	readOnly := a.readOnlyOn() && !a.toolsMinimal()
 	list := a.tools()
 	var mcpClient *mcp.Client
+	var deferred []tool.Tool
 	if !readOnly && m.cfg.MCP.mountTools() && len(m.cfg.MCPServers) > 0 {
 		mcpClient = mcp.NewClient(m.cfg.MCPServers)
-		list = append(list, a.mcpTools(mcpClient)...)
+		groups := a.mcpGroups(mcpClient)
+		if len(groups) > 0 {
+			// MCP tools stay out of the request's tool schemas: the model
+			// unlocks one server's group at a time through request_tools.
+			list = append(list, a.requestToolsTool(groups))
+			deferred = a.deferredMCPTools(groups)
+		}
 	}
 	var providers []agent.ContextProvider
 	var skillsProv *agentskills.ContextProvider
@@ -140,7 +148,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 		middlewares = append(middlewares, otelprovider.NewMiddleware(otelprovider.MiddlewareConfig{SourceName: "yy"}))
 	}
 	middlewares = append(middlewares, a.shotMiddleware())
-	m.agent = newProviderAgent(client, m.cfg, openaiprovider.AgentConfig{
+	ac := openaiprovider.AgentConfig{
 		Model: m.cfg.Model,
 		Config: agent.Config{
 			Name:        "yy",
@@ -157,7 +165,13 @@ func (m *model) prepare(a *app) *agent.Agent {
 			ContextProviders:       providers,
 			Middlewares:            middlewares,
 		},
-	})
+	}
+	if len(deferred) > 0 {
+		// Deferred MCP tools can be invoked by name once request_tools
+		// unlocks their group, without being sent as tool schemas.
+		ac.ToolAutoCall = &toolautocall.Config{AdditionalTools: deferred}
+	}
+	m.agent = newProviderAgent(client, m.cfg, ac)
 	window := m.cfg.Compaction.Window
 	modelWin := modelWindow(m.cfg.Model)
 	if window <= 0 {
@@ -306,15 +320,22 @@ func (a *app) instructions(transcriptPath string) string {
 		return prompt.UnsafeInstructions(transcriptPath)
 	}
 	if a.grillOn() && !a.toolsMinimal() {
-		return grillInstructions + "\n\n" + prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), a.cfg.Memory.enabled(), transcriptPath)
+		return grillInstructions + "\n\n" + prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), a.cfg.Memory.enabled(), a.requestToolsOn(), transcriptPath)
 	}
 	if a.planOn() && !a.toolsMinimal() {
-		return planInstructions + "\n\n" + prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), a.cfg.Memory.enabled(), transcriptPath)
+		return planInstructions + "\n\n" + prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), a.cfg.Memory.enabled(), a.requestToolsOn(), transcriptPath)
 	}
 	if a.toolsMinimal() {
 		return prompt.BasicInstructions(transcriptPath)
 	}
-	return prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), a.cfg.Memory.enabled(), transcriptPath)
+	return prompt.DefaultInstructions(a.cfg.Tools.web(), desktop.Supported(), a.cfg.Memory.enabled(), a.requestToolsOn(), transcriptPath)
+}
+
+// requestToolsOn reports whether request_tools is mounted with the MCP
+// servers' tools: plan and grill mode start no MCP server, and without a
+// configured, mounted server there is nothing to request.
+func (a *app) requestToolsOn() bool {
+	return !a.readOnlyOn() && a.cfg.MCP.mountTools() && len(a.cfg.MCPServers) > 0
 }
 
 // planOn reports whether the session-only read-only plan mode is on.
@@ -910,6 +931,9 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	if store == nil {
 		return fmt.Errorf("this chat has no transcript folder to keep its memory in")
 	}
+	// The MCP group unlocked last turn does not carry over: every turn asks
+	// for the group it needs.
+	a.resetToolGroup(conv)
 	ag := a.model.prepare(a)
 	sess, err := a.model.session(ctx, ag, conv)
 	if err != nil {

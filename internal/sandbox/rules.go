@@ -219,6 +219,38 @@ func (r *Ruleset) DecideForMode(mode Mode, op Op, p string) Decision {
 	return d
 }
 
+// FloorReadDenied reports whether the built-in floor rules refuse reading p:
+// private keys, credential folders, browser data, yy's own data folder and
+// other denied locations, or a read the floor would only allow after asking.
+// It is used by instruction file @path imports, which have no approval dialog.
+func FloorReadDenied(p string) bool {
+	abs := p
+	if a, err := filepath.Abs(p); err == nil {
+		abs = a
+	}
+	abs = filepath.Clean(abs)
+	floor := compileRules(floorRules(""), "")
+	match := func(path string) Decision {
+		segs := splitSegments(normalizePath(path))
+		for _, cr := range floor {
+			if cr.Op == OpRead && matchSegments(cr.segs, segs) {
+				return Decision{Verdict: cr.Verdict, RuleID: cr.ID, Source: cr.Source, Reason: cr.Note}
+			}
+		}
+		return Decision{Verdict: Allow, RuleID: "default-read", Source: "default"}
+	}
+	d := match(abs)
+	if real, err := resolveReal(abs); err == nil && normalizePath(real) != normalizePath(abs) {
+		d2 := match(real)
+		if d.Source == "default" && d2.Source != "default" {
+			d = d2
+		} else if d.Source != "default" && d2.Source != "default" && stricter(d2.Verdict, d.Verdict) {
+			d = d2
+		}
+	}
+	return d.Verdict != Allow
+}
+
 // match checks the three layers in order and then the default.
 func (r *Ruleset) match(op Op, abs string) Decision {
 	segs := splitSegments(normalizePath(abs))

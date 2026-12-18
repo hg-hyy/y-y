@@ -21,8 +21,8 @@ import (
 // TranscriptPlaceholder is replaced by the session's transcript.json path.
 const TranscriptPlaceholder = "{transcript_path}"
 
-// DefaultMaxChars is the per-file budget for instruction files in the context
-// block.
+// DefaultMaxChars is the budget for an instruction file in the context block,
+// including every @path import it pulls in.
 const DefaultMaxChars = 40000
 
 // instructionsMD is the built-in runtime prompt. It lives in yy.md next to
@@ -37,8 +37,8 @@ var instructionsMD string
 // the tools are, that the model owns its transcript, and what the meter line
 // means. It stays within 1600 characters. web adds the web and browser tools;
 // desktop adds the Windows desktop tools; memory adds the long-term memory
-// tools.
-func DefaultInstructions(web, desktop, memory bool, transcriptPath string) string {
+// tools; requestTools adds request_tools, the MCP tool outlet.
+func DefaultInstructions(web, desktop, memory, requestTools bool, transcriptPath string) string {
 	names := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg"}
 	if web {
 		names = append(names, "fetch_url", "web_search",
@@ -51,8 +51,11 @@ func DefaultInstructions(web, desktop, memory bool, transcriptPath string) strin
 	if memory {
 		names = append(names, "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete")
 	}
-	names = append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
-		"bash_async", "task_status", "task_stop")
+	names = append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
+	if requestTools {
+		names = append(names, "request_tools")
+	}
+	names = append(names, "research", "bash_async", "task_status", "task_stop")
 	return instructionsFor(strings.Join(names, ", "), transcriptPath)
 }
 
@@ -177,6 +180,7 @@ func readInstruction(path string, max int) (string, bool) {
 	if max <= 0 {
 		max = DefaultMaxChars
 	}
+	text = expandImports(text, path, max)
 	if utf8.RuneCountInString(text) > max {
 		text = truncateRunes(text, max) + fmt.Sprintf("\n…[truncated; full file: %s]", path)
 	}

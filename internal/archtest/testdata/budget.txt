@@ -147,7 +147,16 @@ cmd/yy 12 0
 # under 500 lines, with background_test.go, async_task_test.go and
 # schedule_test.go; tools_schema_test.go budget raised for the three tools;
 # phase6/phase7 tool-list assertions list the three new tools.
-internal/app 20656 20482
+# internal/app prod 20656 -> 20898, test 20482 -> 20726: MCP tool outlet -
+# request_tools groups the MCP servers' tools and unlocks one group per turn
+# (requesttools.go), deferred MCP tools reach the automatic tool loop as
+# AdditionalTools (agent.go, mcptools.go mcpGroups), toolGroups state in
+# view.go, describeCall case, request_tools schema/flow tests and the gateway
+# test driving the unlock flow, with the requestTools prompt flag in agent.go.
+# internal/app test 20726 -> 20754: existing MCP tests (mcptools_test.go,
+# phase5_flow_test.go, plan_test.go) unlock the group through request_tools
+# before calling its tools and assert the first request carries request_tools.
+internal/app 20898 20754
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -177,7 +186,11 @@ internal/applog 105 95
 # internal/approval prod 1540 -> 1545, test 1754 -> 1775: bash_async runs like
 # bash - capabilities, shell-write checks, call-level remember key and dialog
 # label/detail - with caps_test.go cases.
-internal/approval 1545 1775
+# internal/approval prod 1545 -> 1560, test 1775 -> 1832: request_tools asks in
+# every mode but unsafe (externalTool), carries no capability of its own, is
+# never remembered, and its dialog label/detail name the group; with
+# requesttools_test.go.
+internal/approval 1560 1832
 internal/archtest 4 356
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
@@ -259,7 +272,13 @@ internal/seal 189 90
 # characters, and prompt_test.go covers the flag combinations.
 # internal/prompt prod 352 -> 353, test 415 -> 416: DefaultInstructions names
 # the background task tools (bash_async, task_status, task_stop).
-internal/prompt 353 416
+# internal/prompt prod 353 -> 608, test 416 -> 570: AGENTS.md @path imports
+# (imports.go: inline and standalone @path, nesting up to 4 hops, cycle and
+# duplicate skipping, code fence/backtick awareness, size/binary/floor-read
+# skips and budget truncation), DefaultInstructions takes a requestTools flag
+# and yy.md is trimmed again to stay under 1600 characters, with
+# imports_test.go and the flag loop in prompt_test.go.
+internal/prompt 608 570
 # internal/resilience: P0-1 retry, circuit breaker, call-id ledger and
 # dead-letter queue (resilience.go, breaker.go, ledger.go) with tests.
 internal/resilience 474 346
@@ -276,7 +295,10 @@ internal/resilience 474 346
 # ClearUserRules/EffectiveRules (userrules.go), with userrules_test.go.
 # internal/sandbox prod 1228 -> 1244: WorkspaceInfo.Project and WithProject so
 # memory tools resolve the project memory from a worktree chat.
-internal/sandbox 1244 829
+# internal/sandbox prod 1244 -> 1276, test 829 -> 857: FloorReadDenied checks
+# a path against the floor read rules (including the real path) so @path
+# imports never read a floor-denied file, with TestFloorReadDenied.
+internal/sandbox 1276 857
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
 internal/session 774 676
@@ -312,7 +334,8 @@ internal/snapshot 886 477
 # and ScriptMaxStoreBytes, with eviction and usage tests.
 # internal/tools prod 3165 -> 3176: TaskStatusInput and TaskStopInput argument
 # shapes for the background task tools.
-internal/tools 3176 2526
+# internal/tools prod 3176 -> 3182: RequestToolsInput argument shape.
+internal/tools 3182 2526
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

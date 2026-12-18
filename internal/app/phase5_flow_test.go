@@ -358,14 +358,16 @@ func TestCustomCommandsAndSlashMenu(t *testing.T) {
 	}
 }
 
-// TestMountedMCPToolsRunThroughApproval turns mount_tools on: the MCP tool is
-// offered to the model as mcp__<server>__<tool> with its schema, and its call
-// asks in the approval dialog before it runs.
+// TestMountedMCPToolsRunThroughApproval turns mount_tools on: the request
+// offers request_tools instead of every MCP schema, unlocking the group makes
+// mcp__<server>__<tool> callable, and both calls ask in the approval dialog
+// before they run.
 func TestMountedMCPToolsRunThroughApproval(t *testing.T) {
 	_, _ = isolateHome(t)
 	dir := t.TempDir()
 	url := fakeMCPHTTP(t, "echo", "Echo text back", "text")
 	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-0", name: "request_tools", args: `{"group":"fake"}`}},
 		modelTurn{call: &modelCall{id: "call-1", name: "mcp__fake__echo", args: `{"text":"hi mcp"}`}},
 		modelTurn{text: "all done"},
 	)
@@ -379,16 +381,26 @@ func TestMountedMCPToolsRunThroughApproval(t *testing.T) {
 	waitDialog(t, tt, a)
 
 	names := toolNamesOf(fm.bodyAt(0))
-	if !hasString(names, "mcp__fake__echo") {
-		t.Fatalf("request tools = %v, want the mounted MCP tool", names)
+	if !hasString(names, "request_tools") {
+		t.Fatalf("request tools = %v, want request_tools", names)
+	}
+	if hasString(names, "mcp__fake__echo") {
+		t.Fatalf("request tools = %v, the group's tool must stay out of the first request", names)
 	}
 	raw, _ := json.Marshal(fm.bodyAt(0)["tools"])
-	if !strings.Contains(string(raw), `"text"`) {
-		t.Fatalf("the mounted tool has no schema: %s", raw)
+	if !strings.Contains(string(raw), `"group"`) {
+		t.Fatalf("request_tools has no schema: %s", raw)
 	}
-	if !tt.HasText("Allow this tool call?") {
-		t.Fatalf("no approval dialog: %q", tt.Texts())
+	if !tt.HasText("Allow this tool call?") || !tt.HasText("request_tools fake") {
+		t.Fatalf("the first dialog does not name the request_tools call: %q", tt.Texts())
 	}
+	if !tt.HasText("Unlocks the MCP server group fake for this turn so its tools can be called by name; each of its tools still asks before it runs.") {
+		t.Fatalf("the first dialog does not describe request_tools: %q", tt.Texts())
+	}
+	if err := tt.Click("Allow"); err != nil {
+		t.Fatal(err)
+	}
+	waitDialog(t, tt, a)
 	if !tt.HasText(`mcp fake echo {"text":"hi mcp"}`) {
 		t.Fatalf("the dialog does not name the MCP call: %q", tt.Texts())
 	}

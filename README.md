@@ -38,7 +38,7 @@
   这些都在审批中间件之内，重试或重放已批准的调用不会再次弹窗。`config.json` 的 `cost.max_per_turn_usd` 设置单轮费用上限（默认不设），
   超过后停止本轮、保留已完成的工作并在回答与日志里说明；回答被输出长度截断时自动请模型续写一次；一轮既无文本也无工具调用时写入提示并记 `outcome empty`，
   每轮结局（`completed` / `truncated` / `stopped` / `empty` / `cost_capped`）记进会话 journal 与 `yy.log`。
-- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `bash_async` / `task_status` / `task_stop` / `calculate` / `rg` / `run_script` / `memory_read` / `memory_search` / `memory_list` / `memory_write` / `memory_delete` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add` / `research`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
+- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `bash_async` / `task_status` / `task_stop` / `calculate` / `rg` / `run_script` / `memory_read` / `memory_search` / `memory_list` / `memory_write` / `memory_delete` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add` / `research`，以及配置了 MCP server 且 `mcp.mount_tools` 打开时动态挂载的 `request_tools`（见下文 MCP 段），以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
   `browser_open` / `browser_snapshot` / `browser_screenshot` / `browser_click` / `browser_type` / `browser_eval`（`tools.web`，默认开）。
   文件工具限制在工作区文件夹内（`workspace_write` 默认），`bash` 由本机 shell 执行。
   `rg` 调用本机 ripgrep（`rg` 需在 `PATH` 里）按正则搜索工作区文本：`pattern` 必填，可选 `path`（相对工作区的文件或目录）、
@@ -117,7 +117,7 @@
   审批弹窗显示工具、参数摘要、当前模式、询问原因（如命中的路径规则）与「将记住」的键，可勾选「本会话记住这类调用」或点「始终允许」：
   记住的是调用粒度的键——`bash` 记完整规范化命令行（多个空格折叠为一个），文件工具记单个路径、`fetch_url`/`browser_open`/`ssh` 记 host、`web_search` 记查询、`browser_click`/`browser_type` 记选择器；
   「始终允许」在文件工具（`read_file`/`write_file`/`edit_file`）上会向 `sandbox_rules.json` 添加一条该文件路径的 `allow` 规则（`workspace_write` 的沙箱边界仍会拒绝工作区外的读写），其他调用则把该键写入 `standing_rules.json`，跨会话生效；两者都由 yy 签名（`.sig`），在 yy 之外被改动的文件会被忽略，需在设置面板「安全」页确认或清空后才生效；
-  `mcp__*`、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*` 等动态执行/远端/桌面工具每次都询问，弹窗不显示记住复选框与「始终允许」。
+  `mcp__*`、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`request_tools`、`ssh_file`、`desktop_*` 等动态执行/远端/桌面工具每次都询问，弹窗不显示记住复选框与「始终允许」。
   写入全局长期记忆（`memory_write` / `memory_delete` 的 `scope: global`）在任何模式（除 `unsafe`）都询问，且同样不显示记住复选框与「始终允许」；项目作用域的写入按 `fs.write` 能力裁决（`auto` 放行、`network`/`always` 询问，可按笔记名记住）。
   非 `unsafe` 模式下，`bash` 通过 Windows 输入 API 模拟键鼠（`SendKeys`/`SendWait`/`SendInput`/`keybd_event`/`mouse_event`/`user32.dll`/`WM_CHAR`/`Add-Type` 等）的命令一律询问并提示改用 `desktop_*`，写工作区外路径（`>`/`>>` 重定向或 PowerShell/cmd 写命令，含 `powershell -Command`/`cmd /c`/`bash -lc` 嵌套）的命令也一律询问；这两类不显示记住复选框与「始终允许」，判断只是命令文本启发式。
   **路径规则表**按路径 × read/write/delete 分四层裁决：`floor`（内置、不可放宽：SSH 私钥、云凭据、浏览器 cookie/登录、启动项、系统目录、`~/.yy` 数据与规则文件、工作区 `.git/hooks`/`.git/config`、`.env`/`.env.*` 询问、`~/.ssh/*.pub` 只读）、
@@ -138,8 +138,10 @@
   （`add` 支持本地文件夹与 git 仓库：根目录、一级子目录或 `skills/` 下找到的 `SKILL.md` 都会安装，复制时跳过 `.git`）。
   也可以直接把 SKILL.md 内容粘贴给 agent，由 `skill_install` 工具安装（需审批）。
 - **MCP**：`yy mcp` CLI 管理 stdio / streamable HTTP server 与 `tools` / `call`；默认只在首条消息里列 server 名，
-  可选把工具挂成 `mcp__<server>__<tool>` 并走审批（工具结果里的图片同样作为图片交给模型）；单个 server 的工具数超过 `mcp.gateway_threshold`（默认 15）时改挂两个网关工具
-  `mcp__<server>__list_tools`（按关键字列出工具名与一行说明）与 `mcp__<server>__call_tool`（按名字调用其中一个），避免大量 schema 挤占请求。
+  打开 `mcp.mount_tools` 时按 server 分组延迟挂载：请求里只带 `request_tools`，模型先调用它（省略 `group` 列出各分组，带 `group` 解锁一组），
+  解锁后该组工具才能按名调用（`mcp__<server>__<tool>`，仍逐个走审批，工具结果里的图片同样作为图片交给模型）；一次只解锁一组，换组会替换前一组，
+  解锁状态每次运行开始重置（`/plan`/`/grill-me`、`/tools off`、`unsafe` 下不挂载）。单个 server 的工具数超过 `mcp.gateway_threshold`（默认 15）时
+  该组改为两个网关工具 `mcp__<server>__list_tools`（按关键字列出工具名与一行说明）与 `mcp__<server>__call_tool`（按名字调用其中一个），避免大量 schema 挤占请求。
   也可以把 server 配置粘贴给 agent，由 `mcp_add` 工具写入 `config.json`（需审批，重启后生效）。
 - **桌面界面**：可折叠/可拖宽的会话栏（项目、聊天两组），右侧 Web page / Files / Editor / Terminal 面板，
   设置面板（两栏：左侧「主题 / 语言 / 快捷键 / 模型 / 安全 / 用量 / 更新」，当前页有背景高亮，右侧对应配置；语言页选 中文 / English；模型页 Provider、Base URL、Key、Model、MCP、Skills；安全页审批模式、沙箱、信任目录与审批记录），托盘与单实例。
@@ -371,7 +373,7 @@ dist/
   `auth.json` 损坏或复制到别的 Windows 账户时按未设置 key 处理；界面与 `/doctor` 只显示是否已设置。
 - 模型价格与上下文窗口内置在 `internal/models`，可在 `%USERPROFILE%\.yy\models.json` 覆盖：
   `{"my-model": {"input": 0.5, "cached": 0.1, "output": 1.5, "context_window": 128000}}`（美元/百万 token）。
-- 用户级 `AGENTS.md`、`skills/`、`commands/` 都放在 `%USERPROFILE%\.yy\` 下；项目级只读项目自己的 `AGENTS.md`（仅信任目录）。项目里没有 `AGENTS.md` 时可用 `/init` 从用户级拷贝一份。
+- 用户级 `AGENTS.md`、`skills/`、`commands/` 都放在 `%USERPROFILE%\.yy\` 下；项目级只读项目自己的 `AGENTS.md`（仅信任目录；文件里行首或空白后的 `@path` 在读入时展开成 `<import path="...">` 块：相对路径按该文件目录解析，也支持绝对路径与 `~/`，最多 4 跳并去重，围栏代码块与行内 `` `code` `` 不展开，不存在/目录/超过 512 KiB/二进制/空文件以及被 `FloorReadDenied` 拒绝的敏感文件跳过，导入内容与正文共享该文件的 40,000 rune 预算，超出时截断并注明完整路径）。项目里没有 `AGENTS.md` 时可用 `/init` 从用户级拷贝一份。
 - 内置提示词在 `internal/prompt/yy.md`，构建时嵌入二进制；改它需要重新构建，运行时自定义请用用户级 `AGENTS.md`。
 - 仓库内的文件不能新增 MCP server、不能改 hooks 或审批/沙箱设置；生命周期 hooks 存在独立的 `hooks.json`（`{"on_session_start":"", "pre_bash":"", "post_bash":"", "post_turn":""}`，0600，带 yy 签名 `hooks.json.sig`），旧 `config.json` 里的 `hooks` 首次读取时自动迁移过去；shell 命令改写这些文件会被 `CONFIG_TAMPER` 红线拒绝，文件工具（所有模式）也写不了 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 外的路径（解析链接后判定，写入经已校验的句柄完成）。`hooks.json` 的签名缺失或不符（例如在 yy 之外被改写）时其中的 hooks 一律不运行，需在设置面板「安全」页查看命令 sha256 前 16 位并点 `Confirm hooks` 确认；每次 hook 运行都会写审计（事件名、结果、命令 sha256 前 16 位，不记命令全文），可在设置面板「安全」页查看或导出。审计日志 `audit.jsonl` 每行带前一行哈希与本行 HMAC（密钥 DPAPI 封装在 `%LOCALAPPDATA%\yy\audit.key`，另有外部锚点 `audit.anchor` 与跨进程锁），改写、删除或截断会被启动/导出时的校验检出。
 - shell / `ssh` / MCP 工具输出超过上限（shell 为 `tool_output_max_chars`，MCP 与 `ssh` 为 20000 字符）时，模型只看到中间被截断的视图，完整输出写到会话目录的 `sessions/<id>/outputs/`（>4 MB 时只保留头尾各 2 MB 并在文件中标注；每个聊天的 `outputs` 目录总量上限 32 MB，超出时先删最旧的保存文件）；工具结果附带文件路径。`/undo` 的快照按尝试保存（失败回合重试不覆盖上一份），`/plan [on|off]` 开启只读规划模式（只挂 read_file / calculate / rg / 联网读取 / now / ask_user 与长期记忆的只读三件 `memory_read`/`memory_search`/`memory_list`，不挂 MCP server 与 skills provider（含 `run_skill_script`），关闭后恢复；运行进行中拒绝切换），`/grill-me [on|off|主题]` 开启会话级追问模式（同样只挂只读工具，模型逐轮就方案提问、每题附推荐答案、能自己查的先用只读工具查证，不直接动手；与 `/plan` 互斥，`/grill-me 主题` 开启并立刻开始第一轮，`/grill-me off` 恢复正常工具集；运行进行中拒绝切换，`/unsafe` 或 `/tools on` 下拒绝开启），`/worktree [分支名|off]` 为当前聊天创建独立 git worktree 与分支（删除聊天时一起清理，非 git 项目会提示并保持原样；文件浏览器会跟着切到该工作树，`/worktree off` 后回到项目目录）。
@@ -569,12 +571,17 @@ MYGO_UPDATE_GOLDEN=1 go test -run TestGolden ./internal/app   # 重写 internal/
 - 摘要校验：`internal/compact` 要求摘要含 `Goal / Constraints / Progress / Files / Open Questions / Next Steps` 六段，缺段时带缺失标题重试一次，
   仍缺则拒绝该摘要并保持历史原样；`compact_test.go` 覆盖缺段重试、二次失败拒绝与标题写法容错。
 - MCP 网关与 Responses API：`internal/app/mcpgroup_test.go` 覆盖超过阈值时只挂两个网关工具、`list_tools` 过滤与 `call_tool` 调用、同名冲突回退逐个挂载、`gateway_threshold` 关闭；
+  重写的 `TestMCPGatewayListsAndCalls` 用 20 工具 MCP server 走完整链路：首请求只带 `request_tools`（schema 增长 <20%）、`request_tools {"group":"big"}` 解锁、`mcp__big__list_tools` 与 `mcp__big__call_tool` 调用；
   `internal/app/provider_test.go` 用假 Responses SSE 服务覆盖 `api` 配置选择、文本与函数调用往返（`/v1/responses`、`store: false`、无 `previous_response_id`、usage 落 `meta.json`）与 `/doctor` 行。
 - 后台任务与定时任务：`internal/app/async_task_test.go` 用假模型覆盖 `bash_async` 启动后本轮照常结束、输出落盘与通知、后台任务条（打开/停止/移除）与 `task_status`/`task_stop`；
   `internal/app/background_test.go` 覆盖运行中后台会话的条目与打开；`internal/app/schedule_test.go` 覆盖 `/schedule` 全部子命令、到期只补跑一次、`--same` 复用聊天、
   项目未信任时跳过并通知、`schedules.json` 签名校验与篡改忽略、`every`/`daily` 下次时间计算；`internal/approval/caps_test.go` 覆盖 `bash_async` 的能力位、审批裁决与记住键。
 - 只读研究子代理：`internal/app/research_test.go` 覆盖只读工具池、越权调用拒绝、端到端子代理读文件并只回报告（文件内容不进主 transcript）、子代理失败回报主代理、空问题不启动子代理、
   共享轮次预算、`always` 模式下主代理调用 `research` 的审批弹窗与拒绝。
+- MCP 分组与工具申请：`internal/app/requesttools_test.go` 覆盖 `request_tools` 列出分组、解锁一组、一次只解锁一组、未解锁调用被拒绝与参数 schema；
+  `internal/approval/requesttools_test.go` 覆盖 `request_tools` 在各模式下的裁决（`auto`/`network`/`always` 询问、`unsafe` 放行、不可记住）与审批文案。
+- `AGENTS.md` 导入：`internal/prompt/imports_test.go` 覆盖 `@path` 独占行与行内引用、相对/`~/`/绝对路径、4 跳上限、循环去重、围栏与行内代码不展开、缺失/目录/二进制/空文件/敏感路径跳过、超预算截断与总预算；
+  `internal/sandbox/rules_test.go` 的 `TestFloorReadDenied` 校验敏感路径读拒（`~/.ssh/id_*` 拒绝、`~/.ssh/*.pub` 允许）。
 - 界面图由 `ui.Render` / `ui.Tester.Image` 离屏渲染，web view 是系统子视图，离屏图里没有它。
 - 终端测试（`terminal_test.go`）用内嵌 DLL 的临时副本启动真实 shell：覆盖从面板打开、输入输出、工作目录跟随会话/项目、
   多标签新建与关闭、切走再切回仍存活、`exit` 后标记退出、切换聊天关闭旧终端、坏命令报错，以及 Nerd Font 的挑选顺序
@@ -627,6 +634,7 @@ yy/
     empty.go      空会话的引导文案与建议问题
     skills_provider.go  skills provider 与脚本执行
     mcptools.go   MCP 工具挂载与每 server 网关（list_tools / call_tool）
+    requesttools.go request_tools 工具：按 server 分组解锁（一次一组，每次运行重置）与未解锁调用的 gatedTool
     tools.go      calculate、now 与 fetch_url
     websearch.go  web_search：DuckDuckGo HTML 结果页抓取与解析
     askuser.go    ask_user 工具与提问弹窗：选项按钮 + 自定义文本输入
@@ -652,7 +660,7 @@ yy/
     native/windows_amd64/ghostty-vt.dll  内嵌的终端库（libghostty-vt，SHA-256 见 native_windows.go）
     *_test.go     单元测试与 phase3–7 端到端流程测试（假 SSE + ui.Tester）
     testdata/golden/*.png  视觉基线（聊天主界面 / 设置页 × 亮 / 暗，golden_test.go）
-  internal/       approval / compact / desktop（Windows 桌面截屏、窗口、鼠标键盘）/ eval（黄金用例评测）/ hooks / mcp / memory（长期记忆存储与索引）/ models / policy / prompt / procjob（Job Object 子进程与资源上限）/ resilience（重试、熔断、调用账本）/ sandbox /
+  internal/       approval / compact / desktop（Windows 桌面截屏、窗口、鼠标键盘）/ eval（黄金用例评测）/ hooks / mcp / memory（长期记忆存储与索引）/ models / policy / prompt（含 `@path` 导入）/ procjob（Job Object 子进程与资源上限）/ resilience（重试、熔断、调用账本）/ sandbox /
                   session / skills（含 yy skill 安装器）/ snapshot（每轮目录快照）/ tools / transcript /
                   applog / yyhome / archtest（架构门禁，测试专用）
   docs/           port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接与剩余工作）、roadmap.md（后续开发路线）、release.md（发布与自动更新）
@@ -676,6 +684,8 @@ yy/
 ## 已知边界
 
 - **shell 无沙箱**：`bash` 以当前用户权限运行，文件沙箱与路径规则表只管文件工具（含 `run_script` 的读）；审批与红线是防误操作，不是隔离边界。非 `unsafe` 下 `bash` 的桌面输入 API 与写工作区外路径按命令文本启发式强制询问（不能记住或始终允许），脚本、变量拼接或编码的命令可以绕过。
+- **MCP 分组解锁与 `@path` 导入**：`request_tools` 一次只解锁一个 server 分组（换组会替换），解锁状态每次运行开始重置，下一轮要重新申请；组内工具调用与 `request_tools` 本身每次都询问且不可记住；
+  `@path` 只展开文本指令，被跳过的敏感/二进制/超大文件不会以任何形式进入提示词，导入失败不会报错也不会中断读入。
 - **`run_script` 的边界**：goja 是纯 Go 解释器，不是安全边界；它只暴露只读全局（`read`/`search`/`fetch`/`store`/`load`/`print`），没有写文件、shell、桌面或 `require`；脚本里路径规则询问/拒绝的路径直接报错，`fetch` 只在 `tools.web` 开启时可用（按 `fetch_url` 的抓取实现），`store`/`load` 只写 `~/.yy/script-store/<会话>/` 的 JSON 文件；只有脚本输出进 transcript，中间内容不进；每次调用都需审批且不可记住。文件工具在所有模式下都拒绝写 `%USERPROFILE%\.yy` 下除 `workspace`/`worktrees` 以外的路径，`bash` 不在其内，靠 `CONFIG_TAMPER` 红线与 `SECRET_EXFIL` 拦常见写法（不防刻意绕过的脚本）。
 - **明文数据**：API key 在 `auth.json`（0600，DPAPI 加密），transcript、目录快照、导出与留底均为明文；详见 `docs/security.md`。
 - 模型接口是 OpenAI 兼容的 Chat Completions（默认）或 OpenAI Responses API（`api: "responses"`）；Azure/Foundry、Anthropic 需要另接 provider。

@@ -85,12 +85,13 @@ func RequiresApproval(name string) bool {
 // mcp_add), which write into the person's .yy folder outside the file sandbox
 // and make instructions or a command part of later chats, ssh_file, which
 // reads and writes files on a remote host outside the local sandbox, per-turn
-// snapshots and /undo, or the desktop_* tools, which drive this computer's
-// screen, mouse and keyboard outside the workspace sandbox. Every mode but
-// unsafe asks before running them.
+// snapshots and /undo, request_tools, which unlocks an MCP server's tools for
+// the turn (those still ask on their own), or the desktop_* tools, which
+// drive this computer's screen, mouse and keyboard outside the workspace
+// sandbox. Every mode but unsafe asks before running them.
 func externalTool(n string) bool {
 	return strings.HasPrefix(n, "mcp__") || n == "run_skill_script" || n == "run_script" || n == "browser_eval" ||
-		n == "skill_install" || n == "mcp_add" || n == "ssh_file" || policy.IsDesktopTool(n)
+		n == "skill_install" || n == "mcp_add" || n == "ssh_file" || n == "request_tools" || policy.IsDesktopTool(n)
 }
 
 // Answer is what the user answered in the approval dialog.
@@ -292,6 +293,11 @@ func (c Call) Label() string {
 		if q := oneLine(args["question"], 100); q != "" {
 			return "research " + q
 		}
+	case "request_tools":
+		if g := oneLine(args["group"], 80); g != "" {
+			return "request_tools " + g
+		}
+		return "request_tools"
 	case "memory_read", "memory_write", "memory_delete", "memory_search", "memory_list":
 		return memoryLabel(c.Name, args)
 	}
@@ -438,6 +444,11 @@ func (c Call) Detail() string {
 		return "Adds an MCP server to config.json."
 	case "research":
 		return "Runs a read-only research subagent in its own context: it may read files, search the workspace, read memory or search the web, and returns a report; it cannot write files, run commands or ask you."
+	case "request_tools":
+		if g := oneLine(args["group"], 80); g != "" {
+			return "Unlocks the MCP server group " + g + " for this turn so its tools can be called by name; each of its tools still asks before it runs."
+		}
+		return "Lists the configured MCP tool groups; nothing runs."
 	case "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete":
 		return memoryDetail(args)
 	}

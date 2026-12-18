@@ -103,23 +103,34 @@ func (t *mcpTool) Call(ctx context.Context, args string) (any, error) {
 	return prefix + out, nil
 }
 
-// mcpTools lists every configured server's tools and mounts them as function
-// tools. A server with more tools than the gateway threshold gets its two
-// gateway tools instead of one function tool per schema, so a large server
-// does not crowd the request with tool schemas. A server that cannot be
-// listed is skipped: one broken server must not keep the others, or yy's own
-// tools, from the model.
-func (a *app) mcpTools(client *mcp.Client) []tool.Tool {
+// mcpGroup is one MCP server's tools as a group: the unit the model requests
+// with request_tools. count is how many tools the server really has, which
+// differs from len(tools) when the server is behind its list/call gateway.
+type mcpGroup struct {
+	name    string
+	tools   []tool.Tool
+	count   int
+	gateway bool
+}
+
+// mcpGroups lists every configured server's tools as groups. A server with
+// more tools than the gateway threshold gets its two gateway tools instead
+// of one function tool per schema, so a large server does not crowd the
+// request with tool schemas. A server that cannot be listed is skipped: one
+// broken server must not keep the others, or yy's own tools, from the model.
+func (a *app) mcpGroups(client *mcp.Client) []mcpGroup {
 	threshold := a.cfg.MCP.gatewayThreshold()
-	var list []tool.Tool
+	var groups []mcpGroup
 	for _, name := range client.ServerNames() {
 		ts, err := client.ListTools(context.Background(), name)
 		if err != nil {
 			continue
 		}
+		g := mcpGroup{name: name, count: len(ts)}
 		if threshold > 0 && len(ts) > threshold && !hasGatewayNameClash(ts) {
+			g.gateway = true
 			for _, call := range []bool{false, true} {
-				list = append(list, tool.ApprovalRequiredFunc(&mcpGatewayTool{
+				g.tools = append(g.tools, tool.ApprovalRequiredFunc(&mcpGatewayTool{
 					client:     client,
 					server:     name,
 					tools:      ts,
@@ -128,17 +139,28 @@ func (a *app) mcpTools(client *mcp.Client) []tool.Tool {
 					shots:      a.shots,
 				}))
 			}
-			continue
+		} else {
+			for _, t := range ts {
+				g.tools = append(g.tools, tool.ApprovalRequiredFunc(&mcpTool{
+					client:     client,
+					server:     name,
+					tool:       t,
+					saveOutput: a.saveOutputFile,
+					shots:      a.shots,
+				}))
+			}
 		}
-		for _, t := range ts {
-			list = append(list, tool.ApprovalRequiredFunc(&mcpTool{
-				client:     client,
-				server:     name,
-				tool:       t,
-				saveOutput: a.saveOutputFile,
-				shots:      a.shots,
-			}))
-		}
+		groups = append(groups, g)
+	}
+	return groups
+}
+
+// mcpTools lists every configured server's tools flattened, without the
+// request_tools grouping; tests use it to check what a server exposes.
+func (a *app) mcpTools(client *mcp.Client) []tool.Tool {
+	var list []tool.Tool
+	for _, g := range a.mcpGroups(client) {
+		list = append(list, g.tools...)
 	}
 	return list
 }

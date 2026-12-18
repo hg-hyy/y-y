@@ -26,6 +26,7 @@ func TestMCPLongOutputSaved(t *testing.T) {
 	long := strings.Repeat("abcdefghij", 2500) // 25000 characters
 	args, _ := json.Marshal(map[string]string{"text": long})
 	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-0", name: "request_tools", args: `{"group":"fake"}`}},
 		modelTurn{call: &modelCall{id: "call-1", name: "mcp__fake__echo", args: string(args)}},
 		modelTurn{text: "all done"},
 	)
@@ -36,9 +37,12 @@ func TestMCPLongOutputSaved(t *testing.T) {
 		c.MCP = mcpConfig{MountTools: &on}
 	})
 	sendPrompt(t, tt, "call the long mcp tool")
-	waitDialog(t, tt, a)
-	if err := tt.Click("Allow"); err != nil {
-		t.Fatal(err)
+	// First the group is unlocked with request_tools, then the tool itself asks.
+	for i := 0; i < 2; i++ {
+		waitDialog(t, tt, a)
+		if err := tt.Click("Allow"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	waitTurnDone(t, tt, a, 2)
 
@@ -89,6 +93,7 @@ func TestMCPImageReachesModel(t *testing.T) {
 	raw := testPNG(t, 3, 2)
 	url := fakeMCPImageHTTP(t, raw)
 	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-0", name: "request_tools", args: `{"group":"fake"}`}},
 		modelTurn{call: &modelCall{id: "call-img", name: "mcp__fake__image", args: "{}"}},
 		modelTurn{text: "I see it"},
 	)
@@ -99,21 +104,29 @@ func TestMCPImageReachesModel(t *testing.T) {
 		c.MCP = mcpConfig{MountTools: &on}
 	})
 	sendPrompt(t, tt, "show me the image")
-	waitDialog(t, tt, a)
-	if err := tt.Click("Allow"); err != nil {
-		t.Fatal(err)
+	for i := 0; i < 2; i++ {
+		waitDialog(t, tt, a)
+		if err := tt.Click("Allow"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	waitTurnDone(t, tt, a, 2)
 
 	results := fm.lastToolResults()
-	if len(results) != 1 || !strings.Contains(results[0], "[image image/png") {
+	var imageResult string
+	for _, r := range results {
+		if strings.Contains(r, "[image image/png") {
+			imageResult = r
+		}
+	}
+	if imageResult == "" {
 		t.Fatalf("MCP tool results = %q, want the image placeholder", results)
 	}
 	want := base64.StdEncoding.EncodeToString(raw)
-	if strings.Contains(results[0], want) {
+	if strings.Contains(imageResult, want) {
 		t.Fatal("the tool result text carries the base64 image payload")
 	}
-	body := fm.bodyAt(1)
+	body := fm.bodyAt(2)
 	msgs, _ := body["messages"].([]any)
 	found := false
 	for _, m := range msgs {
