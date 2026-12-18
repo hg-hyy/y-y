@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"os/exec"
 	"sort"
 	"strings"
@@ -375,23 +374,6 @@ func (h *headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		r2.Header.Set(k, v)
 	}
 	return base.RoundTrip(r2)
-}
-
-// mergeEnv is the current environment with the server's own variables on top.
-func mergeEnv(extra map[string]string) []string {
-	env := os.Environ()
-	if len(extra) == 0 {
-		return env
-	}
-	keys := make([]string, 0, len(extra))
-	for k := range extra {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		env = append(env, k+"="+extra[k])
-	}
-	return env
 }
 
 // tailBuffer keeps the last max bytes written to it, so a server that dies

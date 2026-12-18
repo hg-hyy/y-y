@@ -335,7 +335,9 @@ internal/hooks 316 243
 # client.go under 500 lines.
 # internal/mcp prod 1686 -> 1696: P2 yy_bash checks started programs at runtime
 # (server.go).
-internal/mcp 1696 1199
+# internal/mcp prod 1696 -> 1705: mergeEnv moved to env.go and scrubs the
+# inherited environment through tools.ScrubEnv (keeping client.go under 500).
+internal/mcp 1705 1199
 # internal/memory: long-term memory store (memory.go), index/search/block
 # (index.go) and memory_test.go.
 # internal/memory prod 641 -> 1118, test 279 -> 468: work-log day files,
@@ -478,7 +480,9 @@ internal/snapshot 927 507
 # RunCommandWith (command.go), with the blocked line test.
 # internal/tools prod 3268 -> 3308: DesktopUIAInput, DesktopWindowInput,
 # DesktopClipboardInput and DesktopProcsInput argument shapes (inputs.go).
-internal/tools 3308 2539
+# internal/tools prod 3308 -> 3383, test 2539 -> 2594: env.go (ScrubEnv, used
+# by the shell and MCP stdio children) and env_test.go.
+internal/tools 3383 2594
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

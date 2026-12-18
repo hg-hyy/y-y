@@ -6,6 +6,7 @@
 ## 一句话结论
 
 - **shell 没有沙箱**：`bash` 命令由本机 shell 以当前用户权限直接执行，能做的事和你在终端里手敲一样。
+- **子进程环境已清洗**：`bash`/`bash_async` 与 MCP stdio 子进程不整表继承父进程环境，启动前先经 `ScrubEnv`（`internal/tools/env.go`）去掉名字带 `KEY`/`APIKEY`/`TOKEN`/`SECRET`/`PASSWORD`/`PASSWD`/`CREDENTIAL`/`AUTH`/`COOKIE` 的变量（如 `OPENAI_API_KEY`、`GITHUB_TOKEN`、`DB_PASSWORD`、`GOOGLE_APPLICATION_CREDENTIALS`），只保留 `PATH`/`USERPROFILE`/`SystemRoot`/`TEMP` 等常规变量与 `SSH_AUTH_SOCK`（agent 管道句柄）；MCP server 在 `env` 里显式配置的变量照常传入。只按变量名匹配：值里带口令的连接串（如 `DATABASE_URL`）不会被识别，也不构成隔离。
 - **审批是防误操作，不是隔离边界**：审批弹窗和红线表用来拦住手滑和常见危险命令，不构成安全沙箱，也不能替代系统权限或虚拟机隔离。
 - **`bash` 驱动桌面输入与写工作区外单独询问**：非 `unsafe` 模式下，`bash` 命令若通过 Windows 输入 API（PowerShell `SendKeys`/`SendWait`、`SendInput`、`keybd_event`、`mouse_event`、`user32.dll`、`WM_CHAR`/`WM_KEYDOWN`/`WM_KEYUP`、`Add-Type`）模拟键鼠，一律询问并提示改用 `desktop_*`；若命令会写工作区之外的路径（`>`/`>>` 重定向或 `Out-File`/`Set-Content`/`Add-Content`/`New-Item`/`Remove-Item`/`cp`/`rm`/`mkdir`/`tee` 等写命令，含经 `powershell -Command`、`cmd /c`、`bash -lc` 嵌套），也一律询问（原因显示工作区根）。这两类调用不能被「本会话记住」，弹窗也不出现「始终允许」；判断只是命令文本启发式，脚本或拼接路径可以绕过。
 - **默认审批模式是 `network`**：按能力裁决——工作区内的只读自动放行，写文件、执行命令、联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、含网络模式的 `bash`）与截屏/外部工具（MCP 工具、`desktop_*` 等）先弹窗询问；
@@ -85,6 +86,11 @@
 命令**以当前用户权限运行**，工作目录是会话项目文件夹（无项目时是主目录）。它可以读写你有权限的
 任何文件、访问网络、启动子进程。yy 没有容器、没有低权限账户、没有系统调用过滤，也没有把命令放进
 虚拟机。想获得真正的隔离，请自行在受限账户、容器或虚拟机里运行 yy。
+
+子进程启动前，yy 会把继承的环境变量清洗一遍（`internal/tools/env.go` 的 `ScrubEnv`）：名字带凭据含义的变量
+（`*_API_KEY`、`*_TOKEN`、`*_SECRET`、`*_PASSWORD`、`GOOGLE_APPLICATION_CREDENTIALS` 等）不会传给 `bash`/`bash_async`
+与 MCP stdio 子进程，只留常规路径变量和 `SSH_AUTH_SOCK`，所以模型执行 `env` 看不到你在自己 shell 里导出的 key。
+这是按变量名过滤：值里带凭据的变量（如带口令的连接串）仍会传下去；MCP server 自己 `env` 里配的变量也照常传入。
 
 `workspace_write` 沙箱只作用于文件工具（`read_file` / `write_file` / `edit_file`），阻止通过 `..`
 或绝对路径走出工作区；它不限制 shell，也不限制 `bash` 里执行的 `rm`、`mv`、重定向等操作。
@@ -256,7 +262,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 能力 | 运行方式 | 审批/限制 |
 |---|---|---|
 | `read_file` / `write_file` / `edit_file` | 进程内读写工作区文件 | 受沙箱（`workspace_write`/`off`/`danger_full_access`）与路径规则表限制（`floor`/用户/`preset`/默认；规则拒绝直接拒绝并写审计，规则询问弹窗显示规则 id）；`always` 下写/改询问，`network` 下写/改询问，`auto` 下工作区内自动放行；工作区外的读在 `network`/`always` 下询问；写入通过已校验的句柄完成（`sandbox.OpenWrite`：不跟随重解析点打开，核对句柄最终路径仍在工作区内且不在 `~/.yy` 数据目录），防止检查后被换成链接（见第 1 节） |
-| `bash` | 本机 shell，当前用户权限；子进程在 Windows 上以挂起方式创建并加入 kill-on-close 的 Job Object（另设 2 GiB 内存与 64 进程上限，限制整棵进程树），其他系统放入独立进程组 | 危险命令与联网命令按模式审批（默认 `network` 下联网命令询问）；红线硬拒；**无 OS 沙箱**；`unsafe` 之外，通过 Windows 输入 API 模拟键鼠的命令一律询问（提示改用 `desktop_*`），写工作区外路径的命令一律询问（`>`/`>>`、PowerShell/cmd 写命令、嵌套 shell），这两类不能记住或始终允许；超时/取消/结束时结束整棵子进程树（`internal/procjob`） |
+| `bash` | 本机 shell，当前用户权限；子进程在 Windows 上以挂起方式创建并加入 kill-on-close 的 Job Object（另设 2 GiB 内存与 64 进程上限，限制整棵进程树），其他系统放入独立进程组 | 危险命令与联网命令按模式审批（默认 `network` 下联网命令询问）；红线硬拒；**无 OS 沙箱**；`unsafe` 之外，通过 Windows 输入 API 模拟键鼠的命令一律询问（提示改用 `desktop_*`），写工作区外路径的命令一律询问（`>`/`>>`、PowerShell/cmd 写命令、嵌套 shell），这两类不能记住或始终允许；超时/取消/结束时结束整棵子进程树（`internal/procjob`）；子进程环境经 `ScrubEnv` 去掉凭据变量（见第 1 节） |
 | `rg` | 调用本机 ripgrep 进程按正则搜索工作区文本（`path`/`glob`/`ignore_case`/`max_results`，30 秒超时） | 只读、不弹审批；路径经文件沙箱读检查（不能搜工作区之外）；本机需已安装 ripgrep |
 | `fetch_url` | 进程内 HTTP 抓取网页/文本 | 联网工具；`network`/`always` 下询问 |
 | `web_search` | 进程内把查询 POST 到 DuckDuckGo HTML 结果页（或 `YY_SEARCH_ENDPOINT` 指定的镜像/代理）并解析标题/链接/摘要 | 联网工具；`network`/`always` 下询问；`tools.web=false` 与 `fetch_url` 一起关闭；查询内容会发给该端点 |
@@ -264,7 +270,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | `ask_user` | 进程内弹窗向用户提问（`options` 显示为按钮，另有自定义文本输入框），把回答作为工具结果返回 | 只读、无副作用，不需审批；headless 或无人回答时直接告诉模型自行决定；同时只开一个问题，10 分钟超时 |
 | `ssh` | 用 `golang.org/x/crypto/ssh` 连远端主机执行一条命令；私钥来自 `~/.ssh` 或 ssh-agent（`identity_file` 解析链接后必须仍在 `~/.ssh` 内），连接与握手受 15 秒上限约束，主机密钥按 `known_hosts` 校验，不支持密码交互 | 命令工具，与 `bash` 同级：需审批，远端命令文本同样过红线、SECRET_EXFIL 与危险命令规则；`network`/`always` 下询问；超过 20000 字符的输出完整保存到会话 `outputs/`；远端主机上的权限与文件**不受本机沙箱约束** |
 | `ssh_file` | 用 `github.com/pkg/sftp` 在远端主机读写文件（`read`/`write`/`list`）；认证与 `known_hosts` 校验同 `ssh`，每次调用新建连接（15 秒握手、整次 60 秒超时），`read` 读 32 KiB 后按 UTF-8 截到 8000 字符（`offset` 字节偏移），`write` ≤1 MiB（超限报错不写，先写同目录临时文件再改名覆盖，目标为符号链接时拒绝），`list` 按名升序 ≤200 条；不展开 `~`，无删除/重命名/建目录/改权限 | 按外部工具审批：`auto`/`network`/`always` 每次询问、`unsafe` 放行；**不可「本会话记住」**（弹窗不显示复选框）；`policy.ReachesNetwork` 计为联网工具；不是命令工具，不走红线；远端路径**不受本地沙箱、快照、`/undo`、`/diff` 约束**；`/plan` 下不挂载 |
-| MCP tools | `yy mcp` 配置的 stdio 子进程或 HTTP 服务；stdio 子进程同样放进 kill-on-close 的 Job Object（含内存与进程上限） | 打开 `mcp.mount_tools` 时请求里只挂 `request_tools`：它按 server 分组列组或解锁一组（一次一组、换组替换、每次运行开始重置），组内工具以 `mcp__<server>__<tool>` 形式在解锁后才能调用，未解锁调用被 `gatedTool` 拒绝；`request_tools` 与组内每次调用都按外部工具审批（`unsafe` 外，不可记住）；单个 server 工具数超过 `mcp.gateway_threshold`（默认 15）时该组改为 `mcp__<server>__list_tools` 与 `mcp__<server>__call_tool` 两个网关工具，网关本身同样按外部工具审批，`call_tool` 再按直接挂载的同一路径调用（输出落盘、图片与截断一致），参数必须是 JSON 对象；stdio server 以当前用户权限运行；超过 20000 字符的结果截断显示，完整内容保存到会话 `outputs/` |
+| MCP tools | `yy mcp` 配置的 stdio 子进程或 HTTP 服务；stdio 子进程同样放进 kill-on-close 的 Job Object（含内存与进程上限） | 打开 `mcp.mount_tools` 时请求里只挂 `request_tools`：它按 server 分组列组或解锁一组（一次一组、换组替换、每次运行开始重置），组内工具以 `mcp__<server>__<tool>` 形式在解锁后才能调用，未解锁调用被 `gatedTool` 拒绝；`request_tools` 与组内每次调用都按外部工具审批（`unsafe` 外，不可记住）；单个 server 工具数超过 `mcp.gateway_threshold`（默认 15）时该组改为 `mcp__<server>__list_tools` 与 `mcp__<server>__call_tool` 两个网关工具，网关本身同样按外部工具审批，`call_tool` 再按直接挂载的同一路径调用（输出落盘、图片与截断一致），参数必须是 JSON 对象；stdio 子进程环境经 `ScrubEnv` 清洗后继承，server `env` 显式配置的变量照常传入；stdio server 以当前用户权限运行；超过 20000 字符的结果截断显示，完整内容保存到会话 `outputs/` |
 | `research` | 进程内只读研究子代理：新建独立会话，只挂白名单只读工具（`read_file`、`rg`、`calculate`、`now`、`fetch_url`、`web_search`、`memory_read`、`memory_search`、`memory_list`），在独立上下文里调查后把不超过 8000 字符的报告交回主代理；中间文件内容不进主 transcript；单次 2 分钟超时，与主轮次共享工具预算与用量统计 | 主代理调用按外部工具且计为联网：`network`/`always` 询问、`auto` 也询问、`unsafe` 放行，**不可「本会话记住」**；子代理内每次调用过红线与 `auto` 裁决，需要询问或不在白名单的调用直接拒绝（不弹窗、不能升级为人工审批），不能调用 `research`/`bash`/写文件/装技能；`/plan` 与 `/tools off` 下不挂载 |
 | Skills 脚本 | 复制到临时目录后用 python/node/bash/pwsh 执行；独立 60 秒超时并结束子进程树，输出截到 8000 字符 | 仅在开启 skills provider 时可用；`run_skill_script` 需审批（`unsafe` 外），且不能被“本会话记住”；`/plan` 下不挂载 |
 | `browser_open` / `browser_snapshot` / `browser_screenshot` / `browser_click` / `browser_type` / `browser_eval` | 在右侧面板的 WebView2 页面里加载、读取、截图、点击、输入或执行 JS（headless 无窗口，直接返回提示）；`browser_screenshot` 用 `WebView.CapturePage()` 取 PNG 并作为图片附给模型（只随该步一次） | 都需审批：`network`/`always` 下询问；`browser_eval` 按外部工具对待，`auto` 下也询问；`tools.web=false` 时与 `fetch_url`/`web_search` 一起关闭。页面里的操作带着你的登录态，可触发真实提交；截图内容会发给模型 |
@@ -290,6 +296,8 @@ MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**�
 同样来自模型，页面里的指令只是数据；`browser_click` / `browser_type` 可能在你已登录的网站上提交表单或确认操作，
 批准前请看清弹窗里的目标与文字。桌面工具把鼠标和键盘交给模型操作真实桌面：批准前看清坐标、按钮、文字与按键组合，
 一次误点或误输入可能改到别的窗口；不确定时先按全局快捷键 `Ctrl+Alt+Esc` 急停。
+路径规则表与文件沙箱只覆盖文件路径：Windows 注册表（`HKLM`/`HKCU`）、命名管道、COM 对象、服务与计划任务
+不在其内，`bash` 与桌面工具都可以操作它们，只能靠审批、红线与你的判断把关。
 
 ## 6. 右侧面板终端与终端库
 

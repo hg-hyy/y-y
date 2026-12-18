@@ -188,7 +188,7 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 	if run.Dir != "" {
 		cmd.Dir = run.Dir
 	}
-	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1")
+	cmd.Env = append(ScrubEnv(os.Environ()), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1")
 	cmd.Env = append(cmd.Env, run.Env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
