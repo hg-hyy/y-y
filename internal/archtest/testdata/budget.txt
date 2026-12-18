@@ -221,7 +221,10 @@ cmd/yy 12 0
 # notification cards, entry.go hidden launch at login, raiseNotice semantics, and
 # desktopsections_test.go; costConfig moved to costconfig.go and contextPanel to
 # contextpanel.go to keep config.go under 500 lines and view.go under its cap.
-internal/app 22536 22280
+# internal/app prod 22536 -> 22562, test 22280 -> 22317: send test notification
+# button on the notifications card, deliverNotice playing yy's own alert sound
+# with silent banners, and TestTestNotification.
+internal/app 22562 22317
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).

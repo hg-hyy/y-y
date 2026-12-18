@@ -43,6 +43,9 @@ func (a *app) settingsGeneral() {
 		settingsCard(tr("Notifications", "通知"), func() {
 			settingsToggleRow(tr("Desktop notifications", "桌面通知"), a.fNotify)
 			settingsToggleRow(tr("Notification sound", "提示音"), a.fSound)
+			settingsRow(tr("Test notification", "测试通知"), func() {
+				ui.Button(tr("Send", "发送")).OnClick(a.testNotice)
+			})
 		})
 		settingsSection(tr("Updates", "更新"), a.settingsUpdateSection)
 	})

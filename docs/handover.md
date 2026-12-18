@@ -814,3 +814,9 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **通知与提示音（`internal/app/notify.go`）**：`notice` 新增 `Silent bool`，映射到 `mygo.NotificationOptions.Silent`。`raiseNotice` 语义：通知关 + 提示音开 → 只调用 `beep`；通知开 + 提示音关 → 通知 `Silent: true`；通知开 + 提示音开 → 正常通知；两者都关 → 无动作。
 - **通用页（`internal/app/generalsettings.go`、`settingsio.go`、`view.go`）**：「快捷键」与「更新」之间新增「启动 / Startup」卡（开关「开机启动 / Start on login」）和「通知 / Notifications」卡（开关「桌面通知 / Desktop notifications」「提示音 / Notification sound」），新增 `settingsToggleRow` 复用 `settingsRow` + `settingsSwitch`；`view.go` 新增 `fOpenAtLogin`/`fNotify`/`fSound` 信号（与 `fMemory` 合并声明），并把 `contextPanel`/`contextFooter` 移到新文件 `contextpanel.go` 以留在 1252 行上限内（1182 行）。`openSettings` 回填（开机启动用 `openAtLoginState()`），`saveSettings` 写入三个配置字段并调用 `applyOpenAtLogin()`；写入失败弹 Toast「无法修改开机启动设置」且不关闭弹窗。
 - **测试与门禁**：新增 `internal/app/desktopsections_test.go`——`TestDesktopSettings`（默认值、通用页两张卡与三个开关、滚动后点击切换、保存/重载/重开还原、两次保存调用序列）、`TestNotificationSwitches`（四种通知/提示音组合）、`TestOpenAtLoginSync`（配置关闭不调用、开启且系统未注册补写一次、再同步不再写）；`generalsettings_test.go` 的页面顺序加入 `Startup`、`Notifications`，`settings_test.go` 的通用页期望文本补三项。全量 `go test ./internal/app -count=1` 与 `go vet ./internal/app` 通过，`YY_GOLDEN=1` 视觉基线通过。`budget.txt` 上调 `internal/app 22536 22280`（注明原因）。
+
+## 58. 2026-12-18 通知提示音改为显式提示音与测试通知按钮
+
+- **声音与横幅解耦（`internal/app/notify.go`）**：`raiseNotice` 抽出 `deliverNotice(n, notifyOn, soundOn, onClick)`——提示音开启时始终调用 `a.beep()`（`mygo.Shell.Beep`，即 `MessageBeep(0)`），横幅始终以 `Silent: true` 显示，不再依赖系统 toast 自带提示音，避免系统通知静音时听不到声音或与 toast 声音叠加；横幅关闭时只响提示音。新增 `noticeTest = "yy-test"`。
+- **测试通知（`internal/app/notify.go`、`generalsettings.go`）**：通用页「通知」卡新增「测试通知 / Test notification」行，右侧「发送 / Send」按钮调用 `testNotice()`：按表单当前（未保存）的桌面通知/提示音开关走 `deliverNotice`，两者都关时应用内 Toast 提示「桌面通知和提示音都已关闭」。用于保存前直接验证提示音与通知横幅。
+- **测试与门禁**：`TestNotificationSwitches` 更新为「声音由 beep 负责、横幅 Silent」的断言；新增 `TestTestNotification` 覆盖表单四种开关组合。`budget.txt` 上调 `internal/app 22562 22317`（注明原因）。

@@ -108,8 +108,9 @@ func TestDesktopSettings(t *testing.T) {
 }
 
 // TestNotificationSwitches checks what the notification and sound switches
-// do: both on raises a banner with its sound, banners off beeps when the
-// sound is on, both off raises nothing, and sound off shows a silent banner.
+// do: both on raises a banner and plays the alert sound, banners off beeps
+// when the sound is on, both off raises nothing, and sound off shows the
+// banner without a sound.
 func TestNotificationSwitches(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
@@ -120,7 +121,7 @@ func TestNotificationSwitches(t *testing.T) {
 	call := approval.Call{Name: "fetch_url", Arguments: `{"url":"http://127.0.0.1/x"}`}
 
 	a.notifyApproval(call)
-	if len(*got) != 1 || (*got)[0].n.Silent || beeps != 0 {
+	if len(*got) != 1 || !(*got)[0].n.Silent || beeps != 1 {
 		t.Fatalf("default: %d notices, %d beeps, %+v", len(*got), beeps, *got)
 	}
 
@@ -128,7 +129,7 @@ func TestNotificationSwitches(t *testing.T) {
 	*got = nil
 	a.cfg.Notify = boolPtr(false)
 	a.notifyApproval(call)
-	if len(*got) != 0 || beeps != 1 {
+	if len(*got) != 0 || beeps != 2 {
 		t.Fatalf("banners off: %d notices, %d beeps", len(*got), beeps)
 	}
 
@@ -136,15 +137,51 @@ func TestNotificationSwitches(t *testing.T) {
 	*got = nil
 	a.cfg.Sound = boolPtr(false)
 	a.notifyApproval(call)
+	if len(*got) != 0 || beeps != 2 {
+		t.Fatalf("both off: %d notices, %d beeps", len(*got), beeps)
+	}
+
+	// Sound off, banners on: a banner with no sound.
+	a.cfg.Notify = boolPtr(true)
+	a.notifyApproval(call)
+	if len(*got) != 1 || !(*got)[0].n.Silent || beeps != 2 {
+		t.Fatalf("sound off: %d notices, %d beeps, %+v", len(*got), beeps, *got)
+	}
+}
+
+// TestTestNotification checks the test button follows the form's switches
+// before they are saved: banner with sound, silent banner, beep only, and
+// nothing when both are off.
+func TestTestNotification(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	got := captureNotices(a)
+	beeps := 0
+	a.beep = func() { beeps++ }
+
+	a.testNotice()
+	if len(*got) != 1 || (*got)[0].n.ID != noticeTest || !(*got)[0].n.Silent || beeps != 1 {
+		t.Fatalf("both on: %d notices, %d beeps, %+v", len(*got), beeps, *got)
+	}
+
+	*got = nil
+	a.fSound.Set(false)
+	a.testNotice()
+	if len(*got) != 1 || !(*got)[0].n.Silent || beeps != 1 {
+		t.Fatalf("sound off: %d notices, %d beeps, %+v", len(*got), beeps, *got)
+	}
+
+	*got = nil
+	a.fNotify.Set(false)
+	a.testNotice()
 	if len(*got) != 0 || beeps != 1 {
 		t.Fatalf("both off: %d notices, %d beeps", len(*got), beeps)
 	}
 
-	// Sound off, banners on: a silent banner.
-	a.cfg.Notify = boolPtr(true)
-	a.notifyApproval(call)
-	if len(*got) != 1 || !(*got)[0].n.Silent || beeps != 1 {
-		t.Fatalf("sound off: %d notices, %d beeps, %+v", len(*got), beeps, *got)
+	a.fSound.Set(true)
+	a.testNotice()
+	if len(*got) != 0 || beeps != 2 {
+		t.Fatalf("banners off: %d notices, %d beeps", len(*got), beeps)
 	}
 }
 
