@@ -11,13 +11,17 @@ import (
 	"github.com/egoist/mygo/ui/chart"
 )
 
+// usageChartBars is how many chats the chart draws: five bars leave each
+// label room to breathe in the settings sheet.
+const usageChartBars = 5
+
 // usageChart draws the top chats' tokens as stacked bars: input below and
 // output above, with a legend and the total cost, so the largest users and
 // their split stand out at a glance.
 func usageChart(rows []usageRow, totals usageTotals) {
 	n := len(rows)
-	if n > 8 {
-		n = 8
+	if n > usageChartBars {
+		n = usageChartBars
 	}
 	if n == 0 {
 		return
@@ -63,14 +67,15 @@ func usageChart(rows []usageRow, totals usageTotals) {
 	})
 }
 
-// shortUsageLabel cuts a chat title for a chart axis label.
+// shortUsageLabel cuts a chat title for a chart axis label: five
+// characters fit under a bar without running into the next label.
 func shortUsageLabel(title string) string {
 	title = convTitle(title)
 	if strings.TrimSpace(title) == "" {
 		title = tr("New chat", "新聊天")
 	}
-	if r := []rune(title); len(r) > 8 {
-		return string(r[:8]) + "…"
+	if r := []rune(title); len(r) > 5 {
+		return string(r[:5]) + "…"
 	}
 	return title
 }

@@ -12,7 +12,6 @@ import (
 // settingsMemory is the long-term memory switch on the model page, with
 // where the notes live and how many each scope holds.
 func (a *app) settingsMemory() {
-	ui.Text(tr("Long-term memory", "长期记忆")).Style(s.FontSize(12), s.TextColor(fgMuted))
 	ui.Checkbox(a.fMemory, tr("Keep long-term memory between chats", "在聊天之间保留长期记忆"))
 	root, err := memoryRoot()
 	if err != nil {

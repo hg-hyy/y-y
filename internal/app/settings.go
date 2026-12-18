@@ -1,17 +1,10 @@
 package app
 
 import (
-	"fmt"
-	"math"
-	"sort"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"yy/internal/applog"
-	"yy/internal/session"
 )
 
 // The pages of the settings dialog, in the order of its navigation.
@@ -140,43 +133,99 @@ func settingsPage(body func()) {
 	})
 }
 
-// settingsModel is the page of the model endpoints, the MCP servers and the
-// skills provider. Auto-compact lives in the context panel under the
-// composer, not here.
+// settingsModel is the page of the model endpoints, the speech-to-text
+// endpoint, the MCP servers, the skills provider and the long-term memory.
+// Auto-compact lives in the context panel under the composer, not here.
 func (a *app) settingsModel() {
 	settingsPage(func() {
-		a.selectField(tr("Provider", "服务商"), a.fProvider, []string{"openai"}, func(v string) string { return v })
-		a.textField(tr("Base URL", "接口地址"), a.fBase, "https://api.openai.com/v1", false)
-		a.textField(tr("API key", "API 密钥"), a.fKey, "sk-…", true)
-		a.textField(tr("Model", "模型"), a.fModel, "gpt-4.1-mini", false)
-		a.textField(tr("Speech-to-text base URL (optional)", "语音转写接口地址（可选）"), a.fSTTBase, "https://api.openai.com/v1", false)
-		a.textField(tr("Speech-to-text model (optional)", "语音转写模型（可选）"), a.fSTTModel, "whisper-1", false)
-		a.textField(tr("Speech-to-text API key (optional)", "语音转写 API 密钥（可选）"), a.fSTTKey, "sk-…", true)
-		a.settingsMCP()
-		a.settingsSkills()
-		a.settingsMemory()
+		settingsCard(tr("Model endpoint", "模型接口"), func() {
+			a.selectField(tr("Provider", "服务商"), a.fProvider, []string{"openai"}, func(v string) string { return v })
+			a.textField(tr("Base URL", "接口地址"), a.fBase, "https://api.openai.com/v1", false)
+			a.textField(tr("API key", "API 密钥"), a.fKey, "sk-…", true)
+			a.textField(tr("Model", "模型"), a.fModel, "gpt-4.1-mini", false)
+		})
+		settingsCard(tr("Speech-to-text", "语音转写"), func() {
+			a.textField(tr("Speech-to-text base URL (optional)", "语音转写接口地址（可选）"), a.fSTTBase, "https://api.openai.com/v1", false)
+			a.textField(tr("Speech-to-text model (optional)", "语音转写模型（可选）"), a.fSTTModel, "whisper-1", false)
+			a.textField(tr("Speech-to-text API key (optional)", "语音转写 API 密钥（可选）"), a.fSTTKey, "sk-…", true)
+		})
+		settingsCard(tr("MCP servers", "MCP 服务"), a.settingsMCP)
+		settingsCard(tr("Skills", "技能"), a.settingsSkills)
+		settingsCard(tr("Long-term memory", "长期记忆"), a.settingsMemory)
 	})
 }
 
 // settingsSecurity is the page of the approval gate: its mode, the sandbox,
-// the trusted folders and the log of what went through it.
+// the rules, the trusted folders, the hooks and the two logs.
 func (a *app) settingsSecurity() {
 	settingsPage(func() {
-		a.selectField(tr("Approval mode", "审批模式"), a.fApproval, []string{"auto", "network", "always"}, approvalName)
-		a.selectField(tr("Sandbox", "沙箱"), a.fSandbox, []string{"workspace_write", "off", "danger_full_access"}, sandboxName)
-		a.settingsRules()
-		a.settingsTrust()
-		a.settingsHooks()
+		settingsCard(tr("Approval", "审批"), func() {
+			a.selectField(tr("Approval mode", "审批模式"), a.fApproval, []string{"auto", "network", "always"}, approvalName)
+			a.selectField(tr("Sandbox", "沙箱"), a.fSandbox, []string{"workspace_write", "off", "danger_full_access"}, sandboxName)
+		})
+		settingsCard(tr("Sandbox rules", "沙箱规则"), a.settingsRules)
+		settingsCard(tr("Standing allows", "始终允许"), a.settingsStandingAllows)
+		settingsCard(tr("Trusted folders", "信任目录"), a.settingsTrust)
+		settingsCard(tr("Hooks", "Hooks"), a.settingsHooks)
 		a.settingsApprovalLog()
 		a.settingsAuditLog()
 	})
 }
 
-// settingsAuditLog shows the newest audit trail lines and an export button.
+// approvalLogPreview is how many approval records the card lists before
+// offering to show the rest.
+const approvalLogPreview = 10
+
+// settingsApprovalLog shows the approval records in a card that starts
+// folded: its heading holds the count and Clear log, and opening it lists
+// the newest records first.
+func (a *app) settingsApprovalLog() {
+	open := ui.NewSignal(false)
+	showAll := ui.NewSignal(false)
+	ui.Dynamic(func() {
+		recs := a.approvals.Get()
+		if len(recs) == 0 {
+			settingsCard(tr("Approval log", "审批记录"), func() {
+				ui.Text(tr("No approval records yet.", "暂无审批记录。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
+			})
+			return
+		}
+		settingsCardOpen(tr("Approval log", "审批记录"), recordCountText(len(recs)), func() {
+			ui.Button(tr("Clear log", "清空记录")).OnClick(a.clearApprovals)
+		}, open, func() {
+			ui.Dynamic(func() {
+				recs := a.approvals.Get()
+				shown := recs
+				if !showAll.Get() && len(shown) > approvalLogPreview {
+					shown = shown[:approvalLogPreview]
+				}
+				for _, rec := range shown {
+					a.approvalRow(rec)
+				}
+				if len(recs) > approvalLogPreview {
+					label := tr("Show all ", "显示全部 ") + itoa(len(recs)) + tr(" records", " 条")
+					if showAll.Get() {
+						label = tr("Show less", "收起")
+					}
+					ui.Button(label).OnClick(func() { showAll.Set(!showAll.Peek()) })
+				}
+			})
+		})
+	})
+}
+
+// settingsAuditLog shows the newest audit trail lines in a card that
+// starts folded, with the export button in its heading.
 func (a *app) settingsAuditLog() {
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingTop(8)).Children(func() {
-		ui.Text(tr("Audit log", "审计日志")).Style(s.FontSize(12), s.TextColor(fgMuted))
-		ui.Spacer()
+	open := ui.NewSignal(false)
+	lines := auditRecentTexts(8)
+	if len(lines) == 0 {
+		settingsCard(tr("Audit log", "审计日志"), func() {
+			ui.Text(tr("No audit records yet.", "暂无审计记录。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
+		})
+		return
+	}
+	settingsCardOpen(tr("Audit log", "审计日志"), recordCountText(len(lines)), func() {
 		ui.Button(tr("Export audit log", "导出审计日志")).OnClick(func() {
 			go func() {
 				path, err := exportAuditLog()
@@ -192,34 +241,12 @@ func (a *app) settingsAuditLog() {
 				})
 			}()
 		})
-	})
-	lines := auditRecentTexts(8)
-	if len(lines) == 0 {
-		ui.Text(tr("No audit records yet.", "暂无审计记录。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
-		return
-	}
-	for _, line := range lines {
-		ui.Text(line).Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(2))
-	}
-}
-
-// settingsApprovalLog lists the approval records, newest first.
-func (a *app) settingsApprovalLog() {
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingTop(4)).Children(func() {
-		ui.Text(tr("Approval log", "审批记录")).Style(s.FontSize(12), s.TextColor(fgMuted))
-		ui.Spacer()
-		ui.Show(func() bool { return len(a.approvals.Get()) > 0 }, func() {
-			ui.Button(tr("Clear log", "清空记录")).OnClick(a.clearApprovals)
-		}, nil)
-	})
-	ui.Dynamic(func() {
-		recs := a.approvals.Get()
-		if len(recs) == 0 {
-			ui.Text(tr("No approval records yet.", "暂无审批记录。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
-			return
-		}
-		for _, rec := range recs {
-			a.approvalRow(rec)
+	}, open, func() {
+		for _, line := range lines {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(6, 8), s.Radius(8),
+				s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
+				ui.Text(line).Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(2))
+			})
 		}
 	})
 }
@@ -227,7 +254,7 @@ func (a *app) settingsApprovalLog() {
 // approvalRow is one record of the approval log.
 func (a *app) approvalRow(rec approvalRecord) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(8, 10), s.Radius(10),
-		s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
+		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(rec.Tool).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText),
 				s.MaxLines(1), s.MinWidth(0), s.Shrink(1))
@@ -289,243 +316,17 @@ func approvalRecordLine(rec approvalRecord) string {
 	return line
 }
 
-// usageRow is one chat's token use, as the usage page lists it.
-type usageRow struct {
-	Title           string
-	Model           string
-	InputTokens     int64
-	OutputTokens    int64
-	CachedTokens    int64
-	ReasoningTokens int64
-	CostMicros      int64
-	CostKnown       bool
-	Turns           int
-	UpdatedAt       time.Time
-}
-
-// tokens is what the chat used: the tokens sent plus the tokens generated.
-func (r usageRow) tokens() int64 { return r.InputTokens + r.OutputTokens }
-
-// usageTotals adds up the rows the usage page shows.
-type usageTotals struct {
-	Chats           int
-	InputTokens     int64
-	OutputTokens    int64
-	CachedTokens    int64
-	ReasoningTokens int64
-	CostMicros      int64
-	UnknownCost     bool
-}
-
-// collectUsage reads every chat's meta.json and returns one row per chat
-// that has used tokens, the chats that used the most first.
-func collectUsage(root string) []usageRow {
-	infos, err := session.List(root)
-	if err != nil {
-		applog.Printf("usage: sessions unreadable: %v", err)
-		return nil
-	}
-	rows := make([]usageRow, 0, len(infos))
-	for _, info := range infos {
-		m := info.Meta
-		if m.InputTokens == 0 && m.OutputTokens == 0 && m.CachedTokens == 0 && m.ReasoningTokens == 0 {
-			continue
-		}
-		title := m.Title
-		if title == "" {
-			title = "New chat"
-		}
-		updated := m.UpdatedAt
-		if updated.IsZero() {
-			updated = m.CreatedAt
-		}
-		cost := m.CostMicros
-		if cost == 0 && m.CostKnown && m.CostUSD > 0 {
-			cost = int64(math.Round(m.CostUSD * 1e6))
-		}
-		rows = append(rows, usageRow{
-			Title:           title,
-			Model:           m.Model,
-			InputTokens:     m.InputTokens,
-			OutputTokens:    m.OutputTokens,
-			CachedTokens:    m.CachedTokens,
-			ReasoningTokens: m.ReasoningTokens,
-			CostMicros:      cost,
-			CostKnown:       m.CostKnown,
-			Turns:           m.Turn,
-			UpdatedAt:       updated,
-		})
-	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].tokens() != rows[j].tokens() {
-			return rows[i].tokens() > rows[j].tokens()
-		}
-		return rows[i].UpdatedAt.After(rows[j].UpdatedAt)
-	})
-	return rows
-}
-
-// totalUsage adds up the rows.
-func totalUsage(rows []usageRow) usageTotals {
-	var t usageTotals
-	t.Chats = len(rows)
-	for _, r := range rows {
-		t.InputTokens += r.InputTokens
-		t.OutputTokens += r.OutputTokens
-		t.CachedTokens += r.CachedTokens
-		t.ReasoningTokens += r.ReasoningTokens
-		if r.CostKnown {
-			t.CostMicros += r.CostMicros
-		} else {
-			t.UnknownCost = true
-		}
-	}
-	return t
-}
-
-// refreshUsage loads the chats' token use for the usage page.
-func (a *app) refreshUsage() {
-	if a.usageRows == nil {
-		return
-	}
-	a.usageRows.Set(collectUsage(a.sessionRoot()))
-}
-
-// settingsUsage is the page of token consumption: the totals of every chat
-// and one row per chat, the largest use first.
-func (a *app) settingsUsage() {
-	settingsPage(func() {
-		ui.Dynamic(func() {
-			rows := a.usageRows.Get()
-			if len(rows) == 0 {
-				ui.Text(tr("Token usage", "Token 消耗")).Style(s.FontSize(12), s.TextColor(fgMuted))
-				ui.Text(tr("No token usage recorded yet.", "暂无 Token 消耗记录。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
-				return
-			}
-			totals := totalUsage(rows)
-			ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(8, 10), s.Radius(10),
-				s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Text(tr("Total tokens", "总 Token")).Style(s.FontSize(12), s.TextColor(fgMuted))
-					ui.Spacer()
-					ui.Text(fmtTokens(totals.InputTokens+totals.OutputTokens)+tr(" tokens", " Token")).
-						Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText))
-				})
-				ui.Text(usageTotalsLine(totals)).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(2))
-			})
-			usageChart(rows, totals)
-			for _, row := range rows {
-				usageRowView(row)
-			}
-		})
-	})
-}
-
-// usageRowView is one chat's line in the usage list.
-func usageRowView(row usageRow) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(8, 10), s.Radius(10),
-		s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.Text(convTitle(row.Title)).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText),
-				s.MaxLines(1), s.MinWidth(0), s.Shrink(1))
-			ui.Spacer()
-			ui.Text(fmtTokens(row.tokens())+tr(" tok", " Token")).Style(s.FontSize(11.5), s.TextColor(fgText))
-		})
-		ui.Text(usageRowTokens(row)).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(1))
-		ui.Text(usageRowMeta(row)).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(1))
-	})
-}
-
-// usageRowTokens is the in/out/cached line of a usage row.
-func usageRowTokens(row usageRow) string {
-	parts := []string{
-		tr("in ", "输入 ") + fmtTokens(row.InputTokens),
-		tr("out ", "输出 ") + fmtTokens(row.OutputTokens),
-		tr("cached ", "缓存 ") + fmtTokens(row.CachedTokens),
-	}
-	if row.ReasoningTokens > 0 {
-		parts = append(parts, tr("reasoning ", "推理 ")+fmtTokens(row.ReasoningTokens))
-	}
-	return strings.Join(parts, " · ")
-}
-
-// usageRowMeta is the cost, model, turns and time line of a usage row.
-func usageRowMeta(row usageRow) string {
-	parts := []string{tr("cost unknown", "费用未知")}
-	if row.CostKnown {
-		parts[0] = fmtUsageCost(row.CostMicros)
-	}
-	if row.Model != "" {
-		parts = append(parts, row.Model)
-	}
-	if row.Turns > 0 {
-		parts = append(parts, turnsText(row.Turns))
-	}
-	if !row.UpdatedAt.IsZero() {
-		parts = append(parts, row.UpdatedAt.Local().Format("2006-01-02 15:04"))
-	}
-	return strings.Join(parts, " · ")
-}
-
-// usageTotalsLine is the breakdown under the total.
-func usageTotalsLine(t usageTotals) string {
-	parts := []string{
-		tr("in ", "输入 ") + fmtTokens(t.InputTokens),
-		tr("out ", "输出 ") + fmtTokens(t.OutputTokens),
-		tr("cached ", "缓存 ") + fmtTokens(t.CachedTokens),
-	}
-	if t.ReasoningTokens > 0 {
-		parts = append(parts, tr("reasoning ", "推理 ")+fmtTokens(t.ReasoningTokens))
-	}
-	switch {
-	case t.UnknownCost && t.CostMicros > 0:
-		parts = append(parts, fmtUsageCost(t.CostMicros)+tr(" + unknown", " + 未知"))
-	case t.UnknownCost:
-		parts = append(parts, tr("cost unknown", "费用未知"))
-	default:
-		parts = append(parts, fmtUsageCost(t.CostMicros))
-	}
-	parts = append(parts, chatsText(t.Chats))
-	return strings.Join(parts, " · ")
-}
-
-// fmtUsageCost formats a cost in micro-dollars as the meter shows it.
-func fmtUsageCost(micros int64) string {
-	usd := float64(micros) / 1e6
-	if usd > 0 && usd < 0.01 {
-		return fmt.Sprintf("$%.4f", usd)
-	}
-	return fmt.Sprintf("$%.2f", usd)
-}
-
-// turnsText names a turn count.
-func turnsText(n int) string {
-	if n == 1 {
-		return tr("1 turn", "1 轮")
-	}
-	return itoa(n) + tr(" turns", " 轮")
-}
-
-// chatsText names a chat count.
-func chatsText(n int) string {
-	if n == 1 {
-		return tr("1 chat", "1 个聊天")
-	}
-	return itoa(n) + tr(" chats", " 个聊天")
-}
-
 // selectField is a labeled drop-down of the settings dialog.
 func (a *app) selectField(label string, value *ui.Signal[string], options []string, name func(string) string) {
 	ui.Column().Style(s.Gap(6)).Children(func() {
 		ui.Text(label).Style(s.FontSize(12), s.TextColor(fgMuted))
 		ui.SelectNamed(value, options, name).Style(s.Height(32), s.Radius(9), s.Padding(4, 9),
-			s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13))
+			s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13))
 	})
 }
 
 // settingsMCP lists the configured MCP servers and the mount switch.
 func (a *app) settingsMCP() {
-	ui.Text(tr("MCP servers", "MCP 服务")).Style(s.FontSize(12), s.TextColor(fgMuted))
 	names := mcpServerNames(a.cfg.MCPServers)
 	if len(names) == 0 {
 		ui.Text(tr("No MCP servers configured.", "尚未配置 MCP 服务。")).
@@ -541,7 +342,6 @@ func (a *app) settingsMCP() {
 
 // settingsSkills is the skills provider switch.
 func (a *app) settingsSkills() {
-	ui.Text(tr("Skills", "技能")).Style(s.FontSize(12), s.TextColor(fgMuted))
 	ui.Checkbox(a.fSkillsProv, tr("Use the skills provider", "使用技能提供器"))
 }
 
@@ -553,7 +353,7 @@ func (a *app) textField(label string, value *ui.Signal[string], placeholder stri
 		if password {
 			input.Password(true)
 		}
-		input.Style(s.Height(32), s.Padding(4, 9), s.Radius(9), s.Background(bgField),
+		input.Style(s.Height(32), s.Padding(4, 9), s.Radius(9), s.Background(bgCard),
 			s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13), s.TextColor(fgText))
 	})
 }

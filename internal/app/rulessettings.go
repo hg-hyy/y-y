@@ -78,9 +78,8 @@ func effectiveRuleLine(r sandbox.Rule) string {
 	return line
 }
 
-// settingsRules is the sandbox rules section of the security page.
+// settingsRules is the sandbox rules card of the security page.
 func (a *app) settingsRules() {
-	ui.Text(tr("Sandbox rules", "沙箱规则")).Style(s.FontSize(12), s.TextColor(fgMuted))
 	ui.Dynamic(func() {
 		_ = a.rules.rev.Get()
 		rules, signed, err := sandbox.UserRules()
@@ -108,27 +107,32 @@ func (a *app) settingsRules() {
 			}
 			ui.Button(tr("Clear rules", "清空规则")).OnClick(a.clearRules)
 		}
-		// Add form: the path, the operation and the verdict.
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8), s.PaddingTop(4)).Children(func() {
-			ui.Column().Style(s.Gap(4), s.Grow(1), s.MinWidth(0)).Children(func() {
+		// Add form: the path on its own line, then the operation, the
+		// verdict and the two buttons; the selects keep their 140 DIP
+		// minimum, so they never run into their neighbours.
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingTop(4)).Children(func() {
+			ui.Column().Style(s.Gap(4)).Children(func() {
 				ui.Text(tr("Path pattern", "路径模式")).Style(s.FontSize(11), s.TextColor(fgFaint))
-				ui.TextInput(a.rules.path).Placeholder(`C:/data/**`).Style(s.Height(30), s.Padding(4, 9), s.Radius(9),
-					s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12), s.TextColor(fgText))
+				ui.TextInput(a.rules.path).Placeholder(`C:/data/**`).Style(s.Width(s.Fill), s.Height(30), s.Padding(4, 9), s.Radius(9),
+					s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12), s.TextColor(fgText))
 			})
-			ui.Column().Style(s.Gap(4), s.Width(96)).Children(func() {
-				ui.Text(tr("Operation", "操作")).Style(s.FontSize(11), s.TextColor(fgFaint))
-				ui.SelectNamed(a.rules.op, []string{"read", "write", "delete"}, func(v string) string { return v }).
-					Style(s.Height(30), s.Radius(9), s.Padding(4, 9), s.Background(bgField),
-						s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12))
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8)).Children(func() {
+				ui.Column().Style(s.Gap(4)).Children(func() {
+					ui.Text(tr("Operation", "操作")).Style(s.FontSize(11), s.TextColor(fgFaint))
+					ui.SelectNamed(a.rules.op, []string{"read", "write", "delete"}, func(v string) string { return v }).
+						Style(s.Width(140), s.Height(30), s.Radius(9), s.Padding(4, 9), s.Background(bgCard),
+							s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12))
+				})
+				ui.Column().Style(s.Gap(4)).Children(func() {
+					ui.Text(tr("Verdict", "裁决")).Style(s.FontSize(11), s.TextColor(fgFaint))
+					ui.SelectNamed(a.rules.verdict, []string{"allow", "ask", "deny"}, func(v string) string { return v }).
+						Style(s.Width(140), s.Height(30), s.Radius(9), s.Padding(4, 9), s.Background(bgCard),
+							s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12))
+				})
+				ui.Spacer()
+				ui.Button(tr("Add rule", "添加规则")).OnClick(a.addRule)
+				ui.Button(tr("Check path", "检查路径")).OnClick(a.checkRulePath)
 			})
-			ui.Column().Style(s.Gap(4), s.Width(96)).Children(func() {
-				ui.Text(tr("Verdict", "裁决")).Style(s.FontSize(11), s.TextColor(fgFaint))
-				ui.SelectNamed(a.rules.verdict, []string{"allow", "ask", "deny"}, func(v string) string { return v }).
-					Style(s.Height(30), s.Radius(9), s.Padding(4, 9), s.Background(bgField),
-						s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12))
-			})
-			ui.Button(tr("Add rule", "添加规则")).OnClick(a.addRule)
-			ui.Button(tr("Check path", "检查路径")).OnClick(a.checkRulePath)
 		})
 		ui.Show(func() bool { return a.rules.check.Get() != "" }, func() {
 			ui.Text(func() string { return a.rules.check.Get() }).
@@ -142,7 +146,10 @@ func (a *app) settingsRules() {
 			}
 		})
 	})
-	ui.Text(tr("Standing allows", "始终允许（跨会话）")).Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingTop(6))
+}
+
+// settingsStandingAllows is the standing allows card of the security page.
+func (a *app) settingsStandingAllows() {
 	ui.Dynamic(func() {
 		_ = a.rules.rev.Get()
 		keys, signed, err := approval.StandingKeys()

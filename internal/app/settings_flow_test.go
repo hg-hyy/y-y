@@ -339,6 +339,7 @@ func TestApprovalLogAllowAndClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	clickInSettings(t, tt, "Approval log")
 	for _, want := range []string{"Approval log", "fetch_url", "Allowed"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the security page lacks %q: %q", want, tt.Texts())
@@ -428,6 +429,7 @@ func TestApprovalLogAutoAllowed(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	clickInSettings(t, tt, "Approval log")
 	if !tt.HasText("bash") || !tt.HasText("Allowed · auto") {
 		t.Fatalf("the security page does not show the automatic allow: %q", tt.Texts())
 	}

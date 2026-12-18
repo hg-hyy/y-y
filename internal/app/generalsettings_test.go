@@ -153,6 +153,8 @@ func TestShortcutRecorderCapturesKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	tt.Scroll(ui.Point{X: 560, Y: 400}, 0, 200)
+	tt.Frame()
 	if err := tt.Click("Stop task"); err != nil {
 		t.Fatal(err)
 	}

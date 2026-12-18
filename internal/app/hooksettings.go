@@ -37,7 +37,6 @@ func hookHashLines(c hooks.Config) []string {
 // settingsHooks lists the hooks by command hash and asks the person to confirm
 // a hooks.json that yy did not sign before its hooks can run.
 func (a *app) settingsHooks() {
-	ui.Text(tr("Hooks", "Hooks")).Style(s.FontSize(12), s.TextColor(fgMuted))
 	ui.Dynamic(func() {
 		_ = a.hooksRev.Get()
 		if pending, ok := hooks.Pending(); ok {
@@ -87,7 +86,6 @@ func (a *app) confirmHooks() {
 // settingsTrust lists the project folders with their trust state and lets the
 // person trust a folder or revoke that trust again.
 func (a *app) settingsTrust() {
-	ui.Text(tr("Trusted folders", "信任目录")).Style(s.FontSize(12), s.TextColor(fgMuted))
 	if a.projects == nil {
 		return
 	}

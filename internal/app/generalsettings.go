@@ -11,19 +11,19 @@ import (
 // shortcuts and the updater.
 func (a *app) settingsGeneral() {
 	settingsPage(func() {
-		settingsSection(tr("Appearance", "外观"), func() {
+		settingsCard(tr("Appearance", "外观"), func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 				a.themeCard(tr("System", "跟随系统"), themeSystem)
 				a.themeCard(tr("Light", "浅色"), themeLight)
 				a.themeCard(tr("Dark", "深色"), themeDark)
 			})
 		})
-		settingsSection(tr("Language", "语言"), func() {
+		settingsCard(tr("Language", "语言"), func() {
 			settingsRow(tr("Language", "语言"), func() {
 				a.settingsSelect(a.fLanguage, languageOptions, tr("Language", "语言"))
 			})
 		})
-		settingsSection(tr("Shortcuts", "快捷键"), func() {
+		settingsCard(tr("Shortcuts", "快捷键"), func() {
 			settingsRow(tr("Send message", "发送消息"), func() {
 				a.settingsSelect(a.fSendKey, sendKeyOptions, tr("Send message", "发送消息"))
 			})
@@ -37,17 +37,9 @@ func (a *app) settingsGeneral() {
 				ui.Text(shortcutIssueText(issue)).Style(s.FontSize(11.5), s.TextColor(fgDanger))
 			}
 		})
-		settingsSection(tr("Updates", "更新"), func() {
+		settingsCard(tr("Updates", "更新"), func() {
 			a.settingsUpdateSection()
 		})
-	})
-}
-
-// settingsSection is one area of a settings page, with its heading.
-func settingsSection(title string, body func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(fgMuted))
-		body()
 	})
 }
 
@@ -74,7 +66,7 @@ func (a *app) settingsSelect(value *ui.Signal[string], options []choiceOption, l
 		}
 		return v
 	}).Label(label).Style(s.Width(220), s.Height(32), s.Radius(9), s.Padding(4, 9),
-		s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13))
+		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13))
 }
 
 // shortcutRecorderRow is a settings row whose field records a system-wide
@@ -105,7 +97,7 @@ func (a *app) themeCard(label string, mode int) {
 			s.Grow(1), s.Gap(8), s.Padding(8), s.Radius(12), s.Cursor(s.CursorPointer),
 			s.Background(func() s.Color {
 				if selected() {
-					return bgField
+					return bgCard
 				}
 				return s.Transparent
 			}),
