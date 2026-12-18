@@ -162,10 +162,40 @@ func TestSecurityPageRulesSection(t *testing.T) {
 	if got := a.rules.check.Peek(); !strings.Contains(got, "allow") || !strings.Contains(got, rules[0].ID) {
 		t.Fatalf("Check path = %q, want allow by %s", got, rules[0].ID)
 	}
-	// Show all effective rules lists the floor layer too.
-	if err := tt.Click("Show all effective rules"); err != nil {
+	// Edit loads the rule into the form and Save changes stores it.
+	ruleID := rules[0].ID
+	clickInSettings(t, tt, "Edit")
+	if a.rules.edit.Peek() != rules[0].ID || a.rules.path.Peek() != rules[0].Path {
+		t.Fatalf("Edit did not fill the form: edit=%q path=%q", a.rules.edit.Peek(), a.rules.path.Peek())
+	}
+	a.rules.verdict.Set("ask")
+	tt.Frame()
+	if err := tt.Click("Save changes"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
+	rules, _, _ = sandbox.UserRules()
+	if len(rules) != 1 || rules[0].Verdict != "ask" || rules[0].ID != ruleID {
+		t.Fatalf("Save changes left rules=%+v", rules)
+	}
+	// Disable keeps the rule in the file but drops it from the rule table.
+	clickInSettings(t, tt, "Disable")
+	rules, _, _ = sandbox.UserRules()
+	if len(rules) != 1 || !rules[0].Disabled {
+		t.Fatalf("Disable left rules=%+v", rules)
+	}
+	for _, r := range sandbox.EffectiveRules(dir) {
+		if r.ID == rules[0].ID {
+			t.Fatalf("a disabled rule is still effective: %+v", r)
+		}
+	}
+	clickInSettings(t, tt, "Enable")
+	rules, _, _ = sandbox.UserRules()
+	if len(rules) != 1 || rules[0].Disabled {
+		t.Fatalf("Enable left rules=%+v", rules)
+	}
+	// Effective rules fold open onto the floor layer too.
+	clickInSettings(t, tt, "Effective rules")
 	tt.Frame()
 	if !tt.HasText("[floor]") || !tt.HasText("floor-ssh-key") {
 		t.Fatalf("the effective rules list is missing: %q", tt.Texts())
@@ -180,9 +210,7 @@ func TestSecurityPageRulesSection(t *testing.T) {
 		t.Fatalf("the standing allow is not listed: %q", tt.Texts())
 	}
 	// Delete the user rule from the page.
-	if err := tt.Click("Delete"); err != nil {
-		t.Fatal(err)
-	}
+	clickInSettings(t, tt, "Delete")
 	tt.Frame()
 	rules, _, _ = sandbox.UserRules()
 	if len(rules) != 0 {

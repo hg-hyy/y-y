@@ -721,3 +721,12 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **说明列文案**：服务商 `openai`；接口地址 `示例 https://api.openai.com/v1 · 必填`；API 密钥 `示例 sk-… · 必填`；模型 `示例 gpt-4.1-mini · 必填`；语音转写三项 `示例 https://api.openai.com/v1 · 可选`、`示例 whisper-1 · 可选`、`示例 sk-… · 可选`（标签里的「（可选）/(optional)」移除，由说明列承载）。
 - **未改动的部分**：`projects.go`/`sshterminal.go` 的 `textField` 调用保持标签在上；golden 仅 `settings_light/dark`（截取模型页）重录并通过 `YY_GOLDEN=1`。
 - **门禁**：`budget.txt` `internal/app 21361 21612` → `21391 21612`（并注明原因）；`go test ./internal/archtest -count=1` 通过。
+
+## 46. 2026-12-18 安全页：space between 行、规则卡片列表与修改/禁用
+
+- **审批与沙箱规则表单（`settings.go` `selectField`、`rulessettings.go`）**：`selectField` 改为 `settingsRow`（左列配置名称 12.5px `fgText`，右侧 `SelectNamed` 宽 220、高 32、圆角 9、`bgCard`/`fgBorder`、文字与箭头居中），审批模式与沙箱两行即「名称在左、下拉在右」。
+- **沙箱规则添加表单**：三行 space between——「路径模式」右侧为路径输入框（宽 260、高 32）紧跟「检查路径」按钮；「操作」「裁决」各一行 `ruleSelect` 下拉；「添加规则」单独一行右对齐。编辑状态下该行变为「取消」「保存修改」。
+- **我的规则卡片列表（`userRuleCard`）**：每条规则一张 `ruleCard` 样式卡片（`bgCard`、`fgLine` 边框、8 圆角、8×10 内边距），第一行规则 ID 与「修改」「禁用/启用」「删除」按钮，第二行 `op verdict · path`（禁用时追加「已禁用/disabled」），第三行备注（如有）。列表下方右对齐「清空规则」。
+- **生效规则折叠（`ruleFold`）**：原「显示全部生效规则」复选框改为折叠标题（chevron +「生效规则/Effective rules」+ 右侧条数），展开后按评估顺序列出全部规则卡片（`ruleCard`：第一行规则 ID 与 `[source]` 标签，第二行 `op verdict · path`，第三行备注）。
+- **修改与禁用（`internal/sandbox/userrules.go`）**：`UserRule` 新增 `Disabled bool json:"disabled,omitempty"`（`parseUserRuleFile`/`SaveUserRules` 保留，`loadUserRules` 跳过禁用规则）；新增 `UpdateUserRule(r)`（按 ID 改路径/操作/裁决/备注，保留禁用状态）与 `SetUserRuleDisabled(id, disabled)`；`AddUserRule` 遇到同路径同操作同裁决的已禁用规则时重新启用，未签名的文件统一返回 `errUnsignedRules`。页面动作 `editRule`/`saveRuleEdit`/`cancelRuleEdit`/`setRuleDisabled`，审计记录 `rule updated|disabled|enabled`。
+- **测试**：`rules_flow_test.go` 的 `TestSecurityPageRulesSection` 覆盖修改（编辑态回填、保存裁决变 `ask`）、禁用（文件保留且 `EffectiveRules` 不再包含）、启用、折叠标题「Effective rules」展开出 `[floor]`/`floor-ssh-key`；`clickInSettings` 改为向下再向上往复滚动，便于点击折叠前后的按钮。`budget.txt`：`internal/app 21510 21644`、`internal/sandbox 1339 857`（并注明原因）。

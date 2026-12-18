@@ -24,7 +24,8 @@ type ruleForm struct {
 	verdict *ui.Signal[string]
 	check   *ui.Signal[string]
 	rev     *ui.Signal[int]
-	showAll *ui.Signal[bool]
+	edit    *ui.Signal[string]
+	open    *ui.Signal[bool]
 }
 
 func newRuleForm() ruleForm {
@@ -34,7 +35,8 @@ func newRuleForm() ruleForm {
 		verdict: ui.NewSignal("ask"),
 		check:   ui.NewSignal(""),
 		rev:     ui.NewSignal(0),
-		showAll: ui.NewSignal(false),
+		edit:    ui.NewSignal(""),
+		open:    ui.NewSignal(false),
 	}
 }
 
@@ -70,12 +72,84 @@ func userRuleLine(r sandbox.UserRule) string {
 	return line
 }
 
-func effectiveRuleLine(r sandbox.Rule) string {
-	line := "[" + r.Source + "] " + r.ID + "  " + r.Op.String() + " " + r.Verdict.String() + "  " + r.Path
-	if r.Note != "" {
-		line += "  (" + r.Note + ")"
-	}
-	return line
+// ruleCard is one rule shown as a card: its name on the first line with a
+// short tag at the right, the operation, verdict and path below, and the
+// note when it has one.
+func ruleCard(id, tag, line, note string) {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(4), s.Radius(8),
+		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(id).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText),
+				s.MaxLines(1), s.MinWidth(0), s.Grow(1))
+			if tag != "" {
+				ui.Text(tag).Style(s.FontSize(11.5), s.TextColor(fgFaint), s.NoShrink(true))
+			}
+		})
+		ui.Text(line).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(2))
+		if note != "" {
+			ui.Text(note).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(2))
+		}
+	})
+}
+
+// userRuleCard is one of the person's own rules with its buttons: edit it
+// in the form, switch it off or on, or delete it.
+func (a *app) userRuleCard(r sandbox.UserRule) {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(4), s.Radius(8),
+		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(r.ID).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText),
+				s.MaxLines(1), s.MinWidth(0), s.Grow(1))
+			ui.Button(tr("Edit", "修改")).OnClick(func() { a.editRule(r) })
+			if r.Disabled {
+				ui.Button(tr("Enable", "启用")).OnClick(func() { a.setRuleDisabled(r.ID, false) })
+			} else {
+				ui.Button(tr("Disable", "禁用")).OnClick(func() { a.setRuleDisabled(r.ID, true) })
+			}
+			ui.Button(tr("Delete", "删除")).OnClick(func() { a.removeRule(r.ID) })
+		})
+		line := r.Op + " " + r.Verdict + " · " + r.Path
+		if r.Disabled {
+			line += " · " + tr("disabled", "已禁用")
+		}
+		ui.Text(line).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(2))
+		if r.Note != "" {
+			ui.Text(r.Note).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(2))
+		}
+	})
+}
+
+// ruleFold is a foldable list inside a card: a chevron heading with the
+// count, opening onto its body.
+func ruleFold(title, summary string, open *ui.Signal[bool], body func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		var fold *ui.CollapsibleParts
+		fold = ui.CollapsibleBase(open)
+		fold.Trigger.Label(title).
+			Style(s.Width(s.Fill), s.Height(26), s.Align(s.Center), s.Gap(6), s.Cursor(s.CursorPointer)).
+			Children(func() {
+				ui.Icon(func() *ui.SVG {
+					if open.Get() {
+						return chevronDownIcon
+					}
+					return chevronRightIcon
+				}).Style(s.FontSize(11), s.TextColor(fgMuted))
+				ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(fgText))
+				ui.Spacer()
+				ui.Text(summary).Style(s.FontSize(11.5), s.TextColor(fgMuted))
+			})
+		fold.Panel(func(panel ui.Element) {
+			panel.Style(s.Width(s.Fill), s.Gap(6))
+			body()
+		})
+	})
+}
+
+// ruleSelect is a drop-down of the rule form.
+func ruleSelect(value *ui.Signal[string], options []string) {
+	ui.SelectNamed(value, options, func(v string) string { return v }).
+		Style(s.Width(220), s.Height(32), s.Radius(9), s.Padding(4, 9), s.Background(bgCard),
+			s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13), s.Justify(s.Center), s.Gap(6))
 }
 
 // settingsRules is the sandbox rules card of the security page.
@@ -98,51 +172,45 @@ func (a *app) settingsRules() {
 			ui.Text(tr("No rules of your own yet.", "还没有自定义规则。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		} else {
 			for _, r := range rules {
-				rule := r
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Text("· "+userRuleLine(rule)).Style(s.FontSize(11.5), s.TextColor(fgMuted),
-						s.MaxLines(1), s.MinWidth(0), s.Grow(1))
-					ui.Button(tr("Delete", "删除")).OnClick(func() { a.removeRule(rule.ID) })
-				})
+				a.userRuleCard(r)
 			}
-			ui.Button(tr("Clear rules", "清空规则")).OnClick(a.clearRules)
-		}
-		// Add form: the path on its own line, then the operation, the
-		// verdict and the two buttons; the selects keep their 140 DIP
-		// minimum, so they never run into their neighbours.
-		ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingTop(4)).Children(func() {
-			ui.Column().Style(s.Gap(4)).Children(func() {
-				ui.Text(tr("Path pattern", "路径模式")).Style(s.FontSize(11), s.TextColor(fgFaint))
-				ui.TextInput(a.rules.path).Placeholder(`C:/data/**`).Style(s.Width(s.Fill), s.Height(30), s.Padding(4, 9), s.Radius(9),
-					s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12), s.TextColor(fgText))
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+				ui.Button(tr("Clear rules", "清空规则")).OnClick(a.clearRules)
 			})
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8)).Children(func() {
-				ui.Column().Style(s.Gap(4)).Children(func() {
-					ui.Text(tr("Operation", "操作")).Style(s.FontSize(11), s.TextColor(fgFaint))
-					ui.SelectNamed(a.rules.op, []string{"read", "write", "delete"}, func(v string) string { return v }).
-						Style(s.Width(140), s.Height(30), s.Radius(9), s.Padding(4, 9), s.Background(bgCard),
-							s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12), s.Justify(s.Center), s.Gap(6))
+		}
+		// The add form: each line has its name on the left and its control
+		// on the right; Check path sits right after the path input.
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingTop(4)).Children(func() {
+			settingsRow(tr("Path pattern", "路径模式"), func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.TextInput(a.rules.path).Placeholder(`C:/data/**`).
+						Style(s.Width(260), s.Height(32), s.Padding(4, 9), s.Radius(9),
+							s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
+							s.FontSize(13), s.TextColor(fgText))
+					ui.Button(tr("Check path", "检查路径")).OnClick(a.checkRulePath)
 				})
-				ui.Column().Style(s.Gap(4)).Children(func() {
-					ui.Text(tr("Verdict", "裁决")).Style(s.FontSize(11), s.TextColor(fgFaint))
-					ui.SelectNamed(a.rules.verdict, []string{"allow", "ask", "deny"}, func(v string) string { return v }).
-						Style(s.Width(140), s.Height(30), s.Radius(9), s.Padding(4, 9), s.Background(bgCard),
-							s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12), s.Justify(s.Center), s.Gap(6))
+			})
+			settingsRow(tr("Operation", "操作"), func() { ruleSelect(a.rules.op, []string{"read", "write", "delete"}) })
+			settingsRow(tr("Verdict", "裁决"), func() { ruleSelect(a.rules.verdict, []string{"allow", "ask", "deny"}) })
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
+				ui.Dynamic(func() {
+					if a.rules.edit.Get() != "" {
+						ui.Button(tr("Cancel", "取消")).OnClick(a.cancelRuleEdit)
+						ui.Button(tr("Save changes", "保存修改")).OnClick(a.saveRuleEdit)
+						return
+					}
+					ui.Button(tr("Add rule", "添加规则")).OnClick(a.addRule)
 				})
-				ui.Spacer()
-				ui.Button(tr("Add rule", "添加规则")).OnClick(a.addRule)
-				ui.Button(tr("Check path", "检查路径")).OnClick(a.checkRulePath)
 			})
 		})
 		ui.Show(func() bool { return a.rules.check.Get() != "" }, func() {
 			ui.Text(func() string { return a.rules.check.Get() }).
 				Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(3))
 		})
-		ui.Checkbox(a.rules.showAll, tr("Show all effective rules", "显示全部生效规则"))
-		ui.Show(func() bool { return a.rules.showAll.Get() }, func() {
-			root := a.activeRoot()
-			for _, r := range sandbox.EffectiveRules(root) {
-				ui.Text(effectiveRuleLine(r)).Style(s.FontSize(10.5), s.TextColor(fgMuted), s.MaxLines(1))
+		effective := sandbox.EffectiveRules(a.activeRoot())
+		ruleFold(tr("Effective rules", "生效规则"), itoa(len(effective))+tr(" rules", " 条"), a.rules.open, func() {
+			for _, r := range effective {
+				ruleCard(r.ID, "["+r.Source+"]", r.Op.String()+" "+r.Verdict.String()+" · "+r.Path, r.Note)
 			}
 		})
 	})
@@ -197,6 +265,57 @@ func (a *app) addRule() {
 	a.rulesChanged()
 	a.auditCurrent(audit.TypeApproval, "rule", "added", rule.Op+" "+rule.Verdict+" "+rule.Path)
 	a.toast(tr("Added rule: ", "已添加规则：") + rule.Op + " " + rule.Verdict + " " + rule.Path)
+}
+
+func (a *app) editRule(r sandbox.UserRule) {
+	a.rules.edit.Set(r.ID)
+	a.rules.path.Set(r.Path)
+	a.rules.op.Set(r.Op)
+	a.rules.verdict.Set(r.Verdict)
+	a.rules.check.Set("")
+}
+
+func (a *app) cancelRuleEdit() {
+	a.rules.edit.Set("")
+	a.rules.path.Set("")
+	a.rules.op.Set("read")
+	a.rules.verdict.Set("ask")
+	a.rules.check.Set("")
+}
+
+func (a *app) saveRuleEdit() {
+	id := a.rules.edit.Peek()
+	rule := sandbox.UserRule{
+		ID:      id,
+		Path:    strings.TrimSpace(a.rules.path.Peek()),
+		Op:      strings.ToLower(strings.TrimSpace(a.rules.op.Peek())),
+		Verdict: strings.ToLower(strings.TrimSpace(a.rules.verdict.Peek())),
+	}
+	if err := sandbox.UpdateUserRule(rule); err != nil {
+		applog.Printf("sandbox rule not updated: %v", err)
+		a.toast(tr("Could not update the rule: ", "无法修改规则：") + err.Error())
+		return
+	}
+	a.cancelRuleEdit()
+	a.rulesChanged()
+	a.auditCurrent(audit.TypeApproval, "rule", "updated", rule.Op+" "+rule.Verdict+" "+rule.Path)
+	a.toast(tr("Updated rule ", "已修改规则 ") + id)
+}
+
+func (a *app) setRuleDisabled(id string, disabled bool) {
+	if err := sandbox.SetUserRuleDisabled(id, disabled); err != nil {
+		applog.Printf("sandbox rule not switched: %v", err)
+		a.toast(tr("Could not switch the rule: ", "无法切换规则：") + err.Error())
+		return
+	}
+	a.rulesChanged()
+	if disabled {
+		a.auditCurrent(audit.TypeApproval, "rule", "disabled", id)
+		a.toast(tr("Disabled rule ", "已禁用规则 ") + id)
+		return
+	}
+	a.auditCurrent(audit.TypeApproval, "rule", "enabled", id)
+	a.toast(tr("Enabled rule ", "已启用规则 ") + id)
 }
 
 func (a *app) removeRule(id string) {

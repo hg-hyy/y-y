@@ -20,12 +20,16 @@ import (
 
 // UserRule is one rule in ~/.yy/sandbox_rules.json, as the file spells it.
 type UserRule struct {
-	ID      string `json:"id"`
-	Path    string `json:"path"`
-	Op      string `json:"op"`
-	Verdict string `json:"verdict"`
-	Note    string `json:"note,omitempty"`
+	ID       string `json:"id"`
+	Path     string `json:"path"`
+	Op       string `json:"op"`
+	Verdict  string `json:"verdict"`
+	Note     string `json:"note,omitempty"`
+	Disabled bool   `json:"disabled,omitempty"`
 }
+
+// errUnsignedRules is returned when sandbox_rules.json was written outside yy.
+var errUnsignedRules = errors.New("sandbox_rules.json was changed outside yy; confirm it in Settings > Security first")
 
 // userRuleFile is the shape of ~/.yy/sandbox_rules.json. User rules can make
 // a path stricter or allow a path outside the workspace; they can never
@@ -56,11 +60,12 @@ func parseUserRuleFile(data []byte) ([]UserRule, error) {
 	var out []UserRule
 	for i, r := range f.Rules {
 		u := UserRule{
-			ID:      strings.TrimSpace(r.ID),
-			Path:    strings.TrimSpace(r.Path),
-			Op:      strings.ToLower(strings.TrimSpace(r.Op)),
-			Verdict: strings.ToLower(strings.TrimSpace(r.Verdict)),
-			Note:    strings.TrimSpace(r.Note),
+			ID:       strings.TrimSpace(r.ID),
+			Path:     strings.TrimSpace(r.Path),
+			Op:       strings.ToLower(strings.TrimSpace(r.Op)),
+			Verdict:  strings.ToLower(strings.TrimSpace(r.Verdict)),
+			Note:     strings.TrimSpace(r.Note),
+			Disabled: r.Disabled,
 		}
 		if u.Path == "" {
 			continue
@@ -111,6 +116,9 @@ func loadUserRules() []Rule {
 	}
 	out := make([]Rule, 0, len(rules))
 	for _, r := range rules {
+		if r.Disabled {
+			continue
+		}
 		op, ok := parseOp(r.Op)
 		if !ok {
 			continue
@@ -135,11 +143,12 @@ func SaveUserRules(rules []UserRule) error {
 	seen := map[string]int{}
 	for i, r := range rules {
 		u := UserRule{
-			ID:      strings.TrimSpace(r.ID),
-			Path:    strings.TrimSpace(r.Path),
-			Op:      strings.ToLower(strings.TrimSpace(r.Op)),
-			Verdict: strings.ToLower(strings.TrimSpace(r.Verdict)),
-			Note:    strings.TrimSpace(r.Note),
+			ID:       strings.TrimSpace(r.ID),
+			Path:     strings.TrimSpace(r.Path),
+			Op:       strings.ToLower(strings.TrimSpace(r.Op)),
+			Verdict:  strings.ToLower(strings.TrimSpace(r.Verdict)),
+			Note:     strings.TrimSpace(r.Note),
+			Disabled: r.Disabled,
 		}
 		if u.Path == "" {
 			return fmt.Errorf("rule %d has no path", i+1)
@@ -202,16 +211,70 @@ func AddUserRule(r UserRule) error {
 		return err
 	}
 	if !signed {
-		return errors.New("sandbox_rules.json was changed outside yy; confirm it in Settings > Security first")
+		return errUnsignedRules
 	}
 	op := strings.ToLower(strings.TrimSpace(r.Op))
 	v := strings.ToLower(strings.TrimSpace(r.Verdict))
-	for _, existing := range rules {
+	for i, existing := range rules {
 		if strings.EqualFold(existing.Path, strings.TrimSpace(r.Path)) && existing.Op == op && existing.Verdict == v {
-			return nil
+			if !existing.Disabled {
+				return nil
+			}
+			rules[i].Disabled = false
+			return SaveUserRules(rules)
 		}
 	}
 	rules = append(rules, r)
+	return SaveUserRules(rules)
+}
+
+// UpdateUserRule replaces the path, operation, verdict and note of the rule
+// with r.ID and saves the file. A disabled rule stays disabled.
+func UpdateUserRule(r UserRule) error {
+	rules, signed, err := UserRules()
+	if err != nil {
+		return err
+	}
+	if !signed {
+		return errUnsignedRules
+	}
+	found := false
+	for i := range rules {
+		if rules[i].ID != r.ID {
+			continue
+		}
+		rules[i].Path = strings.TrimSpace(r.Path)
+		rules[i].Op = strings.ToLower(strings.TrimSpace(r.Op))
+		rules[i].Verdict = strings.ToLower(strings.TrimSpace(r.Verdict))
+		rules[i].Note = strings.TrimSpace(r.Note)
+		found = true
+	}
+	if !found {
+		return fmt.Errorf("no rule with id %q", r.ID)
+	}
+	return SaveUserRules(rules)
+}
+
+// SetUserRuleDisabled switches the rule with id on or off and saves the
+// file; a disabled rule is kept in the file but no longer applies.
+func SetUserRuleDisabled(id string, disabled bool) error {
+	rules, signed, err := UserRules()
+	if err != nil {
+		return err
+	}
+	if !signed {
+		return errUnsignedRules
+	}
+	found := false
+	for i := range rules {
+		if rules[i].ID == id {
+			rules[i].Disabled = disabled
+			found = true
+		}
+	}
+	if !found {
+		return fmt.Errorf("no rule with id %q", id)
+	}
 	return SaveUserRules(rules)
 }
 
