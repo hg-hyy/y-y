@@ -62,6 +62,11 @@ type Runner struct {
 	Timeout time.Duration
 	// Env is added to every hook run.
 	Env []string
+	// BlockProgram, when set, is the runtime program blacklist check every
+	// hook command's child processes go through, the same one bash and the
+	// skill runner use: a non-empty return value names a blocked program
+	// and stops that process.
+	BlockProgram func(exePath string) string
 	// OnRun, when set, is called after every hook run with the event, the
 	// command that ran and how it ended, so the caller can audit it. The
 	// command is handed over for hashing only: never log it as it is, since
@@ -77,6 +82,9 @@ type Outcome struct {
 	Stderr string
 	// TimedOut is true when the hook was stopped at its timeout.
 	TimedOut bool
+	// Blocked names the programs the runtime program blacklist stopped
+	// while the hook ran, without repeats.
+	Blocked []string
 	// Err is a hook that could not be started or was cancelled.
 	Err error
 }
@@ -118,11 +126,12 @@ func (r Runner) run(ctx context.Context, cmd, event, dir string, extraEnv ...str
 	env = append(env, r.Env...)
 	env = append(env, extraEnv...)
 	res, err := sh.Exec(ctx, tools.ShellRun{
-		Command:  cmd,
-		Dir:      dir,
-		Timeout:  timeout,
-		MaxChars: 4000,
-		Env:      env,
+		Command:      cmd,
+		Dir:          dir,
+		Timeout:      timeout,
+		MaxChars:     4000,
+		Env:          env,
+		BlockProgram: r.BlockProgram,
 	})
 	if err != nil {
 		return Outcome{Ran: true, Err: err}
@@ -133,6 +142,7 @@ func (r Runner) run(ctx context.Context, cmd, event, dir string, extraEnv ...str
 		Stdout:   res.Stdout,
 		Stderr:   res.Stderr,
 		TimedOut: res.TimedOut,
+		Blocked:  res.Blocked,
 	}
 }
 
@@ -149,6 +159,9 @@ func (r Runner) PreBash(ctx context.Context, dir, command string) (refusal strin
 	}
 	if out.TimedOut {
 		return "the pre_bash hook timed out", true
+	}
+	if len(out.Blocked) > 0 {
+		return "the program blacklist stopped: " + strings.Join(out.Blocked, ", "), true
 	}
 	if out.Code == 0 {
 		return "", false

@@ -237,7 +237,9 @@ type app struct {
 	docCloseThen func()
 	docEd        *editor.State
 	// docImg is the image the editor panel previews, nil for a text document.
-	docImg *ui.Signal[*ui.Bitmap]
+	// docZoom is its zoom in percent of its own size, 0 when fitted to the panel.
+	docImg  *ui.Signal[*ui.Bitmap]
+	docZoom *ui.Signal[int]
 	// The composer's pasted images and the @ file menu's state.
 	atts  *ui.Signal[[]*attachment]
 	atRef *atRefState
@@ -443,6 +445,7 @@ func newApp(cfg config) *app {
 		docCloseName:    ui.NewSignal(""),
 		docEd:           &editor.State{Buffer: editor.NewBuffer(""), SoftWrap: true, Label: "Editor"},
 		docImg:          ui.NewSignal[*ui.Bitmap](nil),
+		docZoom:         ui.NewSignal(0),
 		atts:            ui.NewSignalFunc[[]*attachment](nil, nil),
 		atRef:           &atRefState{sel: ui.NewSignal(0)},
 		diffChanges:     ui.NewSignalFunc[[]diffChange](nil, nil),

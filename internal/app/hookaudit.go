@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	"yy/internal/audit"
 	"yy/internal/hooks"
@@ -27,6 +28,8 @@ func hookOutcome(o hooks.Outcome) string {
 		return "error"
 	case o.TimedOut:
 		return "timeout"
+	case len(o.Blocked) > 0:
+		return "blocked"
 	case o.Code != 0:
 		return "failed"
 	default:
@@ -43,6 +46,9 @@ func hookAuditDetail(command string, o hooks.Outcome) string {
 	}
 	if o.TimedOut {
 		return detail + " timed out"
+	}
+	if len(o.Blocked) > 0 {
+		return detail + " blocked:" + strings.Join(o.Blocked, ",") + " exit:" + strconv.Itoa(o.Code)
 	}
 	return detail + " exit:" + strconv.Itoa(o.Code)
 }

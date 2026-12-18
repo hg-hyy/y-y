@@ -116,7 +116,7 @@
    在 Windows Job Object 内启动，Job 的完成端口报告每个加入的进程，并按可执行文件路径交给黑名单判定，命中立即 `TerminateProcess`；
    对打包应用（如 Microsoft Store 版 PowerShell 7）把子进程启动在 Job 之外的情况，另有约每 250ms 一次的后代进程树扫描兜底。
    被拦截的程序名追加在命令结果末尾（`[blocked] the program blacklist stopped: <names>`），每次拦截写审计 `file`/`refused`（工具名为 `bash`/`bash_async`/`run_skill_script`/`yy_bash`），
-   `run_skill_script` 还会直接报错终止脚本。检测到拦截前已产生的副作用无法撤销；用户自配置的 hooks 命令不经过该检查。
+   `run_skill_script` 还会直接报错终止脚本。检测到拦截前已产生的副作用无法撤销；用户自配置的 hooks 命令（`hooks.json` 里的 `on_session_start`/`pre_bash`/`post_bash`/`post_turn`）也走同一运行时检查，被拦截的程序名记在 `Outcome.Blocked`、审计结果为 `blocked`，`pre_bash` 里被拦截时按失败处理并拒绝该条命令。
    **命令规则**：`%USERPROFILE%\.yy\command_rules.json`（签名）按顺序保存 `allow`/`ask`/`deny` 命令模式（如 `git status*`、`curl *`、`rm -rf *`，`*` 匹配任意字符含空格与斜杠、`?` 匹配单字符、忽略大小写），
    对 `bash`/`bash_async` 的每条简单命令（含嵌套 wrapper 内命令）匹配，**首条命中生效**：`deny` 在所有模式（含 `unsafe`）硬拒并写审计 `file`/`refused`；
    `ask` 除 `unsafe` 外弹窗询问；`allow` 直接放行该命令（跳过能力审批与 shell 写检查，但红线与程序黑名单仍先判）。设置面板「安全」页的「命令规则」卡片可添加、修改、上移/下移、禁用/启用、删除、清空、确认未签名文件。
@@ -278,7 +278,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | `run_script` | 进程内 goja 解释器跑一段只读 JavaScript：`read`（工作区文件，经路径规则与沙箱检查）、`search`（ripgrep）、`fetch`（`tools.web=true` 时复用 `fetch_url` 的抓取）、`store`/`load`（`~/.yy/script-store/<会话>/` 的 JSON 文件）、`print`/`console.log`；最后一个表达式的值也作为结果。没有写文件、shell、桌面或 `require` | 按外部工具审批：`auto`/`network`/`always` 每次询问、`unsafe` 放行；**不可「本会话记住」**；`/plan` 与 `/tools off` 下不挂载；脚本内路径规则询问或拒绝的路径（`.env`、SSH 私钥、`~/.yy` 数据）直接报错、不弹窗、不泄露内容；限制脚本 ≤64 KiB、30 秒、输出 ≤32 KiB（打印超 1 MiB 中断）、调用栈 1024、单值 ≤256 KiB、store ≤4 MiB（超限先淘汰最旧的值，删除聊天时清理）；只有脚本输出进 transcript 与该步结果，中间读取内容不进；goja 不是安全边界 |
 | `memory_read` / `memory_search` / `memory_list` / `memory_write` / `memory_delete` / `worklog_write` / `worklog_search` / `worklog_read` | 进程内读写 `%USERPROFILE%\.yy\memories\` 下的长期记忆（`global` 与项目作用域，明文 Markdown 笔记 + `MEMORY.md` 索引，单条 ≤16 KiB、每作用域 ≤100 条；工作记忆 `worklog/YYYY-MM-DD.md` 每条 6 字段 ≤1 KiB、每日 ≤50 条、30 天后折叠进月摘要）；开启且目录受信任时 `<memory>` 注入首条消息与压缩后的消息 | 只读三件按 `fs.read`；写入/删除按 `fs.write`（项目作用域可记住笔记名）；**全局作用域写入在 `unsafe` 之外一律询问且不可记住/始终允许**；未信任目录不注入也不挂载；`memory.enabled=false`、`/tools off`、`unsafe` 下不挂载，`/plan` 只挂只读三件；记忆内容会进入后续模型调用，视作模型可读的长期指令 |
 | `skill_install` / `mcp_add` | 进程内把粘贴的 SKILL.md 写入 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`，或把 MCP server 写入 `config.json` 的 `mcp_servers` | 写的是 yy 配置目录（不在文件沙箱内）；按外部工具审批：`auto`/`network`/`always` 下询问，`unsafe` 放行；`mcp_add` 的 stdio 命令先过红线；安装的 skill/MCP 在后续会话生效，MCP 的 stdio server 之后以当前用户权限运行 |
-| Hooks | 用户 `hooks.json` 里的 shell 命令，在本机执行 | 只来自用户 `hooks.json`，且文件必须带 yy 签名（未签名/被改动时不运行，设置页确认哈希后重新签名）；`pre_bash` 失败会拒绝命令，其它 hook 失败只忽略；文件工具（所有模式）与 shell 命令都不能写 hooks.json/配置（沙箱 + `CONFIG_TAMPER` 红线）；每次运行写审计（事件、结果、命令哈希，不记命令全文） |
+| Hooks | 用户 `hooks.json` 里的 shell 命令，在本机执行 | 只来自用户 `hooks.json`，且文件必须带 yy 签名（未签名/被改动时不运行，设置页确认哈希后重新签名）；`pre_bash` 失败会拒绝命令，其它 hook 失败只忽略；hook 子进程同样经过程序黑名单运行时检查（被拦截的程序被终止，`pre_bash` 拒绝命令，审计记 `blocked`）；文件工具（所有模式）与 shell 命令都不能写 hooks.json/配置（沙箱 + `CONFIG_TAMPER` 红线）；每次运行写审计（事件、结果、命令哈希，不记命令全文） |
 | 语音输入 | 系统默认麦克风录 16 kHz 单声道 WAV，POST 到 OpenAI 兼容的 `/audio/transcriptions` | 自定义端点必须 `https`（回环地址可用 `http`），只用 `auth.json` 里独立的 `stt` key（绝不发模型 key），首次使用/地址变化须弹窗确认；每次发送写审计（`TypeVoice`）；识别文本填入输入框不自动发送 |
 | `yy mcp serve` | 以 stdio 向另一个 MCP 客户端提供工作区工具与会话读取（不监听网络端口） | 工作区必须是项目文件夹（不能是盘根、用户主目录或其上级）；会话列表/读取只限记录在该工作区内的聊天；每次调用写审计；`yy_bash` 仅在 `--allow-bash` 时提供且仍拒绝红线命令；无审批弹窗（客户端即你本人的程序） |
 | `/plan` 只读规划模式 | 会话级切换工具集与提示词 | 只挂只读工具（开启长期记忆时含 `memory_read`/`memory_search`/`memory_list`，不含写入/删除）；MCP server 与 skills provider（含 `run_skill_script`）都不挂载；运行进行中拒绝切换（`/plan` 提示等本轮结束或先停止），避免中途抽掉工具 |
@@ -336,7 +336,7 @@ go test ./internal/policy        # 红线表 91 条，全部有 code/reason/alte
 go test ./internal/approval      # 四模式矩阵、能力表与能力 × 模式裁决（路径规则优先、CapMeta 永远拒绝）、调用级 RememberKey、拒绝理由、红线在四模式全部拒绝且工具零执行、审批桥、浏览器/安装/ssh_file/desktop/research 审批矩阵、动态工具不可记住
 go test ./internal/desktop       # 窗口/鼠标/键盘参数归一化（键名、修饰键、chord、按钮、动作）；Windows 上真截屏/列窗口/聚焦/输入的错误路径
 go test ./internal/sandbox       # 路径穿越/越界/模式解析；symlink/junction 越界拒绝；所有模式拒绝写 ~/.yy 下除 workspace/worktrees 外的路径（含经链接别名）；OpenWrite 按句柄校验最终路径、拒绝重解析点；路径规则表 floor/用户/preset/默认、双路径匹配、~ 与 %VAR% 展开、用户规则不能放宽 floor
-go test ./internal/hooks         # hooks.json 读取/签名/迁移、未签名不运行与 Pending/Confirm、事件命令执行、OnRun 回调（每次运行上报审计，缺失 hook 不回调）
+go test ./internal/hooks         # hooks.json 读取/签名/迁移、未签名不运行与 Pending/Confirm、事件命令执行、运行时程序黑名单（TestHookProgramBlacklist）、OnRun 回调（每次运行上报审计，缺失 hook 不回调）
 go test ./internal/seal          # 签名密钥（DPAPI 封装）签名/校验/旁路签名文件/原子写；篡改内容或签名不通过
 go test ./internal/dpapi         # Windows DPAPI 封装/解封与损坏数据处理
 go test ./internal/audit         # 审计 HMAC 哈希链、外部锚点、跨进程锁、篡改/删除/截断检出、Verify/Recent/Export、Sanitize

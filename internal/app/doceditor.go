@@ -240,6 +240,7 @@ func (a *app) applyDocTab(t *docTab) {
 	a.docPath.Set(t.path)
 	if t.img != nil {
 		a.docImg.Set(t.img)
+		a.docZoom.Set(0)
 		a.docText.Set("")
 		a.docDirty.Set(false)
 		return
@@ -315,6 +316,7 @@ func (a *app) closeDocTab(t *docTab) {
 		a.docSel.Set(0)
 		a.docPath.Set("")
 		a.docImg.Set(nil)
+		a.docZoom.Set(0)
 		a.docText.Set("")
 		a.docDirty.Set(false)
 		a.docEd.Buffer.SetLanguage(editor.LanguageFor(""))

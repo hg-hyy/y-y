@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -119,5 +120,34 @@ func TestOnRunSeesEveryHookRun(t *testing.T) {
 	}
 	if out := r.Run(context.Background(), EventPostBash, t.TempDir()); out.Ran || len(events) != 1 {
 		t.Fatalf("a missing hook reported a run: %+v, events=%v", out, events)
+	}
+}
+
+// TestHookProgramBlacklist checks a hook command's child processes go
+// through the runtime program blacklist: the blocked program is stopped, the
+// run reports it, and a pre_bash hook whose program was blocked refuses the
+// command instead of approving it.
+func TestHookProgramBlacklist(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the runtime process check is Windows-only")
+	}
+	sh, cmd := hookCmd(t, "ping -n 30 127.0.0.1", "ping -n 30 127.0.0.1")
+	block := func(exePath string) string {
+		if strings.Contains(strings.ToLower(filepath.Base(exePath)), "ping") {
+			return "ping"
+		}
+		return ""
+	}
+	r := Runner{Shell: sh, Config: Config{PreBash: cmd}, BlockProgram: block}
+	out := r.Run(context.Background(), EventPreBash, t.TempDir())
+	if !out.Ran || len(out.Blocked) == 0 || out.Blocked[0] != "ping" {
+		t.Fatalf("hook run = %+v, want the blocked ping reported", out)
+	}
+	refusal, blocked := r.PreBash(context.Background(), t.TempDir(), "echo hi")
+	if !blocked {
+		t.Fatalf("a pre_bash hook running a blocked program did not refuse: %q", refusal)
+	}
+	if !strings.Contains(refusal, "ping") {
+		t.Fatalf("refusal = %q, want the blocked program named", refusal)
 	}
 }

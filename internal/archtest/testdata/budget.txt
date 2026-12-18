@@ -229,7 +229,10 @@ cmd/yy 12 0
 # desktop v1 tools (desktopv1tools.go) and the glass send button in view.go.
 # internal/app prod 23444 -> 23448, test 22600 -> 22601: singular "1 monitor:"
 # heading in formatMonitors plus the golden-eval newline escapes in tests.
-internal/app 23448 22601
+# internal/app prod 23448 -> 23546, test 22601 -> 22680: image preview zoom
+# controls (docimage.go, minusIcon in icons.go, docZoom signal in view.go) and
+# TestImagePreviewZoom.
+internal/app 23546 22680
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -322,7 +325,10 @@ internal/filelock 161 74
 # internal/guard prod 913 -> 947, test 359 -> 402: P2 ProgramBlocker for the
 # runtime process check (program.go) with TestProgramBlocker.
 internal/guard 947 402
-internal/hooks 316 243
+# internal/hooks prod 316 -> 329, test 243 -> 273: hooks run through the
+# runtime program blacklist (Runner.BlockProgram, Outcome.Blocked, pre_bash
+# refusal when a blocked program was stopped) with TestHookProgramBlacklist.
+internal/hooks 329 273
 # internal/mcp prod 1398 -> 1565, test 902 -> 1076: N5 serve hardening (workspace
 # check, --allow-bash switch, workspace-only chats, call audit in safety.go) and tests.
 # internal/mcp prod 1565 -> 1576, test 1076 -> 1130: N2 config.json signature check in

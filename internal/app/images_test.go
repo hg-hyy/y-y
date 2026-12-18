@@ -183,3 +183,82 @@ func TestEditorPreviewsImages(t *testing.T) {
 		t.Fatalf("after closing the image tab: img=%v text=%q", a.docImg.Peek(), a.docText.Peek())
 	}
 }
+
+// TestImagePreviewZoom checks the image preview's zoom controls: zoom in and
+// out step through the levels, the percentage is shown, Fit returns to the
+// fitted view, and switching tabs resets the zoom.
+func TestImagePreviewZoom(t *testing.T) {
+	isolateProfile(t)
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 900, 600)
+	defer tt.Close()
+	a.panel.Set(true)
+	a.panelTab.Set(tabDoc)
+	tt.Frame()
+
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "shot.png")
+	if err := os.WriteFile(imgPath, testPNG(t, 64, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.openFile(imgPath)
+	tt.Frame()
+	if a.docZoom.Peek() != 0 {
+		t.Fatalf("zoom on open = %d, want fit (0)", a.docZoom.Peek())
+	}
+	if !tt.HasText("Fit") {
+		t.Fatalf("the preview does not show Fit: %q", tt.Texts())
+	}
+	if err := tt.Click("Zoom in"); err != nil {
+		t.Fatalf("click Zoom in: %v", err)
+	}
+	tt.Frame()
+	if a.docZoom.Peek() != 100 || !tt.HasText("100%") {
+		t.Fatalf("zoom after Zoom in = %d, texts %q, want 100%%", a.docZoom.Peek(), tt.Texts())
+	}
+	if err := tt.Click("Zoom in"); err != nil {
+		t.Fatalf("click Zoom in again: %v", err)
+	}
+	tt.Frame()
+	if a.docZoom.Peek() != 125 {
+		t.Fatalf("zoom after second Zoom in = %d, want 125", a.docZoom.Peek())
+	}
+	if err := tt.Click("Zoom out"); err != nil {
+		t.Fatalf("click Zoom out: %v", err)
+	}
+	tt.Frame()
+	if a.docZoom.Peek() != 100 {
+		t.Fatalf("zoom after Zoom out = %d, want 100", a.docZoom.Peek())
+	}
+	if err := tt.Click("Fit to panel"); err != nil {
+		t.Fatalf("click Fit to panel: %v", err)
+	}
+	tt.Frame()
+	if a.docZoom.Peek() != 0 {
+		t.Fatalf("zoom after Fit = %d, want fit (0)", a.docZoom.Peek())
+	}
+	if err := tt.Click("Zoom out"); err != nil {
+		t.Fatalf("click Zoom out from fit: %v", err)
+	}
+	tt.Frame()
+	if a.docZoom.Peek() != 75 {
+		t.Fatalf("zoom out from fit = %d, want 75", a.docZoom.Peek())
+	}
+
+	// Switching away and back resets the zoom.
+	txtPath := filepath.Join(dir, "note.md")
+	if err := os.WriteFile(txtPath, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.openFile(txtPath)
+	tt.Frame()
+	if err := tt.Click("shot.png"); err != nil {
+		t.Fatalf("click the image tab: %v", err)
+	}
+	tt.Frame()
+	if a.docZoom.Peek() != 0 {
+		t.Fatalf("zoom after switching back = %d, want fit (0)", a.docZoom.Peek())
+	}
+}

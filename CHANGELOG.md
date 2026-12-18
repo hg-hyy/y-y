@@ -3,6 +3,43 @@
 What each release of yy changed. The section of a version becomes the
 release notes the update window shows (see `docs/roadmap.md` P0-2).
 
+## 0.1.2
+
+Security rules, desktop control, work-log memory and image zoom.
+
+- Guard rules: a program blacklist (hard deny plus a runtime check that stops
+  blacklisted programs started indirectly by bash, background tasks, skill
+  scripts, MCP `yy_bash` and lifecycle hooks), command rules (allow/ask/deny
+  glob patterns, first match wins), network domain rules and a plaintext HTTP
+  policy. Path rules carry one verdict per read/write/delete, system rules
+  fold above custom rules, and custom rules can be edited, disabled,
+  reordered and deleted on the Security page.
+- Child processes inherit a scrubbed environment: variables named like
+  credentials (`*_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD`, `*_CREDENTIAL`,
+  `*_AUTH`, `*_COOKIE`) are dropped for bash, background tasks and MCP stdio
+  servers; a server's own `env` entries are still passed.
+- Desktop tools v1: `desktop_uia` (snapshot, find, invoke, set_value,
+  get_value, wait_for by ref), `desktop_window` (move, resize, close,
+  minimize, maximize, restore, list monitors), `desktop_clipboard`
+  (get/set/clear) and `desktop_procs` (list/kill, PID 1-4 refused), behind
+  the existing approval, red-line and audit paths.
+- Work-log memory: `worklog_write`, `worklog_search` and `worklog_read`
+  record one short entry per finished task in day files under
+  `~/.yy/memory/worklog/` (capped per entry, per day and by age), with
+  `/memory worklog` and `/memory retire`. The Usage page shows discipline
+  metrics: tokens per solved task, cache hit rate, retrieval hit rate and
+  rule violation rate.
+- Eval: train / held-out / regression split protocol with per-split pass
+  gates; golden baseline re-recorded.
+- Settings: the General page merges appearance, language, shortcuts, startup,
+  notifications and updates; card sections and foldable long lists; a test
+  notification button and explicit notification sound; snapshot retention
+  quota; the Security page regrouped into four sections.
+- UI: the send button uses the glass material; the image preview in the
+  right panel zooms in and out (25%-400%) and fits to the panel again.
+- Docs: `docs/sandbox.md` registered; README, security, handover and eval
+  design updated.
+
 ## 0.1.1
 
 Portable build and a shorter README.

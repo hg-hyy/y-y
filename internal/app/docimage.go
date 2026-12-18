@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -68,18 +69,103 @@ func (a *app) loadImageTab(path, title string, bmp *ui.Bitmap, w, h int) {
 	a.applyDocTab(t)
 }
 
-// docImageView shows the image the editor panel is previewing, fitted inside
-// the panel with its aspect ratio kept.
+// docZoomSteps are the zoom levels of the image preview, in percent of the
+// image's own size; 0 shows the image fitted to the panel.
+var docZoomSteps = []int{25, 50, 75, 100, 125, 150, 200, 300, 400}
+
+// docZoomIn steps the image preview up one level: from the fitted view to
+// 100% and then through the steps, stopping at the largest.
+func (a *app) docZoomIn() {
+	cur := a.docZoom.Peek()
+	if cur <= 0 {
+		a.docZoom.Set(100)
+		return
+	}
+	for _, z := range docZoomSteps {
+		if z > cur {
+			a.docZoom.Set(z)
+			return
+		}
+	}
+	a.docZoom.Set(docZoomSteps[len(docZoomSteps)-1])
+}
+
+// docZoomOut steps the image preview down one level: from the fitted view to
+// 75% and then through the steps, stopping at the smallest.
+func (a *app) docZoomOut() {
+	cur := a.docZoom.Peek()
+	if cur <= 0 {
+		a.docZoom.Set(75)
+		return
+	}
+	prev := 0
+	for _, z := range docZoomSteps {
+		if z >= cur {
+			break
+		}
+		prev = z
+	}
+	if prev == 0 {
+		prev = docZoomSteps[0]
+	}
+	a.docZoom.Set(prev)
+}
+
+// docImageState is what the image preview shows: the bitmap and its zoom in
+// percent, 0 when fitted to the panel.
+type docImageState struct {
+	bmp  *ui.Bitmap
+	zoom int
+}
+
+// docImageView shows the image the editor panel is previewing: zoom controls
+// above it, and the image fitted inside the panel or at its zoomed size in a
+// canvas that scrolls both ways.
 func (a *app) docImageView() {
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 8, 8, 8)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center),
-			s.Background(bgField), s.Radius(10), s.BorderWidth(1), s.BorderColor(fgBorder), s.Padding(10),
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 8, 8, 8), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2)).Children(func() {
+			a.iconButton(tr("Zoom out", "缩小"), minusIcon, a.docZoomOut)
+			ui.Text(func() string {
+				z := a.docZoom.Get()
+				if z <= 0 {
+					return tr("Fit", "适应")
+				}
+				return fmt.Sprintf("%d%%", z)
+			}).Style(s.FontSize(11.5), s.TextColor(fgMuted))
+			a.iconButton(tr("Zoom in", "放大"), plusIcon, a.docZoomIn)
+			ui.Show(func() bool { return a.docZoom.Get() > 0 }, func() {
+				ui.ButtonBase().Label(tr("Fit to panel", "适应窗口")).Tooltip(tr("Fit to panel", "适应窗口")).
+					OnClick(func() { a.docZoom.Set(0) }).
+					Style(s.Height(22), s.Padding(0, 8), s.Radius(6), s.Cursor(s.CursorPointer),
+						s.Hover(s.Background(bgField))).
+					Children(func() {
+						ui.Text(tr("Fit", "适应窗口")).Style(s.FontSize(11), s.TextColor(fgMuted))
+					})
+			}, nil)
+		})
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
+			s.Background(bgField), s.Radius(10), s.BorderWidth(1), s.BorderColor(fgBorder),
 			s.Overflow(s.Clip)).Children(func() {
-			ui.DynamicOn(func() *ui.Bitmap { return a.docImg.Get() }, func(bmp *ui.Bitmap) {
-				if bmp == nil {
+			ui.DynamicOn(func() docImageState {
+				return docImageState{bmp: a.docImg.Get(), zoom: a.docZoom.Get()}
+			}, func(st docImageState) {
+				if st.bmp == nil {
 					return
 				}
-				ui.Image(bmp).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0))
+				if st.zoom <= 0 {
+					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
+						s.Align(s.Center), s.Justify(s.Center), s.Padding(10)).Children(func() {
+						ui.Image(st.bmp).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0))
+					})
+					return
+				}
+				w, h := st.bmp.Size()
+				scale := float32(st.zoom) / 100
+				ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Grow(1), s.Width(s.Fill), s.Height(s.Fill),
+					s.MinHeight(0), s.Padding(10)).Children(func() {
+					ui.Image(st.bmp).Fit(ui.Contain).
+						Style(s.Width(float32(w)*scale), s.Height(float32(h)*scale))
+				})
 			})
 		})
 	})

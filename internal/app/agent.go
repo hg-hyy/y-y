@@ -667,7 +667,7 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	if err != nil {
 		return toolText("", err)
 	}
-	runner := hooks.Runner{Config: a.cfg.Hooks, Shell: sh, OnRun: a.hookRan(ctx)}
+	runner := hooks.Runner{Config: a.cfg.Hooks, Shell: sh, OnRun: a.hookRan(ctx), BlockProgram: programBlocker()}
 	if reason, blocked := runner.PreBash(ctx, ws.Root, in.Command); blocked {
 		return toolText("the command was refused by the pre_bash hook: "+reason, nil)
 	}
@@ -950,7 +950,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		return err
 	}
 	a.history.Bind(sess, store)
-	runner := hooks.Runner{Config: a.cfg.Hooks, OnRun: a.hookRan(ctx)}
+	runner := hooks.Runner{Config: a.cfg.Hooks, OnRun: a.hookRan(ctx), BlockProgram: programBlocker()}
 	ws := a.workspace(ctx)
 	root := ws.Root
 	// The approval layer reads the workspace and sandbox mode from ctx, so
