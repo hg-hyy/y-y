@@ -2,7 +2,7 @@
   "name": "yy",
   "slug": "yy",
   "identifier": "app.yy.desktop",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "main": "./cmd/yy",
   "out": "dist",
   "icon": "internal/app/resources/icon.png",

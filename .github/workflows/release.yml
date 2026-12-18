@@ -26,8 +26,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+            version="${GITHUB_REF_NAME#v}"
+            notes="$(mktemp)"
+            awk -v v="$version" '
+              /^## / {
+                if (insec) exit
+                line = $0
+                sub(/^## +/, "", line)
+                sub(/^\[/, "", line)
+                sub(/\].*$/, "", line)
+                sub(/[ \t].*$/, "", line)
+                sub(/^v/, "", line)
+                if (line == v) insec = 1
+                next
+              }
+              insec { print }
+            ' CHANGELOG.md > "$notes"
+            # The release body is the version's CHANGELOG section, so the
+            # GitHub release page says what changed; generated notes only
+            # list merged pull requests and stay empty for direct commits.
+            if [ -s "$notes" ]; then
+              gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+                --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$notes"
+            else
+              gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+                --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+            fi
           fi
 
   build:

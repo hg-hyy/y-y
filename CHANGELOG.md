@@ -3,6 +3,14 @@
 What each release of yy changed. The section of a version becomes the
 release notes the update window shows (see `docs/roadmap.md` P0-2).
 
+## 0.1.3
+
+Update checks retry a dropped connection, release pages carry the notes, and the notes card shows the running version.
+
+- Update checks retry transient failures (a dropped connection, `EOF`, a timeout or a gateway error) three more times, 2, 5 and 10 seconds apart, within a 60-second limit; a check that still fails says the connection to the update feed dropped instead of the raw Go error.
+- The GitHub release page now carries the version's `CHANGELOG.md` section as its description instead of only the compare link.
+- Settings › General › Release notes shows the running version's notes when no update is pending, embedded from `CHANGELOG.md` (kept in sync by an archtest gate), so the card is no longer empty after updating or on a fresh install.
+
 ## 0.1.2
 
 Security rules, desktop control, work-log memory and image zoom.

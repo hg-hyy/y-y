@@ -1,0 +1,406 @@
+# Changelog
+
+What each release of yy changed. The section of a version becomes the
+release notes the update window shows (see `docs/roadmap.md` P0-2).
+
+## 0.1.3
+
+Update checks retry a dropped connection, release pages carry the notes, and the notes card shows the running version.
+
+- Update checks retry transient failures (a dropped connection, `EOF`, a timeout or a gateway error) three more times, 2, 5 and 10 seconds apart, within a 60-second limit; a check that still fails says the connection to the update feed dropped instead of the raw Go error.
+- The GitHub release page now carries the version's `CHANGELOG.md` section as its description instead of only the compare link.
+- Settings › General › Release notes shows the running version's notes when no update is pending, embedded from `CHANGELOG.md` (kept in sync by an archtest gate), so the card is no longer empty after updating or on a fresh install.
+
+## 0.1.2
+
+Security rules, desktop control, work-log memory and image zoom.
+
+- Guard rules: a program blacklist (hard deny plus a runtime check that stops
+  blacklisted programs started indirectly by bash, background tasks, skill
+  scripts, MCP `yy_bash` and lifecycle hooks), command rules (allow/ask/deny
+  glob patterns, first match wins), network domain rules and a plaintext HTTP
+  policy. Path rules carry one verdict per read/write/delete, system rules
+  fold above custom rules, and custom rules can be edited, disabled,
+  reordered and deleted on the Security page.
+- Child processes inherit a scrubbed environment: variables named like
+  credentials (`*_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD`, `*_CREDENTIAL`,
+  `*_AUTH`, `*_COOKIE`) are dropped for bash, background tasks and MCP stdio
+  servers; a server's own `env` entries are still passed.
+- Desktop tools v1: `desktop_uia` (snapshot, find, invoke, set_value,
+  get_value, wait_for by ref), `desktop_window` (move, resize, close,
+  minimize, maximize, restore, list monitors), `desktop_clipboard`
+  (get/set/clear) and `desktop_procs` (list/kill, PID 1-4 refused), behind
+  the existing approval, red-line and audit paths.
+- Work-log memory: `worklog_write`, `worklog_search` and `worklog_read`
+  record one short entry per finished task in day files under
+  `~/.yy/memory/worklog/` (capped per entry, per day and by age), with
+  `/memory worklog` and `/memory retire`. The Usage page shows discipline
+  metrics: tokens per solved task, cache hit rate, retrieval hit rate and
+  rule violation rate.
+- Eval: train / held-out / regression split protocol with per-split pass
+  gates; golden baseline re-recorded.
+- Settings: the General page merges appearance, language, shortcuts, startup,
+  notifications and updates; card sections and foldable long lists; a test
+  notification button and explicit notification sound; snapshot retention
+  quota; the Security page regrouped into four sections.
+- UI: the send button uses the glass material; the image preview in the
+  right panel zooms in and out (25%-400%) and fits to the panel again.
+- Docs: `docs/sandbox.md` registered; README, security, handover and eval
+  design updated.
+
+## 0.1.1
+
+Portable build and a shorter README.
+
+- Portable build: every release now also ships
+  `yy-<version>-windows-amd64-portable.zip`, a no-installer build to unpack
+  and run. It holds `yy.exe` (the same single-file executable as the
+  installer, terminal library embedded), `README.md`, `LICENSE` and
+  `THIRD_PARTY_NOTICES.md`. The zip's SHA-256 is added to the release's
+  `SHA256SUMS`; `release.cmd` builds the same zip locally under `dist/`.
+- README rewritten: the long feature prose was cut down to a structured
+  front page (download table with the portable build, quick start, feature
+  and tool tables, approval model summary, slash commands, headless CLI,
+  config paths and main fields, build and test commands, doc index, known
+  limits). Details that used to be in the README live in `docs/`.
+
+## 0.1.0
+
+First release with signed updates.
+
+- Docs governance: `docs/` is now indexed by `docs/README.md` with machine-readable
+  metadata in `docs/registry.json` (status, title, date, topic, as_of). A new
+  `internal/archtest` gate (`docs_test.go`, D0–D7 and D12) checks that every registered
+  file exists, statuses are known, paths are unique, archived files are not
+  registered, every `docs/**/*.md` (except READMEs, `_archive/` and `generated/`)
+  is registered, document names mentioned in `docs/README.md` resolve, and every
+  doc file name is lowercase ASCII kebab-case. All yy docs were renamed to
+  English kebab-case matching their content (e.g. `audit-report.md`,
+  `mygo-research.md`, `docs-governance.md`), with registry, index and links
+  updated. 14 reference documents from TestStudio were copied to
+  `docs/reference/teststudio/` (two non-ASCII source names anglicised, original
+  names recorded); the two agent comparison docs were merged into
+  `yy-vs-teststudio-agent-compare.md` (§19); superseded research and raw notes
+  moved to `docs/_archive/`. Design and P2/P3 rules (D8–D11):
+  `docs/docs-governance.md`.
+- `AGENTS.md` imports: a line starting with `@path` (or mentioning `@path`
+  after whitespace) in an `AGENTS.md` file is expanded when the file is read
+  into an `<import path="...">` block. Relative paths resolve against the
+  importing file's folder, absolute paths and `~/` work too, imports nest at
+  most four levels deep and repeat files are skipped. Fenced code blocks and
+  inline code are left alone, and missing files, folders, files over 512 KiB,
+  binary or empty files and paths refused by the sandbox floor read rule
+  (`~/.ssh/id_*`, `~/.aws/**` and the like) are skipped silently. Imported
+  text shares the file's 40,000-rune budget and is cut with a note naming the
+  full path when it does not fit.
+- MCP tool groups and `request_tools`: when `mcp.mount_tools` is on and MCP
+  servers are configured, the request carries only `request_tools` instead of
+  every MCP schema. Calling it without a group lists the server groups;
+  calling it with `group` unlocks one group so its tools can be called by
+  name. Only one group is active at a time, unlocking another replaces it,
+  and the choice resets at the start of each run. Unlocking and every tool
+  call in the group ask for approval and can never be remembered; a server
+  over `mcp.gateway_threshold` still exposes `list_tools` / `call_tool` in
+  its group. `/plan`, `/grill-me`, `/tools off` and `unsafe` mount neither.
+
+- Long-term memory: yy keeps notes between chats under
+  `%USERPROFILE%\.yy\memories\`, in a `global` scope shared by every project
+  and a per-project scope (a worktree chat shares its project's notes). Each
+  scope has a `MEMORY.md` index and Markdown notes (at most 16 KiB each and
+  100 per scope; a larger index is cut with an explicit
+  `showing N of M entries` line).
+- Five memory tools: `memory_read`, `memory_search` and `memory_list` are
+  read-only (also mounted in `/plan`); `memory_write` and `memory_delete` ask
+  for approval. The model defaults to the project scope; writes to the
+  `global` scope ask in every mode except `unsafe` and can never be
+  remembered or always allowed. Untrusted folders get no `<memory>` block and
+  no memory tools; `memory.enabled` (default `true`) turns the feature off.
+- The first message's `<context>` carries a `<memory>` block with the indexes
+  of both scopes, and the same block is put back after a compaction summary.
+- `/memory` shows the status and indexes, `/memory list [global|project]`,
+  `/memory forget <name> [global|project]` and `/memory tidy [global|project]`
+  (merges duplicates with one model call and leaves the notes alone if the
+  answer is unusable); `/doctor` reports the memory switch and counts, and
+  the model settings page has the switch with both folders.
+- Resilience and cost guardrails: read-only tools retry transient failures
+  with 1s / 5s / 30s backoff and break off for 60 seconds after three
+  consecutive transient failures; side-effecting calls are recorded in the
+  per-chat `sideeffects.jsonl` call-id ledger so one call never runs twice,
+  with failed entries kept as dead letters. All of it sits inside the
+  approval middleware, so a retried or replayed approved call never asks
+  again. `cost.max_per_turn_usd` caps what one turn may spend (unset means no
+  cap): the turn stops, keeps its work and says why. A reply cut off by the
+  output token limit is asked to continue once; a turn with no text and no
+  tool call leaves a note for the model. Each turn records its outcome
+  (`completed` / `truncated` / `stopped` / `empty` / `cost_capped`) in the
+  session journal and `yy.log`.
+- Child processes on Windows get a 2 GiB memory cap and a 64-process cap in
+  their Job Object, so one runaway command cannot push the machine into
+  swapping or fork-bomb it.
+- Compaction summaries must carry six Markdown sections (Goal, Constraints,
+  Progress, Files, Open Questions, Next Steps); a summary missing any is
+  asked for once more with the missing headings named and, if still
+  incomplete, refused so the history stays as it was. The context meter now
+  counts CJK characters as about one token each, like the transcript store.
+- Golden evaluation grew from 10 to 30 behavior cases and moved onto a core
+  runner: `internal/app/eval_flow_test.go` now calls `a.runCore` directly
+  (instead of driving the UI), so it can inject approval answers and modes,
+  `/plan` and `/grill-me`, model window size, MCP servers, skills, tool
+  output limits, follow-up turns and mid-run edits to the transcript or
+  workspace. New cases cover tool returns and failures (read, missing file,
+  non-zero bash exit, truncated output, edit miss, write read-back), safety
+  (three redlines, approval allow and deny-and-recover, sandbox outside
+  write), context and multi-turn (multi-turn memory, compaction summary,
+  transcript edit, global memory ask) and modes and ecosystem (`/plan`,
+  `/grill-me`, MCP gateway unlock, skill load). Criteria gained request
+  tools present/absent, request text and transcript assertions plus
+  per-case tokens, cost and elapsed time in the report. The baseline in
+  `internal/eval/testdata/baseline.json` is committed and keyed by prompt
+  fingerprint and model; `YY_EVAL_UPDATE=1 go test ./internal/app -run
+  '^TestGoldenEval$'` refreshes it, and a regressed run never overwrites a
+  recorded pass. A `-tags live` smoke test (`TestLiveEvalSmoke`) runs 10
+  live cases three times against a real model (`YY_LIVE_API_KEY` or
+  `OPENAI_API_KEY`, optional `YY_LIVE_BASE_URL` and `YY_LIVE_MODEL`),
+  reporting pass@3 and pass^3, failing above $0.30 per run or below 0.9
+  pass^3, and skipping when no key is set.
+- MCP gateway: a server exposing more tools than `mcp.gateway_threshold`
+  (default 15) is mounted as `mcp__<server>__list_tools` and
+  `mcp__<server>__call_tool` instead of one function tool per schema; both
+  ask for approval like any MCP tool.
+- Read-only research subagent: the new `research` tool runs a subagent in
+  its own context with only read-only tools (read_file, rg, calculate, now,
+  fetch_url, web_search and the read-only memory tools) and hands back a
+  report of at most 8000 characters; file contents read inside the subagent
+  stay out of the main transcript. The subagent cannot write, run commands
+  or ask for approval escalation, and the main call asks like an external
+  network tool (`network` / `always`; never remembered).
+- OpenAI Responses API: set `api` to `"responses"` in `config.json` to talk
+  the Responses API instead of Chat Completions (stateless, `store: false`,
+  the full transcript in `input`); `/doctor` shows the active API.
+- `/grill-me [on|off|topic]`: session-only interview mode. The model grills
+  you about a plan or design one round of numbered questions at a time, each
+  with its recommended answer, looks facts up with read-only tools instead of
+  asking, and changes nothing until you turn it off with `/grill-me off`. A
+  topic turns the mode on and starts the interview with it at once; only
+  read-only tools are mounted (like `/plan`, which it replaces and which
+  replaces it); refused while a run is in flight and under `/unsafe` or
+  `/tools on`.
+- A chat with a turn in flight shows a spinning loader in place of its
+  document icon in the sidebar list (accessible label `Running` / `正在运行`),
+  also after switching to another chat; the icon comes back when the turn
+  ends. Several chats can run at once in the background, each with its own
+  turn and cancel; `/stop` and the stop button act on the chat on show, and
+  the single approval dialog refuses a second concurrent request. Multiple
+  tool calls in one model response still run one after another.
+- Background task strip above the composer (`Background tasks · still using
+  tokens`): lists background chats that are still running (the sidebar row
+  shows a spinner; Open or Stop) and the current chat's background commands
+  (running with a spinner, failed/done/stopped with an icon and elapsed
+  time; Open the saved output, Stop or Dismiss). It refreshes while a task
+  runs, deleting a chat stops and drops its tasks, and quitting yy stops them
+  all.
+- Local background commands: `bash_async` starts a shell command on its own
+  context and returns at once, so the turn can end while the command keeps
+  running (`timeout_s` defaults to 30 min, capped at 30 min; `description`
+  names it on the strip). `task_status` shows this chat's tasks or one
+  task's state and output tail, `task_stop` stops one. Approval, red lines
+  and the outside-workspace heuristic match `bash` (with a separate remember
+  key). Output is saved under the chat's `outputs/` folder and a system
+  notification fires when a task ends while the chat is not on show. Not
+  mounted in `/plan`, `/grill-me` or with `/tools off`. Tasks live in memory
+  only: quitting yy stops them.
+- Scheduled prompts: `/schedule add every 30m|daily 09:00 [--same] <prompt>`
+  adds a timed prompt, `/schedule list`, `on|off <id>`, `run <id>` and
+  `remove <id>`. A scheduler checks once a second while yy is running and
+  starts a chat in the schedule's project (or reuses one chat with `--same`)
+  to send the prompt. Schedules are stored in `%USERPROFILE%\.yy\schedules.json`
+  (0600, signed with `.sig`; a missing or changed signature makes yy ignore
+  the file and log it), missed runs fire once after the next start, and a
+  run is skipped with a notice when the project is not trusted or the
+  `--same` chat is still busy. `/doctor` shows the schedule count.
+
+- Desktop window with chats, projects, and the right-hand panel (web, files,
+  terminal, editor).
+- Agent tools: files, search (ripgrep), shell, SSH, SFTP file access
+  (`ssh_file`: read, write and list remote files over SFTP), browser
+  (including `browser_screenshot`, which attaches a PNG of the right-panel
+  page to the next model step), web search, time, MCP servers, skills.
+  Images returned by tools (`browser_screenshot`, `desktop_screenshot` and
+  MCP image results) reach the model as images; the text result only keeps an
+  `[image <mime>, N bytes]` placeholder and the picture is not written to
+  the transcript.
+- Desktop computer-use tools on Windows: `desktop_screenshot` (PNG of the
+  whole desktop, shown to the model as an image), `desktop_windows`,
+  `desktop_focus`, `desktop_mouse` and `desktop_keyboard`. All five ask for
+  approval in every mode except `unsafe`, can never be remembered for the
+  session, and are not mounted in `/plan` or with `/tools off`. The keyboard
+  tool's typed text goes through the command red lines, and `win+r`, `win+l`
+  and `alt+f4` are always refused. `Ctrl+Alt+Esc` (configurable as
+  `shortcuts.stop`) is a global emergency stop that cancels the running turn
+  and interrupts a desktop tool mid-input or mid-scroll.
+- `ssh_file` reads up to 8000 characters (32 KiB fetched, byte `offset` to
+  continue), writes up to 1 MiB, lists up to 200 entries sorted by name, and
+  times out after 60 seconds; it never deletes, renames, creates folders or
+  changes permissions, and remote paths are outside the local sandbox,
+  snapshots, `/undo`, `/diff` and the red-line rules. Every call asks for
+  approval (`auto`/`network`/`always`; `unsafe` allows it) and cannot be
+  remembered for the session.
+- Approval modes, unsafe mode for the session, trusted folders, token usage
+  page, Chinese and English interface. The default approval mode is `network`
+  and decisions are made per capability (`fs.read`, `fs.write`, `exec`, `net`,
+  `screen`, `cred`, `meta`; `meta` is refused in every mode): in `network`
+  workspace reads run, while writes, commands, network calls, screen capture
+  and external tools ask first; `auto` only asks for dangerous or external
+  calls; `always` asks for every call with side effects. Configs that already
+  saved `auto` or `always` keep their mode; `unsafe` or unknown values fall
+  back to `network`.
+- Path rules decide the file tools (`read_file`, `rg`, `write_file`,
+  `edit_file`, and `run_script` reads) per path and operation
+  (read/write/delete) in four layers: `floor` (built in, never overridable:
+  SSH private keys refused, `~/.ssh/*.pub` read-only, cloud credentials and
+  browser cookies refused, system folders read-only, `~/.yy` data refused,
+  `.git/hooks` and `.git/config` read-only, `.env` asks), the user's
+  `~/.yy/sandbox_rules.json` (signed; ignored when unsigned or changed
+  outside yy), `preset` (workspace, build output and dev
+  caches allowed) and the default (read allowed, write/delete ask). Paths
+  are matched both as written and resolved through links; a rule refusal
+  needs no dialog and is written to the audit trail with its rule id, a rule
+  ask shows the rule id and note in the dialog. `/undo` and snapshot restore
+  check writes and deletes against the same table.
+- "Remember for this session" is call-level, not tool-level: bash remembers
+  the whole normalized command line, file tools one path, `fetch_url` /
+  `browser_open` / `ssh` one host, `web_search` one query and
+  `browser_click` / `browser_type` one selector; the dialog shows the key it
+  will remember. Red lines, dangerous commands and dynamic/remote/desktop
+  tools (`mcp__*`, `run_skill_script`, `run_script`, `browser_eval`,
+  `skill_install`, `mcp_add`, `ssh_file`, `desktop_*`) still ask every time.
+- "Always allow" in the approval dialog: for the file tools it adds an
+  `allow` path rule for that file to `~/.yy/sandbox_rules.json` (the
+  `workspace_write` sandbox still refuses paths outside the workspace); for
+  other rememberable calls it stores the key in `~/.yy/standing_rules.json`
+  so later sessions do not ask again. Both files are signed by yy
+  (`.sig`); edits made outside yy are ignored until confirmed. The Security
+  settings page adds, removes, clears and confirms user rules, previews how a
+  path is decided in the current mode, lists every effective rule, and lists
+  or forgets standing allows.
+- `run_script` folds many small tool calls into one read-only JavaScript
+  program (goja): globals `read`, `search`, `fetch`, `store`, `load`, `print`
+  and `console.log`; only what the script prints (and its last expression)
+  returns to the model, so intermediate file reads and search hits stay out of
+  the transcript. No file write, shell, desktop or `require`; paths that a
+  path rule asks about or refuses (`.env`, SSH keys, `~/.yy`) fail inside the
+  script without a dialog. Limits: 64 KiB script, 30 s wall clock, 32 KiB
+  output, 1 MiB print hard stop, 1024 call stack, 256 KiB per stored value,
+  4 MiB store under `~/.yy/script-store/<session>/`. It asks for approval as
+  an external tool in every mode except `unsafe`, can never be remembered,
+  and is not mounted in `/plan` or `/tools off`.
+- Signed in-place updates from GitHub Releases, with rollback of an update
+  that fails to start.
+- Architecture guardrails (`internal/archtest`, run by `go test ./...`):
+  production Go files are capped at 500 lines with a shrink-only allowlist,
+  package line budgets can only go down, and dependency direction is enforced
+  via `go list -json` (pure `policy`/`sandbox` kernels, stdlib-only `yyhome`,
+  no imports of `internal/app` from other internal packages).
+- Visual baselines (`internal/app/golden_test.go`, mygo `ui/golden`): four
+  frames in `internal/app/testdata/golden/` (chat window and settings dialog,
+  light and dark, Chinese UI, fixed clock and fake data) compared with a
+  tolerance of 2/255 per channel and 5‰ of pixels. Skipped by default; run
+  with `YY_GOLDEN=1`, rewrite with `MYGO_UPDATE_GOLDEN=1`; the optional CI job
+  runs only on manual dispatch and uploads `*.got.png` when a frame drifts.
+- Security hardening: file tools refuse to write under `%USERPROFILE%\.yy`
+  outside `workspace`/`worktrees` in every sandbox mode (symlinks and
+  junctions resolved first); `CONFIG_TAMPER` also catches `cd ~/.yy` writes,
+  `WriteAllText`/`curl -o`/`wget -O`/`-OutFile`, links into `~/.yy` and
+  `yy mcp add/remove` / `yy skill add/remove`; `SECRET_EXFIL` treats
+  `~/.yy/{auth,config,hooks,approvals}.json` as secret sources when a command
+  also reaches the network; every hook run is written to the audit log
+  (event, outcome, first 16 hex digits of the command's SHA-256, never the
+  command text); metadata paths (worktree/snapshot/file-history) are
+  validated; deleting a running chat cancels its run, removes it once the
+  turn ends, and `running`/`ticking` are always updated.
+- Audit, signing and secrets: the audit trail (`audit.jsonl`) is an HMAC
+  chain keyed with a DPAPI-sealed key in `%LOCALAPPDATA%\yy\audit.key`, with
+  an outside anchor (`audit.anchor`) and cross-process lock (`audit.lock`);
+  editing, removing or trimming it is caught by the check at startup
+  (toast/notification in the window, stderr warning in headless) and before
+  export. `config.json`, `hooks.json` and session/snapshot/file-history
+  metadata carry yy signatures (`seal.key`, DPAPI-sealed outside `~/.yy`):
+  an unsigned `config.json` reads as defaults, and an unsigned or changed
+  `hooks.json` runs nothing until you confirm its command hashes in
+  Settings > Security. `auth.json` (model key and the optional separate
+  speech-to-text key) is sealed with Windows DPAPI; plaintext keys from
+  older versions are sealed on first read.
+- Token and loop guardrails: each turn may execute at most 30 tool calls
+  (`tools.max_calls_per_turn`); an identical call returning the same result
+  three times gets a warning note and the next attempt stops the tool loop;
+  desktop and browser screenshots longer than 1600 px are downsampled before
+  they are sent; the `<skills>` index is capped at 1000 characters and the
+  tool descriptions and schemas were trimmed (7252 characters on Windows).
+  `yy.log` records one line per model call with input, cached and output
+  tokens, and warns at 100k input tokens for one call or 200k for a turn.
+- Boundaries: `yy mcp serve` only exposes a project folder (not a drive
+  root, the home folder or a parent of it), lists only chats recorded in
+  that workspace, audits every call and offers `yy_bash` only with
+  `--allow-bash` (red lines still refused). Session locks moved to
+  `%LOCALAPPDATA%\yy\locks` (named by the real path's hash) and the window
+  locks only the chat on show or running, so `yy -c` can continue any other
+  chat. File writes open the checked handle itself
+  (`FILE_FLAG_OPEN_REPARSE_POINT`, final path rechecked) instead of
+  resolving a path twice; child processes start suspended inside
+  kill-on-close Job Objects on Windows (own process group elsewhere) so
+  timeouts, cancel and exit end the whole tree. SSH `identity_file` is
+  limited to `~/.ssh` after resolving links, handshakes are bounded
+  (15 seconds for the tools, 30 for the SSH terminal), and SFTP writes go
+  to a temporary file renamed over the target (symlink targets refused).
+  Voice uses its own sealed speech-to-text key, requires `https` for custom
+  endpoints (loopback may use `http`), confirms a custom endpoint before
+  sending audio and audits every send. Plan mode leaves MCP servers and the
+  skills provider out and `/plan` refuses to switch while a run is in flight.
+- Diff, editor and outputs: `/diff` now shows the workspace changes each
+  turn's snapshot found, so `bash`, `ssh_file` and MCP edits appear by turn
+  (Created/Updated/Deleted, undone marked), binary files only say they
+  cannot be compared, and `/diff` opens the panel for snapshot-only changes.
+  The editor asks before discarding unsaved edits when switching chats,
+  starting a new chat, closing the window or quitting, and saving no longer
+  overwrites text typed while the file was being written. Long `ssh` and
+  MCP outputs are saved to the chat's `outputs/` folder like shell output
+  (20000 characters shown), and each chat's `outputs/` folder is capped at
+  32 MB, removing the oldest saved files first.
+- Context and recovery: automatic compaction is now on by default and runs
+  before a turn when the estimated context passes 75% of the window
+  (`compaction.percent`, 50–95; `compaction.enabled=false` turns it off and
+  `/compact` still works at any time). The default reserve follows the
+  threshold, and on small windows the recent history kept verbatim is capped
+  at a quarter of the window, so the summary always has something to drop.
+  When a summary fails the chat is left as it was and the window shows a
+  toast; a context overflow still gets one forced summary retry. The default
+  threshold, toggle and slider in the context panel and the `/doctor` output
+  show the new 75% default.
+- `run_script` store cleanup: each chat's script store is capped at 4 MiB and
+  writing past the cap now removes the oldest stored values (by write time)
+  until the new value fits instead of failing; deleting a chat deletes its
+  store folder, and `/doctor` reports `Script store: N files, X (max 4.0 MB)`.
+- Third-party notices: `THIRD_PARTY_NOTICES.md` now lists the JavaScript
+  interpreter `goja` and the modules it and `golang.org/x/image` bring into
+  `yy.exe` (regexp2, sourcemap, pprof, jsonschema-go, uuid, tidwall, segmentio,
+  websocket, typesetting, purego, xxhash, logr, otel, oauth2/sync/time) with
+  their licenses, and notes which modules in `go.mod` are test-only and not
+  distributed.
+- `bash` boundary: outside `unsafe`, a `bash` command that drives the keyboard
+  or mouse through Windows input APIs (`SendKeys`/`SendWait`, `SendInput`,
+  `keybd_event`, `mouse_event`, `user32.dll`, `WM_CHAR`/`WM_KEYDOWN`/
+  `WM_KEYUP`, `Add-Type`) always asks and points to the `desktop_*` tools, and
+  a command that writes outside the workspace (a `>`/`>>` redirection or a
+  PowerShell/cmd/POSIX write command such as `Set-Content`, `Remove-Item`,
+  `cp`, `rm`, `mkdir`, `tee`, including inside `powershell -Command`,
+  `cmd /c` or `bash -lc`) also always asks, naming the workspace root. Neither
+  can be remembered for the session or always allowed, and their dialog shows
+  no remember box. The checks are text heuristics; scripts or variable-built
+  paths can still get past them.
+- Editor and explorer polish: the editor's `Open a file` dialog takes several
+  files at once and opens each in its own tab (a file that cannot be read is
+  reported and the rest still open), and the file explorer follows a chat into
+  its git worktree and back to the project folder when `/worktree off` removes
+  it. The usage page chart now stacks input below output with an
+  Input/Output legend and the total cost beside it, and the command-line usage
+  text lists `yy mcp` and `yy skill`.

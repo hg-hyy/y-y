@@ -3,9 +3,12 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -167,5 +170,111 @@ func TestUpdateRolledBackNotice(t *testing.T) {
 	tt.Frame()
 	if note := a.updateNote.Peek(); !strings.Contains(note, "0.2.0") || !strings.Contains(note, Version) {
 		t.Fatalf("the rollback notice reads %q", note)
+	}
+}
+
+// shortUpdateRetries makes the check's retry waits negligible for a test.
+func shortUpdateRetries(t *testing.T) {
+	t.Helper()
+	old := updateRetryDelays
+	t.Cleanup(func() { updateRetryDelays = old })
+	updateRetryDelays = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
+}
+
+// TestUpdateCheckRetriesTransient: a check whose first tries fail with a
+// dropped connection succeeds on a later try, without the person seeing
+// the failure.
+func TestUpdateCheckRetriesTransient(t *testing.T) {
+	isolateProfile(t)
+	shortUpdateRetries(t)
+	oldEnabled, oldCheck := updatesEnabled, updatesCheck
+	t.Cleanup(func() { updatesEnabled, updatesCheck = oldEnabled, oldCheck })
+	updatesEnabled = func() bool { return true }
+	var calls atomic.Int32
+	updatesCheck = func(context.Context) (*pendingUpdate, error) {
+		if calls.Add(1) < 3 {
+			return nil, fmt.Errorf("mygo: checking for updates: Get %q: %w", "https://example.invalid/update.json", io.EOF)
+		}
+		return &pendingUpdate{version: "0.2.0", notes: "- Fixed"}, nil
+	}
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+
+	a.checkForUpdates(true)
+	waitTerm(t, tt, "the check to retry and succeed", func() bool { return a.updateVer.Peek() == "0.2.0" })
+	if got := calls.Load(); got != 3 {
+		t.Fatalf("the check ran %d times, want 3", got)
+	}
+}
+
+// TestUpdateCheckTransientFailure: a check that still fails with a dropped
+// connection after its retries explains it plainly, and a failure that is
+// not transient is not retried.
+func TestUpdateCheckTransientFailure(t *testing.T) {
+	isolateProfile(t)
+	shortUpdateRetries(t)
+	oldEnabled, oldCheck := updatesEnabled, updatesCheck
+	t.Cleanup(func() { updatesEnabled, updatesCheck = oldEnabled, oldCheck })
+	updatesEnabled = func() bool { return true }
+	var calls atomic.Int32
+	updatesCheck = func(context.Context) (*pendingUpdate, error) {
+		calls.Add(1)
+		return nil, fmt.Errorf("mygo: checking for updates: Get %q: %w", "https://example.invalid/update.json", io.EOF)
+	}
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+
+	a.checkForUpdates(true)
+	waitTerm(t, tt, "the check to give up", func() bool { return !a.updateBusy.Peek() })
+	if got, want := calls.Load(), int32(len(updateRetryDelays)+1); got != want {
+		t.Fatalf("the check ran %d times, want %d", got, want)
+	}
+	if note := a.updateNote.Peek(); !strings.Contains(note, "connection") || strings.Contains(note, "EOF") {
+		t.Fatalf("the failure note reads %q", note)
+	}
+}
+
+// TestUpdateNotesShowCurrentVersion: with no update pending, the release
+// notes card shows what the running version changed.
+func TestUpdateNotesShowCurrentVersion(t *testing.T) {
+	isolateProfile(t)
+	stubUpdates(t, true, nil, nil, nil)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+
+	openUpdateSettings(t, a, tt)
+	waitTerm(t, tt, "the check to end", func() bool { return !a.updateBusy.Peek() })
+	tt.Frame()
+	wantNotes := releaseNotesFor(changelogMD, Version)
+	if wantNotes == "" {
+		wantNotes = latestReleaseNotes(changelogMD)
+	}
+	items := updateNoteItems(wantNotes)
+	if len(items) == 0 {
+		t.Fatal("the embedded changelog has no notes for the running version")
+	}
+	clickInSettings(t, tt, "Release notes")
+	tt.Frame()
+	if !tt.HasText(items[0]) {
+		t.Fatalf("the card does not show the running version's notes %q: %q", items[0], tt.Texts())
+	}
+}
+
+// TestReleaseNotesFor reads a version's section out of a changelog, in
+// the heading shapes a Keep a Changelog file uses, skipping headings in
+// code fences.
+func TestReleaseNotesFor(t *testing.T) {
+	const doc = "# Changelog\n\n## [2.0.0] - 2026-01-02\n\n- Big\n\n```\n## 1.0.0\n```\n\n## 1.0.0\n\n- First\n"
+	if got, want := releaseNotesFor(doc, "2.0.0"), "- Big\n\n```\n## 1.0.0\n```"; got != want {
+		t.Fatalf("notes of 2.0.0 = %q, want %q", got, want)
+	}
+	if got, want := releaseNotesFor(doc, "v1.0.0"), "- First"; got != want {
+		t.Fatalf("notes of v1.0.0 = %q, want %q", got, want)
+	}
+	if got := releaseNotesFor(doc, "9.9.9"); got != "" {
+		t.Fatalf("notes of a missing version = %q, want empty", got)
 	}
 }

@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"strings"
 	"time"
 
@@ -62,11 +65,79 @@ func (a *app) checkForUpdates(manual bool) {
 	a.updateBusy.Set(true)
 	a.updateNote.Set(tr("Checking for updates…", "正在检查更新…"))
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), updateCheckTimeout)
 		defer cancel()
-		up, err := updatesCheck(ctx)
+		up, err := checkUpdates(ctx, updatesCheck)
 		a.post(func() { a.updateChecked(manual, up, err) })
 	}()
+}
+
+// updateCheckTimeout bounds one check, its retries included.
+const updateCheckTimeout = 60 * time.Second
+
+// updateRetryDelays is how long a failed check waits before trying again.
+// mygo's own retries are quick (1s and 3s); a flaky route to GitHub's
+// release store can drop a connection for longer, so a check tries a few
+// more times before it reports a failure.
+var updateRetryDelays = []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second}
+
+// checkUpdates calls check for an update, trying again after a failure
+// that a moment may mend: a dropped connection, a timeout or a gateway
+// error. Any other failure, and running out of tries, returns the error.
+func checkUpdates(ctx context.Context, check func(context.Context) (*pendingUpdate, error)) (*pendingUpdate, error) {
+	for try := 0; ; try++ {
+		up, err := check(ctx)
+		if err == nil {
+			return up, nil
+		}
+		if ctx.Err() != nil || try >= len(updateRetryDelays) || !updateCheckTransient(err) {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(updateRetryDelays[try]):
+		}
+	}
+}
+
+// updateCheckTransient reports whether err is a check failure a later try
+// may get past: the connection dropped or timed out, or the feed answered
+// with a server error.
+func updateCheckTransient(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, part := range []string{
+		"eof", "connection reset", "connection refused", "connection closed", "broken pipe",
+		"i/o timeout", "tls handshake timeout", "server misbehaving", "temporary failure",
+		"no such host", "no response within", "too many requests", "bad gateway",
+		"service unavailable", "gateway timeout", "internal server error",
+		"status 429", "status 500", "status 502", "status 503", "status 504",
+	} {
+		if strings.Contains(msg, part) {
+			return true
+		}
+	}
+	return false
+}
+
+// updateCheckFailure is what the page says about a failed check: a dropped
+// connection gets a plain explanation, anything else its reason.
+func updateCheckFailure(err error) string {
+	if updateCheckTransient(err) {
+		return tr("Could not check for updates: the connection to the update feed dropped. Try again later.",
+			"检查更新失败：与更新服务器的连接中断，请稍后重试。")
+	}
+	return tr("Could not check for updates: ", "检查更新失败：") + err.Error()
 }
 
 // updateChecked takes the result of a check: it records the update it
@@ -76,7 +147,7 @@ func (a *app) updateChecked(manual bool, up *pendingUpdate, err error) {
 	if err != nil {
 		applog.Printf("update check failed: %v", err)
 		if manual {
-			a.updateNote.Set(tr("Could not check for updates: ", "检查更新失败：") + err.Error())
+			a.updateNote.Set(updateCheckFailure(err))
 			a.toast(tr("Could not check for updates", "检查更新失败"))
 		} else {
 			a.updateNote.Set("")
@@ -249,7 +320,7 @@ func (a *app) updateNotesItem() {
 							if v := a.updateVer.Get(); v != "" {
 								return "yy v" + v
 							}
-							return tr("No new version", "暂无新版本")
+							return "yy v" + Version
 						}).Style(s.FontSize(11.5), s.TextColor(fgMuted))
 					})
 					ui.Icon(func() *ui.SVG {
@@ -264,7 +335,17 @@ func (a *app) updateNotesItem() {
 		card.Panel(func(panel ui.Element) {
 			panel.Style(s.Width(s.Fill), s.Gap(6), s.PaddingTop(8), s.PaddingLeft(28))
 			ui.Dynamic(func() {
-				items := updateNoteItems(a.updateNotes.Get())
+				notes := a.updateNotes.Get()
+				if notes == "" && a.updateVer.Get() == "" {
+					// No update is pending: show what the running version
+					// changed, so the card is never empty on a release build
+					// (a development build shows the newest release).
+					notes = releaseNotesFor(changelogMD, Version)
+					if notes == "" {
+						notes = latestReleaseNotes(changelogMD)
+					}
+				}
+				items := updateNoteItems(notes)
 				if len(items) == 0 {
 					ui.Text(tr("No release notes yet.", "暂无更新内容。")).
 						Style(s.FontSize(11.5), s.TextColor(fgFaint))

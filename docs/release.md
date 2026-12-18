@@ -52,7 +52,7 @@ gh secret set MYGO_UPDATER_PRIVATE_KEY < path/to/mygo-update.key
 
 `.github/workflows/release.yml` 随后：
 
-- `draft-release`：校验标签 `v<version>` 与 `mygo.json` 一致，创建草稿 release；
+- `draft-release`：校验标签 `v<version>` 与 `mygo.json` 一致，创建草稿 release（正文取 `CHANGELOG.md` 对应小节；小节为空时才回落到 `--generate-notes`，后者只列合并的 PR，直接提交的仓库会得到空正文）；
 - `build`：windows-latest 上 `go vet` + `go test`，再 `go tool mygo build -platform "windows/amd64" -upload`，
   把安装包、归档、更新清单与增量更新上传到草稿；随后打包免安装版
   `yy-<version>-windows-amd64-portable.zip`（`yy.exe` + `README.md` + `LICENSE` + `THIRD_PARTY_NOTICES.md`），
@@ -83,12 +83,15 @@ gh secret set MYGO_UPDATER_PRIVATE_KEY < path/to/mygo-update.key
 6. **拒绝篡改**：把 `update-windows-amd64.json` 或更新归档换成改过的文件，检查更新/安装应被签名或校验拒绝并保留旧版本。
 7. **发布记录**：把验证日期、版本号与结果写入 `docs/handover.md`（并更新 `docs/roadmap.md` 的 W4 行）。
 
-> 现状（2026-12-18）：`v0.1.0`（`https://github.com/hg-hyy/y-y/releases/tag/v0.1.0`）与 `v0.1.1`
-> （`https://github.com/hg-hyy/y-y/releases/tag/v0.1.1`）均已发布，`release.yml` 的 draft-release / build / publish 全部通过。
-> `v0.1.1` 产物：`yy-setup-0.1.1-amd64.exe`、`yy-0.1.1-windows-amd64-portable.zip`（免安装版，首次提供）、
-> `yy-0.1.1-windows-amd64.tar.gz`、`yy-0.1.0-to-0.1.1-windows-amd64.delta`、`update-windows-amd64.json`、`install.ps1`、
-> `SHA256SUMS`（5 行，含免安装 zip 与增量包，与 GitHub 资产摘要一致）。已人工确认：v0.1.0 安装与基本功能正常；
-> 尚待人工验证：免安装版解压运行、应用内 `v0.1.0 → v0.1.1` 自更新、回滚与拒绝篡改（见上文 7 步与 `docs/roadmap.md` W4）。
+> 现状（2026-12-18）：`v0.1.0`、`v0.1.1`、`v0.1.2`、`v0.1.3` 均已发布（`https://github.com/hg-hyy/y-y/releases`），
+> `release.yml` 的 draft-release / build / publish 全部通过。`v0.1.2` 产物：`yy-setup-0.1.2-amd64.exe`、
+> `yy-0.1.2-windows-amd64-portable.zip`、`yy-0.1.2-windows-amd64.tar.gz`、
+> `yy-0.1.0-to-0.1.2-windows-amd64.delta`、`yy-0.1.1-to-0.1.2-windows-amd64.delta`、
+> `update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`。已人工确认：v0.1.0 安装与基本功能正常、
+> v0.1.1 → v0.1.2 自更新在一台机器上成功（另一台因到 GitHub 下载端点的连接 `EOF` 失败，v0.1.3 起检查会
+> 重试并给出连接中断提示）。`v0.1.2` 的 GitHub 发布正文只有 compare 链接（旧 `--generate-notes` 的结果，
+> 可在发布页手动粘贴 `CHANGELOG.md` 的 0.1.2 小节）；`v0.1.3` 起 `draft-release` 直接用 CHANGELOG 小节作正文。
+> 尚待人工验证：免安装版解压运行、`v0.1.2 → v0.1.3` 自更新、回滚与拒绝篡改（见上文 7 步与 `docs/roadmap.md` W4）。
 
 ## 本地发布
 
@@ -120,8 +123,13 @@ SHA256SUMS
 
 - **自动检查**：窗口打开约 4 秒后静默检查一次；发现新版本时弹一条 Toast 提示到
   “设置 › 通用”安装，不打断当前操作。
+- **检查失败的重试**：一次检查在 60 秒内最多重试 3 次（间隔 2、5、10 秒），只对瞬时故障重试
+  （连接被重置/断开、`EOF`、超时、网关 5xx/429）；仍失败时手动检查显示“与更新服务器的连接中断，
+  请稍后重试。”，原始错误写入 `yy.log`。
 - **设置 › 通用 › 更新**：显示当前版本（`yy v<version>`）、“检查更新”“安装并重启”按钮，
-  以及更新说明（发布说明整理为列表，截断在 100 字以内）；打开设置时会顺带静默检查一次。
+  以及更新说明（发布说明整理为列表，截断在 100 字以内）；发现新版本时显示该版本的说明，
+  没有待装更新时显示当前版本在 `CHANGELOG.md` 里的小节（`internal/app/changelog.md` 是
+  嵌入的副本，由 `internal/archtest` 校验与根目录 `CHANGELOG.md` 一致；开发构建显示最新一节）。
 - **托盘菜单**：“检查更新…”打开设置 › 通用。
 - **安装**：下载并显示百分比进度；校验签名通过后替换文件，成功后自动重启进新版本。
   失败时保留旧版本并在页面上显示原因（可重试）。

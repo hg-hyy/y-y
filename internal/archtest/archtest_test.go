@@ -354,3 +354,22 @@ func TestDependencyDirection(t *testing.T) {
 		t.Error("package yy/internal/app not found in go list output")
 	}
 }
+
+// TestEmbeddedChangelogInSync keeps internal/app/changelog.md, which the
+// settings page embeds to show the running version's notes, identical to
+// the root CHANGELOG.md that `mygo build` turns into the update manifest's
+// notes.
+func TestEmbeddedChangelogInSync(t *testing.T) {
+	root := repoRoot(t)
+	want, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
+	if err != nil {
+		t.Fatalf("read CHANGELOG.md: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "internal", "app", "changelog.md"))
+	if err != nil {
+		t.Fatalf("read internal/app/changelog.md: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("internal/app/changelog.md differs from CHANGELOG.md; copy the root file over it")
+	}
+}
