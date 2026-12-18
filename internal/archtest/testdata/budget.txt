@@ -159,7 +159,9 @@ cmd/yy 12 0
 # internal/app test 20754 -> 21378: core golden runner with ask injection,
 # multi-turn/setup/tool-return/approval/refusal/request-tool criteria, the 20
 # new golden cases, and the -tags live smoke test in eval_live_test.go.
-internal/app 20898 21378
+# internal/app test 21378 -> 21390: waitTurnDone frames until a finished reply's
+# streamed text settles, so tests do not read a half-revealed answer on CI.
+internal/app 20898 21390
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -287,7 +289,9 @@ internal/seal 189 90
 # skips and budget truncation), DefaultInstructions takes a requestTools flag
 # and yy.md is trimmed again to stay under 1600 characters, with
 # imports_test.go and the flag loop in prompt_test.go.
-internal/prompt 608 570
+# internal/prompt prod 608 -> 611: instructionsFor normalizes CRLF to LF so the
+# prompt (and the golden eval fingerprint) is the same on CRLF and LF checkouts.
+internal/prompt 611 570
 # internal/resilience: P0-1 retry, circuit breaker, call-id ledger and
 # dead-letter queue (resilience.go, breaker.go, ledger.go) with tests.
 internal/resilience 474 346
@@ -344,7 +348,9 @@ internal/snapshot 886 477
 # internal/tools prod 3165 -> 3176: TaskStatusInput and TaskStopInput argument
 # shapes for the background task tools.
 # internal/tools prod 3176 -> 3182: RequestToolsInput argument shape.
-internal/tools 3182 2526
+# internal/tools test 2526 -> 2530: TestRunScriptSearchStoreLoad skips when rg is
+# not on PATH (the CI Windows runner has no ripgrep).
+internal/tools 3182 2530
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

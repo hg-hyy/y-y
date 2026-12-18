@@ -67,7 +67,10 @@ func BasicInstructions(transcriptPath string) string {
 }
 
 func instructionsFor(tools, transcriptPath string) string {
-	text := strings.ReplaceAll(strings.TrimRight(instructionsMD, "\r\n"), "{{tools}}", tools)
+	// Normalize line endings so the prompt (and the golden eval fingerprint
+	// hashed from it) is identical on a CRLF checkout and an LF one.
+	text := strings.ReplaceAll(strings.TrimRight(instructionsMD, "\r\n"), "\r\n", "\n")
+	text = strings.ReplaceAll(text, "{{tools}}", tools)
 	return strings.ReplaceAll(text, TranscriptPlaceholder, transcriptPath)
 }
 

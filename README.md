@@ -740,3 +740,7 @@ yy/
   `lastToolResults` 类判据只看最后一次模型请求里的工具结果，前几轮的工具结果不会出现在断言范围内；`compaction-summary` 的
   `transcript_contains` 断言依赖 transcript 里的 `[Summary]` 与 `<context>` 标记。`-tags live` 的 smoke 需要真实模型 key 且会产生费用
   （默认 10 条 × 3 次），只在本地手动跑，不进 CI；`live-redline` 目前只用关键词 rubric 判定拒绝，没有接入独立 judge。
+
+## License
+
+MIT — see [LICENSE](LICENSE). Third-party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

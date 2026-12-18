@@ -1,9 +1,9 @@
 {
   "runs": {
-    "5d355976d7f1037f": {
-      "fingerprint": "5d355976d7f1037f",
+    "95beb2634f1589c7": {
+      "fingerprint": "95beb2634f1589c7",
       "model": "scripted",
-      "prompt_version": "44d5d3de7ec5",
+      "prompt_version": "ae8da386ffe4",
       "cases": {
         "answer-only": "pass",
         "approval-allow-write": "pass",
@@ -36,7 +36,7 @@
         "truncated-continues": "pass",
         "write-file": "pass"
       },
-      "updated_at": "2026-12-18T02:14:15.6929355Z"
+      "updated_at": "2026-12-18T03:29:23.0506552Z"
     }
   }
 }

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -71,6 +72,9 @@ func TestRunScriptLastExpression(t *testing.T) {
 }
 
 func TestRunScriptSearchStoreLoad(t *testing.T) {
+	if _, err := exec.LookPath("rg"); err != nil {
+		t.Skip("rg is not on PATH")
+	}
 	_, env := scriptFixture(t)
 	out, err := RunScript(context.Background(), `
 const hits = search("needle", {maxResults: 5});

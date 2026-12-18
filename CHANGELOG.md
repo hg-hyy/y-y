@@ -3,7 +3,9 @@
 What each release of yy changed. The section of a version becomes the
 release notes the update window shows (see `docs/roadmap.md` P0-2).
 
-## Unreleased
+## 0.1.0
+
+First release with signed updates.
 
 - Docs governance: `docs/` is now indexed by `docs/README.md` with machine-readable
   metadata in `docs/registry.json` (status, title, date, topic, as_of). A new
@@ -155,10 +157,6 @@ release notes the update window shows (see `docs/roadmap.md` P0-2).
   the file and log it), missed runs fire once after the next start, and a
   run is skipped with a notice when the project is not trusted or the
   `--same` chat is still busy. `/doctor` shows the schedule count.
-
-## 0.1.0
-
-First release with signed updates.
 
 - Desktop window with chats, projects, and the right-hand panel (web, files,
   terminal, editor).

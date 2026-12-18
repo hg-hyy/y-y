@@ -229,6 +229,18 @@ func waitTurnDone(t *testing.T, tt *ui.Tester, a *app, wantTurns int) {
 		tt.Frame()
 		turns := a.turns.Peek()
 		if len(turns) >= wantTurns && turns[wantTurns-1].done.Peek() {
+			// A reply that just finished may still be revealing its words;
+			// frame until the visible text settles so callers can assert on it.
+			prev := strings.Join(tt.Texts(), "\x00")
+			for i := 0; i < 40; i++ {
+				tt.Frame()
+				cur := strings.Join(tt.Texts(), "\x00")
+				if cur == prev {
+					return
+				}
+				prev = cur
+				time.Sleep(2 * time.Millisecond)
+			}
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
