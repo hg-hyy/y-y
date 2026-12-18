@@ -241,7 +241,12 @@ cmd/yy 12 0
 # internal/app prod 23798 -> 23659, test 22882 -> 22883: Phase 1 of the split moves the
 # icon set, the DIB encoder, the language helpers and the palette/themes into
 # internal/ui/kit; app keeps thin aliases and call sites use kit.* directly.
-internal/app 23659 22883
+# internal/app prod 23659 -> 23152, test 22883 -> 22815: Phase 2 of the split moves the
+# window state store/layout config, notifications, tray icon, shortcut helpers,
+# headless parsing/emitter, native terminal library and stdio shim to
+# internal/platform (720 prod / 69 test lines); app keeps thin aliases.
+internal/app 23152 22815
+internal/platform 720 69
 internal/ui/kit 206 0
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
@@ -290,7 +295,8 @@ internal/approval 1820 2025
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
 # internal/app/changelog.md identical to the root CHANGELOG.md.
 # internal/archtest test 625 -> 637: the ui kit dependency rule (stdlib + mygo only).
-internal/archtest 4 637
+# internal/archtest test 637 -> 655: the platform dependency rule.
+internal/archtest 4 655
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.

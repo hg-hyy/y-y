@@ -2,94 +2,35 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"yy/internal/applog"
 	"yy/internal/approval"
-	"yy/internal/transcript"
+	"yy/internal/platform"
 )
 
 // headlessUsage is what an argument mistake prints to stderr.
-const headlessUsage = `Usage:
-  yy                              open the window
-  yy -p "prompt"                  ask once and print the answer
-  yy -p -                         read the prompt from stdin
-  yy -p "prompt" --json           print one JSON event per line
-  yy -c -p "prompt"               continue the most recent chat
-  yy --version                    print the build version
-  yy mcp ...                      manage MCP servers or serve yy's tools (yy mcp help)
-  yy skill ...                    list, add or remove skills (yy skill help)
-`
+const headlessUsage = platform.HeadlessUsage
 
-var errNotHeadless = errors.New("not a headless invocation")
+// errNotHeadless says no headless flag was present.
+var errNotHeadless = platform.ErrNotHeadless
 
 // headlessOpts is what the command line asked for.
-type headlessOpts struct {
-	prompt    string
-	hasPrompt bool
-	json      bool
-	cont      bool
-}
+type headlessOpts = platform.HeadlessOpts
 
 // headlessArgs reports whether the arguments ask for the headless entry.
-func headlessArgs(args []string) bool {
-	for _, a := range args {
-		switch {
-		case a == "-p", a == "--print", a == "--json", a == "-c", a == "--continue":
-			return true
-		case strings.HasPrefix(a, "-p="), strings.HasPrefix(a, "--print="):
-			return true
-		}
-	}
-	return false
-}
+func headlessArgs(args []string) bool { return platform.HeadlessArgs(args) }
 
-// parseHeadless reads the headless flags. It returns errNotHeadless when no
-// headless flag is present, so the window opens as usual.
-func parseHeadless(args []string) (headlessOpts, error) {
-	var o headlessOpts
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		switch {
-		case a == "-p" || a == "--print":
-			if i+1 >= len(args) {
-				return o, fmt.Errorf("%s needs a prompt", a)
-			}
-			i++
-			o.prompt = args[i]
-			o.hasPrompt = true
-		case strings.HasPrefix(a, "-p="):
-			o.prompt = strings.TrimPrefix(a, "-p=")
-			o.hasPrompt = true
-		case strings.HasPrefix(a, "--print="):
-			o.prompt = strings.TrimPrefix(a, "--print=")
-			o.hasPrompt = true
-		case a == "--json":
-			o.json = true
-		case a == "-c" || a == "--continue":
-			o.cont = true
-		default:
-			return o, fmt.Errorf("unknown argument %q", a)
-		}
-	}
-	if !o.hasPrompt {
-		if o.json || o.cont {
-			return o, fmt.Errorf("--json and -c need -p")
-		}
-		return o, errNotHeadless
-	}
-	return o, nil
-}
+// parseHeadless reads the headless flags.
+func parseHeadless(args []string) (headlessOpts, error) { return platform.ParseHeadless(args) }
 
 // runHeadless is the command line entry. It returns the process exit code, or
 // -1 when the arguments are for the window.
@@ -106,7 +47,7 @@ func runHeadless(args []string, stdin io.Reader, stdout, stderr io.Writer, cfg c
 	if err := auditSelfCheck(); err != nil {
 		fmt.Fprintln(stderr, "yy: warning: audit log failed its integrity check: "+err.Error())
 	}
-	prompt := o.prompt
+	prompt := o.Prompt
 	if prompt == "-" {
 		data, err := io.ReadAll(stdin)
 		if err != nil {
@@ -160,17 +101,17 @@ func (a *app) headlessConversation(cont bool) *conversation {
 // runHeadless runs one prompt through the same core the window uses, writing
 // the answer to stdout (or NDJSON events when --json was given).
 func (a *app) runHeadless(ctx context.Context, o headlessOpts, prompt string, stdout, stderr io.Writer) int {
-	emit := newHeadlessEmitter(o.json, stdout, stderr)
+	emit := platform.NewHeadlessEmitter(o.JSON, stdout, stderr)
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
-		return emit.fail("No API key set. Add one to the yy config first.")
+		return emit.Fail("No API key set. Add one to the yy config first.")
 	}
-	c := a.headlessConversation(o.cont)
+	c := a.headlessConversation(o.Cont)
 	if c == nil {
-		return emit.fail("Could not open a chat.")
+		return emit.Fail("Could not open a chat.")
 	}
 	store := a.ensureStore(c)
 	if store == nil {
-		return emit.fail(storeErrorText(c, "Could not open the chat's transcript folder."))
+		return emit.Fail(storeErrorText(c, "Could not open the chat's transcript folder."))
 	}
 	nameConversation(c, prompt)
 	text := a.firstPrompt(c, store, prompt)
@@ -196,121 +137,26 @@ func (a *app) runHeadless(ctx context.Context, o headlessOpts, prompt string, st
 			}
 			full.Reset()
 			full.WriteString(s)
-			emit.text(delta)
+			emit.Text(delta)
 		},
 		resetText: func() {
 			full.Reset()
-			emit.resetText()
+			emit.ResetText()
 		},
-		step:    func(callID, lead, strong, tail string) { emit.step(callID, lead, strong, tail) },
-		endStep: func(callID string) { emit.endStep(callID) },
+		step:    func(callID, lead, strong, tail string) { emit.Step(callID, lead, strong, tail) },
+		endStep: func(callID string) { emit.EndStep(callID) },
 	}
 	// Headless runs cannot ask: a call that needs approval is refused, and
 	// the model sees why.
 	ask := func(_ context.Context, call approval.Call) approval.Answer {
-		emit.approval(call)
+		emit.Approval(call)
 		return approval.AnswerDeny
 	}
 	began := time.Now()
 	applog.Printf("headless run (model %s, prompt %d chars)", a.cfg.Model, len(prompt))
 	if err := a.runCore(ctx, store, c.id, text, nil, began, sink, ask); err != nil {
-		return emit.fail(err.Error())
+		return emit.Fail(err.Error())
 	}
-	emit.result(full.String(), store.MetaCopy(), time.Since(began))
+	emit.Result(full.String(), store.MetaCopy(), time.Since(began))
 	return 0
-}
-
-// headlessEmitter writes the answer as plain text, or as one JSON object per
-// line when --json is on. Its methods are safe from any goroutine.
-type headlessEmitter struct {
-	mu        sync.Mutex
-	asJSON    bool
-	enc       *json.Encoder
-	out       io.Writer
-	err       io.Writer
-	wroteText bool
-	last      byte
-}
-
-func newHeadlessEmitter(asJSON bool, out, errw io.Writer) *headlessEmitter {
-	e := &headlessEmitter{asJSON: asJSON, out: out, err: errw}
-	if asJSON {
-		e.enc = json.NewEncoder(out)
-	}
-	return e
-}
-
-// event writes one JSON event when --json is on.
-func (e *headlessEmitter) event(ev map[string]any) {
-	if !e.asJSON {
-		return
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	_ = e.enc.Encode(ev)
-}
-
-// text writes a piece of the answer's text.
-func (e *headlessEmitter) text(delta string) {
-	if delta == "" {
-		return
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.asJSON {
-		_ = e.enc.Encode(map[string]any{"type": "text", "text": delta})
-		return
-	}
-	_, _ = io.WriteString(e.out, delta)
-	e.wroteText = true
-	e.last = delta[len(delta)-1]
-}
-
-func (e *headlessEmitter) resetText() {
-	e.event(map[string]any{"type": "reset"})
-}
-
-func (e *headlessEmitter) step(callID, lead, strong, tail string) {
-	e.event(map[string]any{"type": "step", "call_id": callID, "lead": lead, "strong": strong, "tail": tail})
-}
-
-func (e *headlessEmitter) endStep(callID string) {
-	e.event(map[string]any{"type": "step_end", "call_id": callID})
-}
-
-func (e *headlessEmitter) approval(call approval.Call) {
-	e.event(map[string]any{"type": "approval", "call_id": call.CallID, "name": call.Name, "decision": "denied"})
-}
-
-func (e *headlessEmitter) result(text string, m transcript.Meta, elapsed time.Duration) {
-	if e.asJSON {
-		e.event(map[string]any{
-			"type":           "result",
-			"text":           text,
-			"turns":          m.Turn,
-			"cost_usd":       m.CostUSD,
-			"cost_known":     m.CostKnown,
-			"context_tokens": m.LastContextTokens,
-			"input_tokens":   m.InputTokens,
-			"output_tokens":  m.OutputTokens,
-			"elapsed_s":      elapsed.Seconds(),
-		})
-		return
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.wroteText && e.last != '\n' {
-		_, _ = io.WriteString(e.out, "\n")
-	}
-}
-
-// fail reports a run error and returns exit code 1.
-func (e *headlessEmitter) fail(msg string) int {
-	applog.Printf("headless run failed: %s", msg)
-	if e.asJSON {
-		e.event(map[string]any{"type": "error", "message": msg})
-	} else {
-		fmt.Fprintln(e.err, "yy: "+msg)
-	}
-	return 1
 }

@@ -329,6 +329,24 @@ func TestDependencyDirection(t *testing.T) {
 		t.Error("package yy/internal/ui/kit not found")
 	}
 
+	// 2c. platform holds the OS-facing pieces: it may use the mygo toolkit
+	// root, the profile/logger leaves and the plain approval/transcript data
+	// types, but never the app, the ui kit or views, the runtime or tools.
+	if p, ok := pkgs["yy/internal/platform"]; ok {
+		allowed := func(imp string) bool {
+			return isStdlib(imp) || imp == "github.com/egoist/mygo" ||
+				imp == "yy/internal/yyhome" || imp == "yy/internal/applog" ||
+				imp == "yy/internal/approval" || imp == "yy/internal/transcript"
+		}
+		for _, imp := range allImports(p) {
+			if !allowed(imp) {
+				t.Errorf("yy/internal/platform must not import %s", imp)
+			}
+		}
+	} else {
+		t.Error("package yy/internal/platform not found")
+	}
+
 	// 3. production code never imports the archtest guardrail package.
 	for path, p := range pkgs {
 		if path == "yy/internal/archtest" {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"yy/internal/platform"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
@@ -22,7 +23,7 @@ func loadTerminalLib(t *testing.T) {
 		t.Fatalf("terminal library: %v", err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	path, err := nativeLibraryPath(dir)
+	path, err := platform.NativeLibraryPath(dir)
 	if err != nil {
 		t.Fatalf("terminal library: %v", err)
 	}

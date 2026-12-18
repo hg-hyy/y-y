@@ -1,6 +1,6 @@
 //go:build windows && amd64
 
-package app
+package platform
 
 import (
 	"bytes"
@@ -32,7 +32,7 @@ func TestPrepareNativeTerminal(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", cache)
 	t.Setenv("MYGO_GHOSTTY_VT", "")
 
-	prepareNativeTerminal()
+	PrepareNativeTerminal()
 	want := filepath.Join(cache, "yy", "natives", ghosttyVTSum, "ghostty-vt.dll")
 	if got := os.Getenv("MYGO_GHOSTTY_VT"); got != want {
 		t.Fatalf("MYGO_GHOSTTY_VT is %q, want %q", got, want)
@@ -47,7 +47,7 @@ func TestPrepareNativeTerminal(t *testing.T) {
 
 	// The cache is reused on the next start.
 	os.Setenv("MYGO_GHOSTTY_VT", "")
-	prepareNativeTerminal()
+	PrepareNativeTerminal()
 	if got := os.Getenv("MYGO_GHOSTTY_VT"); got != want {
 		t.Fatalf("MYGO_GHOSTTY_VT is %q after a cached start, want %q", got, want)
 	}
@@ -58,7 +58,7 @@ func TestPrepareNativeTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Setenv("MYGO_GHOSTTY_VT", "")
-	prepareNativeTerminal()
+	PrepareNativeTerminal()
 	got, err = os.ReadFile(want)
 	if err != nil {
 		t.Fatalf("rewritten library: %v", err)

@@ -1,58 +1,33 @@
 package app
 
 import (
-	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
-
-	"yy/internal/applog"
 	"yy/internal/approval"
+	"yy/internal/platform"
 )
 
-// notice is one desktop notification yy raises.
-type notice struct {
-	// ID names the kind of notice: a second notice of the same kind
-	// replaces the one still on screen.
-	ID    string
-	Title string
-	Body  string
-	// Silent keeps the notification's sound quiet: the sound setting is
-	// off, so the banner shows without its chime.
-	Silent bool
-}
+// notice is one desktop notification yy raises; the type, the kinds and
+// the banner itself live in the platform layer.
+type notice = platform.Notice
 
 // The kinds of notification yy raises.
 const (
-	noticeTurnDone = "yy-turn-done"
-	noticeApproval = "yy-approval"
-	noticeQuestion = "yy-question"
-	noticeAudit    = "yy-audit"
-	noticeTaskDone = "yy-task-done"
-	noticeSchedule = "yy-schedule"
-	noticeTest     = "yy-test"
+	noticeTurnDone = platform.NoticeTurnDone
+	noticeApproval = platform.NoticeApproval
+	noticeQuestion = platform.NoticeQuestion
+	noticeAudit    = platform.NoticeAudit
+	noticeTaskDone = platform.NoticeTaskDone
+	noticeSchedule = platform.NoticeSchedule
+	noticeTest     = platform.NoticeTest
 )
 
 // noticeBodyMax is how long a notification body is before it is cut short.
-const noticeBodyMax = 120
+const noticeBodyMax = platform.NoticeBodyMax
 
 // showNotification puts a notification on screen through mygo and runs
 // onClick when the person clicks it.
-func showNotification(n notice, onClick func()) {
-	note := mygo.NewNotification(mygo.NotificationOptions{
-		ID:     n.ID,
-		Title:  n.Title,
-		Body:   n.Body,
-		Group:  "yy",
-		Silent: n.Silent,
-	})
-	if onClick != nil {
-		note.OnClick(onClick)
-	}
-	if err := note.Show(); err != nil {
-		applog.Printf("notification not shown: %v", err)
-	}
-}
+func showNotification(n notice, onClick func()) { platform.ShowNotification(n, onClick) }
 
 // raiseNotice hands a notification to the notifier, if there is one: an app
 // without a window (a test's, a headless run) has none and raises nothing.
@@ -68,17 +43,7 @@ func (a *app) raiseNotice(n notice, onClick func()) {
 // system chime so the two never sound together; banners off leaves only
 // the sound.
 func (a *app) deliverNotice(n notice, notifyOn, soundOn bool, onClick func()) {
-	if a.notifier == nil {
-		return
-	}
-	if soundOn && a.beep != nil {
-		a.beep()
-	}
-	if !notifyOn {
-		return
-	}
-	n.Silent = true
-	a.notifier(n, onClick)
+	platform.Deliver(n, notifyOn, soundOn, a.beep, a.notifier, onClick)
 }
 
 // testNotice raises a sample notification with the switches as the form has
@@ -194,11 +159,4 @@ func (a *app) revealConversation(c *conversation) {
 
 // truncateNotice folds a text into one line a notification body can show,
 // cut short at noticeBodyMax runes.
-func truncateNotice(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	r := []rune(s)
-	if len(r) <= noticeBodyMax {
-		return s
-	}
-	return string(r[:noticeBodyMax-1]) + "…"
-}
+func truncateNotice(s string) string { return platform.TruncateNotice(s) }

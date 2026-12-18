@@ -1,15 +1,10 @@
 package app
 
 import (
-	_ "embed"
-
 	"github.com/egoist/mygo"
-)
 
-// trayIcon is the icon of the notification area, drawn with the app's.
-//
-//go:embed resources/tray.png
-var trayIcon []byte
+	"yy/internal/platform"
+)
 
 // setUpTray puts yy in the notification area, so that closing the window
 // leaves it running, and the icon brings it back.
@@ -30,7 +25,7 @@ func (a *app) setUpTray() {
 	})
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:      "yy",
-		Icon:    trayIcon,
+		Icon:    platform.TrayIcon(),
 		ToolTip: "yy",
 		Menu:    menu,
 	})
@@ -64,9 +59,8 @@ func (a *app) showWindow() {
 	a.win.Focus()
 }
 
-// staysInTray says whether a window close is a hide rather than a quit: while
-// yy has an icon and no quit is under way, the window goes to the tray.
-func staysInTray(hasTray, quitting bool) bool { return hasTray && !quitting }
+// staysInTray says whether a window close is a hide rather than a quit.
+func staysInTray(hasTray, quitting bool) bool { return platform.StaysInTray(hasTray, quitting) }
 
 // quit asks mygo to end yy. The hooks in setUpQuit do the rest: the window
 // closes for good and the icon leaves the notification area with it.
@@ -83,18 +77,20 @@ func (a *app) setUpQuit() {
 	// window is asked: a quit the system started (a signal, End task, logoff)
 	// would otherwise be cancelled and the icon would outlive it. With
 	// unsaved edits in the editor the quit waits for the person to agree.
-	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { a.beforeQuit(e) })
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
-		a.flushLayout()
-		a.releaseGlobalShortcuts()
-		a.releaseSessionLocks()
-		a.stopScheduler()
-		a.closeTerminalsOnly()
-		a.dropTray()
+	platform.InstallQuitHooks(platform.Hooks{
+		BeforeQuit: a.beforeQuit,
+		WillQuit: func() {
+			a.flushLayout()
+			a.releaseGlobalShortcuts()
+			a.releaseSessionLocks()
+			a.stopScheduler()
+			a.closeTerminalsOnly()
+			a.dropTray()
+		},
+		// The window refused to close, or something else stopped the quit:
+		// yy is still running, and its window closes to the tray as before.
+		QuitCanceled: func() { a.quitting = false },
 	})
-	// The window refused to close, or something else stopped the quit: yy is
-	// still running, and its window closes to the tray as before.
-	mygo.App.OnQuitCanceled(func() { a.quitting = false })
 }
 
 // beforeQuit runs as yy is asked to quit, before its windows close. A quit

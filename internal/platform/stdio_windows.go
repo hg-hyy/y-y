@@ -1,6 +1,6 @@
 //go:build windows
 
-package app
+package platform
 
 import (
 	"os"
@@ -12,10 +12,10 @@ var (
 	attachConsole = kernel32.NewProc("AttachConsole")
 )
 
-// ensureHeadlessStdio makes sure a GUI-subsystem build still has usable
+// EnsureHeadlessStdio makes sure a GUI-subsystem build still has usable
 // stdout, stderr and stdin when started from a console: a redirected handle
 // is kept as it is, and otherwise the parent console is attached.
-func ensureHeadlessStdio() {
+func EnsureHeadlessStdio() {
 	if _, err := os.Stdout.Stat(); err == nil {
 		return
 	}

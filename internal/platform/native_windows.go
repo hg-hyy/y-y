@@ -1,6 +1,6 @@
 //go:build windows && amd64
 
-package app
+package platform
 
 import (
 	"crypto/sha256"
@@ -28,12 +28,12 @@ var ghosttyVT []byte
 // the user's cache.
 const ghosttyVTSum = "53e8e2dd979702e8f2c48107af19be5a76efc2e88eb7cf1097218e899665da41"
 
-// prepareNativeTerminal puts the embedded terminal library in the user's
+// PrepareNativeTerminal puts the embedded terminal library in the user's
 // cache, once per version, and tells the terminal plugin where it is
 // ($MYGO_GHOSTTY_VT, which the plugin checks before the app's resources
 // and the executable's folder). When the cache cannot be written, the
 // plugin's own lookup still finds a ghostty-vt.dll next to yy.exe.
-func prepareNativeTerminal() {
+func PrepareNativeTerminal() {
 	if os.Getenv("MYGO_GHOSTTY_VT") != "" {
 		return
 	}
@@ -58,10 +58,10 @@ func prepareNativeTerminal() {
 	_ = os.Setenv("MYGO_GHOSTTY_VT", path)
 }
 
-// nativeLibraryPath writes the embedded library into dir and returns its
+// NativeLibraryPath writes the embedded library into dir and returns its
 // path, so that tests can point the terminal plugin at it without
 // touching the user's cache or the network.
-func nativeLibraryPath(dir string) (string, error) {
+func NativeLibraryPath(dir string) (string, error) {
 	path := filepath.Join(dir, "ghostty-vt.dll")
 	if err := writeNative(path, ghosttyVT); err != nil {
 		return "", err

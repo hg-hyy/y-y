@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"yy/internal/platform"
 	"yy/internal/ui/kit"
 
 	s "github.com/egoist/mygo/style"
@@ -14,11 +15,11 @@ import (
 
 // The tools the panel shows, as its tabs number them.
 const (
-	tabWeb = iota
-	tabFiles
-	tabDoc
-	tabTerm
-	tabDiff
+	tabWeb   = platform.TabWeb
+	tabFiles = platform.TabFiles
+	tabDoc   = platform.TabDoc
+	tabTerm  = platform.TabTerm
+	tabDiff  = platform.TabDiff
 )
 
 // panelView is the panel at the window's right: its tabs, and the tool chosen

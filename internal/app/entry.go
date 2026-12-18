@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"runtime/debug"
+	"yy/internal/platform"
 
 	"github.com/egoist/mygo"
 
@@ -41,18 +42,18 @@ func Main(args []string) int {
 	// `yy mcp ...` is a command line tool: it prints to the console and exits
 	// before a window or the single-instance lock exists.
 	if len(args) > 0 && args[0] == "mcp" {
-		ensureHeadlessStdio()
+		platform.EnsureHeadlessStdio()
 		return mcp.RunCLI(args[1:], os.Stdout, os.Stderr)
 	}
 	// `yy skill ...` installs, lists and removes the person's skills under
 	// %USERPROFILE%\.yy\skills, also before any window exists.
 	if len(args) > 0 && (args[0] == "skill" || args[0] == "skills") {
-		ensureHeadlessStdio()
+		platform.EnsureHeadlessStdio()
 		return yyskills.RunCLI(args[1:], os.Stdout, os.Stderr)
 	}
 	// `yy --version` prints the build version and exits.
 	if len(args) > 0 && (args[0] == "--version" || args[0] == "-version" || args[0] == "version") {
-		ensureHeadlessStdio()
+		platform.EnsureHeadlessStdio()
 		fmt.Fprintln(os.Stdout, "yy "+Version)
 		return 0
 	}
@@ -61,14 +62,14 @@ func Main(args []string) int {
 	// taking the single-instance lock.
 	cfg := loadConfig()
 	if headlessArgs(args) {
-		ensureHeadlessStdio()
+		platform.EnsureHeadlessStdio()
 	}
 	if code := runHeadless(args, os.Stdin, os.Stdout, os.Stderr, cfg); code >= 0 {
 		return code
 	}
 
 	applog.Printf("yy %s starting (model %s)", Version, cfg.Model)
-	prepareNativeTerminal()
+	platform.PrepareNativeTerminal()
 	a := newApp(cfg)
 	defer a.closeTerminalsOnly()
 	a.quitter = func() { app.Quit() }

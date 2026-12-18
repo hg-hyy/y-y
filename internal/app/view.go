@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"yy/internal/platform"
 	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo"
@@ -360,7 +361,7 @@ func newApp(cfg config) *app {
 	}
 	// The window opens where it was left: the widths of the chat list and
 	// the panel, which tool the panel showed, and whether each was open.
-	layout := cfg.Window.normalized()
+	layout := cfg.Window.Normalized()
 	a := &app{
 		cfg:             cfg,
 		model:           model{cfg: cfg, window: modelWindow(cfg.Model)},
@@ -425,7 +426,7 @@ func newApp(cfg config) *app {
 		navHover:        ui.NewSignal(0),
 		panel:           ui.NewSignal(layout.PanelOpen),
 		panelW:          ui.NewSignal(layout.PanelWidth),
-		panelTab:        ui.NewSignal(layout.panelTabIndex()),
+		panelTab:        ui.NewSignal(layout.PanelTabIndex()),
 		layout:          layout,
 		webAddr:         ui.NewSignal(""),
 		webOn:           ui.NewSignal(false),
@@ -493,7 +494,7 @@ func newApp(cfg config) *app {
 	}
 	setInterfaceLanguage(cfg.language())
 	a.ctxUsage = ui.NewMemoFunc(a.contextUsage, equalContextUsage)
-	if bmp, err := ui.DecodeBitmap(trayIcon); err == nil {
+	if bmp, err := ui.DecodeBitmap(platform.TrayIcon()); err == nil {
 		a.logo = bmp
 	}
 	// The explorer opens at home: the folder the user knows best.

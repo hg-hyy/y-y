@@ -191,11 +191,12 @@ type Page interface {
 - 门禁：`archtest` 新增 `internal/ui/kit` 只允许 stdlib + `github.com/egoist/mygo` 的依赖断言；`budget.txt` 新增 `internal/ui/kit 206 0`，`internal/app` 下调到 `23659 22883`。
 - 验收：`go build ./...`、`go vet`、`internal/archtest`、`TestResearch|TestIcon|TestTheme|TestLanguage` 全绿。
 
-### Phase 2 — 抽 `internal/platform`
+### Phase 2 — 抽 `internal/platform` ✅ 已落地
 
-- 迁 `headless*`、`native_*`、`globalshortcuts`、`notify`、`tray`、`buttons`、`state.go`。
-- 定义 `platform.Hooks{OnQuit, OnSecondInstance, OnShow}`，`app` 只注册回调。
-- 验收：`yy -p "hi"` 与 GUI 都能启动；headless 输出格式逐字节不变（用 `--json` 快照对比）。
+- 新包 `internal/platform`（720 行生产 / 69 行测试）：`window.go`（`WindowStateStore`、`WindowConfig`、`Normalize`、`ClampWidth`、`PanelTabNames`/`PanelTabIndex`、`TabWeb…TabDiff` 与宽度常量）、`notify.go`（`Notice`、`Notice*` 种类、`ShowNotification`、`Deliver`、`TruncateNotice`）、`shortcuts.go`（`GlobalShortcut`、`ShortcutIssue`、`ShortcutIssueText`、`PrettyAccelerator`、`WindowShouldHide`）、`tray.go`（嵌入 `resources/tray.png`，`TrayIcon`/`StaysInTray`）、`headless.go`（`HeadlessUsage`、`HeadlessOpts`、`ParseHeadless`、`HeadlessEmitter`）、`native_*.go`（内嵌 `ghostty-vt.dll`，`PrepareNativeTerminal`/`NativeLibraryPath`）、`stdio_*.go`（`EnsureHeadlessStdio`）、`buttons.go`（`SyncWindowButtons`）、`hooks.go`（`Hooks{BeforeQuit, WillQuit, QuitCanceled}` + `InstallQuitHooks`）。
+- `internal/app` 侧保留类型别名与薄包装（`windowConfig`/`windowStateStore`/`notice`/`headlessOpts`/`globalShortcut`/`shortcutIssue`、`truncateNotice`/`parseHeadless`/`staysInTray` 等），测试与调用点基本不改；`setUpQuit` 改走 `platform.InstallQuitHooks`。`internal/app` 生产行 23659 → 23152。
+- 门禁：`archtest` 新增 `internal/platform` 依赖断言（只允许 stdlib、`github.com/egoist/mygo` 根、`yyhome`、`applog`、`approval`、`transcript`，禁止 app/ui/runtime/tools）；`budget.txt` 新增 `internal/platform 720 69`、下调 `internal/app 23152 22815`、上调 `internal/archtest 4 655`。
+- 验收：`go build ./...`、`go vet`、`internal/platform` 测试、`internal/app` 相关测试（窗口状态/通知/快捷键/托盘/headless/终端/版本/图标）、`internal/archtest` 全绿。
 
 ### Phase 3 — 抽 `internal/runtime`（收益最大、风险最高）
 

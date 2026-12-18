@@ -138,8 +138,8 @@ func absf(v float32) float32 {
 	return v
 }
 
-// TestIcon draws the icon, and writes resources/icon.png, resources/tray.png
-// and app.ico, which the executable embeds.
+// TestIcon draws the icon, and writes resources/icon.png, the platform
+// layer's resources/tray.png and app.ico, which the executable embeds.
 func TestIcon(t *testing.T) {
 	if os.Getenv("YY_ICON") == "" {
 		t.Skip("set YY_ICON=1 to draw the icon")
@@ -153,7 +153,7 @@ func TestIcon(t *testing.T) {
 		t.Fatal(err)
 	}
 	writePNG(t, filepath.Join("resources", "icon.png"), imgs[1024])
-	writePNG(t, filepath.Join("resources", "tray.png"), imgs[32])
+	writePNG(t, filepath.Join("..", "platform", "resources", "tray.png"), imgs[32])
 	writeICO(t, filepath.Join("..", "..", "cmd", "yy", "app.ico"), imgs, []int{16, 32, 48, 64, 128, 256})
 
 	// The letters' ink, as the icon has them, and the corners.

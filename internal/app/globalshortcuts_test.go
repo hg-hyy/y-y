@@ -87,7 +87,7 @@ func TestGlobalShortcutConflictsReported(t *testing.T) {
 			t.Fatalf("registered %q, want the other keys", got)
 		}
 		issues := a.shortcutIssues.Peek()
-		if len(issues) != 1 || issues[0].acc != "Ctrl+Alt+N" || issues[0].duplicate {
+		if len(issues) != 1 || issues[0].Acc != "Ctrl+Alt+N" || issues[0].Duplicate {
 			t.Fatalf("issues = %+v, want one refused Ctrl+Alt+N", issues)
 		}
 		text := shortcutIssueText(issues[0])
@@ -108,7 +108,7 @@ func TestGlobalShortcutConflictsReported(t *testing.T) {
 			t.Fatalf("registered %q, want the shared key once and the other keys", got)
 		}
 		issues := a.shortcutIssues.Peek()
-		if len(issues) != 1 || !issues[0].duplicate || issues[0].acc != "Ctrl+Shift+Space" {
+		if len(issues) != 1 || !issues[0].Duplicate || issues[0].Acc != "Ctrl+Shift+Space" {
 			t.Fatalf("issues = %+v, want one duplicate Ctrl+Shift+Space", issues)
 		}
 		if !strings.Contains(shortcutIssueText(issues[0]), "already used") {
