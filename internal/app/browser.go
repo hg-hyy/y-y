@@ -1,7 +1,6 @@
 package app
 
 import (
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -212,27 +211,4 @@ func (a *app) backgroundHex() string {
 		return "#08080A"
 	}
 	return "#EFEFF2"
-}
-
-// normalizeURL turns what the user typed into an address: one already, or a
-// search of what reads as words.
-func normalizeURL(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
-	}
-	if strings.Contains(raw, "://") || strings.HasPrefix(raw, "about:") {
-		return raw
-	}
-	if strings.HasPrefix(raw, "localhost") || strings.HasPrefix(raw, "127.") {
-		return "http://" + raw
-	}
-	host := raw
-	if i := strings.IndexByte(host, '/'); i >= 0 {
-		host = host[:i]
-	}
-	if strings.ContainsAny(host, " ") || !strings.Contains(host, ".") {
-		return "https://duckduckgo.com/?q=" + url.QueryEscape(raw)
-	}
-	return "https://" + raw
 }

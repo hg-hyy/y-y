@@ -347,6 +347,19 @@ func TestDependencyDirection(t *testing.T) {
 		t.Error("package yy/internal/platform not found")
 	}
 
+	// 2d. runtime is the agent-independent kernel: no app, no ui kit or views,
+	// no platform layer and no tools package.
+	if p, ok := pkgs["yy/internal/runtime"]; ok {
+		for _, imp := range allImports(p) {
+			if imp == "yy/internal/app" || strings.HasPrefix(imp, "yy/internal/ui") ||
+				imp == "yy/internal/platform" || imp == "yy/internal/tools" {
+				t.Errorf("yy/internal/runtime must not import %s", imp)
+			}
+		}
+	} else {
+		t.Error("package yy/internal/runtime not found")
+	}
+
 	// 3. production code never imports the archtest guardrail package.
 	for path, p := range pkgs {
 		if path == "yy/internal/archtest" {

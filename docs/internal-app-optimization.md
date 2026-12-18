@@ -200,7 +200,15 @@ type Page interface {
 
 ### Phase 3 — 抽 `internal/runtime`（收益最大、风险最高）
 
-- 顺序：先 `tools.go`/`context.go`/`trust.go`/`llm.go` → 再 `websearch`/`mcptools`/`skills_provider`/`installtools` → 再 `browsertools`（改吃 `Page` 接口）→ 最后 `agent.go`。
+**Phase 3a（已完成）：runtime 内核**
+
+- 已迁入 `internal/runtime`（614 行生产 / 91 行测试）：`outcome.go`（`TurnOutcome`、`ClassifyTurn` 与三条 harness note）、`describe.go`（`OneLineText`、`BrowserTargetText`）、`tools.go`（`FormatNumber`、`NowText`、`Eval` 计算器、`BrowserAddress`、`NormalizeURL`、`FetchText`、`HTMLText`）、`search.go`（`WebSearch`、`ParseSearchResults`、`CleanSearchURL` 等）。`app` 侧保留同名薄包装，调用点与测试不改。
+- 门禁：`archtest` 新增第 2d 条：`yy/internal/runtime` 不得 import `app`、`ui*`、`platform`、`tools`；`budget.txt` 新增 `internal/runtime 614 91`、下调 `internal/app 22629 22815`、上调 `internal/archtest 4 673`。
+- 验收：`go build ./...`、`go vet`、`go test ./internal/runtime -count=1`、`go test ./internal/app -run 'TestClassifyTurn|TestNowText|TestCleanSearchURL|TestEval|TestBrowser|TestSearch|TestDescribe|TestHTML' -count=1`、`go test ./internal/archtest -count=1` 全绿。
+
+**Phase 3b（未做，下一步）：agent/runCore 迁移**
+
+- 待迁：`tools.go` 里的工具定义、`context.go`/`trust.go`/`llm.go` → `websearch` 已迁 → `mcptools`/`skills_provider`/`installtools` → `browsertools`（改吃 `Page` 接口）→ 最后 `agent.go`/`runCore`。
 - 关键动作：把 `a.post`/`a.busy`/`a.cancel`/`a.now` 换成 `Sink` + `Approver` 接口；`runCore` 的 `ask` 参数改为 `Approver`。
 - 同步修 P0：`done()` 的收尾放进 `defer`；`cancel` 改为 `map[int]context.CancelFunc`（按会话）。
 - 验收：18 个工具在 headless 与 GUI 两条路径都跑通（现有 `phase5/6/7_flow_test` 迁移后仍绿）；`go list -deps` 断言 runtime 不含 `ui`。
