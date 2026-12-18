@@ -56,6 +56,28 @@ jobs:
             exit 1
           fi
           go tool mygo build -platform "windows/amd64" -upload
+      - name: Package portable zip
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mygo.json | head -1)
+          name="yy-${version}-windows-amd64-portable"
+          dir="dist/${name}"
+          rm -rf "$dir"
+          mkdir -p "$dir"
+          cp dist/windows-amd64/yy.exe "$dir/yy.exe"
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md "$dir/"
+          # Windows' own tar (bsdtar) writes a real zip with -a; GNU tar from
+          # Git Bash would write a plain tar under a .zip name.
+          /c/Windows/System32/tar.exe -a -cf "dist/${name}.zip" -C dist "${name}"
+          hash=$(sha256sum "dist/${name}.zip" | awk '{print $1}')
+          if ! grep -q "  ${name}.zip$" dist/SHA256SUMS; then
+            printf '%s  %s\n' "$hash" "${name}.zip" >> dist/SHA256SUMS
+          fi
+          gh release upload "v${version}" --repo "$GITHUB_REPOSITORY" --clobber \
+            "dist/${name}.zip" dist/SHA256SUMS
 
   publish:
     needs: build

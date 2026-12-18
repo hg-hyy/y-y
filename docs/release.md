@@ -54,7 +54,9 @@ gh secret set MYGO_UPDATER_PRIVATE_KEY < path/to/mygo-update.key
 
 - `draft-release`：校验标签 `v<version>` 与 `mygo.json` 一致，创建草稿 release；
 - `build`：windows-latest 上 `go vet` + `go test`，再 `go tool mygo build -platform "windows/amd64" -upload`，
-  把安装包、归档、更新清单与增量更新上传到草稿；
+  把安装包、归档、更新清单与增量更新上传到草稿；随后打包免安装版
+  `yy-<version>-windows-amd64-portable.zip`（`yy.exe` + `README.md` + `LICENSE` + `THIRD_PARTY_NOTICES.md`），
+  把它的 SHA-256 追加进 `SHA256SUMS` 并重新上传这两个文件；
 - `publish`：把草稿转为正式发布。应用检查的就是最新正式发布里的 `update-windows-amd64.json`。
 
 发布前可以在 GitHub 的草稿页检查产物与发布说明；需要人工确认时，删掉 `publish` 作业或先停用它。
@@ -70,14 +72,16 @@ gh secret set MYGO_UPDATER_PRIVATE_KEY < path/to/mygo-update.key
 
 1. **安装包**：从草稿/正式 release 下载 `yy-setup-<v>-amd64.exe`，安装后运行 `yy --version` 应输出 `yy <v>`；
    托盘、单实例与「设置 › 更新」页能打开。
-2. **更新检查**：在已安装的旧版本（如 v0.1.0）里打开「设置 › 更新」点 `Check for updates`，应显示新版本号与
+2. **免安装版**：下载 `yy-<v>-windows-amd64-portable.zip`，解压到任意目录运行 `yy.exe`，`yy --version` 应输出
+   `yy <v>`，右侧面板能开终端标签（`ghostty-vt.dll` 已内嵌，目录里没有附带文件）；`SHA256SUMS` 里有该 zip 的一行。
+3. **更新检查**：在已安装的旧版本（如 v0.1.0）里打开「设置 › 更新」点 `Check for updates`，应显示新版本号与
    `CHANGELOG.md` 对应小节的发布说明；确认前不应下载。
-3. **安装与重启**：点 `Install and restart`，应显示下载百分比，校验签名与 SHA-256 通过后自动重启，
+4. **安装与重启**：点 `Install and restart`，应显示下载百分比，校验签名与 SHA-256 通过后自动重启，
    `yy --version` 变为新版本。
-4. **回滚**：让新版本在窗口出现前退出（例如临时替换/破坏新版本目录里的 `yy.exe`）后再启动，mygo 应换回旧版本
+5. **回滚**：让新版本在窗口出现前退出（例如临时替换/破坏新版本目录里的 `yy.exe`）后再启动，mygo 应换回旧版本
    并在「更新」页提示被回滚的版本，同一版本不再提示更新。
-5. **拒绝篡改**：把 `update-windows-amd64.json` 或更新归档换成改过的文件，检查更新/安装应被签名或校验拒绝并保留旧版本。
-6. **发布记录**：把验证日期、版本号与结果写入 `docs/handover.md`（并更新 `docs/roadmap.md` 的 W4 行）。
+6. **拒绝篡改**：把 `update-windows-amd64.json` 或更新归档换成改过的文件，检查更新/安装应被签名或校验拒绝并保留旧版本。
+7. **发布记录**：把验证日期、版本号与结果写入 `docs/handover.md`（并更新 `docs/roadmap.md` 的 W4 行）。
 
 > 现状（2026-12-18）：`v0.1.0` 已打标签并发布到 GitHub（`https://github.com/hg-hyy/y-y/releases/tag/v0.1.0`），
 > 产物：`yy-setup-0.1.0-amd64.exe`、`yy-0.1.0-windows-amd64.tar.gz`、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`；
@@ -92,7 +96,8 @@ release.cmd 0.2.0 -notest   # 指定版本、跳过测试
 ```
 
 `release.cmd` 默认生成安装包与（有私钥时）签名更新文件，并复制到
-`dist\yy-<version>-windows-amd64\`：
+`dist\yy-<version>-windows-amd64\`，同时把免安装版打包成
+`dist\yy-<version>-windows-amd64-portable.zip`（解压即用的 `yy.exe` + `README.md` + `LICENSE` + `THIRD_PARTY_NOTICES.md`）：
 
 ```
 yy.exe
@@ -102,6 +107,8 @@ update-windows-amd64.json          # 更新清单（有签名私钥时）
 install.ps1
 SHA256SUMS
 ```
+
+免安装版与安装包用的是同一个 `yy.exe`（终端库已内嵌），区别只在安装包会注册安装目录、开始菜单与卸载项。
 
 没有私钥时 `mygo build` 会警告 `Not signing an update`，仍生成安装包，但不生成签名更新文件。
 上传到 GitHub 发布请用 `go tool mygo build -upload`（需要 `GH_TOKEN`/`GITHUB_TOKEN` 与

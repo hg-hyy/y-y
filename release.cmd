@@ -1,6 +1,7 @@
 @echo off
 rem One-click release: run tests, build with `go tool mygo build` (installer,
-rem signed update archive and update manifest), package them under dist\.
+rem signed update archive and update manifest), package them under dist\ and
+rem make a portable zip (yy.exe + README + LICENSE) that needs no installer.
 rem Usage: release.cmd [version] [-notest]
 rem
 rem The version defaults to mygo.json's, which is what the updater compares
@@ -99,16 +100,27 @@ if exist "%BUILD%\SHA256SUMS" copy /y "%BUILD%\SHA256SUMS" "%OUT%\" >nul
 copy /y README.md "%OUT%\" >nul
 if exist docs xcopy /e /i /y docs "%OUT%\docs" >nul
 
-if exist "dist\%NAME%.zip" del /q "dist\%NAME%.zip"
-echo ==^> package dist\%NAME%.zip
+if exist "dist\%NAME%-portable" rmdir /s /q "dist\%NAME%-portable"
+mkdir "dist\%NAME%-portable"
+if errorlevel 1 (
+  echo release failed: cannot create dist\%NAME%-portable
+  exit /b 1
+)
+copy /y "%OUT%\yy.exe" "dist\%NAME%-portable\" >nul
+copy /y README.md "dist\%NAME%-portable\" >nul
+copy /y LICENSE "dist\%NAME%-portable\" >nul
+if exist THIRD_PARTY_NOTICES.md copy /y THIRD_PARTY_NOTICES.md "dist\%NAME%-portable\" >nul
+
+if exist "dist\%NAME%-portable.zip" del /q "dist\%NAME%-portable.zip"
+echo ==^> package dist\%NAME%-portable.zip
 rem Windows' own tar (bsdtar) writes zip with -a; a GNU tar earlier on
 rem PATH would write a plain tar archive under a .zip name.
 set "TAR=%SystemRoot%\System32\tar.exe"
 if not exist "%TAR%" set "TAR=tar"
-"%TAR%" -a -cf "dist\%NAME%.zip" -C dist "%NAME%"
+"%TAR%" -a -cf "dist\%NAME%-portable.zip" -C dist "%NAME%-portable"
 if errorlevel 1 (
-  echo warning: zip step failed; release folder is at %OUT%
+  echo warning: zip step failed; portable folder is at dist\%NAME%-portable
   exit /b 1
 )
-echo ==^> done: %OUT% and dist\%NAME%.zip
+echo ==^> done: %OUT% and dist\%NAME%-portable.zip
 endlocal

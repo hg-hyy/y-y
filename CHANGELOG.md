@@ -3,6 +3,22 @@
 What each release of yy changed. The section of a version becomes the
 release notes the update window shows (see `docs/roadmap.md` P0-2).
 
+## 0.1.1
+
+Portable build and a shorter README.
+
+- Portable build: every release now also ships
+  `yy-<version>-windows-amd64-portable.zip`, a no-installer build to unpack
+  and run. It holds `yy.exe` (the same single-file executable as the
+  installer, terminal library embedded), `README.md`, `LICENSE` and
+  `THIRD_PARTY_NOTICES.md`. The zip's SHA-256 is added to the release's
+  `SHA256SUMS`; `release.cmd` builds the same zip locally under `dist/`.
+- README rewritten: the long feature prose was cut down to a structured
+  front page (download table with the portable build, quick start, feature
+  and tool tables, approval model summary, slash commands, headless CLI,
+  config paths and main fields, build and test commands, doc index, known
+  limits). Details that used to be in the README live in `docs/`.
+
 ## 0.1.0
 
 First release with signed updates.
