@@ -235,7 +235,10 @@ cmd/yy 12 0
 # internal/app prod 23546 -> 23722, test 22680 -> 22789: update check retries
 # with transient-error classification and friendly failure text (update.go),
 # embedded CHANGELOG notes (changelog.go + changelog.md) and their tests.
-internal/app 23722 22789
+# internal/app prod 23722 -> 23798, test 22789 -> 22882: the research subagent
+# saves one record per run under sessions/<id>/research/ (question, status, steps,
+# report, elapsed) and tests cover the saved record and the failure record.
+internal/app 23798 22882
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).

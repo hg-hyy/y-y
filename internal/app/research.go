@@ -8,7 +8,10 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,6 +28,7 @@ import (
 	"yy/internal/approval"
 	"yy/internal/policy"
 	"yy/internal/sandbox"
+	"yy/internal/transcript"
 )
 
 const (
@@ -170,20 +174,92 @@ func (a *app) research(ctx context.Context, question string) string {
 		}
 	})
 	if err != nil {
+		status := "failed"
 		if runCtx.Err() != nil {
+			status = "stopped"
 			applog.Printf("research subagent stopped (chat %d, model %s): %v", conv, a.cfg.Model, runCtx.Err())
+			saveResearchRecord(ctx, researchRecord{
+				Question: q, Model: a.cfg.Model, Chat: conv, Status: status,
+				Error: runCtx.Err().Error(), Steps: steps,
+				ElapsedMS: time.Since(start).Milliseconds(),
+			})
 			return "Error: research subagent stopped: " + runCtx.Err().Error()
 		}
 		applog.Printf("research subagent failed (chat %d, model %s): %v", conv, a.cfg.Model, err)
+		saveResearchRecord(ctx, researchRecord{
+			Question: q, Model: a.cfg.Model, Chat: conv, Status: status,
+			Error: err.Error(), Steps: steps,
+			ElapsedMS: time.Since(start).Milliseconds(),
+		})
 		return "Error: research subagent failed: " + err.Error()
 	}
 	text := strings.TrimSpace(report.String())
 	if text == "" {
+		saveResearchRecord(ctx, researchRecord{
+			Question: q, Model: a.cfg.Model, Chat: conv, Status: "empty",
+			Steps: steps, ElapsedMS: time.Since(start).Milliseconds(),
+		})
 		return "Error: research subagent returned no report."
 	}
+	out := truncateReport(text, researchMaxChars)
 	applog.Printf("research subagent finished (chat %d, model %s): %d tool calls, %d chars in %s",
 		conv, a.cfg.Model, steps, len(text), time.Since(start).Round(time.Millisecond))
-	return truncateReport(text, researchMaxChars)
+	saveResearchRecord(ctx, researchRecord{
+		Question: q, Model: a.cfg.Model, Chat: conv, Status: "ok",
+		Steps: steps, Chars: utf8.RuneCountInString(out), Report: out,
+		ElapsedMS: time.Since(start).Milliseconds(),
+	})
+	return out
+}
+
+// researchRecord is one subagent run written under the chat's own folder
+// (sessions/<id>/research/): what it was asked, how many tool calls it made,
+// how long it took and the report it handed back. The subagent's own tool
+// calls and tool results stay in its separate session and never enter the
+// main transcript; this record is the audit trail the person can open.
+type researchRecord struct {
+	Question  string `json:"question"`
+	Model     string `json:"model"`
+	Chat      int    `json:"chat"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	Steps     int    `json:"steps"`
+	Chars     int    `json:"chars,omitempty"`
+	ElapsedMS int64  `json:"elapsed_ms"`
+	Report    string `json:"report,omitempty"`
+	At        string `json:"at"`
+}
+
+// saveResearchRecord writes one subagent record under the chat's folder and
+// returns its path. It is best effort: a failed write is logged and never
+// fails the research call.
+func saveResearchRecord(ctx context.Context, rec researchRecord) string {
+	rc := runFrom(ctx)
+	if rc == nil || rc.sessionID == "" {
+		return ""
+	}
+	dir, err := transcript.SessionDir(rc.sessionID)
+	if err != nil {
+		applog.Printf("could not locate the chat folder for the research record: %v", err)
+		return ""
+	}
+	rec.At = time.Now().UTC().Format(time.RFC3339)
+	outDir := filepath.Join(dir, "research")
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
+		applog.Printf("could not create the research folder: %v", err)
+		return ""
+	}
+	data, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		applog.Printf("could not encode the research record: %v", err)
+		return ""
+	}
+	path := filepath.Join(outDir, fmt.Sprintf("research-turn-%04d-%d.json", rc.turn, time.Now().UnixNano()))
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		applog.Printf("could not save the research record: %v", err)
+		return ""
+	}
+	return path
 }
 
 // truncateReport cuts a subagent report to max runes and marks the cut.

@@ -246,6 +246,99 @@ func TestResearchSharesTheTurnBudget(t *testing.T) {
 	}
 }
 
+// TestResearchRecordIsSaved: each subagent run leaves one record under the
+// chat's own folder (sessions/<id>/research/) so the person can see what the
+// subagent was asked, how many steps it took and what it reported, while its
+// tool output stays out of the main transcript and out of the record.
+func TestResearchRecordIsSaved(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte("SUBSECRET-1234\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "research", args: `{"question":"where is the loader?"}`}},
+		modelTurn{call: &modelCall{id: "sub-1", name: "read_file", args: `{"path":"note.txt"}`}},
+		modelTurn{text: "Report: the loader is in note.txt."},
+		modelTurn{text: "The loader is in note.txt."},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendAndWait(t, tt, a, "find the loader")
+	if got := fm.requests(); got != 4 {
+		t.Fatalf("model requests = %d, want 4", got)
+	}
+	rec := readResearchRecord(t, a)
+	if rec.Status != "ok" || rec.Steps != 1 || rec.Question != "where is the loader?" {
+		t.Errorf("record = %+v, want an ok record with 1 step and the question", rec)
+	}
+	if !strings.Contains(rec.Report, "Report: the loader is in note.txt.") {
+		t.Errorf("record report = %q", rec.Report)
+	}
+	if rec.Model != "m" || rec.Chat != 1 || rec.At == "" || rec.ElapsedMS < 0 || rec.Chars == 0 {
+		t.Errorf("record metadata = %+v", rec)
+	}
+	path := researchRecordPath(t, a)
+	if raw, err := os.ReadFile(path); err != nil {
+		t.Fatal(err)
+	} else if strings.Contains(string(raw), "SUBSECRET-1234") {
+		t.Errorf("research record carries the subagent's tool output://n%s", raw)
+	}
+}
+
+// TestResearchFailureRecordIsSaved: a subagent that fails still leaves a
+// record with its status and error, so a failed delegation can be diagnosed
+// without the main transcript growing.
+func TestResearchFailureRecordIsSaved(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "research", args: `{"question":"anything"}`}},
+		modelTurn{status: 400, errBody: `{"error":{"message":"boom","type":"invalid_request_error"}}`},
+		modelTurn{text: "The research failed, so I will say so."},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendAndWait(t, tt, a, "look into it")
+	if got := fm.requests(); got != 3 {
+		t.Fatalf("model requests = %d, want 3", got)
+	}
+	rec := readResearchRecord(t, a)
+	if rec.Status != "failed" || rec.Error == "" || rec.Report != "" {
+		t.Errorf("record = %+v, want a failed record with an error and no report", rec)
+	}
+	if rec.Question != "anything" {
+		t.Errorf("record question = %q", rec.Question)
+	}
+}
+
+// researchRecordPath finds the single research record saved for the current
+// chat.
+func researchRecordPath(t *testing.T, a *app) string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(a.sessionRoot(), "*", "research", "research-turn-*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 1 {
+		t.Fatalf("research records = %v, want exactly 1", matches)
+	}
+	return matches[0]
+}
+
+// readResearchRecord decodes the single research record saved for the chat.
+func readResearchRecord(t *testing.T, a *app) researchRecord {
+	t.Helper()
+	path := researchRecordPath(t, a)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec researchRecord
+	if err := json.Unmarshal(data, &rec); err != nil {
+		t.Fatalf("research record is not JSON: %v\n%s", err, data)
+	}
+	return rec
+}
+
 // TestResearchAsksInAlwaysMode: in always mode the research call opens the
 // dialog with its own label and detail, and a deny never runs the subagent.
 func TestResearchAsksInAlwaysMode(t *testing.T) {

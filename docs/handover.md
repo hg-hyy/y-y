@@ -850,3 +850,9 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **发布正文（`.github/workflows/release.yml` `draft-release`）**：用 awk 从 `CHANGELOG.md` 取 `## <version>` 小节写入临时文件，非空时 `gh release create --notes-file`，为空才回落 `--generate-notes`；`v0.1.2` 的旧发布正文（只有 compare 链接）未改动，`v0.1.3` 起自动写入。
 - **更新说明常显（`internal/app/changelog.go`、`changelog.md`、`update.go`）**：`//go:embed changelog.md` 嵌入根 `CHANGELOG.md` 副本（`internal/archtest` 新增 `TestEmbeddedChangelogInSync` 校验字节一致）；`releaseNotesFor(changelog, version)` 按 Keep a Changelog 标题（`## 1.2.0` / `## [1.2.0]` / 带日期、忽略代码围栏内的标题）取小节，`latestReleaseNotes` 取最新一节供开发构建显示；`updateNotesItem` 在没有待装更新（`updateVer` 为空）时显示当前版本小节（开发构建显示最新一节），副标题改为当前版本 `yy v<Version>`。测试：`TestUpdateNotesShowCurrentVersion`（无更新时展开卡片显示当前版本首条）、`TestReleaseNotesFor`（方括号标题、`v` 前缀、围栏内标题、缺失版本）。
 - **门禁与文档**：`budget.txt` 上调 `internal/app 23722 22789`、`internal/archtest 4 625`（注明原因）；`docs/release.md` 更新 `draft-release` 说明、检查重试与更新说明来源、现状段落（v0.1.0–v0.1.3）；`CHANGELOG.md` 新增 `0.1.3` 小节，`mygo.json` 升到 `0.1.3`。
+
+## 63. 2026-12-18 只读研究子代理落盘记录
+
+- **子代理记录（`internal/app/research.go`）**：`research()` 每次运行在 `sessions/<id>/research/` 下写一条 `research-turn-<turn>-<nano>.json`（`researchRecord`：`question`、`model`、`chat`、`status`（`ok`/`failed`/`stopped`/`empty`）、`error`、`steps`、`chars`、`elapsed_ms`、`report`、`at`），成功、失败、超时、空报告四条路径都记；写入失败只写日志、不影响返回给主代理的报告；子代理自己的工具调用与工具结果仍只留在它的独立会话里，主 transcript 只多问题与报告，记录里也不含子代理读到的文件内容。
+- **测试（`internal/app/research_test.go`）**：`TestResearchRecordIsSaved`（端到端：`sessions/*/research/research-turn-*.json` 恰好一条，`status=ok`、`steps=1`、问题与报告一致、元数据齐全、记录里不含 `SUBSECRET-1234`）、`TestResearchFailureRecordIsSaved`（子代理 400 失败后记录 `status=failed`、`error` 非空、无报告）。
+- **门禁与文档**：`budget.txt` 上调 `internal/app 23798 22882`（注明原因）；`docs/security.md` 的 `research` 行补充记录落盘说明。
