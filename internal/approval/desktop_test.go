@@ -10,7 +10,8 @@ import (
 // computer's screen, mouse or keyboard, none can be remembered for the
 // session, and a red-line chord is refused even in unsafe mode.
 func TestDesktopToolsAskInEveryModeButUnsafe(t *testing.T) {
-	names := []string{"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard"}
+	names := []string{"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard",
+		"desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs"}
 	for _, name := range names {
 		if !RequiresApproval(name) {
 			t.Errorf("RequiresApproval(%q) = false, want true", name)
@@ -48,6 +49,15 @@ func TestDesktopToolLabels(t *testing.T) {
 		{"desktop_mouse", `{"action":"move","x":5,"y":6}`, "desktop_mouse move (5,6)", "mouse"},
 		{"desktop_keyboard", `{"action":"type","text":"hello world"}`, "desktop_keyboard type hello world", "Types hello world"},
 		{"desktop_keyboard", `{"action":"key","keys":"ctrl+s"}`, "desktop_keyboard ctrl+s", "Presses ctrl+s"},
+		{"desktop_uia", `{"action":"invoke","ref":"u3"}`, "desktop_uia invoke u3", "Clicks a control"},
+		{"desktop_uia", `{"action":"find","name":"Save"}`, "desktop_uia find Save", "Reads the controls"},
+		{"desktop_uia", `{"action":"set_value","ref":"u2","text":"hello"}`, "desktop_uia set_value u2 hello", "Sets a control's value"},
+		{"desktop_window", `{"action":"move","id":42,"x":10,"y":20}`, "desktop_window move #42", "Moves or resizes a window"},
+		{"desktop_window", `{"action":"monitors"}`, "desktop_window monitors", "monitors"},
+		{"desktop_clipboard", `{"action":"set","text":"hello"}`, "desktop_clipboard set hello", "clipboard with hello"},
+		{"desktop_clipboard", `{"action":"get"}`, "desktop_clipboard get", "Reads the text on this computer's clipboard"},
+		{"desktop_procs", `{"action":"kill","pid":1234}`, "desktop_procs kill 1234", "Ends process 1234"},
+		{"desktop_procs", `{"action":"list","name":"note"}`, "desktop_procs list note", "Lists the running processes"},
 	}
 	for _, tc := range cases {
 		c := Call{Name: tc.name, Arguments: tc.args}

@@ -31,4 +31,8 @@ func (a *app) settingsMemory() {
 		ui.Text(fmt.Sprintf(tr("This project: %d notes in %s", "本项目：%d 条，位于 %s"), proj, store.ProjectDir(project))).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint), s.MaxLines(2))
 	}
+	if days, bytes := store.WorklogCounts(); days > 0 {
+		ui.Text(fmt.Sprintf(tr("Work log: %d days, %d KB in %s", "工作日志：%d 天，%d KB，位于 %s"), days, bytes/1024, store.WorklogDir())).
+			Style(s.FontSize(11.5), s.TextColor(fgFaint), s.MaxLines(2))
+	}
 }

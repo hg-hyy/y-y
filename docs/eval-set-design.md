@@ -237,3 +237,27 @@
 2. **直接做 S2 安全集**：先加 `Refused`/`Approvals` 判据与 ask 注入，产出 10 条红线/沙箱/审批用例（最高价值、最快见效）。
 3. **先做 S3 基线入库**：把 baseline 固定进 `internal/eval/testdata/`，让 CI 的 `regressed` 真正跨提交生效（改动最小，立刻堵住"提示改了没人发现"）。
 4. **做 S4 真实层**：加 `-tags live` 的 10 条 smoke，跑 pass@3/pass^k 并测一次真实成本，再决定是否值得常规化。
+---
+
+## 11. 三段评测协议（train / held-out / regression）
+
+RSI 闭环的第一块不是自训练，而是**先把评测集切成互不重叠的三段**，否则调过的用例会伪装成泛化能力。`internal/eval` 现已支持：
+
+| 段 | `Case.Split` 取值 | 用途 | 门槛（`SplitGate`） |
+| --- | --- | --- | --- |
+| 训练集 | `train`（缺省，空字符串等价） | 允许针对失败反复改提示/工具，是日常迭代面 | 通过率 ≥ 0.90 |
+| 留出集 | `held-out`（也接受 `held_out`/`heldout`） | 只用来判断改动是否泛化，不参与调参 | 通过率 ≥ 0.80 |
+| 回归集 | `regression` | 已修好的行为，任何一次失败都是回归 | **100%** |
+
+实现要点：
+
+- `Case.Split` 参与 `Fingerprint`：给旧用例补 `split` 会换指纹，旧基线自动失效（需 `YY_EVAL_UPDATE=1 go test ./internal/app -run TestGoldenEval -count=1` 重录）。**未标注 `split` 的用例保持空值不落盘**，因此现有 30 条 golden 的指纹不变、`testdata/baseline.json` 无需重录。
+- `Run` 在 `Report.Splits` 里按 `train → held-out → regression` 顺序给出每段 `cases/passed/failed/regressed/pass_rate/tokens/cost_usd`，`CaseResult.Split` 也带上所属段，便于定位是哪一段掉分。
+- `Gate(rep)` 逐段校验门槛，返回第一条不达标信息（例如 `held-out split pass rate 0.50 (1/2) is below 0.80`）。没有用例的段跳过，所以只标了 `train` 的小集合也能直接过门禁。
+- `LoadCases` 对非空 `split` 做规范化并拒绝未知值（如 `dev`），避免拼写错误把留出用例悄悄算进训练集。
+
+使用约定：
+
+1. 新用例默认先放 `train`；只有当它**修好并稳定通过**后，才提升为 `regression`。
+2. `held-out` 用例只在一次改动收尾时跑一遍并看报告，**不针对它反复改提示**；若它持续失败，说明改动没有泛化，应回到 `train` 面修根因。
+3. 每次提交看 `Gate` 结果：`regression` 段必须全绿，`held-out` 不得低于 0.80，`train` 不得低于 0.90；三段同时达标才算可合入。

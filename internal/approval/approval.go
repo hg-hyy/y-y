@@ -47,11 +47,12 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 		return d
 	}
 	n := strings.ToLower(strings.TrimSpace(name))
-	if n == "memory_write" || n == "memory_delete" {
-		// A memory write follows the capability table: a global write asks
-		// in every mode but unsafe, a project write follows its file-write
-		// capability. With no workspace in ctx the chat may have a project,
-		// so only an explicit global scope is caught here.
+	if n == "memory_write" || n == "memory_delete" || n == "worklog_write" {
+		// A memory or work-log write follows the capability table: a global
+		// memory write asks in every mode but unsafe, a project write and a
+		// work-log entry follow their file-write capability. With no
+		// workspace in ctx the chat may have a project, so only an explicit
+		// global scope is caught here.
 		return DecideCaps(m, ToolCaps(n, argsJSON), n, argsJSON)
 	}
 	switch m {
@@ -307,6 +308,8 @@ func (c Call) Label() string {
 		return "request_tools"
 	case "memory_read", "memory_write", "memory_delete", "memory_search", "memory_list":
 		return memoryLabel(c.Name, args)
+	case "worklog_write", "worklog_search", "worklog_read":
+		return worklogLabel(c.Name, args)
 	}
 	if a := oneLine(c.Arguments, 100); a != "" {
 		return c.Name + " " + a
@@ -329,7 +332,7 @@ func (c Call) Detail() string {
 		return "Calls the MCP tool " + oneLine(tool, 100) + " on server " + oneLine(server, 100) + "."
 	}
 	if policy.IsDesktopTool(c.Name) {
-		return desktopDetail(c.Name, args)
+		return desktopDetail(c)
 	}
 	switch c.Name {
 	case "bash":
@@ -458,6 +461,8 @@ func (c Call) Detail() string {
 		return "Lists the configured MCP tool groups; nothing runs."
 	case "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete":
 		return memoryDetail(args)
+	case "worklog_write", "worklog_search", "worklog_read":
+		return worklogDetail(c.Name)
 	}
 	return "Runs the tool on this computer."
 }

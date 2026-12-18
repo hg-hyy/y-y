@@ -140,6 +140,46 @@ type DesktopKeyboardInput struct {
 	Keys   string `json:"keys,omitempty" jsonschema:"chord like ctrl+s (action=key)"`
 }
 
+// DesktopUIAInput is desktop_uia's arguments: read a window's control tree
+// or act on one control by its ref.
+type DesktopUIAInput struct {
+	Action      string `json:"action" jsonschema:"snapshot, find, invoke, set_value, get_value or wait_for"`
+	Window      uint64 `json:"window,omitempty" jsonschema:"window id from desktop_windows (default: foreground)"`
+	Ref         string `json:"ref,omitempty" jsonschema:"control ref from snapshot or find"`
+	Name        string `json:"name,omitempty" jsonschema:"control name substring for find or wait_for"`
+	Text        string `json:"text,omitempty" jsonschema:"text for set_value (max 4000)"`
+	MaxElements int    `json:"max_elements,omitempty" jsonschema:"snapshot 1-300 (default 80); find 1-100 (default 20)"`
+	Depth       int    `json:"depth,omitempty" jsonschema:"tree depth 1-8"`
+	TimeoutMS   int    `json:"timeout_ms,omitempty" jsonschema:"wait_for 100-30000 ms (default 5000)"`
+}
+
+// DesktopWindowInput is desktop_window's arguments: change a window or list
+// the monitors.
+type DesktopWindowInput struct {
+	Action string `json:"action" jsonschema:"move, resize, close, minimize, maximize, restore or monitors"`
+	ID     uint64 `json:"id,omitempty" jsonschema:"window id from desktop_windows"`
+	X      int    `json:"x,omitempty" jsonschema:"screen x for move"`
+	Y      int    `json:"y,omitempty" jsonschema:"screen y for move"`
+	W      int    `json:"w,omitempty" jsonschema:"width for resize, 120-8000"`
+	H      int    `json:"h,omitempty" jsonschema:"height for resize, 80-8000"`
+}
+
+// DesktopClipboardInput is desktop_clipboard's arguments: read, replace or
+// clear the clipboard text.
+type DesktopClipboardInput struct {
+	Action string `json:"action" jsonschema:"get, set or clear"`
+	Text   string `json:"text,omitempty" jsonschema:"text for set (max 20000)"`
+}
+
+// DesktopProcsInput is desktop_procs' arguments: list running processes or
+// end one.
+type DesktopProcsInput struct {
+	Action string `json:"action" jsonschema:"list or kill"`
+	PID    uint64 `json:"pid,omitempty" jsonschema:"process id for kill"`
+	Name   string `json:"name,omitempty" jsonschema:"image name substring for list"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"1-200 (default 30)"`
+}
+
 // SkillInstallInput is skill_install's arguments: a SKILL.md given as text,
 // written into the person's skills folder.
 type SkillInstallInput struct {

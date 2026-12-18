@@ -45,11 +45,13 @@ func DefaultInstructions(web, desktop, memory, requestTools bool, transcriptPath
 			"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval")
 	}
 	if desktop {
-		names = append(names, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard")
+		names = append(names, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard",
+			"desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs")
 	}
 	names = append(names, "run_script")
 	if memory {
-		names = append(names, "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete")
+		names = append(names, "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
+			"worklog_search", "worklog_read", "worklog_write")
 	}
 	names = append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
 	if requestTools {

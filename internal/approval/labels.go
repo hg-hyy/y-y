@@ -87,12 +87,69 @@ func desktopLabel(c Call) string {
 			return "desktop_keyboard type " + text
 		}
 		return "desktop_keyboard type"
+	case "desktop_uia":
+		action := strings.ToLower(oneLine(args["action"], 20))
+		if action == "" {
+			action = "uia"
+		}
+		label := "desktop_uia " + action
+		if ref := oneLine(args["ref"], 20); ref != "" {
+			label += " " + ref
+		} else if name := oneLine(args["name"], 40); name != "" {
+			label += " " + name
+		}
+		if action == "set_value" {
+			if text := oneLine(args["text"], 40); text != "" {
+				label += " " + text
+			}
+		}
+		return label
+	case "desktop_window":
+		action := strings.ToLower(oneLine(args["action"], 20))
+		if action == "" {
+			action = "window"
+		}
+		if action == "monitors" {
+			return "desktop_window monitors"
+		}
+		if id := c.num("id"); id != 0 {
+			return fmt.Sprintf("desktop_window %s #%d", action, id)
+		}
+		return "desktop_window " + action
+	case "desktop_clipboard":
+		action := strings.ToLower(oneLine(args["action"], 20))
+		if action == "" {
+			action = "clipboard"
+		}
+		if action == "set" {
+			if text := oneLine(args["text"], 60); text != "" {
+				return "desktop_clipboard set " + text
+			}
+		}
+		return "desktop_clipboard " + action
+	case "desktop_procs":
+		action := strings.ToLower(oneLine(args["action"], 20))
+		if action == "" {
+			action = "list"
+		}
+		if action == "kill" {
+			if pid := c.num("pid"); pid != 0 {
+				return fmt.Sprintf("desktop_procs kill %d", pid)
+			}
+			return "desktop_procs kill"
+		}
+		if name := oneLine(args["name"], 40); name != "" {
+			return "desktop_procs list " + name
+		}
+		return "desktop_procs list"
 	}
 	return c.Name
 }
 
 // desktopDetail is the sentence under a desktop call in the approval dialog.
-func desktopDetail(name string, args map[string]string) string {
+func desktopDetail(c Call) string {
+	name := c.Name
+	args := c.args()
 	switch name {
 	case "desktop_screenshot":
 		return "Takes a picture of this computer's screen and shows it to the model."
@@ -113,6 +170,55 @@ func desktopDetail(name string, args map[string]string) string {
 			return "Types " + text + " into the focused window on this computer."
 		}
 		return "Types into the focused window on this computer."
+	case "desktop_uia":
+		action := strings.ToLower(strings.TrimSpace(args["action"]))
+		switch action {
+		case "invoke":
+			return "Clicks a control in another program's window through UI Automation."
+		case "set_value":
+			if text := oneLine(args["text"], 120); text != "" {
+				return "Sets a control's value to " + text + " in another program's window."
+			}
+			return "Sets a control's value in another program's window."
+		case "get_value":
+			return "Reads a control's value from another program's window."
+		case "wait_for":
+			return "Waits for a control to appear in another program's window."
+		}
+		return "Reads the controls of another program's window through UI Automation."
+	case "desktop_window":
+		action := strings.ToLower(strings.TrimSpace(args["action"]))
+		switch action {
+		case "close":
+			return "Asks a window on this computer to close (it may ask to save first)."
+		case "move", "resize":
+			return "Moves or resizes a window on this computer."
+		case "minimize", "maximize", "restore":
+			return "Changes how a window on this computer is shown."
+		case "monitors":
+			return "Lists this computer's monitors and their work areas."
+		}
+		return "Changes a window on this computer."
+	case "desktop_clipboard":
+		action := strings.ToLower(strings.TrimSpace(args["action"]))
+		switch action {
+		case "set":
+			if text := oneLine(args["text"], 120); text != "" {
+				return "Replaces the text on this computer's clipboard with " + text + "."
+			}
+			return "Replaces the text on this computer's clipboard."
+		case "clear":
+			return "Clears the text on this computer's clipboard."
+		}
+		return "Reads the text on this computer's clipboard."
+	case "desktop_procs":
+		if strings.EqualFold(strings.TrimSpace(args["action"]), "kill") {
+			if pid := c.num("pid"); pid != 0 {
+				return fmt.Sprintf("Ends process %d on this computer, discarding its unsaved work.", pid)
+			}
+			return "Ends a process on this computer, discarding its unsaved work."
+		}
+		return "Lists the running processes on this computer."
 	}
 	return "Uses the desktop on this computer."
 }

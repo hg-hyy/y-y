@@ -27,6 +27,7 @@ func (a *app) firstPrompt(c *conversation, store *transcript.Store, text string)
 	if block == "" {
 		return text
 	}
+	a.recordMemoryInjected(store, c)
 	return block + text
 }
 

@@ -123,6 +123,9 @@ func (a *app) refreshUsage() {
 		return
 	}
 	a.usageRows.Set(collectUsage(a.sessionRoot()))
+	if a.usageMetrics != nil {
+		a.usageMetrics.Set(collectMetrics(a.sessionRoot(), countViolations()))
+	}
 }
 
 // settingsUsage is the page of token consumption: the totals of every chat,
@@ -149,6 +152,9 @@ func (a *app) settingsUsage() {
 						Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText))
 				})
 				ui.Text(usageTotalsLine(totals)).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(2))
+			})
+			settingsCard(tr("Discipline metrics", "纪律度量"), func() {
+				usageMetricsCard(a.usageMetrics.Get())
 			})
 			settingsCard(tr("Top chats", "用量排行"), func() {
 				usageChart(rows, totals)

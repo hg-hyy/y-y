@@ -56,7 +56,7 @@
 | 脚本 | `run_script` | goja 只读 JS（`read` / `search` / `fetch` / `store` / `load` / `print`），把多次小调用折成一次，中间内容不进会话 |
 | 网络 | `fetch_url` `web_search` `now` `calculate` | 抓整页 / DuckDuckGo 结果页（无需 key）/ 本机时间 / 算术 |
 | 浏览器 | `browser_open` `browser_snapshot` `browser_click` `browser_type` `browser_eval` `browser_screenshot` | 直接驱动右侧面板的 WebView2（同一页面同一标签），截图作为图片交给模型 |
-| 桌面 | `desktop_screenshot` `desktop_windows` `desktop_focus` `desktop_mouse` `desktop_keyboard` | 仅 Windows；整屏截取、列窗口、置前、鼠标、键盘；每次都审批且不可记住；`Ctrl+Alt+Esc` 急停 |
+| 桌面 | `desktop_screenshot` `desktop_windows` `desktop_focus` `desktop_mouse` `desktop_keyboard` `desktop_uia` `desktop_window` `desktop_clipboard` `desktop_procs` | 仅 Windows；整屏截取、列窗口、置前、鼠标键盘、UIA 控件树与 ref 操作、窗口控制/显示器、剪贴板、进程；每次都审批且不可记住；`Ctrl+Alt+Esc` 急停 |
 | 远端 | `ssh` `ssh_file` | 密钥 / ssh-agent、`~/.ssh/config` 别名、`known_hosts` 校验；`ssh_file` 走 SFTP `read` / `write` / `list`，每次新建连接且不可记住 |
 | 记忆 | `memory_read` `memory_search` `memory_list` `memory_write` `memory_delete` | 长期记忆（`~/.yy/memories/`，global + project 两个作用域）；写入全局作用域在任何模式都询问 |
 | 协作 | `ask_user` `research` | 弹窗向人提问；只读研究子代理（独立上下文，只回 ≤8000 字符报告） |

@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/audiocapture"
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -293,6 +294,8 @@ type app struct {
 	// usageRows is the token use of every chat, loaded when the usage page
 	// opens: the chats that used the most first.
 	usageRows *ui.Signal[[]usageRow]
+	// usageMetrics is the four discipline metrics, loaded with usageRows.
+	usageMetrics *ui.Signal[usageMetrics]
 	// dialogCallID is the call the approval dialog is asking about, so the
 	// log records it once. The agent's goroutine reads it as well.
 	dialogMu     sync.Mutex
@@ -481,6 +484,7 @@ func newApp(cfg config) *app {
 		approvals:      ui.NewSignalFunc(loadApprovalRecords(), nil),
 		hooksRev:       ui.NewSignal(0),
 		usageRows:      ui.NewSignalFunc([]usageRow(nil), nil),
+		usageMetrics:   ui.NewSignalFunc(usageMetrics{}, nil),
 		ctxOpen:        ui.NewSignal(false),
 	}
 	setInterfaceLanguage(cfg.language())
@@ -1085,8 +1089,9 @@ func (a *app) sendArea() {
 		ui.ButtonBase().Label(tr("Send", "发送")).Tooltip(tr("Send", "发送")).OnClick(a.send).
 			Disabled(func() bool { return strings.TrimSpace(a.draft.Get()) == "" }).
 			Style(s.Width(sendButtonSize), s.Height(sendButtonSize), s.Radius(sendButtonSize/2),
-				s.Background(fgText), s.Cursor(s.CursorPointer), s.Hover(s.Opacity(0.86))).
-			Children(func() { ui.Icon(arrowUpIcon).Style(s.FontSize(16), s.TextColor(bgWindow)) })
+				s.Cursor(s.CursorPointer)).
+			Material(glass.Glass{Style: glass.Regular, Tint: s.RGBA(38, 108, 246, 0.92), Interactive: true}).
+			Children(func() { ui.Icon(arrowUpIcon).Style(s.FontSize(16), s.TextColor(s.RGBA(255, 255, 255, 1))) })
 	})
 }
 

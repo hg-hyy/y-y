@@ -83,7 +83,7 @@ func TestCompactionDoesNotDropEdit(t *testing.T) {
 	saved := savedTexts(t, path)
 	joined := strings.Join(saved, "\n")
 	if !strings.Contains(joined, "EDITNOTE") {
-		t.Fatalf("the edited transcript note was dropped by compaction://n%q", saved)
+		t.Fatalf("the edited transcript note was dropped by compaction:\n%q", saved)
 	}
 	if len(saved) == 0 || !strings.HasPrefix(saved[0], "assistant:[Summary]") {
 		t.Fatalf("the transcript was not compacted: %q", saved)

@@ -131,6 +131,13 @@ func LoadCases(dir string) ([]Case, error) {
 		if seen[c.ID] {
 			return nil, fmt.Errorf("%s: duplicate case id %q", e.Name(), c.ID)
 		}
+		if strings.TrimSpace(c.Split) != "" {
+			split, err := NormalizeSplit(c.Split)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", e.Name(), err)
+			}
+			c.Split = split
+		}
 		seen[c.ID] = true
 		cases = append(cases, c)
 	}

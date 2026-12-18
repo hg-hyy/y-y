@@ -485,10 +485,12 @@ func TestExtensionsDefaultSnapshot(t *testing.T) {
 	want := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg", "fetch_url", "web_search",
 		"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"}
 	if desktop.Supported() {
-		want = append(want, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard")
+		want = append(want, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard",
+			"desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs")
 	}
 	want = append(want, "run_script",
 		"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
+		"worklog_search", "worklog_read", "worklog_write",
 		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
 		"bash_async", "task_status", "task_stop")
 	got := toolNamesOf(body)

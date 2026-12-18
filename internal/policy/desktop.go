@@ -19,12 +19,34 @@ type desktopKeyboardInput struct {
 	Keys   string `json:"keys"`
 }
 
+// desktopProcsInput mirrors desktop_procs' arguments.
+type desktopProcsInput struct {
+	Action string `json:"action"`
+	PID    int    `json:"pid"`
+}
+
 // explainDesktop applies the red lines to desktop tools. Only the keyboard can
 // smuggle a command past yy's own command checks: text typed into another
 // program's terminal is a command line, and a few key chords open shells,
-// lock the session or close a window with unsaved work.
+// lock the session or close a window with unsaved work. desktop_procs may
+// not end the system's core processes either.
 func explainDesktop(name, argsJSON string) *Prohibition {
-	if norm(name) != "desktop_keyboard" {
+	switch norm(name) {
+	case "desktop_procs":
+		var in desktopProcsInput
+		if json.Unmarshal([]byte(argsJSON), &in) != nil {
+			return nil
+		}
+		if strings.EqualFold(strings.TrimSpace(in.Action), "kill") && in.PID > 0 && in.PID <= 4 {
+			return &Prohibition{
+				Code:        "DESKTOP_PROTECTED_PROCESS",
+				Reason:      "PID 4 是 Windows 系统内核进程，结束它会导致系统崩溃，无论谁批准都不能结束。",
+				Alternative: "请用 desktop_procs list 确认目标进程；核心系统进程只能由用户自行处理。",
+			}
+		}
+		return nil
+	case "desktop_keyboard":
+	default:
 		return nil
 	}
 	var in desktopKeyboardInput

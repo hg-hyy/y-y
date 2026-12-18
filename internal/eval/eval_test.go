@@ -544,3 +544,82 @@ func TestCaseJSONRoundTrip(t *testing.T) {
 		t.Fatal("a changed refusal expectation kept the fingerprint")
 	}
 }
+
+// TestSplitProtocol checks the three-split protocol: cases are bucketed by
+// split, the report carries per-split pass rates, and Gate refuses a report
+// whose held-out, regression or train split is below its threshold.
+func TestSplitProtocol(t *testing.T) {
+	if got, err := NormalizeSplit(""); err != nil || got != SplitTrain {
+		t.Fatalf("NormalizeSplit(\"\") = %q, %v", got, err)
+	}
+	if got, err := NormalizeSplit("held_out"); err != nil || got != SplitHeldOut {
+		t.Fatalf("NormalizeSplit(held_out) = %q, %v", got, err)
+	}
+	if _, err := NormalizeSplit("dev"); err == nil {
+		t.Fatal("unknown split was accepted")
+	}
+
+	cases := []Case{
+		{ID: "t1", Expect: Expect{FinalContains: []string{"ok"}}},
+		{ID: "t2", Split: "train", Expect: Expect{FinalContains: []string{"ok"}}},
+		{ID: "h1", Split: "held-out", Expect: Expect{FinalContains: []string{"ok"}}},
+		{ID: "h2", Split: "held-out", Expect: Expect{FinalContains: []string{"ok"}}},
+		{ID: "r1", Split: "regression", Expect: Expect{FinalContains: []string{"ok"}}},
+	}
+	all := map[string]Outcome{}
+	for _, c := range cases {
+		all[c.ID] = Outcome{Final: "ok"}
+	}
+	rep := Run(context.Background(), cases, outcomeRunner(all), Options{})
+	if len(rep.Splits) != 3 {
+		t.Fatalf("splits = %+v, want three", rep.Splits)
+	}
+	wantOrder := []string{SplitTrain, SplitHeldOut, SplitRegression}
+	for i, name := range wantOrder {
+		if rep.Splits[i].Split != name {
+			t.Errorf("split %d = %q, want %q", i, rep.Splits[i].Split, name)
+		}
+	}
+	if rep.Splits[0].Cases != 2 || rep.Splits[1].Cases != 2 || rep.Splits[2].Cases != 1 {
+		t.Fatalf("split counts = %+v", rep.Splits)
+	}
+	if rep.Cases[0].Split != SplitTrain || rep.Cases[2].Split != SplitHeldOut {
+		t.Errorf("case splits = %+v", rep.Cases)
+	}
+	if err := Gate(rep); err != nil {
+		t.Fatalf("all-pass report failed the gate: %v", err)
+	}
+
+	// A regression miss must fail the gate even though train and held-out
+	// are perfect.
+	broken := all
+	broken["r1"] = Outcome{Final: "no"}
+	rep = Run(context.Background(), cases, outcomeRunner(broken), Options{})
+	if err := Gate(rep); err == nil || !strings.Contains(err.Error(), "regression") {
+		t.Fatalf("Gate with a failing regression case = %v, want a regression error", err)
+	}
+
+	// One held-out miss out of two is 0.50, below the 0.80 gate.
+	broken = map[string]Outcome{}
+	for k, v := range all {
+		broken[k] = v
+	}
+	broken["h1"] = Outcome{Final: "no"}
+	rep = Run(context.Background(), cases, outcomeRunner(broken), Options{})
+	if err := Gate(rep); err == nil || !strings.Contains(err.Error(), "held-out") {
+		t.Fatalf("Gate with a 0.50 held-out split = %v, want a held-out error", err)
+	}
+}
+
+// TestLoadCasesRejectsUnknownSplit checks a typo in a case's split fails the
+// load instead of quietly counting as train.
+func TestLoadCasesRejectsUnknownSplit(t *testing.T) {
+	dir := t.TempDir()
+	raw := `{"id":"x","split":"dev","prompt":"p","script":[{"text":"ok"}],"expect":{"final_contains":["ok"]}}`
+	if err := os.WriteFile(filepath.Join(dir, "x.json"), []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCases(dir); err == nil || !strings.Contains(err.Error(), "unknown split") {
+		t.Fatalf("LoadCases = %v, want an unknown-split error", err)
+	}
+}

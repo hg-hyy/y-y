@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -20,6 +22,8 @@ import (
 //	/memory list [global|project]
 //	/memory forget <name> [global|project]
 //	/memory tidy [global|project]
+//	/memory worklog [YYYY-MM-DD]   work-log counts, recent days or one day
+//	/memory retire [days] [global|project]
 func (a *app) memoryCommand(cmd string) {
 	args := strings.Fields(commandArg(cmd, "/memory"))
 	action := ""
@@ -47,8 +51,12 @@ func (a *app) memoryCommand(cmd string) {
 		a.memoryForget(cmd, store, f, args[0], firstArg(args[1:]))
 	case "tidy", "tidy-up":
 		a.memoryTidy(cmd, store, f, firstArg(args))
+	case "worklog", "log":
+		a.memoryWorklog(cmd, store, firstArg(args))
+	case "retire", "archive":
+		a.memoryRetire(cmd, store, f, args)
 	default:
-		a.notice(cmd, tr("Usage: /memory [list|forget|tidy] [global|project]", "用法：/memory [list|forget|tidy] [global|project]"))
+		a.notice(cmd, tr("Usage: /memory [list|forget|tidy|worklog|retire] [global|project]", "用法：/memory [list|forget|tidy|worklog|retire] [global|project]"))
 	}
 }
 
@@ -110,8 +118,11 @@ func (a *app) memoryShow(cmd string, store *memory.Store, f folderInfo) {
 	}
 	writeScope(memory.Global)
 	writeScope(memory.Project)
-	b.WriteString("\n\n" + tr("Commands: /memory list [global|project], /memory forget <name> [global|project], /memory tidy [global|project]",
-		"命令：/memory list [global|project]、/memory forget <名称> [global|project]、/memory tidy [global|project]"))
+	if days, bytes := store.WorklogCounts(); days > 0 {
+		fmt.Fprintf(&b, "\n\n%s: %d days, %d bytes in %s", tr("Work log", "工作日志"), days, bytes, store.WorklogDir())
+	}
+	b.WriteString("\n\n" + tr("Commands: /memory list [global|project], /memory forget <name> [global|project], /memory tidy [global|project], /memory worklog [YYYY-MM-DD], /memory retire [days] [global|project]",
+		"命令：/memory list [global|project]、/memory forget <名称> [global|project]、/memory tidy [global|project]、/memory worklog [YYYY-MM-DD]、/memory retire [天数] [global|project]"))
 	a.notice(cmd, b.String())
 }
 
@@ -247,6 +258,83 @@ func parseTidyReply(reply string) ([]memory.Entry, error) {
 		}
 	}
 	return out, nil
+}
+
+// memoryWorklog shows the work-log counts and recent days, or one day's file.
+func (a *app) memoryWorklog(cmd string, store *memory.Store, day string) {
+	if day != "" {
+		text, err := store.ReadWorklog(day)
+		if err != nil {
+			a.notice(cmd, err.Error())
+			return
+		}
+		a.notice(cmd, text)
+		return
+	}
+	days, bytes := store.WorklogCounts()
+	list, _ := store.WorklogDays()
+	var b strings.Builder
+	fmt.Fprintf(&b, tr("Work log: %d days, %d bytes in %s", "工作日志：%d 天，%d 字节，位于 %s"), days, bytes, store.WorklogDir())
+	for i, d := range list {
+		if i >= 7 {
+			break
+		}
+		b.WriteString("\n- " + d)
+	}
+	b.WriteString("\n" + tr("Usage: /memory worklog <YYYY-MM-DD>", "用法：/memory worklog <YYYY-MM-DD>"))
+	a.notice(cmd, b.String())
+}
+
+// memoryRetire archives notes not updated for days days (default 90) into
+// the scope's _archive folder, so they leave the index and the prompt.
+func (a *app) memoryRetire(cmd string, store *memory.Store, f folderInfo, args []string) {
+	days := 90
+	scopeArg := ""
+	for _, arg := range args {
+		if n, err := strconv.Atoi(arg); err == nil && n > 0 {
+			days = n
+			continue
+		}
+		scopeArg = arg
+	}
+	before := time.Now().AddDate(0, 0, -days)
+	var scopes []memory.Scope
+	switch strings.ToLower(strings.TrimSpace(scopeArg)) {
+	case "global":
+		scopes = []memory.Scope{memory.Global}
+	case "project":
+		if f.project == "" {
+			a.notice(cmd, tr("This chat has no project folder.", "该聊天没有项目文件夹。"))
+			return
+		}
+		scopes = []memory.Scope{memory.Project}
+	case "":
+		scopes = []memory.Scope{memory.Global}
+		if f.project != "" {
+			scopes = append(scopes, memory.Project)
+		}
+	default:
+		a.notice(cmd, fmt.Sprintf(tr("Unknown scope %q: use global or project.", "未知作用域 %q：请用 global 或 project。"), scopeArg))
+		return
+	}
+	total := 0
+	for _, sc := range scopes {
+		project := ""
+		if sc == memory.Project {
+			project = f.project
+		}
+		moved, err := store.Retire(sc, project, before)
+		if err != nil {
+			a.notice(cmd, err.Error())
+			return
+		}
+		total += len(moved)
+	}
+	if total == 0 {
+		a.notice(cmd, fmt.Sprintf(tr("Nothing to retire: no note in that scope is older than %d days.", "无需归档：该作用域没有超过 %d 天未更新的记忆。"), days))
+		return
+	}
+	a.notice(cmd, fmt.Sprintf(tr("Archived %d note(s) older than %d days to _archive; they leave the index and the prompt.", "已归档 %d 条超过 %d 天未更新的记忆到 _archive，它们不再进入索引与提示词。"), total, days))
 }
 
 // memoryDirPath is where a scope lives, for /doctor and the settings page.

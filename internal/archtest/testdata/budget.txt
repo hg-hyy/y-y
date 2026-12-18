@@ -224,7 +224,12 @@ cmd/yy 12 0
 # internal/app prod 22536 -> 22562, test 22280 -> 22317: send test notification
 # button on the notifications card, deliverNotice playing yy's own alert sound
 # with silent banners, and TestTestNotification.
-internal/app 22562 22317
+# internal/app prod 22562 -> 23444, test 22317 -> 22600: work-log tools and
+# discipline metrics (worklogtools.go, usagemetrics.go, worklog_flow_test.go),
+# desktop v1 tools (desktopv1tools.go) and the glass send button in view.go.
+# internal/app prod 23444 -> 23448, test 22600 -> 22601: singular "1 monitor:"
+# heading in formatMonitors plus the golden-eval newline escapes in tests.
+internal/app 23448 22601
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -264,7 +269,9 @@ internal/applog 105 95
 # (commandrule.go, DecideCall/Mode.Decide/Guard checks) with command_test.go.
 # internal/approval prod 1638 -> 1678, test 1935 -> 2014: combined guard list decision
 # (guardlists.go: plaintext http, command and network rules) with network_test.go.
-internal/approval 1678 2014
+# internal/approval prod 1678 -> 1820, test 2014 -> 2025: work-log caps and
+# labels (caps.go, memory.go), desktop v1 labels/detail (labels.go) and tests.
+internal/approval 1820 2025
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 internal/archtest 4 606
@@ -283,14 +290,20 @@ internal/compact 269 292
 # internal/desktop prod 847 -> 880: screenshot fills a 32-bit DIB section in
 # place (GetDIBits fails on large screens with no error code), ForegroundWindow
 # and the own-window guard for Keyboard.
-internal/desktop 880 177
+# internal/desktop prod 880 -> 2052, test 177 -> 339: desktop v1 toolkit -
+# UI Automation snapshot/ref actions (desktop_windows_uia*.go), window
+# control, clipboard and processes (desktop_windows_extra.go), Normalize*
+# rules in desktop.go, and their tests.
+internal/desktop 2052 339
 # internal/eval: P1-3 golden-case evaluation runner (eval.go), baseline and
 # case loading (baseline.go), the thirty golden flows in testdata/golden and
 # eval_test.go.
 # internal/eval prod 375 -> 577, test 415 -> 546: tool-return, approval/refusal,
 # request-tool, request-text, transcript, token/cost/elapsed criteria and the
 # report p50/p95 totals, with eval_test.go coverage.
-internal/eval 577 546
+# internal/eval prod 577 -> 721, test 546 -> 625: three-split protocol
+# (split.go: Case.Split, Report.Splits, Gate) with its tests.
+internal/eval 721 625
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.
@@ -325,7 +338,10 @@ internal/hooks 316 243
 internal/mcp 1696 1199
 # internal/memory: long-term memory store (memory.go), index/search/block
 # (index.go) and memory_test.go.
-internal/memory 641 279
+# internal/memory prod 641 -> 1118, test 279 -> 468: work-log day files,
+# compaction and counts (worklog.go), archive/retire (retire.go),
+# InjectedNames (index.go) and tests.
+internal/memory 1118 468
 internal/models 184 157
 # internal/policy prod 791 -> 835, test 472 -> 495: N2 configwrite.go split from
 # policy.go and bypass-spelling tests.
@@ -349,7 +365,9 @@ internal/models 184 157
 # command lines of a shell call including nested wrapper commands (commands.go).
 # internal/policy prod 1546 -> 1661, test 816 -> 879: network hosts and plain http
 # checks (network.go) with network_test.go.
-internal/policy 1661 879
+# internal/policy prod 1661 -> 1683, test 879 -> 883: desktop_procs
+# protected-process red line (desktop.go) and its test.
+internal/policy 1683 883
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -380,7 +398,9 @@ internal/seal 189 90
 # imports_test.go and the flag loop in prompt_test.go.
 # internal/prompt prod 608 -> 611: instructionsFor normalizes CRLF to LF so the
 # prompt (and the golden eval fingerprint) is the same on CRLF and LF checkouts.
-internal/prompt 611 570
+# internal/prompt prod 611 -> 613, test 570 -> 572: desktop v1 tool names in
+# the instructions, with yy.md trimmed to stay within 1600 characters.
+internal/prompt 613 572
 # internal/resilience: P0-1 retry, circuit breaker, call-id ledger and
 # dead-letter queue (resilience.go, breaker.go, ledger.go) with tests.
 internal/resilience 474 346
@@ -456,7 +476,9 @@ internal/snapshot 927 507
 # internal/tools prod 3182 -> 3268, test 2530 -> 2539: P2 runtime program check -
 # ShellRun.BlockProgram and ShellResult.Blocked (bash.go), RunOptions and
 # RunCommandWith (command.go), with the blocked line test.
-internal/tools 3268 2539
+# internal/tools prod 3268 -> 3308: DesktopUIAInput, DesktopWindowInput,
+# DesktopClipboardInput and DesktopProcsInput argument shapes (inputs.go).
+internal/tools 3308 2539
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

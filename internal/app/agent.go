@@ -401,6 +401,7 @@ func (a *app) planTools() []tool.Tool {
 	}))
 	if a.cfg.Memory.enabled() {
 		list = append(list, a.memoryReadTools()...)
+		list = append(list, a.worklogReadTools()...)
 	}
 	return list
 }
@@ -536,6 +537,7 @@ func (a *app) tools() []tool.Tool {
 	list = append(list, runScriptTool(a))
 	if a.cfg.Memory.enabled() {
 		list = append(list, a.memoryTools()...)
+		list = append(list, a.worklogTools()...)
 	}
 	list = append(list,
 		functool.MustNew(functool.Config{
@@ -934,6 +936,11 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	if store == nil {
 		return fmt.Errorf("this chat has no transcript folder to keep its memory in")
 	}
+	metaBefore := store.MetaCopy()
+	hasProject := false
+	if rc := runFrom(ctx); rc != nil {
+		hasProject = rc.project != ""
+	}
 	// The MCP group unlocked last turn does not carry over: every turn asks
 	// for the group it needs.
 	a.resetToolGroup(conv)
@@ -1074,6 +1081,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		turnNo := store.MetaCopy().Turn + 1
 		applog.Printf("turn stopped by the cost cap (chat %d, model %s): spent %s of %s", conv, a.cfg.Model, fmtUsageCost(spent), fmtUsageCost(capMicros))
 		_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(outcomeCostCapped)})
+		a.recordTurnStats(store, metaBefore, outcomeCostCapped, time.Since(began), toolCalls, hasProject)
 		return fmt.Errorf("cost cap reached: this turn spent %s of the %s limit; stopped and kept the work so far. Raise cost.max_per_turn_usd in config.json to allow more.",
 			fmtUsageCost(spent), fmtUsageCost(capMicros))
 	}
@@ -1084,6 +1092,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 			store.StopTurn(prompt, stoppedTurnNote, repairTurn)
 			applog.Printf("turn stopped (chat %d, model %s): kept the turn's progress", conv, a.cfg.Model)
 			_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: store.MetaCopy().Turn + 1, Text: string(outcomeStopped)})
+			a.recordTurnStats(store, metaBefore, outcomeStopped, time.Since(began), toolCalls, hasProject)
 		} else {
 			store.DiscardTurn()
 			applog.Printf("turn failed (chat %d, model %s): %v", conv, a.cfg.Model, err)
@@ -1100,6 +1109,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	m := store.MetaCopy()
 	applog.Printf("turn %d done in %s (model %s, in %d out %d, outcome %s)", turnNo, time.Since(began).Round(time.Millisecond), a.cfg.Model, m.InputTokens, m.OutputTokens, outcome)
 	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(outcome)})
+	a.recordTurnStats(store, metaBefore, outcome, time.Since(began), toolCalls, hasProject)
 	runner.Fire(ctx, hooks.EventPostTurn, root, "YY_TURN="+strconv.Itoa(turnNo))
 	return nil
 }

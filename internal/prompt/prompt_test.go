@@ -40,12 +40,14 @@ func TestDefaultInstructionsBudget(t *testing.T) {
 							t.Errorf("web=%v desktop=%v memory=%v request=%v: instructions mention %s = %v", web, desk, mem, req, name, got)
 						}
 					}
-					for _, name := range []string{"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard"} {
+					for _, name := range []string{"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard",
+						"desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs"} {
 						if got := strings.Contains(text, name); got != desk {
 							t.Errorf("web=%v desktop=%v memory=%v request=%v: instructions mention %s = %v", web, desk, mem, req, name, got)
 						}
 					}
-					for _, name := range []string{"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete"} {
+					for _, name := range []string{"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
+						"worklog_write", "worklog_search", "worklog_read"} {
 						if got := strings.Contains(text, name); got != mem {
 							t.Errorf("web=%v desktop=%v memory=%v request=%v: instructions mention %s = %v", web, desk, mem, req, name, got)
 						}

@@ -23,10 +23,12 @@ func TestToolSchemaBudget(t *testing.T) {
 		"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval",
 	}
 	if desktop.Supported() {
-		wantNames = append(wantNames, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard")
+		wantNames = append(wantNames, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard",
+			"desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs")
 	}
 	wantNames = append(wantNames, "run_script",
 		"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
+		"worklog_search", "worklog_read", "worklog_write",
 		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
 		"bash_async", "task_status", "task_stop")
 	if len(list) != len(wantNames) {
@@ -59,9 +61,9 @@ func TestToolSchemaBudget(t *testing.T) {
 	}
 	// The budget: descriptions plus schemas, all tools together. Raise it on
 	// purpose when a tool really needs more words.
-	budget := 8700 // 8595 measured, including the three background task tools
+	budget := 9450 // 9429 measured, including the three background task tools and the three work-log tools
 	if desktop.Supported() {
-		budget = 9950 // 9833 measured, including the five desktop_* tools and the three background task tools
+		budget = 12800 // 12716 measured, including the nine desktop_* tools, the three background task tools and the three work-log tools
 	}
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)
@@ -126,11 +128,18 @@ func TestToolSchemasMarkRequiredFields(t *testing.T) {
 		{"memory_list", nil, []string{"scope"}},
 		{"memory_write", []string{"name", "description", "content"}, []string{"scope", "type"}},
 		{"memory_delete", []string{"name"}, []string{"scope"}},
+		{"worklog_write", []string{"task", "result"}, []string{"decisions", "dead_ends", "environment", "open", "cost"}},
+		{"worklog_search", []string{"query"}, []string{"limit"}},
+		{"worklog_read", nil, []string{"day"}},
 		{"desktop_screenshot", nil, nil},
 		{"desktop_windows", nil, nil},
 		{"desktop_focus", []string{"id"}, nil},
 		{"desktop_mouse", []string{"action"}, []string{"x", "y", "button", "count", "amount"}},
 		{"desktop_keyboard", []string{"action"}, []string{"text", "keys"}},
+		{"desktop_uia", []string{"action"}, []string{"window", "ref", "name", "text", "max_elements", "depth", "timeout_ms"}},
+		{"desktop_window", []string{"action"}, []string{"id", "x", "y", "w", "h"}},
+		{"desktop_clipboard", []string{"action"}, []string{"text"}},
+		{"desktop_procs", []string{"action"}, []string{"pid", "name", "limit"}},
 		{"now", nil, nil},
 		{"ask_user", []string{"question"}, []string{"options"}},
 		{"skill_install", []string{"content"}, []string{"name", "force"}},

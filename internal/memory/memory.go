@@ -42,9 +42,13 @@ const (
 	// it fails and asks the model to merge or delete instead of silently
 	// dropping entries.
 	MaxEntries = 100
-	// MaxIndexBytes bounds the index lines shown in the <context> block and
-	// written to MEMORY.md.
-	MaxIndexBytes = 8 << 10
+	// MaxIndexBytes bounds one scope's MEMORY.md index: the first layer of
+	// the context budget (4 KB per scope). Notes past it are not injected;
+	// merge, delete or /memory retire keeps it useful.
+	MaxIndexBytes = 4 << 10
+	// MaxBlockBytes bounds the whole <memory> block (instructions, tags and
+	// both scope indexes), so a long folder path cannot grow it without end.
+	MaxBlockBytes = 2*MaxIndexBytes + 2<<10
 
 	indexFile = "MEMORY.md"
 	scopeFile = "scope.json"

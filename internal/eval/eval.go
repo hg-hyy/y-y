@@ -116,6 +116,11 @@ type Case struct {
 	Home map[string]string `json:"home,omitempty"`
 	// Setup writes files between turns (for example editing the transcript).
 	Setup []SetupOp `json:"setup,omitempty"`
+	// Split names which part of the evaluation set the case belongs to:
+	// "train" (default when empty), "held-out" or "regression". The
+	// three-split protocol keeps tuned cases apart from the ones that
+	// measure generalization and from the ones that must never break.
+	Split string `json:"split,omitempty"`
 }
 
 // Outcome is what a runner observed from one case.
@@ -178,6 +183,7 @@ const (
 // CaseResult is one case's verdict.
 type CaseResult struct {
 	ID        string  `json:"id"`
+	Split     string  `json:"split,omitempty"`
 	Verdict   string  `json:"verdict"`
 	Detail    string  `json:"detail,omitempty"`
 	Tokens    int     `json:"tokens,omitempty"`
@@ -203,6 +209,9 @@ type Report struct {
 	ElapsedMS int64 `json:"elapsed_ms,omitempty"`
 	P50MS     int64 `json:"p50_ms,omitempty"`
 	P95MS     int64 `json:"p95_ms,omitempty"`
+	// Splits breaks the run down by evaluation split (train, held-out,
+	// regression) so a tuned set cannot hide a held-out or regression miss.
+	Splits []SplitSummary `json:"splits,omitempty"`
 }
 
 // Check compares an outcome with the case's expectations and returns whether
@@ -345,6 +354,7 @@ func Run(ctx context.Context, cases []Case, r Runner, opts Options) Report {
 		base = nil
 	}
 	var elapsed []int64
+	splits := map[string]*SplitSummary{}
 	for _, c := range cases {
 		start := time.Now()
 		o, err := r.Run(ctx, c)
@@ -365,6 +375,12 @@ func Run(ctx context.Context, cases []Case, r Runner, opts Options) Report {
 				}
 			}
 		}
+		split, splitErr := NormalizeSplit(c.Split)
+		if splitErr != nil {
+			ok = false
+			detail = splitErr.Error()
+			split = c.Split
+		}
 		verdict := VerdictPass
 		if !ok {
 			verdict = VerdictFail
@@ -381,15 +397,32 @@ func Run(ctx context.Context, cases []Case, r Runner, opts Options) Report {
 			rep.Failed++
 		}
 		ms := took.Milliseconds()
-		rep.Cases = append(rep.Cases, CaseResult{ID: c.ID, Verdict: verdict, Detail: detail, Tokens: o.Tokens, CostUSD: o.CostUSD, ElapsedMS: ms})
+		rep.Cases = append(rep.Cases, CaseResult{ID: c.ID, Split: split, Verdict: verdict, Detail: detail, Tokens: o.Tokens, CostUSD: o.CostUSD, ElapsedMS: ms})
 		rep.Tokens += o.Tokens
 		rep.CostUSD += o.CostUSD
 		rep.ElapsedMS += ms
 		elapsed = append(elapsed, ms)
+		ss := splits[split]
+		if ss == nil {
+			ss = &SplitSummary{Split: split}
+			splits[split] = ss
+		}
+		ss.Cases++
+		ss.Tokens += o.Tokens
+		ss.CostUSD += o.CostUSD
+		switch verdict {
+		case VerdictPass:
+			ss.Passed++
+		case VerdictRegressed:
+			ss.Regressed++
+		default:
+			ss.Failed++
+		}
 	}
 	if n := len(cases); n > 0 {
 		rep.PassRate = float64(rep.Passed) / float64(n)
 	}
+	rep.Splits = sortedSplits(splits)
 	rep.P50MS = percentile(elapsed, 0.50)
 	rep.P95MS = percentile(elapsed, 0.95)
 	return rep

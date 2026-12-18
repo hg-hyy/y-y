@@ -9,7 +9,7 @@ import (
 // shell, lock the session or close a window are refused; ordinary chords and
 // the other desktop tools pass.
 func TestDesktopKeyboardRedLines(t *testing.T) {
-	for _, name := range []string{"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard", "DESKTOP_KEYBOARD"} {
+	for _, name := range []string{"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard", "desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs", "DESKTOP_KEYBOARD"} {
 		if !IsDesktopTool(name) {
 			t.Errorf("IsDesktopTool(%q) = false, want true", name)
 		}
@@ -28,6 +28,7 @@ func TestDesktopKeyboardRedLines(t *testing.T) {
 		{"desktop_keyboard", `{"action":"key","keys":"Win+R"}`, "DESKTOP_RUN_DIALOG"},
 		{"desktop_keyboard", `{"action":"key","keys":"win+l"}`, "DESKTOP_LOCK_SESSION"},
 		{"desktop_keyboard", `{"action":"key","keys":"alt+f4"}`, "DESKTOP_CLOSE_WINDOW"},
+		{"desktop_procs", `{"action":"kill","pid":4}`, "DESKTOP_PROTECTED_PROCESS"},
 	}
 	for _, tc := range refused {
 		p := Explain(tc.name, tc.args)
@@ -53,6 +54,9 @@ func TestDesktopKeyboardRedLines(t *testing.T) {
 		{"desktop_focus", `{"id":123}`},
 		{"desktop_screenshot", `{}`},
 		{"desktop_windows", `{}`},
+		{"desktop_procs", `{"action":"list"}`},
+		{"desktop_procs", `{"action":"kill","pid":1234}`},
+		{"desktop_uia", `{"action":"snapshot"}`},
 	}
 	for _, tc := range allowed {
 		if p := Explain(tc.name, tc.args); p != nil {

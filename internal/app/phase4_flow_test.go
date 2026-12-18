@@ -339,7 +339,7 @@ func TestCrashSnapshotRepaired(t *testing.T) {
 		len(repaired.Items[2].Contents) != 1 || repaired.Items[2].Contents[0].Type != "functionResult" ||
 		repaired.Items[2].Contents[0].CallID != "call-1" ||
 		repaired.Items[2].Contents[0].Result != "[harness] this tool call has no result: read_file" {
-		t.Fatalf("the crashed transcript was not repaired on disk://n%s", raw)
+		t.Fatalf("the crashed transcript was not repaired on disk:\n%s", raw)
 	}
 	events, err := session.Events(sdir)
 	if err != nil {

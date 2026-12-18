@@ -35,3 +35,33 @@ func memoryDetail(args map[string]string) string {
 	}
 	return "Reads or writes the project's long-term memory kept between chats."
 }
+
+// worklogLabel is the one-line call of a work-log tool: the task being
+// logged, the query being searched or the day being read.
+func worklogLabel(name string, args map[string]string) string {
+	switch name {
+	case "worklog_search":
+		if q := oneLine(args["query"], 80); q != "" {
+			return "worklog_search " + q
+		}
+		return "worklog_search"
+	case "worklog_read":
+		if d := oneLine(args["day"], 40); d != "" {
+			return "worklog_read " + d
+		}
+		return "worklog_read"
+	}
+	if t := oneLine(args["task"], 80); t != "" {
+		return "worklog_write " + t
+	}
+	return "worklog_write"
+}
+
+// worklogDetail is the sentence under a work-log call in the approval dialog.
+func worklogDetail(name string) string {
+	switch name {
+	case "worklog_search", "worklog_read":
+		return "Reads the task work log kept between chats; nothing changes."
+	}
+	return "Appends one short entry to the task work log kept between chats."
+}

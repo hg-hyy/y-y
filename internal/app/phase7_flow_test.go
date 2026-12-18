@@ -107,9 +107,10 @@ func TestToolsCommandAndUnsafeMutualExclusion(t *testing.T) {
 	}
 	sendPrompt(t, tt, "again")
 	waitTurnDone(t, tt, a, 8)
-	wantTools := 30
+	// 30 base tools plus the three worklog tools (search, read, write).
+	wantTools := 33
 	if desktop.Supported() {
-		wantTools += 5
+		wantTools += 9
 	}
 	if n := len(toolNamesOf(fm.bodyAt(1))); n != wantTools {
 		t.Fatalf("tools after /tools off = %d, want %d", n, wantTools)

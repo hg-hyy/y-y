@@ -71,9 +71,10 @@ func ToolCaps(name, argsJSON string) Capability {
 	switch {
 	case n == "read_file" || n == "rg":
 		return CapFSRead
-	case n == "memory_read" || n == "memory_search" || n == "memory_list":
+	case n == "memory_read" || n == "memory_search" || n == "memory_list" ||
+		n == "worklog_read" || n == "worklog_search":
 		return CapFSRead
-	case n == "memory_write" || n == "memory_delete":
+	case n == "memory_write" || n == "memory_delete" || n == "worklog_write":
 		return CapFSWrite
 	case n == "write_file" || n == "edit_file":
 		return CapFSWrite

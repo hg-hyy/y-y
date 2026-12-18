@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -102,5 +103,93 @@ func TestNormalizeButton(t *testing.T) {
 	}
 	if _, err := NormalizeButton("side"); err == nil {
 		t.Error("side was accepted")
+	}
+}
+
+// TestNormalizeUIAAction checks defaults and bounds of desktop_uia.
+func TestNormalizeUIAAction(t *testing.T) {
+	a, err := NormalizeUIAAction(UIAAction{Action: "snapshot"})
+	if err != nil || a.MaxElements != 80 || a.Depth != 4 {
+		t.Fatalf("snapshot defaults = %+v, %v", a, err)
+	}
+	if _, err := NormalizeUIAAction(UIAAction{Action: "find"}); err == nil {
+		t.Error("find without name was accepted")
+	}
+	if _, err := NormalizeUIAAction(UIAAction{Action: "invoke"}); err == nil {
+		t.Error("invoke without ref was accepted")
+	}
+	if _, err := NormalizeUIAAction(UIAAction{Action: "set_value", Ref: "u1", Text: strings.Repeat("a", 4001)}); err == nil {
+		t.Error("set_value over 4000 characters was accepted")
+	}
+	w, err := NormalizeUIAAction(UIAAction{Action: "wait_for", Name: "Save"})
+	if err != nil || w.TimeoutMS != 5000 || w.Depth != 8 {
+		t.Fatalf("wait_for defaults = %+v, %v", w, err)
+	}
+	if _, err := NormalizeUIAAction(UIAAction{Action: "snapshot", MaxElements: 301}); err == nil {
+		t.Error("snapshot max_elements 301 was accepted")
+	}
+	if _, err := NormalizeUIAAction(UIAAction{Action: "tap"}); err == nil {
+		t.Error("unknown uia action was accepted")
+	}
+}
+
+// TestNormalizeWindowAction checks desktop_window's argument rules.
+func TestNormalizeWindowAction(t *testing.T) {
+	if _, err := NormalizeWindowAction(WindowAction{Action: "monitors"}); err != nil {
+		t.Errorf("monitors rejected: %v", err)
+	}
+	if _, err := NormalizeWindowAction(WindowAction{Action: "move"}); err == nil {
+		t.Error("move without id was accepted")
+	}
+	if _, err := NormalizeWindowAction(WindowAction{Action: "resize", ID: 1, W: 50, H: 300}); err == nil {
+		t.Error("resize below the minimum was accepted")
+	}
+	if _, err := NormalizeWindowAction(WindowAction{Action: "resize", ID: 1, W: 800, H: 600}); err != nil {
+		t.Errorf("resize rejected: %v", err)
+	}
+	if _, err := NormalizeWindowAction(WindowAction{Action: "shake", ID: 1}); err == nil {
+		t.Error("unknown window action was accepted")
+	}
+}
+
+// TestNormalizeClipboardAction checks desktop_clipboard's argument rules.
+func TestNormalizeClipboardAction(t *testing.T) {
+	for _, action := range []string{"get", "set", "clear"} {
+		if _, err := NormalizeClipboardAction(ClipboardAction{Action: action}); err != nil {
+			t.Errorf("%s rejected: %v", action, err)
+		}
+	}
+	if _, err := NormalizeClipboardAction(ClipboardAction{Action: "set", Text: strings.Repeat("a", 20001)}); err == nil {
+		t.Error("clipboard text over 20000 characters was accepted")
+	}
+	if _, err := NormalizeClipboardAction(ClipboardAction{Action: "paste"}); err == nil {
+		t.Error("unknown clipboard action was accepted")
+	}
+}
+
+// TestNormalizeProcAction checks desktop_procs' argument rules and the
+// processes it refuses to end.
+func TestNormalizeProcAction(t *testing.T) {
+	a, err := NormalizeProcAction(ProcAction{Action: "list"})
+	if err != nil || a.Limit != 30 {
+		t.Fatalf("list defaults = %+v, %v", a, err)
+	}
+	if _, err := NormalizeProcAction(ProcAction{Action: "list", Limit: 201}); err == nil {
+		t.Error("limit 201 was accepted")
+	}
+	if _, err := NormalizeProcAction(ProcAction{Action: "kill"}); err == nil {
+		t.Error("kill without pid was accepted")
+	}
+	if _, err := NormalizeProcAction(ProcAction{Action: "kill", PID: 4}); err == nil {
+		t.Error("killing pid 4 was accepted")
+	}
+	if _, err := NormalizeProcAction(ProcAction{Action: "kill", PID: uint32(os.Getpid())}); err == nil {
+		t.Error("killing yy's own process was accepted")
+	}
+	if _, err := NormalizeProcAction(ProcAction{Action: "kill", PID: 12345}); err != nil {
+		t.Errorf("ordinary kill rejected: %v", err)
+	}
+	if _, err := NormalizeProcAction(ProcAction{Action: "start"}); err == nil {
+		t.Error("unknown process action was accepted")
 	}
 }

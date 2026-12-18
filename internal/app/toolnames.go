@@ -15,7 +15,7 @@ func (a *app) toolNames() []string {
 		}
 		names = append(names, "now", "ask_user")
 		if a.cfg.Memory.enabled() {
-			names = append(names, "memory_read", "memory_search", "memory_list")
+			names = append(names, "memory_read", "memory_search", "memory_list", "worklog_search", "worklog_read")
 		}
 		return names
 	}
@@ -29,7 +29,8 @@ func (a *app) toolNames() []string {
 	}
 	names = append(names, "run_script")
 	if a.cfg.Memory.enabled() {
-		names = append(names, "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete")
+		names = append(names, "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
+			"worklog_search", "worklog_read", "worklog_write")
 	}
 	return append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
 		"bash_async", "task_status", "task_stop")

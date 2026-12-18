@@ -96,6 +96,7 @@ func (a *app) memoryReadTools() []tool.Tool {
 			if err != nil {
 				return toolText("", err)
 			}
+			a.noteMemoryUsed(ctx, e.Name)
 			return fmt.Sprintf("# %s\nType: %s\nDescription: %s\nUpdated: %s\n\n%s", e.Name, e.Type, e.Description, e.Updated, e.Content), nil
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
@@ -113,6 +114,11 @@ func (a *app) memoryReadTools() []tool.Tool {
 			if len(hits) == 0 {
 				return fmt.Sprintf("No memories in the %s scope match %q.", scope, in.Query), nil
 			}
+			names := make([]string, 0, len(hits))
+			for _, h := range hits {
+				names = append(names, h.Name)
+			}
+			a.noteMemoryUsed(ctx, names...)
 			var b strings.Builder
 			fmt.Fprintf(&b, "%d memories in the %s scope match %q:", len(hits), scope, in.Query)
 			for _, h := range hits {

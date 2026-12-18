@@ -18,7 +18,8 @@ import (
 
 // desktopToolNames lists the desktop tools in the order they are mounted.
 func desktopToolNames() []string {
-	return []string{"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard"}
+	base := []string{"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard"}
+	return append(base, desktopV1Names()...)
 }
 
 // desktopReady reports whether this build can drive the desktop at all.
@@ -35,7 +36,7 @@ func desktopReady() error {
 // for the session, and the guard applies the desktop red lines to the
 // keyboard (see internal/policy/desktop.go).
 func desktopTools(a *app) []tool.Tool {
-	return []tool.Tool{
+	return append([]tool.Tool{
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "desktop_screenshot",
 			Description: "Take a PNG screenshot of this computer's screen as an image.",
@@ -66,7 +67,7 @@ func desktopTools(a *app) []tool.Tool {
 		}, func(ctx context.Context, in tools.DesktopKeyboardInput) (string, error) {
 			return a.desktopKeyboard(ctx, in)
 		})),
-	}
+	}, desktopV1Tools(a)...)
 }
 
 // desktopScreenshot captures the whole desktop and leaves the PNG in the shot
@@ -247,6 +248,51 @@ func describeDesktopCall(name, args string) (lead, strong, tail string, ok bool)
 			return tr("Typed ", "输入 "), text, "", true
 		}
 		return tr("Used", "操作"), tr(" the keyboard", "键盘"), "", true
+	case "desktop_uia":
+		switch action {
+		case "snapshot", "find", "wait_for":
+			return tr("Read", "读取"), tr(" the window controls", "窗口控件"), "", true
+		case "invoke":
+			return tr("Invoked", "调用"), tr(" a control", "控件"), "", true
+		case "set_value":
+			return tr("Set", "设置"), tr(" a control value", "控件值"), "", true
+		case "get_value":
+			return tr("Read", "读取"), tr(" a control value", "控件值"), "", true
+		}
+		return tr("Used", "操作"), tr(" UI Automation", "界面自动化"), "", true
+	case "desktop_window":
+		switch action {
+		case "monitors":
+			return tr("Listed", "列出"), tr(" the monitors", "显示器"), "", true
+		case "move":
+			return tr("Moved", "移动"), tr(" a window", "窗口"), "", true
+		case "resize":
+			return tr("Resized", "调整"), tr(" a window", "窗口"), "", true
+		case "close":
+			return tr("Closed", "关闭"), tr(" a window", "窗口"), "", true
+		case "minimize":
+			return tr("Minimized", "最小化"), tr(" a window", "窗口"), "", true
+		case "maximize":
+			return tr("Maximized", "最大化"), tr(" a window", "窗口"), "", true
+		case "restore":
+			return tr("Restored", "还原"), tr(" a window", "窗口"), "", true
+		}
+		return tr("Changed", "操作"), tr(" a window", "窗口"), "", true
+	case "desktop_clipboard":
+		switch action {
+		case "get":
+			return tr("Read", "读取"), tr(" the clipboard", "剪贴板"), "", true
+		case "set":
+			return tr("Copied", "复制"), tr(" to the clipboard", "到剪贴板"), "", true
+		case "clear":
+			return tr("Cleared", "清空"), tr(" the clipboard", "剪贴板"), "", true
+		}
+		return tr("Used", "操作"), tr(" the clipboard", "剪贴板"), "", true
+	case "desktop_procs":
+		if action == "kill" {
+			return tr("Ended", "结束"), tr(" a process", "进程"), "", true
+		}
+		return tr("Listed", "列出"), tr(" processes", "进程"), "", true
 	}
 	return "", "", "", false
 }

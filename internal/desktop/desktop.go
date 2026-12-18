@@ -11,6 +11,7 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -200,4 +201,219 @@ func NormalizeKeyAction(a KeyAction) (KeyAction, error) {
 		return a, fmt.Errorf("unknown keyboard action %q; use type or key", a.Action)
 	}
 	return a, nil
+}
+
+// UIAElement is one control in a window's UI Automation tree, as
+// desktop_uia snapshot, find and wait_for report it. Ref names the control
+// for a later invoke, set_value or get_value call in this session.
+type UIAElement struct {
+	Ref          string `json:"ref,omitempty"`
+	Role         string `json:"role"`
+	Name         string `json:"name,omitempty"`
+	Value        string `json:"value,omitempty"`
+	AutomationID string `json:"automation_id,omitempty"`
+	Enabled      bool   `json:"enabled"`
+	Offscreen    bool   `json:"offscreen,omitempty"`
+	Depth        int    `json:"depth,omitempty"`
+	X            int    `json:"-"`
+	Y            int    `json:"-"`
+	W            int    `json:"-"`
+	H            int    `json:"-"`
+}
+
+// UIAAction is one desktop_uia call: read a window's control tree, find a
+// control by name, invoke it, set or read its value, or wait for it.
+type UIAAction struct {
+	Action      string // snapshot, find, invoke, set_value, get_value or wait_for
+	Window      uintptr
+	Ref         string
+	Name        string
+	Text        string
+	MaxElements int
+	Depth       int
+	TimeoutMS   int
+}
+
+// NormalizeUIAAction validates and defaults a desktop_uia action.
+func NormalizeUIAAction(a UIAAction) (UIAAction, error) {
+	a.Action = strings.ToLower(strings.TrimSpace(a.Action))
+	a.Ref = strings.TrimSpace(a.Ref)
+	a.Name = strings.TrimSpace(a.Name)
+	switch a.Action {
+	case "snapshot":
+		if a.MaxElements == 0 {
+			a.MaxElements = 80
+		}
+		if a.MaxElements < 1 || a.MaxElements > 300 {
+			return a, fmt.Errorf("max_elements must be 1-300, got %d", a.MaxElements)
+		}
+		if a.Depth == 0 {
+			a.Depth = 4
+		}
+		if a.Depth < 1 || a.Depth > 8 {
+			return a, fmt.Errorf("depth must be 1-8, got %d", a.Depth)
+		}
+	case "find":
+		if a.Name == "" {
+			return a, errors.New("find needs a name (a substring of the control's name)")
+		}
+		if a.MaxElements == 0 {
+			a.MaxElements = 20
+		}
+		if a.MaxElements < 1 || a.MaxElements > 100 {
+			return a, fmt.Errorf("max_elements must be 1-100, got %d", a.MaxElements)
+		}
+		if a.Depth == 0 {
+			a.Depth = 8
+		}
+		if a.Depth < 1 || a.Depth > 8 {
+			return a, fmt.Errorf("depth must be 1-8, got %d", a.Depth)
+		}
+	case "invoke", "get_value":
+		if a.Ref == "" {
+			return a, fmt.Errorf("%s needs a ref from desktop_uia snapshot or find", a.Action)
+		}
+	case "set_value":
+		if a.Ref == "" {
+			return a, errors.New("set_value needs a ref from desktop_uia snapshot or find")
+		}
+		if len([]rune(a.Text)) > 4000 {
+			return a, fmt.Errorf("text is %d characters; at most 4000 can be set at once", len([]rune(a.Text)))
+		}
+	case "wait_for":
+		if a.Name == "" {
+			return a, errors.New("wait_for needs a name (a substring of the control's name)")
+		}
+		if a.TimeoutMS == 0 {
+			a.TimeoutMS = 5000
+		}
+		if a.TimeoutMS < 100 || a.TimeoutMS > 30000 {
+			return a, fmt.Errorf("timeout_ms must be 100-30000, got %d", a.TimeoutMS)
+		}
+		if a.Depth == 0 {
+			a.Depth = 8
+		}
+		if a.Depth < 1 || a.Depth > 8 {
+			return a, fmt.Errorf("depth must be 1-8, got %d", a.Depth)
+		}
+	case "":
+		return a, errors.New("action is required: snapshot, find, invoke, set_value, get_value or wait_for")
+	default:
+		return a, fmt.Errorf("unknown uia action %q; use snapshot, find, invoke, set_value, get_value or wait_for", a.Action)
+	}
+	return a, nil
+}
+
+// WindowAction is one desktop_window call: move or resize a window, close,
+// minimize, maximize or restore it, or list the monitors.
+type WindowAction struct {
+	Action string // move, resize, close, minimize, maximize, restore or monitors
+	ID     uintptr
+	X      int
+	Y      int
+	W      int
+	H      int
+}
+
+// NormalizeWindowAction validates a desktop_window action.
+func NormalizeWindowAction(a WindowAction) (WindowAction, error) {
+	a.Action = strings.ToLower(strings.TrimSpace(a.Action))
+	switch a.Action {
+	case "monitors":
+		return a, nil
+	case "move", "resize", "close", "minimize", "maximize", "restore":
+	default:
+		if a.Action == "" {
+			return a, errors.New("action is required: move, resize, close, minimize, maximize, restore or monitors")
+		}
+		return a, fmt.Errorf("unknown window action %q; use move, resize, close, minimize, maximize, restore or monitors", a.Action)
+	}
+	if a.ID == 0 {
+		return a, fmt.Errorf("%s needs a window id from desktop_windows", a.Action)
+	}
+	if a.Action == "resize" && (a.W < 120 || a.H < 80 || a.W > 8000 || a.H > 8000) {
+		return a, fmt.Errorf("resize needs w 120-8000 and h 80-8000, got %dx%d", a.W, a.H)
+	}
+	return a, nil
+}
+
+// Monitor is one display in the virtual desktop.
+type Monitor struct {
+	X       int  `json:"x"`
+	Y       int  `json:"y"`
+	W       int  `json:"w"`
+	H       int  `json:"h"`
+	WorkX   int  `json:"work_x"`
+	WorkY   int  `json:"work_y"`
+	WorkW   int  `json:"work_w"`
+	WorkH   int  `json:"work_h"`
+	Primary bool `json:"primary,omitempty"`
+}
+
+// ClipboardAction is one desktop_clipboard call: read the text on the
+// clipboard, replace it, or clear it.
+type ClipboardAction struct {
+	Action string // get, set or clear
+	Text   string
+}
+
+// NormalizeClipboardAction validates a desktop_clipboard action.
+func NormalizeClipboardAction(a ClipboardAction) (ClipboardAction, error) {
+	a.Action = strings.ToLower(strings.TrimSpace(a.Action))
+	switch a.Action {
+	case "get", "clear":
+		return a, nil
+	case "set":
+		if len([]rune(a.Text)) > 20000 {
+			return a, fmt.Errorf("text is %d characters; at most 20000 can be put on the clipboard", len([]rune(a.Text)))
+		}
+		return a, nil
+	case "":
+		return a, errors.New("action is required: get, set or clear")
+	}
+	return a, fmt.Errorf("unknown clipboard action %q; use get, set or clear", a.Action)
+}
+
+// Process is one running process, as desktop_procs list reports it.
+type Process struct {
+	PID  uint32 `json:"pid"`
+	Name string `json:"name"`
+}
+
+// ProcAction is one desktop_procs call: list running processes or end one.
+type ProcAction struct {
+	Action string // list or kill
+	PID    uint32
+	Name   string // list filter, a substring of the image name
+	Limit  int
+}
+
+// NormalizeProcAction validates a desktop_procs action.
+func NormalizeProcAction(a ProcAction) (ProcAction, error) {
+	a.Action = strings.ToLower(strings.TrimSpace(a.Action))
+	a.Name = strings.TrimSpace(a.Name)
+	switch a.Action {
+	case "list":
+		if a.Limit == 0 {
+			a.Limit = 30
+		}
+		if a.Limit < 1 || a.Limit > 200 {
+			return a, fmt.Errorf("limit must be 1-200, got %d", a.Limit)
+		}
+		return a, nil
+	case "kill":
+		if a.PID == 0 {
+			return a, errors.New("kill needs a pid from desktop_procs list")
+		}
+		if a.PID == 4 {
+			return a, fmt.Errorf("pid %d is a system process that cannot be ended", a.PID)
+		}
+		if a.PID == uint32(os.Getpid()) {
+			return a, errors.New("desktop_procs cannot end yy's own process")
+		}
+		return a, nil
+	case "":
+		return a, errors.New("action is required: list or kill")
+	}
+	return a, fmt.Errorf("unknown process action %q; use list or kill", a.Action)
 }

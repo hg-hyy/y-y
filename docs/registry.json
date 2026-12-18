@@ -326,5 +326,14 @@
     "topic": "research-agent-discipline",
     "as_of": "1a6249b",
     "note": "设计草案；轻量部分（工作记忆日文件、第一层上限/淘汰、4 项度量）已落地，见 handover"
+  },
+  {
+    "path": "docs/sandbox.md",
+    "status": "reference",
+    "title": "Agent Sandbox 的七道锁：一篇推文的干货提炼",
+    "date": "2026-12-18",
+    "topic": "research-sandbox",
+    "as_of": "1a6249b",
+    "note": "冻结调研：七层沙箱防线（进程组/环境变量/Mount+Namespace/bwrap/断网+出口代理/OverlayFS）；对照 yy 现状见正文"
   }
 ]
