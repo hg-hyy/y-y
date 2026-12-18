@@ -214,18 +214,19 @@ func (a *app) settingsApprovalLog() {
 	})
 }
 
-// settingsAuditLog shows the newest audit trail lines in a card that
-// starts folded, with the export button in its heading.
+// settingsAuditLog shows the newest audit trail entries in a card that
+// starts folded, with the export button in its heading: each entry is a
+// card of its own, the time and the tool above what happened.
 func (a *app) settingsAuditLog() {
 	open := ui.NewSignal(false)
-	lines := auditRecentTexts(8)
-	if len(lines) == 0 {
+	items := auditRecentItems(8)
+	if len(items) == 0 {
 		settingsCard(tr("Audit log", "审计日志"), func() {
 			ui.Text(tr("No audit records yet.", "暂无审计记录。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		})
 		return
 	}
-	settingsCardOpen(tr("Audit log", "审计日志"), recordCountText(len(lines)), func() {
+	settingsCardOpen(tr("Audit log", "审计日志"), recordCountText(len(items)), func() {
 		ui.Button(tr("Export audit log", "导出审计日志")).OnClick(func() {
 			go func() {
 				path, err := exportAuditLog()
@@ -242,30 +243,42 @@ func (a *app) settingsAuditLog() {
 			}()
 		})
 	}, open, func() {
-		for _, line := range lines {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(6, 8), s.Radius(8),
+		for _, it := range items {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(3), s.Padding(8, 10), s.Radius(8),
 				s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
-				ui.Text(line).Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(2))
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(it.Time).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText), s.NoShrink(true))
+					ui.Text(it.Tool).Style(s.FontSize(12.5), s.TextColor(fgText), s.MaxLines(1), s.MinWidth(0), s.Shrink(1))
+				})
+				if it.Detail != "" {
+					ui.Text(it.Detail).Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(2))
+				}
 			})
 		}
 	})
 }
 
-// approvalRow is one record of the approval log.
+// approvalRow is one record of the approval log: the tool, its time, its
+// mode and what was decided on the first line, and what the call was on
+// the second.
 func (a *app) approvalRow(rec approvalRecord) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(8, 10), s.Radius(10),
+	ui.Column().Style(s.Width(s.Fill), s.Gap(3), s.Padding(8, 10), s.Radius(10),
 		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(rec.Tool).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText),
 				s.MaxLines(1), s.MinWidth(0), s.Shrink(1))
+			ui.Text(rec.Time.Local().Format("2006-01-02 15:04:05")).
+				Style(s.FontSize(11), s.TextColor(fgFaint), s.NoShrink(true))
+			if rec.Mode != "" {
+				ui.Text(modeTitleName(rec.Mode)).Style(s.FontSize(11), s.TextColor(fgFaint), s.NoShrink(true))
+			}
 			ui.Spacer()
 			ui.Text(approvalDecisionText(rec)).
-				Style(s.FontSize(11), s.TextColor(approvalDecisionColor(rec.Decision)))
+				Style(s.FontSize(11), s.TextColor(approvalDecisionColor(rec.Decision)), s.NoShrink(true))
 		})
 		if rec.Label != "" {
 			ui.Text(rec.Label).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(2))
 		}
-		ui.Text(approvalRecordLine(rec)).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(1))
 	})
 }
 
@@ -307,21 +320,13 @@ func approvalDecisionColor(decision string) s.Color {
 	return fgFaint
 }
 
-// approvalRecordLine is the time and the mode of a record.
-func approvalRecordLine(rec approvalRecord) string {
-	line := rec.Time.Local().Format("2006-01-02 15:04:05")
-	if rec.Mode != "" {
-		line += " · " + modeTitleName(rec.Mode)
-	}
-	return line
-}
-
 // selectField is a labeled drop-down of the settings dialog.
 func (a *app) selectField(label string, value *ui.Signal[string], options []string, name func(string) string) {
 	ui.Column().Style(s.Gap(6)).Children(func() {
 		ui.Text(label).Style(s.FontSize(12), s.TextColor(fgMuted))
 		ui.SelectNamed(value, options, name).Style(s.Height(32), s.Radius(9), s.Padding(4, 9),
-			s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13))
+			s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13),
+			s.Justify(s.Center), s.Gap(6))
 	})
 }
 

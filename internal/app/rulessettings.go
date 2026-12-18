@@ -121,13 +121,13 @@ func (a *app) settingsRules() {
 					ui.Text(tr("Operation", "操作")).Style(s.FontSize(11), s.TextColor(fgFaint))
 					ui.SelectNamed(a.rules.op, []string{"read", "write", "delete"}, func(v string) string { return v }).
 						Style(s.Width(140), s.Height(30), s.Radius(9), s.Padding(4, 9), s.Background(bgCard),
-							s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12))
+							s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12), s.Justify(s.Center), s.Gap(6))
 				})
 				ui.Column().Style(s.Gap(4)).Children(func() {
 					ui.Text(tr("Verdict", "裁决")).Style(s.FontSize(11), s.TextColor(fgFaint))
 					ui.SelectNamed(a.rules.verdict, []string{"allow", "ask", "deny"}, func(v string) string { return v }).
 						Style(s.Width(140), s.Height(30), s.Radius(9), s.Padding(4, 9), s.Background(bgCard),
-							s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12))
+							s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12), s.Justify(s.Center), s.Gap(6))
 				})
 				ui.Spacer()
 				ui.Button(tr("Add rule", "添加规则")).OnClick(a.addRule)

@@ -172,7 +172,12 @@ cmd/yy 12 0
 # moves out of settings.go into usagesettings.go with a top-5 chart and
 # foldable chat details; rule form puts its selects on their own row; tests
 # open the folded approval log and scroll to the shortcut recorders.
-internal/app 21224 21602
+# internal/app prod 21224 -> 21361, test 21602 -> 21612: settings card headings
+# move above their cards, the general rows spread their label and control, the
+# selects center their value, approval and audit rows show two lines, and the
+# updates area becomes three item cards with a startup check switch
+# (CheckUpdates in config.json) and a foldable release notes item.
+internal/app 21361 21612
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).

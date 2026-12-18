@@ -89,6 +89,9 @@ type config struct {
 	// TrashSessions keeps a deleted chat in the sessions trash folder; unset
 	// means on, so only false removes a chat outright.
 	TrashSessions *bool `json:"trashSessions,omitempty"`
+	// CheckUpdates looks for a newer version when yy starts; unset means
+	// on.
+	CheckUpdates *bool `json:"checkUpdates,omitempty"`
 	// SSH is the last SSH terminal the person opened, so the dialog starts
 	// with the host and identity filled in.
 	SSH sshTerminalConfig `json:"ssh,omitempty"`
@@ -218,6 +221,9 @@ func (c config) sandboxMode() sandbox.Mode {
 
 // trashSessions reports whether deleting a chat moves it to the trash folder.
 func (c config) trashSessions() bool { return c.TrashSessions == nil || *c.TrashSessions }
+
+// checkUpdates reports whether yy looks for updates when it starts.
+func (c config) checkUpdates() bool { return c.CheckUpdates == nil || *c.CheckUpdates }
 
 // outputMaxChars is how much shell output the model sees before the middle is
 // dropped.

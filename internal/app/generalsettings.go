@@ -37,16 +37,16 @@ func (a *app) settingsGeneral() {
 				ui.Text(shortcutIssueText(issue)).Style(s.FontSize(11.5), s.TextColor(fgDanger))
 			}
 		})
-		settingsCard(tr("Updates", "更新"), func() {
-			a.settingsUpdateSection()
-		})
+		settingsSection(tr("Updates", "更新"), a.settingsUpdateSection)
 	})
 }
 
-// settingsRow is one labeled line of a settings page.
+// settingsRow is one labeled line of a settings page: the name at the
+// left and its control at the right.
 func settingsRow(label string, control func()) {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-		ui.Text(label).Style(s.FontSize(12.5), s.TextColor(fgText), s.Width(120), s.NoShrink(true))
+		ui.Text(label).Style(s.FontSize(12.5), s.TextColor(fgText))
+		ui.Spacer()
 		control()
 	})
 }
@@ -66,7 +66,8 @@ func (a *app) settingsSelect(value *ui.Signal[string], options []choiceOption, l
 		}
 		return v
 	}).Label(label).Style(s.Width(220), s.Height(32), s.Radius(9), s.Padding(4, 9),
-		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13))
+		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13),
+		s.Justify(s.Center), s.Gap(6))
 }
 
 // shortcutRecorderRow is a settings row whose field records a system-wide

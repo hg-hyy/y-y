@@ -178,34 +178,103 @@ func (a *app) autoCheckUpdates() {
 	}()
 }
 
-// settingsUpdateSection is the updates area of the general page: the
-// version this build is, the buttons that check and install, and the
-// release notes in a short list.
+// settingsUpdateSection is the updates area of the general page: three
+// items in cards, the update check with this build's version and its
+// buttons, the switch that checks at startup, and the release notes of
+// the update a check found, folded until opened.
 func (a *app) settingsUpdateSection() {
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-		ui.Text(tr("Version", "版本")).Style(s.FontSize(12.5), s.TextColor(fgText), s.Width(120), s.NoShrink(true))
-		ui.Text("yy v"+Version).Style(s.FontSize(13), s.TextColor(fgMuted))
-		ui.Spacer()
-		ui.Button(tr("Check for updates", "检查更新")).OnClick(func() { a.checkForUpdates(true) })
-		ui.Show(func() bool { return a.updateVer.Get() != "" && !a.updateBusy.Get() }, func() {
-			ui.PrimaryButton(tr("Install and restart", "安装并重启")).OnClick(a.installUpdate)
-		}, nil)
+	a.updateCheckItem()
+	a.updateAutoCheckItem()
+	a.updateNotesItem()
+}
+
+// updateCheckItem is the update check: the state of the last check, the
+// version of this build, and the buttons that check and install.
+func (a *app) updateCheckItem() {
+	ui.Column().Style(cardFrame()).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+			ui.Icon(refreshIcon).Style(s.FontSize(16), s.TextColor(fgMuted))
+			ui.Column().Style(s.Grow(1), s.Gap(3), s.MinWidth(0)).Children(func() {
+				ui.Text(func() string {
+					if note := a.updateNote.Get(); note != "" {
+						return note
+					}
+					return tr("Not checked yet", "尚未检查更新")
+				}).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText), s.MaxLines(2))
+				ui.Text(tr("Version ", "当前版本 ")+"yy v"+Version).
+					Style(s.FontSize(11.5), s.TextColor(fgMuted))
+			})
+			ui.Button(tr("Check for updates", "检查更新")).OnClick(func() { a.checkForUpdates(true) })
+			ui.Show(func() bool { return a.updateVer.Get() != "" && !a.updateBusy.Get() }, func() {
+				ui.PrimaryButton(tr("Install and restart", "安装并重启")).OnClick(a.installUpdate)
+			}, nil)
+		})
 	})
-	ui.Dynamic(func() {
-		if note := a.updateNote.Get(); note != "" {
-			ui.Text(note).Style(s.FontSize(12), s.TextColor(fgMuted))
-		}
-		if a.updateVer.Get() == "" || a.updateBusy.Get() {
-			return
-		}
-		items := updateNoteItems(a.updateNotes.Get())
-		if len(items) == 0 {
-			return
-		}
-		ui.Text(tr("Release notes", "更新说明")).Style(s.FontSize(12), s.TextColor(fgMuted))
-		for _, item := range items {
-			ui.Text("• "+item).Style(s.FontSize(12), s.TextColor(fgText))
-		}
+}
+
+// updateAutoCheckItem is the switch for checking for updates when yy
+// starts.
+func (a *app) updateAutoCheckItem() {
+	label := tr("Check for updates automatically", "自动检查更新")
+	ui.Column().Style(cardFrame()).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+			ui.Icon(clockIcon).Style(s.FontSize(16), s.TextColor(fgMuted))
+			ui.Column().Style(s.Grow(1), s.Gap(3), s.MinWidth(0)).Children(func() {
+				ui.Text(label).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText))
+				ui.Text(tr("Checks once when yy starts", "启动时检查一次")).
+					Style(s.FontSize(11.5), s.TextColor(fgMuted))
+			})
+			settingsSwitch(a.fAutoCheck, label)
+		})
+	})
+}
+
+// updateNotesItem is the release notes of the update a check found, in a
+// card that starts folded: a click on its heading opens it to the list.
+func (a *app) updateNotesItem() {
+	open := ui.NewSignal(false)
+	title := tr("Release notes", "更新内容")
+	ui.Column().Style(cardFrame()).Children(func() {
+		var card *ui.CollapsibleParts
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+			// The trigger joins the row it is made in, so make it here.
+			card = ui.CollapsibleBase(open)
+			card.Trigger.Label(title).
+				Style(s.Grow(1), s.Align(s.Center), s.Gap(12), s.Cursor(s.CursorPointer)).
+				Children(func() {
+					ui.Icon(docIcon).Style(s.FontSize(16), s.TextColor(fgMuted))
+					ui.Column().Style(s.Grow(1), s.Gap(3), s.MinWidth(0)).Children(func() {
+						ui.Text(title).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText))
+						ui.Text(func() string {
+							if v := a.updateVer.Get(); v != "" {
+								return "yy v" + v
+							}
+							return tr("No new version", "暂无新版本")
+						}).Style(s.FontSize(11.5), s.TextColor(fgMuted))
+					})
+					ui.Icon(func() *ui.SVG {
+						if open.Get() {
+							return chevronUpIcon
+						}
+						return chevronDownIcon
+					}).Style(s.FontSize(12), s.TextColor(fgMuted))
+				})
+		})
+		// The panel joins the card column below the heading row.
+		card.Panel(func(panel ui.Element) {
+			panel.Style(s.Width(s.Fill), s.Gap(6), s.PaddingTop(8), s.PaddingLeft(28))
+			ui.Dynamic(func() {
+				items := updateNoteItems(a.updateNotes.Get())
+				if len(items) == 0 {
+					ui.Text(tr("No release notes yet.", "暂无更新内容。")).
+						Style(s.FontSize(11.5), s.TextColor(fgFaint))
+					return
+				}
+				for _, item := range items {
+					ui.Text("• "+item).Style(s.FontSize(12), s.TextColor(fgText), s.MaxLines(2))
+				}
+			})
+		})
 	})
 }
 

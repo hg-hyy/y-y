@@ -161,6 +161,7 @@ yy mcp serve [--workspace <dir>]      # 反向把工作区工具以 MCP stdio �
   "sandbox": "workspace_write",
   "language": "en",
   "theme": "system",
+  "checkUpdates": true,
   "tools": { "web": true, "max_calls_per_turn": 30 },
   "cost": { "max_per_turn_usd": 0 },
   "memory": { "enabled": true },
@@ -173,6 +174,7 @@ yy mcp serve [--workspace <dir>]      # 反向把工作区工具以 MCP stdio �
 ```
 
 - `api`：`chat`（Chat Completions，默认）或 `responses`（Responses API）。
+- `checkUpdates`：启动时检查一次更新，默认开启；关闭后仍可在 设置 › 通用 手动检查。
 - `compaction.percent` 有效范围 50–95（越界按 75）；`reserve_tokens > 0` 时直接按水位计算。
 - `mcp.gateway_threshold`：单 server 工具数超过该值改用 `list_tools` / `call_tool` 网关；写 0 关闭网关。
 - 模型价格与上下文窗口内置在 `internal/models`，可用 `%USERPROFILE%\.yy\models.json` 覆盖（美元 / 百万 token）。

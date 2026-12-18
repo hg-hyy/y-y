@@ -26,6 +26,7 @@ var (
 	chevronRightIcon = icon(`<path d="m9 5 7 7-7 7"/>`)
 	chevronUpIcon    = icon(`<path d="m6 15 6-6 6 6"/>`)
 	refreshIcon      = icon(`<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>`)
+	clockIcon        = icon(`<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>`)
 	folderIcon       = icon(`<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h7A1.5 1.5 0 0 1 19 9.5v8A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5z"/>`)
 	saveIcon         = icon(`<path d="M5 4h11l4 4v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M8 4v5h7"/><path d="M8 20v-6h8v6"/>`)
 	panelRightIcon   = icon(`<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/>`)

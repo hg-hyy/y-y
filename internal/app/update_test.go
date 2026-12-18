@@ -86,7 +86,12 @@ func TestUpdateFoundAndInstalled(t *testing.T) {
 	openUpdateSettings(t, a, tt)
 	waitTerm(t, tt, "the update to be offered", func() bool { return a.updateVer.Peek() == "0.2.0" })
 	tt.Frame()
-	if !tt.HasText("Faster search") || !tt.HasText("Release notes") {
+	if !tt.HasText("Release notes") {
+		t.Fatalf("the updates area lacks the release notes item: %q", tt.Texts())
+	}
+	clickInSettings(t, tt, "Release notes")
+	tt.Frame()
+	if !tt.HasText("Faster search") {
 		t.Fatalf("the release notes are not shown: %q", tt.Texts())
 	}
 	clickInSettings(t, tt, "Install and restart")

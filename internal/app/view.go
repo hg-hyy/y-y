@@ -270,8 +270,9 @@ type app struct {
 	fModel        *ui.Signal[string]
 	fTheme        *ui.Signal[int]
 	fLanguage     *ui.Signal[string]
-	// lang is the interface language in force, "en" or "zh": the view is
-	// made again as it changes, so every string follows the setting.
+	fAutoCheck    *ui.Signal[bool]
+	// lang is the interface language in force: the view is made again as it
+	// changes, so every string follows it.
 	lang                              *ui.Signal[string]
 	fProvider                         *ui.Signal[string]
 	fApproval                         *ui.Signal[string]
@@ -284,13 +285,11 @@ type app struct {
 	fSendKey                          *ui.Signal[string]
 	fVoiceKey                         *ui.Signal[string]
 	fToggleKey, fNewChatKey, fStopKey *ui.Signal[ui.KeyShortcut]
-	// voiceHotkey is the voice shortcut in force: the window's shortcuts
-	// follow it, and Save sets it.
+	// voiceHotkey is the voice shortcut in force; Save sets it.
 	voiceHotkey *ui.Signal[string]
 	// approvals is the approval log, newest first.
 	approvals *ui.Signal[[]approvalRecord]
-	// hooksRev changes when the person confirms hooks.json, so the security
-	// page shows the hooks that now run.
+	// hooksRev changes when the person confirms hooks.json.
 	hooksRev *ui.Signal[int]
 	// usageRows is the token use of every chat, loaded when the usage page
 	// opens: the chats that used the most first.
@@ -451,6 +450,7 @@ func newApp(cfg config) *app {
 		fModel:          ui.NewSignal(cfg.Model),
 		fTheme:          ui.NewSignal(themeMode(cfg.Theme)),
 		fLanguage:       ui.NewSignal(cfg.language()),
+		fAutoCheck:      ui.NewSignal(cfg.checkUpdates()),
 		lang:            ui.NewSignal(cfg.language()),
 		fProvider:       ui.NewSignal(cfg.provider()),
 		fApproval:       ui.NewSignal(baseMode.String()),

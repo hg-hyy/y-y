@@ -120,24 +120,33 @@ func (a *app) reportAuditBreak() {
 	a.raiseNotice(notice{ID: noticeAudit, Title: tr("Audit log problem", "审计日志异常"), Body: truncateNotice(msg)}, a.showWindow)
 }
 
-// auditRecentTexts gives the recent audit entries as display lines for the
-// security page: time, type, tool and action summary.
-func auditRecentTexts(n int) []string {
+// auditItem is one recent audit entry as the security page shows it: the
+// time and the tool on the first line, what happened on the second.
+type auditItem struct {
+	Time   string
+	Tool   string
+	Detail string
+}
+
+// auditRecentItems gives the recent audit entries, newest first.
+func auditRecentItems(n int) []auditItem {
 	entries := audit.Recent(n)
-	out := make([]string, 0, len(entries))
+	out := make([]auditItem, 0, len(entries))
 	for i := len(entries) - 1; i >= 0; i-- {
 		e := entries[i]
-		line := e.Time.Format("15:04:05") + " · " + e.Type
-		if e.Tool != "" {
-			line += " · " + e.Tool
+		it := auditItem{Time: e.Time.Local().Format("15:04:05"), Tool: e.Tool}
+		if it.Tool == "" {
+			it.Tool = e.Type
 		}
+		var parts []string
 		if e.Action != "" {
-			line += " · " + e.Action
+			parts = append(parts, e.Action)
 		}
 		if e.Detail != "" {
-			line += " · " + e.Detail
+			parts = append(parts, e.Detail)
 		}
-		out = append(out, line)
+		it.Detail = strings.Join(parts, " · ")
+		out = append(out, it)
 	}
 	return out
 }

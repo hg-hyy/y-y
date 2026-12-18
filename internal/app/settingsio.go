@@ -24,6 +24,7 @@ func (a *app) openSettings() {
 	a.fMemory.Set(a.cfg.Memory.enabled())
 	a.fTheme.Set(themeMode(a.cfg.Theme))
 	a.fLanguage.Set(a.cfg.language())
+	a.fAutoCheck.Set(a.cfg.checkUpdates())
 	a.fSendKey.Set(a.cfg.Shortcuts.sendKey())
 	a.fVoiceKey.Set(a.cfg.Shortcuts.voiceKey())
 	a.fToggleKey.Set(shortcutOf(a.cfg.Shortcuts.toggleWindowKey()))
@@ -63,6 +64,8 @@ func (a *app) saveSettings() {
 	}
 	a.cfg.Theme = themeName(a.fTheme.Peek())
 	a.cfg.Language = (config{Language: a.fLanguage.Peek()}).language()
+	autoCheck := a.fAutoCheck.Peek()
+	a.cfg.CheckUpdates = &autoCheck
 	a.cfg.Shortcuts.Send = (shortcutConfig{Send: a.fSendKey.Peek()}).sendKey()
 	a.cfg.Shortcuts.Voice = (shortcutConfig{Voice: a.fVoiceKey.Peek()}).voiceKey()
 	a.cfg.Shortcuts.ToggleWindow = shortcutValue(a.cfg.Shortcuts.ToggleWindow,

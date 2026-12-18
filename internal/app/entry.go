@@ -121,7 +121,9 @@ func Main(args []string) int {
 		// background.
 		a.reportRolledBack()
 		a.reportAuditBreak()
-		a.autoCheckUpdates()
+		if a.cfg.checkUpdates() {
+			a.autoCheckUpdates()
+		}
 		a.win.OnClose(func(e *mygo.CloseEvent) {
 			if staysInTray(a.tray != nil, a.quitting) {
 				e.PreventDefault()

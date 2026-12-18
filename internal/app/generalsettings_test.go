@@ -211,7 +211,12 @@ func TestUpdateNotesShownAsList(t *testing.T) {
 	tt.Frame()
 	waitTerm(t, tt, "the update to be offered", func() bool { return a.updateVer.Peek() == "0.2.0" })
 	tt.Frame()
-	for _, want := range []string{"Release notes", "Faster search", "…"} {
+	if !tt.HasText("Release notes") {
+		t.Fatalf("the updates area lacks the release notes item: %q", tt.Texts())
+	}
+	clickInSettings(t, tt, "Release notes")
+	tt.Frame()
+	for _, want := range []string{"Faster search", "…"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the updates area lacks %q: %q", want, tt.Texts())
 		}
