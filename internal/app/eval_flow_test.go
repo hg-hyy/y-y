@@ -83,6 +83,32 @@ func goldenTurns(script []evalpkg.Turn) []modelTurn {
 // saved transcript, token use and elapsed time.
 func runGoldenCase(t *testing.T, c evalpkg.Case) (evalpkg.Outcome, error) {
 	t.Helper()
+	fm, baseURL := newFakeModel(t, goldenTurns(c.Script)...)
+	o, err := runGoldenCaseOn(t, c, baseURL)
+	if err != nil {
+		return o, err
+	}
+	if n := fm.requests(); n > 0 {
+		o.Steps = n
+		o.RequestTools = toolNamesOf(fm.bodyAt(0))
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			b.WriteString(bodyText(fm.bodyAt(i)))
+			b.WriteByte('\n')
+		}
+		o.RequestText = b.String()
+		last := fm.bodyAt(n - 1)
+		o.Tools = toolCallNamesOf(last)
+		o.ToolResults = toolResultsOf(last)
+		o.ToolCalls = len(o.Tools)
+	}
+	return o, nil
+}
+
+// runGoldenCaseOn runs one golden case against an already chosen model
+// endpoint: a fake model, a recorder in front of one, or a replay server.
+func runGoldenCaseOn(t *testing.T, c evalpkg.Case, baseURL string) (evalpkg.Outcome, error) {
+	t.Helper()
 	home, _ := isolateHome(t)
 	dir := t.TempDir()
 	for name, body := range c.Files {
@@ -106,8 +132,6 @@ func runGoldenCase(t *testing.T, c evalpkg.Case) (evalpkg.Outcome, error) {
 		}
 		mcpURL = fakeMCPManyHTTP(t, manyToolNames(n)...)
 	}
-	fm, baseURL := newFakeModel(t, goldenTurns(c.Script)...)
-
 	mode := strings.TrimSpace(c.Approval)
 	if mode == "" {
 		mode = "auto"
@@ -251,21 +275,6 @@ func runGoldenCase(t *testing.T, c evalpkg.Case) (evalpkg.Outcome, error) {
 		}
 	}
 
-	var requestTools []string
-	var requestText strings.Builder
-	if n := fm.requests(); n > 0 {
-		requestTools = toolNamesOf(fm.bodyAt(0))
-		for i := 0; i < n; i++ {
-			requestText.WriteString(bodyText(fm.bodyAt(i)))
-			requestText.WriteByte('\n')
-		}
-	}
-	var tools, toolResults []string
-	if n := fm.requests(); n > 0 {
-		last := fm.bodyAt(n - 1)
-		tools = toolCallNamesOf(last)
-		toolResults = toolResultsOf(last)
-	}
 	files := map[string]string{}
 	for name := range c.Expect.Files {
 		base := dir
@@ -285,20 +294,14 @@ func runGoldenCase(t *testing.T, c evalpkg.Case) (evalpkg.Outcome, error) {
 	transcript := strings.NewReplacer(`\u003c`, "<", `\u003e`, ">", `\u0026`, "&").Replace(string(transcriptText))
 	meta := store.MetaCopy()
 	return evalpkg.Outcome{
-		Tools:        tools,
-		ToolResults:  toolResults,
-		Final:        reply.String(),
-		Steps:        fm.requests(),
-		ToolCalls:    len(tools),
-		Files:        files,
-		Refusals:     refusedToolsOf(conv.sid),
-		Approvals:    approvals,
-		RequestTools: requestTools,
-		RequestText:  requestText.String(),
-		Transcript:   transcript,
-		Tokens:       int(meta.InputTokens + meta.OutputTokens),
-		CostUSD:      meta.CostUSD,
-		Elapsed:      time.Since(began),
+		Final:      reply.String(),
+		Files:      files,
+		Refusals:   refusedToolsOf(conv.sid),
+		Approvals:  approvals,
+		Transcript: transcript,
+		Tokens:     int(meta.InputTokens + meta.OutputTokens),
+		CostUSD:    meta.CostUSD,
+		Elapsed:    time.Since(began),
 	}, nil
 }
 

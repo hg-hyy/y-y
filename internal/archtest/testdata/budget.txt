@@ -248,7 +248,7 @@ cmd/yy 12 0
 # internal/app prod 23152 -> 22629: Phase 3a of the split moves the runtime kernel
 # helpers (turn outcome, one-line/browser target text, calculator, page reader,
 # web search, URL normalization) to internal/runtime (614 prod / 91 test lines).
-internal/app 22629 22815
+internal/app 22629 23076
 internal/runtime 614 91
 internal/platform 720 69
 internal/ui/kit 206 0
@@ -330,7 +330,13 @@ internal/desktop 2052 339
 # report p50/p95 totals, with eval_test.go coverage.
 # internal/eval prod 577 -> 721, test 546 -> 625: three-split protocol
 # (split.go: Case.Split, Report.Splits, Gate) with its tests.
-internal/eval 721 625
+# internal/eval prod 721 -> 1289, test 625 -> 1267: S5 replay layer (replay.go:
+# recorder/replay server, fixture files, request hashing with volatile context
+# normalization, replay diff) and the LLM judge (judge.go: OpenAIJudge,
+# ParseJudgeReply) with judge_test.go and replay_test.go; internal/app test
+# 22815 -> 23076: replay_flow_test.go records and replays golden-style cases
+# through the real agent core.
+internal/eval 1289 1267
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.

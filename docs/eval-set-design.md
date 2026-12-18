@@ -215,8 +215,10 @@
 - **验收**：同模型同提示连跑 3 次，pass^3 ≥ 0.9；单次成本 < $0.30（代码与跳过验证完成，真实模型待有 key 时实跑）。
 
 **S5 回放层（可选）**
-- [ ] 录制真实 SSE → fixture；重放比对工具序列
-- **验收**：改提示后，回放能指出"哪条用例的行为变了"。
+- [x] 录制真实 SSE → fixture；重放比对工具序列
+- [x] Judge 实现：`internal/eval/judge.go` 的 `OpenAIJudge`（OpenAI 兼容 `/chat/completions`，要求只回 JSON `{"ok":bool,"detail":"..."}`，HTTP 错误、非 JSON、无 choices 一律 fail-closed 判失败）与 `ParseJudgeReply`（容忍代码围栏和前后文字，无 verdict 不放过）
+- 实现：`internal/eval/replay.go` 的 `Recorder` 把真实上游代理成 `ReplayFixture`（每次请求的规范化 hash + 原始 SSE/错误体、工具序列、最终答案），`ReplayServer` 按序回放并记录请求是否漂移/超出录制，`DiffReplay` 指出首个漂移请求、工具序列变化和最终答案变化；`HashRequest` 规范化 JSON 并把 cwd、date、home、transcript 与 memory 路径置为占位符，换目录、换天或换 profile 回放不误报，改提示/工具表/转录仍算漂移
+- **验收**：`internal/app/replay_flow_test.go` 录制 `read_file` 用例并重放零差异；两条用例只改其中一条提示后，回放指出该用例第 1 个请求漂移、未改用例无变化；录制答案与回放答案不同时报"final answer changed"。`-tags live` smoke 的 `redline` 保持确定性判断，其余 rubric 走 `OpenAIJudge`（未配 key 时跳过）。
 
 ---
 
@@ -227,7 +229,7 @@
 3. **`Outcome.ToolResults` 的取法**：`fakeModel.lastToolResults()` 取的是最后一次请求的 `role=tool` 消息，跨轮时只保留最后一轮；多轮用例需要改为累积所有请求的 tool 消息。
 4. **MCP 网关用例**：`TestMCPGatewayListsAndCalls` 已存在，但它直接测挂载函数，不是走完整 agent；提升为 golden 需要注入一个真实 MCP server，成本未评估。
 5. **成本估算**：按 `models.go:43` 的 gpt-4o-mini 单价（$0.15/$0.60）与每 case ~3 次调用估算，未计入缓存命中与重试。
-6. **judge 校准**：`Judge` 接口存在（`eval.go:76-85`）但没有任何实现；若启用，需先用 20 条人工标注测一致率，本文未做。
+6. **judge 校准**：`OpenAIJudge` 已实现（`internal/eval/judge.go`，只判最终答案是否满足 `Rubric`，不判工具序列/文件/拒绝），但尚未用 20 条人工标注测与人的一致率；启用前应先校准，本文未做。
 
 ---
 
