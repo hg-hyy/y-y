@@ -1,6 +1,6 @@
 # yy 项目记忆（L3）
 
-> 更新：2026-12-17 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`）；W2 `internal/archtest` 架构门禁已完成；W3 `ui/golden` 视觉基线已完成（`7f9e9ad`）；审计报告批次 **N1–N12 全部完成**（N1 `045dc55`、N2 `8633d74`、N3 `f166b04`、N6 `e9e02f7`、N4 `8ad36e6`、N5 `551cbc5`、N2/N3 补充 `7d6fa63`、N7 `9f83393`、N8 `e7942ce`、N9 `ec58426`、N10 `9687968`、N11 `baec172`、N12 `1e02d0a`）· 详见 `docs/handover.md`（§10/§11/§12）与 `.ai-memory/handoff.md`；后续路线见 `docs/roadmap.md`（§7 W4/W5 剩余，§8 审计修复已全部落地）；W4 真机走查已做（2026-12-17，见 `docs/handover.md` §12），发现并修复 `ef51afd`（红线拒绝写审计 + 安全页 `Revoke trust`/`Trust`）
+> 更新：2026-12-18 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`）；W2 `internal/archtest` 架构门禁已完成；W3 `ui/golden` 视觉基线已完成（`7f9e9ad`）；审计报告批次 **N1–N12 全部完成**（N1 `045dc55`、N2 `8633d74`、N3 `f166b04`、N6 `e9e02f7`、N4 `8ad36e6`、N5 `551cbc5`、N2/N3 补充 `7d6fa63`、N7 `9f83393`、N8 `e7942ce`、N9 `ec58426`、N10 `9687968`、N11 `baec172`、N12 `1e02d0a`）· 详见 `docs/handover.md`（§10/§11/§12）与 `.ai-memory/handoff.md`；后续路线见 `docs/roadmap.md`（§7 W4/W5 剩余，§8 审计修复已全部落地）；W4 真机走查已做（2026-12-17，见 `docs/handover.md` §12），发现并修复 `ef51afd`（红线拒绝写审计 + 安全页 `Revoke trust`/`Trust`）
 
 ## 项目概览
 
@@ -263,3 +263,10 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - **基线**：`internal/eval/testdata/baseline.json` 仅 30-case 指纹 `5d355976d7f1037f`（`scripted`，`44d5d3de7ec5`）全 pass；`YY_EVAL_UPDATE=1` 刷新；`regressed` 不覆盖旧 pass；CI artifact 未接。
 - **live**：`internal/app/eval_live_test.go`（`//go:build live`，333 行）`TestLiveEvalSmoke` 10 条 live 用例跑 3 次报 pass@3/pass^3，成本上限 $0.30/次、pass^3 ≥ 0.9，无 key 跳过；未对真实模型实跑。
 - **预算**：`budget.txt` `internal/app 20898 21378`、`internal/eval 577 546`。文档：README/CHANGELOG/handover §37/记忆；设计文档 §8 已勾选（untracked）。验收：gofmt/vet/archtest/golden/非 app 24 包/`internal/app` 389.469s/`-race ./internal/...` 26 包（app 491.201s）全绿；`yy.exe` sha256 `d2cad7b8a5d5f095ab65b27909006d2f86c8f4d5cbaba91c28710402db415d88`。
+
+## 2026-12-18 docs 治理
+
+- **索引与注册表**：`docs/README.md`（状态图例/分区索引/维护约定）+ `docs/registry.json`（33 条：`{path,status,title,date,topic?,as_of?,note?}`，status ∈ active/implemented/todo/reference/log）；新增文档须同步两处，归档用 `git mv` 进 `docs/_archive/`（不登记）。
+- **门禁**：`internal/archtest/docs_test.go` D0–D7（注册表可解析≥25、正向存在、status 枚举、title 非空、无重复 path、`_archive/` 不登记、`docs/*.md` + `docs/reference/**/*.md` 除 README 全登记、README 反引号文档名可解析）；`budget.txt` `internal/archtest 4 576`。D8–D11（同 topic 唯一、as_of、链接、log 只追加、facts 一致）见 `docs/2026-12-18-docs-治理方案.md` §6，未实现。
+- **参考**：`docs/reference/teststudio/` 14 篇冻结参考（TestStudio 数字/路径不适用于 yy，只借方法）；`docs/reference/README.md` 用途表。
+- **归档**：`docs/_archive/yy-调研报告-2026-12-16.md`、`Rethinking-Claude-Code-best-practices.md`、`agent-上下文.md`；`yy-vs-TestStudio-agent-对比.md` 已并入 `差异比对.md` §19 并删除。

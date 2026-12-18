@@ -5,6 +5,16 @@ release notes the update window shows (see `docs/roadmap.md` P0-2).
 
 ## Unreleased
 
+- Docs governance: `docs/` is now indexed by `docs/README.md` with machine-readable
+  metadata in `docs/registry.json` (status, title, date, topic, as_of). A new
+  `internal/archtest` gate (`docs_test.go`, D0–D7) checks that every registered
+  file exists, statuses are known, paths are unique, archived files are not
+  registered, every `docs/**/*.md` (except READMEs, `_archive/` and `generated/`)
+  is registered, and document names mentioned in `docs/README.md` resolve.
+  14 reference documents from TestStudio were copied to `docs/reference/teststudio/`;
+  the two agent comparison docs were merged into `yy-vs-TestStudio-agent-差异比对.md`
+  (§19); superseded research and raw notes moved to `docs/_archive/`.
+  Design and P2/P3 rules (D8–D11): `docs/2026-12-18-docs-治理方案.md`.
 - `AGENTS.md` imports: a line starting with `@path` (or mentioning `@path`
   after whitespace) in an `AGENTS.md` file is expanded when the file is read
   into an `<import path="...">` block. Relative paths resolve against the

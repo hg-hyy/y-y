@@ -1,6 +1,6 @@
 # 交接检查点（L3 handoff）
 
-> 更新：2026-12-17 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`；工具 19 个 / schema 预算 7717）；W2 `internal/archtest` 架构门禁已完成；W3 `ui/golden` 视觉基线已完成（`7f9e9ad`）；审计报告 N1–N12 全部完成：N1 `045dc55`、N2 `8633d74`、N3 `f166b04`、N6 `e9e02f7`、N4 `8ad36e6`、N5 `551cbc5`、N2/N3 补充 `7d6fa63`、N7 `9f83393`、N8 `e7942ce`、N9 `ec58426`、N10 `9687968`、N11 `baec172`、N12 `1e02d0a` · computer-use 步骤 A（`browser_screenshot` + 图片通道）与 B（Windows 桌面工具 `desktop_*`、急停 `Ctrl+Alt+Esc`）已完成（默认 20 工具 / Windows 25，schema 预算 7848 / 9340） · `go build/vet/test ./...` 全绿
+> 更新：2026-12-18 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`；工具 19 个 / schema 预算 7717）；W2 `internal/archtest` 架构门禁已完成；W3 `ui/golden` 视觉基线已完成（`7f9e9ad`）；审计报告 N1–N12 全部完成：N1 `045dc55`、N2 `8633d74`、N3 `f166b04`、N6 `e9e02f7`、N4 `8ad36e6`、N5 `551cbc5`、N2/N3 补充 `7d6fa63`、N7 `9f83393`、N8 `e7942ce`、N9 `ec58426`、N10 `9687968`、N11 `baec172`、N12 `1e02d0a` · computer-use 步骤 A（`browser_screenshot` + 图片通道）与 B（Windows 桌面工具 `desktop_*`、急停 `Ctrl+Alt+Esc`）已完成（默认 20 工具 / Windows 25，schema 预算 7848 / 9340） · `go build/vet/test ./...` 全绿
 > 完整交接文档：`docs/handover.md`；项目记忆：`.ai-memory/project_memory.md`
 
 ## 当前阶段
@@ -194,3 +194,11 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 - **预算**：`budget.txt` `internal/app 20898 21378`、`internal/eval 577 546`（同次注释）。
 - **文档**：README（测试命令、评测段、目录结构、已知边界）、`CHANGELOG.md`（Unreleased 改写 Golden evaluation 条目）、`docs/handover.md` §37、`.ai-memory/*`；设计文档 §8 勾选（untracked 不提交）。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`archtest` 通过、`YY_GOLDEN=1` 视觉 golden 通过（2.455s）、非 app 24 包全绿、`internal/app` 全量 389.469s 通过、`-race ./internal/...` 26 包全绿（`internal/app` 491.201s）；重建 `yy.exe`（sha256 `d2cad7b8a5d5f095ab65b27909006d2f86c8f4d5cbaba91c28710402db415d88`，65,602,560 字节）。
+
+## 2026-12-18 docs 治理（TestStudio 参考复制 + 目录整理 + 文档门禁 D0–D7）
+
+- **复制 14 篇** TestStudio 参考文档到 `docs/reference/teststudio/`（去 BOM、CRLF→LF，正文未改；敏感扫描 0 命中），索引 `docs/reference/README.md`；其余 70 篇未复制（TS 专属 / 重复 / 含泄露凭据或注入指令）。
+- **整理 docs**：`对比.md` 独有 §4.1–§4.4/§6.2 并入 `差异比对.md` §19 后删除；`yy-调研报告.md` → `_archive/yy-调研报告-2026-12-16.md`；`Rethinking-*`、`agent-上下文.md` → `_archive/` + `_archive/README.md`；原 14 篇 untracked 全部入库；`handover.md` 头部日期/代码布局/测试数字修正；`roadmap.md` 基线 `a1f1376` + 归档链接。
+- **注册表**：`docs/registry.json` 33 条（active 6 / implemented 2 / reference 24 / log 1）；`docs/README.md` 人读索引 + 维护约定；`docs/2026-12-18-docs-治理方案.md` 重写 v2（D0–D11、facts、P0–P3）。
+- **门禁**：`internal/archtest/docs_test.go`（220 行）D0–D7；`budget.txt` `internal/archtest 4 576`。负向验证：删条目 → D6/D7 红，非法 status → D2 红，不存在 path → D1 红；恢复全绿。
+- **验收**：gofmt/vet/archtest 全绿；README、CHANGELOG、handover §38、`.ai-memory/*` 同步。

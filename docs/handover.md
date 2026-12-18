@@ -1,6 +1,6 @@
 # yy 交接文档
 
-> 更新：2026-12-17（按 `docs/yy-审计报告.md` 交叉验证修复 N1–N12 全部完成，见 §10/§11；W1 `ssh_file`、W2 `internal/archtest` 与 W3 `ui/golden` 视觉基线已完成）· 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`）；W2 架构门禁已完成（`internal/archtest`）；W3 视觉基线已完成（`7f9e9ad`）；审计报告批次 N1 `045dc55`、N2 `8633d74`、N3 `f166b04`、N6 `e9e02f7`、N4 `8ad36e6`、N5 `551cbc5`、N2/N3 补充 `7d6fa63`、N7 `9f83393`、N8 `e7942ce`、N9 `ec58426`、N10 `9687968`、N11 `baec172`、N12 `1e02d0a`
+> 更新：2026-12-18（文档治理：docs 整理 + `registry.json` + `internal/archtest` 文档门禁，见 `docs/2026-12-18-docs-治理方案.md`；最新批次见文末 §37/§38）· 历史条目：2026-12-17 按 `docs/yy-审计报告.md` 交叉验证修复 N1–N12 全部完成，见 §10/§11；W1 `ssh_file`、W2 `internal/archtest` 与 W3 `ui/golden` 视觉基线已完成 · 最新提交见 `git log` · roadmap P0-1/P0-2/P0-3/P0-4 与 P2-7 Diff 视图已推送 `github` 远端 `main`（`c1fc946`）；roadmap 第 2 版已提交（`6dc3eec`）；P1-5.3 默认审批改 `network` 已完成；W1 SFTP 文件工具 `ssh_file` 已完成（`f13d034`、`5319a8d`、`7b1d858`）；W2 架构门禁已完成（`internal/archtest`）；W3 视觉基线已完成（`7f9e9ad`）；审计报告批次 N1 `045dc55`、N2 `8633d74`、N3 `f166b04`、N6 `e9e02f7`、N4 `8ad36e6`、N5 `551cbc5`、N2/N3 补充 `7d6fa63`、N7 `9f83393`、N8 `e7942ce`、N9 `ec58426`、N10 `9687968`、N11 `baec172`、N12 `1e02d0a`
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`roadmap.md`](roadmap.md)（后续开发路线图，含 mygo 调研报告交叉验证）、[`release.md`](release.md)（发布与自动更新）、[`../README.md`](../README.md)（使用与构建）
 > 工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)
 
@@ -11,8 +11,8 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 - 语言/模块：Go 1.27.5，module `yy`；`go.mod` 锁定伪版本 `github.com/egoist/mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8`（上游 `922687f5b`）与 `github.com/microsoft/agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c`（上游 `6bb6944`），**无本地 `replace`**；CI 见 `.github/workflows/ci.yml`（windows：gofmt/vet/test/MinGW gcc `-race`/build；ubuntu：linux 交叉编译）、手动 `framework-check.yml` 与推送 `v*` 标签触发的 `release.yml`
 - 入口：`cmd/yy/main.go` → `internal/app.Main(args []string) int`
-- 代码布局：`internal/app`（桌面 UI + CLI + Agent 接线，64 个生产文件 + 67 个测试文件），`internal/*` 21 个独立包（`applog`、`approval`、`archtest`、`audit`、`compact`、`dpapi`、`filelock`、`hooks`、`mcp`、`models`、`policy`、`procjob`、`prompt`、`sandbox`、`seal`、`session`、`skills`、`snapshot`、`tools`、`transcript`、`yyhome`；连同 `app` 共 22 个包）
-- 测试：`go build ./...`、`go vet ./...`、`go test ./... -count=1` 全绿（`internal/app` 163–206s；共 116 个测试文件、497 个顶层测试函数，含 Diff 10 个、默认审批 2 个）；`-race`（本机 `CC=clang`，CI 用 MinGW gcc）22 个包全部通过
+- 代码布局：`internal/app`（桌面 UI + CLI + Agent 接线，99 个生产文件 / 20,898 行 + 测试文件），`internal/*` 25 个独立包（`applog`、`approval`、`archtest`、`audit`、`compact`、`desktop`、`dpapi`、`eval`、`filelock`、`hooks`、`mcp`、`memory`、`models`、`policy`、`procjob`、`prompt`、`resilience`、`sandbox`、`seal`、`session`、`skills`、`snapshot`、`tools`、`transcript`、`yyhome`；连同 `app` 共 26 个包；数字为 2026-12-18 实测，后续以 `docs/generated/facts.md` 为准）
+- 测试：`go build ./...`、`go vet ./...`、`go test ./... -count=1` 全绿（`internal/app` 163–206s；共 161 个测试文件 / 34,893 行、716 个顶层 `Test*` 函数，含 Diff 10 个、默认审批 2 个、golden 评测 30 条）；`-race`（本机 `CC=clang`，CI 用 MinGW gcc）全部通过
 - 构建：`build.cmd`（根目录 `yy.exe`）或 `release.cmd`（版本化产物到 `dist/`；`go tool mygo build` 产出安装包与签名更新清单）
 - 版本注入：`mygo.json` 的 `version` 与 `-ldflags "-X yy/internal/app.Version=<version>"`，`yy --version` 与 `/doctor` 可查看；未注入时回落到 `mygo.App.Version()`
 
@@ -639,3 +639,14 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **测试**：`internal/eval/eval_test.go` 增 `RequestContains` 失败用例、JSON 往返含 `skills`/`tool_output_max_chars`/`append`/`request_contains`、`TestLoadCases` 期望 30 条。
 - **文档**：README（测试命令、评测段、目录结构、已知边界）、`CHANGELOG.md`（Unreleased 更新 Golden evaluation 条目）、本文件 §37、`.ai-memory/*`；设计文档 §8 已勾选（untracked 不提交）。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./internal/archtest -count=1` 通过、`YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$' -count=1` 通过（2.455s）、非 app 24 包 `go test -count=1` 全绿、`go test ./internal/app -count=1` 389.469s 通过、`-race`（`CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1`）26 包全绿（`internal/app` 491.201s）；`YY_EVAL_UPDATE=1 go test ./internal/app -run '^TestGoldenEval$'` 与不带环境变量复跑均通过（84.721s / 95.303s）；重建 `yy.exe`（sha256 `d2cad7b8a5d5f095ab65b27909006d2f86c8f4d5cbaba91c28710402db415d88`）。
+
+## 38. 2026-12-18 docs 治理：TestStudio 参考文档复制 + 目录整理 + 文档门禁（D0–D7）
+
+按 `docs/2026-12-18-docs-治理方案.md`（v2）执行 P0 整理与 P1 门禁：
+
+- **复制 14 篇 TestStudio 参考文档**到 `docs/reference/teststudio/`（只去 UTF-8 BOM、CRLF→LF，正文未改；敏感扫描 0 命中）：Harness 五层质量闸门、agent-eval-metrics、agent-discipline、agent-budget、system-prompts-leaks、skills-over-mcp、agent-skills-deep-research、cross-agent-shared-memory、compaction-enhancement、tool-boundaries-research、prompt-injection-and-permission-isolation、agent-form-assessment、claude-code-tool-coverage-check、mcp-cli；索引 `docs/reference/README.md`。其余 70 篇未复制（TestStudio 专属 / 与 yy 已有调研重复 / 含泄露凭据或注入指令）。
+- **整理 docs（23 → 19 顶层 + reference 15 + _archive 3）**：合并 `yy-vs-TestStudio-agent-对比.md` 独有 §4.1–§4.4 / §6.2 为 `yy-vs-TestStudio-agent-差异比对.md` §19 后删除；`yy-调研报告.md` `git mv` 至 `_archive/yy-调研报告-2026-12-16.md`；`Rethinking-Claude-Code-best-practices.md`、`agent-上下文.md` 移入 `_archive/`，新增 `_archive/README.md`；全部原 untracked 文档入库。
+- **注册表与索引**：新增 `docs/registry.json`（33 条：active 6 / implemented 2 / reference 24 / log 1）与 `docs/README.md`（状态图例、分区索引、维护约定）；`handover.md` 头部日期改 2026-12-18 并更新代码布局/测试数字（99 生产文件 / 20,898 行 app、161 测试文件 / 34,893 行 / 716 个 `Test*`、26 包）；`roadmap.md` 基线改 `a1f1376`、归档链接指向 `_archive/`。
+- **门禁 `internal/archtest/docs_test.go`（220 行）**：D0 注册表可解析且 ≥25 条、必填 path/date；D1 正向存在；D2 status ∈ active/implemented/todo/reference/log；D3 title 非空；D4 无重复 path；D5 `_archive/` 不登记；D6 反向：`docs/*.md` + `docs/reference/**/*.md`（除 README、`_archive/`、`generated/`）全部登记；D7 `docs/README.md` 反引号文档名必须落到注册表或 `_archive/` stem（跳过纯日期、`README`/`MEMORY`、`generated/`、命令模板）。`budget.txt` 同次上调 `internal/archtest 4 356 → 4 576` 并注释。
+- **文档**：`docs/2026-12-18-docs-治理方案.md` 重写为 v2（复制清单、未复制理由、23 篇处置表、目标结构、registry schema、D0–D11 门禁、P0–P3 验收、未验证项）、`docs/README.md`、`docs/reference/README.md`、`docs/_archive/README.md`、`README.md`（docs 目录说明与总索引链接）、`CHANGELOG.md`（Unreleased）、本文件 §38、`.ai-memory/*`。
+- **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./internal/archtest -count=1` 全绿（含新增 3 个测试）；负向验证：删注册条目 → D6/D7 红，改非法 status → D2 红，加不存在 path → D1 红；恢复后全绿。

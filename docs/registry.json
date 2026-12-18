@@ -1,0 +1,276 @@
+[
+  {
+    "path": "docs/port-design.md",
+    "status": "active",
+    "title": "yy 移植设计方案 · 阶段目标 · 验收标准",
+    "date": "2026-12-17",
+    "topic": "design",
+    "as_of": "a1f1376",
+    "note": "宪法：设计与阶段验收"
+  },
+  {
+    "path": "docs/security.md",
+    "status": "active",
+    "title": "yy 安全模型",
+    "date": "2026-12-18",
+    "topic": "security",
+    "as_of": "a1f1376",
+    "note": "宪法：安全边界与诚实声明"
+  },
+  {
+    "path": "docs/release.md",
+    "status": "active",
+    "title": "发布与自动更新",
+    "date": "2026-12-17",
+    "topic": "release",
+    "as_of": "a1f1376",
+    "note": "宪法：构建、签名、自动更新"
+  },
+  {
+    "path": "docs/roadmap.md",
+    "status": "active",
+    "title": "yy 后续开发路线图",
+    "date": "2026-12-17",
+    "topic": "roadmap",
+    "as_of": "a1f1376",
+    "note": "路线；已完成项见 handover 日志"
+  },
+  {
+    "path": "docs/2026-12-18-docs-治理方案.md",
+    "status": "active",
+    "title": "docs 治理方案 v2：借鉴 TestStudio 文档门禁 + yy 文档整理",
+    "date": "2026-12-18",
+    "topic": "docs-governance",
+    "as_of": "a1f1376",
+    "note": "本文即 docs 目录的维护约定"
+  },
+  {
+    "path": "docs/2026-12-18-yy-agent-评测集设计.md",
+    "status": "implemented",
+    "title": "yy Agent 评测集设计（2026-12-18）",
+    "date": "2026-12-18",
+    "topic": "eval-set",
+    "as_of": "a1f1376",
+    "note": "S1–S4 已落地（internal/eval）"
+  },
+  {
+    "path": "docs/yy-vs-TestStudio-agent-差异比对.md",
+    "status": "active",
+    "title": "yy × TestStudio：Agent 层交叉比对",
+    "date": "2026-12-18",
+    "topic": "agent-compare",
+    "as_of": "a1f1376",
+    "note": "唯一权威对比文档；§19 已并入原 对比.md 独有内容"
+  },
+  {
+    "path": "docs/yy-sandbox-rules-设计.md",
+    "status": "implemented",
+    "title": "yy sandbox 规则设计：per-path × read/write/delete",
+    "date": "2026-12-17",
+    "topic": "sandbox-rules",
+    "as_of": "a1f1376",
+    "note": "规则表已落地"
+  },
+  {
+    "path": "docs/yy-审计报告.md",
+    "status": "reference",
+    "title": "yy 安全与质量审计报告",
+    "date": "2026-12-17",
+    "topic": "audit-2026-12",
+    "as_of": "5319a8d",
+    "note": "对 5319a8d 的审计；N1–N12 已修复"
+  },
+  {
+    "path": "docs/yy-借鉴方案.md",
+    "status": "reference",
+    "title": "yy 借鉴方案：从 Pi / ConeCode / FreeHand / cove 取什么，怎么落",
+    "date": "2026-12-17",
+    "topic": "adopt-plan",
+    "note": "决策依据；落地见 roadmap 与 handover"
+  },
+  {
+    "path": "docs/yy-internal-app-优化方案.md",
+    "status": "reference",
+    "title": "internal/app 优化方案（yy）",
+    "date": "2026-12-16",
+    "topic": "app-optimize",
+    "as_of": "6080193",
+    "note": "基线为 6080193；现状以 facts 为准"
+  },
+  {
+    "path": "docs/mygo-调研报告.md",
+    "status": "reference",
+    "title": "MyGo 生态工作区调研报告",
+    "date": "2026-12-16",
+    "topic": "research-mygo",
+    "note": "冻结调研"
+  },
+  {
+    "path": "docs/harness-调研报告.md",
+    "status": "reference",
+    "title": "harness.md —— 最小 harness 与重 harness：FreeHand 与 AF-Go 的逐条对照",
+    "date": "2026-12-16",
+    "topic": "research-harness",
+    "note": "冻结调研"
+  },
+  {
+    "path": "docs/pi-调研报告.md",
+    "status": "reference",
+    "title": "Pi 深度调研报告",
+    "date": "2026-12-17",
+    "topic": "research-pi",
+    "note": "冻结调研"
+  },
+  {
+    "path": "docs/conecode-调研报告.md",
+    "status": "reference",
+    "title": "ConeCode 深度调研报告",
+    "date": "2026-12-17",
+    "topic": "research-conecode",
+    "note": "冻结调研"
+  },
+  {
+    "path": "docs/antigravity-调研报告.md",
+    "status": "reference",
+    "title": "Google Antigravity 深度调研",
+    "date": "2026-12-17",
+    "topic": "research-antigravity",
+    "note": "冻结调研"
+  },
+  {
+    "path": "docs/claude-code-best-practice-调研报告.md",
+    "status": "reference",
+    "title": "claude-code-best-practice 深度调研报告",
+    "date": "2026-12-17",
+    "topic": "research-ccbp",
+    "note": "冻结调研"
+  },
+  {
+    "path": "docs/agent-memory-context-仓库调研.md",
+    "status": "reference",
+    "title": "Agent 记忆与上下文：GitHub 优质仓库调研",
+    "date": "2026-12-17",
+    "topic": "research-memory",
+    "note": "冻结调研；长期记忆依据"
+  },
+  {
+    "path": "docs/handover.md",
+    "status": "log",
+    "title": "yy 交接文档（日志）",
+    "date": "2026-12-18",
+    "topic": "handover",
+    "note": "只追加；最新批次在文末"
+  },
+  {
+    "path": "docs/reference/teststudio/Agent-Harness横向交叉验证-8个主流Agent×五层质量闸门.md",
+    "status": "reference",
+    "title": "Agent Harness 横向交叉验证报告（8 个主流 Agent × 五层质量闸门）",
+    "date": "2026-12-18",
+    "topic": "ts-ref-harness-gates",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/agent-budget-2026-11-17.md",
+    "status": "reference",
+    "title": "Agent 预算与兜底三件（2026-11-17）",
+    "date": "2026-12-18",
+    "topic": "ts-ref-agent-budget",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/agent-discipline-2026-11-16.md",
+    "status": "reference",
+    "title": "Agent 对话纪律（判据层落地）· 2026-11-16",
+    "date": "2026-12-18",
+    "topic": "ts-ref-agent-discipline",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/agent-eval-metrics-2026-11-30.md",
+    "status": "reference",
+    "title": "Agent 评测指标与工程纪律落点（2026-11-30）",
+    "date": "2026-12-18",
+    "topic": "ts-ref-eval-metrics",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/agent-form-assessment-2026-12-14.md",
+    "status": "reference",
+    "title": "TestStudio 形态评估：与主流 Agent 项目的结构性差距（2026-12-14）",
+    "date": "2026-12-18",
+    "topic": "ts-ref-form-assessment",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/agent-skills-deep-research-2026-12-12.md",
+    "status": "reference",
+    "title": "addyosmani/agent-skills 深度调研（v0.6.19）",
+    "date": "2026-12-18",
+    "topic": "ts-ref-agent-skills",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/claude-code-tool-coverage-check-2026-12-08.md",
+    "status": "reference",
+    "title": "Claude Code 13 项内置工具覆盖核对（2026-12-08）",
+    "date": "2026-12-18",
+    "topic": "ts-ref-cc-tools",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/compaction-enhancement-2026-12-08.md",
+    "status": "reference",
+    "title": "上下文压缩机制调研与增强方案（2026-12-08）",
+    "date": "2026-12-18",
+    "topic": "ts-ref-compaction",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/cross-agent-shared-memory-2026-12-13.md",
+    "status": "reference",
+    "title": "跨 agent 共享记忆：横向实测（2026-12-13）",
+    "date": "2026-12-18",
+    "topic": "ts-ref-shared-memory",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/mcp-cli-2026-12-07.md",
+    "status": "reference",
+    "title": "MCP 命令行安装 + 用户级技能根（2026-12-07）",
+    "date": "2026-12-18",
+    "topic": "ts-ref-mcp-cli",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/prompt-injection-and-permission-isolation-2026-12-08.md",
+    "status": "reference",
+    "title": "提示词注入与权限隔离调研（2026-12-08）",
+    "date": "2026-12-18",
+    "topic": "ts-ref-prompt-injection",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/skills-over-mcp-2026-12-13.md",
+    "status": "reference",
+    "title": "Skills over MCP 调研：规范、现状、对 TestStudio 的落地（2026-12-13）",
+    "date": "2026-12-18",
+    "topic": "ts-ref-skills-over-mcp",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/system-prompts-leaks-深度调研.md",
+    "status": "reference",
+    "title": "系统提示词语料库调研：system_prompts_leaks",
+    "date": "2026-12-18",
+    "topic": "ts-ref-system-prompts",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  },
+  {
+    "path": "docs/reference/teststudio/tool-boundaries-research-2026-12-08.md",
+    "status": "reference",
+    "title": "工具边界调研（2026-12-08）",
+    "date": "2026-12-18",
+    "topic": "ts-ref-tool-boundaries",
+    "note": "TestStudio docs 复制（冻结参考，正文未改）"
+  }
+]

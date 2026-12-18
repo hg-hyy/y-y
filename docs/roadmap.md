@@ -1,8 +1,8 @@
 # yy 后续开发路线图
 
-> 初版：2026-12-16 · 第 2 版修订：2026-12-16（交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 新增附录 B.8/C） · 第 3 版（2026-12-17）：新增 §7 剩余工作开发计划（SFTP 选型 `pkg/sftp`）
-> 基线：HEAD `834ef7d`（P0-1..P0-4 与 P2-7 Diff 视图已完成；本次提交完成 P1-5.3 默认审批改 `network`；roadmap 第 2 版为 `6dc3eec`）
-> 依据：[`mygo-调研报告.md`](mygo-调研报告.md)（含附录 B.8/C）、[`harness-调研报告.md`](harness-调研报告.md)、[`yy-调研报告.md`](yy-调研报告.md)、[`yy-internal-app-优化方案.md`](yy-internal-app-优化方案.md) 与 `D:\github\mygo` 源码交叉验证、[`handover.md`](handover.md) §3、yy 当前实现实测
+> 初版：2026-12-16 · 第 2 版修订：2026-12-16（交叉验证 `yy-调研报告.md`、`harness-调研报告.md`、`yy-internal-app-优化方案.md` 与 `mygo-调研报告.md` 新增附录 B.8/C） · 第 3 版（2026-12-17）：新增 §7 剩余工作开发计划（SFTP 选型 `pkg/sftp`） · 2026-12-18：docs 整理（`yy-调研报告.md` 归档至 `_archive/`，基线更新）
+> 基线：文档整理时 HEAD `a1f1376`（当前代码/测试数字以 `git log` 与 `docs/generated/facts.md` 为准，不在此手写；初版基线为 `834ef7d`）
+> 依据：[`mygo-调研报告.md`](mygo-调研报告.md)（含附录 B.8/C）、[`harness-调研报告.md`](harness-调研报告.md)、[`_archive/yy-调研报告-2026-12-16.md`](_archive/yy-调研报告-2026-12-16.md)（已归档，历史基线）、[`yy-internal-app-优化方案.md`](yy-internal-app-优化方案.md) 与 `D:\github\mygo` 源码交叉验证、[`handover.md`](handover.md) §3、yy 当前实现实测
 > 相关文档：[`port-design.md`](port-design.md)（移植设计与阶段验收）、[`security.md`](security.md)（安全模型）、[`../README.md`](../README.md)
 
 ## 0. 交叉验证结论（先读）
