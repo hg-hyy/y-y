@@ -103,18 +103,15 @@ func ruleCard(id, tag, line, note string) {
 
 // userRuleCard is one of the person's own rules with its buttons: move it up
 // or down the list, edit it in the form, switch it off or on, or delete it.
-func (a *app) userRuleCard(r sandbox.UserRule, index, total int) {
+// Move up and down stay on every card; at either end a move does nothing.
+func (a *app) userRuleCard(r sandbox.UserRule) {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(4), s.Radius(8),
 		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(r.ID).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText),
 				s.MaxLines(1), s.MinWidth(0), s.Grow(1))
-			if index > 0 {
-				ui.Button(tr("Up", "上移")).OnClick(func() { a.moveRule(r.ID, -1) })
-			}
-			if index < total-1 {
-				ui.Button(tr("Down", "下移")).OnClick(func() { a.moveRule(r.ID, 1) })
-			}
+			ui.Button(tr("Up", "上移")).OnClick(func() { a.moveRule(r.ID, -1) })
+			ui.Button(tr("Down", "下移")).OnClick(func() { a.moveRule(r.ID, 1) })
 			ui.Button(tr("Edit", "修改")).OnClick(func() { a.editRule(r) })
 			if r.Disabled {
 				ui.Button(tr("Enable", "启用")).OnClick(func() { a.setRuleDisabled(r.ID, false) })
@@ -174,11 +171,14 @@ func verdictName(v string) string {
 	return v
 }
 
+// ruleActionWidth is the shared width of the verdict drop-downs and the Add rule button.
+const ruleActionWidth = 96
+
 // verdictSelect is a drop-down of the rule form.
 func verdictSelect(value *ui.Signal[string]) {
 	ui.SelectNamed(value, []string{"allow", "ask", "deny"}, verdictName).
-		Style(s.Width(220), s.Height(32), s.Radius(9), s.Padding(4, 9), s.Background(bgCard),
-			s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13), s.Justify(s.Center), s.Gap(6))
+		Style(s.Width(ruleActionWidth), s.MinWidth(ruleActionWidth), s.Height(32), s.Radius(9), s.Padding(4, 9),
+			s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13), s.Justify(s.Center), s.Gap(6))
 }
 
 // settingsRules is the sandbox rules card of the security page: the
@@ -209,25 +209,25 @@ func (a *app) settingsRules() {
 			} else if len(rules) == 0 {
 				ui.Text(tr("No rules of your own yet.", "还没有自定义规则。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
 			} else {
-				for i, r := range rules {
-					a.userRuleCard(r, i, len(rules))
+				for _, r := range rules {
+					a.userRuleCard(r)
 				}
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
 					ui.Button(tr("Clear rules", "清空规则")).OnClick(a.clearRules)
 				})
 			}
-			// The add form: each line has its name on the left and its
-			// control on the right; Check path sits right after the path
-			// input.
+			// The add form: the path pattern takes a full line of three
+			// columns (name, input, Check path); the three actions sit at
+			// the right of their names, as wide as the Add rule button.
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingTop(4)).Children(func() {
-				settingsRow(tr("Path pattern", "路径模式"), func() {
-					ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-						ui.TextInput(a.rules.path).Placeholder(`C:/data/**`).
-							Style(s.Width(260), s.Height(32), s.Padding(4, 9), s.Radius(9),
-								s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
-								s.FontSize(13), s.TextColor(fgText))
-						ui.Button(tr("Check path", "检查路径")).OnClick(a.checkRulePath)
-					})
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(tr("Path pattern", "路径模式")).
+						Style(s.FontSize(12.5), s.TextColor(fgText), s.NoShrink(true))
+					ui.TextInput(a.rules.path).Placeholder(`C:/data/**`).
+						Style(s.Grow(1), s.MinWidth(0), s.Height(32), s.Padding(4, 9), s.Radius(9),
+							s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
+							s.FontSize(13), s.TextColor(fgText))
+					ui.Button(tr("Check path", "检查路径")).OnClick(a.checkRulePath)
 				})
 				settingsRow(tr("Read", "读取"), func() { verdictSelect(a.rules.read) })
 				settingsRow(tr("Write", "写入"), func() { verdictSelect(a.rules.write) })
@@ -239,7 +239,7 @@ func (a *app) settingsRules() {
 							ui.Button(tr("Save changes", "保存修改")).OnClick(a.saveRuleEdit)
 							return
 						}
-						ui.Button(tr("Add rule", "添加规则")).OnClick(a.addRule)
+						ui.Button(tr("Add rule", "添加规则")).Style(s.Width(ruleActionWidth)).OnClick(a.addRule)
 					})
 				})
 			})

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -156,6 +157,13 @@ func TestSecurityPageRulesSection(t *testing.T) {
 	if !tt.HasText("write allow") || !tt.HasText("data/**") {
 		t.Fatalf("the added rule is not listed: %q", tt.Texts())
 	}
+	// A single rule still shows both move buttons; moving past the end does nothing.
+	texts := tt.Texts()
+	if !slices.Contains(texts, "Up") || !slices.Contains(texts, "Down") {
+		t.Fatalf("a rule card is missing Up/Down: %q", texts)
+	}
+	clickInSettings(t, tt, "Up")
+	clickInSettings(t, tt, "Down")
 	// Check path runs the rule table for the mode on show.
 	a.rules.path.Set(filepath.Join(dir, "data", "a.txt"))
 	tt.Frame()

@@ -744,3 +744,10 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **新增/移动/合并**：`AddUserRule` 把新规则放到文件最顶部；同路径（忽略大小写）的规则合并更新（只覆盖新设的动作）、重新启用并置顶；`MoveUserRule(id, delta)` 上移/下移；`SaveUserRules` 生成 `user-N` 时跳过已有 ID，避免置顶后把旧规则改名。`UpdateUserRule` 保留禁用状态与位置。
 - **安全页（`internal/app/rulessettings.go`）**：表单去掉「操作」「裁决」两行，改为「读取」「写入」「删除」三行下拉（默认 allow/ask/ask，显示 允许/询问/拒绝）；规则卡片依次显示 ID 与按钮（上移、下移、修改、禁用/启用、删除）、路径、三动作裁决行、备注；「检查路径」对 read/write/delete 各给一行结果；审计 detail 用三动作裁决 + 路径。
 - **文档与测试**：`docs/security.md` 更新规则文件格式与页面说明，`README.md` 补一句；`userrules_test.go` 新增三动作/顺序/移动/旧文件迁移测试并更新编辑测试；`rules_flow_test.go` 覆盖三动作保存、编辑、上移下移。`budget.txt`：`internal/app 21573 21672`、`internal/sandbox 1463 950`（注明原因）。
+
+## 49. 2026-12-18 自定义规则页：上移/下移常显、路径行三列铺满、下拉宽度对齐按钮
+
+- **上移/下移常显（`internal/app/rulessettings.go` `userRuleCard`）**：去掉按位置隐藏的条件，每条规则卡片都显示「上移」「下移」；在首条上移或末条下移时 `MoveUserRule` 静默不动作（返回 nil，不报错）。
+- **路径行三列（`settingsRules`）**：路径模式改为 `Width(Fill)` 的 `ui.Row`（`Align(Center)`、`Gap(8)`）——左侧「路径模式」标签（`NoShrink`）、中间输入框 `Grow(1)` + `MinWidth(0)` 撑满剩余宽度、右侧「检查路径」按钮，整行左对齐并占满卡片宽度。
+- **动作下拉宽度（`verdictSelect`）**：新增常量 `ruleActionWidth = 96`，读取/写入/删除三个 `SelectNamed` 设为 `Width(96)` + `MinWidth(96)`（覆盖组件默认 `MinWidth(140)`），「添加规则」按钮同样 `Width(96)`，两者宽度一致。
+- **测试与门禁**：`rules_flow_test.go` 断言单条规则时卡片仍有 Up/Down 且越界移动不报错；`budget.txt` `internal/app 21573 21680`（prod 未增，test 因该断言 +8，注明原因）；`go vet`、`archtest`、`TestSecurityPageRulesSection`、`TestUserRule*` 通过，已构建 `yy.new.exe`。
