@@ -83,10 +83,12 @@ gh secret set MYGO_UPDATER_PRIVATE_KEY < path/to/mygo-update.key
 6. **拒绝篡改**：把 `update-windows-amd64.json` 或更新归档换成改过的文件，检查更新/安装应被签名或校验拒绝并保留旧版本。
 7. **发布记录**：把验证日期、版本号与结果写入 `docs/handover.md`（并更新 `docs/roadmap.md` 的 W4 行）。
 
-> 现状（2026-12-18）：`v0.1.0` 已打标签并发布到 GitHub（`https://github.com/hg-hyy/y-y/releases/tag/v0.1.0`），
-> 产物：`yy-setup-0.1.0-amd64.exe`、`yy-0.1.0-windows-amd64.tar.gz`、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`；
-> `release.yml` 的 draft-release / build / publish 全部通过。尚未人工验证：干净 Windows 安装、自更新（需再发 `v0.1.1`）、
-> 回滚与拒绝篡改（见上文 6 步与 `docs/roadmap.md` W4）。
+> 现状（2026-12-18）：`v0.1.0`（`https://github.com/hg-hyy/y-y/releases/tag/v0.1.0`）与 `v0.1.1`
+> （`https://github.com/hg-hyy/y-y/releases/tag/v0.1.1`）均已发布，`release.yml` 的 draft-release / build / publish 全部通过。
+> `v0.1.1` 产物：`yy-setup-0.1.1-amd64.exe`、`yy-0.1.1-windows-amd64-portable.zip`（免安装版，首次提供）、
+> `yy-0.1.1-windows-amd64.tar.gz`、`yy-0.1.0-to-0.1.1-windows-amd64.delta`、`update-windows-amd64.json`、`install.ps1`、
+> `SHA256SUMS`（5 行，含免安装 zip 与增量包，与 GitHub 资产摘要一致）。已人工确认：v0.1.0 安装与基本功能正常；
+> 尚待人工验证：免安装版解压运行、应用内 `v0.1.0 → v0.1.1` 自更新、回滚与拒绝篡改（见上文 7 步与 `docs/roadmap.md` W4）。
 
 ## 本地发布
 

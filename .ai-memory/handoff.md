@@ -215,3 +215,12 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 - 清理：`git rm` 误提交 `.miora`；加 MIT `LICENSE`；`CHANGELOG` 合并 `Unreleased` 进 `## 0.1.0`。
 - 提交 `4523bbb` → CI run `50218963830` 全绿；标签 `v0.1.0` 推 `github`/`origin` → Release run `50220311318` 全绿；Release https://github.com/hg-hyy/y-y/releases/tag/v0.1.0 （setup exe / tar.gz / update json / install.ps1 / SHA256SUMS）。
 - 待人工：干净 Windows 安装 + v0.1.1 自更新/回滚/拒篡改验证；`docs/release.md` 与 `docs/roadmap.md` W4 已记录 v0.1.0 已发布。
+
+## 2026-12-18 v0.1.1 发布（README 精简 + 免安装版 + 更新验证）
+
+- README 746 → 231 行，结构化重排（下载表含免安装版 / 快速开始 / 功能表 / 工具表 / 审批沙箱红线 / 记忆与定时 / 界面快捷键 / 命令表 / Headless / 配置目录表 + 字段 JSON / 构建测试 / 文档索引 / 已知边界 / License）；保留 `TestReadmeCoversBuildAndHeadless` 断言字符串。
+- 免安装版：`release.yml` 的 `build` job 新增 `Package portable zip`（`dist/windows-amd64/yy.exe` + README + LICENSE + THIRD_PARTY_NOTICES → `yy-<v>-windows-amd64-portable.zip`，bsdtar `-a`；sha256 追加进 `dist/SHA256SUMS` 并 `gh release upload --clobber` 上传 zip 与 SHA256SUMS）；`release.cmd` 本地生成同款 zip（不再打全量 zip）。
+- `mygo.json` 0.1.1；`CHANGELOG.md` 新增 `## 0.1.1`；`docs/release.md`、`docs/handover.md` §41、`docs/roadmap.md` W4 状态同步。
+- 验证：gofmt 空、vet 通过、`go test ./... -count=1` 全绿（app 399.679s）、`release.cmd 0.1.1 -notest` 通过；提交 `4018681` → CI run `50229384634` 成功；标签 `v0.1.1` → Release run `50230409969` 成功；Release https://github.com/hg-hyy/y-y/releases/tag/v0.1.1 （setup exe 14,871,044 B、portable zip 19,793,241 B sha256 `0c766c2e…a2ea`、tar.gz 21,230,472 B、delta 0.1.0→0.1.1 63,071 B、update json 26,310 B、install.ps1、SHA256SUMS 5 行，与 GitHub 资产 digest 一致）。
+- "新安装已有上下文与模型"：安装包不清理 `%USERPROFILE%\.yy\`（升级保留配置/会话/记忆），本机已有 `maas-api.unisound.com/v1` + `u2-flash` + 12 会话；全新目录默认 `gpt-4.1-mini` + `https://api.openai.com/v1`（可被 `OPENAI_*` 覆盖），空会话的上下文看板显示系统提示词 + 工具 schema 估算（`Estimated=true`）。
+- 待人工：已装 v0.1.0 里 `Check for updates` → `v0.1.1` 下载/安装重启/回滚/拒篡改；免安装版解压运行 + 终端标签；真机六场景 + `ssh_file`（W4）。
