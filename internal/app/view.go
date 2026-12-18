@@ -278,6 +278,7 @@ type app struct {
 	fMCPMount                         *ui.Signal[bool]
 	fSkillsProv                       *ui.Signal[bool]
 	fMemory                           *ui.Signal[bool]
+	fOpenAtLogin, fNotify, fSound     *ui.Signal[bool]
 	fCompactOn                        *ui.Signal[bool]
 	fCompactPct                       *ui.Signal[float64]
 	fSendKey                          *ui.Signal[string]
@@ -313,6 +314,13 @@ type app struct {
 	// isForeground reports whether the window is on screen with the focus;
 	// nil counts as in front.
 	isForeground func() bool
+	// setOpenAtLogin and openAtLogin reach the system's login item; nil
+	// until the window exists (and in a test that does not start mygo).
+	setOpenAtLogin func(bool) error
+	openAtLogin    func() bool
+	// beep plays the system notification sound: what raises a sound while
+	// the notification banner is off.
+	beep func()
 	// The system-wide shortcuts: how mygo's GlobalShortcut is reached, the
 	// accelerators yy holds, and the conflicts last seen. A test replaces
 	// the functions to see what would be registered.
@@ -458,6 +466,9 @@ func newApp(cfg config) *app {
 		fMCPMount:      ui.NewSignal(cfg.MCP.mountTools()),
 		fSkillsProv:    ui.NewSignal(cfg.Skills.provider()),
 		fMemory:        ui.NewSignal(cfg.Memory.enabled()),
+		fOpenAtLogin:   ui.NewSignal(cfg.openAtLogin()),
+		fNotify:        ui.NewSignal(cfg.notify()),
+		fSound:         ui.NewSignal(cfg.sound()),
 		fCompactOn:     ui.NewSignal(cfg.Compaction.enabled()),
 		fCompactPct:    ui.NewSignal(float64(cfg.Compaction.threshold())),
 		fSendKey:       ui.NewSignal(cfg.Shortcuts.sendKey()),
@@ -1168,85 +1179,4 @@ func (a *app) applyCompaction(on bool, pct int) {
 	} else {
 		a.c.Toast(tr("Auto-compact off", "自动压缩已关闭"))
 	}
-}
-
-// contextPanel is the context usage popover above the meter: how full the
-// window is, what fills it, and the auto-compact controls.
-func (a *app) contextPanel(anchor ui.Element) {
-	ui.Popover(anchor, a.ctxOpen, func(panel ui.Element) {
-		panel.Style(s.Width(320), s.Padding(14, 16), s.Gap(10), s.Background(bgCard), s.Radius(16),
-			s.BorderWidth(1), s.BorderColor(fgBorder))
-		u := a.ctxUsage.Get()
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-			ui.Text(tr("Context usage", "上下文用量")).Style(s.FontSize(12.5), s.TextColor(fgMuted))
-			if u.Estimated {
-				ui.Text(tr("estimated", "估算")).Style(s.FontSize(10.5), s.TextColor(fgFaint), s.PaddingLeft(6))
-			}
-			ui.Spacer()
-			a.messageButton(tr("Close context usage", "关闭上下文用量"), closeIcon, func() { a.ctxOpen.Set(false) })
-		})
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8)).Children(func() {
-			ui.Text(fmt.Sprintf("%.1f%%", u.Percent())).
-				Style(s.FontSize(24), s.FontWeight(s.Semibold), s.TextColor(fgText))
-			ui.Text(tr("used ", "已用 ")+fmtTokens(u.Used)+" / "+fmtTokens(int64(u.Window))).
-				Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingBottom(4))
-		})
-		// The bar: one slice per part, as wide as its share of the window.
-		ui.Row().Style(s.Width(s.Fill), s.Height(6), s.Radius(3), s.Background(fgLine), s.Overflow(s.Clip)).Children(func() {
-			for _, p := range u.Parts {
-				if p.Tokens <= 0 {
-					continue
-				}
-				ui.Box().Style(s.Height(6), s.Background(p.Color), s.Width(s.Percent(float32(p.Share(u.Window)))))
-			}
-		})
-		ui.Column().Style(s.Width(s.Fill), s.Gap(7), s.PaddingTop(2)).Children(func() {
-			for _, p := range u.Parts {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(p.Color))
-					ui.Text(p.Name).Style(s.FontSize(12.5), s.TextColor(fgText))
-					ui.Spacer()
-					ui.Text(fmtTokens(p.Tokens)).Style(s.FontSize(11.5), s.TextColor(fgFaint))
-					ui.Text(fmtPercent(p.Share(u.Window))).
-						Style(s.FontSize(12), s.TextColor(fgMuted), s.MinWidth(42), s.TextAlign(s.End))
-				})
-			}
-		})
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(fgLine))
-		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2)).Children(func() {
-			ui.Text(a.contextFooter(u)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(fgText))
-			if u.WindowDefault {
-				ui.Text(tr("No window for this model in models.json · using the default", "models.json 中没有该模型的上下文窗口 · 使用默认值")).
-					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.TextAlign(s.Center))
-			}
-		})
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(fgLine))
-		// Auto-compact: on or off, and the share of the window it runs at.
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-			ui.Text(tr("Auto-compact", "自动压缩")).Style(s.FontSize(12.5), s.TextColor(fgText))
-			ui.Spacer()
-			ui.Switch(a.fCompactOn, "").Label(tr("Auto-compact switch", "自动压缩开关"))
-		})
-		ui.Text(func() string {
-			if a.fCompactOn.Get() {
-				return fmt.Sprintf(tr("Summarize the chat at %d%% of the window, keeping the last turns", "上下文达到 %d%% 时总结对话，保留最近几轮"),
-					int(math.Round(a.fCompactPct.Get())))
-			}
-			return tr("Off · the context grows until you run /compact", "已关闭 · 上下文会持续增长，直到你运行 /compact")
-		}).Style(s.FontSize(10.5), s.TextColor(fgFaint))
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.StepSlider(a.fCompactPct, 50, 95, 5).Label(tr("Auto-compact at", "自动压缩阈值")).Style(s.Width(s.Fill))
-			ui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(a.fCompactPct.Get()))) }).
-				Style(s.FontSize(12), s.TextColor(fgText), s.MinWidth(34), s.TextAlign(s.End))
-		})
-	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 8})
-}
-
-// contextFooter names the window the meter measures against: the model's
-// own, or the default when it has none.
-func (a *app) contextFooter(u contextUsage) string {
-	if u.WindowDefault || u.Model == "" {
-		return fmtWindow(u.Window) + tr(" context · default", " 上下文 · 默认")
-	}
-	return fmtWindow(u.Window) + tr(" context · ", " 上下文 · ") + shortModel(u.Model)
 }

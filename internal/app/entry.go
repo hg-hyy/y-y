@@ -91,7 +91,20 @@ func Main(args []string) int {
 				dark, background = false, "#EFEFF2"
 			}
 		}
-		a.win = mygo.NewWindow(a.windowOptions(background))
+		// Started by the login item, yy waits in the notification area
+		// rather than covering the desktop.
+		hidden := mygo.App.WasOpenedAtLogin()
+		opts := a.windowOptions(background)
+		opts.Hidden = hidden
+		a.win = mygo.NewWindow(opts)
+		// The login item and the alert sound are reached through mygo.
+		a.setOpenAtLogin = mygo.App.SetOpenAtLogin
+		a.openAtLogin = mygo.App.OpenAtLogin
+		a.beep = mygo.Shell.Beep
+		// The login entry names the executable by its path: a moved copy,
+		// or an entry switched off in Task Manager, is written again while
+		// the setting is on.
+		a.syncOpenAtLogin()
 		// From here the layout is kept in config.json as it changes.
 		a.rememberLayout = true
 		// Notifications tell the person a reply is ready, a tool call waits,
@@ -116,6 +129,11 @@ func Main(args []string) int {
 		// Closing the window leaves yy in the notification area, where the
 		// icon brings it back.
 		a.setUpTray()
+		// Started at login with no tray icon to bring it back from, the
+		// window shows rather than hiding for good.
+		if hidden && a.tray == nil {
+			a.showWindow()
+		}
 		// An update that failed to start was put back before the window
 		// opened: say so once, and then look for the next one in the
 		// background.

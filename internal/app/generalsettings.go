@@ -8,7 +8,7 @@ import (
 )
 
 // settingsGeneral is the page of the appearance, the language, the
-// shortcuts and the updater.
+// shortcuts, the startup and notification switches and the updater.
 func (a *app) settingsGeneral() {
 	settingsPage(func() {
 		settingsCard(tr("Appearance", "外观"), func() {
@@ -37,8 +37,21 @@ func (a *app) settingsGeneral() {
 				ui.Text(shortcutIssueText(issue)).Style(s.FontSize(11.5), s.TextColor(fgDanger))
 			}
 		})
+		settingsCard(tr("Startup", "启动"), func() {
+			settingsToggleRow(tr("Start on login", "开机启动"), a.fOpenAtLogin)
+		})
+		settingsCard(tr("Notifications", "通知"), func() {
+			settingsToggleRow(tr("Desktop notifications", "桌面通知"), a.fNotify)
+			settingsToggleRow(tr("Notification sound", "提示音"), a.fSound)
+		})
 		settingsSection(tr("Updates", "更新"), a.settingsUpdateSection)
 	})
+}
+
+// settingsToggleRow is a settings row with an on/off switch: the name at
+// the left and the switch at the right.
+func settingsToggleRow(label string, on *ui.Signal[bool]) {
+	settingsRow(label, func() { settingsSwitch(on, label) })
 }
 
 // settingsRow is one labeled line of a settings page: the name at the

@@ -215,7 +215,13 @@ cmd/yy 12 0
 # internal/app prod 22384 -> 22393, test 22064 -> 22097: security page regrouped
 # by responsibility into four groups (approval, sandbox, guard rules, trust and
 # records) plus narrower selects, inputs and content-width add buttons.
-internal/app 22393 22097
+# internal/app prod 22393 -> 22536, test 22097 -> 22280: startup, desktop
+# notification and sound settings - desktop.go (preference readers and login item
+# sync), config.go openAtLogin/notify/sound fields, the general page startup and
+# notification cards, entry.go hidden launch at login, raiseNotice semantics, and
+# desktopsections_test.go; costConfig moved to costconfig.go and contextPanel to
+# contextpanel.go to keep config.go under 500 lines and view.go under its cap.
+internal/app 22536 22280
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).

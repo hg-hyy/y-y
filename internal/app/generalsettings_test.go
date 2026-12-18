@@ -30,7 +30,7 @@ func TestGeneralPageOrder(t *testing.T) {
 		}
 		return -1
 	}
-	order := []string{"Appearance", "Language", "Shortcuts", "Updates"}
+	order := []string{"Appearance", "Language", "Shortcuts", "Startup", "Notifications", "Updates"}
 	last := -1
 	for _, s := range order {
 		p := pos(s)

@@ -17,6 +17,9 @@ type notice struct {
 	ID    string
 	Title string
 	Body  string
+	// Silent keeps the notification's sound quiet: the sound setting is
+	// off, so the banner shows without its chime.
+	Silent bool
 }
 
 // The kinds of notification yy raises.
@@ -36,10 +39,11 @@ const noticeBodyMax = 120
 // onClick when the person clicks it.
 func showNotification(n notice, onClick func()) {
 	note := mygo.NewNotification(mygo.NotificationOptions{
-		ID:    n.ID,
-		Title: n.Title,
-		Body:  n.Body,
-		Group: "yy",
+		ID:     n.ID,
+		Title:  n.Title,
+		Body:   n.Body,
+		Group:  "yy",
+		Silent: n.Silent,
 	})
 	if onClick != nil {
 		note.OnClick(onClick)
@@ -51,10 +55,21 @@ func showNotification(n notice, onClick func()) {
 
 // raiseNotice hands a notification to the notifier, if there is one: an app
 // without a window (a test's, a headless run) has none and raises nothing.
+// The notification and sound switches decide what is shown: with banners
+// off a sound that is on still beeps, and with sound off the banner shows
+// without its chime.
 func (a *app) raiseNotice(n notice, onClick func()) {
 	if a.notifier == nil {
 		return
 	}
+	sound := a.cfg.sound()
+	if !a.cfg.notify() {
+		if sound && a.beep != nil {
+			a.beep()
+		}
+		return
+	}
+	n.Silent = !sound
 	a.notifier(n, onClick)
 }
 

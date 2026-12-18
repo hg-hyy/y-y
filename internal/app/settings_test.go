@@ -91,6 +91,7 @@ func TestSettingsPages(t *testing.T) {
 	for _, want := range []string{"Appearance", "System", "Light", "Dark",
 		"Language", "Shortcuts", "Send message", "Enter", "Voice input", "Ctrl+Shift+Space",
 		"Show window", "Ctrl+Alt+Space", "New chat", "Ctrl+Alt+N", "Stop task", "Ctrl+Alt+Esc",
+		"Startup", "Start on login", "Notifications", "Desktop notifications", "Notification sound",
 		"Updates", "Version", "yy v" + Version, "Check for updates"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the general page lacks %q: %q", want, tt.Texts())

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,6 +91,12 @@ type config struct {
 	// CheckUpdates looks for a newer version when yy starts; unset means
 	// on.
 	CheckUpdates *bool `json:"checkUpdates,omitempty"`
+	// OpenAtLogin starts yy when the user logs in; unset means off.
+	OpenAtLogin *bool `json:"openAtLogin,omitempty"`
+	// Notify raises desktop notifications; unset means on.
+	Notify *bool `json:"notify,omitempty"`
+	// Sound plays the notification sound; unset means on.
+	Sound *bool `json:"sound,omitempty"`
 	// SSH is the last SSH terminal the person opened, so the dialog starts
 	// with the host and identity filled in.
 	SSH sshTerminalConfig `json:"ssh,omitempty"`
@@ -102,21 +107,6 @@ type config struct {
 	Cost costConfig `json:"cost,omitempty"`
 	// Snapshot is how many turn snapshots each chat keeps; unset means 20.
 	Snapshot snapshotConfig `json:"snapshot,omitempty"`
-}
-
-// costConfig is the per-turn cost cap.
-type costConfig struct {
-	// MaxPerTurnUSD is the most one user turn may cost in US dollars; zero
-	// or unset means no cap.
-	MaxPerTurnUSD float64 `json:"max_per_turn_usd,omitempty"`
-}
-
-// maxPerTurnMicros is the turn's cost cap in micro-dollars, 0 when none.
-func (c costConfig) maxPerTurnMicros() int64 {
-	if c.MaxPerTurnUSD <= 0 {
-		return 0
-	}
-	return int64(math.Round(c.MaxPerTurnUSD * 1e6))
 }
 
 // memoryConfig switches yy's long-term memory on or off.
@@ -448,6 +438,9 @@ func loadConfig() config {
 	cfg.STT.APIKey = sttKey
 	cfg.Extensions = stored.Extensions
 	cfg.SSH = stored.SSH
+	cfg.OpenAtLogin = stored.OpenAtLogin
+	cfg.Notify = stored.Notify
+	cfg.Sound = stored.Sound
 	cfg.Memory = stored.Memory
 	cfg.Cost = stored.Cost
 	cfg.Snapshot = stored.Snapshot

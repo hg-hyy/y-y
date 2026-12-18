@@ -23,6 +23,9 @@ func (a *app) openSettings() {
 	a.fMCPMount.Set(a.cfg.MCP.mountTools())
 	a.fSkillsProv.Set(a.cfg.Skills.provider())
 	a.fMemory.Set(a.cfg.Memory.enabled())
+	a.fOpenAtLogin.Set(a.openAtLoginState())
+	a.fNotify.Set(a.cfg.notify())
+	a.fSound.Set(a.cfg.sound())
 	a.fTheme.Set(themeMode(a.cfg.Theme))
 	a.fLanguage.Set(a.cfg.language())
 	a.fAutoCheck.Set(a.cfg.checkUpdates())
@@ -102,6 +105,12 @@ func (a *app) saveSettings() {
 	a.cfg.Skills.Provider = &prov
 	memOn := a.fMemory.Peek()
 	a.cfg.Memory.Enabled = &memOn
+	onLogin := a.fOpenAtLogin.Peek()
+	a.cfg.OpenAtLogin = &onLogin
+	notifyOn := a.fNotify.Peek()
+	a.cfg.Notify = &notifyOn
+	soundOn := a.fSound.Peek()
+	a.cfg.Sound = &soundOn
 	a.model.reset(a.cfg)
 	a.modelName.Set(a.cfg.Model)
 	a.open.Set(false)
@@ -116,6 +125,13 @@ func (a *app) saveSettings() {
 		applog.Printf("settings not saved: %v", err)
 		if a.c != nil {
 			a.c.Toast(tr("Could not save the settings: ", "无法保存设置：") + err.Error())
+		}
+		return
+	}
+	if err := a.applyOpenAtLogin(); err != nil {
+		applog.Printf("open at login not changed: %v", err)
+		if a.c != nil {
+			a.c.Toast(tr("Could not change the startup setting: ", "无法修改开机启动设置：") + err.Error())
 		}
 		return
 	}
