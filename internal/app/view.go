@@ -155,6 +155,18 @@ type app struct {
 	// queued is the current chat's list of messages typed while its run was
 	// in flight; the conversation keeps the truth, this mirrors it.
 	queued *ui.Signal[[]queuedMsg]
+	// The local background commands started with bash_async: taskMu guards
+	// the registry, which the agent's goroutine and the window both reach;
+	// bgTasks is the copy the strip above the composer shows.
+	taskMu   sync.Mutex
+	taskSeq  int
+	taskList []*bgTask
+	bgTasks  *ui.Signal[[]bgTask]
+	// Scheduled prompts (schedules.go): the loaded list, the chats reused by
+	// same-chat schedules, and the poll goroutine's stop channel.
+	schedules  []schedule
+	schedChats map[int]int
+	schedStop  chan struct{}
 	// quitter leaves the app; /exit calls it, and a test replaces it.
 	quitter func()
 
@@ -391,6 +403,7 @@ func newApp(cfg config) *app {
 		userAskOptions:  ui.NewSignalFunc[[]string](nil, nil),
 		userAskCustom:   ui.NewSignal(""),
 		queued:          ui.NewSignalFunc[[]queuedMsg](nil, nil),
+		bgTasks:         ui.NewSignalFunc[[]bgTask](nil, nil),
 		quitter:         func() { mygo.App.Quit() },
 		navOpen:         ui.NewSignal(false),
 		navHover:        ui.NewSignal(0),
@@ -473,6 +486,7 @@ func newApp(cfg config) *app {
 		a.cur = a.newConversation()
 		a.active.Set(a.cur.id)
 	}
+	a.loadSchedulesAtStart()
 	return a
 }
 
@@ -481,6 +495,9 @@ func (a *app) view() {
 	c := ui.Current()
 	a.c = c
 	a.flushPosted()
+	// The window is up: timed prompts can run (a headless run never starts
+	// the scheduler).
+	a.ensureScheduler()
 	// Toasts (saved, voice errors, update notes, ...) show at the top center
 	// of the window instead of the framework's default bottom edge.
 	ui.ToastViewport(func(v ui.Element) {
@@ -941,6 +958,9 @@ func (a *app) errorNote(t *turn) {
 func (a *app) composer() {
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24, 14, 24)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(func() float32 { return a.chatWidth() }), s.Gap(7)).Children(func() {
+			// Work still running behind the chat on show (a turn in another
+			// chat, a local background command) sits above the field.
+			ui.Show(func() bool { return a.hasBackgroundTasks() }, func() { a.backgroundTasksView() }, nil)
 			// Messages typed while the run is in flight wait here until the
 			// agent picks them up with its next model call.
 			ui.Show(func() bool { return len(a.queued.Get()) > 0 }, func() { a.queuedView() }, nil)
@@ -974,30 +994,6 @@ func (a *app) composer() {
 			})
 		})
 	})
-}
-
-// isSendKey reports whether a key pressed in the composer sends the
-// message, as the shortcuts of the settings say.
-func (a *app) isSendKey(key ui.Key, mods ui.Modifiers) bool {
-	if key != ui.KeyEnter {
-		return false
-	}
-	if a.cfg.Shortcuts.sendKey() == shortcutSendCtrlEnter {
-		return mods == ui.Cmd
-	}
-	return mods == 0
-}
-
-// voiceShortcut is the key and the modifiers a voice shortcut name stands
-// for.
-func voiceShortcut(name string) (ui.Modifiers, ui.Key) {
-	switch name {
-	case shortcutVoiceCtrlAltV:
-		return ui.Cmd | ui.Alt, ui.KeyV
-	case shortcutVoiceF9:
-		return 0, ui.KeyF9
-	}
-	return ui.Cmd | ui.Shift, ui.KeySpace
 }
 
 // queuedView lists the messages typed while the run is in flight: they wait

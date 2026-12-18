@@ -57,13 +57,21 @@ func newSessionID(seq int) string {
 	return fmt.Sprintf("%d-%d", time.Now().UnixNano(), seq)
 }
 
-// newConversation makes a chat and puts it at the top of the list.
+// newConversation makes a chat and puts it at the top of the list, in the
+// project on show.
 func (a *app) newConversation() *conversation {
+	return a.newConversationIn(a.projID.Peek())
+}
+
+// newConversationIn makes a chat in the given project (0 for none) and puts
+// it at the top of the list; a scheduled prompt makes its chat here while
+// another one is on show.
+func (a *app) newConversationIn(proj int) *conversation {
 	a.convSeq++
 	c := &conversation{
 		id:      a.convSeq,
 		sid:     newSessionID(a.convSeq),
-		proj:    a.projID.Peek(),
+		proj:    proj,
 		title:   ui.NewSignal("New chat"),
 		began:   time.Now(),
 		running: ui.NewSignal(false),
@@ -378,6 +386,9 @@ func (a *app) endTurnOf(t *turn) *conversation {
 // removeConversation takes the chat's folder, worktree and row away and
 // opens another chat if it was the one on show.
 func (a *app) removeConversation(c *conversation) {
+	// Background commands the chat started stop with it; their output files
+	// go with its folder.
+	a.dropTasksOfChat(c.id)
 	// The chat's memory and its transcript folder go with it: to the trash
 	// folder, or removed outright when the config says so.
 	if sess := a.model.forgetSession(c.id); sess != nil && a.history != nil {

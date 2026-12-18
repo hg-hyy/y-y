@@ -48,9 +48,15 @@ func (p Prohibition) Refusal() string {
 // commandTools are the tools that run arbitrary commands. Only these get
 // content-level checks: checking the arguments of a calculator proves nothing.
 var commandTools = map[string]bool{
-	"bash": true,
-	"ssh":  true,
+	"bash":       true,
+	"bash_async": true,
+	"ssh":        true,
 }
+
+// shellCommandTools run in this computer's shell: bash and its background
+// variant. The desktop-input, interpreter-write and shell-write checks read
+// their command text; ssh runs on a remote host.
+var shellCommandTools = map[string]bool{"bash": true, "bash_async": true}
 
 // writeTools are the tools that write or edit files on disk.
 var writeTools = map[string]bool{
@@ -65,6 +71,11 @@ func norm(name string) string {
 // IsCommandTool reports whether name runs arbitrary commands.
 func IsCommandTool(name string) bool {
 	return commandTools[norm(name)]
+}
+
+// IsShellCommandTool reports whether name runs a command in this computer's shell.
+func IsShellCommandTool(name string) bool {
+	return shellCommandTools[norm(name)]
 }
 
 // IsWriteTool reports whether name writes or edits a file.

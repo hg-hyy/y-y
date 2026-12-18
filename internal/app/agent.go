@@ -554,6 +554,7 @@ func (a *app) tools() []tool.Tool {
 		})),
 		a.researchTool(),
 	)
+	list = append(list, a.asyncTools()...)
 	return list
 }
 

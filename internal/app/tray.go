@@ -88,6 +88,7 @@ func (a *app) setUpQuit() {
 		a.flushLayout()
 		a.releaseGlobalShortcuts()
 		a.releaseSessionLocks()
+		a.stopScheduler()
 		a.closeTerminalsOnly()
 		a.dropTray()
 	})

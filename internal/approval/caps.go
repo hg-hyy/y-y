@@ -76,7 +76,7 @@ func ToolCaps(name, argsJSON string) Capability {
 		return CapFSWrite
 	case n == "write_file" || n == "edit_file":
 		return CapFSWrite
-	case n == "bash":
+	case n == "bash" || n == "bash_async":
 		c := CapExec
 		if policy.ReachesNetwork(n, argsJSON) {
 			c |= CapNet
@@ -137,7 +137,7 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 	if m != Unsafe && MemoryGlobalWrite(name, argsJSON, ws.Project != "") {
 		return Decision{Verdict: Ask, Reason: "this writes the global memory shared by every project"}
 	}
-	if m != Unsafe && strings.EqualFold(strings.TrimSpace(name), "bash") {
+	if m != Unsafe && policy.IsShellCommandTool(name) {
 		if policy.DesktopInputCommand(name, argsJSON) {
 			return Decision{Verdict: Ask, Reason: "this command drives the desktop keyboard or mouse through Windows APIs; use the desktop_* tools so approval and the emergency stop apply"}
 		}
@@ -326,7 +326,7 @@ func RememberKey(name, argsJSON string) string {
 		return ""
 	}
 	switch n {
-	case "bash":
+	case "bash", "bash_async":
 		if policy.IsDangerous(n, argsJSON) || policy.InterpreterWrite(n, argsJSON) {
 			return ""
 		}
@@ -338,7 +338,7 @@ func RememberKey(name, argsJSON string) string {
 		// not its first word: remembering "bash python" must not allow every
 		// later python command, and remembering curl must not allow every
 		// later curl to another host.
-		return "bash " + normalizeSpace(cmd)
+		return n + " " + normalizeSpace(cmd)
 	case "write_file", "edit_file", "read_file":
 		p := strings.TrimSpace(stringArg(argsJSON, "path"))
 		if p == "" {

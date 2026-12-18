@@ -49,7 +49,8 @@ func TestDefaultInstructionsBudget(t *testing.T) {
 						t.Errorf("web=%v desktop=%v memory=%v: instructions mention %s = %v", web, desk, mem, name, got)
 					}
 				}
-				for _, name := range []string{"run_script", "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research"} {
+				for _, name := range []string{"run_script", "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
+					"bash_async", "task_status", "task_stop"} {
 					if !strings.Contains(text, name) {
 						t.Errorf("web=%v desktop=%v memory=%v: instructions are missing %s", web, desk, mem, name)
 					}

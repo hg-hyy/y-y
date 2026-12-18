@@ -77,6 +77,32 @@ release notes the update window shows (see `docs/roadmap.md` P0-2).
   turn and cancel; `/stop` and the stop button act on the chat on show, and
   the single approval dialog refuses a second concurrent request. Multiple
   tool calls in one model response still run one after another.
+- Background task strip above the composer (`Background tasks · still using
+  tokens`): lists background chats that are still running (the sidebar row
+  shows a spinner; Open or Stop) and the current chat's background commands
+  (running with a spinner, failed/done/stopped with an icon and elapsed
+  time; Open the saved output, Stop or Dismiss). It refreshes while a task
+  runs, deleting a chat stops and drops its tasks, and quitting yy stops them
+  all.
+- Local background commands: `bash_async` starts a shell command on its own
+  context and returns at once, so the turn can end while the command keeps
+  running (`timeout_s` defaults to 30 min, capped at 30 min; `description`
+  names it on the strip). `task_status` shows this chat's tasks or one
+  task's state and output tail, `task_stop` stops one. Approval, red lines
+  and the outside-workspace heuristic match `bash` (with a separate remember
+  key). Output is saved under the chat's `outputs/` folder and a system
+  notification fires when a task ends while the chat is not on show. Not
+  mounted in `/plan`, `/grill-me` or with `/tools off`. Tasks live in memory
+  only: quitting yy stops them.
+- Scheduled prompts: `/schedule add every 30m|daily 09:00 [--same] <prompt>`
+  adds a timed prompt, `/schedule list`, `on|off <id>`, `run <id>` and
+  `remove <id>`. A scheduler checks once a second while yy is running and
+  starts a chat in the schedule's project (or reuses one chat with `--same`)
+  to send the prompt. Schedules are stored in `%USERPROFILE%\.yy\schedules.json`
+  (0600, signed with `.sig`; a missing or changed signature makes yy ignore
+  the file and log it), missed runs fire once after the next start, and a
+  run is skipped with a notice when the project is not trusted or the
+  `--same` chat is still busy. `/doctor` shows the schedule count.
 
 ## 0.1.0
 

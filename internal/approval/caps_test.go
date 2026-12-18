@@ -55,6 +55,8 @@ func TestToolCapsTable(t *testing.T) {
 		{"edit_file", `{"path":"a.txt"}`, CapFSWrite},
 		{"bash", `{"command":"ls"}`, CapExec},
 		{"bash", `{"command":"curl https://example.com"}`, CapExec | CapNet},
+		{"bash_async", `{"command":"ls"}`, CapExec},
+		{"bash_async", `{"command":"curl https://example.com"}`, CapExec | CapNet},
 		{"fetch_url", `{"url":"https://example.com"}`, CapNet},
 		{"web_search", `{"query":"go"}`, CapNet},
 		{"browser_open", `{"url":"https://example.com"}`, CapNet},
@@ -143,6 +145,10 @@ func TestDecideCallTable(t *testing.T) {
 		{"bash curl network", Network, "bash", `{"command":"curl https://example.com"}`, Ask},
 		{"bash red line auto", Auto, "bash", `{"command":"rm -rf /"}`, Deny},
 		{"bash red line unsafe", Unsafe, "bash", `{"command":"rm -rf /"}`, Deny},
+		{"bash_async auto", Auto, "bash_async", `{"command":"echo hi"}`, Allow},
+		{"bash_async network", Network, "bash_async", `{"command":"echo hi"}`, Ask},
+		{"bash_async always", Always, "bash_async", `{"command":"echo hi"}`, Ask},
+		{"bash_async red line auto", Auto, "bash_async", `{"command":"rm -rf /"}`, Deny},
 
 		// Network, screen and external tools.
 		{"fetch auto", Auto, "fetch_url", `{"url":"https://example.com"}`, Allow},
@@ -265,6 +271,21 @@ func TestRememberKeyGranularity(t *testing.T) {
 	}
 	if RememberKey("bash", `{"command":"rm -rf /"}`) != "" {
 		t.Error("a dangerous command got a remember key")
+	}
+	// The background variant is remembered by its own command line, never
+	// under the foreground bash key.
+	bg := RememberKey("bash_async", `{"command":"echo hi"}`)
+	if bg == "" || bg == a {
+		t.Errorf("bash_async key = %q, want a key of its own (bash key %q)", bg, a)
+	}
+	if RememberKey("bash_async", `{"command":"echo  hi"}`) != bg {
+		t.Error("spacing changed the bash_async command key")
+	}
+	if RememberKey("bash_async", `{"command":"echo again"}`) == bg {
+		t.Error("two bash_async command lines got the same key")
+	}
+	if RememberKey("bash_async", `{"command":"rm -rf /"}`) != "" {
+		t.Error("a dangerous background command got a remember key")
 	}
 	curlA := RememberKey("bash", `{"command":"curl https://a.example/x"}`)
 	curlB := RememberKey("bash", `{"command":"curl https://b.example/y"}`)

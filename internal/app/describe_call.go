@@ -51,6 +51,15 @@ func describeCall(name, args string) (lead, strong, tail string) {
 			return tr("Ran ", "运行 "), cmd, ""
 		}
 		return tr("Ran", "运行"), tr(" a command", "命令"), ""
+	case "bash_async":
+		if cmd := oneLineText(in.Command, 90); cmd != "" {
+			return tr("Started ", "启动 "), cmd, tr(" in the background", "（后台）")
+		}
+		return tr("Started", "启动"), tr(" a background command", "后台命令"), ""
+	case "task_status":
+		return tr("Checked", "查看"), tr(" the background tasks", "后台任务"), ""
+	case "task_stop":
+		return tr("Stopped", "停止"), tr(" a background task", "后台任务"), ""
 	case "read_file":
 		if in.Path == "" {
 			return tr("Read", "读取"), tr(" a file", "文件"), ""

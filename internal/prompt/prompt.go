@@ -51,7 +51,8 @@ func DefaultInstructions(web, desktop, memory bool, transcriptPath string) strin
 	if memory {
 		names = append(names, "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete")
 	}
-	names = append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research")
+	names = append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
+		"bash_async", "task_status", "task_stop")
 	return instructionsFor(strings.Join(names, ", "), transcriptPath)
 }
 

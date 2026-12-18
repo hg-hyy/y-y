@@ -158,3 +158,14 @@ type MCPAddInput struct {
 	URL     string            `json:"url,omitempty" jsonschema:"HTTP endpoint instead of a command"`
 	Headers map[string]string `json:"headers,omitempty" jsonschema:"e.g. Authorization"`
 }
+
+// TaskStatusInput is task_status' arguments: one background task's id, or
+// zero to list this chat's background tasks.
+type TaskStatusInput struct {
+	ID int `json:"id,omitempty" jsonschema:"task id; omit to list this chat's tasks"`
+}
+
+// TaskStopInput is task_stop's arguments: the background task to stop.
+type TaskStopInput struct {
+	ID int `json:"id" jsonschema:"id of the running background task"`
+}

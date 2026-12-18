@@ -109,6 +109,7 @@ func (a *app) releaseSessionLocks() {
 	if a == nil || a.convs == nil {
 		return
 	}
+	a.cancelAllTasks()
 	for _, c := range a.convs.Peek() {
 		if c != nil && c.lock != nil {
 			_ = c.lock.Release()

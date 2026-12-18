@@ -31,5 +31,6 @@ func (a *app) toolNames() []string {
 	if a.cfg.Memory.enabled() {
 		names = append(names, "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete")
 	}
-	return append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research")
+	return append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
+		"bash_async", "task_status", "task_stop")
 }

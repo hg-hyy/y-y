@@ -583,3 +583,27 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **预算**：`internal/app` prod 19459 → 19483，test 19818 → 19887（`budget.txt` 已注明）。
 - **文档**：README（侧栏运行图标、多会话并发与审批限制、工具调用串行）、`CHANGELOG.md`（Unreleased）、本文件、`.ai-memory/*`。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、`go test ./internal/app -run 'TestRunningChatShowsSpinnerInSidebar|TestBackgroundTurnStopsTicker|TestSidebar|TestHoverKeepsChatRowHeight|TestChatMenu|TestFoldedProjects|TestHeaderNames|TestGroupFolds|TestProjectRow|TestOpenProjectChat|TestOpenPlainChat|TestChatsGroupFolds|TestTwoGroupsShareHeight|TestNewProjectStartsEmpty|TestNewChatReusesBlank|TestDeleteProjectChat|TestChatMeterInSidebar|TestGrill'` 通过、`YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$'` 通过、`go test ./internal/app -count=1` 249.2s 通过；重建 `yy.exe`（sha256 `e1af4ae580480e63d6cc0edf2d05298a1cee8e0413a6da46ce6298d1e4bc35f5`）。
+
+## 35. 2026-12-18 后台任务条、本地异步任务与定时任务
+
+按用户确认顺序「后台任务条 → 本地异步任务 → 定时任务」实现并测试锁定：
+
+- **后台任务条（`internal/app/background.go`）**：输入框上方 `ui.Show(func() bool { return a.hasBackgroundTasks() }, func() { a.backgroundTasksView() }, nil)`（`view.go` 的 `composer()` 中，位于排队列表之前），标题 `Background tasks · still using tokens` / `后台任务 · 仍在消耗 token`。
+  列出仍在运行的后台会话（`runningTurnOf`：`c != a.cur` 且末尾有未完成 turn；`backgroundChatRow` 标签 `Open/Stop background chat: <title>`，点开切到该聊天，Stop 取消其 turn）与本聊天的后台任务（`backgroundTaskRow`：运行中 `ui.Spinner()`，失败 `closeIcon`+`fgDanger`，完成 `checkIcon`+`fgMuted`，第二行 `taskState`；标签 `Open/Stop/Dismiss background task: <title>`，Open 打开保存的输出文件，Stop 调 `stopTask`，Dismiss 调 `dismissTask`）。删除聊天时 `dropTasksOfChat` 停止并移除该聊天任务。
+- **通知（`notify.go`）**：`noticeTaskDone = "yy-task-done"`、`noticeSchedule = "yy-schedule"`；`notifyTaskDone(t bgTask)` 在窗口在前台且任务属于当前聊天时不弹，标题 `Background task finished/failed`，正文 `title · taskState`，点击 `revealTask`（`showWindow()` 后打开输出文件或切回聊天）；`scheduleSkip` 用 `raiseNotice(noticeSchedule, ..., a.showWindow)`。
+- **本地异步任务（`internal/app/async.go`）**：
+  - 工具：`bash_async`（`tools.BashInput`：`command` 必填，`timeout_s` 默认 1800 秒、上限 `tools.MaxTimeout` 30 分钟，`description` 作任务标题）、`task_status`（`TaskStatusInput{ID}`，省略 `id` 列本聊天全部任务）、`task_stop`（`TaskStopInput{ID}`）。`tools()` 在 `research` 之后挂载 `asyncTools()`；`toolsMinimal()` 与 `planTools()` 不含；`toolNames()` 末尾追加三名；`describe_call.go` 有对应文案。
+  - 执行：`startBackgroundTask` 先跑 `pre_bash` hook，任务用 `context.Background()` 派生 `taskCtx`（不随 turn 取消），`bgCtx` 带 `runFrom` 保留会话上下文，输出经 `saveOutputFile(bgCtx, "async", full)` 落会话 `outputs/`，`post_bash` 在 `bgCtx` 上 `Fire`；`task_start`/`task_end` 写 `journal.jsonl`；结束时 `a.post(syncTasks + notifyTaskDone)`。
+  - 生命周期：`syncTasks` 后调 `stopTickerIfIdle()`；ticker 条件 `a.running > 0 || a.hasRunningTask()`；`cancelAllTasks` 放在 `releaseSessionLocks()`（退出 `OnWillQuit` 与测试 cleanup），`closeTerminalsOnly()` 不放（切聊天会走它）。
+  - 审批与策略：`policy.commandTools` 与 `shellCommandTools` 加 `bash_async`（`IsShellCommandTool` 泛化 `shellwrite.go` 三处检查）；`approval.ToolCaps("bash_async")` = `CapExec`（联网命令加 `CapNet`）；`DecideCall` 对 `IsShellCommandTool` 走红线与危险命令检查；`RememberKey` 对 `bash_async` 与 `bash` 分开；`Call.Label()/Detail()` 有后台文案。
+  - 后台会话并发：`beginSendIn(c, text)` 只在 `c == a.cur` 时取附件、设 `a.busy`/`a.cancel`/`pinned`/`pinToEnd`，总是 `c.running.Set(true)`、`a.running++`、`startTicker`；`newTurnIn(c, mine)` 非当前聊天写 `c.turns`；`newConversationIn(proj)` 供定时任务在指定项目建聊天。
+- **定时任务（`internal/app/schedules.go`）**：
+  - 存储：`~/.yy/schedules.json`（0600，`seal.SignFile` 写 `.sig`，空列表 `seal.RemoveFile` 删除；未签名/被改动时 `loadSchedules` 返回空并记日志）。`schedule{ID,Prompt,Every,Daily,Project,SameChat,Enabled,LastRun,NextRun}`。
+  - 排期：`nextRun(after)` 支持 `Every`（`time.ParseDuration`，≥1s）与 `Daily`（`15:04`，当天已过排次日）；`schedulePoll = time.Second`（var，测试可缩短）。
+  - 调度器：`ensureScheduler()` 在窗口 `view()` 首次渲染与 `/schedule add|on` 时启动（headless 不启动）；`stopScheduler()` 在 `OnWillQuit` 与测试 cleanup；`checkSchedules()` 在 UI 线程运行，对到期且启用的先推进 `LastRun`/`NextRun` 再 `runSchedule`（错过的只补跑一次），最后 `persistSchedules()`。
+  - 执行：`runSchedule` 在项目未配置/未信任或 `--same` 目标聊天 busy 时 `scheduleSkip` 并弹通知；否则复用 `a.schedChats[s.ID]` 或 `newConversationIn(proj)`（标题 `Scheduled: <prompt 前 36 字>`），再 `beginSendIn(c, s.Prompt)`。
+  - 命令：`/schedule [list|add|remove|on|off|run]`；`add every 30m|daily 09:00 [--same] <提示词>`（`Project` 取当前聊天项目路径，无则默认工作区）；`slash.go` 菜单项、`doctor.go` 输出 `Scheduled prompts: N (M on)`。
+- **拆分与预算**：`view.go`/`chat.go` 的 `isSendKey`/`voiceShortcut` 拆到 `composerkeys.go`（`view.go` 1245 ≤ 1252、`chat.go` 558 ≤ 576、`policy.go` ≤ 676）；`budget.txt`：`internal/app 20656 20481`、`internal/approval 1545 1775`、`internal/policy 1396 736`、`internal/prompt 353 416`、`internal/tools 3176 2526`（各附注释），工具 schema 预算 8500/9700。
+- **测试**：`async_task_test.go`（后台任务运行到结束并落盘/通知/移除、`task_stop`+`task_status`）、`background_test.go`（后台会话条目与打开）、`schedule_test.go`（命令全链路、到期只补一次、`--same` 复用、未信任跳过、签名与篡改忽略、`nextRun`）、`approval/caps_test.go`（`bash_async` 能力/裁决/记住键）、`tools_schema_test.go` 与 `prompt_test.go` 同步。
+- **文档**：README（功能、工具、`/schedule` 命令表、存储 `schedules.json`、`/doctor`、测试、目录结构、已知边界）、`CHANGELOG.md`（Unreleased）、本文件 §35、`.ai-memory/*`。
+- **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`internal/archtest` 通过、`YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$'` 通过、非 app 24 包 `go test` 全绿、`go test ./internal/app -count=1` 536.0s 通过（首轮全量因 `phase6_flow_test.go` 的 `TestExtensionsDefaultSnapshot` 与 `phase7_flow_test.go` 的 `TestToolsCommandAndUnsafeMutualExclusion` 未列三名新工具而失败，已同步断言并复跑通过）；重建 `yy.exe`（sha256 `7de6b6f3915c7df03e6a7ca332de76bd9d363bacd7de844c1e0d9250756df415`）。

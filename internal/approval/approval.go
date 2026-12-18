@@ -197,9 +197,9 @@ func (c Call) Label() string {
 		return desktopLabel(c)
 	}
 	switch c.Name {
-	case "bash":
+	case "bash", "bash_async":
 		if cmd := oneLine(args["command"], 100); cmd != "" {
-			return "bash " + cmd
+			return c.Name + " " + cmd
 		}
 	case "fetch_url":
 		if raw := args["url"]; raw != "" {
@@ -324,6 +324,11 @@ func (c Call) Detail() string {
 			return "Runs: " + oneLine(cmd, 200)
 		}
 		return "Runs a shell command on this computer."
+	case "bash_async":
+		if cmd := args["command"]; cmd != "" {
+			return "Runs in the background: " + oneLine(cmd, 200)
+		}
+		return "Runs a shell command in the background on this computer."
 	case "fetch_url":
 		return "Reads the page or file at that address through the network."
 	case "web_search":

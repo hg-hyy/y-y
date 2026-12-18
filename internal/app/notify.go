@@ -2,6 +2,7 @@ package app
 
 import (
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -24,6 +25,8 @@ const (
 	noticeApproval = "yy-approval"
 	noticeQuestion = "yy-question"
 	noticeAudit    = "yy-audit"
+	noticeTaskDone = "yy-task-done"
+	noticeSchedule = "yy-schedule"
 )
 
 // noticeBodyMax is how long a notification body is before it is cut short.
@@ -83,6 +86,43 @@ func (a *app) notifyTurnDone(c *conversation, failed string) {
 	}
 	a.raiseNotice(notice{ID: noticeTurnDone, Title: title, Body: truncateNotice(body)}, func() {
 		a.revealConversation(c)
+	})
+}
+
+// notifyTaskDone tells the person a local background command ended. It is
+// raised unless the window is in front of them on the chat that started the
+// task. Clicking opens the saved output, or that chat when there is none.
+func (a *app) notifyTaskDone(t bgTask) {
+	if a.notifier == nil {
+		return
+	}
+	if a.cur != nil && t.convID == a.cur.id && a.inForeground() {
+		return
+	}
+	title := tr("Background task finished", "后台任务完成")
+	if taskFailed(t) {
+		title = tr("Background task failed", "后台任务失败")
+	}
+	a.raiseNotice(notice{ID: noticeTaskDone, Title: title, Body: truncateNotice(t.title + " · " + taskState(t, time.Now()))}, func() {
+		a.revealTask(t)
+	})
+}
+
+// revealTask brings the window forward and shows a finished background
+// task: its saved output when there is one, else the chat that started it.
+func (a *app) revealTask(t bgTask) {
+	a.showWindow()
+	if a.c == nil {
+		return
+	}
+	a.c.Post(func() {
+		if t.output != "" {
+			a.openFile(t.output)
+			return
+		}
+		if c := a.conversationByID(t.convID); c != nil {
+			a.openConversation(c)
+		}
 	})
 }
 

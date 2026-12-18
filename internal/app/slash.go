@@ -38,6 +38,7 @@ func builtinSlashItems() []slashItem {
 		{"/grill-me", tr("Interview you about a plan before doing it: /grill-me [on|off|topic]", "先就方案逐题追问你，不直接动手：/grill-me [on|off|主题]")},
 		{"/unsafe", tr("Turn the session-only unsafe mode on or off: /unsafe [on|off]", "开启或关闭仅本次会话的无限制模式：/unsafe [on|off]")},
 		{"/tools", tr("Mount only the four basic tools: /tools [on|off]", "仅挂载四个基础工具：/tools [on|off]")},
+		{"/schedule", tr("Timed prompts: /schedule [list|add|remove|on|off|run]", "定时任务：/schedule [list|add|remove|on|off|run]")},
 		{"/doctor", tr("Show yy's configuration and environment", "查看 yy 的配置与运行环境")},
 		{"/help", tr("List the commands", "列出所有命令")},
 		{"/stop", tr("Stop the run in flight", "停止正在运行的任务")},

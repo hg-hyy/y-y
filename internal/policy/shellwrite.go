@@ -20,7 +20,7 @@ var DesktopInputPattern = regexp.MustCompile(
 // is never remembered or always-allowed: keyboard and mouse work belongs to
 // the desktop_* tools, where approval and the emergency stop apply.
 func DesktopInputCommand(name, argsJSON string) bool {
-	if norm(name) != "bash" {
+	if !IsShellCommandTool(name) {
 		return false
 	}
 	return DesktopInputPattern.MatchString(commandText(argsJSON))
@@ -32,7 +32,7 @@ func DesktopInputCommand(name, argsJSON string) bool {
 // no sandbox, so a match makes the call ask even in auto mode. It is a
 // heuristic over the command text: a path built at run time is not seen.
 func ShellWritesOutside(name, argsJSON, root string) bool {
-	if norm(name) != "bash" {
+	if !IsShellCommandTool(name) {
 		return false
 	}
 	root = strings.TrimSpace(root)
@@ -146,7 +146,7 @@ func allDigits(s string) bool {
 // flag instead of in a token the shell heuristic can resolve, so the approval
 // layer treats the call as an unverifiable write rather than judging a path.
 func InterpreterWrite(name, argsJSON string) bool {
-	if norm(name) != "bash" {
+	if !IsShellCommandTool(name) {
 		return false
 	}
 	return shellTextInterpreterWrites(commandText(argsJSON))

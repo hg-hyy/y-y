@@ -489,7 +489,8 @@ func TestExtensionsDefaultSnapshot(t *testing.T) {
 	}
 	want = append(want, "run_script",
 		"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
-		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research")
+		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
+		"bash_async", "task_status", "task_stop")
 	got := toolNamesOf(body)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools = %v, want exactly %v", got, want)

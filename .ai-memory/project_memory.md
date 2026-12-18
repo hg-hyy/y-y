@@ -239,3 +239,10 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - 会话行运行中显示旋转 `ui.Spinner()`（Label `Running`/`正在运行`）替代文档图标：`conversation.running` 信号（`conversations.go`），`beginSend` 置 true，`endTurnOf` 清 false，`sessions.go`/`headless.go` 初始化；`sidebar.go` 用 `ui.Show` 切换。测试 `TestRunningChatShowsSpinnerInSidebar`；`budget.txt` app 19483/19887。
 - 多会话并发已支持：每会话独立运行/取消，后台完成通知，`/stop` 只停当前展示会话，运行中删除先取消，`/worktree` 隔离文件；限制是审批弹窗全局单例（`askApproval` 在 `a.askReply != nil` 时直接 Deny）。
 - 并行工具调用当前关闭：框架 `toolautocall.Config.AllowConcurrentInvocations` 默认 false，`newProviderAgent` 未设 `ToolAutoCall`；同一模型响应的多个工具调用串行执行。
+
+## 2026-12-18 后台任务条、本地异步任务与定时任务
+- **后台任务条**：`background.go` + `notify.go`（`yy-task-done`/`yy-schedule`）；输入框上方列出运行中的后台会话（转圈，Open/Stop）与本聊天后台任务（运行中 `ui.Spinner()`、失败 `closeIcon/fgDanger`、完成 `checkIcon/fgMuted`，Open/Stop/Dismiss）。
+- **本地异步任务**：`bash_async`/`task_status`/`task_stop`（`async.go`）；独立上下文不随 turn 取消，输出落会话 `outputs/`，`task_start`/`task_end` 写 journal，结束时系统通知；`cancelAllTasks` 只在 `releaseSessionLocks()`；`policy.IsShellCommandTool`/`approval.ToolCaps` 支持 `bash_async`（记住键与 `bash` 分开）；schema 预算 8500/9700。
+- **定时任务**：`schedules.go`（`~/.yy/schedules.json` 0600 + `.sig`，篡改忽略）；`/schedule list|add|remove|on|off|run`，`add every 30m|daily 09:00 [--same] <提示词>`；调度器只在窗口 `view()` 启动（headless 不启动），1s 轮询，错过只补跑一次，项目未信任或 `--same` busy 跳过并通知；`/doctor` 输出 `Scheduled prompts: N (M on)`。
+- **拆分与预算**：`composerkeys.go` 拆出 `isSendKey`/`voiceShortcut`；`budget.txt` app 20656/20481、approval 1545/1775、policy 1396/736、prompt 353/416、tools 3176/2526。
+- **文档**：README、`CHANGELOG.md`、`docs/handover.md` §35、`.ai-memory/*` 已同步。

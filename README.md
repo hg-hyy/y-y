@@ -38,7 +38,7 @@
   这些都在审批中间件之内，重试或重放已批准的调用不会再次弹窗。`config.json` 的 `cost.max_per_turn_usd` 设置单轮费用上限（默认不设），
   超过后停止本轮、保留已完成的工作并在回答与日志里说明；回答被输出长度截断时自动请模型续写一次；一轮既无文本也无工具调用时写入提示并记 `outcome empty`，
   每轮结局（`completed` / `truncated` / `stopped` / `empty` / `cost_capped`）记进会话 journal 与 `yy.log`。
-- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `calculate` / `rg` / `run_script` / `memory_read` / `memory_search` / `memory_list` / `memory_write` / `memory_delete` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add` / `research`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
+- **工具**：`read_file` / `write_file` / `edit_file` / `bash` / `bash_async` / `task_status` / `task_stop` / `calculate` / `rg` / `run_script` / `memory_read` / `memory_search` / `memory_list` / `memory_write` / `memory_delete` / `now` / `ssh` / `ssh_file` / `ask_user` / `skill_install` / `mcp_add` / `research`，以及可关闭的 `fetch_url`、`web_search` 与右侧面板浏览器工具
   `browser_open` / `browser_snapshot` / `browser_screenshot` / `browser_click` / `browser_type` / `browser_eval`（`tools.web`，默认开）。
   文件工具限制在工作区文件夹内（`workspace_write` 默认），`bash` 由本机 shell 执行。
   `rg` 调用本机 ripgrep（`rg` 需在 `PATH` 里）按正则搜索工作区文本：`pattern` 必填，可选 `path`（相对工作区的文件或目录）、
@@ -89,6 +89,12 @@
   单次超时 2 分钟，与主轮次共享工具预算与用量统计；`/plan`/`/grill-me` 与 `/tools off` 不挂载。
   两者写的是 yy 自己的配置目录，不受文件沙箱限制，但都需要审批（`auto`/`network`/`always` 都会询问），所以可以直接把
   SKILL.md 或 MCP 配置粘贴进输入框让 agent 安装，弹窗确认后再写入。
+  `bash_async` 在后台启动一条 shell 命令并立即返回（`timeout_s` 默认 1800 秒），不占住本轮、不消耗 token，也不阻塞输入；
+  任务在独立上下文里继续跑，结束时把输出保存到会话 `outputs/` 目录（与 `bash` 同一上限）并弹系统通知（窗口不在前台或任务来自别的聊天时），
+  `task_status` 查看本聊天后台任务与输出尾部（`id` 省略时列全部），`task_stop` 停止指定任务（结束子进程并标记 `stopped`）。
+  审批、红线与写工作区外路径的启发式检查与 `bash` 相同（记住键与 `bash` 分开）；`/plan`/`/grill-me` 与 `/tools off` 下不挂载。
+  输入框上方会出现「后台任务」条（`Background tasks · still using tokens`）：列出仍在运行的后台会话（左侧栏对应聊天显示转圈，可 `Open` / `Stop`）
+  与本聊天的后台任务（运行中转圈，失败/完成/停止带图标与耗时，可 `Open` 打开输出、`Stop`、`Dismiss`）；删除聊天会停止并移除该聊天的任务，退出 yy 时停止全部后台任务。
 - **长期记忆**：yy 在聊天之间保留自己的长期记忆，存在 `%USERPROFILE%\.yy\memories\`：
   `global\`（所有项目共用）与 `projects\<slug>-<sha8>\`（每个项目一个，`/worktree` 聊天与项目共用同一份）。
   每个作用域是一份 `MEMORY.md` 索引（每条一行：名称、类型 `user`/`feedback`/`project`/`reference`、描述、更新日期）加若干笔记 `.md`（单条 ≤16 KiB，每个作用域最多 100 条，超出时写入报错不静默丢；索引超过 8 KiB 时显式截断为 `showing N of M entries; use memory_search to find the rest`）。
@@ -98,6 +104,13 @@
   `memory.enabled`（`config.json`，默认 `true`）或设置面板「模型」页的 `Long-term memory` 开关可关闭；`/plan`/`/grill-me` 只挂只读三件，`/tools off` 与 `unsafe` 不挂。
   写入项目作用域按能力审批（`auto` 下自动放行，`network`/`always` 询问，可「本会话记住」该笔记名）；**写入全局作用域在任何模式（除 `unsafe`）都会询问，且不能记住或「始终允许」**（弹窗不显示记住复选框）。
   `/memory` 查看状态与索引，`/memory list [global|project]`、`/memory forget <name> [global|project]` 删除单条，`/memory tidy [global|project]` 用一次模型调用把同一作用域的笔记合并去重（模型回复不是可用 JSON 时保持原样并说明）；`/doctor` 的 `Memory:` 行显示开关与两个作用域的条数和项目目录。
+- **定时任务**：`/schedule add every 30m|daily 09:00 [--same] <提示词>` 添加一条定时提示词（`Project` 取当前聊天所在项目，无项目则用默认工作区），
+  yy 运行时由调度器每秒检查一次，到点就在该项目里新建（或 `--same` 复用同一个）聊天并发出提示词；`every` 支持 `30s`/`10m`/`2h` 等 `time.ParseDuration` 写法（≥1 秒），
+  `daily HH:MM` 按本地时间每天一次（当天已过则排到次日）。`/schedule list` 列出编号、开关、周期、提示词、目标聊天/项目与上次/下次时间，
+  `/schedule on|off <id>` 启停，`/schedule run <id>` 立即跑一次（不改变排期），`/schedule remove <id>` 删除。
+  排期存在 `%USERPROFILE%\.yy\schedules.json`（0600，带 yy 签名 `.sig`，在 yy 之外被改动时整份忽略并记日志）；
+  yy 未运行期间错过的时间点只在下次启动后补跑一次；目标项目未信任或未配置、或 `--same` 的目标聊天仍在运行时跳过并弹提示（不发给模型）。
+  定时任务只在 yy 进程运行时触发（关闭窗口最小化到托盘仍会触发，退出 yy 后不会）。
 - **审批与红线**：四种模式 `auto` / `network`（默认）/ `always` / `unsafe`。审批按能力位裁决（`fs.read` / `fs.write` / `exec` / `net` / `screen` / `cred` / `meta`）：
   默认 `network` 下工作区内的只读放行，写文件、执行命令、联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、带网络模式的 `bash`）、截屏与外部工具（MCP 工具、`desktop_*` 等）先询问；
   `auto` 只对危险调用与外部工具询问，`always` 对需要审批或有副作用能力的调用询问，`unsafe` 全部放行（红线与 `meta` 除外，`meta` 在任何模式都拒绝）。
@@ -371,7 +384,8 @@ dist/
   `audit.jsonl`（审计日志，0600，哈希链 + HMAC，可在设置面板「安全」页查看与导出）、
   `script-store/<会话>/`（`run_script` 的 `store`/`load` 数据，0600，单值 ≤256 KiB、每会话 ≤4 MiB，超限先淘汰最旧的值，删除聊天时删除该会话目录）、
   `sandbox_rules.json`（可选的用户路径规则，带 yy 签名 `.sig`，见「审批与红线」）、
-  `standing_rules.json`（「始终允许」写入的跨会话常驻键，带 yy 签名 `.sig`），
+  `standing_rules.json`（「始终允许」写入的跨会话常驻键，带 yy 签名 `.sig`）、
+  `schedules.json`（定时任务，0600，带 yy 签名 `.sig`，空列表时删除）、
   `window-state.json`（窗口位置、尺寸与最大化/全屏，0600）。
   签名密钥 `seal.key`、审计密钥/锚点/锁（`audit.key`/`audit.anchor`/`audit.lock`）与各聊天的锁文件（`locks/`）放在
   `%LOCALAPPDATA%\yy\`（不在 `~/.yy` 里，DPAPI 封装）；窗口只锁当前显示或正在运行的聊天。
@@ -399,11 +413,12 @@ dist/
 | `/export` | 导出当前会话为 Markdown |
 | `/compact` | 手动把较早历史摘要压缩（随时可用，不必开启自动压缩） |
 | `/memory [list\|forget\|tidy] [global\|project]` | 查看 yy 的长期记忆：不带参数显示开关、两个作用域条数与索引；`list` 列出全部；`forget <name>` 删除一条；`tidy` 用一次模型调用合并去重 |
+| `/schedule [list\|add\|remove\|on\|off\|run]` | 定时任务：`add every 30m\|daily 09:00 [--same] <提示词>` 添加，`list` 列出，`on`/`off <id>` 启停，`run <id>` 立即跑一次，`remove <id>` 删除 |
 | `/plan [on\|off]` | 会话级只读规划模式：只挂只读工具并请模型给出计划，`/plan off` 前不改文件、不运行命令；运行进行中拒绝切换 |
 | `/grill-me [on\|off\|主题]` | 会话级追问模式：模型围绕你的方案逐轮列出编号问题、每题给出推荐答案并先自己用只读工具查证，不直接动手；`/grill-me 主题` 开启并立刻开始第一轮；与 `/plan` 互斥，`/unsafe` 或 `/tools on` 下不可用 |
 | `/unsafe [on\|off]` | 会话级 unsafe 开关（不落盘，与 `/tools` 互斥） |
 | `/tools [on\|off]` | 会话级只挂 4 个基础工具（与 `/unsafe` 互斥） |
-| `/doctor` | 显示配置路径、shell、模型（`Provider: openai (API: chat)` 或 `API: responses`）、审批、沙箱、压缩（`Compaction: on (auto at N% of the window)` / `off`）、扩展、长期记忆（`Memory: on (global N, project M)` 与项目记忆目录）、目录与 `Script store: N files, X (max 4.0 MB)` 等诊断信息 |
+| `/doctor` | 显示配置路径、shell、模型（`Provider: openai (API: chat)` 或 `API: responses`）、审批、沙箱、压缩（`Compaction: on (auto at N% of the window)` / `off`）、扩展、长期记忆（`Memory: on (global N, project M)` 与项目记忆目录）、定时任务（`Scheduled prompts: N (M on)`）、目录与 `Script store: N files, X (max 4.0 MB)` 等诊断信息 |
 | `/help` | 列出内置命令 |
 | `/stop` | 停止当前运行（已提出的问题与已完成的步骤保留在会话记忆里，下一轮可接着追问） |
 | `/exit` | 退出 yy |
@@ -555,6 +570,9 @@ MYGO_UPDATE_GOLDEN=1 go test -run TestGolden ./internal/app   # 重写 internal/
   仍缺则拒绝该摘要并保持历史原样；`compact_test.go` 覆盖缺段重试、二次失败拒绝与标题写法容错。
 - MCP 网关与 Responses API：`internal/app/mcpgroup_test.go` 覆盖超过阈值时只挂两个网关工具、`list_tools` 过滤与 `call_tool` 调用、同名冲突回退逐个挂载、`gateway_threshold` 关闭；
   `internal/app/provider_test.go` 用假 Responses SSE 服务覆盖 `api` 配置选择、文本与函数调用往返（`/v1/responses`、`store: false`、无 `previous_response_id`、usage 落 `meta.json`）与 `/doctor` 行。
+- 后台任务与定时任务：`internal/app/async_task_test.go` 用假模型覆盖 `bash_async` 启动后本轮照常结束、输出落盘与通知、后台任务条（打开/停止/移除）与 `task_status`/`task_stop`；
+  `internal/app/background_test.go` 覆盖运行中后台会话的条目与打开；`internal/app/schedule_test.go` 覆盖 `/schedule` 全部子命令、到期只补跑一次、`--same` 复用聊天、
+  项目未信任时跳过并通知、`schedules.json` 签名校验与篡改忽略、`every`/`daily` 下次时间计算；`internal/approval/caps_test.go` 覆盖 `bash_async` 的能力位、审批裁决与记住键。
 - 只读研究子代理：`internal/app/research_test.go` 覆盖只读工具池、越权调用拒绝、端到端子代理读文件并只回报告（文件内容不进主 transcript）、子代理失败回报主代理、空问题不启动子代理、
   共享轮次预算、`always` 模式下主代理调用 `research` 的审批弹窗与拒绝。
 - 界面图由 `ui.Render` / `ui.Tester.Image` 离屏渲染，web view 是系统子视图，离屏图里没有它。
@@ -579,6 +597,10 @@ yy/
     approvallog.go 审批记录：approvals.json 读写与去重标记
     contextmeter.go  上下文用量：窗口与分项估算（系统提示词、工具、消息、MCP、技能）、缩放与格式化
     chat.go       会话状态（turn、step、信号）、发送、命令分发、计时、自动滚动
+    composerkeys.go 输入区按键判定：发送键与语音快捷键
+    async.go      本地异步任务：bash_async / task_status / task_stop 与后台任务状态
+    background.go 输入框上方的后台任务条与后台会话条目
+    schedules.go  定时任务：/schedule 命令、排期计算、调度器与 schedules.json
     commands.go   /mcp /model /context /diff /export /tools /doctor /help /exit 与未知命令建议
     slash.go      / 候选菜单
     sidebar.go    左侧会话栏、模型与审批选择器、会话 meter
@@ -676,6 +698,8 @@ yy/
   `desktop_keyboard` 的文本按命令红线检查、`win+r`/`win+l`/`alt+f4` 硬拒，但鼠标键盘仍可能点到或输入到预期之外的窗口，
   批准前请看清弹窗里的目标坐标、按钮与文字；截图会发给模型但不写入 transcript。全局快捷键 `Ctrl+Alt+Esc` 可随时急停（取消当前一轮）。
   `desktop_*` 不挂载在 `/plan`/`/grill-me` 与 `/tools off` 下，`unsafe` 模式下只挂 4 个基础工具，因此也没有桌面工具。
+- **后台任务与定时任务**：`bash_async` 与 `bash` 一样以当前用户权限运行 shell，不占住本轮也不消耗 token，但仍在后台消耗机器资源；只有 `task_stop`、任务条上的停止、删除聊天或退出 yy 才会提前结束（`timeout_s` 默认 1800 秒，上限与 `bash` 相同为 30 分钟）。后台任务只在内存里跟踪（退出 yy 即全部停止，重启后任务条为空）；任务输出完整版落在会话 `outputs/` 目录，`task_status` 与模型只看到截断视图；后台任务运行期间本聊天仍可继续发消息，两者会同时读写工作区（需要互斥时请自行等待或查看 `task_status`）；后台任务在启动它的那一轮结束后仍会改动工作区，`/undo` 只按每轮快照还原，回滚不了后台任务后续造成的改动；transcript 里只有启动时的工具结果与 journal 的 `task_start`/`task_end` 事件。
+  定时任务只在 yy 进程运行时由调度器触发（窗口最小化到托盘仍会触发，退出 yy 后不会），错过的时间点下次启动后只补跑一次；目标项目未信任、项目路径失效或 `--same` 目标聊天仍在运行时跳过并弹通知（不发给模型）；`schedules.json` 未签名或被改动时整份忽略并记日志；定时聊天与普通聊天一样占用模型 token 与费用。
 - **浏览器工具**：`browser_*` 只操作 yy 右侧面板的 WebView2，依赖窗口（headless 下返回提示）；页面渲染与脚本行为跟
   Chromium 有差异（WebView2 无独立浏览器进程的扩展体系），点击后的 SPA 路由更新可能需要再取一次 `browser_snapshot`；
   需要完整 Chromium 自动化时用外部 Playwright/CDP（见上文 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`）。

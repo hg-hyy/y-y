@@ -107,7 +107,7 @@ func TestToolsCommandAndUnsafeMutualExclusion(t *testing.T) {
 	}
 	sendPrompt(t, tt, "again")
 	waitTurnDone(t, tt, a, 8)
-	wantTools := 27
+	wantTools := 30
 	if desktop.Supported() {
 		wantTools += 5
 	}

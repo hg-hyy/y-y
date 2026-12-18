@@ -137,7 +137,17 @@ cmd/yy 12 0
 # the sidebar rows (conversation.running signal in conversations.go, set in
 # send.go, cleared in endTurnOf, initialised in sessions.go/headless.go, the
 # ui.Show branch in sidebar.go) and TestRunningChatShowsSpinnerInSidebar.
-internal/app 19483 19887
+# internal/app prod 19483 -> 20656, test 19887 -> 20482: background work -
+# the strip above the composer (background.go), local background commands
+# bash_async/task_status/task_stop (async.go, view.go signals, policy and
+# approval wiring, outputs saved under outputs/), scheduled prompts with the
+# signed schedules.json and /schedule (schedules.go, beginSendIn/newTurnIn for
+# a chat in the background, newConversationIn, doctor/slash/notify wiring),
+# composer key helpers split out (composerkeys.go) so view.go and chat.go stay
+# under 500 lines, with background_test.go, async_task_test.go and
+# schedule_test.go; tools_schema_test.go budget raised for the three tools;
+# phase6/phase7 tool-list assertions list the three new tools.
+internal/app 20656 20482
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -164,7 +174,10 @@ internal/applog 105 95
 # internal/approval prod 1511 -> 1540, test 1665 -> 1754: the research subagent
 # tool asks in always and network mode (RequiresApproval, ReachesNetwork) and
 # its policy test.
-internal/approval 1540 1754
+# internal/approval prod 1540 -> 1545, test 1754 -> 1775: bash_async runs like
+# bash - capabilities, shell-write checks, call-level remember key and dialog
+# label/detail - with caps_test.go cases.
+internal/approval 1545 1775
 internal/archtest 4 356
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
@@ -223,7 +236,10 @@ internal/models 184 157
 # with shellwrite_test.go.
 # internal/policy prod 1275 -> 1385, test 691 -> 736: research reaches the
 # network (ReachesNetwork) and the shellwrite tests grow.
-internal/policy 1385 736
+# internal/policy prod 1385 -> 1396: bash_async is a command tool and a shell
+# command tool (IsShellCommandTool) so the red lines and shell-write checks
+# read its command text like bash's.
+internal/policy 1396 736
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -241,7 +257,9 @@ internal/seal 189 90
 # internal/prompt prod 347 -> 352, test 408 -> 415: DefaultInstructions takes a
 # memory flag and names the memory tools; yy.md is trimmed to stay under 1600
 # characters, and prompt_test.go covers the flag combinations.
-internal/prompt 352 415
+# internal/prompt prod 352 -> 353, test 415 -> 416: DefaultInstructions names
+# the background task tools (bash_async, task_status, task_stop).
+internal/prompt 353 416
 # internal/resilience: P0-1 retry, circuit breaker, call-id ledger and
 # dead-letter queue (resilience.go, breaker.go, ledger.go) with tests.
 internal/resilience 474 346
@@ -292,7 +310,9 @@ internal/snapshot 886 477
 # internal/tools prod 3110 -> 3165, test 2473 -> 2526: run_script store evicts the
 # oldest values when over its cap (makeStoreRoom), ScriptStoreUsage for /doctor
 # and ScriptMaxStoreBytes, with eviction and usage tests.
-internal/tools 3165 2526
+# internal/tools prod 3165 -> 3176: TaskStatusInput and TaskStopInput argument
+# shapes for the background task tools.
+internal/tools 3176 2526
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

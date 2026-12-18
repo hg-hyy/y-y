@@ -77,6 +77,13 @@ func (a *app) doctorCommand(cmd string) {
 	h := a.cfg.Hooks
 	add(fmt.Sprintf(tr("Hooks: on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s", "钩子：on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s"),
 		onOff(h.OnSessionStart != ""), onOff(h.PreBash != ""), onOff(h.PostBash != ""), onOff(h.PostTurn != "")))
+	enabled := 0
+	for _, s := range a.schedules {
+		if s.Enabled {
+			enabled++
+		}
+	}
+	add(fmt.Sprintf(tr("Scheduled prompts: %d (%d on)", "定时任务：%d（启用 %d）"), len(a.schedules), enabled))
 	add(tr("Sessions: ", "会话目录：") + a.sessionRoot())
 	add(tr("File history: ", "文件历史：") + tools.DefaultHistoryDir())
 	files, bytes := tools.ScriptStoreUsage(scriptStoreRoot())

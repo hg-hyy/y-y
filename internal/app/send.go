@@ -72,11 +72,22 @@ func (a *app) steer(text string) {
 	a.pinToEndFor(mine)
 }
 
-// beginSend starts the agent on the message: the chat's turns, its transcript
-// and the run itself.
+// beginSend starts the agent on the message in the chat on show: the chat's
+// turns, its transcript and the run itself.
 func (a *app) beginSend(text string) {
-	c := a.cur
-	atts := a.takeAtts()
+	a.beginSendIn(a.cur, text)
+}
+
+// beginSendIn starts the agent on the message in c. A chat other than the one
+// on show runs in the background, as a scheduled prompt does.
+func (a *app) beginSendIn(c *conversation, text string) {
+	if c == nil {
+		return
+	}
+	var atts []*attachment
+	if c == a.cur {
+		atts = a.takeAtts()
+	}
 	if strings.TrimSpace(text) != "" {
 		nameConversation(c, text)
 	} else if len(atts) > 0 {
@@ -92,28 +103,30 @@ func (a *app) beginSend(text string) {
 	// when the chat was restored and its store was opened before it had a
 	// name, so the name is still there after a restart.
 	a.persistMeta(c)
-	mine := a.newTurn(true)
+	mine := a.newTurnIn(c, true)
 	mine.text.Set(text)
 	mine.atts = atts
 	if store != nil {
 		mine.start = store.Len()
 	}
-	reply := a.newTurn(false)
+	reply := a.newTurnIn(c, false)
 	prompt := a.firstPrompt(c, store, a.expandAtRefs(text))
 
-	a.cur.busy = true
-	if a.cur.running != nil {
-		a.cur.running.Set(true)
+	c.busy = true
+	if c.running != nil {
+		c.running.Set(true)
 	}
-	a.busy.Set(true)
 	a.running++
 	a.startTicker()
 	ctx, cancel := context.WithCancel(context.Background())
-	a.cancel = cancel
-	a.cur.cancel = cancel
-	// A send shows the new message even if the thread was scrolled up.
-	a.pinned = true
-	a.pinToEnd()
+	c.cancel = cancel
+	if c == a.cur {
+		a.busy.Set(true)
+		a.cancel = cancel
+		// A send shows the new message even if the thread was scrolled up.
+		a.pinned = true
+		a.pinToEnd()
+	}
 	go func() {
 		defer cancel()
 		err := a.runTurn(ctx, reply, prompt, atts)

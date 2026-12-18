@@ -54,5 +54,6 @@ func newTestApp(t *testing.T, cfg config) *app {
 	t.Helper()
 	a := newApp(cfg)
 	t.Cleanup(a.releaseSessionLocks)
+	t.Cleanup(a.stopScheduler)
 	return a
 }

@@ -64,12 +64,19 @@ type turn struct {
 	start int
 }
 
-// newTurn makes a turn, its signals, and its place in the conversation.
+// newTurn makes a turn in the chat on show: its signals and its place in the
+// turns the window reads.
 func (a *app) newTurn(mine bool) *turn {
+	return a.newTurnIn(a.cur, mine)
+}
+
+// newTurnIn makes a turn in c. A turn of the chat on show goes into the turns
+// the window reads; a turn of another chat goes into that chat's own list, so
+// it can run in the background.
+func (a *app) newTurnIn(c *conversation, mine bool) *turn {
 	a.ids++
 	t := &turn{
 		id:        a.ids,
-		conv:      a.cur.id,
 		mine:      mine,
 		text:      ui.NewSignal(""),
 		done:      ui.NewSignal(false),
@@ -79,11 +86,16 @@ func (a *app) newTurn(mine bool) *turn {
 		began:     time.Now(),
 		start:     -1,
 	}
+	if c != nil {
+		t.conv = c.id
+		t.store = c.store
+	}
 	if mine {
 		t.done.Set(true)
 	}
-	if a.cur != nil {
-		t.store = a.cur.store
+	if c != nil && c != a.cur {
+		c.turns = append(c.turns, t)
+		return t
 	}
 	a.turns.Update(func(ts []*turn) []*turn { return append(ts, t) })
 	return t
@@ -151,6 +163,9 @@ func (a *app) command(text string) bool {
 		return true
 	case "/doctor":
 		a.doctorCommand(text)
+		return true
+	case "/schedule":
+		a.scheduleCommand(text, fields)
 		return true
 	case "/help":
 		a.helpCommand(text)
@@ -384,8 +399,8 @@ func (a *app) done(t *turn) {
 		a.running--
 		if a.running <= 0 {
 			a.running = 0
-			a.ticking = false
 		}
+		a.stopTickerIfIdle()
 		if a.finishDeleted(c) || a.cur == nil || c != a.cur {
 			// Another chat is open: its own state stays as it is, and a
 			// finished background chat lets go of its lock for `yy -c`.
@@ -405,6 +420,14 @@ func elapsed(t, now time.Time) string {
 		return "1s"
 	}
 	return fmt.Sprintf("%ds", int(d.Seconds()+0.5))
+}
+
+// stopTickerIfIdle stops the 250ms ticker once nothing needs its clock: no
+// turn is running and no local background command is.
+func (a *app) stopTickerIfIdle() {
+	if a.running <= 0 && !a.hasRunningTask() {
+		a.ticking = false
+	}
 }
 
 // startTicker wakes the clock of the running steps, and keeps it waking while

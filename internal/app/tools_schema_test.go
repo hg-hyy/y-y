@@ -27,7 +27,8 @@ func TestToolSchemaBudget(t *testing.T) {
 	}
 	wantNames = append(wantNames, "run_script",
 		"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
-		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research")
+		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
+		"bash_async", "task_status", "task_stop")
 	if len(list) != len(wantNames) {
 		t.Fatalf("got %d tools, want %d", len(list), len(wantNames))
 	}
@@ -58,9 +59,9 @@ func TestToolSchemaBudget(t *testing.T) {
 	}
 	// The budget: descriptions plus schemas, all tools together. Raise it on
 	// purpose when a tool really needs more words.
-	budget := 7900 // 7814 measured, including run_script, the memory tools and research
+	budget := 8700 // 8595 measured, including the three background task tools
 	if desktop.Supported() {
-		budget = 9100 // 9052 measured, including the five desktop_* tools, run_script, the memory tools and research
+		budget = 9950 // 9833 measured, including the five desktop_* tools and the three background task tools
 	}
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)
@@ -135,6 +136,9 @@ func TestToolSchemasMarkRequiredFields(t *testing.T) {
 		{"skill_install", []string{"content"}, []string{"name", "force"}},
 		{"mcp_add", []string{"name"}, []string{"command", "args", "env", "url", "headers"}},
 		{"research", []string{"question"}, nil},
+		{"bash_async", []string{"command"}, []string{"timeout_s", "description"}},
+		{"task_status", nil, []string{"id"}},
+		{"task_stop", []string{"id"}, nil},
 	}
 	byName := map[string]tool.Tool{}
 	for _, tl := range a.tools() {
