@@ -19,24 +19,26 @@ import (
 
 // ruleForm is the form state and refresh counter of the rules section.
 type ruleForm struct {
-	path    *ui.Signal[string]
-	op      *ui.Signal[string]
-	verdict *ui.Signal[string]
-	check   *ui.Signal[string]
-	rev     *ui.Signal[int]
-	edit    *ui.Signal[string]
-	open    *ui.Signal[bool]
+	path       *ui.Signal[string]
+	op         *ui.Signal[string]
+	verdict    *ui.Signal[string]
+	check      *ui.Signal[string]
+	rev        *ui.Signal[int]
+	edit       *ui.Signal[string]
+	open       *ui.Signal[bool]
+	customOpen *ui.Signal[bool]
 }
 
 func newRuleForm() ruleForm {
 	return ruleForm{
-		path:    ui.NewSignal(""),
-		op:      ui.NewSignal("read"),
-		verdict: ui.NewSignal("ask"),
-		check:   ui.NewSignal(""),
-		rev:     ui.NewSignal(0),
-		edit:    ui.NewSignal(""),
-		open:    ui.NewSignal(false),
+		path:       ui.NewSignal(""),
+		op:         ui.NewSignal("read"),
+		verdict:    ui.NewSignal("ask"),
+		check:      ui.NewSignal(""),
+		rev:        ui.NewSignal(0),
+		edit:       ui.NewSignal(""),
+		open:       ui.NewSignal(false),
+		customOpen: ui.NewSignal(true),
 	}
 }
 
@@ -152,7 +154,9 @@ func ruleSelect(value *ui.Signal[string], options []string) {
 			s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13), s.Justify(s.Center), s.Gap(6))
 }
 
-// settingsRules is the sandbox rules card of the security page.
+// settingsRules is the sandbox rules card of the security page: the
+// read-only system rules on top, then the person's own custom rules with
+// the form that adds and edits them.
 func (a *app) settingsRules() {
 	ui.Dynamic(func() {
 		_ = a.rules.rev.Get()
@@ -160,58 +164,61 @@ func (a *app) settingsRules() {
 		if err != nil {
 			ui.Text(err.Error()).Style(s.FontSize(11.5), s.TextColor(fgDanger), s.MaxLines(2))
 		}
-		if !signed {
-			ui.Text(tr("sandbox_rules.json was changed outside yy and is ignored. Confirm these rules to let them apply:",
-				"sandbox_rules.json 在 yy 之外被改动，目前不会生效。确认以下规则后才会生效：")).
-				Style(s.FontSize(11.5), s.TextColor(fgDanger))
-			for _, r := range rules {
-				ui.Text(userRuleLine(r)).Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(1))
-			}
-			ui.Button(tr("Confirm rules", "确认规则")).OnClick(a.confirmRules)
-		} else if len(rules) == 0 {
-			ui.Text(tr("No rules of your own yet.", "还没有自定义规则。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
-		} else {
-			for _, r := range rules {
-				a.userRuleCard(r)
-			}
-			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-				ui.Button(tr("Clear rules", "清空规则")).OnClick(a.clearRules)
-			})
-		}
-		// The add form: each line has its name on the left and its control
-		// on the right; Check path sits right after the path input.
-		ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingTop(4)).Children(func() {
-			settingsRow(tr("Path pattern", "路径模式"), func() {
-				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.TextInput(a.rules.path).Placeholder(`C:/data/**`).
-						Style(s.Width(260), s.Height(32), s.Padding(4, 9), s.Radius(9),
-							s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
-							s.FontSize(13), s.TextColor(fgText))
-					ui.Button(tr("Check path", "检查路径")).OnClick(a.checkRulePath)
-				})
-			})
-			settingsRow(tr("Operation", "操作"), func() { ruleSelect(a.rules.op, []string{"read", "write", "delete"}) })
-			settingsRow(tr("Verdict", "裁决"), func() { ruleSelect(a.rules.verdict, []string{"allow", "ask", "deny"}) })
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
-				ui.Dynamic(func() {
-					if a.rules.edit.Get() != "" {
-						ui.Button(tr("Cancel", "取消")).OnClick(a.cancelRuleEdit)
-						ui.Button(tr("Save changes", "保存修改")).OnClick(a.saveRuleEdit)
-						return
-					}
-					ui.Button(tr("Add rule", "添加规则")).OnClick(a.addRule)
-				})
-			})
-		})
-		ui.Show(func() bool { return a.rules.check.Get() != "" }, func() {
-			ui.Text(func() string { return a.rules.check.Get() }).
-				Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(3))
-		})
-		effective := sandbox.EffectiveRules(a.activeRoot())
-		ruleFold(tr("Effective rules", "生效规则"), itoa(len(effective))+tr(" rules", " 条"), a.rules.open, func() {
-			for _, r := range effective {
+		system := sandbox.SystemRules(a.activeRoot())
+		ruleFold(tr("System rules", "系统规则"), itoa(len(system))+tr(" rules", " 条"), a.rules.open, func() {
+			for _, r := range system {
 				ruleCard(r.ID, "["+r.Source+"]", r.Op.String()+" "+r.Verdict.String()+" · "+r.Path, r.Note)
 			}
+		})
+		ruleFold(tr("Custom rules", "自定义规则"), itoa(len(rules))+tr(" rules", " 条"), a.rules.customOpen, func() {
+			if !signed {
+				ui.Text(tr("sandbox_rules.json was changed outside yy and is ignored. Confirm these rules to let them apply:",
+					"sandbox_rules.json 在 yy 之外被改动，目前不会生效。确认以下规则后才会生效：")).
+					Style(s.FontSize(11.5), s.TextColor(fgDanger))
+				for _, r := range rules {
+					ui.Text(userRuleLine(r)).Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(1))
+				}
+				ui.Button(tr("Confirm rules", "确认规则")).OnClick(a.confirmRules)
+			} else if len(rules) == 0 {
+				ui.Text(tr("No rules of your own yet.", "还没有自定义规则。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
+			} else {
+				for _, r := range rules {
+					a.userRuleCard(r)
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+					ui.Button(tr("Clear rules", "清空规则")).OnClick(a.clearRules)
+				})
+			}
+			// The add form: each line has its name on the left and its
+			// control on the right; Check path sits right after the path
+			// input.
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingTop(4)).Children(func() {
+				settingsRow(tr("Path pattern", "路径模式"), func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+						ui.TextInput(a.rules.path).Placeholder(`C:/data/**`).
+							Style(s.Width(260), s.Height(32), s.Padding(4, 9), s.Radius(9),
+								s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
+								s.FontSize(13), s.TextColor(fgText))
+						ui.Button(tr("Check path", "检查路径")).OnClick(a.checkRulePath)
+					})
+				})
+				settingsRow(tr("Operation", "操作"), func() { ruleSelect(a.rules.op, []string{"read", "write", "delete"}) })
+				settingsRow(tr("Verdict", "裁决"), func() { ruleSelect(a.rules.verdict, []string{"allow", "ask", "deny"}) })
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
+					ui.Dynamic(func() {
+						if a.rules.edit.Get() != "" {
+							ui.Button(tr("Cancel", "取消")).OnClick(a.cancelRuleEdit)
+							ui.Button(tr("Save changes", "保存修改")).OnClick(a.saveRuleEdit)
+							return
+						}
+						ui.Button(tr("Add rule", "添加规则")).OnClick(a.addRule)
+					})
+				})
+			})
+			ui.Show(func() bool { return a.rules.check.Get() != "" }, func() {
+				ui.Text(func() string { return a.rules.check.Get() }).
+					Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(3))
+			})
 		})
 	})
 }

@@ -310,3 +310,11 @@ func EffectiveRules(root string) []Rule {
 	out = append(out, presetRules(root)...)
 	return out
 }
+
+// SystemRules lists the built-in rules for root in evaluation order: the
+// floor rules and the preset rules. They are read-only and the person's own
+// rules are listed separately.
+func SystemRules(root string) []Rule {
+	out := floorRules(root)
+	return append(out, presetRules(root)...)
+}

@@ -170,10 +170,7 @@ func TestSecurityPageRulesSection(t *testing.T) {
 	}
 	a.rules.verdict.Set("ask")
 	tt.Frame()
-	if err := tt.Click("Save changes"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	clickInSettings(t, tt, "Save changes")
 	rules, _, _ = sandbox.UserRules()
 	if len(rules) != 1 || rules[0].Verdict != "ask" || rules[0].ID != ruleID {
 		t.Fatalf("Save changes left rules=%+v", rules)
@@ -194,12 +191,19 @@ func TestSecurityPageRulesSection(t *testing.T) {
 	if len(rules) != 1 || rules[0].Disabled {
 		t.Fatalf("Enable left rules=%+v", rules)
 	}
-	// Effective rules fold open onto the floor layer too.
-	clickInSettings(t, tt, "Effective rules")
+	// System rules fold open onto the built-in layers; the person's rule is
+	// not among them.
+	for _, r := range sandbox.SystemRules(dir) {
+		if r.ID == ruleID {
+			t.Fatalf("a custom rule is listed as a system rule: %+v", r)
+		}
+	}
+	clickInSettings(t, tt, "System rules")
 	tt.Frame()
 	if !tt.HasText("[floor]") || !tt.HasText("floor-ssh-key") {
-		t.Fatalf("the effective rules list is missing: %q", tt.Texts())
+		t.Fatalf("the system rules list is missing: %q", tt.Texts())
 	}
+	clickInSettings(t, tt, "System rules")
 	// A standing key is listed and can be removed.
 	if err := approval.AddStanding("bash echo hi"); err != nil {
 		t.Fatal(err)

@@ -730,3 +730,10 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **生效规则折叠（`ruleFold`）**：原「显示全部生效规则」复选框改为折叠标题（chevron +「生效规则/Effective rules」+ 右侧条数），展开后按评估顺序列出全部规则卡片（`ruleCard`：第一行规则 ID 与 `[source]` 标签，第二行 `op verdict · path`，第三行备注）。
 - **修改与禁用（`internal/sandbox/userrules.go`）**：`UserRule` 新增 `Disabled bool json:"disabled,omitempty"`（`parseUserRuleFile`/`SaveUserRules` 保留，`loadUserRules` 跳过禁用规则）；新增 `UpdateUserRule(r)`（按 ID 改路径/操作/裁决/备注，保留禁用状态）与 `SetUserRuleDisabled(id, disabled)`；`AddUserRule` 遇到同路径同操作同裁决的已禁用规则时重新启用，未签名的文件统一返回 `errUnsignedRules`。页面动作 `editRule`/`saveRuleEdit`/`cancelRuleEdit`/`setRuleDisabled`，审计记录 `rule updated|disabled|enabled`。
 - **测试**：`rules_flow_test.go` 的 `TestSecurityPageRulesSection` 覆盖修改（编辑态回填、保存裁决变 `ask`）、禁用（文件保留且 `EffectiveRules` 不再包含）、启用、折叠标题「Effective rules」展开出 `[floor]`/`floor-ssh-key`；`clickInSettings` 改为向下再向上往复滚动，便于点击折叠前后的按钮。`budget.txt`：`internal/app 21510 21644`、`internal/sandbox 1339 857`（并注明原因）。
+
+## 47. 2026-12-18 规则页：系统规则在上，自定义规则在下（均可折叠）
+
+- **为何分开**：原「生效规则」是 floor + 用户规则 + preset 三层合并（`sandbox.EffectiveRules`），与「我的规则」卡片重复；用户规则不可在生效列表里改，故改名。
+- **系统规则**：新增 `sandbox.SystemRules(root)`（只含内置 floor 与 preset，按评估顺序，只读）；页面最上方 `ruleFold("System rules"/"系统规则", 条数, a.rules.open)` 默认折叠，展开后为只读卡片（ID、`[source]`、`op verdict · path`、备注）。
+- **自定义规则**：`ruleFold("Custom rules"/"自定义规则", 条数, a.rules.customOpen)` 默认展开、可折叠；折叠体内依次为规则卡片（修改/禁用·启用/删除）、右对齐「清空规则」、添加/编辑表单（路径模式+检查路径、操作、裁决、添加规则/保存修改）、检查路径结果。`ruleForm` 新增 `customOpen` 信号。
+- **测试**：`rules_flow_test.go` 改点「System rules」并断言用户规则不在系统规则中，展开后折叠回去；`Save changes` 改用 `clickInSettings`。`budget.txt`：`internal/app 21517 21648`、`internal/sandbox 1347 857`（注明原因）。

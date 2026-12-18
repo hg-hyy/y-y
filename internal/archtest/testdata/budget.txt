@@ -185,7 +185,11 @@ cmd/yy 12 0
 # settingsRow), Check path sits after the path input, Add rule has its own row,
 # the effective rules fold open onto cards, and user rules are cards with edit,
 # disable/enable and delete (rulessettings.go) with the updated rules flow test.
-internal/app 21510 21644
+# internal/app prod 21510 -> 21517, test 21644 -> 21648: the rules card folds
+# the read-only system rules (floor and preset) above the custom rules, which
+# fold too and hold the add/edit form; the rules flow test opens the system
+# rules and clicks Save changes through the scroll helper.
+internal/app 21517 21648
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -338,7 +342,9 @@ internal/resilience 474 346
 # internal/sandbox prod 1276 -> 1339: user rules can be disabled (Disabled in
 # sandbox_rules.json, skipped by loadUserRules) and updated or switched on and
 # off (UpdateUserRule, SetUserRuleDisabled).
-internal/sandbox 1339 857
+# internal/sandbox prod 1339 -> 1347: SystemRules lists the built-in floor and
+# preset rules without the person's own rules.
+internal/sandbox 1347 857
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
 internal/session 774 676
