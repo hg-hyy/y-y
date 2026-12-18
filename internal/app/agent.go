@@ -648,7 +648,7 @@ func (a *app) takeSnapshot(ctx context.Context, root string) {
 	if dir == "" {
 		return
 	}
-	if _, err := snapshot.New(dir).Take(rc.sessionID, rc.turn, root); err != nil {
+	if _, err := snapshot.New(dir).WithKeep(a.cfg.snapshotKeep()).Take(rc.sessionID, rc.turn, root); err != nil {
 		applog.Printf("workspace snapshot for turn %d skipped: %v", rc.turn, err)
 	}
 }

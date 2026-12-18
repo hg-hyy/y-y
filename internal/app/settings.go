@@ -163,6 +163,14 @@ func (a *app) settingsSecurity() {
 			a.selectField(tr("Approval mode", "审批模式"), a.fApproval, []string{"auto", "network", "always"}, approvalName)
 			a.selectField(tr("Sandbox", "沙箱"), a.fSandbox, []string{"workspace_write", "off", "danger_full_access"}, sandboxName)
 		})
+		settingsCard(tr("Snapshots", "快照"), func() {
+			settingsRow(tr("Snapshots kept per chat", "每个聊天保留快照数"), func() {
+				ui.TextInput(a.fSnapKeep).Placeholder("20").
+					Style(s.Width(220), s.Height(32), s.Padding(4, 9), s.Radius(9),
+						s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
+						s.FontSize(13), s.TextColor(fgText))
+			})
+		})
 		settingsCard(tr("Sandbox rules", "沙箱规则"), a.settingsRules)
 		settingsCard(tr("Program blacklist", "程序黑名单"), a.settingsPrograms)
 		settingsCard(tr("Command rules", "命令规则"), a.settingsCommands)

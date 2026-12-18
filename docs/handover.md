@@ -776,3 +776,11 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **运行时复查（`internal/app/tools.go`、`browsertools.go`）**：`fetchText` 对 `policy.PlaintextURL` 的地址直接报错（`run_script` 的 `env.Fetch` 同样受保护）；`browserOpen` 改用 `browserAddress`（`normalizeURL` + 明文检查）以保持 `browsertools.go` 不超 500 行。
 - **设置页（`internal/app/networksettings.go`、`settings.go`、`guardsettings.go`）**：安全页「命令规则」后新增「网络规则 / Network rules」卡片（`guardForm` 增加 `host`/`hostVerdict`/`hostEdit`）：规则卡片显示主机、ID、判定与上移/下移/修改/禁用·启用/删除，底部「清空网络规则」；表单为「域名」输入行、`settingsRow` 的「判定」下拉、右对齐「添加网络规则/保存修改/取消」；未签名时警告、列出条目并提供「确认网络规则」；动作记 `approval`/`network rule` 审计并弹提示。
 - **测试与文档**：`policy/network_test.go`、`guard/network_test.go`、`approval/network_test.go`、`app/guardsettings_test.go`（`TestSecurityPageNetworkRules`）；`docs/security.md` 补网络规则与明文 HTTP 段落及文件表；`budget.txt` 上调 `internal/app 22172 21898`、`internal/approval 1678 2014`、`internal/guard 913 359`、`internal/policy 1661 879`（注明原因）。
+
+## 53. 2026-12-18 P1 快照配额设置化
+
+- **快照配额（`internal/snapshot/quota.go`、`snapshot.go`）**：`Store` 新增 `Keep int`（0 用默认值），新增 `WithKeep(n)`、`ClampKeep(n)`（≤0 回退 `KeepTurns=20`，>100 封顶 `MaxKeepTurns=100`）、`keepTurns()`；`prune` 改用 `s.keepTurns()`，不再硬编码 `KeepTurns`；新增 `MinKeepTurns=1`、`MaxKeepTurns=100`。新增文件 `quota.go` 让 `snapshot.go` 保持 492 行（≤500）。
+- **配置（`internal/app/snapshotconfig.go`、`config.go`）**：`config` 新增 `Snapshot snapshotConfig`（JSON `snapshot.keep_turns`，指针 `*int`，未设用默认 20），`snapshotKeep()` 经 `snapshot.ClampKeep` 归一；`loadConfig` 读入；`snapshotKeepForm(raw)` 校验表单输入（空=默认 nil，否则 1–100 整数）。配置逻辑拆到 `snapshotconfig.go` 以保持 `config.go` 500 行。
+- **设置页（`internal/app/settings.go`、`settingsio.go`、`view.go`）**：安全页「审批」卡后新增「快照 / Snapshots」卡，一行 `settingsRow("每个聊天保留快照数")` + 数字输入框（宽 220）；`view.go` 新增 `fSnapKeep` 信号（与 `fApproval`/`fSandbox` 合并声明以保持 1252 行）；`openSettings` 回填当前值，`saveSettings` 先校验（非法值弹 Toast 且不关闭弹窗、不改配置），合法则写入 `cfg.Snapshot.KeepTurns`。
+- **生效（`internal/app/agent.go`）**：`takeSnapshot` 改为 `snapshot.New(dir).WithKeep(a.cfg.snapshotKeep()).Take(...)`，每轮快照按配置保留。
+- **测试与文档**：`snapshot_test.go` 新增 `TestTakePrunesToConfiguredKeep`（WithKeep(3) 保留 3 条、ClampKeep 边界）；`app/snapshotsettings_test.go` 新增 `TestSnapshotKeepSetting`（默认/夹取、页面显示、非法值不关闭、保存并 `loadConfig` 重载为 5、清空回默认）；`docs/security.md` 更新快照文件表与说明；`budget.txt` 上调 `internal/app 22232 21973`、`internal/snapshot 927 507`（注明原因）。

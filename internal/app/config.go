@@ -100,6 +100,8 @@ type config struct {
 	Memory memoryConfig `json:"memory,omitempty"`
 	// Cost caps what one user turn may spend; unset means no cap.
 	Cost costConfig `json:"cost,omitempty"`
+	// Snapshot is how many turn snapshots each chat keeps; unset means 20.
+	Snapshot snapshotConfig `json:"snapshot,omitempty"`
 }
 
 // costConfig is the per-turn cost cap.
@@ -448,6 +450,7 @@ func loadConfig() config {
 	cfg.SSH = stored.SSH
 	cfg.Memory = stored.Memory
 	cfg.Cost = stored.Cost
+	cfg.Snapshot = stored.Snapshot
 	// Hooks still in config.json from an older version are moved over once,
 	// then config.json is rewritten without them.
 	if stored.Hooks != nil && !stored.Hooks.Empty() {

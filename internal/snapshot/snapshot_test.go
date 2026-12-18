@@ -221,6 +221,36 @@ func TestTakePrunesOldTurns(t *testing.T) {
 	}
 }
 
+// TestTakePrunesToConfiguredKeep checks a store keeps the number of
+// snapshots WithKeep asks for, and an out-of-range quota falls back to the
+// default or the cap.
+func TestTakePrunesToConfiguredKeep(t *testing.T) {
+	root := t.TempDir()
+	store := New(t.TempDir()).WithKeep(3)
+	writeFile(t, filepath.Join(root, "a.txt"), "one\n")
+	for turn := 1; turn <= 5; turn++ {
+		if _, err := store.Take("chat-1", turn, root); err != nil {
+			t.Fatal(err)
+		}
+	}
+	metas := store.List("chat-1")
+	if len(metas) != 3 {
+		t.Fatalf("kept %d snapshots, want 3", len(metas))
+	}
+	if metas[0].Turn != 3 || metas[len(metas)-1].Turn != 5 {
+		t.Fatalf("kept turns %d..%d, want 3..5", metas[0].Turn, metas[len(metas)-1].Turn)
+	}
+	if got := ClampKeep(0); got != KeepTurns {
+		t.Fatalf("ClampKeep(0) = %d, want %d", got, KeepTurns)
+	}
+	if got := ClampKeep(MaxKeepTurns + 1); got != MaxKeepTurns {
+		t.Fatalf("ClampKeep(max+1) = %d, want %d", got, MaxKeepTurns)
+	}
+	if got := New("").WithKeep(7).keepTurns(); got != 7 {
+		t.Fatalf("keepTurns = %d, want 7", got)
+	}
+}
+
 // TestUndoSkipsMissingRoot checks a snapshot whose workspace folder is gone
 // does not fail the undo; the chat has nothing to restore.
 func TestUndoSkipsMissingRoot(t *testing.T) {

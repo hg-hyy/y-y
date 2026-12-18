@@ -32,8 +32,9 @@ const (
 	MaxFiles = 2000
 	// MaxTotalBytes bounds how much one snapshot copies.
 	MaxTotalBytes = 64 << 20
-	// KeepTurns is how many turn snapshots a chat keeps; older ones are
-	// dropped when a new one is taken.
+	// KeepTurns is the default number of turn snapshots a chat keeps; older
+	// ones are dropped when a new one is taken. The store can keep a
+	// different number with WithKeep (the security page setting).
 	KeepTurns = 20
 )
 
@@ -85,9 +86,11 @@ type UndoResult struct {
 	Restored []string
 }
 
-// Store keeps turn snapshots under Dir, one folder per chat and turn.
+// Store keeps turn snapshots under Dir, one folder per chat and turn. Keep is
+// how many snapshots a chat keeps; zero uses KeepTurns.
 type Store struct {
-	Dir string
+	Dir  string
+	Keep int
 }
 
 // New keeps snapshots under dir.
@@ -413,9 +416,9 @@ func listCurrent(root string) ([]string, error) {
 	return out, nil
 }
 
-// prune drops the oldest turn snapshots of a chat beyond KeepTurns. Attempts
-// of one turn count as separate folders: only the newest KeepTurns entries
-// stay, whatever turn they belong to.
+// prune drops the oldest turn snapshots of a chat beyond the store's keep
+// count (KeepTurns when unset). Attempts of one turn count as separate
+// folders: only the newest entries stay, whatever turn they belong to.
 func (s *Store) prune(session string) {
 	entries, err := os.ReadDir(filepath.Join(s.Dir, session))
 	if err != nil {
@@ -443,7 +446,8 @@ func (s *Store) prune(session string) {
 		}
 		return turns[i].attempt < turns[j].attempt
 	})
-	for len(turns) > KeepTurns {
+	keep := s.keepTurns()
+	for len(turns) > keep {
 		_ = os.RemoveAll(turns[0].path)
 		turns = turns[1:]
 	}

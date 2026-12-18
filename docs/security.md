@@ -189,7 +189,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 审计日志（哈希链 + HMAC，详见下文） | `%USERPROFILE%\.yy\audit.jsonl` | 目录 0700，文件 0600 |
 | 会话 transcript / meta / journal（`meta.json` 带 yy 签名） | `%USERPROFILE%\.yy\sessions\<id>\` | 目录 0700，文件 0600 |
 | 文件工具修改前的留底（`meta.json` 带 yy 签名） | `%USERPROFILE%\.yy\file-history\` | 目录 0700，备份 0600 |
-| 每轮开始前的目录快照（工作区文件副本 + `meta.json`，带 yy 签名） | `%USERPROFILE%\.yy\snapshots\<id>\turn-NNNN\` | 目录 0700，文件 0600；保留最近 20 轮 |
+| 每轮开始前的目录快照（工作区文件副本 + `meta.json`，带 yy 签名） | `%USERPROFILE%\.yy\snapshots\<id>\turn-NNNN\` | 目录 0700，文件 0600；默认保留最近 20 轮，可在设置面板「安全」页配置 1–100 轮 |
 | `run_script` 的 `store`/`load` 数据（每个会话一个文件夹，JSON 文件） | `%USERPROFILE%\.yy\script-store\<会话>\` | 目录 0700，文件 0600；单个值 ≤256 KiB，每会话 ≤4 MiB（超限先淘汰最旧的值）；删除聊天时一并删除；`/doctor` 显示总用量 |
 | 长期记忆（模型通过 `memory_*` 工具读写的明文 Markdown 笔记与 `MEMORY.md` 索引、`scope.json`） | `%USERPROFILE%\.yy\memories\global\` 与 `projects\<slug>-<sha8>\` | 目录 0700，文件 0600；单条 ≤16 KiB，每个作用域 ≤100 条；明文，内容会进入 `<context>` 与后续模型调用；`/memory` 查看/删除，`memory.enabled=false` 关闭 |
 | 用户路径规则（可选，可在设置面板「安全」页或审批弹窗「始终允许」编辑；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\sandbox_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略；文件工具与 shell 都不能写（`floor-yy-rules` 拒绝） |
@@ -237,7 +237,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 - **明文目录快照**：每轮开始前把工作区文件复制到 `snapshots/<id>/turn-NNNN/files/`（用于 `/undo` 覆盖
   shell 改动，也用于 `/diff` 显示 `bash`/`ssh_file`/MCP 等不经过文件工具的工作区改动），同样是明文，内容与工作区当时一致
   （忽略 `.git`、`.yy`、`node_modules` 等目录；单文件 >2 MB、超过 2000 个文件或总量 >64 MB 时跳过该轮快照；
-  只保留最近 20 轮）。`meta.json` 还记录每个文件的字节数与 sha256（用于快速比较轮次间改动）。
+  默认只保留最近 20 轮，可在设置面板「安全」页「快照」卡片配置 1–100 轮，写入 `config.json` 的 `snapshot.keep_turns`）。`meta.json` 还记录每个文件的字节数与 sha256（用于快速比较轮次间改动）。
   `/diff` 对二进制文件（含 NUL 字节）只提示无法对比，不按文本显示。这些副本不加密，靠 0700/0600 权限保护。
 - 权限位在 Windows 上依赖 ACL/继承，`0600` 在类 Unix 系统上由 `os.WriteFile`/临时文件创建模式生效。
   Windows 上请确认 `%USERPROFILE%\.yy` 只对你的账户可读。
@@ -330,7 +330,7 @@ go test ./internal/eval          # 黄金用例加载/判定/运行、基线读�
 go test ./internal/compact       # 摘要六段校验（缺段重试一次、仍缺则拒绝）、中文 token 估算、保留窗口与触发水位
 go test ./internal/prompt        # 提示词预算、unsafe 四行 ≤78 列、信任边界、浏览器与桌面工具名随 tools.web / 平台开关
 go test ./internal/tools         # SSH 客户端：远端命令/退出码/stderr、~/.ssh/config 别名、identity_file 限于 ~/.ssh、握手超时、known_hosts 校验、超时；ssh_file SFTP 读写列目录、临时文件+改名原子写、拒绝符号链接目标、截断/上限/超时/拒绝未知主机；RunCommand 超时与输出上限；文件写入经 OpenWrite；run_script：只读子集、store/load、fetch 注入、规则路径拒绝、无写/执行全局、取消与输出上限、输出截断
-go test ./internal/snapshot      # 每轮目录快照：/undo 还原 shell 改动、失败尝试另存不覆盖、逐轮回退、超限拒绝、只留最近 20 轮、meta 签名与 Changes 改动对比
+go test ./internal/snapshot      # 每轮目录快照：/undo 还原 shell 改动、失败尝试另存不覆盖、逐轮回退、超限拒绝、默认/可配置保留轮数、meta 签名与 Changes 改动对比
 go test ./internal/session       # 会话锁（锁文件在 %LOCALAPPDATA%\yy\locks）：同一会话第二个进程得到明确提示，释放后可再开
 go test ./internal/memory        # 长期记忆：写入/读取/索引、作用域（global/project）、项目 key 稳定、更新保留创建时间、搜索/删除、100 条上限报错、索引截断显式提示、无 frontmatter 兼容
 go test ./internal/transcript    # transcript 读写、meta 签名校验、Rewind/Compact/ItemsCopy 等

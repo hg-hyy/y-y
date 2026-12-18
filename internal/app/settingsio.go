@@ -19,6 +19,7 @@ func (a *app) openSettings() {
 	a.fProvider.Set(a.cfg.provider())
 	a.fApproval.Set(a.baseMode.String())
 	a.fSandbox.Set(a.cfg.sandboxMode().String())
+	a.fSnapKeep.Set(itoa(a.cfg.snapshotKeep()))
 	a.fMCPMount.Set(a.cfg.MCP.mountTools())
 	a.fSkillsProv.Set(a.cfg.Skills.provider())
 	a.fMemory.Set(a.cfg.Memory.enabled())
@@ -46,6 +47,13 @@ func (a *app) openSettingsOn(tab int) {
 // saveSettings keeps what the dialog holds, and restarts the conversation
 // under it.
 func (a *app) saveSettings() {
+	keep, ok := snapshotKeepForm(a.fSnapKeep.Peek())
+	if !ok {
+		if a.c != nil {
+			a.c.Toast(tr("Snapshots kept must be a whole number from 1 to 100.", "保留快照数必须是 1 到 100 的整数。"))
+		}
+		return
+	}
 	a.cfg.Provider = strings.TrimSpace(a.fProvider.Peek())
 	if a.cfg.Provider == "" {
 		a.cfg.Provider = "openai"
@@ -84,6 +92,7 @@ func (a *app) saveSettings() {
 		a.approval.Set(int(mode))
 	}
 	a.cfg.Sandbox = sandbox.ParseMode(a.fSandbox.Peek()).String()
+	a.cfg.Snapshot.KeepTurns = keep
 	mount := a.fMCPMount.Peek()
 	a.cfg.MCP.MountTools = &mount
 	prov := a.fSkillsProv.Peek()
