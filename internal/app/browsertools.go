@@ -30,9 +30,9 @@ func (a *app) browserOpen(ctx context.Context, in tools.BrowserOpenInput) (strin
 	local := isLocalPage(raw)
 	addr := raw
 	if !local {
-		addr = normalizeURL(raw)
-		if addr == "" {
-			return toolText("", fmt.Errorf("%q is not an address", raw))
+		var err error
+		if addr, err = browserAddress(raw); err != nil {
+			return toolText("", err)
 		}
 	}
 	page, err := a.browserPage()

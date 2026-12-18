@@ -43,7 +43,7 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 	if blocked := guard.BlockedProgram(name, argsJSON); blocked != "" {
 		return Decision{Verdict: Deny, Reason: programBlockedReason(blocked)}
 	}
-	if d, ok := commandRuleDecision(m, name, argsJSON); ok {
+	if d, ok := guardListDecision(m, name, argsJSON); ok {
 		return d
 	}
 	n := strings.ToLower(strings.TrimSpace(name))

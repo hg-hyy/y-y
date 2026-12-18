@@ -17,20 +17,26 @@ import (
 
 // guardForm is the form state and refresh counter of the guard lists.
 type guardForm struct {
-	program    *ui.Signal[string]
-	command    *ui.Signal[string]
-	cmdVerdict *ui.Signal[string]
-	cmdEdit    *ui.Signal[string]
-	rev        *ui.Signal[int]
+	program     *ui.Signal[string]
+	command     *ui.Signal[string]
+	cmdVerdict  *ui.Signal[string]
+	cmdEdit     *ui.Signal[string]
+	host        *ui.Signal[string]
+	hostVerdict *ui.Signal[string]
+	hostEdit    *ui.Signal[string]
+	rev         *ui.Signal[int]
 }
 
 func newGuardForm() guardForm {
 	return guardForm{
-		program:    ui.NewSignal(""),
-		command:    ui.NewSignal(""),
-		cmdVerdict: ui.NewSignal("ask"),
-		cmdEdit:    ui.NewSignal(""),
-		rev:        ui.NewSignal(0),
+		program:     ui.NewSignal(""),
+		command:     ui.NewSignal(""),
+		cmdVerdict:  ui.NewSignal("ask"),
+		cmdEdit:     ui.NewSignal(""),
+		host:        ui.NewSignal(""),
+		hostVerdict: ui.NewSignal("ask"),
+		hostEdit:    ui.NewSignal(""),
+		rev:         ui.NewSignal(0),
 	}
 }
 

@@ -199,7 +199,10 @@ cmd/yy 12 0
 # the security page (guardsettings.go, guardForm in view.go) with guardsettings_test.go.
 # internal/app prod 21733 -> 21938, test 21751 -> 21825: P0-3 command rules card
 # (settingsCommands in guardsettings.go, form fields in guardForm) and its UI test.
-internal/app 21938 21825
+# internal/app prod 21938 -> 22172, test 21825 -> 21898: P1 network rules card
+# (networksettings.go, form fields), plain http refusal in fetchText/browserAddress
+# (tools.go), and TestSecurityPageNetworkRules.
+internal/app 22172 21898
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -237,7 +240,9 @@ internal/applog 105 95
 # Mode.Decide and DecideCall, Guard moved to guard.go with OnRuleRefusal, program_test.go.
 # internal/approval prod 1594 -> 1638, test 1866 -> 1935: command rule decision
 # (commandrule.go, DecideCall/Mode.Decide/Guard checks) with command_test.go.
-internal/approval 1638 1935
+# internal/approval prod 1638 -> 1678, test 1935 -> 2014: combined guard list decision
+# (guardlists.go: plaintext http, command and network rules) with network_test.go.
+internal/approval 1678 2014
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 internal/archtest 4 606
@@ -277,7 +282,9 @@ internal/filelock 161 74
 # command_rules.json) with program_test.go and command_test.go.
 # internal/guard prod 305 -> 611, test 121 -> 236: P0-3 command rules
 # (command.go: ordered allow/ask/deny patterns, glob matching, CRUD, confirm).
-internal/guard 611 236
+# internal/guard prod 611 -> 913, test 236 -> 359: P1 network rules (network.go:
+# ordered host patterns, wildcard matching, CRUD, confirm) with network_test.go.
+internal/guard 913 359
 internal/hooks 316 243
 # internal/mcp prod 1398 -> 1565, test 902 -> 1076: N5 serve hardening (workspace
 # check, --allow-bash switch, workspace-only chats, call audit in safety.go) and tests.
@@ -314,7 +321,9 @@ internal/models 184 157
 # names of a shell command including wrapper commands (programs.go), programs_test.go.
 # internal/policy prod 1481 -> 1546, test 775 -> 816: CommandSegments lists the simple
 # command lines of a shell call including nested wrapper commands (commands.go).
-internal/policy 1546 816
+# internal/policy prod 1546 -> 1661, test 816 -> 879: network hosts and plain http
+# checks (network.go) with network_test.go.
+internal/policy 1661 879
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and

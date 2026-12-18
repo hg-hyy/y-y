@@ -106,6 +106,9 @@
    **命令规则**：`%USERPROFILE%\.yy\command_rules.json`（签名）按顺序保存 `allow`/`ask`/`deny` 命令模式（如 `git status*`、`curl *`、`rm -rf *`，`*` 匹配任意字符含空格与斜杠、`?` 匹配单字符、忽略大小写），
    对 `bash`/`bash_async` 的每条简单命令（含嵌套 wrapper 内命令）匹配，**首条命中生效**：`deny` 在所有模式（含 `unsafe`）硬拒并写审计 `file`/`refused`；
    `ask` 除 `unsafe` 外弹窗询问；`allow` 直接放行该命令（跳过能力审批与 shell 写检查，但红线与程序黑名单仍先判）。设置面板「安全」页的「命令规则」卡片可添加、修改、上移/下移、禁用/启用、删除、清空、确认未签名文件。
+   **网络域名规则与明文 HTTP**：`%USERPROFILE%\.yy\network_rules.json`（签名）按顺序保存域名模式（如 `example.com`、`*.example.com`、`*`）与 `allow`/`ask`/`deny` 裁决，**首条命中生效**；
+   匹配 `fetch_url`/`browser_open` 的 URL 主机、`ssh`/`ssh_file` 的远端主机，以及 `bash`/`bash_async` 命令文本中所有 `http(s)://` 地址的主机；语义同命令规则（`deny` 全模式硬拒、`ask` 除 `unsafe` 外询问、`allow` 放行）。
+   内置明文策略：任何非回环地址的 `http://`（`fetch_url`/`browser_open`/联网 shell 命令）在所有模式（含 `unsafe`）硬拒，提示改用 https；`https://` 与 `localhost`/`127.0.0.1`/`::1` 的 http 允许；`fetchText` 与浏览器工具执行前还会再做一次检查。设置面板「安全」页的「网络规则」卡片可添加、修改、上移/下移、禁用/启用、删除、清空、确认未签名文件。
 2. **路径规则与能力审批**：
    - `bash` 在非 `unsafe` 模式下先过两条命令文本检查：通过 Windows 输入 API 模拟键鼠 → 询问并提示改用 `desktop_*`；
      写工作区外的路径 → 询问（原因显示工作区根）。命中时不走后面的能力默认放行，也不能被记住或始终允许。
@@ -193,6 +196,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 跨会话始终允许键（「始终允许」写入；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\standing_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略 |
 | 程序黑名单（设置面板「安全」页编辑；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\program_blacklist.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略 |
 | 命令规则（设置面板「安全」页编辑；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\command_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略；首条命中生效 |
+| 网络域名规则（设置面板「安全」页编辑；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\network_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略；首条命中生效 |
 | 签名密钥、审计密钥/锚点/锁、会话锁文件 | `%LOCALAPPDATA%\yy\`（`seal.key`、`audit.key`、`audit.anchor`、`audit.lock`、`locks/`） | 目录 0700，密钥 0600；DPAPI 封装，在 `~/.yy` 之外 |
 | `/export` 导出的 Markdown | `%USERPROFILE%\.yy\exports\<sid>.md` | 目录 0700，文件 0600 |
 | 运行日志（启动、轮次、错误、崩溃堆栈，不含对话内容） | `%USERPROFILE%\.yy\logs\yy.log` | 目录 0700，文件 0600 |

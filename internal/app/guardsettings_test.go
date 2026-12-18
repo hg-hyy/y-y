@@ -143,3 +143,76 @@ func TestSecurityPageCommandRules(t *testing.T) {
 		t.Fatal("Confirm command rules did not sign the file")
 	}
 }
+
+// TestSecurityPageNetworkRules checks the network rules card of the security
+// page: adding a rule, editing it, switching it off and on, deleting it and
+// confirming an unsigned file.
+func TestSecurityPageNetworkRules(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	trusted := true
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, tt := projectAppWith(t, dir, baseURL, &trusted)
+	a.openSettingsOn(settingsSecurityTab)
+	tt.Frame()
+	if !tt.HasText("Network rules") || !tt.HasText("No network rules yet.") {
+		t.Fatalf("the network rules card is missing: %q", tt.Texts())
+	}
+	a.guard.host.Set("https://Example.com/path")
+	a.guard.hostVerdict.Set("deny")
+	tt.Frame()
+	clickInSettings(t, tt, "Add network rule")
+	tt.Frame()
+	rules, signed, err := guard.NetworkRules()
+	if err != nil || !signed || len(rules) != 1 || rules[0].Host != "example.com" || rules[0].Verdict != "deny" {
+		t.Fatalf("after Add network rule: %+v signed=%v err=%v", rules, signed, err)
+	}
+	if !tt.HasText("example.com") {
+		t.Fatalf("the network rule is not listed: %q", tt.Texts())
+	}
+	clickInSettings(t, tt, "Disable")
+	rules, _, _ = guard.NetworkRules()
+	if len(rules) != 1 || !rules[0].Disabled {
+		t.Fatalf("Disable left %+v", rules)
+	}
+	clickInSettings(t, tt, "Enable")
+	rules, _, _ = guard.NetworkRules()
+	if len(rules) != 1 || rules[0].Disabled {
+		t.Fatalf("Enable left %+v", rules)
+	}
+	clickInSettings(t, tt, "Edit")
+	tt.Frame()
+	a.guard.host.Set("*.example.com")
+	a.guard.hostVerdict.Set("ask")
+	tt.Frame()
+	clickInSettings(t, tt, "Save changes")
+	tt.Frame()
+	rules, _, _ = guard.NetworkRules()
+	if len(rules) != 1 || rules[0].Host != "*.example.com" || rules[0].Verdict != "ask" {
+		t.Fatalf("after Save changes: %+v", rules)
+	}
+	clickInSettings(t, tt, "Delete")
+	tt.Frame()
+	rules, _, _ = guard.NetworkRules()
+	if len(rules) != 0 || !tt.HasText("No network rules yet.") {
+		t.Fatalf("Delete left %+v, texts %q", rules, tt.Texts())
+	}
+	// An unsigned file is flagged and can be confirmed.
+	home, _ := yyhome.Dir()
+	if err := os.WriteFile(filepath.Join(home, "network_rules.json"),
+		[]byte(`{"rules":[{"host":"blocked.test","verdict":"deny"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.guardChanged()
+	tt.Frame()
+	if !tt.HasText("changed outside yy") || !tt.HasText("Confirm network rules") {
+		t.Fatalf("an unsigned network rules file is not flagged: %q", tt.Texts())
+	}
+	if err := tt.Click("Confirm network rules"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, signed, _ := guard.NetworkRules(); !signed {
+		t.Fatal("Confirm network rules did not sign the file")
+	}
+}

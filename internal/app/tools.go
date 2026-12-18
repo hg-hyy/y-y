@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"yy/internal/policy"
 )
 
 // formatNumber prints a result without a needless fraction.
@@ -193,6 +195,19 @@ func (p *parser) primary() (float64, error) {
 	return strconv.ParseFloat(string(p.src[start:p.i]), 64)
 }
 
+// browserAddress normalizes an address for the browser tools and refuses a
+// plain http address that is not loopback.
+func browserAddress(raw string) (string, error) {
+	addr := normalizeURL(raw)
+	if addr == "" {
+		return "", fmt.Errorf("%q is not an address", raw)
+	}
+	if policy.PlaintextURL(addr) {
+		return "", fmt.Errorf("plain http is not allowed for %s; use https", addr)
+	}
+	return addr, nil
+}
+
 // fetchText reads a page or a text file at an http(s) address, as text.
 func fetchText(ctx context.Context, rawURL string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
@@ -201,6 +216,9 @@ func fetchText(ctx context.Context, rawURL string) (string, error) {
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return "", fmt.Errorf("%q is not an http or https address", rawURL)
+	}
+	if policy.PlaintextURL(u.String()) {
+		return "", fmt.Errorf("plain http is not allowed for %s; use https", u.Hostname())
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {

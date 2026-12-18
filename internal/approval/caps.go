@@ -136,7 +136,7 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 	if blocked := guard.BlockedProgram(name, argsJSON); blocked != "" {
 		return Decision{Verdict: Deny, Reason: programBlockedReason(blocked)}
 	}
-	if d, ok := commandRuleDecision(m, name, argsJSON); ok {
+	if d, ok := guardListDecision(m, name, argsJSON); ok {
 		return d
 	}
 	caps := ToolCaps(name, argsJSON)
