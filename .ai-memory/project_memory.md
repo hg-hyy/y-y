@@ -276,3 +276,10 @@ YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app
 - 规则（`docs/docs-governance.md` §5.1）：全小写 ASCII kebab-case；按内容定名、不加 `yy-` 前缀、日期不进 yy 文件名（在 registry `date`/`as_of`）；稳定文档短名，一次性文档带 `-research`/`-plan`/`-optimization`/`-compare` 后缀；`reference/<来源>/` 保留来源原名（非 ASCII 改名并记原文件名）；`_archive/<stem>-<日期>.md`。
 - 现状：顶层 19 篇全部英文名（`docs-governance.md`、`eval-set-design.md`、`yy-vs-teststudio-agent-compare.md`、`sandbox-rules-design.md`、`audit-report.md`、`adoption-plan.md`、`internal-app-optimization.md`、`*-research.md`、`port-design.md`、`security.md`、`release.md`、`roadmap.md`、`handover.md`）。
 - 门禁：`internal/archtest/docs_test.go` 增 `TestDocsFileNames`（D12，`docs/**/*.md` 除 `README.md` 必须匹配 `^[a-z0-9]+(-[a-z0-9]+)*\.md$`）；`budget.txt` `internal/archtest 4 606`。D0–D7 + D12 已生效，D8–D11 未实现。
+
+## 2026-12-18 v0.1.0 发布
+
+- 首个正式版本：`v0.1.0`（tag `v0.1.0` → commit `4523bbb`，Release 已发布）；发布流水线 `release.yml` draft-release → build → publish 已验证通过。
+- 发布注意：`internal/prompt/yy.md` 可能因 autocrlf 在工作区为 CRLF，`instructionsFor` 已归一为 LF，golden 指纹 `95beb2634f1589c7`；改提示词或工具清单后须 `YY_EVAL_UPDATE=1 go test ./internal/app -run TestGoldenEval -count=1` 重录基线。
+- CI 依赖：Windows runner 无 `rg`，相关测试 skip；`waitTurnDone` 等文本 reveal 稳定。
+- 仓库：MIT LICENSE 已加；`.miora` 杂文件已移除；`CHANGELOG` 0.1.0 为唯一未发布后合并的首版说明。

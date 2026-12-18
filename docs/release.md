@@ -79,8 +79,10 @@ gh secret set MYGO_UPDATER_PRIVATE_KEY < path/to/mygo-update.key
 5. **拒绝篡改**：把 `update-windows-amd64.json` 或更新归档换成改过的文件，检查更新/安装应被签名或校验拒绝并保留旧版本。
 6. **发布记录**：把验证日期、版本号与结果写入 `docs/handover.md`（并更新 `docs/roadmap.md` 的 W4 行）。
 
-> 现状：`v0.1.0` 标签尚未实际推送，`release.yml` 与自更新/回滚的验证属于对外动作，待人工执行后补记录
-> （见 `docs/handover.md`）。
+> 现状（2026-12-18）：`v0.1.0` 已打标签并发布到 GitHub（`https://github.com/hg-hyy/y-y/releases/tag/v0.1.0`），
+> 产物：`yy-setup-0.1.0-amd64.exe`、`yy-0.1.0-windows-amd64.tar.gz`、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`；
+> `release.yml` 的 draft-release / build / publish 全部通过。尚未人工验证：干净 Windows 安装、自更新（需再发 `v0.1.1`）、
+> 回滚与拒绝篡改（见上文 6 步与 `docs/roadmap.md` W4）。
 
 ## 本地发布
 

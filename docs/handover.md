@@ -661,3 +661,14 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **同步**：`docs/registry.json`、`docs/README.md`（命名规则 + 维护约定）、`docs/docs-governance.md` §4/§5.1（命名规则与改名流程）、`docs/reference/README.md`、`docs/_archive/README.md`、`README.md`、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`roadmap.md` 与各文档相对链接。
 - **门禁**：`docs_test.go` 新增 `TestDocsFileNames`（D12：`docs/**/*.md` 除 `README.md` 必须匹配 `^[a-z0-9]+(-[a-z0-9]+)*\.md$`），220 → 250 行；`budget.txt` `internal/archtest 4 576 → 4 606` 并注释。
 - **验收**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./internal/archtest -count=1` 全绿；负向：把文件名改回含中文 → D12 红，恢复后绿。
+
+## 40. 2026-12-18 v0.1.0 发布（CI 修复 + 仓库清理 + 标签/Release）
+
+- **发布前修 3 个 CI 失败**（`main` 上 `a1f1376` / `68272dc` 的 CI 为红）：
+  - `TestGoldenEval` 指纹漂移：本地工作区 `internal/prompt/yy.md` 是 CRLF、CI 检出 LF，提示词哈希不同（本地 `5d3559…`，CI `95beb2…`）。`instructionsFor` 把 CRLF 归一为 LF；用 `YY_EVAL_UPDATE=1 go test ./internal/app -run TestGoldenEval -count=1` 以新指纹 `95beb2634f1589c7` 重录 `internal/eval/testdata/baseline.json`（删除旧指纹条目）；`internal/prompt` 生产预算 608 → 611。
+  - `TestHookRunsAreAudited` 在 CI 偶发：turn done 后回复仍在流式 reveal，`HasText("all done")` 读到半截 `all`。`waitTurnDone` 在 done 后继续 frame 直到可见文本稳定；`internal/app` 测试预算 21378 → 21390。
+  - `TestRunScriptSearchStoreLoad`：CI Windows runner 没有 `rg`，无 `rg` 时 `t.Skip`（与 `search_test.go` 一致）；`internal/tools` 测试预算 2526 → 2530。
+- **仓库清理**：`git rm` 误提交的 `修复 chat 分组抖动和聊天记录丢失.miora`（可从 `22e871b` 恢复）；新增 MIT `LICENSE` 并在 README 加 License 节；`CHANGELOG.md` 将 `## Unreleased` 合并进 `## 0.1.0`（0.1.0 是首个发布，包含全部内容）。
+- **验证**：`gofmt -l cmd internal` 空、`go vet ./...` 通过、`go test ./... -count=1` 全绿（`internal/app` 500s）。
+- **CI 与发布**：提交 `4523bbb` 推 `origin` 与 `github`，CI run `50218963830` 全绿（Test / Race / Visual baselines / Build / Cross-build）；打标签 `v0.1.0` 推两端，Release run `50220311318` 全绿（draft-release / build / publish）。Release：https://github.com/hg-hyy/y-y/releases/tag/v0.1.0 ，资产 `yy-setup-0.1.0-amd64.exe`（14,857,063 B）、`yy-0.1.0-windows-amd64.tar.gz`（21,230,475 B）、`update-windows-amd64.json`（24,596 B）、`install.ps1`、`SHA256SUMS`。
+- **待人工**：干净 Windows 机器按 `docs/release.md` 6 步验证安装、`v0.1.0 → v0.1.1` 自更新、回滚与拒绝篡改；真机六场景 + `ssh_file` 走查（`docs/roadmap.md` W4）。

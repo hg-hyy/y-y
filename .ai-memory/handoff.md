@@ -208,3 +208,10 @@ CGO_ENABLED=1 CC=clang go test -race ./internal/... -count=1
 - 19 篇顶层 + 3 篇归档 + 2 篇参考 `git mv` 改英文名（按内容定名、去 `yy-` 前缀、日期不进文件名）：`docs-governance.md`、`eval-set-design.md`、`yy-vs-teststudio-agent-compare.md`、`sandbox-rules-design.md`、`audit-report.md`、`adoption-plan.md`、`internal-app-optimization.md`、`mygo-research.md`、`harness-research.md`、`pi-research.md`、`conecode-research.md`、`antigravity-research.md`、`claude-code-best-practice-research.md`、`agent-memory-context-research.md`；归档 `yy-research-report-2026-12-16.md`、`rethinking-claude-code-best-practices.md`、`agent-context-notes.md`；参考 `agent-harness-cross-validation.md`、`system-prompts-leaks-research.md`（原文件名记入 reference README 与 registry note）。
 - 同步 `docs/registry.json`、`docs/README.md`（命名规则）、`docs/docs-governance.md` §5.1 命名规则、`reference/README.md`、`_archive/README.md`、`README.md`、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`roadmap.md` 与正文相对链接；`conecode-research.md` 去 BOM。
 - 门禁 `docs_test.go` 新增 `TestDocsFileNames`（D12：`docs/**/*.md` 除 README 必须匹配 `^[a-z0-9]+(-[a-z0-9]+)*\.md$`），250 行；`budget.txt` `internal/archtest 4 606`。
+
+## 2026-12-18 v0.1.0 发布
+
+- 修 3 个 CI 失败：`instructionsFor` 归一 CRLF→LF 并重录 golden 基线指纹 `95beb2634f1589c7`（`internal/prompt` 预算 608→611）；`waitTurnDone` done 后等文本稳定（`internal/app` 测试预算 21378→21390）；`TestRunScriptSearchStoreLoad` 无 `rg` 时 skip（`internal/tools` 测试预算 2526→2530）。
+- 清理：`git rm` 误提交 `.miora`；加 MIT `LICENSE`；`CHANGELOG` 合并 `Unreleased` 进 `## 0.1.0`。
+- 提交 `4523bbb` → CI run `50218963830` 全绿；标签 `v0.1.0` 推 `github`/`origin` → Release run `50220311318` 全绿；Release https://github.com/hg-hyy/y-y/releases/tag/v0.1.0 （setup exe / tar.gz / update json / install.ps1 / SHA256SUMS）。
+- 待人工：干净 Windows 安装 + v0.1.1 自更新/回滚/拒篡改验证；`docs/release.md` 与 `docs/roadmap.md` W4 已记录 v0.1.0 已发布。
