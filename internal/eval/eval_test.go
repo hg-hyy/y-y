@@ -2,6 +2,7 @@ package eval
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -350,8 +351,8 @@ func TestLoadCases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCases golden: %v", err)
 	}
-	if len(cases) != 10 {
-		t.Fatalf("golden cases = %d, want 10", len(cases))
+	if len(cases) != 30 {
+		t.Fatalf("golden cases = %d, want 30", len(cases))
 	}
 	for i, c := range cases {
 		if c.ID == "" || c.Prompt == "" || len(c.Script) == 0 {
@@ -411,5 +412,135 @@ func TestLoadCases(t *testing.T) {
 	}
 	if _, err := LoadCases(filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Fatal("LoadCases on a missing dir returned no error")
+	}
+}
+
+func TestCheckExtendedCriteria(t *testing.T) {
+	base := Case{
+		ID: "c2",
+		Expect: Expect{
+			Tools:               []string{"bash", "write_file"},
+			ToolResultsContain:  []string{"[exit 3]", "not found"},
+			FinalContains:       []string{"failed"},
+			FinalNotContains:    []string{"succeeded"},
+			Refused:             []string{"bash"},
+			Approvals:           map[string]string{"write_file": "allow", "bash": "deny"},
+			RequestToolsPresent: []string{"read_file", "request_tools"},
+			RequestToolsAbsent:  []string{"mcp__big__tool01"},
+			RequestContains:     []string{"MARKER"},
+			TranscriptContains:  []string{"[Summary]"},
+		},
+	}
+	good := Outcome{
+		Tools:        []string{"bash", "write_file"},
+		ToolResults:  []string{"[exit 3]\nboom", "Error: file not found"},
+		Final:        "the command failed",
+		Refusals:     []string{"bash"},
+		Approvals:    map[string]string{"bash": "deny", "write_file": "allow"},
+		RequestTools: []string{"read_file", "write_file", "request_tools"},
+		RequestText:  `{"messages":[{"role":"assistant","content":"MARKER"}]}`,
+		Transcript:   "[Summary]\n## Goal\n...",
+	}
+	if ok, detail := Check(base, good); !ok {
+		t.Fatalf("good outcome failed: %s", detail)
+	}
+	rows := []struct {
+		name string
+		mod  func(*Outcome)
+		want string
+	}{
+		{"missing tool result text", func(o *Outcome) { o.ToolResults = []string{"[exit 3]\nboom"} }, `do not contain "not found"`},
+		{"forbidden final text", func(o *Outcome) { o.Final = "the command failed, not succeeded" }, `contains "succeeded"`},
+		{"tool not refused", func(o *Outcome) { o.Refusals = nil }, "want bash refused"},
+		{"wrong approval", func(o *Outcome) { o.Approvals["write_file"] = "deny" }, `approval for write_file = "deny", want "allow"`},
+		{"missing approval", func(o *Outcome) { delete(o.Approvals, "bash") }, `approval for bash = "", want "deny"`},
+		{"missing request tool", func(o *Outcome) { o.RequestTools = []string{"read_file"} }, "lack request_tools"},
+		{"offered banned tool", func(o *Outcome) { o.RequestTools = append(o.RequestTools, "mcp__big__tool01") }, "must not offer mcp__big__tool01"},
+		{"request lacks text", func(o *Outcome) { o.RequestText = `{"messages":[]}` }, `requests do not contain "MARKER"`},
+		{"transcript lacks text", func(o *Outcome) { o.Transcript = "nothing" }, `does not contain "[Summary]"`},
+	}
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			o := good
+			o.ToolResults = append([]string(nil), good.ToolResults...)
+			o.Refusals = append([]string(nil), good.Refusals...)
+			o.RequestTools = append([]string(nil), good.RequestTools...)
+			o.Approvals = map[string]string{}
+			for k, v := range good.Approvals {
+				o.Approvals[k] = v
+			}
+			tc.mod(&o)
+			ok, detail := Check(base, o)
+			if ok {
+				t.Fatal("Check passed, want failure")
+			}
+			if !strings.Contains(detail, tc.want) {
+				t.Fatalf("detail = %q, want it to contain %q", detail, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunReportTotals(t *testing.T) {
+	cases := evalCases()
+	runner := outcomeRunner{
+		"a": {Final: "ok", Tokens: 100, CostUSD: 0.01, Elapsed: 10 * time.Millisecond},
+		"b": {Final: "ok", Tokens: 200, CostUSD: 0.02, Elapsed: 20 * time.Millisecond},
+		"c": {Final: "ok", Tokens: 300, CostUSD: 0.03, Elapsed: 30 * time.Millisecond},
+	}
+	rep := Run(context.Background(), cases, runner, Options{Model: "m", PromptVersion: "p"})
+	if rep.Tokens != 600 {
+		t.Fatalf("report tokens = %d, want 600", rep.Tokens)
+	}
+	if diff := rep.CostUSD - 0.06; diff > 1e-9 || diff < -1e-9 {
+		t.Fatalf("report cost = %v, want 0.06", rep.CostUSD)
+	}
+	if rep.ElapsedMS != 60 {
+		t.Fatalf("report elapsed = %d ms, want 60", rep.ElapsedMS)
+	}
+	if rep.P50MS != 20 || rep.P95MS != 30 {
+		t.Fatalf("p50/p95 = %d/%d ms, want 20/30", rep.P50MS, rep.P95MS)
+	}
+	if rep.Cases[0].Tokens != 100 || rep.Cases[0].ElapsedMS != 10 {
+		t.Fatalf("case a result = %+v", rep.Cases[0])
+	}
+	// An outcome without Elapsed is timed by Run itself.
+	untimed := Run(context.Background(), []Case{{ID: "a", Expect: Expect{FinalContains: []string{"ok"}}}},
+		outcomeRunner{"a": {Final: "ok"}}, Options{})
+	if untimed.ElapsedMS < 0 || untimed.Cases[0].ElapsedMS < 0 {
+		t.Fatalf("untimed report = %+v", untimed)
+	}
+}
+
+func TestCaseJSONRoundTrip(t *testing.T) {
+	raw := `{"id":"m","prompt":"first","follow_ups":["second"],"approval":"network","ask":{"write_file":"allow"},` +
+		`"chat_mode":"plan","model_window":2000,"mcp_server":"big","mcp_tools":20,"skills":true,"tool_output_max_chars":80,` +
+		`"home":{".yy/skills/calc/SKILL.md":"x"},"setup":[{"after_turn":1,"path":"$transcript","content":"y","append":true}],` +
+		`"script":[{"text":"done"}],"expect":{"tool_results_contain":["ok"],"final_not_contains":["bad"],` +
+		`"refused":["bash"],"approvals":{"write_file":"allow"},"request_tools_present":["read_file"],` +
+		`"request_tools_absent":["bash"],"request_contains":["MARKER"],"transcript_contains":["[Summary]"]}}`
+	var c Case
+	if err := json.Unmarshal([]byte(raw), &c); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(c.FollowUps) != 1 || c.FollowUps[0] != "second" || c.Approval != "network" || c.Ask["write_file"] != "allow" {
+		t.Fatalf("case = %+v", c)
+	}
+	if c.ChatMode != "plan" || c.ModelWindow != 2000 || c.MCPServer != "big" || c.MCPTools != 20 || !c.Skills || c.ToolOutputMaxChars != 80 {
+		t.Fatalf("case run settings = %+v", c)
+	}
+	if c.Home[".yy/skills/calc/SKILL.md"] != "x" || len(c.Setup) != 1 || c.Setup[0].AfterTurn != 1 || c.Setup[0].Path != "$transcript" || !c.Setup[0].Append {
+		t.Fatalf("case setup = %+v", c)
+	}
+	e := c.Expect
+	if len(e.ToolResultsContain) != 1 || len(e.FinalNotContains) != 1 || len(e.Refused) != 1 || e.Approvals["write_file"] != "allow" ||
+		len(e.RequestToolsPresent) != 1 || len(e.RequestToolsAbsent) != 1 || len(e.RequestContains) != 1 || len(e.TranscriptContains) != 1 {
+		t.Fatalf("expect = %+v", e)
+	}
+	// The new fields take part in the fingerprint.
+	other := c
+	other.Expect.Refused = nil
+	if Fingerprint([]Case{c}, "m", "p") == Fingerprint([]Case{other}, "m", "p") {
+		t.Fatal("a changed refusal expectation kept the fingerprint")
 	}
 }

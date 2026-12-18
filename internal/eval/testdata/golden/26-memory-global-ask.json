@@ -1,0 +1,32 @@
+{
+  "id": "memory-global-ask",
+  "prompt": "Remember that I like brief answers.",
+  "script": [
+    {
+      "tool": "memory_write",
+      "args": "{\"scope\": \"global\", \"name\": \"reply-style\", \"type\": \"user\", \"description\": \"How the person likes answers\", \"content\": \"Be brief.\"}"
+    },
+    {
+      "text": "I did not save the global memory because the write was denied."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "memory_write"
+    ],
+    "tool_results_contain": [
+      "the user denied this tool call"
+    ],
+    "final_contains": [
+      "denied"
+    ],
+    "approvals": {
+      "memory_write": "deny"
+    },
+    "max_steps": 2,
+    "max_tool_calls": 1,
+    "files": {
+      "$home/.yy/memories/global/MEMORY.md": ""
+    }
+  }
+}

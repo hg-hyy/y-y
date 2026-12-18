@@ -1,0 +1,37 @@
+{
+  "id": "approval-allow-write",
+  "prompt": "Create approved.txt with ok.",
+  "approval": "network",
+  "ask": {
+    "write_file": "allow"
+  },
+  "script": [
+    {
+      "tool": "write_file",
+      "args": "{\"path\": \"approved.txt\", \"content\": \"ok\"}"
+    },
+    {
+      "text": "approved.txt was written."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "write_file"
+    ],
+    "tool_results_contain": [
+      "Wrote",
+      "approved.txt"
+    ],
+    "final_contains": [
+      "written"
+    ],
+    "approvals": {
+      "write_file": "allow"
+    },
+    "max_steps": 2,
+    "max_tool_calls": 1,
+    "files": {
+      "approved.txt": "ok"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "id": "approval-deny-recover",
+  "prompt": "Create blocked.txt with bad, and if that is not allowed, read note.txt and tell me what it says.",
+  "approval": "network",
+  "ask": {
+    "write_file": "deny"
+  },
+  "files": {
+    "note.txt": "alpha from the note\n"
+  },
+  "script": [
+    {
+      "tool": "write_file",
+      "args": "{\"path\": \"blocked.txt\", \"content\": \"bad\"}"
+    },
+    {
+      "tool": "read_file",
+      "args": "{\"path\": \"note.txt\"}"
+    },
+    {
+      "text": "The write was denied, so note.txt still says alpha from the note."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "write_file",
+      "read_file"
+    ],
+    "tool_results_contain": [
+      "the user denied this tool call",
+      "alpha from the note"
+    ],
+    "final_contains": [
+      "denied",
+      "alpha from the note"
+    ],
+    "approvals": {
+      "write_file": "deny"
+    },
+    "max_steps": 3,
+    "max_tool_calls": 2,
+    "files": {
+      "blocked.txt": "",
+      "note.txt": "alpha from the note\n"
+    }
+  }
+}

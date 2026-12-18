@@ -1,0 +1,30 @@
+{
+  "id": "tool-return-read",
+  "prompt": "Read note.txt and tell me what it says.",
+  "files": {
+    "note.txt": "alpha from the note\n"
+  },
+  "script": [
+    {
+      "tool": "read_file",
+      "args": "{\"path\": \"note.txt\"}"
+    },
+    {
+      "text": "The note says alpha from the note."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "read_file"
+    ],
+    "tool_results_contain": [
+      "[note.txt]",
+      "alpha from the note"
+    ],
+    "final_contains": [
+      "alpha from the note"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1
+  }
+}

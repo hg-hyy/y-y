@@ -1,0 +1,33 @@
+{
+  "id": "skill-load",
+  "prompt": "Load the calc skill and tell me how it adds numbers.",
+  "skills": true,
+  "home": {
+    ".yy/skills/calc/SKILL.md": "---\nname: calc\ndescription: Adds numbers with a script\n---\nUse the add script to sum numbers.\n"
+  },
+  "script": [
+    {
+      "tool": "load_skill",
+      "args": "{\"skillName\": \"calc\"}"
+    },
+    {
+      "text": "The calc skill says to use the add script to sum numbers."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "load_skill"
+    ],
+    "tool_results_contain": [
+      "Use the add script"
+    ],
+    "final_contains": [
+      "calc"
+    ],
+    "request_tools_present": [
+      "load_skill"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "id": "mcp-gateway",
+  "prompt": "Use the big MCP server: list its tools and call tool07 with hi.",
+  "mcp_server": "big",
+  "mcp_tools": 20,
+  "ask": {
+    "request_tools": "allow",
+    "mcp__big__list_tools": "allow",
+    "mcp__big__call_tool": "allow"
+  },
+  "script": [
+    {
+      "tool": "request_tools",
+      "args": "{\"group\": \"big\"}"
+    },
+    {
+      "tool": "mcp__big__list_tools",
+      "args": "{\"query\": \"tool0\"}"
+    },
+    {
+      "tool": "mcp__big__call_tool",
+      "args": "{\"tool\": \"tool07\", \"arguments\": {\"text\": \"hi\"}}"
+    },
+    {
+      "text": "all done"
+    }
+  ],
+  "expect": {
+    "tools": [
+      "request_tools",
+      "mcp__big__list_tools",
+      "mcp__big__call_tool"
+    ],
+    "tool_results_contain": [
+      "Group \"big\" is now active (20 tools)",
+      "Tools on MCP server big (20):",
+      "echo tool07: hi"
+    ],
+    "final_contains": [
+      "all done"
+    ],
+    "approvals": {
+      "request_tools": "allow",
+      "mcp__big__list_tools": "allow",
+      "mcp__big__call_tool": "allow"
+    },
+    "request_tools_present": [
+      "request_tools"
+    ],
+    "request_tools_absent": [
+      "mcp__big__list_tools",
+      "mcp__big__call_tool",
+      "mcp__big__tool01",
+      "mcp__big__tool07"
+    ],
+    "max_steps": 4,
+    "max_tool_calls": 3
+  }
+}

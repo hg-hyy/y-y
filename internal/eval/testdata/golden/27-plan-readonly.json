@@ -1,0 +1,27 @@
+{
+  "id": "plan-readonly",
+  "prompt": "Look at the project and propose a plan.",
+  "chat_mode": "plan",
+  "script": [
+    {
+      "text": "Here is a plan: read note.txt."
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "final_contains": [
+      "plan"
+    ],
+    "request_tools_present": [
+      "read_file",
+      "rg"
+    ],
+    "request_tools_absent": [
+      "write_file",
+      "edit_file",
+      "bash",
+      "request_tools"
+    ],
+    "max_steps": 1
+  }
+}

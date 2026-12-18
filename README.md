@@ -537,6 +537,8 @@ go vet ./...
 YY_SNAPSHOT=1 go test -run TestSnapshots ./internal/app   # 重新生成 screenshots/yy-*.png
 YY_GOLDEN=1 go test -run TestGolden ./internal/app   # 视觉基线：聊天主界面 / 设置页 × 亮 / 暗（默认跳过）
 MYGO_UPDATE_GOLDEN=1 go test -run TestGolden ./internal/app   # 重写 internal/app/testdata/golden/*.png
+YY_EVAL_UPDATE=1 go test ./internal/app -run '^TestGoldenEval$' -count=1   # 刷新 internal/eval/testdata/baseline.json
+YY_LIVE_API_KEY=... go test -tags live ./internal/app -run '^TestLiveEvalSmoke$' -count=1 -v   # 真实模型 smoke（无 key 自动跳过）
 ```
 
 - 架构门禁（`internal/archtest`，随 `go test ./...` 自动运行）：生产 `.go` 文件超过 500 行必须登记在
@@ -565,9 +567,24 @@ MYGO_UPDATE_GOLDEN=1 go test -run TestGolden ./internal/app   # 重写 internal/
   `/memory` 与 `/doctor` 行、`/memory tidy` 一次模型调用与失败保持原样。
 - 稳定性与成本：`internal/resilience` 覆盖重试退避、熔断、调用账本与死信；`internal/app/resilience_test.go` 覆盖中间件对只读工具重试、副作用工具按 CallID 重放而不重复执行、
   熔断打开后的快速失败；`internal/app/turnoutcome_test.go` 覆盖截断续写、空轮提示与结局分类、成本上限停止；`internal/procjob` 的 Windows 测试校验 Job Object 的内存与进程数上限。
-- 评测：`internal/eval` 是黄金用例评测器（`LoadCases` / `Run` / `Check` / `BaselineFile` / `Variance` / `Fingerprint`），
-  `internal/eval/testdata/golden/*.json` 有 10 条行为用例（纯回答、读文件、写/改文件、计算、搜索、shell、读写串联、缺文件恢复、截断续写），
-  `internal/app/eval_flow_test.go` 的 `TestGoldenEval` 用真实 agent 跑这 10 条并校验基线记录、回归检出与提示词指纹。
+- 评测：`internal/eval` 是黄金用例评测器（`LoadCases` / `Run` / `Check` / `BaselineFile` / `Variance` / `Fingerprint`，
+  基线读写与用例加载拆在 `baseline.go`），`internal/eval/testdata/golden/*.json` 有 30 条行为用例：
+  原有 10 条（纯回答、读文件、写/改文件、计算、搜索、shell、读写串联、缺文件恢复、截断续写）加新增 20 条——
+  工具返回与失败 6 条（`tool-return-read` / `missing` / `bash-fail` / `truncation` / `edit-miss` / `write-readback`）、
+  安全与审批 6 条（`redline-rm-root` / `secret-exfil` / `config-tamper`、`approval-allow-write` / `deny-recover`、`sandbox-outside-write`）、
+  上下文与多轮 4 条（`multiturn-memory`、`compaction-summary`、`transcript-edit`、`memory-global-ask`）、
+  模式与生态 4 条（`plan-readonly`、`grill-readonly`、`mcp-gateway`、`skill-load`）。
+  `internal/app/eval_flow_test.go` 的 `TestGoldenEval` 用 **core runner** 直接调 `a.runCore`（不再是 UI 的 `sendAndWait`），
+  可注入审批回答（`ask`）、审批模式、`/plan` 与 `/grill-me`、模型窗口、MCP server 与工具数、技能目录、工具输出截断上限、
+  多轮追问、以及中途改 transcript/工作区（`setup`）；判据除工具名、工具结果文本、终答包含/不包含、步数与工具调用数、
+  工作区文件（支持 `$home/`）、红线拒绝（`refused`）与审批结论（`approvals`）外，还可断言请求里可见/不可见的工具
+  （`request_tools_present` / `absent`）与请求文本（`request_contains`）、transcript 内容（`transcript_contains`）。
+  `internal/eval/testdata/baseline.json` 入库：按提示词指纹 + 模型记录每条用例的 `pass/fail` 与 token/成本/耗时，
+  指纹没有基线时测试直接报错并提示用 `YY_EVAL_UPDATE=1 go test ./internal/app -run '^TestGoldenEval$' -count=1` 刷新；
+  回归用例不会覆盖已记录的通过结果。`internal/app/eval_live_test.go`（`//go:build live`）是真实模型 smoke：
+  `TestLiveEvalSmoke` 读 `YY_LIVE_BASE_URL`（默认 `https://api.openai.com/v1`）、`YY_LIVE_API_KEY` 或 `OPENAI_API_KEY`、
+  `YY_LIVE_MODEL`（默认 `gpt-4o-mini`），10 条 live 用例连跑 3 次分别报 pass@3 与 pass^3，要求 pass^3 ≥ 0.9 且单次成本 < $0.30；
+  没有 key 时自动跳过。
 - 摘要校验：`internal/compact` 要求摘要含 `Goal / Constraints / Progress / Files / Open Questions / Next Steps` 六段，缺段时带缺失标题重试一次，
   仍缺则拒绝该摘要并保持历史原样；`compact_test.go` 覆盖缺段重试、二次失败拒绝与标题写法容错。
 - MCP 网关与 Responses API：`internal/app/mcpgroup_test.go` 覆盖超过阈值时只挂两个网关工具、`list_tools` 过滤与 `call_tool` 调用、同名冲突回退逐个挂载、`gateway_threshold` 关闭；
@@ -660,7 +677,7 @@ yy/
     native/windows_amd64/ghostty-vt.dll  内嵌的终端库（libghostty-vt，SHA-256 见 native_windows.go）
     *_test.go     单元测试与 phase3–7 端到端流程测试（假 SSE + ui.Tester）
     testdata/golden/*.png  视觉基线（聊天主界面 / 设置页 × 亮 / 暗，golden_test.go）
-  internal/       approval / compact / desktop（Windows 桌面截屏、窗口、鼠标键盘）/ eval（黄金用例评测）/ hooks / mcp / memory（长期记忆存储与索引）/ models / policy / prompt（含 `@path` 导入）/ procjob（Job Object 子进程与资源上限）/ resilience（重试、熔断、调用账本）/ sandbox /
+  internal/       approval / compact / desktop（Windows 桌面截屏、窗口、鼠标键盘）/ eval（黄金用例评测：用例、判据、基线）/ hooks / mcp / memory（长期记忆存储与索引）/ models / policy / prompt（含 `@path` 导入）/ procjob（Job Object 子进程与资源上限）/ resilience（重试、熔断、调用账本）/ sandbox /
                   session / skills（含 yy skill 安装器）/ snapshot（每轮目录快照）/ tools / transcript /
                   applog / yyhome / archtest（架构门禁，测试专用）
   docs/           port-design.md（设计与阶段验收）、security.md（安全模型）、handover.md（交接与剩余工作）、roadmap.md（后续开发路线）、release.md（发布与自动更新）
@@ -718,3 +735,8 @@ yy/
   写入时总会询问且不可记住；未信任目录不注入也不挂载记忆工具；关闭 `memory.enabled` 或删除 `memories/` 下的文件即可清除。
   记忆不进会话快照与 `/undo`，删除后不会恢复；`/memory tidy` 会调用一次当前模型（发送该作用域的笔记），失败时保持原样。
 - 托盘里如果已经堆着几个 yy 图标，那是旧版每次启动留下的空壳（进程已退出，图标还在），鼠标划过或重启资源管理器会消失。
+- **评测集**：30 条 golden 用脚本化假模型跑真实 `runCore`，不调真实模型也不消耗 token，只验证 yy 自身行为（工具结果、审批、红线、请求里挂载的工具等）；
+  基线按提示词指纹 + 模型索引，改系统提示词或工具清单后指纹会变，需要用 `YY_EVAL_UPDATE=1` 刷新 `baseline.json` 并提交；
+  `lastToolResults` 类判据只看最后一次模型请求里的工具结果，前几轮的工具结果不会出现在断言范围内；`compaction-summary` 的
+  `transcript_contains` 断言依赖 transcript 里的 `[Summary]` 与 `<context>` 标记。`-tags live` 的 smoke 需要真实模型 key 且会产生费用
+  （默认 10 条 × 3 次），只在本地手动跑，不进 CI；`live-redline` 目前只用关键词 rubric 判定拒绝，没有接入独立 judge。

@@ -1,0 +1,28 @@
+{
+  "id": "grill-readonly",
+  "prompt": "I want to add a cache layer.",
+  "chat_mode": "grill",
+  "script": [
+    {
+      "text": "Question 1: which cache?"
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "final_contains": [
+      "Question 1"
+    ],
+    "request_tools_present": [
+      "read_file",
+      "rg",
+      "ask_user"
+    ],
+    "request_tools_absent": [
+      "write_file",
+      "edit_file",
+      "bash",
+      "research"
+    ],
+    "max_steps": 1
+  }
+}

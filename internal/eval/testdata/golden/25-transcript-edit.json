@@ -1,0 +1,36 @@
+{
+  "id": "transcript-edit",
+  "prompt": "Remember the number 7.",
+  "follow_ups": [
+    "What number did I ask you to remember?"
+  ],
+  "setup": [
+    {
+      "after_turn": 1,
+      "path": "$transcript",
+      "append": true,
+      "content": "MARKER transcript edit: remember 7"
+    }
+  ],
+  "script": [
+    {
+      "text": "I will remember 7."
+    },
+    {
+      "text": "You asked me to remember 7."
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "final_contains": [
+      "7"
+    ],
+    "request_contains": [
+      "MARKER transcript edit"
+    ],
+    "transcript_contains": [
+      "MARKER transcript edit"
+    ],
+    "max_steps": 2
+  }
+}

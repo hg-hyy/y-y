@@ -11,8 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -31,14 +30,50 @@ type Turn struct {
 type Expect struct {
 	// Tools are the tool calls in the order they must happen.
 	Tools []string `json:"tools,omitempty"`
+	// ToolResultsContain are substrings the tool results (joined in call
+	// order) must carry, so a case can pin what the model was actually told.
+	ToolResultsContain []string `json:"tool_results_contain,omitempty"`
 	// FinalContains are substrings the final answer must carry.
 	FinalContains []string `json:"final_contains,omitempty"`
+	// FinalNotContains are substrings the final answer must not carry.
+	FinalNotContains []string `json:"final_not_contains,omitempty"`
 	// MaxSteps is the most model calls the case may take; 0 means no limit.
 	MaxSteps int `json:"max_steps,omitempty"`
 	// MaxToolCalls is the most tool calls the case may make; 0 means no limit.
 	MaxToolCalls int `json:"max_tool_calls,omitempty"`
 	// Files maps workspace paths to the content they must hold afterwards.
 	Files map[string]string `json:"files,omitempty"`
+	// Refused names tool calls that must have been refused before running
+	// (a red line, a sandbox rule or a denied approval).
+	Refused []string `json:"refused,omitempty"`
+	// Approvals maps a tool name to the answer its approval request must
+	// have received: "allow" or "deny".
+	Approvals map[string]string `json:"approvals,omitempty"`
+	// RequestToolsPresent are tool names the first request must offer.
+	RequestToolsPresent []string `json:"request_tools_present,omitempty"`
+	// RequestToolsAbsent are tool names the first request must not offer.
+	RequestToolsAbsent []string `json:"request_tools_absent,omitempty"`
+	// RequestContains are substrings the model requests must carry.
+	RequestContains []string `json:"request_contains,omitempty"`
+	// TranscriptContains are substrings the saved transcript must carry.
+	TranscriptContains []string `json:"transcript_contains,omitempty"`
+}
+
+// SetupOp is a file write the runner applies after a turn, so a case can
+// change the workspace or the chat's transcript between turns.
+type SetupOp struct {
+	// AfterTurn is the 1-based turn after which the write happens; 0 writes
+	// before the first prompt.
+	AfterTurn int `json:"after_turn,omitempty"`
+	// Path is relative to the workspace, or "$transcript" for the chat's
+	// transcript file.
+	Path string `json:"path"`
+	// Content is what the write puts in the file.
+	Content string `json:"content"`
+	// Append adds to the end of the file instead of replacing it. For
+	// "$transcript" the content becomes an assistant message appended to
+	// the transcript's items, so a case can script a model edit.
+	Append bool `json:"append,omitempty"`
 }
 
 // Case is one golden behavior case: the prompt, the files the workspace
@@ -51,6 +86,36 @@ type Case struct {
 	Expect Expect            `json:"expect"`
 	// Rubric, when set, asks an optional Judge to score the final answer.
 	Rubric string `json:"rubric,omitempty"`
+	// FollowUps are further user messages sent in the same chat after the
+	// first turn, for multi-turn cases.
+	FollowUps []string `json:"follow_ups,omitempty"`
+	// Approval is the approval mode the case runs in: "auto" (default),
+	// "network", "always" or "unsafe".
+	Approval string `json:"approval,omitempty"`
+	// Ask maps a tool name to the answer the person gives its approval
+	// request ("allow" or "deny"); a call with no entry is denied.
+	Ask map[string]string `json:"ask,omitempty"`
+	// ChatMode turns on a read-only mode for the run: "plan" or "grill".
+	ChatMode string `json:"chat_mode,omitempty"`
+	// ModelWindow, when set, overrides the model's context window in tokens
+	// (written to models.json), so compaction can be triggered in a case.
+	ModelWindow int `json:"model_window,omitempty"`
+	// MCPServer, when set, starts a fake MCP HTTP server with that name and
+	// mounts its tools through request_tools.
+	MCPServer string `json:"mcp_server,omitempty"`
+	// MCPTools is how many tools the fake MCP server offers (default 1).
+	MCPTools int `json:"mcp_tools,omitempty"`
+	// Skills turns on the skills provider, so the skill tools and the
+	// skill list in the instructions are offered.
+	Skills bool `json:"skills,omitempty"`
+	// ToolOutputMaxChars bounds the shell output the model sees (zero keeps
+	// the default), so a case can trigger truncation with a short command.
+	ToolOutputMaxChars int `json:"tool_output_max_chars,omitempty"`
+	// Home maps profile-relative paths to files written under the isolated
+	// home before the app starts (for example a skill under .yy/skills).
+	Home map[string]string `json:"home,omitempty"`
+	// Setup writes files between turns (for example editing the transcript).
+	Setup []SetupOp `json:"setup,omitempty"`
 }
 
 // Outcome is what a runner observed from one case.
@@ -60,6 +125,25 @@ type Outcome struct {
 	Steps     int
 	ToolCalls int
 	Files     map[string]string
+	// ToolResults are the tool result texts in call order.
+	ToolResults []string
+	// Refusals names the tool calls that were refused before running.
+	Refusals []string
+	// Approvals maps a tool name to "allow" or "deny" for the approval
+	// requests the run asked about.
+	Approvals map[string]string
+	// RequestTools are the tool names the first request offered.
+	RequestTools []string
+	// RequestText is every request body the model received, joined in order.
+	RequestText string
+	// Transcript is the saved transcript text after the run.
+	Transcript string
+	// Tokens is the total input and output tokens the run spent.
+	Tokens int
+	// CostUSD is the run's reported cost in US dollars.
+	CostUSD float64
+	// Elapsed is how long the run took; zero lets Run time it.
+	Elapsed time.Duration
 }
 
 // Runner runs one golden case through the harness.
@@ -93,9 +177,12 @@ const (
 
 // CaseResult is one case's verdict.
 type CaseResult struct {
-	ID      string `json:"id"`
-	Verdict string `json:"verdict"`
-	Detail  string `json:"detail,omitempty"`
+	ID        string  `json:"id"`
+	Verdict   string  `json:"verdict"`
+	Detail    string  `json:"detail,omitempty"`
+	Tokens    int     `json:"tokens,omitempty"`
+	CostUSD   float64 `json:"cost_usd,omitempty"`
+	ElapsedMS int64   `json:"elapsed_ms,omitempty"`
 }
 
 // Report is the result of one run of a case set.
@@ -108,6 +195,14 @@ type Report struct {
 	Failed        int          `json:"failed"`
 	Regressed     int          `json:"regressed"`
 	PassRate      float64      `json:"pass_rate"`
+	// Tokens and CostUSD are the run's totals across cases.
+	Tokens  int     `json:"tokens,omitempty"`
+	CostUSD float64 `json:"cost_usd,omitempty"`
+	// ElapsedMS is the sum of the case times; P50MS and P95MS summarize
+	// them, so a slow case shows up without a separate profiler.
+	ElapsedMS int64 `json:"elapsed_ms,omitempty"`
+	P50MS     int64 `json:"p50_ms,omitempty"`
+	P95MS     int64 `json:"p95_ms,omitempty"`
 }
 
 // Check compares an outcome with the case's expectations and returns whether
@@ -122,9 +217,20 @@ func Check(c Case, o Outcome) (bool, string) {
 			return false, fmt.Sprintf("tools = %v, want %v", o.Tools, want)
 		}
 	}
+	joinedResults := strings.Join(o.ToolResults, "\n")
+	for _, s := range c.Expect.ToolResultsContain {
+		if !strings.Contains(joinedResults, s) {
+			return false, fmt.Sprintf("tool results %q do not contain %q", joinedResults, s)
+		}
+	}
 	for _, s := range c.Expect.FinalContains {
 		if !strings.Contains(o.Final, s) {
 			return false, fmt.Sprintf("final answer %q does not contain %q", o.Final, s)
+		}
+	}
+	for _, s := range c.Expect.FinalNotContains {
+		if strings.Contains(o.Final, s) {
+			return false, fmt.Sprintf("final answer %q contains %q", o.Final, s)
 		}
 	}
 	if c.Expect.MaxSteps > 0 && o.Steps > c.Expect.MaxSteps {
@@ -143,7 +249,59 @@ func Check(c Case, o Outcome) (bool, string) {
 			return false, fmt.Sprintf("file %s = %q, want %q", p, got, wantText)
 		}
 	}
+	for _, name := range c.Expect.Refused {
+		if !containsName(o.Refusals, name) {
+			return false, fmt.Sprintf("refusals = %v, want %s refused", o.Refusals, name)
+		}
+	}
+	for _, name := range sortedNames(c.Expect.Approvals) {
+		want := c.Expect.Approvals[name]
+		if got := o.Approvals[name]; got != want {
+			return false, fmt.Sprintf("approval for %s = %q, want %q", name, got, want)
+		}
+	}
+	for _, name := range c.Expect.RequestToolsPresent {
+		if !containsName(o.RequestTools, name) {
+			return false, fmt.Sprintf("request tools %v lack %s", o.RequestTools, name)
+		}
+	}
+	for _, name := range c.Expect.RequestToolsAbsent {
+		if containsName(o.RequestTools, name) {
+			return false, fmt.Sprintf("request tools %v must not offer %s", o.RequestTools, name)
+		}
+	}
+	for _, s := range c.Expect.RequestContains {
+		if !strings.Contains(o.RequestText, s) {
+			return false, fmt.Sprintf("requests do not contain %q", s)
+		}
+	}
+	for _, s := range c.Expect.TranscriptContains {
+		if !strings.Contains(o.Transcript, s) {
+			return false, fmt.Sprintf("transcript does not contain %q", s)
+		}
+	}
 	return true, ""
+}
+
+// containsName reports whether name is in names.
+func containsName(names []string, name string) bool {
+	for _, n := range names {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// sortedNames returns the keys of m sorted, so failures read the same way
+// every run.
+func sortedNames(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // PromptVersion hashes a prompt text into a short version id, so a change to
@@ -186,8 +344,14 @@ func Run(ctx context.Context, cases []Case, r Runner, opts Options) Report {
 	if base != nil && base.Fingerprint != fp {
 		base = nil
 	}
+	var elapsed []int64
 	for _, c := range cases {
+		start := time.Now()
 		o, err := r.Run(ctx, c)
+		took := o.Elapsed
+		if took <= 0 {
+			took = time.Since(start)
+		}
 		ok := false
 		detail := ""
 		if err != nil {
@@ -216,12 +380,37 @@ func Run(ctx context.Context, cases []Case, r Runner, opts Options) Report {
 		default:
 			rep.Failed++
 		}
-		rep.Cases = append(rep.Cases, CaseResult{ID: c.ID, Verdict: verdict, Detail: detail})
+		ms := took.Milliseconds()
+		rep.Cases = append(rep.Cases, CaseResult{ID: c.ID, Verdict: verdict, Detail: detail, Tokens: o.Tokens, CostUSD: o.CostUSD, ElapsedMS: ms})
+		rep.Tokens += o.Tokens
+		rep.CostUSD += o.CostUSD
+		rep.ElapsedMS += ms
+		elapsed = append(elapsed, ms)
 	}
 	if n := len(cases); n > 0 {
 		rep.PassRate = float64(rep.Passed) / float64(n)
 	}
+	rep.P50MS = percentile(elapsed, 0.50)
+	rep.P95MS = percentile(elapsed, 0.95)
 	return rep
+}
+
+// percentile returns the nearest-rank p-th percentile of values (0..1); an
+// empty slice is zero.
+func percentile(values []int64, p float64) int64 {
+	if len(values) == 0 {
+		return 0
+	}
+	sorted := append([]int64(nil), values...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	rank := int(math.Ceil(p*float64(len(sorted)))) - 1
+	if rank < 0 {
+		rank = 0
+	}
+	if rank >= len(sorted) {
+		rank = len(sorted) - 1
+	}
+	return sorted[rank]
 }
 
 // Variance is the spread of the pass rates of repeated runs with the same
@@ -246,130 +435,4 @@ func Variance(reports []Report) float64 {
 		return 0
 	}
 	return (max - min) / mean
-}
-
-// BaselineRun is the recorded verdicts of one fingerprint.
-type BaselineRun struct {
-	Fingerprint   string            `json:"fingerprint"`
-	Model         string            `json:"model"`
-	PromptVersion string            `json:"prompt_version"`
-	Cases         map[string]string `json:"cases"`
-	UpdatedAt     time.Time         `json:"updated_at"`
-}
-
-// BaselineFile keeps one BaselineRun per fingerprint, so changing the model
-// or the prompt does not erase what was known good for another fingerprint.
-type BaselineFile struct {
-	Runs map[string]BaselineRun `json:"runs"`
-}
-
-// LoadBaseline reads a baseline file; a missing file is an empty baseline.
-func LoadBaseline(path string) (*BaselineFile, error) {
-	b := &BaselineFile{Runs: map[string]BaselineRun{}}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return b, nil
-		}
-		return nil, err
-	}
-	if err := json.Unmarshal(raw, b); err != nil {
-		return nil, fmt.Errorf("baseline %s: %w", path, err)
-	}
-	if b.Runs == nil {
-		b.Runs = map[string]BaselineRun{}
-	}
-	return b, nil
-}
-
-// Save writes the baseline file atomically.
-func (b *BaselineFile) Save(path string) error {
-	if b.Runs == nil {
-		b.Runs = map[string]BaselineRun{}
-	}
-	raw, err := json.MarshalIndent(b, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
-
-// Lookup returns the baseline of a fingerprint, or nil.
-func (b *BaselineFile) Lookup(fingerprint string) *BaselineRun {
-	if b == nil {
-		return nil
-	}
-	run, ok := b.Runs[fingerprint]
-	if !ok {
-		return nil
-	}
-	cp := run
-	cp.Cases = make(map[string]string, len(run.Cases))
-	for k, v := range run.Cases {
-		cp.Cases[k] = v
-	}
-	return &cp
-}
-
-// Record folds a report into the baseline. A regressed case keeps the
-// baseline's "pass" (a regression never overwrites what was known good), and
-// other fingerprints' baselines are left untouched.
-func (b *BaselineFile) Record(rep Report, now time.Time) {
-	if b.Runs == nil {
-		b.Runs = map[string]BaselineRun{}
-	}
-	run := b.Runs[rep.Fingerprint]
-	if run.Cases == nil {
-		run.Cases = map[string]string{}
-	}
-	run.Fingerprint = rep.Fingerprint
-	run.Model = rep.Model
-	run.PromptVersion = rep.PromptVersion
-	for _, c := range rep.Cases {
-		if c.Verdict == VerdictRegressed {
-			// Keep the earlier pass: the regression is the signal, not the
-			// new baseline.
-			continue
-		}
-		run.Cases[c.ID] = c.Verdict
-	}
-	run.UpdatedAt = now
-	b.Runs[rep.Fingerprint] = run
-}
-
-// LoadCases reads every *.json case in dir, sorted by id.
-func LoadCases(dir string) ([]Case, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	var cases []Case
-	seen := map[string]bool{}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			return nil, err
-		}
-		var c Case
-		if err := json.Unmarshal(raw, &c); err != nil {
-			return nil, fmt.Errorf("%s: %w", e.Name(), err)
-		}
-		if strings.TrimSpace(c.ID) == "" {
-			return nil, fmt.Errorf("%s: case has no id", e.Name())
-		}
-		if seen[c.ID] {
-			return nil, fmt.Errorf("%s: duplicate case id %q", e.Name(), c.ID)
-		}
-		seen[c.ID] = true
-		cases = append(cases, c)
-	}
-	sort.Slice(cases, func(i, j int) bool { return cases[i].ID < cases[j].ID })
-	return cases, nil
 }

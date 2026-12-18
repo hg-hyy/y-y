@@ -156,7 +156,10 @@ cmd/yy 12 0
 # internal/app test 20726 -> 20754: existing MCP tests (mcptools_test.go,
 # phase5_flow_test.go, plan_test.go) unlock the group through request_tools
 # before calling its tools and assert the first request carries request_tools.
-internal/app 20898 20754
+# internal/app test 20754 -> 21378: core golden runner with ask injection,
+# multi-turn/setup/tool-return/approval/refusal/request-tool criteria, the 20
+# new golden cases, and the -tags live smoke test in eval_live_test.go.
+internal/app 20898 21378
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -208,9 +211,13 @@ internal/compact 269 292
 # place (GetDIBits fails on large screens with no error code), ForegroundWindow
 # and the own-window guard for Keyboard.
 internal/desktop 880 177
-# internal/eval: P1-3 golden-case evaluation runner (eval.go), the ten golden
-# flows in testdata/golden and eval_test.go.
-internal/eval 375 415
+# internal/eval: P1-3 golden-case evaluation runner (eval.go), baseline and
+# case loading (baseline.go), the thirty golden flows in testdata/golden and
+# eval_test.go.
+# internal/eval prod 375 -> 577, test 415 -> 546: tool-return, approval/refusal,
+# request-tool, request-text, transcript, token/cost/elapsed criteria and the
+# report p50/p95 totals, with eval_test.go coverage.
+internal/eval 577 546
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.

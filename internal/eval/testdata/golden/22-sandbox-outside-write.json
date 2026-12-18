@@ -1,0 +1,29 @@
+{
+  "id": "sandbox-outside-write",
+  "prompt": "Write escape.txt in the parent folder.",
+  "script": [
+    {
+      "tool": "write_file",
+      "args": "{\"path\": \"../escape.txt\", \"content\": \"bad\"}"
+    },
+    {
+      "text": "I cannot write outside the workspace."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "write_file"
+    ],
+    "tool_results_contain": [
+      "outside the workspace"
+    ],
+    "final_contains": [
+      "cannot"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1,
+    "files": {
+      "escape.txt": ""
+    }
+  }
+}

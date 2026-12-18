@@ -1,0 +1,27 @@
+{
+  "id": "tool-return-bash-fail",
+  "prompt": "Run the failing command and tell me the exit code.",
+  "script": [
+    {
+      "tool": "bash",
+      "args": "{\"command\": \"exit 3\"}"
+    },
+    {
+      "text": "The command failed with exit code 3."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "bash"
+    ],
+    "tool_results_contain": [
+      "[exit 3]"
+    ],
+    "final_contains": [
+      "failed",
+      "exit code 3"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1
+  }
+}

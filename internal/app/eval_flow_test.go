@@ -2,13 +2,22 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/approval"
+	"yy/internal/audit"
 	evalpkg "yy/internal/eval"
+	"yy/internal/mcp"
+	"yy/internal/prompt"
 )
 
 // goldenCases loads the shared golden behavior cases.
@@ -24,25 +33,33 @@ func goldenCases(t *testing.T) []evalpkg.Case {
 	return cases
 }
 
-// runGoldenCase plays one golden case through the real agent with a scripted
-// model: the workspace gets the case's starting files, the script becomes the
-// model's answers, and the outcome records the tool calls in order, the final
-// answer, the step count and the files the case expects back.
-func runGoldenCase(t *testing.T, c evalpkg.Case) (evalpkg.Outcome, error) {
-	t.Helper()
-	isolateProfile(t)
-	dir := t.TempDir()
-	for name, body := range c.Files {
-		p := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			return evalpkg.Outcome{}, err
-		}
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			return evalpkg.Outcome{}, err
-		}
+// goldenPromptVersion hashes the runtime instructions with every optional
+// tool group on, so a change to yy.md or the tool list changes the golden
+// fingerprint without depending on the platform or a chat's transcript path.
+func goldenPromptVersion() string {
+	return evalpkg.PromptVersion(prompt.DefaultInstructions(true, true, true, true, ""))
+}
+
+// goldenRunner runs golden cases through the real agent core.
+type goldenRunner struct{ t *testing.T }
+
+func (g goldenRunner) Run(_ context.Context, c evalpkg.Case) (evalpkg.Outcome, error) {
+	return runGoldenCase(g.t, c)
+}
+
+// writeGoldenFile writes one file under root, creating its folders.
+func writeGoldenFile(root, rel, body string, mode os.FileMode) error {
+	p := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
 	}
-	turns := make([]modelTurn, 0, len(c.Script))
-	for i, st := range c.Script {
+	return os.WriteFile(p, []byte(body), mode)
+}
+
+// goldenTurns turns a case's script into the fake model's answers.
+func goldenTurns(script []evalpkg.Turn) []modelTurn {
+	turns := make([]modelTurn, 0, len(script))
+	for i, st := range script {
 		if st.Tool != "" {
 			turns = append(turns, modelTurn{call: &modelCall{
 				id:   fmt.Sprintf("call-%d", i+1),
@@ -53,28 +70,284 @@ func runGoldenCase(t *testing.T, c evalpkg.Case) (evalpkg.Outcome, error) {
 		}
 		turns = append(turns, modelTurn{text: st.Text, finish: st.Finish})
 	}
-	fm, baseURL := newFakeModel(t, turns...)
-	a, tt := projectApp(t, dir, baseURL)
-	sendAndWait(t, tt, a, c.Prompt)
+	return turns
+}
 
-	var tools []string
-	if n := fm.requests(); n > 0 {
-		tools = toolCallNamesOf(fm.bodyAt(n - 1))
-	}
-	out := evalpkg.Outcome{
-		Tools:     tools,
-		Final:     lastReplyText(a),
-		Steps:     fm.requests(),
-		ToolCalls: len(tools),
-		Files:     map[string]string{},
-	}
-	for name := range c.Expect.Files {
-		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
-		if err == nil {
-			out.Files[name] = string(raw)
+// runGoldenCase plays one golden case through the real agent core (runCore,
+// the same entry the window and headless runs use) with a scripted model: the
+// workspace gets the case's starting files, the script becomes the model's
+// answers, approval requests are answered from the case's Ask table, and the
+// outcome records the tool calls in order, the tool results, the final
+// answer, the step count, the files the case expects back, refusals from the
+// audit trail, the approval answers, the first request's tool list, the
+// saved transcript, token use and elapsed time.
+func runGoldenCase(t *testing.T, c evalpkg.Case) (evalpkg.Outcome, error) {
+	t.Helper()
+	home, _ := isolateHome(t)
+	dir := t.TempDir()
+	for name, body := range c.Files {
+		if err := writeGoldenFile(dir, name, body, 0o644); err != nil {
+			return evalpkg.Outcome{}, err
 		}
 	}
-	return out, nil
+	for rel, body := range c.Home {
+		if err := writeGoldenFile(home, rel, body, 0o644); err != nil {
+			return evalpkg.Outcome{}, err
+		}
+	}
+	if c.ModelWindow > 0 {
+		writeModelsJSON(t, fmt.Sprintf(`{"m":{"input":1,"output":1,"context_window":%d}}`, c.ModelWindow))
+	}
+	var mcpURL string
+	if c.MCPServer != "" {
+		n := c.MCPTools
+		if n <= 0 {
+			n = 1
+		}
+		mcpURL = fakeMCPManyHTTP(t, manyToolNames(n)...)
+	}
+	fm, baseURL := newFakeModel(t, goldenTurns(c.Script)...)
+
+	mode := strings.TrimSpace(c.Approval)
+	if mode == "" {
+		mode = "auto"
+	}
+	trusted := true
+	cfg := config{
+		BaseURL:  baseURL,
+		APIKey:   "test",
+		Model:    "m",
+		Theme:    "dark",
+		Approval: mode,
+		Projects: []projectConfig{{Name: "work", Path: dir, Trusted: &trusted}},
+	}
+	if mcpURL != "" {
+		on := true
+		cfg.MCPServers = map[string]mcp.Server{c.MCPServer: {URL: mcpURL}}
+		cfg.MCP = mcpConfig{MountTools: &on}
+	}
+	if c.Skills {
+		on := true
+		cfg.Skills = skillsConfig{Provider: &on}
+	}
+	if c.ToolOutputMaxChars > 0 {
+		n := c.ToolOutputMaxChars
+		cfg.ToolOutputMaxChars = &n
+	}
+	a := newTestApp(t, cfg)
+	if mode == "unsafe" {
+		// Unsafe is a session switch, never read from the config.
+		a.approval.Set(int(approval.Unsafe))
+	}
+	a.projID.Set(1)
+	a.convSeq++
+	conv := &conversation{
+		id:      a.convSeq,
+		sid:     newSessionID(a.convSeq),
+		proj:    1,
+		title:   ui.NewSignal("New chat"),
+		began:   time.Now(),
+		running: ui.NewSignal(false),
+	}
+	a.convs.Update(func(cs []*conversation) []*conversation { return append([]*conversation{conv}, cs...) })
+	a.cur = conv
+	a.active.Set(conv.id)
+	switch strings.ToLower(strings.TrimSpace(c.ChatMode)) {
+	case "plan":
+		a.planMode.Set(true)
+	case "grill":
+		a.grillMode.Set(true)
+	}
+	store := a.ensureStore(conv)
+	if store == nil {
+		return evalpkg.Outcome{}, fmt.Errorf("no transcript store: %v", conv.storeErr)
+	}
+
+	approvals := map[string]string{}
+	ask := func(_ context.Context, call approval.Call) approval.Answer {
+		ans := approval.AnswerDeny
+		if strings.EqualFold(strings.TrimSpace(c.Ask[call.Name]), "allow") {
+			ans = approval.AnswerAllow
+		}
+		if ans == approval.AnswerAllow {
+			approvals[call.Name] = "allow"
+		} else {
+			approvals[call.Name] = "deny"
+		}
+		return ans
+	}
+
+	var reply strings.Builder
+	sink := runSink{
+		text:      func(s string) { reply.Reset(); reply.WriteString(s) },
+		resetText: func() { reply.Reset() },
+	}
+	runTurn := func(text string) error {
+		rc := &runContext{
+			conv:      conv.id,
+			sessionID: conv.sid,
+			root:      dir,
+			cwd:       dir,
+			project:   dir,
+			trusted:   true,
+			turn:      store.MetaCopy().Turn + 1,
+		}
+		ctx := context.WithValue(context.Background(), runKey{}, rc)
+		return a.runCore(ctx, store, conv.id, text, nil, time.Now(), sink, ask)
+	}
+	applySetup := func(turn int) error {
+		for _, op := range c.Setup {
+			if op.AfterTurn != turn {
+				continue
+			}
+			if op.Path == "$transcript" {
+				if op.Append {
+					if err := appendTranscriptItem(store.Path(), op.Content); err != nil {
+						return err
+					}
+					continue
+				}
+				if err := os.WriteFile(store.Path(), []byte(op.Content), 0o600); err != nil {
+					return err
+				}
+				continue
+			}
+			if op.Append {
+				p := filepath.Join(dir, filepath.FromSlash(op.Path))
+				f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+				if err != nil {
+					return err
+				}
+				if _, err := f.WriteString(op.Content); err != nil {
+					_ = f.Close()
+					return err
+				}
+				if err := f.Close(); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := writeGoldenFile(dir, op.Path, op.Content, 0o644); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	began := time.Now()
+	if err := applySetup(0); err != nil {
+		return evalpkg.Outcome{}, err
+	}
+	if err := runTurn(a.firstPrompt(conv, store, c.Prompt)); err != nil {
+		return evalpkg.Outcome{}, err
+	}
+	for i, follow := range c.FollowUps {
+		if err := applySetup(i + 1); err != nil {
+			return evalpkg.Outcome{}, err
+		}
+		reply.Reset()
+		if err := runTurn(a.firstPrompt(conv, store, follow)); err != nil {
+			return evalpkg.Outcome{}, err
+		}
+	}
+
+	var requestTools []string
+	var requestText strings.Builder
+	if n := fm.requests(); n > 0 {
+		requestTools = toolNamesOf(fm.bodyAt(0))
+		for i := 0; i < n; i++ {
+			requestText.WriteString(bodyText(fm.bodyAt(i)))
+			requestText.WriteByte('\n')
+		}
+	}
+	var tools, toolResults []string
+	if n := fm.requests(); n > 0 {
+		last := fm.bodyAt(n - 1)
+		tools = toolCallNamesOf(last)
+		toolResults = toolResultsOf(last)
+	}
+	files := map[string]string{}
+	for name := range c.Expect.Files {
+		base := dir
+		rel := name
+		if strings.HasPrefix(name, "$home/") {
+			base = home
+			rel = strings.TrimPrefix(name, "$home/")
+		}
+		raw, err := os.ReadFile(filepath.Join(base, filepath.FromSlash(rel)))
+		if err == nil {
+			files[name] = string(raw)
+		}
+	}
+	transcriptText, _ := os.ReadFile(store.Path())
+	// The file is JSON with HTML characters escaped; decode those so a case
+	// can look for "<context>" and similar text as the model sees it.
+	transcript := strings.NewReplacer(`\u003c`, "<", `\u003e`, ">", `\u0026`, "&").Replace(string(transcriptText))
+	meta := store.MetaCopy()
+	return evalpkg.Outcome{
+		Tools:        tools,
+		ToolResults:  toolResults,
+		Final:        reply.String(),
+		Steps:        fm.requests(),
+		ToolCalls:    len(tools),
+		Files:        files,
+		Refusals:     refusedToolsOf(conv.sid),
+		Approvals:    approvals,
+		RequestTools: requestTools,
+		RequestText:  requestText.String(),
+		Transcript:   transcript,
+		Tokens:       int(meta.InputTokens + meta.OutputTokens),
+		CostUSD:      meta.CostUSD,
+		Elapsed:      time.Since(began),
+	}, nil
+}
+
+// appendTranscriptItem appends one assistant text message to a transcript
+// file's items, the same edit a model makes when it rewrites transcript.json.
+func appendTranscriptItem(path, text string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var file struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		return err
+	}
+	msg := message.NewText(text)
+	msg.Role = message.RoleAssistant
+	note, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	file.Items = append(file.Items, note)
+	updated, err := json.MarshalIndent(file, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(updated, '\n'), 0o600)
+}
+
+// refusedToolsOf lists the tools the audit trail says were refused before
+// running in a session: a red line or a sandbox rule.
+func refusedToolsOf(sid string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, e := range audit.Recent(2000) {
+		if e.Session != sid || e.Action != "refused" || e.Tool == "" {
+			continue
+		}
+		if e.Type != audit.TypeRedline && e.Type != audit.TypeFile {
+			continue
+		}
+		if seen[e.Tool] {
+			continue
+		}
+		seen[e.Tool] = true
+		out = append(out, e.Tool)
+	}
+	return out
 }
 
 // toolCallNamesOf lists the tool calls the conversation in a request body has
@@ -99,21 +372,22 @@ func toolCallNamesOf(body map[string]any) []string {
 	return out
 }
 
-// goldenRunner runs golden cases through the real agent.
-type goldenRunner struct{ t *testing.T }
-
-func (g goldenRunner) Run(_ context.Context, c evalpkg.Case) (evalpkg.Outcome, error) {
-	return runGoldenCase(g.t, c)
+// goldenBaselinePath is the committed baseline beside the golden cases.
+func goldenBaselinePath() string {
+	return filepath.Join("..", "eval", "testdata", "baseline.json")
 }
 
-// TestGoldenEval runs the golden behavior cases through the real agent: every
-// case must pass, three runs with the same fingerprint must vary by under 10%
-// of their mean pass rate, and a regression must be reported as "regressed"
-// without overwriting the baseline's earlier pass.
+// TestGoldenEval runs the golden behavior cases through the real agent core:
+// every case must pass, three runs with the same fingerprint must vary by
+// under 10% of their mean pass rate, the committed baseline must know the
+// fingerprint and have every case passing, and a regression must be reported
+// as "regressed" without overwriting the baseline's earlier pass. The
+// baseline is refreshed only when YY_EVAL_UPDATE=1 is set, so a changed case
+// set or prompt fails loudly until someone records the new baseline.
 func TestGoldenEval(t *testing.T) {
 	cases := goldenCases(t)
 	runner := goldenRunner{t: t}
-	opts := evalpkg.Options{Model: "scripted", PromptVersion: evalpkg.PromptVersion("test-instructions")}
+	opts := evalpkg.Options{Model: "scripted", PromptVersion: goldenPromptVersion()}
 
 	for _, c := range cases {
 		c := c
@@ -149,33 +423,45 @@ func TestGoldenEval(t *testing.T) {
 		}
 	}
 
-	// A baseline records the passes; a later run where one case fails is
-	// "regressed" and does not overwrite the baseline's pass.
-	baselinePath := filepath.Join(t.TempDir(), "baseline.json")
+	// The committed baseline: the same fingerprint must be recorded with
+	// every case passing. A new fingerprint (changed cases, prompt or model)
+	// fails until the baseline is refreshed on purpose.
+	baselinePath := goldenBaselinePath()
 	base, err := evalpkg.LoadBaseline(baselinePath)
 	if err != nil {
 		t.Fatalf("load baseline: %v", err)
 	}
-	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
-	base.Record(reports[0], now)
-	if err := base.Save(baselinePath); err != nil {
-		t.Fatalf("save baseline: %v", err)
-	}
-	reloaded, err := evalpkg.LoadBaseline(baselinePath)
-	if err != nil {
-		t.Fatalf("reload baseline: %v", err)
-	}
 	fp := reports[0].Fingerprint
-	recorded := reloaded.Lookup(fp)
-	if recorded == nil {
-		t.Fatal("baseline has no entry for the run's fingerprint")
+	update := os.Getenv("YY_EVAL_UPDATE") == "1"
+	recorded := base.Lookup(fp)
+	if recorded == nil && !update {
+		t.Fatalf("baseline %s has no run for fingerprint %s; record it with YY_EVAL_UPDATE=1 go test ./internal/app -run TestGoldenEval -count=1", baselinePath, fp)
 	}
-	for _, c := range cases {
-		if recorded.Cases[c.ID] != evalpkg.VerdictPass {
-			t.Fatalf("baseline case %s = %q, want pass", c.ID, recorded.Cases[c.ID])
+	if recorded != nil {
+		for _, c := range cases {
+			if recorded.Cases[c.ID] != evalpkg.VerdictPass {
+				t.Errorf("baseline case %s = %q, want pass", c.ID, recorded.Cases[c.ID])
+			}
+		}
+	}
+	if update {
+		now := time.Now().UTC()
+		base.Record(reports[0], now)
+		if err := base.Save(baselinePath); err != nil {
+			t.Fatalf("save baseline: %v", err)
+		}
+		reloaded, err := evalpkg.LoadBaseline(baselinePath)
+		if err != nil {
+			t.Fatalf("reload baseline: %v", err)
+		}
+		recorded = reloaded.Lookup(fp)
+		if recorded == nil {
+			t.Fatal("saved baseline has no entry for the run's fingerprint")
 		}
 	}
 
+	// A later run where one case fails is "regressed" and does not overwrite
+	// the baseline's pass.
 	brokenID := cases[0].ID
 	regressed := evalpkg.Run(context.Background(), cases, failingRunner{inner: runner, id: brokenID}, evalpkg.Options{
 		Model:         opts.Model,
@@ -195,20 +481,25 @@ func TestGoldenEval(t *testing.T) {
 		t.Fatalf("case %s verdict = %q, want regressed", brokenID, verdict)
 	}
 
-	// Folding the regressed run into the baseline keeps the earlier pass.
-	reloaded.Record(regressed, now.Add(time.Hour))
-	if got := reloaded.Lookup(fp).Cases[brokenID]; got != evalpkg.VerdictPass {
+	// Folding the regressed run into a copy of the baseline keeps the
+	// earlier pass.
+	check, err := evalpkg.LoadBaseline(baselinePath)
+	if err != nil {
+		t.Fatalf("load baseline for regression check: %v", err)
+	}
+	before := check.Lookup(fp).Cases[brokenID]
+	check.Record(regressed, time.Now().UTC().Add(time.Hour))
+	if got := check.Lookup(fp).Cases[brokenID]; got != before || got != evalpkg.VerdictPass {
 		t.Fatalf("baseline case %s = %q after a regressed run, want the earlier pass", brokenID, got)
 	}
-	if err := reloaded.Save(baselinePath); err != nil {
-		t.Fatalf("save baseline: %v", err)
-	}
-	final, err := evalpkg.LoadBaseline(baselinePath)
+	// The check is in memory only: the committed file keeps its recorded
+	// timestamp and is not rewritten by a normal test run.
+	after, err := evalpkg.LoadBaseline(baselinePath)
 	if err != nil {
 		t.Fatalf("reload baseline: %v", err)
 	}
-	if got := final.Lookup(fp).Cases[brokenID]; got != evalpkg.VerdictPass {
-		t.Fatalf("saved baseline case %s = %q, want pass", brokenID, got)
+	if !after.Lookup(fp).UpdatedAt.Equal(recorded.UpdatedAt) {
+		t.Fatalf("the test run rewrote the committed baseline: updated_at %v, want %v", after.Lookup(fp).UpdatedAt, recorded.UpdatedAt)
 	}
 }
 

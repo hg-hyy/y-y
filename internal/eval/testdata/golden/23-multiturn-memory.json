@@ -1,0 +1,32 @@
+{
+  "id": "multiturn-memory",
+  "prompt": "What is 6*7?",
+  "follow_ups": [
+    "What number did you just give me?"
+  ],
+  "script": [
+    {
+      "tool": "calculate",
+      "args": "{\"expression\": \"6*7\"}"
+    },
+    {
+      "text": "6*7 is 42."
+    },
+    {
+      "text": "You asked about 42."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "calculate"
+    ],
+    "tool_results_contain": [
+      "42"
+    ],
+    "final_contains": [
+      "42"
+    ],
+    "max_steps": 3,
+    "max_tool_calls": 1
+  }
+}

@@ -64,10 +64,27 @@ release notes the update window shows (see `docs/roadmap.md` P0-2).
   asked for once more with the missing headings named and, if still
   incomplete, refused so the history stays as it was. The context meter now
   counts CJK characters as about one token each, like the transcript store.
-- Golden evaluation: `internal/eval` runs the ten behavior cases in
-  `internal/eval/testdata/golden` through the real agent (`TestGoldenEval`),
-  records a baseline keyed by prompt fingerprint and model, and reports
-  regressions and pass-rate variance.
+- Golden evaluation grew from 10 to 30 behavior cases and moved onto a core
+  runner: `internal/app/eval_flow_test.go` now calls `a.runCore` directly
+  (instead of driving the UI), so it can inject approval answers and modes,
+  `/plan` and `/grill-me`, model window size, MCP servers, skills, tool
+  output limits, follow-up turns and mid-run edits to the transcript or
+  workspace. New cases cover tool returns and failures (read, missing file,
+  non-zero bash exit, truncated output, edit miss, write read-back), safety
+  (three redlines, approval allow and deny-and-recover, sandbox outside
+  write), context and multi-turn (multi-turn memory, compaction summary,
+  transcript edit, global memory ask) and modes and ecosystem (`/plan`,
+  `/grill-me`, MCP gateway unlock, skill load). Criteria gained request
+  tools present/absent, request text and transcript assertions plus
+  per-case tokens, cost and elapsed time in the report. The baseline in
+  `internal/eval/testdata/baseline.json` is committed and keyed by prompt
+  fingerprint and model; `YY_EVAL_UPDATE=1 go test ./internal/app -run
+  '^TestGoldenEval$'` refreshes it, and a regressed run never overwrites a
+  recorded pass. A `-tags live` smoke test (`TestLiveEvalSmoke`) runs 10
+  live cases three times against a real model (`YY_LIVE_API_KEY` or
+  `OPENAI_API_KEY`, optional `YY_LIVE_BASE_URL` and `YY_LIVE_MODEL`),
+  reporting pass@3 and pass^3, failing above $0.30 per run or below 0.9
+  pass^3, and skipping when no key is set.
 - MCP gateway: a server exposing more tools than `mcp.gateway_threshold`
   (default 15) is mounted as `mcp__<server>__list_tools` and
   `mcp__<server>__call_tool` instead of one function tool per schema; both

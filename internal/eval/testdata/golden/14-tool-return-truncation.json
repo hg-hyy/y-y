@@ -1,0 +1,27 @@
+{
+  "id": "tool-return-truncation",
+  "prompt": "Print a long line and summarize it.",
+  "tool_output_max_chars": 80,
+  "script": [
+    {
+      "tool": "bash",
+      "args": "{\"command\": \"echo 0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\"}"
+    },
+    {
+      "text": "The output was truncated in the middle."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "bash"
+    ],
+    "tool_results_contain": [
+      "characters omitted"
+    ],
+    "final_contains": [
+      "truncated"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1
+  }
+}
