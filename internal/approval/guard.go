@@ -47,6 +47,13 @@ func Guard(cfg GuardConfig) agent.Middleware {
 			}
 			return reason, nil
 		}
+		if verdict, id, ok := guard.DecideCommand(name, inv.Arguments); ok && verdict == "deny" {
+			reason := commandRuleReason(id)
+			if cfg.OnRuleRefusal != nil {
+				cfg.OnRuleRefusal(ctx, call, reason)
+			}
+			return reason, nil
+		}
 		if cfg.OnInvoke != nil {
 			cfg.OnInvoke(ctx, call)
 		}

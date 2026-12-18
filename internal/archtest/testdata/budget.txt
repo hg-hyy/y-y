@@ -195,9 +195,11 @@ cmd/yy 12 0
 # (rulessettings.go); the rules flow test covers the three actions and moving.
 # internal/app test 21672 -> 21680: the rules flow test checks that a single
 # rule card still shows Up and Down and that moving past an end does nothing.
-# internal/app prod 21573 -> 21733, test 21680 -> 21751: P0-2 program blacklist card on
+# internal/app prod 21573 -> 21938, test 21680 -> 21825: P0-2 program blacklist card on
 # the security page (guardsettings.go, guardForm in view.go) with guardsettings_test.go.
-internal/app 21733 21751
+# internal/app prod 21733 -> 21938, test 21751 -> 21825: P0-3 command rules card
+# (settingsCommands in guardsettings.go, form fields in guardForm) and its UI test.
+internal/app 21938 21825
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -233,7 +235,9 @@ internal/applog 105 95
 # requesttools_test.go.
 # internal/approval prod 1560 -> 1594, test 1832 -> 1866: program blacklist check in
 # Mode.Decide and DecideCall, Guard moved to guard.go with OnRuleRefusal, program_test.go.
-internal/approval 1594 1866
+# internal/approval prod 1594 -> 1638, test 1866 -> 1935: command rule decision
+# (commandrule.go, DecideCall/Mode.Decide/Guard checks) with command_test.go.
+internal/approval 1638 1935
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 internal/archtest 4 606
@@ -269,9 +273,11 @@ internal/filelock 161 74
 # internal/hooks prod 227 -> 242, test 152 -> 174: N2 Runner.OnRun callback and test.
 # internal/hooks prod 242 -> 316, test 174 -> 243: N2 signed hooks.json (Load/Pending/
 # Confirm/CommandHash in file.go) and file_test.go coverage.
-# internal/guard: signed guard lists in ~/.yy (program_blacklist.json now; command and
-# network rules follow) with program_test.go.
-internal/guard 305 121
+# internal/guard: signed guard lists in ~/.yy (program_blacklist.json and
+# command_rules.json) with program_test.go and command_test.go.
+# internal/guard prod 305 -> 611, test 121 -> 236: P0-3 command rules
+# (command.go: ordered allow/ask/deny patterns, glob matching, CRUD, confirm).
+internal/guard 611 236
 internal/hooks 316 243
 # internal/mcp prod 1398 -> 1565, test 902 -> 1076: N5 serve hardening (workspace
 # check, --allow-bash switch, workspace-only chats, call audit in safety.go) and tests.
@@ -306,7 +312,9 @@ internal/models 184 157
 # read its command text like bash's.
 # internal/policy prod 1396 -> 1481, test 736 -> 775: CommandPrograms reads the program
 # names of a shell command including wrapper commands (programs.go), programs_test.go.
-internal/policy 1481 775
+# internal/policy prod 1481 -> 1546, test 775 -> 816: CommandSegments lists the simple
+# command lines of a shell call including nested wrapper commands (commands.go).
+internal/policy 1546 816
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and

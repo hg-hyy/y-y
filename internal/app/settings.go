@@ -165,6 +165,7 @@ func (a *app) settingsSecurity() {
 		})
 		settingsCard(tr("Sandbox rules", "沙箱规则"), a.settingsRules)
 		settingsCard(tr("Program blacklist", "程序黑名单"), a.settingsPrograms)
+		settingsCard(tr("Command rules", "命令规则"), a.settingsCommands)
 		settingsCard(tr("Standing allows", "始终允许"), a.settingsStandingAllows)
 		settingsCard(tr("Trusted folders", "信任目录"), a.settingsTrust)
 		settingsCard(tr("Hooks", "Hooks"), a.settingsHooks)

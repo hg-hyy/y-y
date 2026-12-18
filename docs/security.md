@@ -103,6 +103,9 @@
    从 `bash`/`bash_async` 的命令文本解析程序名（含 `powershell -Command`、`cmd /c`、`bash -c` 嵌套命令与 `sudo`/`env` 等前缀），
    命中即拒绝（所有模式包括 `unsafe`，不弹窗、写审计 `file`/`refused`）；设置面板「安全」页的「程序黑名单」卡片可增删、禁用/启用、清空、确认未签名文件。
    黑名单只看命令文本，脚本或变量间接启动的程序看不到。
+   **命令规则**：`%USERPROFILE%\.yy\command_rules.json`（签名）按顺序保存 `allow`/`ask`/`deny` 命令模式（如 `git status*`、`curl *`、`rm -rf *`，`*` 匹配任意字符含空格与斜杠、`?` 匹配单字符、忽略大小写），
+   对 `bash`/`bash_async` 的每条简单命令（含嵌套 wrapper 内命令）匹配，**首条命中生效**：`deny` 在所有模式（含 `unsafe`）硬拒并写审计 `file`/`refused`；
+   `ask` 除 `unsafe` 外弹窗询问；`allow` 直接放行该命令（跳过能力审批与 shell 写检查，但红线与程序黑名单仍先判）。设置面板「安全」页的「命令规则」卡片可添加、修改、上移/下移、禁用/启用、删除、清空、确认未签名文件。
 2. **路径规则与能力审批**：
    - `bash` 在非 `unsafe` 模式下先过两条命令文本检查：通过 Windows 输入 API 模拟键鼠 → 询问并提示改用 `desktop_*`；
      写工作区外的路径 → 询问（原因显示工作区根）。命中时不走后面的能力默认放行，也不能被记住或始终允许。
@@ -189,6 +192,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 用户路径规则（可选，可在设置面板「安全」页或审批弹窗「始终允许」编辑；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\sandbox_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略；文件工具与 shell 都不能写（`floor-yy-rules` 拒绝） |
 | 跨会话始终允许键（「始终允许」写入；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\standing_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略 |
 | 程序黑名单（设置面板「安全」页编辑；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\program_blacklist.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略 |
+| 命令规则（设置面板「安全」页编辑；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\command_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略；首条命中生效 |
 | 签名密钥、审计密钥/锚点/锁、会话锁文件 | `%LOCALAPPDATA%\yy\`（`seal.key`、`audit.key`、`audit.anchor`、`audit.lock`、`locks/`） | 目录 0700，密钥 0600；DPAPI 封装，在 `~/.yy` 之外 |
 | `/export` 导出的 Markdown | `%USERPROFILE%\.yy\exports\<sid>.md` | 目录 0700，文件 0600 |
 | 运行日志（启动、轮次、错误、崩溃堆栈，不含对话内容） | `%USERPROFILE%\.yy\logs\yy.log` | 目录 0700，文件 0600 |

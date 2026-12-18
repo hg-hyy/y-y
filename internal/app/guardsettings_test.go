@@ -69,3 +69,77 @@ func TestSecurityPageProgramBlacklist(t *testing.T) {
 		t.Fatal("Confirm blacklist did not sign the file")
 	}
 }
+
+// TestSecurityPageCommandRules checks the command rules card of the security
+// page: adding a rule, editing it, switching it off and on, deleting it and
+// confirming an unsigned file.
+func TestSecurityPageCommandRules(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	trusted := true
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, tt := projectAppWith(t, dir, baseURL, &trusted)
+	a.openSettingsOn(settingsSecurityTab)
+	tt.Frame()
+	if !tt.HasText("Command rules") || !tt.HasText("No command rules yet.") {
+		t.Fatalf("the command rules card is missing: %q", tt.Texts())
+	}
+	a.guard.command.Set("git status*")
+	a.guard.cmdVerdict.Set("allow")
+	tt.Frame()
+	clickInSettings(t, tt, "Add command rule")
+	tt.Frame()
+	rules, signed, err := guard.CommandRules()
+	if err != nil || !signed || len(rules) != 1 || rules[0].Pattern != "git status*" || rules[0].Verdict != "allow" {
+		t.Fatalf("after Add command rule: %+v signed=%v err=%v", rules, signed, err)
+	}
+	if !tt.HasText("git status*") {
+		t.Fatalf("the command rule is not listed: %q", tt.Texts())
+	}
+	clickInSettings(t, tt, "Disable")
+	rules, _, _ = guard.CommandRules()
+	if len(rules) != 1 || !rules[0].Disabled {
+		t.Fatalf("Disable left %+v", rules)
+	}
+	clickInSettings(t, tt, "Enable")
+	rules, _, _ = guard.CommandRules()
+	if len(rules) != 1 || rules[0].Disabled {
+		t.Fatalf("Enable left %+v", rules)
+	}
+	// Editing changes the pattern and verdict in place.
+	clickInSettings(t, tt, "Edit")
+	tt.Frame()
+	a.guard.command.Set("git *")
+	a.guard.cmdVerdict.Set("ask")
+	tt.Frame()
+	clickInSettings(t, tt, "Save changes")
+	tt.Frame()
+	rules, _, _ = guard.CommandRules()
+	if len(rules) != 1 || rules[0].Pattern != "git *" || rules[0].Verdict != "ask" {
+		t.Fatalf("after Save changes: %+v", rules)
+	}
+	clickInSettings(t, tt, "Delete")
+	tt.Frame()
+	rules, _, _ = guard.CommandRules()
+	if len(rules) != 0 || !tt.HasText("No command rules yet.") {
+		t.Fatalf("Delete left %+v, texts %q", rules, tt.Texts())
+	}
+	// An unsigned file is flagged and can be confirmed.
+	home, _ := yyhome.Dir()
+	if err := os.WriteFile(filepath.Join(home, "command_rules.json"),
+		[]byte(`{"rules":[{"pattern":"curl *","verdict":"deny"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.guardChanged()
+	tt.Frame()
+	if !tt.HasText("changed outside yy") || !tt.HasText("Confirm command rules") {
+		t.Fatalf("an unsigned command rules file is not flagged: %q", tt.Texts())
+	}
+	if err := tt.Click("Confirm command rules"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, signed, _ := guard.CommandRules(); !signed {
+		t.Fatal("Confirm command rules did not sign the file")
+	}
+}
