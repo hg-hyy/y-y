@@ -28,15 +28,17 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
      - 边界（只拦写不拦读（凭据目录除外）、`LocalLow` 可写、命名管道/COM 不受 MIC 保护、Linux 不隐藏凭据目录、macOS 无实现、Git Bash 与另一个 MSYS2 程序同开时沙箱内起不来并给出明确错误）见 [`security.md`](security.md) 第 1 节与 [`sandbox.md`](sandbox.md) 第八节。
   6. 拆包 **Phase 3b**：agent 内核迁入 `internal/runtime`（`core.go` 的 `Core`/`Sink`/`TurnLimits`/`Approver`、`browser.go`+`browser_script.go` 的 `Browser`/`Page`、`mcp.go` 的工具组与网关、`skills.go`/`install.go`/`llm.go`）；`app` 侧只留薄适配（`runCore` 组装 `runtime.Core`，`browsertools.go` 用 `mygoPage` 实现 `runtime.Page`）；同时修 P0：`done()` 收尾入 `defer`、取消改为按会话 `cancels` map（`stop()` 只停当前会话，补 `TestStopTargetsOwnConversation`）。`archtest` 2d 放宽为允许 runtime 使用 `tools`（仍禁 app/ui/platform）。
 - 发布后在 `main` 上完成、**不在 v0.1.4 二进制里**：CI 的 race job 改为 `pwsh` 运行（Git Bash 父进程的 MSYS2 共享命名空间会让 Low 沙箱子进程打不开 `\BaseNamedObjects\msys-2.0S5-*`）；`tools/bashsandbox.go` 的 `gitBashSandboxConflict`（由 `bash.go` 调用）对「沙箱内 Git Bash 因另一个 MSYS2 进程而启动失败」返回明确错误（仅源码）；`ci.yml`/`release.yml` 的 checkout 改为 `fetch-depth: 0`（D8 需要历史提交）。
+- **auto-pr 工作流 P0（已落地，源码/脚本层）**：`scripts/auto-pr/risk_tier.py`（按改动路径分级 low/medium/high，high = 裁判自身与安全/钩子/审批/沙箱/构建清单）、`scripts/auto-pr/gh.py`（GitHub REST 封装：issue/PR/checks/失败日志/merge，token 只从文件或环境读，错误信息脱敏）、`scripts/auto-pr/guard.py`（拒绝读 token、push main、high 路径无豁免的 merge，风险算不出时 fail closed）；`.agents/skills/auto-pr{,-spec,-tdd,-verify,-pr,-retro}/SKILL.md` 六步流程；`.github/pull_request_template.md`（风险段 + 验收表 + 证据勾选）；用法与 hook 配置见 `scripts/auto-pr/README.md`。**注意**：工具层硬拦截需要 `pre_tool` hook（P1 未做），当前 `guard.py` 只能先配在 `pre_bash` 上过渡。
 - 设计阶段 Phase 0–8 已全部完成（真机 GUI 六场景人工走查待补，见 `handover-log.md` §3.1 B）。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§72）。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§73）。
 
 ## 3. 未做与下一步
 
 1. **拆包 Phase 4（未做）**：抽 UI 四包（`transcript` → `chatside` → `panel` → `settings`），视图函数从 `func (a *app)` 改为 `func (s *State) (c *ui.Context)`，对应测试迁出 `package app`；`app` 收敛为 composition root（Phase 5）。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
 2. **OS 级沙箱后续（未做）**：真正的断网（WFP/防火墙按进程规则，或 yy 内置出口代理并强制流量）、Linux 上隐藏凭据目录、macOS Seatbelt 后端、AppContainer 方案；已做的 Windows/Linux 边界见 [`security.md`](security.md) 第 1 节。
 3. **v0.1.4 人工验证（未做）**：安装包安装、免安装版解压运行、`v0.1.3 → v0.1.4` 自更新、回滚与拒绝篡改；`main` 上 CI 的 race job 改为 `pwsh` 后需确认全绿。步骤见 [`release.md`](release.md)。
-4. 其他路线项见 [`roadmap.md`](roadmap.md)。
+4. **auto-pr P1（未做）**：给 `internal/hooks` 增加 `pre_tool` 事件（`YY_TOOL`/`YY_TOOL_ARGS` 环境变量、非零退出即拒绝并回传 stderr），在 `internal/approval.Guard` 的工具中间件里接入，让 `scripts/auto-pr/guard.py` 能在所有工具调用前硬拦截（不只是 `bash`）；同步 `hooksettings.go`/`auditlog.go`/`doctor.go`/`docs/security.md`/测试/预算/facts。
+5. 其他路线项见 [`roadmap.md`](roadmap.md)。
 
 ## 4. 门禁与常用命令
 

@@ -389,5 +389,14 @@
     "topic": "research-dsh-cua",
     "as_of": "dba2678",
     "note": "调研 dsh CUA（7 包 / 593 文件 / 81,894 行；0.3.0 默认开启、应用级授权、四档打扰、held-input、输入空隙、app-cast）；与 yy 9 工具 / 1,900 行逐项对比，给 P0–P2 借鉴清单；未实跑"
+  },
+  {
+    "path": "docs/auto-pr/auto-pr.md",
+    "status": "reference",
+    "title": "agent 自动开 PR / 合 PR 的工作流（@verynormaldev 推文整理）",
+    "date": "2026-12-19",
+    "topic": "research-auto-pr",
+    "as_of": "dba2678",
+    "note": "X 推文原文与中文翻译 + 两张流程图；提炼四个可迁移设计（规格先行、一 issue 一 PR + worktree/TDD、附证据开 PR + CI 看守、按路径风险分级且裁判不可自审、retro 变自动检查）；对应落地见 scripts/auto-pr/ 与 .agents/skills/auto-pr*"
   }
 ]
