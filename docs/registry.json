@@ -14,8 +14,8 @@
     "title": "yy 安全模型",
     "date": "2026-12-19",
     "topic": "security",
-    "as_of": "493aab8",
-    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明; 2026-12-19 增 §3.1 产物预览不受信任渲染面（yyart:// + Untrusted + CSP）与测试命令；§3.1 模型产物预览隔离与 commitment:artifact-untrusted-preview 锚点"
+    "as_of": "1dc56df",
+    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明; 2026-12-19 增 §3.1 产物预览不受信任渲染面（yyart:// + Untrusted + CSP）与测试命令；§3.1 模型产物预览隔离与 commitment:artifact-untrusted-preview 锚点; P5 更新 hooks 7 事件、post_tool/pre_compact/matcher/timeout_seconds 与测试命令"
   },
   {
     "path": "docs/release.md",
@@ -159,8 +159,8 @@
     "title": "yy 交接文档（当前状态）",
     "date": "2026-12-19",
     "topic": "handover",
-    "as_of": "493aab8",
-    "note": "当前状态与门禁入口；§2 含 artifacts 预览（§79）与产品纪律/门禁（§80），历史范围 §1–§80"
+    "as_of": "1dc56df",
+    "note": "当前状态与门禁入口；§2 含 P5 能力补齐（§81），历史范围 §1–§81"
   },
   {
     "path": "docs/handover-log.md",
@@ -432,8 +432,8 @@
     "title": "yy 下阶段开发计划：阶段目标与验收标准",
     "date": "2026-12-19",
     "topic": "plan-next-phase",
-    "as_of": "9f4a483",
-    "note": "P0 决策门（已确认 D-1=A 极简默认、D-2=A 新默认迁移）、P1 安全止血与文档真实化（已完成）、P2 工具面单一真源与默认极简（已完成）、P3 外挂化治理（已完成）、P4 评测与门禁（已完成，含完成记录）、P5 按需能力补齐、P6 发布验收；含不做清单"
+    "as_of": "1dc56df",
+    "note": "P0 决策门（已确认 D-1=A 极简默认、D-2=A 新默认迁移）、P1 安全止血与文档真实化（已完成）、P2 工具面单一真源与默认极简（已完成）、P3 外挂化治理（已完成）、P4 评测与门禁（已完成，含完成记录）、P5 能力补齐（已完成，含完成记录）、P6 发布验收；含不做清单"
   },
   {
     "path": "docs/artifact-preview-design.md",
@@ -452,5 +452,14 @@
     "topic": "product-discipline",
     "as_of": "493aab8",
     "note": "产品宪法：极简内核 + 外挂工具组（默认只开核心组）、漂移轴、需求准入审计清单（目标漂移 + 安全风险 + 成本 + 删/并/下线清单 + 结论）、安全风险审计项、删/并/下线清单规则、PR 模板与 archtest 门禁（TestProductCoreGate）"
+  },
+  {
+    "path": "docs/provider-breadth-evaluation.md",
+    "status": "reference",
+    "title": "Provider 广度评估：非 OpenAI 兼容接口（G8）",
+    "date": "2026-12-19",
+    "topic": "research-provider-breadth",
+    "as_of": "b551181",
+    "note": "一页评估：yy 现仅支持 OpenAI Chat Completions 兼容接口（含兼容网关）；非兼容接口需协议/计费/鉴权/评测适配；结论本阶段不做（reject），给出触发条件与最小路径"
   }
 ]

@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§75）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§81）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -58,11 +58,19 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   6. 文档与探针：README（CI 必需门禁、评测口径）、`security.md`（Gates 作业与 golden 覆盖说明、测试命令）、`docs/next-phase-plan.md`（P4 标已完成 + 完成记录）、本文件、`handover-log.md` §78、`CHANGELOG.md` 0.2.0（同步 `internal/app/changelog.md`）、`registry.json`；探针：把 browser 组 `DefaultOn` 改回 `true`（默认面加回 `browser_*`）→ `TestDefaultSurfaceBudget` 红；删 `security.md` 一个承诺锚点 → `TestSecurityCommitments` 红；均还原后绿。
 - **Artifact 预览不受信任化与审计修复（2026-12-19，源码层，未发布）**：模型写的 HTML/SVG 从可信浏览器（`file://`）迁到独立 `Artifacts` 页签的不受信任预览（`yyart://` + `PageOptions{Untrusted: true, DevTools: disabled}` + CSP，2 MiB 上限、只认登记 id、`frame-ancestors 'none'`）；地址栏只把本地 HTML 当 `file://` 页面，本地 SVG 不再进可信浏览器；编辑正在预览的文件自动重载；卡片带类型徽标与最多 6 个版本按钮（`v<turn>` 是轮前快照，撤销快照跳过，worktree 聊天可用）；修复审计阻塞项（nil map panic、gofmt/BOM、预算与 facts、`isWebPage` 拆分、`loadInPreview` 丢请求、TOCTOU、Windows 路径大小写归一），新增 `TestPreviewViewIsUntrusted` / `TestPreviewNeverUsesTrustedBrowser` / `TestServeArtifactBoundaries` / `TestReloadArtifactReloadsOnlyShownPage` / `TestArtifactVersions*` 钉住边界；文档见 `docs/artifact-preview-design.md`、`docs/security.md` §3.1、`handover-log.md` §79。
 - **产品纪律与核心门禁（2026-12-19，源码层，未发布）**：新增产品宪法 [`product-discipline.md`](product-discipline.md)（目标、七条漂移轴、需求准入审计清单：目标漂移 + 安全风险 + 成本 + 删/并/下线清单 + 结论；安全风险审计项；删/并/下线规则）；PR 模板新增 `Product discipline audit` 必填段，`scripts/auto-pr/check_pr.py` 在 `PR evidence` 作业校验四项非空且 Verdict 为 admit/admit trimmed/reject；`docs/security.md` §3.1 加 `<!-- commitment:artifact-untrusted-preview -->` 并由 `TestSecurityCommitments` 钉住产物预览隔离；`internal/archtest` 新增 `TestProductCoreGate` 锁住文档注册/模板/校验脚本/锚点/默认只开核心组。后续任何需求（含调研落地）必须按该清单审计后才可合入，详见 `handover-log.md` §80。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§80）。
+- **P5 能力补齐（2026-12-19，源码层，未发布，均默认关）**：
+  1. 三层压缩（`compaction.tiers`）：`internal/compact/tiers.go` 按估算 token 占窗口 50% 剪枝较早工具结果（最近 2 轮完整、旧结果首尾 3 行 + `…[N chars pruned]`）、70% 六段摘要、90% 硬收敛（摘要 + system + 最新 4 条非 system 消息），摘要失败回滚原历史；`Result.Tier` 记 `prune`/`summary`/`collapse`；配置在 `internal/app/compactconfig.go`（从 `config.go` 拆出），`/doctor` 显示分层状态。
+  2. bash cwd 跟踪（`bash.cwd_tracking`）：`internal/app/bashcwd.go` 解析分段取 `cd`（引号内不分段），相对路径按当前 cwd 解析，`~`/`$`/通配/越界一律拒绝整条命令，仅 exit 0 时应用；跨命令带到同回合下一条 `bash`。
+  3. hooks 扩展：事件 5→7（加 `post_tool`、`pre_compact`）；每条可选 `matcher`（空/`*` 全部、尾 `*` 前缀、否则精确名，不匹配不起进程）与 `timeout_seconds`（默认 30 秒）；`post_tool` 只观察不阻断（`YY_TOOL`/`YY_TOOL_ARGS`/`YY_TOOL_RESULT` 截断 2000 字符/`YY_TOOL_OK`），`pre_compact` 在自动与溢出强制压缩前触发；`approval.Guard` 加 `PostTool` 回调，`app/guardhook.go` 的 `postToolHook` 与 bash 同沙箱/黑名单/审计，设置页哈希列表、`/doctor`、`hookedEvents` 同步。
+  4. todo 每轮注入：既有 `extensions.todo` 已每轮注入当前清单，补 `TestTodoListInjectedEachTurn` 钉住（开启后请求含 `### Current todo list` 与条目，system 含 `## Todo Items`，默认关不变）。
+  5. 只读子代理：既有 `research`（`tools.research` 默认关、只读工具集、独立 session、共享回合预算、2 分钟超时）补 `TestResearchIsOffByDefault` 与 `TestResearchTimeoutBoundsRun`（`researchTimeout` 改 `var` 便于测试缩短）。
+  6. provider 广度：出一页评估 [`provider-breadth-evaluation.md`](provider-breadth-evaluation.md)，本阶段结论 `reject`（不改默认面、不新增协议适配），附触发条件与最小路径。
+  7. 预算与门禁：`budget.txt` 上调 app/runtime/approval/compact/hooks（带注释）；`config.go` 拆出 `compactconfig.go` 守住 500 行；`facts.md` 重生成；默认工具面仍 13 工具 / 3,424 schema 字符（`TestDefaultSurfaceBudget`/`TestToolSurfaceMatrix` 绿），全量 `go test ./...` 与 `internal/archtest` 绿。详见 `handover-log.md` §81。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§81）。
 
 ## 3. 未做与下一步
 
-0. **P5 能力补齐（按需，下一步）与 P6 发布**：按 `docs/next-phase-plan.md` §6 选做（三层压缩阈值、cwd 跟踪、hooks matcher/post_tool、todo 注入等，每项独立开关、默认关），随后 P6 发布 v0.1.5/v0.2.0 并做人工验收。P4 已完成（见 §2），P3 已完成。
+0. **P6 发布与人工验收（下一步）**：按 `docs/next-phase-plan.md` §7 发 v0.2.0（P2+P3+P4+P5，CHANGELOG 写明默认工具面变化与迁移说明），真机走查设置页「工具」卡片、默认面、旧配置迁移、自更新/回滚与 v0.1.4 人工验证。P5 已完成（见 §2，默认关），P4/P3 已完成。
 1. **拆包 Phase 4（未做）**：抽 UI 四包（`transcript` → `chatside` → `panel` → `settings`），视图函数从 `func (a *app)` 改为 `func (s *State) (c *ui.Context)`，对应测试迁出 `package app`；`app` 收敛为 composition root（Phase 5）。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
 2. **OS 级沙箱后续（未做）**：真正的断网（WFP/防火墙按进程规则，或 yy 内置出口代理并强制流量）、Linux 上隐藏凭据目录、macOS Seatbelt 后端、AppContainer 方案；已做的 Windows/Linux 边界见 [`security.md`](security.md) 第 1 节。
 3. **v0.1.4 人工验证（未做）**：安装包安装、免安装版解压运行、`v0.1.3 → v0.1.4` 自更新、回滚与拒绝篡改；`main` 上 CI 的 race job 改为 `pwsh` 后需确认全绿。步骤见 [`release.md`](release.md)。
@@ -78,6 +86,7 @@ gofmt -l internal/ cmd/
 go test ./internal/archtest -count=1                 # 架构/预算/文档 D0–D13/facts 一致
 go test ./internal/toolsurface -count=1              # 工具组表（默认核心组、组开关、挂载顺序）
 go test ./internal/eval -count=1                     # 评测内核、回放层、Judge
+go test ./internal/compact ./internal/hooks ./internal/approval -count=1   # 三层压缩、hooks 7 事件/matcher/post_tool、PostTool 观察
 go test ./internal/ossandbox -count=1                # OS 级沙箱（Windows：令牌/Low 标签/隐藏标签/探针；Linux：Landlock）
 go test ./internal/app -run 'TestGoldenEval|TestReplay' -count=1
 go test ./internal/app -run 'DefaultSurfaceBudget|ToolSurfaceMatrix|SecurityCommitments' -count=1   # CI Gates 必需门禁的三项

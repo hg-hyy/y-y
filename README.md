@@ -39,7 +39,7 @@
 | 模块 | 能力 |
 |---|---|
 | 对话 | 流式 Markdown、步骤与耗时、可停止、运行中排队插话（可撤回）、产物卡片、每轮 meter（上下文 / token / 成本 / 耗时） |
-| 上下文 | 输入框底部上下文看板（分项占比、压缩开关与 50–95% 阈值滑杆，默认 75%）；超水位自动摘要较早历史；`/compact` 手动压缩 |
+| 上下文 | 输入框底部上下文看板（分项占比、压缩开关与 50–95% 阈值滑杆，默认 75%）；超水位自动摘要较早历史；`compaction.tiers` 可选 50/70/90% 三层压缩（默认关）；`/compact` 手动压缩 |
 | 工具 | 默认只挂核心组（文件读写改、shell 与后台任务、ripgrep、网页抓取与搜索、算术、时间、`ask_user`）；浏览器、Windows 桌面 computer-use、长期记忆、SSH/SFTP、`run_script`、安装类、只读研究子代理与 MCP 网关按组开关（见下表） |
 | 护栏 | 每轮最多 30 次工具调用；同一调用重复返回熔断；只读工具退避重试与熔断；副作用调用账本防重放；单轮费用上限；输出截断自动续写；轮次结局分类 |
 | 审批与红线 | `auto` / `network`（默认）/ `always` / `unsafe` 四种模式；按能力位裁决；审批可记住本会话或始终允许；四层路径规则表；91 条红线硬拒（含外挂 MCP 参数解包与外挂 CLI 敏感子命令）；`CONFIG_TAMPER` / `SECRET_EXFIL` 防篡改与外泄 |
@@ -183,14 +183,15 @@ yy mcp serve [--workspace <dir>]      # 反向把工作区工具以 MCP stdio �
 
 - `api`：`chat`（Chat Completions，默认）或 `responses`（Responses API）。
 - `checkUpdates`：启动时检查一次更新，默认开启；关闭后仍可在 设置 › 通用 手动检查。
-- `compaction.percent` 有效范围 50–95（越界按 75）；`reserve_tokens > 0` 时直接按水位计算。
+- `compaction.percent` 有效范围 50–95（越界按 75）；`reserve_tokens > 0` 时直接按水位计算。`compaction.tiers=true` 时改用三层预算：到 50% 剪枝较早的工具结果、到 70% 摘要、到 90% 硬收敛（默认关）。
+- `bash.cwd_tracking=true` 时同回合里 `cd` 的结果带到下一条命令（仅限工作区内，越界会拒绝整条命令），默认关。
 - `tools.<组>`：可选工具组开关（`browser` / `desktop` / `memory` / `remote` / `script` / `install` / `research`），
   不写按默认关闭；核心组始终挂载（组表见 `internal/toolsurface`）；`desktop` 仅在 Windows 生效；
   `tools.web=false` 只关闭 `fetch_url` / `web_search`。旧配置没有 `migrated` 时首次启动迁到核心面并提示一次。
 - `mcp.gateway_threshold`：单 server 工具数超过该值改用 `list_tools` / `call_tool` 网关；写 0 关闭网关。
 - `mcp_servers.<name>.enabled`：写 `false` 关闭该 server（不写按开启）；`yy mcp disable/enable <name>` 与设置页 MCP 列表开关写的就是这个字段，关闭的 server 不挂载工具、不进 `<mcp>` 上下文、`/mcp` 标 `(disabled)`。
 - 模型价格与上下文窗口内置在 `internal/models`，可用 `%USERPROFILE%\.yy\models.json` 覆盖（美元 / 百万 token）。
-- 其余字段（`window` 布局、`stt` 语音转写、`extensions`、`projects` 等）按需写入即可，缺省值见 `internal/app/config.go` 与 `internal/app/configtools.go`。
+- 其余字段（`window` 布局、`stt` 语音转写、`extensions`、`projects` 等）按需写入即可，缺省值见 `internal/app/config.go`、`internal/app/configtools.go` 与 `internal/app/compactconfig.go`。
 
 ## 构建与测试
 
