@@ -19,3 +19,7 @@ dist/
 
 # Golden failure artifacts
 *.got.png
+
+# Python bytecode from repo scripts (scripts/auto-pr)
+__pycache__/
+*.pyc

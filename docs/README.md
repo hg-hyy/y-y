@@ -53,6 +53,8 @@
 | [`sandbox.md`](sandbox.md) | 🔵 Agent Sandbox 的七道锁（推文提炼：进程组、环境变量、Mount+Namespace、bwrap、断网、OverlayFS） |
 | [`agent-desktop-research.md`](agent-desktop-research.md) | 🔵 agent-desktop 调研与 yy 缺口分析（61 命令/三平台 vs yy 9 个 Windows 工具；G1–G10 缺口与四条补全路线） |
 | [`corecoder-research.md`](corecoder-research.md) | 🔵 CoreCoder 调研与 yy 缺口分析（4,964 行极简 coding agent vs yy 43 工具；G1–G8 与 P0/P1/P2 方案） |
+| [`deepseek-harness-research.md`](deepseek-harness-research.md) | 🔵 DeepSeek Harness 深度调研（1.87M 行 TS / 447 包 / 86 工具；十条准则、15 项缺口、P0–P2 采纳路线与不照搬清单） |
+| [`deepseek-harness-computer-use.md`](deepseek-harness-computer-use.md) | 🔵 dsh 0.3.0 Computer Use 深度调研（默认开启、应用级授权、四档打扰、held-input、输入空隙、app-cast）与 yy desktop 核心逐项对比 |
 | [`reference/README.md`](reference/README.md) | 🔵 TestStudio 参考文档索引（14 篇，`reference/teststudio/`） |
 
 ## 日志（log，只追加）

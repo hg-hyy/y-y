@@ -371,5 +371,23 @@
     "topic": "research-corecoder",
     "as_of": "280c750",
     "note": "调研 he-yufeng/CoreCoder v0.42.0（4,964 行极简 coding agent）；对比 yy 43 工具/48.6k 行；缺口 G1–G8（hooks 粒度、分层压缩、子代理、todo、cwd、会话 CLI、定价、provider）与 P0/P1/P2 方案"
+  },
+  {
+    "path": "docs/deepseek-harness-research.md",
+    "status": "reference",
+    "title": "DeepSeek Harness 深度调研：作为 yy 核心参考标准的全方位对比",
+    "date": "2026-12-19",
+    "topic": "research-deepseek-harness",
+    "as_of": "dba2678",
+    "note": "调研 dsh v0.3.0-rc.4（1.87M 行 TS / 447 包 / 86 工具 / 2,970 测试文件）；提炼十条准则与 15 项缺口（G1–G15），给 P0–P2 采纳路线与不照搬清单；未实跑，dsh 自述未安全审计"
+  },
+  {
+    "path": "docs/deepseek-harness-computer-use.md",
+    "status": "reference",
+    "title": "DeepSeek Harness 0.3.0 Computer Use 深度调研与核心对比",
+    "date": "2026-12-19",
+    "topic": "research-dsh-cua",
+    "as_of": "dba2678",
+    "note": "调研 dsh CUA（7 包 / 593 文件 / 81,894 行；0.3.0 默认开启、应用级授权、四档打扰、held-input、输入空隙、app-cast）；与 yy 9 工具 / 1,900 行逐项对比，给 P0–P2 借鉴清单；未实跑"
   }
 ]
