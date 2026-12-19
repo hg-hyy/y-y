@@ -558,7 +558,11 @@ internal/snapshot 927 507
 # internal/tools prod 3456 -> 3489, test 2684 -> 2753: ShellRun.BlockNetwork
 # (proxy variables pointed at a dead port) and DefaultHidden in sandboxSpec,
 # with tests for the proxy block and the hidden credential folders.
-internal/tools 3489 2753
+# internal/tools prod 3489 -> 3518, test 2753 -> 2773: sandboxed Git Bash that
+# dies on the MSYS2 shared namespace (another Git Bash is open) now fails with
+# a clear error (gitBashSandboxConflict in bashsandbox.go, so bash.go stays
+# under 500 lines) and TestGitBashSandboxConflict.
+internal/tools 3518 2773
 # internal/ossandbox 505 213: new leaf package for the OS-level sandbox - the
 # low-integrity token (newToken), the Low label on writable folders
 # (labelWritable), the fail-closed probe (Probe) and the per-spec cache

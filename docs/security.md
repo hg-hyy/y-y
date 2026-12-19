@@ -118,6 +118,10 @@ Medium 对象（用户文件与目录的默认标签）的写入、改名与删�
 - **不保护命名管道与 COM**：文件与注册表写入受 MIC 约束（Low 写 HKCU/HKLM 被拒绝），命名管道与 COM 对象不在其列。
 - **hooks 与 bash 用同一套沙箱**：`workspace_write` 模式下 `hooks.json` 的命令同样走 OS 沙箱（工作区与临时文件夹
   可写、凭据目录隐藏），仍受运行时程序黑名单与审计约束；`pre_bash` 钩子失败照样拒绝命令。
+- **Git Bash 与另一个 MSYS2 程序同开时沙箱内起不来**：MSYS2 运行时把共享内存放在 `\BaseNamedObjects` 下的目录对象里，
+  普通（Medium）MSYS2 进程先创建它时带 Medium 标签，Low 沙箱令牌打不开（`NtCreateDirectoryObject ... 0xC0000022`）。
+  此时沙箱内 Git Bash 启动失败，yy 会返回明确错误提示：关掉其他 Git Bash/MSYS2 窗口、改用 PowerShell，或关掉 OS 沙箱；
+  没有其他 MSYS2 进程时沙箱内 Git Bash 自己创建该对象并正常运行。
 - **Linux 只拦写、不隐藏**：Linux 后端用内核 Landlock（需 5.13+，`ossandbox.Supported()` 在无 Landlock 的内核上为
   false，命令按原样运行）：子进程只能写工作区与临时文件夹，读不受限，凭据目录不隐藏（Landlock 是白名单，无法
   在不隐藏整个主目录的前提下单独排除子目录）。实现方式是 yy 把自己作为辅助进程重新拉起（`YY_OS_SANDBOX_EXEC`），

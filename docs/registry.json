@@ -12,18 +12,18 @@
     "path": "docs/security.md",
     "status": "active",
     "title": "yy 安全模型",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "topic": "security",
-    "as_of": "0979308",
+    "as_of": "2505027",
     "note": "宪法：安全边界与诚实声明"
   },
   {
     "path": "docs/release.md",
     "status": "active",
     "title": "发布与自动更新",
-    "date": "2026-12-17",
+    "date": "2026-12-19",
     "topic": "release",
-    "as_of": "a1f1376",
+    "as_of": "2505027",
     "note": "宪法：构建、签名、自动更新"
   },
   {
@@ -157,9 +157,9 @@
     "path": "docs/handover.md",
     "status": "active",
     "title": "yy 交接文档（当前状态）",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "topic": "handover",
-    "as_of": "4b441c2",
+    "as_of": "2505027",
     "note": "当前状态、入口、门禁与下一步；历史批次见 handover-log.md"
   },
   {

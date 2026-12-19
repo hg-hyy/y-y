@@ -16,25 +16,26 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 
 ## 2. 当前状态（2026-12-19）
 
-- 最新发布：**v0.1.3**（`7673a74`）。此后在 `main` 上完成但尚未发版：
+- 最新发布：**v0.1.4**（标签指向 `2505027`，Release 已发布，9 个资产：`yy-setup-0.1.4-amd64.exe`、`yy-0.1.4-windows-amd64-portable.zip`、`yy-0.1.4-windows-amd64.tar.gz`、`yy-0.1.1/0.1.2/0.1.3-to-0.1.4-windows-amd64.delta`、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`）。v0.1.4 内容：
   1. 只读研究子代理每次运行落盘一条记录（`sessions/<id>/research/research-turn-*.json`，成功/失败/超时/空报告都记）。
   2. 拆包 **Phase 1–3a**：抽出 `internal/ui/kit`（图标/DIB/主题/语言）、`internal/platform`（窗口状态、通知、快捷键辅助、托盘、headless、原生终端库、stdio、退出钩子）、`internal/runtime` 内核（回合分类、文本/工具函数、搜索、URL 归一化）。`internal/archtest` 增加依赖方向规则 2b/2c/2d。
   3. eval **S5 回放层 + LLM Judge**：`internal/eval/replay.go`（`Recorder`/`ReplayServer`/`DiffReplay`，请求 hash 归一化易变上下文）、`internal/eval/judge.go`（`OpenAIJudge`/`ParseJudgeReply`，fail-closed）；`-tags live` smoke 的 redline 保持确定性、其余 rubric 走 `OpenAIJudge`。
-  4. docs 治理 **P2/P3**：门禁 D8（topic 唯一 + `as_of` 可解析）、D9（相对链接存在）、D10（log 只追加）、D11（facts 一致）；`docs/generated/facts.md` 生成器；`handover.md` 切分为当前状态 + [`handover-log.md`](handover-log.md)。
+  4. docs 治理 **P2/P3**：门禁 D8（topic 唯一 + `as_of` 可解析）、D9（相对链接存在）、D10（log 只追加）、D11（facts 一致）；`docs/generated/facts.md` 生成器；`handover.md` 切分为当前状态 + [`handover-log.md`](handover-log.md)。另有 DBX 接入指南 [`dbx.md`](dbx.md)。
   5. OS 级沙箱（`internal/ossandbox`）：`workspace_write` 下 `bash`/`bash_async` 与 hooks 的命令走沙箱。
-     - Windows：去特权 + 禁用管理员 + Low 完整性令牌，可写目录只有工作区与每条命令的临时文件夹（Low 标签幂等可继承）；`~/.ssh`、`~/.aws` 等凭据目录打 `S-1-16-4097` 标签（`NO_READ_UP|NO_WRITE_UP`）对子进程隐藏；`Probe` 探针 Fail-Closed + `Check` 按可写/隐藏路径集合缓存。
+     - Windows：去特权 + 禁用管理员 + Low 完整性令牌（默认 DACL 含 SYSTEM 与当前用户，Git Bash 才能打开自己创建的管道），可写目录只有工作区与每条命令的临时文件夹（Low 标签幂等可继承）；`~/.ssh`、`~/.aws` 等凭据目录打 `S-1-16-4097` 标签（`NO_READ_UP|NO_WRITE_UP`）对子进程隐藏；`Probe` 探针 Fail-Closed + `Check` 按可写/隐藏路径集合缓存。子进程不再叠加 `CREATE_NO_WINDOW`（受限令牌 + 该标志在禁用管理员组的机器上让子进程在 DLL 初始化阶段以 `0xc0000142` 退出），只保留 `HideWindow`。
      - Linux：Landlock（5.13+）写限制，yy 以辅助进程重新拉起后 exec 真正命令；无 Landlock 的内核 `Supported()` 为 false。
      - 网络：默认允许；设置「安全 › 沙箱 › 命令网络 → 阻断（代理）」（`sandbox_network: "block"`）把代理变量指向死端口，是软约束。
-     - 边界（只拦写不拦读（凭据目录除外）、`LocalLow` 可写、命名管道/COM 不受 MIC 保护、Linux 不隐藏凭据目录、macOS 无实现）见 [`security.md`](security.md) 第 1 节与 [`sandbox.md`](sandbox.md) 第八节。
+     - 边界（只拦写不拦读（凭据目录除外）、`LocalLow` 可写、命名管道/COM 不受 MIC 保护、Linux 不隐藏凭据目录、macOS 无实现、Git Bash 与另一个 MSYS2 程序同开时沙箱内起不来并给出明确错误）见 [`security.md`](security.md) 第 1 节与 [`sandbox.md`](sandbox.md) 第八节。
   6. 拆包 **Phase 3b**：agent 内核迁入 `internal/runtime`（`core.go` 的 `Core`/`Sink`/`TurnLimits`/`Approver`、`browser.go`+`browser_script.go` 的 `Browser`/`Page`、`mcp.go` 的工具组与网关、`skills.go`/`install.go`/`llm.go`）；`app` 侧只留薄适配（`runCore` 组装 `runtime.Core`，`browsertools.go` 用 `mygoPage` 实现 `runtime.Page`）；同时修 P0：`done()` 收尾入 `defer`、取消改为按会话 `cancels` map（`stop()` 只停当前会话，补 `TestStopTargetsOwnConversation`）。`archtest` 2d 放宽为允许 runtime 使用 `tools`（仍禁 app/ui/platform）。
+- 发布后在 `main` 上完成、**不在 v0.1.4 二进制里**：CI 的 race job 改为 `pwsh` 运行（Git Bash 父进程的 MSYS2 共享命名空间会让 Low 沙箱子进程打不开 `\BaseNamedObjects\msys-2.0S5-*`）；`tools/bashsandbox.go` 的 `gitBashSandboxConflict`（由 `bash.go` 调用）对「沙箱内 Git Bash 因另一个 MSYS2 进程而启动失败」返回明确错误（仅源码）；`ci.yml`/`release.yml` 的 checkout 改为 `fetch-depth: 0`（D8 需要历史提交）。
 - 设计阶段 Phase 0–8 已全部完成（真机 GUI 六场景人工走查待补，见 `handover-log.md` §3.1 B）。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§71）。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§72）。
 
 ## 3. 未做与下一步
 
 1. **拆包 Phase 4（未做）**：抽 UI 四包（`transcript` → `chatside` → `panel` → `settings`），视图函数从 `func (a *app)` 改为 `func (s *State) (c *ui.Context)`，对应测试迁出 `package app`；`app` 收敛为 composition root（Phase 5）。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
 2. **OS 级沙箱后续（未做）**：真正的断网（WFP/防火墙按进程规则，或 yy 内置出口代理并强制流量）、Linux 上隐藏凭据目录、macOS Seatbelt 后端、AppContainer 方案；已做的 Windows/Linux 边界见 [`security.md`](security.md) 第 1 节。
-3. **发版 v0.1.4（可选）**：`CHANGELOG.md` 增小节、`mygo.json` 升版本、`internal/app/changelog.md` 同步副本（门禁 `TestEmbeddedChangelogInSync`）、推送 `v*` 标签触发 `release.yml`。步骤见 [`release.md`](release.md)。
+3. **v0.1.4 人工验证（未做）**：安装包安装、免安装版解压运行、`v0.1.3 → v0.1.4` 自更新、回滚与拒绝篡改；`main` 上 CI 的 race job 改为 `pwsh` 后需确认全绿。步骤见 [`release.md`](release.md)。
 4. 其他路线项见 [`roadmap.md`](roadmap.md)。
 
 ## 4. 门禁与常用命令

@@ -157,3 +157,23 @@ func TestShellSandboxHidesCredentialFolders(t *testing.T) {
 		t.Fatalf("the credential file is no longer readable outside the sandbox: %v", err)
 	}
 }
+
+func TestGitBashSandboxConflict(t *testing.T) {
+	cases := []struct {
+		name string
+		res  ShellResult
+		want bool
+	}{
+		{"directory object denied", ShellResult{Code: 1, Stderr: `NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0S5-1): 0xC0000022`}, true},
+		{"pipe tracker denied", ShellResult{Code: 1, Stderr: "prefork: couldn't create pipe process tracker, Win32 error 5"}, true},
+		{"default dacl denied", ShellResult{Code: 1, Stderr: "cygheap_user::init: NtSetInformationToken (TokenDefaultDacl), 0xC0000022"}, true},
+		{"ordinary failure", ShellResult{Code: 1, Stderr: "ls: cannot access x"}, false},
+		{"output produced", ShellResult{Code: 1, Stdout: "ok", Stderr: "prefork: couldn't create pipe process tracker"}, false},
+		{"exit zero", ShellResult{Code: 0, Stderr: "NtCreateDirectoryObject("}, false},
+	}
+	for _, c := range cases {
+		if got := gitBashSandboxConflict(c.res); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}

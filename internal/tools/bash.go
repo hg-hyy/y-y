@@ -295,13 +295,17 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 			return ShellResult{}, fmt.Errorf("could not run %s: %v", s.Name, waitErr)
 		}
 	}
-	return ShellResult{
+	res := ShellResult{
 		Stdout:   decodeOutput(stdout.Bytes()),
 		Stderr:   decodeOutput(stderr.Bytes()),
 		Code:     code,
 		TimedOut: timedOut,
 		Blocked:  stopped,
-	}, nil
+	}
+	if run.Sandbox && s.kind == shellGitBash && gitBashSandboxConflict(res) {
+		return ShellResult{}, errors.New("Git Bash could not start under the OS sandbox: another Git Bash or MSYS2 program is open in this Windows session, and its shared memory namespace blocks the sandboxed copy. Close those windows, use PowerShell, or turn the OS sandbox off")
+	}
+	return res, nil
 }
 
 // appendBlocked adds a program name to the blocked list once.

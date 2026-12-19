@@ -62,23 +62,25 @@ jobs:
           cache: true
 
       - name: Race detector (gcc)
-        shell: bash
+        # Run the tests from pwsh, not Git Bash: a Git Bash parent keeps an
+        # MSYS2 shared namespace alive that a sandboxed (Low integrity) Git
+        # Bash child cannot open, so sandboxed Git Bash tests would fail for
+        # a reason unrelated to the code.
+        shell: pwsh
         run: |
           # The runner ships MinGW gcc 15 (LLVM 20's lld-link rejects the -T
           # debug script Go passes on Windows). Locally clang works too.
-          export PATH="/c/mingw64/bin:/c/msys64/mingw64/bin:$PATH"
-          command -v gcc
-          gcc --version | head -n 1
-          set +e
-          CGO_ENABLED=1 CC=gcc go test -race ./internal/... -count=1 -timeout 45m > race.log 2>&1
-          code=$?
-          tail -n 80 race.log
-          if [ "$code" -ne 0 ]; then
-            tail -n 15 race.log | while IFS= read -r line; do
-              echo "::error::$line"
-            done
-          fi
-          exit "$code"
+          $env:PATH = "C:\mingw64\bin;C:\msys64\mingw64\bin;$env:PATH"
+          gcc --version | Select-Object -First 1
+          $env:CGO_ENABLED = "1"
+          $env:CC = "gcc"
+          go test -race ./internal/... -count=1 -timeout 45m *> race.log
+          $code = $LASTEXITCODE
+          Get-Content race.log -Tail 80
+          if ($code -ne 0) {
+            Get-Content race.log -Tail 15 | ForEach-Object { Write-Host "::error::$_" }
+          }
+          exit $code
 
       - name: Upload race log
         if: failure()

@@ -83,15 +83,15 @@ gh secret set MYGO_UPDATER_PRIVATE_KEY < path/to/mygo-update.key
 6. **拒绝篡改**：把 `update-windows-amd64.json` 或更新归档换成改过的文件，检查更新/安装应被签名或校验拒绝并保留旧版本。
 7. **发布记录**：把验证日期、版本号与结果写入 `docs/handover.md`（并更新 `docs/roadmap.md` 的 W4 行）。
 
-> 现状（2026-12-18）：`v0.1.0`、`v0.1.1`、`v0.1.2`、`v0.1.3` 均已发布（`https://github.com/hg-hyy/y-y/releases`），
-> `release.yml` 的 draft-release / build / publish 全部通过。`v0.1.2` 产物：`yy-setup-0.1.2-amd64.exe`、
-> `yy-0.1.2-windows-amd64-portable.zip`、`yy-0.1.2-windows-amd64.tar.gz`、
-> `yy-0.1.0-to-0.1.2-windows-amd64.delta`、`yy-0.1.1-to-0.1.2-windows-amd64.delta`、
-> `update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`。已人工确认：v0.1.0 安装与基本功能正常、
-> v0.1.1 → v0.1.2 自更新在一台机器上成功（另一台因到 GitHub 下载端点的连接 `EOF` 失败，v0.1.3 起检查会
-> 重试并给出连接中断提示）。`v0.1.2` 的 GitHub 发布正文只有 compare 链接（旧 `--generate-notes` 的结果，
+> 现状（2026-12-19）：`v0.1.0`、`v0.1.1`、`v0.1.2`、`v0.1.3`、`v0.1.4` 均已发布（`https://github.com/hg-hyy/y-y/releases`），
+> `release.yml` 的 draft-release / build / publish 全部通过。`v0.1.4` 标签指向 `2505027`，产物：
+> `yy-setup-0.1.4-amd64.exe`、`yy-0.1.4-windows-amd64-portable.zip`、`yy-0.1.4-windows-amd64.tar.gz`、
+> `yy-0.1.1-to-0.1.4-windows-amd64.delta`、`yy-0.1.2-to-0.1.4-windows-amd64.delta`、
+> `yy-0.1.3-to-0.1.4-windows-amd64.delta`、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`。
+> 已人工确认：v0.1.0 安装与基本功能正常、v0.1.1 → v0.1.2 自更新在一台机器上成功（另一台因到 GitHub 下载端点的连接 `EOF` 失败，
+> v0.1.3 起检查会重试并给出连接中断提示）。`v0.1.2` 的 GitHub 发布正文只有 compare 链接（旧 `--generate-notes` 的结果，
 > 可在发布页手动粘贴 `CHANGELOG.md` 的 0.1.2 小节）；`v0.1.3` 起 `draft-release` 直接用 CHANGELOG 小节作正文。
-> 尚待人工验证：免安装版解压运行、`v0.1.2 → v0.1.3` 自更新、回滚与拒绝篡改（见上文 7 步与 `docs/roadmap.md` W4）。
+> 尚待人工验证：v0.1.4 安装与免安装版解压运行、`v0.1.3 → v0.1.4` 自更新、回滚与拒绝篡改（见上文 7 步与 `docs/roadmap.md` W4）。
 
 ## 本地发布
 
