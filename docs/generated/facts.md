@@ -42,5 +42,5 @@
 
 ## commit
 
-- commit.head: f2748d1
+- commit.head: 17cfaf5
 - commit.date: 2026-12-19
