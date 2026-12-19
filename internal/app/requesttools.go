@@ -93,10 +93,10 @@ func (a *app) requestToolGroup(conv int, groups []mcpGroup, group string) string
 		return listToolGroups(groups)
 	}
 	for _, g := range groups {
-		if !strings.EqualFold(g.name, name) {
+		if !strings.EqualFold(g.Name, name) {
 			continue
 		}
-		a.toolGroups.set(conv, g.name)
+		a.toolGroups.set(conv, g.Name)
 		return describeToolGroup(g)
 	}
 	return fmt.Sprintf("Error: there is no MCP tool group named %q. %s", name, listToolGroups(groups))
@@ -109,8 +109,8 @@ func listToolGroups(groups []mcpGroup) string {
 	var sb strings.Builder
 	sb.WriteString("MCP tool groups (call request_tools with group to unlock one; one group at a time):")
 	for _, g := range groups {
-		fmt.Fprintf(&sb, "\n- %s: %d tools", g.name, g.count)
-		if g.gateway {
+		fmt.Fprintf(&sb, "\n- %s: %d tools", g.Name, g.Count)
+		if g.Gateway {
 			sb.WriteString(" (behind a list/call gateway)")
 		}
 	}
@@ -121,12 +121,12 @@ func listToolGroups(groups []mcpGroup) string {
 // the model knows how to call them; the result is capped like any other.
 func describeToolGroup(g mcpGroup) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "Group %q is now active (%d tools). Call its tools by name; only one group is available at a time, so requesting another replaces this one.\n", g.name, g.count)
-	if g.gateway {
+	fmt.Fprintf(&sb, "Group %q is now active (%d tools). Call its tools by name; only one group is available at a time, so requesting another replaces this one.\n", g.Name, g.Count)
+	if g.Gateway {
 		fmt.Fprintf(&sb, "This server's %d tools are behind a gateway: call %s to list them, then %s with tool and arguments.\n",
-			g.count, mcp.ToolName(g.name, mcp.GatewayListTool), mcp.ToolName(g.name, mcp.GatewayCallTool))
+			g.Count, mcp.ToolName(g.Name, mcp.GatewayListTool), mcp.ToolName(g.Name, mcp.GatewayCallTool))
 	}
-	for _, t := range g.tools {
+	for _, t := range g.Tools {
 		fmt.Fprintf(&sb, "\n- %s: %s", t.Name(), oneLineText(t.Description(), 200))
 		if st, ok := t.(tool.SchemaTool); ok {
 			if raw, err := json.Marshal(st.Schema()); err == nil {
@@ -171,14 +171,14 @@ func (g *gatedTool) Call(ctx context.Context, args string) (any, error) {
 func (a *app) deferredMCPTools(groups []mcpGroup) []tool.Tool {
 	var out []tool.Tool
 	for _, g := range groups {
-		for _, inner := range g.tools {
+		for _, inner := range g.Tools {
 			ft, ok := inner.(tool.FuncTool)
 			if !ok {
 				continue
 			}
 			out = append(out, &gatedTool{
 				FuncTool: ft,
-				group:    g.name,
+				group:    g.Name,
 				active:   a.activeToolGroup,
 			})
 		}

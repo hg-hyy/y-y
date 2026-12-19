@@ -289,10 +289,10 @@ func (a *app) notice(cmd, reply string) {
 	a.pinToEndFor(t)
 }
 
-// stop cancels the run in flight.
+// stop cancels the run in flight in the chat on show.
 func (a *app) stop() {
-	if a.cancel != nil {
-		a.cancel()
+	if a.cur != nil {
+		a.cancelRun(a.cur.id)
 	}
 }
 
@@ -409,7 +409,6 @@ func (a *app) done(t *turn) {
 		}
 		a.pinToEndFor(t)
 		a.busy.Set(false)
-		a.cancel = nil
 	})
 }
 

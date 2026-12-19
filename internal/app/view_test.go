@@ -93,9 +93,7 @@ func TestNewChat(t *testing.T) {
 		t.Fatalf("no empty state in %q", tt.Texts())
 	}
 	// The run of the chat left behind ends before the temp profile goes.
-	if old.cancel != nil {
-		old.cancel()
-	}
+	a.cancelRun(old.id)
 	deadline := time.Now().Add(5 * time.Second)
 	for old.busy && time.Now().Before(deadline) {
 		tt.Frame()

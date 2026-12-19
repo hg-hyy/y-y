@@ -80,15 +80,14 @@ func (a *app) resend(t *turn) {
 	a.running++
 	a.startTicker()
 	ctx, cancel := context.WithCancel(context.Background())
-	a.cancel = cancel
-	a.cur.cancel = cancel
+	a.setCancel(c.id, cancel)
 	a.pinned = true
 	a.pinToEnd()
 	go func() {
 		defer cancel()
+		defer a.done(reply)
 		if err := a.runTurn(ctx, reply, prompt, t.atts); err != nil && ctx.Err() == nil {
 			a.fail(reply, err)
 		}
-		a.done(reply)
 	}()
 }

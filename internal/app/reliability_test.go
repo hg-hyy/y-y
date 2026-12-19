@@ -53,8 +53,8 @@ func TestBackgroundTurnStopsTicker(t *testing.T) {
 	if a.ticking {
 		t.Fatal("the ticker is still running after the background turn finished")
 	}
-	if background.busy || background.cancel != nil {
-		t.Fatalf("the background chat kept busy=%v cancelSet=%v after its turn ended", background.busy, background.cancel != nil)
+	if background.busy || a.cancels[background.id] != nil {
+		t.Fatalf("the background chat kept busy=%v cancelSet=%v after its turn ended", background.busy, a.cancels[background.id] != nil)
 	}
 	turns := background.turns
 	if len(turns) != 2 || !turns[1].done.Peek() {

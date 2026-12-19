@@ -2,9 +2,7 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,8 +35,8 @@ import (
 	"yy/internal/policy"
 	"yy/internal/prompt"
 	"yy/internal/resilience"
+	"yy/internal/runtime"
 	"yy/internal/sandbox"
-	"yy/internal/session"
 	"yy/internal/snapshot"
 	"yy/internal/tools"
 	"yy/internal/transcript"
@@ -645,7 +643,13 @@ func (a *app) workspace(ctx context.Context) tools.Workspace {
 // without an OS sandbox the command still runs under the path-rule guard, and
 // the docs say so.
 func (a *app) osSandbox(ws tools.Workspace) bool {
-	return ws.Sandbox == sandbox.WorkspaceWrite && ossandbox.Supported()
+	return a.osSandboxMode(ws.Sandbox)
+}
+
+// osSandboxMode is osSandbox for a run that knows its sandbox mode without a
+// workspace struct, as the turn core's hooks do.
+func (a *app) osSandboxMode(mode sandbox.Mode) bool {
+	return mode == sandbox.WorkspaceWrite && ossandbox.Supported()
 }
 
 // takeSnapshot copies the workspace before the turn runs, so /undo can put
@@ -867,6 +871,32 @@ type runSink struct {
 	endStep   func(callID string)
 }
 
+// Text, ResetText, Step and EndStep satisfy the runtime kernel's Sink: a nil
+// callback is simply not called.
+func (s runSink) Text(full string) {
+	if s.text != nil {
+		s.text(full)
+	}
+}
+
+func (s runSink) ResetText() {
+	if s.resetText != nil {
+		s.resetText()
+	}
+}
+
+func (s runSink) Step(callID, lead, strong, tail string) {
+	if s.step != nil {
+		s.step(callID, lead, strong, tail)
+	}
+}
+
+func (s runSink) EndStep(callID string) {
+	if s.endStep != nil {
+		s.endStep(callID)
+	}
+}
+
 // ask runs the agent for the turn, streaming its text and its tool calls back
 // to the window, and answers any tool-approval request through the dialog.
 // It runs in a goroutine.
@@ -937,233 +967,64 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 	return a.runCore(ctx, t.store, t.conv, prompt, atts, t.began, sink, a.askApproval)
 }
 
-// stoppedTurnNote is the harness line a stopped turn leaves at the end of the
-// transcript, so the model knows the turn was interrupted rather than done.
-const stoppedTurnNote = "[harness] the user stopped this turn before it finished. The messages above are what they asked and what had already been done; continue from them if the next message refers to this task."
-
-// runCore runs one prompt through the agent on a chat's transcript: it binds
-// the history, runs the hooks, compacts when enabled, streams through sink,
-// answers approval requests with ask, and ends the turn. The window and the
-// headless entry both go through it.
+// runCore runs one prompt through the agent core on a chat's transcript: the
+// window and the headless entry both go through it. The core itself lives in
+// the runtime kernel; this wires what the app owns (the model and its
+// session, the chat's workspace and hooks, compaction, the turn's guard and
+// its stats) into its callbacks.
 func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, prompt string, atts []*attachment, began time.Time, sink runSink, ask func(context.Context, approval.Call) approval.Answer) error {
-	if store == nil {
-		return fmt.Errorf("this chat has no transcript folder to keep its memory in")
+	rc := runFrom(ctx)
+	project := ""
+	hasRunContext := rc != nil
+	if rc != nil {
+		project = rc.project
 	}
-	metaBefore := store.MetaCopy()
-	hasProject := false
-	if rc := runFrom(ctx); rc != nil {
-		hasProject = rc.project != ""
-	}
-	// The MCP group unlocked last turn does not carry over: every turn asks
-	// for the group it needs.
-	a.resetToolGroup(conv)
-	ag := a.model.prepare(a)
-	sess, err := a.model.session(ctx, ag, conv)
-	if err != nil {
-		return err
-	}
-	a.history.Bind(sess, store)
-	ws := a.workspace(ctx)
-	root := ws.Root
-	runner := hooks.Runner{Config: a.cfg.Hooks, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
-		Sandbox: a.osSandbox(ws), BlockNetwork: a.cfg.shellNetworkBlocked()}
-	// The approval layer reads the workspace and sandbox mode from ctx, so
-	// the path rules judge a call's path in this run's folder.
-	ctx = sandbox.WithWorkspace(ctx, root, ws.Sandbox)
-	if rc := runFrom(ctx); rc != nil {
-		ctx = sandbox.WithProject(ctx, rc.project)
-	}
-	// A copy of the workspace before the turn, so /undo also takes back what
-	// a shell command changed.
-	a.takeSnapshot(ctx, root)
-	if store.Empty() {
-		runner.Fire(ctx, hooks.EventSessionStart, root, "YY_SESSION="+store.Dir())
-	}
-	// The fallback summary runs before the model call when the history has
-	// outgrown the model's window; it is off unless the config enables it. A
-	// failure is logged and the turn goes on with the history as it is.
-	if a.cfg.Compaction.enabled() {
-		if res, err := a.compactHistory(ctx, a.conversationByID(conv), store, false); err != nil {
-			applog.Printf("automatic compaction failed (chat %d, model %s): %v", conv, a.cfg.Model, err)
-			a.compactFailedToast()
-		} else if res.Compacted {
-			applog.Printf("automatic compaction (chat %d): %d -> %d items, %d -> %d tokens", conv,
-				res.BeforeItems, res.AfterItems, res.BeforeTokens, res.AfterTokens)
-		}
-	}
-	opts := []agent.Option{
-		agent.WithSession(sess),
-		agent.Stream(true),
-		agent.WithInstructions(a.instructions(store.Path())),
-	}
-	bridge := &approval.Bridge{Mode: a.mode, Ask: desktopFocusAsk(ask), OnRefusal: a.redlineRefused, OnRuleRefusal: a.ruleRefused}
-	if led, lerr := resilience.OpenLedger(filepath.Join(store.Dir(), "sideeffects.jsonl")); lerr != nil {
-		applog.Printf("side-effect ledger for chat %d unavailable: %v", conv, lerr)
-	} else {
-		defer led.Close()
-		ctx = resilience.WithLedger(ctx, led)
-	}
-	lim := newTurnLimits(a.cfg.Tools.maxCalls())
-	lim.costCap = a.cfg.Cost.maxPerTurnMicros()
-	ctx = withTurnLimits(ctx, lim)
-	runCtx, cancelRun := context.WithCancel(ctx)
-	defer cancelRun()
-	lim.onCostCap = cancelRun
-	finish := ""
-	toolCalls := 0
-	var full strings.Builder
-	onUpdate := func(update *agent.ResponseUpdate) {
-		if update.FinishReason != "" {
-			finish = update.FinishReason
-		}
-		lim.observeUsage(update.Usage(), conv, a.cfg.Model)
-		for _, ct := range update.Contents {
-			switch c := ct.(type) {
-			case *message.TextContent:
-				if c.Text == "" {
-					continue
-				}
-				full.WriteString(c.Text)
-				if sink.text != nil {
-					sink.text(full.String())
-				}
-			case *message.FunctionCallContent:
-				toolCalls++
-				lead, strong, tail := describeCall(c.Name, c.Arguments)
-				if sink.step != nil {
-					sink.step(c.CallID, lead, strong, tail)
-				}
-			case *message.FunctionResultContent:
-				if sink.endStep != nil {
-					sink.endStep(c.CallID)
-				}
+	core := &runtime.Core{
+		Model:         a.cfg.Model,
+		CompactionOn:  a.cfg.Compaction.enabled(),
+		CostCapMicros: a.cfg.Cost.maxPerTurnMicros(),
+		Prepare: func(ctx context.Context) (*agent.Agent, *agent.Session, error) {
+			ag := a.model.prepare(a)
+			sess, err := a.model.session(ctx, ag, conv)
+			if err != nil {
+				return nil, nil, err
 			}
-		}
-	}
-	run := func(msgs []*message.Message) error {
-		finish = ""
-		return bridge.Run(runCtx, ag, opts, msgs, onUpdate)
-	}
-	err = run([]*message.Message{userMessage(prompt, atts)})
-	if err != nil && ctx.Err() == nil && !lim.costExceeded() && a.cfg.Compaction.enabled() && isContextOverflow(err) {
-		// The model refused the request as too long: summarize older history
-		// now (even below the threshold, which may produce an extra model
-		// call) and send the same turn again.
-		applog.Printf("context overflow (chat %d, model %s): forcing compaction and retrying", conv, a.cfg.Model)
-		res, cerr := a.compactHistory(ctx, a.conversationByID(conv), store, true)
-		if cerr != nil {
-			applog.Printf("forced compaction failed (chat %d): %v", conv, cerr)
-			a.compactFailedToast()
-		} else if res.Compacted {
-			full.Reset()
-			if sink.resetText != nil {
-				sink.resetText()
+			a.history.Bind(sess, store)
+			return ag, sess, nil
+		},
+		Workspace: func(ctx context.Context) (string, sandbox.Mode) {
+			ws := a.workspace(ctx)
+			return ws.Root, ws.Sandbox
+		},
+		Hooks: func(ctx context.Context, _ string, mode sandbox.Mode) hooks.Runner {
+			return hooks.Runner{Config: a.cfg.Hooks, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
+				Sandbox: a.osSandboxMode(mode), BlockNetwork: a.cfg.shellNetworkBlocked()}
+		},
+		TakeSnapshot: a.takeSnapshot,
+		Compact: func(ctx context.Context, store *transcript.Store, force bool) (compact.Result, error) {
+			return a.compactHistory(ctx, a.conversationByID(conv), store, force)
+		},
+		CompactFailed:  a.compactFailedToast,
+		Instructions:   a.instructions,
+		Mode:           a.mode,
+		OnRedline:      a.redlineRefused,
+		OnRuleRefusal:  a.ruleRefused,
+		RecordStats:    a.recordTurnStats,
+		ResetToolGroup: a.resetToolGroup,
+		Project:        project,
+		HasRunContext:  hasRunContext,
+		Limits: func(ctx context.Context) (context.Context, runtime.TurnLimits) {
+			lim := newTurnLimits(a.cfg.Tools.maxCalls())
+			return withTurnLimits(ctx, lim), lim
+		},
+		UserMessage: func(p string, withAtts bool) *message.Message {
+			if !withAtts {
+				return userMessage(p, nil)
 			}
-			err = run([]*message.Message{userMessage(prompt, atts)})
-		}
+			return userMessage(p, atts)
+		},
+		Describe: describeCall,
+		Approver: desktopFocusAsk(ask),
 	}
-	if err != nil && store.PendingEdit() && ctx.Err() == nil && !lim.costExceeded() {
-		// The model edited its transcript and the API refused it: put the
-		// last accepted transcript back, say so, and try the same messages
-		// once more.
-		reason, detail := rejectionReason(err)
-		if store.Revert(reason, detail) {
-			applog.Printf("transcript edit rejected (%s): reverted and retrying", reason)
-			retry := store.RetryMessages()
-			full.Reset()
-			if sink.resetText != nil {
-				sink.resetText()
-			}
-			err = run(retry)
-		}
-	}
-	// A reply cut off by the output token limit is asked to continue once,
-	// from where it stopped, so a half-finished answer is not left as if it
-	// were complete.
-	if err == nil && ctx.Err() == nil && finish == "length" && !lim.costExceeded() {
-		applog.Printf("model output hit the token limit (chat %d, model %s): asking it to continue once", conv, a.cfg.Model)
-		if cerr := run([]*message.Message{userMessage(continueTurnNote, nil)}); cerr != nil {
-			applog.Printf("continuation after truncation failed (chat %d): %v", conv, cerr)
-			err = cerr
-		}
-	}
-	if lim.costExceeded() {
-		// The turn spent more than its cost cap: stop, keep what was done,
-		// and say so in the turn and the transcript.
-		spent, capMicros := lim.costSpent()
-		store.StopTurn(prompt, fmt.Sprintf(costCapNote, fmtUsageCost(spent), fmtUsageCost(capMicros)), repairTurn)
-		turnNo := store.MetaCopy().Turn + 1
-		applog.Printf("turn stopped by the cost cap (chat %d, model %s): spent %s of %s", conv, a.cfg.Model, fmtUsageCost(spent), fmtUsageCost(capMicros))
-		_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(outcomeCostCapped)})
-		a.recordTurnStats(store, metaBefore, outcomeCostCapped, time.Since(began), toolCalls, hasProject)
-		return fmt.Errorf("cost cap reached: this turn spent %s of the %s limit; stopped and kept the work so far. Raise cost.max_per_turn_usd in config.json to allow more.",
-			fmtUsageCost(spent), fmtUsageCost(capMicros))
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			// The user stopped the turn: keep what they asked and what had
-			// been done, so the next message still knows about this task.
-			store.StopTurn(prompt, stoppedTurnNote, repairTurn)
-			applog.Printf("turn stopped (chat %d, model %s): kept the turn's progress", conv, a.cfg.Model)
-			_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: store.MetaCopy().Turn + 1, Text: string(outcomeStopped)})
-			a.recordTurnStats(store, metaBefore, outcomeStopped, time.Since(began), toolCalls, hasProject)
-		} else {
-			store.DiscardTurn()
-			applog.Printf("turn failed (chat %d, model %s): %v", conv, a.cfg.Model, err)
-		}
-		return err
-	}
-	outcome := classifyTurn(finish, full.Len(), toolCalls)
-	if outcome == outcomeEmpty {
-		store.Note(emptyTurnNote)
-		applog.Printf("warning: turn %d produced no text and no tool call (chat %d, model %s)", store.MetaCopy().Turn+1, conv, a.cfg.Model)
-	}
-	store.EndTurn(time.Since(began))
-	turnNo := store.MetaCopy().Turn
-	m := store.MetaCopy()
-	applog.Printf("turn %d done in %s (model %s, in %d out %d, outcome %s)", turnNo, time.Since(began).Round(time.Millisecond), a.cfg.Model, m.InputTokens, m.OutputTokens, outcome)
-	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(outcome)})
-	a.recordTurnStats(store, metaBefore, outcome, time.Since(began), toolCalls, hasProject)
-	runner.Fire(ctx, hooks.EventPostTurn, root, "YY_TURN="+strconv.Itoa(turnNo))
-	return nil
-}
-
-// repairTurn pairs every tool call in a kept turn with a result, so the next
-// request never carries an unanswered call.
-func repairTurn(items []*message.Message) []*message.Message {
-	out, _ := session.RepairItemsWith(items, session.RepairNote)
-	return out
-}
-
-// isContextOverflow reports whether a model error says the request exceeded
-// the model's context window, the case a forced summary can recover from.
-func isContextOverflow(err error) bool {
-	if err == nil {
-		return false
-	}
-	text := strings.ToLower(err.Error())
-	var apiErr *openai.Error
-	if errors.As(err, &apiErr) {
-		text += " " + strings.ToLower(apiErr.RawJSON())
-	}
-	for _, needle := range []string{
-		"context_length_exceeded", "maximum context length", "context length", "context window",
-		"too many tokens", "prompt is too long", "reduce the length of the messages",
-		"exceeds the context", "token limit", "max_tokens", "maximum number of tokens",
-	} {
-		if strings.Contains(text, needle) {
-			return true
-		}
-	}
-	return false
-}
-
-// rejectionReason says why the API refused a call, in the words the revert
-// note uses: the HTTP status and body when the service answered with one.
-func rejectionReason(err error) (reason, detail string) {
-	var apiErr *openai.Error
-	if errors.As(err, &apiErr) {
-		return fmt.Sprintf("HTTP %d", apiErr.StatusCode), apiErr.RawJSON()
-	}
-	return "stream validation", err.Error()
+	return core.Run(ctx, store, conv, prompt, began, sink)
 }

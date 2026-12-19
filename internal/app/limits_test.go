@@ -138,15 +138,15 @@ func TestLoopGuardSkipsScreenshotSuccess(t *testing.T) {
 // input tokens and warns once when the turn crosses the high-usage line.
 func TestTurnLimitsObserveUsage(t *testing.T) {
 	lim := newTurnLimits(30)
-	lim.observeUsage(message.UsageDetails{}, 1, "m")
+	lim.ObserveUsage(message.UsageDetails{}, 1, "m")
 	if lim.usageCalls != 0 {
 		t.Fatalf("zero usage counted as a call: %d", lim.usageCalls)
 	}
-	lim.observeUsage(message.UsageDetails{InputTokenCount: 120_000, OutputTokenCount: 50, CachedInputTokenCount: 1000}, 1, "m")
+	lim.ObserveUsage(message.UsageDetails{InputTokenCount: 120_000, OutputTokenCount: 50, CachedInputTokenCount: 1000}, 1, "m")
 	if lim.usageCalls != 1 || lim.inputTokens != 120_000 || lim.warnedTurn {
 		t.Fatalf("after first call: calls=%d input=%d warned=%v", lim.usageCalls, lim.inputTokens, lim.warnedTurn)
 	}
-	lim.observeUsage(message.UsageDetails{InputTokenCount: 90_000, OutputTokenCount: 10}, 1, "m")
+	lim.ObserveUsage(message.UsageDetails{InputTokenCount: 90_000, OutputTokenCount: 10}, 1, "m")
 	if lim.usageCalls != 2 || lim.inputTokens != 210_000 || !lim.warnedTurn {
 		t.Fatalf("after second call: calls=%d input=%d warned=%v", lim.usageCalls, lim.inputTokens, lim.warnedTurn)
 	}

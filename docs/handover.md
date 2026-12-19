@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§70）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§71）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D12）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -26,12 +26,13 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
      - Linux：Landlock（5.13+）写限制，yy 以辅助进程重新拉起后 exec 真正命令；无 Landlock 的内核 `Supported()` 为 false。
      - 网络：默认允许；设置「安全 › 沙箱 › 命令网络 → 阻断（代理）」（`sandbox_network: "block"`）把代理变量指向死端口，是软约束。
      - 边界（只拦写不拦读（凭据目录除外）、`LocalLow` 可写、命名管道/COM 不受 MIC 保护、Linux 不隐藏凭据目录、macOS 无实现）见 [`security.md`](security.md) 第 1 节与 [`sandbox.md`](sandbox.md) 第八节。
+  6. 拆包 **Phase 3b**：agent 内核迁入 `internal/runtime`（`core.go` 的 `Core`/`Sink`/`TurnLimits`/`Approver`、`browser.go`+`browser_script.go` 的 `Browser`/`Page`、`mcp.go` 的工具组与网关、`skills.go`/`install.go`/`llm.go`）；`app` 侧只留薄适配（`runCore` 组装 `runtime.Core`，`browsertools.go` 用 `mygoPage` 实现 `runtime.Page`）；同时修 P0：`done()` 收尾入 `defer`、取消改为按会话 `cancels` map（`stop()` 只停当前会话，补 `TestStopTargetsOwnConversation`）。`archtest` 2d 放宽为允许 runtime 使用 `tools`（仍禁 app/ui/platform）。
 - 设计阶段 Phase 0–8 已全部完成（真机 GUI 六场景人工走查待补，见 `handover-log.md` §3.1 B）。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§70）。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§71）。
 
 ## 3. 未做与下一步
 
-1. **拆包 Phase 3b（未做）**：把 `agent.go`/`runCore`/`mcptools`/`skills_provider`/`installtools`/`browsertools` 迁入 `internal/runtime`，用 `Sink`/`Approver`/`Page` 接口替换 `a.post`/`a.busy`/`a.cancel`，`done()` 收尾入 `defer`，`cancel` 改按会话 map。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
+1. **拆包 Phase 4（未做）**：抽 UI 四包（`transcript` → `chatside` → `panel` → `settings`），视图函数从 `func (a *app)` 改为 `func (s *State) (c *ui.Context)`，对应测试迁出 `package app`；`app` 收敛为 composition root（Phase 5）。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
 2. **OS 级沙箱后续（未做）**：真正的断网（WFP/防火墙按进程规则，或 yy 内置出口代理并强制流量）、Linux 上隐藏凭据目录、macOS Seatbelt 后端、AppContainer 方案；已做的 Windows/Linux 边界见 [`security.md`](security.md) 第 1 节。
 3. **发版 v0.1.4（可选）**：`CHANGELOG.md` 增小节、`mygo.json` 升版本、`internal/app/changelog.md` 同步副本（门禁 `TestEmbeddedChangelogInSync`）、推送 `v*` 标签触发 `release.yml`。步骤见 [`release.md`](release.md)。
 4. 其他路线项见 [`roadmap.md`](roadmap.md)。

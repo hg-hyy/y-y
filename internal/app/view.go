@@ -343,14 +343,37 @@ type app struct {
 	field    *ui.TextAreaElement
 	logo     *ui.Bitmap
 	ids      int
-	cancel   context.CancelFunc
-	ticking  bool
+	// cancels holds the cancel of the turn in flight in each chat, keyed by
+	// the chat's id, so stopping or deleting one chat never cancels another.
+	cancels map[int]context.CancelFunc
+	ticking bool
 	// pinned is whether the thread follows its end: set while it shows the
 	// end, cleared when the reader scrolls away from it.
 	pinned bool
 	// pinPending is a scroll to the end waiting for the next layout.
 	pinPending bool
 	md         *markdown.Options
+}
+
+// setCancel records the cancel of the turn in flight in chat conv, so stop,
+// delete and the background stop button cancel that chat's run and no other.
+func (a *app) setCancel(conv int, cancel context.CancelFunc) {
+	if a.cancels == nil {
+		a.cancels = map[int]context.CancelFunc{}
+	}
+	a.cancels[conv] = cancel
+}
+
+// clearCancel forgets the cancel of a chat's finished turn.
+func (a *app) clearCancel(conv int) {
+	delete(a.cancels, conv)
+}
+
+// cancelRun stops the turn in flight in chat conv, when there is one.
+func (a *app) cancelRun(conv int) {
+	if cancel := a.cancels[conv]; cancel != nil {
+		cancel()
+	}
 }
 
 func newApp(cfg config) *app {

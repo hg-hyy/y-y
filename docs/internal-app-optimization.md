@@ -78,9 +78,9 @@
 
 | 级别 | 问题 | 证据 | 影响 |
 |---|---|---|---|
-| **P0** | `done()` 提前 return 跳过收尾 | `chat.go:478-488` | 后台会话结束后 `ticking` 仍为 true（250ms 定时器持续重绘）、`running` 不复位、`cancel` 不释放 |
-| **P0** | `post` 静默丢弃 | `chat.go:419-425` | 窗口未就绪/已销毁时，流式片段与状态更新永久丢失，且无日志 |
-| **P0** | 单 `a.cancel` 槽 | `chat.go:173`、`conversations.go:82,104` | 两会话并行时"停止"取决于最后一次切换，可能停错会话 |
+| **P0** | `done()` 提前 return 跳过收尾（已修：收尾进 `defer`） | `chat.go:478-488` | 后台会话结束后 `ticking` 仍为 true（250ms 定时器持续重绘）、`running` 不复位、`cancel` 不释放 |
+| **P0** | `post` 静默丢弃（已修：有界 backlog + 丢弃计数） | `chat.go:419-425` | 窗口未就绪/已销毁时，流式片段与状态更新永久丢失，且无日志 |
+| **P0** | 单 `a.cancel` 槽（已修：按会话 `cancels` map + `TestStopTargetsOwnConversation`） | `chat.go:173`、`conversations.go:82,104` | 两会话并行时"停止"取决于最后一次切换，可能停错会话 |
 | **P1** | UI 与 agent 运行时同包 | `agent.go` 直接 `a.post`、`a.ask`、`a.reportArtifact` | 无法单独测试运行时；任何运行时改动都可能碰 UI 状态 |
 | **P1** | `app` 结构体 163 字段（58 + 105 Signal） | `view.go:28-224` | 新增一个功能平均要动 3 处共享结构，冲突率高 |
 | **P1** | 46 个测试全部 `package app` | `*_test.go` | 只能断言内部字段，无法锁定包边界；拆包成本随时间上升 |
@@ -206,12 +206,17 @@ type Page interface {
 - 门禁：`archtest` 新增第 2d 条：`yy/internal/runtime` 不得 import `app`、`ui*`、`platform`、`tools`；`budget.txt` 新增 `internal/runtime 614 91`、下调 `internal/app 22629 22815`、上调 `internal/archtest 4 673`。
 - 验收：`go build ./...`、`go vet`、`go test ./internal/runtime -count=1`、`go test ./internal/app -run 'TestClassifyTurn|TestNowText|TestCleanSearchURL|TestEval|TestBrowser|TestSearch|TestDescribe|TestHTML' -count=1`、`go test ./internal/archtest -count=1` 全绿。
 
-**Phase 3b（未做，下一步）：agent/runCore 迁移**
+**Phase 3b（已完成）：agent/runCore 迁移**
 
-- 待迁：`tools.go` 里的工具定义、`context.go`/`trust.go`/`llm.go` → `websearch` 已迁 → `mcptools`/`skills_provider`/`installtools` → `browsertools`（改吃 `Page` 接口）→ 最后 `agent.go`/`runCore`。
-- 关键动作：把 `a.post`/`a.busy`/`a.cancel`/`a.now` 换成 `Sink` + `Approver` 接口；`runCore` 的 `ask` 参数改为 `Approver`。
-- 同步修 P0：`done()` 的收尾放进 `defer`；`cancel` 改为 `map[int]context.CancelFunc`（按会话）。
-- 验收：18 个工具在 headless 与 GUI 两条路径都跑通（现有 `phase5/6/7_flow_test` 迁移后仍绿）；`go list -deps` 断言 runtime 不含 `ui`。
+- 已迁入 `internal/runtime`（2183 行生产 / 91 行测试，Phase 3a 的 614 行在内）：
+  - `core.go`：`Core`（runCore 全流程：会话准备、工作区/沙箱、hooks、快照、自动压缩、审批桥、side-effect ledger、限额与成本上限、流式 `Sink`、溢出重试、编辑回滚重试、length 续写、停止/空回复/成本超限收尾）与 `Sink`/`TurnLimits`/`Approver` 契约；
+  - `browser.go` + `browser_script.go`：browser 工具逻辑与页面脚本/结果格式化，窗口侧经 `Page` 接口（`Browser{Page, Show}`）；
+  - `mcp.go`：MCP 工具组/网关（`MCPGroup`、`GatewayTool`、`MCPGroups`、结果截断）与唯一 context key（`WithShotCallID`/`ShotCallID`）；
+  - `skills.go`、`install.go`、`llm.go`：skills provider 选项、`skill_install`/`mcp_add` 流程、摘要/分类/纯文本请求辅助。
+- `app` 侧只留薄适配：`runCore` 组装 `runtime.Core`（回调映射 `a.*`），`browsertools.go` 用 `mygoPage` 实现 `runtime.Page` 并组装 `runtime.Browser`，`shots.go`/`limits.go`/`requesttools.go` 委托或导出 runtime 需要的字段与方法（`SetCostCap`、`ObserveUsage`、`CostExceeded`、`CostSpent`）。`internal/app` 生产行 22683 → 21712，`agent.go` 1221 → 1030，`browsertools.go` 561 → 154（已移出 allowlist）。
+- 同步修 P0：`done()` 的收尾放进 `defer`（panic 也不会留下 busy/计数）；取消从单槽 `a.cancel` 改为按会话的 `a.cancels map[int]context.CancelFunc`（`setCancel`/`clearCancel`/`cancelRun`），`stop()` 只取消 `a.cur` 的会话；补 `TestStopTargetsOwnConversation`（两会话并行时 `stop()` 不影响后台会话）。
+- 门禁：`archtest` 2d 放宽为允许 `yy/internal/runtime` 使用 `yy/internal/tools`（`tools` 在 runtime 之下、不反向依赖 runtime/app；runtime 需要其输入类型与截断辅助），仍禁 `app`/`ui*`/`platform`；`budget.txt` 更新 `internal/runtime 2183 91`、`internal/app 21712 23171`、`internal/archtest 312 843`。
+- 验收：`go build ./...`、`GOOS=linux go build ./...`、`go vet`、`gofmt -l .`、`go test ./internal/runtime ./internal/archtest -count=1`、`go test ./internal/app -count=1` 全绿。
 
 ### Phase 4 — 抽 UI 四包
 
@@ -262,7 +267,7 @@ type Page interface {
 | 46 个测试从 `package app` 迁出时大量失败 | 高 | 阻塞 Phase 4 | 先加 `export_test.go` 暴露最小面；`phaseN_flow_test` 保留在 app 作为集成测试 |
 | 拆包引入行为变化（尤其滚动/焦点） | 中 | UI 回归 | Phase 0 采集 `ui.Tester` 截图基线，逐像素比对 |
 | 运行时与 UI 的接口设计过度抽象 | 中 | 维护成本 | 只定 3 个接口（Poster/Sink/Page），不引入事件总线 |
-| 单 `a.cancel` 改 map 时漏改调用点 | 中 | 停止错会话 | 编译期强制：删字段后所有引用报错；补 `TestStopTargetsOwnConversation` |
+| 单 `a.cancel` 改 map 时漏改调用点 | 中 | 停止错会话 | 编译期强制：删字段后所有引用报错；已补 `TestStopTargetsOwnConversation`（cancels_test.go） |
 
 **回滚**：每 Phase 独立 commit，`git revert <commit>` 即可；跨包移动不涉及数据格式，回滚无需迁移。
 

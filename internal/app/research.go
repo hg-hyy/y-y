@@ -157,7 +157,7 @@ func (a *app) research(ctx context.Context, question string) string {
 			return
 		}
 		if lim != nil {
-			lim.observeUsage(update.Usage(), conv, a.cfg.Model)
+			lim.ObserveUsage(update.Usage(), conv, a.cfg.Model)
 		}
 		for _, ct := range update.Contents {
 			switch c := ct.(type) {

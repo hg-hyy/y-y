@@ -45,21 +45,21 @@ func TestTurnLimitsCostCap(t *testing.T) {
 		lim.costCap = 150
 		stops := 0
 		lim.onCostCap = func() { stops++ }
-		lim.observeUsage(message.UsageDetails{InputTokenCount: 100, OutputTokenCount: 0}, 1, "m")
-		if lim.costExceeded() || stops != 0 {
-			t.Fatalf("100 micros under the 150 cap tripped: exceeded=%v stops=%d", lim.costExceeded(), stops)
+		lim.ObserveUsage(message.UsageDetails{InputTokenCount: 100, OutputTokenCount: 0}, 1, "m")
+		if lim.CostExceeded() || stops != 0 {
+			t.Fatalf("100 micros under the 150 cap tripped: exceeded=%v stops=%d", lim.CostExceeded(), stops)
 		}
-		lim.observeUsage(message.UsageDetails{InputTokenCount: 100, OutputTokenCount: 0}, 1, "m")
-		if !lim.costExceeded() || stops != 1 {
-			t.Fatalf("200 micros over the 150 cap: exceeded=%v stops=%d", lim.costExceeded(), stops)
+		lim.ObserveUsage(message.UsageDetails{InputTokenCount: 100, OutputTokenCount: 0}, 1, "m")
+		if !lim.CostExceeded() || stops != 1 {
+			t.Fatalf("200 micros over the 150 cap: exceeded=%v stops=%d", lim.CostExceeded(), stops)
 		}
-		lim.observeUsage(message.UsageDetails{InputTokenCount: 100, OutputTokenCount: 0}, 1, "m")
+		lim.ObserveUsage(message.UsageDetails{InputTokenCount: 100, OutputTokenCount: 0}, 1, "m")
 		if stops != 1 {
 			t.Fatalf("the cap callback ran %d times, want once", stops)
 		}
-		spent, capMicros := lim.costSpent()
+		spent, capMicros := lim.CostSpent()
 		if spent != 300 || capMicros != 150 {
-			t.Fatalf("costSpent = %d/%d, want 300/150", spent, capMicros)
+			t.Fatalf("CostSpent = %d/%d, want 300/150", spent, capMicros)
 		}
 	})
 
@@ -68,11 +68,11 @@ func TestTurnLimitsCostCap(t *testing.T) {
 		lim.prices = models.Table{"m": {Input: 1, Output: 1}}
 		lim.costCap = 1
 		lim.onCostCap = func() { t.Error("unpriced model tripped the cap") }
-		lim.observeUsage(message.UsageDetails{InputTokenCount: 1_000_000}, 1, "unknown-model")
-		if lim.costExceeded() {
+		lim.ObserveUsage(message.UsageDetails{InputTokenCount: 1_000_000}, 1, "unknown-model")
+		if lim.CostExceeded() {
 			t.Fatal("an unpriced model must not trip the cap")
 		}
-		if spent, _ := lim.costSpent(); spent != 0 {
+		if spent, _ := lim.CostSpent(); spent != 0 {
 			t.Fatalf("unpriced usage counted %d micros", spent)
 		}
 	})
@@ -81,12 +81,12 @@ func TestTurnLimitsCostCap(t *testing.T) {
 		lim := newTurnLimits(30)
 		lim.prices = models.Table{"m": {Input: 1, Output: 1}}
 		lim.onCostCap = func() { t.Error("no cap set but the cap tripped") }
-		lim.observeUsage(message.UsageDetails{InputTokenCount: 1_000_000}, 1, "m")
-		if lim.costExceeded() {
-			t.Fatal("no cap set but costExceeded is true")
+		lim.ObserveUsage(message.UsageDetails{InputTokenCount: 1_000_000}, 1, "m")
+		if lim.CostExceeded() {
+			t.Fatal("no cap set but CostExceeded is true")
 		}
-		if spent, capMicros := lim.costSpent(); spent == 0 || capMicros != 0 {
-			t.Fatalf("costSpent = %d/%d, want spent>0 and cap 0", spent, capMicros)
+		if spent, capMicros := lim.CostSpent(); spent == 0 || capMicros != 0 {
+			t.Fatalf("CostSpent = %d/%d, want spent>0 and cap 0", spent, capMicros)
 		}
 	})
 }

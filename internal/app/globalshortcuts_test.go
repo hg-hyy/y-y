@@ -232,7 +232,7 @@ func TestEmergencyStopShortcutCancelsTheRun(t *testing.T) {
 	useFakeShortcuts(a, f)
 	a.applyGlobalShortcuts()
 	cancelled := false
-	a.cancel = func() { cancelled = true }
+	a.setCancel(a.cur.id, func() { cancelled = true })
 	f.fns["ctrl+alt+esc"]()
 	if !cancelled {
 		t.Fatal("the stop shortcut did not cancel the running task")

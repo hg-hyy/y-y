@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -39,7 +38,6 @@ type conversation struct {
 	worktree       string
 	worktreeBranch string
 	busy           bool
-	cancel         context.CancelFunc
 	// running is busy as a signal the sidebar reads: a chat whose turn is in
 	// flight shows a spinner in the list, whichever chat is on show.
 	running *ui.Signal[bool]
@@ -121,7 +119,6 @@ func (a *app) openConversationNow(c *conversation) {
 	if a.cur != nil {
 		a.cur.turns = a.turns.Peek()
 		a.cur.busy = a.busy.Peek()
-		a.cur.cancel = a.cancel
 	}
 	a.hydrate(c)
 	a.cur = c
@@ -149,7 +146,6 @@ func (a *app) openConversationNow(c *conversation) {
 	a.turns.Set(c.turns)
 	a.busy.Set(c.busy)
 	a.queued.Set(cloneQueue(c.queue))
-	a.cancel = c.cancel
 	a.pinned = true
 	a.now.Set(time.Now())
 	a.followProject()
@@ -315,9 +311,7 @@ func (a *app) deleteConversation(c *conversation) {
 	}
 	if c.busy {
 		c.deleted = true
-		if c.cancel != nil {
-			c.cancel()
-		}
+		a.cancelRun(c.id)
 		if a.cur == c {
 			a.leaveDeletedChat(c)
 		}
@@ -375,7 +369,7 @@ func (a *app) endTurnOf(t *turn) *conversation {
 	c := a.conversationOf(t)
 	if c != nil {
 		c.busy = false
-		c.cancel = nil
+		a.clearCancel(c.id)
 		if c.running != nil {
 			c.running.Set(false)
 		}

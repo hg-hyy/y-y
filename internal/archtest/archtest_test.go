@@ -306,12 +306,14 @@ func TestDependencyDirection(t *testing.T) {
 		t.Error("package yy/internal/platform not found")
 	}
 
-	// 2d. runtime is the agent-independent kernel: no app, no ui kit or views,
-	// no platform layer and no tools package.
+	// 2d. runtime is the agent kernel: no app, no ui kit or views and no
+	// platform layer. It may use the tools package, which sits below it and
+	// never imports runtime or app: the agent core's MCP gateway and install
+	// flows share the tools package's input types and result truncation.
 	if p, ok := pkgs["yy/internal/runtime"]; ok {
 		for _, imp := range allImports(p) {
 			if imp == "yy/internal/app" || strings.HasPrefix(imp, "yy/internal/ui") ||
-				imp == "yy/internal/platform" || imp == "yy/internal/tools" {
+				imp == "yy/internal/platform" {
 				t.Errorf("yy/internal/runtime must not import %s", imp)
 			}
 		}

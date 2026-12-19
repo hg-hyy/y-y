@@ -15,72 +15,30 @@ import (
 
 	"yy/internal/audit"
 	"yy/internal/prompt"
-	yyskills "yy/internal/skills"
+	"yy/internal/runtime"
 	"yy/internal/tools"
 )
 
-// skillFolderSource feeds the framework's skills provider from the skills a
-// chat's folder offers. The provider calls it on every run with the run's
-// context, so a run in another chat sees that chat's folder, and an untrusted
-// project's skills stay out.
-type skillFolderSource struct {
-	a *app
-}
-
-// Skills discovers the skills of the folder the run belongs to. The folders
-// are walked in reverse: the framework keeps the first skill of a name, while
-// the context block lets a project's skill replace the person's.
-func (s skillFolderSource) Skills(ctx context.Context, _ agentskills.SourceContext) ([]*agentskills.Skill, error) {
-	var c *conversation
-	if t := turnFrom(ctx); t != nil {
-		c = s.a.conversationOf(t)
-	}
-	f := s.a.folderFor(c)
-	// A headless run has no turn; the run context names the folder instead.
-	if rc := runFrom(ctx); rc != nil && rc.root != "" {
-		f = folderInfo{cwd: rc.root, trusted: rc.trusted, gitRoot: tools.GitRoot(rc.root)}
-	}
-	dirs := prompt.SkillDirs(f.userSkills(), f.cwd, f.gitRoot, f.trusted)
-	var out []*agentskills.Skill
-	for i := len(dirs) - 1; i >= 0; i-- {
-		dir := strings.TrimSpace(dirs[i])
-		if dir == "" {
-			continue
-		}
-		src := fsskills.NewSourceOptions(fsskills.SourceOptions{ScriptRunner: runSkillScript}, os.DirFS(dir))
-		found, err := src.Skills(ctx, agentskills.SourceContext{})
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, found...)
-	}
-	return out, nil
-}
-
 // newSkillsProvider makes the native skills provider: the model gets
 // load_skill, read_skill_resource and run_skill_script, and the skills are
-// listed in the instructions. A skill that turns off model invocation is left
-// out, as it is in the context block; /NAME still works.
+// listed in the instructions. The provider itself lives in the runtime
+// kernel; the app tells it which folders the run's chat offers and how a
+// skill script runs.
 func newSkillsProvider(a *app) *agentskills.ContextProvider {
-	return agentskills.NewContextProvider(agentskills.ContextProviderOptions{
-		SourceID: "yy-skills",
-		Sources:  []agentskills.Source{skillFolderSource{a: a}},
-		SkillFilter: func(ctx context.Context, sk *agentskills.Skill, _ agentskills.SourceContext) bool {
-			if sk == nil {
-				return false
+	return runtime.NewSkillsProvider(runtime.SkillsOptions{
+		Dirs: func(ctx context.Context) []string {
+			var c *conversation
+			if t := turnFrom(ctx); t != nil {
+				c = a.conversationOf(t)
 			}
-			if sk.GetContent == nil {
-				return true
+			f := a.folderFor(c)
+			// A headless run has no turn; the run context names the folder instead.
+			if rc := runFrom(ctx); rc != nil && rc.root != "" {
+				f = folderInfo{cwd: rc.root, trusted: rc.trusted, gitRoot: tools.GitRoot(rc.root)}
 			}
-			content, err := sk.GetContent(ctx)
-			if err != nil {
-				return true
-			}
-			return yyskills.AllowsModel(content)
+			return prompt.SkillDirs(f.userSkills(), f.cwd, f.gitRoot, f.trusted)
 		},
-		// A chat's folder can change from run to run, so the source is asked
-		// every time instead of the first answer being kept.
-		DisableCaching: true,
+		RunScript: runSkillScript,
 	})
 }
 

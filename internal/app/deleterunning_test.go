@@ -56,8 +56,8 @@ func TestDeleteRunningCurrentChatCancelsRun(t *testing.T) {
 	if a.conversationByID(second.id) != nil {
 		t.Fatal("the deleted chat is still in the chat list")
 	}
-	if second.busy || second.cancel != nil {
-		t.Fatalf("the cancelled turn left busy=%v cancelSet=%v, want false and nil", second.busy, second.cancel != nil)
+	if second.busy || a.cancels[second.id] != nil {
+		t.Fatalf("the cancelled turn left busy=%v cancelSet=%v, want false and nil", second.busy, a.cancels[second.id] != nil)
 	}
 	if a.running != 1 {
 		t.Fatalf("running = %d after deleting one of two runs, want 1", a.running)

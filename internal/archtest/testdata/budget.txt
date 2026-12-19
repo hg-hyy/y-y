@@ -255,8 +255,18 @@ cmd/yy 12 0
 # internal/app prod 22640 -> 22683, test 23080 -> 23082: sandbox follow-ups -
 # sandboxnet.go (shell network setting), fSandboxNet in the settings form and
 # the hidden-folder/proxy statements in TestSecurityDocStatesBoundaries.
-internal/app 22683 23082
-internal/runtime 614 91
+# internal/app prod 22683 -> 21712, test 23082 -> 23081: Phase 3b of the split moves
+# the agent core (core.go), the browser tools (browser.go, browser_script.go), the
+# MCP gateway (mcp.go), the skills provider, install flows and LLM helpers into
+# internal/runtime; app keeps thin adapters (runCore builds runtime.Core, the
+# browser tools build runtime.Browser). Cancels move from one slot to a per-chat
+# map (setCancel/clearCancel/cancelRun in view.go).
+# internal/app test 23081 -> 23171: TestStopTargetsOwnConversation (cancels_test.go)
+# checks stop cancels only the chat on show.
+internal/app 21712 23171
+# internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
+# tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
+internal/runtime 2183 91
 internal/platform 720 69
 internal/ui/kit 206 0
 internal/applog 105 95
@@ -314,7 +324,10 @@ internal/approval 1820 2025
 # sync with docs/generated/facts.md).
 # internal/archtest test 828 -> 841: the ossandbox dependency rule (stdlib and
 # golang.org/x/sys only).
-internal/archtest 312 841
+# internal/archtest test 841 -> 843: rule 2d lets runtime use the tools package
+# (below it, never importing runtime or app) for the agent core's MCP gateway and
+# install input types.
+internal/archtest 312 843
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.

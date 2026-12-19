@@ -13,6 +13,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"yy/internal/mcp"
+	"yy/internal/runtime"
 )
 
 // fakeMCPManyHTTP starts a streamable HTTP MCP server with one echo tool per
@@ -221,11 +222,11 @@ func TestMCPGatewayListsAndCalls(t *testing.T) {
 // arguments object and an empty list with text the model can correct.
 func TestMCPGatewayErrors(t *testing.T) {
 	client := mcp.NewClient(nil)
-	gateway := &mcpGatewayTool{
-		client: client,
-		server: "big",
-		tools:  []mcp.Tool{{Name: "echo", Description: "Echo text back.\nMore detail."}},
-		call:   true,
+	gateway := &runtime.GatewayTool{
+		Client:      client,
+		Server:      "big",
+		Tools:       []mcp.Tool{{Name: "echo", Description: "Echo text back.\nMore detail."}},
+		CallGateway: true,
 	}
 	rows := []struct {
 		name string
@@ -254,11 +255,11 @@ func TestMCPGatewayErrors(t *testing.T) {
 		})
 	}
 
-	list := &mcpGatewayTool{client: client, server: "big"}
+	list := &runtime.GatewayTool{Client: client, Server: "big"}
 	if out, _ := list.Call(context.Background(), `{}`); out != "MCP server big lists no tools." {
 		t.Fatalf("empty list = %q", out)
 	}
-	list.tools = []mcp.Tool{{Name: "echo", Description: "Echo text back.\nMore detail."}}
+	list.Tools = []mcp.Tool{{Name: "echo", Description: "Echo text back.\nMore detail."}}
 	text, _ := list.Call(context.Background(), `{"query":"zzz"}`)
 	if s, _ := text.(string); !strings.Contains(s, `No tool on MCP server big matches "zzz"`) {
 		t.Fatalf("filtered empty list = %q", text)

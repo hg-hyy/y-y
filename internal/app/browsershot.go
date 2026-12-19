@@ -8,6 +8,7 @@ import (
 	"github.com/microsoft/agent-framework-go/tool"
 	"github.com/microsoft/agent-framework-go/tool/functool"
 
+	"yy/internal/runtime"
 	"yy/internal/tools"
 )
 
@@ -31,8 +32,8 @@ func (a *app) browserScreenshot(ctx context.Context, _ tools.BrowserScreenshotIn
 	if err != nil {
 		return toolText("", err)
 	}
-	page := v.Page()
-	if isBlankPage(page) {
+	page := mygoPage{v.Page()}
+	if runtime.IsBlankPage(page) {
 		return "No page is open in the right-panel browser; call browser_open first.", nil
 	}
 	data, err := v.CapturePage()
@@ -44,7 +45,7 @@ func (a *app) browserScreenshot(ctx context.Context, _ tools.BrowserScreenshotIn
 	}
 	w, h := imageSize(data)
 	data, w, h = shrinkShot(data, w, h)
-	summary := a.pageSummary(ctx, page)
+	summary := runtime.PageSummary(ctx, page)
 	attached := false
 	if a.shots != nil {
 		if id := shotCallID(ctx); id != "" {

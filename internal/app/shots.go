@@ -15,6 +15,8 @@ import (
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
 	"golang.org/x/image/draw"
+
+	"yy/internal/runtime"
 )
 
 // shot is a picture a tool took - a browser page or the desktop - waiting to
@@ -30,18 +32,16 @@ type shot struct {
 
 // shotCallKey is the context key under which the function hook passes a tool
 // call's ID to the tool, so the tool can leave its picture for the provider
-// middleware.
-type shotCallKey struct{}
-
+// middleware. The key lives in the runtime kernel, where the tools read it;
+// these wrappers keep the app's call sites unchanged.
 func withShotCallID(ctx context.Context, id string) context.Context {
-	return context.WithValue(ctx, shotCallKey{}, id)
+	return runtime.WithShotCallID(ctx, id)
 }
 
 // shotCallID returns the ID of the function call the context runs for, or ""
 // outside a tool call.
 func shotCallID(ctx context.Context) string {
-	id, _ := ctx.Value(shotCallKey{}).(string)
-	return id
+	return runtime.ShotCallID(ctx)
 }
 
 // shotStore holds the pictures tools took until the provider middleware hands

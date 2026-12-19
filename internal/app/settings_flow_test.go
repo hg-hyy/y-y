@@ -608,7 +608,7 @@ func TestStopButtonIsHighlighted(t *testing.T) {
 	}
 	// A run in flight swaps in the stop button.
 	stopped := false
-	a.cancel = func() { stopped = true }
+	a.setCancel(a.cur.id, func() { stopped = true })
 	a.busy.Set(true)
 	tt.Frame()
 	stop, ok := tt.Find("Stop")

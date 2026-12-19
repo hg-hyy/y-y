@@ -34,8 +34,8 @@ func runCtxFor(conv int) context.Context {
 func TestRequestToolsListsAndUnlocks(t *testing.T) {
 	a := &app{}
 	groups := []mcpGroup{
-		{name: "alpha", tools: []tool.Tool{groupTool("mcp__alpha__echo")}, count: 1},
-		{name: "beta", tools: []tool.Tool{groupTool("mcp__beta__ping")}, count: 3, gateway: true},
+		{Name: "alpha", Tools: []tool.Tool{groupTool("mcp__alpha__echo")}, Count: 1},
+		{Name: "beta", Tools: []tool.Tool{groupTool("mcp__beta__ping")}, Count: 3, Gateway: true},
 	}
 	list := a.requestToolGroup(7, groups, "")
 	for _, want := range []string{"MCP tool groups", "- alpha: 1 tools", "- beta: 3 tools (behind a list/call gateway)"} {
@@ -81,8 +81,8 @@ func TestRequestToolsListsAndUnlocks(t *testing.T) {
 func TestRequestToolsOneGroupAtATime(t *testing.T) {
 	a := &app{}
 	groups := []mcpGroup{
-		{name: "alpha", tools: []tool.Tool{groupTool("mcp__alpha__echo")}, count: 1},
-		{name: "beta", tools: []tool.Tool{groupTool("mcp__beta__ping")}, count: 1},
+		{Name: "alpha", Tools: []tool.Tool{groupTool("mcp__alpha__echo")}, Count: 1},
+		{Name: "beta", Tools: []tool.Tool{groupTool("mcp__beta__ping")}, Count: 1},
 	}
 	deferred := a.deferredMCPTools(groups)
 	if len(deferred) != 2 {
@@ -134,7 +134,7 @@ func TestRequestToolsOneGroupAtATime(t *testing.T) {
 // approval.
 func TestRequestToolsToolSchema(t *testing.T) {
 	a := &app{}
-	tl := a.requestToolsTool([]mcpGroup{{name: "alpha", tools: []tool.Tool{groupTool("mcp__alpha__echo")}, count: 1}})
+	tl := a.requestToolsTool([]mcpGroup{{Name: "alpha", Tools: []tool.Tool{groupTool("mcp__alpha__echo")}, Count: 1}})
 	if ar, ok := tl.(tool.ApprovalRequiredTool); !ok || !ar.ApprovalRequired() {
 		t.Fatal("request_tools does not ask for approval")
 	}

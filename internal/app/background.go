@@ -89,9 +89,7 @@ func (a *app) stopBackgroundChat(c *conversation) {
 	if c == nil || !c.isRunning() {
 		return
 	}
-	if c.cancel != nil {
-		c.cancel()
-	}
+	a.cancelRun(c.id)
 }
 
 // backgroundTaskRow is one local background command in the strip: its title

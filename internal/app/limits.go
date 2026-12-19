@@ -156,9 +156,19 @@ func (l *turnLimits) finish(sig, result string, guardable bool) (note string, st
 	return "", false
 }
 
-// observeUsage logs one model call's token use and warns when a call or the
+// SetCostCap sets the turn's cost cap and the callback that stops the run
+// when the cap is crossed: the runtime kernel calls it once the run's cancel
+// is known.
+func (l *turnLimits) SetCostCap(micros int64, onCap func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.costCap = micros
+	l.onCostCap = onCap
+}
+
+// ObserveUsage logs one model call's token use and warns when a call or the
 // turn is getting expensive. The log never holds prompts or message text.
-func (l *turnLimits) observeUsage(u message.UsageDetails, conv int, model string) {
+func (l *turnLimits) ObserveUsage(u message.UsageDetails, conv int, model string) {
 	if u.InputTokenCount == 0 && u.OutputTokenCount == 0 && u.TotalTokenCount == 0 && u.CachedInputTokenCount == 0 {
 		return
 	}
@@ -199,15 +209,15 @@ func (l *turnLimits) observeUsage(u message.UsageDetails, conv int, model string
 	}
 }
 
-// costExceeded reports whether the turn spent more than its cost cap.
-func (l *turnLimits) costExceeded() bool {
+// CostExceeded reports whether the turn spent more than its cost cap.
+func (l *turnLimits) CostExceeded() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.costCapped
 }
 
-// costSpent returns the turn's cost so far and its cap, in micro-dollars.
-func (l *turnLimits) costSpent() (spent, capMicros int64) {
+// CostSpent returns the turn's cost so far and its cap, in micro-dollars.
+func (l *turnLimits) CostSpent() (spent, capMicros int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.costMicros, l.costCap

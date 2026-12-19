@@ -119,20 +119,20 @@ func (a *app) beginSendIn(c *conversation, text string) {
 	a.running++
 	a.startTicker()
 	ctx, cancel := context.WithCancel(context.Background())
-	c.cancel = cancel
+	a.setCancel(c.id, cancel)
 	if c == a.cur {
 		a.busy.Set(true)
-		a.cancel = cancel
 		// A send shows the new message even if the thread was scrolled up.
 		a.pinned = true
 		a.pinToEnd()
 	}
 	go func() {
 		defer cancel()
-		err := a.runTurn(ctx, reply, prompt, atts)
-		if err != nil && ctx.Err() == nil {
+		// done runs even if the turn panics, so the chat never stays busy
+		// and the run count never leaks.
+		defer a.done(reply)
+		if err := a.runTurn(ctx, reply, prompt, atts); err != nil && ctx.Err() == nil {
 			a.fail(reply, err)
 		}
-		a.done(reply)
 	}()
 }
