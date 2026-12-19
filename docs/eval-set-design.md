@@ -1,6 +1,6 @@
 # yy Agent 评测集设计（2026-12-18）
 
-> **现状注记（2026-12-19）**：本文是设计记录，正文里的“现有 10 条 / 35 个工具 / 181 文件”等数字是设计时（2026-12-18）状态。评测集此后已扩展（golden 用例见 `internal/eval/testdata/golden/`，当前数量以 [`generated/facts.md`](generated/facts.md) 为准；LLM Judge 与回放已落地，见 `internal/eval/{judge,replay}.go`）。
+> **现状注记（2026-12-19）**：本文是设计记录，正文里的“现有 10 条 / 35 个工具 / 181 文件”等数字是设计时（2026-12-18）状态。评测集此后已扩展（golden 用例见 `internal/eval/testdata/golden/`，P4 后为 40 条，`TestLoadCases` 断言条数；其中含默认工具面、desktop/browser 开关与 browser/desktop/research/MCP 外挂面；LLM Judge 与回放已落地，见 `internal/eval/{judge,replay}.go`；`Expect` 另有 `request_not_contains` 钉住请求里不出现的文本）。
 
 > **前提修正**：上一轮比对报告写于 `3a4617c` 之前，当时结论是"yy 无行为评测"。该提交已落地 `internal/eval`（375 行）+ 10 条 golden case + CI 门禁（`ci.yml:43` 的 `go test ./...` 会跑 `TestGoldenEval`）。所以本文不是"从零搭评测"，而是**把已有的 10 条扩成 30–40 条、并补上评测集的表达力**。
 >

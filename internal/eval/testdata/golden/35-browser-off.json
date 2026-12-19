@@ -1,0 +1,27 @@
+{
+  "id": "browser-off",
+  "prompt": "What browser tools do you have?",
+  "script": [
+    {
+      "text": "I have no browser tools."
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "final_contains": [
+      "no browser tools"
+    ],
+    "request_tools_absent": [
+      "browser_open",
+      "browser_snapshot",
+      "browser_screenshot",
+      "browser_click",
+      "browser_type",
+      "browser_eval"
+    ],
+    "request_not_contains": [
+      "browser_"
+    ],
+    "max_steps": 1
+  }
+}

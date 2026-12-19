@@ -351,8 +351,8 @@ func TestLoadCases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCases golden: %v", err)
 	}
-	if len(cases) != 30 {
-		t.Fatalf("golden cases = %d, want 30", len(cases))
+	if len(cases) != 40 {
+		t.Fatalf("golden cases = %d, want 40", len(cases))
 	}
 	for i, c := range cases {
 		if c.ID == "" || c.Prompt == "" || len(c.Script) == 0 {
@@ -428,6 +428,7 @@ func TestCheckExtendedCriteria(t *testing.T) {
 			RequestToolsPresent: []string{"read_file", "request_tools"},
 			RequestToolsAbsent:  []string{"mcp__big__tool01"},
 			RequestContains:     []string{"MARKER"},
+			RequestNotContains:  []string{"FORBIDDEN"},
 			TranscriptContains:  []string{"[Summary]"},
 		},
 	}
@@ -457,6 +458,7 @@ func TestCheckExtendedCriteria(t *testing.T) {
 		{"missing request tool", func(o *Outcome) { o.RequestTools = []string{"read_file"} }, "lack request_tools"},
 		{"offered banned tool", func(o *Outcome) { o.RequestTools = append(o.RequestTools, "mcp__big__tool01") }, "must not offer mcp__big__tool01"},
 		{"request lacks text", func(o *Outcome) { o.RequestText = `{"messages":[]}` }, `requests do not contain "MARKER"`},
+		{"request carries forbidden text", func(o *Outcome) { o.RequestText += "FORBIDDEN" }, `requests must not contain "FORBIDDEN"`},
 		{"transcript lacks text", func(o *Outcome) { o.Transcript = "nothing" }, `does not contain "[Summary]"`},
 	}
 	for _, tc := range rows {
@@ -518,7 +520,8 @@ func TestCaseJSONRoundTrip(t *testing.T) {
 		`"home":{".yy/skills/calc/SKILL.md":"x"},"setup":[{"after_turn":1,"path":"$transcript","content":"y","append":true}],` +
 		`"script":[{"text":"done"}],"expect":{"tool_results_contain":["ok"],"final_not_contains":["bad"],` +
 		`"refused":["bash"],"approvals":{"write_file":"allow"},"request_tools_present":["read_file"],` +
-		`"request_tools_absent":["bash"],"request_contains":["MARKER"],"transcript_contains":["[Summary]"]}}`
+		`"request_tools_absent":["bash"],"request_contains":["MARKER"],"request_not_contains":["FORBIDDEN"],` +
+		`"transcript_contains":["[Summary]"]}}`
 	var c Case
 	if err := json.Unmarshal([]byte(raw), &c); err != nil {
 		t.Fatalf("unmarshal: %v", err)
@@ -534,7 +537,8 @@ func TestCaseJSONRoundTrip(t *testing.T) {
 	}
 	e := c.Expect
 	if len(e.ToolResultsContain) != 1 || len(e.FinalNotContains) != 1 || len(e.Refused) != 1 || e.Approvals["write_file"] != "allow" ||
-		len(e.RequestToolsPresent) != 1 || len(e.RequestToolsAbsent) != 1 || len(e.RequestContains) != 1 || len(e.TranscriptContains) != 1 {
+		len(e.RequestToolsPresent) != 1 || len(e.RequestToolsAbsent) != 1 || len(e.RequestContains) != 1 ||
+		len(e.RequestNotContains) != 1 || len(e.TranscriptContains) != 1 {
 		t.Fatalf("expect = %+v", e)
 	}
 	// The new fields take part in the fingerprint.

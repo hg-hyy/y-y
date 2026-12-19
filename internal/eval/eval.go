@@ -55,6 +55,9 @@ type Expect struct {
 	RequestToolsAbsent []string `json:"request_tools_absent,omitempty"`
 	// RequestContains are substrings the model requests must carry.
 	RequestContains []string `json:"request_contains,omitempty"`
+	// RequestNotContains are substrings the model requests must not carry,
+	// so a case can pin that a prompt or tool schema stays off the wire.
+	RequestNotContains []string `json:"request_not_contains,omitempty"`
 	// TranscriptContains are substrings the saved transcript must carry.
 	TranscriptContains []string `json:"transcript_contains,omitempty"`
 }
@@ -286,6 +289,11 @@ func Check(c Case, o Outcome) (bool, string) {
 	for _, s := range c.Expect.RequestContains {
 		if !strings.Contains(o.RequestText, s) {
 			return false, fmt.Sprintf("requests do not contain %q", s)
+		}
+	}
+	for _, s := range c.Expect.RequestNotContains {
+		if strings.Contains(o.RequestText, s) {
+			return false, fmt.Sprintf("requests must not contain %q", s)
 		}
 	}
 	for _, s := range c.Expect.TranscriptContains {

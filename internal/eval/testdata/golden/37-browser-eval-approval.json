@@ -1,0 +1,38 @@
+{
+  "id": "browser-eval-approval",
+  "prompt": "Run document.title in the page.",
+  "tool_groups": [
+    "browser"
+  ],
+  "ask": {
+    "browser_eval": "allow"
+  },
+  "script": [
+    {
+      "tool": "browser_eval",
+      "args": "{\"script\": \"document.title\"}"
+    },
+    {
+      "text": "The page needs the yy window."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "browser_eval"
+    ],
+    "tool_results_contain": [
+      "right-panel browser"
+    ],
+    "final_contains": [
+      "yy window"
+    ],
+    "approvals": {
+      "browser_eval": "allow"
+    },
+    "request_tools_present": [
+      "browser_eval"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1
+  }
+}

@@ -205,10 +205,14 @@ go test ./internal/archtest   # 架构门禁：文件 ≤500 行、包行数预�
 `-H=windowsgui` 让 exe 是 GUI 子系统，双击不弹控制台；headless 模式需要时附着父控制台，管道重定向仍可用。
 
 - **CI**（`.github/workflows/ci.yml`）：windows-latest 上 `gofmt` / `go vet` / `go test ./...` /
-  `-race ./internal/...` / `build.cmd`，ubuntu 上 `GOOS=linux go build ./...` 交叉编译；视觉基线 job 非门禁。
+  `-race ./internal/...` / `build.cmd`，ubuntu 上 `GOOS=linux go build ./...` 交叉编译。必需门禁作业
+  `Gates` 额外单独跑 `internal/archtest`、`internal/eval`、`internal/approval`、`internal/toolsurface`
+  以及 `TestDefaultSurfaceBudget` / `TestToolSurfaceMatrix` / `TestSecurityCommitments`；视觉基线 job
+  只在手动触发（`workflow_dispatch`）时运行，不作门禁。
 - **视觉基线**：`YY_GOLDEN=1 go test -run TestGolden ./internal/app`；重写基线用 `MYGO_UPDATE_GOLDEN=1`。
-- **评测**：`internal/eval` 30 条 golden 行为用例（脚本化假模型跑真实 `runCore`），基线在
-  `internal/eval/testdata/baseline.json`；改提示词后用
+- **评测**：`internal/eval` 的 golden 行为用例（`internal/eval/testdata/golden`，脚本化假模型跑真实 `runCore`，
+  含默认工具面与 browser/desktop/research/MCP 外挂面的开关、审批与红线），基线在
+  `internal/eval/testdata/baseline.json`；改提示词或增改用例后用
   `YY_EVAL_UPDATE=1 go test ./internal/app -run '^TestGoldenEval$' -count=1` 刷新。
 - **发布**：改 `mygo.json` 的 `version` 与 `CHANGELOG.md` 对应小节 → 推送 `main` 等 CI 绿 → 打 `v*` 标签触发
   `release.yml`（构建、签名、上传安装包 / 免安装 zip / 更新文件并发布）；细节见 [`docs/release.md`](docs/release.md)。

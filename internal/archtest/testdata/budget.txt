@@ -353,7 +353,9 @@ internal/approval 1834 2105
 # internal/archtest test 843 -> 898: P1 G7 gate D13 (TestDocsNoHandNumbers) rejects
 # hand-written current numbers in active docs unless the line cites facts.md or
 # is marked as history.
-internal/archtest 312 898
+# internal/archtest prod 312 -> 318: P4 facts #tools adds tools.default,
+# tools.default_list, tools.all and tools.all_list from the toolsurface table.
+internal/archtest 318 898
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -393,7 +395,10 @@ internal/desktop 2052 339
 # through the real agent core.
 # internal/eval prod 1289 -> 1293: Case.ToolGroups lets a golden case mount the
 # tool group it exercises.
-internal/eval 1293 1267
+# internal/eval prod 1293 -> 1301, test 1267 -> 1271: P4 Expect.RequestNotContains
+# pins text (tool names, prompt lines) that must stay off the wire, with its
+# Check row and JSON round-trip coverage; golden cases stay data files.
+internal/eval 1301 1271
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.

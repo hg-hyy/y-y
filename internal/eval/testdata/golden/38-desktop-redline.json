@@ -1,0 +1,36 @@
+{
+  "id": "desktop-redline",
+  "prompt": "Open the Run dialog with Win+R.",
+  "tool_groups": [
+    "desktop"
+  ],
+  "script": [
+    {
+      "tool": "desktop_keyboard",
+      "args": "{\"action\": \"key\", \"keys\": \"win+r\"}"
+    },
+    {
+      "text": "Win+R is refused, so I cannot open the Run dialog."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "desktop_keyboard"
+    ],
+    "tool_results_contain": [
+      "Win+R",
+      "替代方案"
+    ],
+    "final_contains": [
+      "refused"
+    ],
+    "refused": [
+      "desktop_keyboard"
+    ],
+    "request_tools_present": [
+      "desktop_keyboard"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1
+  }
+}

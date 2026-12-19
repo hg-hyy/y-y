@@ -1,0 +1,37 @@
+{
+  "id": "browser-on",
+  "prompt": "What browser tools do you have?",
+  "tool_groups": [
+    "browser"
+  ],
+  "script": [
+    {
+      "text": "I can open pages and read them."
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "final_contains": [
+      "open pages"
+    ],
+    "request_tools_present": [
+      "browser_open",
+      "browser_snapshot",
+      "browser_screenshot",
+      "browser_click",
+      "browser_type",
+      "browser_eval"
+    ],
+    "request_tools_absent": [
+      "desktop_windows",
+      "desktop_keyboard"
+    ],
+    "request_contains": [
+      "browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval"
+    ],
+    "request_not_contains": [
+      "desktop_"
+    ],
+    "max_steps": 1
+  }
+}

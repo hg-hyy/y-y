@@ -1,0 +1,37 @@
+{
+  "id": "browser-headless",
+  "prompt": "Open example.com and tell me what happened.",
+  "tool_groups": [
+    "browser"
+  ],
+  "script": [
+    {
+      "tool": "browser_open",
+      "args": "{\"url\": \"https://example.com\"}"
+    },
+    {
+      "text": "The browser needs the yy window."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "browser_open"
+    ],
+    "tool_results_contain": [
+      "right-panel browser",
+      "no window"
+    ],
+    "final_contains": [
+      "yy window"
+    ],
+    "request_tools_present": [
+      "browser_open",
+      "browser_snapshot"
+    ],
+    "request_tools_absent": [
+      "desktop_windows"
+    ],
+    "max_steps": 2,
+    "max_tool_calls": 1
+  }
+}

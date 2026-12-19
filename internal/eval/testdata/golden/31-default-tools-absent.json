@@ -1,0 +1,45 @@
+{
+  "id": "default-tools-absent",
+  "prompt": "Say hello.",
+  "script": [
+    {
+      "text": "hello"
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "final_contains": [
+      "hello"
+    ],
+    "request_tools_present": [
+      "read_file",
+      "write_file",
+      "edit_file",
+      "bash",
+      "fetch_url",
+      "web_search"
+    ],
+    "request_tools_absent": [
+      "browser_open",
+      "browser_snapshot",
+      "browser_screenshot",
+      "browser_click",
+      "browser_type",
+      "browser_eval",
+      "desktop_screenshot",
+      "desktop_windows",
+      "desktop_focus",
+      "desktop_mouse",
+      "desktop_keyboard",
+      "desktop_uia",
+      "desktop_window",
+      "desktop_clipboard",
+      "desktop_procs"
+    ],
+    "request_not_contains": [
+      "browser_",
+      "desktop_"
+    ],
+    "max_steps": 1
+  }
+}

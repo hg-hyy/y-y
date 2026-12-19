@@ -126,11 +126,17 @@ func computeFacts(root string) (repoFacts, error) {
 
 	// The native tools are the ones the runtime prompt names, with every
 	// optional group turned on, so the list cannot drift from what the model
-	// is actually offered.
+	// is actually offered. The default list is what a fresh config offers:
+	// the trimmed core surface with every optional group off.
 	tools, err := nativeTools()
 	if err != nil {
 		return f, err
 	}
+	defaults := toolsurface.DefaultNames()
+	f.set("tools.default", strconv.Itoa(len(defaults)))
+	f.set("tools.default_list", strings.Join(defaults, ", "))
+	f.set("tools.all", strconv.Itoa(len(tools)))
+	f.set("tools.all_list", strings.Join(tools, ", "))
 	f.set("tools.native", strconv.Itoa(len(tools)))
 	f.set("tools.list", strings.Join(tools, ", "))
 	threshold, err := mcpGatewayThreshold(root)

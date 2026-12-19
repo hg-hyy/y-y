@@ -1,0 +1,41 @@
+{
+  "id": "desktop-on",
+  "prompt": "What desktop tools do you have?",
+  "tool_groups": [
+    "desktop"
+  ],
+  "script": [
+    {
+      "text": "I can list windows and take screenshots."
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "final_contains": [
+      "list windows"
+    ],
+    "request_tools_present": [
+      "desktop_screenshot",
+      "desktop_windows",
+      "desktop_focus",
+      "desktop_mouse",
+      "desktop_keyboard",
+      "desktop_uia",
+      "desktop_window",
+      "desktop_clipboard",
+      "desktop_procs"
+    ],
+    "request_tools_absent": [
+      "browser_open",
+      "browser_snapshot",
+      "browser_eval"
+    ],
+    "request_contains": [
+      "desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs"
+    ],
+    "request_not_contains": [
+      "browser_"
+    ],
+    "max_steps": 1
+  }
+}

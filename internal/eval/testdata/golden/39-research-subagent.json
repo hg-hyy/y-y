@@ -1,0 +1,45 @@
+{
+  "id": "research-subagent",
+  "prompt": "Find where the loader is.",
+  "tool_groups": [
+    "research"
+  ],
+  "files": {
+    "note.txt": "SUBSECRET-1234\n"
+  },
+  "script": [
+    {
+      "tool": "research",
+      "args": "{\"question\": \"where is the loader?\"}"
+    },
+    {
+      "tool": "read_file",
+      "args": "{\"path\": \"note.txt\"}"
+    },
+    {
+      "text": "Report: the loader is in note.txt."
+    },
+    {
+      "text": "The loader is in note.txt."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "research"
+    ],
+    "tool_results_contain": [
+      "Report: the loader is in note.txt."
+    ],
+    "final_contains": [
+      "The loader is in note.txt."
+    ],
+    "transcript_contains": [
+      "Report: the loader is in note.txt."
+    ],
+    "request_tools_present": [
+      "research"
+    ],
+    "max_steps": 4,
+    "max_tool_calls": 1
+  }
+}

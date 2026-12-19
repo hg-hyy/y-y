@@ -49,11 +49,18 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   5. `TestSecurityCommitments`（`internal/app/securitycommitments_test.go`）：`docs/security.md` 加 7 个 `<!-- commitment:* -->` 锚点（`default-network`、`remember-research`、`remember-external-tools`、`pre-tool-block`、`sandbox-bash`、`unsigned-config`、`unsigned-hooks`），测试解析锚点并断言对应代码行为（锚点缺检查、检查缺锚点、行为被改回都会红）；`internal/app/redlinematrix_test.go` 遍历 7 个组开关 × `tools.web` × `mcp.mount_tools` 与四种审批模式断言红线仍拒；`internal/app/auditredact_test.go` 断言外挂 MCP/CLI 调用在审批记录与审计里不含原文密钥。
   6. 测试与探针：`internal/policy/mcp_test.go`、`cli_test.go`，`internal/audit/audit_test.go` 的 `TestAuditSanitizeExternalToolShapes`，`internal/mcp/cli_test.go` 的 `TestCLIEnableDisable`，`internal/app/mcpenabled_test.go` 的 `TestMCPEnabledDefaultsTrue`/`TestMCPDisabledServerNotMounted`；探针：删 `docs/security.md` 的 `<!-- commitment:remember-research -->` → `TestSecurityCommitments` 红（缺锚点）；把 `approval.Rememberable` 里的 `research` 去掉 → `remember-research` 子测试红；均还原后绿。
   7. 预算与文档：`budget.txt` 上调 app/approval/audit/mcp/policy（带 `#` 注释）、`docs/generated/facts.md` 重生成；README（MCP 开关、外挂红线、脱敏、`yy mcp enable/disable`）、`security.md`（外挂 MCP/CLI 红线、标签脱敏、审计脱敏、per-server enabled、承诺锚点与测试）、`CHANGELOG.md` 0.2.0 同步 `internal/app/changelog.md`、本文件与 `handover-log.md` §77。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§77）。
+- **P4 评测覆盖与门禁固化（2026-12-19，源码层，未发布）**：
+  1. 工具面 golden：`internal/eval/testdata/golden` 新增 `31-default-tools-absent`（默认请求整段文本不含 `browser_`/`desktop_`，由新判据 `request_not_contains` 断言）、`32-desktop-on`/`33-desktop-off`/`34-browser-on`/`35-browser-off`（每个开关只挂自己那组，并钉住提示词 `Tools:` 行的组内顺序）；基线重录新指纹（旧指纹保留），`TestLoadCases` 断言条数更新。
+  2. 外挂面 golden（离线、脚本化假模型）：`36-browser-headless`（无窗口提示）、`37-browser-eval-approval`（Auto 下外部工具 Ask 并放行）、`38-desktop-redline`（`desktop_keyboard` Win+R 红线拒绝并进 `refused`）、`39-research-subagent`（主调用 → 子代理 `read_file` → 子代理报告 → 主回答四轮）、`40-mcp-direct`（小 server 经 `request_tools` 解锁后直接调用，不出现网关工具）。
+  3. eval 判据：`Expect` 新增 `RequestNotContains`（JSON `request_not_contains`），`Check` 对整段请求文本做否定断言；`eval_test.go` 的 `TestCheckExtendedCriteria`/`TestCaseJSONRoundTrip` 覆盖；`internal/eval` 预算上调。
+  4. CI 必需门禁：`ci.yml` 新增 `Gates` 作业（`go test ./internal/archtest ./internal/eval ./internal/approval ./internal/toolsurface` + `go test ./internal/app -run '^(TestDefaultSurfaceBudget|TestToolSurfaceMatrix|TestSecurityCommitments)$'`）；视觉基线作业加 `if: github.event_name == 'workflow_dispatch'`，只在手动触发时运行、不作门禁。
+  5. facts：`internal/archtest/facts.go` 的 `#tools` 增 `tools.default`/`tools.default_list`（默认核心面）与 `tools.all`/`tools.all_list`（全开），保留 `tools.native`/`tools.list`；`docs/generated/facts.md` 重生成；`internal/archtest` 预算上调。
+  6. 文档与探针：README（CI 必需门禁、评测口径）、`security.md`（Gates 作业与 golden 覆盖说明、测试命令）、`docs/next-phase-plan.md`（P4 标已完成 + 完成记录）、本文件、`handover-log.md` §78、`CHANGELOG.md` 0.2.0（同步 `internal/app/changelog.md`）、`registry.json`；探针：把 browser 组 `DefaultOn` 改回 `true`（默认面加回 `browser_*`）→ `TestDefaultSurfaceBudget` 红；删 `security.md` 一个承诺锚点 → `TestSecurityCommitments` 红；均还原后绿。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§78）。
 
 ## 3. 未做与下一步
 
-0. **P4 评测覆盖与门禁固化（下一步）**：按 `docs/next-phase-plan.md` §5 补默认面与桌面/浏览器开关的 golden 用例（`default-tools-absent`/`desktop-on`/`desktop-off`/`browser-on-off`）、eval 外挂面用例、CI 必需 job（archtest/eval/approval/toolsurface 与 `TestSecurityCommitments` 等）、facts 的 `#tools` 分组；随后 P5 按需能力补齐与 P6 发布 v0.1.5/v0.2.0。P3 已完成（见 §2）。
+0. **P5 能力补齐（按需，下一步）与 P6 发布**：按 `docs/next-phase-plan.md` §6 选做（三层压缩阈值、cwd 跟踪、hooks matcher/post_tool、todo 注入等，每项独立开关、默认关），随后 P6 发布 v0.1.5/v0.2.0 并做人工验收。P4 已完成（见 §2），P3 已完成。
 1. **拆包 Phase 4（未做）**：抽 UI 四包（`transcript` → `chatside` → `panel` → `settings`），视图函数从 `func (a *app)` 改为 `func (s *State) (c *ui.Context)`，对应测试迁出 `package app`；`app` 收敛为 composition root（Phase 5）。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
 2. **OS 级沙箱后续（未做）**：真正的断网（WFP/防火墙按进程规则，或 yy 内置出口代理并强制流量）、Linux 上隐藏凭据目录、macOS Seatbelt 后端、AppContainer 方案；已做的 Windows/Linux 边界见 [`security.md`](security.md) 第 1 节。
 3. **v0.1.4 人工验证（未做）**：安装包安装、免安装版解压运行、`v0.1.3 → v0.1.4` 自更新、回滚与拒绝篡改；`main` 上 CI 的 race job 改为 `pwsh` 后需确认全绿。步骤见 [`release.md`](release.md)。
@@ -71,8 +78,11 @@ go test ./internal/toolsurface -count=1              # 工具组表（默认核�
 go test ./internal/eval -count=1                     # 评测内核、回放层、Judge
 go test ./internal/ossandbox -count=1                # OS 级沙箱（Windows：令牌/Low 标签/隐藏标签/探针；Linux：Landlock）
 go test ./internal/app -run 'TestGoldenEval|TestReplay' -count=1
+go test ./internal/app -run 'DefaultSurfaceBudget|ToolSurfaceMatrix|SecurityCommitments' -count=1   # CI Gates 必需门禁的三项
 go test ./... -count=1                               # 全量（internal/app 约 2–3 分钟）
 ```
+
+- CI 必需门禁（`.github/workflows/ci.yml` 的 `Gates` 作业）：`internal/archtest`、`internal/eval`、`internal/approval`、`internal/toolsurface` 与上面三项 app 不变量，每次 push/PR 都跑；视觉基线作业只在手动 `workflow_dispatch` 时运行。
 
 - 改了 golden 用例/提示词：`YY_EVAL_UPDATE=1 go test ./internal/app -run TestGoldenEval -count=1` 重录指纹基线。
 - 改了代码量/工具/测试/依赖：`YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1` 重新生成 `docs/generated/facts.md`。

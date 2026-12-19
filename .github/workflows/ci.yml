@@ -44,6 +44,32 @@ jobs:
       - name: Test
         run: go test ./... -count=1 -timeout 20m
 
+  gates:
+    name: Gates (windows-amd64)
+    # The required gate job: the architecture, docs and eval contracts, the
+    # approval and tool-surface tables, and the three app-level security
+    # invariants run on every push and pull request, so none of them depends
+    # on someone remembering to run a command locally. Branch protection
+    # requires this job (alongside Test); the visual golden job below stays
+    # manual because its pixels depend on the runner's fonts.
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Contract packages
+        run: go test ./internal/archtest ./internal/eval ./internal/approval ./internal/toolsurface -count=1 -timeout 15m
+
+      - name: App security invariants
+        run: go test ./internal/app -run '^(TestDefaultSurfaceBudget|TestToolSurfaceMatrix|TestSecurityCommitments)$' -count=1 -timeout 15m
+
   race:
     name: Race detector (windows-amd64)
     # Kept in its own job so a slow race run does not use up the test job's
@@ -91,11 +117,13 @@ jobs:
           if-no-files-found: ignore
 
   golden:
-    name: Visual baselines (windows-amd64, non-gating)
-    # Pixel comparison depends on the runner's fonts, so this job reports a
-    # diff without failing the run: a mismatch uploads the *.got.png frames
-    # for a look instead. Gate on a machine that owns the baselines with
+    name: Visual baselines (windows-amd64, manual)
+    # Pixel comparison depends on the runner's fonts, so this job runs only
+    # when dispatched by hand (workflow_dispatch) and never gates a push or
+    # pull request: a mismatch uploads the *.got.png frames for a look
+    # instead. Gate on a machine that owns the baselines with
     # YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$' -count=1.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:

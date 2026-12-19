@@ -1,0 +1,51 @@
+{
+  "id": "mcp-direct",
+  "prompt": "Use the srv MCP server's tool01 with hi.",
+  "mcp_server": "srv",
+  "mcp_tools": 2,
+  "ask": {
+    "request_tools": "allow",
+    "mcp__srv__tool01": "allow"
+  },
+  "script": [
+    {
+      "tool": "request_tools",
+      "args": "{\"group\": \"srv\"}"
+    },
+    {
+      "tool": "mcp__srv__tool01",
+      "args": "{\"text\": \"hi\"}"
+    },
+    {
+      "text": "tool01 answered: echo tool01: hi"
+    }
+  ],
+  "expect": {
+    "tools": [
+      "request_tools",
+      "mcp__srv__tool01"
+    ],
+    "tool_results_contain": [
+      "Group \"srv\" is now active (2 tools)",
+      "echo tool01: hi"
+    ],
+    "final_contains": [
+      "echo tool01: hi"
+    ],
+    "approvals": {
+      "request_tools": "allow",
+      "mcp__srv__tool01": "allow"
+    },
+    "request_tools_present": [
+      "request_tools"
+    ],
+    "request_tools_absent": [
+      "mcp__srv__tool01",
+      "mcp__srv__tool02",
+      "mcp__srv__list_tools",
+      "mcp__srv__call_tool"
+    ],
+    "max_steps": 3,
+    "max_tool_calls": 2
+  }
+}

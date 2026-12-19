@@ -8,14 +8,18 @@
 ## code
 
 - code.prod_files: 255
-- code.prod_lines: 49879
+- code.prod_lines: 49893
 - code.test_files: 195
-- code.test_lines: 41658
+- code.test_lines: 41662
 - code.packages: 33
 - code.max_file: internal/app/view.go (1155 lines)
 
 ## tools
 
+- tools.default: 13
+- tools.default_list: read_file, write_file, edit_file, bash, calculate, rg, fetch_url, web_search, now, ask_user, bash_async, task_status, task_stop
+- tools.all: 43
+- tools.all_list: read_file, write_file, edit_file, bash, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, bash_async, task_status, task_stop
 - tools.native: 43
 - tools.list: read_file, write_file, edit_file, bash, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, bash_async, task_status, task_stop
 - tools.mcp_gateway_threshold: 15
@@ -42,5 +46,5 @@
 
 ## commit
 
-- commit.head: 9cf295b
+- commit.head: 9f4a483
 - commit.date: 2026-12-19

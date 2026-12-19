@@ -414,6 +414,8 @@ go test ./internal/transcript    # transcript 读写、meta 签名校验、Rewin
 go test ./internal/skills        # yy skill 安装器：本地/git 安装、--name/--force、非法名、多 skill、移除；skill_install 文本安装；git clone 走 procjob
 go test ./internal/mcp           # MCP CLI 与配置读写（config.json 需签名）；yy mcp enable/disable 与 enabled 缺省为开；mcp_add 的 AddServer 写入/替换/校验；yy mcp serve：工作区/会话范围、yy_bash 开关与红线、审计、stdio 子进程 Job Object
 go test ./internal/app -run 'SecurityCommitments'  # 本文的 <!-- commitment:* --> 锚点与代码行为双向校验：锚点缺检查、检查缺锚点、行为被改回都会红（见下方说明）
+go test ./internal/app -run 'DefaultSurfaceBudget|ToolSurfaceMatrix|SecurityCommitments'  # CI 必需作业 Gates 运行的三项：默认工具面预算、四态工具面矩阵、本文承诺锚点
+go test ./internal/app -run 'GoldenEval'  # golden 行为用例（含工具面开关与外挂面：默认面不含 browser_/desktop_、desktop/browser 开关、browser headless 与 browser_eval 审批、desktop Win+R 红线、research 子代理、MCP 直接挂载）
 go test ./internal/app -run 'ToolSurface|SurfaceBudget|ConfigToolsMigration|ToolsSettingsPersist|ToolSchemaBudget'  # 四态工具面矩阵、默认/全开 schema 预算、旧配置迁移与一次性提示、设置页工具开关落盘
 go test ./internal/app -run 'RedLineMatrix|MCPEnabled|MCPDisabledServer|AuditRedacts'  # 任意工具组开关组合 × 四种审批模式下红线仍硬拒；MCP server 开关不挂载/不进上下文/设置页落盘；外挂 MCP 与 CLI 调用在审批记录与审计里脱敏
 go test ./internal/app -run 'ToolBudget|LoopGuard|ShrinkShot|RunScript|PathRule|NetworkMode|RememberedCall'  # 每轮工具预算、重复失败/空转拦截、截图降采样、路径规则与能力审批流程、run_script 折叠调用
@@ -425,3 +427,5 @@ go test ./...                    # 含主包端到端流程（假 SSE 服务）�
 验收口径见 `docs/port-design.md` 的 Phase 8 与总 DoD。
 
 本文的关键承诺带 `<!-- commitment:<id> -->` 锚点（审批默认 `network`、不可记住的工具、`pre_tool` 可阻断、`workspace_write` 下 bash 走 OS 沙箱、未签名 `config.json`/`hooks.json` 不采信）。`TestSecurityCommitments` 解析锚点并断言对应代码行为：删掉一条锚点、新增锚点却没配检查、或把行为改回去，测试都会红；改承诺时请同时改文字、锚点与检查。
+
+CI 的 `Gates` 作业是必需门禁，每次 push 与 pull request 都运行 `internal/archtest`、`internal/eval`、`internal/approval`、`internal/toolsurface` 以及 `TestDefaultSurfaceBudget`、`TestToolSurfaceMatrix`、`TestSecurityCommitments`（视觉基线作业依赖 runner 字体，只在手动 `workflow_dispatch` 时运行，不作为门禁）。默认面与开关面的评测证据在 `internal/eval/testdata/golden`：`default-tools-absent` 钉住默认请求里不出现 `browser_`/`desktop_`，`desktop-on`/`desktop-off`/`browser-on`/`browser-off` 钉住各开关只挂自己那组，`browser-headless`/`browser-eval-approval`/`desktop-redline`/`research-subagent`/`mcp-direct` 覆盖外挂面的审批、红线与只读子代理边界。

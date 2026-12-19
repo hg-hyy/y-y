@@ -1,0 +1,30 @@
+{
+  "id": "desktop-off",
+  "prompt": "What desktop tools do you have?",
+  "script": [
+    {
+      "text": "I have no desktop tools."
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "final_contains": [
+      "no desktop tools"
+    ],
+    "request_tools_absent": [
+      "desktop_screenshot",
+      "desktop_windows",
+      "desktop_focus",
+      "desktop_mouse",
+      "desktop_keyboard",
+      "desktop_uia",
+      "desktop_window",
+      "desktop_clipboard",
+      "desktop_procs"
+    ],
+    "request_not_contains": [
+      "desktop_"
+    ],
+    "max_steps": 1
+  }
+}

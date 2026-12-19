@@ -42,7 +42,7 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 | P1 安全止血与文档真实化 | 修 G1（`research` 不可记住）与 G2；G3–G6 改为引用 `facts.md` 或标历史；G7 新门禁；审计文档勘误 | 1–2 天 | v0.1.5 | 无（可与 P0 并行） |
 | P2 工具面单一真源 + 默认极简 | 5 份清单副本 → 1 张组表；默认 13 工具 / schema ≤6,500；设置页「工具」卡片 | 2–3 天 | v0.2.0 | P0 |
 | P3 外挂化治理与安全下移（已完成） | `explainMCP`、CLI 红线、审批/审计脱敏、MCP per-server 开关、安全承诺测试 | 2 天 | v0.2.0 | P2 |
-| P4 评测覆盖与门禁固化 | 4 条 golden、eval 外挂面 ≥4 条、CI 必需门禁、facts 输出默认/全开两组 | 1–2 天 | v0.2.0 | P2、P3 |
+| P4 评测覆盖与门禁固化（已完成） | 默认面/开关面/外挂面 golden、CI 必需门禁、facts 输出默认/全开两组 | 1–2 天 | v0.2.0 | P2、P3 |
 | P5 能力补齐（按需） | 三层压缩、cwd 跟踪、hooks matcher/post_tool、todo 注入、只读子代理 | 2–4 天 | v0.3.0 | P4 |
 | P6 发布与人工验收 | 发版、迁移与自更新验证、补做遗留人工走查 | 0.5–1 天 | — | P1–P5 |
 
@@ -109,7 +109,7 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 - 红线矩阵：任意组开关组合下危险命令仍被拒绝（测试）。
 - 若 CLI 红线超时：先交 `explainMCP` + 审计脱敏，CLI 红线拆为 P3b，不阻塞 v0.2.0。
 
-## 5. P4 · 评测覆盖与门禁固化（1–2 天，v0.2.0 收尾）
+## 5. P4 · 评测覆盖与门禁固化（已完成，1–2 天，v0.2.0 收尾）
 
 **目标**：默认面、开关面、安全面都有自动化证据，且进 CI 必需 job，不靠人记。
 
@@ -125,6 +125,8 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 - `go test ./internal/eval -count=1` 通过，golden 数 ≥34。
 - CI 探针：默认组加回 `browser_*` → `TestDefaultSurfaceBudget` 红；`security.md` 删锚点 → `TestSecurityCommitments` 红。
 - `docs/generated/facts.md#tools` 同时有默认与全开两组数字。
+
+> **完成记录（2026-12-19）**：任务 1/2 落地为 10 条新 golden（`31-default-tools-absent`、`32-desktop-on`、`33-desktop-off`、`34-browser-on`、`35-browser-off`、`36-browser-headless`、`37-browser-eval-approval`、`38-desktop-redline`、`39-research-subagent`、`40-mcp-direct`，条数见 `internal/eval/testdata/golden` 与 `TestLoadCases`），`Expect` 新增 `request_not_contains` 让默认面用例能钉住「请求里不出现 `browser_`/`desktop_`」；基线重录（旧指纹保留）。任务 3 在 `ci.yml` 新增必需作业 `Gates`（archtest/eval/approval/toolsurface + `TestDefaultSurfaceBudget`/`TestToolSurfaceMatrix`/`TestSecurityCommitments`），视觉基线 job 改为仅 `workflow_dispatch`。任务 4 的 `tools.default`/`tools.default_list`/`tools.all`/`tools.all_list` 已生成到 `docs/generated/facts.md#tools`（保留 `tools.native`/`tools.list`）。任务 5 文档与 `registry.json` 已同步；探针（默认组加回 `browser_*`、删 `security.md` 锚点）均验证变红后还原。`-race` 本机无 gcc 未跑，由 CI `race` 作业覆盖。
 
 ## 6. P5 · 能力补齐（按需，2–4 天，v0.3.0 候选）
 
