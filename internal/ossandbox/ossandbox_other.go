@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !linux
 
 package ossandbox
 
@@ -8,8 +8,8 @@ import (
 )
 
 // Supported reports whether this platform implements an OS-level sandbox.
-// Linux (bwrap or Landlock) and macOS (Seatbelt) are not wired in yet, so
-// callers that turn the sandbox on must fail closed here.
+// Linux has a Landlock backend (ossandbox_linux.go); macOS (Seatbelt) is not
+// wired in yet, so callers that turn the sandbox on must fail closed here.
 func Supported() bool { return false }
 
 // Prepare cannot sandbox a child on this platform; it fails so a caller

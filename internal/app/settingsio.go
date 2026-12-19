@@ -19,6 +19,7 @@ func (a *app) openSettings() {
 	a.fProvider.Set(a.cfg.provider())
 	a.fApproval.Set(a.baseMode.String())
 	a.fSandbox.Set(a.cfg.sandboxMode().String())
+	a.fSandboxNet.Set(sandboxNetworkName(a.cfg.SandboxNetwork))
 	a.fSnapKeep.Set(itoa(a.cfg.snapshotKeep()))
 	a.fMCPMount.Set(a.cfg.MCP.mountTools())
 	a.fSkillsProv.Set(a.cfg.Skills.provider())
@@ -98,6 +99,7 @@ func (a *app) saveSettings() {
 		a.approval.Set(int(mode))
 	}
 	a.cfg.Sandbox = sandbox.ParseMode(a.fSandbox.Peek()).String()
+	a.cfg.SandboxNetwork = sandboxNetworkName(a.fSandboxNet.Peek())
 	a.cfg.Snapshot.KeepTurns = keep
 	mount := a.fMCPMount.Peek()
 	a.cfg.MCP.MountTools = &mount

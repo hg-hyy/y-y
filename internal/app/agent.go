@@ -641,8 +641,9 @@ func (a *app) workspace(ctx context.Context) tools.Workspace {
 
 // osSandbox reports whether shell commands in this workspace run behind the
 // OS-level sandbox: only in workspace_write mode, and only where the platform
-// implements it (Windows). On a platform without an OS sandbox the command
-// still runs under the path-rule guard, and the docs say so.
+// implements it (Windows low-integrity token, Linux Landlock). On a platform
+// without an OS sandbox the command still runs under the path-rule guard, and
+// the docs say so.
 func (a *app) osSandbox(ws tools.Workspace) bool {
 	return ws.Sandbox == sandbox.WorkspaceWrite && ossandbox.Supported()
 }
@@ -676,7 +677,8 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	if err != nil {
 		return toolText("", err)
 	}
-	runner := hooks.Runner{Config: a.cfg.Hooks, Shell: sh, OnRun: a.hookRan(ctx), BlockProgram: programBlocker()}
+	runner := hooks.Runner{Config: a.cfg.Hooks, Shell: sh, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
+		Sandbox: a.osSandbox(ws), BlockNetwork: a.cfg.shellNetworkBlocked()}
 	if reason, blocked := runner.PreBash(ctx, ws.Root, in.Command); blocked {
 		return toolText("the command was refused by the pre_bash hook: "+reason, nil)
 	}
@@ -692,6 +694,7 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 		MaxChars:     maxChars,
 		BlockProgram: programBlocker(),
 		Sandbox:      a.osSandbox(ws),
+		BlockNetwork: a.cfg.shellNetworkBlocked(),
 	})
 	if err != nil {
 		return toolText("", err)
@@ -960,9 +963,10 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		return err
 	}
 	a.history.Bind(sess, store)
-	runner := hooks.Runner{Config: a.cfg.Hooks, OnRun: a.hookRan(ctx), BlockProgram: programBlocker()}
 	ws := a.workspace(ctx)
 	root := ws.Root
+	runner := hooks.Runner{Config: a.cfg.Hooks, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
+		Sandbox: a.osSandbox(ws), BlockNetwork: a.cfg.shellNetworkBlocked()}
 	// The approval layer reads the workspace and sandbox mode from ctx, so
 	// the path rules judge a call's path in this run's folder.
 	ctx = sandbox.WithWorkspace(ctx, root, ws.Sandbox)

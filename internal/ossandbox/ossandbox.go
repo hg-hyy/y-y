@@ -22,13 +22,22 @@
 // programs: it only stops processes below Medium, and Medium programs keep
 // full access.
 //
-// Three limits are deliberate and documented rather than hidden: the token
-// does not stop the child from reading files the person can read (yy's path
-// rules cover the model's file tools, not what a shell script reads), it
-// does not stop network access (that needs a firewall or filter driver),
-// and objects that are already labeled Low (for example the LocalLow
-// folder) stay writable, because the kernel cannot tell yy's Low child from
-// any other Low process.
+// Spec.Hidden names files and folders the child must not read (the person's
+// credential stores: ~/.ssh, ~/.aws and the like). On Windows they get a
+// mandatory label one step above Low (S-1-16-4097) with NO_READ_UP and
+// NO_WRITE_UP: the Low child is refused reads as well as writes, while the
+// person's own Medium processes (ssh, git, an editor) keep full access. The
+// label is inherited by new files inside those folders, so a key generated
+// later is hidden too.
+//
+// Limits that are deliberate and documented rather than hidden: the token
+// does not stop the child from reading files the person can read unless the
+// file sits under a hidden folder, it does not stop network access (the
+// shell layer offers only a proxy-based soft block, see tools.ShellRun), and
+// objects that are already labeled Low (for example the LocalLow folder)
+// stay writable, because the kernel cannot tell yy's Low child from any
+// other Low process. On Linux the same package uses Landlock to restrict
+// writes (Spec.Hidden is not enforced there).
 // Probe runs a real child before the first command and fails closed: when
 // the token, the label or the shell cannot be made to work, commands are
 // refused instead of quietly running without the sandbox.
@@ -36,17 +45,58 @@ package ossandbox
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 )
 
-// Spec is what one sandboxed command may change.
+// Spec is what one sandboxed command may change and what it must not read.
 type Spec struct {
 	// Writable lists the folders the child may create, change and delete
 	// files in. Everything else stays readable but read-only.
 	Writable []string
+	// Hidden lists files and folders the child must not read (for example
+	// the person's ~/.ssh and ~/.aws). They stay readable for the person's
+	// own processes.
+	Hidden []string
+}
+
+// hiddenPaths are the credential stores under the home folder that a
+// sandboxed command has no reason to read. Only the ones that exist are
+// passed to the sandbox.
+var hiddenPaths = []string{
+	".ssh",
+	".aws",
+	".gnupg",
+	".kube",
+	".azure",
+	".docker",
+	".netrc",
+	".git-credentials",
+	filepath.Join(".config", "gh"),
+	filepath.Join(".config", "gcloud"),
+	filepath.Join(".yy", "auth.json"),
+}
+
+// DefaultHidden returns the existing credential stores under the person's
+// home folder. A folder that does not exist is skipped, so a machine without
+// ~/.aws does not make the sandbox fail.
+func DefaultHidden() []string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	var out []string
+	for _, rel := range hiddenPaths {
+		path := filepath.Join(home, rel)
+		if _, err := os.Lstat(path); err == nil {
+			out = append(out, path)
+		}
+	}
+	return out
 }
 
 // ErrNotSupported is returned by Probe and Prepare on platforms that have no
@@ -59,9 +109,20 @@ var ErrNoWritable = errors.New("the sandbox has no writable folder")
 // cleaned returns the absolute writable folders, sorted and without
 // duplicates or empty entries.
 func (s Spec) cleaned() []string {
+	return cleanPaths(s.Writable)
+}
+
+// cleanedHidden returns the absolute hidden paths, sorted and without
+// duplicates or empty entries.
+func (s Spec) cleanedHidden() []string {
+	return cleanPaths(s.Hidden)
+}
+
+// cleanPaths makes paths absolute, removes duplicates and sorts them.
+func cleanPaths(list []string) []string {
 	seen := map[string]bool{}
 	var out []string
-	for _, dir := range s.Writable {
+	for _, dir := range list {
 		dir = strings.TrimSpace(dir)
 		if dir == "" {
 			continue
@@ -85,13 +146,17 @@ func (s Spec) cleaned() []string {
 	return out
 }
 
-// key identifies the writable set for the probe cache.
+// key identifies the sandbox spec for the probe cache.
 func (s Spec) key() string {
 	dirs := s.cleaned()
 	if len(dirs) == 0 {
 		return ""
 	}
-	return strings.Join(dirs, "\x00")
+	key := strings.Join(dirs, "\x00")
+	if hidden := s.cleanedHidden(); len(hidden) > 0 {
+		key += "\x01" + strings.Join(hidden, "\x00")
+	}
+	return key
 }
 
 // isWindowsPath reports whether path is a Windows path (a drive letter or a
@@ -135,4 +200,33 @@ func ResetProbe() {
 	checkMu.Lock()
 	checkResults = map[string]error{}
 	checkMu.Unlock()
+}
+
+// sharedOutsideDir picks a folder the parent can write in but the sandbox
+// cannot: the person's home folder, which must not sit inside a writable
+// folder.
+func sharedOutsideDir(dirs []string) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "", errors.New("no home folder to probe outside the writable folders")
+	}
+	home = filepath.Clean(home)
+	for _, dir := range dirs {
+		if within(dir, home) {
+			return "", fmt.Errorf("the home folder %s is inside writable folder %s", home, dir)
+		}
+	}
+	return home, nil
+}
+
+// within reports whether path is root or lies under it.
+func within(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }

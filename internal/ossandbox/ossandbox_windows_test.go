@@ -175,6 +175,80 @@ func TestPrepareLabelsWritableFolderAndIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestSandboxCannotReadHiddenFolder(t *testing.T) {
+	dir := t.TempDir()
+	hiddenDir := filepath.Join(dir, "hidden")
+	if err := os.Mkdir(hiddenDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const secret = "hidden-secret-value"
+	secretPath := filepath.Join(hiddenDir, "secret.txt")
+	if err := os.WriteFile(secretPath, []byte(secret+"\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writable := filepath.Join(dir, "writable")
+	if err := os.Mkdir(writable, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	batch := filepath.Join(t.TempDir(), "run.cmd")
+	script := "@echo off\r\necho child-ok\r\ntype \"" + secretPath + "\"\r\n"
+	if err := os.WriteFile(batch, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("cmd.exe", "/d", "/s", "/c", batch)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	release, err := Prepare(cmd, Spec{Writable: []string{writable}, Hidden: []string{hiddenDir}})
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	out, _ := cmd.CombinedOutput()
+	release()
+	text := string(out)
+	if !strings.Contains(text, "child-ok") {
+		t.Fatalf("the sandboxed child did not run: %q", text)
+	}
+	if strings.Contains(text, secret) {
+		t.Fatalf("the sandboxed child read the hidden file: %q", text)
+	}
+	// The person's own (Medium) processes keep full access.
+	if data, err := os.ReadFile(secretPath); err != nil || !strings.Contains(string(data), secret) {
+		t.Fatalf("the hidden file is no longer readable outside the sandbox: %v", err)
+	}
+}
+
+func TestPrepareLabelsHiddenFolderAndIsIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	hiddenDir := filepath.Join(dir, "hidden")
+	if err := os.Mkdir(hiddenDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(hiddenDir, "existing.txt")
+	if err := os.WriteFile(child, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec := Spec{Writable: []string{t.TempDir()}, Hidden: []string{hiddenDir}}
+	sid, err := hiddenSID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		release, err := Prepare(exec.Command("cmd.exe"), spec)
+		if err != nil {
+			t.Fatalf("Prepare #%d: %v", i+1, err)
+		}
+		release()
+	}
+	if ok, err := hasLabel(hiddenDir, sid, noWriteUp|noReadUp, true); err != nil || !ok {
+		t.Fatalf("the hidden folder has no hidden label: ok=%v err=%v", ok, err)
+	}
+	if ok, err := hasLabel(child, sid, noWriteUp|noReadUp, false); err != nil || !ok {
+		t.Fatalf("the hidden label was not inherited by an existing file: ok=%v err=%v", ok, err)
+	}
+	if n := countLabelACEs(t, hiddenDir); n != 1 {
+		t.Fatalf("the hidden folder has %d mandatory label ACEs after two Prepare calls, want 1", n)
+	}
+}
+
 func isLowLabeledNow(t *testing.T, path string) bool {
 	t.Helper()
 	low, err := lowSID()

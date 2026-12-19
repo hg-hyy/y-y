@@ -155,9 +155,18 @@ type ShellRun struct {
 	BlockProgram func(exePath string) string
 	// Sandbox, when true, runs the command behind the OS-level sandbox (see
 	// internal/ossandbox): Dir and a fresh per-command temp folder are the
-	// only writable places. The sandbox is probed first and the command is
-	// refused when it cannot be enforced (fail closed).
+	// only writable places, and the credential folders in the home directory
+	// (~/.ssh, ~/.aws, ...) are hidden from the command. The sandbox is
+	// probed first and the command is refused when it cannot be enforced
+	// (fail closed).
 	Sandbox bool
+	// BlockNetwork, when set together with Sandbox, points the command's
+	// proxy variables (HTTP_PROXY, HTTPS_PROXY, ALL_PROXY and the lowercase
+	// spellings) at a dead loopback port so proxy-aware clients fail at
+	// once. It is a soft block for the shell layer: the OS sandbox itself
+	// does not stop sockets, so a program that ignores the proxy variables
+	// can still reach the network.
+	BlockNetwork bool
 }
 
 // ShellResult is one finished command's separate streams and status.
@@ -220,6 +229,9 @@ func (s Shell) Exec(ctx context.Context, run ShellRun) (ShellResult, error) {
 		// Tools that use the temp folder (build caches, here-docs, editor
 		// scratch files) get the one folder the sandbox made writable.
 		cmd.Env = append(cmd.Env, "TMP="+tmp, "TEMP="+tmp, "TMPDIR="+tmp)
+		if run.BlockNetwork {
+			cmd.Env = append(cmd.Env, blockNetworkEnv()...)
+		}
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -302,10 +314,31 @@ func appendBlocked(list []string, program string) []string {
 	return append(list, program)
 }
 
-// sandboxSpec builds the writable set for one sandboxed command: the
-// command's folder and the process-wide sandbox temp root (stable, so the
-// probe result is cached), plus a fresh per-command temp folder that
-// inherits the root's Low label and is removed when the command ends.
+// deadProxy is where the sandboxed command's proxy variables point when the
+// shell network is blocked: nothing listens on 127.0.0.1:1, so an HTTP client
+// that honours the variables fails at once instead of reaching the network.
+const deadProxy = "http://127.0.0.1:1"
+
+// blockNetworkEnv overrides every proxy variable (including an inherited
+// NO_PROXY that would otherwise punch holes) with the dead loopback address.
+func blockNetworkEnv() []string {
+	return []string{
+		"HTTP_PROXY=" + deadProxy,
+		"HTTPS_PROXY=" + deadProxy,
+		"ALL_PROXY=" + deadProxy,
+		"http_proxy=" + deadProxy,
+		"https_proxy=" + deadProxy,
+		"all_proxy=" + deadProxy,
+		"NO_PROXY=",
+		"no_proxy=",
+	}
+}
+
+// sandboxSpec builds the spec for one sandboxed command: the command's
+// folder and the process-wide sandbox temp root (stable, so the probe result
+// is cached), plus a fresh per-command temp folder that inherits the root's
+// Low label and is removed when the command ends. The credential folders in
+// the home directory are hidden from the command.
 func sandboxSpec(dir string) (ossandbox.Spec, string, error) {
 	if dir == "" {
 		wd, err := os.Getwd()
@@ -326,7 +359,7 @@ func sandboxSpec(dir string) (ossandbox.Spec, string, error) {
 	if err != nil {
 		return ossandbox.Spec{}, "", fmt.Errorf("could not make the command's temp folder: %w", err)
 	}
-	return ossandbox.Spec{Writable: []string{abs, root}}, tmp, nil
+	return ossandbox.Spec{Writable: []string{abs, root}, Hidden: ossandbox.DefaultHidden()}, tmp, nil
 }
 
 var (

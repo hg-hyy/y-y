@@ -72,6 +72,14 @@ type Runner struct {
 	// command is handed over for hashing only: never log it as it is, since
 	// a hook may carry a secret.
 	OnRun func(event, command string, o Outcome)
+	// Sandbox, when set, runs the hook command behind the OS-level sandbox
+	// (the same one bash uses): the hook's folder and a per-command temp
+	// folder are the only writable places. The caller sets it from the
+	// workspace's sandbox mode.
+	Sandbox bool
+	// BlockNetwork is passed through to the shell call together with
+	// Sandbox (a proxy-based soft block, see tools.ShellRun).
+	BlockNetwork bool
 }
 
 // Outcome is what one hook run did.
@@ -132,6 +140,8 @@ func (r Runner) run(ctx context.Context, cmd, event, dir string, extraEnv ...str
 		MaxChars:     4000,
 		Env:          env,
 		BlockProgram: r.BlockProgram,
+		Sandbox:      r.Sandbox,
+		BlockNetwork: r.BlockNetwork,
 	})
 	if err != nil {
 		return Outcome{Ran: true, Err: err}

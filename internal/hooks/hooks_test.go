@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"yy/internal/ossandbox"
 	"yy/internal/tools"
 )
 
@@ -149,5 +150,36 @@ func TestHookProgramBlacklist(t *testing.T) {
 	}
 	if !strings.Contains(refusal, "ping") {
 		t.Fatalf("refusal = %q, want the blocked program named", refusal)
+	}
+}
+
+// TestSandboxedHookCannotWriteOutsideItsFolder checks that a hook run with
+// Runner.Sandbox goes through the OS sandbox like bash does: a write outside
+// the hook's folder is refused and the file never appears.
+func TestSandboxedHookCannotWriteOutsideItsFolder(t *testing.T) {
+	if !ossandbox.Supported() {
+		t.Skip("no OS sandbox on this platform")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skipf("no home folder: %v", err)
+	}
+	dir := t.TempDir()
+	outside := filepath.Join(home, "yy-hooks-sandbox-"+filepath.Base(t.Name())+".txt")
+	_ = os.Remove(outside)
+	defer os.Remove(outside)
+	sh, cmd := hookCmd(t,
+		"echo outside > '"+outside+"' 2>/dev/null || true; echo hook-ok",
+		"try { Set-Content -Path '"+outside+"' -Value 'outside' -ErrorAction Stop } catch {}; Write-Output 'hook-ok'")
+	r := Runner{Shell: sh, Config: Config{PostTurn: cmd}, Sandbox: true}
+	out := r.Run(context.Background(), EventPostTurn, dir)
+	if out.Err != nil {
+		t.Fatalf("sandboxed hook failed: %v", out.Err)
+	}
+	if !strings.Contains(out.Stdout, "hook-ok") {
+		t.Fatalf("sandboxed hook did not run: %+v", out)
+	}
+	if _, err := os.Stat(outside); err == nil {
+		t.Fatalf("the sandboxed hook wrote outside its folder (%s)", outside)
 	}
 }

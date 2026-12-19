@@ -88,3 +88,72 @@ func TestShellSandboxHasWritableTempFolder(t *testing.T) {
 		t.Fatalf("the sandboxed command could not write its temp folder: stdout=%q stderr=%q", res.Stdout, res.Stderr)
 	}
 }
+
+func TestShellSandboxBlockNetworkPointsProxyAtDeadPort(t *testing.T) {
+	sh, err := FindShell("")
+	if err != nil {
+		t.Skipf("no shell: %v", err)
+	}
+	var cmd string
+	if sh.kind == shellGitBash {
+		cmd = `echo "$HTTP_PROXY|$HTTPS_PROXY|$ALL_PROXY"`
+	} else {
+		cmd = `Write-Output ($env:HTTP_PROXY + '|' + $env:HTTPS_PROXY + '|' + $env:ALL_PROXY)`
+	}
+	res, err := sh.Exec(context.Background(), ShellRun{
+		Command:      cmd,
+		Dir:          t.TempDir(),
+		Timeout:      60 * time.Second,
+		Sandbox:      true,
+		BlockNetwork: true,
+	})
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+	if !strings.Contains(res.Stdout, deadProxy) {
+		t.Fatalf("the proxy variables were not pointed at the dead port: stdout=%q stderr=%q", res.Stdout, res.Stderr)
+	}
+	if strings.Count(res.Stdout, deadProxy) < 3 {
+		t.Fatalf("want HTTP_PROXY, HTTPS_PROXY and ALL_PROXY set: stdout=%q", res.Stdout)
+	}
+}
+
+func TestShellSandboxHidesCredentialFolders(t *testing.T) {
+	sh, err := FindShell("")
+	if err != nil {
+		t.Skipf("no shell: %v", err)
+	}
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
+	sshDir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const secret = "PRIVATE-KEY-SENTINEL"
+	keyPath := filepath.Join(sshDir, "id_ed25519")
+	if err := os.WriteFile(keyPath, []byte(secret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var cmd string
+	if sh.kind == shellGitBash {
+		cmd = "cat '" + keyPath + "' 2>/dev/null || echo read-refused"
+	} else {
+		cmd = "try { Get-Content -Path '" + keyPath + "' -ErrorAction Stop } catch { Write-Output 'read-refused' }"
+	}
+	res, err := sh.Exec(context.Background(), ShellRun{
+		Command: cmd,
+		Dir:     t.TempDir(),
+		Timeout: 60 * time.Second,
+		Sandbox: true,
+	})
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+	if strings.Contains(res.Stdout, secret) {
+		t.Fatalf("the sandboxed command read a credential file: stdout=%q", res.Stdout)
+	}
+	if data, err := os.ReadFile(keyPath); err != nil || !strings.Contains(string(data), secret) {
+		t.Fatalf("the credential file is no longer readable outside the sandbox: %v", err)
+	}
+}

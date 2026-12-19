@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-18 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§67）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§70）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D12）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -14,21 +14,25 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 - 代码布局：`internal/app` 是桌面 UI + CLI + Agent 接线；其余是独立内核包，包括 `policy`/`approval`/`sandbox`/`ossandbox`/`tools`/`prompt`/`transcript`/`session`/`skills`/`mcp`/`memory`/`compact`/`models`/`hooks`/`eval`/`desktop`/`procjob`/`snapshot`/`audit`/`seal`/`resilience`/`dpapi`/`filelock`/`yyhome`/`applog`，以及拆包新增的 `internal/ui/kit`、`internal/platform`、`internal/runtime`。
 - 构建：`build.cmd`（根目录 `yy.exe`）或 `release.cmd`（版本化产物到 `dist/`）；版本注入 `mygo.json` 的 `version` 与 `-ldflags "-X yy/internal/app.Version=<version>"`。
 
-## 2. 当前状态（2026-12-18）
+## 2. 当前状态（2026-12-19）
 
 - 最新发布：**v0.1.3**（`7673a74`）。此后在 `main` 上完成但尚未发版：
   1. 只读研究子代理每次运行落盘一条记录（`sessions/<id>/research/research-turn-*.json`，成功/失败/超时/空报告都记）。
   2. 拆包 **Phase 1–3a**：抽出 `internal/ui/kit`（图标/DIB/主题/语言）、`internal/platform`（窗口状态、通知、快捷键辅助、托盘、headless、原生终端库、stdio、退出钩子）、`internal/runtime` 内核（回合分类、文本/工具函数、搜索、URL 归一化）。`internal/archtest` 增加依赖方向规则 2b/2c/2d。
   3. eval **S5 回放层 + LLM Judge**：`internal/eval/replay.go`（`Recorder`/`ReplayServer`/`DiffReplay`，请求 hash 归一化易变上下文）、`internal/eval/judge.go`（`OpenAIJudge`/`ParseJudgeReply`，fail-closed）；`-tags live` smoke 的 redline 保持确定性、其余 rubric 走 `OpenAIJudge`。
   4. docs 治理 **P2/P3**：门禁 D8（topic 唯一 + `as_of` 可解析）、D9（相对链接存在）、D10（log 只追加）、D11（facts 一致）；`docs/generated/facts.md` 生成器；`handover.md` 切分为当前状态 + [`handover-log.md`](handover-log.md)。
-  5. OS 级沙箱 **Windows 第一版**（`internal/ossandbox`）：`workspace_write` 下 `bash`/`bash_async` 的命令以「去特权 + 禁用管理员 + Low 完整性」令牌运行，内核只允许写工作区与每条命令的临时文件夹；Low 标签打在可写目录（幂等、可继承）；`Probe` 探针 Fail-Closed + `Check` 按可写目录缓存；`tools.ShellRun.Sandbox` 接入，`off`/`danger_full_access`/`unsafe` 不启用。边界（只拦写不拦读、不拦网络、`LocalLow` 可写、命名管道/COM 不受 MIC 保护、hooks 不套沙箱、非 Windows 无实现）见 [`security.md`](security.md) 第 1 节与 [`sandbox.md`](sandbox.md) 第八节。
+  5. OS 级沙箱（`internal/ossandbox`）：`workspace_write` 下 `bash`/`bash_async` 与 hooks 的命令走沙箱。
+     - Windows：去特权 + 禁用管理员 + Low 完整性令牌，可写目录只有工作区与每条命令的临时文件夹（Low 标签幂等可继承）；`~/.ssh`、`~/.aws` 等凭据目录打 `S-1-16-4097` 标签（`NO_READ_UP|NO_WRITE_UP`）对子进程隐藏；`Probe` 探针 Fail-Closed + `Check` 按可写/隐藏路径集合缓存。
+     - Linux：Landlock（5.13+）写限制，yy 以辅助进程重新拉起后 exec 真正命令；无 Landlock 的内核 `Supported()` 为 false。
+     - 网络：默认允许；设置「安全 › 沙箱 › 命令网络 → 阻断（代理）」（`sandbox_network: "block"`）把代理变量指向死端口，是软约束。
+     - 边界（只拦写不拦读（凭据目录除外）、`LocalLow` 可写、命名管道/COM 不受 MIC 保护、Linux 不隐藏凭据目录、macOS 无实现）见 [`security.md`](security.md) 第 1 节与 [`sandbox.md`](sandbox.md) 第八节。
 - 设计阶段 Phase 0–8 已全部完成（真机 GUI 六场景人工走查待补，见 `handover-log.md` §3.1 B）。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§69）。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§70）。
 
 ## 3. 未做与下一步
 
 1. **拆包 Phase 3b（未做）**：把 `agent.go`/`runCore`/`mcptools`/`skills_provider`/`installtools`/`browsertools` 迁入 `internal/runtime`，用 `Sink`/`Approver`/`Page` 接口替换 `a.post`/`a.busy`/`a.cancel`，`done()` 收尾入 `defer`，`cancel` 改按会话 map。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
-2. **OS 级沙箱后续（未做）**：断网（WFP/防火墙按进程规则或出口代理）、非 Windows 后端（Linux bwrap/Landlock、macOS Seatbelt）、hooks 命令套沙箱、沙箱内 `~/.ssh`/`~/.aws` 隐藏；已做的 Windows 写边界见 [`security.md`](security.md) 第 1 节。
+2. **OS 级沙箱后续（未做）**：真正的断网（WFP/防火墙按进程规则，或 yy 内置出口代理并强制流量）、Linux 上隐藏凭据目录、macOS Seatbelt 后端、AppContainer 方案；已做的 Windows/Linux 边界见 [`security.md`](security.md) 第 1 节。
 3. **发版 v0.1.4（可选）**：`CHANGELOG.md` 增小节、`mygo.json` 升版本、`internal/app/changelog.md` 同步副本（门禁 `TestEmbeddedChangelogInSync`）、推送 `v*` 标签触发 `release.yml`。步骤见 [`release.md`](release.md)。
 4. 其他路线项见 [`roadmap.md`](roadmap.md)。
 
@@ -40,7 +44,7 @@ go vet ./internal/... ./cmd/...
 gofmt -l internal/ cmd/
 go test ./internal/archtest -count=1                 # 架构/预算/文档 D0–D12/facts 一致
 go test ./internal/eval -count=1                     # 评测内核、回放层、Judge
-go test ./internal/ossandbox -count=1                # OS 级沙箱（Windows：令牌/Low 标签/探针）
+go test ./internal/ossandbox -count=1                # OS 级沙箱（Windows：令牌/Low 标签/隐藏标签/探针；Linux：Landlock）
 go test ./internal/app -run 'TestGoldenEval|TestReplay' -count=1
 go test ./... -count=1                               # 全量（internal/app 约 2–3 分钟）
 ```

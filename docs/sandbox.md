@@ -101,25 +101,28 @@
 2. 文件隔离坚持**"规范化路径 + 共享白名单 + Fail-Closed 探针"**三件套，缺一个都等于没锁。
 3. 默认**断网**，需要联网时走宿主侧代理做域名白名单与凭据注入；别指望只读文件系统能防泄密。
 
-## 八、yy 的实现对照（`internal/ossandbox`，2026-12-18）
+## 八、yy 的实现对照（`internal/ossandbox`，2026-12-19）
 
-按第六节的 Windows 映射，yy 落地了第一版 OS 级沙箱，`workspace_write`（默认）模式下 `bash`/`bash_async` 的命令都走它：
+按第六节的 Windows 映射，yy 落地了 OS 级沙箱，`workspace_write`（默认）模式下 `bash`/`bash_async` 与 hooks 的命令都走它：
 
 | 七道锁 | yy 的落点 | 状态 |
 |---|---|---|
 | 1 划清范围 | 只隔离 shell 子进程（`tools.Shell.Exec` → `ossandbox.Prepare`）；主进程、文件工具、MCP 仍各自受原有规则约束 | 已做 |
 | 2 进程组 | `internal/procjob` 的 Job Object + `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`，超时/取消整棵进程树终止 | 已做 |
 | 3 环境变量清洗 | `internal/tools/env.go` 的 `ScrubEnv` | 已做 |
-| 4 Mount/Namespace | 无对应物；用**低完整性令牌**（MIC）+ 文件夹 **Low 标签**替代：写边界由内核强制，读保持用户权限 | 已做（Windows） |
-| 5 只读 + 单开可写门 | 令牌由 `CreateRestrictedToken` 去掉特权、禁用 Administrators，再降到 Low 完整性；可写目录只有工作区与每条命令的临时文件夹（`TMP`/`TEMP`/`TMPDIR`） | 已做（Windows） |
-| 6 断网 + 出口代理 | 未做：没有 WFP/防火墙规则，命令仍可联网；外发凭据靠红线 `SECRET_EXFIL` 拦常见写法 | 未做 |
+| 4 Mount/Namespace | 无对应物；Windows 用**低完整性令牌**（MIC）+ 文件夹 **Low 标签**替代，凭据目录用 **S-1-16-4097 标签 + NO_READ_UP** 隐藏；Linux 用 **Landlock** 写限制 | 已做（Windows 读写边界、Linux 写边界） |
+| 5 只读 + 单开可写门 | 令牌由 `CreateRestrictedToken` 去掉特权、禁用 Administrators，再降到 Low 完整性；可写目录只有工作区与每条命令的临时文件夹（`TMP`/`TEMP`/`TMPDIR`） | 已做（Windows / Linux） |
+| 6 断网 + 出口代理 | 软约束：设置「命令网络 → 阻断（代理）」（`sandbox_network: "block"`）把 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` 指向死端口 `127.0.0.1:1`，只影响遵守代理变量的客户端；没有 WFP/防火墙规则，外发凭据仍靠红线 `SECRET_EXFIL` 拦常见写法 | 部分（代理软约束） |
 | 7 OverlayFS 还原 | 未做：靠每轮工作区快照（`internal/snapshot`）与 `/undo` 兜底，不是写时复制 | 未做 |
 
 关键实现点（细节见 `docs/security.md` 第 1 节与 `internal/ossandbox` 包注释）：
 
 - **令牌**：`newToken` 打开 yy 自己的进程令牌，`CreateRestrictedToken(DISABLE_MAX_PRIVILEGE, disable=Administrators)` 去掉特权与管理员组，再用 `SetTokenInformation(TokenIntegrityLevel)` 降到 Low（`S-1-16-4096`）。
-- **可写门**：`labelWritable` 用 `InitializeAcl` + `AddMandatoryAce` 给工作区与沙箱临时根目录写一条可继承的 Low 标签（`NO_WRITE_UP`）；已有文件与子目录由系统继承更新，重复调用幂等（`isLowLabeled` 先读后写）。
-- **共享白名单**：`tools.Shell.Exec` 的 `Sandbox` 字段把 `Dir` 与沙箱临时根交给 `ossandbox.Spec`，与文件工具的 `workspace_write` 边界同源；临时目录在命令结束后删除。
-- **Fail-Closed 探针**：`Probe` 用同一令牌起一个 `cmd.exe` 子进程，在用户主目录放哨兵文件，验证「子进程能跑、能写可写目录、写不了主目录、能读主目录」；`Check` 按可写目录集合缓存结果（成功与失败都缓存），探针失败则命令被拒绝（`the OS sandbox is not in force, so the command was refused`）。
+- **可写门**：`labelWritable` 用 `InitializeAcl` + `AddMandatoryAce` 给工作区与沙箱临时根目录写一条可继承的 Low 标签（`NO_WRITE_UP`）；已有文件与子目录由系统继承更新，重复调用幂等（`hasLabel` 先读后写）。
+- **凭据目录隐藏**：`labelHidden` 给 `~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.kube`、`~/.azure`、`~/.docker`、`~/.netrc`、`~/.git-credentials`、`~/.config/gh`、`~/.config/gcloud`、`~/.yy/auth.json`（存在才处理）打 `S-1-16-4097` 标签（`NO_READ_UP | NO_WRITE_UP`，可继承）：Low 子进程读不了也改不了，Medium 的本人进程照常读写；`icacls <目录> /setintegritylevel (OI)(CI)M` 可还原。默认列表由 `ossandbox.DefaultHidden()` 给出，随 `Spec.Hidden` 传入。
+- **共享白名单**：`tools.Shell.Exec` 的 `Sandbox` 字段把 `Dir`、沙箱临时根与 `DefaultHidden()` 交给 `ossandbox.Spec`，与文件工具的 `workspace_write` 边界同源；临时目录在命令结束后删除。
+- **网络软约束**：`tools.ShellRun.BlockNetwork`（来自设置「命令网络」/ `sandbox_network`）在沙箱命令的环境里把代理变量指向死端口并清空 `NO_PROXY`；`ossandbox` 本身不管网络。
+- **Fail-Closed 探针**：`Probe` 用同一令牌起一个 `cmd.exe` 子进程，在用户主目录放哨兵文件、在探针目录放一个打了隐藏标签的文件，验证「子进程能跑、能写可写目录、写不了主目录、能读主目录、读不了隐藏文件」；`Check` 按可写与隐藏路径集合缓存结果（成功与失败都缓存），探针失败则命令被拒绝（`the OS sandbox is not in force, so the command was refused`）。
+- **Linux 后端**：`ossandbox_linux.go` 用内核 Landlock（5.13+）：`Prepare` 把命令改成「yy 自己作辅助进程重新拉起」（`YY_OS_SANDBOX_EXEC=1` + JSON `Spec`），辅助进程在 `exec` 前用 `landlock_create_ruleset` + `landlock_add_rule(PATH_BENEATH)` + `landlock_restrict_self` 只放开可写目录的写权限；读不限、隐藏目录不生效（白名单模型无法单独排除子目录）。无 Landlock 的内核 `Supported()` 为 false，命令按原样运行。
 - **为什么不是受限 SID（S-1-5-12）写受限令牌**：原型试过 `WRITE_RESTRICTED` + 限制 SID 列表，普通 exe 能跑，但 PowerShell 在受限令牌下退出 5 / 无输出，Git Bash（MSYS2）直接 `NtSetInformationToken (TokenDefaultDacl)` 失败——yy 的默认 shell 就是 PowerShell，所以改用兼容性更好的「去特权 + 禁用管理员 + Low 完整性」，三种 shell（`pwsh`、`powershell.exe`、Git Bash）在沙箱内都能正常输出。
-- **已知边界**：只拦写不拦读；不拦网络；已标 Low 的位置（如 `AppData\LocalLow`）仍可写；命名管道与 COM 不受 MIC 保护；hooks 命令不套 OS 沙箱；非 Windows 平台 `Supported()` 为 false，`bash` 仍按原样运行。
+- **已知边界**：只拦写不拦读（凭据目录除外）；网络默认不拦，阻断只是代理软约束；已标 Low 的位置（如 `AppData\LocalLow`）仍可写；命名管道与 COM 不受 MIC 保护；Linux 不隐藏凭据目录；macOS 与其他平台 `Supported()` 为 false，`bash` 仍按原样运行。

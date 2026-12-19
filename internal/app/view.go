@@ -280,6 +280,7 @@ type app struct {
 	lang                              *ui.Signal[string]
 	fProvider                         *ui.Signal[string]
 	fApproval, fSandbox, fSnapKeep    *ui.Signal[string]
+	fSandboxNet                       *ui.Signal[string]
 	fMCPMount                         *ui.Signal[bool]
 	fSkillsProv                       *ui.Signal[bool]
 	fMemory                           *ui.Signal[bool]
@@ -470,6 +471,7 @@ func newApp(cfg config) *app {
 		fProvider:      ui.NewSignal(cfg.provider()),
 		fApproval:      ui.NewSignal(baseMode.String()),
 		fSandbox:       ui.NewSignal(cfg.sandboxMode().String()),
+		fSandboxNet:    ui.NewSignal(sandboxNetworkName(cfg.SandboxNetwork)),
 		fSnapKeep:      ui.NewSignal(itoa(cfg.snapshotKeep())),
 		fMCPMount:      ui.NewSignal(cfg.MCP.mountTools()),
 		fSkillsProv:    ui.NewSignal(cfg.Skills.provider()),

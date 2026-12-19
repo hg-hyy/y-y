@@ -52,6 +52,9 @@ type config struct {
 	// Sandbox is the file sandbox of the workspace: "off", "workspace_write"
 	// or "danger_full_access". Unsafe mode always turns it off.
 	Sandbox string `json:"sandbox,omitempty"`
+	// SandboxNetwork is the network of sandboxed shell commands: "allow"
+	// (the default) or "block" (a proxy-based soft block, see sandboxnet.go).
+	SandboxNetwork string `json:"sandbox_network,omitempty"`
 	// Projects are the folders yy keeps chats under, in the order of the
 	// list.
 	Projects []projectConfig `json:"projects"`
@@ -325,13 +328,14 @@ type projectConfig struct {
 // and model, and the system's appearance.
 func defaultConfig() config {
 	return config{
-		Provider: "openai",
-		BaseURL:  cmp.Or(os.Getenv("OPENAI_BASE_URL"), "https://api.openai.com/v1"),
-		APIKey:   os.Getenv("OPENAI_API_KEY"),
-		Model:    cmp.Or(os.Getenv("OPENAI_MODEL"), "gpt-4.1-mini"),
-		Theme:    "system",
-		Approval: approval.Default.String(),
-		Sandbox:  "workspace_write",
+		Provider:       "openai",
+		BaseURL:        cmp.Or(os.Getenv("OPENAI_BASE_URL"), "https://api.openai.com/v1"),
+		APIKey:         os.Getenv("OPENAI_API_KEY"),
+		Model:          cmp.Or(os.Getenv("OPENAI_MODEL"), "gpt-4.1-mini"),
+		Theme:          "system",
+		Approval:       approval.Default.String(),
+		Sandbox:        "workspace_write",
+		SandboxNetwork: "allow",
 	}
 }
 
@@ -423,6 +427,7 @@ func loadConfig() config {
 	if stored.Sandbox != "" {
 		cfg.Sandbox = sandbox.ParseMode(stored.Sandbox).String()
 	}
+	cfg.SandboxNetwork = sandboxNetworkName(stored.SandboxNetwork)
 	cfg.Projects = stored.Projects
 	if stored.Tools != nil {
 		cfg.Tools = *stored.Tools

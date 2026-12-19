@@ -77,6 +77,7 @@ func (a *app) settingsSecuritySandbox() {
 	settingsPage(func() {
 		settingsCard(tr("Sandbox mode", "沙箱模式"), func() {
 			a.selectField(tr("Sandbox", "沙箱"), a.fSandbox, []string{"workspace_write", "off", "danger_full_access"}, sandboxName)
+			a.selectField(tr("Shell network", "命令网络"), a.fSandboxNet, []string{"allow", "block"}, sandboxNetName)
 		})
 		settingsCard(tr("Sandbox rules", "沙箱规则"), a.settingsRules)
 	})

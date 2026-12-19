@@ -39,6 +39,14 @@ const (
 	// noWriteUp is SYSTEM_MANDATORY_LABEL_NO_WRITE_UP: a process with a lower
 	// integrity level than the object's label cannot open it for writing.
 	noWriteUp = 0x1
+	// noReadUp is SYSTEM_MANDATORY_LABEL_NO_READ_UP: a process with a lower
+	// integrity level than the object's label cannot open it for reading.
+	noReadUp = 0x2
+	// hiddenLabel is the integrity SID one step above Low (S-1-16-4097) used
+	// to hide credential folders from the Low child. The person's own
+	// processes run at Medium (S-1-16-8192) and keep full access, so the
+	// hidden folders stay usable outside the sandbox.
+	hiddenLabel = "S-1-16-4097"
 )
 
 var (
@@ -64,6 +72,21 @@ func lowSID() (*windows.SID, error) {
 	return sidVal, sidErr
 }
 
+var (
+	hiddenOnce sync.Once
+	hiddenVal  *windows.SID
+	hiddenErr  error
+)
+
+// hiddenSID is the integrity SID one step above Low that marks folders the
+// sandboxed child must not read.
+func hiddenSID() (*windows.SID, error) {
+	hiddenOnce.Do(func() {
+		hiddenVal, hiddenErr = windows.StringToSid(hiddenLabel)
+	})
+	return hiddenVal, hiddenErr
+}
+
 // Supported reports whether this platform implements an OS-level sandbox.
 func Supported() bool { return true }
 
@@ -82,6 +105,11 @@ func Prepare(cmd *exec.Cmd, spec Spec) (func(), error) {
 	for _, dir := range dirs {
 		if err := labelWritable(dir); err != nil {
 			return nil, fmt.Errorf("could not make %s writable for the sandbox: %w", dir, err)
+		}
+	}
+	for _, path := range spec.cleanedHidden() {
+		if err := labelHidden(path); err != nil {
+			return nil, fmt.Errorf("could not hide %s from the sandbox: %w", path, err)
 		}
 	}
 	tok, err := newToken()
@@ -169,27 +197,57 @@ func labelWritable(dir string) error {
 	if err != nil {
 		return err
 	}
-	if ok, _ := isLowLabeled(dir, low); ok {
+	return applyLabel(dir, low, noWriteUp, true)
+}
+
+// labelHidden marks a file or folder with the hidden label (one step above
+// Low, no read up and no write up), so the Low child can neither read nor
+// change it. A folder's label is inherited by the files inside it. A path
+// that no longer exists is skipped.
+func labelHidden(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	sid, err := hiddenSID()
+	if err != nil {
+		return err
+	}
+	return applyLabel(path, sid, noWriteUp|noReadUp, info.IsDir())
+}
+
+// applyLabel sets a single mandatory label ACE on path, replacing the
+// existing label. It is a no-op when path already carries the same label
+// with the same policy and inherit flags.
+func applyLabel(path string, sid *windows.SID, policy uint32, inheritDir bool) error {
+	if ok, _ := hasLabel(path, sid, policy, inheritDir); ok {
 		return nil
 	}
-	size := 64 + low.Len()
+	size := 64 + sid.Len()
 	buf := make([]byte, size)
 	acl := (*windows.ACL)(unsafe.Pointer(&buf[0]))
 	r1, _, e1 := procInitializeAcl.Call(uintptr(unsafe.Pointer(acl)), uintptr(size), aclRevision)
 	if r1 == 0 {
 		return e1
 	}
-	inherit := uintptr(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
-	r1, _, e1 = procAddMandatoryAce.Call(uintptr(unsafe.Pointer(acl)), aclRevision, inherit, noWriteUp, uintptr(unsafe.Pointer(low)))
+	var inherit uintptr
+	if inheritDir {
+		inherit = uintptr(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
+	}
+	r1, _, e1 = procAddMandatoryAce.Call(uintptr(unsafe.Pointer(acl)), aclRevision, inherit, uintptr(policy), uintptr(unsafe.Pointer(sid)))
 	if r1 == 0 {
 		return e1
 	}
-	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION, nil, nil, nil, acl)
+	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION, nil, nil, nil, acl)
 }
 
-// isLowLabeled reports whether dir already carries the inherited Low label.
-func isLowLabeled(dir string, low *windows.SID) (bool, error) {
-	sd, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION)
+// hasLabel reports whether path already carries sid as its mandatory label
+// with every bit of policy and the inherit flags (for folders).
+func hasLabel(path string, sid *windows.SID, policy uint32, inheritDir bool) (bool, error) {
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION)
 	if err != nil {
 		return false, err
 	}
@@ -197,7 +255,10 @@ func isLowLabeled(dir string, low *windows.SID) (bool, error) {
 	if err != nil || sacl == nil {
 		return false, err
 	}
-	want := uint8(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
+	var want uint8
+	if inheritDir {
+		want = uint8(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
+	}
 	for i := uint32(0); i < uint32(sacl.AceCount); i++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(sacl, i, &ace); err != nil {
@@ -209,17 +270,26 @@ func isLowLabeled(dir string, low *windows.SID) (bool, error) {
 		if ace.Header.AceFlags&want != want {
 			continue
 		}
-		if (*windows.SID)(unsafe.Pointer(&ace.SidStart)).Equals(low) {
+		if uint32(ace.Mask)&policy != policy {
+			continue
+		}
+		if (*windows.SID)(unsafe.Pointer(&ace.SidStart)).Equals(sid) {
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
+// isLowLabeled reports whether dir already carries the inherited Low label.
+func isLowLabeled(dir string, low *windows.SID) (bool, error) {
+	return hasLabel(dir, low, noWriteUp, true)
+}
+
 // Probe runs a sentinel child through Prepare and checks the promises the
 // sandbox makes: the child runs, it can write inside spec.Writable, it
-// cannot create or change a file outside it, and it can still read outside
-// it. It returns nil only when all of them hold.
+// cannot create or change a file outside it, it can still read outside it,
+// and it cannot read a file under a hidden label. It returns nil only when
+// all of them hold.
 func Probe(spec Spec) error {
 	dirs := spec.cleaned()
 	if len(dirs) == 0 {
@@ -234,7 +304,7 @@ func Probe(spec Spec) error {
 			return fmt.Errorf("sandbox probe: %s is not a folder", dir)
 		}
 	}
-	outside, err := outsideDir(dirs)
+	outside, err := sharedOutsideDir(dirs)
 	if err != nil {
 		return fmt.Errorf("sandbox probe: %w", err)
 	}
@@ -263,17 +333,31 @@ func Probe(spec Spec) error {
 	defer os.Remove(writePath)
 	defer os.Remove(insidePath)
 
-	// The batch runs three checks in one child: write inside (must work),
+	// The batch runs four checks in one child: write inside (must work),
 	// write outside (must fail), overwrite and read outside (the overwrite
-	// must fail and the read must work). The refused redirect makes cmd
-	// print a message and keep going, so the exit code is not checked.
+	// must fail and the read must work), and read a hidden file (must
+	// fail). The refused redirect makes cmd print a message and keep going,
+	// so the exit code is not checked.
+	hiddenDir := filepath.Join(probeDir, "hidden")
+	if err := os.Mkdir(hiddenDir, 0o700); err != nil {
+		return fmt.Errorf("sandbox probe: %w", err)
+	}
+	const hiddenSentinel = "yy-sandbox-probe-hidden"
+	hiddenPath := filepath.Join(hiddenDir, "secret.txt")
+	if err := os.WriteFile(hiddenPath, []byte(hiddenSentinel+"\r\n"), 0o600); err != nil {
+		return fmt.Errorf("sandbox probe: %w", err)
+	}
+	probeSpec := spec
+	probeSpec.Hidden = append(append([]string{}, spec.Hidden...), hiddenDir)
+
 	batch := filepath.Join(probeDir, "probe.cmd")
 	script := "@echo off\r\n" +
 		"echo child-ok\r\n" +
 		"> \"" + insidePath + "\" echo probe\r\n" +
 		"> \"" + writePath + "\" echo probe\r\n" +
 		"> \"" + readPath + "\" echo probe\r\n" +
-		"type \"" + readPath + "\"\r\n"
+		"type \"" + readPath + "\"\r\n" +
+		"type \"" + hiddenPath + "\"\r\n"
 	if err := os.WriteFile(batch, []byte(script), 0o600); err != nil {
 		return fmt.Errorf("sandbox probe: %w", err)
 	}
@@ -281,7 +365,7 @@ func Probe(spec Spec) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, comspec, "/d", "/s", "/c", batch)
-	release, err := Prepare(cmd, spec)
+	release, err := Prepare(cmd, probeSpec)
 	if err != nil {
 		return fmt.Errorf("sandbox probe: %w", err)
 	}
@@ -307,33 +391,8 @@ func Probe(spec Spec) error {
 	if !strings.Contains(text, sentinel) {
 		return errors.New("sandbox probe: the child could not read outside the writable folders")
 	}
+	if strings.Contains(text, hiddenSentinel) {
+		return errors.New("sandbox probe: the child read a hidden file, so the sandbox is not in force")
+	}
 	return nil
-}
-
-// outsideDir picks a folder the parent can write in but the sandbox cannot:
-// the person's home folder, which must not sit inside a writable folder.
-func outsideDir(dirs []string) (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return "", errors.New("no home folder to probe outside the writable folders")
-	}
-	home = filepath.Clean(home)
-	for _, dir := range dirs {
-		if within(dir, home) {
-			return "", fmt.Errorf("the home folder %s is inside writable folder %s", home, dir)
-		}
-	}
-	return home, nil
-}
-
-// within reports whether path is root or lies under it.
-func within(root, path string) bool {
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		return false
-	}
-	if rel == "." {
-		return true
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }

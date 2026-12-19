@@ -84,7 +84,8 @@ func (a *app) startBackgroundTask(ctx context.Context, in tools.BashInput) (stri
 	if err != nil {
 		return toolText("", err)
 	}
-	runner := hooks.Runner{Config: a.cfg.Hooks, Shell: sh, OnRun: a.hookRan(ctx), BlockProgram: programBlocker()}
+	runner := hooks.Runner{Config: a.cfg.Hooks, Shell: sh, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
+		Sandbox: a.osSandbox(ws), BlockNetwork: a.cfg.shellNetworkBlocked()}
 	if reason, blocked := runner.PreBash(ctx, ws.Root, in.Command); blocked {
 		return toolText("the command was refused by the pre_bash hook: "+reason, nil)
 	}
@@ -153,6 +154,7 @@ func (a *app) runBackgroundTask(taskCtx, bgCtx context.Context, task *bgTask, sh
 		MaxChars:     maxChars,
 		BlockProgram: programBlocker(),
 		Sandbox:      sandboxed,
+		BlockNetwork: a.cfg.shellNetworkBlocked(),
 	})
 	a.auditBlockedPrograms(bgCtx, "bash_async", res.Blocked)
 	stopped := taskCtx.Err() != nil

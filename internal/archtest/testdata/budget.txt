@@ -252,7 +252,10 @@ cmd/yy 12 0
 # Sandbox field on the bash and bash_async shell calls (agent.go, async.go).
 # internal/app test 23076 -> 23080: TestSecurityDocStatesBoundaries locks the new
 # security.md statements (OS sandbox on Windows and its limits).
-internal/app 22640 23080
+# internal/app prod 22640 -> 22683, test 23080 -> 23082: sandbox follow-ups -
+# sandboxnet.go (shell network setting), fSandboxNet in the settings form and
+# the hidden-folder/proxy statements in TestSecurityDocStatesBoundaries.
+internal/app 22683 23082
 internal/runtime 614 91
 internal/platform 720 69
 internal/ui/kit 206 0
@@ -368,7 +371,9 @@ internal/guard 947 402
 # internal/hooks prod 316 -> 329, test 243 -> 273: hooks run through the
 # runtime program blacklist (Runner.BlockProgram, Outcome.Blocked, pre_bash
 # refusal when a blocked program was stopped) with TestHookProgramBlacklist.
-internal/hooks 329 273
+# internal/hooks prod 329 -> 339, test 273 -> 305: hooks run behind the OS
+# sandbox (Runner.Sandbox, Runner.BlockNetwork) with a sandboxed hook test.
+internal/hooks 339 305
 # internal/mcp prod 1398 -> 1565, test 902 -> 1076: N5 serve hardening (workspace
 # check, --allow-bash switch, workspace-only chats, call audit in safety.go) and tests.
 # internal/mcp prod 1565 -> 1576, test 1076 -> 1130: N2 config.json signature check in
@@ -533,12 +538,18 @@ internal/snapshot 927 507
 # internal/tools prod 3383 -> 3456, test 2594 -> 2684: ShellRun.Sandbox runs a
 # command under the OS-level sandbox (sandboxSpec, sandboxTempRoot, Check and
 # Prepare around the start), with sandbox_windows_test.go.
-internal/tools 3456 2684
+# internal/tools prod 3456 -> 3489, test 2684 -> 2753: ShellRun.BlockNetwork
+# (proxy variables pointed at a dead port) and DefaultHidden in sandboxSpec,
+# with tests for the proxy block and the hidden credential folders.
+internal/tools 3489 2753
 # internal/ossandbox 505 213: new leaf package for the OS-level sandbox - the
 # low-integrity token (newToken), the Low label on writable folders
 # (labelWritable), the fail-closed probe (Probe) and the per-spec cache
 # (Check), with the Windows tests.
-internal/ossandbox 505 213
+# internal/ossandbox prod 505 -> 944, test 213 -> 287: hidden credential
+# folders (Spec.Hidden, DefaultHidden, labelHidden, hasLabel) and the Linux
+# Landlock backend (ossandbox_linux.go: re-exec helper, ruleset, probe).
+internal/ossandbox 944 287
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.
