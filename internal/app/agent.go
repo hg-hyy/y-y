@@ -135,6 +135,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 			OnInvoke:      a.toolInvoked,
 			OnRefusal:     a.redlineRefused,
 			OnRuleRefusal: a.ruleRefused,
+			PreTool:       a.preToolHook,
 		}),
 		// The approval middleware asks the mode whether a call may run
 		// on its own, and surfaces the rest to the Bridge.
@@ -809,12 +810,6 @@ func (a *app) redlineRefused(ctx context.Context, call approval.Call, p *policy.
 		code = p.Code
 	}
 	a.auditEvent(ctx, audit.TypeRedline, call.Name, "refused", code)
-}
-
-// ruleRefused writes a path-rule refusal to the audit trail, with the rule id
-// and note that decided it.
-func (a *app) ruleRefused(ctx context.Context, call approval.Call, reason string) {
-	a.auditEvent(ctx, audit.TypeFile, call.Name, "refused", reason)
 }
 
 // toolInvoked adds the step of a call that is about to run. A call the mode

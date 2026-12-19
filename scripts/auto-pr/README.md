@@ -44,9 +44,11 @@ configuration from the repository except the git remotes.
 
    Override with `--repo owner/name` or `AUTOPR_REPO`.
 
-3. **Guard hook.** Add the guard as the `pre_tool` hook (yy with the
-   `pre_tool` event; on older builds use `pre_bash`, which sees bash commands
-   only). Edit `~/.yy/hooks.json`:
+3. **Guard hook.** Add the guard as the `pre_tool` hook: it runs before every
+   tool call (`bash`, `write_file`, `gh` through bash, ...) and gets the tool
+   name in `YY_TOOL` and its arguments JSON in `YY_TOOL_ARGS`. On older yy
+   builds without `pre_tool`, `pre_bash` is a bash-only fallback (it sees
+   `YY_BASH_COMMAND`). Edit `~/.yy/hooks.json`:
 
    ```json
    {

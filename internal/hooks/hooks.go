@@ -1,7 +1,8 @@
 // Package hooks runs the person's lifecycle hooks: shell commands kept in
 // the user's hooks.json file. A pre_bash hook that fails refuses the command
-// and its stderr becomes the reason the model sees; the other hooks are best
-// effort and never stop a turn.
+// and its stderr becomes the reason the model sees; a pre_tool hook that
+// fails refuses the tool call the same way; the other hooks are best effort
+// and never stop a turn.
 package hooks
 
 import (
@@ -17,6 +18,7 @@ import (
 const (
 	EventSessionStart = "on_session_start"
 	EventPreBash      = "pre_bash"
+	EventPreTool      = "pre_tool"
 	EventPostBash     = "post_bash"
 	EventPostTurn     = "post_turn"
 )
@@ -28,6 +30,7 @@ const DefaultTimeout = 30 * time.Second
 type Config struct {
 	OnSessionStart string `json:"on_session_start,omitempty"`
 	PreBash        string `json:"pre_bash,omitempty"`
+	PreTool        string `json:"pre_tool,omitempty"`
 	PostBash       string `json:"post_bash,omitempty"`
 	PostTurn       string `json:"post_turn,omitempty"`
 }
@@ -35,7 +38,8 @@ type Config struct {
 // Empty reports whether no hook is configured.
 func (c Config) Empty() bool {
 	return strings.TrimSpace(c.OnSessionStart) == "" && strings.TrimSpace(c.PreBash) == "" &&
-		strings.TrimSpace(c.PostBash) == "" && strings.TrimSpace(c.PostTurn) == ""
+		strings.TrimSpace(c.PreTool) == "" && strings.TrimSpace(c.PostBash) == "" &&
+		strings.TrimSpace(c.PostTurn) == ""
 }
 
 // command returns the command configured for an event.
@@ -45,6 +49,8 @@ func (c Config) command(event string) string {
 		return strings.TrimSpace(c.OnSessionStart)
 	case EventPreBash:
 		return strings.TrimSpace(c.PreBash)
+	case EventPreTool:
+		return strings.TrimSpace(c.PreTool)
 	case EventPostBash:
 		return strings.TrimSpace(c.PostBash)
 	case EventPostTurn:
@@ -163,12 +169,26 @@ func (r Runner) PreBash(ctx context.Context, dir, command string) (refusal strin
 	if !r.Enabled(EventPreBash) {
 		return "", false
 	}
-	out := r.Run(ctx, EventPreBash, dir, "YY_BASH_COMMAND="+command)
+	return refusalFor(EventPreBash, r.Run(ctx, EventPreBash, dir, "YY_BASH_COMMAND="+command))
+}
+
+// PreTool runs the pre_tool hook before any tool call. The tool's name is in
+// YY_TOOL and its arguments JSON in YY_TOOL_ARGS. A failing hook refuses the
+// call with the same rules as pre_bash.
+func (r Runner) PreTool(ctx context.Context, dir, tool, args string) (refusal string, blocked bool) {
+	if !r.Enabled(EventPreTool) {
+		return "", false
+	}
+	return refusalFor(EventPreTool, r.Run(ctx, EventPreTool, dir, "YY_TOOL="+tool, "YY_TOOL_ARGS="+args))
+}
+
+// refusalFor turns one blocking hook run into the refusal the model sees.
+func refusalFor(event string, out Outcome) (refusal string, blocked bool) {
 	if out.Err != nil {
-		return "the pre_bash hook could not run: " + out.Err.Error(), true
+		return "the " + event + " hook could not run: " + out.Err.Error(), true
 	}
 	if out.TimedOut {
-		return "the pre_bash hook timed out", true
+		return "the " + event + " hook timed out", true
 	}
 	if len(out.Blocked) > 0 {
 		return "the program blacklist stopped: " + strings.Join(out.Blocked, ", "), true

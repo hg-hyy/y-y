@@ -24,6 +24,7 @@ func hookHashLines(c hooks.Config) []string {
 	for _, h := range []struct{ event, command string }{
 		{"on_session_start", c.OnSessionStart},
 		{"pre_bash", c.PreBash},
+		{"pre_tool", c.PreTool},
 		{"post_bash", c.PostBash},
 		{"post_turn", c.PostTurn},
 	} {

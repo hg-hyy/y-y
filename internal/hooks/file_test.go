@@ -28,7 +28,7 @@ func TestHooksFileRoundTrip(t *testing.T) {
 	if !Load().Empty() {
 		t.Fatal("a missing hooks.json should load as no hooks")
 	}
-	want := Config{PreBash: "echo pre", PostTurn: "echo done"}
+	want := Config{PreBash: "echo pre", PreTool: "echo tool", PostTurn: "echo done"}
 	if err := Save(want); err != nil {
 		t.Fatalf("Save: %v", err)
 	}

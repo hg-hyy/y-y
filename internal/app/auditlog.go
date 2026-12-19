@@ -20,6 +20,7 @@ func hookedEvents(c hooks.Config) []string {
 	return hookEventNames(
 		namedHook("on_session_start", c.OnSessionStart),
 		namedHook("pre_bash", c.PreBash),
+		namedHook("pre_tool", c.PreTool),
 		namedHook("post_bash", c.PostBash),
 		namedHook("post_turn", c.PostTurn),
 	)

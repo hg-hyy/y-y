@@ -263,7 +263,10 @@ cmd/yy 12 0
 # map (setCancel/clearCancel/cancelRun in view.go).
 # internal/app test 23081 -> 23171: TestStopTargetsOwnConversation (cancels_test.go)
 # checks stop cancels only the chat on show.
-internal/app 21712 23171
+# internal/app prod 21712 -> 21751, test 23171 -> 23241: pre_tool hook (guardhook.go:
+# ruleRefused moved from agent.go + preToolHook wired into approval.Guard) with
+# pretool_flow_test.go (refused and allowed calls).
+internal/app 21751 23241
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 internal/runtime 2183 91
@@ -310,7 +313,9 @@ internal/applog 105 95
 # (guardlists.go: plaintext http, command and network rules) with network_test.go.
 # internal/approval prod 1678 -> 1820, test 2014 -> 2025: work-log caps and
 # labels (caps.go, memory.go), desktop v1 labels/detail (labels.go) and tests.
-internal/approval 1820 2025
+# internal/approval prod 1820 -> 1832, test 2025 -> 2079: GuardConfig.PreTool
+# (pre_tool hook refusal before a call runs) with TestGuardPreToolRefusesCall.
+internal/approval 1832 2079
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
@@ -386,7 +391,10 @@ internal/guard 947 402
 # refusal when a blocked program was stopped) with TestHookProgramBlacklist.
 # internal/hooks prod 329 -> 339, test 273 -> 305: hooks run behind the OS
 # sandbox (Runner.Sandbox, Runner.BlockNetwork) with a sandboxed hook test.
-internal/hooks 339 305
+# internal/hooks prod 339 -> 360, test 305 -> 329: pre_tool event (Config.PreTool,
+# Runner.PreTool with YY_TOOL/YY_TOOL_ARGS, shared refusalFor) with
+# TestPreToolSeesToolAndArgsInEnv and the file round trip.
+internal/hooks 360 329
 # internal/mcp prod 1398 -> 1565, test 902 -> 1076: N5 serve hardening (workspace
 # check, --allow-bash switch, workspace-only chats, call audit in safety.go) and tests.
 # internal/mcp prod 1565 -> 1576, test 1076 -> 1130: N2 config.json signature check in

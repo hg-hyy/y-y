@@ -550,3 +550,57 @@ func TestGuardRefusesRedlineWithoutApprovalRequirement(t *testing.T) {
 		t.Fatalf("tool result %q does not carry the refusal", joined)
 	}
 }
+
+// TestGuardPreToolRefusesCall checks GuardConfig.PreTool runs before the tool
+// executes: a blocked call never runs, its reason reaches the model as the
+// tool result, and OnRuleRefusal reports it.
+func TestGuardPreToolRefusesCall(t *testing.T) {
+	var calls atomic.Int32
+	args, _ := json.Marshal(map[string]string{"path": "secret.txt"})
+	prov := &scriptedProvider{reply: callOnceThenReply("call-1", "read_file", string(args))}
+	var refused []string
+	ag := agent.New(agent.ProviderConfig{
+		ProviderName: "test",
+		Run:          prov.run,
+		RunLoop:      toolautocall.New(toolautocall.Config{}),
+	}, agent.Config{
+		Name:  "test",
+		Tools: []tool.Tool{testTool("read_file", "path", false, &calls)},
+		Middlewares: []agent.Middleware{
+			Guard(GuardConfig{
+				PreTool: func(_ context.Context, toolName, toolArgs string) (string, bool) {
+					if toolName == "read_file" && strings.Contains(toolArgs, "secret.txt") {
+						return "the pre_tool hook refused: secret.txt is off limits", true
+					}
+					return "", false
+				},
+				OnRuleRefusal: func(_ context.Context, call Call, reason string) {
+					refused = append(refused, call.Name+": "+reason)
+				},
+			}),
+			ToolApproval(func() Mode { return Auto }),
+		},
+	})
+	sess, err := ag.CreateSession(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridge := &Bridge{Mode: func() Mode { return Auto }}
+	if err := bridge.Run(t.Context(), ag, []agent.Option{agent.WithSession(sess), agent.Stream(true)},
+		[]*message.Message{message.NewText("go")}, nil); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if n := calls.Load(); n != 0 {
+		t.Fatalf("the tool ran %d times, want 0", n)
+	}
+	if len(refused) != 1 || !strings.Contains(refused[0], "secret.txt is off limits") {
+		t.Fatalf("refusals = %v, want one pre_tool refusal", refused)
+	}
+	if len(prov.seen) < 2 {
+		t.Fatalf("the model was called %d times, want a follow-up after the refusal", len(prov.seen))
+	}
+	result := lastToolResult(prov.seen[len(prov.seen)-1])
+	if !strings.Contains(result, "secret.txt is off limits") {
+		t.Fatalf("tool result = %q, want the pre_tool reason", result)
+	}
+}

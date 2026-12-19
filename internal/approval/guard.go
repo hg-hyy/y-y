@@ -21,6 +21,10 @@ type GuardConfig struct {
 	// OnRuleRefusal, when set, is called when a guard list (program
 	// blacklist, command or network rule) refuses a call.
 	OnRuleRefusal func(ctx context.Context, call Call, reason string)
+	// PreTool, when set, runs the person's pre_tool hook before a permitted
+	// call executes: a non-empty reason with blocked true refuses the call
+	// and becomes its result string.
+	PreTool func(ctx context.Context, tool, args string) (reason string, blocked bool)
 }
 
 // Guard is the second line of defense: a function middleware that refuses a
@@ -67,6 +71,14 @@ func Guard(cfg GuardConfig) agent.Middleware {
 				cfg.OnRuleRefusal(ctx, call, reason)
 			}
 			return reason, nil
+		}
+		if cfg.PreTool != nil {
+			if reason, blocked := cfg.PreTool(ctx, name, inv.Arguments); blocked {
+				if cfg.OnRuleRefusal != nil {
+					cfg.OnRuleRefusal(ctx, call, reason)
+				}
+				return reason, nil
+			}
 		}
 		if cfg.OnInvoke != nil {
 			cfg.OnInvoke(ctx, call)

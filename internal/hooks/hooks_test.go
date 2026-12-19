@@ -102,6 +102,30 @@ func TestFireIgnoresFailure(t *testing.T) {
 	r.Fire(context.Background(), EventPostBash, t.TempDir())
 }
 
+// TestPreToolSeesToolAndArgsInEnv checks pre_tool gets the tool name in
+// YY_TOOL and its arguments JSON in YY_TOOL_ARGS, and a failing hook refuses
+// the call with its stderr.
+func TestPreToolSeesToolAndArgsInEnv(t *testing.T) {
+	if (Config{PreTool: "exit 0"}).Empty() {
+		t.Fatal("a pre_tool hook alone is reported as an empty config")
+	}
+	sh, cmd := hookCmd(t,
+		`if [ "$YY_TOOL" = "read_file" ] && [ "$YY_TOOL_ARGS" = '{"path":"a.txt"}' ]; then exit 0; fi; echo "denied $YY_TOOL: $YY_TOOL_ARGS" >&2; exit 1`,
+		`if ($env:YY_TOOL -eq "read_file" -and $env:YY_TOOL_ARGS -eq '{"path":"a.txt"}') { exit 0 }; [Console]::Error.WriteLine("denied $($env:YY_TOOL): $($env:YY_TOOL_ARGS)"); exit 1`)
+	r := Runner{Shell: sh, Config: Config{PreTool: cmd}}
+	dir := t.TempDir()
+	if refusal, blocked := r.PreTool(context.Background(), dir, "read_file", `{"path":"a.txt"}`); blocked {
+		t.Fatalf("allowed call blocked: %q", refusal)
+	}
+	refusal, blocked := r.PreTool(context.Background(), dir, "bash", `{"command":"rm -rf /"}`)
+	if !blocked {
+		t.Fatal("failing pre_tool did not block the call")
+	}
+	if !strings.Contains(refusal, "bash") || !strings.Contains(refusal, "rm -rf /") {
+		t.Fatalf("refusal = %q, want the tool and its arguments", refusal)
+	}
+}
+
 // TestOnRunSeesEveryHookRun checks the audit callback fires once per real
 // hook run with the event, command and outcome, and not for a missing hook.
 func TestOnRunSeesEveryHookRun(t *testing.T) {

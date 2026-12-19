@@ -75,8 +75,8 @@ func (a *app) doctorCommand(cmd string) {
 		add(line)
 	}
 	h := a.cfg.Hooks
-	add(fmt.Sprintf(tr("Hooks: on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s", "钩子：on_session_start=%s pre_bash=%s post_bash=%s post_turn=%s"),
-		onOff(h.OnSessionStart != ""), onOff(h.PreBash != ""), onOff(h.PostBash != ""), onOff(h.PostTurn != "")))
+	add(fmt.Sprintf(tr("Hooks: on_session_start=%s pre_bash=%s pre_tool=%s post_bash=%s post_turn=%s", "钩子：on_session_start=%s pre_bash=%s pre_tool=%s post_bash=%s post_turn=%s"),
+		onOff(h.OnSessionStart != ""), onOff(h.PreBash != ""), onOff(h.PreTool != ""), onOff(h.PostBash != ""), onOff(h.PostTurn != "")))
 	enabled := 0
 	for _, s := range a.schedules {
 		if s.Enabled {

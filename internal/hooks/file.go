@@ -112,6 +112,7 @@ func parse(data []byte) (Config, error) {
 	}
 	c.OnSessionStart = strings.TrimSpace(c.OnSessionStart)
 	c.PreBash = strings.TrimSpace(c.PreBash)
+	c.PreTool = strings.TrimSpace(c.PreTool)
 	c.PostBash = strings.TrimSpace(c.PostBash)
 	c.PostTurn = strings.TrimSpace(c.PostTurn)
 	return c, nil
