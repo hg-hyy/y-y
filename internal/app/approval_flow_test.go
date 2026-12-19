@@ -608,3 +608,22 @@ func TestStoredApprovalModes(t *testing.T) {
 		})
 	}
 }
+
+// TestRememberOfferForResearch pins that the approval dialog offers neither
+// the remember box nor "Always allow" for research: the dialog derives both
+// from rememberOffer, so a remembered research question can never auto-approve
+// later questions.
+func TestRememberOfferForResearch(t *testing.T) {
+	args := `{"question":"latest Go release notes"}`
+	key, rememberable, alwaysable := rememberOffer("research", args, "/work")
+	if key != "" || rememberable || alwaysable {
+		t.Fatalf("rememberOffer(research) = (%q, %v, %v), want (\"\", false, false)", key, rememberable, alwaysable)
+	}
+	if _, _, ok := approval.PathRule("research", args, "/work"); ok {
+		t.Fatal(`PathRule("research") = ok, want not ok`)
+	}
+	// A fixed tool still offers the box, so the helper is not trivially false.
+	if k, r, a := rememberOffer("bash", `{"command":"echo hi"}`, "/work"); k == "" || !r || !a {
+		t.Fatalf("rememberOffer(bash) = (%q, %v, %v), want non-empty key and both offers", k, r, a)
+	}
+}

@@ -12,18 +12,39 @@ import (
 // to fixed tools but never to dynamic execution surfaces: MCP tools, skill
 // scripts, browser_eval and the installers ask every time.
 func TestRememberableRules(t *testing.T) {
-	yes := []string{"bash", "write_file", "fetch_url", "browser_open", "ssh", "skill_install"}
+	yes := []string{"bash", "write_file", "fetch_url", "browser_open", "ssh"}
 	no := []string{"", "mcp__srv__tool", "run_skill_script", "browser_eval", "skill_install", "mcp_add",
+		"request_tools", "research",
 		"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard",
 		"desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs"}
-	// skill_install is an installer: it must not be rememberable.
-	yes = []string{"bash", "write_file", "fetch_url", "browser_open", "ssh"}
 	for _, name := range yes {
 		if !Rememberable(name) {
 			t.Errorf("Rememberable(%q) = false, want true", name)
 		}
 	}
 	for _, name := range no {
+		if Rememberable(name) {
+			t.Errorf("Rememberable(%q) = true, want false", name)
+		}
+	}
+}
+
+// TestResearchNeverRemembered pins the G1 fix: research is a network-capable
+// subagent, so it must have no remember key and must never be offered
+// "always allow" (the dialog derives both from RememberKey/CanAlwaysAllow).
+func TestResearchNeverRemembered(t *testing.T) {
+	if Rememberable("research") {
+		t.Fatal(`Rememberable("research") = true, want false`)
+	}
+	args := `{"question":"latest Go release notes"}`
+	if key := RememberKey("research", args); key != "" {
+		t.Errorf("RememberKey(research) = %q, want empty", key)
+	}
+	if CanAlwaysAllow("research", args, "/work") {
+		t.Error("CanAlwaysAllow(research) = true, want false")
+	}
+	// Case/space variants must not slip past the lowercase switch.
+	for _, name := range []string{"Research", " RESEARCH "} {
 		if Rememberable(name) {
 			t.Errorf("Rememberable(%q) = true, want false", name)
 		}

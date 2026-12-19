@@ -1,6 +1,6 @@
 # yy docs 索引
 
-> 本目录的**唯一人读索引**。机器可读元数据在 [`registry.json`](registry.json)；门禁由 `internal/archtest/docs_test.go`（D0–D12）检查；命名规则、维护约定与 P2/P3 门禁见 [`docs-governance.md`](docs-governance.md)。
+> 本目录的**唯一人读索引**。机器可读元数据在 [`registry.json`](registry.json)；门禁由 `internal/archtest/docs_test.go`（D0–D13）检查；命名规则、维护约定与 P2/P3 门禁见 [`docs-governance.md`](docs-governance.md)。
 
 ## 状态图例
 
@@ -15,11 +15,11 @@
 | 文档 | 说明 |
 |---|---|
 | [`port-design.md`](port-design.md) | 🟢 移植设计方案 · 阶段目标 · 验收标准 |
-| [`security.md`](security.md) | 🟢 安全模型与边界（shell 无沙箱、审批不是隔离边界） |
+| [`security.md`](security.md) | 🟢 安全模型与边界（shell 有 OS 沙箱：Windows / Linux；审批不是隔离边界） |
 | [`release.md`](release.md) | 🟢 发布与自动更新（构建、签名、回滚） |
 | [`roadmap.md`](roadmap.md) | 🟢 后续开发路线图 |
 | [`next-phase-plan.md`](next-phase-plan.md) | 🟢 下阶段开发计划 · 阶段目标 · 验收标准（P0 决策门 → P1 安全止血与文档真实化 → P2 工具面单一真源与默认极简 → P3 外挂化治理 → P4 评测与门禁 → P5 按需） |
-| [`docs-governance.md`](docs-governance.md) | 🟢 docs 治理方案 v2（命名规则、registry schema、门禁 D0–D12、维护约定） |
+| [`docs-governance.md`](docs-governance.md) | 🟢 docs 治理方案 v2（命名规则、registry schema、门禁 D0–D13、维护约定） |
 | [`handover.md`](handover.md) | 🟢 交接当前状态（入口、门禁命令、下一步；历史批次见 `handover-log.md`） |
 | [`dbx.md`](dbx.md) | 🟢 DBX 接入 yy：数据库操作指南（MCP / CLI / Skill 三条路线、权限双闸门、坑与验证清单） |
 

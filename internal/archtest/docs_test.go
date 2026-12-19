@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// Documentation gate D0–D7 + D12, modelled on TestStudio's docs registry
+// Documentation gate D0–D7 + D12 + D13, modelled on TestStudio's docs registry
 // (docs/registry.json + verify-docs-registry): the registry is the single
 // source of truth, docs/README.md is the human view, and both directions are
 // checked — registered files must exist, and existing files must be registered.
@@ -446,6 +446,61 @@ func TestDocsFacts(t *testing.T) {
 		}
 		if _, ok := facts.Values[key]; !ok {
 			t.Errorf("D11: %s: unexpected key %s", factsPath, key)
+		}
+	}
+}
+
+// docHandNumberRe matches hand-written "current" numbers in active docs:
+// tool counts, golden counts, Test* counts, file/line totals and package
+// counts. Those drift with every code change, so active docs should cite
+// generated/facts.md instead. D13 flags every match not exempted on the
+// same line.
+var docHandNumberRe = regexp.MustCompile(`\b\d+\s*(?:个(?:原生)?工具|个包|条\s*golden|个\s*` + "`" + `?Test\*?` + "`" + `?|(?:个)?\s*(?:生产|测试)?文件\s*/\s*[\d,]+\s*行)`)
+
+// docFactsExempt lists the tokens that exempt a line from D13: a citation of
+// facts.md, an explicit measurement or history marker, a budget/threshold,
+// or the explicit end-of-line marker.
+var docFactsExempt = []string{
+	"facts.md", "实测", "历史", "目标", "≤", "≥", "当时", "取代", "后改为", "原为", "快照", "<!-- facts:ignore -->",
+}
+
+// TestDocsNoHandNumbers covers D13: active docs must not state current tool,
+// golden, Test*, file/line or package counts by hand; cite
+// docs/generated/facts.md instead. Historical snapshots and measurements are
+// exempt when the line says so (see docFactsExempt).
+func TestDocsNoHandNumbers(t *testing.T) {
+	root := repoRoot(t)
+	entries := loadDocRegistry(t, root)
+	for _, e := range entries {
+		if e.Status != "active" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(e.Path)))
+		if err != nil {
+			continue // D1 reports a missing registered file
+		}
+		inFence := false
+		for i, line := range strings.Split(string(data), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), fenceLine) {
+				inFence = !inFence
+				continue
+			}
+			if inFence {
+				continue
+			}
+			exempt := false
+			for _, tok := range docFactsExempt {
+				if strings.Contains(line, tok) {
+					exempt = true
+					break
+				}
+			}
+			if exempt {
+				continue
+			}
+			for _, m := range docHandNumberRe.FindAllString(line, -1) {
+				t.Errorf("D13: %s:%d: hand-written current number %q in an active doc; cite generated/facts.md instead (or mark the line as history with 历史/实测/快照, or append <!-- facts:ignore -->)", e.Path, i+1, strings.TrimSpace(m))
+			}
 		}
 	}
 }

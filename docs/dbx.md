@@ -53,7 +53,7 @@ yy mcp list
 
 ### 1.3 模型会看到什么
 
-DBX MCP 暴露 30+ 个工具（`dbx_list_connections`、`dbx_list_tables`、`dbx_describe_table`、`dbx_query`、`dbx_explain_query`、`dbx_execute_query`、`dbx_open_session`…）。yy 默认阈值是 **15 个工具**（`internal/app/config.go:163`），超过就切成两个网关工具：
+DBX MCP 暴露 30+ 个工具（`dbx_list_connections`、`dbx_list_tables`、`dbx_describe_table`、`dbx_query`、`dbx_explain_query`、`dbx_execute_query`、`dbx_open_session`…）。yy 默认阈值是 **15 个工具**（`internal/app/config.go:163`），超过就切成两个网关工具： <!-- facts:ignore -->
 
 | 工具 | 作用 |
 |---|---|
@@ -161,7 +161,7 @@ yy skill list          # 应出现 dbx
 
 | 坑 | 处理 |
 |---|---|
-| 工具突然变成 `list_tools`/`call_tool` | 正常，超过 15 个工具自动收敛；要直连调高 `mcp.gateway_threshold` |
+| 工具突然变成 `list_tools`/`call_tool` | 正常，超过 15 个工具自动收敛；要直连调高 `mcp.gateway_threshold` | <!-- facts:ignore -->
 | `mcp__dbx__*` 调不通 | 先 `dbx doctor`；确认 `DBX_DATA_DIR`；确认用的是**绝对路径**注册 |
 | 连接名对但查询报找不到 | 连接 ID 与显示名是两回事；CLI 列表不给 ID，改连接要用 MCP `dbx_list_connections` |
 | 某些库 CLI 查不了 | CLI 直连仅部分类型（PostgreSQL/Redshift/MySQL/Doris/StarRocks/Manticore/SQLite/rqlite/KWDB/QuestDB）；其余要 Desktop bridge 或 Agent/JDBC 组件，`dbx capabilities` 为准 |

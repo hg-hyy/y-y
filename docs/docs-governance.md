@@ -182,6 +182,7 @@ docs/
 | D9 | 链接存在 | 已登记文档里的相对 `.md` 链接目标存在（`_archive/` 同名 stem 算存在；`log` 跳过） | `docs/x.md -> y.md: no such file` | P2 |
 | D10 | 日志只追加 | `log` 文档：`git show HEAD:<path>` 归一 CRLF 后必须是工作区内容前缀；改写历史即失败 | `docs/handover.md: history was rewritten` | P3 |
 | D11 | facts 一致 | `docs/generated/facts.md` 的数字与现算一致（先 warning 30 天，再 error） | `docs/generated/facts.md: tools 35 != 36` | P3 |
+| D13 | 正文数字不手写 | `status=active` 的文档正文不得手写现状数字（`N 个工具`、`N 条 golden`、`N 个 Test*`、`N 文件 / M 行`、`N 个包`）；同行含 `facts.md`/`实测`/`历史`/`目标`/`≤`/`≥`/`当时`/`取代`/`后改为`/`原为`/`快照` 或 `<!-- facts:ignore -->` 时豁免 | `D13: docs/x.md:12: hand-written current number "43 个工具" in an active doc; cite generated/facts.md instead` | P1 |
 
 实现要点：
 - 用 `repoRoot(t)`（已有 helper）定位仓库根；读文件用 `os.ReadFile`；调 git 用 `exec.Command("git", "-C", root, ...)`。
@@ -190,6 +191,7 @@ docs/
 - D7 复用 TestStudio 的跳过清单：`_archive/`、纯日期、`YYYY`、`README`、`MEMORY`。
 - 不校验 README 表格顺序/措辞（同 TestStudio）。
 - D12 覆盖 `docs/` 下全部 `.md`（含 `_archive/`、`reference/`、`generated/`），改名后必过；`reference/<来源>/` 若来源名含非 ASCII，须改英文并在索引记原名。
+- D13 只扫 `active` 文档（`implemented`/`reference`/`log` 是设计记录、调研或历史）；历史快照行在行尾加 `<!-- facts:ignore -->` 或写明“历史/当时/实测”。
 - 测试文件行数受 `budget.txt` 约束：每次改 `docs_test.go` 须同次上调 `internal/archtest` 测试行预算并写 `#` 注释说明。
 
 ---

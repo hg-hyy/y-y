@@ -10,8 +10,10 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 
 | # | 决策 | 选项 | 推荐 |
 |---|---|---|---|
-| D-1 | 产品定位 | **A** 极简内核 + 外挂工具组：默认只挂 13 个核心工具，browser / desktop / memory / remote / script / install / research 改为设置页可开关的组、默认关；安全内核（审批 / 红线 / 沙箱 / 审计 / 签名）不动。**B** 全能桌面 Agent：保留实测 42 个默认工具（Windows），改写 README / port-design 叙述，承认“带安全内核的通用桌面 agent”。 | **A**（默认面回到 FreeHand 式极简：13 工具，schema ≤6,500；漂移停止） |
-| D-2 | 升级迁移（老配置没有 `tools.*` 字段时） | **A** 按新默认（精简）+ 首次启动一次性提示“工具已精简，可在 设置 › 工具 开启”。**B** 保留旧行为（升级后仍挂 42 个），仅新安装用精简默认。 | **A**（避免升级即静默扩大默认面） |
+| D-1 | 产品定位 | **A** 极简内核 + 外挂工具组：默认只挂 13 个核心工具，browser / desktop / memory / remote / script / install / research 改为设置页可开关的组、默认关；安全内核（审批 / 红线 / 沙箱 / 审计 / 签名）不动。**B** 全能桌面 Agent：保留实测 42 个默认工具（Windows），改写 README / port-design 叙述，承认“带安全内核的通用桌面 agent”。 | **A（已确认，2026-12-19）**（默认面回到 FreeHand 式极简：13 工具，schema ≤6,500；漂移停止） |
+| D-2 | 升级迁移（老配置没有 `tools.*` 字段时） | **A** 按新默认（精简）+ 首次启动一次性提示“工具已精简，可在 设置 › 工具 开启”。**B** 保留旧行为（升级后仍挂 42 个），仅新安装用精简默认。 | **A（已确认，2026-12-19）**（避免升级即静默扩大默认面） |
+
+> **决策记录（2026-12-19）**：用户确认 D-1 = A、D-2 = A，按推荐方式执行，顺序 P1 → P2。P1 已先落地（G1/G2/G3–G6/G7），P2 按本表实施。
 
 默认分组表（D-1=A 时）：
 
@@ -28,7 +30,7 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 | gateway | `request_tools` | 仅挂 MCP 时 | 保持现状 |
 
 **验收标准**
-- 用户确认 D-1、D-2，并把选择写回本节（勾选/改写）。
+- [x] 用户确认 D-1、D-2，并把选择写回本节（2026-12-19：均为 A）。
 - 默认分组表经确认；`go test ./internal/archtest -count=1` 绿。
 - 本文件已在 `docs/registry.json` 登记并在 [`docs/README.md`](README.md) 索引。
 
@@ -64,7 +66,7 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 - `grep -rn "无 OS 沙箱" docs/security.md` 0 命中；`grep -n "shell 无沙箱" docs/README.md` 0 命中。
 - 探针：在任一 active 文档写“43 个工具”→ `TestDocs*` 红；改回引用 `facts.md` → 绿。
 - `go test ./internal/archtest -run TestDocs -count=1` 绿（D0–D13）。
-- 审计文档 G1–G7 每条的“修复/勘误”状态已更新；`git grep` 在 active 文档中不再命中旧口径（“20 个工具”“25 工具”“35 个原生工具”“10 条 golden”）。
+- 审计文档 G1–G7 每条的“修复/勘误”状态已更新；`git grep` 在 active 文档中不再命中旧口径（“20 个工具”“25 工具”“35 个原生工具”“10 条 golden”）。 <!-- facts:ignore -->
 
 ## 3. P2 · 工具面单一真源 + 默认极简（2–3 天，v0.2.0 主体）
 
@@ -110,7 +112,7 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 **目标**：默认面、开关面、安全面都有自动化证据，且进 CI 必需 job，不靠人记。
 
 **任务**
-1. **4 条 golden**：`default-tools-absent`（默认提示词不含 `browser_` / `desktop_`）、`desktop-on`、`desktop-off`、`browser-on/off`；与现有 golden 同目录，`YY_EVAL_UPDATE=1` 重录指纹。
+1. **4 条 golden**：`default-tools-absent`（默认提示词不含 `browser_` / `desktop_`）、`desktop-on`、`desktop-off`、`browser-on/off`；与现有 golden 同目录，`YY_EVAL_UPDATE=1` 重录指纹。 <!-- facts:ignore -->
 2. **eval 外挂面**：新增 ≥4 条（browser / desktop / research / MCP 外挂各至少 1 条，离线回放；`//go:build live` smoke 保持）。
 3. **CI**：必需 job 跑 `internal/archtest`、`internal/eval`、`internal/approval`、`internal/toolsurface` 及 `TestDefaultSurfaceBudget` / `TestToolSurfaceMatrix` / `TestSecurityCommitments`；视觉 golden job 保持手动（`workflow_dispatch`）。
 4. **facts 分组**：`internal/archtest/facts.go` 的 `#tools` 增 `tools.default` / `tools.default_list` / `tools.all` / `tools.all_list`，重新生成 `facts.md`。

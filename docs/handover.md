@@ -1,7 +1,7 @@
 # yy 交接文档（当前状态）
 
 > 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§75）在 [`handover-log.md`](handover-log.md)，只追加。
-> 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D12）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
+> 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
 
@@ -32,10 +32,12 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 - **auto-pr 工作流 P1（已落地，源码层）**：`internal/hooks` 新增 `pre_tool` 事件（`Config.PreTool`、`Runner.PreTool`，环境变量 `YY_TOOL`/`YY_TOOL_ARGS`，非零退出/超时/启动失败即拒绝并把 stderr 作为理由）；`approval.GuardConfig.PreTool` 在红线与规则检查之后、审批弹窗与 `OnInvoke` 之前调用（拒绝写审计 `file`/`refused` 并把理由作为工具结果），`internal/app/guardhook.go` 的 `preToolHook` 把它接到用户 `hooks.json`（与 bash 同一 OS 沙箱）；设置页哈希列表、`/doctor`、`hookedEvents` 审计与 `docs/security.md` 同步。`scripts/auto-pr/README.md` 推荐把 `guard.py` 配在 `pre_tool`（旧版才用 `pre_bash` 过渡）。
 - **auto-pr 工作流 P2（已落地并启用）**：`scripts/auto-pr/check_pr.py` + `test_check_pr.py`（11 个用例）作为 CI 的 `PR evidence (pull_request)` 作业（`ci.yml`），校验正文不是空模板、有 `Closes #n`、风险段与改动文件一致、验收表每行 `[x]` 且有证据、六条必填证据勾选，high 风险 PR 需要作者之外的人批准（取不到 review 即 fail closed）；本地已把凭据写入 `~/.yy/github-token`（`icacls` 仅当前用户；当前是本机 Git Credential Manager 里的经典凭据，因为环境里的 fine-grained PAT 没有 Pull requests 写权限，建议之后换回仅限本仓库的 fine-grained PAT），并把 `guard.py` 配成 `~/.yy/hooks.json` 的 `pre_tool`（已用 yy 的 `hooks.Runner` 在开启 OS 沙箱下实测：`git push origin main` 被拒、`git status` 与 `read_file` 放行、仓库外放行）；真实试跑 issue #1 → PR #2 六项检查全绿 → squash 合并 `ae1d338` 并自动关 issue。issue 标签是 best-effort（token 不能建标签时 `gh.py` 提示，流程按 open issue 的 spec 走）。
 - 设计阶段 Phase 0–8 已全部完成（真机 GUI 六场景人工走查待补，见 `handover-log.md` §3.1 B）。
+- **P1 安全止血与文档真实化（2026-12-19，源码层，未发布）**：`research` 加入 `approval.Rememberable` 排除表（审批弹窗的 `rememberOffer` 不再提供记住框与「始终允许」；`remember_test.go`/`approval_flow_test.go` 断言）；`security.md` §5 bash 行改为 `workspace_write` 下走 OS 沙箱、`README.md` 索引摘要同步；`port-design.md`/`yy-vs-teststudio-agent-compare.md`/`eval-set-design.md`/`roadmap.md` 的过期数字改为引用 `generated/facts.md` 或标历史，对比文档的沙箱与评测结论按现状修正；新增门禁 **D13** `TestDocsNoHandNumbers`（active 文档禁止手写现状数字）；`docs-code-gap-audit.md` 勘误并记录 G1–G7 状态；`docs/next-phase-plan.md` 写回 P0 决策（D-1=A 极简默认、D-2=A 新默认迁移）。下一步为 P2（工具面单一真源 + 默认极简）。
 - 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§75）。
 
 ## 3. 未做与下一步
 
+0. **P2 工具面单一真源 + 默认极简（下一步）**：按 `docs/next-phase-plan.md` §3 落 `internal/toolsurface` 组表、`tools.*` 开关与旧配置迁移、设置页「工具」卡片、`TestToolSurfaceMatrix`/`TestDefaultSurfaceBudget`；随后 P3 外挂化治理、P4 评测与门禁、P6 发布 v0.1.5/v0.2.0。
 1. **拆包 Phase 4（未做）**：抽 UI 四包（`transcript` → `chatside` → `panel` → `settings`），视图函数从 `func (a *app)` 改为 `func (s *State) (c *ui.Context)`，对应测试迁出 `package app`；`app` 收敛为 composition root（Phase 5）。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
 2. **OS 级沙箱后续（未做）**：真正的断网（WFP/防火墙按进程规则，或 yy 内置出口代理并强制流量）、Linux 上隐藏凭据目录、macOS Seatbelt 后端、AppContainer 方案；已做的 Windows/Linux 边界见 [`security.md`](security.md) 第 1 节。
 3. **v0.1.4 人工验证（未做）**：安装包安装、免安装版解压运行、`v0.1.3 → v0.1.4` 自更新、回滚与拒绝篡改；`main` 上 CI 的 race job 改为 `pwsh` 后需确认全绿。步骤见 [`release.md`](release.md)。
@@ -48,7 +50,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 go build ./...
 go vet ./internal/... ./cmd/...
 gofmt -l internal/ cmd/
-go test ./internal/archtest -count=1                 # 架构/预算/文档 D0–D12/facts 一致
+go test ./internal/archtest -count=1                 # 架构/预算/文档 D0–D13/facts 一致
 go test ./internal/eval -count=1                     # 评测内核、回放层、Judge
 go test ./internal/ossandbox -count=1                # OS 级沙箱（Windows：令牌/Low 标签/隐藏标签/探针；Linux：Landlock）
 go test ./internal/app -run 'TestGoldenEval|TestReplay' -count=1

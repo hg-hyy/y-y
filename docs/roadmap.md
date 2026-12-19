@@ -46,7 +46,7 @@
 ### 0.3 数字口径（实测，2026-12-16）
 
 - 基线 `6080193`：仓库 152 个 `.go` / 36,387 行；`internal/app` 46 生产 + 42 测试（11,476 + 10,315 行）。
-- 当前（含 5.3 默认审批改动）：仓库 162 个 `.go`（84 生产 / 78 测试）/ 39,045 行（20,956 / 18,089），377 个顶层 `func Test`；`internal/app` 51 生产文件 / 12,832 行 + 47 测试文件 / 11,597 行；`tr(` 561、`ui.NewSignal` 111、`a.post(` 39、`go func` 12；47 个测试文件仍全部 `package app`。
+- 当前（含 5.3 默认审批改动）：仓库 162 个 `.go`（84 生产 / 78 测试）/ 39,045 行（20,956 / 18,089），377 个顶层 `func Test`；`internal/app` 51 生产文件 / 12,832 行 + 47 测试文件 / 11,597 行；`tr(` 561、`ui.NewSignal` 111、`a.post(` 39、`go func` 12；47 个测试文件仍全部 `package app`。 <!-- facts:ignore -->
 - 报告里的 154 文件 / 36,816 行、90 文件 / 22,223 行（yy 报告）与 50 文件 / 12,391 行、46 测试、492 `tr(`、105 Signal、74 测试文件 / 347 函数（优化方案）均为当时口径（部分含未提交改动，且两份互不一致），**本路线图统一使用上列实测值**。
 
 ## 1. 现状盘点
@@ -65,7 +65,7 @@
 - **语音未实现**：Voice 按钮与语音快捷键只 Toast。
 - **编辑器单文件**：无多标签、无未保存保护。
 - **质量门禁**：无 `ui/golden` 视觉回归、无长对话性能基准、Usage 页无趋势图（`ui/chart`）。
-- **桌面外壳可靠性与单包膨胀（新）**：`done()` 后台完成时 ticker 泄漏；`post` 静默丢弃；`ui.Effect` 写信号；`internal/app` 51 生产文件 / 12,833 行单包，47 个测试全 `package app`。
+- **桌面外壳可靠性与单包膨胀（新）**：`done()` 后台完成时 ticker 泄漏；`post` 静默丢弃；`ui.Effect` 写信号；`internal/app` 51 生产文件 / 12,833 行单包，47 个测试全 `package app`。 <!-- facts:ignore -->
 - **文档漂移（新，小）**：README 功能节缺自动更新（设置导航已随四页重构同步）；`port-design.md` 工具数与预算过期；红线 91/≥50 两种口径。
 - **遗留**：`docs/handover.md` §3.1 B 真机 GUI 六场景人工走查未做；`mcpskills` 可选来源未启用；v0.1.0 标签发布验证未做。
 
@@ -384,7 +384,7 @@
 |---|---|---|
 | 子 Agent 工具（P3-15） | `/plan` 只读模式在真实使用中不够 | 先只读 `delegate`：默认关、独立 transcript、仅 read/rg/web/now、独立 token/超时上限、结果摘要回传；不做可写全权限子 Agent |
 | `mcpskills` 可选来源（P3-16） | 出现真实 MCP skill server 需求 | opt-in `skills.mcp_source=false`：用 `CommandTransport` 复用 `config.mcp_servers`，失败只跳过该来源；测试锁定「默认关且不影响现有 skills 加载」 |
-| 拆包 `internal/app` Phase 1–3（P3-12） | W2 + W3 落地且出现实际维护痛点 | 每阶段独立提交、逐包验收，先 allowlist 再改依赖 |
+| 拆包 `internal/app` Phase 4（P3-12） | W2 + W3 落地且出现实际维护痛点 | **Phase 1–3a 已完成**（`internal/ui/kit`、`internal/platform`、`internal/runtime`，见 `docs/handover.md`）；剩余 Phase 4 待做：每阶段独立提交、逐包验收，先 allowlist 再改依赖 |
 | `port-design.md` 旧数字（P1-13 剩余） | 顺手时 | 只加顶部口径声明（当前口径以 roadmap §0.3/§7 与测试为准，正文为阶段记录）；只改仍以现在时误导操作的条目，不重写历史数字 |
 
 ## 8. 2026-12-17 审计报告交叉验证与修复批次（`docs/audit-report.md`）

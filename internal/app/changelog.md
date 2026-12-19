@@ -3,6 +3,16 @@
 What each release of yy changed. The section of a version becomes the
 release notes the update window shows (see `docs/roadmap.md` P0-2).
 
+## 0.1.5
+
+A security fix for the read-only research subagent, plus docs that now match the code.
+
+- `research` can no longer be remembered for the session: it is in the never-remember list, so the approval dialog offers neither "Remember this call for this session" nor "Always allow" for it (remembering one research question could previously auto-approve every later one, including network access). Tests pin `Rememberable`, `RememberKey`, `CanAlwaysAllow` and the dialog's offer.
+- `docs/security.md` now says `bash` runs behind the OS-level sandbox under `workspace_write` (Windows low-integrity token / Linux Landlock) instead of claiming it has none; the docs index summary matches.
+- Outdated numbers in `port-design.md`, `yy-vs-teststudio-agent-compare.md`, `eval-set-design.md` and `roadmap.md` now cite `docs/generated/facts.md` or are marked as history; the comparison doc's sandbox and evaluation conclusions are updated (30 golden cases, LLM judge, replay).
+- New docs gate D13 (`TestDocsNoHandNumbers`): active docs may not state current tool, golden, `Test*`, file/line or package counts by hand; cite `facts.md` or mark the line as a historical snapshot.
+- `docs-code-gap-audit.md` errata and G1–G7 status recorded; `docs/next-phase-plan.md` records the P0 decisions (minimal default tool surface, new defaults for old configs).
+
 ## 0.1.4
 
 An OS-level sandbox for shell commands and hooks, the agent core split out of the window package, and fixes for stop and turn cleanup.

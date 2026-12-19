@@ -232,7 +232,7 @@ yy mcp add agent-desktop -- "C:\Users\<user>\AppData\Roaming\npm\agent-desktop.c
 | 每次 desktop 调用都审批、不可记忆 | agent-desktop 把策略交给调用方；yy 自带闸门 |
 | `DESKTOP_*` 红线（终端打字=命令、win+r/win+l/alt+f4、PID≤4） | 直接封住最危险的提权/破坏路径 |
 | 审计 + 截图存储 + snapshot/undo | 动作可追溯，网页/文件/桌面统一 |
-| `browser_*` 5 个工具 | agent-desktop 明确不做网页；yy 已覆盖 |
+| `browser_*` 6 个工具 | agent-desktop 明确不做网页；yy 已覆盖 |
 | MCP 客户端与服务端 | 既能接 agent-desktop，也能把自己的桌面能力暴露出去 |
 | hooks / skills / policy | 可以把“先 snapshot、动作后复读”固化成纪律 |
 

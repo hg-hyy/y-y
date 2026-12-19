@@ -5,8 +5,8 @@
     "title": "yy 移植设计方案 · 阶段目标 · 验收标准",
     "date": "2026-12-17",
     "topic": "design",
-    "as_of": "a1f1376",
-    "note": "宪法：设计与阶段验收"
+    "as_of": "ee31c84",
+    "note": "宪法：设计与阶段验收；口径声明（2026-12-19）改为引用 generated/facts.md 与 next-phase-plan.md，历史数字标为历史"
   },
   {
     "path": "docs/security.md",
@@ -14,8 +14,8 @@
     "title": "yy 安全模型",
     "date": "2026-12-19",
     "topic": "security",
-    "as_of": "2505027",
-    "note": "宪法：安全边界与诚实声明"
+    "as_of": "ee31c84",
+    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）"
   },
   {
     "path": "docs/release.md",
@@ -32,8 +32,8 @@
     "title": "yy 后续开发路线图",
     "date": "2026-12-17",
     "topic": "roadmap",
-    "as_of": "a1f1376",
-    "note": "路线；已完成项见 handover 日志"
+    "as_of": "ee31c84",
+    "note": "路线；§7.6 拆包改为 Phase 1–3a 已完成、剩余 Phase 4（2026-12-19）"
   },
   {
     "path": "docs/docs-governance.md",
@@ -41,8 +41,8 @@
     "title": "docs 治理方案 v2：借鉴 TestStudio 文档门禁 + yy 文档整理",
     "date": "2026-12-18",
     "topic": "docs-governance",
-    "as_of": "4b441c2",
-    "note": "docs 目录的维护约定：命名规则、registry schema、门禁 D0–D12（已全部落地）、facts 生成器与 handover 切分"
+    "as_of": "ee31c84",
+    "note": "docs 目录的维护约定：命名规则、registry schema、门禁 D0–D13（已全部落地，D13 为正文数字不手写）、facts 生成器与 handover 切分"
   },
   {
     "path": "docs/eval-set-design.md",
@@ -50,8 +50,8 @@
     "title": "yy Agent 评测集设计（2026-12-18）",
     "date": "2026-12-18",
     "topic": "eval-set",
-    "as_of": "4b441c2",
-    "note": "S1–S5 已落地（internal/eval：回放层 + OpenAIJudge）"
+    "as_of": "ee31c84",
+    "note": "S1–S5 已落地（internal/eval：回放层 + OpenAIJudge）；文首加现状注记（设计时 10 条，现 30 条）"
   },
   {
     "path": "docs/yy-vs-teststudio-agent-compare.md",
@@ -59,8 +59,8 @@
     "title": "yy × TestStudio：Agent 层交叉比对",
     "date": "2026-12-18",
     "topic": "agent-compare",
-    "as_of": "a1f1376",
-    "note": "唯一权威对比文档；§19 已并入原对比文档独有内容"
+    "as_of": "ee31c84",
+    "note": "唯一权威对比文档；yy 侧数字标为 2026-12-18 快照并引用 facts.md，修正 OS 沙箱与评测（30 条 golden + Judge + 回放）结论"
   },
   {
     "path": "docs/sandbox-rules-design.md",
@@ -159,8 +159,8 @@
     "title": "yy 交接文档（当前状态）",
     "date": "2026-12-19",
     "topic": "handover",
-    "as_of": "2505027",
-    "note": "当前状态、入口、门禁与下一步；历史批次见 handover-log.md"
+    "as_of": "ee31c84",
+    "note": "当前状态、入口、门禁与下一步；2026-12-19 记录 P1 落地与下一步 P2（历史批次在 handover-log.md）"
   },
   {
     "path": "docs/handover-log.md",
@@ -351,8 +351,8 @@
     "title": "agent-desktop 调研与 yy 缺口分析",
     "date": "2026-12-19",
     "topic": "research-agent-desktop",
-    "as_of": "280c750",
-    "note": "调研 vercel-labs/agent-desktop v1.4.1（61 命令/三平台/refs+actionability+delivery 语义）；yy 已有 9 个 Windows desktop 工具；给出 G1–G10 缺口与 MCP/CLI/FFI/自研四路线"
+    "as_of": "ee31c84",
+    "note": "调研 vercel-labs/agent-desktop v1.4.1（61 命令/三平台/refs+actionability+delivery 语义）；yy 已有 9 个 Windows desktop 工具与 6 个 browser 工具；给出 G1–G10 缺口与 MCP/CLI/FFI/自研四路线"
   },
   {
     "path": "docs/corecoder-research.md",
@@ -369,8 +369,8 @@
     "title": "DeepSeek Harness 深度调研：作为 yy 核心参考标准的全方位对比",
     "date": "2026-12-19",
     "topic": "research-deepseek-harness",
-    "as_of": "dba2678",
-    "note": "调研 dsh v0.3.0-rc.4（1.87M 行 TS / 447 包 / 86 工具 / 2,970 测试文件）；提炼十条准则与 15 项缺口（G1–G15），给 P0–P2 采纳路线与不照搬清单；未实跑，dsh 自述未安全审计"
+    "as_of": "ee31c84",
+    "note": "调研 dsh v0.3.0-rc.4（1.87M 行 TS / 447 包 / 86 工具 / 2,970 测试文件）；提炼十条准则与 15 项缺口（G1–G15），给 P0–P2 采纳路线与不照搬清单；未实跑，dsh 自述未安全审计；yy 测试数已复核"
   },
   {
     "path": "docs/deepseek-harness-computer-use.md",
@@ -423,8 +423,8 @@
     "title": "docs × 源码交叉验证：文档缺口清单",
     "date": "2026-12-19",
     "topic": "audit-docs-code",
-    "as_of": "90cadf7",
-    "note": "抽查 20 条断言：15 条一致、7 处不符（G1 research 可被记住但文档称不可、G2 security §5“无 OS 沙箱”自相矛盾、G3 port-design 20/25 工具、G4 compare 文档 35 工具/10 golden、G5 eval 10 条、G6 roadmap 拆包状态、G7 正文数字无门禁）"
+    "as_of": "ee31c84",
+    "note": "抽查 20 条断言：15 条一致、7 处不符（G1–G7）；2026-12-19 勘误 3 处并补 2 处漏项，G1–G7 全部修复/勘误（P1 落地）"
   },
   {
     "path": "docs/next-phase-plan.md",
@@ -432,7 +432,7 @@
     "title": "yy 下阶段开发计划：阶段目标与验收标准",
     "date": "2026-12-19",
     "topic": "plan-next-phase",
-    "as_of": "90cadf7",
-    "note": "P0 决策门、P1 安全止血与文档真实化、P2 工具面单一真源与默认极简、P3 外挂化治理、P4 评测与门禁、P5 按需能力补齐、P6 发布验收；含不做清单"
+    "as_of": "ee31c84",
+    "note": "P0 决策门（已确认 D-1=A 极简默认、D-2=A 新默认迁移）、P1 安全止血与文档真实化（已完成）、P2 工具面单一真源与默认极简、P3 外挂化治理、P4 评测与门禁、P5 按需能力补齐、P6 发布验收；含不做清单"
   }
 ]

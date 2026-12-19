@@ -66,6 +66,19 @@ func (a *app) approvalDialog() {
 	})
 }
 
+// rememberOffer reports what the approval dialog offers for a call: the
+// call-level key the remember box would store, whether the remember box is
+// shown at all, and whether the "Always allow" button is shown. A shell call
+// that writes outside the workspace or drives the desktop through the input
+// API is never remembered, whatever RememberKey says.
+func rememberOffer(name, argsJSON, root string) (key string, rememberable, alwaysable bool) {
+	key = approval.RememberKey(name, argsJSON)
+	if policy.ShellWritesOutside(name, argsJSON, root) || policy.InterpreterWrite(name, argsJSON) {
+		key = ""
+	}
+	return key, key != "", approval.CanAlwaysAllow(name, argsJSON, root)
+}
+
 // askApproval shows the approval dialog for a call and waits for the answer.
 // It is called from the agent's goroutine.
 func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answer {
@@ -85,13 +98,10 @@ func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answ
 		root := a.workspace(ctx).Root
 		a.askWhy.Set(call.Reason)
 		a.askRemember.Set(false)
-		key := approval.RememberKey(call.Name, call.Arguments)
-		if policy.ShellWritesOutside(call.Name, call.Arguments, root) || policy.InterpreterWrite(call.Name, call.Arguments) {
-			key = ""
-		}
+		key, rememberable, alwaysable := rememberOffer(call.Name, call.Arguments, root)
 		a.askKey.Set(key)
-		a.askRememberable.Set(key != "")
-		a.askAlwaysable.Set(approval.CanAlwaysAllow(call.Name, call.Arguments, root))
+		a.askRememberable.Set(rememberable)
+		a.askAlwaysable.Set(alwaysable)
 		a.askRulePath, a.askRuleOp = "", ""
 		if op, p, ok := approval.PathRule(call.Name, call.Arguments, root); ok {
 			a.askRulePath, a.askRuleOp = p, op.String()

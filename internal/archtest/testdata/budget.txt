@@ -266,7 +266,10 @@ cmd/yy 12 0
 # internal/app prod 21712 -> 21751, test 23171 -> 23241: pre_tool hook (guardhook.go:
 # ruleRefused moved from agent.go + preToolHook wired into approval.Guard) with
 # pretool_flow_test.go (refused and allowed calls).
-internal/app 21751 23241
+# internal/app prod 21751 -> 21761, test 23241 -> 23260: P1 G1 fix - rememberOffer in
+# approvaldialog.go (the dialog derives the remember box and Always allow from it)
+# with TestRememberOfferForResearch.
+internal/app 21761 23260
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 internal/runtime 2183 91
@@ -315,7 +318,10 @@ internal/applog 105 95
 # labels (caps.go, memory.go), desktop v1 labels/detail (labels.go) and tests.
 # internal/approval prod 1820 -> 1832, test 2025 -> 2079: GuardConfig.PreTool
 # (pre_tool hook refusal before a call runs) with TestGuardPreToolRefusesCall.
-internal/approval 1832 2079
+# internal/approval prod 1832 -> 1834, test 2079 -> 2100: P1 G1 fix - research is
+# never remembered (Rememberable switch) with RememberKey/CanAlwaysAllow and
+# case-variant assertions in remember_test.go.
+internal/approval 1834 2100
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
@@ -332,7 +338,10 @@ internal/approval 1832 2079
 # internal/archtest test 841 -> 843: rule 2d lets runtime use the tools package
 # (below it, never importing runtime or app) for the agent core's MCP gateway and
 # install input types.
-internal/archtest 312 843
+# internal/archtest test 843 -> 898: P1 G7 gate D13 (TestDocsNoHandNumbers) rejects
+# hand-written current numbers in active docs unless the line cites facts.md or
+# is marked as history.
+internal/archtest 312 898
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.

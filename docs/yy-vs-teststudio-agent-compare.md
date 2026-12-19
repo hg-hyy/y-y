@@ -4,21 +4,23 @@
 > - `C:\Users\Administrator\Desktop\yy`（Go 1.27.5 + `microsoft/agent-framework-go v0.4.1-0.20261215144827`，MyGo 原生 UI）
 > - `C:\Users\Administrator\Desktop\TestStudio`（C# / .NET 10 + `Microsoft.Agents.AI 1.28.0`，WPF + TUI + Web 三宿主）
 >
-> **行号口径**：均以本次磁盘文件为准，用 `[IO.File]::ReadAllLines().Count` 计数（含空行）；2026-12-18 复核 `internal/app/agent.go` 实测 **1,142 行**、`view.go` 1,248 行（yy 代码量为 Python 遍历 `internal` 实测：生产 181 文件 / 38,499 行，测试 160 文件 / 34,110 行 / 712 个 `Test*`）。
+> **行号口径**：均以本次磁盘文件为准，用 `[IO.File]::ReadAllLines().Count` 计数（含空行）；2026-12-18 复核 `internal/app/agent.go` 实测 **1,142 行**、`view.go` 1,248 行（yy 代码量为 Python 遍历 `internal` 实测：生产 181 文件 / 38,499 行，测试 160 文件 / 34,110 行 / 712 个 `Test*`；现状见 `generated/facts.md`）。 <!-- facts:ignore -->
 >
 > **证据分级**：`【实测】`本次命令计数/grep 结果；`【源码】`读过实现（部分由并行只读审计代读并抽查，见 §17）；`【推断】`由代码结构推理；`【自述】`代码注释/README 自述，未独立验证。
+>
+> **数字口径（2026-12-19 注记）**：本文 yy 侧的文件数/行数/工具数/测试数/包数是 2026-12-18 的实测快照（带 `<!-- facts:ignore -->` 的历史行），当前数字以 [`generated/facts.md`](generated/facts.md) 为准（默认工具分组见 [`next-phase-plan.md`](next-phase-plan.md)）。2026-12-19 已按现状修正：yy 在 `workspace_write` 下为 bash 提供 OS 级沙箱（Windows Low 完整性 / Linux Landlock，见 `docs/security.md` §1），评测已扩到 30 条 golden + LLM Judge + 回放（`internal/eval`）。
 
 ---
 
 ## 0. 结论摘要
 
 1. **两者是同一族谱的两代不同取舍**：都建立在 Microsoft Agent Framework 之上（TS 用 .NET 1.28，yy 用 Go 移植版），都把"框架不提供的生产化能力"写在自己这一层。**TS 把 70% 的工程量投在"循环韧性 + 工具治理 + 评测闭环"；yy 把工程量投在"信任边界 + 可追溯 + 上下文所有权"**。【源码】【实测】
-2. **代码规模差一个数量级**：TS `src\Agent` 223 文件 / **75,875 行**，另有 `Core` 47,510 行；yy `internal` 非测试 181 文件 / **38,499 行**（其中 `app` 20,898 行是 UI+装配混合层）。TS 的中间件层单独就有 **9,459 行 / 32 个文件**，yy 的中间件只有 **5 个（+1 可选 OTel）**，另有 `internal/resilience` 474 行。【实测】
+2. **代码规模差一个数量级**：TS `src\Agent` 223 文件 / **75,875 行**，另有 `Core` 47,510 行；yy `internal` 非测试 181 文件 / **38,499 行**（其中 `app` 20,898 行是 UI+装配混合层） <!-- facts:ignore -->。TS 的中间件层单独就有 **9,459 行 / 32 个文件**，yy 的中间件只有 **5 个（+1 可选 OTel）**，另有 `internal/resilience` 474 行。【实测】
 3. **主循环：TS 自研 1,412 行 turn 循环，yy 把循环交给框架（`toolautocall` 默认 40 轮/请求），自己只做审批往返（≤200 轮）**。TS 有预算、截断保护、自动续写、目标续跑、历史护栏、卡死看门狗；yy 有 30 次工具调用/轮 + 同参重复 3 次熔断 + 只读重试/熔断/call-id 幂等台账/死信 + `finish_reason=length` 续写 1 次 + 每轮成本上限，仍无目标续跑/空转分类/历史护栏。【源码】
-4. **工具面：TS 是"108 条冻结清单 + 意图路由 + 工具自发现（RequestTools/FindTools/DropTools）"，yy 是"35 个原生工具（Windows；30 非 Windows + 5 桌面）静态挂载 + plan/grill-me 只读裁剪 + MCP 工具按 server 分组、`request_tools` 一次解锁一组"**。在 35 个工具的规模下 yy 的静态方案成立；MCP 分组 + `request_tools` 补上了多服务场景的上下文出口（`TestMCPGatewayListsAndCalls` 实测 20 工具 MCP 首请求 schema 增长 <20%），但 yy 仍无意图路由与自动挂载 TTL。【实测】【源码】
-5. **安全边界方向相反**：TS 试过 AppContainer / 受限令牌，实测不可用（`0xC0000142`）后**明确放弃**，只保留 Job Object（2GB/64 进程 + kill-on-close），**没有**配置/审计签名；yy 从不做 OS 级隔离（纯路径规则 + 审批 + Job Object 2 GiB/64 进程），但**有 HMAC 审计链 + 外部锚点 + DPAPI 密钥 + 配置/钩子/规则/定时任务/meta 全签名**。【实测】【源码】
-6. **yy 独有、TS 没有的三件事**：① transcript 是**模型可写**的上下文（sha256 采纳 + last-good 回滚）；② 每轮工作区全量快照 + 受签名保护的回滚；③ 91 条红线的回归表与"能力表 + 路径规则"两层审批。**TS 独有、yy 没有（或只有最小版）的四件事**：完整子代理（深度 2、工具授权、台账；yy 只有只读 `research` 深度 1）、10 指标评测 + LLM Judge + 回放（yy 只有 10 条 golden + 指纹 + 基线判定）、工具级失败治理的深度（yy 已有只读重试/熔断/call-id 幂等台账/死信的最小实现）、多协议 provider 与 RAG（yy 有 Chat Completions/Responses 两种，无 Anthropic/Gemini 与 RAG）。【源码】
-7. **对标判定**：以"通用桌面 Agent 的生产就绪度"为尺，yy 在**可追溯/可回滚/配置完整性**上 Pass，在**循环韧性/评测闭环/多智能体**上 Block；以"单机轻量个人助手"为尺，yy 的单 exe（约 63 MB）+ 1.1 KB 系统提示是明显优势（TS 是 WPF + .NET + Node/Playwright 栈）。【推断】
+4. **工具面：TS 是"108 条冻结清单 + 意图路由 + 工具自发现（RequestTools/FindTools/DropTools）"，yy 是"原生工具静态挂载（数量见 `generated/facts.md#tools`；2026-12-19 起默认只挂核心组、其余按组开关，见 `next-phase-plan.md`）+ plan/grill-me 只读裁剪 + MCP 工具按 server 分组、`request_tools` 一次解锁一组"**。在默认核心组的规模下 yy 的静态方案成立；MCP 分组 + `request_tools` 补上了多服务场景的上下文出口（`TestMCPGatewayListsAndCalls` 实测 20 工具 MCP 首请求 schema 增长 <20%），但 yy 仍无意图路由与自动挂载 TTL。【实测】【源码】
+5. **安全边界方向相反**：TS 试过 AppContainer / 受限令牌，实测不可用（`0xC0000142`）后**明确放弃**，只保留 Job Object（2GB/64 进程 + kill-on-close），**没有**配置/审计签名；yy 在 `workspace_write` 下给 shell 套 OS 级沙箱（Windows Low 完整性 / Linux Landlock，见 `docs/security.md` §1；其他系统退回路径规则 + 审批 + Job Object 2 GiB/64 进程），且**有 HMAC 审计链 + 外部锚点 + DPAPI 密钥 + 配置/钩子/规则/定时任务/meta 全签名**。【实测】【源码】
+6. **yy 独有、TS 没有的三件事**：① transcript 是**模型可写**的上下文（sha256 采纳 + last-good 回滚）；② 每轮工作区全量快照 + 受签名保护的回滚；③ 91 条红线的回归表与"能力表 + 路径规则"两层审批。**TS 独有、yy 没有（或只有最小版）的四件事**：完整子代理（深度 2、工具授权、台账；yy 只有只读 `research` 深度 1）、10 指标评测 + LLM Judge + 回放（yy 已有 30 条 golden + 指纹 + 基线判定 + LLM Judge + 回放，规模仍小于 TS）、工具级失败治理的深度（yy 已有只读重试/熔断/call-id 幂等台账/死信的最小实现）、多协议 provider 与 RAG（yy 有 Chat Completions/Responses 两种，无 Anthropic/Gemini 与 RAG）。【源码】
+7. **对标判定**：以"通用桌面 Agent 的生产就绪度"为尺，yy 在**可追溯/可回滚/配置完整性**上 Pass，在**循环韧性/评测闭环/多智能体**上 Block；以"单机轻量个人助手"为尺，yy 的单 exe（v0.1.4 实测约 66 MB）+ 1.1 KB 系统提示是明显优势（TS 是 WPF + .NET + Node/Playwright 栈）。【推断】
 
 ---
 
@@ -26,24 +28,24 @@
 
 | 维度 | yy | TestStudio | 差异性质 |
 |---|---|---|---|
-| 语言/运行时 | Go 1.27.5，单 exe 62.6MB | C# .NET 10（WPF），含 Node/Playwright 运行时 | 发行形态不同 |
+| 语言/运行时 | Go 1.27.5，单 exe 约 66 MB（v0.1.4 实测） | C# .NET 10（WPF），含 Node/Playwright 运行时 | 发行形态不同 |
 | Agent 框架 | `agent-framework-go v0.4.1-…`（Chat Completions） | `Microsoft.Agents.AI 1.28.0` + MEAI 10.11 | 同族不同代 |
-| Agent 层代码 | 38,499 行（`internal` 非测试，181 文件） | 75,875 行（`src\Agent`）+ Core 47,510 | **2.2×** |
+| Agent 层代码 | 38,499 行（`internal` 非测试，181 文件，2026-12-18 快照） <!-- facts:ignore --> | 75,875 行（`src\Agent`）+ Core 47,510 | **2.2×** |
 | 自研主循环 | 无（框架 autocall + `bridge.go` 106 行审批环） | `AgentRunLoop.cs` **1,412 行** | 结构差异最大处 |
 | 中间件 | 5（limits/guard/approval/resilience/shots）+ OTel | **32 个文件 9,459 行** | **~20×** |
-| 工具数 | 35 原生（Windows；30 + 5 桌面）+ 17 框架扩展 + MCP 动态（分组 + `request_tools`） | 108 冻结清单（95 入口）+ Playwright 46 等，装配后 ~180 | 规模差 5× |
+| 工具数 | 原生工具见 `generated/facts.md#tools`（2026-12-19 起默认只挂核心组）+ 17 框架扩展 + MCP 动态（分组 + `request_tools`） | 108 冻结清单（95 入口）+ Playwright 46 等，装配后 ~180 | 规模差约 3–5× |
 | 工具路由 | MCP 分组 + `request_tools`（一次一组，每轮重置）+ 网关（>15 工具）；plan/grill-me 只读档 | 意图路由 + 单调挂载 + 自发现 3 件 | TS 独有 |
 | 上下文 Provider | 0 自研（框架 4 个可选扩展：skills/todo/agentmode/filememory；`AGENTS.md` 支持 `@path` 导入） | **46 文件 8,619 行 / 约 25 个 provider** | TS 独有 |
 | 压缩 | 自算 75% 触发 + 框架摘要 + 上下文块回插 | 4 道 pipeline（7 msg / 16k tok / 10 轮 / 32k tok）+ 结构校验重试 | TS 更细 |
 | 子代理 | 只读 `research`（深度 1，白名单工具池，报告 ≤8,000 字符） | 8 个内置定义，深度 2，工具授权 + 台账 | TS 更深 |
-| 评测 | 10 条 golden + 指纹 + 基线判定（`internal/eval` 375 行） | 14 文件 2,839 行，10 指标 + 基线指纹 | TS 更深 |
-| 沙箱 | 路径规则 4 层 + Job Object（2 GiB/64 进程 + kill-on-close）+ 敏感路径读拒 | Job Object（2GB/64 进程/fail-closed）+ 两个未接线的 OS 级试验 | 取舍不同 |
+| 评测 | 30 条 golden + 指纹 + 基线判定 + LLM Judge + 回放（`internal/eval`，用例见 `internal/eval/testdata/golden/`） | 14 文件 2,839 行，10 指标 + 基线指纹 | TS 指标更深 | <!-- facts:ignore -->
+| 沙箱 | 路径规则 4 层 + OS 级沙箱（Windows Low 完整性 / Linux Landlock，`workspace_write` 下）+ Job Object（2 GiB/64 进程 + kill-on-close）+ 敏感路径读拒 | Job Object（2GB/64 进程/fail-closed）+ 两个未接线的 OS 级试验 | 取舍不同 |
 | 审计/签名 | HMAC 链 + 外部锚点 + DPAPI + 全配置文件签名 | **无**（0 命中 HMACSHA256） | yy 独有 |
 | 审批模式 | 4（auto/network/always/unsafe，默认 network） | 2（Default/Auto）+ unsafe 装配开关 | 模型不同 |
 | 系统提示 | **1,103 B**（`yy.md`）+ 一次性 `<context>`（`AGENTS.md` 支持 `@path` 导入） | 模式角色 4.4KB + AGENTS 8.8KB + SOP 29KB + 25 段动态 | 体量差 ~10× |
 | 持久化 | `transcript.json`（**模型可写**）+ meta 签名 + last-good | SQLite `chat_history.db`（模型不可写）+ JSONL 事件日志 | 哲学相反 |
 | 宿主 | MyGo 原生 UI + `-p/--json` headless + MCP server | WPF + TUI + Web(AG-UI/SSE) + A2A/gRPC + 企微机器人 | TS 面更宽 |
-| 测试 | 160 文件 / 34,110 行 / 712 个 `Test*` | 436 文件 / 77,135 行 + **57 个 `verify-*` 门禁** | TS 更厚 |
+| 测试 | 160 文件 / 34,110 行 / 712 个 `Test*`（2026-12-18 快照；现状见 `generated/facts.md`） | 436 文件 / 77,135 行 + **57 个 `verify-*` 门禁** | TS 更厚 |
 
 ---
 
@@ -101,7 +103,7 @@ flowchart TB
 
 ## 3. 规模与模块职责
 
-### 3.1 yy（`internal` 非测试 181 文件 / 38,499 行；测试 160 文件 / 34,110 行 / 712 个 `Test*`；26 个包）
+### 3.1 yy（数量见 `generated/facts.md`；2026-12-18 快照：`internal` 非测试 181 文件 / 38,499 行；测试 160 文件 / 34,110 行 / 712 个 `Test*`；26 个包）
 
 | 包 | 文件 | 行数 | 职责 |
 |---|---:|---:|---|
@@ -120,7 +122,7 @@ flowchart TB
 | `prompt` | 2 | 608 | 系统提示 + `<context>` 块 + `@path` 导入（`imports.go`） |
 | `audit` | 2 | 529 | HMAC 链 + DPAPI 密钥 |
 | `resilience` | 3 | 474 | 只读重试 + 熔断 + call-id 幂等台账/死信 |
-| `eval` | 1 | 375 | 10 条 golden + 指纹 + 基线判定 |
+| `eval` | 8 | 见 `facts.md` | 30 条 golden + 指纹 + 基线判定 + LLM Judge + 回放 | <!-- facts:ignore -->
 | `hooks` | 2 | 316 | 4 事件钩子 + 签名 |
 | `compact` | 1 | 269 | 自动压缩 |
 | `procjob` | 3 | 223 | Job Object（2 GiB / 64 进程） |
@@ -132,7 +134,7 @@ flowchart TB
 | `dpapi` | 2 | 67 | DPAPI 封装 |
 | `archtest` | 1 | 4 | 结构门禁（仅测试） |
 
-### 3.2 TestStudio（`src\Agent` 223 文件 / 75,875 行）
+### 3.2 TestStudio（`src\Agent` 223 文件 / 75,875 行） <!-- facts:ignore -->
 
 | 目录 | 文件 | 行数 | 职责 |
 |---|---:|---:|---|
@@ -229,7 +231,7 @@ flowchart TB
   3. 单调挂载 TTL（`MaxMounted=28`），外加 `RequestTools` 作为唯一出口——模型可以"申请工具"。
   另有紧急开关 `logs/tool-routing.txt` 写 `off` 即整套关闭（`:570-583`）。
 
-**影响**：TS 的工具规模是 yy 的 5 倍且仍能保持上下文可控；yy 在 35 个工具时提示词只有 1.1 KB，接 2–3 个 MCP 服务时由分组 + `request_tools` 控制 schema（`TestMCPGatewayListsAndCalls` 实测首请求 schema 增长 <20%），但跨组任务需反复解锁，且无意图路由。【推断】
+**影响**：TS 的工具规模是 yy 的 5 倍且仍能保持上下文可控；yy 在默认工具面下提示词只有约 1.1 KB，接 2–3 个 MCP 服务时由分组 + `request_tools` 控制 schema（`TestMCPGatewayListsAndCalls` 实测首请求 schema 增长 <20%），但跨组任务需反复解锁，且无意图路由。【推断】
 
 ### 5.4 输出剪枝与错误回注
 
@@ -416,9 +418,9 @@ logs/goals|todos|notices/…          goal / todo / 后台通知
 | 深度/并发 | 深度 1，单次串行 | `MaxDelegationDepth = 2`（主→子→孙）；同 key `SemaphoreSlim(1,1)` 串行；单次超时 `TimeoutMins` |
 | 结果回传 | 同步返回报告文本（≤8,000 字符，超出截断） | 同步直接作为工具返回值；异步返回 taskId + 结果文件 + `AgentNoticeInbox.Post(wake:true)` 唤醒父级 |
 | 失败处理 | 返回 `Error: research subagent ...`，主代理自行决定重试或换法 | 结构化 `[stopReason][isError]`；连续 2 次失败后提示"不要再自动重派"；`DelegationLedger` 台账 |
-| 入站（把 yy 当工具） | `yy mcp serve` 暴露 6–7 个工具（读/写/编辑/搜索/bash/列会话/读会话），固定 `workspace_write`，每次调用写审计 | MCP server（`McpServerRunner`）+ A2A（JSON/HTTP + gRPC）+ AG-UI + 企微机器人 |
+| 入站（把 yy 当工具） | `yy mcp serve` 暴露 6–7 个工具（读/写/编辑/搜索/bash/列会话/读会话），固定 `workspace_write`，每次调用写审计 | MCP server（`McpServerRunner`）+ A2A（JSON/HTTP + gRPC）+ AG-UI + 企微机器人 | <!-- facts:ignore -->
 
-**差异实质**：TS 的多智能体是"**收敛上下文**"的手段（子代理只拿到自己的工具与历史，主代理只拿摘要），yy 已有只读 `research` 把"研究类"工具输出隔离在子代理会话里，但写/执行类任务仍在主 transcript，靠压缩解决。在 35 个工具、单会话的规模下 yy 还能撑；一旦接入浏览器自动化 + 长任务（TS 的典型场景），单 transcript 会迅速被工具输出淹没。【推断】
+**差异实质**：TS 的多智能体是"**收敛上下文**"的手段（子代理只拿到自己的工具与历史，主代理只拿摘要），yy 已有只读 `research` 把"研究类"工具输出隔离在子代理会话里，但写/执行类任务仍在主 transcript，靠压缩解决。在核心组默认工具面、单会话的规模下 yy 还能撑；一旦接入浏览器自动化 + 长任务（TS 的典型场景），单 transcript 会迅速被工具输出淹没。【推断】
 
 ---
 
@@ -429,12 +431,12 @@ logs/goals|todos|notices/…          goal / todo / 后台通知
 | 运行日志 | `applog`（97 行）+ 审计 | `AgentSessionLog` 1,607 行事件流 + `AgentRequestLog`（instr/tools/msg 三段 hash）+ `ToolErrorLog` |
 | 计量 | transcript meta 累计 token/cost；`statusLine` 每轮一行；context meter 5 段（系统/工具/消息/MCP/技能） | `TokenMeter`（run 级 + 父子共享差分）+ `PromptCacheMeter`（LCP/复用率）+ `ContextBudgetMeter`（轮换省 vs 硬裁省） |
 | 追踪 | OTel 可选（默认关） | OTLP span（`TurnTrace`） |
-| 行为评测 | `internal/eval`：10 条 golden（工具顺序/终答/步数/文件），指纹 = 用例集 + 模型名 + 提示版本，三态 verdict pass/fail/regressed，基线不覆盖；无 LLM Judge、无 10 指标 | 10 指标：TopicAdherence / ToolCallAccuracy / ToolCallF1 / AgentGoalAccuracy / TaskCompletion / StepEfficiency / PlanAdherence / PlanQuality / ToolCorrectness / ArgumentCorrectness；三态（Scored/NA/NeedsJudge），后两态不进平均 |
-| 回归门禁 | 160 个测试文件（34,110 行，712 个 `Test*`）+ 10 条 golden | 436 个测试文件（77,135 行）+ **57 个 `verify-*` 可执行门禁** + 基线指纹（用例集 + judge 模型 + 提示版本），**回归时基线不覆盖** |
+| 行为评测 | `internal/eval`：30 条 golden（工具顺序/终答/步数/文件），指纹 = 用例集 + 模型名 + 提示版本，三态 verdict pass/fail/regressed，基线不覆盖；含 LLM Judge 与回放；无 TS 的 10 指标 | 10 指标：TopicAdherence / ToolCallAccuracy / ToolCallF1 / AgentGoalAccuracy / TaskCompletion / StepEfficiency / PlanAdherence / PlanQuality / ToolCorrectness / ArgumentCorrectness；三态（Scored/NA/NeedsJudge），后两态不进平均 | <!-- facts:ignore -->
+| 回归门禁 | 测试文件与 `Test*` 数见 `generated/facts.md`（2026-12-18 快照：160 个测试文件 / 34,110 行 / 712 个 `Test*`）+ 30 条 golden | 436 个测试文件（77,135 行）+ **57 个 `verify-*` 可执行门禁** + 基线指纹（用例集 + judge 模型 + 提示版本），**回归时基线不覆盖** |
 | 权限分类器评测 | 无 | `PermissionClassifierEval`：漏放=0、误拦≤15%，危险/安全分开统计 |
 | 回放 | 无 | `ReplayCaseStore` + `ReplayRunner`（只收 fail 题，按 taskId 去重） |
 
-**判断**：yy 已有最小行为回归闭环（10 条 golden + 指纹 + 基线，能回答"这 10 条有没有变差"），但规模与指标深度远不及 TS（26 条 + 10 指标 + LLM Judge + 回放）；真实失败样本尚未沉淀成回放题。【源码】【推断】
+**判断**：yy 已有行为回归闭环（30 条 golden + 指纹 + 基线 + LLM Judge + 回放，能回答"这批用例有没有变差"），但用例规模与指标深度仍不及 TS（26 条回放题 + 10 指标）；真实失败样本仍在沉淀。【源码】【推断】 <!-- facts:ignore -->
 
 ---
 
@@ -460,9 +462,9 @@ logs/goals|todos|notices/…          goal / todo / 后台通知
 | 1 | 循环归属 | 框架循环，自己只做审批往返 | 自研循环，框架只做单次调用 | yy：省代码；TS：长任务/无人值守 |
 | 2 | 工具规模策略 | 少而精（35），静态挂载 + MCP 分组解锁 | 多而治（~180），路由 + 自发现 | yy：个人助手；TS：领域全能 |
 | 3 | 上下文所有权 | **模型拥有 transcript** | **系统拥有历史，模型只读** | yy：灵活省 token；TS：可审计 |
-| 4 | 安全边界 | 审批 + 路径规则 + 签名审计 | Job Object + 资源上限 + 分类器 | 两者都不做 OS 级隔离 |
+| 4 | 安全边界 | 审批 + 路径规则 + OS 级沙箱（`workspace_write` 下）+ 签名审计 | Job Object + 资源上限 + 分类器 | 隔离层次不同 |
 | 5 | 失败处理 | 如实回注 + 重试/熔断/幂等台账/死信 | 重试/熔断/死信/幂等台账 + 策略分类 | yy：够用；TS：抗长尾 |
-| 6 | 质量保障 | 单测 + 流程测试 + 10 条 golden + 审计 | 行为评测 + 基线 + 57 门禁 | yy：改代码安全；TS：改提示安全 |
+| 6 | 质量保障 | 单测 + 流程测试 + 30 条 golden + Judge/回放 + 审计 | 行为评测 + 基线 + 57 门禁 | yy：改代码安全；TS：改提示安全 | <!-- facts:ignore -->
 
 **一句话**：**yy 是"可审计的最小 agent 内核"，TS 是"带保险丝和体检报告的 agent 生产线"。** 前者适合"一个人、一台机器、要能查账"；后者适合"多人、多入口、要能回归"。【推断】
 
@@ -486,7 +488,7 @@ logs/goals|todos|notices/…          goal / todo / 后台通知
 |---|---|---|---|---|---|
 | P1-1 | ~~无子代理~~ **已落地最小版** | `internal/app/research.go`：只读 `research`（深度 1、独立会话、白名单 ∩ 父池、报告 ≤8,000 字符、2 分钟超时、共享轮次预算）；无并行/授权台账 | 中（上下文收敛已有，并行没有） | 中（并行与台账 ~800 行） | 扩展为并行多子代理 + 定义即授权 + 委派台账 |
 | P1-2 | ~~无工具路由/自发现~~ **已落地 MCP 分组 + `request_tools`** | MCP 工具按 server 分组延迟挂载，`request_tools` 一次解锁一组（每轮重置），>15 工具或同名冲突走 `list_tools`/`call_tool` 网关；`TestMCPGatewayListsAndCalls` 实测 20 工具 MCP 首请求 schema 增长 <20%；无意图路由/自动挂载 TTL | 中（跨组需反复解锁） | 中（意图路由 ~400 行） | 意图路由 + 自动挂载 TTL |
-| P1-3 | ~~无行为评测~~ **已落地最小闭环** | `internal/eval`（375 行 + 415 行测试）：10 条 golden + 指纹 + 基线判定（pass/fail/regressed，不覆盖）；无 LLM Judge/多指标/回放 | 中 | 中（~500 行） | 补 LLM Judge/多指标与真实失败回放 |
+| P1-3 | ~~无行为评测~~ **已落地闭环** | `internal/eval`：30 条 golden + 指纹 + 基线判定（pass/fail/regressed，不覆盖）+ LLM Judge + 回放；无 TS 的 10 指标 | 中 | 中（~500 行） | 补 10 指标对齐与更多真实失败回放 | <!-- facts:ignore -->
 | P1-4 | ~~摘要无结构校验~~ **结构校验已落地（无 memo）** | `compact.SummarySections` 六段 + `structuredSummarizer`：缺段重问一次，仍缺则拒绝并保留原会话；无 `CompactionMemoCache` 等价物 | 中 | 低（~100 行） | 视需要加 memo |
 | P1-5 | ~~单协议 provider~~ **部分落地** | 已支持 Chat Completions（默认）+ Responses API（`api: "responses"`，`provider.go` + `provider_test.go`）；无 Anthropic/Gemini | 中 | 中高 | 按需再加 Anthropic/Gemini |
 
@@ -537,7 +539,7 @@ logs/goals|todos|notices/…          goal / todo / 后台通知
 - **量化门禁**：注入式故障用例见 `resilience_test.go` 与 `limits`/`cost` 相关测试；重复副作用由 `TestLedgerReplayAndReload` 等覆盖；每工具调用 p95 未实测；91 条红线 + 解释器内联写用例全部拒绝。
 
 **阶段 B：可回归（P1-3/P1-4）**
-- [x] B1 10 条 golden case（工具选择/顺序/终答/步数/文件；`internal/eval/testdata/golden/`）
+- [x] B1 golden case（初始 10 条，现 30 条；工具选择/顺序/终答/步数/文件；`internal/eval/testdata/golden/`）
 - [x] B2 指纹 = 用例集 + 模型名 + 提示版本；指纹不同即不可比
 - [x] B3 回归判定：任一条通过数下降即 `Regressed`，**不覆盖基线**
 - [x] B4 摘要六段结构校验 + 失败重试一次（`compact.SummarySections` + `structuredSummarizer`，缺段重问一次，仍缺则拒绝）
@@ -567,7 +569,7 @@ logs/goals|todos|notices/…          goal / todo / 后台通知
 
 ## 18. 下一步（4 个选项）
 
-1. **评测扩面**（P1-3 剩余）：在 10 条 golden 之上补 LLM Judge/多指标与真实失败回放，并补摘要六段结构校验（B4）。
+1. **评测扩面**（P1-3 剩余）：在 golden 之上补 10 指标对齐与更多真实失败回放（LLM Judge 与回放已落地，B4 摘要六段已落地）。
 2. **子代理与并行**（P1-1 剩余）：并行子代理 + 定义即授权 + 委派台账 + 取消中心，验证主 transcript 增长 <30%。
 3. **工具路由**（P1-2 剩余）：在 `request_tools` 之上加意图路由与 MCP 自动挂载 TTL，减少跨组反复解锁。
 4. **反向移植**：把 yy 的"模型可写 transcript + HMAC 审计链 + 每轮快照 + 签名 schedules/规则"做成设计文档，评估移植进 TestStudio 的代价与收益（TS 当前这几项全空白）。
@@ -595,7 +597,7 @@ logs/goals|todos|notices/…          goal / todo / 后台通知
 
 ### 19.2 分化部分（各自长出来的）
 
-- **yy 长出的**：模型可编辑 transcript（FreeHand 语义）+ `last_good` 回滚 + 启动 repair；能力位审批 + 四层路径规则表 + 签名用户规则 + 调用粒度记住；HMAC 审计链 + 配置签名 + DPAPI 密钥；信任目录；`run_script` 折叠；`@path` 指令导入；MCP 分组解锁（`request_tools`）与网关；只读 `research` 子代理；最小评测闭环（30 条 golden + 指纹 + 基线）与韧性台账（重试/熔断/幂等/死信）；后台任务与定时任务；Responses API；右侧面板浏览器/桌面 computer-use 工具；签名自动更新；`archtest` 与视觉基线。
+- **yy 长出的**：模型可编辑 transcript（FreeHand 语义）+ `last_good` 回滚 + 启动 repair；能力位审批 + 四层路径规则表 + 签名用户规则 + 调用粒度记住；HMAC 审计链 + 配置签名 + DPAPI 密钥；信任目录；`run_script` 折叠；`@path` 指令导入；MCP 分组解锁（`request_tools`）与网关；只读 `research` 子代理；行为评测闭环（30 条 golden + 指纹 + 基线 + LLM Judge + 回放）与韧性台账（重试/熔断/幂等/死信）；后台任务与定时任务；Responses API；右侧面板浏览器/桌面 computer-use 工具；签名自动更新；`archtest` 与视觉基线。 <!-- facts:ignore -->
 - **TestStudio 长出的**：外层 `AgentRunLoop` 与四本账；意图路由 + 条件常驻；前缀缓存四段 Provider；子 Agent 授权与委派账本；工作流检查点与人工审核口；RAG/知识库；10 指标评测与回放；A2A/AG-UI/WeCom/多宿主/多用户配额；测试域 200+ 工具。
 
 ### 19.3 为什么分叉成这样
