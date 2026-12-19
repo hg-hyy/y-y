@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§81）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§82）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -66,11 +66,12 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   5. 只读子代理：既有 `research`（`tools.research` 默认关、只读工具集、独立 session、共享回合预算、2 分钟超时）补 `TestResearchIsOffByDefault` 与 `TestResearchTimeoutBoundsRun`（`researchTimeout` 改 `var` 便于测试缩短）。
   6. provider 广度：出一页评估 [`provider-breadth-evaluation.md`](provider-breadth-evaluation.md)，本阶段结论 `reject`（不改默认面、不新增协议适配），附触发条件与最小路径。
   7. 预算与门禁：`budget.txt` 上调 app/runtime/approval/compact/hooks（带注释）；`config.go` 拆出 `compactconfig.go` 守住 500 行；`facts.md` 重生成；默认工具面仍 13 工具 / 3,424 schema 字符（`TestDefaultSurfaceBudget`/`TestToolSurfaceMatrix` 绿），全量 `go test ./...` 与 `internal/archtest` 绿。详见 `handover-log.md` §81。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§81）。
+- **P6 发版准备（2026-12-19，源码层，未发布）**：`mygo.json` 升 `0.2.0`，CHANGELOG 0.2.0 定稿（默认面变化与迁移说明，同步 `internal/app/changelog.md`）；本地 `release.cmd 0.2.0 -notest` 成功（安装包、`yy-0.2.0-windows-amd64.tar.gz`、带签名的 `update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`、免安装 zip，`yy --version` 为 `yy 0.2.0`）；本地取上一版更新清单 TLS 超时未生成增量包。**待做**：推 `v0.2.0` 标签让 `release.yml` 完成发布，真机走查设置页工具卡片/默认面/旧配置迁移/`v0.1.4 → v0.2.0` 自更新与回滚及 v0.1.4 人工项（步骤见 `release.md` 7 步，详见 `handover-log.md` §82）。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§82）。
 
 ## 3. 未做与下一步
 
-0. **P6 发布与人工验收（下一步）**：按 `docs/next-phase-plan.md` §7 发 v0.2.0（P2+P3+P4+P5，CHANGELOG 写明默认工具面变化与迁移说明），真机走查设置页「工具」卡片、默认面、旧配置迁移、自更新/回滚与 v0.1.4 人工验证。P5 已完成（见 §2，默认关），P4/P3 已完成。
+0. **P6 发布与人工验收（剩余步骤）**：v0.2.0 本地构建与版本/CHANGELOG 已就绪（见 §2 与 `handover-log.md` §82）；剩余：推 `v0.2.0` 标签并确认 `release.yml` 三作业与增量包/签名清单齐全，真机走查设置页「工具」卡片、默认面、旧配置迁移、`v0.1.4 → v0.2.0` 自更新与回滚，补做 v0.1.4 人工验证与真机 GUI 六场景。P5 已完成（见 §2，默认关），P4/P3 已完成。
 1. **拆包 Phase 4（未做）**：抽 UI 四包（`transcript` → `chatside` → `panel` → `settings`），视图函数从 `func (a *app)` 改为 `func (s *State) (c *ui.Context)`，对应测试迁出 `package app`；`app` 收敛为 composition root（Phase 5）。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
 2. **OS 级沙箱后续（未做）**：真正的断网（WFP/防火墙按进程规则，或 yy 内置出口代理并强制流量）、Linux 上隐藏凭据目录、macOS Seatbelt 后端、AppContainer 方案；已做的 Windows/Linux 边界见 [`security.md`](security.md) 第 1 节。
 3. **v0.1.4 人工验证（未做）**：安装包安装、免安装版解压运行、`v0.1.3 → v0.1.4` 自更新、回滚与拒绝篡改；`main` 上 CI 的 race job 改为 `pwsh` 后需确认全绿。步骤见 [`release.md`](release.md)。

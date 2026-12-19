@@ -159,6 +159,8 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 - `release.yml` 成功，安装包 / 免安装版 / 增量包 / 签名清单齐全；自更新与回滚人工确认。
 - 走查记录入库；`go test ./... -count=1` 与 `internal/archtest` 全绿。
 
+> **完成记录（2026-12-19，本地部分）**：`mygo.json` 升 `0.2.0`、CHANGELOG 0.2.0 定稿（含默认面变化与迁移说明，同步 `internal/app/changelog.md`）；本地 `release.cmd 0.2.0 -notest` 成功，`dist/yy-0.2.0-windows-amd64/` 含 `yy.exe`（`--version` 为 `yy 0.2.0`）、安装包、`yy-0.2.0-windows-amd64.tar.gz`、签名更新清单（`signature`/`signature2`）、`install.ps1`、`SHA256SUMS`，并有免安装 zip；本地取上一版更新清单 TLS 超时，增量包留给 CI。`go test ./... -count=1` 与 `internal/archtest` 绿。**未完成**：推 `v0.2.0` 标签跑 `release.yml`（三作业与增量包）、真机走查（设置页工具卡片、默认面、旧配置迁移、自更新/回滚）与 v0.1.4 人工项——见 `docs/release.md` 7 步与 `handover-log.md` §82。
+
 ## 8. 依赖、排期与风险
 
 | 阶段 | 前置 | 可并行 |

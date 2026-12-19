@@ -92,6 +92,8 @@ gh secret set MYGO_UPDATER_PRIVATE_KEY < path/to/mygo-update.key
 > v0.1.3 起检查会重试并给出连接中断提示）。`v0.1.2` 的 GitHub 发布正文只有 compare 链接（旧 `--generate-notes` 的结果，
 > 可在发布页手动粘贴 `CHANGELOG.md` 的 0.1.2 小节）；`v0.1.3` 起 `draft-release` 直接用 CHANGELOG 小节作正文。
 > 尚待人工验证：v0.1.4 安装与免安装版解压运行、`v0.1.3 → v0.1.4` 自更新、回滚与拒绝篡改（见上文 7 步与 `docs/roadmap.md` W4）。
+>
+> **v0.2.0（2026-12-19，源码层已构建，未打标签/未发布）**：`mygo.json` 升到 `0.2.0`，本地 `release.cmd 0.2.0 -notest` 成功——`dist/yy-0.2.0-windows-amd64/` 含 `yy.exe`（`yy --version` 输出 `yy 0.2.0`）、`yy-setup-0.2.0-amd64.exe`、`yy-0.2.0-windows-amd64.tar.gz`、带 `signature`/`signature2` 的 `update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`，另有 `dist/yy-0.2.0-windows-amd64-portable.zip`。本地构建时到 GitHub 取上一版 `update-windows-amd64.json` 连续 TLS 握手超时（`Bad Gateway`），所以**没有生成增量包**；增量包与 `release.yml` 的三作业由推 `v0.2.0` 标签后的 CI 构建/上传。真机走查（安装包、免安装版、`v0.1.4 → v0.2.0` 自更新、回滚、拒绝篡改）与 v0.1.4 遗留人工项均未做，步骤同上 7 步。
 
 ## 本地发布
 
