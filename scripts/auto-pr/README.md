@@ -4,7 +4,7 @@ The tooling behind the auto-pr workflow (`.agents/skills/auto-pr*/SKILL.md`):
 one issue per PR, evidence in the PR, CI babysitting, risk-tiered merge and a
 guard hook so the agent cannot merge a change that loosens its own rules.
 
-All three scripts are Python 3 (stdlib only), cross-platform, and read no
+All scripts are Python 3 (stdlib only), cross-platform, and read no
 configuration from the repository except the git remotes.
 
 | Script | Purpose |
@@ -12,6 +12,7 @@ configuration from the repository except the git remotes.
 | `risk_tier.py` | Classify changed paths into `low` / `medium` / `high` risk. |
 | `gh.py` | GitHub REST helper: issues, PRs, checks, failing logs, merge. |
 | `guard.py` | `pre_tool` (or `pre_bash`) hook: refuses token-file reads, pushes to `main`, and high-risk merges. |
+| `check_pr.py` | CI gate: the PR body has a linked issue, the right risk tier, a met acceptance table, ticked evidence, and a human approval for high-risk paths (`test_check_pr.py` self-tests it). |
 
 ## One-time setup
 
@@ -99,6 +100,29 @@ configuration from the repository except the git remotes.
 Why high must wait for a person: a PR must not loosen its own referee. CI,
 hooks, approval, the sandbox, the gates and the workflow scripts are the
 referee.
+
+## PR evidence gate (CI)
+
+`.github/workflows/ci.yml` has a `PR evidence (pull_request)` job that runs
+`check_pr.py` on every pull request (and `test_check_pr.py` first, so the gate
+itself stays honest). It fails the PR until:
+
+- the body is not the unfilled template, the Summary is filled, and it links
+  an issue with `Closes #<number>`;
+- the `risk: <tier>` line matches `risk_tier.py` on the PR's changed files;
+- every acceptance-criteria row is marked met (`[x]`) and has evidence;
+- the required evidence lines are ticked: gofmt, go vet, go build, archtest,
+  targeted tests, full tests (the conditional facts and visual lines may stay
+  unticked);
+- a high-risk PR has an approving review from someone other than its author
+  (fail closed when the reviews cannot be fetched).
+
+Run it locally before pushing:
+
+```bash
+python scripts/auto-pr/check_pr.py --body-file .git/pr-body.md --title "..." \
+  --files <(git diff --name-only origin/main...HEAD) --number <n> --author <login> --check-reviews
+```
 
 ## Quick use
 

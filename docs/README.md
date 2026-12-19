@@ -56,6 +56,7 @@
 | [`deepseek-harness-research.md`](deepseek-harness-research.md) | 🔵 DeepSeek Harness 深度调研（1.87M 行 TS / 447 包 / 86 工具；十条准则、15 项缺口、P0–P2 采纳路线与不照搬清单） |
 | [`deepseek-harness-computer-use.md`](deepseek-harness-computer-use.md) | 🔵 dsh 0.3.0 Computer Use 深度调研（默认开启、应用级授权、四档打扰、held-input、输入空隙、app-cast）与 yy desktop 核心逐项对比 |
 | [`auto-pr/auto-pr.md`](auto-pr/auto-pr.md) | 🔵 agent 自动开 PR / 合 PR 的工作流（X 推文整理：规格先行、一 issue 一 PR、证据 + CI 看守、风险分级裁判不自审）；落地见 `scripts/auto-pr/README.md` |
+| [`rsi.md`](rsi.md) | 🔵 RSI 全景（三道关/四级阶梯/自测题、172 method 论文全景、ConeCode RSI 子系统拆解与落地清单） |
 | [`reference/README.md`](reference/README.md) | 🔵 TestStudio 参考文档索引（14 篇，`reference/teststudio/`） |
 
 ## 日志（log，只追加）

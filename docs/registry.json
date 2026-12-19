@@ -398,5 +398,14 @@
     "topic": "research-auto-pr",
     "as_of": "dba2678",
     "note": "X 推文原文与中文翻译 + 两张流程图；提炼四个可迁移设计（规格先行、一 issue 一 PR + worktree/TDD、附证据开 PR + CI 看守、按路径风险分级且裁判不可自审、retro 变自动检查）；对应落地见 scripts/auto-pr/ 与 .agents/skills/auto-pr*"
+  },
+  {
+    "path": "docs/rsi.md",
+    "status": "reference",
+    "title": "RSI 全景：定义、论文脉络与一个真实实现",
+    "date": "2026-12-19",
+    "topic": "research-rsi",
+    "as_of": "cab7726",
+    "note": "调研资料汇总：RSI 三道关/四级阶梯/五条自测题、172 method 论文全景（2026-12-17 快照）、ConeCode 的 RSI 子系统拆解与落地清单"
   }
 ]

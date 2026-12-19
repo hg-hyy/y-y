@@ -30,15 +30,16 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 - 发布后在 `main` 上完成、**不在 v0.1.4 二进制里**：CI 的 race job 改为 `pwsh` 运行（Git Bash 父进程的 MSYS2 共享命名空间会让 Low 沙箱子进程打不开 `\BaseNamedObjects\msys-2.0S5-*`）；`tools/bashsandbox.go` 的 `gitBashSandboxConflict`（由 `bash.go` 调用）对「沙箱内 Git Bash 因另一个 MSYS2 进程而启动失败」返回明确错误（仅源码）；`ci.yml`/`release.yml` 的 checkout 改为 `fetch-depth: 0`（D8 需要历史提交）。
 - **auto-pr 工作流 P0（已落地，源码/脚本层）**：`scripts/auto-pr/risk_tier.py`（按改动路径分级 low/medium/high，high = 裁判自身与安全/钩子/审批/沙箱/构建清单）、`scripts/auto-pr/gh.py`（GitHub REST 封装：issue/PR/checks/失败日志/merge，token 只从文件或环境读，错误信息脱敏）、`scripts/auto-pr/guard.py`（拒绝读 token、push main、high 路径无豁免的 merge，风险算不出时 fail closed）；`.agents/skills/auto-pr{,-spec,-tdd,-verify,-pr,-retro}/SKILL.md` 六步流程；`.github/pull_request_template.md`（风险段 + 验收表 + 证据勾选）；用法与 hook 配置见 `scripts/auto-pr/README.md`。
 - **auto-pr 工作流 P1（已落地，源码层）**：`internal/hooks` 新增 `pre_tool` 事件（`Config.PreTool`、`Runner.PreTool`，环境变量 `YY_TOOL`/`YY_TOOL_ARGS`，非零退出/超时/启动失败即拒绝并把 stderr 作为理由）；`approval.GuardConfig.PreTool` 在红线与规则检查之后、审批弹窗与 `OnInvoke` 之前调用（拒绝写审计 `file`/`refused` 并把理由作为工具结果），`internal/app/guardhook.go` 的 `preToolHook` 把它接到用户 `hooks.json`（与 bash 同一 OS 沙箱）；设置页哈希列表、`/doctor`、`hookedEvents` 审计与 `docs/security.md` 同步。`scripts/auto-pr/README.md` 推荐把 `guard.py` 配在 `pre_tool`（旧版才用 `pre_bash` 过渡）。
+- **auto-pr 工作流 P2（已落地并启用）**：`scripts/auto-pr/check_pr.py` + `test_check_pr.py`（11 个用例）作为 CI 的 `PR evidence (pull_request)` 作业（`ci.yml`），校验正文不是空模板、有 `Closes #n`、风险段与改动文件一致、验收表每行 `[x]` 且有证据、六条必填证据勾选，high 风险 PR 需要作者之外的人批准（取不到 review 即 fail closed）；本地已把 fine-grained PAT 写入 `~/.yy/github-token`（`icacls` 仅当前用户），并把 `guard.py` 配成 `~/.yy/hooks.json` 的 `pre_tool`（已用 yy 的 `hooks.Runner` 在开启 OS 沙箱下实测：`git push origin main` 被拒、`git status` 与 `read_file` 放行、仓库外放行）。
 - 设计阶段 Phase 0–8 已全部完成（真机 GUI 六场景人工走查待补，见 `handover-log.md` §3.1 B）。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§74）。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§75）。
 
 ## 3. 未做与下一步
 
 1. **拆包 Phase 4（未做）**：抽 UI 四包（`transcript` → `chatside` → `panel` → `settings`），视图函数从 `func (a *app)` 改为 `func (s *State) (c *ui.Context)`，对应测试迁出 `package app`；`app` 收敛为 composition root（Phase 5）。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
 2. **OS 级沙箱后续（未做）**：真正的断网（WFP/防火墙按进程规则，或 yy 内置出口代理并强制流量）、Linux 上隐藏凭据目录、macOS Seatbelt 后端、AppContainer 方案；已做的 Windows/Linux 边界见 [`security.md`](security.md) 第 1 节。
 3. **v0.1.4 人工验证（未做）**：安装包安装、免安装版解压运行、`v0.1.3 → v0.1.4` 自更新、回滚与拒绝篡改；`main` 上 CI 的 race job 改为 `pwsh` 后需确认全绿。步骤见 [`release.md`](release.md)。
-4. **auto-pr P2（未做）**：`ci.yml` 增加 PR 证据检查（仅 `pull_request` 事件校验正文含验收表/风险段）、在 yy 里用真实 issue 走一遍 `/auto-pr-spec` → `/auto-pr-pr`（需要把 fine-grained PAT 写到 `~/.yy/github-token`，并在设置 › 安全 › Hooks 确认 `pre_tool` 哈希）。
+4. **auto-pr 已启用（P0–P2 完成）**：token 在 `~/.yy/github-token`、`pre_tool` 守卫在 `~/.yy/hooks.json`（已签名；改 hooks 或换机器时到 设置 › 安全 › Hooks 核对哈希后 Confirm）；CI 有 `PR evidence (pull_request)` 门禁。剩余可选项：`/schedule add every 30m ...` 定时扫 `auto-pr` 标签 issue（见 `scripts/auto-pr/README.md`），以及在 yy GUI 里真实跑一轮 `/auto-pr-spec` → `/auto-pr-pr` 的完整对话流程。
 5. 其他路线项见 [`roadmap.md`](roadmap.md)。
 
 ## 4. 门禁与常用命令

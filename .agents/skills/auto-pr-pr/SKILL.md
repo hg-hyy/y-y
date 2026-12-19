@@ -36,6 +36,13 @@ with evidence from `/auto-pr-verify`, and the verification commands.
 python scripts/auto-pr/gh.py pr create --title "<type>: <what> (#<n>)" --head <branch> --base main --body-file .git/pr-body.md
 ```
 
+CI runs `PR evidence (pull_request)` (`scripts/auto-pr/check_pr.py`) on the
+PR: it fails until the body links the issue, states the risk tier that
+`risk_tier.py` computes, marks every acceptance row met with evidence, ticks
+the required evidence lines, and (for high risk) has an approving review from
+someone other than the author. Check locally before pushing if unsure:
+`python scripts/auto-pr/check_pr.py --body-file .git/pr-body.md --title "..." --files <(git diff --name-only github/main...HEAD)`.
+
 A high-risk PR is still opened normally; the merge stays with the person.
 
 ## 4. Babysit the checks

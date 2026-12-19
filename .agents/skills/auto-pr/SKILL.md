@@ -18,6 +18,7 @@ The pieces live in the repository, not in this prompt:
 | GitHub REST helper (issues, PRs, checks, merge) | `scripts/auto-pr/gh.py` |
 | Risk tier by changed paths | `scripts/auto-pr/risk_tier.py` |
 | Merge / push / token guard (hook) | `scripts/auto-pr/guard.py` |
+| PR evidence gate (CI job `PR evidence (pull_request)`) | `scripts/auto-pr/check_pr.py` |
 | PR evidence template | `.github/pull_request_template.md` |
 | Setup and token notes | `scripts/auto-pr/README.md` |
 
