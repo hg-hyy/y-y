@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§74）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§75）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D12）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。

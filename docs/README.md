@@ -6,7 +6,7 @@
 
 - 🟢 **active** — 当前有效，改代码前先读
 - ✅ **implemented** — 已实现的设计，追溯用
-- 🟡 **todo** — 计划中（当前无）
+- 🟡 **todo** — 计划中（见下方「计划（todo）」）
 - 🔵 **reference** — 调研 / 审计 / 冻结参考（按 `as_of` 读，不要求最新）
 - 📜 **log** — 只追加日志
 
@@ -30,6 +30,12 @@
 | [`eval-set-design.md`](eval-set-design.md) | ✅ 评测集设计（S1–S5 已落地 `internal/eval`，含回放层与 OpenAIJudge） |
 | [`sandbox-rules-design.md`](sandbox-rules-design.md) | ✅ 沙箱路径规则表设计（已落地） |
 
+## 计划（todo）
+
+| 文档 | 说明 |
+|---|---|
+| [`agent-desktop-integration-plan.md`](agent-desktop-integration-plan.md) | 🟡 agent-desktop P0 接入方案（只读 MCP、参数红线、关停 7 个原生桌面工具、3–4 天） |
+
 ## 调研与审计（reference）
 
 | 文档 | 说明 |
@@ -46,7 +52,6 @@
 | [`agent-memory-context-research.md`](agent-memory-context-research.md) | 🔵 Agent 记忆与上下文仓库调研（长期记忆依据） |
 | [`kubai-icons-usage-report.md`](kubai-icons-usage-report.md) | 🔵 Kubai Icons 体积与可用性实测（JS 打包 / 静态 SVG / go:embed 三口径；`as_of 1a6249b`） |
 | [`liquid-glass-feasibility-report.md`](liquid-glass-feasibility-report.md) | 🔵 Liquid Glass 组件库落到 MyGo 的可行性（`plugins/glass` 实测、21 组件映射、§3.6 体积/帧耗成本模型；`as_of 1a6249b`） |
-| [`rsi-paper-landscape.md`](rsi-paper-landscape.md) | 🔵 Awesome RSI 论文脉络梳理（34 benchmark / 172 method；结论：从可验证反馈闭环入门） |
 | [`windows-agent-toolkit-spec.md`](windows-agent-toolkit-spec.md) | 🔵 Windows Agent Toolkit 规格草案 v0.3.0（9 工具 / 96 op；评审后收敛 v1） |
 | [`windows-agent-toolkit-spec-review.md`](windows-agent-toolkit-spec-review.md) | 🔵 对上述规格的评审（S1–S7、B1–B18、v1 范围建议） |
 | [`agent-discipline-memory-token-design.md`](agent-discipline-memory-token-design.md) | 🔵 错误→纪律、任务→记忆、token 预算的自改进机制设计（轻量部分已落地） |
@@ -55,6 +60,7 @@
 | [`corecoder-research.md`](corecoder-research.md) | 🔵 CoreCoder 调研与 yy 缺口分析（4,964 行极简 coding agent vs yy 43 工具；G1–G8 与 P0/P1/P2 方案） |
 | [`deepseek-harness-research.md`](deepseek-harness-research.md) | 🔵 DeepSeek Harness 深度调研（1.87M 行 TS / 447 包 / 86 工具；十条准则、15 项缺口、P0–P2 采纳路线与不照搬清单） |
 | [`deepseek-harness-computer-use.md`](deepseek-harness-computer-use.md) | 🔵 dsh 0.3.0 Computer Use 深度调研（默认开启、应用级授权、四档打扰、held-input、输入空隙、app-cast）与 yy desktop 核心逐项对比 |
+| [`browser-use-research.md`](browser-use-research.md) | 🔵 browser-use 调研（1.0 只暴露 browser_exec 等 4 工具；yy 右面板 WebView 6 工具；结论：通用浏览器用 Playwright CLI + skills，但 yy 的 bash Job Object 会杀掉 daemon，需 MCP `--persistent` 或常驻载体；browser-use 仅按需） |
 | [`auto-pr/auto-pr.md`](auto-pr/auto-pr.md) | 🔵 agent 自动开 PR / 合 PR 的工作流（X 推文整理：规格先行、一 issue 一 PR、证据 + CI 看守、风险分级裁判不自审）；落地见 `scripts/auto-pr/README.md` |
 | [`rsi.md`](rsi.md) | 🔵 RSI 全景（三道关/四级阶梯/自测题、172 method 论文全景、ConeCode RSI 子系统拆解与落地清单） |
 | [`reference/README.md`](reference/README.md) | 🔵 TestStudio 参考文档索引（14 篇，`reference/teststudio/`） |
@@ -63,7 +69,7 @@
 
 | 文档 | 说明 |
 |---|---|
-| [`handover-log.md`](handover-log.md) | 📜 yy 交接历史批次（§1–§67，最新批次在文末；D10 只追加） |
+| [`handover-log.md`](handover-log.md) | 📜 yy 交接历史批次（§1–§75，最新批次在文末；D10 只追加） |
 
 ## 归档（`_archive/`，不登记、只读）
 
@@ -72,6 +78,7 @@
 | [`_archive/yy-research-report-2026-12-16.md`](_archive/yy-research-report-2026-12-16.md) | 结论已被 roadmap / adoption-plan 取代 |
 | [`_archive/rethinking-claude-code-best-practices.md`](_archive/rethinking-claude-code-best-practices.md) | 原文摘录，非结论 |
 | [`_archive/agent-context-notes.md`](_archive/agent-context-notes.md) | 推文合集素材 |
+| [`_archive/rsi-paper-landscape-2026-12-19.md`](_archive/rsi-paper-landscape-2026-12-19.md) | 已完整并入 `rsi.md` §2，避免同主题两份重复 |
 
 ## 命名规则
 

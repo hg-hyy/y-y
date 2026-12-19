@@ -3,6 +3,8 @@
 > 对象：`D:\github\agents\deepseek-harness`（`v0.3.0-rc.4`，commit `9e7a095561`）的 `packages/computer-use/*` 与 `yy` 的 `internal/desktop`（HEAD `dba2678`）。
 > 口径：`【实测】`本机统计；`【源码】`读过实现；`【文档】`来自仓库 README/docs；`【未验证】`未实跑。
 > 一句话：**dsh 的 CUA 是“对象 API + 应用级授权 + 四档打扰 + 原生 helper 协议”，yy 是“9 个固定工具 + 逐次审批 + 进程内 syscall”。差别不在工具数量，在控制模型。**
+>
+> 关联：[`deepseek-harness-research.md`](deepseek-harness-research.md)（dsh 总调研与十条准则）· [`agent-desktop-research.md`](agent-desktop-research.md)（agent-desktop 对照）· [`agent-desktop-integration-plan.md`](agent-desktop-integration-plan.md)（P0 接入方案）
 
 ---
 

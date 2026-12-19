@@ -301,15 +301,6 @@
     "note": "冻结测量：plugins/glass 能力面、D3D11 一致性、Merge 行为、21 组件映射、§3.5 输入框发送/停止原型（docs/assets）、§3.6 成本模型（体积归因：1.42 MB 编译器 + 0.1 MB 材质；帧耗 12 ms/块；启动 +9 ms）"
   },
   {
-    "path": "docs/rsi-paper-landscape.md",
-    "status": "reference",
-    "title": "Awesome RSI 论文脉络梳理（2026-12-17 快照）",
-    "date": "2026-12-18",
-    "topic": "research-rsi",
-    "as_of": "1a6249b",
-    "note": "冻结调研：34 benchmark / 172 method；结论：从可验证反馈闭环入门，不做参数化自训练"
-  },
-  {
     "path": "docs/windows-agent-toolkit-spec.md",
     "status": "reference",
     "title": "windows-agent-toolkit 规格说明（Spec v0.3.0 draft）",
@@ -349,10 +340,10 @@
     "path": "docs/dbx.md",
     "status": "active",
     "title": "DBX 接入 yy：数据库操作指南",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "topic": "dbx",
-    "as_of": "57dd1e1",
-    "note": "外部集成指南：MCP / CLI / Skill 三条路线、权限双闸门、坑与验证清单；DBX 命令以官方文档为准，本机尚未端到端验证"
+    "as_of": "2894f60",
+    "note": "外部集成指南：MCP / CLI / Skill 三条路线、权限双闸门、坑与验证清单；DBX 命令以官方文档为准，本机尚未端到端验证（2026-12-19 按 2894f60 核对行号与 CLI 语法）"
   },
   {
     "path": "docs/agent-desktop-research.md",
@@ -406,6 +397,24 @@
     "date": "2026-12-19",
     "topic": "research-rsi",
     "as_of": "cab7726",
-    "note": "调研资料汇总：RSI 三道关/四级阶梯/五条自测题、172 method 论文全景（2026-12-17 快照）、ConeCode 的 RSI 子系统拆解与落地清单"
+    "note": "调研资料汇总（已并入原 rsi-paper-landscape.md）：RSI 三道关/四级阶梯/五条自测题、172 method 论文全景（2026-12-17 快照）、ConeCode 的 RSI 子系统拆解与落地清单"
+  },
+  {
+    "path": "docs/agent-desktop-integration-plan.md",
+    "status": "todo",
+    "title": "agent-desktop P0 接入方案：只读 MCP + 参数红线 + 关停原生桌面工具",
+    "date": "2026-12-19",
+    "topic": "plan-agent-desktop",
+    "as_of": "2894f60",
+    "note": "P0 接入步骤：yy mcp add 只读、Mount MCP tools、关 7 留 2 的原生工具、policy.Explain 解包网关/compact 的参数红线、Label/审计脱敏；3–4 天；未实跑；§2.4 记录 CLI vs MCP 决策（--read-only 仅 MCP、Low 完整性 bash 受 UIPI、PowerShell @ 引用、CLI daemon 活不过一次 bash 调用）；policy 预算 prod 1683/1683、test 883/883（余量 0）"
+  },
+  {
+    "path": "docs/browser-use-research.md",
+    "status": "reference",
+    "title": "browser-use 调研：yy 要不要走“和 computer use 一样”的接法",
+    "date": "2026-12-19",
+    "topic": "research-browser-use",
+    "as_of": "2894f60",
+    "note": "调研 browser-use v1.0.12（15,428 行 Python；1.0 MCP 只暴露 browser_exec 等 4 工具，旧结构化工具已删）；对比 yy 右面板 WebView 6 工具；结论：通用浏览器用 Playwright CLI + skills（官方推荐）而非 browser-use，但 yy 每次 bash 一个 KILL_ON_JOB_CLOSE 的 Job Object，CLI daemon 活不过一次调用（v0.1.26 实测），落地需 Playwright MCP --persistent 或 yy 常驻载体；browser-use 仅按需委派"
   }
 ]

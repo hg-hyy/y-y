@@ -2,7 +2,10 @@
 
 > 对象：`D:\github\agents\deepseek-harness`（deepseek-ai/deepseek-harness，`v0.3.0-rc.4`，commit `9e7a095561`，MIT）与 `yy`（HEAD `dba2678`）。
 > 口径：`【实测】`本机统计；`【源码】`读过实现/类型定义；`【文档】`来自仓库 README/docs；`【未验证】`未实跑。
-> 前提：dsh 官方自述“实验性开发者预览，**未接受安全审计**，不得视为生产可用”。因此它只能做 **架构与工程方法的参考**，不能做安全实现的参考。
+> 关联：[`deepseek-harness-computer-use.md`](deepseek-harness-computer-use.md)（dsh 0.3.0 CUA 专题）
+> 前提：dsh 官方自述“实验性开发者预览，**未接受安全审计**”，不得视为生产可用”。因此它只能做 **架构与工程方法的参考**，不能做安全实现的参考。
+>
+> **更新注记（2026-12-19，按 `2894f60` 复核）**：以下三处已过时——① §6 的 **P3（waterfall 拦截）**：hooks 现为 5 个事件，新增 `pre_tool` 并在 `internal/approval.Guard` 中可阻断任意工具调用（提交 `cab7726`），P3 不止 35%；② **G9（无 todo/goal）**：`todos_*`（`todos_add/complete/remove/get_remaining/get_all`）与 `mode_*` 已作为可选扩展存在（`extensions.todo` / `extensions.plan`，默认关闭，`internal/app/agent.go:105-112`，`/plan` 命令另见 `chat.go:155`），“无 todo”应读作“有但默认关闭、仍无同会话 goal”；③ **G15（遥测弱）**：OTel 中间件已存在（`extensions.otel`，默认关闭，`internal/app/agent.go:148`），只缺 token-meter 与大输出 spill。其余结论与数字仍按 `as_of` 读。
 
 ---
 
@@ -182,7 +185,7 @@
 | 电脑操作 | CUA + 应用授权 + cua-mcp | 内置 9 工具 | yy 缺授权模型 |
 | 通信/语音 | IM/朗读/语音/翻译 | 无 | 低（非核心） |
 | SDK/协议 | TS/Python SDK、ACP、API gateway | MCP server | 中（G14） |
-| 遥测 | OTel + product-telemetry + token-meter | applog + audit | 中（G15） |
+| 遥测 | OTel + product-telemetry + token-meter | applog + audit（OTel 中间件在 `extensions.otel`，默认关） | 中（G15） |
 
 ### 5.4 工程
 
@@ -202,7 +205,7 @@
 |---|---|---|---|
 | P1 | 日志即真相 | 🟡 60% | transcript 有持久化，但不是“事件 + 投影”模型；无法从日志重放一次请求的完整组装 |
 | P2 | seam 三角色 | 🔴 20% | 只有 MCP 与沙箱算半个 seam；llm/tools/compaction 都是内置 |
-| P3 | waterfall 拦截 | 🟡 35% | hooks 只有 4 个生命周期，且仅 pre_bash 可阻断 |
+| P3 | waterfall 拦截 | 🟡 35%（已过时，见更新注记） | hooks 只有 4 个生命周期，且仅 pre_bash 可阻断；2026-12-19 起新增 `pre_tool` 可阻断任意工具 |
 | P4 | fail-closed | 🟢 90% | 审批拒绝即停；但缺 `unavailable` 与策略预设的显式语义 |
 | P5 | 作用域注册 | 🔴 25% | 工具全局注册；子代理只读且不复用注册表 |
 | P6 | 有界预算 | 🟡 60% | 每轮工具预算、token 窗口、成本上限都有；缺压缩锁与子代理容量 |
@@ -225,13 +228,13 @@
 | G6 | 压缩缺 seam/锁/图片省略 | 长会话只有一种摘要策略；图片一直占窗口 | `internal/compact` | P1 |
 | G7 | 子代理只有只读 research | 无法并行改代码、无法隔离长任务 | `research.go` | P1 |
 | G8 | 无团队任务板 | 多代理协作只能靠人 | 无 | P2 |
-| G9 | 无 todo/goal | 多步任务状态漂移；无“同会话目标” | 43 工具清单 | **P0** |
+| G9 | 无 todo/goal（已过时，见更新注记） | 多步任务状态漂移；无“同会话目标” | 43 工具清单 | **P0** |
 | G10 | jobs/schedule 弱 | 后台任务只有 bash_async；调度只有应用内提示 | `async.go`、`schedules.go` | P1 |
 | G11 | 工具扁平注册 | 86→43 不是问题，问题是缺作用域与分组治理 | `internal/tools` | P2 |
 | G12 | 无 LSP | 模型只能 grep，不能“跳定义/找引用” | 无 | P1 |
 | G13 | 无文档/交付工具 | 不能生成 docx/xlsx/pptx 并渲染校验 | 无 | P2 |
 | G14 | 无 SDK/ACP | 只能 MCP 单向暴露，不能被编辑器/IDE 驱动 | `yy mcp serve` | P2 |
-| G15 | 遥测弱 | 只有 applog/audit，无 OTel/token-meter/spill | `internal/applog` | P2 |
+| G15 | 遥测弱（部分过时，见更新注记） | 只有 applog/audit，无 OTel/token-meter/spill | `internal/applog` | P2 |
 
 ---
 
@@ -292,7 +295,7 @@
 | 文件 | `read`、`write`、`edit`、`apply_patch`、`str_replace_editor`、`glob`、`grep`、`read_image` | `read_file`、`write_file`、`edit_file`、`rg` |
 | 命令 | `bash`、`bash`（persistent）、`pwsh`、`pwsh`（persistent）、`terminal_*` | `bash`、`bash_async`、`run_script` |
 | 会话控制 | `session_send_message`、`session_query` | `task_status`、`task_stop` |
-| 计划/清单 | `exit_plan_mode`、`todo_write`（tool-todo 包） | 无 todo；`/plan` 命令 |
+| 计划/清单 | `exit_plan_mode`、`todo_write`（tool-todo 包） | `todos_*` 与 `mode_*` 在 `extensions.todo` / `extensions.plan` 里（默认关）；`/plan` 命令 |
 | 提问/呈现 | `ask_user_question`、`present` | `ask_user` |
 | 文档 | `document_convert`、`document_render`、`document_recalculate` | 无 |
 | LSP | `lsp`（4 查询） | 无 |

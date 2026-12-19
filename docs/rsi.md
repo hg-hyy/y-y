@@ -2,7 +2,7 @@
 
 > **这份文档合并了三份材料：**
 > 1. 概念判据：什么样的系统才算"真正的" RSI（自指三道关 + 四级阶梯 + 五条自测题）
-> 2. 论文全景：`rsi-paper-landscape.md`（来源 `prism-shadow.github.io/awesome-rsi` 的静态数据集，2026-12-17 快照，172 method / 34 benchmark / 3 system）
+> 2. 论文全景：awesome-rsi 静态数据集（`prism-shadow.github.io/awesome-rsi`，2026-12-17 快照，172 method / 34 benchmark / 3 system）——原 `rsi-paper-landscape.md` 已完整并入本文 §2，原文件于 2026-12-19 归档
 > 3. 实现案例：ConeCode（本地仓库 v2.4.30）的 RSI 子系统逐文件拆解
 >
 > **三句话结论**
