@@ -360,8 +360,8 @@
     "title": "CoreCoder 调研与 yy 缺口分析",
     "date": "2026-12-19",
     "topic": "research-corecoder",
-    "as_of": "280c750",
-    "note": "调研 he-yufeng/CoreCoder v0.42.0（4,964 行极简 coding agent）；对比 yy 43 工具/48.6k 行；缺口 G1–G8（hooks 粒度、分层压缩、子代理、todo、cwd、会话 CLI、定价、provider）与 P0/P1/P2 方案"
+    "as_of": "8e692f0",
+    "note": "调研 he-yufeng/CoreCoder v0.42.0（4,964 行极简 coding agent）；对比 yy 43 工具/48.8k 行；缺口 G1–G8 与 P0/P1/P2 方案；2026-12-19 按 8e692f0 复核：G1/G4/G6/G7 已收窄（pre_tool、extensions.todo、headless -p/-c/--json、models.json 价目表覆盖），仍缺 G2 三层压缩、G3 coder 子代理、G5 bash cwd 跟踪、G8 provider 广度"
   },
   {
     "path": "docs/deepseek-harness-research.md",
