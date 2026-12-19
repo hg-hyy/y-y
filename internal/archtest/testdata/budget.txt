@@ -289,7 +289,12 @@ cmd/yy 12 0
 # internal/app prod 22663 -> 22928, test 24581 -> 24901: P5 - compaction tiers
 # and bash cwd tracking config (compactconfig.go, bashcwd.go), hooks post_tool and
 # pre_compact wiring, doctor rows, with tests.
-internal/app 22928 24901
+# internal/app prod 22928 -> 23003, test 24901 -> 25008: the tools card lists each
+# switchable group as a foldable card with its switch in the heading and its tools
+# (name and description, toolTexts in tools_settings.go) inside, the schema size hint
+# is gone, and the security page moves the approval log and audit log to the bottom
+# of their groups, with the fold and description tests in toolsurface_test.go.
+internal/app 23003 25008
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -379,7 +384,10 @@ internal/archtest 318 1013
 # internal/audit prod 529 -> 548, test 321 -> 349: P3 - Sanitize redacts URL
 # credentials and more token shapes (audit.go) with
 # TestAuditSanitizeExternalToolShapes.
-internal/audit 548 349
+# internal/audit prod 548 -> 567: ErrUnavailable marks an unreachable audit state
+# (lock, key or trail file) apart from a chain that does not verify, so the startup
+# check reports a permission problem instead of tampering.
+internal/audit 567 349
 # internal/compact prod 174 -> 181, test 160 -> 192: the default recent history
 # kept on a small window is capped at a quarter of the window, with
 # TestSmallWindowKeepsAQuarter.

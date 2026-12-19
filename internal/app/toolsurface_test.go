@@ -302,10 +302,13 @@ func TestToolsSettingsPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Tools", "Browser", "Memory", "Remote (SSH)", "Script", "Install", "Research", "Tool schemas:"} {
+	for _, want := range []string{"Tools", "Browser", "Memory", "Remote (SSH)", "Script", "Install", "Research"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the model page lacks the tools card text %q: %q", want, tt.Texts())
 		}
+	}
+	if tt.HasText("Tool schemas:") {
+		t.Fatalf("the tools card still shows the schema size hint: %q", tt.Texts())
 	}
 	clickToolsSwitch(t, tt, "Browser")
 	clickToolsSwitch(t, tt, "Memory")
@@ -351,4 +354,74 @@ func clickToolsSwitch(t *testing.T, tt *ui.Tester, label string) {
 		tt.Frame()
 	}
 	t.Fatalf("could not reach the %s switch: %q", label, tt.Texts())
+}
+
+// TestToolsSettingsFold checks the tools card: each group starts folded, a
+// click on its title opens the list of its tools with their names and
+// descriptions, a second click closes it, and the switch in the heading row
+// still turns the group on.
+func TestToolsSettingsFold(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Model"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("browser_open") {
+		t.Fatalf("the browser tools show before their title is clicked: %q", tt.Texts())
+	}
+	clickInSettings(t, tt, "Browser")
+	for _, want := range []string{"browser_open", "browser_snapshot", "browser_screenshot",
+		"browser_click", "browser_type", "browser_eval",
+		"Open a URL or local HTML file in the right-panel browser and wait."} {
+		if !tt.HasText(want) {
+			t.Fatalf("the open browser list lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("desktop_screenshot") {
+		t.Fatalf("another group's tools show with only Browser open: %q", tt.Texts())
+	}
+	clickInSettings(t, tt, "Browser")
+	if tt.HasText("browser_open") {
+		t.Fatalf("the browser list stays open after its title is clicked again: %q", tt.Texts())
+	}
+	clickToolsSwitch(t, tt, "Browser")
+	if !a.fToolBrowser.Peek() {
+		t.Fatal("the Browser switch did not turn the group on")
+	}
+}
+
+// TestToolsSettingsDescriptions checks that every tool of a switchable group
+// has a description in both languages, and that the English one is the tool's
+// own description.
+func TestToolsSettingsDescriptions(t *testing.T) {
+	mounted := map[string]string{}
+	for _, tl := range (&app{cfg: fullToolConfig()}).tools() {
+		mounted[tl.Name()] = tl.Description()
+	}
+	for _, g := range toolsurface.All() {
+		if !g.Switchable() {
+			continue
+		}
+		for _, name := range g.Tools {
+			d, ok := toolTexts[name]
+			if !ok {
+				t.Errorf("%s has no description in the tools card", name)
+				continue
+			}
+			if strings.TrimSpace(d[0]) == "" || strings.TrimSpace(d[1]) == "" {
+				t.Errorf("%s description is empty: %q", name, d)
+			}
+			if got, ok := mounted[name]; ok && got != d[0] {
+				t.Errorf("%s description = %q, the tool says %q", name, d[0], got)
+			}
+		}
+	}
 }

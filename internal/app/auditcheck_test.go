@@ -1,7 +1,10 @@
 package app
 
 import (
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -40,6 +43,37 @@ func TestAuditSelfCheckReportsBreak(t *testing.T) {
 	}
 	if _, err := exportAuditLog(); err == nil {
 		t.Errorf("exportAuditLog exported a broken trail")
+	}
+}
+
+// TestAuditUnavailableIsNotABreak checks that a trail whose lock cannot be
+// opened is reported as unavailable, not as a broken chain.
+func TestAuditUnavailableIsNotABreak(t *testing.T) {
+	isolateProfile(t)
+	if err := audit.Append(audit.Entry{Type: audit.TypeTool, Tool: "bash", Detail: "call"}); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(cache, "yy", "audit.lock")
+	if err := os.Remove(lock); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err = auditSelfCheck()
+	if err == nil {
+		t.Fatal("the self check passed with the lock file replaced by a folder")
+	}
+	if !errors.Is(err, audit.ErrUnavailable) {
+		t.Fatalf("self check error = %v, want ErrUnavailable", err)
+	}
+	title, prefix := auditProblemText(err)
+	if title != "Audit log unavailable" || !strings.HasPrefix(prefix, "The audit log could not be reached") {
+		t.Fatalf("problem text = %q / %q", title, prefix)
 	}
 }
 

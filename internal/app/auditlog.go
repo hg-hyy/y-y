@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -121,10 +122,22 @@ func exportAuditLog() (string, error) {
 func auditSelfCheck() error {
 	n, err := audit.Verify()
 	if err != nil {
-		audit.Logf("integrity check failed after %d entries: %v", n, err)
+		audit.Logf("audit check failed after %d entries: %v", n, err)
 		return err
 	}
 	return nil
+}
+
+// auditProblemText names an audit check failure for the person: an
+// unreachable trail (permissions, another program holding it) is not the same
+// as a chain that does not verify.
+func auditProblemText(err error) (title, prefix string) {
+	if errors.Is(err, audit.ErrUnavailable) {
+		return tr("Audit log unavailable", "审计日志暂不可用"),
+			tr("The audit log could not be reached: ", "无法访问审计日志：")
+	}
+	return tr("Audit log problem", "审计日志异常"),
+		tr("The audit log failed its integrity check: ", "审计日志完整性校验失败：")
 }
 
 // reportAuditBreak tells the person at startup when the audit trail does not
@@ -134,9 +147,10 @@ func (a *app) reportAuditBreak() {
 	if err == nil {
 		return
 	}
-	msg := tr("The audit log failed its integrity check: ", "审计日志完整性校验失败：") + err.Error()
+	title, prefix := auditProblemText(err)
+	msg := prefix + err.Error()
 	a.toast(msg)
-	a.raiseNotice(notice{ID: noticeAudit, Title: tr("Audit log problem", "审计日志异常"), Body: truncateNotice(msg)}, a.showWindow)
+	a.raiseNotice(notice{ID: noticeAudit, Title: title, Body: truncateNotice(msg)}, a.showWindow)
 }
 
 // auditItem is one recent audit entry as the security page shows it: the

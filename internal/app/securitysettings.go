@@ -59,15 +59,15 @@ func (a *app) securityNav(label string, tab int) {
 		})
 }
 
-// settingsSecurityPolicy is the first group: the approval mode, the approval
-// records and the standing allows.
+// settingsSecurityPolicy is the first group: the approval mode, the standing
+// allows and the approval records at the bottom.
 func (a *app) settingsSecurityPolicy() {
 	settingsPage(func() {
 		settingsCard(tr("Approval policy", "审批策略"), func() {
 			a.selectField(tr("Approval mode", "审批模式"), a.fApproval, []string{"auto", "network", "always"}, approvalName)
 		})
-		a.settingsApprovalLog()
 		settingsCard(tr("Standing allows", "始终允许"), a.settingsStandingAllows)
+		a.settingsApprovalLog()
 	})
 }
 
@@ -94,12 +94,11 @@ func (a *app) settingsSecurityRules() {
 }
 
 // settingsSecurityRecords is the fourth group: the trusted folders, the hooks,
-// the audit trail and the snapshot quota.
+// the snapshot quota and the audit trail at the bottom.
 func (a *app) settingsSecurityRecords() {
 	settingsPage(func() {
 		settingsCard(tr("Trusted folders", "信任目录"), a.settingsTrust)
 		settingsCard(tr("Hooks", "Hooks"), a.settingsHooks)
-		a.settingsAuditLog()
 		settingsCard(tr("Snapshots", "快照"), func() {
 			settingsRow(tr("Snapshots kept per chat", "每个聊天保留快照数"), func() {
 				ui.TextInput(a.fSnapKeep).Placeholder("20").
@@ -108,5 +107,6 @@ func (a *app) settingsSecurityRecords() {
 						s.FontSize(13), s.TextColor(fgText))
 			})
 		})
+		a.settingsAuditLog()
 	})
 }

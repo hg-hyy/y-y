@@ -44,6 +44,12 @@ const (
 // maxDetail bounds one detail string.
 const maxDetail = 300
 
+// ErrUnavailable reports that the audit trail's state could not be reached
+// (its lock, key or trail file could not be opened or read), as opposed to a
+// chain that does not verify. The two call for different messages: an
+// environment or permission problem is not evidence of tampering.
+var ErrUnavailable = errors.New("audit state is unavailable")
+
 // Entry is one audit line.
 type Entry struct {
 	Seq     int       `json:"seq"`
@@ -232,12 +238,17 @@ func Verify() (int, error) {
 	appendMu.Lock()
 	defer appendMu.Unlock()
 	var n int
+	locked := false
 	err = withLock(func() error {
+		locked = true
 		var verr error
 		n, verr = verifyLocked(path)
 		return verr
 	})
 	if err != nil {
+		if !locked {
+			return 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		}
 		return n, err
 	}
 	return n, nil
@@ -246,7 +257,7 @@ func Verify() (int, error) {
 func verifyLocked(path string) (int, error) {
 	t, err := scan(path)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	if len(t.bad) > 0 {
 		return t.bad[0] - 1, fmt.Errorf("audit line %d is unreadable", t.bad[0])
@@ -266,7 +277,7 @@ func verifyLocked(path string) (int, error) {
 		return 0, errors.New("audit key is missing; the trail cannot be verified")
 	}
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	prev := ""
 	for i, e := range t.entries {
@@ -327,8 +338,13 @@ func Export(dst string) error {
 	}
 	var data []byte
 	appendMu.Lock()
+	locked := false
 	err = withLock(func() error {
+		locked = true
 		if _, verr := verifyLocked(path); verr != nil {
+			if errors.Is(verr, ErrUnavailable) {
+				return verr
+			}
 			return fmt.Errorf("audit trail failed verification: %w", verr)
 		}
 		raw, rerr := os.ReadFile(path)
@@ -343,6 +359,9 @@ func Export(dst string) error {
 	})
 	appendMu.Unlock()
 	if err != nil {
+		if !locked {
+			err = fmt.Errorf("%w: %v", ErrUnavailable, err)
+		}
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {

@@ -67,11 +67,16 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   6. provider 广度：出一页评估 [`provider-breadth-evaluation.md`](provider-breadth-evaluation.md)，本阶段结论 `reject`（不改默认面、不新增协议适配），附触发条件与最小路径。
   7. 预算与门禁：`budget.txt` 上调 app/runtime/approval/compact/hooks（带注释）；`config.go` 拆出 `compactconfig.go` 守住 500 行；`facts.md` 重生成；默认工具面仍 13 工具 / 3,424 schema 字符（`TestDefaultSurfaceBudget`/`TestToolSurfaceMatrix` 绿），全量 `go test ./...` 与 `internal/archtest` 绿。详见 `handover-log.md` §81。
 - **P6 发版准备（2026-12-19，源码层，未发布）**：`mygo.json` 升 `0.2.0`，CHANGELOG 0.2.0 定稿（默认面变化与迁移说明，同步 `internal/app/changelog.md`）；本地 `release.cmd 0.2.0 -notest` 成功（安装包、`yy-0.2.0-windows-amd64.tar.gz`、带签名的 `update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`、免安装 zip，`yy --version` 为 `yy 0.2.0`）；本地取上一版更新清单 TLS 超时未生成增量包。**待做**：推 `v0.2.0` 标签让 `release.yml` 完成发布，真机走查设置页工具卡片/默认面/旧配置迁移/`v0.1.4 → v0.2.0` 自更新与回滚及 v0.1.4 人工项（步骤见 `release.md` 7 步，详见 `handover-log.md` §82）。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§82）。
+- **真机走查修复（2026-12-19，源码层，未发布）**：
+  1. 设置 › 工具改为可折叠卡片（`tools_settings.go`）：点组标题展开/折叠，开关在标题行右侧（非 Windows 的 desktop 组置灰并标「仅 Windows」），展开后用列表逐行显示工具名与界面语言说明（`toolTexts`，`TestToolsSettingsDescriptions` 校验与 `a.tools()` 实际描述一致），删除底部 schema 占用提示（`toolSchemaChars` 保留给预算测试）；新增 `TestToolsSettingsFold`。
+  2. 安全页顺序（`securitysettings.go`）：审批记录移到审批子页最下，审计日志移到信任与记录子页最下。
+  3. 审计告警分类（`audit.go`/`auditlog.go`/`headless.go`）：新增 `audit.ErrUnavailable`，锁/密钥/审计文件不可达时报「审计日志暂不可用 / 无法访问审计日志」，链被改写/截断仍报「审计日志完整性校验失败」；headless 警告同步；`TestAuditUnavailableIsNotABreak` 钉住。
+  4. 真机问题定位（非代码缺陷）：审计链实测完整，报错来自工作区内 exe 访问 `%LOCALAPPDATA%\yy\*` 被环境拒绝（同一 exe 在工作区外运行正常，`mkdir .yy\sessions\…` 同源）；残留无窗口 `yy.exe` 卡住单实例锁导致启动慢，已清理；「被筛选器阻止」按文案对应 Windows SmartScreen，建议解除锁定或走安装包。详见 `handover-log.md` §83。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§83）。
 
 ## 3. 未做与下一步
 
-0. **P6 发布与人工验收（剩余步骤）**：v0.2.0 本地构建与版本/CHANGELOG 已就绪（见 §2 与 `handover-log.md` §82）；剩余：推 `v0.2.0` 标签并确认 `release.yml` 三作业与增量包/签名清单齐全，真机走查设置页「工具」卡片、默认面、旧配置迁移、`v0.1.4 → v0.2.0` 自更新与回滚，补做 v0.1.4 人工验证与真机 GUI 六场景。P5 已完成（见 §2，默认关），P4/P3 已完成。
+0. **P6 发布与人工验收（剩余步骤）**：v0.2.0 本地构建与版本/CHANGELOG 已就绪，真机反馈的设置 › 工具折叠卡片与安全页顺序已修复并重建（见 §2 与 `handover-log.md` §82–§83）；剩余：把新 `yy.exe` 放在工作区外复测（解除 SmartScreen 锁定或走安装包）、推 `v0.2.0` 标签并确认 `release.yml` 三作业与增量包/签名清单齐全，真机走查设置页「工具」卡片、默认面、旧配置迁移、`v0.1.4 → v0.2.0` 自更新与回滚，补做 v0.1.4 人工验证与真机 GUI 六场景。P5 已完成（见 §2，默认关），P4/P3 已完成。
 1. **拆包 Phase 4（未做）**：抽 UI 四包（`transcript` → `chatside` → `panel` → `settings`），视图函数从 `func (a *app)` 改为 `func (s *State) (c *ui.Context)`，对应测试迁出 `package app`；`app` 收敛为 composition root（Phase 5）。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
 2. **OS 级沙箱后续（未做）**：真正的断网（WFP/防火墙按进程规则，或 yy 内置出口代理并强制流量）、Linux 上隐藏凭据目录、macOS Seatbelt 后端、AppContainer 方案；已做的 Windows/Linux 边界见 [`security.md`](security.md) 第 1 节。
 3. **v0.1.4 人工验证（未做）**：安装包安装、免安装版解压运行、`v0.1.3 → v0.1.4` 自更新、回滚与拒绝篡改；`main` 上 CI 的 race job 改为 `pwsh` 后需确认全绿。步骤见 [`release.md`](release.md)。

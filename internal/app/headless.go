@@ -14,6 +14,7 @@ import (
 
 	"yy/internal/applog"
 	"yy/internal/approval"
+	"yy/internal/audit"
 	"yy/internal/platform"
 )
 
@@ -45,7 +46,11 @@ func runHeadless(args []string, stdin io.Reader, stdout, stderr io.Writer, cfg c
 		return 2
 	}
 	if err := auditSelfCheck(); err != nil {
-		fmt.Fprintln(stderr, "yy: warning: audit log failed its integrity check: "+err.Error())
+		prefix := "yy: warning: audit log failed its integrity check: "
+		if errors.Is(err, audit.ErrUnavailable) {
+			prefix = "yy: warning: audit log could not be reached: "
+		}
+		fmt.Fprintln(stderr, prefix+err.Error())
 	}
 	prompt := o.Prompt
 	if prompt == "-" {
