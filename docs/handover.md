@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§84）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§85）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -76,11 +76,15 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   1. 根因：Diff 页签比较快照时 `snapshot.Meta.validate` 对每个 turn 的每个文件都调一次 `sandbox.NewRuleset`（编译沙箱规则并对每条规则做文件系统解析，单次约 40ms），一轮 20 来个文件 ≈ 0.85s，5 轮聊天切一次 6.5s。修复：`internal/snapshot/safety.go` 新增 `checker`（按 root 缓存 ruleset），`Changes`（`changes.go`）与 `UndoLast`（`snapshot.go`）在一次操作里只编译一次；校验语义（会话、root、`.yy` 数据目录、路径、忽略目录、沙箱 Deny）不变。修复后 `Changes` 37–107ms，切聊天 `openConversationNow` 54–123ms，启动 `newApp` 114–151ms。
   2. 次要：`internal/app/context.go` 新增 `chatDir`（不调 `tools.GitRoot`），`followProject`（`projects.go`）、`terminalDir`（`terminal.go`）、`atRoot`（`atref.go`）改用它，切换聊天不再每次多花 50ms 问 git 仓库根。
   3. 日志与 token 复核（`~/.yy/logs/yy.log` 最近几次）：12-19 的单轮请求 in 2.8k–5.7k / out 34–89；12-18 的 chat 6/7 单轮 in 4k–17k / out 0.7k–2.3k，cached 命中正常；chat 7 的 `web_search` 因 duckduckgo 超时失败 3 次进 dead letter、`fetch_url` 重试 1 次，属网络问题；更早 40 万–90 万 in 属历史长对话。无异常放大。详见 `handover-log.md` §84。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§84）。
+- **浅色悬浮高亮修复与低完整性启动配置档（2026-12-19，源码层，未发布）**：
+  1. 浅色模式侧栏「新聊天」按钮、PROJECTS 与 CHATS 分组标题悬浮高亮消失：`internal/ui/kit/theme.go` 的 `BgFieldHover` 浅色值 `#E9E9EE` 与 `BgSidebar` 相同，改为 `#DFDFE7`（深色 `#26262B` 不变），新增 `TestHoverIsVisible` 钉住浅/深色 hover 均不等于所绘制表面；卡片菜单等同样用 `BgFieldHover` 的地方一并恢复。
+  2. 真机定位：用户运行的 yy（`dist\yy-0.2.0-windows-amd64-portable\yy.exe`）是 `arke-0.11.2.exe --shell-host` 的子进程，令牌完整性级别 Low（0x1000），Windows 不允许写 Medium 标签的 `~/.yy` 与 `%LOCALAPPDATA%\yy`（可读、可写 `AppData\LocalLow`）——这是此前「Access is denied」「审计日志不可用」「无启动日志」「启动慢」的共同根因，不是目录权限或审计链损坏。
+  3. 低完整性配置档：`internal/yyhome` 新增 `LowIntegrity()`（Windows 查询令牌完整性级别，非 Windows 恒 false）与 `StateDir()`；低完整性时 `Dir()`/`StateDir()` 都返回 `%USERPROFILE%\AppData\LocalLow\yy`，首次从 `~/.yy` 播种设置类文件与 `skills`/`commands`/`memory`/`memories`（不复制 `sessions`/`snapshots`/`workspace`/`audit.jsonl*`）。`internal/audit`（审计密钥/锚点/锁）、`internal/seal`（`seal.key`）、`internal/session`（`locks/`）、`internal/platform`（native 缓存）、`internal/app`（用户目录、默认工作区、mygo `PathUserData`/`PathCache`/`PathLogs`）统一改走 `yyhome.Dir()`/`StateDir()`；普通启动行为不变。实测低完整性 Go 子进程：`LowIntegrity()=true`、审计链 0→1 校验通过、配置播种成功。权衡：低配置档是独立聊天空间（看不到 `~/.yy` 原有聊天，项目目录只读、默认工作区 `LocalLow\yy\workspace` 可写，审计链独立）；最简规避是从 arke 沙箱外的资源管理器/普通终端启动 yy。详见 `handover-log.md` §85。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§85）。
 
 ## 3. 未做与下一步
 
-0. **P6 发布与人工验收（剩余步骤）**：v0.2.0 本地构建与版本/CHANGELOG 已就绪，真机反馈的设置 › 工具折叠卡片、安全页顺序与聊天切换/启动性能已修复并重建（见 §2 与 `handover-log.md` §82–§84）；剩余：把新 `yy.exe` 放在工作区外复测（解除 SmartScreen 锁定或走安装包）、复测切换聊天与启动耗时、推 `v0.2.0` 标签并确认 `release.yml` 三作业与增量包/签名清单齐全，真机走查设置页「工具」卡片、默认面、旧配置迁移、`v0.1.4 → v0.2.0` 自更新与回滚，补做 v0.1.4 人工验证与真机 GUI 六场景。P5 已完成（见 §2，默认关），P4/P3 已完成。
+0. **P6 发布与人工验收（剩余步骤）**：v0.2.0 本地构建与版本/CHANGELOG 已就绪，真机反馈的设置 › 工具折叠卡片、安全页顺序、聊天切换/启动性能、浅色侧栏悬浮高亮与低完整性启动配置档已修复并重建（见 §2 与 `handover-log.md` §82–§85）；剩余：把新 `yy.exe` 放在工作区外复测（解除 SmartScreen 锁定或走安装包，最好从普通桌面/终端启动而非 arke 沙箱 shell，以继续使用 `~/.yy`）、复测切换聊天与启动耗时与浅色悬浮、推 `v0.2.0` 标签并确认 `release.yml` 三作业与增量包/签名清单齐全，真机走查设置页「工具」卡片、默认面、旧配置迁移、`v0.1.4 → v0.2.0` 自更新与回滚，补做 v0.1.4 人工验证与真机 GUI 六场景。P5 已完成（见 §2，默认关），P4/P3 已完成。
 1. **拆包 Phase 4（未做）**：抽 UI 四包（`transcript` → `chatside` → `panel` → `settings`），视图函数从 `func (a *app)` 改为 `func (s *State) (c *ui.Context)`，对应测试迁出 `package app`；`app` 收敛为 composition root（Phase 5）。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
 2. **OS 级沙箱后续（未做）**：真正的断网（WFP/防火墙按进程规则，或 yy 内置出口代理并强制流量）、Linux 上隐藏凭据目录、macOS Seatbelt 后端、AppContainer 方案；已做的 Windows/Linux 边界见 [`security.md`](security.md) 第 1 节。
 3. **v0.1.4 人工验证（未做）**：安装包安装、免安装版解压运行、`v0.1.3 → v0.1.4` 自更新、回滚与拒绝篡改；`main` 上 CI 的 race job 改为 `pwsh` 后需确认全绿。步骤见 [`release.md`](release.md)。

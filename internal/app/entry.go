@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"yy/internal/platform"
+	"yy/internal/yyhome"
 
 	"github.com/egoist/mygo"
 
@@ -36,6 +38,21 @@ func Main(args []string) int {
 	app := mygo.App
 	// The name decides where the app keeps its data.
 	app.SetName("yy")
+	// A low-integrity launch (a sandboxed shell) cannot write mygo's own
+	// folders under %APPDATA% and %LOCALAPPDATA%: keep them in the low
+	// profile, beside yy's own data there.
+	if yyhome.LowIntegrity() {
+		if dir, err := yyhome.Dir(); err == nil {
+			for _, p := range []struct {
+				name mygo.PathName
+				sub  string
+			}{{mygo.PathUserData, "mygo"}, {mygo.PathCache, "mygo"}, {mygo.PathLogs, "logs"}} {
+				target := filepath.Join(dir, p.sub)
+				_ = os.MkdirAll(target, 0o700)
+				app.SetPath(p.name, target)
+			}
+		}
+	}
 	// The window's position and size live in the person's yy folder, beside
 	// config.json, rather than in mygo's own data folder.
 	app.SetWindowStateStore(windowStateStore{})

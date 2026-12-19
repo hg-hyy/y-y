@@ -2,6 +2,13 @@
 // Windows, ~/.yy elsewhere. It holds everything yy keeps for the person:
 // AGENTS.md, skills/, commands/, config.json, models.json, and the runtime
 // data (sessions/, exports/, file-history/, memory/, logs/).
+//
+// When yy itself runs at low integrity on Windows (a sandboxed launcher
+// starts its children with a low-integrity token), Windows refuses writes to
+// the normal folder. Dir then returns a low-integrity profile under
+// %USERPROFILE%\AppData\LocalLow\yy, seeded with the person's settings, and
+// StateDir returns the same folder so the audit trail and the other state
+// stay writable.
 package yyhome
 
 import (
@@ -9,15 +16,102 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 )
+
+// lowActive tells whether the low-integrity profile is in use. It is a
+// variable so tests can turn the profile on without a low-integrity token.
+var lowActive = LowIntegrity
+
+// lowSeedOnce guards the one-time copy of the settings into the low profile.
+var lowSeedOnce sync.Once
 
 // Dir returns the person's yy folder.
 func Dir() (string, error) {
+	if lowActive() {
+		return lowDir()
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(home, ".yy"), nil
+}
+
+// StateDir returns the folder for yy's per-machine state: the audit key,
+// anchor and lock, the seal key, session locks and the native cache. It is
+// <user cache dir>/yy (%LOCALAPPDATA%\yy on Windows), or the low profile
+// folder when yy runs at low integrity.
+func StateDir() (string, error) {
+	if lowActive() {
+		return lowDir()
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(cache, "yy"), nil
+}
+
+// lowDir returns the low-integrity profile folder, making it and copying the
+// settings from ~/.yy the first time.
+func lowDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(home, "AppData", "LocalLow", "yy")
+	lowSeedOnce.Do(func() { seedLowProfile(filepath.Join(home, ".yy"), dir) })
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// lowSeedDirs are the folders of ~/.yy copied into the low profile: the
+// person's own settings and instructions. Chats, snapshots and the default
+// workspace are not copied: their stored paths point at the normal folder,
+// which a low-integrity process cannot write.
+var lowSeedDirs = map[string]bool{
+	"skills":   true,
+	"commands": true,
+	"memory":   true,
+	"memories": true,
+}
+
+// seedLowProfile copies the person's settings files (config.json, hooks.json
+// with their .sig sidecars, approvals, standing rules, models, auth,
+// AGENTS.md and the like) and lowSeedDirs from the normal folder into the low
+// profile. The audit trail is not copied: the low profile starts its own.
+func seedLowProfile(realDir, lowDir string) {
+	if err := os.MkdirAll(lowDir, 0o700); err != nil {
+		return
+	}
+	entries, err := os.ReadDir(realDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		src := filepath.Join(realDir, name)
+		dst := filepath.Join(lowDir, name)
+		if _, err := os.Lstat(dst); err == nil {
+			continue
+		}
+		if e.IsDir() {
+			if lowSeedDirs[name] {
+				_ = copyTree(src, dst)
+			}
+			continue
+		}
+		if !e.Type().IsRegular() || strings.HasPrefix(name, "audit.jsonl") {
+			continue
+		}
+		if data, err := os.ReadFile(src); err == nil {
+			_ = os.WriteFile(dst, data, 0o600)
+		}
+	}
 }
 
 // Path returns the file with name in the person's yy folder.

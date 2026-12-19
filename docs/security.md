@@ -290,6 +290,16 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 `memory/` 在首次读取/使用时自动移动到 `%USERPROFILE%\.yy\`；新旧两处同时存在时不合并、不删除旧目录。
 用户级 `AGENTS.md`、`skills/`、`commands/` 也都在这个目录下。
 
+- **低完整性启动使用独立配置档**：yy 以低完整性令牌运行时（例如从受限 shell 或沙箱宿主启动，完整性级别低于 Medium，
+  Windows 不允许它写 `%USERPROFILE%\.yy` 与 `%LOCALAPPDATA%\yy`），会把用户数据目录与状态目录都切到
+  `%USERPROFILE%\AppData\LocalLow\yy\`：首次进入时从 `~/.yy` 复制设置类文件（`config.json`、`hooks.json` 及其 `.sig`、
+  `approvals.json`、`standing_rules.json`、`models.json`、`auth.json`、`AGENTS.md` 等）与 `skills/`、`commands/`、`memory/`、`memories/`；
+  会话、快照、工作区、留底与审计链不复制，在该配置档下从空开始（`sessions/`、`snapshots/`、`workspace/`、`audit.jsonl`、
+  `seal.key`、`audit.key`、`audit.anchor`、`audit.lock`、`locks/` 都在 `AppData\LocalLow\yy\` 下，签名与审计校验针对该目录）。
+  mygo 自己的数据/缓存/日志目录（`mygo/`、`logs/`）同样指到该配置档。这是独立的聊天空间：`~/.yy` 里原有聊天与项目不会出现，
+  项目目录若仍在普通位置则对该进程只读（文件工具写入会失败）；从普通桌面或终端启动 yy 仍使用 `~/.yy`。
+  默认工作区失败即关闭的规则不变，低完整性下默认工作区是 `AppData\LocalLow\yy\workspace`。
+
 - **API key**：模型 API key 与可选的独立语音转写 key 保存在 `auth.json`，用 Windows DPAPI 封装成
   `{"protected":"<base64>","sttDpapi":"<base64>"}`（0600；只有当前 Windows 账户能解开，复制到别的账户无效）。
   `config.json` 不再写 key，可放心把配置发给别人排查问题。旧版本把 `apiKey` 写在 `config.json` 或明文写在
@@ -305,7 +315,8 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
   `%LOCALAPPDATA%\yy\`；外部锚点 `audit.anchor` 记录最后一条的序号与哈希。只改写、删除、插入或截断 `audit.jsonl`
   都会与锚点或链不一致而被 `Verify` 检出；写入与校验经跨进程锁 `audit.lock` 串行化，`detail` 先经 `Sanitize`
   折叠空白、把 URL 里的 `user:pass@` 与密钥形态（`sk-`、`ghp_`/`github_pat_`、`xox?-`、`AKIA`、JWT、`Bearer`、`Authorization`、`api_key=`/`password=` 等）打码为 `[redacted]` 并截到 300 字符（不记完整输出与文件内容）。窗口启动、headless 启动与导出前都会校验，
-  不通过时明确提示（窗口 Toast + 系统通知、headless 写 stderr），不会静默忽略。
+  不通过时明确提示（窗口 Toast + 系统通知、headless 写 stderr），不会静默忽略。低完整性启动时这些文件都在
+  `%USERPROFILE%\AppData\LocalLow\yy\`，校验的是该配置档自己的审计链，`~/.yy\audit.jsonl` 不被该进程校验或追加。
 - **明文 transcript**：`sessions/<id>/transcript.json`、`meta.json`、`journal.jsonl` 以明文 JSON/JSONL
   保存完整对话与工具结果（含文件内容、shell 输出、网页抓取文本、`web_search` 查询与结果、`ssh` 远端命令
   及其输出、`ssh_file` 读到的远端文件内容、浏览器工具读到的页面文本与 `browser_eval` 结果、`desktop_windows` 的窗口列表与
@@ -389,7 +400,7 @@ MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**�
   （`libghostty-vt-windows-amd64.dll`，来自 `github.com/egoist/mygo` 的 `libghostty-vt-befcdfd2c3a1` 发布），
   SHA-256 `53e8e2dd979702e8f2c48107af19be5a76efc2e88eb7cf1097218e899665da41`。
 - 分发：DLL 用 `//go:embed` 嵌在 `yy.exe` 内，所以发布只需要一个 exe。启动时 `prepareNativeTerminal`
-  把它释放到 `%LOCALAPPDATA%\yy\natives\<sha256>\ghostty-vt.dll`（先写临时文件再改名，避免半写文件被加载），
+  把它释放到 `%LOCALAPPDATA%\yy\natives\<sha256>\ghostty-vt.dll`（低完整性启动时为 `%USERPROFILE%\AppData\LocalLow\yy\natives\...`；先写临时文件再改名，避免半写文件被加载），
   每次启动都校验缓存文件的 SHA-256，不一致就重写，然后设置 `MYGO_GHOSTTY_VT` 指向它。
 - 缓存写不进去时，插件自己的查找顺序仍会加载 `yy.exe` 同目录的 `ghostty-vt.dll`。该库以当前用户权限加载，
   与用户目录里其他 DLL 的信任级别相同；不要把它放到他人可写的位置。
@@ -406,6 +417,7 @@ go test ./internal/desktop       # 窗口/鼠标/键盘参数归一化（键名�
 go test ./internal/sandbox       # 路径穿越/越界/模式解析；symlink/junction 越界拒绝；所有模式拒绝写 ~/.yy 下除 workspace/worktrees 外的路径（含经链接别名）；OpenWrite 按句柄校验最终路径、拒绝重解析点；路径规则表 floor/用户/preset/默认、双路径匹配、~ 与 %VAR% 展开、用户规则不能放宽 floor
 go test ./internal/hooks         # hooks.json 读取/签名/迁移、未签名不运行与 Pending/Confirm、事件命令执行、pre_tool 的 YY_TOOL/YY_TOOL_ARGS 与拒绝、matcher 过滤与不匹配不起进程、post_tool 的结果摘要与超时不阻断、可配 timeout_seconds、运行时程序黑名单（TestHookProgramBlacklist）、OnRun 回调（每次运行上报审计，缺失 hook 不回调）
 go test ./internal/seal          # 签名密钥（DPAPI 封装）签名/校验/旁路签名文件/原子写；篡改内容或签名不通过
+go test ./internal/yyhome        # 用户数据/状态目录；低完整性配置档（设置播种、会话/快照/审计不复制、目录与状态目录指向 AppData\LocalLow\yy）
 go test ./internal/dpapi         # Windows DPAPI 封装/解封与损坏数据处理
 go test ./internal/audit         # 审计 HMAC 哈希链、外部锚点、跨进程锁、篡改/删除/截断检出、Verify/Recent/Export、Sanitize（URL 凭据与密钥形态打码）
 go test ./internal/filelock      # 跨进程独占锁：占用时 Try 返回 ErrLocked、释放后可再取、With 串行化

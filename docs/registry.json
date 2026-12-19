@@ -15,7 +15,7 @@
     "date": "2026-12-19",
     "topic": "security",
     "as_of": "1dc56df",
-    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明; 2026-12-19 增 §3.1 产物预览不受信任渲染面（yyart:// + Untrusted + CSP）与测试命令；§3.1 模型产物预览隔离与 commitment:artifact-untrusted-preview 锚点; P5 更新 hooks 7 事件、post_tool/pre_compact/matcher/timeout_seconds 与测试命令"
+    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明; 2026-12-19 增 §3.1 产物预览不受信任渲染面（yyart:// + Untrusted + CSP）与测试命令；§3.1 模型产物预览隔离与 commitment:artifact-untrusted-preview 锚点; P5 更新 hooks 7 事件、post_tool/pre_compact/matcher/timeout_seconds 与测试命令; 2026-12-19 增低完整性启动配置档（AppData\\LocalLow\\yy）说明与 internal/yyhome 测试命令"
   },
   {
     "path": "docs/release.md",
@@ -160,7 +160,7 @@
     "date": "2026-12-19",
     "topic": "handover",
     "as_of": "2f9f481",
-    "note": "当前状态与门禁入口；§2 含 P5 能力补齐（§81）、P6 发版准备（§82）、真机走查修复（§83：工具卡片折叠列表、安全页顺序、审计不可用分类）与聊天切换/启动性能修复（§84），历史范围 §1–§84"
+    "note": "当前状态与入口；2026-12-19 记录浅色悬浮高亮修复与低完整性启动配置档（§85），历史范围 §1–§85"
   },
   {
     "path": "docs/handover-log.md",
@@ -168,7 +168,7 @@
     "title": "yy 交接日志（历史批次，只追加）",
     "date": "2026-12-19",
     "topic": "handover-log",
-    "note": "只追加；最新批次在文末（§84 聊天切换与启动性能修复）；2026-12-18 从 handover.md 切分"
+    "note": "只追加历史批次；最新在文末（§85 浅色悬浮高亮修复与低完整性启动配置档）"
   },
   {
     "path": "docs/reference/teststudio/agent-harness-cross-validation.md",

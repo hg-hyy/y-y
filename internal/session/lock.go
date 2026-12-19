@@ -26,6 +26,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"yy/internal/yyhome"
 
 	"yy/internal/filelock"
 )
@@ -141,8 +142,8 @@ func lockKey(dir string) string {
 
 // locksDir is where the lock files live, outside every session folder.
 func locksDir() string {
-	if base, err := os.UserCacheDir(); err == nil && base != "" {
-		return filepath.Join(base, "yy", "locks")
+	if base, err := yyhome.StateDir(); err == nil && base != "" {
+		return filepath.Join(base, "locks")
 	}
 	return filepath.Join(os.TempDir(), "yy-locks")
 }

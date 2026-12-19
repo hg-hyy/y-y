@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"yy/internal/applog"
+	"yy/internal/yyhome"
 )
 
 // ghosttyVT is libghostty-vt for Windows on x86-64, embedded so that a
@@ -37,11 +38,11 @@ func PrepareNativeTerminal() {
 	if os.Getenv("MYGO_GHOSTTY_VT") != "" {
 		return
 	}
-	dir, err := os.UserCacheDir()
+	dir, err := yyhome.StateDir()
 	if err != nil {
 		return
 	}
-	path := filepath.Join(dir, "yy", "natives", ghosttyVTSum, "ghostty-vt.dll")
+	path := filepath.Join(dir, "natives", ghosttyVTSum, "ghostty-vt.dll")
 	if st, err := os.Stat(path); err == nil && st.Size() == int64(len(ghosttyVT)) {
 		// The cache is in the user's own profile; still, only a copy that
 		// matches the embedded bytes is used, so a damaged or replaced

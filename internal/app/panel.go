@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"yy/internal/platform"
 	"yy/internal/ui/kit"
+	"yy/internal/yyhome"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -119,16 +120,17 @@ func homeDir() string {
 }
 
 // defaultWorkspaceDir makes the folder a chat without a project works in:
-// %USERPROFILE%\.yy\workspace, kept apart from yy's own data folders. It
-// fails closed: when the folder cannot be made the caller gets an error and
-// no folder, never a fallback to the user's home folder (which would turn
-// .ssh and the rest of the profile into "inside the workspace").
+// %USERPROFILE%\.yy\workspace (or the low profile's workspace when yy runs at
+// low integrity), kept apart from yy's own data folders. It fails closed:
+// when the folder cannot be made the caller gets an error and no folder,
+// never a fallback to the user's home folder (which would turn .ssh and the
+// rest of the profile into "inside the workspace").
 func defaultWorkspaceDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return "", errors.New("the default workspace folder is unavailable: the user's home folder could not be found")
+	root, err := yyhome.Dir()
+	if err != nil || root == "" {
+		return "", errors.New("the default workspace folder is unavailable: the user's yy folder could not be found")
 	}
-	dir := filepath.Join(home, ".yy", "workspace")
+	dir := filepath.Join(root, "workspace")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("the default workspace folder %s could not be created: %v. Create it, or open the chat under a project folder", dir, err)
 	}

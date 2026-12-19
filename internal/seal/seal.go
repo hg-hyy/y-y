@@ -19,6 +19,7 @@ import (
 
 	"yy/internal/dpapi"
 	"yy/internal/filelock"
+	"yy/internal/yyhome"
 )
 
 const (
@@ -30,13 +31,10 @@ const (
 )
 
 // stateDir is %LOCALAPPDATA%\yy on Windows (os.UserCacheDir), outside the
-// person's ~/.yy folder.
+// person's ~/.yy folder; at low integrity it is the low profile folder,
+// which the process can write.
 func stateDir() (string, error) {
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(cache, "yy"), nil
+	return yyhome.StateDir()
 }
 
 // Key returns the 32-byte HMAC key, creating and DPAPI-sealing it on first

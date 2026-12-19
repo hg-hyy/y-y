@@ -298,14 +298,17 @@ cmd/yy 12 0
 # startup performance - chatDir (context.go) skips the git root lookup in the
 # explorer, terminal and @ menu (projects.go, terminal.go, atref.go), with
 # TestChatDirMatchesFolderFor in projects_test.go.
-internal/app 23020 25033
+# internal/app prod 23020 -> 23040: low-integrity profile - mygo paths in entry.go, userDir in context.go and defaultWorkspaceDir in panel.go follow yyhome.
+internal/app 23040 25033
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
 # compaction.
 internal/runtime 2185 91
-internal/platform 721 69
-internal/ui/kit 206 0
+# internal/platform prod 721 -> 722: the native cache path follows yyhome.StateDir().
+internal/platform 722 69
+# internal/ui/kit prod 206 -> 210, test 0 -> 25: light hover color no longer equals the sidebar, with TestHoverIsVisible.
+internal/ui/kit 210 25
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -668,4 +671,5 @@ internal/ossandbox 1005 344
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.
-internal/yyhome 147 117
+# internal/yyhome prod 147 -> 320, test 117 -> 212: low-integrity profile (integrity_windows.go, StateDir, settings seeding) with low_test.go.
+internal/yyhome 320 212

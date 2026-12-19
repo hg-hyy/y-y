@@ -42,14 +42,15 @@ type folderInfo struct {
 	project string
 }
 
-// userDir is the person's yy folder, %USERPROFILE%\.yy, "" when the home
-// folder cannot be found. It holds AGENTS.md, skills/ and commands/.
+// userDir is the person's yy folder, %USERPROFILE%\.yy (or the low-integrity
+// profile when yy runs at low integrity), "" when the folder cannot be found.
+// It holds AGENTS.md, skills/ and commands/.
 func userDir() string {
-	home := homeDir()
-	if home == "" {
+	dir, err := yyhome.Dir()
+	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".yy")
+	return dir
 }
 
 // userFile is the person's AGENTS.md in the user folder:

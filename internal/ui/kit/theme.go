@@ -8,11 +8,15 @@ import (
 // The palette of yy, in light and dark. style.LightDark colors resolve to the
 // one the window's theme shows, so a view names a color once.
 var (
-	BgWindow     = style.LightDark(style.Hex("#EFEFF2"), style.Hex("#08080A"))
-	BgSidebar    = style.LightDark(style.Hex("#E9E9EE"), style.Hex("#0C0C0F"))
-	BgCard       = style.LightDark(style.Hex("#FFFFFF"), style.Hex("#141416"))
-	BgField      = style.LightDark(style.Hex("#F4F4F6"), style.Hex("#1E1E22"))
-	BgFieldHover = style.LightDark(style.Hex("#E9E9EE"), style.Hex("#26262B"))
+	BgWindow  = style.LightDark(style.Hex("#EFEFF2"), style.Hex("#08080A"))
+	BgSidebar = style.LightDark(style.Hex("#E9E9EE"), style.Hex("#0C0C0F"))
+	BgCard    = style.LightDark(style.Hex("#FFFFFF"), style.Hex("#141416"))
+	BgField   = style.LightDark(style.Hex("#F4F4F6"), style.Hex("#1E1E22"))
+	// BgFieldHover is one step darker than BgField in light mode and stays
+	// clearly apart from BgSidebar: it used to equal the sidebar color, which
+	// made the hover highlight of the sidebar's buttons and group titles
+	// vanish in the light theme.
+	BgFieldHover = style.LightDark(style.Hex("#DFDFE7"), style.Hex("#26262B"))
 	BgNavHover   = style.LightDark(style.Hex("#DFDFE7"), style.Hex("#1E1E24"))
 	BgNavActive  = style.LightDark(style.Hex("#D3D3DF"), style.Hex("#2E2E38"))
 	BgBubble     = style.LightDark(style.Hex("#EFEFF3"), style.Hex("#242428"))
