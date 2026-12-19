@@ -415,3 +415,15 @@
 - **步骤 B（已完成）**：新增 `internal/desktop`（Windows 截屏/列窗口/聚焦/鼠标键盘）与 5 个 `desktop_*` 工具（仅 Windows 挂载，位置 `browser_*` 之后、`now` 之前；`/plan` 与 `/tools off` 不挂载）；`approval.externalTool` 含 `desktop_*`（`auto`/`network`/`always` 询问、`unsafe` 放行、不可记住）；`policy` 的桌面红线（`desktop_keyboard type` 文本按命令红线、`win+r`/`win+l`/`alt+f4` 硬拒）；`shortcuts.stop`（默认 `ctrl+alt+esc`）为第 4 个全局急停键，取消运行 ctx 时桌面工具循环立即中断；提示词/schema/flow/审批/红线测试按 `desktop.Supported()` 条件化（Windows 25 工具、schema 预算 9340；非 Windows 20 / 7848）；`internal/archtest` 预算新增 `internal/desktop 847 177` 并上调 app/approval/policy/prompt/tools（同次注释）。
 - **文档**：README、`docs/security.md`、`docs/port-design.md` 口径与文末补充、`docs/handover.md` §19/§20、`CHANGELOG.md`、`.ai-memory/*`、`.workbuddy/memory/2026-12-17.md`。
 - **后续可选**：真机验证桌面工具（审批弹窗、截图进上下文、鼠标键盘、急停键、`desktop_focus` 被系统拒绝时的提示）。
+
+## 10. 2026-12-19 auto-pr 工作流（P0–P2，已启用）
+
+- **目标**：把「一个 issue → 一个 worktree 分支 → 先写失败测试 → 真实验证 → 带证据开 PR → CI 看守 → 按路径风险合并 → retro 变自动检查」固化成仓库内的脚本与 skills：agent 可自跑低/中风险改动，高风险改动必须由人合并。
+- **部件**：
+  - `scripts/auto-pr/risk_tier.py`：按改动路径取最高风险级。low = `docs/`、`README.md`、`CHANGELOG.md` 等；high（必须人合）= `.github/`、`.agents/`、`scripts/auto-pr/`、`internal/{hooks,approval,policy,guard,sandbox,ossandbox,procjob,seal,dpapi,archtest}/`、`docs/registry.json`、`go.mod`/`go.sum`、`mygo.json`、`build.cmd`/`release.cmd` 等「裁判自身」路径；其余 medium。
+  - `scripts/auto-pr/gh.py`：GitHub REST 封装（issue / PR / checks / 失败 job 日志 / merge）。token 只从 `~/.yy/github-token` 或环境变量读，错误信息脱敏；`pr merge` 自己复核风险级与 CI 状态，不依赖调用方记得规则。
+  - `scripts/auto-pr/guard.py`：`pre_tool` 守卫，接在 yy 的 `internal/hooks` 新事件 `pre_tool` 上（环境变量 `YY_TOOL`/`YY_TOOL_ARGS`，由 `approval.Guard` 在工具执行前调用，与 bash 同一 OS 沙箱），拒绝读 token 文件、直接 push main、合并含 high 路径改动的分支（风险算不出也拒绝，fail closed）。
+  - `scripts/auto-pr/check_pr.py` + CI 作业 `PR evidence (pull_request)`（`.github/workflows/ci.yml`）：校验 PR 正文不是空模板、有 `Closes #n`、风险段与改动文件一致、验收表逐行 `[x]` 且有证据、六条必填证据已勾选；high 风险 PR 还需作者之外的人批准（取不到评审即 fail closed）。
+  - `.agents/skills/auto-pr{,-spec,-tdd,-verify,-pr,-retro}/SKILL.md`：六步流程（spec / tdd / verify / pr / retro 与总览）；`.github/pull_request_template.md`：PR 证据模板。
+- **启用方式**：fine-grained PAT 写入 `~/.yy/github-token`（`icacls` 仅当前用户可读写）；`~/.yy/hooks.json` 配 `pre_tool` 并签名（设置 › 安全 › Hooks 核对哈希后 Confirm）；可选 `/schedule add every 30m ...` 定时扫 open issue。详见 `scripts/auto-pr/README.md`。
+- **验收**：`python scripts/auto-pr/test_check_pr.py` 11 个用例通过；用 yy 的 `hooks.Runner` 在开启 OS 沙箱下实测守卫拒绝 `git push origin main`、放行普通命令与 `read_file`；首个真实 issue（#1，docs 改动）走完建 issue → 分支 → 证据 PR → `pr checks --wait`（含 `PR evidence` 作业）→ `pr merge --method squash`。
