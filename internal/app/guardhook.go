@@ -1,10 +1,12 @@
 // The app side of the approval guard: the audit entry for a refusal by the
-// guard lists, and the person's pre_tool hook, which runs before every tool
-// call and refuses it with its stderr when the hook fails.
+// guard lists, the person's pre_tool hook, which runs before every tool
+// call and refuses it with its stderr when the hook fails, and the observe-
+// only post_tool hook, which runs after the call returns.
 package app
 
 import (
 	"context"
+	"fmt"
 
 	"yy/internal/approval"
 	"yy/internal/audit"
@@ -39,4 +41,43 @@ func (a *app) preToolHook(ctx context.Context, tool, args string) (string, bool)
 		return "", false
 	}
 	return "the call was refused by the pre_tool hook: " + reason, true
+}
+
+// postToolHook adapts hooks.Runner.PostTool to approval.GuardConfig.PostTool.
+// It runs the observe-only hook in the workspace folder behind the same OS
+// sandbox as bash and the other hooks. The hook's exit code never changes
+// the tool's result, and a tool that does not match the configured matcher
+// starts no hook process.
+func (a *app) postToolHook(ctx context.Context, tool, args string, result any, err error) {
+	cfg := a.cfg.Hooks
+	if !(hooks.Runner{Config: cfg}).Enabled(hooks.EventPostTool) || !cfg.MatchesTool(tool) {
+		return
+	}
+	ws := a.workspace(ctx)
+	sh, findErr := tools.FindShell("")
+	if findErr != nil {
+		return
+	}
+	runner := hooks.Runner{Config: cfg, Shell: sh, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
+		Sandbox: a.osSandbox(ws), BlockNetwork: a.cfg.shellNetworkBlocked()}
+	text, ok := toolResultSummary(result, err)
+	runner.PostTool(ctx, ws.Root, tool, args, text, ok)
+}
+
+// toolResultSummary turns a tool call's return value into the text and
+// success flag a post_tool hook sees.
+func toolResultSummary(result any, err error) (string, bool) {
+	if err != nil {
+		return err.Error(), false
+	}
+	switch v := result.(type) {
+	case nil:
+		return "", true
+	case string:
+		return v, true
+	case []byte:
+		return string(v), true
+	default:
+		return fmt.Sprint(v), true
+	}
 }

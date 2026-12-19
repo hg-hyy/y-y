@@ -25,6 +25,10 @@ type GuardConfig struct {
 	// call executes: a non-empty reason with blocked true refuses the call
 	// and becomes its result string.
 	PreTool func(ctx context.Context, tool, args string) (reason string, blocked bool)
+	// PostTool, when set, is called after a permitted call returns, with the
+	// tool's result (or error). It observes only: it cannot change the
+	// result or fail the call.
+	PostTool func(ctx context.Context, tool, args string, result any, err error)
 }
 
 // Guard is the second line of defense: a function middleware that refuses a
@@ -83,6 +87,10 @@ func Guard(cfg GuardConfig) agent.Middleware {
 		if cfg.OnInvoke != nil {
 			cfg.OnInvoke(ctx, call)
 		}
-		return next(WithCallID(ctx, inv.CallID))
+		result, err := next(WithCallID(ctx, inv.CallID))
+		if cfg.PostTool != nil {
+			cfg.PostTool(ctx, name, inv.Arguments, result, err)
+		}
+		return result, err
 	}}
 }

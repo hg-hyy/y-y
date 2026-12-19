@@ -38,9 +38,12 @@ const (
 	// researchMaxChars bounds the report the subagent hands back, so a long
 	// report cannot fill the main chat's transcript.
 	researchMaxChars = 8000
-	// researchTimeout bounds one subagent run.
-	researchTimeout = 2 * time.Minute
 )
+
+// researchTimeout bounds one subagent run. It is a variable so a test can
+// shorten it; the default two minutes keeps a runaway subagent from holding
+// the turn.
+var researchTimeout = 2 * time.Minute
 
 // researchInstructions is the subagent's whole system prompt: it is a
 // read-only researcher, answers the one question it was given, and ends with

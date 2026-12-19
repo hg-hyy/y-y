@@ -604,3 +604,55 @@ func TestGuardPreToolRefusesCall(t *testing.T) {
 		t.Fatalf("tool result = %q, want the pre_tool reason", result)
 	}
 }
+
+// TestGuardPostToolObservesResult checks GuardConfig.PostTool runs after the
+// tool returns with its result, and cannot change what the model sees.
+func TestGuardPostToolObservesResult(t *testing.T) {
+	var calls atomic.Int32
+	args, _ := json.Marshal(map[string]string{"path": "a.txt"})
+	prov := &scriptedProvider{reply: callOnceThenReply("call-1", "read_file", string(args))}
+	type seen struct {
+		tool   string
+		args   string
+		result any
+		err    error
+	}
+	var got []seen
+	ag := agent.New(agent.ProviderConfig{
+		ProviderName: "test",
+		Run:          prov.run,
+		RunLoop:      toolautocall.New(toolautocall.Config{}),
+	}, agent.Config{
+		Name:  "test",
+		Tools: []tool.Tool{testTool("read_file", "path", false, &calls)},
+		Middlewares: []agent.Middleware{
+			Guard(GuardConfig{
+				PostTool: func(_ context.Context, toolName, toolArgs string, result any, err error) {
+					got = append(got, seen{tool: toolName, args: toolArgs, result: result, err: err})
+				},
+			}),
+			ToolApproval(func() Mode { return Auto }),
+		},
+	})
+	sess, err := ag.CreateSession(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridge := &Bridge{Mode: func() Mode { return Auto }}
+	if err := bridge.Run(t.Context(), ag, []agent.Option{agent.WithSession(sess), agent.Stream(true)},
+		[]*message.Message{message.NewText("go")}, nil); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if len(got) != 1 || got[0].tool != "read_file" || got[0].err != nil {
+		t.Fatalf("post_tool saw %+v, want one successful read_file call", got)
+	}
+	if s, _ := got[0].result.(string); !strings.Contains(s, "ran read_file") {
+		t.Fatalf("post_tool result = %v, want the tool's result", got[0].result)
+	}
+	if len(prov.seen) < 2 {
+		t.Fatalf("the model was called %d times, want a follow-up after the tool result", len(prov.seen))
+	}
+	if result := lastToolResult(prov.seen[len(prov.seen)-1]); !strings.Contains(result, "ran read_file") {
+		t.Fatalf("tool result = %q, want the tool's own result unchanged", result)
+	}
+}

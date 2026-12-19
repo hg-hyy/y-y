@@ -133,6 +133,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 			OnRefusal:     a.redlineRefused,
 			OnRuleRefusal: a.ruleRefused,
 			PreTool:       a.preToolHook,
+			PostTool:      a.postToolHook,
 		}),
 		// The approval middleware asks the mode whether a call may run
 		// on its own, and surfaces the rest to the Bridge.
@@ -182,6 +183,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 		WindowTokens:     window,
 		ReserveTokens:    m.cfg.Compaction.reserveFor(window),
 		KeepRecentTokens: m.cfg.Compaction.KeepRecentTokens,
+		Tiers:            m.cfg.Compaction.tiers(),
 	}, summarizer(client, m.cfg.Model))
 	m.window = modelWin
 	m.mcp = mcpClient
@@ -420,6 +422,9 @@ func (a *app) takeSnapshot(ctx context.Context, root string) {
 // runBash runs one shell command in the workspace folder. The person's hooks
 // run around it: a failing pre_bash hook refuses the command and its reason
 // becomes the tool result; post_bash is best effort and never fails the turn.
+// With bash.cwd_tracking on, a plain `cd` inside the workspace carries over to
+// the next command of the turn; a cd that leaves the workspace refuses the
+// command.
 func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	ws := a.workspace(ctx)
 	if ws.Unavailable != nil {
@@ -429,9 +434,27 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	if err != nil {
 		return toolText("", err)
 	}
+	rc := runFrom(ctx)
+	dir := ws.Root
+	nextCwd := ""
+	tracking := a.cfg.Bash.cwdTracking() && rc != nil
+	if tracking {
+		dir = rc.currentCwd(ws.Root)
+		if !pathWithinRoot(ws.Root, dir) {
+			dir = ws.Root
+			rc.setCwd(dir)
+		}
+		next, changed, refused := bashCwdAfter(dir, ws.Root, in.Command)
+		if refused != "" {
+			return toolText("the command was not run: "+refused, nil)
+		}
+		if changed {
+			nextCwd = next
+		}
+	}
 	runner := hooks.Runner{Config: a.cfg.Hooks, Shell: sh, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
 		Sandbox: a.osSandbox(ws), BlockNetwork: a.cfg.shellNetworkBlocked()}
-	if reason, blocked := runner.PreBash(ctx, ws.Root, in.Command); blocked {
+	if reason, blocked := runner.PreBash(ctx, dir, in.Command); blocked {
 		return toolText("the command was refused by the pre_bash hook: "+reason, nil)
 	}
 	timeout := tools.DefaultTimeout
@@ -441,7 +464,7 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	maxChars := a.cfg.outputMaxChars()
 	res, err := sh.Exec(ctx, tools.ShellRun{
 		Command:      in.Command,
-		Dir:          ws.Root,
+		Dir:          dir,
 		Timeout:      timeout,
 		MaxChars:     maxChars,
 		BlockProgram: programBlocker(),
@@ -451,8 +474,11 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	if err != nil {
 		return toolText("", err)
 	}
+	if tracking && nextCwd != "" && res.Code == 0 {
+		rc.setCwd(nextCwd)
+	}
 	a.auditBlockedPrograms(ctx, "bash", res.Blocked)
-	runner.Fire(ctx, hooks.EventPostBash, ws.Root,
+	runner.Fire(ctx, hooks.EventPostBash, dir,
 		"YY_BASH_COMMAND="+in.Command,
 		"YY_BASH_EXIT="+strconv.Itoa(res.Code))
 	full := tools.ShellOutput(res, timeout)
@@ -516,6 +542,8 @@ type runContext struct {
 	sessionID string
 	root      string
 	cwd       string
+	// cwdMu guards cwd, which the bash tool updates when cwd tracking is on.
+	cwdMu sync.Mutex
 	// project is the chat's project folder, "" when it has none. It stays
 	// the project folder in a git worktree, so the worktree shares the
 	// project's long-term memory.
@@ -537,6 +565,24 @@ type runKey struct{}
 func runFrom(ctx context.Context) *runContext {
 	rc, _ := ctx.Value(runKey{}).(*runContext)
 	return rc
+}
+
+// currentCwd returns the working directory the next bash command runs in:
+// the tracked directory while cwd tracking is on, else the workspace root.
+func (rc *runContext) currentCwd(root string) string {
+	rc.cwdMu.Lock()
+	defer rc.cwdMu.Unlock()
+	if rc.cwd == "" {
+		return root
+	}
+	return rc.cwd
+}
+
+// setCwd records the working directory the next bash command runs in.
+func (rc *runContext) setCwd(dir string) {
+	rc.cwdMu.Lock()
+	defer rc.cwdMu.Unlock()
+	rc.cwd = dir
 }
 
 // turnKey carries the turn through the context, so a function middleware

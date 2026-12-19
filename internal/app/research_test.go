@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/microsoft/agent-framework-go/agent"
@@ -15,6 +16,44 @@ import (
 	"yy/internal/approval"
 	"yy/internal/sandbox"
 )
+
+// TestResearchIsOffByDefault checks the read-only subagent stays off the
+// default tool surface: the group is opt-in, so a default session offers no
+// research tool.
+func TestResearchIsOffByDefault(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, tt := projectAppWithEdit(t, dir, baseURL, boolPtr(true), nil)
+	sendAndWait(t, tt, a, "hello")
+	if names := toolNamesOf(fm.bodyAt(0)); hasString(names, "research") {
+		t.Fatalf("the default surface mounts research: %v", names)
+	}
+}
+
+// TestResearchTimeoutBoundsRun checks one subagent run is cut off at its
+// timeout instead of holding the turn: the slow model call is cancelled and
+// the main agent gets an Error result it can recover from.
+func TestResearchTimeoutBoundsRun(t *testing.T) {
+	isolateProfile(t)
+	fm, baseURL := newFakeModel(t, modelTurn{text: "late report", delay: 5 * time.Second})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	old := researchTimeout
+	researchTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { researchTimeout = old })
+	ctx := sandbox.WithWorkspace(context.Background(), t.TempDir(), sandbox.WorkspaceWrite)
+	start := time.Now()
+	got := a.research(ctx, "slow question")
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("research took %s, want the timeout to stop it near 200ms", elapsed)
+	}
+	if !strings.Contains(got, "Error: research subagent stopped") {
+		t.Fatalf("research = %q, want a timeout stop", got)
+	}
+	if fm.requests() != 1 {
+		t.Fatalf("subagent requests = %d, want 1", fm.requests())
+	}
+}
 
 // TestResearchToolPoolIsReadOnly locks the subagent's tool set: the parent's
 // pool cut down to the read-only definition, with nothing that writes, runs

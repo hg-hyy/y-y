@@ -2,7 +2,8 @@
 // the user's hooks.json file. A pre_bash hook that fails refuses the command
 // and its stderr becomes the reason the model sees; a pre_tool hook that
 // fails refuses the tool call the same way; the other hooks are best effort
-// and never stop a turn.
+// and never stop a turn. An optional matcher filters the tool hooks by tool
+// name, so a post_tool hook can run only after the tools it names.
 package hooks
 
 import (
@@ -19,27 +20,68 @@ const (
 	EventSessionStart = "on_session_start"
 	EventPreBash      = "pre_bash"
 	EventPreTool      = "pre_tool"
+	EventPostTool     = "post_tool"
 	EventPostBash     = "post_bash"
+	EventPreCompact   = "pre_compact"
 	EventPostTurn     = "post_turn"
 )
 
 // DefaultTimeout bounds one hook run.
 const DefaultTimeout = 30 * time.Second
 
+// ResultSummaryChars bounds the tool result text a post_tool hook sees in
+// YY_TOOL_RESULT, so a large result never overflows the environment block.
+const ResultSummaryChars = 2000
+
 // Config is the hooks section of the user's hooks.json file.
 type Config struct {
 	OnSessionStart string `json:"on_session_start,omitempty"`
 	PreBash        string `json:"pre_bash,omitempty"`
 	PreTool        string `json:"pre_tool,omitempty"`
+	PostTool       string `json:"post_tool,omitempty"`
 	PostBash       string `json:"post_bash,omitempty"`
+	PreCompact     string `json:"pre_compact,omitempty"`
 	PostTurn       string `json:"post_turn,omitempty"`
+	// Matcher filters the pre_tool and post_tool hooks by tool name: empty
+	// or "*" matches every tool, a trailing "*" matches a prefix (so
+	// "mcp__*" matches the MCP tools), and anything else must be the exact
+	// tool name. A tool that does not match starts no hook process.
+	Matcher string `json:"matcher,omitempty"`
+	// TimeoutSeconds bounds one hook run; zero means DefaultTimeout.
+	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
 }
 
 // Empty reports whether no hook is configured.
 func (c Config) Empty() bool {
 	return strings.TrimSpace(c.OnSessionStart) == "" && strings.TrimSpace(c.PreBash) == "" &&
-		strings.TrimSpace(c.PreTool) == "" && strings.TrimSpace(c.PostBash) == "" &&
+		strings.TrimSpace(c.PreTool) == "" && strings.TrimSpace(c.PostTool) == "" &&
+		strings.TrimSpace(c.PostBash) == "" && strings.TrimSpace(c.PreCompact) == "" &&
 		strings.TrimSpace(c.PostTurn) == ""
+}
+
+// MatchesTool reports whether the matcher lets a tool hook run for the named
+// tool.
+func (c Config) MatchesTool(tool string) bool {
+	m := strings.TrimSpace(c.Matcher)
+	if m == "" || m == "*" {
+		return true
+	}
+	if strings.HasSuffix(m, "*") {
+		return strings.HasPrefix(tool, strings.TrimSuffix(m, "*"))
+	}
+	return tool == m
+}
+
+// timeout returns the bound for one hook run: the runner's own timeout wins,
+// then the configured timeout_seconds, then DefaultTimeout.
+func (c Config) timeout(override time.Duration) time.Duration {
+	if override > 0 {
+		return override
+	}
+	if c.TimeoutSeconds > 0 {
+		return time.Duration(c.TimeoutSeconds) * time.Second
+	}
+	return DefaultTimeout
 }
 
 // command returns the command configured for an event.
@@ -51,8 +93,12 @@ func (c Config) command(event string) string {
 		return strings.TrimSpace(c.PreBash)
 	case EventPreTool:
 		return strings.TrimSpace(c.PreTool)
+	case EventPostTool:
+		return strings.TrimSpace(c.PostTool)
 	case EventPostBash:
 		return strings.TrimSpace(c.PostBash)
+	case EventPreCompact:
+		return strings.TrimSpace(c.PreCompact)
 	case EventPostTurn:
 		return strings.TrimSpace(c.PostTurn)
 	}
@@ -132,10 +178,7 @@ func (r Runner) run(ctx context.Context, cmd, event, dir string, extraEnv ...str
 		}
 		sh = found
 	}
-	timeout := r.Timeout
-	if timeout <= 0 {
-		timeout = DefaultTimeout
-	}
+	timeout := r.Config.timeout(r.Timeout)
 	env := []string{"YY_HOOK=" + event}
 	env = append(env, r.Env...)
 	env = append(env, extraEnv...)
@@ -174,12 +217,41 @@ func (r Runner) PreBash(ctx context.Context, dir, command string) (refusal strin
 
 // PreTool runs the pre_tool hook before any tool call. The tool's name is in
 // YY_TOOL and its arguments JSON in YY_TOOL_ARGS. A failing hook refuses the
-// call with the same rules as pre_bash.
+// call with the same rules as pre_bash. A tool that does not match the
+// configured matcher starts no hook.
 func (r Runner) PreTool(ctx context.Context, dir, tool, args string) (refusal string, blocked bool) {
-	if !r.Enabled(EventPreTool) {
+	if !r.Enabled(EventPreTool) || !r.Config.MatchesTool(tool) {
 		return "", false
 	}
 	return refusalFor(EventPreTool, r.Run(ctx, EventPreTool, dir, "YY_TOOL="+tool, "YY_TOOL_ARGS="+args))
+}
+
+// PostTool runs the post_tool hook after a tool call. It is observe-only: a
+// failing or timed-out hook never changes the tool's result. The tool's name
+// is in YY_TOOL, its arguments JSON in YY_TOOL_ARGS, a bounded summary of
+// the result in YY_TOOL_RESULT and "1"/"0" in YY_TOOL_OK. A tool that does
+// not match the configured matcher starts no hook.
+func (r Runner) PostTool(ctx context.Context, dir, tool, args, result string, ok bool) {
+	if !r.Enabled(EventPostTool) || !r.Config.MatchesTool(tool) {
+		return
+	}
+	okText := "0"
+	if ok {
+		okText = "1"
+	}
+	_ = r.Run(ctx, EventPostTool, dir,
+		"YY_TOOL="+tool, "YY_TOOL_ARGS="+args,
+		"YY_TOOL_RESULT="+SummarizeResult(result), "YY_TOOL_OK="+okText)
+}
+
+// SummarizeResult trims a tool result to the bounded text a post_tool hook
+// sees in YY_TOOL_RESULT.
+func SummarizeResult(result string) string {
+	s := strings.TrimSpace(result)
+	if r := []rune(s); len(r) > ResultSummaryChars {
+		return string(r[:ResultSummaryChars]) + "…[truncated]"
+	}
+	return s
 }
 
 // refusalFor turns one blocking hook run into the refusal the model sees.

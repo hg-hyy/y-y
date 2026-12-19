@@ -25,7 +25,9 @@ func hookHashLines(c hooks.Config) []string {
 		{"on_session_start", c.OnSessionStart},
 		{"pre_bash", c.PreBash},
 		{"pre_tool", c.PreTool},
+		{"post_tool", c.PostTool},
 		{"post_bash", c.PostBash},
+		{"pre_compact", c.PreCompact},
 		{"post_turn", c.PostTurn},
 	} {
 		if h.command != "" {

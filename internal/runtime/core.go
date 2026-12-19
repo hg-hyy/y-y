@@ -145,6 +145,7 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	// outgrown the model's window; it is off unless the config enables it. A
 	// failure is logged and the turn goes on with the history as it is.
 	if c.CompactionOn {
+		runner.Fire(ctx, hooks.EventPreCompact, root, "YY_COMPACT=auto")
 		if res, err := c.Compact(ctx, store, false); err != nil {
 			applog.Printf("automatic compaction failed (chat %d, model %s): %v", conv, c.Model, err)
 			if c.CompactFailed != nil {
@@ -209,6 +210,7 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 		// now (even below the threshold, which may produce an extra model
 		// call) and send the same turn again.
 		applog.Printf("context overflow (chat %d, model %s): forcing compaction and retrying", conv, c.Model)
+		runner.Fire(ctx, hooks.EventPreCompact, root, "YY_COMPACT=overflow")
 		res, cerr := c.Compact(ctx, store, true)
 		if cerr != nil {
 			applog.Printf("forced compaction failed (chat %d): %v", conv, cerr)

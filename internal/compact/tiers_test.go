@@ -1,0 +1,208 @@
+package compact
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/microsoft/agent-framework-go/message"
+)
+
+// toolTurn builds one turn with a user message and a bash call whose result
+// is longResult(resultChars) characters.
+func toolTurn(turn, userChars, resultChars int) []*message.Message {
+	user := msg(message.RoleUser, fmt.Sprintf("turn %d ", turn)+strings.Repeat("u", userChars))
+	callID := fmt.Sprintf("c%d", turn)
+	call := &message.Message{Role: message.RoleAssistant, Contents: message.Contents{
+		&message.FunctionCallContent{CallID: callID, Name: "bash", Arguments: "{}"},
+	}}
+	result := &message.Message{Role: message.RoleTool, Contents: message.Contents{
+		&message.FunctionResultContent{CallID: callID, Result: longResult(resultChars)},
+	}}
+	return []*message.Message{user, call, result}
+}
+
+// toolHistory builds n turns of tool calls.
+func toolHistory(n, userChars, resultChars int) []*message.Message {
+	var items []*message.Message
+	for i := 1; i <= n; i++ {
+		items = append(items, toolTurn(i, userChars, resultChars)...)
+	}
+	return items
+}
+
+// longResult makes a multi-line result of at least n characters.
+func longResult(n int) string {
+	var sb strings.Builder
+	for i := 0; sb.Len() < n; i++ {
+		fmt.Fprintf(&sb, "line %03d: %s\n", i, strings.Repeat("x", 60))
+	}
+	return sb.String()
+}
+
+// TestTiersPruneOnlyPrunesOldToolResults checks that past half the window
+// only the cheap layer runs: tool results older than the protected turns are
+// shortened to head, marker and tail, the newest turns and the caller's
+// history are left alone, and the summarizer is not called.
+func TestTiersPruneOnlyPrunesOldToolResults(t *testing.T) {
+	sum := &countingSummarizer{}
+	// 5 turns of a 2000-char result sit just over 50% of a 5000 window and
+	// under 70%, and pruning drops them under the first threshold.
+	c := New(Config{WindowTokens: 5000, Tiers: true}, sum)
+	items := toolHistory(5, 0, 2000)
+	if !c.Needs(items) {
+		t.Fatalf("history of %d tokens does not need the first layer", c.percent(items))
+	}
+	out, res, err := c.Compact(context.Background(), items, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Compacted || res.Tier != "prune" {
+		t.Fatalf("result = %+v, want the prune layer", res)
+	}
+	if sum.count() != 0 {
+		t.Fatalf("summarizer called %d times, want 0 below the summary threshold", sum.count())
+	}
+	if res.AfterTokens >= res.BeforeTokens {
+		t.Fatalf("tokens did not drop: %d -> %d", res.BeforeTokens, res.AfterTokens)
+	}
+	// Turns 1-3 are older than the two protected turns and are pruned; turns
+	// 4 and 5 keep their whole result.
+	for i, m := range out {
+		if len(m.Contents) == 0 {
+			continue
+		}
+		fr, ok := m.Contents[0].(*message.FunctionResultContent)
+		if !ok {
+			continue
+		}
+		s := fr.Result.(string)
+		turn := i/3 + 1
+		pruned := strings.Contains(s, "chars pruned")
+		if turn <= 3 && !pruned {
+			t.Fatalf("turn %d result was not pruned: %.80q", turn, s)
+		}
+		if turn > 3 && pruned {
+			t.Fatalf("protected turn %d result was pruned", turn)
+		}
+		if turn == 1 {
+			lines := strings.Split(strings.TrimRight(longResult(2000), "\n"), "\n")
+			lastLine := lines[len(lines)-1]
+			if !strings.HasPrefix(s, "line 000:") || !strings.Contains(s, lastLine) {
+				t.Fatalf("pruned result does not keep head and tail lines: %.200q", s)
+			}
+		}
+	}
+	// The caller's list was not mutated.
+	if s := items[2].Contents[0].(*message.FunctionResultContent).Result.(string); len(s) < 2000 {
+		t.Fatalf("prune mutated the input history: %d chars", len(s))
+	}
+}
+
+// TestTiersSummaryPastSeventyPercent checks that past 70% the history is
+// summarized after pruning, and that the summary is the new first message.
+func TestTiersSummaryPastSeventyPercent(t *testing.T) {
+	sum := &countingSummarizer{}
+	c := New(Config{WindowTokens: 10000, Tiers: true}, sum)
+	items := toolHistory(6, 4500, 2000)
+	if p := c.percent(items); p < TierSummaryPercent {
+		t.Fatalf("history is at %d%% of the window, want at least %d%%", p, TierSummaryPercent)
+	}
+	out, res, err := c.Compact(context.Background(), items, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Compacted || res.Tier != "summary" {
+		t.Fatalf("result = %+v, want the summary layer", res)
+	}
+	if sum.count() != 1 {
+		t.Fatalf("summarizer called %d times, want 1", sum.count())
+	}
+	if len(out) == 0 || !strings.HasPrefix(out[0].String(), "[Summary]\n") {
+		t.Fatalf("first compacted message is not the summary: %v", out)
+	}
+	if res.AfterTokens >= res.BeforeTokens {
+		t.Fatalf("tokens did not drop: %d -> %d", res.BeforeTokens, res.AfterTokens)
+	}
+}
+
+// TestTiersCollapsePastNinetyPercent checks that when the summarized history
+// is still past 90% of the window, the hard collapse keeps the summary and
+// the newest few messages and notes the dropped range in the summary.
+func TestTiersCollapsePastNinetyPercent(t *testing.T) {
+	sum := &countingSummarizer{}
+	// A keep-recent target as large as the window makes the summary stop
+	// early, leaving the history past 90% so the collapse layer runs.
+	c := New(Config{WindowTokens: 10000, KeepRecentTokens: 10000, Tiers: true}, sum)
+	items := toolHistory(8, 4500, 2000)
+	if p := c.percent(items); p < TierCollapsePercent {
+		t.Fatalf("history is at %d%% of the window, want at least %d%%", p, TierCollapsePercent)
+	}
+	out, res, err := c.Compact(context.Background(), items, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Compacted || res.Tier != "collapse" {
+		t.Fatalf("result = %+v, want the collapse layer", res)
+	}
+	if len(out) == 0 || !strings.HasPrefix(out[0].String(), "[Summary]\n") {
+		t.Fatalf("first collapsed message is not the summary: %v", out)
+	}
+	if !strings.Contains(out[0].String(), "older history dropped") {
+		t.Fatalf("summary does not note the dropped range:\n%s", out[0].String())
+	}
+	if !strings.Contains(res.Summary, "older history dropped") {
+		t.Fatalf("result summary does not carry the note:\n%s", res.Summary)
+	}
+	if len(out) > 1+tierCollapseKeepMessages+2 {
+		t.Fatalf("collapse kept %d messages, want the summary plus at most %d newest", len(out), tierCollapseKeepMessages)
+	}
+	last := out[len(out)-1]
+	fr, ok := last.Contents[0].(*message.FunctionResultContent)
+	if !ok || !strings.Contains(fr.Result.(string), "line 000:") {
+		t.Fatalf("newest tool result was not kept: %.80q", last.String())
+	}
+}
+
+// TestTiersSummaryFailureLeavesHistoryAlone checks that a failed summary
+// under Tiers leaves the history as it was, pruning included, so the caller
+// can retry later.
+func TestTiersSummaryFailureLeavesHistoryAlone(t *testing.T) {
+	sum := &countingSummarizer{err: errors.New("summarizer down")}
+	c := New(Config{WindowTokens: 10000, Tiers: true}, sum)
+	items := toolHistory(6, 4500, 2000)
+	out, res, err := c.Compact(context.Background(), items, false)
+	if err == nil {
+		t.Fatal("summarizer error was swallowed")
+	}
+	if res.Compacted || res.Tier != "" {
+		t.Fatalf("failed summary reported compaction: %+v", res)
+	}
+	if len(out) != len(items) {
+		t.Fatalf("history changed on failure: %d -> %d items", len(items), len(out))
+	}
+	if s := out[2].Contents[0].(*message.FunctionResultContent).Result.(string); len(s) < 2000 {
+		t.Fatalf("failed summary kept a pruned result: %d chars", len(s))
+	}
+}
+
+// TestTiersOffUsesSingleThreshold checks the switch is off by default: with
+// Tiers unset the old threshold decides and a history under the limit is not
+// touched even past half the window.
+func TestTiersOffUsesSingleThreshold(t *testing.T) {
+	sum := &countingSummarizer{}
+	c := New(Config{WindowTokens: 5000, ReserveTokens: 2000, KeepRecentTokens: 5000}, sum)
+	items := toolHistory(5, 0, 2000)
+	if p := c.percent(items); p < TierPrunePercent {
+		t.Fatalf("history is at %d%%, want past %d%%", p, TierPrunePercent)
+	}
+	out, res, err := c.Compact(context.Background(), items, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Compacted || len(out) != len(items) {
+		t.Fatalf("Tiers-off history was compacted below the old threshold: %+v", res)
+	}
+}

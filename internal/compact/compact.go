@@ -71,6 +71,11 @@ type Config struct {
 	// KeepRecentTokens is the newest history kept verbatim; zero uses
 	// DefaultKeepRecentTokens.
 	KeepRecentTokens int
+	// Tiers turns on the three-layer budget instead of a single summary
+	// threshold: old tool results are pruned past TierPrunePercent, older
+	// history is summarized past TierSummaryPercent, and everything but the
+	// summary and the last few messages is dropped past TierCollapsePercent.
+	Tiers bool
 }
 
 func (c Config) window() int {
@@ -120,6 +125,9 @@ type Result struct {
 	AfterTokens  int64
 	// Summary is the text of the summary message without its [Summary] prefix.
 	Summary string
+	// Tier names the deepest layer that changed the history: "prune",
+	// "summary" or "collapse"; empty when nothing ran.
+	Tier string
 }
 
 // Compactor summarizes older history with a Summarizer.
@@ -136,19 +144,33 @@ func New(cfg Config, summarizer compaction.Summarizer) *Compactor {
 // Limit is the estimated token count above which compaction runs.
 func (c *Compactor) Limit() int { return c.cfg.Limit() }
 
-// Needs reports whether items are over the window minus the reserve.
+// Needs reports whether items are over the window minus the reserve; with
+// Tiers on, whether they are over the first layer's share of the window.
 func (c *Compactor) Needs(items []*message.Message) bool {
+	if c.cfg.Tiers {
+		return c.percent(items) >= TierPrunePercent
+	}
 	return transcript.EstimateTokens(items) > int64(c.cfg.Limit())
 }
 
 // Compact summarizes the oldest message groups until the remaining history is
 // below KeepRecentTokens. When force is false it does nothing unless Needs is
-// true. It returns the original list when nothing was compacted.
+// true. With Tiers on it runs the three layers instead: prune, summarize,
+// collapse. It returns the original list when nothing was compacted.
 func (c *Compactor) Compact(ctx context.Context, items []*message.Message, force bool) ([]*message.Message, Result, error) {
 	res := Result{BeforeItems: len(items), BeforeTokens: transcript.EstimateTokens(items)}
+	if c.cfg.Tiers {
+		return c.compactTiers(ctx, items, force, res)
+	}
 	if !force && !c.Needs(items) {
 		return items, res, nil
 	}
+	return c.summarize(ctx, items, res)
+}
+
+// summarize is the single-threshold layer: it summarizes the oldest message
+// groups until the remaining history is below KeepRecentTokens.
+func (c *Compactor) summarize(ctx context.Context, items []*message.Message, res Result) ([]*message.Message, Result, error) {
 	if c.summarizer == nil {
 		return items, res, nil
 	}

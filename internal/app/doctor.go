@@ -53,6 +53,9 @@ func (a *app) doctorCommand(cmd string) {
 	add(tr("Skills provider: ", "技能来源：") + onOff(a.cfg.Skills.provider()))
 	if a.cfg.Compaction.enabled() {
 		add(fmt.Sprintf(tr("Compaction: on (auto at %d%% of the window)", "上下文压缩：开（达到窗口 %d%% 时自动压缩）"), a.cfg.Compaction.threshold()))
+		if a.cfg.Compaction.tiers() {
+			add(tr("Compaction tiers: on (prune 50% / summarize 70% / collapse 90%)", "上下文压缩分层：开（50% 剪枝 / 70% 总结 / 90% 硬收敛）"))
+		}
 	} else {
 		add(tr("Compaction: off", "上下文压缩：关"))
 	}
@@ -75,8 +78,9 @@ func (a *app) doctorCommand(cmd string) {
 		add(line)
 	}
 	h := a.cfg.Hooks
-	add(fmt.Sprintf(tr("Hooks: on_session_start=%s pre_bash=%s pre_tool=%s post_bash=%s post_turn=%s", "钩子：on_session_start=%s pre_bash=%s pre_tool=%s post_bash=%s post_turn=%s"),
-		onOff(h.OnSessionStart != ""), onOff(h.PreBash != ""), onOff(h.PreTool != ""), onOff(h.PostBash != ""), onOff(h.PostTurn != "")))
+	add(fmt.Sprintf(tr("Hooks: on_session_start=%s pre_bash=%s pre_tool=%s post_tool=%s post_bash=%s pre_compact=%s post_turn=%s", "钩子：on_session_start=%s pre_bash=%s pre_tool=%s post_tool=%s post_bash=%s pre_compact=%s post_turn=%s"),
+		onOff(h.OnSessionStart != ""), onOff(h.PreBash != ""), onOff(h.PreTool != ""), onOff(h.PostTool != ""),
+		onOff(h.PostBash != ""), onOff(h.PreCompact != ""), onOff(h.PostTurn != "")))
 	enabled := 0
 	for _, s := range a.schedules {
 		if s.Enabled {

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"yy/internal/ossandbox"
 	"yy/internal/tools"
@@ -205,5 +206,112 @@ func TestSandboxedHookCannotWriteOutsideItsFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(outside); err == nil {
 		t.Fatalf("the sandboxed hook wrote outside its folder (%s)", outside)
+	}
+}
+
+// TestMatchesTool checks the matcher rules: empty and "*" match every tool,
+// a trailing "*" matches a prefix (so "mcp__*" covers the MCP tools), and an
+// exact name matches only that tool.
+func TestMatchesTool(t *testing.T) {
+	cases := []struct {
+		matcher string
+		tool    string
+		want    bool
+	}{
+		{"", "read_file", true},
+		{"*", "read_file", true},
+		{"edit_file", "edit_file", true},
+		{"edit_file", "read_file", false},
+		{"mcp__*", "mcp__github__search", true},
+		{"mcp__*", "read_file", false},
+		{"mcp__github__*", "mcp__github__search", true},
+		{"mcp__github__*", "mcp__other__search", false},
+	}
+	for _, tc := range cases {
+		if got := (Config{Matcher: tc.matcher}).MatchesTool(tc.tool); got != tc.want {
+			t.Errorf("matcher %q on %q = %v, want %v", tc.matcher, tc.tool, got, tc.want)
+		}
+	}
+}
+
+// TestMatcherSkipsHookProcess checks a tool that does not match the matcher
+// starts no hook process at all, while a matching tool does.
+func TestMatcherSkipsHookProcess(t *testing.T) {
+	sh, cmd := hookCmd(t,
+		`printf x >> ran.txt; exit 0`,
+		`Add-Content -Path ran.txt -Value 'x'; exit 0`)
+	dir := t.TempDir()
+	runs := 0
+	r := Runner{Shell: sh, Config: Config{PreTool: cmd, Matcher: "mcp__*"}, OnRun: func(string, string, Outcome) { runs++ }}
+	if refusal, blocked := r.PreTool(context.Background(), dir, "read_file", `{"path":"a.txt"}`); blocked || refusal != "" {
+		t.Fatalf("a non-matching tool was blocked: %q", refusal)
+	}
+	if runs != 0 {
+		t.Fatalf("a non-matching tool ran the hook %d times, want 0", runs)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ran.txt")); err == nil {
+		t.Fatal("a non-matching tool started the hook process")
+	}
+	if refusal, blocked := r.PreTool(context.Background(), dir, "mcp__github__search", `{}`); blocked {
+		t.Fatalf("a matching tool was blocked: %q", refusal)
+	}
+	if runs != 1 {
+		t.Fatalf("a matching tool ran the hook %d times, want 1", runs)
+	}
+}
+
+// TestPostToolSeesResultSummary checks post_tool gets the tool name, a
+// bounded result summary and the success flag, and that a failing post_tool
+// hook changes nothing (it is observe-only).
+func TestPostToolSeesResultSummary(t *testing.T) {
+	sh, cmd := hookCmd(t,
+		`printf '%s|%s|%s' "$YY_TOOL" "$YY_TOOL_OK" "$YY_TOOL_RESULT" > seen.txt; exit 5`,
+		`Set-Content -NoNewline -Path seen.txt -Value ($env:YY_TOOL + '|' + $env:YY_TOOL_OK + '|' + $env:YY_TOOL_RESULT); exit 5`)
+	dir := t.TempDir()
+	r := Runner{Shell: sh, Config: Config{PostTool: cmd, Matcher: "edit_file"}}
+	r.PostTool(context.Background(), dir, "edit_file", `{"path":"a.txt"}`, "changed a.txt", true)
+	raw, err := os.ReadFile(filepath.Join(dir, "seen.txt"))
+	if err != nil {
+		t.Fatalf("the post_tool hook did not run: %v", err)
+	}
+	if got := strings.TrimSpace(string(raw)); got != "edit_file|1|changed a.txt" {
+		t.Fatalf("post_tool saw %q, want the tool, ok flag and result summary", got)
+	}
+	// A tool that does not match the matcher leaves the marker alone.
+	r.PostTool(context.Background(), dir, "read_file", `{}`, "other", true)
+	raw, _ = os.ReadFile(filepath.Join(dir, "seen.txt"))
+	if got := strings.TrimSpace(string(raw)); got != "edit_file|1|changed a.txt" {
+		t.Fatalf("a non-matching post_tool ran: %q", got)
+	}
+}
+
+// TestSummarizeResultBoundsText checks the post_tool result summary is
+// trimmed and capped, so a large tool result never overflows the environment.
+func TestSummarizeResultBoundsText(t *testing.T) {
+	if got := SummarizeResult("  short  "); got != "short" {
+		t.Fatalf("SummarizeResult = %q, want trimmed text", got)
+	}
+	long := strings.Repeat("a", ResultSummaryChars+50)
+	got := SummarizeResult(long)
+	if !strings.HasSuffix(got, "…[truncated]") {
+		t.Fatalf("SummarizeResult did not mark a truncated result: %q", got)
+	}
+	if n := len([]rune(strings.TrimSuffix(got, "…[truncated]"))); n != ResultSummaryChars {
+		t.Fatalf("SummarizeResult kept %d runes, want %d", n, ResultSummaryChars)
+	}
+}
+
+// TestConfiguredTimeoutBoundsHook checks timeout_seconds in hooks.json bounds
+// a slow hook so it cannot drag the turn on.
+func TestConfiguredTimeoutBoundsHook(t *testing.T) {
+	sh, cmd := hookCmd(t, "sleep 5", "Start-Sleep -Seconds 5")
+	r := Runner{Shell: sh, Config: Config{PostTurn: cmd, TimeoutSeconds: 1}}
+	start := time.Now()
+	out := r.Run(context.Background(), EventPostTurn, t.TempDir())
+	if !out.TimedOut {
+		t.Fatalf("a slow hook was not stopped at its configured timeout: %+v", out)
+	}
+	if elapsed := time.Since(start); elapsed > 4*time.Second {
+		t.Fatalf("the 1s timeout took %s, want the hook stopped near its bound", elapsed)
 	}
 }

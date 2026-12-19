@@ -286,10 +286,15 @@ cmd/yy 12 0
 # from snapshots (artifacts_versions.go), SVG kind and reload (artifacts.go),
 # panel preview tab, with artifacts_kind_test.go and updated artifacts tests.
 # internal/platform prod 720 -> 721: TabPreview panel tab (window.go).
-internal/app 22663 24581
+# internal/app prod 22663 -> 22928, test 24581 -> 24901: P5 - compaction tiers
+# and bash cwd tracking config (compactconfig.go, bashcwd.go), hooks post_tool and
+# pre_compact wiring, doctor rows, with tests.
+internal/app 22928 24901
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
-internal/runtime 2183 91
+# internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
+# compaction.
+internal/runtime 2185 91
 internal/platform 721 69
 internal/ui/kit 206 0
 internal/applog 105 95
@@ -340,7 +345,9 @@ internal/applog 105 95
 # case-variant assertions in remember_test.go.
 # internal/approval test 2100 -> 2105: P3 - MCP labels drop the arguments, and
 # the research/browser_type/desktop label assertions.
-internal/approval 1834 2105
+# internal/approval prod 1834 -> 1838, test 2105 -> 2157: P5-3 PostTool observer in
+# Guard and TestGuardPostToolObservesResult.
+internal/approval 1838 2157
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
@@ -378,7 +385,9 @@ internal/audit 548 349
 # TestSmallWindowKeepsAQuarter.
 # internal/compact prod 181 -> 269, test 192 -> 292: P0-2 truncation and idle
 # guard plus P1-4 six-section summary and the Chinese token estimate, with tests.
-internal/compact 269 292
+# internal/compact prod 269 -> 607, test 292 -> 500: P5-1 three-layer tiers (prune at
+# 50%, summary at 70%, hard collapse at 90%) in tiers.go, with tests.
+internal/compact 607 500
 # internal/desktop: Windows computer-use core (screen capture, window list and
 # focus, mouse and keyboard input through SendInput, with ctx checks).
 # internal/desktop prod 847 -> 880: screenshot fills a 32-bit DIB section in
@@ -435,7 +444,9 @@ internal/guard 947 402
 # internal/hooks prod 339 -> 360, test 305 -> 329: pre_tool event (Config.PreTool,
 # Runner.PreTool with YY_TOOL/YY_TOOL_ARGS, shared refusalFor) with
 # TestPreToolSeesToolAndArgsInEnv and the file round trip.
-internal/hooks 360 329
+# internal/hooks prod 360 -> 435, test 329 -> 438: P5-3 matcher, post_tool,
+# pre_compact and per-hook timeout_seconds, with tests.
+internal/hooks 435 438
 # internal/mcp prod 1398 -> 1565, test 902 -> 1076: N5 serve hardening (workspace
 # check, --allow-bash switch, workspace-only chats, call audit in safety.go) and tests.
 # internal/mcp prod 1565 -> 1576, test 1076 -> 1130: N2 config.json signature check in
