@@ -18,7 +18,7 @@ func TestDesktopToolsMounted(t *testing.T) {
 	if !desktop.Supported() {
 		t.Skip("desktop tools are Windows only")
 	}
-	a := &app{cfg: config{}}
+	a := &app{cfg: config{Tools: toolConfig{Desktop: boolPtr(true)}}}
 	var mounted []string
 	for _, tl := range a.tools() {
 		if !strings.HasPrefix(tl.Name(), "desktop_") {

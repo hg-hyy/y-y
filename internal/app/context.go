@@ -146,7 +146,7 @@ func (a *app) contextBlock(c *conversation) string {
 // note and the global and project indexes. An untrusted folder or a config
 // with memory turned off gets none.
 func (a *app) memoryBlock(f folderInfo) string {
-	if !a.cfg.Memory.enabled() || !f.trusted {
+	if !a.cfg.memoryOn() || !f.trusted {
 		return ""
 	}
 	root, err := memoryRoot()

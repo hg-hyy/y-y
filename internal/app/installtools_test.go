@@ -17,7 +17,7 @@ import (
 // required, so the dialog stands between a pasted skill or server and the
 // person's .yy folder.
 func TestInstallToolsMounted(t *testing.T) {
-	a := &app{cfg: config{}}
+	a := &app{cfg: config{Tools: toolConfig{Install: boolPtr(true)}}}
 	for _, name := range []string{"skill_install", "mcp_add"} {
 		tl := browserTool(t, a, name)
 		req, ok := tl.(tool.ApprovalRequiredTool)
@@ -33,7 +33,7 @@ func TestInstallToolsMounted(t *testing.T) {
 func TestSkillInstallTool(t *testing.T) {
 	isolateProfile(t)
 	home := os.Getenv("USERPROFILE")
-	a := &app{cfg: config{}}
+	a := &app{cfg: config{Tools: toolConfig{Install: boolPtr(true)}}}
 	tl := browserTool(t, a, "skill_install")
 	content := "---\nname: pasted\ndescription: A pasted skill\n---\n\nDo the thing.\n"
 	out, err := tl.Call(context.Background(), `{"content":`+jsonString(content)+`}`)
@@ -75,7 +75,7 @@ func TestSkillInstallTool(t *testing.T) {
 func TestMCPAddTool(t *testing.T) {
 	isolateProfile(t)
 	home := os.Getenv("USERPROFILE")
-	a := &app{cfg: config{}}
+	a := &app{cfg: config{Tools: toolConfig{Install: boolPtr(true)}}}
 	tl := browserTool(t, a, "mcp_add")
 
 	out, err := tl.Call(context.Background(), `{"name":"files","command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","D:\\demo"]}`)

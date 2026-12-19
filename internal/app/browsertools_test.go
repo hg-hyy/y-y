@@ -31,7 +31,7 @@ func browserTool(t *testing.T, a *app, name string) tool.FuncTool {
 // tests) every browser tool reports why it cannot run instead of failing
 // silently or panicking, and that they are mounted with approval required.
 func TestBrowserToolsHeadless(t *testing.T) {
-	a := &app{cfg: config{}}
+	a := &app{cfg: config{Tools: toolConfig{Browser: boolPtr(true)}}}
 	calls := map[string]string{
 		"browser_open":       `{"url":"https://example.com"}`,
 		"browser_snapshot":   `{}`,
@@ -57,24 +57,35 @@ func TestBrowserToolsHeadless(t *testing.T) {
 	}
 }
 
-// TestBrowserToolsFollowToolsWeb checks tools.web=false drops the browser
-// tools with the other web tools, while the default mounts them.
-func TestBrowserToolsFollowToolsWeb(t *testing.T) {
+// TestBrowserToolsFollowToolsBrowser checks the browser group is its own
+// switch: off by default and independent of tools.web, which only drops
+// fetch_url and web_search.
+func TestBrowserToolsFollowToolsBrowser(t *testing.T) {
 	off := false
-	disabled := &app{cfg: config{Tools: toolConfig{Web: &off}}}
-	for _, tl := range disabled.tools() {
-		if strings.HasPrefix(tl.Name(), "browser_") {
-			t.Errorf("%s is mounted with tools.web=false", tl.Name())
+	noWeb := &app{cfg: config{Tools: toolConfig{Web: &off}}}
+	for _, tl := range noWeb.tools() {
+		if name := tl.Name(); name == "fetch_url" || name == "web_search" {
+			t.Errorf("%s is mounted with tools.web=false", name)
 		}
 	}
+	for _, tl := range (&app{cfg: config{}}).tools() {
+		if strings.HasPrefix(tl.Name(), "browser_") {
+			t.Errorf("%s is mounted by default; the browser group is off by default", tl.Name())
+		}
+	}
+	on := true
+	enabled := &app{cfg: config{Tools: toolConfig{Web: &off, Browser: &on}}}
 	mounted := map[string]bool{}
-	for _, name := range (&app{cfg: config{}}).toolNames() {
+	for _, name := range enabled.toolNames() {
 		mounted[name] = true
 	}
 	for _, name := range []string{"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"} {
 		if !mounted[name] {
-			t.Errorf("%s is not mounted by default", name)
+			t.Errorf("%s is not mounted with tools.browser=true", name)
 		}
+	}
+	if mounted["fetch_url"] || mounted["web_search"] {
+		t.Errorf("tools.web=false did not drop the web tools: %v", enabled.toolNames())
 	}
 }
 

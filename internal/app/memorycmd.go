@@ -87,10 +87,10 @@ func (a *app) memoryScopeFor(store *memory.Store, f folderInfo, arg string) (mem
 // scope.
 func (a *app) memoryShow(cmd string, store *memory.Store, f folderInfo) {
 	var b strings.Builder
-	if a.cfg.Memory.enabled() {
+	if a.cfg.memoryOn() {
 		b.WriteString(tr("Long-term memory: on", "长期记忆：开"))
 	} else {
-		b.WriteString(tr("Long-term memory: off (memory.enabled in config.json)", "长期记忆：关（config.json 中的 memory.enabled）"))
+		b.WriteString(tr("Long-term memory: off (tools.memory in config.json)", "长期记忆：关（config.json 中的 tools.memory）"))
 	}
 	writeScope := func(scope memory.Scope) {
 		project := ""

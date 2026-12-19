@@ -1,6 +1,7 @@
 {
   "id": "memory-global-ask",
   "prompt": "Remember that I like brief answers.",
+  "tool_groups": ["memory"],
   "script": [
     {
       "tool": "memory_write",

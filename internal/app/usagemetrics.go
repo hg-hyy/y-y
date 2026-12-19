@@ -80,7 +80,7 @@ func nonNegative(n int64) int64 {
 // <memory> block lists, so the retrieval-hit metric knows what was in front
 // of the model.
 func (a *app) recordMemoryInjected(store *transcript.Store, c *conversation) {
-	if store == nil || !a.cfg.Memory.enabled() {
+	if store == nil || !a.cfg.memoryOn() {
 		return
 	}
 	f := a.folderFor(c)

@@ -155,6 +155,7 @@ func (a *app) settingsModel() {
 		settingsCard(tr("MCP servers", "MCP 服务"), a.settingsMCP)
 		settingsCard(tr("Skills", "技能"), a.settingsSkills)
 		settingsCard(tr("Long-term memory", "长期记忆"), a.settingsMemory)
+		settingsCard(tr("Tools", "工具"), a.settingsTools)
 	})
 }
 

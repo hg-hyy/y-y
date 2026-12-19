@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"yy/internal/prompt"
+	"yy/internal/toolsurface"
 )
 
 // factsPath is the generated facts file: every number in the docs that is not
@@ -173,23 +173,13 @@ func computeFacts(root string) (repoFacts, error) {
 	return f, nil
 }
 
-// nativeTools reads the tool list out of the full runtime instructions.
+// nativeTools reads the full tool surface from the group table.
 func nativeTools() ([]string, error) {
-	ins := prompt.DefaultInstructions(true, true, true, true, "")
-	const marker = "Tools: "
-	i := strings.Index(ins, marker)
-	if i < 0 {
-		return nil, fmt.Errorf("runtime instructions have no %q line", marker)
+	names := toolsurface.Names()
+	if len(names) == 0 {
+		return nil, fmt.Errorf("the tool surface names no tools")
 	}
-	rest := ins[i+len(marker):]
-	if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
-		rest = rest[:nl]
-	}
-	line := strings.TrimSuffix(strings.TrimSpace(rest), ".")
-	if line == "" {
-		return nil, fmt.Errorf("runtime instructions name no tools")
-	}
-	return strings.Split(line, ", "), nil
+	return names, nil
 }
 
 // mcpGatewayThreshold reads DefaultMCPGatewayThreshold from the app config.

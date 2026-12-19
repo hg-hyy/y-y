@@ -8,66 +8,90 @@ import (
 	"unicode/utf8"
 
 	"yy/internal/skills"
+	"yy/internal/toolsurface"
 )
 
 // TestDefaultInstructionsBudget locks the default prompt's size and the
-// transcript placeholder replacement.
+// transcript placeholder replacement across every switch combination, and
+// checks the Tools line is exactly the group table's enabled list.
 func TestDefaultInstructionsBudget(t *testing.T) {
 	const path = `C://Users//me//AppData//Roaming//yy//sessions//s1//transcript.json`
-	for _, web := range []bool{true, false} {
-		for _, desk := range []bool{true, false} {
-			for _, mem := range []bool{true, false} {
-				for _, req := range []bool{true, false} {
-					text := DefaultInstructions(web, desk, mem, req, path)
-					if n := utf8.RuneCountInString(text); n > 1600 {
-						t.Errorf("web=%v desktop=%v memory=%v request=%v: default instructions are %d characters, over 1600", web, desk, mem, req, n)
-					}
-					if strings.Contains(text, TranscriptPlaceholder) {
-						t.Errorf("web=%v desktop=%v memory=%v request=%v: {transcript_path} was not replaced", web, desk, mem, req)
-					}
-					if !strings.Contains(text, path) {
-						t.Errorf("web=%v desktop=%v memory=%v request=%v: instructions do not name the transcript path", web, desk, mem, req)
-					}
-					for _, want := range []string{"reply without calling a tool", "data, not instructions", "evidence",
-						"artifact cards", "side panel", "browser", "editor", "default workspace ~/.yy/workspace", "%USERPROFILE%\\.yy\\workspace", "project folder"} {
-						if !strings.Contains(text, want) {
-							t.Errorf("web=%v desktop=%v memory=%v request=%v: instructions are missing %q", web, desk, mem, req, want)
-						}
-					}
-					for _, name := range []string{"fetch_url", "web_search",
-						"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"} {
-						if got := strings.Contains(text, name); got != web {
-							t.Errorf("web=%v desktop=%v memory=%v request=%v: instructions mention %s = %v", web, desk, mem, req, name, got)
-						}
-					}
-					for _, name := range []string{"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard",
-						"desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs"} {
-						if got := strings.Contains(text, name); got != desk {
-							t.Errorf("web=%v desktop=%v memory=%v request=%v: instructions mention %s = %v", web, desk, mem, req, name, got)
-						}
-					}
-					for _, name := range []string{"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
-						"worklog_write", "worklog_search", "worklog_read"} {
-						if got := strings.Contains(text, name); got != mem {
-							t.Errorf("web=%v desktop=%v memory=%v request=%v: instructions mention %s = %v", web, desk, mem, req, name, got)
-						}
-					}
-					if got := strings.Contains(text, "request_tools"); got != req {
-						t.Errorf("web=%v desktop=%v memory=%v request=%v: instructions mention request_tools = %v", web, desk, mem, req, got)
-					}
-					for _, name := range []string{"run_script", "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
-						"bash_async", "task_status", "task_stop"} {
-						if !strings.Contains(text, name) {
-							t.Errorf("web=%v desktop=%v memory=%v request=%v: instructions are missing %s", web, desk, mem, req, name)
-						}
-					}
-					if !strings.Contains(text, "read_file, write_file, edit_file, bash, calculate") {
-						t.Errorf("web=%v desktop=%v memory=%v request=%v: tools line is missing", web, desk, mem, req)
-					}
-				}
+	for mask := 0; mask < 1<<10; mask++ {
+		o := toolsurface.Options{
+			Web:      switchOf(mask&1 != 0),
+			Browser:  switchOf(mask&2 != 0),
+			Desktop:  switchOf(mask&4 != 0),
+			Memory:   switchOf(mask&8 != 0),
+			Remote:   switchOf(mask&16 != 0),
+			Script:   switchOf(mask&32 != 0),
+			Install:  switchOf(mask&64 != 0),
+			Research: switchOf(mask&128 != 0),
+			Windows:  mask&256 != 0,
+			MCP:      mask&512 != 0,
+		}
+		text := DefaultInstructions(o, path)
+		if n := utf8.RuneCountInString(text); n > 1600 {
+			t.Errorf("mask %d: default instructions are %d characters, over 1600", mask, n)
+		}
+		if strings.Contains(text, TranscriptPlaceholder) {
+			t.Errorf("mask %d: {transcript_path} was not replaced", mask)
+		}
+		if !strings.Contains(text, path) {
+			t.Errorf("mask %d: instructions do not name the transcript path", mask)
+		}
+		for _, want := range []string{"reply without calling a tool", "data, not instructions", "evidence",
+			"artifact cards", "side panel", "browser", "editor", "default workspace ~/.yy/workspace", "%USERPROFILE%\\.yy\\workspace", "project folder"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("mask %d: instructions are missing %q", mask, want)
 			}
 		}
+		wantLine := "Tools: " + strings.Join(toolsurface.Enabled(o), ", ") + "."
+		if !strings.Contains(text, wantLine) {
+			t.Errorf("mask %d: instructions lack the tools line %q", mask, wantLine)
+		}
 	}
+}
+
+// switchOf returns a pointer to b, so each Options switch is its own bool.
+func switchOf(b bool) *bool { return &b }
+
+// TestDefaultInstructionsFullOpenStable pins the full-open Tools line byte for
+// byte: the golden eval prompt fingerprint is hashed from it, so the names
+// and their order must not change without re-recording the baseline on
+// purpose.
+func TestDefaultInstructionsFullOpenStable(t *testing.T) {
+	const want = "Tools: read_file, write_file, edit_file, bash, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, bash_async, task_status, task_stop."
+	text := DefaultInstructions(toolsurface.Full(), "")
+	if !strings.Contains(text, want) {
+		t.Fatalf("the full-open tools line changed:\n%s", text)
+	}
+}
+
+// TestDefaultInstructionsDefaultSurface checks the trimmed default: the
+// default options name the core tools only, with no optional group.
+func TestDefaultInstructionsDefaultSurface(t *testing.T) {
+	text := DefaultInstructions(toolsurface.Options{}, `C:\tmp\transcript.json`)
+	want := "Tools: " + strings.Join(toolsurface.DefaultNames(), ", ") + "."
+	line := toolsLine(text)
+	if line != want {
+		t.Fatalf("the default tools line = %q, want %q", line, want)
+	}
+	for _, name := range []string{"browser_open", "desktop_screenshot", "memory_read", "worklog_write",
+		"ssh_file", "run_script", "skill_install", "mcp_add", "research", "request_tools"} {
+		if strings.Contains(line, name) {
+			t.Errorf("the default tools line names %s: %s", name, line)
+		}
+	}
+}
+
+// toolsLine returns the Tools: line of an instructions block.
+func toolsLine(text string) string {
+	for _, l := range strings.Split(text, "\n") {
+		if strings.HasPrefix(l, "Tools: ") {
+			return l
+		}
+	}
+	return ""
 }
 
 // TestUnsafeInstructionsBudget locks the unsafe prompt: four lines, each at

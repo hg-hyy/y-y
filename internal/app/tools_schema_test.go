@@ -8,29 +8,24 @@ import (
 	"github.com/microsoft/agent-framework-go/tool"
 
 	"yy/internal/desktop"
+	"yy/internal/toolsurface"
 )
 
 // TestToolSchemaBudget locks the tools' descriptions and JSON schemas: each
 // description stays at two lines or less, and the whole schema stays within
 // the recorded size so the tool list cannot quietly grow.
 func TestToolSchemaBudget(t *testing.T) {
-	a := &app{cfg: config{}}
+	a := &app{cfg: fullToolConfig()}
 	list := a.tools()
 
-	wantNames := []string{
-		"read_file", "write_file", "edit_file", "bash", "calculate", "rg",
-		"fetch_url", "web_search",
-		"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval",
+	var wantNames []string
+	for _, name := range toolsurface.Names() {
+		if name == "request_tools" {
+			// The MCP gateway mounts with a configured server, not with tools().
+			continue
+		}
+		wantNames = append(wantNames, name)
 	}
-	if desktop.Supported() {
-		wantNames = append(wantNames, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard",
-			"desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs")
-	}
-	wantNames = append(wantNames, "run_script",
-		"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
-		"worklog_search", "worklog_read", "worklog_write",
-		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
-		"bash_async", "task_status", "task_stop")
 	if len(list) != len(wantNames) {
 		t.Fatalf("got %d tools, want %d", len(list), len(wantNames))
 	}
@@ -102,7 +97,7 @@ func TestFetchURLIsOptional(t *testing.T) {
 
 // TestToolSchemasMarkRequiredFields checks the argument shapes the model sees.
 func TestToolSchemasMarkRequiredFields(t *testing.T) {
-	a := &app{cfg: config{}}
+	a := &app{cfg: fullToolConfig()}
 	cases := []struct {
 		tool     string
 		required []string

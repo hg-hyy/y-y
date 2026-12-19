@@ -18,6 +18,7 @@ import (
 	evalpkg "yy/internal/eval"
 	"yy/internal/mcp"
 	"yy/internal/prompt"
+	"yy/internal/toolsurface"
 )
 
 // goldenCases loads the shared golden behavior cases.
@@ -37,7 +38,7 @@ func goldenCases(t *testing.T) []evalpkg.Case {
 // tool group on, so a change to yy.md or the tool list changes the golden
 // fingerprint without depending on the platform or a chat's transcript path.
 func goldenPromptVersion() string {
-	return evalpkg.PromptVersion(prompt.DefaultInstructions(true, true, true, true, ""))
+	return evalpkg.PromptVersion(prompt.DefaultInstructions(toolsurface.Full(), ""))
 }
 
 // goldenRunner runs golden cases through the real agent core.
@@ -150,6 +151,7 @@ func runGoldenCaseOn(t *testing.T, c evalpkg.Case, baseURL string) (evalpkg.Outc
 		cfg.MCPServers = map[string]mcp.Server{c.MCPServer: {URL: mcpURL}}
 		cfg.MCP = mcpConfig{MountTools: &on}
 	}
+	cfg.enableToolGroups(c.ToolGroups)
 	if c.Skills {
 		on := true
 		cfg.Skills = skillsConfig{Provider: &on}

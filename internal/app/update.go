@@ -240,6 +240,19 @@ func (a *app) reportRolledBack() {
 	a.toast(msg)
 }
 
+// reportToolsTrimmed tells the person once, at startup, that an older config
+// moved to the trimmed default tool surface, and where to turn groups back
+// on.
+func (a *app) reportToolsTrimmed() {
+	if !a.cfg.toolsTrimmed {
+		return
+	}
+	a.cfg.toolsTrimmed = false
+	applog.Printf("config.json migrated to the trimmed default tool surface")
+	a.toast(tr("Tools were trimmed to the core set; turn groups on in Settings › Tools.",
+		"工具已精简为默认核心集，可在 设置 › 工具 中开启。"))
+}
+
 // autoCheckUpdates checks for updates once the window has opened, a few
 // seconds in so the first frame is not held up: quietly, since the
 // settings page and a toast carry the news.

@@ -23,20 +23,36 @@ func projectApp(t *testing.T, dir, baseURL string) (*app, *ui.Tester) {
 // trusted: nil leaves the folder unasked, so the first message asks.
 func projectAppWith(t *testing.T, dir, baseURL string, trusted *bool) (*app, *ui.Tester) {
 	t.Helper()
-	a := newTestApp(t, config{
+	return projectAppWithEdit(t, dir, baseURL, trusted, nil)
+}
+
+// projectAppWithEdit is projectAppWith with a config edit hook, for tests that
+// turn a tool group on before the app starts.
+func projectAppWithEdit(t *testing.T, dir, baseURL string, trusted *bool, edit func(*config)) (*app, *ui.Tester) {
+	t.Helper()
+	cfg := config{
 		BaseURL:  baseURL,
 		APIKey:   "test",
 		Model:    "m",
 		Theme:    "dark",
 		Approval: "auto",
 		Projects: []projectConfig{{Name: "work", Path: dir, Trusted: trusted}},
-	})
+	}
+	if edit != nil {
+		edit(&cfg)
+	}
+	a := newTestApp(t, cfg)
 	a.projID.Set(1)
 	a.newChat()
 	tt := ui.NewTester(a.view, 1120, 760)
 	t.Cleanup(tt.Close)
 	tt.Frame()
 	return a, tt
+}
+
+// withGroups returns a config edit that turns the named tool groups on.
+func withGroups(names ...string) func(*config) {
+	return func(c *config) { c.enableToolGroups(names) }
 }
 
 func sendAndWait(t *testing.T, tt *ui.Tester, a *app, prompt string) {

@@ -29,7 +29,7 @@ func TestRunScriptFlow(t *testing.T) {
 		scriptCall("call-1", `const a = read("a.txt"); print(a.includes("alpha"), a.trim().split("\n").length);`),
 		modelTurn{text: "all done"},
 	)
-	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), withGroups("script"))
 	sendPrompt(t, tt, "look in a.txt")
 	waitDialog(t, tt, a)
 	if !tt.HasText("run_script") {
@@ -60,7 +60,7 @@ func TestRunScriptDenied(t *testing.T) {
 		scriptCall("call-1", `print("should not run")`),
 		modelTurn{text: "all done"},
 	)
-	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), withGroups("script"))
 	sendPrompt(t, tt, "run a script")
 	waitDialog(t, tt, a)
 	if err := tt.Click("Deny"); err != nil {
@@ -86,7 +86,7 @@ func TestRunScriptRefusesSecrets(t *testing.T) {
 		scriptCall("call-1", `print(read(".env"))`),
 		modelTurn{text: "all done"},
 	)
-	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), withGroups("script"))
 	sendPrompt(t, tt, "read .env in a script")
 	waitDialog(t, tt, a)
 	if err := tt.Click("Allow"); err != nil {

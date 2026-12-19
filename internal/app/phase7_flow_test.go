@@ -14,10 +14,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"yy/internal/approval"
-	"yy/internal/desktop"
 	"yy/internal/mcp"
 	"yy/internal/sandbox"
 	"yy/internal/session"
+	"yy/internal/toolsurface"
 )
 
 // TestUnknownCommandStaysLocal checks that a /line that is not a command, a
@@ -107,13 +107,10 @@ func TestToolsCommandAndUnsafeMutualExclusion(t *testing.T) {
 	}
 	sendPrompt(t, tt, "again")
 	waitTurnDone(t, tt, a, 8)
-	// 30 base tools plus the three worklog tools (search, read, write).
-	wantTools := 33
-	if desktop.Supported() {
-		wantTools += 9
-	}
-	if n := len(toolNamesOf(fm.bodyAt(1))); n != wantTools {
-		t.Fatalf("tools after /tools off = %d, want %d", n, wantTools)
+	// /tools off restores the default tool surface.
+	want := strings.Join(toolsurface.DefaultNames(), ",")
+	if got := strings.Join(toolNamesOf(fm.bodyAt(1)), ","); got != want {
+		t.Fatalf("tools after /tools off = %s, want %s", got, want)
 	}
 
 	// /tools and /unsafe are mutually exclusive: turning unsafe on turns

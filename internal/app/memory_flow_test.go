@@ -38,6 +38,9 @@ func sendTurn(t *testing.T, tt *ui.Tester, a *app, text string) {
 	waitTurnDone(t, tt, a, before+2)
 }
 
+// withMemory turns the memory tool group on, as the memory cases need.
+func withMemory(c *config) { c.Tools.Memory = boolPtr(true) }
+
 // TestMemoryContextAndTools checks the first message carries the <memory>
 // block with both scopes and the model gets the five memory tools.
 func TestMemoryContextAndTools(t *testing.T) {
@@ -47,7 +50,7 @@ func TestMemoryContextAndTools(t *testing.T) {
 	writeMemory(t, store, memory.Global, "", "reply-style", "How the person likes answers", "Be brief.")
 	writeMemory(t, store, memory.Project, dir, "build-notes", "How to build", "Run go build.")
 	fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
-	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), withMemory)
 	sendAndWait(t, tt, a, "hello")
 	body := fm.bodyAt(0)
 	users := strings.Join(userTextsOf(body), "\n")
@@ -72,7 +75,7 @@ func TestMemoryHiddenInUntrustedFolder(t *testing.T) {
 	store := testMemoryStore(t)
 	writeMemory(t, store, memory.Project, dir, "secret-note", "Project note", "body")
 	fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
-	a, tt := appInProject(t, dir, baseURL, boolPtr(false), nil)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(false), withMemory)
 	sendAndWait(t, tt, a, "hello")
 	users := strings.Join(userTextsOf(fm.bodyAt(0)), "\n")
 	if strings.Contains(users, "<memory>") || strings.Contains(users, "secret-note") {
@@ -98,7 +101,7 @@ func TestMemoryProjectWriteAuto(t *testing.T) {
 		modelTurn{text: "saved"},
 		modelTurn{text: "worktree answer"},
 	)
-	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "auto" })
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "auto"; withMemory(c) })
 	sendAndWait(t, tt, a, "remember the build steps")
 	if a.askOpen.Peek() {
 		t.Fatal("a project memory write opened the approval dialog in auto mode")
@@ -145,7 +148,7 @@ func TestMemoryGlobalWriteAsks(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "memory_write", args: string(args)}},
 		modelTurn{text: "done"},
 	)
-	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "auto" })
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "auto"; withMemory(c) })
 	sendPrompt(t, tt, "remember my style")
 	waitDialog(t, tt, a)
 	if !tt.HasText("global memory") {
@@ -179,7 +182,7 @@ func TestMemoryGlobalWriteDeniedKeepsNothing(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "memory_write", args: string(args)}},
 		modelTurn{text: "ok"},
 	)
-	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "auto" })
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "auto"; withMemory(c) })
 	sendPrompt(t, tt, "remember my style")
 	waitDialog(t, tt, a)
 	if err := tt.Click("Deny"); err != nil {
@@ -204,6 +207,7 @@ func TestMemoryToolsPlanAndMinimal(t *testing.T) {
 	)
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) {
 		c.Extensions.FileMemory = boolPtr(true)
+		withMemory(c)
 	})
 	sendPrompt(t, tt, "/plan on")
 	tt.Frame()
@@ -233,14 +237,15 @@ func TestMemoryToolsPlanAndMinimal(t *testing.T) {
 	}
 }
 
-// TestMemoryDisabledByConfig checks memory.enabled=false removes the block
-// and the tools.
+// TestMemoryDisabledByConfig checks tools.memory=false removes the block and
+// the tools, even when the older memory.enabled still says on.
 func TestMemoryDisabledByConfig(t *testing.T) {
 	isolateProfile(t)
 	dir := t.TempDir()
 	fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) {
-		c.Memory.Enabled = boolPtr(false)
+		c.Tools.Memory = boolPtr(false)
+		c.Memory.Enabled = boolPtr(true)
 	})
 	sendAndWait(t, tt, a, "hello")
 	body := fm.bodyAt(0)
@@ -268,6 +273,7 @@ func TestCompactionReinjectsContextWithMemory(t *testing.T) {
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) {
 		c.Model = "tiny"
 		c.Compaction = compactionConfig{Enabled: boolPtr(true), Percent: 50, KeepRecentTokens: 200}
+		withMemory(c)
 	})
 	big := "BIGPROMPTSTART " + strings.Repeat("a", 10000) + " BIGPROMPTEND"
 	sendPrompt(t, tt, big)
@@ -302,7 +308,7 @@ func TestMemoryIndexTruncationInContext(t *testing.T) {
 		writeMemory(t, store, memory.Project, dir, "note-"+string(rune('a'+i%26))+string(rune('a'+i/26)), desc, "body")
 	}
 	fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
-	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), withMemory)
 	sendAndWait(t, tt, a, "hello")
 	users := strings.Join(userTextsOf(fm.bodyAt(0)), "\n")
 	if !strings.Contains(users, "showing ") || !strings.Contains(users, " of 45 entries; use memory_search to find the rest") {
@@ -319,7 +325,7 @@ func TestMemoryCommands(t *testing.T) {
 	writeMemory(t, store, memory.Global, "", "reply-style", "How the person likes answers", "Be brief.")
 	writeMemory(t, store, memory.Project, dir, "build-notes", "How to build", "Run go build.")
 	_, baseURL := newFakeModel(t)
-	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), withMemory)
 	a.draft.Set("/mem")
 	tt.Frame()
 	offered := false

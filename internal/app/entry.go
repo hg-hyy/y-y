@@ -140,6 +140,7 @@ func Main(args []string) int {
 		// background.
 		a.reportRolledBack()
 		a.reportAuditBreak()
+		a.reportToolsTrimmed()
 		if a.cfg.checkUpdates() {
 			a.autoCheckUpdates()
 		}

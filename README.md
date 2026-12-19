@@ -40,7 +40,7 @@
 |---|---|
 | 对话 | 流式 Markdown、步骤与耗时、可停止、运行中排队插话（可撤回）、产物卡片、每轮 meter（上下文 / token / 成本 / 耗时） |
 | 上下文 | 输入框底部上下文看板（分项占比、压缩开关与 50–95% 阈值滑杆，默认 75%）；超水位自动摘要较早历史；`/compact` 手动压缩 |
-| 工具 | 文件读写改、shell 与后台任务、ripgrep、`run_script`、SSH/SFTP、网页抓取与搜索、右侧面板浏览器、Windows 桌面 computer-use、`ask_user`、长期记忆、定时任务、只读研究子代理（见下表） |
+| 工具 | 默认只挂核心组（文件读写改、shell 与后台任务、ripgrep、网页抓取与搜索、算术、时间、`ask_user`）；浏览器、Windows 桌面 computer-use、长期记忆、SSH/SFTP、`run_script`、安装类、只读研究子代理与 MCP 网关按组开关（见下表） |
 | 护栏 | 每轮最多 30 次工具调用；同一调用重复返回熔断；只读工具退避重试与熔断；副作用调用账本防重放；单轮费用上限；输出截断自动续写；轮次结局分类 |
 | 审批与红线 | `auto` / `network`（默认）/ `always` / `unsafe` 四种模式；按能力位裁决；审批可记住本会话或始终允许；四层路径规则表；91 条红线硬拒；`CONFIG_TAMPER` / `SECRET_EXFIL` 防篡改与外泄 |
 | 界面 | 深色 / 浅色 / 跟随系统（设置里实时预览）；中文 / English；可拖宽的会话栏与右侧面板（Web page / Files / Editor / Terminal）；全局快捷键；托盘与系统通知 |
@@ -49,29 +49,32 @@
 
 ### 工具一览
 
-| 类别 | 工具 | 说明 |
-|---|---|---|
-| 文件 | `read_file` `write_file` `edit_file` `rg` | 限制在工作区内（`workspace_write` 默认）；`rg` 调用本机 ripgrep |
-| Shell | `bash` `bash_async` `task_status` `task_stop` | `bash_async` 后台运行，结束落盘并通知，`timeout_s` 默认 1800 秒 |
-| 脚本 | `run_script` | goja 只读 JS（`read` / `search` / `fetch` / `store` / `load` / `print`），把多次小调用折成一次，中间内容不进会话 |
-| 网络 | `fetch_url` `web_search` `now` `calculate` | 抓整页 / DuckDuckGo 结果页（无需 key）/ 本机时间 / 算术 |
-| 浏览器 | `browser_open` `browser_snapshot` `browser_click` `browser_type` `browser_eval` `browser_screenshot` | 直接驱动右侧面板的 WebView2（同一页面同一标签），截图作为图片交给模型 |
-| 桌面 | `desktop_screenshot` `desktop_windows` `desktop_focus` `desktop_mouse` `desktop_keyboard` `desktop_uia` `desktop_window` `desktop_clipboard` `desktop_procs` | 仅 Windows；整屏截取、列窗口、置前、鼠标键盘、UIA 控件树与 ref 操作、窗口控制/显示器、剪贴板、进程；每次都审批且不可记住；`Ctrl+Alt+Esc` 急停 |
-| 远端 | `ssh` `ssh_file` | 密钥 / ssh-agent、`~/.ssh/config` 别名、`known_hosts` 校验；`ssh_file` 走 SFTP `read` / `write` / `list`，每次新建连接且不可记住 |
-| 记忆 | `memory_read` `memory_search` `memory_list` `memory_write` `memory_delete` | 长期记忆（`~/.yy/memories/`，global + project 两个作用域）；写入全局作用域在任何模式都询问 |
-| 协作 | `ask_user` `research` | 弹窗向人提问；只读研究子代理（独立上下文，只回 ≤8000 字符报告） |
-| 扩展 | `skill_install` `mcp_add` `request_tools` `load_skill` | 安装 Skill、写入 MCP 配置、按组解锁 MCP 工具、skills provider 加载 |
-| MCP | `mcp__<server>__<tool>` | 打开 `mcp.mount_tools` 后延迟挂载；单 server 工具数超过 `gateway_threshold`（默认 15）改为 `list_tools` / `call_tool` 网关 |
+工具按组挂载，组表是唯一真源（`internal/toolsurface`，工具清单见 [`docs/generated/facts.md`](docs/generated/facts.md#tools)）。
+**核心组始终开启**，其余各组默认关闭，在 设置 › 模型 › 工具（或 `config.json` 的 `tools.<组>`）打开后生效：
 
-`tools.web=false` 关闭 `fetch_url` / `web_search` 与浏览器工具；`/plan`、`/grill-me`、`/tools off`、`unsafe`
-按只读或基础工具集裁剪挂载。
+| 组（开关） | 工具 | 说明 |
+|---|---|---|
+| 核心（始终开启） | `read_file` `write_file` `edit_file` `bash` `calculate` `rg` `fetch_url` `web_search` `now` `ask_user` `bash_async` `task_status` `task_stop` | 文件读写改限制在工作区内（`workspace_write` 默认），`rg` 调用本机 ripgrep；`bash_async` 后台运行、结束落盘并通知，`timeout_s` 默认 1800 秒；`fetch_url` 抓整页、`web_search` 查 DuckDuckGo 结果页（无需 key），两者同受 `tools.web` 控制；`calculate` 算术、`now` 本机时间、`ask_user` 弹窗向人提问 |
+| 浏览器（`tools.browser`） | `browser_open` `browser_snapshot` `browser_click` `browser_type` `browser_eval` `browser_screenshot` | 直接驱动右侧面板的 WebView2（同一页面同一标签），截图作为图片交给模型 |
+| 桌面（`tools.desktop`，仅 Windows） | `desktop_screenshot` `desktop_windows` `desktop_focus` `desktop_mouse` `desktop_keyboard` `desktop_uia` `desktop_window` `desktop_clipboard` `desktop_procs` | 整屏截取、列窗口、置前、鼠标键盘、UIA 控件树与 ref 操作、窗口控制/显示器、剪贴板、进程；每次都审批且不可记住；`Ctrl+Alt+Esc` 急停 |
+| 记忆（`tools.memory`，兼容旧 `memory.enabled`） | `memory_read` `memory_search` `memory_list` `memory_write` `memory_delete` `worklog_search` `worklog_read` `worklog_write` | 长期记忆（`~/.yy/memories/`，global + project 两个作用域）与工作记忆；写入全局作用域在任何模式都询问 |
+| 远端（`tools.remote`） | `ssh` `ssh_file` | 密钥 / ssh-agent、`~/.ssh/config` 别名、`known_hosts` 校验；`ssh_file` 走 SFTP `read` / `write` / `list`，每次新建连接且不可记住 |
+| 脚本（`tools.script`） | `run_script` | goja 只读 JS（`read` / `search` / `fetch` / `store` / `load` / `print`），把多次小调用折成一次，中间内容不进会话 |
+| 安装（`tools.install`） | `skill_install` `mcp_add` | 安装 Skill、写入 MCP 配置（每次都审批且不可记住） |
+| 调研（`tools.research`） | `research` | 只读研究子代理（独立上下文，只回 ≤8000 字符报告，每次都审批且不可记住） |
+| MCP 网关（随 `mcp.mount_tools`） | `request_tools` | 打开 `mcp.mount_tools` 且配置了 server 时挂载：按组解锁 `mcp__<server>__<tool>`（单 server 工具数超过 `gateway_threshold`（默认 15）改为 `list_tools` / `call_tool` 网关） |
+| Skills provider（`skills.provider`） | `load_skill` `read_skill_resource` `run_skill_script` | 开启 skills provider 后由框架提供：加载技能与执行技能脚本（`run_skill_script` 按外部工具审批且不可记住） |
+
+- `tools.web=false` 只关闭 `fetch_url` / `web_search`；浏览器工具是独立组（`tools.browser`），不受它影响。
+- `/plan`、`/grill-me` 按只读工具集裁剪挂载；`/tools off` 与 `unsafe` 只挂 4 个基础工具（`read_file` `write_file` `edit_file` `bash`）。
+- 旧版本写下的 `config.json` 没有 `tools.migrated` 标记时，首次启动迁到默认核心面（把 `"migrated": true` 写回）并提示一次；原先想继续用的组到 设置 › 模型 › 工具 重新打开即可。
 
 ### 审批、沙箱与红线
 
 - **模式**：`auto` 只对危险调用与外部工具询问；`network`（默认）工作区只读放行，写文件 / 执行命令 / 联网 /
   截屏 / 外部工具先询问；`always` 更严格；`unsafe` 全部放行（红线与 `meta` 除外，仅会话级、不落盘）。
 - **记住**：审批弹窗可勾选「本会话记住这类调用」或点「始终允许」（写入带签名的规则文件，跨会话生效）；
-  动态执行 / 远端 / 桌面类工具（`run_script`、`browser_eval`、`ssh_file`、`desktop_*`、`mcp__*` 等）每次都询问且不可记住。
+  动态执行 / 远端 / 桌面 / 安装 / 研究 / MCP 类工具（`run_script`、`browser_eval`、`ssh_file`、`desktop_*`、`skill_install`、`mcp_add`、`request_tools`、`research`、`mcp__*` 等）每次都询问且不可记住。
 - **路径规则表**：`floor`（内置、不可放宽）→ 用户 `%USERPROFILE%\.yy\sandbox_rules.json` → `preset` → 默认，
   按路径 × read/write/delete 裁决；用户规则一条路径同时设置读取/写入/删除三档裁决，从上到下首条命中、新规则置顶、可上移下移；
   带 yy 签名，可在设置 › 安全页管理并预览裁决结果。
@@ -84,7 +87,7 @@
 
 - **长期记忆**：`%USERPROFILE%\.yy\memories\` 下 `global\` 与 `projects\<slug>-<sha8>\` 两个作用域，各一份
   `MEMORY.md` 索引加若干笔记 `.md`；首条消息与压缩摘要后注入索引，模型需要细节再读取。`/memory` 查看、
-  `/memory forget` 删除、`/memory tidy` 合并去重；`memory.enabled` 可关闭。
+  `/memory forget` 删除、`/memory tidy` 合并去重；记忆组默认关闭，在 设置 › 模型 › 工具 打开（`tools.memory`，旧字段 `memory.enabled` 仍兼容）。
 - **定时任务**：`/schedule add every 30m|daily 09:00 [--same] <提示词>`，到点在项目里新建（或复用）聊天并发出提示词；
   `/schedule list|on|off|run|remove` 管理；排期存在 `%USERPROFILE%\.yy\schedules.json`（带签名），只在 yy 运行时触发。
 
@@ -163,7 +166,7 @@ yy mcp serve [--workspace <dir>]      # 反向把工作区工具以 MCP stdio �
   "language": "en",
   "theme": "system",
   "checkUpdates": true,
-  "tools": { "web": true, "max_calls_per_turn": 30 },
+  "tools": { "web": true, "browser": false, "desktop": false, "memory": false, "remote": false, "script": false, "install": false, "research": false, "max_calls_per_turn": 30, "migrated": true },
   "cost": { "max_per_turn_usd": 0 },
   "memory": { "enabled": true },
   "compaction": { "enabled": true, "percent": 75, "reserve_tokens": 0, "keep_recent_tokens": 20000 },
@@ -177,9 +180,12 @@ yy mcp serve [--workspace <dir>]      # 反向把工作区工具以 MCP stdio �
 - `api`：`chat`（Chat Completions，默认）或 `responses`（Responses API）。
 - `checkUpdates`：启动时检查一次更新，默认开启；关闭后仍可在 设置 › 通用 手动检查。
 - `compaction.percent` 有效范围 50–95（越界按 75）；`reserve_tokens > 0` 时直接按水位计算。
+- `tools.<组>`：可选工具组开关（`browser` / `desktop` / `memory` / `remote` / `script` / `install` / `research`），
+  不写按默认关闭；核心组始终挂载（组表见 `internal/toolsurface`）；`desktop` 仅在 Windows 生效；
+  `tools.web=false` 只关闭 `fetch_url` / `web_search`。旧配置没有 `migrated` 时首次启动迁到核心面并提示一次。
 - `mcp.gateway_threshold`：单 server 工具数超过该值改用 `list_tools` / `call_tool` 网关；写 0 关闭网关。
 - 模型价格与上下文窗口内置在 `internal/models`，可用 `%USERPROFILE%\.yy\models.json` 覆盖（美元 / 百万 token）。
-- 其余字段（`window` 布局、`stt` 语音转写、`extensions`、`projects` 等）按需写入即可，缺省值见 `internal/app/config.go`。
+- 其余字段（`window` 布局、`stt` 语音转写、`extensions`、`projects` 等）按需写入即可，缺省值见 `internal/app/config.go` 与 `internal/app/configtools.go`。
 
 ## 构建与测试
 
@@ -190,7 +196,7 @@ go run ./cmd/yy          # 直接运行（带控制台，方便看日志）
 build.cmd                # 正式构建：go build -trimpath -ldflags "-s -w -H=windowsgui" -o yy.exe ./cmd/yy
 release.cmd              # 一键发布：测试 → go tool mygo build → 打包 dist/（安装包 + 签名更新 + 免安装 zip）
 go test ./...            # 全量测试（假 SSE，不调真实模型）
-go test ./internal/archtest   # 架构门禁：文件 ≤500 行、包行数预算、依赖方向、docs 注册表 D0–D7/D12
+go test ./internal/archtest   # 架构门禁：文件 ≤500 行、包行数预算、依赖方向、docs 注册表与门禁 D0–D13、facts 一致
 ```
 
 `-H=windowsgui` 让 exe 是 GUI 子系统，双击不弹控制台；headless 模式需要时附着父控制台，管道重定向仍可用。

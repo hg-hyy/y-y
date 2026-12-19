@@ -1,37 +1,25 @@
 package app
 
-import "yy/internal/desktop"
+import "yy/internal/toolsurface"
 
 // toolNames lists the tools the model gets in this session, in the order
-// they are mounted: the basic four first, then the optional ones.
+// they are mounted: the basic four when only they are mounted, the read-only
+// subset in plan and grill mode, and otherwise the enabled tool surface from
+// the group table.
 func (a *app) toolNames() []string {
 	if a.toolsMinimal() {
-		return []string{"read_file", "write_file", "edit_file", "bash"}
+		return toolsurface.BasicNames()
 	}
 	if a.readOnlyOn() {
 		names := []string{"read_file", "calculate", "rg"}
-		if a.cfg.Tools.web() {
+		if a.toolsOn("fetch_url") {
 			names = append(names, "fetch_url", "web_search")
 		}
 		names = append(names, "now", "ask_user")
-		if a.cfg.Memory.enabled() {
+		if a.toolsOn("memory_read") {
 			names = append(names, "memory_read", "memory_search", "memory_list", "worklog_search", "worklog_read")
 		}
 		return names
 	}
-	names := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg"}
-	if a.cfg.Tools.web() {
-		names = append(names, "fetch_url", "web_search",
-			"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval")
-	}
-	if desktop.Supported() {
-		names = append(names, desktopToolNames()...)
-	}
-	names = append(names, "run_script")
-	if a.cfg.Memory.enabled() {
-		names = append(names, "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
-			"worklog_search", "worklog_read", "worklog_write")
-	}
-	return append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
-		"bash_async", "task_status", "task_stop")
+	return toolsurface.Enabled(a.surfaceOptions())
 }

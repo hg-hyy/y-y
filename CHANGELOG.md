@@ -3,6 +3,17 @@
 What each release of yy changed. The section of a version becomes the
 release notes the update window shows (see `docs/roadmap.md` P0-2).
 
+## 0.2.0
+
+A minimal default tool surface driven by one group table, with switches for the optional groups.
+
+- Tool groups: a new leaf package `internal/toolsurface` is the single source of truth for the tools yy offers — the core group (files, `bash`, `rg`, `calculate`, `fetch_url`/`web_search`, `now`, `ask_user`, background tasks) is always on, and browser, desktop (Windows only), memory, remote (SSH), script, install and research are optional groups. Tool mounting, the prompt's tool line, the settings switches, the approval tests and `docs/generated/facts.md` all read the same table.
+- New defaults: a fresh config mounts only the core group (measured 13 tools and 3,424 schema characters, down from 43 tools and 12,716 characters with every group on). Turn a group on in Settings › Model › Tools or with `tools.<group>` in `config.json`; `tools.web` now only switches `fetch_url` and `web_search` (the browser group is independent), and `tools.memory` takes priority over the old `memory.enabled`, which is still read.
+- One-time migration: a `config.json` without `tools.migrated` moves to the core surface once, writes `"migrated": true` back (in the same write as the legacy API-key and hooks rewrites) and says so once in a toast; groups you want back can be turned on in Settings › Model › Tools.
+- Settings: the Model page has a Tools card with one switch per group (desktop is greyed out outside Windows) and the schema size of the default and the full surface; saving writes `tools.<group>` to `config.json` and the next run mounts the new groups.
+- Eval: golden cases can declare the tool groups they need (`tool_groups`); `26-memory-global-ask` declares `memory`. Its cases hash changed, so the baseline has a new fingerprint (`885284dff9c87746`); the prompt version is unchanged and all 30 cases pass. The previous fingerprint stays in the baseline.
+- Docs: README's tool table is grouped by switch, `docs/security.md` states the default core surface and the group switches per tool and approval path, and `docs/port-design.md`'s scope note and package layout follow the group table.
+
 ## 0.1.5
 
 A security fix for the read-only research subagent, plus docs that now match the code.

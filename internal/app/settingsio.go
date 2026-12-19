@@ -23,7 +23,13 @@ func (a *app) openSettings() {
 	a.fSnapKeep.Set(itoa(a.cfg.snapshotKeep()))
 	a.fMCPMount.Set(a.cfg.MCP.mountTools())
 	a.fSkillsProv.Set(a.cfg.Skills.provider())
-	a.fMemory.Set(a.cfg.Memory.enabled())
+	a.fMemory.Set(a.cfg.memoryOn())
+	a.fToolBrowser.Set(a.cfg.toolGroupOn("browser"))
+	a.fToolDesktop.Set(a.cfg.toolGroupOn("desktop"))
+	a.fToolRemote.Set(a.cfg.toolGroupOn("remote"))
+	a.fToolScript.Set(a.cfg.toolGroupOn("script"))
+	a.fToolInstall.Set(a.cfg.toolGroupOn("install"))
+	a.fToolResearch.Set(a.cfg.toolGroupOn("research"))
 	a.fOpenAtLogin.Set(a.openAtLoginState())
 	a.fNotify.Set(a.cfg.notify())
 	a.fSound.Set(a.cfg.sound())
@@ -106,7 +112,20 @@ func (a *app) saveSettings() {
 	prov := a.fSkillsProv.Peek()
 	a.cfg.Skills.Provider = &prov
 	memOn := a.fMemory.Peek()
+	a.cfg.Tools.Memory = &memOn
 	a.cfg.Memory.Enabled = &memOn
+	browserOn := a.fToolBrowser.Peek()
+	a.cfg.Tools.Browser = &browserOn
+	desktopOn := a.fToolDesktop.Peek()
+	a.cfg.Tools.Desktop = &desktopOn
+	remoteOn := a.fToolRemote.Peek()
+	a.cfg.Tools.Remote = &remoteOn
+	scriptOn := a.fToolScript.Peek()
+	a.cfg.Tools.Script = &scriptOn
+	installOn := a.fToolInstall.Peek()
+	a.cfg.Tools.Install = &installOn
+	researchOn := a.fToolResearch.Peek()
+	a.cfg.Tools.Research = &researchOn
 	onLogin := a.fOpenAtLogin.Peek()
 	a.cfg.OpenAtLogin = &onLogin
 	notifyOn := a.fNotify.Peek()

@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"yy/internal/skills"
+	"yy/internal/toolsurface"
 )
 
 // TranscriptPlaceholder is replaced by the session's transcript.json path.
@@ -35,30 +36,11 @@ var instructionsMD string
 
 // DefaultInstructions is the runtime description: what the loop does, what
 // the tools are, that the model owns its transcript, and what the meter line
-// means. It stays within 1600 characters. web adds the web and browser tools;
-// desktop adds the Windows desktop tools; memory adds the long-term memory
-// tools; requestTools adds request_tools, the MCP tool outlet.
-func DefaultInstructions(web, desktop, memory, requestTools bool, transcriptPath string) string {
-	names := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg"}
-	if web {
-		names = append(names, "fetch_url", "web_search",
-			"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval")
-	}
-	if desktop {
-		names = append(names, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard",
-			"desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs")
-	}
-	names = append(names, "run_script")
-	if memory {
-		names = append(names, "memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
-			"worklog_search", "worklog_read", "worklog_write")
-	}
-	names = append(names, "now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add")
-	if requestTools {
-		names = append(names, "request_tools")
-	}
-	names = append(names, "research", "bash_async", "task_status", "task_stop")
-	return instructionsFor(strings.Join(names, ", "), transcriptPath)
+// means. It stays within 1600 characters. The tool list comes from the
+// toolsurface group table: o names the switches, the platform and the MCP
+// mount, and the Tools line lists exactly the tools they enable.
+func DefaultInstructions(o toolsurface.Options, transcriptPath string) string {
+	return instructionsFor(strings.Join(toolsurface.Enabled(o), ", "), transcriptPath)
 }
 
 // BasicInstructions is the runtime description when only the four basic tools

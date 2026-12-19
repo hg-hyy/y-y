@@ -269,7 +269,12 @@ cmd/yy 12 0
 # internal/app prod 21751 -> 21761, test 23241 -> 23260: P1 G1 fix - rememberOffer in
 # approvaldialog.go (the dialog derives the remember box and Always allow from it)
 # with TestRememberOfferForResearch.
-internal/app 21761 23260
+# internal/app prod 21761 -> 22093, test 23260 -> 23637: P2 tool groups -
+# internal/toolsurface group table consumed by config (configtools.go), agent
+# (agent_tools.go), settings tools card (tools_settings.go) and the prompt,
+# plus the surface matrix/budget/migration/settings tests in
+# toolsurface_test.go.
+internal/app 22093 23637
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 internal/runtime 2183 91
@@ -376,7 +381,9 @@ internal/desktop 2052 339
 # ParseJudgeReply) with judge_test.go and replay_test.go; internal/app test
 # 22815 -> 23076: replay_flow_test.go records and replays golden-style cases
 # through the real agent core.
-internal/eval 1289 1267
+# internal/eval prod 1289 -> 1293: Case.ToolGroups lets a golden case mount the
+# tool group it exercises.
+internal/eval 1293 1267
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.
@@ -487,7 +494,9 @@ internal/seal 189 90
 # prompt (and the golden eval fingerprint) is the same on CRLF and LF checkouts.
 # internal/prompt prod 611 -> 613, test 570 -> 572: desktop v1 tool names in
 # the instructions, with yy.md trimmed to stay within 1600 characters.
-internal/prompt 613 572
+# internal/prompt test 572 -> 596: DefaultInstructions takes toolsurface.Options
+# and the default/full-open prompt tests follow the group table.
+internal/prompt 613 596
 # internal/resilience: P0-1 retry, circuit breaker, call-id ledger and
 # dead-letter queue (resilience.go, breaker.go, ledger.go) with tests.
 internal/resilience 474 346
@@ -580,6 +589,10 @@ internal/snapshot 927 507
 # a clear error (gitBashSandboxConflict in bashsandbox.go, so bash.go stays
 # under 500 lines) and TestGitBashSandboxConflict.
 internal/tools 3518 2773
+# internal/toolsurface: new leaf package holding the tool group table (core,
+# browser, desktop, memory, remote, script, install, research, gateway), the
+# mount order and the options that enable groups, with groups_test.go.
+internal/toolsurface 238 156
 # internal/ossandbox 505 213: new leaf package for the OS-level sandbox - the
 # low-integrity token (newToken), the Low label on writable folders
 # (labelWritable), the fail-closed probe (Probe) and the per-spec cache

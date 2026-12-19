@@ -282,8 +282,8 @@ func TestResponsesAPITextAndToolRoundTrip(t *testing.T) {
 	if !strings.Contains(instructions, "You are a coding and computer-use agent") {
 		t.Errorf("request 1 instructions = %q", instructions)
 	}
-	if names := responsesToolNames(first); !hasString(names, "read_file") || !hasString(names, "research") {
-		t.Errorf("request 1 tools = %v, want read_file and research", names)
+	if names := responsesToolNames(first); !hasString(names, "read_file") || !hasString(names, "fetch_url") {
+		t.Errorf("request 1 tools = %v, want read_file and fetch_url", names)
 	}
 	if text := inputText(first); !strings.Contains(text, "read note.txt") {
 		t.Errorf("request 1 input = %q, want the user prompt", text)

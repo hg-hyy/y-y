@@ -29,7 +29,7 @@ func TestWorklogWriteAndMetrics(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-2", name: "worklog_write", args: string(logArgs)}, usage: usage},
 		modelTurn{text: "done", usage: usage},
 	)
-	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "auto" })
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "auto"; withMemory(c) })
 	sendAndWait(t, tt, a, "fix the build")
 	if a.askOpen.Peek() {
 		t.Fatal("worklog_write opened the approval dialog in auto mode")

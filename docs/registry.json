@@ -5,8 +5,8 @@
     "title": "yy 移植设计方案 · 阶段目标 · 验收标准",
     "date": "2026-12-17",
     "topic": "design",
-    "as_of": "ee31c84",
-    "note": "宪法：设计与阶段验收；口径声明（2026-12-19）改为引用 generated/facts.md 与 next-phase-plan.md，历史数字标为历史"
+    "as_of": "56c47b8",
+    "note": "宪法：设计与阶段验收；口径声明（2026-12-19）改为引用 generated/facts.md、internal/toolsurface 组表与 next-phase-plan.md，历史数字标为历史"
   },
   {
     "path": "docs/security.md",
@@ -14,8 +14,8 @@
     "title": "yy 安全模型",
     "date": "2026-12-19",
     "topic": "security",
-    "as_of": "ee31c84",
-    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）"
+    "as_of": "56c47b8",
+    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）"
   },
   {
     "path": "docs/release.md",
@@ -159,8 +159,8 @@
     "title": "yy 交接文档（当前状态）",
     "date": "2026-12-19",
     "topic": "handover",
-    "as_of": "ee31c84",
-    "note": "当前状态、入口、门禁与下一步；2026-12-19 记录 P1 落地与下一步 P2（历史批次在 handover-log.md）"
+    "as_of": "56c47b8",
+    "note": "当前状态、入口、门禁与下一步；2026-12-19 记录 P2 落地与下一步 P3（历史批次在 handover-log.md）"
   },
   {
     "path": "docs/handover-log.md",
@@ -432,7 +432,7 @@
     "title": "yy 下阶段开发计划：阶段目标与验收标准",
     "date": "2026-12-19",
     "topic": "plan-next-phase",
-    "as_of": "ee31c84",
-    "note": "P0 决策门（已确认 D-1=A 极简默认、D-2=A 新默认迁移）、P1 安全止血与文档真实化（已完成）、P2 工具面单一真源与默认极简、P3 外挂化治理、P4 评测与门禁、P5 按需能力补齐、P6 发布验收；含不做清单"
+    "as_of": "56c47b8",
+    "note": "P0 决策门（已确认 D-1=A 极简默认、D-2=A 新默认迁移）、P1 安全止血与文档真实化（已完成）、P2 工具面单一真源与默认极简（已完成）、P3 外挂化治理、P4 评测与门禁、P5 按需能力补齐、P6 发布验收；含不做清单"
   }
 ]

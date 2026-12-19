@@ -60,6 +60,9 @@ type config struct {
 	Projects []projectConfig `json:"projects"`
 	// Tools switches optional tools on or off.
 	Tools toolConfig `json:"tools"`
+	// toolsTrimmed is set for the run that moved a pre-group config to the
+	// trimmed default surface, so the app says so once. It is never saved.
+	toolsTrimmed bool
 	// MCPServers are the MCP servers the person configured, by name. The
 	// `yy mcp` commands write them; a folder's own files never add one.
 	MCPServers map[string]mcp.Server `json:"mcp_servers,omitempty"`
@@ -116,10 +119,6 @@ type config struct {
 type memoryConfig struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
-
-// enabled reports whether long-term memory is on: on by default, so only an
-// explicit false turns it off.
-func (m memoryConfig) enabled() bool { return m.Enabled == nil || *m.Enabled }
 
 // sshTerminalConfig is the SSH terminal dialog's remembered fields: the
 // target (user@host, host:port or an ~/.ssh/config alias) and the optional
@@ -294,27 +293,6 @@ func (e extensionConfig) fileMemory() bool    { return on(e.FileMemory) }
 func (e extensionConfig) llmClassifier() bool { return on(e.LLMClassifier) }
 func (e extensionConfig) otel() bool          { return on(e.OTel) }
 
-// toolConfig is which optional tools the model is given.
-type toolConfig struct {
-	// Web gives the model fetch_url; unset means on, so only false turns it
-	// off.
-	Web *bool `json:"web,omitempty"`
-	// MaxCallsPerTurn caps how many tool calls one user turn may execute;
-	// unset or zero means DefaultToolCallsPerTurn.
-	MaxCallsPerTurn int `json:"max_calls_per_turn,omitempty"`
-}
-
-// web reports whether fetch_url is on.
-func (t toolConfig) web() bool { return t.Web == nil || *t.Web }
-
-// maxCalls is the per-turn tool call budget.
-func (t toolConfig) maxCalls() int {
-	if t.MaxCallsPerTurn <= 0 {
-		return DefaultToolCallsPerTurn
-	}
-	return t.MaxCallsPerTurn
-}
-
 // projectConfig is a project as the config keeps it: a name, the folder it
 // stands for, and whether the person trusts that folder (nil when never
 // asked).
@@ -399,6 +377,7 @@ func loadConfig() config {
 	if stored.BaseURL != "" {
 		cfg.BaseURL = stored.BaseURL
 	}
+	rewrite := false
 	if legacyKey := strings.TrimSpace(stored.APIKey); legacyKey != "" {
 		if authKey == "" {
 			cfg.APIKey = legacyKey
@@ -407,9 +386,7 @@ func loadConfig() config {
 			}
 		}
 		// Write config.json again so the key is no longer in it.
-		if err := cfg.save(); err != nil {
-			applog.Printf("could not rewrite config.json without the API key: %v", err)
-		}
+		rewrite = true
 	}
 	if stored.Model != "" {
 		cfg.Model = stored.Model
@@ -458,8 +435,18 @@ func loadConfig() config {
 				applog.Printf("could not move hooks to hooks.json: %v", err)
 			}
 		}
+		rewrite = true
+	}
+	// A config from before the tool groups has no tools.migrated marker: it
+	// moves to the trimmed default surface once, and yy says so once.
+	if stored.Tools == nil || !stored.Tools.Migrated {
+		cfg.Tools.Migrated = true
+		cfg.toolsTrimmed = true
+		rewrite = true
+	}
+	if rewrite {
 		if err := cfg.save(); err != nil {
-			applog.Printf("could not rewrite config.json without hooks: %v", err)
+			applog.Printf("could not rewrite config.json: %v", err)
 		}
 	}
 	return cfg
@@ -472,6 +459,8 @@ func (c config) save() error {
 	if err != nil {
 		return err
 	}
+	// Every config yy writes is one the migration has seen.
+	c.Tools.Migrated = true
 	// MCP servers can be added or removed by `yy mcp add/remove` or the
 	// mcp_add tool while yy is running. Take them from the file on disk so
 	// saving another setting never writes back a server that was removed.

@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"yy/internal/desktop"
 	"yy/internal/hooks"
 	"yy/internal/prompt"
 	"yy/internal/session"
 	"yy/internal/tools"
+	"yy/internal/toolsurface"
 	"yy/internal/yyhome"
 )
 
@@ -482,22 +482,11 @@ func TestExtensionsDefaultSnapshot(t *testing.T) {
 	a, tt := appInProject(t, dir, baseURL, &yes, nil)
 	sendAndWait(t, tt, a, "hello")
 	body := fm.bodyAt(0)
-	want := []string{"read_file", "write_file", "edit_file", "bash", "calculate", "rg", "fetch_url", "web_search",
-		"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"}
-	if desktop.Supported() {
-		want = append(want, "desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard",
-			"desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs")
-	}
-	want = append(want, "run_script",
-		"memory_read", "memory_search", "memory_list", "memory_write", "memory_delete",
-		"worklog_search", "worklog_read", "worklog_write",
-		"now", "ssh", "ssh_file", "ask_user", "skill_install", "mcp_add", "research",
-		"bash_async", "task_status", "task_stop")
 	got := toolNamesOf(body)
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("tools = %v, want exactly %v", got, want)
+	if strings.Join(got, ",") != strings.Join(toolsurface.DefaultNames(), ",") {
+		t.Fatalf("tools = %v, want exactly %v", got, toolsurface.DefaultNames())
 	}
-	wantPrompt := prompt.DefaultInstructions(true, desktop.Supported(), a.cfg.Memory.enabled(), a.requestToolsOn(), a.cur.store.Path())
+	wantPrompt := prompt.DefaultInstructions(a.surfaceOptions(), a.cur.store.Path())
 	if sys := systemTextOf(body); sys != wantPrompt {
 		t.Fatalf("system prompt changed from the default:\n--- got ---\n%s\n--- want ---\n%s", sys, wantPrompt)
 	}

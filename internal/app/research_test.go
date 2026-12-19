@@ -22,7 +22,8 @@ import (
 // again.
 func TestResearchToolPoolIsReadOnly(t *testing.T) {
 	isolateProfile(t)
-	a := newTestApp(t, config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	a := newTestApp(t, config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto",
+		Tools: toolConfig{Memory: boolPtr(true)}})
 	pool := a.researchToolPool()
 	var names []string
 	for _, tl := range pool {
@@ -111,7 +112,8 @@ func TestResearchSubagentEndToEnd(t *testing.T) {
 		modelTurn{text: "Report: the loader is in note.txt."},
 		modelTurn{text: "The loader is in note.txt."},
 	)
-	a, tt := projectApp(t, dir, baseURL)
+	trusted := true
+	a, tt := projectAppWithEdit(t, dir, baseURL, &trusted, withGroups("research"))
 	sendAndWait(t, tt, a, "find the loader")
 
 	if got := fm.requests(); got != 4 {
@@ -185,7 +187,8 @@ func TestResearchSubagentFailureIsReportedToMain(t *testing.T) {
 		modelTurn{status: 400, errBody: `{"error":{"message":"boom","type":"invalid_request_error"}}`},
 		modelTurn{text: "The research failed, so I will say so."},
 	)
-	a, tt := projectApp(t, dir, baseURL)
+	trusted := true
+	a, tt := projectAppWithEdit(t, dir, baseURL, &trusted, withGroups("research"))
 	sendAndWait(t, tt, a, "look into it")
 
 	if got := fm.requests(); got != 3 {
@@ -209,7 +212,8 @@ func TestResearchBlankQuestionNeedsNoSubagent(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "research", args: `{"question":"   "}`}},
 		modelTurn{text: "I will ask something else."},
 	)
-	a, tt := projectApp(t, dir, baseURL)
+	trusted := true
+	a, tt := projectAppWithEdit(t, dir, baseURL, &trusted, withGroups("research"))
 	sendAndWait(t, tt, a, "research nothing")
 
 	if got := fm.requests(); got != 2 {
@@ -262,7 +266,8 @@ func TestResearchRecordIsSaved(t *testing.T) {
 		modelTurn{text: "Report: the loader is in note.txt."},
 		modelTurn{text: "The loader is in note.txt."},
 	)
-	a, tt := projectApp(t, dir, baseURL)
+	trusted := true
+	a, tt := projectAppWithEdit(t, dir, baseURL, &trusted, withGroups("research"))
 	sendAndWait(t, tt, a, "find the loader")
 	if got := fm.requests(); got != 4 {
 		t.Fatalf("model requests = %d, want 4", got)
@@ -296,7 +301,8 @@ func TestResearchFailureRecordIsSaved(t *testing.T) {
 		modelTurn{status: 400, errBody: `{"error":{"message":"boom","type":"invalid_request_error"}}`},
 		modelTurn{text: "The research failed, so I will say so."},
 	)
-	a, tt := projectApp(t, dir, baseURL)
+	trusted := true
+	a, tt := projectAppWithEdit(t, dir, baseURL, &trusted, withGroups("research"))
 	sendAndWait(t, tt, a, "look into it")
 	if got := fm.requests(); got != 3 {
 		t.Fatalf("model requests = %d, want 3", got)
@@ -350,6 +356,7 @@ func TestResearchAsksInAlwaysMode(t *testing.T) {
 	)
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(cfg *config) {
 		cfg.Approval = "always"
+		cfg.enableToolGroups([]string{"research"})
 	})
 	tt.Type("find the loader")
 	if err := tt.Click("Send"); err != nil {

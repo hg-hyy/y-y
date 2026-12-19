@@ -179,7 +179,7 @@ func TestSSHFileApprovalFlow(t *testing.T) {
 			})},
 			modelTurn{text: "all done"},
 		)
-		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network"})
+		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network", Tools: toolConfig{Remote: boolPtr(true)}})
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
@@ -232,7 +232,7 @@ func TestSSHFileApprovalFlow(t *testing.T) {
 			modelTurn{call: sshFileCall("call-2", map[string]string{"host": host, "op": "list", "path": filepath.ToSlash(dir)})},
 			modelTurn{text: "all done"},
 		)
-		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network"})
+		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network", Tools: toolConfig{Remote: boolPtr(true)}})
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
@@ -303,7 +303,7 @@ func TestSSHFilePlanAndDoctor(t *testing.T) {
 	dir := t.TempDir()
 	fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
 	yes := true
-	a, tt := appInProject(t, dir, baseURL, &yes, nil)
+	a, tt := appInProject(t, dir, baseURL, &yes, withGroups("remote"))
 	tt.Frame()
 	_ = fm
 

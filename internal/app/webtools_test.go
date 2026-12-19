@@ -129,7 +129,7 @@ func TestNowText(t *testing.T) {
 // full tool set, listed in the instructions in the same order, and that
 // tools.web=false drops both web tools.
 func TestNewToolsRegistered(t *testing.T) {
-	a := &app{cfg: config{}}
+	a := &app{cfg: fullToolConfig()}
 	list := a.tools()
 	var names []string
 	for _, tl := range list {
@@ -140,7 +140,7 @@ func TestNewToolsRegistered(t *testing.T) {
 	}
 	for _, want := range []string{"web_search", "now", "ssh", "ssh_file"} {
 		if !strings.Contains(strings.Join(names, ","), want) {
-			t.Errorf("tool %q is not mounted by default: %v", want, names)
+			t.Errorf("tool %q is not mounted with every group on: %v", want, names)
 		}
 	}
 	sys := a.instructions(`C:\tmp\transcript.json`)

@@ -76,9 +76,9 @@ func settingsCardOpen(title, summary string, action func(), open *ui.Signal[bool
 
 // settingsSwitch is an on/off switch bound to on: its knob sits at the
 // right while on, and a click or Space or Enter while it has the focus
-// turns it over.
-func settingsSwitch(on *ui.Signal[bool], label string) {
-	ui.ToggleBase(on).Label(label).
+// turns it over. It returns the element so a caller can disable it.
+func settingsSwitch(on *ui.Signal[bool], label string) ui.Element {
+	return ui.ToggleBase(on).Label(label).
 		Style(s.Width(36), s.Height(20), s.Radius(10), s.NoShrink(true), s.Cursor(s.CursorPointer),
 			s.Background(func() s.Color {
 				if on.Get() {

@@ -68,7 +68,7 @@ func (a *app) doctorCommand(cmd string) {
 			project = f.project
 		}
 		global, proj := store.Counts(project)
-		line := fmt.Sprintf(tr("Memory: %s (global %d, project %d)", "长期记忆：%s（全局 %d，项目 %d）"), onOff(a.cfg.Memory.enabled()), global, proj)
+		line := fmt.Sprintf(tr("Memory: %s (global %d, project %d)", "长期记忆：%s（全局 %d，项目 %d）"), onOff(a.cfg.memoryOn()), global, proj)
 		if project != "" {
 			line += " " + memoryDirPath(store, memory.Project, project)
 		}

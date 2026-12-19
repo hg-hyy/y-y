@@ -32,12 +32,20 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 - **auto-pr 工作流 P1（已落地，源码层）**：`internal/hooks` 新增 `pre_tool` 事件（`Config.PreTool`、`Runner.PreTool`，环境变量 `YY_TOOL`/`YY_TOOL_ARGS`，非零退出/超时/启动失败即拒绝并把 stderr 作为理由）；`approval.GuardConfig.PreTool` 在红线与规则检查之后、审批弹窗与 `OnInvoke` 之前调用（拒绝写审计 `file`/`refused` 并把理由作为工具结果），`internal/app/guardhook.go` 的 `preToolHook` 把它接到用户 `hooks.json`（与 bash 同一 OS 沙箱）；设置页哈希列表、`/doctor`、`hookedEvents` 审计与 `docs/security.md` 同步。`scripts/auto-pr/README.md` 推荐把 `guard.py` 配在 `pre_tool`（旧版才用 `pre_bash` 过渡）。
 - **auto-pr 工作流 P2（已落地并启用）**：`scripts/auto-pr/check_pr.py` + `test_check_pr.py`（11 个用例）作为 CI 的 `PR evidence (pull_request)` 作业（`ci.yml`），校验正文不是空模板、有 `Closes #n`、风险段与改动文件一致、验收表每行 `[x]` 且有证据、六条必填证据勾选，high 风险 PR 需要作者之外的人批准（取不到 review 即 fail closed）；本地已把凭据写入 `~/.yy/github-token`（`icacls` 仅当前用户；当前是本机 Git Credential Manager 里的经典凭据，因为环境里的 fine-grained PAT 没有 Pull requests 写权限，建议之后换回仅限本仓库的 fine-grained PAT），并把 `guard.py` 配成 `~/.yy/hooks.json` 的 `pre_tool`（已用 yy 的 `hooks.Runner` 在开启 OS 沙箱下实测：`git push origin main` 被拒、`git status` 与 `read_file` 放行、仓库外放行）；真实试跑 issue #1 → PR #2 六项检查全绿 → squash 合并 `ae1d338` 并自动关 issue。issue 标签是 best-effort（token 不能建标签时 `gh.py` 提示，流程按 open issue 的 spec 走）。
 - 设计阶段 Phase 0–8 已全部完成（真机 GUI 六场景人工走查待补，见 `handover-log.md` §3.1 B）。
-- **P1 安全止血与文档真实化（2026-12-19，源码层，未发布）**：`research` 加入 `approval.Rememberable` 排除表（审批弹窗的 `rememberOffer` 不再提供记住框与「始终允许」；`remember_test.go`/`approval_flow_test.go` 断言）；`security.md` §5 bash 行改为 `workspace_write` 下走 OS 沙箱、`README.md` 索引摘要同步；`port-design.md`/`yy-vs-teststudio-agent-compare.md`/`eval-set-design.md`/`roadmap.md` 的过期数字改为引用 `generated/facts.md` 或标历史，对比文档的沙箱与评测结论按现状修正；新增门禁 **D13** `TestDocsNoHandNumbers`（active 文档禁止手写现状数字）；`docs-code-gap-audit.md` 勘误并记录 G1–G7 状态；`docs/next-phase-plan.md` 写回 P0 决策（D-1=A 极简默认、D-2=A 新默认迁移）。下一步为 P2（工具面单一真源 + 默认极简）。
+- **P1 安全止血与文档真实化（2026-12-19，源码层，未发布）**：`research` 加入 `approval.Rememberable` 排除表（审批弹窗的 `rememberOffer` 不再提供记住框与「始终允许」；`remember_test.go`/`approval_flow_test.go` 断言）；`security.md` §5 bash 行改为 `workspace_write` 下走 OS 沙箱、`README.md` 索引摘要同步；`port-design.md`/`yy-vs-teststudio-agent-compare.md`/`eval-set-design.md`/`roadmap.md` 的过期数字改为引用 `generated/facts.md` 或标历史，对比文档的沙箱与评测结论按现状修正；新增门禁 **D13** `TestDocsNoHandNumbers`（active 文档禁止手写现状数字）；`docs-code-gap-audit.md` 勘误并记录 G1–G7 状态；`docs/next-phase-plan.md` 写回 P0 决策（D-1=A 极简默认、D-2=A 新默认迁移）。
+- **P2 工具面单一真源 + 默认极简（2026-12-19，源码层，未发布）**：
+  1. 新增叶子包 `internal/toolsurface`（`groups.go`）：core / browser / desktop / memory / remote / script / install / research / gateway 组表（`Requires` 支持 `windows`/`mcp`）、挂载顺序、`Options`/`Enabled`/`Names`/`DefaultNames`/`BasicNames`/`Full`；`internal/prompt.DefaultInstructions(toolsurface.Options, transcriptPath)`、`internal/app/agent_tools.go` 的挂载、`toolnames.go`、审批分类与 `internal/archtest/facts.go` 全部改读组表（全开提示词与 eval 指纹的提示词版本逐字节不变）。
+  2. 配置与迁移：`toolConfig` 移到 `configtools.go`，新增 `browser`/`desktop`/`memory`/`remote`/`script`/`install`/`research`（`*bool`，缺省关；`tools.web` 只管 `fetch_url`/`web_search`；`tools.memory` 优先、旧 `memory.enabled` 兼容）；旧配置无 `tools.migrated` 时首次启动迁到核心面、写回 `migrated: true` 并在窗口提示一次；`loadConfig` 把迁移、旧 APIKey 与 hooks 的重写合并为一次写盘。
+  3. 设置页：模型页新增「工具」卡片（`tools_settings.go`）——分组开关、非 Windows 上 desktop 组置灰、默认/全开 schema 字符数；保存写回 `config.json`，下一轮组装工具时生效。
+  4. eval：`Case.ToolGroups` 让用例声明所需组（`26-memory-global-ask` 加 `memory`）；基线重录新指纹 `885284dff9c87746`（`prompt_version` 不变，30 例全过；旧指纹保留）。
+  5. 测试：新 `internal/app/toolsurface_test.go`（`TestToolSurfaceMatrix` 四态下挂载集合/提示词工具行/schema 总数/审批分类/`Rememberable` 与组表一致；`TestDefaultSurfaceBudget` 默认实测 13 工具、3,424 schema 字符、0 个不可记住，全开 43 工具、12,716 字符；`TestConfigToolsMigration`；`TestToolsSettingsPersist`）与 `internal/toolsurface/groups_test.go`；既有 app 测试按新默认面开组（install/script/remote/research/memory）；探针把 browser 组改 `DefaultOn: true` → 默认面超预算红，还原后绿。
+  6. 拆分与预算：为守住 500 行上限拆出 `internal/app/agent_tools.go`（工具挂载）、`configtools.go`（工具配置）、`view_header.go`（窗口头）；`budget.txt` 新增 `internal/toolsurface` 条目并上调 app/eval/prompt 预算（带注释）；`docs/generated/facts.md` 重生成。
+  7. 文档：README 工具表按组重写（核心组 + 7 个开关组 + MCP 网关 + skills provider）、`security.md` 一句话结论/审批/执行面表按组改写、`port-design.md` 口径与现状注记、本文件、`CHANGELOG.md` 0.2.0 小节（同步 `internal/app/changelog.md`）、`registry.json`。下一步为 P3（外挂化治理与安全下移）。
 - 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§75）。
 
 ## 3. 未做与下一步
 
-0. **P2 工具面单一真源 + 默认极简（下一步）**：按 `docs/next-phase-plan.md` §3 落 `internal/toolsurface` 组表、`tools.*` 开关与旧配置迁移、设置页「工具」卡片、`TestToolSurfaceMatrix`/`TestDefaultSurfaceBudget`；随后 P3 外挂化治理、P4 评测与门禁、P6 发布 v0.1.5/v0.2.0。
+0. **P3 外挂化治理与安全下移（下一步）**：按 `docs/next-phase-plan.md` §4 做 `explainMCP`、CLI 前缀白名单与敏感子命令红线、审批标签/审计脱敏、MCP per-server `enabled` 与 `yy mcp enable/disable`、`TestSecurityCommitments`；随后 P4 评测与门禁、P6 发布 v0.1.5/v0.2.0。P2 已完成（见 §2）。
 1. **拆包 Phase 4（未做）**：抽 UI 四包（`transcript` → `chatside` → `panel` → `settings`），视图函数从 `func (a *app)` 改为 `func (s *State) (c *ui.Context)`，对应测试迁出 `package app`；`app` 收敛为 composition root（Phase 5）。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。
 2. **OS 级沙箱后续（未做）**：真正的断网（WFP/防火墙按进程规则，或 yy 内置出口代理并强制流量）、Linux 上隐藏凭据目录、macOS Seatbelt 后端、AppContainer 方案；已做的 Windows/Linux 边界见 [`security.md`](security.md) 第 1 节。
 3. **v0.1.4 人工验证（未做）**：安装包安装、免安装版解压运行、`v0.1.3 → v0.1.4` 自更新、回滚与拒绝篡改；`main` 上 CI 的 race job 改为 `pwsh` 后需确认全绿。步骤见 [`release.md`](release.md)。
@@ -51,6 +59,7 @@ go build ./...
 go vet ./internal/... ./cmd/...
 gofmt -l internal/ cmd/
 go test ./internal/archtest -count=1                 # 架构/预算/文档 D0–D13/facts 一致
+go test ./internal/toolsurface -count=1              # 工具组表（默认核心组、组开关、挂载顺序）
 go test ./internal/eval -count=1                     # 评测内核、回放层、Judge
 go test ./internal/ossandbox -count=1                # OS 级沙箱（Windows：令牌/Low 标签/隐藏标签/探针；Linux：Landlock）
 go test ./internal/app -run 'TestGoldenEval|TestReplay' -count=1
