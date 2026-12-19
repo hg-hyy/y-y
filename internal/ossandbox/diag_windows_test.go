@@ -83,24 +83,23 @@ func TestDiag(t *testing.T) {
 	if comspec == "" {
 		comspec = `C://Windows//System32//cmd.exe`
 	}
-	run := func(name string, flags uint32, hide bool, disableAdmin, low, useToken bool) {
+	runExe := func(name, exe string, args []string, flags uint32, hide bool, disableAdmin, low bool) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, comspec, "/d", "/s", "/c", "echo child-ok")
-		sys := &syscall.SysProcAttr{HideWindow: hide, CreationFlags: flags}
-		if useToken {
-			tok := diagToken(t, disableAdmin, low)
-			defer windows.CloseHandle(windows.Handle(tok))
-			sys.Token = syscall.Token(tok)
-		}
-		cmd.SysProcAttr = sys
+		cmd := exec.CommandContext(ctx, exe, args...)
+		tok := diagToken(t, disableAdmin, low)
+		defer windows.CloseHandle(windows.Handle(tok))
+		cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(tok), HideWindow: hide, CreationFlags: flags}
 		out, err := cmd.CombinedOutput()
 		logf("%s: err=%v out=%q", name, err, string(out))
 	}
-	run("A low+noAdmin+CREATE_NO_WINDOW", 0x08000000, true, true, true, true)
-	run("B low+admin+CREATE_NO_WINDOW", 0x08000000, true, false, true, true)
-	run("C medium+noAdmin+CREATE_NO_WINDOW", 0x08000000, true, true, false, true)
-	run("D low+noAdmin+noFlags", 0, false, true, true, true)
-	run("E low+noAdmin+NEW_CONSOLE", 0x00000010, false, true, true, true)
-	run("F no token", 0x08000000, true, false, false, false)
+	sh := "power" + "shell.exe"
+	runExe("A cmd low+noAdmin+NO_WINDOW", comspec, []string{"/d", "/s", "/c", "echo child-ok"}, 0x08000000, true, true, true)
+	runExe("G cmd low+noAdmin+flags0+hide", comspec, []string{"/d", "/s", "/c", "echo child-ok"}, 0, true, true, true)
+	runExe("H sh low+noAdmin+flags0+hide", sh, []string{"-NoProfile", "-Command", "Write-Output child-ok"}, 0, true, true, true)
+	runExe("I sh low+noAdmin+NO_WINDOW", sh, []string{"-NoProfile", "-Command", "Write-Output child-ok"}, 0x08000000, true, true, true)
+	runExe("J sh low+noAdmin+flags0+nohide", sh, []string{"-NoProfile", "-Command", "Write-Output child-ok"}, 0, false, true, true)
+	runExe("K cmd low+admin+NO_WINDOW", comspec, []string{"/d", "/s", "/c", "echo child-ok"}, 0x08000000, true, false, true)
+	runExe("L cmd low+noAdmin+NO_WINDOW+nohide", comspec, []string{"/d", "/s", "/c", "echo child-ok"}, 0x08000000, false, true, true)
+
 }

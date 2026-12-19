@@ -20,6 +20,7 @@
 | [`roadmap.md`](roadmap.md) | 🟢 后续开发路线图 |
 | [`docs-governance.md`](docs-governance.md) | 🟢 docs 治理方案 v2（命名规则、registry schema、门禁 D0–D12、维护约定） |
 | [`handover.md`](handover.md) | 🟢 交接当前状态（入口、门禁命令、下一步；历史批次见 `handover-log.md`） |
+| [`dbx.md`](dbx.md) | 🟢 DBX 接入 yy：数据库操作指南（MCP / CLI / Skill 三条路线、权限双闸门、坑与验证清单） |
 
 ## 对比与设计（active / implemented）
 

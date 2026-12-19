@@ -344,5 +344,14 @@
     "topic": "research-sandbox",
     "as_of": "0979308",
     "note": "调研：七层沙箱防线（进程组/环境变量/Mount+Namespace/bwrap/断网+出口代理/OverlayFS）；第八节为 yy 的实现对照（Windows Low 完整性令牌 + Low/隐藏标签，Linux Landlock，代理软阻断，Fail-Closed 探针）与已知边界"
+  },
+  {
+    "path": "docs/dbx.md",
+    "status": "active",
+    "title": "DBX 接入 yy：数据库操作指南",
+    "date": "2026-12-18",
+    "topic": "dbx",
+    "as_of": "f2748d1",
+    "note": "外部集成指南：MCP / CLI / Skill 三条路线、权限双闸门、坑与验证清单；DBX 命令以官方文档为准，本机尚未端到端验证"
   }
 ]
