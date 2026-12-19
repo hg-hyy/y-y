@@ -4,9 +4,11 @@ package ossandbox
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -63,21 +65,23 @@ func diagToken(t *testing.T, disableAdmin, low bool) windows.Token {
 }
 
 func TestDiag(t *testing.T) {
-	if os.Getenv("YY_DIAG") == "" {
-		t.Skip("diag only")
+	var lines []string
+	logf := func(format string, args ...any) {
+		lines = append(lines, fmt.Sprintf(format, args...))
 	}
+	defer func() { t.Fatalf("DIAG://n%s", strings.Join(lines, "\n")) }()
 	for _, k := range []string{"USERNAME", "USERPROFILE", "TEMP", "SESSIONNAME", "ComSpec", "SystemRoot"} {
-		t.Logf("%s=%q", k, os.Getenv(k))
+		logf("%s=%q", k, os.Getenv(k))
 	}
 	if out, err := exec.Command("whoami", "/groups").CombinedOutput(); err == nil {
-		t.Logf("whoami /groups:\n%s", out)
+		logf("whoami /groups://n%s", out)
 	}
 	if out, err := exec.Command("qwinsta").CombinedOutput(); err == nil {
-		t.Logf("qwinsta:\n%s", out)
+		logf("qwinsta://n%s", out)
 	}
 	comspec := os.Getenv("ComSpec")
 	if comspec == "" {
-		comspec = `C:\Windows\System32\cmd.exe`
+		comspec = `C://Windows//System32//cmd.exe`
 	}
 	run := func(name string, flags uint32, hide bool, disableAdmin, low, useToken bool) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -91,7 +95,7 @@ func TestDiag(t *testing.T) {
 		}
 		cmd.SysProcAttr = sys
 		out, err := cmd.CombinedOutput()
-		t.Logf("%s: err=%v out=%q", name, err, string(out))
+		logf("%s: err=%v out=%q", name, err, string(out))
 	}
 	run("A low+noAdmin+CREATE_NO_WINDOW", 0x08000000, true, true, true, true)
 	run("B low+admin+CREATE_NO_WINDOW", 0x08000000, true, false, true, true)
