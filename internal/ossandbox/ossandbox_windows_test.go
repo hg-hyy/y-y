@@ -71,6 +71,25 @@ func TestPrepareRejectsBadInput(t *testing.T) {
 	}
 }
 
+func TestPrepareDropsCreateNoWindow(t *testing.T) {
+	cmd := exec.Command("cmd.exe")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow | detachedProcess}
+	release, err := Prepare(cmd, Spec{Writable: []string{t.TempDir()}})
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	defer release()
+	if cmd.SysProcAttr.CreationFlags&createNoWindow != 0 {
+		t.Fatal("Prepare kept CREATE_NO_WINDOW: the restricted token dies in DLL init with it")
+	}
+	if cmd.SysProcAttr.CreationFlags&detachedProcess == 0 {
+		t.Fatal("Prepare dropped DETACHED_PROCESS")
+	}
+	if !cmd.SysProcAttr.HideWindow || cmd.SysProcAttr.Token == 0 {
+		t.Fatal("Prepare did not hide the window or set the token")
+	}
+}
+
 func TestSandboxAllowsWriteInsideAndRefusesOutside(t *testing.T) {
 	dir := t.TempDir()
 	home, err := os.UserHomeDir()

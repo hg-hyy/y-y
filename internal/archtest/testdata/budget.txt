@@ -441,7 +441,11 @@ internal/policy 1683 883
 # internal/procjob prod 223 -> 516, test 143 -> 224: P2 runtime process check -
 # completion port monitor on the job plus a process-tree scan fallback for
 # children a packaged app starts outside the job (procjob_windows.go), with tests.
-internal/procjob 516 224
+# internal/procjob prod 516 -> 521: Prepare keeps CREATE_NO_WINDOW off a child
+# that carries a restricted token (the OS sandbox), where it dies in DLL init
+# with 0xc0000142; HideWindow still hides the console. Test 224 -> 242:
+# TestPrepareConsoleFlags pins both the ordinary and the restricted-token path.
+internal/procjob 521 242
 # internal/seal: HMAC seal key sealed with DPAPI, Sign/Verify and sidecar .sig files
 # (N2 hooks.json/config.json, N1 metadata).
 internal/seal 189 90
@@ -562,7 +566,10 @@ internal/tools 3489 2753
 # internal/ossandbox prod 505 -> 944, test 213 -> 287: hidden credential
 # folders (Spec.Hidden, DefaultHidden, labelHidden, hasLabel) and the Linux
 # Landlock backend (ossandbox_linux.go: re-exec helper, ruleset, probe).
-internal/ossandbox 944 287
+# internal/ossandbox prod 944 -> 948: Prepare drops CREATE_NO_WINDOW for the
+# restricted token (0xc0000142 on machines with Administrators disabled).
+# Test 287 -> 306: TestPrepareDropsCreateNoWindow pins the flag removal.
+internal/ossandbox 948 306
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.

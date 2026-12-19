@@ -73,7 +73,12 @@ func Prepare(cmd *exec.Cmd) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.HideWindow = true
-	cmd.SysProcAttr.CreationFlags |= createNoWindow
+	// A restricted token (the OS sandbox) cannot start a child with
+	// CREATE_NO_WINDOW: the child dies in DLL init with 0xc0000142. The
+	// hidden window is still enough to keep the console off screen.
+	if cmd.SysProcAttr.Token == 0 {
+		cmd.SysProcAttr.CreationFlags |= createNoWindow
+	}
 }
 
 // Start starts cmd suspended, joins it to a fresh Job Object with

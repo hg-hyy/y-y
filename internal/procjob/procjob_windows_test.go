@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -220,5 +221,22 @@ func TestBlockStopsRootProcess(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the blocked root process kept running")
+	}
+}
+
+func TestPrepareConsoleFlags(t *testing.T) {
+	plain := exec.Command("cmd.exe")
+	Prepare(plain)
+	if plain.SysProcAttr.CreationFlags&createNoWindow == 0 || !plain.SysProcAttr.HideWindow {
+		t.Fatal("Prepare did not set CREATE_NO_WINDOW and HideWindow for an ordinary child")
+	}
+	sandboxed := exec.Command("cmd.exe")
+	sandboxed.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(1)}
+	Prepare(sandboxed)
+	if sandboxed.SysProcAttr.CreationFlags&createNoWindow != 0 {
+		t.Fatal("Prepare set CREATE_NO_WINDOW on a child with a restricted token")
+	}
+	if !sandboxed.SysProcAttr.HideWindow {
+		t.Fatal("Prepare did not hide the window of a child with a restricted token")
 	}
 }

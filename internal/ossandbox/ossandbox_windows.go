@@ -27,6 +27,9 @@ const (
 	// createNoWindow is CREATE_NO_WINDOW: the child gets no console window.
 	// The sandboxed shells (cmd, PowerShell, Git Bash) all need the console
 	// machinery this flag sets up, and a window would flash on screen.
+	// Prepare drops it: a token with Administrators disabled cannot start a
+	// child with CREATE_NO_WINDOW on every machine (the child dies in DLL
+	// init with 0xc0000142); HideWindow alone keeps the window hidden.
 	createNoWindow = 0x08000000
 	// detachedProcess is DETACHED_PROCESS. It is never combined with
 	// createNoWindow: PowerShell exits without running its command when it
@@ -120,9 +123,12 @@ func Prepare(cmd *exec.Cmd, spec Spec) (func(), error) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.HideWindow = true
-	if cmd.SysProcAttr.CreationFlags&detachedProcess == 0 {
-		cmd.SysProcAttr.CreationFlags |= createNoWindow
-	}
+	// CREATE_NO_WINDOW makes a child started with this token die in DLL
+	// init (0xc0000142) on machines where the token's Administrators group
+	// is disabled. HideWindow alone hides the console, so drop the flag
+	// instead of adding it; a caller that asked for DETACHED_PROCESS keeps
+	// it.
+	cmd.SysProcAttr.CreationFlags &^= createNoWindow
 	cmd.SysProcAttr.Token = syscall.Token(tok)
 	return func() { _ = windows.CloseHandle(windows.Handle(tok)) }, nil
 }
