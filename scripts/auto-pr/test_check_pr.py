@@ -26,6 +26,13 @@ Output of `python scripts/auto-pr/risk_tier.py`:
 risk: low
 ```
 
+## Product discipline audit
+
+- Goal drift: none; docs-only change, no model-visible or default surface change.
+- Security risk: none; no new input, render, exec or network surface.
+- Delete/merge/retire list: none.
+- Verdict: admit
+
 ## Acceptance criteria
 
 | # | Criterion from the issue | Met | Evidence |
@@ -91,6 +98,26 @@ class CheckBodyTest(unittest.TestCase):
         body = VALID.replace("- [x] `go test ./... -count=1 -timeout 20m` (or say why it was not run)\n", "")
         problems = check_pr.check_body(body, LOW_FILES)
         self.assertTrue(any("missing verification evidence line for full tests" in p for p in problems), problems)
+
+    def test_missing_product_audit_fails(self):
+        body = VALID.replace("## Product discipline audit", "## Notes")
+        problems = check_pr.check_body(body, LOW_FILES)
+        self.assertTrue(any("missing '## Product discipline audit' section" in p for p in problems), problems)
+
+    def test_placeholder_product_audit_fails(self):
+        body = VALID.replace("- Verdict: admit", "- Verdict: <admit | admit trimmed | reject>")
+        problems = check_pr.check_body(body, LOW_FILES)
+        self.assertTrue(any("still the template placeholder" in p for p in problems), problems)
+
+    def test_blank_product_audit_field_fails(self):
+        body = VALID.replace("- Security risk: none; no new input, render, exec or network surface.\n", "- Security risk:\n")
+        problems = check_pr.check_body(body, LOW_FILES)
+        self.assertTrue(any("missing 'security risk:'" in p for p in problems), problems)
+
+    def test_bad_product_audit_verdict_fails(self):
+        body = VALID.replace("- Verdict: admit", "- Verdict: maybe")
+        problems = check_pr.check_body(body, LOW_FILES)
+        self.assertTrue(any("verdict must be admit" in p for p in problems), problems)
 
     def test_high_risk_pr_needs_another_approver(self):
         reviews = [

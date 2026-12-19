@@ -24,6 +24,16 @@ risk: <low|medium|high>
 - **high** (CI, hooks, approval, sandbox, gates, dependencies, release config,
   `.agents/`, `scripts/auto-pr/`): a person merges. Do not self-merge.
 
+## Product discipline audit
+
+Required for every PR (see `docs/product-discipline.md`). Replace every
+placeholder; an empty line or a `<...>` placeholder fails the PR evidence gate.
+
+- Goal drift: <does this change the model-visible surface, default surface, storage, UI shell or dependencies? if yes, which drift axis and why is it justified?>
+- Security risk: <does this add a new input/render/exec/network surface or weaken an existing boundary? which tests pin it?>
+- Delete/merge/retire list: <what this change or its source research retires, or "none">
+- Verdict: <admit | admit trimmed | reject>
+
 ## Acceptance criteria
 
 | # | Criterion from the issue | Met | Evidence |

@@ -201,8 +201,10 @@ go run ./cmd/yy          # 直接运行（带控制台，方便看日志）
 build.cmd                # 正式构建：go build -trimpath -ldflags "-s -w -H=windowsgui" -o yy.exe ./cmd/yy
 release.cmd              # 一键发布：测试 → go tool mygo build → 打包 dist/（安装包 + 签名更新 + 免安装 zip）
 go test ./...            # 全量测试（假 SSE，不调真实模型）
-go test ./internal/archtest   # 架构门禁：文件 ≤500 行、包行数预算、依赖方向、docs 注册表与门禁 D0–D13、facts 一致
+go test ./internal/archtest   # 架构门禁：文件 ≤500 行、包行数预算、依赖方向、docs 注册表与门禁 D0–D13、facts 一致、产品核心门禁
 ```
+
+后续任何需求（含调研落地）必须先按 [`docs/product-discipline.md`](docs/product-discipline.md) 审计：是否导致产品目标漂移、是否带来安全风险；审计结论填进 PR 的 `Product discipline audit` 段。
 
 `-H=windowsgui` 让 exe 是 GUI 子系统，双击不弹控制台；headless 模式需要时附着父控制台，管道重定向仍可用。
 
@@ -225,6 +227,7 @@ go test ./internal/archtest   # 架构门禁：文件 ≤500 行、包行数预�
 |---|---|
 | [`docs/README.md`](docs/README.md) | 文档总索引（机器可读注册表 `docs/registry.json`） |
 | [`docs/security.md`](docs/security.md) | 安全模型与边界 |
+| [`docs/product-discipline.md`](docs/product-discipline.md) | 产品纪律：目标、漂移轴与需求准入审计（目标漂移 + 安全风险） |
 | [`docs/release.md`](docs/release.md) | 发布、签名与自动更新 |
 | [`docs/roadmap.md`](docs/roadmap.md) | 后续开发路线 |
 | [`docs/port-design.md`](docs/port-design.md) | 移植设计与阶段验收 |

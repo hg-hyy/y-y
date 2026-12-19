@@ -12,7 +12,7 @@ configuration from the repository except the git remotes.
 | `risk_tier.py` | Classify changed paths into `low` / `medium` / `high` risk. |
 | `gh.py` | GitHub REST helper: issues, PRs, checks, failing logs, merge. |
 | `guard.py` | `pre_tool` (or `pre_bash`) hook: refuses token-file reads, pushes to `main`, and high-risk merges. |
-| `check_pr.py` | CI gate: the PR body has a linked issue, the right risk tier, a met acceptance table, ticked evidence, and a human approval for high-risk paths (`test_check_pr.py` self-tests it). |
+| `check_pr.py` | CI gate: the PR body has a linked issue, the right risk tier, a filled product discipline audit (goal drift, security risk, delete/merge/retire list, verdict), a met acceptance table, ticked evidence, and a human approval for high-risk paths (`test_check_pr.py` self-tests it). |
 
 ## One-time setup
 
@@ -114,6 +114,10 @@ itself stays honest). It fails the PR until:
 - the body is not the unfilled template, the Summary is filled, and it links
   an issue with `Closes #<number>`;
 - the `risk: <tier>` line matches `risk_tier.py` on the PR's changed files;
+- the `Product discipline audit` section answers all four questions from
+  `docs/product-discipline.md` (goal drift, security risk, delete/merge/retire
+  list, verdict `admit` / `admit trimmed` / `reject`) with no blank or `<...>`
+  placeholder;
 - every acceptance-criteria row is marked met (`[x]`) and has evidence;
 - the required evidence lines are ticked: gofmt, go vet, go build, archtest,
   targeted tests, full tests (the conditional facts and visual lines may stay

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"yy/internal/approval"
 	"yy/internal/hooks"
 	"yy/internal/mcp"
@@ -36,13 +37,14 @@ func TestSecurityCommitments(t *testing.T) {
 		found[m[1]] = true
 	}
 	checks := map[string]func(*testing.T){
-		"default-network":         commitmentDefaultNetwork,
-		"remember-research":       commitmentRememberResearch,
-		"remember-external-tools": commitmentRememberExternalTools,
-		"pre-tool-block":          commitmentPreToolBlock,
-		"sandbox-bash":            commitmentSandboxBash,
-		"unsigned-config":         commitmentUnsignedConfig,
-		"unsigned-hooks":          commitmentUnsignedHooks,
+		"default-network":            commitmentDefaultNetwork,
+		"remember-research":          commitmentRememberResearch,
+		"remember-external-tools":    commitmentRememberExternalTools,
+		"pre-tool-block":             commitmentPreToolBlock,
+		"sandbox-bash":               commitmentSandboxBash,
+		"unsigned-config":            commitmentUnsignedConfig,
+		"unsigned-hooks":             commitmentUnsignedHooks,
+		"artifact-untrusted-preview": commitmentArtifactUntrustedPreview,
 	}
 	for id := range checks {
 		if !found[id] {
@@ -171,6 +173,37 @@ func commitmentUnsignedConfig(t *testing.T) {
 	cfg = loadConfig()
 	if cfg.Model != "unsigned-model-xyz" || cfg.Approval != "auto" || len(cfg.MCPServers) != 1 {
 		t.Fatalf("signed config.json was ignored: %+v", cfg)
+	}
+}
+
+// commitmentArtifactUntrustedPreview: model-written HTML and SVG open only in
+// the untrusted preview WebView with a CSP; a local SVG never takes the
+// trusted address-bar path, while local HTML keeps it.
+func commitmentArtifactUntrustedPreview(t *testing.T) {
+	opts := previewViewOptions()
+	if !opts.Untrusted {
+		t.Fatal("preview WebView is trusted; model artifacts need PageOptions.Untrusted")
+	}
+	if opts.DevTools != mygo.DevToolsDisabled {
+		t.Fatalf("preview WebView DevTools = %v, want DevToolsDisabled", opts.DevTools)
+	}
+	dir := t.TempDir()
+	svg := filepath.Join(dir, "a.svg")
+	html := filepath.Join(dir, "a.html")
+	if err := os.WriteFile(svg, []byte("<svg></svg>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(html, []byte("<h1>x</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if isLocalPage(svg) {
+		t.Fatal("a local SVG is still routed to the trusted address-bar page")
+	}
+	if !isPreviewPage(svg) || !isPreviewPage(html) {
+		t.Fatal("HTML and SVG artifacts must both open as preview pages")
+	}
+	if !isLocalPage(html) {
+		t.Fatal("local HTML lost the trusted address-bar path")
 	}
 }
 

@@ -20,6 +20,7 @@
 | [`roadmap.md`](roadmap.md) | 🟢 后续开发路线图 |
 | [`next-phase-plan.md`](next-phase-plan.md) | 🟢 下阶段开发计划 · 阶段目标 · 验收标准（P0 决策门 → P1 安全止血与文档真实化（已完成） → P2 工具面单一真源与默认极简（已完成） → P3 外挂化治理 → P4 评测与门禁 → P5 按需） |
 | [`docs-governance.md`](docs-governance.md) | 🟢 docs 治理方案 v2（命名规则、registry schema、门禁 D0–D13、维护约定） |
+| [`product-discipline.md`](product-discipline.md) | 🟢 产品纪律（目标、漂移轴、需求准入审计清单：目标漂移 + 安全风险 + 删/并/下线；PR 模板与 `TestProductCoreGate` 门禁） |
 | [`handover.md`](handover.md) | 🟢 交接当前状态（入口、门禁命令、下一步；历史批次见 `handover-log.md`） |
 | [`dbx.md`](dbx.md) | 🟢 DBX 接入 yy：数据库操作指南（MCP / CLI / Skill 三条路线、权限双闸门、坑与验证清单） |
 

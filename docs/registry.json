@@ -14,8 +14,8 @@
     "title": "yy 安全模型",
     "date": "2026-12-19",
     "topic": "security",
-    "as_of": "3c9dd13",
-    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明; 2026-12-19 增 §3.1 产物预览不受信任渲染面（yyart:// + Untrusted + CSP）与测试命令"
+    "as_of": "493aab8",
+    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明; 2026-12-19 增 §3.1 产物预览不受信任渲染面（yyart:// + Untrusted + CSP）与测试命令；§3.1 模型产物预览隔离与 commitment:artifact-untrusted-preview 锚点"
   },
   {
     "path": "docs/release.md",
@@ -159,8 +159,8 @@
     "title": "yy 交接文档（当前状态）",
     "date": "2026-12-19",
     "topic": "handover",
-    "as_of": "3c9dd13",
-    "note": "当前状态、入口、门禁与下一步；2026-12-19 记录 P2/P3/P4 与 Artifact 预览不受信任化落地，下一步 P5/P6（历史批次在 handover-log.md §79）"
+    "as_of": "493aab8",
+    "note": "当前状态与门禁入口；§2 含 artifacts 预览（§79）与产品纪律/门禁（§80），历史范围 §1–§80"
   },
   {
     "path": "docs/handover-log.md",
@@ -441,7 +441,16 @@
     "title": "Artifact 预览与安全渲染面：设计与实现",
     "date": "2026-12-19",
     "topic": "artifact-preview",
-    "as_of": "3c9dd13",
-    "note": "Artifact 预览与不受信任渲染面（yyart:// + PageOptions.Untrusted + CSP + 版本列表）已实现并按审计修复：独立预览 WebView、地址栏只认本地 HTML（SVG 不进可信浏览器）、自动重载、最多 6 个轮前版本（worktree/撤销过滤）、测试钉住 Untrusted 与 handler 边界；P2 分享/React 编译不做"
+    "as_of": "493aab8",
+    "note": "Artifact 预览与不受信任渲染面（yyart:// + PageOptions.Untrusted + CSP + 版本列表）已实现并按审计修复：独立预览 WebView、地址栏只认本地 HTML（SVG 不进可信浏览器）、自动重载、最多 6 个轮前版本（worktree/撤销过滤）、测试钉住 Untrusted 与 handler 边界；产品边界按 product-discipline.md 审计；P2 分享/React 编译不做"
+  },
+  {
+    "path": "docs/product-discipline.md",
+    "status": "active",
+    "title": "yy 产品纪律：目标、漂移轴与需求准入审计",
+    "date": "2026-12-19",
+    "topic": "product-discipline",
+    "as_of": "493aab8",
+    "note": "产品宪法：极简内核 + 外挂工具组（默认只开核心组）、漂移轴、需求准入审计清单（目标漂移 + 安全风险 + 成本 + 删/并/下线清单 + 结论）、安全风险审计项、删/并/下线清单规则、PR 模板与 archtest 门禁（TestProductCoreGate）"
   }
 ]

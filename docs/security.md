@@ -253,7 +253,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 
 ### 3.1 模型产物的预览（不受信任渲染面）
 
-模型写的 HTML / SVG 产物不在可信 WebView 里打开：
+模型写的 HTML / SVG 产物不在可信 WebView 里打开：<!-- commitment:artifact-untrusted-preview -->
 
 - 独立 WebView：`PageOptions{Untrusted: true, DevTools: DevToolsDisabled}`（`internal/app/artifactpreview.go`），页面调不到任何 Go 方法、开不了窗口、下载不了、跨不了源；
 - `yyart://` 自定义 scheme 只按登记过的 id 取文件（不接受路径），响应带 `Content-Type`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store` 与 CSP（`default-src 'none'`、`connect-src 'none'`、`img-src data:`、`frame-ancestors 'none'`，只允许内联样式与内联脚本），单文件上限 2 MiB；
@@ -436,6 +436,6 @@ go test ./...                    # 含主包端到端流程（假 SSE 服务）�
 
 验收口径见 `docs/port-design.md` 的 Phase 8 与总 DoD。
 
-本文的关键承诺带 `<!-- commitment:<id> -->` 锚点（审批默认 `network`、不可记住的工具、`pre_tool` 可阻断、`workspace_write` 下 bash 走 OS 沙箱、未签名 `config.json`/`hooks.json` 不采信）。`TestSecurityCommitments` 解析锚点并断言对应代码行为：删掉一条锚点、新增锚点却没配检查、或把行为改回去，测试都会红；改承诺时请同时改文字、锚点与检查。
+本文的关键承诺带 `<!-- commitment:<id> -->` 锚点（审批默认 `network`、不可记住的工具、`pre_tool` 可阻断、`workspace_write` 下 bash 走 OS 沙箱、未签名 `config.json`/`hooks.json` 不采信、模型产物只进不受信任预览 `artifact-untrusted-preview`）。`TestSecurityCommitments` 解析锚点并断言对应代码行为：删掉一条锚点、新增锚点却没配检查、或把行为改回去，测试都会红；改承诺时请同时改文字、锚点与检查。
 
-CI 的 `Gates` 作业是必需门禁，每次 push 与 pull request 都运行 `internal/archtest`、`internal/eval`、`internal/approval`、`internal/toolsurface` 以及 `TestDefaultSurfaceBudget`、`TestToolSurfaceMatrix`、`TestSecurityCommitments`（视觉基线作业依赖 runner 字体，只在手动 `workflow_dispatch` 时运行，不作为门禁）。默认面与开关面的评测证据在 `internal/eval/testdata/golden`：`default-tools-absent` 钉住默认请求里不出现 `browser_`/`desktop_`，`desktop-on`/`desktop-off`/`browser-on`/`browser-off` 钉住各开关只挂自己那组，`browser-headless`/`browser-eval-approval`/`desktop-redline`/`research-subagent`/`mcp-direct` 覆盖外挂面的审批、红线与只读子代理边界。
+CI 的 `Gates` 作业是必需门禁，每次 push 与 pull request 都运行 `internal/archtest`、`internal/eval`、`internal/approval`、`internal/toolsurface` 以及 `TestDefaultSurfaceBudget`、`TestToolSurfaceMatrix`、`TestSecurityCommitments`（视觉基线作业依赖 runner 字体，只在手动 `workflow_dispatch` 时运行，不作为门禁）。`internal/archtest` 的产品门禁 `TestProductCoreGate` 检查产品纪律文档、PR 模板与 `PR evidence` 校验脚本的审计段、`artifact-untrusted-preview` 锚点与「默认只开核心组」不被绕过（规则见 [`product-discipline.md`](product-discipline.md)）。默认面与开关面的评测证据在 `internal/eval/testdata/golden`：`default-tools-absent` 钉住默认请求里不出现 `browser_`/`desktop_`，`desktop-on`/`desktop-off`/`browser-on`/`browser-off` 钉住各开关只挂自己那组，`browser-headless`/`browser-eval-approval`/`desktop-redline`/`research-subagent`/`mcp-direct` 覆盖外挂面的审批、红线与只读子代理边界。

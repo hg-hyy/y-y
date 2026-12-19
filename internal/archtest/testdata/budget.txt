@@ -280,11 +280,13 @@ cmd/yy 12 0
 # mcpenabled_test.go, auditredact_test.go, securitycommitments_test.go and
 # redlinematrix_test.go.
 # internal/app prod 22182 -> 22663, test 24174 -> 24548: artifact preview - untrusted
+# internal/app test 24548 -> 24581: TestSecurityCommitments pins the artifact preview
+# commitment anchor (untrusted WebView, DevTools off, local SVG not trusted).
 # yyart:// web view with CSP and policy handler (artifactpreview.go), version list
 # from snapshots (artifacts_versions.go), SVG kind and reload (artifacts.go),
 # panel preview tab, with artifacts_kind_test.go and updated artifacts tests.
 # internal/platform prod 720 -> 721: TabPreview panel tab (window.go).
-internal/app 22663 24548
+internal/app 22663 24581
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 internal/runtime 2183 91
@@ -360,7 +362,10 @@ internal/approval 1834 2105
 # is marked as history.
 # internal/archtest prod 312 -> 318: P4 facts #tools adds tools.default,
 # tools.default_list, tools.all and tools.all_list from the toolsurface table.
-internal/archtest 318 898
+# internal/archtest test 898 -> 1013: product discipline gate (TestProductCoreGate)
+# locks the discipline doc, PR template/check_pr audit section, the preview
+# commitment anchor and the core-only default tool groups.
+internal/archtest 318 1013
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.

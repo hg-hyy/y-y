@@ -57,7 +57,8 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   5. facts：`internal/archtest/facts.go` 的 `#tools` 增 `tools.default`/`tools.default_list`（默认核心面）与 `tools.all`/`tools.all_list`（全开），保留 `tools.native`/`tools.list`；`docs/generated/facts.md` 重生成；`internal/archtest` 预算上调。
   6. 文档与探针：README（CI 必需门禁、评测口径）、`security.md`（Gates 作业与 golden 覆盖说明、测试命令）、`docs/next-phase-plan.md`（P4 标已完成 + 完成记录）、本文件、`handover-log.md` §78、`CHANGELOG.md` 0.2.0（同步 `internal/app/changelog.md`）、`registry.json`；探针：把 browser 组 `DefaultOn` 改回 `true`（默认面加回 `browser_*`）→ `TestDefaultSurfaceBudget` 红；删 `security.md` 一个承诺锚点 → `TestSecurityCommitments` 红；均还原后绿。
 - **Artifact 预览不受信任化与审计修复（2026-12-19，源码层，未发布）**：模型写的 HTML/SVG 从可信浏览器（`file://`）迁到独立 `Artifacts` 页签的不受信任预览（`yyart://` + `PageOptions{Untrusted: true, DevTools: disabled}` + CSP，2 MiB 上限、只认登记 id、`frame-ancestors 'none'`）；地址栏只把本地 HTML 当 `file://` 页面，本地 SVG 不再进可信浏览器；编辑正在预览的文件自动重载；卡片带类型徽标与最多 6 个版本按钮（`v<turn>` 是轮前快照，撤销快照跳过，worktree 聊天可用）；修复审计阻塞项（nil map panic、gofmt/BOM、预算与 facts、`isWebPage` 拆分、`loadInPreview` 丢请求、TOCTOU、Windows 路径大小写归一），新增 `TestPreviewViewIsUntrusted` / `TestPreviewNeverUsesTrustedBrowser` / `TestServeArtifactBoundaries` / `TestReloadArtifactReloadsOnlyShownPage` / `TestArtifactVersions*` 钉住边界；文档见 `docs/artifact-preview-design.md`、`docs/security.md` §3.1、`handover-log.md` §79。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§79）。
+- **产品纪律与核心门禁（2026-12-19，源码层，未发布）**：新增产品宪法 [`product-discipline.md`](product-discipline.md)（目标、七条漂移轴、需求准入审计清单：目标漂移 + 安全风险 + 成本 + 删/并/下线清单 + 结论；安全风险审计项；删/并/下线规则）；PR 模板新增 `Product discipline audit` 必填段，`scripts/auto-pr/check_pr.py` 在 `PR evidence` 作业校验四项非空且 Verdict 为 admit/admit trimmed/reject；`docs/security.md` §3.1 加 `<!-- commitment:artifact-untrusted-preview -->` 并由 `TestSecurityCommitments` 钉住产物预览隔离；`internal/archtest` 新增 `TestProductCoreGate` 锁住文档注册/模板/校验脚本/锚点/默认只开核心组。后续任何需求（含调研落地）必须按该清单审计后才可合入，详见 `handover-log.md` §80。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§80）。
 
 ## 3. 未做与下一步
 
@@ -89,6 +90,7 @@ go test ./... -count=1                               # 全量（internal/app 约
 - 改了代码量/工具/测试/依赖：`YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1` 重新生成 `docs/generated/facts.md`。
 - 视觉基线：`YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$' -count=1`。
 - 行数预算：`internal/archtest/testdata/budget.txt`，只减不增；上调须在同一次改动里写 `#` 注释说明。
+- 产品纪律门禁：`go test ./internal/archtest -run TestProductCoreGate -count=1`（产品纪律文档、PR 模板与 `check_pr.py` 审计段、`artifact-untrusted-preview` 锚点、默认只开核心组）；规则见 [`product-discipline.md`](product-discipline.md)。
 - 文档门禁：D0–D12 在 `internal/archtest/docs_test.go`；`registry.json` 是单一真源，新文档要登记并写进 [`README.md`](README.md)；`log` 文档只追加（D10）。
 
 ## 5. 文档地图

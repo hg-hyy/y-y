@@ -9,6 +9,8 @@ changed files:
   * the stated risk tier matches risk_tier.py on the changed files;
   * every acceptance-criteria row is marked met and carries evidence;
   * the required verification evidence lines are ticked;
+  * the product discipline audit is filled in (goal drift, security risk, a
+    delete/merge/retire list and a verdict of admit/admit trimmed/reject);
   * with --check-reviews, a high-risk PR has an approving review from someone
     other than its author (the judge may not approve its own case).
 
@@ -48,6 +50,18 @@ REQUIRED_EVIDENCE = (
     ("targeted tests", r"targeted tests\b"),
     ("full tests", r"go\s+test\s+\./\.\.\."),
 )
+
+
+# The product discipline audit (docs/product-discipline.md): every PR answers
+# both questions plus the delete/merge/retire list and a verdict.
+PRODUCT_AUDIT_SECTION = "Product discipline audit"
+PRODUCT_AUDIT_FIELDS = (
+    ("goal drift", r"^goal drift\s*:\s*(.+)$"),
+    ("security risk", r"^security risk\s*:\s*(.+)$"),
+    ("delete/merge/retire list", r"^delete/merge/retire list\s*:\s*(.+)$"),
+    ("verdict", r"^verdict\s*:\s*(.+)$"),
+)
+VERDICT = re.compile(r"^(admit trimmed|admit|reject)\b", re.IGNORECASE)
 
 
 def section(body, name):
@@ -127,6 +141,28 @@ def check_body(body, files, template_text=""):
                 problems.append("acceptance row %s is not marked met" % num)
             if not evidence:
                 problems.append("acceptance row %s has no evidence" % num)
+
+    audit = section(body, PRODUCT_AUDIT_SECTION)
+    if audit is None:
+        problems.append("missing '## %s' section" % PRODUCT_AUDIT_SECTION)
+    else:
+        lines = [line.strip().lstrip("-*").strip() for line in audit.splitlines() if line.strip()]
+        for label, pattern in PRODUCT_AUDIT_FIELDS:
+            rx = re.compile(pattern, re.IGNORECASE)
+            value = ""
+            for line in lines:
+                m = rx.match(line)
+                if m:
+                    value = m.group(1).strip()
+                    break
+            if not value:
+                problems.append("product discipline audit is missing '%s:'" % label)
+                continue
+            if value.startswith("<") and value.endswith(">"):
+                problems.append("product discipline audit '%s' is still the template placeholder" % label)
+                continue
+            if label == "verdict" and not VERDICT.match(value):
+                problems.append("product discipline audit verdict must be admit, admit trimmed or reject (got %r)" % value)
 
     evidence_sec = section(body, "Verification evidence")
     if evidence_sec is None:
