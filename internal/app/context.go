@@ -135,7 +135,7 @@ func (a *app) contextBlock(c *conversation) string {
 		UserFile:     f.userFile(),
 		ProjectFiles: prompt.ProjectFiles(f.cwd, f.gitRoot),
 		Skills:       skills.Discover(prompt.SkillDirs(f.userSkills(), f.cwd, f.gitRoot, f.trusted)),
-		MCPServers:   mcpServerNames(a.cfg.MCPServers),
+		MCPServers:   mcpServerNames(enabledMCPServers(a.cfg.MCPServers)),
 		Shell:        shell,
 		GitRoot:      f.gitRoot,
 		Memory:       a.memoryBlock(f),

@@ -177,8 +177,11 @@ func TestMCPGatewayListsAndCalls(t *testing.T) {
 
 	// Third call: call_tool names the real tool in its label and detail.
 	waitDialog(t, tt, a)
-	if !tt.HasText(`mcp big call_tool {"tool":"tool07","arguments":{"text":"hi"}}`) {
+	if !tt.HasText("mcp big call_tool") {
 		t.Fatalf("the dialog does not name the gateway call: %q", tt.Texts())
+	}
+	if tt.HasText(`{"tool":"tool07"`) {
+		t.Fatalf("the dialog leaks the MCP arguments: %q", tt.Texts())
 	}
 	if !tt.HasText("Calls the MCP tool tool07 on server big.") {
 		t.Fatalf("the dialog does not name the real tool: %q", tt.Texts())

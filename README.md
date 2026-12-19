@@ -42,7 +42,7 @@
 | 上下文 | 输入框底部上下文看板（分项占比、压缩开关与 50–95% 阈值滑杆，默认 75%）；超水位自动摘要较早历史；`/compact` 手动压缩 |
 | 工具 | 默认只挂核心组（文件读写改、shell 与后台任务、ripgrep、网页抓取与搜索、算术、时间、`ask_user`）；浏览器、Windows 桌面 computer-use、长期记忆、SSH/SFTP、`run_script`、安装类、只读研究子代理与 MCP 网关按组开关（见下表） |
 | 护栏 | 每轮最多 30 次工具调用；同一调用重复返回熔断；只读工具退避重试与熔断；副作用调用账本防重放；单轮费用上限；输出截断自动续写；轮次结局分类 |
-| 审批与红线 | `auto` / `network`（默认）/ `always` / `unsafe` 四种模式；按能力位裁决；审批可记住本会话或始终允许；四层路径规则表；91 条红线硬拒；`CONFIG_TAMPER` / `SECRET_EXFIL` 防篡改与外泄 |
+| 审批与红线 | `auto` / `network`（默认）/ `always` / `unsafe` 四种模式；按能力位裁决；审批可记住本会话或始终允许；四层路径规则表；91 条红线硬拒（含外挂 MCP 参数解包与外挂 CLI 敏感子命令）；`CONFIG_TAMPER` / `SECRET_EXFIL` 防篡改与外泄 |
 | 界面 | 深色 / 浅色 / 跟随系统（设置里实时预览）；中文 / English；可拖宽的会话栏与右侧面板（Web page / Files / Editor / Terminal）；全局快捷键；托盘与系统通知 |
 | 扩展 | Skills（`SKILL.md`）、自定义命令、MCP（按组解锁与网关）、`@` 引用工作区文件、粘贴图片、语音输入 |
 | 其他入口 | Headless `yy -p`（含 `--json` NDJSON）、`yy mcp` / `yy skill` CLI、`yy mcp serve` 反向暴露工作区工具 |
@@ -62,7 +62,7 @@
 | 脚本（`tools.script`） | `run_script` | goja 只读 JS（`read` / `search` / `fetch` / `store` / `load` / `print`），把多次小调用折成一次，中间内容不进会话 |
 | 安装（`tools.install`） | `skill_install` `mcp_add` | 安装 Skill、写入 MCP 配置（每次都审批且不可记住） |
 | 调研（`tools.research`） | `research` | 只读研究子代理（独立上下文，只回 ≤8000 字符报告，每次都审批且不可记住） |
-| MCP 网关（随 `mcp.mount_tools`） | `request_tools` | 打开 `mcp.mount_tools` 且配置了 server 时挂载：按组解锁 `mcp__<server>__<tool>`（单 server 工具数超过 `gateway_threshold`（默认 15）改为 `list_tools` / `call_tool` 网关） |
+| MCP 网关（随 `mcp.mount_tools`） | `request_tools` | 打开 `mcp.mount_tools` 且配置了 server 时挂载：按组解锁 `mcp__<server>__<tool>`（单 server 工具数超过 `gateway_threshold`（默认 15）改为 `list_tools` / `call_tool` 网关）；`mcp_servers.<name>.enabled=false`（或 `yy mcp disable <name>`、设置 › 模型 的 MCP 列表开关）的 server 不挂载、也不进 `<mcp>` 上下文 |
 | Skills provider（`skills.provider`） | `load_skill` `read_skill_resource` `run_skill_script` | 开启 skills provider 后由框架提供：加载技能与执行技能脚本（`run_skill_script` 按外部工具审批且不可记住） |
 
 - `tools.web=false` 只关闭 `fetch_url` / `web_search`；浏览器工具是独立组（`tools.browser`），不受它影响。
@@ -79,7 +79,9 @@
   按路径 × read/write/delete 裁决；用户规则一条路径同时设置读取/写入/删除三档裁决，从上到下首条命中、新规则置顶、可上移下移；
   带 yy 签名，可在设置 › 安全页管理并预览裁决结果。
 - **红线**：91 条在所有模式下硬拒（不弹窗、不可批准、工具不执行）；`CONFIG_TAMPER` 拒绝 shell 改写 `~/.yy` 配置，
-  `SECRET_EXFIL` 拒绝把凭据发往网络。
+  `SECRET_EXFIL` 拒绝把凭据发往网络。外挂面同样过红线：`mcp__*` 先解包网关与 compact 参数再按对应 `desktop_*` 规则判定（`headed`、`desktop_sandbox-exec`、`force` 组合键硬拒），
+  `bash` 里调用 `dbx` / `playwright-cli` / `agent-desktop` 的只读子命令放行、写库/点击/输入/安装等敏感子命令在 `unsafe` 之外询问、`dbx --allow-dangerous-sql` 硬拒。
+- **脱敏**：审批标签对 MCP 只显示 `mcp <server> <tool>`，`desktop_keyboard type` / `desktop_uia set_value` / `desktop_clipboard set` / `browser_type` 只显示目标、不显示输入文本，`research` 只显示工具名；审计 `Sanitize` 打码 URL 凭据与密钥形态后截到 300 字符。
 - **信任目录**：未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`、不注入长期记忆。
 - 完整安全边界（shell 无沙箱、审批不是隔离边界、明文数据）见 [`docs/security.md`](docs/security.md)。
 
@@ -134,7 +136,7 @@ yy -p "列出文件" --json           # NDJSON：text / step / step_end / approv
 退出码：`0` 成功；`1` 运行失败；`2` 用法错误或空 prompt。headless 下审批一律拒绝并记录。
 
 ```bash
-yy mcp list|add|tools|call|remove     # 管理 stdio / HTTP MCP server
+yy mcp list|add|enable|disable|tools|call|remove     # 管理 stdio / HTTP MCP server（enable/disable 切单个 server 的挂载开关）
 yy skill list|add|remove              # 安装本地文件夹或 git 仓库里的 Skill
 yy mcp serve [--workspace <dir>]      # 反向把工作区工具以 MCP stdio 提供给其他客户端
 ```
@@ -184,6 +186,7 @@ yy mcp serve [--workspace <dir>]      # 反向把工作区工具以 MCP stdio �
   不写按默认关闭；核心组始终挂载（组表见 `internal/toolsurface`）；`desktop` 仅在 Windows 生效；
   `tools.web=false` 只关闭 `fetch_url` / `web_search`。旧配置没有 `migrated` 时首次启动迁到核心面并提示一次。
 - `mcp.gateway_threshold`：单 server 工具数超过该值改用 `list_tools` / `call_tool` 网关；写 0 关闭网关。
+- `mcp_servers.<name>.enabled`：写 `false` 关闭该 server（不写按开启）；`yy mcp disable/enable <name>` 与设置页 MCP 列表开关写的就是这个字段，关闭的 server 不挂载工具、不进 `<mcp>` 上下文、`/mcp` 标 `(disabled)`。
 - 模型价格与上下文窗口内置在 `internal/models`，可用 `%USERPROFILE%\.yy\models.json` 覆盖（美元 / 百万 token）。
 - 其余字段（`window` 布局、`stt` 语音转写、`extensions`、`projects` 等）按需写入即可，缺省值见 `internal/app/config.go` 与 `internal/app/configtools.go`。
 

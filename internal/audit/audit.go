@@ -73,12 +73,31 @@ func hashEntry(key []byte, e Entry) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-var secretToken = regexp.MustCompile(`(?i)(sk-[a-z0-9_-]{8,}|bearer\s+[a-z0-9._-]{8,}|(api[_-]?key|token|password|secret)\s*[:=]\s*\S+)`)
+// secretToken masks token-like text: well-known key shapes (sk-, GitHub,
+// Slack, AWS, JWT), a bearer token, an Authorization header and name=value /
+// name: value pairs such as password=... or token: ...
+var secretToken = regexp.MustCompile(`(?i)(` +
+	`sk-[a-z0-9_-]{8,}` +
+	`|gh[pousr]_[a-z0-9]{16,}` +
+	`|github_pat_[a-z0-9_]{20,}` +
+	`|xox[baprs]-[a-z0-9-]{10,}` +
+	`|AKIA[0-9A-Z]{16}` +
+	`|eyJ[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}\.[a-z0-9_-]{4,}` +
+	`|bearer\s+[a-z0-9._-]{8,}` +
+	`|authorization\s*[:=]\s*(?:bearer\s+|basic\s+|token\s+)?\S+` +
+	`|(api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key|auth[_-]?token|access[_-]?token|refresh[_-]?token|passwd|password|token|secret|cookie)\s*[:=]\s*\S+` +
+	`|--(api[_-]?key|token|password|passwd|secret|auth[_-]?token|access[_-]?token)\s+\S+` +
+	`)`)
 
-// Sanitize collapses whitespace, masks token-like text and cuts the detail
-// to a short summary.
+// urlCredentials matches user:password@ in a URL (https://, postgres://, ...)
+// so the password is masked while the scheme and host stay readable.
+var urlCredentials = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@`)
+
+// Sanitize collapses whitespace, masks token-like text and URL credentials
+// and cuts the detail to a short summary.
 func Sanitize(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
+	s = urlCredentials.ReplaceAllString(s, "${1}[redacted]@")
 	s = secretToken.ReplaceAllString(s, "[redacted]")
 	if r := []rune(s); len(r) > maxDetail {
 		s = string(r[:maxDetail]) + "…"

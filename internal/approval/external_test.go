@@ -67,10 +67,10 @@ func TestResearchToolPolicy(t *testing.T) {
 		}
 	}
 	call := Call{Name: "research", Arguments: `{"question":"where is the config loader?"}`}
-	if got := call.Label(); got != "research where is the config loader?" {
+	if got := call.Label(); got != "research" {
 		t.Errorf("Label() = %q", got)
 	}
-	if got := call.Detail(); !strings.Contains(got, "read-only research subagent") || !strings.Contains(got, "cannot write files") {
+	if got := call.Detail(); !strings.Contains(got, "read-only research subagent") || !strings.Contains(got, "cannot write files") || !strings.Contains(got, "where is the config loader?") {
 		t.Errorf("Detail() = %q", got)
 	}
 }
@@ -87,7 +87,7 @@ func TestLabelsForExternalTools(t *testing.T) {
 		{
 			name:       "mcp call with arguments",
 			call:       Call{Name: "mcp__fake__echo", Arguments: `{"text":"hi"}`},
-			wantLabel:  `mcp fake echo {"text":"hi"}`,
+			wantLabel:  "mcp fake echo",
 			wantDetail: "Calls the MCP tool echo on server fake.",
 		},
 		{
@@ -99,7 +99,7 @@ func TestLabelsForExternalTools(t *testing.T) {
 		{
 			name:       "mcp call gateway names the real tool",
 			call:       Call{Name: "mcp__big__call_tool", Arguments: `{"tool":"tool07","arguments":{"text":"hi"}}`},
-			wantLabel:  `mcp big call_tool {"tool":"tool07","arguments":{"text":"hi"}}`,
+			wantLabel:  "mcp big call_tool",
 			wantDetail: "Calls the MCP tool tool07 on server big.",
 		},
 		{
@@ -129,5 +129,10 @@ func TestLabelsForExternalTools(t *testing.T) {
 	call := Call{Name: "mcp__only", Arguments: `{}`}
 	if label := call.Label(); !strings.HasPrefix(label, "mcp__only") {
 		t.Errorf("malformed label = %q", label)
+	}
+	// Arguments never reach the label, the audit trail or approvals.json.
+	secret := Call{Name: "mcp__agent-desktop__desktop_type", Arguments: `{"text":"hunter2-password"}`}
+	if label := secret.Label(); strings.Contains(label, "hunter2") {
+		t.Errorf("MCP label leaks arguments: %q", label)
 	}
 }

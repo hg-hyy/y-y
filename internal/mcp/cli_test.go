@@ -257,4 +257,93 @@ func TestCLIHelp(t *testing.T) {
 	if code != 0 || errOut != "" || !strings.Contains(out, "yy mcp add <name>") {
 		t.Fatalf("help = %d, out %q, stderr %q", code, out, errOut)
 	}
+	if !strings.Contains(out, "yy mcp disable <name>") || !strings.Contains(out, "yy mcp enable <name>") {
+		t.Fatalf("help lacks enable/disable: %q", out)
+	}
+}
+
+// TestCLIEnableDisable checks a server can be turned off and on without
+// losing its settings: off writes "enabled": false, on clears the field again,
+// and a server without the field counts as enabled.
+func TestCLIEnableDisable(t *testing.T) {
+	dir := isolateConfig(t)
+	cfgPath := filepath.Join(dir, ".yy", "config.json")
+	helper := helperServer(nil)
+	if code, _, errOut := runCLI(t, "add", "fake", "--env", "YY_MCP_HELPER=1", "--", helper.Command); code != 0 {
+		t.Fatalf("add fake = %d, stderr %q", code, errOut)
+	}
+	// A new server has no enabled field and counts as on.
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"enabled"`) {
+		t.Fatalf("new server should not write enabled: %s", raw)
+	}
+	servers, err := LoadServers()
+	if err != nil || !servers["fake"].EnabledOn() {
+		t.Fatalf("new server should be enabled: %+v, %v", servers, err)
+	}
+
+	code, out, errOut := runCLI(t, "disable", "fake")
+	if code != 0 || errOut != "" || !strings.Contains(out, `Disabled MCP server "fake".`) {
+		t.Fatalf("disable = %d, out %q, stderr %q", code, out, errOut)
+	}
+	servers, err = LoadServers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := servers["fake"]
+	if srv.EnabledOn() {
+		t.Fatalf("fake still enabled: %+v", srv)
+	}
+	if srv.Command != helper.Command || srv.Env["YY_MCP_HELPER"] != "1" {
+		t.Fatalf("disable lost the server settings: %+v", srv)
+	}
+	raw, err = os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"enabled": false`) {
+		t.Fatalf("config lacks enabled false: %s", raw)
+	}
+	// list marks the disabled server.
+	code, out, errOut = runCLI(t, "list")
+	if code != 0 || errOut != "" || !strings.Contains(out, "(disabled)") {
+		t.Fatalf("list = %d, out %q, stderr %q", code, out, errOut)
+	}
+
+	code, out, errOut = runCLI(t, "enable", "fake")
+	if code != 0 || errOut != "" || !strings.Contains(out, `Enabled MCP server "fake".`) {
+		t.Fatalf("enable = %d, out %q, stderr %q", code, out, errOut)
+	}
+	servers, err = LoadServers()
+	if err != nil || !servers["fake"].EnabledOn() {
+		t.Fatalf("fake not enabled after enable: %+v, %v", servers, err)
+	}
+	raw, err = os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"enabled"`) {
+		t.Fatalf("enable should clear the field: %s", raw)
+	}
+	code, out, errOut = runCLI(t, "list")
+	if code != 0 || errOut != "" || strings.Contains(out, "(disabled)") {
+		t.Fatalf("list after enable = %d, out %q, stderr %q", code, out, errOut)
+	}
+
+	// Unknown servers and missing names are reported.
+	code, _, errOut = runCLI(t, "disable", "ghost")
+	if code != 1 || !strings.Contains(errOut, `unknown MCP server "ghost"`) {
+		t.Fatalf("disable ghost = %d, stderr %q", code, errOut)
+	}
+	code, _, errOut = runCLI(t, "enable")
+	if code != 2 || !strings.Contains(errOut, "enable needs one server name") {
+		t.Fatalf("enable no args = %d, stderr %q", code, errOut)
+	}
+	code, _, errOut = runCLI(t, "disable", "a", "b")
+	if code != 2 || !strings.Contains(errOut, "disable needs one server name") {
+		t.Fatalf("disable two args = %d, stderr %q", code, errOut)
+	}
 }

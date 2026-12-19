@@ -92,6 +92,9 @@ func (a *app) mcpCommand(cmd string) {
 		} else {
 			b.WriteString(strings.Join(append([]string{srv.Command}, srv.Args...), " "))
 		}
+		if !srv.EnabledOn() {
+			b.WriteString(tr(" (disabled)", "（已禁用）"))
+		}
 	}
 	if a.cfg.MCP.mountTools() {
 		b.WriteString(tr("\nMount tools: on", "\n挂载工具：开"))

@@ -20,6 +20,8 @@ const usageText = `Usage:
   yy mcp add <name> --url <url>                    add a streamable HTTP server
         [--header "Name: value"]... [--timeout <seconds>]
   yy mcp remove <name>                             remove a server
+  yy mcp enable <name>                             mount a server's tools again
+  yy mcp disable <name>                            stop mounting a server's tools
   yy mcp tools <server> [tool]                     list a server's tools, or one tool's schema
   yy mcp call <server> <tool> ['<json>']           call a tool (arguments default to {})
   yy mcp serve [--workspace <dir>] [--allow-bash]  serve yy's tools and chats to MCP clients (stdio)
@@ -45,6 +47,10 @@ func RunCLI(args []string, stdout, stderr io.Writer) int {
 		return cmdAdd(args[1:], stdout, stderr)
 	case "remove", "rm":
 		return cmdRemove(args[1:], stdout, stderr)
+	case "enable":
+		return cmdSetEnabled(args[1:], true, stdout, stderr)
+	case "disable":
+		return cmdSetEnabled(args[1:], false, stdout, stderr)
 	case "tools":
 		return cmdTools(args[1:], stdout, stderr)
 	case "call":
@@ -84,12 +90,16 @@ func cmdList(args []string, stdout, stderr io.Writer) int {
 	sort.Strings(names)
 	for _, name := range names {
 		s := servers[name]
+		suffix := ""
+		if !s.EnabledOn() {
+			suffix = "\t(disabled)"
+		}
 		if s.isHTTP() {
-			fmt.Fprintf(stdout, "%s\thttp\t%s\n", name, s.URL)
+			fmt.Fprintf(stdout, "%s\thttp\t%s%s\n", name, s.URL, suffix)
 			continue
 		}
 		line := append([]string{s.Command}, s.Args...)
-		fmt.Fprintf(stdout, "%s\tstdio\t%s\n", name, strings.Join(line, " "))
+		fmt.Fprintf(stdout, "%s\tstdio\t%s%s\n", name, strings.Join(line, " "), suffix)
 	}
 	return 0
 }
@@ -222,6 +232,47 @@ func cmdRemove(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(stdout, "Removed MCP server %q.\n", name)
+	return 0
+}
+
+// cmdSetEnabled turns one server's tools on or off without touching its
+// settings: disabled keeps the config and only stops the tools being mounted.
+func cmdSetEnabled(args []string, on bool, stdout, stderr io.Writer) int {
+	verb := "disable"
+	if on {
+		verb = "enable"
+	}
+	if len(args) != 1 {
+		return usageErr(stderr, "%s needs one server name", verb)
+	}
+	name := args[0]
+	servers, err := LoadServers()
+	if err != nil {
+		fmt.Fprintf(stderr, "yy mcp: %v\n", err)
+		return 1
+	}
+	srv, ok := servers[name]
+	if !ok {
+		fmt.Fprintf(stderr, "yy mcp: unknown MCP server %q\n", name)
+		return 1
+	}
+	if on {
+		// A missing field means enabled, so enabling clears it again.
+		srv.Enabled = nil
+	} else {
+		off := false
+		srv.Enabled = &off
+	}
+	servers[name] = srv
+	if err := SaveServers(servers); err != nil {
+		fmt.Fprintf(stderr, "yy mcp: %v\n", err)
+		return 1
+	}
+	if on {
+		fmt.Fprintf(stdout, "Enabled MCP server %q.\n", name)
+	} else {
+		fmt.Fprintf(stdout, "Disabled MCP server %q.\n", name)
+	}
 	return 0
 }
 

@@ -71,13 +71,13 @@ func desktopChordRefusal(keys string) *Prohibition {
 		p := strings.TrimSpace(raw)
 		switch p {
 		case "":
-		case "ctrl", "control":
+		case "ctrl", "control", "lctrl", "rctrl":
 			mods["ctrl"] = true
-		case "alt":
+		case "alt", "lalt", "ralt":
 			mods["alt"] = true
-		case "shift":
+		case "shift", "lshift", "rshift":
 			mods["shift"] = true
-		case "win", "meta", "super":
+		case "win", "meta", "super", "cmd", "command", "lcmd", "rcmd", "lwin", "rwin":
 			mods["win"] = true
 		default:
 			key = p

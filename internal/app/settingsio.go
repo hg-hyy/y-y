@@ -22,6 +22,7 @@ func (a *app) openSettings() {
 	a.fSandboxNet.Set(sandboxNetworkName(a.cfg.SandboxNetwork))
 	a.fSnapKeep.Set(itoa(a.cfg.snapshotKeep()))
 	a.fMCPMount.Set(a.cfg.MCP.mountTools())
+	a.syncMCPEnabledSignals()
 	a.fSkillsProv.Set(a.cfg.Skills.provider())
 	a.fMemory.Set(a.cfg.memoryOn())
 	a.fToolBrowser.Set(a.cfg.toolGroupOn("browser"))
@@ -109,6 +110,7 @@ func (a *app) saveSettings() {
 	a.cfg.Snapshot.KeepTurns = keep
 	mount := a.fMCPMount.Peek()
 	a.cfg.MCP.MountTools = &mount
+	a.saveMCPSwitches()
 	prov := a.fSkillsProv.Peek()
 	a.cfg.Skills.Provider = &prov
 	memOn := a.fMemory.Peek()
@@ -181,4 +183,26 @@ func (a *app) saveSettings() {
 		return
 	}
 	a.c.Toast(tr("Saved. yy now asks ", "已保存。yy 现在使用 ") + a.cfg.Model)
+}
+
+// saveMCPSwitches copies the per-server switches onto the config: enabling
+// clears the field (a missing value means on), disabling writes false.
+func (a *app) saveMCPSwitches() {
+	for name, sig := range a.fMCPEnabled {
+		srv, ok := a.cfg.MCPServers[name]
+		if !ok {
+			continue
+		}
+		on := sig.Peek()
+		if on == srv.EnabledOn() {
+			continue
+		}
+		if on {
+			srv.Enabled = nil
+		} else {
+			off := false
+			srv.Enabled = &off
+		}
+		a.cfg.MCPServers[name] = srv
+	}
 }

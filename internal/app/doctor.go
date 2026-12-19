@@ -49,7 +49,7 @@ func (a *app) doctorCommand(cmd string) {
 	} else {
 		add(tr("Tools: full (", "工具：完整（") + strings.Join(a.toolNames(), ", ") + ")")
 	}
-	add(fmt.Sprintf(tr("MCP servers: %d (mount tools: %s)", "MCP 服务器：%d（挂载工具：%s）"), len(a.cfg.MCPServers), onOff(a.cfg.MCP.mountTools())))
+	add(fmt.Sprintf(tr("MCP servers: %d of %d on (mount tools: %s)", "MCP 服务器：%d/%d 启用（挂载工具：%s）"), len(enabledMCPServers(a.cfg.MCPServers)), len(a.cfg.MCPServers), onOff(a.cfg.MCP.mountTools())))
 	add(tr("Skills provider: ", "技能来源：") + onOff(a.cfg.Skills.provider()))
 	if a.cfg.Compaction.enabled() {
 		add(fmt.Sprintf(tr("Compaction: on (auto at %d%% of the window)", "上下文压缩：开（达到窗口 %d%% 时自动压缩）"), a.cfg.Compaction.threshold()))

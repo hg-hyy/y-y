@@ -52,3 +52,18 @@ func (a *app) mcpTools(client *mcp.Client) []tool.Tool {
 func hasGatewayNameClash(ts []mcp.Tool) bool {
 	return runtime.HasGatewayNameClash(ts)
 }
+
+// enabledMCPServers returns the configured servers that are switched on: a
+// server without an enabled field counts as on. Only these are mounted.
+func enabledMCPServers(servers map[string]mcp.Server) map[string]mcp.Server {
+	if len(servers) == 0 {
+		return nil
+	}
+	on := make(map[string]mcp.Server, len(servers))
+	for name, srv := range servers {
+		if srv.EnabledOn() {
+			on[name] = srv
+		}
+	}
+	return on
+}

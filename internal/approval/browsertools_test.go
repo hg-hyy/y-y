@@ -83,7 +83,7 @@ func TestBrowserToolLabels(t *testing.T) {
 		t.Errorf("browser_click selector Label = %q", got)
 	}
 	call = Call{Name: "browser_type", Arguments: `{"ref":2,"text":"yy agent"}`}
-	if got := call.Label(); got != "browser_type yy agent" {
+	if got := call.Label(); got != "browser_type #2" {
 		t.Errorf("browser_type Label = %q", got)
 	}
 	if got := call.Detail(); !strings.Contains(got, "yy agent") || !strings.Contains(got, "right-panel browser") {

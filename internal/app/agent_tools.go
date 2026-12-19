@@ -39,7 +39,7 @@ func (a *app) toolsOn(name string) bool {
 // servers' tools: plan and grill mode start no MCP server, and without a
 // configured, mounted server there is nothing to request.
 func (a *app) requestToolsOn() bool {
-	return !a.readOnlyOn() && a.cfg.MCP.mountTools() && len(a.cfg.MCPServers) > 0
+	return !a.readOnlyOn() && a.cfg.MCP.mountTools() && len(enabledMCPServers(a.cfg.MCPServers)) > 0
 }
 
 // planOn reports whether the session-only read-only plan mode is on.

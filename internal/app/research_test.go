@@ -363,8 +363,8 @@ func TestResearchAsksInAlwaysMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitDialog(t, tt, a)
-	if !tt.HasText("research where is the loader?") {
-		t.Fatalf("the dialog does not label the call: %q", tt.Texts())
+	if !tt.HasText("where is the loader?") {
+		t.Fatalf("the dialog does not show the research question: %q", tt.Texts())
 	}
 	if !tt.HasText("Runs a read-only research subagent in its own context") {
 		t.Fatalf("the dialog does not describe the call: %q", tt.Texts())

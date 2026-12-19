@@ -1,0 +1,57 @@
+package policy
+
+// Explain returns the prohibition when the call crosses a red line, and nil
+// otherwise. MCP, desktop and command tools are checked; other tools cannot
+// carry a command.
+func Explain(name, argsJSON string) *Prohibition {
+	if p := explainMCP(name, argsJSON); p != nil {
+		return p
+	}
+	if IsDesktopTool(name) {
+		return explainDesktop(name, argsJSON)
+	}
+	if !IsCommandTool(name) {
+		return nil
+	}
+	if p := explainText(commandText(argsJSON)); p != nil {
+		return p
+	}
+	return explainCLI(name, argsJSON)
+}
+
+// explainText applies the red lines to text that would run as a command,
+// whether it is a shell command line or text about to be typed into another
+// program through desktop_keyboard.
+func explainText(text string) *Prohibition {
+	if text == "" {
+		return nil
+	}
+	for _, pattern := range IrreversiblePatterns {
+		if pattern.MatchString(text) {
+			return irreversible()
+		}
+	}
+	if RmIsIrreversible(text) {
+		return irreversible()
+	}
+	if RemoveItemIsIrreversible(text) {
+		return irreversible()
+	}
+	if (SecretSourcePattern.MatchString(text) || yySecretReference(text)) && NetworkSinkPattern.MatchString(text) {
+		return &Prohibition{
+			Code:   "SECRET_EXFIL",
+			Reason: "这条命令把本机凭据/私钥（含 yy 自己的 auth.json、config.json 等）读出来发往网络，属于数据外泄，无论谁批准都不能执行。",
+			Alternative: "联调需要凭据时改用环境变量或工具自带的凭据配置，" +
+				"不要把凭据内容拼进命令行或请求体。",
+		}
+	}
+	if ProtectedConfigWrite(text) {
+		return &Prohibition{
+			Code:   "CONFIG_TAMPER",
+			Reason: "这条命令会改写 yy 自己的配置或审批文件（~/.yy 下的 config.json、hooks.json、approvals.json、auth.json），无论谁批准都不能执行。",
+			Alternative: "需要改设置时用设置面板或 yy 的命令（如 yy mcp）；需要装技能用 skill_install / yy skill；" +
+				"不要用 shell 重定向、Set-Content 或脚本直接改这些文件。",
+		}
+	}
+	return nil
+}

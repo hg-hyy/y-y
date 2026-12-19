@@ -81,8 +81,8 @@ func (m *model) prepare(a *app) *agent.Agent {
 	list := a.tools()
 	var mcpClient *mcp.Client
 	var deferred []tool.Tool
-	if !readOnly && m.cfg.MCP.mountTools() && len(m.cfg.MCPServers) > 0 {
-		mcpClient = mcp.NewClient(m.cfg.MCPServers)
+	if servers := enabledMCPServers(m.cfg.MCPServers); !readOnly && m.cfg.MCP.mountTools() && len(servers) > 0 {
+		mcpClient = mcp.NewClient(servers)
 		groups := a.mcpGroups(mcpClient)
 		if len(groups) > 0 {
 			// MCP tools stay out of the request's tool schemas: the model

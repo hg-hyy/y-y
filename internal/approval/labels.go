@@ -77,14 +77,13 @@ func desktopLabel(c Call) string {
 		}
 		return fmt.Sprintf("%s (%d,%d)", label, c.num("x"), c.num("y"))
 	case "desktop_keyboard":
+		// Typed text may be a password: the label names the action, Detail
+		// shows the text in the dialog only.
 		if strings.EqualFold(strings.TrimSpace(args["action"]), "key") {
 			if keys := oneLine(args["keys"], 60); keys != "" {
 				return "desktop_keyboard " + keys
 			}
 			return "desktop_keyboard key"
-		}
-		if text := oneLine(args["text"], 80); text != "" {
-			return "desktop_keyboard type " + text
 		}
 		return "desktop_keyboard type"
 	case "desktop_uia":
@@ -97,11 +96,6 @@ func desktopLabel(c Call) string {
 			label += " " + ref
 		} else if name := oneLine(args["name"], 40); name != "" {
 			label += " " + name
-		}
-		if action == "set_value" {
-			if text := oneLine(args["text"], 40); text != "" {
-				label += " " + text
-			}
 		}
 		return label
 	case "desktop_window":
@@ -121,11 +115,7 @@ func desktopLabel(c Call) string {
 		if action == "" {
 			action = "clipboard"
 		}
-		if action == "set" {
-			if text := oneLine(args["text"], 60); text != "" {
-				return "desktop_clipboard set " + text
-			}
-		}
+		// The copied text may be a password: keep it out of the label.
 		return "desktop_clipboard " + action
 	case "desktop_procs":
 		action := strings.ToLower(oneLine(args["action"], 20))

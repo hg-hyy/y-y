@@ -5,6 +5,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/mcp"
 )
 
 // The pages of the settings dialog, in the order of its navigation.
@@ -317,7 +319,8 @@ func (a *app) selectField(label string, value *ui.Signal[string], options []stri
 	})
 }
 
-// settingsMCP lists the configured MCP servers and the mount switch.
+// settingsMCP lists the configured MCP servers, each with its own switch, and
+// the mount switch.
 func (a *app) settingsMCP() {
 	names := mcpServerNames(a.cfg.MCPServers)
 	if len(names) == 0 {
@@ -325,11 +328,43 @@ func (a *app) settingsMCP() {
 			Style(s.FontSize(11.5), s.TextColor(fgFaint))
 	} else {
 		for _, name := range names {
-			ui.Text("· "+mcpServerSummary(name, a.cfg.MCPServers[name])).
-				Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(1))
+			summary := mcpServerSummary(name, a.cfg.MCPServers[name])
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+				ui.Text("· "+summary).
+					Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(1), s.Grow(1))
+				if sig := a.fMCPEnabled[name]; sig != nil {
+					settingsSwitch(sig, name)
+				}
+			})
 		}
 	}
 	ui.Checkbox(a.fMCPMount, tr("Mount MCP tools", "挂载 MCP 工具"))
+}
+
+// mcpEnabledSignals makes one switch per configured server, set from the
+// config: a missing enabled field means on.
+func mcpEnabledSignals(servers map[string]mcp.Server) map[string]*ui.Signal[bool] {
+	out := make(map[string]*ui.Signal[bool], len(servers))
+	for name, srv := range servers {
+		out[name] = ui.NewSignal(srv.EnabledOn())
+	}
+	return out
+}
+
+// syncMCPEnabledSignals fills the per-server switches from the config when
+// the settings dialog opens, including servers added while yy runs.
+func (a *app) syncMCPEnabledSignals() {
+	if a.fMCPEnabled == nil {
+		a.fMCPEnabled = map[string]*ui.Signal[bool]{}
+	}
+	for name, srv := range a.cfg.MCPServers {
+		sig := a.fMCPEnabled[name]
+		if sig == nil {
+			a.fMCPEnabled[name] = ui.NewSignal(srv.EnabledOn())
+			continue
+		}
+		sig.Set(srv.EnabledOn())
+	}
 }
 
 // settingsSkills is the skills provider switch.

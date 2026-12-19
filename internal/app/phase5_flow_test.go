@@ -401,8 +401,11 @@ func TestMountedMCPToolsRunThroughApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitDialog(t, tt, a)
-	if !tt.HasText(`mcp fake echo {"text":"hi mcp"}`) {
+	if !tt.HasText("mcp fake echo") {
 		t.Fatalf("the dialog does not name the MCP call: %q", tt.Texts())
+	}
+	if tt.HasText(`{"text":"hi mcp"}`) {
+		t.Fatalf("the dialog leaks the MCP arguments: %q", tt.Texts())
 	}
 	if !tt.HasText("Calls the MCP tool echo on server fake.") {
 		t.Fatalf("the dialog does not describe the MCP call: %q", tt.Texts())

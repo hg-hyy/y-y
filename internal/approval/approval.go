@@ -196,11 +196,10 @@ func (c Call) num(key string) int {
 func (c Call) Label() string {
 	args := c.args()
 	if server, tool, ok := mcp.ParseToolName(c.Name); ok {
-		label := "mcp " + oneLine(server, 60) + " " + oneLine(tool, 100)
-		if a := oneLine(c.Arguments, 100); a != "" && a != "{}" && a != "null" {
-			label += " " + a
-		}
-		return label
+		// Only the server and tool names: the arguments can hold passwords or
+		// commands, and the label is written to the audit trail and
+		// approvals.json.
+		return "mcp " + oneLine(server, 60) + " " + oneLine(tool, 100)
 	}
 	if policy.IsDesktopTool(c.Name) {
 		return desktopLabel(c)
@@ -235,9 +234,11 @@ func (c Call) Label() string {
 			return "browser_click " + t
 		}
 	case "browser_type":
-		if text := oneLine(args["text"], 80); text != "" {
-			return "browser_type " + text
+		// The typed text can be a password: name the target, not the text.
+		if t := browserTarget(args, c.num("ref")); t != "" {
+			return "browser_type " + t
 		}
+		return "browser_type"
 	case "browser_eval":
 		if s := oneLine(args["script"], 100); s != "" {
 			return "browser_eval " + s
@@ -298,9 +299,10 @@ func (c Call) Label() string {
 			return label
 		}
 	case "research":
-		if q := oneLine(args["question"], 100); q != "" {
-			return "research " + q
-		}
+		// The question stays out of the label: it is stored in the audit trail
+		// and approvals.json, and may quote private text. Detail shows it in
+		// the dialog.
+		return "research"
 	case "request_tools":
 		if g := oneLine(args["group"], 80); g != "" {
 			return "request_tools " + g
@@ -453,6 +455,10 @@ func (c Call) Detail() string {
 		}
 		return "Adds an MCP server to config.json."
 	case "research":
+		if q := oneLine(args["question"], 200); q != "" {
+			return "Runs a read-only research subagent in its own context to answer: " + q +
+				". It may read files, search the workspace, read memory or search the web, and returns a report; it cannot write files, run commands or ask you."
+		}
 		return "Runs a read-only research subagent in its own context: it may read files, search the workspace, read memory or search the web, and returns a report; it cannot write files, run commands or ask you."
 	case "request_tools":
 		if g := oneLine(args["group"], 80); g != "" {

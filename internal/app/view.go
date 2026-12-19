@@ -276,11 +276,14 @@ type app struct {
 	fAutoCheck    *ui.Signal[bool]
 	// lang is the interface language in force: the view is made again as it
 	// changes, so every string follows it.
-	lang                              *ui.Signal[string]
-	fProvider                         *ui.Signal[string]
-	fApproval, fSandbox, fSnapKeep    *ui.Signal[string]
-	fSandboxNet                       *ui.Signal[string]
-	fMCPMount                         *ui.Signal[bool]
+	lang                           *ui.Signal[string]
+	fProvider                      *ui.Signal[string]
+	fApproval, fSandbox, fSnapKeep *ui.Signal[string]
+	fSandboxNet                    *ui.Signal[string]
+	fMCPMount                      *ui.Signal[bool]
+	// fMCPEnabled is one switch per configured MCP server; a server missing
+	// from the map is switched on.
+	fMCPEnabled                       map[string]*ui.Signal[bool]
 	fSkillsProv                       *ui.Signal[bool]
 	fMemory                           *ui.Signal[bool]
 	fToolBrowser, fToolDesktop        *ui.Signal[bool]
@@ -499,6 +502,7 @@ func newApp(cfg config) *app {
 		fSandboxNet:    ui.NewSignal(sandboxNetworkName(cfg.SandboxNetwork)),
 		fSnapKeep:      ui.NewSignal(itoa(cfg.snapshotKeep())),
 		fMCPMount:      ui.NewSignal(cfg.MCP.mountTools()),
+		fMCPEnabled:    mcpEnabledSignals(cfg.MCPServers),
 		fSkillsProv:    ui.NewSignal(cfg.Skills.provider()),
 		fMemory:        ui.NewSignal(cfg.memoryOn()),
 		fToolBrowser:   ui.NewSignal(cfg.toolGroupOn("browser")),

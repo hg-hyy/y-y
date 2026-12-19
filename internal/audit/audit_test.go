@@ -319,3 +319,31 @@ func TestAuditSanitizeMasksSecrets(t *testing.T) {
 		t.Errorf("long detail has %d runes, want at most %d + marker", len(r), maxDetail)
 	}
 }
+
+// TestAuditSanitizeExternalToolShapes checks the newer secret shapes an
+// external CLI or MCP command can carry: provider keys, URL credentials,
+// Authorization schemes, cookies and --flag values.
+func TestAuditSanitizeExternalToolShapes(t *testing.T) {
+	cases := []struct{ in, secret string }{
+		{"dbx query local --password hunter2 --json", "hunter2"},
+		{"ghp_abcdefghijklmnop1234", "ghp_abcdefghijklmnop1234"},
+		{"AKIAABCDEFGHIJKLMNOP", "AKIAABCDEFGHIJKLMNOP"},
+		{"postgres://user:hunter2@db.example/app", "hunter2"},
+		{"Authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz"},
+		{"cookie=sessionid-abc123; path=/", "sessionid-abc123"},
+		{"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature123", "eyJhbGciOiJIUzI1NiJ9"},
+	}
+	for _, tc := range cases {
+		got := Sanitize(tc.in)
+		if strings.Contains(got, tc.secret) {
+			t.Errorf("Sanitize(%q) = %q, still contains %q", tc.in, got, tc.secret)
+		}
+		if !strings.Contains(got, "[redacted]") {
+			t.Errorf("Sanitize(%q) = %q, want a [redacted] marker", tc.in, got)
+		}
+	}
+	// A URL without credentials stays readable.
+	if got := Sanitize("fetch_url https://example.com/docs"); got != "fetch_url https://example.com/docs" {
+		t.Errorf("Sanitize changed a plain URL: %q", got)
+	}
+}

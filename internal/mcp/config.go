@@ -34,7 +34,14 @@ type Server struct {
 	IdleTimeoutS int  `json:"idle_timeout_s,omitempty"`
 	// TimeoutS bounds one connect, list or call (default 30).
 	TimeoutS int `json:"timeout_s,omitempty"`
+	// Enabled turns a server off without removing its settings: a disabled
+	// server's tools are not mounted. A missing value means enabled.
+	Enabled *bool `json:"enabled,omitempty"`
 }
+
+// EnabledOn reports whether the server is switched on: a server without an
+// enabled field counts as on.
+func (s Server) EnabledOn() bool { return s.Enabled == nil || *s.Enabled }
 
 // isHTTP reports whether the server is reached over streamable HTTP.
 func (s Server) isHTTP() bool { return strings.TrimSpace(s.URL) != "" }

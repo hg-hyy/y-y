@@ -274,7 +274,12 @@ cmd/yy 12 0
 # (agent_tools.go), settings tools card (tools_settings.go) and the prompt,
 # plus the surface matrix/budget/migration/settings tests in
 # toolsurface_test.go.
-internal/app 22093 23637
+# internal/app prod 22093 -> 22182, test 23637 -> 24174: P3 - per-server MCP
+# enabled switches (settings.go, settingsio.go, view.go, config.go, mcptools.go,
+# agent.go, agent_tools.go, context.go, commands.go, doctor.go), with
+# mcpenabled_test.go, auditredact_test.go, securitycommitments_test.go and
+# redlinematrix_test.go.
+internal/app 22182 24174
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 internal/runtime 2183 91
@@ -326,7 +331,9 @@ internal/applog 105 95
 # internal/approval prod 1832 -> 1834, test 2079 -> 2100: P1 G1 fix - research is
 # never remembered (Rememberable switch) with RememberKey/CanAlwaysAllow and
 # case-variant assertions in remember_test.go.
-internal/approval 1834 2100
+# internal/approval test 2100 -> 2105: P3 - MCP labels drop the arguments, and
+# the research/browser_type/desktop label assertions.
+internal/approval 1834 2105
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
@@ -350,7 +357,10 @@ internal/archtest 312 898
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
-internal/audit 529 321
+# internal/audit prod 529 -> 548, test 321 -> 349: P3 - Sanitize redacts URL
+# credentials and more token shapes (audit.go) with
+# TestAuditSanitizeExternalToolShapes.
+internal/audit 548 349
 # internal/compact prod 174 -> 181, test 160 -> 192: the default recent history
 # kept on a small window is capped at a quarter of the window, with
 # TestSmallWindowKeepsAQuarter.
@@ -425,7 +435,10 @@ internal/hooks 360 329
 # (server.go).
 # internal/mcp prod 1696 -> 1705: mergeEnv moved to env.go and scrubs the
 # inherited environment through tools.ScrubEnv (keeping client.go under 500).
-internal/mcp 1705 1199
+# internal/mcp prod 1705 -> 1762, test 1199 -> 1288: P3 - per-server enabled
+# (Server.Enabled/EnabledOn, yy mcp enable/disable, list marker) with
+# TestCLIEnableDisable.
+internal/mcp 1762 1288
 # internal/memory: long-term memory store (memory.go), index/search/block
 # (index.go) and memory_test.go.
 # internal/memory prod 641 -> 1118, test 279 -> 468: work-log day files,
@@ -457,7 +470,10 @@ internal/models 184 157
 # checks (network.go) with network_test.go.
 # internal/policy prod 1661 -> 1683, test 879 -> 883: desktop_procs
 # protected-process red line (desktop.go) and its test.
-internal/policy 1683 883
+# internal/policy prod 1683 -> 2057, test 883 -> 1058: P3 - explainMCP (mcp.go),
+# external CLI red lines and prefix allowlist (cli.go), Explain moved out of
+# policy.go (explain.go), with mcp_test.go and cli_test.go.
+internal/policy 2057 1058
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and

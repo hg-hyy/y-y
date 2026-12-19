@@ -469,6 +469,14 @@ func (c config) save() error {
 			MCPServers map[string]mcp.Server `json:"mcp_servers"`
 		}
 		if err := json.Unmarshal(data, &onDisk); err == nil {
+			// The settings dialog owns each server's enabled switch; the
+			// file owns which servers exist.
+			for name, cur := range c.MCPServers {
+				if srv, ok := onDisk.MCPServers[name]; ok {
+					srv.Enabled = cur.Enabled
+					onDisk.MCPServers[name] = srv
+				}
+			}
 			c.MCPServers = onDisk.MCPServers
 		}
 	}
