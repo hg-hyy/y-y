@@ -18,6 +18,7 @@
 | [`security.md`](security.md) | 🟢 安全模型与边界（shell 无沙箱、审批不是隔离边界） |
 | [`release.md`](release.md) | 🟢 发布与自动更新（构建、签名、回滚） |
 | [`roadmap.md`](roadmap.md) | 🟢 后续开发路线图 |
+| [`next-phase-plan.md`](next-phase-plan.md) | 🟢 下阶段开发计划 · 阶段目标 · 验收标准（P0 决策门 → P1 安全止血与文档真实化 → P2 工具面单一真源与默认极简 → P3 外挂化治理 → P4 评测与门禁 → P5 按需） |
 | [`docs-governance.md`](docs-governance.md) | 🟢 docs 治理方案 v2（命名规则、registry schema、门禁 D0–D12、维护约定） |
 | [`handover.md`](handover.md) | 🟢 交接当前状态（入口、门禁命令、下一步；历史批次见 `handover-log.md`） |
 | [`dbx.md`](dbx.md) | 🟢 DBX 接入 yy：数据库操作指南（MCP / CLI / Skill 三条路线、权限双闸门、坑与验证清单） |
@@ -63,6 +64,7 @@
 | [`browser-use-research.md`](browser-use-research.md) | 🔵 browser-use 调研（1.0 只暴露 browser_exec 等 4 工具；yy 右面板 WebView 6 工具；结论：通用浏览器用 Playwright CLI + skills，但 yy 的 bash Job Object 会杀掉 daemon，需 MCP `--persistent` 或常驻载体；browser-use 仅按需） |
 | [`auto-pr/auto-pr.md`](auto-pr/auto-pr.md) | 🔵 agent 自动开 PR / 合 PR 的工作流（X 推文整理：规格先行、一 issue 一 PR、证据 + CI 看守、风险分级裁判不自审）；落地见 `scripts/auto-pr/README.md` |
 | [`rsi.md`](rsi.md) | 🔵 RSI 全景（三道关/四级阶梯/自测题、172 method 论文全景、ConeCode RSI 子系统拆解与落地清单） |
+| [`docs-code-gap-audit.md`](docs-code-gap-audit.md) | 🔵 docs × 源码交叉验证（20 条断言 / 7 处不符：research 可记住、security §5 自相矛盾、多处过期数字） |
 | [`reference/README.md`](reference/README.md) | 🔵 TestStudio 参考文档索引（14 篇，`reference/teststudio/`） |
 
 ## 日志（log，只追加）

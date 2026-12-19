@@ -416,5 +416,23 @@
     "topic": "research-browser-use",
     "as_of": "2894f60",
     "note": "调研 browser-use v1.0.12（15,428 行 Python；1.0 MCP 只暴露 browser_exec 等 4 工具，旧结构化工具已删）；对比 yy 右面板 WebView 6 工具；结论：通用浏览器用 Playwright CLI + skills（官方推荐）而非 browser-use，但 yy 每次 bash 一个 KILL_ON_JOB_CLOSE 的 Job Object，CLI daemon 活不过一次调用（v0.1.26 实测），落地需 Playwright MCP --persistent 或 yy 常驻载体；browser-use 仅按需委派"
+  },
+  {
+    "path": "docs/docs-code-gap-audit.md",
+    "status": "reference",
+    "title": "docs × 源码交叉验证：文档缺口清单",
+    "date": "2026-12-19",
+    "topic": "audit-docs-code",
+    "as_of": "90cadf7",
+    "note": "抽查 20 条断言：15 条一致、7 处不符（G1 research 可被记住但文档称不可、G2 security §5“无 OS 沙箱”自相矛盾、G3 port-design 20/25 工具、G4 compare 文档 35 工具/10 golden、G5 eval 10 条、G6 roadmap 拆包状态、G7 正文数字无门禁）"
+  },
+  {
+    "path": "docs/next-phase-plan.md",
+    "status": "active",
+    "title": "yy 下阶段开发计划：阶段目标与验收标准",
+    "date": "2026-12-19",
+    "topic": "plan-next-phase",
+    "as_of": "90cadf7",
+    "note": "P0 决策门、P1 安全止血与文档真实化、P2 工具面单一真源与默认极简、P3 外挂化治理、P4 评测与门禁、P5 按需能力补齐、P6 发布验收；含不做清单"
   }
 ]
