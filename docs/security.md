@@ -251,6 +251,15 @@ yy 把「用户级配置」与「项目文件夹」分开：
 
 headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按未信任处理，跳过项目指令与项目技能。
 
+### 3.1 模型产物的预览（不受信任渲染面）
+
+模型写的 HTML / SVG 产物不在可信 WebView 里打开：
+
+- 独立 WebView：`PageOptions{Untrusted: true, DevTools: DevToolsDisabled}`（`internal/app/artifactpreview.go`），页面调不到任何 Go 方法、开不了窗口、下载不了、跨不了源；
+- `yyart://` 自定义 scheme 只按登记过的 id 取文件（不接受路径），响应带 `Content-Type`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store` 与 CSP（`default-src 'none'`、`connect-src 'none'`、`img-src data:`、`frame-ancestors 'none'`，只允许内联样式与内联脚本），单文件上限 2 MiB；
+- 浏览器页签仍是可信视图（运行真实网页与 `browser_*` 工具）；地址栏只把本地 HTML 文件当 `file://` 页面打开，本地 SVG 不算；模型产物只走不受信任预览，两条路径不共用 WebView；
+- `TestPreviewViewIsUntrusted` 钉住 `Untrusted` 与禁用 DevTools，`TestPreviewNeverUsesTrustedBrowser` 钉住产物不进可信浏览器、本地 SVG 不进地址栏路径，`TestServeArtifactBoundaries` 钉住 404/405/HEAD/超限/`frame-ancestors`。
+
 ## 4. 密钥、文件权限与明文数据
 
 | 数据 | 位置 | 权限 |
@@ -416,6 +425,7 @@ go test ./internal/mcp           # MCP CLI 与配置读写（config.json 需签�
 go test ./internal/app -run 'SecurityCommitments'  # 本文的 <!-- commitment:* --> 锚点与代码行为双向校验：锚点缺检查、检查缺锚点、行为被改回都会红（见下方说明）
 go test ./internal/app -run 'DefaultSurfaceBudget|ToolSurfaceMatrix|SecurityCommitments'  # CI 必需作业 Gates 运行的三项：默认工具面预算、四态工具面矩阵、本文承诺锚点
 go test ./internal/app -run 'GoldenEval'  # golden 行为用例（含工具面开关与外挂面：默认面不含 browser_/desktop_、desktop/browser 开关、browser headless 与 browser_eval 审批、desktop Win+R 红线、research 子代理、MCP 直接挂载）
+go test ./internal/app -run 'TestArtifact|TestSVGArtifact|TestPreview|TestReloadArtifact|TestServeArtifact|TestSnapshotArtifactPath'  # 产物卡片、不受信任预览（Untrusted/CSP/404/405/超限/frame-ancestors）、自动重载、版本快照与 worktree 根
 go test ./internal/app -run 'ToolSurface|SurfaceBudget|ConfigToolsMigration|ToolsSettingsPersist|ToolSchemaBudget'  # 四态工具面矩阵、默认/全开 schema 预算、旧配置迁移与一次性提示、设置页工具开关落盘
 go test ./internal/app -run 'RedLineMatrix|MCPEnabled|MCPDisabledServer|AuditRedacts'  # 任意工具组开关组合 × 四种审批模式下红线仍硬拒；MCP server 开关不挂载/不进上下文/设置页落盘；外挂 MCP 与 CLI 调用在审批记录与审计里脱敏
 go test ./internal/app -run 'ToolBudget|LoopGuard|ShrinkShot|RunScript|PathRule|NetworkMode|RememberedCall'  # 每轮工具预算、重复失败/空转拦截、截图降采样、路径规则与能力审批流程、run_script 折叠调用

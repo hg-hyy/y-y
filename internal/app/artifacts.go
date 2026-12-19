@@ -23,6 +23,8 @@ type artifact struct {
 	size    int64      // bytes
 	preview string     // the first lines of the file, for the card
 	img     *ui.Bitmap // the decoded picture of an image file
+	// versions are the turn snapshots that kept this file, oldest first.
+	versions []artifactVersion
 }
 
 // artifactCall remembers a write_file or edit_file call until its result
@@ -163,6 +165,7 @@ func (a *app) addArtifact(t *turn, art *artifact) {
 	if t.artifacts == nil {
 		t.artifacts = ui.NewSignalFunc[[]*artifact](nil, nil)
 	}
+	art.versions = a.artifactVersions(t, art.path)
 	t.artifacts.Update(func(list []*artifact) []*artifact {
 		for i, old := range list {
 			if old.path == art.path {
@@ -177,6 +180,7 @@ func (a *app) addArtifact(t *turn, art *artifact) {
 		return append(list, art)
 	})
 	a.pinToEndFor(t)
+	a.reloadArtifact(art.path)
 }
 
 // artifactCards shows the files a turn made or changed, under its answer.
@@ -209,6 +213,10 @@ func (a *app) artifactCard(art *artifact) {
 						s.MaxLines(1), s.Shrink(1))
 					ui.Text(artifactActionName(art.action)).Style(s.FontSize(10), s.TextColor(fgMuted), s.Padding(2, 7),
 						s.Radius(999), s.Background(bgField))
+					if kind := artifactKind(art.path); kind != "" {
+						ui.Text(kind).Style(s.FontSize(10), s.TextColor(fgAccent), s.Padding(2, 7),
+							s.Radius(999), s.Background(bgField))
+					}
 					ui.Spacer()
 					ui.Text(humanSize(art.size)).Style(s.FontSize(10.5), s.TextColor(fgFaint))
 				})
@@ -227,6 +235,25 @@ func (a *app) artifactCard(art *artifact) {
 						s.MaxLines(1), s.Grow(1), s.MinWidth(0))
 					ui.Text(tr("Open in panel", "在面板中打开")).Style(s.FontSize(10.5), s.TextColor(fgMuted))
 				})
+				ui.Show(func() bool { return len(art.versions) > 1 }, func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(5)).Children(func() {
+						ui.Text(tr("Versions", "版本")).Style(s.FontSize(10), s.TextColor(fgFaint))
+						vers := art.versions
+						if len(vers) > maxArtifactVersions {
+							vers = vers[len(vers)-maxArtifactVersions:]
+							ui.Text("…").Style(s.FontSize(10), s.TextColor(fgFaint))
+						}
+						for _, v := range vers {
+							ver := v
+							ui.ButtonBase().Label(fmt.Sprintf("v%d", ver.Turn)).
+								Tooltip(tr(fmt.Sprintf("Before turn %d", ver.Turn), fmt.Sprintf("第 %d 轮之前", ver.Turn))+" · "+ver.Path).
+								OnClick(func() { a.previewPage(ver.Path) }).
+								Style(s.Padding(2, 6), s.Radius(6), s.Background(bgField),
+									s.FontSize(10), s.TextColor(fgMuted), s.Cursor(s.CursorPointer),
+									s.Hover(s.Background(bgFieldHover)))
+						}
+					})
+				}, nil)
 			})
 		})
 }
@@ -256,15 +283,16 @@ func shortPath(path string) string {
 	return path
 }
 
-// openArtifact opens an artifact in the panel beside the chat: a web page in
-// the panel's browser, anything else in the editor, previewing Markdown.
+// openArtifact opens an artifact in the panel beside the chat: a web page or
+// an SVG in the untrusted preview, anything else in the editor, previewing
+// Markdown.
 func (a *app) openArtifact(art *artifact) {
 	if art == nil || art.path == "" {
 		return
 	}
 	a.panel.Set(true)
-	if isWebPage(art.path) {
-		a.openLocalPage(art.path)
+	if isPreviewPage(art.path) {
+		a.previewPage(art.path)
 		return
 	}
 	a.openFile(art.path)
@@ -276,12 +304,43 @@ func (a *app) openArtifact(art *artifact) {
 	}
 }
 
-// isWebPage reports whether a file is a page the browser panel shows, as an
-// HTML artifact is, rather than text the editor opens.
-func isWebPage(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".html", ".htm", ".xhtml":
+// isPreviewPage reports whether a file is a page the untrusted preview shows:
+// an HTML or SVG file the model wrote. It is separate from isHTMLPage, which
+// the trusted browser uses for files typed into the address bar, so an SVG
+// never reaches the browser's trusted view by either path.
+func isPreviewPage(path string) bool {
+	if isHTMLPage(path) {
 		return true
 	}
-	return false
+	return strings.ToLower(filepath.Ext(path)) == ".svg"
+}
+
+// artifactKind names the kind of an artifact for its card, and is empty for
+// a file with no special way to show it.
+func artifactKind(path string) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".html", ".htm", ".xhtml":
+		return tr("Web page", "网页")
+	case ".svg":
+		return "SVG"
+	case ".md", ".markdown":
+		return "Markdown"
+	}
+	return ""
+}
+
+// artifactOpenInPreview reports whether the panel is showing path right now in
+// the untrusted preview, so a later edit can reload it in place.
+func (a *app) artifactOpenInPreview(path string) bool {
+	return path != "" && isPreviewPage(path) && a.panel.Get() &&
+		a.panelTab.Peek() == tabPreview && a.previewAddr.Peek() == path
+}
+
+// reloadArtifact reloads the preview when the turn just changed the file it is
+// showing, so the page matches the file without pressing the card again.
+func (a *app) reloadArtifact(path string) {
+	if !a.artifactOpenInPreview(path) {
+		return
+	}
+	a.previewPage(path)
 }

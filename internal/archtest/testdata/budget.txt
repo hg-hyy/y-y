@@ -279,11 +279,16 @@ cmd/yy 12 0
 # agent.go, agent_tools.go, context.go, commands.go, doctor.go), with
 # mcpenabled_test.go, auditredact_test.go, securitycommitments_test.go and
 # redlinematrix_test.go.
-internal/app 22182 24174
+# internal/app prod 22182 -> 22663, test 24174 -> 24548: artifact preview - untrusted
+# yyart:// web view with CSP and policy handler (artifactpreview.go), version list
+# from snapshots (artifacts_versions.go), SVG kind and reload (artifacts.go),
+# panel preview tab, with artifacts_kind_test.go and updated artifacts tests.
+# internal/platform prod 720 -> 721: TabPreview panel tab (window.go).
+internal/app 22663 24548
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 internal/runtime 2183 91
-internal/platform 720 69
+internal/platform 721 69
 internal/ui/kit 206 0
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line

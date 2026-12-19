@@ -1,0 +1,374 @@
+package app
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo"
+
+	"yy/internal/snapshot"
+	"yy/internal/transcript"
+)
+
+// TestArtifactKind checks the card's kind for the files that have a special
+// way to show them, and that a plain source file has none.
+func TestArtifactKind(t *testing.T) {
+	for _, tc := range []struct{ path, want string }{
+		{"login.html", tr("Web page", "网页")},
+		{"login.htm", tr("Web page", "网页")},
+		{"login.xhtml", tr("Web page", "网页")},
+		{"diagram.svg", "SVG"},
+		{"report.md", "Markdown"},
+		{"report.markdown", "Markdown"},
+		{"main.go", ""},
+		{"photo.png", ""},
+	} {
+		if got := artifactKind(tc.path); got != tc.want {
+			t.Errorf("artifactKind(%q) = %q, want %q", tc.path, got, tc.want)
+		}
+	}
+}
+
+// TestSVGArtifactOpensInPreview writes an SVG through the real agent: the
+// card names it SVG and a press shows it in the untrusted preview.
+func TestSVGArtifactOpensInPreview(t *testing.T) {
+	dir := t.TempDir()
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>`
+	args, _ := json.Marshal(map[string]string{"path": "diagram.svg", "content": svg})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(args)}},
+		modelTurn{text: "drew the diagram"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+
+	sendPrompt(t, tt, "draw a diagram")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+
+	if !tt.HasText("SVG") {
+		t.Fatalf("the card does not name the artifact SVG: %q", tt.Texts())
+	}
+	if err := tt.Click("Open diagram.svg"); err != nil {
+		t.Fatalf("the artifact card is not clickable: %v", err)
+	}
+	tt.Frame()
+
+	wantPath := filepath.Join(dir, "diagram.svg")
+	if !a.panel.Get() || a.panelTab.Peek() != tabPreview {
+		t.Fatalf("pressing the card left the panel closed or on tab %d, want the preview", a.panelTab.Peek())
+	}
+	if got := a.previewAddr.Peek(); got != wantPath {
+		t.Fatalf("the preview shows %q, want %q", got, wantPath)
+	}
+}
+
+// TestArtifactOpenInPreview checks the reload predicate: it holds only for a
+// web page the preview is showing, so an edit reloads that page and nothing
+// else.
+func TestArtifactOpenInPreview(t *testing.T) {
+	dir := t.TempDir()
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, _ := projectApp(t, dir, baseURL)
+	page := filepath.Join(dir, "index.html")
+	source := filepath.Join(dir, "main.go")
+
+	a.panel.Set(false)
+	if a.artifactOpenInPreview(page) {
+		t.Fatal("a closed panel reports the artifact open")
+	}
+	a.panel.Set(true)
+	a.panelTab.Set(tabPreview)
+	a.previewAddr.Set(page)
+	if !a.artifactOpenInPreview(page) {
+		t.Fatal("the open page is not reported")
+	}
+	if a.artifactOpenInPreview(source) {
+		t.Fatal("a source file is reported as an open web page")
+	}
+	a.panelTab.Set(tabDoc)
+	if a.artifactOpenInPreview(page) {
+		t.Fatal("the page is reported open while the editor is on show")
+	}
+}
+
+// TestArtifactPreviewServesWithPolicy checks what the yyart handler returns:
+// the file's type, a policy that lets it draw but not fetch or navigate, and
+// one id per path.
+func TestArtifactPreviewServesWithPolicy(t *testing.T) {
+	registerArtifactScheme()
+	dir := t.TempDir()
+	page := filepath.Join(dir, "index.html")
+	if err := os.WriteFile(page, []byte("<h1>hi</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := artifactID(page)
+	if again := artifactID(page); again != id {
+		t.Fatalf("the same file got ids %q and %q", id, again)
+	}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "http://yyart/a/"+id, nil)
+	serveArtifact(w, r)
+
+	if code := w.Code; code != 200 {
+		t.Fatalf("serveArtifact = %d, want 200", code)
+	}
+	if got := w.Body.String(); got != "<h1>hi</h1>" {
+		t.Fatalf("body = %q, want the file", got)
+	}
+	if got := w.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+		t.Fatalf("Content-Type = %q, want text/html", got)
+	}
+	csp := w.Header().Get("Content-Security-Policy")
+	for _, want := range []string{"default-src 'none'", "connect-src 'none'", "script-src 'unsafe-inline'"} {
+		if !strings.Contains(csp, want) {
+			t.Fatalf("CSP %q does not contain %q", csp, want)
+		}
+	}
+	if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+}
+
+// TestSnapshotArtifactPath checks where a version lives inside one snapshot:
+// the turn folder, its attempt suffix, and the file's path under the root.
+func TestSnapshotArtifactPath(t *testing.T) {
+	root := filepath.Join("C:\\", "work")
+	file := filepath.Join(root, "web", "index.html")
+	got, ok := snapshotArtifactPath("C:\\snaps", "chat-1", root, file, 2, 0)
+	want := filepath.Join("C:\\snaps", "chat-1", "turn-0002", "files", "web", "index.html")
+	if !ok || got != want {
+		t.Fatalf("snapshotArtifactPath = %q, %v; want %q, true", got, ok, want)
+	}
+	got, ok = snapshotArtifactPath("C:\\snaps", "chat-1", root, file, 2, 1)
+	want = filepath.Join("C:\\snaps", "chat-1", "turn-0002-a02", "files", "web", "index.html")
+	if !ok || got != want {
+		t.Fatalf("retry path = %q, %v; want %q, true", got, ok, want)
+	}
+	if _, ok := snapshotArtifactPath("C:\\snaps", "chat-1", root, filepath.Join("C:\\", "other", "x.html"), 2, 0); ok {
+		t.Fatal("a file outside the root has a snapshot path")
+	}
+	// A file whose name merely starts with two dots is still inside root.
+	dots := filepath.Join(root, "..notes.html")
+	if _, ok := snapshotArtifactPath("C:\\snaps", "chat-1", root, dots, 2, 0); !ok {
+		t.Fatal("a file named ..notes.html inside the root was rejected")
+	}
+}
+
+// TestPreviewViewIsUntrusted pins the one option that isolates a model-written
+// page: the preview web view must be untrusted, with DevTools off. A page
+// that reaches Go methods or a trusted origin would undo the whole boundary.
+func TestPreviewViewIsUntrusted(t *testing.T) {
+	opts := previewViewOptions()
+	if !opts.Untrusted {
+		t.Fatal("the preview web view is trusted: a model-written page could call Go methods")
+	}
+	if opts.DevTools != mygo.DevToolsDisabled {
+		t.Fatalf("preview DevTools = %v, want DevToolsDisabled", opts.DevTools)
+	}
+}
+
+// TestPreviewNeverUsesTrustedBrowser checks that opening an artifact goes to
+// the untrusted preview tab and never to the browser's trusted web view, and
+// that a local SVG typed into the address bar is not a browser page either.
+func TestPreviewNeverUsesTrustedBrowser(t *testing.T) {
+	dir := t.TempDir()
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, _ := projectApp(t, dir, baseURL)
+	page := filepath.Join(dir, "index.html")
+	a.previewPage(page)
+	if a.panelTab.Peek() != tabPreview || a.previewAddr.Peek() != page {
+		t.Fatalf("previewPage left tab %d at %q, want preview at %q", a.panelTab.Peek(), a.previewAddr.Peek(), page)
+	}
+	if got := a.webAddr.Peek(); got != "" {
+		t.Fatalf("previewPage loaded the trusted browser at %q", got)
+	}
+
+	svg := filepath.Join(dir, "diagram.svg")
+	if err := os.WriteFile(svg, []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	html := filepath.Join(dir, "page.html")
+	if err := os.WriteFile(html, []byte("<h1>hi</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if isLocalPage(svg) {
+		t.Fatal("an SVG typed into the address bar opens in the trusted browser")
+	}
+	if !isPreviewPage(svg) {
+		t.Fatal("an SVG is not a preview page")
+	}
+	if !isLocalPage(html) || !isPreviewPage(html) {
+		t.Fatal("an HTML file should be both a local browser page and a preview page")
+	}
+}
+
+// TestReloadArtifactReloadsOnlyShownPage checks the in-place reload: an edit
+// of the page the preview shows reloads it, an edit of any other file does
+// not touch the preview.
+func TestReloadArtifactReloadsOnlyShownPage(t *testing.T) {
+	dir := t.TempDir()
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, _ := projectApp(t, dir, baseURL)
+	shown := filepath.Join(dir, "a.html")
+	other := filepath.Join(dir, "b.html")
+	a.panel.Set(true)
+	a.panelTab.Set(tabPreview)
+	a.previewAddr.Set(shown)
+
+	a.reloadArtifact(other)
+	if got := a.previewAddr.Peek(); got != shown {
+		t.Fatalf("reload of another file changed the preview to %q", got)
+	}
+	if note := a.previewNote.Peek(); note != "" {
+		t.Fatalf("reload of another file touched the preview: %q", note)
+	}
+	a.reloadArtifact(shown)
+	if got := a.previewAddr.Peek(); got != shown {
+		t.Fatalf("reload of the shown file left the preview at %q", got)
+	}
+	if note := a.previewNote.Peek(); note == "" {
+		t.Fatal("reload of the shown file did not load the page again")
+	}
+}
+
+// TestServeArtifactBoundaries checks the handler's limits: unknown ids and
+// oversized files are 404, methods other than GET and HEAD are 405, HEAD has
+// no body, and the policy forbids framing.
+func TestServeArtifactBoundaries(t *testing.T) {
+	registerArtifactScheme()
+	dir := t.TempDir()
+	big := filepath.Join(dir, "big.html")
+	if err := os.WriteFile(big, make([]byte, maxArtifactBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bigID := artifactID(big)
+
+	w := httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("GET", "http://yyart/a/nope", nil))
+	if w.Code != 404 {
+		t.Fatalf("unknown id = %d, want 404", w.Code)
+	}
+	w = httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("POST", "http://yyart/a/"+bigID, nil))
+	if w.Code != 405 {
+		t.Fatalf("POST = %d, want 405", w.Code)
+	}
+	w = httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("GET", "http://yyart/a/"+bigID, nil))
+	if w.Code != 404 {
+		t.Fatalf("oversized file = %d, want 404", w.Code)
+	}
+
+	small := filepath.Join(dir, "small.html")
+	if err := os.WriteFile(small, []byte("<h1>hi</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := artifactID(small)
+	w = httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("HEAD", "http://yyart/a/"+id, nil))
+	if w.Code != 200 || w.Body.Len() != 0 {
+		t.Fatalf("HEAD = %d with %d body bytes, want 200 and no body", w.Code, w.Body.Len())
+	}
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Fatalf("CSP %q does not forbid framing", csp)
+	}
+}
+
+// TestArtifactVersionsFromSnapshots checks the version list reads the chat's
+// turn snapshots: a file first kept in turn 2 has versions from turn 2 on,
+// an undone snapshot is left out, and the workspace root comes from the
+// chat's worktree when it has one.
+func TestArtifactVersionsFromSnapshots(t *testing.T) {
+	isolateHome(t)
+	root := t.TempDir()
+	session := "chat-1"
+	page := filepath.Join(root, "index.html")
+	dir := snapshot.DefaultDir()
+	if dir == "" {
+		t.Fatal("no snapshot folder")
+	}
+	store := snapshot.New(dir)
+
+	if _, err := store.Take(session, 1, root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(page, []byte("<h1>v1</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Take(session, 2, root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(page, []byte("<h1>v2</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Take(session, 3, root); err != nil {
+		t.Fatal(err)
+	}
+	ts, err := transcript.Open(filepath.Join(t.TempDir(), session))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.SetMeta(func(m *transcript.Meta) { m.Cwd = root })
+	a := newTestApp(t, config{})
+
+	got := a.artifactVersions(&turn{store: ts}, page)
+	if len(got) != 2 || got[0].Turn != 2 || got[1].Turn != 3 {
+		t.Fatalf("versions = %+v, want turns 2 and 3", got)
+	}
+	data, err := os.ReadFile(got[0].Path)
+	if err != nil || !strings.Contains(string(data), "v1") {
+		t.Fatalf("turn 2 snapshot = %q, %v; want v1", data, err)
+	}
+	data, err = os.ReadFile(got[1].Path)
+	if err != nil || !strings.Contains(string(data), "v2") {
+		t.Fatalf("turn 3 snapshot = %q, %v; want v2", data, err)
+	}
+
+	// Undoing the newest turn (the file changed again after turn 3) marks its
+	// snapshot undone; the list drops it and keeps the earlier turn.
+	if err := os.WriteFile(page, []byte("<h1>v3</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := store.UndoLast(session, root); err != nil || !ok {
+		t.Fatalf("UndoLast = %v, %v; want true", ok, err)
+	}
+	got = a.artifactVersions(&turn{store: ts}, page)
+	if len(got) != 1 || got[0].Turn != 2 {
+		t.Fatalf("versions after undo = %+v, want turn 2 only", got)
+	}
+}
+
+// TestArtifactVersionsWorktreeRoot checks a chat working in a git worktree:
+// its snapshots are rooted at the worktree, not the project folder in the
+// transcript meta, and the versions still resolve.
+func TestArtifactVersionsWorktreeRoot(t *testing.T) {
+	isolateHome(t)
+	project := t.TempDir()
+	worktree := t.TempDir()
+	session := "chat-wt"
+	page := filepath.Join(worktree, "index.html")
+	if err := os.WriteFile(page, []byte("<h1>wt</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := snapshot.DefaultDir()
+	if _, err := snapshot.New(dir).Take(session, 1, worktree); err != nil {
+		t.Fatal(err)
+	}
+	ts, err := transcript.Open(filepath.Join(t.TempDir(), session))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.SetMeta(func(m *transcript.Meta) { m.Cwd = project })
+	a := newTestApp(t, config{})
+	a.convs.Update(func(list []*conversation) []*conversation {
+		return append(list, &conversation{id: 77, worktree: worktree})
+	})
+	got := a.artifactVersions(&turn{conv: 77, store: ts}, page)
+	if len(got) != 1 || got[0].Turn != 1 {
+		t.Fatalf("worktree versions = %+v, want turn 1", got)
+	}
+}

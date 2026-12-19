@@ -53,16 +53,16 @@ func TestArtifactsShowInChatAndOpenInPanel(t *testing.T) {
 		t.Fatalf("the artifact card is not clickable: %v", err)
 	}
 	tt.Frame()
-	if !a.panel.Get() || a.panelTab.Peek() != tabWeb {
+	if !a.panel.Get() || a.panelTab.Peek() != tabPreview {
 		t.Fatalf("pressing the card left the panel closed or on tab %d, want the browser", a.panelTab.Peek())
 	}
-	if got := a.webAddr.Peek(); got != wantPath {
+	if got := a.previewAddr.Peek(); got != wantPath {
 		t.Fatalf("the browser panel shows %q, want the page %q", got, wantPath)
 	}
 	if a.docPath.Peek() != "" {
 		t.Fatalf("a web page opened in the editor instead: %q", a.docPath.Peek())
 	}
-	if !tt.HasText("Open a web page") {
+	if !tt.HasText("Open an artifact to preview it here") {
 		t.Fatalf("the panel does not show the browser: %q", tt.Texts())
 	}
 
@@ -220,9 +220,9 @@ func TestArtifactsUseDefaultWorkspaceWithoutProject(t *testing.T) {
 		t.Fatalf("the artifact card is not clickable: %v", err)
 	}
 	tt.Frame()
-	if a.panelTab.Peek() != tabWeb || a.webAddr.Peek() != wantPath {
-		t.Fatalf("pressing the card opened tab %d at %q, want the browser at %q",
-			a.panelTab.Peek(), a.webAddr.Peek(), wantPath)
+	if a.panelTab.Peek() != tabPreview || a.previewAddr.Peek() != wantPath {
+		t.Fatalf("pressing the card opened tab %d at %q, want the preview at %q",
+			a.panelTab.Peek(), a.previewAddr.Peek(), wantPath)
 	}
 }
 

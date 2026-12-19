@@ -89,8 +89,9 @@ func (a *app) openPage(raw string) {
 	a.loadInWebView(addr, func(p *mygo.Page) error { return p.LoadURL(addr) })
 }
 
-// openLocalPage shows a local file in the panel's browser: an HTML artifact
-// opens here, as a file:// page, rather than in the editor.
+// openLocalPage shows a local HTML file typed into the address bar in the
+// panel's browser, as a file:// page. Model-written pages never come here:
+// they open in the untrusted preview through isPreviewPage.
 func (a *app) openLocalPage(path string) {
 	a.panelTab.Set(tabWeb)
 	a.webAddr.Set(path)
@@ -98,14 +99,24 @@ func (a *app) openLocalPage(path string) {
 	a.loadInWebView(path, func(p *mygo.Page) error { return p.LoadFile(path) })
 }
 
-// isLocalPage reports whether what was typed into the address bar is a web
+// isLocalPage reports whether what was typed into the address bar is an HTML
 // page file on disk, which the browser shows as a file:// page.
 func isLocalPage(raw string) bool {
-	if raw == "" || strings.Contains(raw, "://") || !filepath.IsAbs(raw) || !isWebPage(raw) {
+	if raw == "" || strings.Contains(raw, "://") || !filepath.IsAbs(raw) || !isHTMLPage(raw) {
 		return false
 	}
 	info, err := os.Stat(raw)
 	return err == nil && !info.IsDir()
+}
+
+// isHTMLPage reports whether a file is an HTML page, the kind the trusted
+// browser may open from disk.
+func isHTMLPage(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".html", ".htm", ".xhtml":
+		return true
+	}
+	return false
 }
 
 // loadInWebView loads target in the panel's web view, making the view the

@@ -30,6 +30,7 @@
 | [`yy-vs-teststudio-agent-compare.md`](yy-vs-teststudio-agent-compare.md) | 🟢 yy × TestStudio Agent 层交叉比对（唯一权威；§19 含已合并的原对比文档独有内容） |
 | [`eval-set-design.md`](eval-set-design.md) | ✅ 评测集设计（S1–S5 已落地 `internal/eval`，含回放层与 OpenAIJudge） |
 | [`sandbox-rules-design.md`](sandbox-rules-design.md) | ✅ 沙箱路径规则表设计（已落地） |
+| [`artifact-preview-design.md`](artifact-preview-design.md) | ✅ Artifact 预览与安全渲染面（`yyart://` + `PageOptions.Untrusted` + CSP + 版本列表，已落地） |
 
 ## 计划（todo）
 

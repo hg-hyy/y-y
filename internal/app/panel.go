@@ -15,11 +15,12 @@ import (
 
 // The tools the panel shows, as its tabs number them.
 const (
-	tabWeb   = platform.TabWeb
-	tabFiles = platform.TabFiles
-	tabDoc   = platform.TabDoc
-	tabTerm  = platform.TabTerm
-	tabDiff  = platform.TabDiff
+	tabWeb     = platform.TabWeb
+	tabFiles   = platform.TabFiles
+	tabDoc     = platform.TabDoc
+	tabTerm    = platform.TabTerm
+	tabDiff    = platform.TabDiff
+	tabPreview = platform.TabPreview
 )
 
 // panelView is the panel at the window's right: its tabs, and the tool chosen
@@ -33,6 +34,7 @@ func (a *app) panelView() {
 			a.tabButton(tr("Files", "文件"), kit.FolderIcon, tabFiles)
 			a.tabButton(tr("Editor", "编辑器"), kit.DocIcon, tabDoc)
 			a.tabButton(tr("Changes", "改动"), kit.DiffIcon, tabDiff)
+			a.tabButton(tr("Artifacts", "成品"), kit.DocIcon, tabPreview)
 			a.tabButton(tr("Terminal", "终端"), kit.TerminalIcon, tabTerm)
 			ui.Spacer()
 			a.panelToggle()
@@ -42,6 +44,7 @@ func (a *app) panelView() {
 		ui.Show(func() bool { return a.panelTab.Get() == tabFiles }, a.filesPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabDoc }, a.docPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabDiff }, a.diffPanel, nil)
+		ui.Show(func() bool { return a.panelTab.Get() == tabPreview }, a.previewPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabTerm }, a.termPanel, nil)
 	})
 }

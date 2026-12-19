@@ -14,8 +14,8 @@
     "title": "yy 安全模型",
     "date": "2026-12-19",
     "topic": "security",
-    "as_of": "9f4a483",
-    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明"
+    "as_of": "3c9dd13",
+    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明; 2026-12-19 增 §3.1 产物预览不受信任渲染面（yyart:// + Untrusted + CSP）与测试命令"
   },
   {
     "path": "docs/release.md",
@@ -159,8 +159,8 @@
     "title": "yy 交接文档（当前状态）",
     "date": "2026-12-19",
     "topic": "handover",
-    "as_of": "9f4a483",
-    "note": "当前状态、入口、门禁与下一步；2026-12-19 记录 P2/P3/P4 落地与下一步 P5/P6（历史批次在 handover-log.md）"
+    "as_of": "3c9dd13",
+    "note": "当前状态、入口、门禁与下一步；2026-12-19 记录 P2/P3/P4 与 Artifact 预览不受信任化落地，下一步 P5/P6（历史批次在 handover-log.md §79）"
   },
   {
     "path": "docs/handover-log.md",
@@ -434,5 +434,14 @@
     "topic": "plan-next-phase",
     "as_of": "9f4a483",
     "note": "P0 决策门（已确认 D-1=A 极简默认、D-2=A 新默认迁移）、P1 安全止血与文档真实化（已完成）、P2 工具面单一真源与默认极简（已完成）、P3 外挂化治理（已完成）、P4 评测与门禁（已完成，含完成记录）、P5 按需能力补齐、P6 发布验收；含不做清单"
+  },
+  {
+    "path": "docs/artifact-preview-design.md",
+    "status": "implemented",
+    "title": "Artifact 预览与安全渲染面：设计与实现",
+    "date": "2026-12-19",
+    "topic": "artifact-preview",
+    "as_of": "3c9dd13",
+    "note": "Artifact 预览与不受信任渲染面（yyart:// + PageOptions.Untrusted + CSP + 版本列表）已实现并按审计修复：独立预览 WebView、地址栏只认本地 HTML（SVG 不进可信浏览器）、自动重载、最多 6 个轮前版本（worktree/撤销过滤）、测试钉住 Untrusted 与 handler 边界；P2 分享/React 编译不做"
   }
 ]

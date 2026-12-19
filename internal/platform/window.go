@@ -89,6 +89,7 @@ const (
 	TabDoc
 	TabTerm
 	TabDiff
+	TabPreview
 )
 
 // The widths of the chat list and the panel, in DIPs, and the bounds the
@@ -135,7 +136,7 @@ func ClampWidth(v, def, lo, hi float32) float32 {
 }
 
 // PanelTabNames are the names config.json gives the panel's tabs.
-var PanelTabNames = [...]string{TabWeb: "web", TabFiles: "files", TabDoc: "doc", TabTerm: "term", TabDiff: "diff"}
+var PanelTabNames = [...]string{TabWeb: "web", TabFiles: "files", TabDoc: "doc", TabTerm: "term", TabDiff: "diff", TabPreview: "preview"}
 
 // PanelTabName is the name config.json keeps for a tab.
 func PanelTabName(tab int) string {

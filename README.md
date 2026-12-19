@@ -30,7 +30,7 @@
    （任意 OpenAI 兼容端点，如 `https://api.deepseek.com/v1` + `deepseek-chat`）。
 2. 点会话栏 `PROJECTS` 右侧的 `+` 选择项目文件夹并确认信任；没有项目时聊天以
    `%USERPROFILE%\.yy\workspace` 为工作区。
-3. 输入问题，`Enter` 发送。生成的文件以产物卡片显示在回答下方，网页 / 图片 / 文件在右侧面板打开。
+3. 输入问题，`Enter` 发送。生成的文件以产物卡片显示在回答下方，网页 / SVG 在右侧面板 Artifacts 页签的不受信任预览里打开，图片 / 文件在编辑器打开。
 
 首次运行也可以用环境变量给初值：`OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`。
 
@@ -43,7 +43,7 @@
 | 工具 | 默认只挂核心组（文件读写改、shell 与后台任务、ripgrep、网页抓取与搜索、算术、时间、`ask_user`）；浏览器、Windows 桌面 computer-use、长期记忆、SSH/SFTP、`run_script`、安装类、只读研究子代理与 MCP 网关按组开关（见下表） |
 | 护栏 | 每轮最多 30 次工具调用；同一调用重复返回熔断；只读工具退避重试与熔断；副作用调用账本防重放；单轮费用上限；输出截断自动续写；轮次结局分类 |
 | 审批与红线 | `auto` / `network`（默认）/ `always` / `unsafe` 四种模式；按能力位裁决；审批可记住本会话或始终允许；四层路径规则表；91 条红线硬拒（含外挂 MCP 参数解包与外挂 CLI 敏感子命令）；`CONFIG_TAMPER` / `SECRET_EXFIL` 防篡改与外泄 |
-| 界面 | 深色 / 浅色 / 跟随系统（设置里实时预览）；中文 / English；可拖宽的会话栏与右侧面板（Web page / Files / Editor / Terminal）；全局快捷键；托盘与系统通知 |
+| 界面 | 深色 / 浅色 / 跟随系统（设置里实时预览）；中文 / English；可拖宽的会话栏与右侧面板（Web page / Files / Editor / Changes / Artifacts / Terminal）；全局快捷键；托盘与系统通知 |
 | 扩展 | Skills（`SKILL.md`）、自定义命令、MCP（按组解锁与网关）、`@` 引用工作区文件、粘贴图片、语音输入 |
 | 其他入口 | Headless `yy -p`（含 `--json` NDJSON）、`yy mcp` / `yy skill` CLI、`yy mcp serve` 反向暴露工作区工具 |
 
@@ -96,8 +96,10 @@
 ### 界面与快捷键
 
 - **布局**：左侧会话栏（`PROJECTS` / `CHATS` 两组，可折叠、可拖宽 200–420）；中间对话流；右侧面板
-  （Web page / Files / Editor / Terminal，可拖宽 320–720，`Ctrl+J` 开合）；设置面板两栏
+  （Web page / Files / Editor / Changes / Artifacts / Terminal，可拖宽 320–720，`Ctrl+J` 开合）；设置面板两栏
   （General / Model / Security / Usage，通用页含外观、语言、快捷键、更新）。
+- **产物预览**：模型写的 HTML / SVG 在独立的 Artifacts 页签打开（`yyart://` + `Untrusted` WebView + CSP），
+  调不到 Go 方法、不能联网、不能跨源导航；编辑同一文件时预览原地刷新，卡片在保留多轮快照时显示版本按钮（`v<轮次>`，即该轮开始前的内容）。
 - **全局快捷键**：`Ctrl+Alt+Space` 显示/隐藏窗口、`Ctrl+Alt+N` 新建聊天、`Ctrl+Shift+Space` 语音输入、
   `Ctrl+Alt+Esc` 停止当前任务（急停）；发送键与语音键在设置 › 通用 选择，系统快捷键在通用页点击录制或清空。
 - **终端**：右侧面板 Terminal 标签，ConPTY 本机 shell 与 SSH 标签（多标签、跟随会话目录、自动选 Nerd Font）；

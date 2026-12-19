@@ -97,6 +97,7 @@ func Main(args []string) int {
 		hidden := mygo.App.WasOpenedAtLogin()
 		opts := a.windowOptions(background)
 		opts.Hidden = hidden
+		registerArtifactScheme()
 		a.win = mygo.NewWindow(opts)
 		// The login item and the alert sound are reached through mygo.
 		a.setOpenAtLogin = mygo.App.SetOpenAtLogin

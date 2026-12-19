@@ -206,6 +206,18 @@ type app struct {
 	webOn     *ui.Signal[bool]
 	webNote   *ui.Signal[string]
 
+	// The untrusted preview page artifact cards open in: a web view of its
+	// own, so a page the model wrote cannot reach the app's Go methods or the
+	// browser's trusted origin.
+	preview        *mygo.WebView
+	previewMaking  bool
+	previewPending string
+	previewMu      sync.Mutex
+	previewMakeMu  sync.Mutex
+	previewAddr    *ui.Signal[string]
+	previewOn      *ui.Signal[bool]
+	previewNote    *ui.Signal[string]
+
 	// The folder the explorer shows, and its entries.
 	dirPath *ui.Signal[string]
 	entries *ui.Signal[[]fsEntry]
@@ -460,6 +472,9 @@ func newApp(cfg config) *app {
 		webAddr:         ui.NewSignal(""),
 		webOn:           ui.NewSignal(false),
 		webNote:         ui.NewSignal(""),
+		previewAddr:     ui.NewSignal(""),
+		previewOn:       ui.NewSignal(false),
+		previewNote:     ui.NewSignal(""),
 		dirPath:         ui.NewSignal(""),
 		entries:         ui.NewSignalFunc[[]fsEntry](nil, nil),
 		dirNote:         ui.NewSignal(""),
