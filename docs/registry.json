@@ -353,5 +353,23 @@
     "topic": "dbx",
     "as_of": "57dd1e1",
     "note": "外部集成指南：MCP / CLI / Skill 三条路线、权限双闸门、坑与验证清单；DBX 命令以官方文档为准，本机尚未端到端验证"
+  },
+  {
+    "path": "docs/agent-desktop-research.md",
+    "status": "reference",
+    "title": "agent-desktop 调研与 yy 缺口分析",
+    "date": "2026-12-19",
+    "topic": "research-agent-desktop",
+    "as_of": "280c750",
+    "note": "调研 vercel-labs/agent-desktop v1.4.1（61 命令/三平台/refs+actionability+delivery 语义）；yy 已有 9 个 Windows desktop 工具；给出 G1–G10 缺口与 MCP/CLI/FFI/自研四路线"
+  },
+  {
+    "path": "docs/corecoder-research.md",
+    "status": "reference",
+    "title": "CoreCoder 调研与 yy 缺口分析",
+    "date": "2026-12-19",
+    "topic": "research-corecoder",
+    "as_of": "280c750",
+    "note": "调研 he-yufeng/CoreCoder v0.42.0（4,964 行极简 coding agent）；对比 yy 43 工具/48.6k 行；缺口 G1–G8（hooks 粒度、分层压缩、子代理、todo、cwd、会话 CLI、定价、provider）与 P0/P1/P2 方案"
   }
 ]

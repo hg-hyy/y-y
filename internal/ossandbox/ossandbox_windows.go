@@ -183,7 +183,64 @@ func newToken() (windows.Token, error) {
 		tok.Close()
 		return 0, fmt.Errorf("could not lower the sandbox token's integrity level: %w", err)
 	}
+	if err := setDefaultDACL(tok); err != nil {
+		tok.Close()
+		return 0, err
+	}
 	return tok, nil
+}
+
+// setDefaultDACL gives the token a default DACL naming SYSTEM and the
+// sandbox's user. CreateRestrictedToken can leave the token's default DACL
+// granting only Administrators, a group the token has disabled: a child
+// then cannot open the pipes and mappings it creates itself. Git Bash's
+// runtime (msys2 3.6+) fails at startup that way with "prefork: couldn't
+// create pipe process tracker, Win32 error 5" after failing to change its
+// own default DACL.
+func setDefaultDACL(tok windows.Token) error {
+	user, err := tok.GetTokenUser()
+	if err != nil {
+		return fmt.Errorf("could not read the sandbox token's user: %w", err)
+	}
+	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
+	if err != nil {
+		return fmt.Errorf("could not make the SYSTEM SID: %w", err)
+	}
+	entries := []windows.EXPLICIT_ACCESS{
+		{
+			AccessPermissions: windows.GENERIC_ALL,
+			AccessMode:        windows.GRANT_ACCESS,
+			Trustee: windows.TRUSTEE{
+				TrusteeForm:  windows.TRUSTEE_IS_SID,
+				TrusteeType:  windows.TRUSTEE_IS_WELL_KNOWN_GROUP,
+				TrusteeValue: windows.TrusteeValueFromSID(system),
+			},
+		},
+		{
+			AccessPermissions: windows.GENERIC_ALL,
+			AccessMode:        windows.GRANT_ACCESS,
+			Trustee: windows.TRUSTEE{
+				TrusteeForm:  windows.TRUSTEE_IS_SID,
+				TrusteeType:  windows.TRUSTEE_IS_USER,
+				TrusteeValue: windows.TrusteeValueFromSID(user.User.Sid),
+			},
+		},
+	}
+	acl, err := windows.ACLFromEntries(entries, nil)
+	runtime.KeepAlive(user)
+	runtime.KeepAlive(system)
+	runtime.KeepAlive(entries)
+	if err != nil {
+		return fmt.Errorf("could not build the sandbox token's default DACL: %w", err)
+	}
+	dacl := struct{ DefaultDacl *windows.ACL }{DefaultDacl: acl}
+	err = windows.SetTokenInformation(tok, uint32(windows.TokenDefaultDacl),
+		(*byte)(unsafe.Pointer(&dacl)), uint32(unsafe.Sizeof(dacl)))
+	runtime.KeepAlive(acl)
+	if err != nil {
+		return fmt.Errorf("could not set the sandbox token's default DACL: %w", err)
+	}
+	return nil
 }
 
 // labelWritable puts a Low mandatory label (inherited by new files and

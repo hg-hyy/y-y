@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -88,6 +89,43 @@ func TestPrepareDropsCreateNoWindow(t *testing.T) {
 	if !cmd.SysProcAttr.HideWindow || cmd.SysProcAttr.Token == 0 {
 		t.Fatal("Prepare did not hide the window or set the token")
 	}
+}
+
+func TestSandboxTokenDefaultDACLNamesUser(t *testing.T) {
+	tok, err := newToken()
+	if err != nil {
+		t.Fatalf("newToken: %v", err)
+	}
+	defer tok.Close()
+	user, err := tok.GetTokenUser()
+	if err != nil {
+		t.Fatalf("GetTokenUser: %v", err)
+	}
+	var needed uint32
+	if err := windows.GetTokenInformation(tok, windows.TokenDefaultDacl, nil, 0, &needed); err == nil || needed == 0 {
+		t.Fatalf("GetTokenInformation(TokenDefaultDacl) size: %v (%d)", err, needed)
+	}
+	buf := make([]byte, needed)
+	if err := windows.GetTokenInformation(tok, windows.TokenDefaultDacl, &buf[0], needed, &needed); err != nil {
+		t.Fatalf("GetTokenInformation(TokenDefaultDacl): %v", err)
+	}
+	dacl := (*struct{ DefaultDacl *windows.ACL })(unsafe.Pointer(&buf[0])).DefaultDacl
+	if dacl == nil {
+		t.Fatal("the sandbox token has no default DACL")
+	}
+	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			t.Fatalf("GetAce: %v", err)
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
+			continue
+		}
+		if windows.EqualSid((*windows.SID)(unsafe.Pointer(&ace.SidStart)), user.User.Sid) {
+			return
+		}
+	}
+	t.Fatal("the sandbox token's default DACL does not name the user: a child cannot open its own pipes")
 }
 
 func TestSandboxAllowsWriteInsideAndRefusesOutside(t *testing.T) {

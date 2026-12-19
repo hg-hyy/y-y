@@ -51,6 +51,8 @@
 | [`windows-agent-toolkit-spec-review.md`](windows-agent-toolkit-spec-review.md) | 🔵 对上述规格的评审（S1–S7、B1–B18、v1 范围建议） |
 | [`agent-discipline-memory-token-design.md`](agent-discipline-memory-token-design.md) | 🔵 错误→纪律、任务→记忆、token 预算的自改进机制设计（轻量部分已落地） |
 | [`sandbox.md`](sandbox.md) | 🔵 Agent Sandbox 的七道锁（推文提炼：进程组、环境变量、Mount+Namespace、bwrap、断网、OverlayFS） |
+| [`agent-desktop-research.md`](agent-desktop-research.md) | 🔵 agent-desktop 调研与 yy 缺口分析（61 命令/三平台 vs yy 9 个 Windows 工具；G1–G10 缺口与四条补全路线） |
+| [`corecoder-research.md`](corecoder-research.md) | 🔵 CoreCoder 调研与 yy 缺口分析（4,964 行极简 coding agent vs yy 43 工具；G1–G8 与 P0/P1/P2 方案） |
 | [`reference/README.md`](reference/README.md) | 🔵 TestStudio 参考文档索引（14 篇，`reference/teststudio/`） |
 
 ## 日志（log，只追加）

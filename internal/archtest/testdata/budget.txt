@@ -569,7 +569,10 @@ internal/tools 3489 2753
 # internal/ossandbox prod 944 -> 948: Prepare drops CREATE_NO_WINDOW for the
 # restricted token (0xc0000142 on machines with Administrators disabled).
 # Test 287 -> 306: TestPrepareDropsCreateNoWindow pins the flag removal.
-internal/ossandbox 948 306
+# internal/ossandbox prod 948 -> 1005, test 306 -> 344: setDefaultDACL names
+# the user in the sandbox token's default DACL (Git Bash dies at startup
+# without it), with TestSandboxTokenDefaultDACLNamesUser.
+internal/ossandbox 1005 344
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 internal/transcript 988 875
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.
