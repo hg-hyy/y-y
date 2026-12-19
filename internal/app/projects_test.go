@@ -164,6 +164,31 @@ func TestExplorerFollowsTheChat(t *testing.T) {
 	}
 }
 
+// TestChatDirMatchesFolderFor checks the folder-only helper used by the
+// explorer, the terminal and the @ menu agrees with folderFor for a chat
+// without a project, a project's chat and a worktree chat.
+func TestChatDirMatchesFolderFor(t *testing.T) {
+	dir := t.TempDir()
+	a, tt := projectWindow(t)
+	tt.Frame()
+	plain := a.cur
+	if got, want := a.chatDir(plain), a.folderFor(plain).cwd; got != want || got == "" {
+		t.Fatalf("default chat dir = %q, folderFor = %q", got, want)
+	}
+	a.addProjectFolder(dir)
+	a.trustAnswer(false)
+	p := a.projects.Peek()[0]
+	projChat := &conversation{id: 9001, proj: p.id}
+	if got, want := a.chatDir(projChat), a.folderFor(projChat).cwd; got != dir || got != want {
+		t.Fatalf("project chat dir = %q, folderFor = %q, want %q", got, want, dir)
+	}
+	wt := t.TempDir()
+	wtChat := &conversation{id: 9002, proj: p.id, worktree: wt}
+	if got, want := a.chatDir(wtChat), a.folderFor(wtChat).cwd; got != wt || got != want {
+		t.Fatalf("worktree chat dir = %q, folderFor = %q, want %q", got, want, wt)
+	}
+}
+
 // TestProjectsSurvive reads the projects from the config of the run before.
 func TestProjectsSurvive(t *testing.T) {
 	isolateProfile(t)

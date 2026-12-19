@@ -146,7 +146,7 @@ func (a *app) selectTerminal(t *terminalTab) {
 // show, a project's folder or the default workspace, and the default
 // workspace when that folder cannot be found.
 func (a *app) terminalDir() string {
-	dir := a.folderFor(a.cur).cwd
+	dir := a.chatDir(a.cur)
 	if st, err := os.Stat(dir); err == nil && st.IsDir() {
 		return dir
 	}

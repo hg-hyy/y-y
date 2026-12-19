@@ -33,7 +33,7 @@ const (
 // atRoot is the folder @ references are read from: the chat's project or
 // worktree, or the default workspace.
 func (a *app) atRoot() string {
-	return a.folderFor(a.cur).cwd
+	return a.chatDir(a.cur)
 }
 
 // atFiles lists the files of the root, relative with forward slashes. Hidden

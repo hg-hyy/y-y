@@ -298,7 +298,7 @@ func (a *app) chatsIn(proj int) []*conversation {
 func (a *app) followProject() {
 	dir := ""
 	if c := a.cur; c != nil {
-		dir = a.folderFor(c).cwd
+		dir = a.chatDir(c)
 	}
 	if dir == "" {
 		if p := a.projectByID(a.projID.Peek()); p != nil {

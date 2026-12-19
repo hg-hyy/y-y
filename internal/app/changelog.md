@@ -32,6 +32,7 @@ A minimal default tool surface driven by one group table, with switches for the 
 - `docs/provider-breadth-evaluation.md` evaluates non-OpenAI-compatible providers (G8) and concludes to reject the work in this phase, with trigger conditions and a minimal path for later.
 - The default tool surface is unchanged (same 13 tools and schema size); every P5 capability is behind its own switch and off by default.
 - Settings › Security order and the audit startup check: the approval records now sit at the bottom of Approval and the audit log at the bottom of Trust & records. A startup check that cannot reach the audit state (its lock, key or trail file is denied or unreadable, e.g. a restricted folder) is reported as `Audit log unavailable` / `The audit log could not be reached` (审计日志暂不可用 / 无法访问审计日志) instead of claiming the chain failed its integrity check, while a chain that does not verify still says so; `audit.ErrUnavailable` separates the two and the headless warning follows it.
+- Switching chats and starting yy no longer stall for seconds: the Diff tab's snapshot comparison rebuilt the sandbox path rules for every file of every turn (about 0.8 s per turn); the rules are now compiled once per workspace root for the whole comparison and for undo. The explorer, the terminal and the @ menu also read the chat's folder without asking git for the repository root on every switch.
 
 ## 0.1.5
 

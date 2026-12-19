@@ -80,6 +80,23 @@ func (f folderInfo) userCommands() string {
 	return filepath.Join(dir, "commands")
 }
 
+// chatDir is the folder a chat works in: its project's when it has one, its
+// worktree when it works in one, the default workspace folder otherwise.
+// Unlike folderFor it does not ask git for the repository root, for callers
+// that only need the folder.
+func (a *app) chatDir(c *conversation) string {
+	cwd := defaultWorkspace()
+	if c != nil {
+		if p := a.projectByID(c.proj); p != nil && p.path != "" {
+			cwd = p.path
+		}
+		if c.worktree != "" {
+			cwd = c.worktree
+		}
+	}
+	return cwd
+}
+
 // folderFor is the folder of a chat: its project's when it has one, the
 // default workspace folder otherwise, which is trusted. A chat without a
 // project works in the default workspace folder (%USERPROFILE%\.yy\workspace).

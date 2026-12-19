@@ -374,3 +374,38 @@ func TestSnapshotMetaValidation(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckerReusesRuleset checks that validating several snapshots with one
+// checker compiles a root's sandbox rules once: a chat's diff used to build
+// them again for every file of every turn, which took seconds per chat.
+func TestCheckerReusesRuleset(t *testing.T) {
+	root := t.TempDir()
+	var chk checker
+	first := Meta{Session: "chat-1", Turn: 1, Root: root, Files: []File{{Path: "a.txt"}}}
+	second := Meta{Session: "chat-1", Turn: 2, Root: root, Files: []File{{Path: "b.txt"}}}
+	sub := Meta{Session: "chat-1", Turn: 3, Root: filepath.Join(root, "sub"), Files: []File{{Path: "c.txt"}}}
+	if err := chk.validate(first, "chat-1", root); err != nil {
+		t.Fatalf("valid meta refused: %v", err)
+	}
+	rs := chk.ruleset(root)
+	if err := chk.validate(second, "chat-1", root); err != nil {
+		t.Fatalf("valid meta refused: %v", err)
+	}
+	if got := chk.ruleset(root); got != rs {
+		t.Fatal("the ruleset of a root was built again for the next turn")
+	}
+	if err := chk.validate(sub, "chat-1", root); err != nil {
+		t.Fatalf("valid subfolder meta refused: %v", err)
+	}
+	if chk.ruleset(sub.Root) == rs {
+		t.Fatal("a subfolder root shared the ruleset of the workspace root")
+	}
+	bad := second
+	bad.Files = []File{{Path: ".git/config"}}
+	if err := chk.validate(bad, "chat-1", root); err == nil {
+		t.Fatal("an unsafe path was accepted after a valid snapshot")
+	}
+	if err := chk.validate(second, "chat-2", root); err == nil {
+		t.Fatal("another chat's snapshot was accepted after a valid one")
+	}
+}

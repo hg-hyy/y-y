@@ -16,11 +16,32 @@ import (
 	"yy/internal/yyhome"
 )
 
+// checker validates snapshot metadata for one operation. The sandbox rules
+// for a root are compiled once and reused across the turns and files of the
+// operation: building a ruleset resolves every rule pattern on disk, so
+// doing it per file made a chat's diff take seconds.
+type checker struct {
+	rules map[string]*sandbox.Ruleset
+}
+
+// ruleset is the sandbox rules for a snapshot root, built on first use.
+func (c *checker) ruleset(root string) *sandbox.Ruleset {
+	if rs, ok := c.rules[root]; ok {
+		return rs
+	}
+	if c.rules == nil {
+		c.rules = map[string]*sandbox.Ruleset{}
+	}
+	rs := sandbox.NewRuleset(root)
+	c.rules[root] = rs
+	return rs
+}
+
 // validate checks a snapshot's metadata against the chat and workspace the
 // caller asked to undo: the snapshot must belong to that chat, its root must
 // be the workspace or a folder inside it, and its files must be plain
 // relative paths outside ignored folders.
-func (m Meta) validate(session, root string) error {
+func (c *checker) validate(m Meta, session, root string) error {
 	if m.Session != session {
 		return fmt.Errorf("snapshot turn %d belongs to another chat", m.Turn)
 	}
@@ -30,6 +51,7 @@ func (m Meta) validate(session, root string) error {
 	if yyDataPath(m.Root) {
 		return fmt.Errorf("snapshot turn %d root %s is yy's own data folder", m.Turn, m.Root)
 	}
+	rs := c.ruleset(m.Root)
 	for _, f := range m.Files {
 		if !safeRel(f.Path) {
 			return fmt.Errorf("snapshot turn %d has an unsafe file path %q", m.Turn, f.Path)
@@ -40,11 +62,17 @@ func (m Meta) validate(session, root string) error {
 			}
 		}
 		target := filepath.Join(m.Root, filepath.FromSlash(f.Path))
-		if d := sandbox.NewRuleset(m.Root).DecideForMode(sandbox.WorkspaceWrite, sandbox.OpWrite, target); d.Verdict == sandbox.Deny {
+		if d := rs.DecideForMode(sandbox.WorkspaceWrite, sandbox.OpWrite, target); d.Verdict == sandbox.Deny {
 			return fmt.Errorf("snapshot turn %d file %s is blocked by sandbox rule %s: %s", m.Turn, f.Path, d.RuleID, d.Reason)
 		}
 	}
 	return nil
+}
+
+// validate checks one snapshot's metadata on its own. Callers checking many
+// snapshots share a checker so the ruleset is built once.
+func (m Meta) validate(session, root string) error {
+	return (&checker{}).validate(m, session, root)
 }
 
 // within reports whether p is root itself or inside it, comparing absolute

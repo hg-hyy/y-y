@@ -54,17 +54,18 @@ func (s *Store) Changes(session, root string) []Diff {
 		turns = append(turns, turnSnap{turn: m.Turn, first: m, undone: m.Undone})
 	}
 	var out []Diff
+	var chk checker
 	for i := len(turns) - 1; i >= 0; i-- {
 		cur := turns[i]
 		old := cur.first
-		if old.validate(session, root) != nil {
+		if chk.validate(old, session, root) != nil {
 			continue
 		}
 		oldDir := filepath.Join(s.attemptDir(session, old.Turn, old.Attempt), "files")
 		var diffs []Diff
 		if i+1 < len(turns) {
 			next := turns[i+1].first
-			if next.validate(session, root) != nil || !sameRoot(old.Root, next.Root) {
+			if chk.validate(next, session, root) != nil || !sameRoot(old.Root, next.Root) {
 				continue
 			}
 			newDir := filepath.Join(s.attemptDir(session, next.Turn, next.Attempt), "files")

@@ -252,9 +252,10 @@ func (s *Store) UndoLast(session, root string) (UndoResult, bool, error) {
 		return UndoResult{}, false, nil
 	}
 	metas := s.List(session)
+	var chk checker
 	for i := len(metas) - 1; i >= 0; i-- {
 		m := metas[i]
-		if m.Undone || m.validate(session, root) != nil {
+		if m.Undone || chk.validate(m, session, root) != nil {
 			continue
 		}
 		info, err := os.Stat(m.Root)

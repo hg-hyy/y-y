@@ -294,7 +294,11 @@ cmd/yy 12 0
 # (name and description, toolTexts in tools_settings.go) inside, the schema size hint
 # is gone, and the security page moves the approval log and audit log to the bottom
 # of their groups, with the fold and description tests in toolsurface_test.go.
-internal/app 23003 25008
+# internal/app prod 23003 -> 23020, test 25008 -> 25033: chat switching and
+# startup performance - chatDir (context.go) skips the git root lookup in the
+# explorer, terminal and @ menu (projects.go, terminal.go, atref.go), with
+# TestChatDirMatchesFolderFor in projects_test.go.
+internal/app 23020 25033
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -595,7 +599,11 @@ internal/skills 722 488
 # internal/snapshot prod 886 -> 927, test 477 -> 507: P1 snapshot quota setting
 # (quota.go: WithKeep/ClampKeep/keepTurns, Store.Keep, prune uses it) and
 # TestTakePrunesToConfiguredKeep.
-internal/snapshot 927 507
+# internal/snapshot prod 927 -> 957, test 507 -> 542: a checker in safety.go
+# compiles the sandbox rules once per root for Changes (changes.go) and
+# UndoLast (snapshot.go) instead of per file and turn, with
+# TestCheckerReusesRuleset.
+internal/snapshot 957 542
 # internal/tools prod 2539 -> 2592, test 1864 -> 1980: N1 file-history workspace path checks and tests.
 # internal/tools prod 2592 -> 2656, test 1980 -> 2042: N1 signed file-history meta
 # (writeEntryMeta/listAll) and unsigned-meta refusal tests.
