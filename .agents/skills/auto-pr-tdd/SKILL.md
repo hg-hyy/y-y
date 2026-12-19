@@ -8,9 +8,13 @@ description: Implement one auto-pr issue in its own git worktree - read the issu
 ## 1. Take one issue
 
 ```bash
-python scripts/auto-pr/gh.py issue list --label auto-pr --state open
+python scripts/auto-pr/gh.py issue list --state open
 python scripts/auto-pr/gh.py issue show <n>
 ```
+
+Prefer issues labelled `auto-pr` when labels are present (`--label auto-pr`);
+a fine-grained token may not be allowed to apply labels, so fall back to the
+open issues that carry a spec (`## Goal` / `## Acceptance criteria`).
 
 Read the issue, its acceptance criteria and the recorded decisions. Only ask
 the person about something the issue does not answer; otherwise pick the

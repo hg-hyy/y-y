@@ -78,8 +78,12 @@ configuration from the repository except the git remotes.
 4. **Optional: periodic ticket scan.** In yy:
 
    ```
-   /schedule add every 30m Check GitHub for open issues labelled auto-pr (python scripts/auto-pr/gh.py issue list --label auto-pr). If one is ready and no chat is working on it, run /auto-pr-tdd for the lowest-numbered issue; otherwise report "nothing to do".
+   /schedule add every 30m Check GitHub for open issues (python scripts/auto-pr/gh.py issue list --state open). Prefer issues labelled auto-pr when labels are present; if one has a spec (## Goal / ## Acceptance criteria) and no chat is working on it, run /auto-pr-tdd for the lowest-numbered issue; otherwise report "nothing to do".
    ```
+
+   Labels are optional: a fine-grained token may not be allowed to create or
+   apply them (`gh.py` prints a note when a requested label was not applied),
+   so the loop also works on plain open issues that carry a spec.
 
 ## Risk tiers
 
@@ -130,7 +134,7 @@ python scripts/auto-pr/check_pr.py --body-file .git/pr-body.md --title "..." \
 python scripts/auto-pr/risk_tier.py                 # this branch vs main
 python scripts/auto-pr/risk_tier.py --worktree      # include uncommitted files
 python scripts/auto-pr/gh.py whoami
-python scripts/auto-pr/gh.py issue list --label auto-pr
+python scripts/auto-pr/gh.py issue list --state open
 python scripts/auto-pr/gh.py issue show 123
 python scripts/auto-pr/gh.py pr checks 45 --wait 1800
 python scripts/auto-pr/gh.py pr logs 45

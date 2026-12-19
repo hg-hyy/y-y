@@ -525,6 +525,12 @@ def main(argv=None):
             if args.action == "create":
                 i = client.issue_create(args.title, body_arg(args), args.label)
                 print("created issue #%d: %s" % (i["number"], i.get("html_url", "")))
+                if args.label and not i.get("labels"):
+                    print(
+                        "note: the labels (%s) were not applied (a fine-grained token may lack label "
+                        "permission or the label does not exist yet); list issues without --label" % ", ".join(args.label),
+                        file=sys.stderr,
+                    )
                 return 0
             if args.action == "comment":
                 c = client.issue_comment(args.number, body_arg(args))

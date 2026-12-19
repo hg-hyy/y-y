@@ -42,7 +42,9 @@ if a slice is high risk, say so in the issue so the merge stays with the
 person. Keep the acceptance criteria small enough that the verify step can
 paste evidence for each one.
 
-Create each issue with the label `auto-pr`:
+Create each issue with the label `auto-pr` (best effort: a fine-grained token
+that is not allowed to manage labels gets a note from `gh.py` and the issue is
+created without it — the spec body is what matters):
 
 ```bash
 python scripts/auto-pr/gh.py issue create --title "<area>: <what>" --body-file <file> --label auto-pr
