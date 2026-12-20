@@ -195,7 +195,9 @@ internal/audit 567 349
 # (seed.go, seedparse.go): four budgeted sections from the latest [Summary] or
 # the first prompt, tool results dropped, turns and files trimmed to budget,
 # with tests.
-internal/compact 1324 880
+# internal/compact test 880 -> 928: TestTiersPruneSavesTokensOn20kOutput
+# measures the prune tier's saving on a 20k-character tool output.
+internal/compact 1324 928
 # internal/desktop: Windows computer-use core (screen capture, window list and
 # focus, mouse and keyboard input through SendInput, with ctx checks).
 # internal/desktop prod 847 -> 880: screenshot fills a 32-bit DIB section in
@@ -227,7 +229,12 @@ internal/desktop 2052 339
 # Check row and JSON round-trip coverage; golden cases stay data files.
 # internal/eval prod 1301 -> 1306: Case.Sandbox lets verification golden cases
 # turn the file sandbox off so go test can write its build cache.
-internal/eval 1306 1271
+# internal/eval prod 1306 -> 1415, test 1271 -> 1425: Check aggregates every
+# broken expectation (up to MaxCaseDiffs=8) in check.go, Detail is cut to
+# MaxDetailChars=4000 runes, Run bounds each case (60s) and the whole run
+# (10min), Case gains TranscriptNotContains for the prune golden case, with
+# tests.
+internal/eval 1415 1425
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.

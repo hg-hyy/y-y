@@ -1,6 +1,6 @@
 # yy 远程接管方案：设计、安全与开发计划（方案 A：GUI 当宿主）
 
-> status: todo · date: 2026-12-20 · 基线：`HEAD 4131552` · 纪律：[`product-discipline.md`](product-discipline.md) · 安全：[`security.md`](security.md) · 相关：[`size-startup-mobile-research.md`](size-startup-mobile-research.md) §4
+> status: implemented（P0–P3 代码与自动化验收完成；人工验收见 §11 未完成项） · date: 2026-12-20 · 基线：`HEAD 4131552` · 纪律：[`product-discipline.md`](product-discipline.md) · 安全：[`security.md`](security.md) · 相关：[`size-startup-mobile-research.md`](size-startup-mobile-research.md) §4
 >
 > 本文合并了原 `remote-bridge-design.md`（威胁模型、scope、协议细节）与 `remote-control-plan.md`（方案 A 开发计划、安全性评估与治理），是远程接管的唯一正文。范围：只做方案 A（桌面窗口进程当宿主，手机是视图）；方案 B（独立 `serve` 宿主、GUI 变客户端）不在本次范围，见 §10。现状数字一律以 [`generated/facts.md`](generated/facts.md) 为准，本文不手写。
 

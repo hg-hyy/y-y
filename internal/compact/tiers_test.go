@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/transcript"
 )
 
 // toolTurn builds one turn with a user message and a bash call whose result
@@ -307,5 +309,38 @@ func TestTiersThresholdsConfigurable(t *testing.T) {
 	}
 	if got := (Config{ProtectTurns: 0}).protectTurns(); got != tierProtectedTurns {
 		t.Fatalf("default protect turns = %d, want %d", got, tierProtectedTurns)
+	}
+}
+
+// TestTiersPruneSavesTokensOn20kOutput measures the actual saving of the prune
+// tier on a 20k-character tool output (the go test-scale case the harness gap
+// doc left unmeasured): the oldest turn's 20k result is shortened to its first
+// and last lines, the reported token counts show the drop, and the summarizer
+// stays out of it.
+func TestTiersPruneSavesTokensOn20kOutput(t *testing.T) {
+	sum := &countingSummarizer{}
+	c := New(Config{WindowTokens: 10000, Tiers: true}, sum)
+	var items []*message.Message
+	items = append(items, toolTurn(1, 0, 20000)...)
+	items = append(items, toolTurn(2, 0, 1000)...)
+	items = append(items, toolTurn(3, 0, 1000)...)
+	items = append(items, toolTurn(4, 0, 1000)...)
+	if !c.Needs(items) {
+		t.Fatalf("history of %d tokens does not need pruning (percent %d)", transcript.EstimateTokens(items), c.percent(items))
+	}
+	_, res, err := c.Compact(context.Background(), items, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Compacted || res.Tier != "prune" || sum.count() != 0 {
+		t.Fatalf("result = %+v summaries=%d, want prune only", res, sum.count())
+	}
+	if res.BeforeTokens <= 4000 {
+		t.Fatalf("before tokens = %d, want about 5k for a 20k-character output", res.BeforeTokens)
+	}
+	saved := 100 - res.AfterTokens*100/res.BeforeTokens
+	t.Logf("prune 20k tool output: %d -> %d tokens (saved %d%%)", res.BeforeTokens, res.AfterTokens, saved)
+	if saved < 85 {
+		t.Fatalf("prune saved only %d%% (%d -> %d tokens), want at least 85%%", saved, res.BeforeTokens, res.AfterTokens)
 	}
 }

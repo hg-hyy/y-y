@@ -183,12 +183,12 @@ bash、ssh、MCP 网关、异步任务的完整输出**已经**落到 `sessions/
 
 ## 8. 核查项（未验证 / 已核实）
 
-> 2026-12-20 交叉验证后：第 1、2、3、5、6 条已核实并写为结论；仍属未验证的只有第 4 条（token 节省实测）与第 7 条（读图数字）。
+> 2026-12-20 交叉验证后：第 1、2、3、5、6 条已核实并写为结论；第 4 条已于 2026-12-20 晚实测（见下），仍属未验证的只有第 7 条（读图数字）。
 
 1. ~~`todos_*` / `plan` 状态在进程重启后是否恢复~~ **已核实：不恢复**。状态只在框架 `agent.Session` 的内存 `state` map（`agent/session.go:38-47`、`todo.go:154-173`），yy 的 session 只缓存在进程内 `model.sessions`（`app/agent.go:239-256`），仓库无 todo 落盘文件。
 2. ~~框架 `inv.CallID` 在同一次 run 内的重试中是否保持不变~~ **已核实**：`CallID` 直接取自模型返回的 `FunctionCallContent.CallID`（framework `toolautocall/autocall.go:1228`）；yy 的重试在同一 `inv` 上循环 `next(ctx)`，所以同一次调用重试期间不变；跨轮/重启/模型重发是新的 tool_call id；provider 未给 ID 时为空，台账跳过（`app/resilience.go:86`）。
-3. ~~eval 回放是否覆盖压缩/剪枝路径~~ **已核实**：golden 40 例，`24-compaction-summary` 覆盖单阈值摘要 + 上下文块回填；**没有 tiers/prune 的 golden 用例**，它们只有 `internal/compact/tiers_test.go` 的 5 项单测；回放录制/回放只在 `app/replay_flow_test.go` 接线。
-4. 20k bash 输出经 prune 的**实际 token 节省**未实测（本文只按常量推算：20,000 rune ≈ 5,000 token，prune 后约 200 字符量级，即 ~98%）。按仓库约定，测量须在临时副本上做。
+3. ~~eval 回放是否覆盖压缩/剪枝路径~~ **已核实并补齐**：原 40 例只有 `24-compaction-summary` 覆盖单阈值摘要 + 上下文块回填，没有 tiers/prune 的 golden 用例；2026-12-20 晚已补 `44-tiers-prune.json`（4 回合、`model_window=4000`，真实链路触发 prune：transcript 出现 `chars pruned; full result saved to` 且不含被剪中段标记 `MIDDLE-ONE-SECRET`；`eval.Case` 新增 `TranscriptNotContains`）。`internal/compact/tiers_test.go` 另有 6 项单测。
+4. ~~20k bash 输出经 prune 的实际 token 节省~~ **已实测（2026-12-20 晚）**：`TestTiersPruneSavesTokensOn20kOutput`（20k 字符多行工具结果在最老回合 + 3 个 1k 字符回合，窗口 10000 token）：`res.BeforeTokens=5871 → AfterTokens=822`，整段历史节省 **86%**（被剪的那条结果自身从约 5.5k 降到约 0.1k token，接近原按常量推算的 ~98%；差额来自其余 3 回合与用户消息）。
 5. ~~audit 是否记录 MCP 工具调用~~ **已核实：记录**。主代理的所有工具调用（含 `mcp__*`）都经过 `approval.Guard` 的 `OnInvoke → toolInvoked`，写 `audit.TypeTool` + `call.Label()`（`app/agent.go:630-632`、`approval/guard.go:87-88`），detail 截 300 rune；`internal/mcp` 服务端每个工具也有 wrapper 写 `invoked/failed`（`internal/mcp/server.go:79-90`）。不含完整参数与结果正文。
 6. ~~沙箱关闭时路径规则与审批是否仍生效~~ **已核实：策略与审批独立于沙箱模式**。`approval.DecideCall` 先查红线 `policy.Explain`、guard 名单、`CapMeta`（任何模式都拒），再做路径规则与能力判定（`approval/caps.go:133-191`）；沙箱 `Off`/`DangerFullAccess` 只让 `DecideForMode` 把非 floor/非 user 的 `Ask` 降为 `Allow`（`sandbox/rules.go:215-225`），floor 规则（凭据目录、`~/.yy` 等）与用户规则仍生效；审批模式 `Unsafe` 只放宽审批与沙箱，红线与 `CapMeta` 仍拒。
 7. 第二篇 6 张图中自带的数字（tui 193,863 行、state 15,480 行、core-plugins 21,197 行、app-server v2 约 26 模块）来自读图，未用源码复核，不得引用为事实。
@@ -246,4 +246,4 @@ bash、ssh、MCP 网关、异步任务的完整输出**已经**落到 `sessions/
 说明与取舍：
 - §7 的"确认"没有引入交互式对话框（中间件在审批层内侧，无法再弹窗），而是用无状态的"再发一次即确认"协议：首次重复拒绝并说明原因，模型确需重复时原样再发即执行。
 - 增量摘要的输入与"旧摘要 + delta"同量级（旧历史在首次摘要后已不在上下文里），收益主要在提示结构与锚点保留，而非再省一次长输入。
-- §8-4 的 20k 输出 prune 前后 token 实测、以及 tiers/prune 的 golden 用例仍未补（S1–S4 验收标准未要求，留待后续）。
+- 已补（2026-12-20 晚第二批）：§8-4 实测 20k 输出 prune 前后 5871→822 token（历史节省 86%）；`44-tiers-prune.json` golden 覆盖 prune 层（`TestTiersPruneSavesTokensOn20kOutput`、`TestLoadCases` 44 例、`TestGoldenEval` 基线重录）。

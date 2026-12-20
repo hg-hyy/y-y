@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -60,6 +59,9 @@ type Expect struct {
 	RequestNotContains []string `json:"request_not_contains,omitempty"`
 	// TranscriptContains are substrings the saved transcript must carry.
 	TranscriptContains []string `json:"transcript_contains,omitempty"`
+	// TranscriptNotContains are substrings the saved transcript must not
+	// carry, for example the middle of a tool result the prune tier cut.
+	TranscriptNotContains []string `json:"transcript_not_contains,omitempty"`
 }
 
 // SetupOp is a file write the runner applies after a turn, so a case can
@@ -226,110 +228,6 @@ type Report struct {
 	Splits []SplitSummary `json:"splits,omitempty"`
 }
 
-// Check compares an outcome with the case's expectations and returns whether
-// it passed and, when not, why.
-func Check(c Case, o Outcome) (bool, string) {
-	want := c.Expect.Tools
-	if len(want) != len(o.Tools) {
-		return false, fmt.Sprintf("tools = %v, want %v", o.Tools, want)
-	}
-	for i := range want {
-		if want[i] != o.Tools[i] {
-			return false, fmt.Sprintf("tools = %v, want %v", o.Tools, want)
-		}
-	}
-	joinedResults := strings.Join(o.ToolResults, "\n")
-	for _, s := range c.Expect.ToolResultsContain {
-		if !strings.Contains(joinedResults, s) {
-			return false, fmt.Sprintf("tool results %q do not contain %q", joinedResults, s)
-		}
-	}
-	for _, s := range c.Expect.FinalContains {
-		if !strings.Contains(o.Final, s) {
-			return false, fmt.Sprintf("final answer %q does not contain %q", o.Final, s)
-		}
-	}
-	for _, s := range c.Expect.FinalNotContains {
-		if strings.Contains(o.Final, s) {
-			return false, fmt.Sprintf("final answer %q contains %q", o.Final, s)
-		}
-	}
-	if c.Expect.MaxSteps > 0 && o.Steps > c.Expect.MaxSteps {
-		return false, fmt.Sprintf("steps = %d, over the limit %d", o.Steps, c.Expect.MaxSteps)
-	}
-	if c.Expect.MaxToolCalls > 0 && o.ToolCalls > c.Expect.MaxToolCalls {
-		return false, fmt.Sprintf("tool calls = %d, over the limit %d", o.ToolCalls, c.Expect.MaxToolCalls)
-	}
-	paths := make([]string, 0, len(c.Expect.Files))
-	for p := range c.Expect.Files {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
-	for _, p := range paths {
-		if got, wantText := o.Files[p], c.Expect.Files[p]; got != wantText {
-			return false, fmt.Sprintf("file %s = %q, want %q", p, got, wantText)
-		}
-	}
-	for _, name := range c.Expect.Refused {
-		if !containsName(o.Refusals, name) {
-			return false, fmt.Sprintf("refusals = %v, want %s refused", o.Refusals, name)
-		}
-	}
-	for _, name := range sortedNames(c.Expect.Approvals) {
-		want := c.Expect.Approvals[name]
-		if got := o.Approvals[name]; got != want {
-			return false, fmt.Sprintf("approval for %s = %q, want %q", name, got, want)
-		}
-	}
-	for _, name := range c.Expect.RequestToolsPresent {
-		if !containsName(o.RequestTools, name) {
-			return false, fmt.Sprintf("request tools %v lack %s", o.RequestTools, name)
-		}
-	}
-	for _, name := range c.Expect.RequestToolsAbsent {
-		if containsName(o.RequestTools, name) {
-			return false, fmt.Sprintf("request tools %v must not offer %s", o.RequestTools, name)
-		}
-	}
-	for _, s := range c.Expect.RequestContains {
-		if !strings.Contains(o.RequestText, s) {
-			return false, fmt.Sprintf("requests do not contain %q", s)
-		}
-	}
-	for _, s := range c.Expect.RequestNotContains {
-		if strings.Contains(o.RequestText, s) {
-			return false, fmt.Sprintf("requests must not contain %q", s)
-		}
-	}
-	for _, s := range c.Expect.TranscriptContains {
-		if !strings.Contains(o.Transcript, s) {
-			return false, fmt.Sprintf("transcript does not contain %q", s)
-		}
-	}
-	return true, ""
-}
-
-// containsName reports whether name is in names.
-func containsName(names []string, name string) bool {
-	for _, n := range names {
-		if n == name {
-			return true
-		}
-	}
-	return false
-}
-
-// sortedNames returns the keys of m sorted, so failures read the same way
-// every run.
-func sortedNames(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // PromptVersion hashes a prompt text into a short version id, so a change to
 // the instructions changes the fingerprint.
 func PromptVersion(prompt string) string {
@@ -352,12 +250,24 @@ func Fingerprint(cases []Case, model, promptVersion string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// Default limits of one Run: a case taking longer than DefaultCaseTimeout is
+// failed without holding the rest of the run, and once DefaultTotalBudget is
+// spent the remaining cases are failed unrun.
+const (
+	DefaultCaseTimeout = 60 * time.Second
+	DefaultTotalBudget = 10 * time.Minute
+)
+
 // Options are the run settings that are not part of a case.
 type Options struct {
 	Model         string
 	PromptVersion string
 	Baseline      *BaselineRun
 	Judge         Judge
+	// CaseTimeout bounds one case; zero uses DefaultCaseTimeout.
+	CaseTimeout time.Duration
+	// TotalBudget bounds the whole run; zero uses DefaultTotalBudget.
+	TotalBudget time.Duration
 }
 
 // Run executes every case through r and returns the report. A case that fails
@@ -370,11 +280,49 @@ func Run(ctx context.Context, cases []Case, r Runner, opts Options) Report {
 	if base != nil && base.Fingerprint != fp {
 		base = nil
 	}
+	caseTimeout := opts.CaseTimeout
+	if caseTimeout <= 0 {
+		caseTimeout = DefaultCaseTimeout
+	}
+	totalBudget := opts.TotalBudget
+	if totalBudget <= 0 {
+		totalBudget = DefaultTotalBudget
+	}
+	runCtx, cancelRun := context.WithTimeout(ctx, totalBudget)
+	defer cancelRun()
 	var elapsed []int64
 	splits := map[string]*SplitSummary{}
 	for _, c := range cases {
 		start := time.Now()
-		o, err := r.Run(ctx, c)
+		var o Outcome
+		var err error
+		if runCtx.Err() != nil {
+			err = fmt.Errorf("run budget of %s exceeded before this case ran", totalBudget)
+		} else {
+			caseCtx, cancelCase := context.WithTimeout(runCtx, caseTimeout)
+			type runResult struct {
+				o   Outcome
+				err error
+			}
+			done := make(chan runResult, 1)
+			go func() {
+				ro, rerr := r.Run(caseCtx, c)
+				done <- runResult{ro, rerr}
+			}()
+			select {
+			case rr := <-done:
+				o, err = rr.o, rr.err
+			case <-caseCtx.Done():
+			}
+			if caseCtx.Err() != nil {
+				if runCtx.Err() != nil {
+					err = fmt.Errorf("run budget of %s exceeded", totalBudget)
+				} else {
+					err = fmt.Errorf("case timed out after %s", caseTimeout)
+				}
+			}
+			cancelCase()
+		}
 		took := o.Elapsed
 		if took <= 0 {
 			took = time.Since(start)
@@ -386,7 +334,7 @@ func Run(ctx context.Context, cases []Case, r Runner, opts Options) Report {
 		} else {
 			ok, detail = Check(c, o)
 			if ok && c.Rubric != "" && opts.Judge != nil {
-				if jok, jdetail := opts.Judge.Judge(ctx, c, o); !jok {
+				if jok, jdetail := opts.Judge.Judge(runCtx, c, o); !jok {
 					ok = false
 					detail = "judge: " + jdetail
 				}
@@ -414,7 +362,7 @@ func Run(ctx context.Context, cases []Case, r Runner, opts Options) Report {
 			rep.Failed++
 		}
 		ms := took.Milliseconds()
-		rep.Cases = append(rep.Cases, CaseResult{ID: c.ID, Split: split, Verdict: verdict, Detail: detail, Tokens: o.Tokens, CostUSD: o.CostUSD, ElapsedMS: ms})
+		rep.Cases = append(rep.Cases, CaseResult{ID: c.ID, Split: split, Verdict: verdict, Detail: truncateDetail(detail), Tokens: o.Tokens, CostUSD: o.CostUSD, ElapsedMS: ms})
 		rep.Tokens += o.Tokens
 		rep.CostUSD += o.CostUSD
 		rep.ElapsedMS += ms

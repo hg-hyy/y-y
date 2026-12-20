@@ -351,8 +351,8 @@ func TestLoadCases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCases golden: %v", err)
 	}
-	if len(cases) != 43 {
-		t.Fatalf("golden cases = %d, want 43", len(cases))
+	if len(cases) != 44 {
+		t.Fatalf("golden cases = %d, want 44", len(cases))
 	}
 	for i, c := range cases {
 		if c.ID == "" || c.Prompt == "" || len(c.Script) == 0 {
@@ -625,5 +625,159 @@ func TestLoadCasesRejectsUnknownSplit(t *testing.T) {
 	}
 	if _, err := LoadCases(dir); err == nil || !strings.Contains(err.Error(), "unknown split") {
 		t.Fatalf("LoadCases = %v, want an unknown-split error", err)
+	}
+}
+
+// TestCheckAggregatesAllDiffs checks Check reports every broken expectation
+// (not only the first) joined with "; ", caps the list at MaxCaseDiffs with
+// a "…(+N more)" tail, and keeps a single difference identical to the old
+// wording.
+func TestCheckAggregatesAllDiffs(t *testing.T) {
+	c := Case{
+		ID: "multi",
+		Expect: Expect{
+			Tools:               []string{"read_file"},
+			FinalContains:       []string{"alpha", "beta"},
+			FinalNotContains:    []string{"bad"},
+			MaxSteps:            1,
+			MaxToolCalls:        1,
+			Files:               map[string]string{"a.txt": "want"},
+			Refused:             []string{"bash"},
+			Approvals:           map[string]string{"bash": "deny"},
+			RequestToolsPresent: []string{"read_file"},
+		},
+	}
+	o := Outcome{
+		Tools:        []string{"write_file"},
+		Final:        "bad answer",
+		Steps:        3,
+		ToolCalls:    4,
+		Files:        map[string]string{"a.txt": "got"},
+		Approvals:    map[string]string{"bash": "allow"},
+		RequestTools: []string{"write_file"},
+	}
+	ok, detail := Check(c, o)
+	if ok {
+		t.Fatal("Check passed an outcome with many broken expectations")
+	}
+	for _, want := range []string{
+		"tools = [write_file], want [read_file]",
+		`does not contain "alpha"`,
+		`does not contain "beta"`,
+		`final answer "bad answer" contains "bad"`,
+		"steps = 3, over the limit 1",
+		"tool calls = 4, over the limit 1",
+		`file a.txt = "got", want "want"`,
+		"want bash refused",
+		"…(+2 more)",
+	} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("detail lacks %q: %s", want, detail)
+		}
+	}
+	if n := strings.Count(detail, "; "); n > MaxCaseDiffs {
+		t.Errorf("detail has %d joined entries, want at most %d: %s", n+1, MaxCaseDiffs, detail)
+	}
+	// One difference keeps the old single-line wording exactly.
+	one, single := Check(Case{Expect: Expect{FinalContains: []string{"x"}}}, Outcome{Final: "y"})
+	if one || single != `final answer "y" does not contain "x"` {
+		t.Fatalf("single difference detail = %q", single)
+	}
+}
+
+// TestRunTruncatesDetail checks a huge case detail is cut to MaxDetailChars
+// runes with a marker, while the full detail stays available from Check.
+func TestRunTruncatesDetail(t *testing.T) {
+	huge := strings.Repeat("x", MaxDetailChars+500)
+	cases := []Case{{ID: "big", Expect: Expect{FinalContains: []string{"needle"}}}}
+	rep := Run(context.Background(), cases, outcomeRunner{"big": {Final: huge}}, Options{Model: "m", PromptVersion: "p"})
+	if rep.Failed != 1 {
+		t.Fatalf("failed = %d, want 1", rep.Failed)
+	}
+	d := rep.Cases[0].Detail
+	if !strings.Contains(d, "truncated") {
+		t.Fatalf("detail was not marked truncated: %.120q", d)
+	}
+	if n := len([]rune(d)); n > MaxDetailChars {
+		t.Fatalf("detail is %d runes, want at most %d", n, MaxDetailChars)
+	}
+}
+
+// slowRunner blocks until its context ends (or for delay when delay is set),
+// for the timeout and budget tests.
+type slowRunner struct {
+	delay time.Duration
+}
+
+func (r slowRunner) Run(ctx context.Context, c Case) (Outcome, error) {
+	if r.delay > 0 {
+		select {
+		case <-time.After(r.delay):
+		case <-ctx.Done():
+			return Outcome{}, ctx.Err()
+		}
+	} else {
+		<-ctx.Done()
+	}
+	return Outcome{Final: "ok"}, nil
+}
+
+// TestRunCaseTimeoutAndBudget checks one slow case is failed at the per-case
+// timeout without holding the rest of the run, and once the total budget is
+// spent the remaining cases are failed unrun.
+func TestRunCaseTimeoutAndBudget(t *testing.T) {
+	if DefaultCaseTimeout != 60*time.Second || DefaultTotalBudget != 10*time.Minute {
+		t.Fatalf("defaults = %s / %s, want 60s / 10m", DefaultCaseTimeout, DefaultTotalBudget)
+	}
+	cases := []Case{
+		{ID: "slow", Expect: Expect{FinalContains: []string{"ok"}}},
+		{ID: "fast", Expect: Expect{FinalContains: []string{"ok"}}},
+	}
+	runner := RunnerFunc(func(ctx context.Context, c Case) (Outcome, error) {
+		if c.ID == "slow" {
+			<-ctx.Done()
+			return Outcome{}, ctx.Err()
+		}
+		return Outcome{Final: "ok"}, nil
+	})
+	start := time.Now()
+	rep := Run(context.Background(), cases, runner, Options{Model: "m", PromptVersion: "p", CaseTimeout: 50 * time.Millisecond, TotalBudget: time.Second})
+	if time.Since(start) > 3*time.Second {
+		t.Fatalf("run took %s, want the slow case cut at 50ms", time.Since(start))
+	}
+	if rep.Cases[0].Verdict != VerdictFail || !strings.Contains(rep.Cases[0].Detail, "timed out after 50ms") {
+		t.Fatalf("slow case = %+v, want a timeout failure", rep.Cases[0])
+	}
+	if rep.Cases[1].Verdict != VerdictPass || rep.Passed != 1 || rep.Failed != 1 {
+		t.Fatalf("report = passed %d failed %d cases %+v; want fast passing after the timeout", rep.Passed, rep.Failed, rep.Cases)
+	}
+
+	// Total budget: the first case fits, the second is cut mid-run and the
+	// third is failed without being run.
+	budgetCases := []Case{
+		{ID: "one", Expect: Expect{FinalContains: []string{"ok"}}},
+		{ID: "two", Expect: Expect{FinalContains: []string{"ok"}}},
+		{ID: "three", Expect: Expect{FinalContains: []string{"ok"}}},
+	}
+	rep = Run(context.Background(), budgetCases, slowRunner{delay: 60 * time.Millisecond}, Options{Model: "m", PromptVersion: "p", CaseTimeout: time.Second, TotalBudget: 100 * time.Millisecond})
+	if rep.Passed != 1 || rep.Failed != 2 {
+		t.Fatalf("budget report = passed %d failed %d, want 1 passed + 2 failed", rep.Passed, rep.Failed)
+	}
+	if !strings.Contains(rep.Cases[1].Detail, "run budget") || !strings.Contains(rep.Cases[2].Detail, "run budget") {
+		t.Fatalf("later cases lack the run-budget detail: %+v", rep.Cases)
+	}
+}
+
+// TestCheckTranscriptNotContains checks the negative transcript assertion used
+// by the prune golden case: a banned substring in the transcript fails the
+// case with a clear detail.
+func TestCheckTranscriptNotContains(t *testing.T) {
+	c := Case{Expect: Expect{TranscriptNotContains: []string{"MIDDLE-SECRET"}}}
+	if ok, detail := Check(c, Outcome{Transcript: "head …[40 characters pruned]… tail"}); !ok {
+		t.Fatalf("clean transcript failed: %s", detail)
+	}
+	ok, detail := Check(c, Outcome{Transcript: "head MIDDLE-SECRET tail"})
+	if ok || !strings.Contains(detail, `transcript must not contain "MIDDLE-SECRET"`) {
+		t.Fatalf("Check = %v %q, want the transcript ban failure", ok, detail)
 	}
 }

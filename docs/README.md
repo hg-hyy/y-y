@@ -72,10 +72,11 @@
 | [`docs-code-gap-audit.md`](docs-code-gap-audit.md) | 🔵 docs × 源码交叉验证（20 条断言 / 7 处不符：research 可记住、security §5 自相矛盾、多处过期数字） |
 | [`reference/README.md`](reference/README.md) | 🔵 TestStudio 参考文档索引（14 篇，`reference/teststudio/`） |
 | [`size-startup-mobile-research.md`](size-startup-mobile-research.md) | 🔵 体积 / 启动 / 手机端实测（安装包 14.7 MB、exe 66.6 MB；去 goja -14.9 MB；窗口 0.30 s、首帧 104 ms；iOS/Android 构建阻塞与三条路线） |
-| [`2026-12-20-long-running-harness-gap.md`](2026-12-20-long-running-harness-gap.md) | 🔵 长程 Agent Harness 工程清单 × yy 对照（27 项矩阵、P0 四缺口：Tiers 默认关 / run_script 与 prune 未外置 / 幂等键=CallID 且空 ID 无保护 / 无 run 级 checkpoint；已交叉验证并更正 16 处，§10；`as_of 4131552`） |
+| [`2026-12-20-long-running-harness-gap.md`](2026-12-20-long-running-harness-gap.md) | 🔵 长程 Agent Harness 工程清单 × yy 对照（27 项矩阵、P0 四缺口：Tiers 默认关 / run_script 与 prune 未外置 / 幂等键=CallID 且空 ID 无保护 / 无 run 级 checkpoint；已交叉验证并更正 16 处，§10；S1–S4 已落地（§11）；§8-4 实测 20k 输出 prune 省 86% token，`44-tiers-prune` golden 已补；`as_of 4131552`） |
 | [`2026-12-20-rustxng-integration.md`](2026-12-20-rustxng-integration.md) | 🔵 RustXNG（SearXNG 的 Rust 版，自托管元搜索）能不能给 yy 用：本机实测 28.1 MB / 启动 222 ms / 38 引擎 / MCP 4 工具；无百度必应、中文不相关、有代理即禁用页读；AGPL 与三条接入路线 |
 | [`2026-12-20-multi-agent-cost-benefit.md`](2026-12-20-multi-agent-cost-benefit.md) | 🔵 多 Agent 必要性评估：墙钟 `T=max(分支)+串行`、成本 `C≈Σ(共享+任务)`、可靠性 `∏p×∏交接` 三组公式与算例；yy 三档建议（T0 保持 / T1 只读并行值得做 / T2 写 worker 暂缓，前置幂等+checkpoint+单写者锁+trace+信封）；6 项未验证；§8 核验记录（框架同轮工具调用默认串行）；T1 `fanout` 已落地（§9） |
-| [`2026-12-20-eval-verification-gap.md`](2026-12-20-eval-verification-gap.md) | 🟢 Osmani 五条验证判据 × yy eval/golden 差距表 + 落地记录（§8：yy.md 验证指令、bash 保尾截断、41–43 编码→验证 golden、只读 `yy eval` 子命令、台账 WrittenSince；P1/P2 其余未做） |
+| [`2026-12-20-eval-verification-gap.md`](2026-12-20-eval-verification-gap.md) | 🟢 Osmani 五条验证判据 × yy eval/golden 差距表 + 落地记录（§8：yy.md 验证指令、bash 保尾截断、41–43 编码→验证 golden、只读 `yy eval` 子命令、台账 WrittenSince；**P1 已补**：`Check` 聚合差异上限 8 / `Detail` 4k / `Run` 60s+10min 超时预算；仅剩 P2 verify 分层与 flaky） |
+| [`2026-12-20-adversarial-review.md`](2026-12-20-adversarial-review.md) | 🟢 对抗性审查 F1–F10（含 4 段可复跑探针与逐字输出）：**F1 Critical** 默认 Auto 下 `find / -delete`、`Clear-Disk`、`Format-Volume`、`rm -rf .` 全 ALLOW 无提示；**F2 High** 快照被跳过时 undo 删掉后续新建文件；F3/F4/F8/F9 未修；F5/F6/F7/F10 已在 `34d1684` 修复并注明证据 |
 
 ## 日志（log，只追加）
 

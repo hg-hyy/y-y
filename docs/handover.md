@@ -106,7 +106,7 @@ go test ./internal/compact ./internal/hooks ./internal/approval -count=1   # 三
 go test ./internal/ossandbox -count=1                # OS 级沙箱（Windows：令牌/Low 标签/隐藏标签/探针；Linux：Landlock）
 go test ./internal/app -run 'TestGoldenEval|TestReplay' -count=1
 go test ./internal/app -run 'DefaultSurfaceBudget|ToolSurfaceMatrix|SecurityCommitments' -count=1   # CI Gates 必需门禁的三项
-go test ./... -count=1                               # 全量（internal/app 约 2–3 分钟）
+go test ./... -count=1 -timeout 20m                 # 全量（internal/app 约 10 分钟：44 例 golden + 3 条真实 go test 验证用例；默认 10 分钟上限会踩线）
 ```
 
 - CI 必需门禁（`.github/workflows/ci.yml` 的 `Gates` 作业）：`internal/archtest`、`internal/eval`、`internal/approval`、`internal/toolsurface` 与上面三项 app 不变量，每次 push/PR 都跑；视觉基线作业只在手动 `workflow_dispatch` 时运行。

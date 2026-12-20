@@ -120,12 +120,12 @@
 
 | 级 | 改动 | 对应判据 | 落点 |
 |---|---|---|---|
-| P0 | `yy.md` 增补两行：改完代码先跑项目验证命令（`go test ./…` 或 package.json scripts），失败就修；并在 AGENTS.md 模板写清"本项目验证命令" | ①② | `internal/prompt/yy.md` |
-| P0 | bash 截断改"保头 + 保尾"或超阈值外置全文（与"工具输出外置"同源） | ③ | `internal/tools/bash.go:444` |
-| P0 | eval 增加 `yy eval` 子命令（只读）：跑 LoadCases+Run，输出 JSON 与退出码 | ①② | `cmd/yy`、`internal/eval` |
-| P1 | `Check` 聚合**全部**差异（上限如 8 条），`Detail` 截断到 4k | ③ | `eval.go:226-305,411` |
-| P1 | golden 增 3 条编码 case：① 写失败测试→让它过；② 改代码→跑 `go test`；③ 修 bug 先复现 | ②④ | `internal/eval/testdata/golden/` |
-| P1 | `Run` 支持 per-case 超时与总预算（默认 60 s / 10 min） | ⑤ | `eval.go:351-371` |
+| P0（已做） | `yy.md` 增补两行：改完代码先跑项目验证命令（`go test ./…` 或 package.json scripts），失败就修；并在 AGENTS.md 模板写清"本项目验证命令" | ①② | `internal/prompt/yy.md` |
+| P0（已做） | bash 截断改"保头 + 保尾"或超阈值外置全文（与"工具输出外置"同源） | ③ | `internal/tools/bash.go:444` |
+| P0（已做） | eval 增加 `yy eval` 子命令（只读）：跑 LoadCases+Run，输出 JSON 与退出码 | ①② | `cmd/yy`、`internal/eval` |
+| P1（已做） | `Check` 聚合**全部**差异（上限如 8 条），`Detail` 截断到 4k | ③ | `eval.go:226-305,411` |
+| P1（已做） | golden 增 3 条编码 case：① 写失败测试→让它过；② 改代码→跑 `go test`；③ 修 bug 先复现 | ②④ | `internal/eval/testdata/golden/` |
+| P1（已做） | `Run` 支持 per-case 超时与总预算（默认 60 s / 10 min） | ⑤ | `eval.go:351-371` |
 | P2 | 快慢分层：`verify-fast`（vet+lint+单包测试）与 `verify-full` 两个入口 | ⑤ | 新工具或脚本 + yy.md |
 | P2 | flaky 识别：同一验证命令连续两次结果不一致 → 标记并在结果里注明"疑似 flaky，勿重跑蒙过" | ④ | `limits.go` / bash 结果包装 |
 
@@ -167,4 +167,9 @@
 - **低完整性 shell 下 `yy eval` 的兼容**：从低完整性进程启动 `yy.exe eval` 时，`yyhome` 会用 LocalLow profile（与用例的临时 `%USERPROFILE%` 不一致），OS 沙箱探针也无法给文件打标签；另外在本机实测到「低完整性子进程启动打包版 PowerShell 后，本进程之后在 `%TEMP%` 建目录会 Access denied」。处理：eval 运行时用 `yyhome.ForceNormalProfile` 强制普通 profile；低完整性时 `app.evalNoOSSandbox=true`（跳过 OS 级 shell 沙箱，文件沙箱与红线仍生效）并把 golden 的 shell 偏好设为 bash（`app.shell()`，正常完整性仍按默认顺序）。正常完整性的 `go test`/用户命令行行为不变。
 - **耗时**：新增 3 条用例里每轮共 5 次真实 `go test`，本机（Windows，单次 `go test` 约 3 s）`TestGoldenEval` 从约 85 s 升到约 257 s；`yy.exe eval` 单轮 43 例实测 61 s（含首次冷编译 go 构建缓存约 25 s，之后走共享缓存）。CI Linux 未复测（按本机缓存命中 3 s/次推算约 +60–90 s，待 CI 实测）。
 
-仍未做（§5 其余 P1/P2）：`Check` 聚合全部差异与 `Detail` 截断、`Run` 的 per-case 超时与总预算、快慢分层（`verify-fast`/`verify-full`）、flaky 识别。
+**P1 补做（2026-12-20 晚第二批）**：
+- `Check` 聚合全部差异：最多 `MaxCaseDiffs=8` 条、以 `; ` 连接，超出加 `…(+N more)`；只有一条差异时文案与原先逐字相同。覆盖 `TestCheckAggregatesAllDiffs`。
+- `Run` 的 `Detail` 截断到 `MaxDetailChars=4000` rune，带 `…(+N chars truncated)` 标记；覆盖 `TestRunTruncatesDetail`。
+- `Run` 支持 `Options.CaseTimeout`（默认 `DefaultCaseTimeout=60s`）与 `Options.TotalBudget`（默认 `DefaultTotalBudget=10min`）：超时用例记 `runner error: case timed out after …`，总预算耗尽后的用例记 `runner error: run budget of … exceeded …` 并不再运行；覆盖 `TestRunCaseTimeoutAndBudget`。golden 新用例另增 `44-tiers-prune`（验证 prune 层，见 long-running-harness 文档 §11）。
+
+仍未做（§5 剩余 P2）：快慢分层（`verify-fast`/`verify-full`）、flaky 识别。
