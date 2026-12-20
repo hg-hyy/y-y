@@ -41,7 +41,7 @@ func TestGrillModeIsReadOnlyUntilTurnedOff(t *testing.T) {
 		t.Fatalf("the grill instruction is missing from the request: %.300s", raw)
 	}
 	offered := toolNamesIn(body)
-	for _, banned := range []string{"write_file", "edit_file", "bash", "run_script", "ssh", "ssh_file", "skill_install", "mcp_add", "research"} {
+	for _, banned := range []string{"write_file", "edit_file", "bash", "run_script", "ssh", "ssh_file", "skill_install", "mcp_add", "research", "fanout"} {
 		if offered[banned] {
 			t.Errorf("grill request still offers %s", banned)
 		}

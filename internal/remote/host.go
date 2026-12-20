@@ -1,0 +1,72 @@
+package remote
+
+import (
+	"context"
+	"sync"
+	"time"
+)
+
+// TurnIO is what the host uses while running a remote turn: publishing
+// events to the phone and asking for approval or an answer. The server
+// implements it; the host gets one per yy_ask.
+type TurnIO interface {
+	// Publish appends an event to the turn's stream (text, tool calls, ...).
+	// The server stamps Seq, Turn and the turn_done state.
+	Publish(ev Event)
+	// AskApproval blocks until the phone answers, the desktop answers
+	// (CloseApproval), the turn is cancelled or the timeout passes.
+	AskApproval(ctx context.Context, req ApprovalRequest) (allow, answered bool)
+	// CloseApproval resolves the pending approval with the desktop's answer.
+	CloseApproval(allow bool, by string)
+	// AskQuestion blocks until the phone or desktop answers a question.
+	AskQuestion(ctx context.Context, req QuestionRequest) (answer string, answered bool)
+	// CloseQuestion resolves the pending question with the desktop's answer.
+	CloseQuestion(answer, by string)
+	// Timeout is the configured approval timeout (0 waits forever).
+	Timeout() time.Duration
+}
+
+// Host is what internal/app implements for the remote server: starting a
+// turn in the remote workspace, listing chats, reading a transcript and
+// capturing the desktop. The server owns pairing, devices, events, approvals
+// and the MCP tool face.
+type Host interface {
+	// Ask starts a turn in the chat req.SessionID (or a new chat when
+	// empty) inside the remote workspace and returns once the chat exists;
+	// the turn itself runs in the background and publishes its events
+	// through io, ending with turn_done.
+	Ask(ctx context.Context, req AskRequest, io TurnIO) (AskResult, error)
+	// Sessions lists the chats in the remote workspace.
+	Sessions(ctx context.Context) ([]SessionInfo, error)
+	// Transcript returns the messages of one chat in the remote workspace.
+	Transcript(ctx context.Context, sessionID string) ([]Message, error)
+	// Screen captures the desktop for yy_screen (scope desktop).
+	Screen(ctx context.Context) (ScreenResult, error)
+}
+
+// turnIO binds one turn and its requesting device to the server.
+type turnIO struct {
+	s          *Server
+	turn       string
+	device     string
+	mu         sync.Mutex
+	approvalID string
+	askID      string
+}
+
+func (t *turnIO) Publish(ev Event) { t.s.hub.publish(t.turn, ev) }
+
+type turnIOKey struct{}
+
+// WithTurnIO ties ctx to the turn io of a remote turn: app's approval and
+// question entry points find it there.
+func WithTurnIO(ctx context.Context, io TurnIO) context.Context {
+	return context.WithValue(ctx, turnIOKey{}, io)
+}
+
+// TurnIOFrom returns the remote turn io carried by ctx, or nil for a local
+// turn.
+func TurnIOFrom(ctx context.Context) TurnIO {
+	io, _ := ctx.Value(turnIOKey{}).(TurnIO)
+	return io
+}

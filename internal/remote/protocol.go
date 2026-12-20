@@ -1,0 +1,203 @@
+// Package remote is yy's remote-control surface (plan A: the window process
+// is the host). It serves the MCP tool face, pairing, device tokens, remote
+// approvals and the embedded phone page over HTTPS; the host (internal/app)
+// supplies the turns, the desktop and the session store through Host.
+package remote
+
+import (
+	"errors"
+	"strings"
+	"time"
+)
+
+// The scopes a paired device can hold, as config and the wire spell them.
+const (
+	ScopeRead    = "read"
+	ScopeChat    = "chat"
+	ScopeWrite   = "write"
+	ScopeDesktop = "desktop"
+)
+
+// DefaultScopes is what a newly paired device gets: reading and chatting.
+// Writing and desktop control are switched on per device on the desktop.
+func DefaultScopes() []string { return []string{ScopeRead, ScopeChat} }
+
+// ValidScope reports whether s names a scope.
+func ValidScope(s string) bool {
+	switch s {
+	case ScopeRead, ScopeChat, ScopeWrite, ScopeDesktop:
+		return true
+	}
+	return false
+}
+
+// NormalizeScopes keeps the known scopes, in the canonical order, without
+// duplicates.
+func NormalizeScopes(in []string) []string {
+	has := map[string]bool{}
+	for _, s := range in {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if ValidScope(s) {
+			has[s] = true
+		}
+	}
+	out := make([]string, 0, len(has))
+	for _, s := range []string{ScopeRead, ScopeChat, ScopeWrite, ScopeDesktop} {
+		if has[s] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// HasScope reports whether scopes contains want.
+func HasScope(scopes []string, want string) bool {
+	for _, s := range scopes {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+// Device is one paired phone as devices.json keeps it. The token itself is
+// never stored, only its SHA-256 hash.
+type Device struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Platform  string    `json:"platform,omitempty"`
+	PubKey    string    `json:"pubkey"`
+	TokenHash string    `json:"token_hash"`
+	Scopes    []string  `json:"scopes"`
+	PairedAt  time.Time `json:"paired_at"`
+	LastSeen  time.Time `json:"last_seen,omitempty"`
+}
+
+// HasScope reports whether the device holds scope s.
+func (d Device) HasScope(s string) bool { return HasScope(d.Scopes, s) }
+
+// Event types carried by yy_turn and /events.
+const (
+	EventUser            = "user_message"
+	EventText            = "text_delta"
+	EventTextReset       = "text_reset"
+	EventToolCall        = "tool_call"
+	EventToolResult      = "tool_result"
+	EventToolEnd         = "tool_end"
+	EventApprovalRequest = "approval_request"
+	EventApprovalAnswer  = "approval_answer"
+	EventAskUser         = "ask_user_request"
+	EventAskUserAnswer   = "ask_user_answer"
+	EventTurnDone        = "turn_done"
+	EventError           = "error"
+)
+
+// Event is one item of a turn's stream. Only the fields that belong to Type
+// are set.
+type Event struct {
+	Seq        int      `json:"seq"`
+	Type       string   `json:"type"`
+	Turn       string   `json:"turn,omitempty"`
+	Text       string   `json:"text,omitempty"`
+	CallID     string   `json:"call_id,omitempty"`
+	Tool       string   `json:"tool,omitempty"`
+	Lead       string   `json:"lead,omitempty"`
+	Strong     string   `json:"strong,omitempty"`
+	Tail       string   `json:"tail,omitempty"`
+	ApprovalID string   `json:"approval_id,omitempty"`
+	Summary    string   `json:"summary,omitempty"`
+	Impact     string   `json:"impact,omitempty"`
+	ExpiresIn  int      `json:"expires_in,omitempty"`
+	Answer     string   `json:"answer,omitempty"`
+	By         string   `json:"by,omitempty"`
+	AskID      string   `json:"ask_id,omitempty"`
+	Question   string   `json:"question,omitempty"`
+	Options    []string `json:"options,omitempty"`
+	Multi      bool     `json:"multi,omitempty"`
+	Err        string   `json:"error,omitempty"`
+	At         string   `json:"at,omitempty"`
+}
+
+// AskRequest is what yy_ask hands the host: a prompt for a chat in the
+// remote workspace, plus the idempotency key and the turn id to publish under.
+type AskRequest struct {
+	Prompt      string
+	SessionID   string
+	ClientMsgID string
+	TurnID      string
+	DeviceID    string
+}
+
+// AskResult names the chat and turn a yy_ask started. Queued is set when the
+// chat already had a turn running: the prompt waits for it to finish and then
+// runs as the same turn id.
+type AskResult struct {
+	SessionID string `json:"session_id"`
+	Queued    bool   `json:"queued,omitempty"`
+}
+
+// TurnPage is what yy_turn returns: the events after the cursor, whether the
+// turn is done, the next cursor, and whether the buffer was trimmed past the
+// cursor (reset: reload the chat from yy_read_session).
+type TurnPage struct {
+	Events []Event `json:"events"`
+	Done   bool    `json:"done"`
+	Next   int     `json:"next"`
+	Reset  bool    `json:"reset,omitempty"`
+}
+
+// ApprovalRequest describes a call waiting for an answer.
+type ApprovalRequest struct {
+	Tool    string
+	Summary string
+	Impact  string
+}
+
+// QuestionRequest is a model question waiting for an answer.
+type QuestionRequest struct {
+	Question string
+	Options  []string
+	Multi    bool
+}
+
+// SessionInfo is one chat in the remote workspace.
+type SessionInfo struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Updated string `json:"updated,omitempty"`
+	Turns   int    `json:"turns,omitempty"`
+}
+
+// Message is one line of a chat's transcript.
+type Message struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
+// ScreenResult is one desktop capture. Width and Height are the size of the
+// PNG (which may be scaled down to stay under the size limit); OrigWidth and
+// OrigHeight are the desktop's pixel size, so a point in the image maps to a
+// screen pixel by multiplying by OrigWidth/Width and OrigHeight/Height.
+type ScreenResult struct {
+	PNG        []byte
+	Width      int
+	Height     int
+	OrigWidth  int
+	OrigHeight int
+}
+
+// Errors the server answers with.
+var (
+	ErrTLSRequired  = errors.New("a non-loopback listen address needs TLS: set a certificate and key")
+	ErrBadListen    = errors.New("listen address must be host:port")
+	ErrUnauthorized = errors.New("unauthorized")
+	ErrForbidden    = errors.New("forbidden")
+	ErrNotFound     = errors.New("not found")
+	ErrReplay       = errors.New("replayed or expired request")
+	ErrPairLocked   = errors.New("too many wrong codes: pairing is locked for a while")
+	ErrPairExpired  = errors.New("the pairing code expired or was already used")
+	ErrPairBadCode  = errors.New("wrong pairing code")
+	ErrDeviceLimit  = errors.New("too many paired devices")
+	ErrBusy         = errors.New("this chat already has a turn running and one queued")
+	ErrBadSignature = errors.New("bad pairing signature")
+)

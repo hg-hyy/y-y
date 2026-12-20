@@ -54,6 +54,16 @@ func StateDir() (string, error) {
 	return filepath.Join(cache, "yy"), nil
 }
 
+// ForceNormalProfile makes Dir and StateDir ignore the low-integrity profile
+// until the returned restore function is called. Tools that run with their
+// own isolated profile (the eval runner) use it so they behave the same
+// whether or not they were started from a low-integrity shell.
+func ForceNormalProfile() (restore func()) {
+	prev := lowActive
+	lowActive = func() bool { return false }
+	return func() { lowActive = prev }
+}
+
 // lowDir returns the low-integrity profile folder, making it and copying the
 // settings from ~/.yy the first time.
 func lowDir() (string, error) {

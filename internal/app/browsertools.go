@@ -77,7 +77,13 @@ func (a *app) browserPage() (runtime.Page, error) {
 // or acting on a page.
 func (a *app) browserOpen(ctx context.Context, in tools.BrowserOpenInput) (string, error) {
 	raw := strings.TrimSpace(in.URL)
-	out, err := a.browserTools().Open(ctx, raw, isLocalPage(raw))
+	if isLocalPage(raw) {
+		// A local HTML file never loads in the trusted browser from a tool:
+		// model-written pages open in the untrusted preview, and a path from
+		// the model must not read files outside the workspace through it.
+		return toolText("", errors.New("browser_open opens http and https addresses only; local HTML files open in the untrusted artifact preview"))
+	}
+	out, err := a.browserTools().Open(ctx, raw, false)
 	if err != nil {
 		return toolText("", err)
 	}

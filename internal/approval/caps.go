@@ -106,14 +106,14 @@ func ToolCaps(name, argsJSON string) Capability {
 		return CapScreen
 	case strings.HasPrefix(n, "mcp__"):
 		return CapExec | CapNet
-	case n == "calculate" || n == "now" || n == "ask_user" || n == "request_tools":
+	case n == "calculate" || n == "now" || n == "ask_user" || n == "request_tools" || n == "open_artifact":
 		// request_tools runs nothing itself: it lists or unlocks one MCP
 		// group, and each of that group's tools asks on its own.
 		return 0
-	case n == "research":
+	case n == "research", n == "fanout":
 		// The subagent reads files and may reach the network, so the
-		// stricter modes ask once for the whole research call; inside, the
-		// subagent only runs read-only tools.
+		// stricter modes ask once for the whole call; inside, the subagents
+		// only run read-only tools.
 		return CapFSRead | CapNet
 	}
 	return 0
@@ -128,8 +128,8 @@ func ToolCaps(name, argsJSON string) Capability {
 //     dialog (except in unsafe, which never prompts), and a rule the person
 //     wrote that allows the path is honored.
 //  4. Otherwise the call's capabilities against the mode decide: unsafe
-//     allows, always asks, network asks for writes, commands, network and
-//     screen, and auto asks only for dangerous or external calls.
+//     allows, ask asks for writes, commands, network, screen and external
+//     calls, and auto asks only for dangerous or external calls.
 func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decision {
 	if p := policy.Explain(name, argsJSON); p != nil {
 		return Decision{Verdict: Deny, Reason: p.Refusal()}
@@ -188,7 +188,7 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 			}
 			// A read the path rules only allow by default (outside the
 			// workspace) asks in the stricter modes.
-			if caps.Has(CapFSRead) && d.Source == "default" && (m == Network || m == Always) {
+			if caps.Has(CapFSRead) && d.Source == "default" && m == AskAll {
 				return Decision{Verdict: Ask}
 			}
 		}
@@ -231,13 +231,8 @@ func DecideCaps(m Mode, caps Capability, name, argsJSON string) Decision {
 		return Decision{Verdict: Allow}
 	}
 	switch m {
-	case Always:
-		if RequiresApproval(n) || caps.Has(CapFSWrite|CapExec|CapNet|CapScreen|CapCred) {
-			return Decision{Verdict: Ask}
-		}
-		return Decision{Verdict: Allow}
-	case Network:
-		if caps.Has(CapFSWrite) || caps.Has(CapExec) || caps.Has(CapScreen) || caps.Has(CapNet) || policy.ReachesNetwork(n, argsJSON) {
+	case AskAll:
+		if RequiresApproval(n) || caps.Has(CapFSWrite|CapExec|CapNet|CapScreen|CapCred) || policy.ReachesNetwork(n, argsJSON) {
 			return Decision{Verdict: Ask}
 		}
 		return Decision{Verdict: Allow}

@@ -191,8 +191,13 @@ func (r *Ruleset) Decide(op Op, p string) Decision {
 		case d.Source == "default" && d2.Source != "default":
 			d = d2
 		case d.Source != "default" && d2.Source == "default":
-			// The written path already hit a rule; the resolved spelling
-			// only fell through to the default, which is not a rule.
+			// The written path hit a rule while the path the filesystem
+			// really touches fell through to the default. A write or delete
+			// through a link that leaves what the rule allowed must not
+			// inherit that allow: the default (ask) decides instead.
+			if d.Verdict == Allow && op != OpRead {
+				d = d2
+			}
 		case stricter(d2.Verdict, d.Verdict):
 			d = d2
 		}
@@ -202,13 +207,14 @@ func (r *Ruleset) Decide(op Op, p string) Decision {
 }
 
 // DecideForMode applies the mode's relaxation to a rules decision. In
-// DangerFullAccess and Off an Ask that is not a floor rule becomes Allow; a
-// floor rule always holds. In WorkspaceWrite an unmatched write or delete is
-// refused rather than asked, because the workspace boundary would refuse it
-// anyway.
+// DangerFullAccess and Off an Ask from the default or preset layer becomes
+// Allow; a floor rule always holds, and a user rule's Ask stays an Ask (the
+// person wrote it to tighten the path). In WorkspaceWrite an unmatched write
+// or delete is refused rather than asked, because the workspace boundary
+// would refuse it anyway.
 func (r *Ruleset) DecideForMode(mode Mode, op Op, p string) Decision {
 	d := r.Decide(op, p)
-	if d.Verdict == Ask && d.Source != "floor" && mode != WorkspaceWrite {
+	if d.Verdict == Ask && d.Source != "floor" && d.Source != "user" && mode != WorkspaceWrite {
 		d.Verdict = Allow
 		d.Reason = ""
 	}

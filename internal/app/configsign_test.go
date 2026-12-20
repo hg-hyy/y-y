@@ -66,14 +66,14 @@ func TestTamperedSignedConfigIsIgnored(t *testing.T) {
 	// Saving the config signs it again, and the saved values load back.
 	saved := defaultConfig()
 	saved.Model = "gpt-y"
-	saved.Approval = "always"
+	saved.Approval = "ask"
 	if err := saved.save(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(seal.SigPath(path)); err != nil {
 		t.Fatalf("config.save did not sign config.json: %v", err)
 	}
-	if got := loadConfig(); got.Model != "gpt-y" || got.Approval != "always" {
+	if got := loadConfig(); got.Model != "gpt-y" || got.Approval != "ask" {
 		t.Fatalf("saved config not loaded: model=%q approval=%q", got.Model, got.Approval)
 	}
 }

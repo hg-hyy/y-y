@@ -34,10 +34,8 @@ func convTitle(title string) string {
 // modeTitle is an approval mode's name in the interface language.
 func modeTitle(m approval.Mode) string {
 	switch m {
-	case approval.Network:
-		return tr("Ask network", "询问联网")
-	case approval.Always:
-		return tr("Ask all", "全部询问")
+	case approval.AskAll:
+		return tr("Ask", "询问")
 	case approval.Unsafe:
 		return tr("Unsafe", "无限制")
 	}
@@ -48,10 +46,10 @@ func modeTitle(m approval.Mode) string {
 // approval log and the dialog store it.
 func modeTitleName(title string) string {
 	switch title {
-	case "Ask network":
-		return tr("Ask network", "询问联网")
-	case "Ask all":
-		return tr("Ask all", "全部询问")
+	// Ask network and Ask all are what the older approval records stored
+	// before the two ask modes were folded into Ask.
+	case "Ask", "Ask network", "Ask all":
+		return tr("Ask", "询问")
 	case "Unsafe":
 		return tr("Unsafe", "无限制")
 	case "Auto":
@@ -63,14 +61,12 @@ func modeTitleName(title string) string {
 // modeHint is an approval mode's one-line explanation in the menu.
 func modeHint(m approval.Mode) string {
 	switch m {
-	case approval.Network:
-		return tr("Ask before a tool reaches the network", "工具联网前询问")
-	case approval.Always:
-		return tr("Ask before every tool call", "每次工具调用都询问")
+	case approval.AskAll:
+		return tr("Ask before a tool writes, runs a command or reaches the network", "工具写入、执行命令或联网前询问")
 	case approval.Unsafe:
 		return tr("No prompts in this chat; red lines are still refused", "本会话不再弹窗，红线命令仍会拒绝")
 	}
-	return tr("Ask only for dangerous tool calls", "只在危险工具调用前询问")
+	return tr("Ask only for dangerous or external tool calls", "只在危险或外部工具调用前询问")
 }
 
 // approvalName is the human name of an approval mode for the settings dialog.

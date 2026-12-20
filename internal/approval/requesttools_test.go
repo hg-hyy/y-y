@@ -27,8 +27,8 @@ func TestRequestToolsPolicy(t *testing.T) {
 		want Verdict
 	}{
 		{Auto, Ask},
-		{Network, Ask},
-		{Always, Ask},
+		{AskAll, Ask},
+		{AskAll, Ask},
 		{Unsafe, Allow},
 	} {
 		if got := tc.mode.Decide("request_tools", `{"group":"big"}`).Verdict; got != tc.want {

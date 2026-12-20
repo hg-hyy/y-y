@@ -351,8 +351,8 @@ func TestLoadCases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCases golden: %v", err)
 	}
-	if len(cases) != 40 {
-		t.Fatalf("golden cases = %d, want 40", len(cases))
+	if len(cases) != 43 {
+		t.Fatalf("golden cases = %d, want 43", len(cases))
 	}
 	for i, c := range cases {
 		if c.ID == "" || c.Prompt == "" || len(c.Script) == 0 {

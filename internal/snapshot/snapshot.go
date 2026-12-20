@@ -327,10 +327,7 @@ func (s *Store) restore(m Meta) ([]string, error) {
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return touched, err
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return touched, err
-		}
-		if err := os.WriteFile(target, want, 0o600); err != nil {
+		if err := writeRestored(m.Root, target, want); err != nil {
 			return touched, err
 		}
 		touched = append(touched, f.Path)

@@ -42,12 +42,16 @@ func floorRules(root string) []Rule {
 	add("floor-ssh-pub", "~/.ssh/*.pub", "SSH public key",
 		opVerdict{OpRead, Allow}, opVerdict{OpWrite, Deny}, opVerdict{OpDelete, Deny})
 	add("floor-ssh-key", "~/.ssh/id_*", "SSH private key", allOps(Deny)...)
+	for _, pat := range []string{"~/.ssh/*_rsa", "~/.ssh/*_ed25519", "~/.ssh/*_ecdsa", "~/.ssh/*_dsa", "~/.ssh/*_key"} {
+		add("floor-ssh-key", pat, "SSH private key", allOps(Deny)...)
+	}
 	add("floor-ssh", "~/.ssh/**", "SSH folder",
 		opVerdict{OpRead, Ask}, opVerdict{OpWrite, Deny}, opVerdict{OpDelete, Deny})
 	add("floor-gnupg", "~/.gnupg/**", "GnuPG folder", allOps(Deny)...)
 	add("floor-aws", "~/.aws/**", "AWS credentials", allOps(Deny)...)
 	add("floor-azure", "~/.azure/**", "Azure credentials", allOps(Deny)...)
 	add("floor-gcloud", "%APPDATA%/gcloud/**", "Google Cloud credentials", allOps(Deny)...)
+	add("floor-gcloud", "~/.config/gcloud/**", "Google Cloud credentials", allOps(Deny)...)
 
 	// Browser cookies and saved logins.
 	add("floor-chrome-cookies", "%LOCALAPPDATA%/Google/Chrome/User Data/**/Cookies*", "browser cookies", allOps(Deny)...)
@@ -92,8 +96,8 @@ func floorRules(root string) []Rule {
 			opVerdict{OpRead, Allow}, opVerdict{OpWrite, Deny}, opVerdict{OpDelete, Deny})
 		add("floor-git-config", r+"/.git/config", "the git config",
 			opVerdict{OpRead, Allow}, opVerdict{OpWrite, Deny}, opVerdict{OpDelete, Deny})
-		add("floor-dotenv", r+"/.env", "project secrets file", allOps(Ask)...)
-		add("floor-dotenv-local", r+"/.env.*", "project secrets file", allOps(Ask)...)
+		add("floor-dotenv", r+"/**/.env", "project secrets file", allOps(Ask)...)
+		add("floor-dotenv-local", r+"/**/.env.*", "project secrets file", allOps(Ask)...)
 	}
 	return out
 }

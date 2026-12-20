@@ -13,6 +13,7 @@ import (
 	"yy/internal/approval"
 	"yy/internal/hooks"
 	"yy/internal/mcp"
+	"yy/internal/prompt"
 	"yy/internal/sandbox"
 	"yy/internal/seal"
 	"yy/internal/tools"
@@ -34,20 +35,28 @@ type config struct {
 	// config.json, so the config can be read or shared without it.
 	APIKey string `json:"-"`
 	Model  string `json:"model"`
+	// RetryModel, when set, is the model one failed request is retried with
+	// after a transport error or a 5xx answer; the main model stays the
+	// model for every other request and the next turns.
+	RetryModel string `json:"retry_model,omitempty"`
 	// Theme is "system", "light" or "dark".
 	Theme string `json:"theme"`
 	// Language is the interface language: "en" (default) or "zh".
 	Language string `json:"language,omitempty"`
+	// ReplyStyle is how yy talks in its replies: "cute", "lively" or
+	// "strict"; empty (or anything unknown) is yy's default tone.
+	ReplyStyle string `json:"reply_style,omitempty"`
 	// Window is the layout the window remembers between runs: the widths
 	// of the chat list and the panel, the tool the panel shows, and
 	// whether each was open. Where the window sat and how big it was is
 	// kept by mygo in window-state.json.
 	Window windowConfig `json:"window"`
-	// Approval is when yy asks before it runs a tool: "auto", "network" or
-	// "always". The default is "network": writes inside the workspace run
-	// without asking, while network calls and external tools ask first.
-	// "unsafe" is a session-only switch and is never saved; a config that
-	// names it (or anything unknown) starts in the default mode.
+	// Approval is when yy asks before it runs a tool: "auto" or "ask". The
+	// default is "ask": writes, commands and network calls ask first, while
+	// read-only local tools run on their own. "unsafe" is a session-only
+	// switch and is never saved; a config that names it (or anything
+	// unknown) starts in the default mode. The older names "network" and
+	// "always" both read as "ask".
 	Approval string `json:"approval"`
 	// Sandbox is the file sandbox of the workspace: "off", "workspace_write"
 	// or "danger_full_access". Unsafe mode always turns it off.
@@ -115,6 +124,9 @@ type config struct {
 	Cost costConfig `json:"cost,omitempty"`
 	// Snapshot is how many turn snapshots each chat keeps; unset means 20.
 	Snapshot snapshotConfig `json:"snapshot,omitempty"`
+	// Remote is the remote-control surface (plan A: this window process is
+	// the host). Off unless enabled; see docs/remote-control-plan.md.
+	Remote remoteConfig `json:"remote,omitempty"`
 }
 
 // memoryConfig switches yy's long-term memory on or off.
@@ -215,6 +227,10 @@ func (c config) language() string {
 	return languageEnglish
 }
 
+// replyStyle is the configured reply style, normalized: an empty or unknown
+// value is yy's default tone.
+func (c config) replyStyle() string { return prompt.NormalizeStyle(c.ReplyStyle) }
+
 // provider is the endpoint kind, "openai" when unset.
 func (c config) provider() string {
 	if strings.TrimSpace(c.Provider) == "" {
@@ -291,6 +307,14 @@ func configPath() (string, error) {
 	return yyhome.Path("config.json")
 }
 
+// cfgCopy returns a snapshot of the config a run's goroutine can read
+// without racing the window's writes.
+func (a *app) cfgCopy() config {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	return a.cfg
+}
+
 // loadConfig reads the config, or the defaults when there is none yet. A
 // config still at the old <user config dir>/yy/config.json is moved over
 // first.
@@ -359,12 +383,14 @@ func loadConfig() config {
 	if stored.Model != "" {
 		cfg.Model = stored.Model
 	}
+	cfg.RetryModel = stored.RetryModel
 	if stored.Theme != "" {
 		cfg.Theme = stored.Theme
 	}
 	if stored.Language != "" {
 		cfg.Language = stored.Language
 	}
+	cfg.ReplyStyle = prompt.NormalizeStyle(stored.ReplyStyle)
 	cfg.Window = stored.Window
 	if stored.Approval != "" {
 		cfg.Approval = approval.ParseStored(stored.Approval).String()
@@ -394,6 +420,7 @@ func loadConfig() config {
 	cfg.Memory = stored.Memory
 	cfg.Cost = stored.Cost
 	cfg.Snapshot = stored.Snapshot
+	cfg.Remote = stored.Remote
 	// Hooks still in config.json from an older version are moved over once,
 	// then config.json is rewritten without them.
 	if stored.Hooks != nil && !stored.Hooks.Empty() {

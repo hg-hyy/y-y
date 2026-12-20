@@ -34,6 +34,18 @@ import (
 // person's chats. root defaults to the current folder when empty. yy_bash is
 // only offered when allowBash is set.
 func NewToolServer(root string, allowBash bool) *mcp.Server {
+	return newToolServer(root, allowBash, nil)
+}
+
+// NewRemoteToolServer builds the tool server for a paired remote device:
+// allow names the tools the device's scopes permit. A tool allow rejects is
+// not registered at all, so it neither appears in tools/list nor can be
+// called; yy_bash is registered only when allow("yy_bash") is true.
+func NewRemoteToolServer(root string, allow func(tool string) bool) *mcp.Server {
+	return newToolServer(root, false, allow)
+}
+
+func newToolServer(root string, allowBash bool, allow func(string) bool) *mcp.Server {
 	if strings.TrimSpace(root) == "" {
 		if wd, err := os.Getwd(); err == nil {
 			root = wd
@@ -57,6 +69,9 @@ func NewToolServer(root string, allowBash bool) *mcp.Server {
 		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}
 	}
 	add := func(name, desc string, props map[string]any, fn func(context.Context, json.RawMessage) (string, error)) {
+		if allow != nil && !allow(name) {
+			return
+		}
 		if props == nil {
 			props = map[string]any{}
 		}
@@ -142,7 +157,7 @@ func NewToolServer(root string, allowBash bool) *mcp.Server {
 			return ws.Search(ctx, in)
 		})
 
-	if allowBash {
+	if allowBash || (allow != nil && allow("yy_bash")) {
 		add("yy_bash", "Run a shell command in the workspace folder and return its output and exit code. Red-line commands are refused.",
 			map[string]any{
 				"command":   map[string]any{"type": "string"},
@@ -279,6 +294,19 @@ func NewToolServer(root string, allowBash bool) *mcp.Server {
 				if text == "" {
 					continue
 				}
+				if string(m.Role) == "user" {
+					// Harness notes and the <context> block a first message
+					// carries are not what the person said: drop them before
+					// truncating, so a long block can never push the real
+					// message out or leave an unclosed <context> behind.
+					if strings.HasPrefix(text, "[harness] ") {
+						continue
+					}
+					text = strings.TrimSpace(stripSessionContext(text))
+					if text == "" {
+						continue
+					}
+				}
 				fmt.Fprintf(&b, "%s: %s\n", m.Role, tools.TruncateMiddle(text, 4000))
 			}
 			if b.Len() == 0 {
@@ -313,4 +341,17 @@ func sessionTitleLine(s string) string {
 		return string(r[:60]) + "…"
 	}
 	return s
+}
+
+// stripSessionContext drops the <context> block a chat's first user message
+// carries, leaving what the person typed.
+func stripSessionContext(text string) string {
+	if !strings.HasPrefix(text, "<context>") {
+		return text
+	}
+	const end = "</context>"
+	if i := strings.Index(text, end); i >= 0 {
+		return strings.TrimLeft(text[i+len(end):], "\r\n")
+	}
+	return ""
 }

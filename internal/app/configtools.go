@@ -1,7 +1,11 @@
 // Tool group switches: the config side of the tool surface table.
 package app
 
-import "yy/internal/toolsurface"
+import (
+	"time"
+
+	"yy/internal/toolsurface"
+)
 
 // toolConfig is which optional tools the model is given. Every group switch
 // is nil when unset, which takes the group table's default (off, except
@@ -23,6 +27,11 @@ type toolConfig struct {
 	// MaxCallsPerTurn caps how many tool calls one user turn may execute;
 	// unset or zero means DefaultToolCallsPerTurn.
 	MaxCallsPerTurn int `json:"max_calls_per_turn,omitempty"`
+	// MaxTurnSeconds caps how long one user turn may run, in seconds;
+	// unset or zero means no wall-clock limit. When the limit is reached the
+	// turn is stopped like the cost cap: the transcript keeps the work so
+	// far with a note of what was done and what was left.
+	MaxTurnSeconds int `json:"max_turn_seconds,omitempty"`
 	// Migrated marks a config written since the tool groups arrived: an
 	// older config without it is moved to the trimmed default surface once.
 	Migrated bool `json:"migrated,omitempty"`
@@ -37,6 +46,14 @@ func (t toolConfig) maxCalls() int {
 		return DefaultToolCallsPerTurn
 	}
 	return t.MaxCallsPerTurn
+}
+
+// maxTurn is the per-turn wall-clock budget; zero means no limit.
+func (t toolConfig) maxTurn() time.Duration {
+	if t.MaxTurnSeconds <= 0 {
+		return 0
+	}
+	return time.Duration(t.MaxTurnSeconds) * time.Second
 }
 
 // memorySwitch is the memory group's switch: tools.memory when set, else the

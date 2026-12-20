@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 	"yy/internal/platform"
+	"yy/internal/remote"
 	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo"
@@ -29,7 +30,10 @@ import (
 // app is the window's state: the conversation, the composer, and what the
 // agent is doing.
 type app struct {
-	cfg   config
+	cfg config
+	// cfgMu guards cfg between the window (which changes it) and a run's
+	// goroutine (which reads a snapshot with cfgCopy).
+	cfgMu sync.RWMutex
 	c     *ui.Context
 	model model
 	// Updates posted before the window context exists wait in a bounded
@@ -120,26 +124,35 @@ type app struct {
 	modelName *ui.Signal[string]
 	approval  *ui.Signal[int]
 	baseMode  approval.Mode
-	// toolsOnly is the session-only switch of /tools: only the four basic
-	// tools are mounted. remembered holds the tools the person chose not to
-	// be asked about again in this session.
-	toolsOnly  *ui.Signal[bool]
-	remembered map[string]bool
+	// toolsOnly is the session-only switch of /tools: only the basic tools
+	// are mounted. remembered holds the tools the person chose not to
+	// be asked about again in this session; rememberedMu guards it, since the
+	// window writes it and a run's approval middleware reads it.
+	toolsOnly    *ui.Signal[bool]
+	remembered   map[string]bool
+	rememberedMu sync.RWMutex
 	// resilience tunes tool retries and the circuit breaker; the zero value
 	// uses the defaults (1s/5s/30s backoff, breaker after 3 failures for 60s).
 	resilience resilience.Policy
 	askOpen    *ui.Signal[bool]
-	askName    *ui.Signal[string]
-	askDetail  *ui.Signal[string]
-	// askMode is the approval mode the dialog names, askRemember the check
-	// box that stops asking about this tool for the session, and
-	// askRememberable whether that box applies to the tool being asked about.
+	// askName is the call's one-line label for the approval log; askHead,
+	// askBody and askWhere are what the dialog shows instead: what the call
+	// will do in plain words, the command or address it runs, and where a
+	// file lands. askMeta names the tool and the mode.
+	askName  *ui.Signal[string]
+	askHead  *ui.Signal[string]
+	askBody  *ui.Signal[string]
+	askWhere *ui.Signal[string]
+	askMeta  *ui.Signal[string]
+	// askMode is the approval mode the dialog names, askScope the chosen
+	// authorization (once, this session, always), and askRememberable whether
+	// remembering for the session applies to this call.
 	askMode         *ui.Signal[string]
-	askRemember     *ui.Signal[bool]
+	askScope        *ui.Signal[int]
 	askRememberable *ui.Signal[bool]
 	// askWhy is the reason an Ask carries (a sandbox rule, say); askKey is
-	// the call-level key the remember box and the always-allow button store,
-	// and askAlwaysable whether that button applies.
+	// the call-level key the session remember stores, and askAlwaysable
+	// whether a persistent rule applies.
 	askWhy                 *ui.Signal[string]
 	askKey                 *ui.Signal[string]
 	askAlwaysable          *ui.Signal[bool]
@@ -151,14 +164,37 @@ type app struct {
 	guard guardForm
 	// The question dialog of ask_user: the question, its options, the answer
 	// field, and the channel its answer goes back on.
-	userAskOpen     *ui.Signal[bool]
-	userAskQuestion *ui.Signal[string]
-	userAskOptions  *ui.Signal[[]string]
-	userAskCustom   *ui.Signal[string]
-	userAskReply    chan askReply
+	userAskOpen      *ui.Signal[bool]
+	userAskQuestion  *ui.Signal[string]
+	userAskOptions   *ui.Signal[[]string]
+	userAskCustom    *ui.Signal[string]
+	userAskPicked    *ui.Signal[[]int]
+	userAskCollapsed *ui.Signal[bool]
+	// The reply being read aloud (its turn id, 0 for none), how to stop it,
+	// and the function that starts a reading (platform.SpeakFunc; tests
+	// replace it).
+	speaking     *ui.Signal[int]
+	speechStop   func()
+	speechDone   <-chan struct{}
+	speak        func(string) (func(), <-chan struct{}, error)
+	userAskReply chan askReply
 	// queued is the current chat's list of messages typed while its run was
 	// in flight; the conversation keeps the truth, this mirrors it.
 	queued *ui.Signal[[]queuedMsg]
+	// dead is the unfinished-actions panel above the composer (deadletter.go);
+	// its zero value is ready to use.
+	dead deadPanel
+	// wt is the worktree dialog's state (worktreedialog.go); its zero value
+	// is ready to use.
+	wt wtDialog
+	// evalNoOSSandbox skips the OS-level shell sandbox in golden runs started
+	// from a low-integrity process, where the sandbox probe cannot label
+	// files; the in-process file sandbox and the red lines still apply.
+	evalNoOSSandbox bool
+	// evalShell names the shell golden runs prefer when set (bash at low
+	// integrity, where starting the packaged shell breaks later temp folder
+	// creation in this process); empty keeps the default order.
+	evalShell string
 	// The local background commands started with bash_async: taskMu guards
 	// the registry, which the agent's goroutine and the window both reach;
 	// bgTasks is the copy the strip above the composer shows.
@@ -285,6 +321,7 @@ type app struct {
 	fModel        *ui.Signal[string]
 	fTheme        *ui.Signal[int]
 	fLanguage     *ui.Signal[string]
+	fReplyStyle   *ui.Signal[string]
 	fAutoCheck    *ui.Signal[bool]
 	// lang is the interface language in force: the view is made again as it
 	// changes, so every string follows it.
@@ -307,6 +344,21 @@ type app struct {
 	fSendKey                          *ui.Signal[string]
 	fVoiceKey                         *ui.Signal[string]
 	fToggleKey, fNewChatKey, fStopKey *ui.Signal[ui.KeyShortcut]
+	// The remote-control settings card and the running remote server.
+	remoteMu         sync.Mutex
+	remote           *remote.Server
+	remoteQueued     map[int]*remoteQueued
+	fRemoteOn        *ui.Signal[bool]
+	fRemoteListen    *ui.Signal[string]
+	fRemoteWorkspace *ui.Signal[string]
+	fRemoteTLSCert   *ui.Signal[string]
+	fRemoteTLSKey    *ui.Signal[string]
+	fRemoteTimeout   *ui.Signal[string]
+	fRemoteKeepAwake *ui.Signal[bool]
+	remoteInfo       *ui.Signal[string]
+	remoteDevices    *ui.Signal[[]remote.Device]
+	remoteUI         remoteForm
+	sel              selectionState
 	// voiceHotkey is the voice shortcut in force; Save sets it.
 	voiceHotkey *ui.Signal[string]
 	// approvals is the approval log, newest first.
@@ -372,27 +424,6 @@ type app struct {
 	md         *markdown.Options
 }
 
-// setCancel records the cancel of the turn in flight in chat conv, so stop,
-// delete and the background stop button cancel that chat's run and no other.
-func (a *app) setCancel(conv int, cancel context.CancelFunc) {
-	if a.cancels == nil {
-		a.cancels = map[int]context.CancelFunc{}
-	}
-	a.cancels[conv] = cancel
-}
-
-// clearCancel forgets the cancel of a chat's finished turn.
-func (a *app) clearCancel(conv int) {
-	delete(a.cancels, conv)
-}
-
-// cancelRun stops the turn in flight in chat conv, when there is one.
-func (a *app) cancelRun(conv int) {
-	if cancel := a.cancels[conv]; cancel != nil {
-		cancel()
-	}
-}
-
 func newApp(cfg config) *app {
 	baseMode := approval.ParseMode(cfg.Approval)
 	if baseMode == approval.Unsafe {
@@ -404,145 +435,163 @@ func newApp(cfg config) *app {
 	// the panel, which tool the panel showed, and whether each was open.
 	layout := cfg.Window.Normalized()
 	a := &app{
-		cfg:             cfg,
-		model:           model{cfg: cfg, window: modelWindow(cfg.Model)},
-		convs:           ui.NewSignalFunc[[]*conversation](nil, nil),
-		active:          ui.NewSignal(0),
-		sidebar:         ui.NewSignal(!layout.SidebarClosed),
-		sidebarW:        ui.NewSignal(layout.SidebarWidth),
-		projects:        ui.NewSignalFunc[[]*project](nil, nil),
-		projID:          ui.NewSignal(0),
-		chats:           ui.NewSignalFunc[[]*conversation](nil, nil),
-		projectsOpen:    ui.NewSignal(true),
-		chatsOpen:       ui.NewSignal(true),
-		renameOpen:      ui.NewSignal(false),
-		renameText:      ui.NewSignal(""),
-		convRenameOpen:  ui.NewSignal(false),
-		convRenameText:  ui.NewSignal(""),
-		turns:           ui.NewSignalFunc[[]*turn](nil, nil),
-		draft:           ui.NewSignal(""),
-		slashSel:        ui.NewSignal(0),
-		editID:          ui.NewSignal(0),
-		editText:        ui.NewSignal(""),
-		busy:            ui.NewSignal(false),
-		now:             ui.NewSignal(time.Now()),
-		history:         transcript.NewProvider(),
-		shots:           newShotStore(),
-		trustOpen:       ui.NewSignal(false),
-		trustPath:       ui.NewSignal(""),
-		voiceOn:         ui.NewSignal(false),
-		planMode:        ui.NewSignal(false),
-		grillMode:       ui.NewSignal(false),
-		fSTTBase:        ui.NewSignal(cfg.STT.BaseURL),
-		fSTTModel:       ui.NewSignal(cfg.STT.Model),
-		fSTTKey:         ui.NewSignal(cfg.STT.APIKey),
-		voiceAsk:        &voiceAsk{open: ui.NewSignal(false), url: ui.NewSignal("")},
-		sshOpen:         ui.NewSignal(false),
-		sshHost:         ui.NewSignal(""),
-		sshIdentity:     ui.NewSignal(""),
-		modelName:       ui.NewSignal(cfg.Model),
-		approval:        ui.NewSignal(int(baseMode)),
-		baseMode:        baseMode,
-		toolsOnly:       ui.NewSignal(false),
-		remembered:      map[string]bool{},
-		askOpen:         ui.NewSignal(false),
-		askName:         ui.NewSignal(""),
-		askDetail:       ui.NewSignal(""),
-		askMode:         ui.NewSignal(baseMode.Title()),
-		askRemember:     ui.NewSignal(false),
-		askRememberable: ui.NewSignal(true),
-		askWhy:          ui.NewSignal(""),
-		askKey:          ui.NewSignal(""),
-		askAlwaysable:   ui.NewSignal(false),
-		rules:           newRuleForm(),
-		guard:           newGuardForm(),
-		userAskOpen:     ui.NewSignal(false),
-		userAskQuestion: ui.NewSignal(""),
-		userAskOptions:  ui.NewSignalFunc[[]string](nil, nil),
-		userAskCustom:   ui.NewSignal(""),
-		queued:          ui.NewSignalFunc[[]queuedMsg](nil, nil),
-		bgTasks:         ui.NewSignalFunc[[]bgTask](nil, nil),
-		quitter:         func() { mygo.App.Quit() },
-		navOpen:         ui.NewSignal(false),
-		navHover:        ui.NewSignal(0),
-		panel:           ui.NewSignal(layout.PanelOpen),
-		panelW:          ui.NewSignal(layout.PanelWidth),
-		panelTab:        ui.NewSignal(layout.PanelTabIndex()),
-		layout:          layout,
-		webAddr:         ui.NewSignal(""),
-		webOn:           ui.NewSignal(false),
-		webNote:         ui.NewSignal(""),
-		previewAddr:     ui.NewSignal(""),
-		previewOn:       ui.NewSignal(false),
-		previewNote:     ui.NewSignal(""),
-		dirPath:         ui.NewSignal(""),
-		entries:         ui.NewSignalFunc[[]fsEntry](nil, nil),
-		dirNote:         ui.NewSignal(""),
-		terms:           ui.NewSignalFunc[[]*terminalTab](nil, nil),
-		termSel:         ui.NewSignal(0),
-		termNote:        ui.NewSignal(""),
-		docPath:         ui.NewSignal(""),
-		docText:         ui.NewSignal(""),
-		docView:         ui.NewSignal(0),
-		docDirty:        ui.NewSignal(false),
-		docTabs:         ui.NewSignalFunc[[]*docTab](nil, nil),
-		docSel:          ui.NewSignal(0),
-		docCloseOpen:    ui.NewSignal(false),
-		docCloseName:    ui.NewSignal(""),
-		docEd:           &editor.State{Buffer: editor.NewBuffer(""), SoftWrap: true, Label: "Editor"},
-		docImg:          ui.NewSignal[*ui.Bitmap](nil),
-		docZoom:         ui.NewSignal(0),
-		atts:            ui.NewSignalFunc[[]*attachment](nil, nil),
-		atRef:           &atRefState{sel: ui.NewSignal(0)},
-		diffChanges:     ui.NewSignalFunc[[]diffChange](nil, nil),
-		diffSel:         ui.NewSignal(""),
-		diffLayout:      ui.NewSignal(diffUnifiedLayout),
-		diffRev:         ui.NewSignal(0),
-		open:            ui.NewSignal(false),
-		settingsTab:     ui.NewSignal(settingsGeneralTab), securityTab: ui.NewSignal(securityPolicyTab),
-		updateVer:      ui.NewSignal(""),
-		updateNotes:    ui.NewSignal(""),
-		updateNote:     ui.NewSignal(""),
-		updateBusy:     ui.NewSignal(false),
-		fBase:          ui.NewSignal(cfg.BaseURL),
-		fKey:           ui.NewSignal(cfg.APIKey),
-		fModel:         ui.NewSignal(cfg.Model),
-		fTheme:         ui.NewSignal(themeMode(cfg.Theme)),
-		fLanguage:      ui.NewSignal(cfg.language()),
-		fAutoCheck:     ui.NewSignal(cfg.checkUpdates()),
-		lang:           ui.NewSignal(cfg.language()),
-		fProvider:      ui.NewSignal(cfg.provider()),
-		fApproval:      ui.NewSignal(baseMode.String()),
-		fSandbox:       ui.NewSignal(cfg.sandboxMode().String()),
-		fSandboxNet:    ui.NewSignal(sandboxNetworkName(cfg.SandboxNetwork)),
-		fSnapKeep:      ui.NewSignal(itoa(cfg.snapshotKeep())),
-		fMCPMount:      ui.NewSignal(cfg.MCP.mountTools()),
-		fMCPEnabled:    mcpEnabledSignals(cfg.MCPServers),
-		fSkillsProv:    ui.NewSignal(cfg.Skills.provider()),
-		fMemory:        ui.NewSignal(cfg.memoryOn()),
-		fToolBrowser:   ui.NewSignal(cfg.toolGroupOn("browser")),
-		fToolDesktop:   ui.NewSignal(cfg.toolGroupOn("desktop")),
-		fToolRemote:    ui.NewSignal(cfg.toolGroupOn("remote")),
-		fToolScript:    ui.NewSignal(cfg.toolGroupOn("script")),
-		fToolInstall:   ui.NewSignal(cfg.toolGroupOn("install")),
-		fToolResearch:  ui.NewSignal(cfg.toolGroupOn("research")),
-		fOpenAtLogin:   ui.NewSignal(cfg.openAtLogin()),
-		fNotify:        ui.NewSignal(cfg.notify()),
-		fSound:         ui.NewSignal(cfg.sound()),
-		fCompactOn:     ui.NewSignal(cfg.Compaction.enabled()),
-		fCompactPct:    ui.NewSignal(float64(cfg.Compaction.threshold())),
-		fSendKey:       ui.NewSignal(cfg.Shortcuts.sendKey()),
-		fVoiceKey:      ui.NewSignal(cfg.Shortcuts.voiceKey()),
-		fToggleKey:     ui.NewSignal(shortcutOf(cfg.Shortcuts.toggleWindowKey())),
-		fNewChatKey:    ui.NewSignal(shortcutOf(cfg.Shortcuts.newChatKey())),
-		fStopKey:       ui.NewSignal(shortcutOf(cfg.Shortcuts.stopKey())),
-		voiceHotkey:    ui.NewSignal(cfg.Shortcuts.voiceKey()),
-		shortcutIssues: ui.NewSignalFunc([]shortcutIssue(nil), nil),
-		approvals:      ui.NewSignalFunc(loadApprovalRecords(), nil),
-		hooksRev:       ui.NewSignal(0),
-		usageRows:      ui.NewSignalFunc([]usageRow(nil), nil),
-		usageMetrics:   ui.NewSignalFunc(usageMetrics{}, nil),
-		ctxOpen:        ui.NewSignal(false),
+		cfg:              cfg,
+		model:            model{cfg: cfg, window: modelWindow(cfg.Model)},
+		convs:            ui.NewSignalFunc[[]*conversation](nil, nil),
+		active:           ui.NewSignal(0),
+		sidebar:          ui.NewSignal(!layout.SidebarClosed),
+		sidebarW:         ui.NewSignal(layout.SidebarWidth),
+		projects:         ui.NewSignalFunc[[]*project](nil, nil),
+		projID:           ui.NewSignal(0),
+		chats:            ui.NewSignalFunc[[]*conversation](nil, nil),
+		projectsOpen:     ui.NewSignal(true),
+		chatsOpen:        ui.NewSignal(true),
+		renameOpen:       ui.NewSignal(false),
+		renameText:       ui.NewSignal(""),
+		convRenameOpen:   ui.NewSignal(false),
+		convRenameText:   ui.NewSignal(""),
+		turns:            ui.NewSignalFunc[[]*turn](nil, nil),
+		draft:            ui.NewSignal(""),
+		slashSel:         ui.NewSignal(0),
+		editID:           ui.NewSignal(0),
+		editText:         ui.NewSignal(""),
+		busy:             ui.NewSignal(false),
+		now:              ui.NewSignal(time.Now()),
+		history:          transcript.NewProvider(),
+		shots:            newShotStore(),
+		trustOpen:        ui.NewSignal(false),
+		trustPath:        ui.NewSignal(""),
+		voiceOn:          ui.NewSignal(false),
+		planMode:         ui.NewSignal(false),
+		grillMode:        ui.NewSignal(false),
+		fSTTBase:         ui.NewSignal(cfg.STT.BaseURL),
+		fSTTModel:        ui.NewSignal(cfg.STT.Model),
+		fSTTKey:          ui.NewSignal(cfg.STT.APIKey),
+		voiceAsk:         &voiceAsk{open: ui.NewSignal(false), url: ui.NewSignal("")},
+		sshOpen:          ui.NewSignal(false),
+		sshHost:          ui.NewSignal(""),
+		sshIdentity:      ui.NewSignal(""),
+		modelName:        ui.NewSignal(cfg.Model),
+		approval:         ui.NewSignal(int(baseMode)),
+		baseMode:         baseMode,
+		toolsOnly:        ui.NewSignal(false),
+		remembered:       map[string]bool{},
+		askOpen:          ui.NewSignal(false),
+		askName:          ui.NewSignal(""),
+		askHead:          ui.NewSignal(""),
+		askBody:          ui.NewSignal(""),
+		askWhere:         ui.NewSignal(""),
+		askMeta:          ui.NewSignal(""),
+		askMode:          ui.NewSignal(baseMode.Title()),
+		askScope:         ui.NewSignal(scopeOnce),
+		askRememberable:  ui.NewSignal(true),
+		askWhy:           ui.NewSignal(""),
+		askKey:           ui.NewSignal(""),
+		askAlwaysable:    ui.NewSignal(false),
+		rules:            newRuleForm(),
+		guard:            newGuardForm(),
+		userAskOpen:      ui.NewSignal(false),
+		userAskQuestion:  ui.NewSignal(""),
+		userAskOptions:   ui.NewSignalFunc[[]string](nil, nil),
+		userAskCustom:    ui.NewSignal(""),
+		userAskPicked:    ui.NewSignalFunc[[]int](nil, nil),
+		userAskCollapsed: ui.NewSignal(false),
+		speaking:         ui.NewSignal(0),
+		speak:            platform.SpeakFunc,
+		queued:           ui.NewSignalFunc[[]queuedMsg](nil, nil),
+		bgTasks:          ui.NewSignalFunc[[]bgTask](nil, nil),
+		quitter:          func() { mygo.App.Quit() },
+		navOpen:          ui.NewSignal(false),
+		navHover:         ui.NewSignal(0),
+		panel:            ui.NewSignal(layout.PanelOpen),
+		panelW:           ui.NewSignal(layout.PanelWidth),
+		panelTab:         ui.NewSignal(layout.PanelTabIndex()),
+		layout:           layout,
+		webAddr:          ui.NewSignal(""),
+		webOn:            ui.NewSignal(false),
+		webNote:          ui.NewSignal(""),
+		previewAddr:      ui.NewSignal(""),
+		previewOn:        ui.NewSignal(false),
+		previewNote:      ui.NewSignal(""),
+		dirPath:          ui.NewSignal(""),
+		entries:          ui.NewSignalFunc[[]fsEntry](nil, nil),
+		dirNote:          ui.NewSignal(""),
+		terms:            ui.NewSignalFunc[[]*terminalTab](nil, nil),
+		termSel:          ui.NewSignal(0),
+		termNote:         ui.NewSignal(""),
+		docPath:          ui.NewSignal(""),
+		docText:          ui.NewSignal(""),
+		docView:          ui.NewSignal(0),
+		docDirty:         ui.NewSignal(false),
+		docTabs:          ui.NewSignalFunc[[]*docTab](nil, nil),
+		docSel:           ui.NewSignal(0),
+		docCloseOpen:     ui.NewSignal(false),
+		docCloseName:     ui.NewSignal(""),
+		docEd:            &editor.State{Buffer: editor.NewBuffer(""), SoftWrap: true, Label: "Editor"},
+		docImg:           ui.NewSignal[*ui.Bitmap](nil),
+		docZoom:          ui.NewSignal(0),
+		atts:             ui.NewSignalFunc[[]*attachment](nil, nil),
+		atRef:            &atRefState{sel: ui.NewSignal(0)},
+		diffChanges:      ui.NewSignalFunc[[]diffChange](nil, nil),
+		diffSel:          ui.NewSignal(""),
+		diffLayout:       ui.NewSignal(diffUnifiedLayout),
+		diffRev:          ui.NewSignal(0),
+		open:             ui.NewSignal(false),
+		settingsTab:      ui.NewSignal(settingsGeneralTab), securityTab: ui.NewSignal(securityPolicyTab),
+		updateVer:        ui.NewSignal(""),
+		updateNotes:      ui.NewSignal(""),
+		updateNote:       ui.NewSignal(""),
+		updateBusy:       ui.NewSignal(false),
+		fBase:            ui.NewSignal(cfg.BaseURL),
+		fKey:             ui.NewSignal(cfg.APIKey),
+		fModel:           ui.NewSignal(cfg.Model),
+		fTheme:           ui.NewSignal(themeMode(cfg.Theme)),
+		fLanguage:        ui.NewSignal(cfg.language()),
+		fReplyStyle:      ui.NewSignal(cfg.replyStyle()),
+		fAutoCheck:       ui.NewSignal(cfg.checkUpdates()),
+		lang:             ui.NewSignal(cfg.language()),
+		fProvider:        ui.NewSignal(cfg.provider()),
+		fApproval:        ui.NewSignal(baseMode.String()),
+		fSandbox:         ui.NewSignal(cfg.sandboxMode().String()),
+		fSandboxNet:      ui.NewSignal(sandboxNetworkName(cfg.SandboxNetwork)),
+		fSnapKeep:        ui.NewSignal(itoa(cfg.snapshotKeep())),
+		fMCPMount:        ui.NewSignal(cfg.MCP.mountTools()),
+		fMCPEnabled:      mcpEnabledSignals(cfg.MCPServers),
+		fSkillsProv:      ui.NewSignal(cfg.Skills.provider()),
+		fMemory:          ui.NewSignal(cfg.memoryOn()),
+		fToolBrowser:     ui.NewSignal(cfg.toolGroupOn("browser")),
+		fToolDesktop:     ui.NewSignal(cfg.toolGroupOn("desktop")),
+		fToolRemote:      ui.NewSignal(cfg.toolGroupOn("remote")),
+		fToolScript:      ui.NewSignal(cfg.toolGroupOn("script")),
+		fToolInstall:     ui.NewSignal(cfg.toolGroupOn("install")),
+		fToolResearch:    ui.NewSignal(cfg.toolGroupOn("research")),
+		fOpenAtLogin:     ui.NewSignal(cfg.openAtLogin()),
+		fNotify:          ui.NewSignal(cfg.notify()),
+		fSound:           ui.NewSignal(cfg.sound()),
+		fCompactOn:       ui.NewSignal(cfg.Compaction.enabled()),
+		fCompactPct:      ui.NewSignal(float64(cfg.Compaction.threshold())),
+		fSendKey:         ui.NewSignal(cfg.Shortcuts.sendKey()),
+		fVoiceKey:        ui.NewSignal(cfg.Shortcuts.voiceKey()),
+		fToggleKey:       ui.NewSignal(shortcutOf(cfg.Shortcuts.toggleWindowKey())),
+		fNewChatKey:      ui.NewSignal(shortcutOf(cfg.Shortcuts.newChatKey())),
+		fStopKey:         ui.NewSignal(shortcutOf(cfg.Shortcuts.stopKey())),
+		fRemoteOn:        ui.NewSignal(cfg.Remote.enabled()),
+		fRemoteListen:    ui.NewSignal(cfg.Remote.listen()),
+		fRemoteWorkspace: ui.NewSignal(cfg.Remote.workspace()),
+		fRemoteTLSCert:   ui.NewSignal(strings.TrimSpace(cfg.Remote.TLSCert)),
+		fRemoteTLSKey:    ui.NewSignal(strings.TrimSpace(cfg.Remote.TLSKey)),
+		fRemoteTimeout:   ui.NewSignal(itoa(int(cfg.Remote.approvalTimeout() / time.Second))),
+		fRemoteKeepAwake: ui.NewSignal(cfg.Remote.keepAwake()),
+		remoteInfo:       ui.NewSignal(""),
+		remoteDevices:    ui.NewSignalFunc([]remote.Device(nil), nil),
+		remoteUI:         newRemoteForm(),
+		voiceHotkey:      ui.NewSignal(cfg.Shortcuts.voiceKey()),
+		shortcutIssues:   ui.NewSignalFunc([]shortcutIssue(nil), nil),
+		approvals:        ui.NewSignalFunc(loadApprovalRecords(), nil),
+		hooksRev:         ui.NewSignal(0),
+		usageRows:        ui.NewSignalFunc([]usageRow(nil), nil),
+		usageMetrics:     ui.NewSignalFunc(usageMetrics{}, nil),
+		ctxOpen:          ui.NewSignal(false),
 	}
 	setInterfaceLanguage(cfg.language())
 	a.ctxUsage = ui.NewMemoFunc(a.contextUsage, equalContextUsage)
@@ -566,6 +615,10 @@ func newApp(cfg config) *app {
 		a.active.Set(a.cur.id)
 	}
 	a.loadSchedulesAtStart()
+	// A remote server the config kept enabled starts with the window.
+	if cfg.Remote.enabled() {
+		a.applyRemote(cfg)
+	}
 	return a
 }
 
@@ -582,9 +635,7 @@ func (a *app) view() {
 	ui.ToastViewport(func(v ui.Element) {
 		v.Style(s.AlignSelf(s.Center), s.Margin(14, 0, 0, 0))
 	})
-	if a.md == nil {
-		a.md = markdownOptions()
-	}
+	a.ensureMarkdown()
 	c.SetThemes(kit.LightTheme(), kit.DarkTheme())
 	a.applyTheme()
 	// The interface is made again when the language changes, so every
@@ -607,35 +658,20 @@ func (a *app) viewBody(c *ui.Context) {
 		mods, k := voiceShortcut(key)
 		ui.Shortcut(mods, k, a.startVoice)
 	})
-	// A dialog closed by Escape or a click outside dismisses the call: the
-	// user did not answer, which is not the same as denying it.
+	// A press on the window outside the approval dialog is not an answer:
+	// the dialog would close on it (a click meant for the window, as one
+	// bringing it back into focus), so it is set back open as it was. Only
+	// the buttons and Escape (askDismiss) answer the call.
 	ui.Watch(func() bool { return a.askOpen.Get() }, func(open, was bool) {
 		if was && !open && a.askReply != nil {
-			r := a.askReply
-			a.askReply = nil
-			a.clearDialogCall()
-			a.recordApproval(approvalRecord{
-				Time:     time.Now(),
-				Tool:     a.askTool,
-				Label:    a.askName.Peek(),
-				Mode:     a.askMode.Peek(),
-				Decision: approvalDecisionCancelled,
-			})
-			a.askTool = ""
-			a.askArgs = ""
-			a.askWhy.Set("")
-			a.askKey.Set("")
-			a.askAlwaysable.Set(false)
-			a.askRulePath, a.askRuleOp = "", ""
-			r <- approval.AnswerCancel
+			a.askOpen.Set(true)
 		}
 	})
-	// The question dialog dismissed the same way is a skip, not an answer.
+	// The question dialog is kept open the same way: a click outside it
+	// must not skip the question for the person.
 	ui.Watch(func() bool { return a.userAskOpen.Get() }, func(open, was bool) {
 		if was && !open && a.userAskReply != nil {
-			r := a.userAskReply
-			a.userAskReply = nil
-			r <- askReply{}
+			a.userAskOpen.Set(true)
 		}
 	})
 	// The auto-compact switch and slider of the context panel apply at
@@ -658,30 +694,45 @@ func (a *app) viewBody(c *ui.Context) {
 		a.layout = v
 		a.saveLayoutSoon()
 	})
+	// The two splitters' limits follow the sidebar and the panel: folding
+	// the sidebar lets the panel grow to its 960 maximum, opening it brings
+	// the panel's maximum back to 720, and the sidebar never squeezes the
+	// chat below its minimum while the panel is open.
+	var chatSplit, outerSplit *ui.SplitElement
+	ui.Watch(func() bool { return a.sidebar.Get() }, func(open, was bool) {
+		if chatSplit != nil && open != was {
+			chatSplit.Limits(chatSplitLimits(open))
+		}
+	})
+	ui.Watch(func() bool { return a.panel.Get() }, func(open, was bool) {
+		if outerSplit != nil && open != was {
+			outerSplit.Limits(sidebarSplitLimits(open))
+		}
+	})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bgWindow)).Children(func() {
 		// The sidebar and the chat share the window's width: dragging the
 		// divider between them resizes the list of chats, just as the one
 		// at the right resizes the panel. A closed sidebar gives the chat
 		// the whole window.
-		ui.Split(a.sidebarW, a.sidebarView, func() {
+		outerSplit = ui.Split(a.sidebarW, a.sidebarView, func() {
 			// The chat, and the panel at the window's right, which the
 			// divider between them resizes.
-			ui.Split(a.panelW, a.room, a.panelView).
-				Second().
+			chatSplit = ui.Split(a.panelW, a.room, a.panelView)
+			chatSplit.Second().
 				Collapsed(func() bool { return !a.panel.Get() }).
 				// The chat keeps the room its composer needs: below about
 				// 480 the buttons of the field (model, voice, send) do not
 				// fit, and a pane that cannot shrink pushes them under the
 				// panel. The panel keeps room for its four tabs beside the
-				// window's controls.
-				Limits(ui.SplitLimits{FirstMin: 500, SecondMin: 320, SecondMax: 720}).
+				// window's controls; its maximum follows the sidebar.
+				Limits(chatSplitLimits(a.sidebar.Peek())).
 				Reset(400).
 				Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0))
-		}).
-			Collapsed(func() bool { return !a.sidebar.Get() }).
+		})
+		outerSplit.Collapsed(func() bool { return !a.sidebar.Get() }).
 			// The list stays readable, and leaves the chat and the
 			// panel enough room even when both are open.
-			Limits(ui.SplitLimits{FirstMin: 200, FirstMax: 420, SecondMin: 780}).
+			Limits(sidebarSplitLimits(a.panel.Peek())).
 			Reset(252).
 			// The sidebar draws its own line, so no gap is needed here.
 			Gap(0).
@@ -695,47 +746,58 @@ func (a *app) viewBody(c *ui.Context) {
 		a.sshDialog()
 		a.voiceEndpointDialog()
 		a.userAskDialog()
+		a.worktreeDialog()
+		a.chatSelectionBar()
 	})
 }
 
 // thread is the conversation: an empty state, or the list of turns.
 func (a *app) thread() {
 	ui.Show(func() bool { return len(a.turns.Get()) == 0 }, func() {
+		a.sel.set = false
 		a.empty()
 	}, func() {
-		a.list = ui.List(a.turns, func(t *turn) int { return t.id }, func(t *turn, _ ui.ListRow) {
-			// A wheel up is the reader leaving the end, heard before the
-			// list scrolls: following stops at once, and the scroll goes on.
-			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24)).
-				OnScroll(func(ev ui.ScrollEvent) bool {
-					if ev.DY < 0 {
-						a.pinned = false
-					}
-					return false
-				}).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(func() float32 { return a.chatWidth() })).Children(func() { a.turn(t) })
+		// The thread shares one text selection: its replies share their
+		// markdown selection with this container (sel.md), and the floating
+		// bar reads SelectedTexts from it.
+		a.sel.doc = ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).
+			Selectable().CopyData(markdown.CopyData).Children(func() {
+			a.list = ui.List(a.turns, func(t *turn) int { return t.id }, func(t *turn, _ ui.ListRow) {
+				// A wheel up is the reader leaving the end, heard before the
+				// list scrolls: following stops at once, and the scroll goes on.
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24)).
+					OnScroll(func(ev ui.ScrollEvent) bool {
+						if ev.DY < 0 {
+							a.pinned = false
+						}
+						return false
+					}).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(func() float32 { return a.chatWidth() })).Children(func() { a.turn(t) })
+				})
+			}).Style(s.Grow(1), s.PaddingBottom(24))
+			// The thread opens at its end, then follows it while it shows it
+			// and stops as the reader scrolls away: AtEnd tells the view where
+			// the reader left it, and pinToEnd scrolls back as the agent
+			// writes, while pinned.
+			a.pinned = true
+			opened := false
+			ui.Effect(func() {
+				at := a.list.AtEnd()
+				if !opened {
+					opened = true
+					a.pinned = true
+					a.list.ScrollToEnd()
+					return
+				}
+				// The wheel stopped the following; coming back to the end
+				// starts it again.
+				if at {
+					a.pinned = true
+				}
 			})
-		}).Style(s.Grow(1), s.PaddingBottom(24))
-		// The thread opens at its end, then follows it while it shows it
-		// and stops as the reader scrolls away: AtEnd tells the view where
-		// the reader left it, and pinToEnd scrolls back as the agent
-		// writes, while pinned.
-		a.pinned = true
-		opened := false
-		ui.Effect(func() {
-			at := a.list.AtEnd()
-			if !opened {
-				opened = true
-				a.pinned = true
-				a.list.ScrollToEnd()
-				return
-			}
-			// The wheel stopped the following; coming back to the end
-			// starts it again.
-			if at {
-				a.pinned = true
-			}
 		})
+		a.sel.set = true
+		a.watchSelection()
 	})
 }
 
@@ -749,10 +811,13 @@ func (a *app) turn(t *turn) {
 		return
 	}
 	ui.Column().Style(s.Gap(10)).Children(func() {
+		a.replyHeader()
+		a.thinkingBlock(t)
 		a.status(t)
-		markdown.Stream(t.text, t.done, a.md)
+		markdown.Stream(func() string { return a.replyMarkdown(t) }, t.done, a.sel.md)
 		a.artifactCards(t)
 		a.errorNote(t)
+		ui.Show(func() bool { return t.done.Get() }, func() { a.replyActions(t) }, nil)
 	})
 }
 
@@ -780,11 +845,11 @@ func (a *app) myMessage(t *turn) {
 					}
 				})
 				ui.Show(func() bool { return strings.TrimSpace(t.text.Get()) != "" }, func() {
-					ui.Text(t.text).Selectable().Style(s.FontSize(14.5), s.TextColor(fgText))
+					ui.Text(t.text).Style(s.FontSize(14.5), s.TextColor(fgText))
 				}, nil)
 			})
 		} else {
-			ui.Text(t.text).Selectable().Style(s.Padding(9, 14), s.Radius(18, 18, 0, 18),
+			ui.Text(t.text).Style(s.Padding(9, 14), s.Radius(18, 18, 0, 18),
 				s.Background(bgBubble), s.FontSize(14.5), s.TextColor(fgText), s.MaxWidth(520))
 		}
 		ui.Row().Style(s.Align(s.Center), s.Gap(2), s.PaddingRight(2)).Children(func() {
@@ -907,38 +972,6 @@ func (a *app) meterText(t *turn) string {
 	return strings.Join(parts, " · ")
 }
 
-// stepRow is one line of the trace: a mark, what was done, and how long it took.
-// A step with a note shows it on a second line, aligned with the text.
-func (a *app) stepRow(st *step) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
-			ui.Box().Style(s.Width(15), s.Height(15), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
-				s.Background(func() s.Color {
-					if st.done.Get() {
-						return bgFieldHover
-					}
-					return s.Transparent
-				})).Children(func() {
-				ui.Show(func() bool { return st.done.Get() },
-					func() { ui.Icon(kit.CheckIcon).Style(s.FontSize(10), s.TextColor(fgMuted)) },
-					func() { ui.Spinner().Style(s.FontSize(11), s.TextColor(fgMuted)) })
-			})
-			ui.Spans([]ui.Span{
-				{Text: st.lead, Style: s.TextColor(fgMuted)},
-				{Text: st.strong, Style: s.Of(s.TextColor(fgText), s.FontWeight(s.Semibold))},
-				{Text: st.tail, Style: s.TextColor(fgMuted)},
-			}).Style(s.FontSize(13), s.MaxLines(1))
-			ui.Spacer()
-			ui.Text(func() string { return st.duration(a.now.Get()) }).
-				Style(s.FontSize(11.5), s.TextColor(fgFaint))
-		})
-		ui.Show(func() bool { return st.note != nil && st.note.Get() != "" }, func() {
-			ui.Text(func() string { return st.note.Get() }).
-				Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingLeft(24), s.MaxLines(3))
-		})
-	})
-}
-
 // messageButton is one of the small buttons of a message: copy, edit.
 func (a *app) messageButton(label string, ic *ui.SVG, fn func()) {
 	ui.ButtonBase().Label(label).Tooltip(label).OnClick(fn).
@@ -953,7 +986,7 @@ func (a *app) errorNote(t *turn) {
 		ui.Column().Style(s.Gap(3), s.Padding(10, 12), s.Radius(12), s.Background(bgBubble),
 			s.BorderWidth(1), s.BorderColor(fgDanger)).Children(func() {
 			ui.Text(tr("The run stopped", "运行已停止")).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgDanger))
-			ui.Text(t.err).Selectable().Style(s.FontSize(12), s.TextColor(fgMuted))
+			ui.Text(t.err).Style(s.FontSize(12), s.TextColor(fgMuted))
 			ui.Text(tr("Check the endpoint, key and model in the settings.", "请在设置中检查接口地址、密钥和模型。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		})
 	})

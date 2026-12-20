@@ -115,6 +115,11 @@ type Case struct {
 	// Skills turns on the skills provider, so the skill tools and the
 	// skill list in the instructions are offered.
 	Skills bool `json:"skills,omitempty"`
+	// Sandbox overrides the file sandbox mode for the run ("off",
+	// "workspace_write" or "danger_full_access"); empty keeps the default.
+	// Verification cases that run a real build tool use "off", because the
+	// build cache lives outside the workspace and the OS sandbox blocks it.
+	Sandbox string `json:"sandbox,omitempty"`
 	// ToolOutputMaxChars bounds the shell output the model sees (zero keeps
 	// the default), so a case can trigger truncation with a short command.
 	ToolOutputMaxChars int `json:"tool_output_max_chars,omitempty"`

@@ -83,6 +83,11 @@ func TestQuestionsRailHoverSync(t *testing.T) {
 		if m.height > 3 {
 			t.Fatalf("mark height = %d, want a slim dash: %+v", m.height, marks)
 		}
+		// The rail sits left of the scroll bar's track (12 DIP at the
+		// window's right edge), so the bar never covers the marks.
+		if limit := tt.Image().Rect.Dx() - int(12*float32(tt.Image().Rect.Dx())/1120); m.x+m.width > limit {
+			t.Fatalf("mark ends at x=%d, under the scroll bar (limit %d): %+v", m.x+m.width, limit, m)
+		}
 	}
 	baseW := marks[0].width
 
@@ -150,8 +155,8 @@ func railHoverPoint(t *testing.T, tt *ui.Tester) ui.Point {
 // railMark is one mark found at the thread's right edge: its top row, widest
 // run, rows it covers, and whether it shows in the accent.
 type railMark struct {
-	y, width, height int
-	accent           bool
+	y, x, width, height int
+	accent              bool
 }
 
 // scanRailMarks finds the marks of the question rail in the image: runs of
@@ -159,27 +164,38 @@ type railMark struct {
 func scanRailMarks(img *image.RGBA) []railMark {
 	b := img.Rect
 	scale := float32(b.Dx()) / 1120
-	x0 := b.Max.X - int(34*scale)
+	x0 := b.Max.X - int(50*scale)
 	var marks []railMark
 	var cur railMark
 	in := false
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		width, accent, faint := 0, 0, 0
+		left := -1
 		for x := x0; x < b.Max.X; x++ {
 			c := img.RGBAAt(x, y)
+			hit := false
 			switch {
 			case c.B > 200 && int(c.B)-int(c.R) > 60:
 				accent++
-				width++
+				hit = true
 			case c.R > 90 && c.R < 180 && absDiff(int(c.R), int(c.G)) < 12 && int(c.B)-int(c.R) < 30:
 				faint++
+				hit = true
+			}
+			if hit {
 				width++
+				if left < 0 {
+					left = x
+				}
 			}
 		}
 		if width >= int(3*scale) {
 			if !in {
-				cur = railMark{y: y}
+				cur = railMark{y: y, x: left}
 				in = true
+			}
+			if left >= 0 && left < cur.x {
+				cur.x = left
 			}
 			cur.height++
 			if width > cur.width {

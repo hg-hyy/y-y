@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -205,5 +206,53 @@ func TestShellOutputBlockedLine(t *testing.T) {
 	out := ShellOutput(ShellResult{Code: 1, Blocked: []string{"curl", "ping"}}, time.Second)
 	if !strings.Contains(out, "[blocked]") || !strings.Contains(out, "curl, ping") {
 		t.Fatalf("ShellOutput = %q, want the blocked programs listed", out)
+	}
+}
+
+// TestTruncateTail checks the shell cut keeps the status line (a short head)
+// and the end of the output, where test summaries and errors are, giving the
+// tail the larger share of the budget and marking what was dropped.
+func TestTruncateTail(t *testing.T) {
+	lines := "[exit 1]\n"
+	for i := 0; i < 400; i++ {
+		lines += fmt.Sprintf("log line %03d\n", i)
+	}
+	lines += "--- FAIL: TestAdd (0.00s)\nFAIL\n"
+	got := TruncateTail(lines, 600)
+	if n := utf8.RuneCountInString(got); n > 600 {
+		t.Fatalf("result is %d runes, want at most 600", n)
+	}
+	if !strings.HasPrefix(got, "[exit 1]\n") {
+		t.Fatalf("the head (status line) was lost: %q", got[:40])
+	}
+	if !strings.HasSuffix(got, "--- FAIL: TestAdd (0.00s)\nFAIL\n") {
+		t.Fatalf("the end was lost: %q", got[len(got)-80:])
+	}
+	if !strings.Contains(got, "characters omitted") {
+		t.Fatalf("no omission marker in %q", got)
+	}
+	head, tail, ok := strings.Cut(got, "…[")
+	if !ok {
+		t.Fatalf("no marker split: %q", got)
+	}
+	if utf8.RuneCountInString(tail) <= utf8.RuneCountInString(head) {
+		t.Fatalf("tail (%d runes) is not larger than head (%d runes)", utf8.RuneCountInString(tail), utf8.RuneCountInString(head))
+	}
+	if short := TruncateTail("hello", 10); short != "hello" {
+		t.Fatalf("short text changed: %q", short)
+	}
+	long := strings.Repeat("中", 500) + "尾"
+	cut := TruncateTail(long, 100)
+	if n := utf8.RuneCountInString(cut); n > 100 {
+		t.Fatalf("unicode result is %d runes, want at most 100", n)
+	}
+	if !strings.HasSuffix(cut, "尾") {
+		t.Fatalf("unicode end lost: %q", cut)
+	}
+	if !utf8.ValidString(cut) {
+		t.Fatal("truncation broke UTF-8")
+	}
+	if tiny := TruncateTail(strings.Repeat("a", 200), 12); utf8.RuneCountInString(tiny) > 12 {
+		t.Fatalf("tiny budget result is %d runes: %q", utf8.RuneCountInString(tiny), tiny)
 	}
 }

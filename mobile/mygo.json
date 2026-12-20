@@ -1,0 +1,17 @@
+{
+  "name": "yy 远程",
+  "slug": "yy-remote",
+  "identifier": "app.yy.remote",
+  "version": "0.2.0",
+  "main": ".",
+  "out": "dist",
+  "icon": "resources/icon.png",
+  "android": {
+    "splash": "#0F1115",
+    "splashDark": "#0F1115",
+    "gradle": {
+      "mirror": "https://mirrors.cloud.tencent.com/gradle",
+      "networkTimeout": 120000
+    }
+  }
+}

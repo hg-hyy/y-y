@@ -1,0 +1,222 @@
+package app
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// TestApprovalDialogShowsImpactAndScopes checks the approval dialog leads
+// with what the call will do — create or overwrite, the file and where it
+// lands — then the authorization choices, with the allow button naming the
+// reach of the chosen one.
+func TestApprovalDialogShowsImpactAndScopes(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	args, _ := json.Marshal(map[string]string{"path": "guide.md", "content": "hello"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(args)}},
+		modelTurn{text: "done"},
+	)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
+	sendPrompt(t, tt, "write the guide")
+	waitDialog(t, tt, a)
+
+	for _, want := range []string{
+		"yy approval",
+		"Allow this tool call?",
+		"Create file: guide.md",
+		"Saves to: ",
+		"write_file · Mode: Ask",
+		"Authorization",
+		"Only this once",
+		"Runs this one call only.",
+		"Remember for this session",
+		"Auto-allows calls with the same tool and scope for the rest of this session.",
+		"Remembers: write_file guide.md",
+		"Always allow calls like this",
+		"Matching calls skip approval in later sessions.",
+		"path rule",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("the dialog does not show %q: %q", want, tt.Texts())
+		}
+	}
+	if !tt.HasText(dir) {
+		t.Errorf("the dialog does not show the folder %q: %q", dir, tt.Texts())
+	}
+	// The operation headline comes before the tool name, not the other way.
+	head, ok := tt.Find("Create file: guide.md")
+	if !ok {
+		t.Fatal("no operation headline")
+	}
+	meta, ok := tt.Find("write_file · Mode: Ask")
+	if !ok {
+		t.Fatal("no tool/mode line")
+	}
+	if head.Y >= meta.Y {
+		t.Fatalf("the operation at %v is not above the tool line at %v", head.Y, meta.Y)
+	}
+
+	// The primary button follows the chosen authorization.
+	if err := tt.Click("Remember for this session"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.Checked("Remember for this session") {
+		t.Fatal("the remember choice did not check")
+	}
+	if _, ok := tt.Find("Allow and remember"); !ok {
+		t.Fatalf("choosing the session scope left the button as Allow: %q", tt.Texts())
+	}
+	if err := tt.Click("Always allow calls like this"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.Find("Always allow"); !ok {
+		t.Fatalf("choosing the persistent scope did not offer Always allow: %q", tt.Texts())
+	}
+	if err := tt.Click("Only this once"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.Find("Allow"); !ok {
+		t.Fatalf("choosing once did not offer Allow: %q", tt.Texts())
+	}
+	if err := tt.Click("Deny"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 2)
+}
+
+// TestApprovalDialogShowsOverwrite checks a write to an existing file is
+// named an overwrite and shows the path it replaces, not a create.
+func TestApprovalDialogShowsOverwrite(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "old.txt")
+	if err := os.WriteFile(existing, []byte("keep me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := json.Marshal(map[string]string{"path": "old.txt", "content": "new"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(args)}},
+		modelTurn{text: "done"},
+	)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
+	sendPrompt(t, tt, "overwrite old.txt")
+	waitDialog(t, tt, a)
+
+	if !tt.HasText("Overwrite file: old.txt") {
+		t.Fatalf("the dialog does not say the write overwrites: %q", tt.Texts())
+	}
+	if tt.HasText("Create file:") {
+		t.Fatalf("an overwrite is shown as a create: %q", tt.Texts())
+	}
+	if !tt.HasText("Replaces the existing file at ") || !tt.HasText(existing) {
+		t.Fatalf("the dialog does not show the replaced path %q: %q", existing, tt.Texts())
+	}
+	if err := tt.Click("Deny"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 2)
+	if data, _ := os.ReadFile(existing); !strings.Contains(string(data), "keep me") {
+		t.Fatalf("a denied overwrite changed the file: %q", data)
+	}
+}
+
+// TestApprovalDialogShowsCommand checks a shell call leads with the command
+// and its working folder, and offers no file wording.
+func TestApprovalDialogShowsCommand(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	args, _ := json.Marshal(map[string]string{"command": "echo hello"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: string(args)}},
+		modelTurn{text: "done"},
+	)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
+	sendPrompt(t, tt, "run echo")
+	waitDialog(t, tt, a)
+
+	if !tt.HasText("Run command") || !tt.HasText("echo hello") {
+		t.Fatalf("the dialog does not lead with the command: %q", tt.Texts())
+	}
+	if !tt.HasText("Working folder: ") || !tt.HasText(dir) {
+		t.Fatalf("the dialog does not show the working folder: %q", tt.Texts())
+	}
+	if err := tt.Click("Deny"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 2)
+}
+
+// TestApprovalDialogNoChoicesWhenNotRememberable checks a call that can be
+// neither remembered nor always allowed shows no authorization section.
+func TestApprovalDialogNoChoicesWhenNotRememberable(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	args, _ := json.Marshal(map[string]string{
+		"command": `powershell -Command "[System.Windows.Forms.SendKeys]::SendWait('hello')"`,
+	})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: string(args)}},
+		modelTurn{text: "done"},
+	)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "auto" })
+	sendPrompt(t, tt, "type hello")
+	waitDialog(t, tt, a)
+
+	for _, unwanted := range []string{"Authorization", "Remember for this session", "Always allow"} {
+		if tt.HasText(unwanted) {
+			t.Errorf("a call with no choices shows %q: %q", unwanted, tt.Texts())
+		}
+	}
+	if err := tt.Click("Deny"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 2)
+}
+
+// TestApprovalDialogSurvivesOutsideClick checks a click on the window outside
+// the approval dialog does not cancel or deny the call: the dialog stays as
+// it was until Deny, Allow or Escape answers it.
+func TestApprovalDialogSurvivesOutsideClick(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	args, _ := json.Marshal(map[string]string{"path": "a.txt", "content": "hi"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(args)}},
+		modelTurn{text: "done"},
+	)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
+	sendPrompt(t, tt, "write a.txt")
+	waitDialog(t, tt, a)
+
+	tt.ClickAt(ui.Point{X: 20, Y: 20})
+	tt.Frame()
+	if !a.askOpen.Peek() {
+		t.Fatalf("a click outside closed the approval dialog: %q", tt.Texts())
+	}
+	if recs := a.approvals.Peek(); len(recs) != 0 {
+		t.Fatalf("a click outside recorded an answer: %+v", recs)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err == nil {
+		t.Fatal("the write ran without an answer")
+	}
+
+	// Escape dismisses the dialog without a denial.
+	tt.Key(0, ui.KeyEscape)
+	waitTurnDone(t, tt, a, 2)
+	if a.askOpen.Peek() {
+		t.Fatal("Escape did not close the approval dialog")
+	}
+	recs := a.approvals.Peek()
+	if len(recs) != 1 || recs[0].Decision != approvalDecisionCancelled {
+		t.Fatalf("approval log = %+v, want one cancelled record", recs)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err == nil {
+		t.Fatal("the dismissed write ran")
+	}
+}

@@ -55,6 +55,12 @@ type ScriptEnv struct {
 	Workspace Workspace
 	Fetch     func(ctx context.Context, url string) (string, error)
 	StoreDir  string
+	// SaveLongOutput, when set, is called with the complete printed output
+	// and the capped view the model would see when the output is longer
+	// than ScriptMaxOutput; it returns the result text to hand back, so the
+	// app can save the full output under the chat's outputs folder and name
+	// its path.
+	SaveLongOutput func(full, out string) string
 }
 
 // ScriptInput is run_script's argument: one JavaScript program.
@@ -100,7 +106,12 @@ func RunScript(ctx context.Context, script string, env ScriptEnv) (string, error
 	if strings.TrimSpace(text) == "" {
 		return "(the script printed nothing)", nil
 	}
-	return TruncateMiddle(strings.TrimRight(text, "\n"), ScriptMaxOutput), nil
+	full := strings.TrimRight(text, "\n")
+	capped := TruncateMiddle(full, ScriptMaxOutput)
+	if env.SaveLongOutput != nil && len([]rune(full)) > ScriptMaxOutput {
+		return env.SaveLongOutput(full, capped), nil
+	}
+	return capped, nil
 }
 
 // runProtected runs the script and turns a Go panic into an error instead of

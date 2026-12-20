@@ -76,6 +76,43 @@ type Config struct {
 	// history is summarized past TierSummaryPercent, and everything but the
 	// summary and the last few messages is dropped past TierCollapsePercent.
 	Tiers bool
+	// PrunePercent, SummaryPercent and CollapsePercent are the tier
+	// thresholds as a share of the window in percent (5 to 99); zero uses
+	// TierPrunePercent (50), TierSummaryPercent (70) and TierCollapsePercent
+	// (90).
+	PrunePercent    int
+	SummaryPercent  int
+	CollapsePercent int
+	// ProtectTurns is how many of the newest turns keep their tool results
+	// whole when pruning; zero uses tierProtectedTurns (2).
+	ProtectTurns int
+}
+
+// prunePercent is the prune tier's threshold, clamped to 5..99.
+func (c Config) prunePercent() int { return clampTierPercent(c.PrunePercent, TierPrunePercent) }
+
+// summaryPercent is the summary tier's threshold, clamped to 5..99.
+func (c Config) summaryPercent() int { return clampTierPercent(c.SummaryPercent, TierSummaryPercent) }
+
+// collapsePercent is the collapse tier's threshold, clamped to 5..99.
+func (c Config) collapsePercent() int {
+	return clampTierPercent(c.CollapsePercent, TierCollapsePercent)
+}
+
+// protectTurns is how many of the newest turns pruning leaves whole.
+func (c Config) protectTurns() int {
+	if c.ProtectTurns > 0 {
+		return c.ProtectTurns
+	}
+	return tierProtectedTurns
+}
+
+// clampTierPercent keeps a tier threshold in 5..99, else the default.
+func clampTierPercent(v, def int) int {
+	if v >= 5 && v <= 99 {
+		return v
+	}
+	return def
 }
 
 func (c Config) window() int {
@@ -148,7 +185,7 @@ func (c *Compactor) Limit() int { return c.cfg.Limit() }
 // Tiers on, whether they are over the first layer's share of the window.
 func (c *Compactor) Needs(items []*message.Message) bool {
 	if c.cfg.Tiers {
-		return c.percent(items) >= TierPrunePercent
+		return c.percent(items) >= c.cfg.prunePercent()
 	}
 	return transcript.EstimateTokens(items) > int64(c.cfg.Limit())
 }
@@ -255,7 +292,11 @@ func MissingSections(text string) []string {
 
 func (s *structuredSummarizer) Summarize(ctx context.Context, msgs []*message.Message) (string, error) {
 	s.lastErr = nil
-	text, err := s.inner.Summarize(ctx, msgs)
+	// When the history already carries a previous summary, the request
+	// becomes incremental: the old summary moves into the system prompt and
+	// only the new messages follow it.
+	req, _ := incrementalRequest(msgs)
+	text, err := s.inner.Summarize(ctx, req)
 	if err != nil {
 		s.lastErr = err
 		return "", err
@@ -269,7 +310,7 @@ func (s *structuredSummarizer) Summarize(ctx context.Context, msgs []*message.Me
 	fix := message.NewText(fmt.Sprintf("Your summary is missing these sections: %s. Reply again with the complete summary, using exactly the six Markdown headings: %s.",
 		strings.Join(missing, ", "), strings.Join(SummarySections, ", ")))
 	fix.Role = message.RoleUser
-	second, err := s.inner.Summarize(ctx, append(append([]*message.Message(nil), msgs...), asst, fix))
+	second, err := s.inner.Summarize(ctx, append(append([]*message.Message(nil), req...), asst, fix))
 	if err != nil {
 		s.lastErr = err
 		return "", err

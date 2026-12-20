@@ -33,10 +33,10 @@ func TestNetworkModeWriteAsks(t *testing.T) {
 				modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(args)}},
 				modelTurn{text: "all done"},
 			)
-			a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "network" })
+			a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
 			sendPrompt(t, tt, "write a.txt")
 			waitDialog(t, tt, a)
-			if !tt.HasText("write_file a.txt") {
+			if !tt.HasText("Create file: a.txt") || !tt.HasText("write_file") {
 				t.Fatalf("the dialog does not name the call: %q", tt.Texts())
 			}
 			if err := tt.Click(tc.button); err != nil {
@@ -74,7 +74,7 @@ func TestPathRuleAskShowsReason(t *testing.T) {
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
 	sendPrompt(t, tt, "read .env")
 	waitDialog(t, tt, a)
-	if !tt.HasText("read_file .env") {
+	if !tt.HasText("Read file: .env") || !tt.HasText("read_file") {
 		t.Fatalf("the dialog does not name the call: %q", tt.Texts())
 	}
 	for _, want := range []string{"floor-dotenv", "project secrets file"} {
@@ -144,32 +144,35 @@ func TestRememberedCallIsCallLevel(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-3", name: "bash", args: string(third)}},
 		modelTurn{text: "all done"},
 	)
-	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "ask"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
 
 	sendPrompt(t, tt, "run commands")
 	waitDialog(t, tt, a)
-	const remember = "Remember this call for this session"
+	const remember = "Remember for this session"
 	if !tt.HasText(remember) {
 		t.Fatalf("the dialog has no remember box: %q", tt.Texts())
 	}
 	if !tt.HasText("Remembers: bash echo one") {
 		t.Fatalf("the dialog does not show the key it remembers: %q", tt.Texts())
 	}
-	if !tt.HasText("Always allow") {
-		t.Fatalf("the dialog has no always-allow button: %q", tt.Texts())
+	if !tt.HasText("Always allow calls like this") {
+		t.Fatalf("the dialog has no always-allow choice: %q", tt.Texts())
 	}
 	if err := tt.Click(remember); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Allow"); err != nil {
+	if !tt.Checked(remember) {
+		t.Fatal("the remember choice did not check")
+	}
+	if err := tt.Click("Allow and remember"); err != nil {
 		t.Fatal(err)
 	}
 	// A different command line is a different key and asks again.
 	waitDialog(t, tt, a)
-	if !tt.HasText("bash echo two") {
+	if !tt.HasText("echo two") || !tt.HasText("bash") {
 		t.Fatalf("the second dialog does not ask about echo two: %q", tt.Texts())
 	}
 	if err := tt.Click("Allow"); err != nil {
@@ -177,7 +180,7 @@ func TestRememberedCallIsCallLevel(t *testing.T) {
 	}
 	// So does the third command.
 	waitDialog(t, tt, a)
-	if !tt.HasText("bash pwd") {
+	if !tt.HasText("pwd") || !tt.HasText("Run command") {
 		t.Fatalf("the third dialog does not ask about pwd: %q", tt.Texts())
 	}
 	if err := tt.Click("Allow"); err != nil {

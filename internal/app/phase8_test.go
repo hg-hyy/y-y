@@ -20,7 +20,7 @@ func TestZeroConfigDefaults(t *testing.T) {
 	if cfg.provider() != "openai" {
 		t.Errorf("provider = %q, want openai", cfg.provider())
 	}
-	if cfg.Approval != "network" {
+	if cfg.Approval != "ask" {
 		t.Errorf("approval = %q, want network", cfg.Approval)
 	}
 	if got := cfg.sandboxMode(); got != sandbox.WorkspaceWrite {

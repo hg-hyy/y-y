@@ -168,7 +168,7 @@ func TestApprovalDialogNotifiesWhenHidden(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
 		modelTurn{text: "all done"},
 	)
-	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "ask"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -215,6 +215,9 @@ func TestQuestionDialogNotifiesWhenHidden(t *testing.T) {
 		t.Fatal("the question notification has no click handler")
 	}
 	if err := tt.Click("blue"); err != nil {
+		t.Fatalf("pick: %v", err)
+	}
+	if err := tt.Click("Send answer"); err != nil {
 		t.Fatalf("answer: %v", err)
 	}
 	waitTurnDone(t, tt, a, 2)

@@ -1,0 +1,234 @@
+// Links in an agent's reply: a file it mentions — as inline code, a Markdown
+// link or the name of an artifact card — opens in the side panel, and a web
+// link opens in the panel's browser.
+package app
+
+import (
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// artifactLink is one file name or path of a turn's artifacts to linkify.
+type artifactLink struct {
+	text string
+	dest string
+}
+
+// mdLinkPattern matches an existing Markdown link or image, whose text is
+// left alone so a mention inside it is not linked twice.
+var mdLinkPattern = regexp.MustCompile(`!?\[[^\]\n]*\]\([^)\n]*\)`)
+
+// replyMarkdown is the Markdown shown for a turn: the text as streamed, with
+// the names and paths of the files the turn produced turned into links that
+// open them in the side panel.
+func (a *app) replyMarkdown(t *turn) string {
+	text := t.text.Get()
+	if t == nil || t.artifacts == nil {
+		return text
+	}
+	arts := t.artifacts.Get()
+	if len(arts) == 0 {
+		return text
+	}
+	root := a.stepRoot(t)
+	seen := map[string]bool{}
+	var links []artifactLink
+	for _, art := range arts {
+		if art == nil || art.path == "" {
+			continue
+		}
+		abs := filepath.Clean(art.path)
+		dest := "yyfile:" + url.PathEscape(filepath.ToSlash(abs))
+		add := func(s string) {
+			s = strings.TrimSpace(s)
+			if s == "" || seen[s] {
+				return
+			}
+			seen[s] = true
+			links = append(links, artifactLink{text: s, dest: dest})
+		}
+		add(art.name)
+		if root != "" {
+			if rel, err := filepath.Rel(root, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				add(filepath.ToSlash(rel))
+			}
+		}
+		add(filepath.ToSlash(abs))
+	}
+	if len(links) == 0 {
+		return text
+	}
+	sort.Slice(links, func(i, j int) bool { return len(links[i].text) > len(links[j].text) })
+	return linkifyMarkdown(text, links)
+}
+
+// linkifyMarkdown replaces artifact mentions outside code blocks, inline code
+// and existing links with Markdown links to their files.
+func linkifyMarkdown(text string, links []artifactLink) string {
+	lines := strings.Split(text, "\n")
+	inFence := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		lines[i] = linkifyLine(line, links)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// linkifyLine replaces mentions in one line of Markdown, skipping inline
+// code spans and links already written in the line.
+func linkifyLine(line string, links []artifactLink) string {
+	if line == "" {
+		return line
+	}
+	protected := mdLinkPattern.FindAllStringIndex(line, -1)
+	pi := 0
+	inCode := false
+	var b strings.Builder
+	for i := 0; i < len(line); {
+		if pi < len(protected) && i == protected[pi][0] {
+			b.WriteString(line[protected[pi][0]:protected[pi][1]])
+			i = protected[pi][1]
+			pi++
+			continue
+		}
+		if line[i] == '`' {
+			inCode = !inCode
+			b.WriteByte(line[i])
+			i++
+			continue
+		}
+		if !inCode {
+			matched := false
+			for _, l := range links {
+				if strings.HasPrefix(line[i:], l.text) && mentionBoundary(line, i, len(l.text)) {
+					b.WriteString("[" + l.text + "](<" + l.dest + ">)")
+					i += len(l.text)
+					matched = true
+					break
+				}
+			}
+			if matched {
+				continue
+			}
+		}
+		b.WriteByte(line[i])
+		i++
+	}
+	return b.String()
+}
+
+// mentionBoundary reports whether a match at line[at:at+n] stands on its own:
+// the bytes around it are not part of a longer word or path.
+func mentionBoundary(line string, at, n int) bool {
+	isPart := func(c byte) bool {
+		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+			c == '_' || c == '-' || c == '.' || c == '/' || c == '\\'
+	}
+	if at > 0 && isPart(line[at-1]) {
+		return false
+	}
+	if end := at + n; end < len(line) && isPart(line[end]) {
+		return false
+	}
+	return true
+}
+
+// openReplyLink follows a link clicked in an agent's reply: a file link opens
+// in the side panel, a web link in the panel's browser.
+func (a *app) openReplyLink(dest string) {
+	dest = strings.TrimSpace(dest)
+	if dest == "" {
+		return
+	}
+	if strings.HasPrefix(dest, "yyfile:") {
+		raw := strings.TrimPrefix(dest, "yyfile:")
+		if unescaped, err := url.PathUnescape(raw); err == nil {
+			raw = unescaped
+		}
+		a.openLinkedPath(filepath.FromSlash(raw))
+		return
+	}
+	if strings.HasPrefix(dest, "http://") || strings.HasPrefix(dest, "https://") {
+		a.panel.Set(true)
+		a.panelTab.Set(tabWeb)
+		a.openPage(dest)
+		return
+	}
+	if !strings.Contains(dest, "://") && !strings.HasPrefix(dest, "mailto:") {
+		a.openLinkedPath(dest)
+	}
+}
+
+// openLinkedPath shows a workspace file named by a reply link in the side
+// panel, or says why it cannot.
+func (a *app) openLinkedPath(path string) {
+	root := defaultWorkspace()
+	if a.cur != nil {
+		root = a.chatRoot(a.cur)
+	}
+	abs, err := artifactPanelPath(root, path)
+	if err != nil {
+		if a.c != nil {
+			a.c.Toast(tr("Could not open ", "无法打开 ") + path + tr(": ", "：") + err.Error())
+		}
+		return
+	}
+	a.showInPanel(abs)
+}
+
+// codeFileLink turns inline code naming a file in the chat's workspace into
+// a link, so a reply that writes `snowy.html` or a path can be clicked open.
+func (a *app) codeFileLink(code string) (string, bool) {
+	c := strings.TrimSpace(code)
+	if c == "" || strings.ContainsAny(c, "\n\r`") {
+		return "", false
+	}
+	c = trimLineSuffix(c)
+	root := defaultWorkspace()
+	if a.cur != nil {
+		root = a.chatRoot(a.cur)
+	}
+	abs, err := artifactPanelPath(root, c)
+	if err != nil {
+		return "", false
+	}
+	return "yyfile:" + url.PathEscape(filepath.ToSlash(abs)), true
+}
+
+// trimLineSuffix drops a trailing :line, :line:col or #Lline reference from
+// a code span naming a file.
+func trimLineSuffix(s string) string {
+	if i := strings.Index(s, "#L"); i > 0 && digitsOnly(s[i+2:]) {
+		s = s[:i]
+	}
+	if i := strings.LastIndexByte(s, ':'); i > 0 && digitsOnly(s[i+1:]) {
+		s = s[:i]
+		if j := strings.LastIndexByte(s, ':'); j > 0 && digitsOnly(s[j+1:]) {
+			s = s[:j]
+		}
+	}
+	return s
+}
+
+// digitsOnly reports whether s is a non-empty run of digits.
+func digitsOnly(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}

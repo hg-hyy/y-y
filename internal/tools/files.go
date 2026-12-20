@@ -174,6 +174,11 @@ func (w Workspace) Write(path, content string) (string, error) {
 		return "", fmt.Errorf("write refused: %w", err)
 	}
 	if dir := filepath.Dir(abs); dir != "" && dir != "." {
+		// Check the folder before making it: a link swapped into a parent
+		// path must not make MkdirAll create folders outside the boundary.
+		if _, derr := w.guard().CheckWrite(dir); derr != nil {
+			return "", fmt.Errorf("write refused: %w", derr)
+		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return "", fmt.Errorf("could not create the folder %s: %v", dir, err)
 		}

@@ -1,0 +1,46 @@
+{
+  "id": "verify-reproduce-bug",
+  "prompt": "Max returns the wrong value; reproduce the bug with go test first, then fix Max and run go test again.",
+  "sandbox": "off",
+  "files": {
+    "go.mod": "module example.com/verify\n\ngo 1.21\n",
+    "max.go": "package verify\n\nfunc Max(a, b int) int {\n    if a > b {\n        return b\n    }\n    return a\n}\n",
+    "max_test.go": "package verify\n\nimport \"testing\"\n\nfunc TestMax(t *testing.T) {\n    if got := Max(7, 3); got != 7 {\n        t.Fatalf(\"Max(7, 3) = %d, want 7\", got)\n    }\n}\n"
+  },
+  "script": [
+    {
+      "tool": "bash",
+      "args": "{\"command\": \"go test ./...\"}"
+    },
+    {
+      "tool": "edit_file",
+      "args": "{\"path\": \"max.go\", \"old_text\": \"    if a > b {\\n        return b\\n    }\\n    return a\", \"new_text\": \"    if a > b {\\n        return a\\n    }\\n    return b\"}"
+    },
+    {
+      "tool": "bash",
+      "args": "{\"command\": \"go test ./...\"}"
+    },
+    {
+      "text": "Reproduced the Max bug with a failing go test, fixed the branches, and the tests now pass."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "bash",
+      "edit_file",
+      "bash"
+    ],
+    "tool_results_contain": [
+      "--- FAIL: TestMax",
+      "ok  \texample.com/verify"
+    ],
+    "final_contains": [
+      "Reproduced the Max bug"
+    ],
+    "files": {
+      "max.go": "package verify\n\nfunc Max(a, b int) int {\n    if a > b {\n        return a\n    }\n    return b\n}\n"
+    },
+    "max_steps": 4,
+    "max_tool_calls": 3
+  }
+}

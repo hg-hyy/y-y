@@ -38,6 +38,8 @@
 | 文档 | 说明 |
 |---|---|
 | [`agent-desktop-integration-plan.md`](agent-desktop-integration-plan.md) | 🟡 agent-desktop P0 接入方案（只读 MCP、参数红线、关停 7 个原生桌面工具、3–4 天） |
+| [`remote-control-plan.md`](remote-control-plan.md) | 🟡 远程接管方案：设计、安全与开发计划（方案 A：GUI 当宿主；待评审决策 D1–D9 + 纪律准入审计 + 网络与连通 + 安全性评估与治理（R1–R16 / 红线 / 治理规则 / 应急 Runbook / 分阶段安全验收）+ P0 契约 → P1 最小闭环 → P2 审批与控制 → P3 打磨） |
+| [`2026-12-20-side-chat-design.md`](2026-12-20-side-chat-design.md) | 🟢 `/side` 侧栏会话设计 + 裁剪版 v1 落地记录（`compact.Seed` 四段简报 6000 token 配额硬锚点不裁；隐藏临时只读会话注册在 `a.convs`、`meta.side` 启动清理、独立只读代理 `researchToolPool`+`readOnlyGate`、5 分钟墙钟；未做 `/side status`、审计 json、Esc、写权限） |
 
 ## 调研与审计（reference）
 
@@ -69,6 +71,11 @@
 | [`rsi.md`](rsi.md) | 🔵 RSI 全景（三道关/四级阶梯/自测题、172 method 论文全景、ConeCode RSI 子系统拆解与落地清单） |
 | [`docs-code-gap-audit.md`](docs-code-gap-audit.md) | 🔵 docs × 源码交叉验证（20 条断言 / 7 处不符：research 可记住、security §5 自相矛盾、多处过期数字） |
 | [`reference/README.md`](reference/README.md) | 🔵 TestStudio 参考文档索引（14 篇，`reference/teststudio/`） |
+| [`size-startup-mobile-research.md`](size-startup-mobile-research.md) | 🔵 体积 / 启动 / 手机端实测（安装包 14.7 MB、exe 66.6 MB；去 goja -14.9 MB；窗口 0.30 s、首帧 104 ms；iOS/Android 构建阻塞与三条路线） |
+| [`2026-12-20-long-running-harness-gap.md`](2026-12-20-long-running-harness-gap.md) | 🔵 长程 Agent Harness 工程清单 × yy 对照（27 项矩阵、P0 四缺口：Tiers 默认关 / run_script 与 prune 未外置 / 幂等键=CallID 且空 ID 无保护 / 无 run 级 checkpoint；已交叉验证并更正 16 处，§10；`as_of 4131552`） |
+| [`2026-12-20-rustxng-integration.md`](2026-12-20-rustxng-integration.md) | 🔵 RustXNG（SearXNG 的 Rust 版，自托管元搜索）能不能给 yy 用：本机实测 28.1 MB / 启动 222 ms / 38 引擎 / MCP 4 工具；无百度必应、中文不相关、有代理即禁用页读；AGPL 与三条接入路线 |
+| [`2026-12-20-multi-agent-cost-benefit.md`](2026-12-20-multi-agent-cost-benefit.md) | 🔵 多 Agent 必要性评估：墙钟 `T=max(分支)+串行`、成本 `C≈Σ(共享+任务)`、可靠性 `∏p×∏交接` 三组公式与算例；yy 三档建议（T0 保持 / T1 只读并行值得做 / T2 写 worker 暂缓，前置幂等+checkpoint+单写者锁+trace+信封）；6 项未验证；§8 核验记录（框架同轮工具调用默认串行）；T1 `fanout` 已落地（§9） |
+| [`2026-12-20-eval-verification-gap.md`](2026-12-20-eval-verification-gap.md) | 🟢 Osmani 五条验证判据 × yy eval/golden 差距表 + 落地记录（§8：yy.md 验证指令、bash 保尾截断、41–43 编码→验证 golden、只读 `yy eval` 子命令、台账 WrittenSince；P1/P2 其余未做） |
 
 ## 日志（log，只追加）
 

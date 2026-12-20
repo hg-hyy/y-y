@@ -26,7 +26,7 @@ import (
 	"yy/internal/policy"
 )
 
-// TestDecideTable covers the four modes for safe, dangerous, network and
+// TestDecideTable covers the three modes for safe, dangerous, network and
 // prohibited calls.
 func TestDecideTable(t *testing.T) {
 	cases := []struct {
@@ -45,21 +45,15 @@ func TestDecideTable(t *testing.T) {
 		{Auto, "read_file", `{"path":"a.txt"}`, Allow, "auto read_file"},
 		{Auto, "calculate", `{"expression":"1+1"}`, Allow, "auto calculate"},
 
-		// network: network calls ask as well.
-		{Network, "fetch_url", `{"url":"https://example.com"}`, Ask, "network fetch_url"},
-		{Network, "bash", `{"command":"curl https://example.com"}`, Ask, "network curl"},
-		{Network, "bash", `{"command":"ls -la"}`, Allow, "network safe bash"},
-		{Network, "write_file", `{"path":"a.txt","content":"hi"}`, Allow, "network write_file"},
-		{Network, "bash", `{"command":"rm -rf /"}`, Deny, "network red line"},
-
-		// always: every approval-required tool asks.
-		{Always, "bash", `{"command":"ls -la"}`, Ask, "always bash"},
-		{Always, "write_file", `{"path":"a.txt","content":"hi"}`, Ask, "always write_file"},
-		{Always, "edit_file", `{"path":"a.txt","old_text":"a","new_text":"b"}`, Ask, "always edit_file"},
-		{Always, "fetch_url", `{"url":"https://example.com"}`, Ask, "always fetch_url"},
-		{Always, "read_file", `{"path":"a.txt"}`, Allow, "always read_file"},
-		{Always, "calculate", `{"expression":"1+1"}`, Allow, "always calculate"},
-		{Always, "bash", `{"command":"rm -rf /"}`, Deny, "always red line"},
+		// ask: every approval-required tool asks, reads and arithmetic run.
+		{AskAll, "fetch_url", `{"url":"https://example.com"}`, Ask, "ask fetch_url"},
+		{AskAll, "bash", `{"command":"curl https://example.com"}`, Ask, "ask curl"},
+		{AskAll, "bash", `{"command":"ls -la"}`, Ask, "ask bash"},
+		{AskAll, "write_file", `{"path":"a.txt","content":"hi"}`, Ask, "ask write_file"},
+		{AskAll, "edit_file", `{"path":"a.txt","old_text":"a","new_text":"b"}`, Ask, "ask edit_file"},
+		{AskAll, "read_file", `{"path":"a.txt"}`, Allow, "ask read_file"},
+		{AskAll, "calculate", `{"expression":"1+1"}`, Allow, "ask calculate"},
+		{AskAll, "bash", `{"command":"rm -rf /"}`, Deny, "ask red line"},
 
 		// unsafe: nothing asks, but red lines still refuse.
 		{Unsafe, "bash", `{"command":"ls -la"}`, Allow, "unsafe bash"},
@@ -363,33 +357,33 @@ func TestBridgeSSEEndToEnd(t *testing.T) {
 			answer: AnswerAllow, wantAsk: 1, wantCalls: 1, wantText: []string{"ran bash: git push --force"},
 		},
 		{
-			name: "always asks and a deny reaches the tool result", mode: Always,
+			name: "ask asks and a deny reaches the tool result", mode: AskAll,
 			toolName: "bash", argName: "command", argValue: "ls -la",
 			answer: AnswerDeny, wantAsk: 1, wantCalls: 0,
 			wantText: []string{"must not be retried", ReasonDenied},
 		},
 		{
-			name: "always asks and a dismissed dialog is distinct", mode: Always,
+			name: "ask asks and a dismissed dialog is distinct", mode: AskAll,
 			toolName: "bash", argName: "command", argValue: "ls -la",
 			answer: AnswerCancel, wantAsk: 1, wantCalls: 0,
 			wantText: []string{"must not be retried", ReasonCancel},
 		},
 		{
-			name: "always asks and an expired dialog is distinct", mode: Always,
+			name: "ask asks and an expired dialog is distinct", mode: AskAll,
 			toolName: "bash", argName: "command", argValue: "ls -la",
 			answer: AnswerExpire, wantAsk: 1, wantCalls: 0,
 			wantText: []string{"must not be retried", ReasonExpire},
 		},
 		{
-			name: "network asks for a network call", mode: Network,
+			name: "ask asks for a network call", mode: AskAll,
 			toolName: "fetch_url", argName: "url", argValue: "https://example.com",
 			answer: AnswerDeny, wantAsk: 1, wantCalls: 0,
 			wantText: []string{"must not be retried", ReasonDenied},
 		},
 		{
-			name: "network allows a local command", mode: Network,
+			name: "ask asks for a local command too", mode: AskAll,
 			toolName: "bash", argName: "command", argValue: "ls -la",
-			wantAsk: 0, wantCalls: 1, wantText: []string{"ran bash: ls -la"},
+			answer: AnswerAllow, wantAsk: 1, wantCalls: 1, wantText: []string{"ran bash: ls -la"},
 		},
 		{
 			name: "unsafe dangerous bash runs without asking", mode: Unsafe,

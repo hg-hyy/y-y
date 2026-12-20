@@ -394,7 +394,7 @@ func TestResearchAsksInAlwaysMode(t *testing.T) {
 		modelTurn{text: "Stopped at the dialog."},
 	)
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(cfg *config) {
-		cfg.Approval = "always"
+		cfg.Approval = "ask"
 		cfg.enableToolGroups([]string{"research"})
 	})
 	tt.Type("find the loader")

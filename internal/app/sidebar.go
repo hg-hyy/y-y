@@ -42,8 +42,8 @@ func (a *app) sidebarView() {
 					ui.Icon(kit.PlusIcon).Style(s.FontSize(14), s.TextColor(fgMuted))
 					ui.Text(tr("New chat", "新聊天")).Style(s.FontSize(13), s.TextColor(fgMuted))
 				})
-			a.projectsView()
 			a.chatsView()
+			a.projectsView()
 		})
 		// The mark sits in its own area at the foot, below the list, so a
 		// longer list can never push it out of place. A click on it opens
@@ -77,15 +77,17 @@ func (a *app) sectionHeader(label string, open *ui.Signal[bool], trailing func()
 }
 
 // groupBody is the shared body of every sidebar group: a list that fills the
-// room it is given and scrolls on its own. Both groups use it, so PROJECTS
-// and CHATS end up the same height and scroll independently.
+// room it is given and scrolls on its own. Both groups use it, so CHATS and
+// PROJECTS end up the same height and scroll independently. The right
+// padding keeps the rows clear of the scroll bar, which paints over the
+// right edge of its view.
 func groupBody(body func()) {
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(body)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.PaddingRight(12)).Children(body)
 	})
 }
 
-// projectsView is the list of projects above the chats. It scrolls on its
+// projectsView is the list of projects below the chats. It scrolls on its
 // own, separate from the CHATS group.
 func (a *app) projectsView() {
 	a.sectionHeader(tr("PROJECTS", "项目"), a.projectsOpen, func() {
@@ -99,7 +101,7 @@ func (a *app) projectsView() {
 			}, func() {
 				ui.List(a.projects, func(p *project) int { return p.id }, func(p *project, _ ui.ListRow) {
 					a.projectGroup(p)
-				}).Style(s.MinHeight(0), s.Gap(6))
+				}).Style(s.MinHeight(0), s.Gap(2))
 			})
 		})
 	}, nil)
@@ -129,7 +131,7 @@ func (a *app) chatsView() {
 			}, func() {
 				ui.List(a.chats, func(c *conversation) int { return c.id }, func(c *conversation, _ ui.ListRow) {
 					a.convRow(c)
-				}).Style(s.MinHeight(0), s.Gap(8))
+				}).Style(s.MinHeight(0), s.Gap(2))
 			})
 		})
 	}, nil)
@@ -141,7 +143,7 @@ func (a *app) projectGroup(p *project) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 		a.projectRow(p)
 		ui.Show(p.open, func() {
-			ui.Column().Style(s.PaddingLeft(26), s.Gap(6)).Children(func() {
+			ui.Column().Style(s.PaddingLeft(26), s.Gap(2)).Children(func() {
 				ui.Show(func() bool { return len(a.chatsIn(p.id)) == 0 }, func() {
 					ui.Text(tr("No chats yet", "还没有聊天")).
 						Style(s.FontSize(10), s.TextColor(fgFaint), s.Padding(4, 6), s.MaxLines(1))
@@ -171,7 +173,7 @@ func (a *app) projectRow(p *project) {
 				p.open.Update(func(v bool) bool { return !v })
 			}).
 			Style(s.Grow(1), s.Padding(5, 6), s.Radius(7), s.Gap(8), s.Align(s.Center),
-				s.Cursor(s.CursorPointer), s.Hover(s.Background(bgField))).
+				s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
 			Children(func() {
 				ui.Icon(func() *ui.SVG {
 					if p.open.Get() {
@@ -222,18 +224,18 @@ func (a *app) convRow(c *conversation) {
 	active := func() bool { return a.active.Get() == c.id }
 	hovered := ui.NewSignal(false)
 	menuOpen := ui.NewSignal(false)
-	ui.Row().Style(s.Width(s.Fill), s.Padding(3, 4), s.Radius(9), s.Gap(2), s.Align(s.Center),
+	ui.Row().Style(s.Width(s.Fill), s.Padding(2, 3), s.Radius(9), s.Gap(2), s.Align(s.Center),
 		s.Background(func() s.Color {
 			if active() {
 				return bgFieldHover
 			}
 			return s.Transparent
 		}),
-		s.Hover(s.Background(bgField))).
+		s.Hover(s.Background(bgFieldHover))).
 		OnHover(func(in bool) { hovered.Set(in) }).
 		Children(func() {
 			ui.ButtonBase().Label(tr("Open chat", "打开聊天")).OnClick(open).
-				Style(s.Grow(1), s.MinWidth(0), s.Padding(5, 5), s.Radius(7), s.Gap(6),
+				Style(s.Grow(1), s.MinWidth(0), s.Padding(4, 5), s.Radius(7), s.Gap(6),
 					s.Align(s.Center), s.Cursor(s.CursorPointer)).
 				Children(func() {
 					ui.Show(func() bool { return c.isRunning() }, func() {
@@ -263,10 +265,20 @@ func (a *app) convRow(c *conversation) {
 								Style(s.FontSize(9.5), s.TextColor(fgFaint), s.MaxLines(1))
 						}, nil)
 					})
+					// A finished task carries a check mark; while a turn runs
+					// the spinner on the left stands for it instead.
+					ui.Show(func() bool {
+						return c.finished != nil && c.finished.Get() && !c.isRunning()
+					}, func() {
+						ui.Icon(kit.CheckIcon).Label(tr("Done", "已完成")).
+							Style(s.FontSize(11), s.TextColor(fgStepAdd))
+					}, nil)
+					// The time sits inside the pressable area, so a press on
+					// it opens the chat too instead of landing on dead space.
+					ui.Show(func() bool { return !hovered.Get() && !menuOpen.Get() }, func() {
+						ui.Text(when(c.began)).Style(s.FontSize(10), s.TextColor(fgFaint), s.MaxLines(1))
+					})
 				})
-			ui.Show(func() bool { return !hovered.Get() && !menuOpen.Get() }, func() {
-				ui.Text(when(c.began)).Style(s.FontSize(10), s.TextColor(fgFaint), s.MaxLines(1), s.Padding(0, 5))
-			})
 			ui.Show(func() bool { return hovered.Get() || menuOpen.Get() }, func() { a.convMenu(c, menuOpen) })
 		})
 }
@@ -298,19 +310,24 @@ const (
 	navMarkHotW float32 = 24
 	navMarkH    float32 = 2
 	navMarkGap  float32 = 6
+	// navRailInset keeps the rail clear of the thread's scroll bar track
+	// (thumb width 6 + 6 at the window's right edge).
+	navRailInset float32 = 14
 )
 
-// navRail is the strip at the thread's right edge: a mark per question, and
-// the panel of them as the pointer rests on it. It floats out of the flow so
-// the thread keeps the full room and stays lined up with the composer; only
-// the middle band around the marks takes the pointer.
+// navRail is the strip beside the thread's right edge: a mark per question,
+// and the panel of them as the pointer rests on it. It floats out of the flow
+// so the thread keeps the full room and stays lined up with the composer;
+// it sits left of the scroll bar's track (12 DIP at the edge), so the bar
+// never covers the marks. Only the middle band around the marks takes the
+// pointer.
 func (a *app) navRail() {
 	half := float32(48)
 	if h := float32(a.questionCount()*8+22) / 2; h > half {
 		half = h
 	}
 	rail := ui.Box().Style(
-		s.Position(s.Absolute), s.Right(0),
+		s.Position(s.Absolute), s.Right(navRailInset),
 		s.Width(func() float32 {
 			if a.questionCount() > 0 {
 				return 26
@@ -505,9 +522,12 @@ func (a *app) useModel(name string) bool {
 	if name == "" || name == a.cfg.Model {
 		return false
 	}
+	a.cfgMu.Lock()
 	a.cfg.Model = name
+	cfg := a.cfg
+	a.cfgMu.Unlock()
 	a.modelName.Set(name)
-	a.model.reset(a.cfg)
+	a.model.reset(cfg)
 	if err := a.cfg.save(); err != nil {
 		if a.c != nil {
 			a.c.Toast(tr("Could not save the model: ", "无法保存模型：") + err.Error())
@@ -554,7 +574,9 @@ func (a *app) useApproval(m approval.Mode) {
 	}
 	a.baseMode = m
 	a.approval.Set(int(m))
+	a.cfgMu.Lock()
 	a.cfg.Approval = m.String()
+	a.cfgMu.Unlock()
 	a.model.rebuild()
 	if err := a.cfg.save(); err != nil {
 		if a.c != nil {
@@ -593,7 +615,22 @@ func (a *app) toolRemembered(name, argsJSON string) bool {
 	if key == "" {
 		return false
 	}
+	a.rememberedMu.RLock()
+	defer a.rememberedMu.RUnlock()
 	return a.remembered != nil && a.remembered[key]
+}
+
+// rememberCall stores one call-level key for the rest of the session.
+func (a *app) rememberCall(key string) {
+	if key == "" {
+		return
+	}
+	a.rememberedMu.Lock()
+	if a.remembered == nil {
+		a.remembered = map[string]bool{}
+	}
+	a.remembered[key] = true
+	a.rememberedMu.Unlock()
 }
 
 // mode is when yy asks before it runs a tool right now.

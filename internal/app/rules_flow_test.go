@@ -40,14 +40,17 @@ func TestAlwaysAllowAddsPathRule(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(args)}},
 		modelTurn{text: "all done"},
 	)
-	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "network" })
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
 	sendPrompt(t, tt, "write a.txt")
 	waitDialog(t, tt, a)
-	if !tt.HasText("Always allow") {
-		t.Fatalf("the dialog has no always-allow button: %q", tt.Texts())
+	if !tt.HasText("Always allow calls like this") {
+		t.Fatalf("the dialog has no always-allow choice: %q", tt.Texts())
 	}
 	if !tt.HasText("path rule") {
 		t.Fatalf("the dialog does not say a path rule is added: %q", tt.Texts())
+	}
+	if err := tt.Click("Always allow calls like this"); err != nil {
+		t.Fatal(err)
 	}
 	if err := tt.Click("Always allow"); err != nil {
 		t.Fatal(err)
@@ -73,7 +76,7 @@ func TestAlwaysAllowAddsPathRule(t *testing.T) {
 		t.Fatalf("no write allow rule for a.txt in %+v", rules)
 	}
 	ws := sandbox.WorkspaceInfo{Root: dir, Mode: sandbox.WorkspaceWrite}
-	if d := approval.DecideCall(approval.Network, "write_file", string(args), ws); d.Verdict != approval.Allow {
+	if d := approval.DecideCall(approval.AskAll, "write_file", string(args), ws); d.Verdict != approval.Allow {
 		t.Fatalf("DecideCall after always allow = %v (%s), want allow", d.Verdict, d.Reason)
 	}
 	if !hasAudit("rule", "always", "path rule") {
@@ -92,11 +95,14 @@ func TestAlwaysAllowAddsStandingKey(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: string(args)}},
 		modelTurn{text: "all done"},
 	)
-	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "always" })
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
 	sendPrompt(t, tt, "run echo")
 	waitDialog(t, tt, a)
-	if !tt.HasText("Always allow") || !tt.HasText("later sessions") {
+	if !tt.HasText("Always allow calls like this") || !tt.HasText("later sessions") {
 		t.Fatalf("the dialog does not describe the standing allow: %q", tt.Texts())
+	}
+	if err := tt.Click("Always allow calls like this"); err != nil {
+		t.Fatal(err)
 	}
 	if err := tt.Click("Always allow"); err != nil {
 		t.Fatal(err)

@@ -24,8 +24,14 @@ func runScriptTool(a *app) tool.Tool {
 		ArgName:     "script",
 	}, func(ctx context.Context, script string) (string, error) {
 		ws := a.workspace(ctx)
-		env := tools.ScriptEnv{Workspace: ws, StoreDir: scriptStoreDir(ws.Session)}
-		if a.cfg.Tools.web() {
+		env := tools.ScriptEnv{
+			Workspace: ws,
+			StoreDir:  scriptStoreDir(ws.Session),
+			SaveLongOutput: func(full, out string) string {
+				return a.saveLongOutput(ctx, "script", full, out, tools.ScriptMaxOutput)
+			},
+		}
+		if a.cfgCopy().Tools.web() {
 			env.Fetch = fetchText
 		}
 		return toolText(tools.RunScript(ctx, script, env))

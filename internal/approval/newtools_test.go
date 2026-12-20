@@ -26,14 +26,14 @@ func TestNewToolsApproval(t *testing.T) {
 		want Verdict
 	}{
 		{Auto, "web_search", search, Allow},
-		{Network, "web_search", search, Ask},
-		{Always, "web_search", search, Ask},
+		{AskAll, "web_search", search, Ask},
+		{AskAll, "web_search", search, Ask},
 		{Unsafe, "web_search", search, Allow},
 		{Auto, "ssh", remote, Allow},
-		{Network, "ssh", remote, Ask},
-		{Always, "ssh", remote, Ask},
+		{AskAll, "ssh", remote, Ask},
+		{AskAll, "ssh", remote, Ask},
 		{Auto, "now", `{}`, Allow},
-		{Always, "now", `{}`, Allow},
+		{AskAll, "now", `{}`, Allow},
 		// A red line still wins in every mode, unsafe included.
 		{Unsafe, "ssh", `{"host":"alice@example.com","command":"rm -rf /"}`, Deny},
 		{Unsafe, "ssh", `{"host":"alice@example.com","command":"shutdown -h now"}`, Deny},

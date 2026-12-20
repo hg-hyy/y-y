@@ -1,10 +1,13 @@
 package app
 
 import (
+	"strconv"
 	"strings"
+	"time"
 
 	"yy/internal/applog"
 	"yy/internal/approval"
+	"yy/internal/prompt"
 	"yy/internal/sandbox"
 )
 
@@ -36,6 +39,15 @@ func (a *app) openSettings() {
 	a.fSound.Set(a.cfg.sound())
 	a.fTheme.Set(themeMode(a.cfg.Theme))
 	a.fLanguage.Set(a.cfg.language())
+	a.fReplyStyle.Set(a.cfg.replyStyle())
+	a.fRemoteOn.Set(a.cfg.Remote.enabled())
+	a.fRemoteListen.Set(a.cfg.Remote.listen())
+	a.fRemoteWorkspace.Set(a.cfg.Remote.workspace())
+	a.fRemoteTLSCert.Set(strings.TrimSpace(a.cfg.Remote.TLSCert))
+	a.fRemoteTLSKey.Set(strings.TrimSpace(a.cfg.Remote.TLSKey))
+	a.fRemoteTimeout.Set(itoa(int(a.cfg.Remote.approvalTimeout() / time.Second)))
+	a.fRemoteKeepAwake.Set(a.cfg.Remote.keepAwake())
+	a.refreshRemoteInfo()
 	a.fAutoCheck.Set(a.cfg.checkUpdates())
 	a.fSendKey.Set(a.cfg.Shortcuts.sendKey())
 	a.fVoiceKey.Set(a.cfg.Shortcuts.voiceKey())
@@ -68,6 +80,7 @@ func (a *app) saveSettings() {
 		}
 		return
 	}
+	a.cfgMu.Lock()
 	a.cfg.Provider = strings.TrimSpace(a.fProvider.Peek())
 	if a.cfg.Provider == "" {
 		a.cfg.Provider = "openai"
@@ -86,6 +99,7 @@ func (a *app) saveSettings() {
 	}
 	a.cfg.Theme = themeName(a.fTheme.Peek())
 	a.cfg.Language = (config{Language: a.fLanguage.Peek()}).language()
+	a.cfg.ReplyStyle = prompt.NormalizeStyle(a.fReplyStyle.Peek())
 	autoCheck := a.fAutoCheck.Peek()
 	a.cfg.CheckUpdates = &autoCheck
 	a.cfg.Shortcuts.Send = (shortcutConfig{Send: a.fSendKey.Peek()}).sendKey()
@@ -134,8 +148,30 @@ func (a *app) saveSettings() {
 	a.cfg.Notify = &notifyOn
 	soundOn := a.fSound.Peek()
 	a.cfg.Sound = &soundOn
-	a.model.reset(a.cfg)
-	a.modelName.Set(a.cfg.Model)
+	remoteAccessOn := a.fRemoteOn.Peek()
+	a.cfg.Remote.Enabled = &remoteAccessOn
+	a.cfg.Remote.Listen = strings.TrimSpace(a.fRemoteListen.Peek())
+	a.cfg.Remote.Workspace = strings.TrimSpace(a.fRemoteWorkspace.Peek())
+	a.cfg.Remote.TLSCert = strings.TrimSpace(a.fRemoteTLSCert.Peek())
+	a.cfg.Remote.TLSKey = strings.TrimSpace(a.fRemoteTLSKey.Peek())
+	remoteKeepAwake := a.fRemoteKeepAwake.Peek()
+	a.cfg.Remote.KeepAwake = &remoteKeepAwake
+	if secs, err := strconv.Atoi(strings.TrimSpace(a.fRemoteTimeout.Peek())); err == nil {
+		if secs < 0 {
+			secs = 0
+		}
+		if secs > 0 && secs < 60 {
+			secs = 60
+		}
+		if secs > 900 {
+			secs = 900
+		}
+		a.cfg.Remote.ApprovalTimeoutSeconds = &secs
+	}
+	cfg := a.cfg
+	a.cfgMu.Unlock()
+	a.model.reset(cfg)
+	a.modelName.Set(cfg.Model)
 	a.open.Set(false)
 	if err := saveAuthKeys(a.cfg.APIKey, a.cfg.STT.APIKey); err != nil {
 		applog.Printf("auth.json not saved: %v", err)
@@ -171,6 +207,7 @@ func (a *app) saveSettings() {
 	if a.c != nil {
 		a.applyTheme()
 	}
+	a.applyRemote(a.cfgCopy())
 	if a.c == nil {
 		return
 	}

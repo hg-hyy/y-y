@@ -82,7 +82,7 @@ const snapshotJS = `JSON.stringify((() => {
     const type = (el.getAttribute("type") || "").toLowerCase();
     const label = squash(
       el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.getAttribute("title") ||
-      el.getAttribute("alt") || el.innerText || el.value || el.getAttribute("name") || "", 100);
+      el.getAttribute("alt") || el.innerText || (type === "password" ? "" : el.value) || el.getAttribute("name") || "", 100);
     elements.push({ref: n, tag: tag, type: type, label: label, href: squash(el.getAttribute("href") || "", 200)});
   }
   const body = document.body ? String(document.body.innerText || "") : "";

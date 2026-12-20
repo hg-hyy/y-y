@@ -56,9 +56,9 @@ func TestToolSchemaBudget(t *testing.T) {
 	}
 	// The budget: descriptions plus schemas, all tools together. Raise it on
 	// purpose when a tool really needs more words.
-	budget := 9450 // 9429 measured, including the three background task tools and the three work-log tools
+	budget := 10300 // 10268 measured without the desktop group, including fanout, the three background task tools and the three work-log tools
 	if desktop.Supported() {
-		budget = 12800 // 12716 measured, including the nine desktop_* tools, the three background task tools and the three work-log tools
+		budget = 13600 // 13555 measured, including open_artifact, fanout (599), the nine desktop_* tools, the three background task tools and the three work-log tools
 	}
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)
@@ -140,6 +140,7 @@ func TestToolSchemasMarkRequiredFields(t *testing.T) {
 		{"skill_install", []string{"content"}, []string{"name", "force"}},
 		{"mcp_add", []string{"name"}, []string{"command", "args", "env", "url", "headers"}},
 		{"research", []string{"question"}, nil},
+		{"fanout", []string{"questions"}, []string{"max_chars_per"}},
 		{"bash_async", []string{"command"}, []string{"timeout_s", "description"}},
 		{"task_status", nil, []string{"id"}},
 		{"task_stop", []string{"id"}, nil},

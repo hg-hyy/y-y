@@ -58,13 +58,8 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 	switch m {
 	case Unsafe:
 		return Decision{Verdict: Allow}
-	case Always:
-		if RequiresApproval(n) {
-			return Decision{Verdict: Ask}
-		}
-		return Decision{Verdict: Allow}
-	case Network:
-		if policy.ReachesNetwork(n, argsJSON) || policy.IsDangerous(n, argsJSON) || externalTool(n) {
+	case AskAll:
+		if RequiresApproval(n) || policy.IsDangerous(n, argsJSON) || externalTool(n) {
 			return Decision{Verdict: Ask}
 		}
 		return Decision{Verdict: Allow}
@@ -83,7 +78,7 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 func RequiresApproval(name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
 	return policy.IsCommandTool(n) || policy.IsWriteTool(n) || n == "fetch_url" || n == "web_search" ||
-		n == "research" || policy.IsBrowserTool(n) || externalTool(n)
+		n == "research" || n == "fanout" || policy.IsBrowserTool(n) || externalTool(n)
 }
 
 // externalTool reports whether name runs code yy's own sandbox and red lines
@@ -267,7 +262,7 @@ func (c Call) Label() string {
 		if label != "ssh_file" {
 			return label
 		}
-	case "read_file", "write_file", "edit_file":
+	case "read_file", "write_file", "edit_file", "open_artifact":
 		if p := args["path"]; p != "" {
 			return c.Name + " " + oneLine(p, 100)
 		}
@@ -303,6 +298,10 @@ func (c Call) Label() string {
 		// and approvals.json, and may quote private text. Detail shows it in
 		// the dialog.
 		return "research"
+	case "fanout":
+		// Like research: the questions stay out of the label; fanoutDetail
+		// shows the count and the first question in the dialog.
+		return "fanout"
 	case "request_tools":
 		if g := oneLine(args["group"], 80); g != "" {
 			return "request_tools " + g
@@ -427,6 +426,11 @@ func (c Call) Detail() string {
 			return "Reads " + oneLine(p, 200) + "."
 		}
 		return "Reads a file on this computer."
+	case "open_artifact":
+		if p := args["path"]; p != "" {
+			return "Shows " + oneLine(p, 200) + " in the side panel."
+		}
+		return "Shows a file in the side panel."
 	case "calculate":
 		if e := args["expression"]; e != "" {
 			return "Evaluates " + oneLine(e, 200) + " on this computer."
@@ -460,6 +464,8 @@ func (c Call) Detail() string {
 				". It may read files, search the workspace, read memory or search the web, and returns a report; it cannot write files, run commands or ask you."
 		}
 		return "Runs a read-only research subagent in its own context: it may read files, search the workspace, read memory or search the web, and returns a report; it cannot write files, run commands or ask you."
+	case "fanout":
+		return fanoutDetail(c)
 	case "request_tools":
 		if g := oneLine(args["group"], 80); g != "" {
 			return "Unlocks the MCP server group " + g + " for this turn so its tools can be called by name; each of its tools still asks before it runs."
@@ -485,6 +491,7 @@ func AutoRule(mode func() Mode) toolapproval.AutoApprovalRule {
 		if mode != nil {
 			m = mode()
 		}
+		m = ModeFor(ctx, m)
 		return decide(ctx, m, c.FunctionCall.Name, c.FunctionCall.Arguments).Verdict == Allow, nil
 	}
 }
@@ -505,7 +512,7 @@ func ClassifierRule(mode func() Mode, classify ClassifyFunc) toolapproval.AutoAp
 		if mode != nil {
 			m = mode()
 		}
-		if m == Always {
+		if m == AskAll || NoAuto(ctx) {
 			return false, nil
 		}
 		name, args := c.FunctionCall.Name, c.FunctionCall.Arguments

@@ -15,16 +15,16 @@ func TestExternalToolsAskInEveryModeButUnsafe(t *testing.T) {
 		want Verdict
 	}{
 		{"mcp__fake__echo", Auto, Ask},
-		{"mcp__fake__echo", Network, Ask},
-		{"mcp__fake__echo", Always, Ask},
+		{"mcp__fake__echo", AskAll, Ask},
+		{"mcp__fake__echo", AskAll, Ask},
 		{"mcp__fake__echo", Unsafe, Allow},
 		{"run_skill_script", Auto, Ask},
-		{"run_skill_script", Network, Ask},
-		{"run_skill_script", Always, Ask},
+		{"run_skill_script", AskAll, Ask},
+		{"run_skill_script", AskAll, Ask},
 		{"run_skill_script", Unsafe, Allow},
 		{"load_skill", Auto, Allow},
 		{"read_skill_resource", Auto, Allow},
-		{"load_skill", Always, Allow},
+		{"load_skill", AskAll, Allow},
 	}
 	for _, tc := range cases {
 		if got := tc.mode.Decide(tc.name, `{}`).Verdict; got != tc.want {
@@ -34,7 +34,7 @@ func TestExternalToolsAskInEveryModeButUnsafe(t *testing.T) {
 }
 
 func TestRequiresApprovalForExternalTools(t *testing.T) {
-	for _, name := range []string{"mcp__fake__echo", "MCP__Fake__Echo", "run_skill_script", " run_skill_script ", "research"} {
+	for _, name := range []string{"mcp__fake__echo", "MCP__Fake__Echo", "run_skill_script", " run_skill_script ", "research", "fanout"} {
 		if !RequiresApproval(name) {
 			t.Errorf("RequiresApproval(%q) = false, want true", name)
 		}
@@ -58,8 +58,8 @@ func TestResearchToolPolicy(t *testing.T) {
 		want Verdict
 	}{
 		{Auto, Allow},
-		{Network, Ask},
-		{Always, Ask},
+		{AskAll, Ask},
+		{AskAll, Ask},
 		{Unsafe, Allow},
 	} {
 		if got := tc.mode.Decide("research", `{"question":"where is x"}`).Verdict; got != tc.want {
@@ -134,5 +134,45 @@ func TestLabelsForExternalTools(t *testing.T) {
 	secret := Call{Name: "mcp__agent-desktop__desktop_type", Arguments: `{"text":"hunter2-password"}`}
 	if label := secret.Label(); strings.Contains(label, "hunter2") {
 		t.Errorf("MCP label leaks arguments: %q", label)
+	}
+}
+
+// TestFanoutToolPolicy checks the fanout tool matches research: read-only
+// subagents that may reach the network, so it asks once for the whole call in
+// ask mode, allows itself in auto and unsafe, can never be remembered, and
+// its dialog label shows only the tool name while the detail names the
+// questions and how many subagents run in parallel.
+func TestFanoutToolPolicy(t *testing.T) {
+	args := `{"questions":["where is the config loader?","where are the tests?"]}`
+	if caps := ToolCaps("fanout", args); caps != CapFSRead|CapNet {
+		t.Errorf("ToolCaps(fanout) = %v, want fs.read|net", caps)
+	}
+	for _, tc := range []struct {
+		mode Mode
+		want Verdict
+	}{
+		{Auto, Allow},
+		{AskAll, Ask},
+		{Unsafe, Allow},
+	} {
+		if got := tc.mode.Decide("fanout", args).Verdict; got != tc.want {
+			t.Errorf("fanout in %s = %v, want %v", tc.mode, got, tc.want)
+		}
+	}
+	if Rememberable("fanout") || CanAlwaysAllow("fanout", args, "/work") {
+		t.Error("fanout must never be rememberable or always-allowed")
+	}
+	call := Call{Name: "fanout", Arguments: args}
+	if got := call.Label(); got != "fanout" {
+		t.Errorf("Label() = %q, want fanout", got)
+	}
+	got := call.Detail()
+	for _, want := range []string{"2 read-only research subagents in parallel", "where is the config loader?", "cannot write files"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Detail() = %q, want it to contain %q", got, want)
+		}
+	}
+	if single := (Call{Name: "fanout", Arguments: `{"questions":["where is x?"]}`}).Detail(); !strings.Contains(single, "where is x?") {
+		t.Errorf("single-question Detail() = %q", single)
 	}
 }

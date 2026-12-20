@@ -114,29 +114,53 @@ func validWorktreeBranch(name string) bool {
 	return true
 }
 
-// worktreeCommand answers /worktree: with no argument it shows the chat's
-// worktree, "off" removes it, and any other word creates one on a new branch
-// of that name.
+// worktreeCommand answers /worktree: with no argument (or "status") it
+// shows the chat's worktree, "list" lists every worktree on this machine,
+// "off [--force]" removes the chat's worktree, and any other first word
+// creates one on a new branch of that name, optionally from the base named
+// second (a branch, tag or commit; HEAD when omitted). Removing a worktree
+// whose branch still has unmerged commits, or whose folder has uncommitted
+// changes, is refused unless --force is given.
 func (a *app) worktreeCommand(cmd, arg string) {
 	c := a.cur
 	if c == nil {
 		return
 	}
-	arg = strings.TrimSpace(arg)
-	switch strings.ToLower(arg) {
+	fields := strings.Fields(strings.TrimSpace(arg))
+	head := ""
+	if len(fields) > 0 {
+		head = strings.ToLower(fields[0])
+	}
+	switch head {
 	case "", "status":
 		if c.worktree != "" && !validWorktreeDir(c.sid, c.worktree) {
 			applog.Printf("chat %s: ignoring worktree %q from meta.json: not this chat's worktree folder", c.sid, c.worktree)
-			c.worktree, c.worktreeBranch = "", ""
+			c.worktree, c.worktreeBranch, c.worktreeBase = "", "", ""
 			a.persistMeta(c)
 		}
 		if c.worktree == "" {
-			a.notice(cmd, tr("This chat has no worktree yet: /worktree <branch> creates one on a new branch of the project, so parallel chats do not share the same files.", "当前聊天还没有独立工作树：/worktree <分支名> 会在项目的新分支上创建一个，避免并行聊天互相覆盖文件。"))
+			a.notice(cmd, tr("This chat has no worktree yet: /worktree <branch> [base] creates one on a new branch of the project (from HEAD, or from the given branch, tag or commit), so parallel chats do not share the same files.",
+				"当前聊天还没有独立工作树：/worktree <分支名> [基线] 会在项目的新分支上创建一个（默认从 HEAD，也可指定分支、标签或提交），避免并行聊天互相覆盖文件。"))
 			return
 		}
-		a.notice(cmd, fmt.Sprintf(tr("This chat works in its own worktree: %s (branch %s). /worktree off removes it and returns to the project folder.", "当前聊天正在独立工作树中工作：%s（分支 %s）。/worktree off 会移除它并回到项目目录。"), c.worktree, c.worktreeBranch))
+		a.notice(cmd, fmt.Sprintf(tr("This chat works in its own worktree: %s (branch %s, base %s). /worktree off removes it and returns to the project folder; /worktree list shows every worktree on this machine.",
+			"当前聊天正在独立工作树中工作：%s（分支 %s，基线 %s）。/worktree off 会移除它并回到项目目录；/worktree list 列出本机的全部工作树。"), c.worktree, c.worktreeBranch, baseOrHEAD(c.worktreeBase)))
+		return
+	case "list", "ls":
+		a.notice(cmd, a.worktreeListText())
 		return
 	case "off", "remove":
+		force := false
+		for _, f := range fields[1:] {
+			if f == "--force" || f == "-f" || strings.EqualFold(f, "force") {
+				force = true
+			}
+		}
+		if len(fields) > 1 && !force {
+			a.notice(cmd, tr("Unknown option for /worktree off: use /worktree off, or /worktree off --force to discard unmerged work.",
+				"/worktree off 的选项无法识别：请用 /worktree off，或用 /worktree off --force 丢弃未合并的工作。"))
+			return
+		}
 		if c.worktree == "" {
 			a.notice(cmd, tr("This chat has no worktree to remove.", "当前聊天没有可移除的工作树。"))
 			return
@@ -144,6 +168,12 @@ func (a *app) worktreeCommand(cmd, arg string) {
 		if c.busy {
 			a.notice(cmd, tr("Stop the run first: /worktree only changes folders between turns.", "请先停止正在运行的任务：/worktree 只能在两轮之间切换目录。"))
 			return
+		}
+		if !force {
+			if msg, blocked := a.worktreeOffBlock(c); blocked {
+				a.notice(cmd, msg)
+				return
+			}
 		}
 		dir, branch := c.worktree, c.worktreeBranch
 		if err := a.removeWorktree(c); err != nil {
@@ -156,58 +186,130 @@ func (a *app) worktreeCommand(cmd, arg string) {
 		a.notice(cmd, fmt.Sprintf(tr("Removed the worktree %s (branch %s); this chat works in the project folder again.", "已移除工作树 %s（分支 %s），当前聊天回到项目目录工作。"), dir, branch))
 		return
 	}
-	if c.busy {
-		a.notice(cmd, tr("Stop the run first: /worktree only changes folders between turns.", "请先停止正在运行的任务：/worktree 只能在两轮之间切换目录。"))
+	if len(fields) > 2 {
+		a.notice(cmd, tr("Usage: /worktree <branch> [base] · /worktree list · /worktree off [--force]",
+			"用法：/worktree <分支名> [基线] · /worktree list · /worktree off [--force]"))
 		return
 	}
-	if c.worktree != "" {
-		a.notice(cmd, fmt.Sprintf(tr("This chat already works in a worktree (%s). Run /worktree off first.", "当前聊天已经在独立工作树中（%s），请先执行 /worktree off。"), c.worktree))
+	branch, base := fields[0], ""
+	if len(fields) == 2 {
+		base = fields[1]
+	}
+	dir, err := a.createWorktree(c, branch, base)
+	if err != nil {
+		a.notice(cmd, err.Error())
 		return
+	}
+	a.notice(cmd, fmt.Sprintf(tr("This chat now works in its own worktree: %s on branch %s (from %s). Files, snapshots and /undo follow it; deleting the chat removes the worktree and branch.",
+		"当前聊天改为在独立工作树中工作：%s（分支 %s，基线 %s）。文件、快照与 /undo 都跟随它；删除聊天时会移除工作树与分支。"), dir, branch, baseOrHEAD(base)))
+}
+
+// createWorktree creates the chat's worktree on a new branch from base (HEAD
+// when empty). Every check runs before git touches anything, and the error
+// text is the sentence the person reads.
+func (a *app) createWorktree(c *conversation, branch, base string) (string, error) {
+	if c == nil {
+		return "", fmt.Errorf("%s", tr("No chat is open.", "当前没有打开的聊天。"))
+	}
+	if c.side {
+		return "", fmt.Errorf("%s", tr("A side chat is read-only and cannot have a worktree.", "侧栏对话是只读的，不能创建独立工作树。"))
+	}
+	if c.busy {
+		return "", fmt.Errorf("%s", tr("Stop the run first: /worktree only changes folders between turns.", "请先停止正在运行的任务：/worktree 只能在两轮之间切换目录。"))
+	}
+	if c.worktree != "" {
+		return "", fmt.Errorf("%s", fmt.Sprintf(tr("This chat already works in a worktree (%s). Run /worktree off first.", "当前聊天已经在独立工作树中（%s），请先执行 /worktree off。"), c.worktree))
 	}
 	p := a.projectByID(c.proj)
 	if p == nil || strings.TrimSpace(p.path) == "" {
-		a.notice(cmd, tr("/worktree needs a git project: this chat is not under a project folder, so it keeps using the default workspace.", "/worktree 需要 git 项目：当前聊天不在项目目录下，会继续使用默认工作区。"))
-		return
+		return "", fmt.Errorf("%s", tr("/worktree needs a git project: this chat is not under a project folder, so it keeps using the default workspace.", "/worktree 需要 git 项目：当前聊天不在项目目录下，会继续使用默认工作区。"))
 	}
 	root := tools.GitRoot(p.path)
 	if root == "" {
-		a.notice(cmd, tr("/worktree needs a git repository: this project folder is not one, so nothing changed.", "/worktree 需要 git 仓库：当前项目目录不是 git 仓库，未做任何改动。"))
-		return
+		return "", fmt.Errorf("%s", tr("/worktree needs a git repository: this project folder is not one, so nothing changed.", "/worktree 需要 git 仓库：当前项目目录不是 git 仓库，未做任何改动。"))
 	}
-	branch := arg
+	branch = strings.TrimSpace(branch)
 	if !validWorktreeBranch(branch) {
-		a.notice(cmd, tr("That branch name is not valid: use plain letters, digits, '/', '-', '_' or '.', without spaces or '..'.", "分支名无效：只能使用字母、数字、'/'、'-'、'_' 或 '.'，不能包含空格或 '..'。"))
-		return
+		return "", fmt.Errorf("%s", tr("That branch name is not valid: use plain letters, digits, '/', '-', '_' or '.', without spaces or '..'.", "分支名无效：只能使用字母、数字、'/'、'-'、'_' 或 '.'，不能包含空格或 '..'。"))
+	}
+	baseRef := "HEAD"
+	if strings.TrimSpace(base) != "" {
+		resolved, err := resolveWorktreeBase(root, base)
+		if err != nil {
+			return "", err
+		}
+		baseRef = resolved
 	}
 	dir, err := gitWorktreeDir(c.sid)
 	if err != nil {
-		a.notice(cmd, tr("Could not find the worktrees folder: ", "无法找到工作树目录：")+err.Error())
-		return
+		return "", fmt.Errorf("%s", tr("Could not find the worktrees folder: ", "无法找到工作树目录：")+err.Error())
 	}
 	if _, err := os.Stat(dir); err == nil {
-		a.notice(cmd, fmt.Sprintf(tr("A worktree folder already exists at %s; remove it first.", "工作树目录已存在：%s，请先移除。"), dir))
-		return
+		return "", fmt.Errorf("%s", fmt.Sprintf(tr("A worktree folder already exists at %s; remove it first.", "工作树目录已存在：%s，请先移除。"), dir))
 	}
-	// The new branch starts at the repository's HEAD; existing branches are
-	// refused (-b) so the chat never shares a branch's working state.
-	if out, err := runGit(root, "worktree", "add", "-b", branch, dir, "HEAD"); err != nil {
+	// The new branch starts at baseRef (HEAD unless the person named a
+	// branch, tag or commit); existing branches are refused (-b) so the chat
+	// never shares a branch's working state.
+	if out, err := runGit(root, "worktree", "add", "-b", branch, dir, baseRef); err != nil {
 		msg := out
 		if msg == "" {
 			msg = err.Error()
 		}
-		a.notice(cmd, tr("Could not create the worktree: ", "无法创建工作树：")+msg)
-		return
+		return "", fmt.Errorf("%s", tr("Could not create the worktree: ", "无法创建工作树：")+msg)
 	}
 	c.worktree = dir
 	c.worktreeBranch = branch
+	c.worktreeBase = baseRef
 	a.persistMeta(c)
 	a.followProject()
-	applog.Printf("worktree created for chat %s: %s (branch %s)", c.sid, dir, branch)
-	a.notice(cmd, fmt.Sprintf(tr("This chat now works in its own worktree: %s on branch %s. Files, snapshots and /undo follow it; deleting the chat removes the worktree and branch.", "当前聊天改为在独立工作树中工作：%s（分支 %s）。文件、快照与 /undo 都跟随它；删除聊天时会移除工作树与分支。"), dir, branch))
+	applog.Printf("worktree created for chat %s: %s (branch %s, base %s)", c.sid, dir, branch, baseRef)
+	return dir, nil
 }
 
-// removeWorktree removes a chat's worktree and the branch yy made for it,
-// then clears the chat's fields. A missing folder is not an error. A folder
+// validWorktreeBase keeps a base ref reasonable: a branch, tag, remote ref or
+// revision such as HEAD~1, never an option or a revision range.
+func validWorktreeBase(name string) bool {
+	if name == "" || len(name) > 200 || strings.HasPrefix(name, "-") {
+		return false
+	}
+	if strings.Contains(name, "..") || strings.Contains(name, "@{") || strings.Contains(name, "\\") {
+		return false
+	}
+	for _, r := range name {
+		if r == ' ' || r == '\t' || r == '\n' || r == ':' || r == '?' || r == '*' ||
+			r == '[' || r == '\x7f' || unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveWorktreeBase checks that base names a commit in root and returns the
+// ref to give git worktree add.
+func resolveWorktreeBase(root, base string) (string, error) {
+	base = strings.TrimSpace(base)
+	if !validWorktreeBase(base) {
+		return "", fmt.Errorf("%s", tr("That base is not valid: name a branch, tag or commit such as HEAD, main or v1.0.0.", "基线无效：请填写分支、标签或提交，例如 HEAD、main 或 v1.0.0。"))
+	}
+	if out, err := runGit(root, "rev-parse", "--verify", "--quiet", base+"^{commit}"); err != nil || strings.TrimSpace(out) == "" {
+		return "", fmt.Errorf("%s", fmt.Sprintf(tr("Base not found in this repository: %s", "仓库中找不到该基线：%s"), base))
+	}
+	return base, nil
+}
+
+// baseOrHEAD names the base a worktree was created from, HEAD when the chat
+// recorded none (worktrees made before the base was stored).
+func baseOrHEAD(base string) string {
+	if strings.TrimSpace(base) == "" {
+		return "HEAD"
+	}
+	return base
+}
+
+// removeWorktree force-removes a chat's worktree and the branch yy made for
+// it, then clears the chat's fields; /worktree off and the dialog check
+// worktreeOffBlock first and pass only with --force, while deleting a chat
+// removes its worktree outright. A missing folder is not an error. A folder
 // that is not this chat's own worktree folder is refused and forgotten: the
 // path comes from meta.json, which any shell can rewrite.
 func (a *app) removeWorktree(c *conversation) error {
@@ -257,7 +359,7 @@ func (a *app) removeWorktree(c *conversation) error {
 // chatRoot is the folder the chat works in: its worktree when it has one,
 // otherwise its project folder, otherwise the default workspace.
 func (a *app) chatRoot(c *conversation) string {
-	if c != nil && c.worktree != "" && validWorktreeDir(c.sid, c.worktree) {
+	if c != nil && c.worktree != "" && (c.side || validWorktreeDir(c.sid, c.worktree)) {
 		return c.worktree
 	}
 	if c != nil {

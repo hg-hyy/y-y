@@ -64,7 +64,7 @@ func (a *app) securityNav(label string, tab int) {
 func (a *app) settingsSecurityPolicy() {
 	settingsPage(func() {
 		settingsCard(tr("Approval policy", "审批策略"), func() {
-			a.selectField(tr("Approval mode", "审批模式"), a.fApproval, []string{"auto", "network", "always"}, approvalName)
+			a.selectField(tr("Approval mode", "审批模式"), a.fApproval, []string{"auto", "ask"}, approvalName)
 		})
 		settingsCard(tr("Standing allows", "始终允许"), a.settingsStandingAllows)
 		a.settingsApprovalLog()
@@ -99,6 +99,7 @@ func (a *app) settingsSecurityRecords() {
 	settingsPage(func() {
 		settingsCard(tr("Trusted folders", "信任目录"), a.settingsTrust)
 		settingsCard(tr("Hooks", "Hooks"), a.settingsHooks)
+		a.settingsRemote()
 		settingsCard(tr("Snapshots", "快照"), func() {
 			settingsRow(tr("Snapshots kept per chat", "每个聊天保留快照数"), func() {
 				ui.TextInput(a.fSnapKeep).Placeholder("20").

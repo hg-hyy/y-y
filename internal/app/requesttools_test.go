@@ -186,7 +186,7 @@ func TestRequestToolsLockedWithoutRequest(t *testing.T) {
 	})
 	sendPrompt(t, tt, "use small")
 	waitDialog(t, tt, a)
-	if !tt.HasText("request_tools small") {
+	if !tt.HasText("request_tools") || !tt.HasText("Unlocks the MCP server group small for this turn") {
 		t.Fatalf("unlock dialog = %q", tt.Texts())
 	}
 	if err := tt.Click("Allow"); err != nil {

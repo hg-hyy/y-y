@@ -12,11 +12,21 @@ import (
 )
 
 // Event is one line of a session's journal.jsonl: what happened, and when.
+// The turn_start, tool and turn_end events also carry the fields the state
+// index folds: the goal and plan of the turn, and the call id, tool, argument
+// digest and outcome of each tool call, so a restart can list what already
+// completed instead of starting the turn over.
 type Event struct {
-	At   time.Time `json:"at"`
-	Type string    `json:"type"`
-	Turn int       `json:"turn,omitempty"`
-	Text string    `json:"text,omitempty"`
+	At     time.Time `json:"at"`
+	Type   string    `json:"type"`
+	Turn   int       `json:"turn,omitempty"`
+	Text   string    `json:"text,omitempty"`
+	CallID string    `json:"call_id,omitempty"`
+	Tool   string    `json:"tool,omitempty"`
+	Digest string    `json:"digest,omitempty"`
+	Failed bool      `json:"failed,omitempty"`
+	Goal   string    `json:"goal,omitempty"`
+	Plan   string    `json:"plan,omitempty"`
 }
 
 // journalMu serialises appends across sessions, so two chats writing at once
@@ -56,7 +66,15 @@ func AppendEvent(dir string, ev Event) error {
 		f.Close()
 		return err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+	// The state index follows the events it cares about: turn_start, tool,
+	// turn_end and clear. Other events leave state.json untouched.
+	if stateEventType(ev.Type) {
+		return foldState(dir, ev)
+	}
+	return nil
 }
 
 // Events reads a session's journal in order. A missing journal is empty; a

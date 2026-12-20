@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-19 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§85）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-20 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§86）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -83,6 +83,8 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 - 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§85）。
 
 ## 3. 未做与下一步
+
+- **远程接管（方案 A，2026-12-20 已开工）**：`docs/remote-control-plan.md` 的 P0/P1 与 P2 代码验收完成、P3 只读跟随完成；入口在 设置 › 安全 › 信任与记录 ›「远程接管」卡片（默认关）。Android 客户端在 `mobile/`（原生 MyGo 应用「yy 远程」，复用 `internal/remoteclient`），已出 0.2.0 APK：`dist/yy-remote-0.2.0-android-arm64.apk`（17.0 MB）与 `dist/yy-remote-0.2.0-android-universal.apk`（47.4 MB），调试签名；首轮真机反馈已修会话 `<context>`/`[harness]` 过滤与 `yy_screen` 超时（见 `handover-log.md` §88），第二轮修发送按钮 `KeepFocus`、`yy_read_session` 先过滤再截断、配对密钥复用（重配对更新同一设备卡）、选区操作条位置/顺序/无 `>`、右侧栏最小宽度按钮固定（见 §90）；构建 `go tool mygo build -platform android mobile`（NDK r28c 已装于 SDK `ndk/28.2.13676358`，Gradle 走腾讯镜像）。剩余：真机走查（Android 装 APK 连桌面、iOS 经 Tailscale 或同网段）、真机抓包与演练记录、二维码/Web Push/会话列表实时推送（先评审）、二进制增量实测、Android 系统返回键与后台推送；明细见该文档 §11。门禁命令加 `go test ./internal/remote ./internal/remoteclient ./mobile ./internal/app -run 'TestRemote|TestSecurityCommitments|TestPair|TestViews' -count=1`。
 
 0. **P6 发布与人工验收（剩余步骤）**：v0.2.0 本地构建与版本/CHANGELOG 已就绪，真机反馈的设置 › 工具折叠卡片、安全页顺序、聊天切换/启动性能、浅色侧栏悬浮高亮与低完整性启动配置档已修复并重建（见 §2 与 `handover-log.md` §82–§85）；剩余：把新 `yy.exe` 放在工作区外复测（解除 SmartScreen 锁定或走安装包，最好从普通桌面/终端启动而非 arke 沙箱 shell，以继续使用 `~/.yy`）、复测切换聊天与启动耗时与浅色悬浮、推 `v0.2.0` 标签并确认 `release.yml` 三作业与增量包/签名清单齐全，真机走查设置页「工具」卡片、默认面、旧配置迁移、`v0.1.4 → v0.2.0` 自更新与回滚，补做 v0.1.4 人工验证与真机 GUI 六场景。P5 已完成（见 §2，默认关），P4/P3 已完成。
 1. **拆包 Phase 4（未做）**：抽 UI 四包（`transcript` → `chatside` → `panel` → `settings`），视图函数从 `func (a *app)` 改为 `func (s *State) (c *ui.Context)`，对应测试迁出 `package app`；`app` 收敛为 composition root（Phase 5）。路线与约束见 [`internal-app-optimization.md`](internal-app-optimization.md)。

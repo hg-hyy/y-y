@@ -24,14 +24,14 @@ func TestAuditRedactsExternalToolInput(t *testing.T) {
 	trusted := true
 	on := true
 	a, tt := appInProject(t, t.TempDir(), baseURL, &trusted, func(c *config) {
-		c.Approval = "always"
+		c.Approval = "ask"
 		c.MCPServers = map[string]mcp.Server{"s": {URL: url}}
 		c.MCP = mcpConfig{MountTools: &on}
 	})
 	sendPrompt(t, tt, "run both")
 
 	waitDialog(t, tt, a)
-	if !tt.HasText("request_tools s") {
+	if !tt.HasText("request_tools") || !tt.HasText("Unlocks the MCP server group s for this turn") {
 		t.Fatalf("the dialog does not name the requested group: %q", tt.Texts())
 	}
 	if err := tt.Click("Allow"); err != nil {
@@ -39,7 +39,7 @@ func TestAuditRedactsExternalToolInput(t *testing.T) {
 	}
 
 	waitDialog(t, tt, a)
-	if !tt.HasText("mcp s echo") {
+	if !tt.HasText("Calls the MCP tool echo on server s.") || !tt.HasText("mcp__s__echo") {
 		t.Fatalf("the dialog does not name the MCP call: %q", tt.Texts())
 	}
 	if tt.HasText("hunter2-mcp-secret") {
@@ -51,7 +51,7 @@ func TestAuditRedactsExternalToolInput(t *testing.T) {
 
 	// The CLI command still asks because dbx --allow-writes is sensitive.
 	waitDialog(t, tt, a)
-	if !tt.HasText("bash dbx query local") {
+	if !tt.HasText("dbx query local") || !tt.HasText("Run command") {
 		t.Fatalf("the dialog does not name the CLI command: %q", tt.Texts())
 	}
 	if err := tt.Click("Deny"); err != nil {

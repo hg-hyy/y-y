@@ -103,6 +103,7 @@ var toolTexts = map[string][2]string{
 	"skill_install":      {"Install a skill from SKILL.md text into the user's skills folder.", "根据 SKILL.md 文本把技能安装到用户技能目录"},
 	"mcp_add":            {"Add a stdio or HTTP MCP server to config.json (replaces same name).", "向 config.json 添加 stdio 或 HTTP MCP 服务（同名则替换）"},
 	"research":           {"Delegate a research question to a read-only subagent with its own context; it reads files, memory or the web and returns a report. It cannot write files, run commands or ask the user.", "把调研问题交给只读子代理（独立上下文）；它可读取文件、记忆或网页并返回报告，不能写文件、执行命令或询问用户"},
+	"fanout":             {"Run 1-3 independent research questions in parallel, each in its own read-only subagent context, and return their numbered reports together. Use when the questions do not depend on each other's answers; it cannot write files, run commands or ask the user.", "并行运行 1–3 个独立调研问题（各自独立的只读子代理上下文），按序号合并返回报告；各问题互不依赖时使用，不能写文件、执行命令或询问用户"},
 }
 
 // toolGroupLabel names a tool group in the interface language.

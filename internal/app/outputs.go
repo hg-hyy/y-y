@@ -46,11 +46,20 @@ func (a *app) saveOutputFile(ctx context.Context, kind, content string) (string,
 		return "", ""
 	}
 	outDir := filepath.Join(dir, "outputs")
+	name := fmt.Sprintf("%s-turn-%04d-%d.txt", kind, rc.turn, time.Now().UnixNano())
+	return writeOutputFile(outDir, name, content)
+}
+
+// writeOutputFile writes one saved output under outDir: the folder stays
+// under its quota (the oldest outputs go first), and a file larger than
+// outputFileMaxBytes keeps only its first and last outputFileKeepBytes
+// bytes. It returns the path and a note for the tool result, or "" when the
+// write could not be made.
+func writeOutputFile(outDir, name, content string) (string, string) {
 	if err := os.MkdirAll(outDir, 0o700); err != nil {
 		applog.Printf("could not create the outputs folder: %v", err)
 		return "", ""
 	}
-	name := fmt.Sprintf("%s-turn-%04d-%d.txt", kind, rc.turn, time.Now().UnixNano())
 	path := filepath.Join(outDir, name)
 	data := []byte(content)
 	note := ""
@@ -81,6 +90,18 @@ func (a *app) saveOutputFile(ctx context.Context, kind, content string) (string,
 		return "", ""
 	}
 	return path, note
+}
+
+// savePrunedOutput writes the complete text of a tool result the prune layer
+// shortened to <chat>/outputs/pruned-<callID>.txt and returns the path, or ""
+// when it could not be written. It lets a pruned result be read back after
+// the transcript no longer holds the full text.
+func savePrunedOutput(dir, callID, content string) string {
+	if dir == "" || strings.TrimSpace(callID) == "" {
+		return ""
+	}
+	path, _ := writeOutputFile(filepath.Join(dir, "outputs"), "pruned-"+outputKind(callID)+".txt", content)
+	return path
 }
 
 // makeOutputRoom keeps a chat's outputs folder under outputDirMaxBytes by

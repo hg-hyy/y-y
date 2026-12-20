@@ -6,20 +6,31 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/microsoft/agent-framework-go/agent"
+	"github.com/microsoft/agent-framework-go/agent/harness/toolapproval"
+	"github.com/microsoft/agent-framework-go/message"
+	"github.com/microsoft/agent-framework-go/tool/functool"
+
 	"yy/internal/approval"
 	"yy/internal/hooks"
 	"yy/internal/mcp"
 	"yy/internal/ossandbox"
+	"yy/internal/remote"
 	"yy/internal/sandbox"
 	"yy/internal/seal"
+	"yy/internal/transcript"
 )
 
 var commitmentAnchorRe = regexp.MustCompile(`<!--\s*commitment:([a-z0-9-]+)\s*-->`)
@@ -45,6 +56,13 @@ func TestSecurityCommitments(t *testing.T) {
 		"unsigned-config":            commitmentUnsignedConfig,
 		"unsigned-hooks":             commitmentUnsignedHooks,
 		"artifact-untrusted-preview": commitmentArtifactUntrustedPreview,
+		"remote-default-off":         commitmentRemoteDefaultOff,
+		"remote-tls-required":        commitmentRemoteTLSRequired,
+		"remote-no-unsafe":           commitmentRemoteNoUnsafe,
+		"remote-no-remember":         commitmentRemoteNoRemember,
+		"remote-approval-deny":       commitmentRemoteApprovalDeny,
+		"remote-token-hash":          commitmentRemoteTokenHash,
+		"side-readonly":              commitmentSideReadOnly,
 	}
 	for id := range checks {
 		if !found[id] {
@@ -62,17 +80,17 @@ func TestSecurityCommitments(t *testing.T) {
 }
 
 // commitmentDefaultNetwork: a fresh profile and any unknown stored mode start
-// in network.
+// in ask (the anchor id is the older name of the default mode).
 func commitmentDefaultNetwork(t *testing.T) {
-	if approval.Default != approval.Network {
-		t.Fatalf("approval.Default = %s, want network", approval.Default)
+	if approval.Default != approval.AskAll {
+		t.Fatalf("approval.Default = %s, want ask", approval.Default)
 	}
-	if got := defaultConfig().Approval; got != "network" {
-		t.Fatalf("defaultConfig().Approval = %q, want network", got)
+	if got := defaultConfig().Approval; got != "ask" {
+		t.Fatalf("defaultConfig().Approval = %q, want ask", got)
 	}
 	for _, stored := range []string{"", "unsafe", "bogus", "NETWORK"} {
-		if got := approval.ParseStored(stored); got != approval.Network {
-			t.Fatalf("ParseStored(%q) = %s, want network", stored, got)
+		if got := approval.ParseStored(stored); got != approval.AskAll {
+			t.Fatalf("ParseStored(%q) = %s, want ask", stored, got)
 		}
 	}
 }
@@ -160,7 +178,7 @@ func commitmentUnsignedConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := loadConfig()
-	if cfg.Model == "unsigned-model-xyz" || cfg.Approval != "network" ||
+	if cfg.Model == "unsigned-model-xyz" || cfg.Approval != "ask" ||
 		cfg.sandboxMode() != sandbox.WorkspaceWrite || len(cfg.MCPServers) != 0 {
 		t.Fatalf("unsigned config.json was trusted: %+v", cfg)
 	}
@@ -234,5 +252,208 @@ func commitmentUnsignedHooks(t *testing.T) {
 	}
 	if got := hooks.Load(); got.PreTool != "exit 1" {
 		t.Fatalf("signed hooks.json did not load: %+v", got)
+	}
+}
+
+// commitmentHost is a Host stub for the remote commitment checks.
+type commitmentHost struct{}
+
+func (commitmentHost) Ask(context.Context, remote.AskRequest, remote.TurnIO) (remote.AskResult, error) {
+	return remote.AskResult{}, nil
+}
+func (commitmentHost) Sessions(context.Context) ([]remote.SessionInfo, error) { return nil, nil }
+func (commitmentHost) Transcript(context.Context, string) ([]remote.Message, error) {
+	return nil, nil
+}
+func (commitmentHost) Screen(context.Context) (remote.ScreenResult, error) {
+	return remote.ScreenResult{}, nil
+}
+
+// commitmentRemoteDefaultOff: remote access is off in a fresh config and
+// listens on loopback only when turned on.
+func commitmentRemoteDefaultOff(t *testing.T) {
+	if defaultConfig().Remote.enabled() {
+		t.Fatal("remote access is enabled in the default config")
+	}
+	var zero remoteConfig
+	if zero.enabled() {
+		t.Fatal("a zero remoteConfig is enabled")
+	}
+	if got := zero.listen(); got != "127.0.0.1:8765" {
+		t.Fatalf("default listen = %q, want 127.0.0.1:8765", got)
+	}
+}
+
+// commitmentRemoteTLSRequired: loopback may run plain HTTP; any other listen
+// address without a certificate (or the auto-cert directory) is refused.
+func commitmentRemoteTLSRequired(t *testing.T) {
+	if err := remote.ValidateListen("127.0.0.1:8765", "", "", ""); err != nil {
+		t.Fatalf("loopback refused: %v", err)
+	}
+	if err := remote.ValidateListen("192.168.1.3:8765", "", "", ""); !errors.Is(err, remote.ErrTLSRequired) {
+		t.Fatalf("non-loopback without TLS = %v, want ErrTLSRequired", err)
+	}
+	s, err := remote.New(remote.Options{Listen: "0.0.0.0:0", DevicesPath: filepath.Join(t.TempDir(), "devices.json"), Host: commitmentHost{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(); !errors.Is(err, remote.ErrTLSRequired) {
+		t.Fatalf("Start on 0.0.0.0 without TLS = %v, want ErrTLSRequired", err)
+	}
+}
+
+// commitmentRemoteNoUnsafe: a remote turn runs as AskAll whatever the
+// desktop mode is, and no remote tool is a settings/mode tool.
+func commitmentRemoteNoUnsafe(t *testing.T) {
+	bg := context.Background()
+	for _, desktop := range []approval.Mode{approval.Auto, approval.Unsafe, approval.AskAll} {
+		if got := approval.ModeFor(approval.WithNoAuto(bg), desktop); got != approval.AskAll {
+			t.Fatalf("remote turn under desktop mode %s = %s, want AskAll", desktop, got)
+		}
+	}
+	if got := approval.ModeFor(bg, approval.Auto); got != approval.Auto {
+		t.Fatalf("local turn mode = %s, want Auto (ModeFor is broken)", got)
+	}
+	scopes := remote.ToolScopes()
+	if len(scopes) == 0 {
+		t.Fatal("ToolScopes is empty")
+	}
+	for name, scope := range scopes {
+		if !strings.HasPrefix(name, "yy_") {
+			t.Errorf("remote tool %q does not follow the yy_ prefix", name)
+		}
+		if !remote.ValidScope(scope) {
+			t.Errorf("remote tool %q has unknown scope %q", name, scope)
+		}
+		lower := strings.ToLower(name)
+		for _, bad := range []string{"mode", "setting", "config", "trust", "sandbox", "unsafe"} {
+			if strings.Contains(lower, bad) {
+				t.Errorf("remote tool %q looks like a settings/mode tool", name)
+			}
+		}
+	}
+}
+
+// commitmentRemoteNoRemember: remembered and standing allows never
+// auto-approve a remote turn (NoAuto), while local turns keep working.
+func commitmentRemoteNoRemember(t *testing.T) {
+	rule := approval.ToolAllowedRule(func(string, string) bool { return true })
+	call := &toolapproval.ToolAutoApprovalRuleContext{
+		FunctionCall: &message.FunctionCallContent{Name: "write_file", Arguments: `{"path":"a.txt"}`},
+	}
+	if ok, _ := rule(approval.WithNoAuto(context.Background()), call); ok {
+		t.Fatal("a remembered call was auto-approved on a remote turn")
+	}
+	if ok, _ := rule(context.Background(), call); !ok {
+		t.Fatal("the remember rule no longer auto-approves local turns; the check is vacuous")
+	}
+}
+
+// commitmentRemoteApprovalDeny: a timed-out or cancelled remote approval is
+// never an allow; the default timeout is 300 s and 0 waits forever.
+func commitmentRemoteApprovalDeny(t *testing.T) {
+	dir := t.TempDir()
+	s, err := remote.New(remote.Options{
+		Listen: "127.0.0.1:0", DevicesPath: filepath.Join(dir, "devices.json"),
+		Host: commitmentHost{}, ApprovalTimeout: 40 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allow, answered := s.AskApproval(context.Background(), "t1", "dev_a", remote.ApprovalRequest{Tool: "desktop_mouse", Summary: "click"})
+	if allow || answered {
+		t.Fatalf("timed-out approval = allow %v answered %v, want deny", allow, answered)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	allow, answered = s.AskApproval(ctx, "t2", "dev_a", remote.ApprovalRequest{Tool: "yy_bash"})
+	if allow || answered {
+		t.Fatalf("cancelled approval = allow %v answered %v, want deny/no answer", allow, answered)
+	}
+	if got := (remoteConfig{}).approvalTimeout(); got != 300*time.Second {
+		t.Fatalf("default approval timeout = %v, want 300s", got)
+	}
+	zero := 0
+	if got := (remoteConfig{ApprovalTimeoutSeconds: &zero}).approvalTimeout(); got != 0 {
+		t.Fatalf("timeout 0 = %v, want wait forever", got)
+	}
+}
+
+// commitmentRemoteTokenHash: devices.json holds only token hashes, is signed,
+// and a tampered file is ignored.
+func commitmentRemoteTokenHash(t *testing.T) {
+	dir := t.TempDir()
+	devicesPath := filepath.Join(dir, "devices.json")
+	s, err := remote.New(remote.Options{Listen: "127.0.0.1:0", DevicesPath: devicesPath, Host: commitmentHost{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop()
+	addr := s.Listening()
+	dev, token := pairAppRemote(t, s, addr, "http://"+addr, false)
+	raw, err := os.ReadFile(devicesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte(token)) {
+		t.Fatal("devices.json stores the plaintext token")
+	}
+	if !bytes.Contains(raw, []byte("token_hash")) {
+		t.Fatalf("devices.json has no token hash: %s", raw)
+	}
+	if !seal.VerifyFile(devicesPath, raw) {
+		t.Fatal("devices.json is not signed")
+	}
+	if !s.Revoke(dev.ID) || len(s.Devices()) != 0 {
+		t.Fatal("Revoke did not remove the device")
+	}
+	tampered := bytes.Replace(raw, []byte(`"read"`), []byte(`"write"`), 1)
+	if err := os.WriteFile(devicesPath, tampered, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := remote.New(remote.Options{Listen: "127.0.0.1:0", DevicesPath: devicesPath, Host: commitmentHost{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s2.Tampered() {
+		t.Fatal("a tampered devices.json was not detected")
+	}
+}
+
+// commitmentSideReadOnly: a side chat runs read-only on its own agent (the
+// researchTools pool behind the read-only gate, which fails closed without a
+// dialog), its meta carries Side so a restart deletes it instead of
+// restoring it, and its prompt says it is read-only.
+func commitmentSideReadOnly(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	for _, tl := range a.researchToolPool() {
+		if !researchTools[tl.Name()] {
+			t.Fatalf("the side chat's pool holds %q, outside the read-only set", tl.Name())
+		}
+	}
+	gate := readOnlyGate(a, sideGateWho).(agent.Hooks).Function
+	if gate == nil {
+		t.Fatal("readOnlyGate has no function hook")
+	}
+	tl := functool.MustNew(functool.Config{Name: "write_file", Description: "test", ArgName: "x"},
+		func(context.Context, string) (string, error) { return "ran", nil })
+	ran := false
+	res, err := gate(func(context.Context) (any, error) { ran = true; return "ran", nil },
+		sandbox.WithWorkspace(context.Background(), t.TempDir(), sandbox.WorkspaceWrite),
+		&agent.FunctionInvocationContext{Function: tl, CallID: "c1", Arguments: `{"path":"a.txt"}`})
+	if err != nil || ran || !strings.Contains(fmt.Sprint(res), "the read-only side chat may not call write_file") {
+		t.Fatalf("write_file through the side gate = %v ran=%v err=%v, want a refusal", res, ran, err)
+	}
+	var m transcript.Meta
+	a.fillMeta(&conversation{side: true}, &m)
+	if !m.Side {
+		t.Fatal("fillMeta did not record Side for a side conversation: a restart would restore it")
+	}
+	if !strings.Contains(sideInstructions, "read-only") {
+		t.Fatal("the side chat prompt no longer says it is read-only")
 	}
 }

@@ -57,14 +57,14 @@ func (c *Compactor) percent(items []*message.Message) int {
 // included, so the caller retries on a later turn.
 func (c *Compactor) compactTiers(ctx context.Context, items []*message.Message, force bool, res Result) ([]*message.Message, Result, error) {
 	work := items
-	if force || c.percent(work) >= TierPrunePercent {
-		if out, n := pruneToolResults(work); n > 0 {
+	if force || c.percent(work) >= c.cfg.prunePercent() {
+		if out, n := pruneToolResults(work, prunedSaverFrom(ctx), c.cfg.protectTurns()); n > 0 {
 			work = out
 			res.Compacted = true
 			res.Tier = "prune"
 		}
 	}
-	if force || c.percent(work) >= TierSummaryPercent {
+	if force || c.percent(work) >= c.cfg.summaryPercent() {
 		if c.summarizer != nil {
 			out, sres, err := c.summarize(ctx, work, Result{BeforeItems: len(work), BeforeTokens: transcript.EstimateTokens(work)})
 			if err != nil {
@@ -78,7 +78,7 @@ func (c *Compactor) compactTiers(ctx context.Context, items []*message.Message, 
 			}
 		}
 	}
-	if c.percent(work) >= TierCollapsePercent {
+	if c.percent(work) >= c.cfg.collapsePercent() {
 		if out, note, changed := hardCollapse(work); changed {
 			work = out
 			res.Compacted = true
@@ -98,7 +98,7 @@ func (c *Compactor) compactTiers(ctx context.Context, items []*message.Message, 
 // pruneKeepLines lines with a marker saying how many characters went. It
 // returns the new list and how many messages changed; the original list is
 // returned when nothing was pruned.
-func pruneToolResults(items []*message.Message) ([]*message.Message, int) {
+func pruneToolResults(items []*message.Message, save func(callID, full string) string, protectTurns int) ([]*message.Message, int) {
 	index := compaction.CreateMessageIndex(items, tokenCounter{})
 	maxTurn := -1
 	for _, g := range index.Groups {
@@ -106,7 +106,10 @@ func pruneToolResults(items []*message.Message) ([]*message.Message, int) {
 			maxTurn = *g.TurnIndex
 		}
 	}
-	cutoff := maxTurn - tierProtectedTurns
+	if protectTurns < 0 {
+		protectTurns = 0
+	}
+	cutoff := maxTurn - protectTurns
 	if cutoff < 0 {
 		return items, 0
 	}
@@ -127,7 +130,7 @@ func pruneToolResults(items []*message.Message) ([]*message.Message, int) {
 			if !ok {
 				continue
 			}
-			if clone, changed := pruneMessage(m); changed {
+			if clone, changed := pruneMessage(m, save); changed {
 				out[idx] = clone
 				pruned++
 			}
@@ -142,7 +145,7 @@ func pruneToolResults(items []*message.Message) ([]*message.Message, int) {
 // pruneMessage replaces each long tool result in the message with its
 // shortened form; the message is cloned, so the caller's history is not
 // touched.
-func pruneMessage(m *message.Message) (*message.Message, bool) {
+func pruneMessage(m *message.Message, save func(callID, full string) string) (*message.Message, bool) {
 	changed := false
 	contents := make(message.Contents, len(m.Contents))
 	for i, c := range m.Contents {
@@ -156,7 +159,7 @@ func pruneMessage(m *message.Message) (*message.Message, bool) {
 			contents[i] = c
 			continue
 		}
-		short, cut := truncateToolResult(s)
+		short, cut := truncateToolResult(s, save, fr.CallID)
 		if !cut {
 			contents[i] = c
 			continue
@@ -177,7 +180,7 @@ func pruneMessage(m *message.Message) (*message.Message, bool) {
 // truncateToolResult keeps the first and last pruneKeepLines lines of a long
 // tool result (or the first and last runes of a long single-line result) and
 // puts a marker between them naming how many characters were dropped.
-func truncateToolResult(s string) (string, bool) {
+func truncateToolResult(s string, save func(callID, full string) string, callID string) (string, bool) {
 	if len(s) <= pruneMinChars {
 		return s, false
 	}
@@ -203,7 +206,33 @@ func truncateToolResult(s string) (string, bool) {
 	if dropped < 0 {
 		dropped = 0
 	}
-	return head + fmt.Sprintf("\n…[%d chars pruned]\n", dropped) + tail, true
+	marker := fmt.Sprintf("\n…[%d chars pruned]\n", dropped)
+	if save != nil {
+		if saved := save(callID, s); saved != "" {
+			marker = fmt.Sprintf("\n…[%d chars pruned; full result saved to %s]\n", dropped, saved)
+		}
+	}
+	return head + marker + tail, true
+}
+
+// prunedSaverKey carries the prune saver through the context.
+type prunedSaverKey struct{}
+
+// WithPrunedSaver puts a saver in ctx: the prune layer calls it with the call
+// id and the complete text of every tool result it shortens, and puts the
+// returned path in the prune marker. A nil saver or an empty return leaves
+// the marker as it was.
+func WithPrunedSaver(ctx context.Context, save func(callID, full string) string) context.Context {
+	if save == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, prunedSaverKey{}, save)
+}
+
+// prunedSaverFrom returns the prune saver in ctx, or nil.
+func prunedSaverFrom(ctx context.Context) func(callID, full string) string {
+	save, _ := ctx.Value(prunedSaverKey{}).(func(callID, full string) string)
+	return save
 }
 
 // hardCollapse keeps the summary, the system messages and the newest

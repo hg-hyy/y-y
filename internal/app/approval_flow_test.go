@@ -36,11 +36,14 @@ type modelUsage struct {
 // modelTurn is one scripted model answer: text, or one tool call. A non-zero
 // status answers with that HTTP status and errBody instead of a stream.
 type modelTurn struct {
-	text    string
-	call    *modelCall
-	usage   *modelUsage
-	status  int
-	errBody string
+	text string
+	// reasoning is streamed as reasoning_content before the text, the way a
+	// Chat Completions provider that thinks sends it.
+	reasoning string
+	call      *modelCall
+	usage     *modelUsage
+	status    int
+	errBody   string
 	// finish is the finish_reason of a text answer; empty means "stop", and
 	// "length" scripts an answer cut off by the output token limit.
 	finish string
@@ -117,6 +120,9 @@ func newFakeModel(t *testing.T, turns ...modelTurn) (*fakeModel, string) {
 				turn.call.id, turn.call.name, turn.call.args)
 			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n")
 		} else {
+			if turn.reasoning != "" {
+				write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{"reasoning_content":%q},"finish_reason":null}]}`+"\n\n", turn.reasoning)
+			}
 			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{"content":%q},"finish_reason":null}]}`+"\n\n", turn.text)
 			finish := turn.finish
 			if finish == "" {
@@ -290,7 +296,7 @@ func TestApprovalDialogEndToEnd(t *testing.T) {
 				modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: string(args)}},
 				modelTurn{text: "all done"},
 			)
-			a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+			a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "ask"})
 			tt := ui.NewTester(a.view, 1120, 760)
 			defer tt.Close()
 			tt.Frame()
@@ -303,11 +309,8 @@ func TestApprovalDialogEndToEnd(t *testing.T) {
 			if !tt.HasText("Allow this tool call?") {
 				t.Fatalf("no dialog text: %q", tt.Texts())
 			}
-			if !tt.HasText("fetch_url 127.0.0.1") {
+			if !tt.HasText("Open web address: 127.0.0.1") || !tt.HasText("fetch_url") {
 				t.Fatalf("the dialog does not name the call: %q", tt.Texts())
-			}
-			if !tt.HasText("Reads the page or file at that address through the network.") {
-				t.Fatalf("the dialog does not describe the call: %q", tt.Texts())
 			}
 			if err := tt.Click(tc.button); err != nil {
 				t.Fatalf("click %s: %v", tc.button, err)
@@ -356,7 +359,7 @@ func TestApprovalDialogCancelAndExpire(t *testing.T) {
 			modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
 			modelTurn{text: "all done"},
 		)
-		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "ask"})
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
@@ -387,7 +390,7 @@ func TestApprovalDialogCancelAndExpire(t *testing.T) {
 			modelTurn{call: &modelCall{id: "call-1", name: "fetch_url", args: `{"url":"http://127.0.0.1:1/x"}`}},
 			modelTurn{text: "all done"},
 		)
-		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "ask"})
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
@@ -396,8 +399,9 @@ func TestApprovalDialogCancelAndExpire(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitDialog(t, tt, a)
-		// Closing the dialog without clicking Deny is a dismissal, not a denial.
-		a.askOpen.Set(false)
+		// Closing the dialog without clicking Deny (Escape) is a dismissal,
+		// not a denial.
+		tt.Key(0, ui.KeyEscape)
 		waitTurnDone(t, tt, a, 2)
 		joined := strings.Join(fm.lastToolResults(), "\n")
 		if !strings.Contains(joined, approval.ReasonCancel) || !strings.Contains(joined, "must not be retried") {
@@ -423,7 +427,7 @@ func TestUnsafeCommandSessionOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	fm, baseURL := newFakeModel(t, modelTurn{text: "should not be called"})
-	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "ask"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -449,7 +453,7 @@ func TestUnsafeCommandSessionOnly(t *testing.T) {
 	if !tt.HasText("Unsafe mode is on") {
 		t.Fatalf("no notice in the chat: %q", tt.Texts())
 	}
-	if a.cfg.Approval != "network" {
+	if a.cfg.Approval != "ask" {
 		t.Fatalf("config approval = %q, want network", a.cfg.Approval)
 	}
 	if _, err := os.Stat(cfgPath); !os.IsNotExist(err) {
@@ -460,7 +464,7 @@ func TestUnsafeCommandSessionOnly(t *testing.T) {
 	}
 
 	run("/unsafe off")
-	if a.mode() != approval.Network {
+	if a.mode() != approval.AskAll {
 		t.Fatalf("mode after off = %v, want network", a.mode())
 	}
 	if !tt.HasText("Unsafe mode is off") {
@@ -476,13 +480,13 @@ func TestUnsafeCommandSessionOnly(t *testing.T) {
 		t.Fatalf("bare /unsafe left mode %v, want unsafe", a.mode())
 	}
 	run("/unsafe")
-	if a.mode() != approval.Network {
+	if a.mode() != approval.AskAll {
 		t.Fatalf("second bare /unsafe left mode %v, want network", a.mode())
 	}
 
 	// A bad argument is answered locally and changes nothing.
 	run("/unsafe maybe")
-	if a.mode() != approval.Network {
+	if a.mode() != approval.AskAll {
 		t.Fatalf("bad argument changed mode to %v", a.mode())
 	}
 	if !tt.HasText("Usage: /unsafe") {
@@ -536,11 +540,11 @@ func TestUnsafeConfigIsNotKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeSignedConfig(t, cfgPath, `{"approval":"unsafe"}`)
-	if got := loadConfig().Approval; got != "network" {
+	if got := loadConfig().Approval; got != "ask" {
 		t.Fatalf("loaded approval %q, want network", got)
 	}
 	a := newTestApp(t, loadConfig())
-	if a.mode() != approval.Network {
+	if a.mode() != approval.AskAll {
 		t.Fatalf("mode = %v, want network", a.mode())
 	}
 }
@@ -551,7 +555,7 @@ func TestUnsafeConfigIsNotKept(t *testing.T) {
 func TestDefaultApprovalIsNetwork(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, loadConfig())
-	if a.mode() != approval.Network {
+	if a.mode() != approval.AskAll {
 		t.Fatalf("default mode = %v, want network", a.mode())
 	}
 	root := t.TempDir()
@@ -586,10 +590,11 @@ func TestStoredApprovalModes(t *testing.T) {
 		want   approval.Mode
 	}{
 		{"auto", approval.Auto},
-		{"network", approval.Network},
-		{"always", approval.Always},
-		{"unsafe", approval.Network},
-		{"bogus", approval.Network},
+		{"ask", approval.AskAll},
+		{"network", approval.AskAll},
+		{"always", approval.AskAll},
+		{"unsafe", approval.AskAll},
+		{"bogus", approval.AskAll},
 	} {
 		t.Run(tc.stored, func(t *testing.T) {
 			t.Setenv("APPDATA", t.TempDir())

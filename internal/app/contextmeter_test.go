@@ -466,3 +466,17 @@ func TestAutoCompactionPercentThreshold(t *testing.T) {
 		t.Fatalf("transcript does not start with the summary:\n%q", saved)
 	}
 }
+
+// TestCompactionTiersOnByDefault locks the three-layer budget on unless the
+// config sets tiers to false.
+func TestCompactionTiersOnByDefault(t *testing.T) {
+	if !(compactionConfig{}).tiers() {
+		t.Fatal("compaction tiers are off by default, want on")
+	}
+	if (compactionConfig{Tiers: boolPtr(true)}).tiers() != true {
+		t.Fatal("tiers=true turned the tiers off")
+	}
+	if (compactionConfig{Tiers: boolPtr(false)}).tiers() {
+		t.Fatal("tiers=false left the tiers on")
+	}
+}

@@ -4,8 +4,22 @@ package ossandbox
 
 import (
 	"os/exec"
+	"path/filepath"
 	"runtime"
 )
+
+// writableSpellings returns the cleaned folder and, when it is a symlink, the
+// real folder it leads to.
+func writableSpellings(dir string) []string {
+	clean := filepath.Clean(dir)
+	out := []string{clean}
+	if real, err := filepath.EvalSymlinks(clean); err == nil && real != "" {
+		if real = filepath.Clean(real); real != clean {
+			out = append(out, real)
+		}
+	}
+	return out
+}
 
 // Supported reports whether this platform implements an OS-level sandbox.
 // Linux has a Landlock backend (ossandbox_linux.go); macOS (Seatbelt) is not

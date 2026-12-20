@@ -157,7 +157,7 @@ func (a *app) memoryReadTools() []tool.Tool {
 // call. Memory is unavailable in an untrusted folder, outside a chat run, or
 // when the config turned it off.
 func (a *app) memoryTarget(ctx context.Context, scopeArg string) (*memory.Store, memory.Scope, string, error) {
-	if !a.cfg.memoryOn() {
+	if !a.cfgCopy().memoryOn() {
 		return nil, "", "", errors.New("long-term memory is turned off in the settings (tools.memory)")
 	}
 	rc := runFrom(ctx)

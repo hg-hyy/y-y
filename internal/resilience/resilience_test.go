@@ -344,3 +344,78 @@ func TestLedgerInContext(t *testing.T) {
 		t.Fatal("ledger not found in context")
 	}
 }
+
+// TestLedgerDigestIndex checks the digest index: an outcome is found by tool
+// and argument digest under a new call id inside the window, survives a
+// reload, ignores definite failures and expires after the window.
+func TestLedgerDigestIndex(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sideeffects.jsonl")
+	l, err := OpenLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(6000, 0)
+	d := Digest(`{"path":"a.txt","content":"x"}`)
+	if _, err := l.Begin("c1", "write_file", d, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Complete("c1", "Wrote a.txt", false, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Begin("c2", "bash", Digest(`{"command":"false"}`), now); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Complete("c2", "Error: permission denied", true, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if dup := l.Duplicate("write_file", d, now.Add(time.Minute), 10*time.Minute); dup == nil || dup.CallID != "c1" || dup.Result != "Wrote a.txt" {
+		t.Fatalf("Duplicate = %+v, want c1's outcome", dup)
+	}
+	if dup := l.Duplicate("write_file", d, now.Add(11*time.Minute), 10*time.Minute); dup != nil {
+		t.Fatalf("Duplicate past the window = %+v, want nil", dup)
+	}
+	if dup := l.Duplicate("bash", Digest(`{"command":"false"}`), now.Add(time.Minute), 10*time.Minute); dup != nil {
+		t.Fatalf("Duplicate of a definite failure = %+v, want nil", dup)
+	}
+	if dup := l.Duplicate("write_file", d, now.Add(time.Minute), 0); dup != nil {
+		t.Fatalf("Duplicate with the window off = %+v, want nil", dup)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	l2, err := OpenLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l2.Close()
+	if dup := l2.Duplicate("write_file", d, now.Add(time.Minute), 10*time.Minute); dup == nil || dup.CallID != "c1" {
+		t.Fatalf("reloaded Duplicate = %+v, want c1's outcome", dup)
+	}
+	if p := l2.Prior("missing"); p != nil {
+		t.Fatalf("Prior(missing) = %+v, want nil", p)
+	}
+}
+
+// TestLedgerConfirmDuplicate checks the confirmation protocol: the first hit
+// returns false (refuse and ask), the next call with the same tool and
+// digest returns true (confirmed), and the one after asks again.
+func TestLedgerConfirmDuplicate(t *testing.T) {
+	l, err := OpenLedger(filepath.Join(t.TempDir(), "sideeffects.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if l.ConfirmDuplicate("bash", "abc") {
+		t.Fatal("first ConfirmDuplicate = true, want false (ask for confirmation)")
+	}
+	if !l.ConfirmDuplicate("bash", "abc") {
+		t.Fatal("second ConfirmDuplicate = false, want true (confirmed)")
+	}
+	if l.ConfirmDuplicate("bash", "abc") {
+		t.Fatal("third ConfirmDuplicate = true, want false (a fresh duplicate asks again)")
+	}
+	if l.ConfirmDuplicate("bash", "other") {
+		t.Fatal("ConfirmDuplicate for another digest = true, want false")
+	}
+}

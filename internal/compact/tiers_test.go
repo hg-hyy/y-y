@@ -206,3 +206,106 @@ func TestTiersOffUsesSingleThreshold(t *testing.T) {
 		t.Fatalf("Tiers-off history was compacted below the old threshold: %+v", res)
 	}
 }
+
+// TestTiersPruneSavesFullResult checks the prune layer hands the complete
+// text and the call id of each shortened result to the saver in the context
+// and puts the returned path in the prune marker; without a saver the marker
+// stays as it was.
+func TestTiersPruneSavesFullResult(t *testing.T) {
+	sum := &countingSummarizer{}
+	c := New(Config{WindowTokens: 5000, Tiers: true}, sum)
+	items := toolHistory(5, 0, 2000)
+	saved := map[string]string{}
+	ctx := WithPrunedSaver(context.Background(), func(callID, full string) string {
+		saved[callID] = full
+		return "/chat/outputs/pruned-" + callID + ".txt"
+	})
+	out, res, err := c.Compact(ctx, items, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Tier != "prune" {
+		t.Fatalf("tier = %q, want prune", res.Tier)
+	}
+	for _, id := range []string{"c1", "c2", "c3"} {
+		full, ok := saved[id]
+		if !ok {
+			t.Fatalf("saver was not called for %s; calls = %v", id, keysOf(saved))
+		}
+		if full != longResult(2000) {
+			t.Fatalf("saved text for %s is %d chars, want the complete result", id, len(full))
+		}
+	}
+	for i, m := range out {
+		if len(m.Contents) == 0 {
+			continue
+		}
+		fr, ok := m.Contents[0].(*message.FunctionResultContent)
+		if !ok {
+			continue
+		}
+		s := fr.Result.(string)
+		turn := i/3 + 1
+		if turn <= 3 {
+			if !strings.Contains(s, "full result saved to /chat/outputs/pruned-c"+fmt.Sprint(turn)+".txt") {
+				t.Fatalf("turn %d marker has no saved path: %.200q", turn, s)
+			}
+		}
+	}
+}
+
+func keysOf(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+// TestTiersThresholdsConfigurable checks the tier thresholds and protected
+// turns can be tuned: with prune at 15% and one protected turn, a history at
+// about 20% of the window is pruned (the default 50% leaves it alone), the
+// summary and collapse tiers stay out of the way at 95/99, and only the
+// newest turn keeps its whole result.
+func TestTiersThresholdsConfigurable(t *testing.T) {
+	sum := &countingSummarizer{}
+	items := toolHistory(4, 0, 2000)
+	def := New(Config{WindowTokens: 10000, Tiers: true}, sum)
+	if out, res, err := def.Compact(context.Background(), items, false); err != nil || res.Compacted || len(out) != len(items) {
+		t.Fatalf("default thresholds compacted a 20%% history: %+v, %v", res, err)
+	}
+	c := New(Config{WindowTokens: 10000, Tiers: true, PrunePercent: 15, SummaryPercent: 95, CollapsePercent: 99, ProtectTurns: 1}, sum)
+	out, res, err := c.Compact(context.Background(), items, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Compacted || res.Tier != "prune" || sum.count() != 0 {
+		t.Fatalf("result = %+v, summaries=%d; want prune only", res, sum.count())
+	}
+	for i, m := range out {
+		if len(m.Contents) == 0 {
+			continue
+		}
+		fr, ok := m.Contents[0].(*message.FunctionResultContent)
+		if !ok {
+			continue
+		}
+		turn := i/3 + 1
+		pruned := strings.Contains(fr.Result.(string), "chars pruned")
+		if turn <= 3 && !pruned {
+			t.Fatalf("turn %d was not pruned with one protected turn", turn)
+		}
+		if turn == 4 && pruned {
+			t.Fatalf("the protected newest turn was pruned")
+		}
+	}
+	if got := (Config{PrunePercent: 2}).prunePercent(); got != TierPrunePercent {
+		t.Fatalf("out-of-range prune percent = %d, want default %d", got, TierPrunePercent)
+	}
+	if got := (Config{SummaryPercent: 99}).summaryPercent(); got != 99 {
+		t.Fatalf("summary percent = %d, want 99", got)
+	}
+	if got := (Config{ProtectTurns: 0}).protectTurns(); got != tierProtectedTurns {
+		t.Fatalf("default protect turns = %d, want %d", got, tierProtectedTurns)
+	}
+}

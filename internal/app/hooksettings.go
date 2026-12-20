@@ -74,7 +74,9 @@ func (a *app) confirmHooks() {
 		return
 	}
 	c := hooks.Load()
+	a.cfgMu.Lock()
 	a.cfg.Hooks = c
+	a.cfgMu.Unlock()
 	a.hooksRev.Set(a.hooksRev.Get() + 1)
 	detail := "hooks confirmed"
 	for _, line := range hookHashLines(c) {

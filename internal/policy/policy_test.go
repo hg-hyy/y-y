@@ -350,6 +350,9 @@ func TestReachesNetwork(t *testing.T) {
 	if !ReachesNetwork("research", `{"question":"what is new?"}`) {
 		t.Error("research may reach the network")
 	}
+	if !ReachesNetwork("fanout", `{"questions":["what is new?"]}`) {
+		t.Error("fanout may reach the network")
+	}
 	if p := Explain("ssh_file", `{"host":"alice@example.com","op":"write","path":"/tmp/x","content":"rm -rf /"}`); p != nil {
 		t.Errorf("ssh_file is not a command tool and has no red-line check, got %+v", p)
 	}

@@ -436,12 +436,13 @@ func ShellOutput(res ShellResult, timeout time.Duration) string {
 }
 
 // FormatShellResult is the text the model sees for a finished shell call: a
-// status line, the output, stderr marked, and the middle capped at maxChars.
+// status line, the output, stderr marked, and the text capped at maxChars
+// keeping the end (test summaries and errors live at the end).
 func FormatShellResult(res ShellResult, timeout time.Duration, maxChars int) string {
 	if maxChars <= 0 {
 		maxChars = DefaultOutputMaxChars
 	}
-	return TruncateMiddle(ShellOutput(res, timeout), maxChars)
+	return TruncateTail(ShellOutput(res, timeout), maxChars)
 }
 
 // decodeOutput turns process output into text: UTF-8 when valid, otherwise
@@ -457,38 +458,4 @@ func decodeOutput(data []byte) string {
 		return string(out)
 	}
 	return string(data)
-}
-
-// TruncateMiddle caps text at max runes by dropping the middle and marking
-// how much was left out, so the start and the end (where errors are) stay.
-func TruncateMiddle(text string, max int) string {
-	r := []rune(text)
-	if max <= 0 || len(r) <= max {
-		return text
-	}
-	head := max * 3 / 5
-	tail := max * 2 / 5
-	marker := func(omitted int) string {
-		return fmt.Sprintf("\n…[%d characters omitted]…\n", omitted)
-	}
-	if over := head + tail + utf8.RuneCountInString(marker(len(r)-head-tail)) - max; over > 0 {
-		if tail >= over {
-			tail -= over
-		} else {
-			head -= over - tail
-			tail = 0
-			if head < 0 {
-				head = 0
-			}
-		}
-	}
-	omitted := len(r) - head - tail
-	if omitted <= 0 {
-		return string(r[:max])
-	}
-	cut := string(r[len(r)-tail:])
-	if tail == 0 {
-		cut = ""
-	}
-	return string(r[:head]) + marker(omitted) + cut
 }

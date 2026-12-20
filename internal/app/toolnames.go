@@ -11,7 +11,7 @@ func (a *app) toolNames() []string {
 		return toolsurface.BasicNames()
 	}
 	if a.readOnlyOn() {
-		names := []string{"read_file", "calculate", "rg"}
+		names := []string{"read_file", "open_artifact", "calculate", "rg"}
 		if a.toolsOn("fetch_url") {
 			names = append(names, "fetch_url", "web_search")
 		}

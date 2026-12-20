@@ -286,3 +286,39 @@ func TestRunScriptTruncatesLongOutput(t *testing.T) {
 		t.Errorf("truncated output has no marker: %.120q", out)
 	}
 }
+
+// TestRunScriptSavesLongOutput checks a script whose printed output is over
+// the cap hands the complete text and the capped view to SaveLongOutput and
+// returns what the hook gives back (the app's capped result with the path of
+// the saved full output); a short output never calls the hook.
+func TestRunScriptSavesLongOutput(t *testing.T) {
+	_, env := scriptFixture(t)
+	calls := 0
+	var gotFull, gotOut string
+	env.SaveLongOutput = func(full, out string) string {
+		calls++
+		gotFull, gotOut = full, out
+		return out + "\n[full output saved to /tmp/script.txt]"
+	}
+	script := `print("A".repeat(30000)); print("B".repeat(30000));`
+	res, err := RunScript(context.Background(), script, env)
+	if err != nil {
+		t.Fatalf("RunScript: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("SaveLongOutput called %d times, want 1", calls)
+	}
+	if len(gotFull) < 60000 || len([]rune(gotOut)) > ScriptMaxOutput {
+		t.Fatalf("hook got full=%d chars out=%d runes; want the complete text and the capped view", len(gotFull), len([]rune(gotOut)))
+	}
+	if !strings.HasSuffix(res, "[full output saved to /tmp/script.txt]") {
+		t.Fatalf("result = %q, want the hook's return", res)
+	}
+	short, err := RunScript(context.Background(), `print("hi")`, env)
+	if err != nil || short != "hi" {
+		t.Fatalf("short output = %q, %v; want hi", short, err)
+	}
+	if calls != 1 {
+		t.Fatalf("SaveLongOutput called for a short output (%d calls)", calls)
+	}
+}

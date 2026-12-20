@@ -59,7 +59,7 @@ func TestUnknownCommandStaysLocal(t *testing.T) {
 }
 
 // TestToolsCommandAndUnsafeMutualExclusion checks the session-only /tools
-// switch: four basic tools and the basic prompt, nothing written to disk, and
+// switch: the basic tools and the basic prompt, nothing written to disk, and
 // the mutual exclusion with /unsafe.
 func TestToolsCommandAndUnsafeMutualExclusion(t *testing.T) {
 	isolateProfile(t)
@@ -90,13 +90,13 @@ func TestToolsCommandAndUnsafeMutualExclusion(t *testing.T) {
 
 	sendPrompt(t, tt, "hello")
 	waitTurnDone(t, tt, a, 4)
-	wantBasic := []string{"read_file", "write_file", "edit_file", "bash"}
+	wantBasic := []string{"read_file", "write_file", "edit_file", "bash", "rg"}
 	got := toolNamesOf(fm.bodyAt(0))
 	if strings.Join(got, ",") != strings.Join(wantBasic, ",") {
 		t.Fatalf("tools with /tools on = %v, want %v", got, wantBasic)
 	}
 	sys := systemTextOf(fm.bodyAt(0))
-	if !strings.Contains(sys, "read_file, write_file, edit_file, bash.") || strings.Contains(sys, "fetch_url") {
+	if !strings.Contains(sys, "read_file, write_file, edit_file, bash, rg.") || strings.Contains(sys, "fetch_url") {
 		t.Fatalf("system prompt is not the basic one: %q", sys)
 	}
 
@@ -175,12 +175,12 @@ func TestUnsafeMarksWindowAndPrompt(t *testing.T) {
 	waitTurnDone(t, tt, a, 4)
 	body := fm.bodyAt(0)
 	got := toolNamesOf(body)
-	want := []string{"read_file", "write_file", "edit_file", "bash"}
+	want := []string{"read_file", "write_file", "edit_file", "bash", "rg"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools under unsafe = %v, want %v", got, want)
 	}
 	sys := systemTextOf(body)
-	if !strings.Contains(sys, "UNSAFE") || !strings.Contains(sys, "4 个工具") {
+	if !strings.Contains(sys, "UNSAFE") || !strings.Contains(sys, "5 个工具") {
 		t.Fatalf("system prompt is not the unsafe one: %q", sys)
 	}
 	if strings.Contains(sys, "fetch_url") || strings.Contains(sys, "calculate") {
@@ -245,7 +245,7 @@ func TestSettingsExtendedFields(t *testing.T) {
 		}
 	}
 
-	a.fApproval.Set("always")
+	a.fApproval.Set("ask")
 	a.fSandbox.Set("off")
 	a.fMCPMount.Set(true)
 	a.fSkillsProv.Set(true)
@@ -253,7 +253,7 @@ func TestSettingsExtendedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.cfg.Approval != "always" || a.baseMode != approval.Always || a.mode() != approval.Always {
+	if a.cfg.Approval != "ask" || a.baseMode != approval.AskAll || a.mode() != approval.AskAll {
 		t.Fatalf("approval after save: cfg=%q base=%v mode=%v", a.cfg.Approval, a.baseMode, a.mode())
 	}
 	if a.cfg.Sandbox != "off" || a.cfg.sandboxMode() != sandbox.Off {
@@ -263,7 +263,7 @@ func TestSettingsExtendedFields(t *testing.T) {
 		t.Fatalf("switches after save: mcp=%v skills=%v", a.cfg.MCP.mountTools(), a.cfg.Skills.provider())
 	}
 	loaded := loadConfig()
-	if loaded.Provider != "openai" || loaded.Approval != "always" || loaded.Sandbox != "off" {
+	if loaded.Provider != "openai" || loaded.Approval != "ask" || loaded.Sandbox != "off" {
 		t.Fatalf("loaded config: provider=%q approval=%q sandbox=%q", loaded.Provider, loaded.Approval, loaded.Sandbox)
 	}
 	if loaded.sandboxMode() != sandbox.Off || !loaded.MCP.mountTools() || !loaded.Skills.provider() {
@@ -299,17 +299,17 @@ func TestApprovalDialogShowsModeAndRemembersTool(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-2", name: "bash", args: string(second)}},
 		modelTurn{text: "all done"},
 	)
-	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "always"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "ask"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
 
 	sendPrompt(t, tt, "run it")
 	waitDialog(t, tt, a)
-	if !tt.HasText("Mode: Ask all") {
+	if !tt.HasText("Mode: Ask") {
 		t.Fatalf("the dialog does not name the mode: %q", tt.Texts())
 	}
-	const remember = "Remember this call for this session"
+	const remember = "Remember for this session"
 	if !tt.HasText(remember) {
 		t.Fatalf("the dialog has no remember box: %q", tt.Texts())
 	}
@@ -317,9 +317,9 @@ func TestApprovalDialogShowsModeAndRemembersTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !tt.Checked(remember) {
-		t.Fatal("the remember box did not check")
+		t.Fatal("the remember choice did not check")
 	}
-	if err := tt.Click("Allow"); err != nil {
+	if err := tt.Click("Allow and remember"); err != nil {
 		t.Fatal(err)
 	}
 	waitTurnDone(t, tt, a, 2)
@@ -869,7 +869,7 @@ func TestHeadlessDeniesApproval(t *testing.T) {
 		modelTurn{text: "understood"},
 	)
 	cfg := headlessConfig(baseURL)
-	cfg.Approval = "always"
+	cfg.Approval = "ask"
 	var out, errw bytes.Buffer
 	if code := runHeadless([]string{"-p", "fetch it", "--json"}, strings.NewReader(""), &out, &errw, cfg); code != 0 {
 		t.Fatalf("exit = %d, stderr = %q", code, errw.String())

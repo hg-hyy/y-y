@@ -461,5 +461,68 @@
     "topic": "research-provider-breadth",
     "as_of": "b551181",
     "note": "一页评估：yy 现仅支持 OpenAI Chat Completions 兼容接口（含兼容网关）；非兼容接口需协议/计费/鉴权/评测适配；结论本阶段不做（reject），给出触发条件与最小路径"
+  },
+  {
+    "path": "docs/size-startup-mobile-research.md",
+    "status": "reference",
+    "title": "yy 体积、启动速度与手机端可行性实测",
+    "date": "2026-12-20",
+    "topic": "research-size-startup-mobile",
+    "as_of": "4131552",
+    "note": "冻结实测（Windows 10 / go1.27.5 / MyGo beta.13）：体积构成（元数据 45.8%）、去 goja 实测 -14.9 MB、UPX +1.6 s 否决、启动阶段分解（会话 56 ms / 首聊 67 ms / 首帧 104 ms）、iOS/Android 构建阻塞与三条落地路线；未做真机与首帧内部归因"
+  },
+  {
+    "path": "docs/remote-control-plan.md",
+    "status": "todo",
+    "title": "yy 远程接管方案：设计、安全与开发计划（方案 A：GUI 当宿主）",
+    "date": "2026-12-20",
+    "topic": "remote-control",
+    "as_of": "4131552",
+    "note": "已开工：D1–D9 冻结为 A；P0/P1/P2 代码与自动化验收完成，P3 只读跟随完成；Android 客户端 mobile/（yy 远程 0.2.0 APK 已出，调试签名）+ internal/remoteclient；真机走查/抓包/演练待人工；P3 其余与 §11 差距见文档"
+  },
+  {
+    "path": "docs/2026-12-20-long-running-harness-gap.md",
+    "status": "reference",
+    "title": "长程 Agent Harness 工程清单 × yy 现状对照（分层记忆 / 状态快照 / 幂等恢复）",
+    "date": "2026-12-20",
+    "topic": "research-long-running-harness",
+    "as_of": "4131552",
+    "note": "材料要点逐条对到源码（已交叉验证，§10）：27 项对照矩阵 + P0 四缺口（Tiers 默认关 / run_script 与 prune 未外置 / 幂等键=CallID 且空 ID 无保护 / 无 run 级 checkpoint）；更正\"无输出外置\"\"WithTimeout 仅两处\"等 16 处；§8 的 todo 重启、CallID、golden、MCP 审计、沙箱关闭策略已核实；含 §6 外部参考与 S1-S4"
+  },
+  {
+    "path": "docs/2026-12-20-rustxng-integration.md",
+    "status": "reference",
+    "title": "RustXNG 调研：自托管元搜索能不能给 yy 用、怎么接",
+    "date": "2026-12-20",
+    "topic": "research-rustxng",
+    "as_of": "4131552",
+    "note": "实测（本机构建 Windows release 28.1 MB / 15m32s、启动 222 ms、RSS 11 MB、38 个 keyless 引擎、MCP 4 工具）：可用但只作补充检索层——无百度/必应、中文实测不相关；有代理即禁用页面抓取（原文 page reads are unavailable with configured proxies）；AGPL-3.0 分发义务；三条接入路线 A(MCP 零代码)/B(边车)/B′(DDG 适配壳)，C 直接换 endpoint 不可行"
+  },
+  {
+    "path": "docs/2026-12-20-side-chat-design.md",
+    "status": "implemented",
+    "title": "yy /side 设计草案：旁支会话（复用 research 骨架 + 主线上下文裁剪）",
+    "date": "2026-12-20",
+    "topic": "side-chat",
+    "as_of": "4131552",
+    "note": "裁剪版 v1 已落地（见文末 §13 落地记录）：compact.Seed 四段简报（6000 token 默认配额、硬锚点不裁、增量裁剪）+ /side [question|off] 隐藏临时会话（注册在 a.convs 内、side 标记过滤列表与恢复、meta.side 启动清理、独立只读代理 researchToolPool + readOnlyGate 失败即拒、5 分钟墙钟、不压缩不快照）+ 顶部横幅与资源管理器入口；未做：/side status、side-*.json 审计文件、Esc 关闭、写权限与审批排队（v2）"
+  },
+  {
+    "path": "docs/2026-12-20-multi-agent-cost-benefit.md",
+    "status": "reference",
+    "title": "多 Agent 的必要性与收益评估（成本/墙钟公式 + yy 三档建议）",
+    "date": "2026-12-20",
+    "topic": "multi-agent-cost-benefit",
+    "as_of": "4131552",
+    "note": "结论：多 Agent 非必需，是花 token 换上下文隔离/并行墙钟/独立视角；给出墙钟 T=max(分支)+串行、成本 C≈Σ(共享+任务)、可靠性 ∏p×∏交接 三组公式与算例（算例数字取自公开长图文示例，非实测）；yy 判 T0 单 agent 保持、T1 只读并行探查值得做、T2 可写 worker/swarm 暂缓（前置：内容级幂等/Run checkpoint/单写者锁/逐步 trace/结果信封）；含 6 项未验证。§8 核验记录已补（框架同轮工具调用默认串行、yy 未开启 AllowConcurrentInvocations；四处现状已更新）；T1 已落地 fanout 工具（§9：questions[1..3]、工具内并发 3、每支独立 10 次预算与 90s 超时、总 200s、默认 4000 字符/项、合并正文 ≤12000、失败项隔离、与 research 同组挂载）"
+  },
+  {
+    "path": "docs/2026-12-20-eval-verification-gap.md",
+    "status": "reference",
+    "title": "《Testing for coding agents》五条验证判据 × yy eval 与 golden 集对照",
+    "date": "2026-12-20",
+    "topic": "eval-verification-gap",
+    "as_of": "4131552",
+    "note": "五条判据逐条判定：eval 侧满足 ②④（三态 verdict、scripted+fingerprint+按指纹 baseline）、半满足 ①⑤（TestGoldenEval 实测 77.3 s/40 例=1.9 s/例，Run 串行且无 per-case 超时）、弱在 ③（fail-fast 只报首个差异、Detail 不截断）；agent 侧几乎空缺（yy.md 13 行无验证要求、无 verify 工具、bash 20k 中段截断会吞错误）。三个 P0：eval 无生产入口（仅测试调用）、golden 40 例零覆盖编码→验证、agent 侧无入口；含 P0/P1/P2 改进清单与 5 项未验证；2026-12-20 晚落地（§8）：yy.md 增验证指令（1600 预算内）、bash 截断改保尾（TruncateTail）、3 条编码→验证 golden（41–43，Sandbox=off）、只读 yy eval 子命令（生产版 evalRunner，0/1/2 退出码）；台账加 WrittenSince 允许改文件后重跑同一验证命令；TestGoldenEval 本机约 250 s"
   }
 ]

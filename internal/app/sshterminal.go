@@ -124,7 +124,9 @@ func (a *app) rememberSSH(host, identity string) {
 	if a.cfg.SSH.Host == host && a.cfg.SSH.Identity == identity {
 		return
 	}
+	a.cfgMu.Lock()
 	a.cfg.SSH = sshTerminalConfig{Host: host, Identity: identity}
+	a.cfgMu.Unlock()
 	if err := a.cfg.save(); err != nil {
 		applog.Printf("SSH settings not saved: %v", err)
 		if a.c != nil {

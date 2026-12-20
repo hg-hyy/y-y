@@ -80,12 +80,13 @@ func (a *app) startBackgroundTask(ctx context.Context, in tools.BashInput) (stri
 	if ws.Unavailable != nil {
 		return toolText("", ws.Unavailable)
 	}
-	sh, err := tools.FindShell("")
+	sh, err := a.shell()
 	if err != nil {
 		return toolText("", err)
 	}
-	runner := hooks.Runner{Config: a.cfg.Hooks, Shell: sh, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
-		Sandbox: a.osSandbox(ws), BlockNetwork: a.cfg.shellNetworkBlocked()}
+	cfg := a.cfgCopy()
+	runner := hooks.Runner{Config: cfg.Hooks, Shell: sh, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
+		Sandbox: a.osSandbox(ws), BlockNetwork: cfg.shellNetworkBlocked()}
 	if reason, blocked := runner.PreBash(ctx, ws.Root, in.Command); blocked {
 		return toolText("the command was refused by the pre_bash hook: "+reason, nil)
 	}
@@ -137,7 +138,7 @@ func (a *app) startBackgroundTask(ctx context.Context, in tools.BashInput) (stri
 		a.syncTasks()
 		a.startTicker()
 	})
-	maxChars := a.cfg.outputMaxChars()
+	maxChars := cfg.outputMaxChars()
 	go a.runBackgroundTask(taskCtx, bgCtx, task, sh, runner, ws.Root, in.Command, timeout, maxChars, a.osSandbox(ws))
 	return fmt.Sprintf("Started background task %d: %s. It runs on its own and does not hold up this turn; its output is saved to the chat's outputs folder when it ends and the task shows above the composer. Check it with task_status (id %d) or stop it with task_stop.",
 		task.id, oneLineText(in.Command, 80), task.id), nil
@@ -147,6 +148,7 @@ func (a *app) startBackgroundTask(ctx context.Context, in tools.BashInput) (stri
 // the chat's outputs folder, records it in the chat's journal and notifies
 // the person when it ended.
 func (a *app) runBackgroundTask(taskCtx, bgCtx context.Context, task *bgTask, sh tools.Shell, runner hooks.Runner, dir, command string, timeout time.Duration, maxChars int, sandboxed bool) {
+	cfg := a.cfgCopy()
 	res, err := sh.Exec(taskCtx, tools.ShellRun{
 		Command:      command,
 		Dir:          dir,
@@ -154,7 +156,7 @@ func (a *app) runBackgroundTask(taskCtx, bgCtx context.Context, task *bgTask, sh
 		MaxChars:     maxChars,
 		BlockProgram: programBlocker(),
 		Sandbox:      sandboxed,
-		BlockNetwork: a.cfg.shellNetworkBlocked(),
+		BlockNetwork: cfg.shellNetworkBlocked(),
 	})
 	a.auditBlockedPrograms(bgCtx, "bash_async", res.Blocked)
 	stopped := taskCtx.Err() != nil

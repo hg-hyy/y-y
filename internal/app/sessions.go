@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/microsoft/agent-framework-go/message"
 
 	"yy/internal/applog"
 	"yy/internal/session"
@@ -55,6 +54,12 @@ func (a *app) restoreSessions() {
 	}
 	restored := make([]*conversation, 0, len(infos))
 	for _, info := range infos {
+		if info.Meta.Side {
+			// A side chat is ephemeral: it is never restored, and a folder
+			// left behind by a crash or a killed yy is removed here.
+			_ = transcript.Remove(info.Dir)
+			continue
+		}
 		if changed, err := session.Repair(info.Dir); err == nil && changed {
 			_ = session.AppendEvent(info.Dir, session.Event{Type: "repair", Text: "an unanswered tool call was repaired"})
 		}
@@ -83,7 +88,9 @@ func (a *app) restoreSessions() {
 			began:          began,
 			worktree:       restoredWorktreeDir(info.ID, info.Meta.Worktree),
 			worktreeBranch: restoredWorktreeBranch(info.ID, info.Meta.Worktree, info.Meta.WorktreeBranch),
+			worktreeBase:   restoredWorktreeBranch(info.ID, info.Meta.Worktree, info.Meta.WorktreeBase),
 			running:        ui.NewSignal(false),
+			finished:       ui.NewSignal(info.Meta.Turn > 0),
 		})
 	}
 	a.convs.Set(restored)
@@ -105,151 +112,6 @@ func (a *app) hasTranscript(c *conversation) bool {
 	return err == nil
 }
 
-// turnsFromStore rebuilds the window's turns from a transcript: each user
-// message opens a turn, and the assistant's text and steps between two user
-// messages make up the reply turn. Harness lines (the meter line and notes)
-// are not shown.
-func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
-	items := st.ItemsCopy()
-	var out []*turn
-	var reply *turn
-	// The folder a file call's relative path resolves in: the chat's
-	// project, or the default workspace folder for a chat without one.
-	root := a.chatRoot(c)
-	// Calls that make a file wait here for their result: only a call that
-	// worked shows as an artifact. ask_user calls wait here for the line
-	// under their step saying what the person chose.
-	pending := map[string]artifactCall{}
-	askSteps := map[string]*step{}
-	at := c.began
-	if at.IsZero() {
-		at = time.Now()
-	}
-	newTurn := func(mine bool) *turn {
-		a.ids++
-		t := &turn{
-			id:        a.ids,
-			conv:      c.id,
-			mine:      mine,
-			text:      ui.NewSignal(""),
-			done:      ui.NewSignal(true),
-			err:       ui.NewSignal(""),
-			steps:     ui.NewSignalFunc[[]*step](nil, nil),
-			artifacts: ui.NewSignalFunc[[]*artifact](nil, nil),
-			began:     at,
-			store:     st,
-		}
-		if mine {
-			t.done.Set(true)
-		}
-		return t
-	}
-	for i, m := range items {
-		if m == nil {
-			continue
-		}
-		switch m.Role {
-		case message.RoleUser:
-			text := strings.TrimSpace(m.Contents.Text())
-			if text == "" || strings.HasPrefix(text, "[harness] ") {
-				continue
-			}
-			text = stripContextBlock(text)
-			if strings.TrimSpace(text) == "" {
-				continue
-			}
-			reply = nil
-			pending = map[string]artifactCall{}
-			askSteps = map[string]*step{}
-			t := newTurn(true)
-			t.text.Set(text)
-			t.start = i
-			out = append(out, t)
-		case message.RoleAssistant:
-			for _, ct := range m.Contents {
-				switch v := ct.(type) {
-				case *message.TextContent:
-					if v == nil || v.Text == "" {
-						continue
-					}
-					if reply == nil {
-						reply = newTurn(false)
-						out = append(out, reply)
-					}
-					reply.text.Set(reply.text.Peek() + v.Text)
-				case *message.FunctionCallContent:
-					if v == nil {
-						continue
-					}
-					if reply == nil {
-						reply = newTurn(false)
-						out = append(out, reply)
-					}
-					a.ids++
-					stp := &step{
-						id:      a.ids,
-						callID:  v.CallID,
-						started: at,
-						doneAt:  at,
-						done:    ui.NewSignal(true),
-						note:    ui.NewSignal(""),
-					}
-					stp.lead, stp.strong, stp.tail = describeCall(v.Name, v.Arguments)
-					reply.steps.Update(func(ss []*step) []*step { return append(ss, stp) })
-					if isArtifactTool(v.Name) {
-						pending[v.CallID] = artifactCall{tool: v.Name, args: v.Arguments}
-					}
-					if v.Name == "ask_user" {
-						askSteps[v.CallID] = stp
-					}
-				}
-			}
-		case message.RoleTool:
-			for _, ct := range m.Contents {
-				fr, ok := ct.(*message.FunctionResultContent)
-				if !ok || fr == nil {
-					continue
-				}
-				call, ok := pending[fr.CallID]
-				if !ok {
-					if stp, ok := askSteps[fr.CallID]; ok {
-						delete(askSteps, fr.CallID)
-						stp.note.Set(askChoiceNote(resultText(fr.Result)))
-					}
-					continue
-				}
-				delete(pending, fr.CallID)
-				art := artifactFromCall(call.tool, call.args, resultText(fr.Result), root)
-				if art == nil {
-					continue
-				}
-				if reply == nil {
-					reply = newTurn(false)
-					out = append(out, reply)
-				}
-				a.ids++
-				art.id = a.ids
-				reply.artifacts.Update(func(list []*artifact) []*artifact { return append(list, art) })
-			}
-		}
-	}
-	return out
-}
-
-// stripContextBlock drops the <context> block a first message carries, so
-// the bubble shows what the person typed.
-func stripContextBlock(text string) string {
-	if !strings.HasPrefix(text, "<context>") {
-		return text
-	}
-	const end = "</context>"
-	i := strings.Index(text, end)
-	if i < 0 {
-		return text
-	}
-	return strings.TrimLeft(text[i+len(end):], "\r\n")
-}
-
 // fillMeta writes the chat's name, project, model and trust into a meta.
 func (a *app) fillMeta(c *conversation, m *transcript.Meta) {
 	if c == nil || m == nil {
@@ -269,6 +131,8 @@ func (a *app) fillMeta(c *conversation, m *transcript.Meta) {
 	m.Pinned = c.pinned
 	m.Worktree = c.worktree
 	m.WorktreeBranch = c.worktreeBranch
+	m.WorktreeBase = c.worktreeBase
+	m.Side = c.side
 	m.Provider = "openai"
 	m.Model = a.cfg.Model
 	if m.CreatedAt.IsZero() {
@@ -335,7 +199,7 @@ func (a *app) resumeCommand(arg string) {
 	if arg == "" {
 		var latest time.Time
 		for _, c := range a.convs.Peek() {
-			if c == a.cur || !a.hasTranscript(c) {
+			if c == a.cur || c.side || !a.hasTranscript(c) {
 				continue
 			}
 			at := a.lastActive(c)
@@ -350,6 +214,9 @@ func (a *app) resumeCommand(arg string) {
 	} else {
 		low := strings.ToLower(arg)
 		for _, c := range a.convs.Peek() {
+			if c.side {
+				continue
+			}
 			if c.sid == arg || strings.HasPrefix(strings.ToLower(c.sid), low) ||
 				strings.Contains(strings.ToLower(c.title.Peek()), low) {
 				target = c
@@ -372,6 +239,10 @@ func (a *app) forkChat() {
 	if c == nil {
 		return
 	}
+	if c.side {
+		a.notice("/fork", tr("A side chat cannot be forked: copy what you need and close it with /side off.", "侧栏对话不能分叉：复制需要的内容后，用 /side off 关闭即可。"))
+		return
+	}
 	if c.busy {
 		a.notice("/fork", tr("Stop the run first: /fork copies a chat at rest.", "请先停止正在运行的任务：/fork 只能复制空闲的聊天。"))
 		return
@@ -388,12 +259,13 @@ func (a *app) forkChat() {
 	}
 	a.convSeq++
 	nc := &conversation{
-		id:      a.convSeq,
-		sid:     info.ID,
-		proj:    c.proj,
-		title:   ui.NewSignal(info.Meta.Title),
-		began:   time.Now(),
-		running: ui.NewSignal(false),
+		id:       a.convSeq,
+		sid:      info.ID,
+		proj:     c.proj,
+		title:    ui.NewSignal(info.Meta.Title),
+		began:    time.Now(),
+		running:  ui.NewSignal(false),
+		finished: ui.NewSignal(info.Meta.Turn > 0),
 	}
 	a.convs.Update(func(cs []*conversation) []*conversation {
 		return append([]*conversation{nc}, cs...)

@@ -144,7 +144,7 @@ func (a *app) commandsFor(c *conversation) []skills.Command {
 func (a *app) contextBlock(c *conversation) string {
 	f := a.folderFor(c)
 	shell := ""
-	if sh, err := tools.FindShell(""); err == nil {
+	if sh, err := a.shell(); err == nil {
 		shell = sh.Label()
 	}
 	return prompt.ContextBlock(prompt.Context{
@@ -153,7 +153,7 @@ func (a *app) contextBlock(c *conversation) string {
 		UserFile:     f.userFile(),
 		ProjectFiles: prompt.ProjectFiles(f.cwd, f.gitRoot),
 		Skills:       skills.Discover(prompt.SkillDirs(f.userSkills(), f.cwd, f.gitRoot, f.trusted)),
-		MCPServers:   mcpServerNames(enabledMCPServers(a.cfg.MCPServers)),
+		MCPServers:   mcpServerNames(enabledMCPServers(a.cfgCopy().MCPServers)),
 		Shell:        shell,
 		GitRoot:      f.gitRoot,
 		Memory:       a.memoryBlock(f),
@@ -164,7 +164,7 @@ func (a *app) contextBlock(c *conversation) string {
 // note and the global and project indexes. An untrusted folder or a config
 // with memory turned off gets none.
 func (a *app) memoryBlock(f folderInfo) string {
-	if !a.cfg.memoryOn() || !f.trusted {
+	if !a.cfgCopy().memoryOn() || !f.trusted {
 		return ""
 	}
 	root, err := memoryRoot()

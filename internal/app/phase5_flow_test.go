@@ -391,7 +391,7 @@ func TestMountedMCPToolsRunThroughApproval(t *testing.T) {
 	if !strings.Contains(string(raw), `"group"`) {
 		t.Fatalf("request_tools has no schema: %s", raw)
 	}
-	if !tt.HasText("Allow this tool call?") || !tt.HasText("request_tools fake") {
+	if !tt.HasText("Allow this tool call?") || !tt.HasText("request_tools") {
 		t.Fatalf("the first dialog does not name the request_tools call: %q", tt.Texts())
 	}
 	if !tt.HasText("Unlocks the MCP server group fake for this turn so its tools can be called by name; each of its tools still asks before it runs.") {
@@ -401,7 +401,7 @@ func TestMountedMCPToolsRunThroughApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitDialog(t, tt, a)
-	if !tt.HasText("mcp fake echo") {
+	if !tt.HasText("mcp__fake__echo") {
 		t.Fatalf("the dialog does not name the MCP call: %q", tt.Texts())
 	}
 	if tt.HasText(`{"text":"hi mcp"}`) {
@@ -467,7 +467,7 @@ func TestSkillsProviderToolsAndScriptApproval(t *testing.T) {
 	if !tt.HasText("Allow this tool call?") {
 		t.Fatalf("no approval dialog for run_skill_script: %q", tt.Texts())
 	}
-	if !tt.HasText("run_skill_script calc scripts/add.py") {
+	if !tt.HasText("run_skill_script") || !tt.HasText("scripts/add.py") {
 		t.Fatalf("the dialog does not name the skill script: %q", tt.Texts())
 	}
 	if !tt.HasText("Runs the skill's script scripts/add.py on this computer.") {

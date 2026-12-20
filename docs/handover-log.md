@@ -1099,3 +1099,59 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **预算与 facts**：`budget.txt` 上调 `internal/app 23020 25033 → 23040 25033`、`internal/platform 721 69 → 722 69`、`internal/ui/kit 206 0 → 210 25`、`internal/yyhome 147 117 → 320 212`（带 `#` 注释）；`docs/generated/facts.md` 重生成（`code.prod_files 260→262`、`code.prod_lines 51204→51400`、`code.test_files 200→202`、`code.test_lines 43040→43160`、`tests.funcs 892→895`）。
 - **文档**：`docs/security.md` §4 数据位置后新增低完整性配置档说明、审计段与 ghostty 缓存段补低配置档路径、§7 测试命令加 `internal/yyhome`；`CHANGELOG.md` 0.2.0 加浅色悬浮与低完整性两条（同步 `internal/app/changelog.md`）；`docs/handover.md`（§2 条目、§1–§85、§3 第 0 条）；本文件；`docs/registry.json`。
 - **验收**：`gofmt -l internal/ cmd/`、`go vet ./...` 干净；`go test ./internal/archtest -count=1` 绿；`go test ./internal/app -count=1` 全绿；提交后重建 `dist/yy-0.2.0-windows-amd64/` 并确认 `yy --version` 为 `yy 0.2.0`。
+
+## 86. 2026-12-20 远程接管（方案 A）P2 收尾与 P3 只读跟随
+
+- **背景**：按 `docs/remote-control-plan.md`（D1–D9 冻结为 A）继续推进，补齐 §11 的 P2 差距并进入 P3。
+- **改动**：
+  - 排队一条：`internal/app/remotehost.go` 的 `beginRemoteSend` 在会话忙时把远程提示词放进单槽队列并返回 `Queued`（第二条返回 `remote.ErrBusy`）；`chat.go` 的 `done` 在会话空出后启动队列里的下一条，会话被删时失败收尾并发布 `error`+`turn_done`；`internal/remote/events.go` 的 `ensure` 预登记排队回合，`yy_ask` 结果带 `queued`。
+  - `ask_user` 双端同源：`internal/app/askuser.go` 抽出 `askUserDialogAsk`/`askUserText`；远程回合同时打开桌面提问弹窗与手机卡片（`Multi` 由选项数决定），先答生效、另一端关闭；桌面被占用时只走手机；超时/停止沿用既有文案。
+  - `yy_screen`：`appRemoteHost.Screen` 接 `desktop.Screenshot` + `fitScreenPNG`（>200 KB 逐级缩小），`ScreenResult` 增加 `OrigWidth/OrigHeight`，`yy_screen` 返回 `orig_width/orig_height` 供缩略图坐标映射。
+  - PWA（`internal/remote/web/`）：`followTurn` 用 `fetch` 读 `/events` 并带 `since` 重连、失败三次回退 `yy_turn` 轮询；多选提问；`yy_screen` 桌面预览；排队提示。
+  - 设置卡片（`remotesettings.go`）：TLS 证书/私钥路径输入、本机 IPv4 提示、防火墙放行按钮（`internal/platform/firewall*.go`：仅 `profile=private`、`remoteip=localsubnet`，无管理员权限时报错并给出可复制命令）。
+  - P3 只读跟随：hub `bind`/`latestTurn` 把回合绑定会话；`yy_turn` 支持 `session_id`；`/events?session=` 订阅会话所有回合（首次只回放进行中的回合，重连按 `since` 补齐，淘汰发 `reset`）；回合开始发布 `user_message`；PWA 打开会话即跟随，非本机回合的审批/提问卡片只读，本机回合仍由 `followTurn` 绘制。
+  - `cfgCopy` 从 `view.go` 移到 `config.go`，保持 `view.go` 在 1217 行上限内。
+- **测试**：`internal/remote/remote_extra_test.go`（`yy_screen` 尺寸字段、排队回合预登记、SSE 回放与 reset、会话只读跟随与跨设备审批 `forbidden`）、`internal/app/remoteflow_test.go`（排队一条/第二条 `ErrBusy`/结束后运行、`ask_user` 双端先答生效、`fitScreenPNG`、证书字段与防火墙命令）、`remoteapp_test.go` 断言 `user_message`。
+- **门禁**：`gofmt`、`go vet`、`GOOS=linux go build ./...`、`go test ./internal/remote ./internal/platform ./internal/approval ./internal/mcp ./internal/prompt ./internal/archtest`、`go test ./internal/app -count=1` 全绿；`budget.txt` 上调 `internal/app 25822 27305`、`internal/remote 2057 997`、`internal/platform 940 103`（带注释）；`docs/generated/facts.md` 重生成；`docs/security.md` §8 补只读跟随与设备绑定说明；`docs/remote-control-plan.md` §11、`docs/handover.md`、`docs/registry.json` 同步。
+
+## 87. 2026-12-20 远程接管 Android 客户端（mobile/ + internal/remoteclient）
+
+- **背景**：远程接管手机端此前只有桌面托管的 PWA；用户要求发布 Android 包以便真机测试。
+- **新增**：
+  - `internal/remoteclient`（主模块新包）：`NormalizeBase`、`New`（自签证书 `InsecureSkipVerify` + `VerifyPeerCertificate` 比对 SHA-256 指纹，设置指纹即固定）、`Pair`（Ed25519 + `yy-pair-v1` 签名，返回 token 与桌面证书指纹）、`Health`、`Call`（MCP Streamable HTTP 会话，`authRT` 注入 Bearer/`X-YY-Device`/`X-YY-Time`/`X-YY-Nonce`，401 返回 `ErrUnauthorized` 并重置会话）、`RevokeSelf`、`ListSessions`/`ReadSession`/`Ask`/`Turn`/`Approve`/`Answer`/`Screen`、事件类型与 `ParseSessions`/`ParseMessages`。不依赖 `internal/remote`/`internal/app`，供小体积手机应用携带。
+  - `mobile/`（独立 Go 模块 `yy/mobile`，`replace yy => ..`）：MyGo 原生 UI 单窗口应用「yy 远程」（`app.yy.remote`，version 0.2.0，minSdk 26，targetSdk 36，仅需 INTERNET）。配对页（地址/6 位码/设备名，显示证书指纹）、会话列表（刷新、移除本设备）、聊天页（`‹ 会话`、看桌面、消息/工具/错误行、审批卡片只有拒绝与允许一次、提问卡片单选/多选/自定义、`ScrollView().FollowEnd()` 自动跟底、发送）。`state.json` 存地址/设备/令牌/指纹（`mygo.PathUserData`），启动自动重连；`mygo.json` 配置 `android.gradle.mirror=https://mirrors.cloud.tencent.com/gradle` 与 `networkTimeout`。
+  - 环境：下载 NDK r28c（`28.2.13676358`）到 `%LOCALAPPDATA%\Android\Sdk\ndk\28.2.13676358`（腾讯镜像 748 MB，解压 7z）；`go tool mygo doctor` 的 android/ndk/jdk/emulator 均 ✓。
+- **构建产物**：`mobile/dist/android/yy-remote-0.2.0.apk`（arm64-v8a 17.0 MB；universal 47.4 MB 含 arm64/armeabi-v7a/x86_64，含 `libmygoapp.so`），已复制到 `dist/yy-remote-0.2.0-android-arm64.apk` 与 `dist/yy-remote-0.2.0-android-universal.apk`；调试签名（未配 `android.keystore`，上架需正式密钥）；aapt2 确认包名 `app.yy.remote`、`INTERNET` 权限、`native-code: arm64-v8a`。
+- **测试**：`internal/remoteclient/client_test.go`（`NormalizeBase`、`ParseSessions/ParseMessages`、对真实 `remote.Server` 的配对→`yy_ask`→`yy_turn` 轮询→`yy_approve`→回合结束→撤销后 401、自签 TLS 指纹固定/错指纹拒绝/正确指纹配对）；`mobile/app_test.go`（`TestPairSendAndApprove` 用真实 `remote.Server` 走完配对→发送→审批→文本累积；`TestViewsRender` 三屏关键文本）；`go test ./internal/remoteclient ./mobile` 绿。本机空闲内存约 650 MB，模拟器（需 4 GB）无法启动，未做模拟器/真机运行。
+- **预算与 facts**：`budget.txt` 新增 `internal/remoteclient 677 221`（带注释）；`docs/generated/facts.md` 重生成；`.gitignore` 增加 `mobile/dist/`、`mobile/.mygo/`；`internal/archtest` 全绿。
+- **文档**：`README.md` 功能节新增「手机远程接管（Android）」、`docs/remote-control-plan.md` §11、`docs/handover.md`、本文件、`docs/registry.json`。
+
+## 88. 2026-12-20 远程接管首轮真机反馈修复（会话清洗 + yy_screen 超时）
+
+- **反馈（Android 0.2.0 真机截图）**：聊天页把首条用户消息的 `<context>` 块（memory/global 全文）与 `[harness] turn 1 | context …` 计量行显示成绿色用户气泡；点「看桌面」25 秒后报 `context deadline exceeded`，随后发消息也超时。
+- **修复**：
+  - `internal/remoteclient/tools.go`：`ParseMessages` 先按行聚合成完整消息，再对 `user` 消息按桌面 `turnsFromStore`/`shownPrompt` 的规则过滤——跳过空文本与 `[harness] ` 开头（含计量行），去掉开头 `<context>…</context>` 块只留用户输入；`client_test.go` 增加带 `<context>` 块与 harness 行的多行样例。
+  - `internal/app/remotehost.go`：`Screen` 增加 10 秒采集超时（`screenCaptureTimeout`）与单飞保护（`screenCapMu.TryLock`，由采集 goroutine 结束时解锁，超时后后续调用直接报「another desktop capture is still running」）；`fitScreenPNG` 改为先按 `remoteScreenMaxEdge=1280` 长边与字节比 `sqrt(maxBytes/len)` 估算缩放，用 `draw.BiLinear` 最多 8 次迭代，避免 4K/多屏下逐级 CatmullRom 编码拖过客户端超时；`remoteflow_test.go` 增加 2560×1440 → 1280×720 的边界测试。
+  - `mobile/app.go`：`lookAtDesktop` 超时 25→40 秒；仅 `forbidden`/`unknown tool`/`not found` 才提示开启「桌面控制」，其余显示「看桌面失败：…」。
+- **构建**：重建 `yy.exe`（16:48）与 APK（arm64 17.0 MB `3027fc7f…`、universal 47.4 MB `d75ffb89…`，16:46）。
+- **门禁**：`go test ./internal/remoteclient ./mobile`、`internal/app -run 'TestFitScreenPNG|TestRemote…'`、`internal/archtest` 绿；`budget.txt` 同步（app 25877/27316、remoteclient 705/231），`docs/generated/facts.md` 重生成。
+
+## 89. 2026-12-20 桌面反馈：选区操作条、朗读语音、远程接管卡片改版
+
+- **反馈**：① 选中聊天文字后需要「复制文本 / 添加到对话」浮动操作条；② 朗读语音不是中文也不是英文；③ 远程接管卡片重做：配对码/证书指纹/防火墙各成三列卡片，指纹可复制、重新生成放右侧。
+- **选区操作条（`internal/app/selection.go` + `view.go`/`chatdetail.go`）**：聊天线程外层包 `ui.Column().Selectable().CopyData(markdown.CopyData)`；聊天 markdown 用独立选项 `sel.md`（`ShareSelection: true`），消息/思考/步骤详情文本去掉各自的 `Selectable()` 共享同一选区；`sel.rev` 信号由 `ui.Effect` 跟踪 `SelectedTexts`/`Selecting`，浮动条用 `ui.Overlay` 定位在首个选中段落上方（上方放不下时放下方），两个按钮：「复制文本」（写剪贴板 + toast）与「添加到对话」（把选区按 `> ` 引用块追加到输入框并聚焦输入框）。新增 `kit.ChatIcon`。`selection_test.go` 用 `tt.Drag` 选中回复文字，验证操作条出现、添加到对话写入 `> Hello…`、复制文本进剪贴板。
+- **朗读语音（`internal/platform/speak.go`）**：Windows 脚本原来用 `[Console]::In.ReadToEnd()`，按控制台 ANSI 代码页（中文 Windows 为 GBK）解码 UTF-8 文本导致中文乱码、读出来既非中文也非英文；改为 `OpenStandardInput()` 读原始字节后 `Encoding.UTF8.GetString`，并按文本是否含 CJK 字符在已安装语音里选 `zh`/`en` 语音（无匹配回退默认）。`speak_test.go` 断言脚本含 UTF-8 解码与 `SelectVoice`/`StartsWith($want)`。
+- **远程接管卡片（`internal/app/remotesettings.go`、`remotehost.go`）**：`remoteForm`（`running`/`code`/`ttl`/`fp`/`url` 信号）替代原单段 `remoteInfo` 文本；运行中渲染三列行 `remoteRowCard`：配对码｜码+有效期｜「重新生成配对码」；证书指纹｜指纹（等宽可换行）｜「复制」；配对地址｜URL｜「复制」；防火墙配置｜「放行 Windows 防火墙」｜「仅专用网络、仅本地子网；需要管理员权限」。`copyRemoteText` 写剪贴板并提示；`TestRemoteCardRows` 验证四行文字、两个复制按钮、复制指纹与重新生成。屏幕采集拆到 `remotescreen.go`（`remotehost.go` 回到 401 行）。
+- **门禁**：`gofmt`/`go vet` 干净；`internal/app`（含新增 `selection_test.go`、`TestRemoteCardRows`）、`internal/platform`、`internal/ui/kit`、`internal/remote`、`internal/remoteclient`、`mobile`、`internal/archtest` 全绿；`budget.txt` 更新（app 26174/27434、platform 953/112、kit 220/44，带注释）；`docs/generated/facts.md` 重生成；重建 `yy.exe`。
+
+## 90. 2026-12-20 第二轮反馈：手机发送/context/记住设备、选区操作条、右侧栏按钮
+
+- **手机发送需点两次**：MyGo 在 pointerDown 时把焦点移给按钮，软键盘收起使窗口高度变化、发送按钮下移，抬手已不在按钮矩形内，点击丢失。发送按钮（以及配对按钮、ask_user 卡片）加 `KeepFocus()`，按键不再抢焦点，键盘保持、布局不动，第一次点击即发送。
+- **新对话仍出现 context**：`yy_read_session` 先对文本做 `TruncateMiddle(…, 4000)`，超长 `<context>` 块被截断后关闭标签可能落在被省略的中段，客户端无法识别。`internal/mcp/server.go` 的 `yy_read_session` 改为对 user 消息先跳过 `[harness] ` 行、去掉 `<context>…</context>` 块再截断；`remoteclient.ParseMessages` 与 PWA `openSession`/`cleanUserText` 同步过滤；新增 `TestReadSessionHidesContextAndHarness` 与截断样例测试。手机端另加「新对话」入口。
+- **记住已配对设备**：手机在 `remote.json` 保存 Ed25519 种子（`Key`），重新配对复用同一公钥；桌面 `deviceStore.upsertPair` 按公钥更新已有设备（保留 ID 与 scope、轮换令牌、更新名称），不再新增卡片；旧令牌立即失效。`failClient` 忽略旧客户端迟到的 401，避免重配对时被旧请求清掉新配对。PWA 在 localStorage 保存私钥 JWK 复用公钥。新增 `TestRepairSameKeyUpdatesDevice`、`TestRepairKeepsSameDevice`；已有旧版配对产生的重复卡片需在桌面点「移除」一次。
+- **选区操作条**：位置改用 `LocalToWindow` 计算窗口绝对坐标；随后按真机反馈改为**单行**（「添加到对话」在左、「复制文本」在右），并用 `selectionAnchor` 按选中 rune 在段落中的位置估算文本坐标，让操作条跟随选中文字（不再停在整段居中）；插入改为纯文本（不再加 `> ` 前缀），焦点移到输入框并把光标放到末尾。`selection_test.go` 断言单行顺序、位于选中行上方且靠近选区（非段落中心）、草稿不含 `>`。
+- **右侧栏最小宽度按钮重叠**：面板标签栏包进横向 `ScrollView`（`Grow(1), MinWidth(0)`），面板切换按钮加 `NoShrink`，窄宽度时标签横向滚动、切换按钮固定在窗口控制按钮前；新增 `TestPanelToggleStaysFixedAtMinWidth`。
+- **选区条外观与右侧问题导航**：选区条改为按内容自适应宽度（去掉固定 196/208 宽），两个按钮统一透明背景 + 同一悬停色，只保留外层卡片边框与圆角；右侧问题导航条（`navRail`）从 `Right(0)` 左移到 `Right(14)`，避开线程滚动条 12 DIP 轨道，标记不再被滚动条遮挡，`TestQuestionsRail` 断言标记右缘不超过滚动条左缘，扫描窗口相应加宽。
+- **构建**：`yy.exe`（18:14，含选区条外观与右侧导航条修复）、`dist/yy-remote-0.2.0-android-arm64.apk`（17,839,262 B，sha256 `63c1ad4f…`）、`dist/yy-remote-0.2.0-android-universal.apk`（49,759,503 B，sha256 `863820b6…`）。
+- **门禁**：`gofmt`/`go vet`/`GOOS=linux go build ./...` 干净；`internal/remote`、`internal/mcp`、`internal/remoteclient`、`internal/app`（全量）、`mobile`、`internal/archtest` 绿；`budget.txt` 同步（app 26185/27488、mcp 1803/1338、remote 2078/1057、remoteclient 738/242），`docs/generated/facts.md` 重生成。
+

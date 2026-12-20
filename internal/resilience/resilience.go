@@ -31,12 +31,18 @@ type Policy struct {
 	Now func() time.Time
 	// Sleep waits between retries; nil means a context-aware timer.
 	Sleep func(context.Context, time.Duration) error
+	// DedupeWindow is how long an outcome of the same tool with the same
+	// argument digest counts as a suspected duplicate when the call comes
+	// back under a new call id; zero uses DefaultDedupeWindow, negative
+	// turns the digest index off.
+	DedupeWindow time.Duration
 }
 
-// Default retry and breaker settings.
+// Default retry, breaker and duplicate-detection settings.
 const (
-	DefaultThreshold = 3
-	DefaultCooldown  = 60 * time.Second
+	DefaultThreshold    = 3
+	DefaultCooldown     = 60 * time.Second
+	DefaultDedupeWindow = 10 * time.Minute
 )
 
 // DefaultBackoff is the wait before the first, second and third retry.
@@ -58,6 +64,9 @@ func (p Policy) Normalize() Policy {
 	}
 	if p.Sleep == nil {
 		p.Sleep = sleepCtx
+	}
+	if p.DedupeWindow == 0 {
+		p.DedupeWindow = DefaultDedupeWindow
 	}
 	return p
 }
@@ -86,7 +95,7 @@ func Digest(argsJSON string) string {
 // side-effecting, the safe default.
 func ReadOnly(name, argsJSON string) bool {
 	switch strings.TrimSpace(name) {
-	case "read_file", "rg", "calculate", "now", "fetch_url", "web_search",
+	case "read_file", "rg", "calculate", "now", "open_artifact", "fetch_url", "web_search",
 		"browser_snapshot", "browser_screenshot", "desktop_screenshot",
 		"desktop_windows", "memory_list", "memory_read", "memory_search":
 		return true

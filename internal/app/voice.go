@@ -222,7 +222,9 @@ func (a *app) confirmVoiceEndpoint() {
 	if base == "" || len(pcm) == 0 {
 		return
 	}
+	a.cfgMu.Lock()
 	a.cfg.STT.ConfirmedURL = base
+	a.cfgMu.Unlock()
 	a.auditCurrent(audit.TypeVoice, "stt", "confirmed", base)
 	if err := a.cfg.save(); err != nil {
 		applog.Printf("settings not saved: %v", err)

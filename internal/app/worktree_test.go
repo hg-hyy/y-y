@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/yyhome"
 )
 
 func runTestGit(t *testing.T, dir string, args ...string) string {
@@ -190,5 +192,240 @@ func TestWorktreeExplorerFollowsWorktree(t *testing.T) {
 	}
 	if got := a.dirPath.Peek(); got != project {
 		t.Fatalf("the explorer shows %q, want the project folder %q", got, project)
+	}
+}
+
+// newWorktreeApp builds an app with one git project chat and returns its
+// tester, for the worktree command and dialog tests.
+func newWorktreeApp(t *testing.T, project string) (*app, *ui.Tester) {
+	t.Helper()
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	yes := true
+	cfg := config{
+		BaseURL:  baseURL,
+		APIKey:   "test",
+		Model:    "m",
+		Theme:    "dark",
+		Approval: "auto",
+		Projects: []projectConfig{{Name: "demo", Path: project, Trusted: &yes}},
+	}
+	a := newTestApp(t, cfg)
+	a.projID.Set(1)
+	a.newChat()
+	tt := ui.NewTester(a.view, 1120, 760)
+	t.Cleanup(tt.Close)
+	t.Cleanup(a.releaseSessionLocks)
+	tt.Frame()
+	return a, tt
+}
+
+// TestWorktreeOffRefusesUnmergedAndDirty checks /worktree off without --force
+// refuses while the worktree has uncommitted changes or the branch has commits
+// not merged into the project's HEAD, keeps the worktree and branch, and
+// removes both with --force.
+func TestWorktreeOffRefusesUnmergedAndDirty(t *testing.T) {
+	isolateProfile(t)
+	project := newGitProject(t)
+	a, tt := newWorktreeApp(t, project)
+	c := a.cur
+	a.worktreeCommand("/worktree", "feat-u")
+	tt.Frame()
+	if c.worktree == "" {
+		t.Fatalf("worktree was not created: %q", tt.Texts())
+	}
+	dir := c.worktree
+	// An uncommitted change blocks the plain off.
+	writeTestFile(t, filepath.Join(dir, "draft.txt"), "not committed\n")
+	a.worktreeCommand("/worktree", "off")
+	tt.Frame()
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("a worktree with uncommitted changes was removed: %v", err)
+	}
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, tr("uncommitted change", "未提交的改动")) || !strings.Contains(texts, "--force") {
+		t.Fatalf("no uncommitted-changes refusal: %q", texts)
+	}
+	if c.worktree == "" {
+		t.Fatal("the chat lost its worktree after the refusal")
+	}
+	// Committed, the branch now has an unmerged commit: still blocked.
+	runTestGit(t, dir, "add", "draft.txt")
+	runTestGit(t, dir, "commit", "-q", "-m", "draft")
+	a.worktreeCommand("/worktree", "off")
+	tt.Frame()
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("a worktree with an unmerged commit was removed: %v", err)
+	}
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, tr("not merged into the project's current HEAD", "未合并到项目当前 HEAD")) {
+		t.Fatalf("no unmerged-commits refusal: %q", texts)
+	}
+	if out := runTestGit(t, project, "branch", "--list", "feat-u"); !strings.Contains(out, "feat-u") {
+		t.Fatalf("branch gone after the refusal: %q", out)
+	}
+	// --force discards both.
+	a.worktreeCommand("/worktree", "off --force")
+	tt.Frame()
+	if c.worktree != "" {
+		t.Fatalf("force off left the worktree: %q", c.worktree)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Fatalf("worktree folder %s survived off --force", dir)
+	}
+	if out := runTestGit(t, project, "branch", "--list", "feat-u"); strings.Contains(out, "feat-u") {
+		t.Fatalf("branch feat-u survived off --force: %q", out)
+	}
+}
+
+// TestWorktreeFromBase checks /worktree <branch> <base> starts the new branch
+// at the named tag or revision instead of HEAD, records the base in meta,
+// refuses a missing base before touching git, and clean off still removes it.
+func TestWorktreeFromBase(t *testing.T) {
+	isolateProfile(t)
+	project := newGitProject(t)
+	runTestGit(t, project, "tag", "v1")
+	writeTestFile(t, filepath.Join(project, "later.txt"), "later\n")
+	runTestGit(t, project, "add", "later.txt")
+	runTestGit(t, project, "commit", "-q", "-m", "second")
+	a, tt := newWorktreeApp(t, project)
+	c := a.cur
+	a.ensureStore(c)
+	a.worktreeCommand("/worktree", "feat-old v1")
+	tt.Frame()
+	if c.worktree == "" || c.worktreeBranch != "feat-old" || c.worktreeBase != "v1" {
+		t.Fatalf("worktree = %q branch=%q base=%q, want feat-old from v1", c.worktree, c.worktreeBranch, c.worktreeBase)
+	}
+	if got, want := runTestGit(t, c.worktree, "rev-parse", "HEAD"), runTestGit(t, project, "rev-parse", "v1"); got != want {
+		t.Fatalf("worktree HEAD = %s, want the v1 commit %s", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(c.worktree, "later.txt")); err == nil {
+		t.Fatal("the worktree has a file committed after the base v1")
+	}
+	if m := c.store.MetaCopy(); m.WorktreeBase != "v1" {
+		t.Fatalf("meta worktree base = %q, want v1", m.WorktreeBase)
+	}
+	a.worktreeCommand("/worktree", "off")
+	if c.worktree != "" {
+		t.Fatalf("clean worktree was not removed: %q", c.worktree)
+	}
+	// A base that does not exist is refused before git creates anything.
+	a.worktreeCommand("/worktree", "feat-bad nope")
+	tt.Frame()
+	if c.worktree != "" {
+		t.Fatalf("a worktree was made from a missing base: %q", c.worktree)
+	}
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, tr("Base not found in this repository", "仓库中找不到该基线")) {
+		t.Fatalf("no missing-base refusal: %q", texts)
+	}
+	// A revision expression works as the base too.
+	a.worktreeCommand("/worktree", "feat-prev HEAD~1")
+	if c.worktree == "" || c.worktreeBase != "HEAD~1" {
+		t.Fatalf("worktree from HEAD~1 = %q base %q", c.worktree, c.worktreeBase)
+	}
+	if got, want := runTestGit(t, c.worktree, "rev-parse", "HEAD"), runTestGit(t, project, "rev-parse", "HEAD~1"); got != want {
+		t.Fatalf("worktree HEAD = %s, want HEAD~1 %s", got, want)
+	}
+}
+
+// TestWorktreeList checks /worktree list names every worktree on this machine
+// with its branch and state, names orphan folders under the worktrees folder,
+// and drops a worktree once it is removed.
+func TestWorktreeList(t *testing.T) {
+	isolateProfile(t)
+	project := newGitProject(t)
+	a, tt := newWorktreeApp(t, project)
+	a.worktreeCommand("/worktree", "list")
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), tr("No chat on this machine works in a git worktree.", "本机没有聊天在使用独立工作树。")) {
+		t.Fatalf("empty list text missing: %q", tt.Texts())
+	}
+	a.worktreeCommand("/worktree", "feat-a")
+	c1 := a.cur
+	a.newChat()
+	a.worktreeCommand("/worktree", "feat-b")
+	c2 := a.cur
+	// An orphan folder under ~/.yy/worktrees is named too.
+	base, err := yyhome.ResolveDir("worktrees")
+	if err != nil {
+		t.Fatal(err)
+	}
+	orphan := filepath.Join(base, "orphan-dir")
+	if err := os.MkdirAll(orphan, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a.worktreeCommand("/worktree", "list")
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{tr("Git worktrees on this machine:", "本机的独立工作树："), "feat-a", "feat-b", "orphan-dir", tr("not linked to a chat", "未关联到任何聊天")} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("worktree list missing %q: %q", want, texts)
+		}
+	}
+	// Removing one chat's worktree takes it off the list.
+	a.worktreeCommand("/worktree", "off")
+	if c2.worktree != "" {
+		t.Fatalf("feat-b was not removed: %q", c2.worktree)
+	}
+	a.worktreeCommand("/worktree", "list")
+	tt.Frame()
+	// Only the newest notice is checked: earlier turns still mention feat-b.
+	turns := a.turns.Peek()
+	last := turns[len(turns)-1].text.Peek()
+	if strings.Contains(last, "feat-b") || !strings.Contains(last, "feat-a") {
+		t.Fatalf("list after removing feat-b: %q", last)
+	}
+	if c1.worktree == "" {
+		t.Fatal("feat-a worktree was lost")
+	}
+}
+
+// TestWorktreeDialogEntry checks the explorer toolbar carries the worktree
+// button, and the dialog creates a worktree from the branch and base fields,
+// refuses to remove a dirty one without force, and force removes it.
+func TestWorktreeDialogEntry(t *testing.T) {
+	isolateProfile(t)
+	project := newGitProject(t)
+	a, tt := newWorktreeApp(t, project)
+	// The explorer lives in the right panel's Files tab.
+	a.panel.Set(true)
+	a.panelTab.Set(tabFiles)
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), tr("Worktree", "工作树")) {
+		t.Fatalf("the explorer toolbar has no worktree button: %q", tt.Texts())
+	}
+	a.openWorktreeDialog()
+	tt.Frame()
+	a.wt.branch.Set("feat-ui")
+	a.wt.base.Set("HEAD")
+	a.wtCreate()
+	tt.Frame()
+	c := a.cur
+	if c.worktree == "" || c.worktreeBranch != "feat-ui" {
+		t.Fatalf("dialog create: worktree=%q branch=%q note=%q", c.worktree, c.worktreeBranch, a.wt.note.Get())
+	}
+	if got := a.wt.state.Get(); !strings.Contains(got, "feat-ui") {
+		t.Fatalf("dialog state after create = %q, want the new worktree named", got)
+	}
+	if !a.wt.open.Get() {
+		t.Fatal("the dialog closed after creating the worktree")
+	}
+	// An uncommitted change blocks the plain remove and shows the refusal.
+	writeTestFile(t, filepath.Join(c.worktree, "wip.txt"), "wip\n")
+	a.wtRemove(false)
+	if c.worktree == "" {
+		t.Fatal("the dialog removed a worktree with uncommitted changes without force")
+	}
+	if note := a.wt.note.Get(); !strings.Contains(note, "--force") {
+		t.Fatalf("dialog note = %q, want the refusal naming --force", note)
+	}
+	if !a.wt.risky.Get() {
+		t.Fatal("the risky flag was not set by the refusal")
+	}
+	a.wtRemove(true)
+	if c.worktree != "" {
+		t.Fatalf("force remove left the worktree: %q", c.worktree)
+	}
+	if got := a.wt.state.Get(); got != "" {
+		t.Fatalf("dialog state after remove = %q, want the create form", got)
 	}
 }

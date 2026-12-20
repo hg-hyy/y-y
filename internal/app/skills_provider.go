@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -67,7 +68,12 @@ func runSkillScript(ctx context.Context, sk *agentskills.Skill, script *agentski
 	if err := copyFS(root, dir); err != nil {
 		return nil, err
 	}
-	scriptPath := filepath.Join(dir, filepath.FromSlash(script.Name))
+	name := filepath.ToSlash(strings.TrimSpace(script.Name))
+	if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, ":") ||
+		path.Clean(name) != name || name == ".." || strings.HasPrefix(name, "../") {
+		return nil, fmt.Errorf("invalid skill script path %q", script.Name)
+	}
+	scriptPath := filepath.Join(dir, filepath.FromSlash(name))
 	command, cmdArgs, err := scriptCommand(scriptPath, args)
 	if err != nil {
 		return nil, err

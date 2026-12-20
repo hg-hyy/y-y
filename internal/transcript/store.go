@@ -62,11 +62,16 @@ type Meta struct {
 	Cwd         string `json:"cwd,omitempty"`
 	Trusted     bool   `json:"trusted"`
 	// Worktree is the git worktree this chat works in, when /worktree made
-	// one, and WorktreeBranch the branch yy created for it.
-	Worktree       string    `json:"worktree,omitempty"`
-	WorktreeBranch string    `json:"worktree_branch,omitempty"`
-	CreatedAt      time.Time `json:"created_at,omitempty"`
-	UpdatedAt      time.Time `json:"updated_at,omitempty"`
+	// one, WorktreeBranch the branch yy created for it and WorktreeBase the
+	// base it was created from (HEAD when none was named).
+	Worktree       string `json:"worktree,omitempty"`
+	WorktreeBranch string `json:"worktree_branch,omitempty"`
+	WorktreeBase   string `json:"worktree_base,omitempty"`
+	// Side marks a side chat: an ephemeral read-only conversation beside a
+	// main chat, deleted when it closes and never restored after a restart.
+	Side      bool      `json:"side,omitempty"`
+	CreatedAt time.Time `json:"created_at,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitempty"`
 	// Sig is the HMAC yy writes over the meta. A meta.json without a valid
 	// signature was rewritten by something other than yy: its path and trust
 	// fields are dropped on read.

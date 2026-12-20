@@ -15,25 +15,9 @@ import (
 	evalpkg "yy/internal/eval"
 )
 
-// fillOutcomeFromBodies fills the fields a run's model requests carry: the
-// step count, the first request's tool list, the joined request text and the
-// tool calls and results of the last request.
+// fillOutcomeFromBodies fills the outcome from a run's model requests.
 func fillOutcomeFromBodies(o *evalpkg.Outcome, bodies []map[string]any) {
-	if len(bodies) == 0 {
-		return
-	}
-	o.Steps = len(bodies)
-	o.RequestTools = toolNamesOf(bodies[0])
-	var b strings.Builder
-	for _, body := range bodies {
-		b.WriteString(bodyText(body))
-		b.WriteByte('\n')
-	}
-	o.RequestText = b.String()
-	last := bodies[len(bodies)-1]
-	o.Tools = toolCallNamesOf(last)
-	o.ToolResults = toolResultsOf(last)
-	o.ToolCalls = len(o.Tools)
+	fillEvalOutcome(o, bodies)
 }
 
 // recordCase runs one case through a recorder that proxies the scripted fake
@@ -44,7 +28,7 @@ func recordCase(t *testing.T, c evalpkg.Case) (evalpkg.ReplayFixture, evalpkg.Ou
 	rec := &evalpkg.Recorder{Upstream: fakeURL}
 	srv := httptest.NewServer(rec.Handler())
 	t.Cleanup(srv.Close)
-	o, err := runGoldenCaseOn(t, c, srv.URL)
+	o, err := runEvalCaseOn(c, srv.URL)
 	if err != nil {
 		t.Fatalf("record case %s: %v", c.ID, err)
 	}
@@ -90,7 +74,7 @@ func replayCase(t *testing.T, c evalpkg.Case, f evalpkg.ReplayFixture, log *eval
 		h.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	o, err := runGoldenCaseOn(t, c, srv.URL)
+	o, err := runEvalCaseOn(c, srv.URL)
 	if err != nil {
 		return o, err
 	}

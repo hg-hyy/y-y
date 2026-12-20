@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,6 +33,7 @@ import (
 	"yy/internal/ossandbox"
 	"yy/internal/policy"
 	"yy/internal/prompt"
+	"yy/internal/remote"
 	"yy/internal/resilience"
 	"yy/internal/runtime"
 	"yy/internal/sandbox"
@@ -43,10 +46,13 @@ import (
 // model is the agent yy talks to: one agent, and a session per chat, so that
 // opening another chat keeps the agent's memory of this one.
 type model struct {
-	mu       sync.Mutex
-	cfg      config
-	agent    *agent.Agent
-	sessions map[int]*agent.Session
+	mu    sync.Mutex
+	cfg   config
+	agent *agent.Agent
+	// sideAgent is the read-only agent the side chats run on, made on first
+	// use and dropped with the main agent when the settings change.
+	sideAgent *agent.Agent
+	sessions  map[int]*agent.Session
 	// mcp is the client of the MCP servers whose tools are mounted, and
 	// skills the native skills provider; both go with the agent they were
 	// made for.
@@ -69,10 +75,18 @@ func (m *model) prepare(a *app) *agent.Agent {
 	if m.agent != nil {
 		return m.agent
 	}
-	client := openai.NewClient(
+	clientOpts := []option.RequestOption{
 		option.WithAPIKey(m.cfg.APIKey),
 		option.WithBaseURL(m.cfg.BaseURL),
-	)
+	}
+	if rm := strings.TrimSpace(m.cfg.RetryModel); rm != "" && rm != m.cfg.Model {
+		// One retry on the retry model after a transport error or a 5xx
+		// answer; every other request keeps the main model.
+		clientOpts = append(clientOpts, option.WithHTTPClient(&http.Client{
+			Transport: &retryModelTransport{base: http.DefaultTransport, mainModel: m.cfg.Model, retryModel: rm},
+		}))
+	}
+	client := openai.NewClient(clientOpts...)
 	// yy's own tools, and when the config asks for them the MCP servers'
 	// tools and the native skills provider. Plan mode and grill mode mount
 	// read-only tools only: no MCP server is started and the skills provider
@@ -151,7 +165,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 		Model: m.cfg.Model,
 		Config: agent.Config{
 			Name:        "yy",
-			Description: "a desktop research assistant",
+			Description: "yy, a desktop coding and computer-use agent",
 			// The chat's transcript is the agent's memory: the provider below
 			// hands each call its history and stores what was said, so the
 			// transcript file the model may edit is what gets sent next.
@@ -184,6 +198,10 @@ func (m *model) prepare(a *app) *agent.Agent {
 		ReserveTokens:    m.cfg.Compaction.reserveFor(window),
 		KeepRecentTokens: m.cfg.Compaction.KeepRecentTokens,
 		Tiers:            m.cfg.Compaction.tiers(),
+		PrunePercent:     m.cfg.Compaction.PrunePercent,
+		SummaryPercent:   m.cfg.Compaction.SummaryPercent,
+		CollapsePercent:  m.cfg.Compaction.CollapsePercent,
+		ProtectTurns:     m.cfg.Compaction.ProtectTurns,
 	}, summarizer(client, m.cfg.Model))
 	m.window = modelWin
 	m.mcp = mcpClient
@@ -234,6 +252,40 @@ func (m *model) closeResources() {
 		m.memory = nil
 	}
 	m.compactor = nil
+	m.sideAgent = nil
+}
+
+// prepareSide returns the read-only agent the side chats run on: the main
+// provider and history provider, the read-only tool set (researchTools) and
+// the read-only gate, which refuses anything else without a dialog. A side
+// chat never sees the main agent's tools or instructions.
+func (m *model) prepareSide(a *app) *agent.Agent {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sideAgent != nil {
+		return m.sideAgent
+	}
+	client := openai.NewClient(
+		option.WithAPIKey(m.cfg.APIKey),
+		option.WithBaseURL(m.cfg.BaseURL),
+	)
+	ac := openaiprovider.AgentConfig{
+		Model: m.cfg.Model,
+		Config: agent.Config{
+			Name:                                    "yy-side",
+			Description:                             "a read-only side chat",
+			HistoryProvider:                         a.history,
+			RequirePerServiceCallHistoryPersistence: true,
+			Tools:                                   a.researchToolPool(),
+			Middlewares: []agent.Middleware{
+				a.limitsMiddleware(),
+				approval.ToolApproval(func() approval.Mode { return approval.Auto }),
+				readOnlyGate(a, sideGateWho),
+			},
+		},
+	}
+	m.sideAgent = newProviderAgent(client, m.cfg, ac)
+	return m.sideAgent
 }
 
 // session returns the chat's session, making it on first use.
@@ -316,6 +368,22 @@ func (m *model) forgetSession(conv int) *agent.Session {
 // unsafe prompt when unsafe mode is on. The transcript path is the chat's own,
 // so the instructions are passed with each run.
 func (a *app) instructions(transcriptPath string) string {
+	return withReplyStyle(a.baseInstructions(transcriptPath), a.cfgCopy().replyStyle())
+}
+
+// withReplyStyle adds the chosen reply style as a closing line; the default
+// style adds nothing, so the default prompt stays as it was.
+func withReplyStyle(text, style string) string {
+	note := prompt.StyleNote(style)
+	if note == "" {
+		return text
+	}
+	return text + "\n\n" + note
+}
+
+// baseInstructions is the runtime description of the current mode and tool
+// surface, before the reply style is added.
+func (a *app) baseInstructions(transcriptPath string) string {
 	if a.approval != nil && a.mode() == approval.Unsafe {
 		return prompt.UnsafeInstructions(transcriptPath)
 	}
@@ -377,7 +445,8 @@ func (a *app) workspace(ctx context.Context) tools.Workspace {
 			ws.Turn = t.store.MetaCopy().Turn + 1
 		}
 	}
-	mode := a.cfg.sandboxMode()
+	cfg := a.cfgCopy()
+	mode := cfg.sandboxMode()
 	if a.mode() == approval.Unsafe {
 		mode = sandbox.Off
 	}
@@ -399,7 +468,18 @@ func (a *app) osSandbox(ws tools.Workspace) bool {
 // osSandboxMode is osSandbox for a run that knows its sandbox mode without a
 // workspace struct, as the turn core's hooks do.
 func (a *app) osSandboxMode(mode sandbox.Mode) bool {
-	return mode == sandbox.WorkspaceWrite && ossandbox.Supported()
+	return mode == sandbox.WorkspaceWrite && ossandbox.Supported() && !a.evalNoOSSandbox
+}
+
+// shell returns the shell commands run in: the eval override when set, else
+// the default order (the PowerShell shells, then bash).
+func (a *app) shell() (tools.Shell, error) {
+	if a.evalShell != "" {
+		if sh, err := tools.FindShell(a.evalShell); err == nil {
+			return sh, nil
+		}
+	}
+	return tools.FindShell("")
 }
 
 // takeSnapshot copies the workspace before the turn runs, so /undo can put
@@ -414,7 +494,7 @@ func (a *app) takeSnapshot(ctx context.Context, root string) {
 	if dir == "" {
 		return
 	}
-	if _, err := snapshot.New(dir).WithKeep(a.cfg.snapshotKeep()).Take(rc.sessionID, rc.turn, root); err != nil {
+	if _, err := snapshot.New(dir).WithKeep(a.cfgCopy().snapshotKeep()).Take(rc.sessionID, rc.turn, root); err != nil {
 		applog.Printf("workspace snapshot for turn %d skipped: %v", rc.turn, err)
 	}
 }
@@ -430,14 +510,15 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	if ws.Unavailable != nil {
 		return toolText("", ws.Unavailable)
 	}
-	sh, err := tools.FindShell("")
+	sh, err := a.shell()
 	if err != nil {
 		return toolText("", err)
 	}
 	rc := runFrom(ctx)
 	dir := ws.Root
 	nextCwd := ""
-	tracking := a.cfg.Bash.cwdTracking() && rc != nil
+	cfg := a.cfgCopy()
+	tracking := cfg.Bash.cwdTracking() && rc != nil
 	if tracking {
 		dir = rc.currentCwd(ws.Root)
 		if !pathWithinRoot(ws.Root, dir) {
@@ -452,8 +533,8 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 			nextCwd = next
 		}
 	}
-	runner := hooks.Runner{Config: a.cfg.Hooks, Shell: sh, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
-		Sandbox: a.osSandbox(ws), BlockNetwork: a.cfg.shellNetworkBlocked()}
+	runner := hooks.Runner{Config: cfg.Hooks, Shell: sh, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
+		Sandbox: a.osSandbox(ws), BlockNetwork: cfg.shellNetworkBlocked()}
 	if reason, blocked := runner.PreBash(ctx, dir, in.Command); blocked {
 		return toolText("the command was refused by the pre_bash hook: "+reason, nil)
 	}
@@ -461,7 +542,7 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	if in.TimeoutS > 0 {
 		timeout = time.Duration(in.TimeoutS) * time.Second
 	}
-	maxChars := a.cfg.outputMaxChars()
+	maxChars := cfg.outputMaxChars()
 	res, err := sh.Exec(ctx, tools.ShellRun{
 		Command:      in.Command,
 		Dir:          dir,
@@ -469,7 +550,7 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 		MaxChars:     maxChars,
 		BlockProgram: programBlocker(),
 		Sandbox:      a.osSandbox(ws),
-		BlockNetwork: a.cfg.shellNetworkBlocked(),
+		BlockNetwork: cfg.shellNetworkBlocked(),
 	})
 	if err != nil {
 		return toolText("", err)
@@ -482,7 +563,7 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 		"YY_BASH_COMMAND="+in.Command,
 		"YY_BASH_EXIT="+strconv.Itoa(res.Code))
 	full := tools.ShellOutput(res, timeout)
-	out := tools.TruncateMiddle(full, maxChars)
+	out := tools.TruncateTail(full, maxChars)
 	return a.saveLongOutput(ctx, "bash", full, out, maxChars), nil
 }
 
@@ -499,6 +580,13 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 		return compact.Result{}, nil
 	}
 	items := store.ItemsCopy()
+	if dir := store.Dir(); dir != "" {
+		// A tool result the prune layer shortens keeps its full text under
+		// the chat's outputs folder, with the path in the prune marker.
+		ctx = compact.WithPrunedSaver(ctx, func(callID, full string) string {
+			return savePrunedOutput(dir, callID, full)
+		})
+	}
 	out, res, err := comp.Compact(ctx, items, force)
 	if err != nil {
 		return res, err
@@ -651,12 +739,17 @@ func (a *app) reportArtifact(ctx context.Context, tool, path, content, result, r
 }
 
 // runSink receives what a run streams: its text (cumulative), a reset of the
-// text, and the steps of its tool calls.
+// text, the steps of its tool calls, the model's reasoning, and what each
+// call was given and answered.
 type runSink struct {
-	text      func(string)
-	resetText func()
-	step      func(callID, lead, strong, tail string)
-	endStep   func(callID string)
+	text       func(string)
+	resetText  func()
+	step       func(callID, lead, strong, tail string)
+	endStep    func(callID string)
+	think      func(string)
+	resetThink func()
+	stepCall   func(callID, name, args string)
+	stepResult func(callID, result string)
 }
 
 // Text, ResetText, Step and EndStep satisfy the runtime kernel's Sink: a nil
@@ -682,6 +775,32 @@ func (s runSink) Step(callID, lead, strong, tail string) {
 func (s runSink) EndStep(callID string) {
 	if s.endStep != nil {
 		s.endStep(callID)
+	}
+}
+
+// Think, ResetThink, StepCall and StepResult carry what the details view
+// shows; a sink that leaves them nil (the headless one) ignores them.
+func (s runSink) Think(full string) {
+	if s.think != nil {
+		s.think(full)
+	}
+}
+
+func (s runSink) ResetThink() {
+	if s.resetThink != nil {
+		s.resetThink()
+	}
+}
+
+func (s runSink) StepCall(callID, name, args string) {
+	if s.stepCall != nil {
+		s.stepCall(callID, name, args)
+	}
+}
+
+func (s runSink) StepResult(callID, result string) {
+	if s.stepResult != nil {
+		s.stepResult(callID, result)
 	}
 }
 
@@ -737,19 +856,47 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 		},
 	}
 	ctx = context.WithValue(ctx, runKey{}, rc)
+	// A remote turn also streams its text and tool calls to the phone.
+	io := remote.TurnIOFrom(ctx)
 	sink := runSink{
 		text: func(text string) {
+			if io != nil {
+				io.Publish(remote.Event{Type: remote.EventText, Text: text})
+			}
 			a.post(func() {
 				t.text.Set(text)
 				a.pinToEnd()
 			})
 		},
-		resetText: func() { a.post(func() { t.text.Set("") }) },
+		resetText: func() {
+			if io != nil {
+				io.Publish(remote.Event{Type: remote.EventTextReset})
+			}
+			a.post(func() { t.text.Set("") })
+		},
 		step: func(callID, lead, strong, tail string) {
+			if io != nil {
+				io.Publish(remote.Event{Type: remote.EventToolCall, CallID: callID, Lead: lead, Strong: strong, Tail: tail})
+			}
 			a.post(func() { a.addStep(t, callID, lead, strong, tail) })
 		},
 		endStep: func(callID string) {
+			if io != nil {
+				io.Publish(remote.Event{Type: remote.EventToolEnd, CallID: callID})
+			}
 			a.post(func() { a.endStep(t, callID) })
+		},
+		think: func(full string) {
+			a.post(func() { a.setStepThink(t, full) })
+		},
+		resetThink: func() {
+			a.post(func() { a.resetStepThink(t) })
+		},
+		stepCall: func(callID, name, args string) {
+			a.post(func() { a.setStepCall(t, callID, name, args) })
+		},
+		stepResult: func(callID, result string) {
+			a.post(func() { a.setStepResult(t, callID, result) })
 		},
 	}
 	return a.runCore(ctx, t.store, t.conv, prompt, atts, t.began, sink, a.askApproval)
@@ -767,12 +914,36 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	if rc != nil {
 		project = rc.project
 	}
+	cfg := a.cfgCopy()
+	// A side chat runs read-only on its own agent: no compaction, no
+	// snapshots, the side prompt and a five-minute wall clock.
+	sideConv := a.conversationByID(conv)
+	isSide := sideConv != nil && sideConv.side
+	compactionOn := cfg.Compaction.enabled() && !isSide
+	wallClock := cfg.Tools.maxTurn()
+	if isSide {
+		wallClock = sideWallClock
+	}
+	instr := a.instructions
+	if isSide {
+		instr = func(string) string { return a.sidePrompt(sideConv) }
+	}
+	var snapshot func(context.Context, string)
+	if !isSide {
+		snapshot = a.takeSnapshot
+	}
 	core := &runtime.Core{
-		Model:         a.cfg.Model,
-		CompactionOn:  a.cfg.Compaction.enabled(),
-		CostCapMicros: a.cfg.Cost.maxPerTurnMicros(),
+		Model:         cfg.Model,
+		CompactionOn:  compactionOn,
+		CostCapMicros: cfg.Cost.maxPerTurnMicros(),
+		WallClock:     wallClock,
 		Prepare: func(ctx context.Context) (*agent.Agent, *agent.Session, error) {
-			ag := a.model.prepare(a)
+			var ag *agent.Agent
+			if isSide {
+				ag = a.model.prepareSide(a)
+			} else {
+				ag = a.model.prepare(a)
+			}
 			sess, err := a.model.session(ctx, ag, conv)
 			if err != nil {
 				return nil, nil, err
@@ -785,15 +956,16 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 			return ws.Root, ws.Sandbox
 		},
 		Hooks: func(ctx context.Context, _ string, mode sandbox.Mode) hooks.Runner {
-			return hooks.Runner{Config: a.cfg.Hooks, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
-				Sandbox: a.osSandboxMode(mode), BlockNetwork: a.cfg.shellNetworkBlocked()}
+			c := a.cfgCopy()
+			return hooks.Runner{Config: c.Hooks, OnRun: a.hookRan(ctx), BlockProgram: programBlocker(),
+				Sandbox: a.osSandboxMode(mode), BlockNetwork: c.shellNetworkBlocked()}
 		},
-		TakeSnapshot: a.takeSnapshot,
+		TakeSnapshot: snapshot,
 		Compact: func(ctx context.Context, store *transcript.Store, force bool) (compact.Result, error) {
 			return a.compactHistory(ctx, a.conversationByID(conv), store, force)
 		},
 		CompactFailed:  a.compactFailedToast,
-		Instructions:   a.instructions,
+		Instructions:   instr,
 		Mode:           a.mode,
 		OnRedline:      a.redlineRefused,
 		OnRuleRefusal:  a.ruleRefused,
@@ -802,7 +974,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		Project:        project,
 		HasRunContext:  hasRunContext,
 		Limits: func(ctx context.Context) (context.Context, runtime.TurnLimits) {
-			lim := newTurnLimits(a.cfg.Tools.maxCalls())
+			lim := newTurnLimits(a.cfgCopy().Tools.maxCalls())
 			return withTurnLimits(ctx, lim), lim
 		},
 		UserMessage: func(p string, withAtts bool) *message.Message {
@@ -813,6 +985,13 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		},
 		Describe: describeCall,
 		Approver: desktopFocusAsk(ask),
+		Recover:  a.recoverNote,
+		Plan: func(context.Context) string {
+			if a.planMode != nil && a.planMode.Peek() {
+				return "read-only plan mode"
+			}
+			return ""
+		},
 	}
 	return core.Run(ctx, store, conv, prompt, began, sink)
 }

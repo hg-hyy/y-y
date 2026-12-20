@@ -3,8 +3,6 @@ package app
 import (
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -17,7 +15,6 @@ import (
 	"yy/internal/snapshot"
 	"yy/internal/tools"
 	"yy/internal/transcript"
-	"yy/internal/yyhome"
 )
 
 // unknownCommand answers a /line that is neither a command of yy's nor a
@@ -233,31 +230,12 @@ func (a *app) diffCommand(cmd string) {
 // exportCommand writes the chat's transcript as Markdown under the yy
 // folder's exports/ and says where it went.
 func (a *app) exportCommand(cmd string) {
-	c := a.cur
-	if c == nil || c.sid == "" {
+	path, empty, err := a.exportChatMarkdown(a.cur)
+	if empty {
 		a.notice(cmd, tr("Nothing to export yet.", "暂无可导出的内容。"))
 		return
 	}
-	store := c.store
-	if store == nil {
-		if !a.hasTranscript(c) {
-			a.notice(cmd, tr("Nothing to export yet.", "暂无可导出的内容。"))
-			return
-		}
-		store = a.ensureStore(c)
-	}
-	if store == nil || store.Empty() {
-		a.notice(cmd, tr("Nothing to export yet.", "暂无可导出的内容。"))
-		return
-	}
-	outDir, err := yyhome.ResolveDir("exports")
 	if err != nil {
-		a.notice(cmd, tr("Could not export this chat: ", "无法导出当前聊天：")+err.Error())
-		return
-	}
-	path := filepath.Join(outDir, c.sid+".md")
-	body := exportMarkdown(c, store.MetaCopy(), store.ItemsCopy())
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		a.notice(cmd, tr("Could not export this chat: ", "无法导出当前聊天：")+err.Error())
 		return
 	}
@@ -344,7 +322,7 @@ func (a *app) toolsCommand(text, arg string) {
 		}
 	}
 	if on && a.mode() == approval.Unsafe {
-		a.notice(text, tr("Unsafe mode is on: it already mounts only the four basic tools. /tools and /unsafe are mutually exclusive; turn /unsafe off to choose /tools yourself.", "无限制模式已开启：它本身就只挂载四个基础工具。\n/tools 与 /unsafe 互斥，请先关闭 /unsafe 再单独选择 /tools。"))
+		a.notice(text, tr("Unsafe mode is on: it already mounts only the basic tools. /tools and /unsafe are mutually exclusive; turn /unsafe off to choose /tools yourself.", "无限制模式已开启：它本身就只挂载基础工具。\n/tools 与 /unsafe 互斥，请先关闭 /unsafe 再单独选择 /tools。"))
 		return
 	}
 	if on == a.toolsOnly.Peek() {

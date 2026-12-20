@@ -2,313 +2,79 @@
 # Format: <package directory relative to repo root> <prod lines> <test lines>
 # Budgets only go down. Raising one requires a note in the same change.
 cmd/yy 12 0
-# internal/app test 13020 -> 13122: +102 lines for golden_test.go (W3 visual baselines).
-# internal/app prod 14488 -> 14549, test 13122 -> 13311: N1 metadata path checks in
-# worktree.go and metapaths_test.go.
-# internal/app prod 14549 -> 14600, test 13311 -> 13366: N2 hook audit callback in
-# agent.go, hookaudit.go and hookaudit_test.go.
-# internal/app prod 14600 -> 14656, test 13366 -> 13497: N6 delete of a running chat
-# (deleted flag, finishDeleted/leaveDeletedChat/endTurnOf), gate in the fake model
-# and the gate-based TestBackgroundTurnStopsTicker plus deleterunning_test.go.
-# internal/app prod 14656 -> 14684, test 13497 -> 13543: N4 audit integrity check at
-# startup (reportAuditBreak in auditlog.go/notify.go/entry.go, headless warning),
-# auditcheck_test.go and LOCALAPPDATA/XDG_CACHE_HOME isolation in main_test.go.
-# internal/app prod 14684 -> 14774, test 13543 -> 13702: N7 locks only for the chat on
-# show or running (sessionlock.go holds the store/lock helpers moved from context.go
-# and sessions.go, plus releaseDoneLock), and lock_scope_test.go with its helper process.
-# internal/app prod 14774 -> 14933, test 13702 -> 13868: N2/N3 config.json signature
-# checks, DPAPI-sealed auth.json (authfile.go), hooks hash confirmation on the security
-# page (hooksettings.go, layout.go), and configsign_test.go.
-# internal/app prod 14933 -> 14941, test 13868 -> 13870: N9 SSH connect timeout in
-# sshterminal.go and the /worktree test waiting for the real reply turn.
-# internal/app prod 14941 -> 15171, test 13870 -> 14150: N10 separate STT key in
-# auth.json, https check, endpoint confirmation dialog (voice.go, voice_endpoint_test.go).
-# internal/app prod 15171 -> 15180, test 14150 -> 14257: N11 plan mode filters
-# MCP and skill tools, /plan busy gate, plan filter tests.
-# internal/app prod 15180 -> 15552, test 14257 -> 14818: N12 unsaved-edit guards
-# before closing the window, quitting or switching chats (docguard.go, tray.go,
-# entry.go, conversations.go), long ssh/MCP output saved under outputs/ with a
-# folder quota (tooloutput.go, outputs.go, mcptools.go), snapshot-backed /diff
-# entries and binary detection (diffview.go), plus tests.
-# internal/app test 14818 -> 14821: deleterunning_test.go gates both fake model
-# turns instead of relying on delays, so the two-run check cannot race a turn end.
-# internal/app prod 15552 -> 15599, test 14821 -> 14936: trust/revoke buttons on the
-# security page and red-line audit through the approval bridge (hooksettings.go,
-# trust.go, agent.go, auditcheck_test.go, trustsettings_test.go).
-# internal/app prod 15599 -> 15691, test 14936 -> 15038: trust prompt when a project
-# is added (projects.go, projects_test.go), config.save keeps mcp_servers from disk
-# (config.go, configsign_test.go), / completion keys and no-wrap rows (slash.go,
-# view.go composerKey, slash_test.go), larger settings dialog (settings.go).
-# internal/app prod 15691 -> 15712, test 15038 -> 15068: pinToEnd scrolls again
-# after layout (scroll.go, chat.go, edit.go, view.go) and the command scroll test
-# (scroll_test.go); the user message time shows on hover only.
-# internal/app prod 15712 -> 15715, test 15068 -> 15101: the settings sheet lifts
-# ui.Dialog's 560px MaxWidth/MaxHeight cap (settings.go) and settings_size_test.go
-# guards the 880x620 size.
-# internal/app prod 15715 -> 15747, test 15101 -> 15129: the SSH terminal dialog
-# remembers its host and identity in config.json (config.go, sshterminal.go,
-# sshterminal_test.go).
-# internal/app test 15129 -> 15152: the question rail only takes the pointer in
-# its middle band and drops the panel header (sidebar.go), /doctor prints one
-# Markdown list item per line (commands.go), nav_test.go and phase7_flow_test.go.
-# internal/app prod 15747 -> 15779, test 15152 -> 15217: the / menu is rebuilt as
-# the word typed changes, scrolls inside its own clipped box, keeps the caret at
-# the end after completing (slash.go, view.go), and its tests (slash_test.go).
-# internal/app prod 15779 -> 16401, test 15217 -> 15538: @ file references in the
-# composer (atref.go), pasted images sent to the model as image_url parts
-# (images.go, send.go split from chat.go, agent.go, edit.go, view.go) and image
-# preview tabs in the editor panel (docimage.go, doceditor.go, explorer.go),
-# with atref_test.go and images_test.go.
-# internal/app prod 16401 -> 16475, test 15538 -> 15663: preview every image in
-# the right panel - pasted screenshots from the composer and their message
-# bubbles (images.go, view.go, docimage.go, doceditor.go), and image artifacts
-# shown as thumbnails on their cards (artifacts.go), with preview_test.go.
-# internal/app prod 16475 -> 16717, test 15663 -> 15928: computer-use step A -
-# browser_screenshot (browsershot.go), pictures tools take reach the model as
-# image_url parts through a function+provider middleware (shots.go) and MCP
-# image results (mcptools.go), with shots_test.go and the MCP image test.
-# internal/app prod 16717 -> 17005, test 15928 -> 16134: computer-use step B -
-# desktop_* tools (desktoptools.go, describe.go moved out of agent.go,
-# shortcuts.go split from config.go), the stop shortcut in globalshortcuts.go,
-# and tests (desktoptools_test.go, globalshortcuts_test.go, tools_schema_test.go,
-# phase6/phase7 flow tests).
-# internal/app prod 17005 -> 17036, test 16134 -> 16182: desktopFocusAsk
-# (desktopfocus.go) puts the pre-dialog foreground window back after Allow so
-# desktop input does not land in yy's own window, with desktopfocus_test.go.
-# internal/app prod 17036 -> 17297, test 16182 -> 16415: P1/P2 token trim -
-# per-turn tool budget (default 30), loop guard for repeated failures and the
-# incremental usage log (limits.go), screenshot downsampling to a 1600 px long
-# edge (shots.go), shorter tool descriptions and schemas, with limits_test.go,
-# shots_test.go and the smaller schema budget in tools_schema_test.go.
-# internal/app prod 17297 -> 17392, test 16415 -> 16726: P0 path rule tables and
-# capability approvals - rule tables and capability decisions reach the approval
-# flow, call-level remember keys, rule refusals audited, approval dialog split out
-# (approvaldialog.go), empty-state helpers split out (empty.go), tool names split
-# out (toolnames.go), and P1 run_script folded tool (scripttool.go) with tests.
-# internal/app prod 17392 -> 17790, test 16726 -> 16958: sandbox rules section
-# of the security page and standing allows (rulessettings.go), approval dialog
-# shows the remember key and an Always allow button (approvaldialog.go), with
-# rules_flow_test.go and the updated remember flow test.
-# internal/app test 16958 -> 16971: clickInSettings scroll helper
-# (scroll_click_test.go) for the taller security page, and the remember flow
-# test uses the same normalized command line.
-# internal/app prod 17790 -> 17808, test 16971 -> 17036: automatic compaction on
-# by default at 75% (DefaultCompactPercent, enabled(), reserveFor) and a toast
-# when a summary fails (compactFailedToast), with the updated compaction flow
-# and context meter tests.
-# internal/app prod 17808 -> 17848, test 17036 -> 17066: script store cleanup on
-# chat delete (removeScriptStore) and its usage on /doctor, with
-# TestDeleteChatRemovesScriptStore and the /doctor expected line; doctorCommand
-# moved to doctor.go so commands.go drops below 500 lines (allowlist entry removed).
-# internal/app prod 17848 -> 17853, test 17066 -> 17133: the approval dialog hides
-# the remember box for bash calls that write outside the workspace, with
-# shellboundary_flow_test.go (desktop input and outside writes ask in auto mode).
-# internal/app prod 17853 -> 17904, test 17133 -> 17239: the editor's Open file
-# dialog takes several files (openDocPaths, one tab each), the explorer follows
-# the chat into its worktree (followProject uses the chat folder, called after
-# /worktree creates or removes one), the usage chart is stacked input/output with
-# a legend and total cost (usageChart moved to usagechart.go so settings.go stays
-# under 500 lines), and the usage text lists yy mcp and yy skill; with
-# TestEditorOpensSeveralFiles, TestWorktreeExplorerFollowsWorktree, the usage
-# page legend checks and TestUsageListsSubcommands.
-# internal/app prod 17904 -> 18519, test 17239 -> 17657: P0/P1/P2 long-term
-# memory - config switch (config.go), <memory> context block (context.go),
-# memory_* tools (memorytools.go), /memory show/list/forget/tidy (memorycmd.go),
-# settings switch and counts (memorysettings.go, settingsio.go), /doctor memory
-# line (doctor.go), describeCall split out (describe_call.go), command helpers
-# split out (commandargs.go), context re-injected after compaction (agent.go),
-# with memory_flow_test.go.
-# internal/app test 17657 -> 17664: memory tool checks in the schema, extensions
-# and tools flow tests, and the shorter editable-context wording in phase3/4/6.
-# internal/app prod 18519 -> 19340, test 17664 -> 19622: P0/P1/P2 resilience,
-# eval, MCP gateway, research subagent and Responses API - cost cap in
-# config.go and the cost gate in limits.go, turn outcomes (turnoutcome.go),
-# retry/circuit breaker/ledger middleware (resilience.go), MCP gateway tools
-# (mcptools.go), the read-only research subagent (research.go), the Responses
-# API switch (provider.go, apiResponses/apiLabel moved there so config.go stays
-# under 500 lines), and tests (eval_flow_test.go, mcpgroup_test.go,
-# provider_test.go, research_test.go, resilience_test.go, turnoutcome_test.go,
-# tools_schema_test.go).
-# internal/app prod 19340 -> 19459, test 19622 -> 19818: /grill-me interview
-# mode (grillcmd.go, readOnlyOn shared with plan mode in agent.go/toolnames.go,
-# the signal in view.go, the command case in chat.go, the menu item in
-# slash.go, the plan/grill mutual exclusion in plancmd.go) and grill_test.go.
-# internal/app prod 19459 -> 19483, test 19818 -> 19887: running spinner in
-# the sidebar rows (conversation.running signal in conversations.go, set in
-# send.go, cleared in endTurnOf, initialised in sessions.go/headless.go, the
-# ui.Show branch in sidebar.go) and TestRunningChatShowsSpinnerInSidebar.
-# internal/app prod 19483 -> 20656, test 19887 -> 20482: background work -
-# the strip above the composer (background.go), local background commands
-# bash_async/task_status/task_stop (async.go, view.go signals, policy and
-# approval wiring, outputs saved under outputs/), scheduled prompts with the
-# signed schedules.json and /schedule (schedules.go, beginSendIn/newTurnIn for
-# a chat in the background, newConversationIn, doctor/slash/notify wiring),
-# composer key helpers split out (composerkeys.go) so view.go and chat.go stay
-# under 500 lines, with background_test.go, async_task_test.go and
-# schedule_test.go; tools_schema_test.go budget raised for the three tools;
-# phase6/phase7 tool-list assertions list the three new tools.
-# internal/app prod 20656 -> 20898, test 20482 -> 20726: MCP tool outlet -
-# request_tools groups the MCP servers' tools and unlocks one group per turn
-# (requesttools.go), deferred MCP tools reach the automatic tool loop as
-# AdditionalTools (agent.go, mcptools.go mcpGroups), toolGroups state in
-# view.go, describeCall case, request_tools schema/flow tests and the gateway
-# test driving the unlock flow, with the requestTools prompt flag in agent.go.
-# internal/app test 20726 -> 20754: existing MCP tests (mcptools_test.go,
-# phase5_flow_test.go, plan_test.go) unlock the group through request_tools
-# before calling its tools and assert the first request carries request_tools.
-# internal/app test 20754 -> 21378: core golden runner with ask injection,
-# multi-turn/setup/tool-return/approval/refusal/request-tool criteria, the 20
-# new golden cases, and the -tags live smoke test in eval_live_test.go.
-# internal/app test 21378 -> 21390: waitTurnDone frames until a finished reply's
-# streamed text settles, so tests do not read a half-revealed answer on CI.
-# internal/app prod 20898 -> 21088, test 21390 -> 21598: settings general page
-# merges appearance, language, shortcuts and updates (generalsettings.go,
-# settings.go, settingsio.go, update.go) with live theme preview, shortcut
-# recorders and release notes capped at 100 characters; explanatory text is
-# removed from the settings pages, with generalsettings_test.go and the
-# updated settings, update and shortcut tests.
-# internal/app prod 21088 -> 21224, test 21598 -> 21602: settings pages use card
-# sections (settingscards.go) with foldable cards for long lists; usage page
-# moves out of settings.go into usagesettings.go with a top-5 chart and
-# foldable chat details; rule form puts its selects on their own row; tests
-# open the folded approval log and scroll to the shortcut recorders.
-# internal/app prod 21224 -> 21361, test 21602 -> 21612: settings card headings
-# move above their cards, the general rows spread their label and control, the
-# selects center their value, approval and audit rows show two lines, and the
-# updates area becomes three item cards with a startup check switch
-# (CheckUpdates in config.json) and a foldable release notes item.
-# internal/app prod 21361 -> 21391: the model page forms (model endpoint and
-# speech-to-text) use three columns - name, control, hint with an example and
-# required/optional (modelField, modelSelect, modelText in settings.go).
-# internal/app prod 21391 -> 21510, test 21612 -> 21644: the security page rows
-# put the name at the left and the control at the right (selectField,
-# settingsRow), Check path sits after the path input, Add rule has its own row,
-# the effective rules fold open onto cards, and user rules are cards with edit,
-# disable/enable and delete (rulessettings.go) with the updated rules flow test.
-# internal/app prod 21510 -> 21517, test 21644 -> 21648: the rules card folds
-# the read-only system rules (floor and preset) above the custom rules, which
-# fold too and hold the add/edit form; the rules flow test opens the system
-# rules and clicks Save changes through the scroll helper.
-# internal/app prod 21517 -> 21572, test 21648 -> 21672: the custom rules form
-# has one verdict select per action (read, write, delete), rule cards show the
-# three actions, can move up and down, and Check path judges all three actions
-# (rulessettings.go); the rules flow test covers the three actions and moving.
-# internal/app test 21672 -> 21680: the rules flow test checks that a single
-# rule card still shows Up and Down and that moving past an end does nothing.
-# internal/app prod 21573 -> 21938, test 21680 -> 21825: P0-2 program blacklist card on
-# the security page (guardsettings.go, guardForm in view.go) with guardsettings_test.go.
-# internal/app prod 21733 -> 21938, test 21751 -> 21825: P0-3 command rules card
-# (settingsCommands in guardsettings.go, form fields in guardForm) and its UI test.
-# internal/app prod 21938 -> 22172, test 21825 -> 21898: P1 network rules card
-# (networksettings.go, form fields), plain http refusal in fetchText/browserAddress
-# (tools.go), and TestSecurityPageNetworkRules.
-# internal/app prod 22172 -> 22232, test 21898 -> 21973: P1 snapshot quota setting
-# (snapshotconfig.go, settings.go row, settingsio.go, view.go signal, agent.go
-# WithKeep) and snapshotsettings_test.go.
-# internal/app prod 22232 -> 22304, test 21973 -> 22029: P2 runtime program
-# blacklist - programBlocker and auditBlockedPrograms (procguard.go), auditEventFor
-# (auditlog.go), the BlockProgram wiring in agent.go/async.go/skills_provider.go
-# and procguard_test.go.
-# internal/app prod 22304 -> 22384, test 22029 -> 22064: P2 security page split
-# into three groups with a sub-navigation (securitysettings.go, settings.go,
-# settingsio.go, view.go signal) and the updated settings/rules/guard tests.
-# internal/app prod 22384 -> 22393, test 22064 -> 22097: security page regrouped
-# by responsibility into four groups (approval, sandbox, guard rules, trust and
-# records) plus narrower selects, inputs and content-width add buttons.
-# internal/app prod 22393 -> 22536, test 22097 -> 22280: startup, desktop
-# notification and sound settings - desktop.go (preference readers and login item
-# sync), config.go openAtLogin/notify/sound fields, the general page startup and
-# notification cards, entry.go hidden launch at login, raiseNotice semantics, and
-# desktopsections_test.go; costConfig moved to costconfig.go and contextPanel to
-# contextpanel.go to keep config.go under 500 lines and view.go under its cap.
-# internal/app prod 22536 -> 22562, test 22280 -> 22317: send test notification
-# button on the notifications card, deliverNotice playing yy's own alert sound
-# with silent banners, and TestTestNotification.
-# internal/app prod 22562 -> 23444, test 22317 -> 22600: work-log tools and
-# discipline metrics (worklogtools.go, usagemetrics.go, worklog_flow_test.go),
-# desktop v1 tools (desktopv1tools.go) and the glass send button in view.go.
-# internal/app prod 23444 -> 23448, test 22600 -> 22601: singular "1 monitor:"
-# heading in formatMonitors plus the golden-eval newline escapes in tests.
-# internal/app prod 23448 -> 23546, test 22601 -> 22680: image preview zoom
-# controls (docimage.go, minusIcon in icons.go, docZoom signal in view.go) and
-# TestImagePreviewZoom.
-# internal/app prod 23546 -> 23722, test 22680 -> 22789: update check retries
-# with transient-error classification and friendly failure text (update.go),
-# embedded CHANGELOG notes (changelog.go + changelog.md) and their tests.
-# internal/app prod 23722 -> 23798, test 22789 -> 22882: the research subagent
-# saves one record per run under sessions/<id>/research/ (question, status, steps,
-# report, elapsed) and tests cover the saved record and the failure record.
-# internal/app prod 23798 -> 23659, test 22882 -> 22883: Phase 1 of the split moves the
-# icon set, the DIB encoder, the language helpers and the palette/themes into
-# internal/ui/kit; app keeps thin aliases and call sites use kit.* directly.
-# internal/app prod 23659 -> 23152, test 22883 -> 22815: Phase 2 of the split moves the
-# window state store/layout config, notifications, tray icon, shortcut helpers,
-# headless parsing/emitter, native terminal library and stdio shim to
-# internal/platform (720 prod / 69 test lines); app keeps thin aliases.
-# internal/app prod 23152 -> 22629: Phase 3a of the split moves the runtime kernel
-# helpers (turn outcome, one-line/browser target text, calculator, page reader,
-# web search, URL normalization) to internal/runtime (614 prod / 91 test lines).
-# internal/app prod 22629 -> 22640: OS-level sandbox - osSandbox() helper and the
-# Sandbox field on the bash and bash_async shell calls (agent.go, async.go).
-# internal/app test 23076 -> 23080: TestSecurityDocStatesBoundaries locks the new
-# security.md statements (OS sandbox on Windows and its limits).
-# internal/app prod 22640 -> 22683, test 23080 -> 23082: sandbox follow-ups -
-# sandboxnet.go (shell network setting), fSandboxNet in the settings form and
-# the hidden-folder/proxy statements in TestSecurityDocStatesBoundaries.
-# internal/app prod 22683 -> 21712, test 23082 -> 23081: Phase 3b of the split moves
-# the agent core (core.go), the browser tools (browser.go, browser_script.go), the
-# MCP gateway (mcp.go), the skills provider, install flows and LLM helpers into
-# internal/runtime; app keeps thin adapters (runCore builds runtime.Core, the
-# browser tools build runtime.Browser). Cancels move from one slot to a per-chat
-# map (setCancel/clearCancel/cancelRun in view.go).
-# internal/app test 23081 -> 23171: TestStopTargetsOwnConversation (cancels_test.go)
-# checks stop cancels only the chat on show.
-# internal/app prod 21712 -> 21751, test 23171 -> 23241: pre_tool hook (guardhook.go:
-# ruleRefused moved from agent.go + preToolHook wired into approval.Guard) with
-# pretool_flow_test.go (refused and allowed calls).
-# internal/app prod 21751 -> 21761, test 23241 -> 23260: P1 G1 fix - rememberOffer in
-# approvaldialog.go (the dialog derives the remember box and Always allow from it)
-# with TestRememberOfferForResearch.
-# internal/app prod 21761 -> 22093, test 23260 -> 23637: P2 tool groups -
-# internal/toolsurface group table consumed by config (configtools.go), agent
-# (agent_tools.go), settings tools card (tools_settings.go) and the prompt,
-# plus the surface matrix/budget/migration/settings tests in
-# toolsurface_test.go.
-# internal/app prod 22093 -> 22182, test 23637 -> 24174: P3 - per-server MCP
-# enabled switches (settings.go, settingsio.go, view.go, config.go, mcptools.go,
-# agent.go, agent_tools.go, context.go, commands.go, doctor.go), with
-# mcpenabled_test.go, auditredact_test.go, securitycommitments_test.go and
-# redlinematrix_test.go.
-# internal/app prod 22182 -> 22663, test 24174 -> 24548: artifact preview - untrusted
-# internal/app test 24548 -> 24581: TestSecurityCommitments pins the artifact preview
-# commitment anchor (untrusted WebView, DevTools off, local SVG not trusted).
-# yyart:// web view with CSP and policy handler (artifactpreview.go), version list
-# from snapshots (artifacts_versions.go), SVG kind and reload (artifacts.go),
-# panel preview tab, with artifacts_kind_test.go and updated artifacts tests.
-# internal/platform prod 720 -> 721: TabPreview panel tab (window.go).
-# internal/app prod 22663 -> 22928, test 24581 -> 24901: P5 - compaction tiers
-# and bash cwd tracking config (compactconfig.go, bashcwd.go), hooks post_tool and
-# pre_compact wiring, doctor rows, with tests.
-# internal/app prod 22928 -> 23003, test 24901 -> 25008: the tools card lists each
-# switchable group as a foldable card with its switch in the heading and its tools
-# (name and description, toolTexts in tools_settings.go) inside, the schema size hint
-# is gone, and the security page moves the approval log and audit log to the bottom
-# of their groups, with the fold and description tests in toolsurface_test.go.
-# internal/app prod 23003 -> 23020, test 25008 -> 25033: chat switching and
-# startup performance - chatDir (context.go) skips the git root lookup in the
-# explorer, terminal and @ menu (projects.go, terminal.go, atref.go), with
-# TestChatDirMatchesFolderFor in projects_test.go.
-# internal/app prod 23020 -> 23040: low-integrity profile - mygo paths in entry.go, userDir in context.go and defaultWorkspaceDir in panel.go follow yyhome.
-internal/app 23040 25033
+# internal/app prod 26244 -> 26252, test 27493 -> 27512: selection bar sized to
+# its buttons with a uniform transparent button background; question rail
+# moved left of the scroll bar track (navRailInset), with the rail tests
+# checking the marks clear the bar and scanning the wider strip.
+# internal/app prod 26252 -> 26302, test 27512 -> 27655: long-running harness
+# S1 - compaction tiers on by default (compactconfig/doctor) and the ledger
+# digest index in the resilience middleware (suspected duplicate side effects,
+# confirmation by repeat, empty call id fallback), with tests.
+# internal/app prod 26302 -> 26473, test 27655 -> 27828: long-running harness
+# S2 - prune saves the full tool result under outputs/ (savePrunedOutput,
+# writeOutputFile), run_script hands long output to saveLongOutput, every
+# completed tool call is journaled with its call id and the recovery note
+# (recover.go) reads state.json plus the side-effect ledger, with tests.
+# internal/app prod 26473 -> 26647, test 27828 -> 27987: long-running harness
+# S3 - loop guard ring window of six calls (A,B,A,B repeats), per-turn wall
+# clock limit (tools.max_turn_seconds, timed_out outcome) and the unfinished-
+# actions panel reading deadletter.jsonl (deadletter.go), with tests.
+# internal/app prod 26647 -> 26850, test 27987 -> 28119: long-running harness
+# S4 - configurable compaction tier thresholds (prune/summary/collapse
+# percent, protect_turns) with doctor output, retry_model config and the HTTP
+# transport that retries a failed main-model request once on it
+# (retrymodel.go), with tests.
+# internal/app prod 26850 -> 27291, test 28119 -> 28356: git worktree follow-up
+# - /worktree off refuses unmerged commits or uncommitted changes unless
+# --force (worktreeOffBlock), /worktree <branch> [base], /worktree list and
+# the worktree dialog with an explorer toolbar entry (worktreestate.go,
+# worktreedialog.go), with tests.
+# internal/app prod 27291 -> 27654, test 28356 -> 28743: /side trimmed v1 - a
+# hidden ephemeral read-only side conversation in a.convs with a compact.Seed
+# brief (side.go), its own read-only agent in model.prepareSide, /side command,
+# banner, list/restore/resume/remote filters and cleanup, with tests.
+# internal/app prod 27654 -> 27932, test 28743 -> 29052: fanout T1 tool -
+# fanout.go runs up to 3 read-only research questions in parallel (per-branch
+# turnLimits with 10-call budget and loop guard, 90s item timeout, 200s
+# overall, per-item report cap and 12000-rune total cap, branch usage absorbed
+# into the turn meter via turnLimits.Absorb), mounted with the research group,
+# with tests.
+# internal/app prod 27932 -> 28679: verification P0s + read-only yy eval - the
+# golden scripted runner moved here (evalrunner.go: scripted model server,
+# isolated env/profile, fake MCP, runEvalCaseOn; evaloutcome.go: outcome
+# helpers), the yy eval CLI (evalcli.go: flags, baseline gate, JSON report,
+# exit codes), app.shell() eval override for low-integrity runs, and the
+# cancel helpers moved out of view.go (cancels.go). Test lines stay under the
+# old budget after eval_flow_test.go shrank.
+internal/app 28679 29052
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
 # compaction.
-internal/runtime 2185 91
-# internal/platform prod 721 -> 722: the native cache path follows yyhome.StateDir().
-internal/platform 722 69
-# internal/ui/kit prod 206 -> 210, test 0 -> 25: light hover color no longer equals the sidebar, with TestHoverIsVisible.
-internal/ui/kit 210 25
+# internal/runtime prod 2185 -> 2222, test 91 -> 126: audit fix - BrowserAddress
+# accepts only http/https, fetch redirects re-check plain http and network rules
+# (checkFetchRedirect in tools.go, search.go), snapshot labels skip password
+# values (browser_script.go) and tests.
+# internal/runtime prod 2222 -> 2273: DetailSink carries the reasoning text
+# (TextReasoningContent) and each call's name, arguments and result to the
+# window (core.go); resets clear them with the text.
+# internal/runtime prod 2273 -> 2343, test 126 -> 176: read reasoning_content
+# / reasoning from Chat Completions chunks (reasoning.go, reasoning_test.go)
+# and save a turn's reasoning beside the transcript (core.go).
+# internal/runtime prod 2343 -> 2394: long-running harness S2 - turn_start
+# journal event with the turn goal and plan, and the Recover callback that
+# puts a recovery note before the user's message after an interrupted turn.
+# internal/runtime prod 2394 -> 2434: long-running harness S3 - per-turn
+# wall-clock deadline cancels the run, keeps the turn with a done/not-done
+# note and records the timed_out outcome.
+internal/runtime 2434 176
+# internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
+# stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
+# the script assertions in speak_test.go.
+internal/platform 953 112
+# internal/ui/kit prod 219 -> 220: ChatIcon for the selection bar's Add to
+# chat button.
+internal/ui/kit 220 44
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -359,7 +125,23 @@ internal/applog 105 95
 # the research/browser_type/desktop label assertions.
 # internal/approval prod 1834 -> 1838, test 2105 -> 2157: P5-3 PostTool observer in
 # Guard and TestGuardPostToolObservesResult.
-internal/approval 1838 2157
+# internal/approval prod 1838 -> 1861, test 2157 -> 2173: audit fix - a remembered
+# or standing key no longer skips a user ask rule (guardAsksOrDenies in allow.go)
+# with TestRememberedKeyDoesNotSkipAskRule.
+# internal/approval prod 1861 -> 1866: open_artifact has no capabilities and
+# gets a dialog label/description.
+# internal/approval prod 1866 -> 1956, test 2173 -> 2239: Call.Impact works
+# out create/overwrite, target, folder and existence for the approval dialog
+# (impact.go), with impact_test.go.
+# internal/approval prod 1956 -> 1975, test 2239 -> 2233: WithNoAuto / NoAuto /
+# ModeFor (noauto.go) pin remote turns to AskAll and block remembered and
+# standing allows; AutoRule and ToolAllowedRule read them.
+# internal/approval prod 1975 -> 1977: Guard passes the call id in the
+# context to PostTool so the app can journal which call completed.
+# internal/approval prod 1977 -> 2026, test 2233 -> 2273: fanout is approved
+# like research (requires approval, CapFSRead|CapNet, never rememberable) with
+# its dialog label and parallel detail in fanout.go, with tests.
+internal/approval 2026 2273
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
@@ -402,7 +184,18 @@ internal/audit 567 349
 # guard plus P1-4 six-section summary and the Chinese token estimate, with tests.
 # internal/compact prod 269 -> 607, test 292 -> 500: P5-1 three-layer tiers (prune at
 # 50%, summary at 70%, hard collapse at 90%) in tiers.go, with tests.
-internal/compact 607 500
+# internal/compact prod 607 -> 633, test 500 -> 555: long-running harness S2
+# - prune hands each shortened tool result to the WithPrunedSaver callback and
+# names the saved path in the prune marker, with tests.
+# internal/compact prod 633 -> 754, test 555 -> 651: long-running harness S4
+# - tier thresholds and protected turns configurable (Config), incremental
+# summaries that move the previous [Summary] into the system prompt and send
+# only the delta (incremental.go), with tests.
+# internal/compact prod 754 -> 1324, test 651 -> 880: side-chat brief Seed
+# (seed.go, seedparse.go): four budgeted sections from the latest [Summary] or
+# the first prompt, tool results dropped, turns and files trimmed to budget,
+# with tests.
+internal/compact 1324 880
 # internal/desktop: Windows computer-use core (screen capture, window list and
 # focus, mouse and keyboard input through SendInput, with ctx checks).
 # internal/desktop prod 847 -> 880: screenshot fills a 32-bit DIB section in
@@ -432,7 +225,9 @@ internal/desktop 2052 339
 # internal/eval prod 1293 -> 1301, test 1267 -> 1271: P4 Expect.RequestNotContains
 # pins text (tool names, prompt lines) that must stay off the wire, with its
 # Check row and JSON round-trip coverage; golden cases stay data files.
-internal/eval 1301 1271
+# internal/eval prod 1301 -> 1306: Case.Sandbox lets verification golden cases
+# turn the file sandbox off so go test can write its build cache.
+internal/eval 1306 1271
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.
@@ -450,7 +245,8 @@ internal/filelock 161 74
 # ordered host patterns, wildcard matching, CRUD, confirm) with network_test.go.
 # internal/guard prod 913 -> 947, test 359 -> 402: P2 ProgramBlocker for the
 # runtime process check (program.go) with TestProgramBlocker.
-internal/guard 947 402
+# internal/guard prod 947 -> 970: audit fix - DecideHost for redirect hops.
+internal/guard 970 402
 # internal/hooks prod 316 -> 329, test 243 -> 273: hooks run through the
 # runtime program blacklist (Runner.BlockProgram, Outcome.Blocked, pre_bash
 # refusal when a blocked program was stopped) with TestHookProgramBlacklist.
@@ -462,24 +258,10 @@ internal/guard 947 402
 # internal/hooks prod 360 -> 435, test 329 -> 438: P5-3 matcher, post_tool,
 # pre_compact and per-hook timeout_seconds, with tests.
 internal/hooks 435 438
-# internal/mcp prod 1398 -> 1565, test 902 -> 1076: N5 serve hardening (workspace
-# check, --allow-bash switch, workspace-only chats, call audit in safety.go) and tests.
-# internal/mcp prod 1565 -> 1576, test 1076 -> 1130: N2 config.json signature check in
-# config.go and configsign_test.go.
-# internal/mcp prod 1576 -> 1659, test 1130 -> 1195: N8 stdio servers start through
-# procjob (proctransport.go) and job_windows_test.go.
-# internal/mcp prod 1659 -> 1673, test 1195 -> 1199: Result carries MCP image bytes
-# instead of pasting base64 into the tool result text, with the updated image test.
-# internal/mcp prod 1673 -> 1686: P1-2 gateway tool names in gateway.go, keeping
-# client.go under 500 lines.
-# internal/mcp prod 1686 -> 1696: P2 yy_bash checks started programs at runtime
-# (server.go).
-# internal/mcp prod 1696 -> 1705: mergeEnv moved to env.go and scrubs the
-# inherited environment through tools.ScrubEnv (keeping client.go under 500).
-# internal/mcp prod 1705 -> 1762, test 1199 -> 1288: P3 - per-server enabled
-# (Server.Enabled/EnabledOn, yy mcp enable/disable, list marker) with
-# TestCLIEnableDisable.
-internal/mcp 1762 1288
+# internal/mcp prod 1777 -> 1803, test 1288 -> 1338: yy_read_session drops the
+# <context> block and harness notes before truncating, with a test for a
+# context longer than the 4000-rune cap.
+internal/mcp 1803 1338
 # internal/memory: long-term memory store (memory.go), index/search/block
 # (index.go) and memory_test.go.
 # internal/memory prod 641 -> 1118, test 279 -> 468: work-log day files,
@@ -514,7 +296,11 @@ internal/models 184 157
 # internal/policy prod 1683 -> 2057, test 883 -> 1058: P3 - explainMCP (mcp.go),
 # external CLI red lines and prefix allowlist (cli.go), Explain moved out of
 # policy.go (explain.go), with mcp_test.go and cli_test.go.
-internal/policy 2057 1058
+# internal/policy prod 2057 -> 2082: audit fix - CONFIG_TAMPER covers rule, audit
+# and key files, SECRET_EXFIL covers more credential stores, PlaintextHTTP
+# recognises interpreter commands and git-bash drive paths.
+# internal/policy test 1058 -> 1061: fanout counts as reaching the network.
+internal/policy 2082 1061
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -553,10 +339,36 @@ internal/seal 189 90
 # the instructions, with yy.md trimmed to stay within 1600 characters.
 # internal/prompt test 572 -> 596: DefaultInstructions takes toolsurface.Options
 # and the default/full-open prompt tests follow the group table.
-internal/prompt 613 596
-# internal/resilience: P0-1 retry, circuit breaker, call-id ledger and
-# dead-letter queue (resilience.go, breaker.go, ledger.go) with tests.
-internal/resilience 474 346
+# internal/prompt test 596 -> 599: yy name and capabilities assertions in the
+# default, basic and unsafe prompt tests.
+# internal/prompt prod 613 -> 639, test 599 -> 681: reply style notes
+# (style.go: NormalizeStyle and StyleNote for cute/lively/strict, empty for
+# the default tone) with their budget tests in style_test.go.
+internal/prompt 639 681
+# internal/remote: the remote-control surface of the window process (plan A):
+# server/tls (listen policy, TLS 1.3, self-signed cert), pair, devices
+# (signed devices.json with token hashes; pairing again with the same key
+# updates the existing device), events (ring buffer + SSE with reset, turns
+# bound to chats for read-only follow), approvals/questions, MCP tools
+# (yy_ask/yy_turn by turn or session/yy_approve/yy_answer/yy_screen with
+# original size), the embedded phone page (fetch SSE stream, session
+# follow, multi-select questions, screen view) and their tests.
+internal/remote 2078 1057
+# internal/remoteclient: the phone side of remote control (pairing with an
+# Ed25519 key that is reused on re-pair, fingerprint-pinned TLS, MCP tool
+# calls over streamable HTTP, event types, transcript parsing that drops
+# the <context> block and harness lines like the desktop) used by the
+# Android app in mobile/.
+internal/remoteclient 738 242
+# internal/resilience prod 474 -> 570, test 346 -> 421: long-running harness S1
+# - ledger digest index (tool + argument digest, time window), confirmation
+# state and DefaultDedupeWindow in Policy, with tests.
+# internal/resilience prod 570 -> 585: long-running harness S3 - ReadDeadLetters
+# reads a chat's deadletter.jsonl for the unfinished-actions panel.
+# internal/resilience prod 585 -> 600: Ledger.WrittenSince reports whether a
+# successful write_file/edit_file outcome came after an earlier call, so a
+# repeat after an edit is a new action, not a duplicate side effect.
+internal/resilience 600 421
 # internal/sandbox prod 175 -> 243, test 184 -> 282: N2 file-layer refusal to write
 # ~/.yy data in every mode and tests.
 # internal/sandbox prod 243 -> 393, test 282 -> 408: N8 handle-based OpenWrite
@@ -586,10 +398,16 @@ internal/resilience 474 346
 # moving and legacy files.
 # internal/sandbox prod 1463 -> 1464: package comment notes that the bash tool
 # is guarded by internal/ossandbox where the platform has one.
-internal/sandbox 1464 950
+# internal/sandbox prod 1464 -> 1474, test 950 -> 993: audit fix - a user ask rule
+# holds in every mode, a write/delete through a link does not inherit an allow
+# rule, nested .env, gcloud config and named SSH keys are covered, with tests.
+internal/sandbox 1474 993
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
-internal/session 774 676
+# internal/session prod 774 -> 907, test 676 -> 790: long-running harness S2
+# - Event carries call_id/tool/digest/failed/goal/plan, state.json folds
+# turn_start/tool/turn_end/clear (state.go), with tests.
+internal/session 907 790
 # internal/skills prod 701 -> 722: N8 git clone runs in a Job Object.
 internal/skills 722 488
 # internal/snapshot prod 486 -> 604, test 232 -> 333: N1 safety.go path validation and tests.
@@ -606,7 +424,9 @@ internal/skills 722 488
 # compiles the sandbox rules once per root for Changes (changes.go) and
 # UndoLast (snapshot.go) instead of per file and turn, with
 # TestCheckerReusesRuleset.
-internal/snapshot 957 542
+# internal/snapshot prod 957 -> 983: audit fix - restore writes through the
+# sandbox's handle-checked open (writeRestored in safety.go).
+internal/snapshot 983 542
 # internal/tools prod 2539 -> 2592, test 1864 -> 1980: N1 file-history workspace path checks and tests.
 # internal/tools prod 2592 -> 2656, test 1980 -> 2042: N1 signed file-history meta
 # (writeEntryMeta/listAll) and unsigned-meta refusal tests.
@@ -649,11 +469,24 @@ internal/snapshot 957 542
 # dies on the MSYS2 shared namespace (another Git Bash is open) now fails with
 # a clear error (gitBashSandboxConflict in bashsandbox.go, so bash.go stays
 # under 500 lines) and TestGitBashSandboxConflict.
-internal/tools 3518 2773
+# internal/tools prod 3518 -> 3550: audit fix - file history restore goes through
+# the sandbox's handle-checked open (restoreIn), and write_file checks the parent
+# folder before making it.
+# internal/tools prod 3550 -> 3555: OpenArtifactInput for the open_artifact
+# tool.
+# internal/tools prod 3555 -> 3566, test 2773 -> 2809: long-running harness
+# S2 - ScriptEnv.SaveLongOutput hands a long run_script output to the app's
+# saveLongOutput, with a test.
+# internal/tools prod 3566 -> 3574: FanoutInput (questions, max_chars_per).
+# internal/tools prod 3574 -> 3624, test 2809 -> 2858: TruncateTail keeps a
+# short head and the tail for shell output (truncate.go; TruncateMiddle moved
+# beside it), FormatShellResult uses it, with tests.
+internal/tools 3624 2858
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.
-internal/toolsurface 238 156
+# internal/toolsurface prod 238 -> 239: rg is part of the basic tool set.
+internal/toolsurface 239 156
 # internal/ossandbox 505 213: new leaf package for the OS-level sandbox - the
 # low-integrity token (newToken), the Low label on writable folders
 # (labelWritable), the fail-closed probe (Probe) and the per-spec cache
@@ -667,9 +500,25 @@ internal/toolsurface 238 156
 # internal/ossandbox prod 948 -> 1005, test 306 -> 344: setDefaultDACL names
 # the user in the sandbox token's default DACL (Git Bash dies at startup
 # without it), with TestSandboxTokenDefaultDACLNamesUser.
-internal/ossandbox 1005 344
+# internal/ossandbox prod 1005 -> 1140, test 344 -> 425: checkWritable refuses
+# a volume root or a folder containing the home folder, ~/.yy or
+# %LOCALAPPDATA%\yy before any Low label or Landlock rule is applied, with
+# TestCheckWritableRefusesProtectedFolders, TestPrepareRefusesProtectedWritable
+# and TestPrepareRefusesJunctionToHome.
+internal/ossandbox 1140 425
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
-internal/transcript 988 875
+# internal/transcript prod 988 -> 1055: SaveThinking/Thinking keep a turn's
+# reasoning in thinking.json beside the transcript (thinking.go).
+# internal/transcript prod 1055 -> 1134, test 875 -> 920: SaveFeedback /
+# Feedback keep a reply's rating in feedback.json beside the transcript
+# (feedback.go), with feedback_test.go.
+# internal/transcript prod 1134 -> 1137: Meta.WorktreeBase records the base a
+# chat's worktree was created from.
+# internal/transcript prod 1137 -> 1141: Meta.Side marks an ephemeral side
+# chat so a restart removes its folder instead of restoring it.
+internal/transcript 1141 920
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.
 # internal/yyhome prod 147 -> 320, test 117 -> 212: low-integrity profile (integrity_windows.go, StateDir, settings seeding) with low_test.go.
-internal/yyhome 320 212
+# internal/yyhome prod 320 -> 330: ForceNormalProfile lets the read-only eval
+# runner ignore the low-integrity profile so it behaves the same in any shell.
+internal/yyhome 330 212

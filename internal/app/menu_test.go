@@ -71,23 +71,23 @@ func TestApprovalMenuOpens(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, item := range []string{"Auto", "Ask network", "Ask all", "Unsafe"} {
+	for _, item := range []string{"Auto", "Ask", "Unsafe"} {
 		if _, ok := tt.Find(item); !ok {
 			t.Fatalf("the approval menu has no %q: %q", item, tt.Texts())
 		}
 	}
-	if err := tt.Click("Ask all"); err != nil {
+	if err := tt.Click("Ask"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.mode() != approval.Always {
-		t.Fatalf("mode %v, want always", a.mode())
+	if a.mode() != approval.AskAll {
+		t.Fatalf("mode %v, want ask", a.mode())
 	}
-	if got := loadConfig().Approval; got != "always" {
-		t.Fatalf("saved approval %q, want always", got)
+	if got := loadConfig().Approval; got != "ask" {
+		t.Fatalf("saved approval %q, want ask", got)
 	}
 
-	// Picking Unsafe changes this session only: the saved rule stays "always".
+	// Picking Unsafe changes this session only: the saved rule stays "ask".
 	if err := tt.Click("Approval"); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestApprovalMenuOpens(t *testing.T) {
 	if a.mode() != approval.Unsafe {
 		t.Fatalf("mode %v, want unsafe", a.mode())
 	}
-	if got := loadConfig().Approval; got != "always" {
-		t.Fatalf("saved approval %q, want always after picking unsafe", got)
+	if got := loadConfig().Approval; got != "ask" {
+		t.Fatalf("saved approval %q, want ask after picking unsafe", got)
 	}
 }

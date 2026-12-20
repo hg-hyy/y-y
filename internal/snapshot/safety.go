@@ -142,3 +142,32 @@ func isSymlink(p string) bool {
 	}
 	return info.Mode()&os.ModeSymlink != 0
 }
+
+// writeRestored writes want to target under root through the sandbox's
+// handle-checked open, so a link or junction swapped into the workspace
+// cannot redirect the write outside it. The parent folders are checked
+// before they are made.
+func writeRestored(root, target string, want []byte) error {
+	g := sandbox.Guard{Mode: sandbox.WorkspaceWrite, Root: root}
+	if _, err := g.CheckWrite(target); err != nil {
+		return err
+	}
+	if dir := filepath.Dir(target); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	f, err := g.OpenWrite(target, 0o600, true)
+	if err != nil {
+		return err
+	}
+	if err := f.Truncate(0); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err := f.WriteAt(want, 0); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}

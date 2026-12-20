@@ -79,7 +79,7 @@ func runHeadless(args []string, stdin io.Reader, stdout, stderr io.Writer, cfg c
 func (a *app) headlessConversation(cont bool) *conversation {
 	if cont {
 		for _, c := range a.convs.Peek() {
-			if a.hasTranscript(c) {
+			if !c.side && a.hasTranscript(c) {
 				a.cur = c
 				a.active.Set(c.id)
 				a.projID.Set(c.proj)
@@ -89,11 +89,12 @@ func (a *app) headlessConversation(cont bool) *conversation {
 	}
 	a.convSeq++
 	c := &conversation{
-		id:      a.convSeq,
-		sid:     newSessionID(a.convSeq),
-		title:   ui.NewSignal("New chat"),
-		began:   time.Now(),
-		running: ui.NewSignal(false),
+		id:       a.convSeq,
+		sid:      newSessionID(a.convSeq),
+		title:    ui.NewSignal("New chat"),
+		began:    time.Now(),
+		running:  ui.NewSignal(false),
+		finished: ui.NewSignal(false),
 	}
 	a.convs.Update(func(cs []*conversation) []*conversation { return append([]*conversation{c}, cs...) })
 	a.cur = c

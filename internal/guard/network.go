@@ -277,6 +277,29 @@ func HostMatches(pattern, host string) bool {
 	return pattern == host
 }
 
+// DecideHost returns the verdict and id of the first signed, enabled network
+// rule that matches host. It is used for redirect hops, where the host is not
+// in the tool arguments the call was approved for.
+func DecideHost(host string) (verdict, ruleID string, ok bool) {
+	rules, signed, err := NetworkRules()
+	if err != nil || !signed {
+		return "", "", false
+	}
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if host == "" {
+		return "", "", false
+	}
+	for _, r := range rules {
+		if r.Disabled {
+			continue
+		}
+		if HostMatches(r.Host, host) {
+			return r.Verdict, r.ID, true
+		}
+	}
+	return "", "", false
+}
+
 // DecideNetwork returns the verdict and id of the first signed, enabled
 // network rule that matches one of the hosts a call reaches.
 func DecideNetwork(toolName, argsJSON string) (verdict, ruleID string, ok bool) {

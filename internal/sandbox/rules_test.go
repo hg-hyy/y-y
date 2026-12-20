@@ -291,3 +291,46 @@ func TestFloorReadDenied(t *testing.T) {
 		}
 	}
 }
+
+// TestUserAskRuleHoldsInDangerMode checks a user rule's ask verdict is not
+// relaxed away in danger_full_access or off modes: the person wrote it to
+// tighten the path.
+func TestUserAskRuleHoldsInDangerMode(t *testing.T) {
+	f := newRulesFixture(t)
+	path := filepath.Join(f.home, ".yy", "sandbox_rules.json")
+	data := []byte(`{"rules":[{"id":"u-ask","path":"out/**","write":"ask"}]}`)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := seal.SignFile(path, data); err != nil {
+		t.Fatal(err)
+	}
+	rs := NewRuleset(f.root)
+	for _, mode := range []Mode{DangerFullAccess, Off} {
+		if d := rs.DecideForMode(mode, OpWrite, filepath.Join(f.root, "out", "a.txt")); d.Verdict != Ask || d.RuleID != "u-ask" {
+			t.Errorf("user ask rule in %s = %s (rule %s), want ask u-ask", mode, d.Verdict, d.RuleID)
+		}
+	}
+}
+
+// TestDecideLinkWriteNotAllowedByPreset checks a write through a link that
+// leaves the workspace does not inherit the workspace allow rule: the real
+// path falls through to the default (ask), which workspace_write refuses.
+func TestDecideLinkWriteNotAllowedByPreset(t *testing.T) {
+	f := newRulesFixture(t)
+	outside := filepath.Join(f.home, "outside")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(f.root, "link")
+	if !linkDir(t, outside, link) {
+		t.Skip("directory links are not available on this machine")
+	}
+	rs := NewRuleset(f.root)
+	if d := rs.Decide(OpWrite, filepath.Join(link, "a.txt")); d.Verdict != Ask || d.Source != "default" {
+		t.Errorf("write through link = %s (rule %s, source %s), want default ask", d.Verdict, d.RuleID, d.Source)
+	}
+	if d := rs.DecideForMode(WorkspaceWrite, OpWrite, filepath.Join(link, "a.txt")); d.Verdict != Deny {
+		t.Errorf("workspace write through link = %s, want deny", d.Verdict)
+	}
+}

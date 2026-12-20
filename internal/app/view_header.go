@@ -17,10 +17,12 @@ import (
 func (a *app) room() {
 	ui.Column().Style(s.Height(s.Fill), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		a.header()
+		a.sideBanner()
 		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinHeight(0)).Children(func() { a.thread() })
 			a.navRail()
 		})
+		a.deadLetterPanel()
 		a.composer()
 	})
 }

@@ -26,11 +26,14 @@ func TestBashDesktopInputAsksInAuto(t *testing.T) {
 	if !tt.HasText("desktop_* tools") {
 		t.Fatalf("the dialog does not explain the desktop tools: %q", tt.Texts())
 	}
-	if tt.HasText("Remember this call for this session") {
+	if tt.HasText("Remember for this session") {
 		t.Fatal("a desktop input command offered the remember box")
 	}
 	if tt.HasText("Always allow") {
 		t.Fatal("a desktop input command offered Always allow")
+	}
+	if tt.HasText("Authorization") {
+		t.Fatal("a desktop input command offered authorization choices")
 	}
 	if err := tt.Click("Deny"); err != nil {
 		t.Fatal(err)
@@ -81,7 +84,7 @@ func TestBashWriteOutsideRefusedInWorkspaceWrite(t *testing.T) {
 		if !tt.HasText("outside the workspace") {
 			t.Fatalf("the dialog does not say the write is outside the workspace: %q", tt.Texts())
 		}
-		if tt.HasText("Remember this call for this session") {
+		if tt.HasText("Remember for this session") {
 			t.Fatal("a bash write outside the workspace offered the remember box")
 		}
 		if tt.HasText("Always allow") {

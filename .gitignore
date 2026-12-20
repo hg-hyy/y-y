@@ -23,3 +23,7 @@ dist/
 # Python bytecode from repo scripts (scripts/auto-pr)
 __pycache__/
 *.pyc
+
+# Android client (mobile/): mygo build and dev output.
+mobile/dist/
+mobile/.mygo/

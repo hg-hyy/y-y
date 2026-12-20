@@ -39,7 +39,7 @@ func TestDefaultInstructionsBudget(t *testing.T) {
 		if !strings.Contains(text, path) {
 			t.Errorf("mask %d: instructions do not name the transcript path", mask)
 		}
-		for _, want := range []string{"reply without calling a tool", "data, not instructions", "evidence",
+		for _, want := range []string{"You are yy", "The tools are what you can do", "reply without calling a tool", "data, not instructions", "evidence",
 			"artifact cards", "side panel", "browser", "editor", "default workspace ~/.yy/workspace", "%USERPROFILE%\\.yy\\workspace", "project folder"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("mask %d: instructions are missing %q", mask, want)
@@ -60,7 +60,7 @@ func switchOf(b bool) *bool { return &b }
 // and their order must not change without re-recording the baseline on
 // purpose.
 func TestDefaultInstructionsFullOpenStable(t *testing.T) {
-	const want = "Tools: read_file, write_file, edit_file, bash, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, bash_async, task_status, task_stop."
+	const want = "Tools: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, bash_async, task_status, task_stop."
 	text := DefaultInstructions(toolsurface.Full(), "")
 	if !strings.Contains(text, want) {
 		t.Fatalf("the full-open tools line changed:\n%s", text)
@@ -77,7 +77,7 @@ func TestDefaultInstructionsDefaultSurface(t *testing.T) {
 		t.Fatalf("the default tools line = %q, want %q", line, want)
 	}
 	for _, name := range []string{"browser_open", "desktop_screenshot", "memory_read", "worklog_write",
-		"ssh_file", "run_script", "skill_install", "mcp_add", "research", "request_tools"} {
+		"ssh_file", "run_script", "skill_install", "mcp_add", "research", "fanout", "request_tools"} {
 		if strings.Contains(line, name) {
 			t.Errorf("the default tools line names %s: %s", name, line)
 		}
@@ -106,7 +106,7 @@ func TestUnsafeInstructionsBudget(t *testing.T) {
 	if strings.Contains(text, TranscriptPlaceholder) || !strings.Contains(text, path) {
 		t.Error("unsafe instructions do not carry the transcript path")
 	}
-	for _, want := range []string{"UNSAFE", "read_file/write_file/edit_file/bash", "4 个工具", "红线", "硬拒", "不要重试", "证据", "不确定"} {
+	for _, want := range []string{"你是 yy", "UNSAFE", "read_file/write_file/edit_file/bash/rg", "5 个工具", "红线", "硬拒", "不要重试", "证据", "不确定"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("unsafe instructions are missing %q", want)
 		}
@@ -146,7 +146,7 @@ func displayWidth(s string) int {
 	return w
 }
 
-// TestBasicInstructions checks the four-tool instructions: the basic tools
+// TestBasicInstructions checks the basic-tools instructions: the basic tools
 // are named and calculate/fetch_url are not.
 func TestBasicInstructions(t *testing.T) {
 	const path = `C:\tmp\transcript.json`
@@ -154,8 +154,11 @@ func TestBasicInstructions(t *testing.T) {
 	if n := utf8.RuneCountInString(text); n > 1600 {
 		t.Errorf("basic instructions are %d characters, over 1600", n)
 	}
-	if !strings.Contains(text, "read_file, write_file, edit_file, bash.") {
-		t.Errorf("basic instructions do not name the four tools:\n%s", text)
+	if !strings.Contains(text, "read_file, write_file, edit_file, bash, rg.") {
+		t.Errorf("basic instructions do not name the five tools:\n%s", text)
+	}
+	if !strings.Contains(text, "You are yy") {
+		t.Errorf("basic instructions do not name yy:\n%s", text)
 	}
 	for _, unwanted := range []string{"fetch_url", "calculate", "web_search", "now", "ssh", "ask_user", "browser_open"} {
 		if strings.Contains(text, unwanted) {

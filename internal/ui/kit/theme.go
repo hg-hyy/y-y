@@ -15,18 +15,22 @@ var (
 	// BgFieldHover is one step darker than BgField in light mode and stays
 	// clearly apart from BgSidebar: it used to equal the sidebar color, which
 	// made the hover highlight of the sidebar's buttons and group titles
-	// vanish in the light theme.
-	BgFieldHover = style.LightDark(style.Hex("#DFDFE7"), style.Hex("#26262B"))
-	BgNavHover   = style.LightDark(style.Hex("#DFDFE7"), style.Hex("#1E1E24"))
-	BgNavActive  = style.LightDark(style.Hex("#D3D3DF"), style.Hex("#2E2E38"))
-	BgBubble     = style.LightDark(style.Hex("#EFEFF3"), style.Hex("#242428"))
-	FgLine       = style.LightDark(style.Hex("#DEDEE4"), style.Hex("#26262B"))
-	FgBorder     = style.LightDark(style.Hex("#D2D2DA"), style.Hex("#34343B"))
-	FgText       = style.LightDark(style.Hex("#131316"), style.Hex("#F5F5F7"))
-	FgMuted      = style.LightDark(style.Hex("#6C6C75"), style.Hex("#93939B"))
-	FgFaint      = style.LightDark(style.Hex("#8E8E97"), style.Hex("#7C7C84"))
-	FgAccent     = style.LightDark(style.Hex("#4F46E5"), style.Hex("#8B8BF8"))
-	FgDanger     = style.LightDark(style.Hex("#D92D20"), style.Hex("#F97066"))
+	// vanish in the light theme; the light values are deep enough to read.
+	BgFieldHover = style.LightDark(style.Hex("#CDCDDA"), style.Hex("#26262B"))
+	// Nav hover and active share one background: a row does not change shade
+	// when it becomes the chosen one, only its text and icon do.
+	BgNavHover  = style.LightDark(style.Hex("#CDCDDA"), style.Hex("#26262B"))
+	BgNavActive = style.LightDark(style.Hex("#CDCDDA"), style.Hex("#26262B"))
+	// BgBubble is the reader's own message bubble; it stays clearly apart
+	// from BgWindow in light mode, where it used to differ by one step.
+	BgBubble = style.LightDark(style.Hex("#E1E1EB"), style.Hex("#242428"))
+	FgLine   = style.LightDark(style.Hex("#DEDEE4"), style.Hex("#26262B"))
+	FgBorder = style.LightDark(style.Hex("#D2D2DA"), style.Hex("#34343B"))
+	FgText   = style.LightDark(style.Hex("#131316"), style.Hex("#F5F5F7"))
+	FgMuted  = style.LightDark(style.Hex("#6C6C75"), style.Hex("#93939B"))
+	FgFaint  = style.LightDark(style.Hex("#8E8E97"), style.Hex("#7C7C84"))
+	FgAccent = style.LightDark(style.Hex("#4F46E5"), style.Hex("#8B8BF8"))
+	FgDanger = style.LightDark(style.Hex("#D92D20"), style.Hex("#F97066"))
 )
 
 // lightTheme and darkTheme are the window themes: the toolkit's own, in yy's

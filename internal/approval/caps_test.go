@@ -109,75 +109,75 @@ func TestDecideCallTable(t *testing.T) {
 		// Reads: inside the workspace are always allowed; outside ask in the
 		// stricter modes and never in auto or unsafe.
 		{"read inside auto", Auto, "read_file", `{"path":"a.txt"}`, Allow},
-		{"read inside network", Network, "read_file", `{"path":"a.txt"}`, Allow},
-		{"read inside always", Always, "read_file", `{"path":"a.txt"}`, Allow},
+		{"read inside network", AskAll, "read_file", `{"path":"a.txt"}`, Allow},
+		{"read inside always", AskAll, "read_file", `{"path":"a.txt"}`, Allow},
 		{"read inside unsafe", Unsafe, "read_file", `{"path":"a.txt"}`, Allow},
 		{"read outside auto", Auto, "read_file", pathArgs(out), Allow},
-		{"read outside network", Network, "read_file", pathArgs(out), Ask},
-		{"read outside always", Always, "read_file", pathArgs(out), Ask},
+		{"read outside network", AskAll, "read_file", pathArgs(out), Ask},
+		{"read outside always", AskAll, "read_file", pathArgs(out), Ask},
 		{"read outside unsafe", Unsafe, "read_file", pathArgs(out), Allow},
 
 		// Writes: auto and unsafe run, network and always ask inside the
 		// workspace; outside the workspace the rule table refuses.
 		{"write inside auto", Auto, "write_file", `{"path":"a.txt"}`, Allow},
-		{"write inside network", Network, "write_file", `{"path":"a.txt"}`, Ask},
-		{"write inside always", Always, "write_file", `{"path":"a.txt"}`, Ask},
+		{"write inside network", AskAll, "write_file", `{"path":"a.txt"}`, Ask},
+		{"write inside always", AskAll, "write_file", `{"path":"a.txt"}`, Ask},
 		{"write inside unsafe", Unsafe, "write_file", `{"path":"a.txt"}`, Allow},
 		{"write outside auto", Auto, "write_file", pathArgs(out), Deny},
-		{"write outside network", Network, "write_file", pathArgs(out), Deny},
-		{"write outside always", Always, "write_file", pathArgs(out), Deny},
+		{"write outside network", AskAll, "write_file", pathArgs(out), Deny},
+		{"write outside always", AskAll, "write_file", pathArgs(out), Deny},
 		{"write outside unsafe", Unsafe, "write_file", pathArgs(out), Allow},
-		{"edit inside network", Network, "edit_file", `{"path":"a.txt"}`, Ask},
+		{"edit inside network", AskAll, "edit_file", `{"path":"a.txt"}`, Ask},
 		{"write yy config auto", Auto, "write_file", pathArgs(yyCfg), Deny},
 		{"write yy config unsafe", Unsafe, "write_file", pathArgs(yyCfg), Deny},
-		{"write git hook network", Network, "write_file", pathArgs(hooks), Deny},
+		{"write git hook network", AskAll, "write_file", pathArgs(hooks), Deny},
 		{"write env auto", Auto, "write_file", pathArgs(env), Ask},
-		{"write env network", Network, "write_file", pathArgs(env), Ask},
+		{"write env network", AskAll, "write_file", pathArgs(env), Ask},
 		{"write env unsafe", Unsafe, "write_file", pathArgs(env), Allow},
-		{"read ssh key always", Always, "read_file", pathArgs(key), Deny},
+		{"read ssh key always", AskAll, "read_file", pathArgs(key), Deny},
 		{"read ssh key unsafe", Unsafe, "read_file", pathArgs(key), Deny},
 
 		// Commands: network and always ask, auto runs ordinary commands.
 		{"bash auto", Auto, "bash", `{"command":"echo hi"}`, Allow},
-		{"bash network", Network, "bash", `{"command":"echo hi"}`, Ask},
-		{"bash always", Always, "bash", `{"command":"echo hi"}`, Ask},
+		{"bash network", AskAll, "bash", `{"command":"echo hi"}`, Ask},
+		{"bash always", AskAll, "bash", `{"command":"echo hi"}`, Ask},
 		{"bash unsafe", Unsafe, "bash", `{"command":"echo hi"}`, Allow},
-		{"bash curl network", Network, "bash", `{"command":"curl https://example.com"}`, Ask},
+		{"bash curl network", AskAll, "bash", `{"command":"curl https://example.com"}`, Ask},
 		{"bash red line auto", Auto, "bash", `{"command":"rm -rf /"}`, Deny},
 		{"bash red line unsafe", Unsafe, "bash", `{"command":"rm -rf /"}`, Deny},
 		{"bash_async auto", Auto, "bash_async", `{"command":"echo hi"}`, Allow},
-		{"bash_async network", Network, "bash_async", `{"command":"echo hi"}`, Ask},
-		{"bash_async always", Always, "bash_async", `{"command":"echo hi"}`, Ask},
+		{"bash_async network", AskAll, "bash_async", `{"command":"echo hi"}`, Ask},
+		{"bash_async always", AskAll, "bash_async", `{"command":"echo hi"}`, Ask},
 		{"bash_async red line auto", Auto, "bash_async", `{"command":"rm -rf /"}`, Deny},
 
-		// Network, screen and external tools.
+		// AskAll, screen and external tools.
 		{"fetch auto", Auto, "fetch_url", `{"url":"https://example.com"}`, Allow},
-		{"fetch network", Network, "fetch_url", `{"url":"https://example.com"}`, Ask},
-		{"fetch always", Always, "fetch_url", `{"url":"https://example.com"}`, Ask},
+		{"fetch network", AskAll, "fetch_url", `{"url":"https://example.com"}`, Ask},
+		{"fetch always", AskAll, "fetch_url", `{"url":"https://example.com"}`, Ask},
 		{"fetch unsafe", Unsafe, "fetch_url", `{"url":"https://example.com"}`, Allow},
 		{"screenshot auto", Auto, "browser_screenshot", `{}`, Allow},
-		{"screenshot network", Network, "browser_screenshot", `{}`, Ask},
-		{"screenshot always", Always, "browser_screenshot", `{}`, Ask},
+		{"screenshot network", AskAll, "browser_screenshot", `{}`, Ask},
+		{"screenshot always", AskAll, "browser_screenshot", `{}`, Ask},
 		{"browser eval auto", Auto, "browser_eval", `{"script":"1"}`, Ask},
 		{"browser eval unsafe", Unsafe, "browser_eval", `{"script":"1"}`, Allow},
 		{"desktop auto", Auto, "desktop_mouse", `{"action":"move"}`, Ask},
-		{"desktop network", Network, "desktop_mouse", `{"action":"move"}`, Ask},
+		{"desktop network", AskAll, "desktop_mouse", `{"action":"move"}`, Ask},
 		{"desktop unsafe", Unsafe, "desktop_mouse", `{"action":"move"}`, Allow},
 		{"ssh auto", Auto, "ssh", `{"host":"h","command":"ls"}`, Allow},
 		{"ssh unsafe", Unsafe, "ssh", `{"host":"h","command":"ls"}`, Allow},
-		{"ssh_file network", Network, "ssh_file", `{"host":"h","op":"read","path":"/x"}`, Ask},
+		{"ssh_file network", AskAll, "ssh_file", `{"host":"h","op":"read","path":"/x"}`, Ask},
 		{"mcp auto", Auto, "mcp__srv__tool", `{}`, Ask},
-		{"mcp network", Network, "mcp__srv__tool", `{}`, Ask},
+		{"mcp network", AskAll, "mcp__srv__tool", `{}`, Ask},
 		{"mcp unsafe", Unsafe, "mcp__srv__tool", `{}`, Allow},
 		{"run script auto", Auto, "run_script", `{"script":"1"}`, Ask},
 		{"run script unsafe", Unsafe, "run_script", `{"script":"1"}`, Allow},
-		{"skill install network", Network, "skill_install", `{"name":"x"}`, Ask},
-		{"mcp add always", Always, "mcp_add", `{"name":"x"}`, Ask},
+		{"skill install network", AskAll, "skill_install", `{"name":"x"}`, Ask},
+		{"mcp add always", AskAll, "mcp_add", `{"name":"x"}`, Ask},
 
 		// Pure tools never ask.
-		{"calculate always", Always, "calculate", `{"expression":"1+1"}`, Allow},
-		{"now always", Always, "now", `{}`, Allow},
-		{"ask user always", Always, "ask_user", `{"question":"q"}`, Allow},
+		{"calculate always", AskAll, "calculate", `{"expression":"1+1"}`, Allow},
+		{"now always", AskAll, "now", `{}`, Allow},
+		{"ask user always", AskAll, "ask_user", `{"question":"q"}`, Allow},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -234,11 +234,11 @@ func TestDecideCallUserRuleAllow(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := pathArgs(filepath.Join(extra, "a.txt"))
-	if d := DecideCall(Network, "write_file", args, f.ws); d.Verdict != Allow {
+	if d := DecideCall(AskAll, "write_file", args, f.ws); d.Verdict != Allow {
 		t.Errorf("user rule allow in network = %s (%s), want allow", d.Verdict, d.Reason)
 	}
 	cfg := pathArgs(filepath.Join(f.home, ".yy", "config.json"))
-	if d := DecideCall(Network, "read_file", cfg, f.ws); d.Verdict != Deny {
+	if d := DecideCall(AskAll, "read_file", cfg, f.ws); d.Verdict != Deny {
 		t.Errorf("user rule over floor = %s, want deny", d.Verdict)
 	}
 }

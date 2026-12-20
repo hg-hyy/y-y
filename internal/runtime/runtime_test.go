@@ -1,6 +1,9 @@
 package runtime
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -87,5 +90,37 @@ func TestFormatNumber(t *testing.T) {
 	}
 	if got := FormatNumber(4); got != "4" {
 		t.Errorf("FormatNumber(4) = %q", got)
+	}
+}
+
+// TestBrowserAddressRejectsNonWebSchemes checks the browser tools accept only
+// http and https: a local file, data: or about: address never reaches the
+// trusted page.
+func TestBrowserAddressRejectsNonWebSchemes(t *testing.T) {
+	for _, raw := range []string{"file:///C:/Windows/win.ini", "file:///etc/passwd", "ftp://example.com/x", "about:blank", "data://text/html,x", "javascript://alert(1)"} {
+		if got, err := BrowserAddress(raw); err == nil {
+			t.Errorf("BrowserAddress(%q) = %q, want an error", raw, got)
+		}
+	}
+	// Words that look like a scheme but are not a URL become a web search.
+	if got, err := BrowserAddress("data:text/html,<h1>x</h1>"); err != nil || !strings.HasPrefix(got, "https://") {
+		t.Errorf("BrowserAddress(data:...) = %q, %v; want an https search", got, err)
+	}
+	if got, err := BrowserAddress("https://example.com/a"); err != nil || got != "https://example.com/a" {
+		t.Errorf("BrowserAddress(https) = %q, %v", got, err)
+	}
+}
+
+// TestFetchTextRefusesRedirectToPlainHTTP checks a redirect hop is judged
+// like the first address: a loopback page redirecting to a non-loopback
+// plain http address is refused instead of followed.
+func TestFetchTextRefusesRedirectToPlainHTTP(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://example.com/landing", http.StatusFound)
+	}))
+	defer srv.Close()
+	_, err := FetchText(context.Background(), srv.URL)
+	if err == nil || !strings.Contains(err.Error(), "plain http") {
+		t.Fatalf("FetchText followed a plain http redirect: %v", err)
 	}
 }

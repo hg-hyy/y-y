@@ -9,48 +9,50 @@ import "strings"
 type Mode int
 
 const (
-	// Auto runs ordinary tools without asking and asks only for dangerous calls.
+	// Auto runs ordinary tools without asking and asks only for dangerous
+	// calls and tools outside yy's own sandbox (MCP, scripts, desktop and
+	// the installers).
 	Auto Mode = iota
-	// Network asks when a call reaches the network, and for dangerous calls.
-	Network
-	// Always asks for every tool that requires approval (write, exec, network).
-	Always
+	// AskAll asks before every call that writes a file, runs a command, reaches
+	// the network or drives the screen, and for dangerous or external calls.
+	// It is the mode the two older ask modes (ask network and ask all) were
+	// folded into: both asked the same in the end.
+	AskAll
 	// Unsafe asks nothing and turns the sandbox off, but red lines still hold.
 	Unsafe
 )
 
 // Modes lists every mode, in the order the approval menu shows them.
-var Modes = []Mode{Auto, Network, Always, Unsafe}
+var Modes = []Mode{Auto, AskAll, Unsafe}
 
-// Default is the approval mode a fresh profile starts in: writes inside the
-// workspace still run without asking, while calls that reach the network and
-// external tools ask first.
-const Default = Network
+// Default is the approval mode a fresh profile starts in: writes, commands
+// and network calls ask first, while read-only local tools run on their own.
+const Default = AskAll
 
-// ParseMode reads a mode name. Anything unknown is Auto.
+// ParseMode reads a mode name. "network" and "always" are the names the two
+// older ask modes were saved under, and both read as Ask. Anything unknown is
+// Auto.
 func ParseMode(name string) Mode {
 	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "network":
-		return Network
-	case "always":
-		return Always
+	case "ask", "network", "always":
+		return AskAll
 	case "unsafe":
 		return Unsafe
 	}
 	return Auto
 }
 
-// ParseStored reads an approval mode saved in config.json. Only the three
+// ParseStored reads an approval mode saved in config.json. Only the two
 // saved modes are accepted: unsafe is a session switch and is never saved,
 // and a config naming it, or naming anything unknown, starts in Default.
+// Configs from before the merge may say "network" or "always"; both read as
+// Ask.
 func ParseStored(name string) Mode {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "auto":
 		return Auto
-	case "network":
-		return Network
-	case "always":
-		return Always
+	case "ask", "network", "always":
+		return AskAll
 	}
 	return Default
 }
@@ -58,10 +60,8 @@ func ParseStored(name string) Mode {
 // String is the config's name of a mode.
 func (m Mode) String() string {
 	switch m {
-	case Network:
-		return "network"
-	case Always:
-		return "always"
+	case AskAll:
+		return "ask"
 	case Unsafe:
 		return "unsafe"
 	}
@@ -71,10 +71,8 @@ func (m Mode) String() string {
 // Title is what the composer's approval button and the menu show.
 func (m Mode) Title() string {
 	switch m {
-	case Network:
-		return "Ask network"
-	case Always:
-		return "Ask all"
+	case AskAll:
+		return "Ask"
 	case Unsafe:
 		return "Unsafe"
 	}
@@ -84,12 +82,10 @@ func (m Mode) Title() string {
 // Hint is the one-line explanation in the approval menu.
 func (m Mode) Hint() string {
 	switch m {
-	case Network:
-		return "Ask before a tool reaches the network"
-	case Always:
-		return "Ask before every tool call"
+	case AskAll:
+		return "Ask before a tool writes, runs a command or reaches the network"
 	case Unsafe:
 		return "No prompts in this chat; red lines are still refused"
 	}
-	return "Ask only for dangerous tool calls"
+	return "Ask only for dangerous or external tool calls"
 }

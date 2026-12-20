@@ -100,7 +100,7 @@ const (
 	MaxSidebarWidth     = 420
 	DefaultPanelWidth   = 400
 	MinPanelWidth       = 320
-	MaxPanelWidth       = 720
+	MaxPanelWidth       = 960
 )
 
 // WindowConfig is the part of the window's layout yy keeps in config.json:

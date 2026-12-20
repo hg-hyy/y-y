@@ -1,0 +1,242 @@
+package remoteclient
+
+import (
+	"context"
+	"errors"
+	"net"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"yy/internal/remote"
+)
+
+// fakeHost is a remote.Host for tests: it runs a scripted turn that asks
+// for one approval before it finishes.
+type fakeHost struct {
+	mu    sync.Mutex
+	asks  []remote.AskRequest
+	askFn func(ctx context.Context, req remote.AskRequest, io remote.TurnIO) (remote.AskResult, error)
+}
+
+func (h *fakeHost) Ask(ctx context.Context, req remote.AskRequest, io remote.TurnIO) (remote.AskResult, error) {
+	h.mu.Lock()
+	h.asks = append(h.asks, req)
+	fn := h.askFn
+	h.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, req, io)
+	}
+	go func() {
+		io.Publish(remote.Event{Type: remote.EventUser, Text: req.Prompt})
+		io.Publish(remote.Event{Type: remote.EventText, Text: "working"})
+		allow, _ := io.AskApproval(ctx, remote.ApprovalRequest{Tool: "yy_bash", Summary: "echo hi", Impact: "runs a command"})
+		if allow {
+			io.Publish(remote.Event{Type: remote.EventText, Text: "allowed"})
+		}
+		io.Publish(remote.Event{Type: remote.EventTurnDone})
+	}()
+	return remote.AskResult{SessionID: "s1"}, nil
+}
+
+func (h *fakeHost) Sessions(context.Context) ([]remote.SessionInfo, error) { return nil, nil }
+func (h *fakeHost) Transcript(context.Context, string) ([]remote.Message, error) {
+	return nil, nil
+}
+func (h *fakeHost) Screen(context.Context) (remote.ScreenResult, error) {
+	return remote.ScreenResult{}, errors.New("not in tests")
+}
+
+func startServer(t *testing.T, mutate func(*remote.Options)) (*remote.Server, *fakeHost) {
+	t.Helper()
+	h := &fakeHost{}
+	opts := remote.Options{
+		Listen:          "127.0.0.1:0",
+		Workspace:       t.TempDir(),
+		DevicesPath:     filepath.Join(t.TempDir(), "devices.json"),
+		ApprovalTimeout: 3 * time.Second,
+		Host:            h,
+		Version:         "test-version",
+	}
+	if mutate != nil {
+		mutate(&opts)
+	}
+	s, err := remote.New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Stop)
+	return s, h
+}
+
+func TestNormalizeBase(t *testing.T) {
+	cases := map[string]string{
+		"192.168.1.3:8765":            "https://192.168.1.3:8765",
+		"https://192.168.1.3:8765/":   "https://192.168.1.3:8765",
+		" http://127.0.0.1:8765/pair": "http://127.0.0.1:8765",
+	}
+	for in, want := range cases {
+		got, err := NormalizeBase(in)
+		if err != nil || got != want {
+			t.Errorf("NormalizeBase(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "ftp://host:1", "https://"} {
+		if _, err := NormalizeBase(bad); err == nil {
+			t.Errorf("NormalizeBase(%q) succeeded", bad)
+		}
+	}
+}
+
+func TestParseSessionsAndMessages(t *testing.T) {
+	ss := ParseSessions("s1\tFirst chat\t2026-12-20 10:00\t3 turns\ns2\tSecond\t2026-12-20 11:00\t1 turns\n")
+	if len(ss) != 2 || ss[0].ID != "s1" || ss[0].Title != "First chat" || ss[0].Turns != "3 turns" || ss[1].ID != "s2" {
+		t.Fatalf("sessions = %+v", ss)
+	}
+	if FormatTurns("1 turns") != "1 turn" || FormatTurns("3 turns") != "3 turns" {
+		t.Fatal("FormatTurns is wrong")
+	}
+	if got := ParseSessions("No chats in this workspace yet."); got != nil {
+		t.Fatalf("empty sessions = %+v", got)
+	}
+	ms := ParseMessages("user: hello\nassistant: hi there\nsecond line\n")
+	if len(ms) != 2 || ms[0].Role != "user" || ms[0].Text != "hello" || ms[1].Role != "assistant" || ms[1].Text != "hi there\nsecond line" {
+		t.Fatalf("messages = %+v", ms)
+	}
+	// A first user message carries the <context> block and the harness meter
+	// is a user message too: the bubble shows only what the person typed.
+	withCtx := "user: <context>\n<memory>secret</memory>\n</context>\n\n你好\n" +
+		"assistant: 你好！\n" +
+		"user: [harness] turn 1 | context 5,067 tokens | total in 5,067\n" +
+		"user: 再说一次\n"
+	ms = ParseMessages(withCtx)
+	if len(ms) != 3 || ms[0].Role != "user" || ms[0].Text != "你好" || ms[1].Role != "assistant" || ms[1].Text != "你好！" || ms[2].Text != "再说一次" {
+		t.Fatalf("filtered messages = %+v", ms)
+	}
+	// A context block cut off by the server's truncation (no closing tag)
+	// is dropped up to the marker, leaving the typed text.
+	truncated := "user: <context>\n<memory>xxxxxxxx\n…[5000 characters omitted]…\n</memory>\n</context>\n\n真正的话\n"
+	ms = ParseMessages(truncated)
+	if len(ms) != 1 || ms[0].Text != "真正的话" {
+		t.Fatalf("truncated context messages = %+v", ms)
+	}
+	// A block cut off entirely shows nothing.
+	if ms = ParseMessages("user: <context>\n<memory>xxxxxxxx\n…[5000 characters omitted]…\n"); len(ms) != 0 {
+		t.Fatalf("fully truncated context messages = %+v", ms)
+	}
+}
+
+func TestPairAskApproveAndRevoke(t *testing.T) {
+	s, _ := startServer(t, nil)
+	addr := s.Listening()
+	ctx := context.Background()
+	c, err := New(Options{BaseURL: "http://" + addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ver, err := c.Health(ctx)
+	if err != nil || ver != "test-version" {
+		t.Fatalf("Health = %q, %v", ver, err)
+	}
+	code, _, _ := s.PairingInfo()
+	pr, err := c.Pair(ctx, code, "Pixel", "android")
+	if err != nil {
+		t.Fatalf("Pair: %v", err)
+	}
+	if pr.DeviceID == "" || pr.Token == "" || c.DeviceID() != pr.DeviceID || c.Token() != pr.Token {
+		t.Fatalf("pair result = %+v", pr)
+	}
+	// A second pair with the same (now used) code fails with the desktop's
+	// message.
+	if _, err := New(Options{BaseURL: "http://" + addr}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Ask(ctx, "hello desktop", "", "msg-1")
+	if err != nil {
+		t.Fatalf("Ask: %v", err)
+	}
+	if res.TurnID == "" || res.SessionID != "s1" {
+		t.Fatalf("Ask result = %+v", res)
+	}
+	since := 0
+	var kinds []string
+	done := false
+	deadline := time.Now().Add(8 * time.Second)
+	for !done && time.Now().Before(deadline) {
+		page, err := c.Turn(ctx, res.TurnID, since)
+		if err != nil {
+			t.Fatalf("Turn: %v", err)
+		}
+		for _, ev := range page.Events {
+			kinds = append(kinds, ev.Type)
+			if ev.Type == EventApprovalRequest {
+				if ev.Tool != "yy_bash" || ev.Summary != "echo hi" {
+					t.Fatalf("approval event = %+v", ev)
+				}
+				if err := c.Approve(ctx, ev.ApprovalID, true); err != nil {
+					t.Fatalf("Approve: %v", err)
+				}
+			}
+		}
+		since = page.Next
+		done = page.Done
+		if !done {
+			time.Sleep(30 * time.Millisecond)
+		}
+	}
+	if !done {
+		t.Fatalf("turn did not finish; events=%v", kinds)
+	}
+	want := []string{EventUser, EventText, EventApprovalRequest, "approval_answer", EventText, EventTurnDone}
+	if strings.Join(kinds, ",") != strings.Join(want, ",") {
+		t.Fatalf("events = %v, want %v", kinds, want)
+	}
+	// Revoking the device makes the token answer ErrUnauthorized.
+	if !s.Revoke(pr.DeviceID) {
+		t.Fatal("Revoke failed")
+	}
+	if _, err := c.Ask(ctx, "again", "", "msg-2"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("Ask after revoke = %v, want ErrUnauthorized", err)
+	}
+}
+
+func TestFingerprintPinOnSelfSignedTLS(t *testing.T) {
+	s, _ := startServer(t, func(o *remote.Options) {
+		o.Listen = "0.0.0.0:0"
+		o.AutoCertDir = t.TempDir()
+	})
+	addr := s.Listening()
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "https://127.0.0.1:" + port
+	ctx := context.Background()
+	c, err := New(Options{BaseURL: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Health(ctx); err != nil {
+		t.Fatalf("Health over TLS: %v", err)
+	}
+	got := c.ServerFingerprint()
+	if got == "" || !strings.EqualFold(got, s.Fingerprint()) {
+		t.Fatalf("client saw fingerprint %q, desktop has %q", got, s.Fingerprint())
+	}
+	// A wrong pinned fingerprint refuses the connection.
+	bad, _ := New(Options{BaseURL: base, Fingerprint: "00:11:22:33"})
+	if _, err := bad.Health(ctx); err == nil || !strings.Contains(err.Error(), "fingerprint mismatch") {
+		t.Fatalf("wrong fingerprint error = %v", err)
+	}
+	// The right one connects, and pairing works over TLS.
+	good, _ := New(Options{BaseURL: base, Fingerprint: got})
+	code, _, _ := s.PairingInfo()
+	if _, err := good.Pair(ctx, code, "Pixel", "android"); err != nil {
+		t.Fatalf("Pair over pinned TLS: %v", err)
+	}
+}

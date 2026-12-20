@@ -107,6 +107,19 @@ func landlockABI() int {
 // every command.
 func Supported() bool { return landlockABI() >= 1 }
 
+// writableSpellings returns the cleaned folder and, when it is a symlink, the
+// real folder it leads to.
+func writableSpellings(dir string) []string {
+	clean := filepath.Clean(dir)
+	out := []string{clean}
+	if real, err := filepath.EvalSymlinks(clean); err == nil && real != "" {
+		if real = filepath.Clean(real); real != clean {
+			out = append(out, real)
+		}
+	}
+	return out
+}
+
 // Prepare makes cmd start through the helper, which applies Landlock (the
 // child may write only inside spec.Writable) and then execs the real
 // command. Spec.Hidden is not enforced on Linux: Landlock is an allow-list
@@ -119,6 +132,9 @@ func Prepare(cmd *exec.Cmd, spec Spec) (func(), error) {
 	dirs := spec.cleaned()
 	if len(dirs) == 0 {
 		return nil, ErrNoWritable
+	}
+	if err := checkWritable(dirs); err != nil {
+		return nil, err
 	}
 	for _, dir := range dirs {
 		info, err := os.Stat(dir)

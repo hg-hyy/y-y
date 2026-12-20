@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"yy/internal/guard"
 	"yy/internal/policy"
 )
 
@@ -196,16 +197,52 @@ func (p *parser) primary() (float64, error) {
 }
 
 // BrowserAddress normalizes an address for the browser tools and refuses a
-// plain http address that is not loopback.
+// plain http address that is not loopback. Only http and https are accepted:
+// a local file, data: or about: address must never load in the trusted page.
 func BrowserAddress(raw string) (string, error) {
 	addr := NormalizeURL(raw)
 	if addr == "" {
 		return "", fmt.Errorf("%q is not an address", raw)
 	}
+	u, err := url.Parse(addr)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", fmt.Errorf("%q is not an http or https address", raw)
+	}
 	if policy.PlaintextURL(addr) {
 		return "", fmt.Errorf("plain http is not allowed for %s; use https", addr)
 	}
 	return addr, nil
+}
+
+// checkFetchRedirect applies the address and network rules to every redirect
+// hop of a fetch: a redirect may not drop to plain http or leave http(s), and
+// a redirect to a different host the network rules deny or only allow after
+// asking is refused (there is no dialog in the middle of a fetch).
+func checkFetchRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 5 {
+		return errors.New("stopped after 5 redirects")
+	}
+	if req == nil || req.URL == nil {
+		return errors.New("redirect without a target address")
+	}
+	u := req.URL
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("redirect to %q is not an http or https address", u.String())
+	}
+	if policy.PlaintextURL(u.String()) {
+		return fmt.Errorf("plain http is not allowed for %s; use https", u.Hostname())
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	initial := ""
+	if len(via) > 0 && via[0].URL != nil {
+		initial = strings.TrimSuffix(strings.ToLower(via[0].URL.Hostname()), ".")
+	}
+	if host != initial {
+		if verdict, id, ok := guard.DecideHost(host); ok && verdict != "allow" {
+			return fmt.Errorf("redirect to %s is blocked by network rule %s (%s)", host, id, verdict)
+		}
+	}
+	return nil
 }
 
 // FetchText reads a page or a text file at an http(s) address, as text.
@@ -226,7 +263,7 @@ func FetchText(ctx context.Context, rawURL string) (string, error) {
 	}
 	req.Header.Set("User-Agent", "yy/0.1 (desktop agent)")
 	req.Header.Set("Accept", "text/html,text/plain;q=0.9,*/*;q=0.5")
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: checkFetchRedirect}
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err

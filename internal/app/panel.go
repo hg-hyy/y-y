@@ -31,13 +31,19 @@ func (a *app) panelView() {
 		s.Background(bgSidebar)).Children(func() {
 		ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Align(s.Center), s.Gap(2),
 			s.PaddingLeft(12), s.PaddingRight(controlPad)).DragWindow().Children(func() {
-			a.tabButton(tr("Web page", "网页"), kit.GlobeIcon, tabWeb)
-			a.tabButton(tr("Files", "文件"), kit.FolderIcon, tabFiles)
-			a.tabButton(tr("Editor", "编辑器"), kit.DocIcon, tabDoc)
-			a.tabButton(tr("Changes", "改动"), kit.DiffIcon, tabDiff)
-			a.tabButton(tr("Artifacts", "成品"), kit.DocIcon, tabPreview)
-			a.tabButton(tr("Terminal", "终端"), kit.TerminalIcon, tabTerm)
-			ui.Spacer()
+			// The tabs scroll sideways when the panel is narrow, so the
+			// toggle stays fixed just before the window's controls and
+			// never slides under the minimize button.
+			ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
+					a.tabButton(tr("Web page", "网页"), kit.GlobeIcon, tabWeb)
+					a.tabButton(tr("Files", "文件"), kit.FolderIcon, tabFiles)
+					a.tabButton(tr("Editor", "编辑器"), kit.DocIcon, tabDoc)
+					a.tabButton(tr("Changes", "改动"), kit.DiffIcon, tabDiff)
+					a.tabButton(tr("Artifacts", "成品"), kit.DocIcon, tabPreview)
+					a.tabButton(tr("Terminal", "终端"), kit.TerminalIcon, tabTerm)
+				})
+			})
 			a.panelToggle()
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
@@ -72,7 +78,7 @@ func (a *app) panelToggle() {
 		}).
 		Tooltip(tr("A web page, the files, an editor, the changes, and a terminal", "网页、文件、编辑器、改动与终端")).
 		OnClick(a.togglePanel).
-		Style(s.Width(28), s.Height(28), s.Radius(8), s.Cursor(s.CursorPointer),
+		Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(8), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgField))).
 		Children(func() { ui.Icon(kit.PanelRightIcon).Style(s.FontSize(17), s.TextColor(fgMuted)) })
 }

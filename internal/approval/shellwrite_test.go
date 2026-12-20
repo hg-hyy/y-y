@@ -19,7 +19,7 @@ import (
 func TestBashDesktopInputAsksInEveryModeButUnsafe(t *testing.T) {
 	f := newCapsFixture(t)
 	args := `{"command":"powershell -Command \"[System.Windows.Forms.SendKeys]::SendWait('hello')\""}`
-	for _, mode := range []Mode{Auto, Network, Always} {
+	for _, mode := range []Mode{Auto, AskAll, AskAll} {
 		d := DecideCall(mode, "bash", args, f.ws)
 		if d.Verdict != Ask {
 			t.Errorf("DecideCall(%s, bash SendKeys) = %s, want Ask", mode, d.Verdict)

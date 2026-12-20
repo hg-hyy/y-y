@@ -504,3 +504,158 @@ func TestFetchURLRetriesTransientHTTPFailureEndToEnd(t *testing.T) {
 		t.Fatalf("tool result = %q, want the page text", joined)
 	}
 }
+
+// TestSideEffectDigestReplaysWriteFile checks a write_file repeated with the
+// same arguments under a new call id is answered from the ledger's digest
+// index: the tool runs once and both calls get the recorded result.
+func TestSideEffectDigestReplaysWriteFile(t *testing.T) {
+	a := &app{}
+	led, ctx := openTestLedger(t)
+	executed := 0
+	next := func(context.Context) (any, error) {
+		executed++
+		return "Wrote 3 chars to a.txt", nil
+	}
+	first := callThroughResilience(t, a, nil, ctx, "call-1", "write_file", `{"path":"a.txt","content":"one"}`, next)
+	second := callThroughResilience(t, a, nil, ctx, "call-2", "write_file", `{"path":"a.txt","content":"one"}`, next)
+	if executed != 1 {
+		t.Fatalf("executed %d times, want 1 (a duplicate write_file must replay)", executed)
+	}
+	if first != second || first != "Wrote 3 chars to a.txt" {
+		t.Fatalf("first = %v, second = %v; want the recorded result both times", first, second)
+	}
+	if n := len(led.Records()); n != 1 {
+		t.Fatalf("ledger records = %d, want 1 (the replay writes no new record)", n)
+	}
+}
+
+// TestSideEffectDigestNeedsConfirmForBash checks a bash call repeated with
+// the same arguments under a new call id is refused once as a suspected
+// duplicate, and runs only when the model issues it again to confirm.
+func TestSideEffectDigestNeedsConfirmForBash(t *testing.T) {
+	a := &app{}
+	led, ctx := openTestLedger(t)
+	executed := 0
+	next := func(context.Context) (any, error) {
+		executed++
+		return "ran", nil
+	}
+	args := `{"command":"rm -rf build"}`
+	callThroughResilience(t, a, nil, ctx, "c1", "bash", args, next)
+	dup := callThroughResilience(t, a, nil, ctx, "c2", "bash", args, next)
+	if executed != 1 {
+		t.Fatalf("executed %d times, want 1 (the duplicate must not run before confirmation)", executed)
+	}
+	if s, _ := dup.(string); !strings.Contains(s, "suspected duplicate side effect") {
+		t.Fatalf("duplicate result = %q, want the suspected-duplicate refusal", s)
+	}
+	third := callThroughResilience(t, a, nil, ctx, "c3", "bash", args, next)
+	if executed != 2 || third != "ran" {
+		t.Fatalf("after confirmation: executed=%d result=%v; want 2 and ran", executed, third)
+	}
+	if n := len(led.Records()); n != 2 {
+		t.Fatalf("ledger records = %d, want 2 (first run and the confirmed repeat)", n)
+	}
+}
+
+// TestSideEffectDigestWindowExpires checks the digest index only catches a
+// repeat inside the configured window.
+func TestSideEffectDigestWindowExpires(t *testing.T) {
+	now := time.Unix(100_000, 0)
+	a := &app{resilience: resilience.Policy{Now: func() time.Time { return now }}}
+	_, ctx := openTestLedger(t)
+	executed := 0
+	next := func(context.Context) (any, error) {
+		executed++
+		return "ran", nil
+	}
+	args := `{"path":"a.txt","content":"one"}`
+	callThroughResilience(t, a, nil, ctx, "c1", "write_file", args, next)
+	now = now.Add(resilience.DefaultDedupeWindow + time.Second)
+	callThroughResilience(t, a, nil, ctx, "c2", "write_file", args, next)
+	if executed != 2 {
+		t.Fatalf("executed %d times, want 2 (the window had expired)", executed)
+	}
+}
+
+// TestSideEffectEmptyCallIDDeduped checks a provider that gives no call id
+// still gets ledger protection: a repeated write_file replays the outcome.
+func TestSideEffectEmptyCallIDDeduped(t *testing.T) {
+	a := &app{}
+	led, ctx := openTestLedger(t)
+	executed := 0
+	next := func(context.Context) (any, error) {
+		executed++
+		return "Wrote 3 chars to a.txt", nil
+	}
+	args := `{"path":"a.txt","content":"one"}`
+	first := callThroughResilience(t, a, nil, ctx, "", "write_file", args, next)
+	second := callThroughResilience(t, a, nil, ctx, "", "write_file", args, next)
+	if executed != 1 || first != second {
+		t.Fatalf("executed=%d first=%v second=%v; want one run and the recorded result twice", executed, first, second)
+	}
+	recs := led.Records()
+	if len(recs) != 1 || !strings.HasPrefix(recs[0].CallID, "auto-") {
+		t.Fatalf("records = %+v, want one auto- record", recs)
+	}
+}
+
+// TestSideEffectDefiniteFailureNotDuplicate checks a call that failed
+// definitely (not transiently) is not treated as a duplicate, so a fixed
+// retry runs; a transient failure is uncertain and does block a repeat.
+func TestSideEffectDefiniteFailureNotDuplicate(t *testing.T) {
+	a := &app{}
+	_, ctx := openTestLedger(t)
+	executed := 0
+	next := func(context.Context) (any, error) {
+		executed++
+		return "Error: permission denied", nil
+	}
+	args := `{"command":"rm -rf build"}`
+	callThroughResilience(t, a, nil, ctx, "c1", "bash", args, next)
+	callThroughResilience(t, a, nil, ctx, "c2", "bash", args, next)
+	if executed != 2 {
+		t.Fatalf("executed %d times, want 2 (a definite failure is not a duplicate)", executed)
+	}
+	a2 := &app{}
+	_, ctx2 := openTestLedger(t)
+	uncertain := 0
+	nextTransient := func(context.Context) (any, error) {
+		uncertain++
+		return "Error: i/o timeout", nil
+	}
+	callThroughResilience(t, a2, nil, ctx2, "c1", "bash", args, nextTransient)
+	res := callThroughResilience(t, a2, nil, ctx2, "c2", "bash", args, nextTransient)
+	if uncertain != 1 {
+		t.Fatalf("executed %d times, want 1 (a transient failure may have taken effect)", uncertain)
+	}
+	if s, _ := res.(string); !strings.Contains(s, "suspected duplicate side effect") {
+		t.Fatalf("result = %q, want the suspected-duplicate refusal", s)
+	}
+}
+
+// TestSideEffectRepeatAfterEditRuns checks the edit-then-rerun loop: the
+// same bash call repeated after a successful edit_file (or write_file) runs
+// again instead of being refused as a suspected duplicate, while a repeat
+// with nothing written in between is still refused once.
+func TestSideEffectRepeatAfterEditRuns(t *testing.T) {
+	a := &app{}
+	_, ctx := openTestLedger(t)
+	bashRuns := 0
+	bash := func(context.Context) (any, error) { bashRuns++; return "test output", nil }
+	edit := func(context.Context) (any, error) { return "Edited a.go", nil }
+	callThroughResilience(t, a, nil, ctx, "c1", "bash", `{"command":"go test ./..."}`, bash)
+	callThroughResilience(t, a, nil, ctx, "c2", "edit_file", `{"path":"a.go","old_text":"a","new_text":"b"}`, edit)
+	callThroughResilience(t, a, nil, ctx, "c3", "bash", `{"command":"go test ./..."}`, bash)
+	if bashRuns != 2 {
+		t.Fatalf("bash ran %d times, want 2 (the repeat after an edit is a new action)", bashRuns)
+	}
+	// With nothing written in between the repeat is still refused once.
+	dup := callThroughResilience(t, a, nil, ctx, "c4", "bash", `{"command":"go test ./..."}`, bash)
+	if bashRuns != 2 {
+		t.Fatalf("bash ran %d times after a bare repeat, want 2", bashRuns)
+	}
+	if s, _ := dup.(string); !strings.Contains(s, "suspected duplicate side effect") {
+		t.Fatalf("bare repeat = %q, want the suspected-duplicate refusal", s)
+	}
+}

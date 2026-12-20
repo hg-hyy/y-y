@@ -42,7 +42,7 @@ func TestClassifierRule(t *testing.T) {
 	})
 	t.Run("always mode skips the classifier", func(t *testing.T) {
 		calls = 0
-		rule := ClassifierRule(func() Mode { return Always }, classify)
+		rule := ClassifierRule(func() Mode { return AskAll }, classify)
 		ok, err := rule(context.Background(), ruleCtx("bash", `{"command":"echo hi"}`))
 		if err != nil || ok || calls != 0 {
 			t.Fatalf("always mode: approved=%v err=%v calls=%d, want false, nil, 0", ok, err, calls)

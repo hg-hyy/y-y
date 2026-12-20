@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -28,22 +29,23 @@ func describeCall(name, args string) (lead, strong, tail string) {
 		return lead, strong, tail
 	}
 	var in struct {
-		URL          string `json:"url"`
-		Query        string `json:"query"`
-		Host         string `json:"host"`
-		Expression   string `json:"expression"`
-		Command      string `json:"command"`
-		Path         string `json:"path"`
-		SkillName    string `json:"skillName"`
-		ResourceName string `json:"resourceName"`
-		ScriptName   string `json:"scriptName"`
-		Question     string `json:"question"`
-		Selector     string `json:"selector"`
-		Ref          int    `json:"ref"`
-		Script       string `json:"script"`
-		Name         string `json:"name"`
-		Op           string `json:"op"`
-		Group        string `json:"group"`
+		URL          string   `json:"url"`
+		Query        string   `json:"query"`
+		Host         string   `json:"host"`
+		Expression   string   `json:"expression"`
+		Command      string   `json:"command"`
+		Path         string   `json:"path"`
+		SkillName    string   `json:"skillName"`
+		ResourceName string   `json:"resourceName"`
+		ScriptName   string   `json:"scriptName"`
+		Question     string   `json:"question"`
+		Questions    []string `json:"questions"`
+		Selector     string   `json:"selector"`
+		Ref          int      `json:"ref"`
+		Script       string   `json:"script"`
+		Name         string   `json:"name"`
+		Op           string   `json:"op"`
+		Group        string   `json:"group"`
 	}
 	_ = json.Unmarshal([]byte(args), &in)
 	switch name {
@@ -76,6 +78,11 @@ func describeCall(name, args string) (lead, strong, tail string) {
 			return tr("Edited", "编辑"), tr(" a file", "文件"), ""
 		}
 		return tr("Edited ", "编辑 "), in.Path, ""
+	case "open_artifact":
+		if in.Path == "" {
+			return tr("Opened", "打开"), tr(" a file", "文件"), ""
+		}
+		return tr("Opened ", "打开 "), in.Path, ""
 	case "fetch_url":
 		host := in.URL
 		if u, err := url.Parse(in.URL); err == nil {
@@ -187,6 +194,11 @@ func describeCall(name, args string) (lead, strong, tail string) {
 			return tr("Researched ", "研究 "), q, ""
 		}
 		return tr("Researched", "研究"), tr(" a question", "问题"), ""
+	case "fanout":
+		if n := len(in.Questions); n > 0 {
+			return tr("Researched ", "并行研究 "), fmt.Sprintf(tr("%d questions", "%d 个问题"), n), tr(" in parallel", "")
+		}
+		return tr("Researched", "并行研究"), tr(" questions", "问题"), tr(" in parallel", "")
 	case "request_tools":
 		if g := oneLineText(in.Group, 60); g != "" {
 			return tr("Unlocked MCP group ", "解锁 MCP 分组 "), g, ""

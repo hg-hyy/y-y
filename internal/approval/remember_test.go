@@ -6,6 +6,8 @@ import (
 
 	"github.com/microsoft/agent-framework-go/agent/harness/toolapproval"
 	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/guard"
 )
 
 // TestRememberableRules checks "remember this tool for this session" applies
@@ -14,7 +16,7 @@ import (
 func TestRememberableRules(t *testing.T) {
 	yes := []string{"bash", "write_file", "fetch_url", "browser_open", "ssh"}
 	no := []string{"", "mcp__srv__tool", "run_skill_script", "browser_eval", "skill_install", "mcp_add",
-		"request_tools", "research",
+		"request_tools", "research", "fanout",
 		"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard",
 		"desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs"}
 	for _, name := range yes {
@@ -85,5 +87,19 @@ func TestToolAllowedRuleSkipsDynamicTools(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("rule(%q, %s) = %v, want %v", tc.name, tc.args, got, tc.want)
 		}
+	}
+}
+
+// TestRememberedKeyDoesNotSkipAskRule checks a remembered or standing key
+// does not auto-approve a call the person's command rule asks about.
+func TestRememberedKeyDoesNotSkipAskRule(t *testing.T) {
+	newCapsFixture(t)
+	if err := guard.SaveCommandRules([]guard.CommandRule{{Pattern: "echo *", Verdict: "ask"}}); err != nil {
+		t.Fatal(err)
+	}
+	rule := ToolAllowedRule(func(name, args string) bool { return true })
+	ok, err := rule(context.Background(), standingCall("bash", `{"command":"echo hi"}`))
+	if err != nil || ok {
+		t.Fatalf("remembered key skipped an ask command rule: ok=%v err=%v", ok, err)
 	}
 }

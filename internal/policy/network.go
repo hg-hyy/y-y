@@ -14,7 +14,8 @@ var urlPattern = regexp.MustCompile(`(?i)\bhttps?://[^\s"'<>|&;)\]]+`)
 // request or copy over the network; unlike ReachesNetwork it ignores a bare
 // URL, so echoing an address is not judged as a network call.
 var networkProgramPattern = regexp.MustCompile(
-	`(?i)(\bcurl\b|\bwget\b|invoke-webrequest|invoke-restmethod|\bnc\s|\bnetcat\b|\bscp\s|\bsftp\b|\bftp\s)`)
+	`(?i)(\bcurl\b|\bwget\b|invoke-webrequest|invoke-restmethod|\bnc\s|\bnetcat\b|\bscp\s|\bsftp\b|\bftp\s` +
+		`|\bpython[0-9.]*\b|\bpy\b|\bnode\b|\bdeno\b|\bruby\b|\bphp\b|\bperl\b|\bpowershell\b|\bpwsh\b)`)
 
 // NetworkHosts lists the hosts a tool call reaches: the address of fetch_url
 // and browser_open, the remote host of ssh and ssh_file, and every http(s)

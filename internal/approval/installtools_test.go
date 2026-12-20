@@ -21,12 +21,12 @@ func TestInstallToolsApproval(t *testing.T) {
 		want Verdict
 	}{
 		{Auto, "skill_install", `{"name":"demo","content":"---\nname: demo\ndescription: d\n---\n"}`, Ask},
-		{Network, "skill_install", `{"name":"demo","content":"x"}`, Ask},
-		{Always, "skill_install", `{"name":"demo","content":"x"}`, Ask},
+		{AskAll, "skill_install", `{"name":"demo","content":"x"}`, Ask},
+		{AskAll, "skill_install", `{"name":"demo","content":"x"}`, Ask},
 		{Unsafe, "skill_install", `{"name":"demo","content":"x"}`, Allow},
 		{Auto, "mcp_add", `{"name":"demo","command":"npx","args":["-y","srv"]}`, Ask},
-		{Network, "mcp_add", `{"name":"demo","url":"https://example.com/mcp"}`, Ask},
-		{Always, "mcp_add", `{"name":"demo","url":"https://example.com/mcp"}`, Ask},
+		{AskAll, "mcp_add", `{"name":"demo","url":"https://example.com/mcp"}`, Ask},
+		{AskAll, "mcp_add", `{"name":"demo","url":"https://example.com/mcp"}`, Ask},
 		{Unsafe, "mcp_add", `{"name":"demo","url":"https://example.com/mcp"}`, Allow},
 	}
 	for _, tc := range cases {

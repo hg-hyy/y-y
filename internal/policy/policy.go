@@ -112,7 +112,8 @@ var IrreversiblePatterns = []*regexp.Regexp{
 
 // SecretSourcePattern matches text that reads credentials or private keys.
 var SecretSourcePattern = regexp.MustCompile(
-	`(?i)(id_rsa|id_ed25519|\.ssh[\\/]|\.aws[\\/]credentials|credentials(\.json)?\b|\.env\b|shadow\b|passwd\b|password\s*=|token\s*=)`)
+	`(?i)(id_rsa|id_ed25519|\.ssh[\\/]|\.aws[\\/]credentials|credentials(\.json)?\b|\.env\b|shadow\b|passwd\b|password\s*=|token\s*=` +
+		`|\.kube[\\/]|\.netrc\b|\.docker[\\/]config\.json|\.config[\\/]gh[\\/]|\.git-credentials|\.gnupg[\\/])`)
 
 // NetworkSinkPattern matches text that sends data over the network.
 var NetworkSinkPattern = regexp.MustCompile(
@@ -240,6 +241,11 @@ func IsUnboundedTarget(token string) bool {
 	}
 	normalized = strings.TrimSuffix(normalized, "/*")
 	normalized = cleanTargetPath(normalized)
+	// Git Bash spells a Windows drive as /c/...; judge it as C:/...
+	if len(normalized) >= 4 && normalized[0] == '/' && normalized[2] == '/' &&
+		normalized[1] >= 'a' && normalized[1] <= 'z' {
+		normalized = string(normalized[1]) + ":" + normalized[2:]
+	}
 	switch normalized {
 	case "/", "~", "*", "/etc", "/usr", "/bin", "/sbin", "/var", "/boot", "/home", "/root":
 		return true
@@ -572,7 +578,7 @@ func IsDangerous(name, argsJSON string) bool {
 // ReachesNetwork reports whether a call touches the network.
 func ReachesNetwork(name, argsJSON string) bool {
 	n := norm(name)
-	if n == "fetch_url" || n == "web_search" || n == "research" || n == "ssh" || n == "ssh_file" || IsBrowserTool(n) {
+	if n == "fetch_url" || n == "web_search" || n == "research" || n == "fanout" || n == "ssh" || n == "ssh_file" || IsBrowserTool(n) {
 		return true
 	}
 	if IsCommandTool(n) {

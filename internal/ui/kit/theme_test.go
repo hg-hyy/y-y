@@ -23,3 +23,22 @@ func TestHoverIsVisible(t *testing.T) {
 		t.Fatal("dark BgFieldHover equals the surface it is drawn on")
 	}
 }
+
+// TestBubbleAndHighlightReadable checks the light-mode message bubble stands
+// apart from the window behind it, and that hover and active highlights share
+// one background in both themes.
+func TestBubbleAndHighlightReadable(t *testing.T) {
+	bubble, darkBubble, ok := BgBubble.Pair()
+	if !ok {
+		t.Fatal("BgBubble is not a light/dark pair")
+	}
+	window, darkWindow, _ := BgWindow.Pair()
+	if bubble == window || darkBubble == darkWindow {
+		t.Fatal("the message bubble equals the window background")
+	}
+	hover, darkHover, _ := BgNavHover.Pair()
+	active, darkActive, _ := BgNavActive.Pair()
+	if hover != active || darkHover != darkActive {
+		t.Fatal("nav hover and active highlights do not share a background")
+	}
+}

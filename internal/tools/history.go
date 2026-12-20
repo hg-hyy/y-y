@@ -198,6 +198,14 @@ func (h *History) Latest(path string) (Entry, bool) {
 // a restore can itself be taken back. A copy of a file that did not exist
 // removes the file.
 func (h *History) Restore(id string) error {
+	return h.restoreIn(id, "")
+}
+
+// restoreIn is Restore with the workspace root the write must stay inside
+// (empty falls back to the file's own folder): the write goes through the
+// sandbox's handle-checked open, so a link or junction planted in the
+// workspace cannot redirect it outside the root.
+func (h *History) restoreIn(id, root string) error {
 	if h == nil || h.Dir == "" {
 		return errors.New("no file history folder")
 	}
@@ -232,7 +240,26 @@ func (h *History) Restore(id string) error {
 		}
 		return nil
 	}
-	return os.WriteFile(e.Path, saved, 0o644)
+	if root == "" {
+		root = filepath.Dir(e.Path)
+	}
+	g := sandbox.Guard{Mode: sandbox.WorkspaceWrite, Root: root}
+	if _, err := g.CheckWrite(e.Path); err != nil {
+		return err
+	}
+	f, err := g.OpenWrite(e.Path, 0o644, true)
+	if err != nil {
+		return err
+	}
+	if err := f.Truncate(0); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err := f.WriteAt(saved, 0); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // RestoreLatest puts back the newest saved copy of path.
@@ -307,7 +334,7 @@ func (h *History) UndoLast(session, root string) (UndoResult, bool, error) {
 		if e.Turn != turn {
 			continue
 		}
-		if err := h.Restore(e.ID); err != nil {
+		if err := h.restoreIn(e.ID, root); err != nil {
 			return res, true, err
 		}
 		if err := h.markUndone(e.ID); err != nil {

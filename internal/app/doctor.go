@@ -22,7 +22,7 @@ func (a *app) doctorCommand(cmd string) {
 	}
 	add(tr("Version: ", "版本：") + Version)
 	add(tr("Config: ", "配置：") + cfgPath)
-	if sh, err := tools.FindShell(""); err != nil {
+	if sh, err := a.shell(); err != nil {
 		add(tr("Shell: none (", "Shell：无（") + err.Error() + ")")
 	} else {
 		add(tr("Shell: ", "Shell：") + sh.Label())
@@ -54,7 +54,12 @@ func (a *app) doctorCommand(cmd string) {
 	if a.cfg.Compaction.enabled() {
 		add(fmt.Sprintf(tr("Compaction: on (auto at %d%% of the window)", "上下文压缩：开（达到窗口 %d%% 时自动压缩）"), a.cfg.Compaction.threshold()))
 		if a.cfg.Compaction.tiers() {
-			add(tr("Compaction tiers: on (prune 50% / summarize 70% / collapse 90%)", "上下文压缩分层：开（50% 剪枝 / 70% 总结 / 90% 硬收敛）"))
+			add(fmt.Sprintf(tr("Compaction tiers: on (prune %d%% / summarize %d%% / collapse %d%%, protect %d turns)",
+				"上下文压缩分层：开（%d%% 剪枝 / %d%% 总结 / %d%% 硬收敛，保护 %d 轮）"),
+				a.cfg.Compaction.prunePercent(), a.cfg.Compaction.summaryPercent(),
+				a.cfg.Compaction.collapsePercent(), a.cfg.Compaction.protectTurns()))
+		} else {
+			add(tr("Compaction tiers: off (single summary threshold)", "上下文压缩分层：关（单阈值摘要）"))
 		}
 	} else {
 		add(tr("Compaction: off", "上下文压缩：关"))

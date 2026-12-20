@@ -20,6 +20,8 @@ import (
 type step struct {
 	id     int
 	callID string
+	// tool is the name of the tool the call runs, when the stream named it.
+	tool string
 	// lead, strong and tail read as one line: "Read **3 dashboards**".
 	lead, strong, tail string
 	// note, when set, is a second line under the step: what the person chose
@@ -28,6 +30,11 @@ type step struct {
 	started time.Time
 	doneAt  time.Time
 	done    *ui.Signal[bool]
+	// open shows the call's arguments and answer under the row.
+	open *ui.Signal[bool]
+	// detail carries what the call was given and answered, and for a file
+	// call the file it changed and how many lines it added and removed.
+	detail *ui.Signal[stepDetail]
 }
 
 // duration is how long the step took, or has been running.
@@ -53,6 +60,10 @@ type turn struct {
 	err       *ui.Signal[string]
 	steps     *ui.Signal[[]*step]
 	artifacts *ui.Signal[[]*artifact]
+	// think is the model's reasoning for this reply, shown in a fold above
+	// the steps; thinkOpen is whether that fold is open.
+	think     *ui.Signal[string]
+	thinkOpen *ui.Signal[bool]
 	// atts are the images pasted with this message, shown in its bubble.
 	atts  []*attachment
 	began time.Time
@@ -62,6 +73,12 @@ type turn struct {
 	// of its prompt among the store's items. Editing the message rewinds the
 	// transcript there, keeping the history before it. -1 when unknown.
 	start int
+	// num is the turn's number in the transcript (1-based), which keys the
+	// records kept beside it, such as the rating; prevTurn is the count
+	// before the run, so a stopped or failed run does not borrow a number.
+	num, prevTurn int
+	// feedback is the reader's rating of this reply: "up", "down" or "".
+	feedback *ui.Signal[string]
 }
 
 // newTurn makes a turn in the chat on show: its signals and its place in the
@@ -83,12 +100,18 @@ func (a *app) newTurnIn(c *conversation, mine bool) *turn {
 		err:       ui.NewSignal(""),
 		steps:     ui.NewSignalFunc[[]*step](nil, nil),
 		artifacts: ui.NewSignalFunc[[]*artifact](nil, nil),
+		think:     ui.NewSignal(""),
+		thinkOpen: ui.NewSignal(false),
 		began:     time.Now(),
 		start:     -1,
+		feedback:  ui.NewSignal(""),
 	}
 	if c != nil {
 		t.conv = c.id
 		t.store = c.store
+		if c.store != nil {
+			t.prevTurn = c.store.MetaCopy().Turn
+		}
 	}
 	if mine {
 		t.done.Set(true)
@@ -127,7 +150,7 @@ func (a *app) command(text string) bool {
 			msg := tr("Unsafe mode is on for this session: tools run without asking and red lines are still refused. It is not saved and ends when yy closes.", "本次会话已开启无限制模式：工具不再询问直接运行，红线操作仍会被拒绝。该设置不会保存，关闭 yy 后失效。")
 			if a.toolsOnly != nil && a.toolsOnly.Peek() {
 				a.toolsOnly.Set(false)
-				msg += tr(" /tools is off: unsafe mode already mounts only the four basic tools, and the two switches are mutually exclusive.", " /tools 已关闭：无限制模式本身就只挂载四个基础工具，两个开关互斥。")
+				msg += tr(" /tools is off: unsafe mode already mounts only the basic tools, and the two switches are mutually exclusive.", " /tools 已关闭：无限制模式本身就只挂载基础工具，两个开关互斥。")
 			}
 			a.notice(text, msg)
 		} else {
@@ -151,6 +174,9 @@ func (a *app) command(text string) bool {
 		return true
 	case "/worktree":
 		a.worktreeCommand(text, commandArg(text, fields[0]))
+		return true
+	case "/side":
+		a.sideCommand(text, commandArg(text, fields[0]))
 		return true
 	case "/plan":
 		a.planCommand(text, fields)
@@ -364,6 +390,16 @@ func (a *app) fail(t *turn, err error) {
 // done finishes the turn, and the steps still running.
 func (a *app) done(t *turn) {
 	a.post(func() {
+		// A reply that completed takes its transcript turn number, so its
+		// rating can be kept beside the transcript; a rating left from an
+		// earlier reply to the same turn does not carry over.
+		if !t.mine && t.store != nil {
+			if n := t.store.MetaCopy().Turn; n > t.prevTurn {
+				t.num = n
+				t.store.SaveFeedback(n, "")
+				t.feedback.Set("")
+			}
+		}
 		for _, st := range t.steps.Peek() {
 			if !st.done.Peek() {
 				st.doneAt = time.Now()
@@ -372,6 +408,9 @@ func (a *app) done(t *turn) {
 		}
 		t.done.Set(true)
 		c := a.endTurnOf(t)
+		// A remote prompt waiting on this chat runs next, once the chat is
+		// no longer busy.
+		nextRemote := a.takeQueuedRemote(c)
 		// Messages the agent did not pick up before the run ended stay in
 		// the session's injection queue; drop them so a later run does not
 		// inject them out of order, and say so when this chat is on show.
@@ -405,10 +444,12 @@ func (a *app) done(t *turn) {
 			// Another chat is open: its own state stays as it is, and a
 			// finished background chat lets go of its lock for `yy -c`.
 			releaseDoneLock(c, a.cur)
+			a.finishQueuedRemote(c, nextRemote)
 			return
 		}
 		a.pinToEndFor(t)
 		a.busy.Set(false)
+		a.finishQueuedRemote(c, nextRemote)
 	})
 }
 
@@ -448,52 +489,6 @@ func (a *app) tick() {
 	a.syncQueue()
 	a.now.Set(time.Now())
 	a.c.After(250*time.Millisecond, a.tick)
-}
-
-// addStep adds a step to the turn, running. A call that already has a step
-// keeps it: the same call can be reported by both the stream and the guard.
-func (a *app) addStep(t *turn, callID, lead, strong, tail string) {
-	if callID != "" {
-		for _, st := range t.steps.Peek() {
-			if st.callID == callID {
-				return
-			}
-		}
-	}
-	a.ids++
-	st := &step{
-		id:      a.ids,
-		callID:  callID,
-		lead:    lead,
-		strong:  strong,
-		tail:    tail,
-		started: time.Now(),
-		done:    ui.NewSignal(false),
-		note:    ui.NewSignal(""),
-	}
-	t.steps.Update(func(ss []*step) []*step { return append(ss, st) })
-	a.pinToEndFor(t)
-}
-
-// setStepNote puts a line under a step, as the answer ask_user was given.
-func (a *app) setStepNote(t *turn, callID, note string) {
-	for _, st := range t.steps.Peek() {
-		if st.callID == callID {
-			st.note.Set(note)
-			a.pinToEndFor(t)
-			return
-		}
-	}
-}
-
-// endStep finishes the step of a call.
-func (a *app) endStep(t *turn, callID string) {
-	for _, st := range t.steps.Peek() {
-		if st.callID == callID && !st.done.Peek() {
-			st.doneAt = time.Now()
-			st.done.Set(true)
-		}
-	}
 }
 
 // pinToEnd keeps the thread at its end while its reader stays there: it does

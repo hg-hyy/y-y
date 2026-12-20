@@ -156,7 +156,7 @@ func TestMCPGatewayListsAndCalls(t *testing.T) {
 
 	// First call: request_tools unlocks the group, asking like any external tool.
 	waitDialog(t, tt, a)
-	if !tt.HasText("request_tools big") {
+	if !tt.HasText("request_tools") {
 		t.Fatalf("the dialog does not name the requested group: %q", tt.Texts())
 	}
 	if !tt.HasText("Unlocks the MCP server group big for this turn") {
@@ -177,7 +177,7 @@ func TestMCPGatewayListsAndCalls(t *testing.T) {
 
 	// Third call: call_tool names the real tool in its label and detail.
 	waitDialog(t, tt, a)
-	if !tt.HasText("mcp big call_tool") {
+	if !tt.HasText("mcp__big__call_tool") {
 		t.Fatalf("the dialog does not name the gateway call: %q", tt.Texts())
 	}
 	if tt.HasText(`{"tool":"tool07"`) {

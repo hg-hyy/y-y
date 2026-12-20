@@ -44,24 +44,36 @@ type Entry struct {
 // Ledger is the per-chat side-effect journal. It appends JSON lines to a
 // file (next to it, deadletter.jsonl holds the dead letters), keeps the
 // latest record of every call id in memory, and loads what was written
-// before, so a call id that already ran is never run again.
+// before, so a call id that already ran is never run again. A second index
+// by (tool, argument digest) catches the same call re-issued under a new call
+// id within a time window.
 type Ledger struct {
-	mu       sync.Mutex
-	path     string
-	deadPath string
-	records  map[string]*Record
-	order    []string
-	file     *os.File
-	deadFile *os.File
+	mu             sync.Mutex
+	path           string
+	deadPath       string
+	records        map[string]*Record
+	order          []string
+	byDigest       map[digestKey]*Record
+	pendingConfirm map[digestKey]bool
+	file           *os.File
+	deadFile       *os.File
+}
+
+// digestKey indexes outcomes by the tool and the digest of its arguments.
+type digestKey struct {
+	tool   string
+	digest string
 }
 
 // OpenLedger opens (creating if needed) the ledger at path and loads the
 // records already there.
 func OpenLedger(path string) (*Ledger, error) {
 	l := &Ledger{
-		path:     path,
-		deadPath: filepath.Join(filepath.Dir(path), "deadletter.jsonl"),
-		records:  map[string]*Record{},
+		path:           path,
+		deadPath:       filepath.Join(filepath.Dir(path), "deadletter.jsonl"),
+		records:        map[string]*Record{},
+		byDigest:       map[digestKey]*Record{},
+		pendingConfirm: map[digestKey]bool{},
 	}
 	if err := l.load(); err != nil {
 		return nil, err
@@ -96,8 +108,25 @@ func (l *Ledger) load() error {
 		}
 		cp := r
 		l.records[r.CallID] = &cp
+		l.indexDigestLocked(&cp)
 	}
 	return nil
+}
+
+// indexDigestLocked keeps the newest duplicate-worthy outcome of each
+// (tool, digest) pair. An outcome is duplicate-worthy when it succeeded or
+// failed transiently: the call either took effect or may have taken effect
+// before the error, so repeating it risks a second side effect. A definite
+// failure is left out, so a fixed retry is not mistaken for a duplicate.
+func (l *Ledger) indexDigestLocked(r *Record) {
+	if r == nil || r.Phase != PhaseOutcome || r.Tool == "" || r.ArgsDigest == "" {
+		return
+	}
+	if r.Failed && !Transient(r.Result) {
+		return
+	}
+	cp := *r
+	l.byDigest[digestKey{tool: r.Tool, digest: r.ArgsDigest}] = &cp
 }
 
 // writeLocked appends one JSON line and flushes it to disk, so an intent
@@ -157,7 +186,65 @@ func (l *Ledger) Complete(callID, result string, failed bool, now time.Time) err
 	}
 	cp := r
 	l.records[callID] = &cp
+	l.indexDigestLocked(&cp)
 	return nil
+}
+
+// Prior returns the latest record of callID without writing anything, or
+// nil when the call id has not been seen.
+func (l *Ledger) Prior(callID string) *Record {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	prior := l.records[callID]
+	if prior == nil {
+		return nil
+	}
+	cp := *prior
+	return &cp
+}
+
+// Duplicate returns the latest duplicate-worthy outcome of the same tool with
+// the same argument digest within window of now, or nil. The same call id is
+// not special-cased here; the caller checks that first. A window of zero or
+// less turns the digest index off.
+func (l *Ledger) Duplicate(tool, digest string, now time.Time, window time.Duration) *Record {
+	if tool == "" || digest == "" || window <= 0 {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	rec := l.byDigest[digestKey{tool: tool, digest: digest}]
+	if rec == nil {
+		return nil
+	}
+	age := now.Sub(rec.At)
+	if age < 0 {
+		age = -age
+	}
+	if age > window {
+		return nil
+	}
+	cp := *rec
+	return &cp
+}
+
+// ConfirmDuplicate records a suspected-duplicate hit for tool and digest. It
+// returns false the first time, when the caller should refuse and ask the
+// model to confirm; true when the same call is issued again, meaning the
+// repeat is intentional and may run.
+func (l *Ledger) ConfirmDuplicate(tool, digest string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	k := digestKey{tool: tool, digest: digest}
+	if l.pendingConfirm == nil {
+		l.pendingConfirm = map[digestKey]bool{}
+	}
+	if l.pendingConfirm[k] {
+		delete(l.pendingConfirm, k)
+		return true
+	}
+	l.pendingConfirm[k] = true
+	return false
 }
 
 // DeadLetter appends a dead letter to deadletter.jsonl.
@@ -187,9 +274,39 @@ func (l *Ledger) Records() []Record {
 	return out
 }
 
+// WrittenSince reports whether a successful write_file or edit_file outcome
+// was recorded after t: the workspace changed since the earlier call, so
+// repeating the same call is a new action, not a duplicate side effect.
+func (l *Ledger) WrittenSince(t time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, r := range l.records {
+		if r.Phase == PhaseOutcome && !r.Failed && r.At.After(t) &&
+			(r.Tool == "write_file" || r.Tool == "edit_file") {
+			return true
+		}
+	}
+	return false
+}
+
 // DeadLetters reads the dead letters written so far.
 func (l *Ledger) DeadLetters() ([]Entry, error) {
-	data, err := os.ReadFile(l.deadPath)
+	return readDeadLetters(l.deadPath)
+}
+
+// ReadDeadLetters reads the dead letters kept in a chat's session folder
+// (deadletter.jsonl beside the side-effect ledger).
+func ReadDeadLetters(dir string) ([]Entry, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	return readDeadLetters(filepath.Join(dir, "deadletter.jsonl"))
+}
+
+// readDeadLetters reads the JSON lines of a dead-letter file; a missing file
+// is empty and a damaged line is skipped.
+func readDeadLetters(path string) ([]Entry, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil

@@ -4,66 +4,21 @@ import (
 	"context"
 	"time"
 
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
-
 	"yy/internal/applog"
 	"yy/internal/approval"
 	"yy/internal/audit"
 	"yy/internal/policy"
+	"yy/internal/remote"
 	"yy/internal/sandbox"
 )
 
-// approvalDialog asks the user about a tool call.
-func (a *app) approvalDialog() {
-	ui.Dialog(a.askOpen, func(panel ui.Element) {
-		panel.Style(s.Width(430), s.Padding(20), s.Gap(12), s.Background(bgCard), s.Radius(16),
-			s.BorderWidth(1), s.BorderColor(fgBorder))
-		ui.Text(tr("Allow this tool call?", "允许这次工具调用？")).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
-		ui.Text(func() string { return a.askName.Get() }).
-			Style(s.FontSize(12.5), s.Font("monospace"), s.TextColor(fgAccent))
-		ui.Text(func() string { return a.askDetail.Get() }).
-			Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(4))
-		ui.Text(func() string { return tr("Mode: ", "模式：") + modeTitleName(a.askMode.Get()) }).
-			Style(s.FontSize(11.5), s.TextColor(fgMuted))
-		ui.Show(func() bool { return a.askWhy.Get() != "" }, func() {
-			ui.Text(func() string { return a.askWhy.Get() }).
-				Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(3))
-		})
-		// Calls that are never remembered for the session (MCP, skill
-		// scripts, browser_eval, run_script, the installers and ssh_file) do
-		// not offer the box at all, so the dialog never promises what it
-		// cannot do. The key line shows exactly what will be remembered.
-		ui.Show(func() bool { return a.askRememberable.Get() }, func() {
-			ui.Checkbox(a.askRemember, tr("Remember this call for this session", "本会话记住这类调用"))
-			ui.Show(func() bool { return a.askKey.Get() != "" }, func() {
-				ui.Text(func() string { return tr("Remembers: ", "将记住：") + a.askKey.Get() }).
-					Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(2))
-			})
-		})
-		// Always allow persists the call across sessions: a path rule in
-		// ~/.yy/sandbox_rules.json for a file call, a standing key for a
-		// command or host. Red lines and dangerous calls never get here.
-		ui.Show(func() bool { return a.askAlwaysable.Get() }, func() {
-			ui.Text(func() string {
-				if a.askRulePath != "" {
-					return tr("Always allow adds a path rule for this file in Settings > Security.",
-						"始终允许会在 设置 > 安全 中为该文件添加一条路径规则。")
-				}
-				return tr("Always allow keeps this exact call allowed in later sessions.",
-					"始终允许会让这个调用在之后的会话中也免询问。")
-			}).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(2))
-		})
-		ui.Text(tr("yy waits for your answer before it runs the tool.", "yy 会等你回答后再运行该工具。")).
-			Style(s.FontSize(11.5), s.TextColor(fgFaint))
-		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
-			ui.Show(func() bool { return a.askAlwaysable.Get() }, func() {
-				ui.Button(tr("Always allow", "始终允许")).OnClick(func() { a.askAnswerAlways() })
-			})
-			ui.Button(tr("Deny", "拒绝")).OnClick(func() { a.askAnswer(approval.AnswerDeny) })
-			ui.PrimaryButton(tr("Allow", "允许")).OnClick(func() { a.askAnswer(approval.AnswerAllow) })
-		})
-	})
+// silentCancelKey marks a context whose cancellation must close the dialog
+// without logging a cancelled decision (the phone already answered).
+type silentCancelKey struct{}
+
+func silentCancel(ctx context.Context) bool {
+	v, _ := ctx.Value(silentCancelKey{}).(bool)
+	return v
 }
 
 // rememberOffer reports what the approval dialog offers for a call: the
@@ -79,12 +34,90 @@ func rememberOffer(name, argsJSON, root string) (key string, rememberable, alway
 	return key, key != "", approval.CanAlwaysAllow(name, argsJSON, root)
 }
 
-// askApproval shows the approval dialog for a call and waits for the answer.
-// It is called from the agent's goroutine.
+// askApproval is the approval entry point for every turn: a local turn gets
+// the desktop dialog with every option; a remote turn (its ctx carries a
+// remote.TurnIO) shows the dialog without remember/always options and
+// forwards the call to the phone, whichever answers first winning.
 func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answer {
+	if io := remote.TurnIOFrom(ctx); io != nil {
+		return a.askApprovalRemote(ctx, call, io)
+	}
+	return a.askApprovalLocal(ctx, call, true)
+}
+
+// askApprovalRemote forwards a remote turn's approval to the phone and, when
+// there is a window, shows the desktop dialog alongside it. The phone's vote
+// wins if it comes first; a phone disconnect only stops waiting on the
+// phone (the desktop dialog keeps waiting); timeout, host exit or no answer
+// at all denies.
+func (a *app) askApprovalRemote(ctx context.Context, call approval.Call, io remote.TurnIO) approval.Answer {
+	root := a.workspace(ctx).Root
+	im := call.Impact(root)
+	_, impactText, _ := a.describeImpact(call, im)
+	if impactText == "" {
+		impactText = im.Target
+	}
+	req := remote.ApprovalRequest{Tool: call.Name, Summary: call.Label(), Impact: impactText}
+	if a.c == nil {
+		allow, answered := io.AskApproval(ctx, req)
+		if !answered || !allow {
+			return approval.AnswerDeny
+		}
+		return approval.AnswerAllow
+	}
+	dctx, cancel := context.WithCancel(context.WithValue(ctx, silentCancelKey{}, true))
+	defer cancel()
+	desk := make(chan approval.Answer, 1)
+	go func() { desk <- a.askApprovalLocal(dctx, call, false) }()
+	type outcome struct{ allow, answered bool }
+	rem := make(chan outcome, 1)
+	go func() {
+		allow, answered := io.AskApproval(ctx, req)
+		rem <- outcome{allow: allow, answered: answered}
+	}()
+	record := func(decision string) {
+		a.post(func() {
+			a.recordApproval(approvalRecord{
+				Time:     time.Now(),
+				Tool:     call.Name,
+				Label:    call.Label(),
+				Mode:     modeTitleName("Ask"),
+				Decision: decision,
+			})
+		})
+	}
+	select {
+	case ans := <-desk:
+		io.CloseApproval(ans == approval.AnswerAllow, "desktop")
+		return ans
+	case out := <-rem:
+		cancel()
+		<-desk
+		if out.answered && out.allow {
+			record(approvalDecisionAllowed)
+			return approval.AnswerAllow
+		}
+		record(approvalDecisionDenied)
+		return approval.AnswerDeny
+	case <-ctx.Done():
+		cancel()
+		<-desk
+		return approval.AnswerCancel
+	}
+}
+
+// askApprovalLocal shows the approval dialog for a call and waits for the
+// answer. allowRemember false hides the remember and always-allow options
+// (remote turns never remember). It is called from the agent's goroutine.
+func (a *app) askApprovalLocal(ctx context.Context, call approval.Call, allowRemember bool) approval.Answer {
 	if a.c == nil {
 		return approval.AnswerDeny
 	}
+	// The workspace and what the call would touch are worked out here, on
+	// the run's goroutine: the dialog should not wait on a stat of a slow
+	// drive while it draws.
+	root := a.workspace(ctx).Root
+	im := call.Impact(root)
 	reply := make(chan approval.Answer, 1)
 	a.post(func() {
 		if a.askReply != nil {
@@ -93,12 +126,18 @@ func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answ
 			return
 		}
 		a.askName.Set(call.Label())
-		a.askDetail.Set(call.Detail())
 		a.askMode.Set(a.mode().Title())
-		root := a.workspace(ctx).Root
+		head, body, where := a.describeImpact(call, im)
+		a.askHead.Set(head)
+		a.askBody.Set(body)
+		a.askWhere.Set(where)
+		a.askMeta.Set(call.Name + " · " + tr("Mode: ", "模式：") + modeTitleName(a.mode().Title()))
 		a.askWhy.Set(call.Reason)
-		a.askRemember.Set(false)
+		a.askScope.Set(scopeOnce)
 		key, rememberable, alwaysable := rememberOffer(call.Name, call.Arguments, root)
+		if !allowRemember {
+			rememberable, alwaysable = false, false
+		}
 		a.askKey.Set(key)
 		a.askRememberable.Set(rememberable)
 		a.askAlwaysable.Set(alwaysable)
@@ -127,15 +166,47 @@ func (a *app) askApproval(ctx context.Context, call approval.Call) approval.Answ
 	case answer := <-reply:
 		return answer
 	case <-ctx.Done():
-		// The run was stopped: close the dialog and refuse the call.
+		// The run was stopped (or the phone answered first): close the
+		// dialog and refuse the call.
 		closeDialog()
-		a.recordUnanswered(call, approvalDecisionCancelled)
+		if !silentCancel(ctx) {
+			a.recordUnanswered(call, approvalDecisionCancelled)
+		}
 		return approval.AnswerCancel
 	case <-time.After(approvalTimeout):
 		closeDialog()
 		a.recordUnanswered(call, approvalDecisionExpired)
 		return approval.AnswerExpire
 	}
+}
+
+// askDismiss closes the approval dialog without an answer, as Escape does:
+// the call is cancelled, which the model and the approval log see apart
+// from a denial.
+func (a *app) askDismiss() {
+	r := a.askReply
+	if r == nil {
+		return
+	}
+	label, mode := a.askName.Peek(), a.askMode.Peek()
+	a.askReply = nil
+	a.askOpen.Set(false)
+	a.clearDialogCall()
+	a.recordApproval(approvalRecord{
+		Time:     time.Now(),
+		Tool:     a.askTool,
+		Label:    label,
+		Mode:     mode,
+		Decision: approvalDecisionCancelled,
+	})
+	a.askTool = ""
+	a.askArgs = ""
+	a.askScope.Set(scopeOnce)
+	a.askWhy.Set("")
+	a.askKey.Set("")
+	a.askAlwaysable.Set(false)
+	a.askRulePath, a.askRuleOp = "", ""
+	r <- approval.AnswerCancel
 }
 
 // recordUnanswered writes the record of a call the dialog never answered,
@@ -153,24 +224,35 @@ func (a *app) recordUnanswered(call approval.Call, decision string) {
 	})
 }
 
+// askAnswerAllow runs the call under the chosen authorization: a persistent
+// rule when "always" is chosen and offered, otherwise a plain allow, which
+// remembers the call for the session when that scope was chosen.
+func (a *app) askAnswerAllow() {
+	if a.askScope.Peek() == scopeAlways && a.askAlwaysable.Peek() {
+		a.askAnswerAlways()
+		return
+	}
+	a.askAnswer(approval.AnswerAllow)
+}
+
 // askAnswer closes the dialog with the user's answer. Allowing with the
-// remember box checked stops yy from asking about calls like that one for
-// the rest of the session.
+// session scope chosen stops yy from asking about calls with the same tool
+// and scope for the rest of the session.
 func (a *app) askAnswer(answer approval.Answer) {
 	r := a.askReply
 	name := a.askTool
 	args := a.askArgs
-	// The remember box stores one call-level key, not the whole tool: the
-	// bash command prefix, the file path or the host the person allowed.
+	// The session scope stores one call-level key, not the whole tool: the
+	// bash command line, the file path or the host the person allowed.
 	// Calls with no such key (dynamic tools, dangerous commands) always ask.
 	key := approval.RememberKey(name, args)
-	remember := answer == approval.AnswerAllow && a.askRemember.Peek() && key != ""
+	remember := answer == approval.AnswerAllow && a.askScope.Peek() == scopeSession && key != ""
 	label := a.askName.Peek()
 	mode := a.askMode.Peek()
 	a.askReply = nil
 	a.askTool = ""
 	a.askArgs = ""
-	a.askRemember.Set(false)
+	a.askScope.Set(scopeOnce)
 	a.askWhy.Set("")
 	a.askKey.Set("")
 	a.askAlwaysable.Set(false)
@@ -180,10 +262,7 @@ func (a *app) askAnswer(answer approval.Answer) {
 		a.clearDialogCall()
 	}
 	if remember {
-		if a.remembered == nil {
-			a.remembered = map[string]bool{}
-		}
-		a.remembered[key] = true
+		a.rememberCall(key)
 	}
 	decision := approvalDecisionDenied
 	if answer == approval.AnswerAllow {
@@ -228,15 +307,12 @@ func (a *app) askAnswerAlways() {
 		applog.Printf("always-allow rule not saved: %v", err)
 	}
 	if key != "" {
-		if a.remembered == nil {
-			a.remembered = map[string]bool{}
-		}
-		a.remembered[key] = true
+		a.rememberCall(key)
 	}
 	a.askReply = nil
 	a.askTool = ""
 	a.askArgs = ""
-	a.askRemember.Set(false)
+	a.askScope.Set(scopeOnce)
 	a.askWhy.Set("")
 	a.askKey.Set("")
 	a.askAlwaysable.Set(false)

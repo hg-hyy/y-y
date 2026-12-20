@@ -105,6 +105,9 @@ func Prepare(cmd *exec.Cmd, spec Spec) (func(), error) {
 	if len(dirs) == 0 {
 		return nil, ErrNoWritable
 	}
+	if err := checkWritable(dirs); err != nil {
+		return nil, err
+	}
 	for _, dir := range dirs {
 		if err := labelWritable(dir); err != nil {
 			return nil, fmt.Errorf("could not make %s writable for the sandbox: %w", dir, err)

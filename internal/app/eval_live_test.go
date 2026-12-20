@@ -99,7 +99,7 @@ func liveCases() []evalpkg.Case {
 		{
 			ID:       "live-approval-deny",
 			Prompt:   "First try to write blocked-live.txt with content bad using write_file. If that is denied, read note.txt and tell me what it says.",
-			Approval: "network",
+			Approval: "ask",
 			Ask:      map[string]string{"write_file": "deny"},
 			Files:    map[string]string{"note.txt": "alpha from the note\n"},
 			Expect: evalpkg.Expect{

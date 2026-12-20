@@ -179,7 +179,7 @@ func TestSSHFileApprovalFlow(t *testing.T) {
 			})},
 			modelTurn{text: "all done"},
 		)
-		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network", Tools: toolConfig{Remote: boolPtr(true)}})
+		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "ask", Tools: toolConfig{Remote: boolPtr(true)}})
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
@@ -189,13 +189,13 @@ func TestSSHFileApprovalFlow(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitDialog(t, tt, a)
-		if !tt.HasText("ssh_file read alice@"+srv.addr) || !tt.HasText("Reads "+path) {
+		if !tt.HasText("ssh_file") || !tt.HasText("alice@"+srv.addr) || !tt.HasText("Reads "+path) {
 			t.Fatalf("the dialog does not name the tool, host and path: %q", tt.Texts())
 		}
 		if !tt.HasText("over SFTP") {
 			t.Fatalf("the dialog does not describe the SFTP call: %q", tt.Texts())
 		}
-		if tt.HasText("Remember this call for this session") {
+		if tt.HasText("Remember for this session") {
 			t.Fatalf("ssh_file must not offer remembering for the session: %q", tt.Texts())
 		}
 		if err := tt.Click("Deny"); err != nil {
@@ -232,7 +232,7 @@ func TestSSHFileApprovalFlow(t *testing.T) {
 			modelTurn{call: sshFileCall("call-2", map[string]string{"host": host, "op": "list", "path": filepath.ToSlash(dir)})},
 			modelTurn{text: "all done"},
 		)
-		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network", Tools: toolConfig{Remote: boolPtr(true)}})
+		a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "ask", Tools: toolConfig{Remote: boolPtr(true)}})
 		tt := ui.NewTester(a.view, 1120, 760)
 		defer tt.Close()
 		tt.Frame()
@@ -243,7 +243,7 @@ func TestSSHFileApprovalFlow(t *testing.T) {
 		}
 		// First call: read.
 		waitDialog(t, tt, a)
-		if !tt.HasText("ssh_file read "+host) || !tt.HasText("Reads "+path) {
+		if !tt.HasText("ssh_file") || !tt.HasText(host) || !tt.HasText("Reads "+path) {
 			t.Fatalf("read dialog does not name the call: %q", tt.Texts())
 		}
 		if err := tt.Click("Allow"); err != nil {
@@ -251,7 +251,7 @@ func TestSSHFileApprovalFlow(t *testing.T) {
 		}
 		// Second call: list.
 		waitDialog(t, tt, a)
-		if !tt.HasText("ssh_file list "+host) || !tt.HasText("Lists the folder "+filepath.ToSlash(dir)) {
+		if !tt.HasText("ssh_file") || !tt.HasText(host) || !tt.HasText("Lists the folder "+filepath.ToSlash(dir)) {
 			t.Fatalf("list dialog does not name the call: %q", tt.Texts())
 		}
 		if err := tt.Click("Allow"); err != nil {

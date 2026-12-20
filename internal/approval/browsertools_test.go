@@ -6,8 +6,8 @@ import (
 )
 
 // TestBrowserToolsApproval checks how the browser tools are gated: every one
-// needs approval, network mode asks before them all, auto mode asks before
-// browser_eval (arbitrary page script) but lets the other four run, and
+// needs approval, ask mode asks before them all, auto mode asks before
+// browser_eval (arbitrary page script) but lets the other five run, and
 // unsafe mode lets them all run.
 func TestBrowserToolsApproval(t *testing.T) {
 	for _, name := range []string{"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"} {
@@ -22,22 +22,22 @@ func TestBrowserToolsApproval(t *testing.T) {
 		want Verdict
 	}{
 		{Auto, "browser_open", `{"url":"https://example.com"}`, Allow},
-		{Network, "browser_open", `{"url":"https://example.com"}`, Ask},
-		{Always, "browser_open", `{"url":"https://example.com"}`, Ask},
+		{AskAll, "browser_open", `{"url":"https://example.com"}`, Ask},
+		{AskAll, "browser_open", `{"url":"https://example.com"}`, Ask},
 		{Unsafe, "browser_open", `{"url":"https://example.com"}`, Allow},
 		{Auto, "browser_snapshot", `{}`, Allow},
-		{Network, "browser_snapshot", `{}`, Ask},
-		{Always, "browser_snapshot", `{}`, Ask},
+		{AskAll, "browser_snapshot", `{}`, Ask},
+		{AskAll, "browser_snapshot", `{}`, Ask},
 		{Auto, "browser_screenshot", `{}`, Allow},
-		{Network, "browser_screenshot", `{}`, Ask},
-		{Always, "browser_screenshot", `{}`, Ask},
+		{AskAll, "browser_screenshot", `{}`, Ask},
+		{AskAll, "browser_screenshot", `{}`, Ask},
 		{Auto, "browser_click", `{"ref":1}`, Allow},
-		{Network, "browser_click", `{"selector":"#go"}`, Ask},
+		{AskAll, "browser_click", `{"selector":"#go"}`, Ask},
 		{Auto, "browser_type", `{"ref":2,"text":"yy","submit":true}`, Allow},
-		{Network, "browser_type", `{"ref":2,"text":"yy"}`, Ask},
+		{AskAll, "browser_type", `{"ref":2,"text":"yy"}`, Ask},
 		{Auto, "browser_eval", `{"script":"document.title"}`, Ask},
-		{Network, "browser_eval", `{"script":"document.title"}`, Ask},
-		{Always, "browser_eval", `{"script":"document.title"}`, Ask},
+		{AskAll, "browser_eval", `{"script":"document.title"}`, Ask},
+		{AskAll, "browser_eval", `{"script":"document.title"}`, Ask},
 		{Unsafe, "browser_eval", `{"script":"document.title"}`, Allow},
 	}
 	for _, tc := range cases {

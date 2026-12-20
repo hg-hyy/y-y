@@ -3,6 +3,7 @@
 package ossandbox
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,6 +53,44 @@ func TestProbeFailsClosedOutsideHome(t *testing.T) {
 	// set covers the home folder it refuses instead of pretending to check.
 	if err := Probe(Spec{Writable: []string{home}}); err == nil {
 		t.Fatal("Probe passed with the home folder as the writable folder")
+	}
+}
+
+// TestPrepareRefusesProtectedWritable checks a protected folder is refused
+// before any Low label is applied or a token is attached, so a project that
+// is the home folder or ~/.yy cannot turn yy's own files Low.
+func TestPrepareRefusesProtectedWritable(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		t.Skip("no home folder")
+	}
+	for _, dir := range []string{home, filepath.Join(home, ".yy")} {
+		cmd := exec.Command("cmd.exe")
+		_, err := Prepare(cmd, Spec{Writable: []string{dir}})
+		if !errors.Is(err, ErrProtectedWritable) {
+			t.Errorf("Prepare(%s) = %v, want ErrProtectedWritable", dir, err)
+		}
+		if cmd.SysProcAttr != nil && cmd.SysProcAttr.Token != 0 {
+			t.Errorf("Prepare(%s) attached a token despite refusing", dir)
+		}
+	}
+}
+
+// TestPrepareRefusesJunctionToHome checks a junction pointing at the home
+// folder is refused like the folder itself.
+func TestPrepareRefusesJunctionToHome(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		t.Skip("no home folder")
+	}
+	link := filepath.Join(t.TempDir(), "home-link")
+	if out, err := exec.Command("cmd.exe", "/c", "mklink", "/J", link, home).CombinedOutput(); err != nil {
+		t.Skipf("could not make a junction: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+	defer os.Remove(link)
+	cmd := exec.Command("cmd.exe")
+	if _, err := Prepare(cmd, Spec{Writable: []string{link}}); !errors.Is(err, ErrProtectedWritable) {
+		t.Fatalf("Prepare(junction to home) = %v, want ErrProtectedWritable", err)
 	}
 }
 

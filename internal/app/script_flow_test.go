@@ -35,7 +35,7 @@ func TestRunScriptFlow(t *testing.T) {
 	if !tt.HasText("run_script") {
 		t.Fatalf("the dialog does not name run_script: %q", tt.Texts())
 	}
-	if tt.HasText("Remember this call for this session") {
+	if tt.HasText("Remember for this session") {
 		t.Fatalf("run_script offered the remember box: %q", tt.Texts())
 	}
 	if err := tt.Click("Allow"); err != nil {

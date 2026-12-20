@@ -113,8 +113,8 @@ func TestHoverKeepsChatRowHeight(t *testing.T) {
 	}
 }
 
-// TestFoldedProjectsGiveChatsTheHeight folds PROJECTS: CHATS takes the room
-// it leaves and shows all of its chats, with no five-chat cap.
+// TestFoldedProjectsGiveChatsTheHeight folds PROJECTS below the chats: CHATS
+// takes the room it leaves and shows all of its chats, with no five-chat cap.
 func TestFoldedProjectsGiveChatsTheHeight(t *testing.T) {
 	a, tt := newSidebarWindow(t)
 	// The window opens with one chat; add six more so CHATS holds more than
@@ -133,6 +133,9 @@ func TestFoldedProjectsGiveChatsTheHeight(t *testing.T) {
 	if !ok {
 		t.Fatal("no CHATS header")
 	}
+	if chatsBefore.Y >= projBefore.Y {
+		t.Fatalf("CHATS (%v) is not above PROJECTS (%v)", chatsBefore.Y, projBefore.Y)
+	}
 	if err := tt.Click("Toggle PROJECTS"); err != nil {
 		t.Fatal(err)
 	}
@@ -141,9 +144,13 @@ func TestFoldedProjectsGiveChatsTheHeight(t *testing.T) {
 	if !ok {
 		t.Fatal("no CHATS header after folding PROJECTS")
 	}
-	if chats.Y >= chatsBefore.Y-100 || chats.Y > projBefore.Y+50 {
-		t.Fatalf("CHATS did not take the folded PROJECTS room: CHATS from %v to %v, PROJECTS at %v",
-			chatsBefore.Y, chats.Y, projBefore.Y)
+	proj, ok := tt.Find("Toggle PROJECTS")
+	if !ok {
+		t.Fatal("no PROJECTS header after folding it")
+	}
+	if proj.Y <= projBefore.Y+50 {
+		t.Fatalf("CHATS did not take the folded PROJECTS room: PROJECTS stayed at %v (was %v)",
+			proj.Y, projBefore.Y)
 	}
 	if got := len(a.chats.Peek()); got != 7 {
 		t.Fatalf("CHATS holds %d chats, want all 7", got)
@@ -156,6 +163,46 @@ func TestFoldedProjectsGiveChatsTheHeight(t *testing.T) {
 		if r.Y < chats.Y+32 || r.Y+r.H > 760 {
 			t.Fatalf("the chat %q at %v is outside CHATS (from %v)", c.title.Peek(), r, chats.Y+32)
 		}
+	}
+}
+
+// TestChatRowsCompactAndFullyClickable checks the chat rows sit close together
+// and the whole row, time included, opens the chat; the right edge keeps
+// clear of the scroll bar so it never covers the time or the menu.
+func TestChatRowsCompactAndFullyClickable(t *testing.T) {
+	a, tt := newSidebarWindow(t)
+	second := a.newConversation()
+	second.title.Set("Second chat")
+	tt.Frame()
+	var rows []ui.Rect
+	for _, ai := range tt.AccessAll() {
+		if ai.Name == "Open chat" {
+			rows = append(rows, ai.Bounds)
+		}
+	}
+	if len(rows) < 2 {
+		t.Fatalf("found %d chat rows, want 2", len(rows))
+	}
+	if rows[0].Y > rows[1].Y {
+		rows[0], rows[1] = rows[1], rows[0]
+	}
+	gap := rows[1].Y - (rows[0].Y + rows[0].H)
+	if gap > 6 {
+		t.Fatalf("the gap between chat rows is %v, want at most 6", gap)
+	}
+	limit := float32(a.sidebarW.Peek()) - 21
+	if right := rows[0].X + rows[0].W; right > limit {
+		t.Fatalf("the chat row ends at %v, under the scroll bar (limit %v)", right, limit)
+	}
+	// A press on the time at the far right of the top row opens that chat.
+	top := rows[0]
+	if a.cur.id == second.id {
+		t.Fatalf("the new chat is already on show; pick another row")
+	}
+	tt.ClickAt(ui.Point{X: top.X + top.W - 4, Y: top.Y + top.H/2})
+	tt.Frame()
+	if a.cur.id != second.id {
+		t.Fatalf("pressing the time opened chat %d, want %d", a.cur.id, second.id)
 	}
 }
 
@@ -557,20 +604,20 @@ func TestTwoGroupsShareHeight(t *testing.T) {
 	if !ok {
 		t.Fatal("no CHATS header")
 	}
-	if proj.Y >= chats.Y {
-		t.Fatalf("groups out of order: PROJECTS at %v, CHATS at %v", proj.Y, chats.Y)
+	if chats.Y >= proj.Y {
+		t.Fatalf("groups out of order: CHATS at %v, PROJECTS at %v", chats.Y, proj.Y)
 	}
 	// Both titles are the same height as New chat (32), even though
 	// PROJECTS carries an extra + button.
 	if proj.H != 32 || chats.H != 32 {
 		t.Fatalf("title heights differ from New chat's 32: %v, %v", proj.H, chats.H)
 	}
-	// Two equal Grow(1) bands put the CHATS title halfway down the list.
-	// The list runs from the PROJECTS title to 10px above the foot's line
+	// Two equal Grow(1) bands put the PROJECTS title halfway down the list.
+	// The list runs from the CHATS title to 10px above the foot's line
 	// (the foot is 40 high plus its 1px line, on a 760-high window).
-	mid := proj.Y + (760-40-1-10-proj.Y)/2
-	if chats.Y < mid-20 || chats.Y > mid+20 {
-		t.Fatalf("CHATS at %v is not near the midpoint %v of the list", chats.Y, mid)
+	mid := chats.Y + (760-40-1-10-chats.Y)/2
+	if proj.Y < mid-20 || proj.Y > mid+20 {
+		t.Fatalf("PROJECTS at %v is not near the midpoint %v of the list", proj.Y, mid)
 	}
 }
 
@@ -652,5 +699,38 @@ func TestRunningChatShowsSpinnerInSidebar(t *testing.T) {
 	}
 	if spinner() {
 		t.Fatalf("the spinner stayed after the turn ended: %q", tt.Texts())
+	}
+}
+
+// TestFinishedChatShowsDoneMark checks a chat row gains a done mark once its
+// task has finished, hides it while a new turn runs, and shows it again after.
+func TestFinishedChatShowsDoneMark(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a.newChat()
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	c := a.cur
+	if c == nil {
+		t.Fatal("no chat on show")
+	}
+	if tt.HasText("Done") {
+		t.Fatalf("a fresh chat shows the done mark: %q", tt.Texts())
+	}
+	c.finished.Set(true)
+	tt.Frame()
+	if !tt.HasText("Done") {
+		t.Fatalf("a finished chat shows no done mark: %q", tt.Texts())
+	}
+	c.running.Set(true)
+	tt.Frame()
+	if tt.HasText("Done") {
+		t.Fatal("the done mark still shows while the chat runs")
+	}
+	c.running.Set(false)
+	tt.Frame()
+	if !tt.HasText("Done") {
+		t.Fatal("the done mark did not come back after the run")
 	}
 }

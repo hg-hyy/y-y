@@ -56,6 +56,14 @@ func Main(args []string) int {
 	// The window's position and size live in the person's yy folder, beside
 	// config.json, rather than in mygo's own data folder.
 	app.SetWindowStateStore(windowStateStore{})
+	// `yy eval ...` runs the golden evaluation cases read-only through the
+	// scripted runner the test suite uses: it prints the report as JSON and
+	// exits 0 when every case passed, before a window or the single-instance
+	// lock exists.
+	if len(args) > 0 && args[0] == "eval" {
+		platform.EnsureHeadlessStdio()
+		return RunEvalCLI(args[1:], os.Stdout, os.Stderr)
+	}
 	// `yy mcp ...` is a command line tool: it prints to the console and exits
 	// before a window or the single-instance lock exists.
 	if len(args) > 0 && args[0] == "mcp" {

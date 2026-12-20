@@ -24,6 +24,7 @@ func (a *app) settingsGeneral() {
 				a.settingsSelect(a.fLanguage, languageOptions, tr("Language", "语言"))
 			})
 		})
+		a.settingsReplyStyle()
 		settingsCard(tr("Shortcuts", "快捷键"), func() {
 			settingsRow(tr("Send message", "发送消息"), func() {
 				a.settingsSelect(a.fSendKey, sendKeyOptions, tr("Send message", "发送消息"))

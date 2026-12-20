@@ -154,10 +154,10 @@ func TestMemoryGlobalWriteAsks(t *testing.T) {
 	if !tt.HasText("global memory") {
 		t.Fatalf("the dialog does not explain the global memory write: %q", tt.Texts())
 	}
-	if tt.HasText("Remember this call for this session") {
+	if tt.HasText("Remember for this session") {
 		t.Fatal("a global memory write offered the remember box")
 	}
-	if tt.HasText("Always allow") {
+	if tt.HasText("Always allow calls like this") || tt.HasText("Always allow") {
 		t.Fatal("a global memory write offered Always allow")
 	}
 	if err := tt.Click("Allow"); err != nil {
@@ -229,8 +229,8 @@ func TestMemoryToolsPlanAndMinimal(t *testing.T) {
 	sendTurn(t, tt, a, "/tools on")
 	sendTurn(t, tt, a, "basic only")
 	body = fm.bodyAt(1)
-	if got := toolNamesOf(body); strings.Join(got, ",") != "read_file,write_file,edit_file,bash" {
-		t.Errorf("minimal tools = %v, want the basic four", got)
+	if got := toolNamesOf(body); strings.Join(got, ",") != "read_file,write_file,edit_file,bash,rg" {
+		t.Errorf("minimal tools = %v, want the basic five", got)
 	}
 	if strings.Contains(systemTextOf(body), "File Based Memory") {
 		t.Error("minimal mode mounted the file memory extension")

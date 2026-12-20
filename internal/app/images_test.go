@@ -192,7 +192,7 @@ func TestImagePreviewZoom(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
-	tt := ui.NewTester(a.view, 900, 600)
+	tt := ui.NewTester(a.view, 1200, 760)
 	defer tt.Close()
 	a.panel.Set(true)
 	a.panelTab.Set(tabDoc)
@@ -260,5 +260,59 @@ func TestImagePreviewZoom(t *testing.T) {
 	tt.Frame()
 	if a.docZoom.Peek() != 0 {
 		t.Fatalf("zoom after switching back = %d, want fit (0)", a.docZoom.Peek())
+	}
+}
+
+// TestEditorTopIsOneRow checks the editor's top is one row: the file tabs and
+// the image's zoom controls share the same line instead of a title row, a tab
+// row and a zoom row stacked above the picture.
+func TestEditorTopIsOneRow(t *testing.T) {
+	isolateProfile(t)
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	a.panel.Set(true)
+	a.panelTab.Set(tabDoc)
+	tt.Frame()
+
+	dir := t.TempDir()
+	first := filepath.Join(dir, "one.png")
+	second := filepath.Join(dir, "two.png")
+	if err := os.WriteFile(first, testPNG(t, 64, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, testPNG(t, 32, 16), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.openFile(first)
+	a.openFile(second)
+	tt.Frame()
+
+	names := []string{"one.png", "two.png", "Zoom out", "Fit to panel", "Zoom in", "Open a file"}
+	var mid float32
+	for i, name := range names {
+		r, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("no %q in the editor bar: %q", name, tt.Texts())
+		}
+		if r.W == 0 || r.H == 0 {
+			t.Fatalf("%q has no size in the editor bar: %+v", name, r)
+		}
+		c := r.Y + r.H/2
+		if i == 0 {
+			mid = c
+			continue
+		}
+		if d := c - mid; d < -3 || d > 3 {
+			t.Fatalf("%q at %v is not centred on the same row as %q (centre %v vs %v)", name, r, names[0], c, mid)
+		}
+	}
+	if zoom, _ := tt.Find("Zoom in"); zoom.Y > 80 {
+		t.Fatalf("the zoom controls sit at y=%v, not in the top bar", zoom.Y)
+	}
+	if !tt.HasText("32 × 16") {
+		t.Fatalf("the image size is not on the bar: %q", tt.Texts())
 	}
 }

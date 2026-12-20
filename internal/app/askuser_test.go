@@ -56,6 +56,9 @@ func TestAskUserDialog(t *testing.T) {
 			if err := tt.Click("blue"); err != nil {
 				t.Fatal(err)
 			}
+			if err := tt.Click("Send answer"); err != nil {
+				t.Fatal(err)
+			}
 		}, "The user answered: blue", "You chose: blue"},
 		{"custom", func(t *testing.T, tt *ui.Tester) {
 			tt.Type("green")
@@ -88,7 +91,7 @@ func TestAskUserDialog(t *testing.T) {
 
 			sendPrompt(t, tt, "pick a color")
 			waitUserAsk(t, tt, a)
-			for _, want := range []string{"The agent asks", "Which color?", "1. red", "2. blue", "Or type your own answer"} {
+			for _, want := range []string{"yy asks", "Which color?", "1. red", "2. blue", "Or type your own answer"} {
 				if !tt.HasText(want) {
 					t.Fatalf("the dialog does not show %q: %q", want, tt.Texts())
 				}
@@ -143,6 +146,9 @@ func TestAskUserNoteRestoresFromTranscript(t *testing.T) {
 	sendPrompt(t, tt, "pick a color")
 	waitUserAsk(t, tt, a)
 	if err := tt.Click("blue"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Send answer"); err != nil {
 		t.Fatal(err)
 	}
 	waitTurnDone(t, tt, a, 2)
@@ -234,4 +240,195 @@ func TestAskUserBusyStoppedAndExpired(t *testing.T) {
 		t.Fatalf("expired question = %q, want %q", got, userAskExpired)
 	}
 	waitUserAskClosed(t, tt, a)
+}
+
+// TestAskOptionsAreCleaned checks the options a model offers are shown once:
+// numbering the model wrote is dropped (the dialog numbers them), a label
+// repeated at the start is kept once, and duplicates are merged.
+func TestAskOptionsAreCleaned(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"篮球 篮球", "篮球"},
+		{"中餐 中餐，我更喜欢中餐", "中餐，我更喜欢中餐"},
+		{"快餐 快餐、汉堡、披萨之类", "快餐、汉堡、披萨之类"},
+		{"1. 篮球", "篮球"},
+		{"(2) 足球", "足球"},
+		{"3、羽毛球", "羽毛球"},
+		{"其他（自己输入）", "其他（自己输入）"},
+		{"blue", "blue"},
+	}
+	for _, tc := range cases {
+		if got := cleanAskOption(tc.in); got != tc.want {
+			t.Errorf("cleanAskOption(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	got := cleanAskOptions([]string{"篮球 篮球", "足球 足球", "篮球", "  ", "其他（自己输入）"})
+	want := []string{"篮球", "足球", "其他（自己输入）"}
+	if len(got) != len(want) {
+		t.Fatalf("cleanAskOptions = %q, want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("cleanAskOptions = %q, want %q", got, want)
+		}
+	}
+}
+
+// TestAskUserOutsideClickKeepsDialog checks a click on the window outside the
+// question dialog (as one bringing the window back into focus) neither
+// closes it nor skips the question, and repeated option labels show once.
+func TestAskUserOutsideClickKeepsDialog(t *testing.T) {
+	isolateProfile(t)
+	args, _ := json.Marshal(tools.AskUserInput{
+		Question: "你平时最喜欢哪种运动？",
+		Options:  []string{"篮球 篮球", "足球 足球", "其他（自己输入）"},
+	})
+	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "ask_user", args: string(args)}},
+		modelTurn{text: "noted"},
+	)
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	sendPrompt(t, tt, "ask me")
+	waitUserAsk(t, tt, a)
+	if !tt.HasText("1. 篮球") || tt.HasText("篮球 篮球") {
+		t.Fatalf("the repeated option label is not cleaned: %q", tt.Texts())
+	}
+	if !tt.HasText("2. 足球") {
+		t.Fatalf("the second option is not shown: %q", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: 20, Y: 20})
+	tt.Frame()
+	if !a.userAskOpen.Peek() {
+		t.Fatalf("a click outside closed the question: %q", tt.Texts())
+	}
+	if !tt.HasText("你平时最喜欢哪种运动？") {
+		t.Fatalf("the question dialog is gone: %q", tt.Texts())
+	}
+	if err := tt.Click("篮球"); err != nil {
+		t.Fatalf("click the cleaned option: %v", err)
+	}
+	if err := tt.Click("Send answer"); err != nil {
+		t.Fatalf("send the picked option: %v", err)
+	}
+	waitTurnDone(t, tt, a, 2)
+	results := fm.lastToolResults()
+	if len(results) == 0 || !strings.Contains(results[len(results)-1], "The user answered: 篮球") {
+		t.Fatalf("tool results = %v, want the answer 篮球", results)
+	}
+}
+
+// TestAskUserPicksSeveralOptions checks the question dialog lets the person
+// pick several options: clicks toggle them, Send answer sends the picked ones
+// in the options' order, and a typed answer joins them last.
+func TestAskUserPicksSeveralOptions(t *testing.T) {
+	isolateProfile(t)
+	args, _ := json.Marshal(tools.AskUserInput{
+		Question: "Which colors?",
+		Options:  []string{"red", "blue", "green"},
+	})
+	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "ask_user", args: string(args)}},
+		modelTurn{text: "noted"},
+	)
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	sendPrompt(t, tt, "ask colors")
+	waitUserAsk(t, tt, a)
+	// Picking two options: the first stays selected while the second is picked.
+	if err := tt.Click("green"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("red"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.userAskOpen.Peek() {
+		t.Fatal("picking an option answered before Send answer")
+	}
+	// Clicking a picked option unselects it; pick it again so the answer
+	// keeps the options' order (red, green) rather than the click order.
+	if err := tt.Click("red"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("red"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Type your own answer"); err != nil {
+		t.Fatalf("focus the answer field: %v", err)
+	}
+	tt.Type("and yellow")
+	tt.Frame()
+	if err := tt.Click("Send answer"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 2)
+	results := fm.lastToolResults()
+	if len(results) == 0 || !strings.Contains(results[len(results)-1], "The user answered: red, green, and yellow") {
+		t.Fatalf("tool results = %v, want red, green, and yellow", results)
+	}
+	if !tt.HasText("You chose: red, green, and yellow") {
+		t.Fatalf("the chat does not show the answer line: %q", tt.Texts())
+	}
+}
+
+// TestAskUserCollapseExpand checks the question dialog folds away: the
+// collapsed bar keeps the question and the dialog open, expanding brings the
+// options and buttons back, and the picks made before folding are still
+// picked.
+func TestAskUserCollapseExpand(t *testing.T) {
+	isolateProfile(t)
+	args, _ := json.Marshal(tools.AskUserInput{Question: "Which color?", Options: []string{"red", "blue"}})
+	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "ask_user", args: string(args)}},
+		modelTurn{text: "noted"},
+	)
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	sendPrompt(t, tt, "pick a color")
+	waitUserAsk(t, tt, a)
+	if err := tt.Click("red"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Collapse question"); err != nil {
+		t.Fatalf("collapse the question: %v", err)
+	}
+	tt.Frame()
+	if !a.userAskOpen.Peek() {
+		t.Fatalf("collapsing closed the dialog: %q", tt.Texts())
+	}
+	for _, hidden := range []string{"Send answer", "1. red", "Or type your own answer"} {
+		if tt.HasText(hidden) {
+			t.Fatalf("the collapsed dialog still shows %q: %q", hidden, tt.Texts())
+		}
+	}
+	if !tt.HasText("Which color?") {
+		t.Fatalf("the collapsed bar does not show the question: %q", tt.Texts())
+	}
+	if err := tt.Click("Expand question"); err != nil {
+		t.Fatalf("expand the question: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("1. red") || !tt.HasText("Send answer") {
+		t.Fatalf("expanding did not bring the body back: %q", tt.Texts())
+	}
+	if picked := a.userAskPicked.Peek(); len(picked) != 1 || picked[0] != 0 {
+		t.Fatalf("the pick made before folding = %v, want [0]", picked)
+	}
+	if err := tt.Click("Send answer"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 2)
+	results := fm.lastToolResults()
+	if len(results) == 0 || !strings.Contains(results[len(results)-1], "The user answered: red") {
+		t.Fatalf("tool results = %v, want red", results)
+	}
 }

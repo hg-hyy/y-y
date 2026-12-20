@@ -36,18 +36,18 @@ var instructionsMD string
 
 // DefaultInstructions is the runtime description: what the loop does, what
 // the tools are, that the model owns its transcript, and what the meter line
-// means. It stays within 1600 characters. The tool list comes from the
+// means. It stays within 1600 characters; a reply style adds one line of at
+// most 70 characters on top (StyleNote). The tool list comes from the
 // toolsurface group table: o names the switches, the platform and the MCP
 // mount, and the Tools line lists exactly the tools they enable.
 func DefaultInstructions(o toolsurface.Options, transcriptPath string) string {
 	return instructionsFor(strings.Join(toolsurface.Enabled(o), ", "), transcriptPath)
 }
 
-// BasicInstructions is the runtime description when only the four basic tools
-// are mounted: read_file, write_file, edit_file and bash. /tools on and unsafe
-// mode both use it.
+// BasicInstructions is the runtime description when only the basic tools are
+// mounted: read_file, write_file, edit_file, bash and rg. /tools on uses it.
 func BasicInstructions(transcriptPath string) string {
-	return instructionsFor("read_file, write_file, edit_file, bash", transcriptPath)
+	return instructionsFor("read_file, write_file, edit_file, bash, rg", transcriptPath)
 }
 
 func instructionsFor(tools, transcriptPath string) string {
@@ -58,13 +58,13 @@ func instructionsFor(tools, transcriptPath string) string {
 	return strings.ReplaceAll(text, TranscriptPlaceholder, transcriptPath)
 }
 
-// UnsafeInstructions is the whole prompt in unsafe mode: only the four basic
-// tools are mounted, no context block is attached, the tools run without
-// asking, the sandbox is off, the red lines still hold, and conclusions still
-// need evidence. It is four lines, each at most 78 columns, and stays within
-// 500 characters.
+// UnsafeInstructions is the whole prompt in unsafe mode: only the basic tools
+// (read_file, write_file, edit_file, bash and rg) are mounted, no context
+// block is attached, the tools run without asking, the sandbox is off, the
+// red lines still hold, and conclusions still need evidence. It is four
+// lines, each at most 78 columns, and stays within 500 characters.
 func UnsafeInstructions(transcriptPath string) string {
-	text := `UNSAFE：只挂 read_file/write_file/edit_file/bash 4 个工具。
+	text := `你是 yy，UNSAFE：只挂 read_file/write_file/edit_file/bash/rg 5 个工具。
 自动放行、沙箱关闭、不挂上下文；红线仍硬拒（rm -rf 根/家/系统盘、
 格式化/分区、凭据外发、关机重启），换个写法同样被拒，不要重试。
 结论只写证据支撑的，不确定就直说；` + TranscriptPlaceholder + `可编辑，每轮 meter。`

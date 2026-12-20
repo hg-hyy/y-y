@@ -173,5 +173,30 @@ func saveAuthKeys(apiKey, sttKey string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o600)
+	return writeAuthAtomic(path, append(data, '\n'))
+}
+
+// writeAuthAtomic writes auth.json beside itself and renames it over, so a
+// crash leaves the old key file or the new one, never a truncated one.
+func writeAuthAtomic(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".auth-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(name)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	_ = os.Chmod(name, 0o600)
+	if err := os.Rename(name, path); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	return nil
 }

@@ -60,9 +60,9 @@ func TestToolBudgetStopsAfterLimit(t *testing.T) {
 	}
 }
 
-// TestLoopGuardStopsRepeatedFailure checks repeated identical failures: the
-// third result carries a note, and the next identical call is blocked and
-// stops the tool loop.
+// TestLoopGuardStopsRepeatedFailure checks repeated identical failures inside
+// the loop window: the second identical result carries a warning note, and
+// the third occurrence is blocked and stops the tool loop.
 func TestLoopGuardStopsRepeatedFailure(t *testing.T) {
 	lim := newTurnLimits(30)
 	executed := 0
@@ -70,13 +70,13 @@ func TestLoopGuardStopsRepeatedFailure(t *testing.T) {
 		executed++
 		return "Error: file not found", nil
 	}
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 2; i++ {
 		res, inv := callThroughLimits(t, lim, "read_file", `{"path":"missing"}`, next)
 		s, _ := res.(string)
 		if inv.Terminate {
 			t.Fatalf("call %d terminated early", i+1)
 		}
-		if has := strings.Contains(s, "already returned the same result"); has != (i == 2) {
+		if has := strings.Contains(s, "already returned the same result"); has != (i == 1) {
 			t.Fatalf("call %d result = %q, note present=%v", i+1, s, has)
 		}
 	}
@@ -84,8 +84,42 @@ func TestLoopGuardStopsRepeatedFailure(t *testing.T) {
 	if !strings.Contains(res.(string), "Stopped") || !inv.Terminate {
 		t.Fatalf("repeated call = %v, terminate=%v; want stop note, true", res, inv.Terminate)
 	}
-	if executed != 3 {
-		t.Fatalf("executed %d calls, want 3", executed)
+	if executed != 2 {
+		t.Fatalf("executed %d calls, want 2", executed)
+	}
+}
+
+// TestLoopGuardCatchesInterleavedRepeat checks the ring window catches a loop
+// split across two calls: in A, B, A, B, A the fifth call is the third A
+// inside the window of the last six calls, so it is blocked even though no
+// two identical calls are ever adjacent.
+func TestLoopGuardCatchesInterleavedRepeat(t *testing.T) {
+	lim := newTurnLimits(30)
+	executed := 0
+	nextA := func(context.Context) (any, error) { executed++; return "same A result", nil }
+	nextB := func(context.Context) (any, error) { executed++; return "same B result", nil }
+	argsA, argsB := `{"path":"a.txt"}`, `{"path":"b.txt"}`
+	for i := 0; i < 4; i++ {
+		args, next := argsA, nextA
+		if i%2 == 1 {
+			args, next = argsB, nextB
+		}
+		res, inv := callThroughLimits(t, lim, "read_file", args, next)
+		if inv.Terminate {
+			t.Fatalf("call %d terminated early", i+1)
+		}
+		// The second occurrence of either signature carries the warning note.
+		if warned := strings.Contains(res.(string), "already returned"); warned != (i >= 2) {
+			t.Fatalf("call %d result = %q, warned=%v", i+1, res, warned)
+		}
+	}
+	// The fifth call is the third A inside the window of the last six calls.
+	res, inv := callThroughLimits(t, lim, "read_file", argsA, nextA)
+	if !strings.Contains(res.(string), "Stopped") || !inv.Terminate {
+		t.Fatalf("fifth call = %v, terminate=%v; want stop note, true", res, inv.Terminate)
+	}
+	if executed != 4 {
+		t.Fatalf("executed %d calls, want 4 (the fifth is blocked)", executed)
 	}
 }
 
@@ -125,7 +159,7 @@ func TestLoopGuardSkipsScreenshotSuccess(t *testing.T) {
 	}
 	lim = newTurnLimits(30)
 	fail := func(context.Context) (any, error) { return "Error: no desktop", nil }
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 2; i++ {
 		callThroughLimits(t, lim, "desktop_screenshot", `{}`, fail)
 	}
 	res, inv := callThroughLimits(t, lim, "desktop_screenshot", `{}`, fail)
@@ -165,8 +199,8 @@ func TestToolBudgetDefault(t *testing.T) {
 }
 
 // TestLoopGuardStopsRepeatedFailingCall runs the real agent over the fake
-// model: a tool that fails the same way four times is stopped after the
-// third result, so the model gets no fifth request.
+// model: a tool that fails the same way three times is stopped on the third
+// occurrence, so the model gets no fourth request.
 func TestLoopGuardStopsRepeatedFailingCall(t *testing.T) {
 	isolateProfile(t)
 	dir := t.TempDir()
@@ -178,8 +212,8 @@ func TestLoopGuardStopsRepeatedFailingCall(t *testing.T) {
 	a, tt := appInProject(t, dir, baseURL, &yes, nil)
 	sendPrompt(t, tt, "read missing.txt")
 	waitTurnDone(t, tt, a, 2)
-	if got := fm.requests(); got != 4 {
-		t.Fatalf("model requests = %d, want 4 (the fourth call is stopped)", got)
+	if got := fm.requests(); got != 3 {
+		t.Fatalf("model requests = %d, want 3 (the third call is stopped)", got)
 	}
 }
 
@@ -202,5 +236,32 @@ func TestToolBudgetStopsLongTurn(t *testing.T) {
 	waitTurnDone(t, tt, a, 2)
 	if got := fm.requests(); got != 4 {
 		t.Fatalf("model requests = %d, want 4 (the fourth call is stopped)", got)
+	}
+}
+
+// TestTurnLimitsAbsorb checks a fan-out branch's recorded usage folds into
+// the main turn's meter: tokens, call count and cost, and crossing the cost
+// cap stops the turn through the cap callback; a nil source is a no-op.
+func TestTurnLimitsAbsorb(t *testing.T) {
+	hit := false
+	parent := newTurnLimits(30)
+	parent.SetCostCap(1000, func() { hit = true })
+	child := newTurnLimits(10)
+	child.usageCalls = 2
+	child.inputTokens = 150
+	child.costMicros = 2000
+	parent.Absorb(nil, 3)
+	if parent.inputTokens != 0 || parent.usageCalls != 0 {
+		t.Fatalf("Absorb(nil) changed the parent: %d tokens, %d calls", parent.inputTokens, parent.usageCalls)
+	}
+	parent.Absorb(child, 3)
+	if parent.inputTokens != 150 || parent.usageCalls != 2 || parent.costMicros != 2000 {
+		t.Fatalf("after Absorb: %d tokens, %d calls, cost %d; want 150, 2, 2000", parent.inputTokens, parent.usageCalls, parent.costMicros)
+	}
+	if !parent.CostExceeded() || !hit {
+		t.Fatalf("Absorb over the cost cap: exceeded=%v callback=%v, want both true", parent.CostExceeded(), hit)
+	}
+	if child := newTurnLimits(10); child.usageCalls == 0 && parent.Calls() != 0 {
+		t.Fatalf("parent calls = %d, want 0 (branches keep separate call budgets)", parent.Calls())
 	}
 }

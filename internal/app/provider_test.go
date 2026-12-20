@@ -279,7 +279,7 @@ func TestResponsesAPITextAndToolRoundTrip(t *testing.T) {
 		t.Errorf("request 1 store = %v (present=%v), want false", first["store"], ok)
 	}
 	instructions, _ := first["instructions"].(string)
-	if !strings.Contains(instructions, "You are a coding and computer-use agent") {
+	if !strings.Contains(instructions, "You are yy, a desktop coding and computer-use agent") {
 		t.Errorf("request 1 instructions = %q", instructions)
 	}
 	if names := responsesToolNames(first); !hasString(names, "read_file") || !hasString(names, "fetch_url") {

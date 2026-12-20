@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"testing"
 	"time"
 
@@ -254,5 +255,136 @@ func TestComposerKeepsItsRoom(t *testing.T) {
 			t.Fatalf("at %v the send button ends at %v, under the panel at %v", width, send.X+send.W, divX)
 		}
 		tt.Close()
+	}
+}
+
+// panelDivider returns the x of the divider between the chat and the panel:
+// the rightmost Divider of the window.
+func panelDivider(tt *ui.Tester) float32 {
+	var xs []float32
+	for _, ai := range tt.AccessAll() {
+		if ai.Name == "Divider" {
+			xs = append(xs, ai.Bounds.X)
+		}
+	}
+	sort.Slice(xs, func(i, j int) bool { return xs[i] < xs[j] })
+	if len(xs) == 0 {
+		return 0
+	}
+	return xs[len(xs)-1]
+}
+
+// TestPanelMaxFollowsSidebar checks the panel's largest width follows the
+// sidebar: 720 while the sidebar is open, 960 when it is folded away, with
+// the chat never shrinking below its 500 minimum.
+func TestPanelMaxFollowsSidebar(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a.panel.Set(true)
+	a.panelTab.Set(tabWeb)
+	tt := ui.NewTester(a.view, 1600, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	x := panelDivider(tt)
+	tt.Drag(ui.Point{X: x, Y: 300}, ui.Point{X: 100, Y: 300})
+	tt.Frame()
+	if got := a.panelW.Peek(); got != maxPanelWidthWithSidebar {
+		t.Fatalf("sidebar open: panel grew to %v, want %v", got, maxPanelWidthWithSidebar)
+	}
+
+	a.toggleSidebar()
+	tt.Frame()
+	x = panelDivider(tt)
+	tt.Drag(ui.Point{X: x, Y: 300}, ui.Point{X: 100, Y: 300})
+	tt.Frame()
+	if got := a.panelW.Peek(); got != maxPanelWidth {
+		t.Fatalf("sidebar closed: panel grew to %v, want %v", got, maxPanelWidth)
+	}
+	if chat := 1600 - a.panelW.Peek() - 1; chat < chatMinWidth {
+		t.Fatalf("chat shrank to %v, below %v", chat, chatMinWidth)
+	}
+
+	a.toggleSidebar()
+	tt.Frame()
+	x = panelDivider(tt)
+	tt.Drag(ui.Point{X: x, Y: 300}, ui.Point{X: 100, Y: 300})
+	tt.Frame()
+	if got := a.panelW.Peek(); got != maxPanelWidthWithSidebar {
+		t.Fatalf("sidebar reopened: panel grew to %v, want %v", got, maxPanelWidthWithSidebar)
+	}
+}
+
+// TestNarrowWindowKeepsChatAndPanel checks that at the narrowest window with
+// the sidebar at its widest and the panel open, the sidebar gives way so the
+// chat keeps its 500 minimum and the panel its 320 minimum.
+func TestNarrowWindowKeepsChatAndPanel(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{
+		BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark",
+		Window: windowConfig{SidebarWidth: maxSidebarWidth, PanelWidth: maxPanelWidth, PanelOpen: true},
+	})
+	tt := ui.NewTester(a.view, minWidth, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	var xs []float32
+	for _, ai := range tt.AccessAll() {
+		if ai.Name == "Divider" {
+			xs = append(xs, ai.Bounds.X)
+		}
+	}
+	sort.Slice(xs, func(i, j int) bool { return xs[i] < xs[j] })
+	if len(xs) < 2 {
+		t.Fatalf("dividers = %v, want two", xs)
+	}
+	if xs[0] < 244 || xs[0] > 256 {
+		t.Fatalf("the sidebar takes %v, want it to give way to 252 at the narrowest window", xs[0])
+	}
+	if chat := xs[1] - xs[0]; chat < chatMinWidth-1 {
+		t.Fatalf("the chat has %v, want at least %v", chat, chatMinWidth)
+	}
+	if panel := minWidth - xs[1]; panel < minPanelWidth-2 {
+		t.Fatalf("the panel has %v, want at least %v", panel, minPanelWidth)
+	}
+}
+
+// TestPanelToggleStaysFixedAtMinWidth checks the panel's toggle stays where
+// it is just before the window's controls when the panel is narrowed to its
+// minimum: the tab strip scrolls instead of pushing the toggle under the
+// minimize button.
+func TestPanelToggleStaysFixedAtMinWidth(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("Open panel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	wide, ok := tt.Find("Close panel")
+	if !ok {
+		t.Fatalf("no panel toggle: %q", tt.Texts())
+	}
+	wantX := float32(1200) - controlPad() - 28
+	if wide.X != wantX {
+		t.Fatalf("toggle at wide panel x=%.0f, want %.0f", wide.X, wantX)
+	}
+	a.panelW.Set(minPanelWidth)
+	tt.Frame()
+	narrow, ok := tt.Find("Close panel")
+	if !ok {
+		t.Fatalf("no panel toggle at min width: %q", tt.Texts())
+	}
+	if narrow.X != wide.X || narrow.Y != wide.Y {
+		t.Fatalf("toggle moved at min width: %v -> %v", wide, narrow)
+	}
+	if narrow.X+narrow.W > float32(1200)-138 {
+		t.Fatalf("toggle ends at %.0f, under the window controls (%.0f)", narrow.X+narrow.W, float32(1200)-138)
+	}
+	// The last tab is inside the scrolling strip, left of the toggle.
+	if ed, ok := tt.Find("Editor"); ok && ed.X+ed.W > narrow.X {
+		t.Fatalf("the Editor tab ends at %.0f, over the toggle at %.0f", ed.X+ed.W, narrow.X)
 	}
 }

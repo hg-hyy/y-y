@@ -48,7 +48,7 @@ func (g Group) Switchable() bool {
 // off unless the config turns them on.
 var groups = []Group{
 	{Name: "core", Label: "Core", DefaultOn: true, Tools: []string{
-		"read_file", "write_file", "edit_file", "bash", "calculate", "rg",
+		"read_file", "write_file", "edit_file", "bash", "open_artifact", "calculate", "rg",
 		"fetch_url", "web_search", "now", "ask_user", "bash_async", "task_status", "task_stop",
 	}},
 	{Name: "browser", Label: "Browser", Tools: []string{
@@ -65,7 +65,7 @@ var groups = []Group{
 	{Name: "remote", Label: "Remote (SSH)", Tools: []string{"ssh", "ssh_file"}},
 	{Name: "script", Label: "Script", Tools: []string{"run_script"}},
 	{Name: "install", Label: "Install", Tools: []string{"skill_install", "mcp_add"}},
-	{Name: "research", Label: "Research", Tools: []string{"research"}},
+	{Name: "research", Label: "Research", Tools: []string{"research", "fanout"}},
 	{Name: "gateway", Label: "MCP gateway", Requires: RequiresMCP, Tools: []string{"request_tools"}},
 }
 
@@ -75,7 +75,7 @@ var groups = []Group{
 // spread around the optional groups because the order is historical and the
 // golden eval prompt fingerprint is hashed from it.
 var order = []string{
-	"read_file", "write_file", "edit_file", "bash", "calculate", "rg",
+	"read_file", "write_file", "edit_file", "bash", "open_artifact", "calculate", "rg",
 	"fetch_url", "web_search",
 	"browser",
 	"desktop",
@@ -88,8 +88,9 @@ var order = []string{
 	"bash_async", "task_status", "task_stop",
 }
 
-// basic are the four tools /tools on and unsafe mode mount.
-var basic = []string{"read_file", "write_file", "edit_file", "bash"}
+// basic are the tools /tools on and unsafe mode mount: the file tools, the
+// shell and rg, the search every mode keeps.
+var basic = []string{"read_file", "write_file", "edit_file", "bash", "rg"}
 
 // All returns every group in table order. The slice is shared: do not modify
 // it.
@@ -127,7 +128,7 @@ func DefaultOn(name string) bool {
 	return g.DefaultOn
 }
 
-// BasicNames returns the four basic tools, in mount order.
+// BasicNames returns the basic tools every mode keeps, in mount order.
 func BasicNames() []string { return append([]string(nil), basic...) }
 
 // Options is what decides which tools are enabled: the config's switches (a

@@ -32,6 +32,37 @@ const (
 	maxPanelWidth       = platform.MaxPanelWidth
 )
 
+// Width bounds of the chat and the panel beside it, in DIPs. The chat keeps
+// room for its composer whatever the sidebar does; the panel may grow to
+// maxPanelWidth (960) when the sidebar is folded away, and to
+// maxPanelWidthWithSidebar (720) while the sidebar is open.
+const (
+	chatMinWidth             = 500
+	maxPanelWidthWithSidebar = 720
+)
+
+// chatSplitLimits bounds the chat and the panel at its right: the chat never
+// shrinks below chatMinWidth, and the panel's largest width follows the
+// sidebar, 960 when it is folded away and 720 while it is open.
+func chatSplitLimits(sidebarOpen bool) ui.SplitLimits {
+	panelMax := float32(maxPanelWidth)
+	if sidebarOpen {
+		panelMax = maxPanelWidthWithSidebar
+	}
+	return ui.SplitLimits{FirstMin: chatMinWidth, SecondMin: minPanelWidth, SecondMax: panelMax}
+}
+
+// sidebarSplitLimits bounds the chat list and the room beside it: while the
+// panel is open that room keeps room for the chat's minimum and the panel's
+// minimum, so the sidebar cannot squeeze either out of the window.
+func sidebarSplitLimits(panelOpen bool) ui.SplitLimits {
+	restMin := float32(chatMinWidth)
+	if panelOpen {
+		restMin = chatMinWidth + 1 + minPanelWidth
+	}
+	return ui.SplitLimits{FirstMin: minSidebarWidth, FirstMax: maxSidebarWidth, SecondMin: restMin}
+}
+
 // windowConfig is the part of the window's layout yy keeps in config.json.
 type windowConfig = platform.WindowConfig
 
@@ -120,10 +151,14 @@ func (a *app) saveLayout() {
 	if w == a.cfg.Window {
 		return
 	}
+	a.cfgMu.Lock()
 	prev := a.cfg.Window
 	a.cfg.Window = w
+	a.cfgMu.Unlock()
 	if err := a.cfg.save(); err != nil {
+		a.cfgMu.Lock()
 		a.cfg.Window = prev
+		a.cfgMu.Unlock()
 		applog.Printf("window layout not saved: %v", err)
 	}
 }

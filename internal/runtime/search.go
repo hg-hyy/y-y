@@ -63,7 +63,7 @@ func WebSearch(ctx context.Context, query string, max int) (string, error) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; yy/0.1; desktop agent)")
 	req.Header.Set("Accept", "text/html")
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: checkFetchRedirect}
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err

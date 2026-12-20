@@ -67,6 +67,8 @@ func ReadMeta(dir string) (Meta, error) {
 		applog.Printf("session %s: meta.json is not signed by yy; ignoring its path and trust fields", filepath.Base(dir))
 		m.Worktree = ""
 		m.WorktreeBranch = ""
+		m.WorktreeBase = ""
+		m.Side = false
 		m.Trusted = false
 		m.ProjectPath = ""
 		m.Cwd = ""

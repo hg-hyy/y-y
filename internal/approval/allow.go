@@ -6,6 +6,7 @@ import (
 
 	"github.com/microsoft/agent-framework-go/agent/harness/toolapproval"
 
+	"yy/internal/guard"
 	"yy/internal/policy"
 	"yy/internal/sandbox"
 )
@@ -21,6 +22,10 @@ func ToolAllowedRule(allowed func(name, argsJSON string) bool) toolapproval.Auto
 		if c == nil || c.FunctionCall == nil {
 			return false, nil
 		}
+		// A remote turn never runs on remembered or standing allows.
+		if NoAuto(ctx) {
+			return false, nil
+		}
 		name, args := c.FunctionCall.Name, c.FunctionCall.Arguments
 		if !Rememberable(name) {
 			return false, nil
@@ -30,6 +35,12 @@ func ToolAllowedRule(allowed func(name, argsJSON string) bool) toolapproval.Auto
 			return false, nil
 		}
 		if policy.Explain(name, args) != nil || policy.IsDangerous(name, args) || policy.InterpreterWrite(name, args) {
+			return false, nil
+		}
+		if guardAsksOrDenies(name, args) {
+			// A user command or network rule that asks (or refuses) must not
+			// be skipped by a remembered or standing key: leave the call to
+			// the mode's own decision, which shows the dialog.
 			return false, nil
 		}
 		if ws, ok := sandbox.WorkspaceFrom(ctx); ok && policy.ShellWritesOutside(name, args, ws.Root) {
@@ -43,6 +54,22 @@ func ToolAllowedRule(allowed func(name, argsJSON string) bool) toolapproval.Auto
 		}
 		return allowed(name, args), nil
 	}
+}
+
+// guardAsksOrDenies reports whether the person's guard lists (or the built-in
+// plain-http rule) would ask about or refuse this call. A remembered or
+// standing allow may not skip an explicit ask rule.
+func guardAsksOrDenies(name, argsJSON string) bool {
+	if policy.PlaintextHTTP(name, argsJSON) != "" {
+		return true
+	}
+	if v, _, ok := guard.DecideCommand(name, argsJSON); ok && v != "allow" {
+		return true
+	}
+	if v, _, ok := guard.DecideNetwork(name, argsJSON); ok && v != "allow" {
+		return true
+	}
+	return false
 }
 
 // Rememberable reports whether "remember this tool for this session" applies
@@ -61,7 +88,7 @@ func Rememberable(name string) bool {
 		return false
 	}
 	switch n {
-	case "run_skill_script", "run_script", "browser_eval", "skill_install", "mcp_add", "ssh_file", "request_tools", "research":
+	case "run_skill_script", "run_script", "browser_eval", "skill_install", "mcp_add", "ssh_file", "request_tools", "research", "fanout":
 		return false
 	}
 	return true

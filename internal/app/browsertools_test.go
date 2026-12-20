@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -242,5 +244,24 @@ func TestDescribeBrowserCalls(t *testing.T) {
 			t.Errorf("describeCall(%s, %s) = (%q, %q, %q), want (%q, %q, \"\")",
 				tc.name, tc.args, lead, strong, tail, tc.lead, tc.strong)
 		}
+	}
+}
+
+// TestBrowserOpenRefusesLocalPage checks the model's browser_open never loads
+// a local HTML file into the trusted browser page: such a file opens only in
+// the untrusted artifact preview.
+func TestBrowserOpenRefusesLocalPage(t *testing.T) {
+	dir := t.TempDir()
+	page := filepath.Join(dir, "page.html")
+	if err := os.WriteFile(page, []byte("<h1>x</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: config{}}
+	out, err := a.browserOpen(context.Background(), tools.BrowserOpenInput{URL: page})
+	if err != nil {
+		t.Fatalf("unexpected Go error: %v", err)
+	}
+	if strings.Contains(out, "Opened") || !strings.Contains(out, "untrusted artifact preview") {
+		t.Fatalf("browser_open did not refuse a local page: %q", out)
 	}
 }

@@ -20,10 +20,17 @@ const DefaultToolCallsPerTurn = 30
 
 const (
 	// maxSameResults is how many times the same call may return the same
-	// result before the loop guard warns the model, and the next attempt is
-	// stopped. Screenshot tools are exempt from the success check: their text
-	// result is the same every time while the picture changes.
+	// result within loopWindow completed calls before the next attempt is
+	// stopped: the second identical result carries a warning note, the third
+	// occurrence is blocked. Screenshot tools are exempt from the success
+	// check: their text result is the same every time while the picture
+	// changes.
 	maxSameResults = 3
+	// loopWindow is how many of the newest completed calls the loop guard
+	// looks at. A signature repeated maxSameResults times within the window
+	// with the same result is a loop even when other calls sit between the
+	// repeats (A, B, A, B, A, B), which a run of consecutive repeats misses.
+	loopWindow = 6
 	// warnCallInputTokens and warnTurnInputTokens are the token counts at
 	// which yy.log gets a warning, so a runaway context shows up afterwards.
 	warnCallInputTokens = 100_000
@@ -45,9 +52,9 @@ type turnLimits struct {
 	calls   int
 	blocked int
 
-	lastSig    string
-	lastResult string
-	repeats    int
+	// recent holds the last loopWindow completed guardable calls, oldest
+	// first: the loop guard counts how often a signature repeated inside it.
+	recent []recentCall
 
 	usageCalls  int
 	inputTokens int64
@@ -67,6 +74,13 @@ func newTurnLimits(budget int) *turnLimits {
 		budget = DefaultToolCallsPerTurn
 	}
 	return &turnLimits{budget: budget, prices: models.Load()}
+}
+
+// recentCall is one completed tool call the loop guard remembers: its
+// signature (tool name and arguments) and the result text it returned.
+type recentCall struct {
+	sig    string
+	result string
 }
 
 // limitsKey carries the turn's guard through the run context.
@@ -127,31 +141,57 @@ func (l *turnLimits) begin(sig string) (msg string, stop bool) {
 		// in words; a second one stops the loop.
 		return fmt.Sprintf(toolBudgetNote, l.budget), l.blocked >= 2
 	}
-	if sig == l.lastSig && l.repeats >= maxSameResults {
+	if n, same := l.sameResultStreakLocked(sig); same && n+1 >= maxSameResults {
 		return fmt.Sprintf(loopGuardStop, maxSameResults), true
 	}
 	l.calls++
 	return "", false
 }
 
+// sameResultStreakLocked counts the completed calls in the window with this
+// signature and reports whether they all returned one identical result: the
+// next attempt could only repeat that result, so it is a loop. Calls whose
+// result keeps changing (a file the model is editing between reads) are not.
+func (l *turnLimits) sameResultStreakLocked(sig string) (int, bool) {
+	n := 0
+	first := ""
+	for _, e := range l.recent {
+		if e.sig != sig {
+			continue
+		}
+		if n == 0 {
+			first = e.result
+		} else if e.result != first {
+			return n, false
+		}
+		n++
+	}
+	return n, true
+}
+
 // finish watches a call's result for the repeated-failure / repeated-result
-// pattern. On the third identical result it returns a note to append to the
-// result, giving the model one chance to stop before the next attempt is
-// blocked.
+// pattern: the call joins the window, and when the same signature has now
+// returned the same result maxSameResults-1 times the model gets a warning
+// note before the next attempt is blocked.
 func (l *turnLimits) finish(sig, result string, guardable bool) (note string, stop bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !guardable {
-		l.lastSig, l.lastResult, l.repeats = "", "", 0
+		l.recent = nil
 		return "", false
 	}
-	if sig == l.lastSig && result == l.lastResult {
-		l.repeats++
-	} else {
-		l.lastSig, l.lastResult, l.repeats = sig, result, 1
+	l.recent = append(l.recent, recentCall{sig: sig, result: result})
+	if len(l.recent) > loopWindow {
+		l.recent = l.recent[len(l.recent)-loopWindow:]
 	}
-	if l.repeats == maxSameResults {
-		return fmt.Sprintf(loopGuardNote, maxSameResults), false
+	n := 0
+	for _, e := range l.recent {
+		if e.sig == sig && e.result == result {
+			n++
+		}
+	}
+	if n == maxSameResults-1 {
+		return fmt.Sprintf(loopGuardNote, n), false
 	}
 	return "", false
 }
@@ -198,6 +238,56 @@ func (l *turnLimits) ObserveUsage(u message.UsageDetails, conv int, model string
 	if u.InputTokenCount >= warnCallInputTokens {
 		applog.Printf("warning: model call %d (chat %d) sent %d input tokens; trim history or lower the context", n, conv, u.InputTokenCount)
 	}
+	if warnTurn {
+		applog.Printf("warning: chat %d turn used %d input tokens over %d model calls", conv, total, n)
+	}
+	if capHit {
+		applog.Printf("warning: chat %d turn spent %s, over the cost cap %s; stopping", conv, fmtUsageCost(spent), fmtUsageCost(capMicros))
+		if stop != nil {
+			stop()
+		}
+	}
+}
+
+// Calls returns how many tool calls this limiter has counted so far.
+func (l *turnLimits) Calls() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.calls
+}
+
+// Absorb folds another limiter's recorded usage (a fan-out branch's) into
+// this turn's totals: tokens, cost, the turn token warning and the cost cap
+// check. Branches run under their own limiter so their call budget and loop
+// guard stay separate, while the turn still pays for them.
+func (l *turnLimits) Absorb(other *turnLimits, conv int) {
+	if other == nil || l == other {
+		return
+	}
+	other.mu.Lock()
+	calls, in, cost := other.usageCalls, other.inputTokens, other.costMicros
+	other.mu.Unlock()
+	if calls == 0 && in == 0 && cost == 0 {
+		return
+	}
+	l.mu.Lock()
+	l.usageCalls += calls
+	n := l.usageCalls
+	l.inputTokens += in
+	total := l.inputTokens
+	warnTurn := !l.warnedTurn && total >= warnTurnInputTokens
+	if warnTurn {
+		l.warnedTurn = true
+	}
+	l.costMicros += cost
+	capHit := false
+	if l.costCap > 0 && l.costMicros > l.costCap && !l.costCapped {
+		l.costCapped = true
+		capHit = true
+	}
+	spent, capMicros := l.costMicros, l.costCap
+	stop := l.onCostCap
+	l.mu.Unlock()
 	if warnTurn {
 		applog.Printf("warning: chat %d turn used %d input tokens over %d model calls", conv, total, n)
 	}

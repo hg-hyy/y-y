@@ -290,3 +290,51 @@ func TestSmallWindowKeepsAQuarter(t *testing.T) {
 		t.Fatalf("first compacted message is not the summary: %v", out)
 	}
 }
+
+// TestIncrementalSummaryMergesPreviousSummary checks the second summary is
+// incremental: the previous [Summary] text moves into the system prompt under
+// "Previous summary", its old message is no longer sent as a message, and the
+// new messages follow as the delta to merge in.
+func TestIncrementalSummaryMergesPreviousSummary(t *testing.T) {
+	sum := &scriptedSummarizer{answers: []string{sixSectionSummary, sixSectionSummary}}
+	c := New(Config{WindowTokens: 10000, ReserveTokens: 2000, KeepRecentTokens: 5000}, sum)
+	items := longHistory()
+	out, res, err := c.Compact(context.Background(), items, false)
+	if err != nil || !res.Compacted || len(sum.requests) != 1 {
+		t.Fatalf("first compaction: res=%+v err=%v requests=%d", res, err, len(sum.requests))
+	}
+	if sys := sum.requests[0][0].String(); strings.Contains(sys, "Previous summary") {
+		t.Fatalf("the first request was already incremental: %q", sys)
+	}
+	next := append(append([]*message.Message(nil), out...),
+		msg(message.RoleUser, strings.Repeat("new delta line. ", 3000)),
+		msg(message.RoleAssistant, "recent answer 2"))
+	out2, res2, err := c.Compact(context.Background(), next, false)
+	if err != nil || !res2.Compacted {
+		t.Fatalf("second compaction: res=%+v err=%v", res2, err)
+	}
+	if len(sum.requests) != 2 {
+		t.Fatalf("summarizer requests = %d, want 2", len(sum.requests))
+	}
+	second := sum.requests[1]
+	sys := second[0].String()
+	if !strings.Contains(sys, "## Previous summary") || !strings.Contains(sys, "Keep the work going.") {
+		t.Fatalf("second request system prompt has no previous summary:/n%s", sys)
+	}
+	delta := false
+	for _, m := range second[1:] {
+		s := m.String()
+		if strings.Contains(s, "[Summary]") {
+			t.Fatalf("the old summary message was sent again as a message: %q", s)
+		}
+		if strings.Contains(s, "new delta line.") {
+			delta = true
+		}
+	}
+	if !delta {
+		t.Fatalf("the delta messages are missing from the second request: %v", second)
+	}
+	if len(out2) == 0 || !strings.HasPrefix(out2[0].String(), "[Summary]\n") {
+		t.Fatalf("the updated summary is not first: %v", out2)
+	}
+}

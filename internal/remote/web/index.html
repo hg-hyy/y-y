@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>yy 远程接管</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <strong>yy</strong>
+  <span id="conn" class="muted">未连接</span>
+</header>
+<main>
+  <section id="view-pair" class="view">
+    <h1>连接电脑</h1>
+    <p class="muted">输入桌面端「远程接管」卡片上的 6 位配对码。首次连接时请核对浏览器显示的证书指纹与桌面端一致。</p>
+    <label>配对码<input id="pair-code" inputmode="numeric" maxlength="7" placeholder="384712" autocomplete="one-time-code"></label>
+    <label>设备名称<input id="pair-name" maxlength="40" placeholder="我的手机"></label>
+    <button id="pair-btn" class="primary">配对这台手机</button>
+    <p id="pair-msg" class="muted"></p>
+  </section>
+
+  <section id="view-sessions" class="view hidden">
+    <div class="row"><h1>会话</h1><button id="refresh-sessions">刷新</button></div>
+    <p class="muted">只显示桌面端选定的远程工作区里的会话。</p>
+    <ul id="session-list" class="list"></ul>
+  </section>
+
+  <section id="view-chat" class="view hidden">
+    <div class="row"><button id="back-sessions">‹ 会话</button><strong id="chat-title">对话</strong><button id="screen-btn">看桌面</button></div>
+    <div id="screen-box" class="card hidden">
+      <div class="row"><span id="screen-cap" class="muted"></span><button id="screen-close">关闭</button></div>
+      <img id="screen-img" alt="桌面截图">
+    </div>
+    <div id="messages" class="messages"></div>
+    <div id="pending"></div>
+    <form id="composer" class="row">
+      <input id="prompt" placeholder="发消息…" autocomplete="off">
+      <button class="primary" type="submit">发送</button>
+    </form>
+    <p id="chat-msg" class="muted"></p>
+  </section>
+
+  <section id="view-device" class="view hidden">
+    <h1>这台设备</h1>
+    <p id="device-line"></p>
+    <p class="muted">写入与桌面控制只能在桌面端逐设备开启；远程审批没有「记住允许」。</p>
+    <button id="revoke-btn" class="danger">移除本设备</button>
+  </section>
+</main>
+<nav>
+  <button data-tab="sessions">会话</button>
+  <button data-tab="chat">对话</button>
+  <button data-tab="device">设备</button>
+</nav>
+<script src="app.js"></script>
+</body>
+</html>

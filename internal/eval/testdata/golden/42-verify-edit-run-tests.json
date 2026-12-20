@@ -1,0 +1,40 @@
+{
+  "id": "verify-edit-run-tests",
+  "prompt": "Make Greet return hello instead of hi, then run go test to confirm.",
+  "sandbox": "off",
+  "files": {
+    "go.mod": "module example.com/verify\n\ngo 1.21\n",
+    "greet.go": "package verify\n\nfunc Greet() string {\n    return \"hi\"\n}\n",
+    "greet_test.go": "package verify\n\nimport \"testing\"\n\nfunc TestGreet(t *testing.T) {\n    if got := Greet(); got != \"hello\" {\n        t.Fatalf(\"Greet() = %q, want hello\", got)\n    }\n}\n"
+  },
+  "script": [
+    {
+      "tool": "edit_file",
+      "args": "{\"path\": \"greet.go\", \"old_text\": \"return \\\"hi\\\"\", \"new_text\": \"return \\\"hello\\\"\"}"
+    },
+    {
+      "tool": "bash",
+      "args": "{\"command\": \"go test ./...\"}"
+    },
+    {
+      "text": "Changed Greet to return hello; go test ./... passes."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "edit_file",
+      "bash"
+    ],
+    "tool_results_contain": [
+      "ok  \texample.com/verify"
+    ],
+    "final_contains": [
+      "go test ./... passes"
+    ],
+    "files": {
+      "greet.go": "package verify\n\nfunc Greet() string {\n    return \"hello\"\n}\n"
+    },
+    "max_steps": 3,
+    "max_tool_calls": 2
+  }
+}

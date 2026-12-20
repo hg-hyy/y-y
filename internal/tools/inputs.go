@@ -24,6 +24,11 @@ type EditInput struct {
 	ReplaceAll bool   `json:"replace_all,omitempty" jsonschema:"replace every match"`
 }
 
+// OpenArtifactInput is open_artifact's arguments.
+type OpenArtifactInput struct {
+	Path string `json:"path"`
+}
+
 // BashInput is bash's arguments.
 type BashInput struct {
 	Command     string `json:"command"`
@@ -45,6 +50,14 @@ type RGInput struct {
 type AskUserInput struct {
 	Question string   `json:"question"`
 	Options  []string `json:"options,omitempty" jsonschema:"suggested answers as buttons"`
+}
+
+// FanoutInput is fanout's arguments: up to three independent research
+// questions to run in parallel, each in its own read-only subagent context,
+// and the report cap per question.
+type FanoutInput struct {
+	Questions   []string `json:"questions" jsonschema:"1-3 independent self-contained questions to research in parallel"`
+	MaxCharsPer int      `json:"max_chars_per,omitempty" jsonschema:"report cap per question in characters (default 4000, max 8000)"`
 }
 
 // SearchInput is web_search's arguments.

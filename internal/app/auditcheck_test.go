@@ -86,7 +86,7 @@ func TestRedLineRefusalIsAudited(t *testing.T) {
 		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: `{"command":"bcdedit"}`}},
 		modelTurn{text: "refused"},
 	)
-	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "network"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "ask"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

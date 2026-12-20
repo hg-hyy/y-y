@@ -29,6 +29,7 @@ func (a *app) filesPanel() {
 			a.iconButton(tr("Up one level", "上一级"), kit.ChevronUpIcon, a.dirUp)
 			ui.Text(func() string { return a.shortDir() }).
 				Style(s.Grow(1), s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(1), s.Padding(0, 4))
+			a.iconButton(tr("Worktree", "工作树"), kit.ForkIcon, a.openWorktreeDialog)
 			a.iconButton(tr("Choose a folder", "选择文件夹"), kit.FolderIcon, a.pickDir)
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))

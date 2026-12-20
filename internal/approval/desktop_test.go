@@ -22,13 +22,13 @@ func TestDesktopToolsAskInEveryModeButUnsafe(t *testing.T) {
 		for _, tc := range []struct {
 			mode Mode
 			want Verdict
-		}{{Auto, Ask}, {Network, Ask}, {Always, Ask}, {Unsafe, Allow}} {
+		}{{Auto, Ask}, {AskAll, Ask}, {AskAll, Ask}, {Unsafe, Allow}} {
 			if got := tc.mode.Decide(name, `{}`).Verdict; got != tc.want {
 				t.Errorf("%s in %s = %v, want %v", name, tc.mode, got, tc.want)
 			}
 		}
 	}
-	for _, mode := range []Mode{Auto, Network, Always, Unsafe} {
+	for _, mode := range []Mode{Auto, AskAll, AskAll, Unsafe} {
 		d := mode.Decide("desktop_keyboard", `{"action":"key","keys":"win+r"}`)
 		if d.Verdict != Deny || !strings.Contains(d.Reason, "Win+R") {
 			t.Errorf("%s desktop_keyboard win+r = %v %q, want Deny with the reason", mode, d.Verdict, d.Reason)

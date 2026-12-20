@@ -118,6 +118,10 @@ func TestShortcutRecorderCapturesKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	// The Reply style card sits above the shortcuts, so the Show window
+	// field starts below the fold of the 620-high dialog.
+	tt.Scroll(ui.Point{X: 560, Y: 400}, 0, 200)
+	tt.Frame()
 	if err := tt.Click("Show window"); err != nil {
 		t.Fatal(err)
 	}

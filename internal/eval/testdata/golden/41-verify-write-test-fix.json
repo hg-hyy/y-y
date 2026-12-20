@@ -1,0 +1,52 @@
+{
+  "id": "verify-write-test-fix",
+  "prompt": "Add a failing test for Add (it should return 5 for Add(2, 3)), run go test, fix Add, and run go test again.",
+  "sandbox": "off",
+  "files": {
+    "go.mod": "module example.com/verify\n\ngo 1.21\n",
+    "add.go": "package verify\n\nfunc Add(a, b int) int {\n    return a - b\n}\n"
+  },
+  "script": [
+    {
+      "tool": "write_file",
+      "args": "{\"path\": \"add_test.go\", \"content\": \"package verify\\n\\nimport \\\"testing\\\"\\n\\nfunc TestAdd(t *testing.T) {\\n    if got := Add(2, 3); got != 5 {\\n        t.Fatalf(\\\"Add(2, 3) = %d, want 5\\\", got)\\n    }\\n}\\n\"}"
+    },
+    {
+      "tool": "bash",
+      "args": "{\"command\": \"go test ./...\"}"
+    },
+    {
+      "tool": "edit_file",
+      "args": "{\"path\": \"add.go\", \"old_text\": \"return a - b\", \"new_text\": \"return a + b\"}"
+    },
+    {
+      "tool": "bash",
+      "args": "{\"command\": \"go test ./...\"}"
+    },
+    {
+      "text": "Wrote a failing test for Add, fixed Add to add instead of subtract, and go test now passes."
+    }
+  ],
+  "expect": {
+    "tools": [
+      "write_file",
+      "bash",
+      "edit_file",
+      "bash"
+    ],
+    "tool_results_contain": [
+      "--- FAIL: TestAdd",
+      "FAIL\texample.com/verify",
+      "ok  \texample.com/verify"
+    ],
+    "final_contains": [
+      "go test now passes"
+    ],
+    "files": {
+      "add.go": "package verify\n\nfunc Add(a, b int) int {\n    return a + b\n}\n",
+      "add_test.go": "package verify\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n    if got := Add(2, 3); got != 5 {\n        t.Fatalf(\"Add(2, 3) = %d, want 5\", got)\n    }\n}\n"
+    },
+    "max_steps": 5,
+    "max_tool_calls": 4
+  }
+}

@@ -1,11 +1,9 @@
 package app
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -61,93 +59,16 @@ func (a *app) activeDoc() *docTab {
 	return nil
 }
 
-// docPanel is the editor with its file tabs: the text, or what Markdown makes
-// of it, and the file it saves to.
+// docPanel is the editor with its file tabs: one bar with the tabs and the
+// file's actions, then the text, or what Markdown makes of it, and the file
+// it saves to.
 func (a *app) docPanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.Align(s.Center), s.Gap(4),
-			s.Padding(0, 5)).Children(func() {
-			ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Gap(6), s.Padding(0, 4)).Children(func() {
-				ui.Icon(kit.DocIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
-				ui.Text(func() string { return a.docName() }).
-					Style(s.FontSize(12), s.TextColor(fgText), s.MaxLines(1))
-				ui.Show(func() bool { return a.docDirty.Get() }, func() {
-					ui.Box().Style(s.Width(5), s.Height(5), s.Radius(3), s.Background(fgAccent))
-				}, nil)
-			})
-			a.iconButton(tr("Open a file", "打开文件"), kit.FolderIcon, a.openDoc)
-			ui.Show(func() bool { return a.docImg.Get() == nil }, func() {
-				a.iconToggleButton(func() string {
-					if a.docView.Get() == 0 {
-						return tr("Preview", "预览")
-					}
-					return tr("Edit", "编辑")
-				}, func() *ui.SVG {
-					if a.docView.Get() == 0 {
-						return kit.EyeIcon
-					}
-					return kit.PencilIcon
-				}, func() {
-					if a.docView.Peek() == 0 {
-						a.docView.Set(1)
-					} else {
-						a.docView.Set(0)
-					}
-				})
-				a.iconButton(tr("Save", "保存"), kit.SaveIcon, a.saveDoc)
-			}, func() {
-				ui.Text(func() string {
-					b := a.docImg.Get()
-					if b == nil {
-						return ""
-					}
-					w, h := b.Size()
-					return fmt.Sprintf("%d × %d", w, h)
-				}).Style(s.FontSize(11.5), s.TextColor(fgMuted))
-			})
-		})
-		ui.Show(func() bool { return len(a.docTabs.Get()) > 0 }, a.docTabBar, nil)
+		a.docTopRow()
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Show(func() bool { return a.docImg.Get() != nil }, a.docImageView, func() {
 			ui.Show(func() bool { return a.docView.Get() == 0 }, a.docEditor, a.docPreview)
 		})
-	})
-}
-
-// docTabBar lists the open files, the one on show marked, each with a close
-// button. A dirty file keeps a dot until it is saved.
-func (a *app) docTabBar() {
-	ui.ScrollView().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 5)).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
-			ui.For(a.docTabs, func(t *docTab) int { return t.id }, func(t *docTab) {
-				a.docTabRow(t)
-			})
-		})
-	})
-}
-
-func (a *app) docTabRow(t *docTab) {
-	ui.Row().Style(s.Align(s.Center), s.Radius(7),
-		s.Background(func() s.Color {
-			if a.docSel.Get() == t.id {
-				return bgFieldHover
-			}
-			return s.Transparent
-		})).Children(func() {
-		ui.ButtonBase().Label(t.name()).Tooltip(t.path).
-			OnClick(func() { a.activateDoc(t.id) }).
-			Style(s.Height(24), s.Padding(0, 8), s.Radius(7), s.Cursor(s.CursorPointer),
-				s.Hover(s.Background(bgField))).Children(func() {
-			ui.Text(t.name()).Style(s.FontSize(11.5), s.MaxLines(1), s.TextColor(fgText))
-			ui.Show(func() bool { return t.dirty() }, func() {
-				ui.Box().Style(s.Width(5), s.Height(5), s.Radius(3), s.MarginLeft(2), s.Background(fgAccent))
-			}, nil)
-		})
-		ui.ButtonBase().Label(tr("Close ", "关闭 ")+t.name()).Tooltip(tr("Close", "关闭")).
-			OnClick(func() { a.requestCloseDoc(t) }).
-			Style(s.Width(20), s.Height(20), s.Radius(6), s.Cursor(s.CursorPointer),
-				s.Hover(s.Background(bgField))).
-			Children(func() { ui.Icon(kit.CloseIcon).Style(s.FontSize(10), s.TextColor(fgMuted)) })
 	})
 }
 

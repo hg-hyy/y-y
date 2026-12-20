@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/microsoft/agent-framework-go/message"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"yy/internal/audit"
@@ -281,5 +282,54 @@ func TestWorkspaceRootRejectsHomeAndDriveRoot(t *testing.T) {
 	code, out, errOut := runCLI(t, "help")
 	if code != 0 || !strings.Contains(out, "--allow-bash") {
 		t.Errorf("help does not mention --allow-bash: %q %q", out, errOut)
+	}
+}
+
+// TestReadSessionHidesContextAndHarness checks yy_read_session shows only
+// what the person typed: the <context> block of a first message is dropped
+// before truncation (even when it is longer than the 4000-rune cap) and
+// harness meter notes are skipped.
+func TestReadSessionHidesContextAndHarness(t *testing.T) {
+	isolateMCP(t)
+	root := t.TempDir()
+	dir, err := transcript.SessionDir("chat-ctx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := transcript.WriteMeta(dir, transcript.Meta{Title: "ctx chat", Cwd: root, Turn: 1}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := transcript.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := message.New(&message.TextContent{Text: "你好！"})
+	answer.Role = message.RoleAssistant
+	longContext := "<context>\n<memory>" + strings.Repeat("x", 6000) + "</memory>\n</context>\n\n你好"
+	st.ReplaceItems([]*message.Message{
+		message.NewText(longContext),
+		answer,
+		message.NewText("[harness] turn 1 | context 5,067 tokens | total in 5,067"),
+		message.NewText("再说一次"),
+	})
+	srv := NewToolServer(root, false)
+	cs, ctx := connectServer(t, srv)
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_read_session", Arguments: map[string]any{"id": "chat-ctx"}})
+	if err != nil || res.IsError {
+		t.Fatalf("read session: %v %+v", err, res)
+	}
+	text := callResultText(res)
+	for _, bad := range []string{"<context>", "</context>", "[harness]", "xxxx"} {
+		if strings.Contains(text, bad) {
+			t.Errorf("yy_read_session leaked %q: %q", bad, text)
+		}
+	}
+	for _, want := range []string{"user: 你好", "assistant: 你好！", "user: 再说一次"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("yy_read_session lacks %q: %q", want, text)
+		}
 	}
 }

@@ -34,7 +34,7 @@ func (k shotSink) PutImage(_ context.Context, callID string, data []byte, mediaT
 // themselves live in the runtime kernel; the app supplies the gateway
 // threshold, the chat's outputs folder and the shot store.
 func (a *app) mcpGroups(client *mcp.Client) []mcpGroup {
-	return runtime.MCPGroups(client, a.cfg.MCP.gatewayThreshold(), a.saveOutputFile, shotSink{a.shots})
+	return runtime.MCPGroups(client, a.cfgCopy().MCP.gatewayThreshold(), a.saveOutputFile, shotSink{a.shots})
 }
 
 // mcpTools lists every configured server's tools flattened, without the

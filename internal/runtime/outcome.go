@@ -13,6 +13,10 @@ const (
 	// EmptyTurnNote tells the model its previous turn ended with neither an
 	// answer nor a tool call, so the next request is not a silent retry.
 	EmptyTurnNote = "[harness] the previous turn ended without any answer text or tool call. Answer the user's message directly next time."
+	// WallClockNote replaces the stopped-turn note when the per-turn
+	// wall-clock limit ends a turn: it names what was done (how many tool
+	// calls, the last one) and says the rest of the task was left undone.
+	WallClockNote = "[harness] this turn hit its %s wall-clock limit and was stopped. Done: %d tool call(s)%s. Not done: whatever the task still needs after that point; the work above is kept. Continue from it when the user asks, or raise tools.max_turn_seconds in config.json."
 )
 
 // TurnOutcome is how a turn ended, written to the session journal's turn_end
@@ -32,6 +36,8 @@ const (
 	OutcomeStopped TurnOutcome = "stopped"
 	// OutcomeCostCapped is a turn stopped by the per-turn cost cap.
 	OutcomeCostCapped TurnOutcome = "cost_capped"
+	// OutcomeTimedOut is a turn stopped by the per-turn wall-clock limit.
+	OutcomeTimedOut TurnOutcome = "timed_out"
 )
 
 // ClassifyTurn names how a finished turn ended from its last finish reason,

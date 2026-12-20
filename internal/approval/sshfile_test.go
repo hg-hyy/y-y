@@ -23,8 +23,8 @@ func TestSSHFileApproval(t *testing.T) {
 		want Verdict
 	}{
 		{Auto, Ask},
-		{Network, Ask},
-		{Always, Ask},
+		{AskAll, Ask},
+		{AskAll, Ask},
 		{Unsafe, Allow},
 	} {
 		if got := tc.mode.Decide("ssh_file", args).Verdict; got != tc.want {

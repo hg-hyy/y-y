@@ -22,7 +22,7 @@ import (
 // switches, whether this platform has the desktop tools, and whether the MCP
 // gateway is mounted.
 func (a *app) surfaceOptions() toolsurface.Options {
-	return a.cfg.surfaceOptions(desktop.Supported(), a.requestToolsOn())
+	return a.cfgCopy().surfaceOptions(desktop.Supported(), a.requestToolsOn())
 }
 
 // toolsOn reports whether the tool surface enables the named tool.
@@ -39,7 +39,8 @@ func (a *app) toolsOn(name string) bool {
 // servers' tools: plan and grill mode start no MCP server, and without a
 // configured, mounted server there is nothing to request.
 func (a *app) requestToolsOn() bool {
-	return !a.readOnlyOn() && a.cfg.MCP.mountTools() && len(enabledMCPServers(a.cfg.MCPServers)) > 0
+	cfg := a.cfgCopy()
+	return !a.readOnlyOn() && cfg.MCP.mountTools() && len(enabledMCPServers(cfg.MCPServers)) > 0
 }
 
 // planOn reports whether the session-only read-only plan mode is on.
@@ -56,6 +57,12 @@ func (a *app) planTools() []tool.Tool {
 		}, func(ctx context.Context, in tools.ReadInput) (string, error) {
 			return toolText(a.workspace(ctx).Read(in.Path, in.Offset, in.Tail))
 		})),
+		functool.MustNew(functool.Config{
+			Name:        "open_artifact",
+			Description: "Show a workspace file you wrote in yy's side panel: HTML and SVG open in the untrusted preview, Markdown and other text in the editor.",
+		}, func(ctx context.Context, in tools.OpenArtifactInput) (string, error) {
+			return a.openArtifactPath(ctx, in.Path)
+		}),
 		functool.MustNew(functool.Config{
 			Name:        "calculate",
 			Description: "Evaluate an arithmetic expression and return the number.",
@@ -109,8 +116,9 @@ func (a *app) planTools() []tool.Tool {
 	return list
 }
 
-// toolsMinimal reports whether only the four basic tools are mounted: unsafe
-// mode always mounts them, and /tools on does for the session.
+// toolsMinimal reports whether only the basic tools are mounted: read_file,
+// write_file, edit_file, bash and rg. Unsafe mode always mounts them, and
+// /tools on does for the session.
 func (a *app) toolsMinimal() bool {
 	if a.approval != nil && a.mode() == approval.Unsafe {
 		return true
@@ -165,6 +173,12 @@ func (a *app) tools() []tool.Tool {
 			return a.runBash(ctx, in)
 		})),
 		functool.MustNew(functool.Config{
+			Name:        "open_artifact",
+			Description: "Show a workspace file you wrote in yy's side panel: HTML and SVG open in the untrusted preview, Markdown and other text in the editor.",
+		}, func(ctx context.Context, in tools.OpenArtifactInput) (string, error) {
+			return a.openArtifactPath(ctx, in.Path)
+		}),
+		functool.MustNew(functool.Config{
 			Name:        "calculate",
 			Description: "Evaluate an arithmetic expression and return the number.",
 			ArgName:     "expression",
@@ -183,8 +197,10 @@ func (a *app) tools() []tool.Tool {
 		})),
 	}
 	if a.toolsMinimal() {
-		// Basic tools only: read_file, write_file, edit_file and bash.
-		return list[:4]
+		// Basic tools only: read_file, write_file, edit_file, bash and rg.
+		// rg is made after open_artifact and calculate, so it is picked out
+		// by its place in the list rather than cut off with the first four.
+		return []tool.Tool{list[0], list[1], list[2], list[3], list[6]}
 	}
 	if a.toolsOn("fetch_url") {
 		list = append(list,
@@ -293,7 +309,7 @@ func (a *app) tools() []tool.Tool {
 		})))
 	}
 	if a.toolsOn("research") {
-		list = append(list, a.researchTool())
+		list = append(list, a.researchTool(), a.fanoutTool())
 	}
 	list = append(list, a.asyncTools()...)
 	return list

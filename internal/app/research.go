@@ -92,6 +92,16 @@ func (a *app) researchToolPool() []tool.Tool {
 	return pool
 }
 
+// researchOpts are the per-run settings of one subagent run: the report
+// character cap, the run timeout and the fan-out item ordinal (1..3, used in
+// the record file name). Zero values use the defaults: researchMaxChars,
+// researchTimeout and no ordinal.
+type researchOpts struct {
+	maxChars int
+	timeout  time.Duration
+	item     int
+}
+
 // research runs the read-only research subagent for one question: a separate
 // agent with a fresh session and no transcript of its own, so the main chat
 // only receives the question it was asked and the report it returns. The
@@ -99,6 +109,12 @@ func (a *app) researchToolPool() []tool.Tool {
 // returns its report, or an "Error: ..." text the main agent can read and
 // recover from.
 func (a *app) research(ctx context.Context, question string) string {
+	return a.researchOne(ctx, question, researchOpts{})
+}
+
+// researchOne runs the read-only research subagent once with the options of a
+// single research call or one fan-out branch: its own report cap and timeout.
+func (a *app) researchOne(ctx context.Context, question string, ro researchOpts) string {
 	q := strings.TrimSpace(question)
 	if q == "" {
 		return "Error: pass the research question as question."
@@ -107,12 +123,21 @@ func (a *app) research(ctx context.Context, question string) string {
 	if len(pool) == 0 {
 		return "Error: no read-only tools are mounted for the research subagent in this session."
 	}
+	maxChars := ro.maxChars
+	if maxChars <= 0 {
+		maxChars = researchMaxChars
+	}
+	timeout := ro.timeout
+	if timeout <= 0 {
+		timeout = researchTimeout
+	}
+	cfg := a.cfgCopy()
 	client := openai.NewClient(
-		option.WithAPIKey(a.cfg.APIKey),
-		option.WithBaseURL(a.cfg.BaseURL),
+		option.WithAPIKey(cfg.APIKey),
+		option.WithBaseURL(cfg.BaseURL),
 	)
-	ag := newProviderAgent(client, a.cfg, openaiprovider.AgentConfig{
-		Model: a.cfg.Model,
+	ag := newProviderAgent(client, cfg, openaiprovider.AgentConfig{
+		Model: cfg.Model,
 		Config: agent.Config{
 			Name:        "yy-research",
 			Description: "a read-only research subagent",
@@ -131,7 +156,7 @@ func (a *app) research(ctx context.Context, question string) string {
 	if err != nil {
 		return "Error: research subagent could not start: " + err.Error()
 	}
-	runCtx, cancel := context.WithTimeout(ctx, researchTimeout)
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	opts := []agent.Option{
 		agent.WithSession(sess),
@@ -160,7 +185,7 @@ func (a *app) research(ctx context.Context, question string) string {
 			return
 		}
 		if lim != nil {
-			lim.ObserveUsage(update.Usage(), conv, a.cfg.Model)
+			lim.ObserveUsage(update.Usage(), conv, cfg.Model)
 		}
 		for _, ct := range update.Contents {
 			switch c := ct.(type) {
@@ -180,17 +205,17 @@ func (a *app) research(ctx context.Context, question string) string {
 		status := "failed"
 		if runCtx.Err() != nil {
 			status = "stopped"
-			applog.Printf("research subagent stopped (chat %d, model %s): %v", conv, a.cfg.Model, runCtx.Err())
+			applog.Printf("research subagent stopped (chat %d, model %s): %v", conv, cfg.Model, runCtx.Err())
 			saveResearchRecord(ctx, researchRecord{
-				Question: q, Model: a.cfg.Model, Chat: conv, Status: status,
+				Question: q, Model: cfg.Model, Chat: conv, Status: status, Item: ro.item,
 				Error: runCtx.Err().Error(), Steps: steps,
 				ElapsedMS: time.Since(start).Milliseconds(),
 			})
 			return "Error: research subagent stopped: " + runCtx.Err().Error()
 		}
-		applog.Printf("research subagent failed (chat %d, model %s): %v", conv, a.cfg.Model, err)
+		applog.Printf("research subagent failed (chat %d, model %s): %v", conv, cfg.Model, err)
 		saveResearchRecord(ctx, researchRecord{
-			Question: q, Model: a.cfg.Model, Chat: conv, Status: status,
+			Question: q, Model: cfg.Model, Chat: conv, Status: status, Item: ro.item,
 			Error: err.Error(), Steps: steps,
 			ElapsedMS: time.Since(start).Milliseconds(),
 		})
@@ -199,16 +224,16 @@ func (a *app) research(ctx context.Context, question string) string {
 	text := strings.TrimSpace(report.String())
 	if text == "" {
 		saveResearchRecord(ctx, researchRecord{
-			Question: q, Model: a.cfg.Model, Chat: conv, Status: "empty",
+			Question: q, Model: cfg.Model, Chat: conv, Status: "empty", Item: ro.item,
 			Steps: steps, ElapsedMS: time.Since(start).Milliseconds(),
 		})
 		return "Error: research subagent returned no report."
 	}
-	out := truncateReport(text, researchMaxChars)
+	out := truncateReport(text, maxChars)
 	applog.Printf("research subagent finished (chat %d, model %s): %d tool calls, %d chars in %s",
-		conv, a.cfg.Model, steps, len(text), time.Since(start).Round(time.Millisecond))
+		conv, cfg.Model, steps, len(text), time.Since(start).Round(time.Millisecond))
 	saveResearchRecord(ctx, researchRecord{
-		Question: q, Model: a.cfg.Model, Chat: conv, Status: "ok",
+		Question: q, Model: cfg.Model, Chat: conv, Status: "ok", Item: ro.item,
 		Steps: steps, Chars: utf8.RuneCountInString(out), Report: out,
 		ElapsedMS: time.Since(start).Milliseconds(),
 	})
@@ -221,9 +246,12 @@ func (a *app) research(ctx context.Context, question string) string {
 // calls and tool results stay in its separate session and never enter the
 // main transcript; this record is the audit trail the person can open.
 type researchRecord struct {
-	Question  string `json:"question"`
-	Model     string `json:"model"`
-	Chat      int    `json:"chat"`
+	Question string `json:"question"`
+	Model    string `json:"model"`
+	Chat     int    `json:"chat"`
+	// Item is the fan-out ordinal (1..3) of the question, 0 for a single
+	// research call.
+	Item      int    `json:"item,omitempty"`
 	Status    string `json:"status"`
 	Error     string `json:"error,omitempty"`
 	Steps     int    `json:"steps"`
@@ -257,7 +285,11 @@ func saveResearchRecord(ctx context.Context, rec researchRecord) string {
 		applog.Printf("could not encode the research record: %v", err)
 		return ""
 	}
-	path := filepath.Join(outDir, fmt.Sprintf("research-turn-%04d-%d.json", rc.turn, time.Now().UnixNano()))
+	name := fmt.Sprintf("research-turn-%04d-%d.json", rc.turn, time.Now().UnixNano())
+	if rec.Item > 0 {
+		name = fmt.Sprintf("research-turn-%04d-q%d-%d.json", rc.turn, rec.Item, time.Now().UnixNano())
+	}
+	path := filepath.Join(outDir, name)
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		applog.Printf("could not save the research record: %v", err)
 		return ""
@@ -274,20 +306,26 @@ func truncateReport(s string, max int) string {
 	return string(r[:max]) + "\n…(report truncated)"
 }
 
-// researchGate enforces the read-only policy on the subagent's own tool
-// calls: only the research tool set may run, red lines and sandbox denials
-// refuse the call, and an ask (a path rule, a dangerous call) fails closed
-// because the subagent has no dialog to ask through. The parent's call to
-// research was already approved by the person's mode, so the allowed
-// read-only calls inside need no second prompt.
+// researchGate enforces the read-only policy on the research subagent's own
+// tool calls. The parent's call to research was already approved by the
+// person's mode, so the allowed read-only calls inside need no second prompt.
 func researchGate(a *app) agent.Middleware {
+	return readOnlyGate(a, "the read-only research subagent")
+}
+
+// readOnlyGate enforces the read-only policy on an agent's tool calls (the
+// research subagent, a side chat): only the research tool set may run, red
+// lines and sandbox denials refuse the call, and an ask (a path rule, a
+// dangerous call) fails closed because the agent has no dialog to ask
+// through. who names the agent in the refusal texts.
+func readOnlyGate(a *app, who string) agent.Middleware {
 	return agent.Hooks{Function: func(next func(context.Context) (any, error), ctx context.Context, inv *agent.FunctionInvocationContext) (any, error) {
 		if inv == nil || inv.Function == nil {
 			return next(ctx)
 		}
 		name := inv.Function.Name()
 		if !researchTools[name] {
-			return fmt.Sprintf("Error: the read-only research subagent may not call %s.", name), nil
+			return fmt.Sprintf("Error: %s may not call %s.", who, name), nil
 		}
 		call := approval.Call{CallID: inv.CallID, Name: name, Arguments: inv.Arguments}
 		if p := policy.Explain(name, inv.Arguments); p != nil {
@@ -308,9 +346,9 @@ func researchGate(a *app) agent.Middleware {
 		default:
 			reason := d.Reason
 			if reason == "" {
-				reason = "this call needs approval and the subagent cannot ask the user"
+				reason = "this call needs approval and " + who + " cannot ask the user"
 			}
-			return "Error: the read-only research subagent may not run " + name + " here: " + reason, nil
+			return "Error: " + who + " may not run " + name + " here: " + reason, nil
 		}
 	}}
 }

@@ -78,7 +78,9 @@ func (a *app) saveProjects() {
 		}
 		cfg = append(cfg, pc)
 	}
+	a.cfgMu.Lock()
 	a.cfg.Projects = cfg
+	a.cfgMu.Unlock()
 	if err := a.cfg.save(); err != nil && a.c != nil {
 		a.c.Toast(tr("Could not save the projects: ", "无法保存项目：") + err.Error())
 	}
@@ -169,7 +171,7 @@ func (a *app) latestChat(proj int) *conversation {
 	var best *conversation
 	var at time.Time
 	for _, c := range a.convs.Peek() {
-		if c.proj != proj {
+		if c.proj != proj || c.side {
 			continue
 		}
 		if t := a.lastActive(c); best == nil || t.After(at) {
@@ -266,7 +268,7 @@ func (a *app) refreshChats() {
 	all := a.convs.Peek()
 	out := make([]*conversation, 0, len(all))
 	for _, c := range all {
-		if c.proj == 0 {
+		if c.proj == 0 && !c.side {
 			out = append(out, c)
 		}
 	}
@@ -286,7 +288,7 @@ func (a *app) chatsIn(proj int) []*conversation {
 	}
 	out := []*conversation{}
 	for _, c := range a.convs.Get() {
-		if c.proj == proj {
+		if c.proj == proj && !c.side {
 			out = append(out, c)
 		}
 	}

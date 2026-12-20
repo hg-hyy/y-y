@@ -290,18 +290,7 @@ func (a *app) openArtifact(art *artifact) {
 	if art == nil || art.path == "" {
 		return
 	}
-	a.panel.Set(true)
-	if isPreviewPage(art.path) {
-		a.previewPage(art.path)
-		return
-	}
-	a.openFile(art.path)
-	switch strings.ToLower(filepath.Ext(art.path)) {
-	case ".md", ".markdown":
-		a.docView.Set(1)
-	default:
-		a.docView.Set(0)
-	}
+	a.showInPanel(art.path)
 }
 
 // isPreviewPage reports whether a file is a page the untrusted preview shows:

@@ -1,10 +1,8 @@
 package app
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
-	"yy/internal/ui/kit"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -119,34 +117,30 @@ type docImageState struct {
 	zoom int
 }
 
-// docImageView shows the image the editor panel is previewing: zoom controls
-// above it, and the image fitted inside the panel or at its zoomed size in a
-// canvas that scrolls both ways.
+// docImageView shows the image the editor panel is previewing: fitted inside
+// the panel or at its zoomed size in a canvas that scrolls both ways. The
+// zoom controls sit in the panel's top bar beside the tabs.
 func (a *app) docImageView() {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 8, 8, 8), s.Gap(6)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2)).Children(func() {
-			a.iconButton(tr("Zoom out", "缩小"), kit.MinusIcon, a.docZoomOut)
-			ui.Text(func() string {
-				z := a.docZoom.Get()
-				if z <= 0 {
-					return tr("Fit", "适应")
-				}
-				return fmt.Sprintf("%d%%", z)
-			}).Style(s.FontSize(11.5), s.TextColor(fgMuted))
-			a.iconButton(tr("Zoom in", "放大"), kit.PlusIcon, a.docZoomIn)
-			ui.Show(func() bool { return a.docZoom.Get() > 0 }, func() {
-				ui.ButtonBase().Label(tr("Fit to panel", "适应窗口")).Tooltip(tr("Fit to panel", "适应窗口")).
-					OnClick(func() { a.docZoom.Set(0) }).
-					Style(s.Height(22), s.Padding(0, 8), s.Radius(6), s.Cursor(s.CursorPointer),
-						s.Hover(s.Background(bgField))).
-					Children(func() {
-						ui.Text(tr("Fit", "适应窗口")).Style(s.FontSize(11), s.TextColor(fgMuted))
-					})
-			}, nil)
-		})
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
 			s.Background(bgField), s.Radius(10), s.BorderWidth(1), s.BorderColor(fgBorder),
-			s.Overflow(s.Clip)).Children(func() {
+			s.Overflow(s.Clip)).OnScroll(func(ev ui.ScrollEvent) bool {
+			// The wheel over the picture zooms it in and out, as the zoom
+			// buttons do; a touchpad's momentum after the fingers lift is
+			// taken without zooming again.
+			if ev.DY == 0 {
+				return false
+			}
+			if ev.Momentum {
+				return true
+			}
+			if ev.DY < 0 {
+				a.docZoomIn()
+			} else {
+				a.docZoomOut()
+			}
+			return true
+		}).Children(func() {
 			ui.DynamicOn(func() docImageState {
 				return docImageState{bmp: a.docImg.Get(), zoom: a.docZoom.Get()}
 			}, func(st docImageState) {

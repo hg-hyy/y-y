@@ -34,13 +34,23 @@ type conversation struct {
 	// hydrated is whether the chat's turns were loaded from its transcript.
 	hydrated bool
 	// worktree is the git worktree this chat works in (empty: its project
-	// folder or the default workspace), and the branch yy made for it.
+	// folder or the default workspace), the branch yy made for it and the
+	// base it was created from.
 	worktree       string
 	worktreeBranch string
-	busy           bool
+	worktreeBase   string
+	// side marks a side chat: a read-only, throwaway chat opened beside a
+	// main chat with a brief of it, hidden from the chat lists and deleted
+	// when it closes (never restored); sideParent is its main chat's id.
+	side       bool
+	sideParent int
+	busy       bool
 	// running is busy as a signal the sidebar reads: a chat whose turn is in
 	// flight shows a spinner in the list, whichever chat is on show.
 	running *ui.Signal[bool]
+	// finished is set once a turn of the chat has ended, so its row shows a
+	// done mark; a restored chat with turns on disk starts finished.
+	finished *ui.Signal[bool]
 	// deleted is set when the person deletes a chat whose run is still in
 	// flight: the run is cancelled and removeConversation waits for done.
 	deleted bool
@@ -67,12 +77,13 @@ func (a *app) newConversation() *conversation {
 func (a *app) newConversationIn(proj int) *conversation {
 	a.convSeq++
 	c := &conversation{
-		id:      a.convSeq,
-		sid:     newSessionID(a.convSeq),
-		proj:    proj,
-		title:   ui.NewSignal("New chat"),
-		began:   time.Now(),
-		running: ui.NewSignal(false),
+		id:       a.convSeq,
+		sid:      newSessionID(a.convSeq),
+		proj:     proj,
+		title:    ui.NewSignal("New chat"),
+		began:    time.Now(),
+		running:  ui.NewSignal(false),
+		finished: ui.NewSignal(false),
 	}
 	a.convs.Update(func(cs []*conversation) []*conversation {
 		return append([]*conversation{c}, cs...)
@@ -146,6 +157,7 @@ func (a *app) openConversationNow(c *conversation) {
 	a.turns.Set(c.turns)
 	a.busy.Set(c.busy)
 	a.queued.Set(cloneQueue(c.queue))
+	a.refreshDeadLetters()
 	a.pinned = true
 	a.now.Set(time.Now())
 	a.followProject()
@@ -343,7 +355,7 @@ func (a *app) leaveDeletedChat(c *conversation) {
 	}
 	if next == nil {
 		for _, x := range a.convs.Peek() {
-			if x != c {
+			if x != c && !x.side {
 				next = x
 				break
 			}
@@ -373,6 +385,9 @@ func (a *app) endTurnOf(t *turn) *conversation {
 		if c.running != nil {
 			c.running.Set(false)
 		}
+		if c.finished != nil {
+			c.finished.Set(true)
+		}
 	}
 	return c
 }
@@ -380,6 +395,24 @@ func (a *app) endTurnOf(t *turn) *conversation {
 // removeConversation takes the chat's folder, worktree and row away and
 // opens another chat if it was the one on show.
 func (a *app) removeConversation(c *conversation) {
+	// Side chats opened beside this chat go with it.
+	var sides []*conversation
+	for _, x := range a.convs.Peek() {
+		if x.side && x.sideParent == c.id {
+			sides = append(sides, x)
+		}
+	}
+	for _, x := range sides {
+		if a.cur == x {
+			a.openConversationNow(c)
+		}
+		if x.busy {
+			a.cancelRun(x.id)
+		}
+		a.removeSide(x)
+	}
+	// A remote prompt waiting for this chat to finish will not run.
+	a.dropQueuedRemote(c)
 	// Background commands the chat started stop with it; their output files
 	// go with its folder.
 	a.dropTasksOfChat(c.id)
@@ -430,8 +463,10 @@ func (a *app) removeConversation(c *conversation) {
 		next := a.latestChat(proj)
 		if next == nil {
 			for _, x := range a.convs.Peek() {
-				next = x
-				break
+				if !x.side {
+					next = x
+					break
+				}
 			}
 		}
 		if next != nil {

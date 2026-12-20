@@ -17,7 +17,7 @@ func TestEditButtonAfterTime(t *testing.T) {
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
-	tt.MoveTo(ui.Point{X: 900, Y: 60}) // hover the message to reveal actions
+	hoverOwnMessage(t, tt) // hover the message to reveal actions
 	tt.Frame()
 
 	var timeX, copyX, editX float32
@@ -50,7 +50,7 @@ func TestInlineEditResend(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	tt.MoveTo(ui.Point{X: 900, Y: 60})
+	hoverOwnMessage(t, tt)
 	tt.Frame()
 	if err := tt.Click("Edit message"); err != nil {
 		t.Fatalf("open edit: %v", err)
@@ -233,7 +233,7 @@ func TestInlineEditCancel(t *testing.T) {
 	tt.Frame()
 
 	before := a.turns.Peek()[0].text.Peek()
-	tt.MoveTo(ui.Point{X: 900, Y: 60})
+	hoverOwnMessage(t, tt)
 	tt.Frame()
 	if err := tt.Click("Edit message"); err != nil {
 		t.Fatal(err)
@@ -322,4 +322,19 @@ func TestChatWidthRespondsToWindow(t *testing.T) {
 	if got := a.chatWidth(); got != 848 {
 		t.Fatalf("after shrinking, the chat is %.0f, want 848", got)
 	}
+}
+
+// hoverOwnMessage puts the pointer over the seeded user message, wherever
+// the thread has scrolled it, so its time and actions show.
+func hoverOwnMessage(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	// The reply is taller than the window now, so the thread opens at its
+	// end with the question partly above the top: scroll back up to it.
+	tt.Wheel(ui.Point{X: 600, Y: 300}, 0, -2000, false, 0)
+	tt.Frame()
+	r, ok := tt.Find("Why did signups drop last week? Check the funnel and the release notes.")
+	if !ok {
+		t.Fatalf("no user message to hover: %q", tt.Texts())
+	}
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 }

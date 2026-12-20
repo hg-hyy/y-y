@@ -5,20 +5,30 @@ package policy
 
 import "regexp"
 
-// ProtectedConfigTarget matches yy's own configuration and approval files
-// under ~/.yy: a shell command that would write one of them crosses a red
-// line. Hooks moving to hooks.json and approvals being a separate record
-// only help if the model's shell cannot simply rewrite the files.
-var ProtectedConfigTarget = regexp.MustCompile(`(?i)\.yy[\\/]+(config\.json|hooks\.json|approvals\.json|auth\.json)\b`)
+// ProtectedConfigTarget matches yy's own configuration, rule and audit files
+// under ~/.yy and the key/anchor files in the cache folder: a shell command
+// that would write or remove one of them crosses a red line.
+var ProtectedConfigTarget = regexp.MustCompile(`(?i)(\.yy[\\/]+(config\.json|hooks\.json|approvals\.json|auth\.json|audit\.jsonl` +
+	`|sandbox_rules\.json|standing_rules\.json|schedules\.json|program_blacklist\.json|command_rules\.json|network_rules\.json)\b` +
+	`|[\\/]yy[\\/]+(seal\.key|audit\.key|audit\.anchor|seal\.lock|audit\.lock)\b)`)
 
 // ProtectedConfigName matches one of yy's own file names on its own, for
 // commands that name the folder once and the file another time
 // (cd ~/.yy; Set-Content hooks.json ...).
-var ProtectedConfigName = regexp.MustCompile(`(?i)\b(config\.json|hooks\.json|approvals\.json|auth\.json)\b`)
+var ProtectedConfigName = regexp.MustCompile(`(?i)\b(config\.json|hooks\.json|approvals\.json|auth\.json|audit\.jsonl` +
+	`|sandbox_rules\.json|standing_rules\.json|schedules\.json|program_blacklist\.json|command_rules\.json|network_rules\.json)\b`)
+
+// ProtectedStateName matches the key and anchor files kept outside ~/.yy
+// (seal.key, audit.key, audit.anchor).
+var ProtectedStateName = regexp.MustCompile(`(?i)\b(seal\.key|audit\.key|audit\.anchor)\b`)
 
 // yyFolderReference matches a mention of the ~/.yy folder itself: ".yy" as a
 // path component, or a cd/chdir into it.
 var yyFolderReference = regexp.MustCompile(`(?i)(^|[\\/\s"'(=])\.yy([\\/\s"';)]|$)`)
+
+// yyStateFolderReference matches the cache folder yy keeps its keys and the
+// audit anchor in (LOCALAPPDATA\yy on Windows, ~/.cache/yy elsewhere).
+var yyStateFolderReference = regexp.MustCompile(`(?i)(localappdata|usercachedir|xdg_cache_home|\.cache)[\\/]+yy\b`)
 
 // ConfigWriteMarker matches the common ways a shell command writes a file
 // (PowerShell Out-File/Set-Content/Add-Content/WriteAllText, redirections,
@@ -56,6 +66,11 @@ func ProtectedConfigWrite(text string) bool {
 	if folder && ProtectedConfigName.MatchString(text) && write {
 		return true
 	}
+	// 2b. The key and anchor files in the cache folder: the folder plus one
+	//     of those names, or their full path caught by ProtectedConfigTarget.
+	if yyStateFolderReference.MatchString(text) && ProtectedStateName.MatchString(text) && write {
+		return true
+	}
 	// 3. A link or junction is made to yy's folder: a second name for the
 	//    folder the red lines watch.
 	if folder && ConfigLinkMarker.MatchString(text) {
@@ -79,6 +94,9 @@ func yySecretReference(text string) bool {
 		return false
 	}
 	if ProtectedConfigTarget.MatchString(text) {
+		return true
+	}
+	if yyStateFolderReference.MatchString(text) && ProtectedStateName.MatchString(text) {
 		return true
 	}
 	return yyFolderReference.MatchString(text) && ProtectedConfigName.MatchString(text)

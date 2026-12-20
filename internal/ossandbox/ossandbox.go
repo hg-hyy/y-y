@@ -106,6 +106,51 @@ var ErrNotSupported = errors.New("the OS sandbox is not available on this system
 // ErrNoWritable is returned when a spec names no writable folder.
 var ErrNoWritable = errors.New("the sandbox has no writable folder")
 
+// ErrProtectedWritable is returned when a writable folder is a volume root
+// or contains the person's home folder or yy's own folders. The Low label is
+// inherited by everything inside a folder, so such a folder would turn the
+// whole profile (yy's config, audit log, keys and rules included) into data
+// any Low-integrity process may change; on Linux the same folder would be
+// opened to writes by the Landlock allow-list. A project folder and the
+// default workspace are descendants of those folders, not ancestors, so they
+// are not refused.
+var ErrProtectedWritable = errors.New("the sandbox writable folder is protected")
+
+// protectedRoots lists folders that must never sit inside a writable folder:
+// the person's home folder, yy's settings folder (~/.yy) and yy's state
+// folder (%LOCALAPPDATA%\yy).
+func protectedRoots() []string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	roots := []string{home, filepath.Join(home, ".yy")}
+	if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		roots = append(roots, filepath.Join(local, "yy"))
+	}
+	return roots
+}
+
+// checkWritable refuses a writable folder that is a volume root or contains a
+// protected folder. Links are followed, so a junction or symlink pointing at
+// the home folder is refused too.
+func checkWritable(dirs []string) error {
+	roots := protectedRoots()
+	for _, dir := range dirs {
+		for _, c := range writableSpellings(dir) {
+			if c == filepath.Dir(c) {
+				return fmt.Errorf("%w: %s is a volume root; open a project folder instead", ErrProtectedWritable, c)
+			}
+			for _, root := range roots {
+				if within(c, root) {
+					return fmt.Errorf("%w: %s contains %s; open a project folder instead", ErrProtectedWritable, c, root)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // cleaned returns the absolute writable folders, sorted and without
 // duplicates or empty entries.
 func (s Spec) cleaned() []string {

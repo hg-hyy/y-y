@@ -89,7 +89,9 @@ func Guard(cfg GuardConfig) agent.Middleware {
 		}
 		result, err := next(WithCallID(ctx, inv.CallID))
 		if cfg.PostTool != nil {
-			cfg.PostTool(ctx, name, inv.Arguments, result, err)
+			// PostTool gets the call id in its context too, so the app can
+			// journal which call completed.
+			cfg.PostTool(WithCallID(ctx, inv.CallID), name, inv.Arguments, result, err)
 		}
 		return result, err
 	}}
