@@ -47,7 +47,11 @@ cmd/yy 12 0
 # cancel helpers moved out of view.go (cancels.go). Test lines stay under the
 # old budget after eval_flow_test.go shrank.
 # internal/app prod 28679 -> 28837 (test unchanged at 29052): adversarial review fixes: snapshot skip toast, /undo refusal messages, kept-worktree notice, worktree path validation before risk check.
-internal/app 28837 29052
+# internal/app prod 28837 -> 28931, test 29052 -> 29214: cross-chat write
+# protection - workspace lock around every turn (workspacelock.go), /undo takes
+# the same lock and refuses when another chat changed the folder after the
+# snapshot, with tests.
+internal/app 28931 29214
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -442,7 +446,11 @@ internal/skills 722 488
 # internal/snapshot prod 957 -> 983: audit fix - restore writes through the
 # sandbox's handle-checked open (writeRestored in safety.go).
 # internal/snapshot prod 983 -> 1205, test 542 -> 669: adversarial review fixes: skip markers and UndoLastFor freshness refusal (F2/F3), files.go split, with tests.
-internal/snapshot 1205 669
+# internal/snapshot prod 1205 -> 1280, test 669 -> 815: cross-chat write
+# protection - skip markers record their workspace root, /undo is refused when
+# another chat changed the same folder after the snapshot (crosschat.go), with
+# tests.
+internal/snapshot 1280 815
 # internal/tools prod 2539 -> 2592, test 1864 -> 1980: N1 file-history workspace path checks and tests.
 # internal/tools prod 2592 -> 2656, test 1980 -> 2042: N1 signed file-history meta
 # (writeEntryMeta/listAll) and unsigned-meta refusal tests.
@@ -539,3 +547,6 @@ internal/transcript 1141 920
 # internal/yyhome prod 320 -> 330: ForceNormalProfile lets the read-only eval
 # runner ignore the low-integrity profile so it behaves the same in any shell.
 internal/yyhome 330 212
+# internal/workspacelock baseline: one writer per folder across chats and
+# processes (OS lock file under the state dir), with tests.
+internal/workspacelock 114 182

@@ -24,6 +24,7 @@ import (
 	"yy/internal/approval"
 	evalpkg "yy/internal/eval"
 	"yy/internal/mcp"
+	"yy/internal/workspacelock"
 	"yy/internal/yyhome"
 )
 
@@ -367,6 +368,11 @@ func runEvalCaseOn(c evalpkg.Case, baseURL string) (evalpkg.Outcome, error) {
 			trusted:   true,
 			turn:      store.MetaCopy().Turn + 1,
 		}
+		wsLock, err := workspacelock.Acquire(dir)
+		if err != nil {
+			return workspaceLockError(dir, err)
+		}
+		defer func() { _ = wsLock.Release() }()
 		ctx := context.WithValue(context.Background(), runKey{}, rc)
 		return a.runCore(ctx, store, conv.id, text, nil, time.Now(), sink, ask)
 	}

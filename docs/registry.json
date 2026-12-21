@@ -15,7 +15,7 @@
     "date": "2026-12-19",
     "topic": "security",
     "as_of": "1dc56df",
-    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明; 2026-12-19 增 §3.1 产物预览不受信任渲染面（yyart:// + Untrusted + CSP）与测试命令；§3.1 模型产物预览隔离与 commitment:artifact-untrusted-preview 锚点; P5 更新 hooks 7 事件、post_tool/pre_compact/matcher/timeout_seconds 与测试命令; 2026-12-19 增低完整性启动配置档（AppData\\LocalLow\\yy）说明与 internal/yyhome 测试命令"
+    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明; 2026-12-19 增 §3.1 产物预览不受信任渲染面（yyart:// + Untrusted + CSP）与测试命令；§3.1 模型产物预览隔离与 commitment:artifact-untrusted-preview 锚点; P5 更新 hooks 7 事件、post_tool/pre_compact/matcher/timeout_seconds 与测试命令; 2026-12-19 增低完整性启动配置档（AppData\\LocalLow\\yy）说明与 internal/yyhome 测试命令；2026-12-21 加“同一文件夹同时只有一个聊天在写”：回合级工作区独占锁（internal/workspacelock，%LOCALAPPDATA%\\yy\\locks\\ws-*.lock）+ /undo 取同一把锁且跨聊天快照新鲜度拒绝"
   },
   {
     "path": "docs/release.md",
@@ -531,8 +531,8 @@
     "title": "yy 对抗性审查（第三方测试工程师视角，F1–F10）",
     "date": "2026-12-20",
     "topic": "adversarial-review",
-    "as_of": "34d1684",
-    "note": "六个包（policy/approval/snapshot/compact/limits/eval）对抗性审查，含 4 段可复跑探针与逐字原始输出。F1 Critical：默认 Auto+workspace_write 下 find / -delete、xargs rm -rf、rm -rf .、Clear-Disk、Format-Volume 全部 ALLOW 无提示（红线表只覆盖已知写法，测试遍历表本身属自证）。F2 High：2MB+ 文件使该回合快照失败仅日志，undo 回退旧快照后删掉 build.bin 与 new.txt（复测于 34d1684 仍成立）。F3 静默降级；F4 eval 指纹不含框架/工具版本；F8 prune 标记字节当 chars。F5/F6/F7/F10 已在 34d1684 修复并注明证据；含 5 项未验证（OS 沙箱是否挡 find -delete、MCP depth>2 放行等）；2026-12-20 晚修复批次：F1/F2/F3/F4/F8/F9（删聊天路径）/F10（eval -repeat 接 Variance）全部落地，见第二轮报告条目 note"
+    "as_of": "27a7886",
+    "note": "六个包（policy/approval/snapshot/compact/limits/eval）对抗性审查，含 4 段可复跑探针与逐字原始输出。F1 Critical：默认 Auto+workspace_write 下 find / -delete、xargs rm -rf、rm -rf .、Clear-Disk、Format-Volume 全部 ALLOW 无提示（红线表只覆盖已知写法，测试遍历表本身属自证）。F2 High：2MB+ 文件使该回合快照失败仅日志，undo 回退旧快照后删掉 build.bin 与 new.txt（复测于 34d1684 仍成立）。F3 静默降级；F4 eval 指纹不含框架/工具版本；F8 prune 标记字节当 chars。F5/F6/F7/F10 已在 34d1684 修复并注明证据；含 5 项未验证（OS 沙箱是否挡 find -delete、MCP depth>2 放行等）；2026-12-21 `27a7886` 修复批次：F1/F2/F3/F4/F8/F9（删聊天路径）/F10（eval -repeat 接 Variance）全部落地，状态列与 §7 修复复核已更新"
   },
   {
     "path": "docs/2026-12-20-adversarial-review-2.md",
@@ -540,8 +540,8 @@
     "title": "yy 对抗性审查（第二轮：测试盲区与新缺口 A1–A7）",
     "date": "2026-12-20",
     "topic": "adversarial-review",
-    "as_of": "869284c",
-    "note": "第二轮审查（5 个探针包）：A1 Critical $USERPROFILE/${USERPROFILE} 写法同时绕过红线与写外判定；A2 High ShellWritesOutside 漏判（$USERPROFILE、heredoc、dd of=、stdin 解释器写）；A3 junction 下 CheckWrite 放行新路径；A4 TruncateMiddle 小 max 超限；A5 compact 字节/rune 混用；A6 worktree 风险检查 fail-open；A7 黑名单未签名/损坏 fail-open 与 /devices 环回假设。2026-12-20 晚修复批次：A1–A7 全部落地（变量归一化、shell 写外补全、Windows 句柄解析 junction、TruncateMiddle 兜底、rune 统一计数、worktree 风险未知拒绝 + 删聊天保留未合并/未提交工作树、黑名单 last-good 签名副本 fail-closed + /devices 环回注释），并同步修复第一轮 F1/F2/F3/F4/F8/F9/F10；含回归/属性测试与 golden 基线重录"
+    "as_of": "27a7886",
+    "note": "第二轮审查（5 个探针包）：A1 Critical $USERPROFILE/${USERPROFILE} 写法同时绕过红线与写外判定；A2 High ShellWritesOutside 漏判（$USERPROFILE、heredoc、dd of=、stdin 解释器写）；A3 junction 下 CheckWrite 放行新路径；A4 TruncateMiddle 小 max 超限；A5 compact 字节/rune 混用；A6 worktree 风险检查 fail-open；A7 黑名单未签名/损坏 fail-open 与 /devices 环回假设。2026-12-21 `27a7886` 修复批次：A1–A7 全部落地（变量归一化、shell 写外补全、Windows 句柄解析 junction、TruncateMiddle 兜底、rune 统一计数、worktree 风险未知拒绝 + 删聊天保留未合并/未提交工作树、黑名单 last-good 签名副本 fail-closed + /devices 环回注释），并同步修复第一轮 F1/F2/F3/F4/F8/F9/F10；含回归/属性测试与 golden 基线重录；状态列与 §5 修复复核已更新"
   },
   {
     "path": "docs/2026-12-20-multi-agent-gap-matrix.md",
@@ -549,7 +549,16 @@
     "title": "Multi-Agent 架构 40 要点 × yy 缺口矩阵（英文原版 / 中文整理版 / yy 现状）",
     "date": "2026-12-20",
     "topic": "multi-agent-gap-matrix",
-    "as_of": "27a7886",
-    "note": "三列对照：33 个分节要点（P1 A–F 6 / P2 3 / P3 4 / P4 3 / P5 4 / P6 4 / P7 6 / P8 3）+ 7 条贯穿判据 = 40 行，逐行给 yy file:line 与判定。结论：6 项已对齐（三层状态/上下文组装/幂等去重/崩溃恢复/取消传播/评估入口）、7 项部分、8 项完全缺失——编排层（planner/DAG/scheduler/aggregator）、任务契约、结果信封、agent 间通信、补偿、per-role 权限与模型、跨聊天写保护、span 级 trace。含 P0/P1/P2 缺口清单与 4 项未验证；定稿时 HEAD 由 34d1684 前进到 27a7886，6 类破坏写法已 DENY（实测），#31 已改写"
+    "as_of": "984322a",
+    "note": "三列对照：33 个分节要点（P1 A–F 6 / P2 3 / P3 4 / P4 3 / P5 4 / P6 4 / P7 6 / P8 3）+ 7 条贯穿判据 = 40 行，逐行给 yy file:line 与判定。结论：6 项已对齐（三层状态/上下文组装/幂等去重/崩溃恢复/取消传播/评估入口）、7 项部分、8 项完全缺失——编排层（planner/DAG/scheduler/aggregator）、任务契约、结果信封、agent 间通信、补偿、per-role 权限与模型、跨聊天写保护、span 级 trace。含 P0/P1/P2 缺口清单与 4 项未验证；定稿时 HEAD 由 34d1684 前进到 27a7886，6 类破坏写法已 DENY（实测），#31 已改写；2026-12-21 在 984322a 之上补跨聊天写保护（工作区独占锁 + /undo 跨聊天拒绝）：#20 改判“部分（有互斥锁，无版本号）”，完全缺失 8→7 项，§3.1 移出该行并加注，§5 加未验证项，§6 同步"
+  },
+  {
+    "path": "docs/2026-12-20-dsh-go-mobile-gap.md",
+    "status": "reference",
+    "title": "dsh-Go 对比 yy 手机端：差距表与可借鉴清单",
+    "date": "2026-12-20",
+    "topic": "mobile-gap-dsh",
+    "as_of": "984322a",
+    "note": "dsh-Go 实为 Flutter 多端客户端（4,600 dart / 1,009 kt，AGPL-3.0，含 Android/iOS/鸿蒙/Win/Linux），yy mobile 是 Go+MyGo 遥控端（三屏，17 MB APK）。10 项差距表：公网盲中继（dsh-go-relay 协议：keyHash 索引 + 20s ticket + Noise_IK，gateway-relay.md:1-70）、手机当执行端（phone-runtime DSL）、悬浮岛/技能学习、ACP 多后端、蜂巢多设备、应用内增量更新（1.0.7→1.0.8 仅 6–8% 字节）、原生通知、语音、平台覆盖。yy 不落后项：设备 scope 分级 + token 哈希、事件 cursor+reset、审批闭环、17MB 体积。借鉴：P0 中继（不做 WebRTC/Noise）+ P0 应用内更新（不做增量）；AGPL 代码不可直接复制；含两个 P0 最小实现要点与 6 项未验证"
   }
 ]

@@ -20,13 +20,16 @@ import (
 )
 
 // Skip is one turn whose snapshot could not be taken: which chat and turn,
-// which attempt (0 for the first try), when it failed and why.
+// which attempt (0 for the first try), when it failed, the workspace folder
+// it was taken in and why it failed. Root is empty on markers written before
+// yy recorded it.
 type Skip struct {
 	Session string    `json:"session"`
 	Turn    int       `json:"turn"`
 	Attempt int       `json:"attempt,omitempty"`
 	At      time.Time `json:"at"`
 	Reason  string    `json:"reason"`
+	Root    string    `json:"root,omitempty"`
 	Sig     string    `json:"sig,omitempty"`
 }
 
@@ -42,9 +45,16 @@ type UndoRefused struct {
 	// Stale marks a refusal from the chat's newest turn having no snapshot
 	// at all (no skip marker was found to name the reason).
 	Stale bool
+	// Other names the chat whose newer turn changed the same workspace, when
+	// that is why the undo is refused; OtherTurn is that chat's turn.
+	Other     string
+	OtherTurn int
 }
 
 func (e *UndoRefused) Error() string {
+	if e.Other != "" {
+		return fmt.Sprintf("undo refused: another chat (%s, turn %d) changed this workspace after snapshot turn %d was taken; restoring it would delete or overwrite that chat's files", e.Other, e.OtherTurn, e.Turn)
+	}
 	if e.Reason != "" {
 		return fmt.Sprintf("undo refused: turn %d has no workspace snapshot (%s); restoring turn %d would delete files that turn created", e.Gap, e.Reason, e.Turn)
 	}
@@ -60,7 +70,7 @@ func (s *Store) skippedDir(session string) string {
 // caller already logged the failure; a marker that cannot be written is
 // ignored here because the undo freshness check still refuses to cross the
 // turn when the app names the chat's current turn.
-func (s *Store) recordSkip(session string, turn, attempt int, reason string) error {
+func (s *Store) recordSkip(session string, turn, attempt int, root, reason string) error {
 	if s == nil || s.Dir == "" || session == "" || turn <= 0 {
 		return errors.New("a skip marker needs a chat and a turn")
 	}
@@ -68,7 +78,7 @@ func (s *Store) recordSkip(session string, turn, attempt int, reason string) err
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	k := Skip{Session: session, Turn: turn, Attempt: attempt, At: time.Now(), Reason: reason}
+	k := Skip{Session: session, Turn: turn, Attempt: attempt, At: time.Now(), Reason: reason, Root: root}
 	if err := signSkip(&k); err != nil {
 		return err
 	}

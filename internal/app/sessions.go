@@ -19,6 +19,7 @@ import (
 	"yy/internal/snapshot"
 	"yy/internal/tools"
 	"yy/internal/transcript"
+	"yy/internal/workspacelock"
 )
 
 // sessionRoot is the folder the chats' transcripts live in.
@@ -312,6 +313,16 @@ func (a *app) undoFiles() {
 		a.notice("/undo", tr("Stop the run first: /undo restores files between turns.", "请先停止正在运行的任务：/undo 只能在两轮之间恢复文件。"))
 		return
 	}
+	// Another chat in the same folder may be running its tools right now:
+	// restoring files under it would fight with that run, so wait for it to
+	// finish first.
+	root := a.chatRoot(c)
+	wsLock, err := workspacelock.Acquire(root)
+	if err != nil {
+		a.notice("/undo", workspaceLockError(root, err).Error())
+		return
+	}
+	defer func() { _ = wsLock.Release() }()
 	h := tools.NewHistory(tools.DefaultHistoryDir())
 	turn := 0
 	var restored []string
@@ -321,10 +332,17 @@ func (a *app) undoFiles() {
 		currentTurn = c.store.MetaCopy().Turn
 	}
 	if dir := snapshot.DefaultDir(); dir != "" {
-		res, ok, err := snapshot.New(dir).UndoLastFor(c.sid, a.chatRoot(c), currentTurn)
+		res, ok, err := snapshot.New(dir).UndoLastFor(c.sid, root, currentTurn)
 		if err != nil {
 			var refused *snapshot.UndoRefused
 			if errors.As(err, &refused) {
+				if refused.Other != "" {
+					a.notice("/undo", fmt.Sprintf(tr(
+						"Undo refused: another chat (%s) ran in this folder after turn %d's snapshot was taken, so restoring it could delete or overwrite that chat's files. Nothing was changed.",
+						"已拒绝撤销：另一个聊天（%s）在第 %d 轮快照之后改过这个文件夹，恢复会删除或覆盖它的文件。没有改动任何文件。"),
+						refused.Other, refused.Turn)+"\n"+err.Error())
+					return
+				}
 				a.notice("/undo", tr("Undo refused: turn %d has no workspace snapshot, so restoring turn %d would delete files that turn created. Nothing was changed.",
 					"已拒绝撤销：第 %d 轮没有工作区快照，恢复第 %d 轮会删除那一轮创建的文件。没有改动任何文件。")+
 					"\n"+err.Error())
@@ -345,7 +363,7 @@ func (a *app) undoFiles() {
 		}
 	}
 	if turn == 0 {
-		res, ok, err := h.UndoLast(c.sid, a.chatRoot(c))
+		res, ok, err := h.UndoLast(c.sid, root)
 		if err != nil {
 			a.notice("/undo", tr("Could not restore the files: ", "无法恢复文件：")+err.Error())
 			return

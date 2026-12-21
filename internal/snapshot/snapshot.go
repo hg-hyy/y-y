@@ -129,11 +129,11 @@ func (s *Store) Take(session string, turn int, root string) (Meta, error) {
 	}
 	dir, attempt, err := s.newTurnDir(session, turn)
 	if err != nil {
-		_ = s.recordSkip(session, turn, 0, err.Error())
+		_ = s.recordSkip(session, turn, 0, absRoot, err.Error())
 		return Meta{}, err
 	}
 	fail := func(err error) (Meta, error) {
-		_ = s.recordSkip(session, turn, attempt, err.Error())
+		_ = s.recordSkip(session, turn, attempt, absRoot, err.Error())
 		return Meta{}, err
 	}
 	files, err := listWorkspace(absRoot)
@@ -292,6 +292,9 @@ func (s *Store) UndoLastFor(session, root string, currentTurn int) (UndoResult, 
 		}
 		if k, blocked := s.skipAfter(session, m.Turn, m.Attempt); blocked {
 			return UndoResult{}, false, &UndoRefused{Turn: m.Turn, Gap: k.Turn, Reason: k.Reason}
+		}
+		if other, blocked := s.otherChatAfter(session, m); blocked {
+			return UndoResult{}, false, &UndoRefused{Turn: m.Turn, Other: other.Session, OtherTurn: other.Turn}
 		}
 		info, err := os.Stat(m.Root)
 		if err != nil || !info.IsDir() {

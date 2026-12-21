@@ -328,7 +328,7 @@ func (a *app) runTurn(ctx context.Context, t *turn, prompt string, atts []*attac
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
 		return fmt.Errorf("%s", tr("No API key set. Open the settings (⋯) and paste one to talk to a model.", "尚未设置 API 密钥。请打开设置（⋯）并粘贴密钥后再与模型对话。"))
 	}
-	return a.ask(ctx, t, prompt, atts)
+	return a.lockTurnWorkspace(t, func() error { return a.ask(ctx, t, prompt, atts) })
 }
 
 // maxPostBacklog bounds the updates kept while the window context is not

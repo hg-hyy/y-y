@@ -16,6 +16,7 @@ import (
 	"yy/internal/approval"
 	"yy/internal/audit"
 	"yy/internal/platform"
+	"yy/internal/workspacelock"
 )
 
 // headlessUsage is what an argument mistake prints to stderr.
@@ -159,6 +160,13 @@ func (a *app) runHeadless(ctx context.Context, o headlessOpts, prompt string, st
 		return approval.AnswerDeny
 	}
 	began := time.Now()
+	// One chat at a time writes a folder: a headless run in the same project
+	// as a running window chat is refused instead of overwriting its files.
+	wsLock, err := workspacelock.Acquire(rc.root)
+	if err != nil {
+		return emit.Fail(workspaceLockError(rc.root, err).Error())
+	}
+	defer func() { _ = wsLock.Release() }()
 	applog.Printf("headless run (model %s, prompt %d chars)", a.cfg.Model, len(prompt))
 	if err := a.runCore(ctx, store, c.id, text, nil, began, sink, ask); err != nil {
 		return emit.Fail(err.Error())

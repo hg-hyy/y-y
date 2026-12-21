@@ -1,6 +1,6 @@
 # yy 对抗性审查（第二轮：测试盲区与新缺口 A1–A7）
 
-日期：2026-12-20 ｜ yy `as_of 869284c` ｜ 状态：reference（审查报告）
+日期：2026-12-20 ｜ yy `as_of 869284c`（**A1–A7 修复于 `27a7886`，复核见 §5**） ｜ 状态：reference（审查报告）
 方法：5 个临时探针包（`policy` / `approval` / `sandbox` / `tools` / `compact`，写入包内跑完即删，`git status` 确认无残留）+ 源码审读。
 证据等级：**实测**＝本机原始输出；**代码**＝读源码可确定；**未验证**＝明确没做。
 范围：以"第一轮报告的 F1/F2 仍成立"为前提（见 `2026-12-20-adversarial-review.md`），本轮只记**新**发现；另列"核对后未发现问题"的部分，避免把没找到说成没问题。
@@ -9,15 +9,15 @@
 
 ## 0. 结论表
 
-| # | 级别 | 问题 | 证据 |
-|---|---|---|---|
-| A1 | **Critical** | `$USERPROFILE` / `${USERPROFILE}` 写法同时绕过红线与"写外"判定：`rm -rf "$USERPROFILE"` 等 **Auto 下 ALLOW，三档沙箱模式一致** | 实测 |
-| A2 | **High** | `ShellWritesOutside` 漏判：`echo x > "$USERPROFILE\outside.txt"`、`${env:USERPROFILE}`、`python -` 读 stdin 写文件、`dd of=…` 在 Auto+`workspace_write` 下 **ALLOW 不提示**；OS 沙箱是唯一剩余屏障 | 实测 |
-| A3 | Medium | 目录 junction（`mklink /J`）下 `Guard.CheckWrite` 放行"尚不存在的新路径"，`write_file` 的 `MkdirAll` 可**在 workspace 外建目录**（正文仍被 `OpenWrite` 句柄校验拦住）；现有测试用 `os.Symlink` 优先，junction 分支从未被断言 | 实测 |
-| A4 | Low | `TruncateMiddle` 在 `max ≤ 27` 时返回**超过 max** 的输出（`max=1` 返回 28 rune）；`TruncateTail` 有硬截断兜底，它没有 | 实测（fuzz） |
-| A5 | Low | `compact.truncateToolResult` 字节/rune 混用：阈值与标记按字节、单行保留按 rune；670 rune 中文单行被剪成 222 rune 却标 `…[1410 chars pruned]` | 实测 |
-| A6 | Low | `worktreeUnmerged` / `worktreeDirty` 在 git 报错时返回 0（视为无风险），`/worktree off` 会放行未合并分支 | 代码 |
-| A7 | Info | 假设复核：`program_blacklist.json` 损坏或未签名时 `BlockedProgram` / `ProgramBlocker` 静默 fail-open；`/devices` 仅凭 `RemoteAddr` 判环回 | 代码 |
+| # | 级别 | 问题 | 证据 | 状态（`27a7886` 后） |
+|---|---|---|---|---|
+| A1 | **Critical** | `$USERPROFILE` / `${USERPROFILE}` 写法同时绕过红线与"写外"判定：`rm -rf "$USERPROFILE"` 等 **Auto 下 ALLOW，三档沙箱模式一致** | 实测 | **已修**：`canonicalRootVar`/`canonicalLeadingVar` 折叠拼写，`IsUnboundedTarget` 重写；`TestHomeVariableSpellingsCannotBeDeleted`、`TestUnboundedTargetSpellingMutations` |
+| A2 | **High** | `ShellWritesOutside` 漏判：`echo x > "$USERPROFILE\outside.txt"`、`${env:USERPROFILE}`、`python -` 读 stdin 写文件、`dd of=…` 在 Auto+`workspace_write` 下 **ALLOW 不提示**；OS 沙箱是唯一剩余屏障 | 实测 | **已修**：`expandHomePath`/`splitLeadingVar`/`unresolvedVarOutside`、`of=` 剥离、`stdinInterpreterWrite`；`TestA2OutsideWritesAreNotAllowed` |
+| A3 | Medium | 目录 junction（`mklink /J`）下 `Guard.CheckWrite` 放行"尚不存在的新路径"，`write_file` 的 `MkdirAll` 可**在 workspace 外建目录**（正文仍被 `OpenWrite` 句柄校验拦住）；现有测试用 `os.Symlink` 优先，junction 分支从未被断言 | 实测 | **已修**：Windows `realPathOf` 用 `GetFinalPathNameByHandle` 解析 junction；`TestWorkspaceWriteRefusesJunctionEscape` |
+| A4 | Low | `TruncateMiddle` 在 `max ≤ 27` 时返回**超过 max** 的输出（`max=1` 返回 28 rune）；`TruncateTail` 有硬截断兜底，它没有 | 实测（fuzz） | **已修**：极小预算硬截断兜底；`TestTruncateMiddleSmallBudget` |
+| A5 | Low | `compact.truncateToolResult` 字节/rune 混用：阈值与标记按字节、单行保留按 rune；670 rune 中文单行被剪成 222 rune 却标 `…[1410 chars pruned]` | 实测 | **已修**：统一按 rune 计数；`TestTruncateToolResultCountsRunes` |
+| A6 | Low | `worktreeUnmerged` / `worktreeDirty` 在 git 报错时返回 0（视为无风险），`/worktree off` 会放行未合并分支 | 代码 | **已修**：git 出错返回"未知"，`worktreeOffBlock` 对未知拒绝；`TestWorktreeRiskUnknownValues`、`TestWorktreeOffRefusesWhenGitCannotTell` |
+| A7 | Info | 假设复核：`program_blacklist.json` 损坏或未签名时 `BlockedProgram` / `ProgramBlocker` 静默 fail-open；`/devices` 仅凭 `RemoteAddr` 判环回 | 代码 | **已修（黑名单）**：回退到签名副本 `program_blacklist.lastgood.json`，缺失/未签名/损坏均 fail-closed（`TestProgramBlacklistFailsClosed`）；**`/devices` 仍为假设**：仅在 `remote/handlers.go` 补注释，支持反向代理前须加本地令牌 |
 
 ---
 
@@ -214,6 +214,8 @@ marker="…[3000 chars pruned]"
 
 ## 3. 未验证项
 
+> **2026-12-21 注**：A1–A7 已在 `27a7886` 修复（复核见 §5）；以下 4 条仍未验证。
+
 1. A1/A2 的命令在**默认 `workspace_write`** 下由 Windows Low 完整性 OS 沙箱实际拦截的结果——没有再跑真实破坏命令（与第一轮 §2-1 相同的理由）；"审批层 ALLOW"是实测，`sandbox off/full` 下真实执行是按代码路径推断。
 2. Low 完整性进程在 workspace 内 `mklink /J` 是否被允许（A3 的触发前提之一）；探针是在正常完整性下创建 junction。
 3. `side` 运行期只读门、hooks 签名、MCP 生命周期、session 锁未覆盖。
@@ -223,7 +225,25 @@ marker="…[3000 chars pruned]"
 
 ## 4. 建议的修复顺序与验收
 
+> **2026-12-21 注**：以下 4 条均已在 `27a7886` 处理，对应测试见 §0 状态列与 §5。
+
 1. **A1**：归一化变量拼写 + `cleanTargetPath` 越界标记；属性测试（全笛卡尔积 + 变异）必须先在当前代码上红、修复后绿。
 2. **A2**：`$USERPROFILE`/`${…}` 归一、`dd of=`、heredoc/stdin 写；同一命令表驱动四处判定，任一为 `ALLOW` 即失败。
 3. **A3**：`resolveReal` 显式解析 reparse point；`linkDir` 拆成 symlink/junction 两个子用例；补"junction 下新建路径 `CheckWrite` 必须拒绝"的用例。
 4. **A4/A5/A6**：小 `max` 边界测试、统一 rune 单位、worktree 风险检查 fail-closed。
+
+---
+
+## 5. 修复复核（2026-12-21，于 `27a7886`）
+
+复核方式：`git show 27a7886 --stat` + 读关键实现 + 跑对应测试；未重跑真实破坏命令（§3 未验证项不变）。
+
+| # | 修复点 | 位置 / 测试 |
+|---|---|---|
+| A1 | 根变量拼写归一；红线补 PowerShell 存储 cmdlet、`find`/`xargs`/`truncate`；未解析变量 fail-closed | `internal/policy/{pathcheck.go,rmparse.go,policy.go,explain.go}`；`TestHomeVariableSpellingsCannotBeDeleted`、`TestUnboundedTargetSpellingMutations`、`TestF1DestructiveCommandsAreNotAllowed` |
+| A2 | `expandHomePath`/`splitLeadingVar`/`unresolvedVarOutside`、`dd of=` 剥离、heredoc/stdin 解释器写 | `internal/policy/shellwrite.go`；`TestA2OutsideWritesAreNotAllowed` |
+| A3 | Windows junction 经 `GetFinalPathNameByHandle` 解析真实路径（非 Windows 保留 `EvalSymlinks`）；`linkDir` 拆分 symlink/junction 用例 | `internal/sandbox/{resolve_windows.go,resolve_other.go,sandbox_test.go}`；`TestWorkspaceWriteRefusesJunctionEscape` |
+| A4 | `TruncateMiddle` 极小预算硬截断 | `internal/tools/truncate.go`；`TestTruncateMiddleSmallBudget` |
+| A5 | `compact.truncateToolResult` 统一 rune | `internal/compact/tiers.go`；`TestTruncateToolResultCountsRunes` |
+| A6 | worktree 风险检查三态（无风险/有风险/未知），未知拒绝 | `internal/app/worktreestate.go`；`TestWorktreeRiskUnknownValues`、`TestWorktreeOffRefusesWhenGitCannotTell` |
+| A7 | 程序黑名单签名副本 `program_blacklist.lastgood.json`，缺失/未签名/损坏 fail-closed | `internal/guard/program.go`；`TestProgramBlacklistFailsClosed`；`/devices` 环回判定仍是文档化假设（`internal/remote/handlers.go` 注释） |

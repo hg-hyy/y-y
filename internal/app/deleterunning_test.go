@@ -14,6 +14,7 @@ import (
 func TestDeleteRunningCurrentChatCancelsRun(t *testing.T) {
 	isolateProfile(t)
 	dir := t.TempDir()
+	dir2 := t.TempDir()
 	yes := true
 	gateA := make(chan struct{})
 	gateB := make(chan struct{})
@@ -21,18 +22,24 @@ func TestDeleteRunningCurrentChatCancelsRun(t *testing.T) {
 		modelTurn{text: "first answer", gate: gateA},
 		modelTurn{text: "second answer", gate: gateB},
 	)
-	a, tt := appInProject(t, dir, baseURL, &yes, nil)
+	a, tt := appInProject(t, dir, baseURL, &yes, func(c *config) {
+		c.Projects = append(c.Projects, projectConfig{Name: "other", Path: dir2, Trusted: &yes})
+	})
 	// Chat A starts a run that stays in flight in the background.
 	sendPrompt(t, tt, "first")
 	waitModelRequests(t, tt, fm, 1)
 	first := a.cur
-	// Chat B starts a run of its own: two turns are running now.
-	typeEnter(t, tt, "/new")
+	// Chat B starts a run of its own in another project (a chat in the same
+	// folder is refused while chat A's turn holds its workspace lock): two
+	// turns are running now.
+	a.projID.Set(2)
+	a.newChat()
+	tt.Frame()
 	sendPrompt(t, tt, "second")
 	waitModelRequests(t, tt, fm, 2)
 	second := a.cur
 	if second == first {
-		t.Fatal("/new did not open another chat")
+		t.Fatal("chat B is the same chat as chat A")
 	}
 	if a.running != 2 {
 		t.Fatalf("running = %d with two chats answering, want 2", a.running)

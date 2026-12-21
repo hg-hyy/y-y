@@ -1,6 +1,6 @@
 # yy 对抗性审查（第三方测试工程师视角，F1–F10）
 
-日期：2026-12-20 ｜ yy `as_of 34d1684`（交叉验证于 `869284c`，见 §6） ｜ 状态：reference（审查报告）
+日期：2026-12-20 ｜ yy `as_of 34d1684`（交叉验证于 `869284c`，见 §6；**F1–F10 修复于 `27a7886`，复核见 §7**） ｜ 状态：reference（审查报告）
 方法：4 个临时探针测试（写入包内、跑完即删，`git status` 确认无残留）+ 代码审读；审查前后 `internal/policy`、`approval`、`snapshot`、`compact` 四包**全部通过**。
 证据等级：**实测**＝本机跑出的原始输出；**代码**＝读源码可确定；**未验证**＝明确没做。
 范围声明：本文只覆盖 policy/approval/snapshot/compact/limits/eval 六条链，**不是 60k 行全覆盖**。
@@ -11,20 +11,20 @@
 
 ## 0. 结论表
 
-| # | 级别 | 问题 | 证据 | 状态（34d1684） |
+| # | 级别 | 问题 | 证据 | 状态（34d1684；`27a7886` 后见 §7） |
 |---|---|---|---|---|
-| F1 | **Critical** | 红线表只覆盖"已知写法"，6 类真实破坏命令在默认 Auto + workspace_write 下 **ALLOW 且不提示** | 实测 | **未修**（复测仍 ALLOW） |
-| F2 | **High** | 快照被跳过时，`/undo` 会删掉"自上次成功快照以来"的所有新建文件 | 实测 | **未修**（复测仍删） |
-| F3 | High | 快照静默降级（单文件 >2 MB / >2000 文件 / >64 MB）只有一行日志 | 代码 | 未修 |
-| F4 | Medium | eval 指纹不含框架/Go 版本与工具实现，升级依赖后基线仍判 pass | 代码 | 未修 |
+| F1 | **Critical** | 红线表只覆盖"已知写法"，6 类真实破坏命令在默认 Auto + workspace_write 下 **ALLOW 且不提示** | 实测 | **已修（27a7886）**：根变量拼写归一 + `find -delete`/`xargs rm`/`truncate`/PowerShell 存储 cmdlet 进红线，`TestF1DestructiveCommandsAreNotAllowed`/`TestUnboundedTargetSpellingMutations`；6 条命令复测全部 DENY（§7） |
+| F2 | **High** | 快照被跳过时，`/undo` 会删掉"自上次成功快照以来"的所有新建文件 | 实测 | **已修（27a7886）**：失败轮写签名跳过标记，`UndoLastFor` 跨跳过/陈旧轮次拒绝并返回 `*UndoRefused`；`TestUndoRefusesAcrossSkippedTurn`/`TestUndoRefusesStaleNewestTurn` |
+| F3 | High | 快照静默降级（单文件 >2 MB / >2000 文件 / >64 MB）只有一行日志 | 代码 | **已修（27a7886）**：跳过轮在窗口 Toast 提示（`snapshotSkipped`），`/diff` 列出跳过轮（`store.Skips`） |
+| F4 | Medium | eval 指纹不含框架/Go 版本与工具实现，升级依赖后基线仍判 pass | 代码 | **已修（27a7886）**：指纹加入 Go 版本、平台、工具表哈希、模块依赖哈希与 judge 模型（`internal/eval/impl.go`、`FingerprintFor`）；`TestFingerprintCoversImplementation` |
 | F5 | Medium | `Check` fail-fast 只报首个差异；`Detail` 不截断 | 代码 | **已修（869284c，非 34d1684）**：聚合 ≤`MaxCaseDiffs` + `truncateDetail`（`internal/eval/check.go:20-32,150`） |
 | F6 | Medium | 循环守卫只比"上一条"签名，A,B,A,B 不触发；截图工具完全豁免 | 代码 | **已修**：改窗口内计数，注释直指 A,B,A,B（`internal/app/limits.go:30-32,144,193`） |
 | F7 | Medium | bash 20k 丢中段（失败摘要常在中段） | 代码 | **已修**：改 `TruncateTail` 保尾（`internal/tools/bash.go:445`、`internal/tools/truncate.go:16`） |
-| F8 | Low | prune 标记把**字节**写成 `chars`（中文虚报 2.7 倍） | 实测 | 未修（`internal/compact/tiers.go:205,209` 仍是 `len()`） |
-| F9 | Low | `/worktree off` 与删聊天对未合并分支直接 `branch -D` | 代码 | **部分已修（34d1684）**：`/worktree off` 与工作树对话框对未合并提交/未提交改动须 `--force`（`worktreestate.go`，`TestWorktreeOffRefusesUnmergedAndDirty`）；**删聊天**仍直接 `removeWorktree`（`conversations.go:426-429`），见 §6 |
-| F10 | Info | `Variance()` 无调用方；eval 无生产入口 | 代码 | **已修（入口）**：`yy eval` 子命令落地（`internal/app/evalcli.go:31,79`、`evalrunner.go:200`）；`Variance()` 仅剩测试调用（`eval_flow_test.go:88`），生产仍无调用方 |
+| F8 | Low | prune 标记把**字节**写成 `chars`（中文虚报 2.7 倍） | 实测 | **已修（27a7886）**：`compact.truncateToolResult` 统一按 rune 计数；`TestTruncateToolResultCountsRunes` |
+| F9 | Low | `/worktree off` 与删聊天对未合并分支直接 `branch -D` | 代码 | **已修（34d1684 + 27a7886）**：`/worktree off` 与对话框对未合并/未提交须 `--force`；删聊天路径 `27a7886` 起保留未合并/未提交/无法判断的 worktree 与分支（`TestDeleteChatKeepsRiskyWorktree`） |
+| F10 | Info | `Variance()` 无调用方；eval 无生产入口 | 代码 | **已修**：`yy eval` 子命令落地（`evalcli.go`、`evalrunner.go`）；`27a7886` 起 `yy eval -repeat N` 接 `eval.Variance` 0.10 门（`TestEvalCLIRepeatVarianceGate`） |
 
-核心判断仍成立：**测试通过 ≠ 这些路径被验证**。policy/approval 的测试遍历 `RedlineCases` 表本身（表写多少条就绿多少条），snapshot 的测试覆盖"失败返回 error"但没有覆盖"失败之后 undo 干什么"，这两条正是 F1/F2 至今存活的原因。
+核心判断仍成立：**测试通过 ≠ 这些路径被验证**。policy/approval 的测试遍历 `RedlineCases` 表本身（表写多少条就绿多少条），snapshot 的测试覆盖"失败返回 error"但没有覆盖"失败之后 undo 干什么"，这两条正是 F1/F2 长期存活的原因（均已在 `27a7886` 修复并补了针对性测试，见 §7）。
 
 ---
 
@@ -420,6 +420,8 @@ ok  	yy/internal/snapshot	1.710s
 
 ## 5. 下一步（只列仍未修的）
 
+> **2026-12-21 注**：以下 5 条均已在 `27a7886`（"fix: close adversarial review findings (F1-F10, A1-A7)"）处理，复核见 §7。
+
 1. **F1（Critical）**：把"删除类程序 + 无界目标 → ≥ ASK"做成属性测试，先补 `find -delete`、`xargs rm`、`Clear-Disk`、`Format-Volume`、`rm -rf .`；红线判定从字符串清单改为"程序族 + 目标分类"。
 2. **F2/F3（High）**：`UndoLast` 前检查快照新鲜度（最新快照 turn 与当前 turn 差距过大时先提示），失效时把"undo 不可用"做成可见状态，并在确认框列出将被删除的文件。
 3. **F4（Medium）**：指纹加入框架/Go 版本与工具表哈希；`Variance()` 接进 `yy eval`，让"方差 <0.10"真正可执行。
@@ -455,3 +457,20 @@ ok  	yy/internal/snapshot	1.710s
 **核对一致（无需改动）**：F3（`snapshot.go:30-34,365-375` 限额；`agent.go:497-499` 仅 `applog`；`/undo` 无新鲜度检查与删前确认，`sessions.go:305-363`）、F4（`Fingerprint` 仅 cases/model/prompt_version，`eval.go:241-251`；golden 固定 `Model: "scripted"`，`eval_flow_test.go:74`）、F6（`limits.go:33` `loopWindow=6`、`:144,:193` 窗口计数；`limits.go:348` 截图豁免仍在）、F7（`bash.go:445` `TruncateTail`、`truncate.go:16`；外置仅 prune 层，bash 自身超限不外置）、F10 入口（`evalcli.go`、`evalrunner.go:200` 存在且属 `34d1684`）。
 
 **复核后仍未修（按优先级）**：F1（Critical）＞ F2/F3（High）＞ F4（Medium）＞ F8、F9 删聊天路径（Low）；`Variance` 接线仍是 Info。
+
+---
+
+## 7. 修复复核（2026-12-21，于 `27a7886`）
+
+`27a7886 fix: close adversarial review findings (F1-F10, A1-A7)` 一次提交覆盖两轮审查的全部条目。复核方式：`git show 27a7886 --stat` + 读关键实现 + 跑对应测试；未重跑真实破坏命令（默认 `workspace_write` 下 OS 沙箱实际拦截仍是未验证项，见 §2）。
+
+| # | 修复点 | 位置 / 测试 |
+|---|---|---|
+| F1 | 根变量拼写归一（`$USERPROFILE`/`${USERPROFILE}`/`$env:`/`%VAR%`）；红线补 PowerShell 存储 cmdlet、`find -delete`、`xargs rm`、`truncate`；`rm -rf .` 判为无界 | `internal/policy/{pathcheck.go,rmparse.go,policy.go}`；`TestF1DestructiveCommandsAreNotAllowed`、`TestUnboundedTargetSpellingMutations`、`TestHomeVariableSpellingsCannotBeDeleted`；差距矩阵 §4 实测 6 条命令全部 DENY |
+| F2/F3 | 快照失败轮写签名跳过标记（`<snapshots>/<session>/skipped/`）；`UndoLastFor` 在最新快照早于当前轮或存在更新跳过标记时返回 `*UndoRefused`；`UndoResult.Removed` 列出被删文件；窗口 Toast + `/diff` 展示跳过轮 | `internal/snapshot/{skip.go,snapshot.go}`、`internal/app/{agent.go,commands.go,sessions.go}`；`TestUndoRefusesAcrossSkippedTurn`、`TestUndoRefusesStaleNewestTurn`、`TestSkipMarkerTamperIgnored` |
+| F4 | 指纹加入 Go 版本、平台、全量工具表哈希、模块依赖哈希与 judge 模型名 | `internal/eval/impl.go`、`FingerprintFor`；`TestFingerprintCoversImplementation` |
+| F8 | `compact.truncateToolResult` 统一 rune 计数 | `internal/compact/tiers.go`；`TestTruncateToolResultCountsRunes` |
+| F9 | `worktreeUnmerged`/`worktreeDirty` git 报错返回"未知"；`/worktree off` 与对话框对未知拒绝；删聊天保留未合并/未提交/未知的 worktree 与分支 | `internal/app/{worktreestate.go,worktree.go,conversations.go,worktreedialog.go}`；`TestWorktreeRiskUnknownValues`、`TestWorktreeOffRefusesWhenGitCannotTell`、`TestDeleteChatKeepsRiskyWorktree` |
+| F10 | `yy eval -repeat N` 接 `eval.Variance`，通过率方差 ≥0.10 即失败 | `internal/app/evalcli.go`；`TestEvalCLIRepeatVarianceGate` |
+
+**复核后仍未验证**（沿用 §2）：默认 `workspace_write` 下 OS 沙箱对 F1 类命令的实际拦截（未跑真实破坏命令）；Low 完整性进程能否在 workspace 内创建 junction；`side` 运行期只读门、hooks 签名、MCP 生命周期、session 锁；eval 在非 Windows / 正常完整性环境下的差异。
