@@ -4,6 +4,8 @@
 package app
 
 import (
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -229,5 +231,146 @@ func TestTrajectoryDialogOpensAndCloses(t *testing.T) {
 	tt.Frame()
 	if a.trajOpen.Peek() {
 		t.Fatal("Close trajectory left the dialog open")
+	}
+}
+
+// trajListBox is the box of the trajectory list under the title row: the
+// title row's bottom plus the sheet's gap, then the fixed 420 DIP list.
+func trajListBox(t *testing.T, tt *ui.Tester) (top, bottom float32) {
+	t.Helper()
+	title, ok := tt.Find("Run trajectory")
+	if !ok {
+		t.Fatal("no trajectory title")
+	}
+	closeBtn, ok := tt.Find("Close trajectory")
+	if !ok {
+		t.Fatal("no trajectory close button")
+	}
+	rowBottom := title.Y + title.H
+	if b := closeBtn.Y + closeBtn.H; b > rowBottom {
+		rowBottom = b
+	}
+	top = rowBottom + 12
+	return top, top + 420
+}
+
+// TestTrajectoryDialogFixedHeightAndScrollsToEnd checks the trajectory sheet
+// keeps the same height whether the turn has a few steps or many, keeps it
+// when a step is added while open, and scrolls all the way to the last row.
+func TestTrajectoryDialogFixedHeightAndScrollsToEnd(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
+	seedConversation(a, false)
+	reply := a.turns.Peek()[1]
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	a.openTrajectory(reply)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	titleFew, ok := tt.Find("Run trajectory")
+	if !ok {
+		t.Fatal("no trajectory title")
+	}
+	a.trajOpen.Set(false)
+	tt.Frame()
+
+	now := a.now.Peek()
+	began := now.Add(-60 * time.Second)
+	reply.began = began
+	reply.firstText = began.Add(2 * time.Second)
+	reply.finishedAt = now
+	steps := make([]*step, 0, 30)
+	for i := 1; i <= 30; i++ {
+		steps = append(steps, trajStep(i, "Step ", fmt.Sprintf("%02d", i),
+			began.Add(time.Duration(i)*time.Second), began.Add(time.Duration(i+1)*time.Second), true))
+	}
+	reply.steps.Set(steps)
+	a.openTrajectory(reply)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	titleMany, ok := tt.Find("Run trajectory")
+	if !ok {
+		t.Fatal("no trajectory title with many steps")
+	}
+	if math.Abs(float64(titleMany.Y-titleFew.Y)) > 0.5 {
+		t.Fatalf("title Y = %.1f with 3 steps and %.1f with 30, want the dialog a fixed height", titleFew.Y, titleMany.Y)
+	}
+	// A step added while the dialog is open does not grow it either.
+	reply.steps.Update(func(ss []*step) []*step {
+		return append(ss, trajStep(31, "Step ", "31", began.Add(31*time.Second), began.Add(32*time.Second), true))
+	})
+	tt.Frame()
+	titleMore, ok := tt.Find("Run trajectory")
+	if !ok {
+		t.Fatal("no trajectory title after a new step")
+	}
+	if math.Abs(float64(titleMore.Y-titleFew.Y)) > 0.5 {
+		t.Fatalf("title Y after a new step = %.1f, want %.1f", titleMore.Y, titleFew.Y)
+	}
+	top, bottom := trajListBox(t, tt)
+	if a.trajScroll.MaxY() <= 0 {
+		t.Fatalf("MaxY = %.1f, want the steps to overflow the fixed list", a.trajScroll.MaxY())
+	}
+	l, w := a.sheetBox()
+	tt.Scroll(ui.Point{X: l + w/2, Y: (top + bottom) / 2}, 0, 10000)
+	if got, want := a.trajScroll.Y(), a.trajScroll.MaxY(); math.Abs(float64(got-want)) > 1 {
+		t.Fatalf("scroll Y = %.1f, want the end %.1f", got, want)
+	}
+	last, ok := tt.Find("Step 31")
+	if !ok {
+		t.Fatal("last step row not found")
+	}
+	if last.Y < top-1 || last.Y+last.H > bottom+1 {
+		t.Fatalf("last row = %+v, want it inside the list %.1f..%.1f after scrolling to the end", last, top, bottom)
+	}
+}
+
+// TestTrajectoryDialogKeepsScrollWhileRunning checks a tick of the clock
+// while the turn runs updates the times in place and never rebuilds the
+// list, so the reader's scroll position stays where they left it.
+func TestTrajectoryDialogKeepsScrollWhileRunning(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
+	seedConversation(a, true)
+	reply := a.turns.Peek()[1]
+	now := a.now.Peek()
+	began := now.Add(-60 * time.Second)
+	reply.began = began
+	reply.firstText = began.Add(2 * time.Second)
+	steps := make([]*step, 0, 30)
+	for i := 1; i <= 30; i++ {
+		steps = append(steps, trajStep(i, "Step ", fmt.Sprintf("%02d", i),
+			began.Add(time.Duration(i)*time.Second), time.Time{}, false))
+	}
+	reply.steps.Set(steps)
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	a.openTrajectory(reply)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	top, bottom := trajListBox(t, tt)
+	l, w := a.sheetBox()
+	tt.Scroll(ui.Point{X: l + w/2, Y: (top + bottom) / 2}, 0, 300)
+	scrolled := a.trajScroll.Y()
+	if scrolled <= 0 {
+		t.Fatalf("scroll Y = %.1f, want the list scrolled down", scrolled)
+	}
+	before := strings.Join(tt.Texts(), "\n")
+	for i := 0; i < 4; i++ {
+		a.now.Set(a.now.Peek().Add(250 * time.Millisecond))
+		tt.Frame()
+	}
+	if got := a.trajScroll.Y(); math.Abs(float64(got-scrolled)) > 1 {
+		t.Fatalf("scroll Y after ticks = %.1f, want it kept at %.1f", got, scrolled)
+	}
+	after := strings.Join(tt.Texts(), "\n")
+	if after == before {
+		t.Fatal("the ticking clock did not update the trajectory rows")
+	}
+	if !strings.Contains(after, "running · ") {
+		t.Fatalf("running step lost its running detail: %q", tt.Texts())
 	}
 }

@@ -104,7 +104,12 @@ cmd/yyrelay 142 0
 # reads like a stopwatch (Completed in 24m2s, formatSpan), counts only steps
 # the fold hides so an ask_user-only turn shows the time without a toggle that
 # would open onto nothing (finishedHeader, finishedLine, foldableSteps).
-internal/app 31782 32221
+# internal/app prod 31782 -> 31899, test 32221 -> 32425: the trajectory sheet
+# keeps a fixed list height, binds its times to the clock instead of
+# rebuilding on every tick, and tracks its scroll (trajScroll) with tests; the
+# remote TLS test uses explicit certificate files on loopback so it never
+# opens a wildcard listener.
+internal/app 31899 32425
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -475,7 +480,10 @@ internal/remote 2208 1215
 # relay fields get their own mutexes (relayMu, fpMu) so the HTTP transport's
 # DialContext and TLS callback never re-enter the session lock, with
 # relay_test.go.
-internal/remoteclient 873 399
+# internal/remoteclient test 399 -> 403: the self-signed TLS pin test binds
+# loopback with TLS forced instead of a wildcard address, so Windows never
+# asks for a firewall rule on a test run.
+internal/remoteclient 873 403
 # internal/resilience prod 474 -> 570, test 346 -> 421: long-running harness S1
 # - ledger digest index (tool + argument digest, time window), confirmation
 # state and DefaultDedupeWindow in Policy, with tests.

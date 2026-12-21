@@ -6,11 +6,17 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -139,20 +145,75 @@ func TestRemoteDefaultOffAndToggle(t *testing.T) {
 	}
 }
 
-// TestRemoteNonLoopbackGetsSelfSignedTLS checks the binding policy in the
-// app: a non-loopback listen without explicit cert files gets an
-// auto-generated self-signed certificate, serves HTTPS with a fingerprint,
-// and refuses plain HTTP.
-func TestRemoteNonLoopbackGetsSelfSignedTLS(t *testing.T) {
+// writeSelfSignedCert writes a self-signed certificate and its key under t's
+// temp dir and returns both paths.
+func writeSelfSignedCert(t *testing.T) (certFile, keyFile string) {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: "yy remote test"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              []string{"localhost"},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, priv.Public(), priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	certFile = filepath.Join(dir, "tls.crt")
+	keyFile = filepath.Join(dir, "tls.key")
+	if err := os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return certFile, keyFile
+}
+
+// TestRemoteTLSCertServesHTTPSWithFingerprint checks the app wires explicit
+// TLS certificate files into the remote server: it serves HTTPS on the
+// loopback listener with the certificate's fingerprint on the card and
+// refuses plain HTTP. The listener stays on loopback so the test never
+// triggers a Windows firewall prompt; the policy that a non-loopback listen
+// without cert files gets an auto-generated self-signed certificate is
+// covered by the remote package's tests, and TLS forced on loopback by
+// TestRemoteRelayEndToEnd.
+func TestRemoteTLSCertServesHTTPSWithFingerprint(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
-	enableRemote(t, a, "0.0.0.0:0")
+	certFile, keyFile := writeSelfSignedCert(t)
+	a.openSettings()
+	a.fRemoteOn.Set(true)
+	a.fRemoteListen.Set("127.0.0.1:0")
+	a.fRemoteWorkspace.Set("")
+	a.fRemoteTimeout.Set("300")
+	a.fRemoteTLSCert.Set(certFile)
+	a.fRemoteTLSKey.Set(keyFile)
+	a.saveSettings()
 	srv := a.remoteServer()
 	if srv == nil {
-		t.Fatalf("remote server did not start with self-signed cert: %s", a.remoteInfo.Peek())
+		t.Fatalf("remote server did not start with the TLS certificate: %s", a.remoteInfo.Peek())
 	}
 	if srv.Fingerprint() == "" {
-		t.Fatal("non-loopback server has no certificate fingerprint")
+		t.Fatal("TLS server has no certificate fingerprint")
 	}
 	addr := srv.Listening()
 	_, port, err := net.SplitHostPort(addr)

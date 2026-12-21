@@ -396,9 +396,11 @@ type app struct {
 	ctxWin *ui.Signal[int]
 
 	// trajOpen shows the run trajectory of trajTurn, opened from the
-	// activity strip or a turn's footer.
-	trajOpen *ui.Signal[bool]
-	trajTurn *turn
+	// activity strip or a turn's footer; trajScroll keeps the list where
+	// the reader left it while the clock ticks the run.
+	trajOpen   *ui.Signal[bool]
+	trajTurn   *turn
+	trajScroll *ui.ScrollState
 
 	win  *mygo.Window
 	tray *mygo.Tray
@@ -616,6 +618,7 @@ func newApp(cfg config) *app {
 		usageMetrics:      ui.NewSignalFunc(usageMetrics{}, nil),
 		ctxOpen:           ui.NewSignal(false),
 		trajOpen:          ui.NewSignal(false),
+		trajScroll:        ui.NewScrollState(),
 		ctxWin:            ui.NewSignal(cfg.contextWindow()),
 	}
 	setInterfaceLanguage(cfg.language())

@@ -206,8 +206,12 @@ func TestPairAskApproveAndRevoke(t *testing.T) {
 }
 
 func TestFingerprintPinOnSelfSignedTLS(t *testing.T) {
+	// Bind loopback with TLS forced: a wildcard listen would make Windows
+	// ask for a firewall rule on every test run, and the policy that a
+	// non-loopback listen requires TLS lives in the remote package's tests.
 	s, _ := startServer(t, func(o *remote.Options) {
-		o.Listen = "0.0.0.0:0"
+		o.Listen = "127.0.0.1:0"
+		o.ForceTLS = true
 		o.AutoCertDir = t.TempDir()
 	})
 	addr := s.Listening()
