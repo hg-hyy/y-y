@@ -108,7 +108,7 @@ func (a *app) memoryShow(cmd string, store *memory.Store, f folderInfo) {
 		if err != nil {
 			return
 		}
-		fmt.Fprintf(&b, "\n\n%s (%s): %d", scope, dir, idx.Total)
+		fmt.Fprintf(&b, "\n\n%s (%s): %d notes, %s", scope, dir, idx.Total, memoryIndexUsage(idx))
 		for _, line := range idx.Lines {
 			b.WriteString("\n" + line)
 		}

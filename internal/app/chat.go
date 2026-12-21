@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/egoist/mygo/ui/markdown"
-	"yy/internal/applog"
 
 	"yy/internal/transcript"
 )
@@ -85,6 +84,9 @@ type turn struct {
 	usage transcript.TurnUsage
 	// feedback is the reader's rating of this reply: "up", "down" or "".
 	feedback *ui.Signal[string]
+	// auto is what this turn left for the idle work-log writer: its prompt,
+	// reply, tool calls and changed files (autoworklog.go).
+	auto *autoWorklogCand
 }
 
 // newTurn makes a turn in the chat on show: its signals and its place in the
@@ -303,48 +305,6 @@ func (a *app) runTurn(ctx context.Context, t *turn, prompt string, atts []*attac
 	return a.lockTurnWorkspace(t, func() error { return a.ask(ctx, t, prompt, atts) })
 }
 
-// maxPostBacklog bounds the updates kept while the window context is not
-// ready yet; older than that are dropped and counted in the log.
-const maxPostBacklog = 256
-
-// post runs fn in the window, on the main thread. Before the window context
-// exists (startup, headless setup) the update is kept in a bounded backlog
-// and run in order once the window is ready, instead of being lost.
-func (a *app) post(fn func()) {
-	if fn == nil {
-		return
-	}
-	if a.c == nil {
-		a.postMu.Lock()
-		if len(a.postBacklog) >= maxPostBacklog {
-			a.postBacklog = a.postBacklog[1:]
-			a.postDropped++
-			if a.postDropped == 1 || a.postDropped%50 == 0 {
-				applog.Printf("updates posted before the window was ready: dropped %d oldest", a.postDropped)
-			}
-		}
-		a.postBacklog = append(a.postBacklog, fn)
-		a.postMu.Unlock()
-		return
-	}
-	a.c.Post(fn)
-}
-
-// flushPosted runs the updates queued before the window context existed, in
-// the order they were posted.
-func (a *app) flushPosted() {
-	if a.c == nil {
-		return
-	}
-	a.postMu.Lock()
-	backlog := a.postBacklog
-	a.postBacklog = nil
-	a.postMu.Unlock()
-	for _, fn := range backlog {
-		fn()
-	}
-}
-
 // fail shows the error in the turn.
 func (a *app) fail(t *turn, err error) {
 	msg := err.Error()
@@ -414,6 +374,9 @@ func (a *app) done(t *turn) {
 			a.running = 0
 		}
 		a.stopTickerIfIdle()
+		// A finished turn that did real work arms the idle work-log writer,
+		// for a chat in the background as much as the one on show.
+		a.scheduleAutoWorklog(t)
 		if a.finishDeleted(c) || a.cur == nil || c != a.cur {
 			// Another chat is open: its own state stays as it is, and a
 			// finished background chat lets go of its lock for `yy -c`.

@@ -82,6 +82,7 @@ func (a *app) setUpQuit() {
 		WillQuit: func() {
 			a.flushLayout()
 			a.releaseGlobalShortcuts()
+			a.stopAutoWorklogs(true)
 			a.releaseSessionLocks()
 			a.stopScheduler()
 			a.closeTerminalsOnly()

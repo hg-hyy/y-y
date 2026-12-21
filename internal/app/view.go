@@ -50,6 +50,11 @@ type app struct {
 	cur      *conversation
 	convSeq  int
 	running  int
+	// The finished turns waiting for their chat to sit idle before they are
+	// written to the task work log, keyed by chat id (autoworklog.go).
+	autoMu      sync.Mutex
+	autoPending map[int]*autoWorklogCand
+	autoClosed  bool
 
 	// The projects, the one the window is in, and the chats the list shows
 	// of it.

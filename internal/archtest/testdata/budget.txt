@@ -125,7 +125,14 @@ cmd/yyrelay 142 0
 # TestMCPGatewayListsAndCalls now waits for its first model request before
 # reading the body (mcpgroup_test.go): the run goroutine sends it, and the
 # extra folder lookup at turn start made the old read race.
-internal/app 32206 32715
+# internal/app prod 32206 -> 32602, test 32715 -> 32994: automatic work log -
+# a finished turn that changed files or made >= 2 tool calls is written to the
+# task work log after its chat sits idle, or at the next message or quit, when
+# the model did not call worklog_write itself (autoworklog.go, autoworklog_test.go);
+# ask() collects the turn's calls, files and reply; the memory card and
+# /memory show the index usage against the 4 KB budget; post/flushPosted moved
+# from chat.go to post.go to keep chat.go under 500 lines.
+internal/app 32602 32994
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

@@ -49,7 +49,8 @@ func (a *app) memoryScopeList(store *memory.Store, scope memory.Scope, project, 
 	ui.Dynamic(func() {
 		_ = rev.Get()
 		entries, _ := store.List(scope, project)
-		ui.Text(fmt.Sprintf(tr("%s: %d notes in %s", "%s：%d 条，位于 %s"), label, len(entries), dir)).
+		idx, _ := store.Index(scope, project)
+		ui.Text(fmt.Sprintf(tr("%s: %d notes, %s, in %s", "%s：%d 条，%s，位于 %s"), label, len(entries), memoryIndexUsage(idx), dir)).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint), s.MaxLines(2))
 		if len(entries) == 0 {
 			ui.Text(tr("No notes yet.", "还没有记忆。")).
@@ -68,6 +69,32 @@ func (a *app) memoryScopeList(store *memory.Store, scope memory.Scope, project, 
 				Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		}
 	})
+}
+
+// memoryIndexUsage says how much of the scope's index budget the notes use
+// and, when the index is full, how many notes the prompt actually sees: the
+// one number that explains why a note is missing from <memory>.
+func memoryIndexUsage(idx memory.Index) string {
+	used := 0
+	for _, line := range idx.Lines {
+		used += len(line) + 1
+	}
+	out := fmt.Sprintf(tr("index %s of %s", "索引 %s / %s"), memorySize(used), memorySize(memory.MaxIndexBytes))
+	if idx.Shown < idx.Total {
+		out += fmt.Sprintf(tr(" (full: %d of %d notes shown)", "（已满：仅注入 %d/%d 条）"), idx.Shown, idx.Total)
+	}
+	return out
+}
+
+// memorySize prints a byte count as bytes or kilobytes.
+func memorySize(n int) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	if n%1024 == 0 {
+		return fmt.Sprintf("%d KB", n/1024)
+	}
+	return fmt.Sprintf("%.1f KB", float64(n)/1024)
 }
 
 // memoryNoteRow is one note of the settings list: its type and name, its

@@ -84,6 +84,9 @@ func (a *app) beginSendIn(c *conversation, text string) {
 	if c == nil {
 		return
 	}
+	// The chat is active again: write any finished turn still waiting for
+	// its idle window now, before this message becomes the new task.
+	a.flushAutoWorklog(c.id)
 	var atts []*attachment
 	if c == a.cur {
 		atts = a.takeAtts()

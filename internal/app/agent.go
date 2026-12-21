@@ -815,6 +815,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 		project = f.project
 		trusted = f.trusted
 	}
+	auto := newAutoWorklog(t, prompt, trusted, root)
 	rc := &runContext{
 		conv:      t.conv,
 		sessionID: sessionID,
@@ -830,6 +831,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 			a.post(func() { a.setStepNote(t, callID, note) })
 		},
 		onArtifact: func(tool, path, content, result, root string) {
+			auto.addFile(path)
 			a.post(func() {
 				art := buildArtifact(tool, path, content, result, root)
 				if art == nil {
@@ -849,6 +851,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 	io := remote.TurnIOFrom(ctx)
 	sink := runSink{
 		text: func(text string) {
+			auto.setText(text)
 			if io != nil {
 				io.Publish(remote.Event{Type: remote.EventText, Text: text})
 			}
@@ -861,6 +864,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 			})
 		},
 		resetText: func() {
+			auto.setText("")
 			if io != nil {
 				io.Publish(remote.Event{Type: remote.EventTextReset})
 			}
@@ -885,6 +889,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 			a.post(func() { a.resetStepThink(t) })
 		},
 		stepCall: func(callID, name, args string) {
+			auto.addCall(name)
 			a.post(func() { a.setStepCall(t, callID, name, args) })
 		},
 		stepResult: func(callID, result string) {
@@ -900,6 +905,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 	}
 	before := t.store.MetaCopy()
 	err := a.runCore(ctx, t.store, t.conv, prompt, atts, t.began, sink, a.askApproval)
+	t.auto = auto.finish(err)
 	// What the turn spent is the meta's delta across the run: every call it
 	// made, retries and continuations included.
 	t.usage = usageSince(before, t.store.MetaCopy(), time.Since(t.began))
