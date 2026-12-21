@@ -109,7 +109,7 @@
 
 ### 手机远程接管与外网访问
 
-手机端构建：`go tool mygo build -platform android mobile`（产物 `mobile/dist/android/`；只打 arm64 用 `-platform android/arm64`），源码在 `mobile/`（独立模块，复用 `internal/remoteclient`）。`write` / `desktop` 权限只能由桌面端逐设备开启，审批与提问只接受发起该回合的设备。
+手机端构建：`build-mobile.cmd`（默认先跑 `mobile` 测试，再用 `go tool mygo build -platform android/arm64 mobile` 打 arm64 包并复制到 `dist/yy-remote-<版本>-android-arm64.apk`；`-universal` 打全 ABI，`-all` 两个都打，`-notest` 跳过测试），底层命令产物在 `mobile/dist/android/`，源码在 `mobile/`（独立模块，复用 `internal/remoteclient`）。`write` / `desktop` 权限只能由桌面端逐设备开启，审批与提问只接受发起该回合的设备。
 
 **同 Wi-Fi / 局域网（直连）**
 
@@ -273,6 +273,7 @@ yy mcp remove rustxng                                             # 移除
 go run ./cmd/yy          # 直接运行（带控制台，方便看日志）
 build.cmd                # 正式构建：go build -trimpath -ldflags "-s -w -H=windowsgui" -o yy.exe ./cmd/yy
 release.cmd              # 一键发布：测试 → go tool mygo build → 打包 dist/（安装包 + 签名更新 + 免安装 zip）
+build-mobile.cmd         # 手机端一键构建：mobile 测试 → go tool mygo build -platform android/arm64 → dist/yy-remote-<version>-android-arm64.apk（-universal 全 ABI，-all 两个都打，-notest 跳过测试）
 go test ./... -count=1 -timeout 20m   # 全量测试（假 SSE，不调真实模型；internal/app 含 44 例 golden 与真实 go test 验证用例，本机约 10 分钟）
 go test ./internal/archtest   # 架构门禁：文件 ≤500 行、包行数预算、依赖方向、docs 注册表与门禁 D0–D13、facts 一致、产品核心门禁
 ```
