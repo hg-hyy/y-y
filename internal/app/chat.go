@@ -42,11 +42,7 @@ func (s *step) duration(now time.Time) string {
 	if s.done.Peek() {
 		end = s.doneAt
 	}
-	d := end.Sub(s.started)
-	if d < time.Second {
-		return "1s"
-	}
-	return fmt.Sprintf("%ds", int(d.Seconds()+0.5))
+	return formatSpan(end.Sub(s.started))
 }
 
 // turn is a message: the user's, or the agent's with what it did to answer.
@@ -60,7 +56,7 @@ type turn struct {
 	steps     *ui.Signal[[]*step]
 	artifacts *ui.Signal[[]*artifact]
 	// think is the model's reasoning, in the thinkOpen fold above the steps;
-	// stepsOpen is a finished turn's steps, folded behind "Worked for".
+	// stepsOpen is a finished turn's steps, folded behind "Completed in".
 	think     *ui.Signal[string]
 	thinkOpen *ui.Signal[bool]
 	stepsOpen *ui.Signal[bool]
@@ -428,15 +424,6 @@ func (a *app) done(t *turn) {
 	})
 }
 
-// elapsed is how long ago t was, in whole seconds.
-func elapsed(t, now time.Time) string {
-	d := now.Sub(t)
-	if d < time.Second {
-		return "1s"
-	}
-	return fmt.Sprintf("%ds", int(d.Seconds()+0.5))
-}
-
 // stopTickerIfIdle stops the 250ms ticker once nothing needs its clock: no
 // turn is running and no local background command is.
 func (a *app) stopTickerIfIdle() {
@@ -483,40 +470,6 @@ func (a *app) pinToEndFor(t *turn) {
 		return
 	}
 	a.pinToEnd()
-}
-
-// workedFor is the line under a finished run: how long it took, and how many
-// steps. A finished turn measures to its own end, never to now, so the line
-// stops when the run does and does not grow while a later turn runs; a turn
-// rebuilt from the transcript uses the elapsed time kept with its usage, and
-// shows its step count alone when there is none.
-func workedFor(t *turn, now time.Time) string {
-	n := len(t.steps.Peek())
-	if t.done.Get() {
-		switch {
-		case !t.finishedAt.IsZero():
-			now = t.finishedAt
-		case t.usage.ElapsedMS > 0:
-			now = t.began.Add(time.Duration(t.usage.ElapsedMS) * time.Millisecond)
-		default:
-			if n == 0 {
-				return ""
-			}
-			return fmt.Sprintf(tr("%d steps", "%d 步"), n)
-		}
-	}
-	d := now.Sub(t.began)
-	if d < 0 {
-		d = 0
-	}
-	secs := int(d.Seconds() + 0.5)
-	if secs < 1 {
-		secs = 1
-	}
-	if n == 0 {
-		return fmt.Sprintf(tr("Worked for %ds", "已工作 %ds"), secs)
-	}
-	return fmt.Sprintf(tr("Worked for %ds · %d steps", "已工作 %ds · %d 步"), secs, n)
 }
 
 // markdownOptions is how yy shows a model's Markdown.

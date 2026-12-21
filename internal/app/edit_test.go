@@ -266,7 +266,7 @@ func TestMessagesAlignWithComposer(t *testing.T) {
 
 	var answerX, fieldX float32
 	for _, ai := range tt.AccessAll() {
-		if ai.Name == "Worked for 15s · 3 steps" {
+		if ai.Name == "Completed in 15s · 3 steps" {
 			answerX = ai.Bounds.X
 		}
 		if ai.Name == "Ask a follow up" {

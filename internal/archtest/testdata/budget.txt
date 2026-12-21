@@ -100,7 +100,11 @@ cmd/yyrelay 142 0
 # what its turn spent at the right of its action row (usageSince, replyUsage,
 # transcript.TurnUsage), the worked-for line measures to the turn's own end and
 # matches the reasoning title height, with turnusage_test.go.
-internal/app 31731 32126
+# internal/app prod 31731 -> 31782, test 32126 -> 32221: the worked-for line
+# reads like a stopwatch (Completed in 24m2s, formatSpan), counts only steps
+# the fold hides so an ask_user-only turn shows the time without a toggle that
+# would open onto nothing (finishedHeader, finishedLine, foldableSteps).
+internal/app 31782 32221
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

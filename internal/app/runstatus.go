@@ -19,7 +19,7 @@ import (
 
 // status is what the agent did, and how long it has been at it: while a
 // reply is in flight a heading row with a spinner on the shared process-row
-// geometry, then every step of the turn; once it finished, the "Worked for
+// geometry, then every step of the turn; once it finished, the "Completed in
 // 16s · 4 steps" line folds the steps away behind it and opens them again
 // on a press. The running line and the meter moved to the activity strip
 // above the composer.
@@ -35,7 +35,7 @@ func (a *app) status(t *turn) {
 						Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
 				}, "", nil, nil)
 			}, func() {
-				a.stepsToggle(t, fold)
+				a.finishedHeader(t, fold)
 			})
 			ui.For(t.steps, func(st *step) int { return st.id }, func(st *step) {
 				ui.Show(func() bool { return !stepFolded(st, t.done.Get(), fold.Get()) }, func() { a.stepRow(st) }, nil)
@@ -44,7 +44,105 @@ func (a *app) status(t *turn) {
 	})
 }
 
-// stepFolded is whether st hides under the "Worked for" line: every step of
+// finishedHeader is the line over a finished run: the fold toggle when there
+// are steps for it to hide, else the time alone, so the toggle never opens
+// onto nothing.
+func (a *app) finishedHeader(t *turn, fold *ui.Signal[bool]) {
+	ui.Show(func() bool { return foldableSteps(t) > 0 }, func() {
+		a.stepsToggle(t, fold)
+	}, func() {
+		a.finishedLine(t)
+	})
+}
+
+// finishedLine is the time of a finished run with nothing to fold, such as
+// one that only asked the person a question: no chevron, no press.
+func (a *app) finishedLine(t *turn) {
+	ui.Row().Style(s.AlignSelf(s.Start), s.MinHeight(28), s.Align(s.Center), s.Gap(6), s.Padding(2, 6)).Children(func() {
+		ui.Text(func() string { return workedFor(t, a.now.Get()) }).Style(s.FontSize(12), s.TextColor(fgMuted))
+	})
+}
+
+// foldableSteps is how many of a finished turn's steps the fold hides: every
+// step except an ask_user one, whose question and the person's answer stay in
+// the conversation.
+func foldableSteps(t *turn) int {
+	n := 0
+	for _, st := range t.steps.Peek() {
+		if stepFolded(st, true, false) {
+			n++
+		}
+	}
+	return n
+}
+
+// workedFor is the line over a finished run: how long it took, and how many
+// of its steps fold away under it. A finished turn measures to its own end,
+// never to now, so the line stops when the run does and does not grow while a
+// later turn runs; a turn rebuilt from the transcript uses the elapsed time
+// kept with its usage, and shows its step count alone when there is none. An
+// ask_user step stays in the conversation and is not counted.
+func workedFor(t *turn, now time.Time) string {
+	n := len(t.steps.Peek())
+	finished := t.done.Get()
+	if finished {
+		n = foldableSteps(t)
+		switch {
+		case !t.finishedAt.IsZero():
+			now = t.finishedAt
+		case t.usage.ElapsedMS > 0:
+			now = t.began.Add(time.Duration(t.usage.ElapsedMS) * time.Millisecond)
+		default:
+			if n == 0 {
+				return ""
+			}
+			return fmt.Sprintf(tr("%d steps", "%d 步"), n)
+		}
+	}
+	span := formatSpan(now.Sub(t.began))
+	switch {
+	case n == 0 && finished:
+		return tr("Completed in ", "已完成 ") + span
+	case n == 0:
+		return tr("Worked for ", "已工作 ") + span
+	case finished:
+		return fmt.Sprintf(tr("Completed in %s · %d steps", "已完成 %s · %d 步"), span, n)
+	default:
+		return fmt.Sprintf(tr("Worked for %s · %d steps", "已工作 %s · %d 步"), span, n)
+	}
+}
+
+// elapsed is how long ago t was, written like a stopwatch: 15s, 24m2s.
+func elapsed(t, now time.Time) string {
+	return formatSpan(now.Sub(t))
+}
+
+// formatSpan writes a span the way a stopwatch reads: seconds under a
+// minute, minutes and seconds under an hour, hours and minutes above — 15s,
+// 24m2s, 1h2m.
+func formatSpan(d time.Duration) string {
+	secs := int(d.Seconds() + 0.5)
+	if secs < 1 {
+		secs = 1
+	}
+	h, m, sec := secs/3600, (secs%3600)/60, secs%60
+	switch {
+	case h > 0 && m == 0 && sec == 0:
+		return fmt.Sprintf("%dh", h)
+	case h > 0 && sec == 0:
+		return fmt.Sprintf("%dh%dm", h, m)
+	case h > 0:
+		return fmt.Sprintf("%dh%dm%ds", h, m, sec)
+	case m > 0 && sec == 0:
+		return fmt.Sprintf("%dm", m)
+	case m > 0:
+		return fmt.Sprintf("%dm%ds", m, sec)
+	default:
+		return fmt.Sprintf("%ds", sec)
+	}
+}
+
+// stepFolded is whether st hides under the "Completed in" line: every step of
 // a finished turn does once the fold closed, except an ask_user step, whose
 // question and the person's answer stay in the conversation.
 func stepFolded(st *step, done, open bool) bool {
@@ -66,7 +164,7 @@ func (a *app) stepFold(t *turn) *ui.Signal[bool] {
 	return t.stepsOpen
 }
 
-// stepsToggle is the "Worked for 16s · 4 steps" line under a finished run:
+// stepsToggle is the "Completed in 16s · 4 steps" line under a finished run:
 // a chevron and the summary on the process-row text column that open and
 // close the steps below. It matches the reasoning fold's title row in height
 // and type, so the two folds above a reply read as one pair.

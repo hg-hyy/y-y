@@ -3,7 +3,6 @@
 # The recorded count is the ceiling: files may only shrink.
 # When a file drops to 500 lines or fewer, delete its line from this file.
 internal/app/agent.go 1030
-internal/app/chat.go 557
 internal/app/sidebar.go 737
 internal/app/view.go 1217
 internal/approval/approval.go 546

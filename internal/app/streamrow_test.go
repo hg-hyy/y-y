@@ -253,7 +253,7 @@ func TestFinishedStepsFoldBehindSummary(t *testing.T) {
 	if !bt.HasText(step) {
 		t.Fatalf("a run in flight hides its steps: %q", bt.Texts())
 	}
-	if bt.HasText("Worked for") {
+	if bt.HasText("Completed in") {
 		t.Fatalf("a run in flight shows the finished summary: %q", bt.Texts())
 	}
 }

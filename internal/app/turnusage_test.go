@@ -27,7 +27,11 @@ func TestWorkedForMeasuresTheRunNotNow(t *testing.T) {
 			usage:      usage,
 		}
 		if steps > 0 {
-			turn.steps.Set(make([]*step, steps))
+			ss := make([]*step, steps)
+			for i := range ss {
+				ss[i] = &step{id: i + 1}
+			}
+			turn.steps.Set(ss)
 		}
 		return turn
 	}
@@ -35,12 +39,12 @@ func TestWorkedForMeasuresTheRunNotNow(t *testing.T) {
 	finished := began.Add(15 * time.Second)
 	live := mk(true, began, finished, 10, transcript.TurnUsage{})
 	for _, at := range []time.Time{now, now.Add(time.Hour)} {
-		if got, want := workedFor(live, at), "Worked for 15s · 10 steps"; got != want {
+		if got, want := workedFor(live, at), "Completed in 15s · 10 steps"; got != want {
 			t.Errorf("finished turn at %v = %q, want %q", at.Sub(now), got, want)
 		}
 	}
 	loaded := mk(true, began, time.Time{}, 10, transcript.TurnUsage{ElapsedMS: 42000})
-	if got, want := workedFor(loaded, now), "Worked for 42s · 10 steps"; got != want {
+	if got, want := workedFor(loaded, now), "Completed in 42s · 10 steps"; got != want {
 		t.Errorf("loaded turn = %q, want %q", got, want)
 	}
 	untimed := mk(true, began, time.Time{}, 10, transcript.TurnUsage{})
@@ -51,7 +55,7 @@ func TestWorkedForMeasuresTheRunNotNow(t *testing.T) {
 	if got, want := workedFor(running, now), "Worked for 5s · 2 steps"; got != want {
 		t.Errorf("running turn = %q, want %q", got, want)
 	}
-	if got := workedFor(mk(true, began, finished, 0, transcript.TurnUsage{}), now); got != "Worked for 15s" {
+	if got := workedFor(mk(true, began, finished, 0, transcript.TurnUsage{}), now); got != "Completed in 15s" {
 		t.Errorf("finished turn without steps = %q, want its time", got)
 	}
 	if got := workedFor(mk(true, began, time.Time{}, 0, transcript.TurnUsage{}), now); got != "" {
@@ -157,7 +161,98 @@ func TestReplyShowsTurnTokens(t *testing.T) {
 	if loaded.usage.Tokens() != 150 {
 		t.Fatalf("rebuilt reply usage = %+v, want 150 tokens", loaded.usage)
 	}
-	if got := workedFor(loaded, time.Now()); !strings.HasPrefix(got, "已工作 ") {
+	if got := workedFor(loaded, time.Now()); !strings.HasPrefix(got, "已完成 ") {
 		t.Fatalf("rebuilt reply worked line = %q, want its kept elapsed time", got)
+	}
+}
+
+// TestSpanFormatting checks the worked-for time reads like a stopwatch:
+// seconds under a minute, minutes and seconds under an hour, hours above.
+func TestSpanFormatting(t *testing.T) {
+	cases := []struct {
+		d    time.Duration
+		want string
+	}{
+		{-time.Second, "1s"},
+		{0, "1s"},
+		{15 * time.Second, "15s"},
+		{59 * time.Second, "59s"},
+		{time.Minute, "1m"},
+		{24*time.Minute + 2*time.Second, "24m2s"},
+		{time.Hour, "1h"},
+		{time.Hour + 2*time.Minute, "1h2m"},
+		{5286 * time.Second, "1h28m6s"},
+	}
+	for _, c := range cases {
+		if got := formatSpan(c.d); got != c.want {
+			t.Errorf("formatSpan(%v) = %q, want %q", c.d, got, c.want)
+		}
+	}
+}
+
+// TestAskOnlyTurnHasNoEmptyStepFold checks a finished turn whose only step is
+// ask_user shows its time alone: the question and answer stay in the chat
+// already, so a fold toggle over them would open onto nothing, and the step
+// count would count a step that never folded.
+func TestAskOnlyTurnHasNoEmptyStepFold(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
+	now := time.Now()
+	began := now.Add(-4 * time.Second)
+	a.ids = 2
+	user := &turn{id: 1, conv: a.cur.id, mine: true, text: ui.NewSignal("hi"), done: ui.NewSignal(true),
+		err: ui.NewSignal(""), steps: ui.NewSignalFunc[[]*step](nil, nil), began: began}
+	reply := &turn{id: 2, conv: a.cur.id, mine: false, text: ui.NewSignal(""), done: ui.NewSignal(true),
+		err: ui.NewSignal(""), steps: ui.NewSignalFunc[[]*step](nil, nil), began: began.Add(time.Second), finishedAt: now}
+	ask := &step{
+		id: 10, tool: "ask_user", lead: "Asked ", strong: "what to eat",
+		started: began.Add(time.Second), doneAt: began.Add(2 * time.Second),
+		done: ui.NewSignal(true), note: ui.NewSignal("You chose: anything"),
+	}
+	reply.steps.Set([]*step{ask})
+	reply.text.Set("好的")
+	a.turns.Set([]*turn{user, reply})
+	a.busy.Set(false)
+	a.now.Set(now)
+
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasText("Asked what to eat") || !tt.HasText("You chose: anything") {
+		t.Fatalf("ask row missing: %q", tt.Texts())
+	}
+	if label := workedFor(reply, now); label != "Completed in 3s" {
+		t.Fatalf("workedFor = %q, want the time alone", label)
+	}
+	if !tt.HasText("Completed in 3s") {
+		t.Fatalf("finished line missing: %q", tt.Texts())
+	}
+	for _, bad := range []string{"1 step", "1 步", "Completed in 3s · 1"} {
+		if tt.HasText(bad) {
+			t.Fatalf("ask-only turn shows a step fold label %q: %q", bad, tt.Texts())
+		}
+	}
+}
+
+// TestWorkedForCountsOnlyFoldableSteps checks the step count beside the time
+// is how many steps the fold hides: ask_user steps, which stay in the chat,
+// are left out.
+func TestWorkedForCountsOnlyFoldableSteps(t *testing.T) {
+	now := time.Now()
+	began := now.Add(-9 * time.Second)
+	done := func() *ui.Signal[bool] { return ui.NewSignal(true) }
+	reply := &turn{
+		began:      began,
+		finishedAt: now,
+		done:       ui.NewSignal(true),
+		steps:      ui.NewSignalFunc[[]*step](nil, nil),
+	}
+	reply.steps.Set([]*step{
+		{id: 1, tool: "ask_user", done: done(), note: ui.NewSignal("You chose: a")},
+		{id: 2, done: done()},
+		{id: 3, done: done()},
+	})
+	if got, want := workedFor(reply, now), "Completed in 9s · 2 steps"; got != want {
+		t.Fatalf("workedFor = %q, want %q", got, want)
 	}
 }
