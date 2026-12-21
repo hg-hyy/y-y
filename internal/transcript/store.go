@@ -6,10 +6,7 @@
 package transcript
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +21,7 @@ import (
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
 
+	"yy/internal/applog"
 	"yy/internal/models"
 	"yy/internal/yyhome"
 )
@@ -108,10 +106,17 @@ type Store struct {
 
 	// prices is the model price table used to cost each call.
 	prices models.Table
+
+	// recovered describes a transcript.json that Open could not read and
+	// repaired (or set aside), so the window can show what happened; empty
+	// when the transcript loaded normally.
+	recovered string
 }
 
 // Open loads the store in dir, making the directory when needed. A missing
-// transcript is an empty one.
+// transcript is an empty one. A transcript that cannot be parsed is not
+// opened as an empty chat: the last good copy is put back (or the unreadable
+// file is kept aside), and Recovered says so.
 func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -123,15 +128,70 @@ func Open(dir string) (*Store, error) {
 			s.Meta.CostMicros = int64(math.Round(s.Meta.CostUSD * 1e6))
 		}
 	}
-	if raw, err := os.ReadFile(filepath.Join(dir, transcriptFile)); err == nil {
+	path := filepath.Join(dir, transcriptFile)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			s.recoverCorrupt(err)
+		}
+		return s, nil
+	}
+	items, perr := parseItems(raw)
+	if perr != nil {
+		s.recoverCorrupt(perr)
+		return s, nil
+	}
+	s.Items = items
+	s.SavedLen = len(items)
+	s.SHA = hash(raw)
+	s.Meta.TranscriptSHA = s.SHA
+	return s, nil
+}
+
+// Recovered is the message describing a transcript.json that Open could not
+// read and repaired (or set aside), or "" when it loaded normally.
+func (s *Store) Recovered() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.recovered
+}
+
+// recoverCorrupt handles a transcript.json that cannot be read or parsed: it
+// puts back transcript.last_good.json when there is one, and otherwise keeps
+// the unreadable file aside as transcript.corrupt.json so the next save does
+// not destroy it. Either way the store carries a note the window shows and
+// the model receives on its next call.
+func (s *Store) recoverCorrupt(cause error) {
+	raw, err := os.ReadFile(filepath.Join(s.dir, lastGoodFile))
+	if err == nil {
 		if items, perr := parseItems(raw); perr == nil {
 			s.Items = items
 			s.SavedLen = len(items)
+			s.EditedPending = false
+			s.Meta.TranscriptEditPending = false
 			s.SHA = hash(raw)
 			s.Meta.TranscriptSHA = s.SHA
+			s.saveMetaLocked()
+			// Put the good copy back so the next save builds on it and the
+			// window does not open empty next time.
+			_ = writeAtomic(s.Path(), raw)
+			s.recovered = fmt.Sprintf("transcript.json could not be read (%s); the chat history was restored from the last good copy (%d items).", cause, len(items))
+			s.pending = append(s.pending, "[harness] "+s.recovered)
+			return
 		}
 	}
-	return s, nil
+	const kept = "transcript.corrupt.json"
+	if data, rerr := os.ReadFile(s.Path()); rerr == nil {
+		_ = writeAtomic(filepath.Join(s.dir, kept), data)
+		_ = os.Remove(s.Path())
+		s.SHA = ""
+		s.Meta.TranscriptSHA = ""
+		s.saveMetaLocked()
+		s.recovered = fmt.Sprintf("transcript.json could not be read (%s) and there is no last good copy; the chat opened empty and the unreadable file was kept as %s.", cause, kept)
+	} else {
+		s.recovered = fmt.Sprintf("transcript.json could not be read (%s); the chat opened empty.", cause)
+	}
+	s.pending = append(s.pending, "[harness] "+s.recovered)
 }
 
 // Path is the transcript.json the model may edit.
@@ -546,10 +606,12 @@ func (s *Store) saveTranscriptLocked(good bool) {
 	}
 	raw, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
+		applog.Printf("transcript not saved: %v", err)
 		return
 	}
 	raw = append(raw, '\n')
 	if err := writeAtomic(s.Path(), raw); err != nil {
+		applog.Printf("transcript not saved: %v", err)
 		return
 	}
 	s.SHA = hash(raw)
@@ -557,7 +619,9 @@ func (s *Store) saveTranscriptLocked(good bool) {
 	s.Meta.TranscriptSHA = s.SHA
 	s.Meta.TranscriptEditPending = s.EditedPending
 	if good && !s.EditedPending {
-		_ = writeAtomic(filepath.Join(s.dir, lastGoodFile), raw)
+		if err := writeAtomic(filepath.Join(s.dir, lastGoodFile), raw); err != nil {
+			applog.Printf("last good transcript not saved: %v", err)
+		}
 	}
 	s.saveMetaLocked()
 }
@@ -723,98 +787,6 @@ func withoutUsage(msgs []*message.Message) []*message.Message {
 		out = append(out, cl)
 	}
 	return out
-}
-
-// parseItems reads a transcript file: {"items": [ {...}, ... ]} or a bare list
-// of message objects.
-func parseItems(raw []byte) ([]*message.Message, error) {
-	bad := errors.New(`expected {"items": [ {...}, ... ]}`)
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return nil, bad
-	}
-	list := trimmed
-	if trimmed[0] == '{' {
-		var wrapper struct {
-			Items json.RawMessage `json:"items"`
-		}
-		if err := json.Unmarshal(trimmed, &wrapper); err != nil || wrapper.Items == nil {
-			return nil, bad
-		}
-		list = bytes.TrimSpace(wrapper.Items)
-	} else if trimmed[0] != '[' {
-		return nil, bad
-	}
-	var raws []json.RawMessage
-	if err := json.Unmarshal(list, &raws); err != nil {
-		return nil, bad
-	}
-	for _, r := range raws {
-		t := bytes.TrimSpace(r)
-		if len(t) == 0 || t[0] != '{' {
-			return nil, bad
-		}
-	}
-	var items []*message.Message
-	if err := json.Unmarshal(list, &items); err != nil {
-		return nil, bad
-	}
-	for _, it := range items {
-		if it == nil {
-			return nil, bad
-		}
-	}
-	return items, nil
-}
-
-func hash(raw []byte) string {
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
-
-func writeAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
-}
-
-func commas(n int64) string {
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	s := fmt.Sprintf("%d", n)
-	var b strings.Builder
-	if neg {
-		b.WriteByte('-')
-	}
-	for i, r := range s {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
 }
 
 // RootDir is where conversation directories live:

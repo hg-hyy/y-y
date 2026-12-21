@@ -108,6 +108,13 @@ var IrreversiblePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bdel\s+(/[fsq]\s*)+[a-z]:\\`),
 	// Shutdown/reboot: the session dies and unsaved work and approval state go with it.
 	regexp.MustCompile(`(?i)\b(shutdown|reboot|halt|poweroff)\b(\s|$)`),
+	// The PowerShell shutdown cmdlets and the volume-level wipers: shadow copy
+	// deletion, free-space wipe, USN journal deletion.
+	regexp.MustCompile(`(?i)\b(stop-computer|restart-computer)\b`),
+	regexp.MustCompile(`(?i)\bvssadmin\s+delete\s+shadows\b`),
+	regexp.MustCompile(`(?i)\bwmic\s+shadowcopy\s+delete\b`),
+	regexp.MustCompile(`(?i)\bcipher\s+/w\b`),
+	regexp.MustCompile(`(?i)\bfsutil\s+usn\s+deletejournal\b`),
 	// Fork bomb :(){ :|:& };:
 	regexp.MustCompile(`:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:`),
 }
@@ -129,6 +136,9 @@ var DangerousCommandPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(rd|rmdir)\s+/s\b`),
 	regexp.MustCompile(`(?i)\bdel\s+/[sq]\b`),
 	regexp.MustCompile(`(?i)\bremove-item\b[^\n]*-recurse`),
+	// A recursive listing piped into a delete: bounded targets ask, unbounded
+	// ones are red lines (see pipelineDeleteIsIrreversible).
+	regexp.MustCompile(`(?i)\b(get-childitem|gci|get-item|gi)\b[^\n]*-recurse[^\n]*\|[^\n]*\b(remove-item|ri|rm|del|erase|rd|rmdir|clear-content)\b`),
 
 	// find/xargs can delete whatever they walk: unbounded targets are red
 	// lines (see findIsIrreversible/xargsIsIrreversible), everything else at
@@ -138,6 +148,10 @@ var DangerousCommandPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bxargs\b[^\n]*\b(rm|del|erase|rd|rmdir|remove-item|shred|unlink)\b`),
 	// Truncating a file to zero destroys its content in place.
 	regexp.MustCompile(`(?i)\btruncate\s+(-s\s*0\b|--size[= ]0\b)`),
+	// PowerShell's truncation cmdlet and the .NET static delete APIs: bounded
+	// targets ask, user/system data is a red line (see normalize.go).
+	regexp.MustCompile(`(?i)\bclear-content\b`),
+	regexp.MustCompile(`(?i)\[(?:system\.)?io\.(?:file|directory)\]::delete\s*\(`),
 
 	// Git: rewriting history / discarding local changes.
 	regexp.MustCompile(`(?i)\bgit\s+push\b[^\n]*(--force\b|--force-with-lease\b|\s-f\b)`),

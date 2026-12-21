@@ -152,7 +152,12 @@ cmd/yyrelay 142 0
 # lines, with their tests.
 # internal/app test 33430 -> 33449: shellWriteNote in diffview_test.go picks
 # the command that rewrites note.txt by shell, with its comment.
-internal/app 33214 33449
+# internal/app prod 33214 -> 33224, test 33449 -> 33513: third-party audit
+# fixes - /undo moves files the snapshot did not know to the undo trash
+# instead of deleting them, the red-line security commitment is checked by
+# securitycommitments_test.go, and a repaired transcript shows a note in the
+# rebuilt chat.
+internal/app 33224 33513
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -441,7 +446,12 @@ internal/models 189 179
 # recognises interpreter commands and git-bash drive paths.
 # internal/policy test 1058 -> 1061: fanout counts as reaching the network.
 # internal/policy prod 2082 -> 2463, test 1061 -> 1187: adversarial review fixes: F1 redlines, A1 variable normalization, A2 shell write check, rmparse/pathcheck split with tests.
-internal/policy 2463 1187
+# internal/policy prod 2463 -> 2710, test 1187 -> 1257: third-party audit T1 -
+# command text is normalized before red-line matching (normalize.go: exec
+# suffixes, PowerShell aliases and pipeline deletes, .NET File/Directory
+# Delete, Clear-Content), more irreversible patterns and redline cases, with
+# normalize_test.go.
+internal/policy 2710 1257
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -608,7 +618,10 @@ internal/skills 722 488
 # protection - skip markers record their workspace root, /undo is refused when
 # another chat changed the same folder after the snapshot (crosschat.go), with
 # tests.
-internal/snapshot 1280 815
+# internal/snapshot prod 1280 -> 1337, test 815 -> 855: third-party audit T2 -
+# /undo moves files the snapshot did not know to ~/.yy/undo-trash instead of
+# deleting them and reports the trash folder (TrashDir), with tests.
+internal/snapshot 1337 855
 # internal/tools prod 2539 -> 2592, test 1864 -> 1980: N1 file-history workspace path checks and tests.
 # internal/tools prod 2592 -> 2656, test 1980 -> 2042: N1 signed file-history meta
 # (writeEntryMeta/listAll) and unsigned-meta refusal tests.
@@ -706,7 +719,12 @@ internal/orchestrator 1769 987
 # chat so a restart removes its folder instead of restoring it.
 # internal/transcript prod 1141 -> 1227: TurnUsage kept per turn in usage.json
 # (turnusage.go), so a reply opened from the transcript shows what it spent.
-internal/transcript 1227 920
+# internal/transcript prod 1227 -> 1327, test 920 -> 1026: third-party audit
+# T3 - a transcript.json that cannot be read at startup is repaired from
+# transcript.last_good.json (or kept aside as transcript.corrupt.json) with a
+# note, saves log failures, writeAtomic fsyncs the file and the folder, file
+# helpers moved to fileio.go, with tests.
+internal/transcript 1327 1026
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.
 # internal/yyhome prod 147 -> 320, test 117 -> 212: low-integrity profile (integrity_windows.go, StateDir, settings seeding) with low_test.go.
 # internal/yyhome prod 320 -> 330: ForceNormalProfile lets the read-only eval

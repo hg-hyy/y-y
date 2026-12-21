@@ -26,18 +26,18 @@ func explainText(text string) *Prohibition {
 	if text == "" {
 		return nil
 	}
+	// Fold executable suffixes first so shutdown.exe / format.com reach the
+	// same patterns as shutdown / format.
+	text = normalizeCommandText(text)
 	for _, pattern := range IrreversiblePatterns {
 		if pattern.MatchString(text) {
 			return irreversible()
 		}
 	}
-	if RmIsIrreversible(text) {
-		return irreversible()
-	}
-	if RemoveItemIsIrreversible(text) {
-		return irreversible()
-	}
-	if findIsIrreversible(text) || xargsIsIrreversible(text) {
+	if RmIsIrreversible(text) || RemoveItemIsIrreversible(text) ||
+		findIsIrreversible(text) || xargsIsIrreversible(text) ||
+		clearContentIsIrreversible(text) || dotNetDeleteIsIrreversible(text) ||
+		pipelineDeleteIsIrreversible(text) {
 		return irreversible()
 	}
 	if (SecretSourcePattern.MatchString(text) || yySecretReference(text)) && NetworkSinkPattern.MatchString(text) {

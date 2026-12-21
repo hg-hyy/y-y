@@ -75,15 +75,17 @@ type Meta struct {
 }
 
 // UndoResult is what one snapshot undo changed: the turn it took back and the
-// files put back the way they were before it, including files removed because
-// the turn created them. Restored keeps every touched path for callers that
-// list them together; Removed names the files deleted because the snapshot
-// did not know them, so the undo message can say exactly what was removed.
+// files put back the way they were before it. Restored keeps every touched
+// path for callers that list them together; Removed names the files the
+// snapshot did not know, which the undo moved out of the workspace into
+// TrashDir instead of deleting, so the undo message can say where they went.
 type UndoResult struct {
 	Turn     int
 	Root     string
 	Restored []string
 	Removed  []string
+	// TrashDir is where unknown files were moved; empty when none were.
+	TrashDir string
 }
 
 // Store keeps turn snapshots under Dir, one folder per chat and turn. Keep is
@@ -103,6 +105,20 @@ func DefaultDir() string {
 		return ""
 	}
 	return dir
+}
+
+// trashRoot is where an undo moves files the snapshot did not know:
+// undo-trash beside the snapshots folder, i.e. %USERPROFILE%\.yy\undo-trash.
+// A file that was not created by the turn is moved there instead of deleted,
+// so the person can still get it back by hand.
+func (s *Store) trashRoot() string {
+	return filepath.Join(filepath.Dir(s.Dir), "undo-trash")
+}
+
+// trashDirFor is the trash folder of one snapshot attempt:
+// undo-trash/<session>/turn-NNNN[-aNN].
+func (s *Store) trashDirFor(m Meta) string {
+	return filepath.Join(s.trashRoot(), m.Session, attemptName(m.Turn, m.Attempt))
 }
 
 // Take copies the workspace at root before the turn runs. It fails without
@@ -300,27 +316,28 @@ func (s *Store) UndoLastFor(session, root string, currentTurn int) (UndoResult, 
 		if err != nil || !info.IsDir() {
 			continue
 		}
-		restored, removed, err := s.restore(m)
+		restored, removed, trashDir, err := s.restore(m)
 		if err != nil {
-			return UndoResult{Turn: m.Turn, Root: m.Root, Removed: removed}, true, err
+			return UndoResult{Turn: m.Turn, Root: m.Root, Removed: removed, TrashDir: trashDir}, true, err
 		}
 		m.Undone = true
 		if err := writeMeta(s.attemptDir(session, m.Turn, m.Attempt), m); err != nil {
-			return UndoResult{Turn: m.Turn, Root: m.Root, Removed: removed}, true, err
+			return UndoResult{Turn: m.Turn, Root: m.Root, Removed: removed, TrashDir: trashDir}, true, err
 		}
 		if len(restored) == 0 {
 			continue
 		}
-		return UndoResult{Turn: m.Turn, Root: m.Root, Restored: restored, Removed: removed}, true, nil
+		return UndoResult{Turn: m.Turn, Root: m.Root, Restored: restored, Removed: removed, TrashDir: trashDir}, true, nil
 	}
 	return UndoResult{}, false, nil
 }
 
-// restore makes the workspace match the snapshot: files the turn created are
-// removed, files it changed or deleted are put back. It returns the paths it
-// touched, relative to the root with forward slashes, and the subset it
-// removed because the snapshot did not know them.
-func (s *Store) restore(m Meta) ([]string, []string, error) {
+// restore makes the workspace match the snapshot: files the snapshot does not
+// know are moved to the undo trash, files it changed or deleted are put back.
+// It returns the paths it touched, relative to the root with forward slashes,
+// the subset it moved out because the snapshot did not know them, and the
+// trash folder that holds them (empty when nothing was moved).
+func (s *Store) restore(m Meta) ([]string, []string, string, error) {
 	dir := s.attemptDir(m.Session, m.Turn, m.Attempt)
 	filesDir := filepath.Join(dir, "files")
 	known := make(map[string]bool, len(m.Files))
@@ -329,11 +346,13 @@ func (s *Store) restore(m Meta) ([]string, []string, error) {
 	}
 	current, err := listCurrent(m.Root)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	var touched []string
 	var removed []string
-	// Files the snapshot does not know were created after it: remove them.
+	trashDir := s.trashDirFor(m)
+	// Files the snapshot does not know may have been created by the turn or
+	// by the person while it ran: move them out instead of deleting them.
 	rs := sandbox.NewRuleset(m.Root)
 	for _, rel := range current {
 		if known[rel] {
@@ -341,10 +360,10 @@ func (s *Store) restore(m Meta) ([]string, []string, error) {
 		}
 		p := filepath.Join(m.Root, filepath.FromSlash(rel))
 		if d := rs.DecideForMode(sandbox.WorkspaceWrite, sandbox.OpDelete, p); d.Verdict == sandbox.Deny {
-			return touched, removed, fmt.Errorf("snapshot turn %d cannot remove %s: sandbox rule %s: %s", m.Turn, rel, d.RuleID, d.Reason)
+			return touched, removed, trashDir, fmt.Errorf("snapshot turn %d cannot remove %s: sandbox rule %s: %s", m.Turn, rel, d.RuleID, d.Reason)
 		}
-		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return touched, removed, err
+		if err := moveToTrash(p, filepath.Join(trashDir, filepath.FromSlash(rel))); err != nil {
+			return touched, removed, trashDir, err
 		}
 		removeEmptyParents(filepath.Dir(p), m.Root)
 		touched = append(touched, rel)
@@ -355,25 +374,63 @@ func (s *Store) restore(m Meta) ([]string, []string, error) {
 		saved := filepath.Join(filesDir, filepath.FromSlash(f.Path))
 		want, err := os.ReadFile(saved)
 		if err != nil {
-			return touched, removed, fmt.Errorf("snapshot turn %d is missing %s: %w", m.Turn, f.Path, err)
+			return touched, removed, trashDir, fmt.Errorf("snapshot turn %d is missing %s: %w", m.Turn, f.Path, err)
 		}
 		target := filepath.Join(m.Root, filepath.FromSlash(f.Path))
 		if isSymlink(target) {
-			return touched, removed, fmt.Errorf("snapshot turn %d: %s is a symbolic link", m.Turn, f.Path)
+			return touched, removed, trashDir, fmt.Errorf("snapshot turn %d: %s is a symbolic link", m.Turn, f.Path)
 		}
 		have, err := os.ReadFile(target)
 		if err == nil && bytes.Equal(have, want) {
 			continue
 		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return touched, removed, err
+			return touched, removed, trashDir, err
 		}
 		if err := writeRestored(m.Root, target, want); err != nil {
-			return touched, removed, err
+			return touched, removed, trashDir, err
 		}
 		touched = append(touched, f.Path)
 	}
 	sort.Strings(touched)
 	sort.Strings(removed)
-	return touched, removed, nil
+	if len(removed) == 0 {
+		trashDir = ""
+	}
+	return touched, removed, trashDir, nil
+}
+
+// moveToTrash moves a file out of the workspace into the undo trash, keeping
+// its relative path. A rename is tried first; across drives it falls back to
+// copying then removing. An existing destination gets a numeric suffix so an
+// earlier trashed file is never overwritten.
+func moveToTrash(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	target := dst
+	for i := 2; ; i++ {
+		_, err := os.Lstat(target)
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if i > 1000 {
+			return fmt.Errorf("undo trash has too many copies of %s", filepath.Base(dst))
+		}
+		target = fmt.Sprintf("%s-%d", dst, i)
+	}
+	if err := os.Rename(src, target); err == nil {
+		return nil
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(target, data, 0o600); err != nil {
+		return err
+	}
+	return os.Remove(src)
 }

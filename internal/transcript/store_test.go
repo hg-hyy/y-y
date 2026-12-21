@@ -430,6 +430,112 @@ func TestRevertRestoresLastGood(t *testing.T) {
 	}
 }
 
+// TestOpenRepairsCorruptTranscriptFromLastGood breaks transcript.json before
+// opening the chat: the last good copy is put back, the store says so once
+// and the next model call receives the note.
+func TestOpenRepairsCorruptTranscriptFromLastGood(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u1 := textMsg(message.RoleUser, "good question")
+	a1 := textMsg(message.RoleAssistant, "good answer")
+	if _, err := s.Invoking(context.Background(), invoking(u1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Invoked(context.Background(), invoked([]*message.Message{u1}, []*message.Message{a1})); err != nil {
+		t.Fatal(err)
+	}
+	s.EndTurn(time.Second)
+	if s.Recovered() != "" {
+		t.Fatalf("a healthy transcript reported %q", s.Recovered())
+	}
+	if err := os.WriteFile(filepath.Join(dir, transcriptFile), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := reopened.Recovered()
+	if !strings.Contains(note, "restored from the last good copy") || !strings.Contains(note, "(3 items)") {
+		t.Fatalf("recovery note = %q", note)
+	}
+	if reopened.EditedPending || reopened.Meta.TranscriptEditPending {
+		t.Fatal("a repaired transcript must not look like a pending external edit")
+	}
+	items := reopened.ItemsCopy()
+	if len(items) != 3 || items[0].String() != "good question" || items[1].String() != "good answer" {
+		t.Fatalf("repaired items = %v", texts(items))
+	}
+	// The repaired transcript is written back, so a second open is healthy.
+	if onDisk := readItems(t, dir); len(onDisk) != 3 {
+		t.Fatalf("transcript.json after repair = %v", texts(onDisk))
+	}
+	if again, err := Open(dir); err != nil || again.Recovered() != "" {
+		t.Fatalf("second open recovered = %q, err = %v", again.Recovered(), err)
+	}
+	// The model is told once that the history came back from the last copy.
+	got, err := reopened.Invoking(context.Background(), invoking(textMsg(message.RoleUser, "next")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := got[len(got)-1].String()
+	if !strings.Contains(last, "transcript.json could not be read") || !strings.Contains(last, "restored from the last good copy") {
+		t.Fatalf("note to the model = %q", last)
+	}
+}
+
+// TestOpenKeepsCorruptTranscriptWithoutLastGood breaks transcript.json with no
+// last good copy: the unreadable file is kept as transcript.corrupt.json, the
+// chat opens empty and the store says so.
+func TestOpenKeepsCorruptTranscriptWithoutLastGood(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, transcriptFile), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := s.Recovered()
+	if !strings.Contains(note, "no last good copy") || !strings.Contains(note, "transcript.corrupt.json") {
+		t.Fatalf("recovery note = %q", note)
+	}
+	if len(s.ItemsCopy()) != 0 {
+		t.Fatalf("items = %v, want empty", texts(s.ItemsCopy()))
+	}
+	if _, err := os.Stat(filepath.Join(dir, transcriptFile)); !os.IsNotExist(err) {
+		t.Fatalf("transcript.json should have been moved aside, stat err = %v", err)
+	}
+	kept, err := os.ReadFile(filepath.Join(dir, "transcript.corrupt.json"))
+	if err != nil || string(kept) != "{not json" {
+		t.Fatalf("transcript.corrupt.json = %q, err = %v", kept, err)
+	}
+	got, err := s.Invoking(context.Background(), invoking(textMsg(message.RoleUser, "hello")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := got[len(got)-1].String()
+	if !strings.Contains(last, "transcript.json could not be read") || !strings.Contains(last, "transcript.corrupt.json") {
+		t.Fatalf("note to the model = %q", last)
+	}
+}
+
+// TestOpenFreshChatHasNoRecoveryNote checks a new or missing transcript is
+// not reported as recovered.
+func TestOpenFreshChatHasNoRecoveryNote(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Recovered() != "" {
+		t.Fatalf("fresh chat reported %q", s.Recovered())
+	}
+}
+
 // TestEstimateWithoutUsage fills the context estimate when the service sends
 // no usage.
 func TestEstimateWithoutUsage(t *testing.T) {

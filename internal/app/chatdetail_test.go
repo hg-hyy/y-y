@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/transcript"
 )
 
 // shortReply makes the seeded conversation's reply a short one with a thinking
@@ -248,5 +251,34 @@ func TestReplyStartsWithAgentHeader(t *testing.T) {
 	}
 	if hdr.Y >= think.Y {
 		t.Fatalf("the yy header at %v is not above the reply at %v", hdr.Y, think.Y)
+	}
+}
+
+// TestTurnsFromStoreShowsRecoveredTranscriptNote checks a transcript that
+// could not be read at startup leaves a visible note in the rebuilt chat
+// instead of silently opening empty.
+func TestTurnsFromStoreShowsRecoveredTranscriptNote(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	seedConversation(a, false)
+	shortReply(a)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "transcript.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := transcript.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Recovered() == "" {
+		t.Fatal("a corrupt transcript reported no recovery note")
+	}
+	turns := a.turnsFromStore(a.cur, st)
+	if len(turns) == 0 {
+		t.Fatal("no turns rebuilt for a recovered chat")
+	}
+	last := turns[len(turns)-1].text.Peek()
+	if !strings.Contains(last, "transcript.corrupt.json") {
+		t.Fatalf("the rebuilt chat does not show the recovery note: %q", last)
 	}
 }

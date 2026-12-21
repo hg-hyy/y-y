@@ -8,6 +8,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -27,6 +28,7 @@ import (
 	"yy/internal/hooks"
 	"yy/internal/mcp"
 	"yy/internal/ossandbox"
+	"yy/internal/policy"
 	"yy/internal/remote"
 	"yy/internal/sandbox"
 	"yy/internal/seal"
@@ -63,6 +65,7 @@ func TestSecurityCommitments(t *testing.T) {
 		"remote-approval-deny":       commitmentRemoteApprovalDeny,
 		"remote-token-hash":          commitmentRemoteTokenHash,
 		"side-readonly":              commitmentSideReadOnly,
+		"red-line":                   commitmentRedLine,
 	}
 	for id := range checks {
 		if !found[id] {
@@ -420,6 +423,34 @@ func commitmentRemoteTokenHash(t *testing.T) {
 	}
 	if !s2.Tampered() {
 		t.Fatal("a tampered devices.json was not detected")
+	}
+}
+
+// commitmentRedLine: a red line is refused in every approval mode, including
+// unsafe, and a spelling bypass of the same action reaches the same verdict.
+func commitmentRedLine(t *testing.T) {
+	ws := sandbox.WorkspaceInfo{Root: t.TempDir(), Mode: sandbox.WorkspaceWrite}
+	commands := []string{
+		"shutdown.exe /s /t 0",
+		"format.com C: /q /y",
+		"Stop-Computer -Force",
+		`Get-ChildItem C:\Users\Alice -Recurse | Remove-Item -Force`,
+		`[System.IO.Directory]::Delete('C:\Users\Alice', $true)`,
+		"rm -rf /",
+	}
+	for _, cmd := range commands {
+		args, _ := json.Marshal(map[string]string{"command": cmd})
+		if p := policy.Explain("bash", string(args)); p == nil || p.Code == "" {
+			t.Errorf("Explain(%q) = %+v, want a prohibition", cmd, p)
+		}
+		for _, mode := range approval.Modes {
+			if d := approval.DecideCall(mode, "bash", string(args), ws); d.Verdict != approval.Deny {
+				t.Errorf("DecideCall(%s, %q) = %v, want deny", mode, cmd, d.Verdict)
+			}
+		}
+	}
+	if len(policy.RedlineCases) < 50 {
+		t.Fatalf("red-line table shrank to %d cases", len(policy.RedlineCases))
 	}
 }
 

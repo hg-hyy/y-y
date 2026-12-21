@@ -48,7 +48,8 @@ func TestUndoRestoresShellChanges(t *testing.T) {
 		t.Fatalf("added.txt still exists after /undo: %v", err)
 	}
 	reply := lastReplyText(a)
-	if !strings.Contains(reply, "Restored 2 file(s) to how they were before turn 1") {
+	if !strings.Contains(reply, "Restored 2 file(s) to how they were before turn 1") ||
+		!strings.Contains(reply, "Moved 1 file(s) the snapshot did not know to the undo trash") {
 		t.Fatalf("/undo reply = %q", reply)
 	}
 	sendPrompt(t, tt, "/diff")

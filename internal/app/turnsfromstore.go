@@ -179,6 +179,14 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 			}
 		}
 	}
+	// A transcript.json that could not be read at startup was repaired from
+	// the last good copy (or kept aside): say so once in the chat, so an
+	// empty-looking chat is never silent about what happened.
+	if note := st.Recovered(); note != "" {
+		t := newTurn(false)
+		t.text.Set(note)
+		out = append(out, t)
+	}
 	return out
 }
 

@@ -78,6 +78,12 @@ func TestTakeAndUndoRestoresShellChanges(t *testing.T) {
 	if got := strings.Join(res.Removed, ","); got != "added.txt,newdir/deep.txt" {
 		t.Fatalf("removed = %q, want the files the turn created", got)
 	}
+	if res.TrashDir == "" {
+		t.Fatal("UndoResult.TrashDir is empty after moving unknown files")
+	}
+	if got := readFile(t, filepath.Join(res.TrashDir, "added.txt")); got != "new\n" {
+		t.Fatalf("trashed added.txt = %q, want new", got)
+	}
 	if got := readFile(t, filepath.Join(root, "a.txt")); got != "one\n" {
 		t.Fatalf("a.txt = %q, want restored content", got)
 	}
@@ -112,6 +118,40 @@ func TestTakeAndUndoRestoresShellChanges(t *testing.T) {
 	metas := store.List("chat-1")
 	if len(metas) != 1 || !metas[0].Undone {
 		t.Fatalf("snapshots after undo = %+v, want one marked undone", metas)
+	}
+}
+
+// TestUndoMovesUnknownFilesToTrash checks a file the snapshot does not know,
+// such as a note the person saved into the folder while the turn ran, is not
+// deleted by /undo: it is moved to the undo trash with its content intact.
+func TestUndoMovesUnknownFilesToTrash(t *testing.T) {
+	root := t.TempDir()
+	store := New(t.TempDir())
+	writeFile(t, filepath.Join(root, "keep.txt"), "v1\n")
+	if _, err := store.Take("chat-1", 1, root); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "keep.txt"), "v2\n")
+	writeFile(t, filepath.Join(root, "my-note.md"), "important, hand written\n")
+
+	res, ok, err := store.UndoLast("chat-1", root)
+	if err != nil || !ok {
+		t.Fatalf("UndoLast = %+v, %v, %v", res, ok, err)
+	}
+	if got := readFile(t, filepath.Join(root, "keep.txt")); got != "v1\n" {
+		t.Fatalf("keep.txt = %q, want v1", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "my-note.md")); !os.IsNotExist(err) {
+		t.Fatalf("my-note.md is still in the workspace: %v", err)
+	}
+	if got := strings.Join(res.Removed, ","); got != "my-note.md" {
+		t.Fatalf("removed = %q, want my-note.md", got)
+	}
+	if res.TrashDir == "" {
+		t.Fatal("UndoResult.TrashDir is empty")
+	}
+	if got := readFile(t, filepath.Join(res.TrashDir, "my-note.md")); got != "important, hand written\n" {
+		t.Fatalf("trashed note = %q, want the original content", got)
 	}
 }
 

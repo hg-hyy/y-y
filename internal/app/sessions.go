@@ -328,6 +328,7 @@ func (a *app) undoFiles() {
 	turn := 0
 	var restored []string
 	var removed []string
+	var trashDir string
 	currentTurn := 0
 	if c.store != nil {
 		currentTurn = c.store.MetaCopy().Turn
@@ -361,6 +362,7 @@ func (a *app) undoFiles() {
 			turn = res.Turn
 			restored = res.Restored
 			removed = res.Removed
+			trashDir = res.TrashDir
 		}
 	}
 	if turn == 0 {
@@ -387,12 +389,12 @@ func (a *app) undoFiles() {
 	}
 	msg := fmt.Sprintf(tr("Restored %d file(s) to how they were before turn %d: %s", "已将 %d 个文件恢复到第 %d 轮之前的状态：%s"), len(names), turn, strings.Join(names, ", "))
 	if len(removed) > 0 {
-		msg += fmt.Sprintf(tr("\nRemoved %d file(s) that turn created: %s", "\n已删除该轮创建的 %d 个文件：%s"), len(removed), strings.Join(removed, ", "))
+		msg += fmt.Sprintf(tr("\nMoved %d file(s) the snapshot did not know to the undo trash %s: %s", "\n已将 %d 个快照之外的文件移入撤销回收目录 %s：%s"), len(removed), trashDir, strings.Join(removed, ", "))
 	}
 	if c.store != nil {
 		note := fmt.Sprintf("[harness] the user undid the file changes of turn %d (%s).", turn, strings.Join(names, ", "))
 		if len(removed) > 0 {
-			note += fmt.Sprintf(" Removed files created by that turn: %s.", strings.Join(removed, ", "))
+			note += fmt.Sprintf(" Moved files the snapshot did not know to %s: %s.", trashDir, strings.Join(removed, ", "))
 		}
 		c.store.Note(note)
 		_ = session.AppendEvent(c.store.Dir(), session.Event{Type: "undo", Turn: turn, Text: strings.Join(names, ", ")})
