@@ -88,8 +88,13 @@
 ### 长期记忆与定时任务
 
 - **长期记忆**：`%USERPROFILE%\.yy\memories\` 下 `global\` 与 `projects\<slug>-<sha8>\` 两个作用域，各一份
-  `MEMORY.md` 索引加若干笔记 `.md`；首条消息与压缩摘要后注入索引，模型需要细节再读取。`/memory` 查看、
-  `/memory forget` 删除、`/memory tidy` 合并去重；记忆组默认关闭，在 设置 › 模型 › 工具 打开（`tools.memory`，旧字段 `memory.enabled` 仍兼容）。
+  `MEMORY.md` 索引加若干笔记 `.md`；首条消息与压缩摘要后注入索引，模型需要细节再读取。作用域按工作文件夹自动归属：
+  绑定项目的聊天用项目目录，其余聊天用工作文件夹的 git 根（默认工作区自成一个 `workspace-<sha8>` 作用域），
+  同一工作区的多个聊天共享记忆。`/remember <内容> [global|project]` 与回复菜单「记住这条」不经过模型直接写入
+  （疑似密钥/令牌/密码会拒绝）；设置 › 模型 › 长期记忆 卡片列出各作用域的笔记并可逐条「忘记」；模型调用
+  `memory_write` / `worklog_write` 成功时会在窗口弹出「已记住 / 已写入工作日志」提示。记忆工具可写时系统提示常驻
+  一条规则：改文件或多步工具调用的任务收尾写一条 worklog，纯问答不写。`/memory` 查看、`/memory forget` 删除、
+  `/memory tidy` 合并去重；记忆组默认关闭，在 设置 › 模型 › 工具 打开（`tools.memory`，旧字段 `memory.enabled` 仍兼容）。
 - **定时任务**：`/schedule add every 30m|daily 09:00 [--same] <提示词>`，到点在项目里新建（或复用）聊天并发出提示词；
   `/schedule list|on|off|run|remove` 管理；排期存在 `%USERPROFILE%\.yy\schedules.json`（带签名），只在 yy 运行时触发。
 
@@ -162,6 +167,7 @@
 | `/model [name]` | 查看或切换模型（切换后上下文重开） |
 | `/skills` `/init` `/mcp` | 列出技能 / 生成项目 `AGENTS.md` / 列出 MCP server |
 | `/memory [list\|forget\|tidy] [global\|project]` | 查看、删除、整理长期记忆 |
+| `/remember <内容> [global\|project]` | 不经过模型，直接把一段话记入长期记忆（拒绝疑似密钥）；回复菜单「记住这条」效果相同 |
 | `/schedule [list\|add\|remove\|on\|off\|run]` | 定时任务 |
 | `/plan [on\|off]` | 只读规划模式：只挂只读工具，不改文件不跑命令 |
 | `/grill-me [on\|off\|主题]` | 追问模式：逐轮提问并附推荐答案，与 `/plan` 互斥 |

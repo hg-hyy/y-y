@@ -32,7 +32,7 @@ func TestReplyContextMenuSharesTheMoreMenu(t *testing.T) {
 	menu := tt.Menu()
 	want := []string{
 		"The answer is 42.", "-",
-		"Copy as quote", "Export this reply",
+		"Copy as quote", "Remember this reply", "Export this reply",
 	}
 	if strings.Join(menu, "|") != strings.Join(want, "|") {
 		t.Fatalf("reply context menu = %q, want %q", menu, want)

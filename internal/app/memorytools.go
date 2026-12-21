@@ -63,6 +63,7 @@ func (a *app) memoryTools() []tool.Tool {
 				return toolText("", err)
 			}
 			dir, _ := store.Dir(scope, project)
+			a.toastMemory(fmt.Sprintf(tr("Remembered (%s): %s", "已记住（%s）：%s"), scope, oneLineText(e.Description, 80)))
 			return fmt.Sprintf("Saved memory %q in the %s scope: %s", e.Name, scope, filepath.Join(dir, e.Name+".md")), nil
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
@@ -76,6 +77,7 @@ func (a *app) memoryTools() []tool.Tool {
 			if err := store.Delete(scope, project, in.Name); err != nil {
 				return toolText("", err)
 			}
+			a.toastMemory(tr("Forgot memory: ", "已忘记记忆：") + memory.NormalizeName(in.Name))
 			return fmt.Sprintf("Deleted memory %q from the %s scope.", memory.NormalizeName(in.Name), scope), nil
 		})),
 	)

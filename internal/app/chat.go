@@ -236,6 +236,9 @@ func (a *app) command(text string) bool {
 	case "/memory":
 		a.memoryCommand(text)
 		return true
+	case "/remember":
+		a.rememberCommand(text)
+		return true
 	case "/stop":
 		if a.busy.Peek() {
 			a.stop()

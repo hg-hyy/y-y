@@ -151,6 +151,7 @@ func (a *app) replyMenu(t *turn) func(m *ui.Menu) {
 			m.Separator()
 		}
 		m.Item(tr("Copy as quote", "复制为引用")).OnClick(func() { a.copyReplyQuote(t) })
+		m.Item(tr("Remember this reply", "记住这条")).OnClick(func() { a.rememberReply(t) })
 		m.Item(tr("Export this reply", "导出这条回复")).OnClick(func() { a.exportReply(t) })
 	}
 }

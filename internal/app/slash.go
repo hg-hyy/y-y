@@ -33,6 +33,7 @@ func builtinSlashItems() []slashItem {
 		{"/export", tr("Export this chat to a Markdown file", "将当前聊天导出为 Markdown 文件")},
 		{"/compact", tr("Summarize older history to free context", "总结较早的历史以释放上下文")},
 		{"/memory", tr("Show yy's long-term memory: /memory [list|forget|tidy]", "查看 yy 的长期记忆：/memory [list|forget|tidy]")},
+		{"/remember", tr("Save a note to long-term memory: /remember <text> [global|project]", "把一段话记入长期记忆：/remember <内容> [global|project]")},
 		{"/worktree", tr("Work in a git worktree: /worktree [branch [base]|off [--force]|list]", "在独立 git 工作树中工作：/worktree [分支名 [基线]|off [--force]|list]")},
 		{"/side", tr("Quick read-only side chat with a brief of this chat: /side [question|off]", "只读侧栏对话（带当前聊天简报，不污染主线）：/side [问题|off]")},
 		{"/plan", tr("Read-only planning mode: /plan [on|off]", "只读规划模式：/plan [on|off]")},

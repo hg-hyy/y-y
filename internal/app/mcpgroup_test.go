@@ -136,6 +136,9 @@ func TestMCPGatewayListsAndCalls(t *testing.T) {
 		c.MCP = mcpConfig{MountTools: &on}
 	})
 	sendPrompt(t, tt, "use the big server")
+	// The turn is started on its own goroutine, so wait for its first model
+	// request instead of reading the body right after the click.
+	waitModelRequests(t, tt, fm, 1)
 
 	names := toolNamesOf(fm.bodyAt(0))
 	if !hasString(names, "request_tools") {

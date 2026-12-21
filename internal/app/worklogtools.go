@@ -64,6 +64,7 @@ func (a *app) worklogTools() []tool.Tool {
 		if err != nil {
 			return toolText("", err)
 		}
+		a.toastMemory(tr("Logged to work log: ", "已写入工作日志：") + oneLineText(e.Task, 60))
 		return fmt.Sprintf("Logged task %q in %s.", e.Task, store.WorklogDir()), nil
 	})))
 }

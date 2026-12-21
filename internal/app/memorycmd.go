@@ -121,8 +121,8 @@ func (a *app) memoryShow(cmd string, store *memory.Store, f folderInfo) {
 	if days, bytes := store.WorklogCounts(); days > 0 {
 		fmt.Fprintf(&b, "\n\n%s: %d days, %d bytes in %s", tr("Work log", "工作日志"), days, bytes, store.WorklogDir())
 	}
-	b.WriteString("\n\n" + tr("Commands: /memory list [global|project], /memory forget <name> [global|project], /memory tidy [global|project], /memory worklog [YYYY-MM-DD], /memory retire [days] [global|project]",
-		"命令：/memory list [global|project]、/memory forget <名称> [global|project]、/memory tidy [global|project]、/memory worklog [YYYY-MM-DD]、/memory retire [天数] [global|project]"))
+	b.WriteString("\n\n" + tr("Commands: /remember <text> [global|project], /memory list [global|project], /memory forget <name> [global|project], /memory tidy [global|project], /memory worklog [YYYY-MM-DD], /memory retire [days] [global|project]",
+		"命令：/remember <内容> [global|project]、/memory list [global|project]、/memory forget <名称> [global|project]、/memory tidy [global|project]、/memory worklog [YYYY-MM-DD]、/memory retire [天数] [global|project]"))
 	a.notice(cmd, b.String())
 }
 

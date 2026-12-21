@@ -114,7 +114,18 @@ cmd/yyrelay 142 0
 # instead of a text field, reasoning effort offers default/off/low/high/max,
 # the model menu's built-in presets are gone, and the empty chat's three
 # cards are yy's own suggestions (contextsettings_test.go covers the slider).
-internal/app 31924 32485
+# internal/app prod 31924 -> 32202, test 32485 -> 32701: cross-chat memory
+# fixes - /remember and the reply menu's Remember this reply save a note
+# without the model (remember.go, remember_test.go), the memory settings card
+# lists and forgets notes (memorysettings.go), memory writes toast what was
+# remembered, chats in the default workspace get a project scope keyed by
+# their folder (memoryProjectFor), and the system prompt carries a standing
+# memory/work-log rule when the memory tools are writable (withMemoryRule),
+# and /remember refuses an untrusted folder as the memory tools do.
+# TestMCPGatewayListsAndCalls now waits for its first model request before
+# reading the body (mcpgroup_test.go): the run goroutine sends it, and the
+# extra folder lookup at turn start made the old read race.
+internal/app 32206 32715
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

@@ -143,7 +143,7 @@ func (s *Store) Block(projectPath string) string {
 func (s *Store) blockWith(projectPath string, globalLimit, projectLimit int) string {
 	var b strings.Builder
 	b.WriteString("<memory>\n")
-	b.WriteString("Long-term notes kept between chats. Read one with memory_read, search with memory_search, list with memory_list, add or update with memory_write, remove with memory_delete. Store only what code and AGENTS.md cannot tell: user preferences, corrections, project decisions and gotchas. Never store secrets. One fact per file; update instead of duplicating. Use project scope by default; global scope is for facts that apply to every project. When a task finishes, write one short work-log entry with worklog_write (task, result, decisions, dead ends, environment, open, cost); search past entries with worklog_search before starting similar work.\n")
+	b.WriteString("Long-term notes kept between chats. Read one with memory_read, search with memory_search, list with memory_list, add or update with memory_write, remove with memory_delete. Store only what code and AGENTS.md cannot tell: user preferences, corrections, project decisions and gotchas. Never store secrets. One fact per file; update instead of duplicating. Use project scope by default; global scope is for facts that apply to every project. When a task changes files or takes several tool calls, write one short work-log entry with worklog_write (task, result, decisions, dead ends, environment, open, cost); search past entries with worklog_search before starting similar work. Skip both for plain questions.\n")
 	writeScope := func(scope Scope, dir string, limit int) {
 		fmt.Fprintf(&b, "<%s path=\"%s\">\n", scope, dir)
 		idx, err := s.indexLimited(scope, projectPath, limit)

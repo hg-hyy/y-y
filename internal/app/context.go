@@ -121,7 +121,23 @@ func (a *app) folderFor(c *conversation) folderInfo {
 		// workspace (file and shell tools fail closed on it as well).
 		return folderInfo{cwd: "", trusted: trusted, project: project}
 	}
-	return folderInfo{cwd: cwd, trusted: trusted, gitRoot: tools.GitRoot(cwd), project: project}
+	gitRoot := tools.GitRoot(cwd)
+	if project == "" {
+		project = memoryProjectFor(cwd, gitRoot)
+	}
+	return folderInfo{cwd: cwd, trusted: trusted, gitRoot: gitRoot, project: project}
+}
+
+// memoryProjectFor is the folder a chat's project memory is keyed by when the
+// chat is not bound to a project: the repository root of its working folder
+// when there is one, else the working folder itself. So every chat in the
+// default workspace shares one workspace scope (instead of piling every note
+// into global), and a chat in a git repository shares the repository's.
+func memoryProjectFor(cwd, gitRoot string) string {
+	if gitRoot != "" {
+		return gitRoot
+	}
+	return cwd
 }
 
 // skillsFor is the skills a chat's folder offers: the person's always, the

@@ -392,7 +392,7 @@ func (m *model) forgetSession(conv int) *agent.Session {
 // unsafe prompt when unsafe mode is on. The transcript path is the chat's own,
 // so the instructions are passed with each run.
 func (a *app) instructions(transcriptPath string) string {
-	return withReplyStyle(a.baseInstructions(transcriptPath), a.cfgCopy().replyStyle())
+	return withReplyStyle(withMemoryRule(a.baseInstructions(transcriptPath), a), a.cfgCopy().replyStyle())
 }
 
 // withReplyStyle adds the chosen reply style as a closing line; the default
@@ -808,14 +808,12 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 	trusted := true
 	if c := a.conversationOf(t); c != nil {
 		sessionID = c.sid
-		if p := a.projectByID(c.proj); p != nil && p.path != "" {
-			root = p.path
-			project = p.path
-			trusted = p.trusted
+		f := a.folderFor(c)
+		if f.cwd != "" {
+			root = f.cwd
 		}
-		if c.worktree != "" {
-			root = c.worktree
-		}
+		project = f.project
+		trusted = f.trusted
 	}
 	rc := &runContext{
 		conv:      t.conv,
