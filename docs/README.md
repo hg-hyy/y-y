@@ -78,6 +78,7 @@
 | [`2026-12-20-eval-verification-gap.md`](2026-12-20-eval-verification-gap.md) | 🟢 Osmani 五条验证判据 × yy eval/golden 差距表 + 落地记录（§8：yy.md 验证指令、bash 保尾截断、41–43 编码→验证 golden、只读 `yy eval` 子命令、台账 WrittenSince；**P1 已补**：`Check` 聚合差异上限 8 / `Detail` 4k / `Run` 60s+10min 超时预算；仅剩 P2 verify 分层与 flaky） |
 | [`2026-12-20-adversarial-review.md`](2026-12-20-adversarial-review.md) | 🟢 对抗性审查 F1–F10（含 4 段可复跑探针与逐字输出）：**F1 Critical** 默认 Auto 下 `find / -delete`、`Clear-Disk`、`Format-Volume`、`rm -rf .` 全 ALLOW 无提示；**F2 High** 快照被跳过时 undo 删掉后续新建文件；F3/F4/F8/F9 未修；F5/F6/F7/F10 已在 `34d1684` 修复并注明证据；2026-12-20 晚修复批次 F1/F2/F3/F4/F8/F9/F10 已全部落地 |
 | [`2026-12-20-adversarial-review-2.md`](2026-12-20-adversarial-review-2.md) | 🟢 第二轮对抗性审查 A1–A7：**A1 Critical** `$USERPROFILE`/`${USERPROFILE}` 绕过红线与写外判定；**A2 High** `ShellWritesOutside` 漏判；A3 junction 新路径放行；A4 `TruncateMiddle` 小 max 超限；A5 字节/rune 混用；A6 worktree 风险检查 fail-open；A7 黑名单未签名/损坏 fail-open；2026-12-20 晚修复批次 A1–A7 全部落地（回归测试 + golden 基线重录） |
+| [`2026-12-20-multi-agent-gap-matrix.md`](2026-12-20-multi-agent-gap-matrix.md) | 🔵 Multi-Agent 架构 40 要点（33 分节 + 7 贯穿判据）× yy 三列对照：6 项已对齐、7 项部分、**8 项完全缺失**（编排层/任务契约/结果信封/agent 间通信/补偿/per-role 权限/跨聊天写保护/span trace）；含 P0–P2 缺口清单与红线复测（`27a7886` 起 6 类破坏写法均 DENY） |
 
 ## 日志（log，只追加）
 

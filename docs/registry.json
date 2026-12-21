@@ -542,5 +542,14 @@
     "topic": "adversarial-review",
     "as_of": "869284c",
     "note": "第二轮审查（5 个探针包）：A1 Critical $USERPROFILE/${USERPROFILE} 写法同时绕过红线与写外判定；A2 High ShellWritesOutside 漏判（$USERPROFILE、heredoc、dd of=、stdin 解释器写）；A3 junction 下 CheckWrite 放行新路径；A4 TruncateMiddle 小 max 超限；A5 compact 字节/rune 混用；A6 worktree 风险检查 fail-open；A7 黑名单未签名/损坏 fail-open 与 /devices 环回假设。2026-12-20 晚修复批次：A1–A7 全部落地（变量归一化、shell 写外补全、Windows 句柄解析 junction、TruncateMiddle 兜底、rune 统一计数、worktree 风险未知拒绝 + 删聊天保留未合并/未提交工作树、黑名单 last-good 签名副本 fail-closed + /devices 环回注释），并同步修复第一轮 F1/F2/F3/F4/F8/F9/F10；含回归/属性测试与 golden 基线重录"
+  },
+  {
+    "path": "docs/2026-12-20-multi-agent-gap-matrix.md",
+    "status": "reference",
+    "title": "Multi-Agent 架构 40 要点 × yy 缺口矩阵（英文原版 / 中文整理版 / yy 现状）",
+    "date": "2026-12-20",
+    "topic": "multi-agent-gap-matrix",
+    "as_of": "27a7886",
+    "note": "三列对照：33 个分节要点（P1 A–F 6 / P2 3 / P3 4 / P4 3 / P5 4 / P6 4 / P7 6 / P8 3）+ 7 条贯穿判据 = 40 行，逐行给 yy file:line 与判定。结论：6 项已对齐（三层状态/上下文组装/幂等去重/崩溃恢复/取消传播/评估入口）、7 项部分、8 项完全缺失——编排层（planner/DAG/scheduler/aggregator）、任务契约、结果信封、agent 间通信、补偿、per-role 权限与模型、跨聊天写保护、span 级 trace。含 P0/P1/P2 缺口清单与 4 项未验证；定稿时 HEAD 由 34d1684 前进到 27a7886，6 类破坏写法已 DENY（实测），#31 已改写"
   }
 ]
