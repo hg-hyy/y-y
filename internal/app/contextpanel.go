@@ -17,49 +17,85 @@ func (a *app) contextPanel(anchor ui.Element) {
 	ui.Popover(anchor, a.ctxOpen, func(panel ui.Element) {
 		panel.Style(s.Width(320), s.Padding(14, 16), s.Gap(10), s.Background(bgCard), s.Radius(16),
 			s.BorderWidth(1), s.BorderColor(fgBorder))
-		u := a.ctxUsage.Get()
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Text(tr("Context usage", "上下文用量")).Style(s.FontSize(12.5), s.TextColor(fgMuted))
-			if u.Estimated {
+			ui.Show(func() bool { return a.ctxUsage.Get().Estimated }, func() {
 				ui.Text(tr("estimated", "估算")).Style(s.FontSize(10.5), s.TextColor(fgFaint), s.PaddingLeft(6))
-			}
+			})
 			ui.Spacer()
 			a.messageButton(tr("Close context usage", "关闭上下文用量"), kit.CloseIcon, func() { a.ctxOpen.Set(false) })
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8)).Children(func() {
-			ui.Text(fmt.Sprintf("%.1f%%", u.Percent())).
-				Style(s.FontSize(24), s.FontWeight(s.Semibold), s.TextColor(contextToneColor(u.Percent())))
-			ui.Text(tr("used ", "已用 ")+fmtTokens(u.Used)+" / "+fmtTokens(int64(u.Window))).
-				Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingBottom(4))
+			ui.Text(func() string { return fmt.Sprintf("%.1f%%", a.ctxUsage.Get().Percent()) }).
+				Style(s.FontSize(24), s.FontWeight(s.Semibold),
+					s.TextColor(func() s.Color { return contextToneColor(a.ctxUsage.Get().Percent()) }))
+			ui.Text(func() string {
+				u := a.ctxUsage.Get()
+				return tr("used ", "已用 ") + fmtTokens(u.Used) + " / " + fmtTokens(int64(u.Window))
+			}).Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingBottom(4))
 		})
 		// The bar: one slice per part, as wide as its share of the window.
-		ui.Row().Style(s.Width(s.Fill), s.Height(6), s.Radius(3), s.Background(fgLine), s.Overflow(s.Clip)).Children(func() {
-			for _, p := range u.Parts {
-				if p.Tokens <= 0 {
-					continue
+		ui.DynamicOn(func() string { return contextPartsKey(a.ctxUsage.Get()) }, func(string) {
+			u := a.ctxUsage.Get()
+			ui.Row().Style(s.Width(s.Fill), s.Height(6), s.Radius(3), s.Background(fgLine), s.Overflow(s.Clip)).Children(func() {
+				for _, p := range u.Parts {
+					if p.Tokens <= 0 {
+						continue
+					}
+					ui.Box().Style(s.Height(6), s.Background(p.Color), s.Width(s.Percent(float32(p.Share(u.Window)))))
 				}
-				ui.Box().Style(s.Height(6), s.Background(p.Color), s.Width(s.Percent(float32(p.Share(u.Window)))))
-			}
+			})
 		})
-		ui.Column().Style(s.Width(s.Fill), s.Gap(7), s.PaddingTop(2)).Children(func() {
-			for _, p := range u.Parts {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(p.Color))
-					ui.Text(p.Name).Style(s.FontSize(12.5), s.TextColor(fgText))
-					ui.Spacer()
-					ui.Text(fmtTokens(p.Tokens)).Style(s.FontSize(11.5), s.TextColor(fgFaint))
-					ui.Text(fmtPercent(p.Share(u.Window))).
-						Style(s.FontSize(12), s.TextColor(fgMuted), s.MinWidth(42), s.TextAlign(s.End))
-				})
-			}
+		ui.DynamicOn(func() string { return contextPartsKey(a.ctxUsage.Get()) }, func(string) {
+			u := a.ctxUsage.Get()
+			ui.Column().Style(s.Width(s.Fill), s.Gap(7), s.PaddingTop(2)).Children(func() {
+				for _, p := range u.Parts {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(p.Color))
+						ui.Text(p.Name).Style(s.FontSize(12.5), s.TextColor(fgText))
+						ui.Spacer()
+						ui.Text(fmtTokens(p.Tokens)).Style(s.FontSize(11.5), s.TextColor(fgFaint))
+						ui.Text(fmtPercent(p.Share(u.Window))).
+							Style(s.FontSize(12), s.TextColor(fgMuted), s.MinWidth(42), s.TextAlign(s.End))
+					})
+				}
+			})
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(fgLine))
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2)).Children(func() {
-			ui.Text(a.contextFooter(u)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(fgText))
-			if u.WindowDefault {
+			ui.Text(func() string { return a.contextFooter(a.ctxUsage.Get()) }).
+				Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(fgText))
+			ui.Show(func() bool {
+				u := a.ctxUsage.Get()
+				return u.WindowDefault && !u.Custom
+			}, func() {
 				ui.Text(tr("No window for this model in models.json · using the default", "models.json 中没有该模型的上下文窗口 · 使用默认值")).
 					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.TextAlign(s.Center))
-			}
+			})
+		})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(fgLine))
+		// The model's context window and how hard it thinks: the size is what
+		// the meter and automatic compaction measure against, the effort
+		// rides on each request.
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(tr("Context size", "上下文大小")).Style(s.FontSize(12.5), s.TextColor(fgText))
+			ui.Spacer()
+			ui.TextInput(a.fCtxSize).
+				Placeholder(func() string { return fmtWindow(a.modelContextWindow()) }).
+				OnSubmit(func() { a.applyContextWindow(a.fCtxSize.Peek()) }).
+				Label(tr("Context window size", "上下文窗口大小")).
+				Style(s.Width(110), s.Height(28), s.Padding(4, 8), s.Radius(8), s.Background(bgField),
+					s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12), s.TextColor(fgText))
+		})
+		ui.Text(tr("Tokens, or K/M (128K, 1M); empty uses the model's own", "可填 token 数或 K/M 后缀（128K、1M），留空用模型自带窗口")).
+			Style(s.FontSize(10), s.TextColor(fgFaint))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(tr("Reasoning effort", "思考强度")).Style(s.FontSize(12.5), s.TextColor(fgText))
+			ui.Spacer()
+			ui.SelectNamed(a.fEffort, effortOptions, effortName).
+				Label(tr("Reasoning effort", "思考强度")).
+				Style(s.Width(110), s.Height(28), s.Radius(8), s.Padding(4, 8), s.Background(bgCard),
+					s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12), s.Justify(s.Center), s.Gap(6))
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(fgLine))
 		// Auto-compact: on or off, and the share of the window it runs at.
@@ -83,9 +119,22 @@ func (a *app) contextPanel(anchor ui.Element) {
 	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 8})
 }
 
-// contextFooter names the window the meter measures against: the model's
-// own, or the default when it has none.
+// contextPartsKey tells one set of context parts from another, so the bar and
+// the legend are laid out again when the usage or the window changes.
+func contextPartsKey(u contextUsage) string {
+	key := fmt.Sprintf("%d", u.Window)
+	for _, p := range u.Parts {
+		key += fmt.Sprintf("|%d", p.Tokens)
+	}
+	return key
+}
+
+// contextFooter names the window the meter measures against: the person's
+// override, the model's own, or the default when it has none.
 func (a *app) contextFooter(u contextUsage) string {
+	if u.Custom {
+		return fmtWindow(u.Window) + tr(" context · custom", " 上下文 · 自定义")
+	}
 	if u.WindowDefault || u.Model == "" {
 		return fmtWindow(u.Window) + tr(" context · default", " 上下文 · 默认")
 	}

@@ -8,7 +8,6 @@ package runtime
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -30,46 +29,6 @@ import (
 	"yy/internal/session"
 	"yy/internal/transcript"
 )
-
-// Approver answers a tool-approval request: the window shows its dialog, the
-// headless entry decides from its mode.
-type Approver func(context.Context, approval.Call) approval.Answer
-
-// Sink receives what a run streams: its text (cumulative), a reset of the
-// text, and the steps of its tool calls. Headless runs pass a Sink with nil
-// callbacks.
-type Sink interface {
-	Text(full string)
-	ResetText()
-	Step(callID, lead, strong, tail string)
-	EndStep(callID string)
-}
-
-// DetailSink is the optional extension of Sink a window implements so a turn
-// can show the model's reasoning and the arguments and answer of each tool
-// call when the person asks to see them. A Sink that does not implement it
-// simply does not get these calls.
-type DetailSink interface {
-	Think(full string)
-	ResetThink()
-	StepCall(callID, name, args string)
-	StepResult(callID, result string)
-}
-
-// resultText turns a tool result value into the text shown for it.
-func resultText(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return ""
-	case string:
-		return x
-	default:
-		if b, err := json.Marshal(x); err == nil {
-			return string(b)
-		}
-		return fmt.Sprint(x)
-	}
-}
 
 // TurnLimits is one user turn's tool guard and usage meter, as the core sees
 // it: the app makes it (with the configured tool budget and price table),
@@ -100,10 +59,14 @@ type Core struct {
 	Workspace func(ctx context.Context) (root string, mode sandbox.Mode)
 	// Hooks returns the lifecycle runner for the run's folder and sandbox
 	// mode.
-	Hooks          func(ctx context.Context, root string, mode sandbox.Mode) hooks.Runner
-	TakeSnapshot   func(ctx context.Context, root string)
-	Compact        func(ctx context.Context, store *transcript.Store, force bool) (compact.Result, error)
-	CompactFailed  func()
+	Hooks         func(ctx context.Context, root string, mode sandbox.Mode) hooks.Runner
+	TakeSnapshot  func(ctx context.Context, root string)
+	Compact       func(ctx context.Context, store *transcript.Store, force bool) (compact.Result, error)
+	CompactFailed func()
+	// Compacted, when set, is called after automatic or overflow compaction
+	// changed the history, so the window can tell the person what happened
+	// (which layer ran, and how much the history shrank).
+	Compacted      func(conv int, res compact.Result)
 	Instructions   func(transcriptPath string) string
 	Mode           func() approval.Mode
 	OnRedline      func(ctx context.Context, call approval.Call, p *policy.Prohibition)
@@ -234,8 +197,11 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 				c.CompactFailed()
 			}
 		} else if res.Compacted {
-			applog.Printf("automatic compaction (chat %d): %d -> %d items, %d -> %d tokens", conv,
+			applog.Printf("automatic compaction (chat %d, %s): %d -> %d items, %d -> %d tokens", conv, res.Tier,
 				res.BeforeItems, res.AfterItems, res.BeforeTokens, res.AfterTokens)
+			if c.Compacted != nil {
+				c.Compacted(conv, res)
+			}
 		}
 	}
 	opts := []agent.Option{
@@ -348,6 +314,11 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 				c.CompactFailed()
 			}
 		} else if res.Compacted {
+			applog.Printf("forced compaction (chat %d, %s): %d -> %d items, %d -> %d tokens", conv, res.Tier,
+				res.BeforeItems, res.AfterItems, res.BeforeTokens, res.AfterTokens)
+			if c.Compacted != nil {
+				c.Compacted(conv, res)
+			}
 			reset()
 			err = run(first)
 		}

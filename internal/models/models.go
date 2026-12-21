@@ -44,6 +44,11 @@ var builtin = Table{
 	"o3-mini":      {Input: 1.10, Cached: 0.55, Output: 4.40, Context: 200000},
 	"gpt-5":        {Input: 1.25, Cached: 0.125, Output: 10.00, Context: 400000},
 	"gpt-5-mini":   {Input: 0.25, Cached: 0.025, Output: 2.00, Context: 400000},
+	// u2-flash is Unisound's MaaS model (maas-api.unisound.com/v1). Its
+	// list prices are in CNY (¥0.6 input, ¥0.02 cached input, ¥1.2 output
+	// per million tokens); they are converted here at about ¥7.2 per US
+	// dollar. Its context window is 1M tokens.
+	"u2-flash": {Input: 0.083, Cached: 0.0028, Output: 0.167, Context: 1000000},
 }
 
 // Builtin returns a copy of the built-in price table.

@@ -43,8 +43,11 @@ type contextUsage struct {
 	// WindowDefault is true when the window is yy's fallback rather than the
 	// model's own from the price table.
 	WindowDefault bool
-	Model         string
-	Used          int64
+	// Custom is true when the window is the person's override rather than
+	// the model table's.
+	Custom bool
+	Model  string
+	Used   int64
 	// Estimated is true when no service count exists yet and Used is the
 	// estimate from the text.
 	Estimated bool
@@ -67,8 +70,8 @@ func (p contextPart) Share(window int) float64 {
 	return float64(p.Tokens) / float64(window) * 100
 }
 
-// contextWindow is the window the meter measures against: the model's own
-// from the price table, else the fallback 128K.
+// contextWindow is the window the meter measures against: the configured
+// override, the model's own from the price table, else the fallback 128K.
 func (a *app) contextWindow() (window int, fallback bool) {
 	if w := a.model.getWindow(); w > 0 {
 		return w, false
@@ -79,7 +82,7 @@ func (a *app) contextWindow() (window int, fallback bool) {
 // equalContextUsage reports whether two measurements show the same numbers,
 // so the meter's memo only wakes its bindings when something changed.
 func equalContextUsage(a, b contextUsage) bool {
-	if a.Window != b.Window || a.WindowDefault != b.WindowDefault || a.Model != b.Model ||
+	if a.Window != b.Window || a.WindowDefault != b.WindowDefault || a.Custom != b.Custom || a.Model != b.Model ||
 		a.Used != b.Used || a.Estimated != b.Estimated || len(a.Parts) != len(b.Parts) {
 		return false
 	}
@@ -127,8 +130,12 @@ func (a *app) contextUsage() contextUsage {
 	if a.modelName != nil {
 		_ = a.modelName.Get()
 	}
+	if a.ctxWin != nil {
+		// The chosen context size changes the window the meter divides by.
+		_ = a.ctxWin.Get()
+	}
 	window, fallback := a.contextWindow()
-	u := contextUsage{Window: window, WindowDefault: fallback, Model: a.cfg.Model}
+	u := contextUsage{Window: window, WindowDefault: fallback, Custom: a.cfg.ContextWindow > 0, Model: a.cfg.Model}
 	var store *transcript.Store
 	if a.cur != nil {
 		store = a.cur.store

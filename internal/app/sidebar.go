@@ -528,6 +528,7 @@ func (a *app) useModel(name string) bool {
 	a.cfgMu.Unlock()
 	a.modelName.Set(name)
 	a.model.reset(cfg)
+	a.ctxWin.Set(a.model.getWindow())
 	if err := a.cfg.save(); err != nil {
 		if a.c != nil {
 			a.c.Toast(tr("Could not save the model: ", "无法保存模型：") + err.Error())

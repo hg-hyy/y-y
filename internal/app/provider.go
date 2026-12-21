@@ -12,7 +12,28 @@ import (
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
 	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/responses"
+	"github.com/openai/openai-go/v3/shared"
 )
+
+// effortRunOptions makes the run options that ask the provider for a
+// reasoning effort: reasoning_effort on Chat Completions, reasoning.effort
+// on the Responses API. An empty effort adds nothing, so the request carries
+// no field an endpoint that does not know it might reject.
+func effortRunOptions(cfg config, effort string) []agent.Option {
+	effort = normalizeEffort(effort)
+	if effort == "" {
+		return nil
+	}
+	if cfg.apiResponses() {
+		return []agent.Option{openaiprovider.ResponsesNewParams(responses.ResponseNewParams{
+			Reasoning: shared.ReasoningParam{Effort: shared.ReasoningEffort(effort)},
+		})}
+	}
+	return []agent.Option{openaiprovider.ChatCompletionNewParams(openai.ChatCompletionNewParams{
+		ReasoningEffort: openai.ReasoningEffort(effort),
+	})}
+}
 
 // apiResponses reports whether yy talks the OpenAI Responses API instead of
 // Chat Completions.

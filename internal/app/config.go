@@ -35,6 +35,14 @@ type config struct {
 	// config.json, so the config can be read or shared without it.
 	APIKey string `json:"-"`
 	Model  string `json:"model"`
+	// ContextWindow overrides the model's context window in tokens for the
+	// meter and automatic compaction; zero uses the price table's window
+	// (or the 128K fallback when the model is not listed).
+	ContextWindow int `json:"context_window,omitempty"`
+	// ReasoningEffort is how hard a reasoning model thinks before it
+	// answers: none, minimal, low, medium, high, xhigh or max; empty sends
+	// no reasoning_effort and leaves the choice to the model.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	// RetryModel, when set, is the model one failed request is retried with
 	// after a transport error or a 5xx answer; the main model stays the
 	// model for every other request and the next turns.
@@ -305,20 +313,6 @@ func defaultConfig() config {
 	}
 }
 
-// configPath is where the config lives: config.json in the person's yy
-// folder, %USERPROFILE%\.yy\config.json.
-func configPath() (string, error) {
-	return yyhome.Path("config.json")
-}
-
-// cfgCopy returns a snapshot of the config a run's goroutine can read
-// without racing the window's writes.
-func (a *app) cfgCopy() config {
-	a.cfgMu.RLock()
-	defer a.cfgMu.RUnlock()
-	return a.cfg
-}
-
 // loadConfig reads the config, or the defaults when there is none yet. A
 // config still at the old <user config dir>/yy/config.json is moved over
 // first.
@@ -387,6 +381,8 @@ func loadConfig() config {
 	if stored.Model != "" {
 		cfg.Model = stored.Model
 	}
+	cfg.ContextWindow = normalizeContextWindow(stored.ContextWindow)
+	cfg.ReasoningEffort = normalizeEffort(stored.ReasoningEffort)
 	cfg.RetryModel = stored.RetryModel
 	if stored.Theme != "" {
 		cfg.Theme = stored.Theme

@@ -28,11 +28,14 @@ func (a *app) doctorCommand(cmd string) {
 		add(tr("Shell: ", "Shell：") + sh.Label())
 	}
 	add(tr("Provider: ", "服务商：") + a.cfg.provider() + " (" + tr("API: ", "接口：") + a.cfg.apiLabel() + ")")
-	window := max(a.model.getWindow(), modelWindow(a.cfg.Model))
+	window := a.cfg.contextWindow()
 	if window <= 0 {
 		window = compact.DefaultWindowTokens
 	}
 	add(fmt.Sprintf(tr("Model: %s (context window %d)", "模型：%s（上下文窗口 %d）"), a.cfg.Model, window))
+	if a.cfg.ReasoningEffort != "" {
+		add(tr("Reasoning effort: ", "思考强度：") + a.cfg.ReasoningEffort)
+	}
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
 		add(tr("API key: not set", "API 密钥：未设置"))
 	} else {

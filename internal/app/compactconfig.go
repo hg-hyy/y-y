@@ -16,13 +16,16 @@ type compactionConfig struct {
 	Window           int   `json:"window,omitempty"`
 	ReserveTokens    int   `json:"reserve_tokens,omitempty"`
 	KeepRecentTokens int   `json:"keep_recent_tokens,omitempty"`
-	// Tiers turns on the three-layer budget (prune old tool results at 50%,
-	// summarize at 70%, hard-collapse at 90%) instead of the single summary
-	// threshold. On by default; set false for the single threshold.
+	// Tiers turns on the three-layer budget (prune old tool results, then
+	// summarize, then hard-collapse) instead of the single summary
+	// threshold. On by default; set false for the single threshold. The
+	// prune and collapse layers follow Percent unless PrunePercent and
+	// CollapsePercent name their own shares.
 	Tiers *bool `json:"tiers,omitempty"`
 	// PrunePercent, SummaryPercent and CollapsePercent override the three
-	// tier thresholds (share of the window in percent, 5 to 99); zero keeps
-	// the defaults 50, 70 and 90.
+	// tier thresholds (share of the window in percent, 5 to 99); zero
+	// follows Percent for the prune and summary layers and keeps 90% for
+	// the collapse.
 	PrunePercent    int `json:"prune_percent,omitempty"`
 	SummaryPercent  int `json:"summary_percent,omitempty"`
 	CollapsePercent int `json:"collapse_percent,omitempty"`
@@ -39,19 +42,36 @@ func (c compactionConfig) enabled() bool { return c.Enabled == nil || *c.Enabled
 // config turned it off explicitly.
 func (c compactionConfig) tiers() bool { return c.Tiers == nil || *c.Tiers }
 
-// prunePercent, summaryPercent and collapsePercent are the configured tier
-// thresholds, each clamped to 5..99 with the compact package's default when
-// unset.
+// prunePercent is the share of the window at which old tool results are
+// trimmed: the explicit PrunePercent when set (5..99), else the cheaper of
+// the default prune tier (50%) and the threshold, so trimming never starts
+// after the summary it prepares for.
 func (c compactionConfig) prunePercent() int {
-	return clampTierPercent(c.PrunePercent, compact.TierPrunePercent)
+	if c.PrunePercent >= 5 && c.PrunePercent <= 99 {
+		return c.PrunePercent
+	}
+	return min(compact.TierPrunePercent, c.threshold())
 }
 
+// summaryPercent is the share of the window at which older history is
+// summarized: the explicit SummaryPercent when set (5..99), else the
+// threshold the panel's slider sets (75% by default), so "summarize at N%"
+// means what it says.
 func (c compactionConfig) summaryPercent() int {
-	return clampTierPercent(c.SummaryPercent, compact.TierSummaryPercent)
+	if c.SummaryPercent >= 5 && c.SummaryPercent <= 99 {
+		return c.SummaryPercent
+	}
+	return c.threshold()
 }
 
+// collapsePercent is the share of the window at which the history is cut
+// down to the summary and the newest messages: the explicit CollapsePercent
+// when set (5..99), else 90%, never below the summary threshold.
 func (c compactionConfig) collapsePercent() int {
-	return clampTierPercent(c.CollapsePercent, compact.TierCollapsePercent)
+	if c.CollapsePercent >= 5 && c.CollapsePercent <= 99 {
+		return c.CollapsePercent
+	}
+	return max(compact.TierCollapsePercent, c.threshold())
 }
 
 // protectTurns is how many of the newest turns pruning leaves whole; zero
@@ -61,14 +81,6 @@ func (c compactionConfig) protectTurns() int {
 		return c.ProtectTurns
 	}
 	return 2
-}
-
-// clampTierPercent keeps a tier threshold in 5..99, else the default.
-func clampTierPercent(v, def int) int {
-	if v >= 5 && v <= 99 {
-		return v
-	}
-	return def
 }
 
 // threshold is the share of the window, in percent, at which automatic

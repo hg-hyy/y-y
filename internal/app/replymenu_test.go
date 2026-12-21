@@ -11,8 +11,9 @@ import (
 )
 
 // TestReplyContextMenuSharesTheMoreMenu checks a right click on a reply
-// opens the menu the "..." button opens: a disabled preview row, the
-// actions, and Fork chat last, and choosing an item runs its action.
+// opens the menu the "..." button opens: a disabled preview row, then only
+// what the action row under the reply does not offer (copy as quote, export),
+// so the two never repeat each other, and choosing an item runs its action.
 func TestReplyContextMenuSharesTheMoreMenu(t *testing.T) {
 	isolateProfile(t)
 	_, baseURL := newFakeModel(t, modelTurn{text: "The answer is 42."})
@@ -31,8 +32,7 @@ func TestReplyContextMenuSharesTheMoreMenu(t *testing.T) {
 	menu := tt.Menu()
 	want := []string{
 		"The answer is 42.", "-",
-		"Copy reply", "Copy as quote", "Export this reply", "Read aloud", "Regenerate", "Share",
-		"-", "Fork chat",
+		"Copy as quote", "Export this reply",
 	}
 	if strings.Join(menu, "|") != strings.Join(want, "|") {
 		t.Fatalf("reply context menu = %q, want %q", menu, want)
@@ -53,7 +53,7 @@ func TestReplyContextMenuSharesTheMoreMenu(t *testing.T) {
 		t.Fatalf("open the ... menu: %v", err)
 	}
 	tt.Frame()
-	for _, label := range []string{"Copy reply", "Copy as quote", "Export this reply", "Read aloud", "Regenerate", "Share", "Fork chat"} {
+	for _, label := range []string{"Copy as quote", "Export this reply"} {
 		if !tt.HasText(label) {
 			t.Fatalf("the ... menu lacks %q: %q", label, tt.Texts())
 		}
@@ -158,9 +158,9 @@ func TestReplyMenuWidthIsCapped(t *testing.T) {
 	if !ok {
 		t.Fatal("no ... button")
 	}
-	item, ok := tt.Find("Copy reply")
+	item, ok := tt.Find("Copy as quote")
 	if !ok {
-		t.Fatalf("the ... menu lacks Copy reply: %q", tt.Texts())
+		t.Fatalf("the ... menu lacks Copy as quote: %q", tt.Texts())
 	}
 	if item.W > menuMaxWidth {
 		t.Fatalf("menu item width = %.1f, want at most %.1f", item.W, menuMaxWidth)

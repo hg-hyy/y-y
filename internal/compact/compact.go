@@ -171,6 +171,11 @@ type Result struct {
 type Compactor struct {
 	cfg        Config
 	summarizer compaction.Summarizer
+	// observed is the provider's own count of the last request's input
+	// tokens. It counts the system prompt and the tool schemas too, and
+	// tokenizes differently, so it can sit well above the local estimate
+	// of the history; the thresholds measure whichever is larger.
+	observed int64
 }
 
 // New makes a compactor. A nil summarizer leaves compaction a no-op.
@@ -181,13 +186,23 @@ func New(cfg Config, summarizer compaction.Summarizer) *Compactor {
 // Limit is the estimated token count above which compaction runs.
 func (c *Compactor) Limit() int { return c.cfg.Limit() }
 
+// tokens is the size the thresholds measure: the larger of the local
+// estimate of items and the provider's count when one was given.
+func (c *Compactor) tokens(items []*message.Message) int64 {
+	n := transcript.EstimateTokens(items)
+	if c.observed > n {
+		return c.observed
+	}
+	return n
+}
+
 // Needs reports whether items are over the window minus the reserve; with
 // Tiers on, whether they are over the first layer's share of the window.
 func (c *Compactor) Needs(items []*message.Message) bool {
 	if c.cfg.Tiers {
 		return c.percent(items) >= c.cfg.prunePercent()
 	}
-	return transcript.EstimateTokens(items) > int64(c.cfg.Limit())
+	return c.tokens(items) > int64(c.cfg.Limit())
 }
 
 // Compact summarizes the oldest message groups until the remaining history is
@@ -195,7 +210,19 @@ func (c *Compactor) Needs(items []*message.Message) bool {
 // true. With Tiers on it runs the three layers instead: prune, summarize,
 // collapse. It returns the original list when nothing was compacted.
 func (c *Compactor) Compact(ctx context.Context, items []*message.Message, force bool) ([]*message.Message, Result, error) {
-	res := Result{BeforeItems: len(items), BeforeTokens: transcript.EstimateTokens(items)}
+	return c.CompactObserved(ctx, items, force, 0)
+}
+
+// CompactObserved is Compact with the provider's own count of the request's
+// input tokens (observed; 0 when unknown). The thresholds measure the larger
+// of that count and the local estimate, so a history the provider already
+// sees near the window is compacted even when the local estimate is low.
+func (c *Compactor) CompactObserved(ctx context.Context, items []*message.Message, force bool, observed int64) ([]*message.Message, Result, error) {
+	c = c.withObserved(observed)
+	// The "before" count is what the thresholds measured: the larger of the
+	// local estimate and the provider's count, so the reported shrink matches
+	// what the meter showed.
+	res := Result{BeforeItems: len(items), BeforeTokens: c.tokens(items)}
 	if c.cfg.Tiers {
 		return c.compactTiers(ctx, items, force, res)
 	}
@@ -203,6 +230,20 @@ func (c *Compactor) Compact(ctx context.Context, items []*message.Message, force
 		return items, res, nil
 	}
 	return c.summarize(ctx, items, res)
+}
+
+// withObserved returns a copy of c measuring against observed; the compactor
+// itself is shared by every chat, so one call's count never leaks into
+// another.
+func (c *Compactor) withObserved(observed int64) *Compactor {
+	if observed <= 0 {
+		// Still a copy: the layers clear the count after a summary, and
+		// the compactor itself is shared by every chat.
+		observed = 0
+	}
+	cp := *c
+	cp.observed = observed
+	return &cp
 }
 
 // summarize is the single-threshold layer: it summarizes the oldest message

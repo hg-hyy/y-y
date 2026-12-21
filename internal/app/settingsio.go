@@ -9,7 +9,14 @@ import (
 	"yy/internal/approval"
 	"yy/internal/prompt"
 	"yy/internal/sandbox"
+	"yy/internal/yyhome"
 )
+
+// configPath is where the config lives: config.json in the person's yy
+// folder, %USERPROFILE%\.yy\config.json.
+func configPath() (string, error) {
+	return yyhome.Path("config.json")
+}
 
 // openSettings fills the form with what the app uses, and shows it.
 func (a *app) openSettings() {
@@ -176,6 +183,7 @@ func (a *app) saveSettings() {
 	a.cfgMu.Unlock()
 	a.model.reset(cfg)
 	a.modelName.Set(cfg.Model)
+	a.ctxWin.Set(a.model.getWindow())
 	a.open.Set(false)
 	if err := saveAuthSecrets(a.cfg.APIKey, a.cfg.STT.APIKey, a.cfg.Remote.RelayToken); err != nil {
 		applog.Printf("auth.json not saved: %v", err)

@@ -103,10 +103,11 @@ func (a *app) copiedTurn(t *turn) bool {
 // labels, like the preview line, are cut with an ellipsis.
 const menuMaxWidth float32 = 240
 
-// replyMenu builds the actions menu of a reply, shared by its "..." button,
-// by a right click on its header strip or action row, and by a long press
-// on it: a preview line, the actions, then opening a new chat from it (a
-// fork) at the end.
+// replyMenu builds the menu of a reply, shared by its "..." button, by a
+// right click on its header strip or action row, and by a long press on it.
+// It holds what the action row under the reply does not, so the two never
+// repeat each other: a preview line, copying the reply as a quote and
+// exporting it.
 func (a *app) replyMenu(t *turn) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
 		m.MaxWidth(menuMaxWidth)
@@ -114,19 +115,8 @@ func (a *app) replyMenu(t *turn) func(m *ui.Menu) {
 			m.Item(p).Disabled(true)
 			m.Separator()
 		}
-		m.Item(tr("Copy reply", "复制回复")).OnClick(func() { a.copyReply(t) })
 		m.Item(tr("Copy as quote", "复制为引用")).OnClick(func() { a.copyReplyQuote(t) })
 		m.Item(tr("Export this reply", "导出这条回复")).OnClick(func() { a.exportReply(t) })
-		m.Item(func() string {
-			if a.speakingTurn() == t.id {
-				return tr("Stop reading", "停止朗读")
-			}
-			return tr("Read aloud", "朗读")
-		}()).OnClick(func() { a.toggleSpeak(t) })
-		m.Item(tr("Regenerate", "重新生成")).OnClick(func() { a.regenerate(t) })
-		m.Item(tr("Share", "分享")).OnClick(func() { a.shareChat(t) })
-		m.Separator()
-		m.Item(tr("Fork chat", "分叉聊天")).OnClick(func() { a.forkChat() })
 	}
 }
 

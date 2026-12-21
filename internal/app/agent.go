@@ -184,9 +184,10 @@ func (m *model) prepare(a *app) *agent.Agent {
 		// unlocks their group, without being sent as tool schemas.
 		ac.ToolAutoCall = &toolautocall.Config{AdditionalTools: deferred}
 	}
+	ac.RunOptions = append(ac.RunOptions, effortRunOptions(m.cfg, m.cfg.ReasoningEffort)...)
 	m.agent = newProviderAgent(client, m.cfg, ac)
 	window := m.cfg.Compaction.Window
-	modelWin := modelWindow(m.cfg.Model)
+	modelWin := m.cfg.contextWindow()
 	if window <= 0 {
 		window = modelWin
 		if window <= 0 {
@@ -198,9 +199,9 @@ func (m *model) prepare(a *app) *agent.Agent {
 		ReserveTokens:    m.cfg.Compaction.reserveFor(window),
 		KeepRecentTokens: m.cfg.Compaction.KeepRecentTokens,
 		Tiers:            m.cfg.Compaction.tiers(),
-		PrunePercent:     m.cfg.Compaction.PrunePercent,
-		SummaryPercent:   m.cfg.Compaction.SummaryPercent,
-		CollapsePercent:  m.cfg.Compaction.CollapsePercent,
+		PrunePercent:     m.cfg.Compaction.prunePercent(),
+		SummaryPercent:   m.cfg.Compaction.summaryPercent(),
+		CollapsePercent:  m.cfg.Compaction.collapsePercent(),
 		ProtectTurns:     m.cfg.Compaction.ProtectTurns,
 	}, summarizer(client, m.cfg.Model))
 	m.window = modelWin
@@ -284,6 +285,7 @@ func (m *model) prepareSide(a *app) *agent.Agent {
 			},
 		},
 	}
+	ac.RunOptions = append(ac.RunOptions, effortRunOptions(m.cfg, m.cfg.ReasoningEffort)...)
 	m.sideAgent = newProviderAgent(client, m.cfg, ac)
 	return m.sideAgent
 }
@@ -335,7 +337,7 @@ func (m *model) reset(cfg config) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.cfg = cfg
-	m.window = modelWindow(cfg.Model)
+	m.window = cfg.contextWindow()
 	m.agent = nil
 	m.sessions = nil
 	m.closeResources()
@@ -348,6 +350,28 @@ func (m *model) setCompaction(c compactionConfig) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.cfg.Compaction = c
+	m.agent = nil
+	m.closeResources()
+}
+
+// setContextWindow changes the window the meter and compaction measure
+// against (0 uses the model's own) without forgetting the chats' sessions:
+// the next run rebuilds the compactor at the new size.
+func (m *model) setContextWindow(override int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cfg.ContextWindow = override
+	m.window = m.cfg.contextWindow()
+	m.agent = nil
+	m.closeResources()
+}
+
+// setEffort changes the reasoning effort sent with each request without
+// forgetting the chats' sessions: the next run rebuilds the agent with it.
+func (m *model) setEffort(effort string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cfg.ReasoningEffort = normalizeEffort(effort)
 	m.agent = nil
 	m.closeResources()
 }
@@ -585,60 +609,6 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	return a.saveLongOutput(ctx, "bash", full, out, maxChars), nil
 }
 
-// compactHistory runs the fallback summary over the chat's transcript. With
-// force false it only runs when the estimated context is over the window
-// minus the reserve; a successful summary replaces the transcript and is
-// written to transcript.json. The summary replaces the first message, which
-// carried the <context> block (AGENTS.md, skills, memory index), so a fresh
-// context block is put back in front of the summary: after compaction the
-// model still knows the folder and its long-term memory.
-func (a *app) compactHistory(ctx context.Context, c *conversation, store *transcript.Store, force bool) (compact.Result, error) {
-	comp := a.model.getCompactor()
-	if comp == nil {
-		return compact.Result{}, nil
-	}
-	items := store.ItemsCopy()
-	if dir := store.Dir(); dir != "" {
-		// A tool result the prune layer shortens keeps its full text under
-		// the chat's outputs folder, with the path in the prune marker.
-		ctx = compact.WithPrunedSaver(ctx, func(callID, full string) string {
-			return savePrunedOutput(dir, callID, full)
-		})
-	}
-	out, res, err := comp.Compact(ctx, items, force)
-	if err != nil {
-		return res, err
-	}
-	if res.Compacted {
-		if c != nil && !(a.approval != nil && a.mode() == approval.Unsafe) {
-			if block := a.contextBlock(c); block != "" {
-				note := userMessage(block, nil)
-				if len(out) > 0 {
-					out = append([]*message.Message{out[0], note}, out[1:]...)
-				} else {
-					out = []*message.Message{note}
-				}
-			}
-		}
-		store.Compact(out)
-	}
-	return res, nil
-}
-
-// compactFailedToast tells the person in the window that the summary could
-// not be made; the log already holds the reason. Headless runs have no
-// window to tell.
-func (a *app) compactFailedToast() {
-	if a.c == nil {
-		return
-	}
-	a.post(func() {
-		if a.c != nil {
-			a.c.Toast(tr("Automatic compaction failed; the chat was left as it was.", "自动压缩失败，对话保持原样。"))
-		}
-	})
-}
-
 // runContext carries what a run's tools need through the context: the chat's
 // session id and workspace folder, the turn number, and the hook that reports
 // a tool call about to run. The window and headless runs share it.
@@ -768,6 +738,9 @@ type runSink struct {
 	resetThink func()
 	stepCall   func(callID, name, args string)
 	stepResult func(callID, result string)
+	// note receives the result of an automatic compaction of the run, so
+	// the chat can say its history was compacted.
+	note func(compact.Result)
 }
 
 // Text, ResetText, Step and EndStep satisfy the runtime kernel's Sink: a nil
@@ -919,6 +892,13 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 		stepResult: func(callID, result string) {
 			a.post(func() { a.setStepResult(t, callID, result) })
 		},
+		note: func(res compact.Result) {
+			a.post(func() {
+				if t.note != nil {
+					t.note.Set(compactedNote(res))
+				}
+			})
+		},
 	}
 	return a.runCore(ctx, t.store, t.conv, prompt, atts, t.began, sink, a.askApproval)
 }
@@ -985,7 +965,21 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		Compact: func(ctx context.Context, store *transcript.Store, force bool) (compact.Result, error) {
 			return a.compactHistory(ctx, a.conversationByID(conv), store, force)
 		},
-		CompactFailed:  a.compactFailedToast,
+		CompactFailed: a.compactFailedToast,
+		Compacted: func(conv int, res compact.Result) {
+			// The note sits above the reply of the chat it belongs to; the
+			// toast says the same thing once for whoever is looking.
+			if sink.note != nil {
+				sink.note(res)
+			}
+			if a.c != nil {
+				a.post(func() {
+					if a.c != nil {
+						a.c.Toast(compactedNote(res))
+					}
+				})
+			}
+		},
 		Instructions:   instr,
 		Mode:           a.mode,
 		OnRedline:      a.redlineRefused,

@@ -91,7 +91,12 @@ cmd/yyrelay 142 0
 # the reply header and action row only, with their tests.
 # internal/app prod 31208 -> 31221: an ask_user step stays out of the fold,
 # its question and the person's answer being conversation rather than trace.
-internal/app 31221 31577
+# internal/app prod 31221 -> 31650, test 31577 -> 31956: context panel gains
+# the context size field and the reasoning effort drop-down (contextsettings.go,
+# contextpanel.go) with their tests; automatic compaction also counts the
+# service's token count, shows a note in the chat and a toast when it ran
+# (compactrun.go); the reply menu keeps only what the action row does not.
+internal/app 31650 31956
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -112,7 +117,10 @@ internal/app 31221 31577
 # internal/runtime prod 2394 -> 2434: long-running harness S3 - per-turn
 # wall-clock deadline cancels the run, keeps the turn with a done/not-done
 # note and records the timed_out outcome.
-internal/runtime 2434 176
+# internal/runtime prod 2434 -> 2456: the Compacted callback reports an
+# automatic or overflow compaction with its result; the approver and sink
+# interfaces moved to sink.go to keep core.go under 500 lines.
+internal/runtime 2456 176
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.
@@ -250,7 +258,10 @@ internal/audit 677 401
 # internal/compact test 880 -> 928: TestTiersPruneSavesTokensOn20kOutput
 # measures the prune tier's saving on a 20k-character tool output.
 # internal/compact prod 1324 -> 1328, test 928 -> 964: adversarial review fixes: rune counting in prune markers (A5/F8) with tests.
-internal/compact 1328 964
+# internal/compact prod 1328 -> 1385, test 964 -> 1076: thresholds measure the
+# larger of the local estimate and the service's token count (observed_test.go),
+# and a prune scales that count by how much the history shrank.
+internal/compact 1385 1076
 # internal/desktop: Windows computer-use core (screen capture, window list and
 # focus, mouse and keyboard input through SendInput, with ctx checks).
 # internal/desktop prod 847 -> 880: screenshot fills a 32-bit DIB section in
@@ -330,7 +341,9 @@ internal/mcp 1803 1338
 # compaction and counts (worklog.go), archive/retire (retire.go),
 # InjectedNames (index.go) and tests.
 internal/memory 1118 468
-internal/models 184 157
+# internal/models prod 184 -> 189, test 157 -> 179: u2-flash in the builtin
+# price table (1M context) with TestU2FlashBuiltin.
+internal/models 189 179
 # internal/policy prod 791 -> 835, test 472 -> 495: N2 configwrite.go split from
 # policy.go and bypass-spelling tests.
 # internal/policy prod 835 -> 854, test 495 -> 517: N3 yySecretReference for

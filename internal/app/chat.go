@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"yy/internal/applog"
 
-	"yy/internal/session"
 	"yy/internal/transcript"
 )
 
@@ -66,7 +65,10 @@ type turn struct {
 	thinkOpen *ui.Signal[bool]
 	stepsOpen *ui.Signal[bool]
 	// atts are the images pasted with this message, shown in its bubble.
-	atts  []*attachment
+	atts []*attachment
+	// note is a system line shown above the reply, such as the note that
+	// automatic compaction shrank the history before this answer.
+	note  *ui.Signal[string]
 	began time.Time
 	// firstText splits TTFT from decoding; finishedAt fixes a finished span.
 	firstText  time.Time
@@ -106,6 +108,7 @@ func (a *app) newTurnIn(c *conversation, mine bool) *turn {
 		artifacts: ui.NewSignalFunc[[]*artifact](nil, nil),
 		think:     ui.NewSignal(""),
 		thinkOpen: ui.NewSignal(false),
+		note:      ui.NewSignal(""),
 		began:     time.Now(),
 		start:     -1,
 		feedback:  ui.NewSignal(""),
@@ -265,44 +268,6 @@ func (a *app) skillsCommand(cmd string) {
 		}
 	}
 	a.notice(cmd, b.String())
-}
-
-// compactCommand summarizes the chat's older history now, whether or not
-// automatic compaction is on, and writes the summary to the transcript.
-func (a *app) compactCommand(cmd string) {
-	if a.busy.Peek() {
-		a.notice(cmd, tr("A run is in flight: wait for it to finish or stop it before compacting.", "有任务正在进行：请等待完成或先停止，再压缩上下文。"))
-		return
-	}
-	c := a.cur
-	if c == nil {
-		return
-	}
-	store := a.ensureStore(c)
-	if store == nil {
-		a.notice(cmd, tr("Could not open this chat: ", "无法打开此聊天：")+
-			storeErrorText(c, tr("its transcript folder could not be opened.", "无法打开聊天记录文件夹。")))
-		return
-	}
-	if store.Empty() {
-		a.notice(cmd, tr("Nothing to compact yet.", "暂无可压缩的内容。"))
-		return
-	}
-	res, err := a.compactHistory(context.Background(), c, store, true)
-	if err != nil {
-		a.notice(cmd, tr("Could not compact this chat: ", "无法压缩此聊天：")+err.Error())
-		return
-	}
-	if !res.Compacted {
-		a.notice(cmd, tr("Nothing to compact yet: the history is already short enough to keep as it is.", "暂无可压缩的内容：历史记录已经足够短，无需压缩。"))
-		return
-	}
-	_ = session.AppendEvent(store.Dir(), session.Event{
-		Type: "compact",
-		Text: fmt.Sprintf("%d -> %d messages, %d -> %d tokens", res.BeforeItems, res.AfterItems, res.BeforeTokens, res.AfterTokens),
-	})
-	a.notice(cmd, fmt.Sprintf(tr("Compacted the history: %d messages (%d tokens) became %d messages (%d tokens).", "已压缩历史记录：%d 条消息（%d tokens）压缩为 %d 条消息（%d tokens）。"),
-		res.BeforeItems, res.BeforeTokens, res.AfterItems, res.AfterTokens))
 }
 
 // notice adds a local exchange to the chat: what the user typed and yy's

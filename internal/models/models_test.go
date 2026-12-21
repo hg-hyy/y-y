@@ -155,3 +155,25 @@ func TestLoadUsesYYDirAndMovesLegacy(t *testing.T) {
 		t.Fatalf("old models.json is still there: %v", err)
 	}
 }
+
+// TestU2FlashBuiltin checks Unisound's u2-flash ships with its 1M window and
+// its CNY list prices converted to dollars, so the meter and automatic
+// compaction measure against the real window without a models.json entry.
+func TestU2FlashBuiltin(t *testing.T) {
+	table := Builtin()
+	if w := table.ContextWindow("u2-flash"); w != 1000000 {
+		t.Fatalf("u2-flash context window = %d, want 1000000", w)
+	}
+	p, ok := table["u2-flash"]
+	if !ok {
+		t.Fatal("u2-flash is not in the built-in table")
+	}
+	if p.Input != 0.083 || p.Cached != 0.0028 || p.Output != 0.167 {
+		t.Fatalf("u2-flash prices = %+v", p)
+	}
+	// 1M input at ¥0.6 and 1M output at ¥1.2, about $0.083 and $0.167.
+	micro, ok := table.CostMicros("u2-flash", 1_000_000, 0, 1_000_000)
+	if !ok || micro != 250000 {
+		t.Fatalf("u2-flash cost = %d micro-dollars (ok %v), want 250000", micro, ok)
+	}
+}

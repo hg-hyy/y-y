@@ -155,7 +155,7 @@ func TestTextTokensCountsCJK(t *testing.T) {
 // unknown model falls back to the 128K window.
 func TestContextUsageParts(t *testing.T) {
 	isolateProfile(t)
-	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "unknown-model", Theme: "dark"})
 	u := a.contextUsage()
 	if u.Window != 128000 || !u.WindowDefault {
 		t.Fatalf("window = %d (default %v), want 128000 default", u.Window, u.WindowDefault)
@@ -232,7 +232,7 @@ func TestContextUsageScalesToServiceCount(t *testing.T) {
 // and the auto-compact controls.
 func TestContextPanelShowsUsage(t *testing.T) {
 	isolateProfile(t)
-	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "unknown-model", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()

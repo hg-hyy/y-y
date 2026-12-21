@@ -334,15 +334,20 @@ type app struct {
 	fMCPMount                      *ui.Signal[bool]
 	// fMCPEnabled is one switch per configured MCP server; a server missing
 	// from the map is switched on.
-	fMCPEnabled                       map[string]*ui.Signal[bool]
-	fSkillsProv                       *ui.Signal[bool]
-	fMemory                           *ui.Signal[bool]
-	fToolBrowser, fToolDesktop        *ui.Signal[bool]
-	fToolRemote, fToolScript          *ui.Signal[bool]
-	fToolInstall, fToolResearch       *ui.Signal[bool]
-	fOpenAtLogin, fNotify, fSound     *ui.Signal[bool]
-	fCompactOn                        *ui.Signal[bool]
-	fCompactPct                       *ui.Signal[float64]
+	fMCPEnabled                   map[string]*ui.Signal[bool]
+	fSkillsProv                   *ui.Signal[bool]
+	fMemory                       *ui.Signal[bool]
+	fToolBrowser, fToolDesktop    *ui.Signal[bool]
+	fToolRemote, fToolScript      *ui.Signal[bool]
+	fToolInstall, fToolResearch   *ui.Signal[bool]
+	fOpenAtLogin, fNotify, fSound *ui.Signal[bool]
+	fCompactOn                    *ui.Signal[bool]
+	fCompactPct                   *ui.Signal[float64]
+	// fCtxSize is the context size field of the context panel (empty uses
+	// the model's own window); fEffort is its reasoning effort drop-down
+	// (empty leaves the choice to the model).
+	fCtxSize                          *ui.Signal[string]
+	fEffort                           *ui.Signal[string]
 	fSendKey                          *ui.Signal[string]
 	fVoiceKey                         *ui.Signal[string]
 	fToggleKey, fNewChatKey, fStopKey *ui.Signal[ui.KeyShortcut]
@@ -386,6 +391,9 @@ type app struct {
 	// measure the chat three times a frame.
 	ctxOpen  *ui.Signal[bool]
 	ctxUsage *ui.Memo[contextUsage]
+	// ctxWin is the window in force; the usage memo reads it so a new
+	// context size wakes the meter even when the field's text is unchanged.
+	ctxWin *ui.Signal[int]
 
 	// trajOpen shows the run trajectory of trajTurn, opened from the
 	// activity strip or a turn's footer.
@@ -446,7 +454,7 @@ func newApp(cfg config) *app {
 	layout := cfg.Window.Normalized()
 	a := &app{
 		cfg:              cfg,
-		model:            model{cfg: cfg, window: modelWindow(cfg.Model)},
+		model:            model{cfg: cfg, window: cfg.contextWindow()},
 		convs:            ui.NewSignalFunc[[]*conversation](nil, nil),
 		active:           ui.NewSignal(0),
 		sidebar:          ui.NewSignal(!layout.SidebarClosed),
@@ -581,6 +589,8 @@ func newApp(cfg config) *app {
 		fSound:            ui.NewSignal(cfg.sound()),
 		fCompactOn:        ui.NewSignal(cfg.Compaction.enabled()),
 		fCompactPct:       ui.NewSignal(float64(cfg.Compaction.threshold())),
+		fCtxSize:          ui.NewSignal(windowSizeText(cfg.ContextWindow)),
+		fEffort:           ui.NewSignal(cfg.ReasoningEffort),
 		fSendKey:          ui.NewSignal(cfg.Shortcuts.sendKey()),
 		fVoiceKey:         ui.NewSignal(cfg.Shortcuts.voiceKey()),
 		fToggleKey:        ui.NewSignal(shortcutOf(cfg.Shortcuts.toggleWindowKey())),
@@ -606,6 +616,7 @@ func newApp(cfg config) *app {
 		usageMetrics:      ui.NewSignalFunc(usageMetrics{}, nil),
 		ctxOpen:           ui.NewSignal(false),
 		trajOpen:          ui.NewSignal(false),
+		ctxWin:            ui.NewSignal(cfg.contextWindow()),
 	}
 	setInterfaceLanguage(cfg.language())
 	a.ctxUsage = ui.NewMemoFunc(a.contextUsage, equalContextUsage)
@@ -700,6 +711,14 @@ func (a *app) viewBody(c *ui.Context) {
 			return
 		}
 		a.applyCompaction(v.on, v.pct)
+	})
+	// The reasoning effort of the context panel applies at once, like the
+	// auto-compact controls above.
+	ui.Watch(func() string { return a.fEffort.Get() }, func(v, was string) {
+		if v == was {
+			return
+		}
+		a.applyEffort(v)
 	})
 	// The widths of the chat list and the panel, which tool the panel
 	// shows and whether either is open are kept in config.json, so the
@@ -832,6 +851,12 @@ func (a *app) turn(t *turn) {
 	// right click on the text itself is the thread's text menu (copy,
 	// select all), as in any selectable document.
 	ui.Column().Style(s.Gap(10)).Children(func() {
+		ui.Show(func() bool { return t.note != nil && t.note.Get() != "" }, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string { return t.note.Get() }).
+					Style(s.FontSize(11.5), s.TextColor(fgMuted), s.Padding(4, 10), s.Radius(10), s.Background(bgBubble))
+			})
+		})
 		a.replyHeader(t)
 		a.thinkingBlock(t)
 		a.status(t)
@@ -1090,10 +1115,13 @@ func (a *app) toggleContextPanel() {
 	a.ctxOpen.Set(true)
 }
 
-// syncCompactForm seeds the auto-compact controls from the config.
+// syncCompactForm seeds the auto-compact, context size and reasoning effort
+// controls from the config.
 func (a *app) syncCompactForm() {
 	a.fCompactOn.Set(a.cfg.Compaction.enabled())
 	a.fCompactPct.Set(float64(a.cfg.Compaction.threshold()))
+	a.fCtxSize.Set(windowSizeText(a.cfg.ContextWindow))
+	a.fEffort.Set(a.cfg.ReasoningEffort)
 }
 
 // applyCompaction turns automatic compaction on or off at pct% of the

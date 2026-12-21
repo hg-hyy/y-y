@@ -43,13 +43,15 @@ const (
 	tierCollapseKeepMessages = 4
 )
 
-// percent is the share of the model's window the items take, in percent.
+// percent is the share of the model's window the items take, in percent:
+// the larger of the local estimate and the provider's count when one was
+// given, so the layers measure what the meter shows.
 func (c *Compactor) percent(items []*message.Message) int {
 	window := c.cfg.window()
 	if window <= 0 {
 		return 0
 	}
-	return int(transcript.EstimateTokens(items) * 100 / int64(window))
+	return int(c.tokens(items) * 100 / int64(window))
 }
 
 // compactTiers runs the three layers in order: prune old tool results past
@@ -59,10 +61,17 @@ func (c *Compactor) percent(items []*message.Message) int {
 func (c *Compactor) compactTiers(ctx context.Context, items []*message.Message, force bool, res Result) ([]*message.Message, Result, error) {
 	work := items
 	if force || c.percent(work) >= c.cfg.prunePercent() {
+		before := transcript.EstimateTokens(work)
 		if out, n := pruneToolResults(work, prunedSaverFrom(ctx), c.cfg.protectTurns()); n > 0 {
 			work = out
 			res.Compacted = true
 			res.Tier = "prune"
+			// The provider's count described the request with the full tool
+			// outputs: scale it by how much the local estimate shrank, so the
+			// summary layer measures the trimmed history rather than the old.
+			if c.observed > 0 && before > 0 {
+				c.observed = c.observed * transcript.EstimateTokens(work) / before
+			}
 		}
 	}
 	if force || c.percent(work) >= c.cfg.summaryPercent() {
@@ -76,6 +85,13 @@ func (c *Compactor) compactTiers(ctx context.Context, items []*message.Message, 
 				res.Compacted = true
 				res.Tier = "summary"
 				res.Summary = sres.Summary
+				// The summary replaced the older history: the provider's
+				// count of the old request no longer describes what is
+				// left, so the collapse layer measures the new history
+				// locally rather than against the old size.
+				if c.observed > 0 {
+					c.observed = 0
+				}
 			}
 		}
 	}
