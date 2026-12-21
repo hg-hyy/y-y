@@ -20,19 +20,19 @@ type promptCard struct {
 func promptCards() []promptCard {
 	return []promptCard{
 		{
-			text: tr("Why did signups drop last week?", "上周注册量为什么下降？"),
-			desc: tr("Trace the numbers to the cause", "查数据，找原因"),
+			text: tr("Show me what yy can do and walk me through a first task", "介绍一下 yy 能做什么，并带我完成第一个任务"),
+			desc: tr("Learn what yy does, try a first task", "了解 yy 的能力，上手第一个任务"),
 			icon: kit.SparkIcon,
 		},
 		{
-			text: tr("Explain this stack trace to me", "帮我解释这段堆栈"),
-			desc: tr("Read the error, name the line", "读懂报错，指出出错行"),
-			icon: kit.TerminalIcon,
+			text: tr("Design a clean, modern personal homepage and preview it", "帮我设计一个简洁现代的个人主页，并生成网页预览"),
+			desc: tr("Build an HTML page with a live preview", "生成网页，在右侧实时预览"),
+			icon: kit.GlobeIcon,
 		},
 		{
-			text: tr("Compare two caching designs", "比较两种缓存方案"),
-			desc: tr("Compare both side by side", "并排列出取舍"),
-			icon: kit.DiffIcon,
+			text: tr("Review this project's changes from the past week and write a weekly summary", "看看这个项目最近一周的改动，帮我写一份工作总结"),
+			desc: tr("Turn commits and changes into a summary", "从提交和改动中提炼要点"),
+			icon: kit.DocIcon,
 		},
 	}
 }

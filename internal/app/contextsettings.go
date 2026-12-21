@@ -6,7 +6,6 @@ package app
 import (
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
 
 	"yy/internal/applog"
@@ -71,69 +70,75 @@ func (a *app) modelContextWindow() int {
 	return compact.DefaultWindowTokens
 }
 
-// windowSizeText is the text the context size field shows for an override:
-// "" when the model's own window is used, else 128K, 1M and the like.
-func windowSizeText(override int) string {
-	if override <= 0 {
-		return ""
-	}
-	return fmtWindow(override)
-}
+// contextSizeStops are the sizes the context panel's slider offers, in
+// tokens: 128K, 200K, 300K and 1M.
+var contextSizeStops = []int{128_000, 200_000, 300_000, 1_000_000}
 
-// parseWindowSize reads a context window size: empty for the model's own
-// window, or a token count with an optional K or M suffix (128K, 1.5M,
-// 128000). ok is false for text that is not a size in the accepted range.
-func parseWindowSize(text string) (n int, ok bool) {
-	t := strings.ToLower(strings.TrimSpace(text))
-	for _, cut := range []string{",", "_", " ", "\u00a0"} {
-		t = strings.ReplaceAll(t, cut, "")
-	}
-	if t == "" || t == "auto" || t == "default" {
-		return 0, true
-	}
-	mult := 1.0
-	switch {
-	case strings.HasSuffix(t, "k"):
-		mult, t = 1e3, t[:len(t)-1]
-	case strings.HasSuffix(t, "m"):
-		mult, t = 1e6, t[:len(t)-1]
-	}
-	v, err := strconv.ParseFloat(t, 64)
-	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
-		return 0, false
-	}
-	n = int(math.Round(v * mult))
-	if n < minContextWindow || n > maxContextWindow {
-		return 0, false
-	}
-	return n, true
-}
-
-// applyContextWindow sets the context window the meter and automatic
-// compaction measure against, as the context panel's size field does: 0
-// (empty) goes back to the model's own window. The next run rebuilds the
-// compactor at the new size, the chats keep their sessions, and the config
-// is saved.
-func (a *app) applyContextWindow(text string) {
-	n, ok := parseWindowSize(text)
-	if !ok {
-		a.fCtxSize.Set(windowSizeText(a.cfg.ContextWindow))
-		if a.c != nil {
-			a.c.Toast(fmt.Sprintf(tr("Context size must be between %s and %s tokens, like 128K or 1M",
-				"上下文大小需在 %s 到 %s 之间，例如 128K 或 1M"),
-				fmtWindow(minContextWindow), fmtWindow(maxContextWindow)))
+// contextStopIndex returns the stop nearest to n tokens.
+func contextStopIndex(n int) int {
+	best := 0
+	for i, size := range contextSizeStops {
+		if math.Abs(float64(size-n)) < math.Abs(float64(contextSizeStops[best]-n)) {
+			best = i
 		}
-		return
 	}
-	if n == a.cfg.ContextWindow {
-		a.fCtxSize.Set(windowSizeText(n))
-		return
+	return best
+}
+
+// contextStop is the slider's value clamped to the stops it offers.
+func contextStop(v float64) int {
+	i := int(math.Round(v))
+	if i < 0 {
+		return 0
+	}
+	if i >= len(contextSizeStops) {
+		return len(contextSizeStops) - 1
+	}
+	return i
+}
+
+// contextStopForConfig is the stop the slider shows for cfg: the override
+// when set, else the model's own window (or the 128K fallback), rounded to
+// the nearest stop.
+func contextStopForConfig(cfg config) int {
+	n := cfg.ContextWindow
+	if n <= 0 {
+		n = cfg.contextWindow()
+	}
+	if n <= 0 {
+		n = compact.DefaultWindowTokens
+	}
+	return contextStopIndex(n)
+}
+
+// syncContextStop moves the context size slider to the stop of the window
+// in force without applying it, as when the model changes under a window
+// that is the model's own.
+func (a *app) syncContextStop() {
+	a.ctxStopIdx = contextStopForConfig(a.cfg)
+	a.fCtxStop.Set(float64(a.ctxStopIdx))
+}
+
+// applyContextStop sets the context window to the stop at idx, as the
+// context panel's slider does: a stop that is the model's own window goes
+// back to the model's own (no override). The next run rebuilds the
+// compactor at the new size, the chats keep their sessions, and the
+// config is saved. It reports false when the config could not be saved.
+func (a *app) applyContextStop(idx int) bool {
+	idx = contextStop(float64(idx))
+	n := contextSizeStops[idx]
+	target := n
+	if n == a.modelContextWindow() {
+		target = 0
+	}
+	if target == a.cfg.ContextWindow {
+		return true
 	}
 	prev := a.cfg.ContextWindow
 	a.cfgMu.Lock()
-	a.cfg.ContextWindow = n
+	a.cfg.ContextWindow = target
 	a.cfgMu.Unlock()
-	a.model.setContextWindow(n)
+	a.model.setContextWindow(target)
 	if err := a.cfg.save(); err != nil {
 		a.cfgMu.Lock()
 		a.cfg.ContextWindow = prev
@@ -144,31 +149,26 @@ func (a *app) applyContextWindow(text string) {
 		if a.c != nil {
 			a.c.Toast(tr("Could not save the settings: ", "无法保存设置：") + err.Error())
 		}
-		return
+		return false
 	}
-	a.fCtxSize.Set(windowSizeText(n))
 	a.ctxWin.Set(a.model.getWindow())
 	window, _ := a.contextWindow()
 	applog.Printf("context window set to %d", window)
-	if a.c == nil {
-		return
-	}
-	if n > 0 {
+	if a.c != nil {
 		a.c.Toast(fmt.Sprintf(tr("Context window set to %s", "上下文大小已设为 %s"), fmtWindow(window)))
-	} else {
-		a.c.Toast(fmt.Sprintf(tr("Context window back to the model's own (%s)", "上下文大小恢复为模型自带（%s）"), fmtWindow(window)))
 	}
+	return true
 }
 
-// effortOptions are the reasoning efforts the context panel offers, the
-// model's own default ("") first.
-var effortOptions = append([]string{""}, effortValues...)
+// effortChoices are the efforts the context panel offers: the model's own
+// default (""), off, low, high and max.
+var effortChoices = []string{"", "none", "low", "high", "max"}
 
 // effortName is how the panel names a reasoning effort.
 func effortName(v string) string {
 	switch v {
 	case "none":
-		return tr("None", "不思考")
+		return tr("Off", "关闭")
 	case "minimal":
 		return tr("Minimal", "极低")
 	case "low":
@@ -180,7 +180,7 @@ func effortName(v string) string {
 	case "xhigh":
 		return tr("Extra high", "极高")
 	case "max":
-		return tr("Max", "最高")
+		return tr("Max", "极致")
 	}
 	return tr("Model default", "模型默认")
 }

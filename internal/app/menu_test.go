@@ -34,7 +34,9 @@ func TestProjectMenu(t *testing.T) {
 	}
 }
 
-// TestModelMenuOpens picks a model from the composer's menu.
+// TestModelMenuOpens opens the composer's model menu: it shows the model
+// in use and the way to the settings, with no built-in model presets, and
+// "Other model…" opens the settings on the model page.
 func TestModelMenuOpens(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
@@ -46,15 +48,23 @@ func TestModelMenuOpens(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, ok := tt.Find("deepseek-chat"); !ok {
+	if _, ok := tt.Find("Other model…"); !ok {
 		t.Fatalf("the model menu did not open: %q", tt.Texts())
 	}
-	if err := tt.Click("deepseek-chat"); err != nil {
+	for _, gone := range []string{"deepseek-chat", "qwen-plus", "gpt-4o-mini"} {
+		if tt.HasText(gone) {
+			t.Fatalf("the model menu still offers the built-in %q: %q", gone, tt.Texts())
+		}
+	}
+	if err := tt.Click("Other model…"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.cfg.Model != "deepseek-chat" {
-		t.Fatalf("model %q", a.cfg.Model)
+	if !tt.HasText("Settings") || !tt.HasText("Save") {
+		t.Fatalf("Other model… did not open the settings: %q", tt.Texts())
+	}
+	if a.cfg.Model != "gpt-4.1-mini" {
+		t.Fatalf("opening the settings changed the model to %q", a.cfg.Model)
 	}
 }
 

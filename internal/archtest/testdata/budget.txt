@@ -109,7 +109,12 @@ cmd/yyrelay 142 0
 # rebuilding on every tick, and tracks its scroll (trajScroll) with tests; the
 # remote TLS test uses explicit certificate files on loopback so it never
 # opens a wildcard listener.
-internal/app 31899 32425
+# internal/app prod 31899 -> 31924, test 32425 -> 32485: the context panel's
+# context size is a 128K/200K/300K/1M slider (contextSizeStops, fCtxStop)
+# instead of a text field, reasoning effort offers default/off/low/high/max,
+# the model menu's built-in presets are gone, and the empty chat's three
+# cards are yy's own suggestions (contextsettings_test.go covers the slider).
+internal/app 31924 32485
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

@@ -493,19 +493,13 @@ func (a *app) modelMenu() {
 		})
 }
 
-// modelPresets are the models the menu offers, the one in use first.
+// modelPresets are the models the menu offers: the one in use, so the
+// menu shows what is set; other models are chosen in the settings.
 func modelPresets(current string) []string {
-	presets := []string{current, "gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini", "deepseek-chat", "qwen-plus"}
-	var out []string
-	seen := map[string]bool{}
-	for _, p := range presets {
-		if p == "" || seen[p] {
-			continue
-		}
-		seen[p] = true
-		out = append(out, p)
+	if current == "" {
+		return nil
 	}
-	return out
+	return []string{current}
 }
 
 func shortModel(name string) string {
@@ -529,6 +523,7 @@ func (a *app) useModel(name string) bool {
 	a.modelName.Set(name)
 	a.model.reset(cfg)
 	a.ctxWin.Set(a.model.getWindow())
+	a.syncContextStop()
 	if err := a.cfg.save(); err != nil {
 		if a.c != nil {
 			a.c.Toast(tr("Could not save the model: ", "无法保存模型：") + err.Error())

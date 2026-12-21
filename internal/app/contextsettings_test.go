@@ -15,24 +15,30 @@ import (
 	"github.com/openai/openai-go/v3/shared"
 )
 
-// TestParseWindowSize checks the sizes the context panel accepts: a token
-// count with an optional K or M suffix, empty for the model's own window,
-// and anything outside the accepted range refused.
-func TestParseWindowSize(t *testing.T) {
-	ok := map[string]int{
-		"": 0, "   ": 0, "auto": 0, "default": 0,
-		"128K": 128000, "128k": 128000, " 1M ": 1000000, "1.5M": 1500000,
-		"200000": 200000, "1,000,000": 1000000, "4K": 4000, "10M": 10000000,
+// TestContextSizeStops checks the context size slider's stops and how a
+// window picks the nearest one.
+func TestContextSizeStops(t *testing.T) {
+	want := []int{128000, 200000, 300000, 1000000}
+	if len(contextSizeStops) != len(want) {
+		t.Fatalf("stops = %v, want %v", contextSizeStops, want)
 	}
-	for in, want := range ok {
-		got, good := parseWindowSize(in)
-		if !good || got != want {
-			t.Errorf("parseWindowSize(%q) = %d, %v; want %d, true", in, got, good, want)
+	for i, size := range want {
+		if contextSizeStops[i] != size {
+			t.Fatalf("stop %d = %d, want %d", i, contextSizeStops[i], size)
 		}
 	}
-	for _, in := range []string{"lots", "0", "-1", "100", "3999", "10000001", "11M", "1.5", "K", "1.2.3M"} {
-		if got, good := parseWindowSize(in); good {
-			t.Errorf("parseWindowSize(%q) = %d, true; want refused", in, got)
+	cases := map[int]int{
+		0: 0, 128000: 0, 150000: 0, 180000: 1, 200000: 1, 250000: 1, 260000: 2, 300000: 2,
+		700000: 3, 1000000: 3, 1047576: 3, 2000000: 3,
+	}
+	for n, w := range cases {
+		if got := contextStopIndex(n); got != w {
+			t.Errorf("contextStopIndex(%d) = %d, want %d", n, got, w)
+		}
+	}
+	for v, w := range map[float64]int{-1: 0, 0: 0, 1.2: 1, 3: 3, 9: 3} {
+		if got := contextStop(v); got != w {
+			t.Errorf("contextStop(%v) = %d, want %d", v, got, w)
 		}
 	}
 }
@@ -64,10 +70,29 @@ func TestContextWindowFromModelTable(t *testing.T) {
 	})
 }
 
+// TestContextSliderFollowsModel checks that with no override the context
+// size slider shows the model's own window and follows a model switch
+// without setting an override.
+func TestContextSliderFollowsModel(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "u2-flash", Theme: "dark"})
+	if got := contextStop(a.fCtxStop.Peek()); got != 3 {
+		t.Fatalf("u2-flash slider stop = %d, want 1M (3)", got)
+	}
+	a.useModel("unknown-model")
+	if got := contextStop(a.fCtxStop.Peek()); got != 0 {
+		t.Fatalf("slider stop after model switch = %d, want 128K (0)", got)
+	}
+	if a.cfg.ContextWindow != 0 {
+		t.Fatalf("model switch set an override: %d", a.cfg.ContextWindow)
+	}
+}
+
 // TestContextPanelSetsWindowSize sets the context size from the context
-// panel: a bad value is refused, a valid one applies at once to the meter,
-// the compactor's window and the saved config, keeps the chat's session, and
-// clearing the field goes back to the model's own window.
+// panel's slider: the stops are 128K, 200K, 300K and 1M, moving the knob
+// applies at once to the meter, the compactor's window and the saved
+// config, keeps the chat's session, and the stop that is the model's own
+// window goes back to the model's own.
 func TestContextPanelSetsWindowSize(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "unknown-model", Theme: "dark"})
@@ -86,41 +111,30 @@ func TestContextPanelSetsWindowSize(t *testing.T) {
 	for _, want := range []string{
 		"Context size", "Reasoning effort", "Model default",
 		"128K context · default", "No window for this model in models.json",
+		"128K", "200K", "300K", "1M",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the panel lacks %q: %q", want, tt.Texts())
 		}
 	}
+	if tt.HasText("Tokens, or K/M") {
+		t.Errorf("the panel still shows the old context size hint: %q", tt.Texts())
+	}
 
-	// An invalid size is refused: the config keeps the model's own window,
-	// the field goes back and a toast says what is accepted.
+	// Moving the slider to 300K applies at once.
 	if err := tt.Focus("Context window size"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Type("lots")
-	tt.Key(0, ui.KeyEnter)
+	tt.Key(0, ui.KeyRight)
+	tt.Key(0, ui.KeyRight)
 	tt.Frame()
-	if a.cfg.ContextWindow != 0 {
-		t.Fatalf("invalid size changed the window to %d", a.cfg.ContextWindow)
+	if a.cfg.ContextWindow != 300000 {
+		t.Fatalf("context window = %d, want 300000", a.cfg.ContextWindow)
 	}
-	if !tt.HasText("Context size must be between 4K and 10M tokens, like 128K or 1M") {
-		t.Errorf("no toast for an invalid size: %q", tt.Texts())
+	if got := a.model.getWindow(); got != 300000 {
+		t.Fatalf("model window = %d, want 300000", got)
 	}
-
-	// A valid size applies at once.
-	if err := tt.Focus("Context window size"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("512K")
-	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
-	if a.cfg.ContextWindow != 512000 {
-		t.Fatalf("context window = %d, want 512000", a.cfg.ContextWindow)
-	}
-	if got := a.model.getWindow(); got != 512000 {
-		t.Fatalf("model window = %d, want 512000", got)
-	}
-	if !tt.HasText("512K context · custom") {
+	if !tt.HasText("300K context · custom") {
 		t.Errorf("the panel footer did not follow: %q", tt.Texts())
 	}
 	if tt.HasText("No window for this model in models.json") {
@@ -128,14 +142,14 @@ func TestContextPanelSetsWindowSize(t *testing.T) {
 	}
 	meter := ""
 	for _, s := range tt.Texts() {
-		if strings.HasPrefix(s, "Context ") && strings.Contains(s, "512K") {
+		if strings.HasPrefix(s, "Context ") && strings.Contains(s, "300K") {
 			meter = s
 		}
 	}
 	if meter == "" {
 		t.Errorf("the composer meter did not follow the new window: %q", tt.Texts())
 	}
-	if !tt.HasText("Context window set to 512K") {
+	if !tt.HasText("Context window set to 300K") {
 		t.Errorf("no toast for the new size: %q", tt.Texts())
 	}
 	if a.model.getSession(a.cur.id) == nil {
@@ -151,29 +165,34 @@ func TestContextPanelSetsWindowSize(t *testing.T) {
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		t.Fatal(err)
 	}
-	if saved.ContextWindow != 512000 {
-		t.Fatalf("saved context_window = %d, want 512000", saved.ContextWindow)
+	if saved.ContextWindow != 300000 {
+		t.Fatalf("saved context_window = %d, want 300000", saved.ContextWindow)
 	}
-	if cfg := loadConfig(); cfg.ContextWindow != 512000 || cfg.contextWindow() != 512000 {
-		t.Fatalf("loaded config window = %d (effective %d), want 512000", cfg.ContextWindow, cfg.contextWindow())
+	if cfg := loadConfig(); cfg.ContextWindow != 300000 || cfg.contextWindow() != 300000 {
+		t.Fatalf("loaded config window = %d (effective %d), want 300000", cfg.ContextWindow, cfg.contextWindow())
 	}
 
-	// Clearing the field goes back to the model's own window (here the 128K
-	// fallback, as the model is not in the table).
-	if err := tt.Focus("Context window size"); err != nil {
-		t.Fatal(err)
+	// The 1M stop applies too.
+	tt.Key(0, ui.KeyEnd)
+	tt.Frame()
+	if a.cfg.ContextWindow != 1000000 {
+		t.Fatalf("context window = %d, want 1000000", a.cfg.ContextWindow)
 	}
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Key(0, ui.KeyBackspace)
-	tt.Key(0, ui.KeyEnter)
+	if !tt.HasText("1M context · custom") {
+		t.Errorf("the panel footer did not follow 1M: %q", tt.Texts())
+	}
+
+	// Going back to the stop that is the model's own window (here the 128K
+	// fallback, as the model is not in the table) drops the override.
+	tt.Key(0, ui.KeyHome)
 	tt.Frame()
 	if a.cfg.ContextWindow != 0 {
-		t.Fatalf("clearing the field left the window at %d", a.cfg.ContextWindow)
+		t.Fatalf("the model's own stop left the window at %d", a.cfg.ContextWindow)
 	}
 	if !tt.HasText("128K context · default") {
 		t.Errorf("the panel did not go back to the fallback: %q", tt.Texts())
 	}
-	if !tt.HasText("Context window back to the model's own (128K)") {
+	if !tt.HasText("Context window set to 128K") {
 		t.Errorf("no toast for going back: %q", tt.Texts())
 	}
 }
@@ -202,6 +221,16 @@ func TestContextPanelSetsReasoningEffort(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	for _, want := range []string{"Model default", "Off", "Low", "High", "Max"} {
+		if !tt.HasText(want) {
+			t.Errorf("the effort menu lacks %q: %q", want, tt.Texts())
+		}
+	}
+	for _, gone := range []string{"Medium", "Extra high", "Minimal"} {
+		if tt.HasText(gone) {
+			t.Errorf("the effort menu still offers %q: %q", gone, tt.Texts())
+		}
+	}
 	if err := tt.Click("High"); err != nil {
 		t.Fatal(err)
 	}
@@ -217,6 +246,22 @@ func TestContextPanelSetsReasoningEffort(t *testing.T) {
 	}
 	if a.model.getSession(a.cur.id) == nil {
 		t.Fatal("setting the effort forgot the chat's session")
+	}
+
+	// Max is the top of the four levels.
+	if err := tt.Click("Reasoning effort"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Max"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.cfg.ReasoningEffort != "max" {
+		t.Fatalf("reasoning effort = %q, want max", a.cfg.ReasoningEffort)
+	}
+	if !tt.HasText("Reasoning effort: Max") {
+		t.Errorf("no toast for max: %q", tt.Texts())
 	}
 
 	// Choosing the model default clears the effort.

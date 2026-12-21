@@ -343,10 +343,10 @@ type app struct {
 	fOpenAtLogin, fNotify, fSound *ui.Signal[bool]
 	fCompactOn                    *ui.Signal[bool]
 	fCompactPct                   *ui.Signal[float64]
-	// fCtxSize is the context size field of the context panel (empty uses
-	// the model's own window); fEffort is its reasoning effort drop-down
+	// fCtxStop is the context size slider of the context panel (an index
+	// into contextSizeStops); fEffort is its reasoning effort drop-down
 	// (empty leaves the choice to the model).
-	fCtxSize                          *ui.Signal[string]
+	fCtxStop                          *ui.Signal[float64]
 	fEffort                           *ui.Signal[string]
 	fSendKey                          *ui.Signal[string]
 	fVoiceKey                         *ui.Signal[string]
@@ -394,6 +394,9 @@ type app struct {
 	// ctxWin is the window in force; the usage memo reads it so a new
 	// context size wakes the meter even when the field's text is unchanged.
 	ctxWin *ui.Signal[int]
+	// ctxStopIdx is the context size stop the config was last set to, so
+	// the slider's watch can tell a failed save from a new choice.
+	ctxStopIdx int
 
 	// trajOpen shows the run trajectory of trajTurn, opened from the
 	// activity strip or a turn's footer; trajScroll keeps the list where
@@ -591,7 +594,7 @@ func newApp(cfg config) *app {
 		fSound:            ui.NewSignal(cfg.sound()),
 		fCompactOn:        ui.NewSignal(cfg.Compaction.enabled()),
 		fCompactPct:       ui.NewSignal(float64(cfg.Compaction.threshold())),
-		fCtxSize:          ui.NewSignal(windowSizeText(cfg.ContextWindow)),
+		fCtxStop:          ui.NewSignal(float64(contextStopForConfig(cfg))),
 		fEffort:           ui.NewSignal(cfg.ReasoningEffort),
 		fSendKey:          ui.NewSignal(cfg.Shortcuts.sendKey()),
 		fVoiceKey:         ui.NewSignal(cfg.Shortcuts.voiceKey()),
@@ -714,6 +717,24 @@ func (a *app) viewBody(c *ui.Context) {
 			return
 		}
 		a.applyCompaction(v.on, v.pct)
+	})
+	// The context size slider of the context panel applies at once, like
+	// the auto-compact controls above. A failed save puts the knob back
+	// without applying the stop again.
+	ui.Watch(func() float64 { return a.fCtxStop.Get() }, func(v, was float64) {
+		if v == was {
+			return
+		}
+		idx := contextStop(v)
+		if idx == a.ctxStopIdx {
+			return
+		}
+		prev := a.ctxStopIdx
+		a.ctxStopIdx = idx
+		if !a.applyContextStop(idx) {
+			a.ctxStopIdx = prev
+			a.fCtxStop.Set(float64(prev))
+		}
 	})
 	// The reasoning effort of the context panel applies at once, like the
 	// auto-compact controls above.
@@ -1123,7 +1144,7 @@ func (a *app) toggleContextPanel() {
 func (a *app) syncCompactForm() {
 	a.fCompactOn.Set(a.cfg.Compaction.enabled())
 	a.fCompactPct.Set(float64(a.cfg.Compaction.threshold()))
-	a.fCtxSize.Set(windowSizeText(a.cfg.ContextWindow))
+	a.syncContextStop()
 	a.fEffort.Set(a.cfg.ReasoningEffort)
 }
 

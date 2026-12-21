@@ -184,6 +184,7 @@ func (a *app) saveSettings() {
 	a.model.reset(cfg)
 	a.modelName.Set(cfg.Model)
 	a.ctxWin.Set(a.model.getWindow())
+	a.syncContextStop()
 	a.open.Set(false)
 	if err := saveAuthSecrets(a.cfg.APIKey, a.cfg.STT.APIKey, a.cfg.Remote.RelayToken); err != nil {
 		applog.Printf("auth.json not saved: %v", err)

@@ -101,12 +101,12 @@ func (a *app) mcpCommand(cmd string) {
 	a.notice(cmd, b.String())
 }
 
-// modelCommand shows the model and the presets, or switches to the one named.
+// modelCommand shows the model, or switches to the one named.
 func (a *app) modelCommand(text, arg string) {
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
 		cur := a.modelName.Peek()
-		a.notice(text, tr("Model: ", "模型：")+cur+tr("\nAvailable: ", "\n可用：")+strings.Join(modelPresets(cur), ", ")+tr("\nChange it with: /model <name>", "\n切换命令：/model <name>"))
+		a.notice(text, tr("Model: ", "模型：")+cur+tr("\nChange it with: /model <name>", "\n切换命令：/model <name>"))
 		return
 	}
 	if arg == a.cfg.Model {

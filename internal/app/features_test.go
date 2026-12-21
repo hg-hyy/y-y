@@ -62,8 +62,13 @@ func TestModelSelector(t *testing.T) {
 		t.Fatalf("no model button: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("gpt-4.1") {
-		t.Fatalf("no models in the menu: %q", tt.Texts())
+	if _, ok := tt.Find("Other model…"); !ok {
+		t.Fatalf("the model menu did not open: %q", tt.Texts())
+	}
+	for _, gone := range []string{"deepseek-chat", "qwen-plus"} {
+		if tt.HasText(gone) {
+			t.Fatalf("the model menu still offers the built-in %q: %q", gone, tt.Texts())
+		}
 	}
 	tt.CloseMenu()
 	a.useModel("deepseek-chat")

@@ -471,7 +471,7 @@ func TestMcpModelHelpDoctorCommands(t *testing.T) {
 	sendPrompt(t, tt, "/model")
 	tt.Frame()
 	reply = lastReplyText(a)
-	if !strings.Contains(reply, "Model: m") || !strings.Contains(reply, "Available:") || !strings.Contains(reply, "deepseek-chat") {
+	if !strings.Contains(reply, "Model: m") || !strings.Contains(reply, "Change it with: /model <name>") {
 		t.Fatalf("/model reply = %q", reply)
 	}
 	sendPrompt(t, tt, "/model deepseek-chat")

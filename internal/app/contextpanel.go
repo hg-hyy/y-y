@@ -80,19 +80,27 @@ func (a *app) contextPanel(anchor ui.Element) {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(tr("Context size", "上下文大小")).Style(s.FontSize(12.5), s.TextColor(fgText))
 			ui.Spacer()
-			ui.TextInput(a.fCtxSize).
-				Placeholder(func() string { return fmtWindow(a.modelContextWindow()) }).
-				OnSubmit(func() { a.applyContextWindow(a.fCtxSize.Peek()) }).
-				Label(tr("Context window size", "上下文窗口大小")).
-				Style(s.Width(110), s.Height(28), s.Padding(4, 8), s.Radius(8), s.Background(bgField),
-					s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12), s.TextColor(fgText))
+			ui.Text(func() string { return fmtWindow(a.ctxUsage.Get().Window) }).
+				Style(s.FontSize(12), s.TextColor(fgText))
 		})
-		ui.Text(tr("Tokens, or K/M (128K, 1M); empty uses the model's own", "可填 token 数或 K/M 后缀（128K、1M），留空用模型自带窗口")).
-			Style(s.FontSize(10), s.TextColor(fgFaint))
+		ui.StepSlider(a.fCtxStop, 0, float64(len(contextSizeStops)-1), 1).
+			Label(tr("Context window size", "上下文窗口大小")).
+			Style(s.Width(s.Fill))
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Padding(0, 6)).Children(func() {
+			for i, size := range contextSizeStops {
+				i, label := i, fmtWindow(size)
+				ui.Text(label).Style(s.FontSize(10), s.TextColor(func() s.Color {
+					if contextStop(a.fCtxStop.Get()) == i {
+						return fgText
+					}
+					return fgFaint
+				}))
+			}
+		})
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(tr("Reasoning effort", "思考强度")).Style(s.FontSize(12.5), s.TextColor(fgText))
 			ui.Spacer()
-			ui.SelectNamed(a.fEffort, effortOptions, effortName).
+			ui.SelectNamed(a.fEffort, effortChoices, effortName).
 				Label(tr("Reasoning effort", "思考强度")).
 				Style(s.Width(110), s.Height(28), s.Radius(8), s.Padding(4, 8), s.Background(bgCard),
 					s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12), s.Justify(s.Center), s.Gap(6))
