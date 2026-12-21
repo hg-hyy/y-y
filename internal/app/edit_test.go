@@ -307,12 +307,12 @@ func TestChatWidthRespondsToWindow(t *testing.T) {
 	if got := a.chatWidth(); got != 1008 {
 		t.Fatalf("at 1681 the chat is %.0f, want 1008", got)
 	}
-	// The message column actually widened with the window.
-	var answerW float32
-	for _, ai := range tt.AccessAll() {
-		if ai.Name == "Worked for 15s · 3 steps" {
-			answerW = ai.Bounds.W
-		}
+	// The message column actually widened with the window: the reply's text
+	// wraps at the column width, while the "Worked for" fold line only takes
+	// the width of its own label.
+	answerW := float32(0)
+	if r, ok := tt.Find("Signups fell 18% week over week, from 10,264 sessions to 8,412. The drop is almost entirely one channel and one screen."); ok {
+		answerW = r.W
 	}
 	if answerW < 1000 {
 		t.Fatalf("the message column did not widen: %.0f", answerW)

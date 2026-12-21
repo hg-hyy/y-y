@@ -4,6 +4,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -109,5 +110,47 @@ func TestTurnChangesCardHiddenWithoutFiles(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("View changes") {
 		t.Fatalf("a reply with no changed files shows the change card: %q", tt.Texts())
+	}
+}
+
+// TestTurnChangesCardOpensOneFile checks pressing a file row of the change
+// card opens the Changes tab on that file's change of the turn, not on the
+// newest change the card lists first.
+func TestTurnChangesCardOpensOneFile(t *testing.T) {
+	dir := t.TempDir()
+	writeA, _ := json.Marshal(map[string]string{"path": "a.txt", "content": "hello world\n"})
+	writeB, _ := json.Marshal(map[string]string{"path": "b.go", "content": "package main\n\nfunc main() {}\n"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(writeA)}},
+		modelTurn{call: &modelCall{id: "call-2", name: "write_file", args: string(writeB)}},
+		modelTurn{text: "wrote both"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendPrompt(t, tt, "write two files")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+
+	if !tt.HasText("Changed 2 files") {
+		t.Fatalf("no change summary card: %q", tt.Texts())
+	}
+	for _, label := range []string{"Changes to a.txt", "Changes to b.go"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("the change card lacks the file row %q: %q", label, tt.Texts())
+		}
+	}
+	if err := tt.Click("Changes to a.txt"); err != nil {
+		t.Fatalf("press the a.txt row: %v", err)
+	}
+	tt.Frame()
+	if !a.panel.Get() || a.panelTab.Peek() != tabDiff {
+		t.Fatalf("pressing a file row left panel %v tab %v, want the Changes tab open", a.panel.Get(), a.panelTab.Peek())
+	}
+	sel, ok := a.selectedDiffChange()
+	if !ok || sel.Name != "a.txt" {
+		t.Fatalf("selected change = %+v, want a.txt", sel)
+	}
+	// The newest change is b.go: a.txt was picked by the row's press.
+	if changes := a.diffChanges.Peek(); len(changes) == 0 || changes[0].Name != "b.go" {
+		t.Fatalf("changes = %+v, want b.go newest first", changes)
 	}
 }

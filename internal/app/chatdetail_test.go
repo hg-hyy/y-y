@@ -74,6 +74,13 @@ func TestStepDetailsOpenAndClose(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
+	if tt.HasText("Ran ls") {
+		t.Fatal("a finished run's steps show before the summary line is pressed")
+	}
+	if err := tt.Click(workedFor(reply, a.now.Get())); err != nil {
+		t.Fatalf("open the steps: %v", err)
+	}
+	tt.Frame()
 	if !tt.HasText("Ran ls") {
 		t.Fatalf("no step row: %q", tt.Texts())
 	}
@@ -114,6 +121,10 @@ func TestEditStepOpensFileInPanel(t *testing.T) {
 	a.setStepResult(reply, "call-2", "Edited main.go")
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click(workedFor(reply, a.now.Get())); err != nil {
+		t.Fatalf("open the steps: %v", err)
+	}
 	tt.Frame()
 
 	if !tt.HasText("+2") || !tt.HasText("-1") {

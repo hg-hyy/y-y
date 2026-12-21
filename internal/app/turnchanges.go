@@ -83,14 +83,15 @@ func turnChangesSummary(n int) string {
 
 // turnChangesCard shows under a finished reply that changed files: the
 // file count with the total added and removed lines, up to three files with
-// their own counts, and a footer that opens the Changes tab.
+// their own counts that open their own change, and a footer that opens the
+// Changes tab.
 func (a *app) turnChangesCard(t *turn) {
 	ui.Show(func() bool {
 		return t != nil && t.done != nil && t.done.Get() && len(turnFileChanges(t.steps.Peek())) > 0
 	}, func() {
 		changes := turnFileChanges(t.steps.Peek())
 		added, removed := turnChangeTotals(changes)
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(560), s.Padding(9, 12), s.Radius(12),
+		ui.Column().Style(s.Width(s.Fill), s.Padding(9, 12), s.Radius(12),
 			s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgLine), s.Gap(6)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
 				ui.Icon(kit.DiffIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
@@ -104,11 +105,21 @@ func (a *app) turnChangesCard(t *turn) {
 				if i >= turnChangeListMax {
 					break
 				}
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
-					ui.Text(c.Name).Style(s.FontSize(12), s.TextColor(fgMuted), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
-					ui.Text(fmt.Sprintf("+%d", c.Added)).Style(s.FontSize(11), s.TextColor(fgStepAdd), s.MaxLines(1))
-					ui.Text(fmt.Sprintf("-%d", c.Removed)).Style(s.FontSize(11), s.TextColor(fgDanger), s.MaxLines(1))
-				})
+				change := c
+				ui.ButtonBase().Label(tr("Changes to ", "改动：")+change.Name).
+					Tooltip(tr("Show this file's change", "查看这个文件的改动")).
+					OnClick(func() { a.openTurnFileChange(change.Path, t.num) }).
+					Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7), s.Padding(3, 6), s.MarginX(-6),
+						s.Radius(7), s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
+					Children(func() {
+						ui.Text(change.Name).Style(s.FontSize(12), s.TextColor(fgText),
+							s.Grow(1), s.MinWidth(0), s.MaxLines(1))
+						ui.Text(fmt.Sprintf("+%d", change.Added)).
+							Style(s.FontSize(11), s.TextColor(fgStepAdd), s.MaxLines(1))
+						ui.Text(fmt.Sprintf("-%d", change.Removed)).
+							Style(s.FontSize(11), s.TextColor(fgDanger), s.MaxLines(1))
+						ui.Icon(kit.ChevronRightIcon).Style(s.FontSize(10), s.TextColor(fgFaint))
+					})
 			}
 			if extra := len(changes) - turnChangeListMax; extra > 0 {
 				ui.Text(fmt.Sprintf(tr("and %d more files", "另有 %d 个文件"), extra)).
@@ -132,4 +143,22 @@ func (a *app) openTurnChanges() {
 	a.refreshDiff()
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
+}
+
+// openTurnFileChange opens the Changes tab on the change turn made to
+// file, falling back to the newest change of the file or the file itself.
+func (a *app) openTurnFileChange(file string, turn int) {
+	if file == "" {
+		return
+	}
+	a.refreshDiff()
+	for _, c := range a.diffChanges.Peek() {
+		if c.Turn == turn && sameFilePath(c.Path, file) {
+			a.diffSel.Set(c.ID)
+			a.panel.Set(true)
+			a.panelTab.Set(tabDiff)
+			return
+		}
+	}
+	a.openStepFile(file)
 }

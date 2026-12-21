@@ -184,14 +184,21 @@ func (a *app) openTrajectory(t *turn) {
 	a.trajOpen.Set(true)
 }
 
-// trajectoryDialog is the run's trajectory over the window: the model's
-// time and each step as rows with a small waterfall of the run beside them.
-// It reads the clock so a running turn keeps counting without an end.
+// trajectoryDialog is the run's trajectory as a sheet rising from the
+// bottom over the chat column: the model's time and each step as rows with
+// a small waterfall of the run beside them. It sits over the chat column,
+// as wide as the replies, and reads the clock so a running turn keeps
+// counting without an end.
 func (a *app) trajectoryDialog() {
-	ui.Dialog(a.trajOpen, func(panel ui.Element) {
-		panel.Style(s.Width(560), s.MaxWidth(560), s.Padding(18), s.Gap(12), s.Background(bgCard),
+	ui.DialogBase(a.trajOpen, func(back, panel ui.Element) {
+		back.Style(s.Background(s.RGBA(0, 0, 0, 0.35)), s.Align(s.Start), s.Justify(s.End))
+		panel.Style(s.Width(func() float32 { _, w := a.sheetBox(); return w }),
+			s.MarginLeft(func() float32 { l, _ := a.sheetBox(); return l }),
+			s.MarginBottom(16),
+			s.Padding(18), s.Gap(12), s.Background(bgCard),
 			s.Radius(16), s.BorderWidth(1), s.BorderColor(fgBorder),
-			ui.Animate(kit.FadeTransition()), s.Enter(s.Opacity(0), s.Y(4)), s.Exit(s.Opacity(0), s.Y(4)))
+			s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: s.RGBA(0, 0, 0, 0.25)}),
+			ui.Animate(kit.FadeTransition()), s.Enter(s.Opacity(0), s.Y(10)), s.Exit(s.Opacity(0), s.Y(10)))
 		t := a.trajTurn
 		if t == nil {
 			return

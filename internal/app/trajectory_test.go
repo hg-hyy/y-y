@@ -199,6 +199,30 @@ func TestTrajectoryDialogOpensAndCloses(t *testing.T) {
 			t.Fatalf("the trajectory dialog lacks %q: %q", want, tt.Texts())
 		}
 	}
+	// The sheet rises from the bottom over the chat column: the same left
+	// edge and width as the replies, so the title and the close button sit
+	// on the column's own gutters.
+	left, width := a.sheetBox()
+	if width != 820 {
+		t.Fatalf("sheet width = %.1f, want 820 (the chat column at 1120)", width)
+	}
+	title, ok := tt.Find("Run trajectory")
+	if !ok {
+		t.Fatal("no trajectory title")
+	}
+	if want := left + 19; title.X != want {
+		t.Fatalf("trajectory title X = %.1f, want %.1f (the sheet's border and padding)", title.X, want)
+	}
+	closeBtn, ok := tt.Find("Close trajectory")
+	if !ok {
+		t.Fatal("no close button")
+	}
+	if want := left + width - 19; closeBtn.X+closeBtn.W != want {
+		t.Fatalf("close button right edge = %.1f, want %.1f (the sheet's right padding)", closeBtn.X+closeBtn.W, want)
+	}
+	if closeBtn.Y+closeBtn.H > 760-16 {
+		t.Fatalf("close button bottom = %.1f, want the sheet above the window's bottom edge", closeBtn.Y+closeBtn.H)
+	}
 	if err := tt.Click("Close trajectory"); err != nil {
 		t.Fatalf("close the trajectory dialog: %v", err)
 	}

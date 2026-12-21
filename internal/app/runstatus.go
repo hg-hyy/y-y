@@ -19,11 +19,13 @@ import (
 
 // status is what the agent did, and how long it has been at it: while a
 // reply is in flight a heading row with a spinner on the shared process-row
-// geometry, then every step of the turn; once it finished, how long it
-// worked and how many steps it took. The running line and the meter moved
-// to the activity strip above the composer.
+// geometry, then every step of the turn; once it finished, the "Worked for
+// 16s · 4 steps" line folds the steps away behind it and opens them again
+// on a press. The running line and the meter moved to the activity strip
+// above the composer.
 func (a *app) status(t *turn) {
 	ui.Show(func() bool { return !t.done.Get() || len(t.steps.Get()) > 0 }, func() {
+		fold := a.stepFold(t)
 		ui.Column().Style(s.Gap(4)).Children(func() {
 			ui.Show(func() bool { return !t.done.Get() }, func() {
 				streamRow(func() {
@@ -33,12 +35,56 @@ func (a *app) status(t *turn) {
 						Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
 				}, "", nil, nil)
 			}, func() {
-				ui.Text(func() string { return workedFor(t, a.now.Get()) }).
-					Style(s.FontSize(11.5), s.TextColor(fgFaint))
+				a.stepsToggle(t, fold)
 			})
-			ui.For(t.steps, func(st *step) int { return st.id }, func(st *step) { a.stepRow(st) })
+			ui.For(t.steps, func(st *step) int { return st.id }, func(st *step) {
+				ui.Show(func() bool { return !stepFolded(st, t.done.Get(), fold.Get()) }, func() { a.stepRow(st) }, nil)
+			})
 		})
 	})
+}
+
+// stepFolded is whether st hides under the "Worked for" line: every step of
+// a finished turn does once the fold closed, except an ask_user step, whose
+// question and the person's answer stay in the conversation.
+func stepFolded(st *step, done, open bool) bool {
+	if !done || open {
+		return false
+	}
+	if st.tool == "ask_user" || (st.note != nil && st.note.Get() != "") {
+		return false
+	}
+	return true
+}
+
+// stepFold is the fold of a turn's steps: closed once the turn finished,
+// and always open while it runs, when the steps are what the reply is doing.
+func (a *app) stepFold(t *turn) *ui.Signal[bool] {
+	if t.stepsOpen == nil {
+		t.stepsOpen = ui.NewSignal(false)
+	}
+	return t.stepsOpen
+}
+
+// stepsToggle is the "Worked for 16s · 4 steps" line under a finished run:
+// a chevron and the summary on the process-row text column that open and
+// close the steps below.
+func (a *app) stepsToggle(t *turn, fold *ui.Signal[bool]) {
+	label := func() string { return workedFor(t, a.now.Get()) }
+	ui.ButtonBase().Label(label).
+		Tooltip(tr("Show or hide this run's steps", "展开或收起本轮步骤")).
+		OnClick(func() { fold.Set(!fold.Peek()) }).
+		Style(s.AlignSelf(s.Start), s.Align(s.Center), s.Gap(4), s.Padding(2, 6),
+			s.Radius(6), s.Cursor(s.CursorPointer), s.Hover(s.Background(bgField))).
+		Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if fold.Get() {
+					return kit.ChevronDownIcon
+				}
+				return kit.ChevronRightIcon
+			}).Style(s.FontSize(10), s.TextColor(fgFaint))
+			ui.Text(label).Style(s.FontSize(11.5), s.TextColor(fgFaint))
+		})
 }
 
 // runningLine is the status line of a run in flight: how long it has been

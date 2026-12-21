@@ -202,7 +202,7 @@ func (a *app) artifactCards(t *turn) {
 func (a *app) artifactCard(art *artifact) {
 	ui.ButtonBase().Label(tr("Open ", "打开 ")+art.name).Tooltip(tr("Open ", "打开 ")+art.path+tr(" in the panel", "（在面板中打开）")).
 		OnClick(func() { a.openArtifact(art) }).
-		Style(s.Width(s.Fill), s.MaxWidth(560), s.Padding(11, 12), s.Gap(8), s.Radius(12),
+		Style(s.Width(s.Fill), s.Padding(11, 12), s.Gap(8), s.Radius(12),
 			s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
 			s.Cursor(s.CursorPointer), s.Hover(s.Background(bgField))).
 		Children(func() {

@@ -828,8 +828,11 @@ func (a *app) turn(t *turn) {
 		)
 		return
 	}
-	ui.Column().Style(s.Gap(10)).ContextMenu(a.replyMenu(t)).Children(func() {
-		a.replyHeader()
+	// The reply's actions menu hangs on its header and action row only: a
+	// right click on the text itself is the thread's text menu (copy,
+	// select all), as in any selectable document.
+	ui.Column().Style(s.Gap(10)).Children(func() {
+		a.replyHeader(t)
 		a.thinkingBlock(t)
 		a.status(t)
 		markdown.Stream(func() string { return audit.MaskSecrets(a.replyMarkdown(t), false) }, t.done, a.sel.md)

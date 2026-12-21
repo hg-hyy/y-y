@@ -18,9 +18,11 @@ import (
 )
 
 // replyHeader is the mark at the top of every agent reply: the yy logo and
-// its name, so a reply reads as coming from yy rather than the reader.
-func (a *app) replyHeader() {
-	ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+// its name, so a reply reads as coming from yy rather than the reader. The
+// strip spans the column and a right click on it opens the reply's actions
+// menu.
+func (a *app) replyHeader(t *turn) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).ContextMenu(a.replyMenu(t)).Children(func() {
 		if a.logo != nil {
 			ui.Image(a.logo).Style(s.Width(16), s.Height(16))
 			ui.Text("yy").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(fgText))
@@ -33,7 +35,7 @@ func (a *app) replyHeader() {
 // replyActions is the row under a finished reply: the small buttons the
 // reader can use on it, each named for assistive technology and a tooltip.
 func (a *app) replyActions(t *turn) {
-	ui.Row().Style(s.Align(s.Center), s.Gap(2), s.PaddingLeft(2)).Children(func() {
+	ui.Row().Style(s.Align(s.Center), s.Gap(2), s.PaddingLeft(2)).ContextMenu(a.replyMenu(t)).Children(func() {
 		a.replyActionIcon(func() string { return tr("Copy reply", "复制回复") },
 			func() *ui.SVG {
 				if a.copiedTurn(t) {
@@ -97,12 +99,18 @@ func (a *app) copiedTurn(t *turn) bool {
 	return t != nil && a.copied != nil && a.copied.Get() == t.id
 }
 
-// replyMenu builds the actions menu of a reply, shared by its "..." button
-// and by a right click or long press on the reply itself: a preview line,
-// the actions, then opening a new chat from it (a fork) at the end.
+// menuMaxWidth is how wide a message menu's panel may grow; longer
+// labels, like the preview line, are cut with an ellipsis.
+const menuMaxWidth float32 = 240
+
+// replyMenu builds the actions menu of a reply, shared by its "..." button,
+// by a right click on its header strip or action row, and by a long press
+// on it: a preview line, the actions, then opening a new chat from it (a
+// fork) at the end.
 func (a *app) replyMenu(t *turn) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
-		if p := oneLineText(audit.MaskSecrets(strings.TrimSpace(t.text.Peek()), false), 48); p != "" {
+		m.MaxWidth(menuMaxWidth)
+		if p := oneLineText(audit.MaskSecrets(strings.TrimSpace(t.text.Peek()), false), 36); p != "" {
 			m.Item(p).Disabled(true)
 			m.Separator()
 		}
@@ -126,7 +134,8 @@ func (a *app) replyMenu(t *turn) func(m *ui.Menu) {
 // a preview line, then copying it and editing it where it sits.
 func (a *app) messageMenu(t *turn) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
-		if p := oneLineText(audit.MaskSecrets(strings.TrimSpace(t.text.Peek()), false), 48); p != "" {
+		m.MaxWidth(menuMaxWidth)
+		if p := oneLineText(audit.MaskSecrets(strings.TrimSpace(t.text.Peek()), false), 36); p != "" {
 			m.Item(p).Disabled(true)
 			m.Separator()
 		}

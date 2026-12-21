@@ -84,7 +84,14 @@ cmd/yyrelay 142 0
 # trajectory.go run trajectory dialog, turnchanges.go change summary card,
 # textclip.go head/tail output clipping, replyMenu/messageMenu + mobile
 # PopoverMenu long-press menu, with their tests.
-internal/app 31102 31295
+# internal/app prod 31102 -> 31208, test 31295 -> 31577: dsh-Go UI borrow
+# batch 2 feedback - thinking/steps/artifact/change cards fill the chat
+# column, trajectory sheet over the chat column, steps folded behind the
+# "Worked for" line, single-file change rows, narrower message menus on
+# the reply header and action row only, with their tests.
+# internal/app prod 31208 -> 31221: an ask_user step stays out of the fold,
+# its question and the person's answer being conversation rather than trace.
+internal/app 31221 31577
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

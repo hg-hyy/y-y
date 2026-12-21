@@ -60,10 +60,11 @@ type turn struct {
 	err       *ui.Signal[string]
 	steps     *ui.Signal[[]*step]
 	artifacts *ui.Signal[[]*artifact]
-	// think is the model's reasoning for this reply, shown in a fold above
-	// the steps; thinkOpen is whether that fold is open.
+	// think is the model's reasoning, in the thinkOpen fold above the steps;
+	// stepsOpen is a finished turn's steps, folded behind "Worked for".
 	think     *ui.Signal[string]
 	thinkOpen *ui.Signal[bool]
+	stepsOpen *ui.Signal[bool]
 	// atts are the images pasted with this message, shown in its bubble.
 	atts  []*attachment
 	began time.Time

@@ -108,7 +108,7 @@ func (a *app) stepDetails(st *step) {
 	}
 	ui.Show(func() bool { return st.open.Get() }, func() {
 		ui.DynamicOn(func() stepDetail { return st.detail.Get() }, func(d stepDetail) {
-			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(560), s.Padding(8, 10), s.Radius(10),
+			ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(10),
 				s.Background(bgField), s.Gap(6), s.PaddingLeft(streamMarkCol+streamRowGap),
 				ui.Animate(kit.FadeTransition()),
 				s.Enter(s.Opacity(0), s.Y(-3)),

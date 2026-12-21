@@ -106,3 +106,76 @@ func TestUserMessageContextMenu(t *testing.T) {
 		t.Fatalf("Edit message did not open the editor: %q", tt.Texts())
 	}
 }
+
+// TestRightClickOnReplyTextOpensTheTextMenu checks a right click on a
+// reply's text is the thread's text menu (copy, select all), not the
+// reply's actions menu, which stays on the header strip, the action row
+// and the "..." button.
+func TestRightClickOnReplyTextOpensTheTextMenu(t *testing.T) {
+	isolateProfile(t)
+	_, baseURL := newFakeModel(t, modelTurn{text: "The answer is 42."})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	sendPrompt(t, tt, "answer me")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+
+	box, ok := tt.Find("The answer is 42.")
+	if !ok {
+		t.Fatalf("no reply text: %q", tt.Texts())
+	}
+	tt.RightClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
+	tt.Frame()
+	menu := tt.Menu()
+	want := []string{"Copy", "-", "Select All"}
+	if strings.Join(menu, "|") != strings.Join(want, "|") {
+		t.Fatalf("right click on reply text menu = %q, want the text menu %q", menu, want)
+	}
+}
+
+// TestReplyMenuWidthIsCapped checks the "..." menu stays narrow and
+// right-aligned under its button even when the reply's preview line is
+// long: the preview is cut short and the panel is capped at menuMaxWidth.
+func TestReplyMenuWidthIsCapped(t *testing.T) {
+	isolateProfile(t)
+	long := strings.Repeat("A long reply sentence. ", 10)
+	_, baseURL := newFakeModel(t, modelTurn{text: long})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	sendPrompt(t, tt, "answer me")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+
+	if err := tt.Click("More reply actions"); err != nil {
+		t.Fatalf("open the ... menu: %v", err)
+	}
+	tt.Frame()
+	btn, ok := tt.Find("More reply actions")
+	if !ok {
+		t.Fatal("no ... button")
+	}
+	item, ok := tt.Find("Copy reply")
+	if !ok {
+		t.Fatalf("the ... menu lacks Copy reply: %q", tt.Texts())
+	}
+	if item.W > menuMaxWidth {
+		t.Fatalf("menu item width = %.1f, want at most %.1f", item.W, menuMaxWidth)
+	}
+	if d := (btn.X + btn.W) - (item.X + item.W); d < 0 || d > 8 {
+		t.Fatalf("menu right edge = %.1f, button right edge = %.1f; want the menu right-aligned under the button",
+			item.X+item.W, btn.X+btn.W)
+	}
+	preview := ""
+	for _, s := range tt.Texts() {
+		if strings.HasPrefix(s, "A long reply sentence.") {
+			preview = s
+		}
+	}
+	if preview == "" || len([]rune(preview)) > 37 || !strings.HasSuffix(preview, "…") {
+		t.Fatalf("menu preview = %q, want it cut to 36 runes with an ellipsis", preview)
+	}
+}

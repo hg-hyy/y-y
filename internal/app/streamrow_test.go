@@ -99,6 +99,10 @@ func TestStepDetailsExpandKeepsLayout(t *testing.T) {
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
+	if err := tt.Click(workedFor(reply, a.now.Get())); err != nil {
+		t.Fatalf("open the steps: %v", err)
+	}
+	tt.Frame()
 
 	if err := tt.Click("Ran ls"); err != nil {
 		t.Fatalf("open the step: %v", err)
@@ -204,5 +208,132 @@ func TestThinkingFoldExpandKeepsLayout(t *testing.T) {
 	if d := since(base, tt.Stats()); d.bindings != 0 || d.measured != 0 || d.arranged != 0 || d.shaped != 0 {
 		t.Fatalf("an idle frame after opening the fold ran %d bindings, measured %d, arranged %d, shaped %d, want 0",
 			d.bindings, d.measured, d.arranged, d.shaped)
+	}
+}
+
+// TestFinishedStepsFoldBehindSummary checks a finished run folds its steps
+// behind the "Worked for" line: closed at first, opened by a press and
+// closed again by the next, while a run in flight always shows them.
+func TestFinishedStepsFoldBehindSummary(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
+	seedConversation(a, false)
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	summary := workedFor(a.turns.Peek()[1], a.now.Get())
+	step := "Read 3 dashboards and 12 release notes"
+	if !tt.HasText(summary) {
+		t.Fatalf("no worked-for summary: %q", tt.Texts())
+	}
+	if tt.HasText(step) {
+		t.Fatal("a finished run's steps show before the summary is pressed")
+	}
+	if err := tt.Click(summary); err != nil {
+		t.Fatalf("press the summary: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText(step) {
+		t.Fatalf("pressing the summary did not open the steps: %q", tt.Texts())
+	}
+	if err := tt.Click(summary); err != nil {
+		t.Fatalf("press the summary again: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText(step) {
+		t.Fatal("the steps still show after closing the summary")
+	}
+
+	b := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
+	seedConversation(b, true)
+	bt := ui.NewTester(b.view, 1120, 760)
+	defer bt.Close()
+	bt.Frame()
+	if !bt.HasText(step) {
+		t.Fatalf("a run in flight hides its steps: %q", bt.Texts())
+	}
+	if bt.HasText("Worked for") {
+		t.Fatalf("a run in flight shows the finished summary: %q", bt.Texts())
+	}
+}
+
+// TestExpandedPanelsFillTheChatColumn checks the reasoning fold, the live
+// reasoning window and an opened tool call span the chat column rather
+// than stopping at a fixed narrower width.
+func TestExpandedPanelsFillTheChatColumn(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
+	seedConversation(a, false)
+	reply := shortReply(a)
+	reply.think.Set("Weighing the funnel numbers first.\nThen the second line of reasoning.")
+	a.addStep(reply, "call-1", "Ran ", "ls", "")
+	a.setStepCall(reply, "call-1", "bash", `{"command":"ls -la"}`)
+	a.setStepResult(reply, "call-1", "result-line-one\nresult-line-two")
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	col, ok := tt.Find("Short answer.")
+	if !ok {
+		t.Fatalf("no reply text: %q", tt.Texts())
+	}
+	if err := tt.Click("Thinking"); err != nil {
+		t.Fatalf("open the reasoning fold: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+	think, ok := tt.Find("Weighing the funnel numbers first.\nThen the second line of reasoning.")
+	if !ok {
+		t.Fatalf("the reasoning text did not show: %q", tt.Texts())
+	}
+	if wantX, wantW := col.X+12, col.W-24; think.X != wantX || think.W != wantW {
+		t.Fatalf("open reasoning = %.1f+%.1f, want %.1f+%.1f (the chat column inside the panel's border and padding)",
+			think.X, think.W, wantX, wantW)
+	}
+	if err := tt.Click("Thinking"); err != nil {
+		t.Fatalf("close the reasoning fold: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+
+	if err := tt.Click(workedFor(reply, a.now.Get())); err != nil {
+		t.Fatalf("open the steps: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Ran ls"); err != nil {
+		t.Fatalf("open the step: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+	detail, ok := tt.Find("result-line-one\nresult-line-two")
+	if !ok {
+		t.Fatalf("the step result did not show: %q", tt.Texts())
+	}
+	if wantX, wantW := col.X+32, col.W-42; detail.X != wantX || detail.W != wantW {
+		t.Fatalf("opened step details = %.1f+%.1f, want %.1f+%.1f (the chat column inside the details' padding)",
+			detail.X, detail.W, wantX, wantW)
+	}
+
+	// The live window of a reasoning reply spans the same column.
+	b := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
+	seedConversation(b, true)
+	b.turns.Peek()[1].think = ui.NewSignal("line one\nline two\nline three\nline four")
+	b.turns.Peek()[1].thinkOpen = ui.NewSignal(false)
+	bt := ui.NewTester(b.view, 1120, 760)
+	defer bt.Close()
+	bt.Frame()
+	row, ok := bt.Find("Read 3 dashboards and 12 release notes")
+	if !ok {
+		t.Fatalf("no step row: %q", bt.Texts())
+	}
+	live, ok := bt.Find("line two\nline three\nline four")
+	if !ok {
+		t.Fatalf("the live reasoning window did not show: %q", bt.Texts())
+	}
+	colX, colW := row.X+streamRowBleed, row.W-2*streamRowBleed
+	if wantX, wantW := colX+12, colW-24; live.X != wantX || live.W != wantW {
+		t.Fatalf("live reasoning = %.1f+%.1f, want %.1f+%.1f (the chat column inside the window's border and padding)",
+			live.X, live.W, wantX, wantW)
 	}
 }

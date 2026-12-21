@@ -95,7 +95,7 @@ func (a *app) thinkingBlock(t *turn) {
 					}, nil)
 				})
 			ui.Show(live, func() {
-				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(560), s.Height(thinkWindowHeight),
+				ui.Column().Style(s.Width(s.Fill), s.Height(thinkWindowHeight),
 					s.Padding(8, 11), s.Radius(10), s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgLine),
 					s.Overflow(s.Clip), s.Justify(s.End)).Children(func() {
 					ui.Text(func() string { return thinkTail(t.think.Get(), thinkWindowLines) }).
@@ -103,7 +103,7 @@ func (a *app) thinkingBlock(t *turn) {
 				})
 			}, nil)
 			ui.Show(func() bool { return !live() && open() }, func() {
-				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(560), s.Padding(9, 11), s.Radius(10),
+				ui.Column().Style(s.Width(s.Fill), s.Padding(9, 11), s.Radius(10),
 					s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgLine),
 					ui.Animate(kit.FadeTransition()),
 					s.Enter(s.Opacity(0), s.Y(-3)),
