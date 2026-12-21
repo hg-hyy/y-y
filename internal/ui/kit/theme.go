@@ -5,76 +5,138 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The palette of yy, in light and dark. style.LightDark colors resolve to the
-// one the window's theme shows, so a view names a color once.
-var (
-	BgWindow  = style.LightDark(style.Hex("#EFEFF2"), style.Hex("#08080A"))
-	BgSidebar = style.LightDark(style.Hex("#E9E9EE"), style.Hex("#0C0C0F"))
-	BgCard    = style.LightDark(style.Hex("#FFFFFF"), style.Hex("#141416"))
-	BgField   = style.LightDark(style.Hex("#F4F4F6"), style.Hex("#1E1E22"))
+// ColorPair is one color in the light palette and in the dark palette.
+// Palette holds every color yy paints with as such a pair, so a color is
+// named once and its light and dark values sit side by side.
+type ColorPair struct {
+	Light style.Color
+	Dark  style.Color
+}
+
+// Color resolves the pair to the color the window's theme shows.
+func (p ColorPair) Color() style.Color { return style.LightDark(p.Light, p.Dark) }
+
+// Palette is the single source of yy's colors: the window surfaces, the text
+// and state colors, and the tokens the toolkit's own widgets take. The
+// palette is checked by CheckContrast (see contrast.go): accent colors stay
+// at 3:1 or more against the surfaces they sit on, text and the accent's own
+// label at 4.5:1 or more.
+type Palette struct {
+	// Surfaces and lines.
+	BgWindow, BgSidebar, BgCard, BgField ColorPair
 	// BgFieldHover is one step darker than BgField in light mode and stays
 	// clearly apart from BgSidebar: it used to equal the sidebar color, which
 	// made the hover highlight of the sidebar's buttons and group titles
 	// vanish in the light theme; the light values are deep enough to read.
-	BgFieldHover = style.LightDark(style.Hex("#CDCDDA"), style.Hex("#26262B"))
+	BgFieldHover ColorPair
 	// Nav hover and active share one background: a row does not change shade
 	// when it becomes the chosen one, only its text and icon do.
-	BgNavHover  = style.LightDark(style.Hex("#CDCDDA"), style.Hex("#26262B"))
-	BgNavActive = style.LightDark(style.Hex("#CDCDDA"), style.Hex("#26262B"))
+	BgNavHover, BgNavActive ColorPair
 	// BgBubble is the reader's own message bubble; it stays clearly apart
 	// from BgWindow in light mode, where it used to differ by one step.
-	BgBubble = style.LightDark(style.Hex("#E1E1EB"), style.Hex("#242428"))
-	FgLine   = style.LightDark(style.Hex("#DEDEE4"), style.Hex("#26262B"))
-	FgBorder = style.LightDark(style.Hex("#D2D2DA"), style.Hex("#34343B"))
-	FgText   = style.LightDark(style.Hex("#131316"), style.Hex("#F5F5F7"))
-	FgMuted  = style.LightDark(style.Hex("#6C6C75"), style.Hex("#93939B"))
-	FgFaint  = style.LightDark(style.Hex("#8E8E97"), style.Hex("#7C7C84"))
-	FgAccent = style.LightDark(style.Hex("#4F46E5"), style.Hex("#8B8BF8"))
-	// FgWarning is the context meter's 60–85% band and other "look at
-	// this soon" states; it stays readable on both window backgrounds.
-	FgWarning = style.LightDark(style.Hex("#B45309"), style.Hex("#FBBF24"))
-	FgDanger  = style.LightDark(style.Hex("#D92D20"), style.Hex("#F97066"))
-)
-
-// lightTheme and darkTheme are the window themes: the toolkit's own, in yy's
-// grays, with rounder corners than the defaults.
-func LightTheme() *ui.Theme {
-	t := ui.LightTheme()
-	t.Background = style.Hex("#EFEFF2")
-	t.Surface = style.Hex("#FFFFFF")
-	t.SurfaceHover = style.Hex("#F4F4F6")
-	t.SurfacePressed = style.Hex("#E9E9EE")
-	t.Border = style.Hex("#E3E3E8")
-	t.Text = style.Hex("#131316")
-	t.TextMuted = style.Hex("#74747C")
-	t.Accent = style.Hex("#4F46E5")
-	t.AccentHover = style.Hex("#4338CA")
-	t.AccentPressed = style.Hex("#3730A3")
-	t.AccentText = style.Hex("#FFFFFF")
-	t.Selection = style.RGBA(79, 70, 229, 0.22)
-	t.Focus = style.RGBA(79, 70, 229, 0.45)
-	t.Scrollbar = style.RGBA(0, 0, 0, 0.22)
-	t.Radius = 10
-	t.FontSize = 14
-	return t
+	BgBubble ColorPair
+	FgLine   ColorPair
+	FgBorder ColorPair
+	// FgText, FgMuted and FgFaint are primary, secondary and decorative text.
+	// FgAccent marks interactive and selected states, FgWarning is the
+	// context meter's 60–85% band and other "look at this soon" states, and
+	// FgDanger is errors and refused calls; all three stay readable on both
+	// window backgrounds.
+	FgText, FgMuted, FgFaint, FgAccent, FgWarning, FgDanger ColorPair
+	// Window theme tokens (ui.Theme): the toolkit's own border and muted
+	// text, the accent's hover and pressed steps, the label on accent fills,
+	// and the translucent selection, focus ring and scrollbar.
+	Border, TextMuted, AccentHover, AccentPressed, AccentText ColorPair
+	Selection, Focus, Scrollbar                               ColorPair
 }
 
-func DarkTheme() *ui.Theme {
-	t := ui.DarkTheme()
-	t.Background = style.Hex("#08080A")
-	t.Surface = style.Hex("#141416")
-	t.SurfaceHover = style.Hex("#1E1E22")
-	t.SurfacePressed = style.Hex("#26262B")
-	t.Border = style.Hex("#2A2A2F")
-	t.Text = style.Hex("#F5F5F7")
-	t.TextMuted = style.Hex("#8B8B92")
-	t.Accent = style.Hex("#8B8BF8")
-	t.AccentHover = style.Hex("#A5A5FA")
-	t.AccentPressed = style.Hex("#7B7BF0")
-	t.AccentText = style.Hex("#0B0B10")
-	t.Selection = style.RGBA(139, 139, 248, 0.35)
-	t.Focus = style.RGBA(139, 139, 248, 0.55)
-	t.Scrollbar = style.RGBA(255, 255, 255, 0.22)
+func hexPair(light, dark string) ColorPair {
+	return ColorPair{Light: style.Hex(light), Dark: style.Hex(dark)}
+}
+
+// DefaultPalette is the palette yy ships with. The light muted, warning and
+// danger colors were deepened until they pass the contrast guard on every
+// surface they are drawn on.
+var DefaultPalette = Palette{
+	BgWindow:      hexPair("#EFEFF2", "#08080A"),
+	BgSidebar:     hexPair("#E9E9EE", "#0C0C0F"),
+	BgCard:        hexPair("#FFFFFF", "#141416"),
+	BgField:       hexPair("#F4F4F6", "#1E1E22"),
+	BgFieldHover:  hexPair("#CDCDDA", "#26262B"),
+	BgNavHover:    hexPair("#CDCDDA", "#26262B"),
+	BgNavActive:   hexPair("#CDCDDA", "#26262B"),
+	BgBubble:      hexPair("#E1E1EB", "#242428"),
+	FgLine:        hexPair("#DEDEE4", "#26262B"),
+	FgBorder:      hexPair("#D2D2DA", "#34343B"),
+	FgText:        hexPair("#131316", "#F5F5F7"),
+	FgMuted:       hexPair("#64646D", "#93939B"),
+	FgFaint:       hexPair("#8E8E97", "#7C7C84"),
+	FgAccent:      hexPair("#4F46E5", "#8B8BF8"),
+	FgWarning:     hexPair("#A34907", "#FBBF24"),
+	FgDanger:      hexPair("#C22418", "#F97066"),
+	Border:        hexPair("#E3E3E8", "#2A2A2F"),
+	TextMuted:     hexPair("#74747C", "#8B8B92"),
+	AccentHover:   hexPair("#4338CA", "#A5A5FA"),
+	AccentPressed: hexPair("#3730A3", "#7B7BF0"),
+	AccentText:    hexPair("#FFFFFF", "#0B0B10"),
+	Selection:     ColorPair{Light: style.RGBA(79, 70, 229, 0.22), Dark: style.RGBA(139, 139, 248, 0.35)},
+	Focus:         ColorPair{Light: style.RGBA(79, 70, 229, 0.45), Dark: style.RGBA(139, 139, 248, 0.55)},
+	Scrollbar:     ColorPair{Light: style.RGBA(0, 0, 0, 0.22), Dark: style.RGBA(255, 255, 255, 0.22)},
+}
+
+// The palette as the style.LightDark colors views name directly.
+var (
+	BgWindow     = DefaultPalette.BgWindow.Color()
+	BgSidebar    = DefaultPalette.BgSidebar.Color()
+	BgCard       = DefaultPalette.BgCard.Color()
+	BgField      = DefaultPalette.BgField.Color()
+	BgFieldHover = DefaultPalette.BgFieldHover.Color()
+	BgNavHover   = DefaultPalette.BgNavHover.Color()
+	BgNavActive  = DefaultPalette.BgNavActive.Color()
+	BgBubble     = DefaultPalette.BgBubble.Color()
+	FgLine       = DefaultPalette.FgLine.Color()
+	FgBorder     = DefaultPalette.FgBorder.Color()
+	FgText       = DefaultPalette.FgText.Color()
+	FgMuted      = DefaultPalette.FgMuted.Color()
+	FgFaint      = DefaultPalette.FgFaint.Color()
+	FgAccent     = DefaultPalette.FgAccent.Color()
+	FgWarning    = DefaultPalette.FgWarning.Color()
+	FgDanger     = DefaultPalette.FgDanger.Color()
+)
+
+// LightTheme returns the window theme for the light palette: the toolkit's
+// own, in yy's grays, with rounder corners than the defaults.
+func LightTheme() *ui.Theme { return themeOf(false) }
+
+// DarkTheme returns the window theme for the dark palette.
+func DarkTheme() *ui.Theme { return themeOf(true) }
+
+func themeOf(dark bool) *ui.Theme {
+	p := DefaultPalette
+	side := func(c ColorPair) style.Color {
+		if dark {
+			return c.Dark
+		}
+		return c.Light
+	}
+	t := ui.LightTheme()
+	if dark {
+		t = ui.DarkTheme()
+	}
+	t.Background = side(p.BgWindow)
+	t.Surface = side(p.BgCard)
+	t.SurfaceHover = side(p.BgField)
+	t.SurfacePressed = side(p.BgSidebar)
+	t.Border = side(p.Border)
+	t.Text = side(p.FgText)
+	t.TextMuted = side(p.TextMuted)
+	t.Accent = side(p.FgAccent)
+	t.AccentHover = side(p.AccentHover)
+	t.AccentPressed = side(p.AccentPressed)
+	t.AccentText = side(p.AccentText)
+	t.Selection = side(p.Selection)
+	t.Focus = side(p.Focus)
+	t.Scrollbar = side(p.Scrollbar)
 	t.Radius = 10
 	t.FontSize = 14
 	return t

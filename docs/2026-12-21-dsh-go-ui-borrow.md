@@ -228,6 +228,14 @@
 | 3 | 项 17、18、21、22（体系） | 对比度守卫纯函数测试；图标拦截进 archtest；审批流程测试 |
 | 4 | 项 23（可视化回复 v1） | 单独立项文档，不进本清单 |
 
+**批次 3 落地记录（2026-12-21）**：
+
+- 项 17：`kit/theme.go` 色板收拢为 `Palette`（浅/深 `ColorPair`），`kit/contrast.go` 提供 `ContrastRatio`/`EnsureContrast`/`CheckContrast`（24 步二分，强调色对底 ≥3:1、其上文字 ≥4.5:1），`contrast_test.go` 钉住两套主题；主题包加载与 OKLCH 后置。
+- 项 18：`kit/icons.go` 改为角色命名（`ChatIcon`/`FolderIcon`/`ChartIcon` 等），`internal/archtest/icons_test.go` 禁止 kit 之外出现原始图标 SVG。
+- 项 21：`internal/approval/risk.go` 三档 `RiskFor`（High=危险命令/外部工具/ssh/越界写/解释器写；Medium=写文件、命令类工具、联网/研究/记忆写入；其余 Low）；审批弹窗按档显示提示与默认勾选（Medium 预选「不再提示（本会话）」并可「允许并记住」，High 红字每次确认、只给「仅本次」/「拒绝」），`approvaldialog_test.go` 与 `TestApprovalRiskTiers` 钉住。
+- 项 22：`kit/glass.go` 的 `GlassLayer` + `MaxGlassLayers=3`；配置 `glass` 与设置 › 外观「玻璃模糊」开关（`fGlass`/`glassOn()`），关闭时发送按钮等降级为实色；`archtest/glass_test.go` 禁止视图直接使用 glass/blur 并限制同屏真模糊层数；`appearance_test.go` 钉住开关持久化与降级。
+- 未做：项 15（待办条，数据源 `extensions.todo` 已有）、项 19（设置索引）。
+
 ---
 
 ## 8. 未验证项

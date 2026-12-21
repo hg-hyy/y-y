@@ -22,17 +22,17 @@ func promptCards() []promptCard {
 		{
 			text: tr("Show me what yy can do and walk me through a first task", "介绍一下 yy 能做什么，并带我完成第一个任务"),
 			desc: tr("Learn what yy does, try a first task", "了解 yy 的能力，上手第一个任务"),
-			icon: kit.SparkIcon,
+			icon: kit.AssistantIcon,
 		},
 		{
 			text: tr("Design a clean, modern personal homepage and preview it", "帮我设计一个简洁现代的个人主页，并生成网页预览"),
 			desc: tr("Build an HTML page with a live preview", "生成网页，在右侧实时预览"),
-			icon: kit.GlobeIcon,
+			icon: kit.WebIcon,
 		},
 		{
 			text: tr("Review this project's changes from the past week and write a weekly summary", "看看这个项目最近一周的改动，帮我写一份工作总结"),
 			desc: tr("Turn commits and changes into a summary", "从提交和改动中提炼要点"),
-			icon: kit.DocIcon,
+			icon: kit.FileIcon,
 		},
 	}
 }

@@ -41,15 +41,15 @@ func (a *app) replyActions(t *turn) {
 		a.replyActionIcon(func() string { return tr("Copy reply", "复制回复") },
 			func() *ui.SVG {
 				if a.copiedTurn(t) {
-					return kit.CheckIcon
+					return kit.DoneIcon
 				}
 				return kit.CopyIcon
 			}, func() bool { return a.copiedTurn(t) },
 			func() { a.copyReply(t) })
-		a.replyAction(func() string { return tr("Like", "点赞") }, kit.ThumbUpIcon,
+		a.replyAction(func() string { return tr("Like", "点赞") }, kit.LikeIcon,
 			func() bool { return replyFeedback(t) == "up" },
 			func() { a.rateReply(t, "up") })
-		a.replyAction(func() string { return tr("Dislike", "点踩") }, kit.ThumbDownIcon,
+		a.replyAction(func() string { return tr("Dislike", "点踩") }, kit.DislikeIcon,
 			func() bool { return replyFeedback(t) == "down" },
 			func() { a.rateReply(t, "down") })
 		a.replyAction(func() string {
@@ -57,7 +57,7 @@ func (a *app) replyActions(t *turn) {
 				return tr("Stop reading", "停止朗读")
 			}
 			return tr("Read aloud", "朗读")
-		}, kit.SpeakerIcon, func() bool { return a.speakingTurn() == t.id },
+		}, kit.SpeakIcon, func() bool { return a.speakingTurn() == t.id },
 			func() { a.toggleSpeak(t) })
 		a.replyAction(func() string { return tr("Fork chat", "分叉聊天") }, kit.ForkIcon, nil,
 			func() { a.forkChat() })
@@ -184,7 +184,7 @@ func (a *app) replyMore(t *turn) {
 		PopoverMenuButton(a.replyMenu(t), ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).
 		Style(s.Width(24), s.Height(24), s.Radius(7), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgFieldHover))).
-		Children(func() { ui.Icon(kit.DotsIcon).Style(s.FontSize(13), s.TextColor(fgMuted)) })
+		Children(func() { ui.Icon(kit.MoreIcon).Style(s.FontSize(13), s.TextColor(fgMuted)) })
 }
 
 // copyReply copies a reply's text to the clipboard.

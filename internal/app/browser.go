@@ -44,7 +44,7 @@ func (a *app) webPanel() {
 func (a *app) webStart() {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center),
 		s.Gap(9), s.Padding(24)).Children(func() {
-		ui.Icon(kit.GlobeIcon).Style(s.FontSize(24), s.TextColor(fgFaint))
+		ui.Icon(kit.WebIcon).Style(s.FontSize(24), s.TextColor(fgFaint))
 		ui.Text(tr("Open a web page", "打开网页")).Style(s.FontSize(13.5), s.FontWeight(s.Medium), s.TextColor(fgText))
 		ui.Text(tr("Type an address above, and the page shows here beside the chat.", "在上方输入地址，网页会显示在聊天旁边。")).
 			Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(3), s.TextAlign(s.Center))

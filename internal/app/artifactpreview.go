@@ -267,7 +267,7 @@ func (a *app) previewPanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(40), s.Align(s.Center), s.Gap(8),
 			s.Padding(0, 12)).Children(func() {
-			ui.Icon(kit.DocIcon).Style(s.FontSize(15), s.TextColor(fgAccent))
+			ui.Icon(kit.FileIcon).Style(s.FontSize(15), s.TextColor(fgAccent))
 			ui.Text(func() string {
 				addr := a.previewAddr.Get()
 				if addr == "" {
@@ -287,7 +287,7 @@ func (a *app) previewPanel() {
 		}, func() {
 			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center),
 				s.Gap(9), s.Padding(24)).Children(func() {
-				ui.Icon(kit.DocIcon).Style(s.FontSize(24), s.TextColor(fgFaint))
+				ui.Icon(kit.FileIcon).Style(s.FontSize(24), s.TextColor(fgFaint))
 				ui.Text(tr("Open an artifact to preview it here", "打开一个成品在这里预览")).
 					Style(s.FontSize(13.5), s.FontWeight(s.Medium), s.TextColor(fgText))
 				ui.Text(func() string { return a.previewNote.Get() }).

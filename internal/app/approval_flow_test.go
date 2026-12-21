@@ -279,7 +279,7 @@ func TestApprovalDialogEndToEnd(t *testing.T) {
 		wantParts []string
 	}{
 		{"deny", "Deny", 0, []string{"must not be retried", approval.ReasonDenied}},
-		{"allow", "Allow", 1, []string{"hello page"}},
+		{"allow", "Allow and remember", 1, []string{"hello page"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

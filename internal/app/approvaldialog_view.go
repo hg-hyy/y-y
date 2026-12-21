@@ -52,6 +52,17 @@ func (a *app) approvalDialog() {
 			ui.Text(func() string { return a.askMeta.Get() }).
 				Style(s.FontSize(11.5), s.TextColor(fgFaint), s.MaxLines(1))
 		})
+		// How the call's risk tier changes the ask: high always confirms,
+		// medium comes with "don't ask again" checked for the session.
+		ui.Show(func() bool { return riskNotice(a.askRisk.Get()) != "" }, func() {
+			ui.Text(func() string { return riskNotice(a.askRisk.Get()) }).
+				Style(s.FontSize(11.5), s.MaxLines(2), s.TextColor(func() s.Color {
+					if a.askRisk.Get() == approval.RiskHigh {
+						return fgDanger
+					}
+					return fgMuted
+				}))
+		}, nil)
 		// How far the answer reaches. Calls that are never remembered or
 		// always allowed (MCP, skill scripts, browser_eval, installers,
 		// ssh_file, dangerous commands) get no choices: the dialog never
@@ -64,9 +75,8 @@ func (a *app) approvalDialog() {
 					a.askOption(scopeOnce, tr("Only this once", "仅允许本次"),
 						tr("Runs this one call only.", "只执行当前这次工具调用。"), nil)
 					ui.Show(func() bool { return a.askRememberable.Get() }, func() {
-						a.askOption(scopeSession, tr("Remember for this session", "本会话记住"),
-							tr("Auto-allows calls with the same tool and scope for the rest of this session.",
-								"本次会话内，自动允许相同工具与范围的调用。"),
+						title, desc := sessionOption(a.askRisk.Get())
+						a.askOption(scopeSession, title, desc,
 							func() string {
 								if key := a.askKey.Get(); key != "" {
 									return tr("Remembers: ", "将记住：") + key
@@ -96,6 +106,35 @@ func (a *app) approvalDialog() {
 			}).OnClick(a.askAnswerAllow)
 		})
 	})
+}
+
+// riskNotice says how the dialog asks for a call's risk tier: high always
+// confirms, medium has "don't ask again" checked by default, and low needs no
+// dialog. The wording follows the copy rules: what happens, then what the
+// person can do, with no "please" or "you can".
+func riskNotice(r approval.Risk) string {
+	switch r {
+	case approval.RiskHigh:
+		return tr("High risk: confirmed every time. This call can change files or run code outside the workspace.",
+			"高风险：每次都确认。此调用可能改动工作区外的文件或运行外部代码。")
+	case approval.RiskMedium:
+		return tr("Medium risk: \"Don't ask again\" is checked. Matching calls run without asking for the rest of this session.",
+			"中风险：已默认勾选「不再提示」，本次会话内相同调用直接允许。")
+	}
+	return ""
+}
+
+// sessionOption is the title and description of the session authorization
+// choice: "don't ask again" for medium-risk calls, "remember" for others.
+func sessionOption(r approval.Risk) (title, desc string) {
+	if r == approval.RiskMedium {
+		return tr("Don't ask again (this session)", "不再提示（本会话）"),
+			tr("Matching calls run without asking again for the rest of this session.",
+				"本次会话内，相同工具与范围的调用不再弹窗。")
+	}
+	return tr("Remember for this session", "本会话记住"),
+		tr("Auto-allows calls with the same tool and scope for the rest of this session.",
+			"本次会话内，自动允许相同工具与范围的调用。")
 }
 
 // askOption is one authorization choice: a radio button with its title, what

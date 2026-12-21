@@ -21,7 +21,7 @@ func (a *app) docTopRow() {
 		ui.Show(func() bool { return len(a.docTabs.Get()) > 0 }, a.docTabBar, func() {
 			// No file is open yet: the bar still names the blank document.
 			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(6), s.Padding(0, 4)).Children(func() {
-				ui.Icon(kit.DocIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
+				ui.Icon(kit.FileIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
 				ui.Text(func() string { return a.docName() }).
 					Style(s.FontSize(12), s.TextColor(fgText), s.MaxLines(1))
 				ui.Show(func() bool { return a.docDirty.Get() }, func() {
@@ -37,9 +37,9 @@ func (a *app) docTopRow() {
 				return tr("Edit", "编辑")
 			}, func() *ui.SVG {
 				if a.docView.Get() == 0 {
-					return kit.EyeIcon
+					return kit.RevealIcon
 				}
-				return kit.PencilIcon
+				return kit.EditIcon
 			}, func() {
 				if a.docView.Peek() == 0 {
 					a.docView.Set(1)
@@ -64,7 +64,7 @@ func (a *app) docImageTools() {
 		w, h := b.Size()
 		return fmt.Sprintf("%d × %d", w, h)
 	}).Style(s.FontSize(11.5), s.TextColor(fgMuted))
-	a.iconButton(tr("Zoom out", "缩小"), kit.MinusIcon, a.docZoomOut)
+	a.iconButton(tr("Zoom out", "缩小"), kit.RemoveIcon, a.docZoomOut)
 	// The percentage doubles as the way back to the fitted view: it reads
 	// "Fit" while fitted and the percent when zoomed, and pressing it resets.
 	ui.ButtonBase().Label(tr("Fit to panel", "适应窗口")).Tooltip(tr("Fit to panel", "适应窗口")).
@@ -80,7 +80,7 @@ func (a *app) docImageTools() {
 				return fmt.Sprintf("%d%%", z)
 			}).Style(s.FontSize(11.5), s.TextColor(fgMuted))
 		})
-	a.iconButton(tr("Zoom in", "放大"), kit.PlusIcon, a.docZoomIn)
+	a.iconButton(tr("Zoom in", "放大"), kit.AddIcon, a.docZoomIn)
 }
 
 // docTabBar lists the open files in the bar's left part, the one on show

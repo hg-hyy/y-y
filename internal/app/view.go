@@ -13,7 +13,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/audiocapture"
-	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -150,10 +149,13 @@ type app struct {
 	askMeta  *ui.Signal[string]
 	// askMode is the approval mode the dialog names, askScope the chosen
 	// authorization (once, this session, always), and askRememberable whether
-	// remembering for the session applies to this call.
+	// remembering for the session applies to this call. askRisk is the call's
+	// risk tier: medium calls preselect "don't ask again" for the session,
+	// high calls start at "only this once".
 	askMode         *ui.Signal[string]
 	askScope        *ui.Signal[int]
 	askRememberable *ui.Signal[bool]
+	askRisk         *ui.Signal[approval.Risk]
 	// askWhy is the reason an Ask carries (a sandbox rule, say); askKey is
 	// the call-level key the session remember stores, and askAlwaysable
 	// whether a persistent rule applies.
@@ -346,6 +348,7 @@ type app struct {
 	fToolRemote, fToolScript      *ui.Signal[bool]
 	fToolInstall, fToolResearch   *ui.Signal[bool]
 	fOpenAtLogin, fNotify, fSound *ui.Signal[bool]
+	fGlass                        *ui.Signal[bool]
 	fCompactOn                    *ui.Signal[bool]
 	fCompactPct                   *ui.Signal[float64]
 	// fCtxStop is the context size slider of the context panel (an index
@@ -357,7 +360,12 @@ type app struct {
 	fVoiceKey                         *ui.Signal[string]
 	fToggleKey, fNewChatKey, fStopKey *ui.Signal[ui.KeyShortcut]
 	// The remote-control settings card and the running remote server.
-	remoteMu          sync.Mutex
+	remoteMu sync.Mutex
+	// remoteCardMu serializes writes to the card's signals (and the locked
+	// read remoteCard): server and relay callbacks refresh the card from
+	// their own goroutines when there is no window, where they can meet the
+	// caller that started them.
+	remoteCardMu      sync.Mutex
 	remote            *remote.Server
 	remoteQueued      map[int]*remoteQueued
 	fRemoteOn         *ui.Signal[bool]
@@ -513,6 +521,7 @@ func newApp(cfg config) *app {
 		askMode:          ui.NewSignal(baseMode.Title()),
 		askScope:         ui.NewSignal(scopeOnce),
 		askRememberable:  ui.NewSignal(true),
+		askRisk:          ui.NewSignal(approval.RiskLow),
 		askWhy:           ui.NewSignal(""),
 		askKey:           ui.NewSignal(""),
 		askAlwaysable:    ui.NewSignal(false),
@@ -597,6 +606,7 @@ func newApp(cfg config) *app {
 		fOpenAtLogin:      ui.NewSignal(cfg.openAtLogin()),
 		fNotify:           ui.NewSignal(cfg.notify()),
 		fSound:            ui.NewSignal(cfg.sound()),
+		fGlass:            ui.NewSignal(cfg.glassOn()),
 		fCompactOn:        ui.NewSignal(cfg.Compaction.enabled()),
 		fCompactPct:       ui.NewSignal(float64(cfg.Compaction.threshold())),
 		fCtxStop:          ui.NewSignal(float64(contextStopForConfig(cfg))),
@@ -936,7 +946,7 @@ func (a *app) myMessage(t *turn) {
 				s.Invisible(func() bool { return !hover.Get() }))
 			ui.Row().Style(s.Gap(2), s.Invisible(func() bool { return !hover.Get() })).Children(func() {
 				a.messageButton(tr("Copy message", "复制消息"), kit.CopyIcon, func() { a.copyMessage(t) })
-				a.messageButton(tr("Edit message", "编辑消息"), kit.PencilIcon, func() { a.beginEdit(t) })
+				a.messageButton(tr("Edit message", "编辑消息"), kit.EditIcon, func() { a.beginEdit(t) })
 			})
 		})
 	})
@@ -1000,11 +1010,11 @@ func (a *app) composer() {
 				field.OnPaste(a.pasteIntoComposer)
 				field.Focus()
 				ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-					a.ghostButton(tr("Attach", "附件"), kit.PaperclipIcon, a.attach, nil)
+					a.ghostButton(tr("Attach", "附件"), kit.AttachIcon, a.attach, nil)
 					a.approvalMenu()
 					ui.Spacer()
 					a.modelMenu()
-					a.ghostButton(tr("Voice", "语音"), kit.MicIcon, a.startVoice, a.voiceOn.Peek)
+					a.ghostButton(tr("Voice", "语音"), kit.VoiceIcon, a.startVoice, a.voiceOn.Peek)
 					a.sendArea()
 				})
 			})
@@ -1088,9 +1098,19 @@ func (a *app) sendArea() {
 		ui.ButtonBase().Label(tr("Send", "发送")).Tooltip(tr("Send", "发送")).OnClick(a.send).
 			Disabled(func() bool { return strings.TrimSpace(a.draft.Get()) == "" }).
 			Style(s.Width(sendButtonSize), s.Height(sendButtonSize), s.Radius(sendButtonSize/2),
-				s.Cursor(s.CursorPointer)).
-			Material(glass.Glass{Style: glass.Regular, Tint: s.RGBA(38, 108, 246, 0.92), Interactive: true}).
-			Children(func() { ui.Icon(kit.ArrowUpIcon).Style(s.FontSize(16), s.TextColor(s.RGBA(255, 255, 255, 1))) })
+				s.Cursor(s.CursorPointer),
+				s.Background(func() s.Color {
+					// With blur off, the button falls back to a solid accent
+					// fill; the glass material is nil then and paints this.
+					if a.fGlass.Get() {
+						return s.Transparent
+					}
+					return s.RGBA(38, 108, 246, 1)
+				})).
+			MaterialFunc(func() ui.Material {
+				return kit.GlassLayer{Tint: s.RGBA(38, 108, 246, 0.92), Interactive: true}.Material(a.fGlass.Get())
+			}).
+			Children(func() { ui.Icon(kit.SendIcon).Style(s.FontSize(16), s.TextColor(s.RGBA(255, 255, 255, 1))) })
 	})
 }
 

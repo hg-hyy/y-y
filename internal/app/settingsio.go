@@ -44,6 +44,7 @@ func (a *app) openSettings() {
 	a.fOpenAtLogin.Set(a.openAtLoginState())
 	a.fNotify.Set(a.cfg.notify())
 	a.fSound.Set(a.cfg.sound())
+	a.fGlass.Set(a.cfg.glassOn())
 	a.fTheme.Set(themeMode(a.cfg.Theme))
 	a.fLanguage.Set(a.cfg.language())
 	a.fReplyStyle.Set(a.cfg.replyStyle())
@@ -157,6 +158,8 @@ func (a *app) saveSettings() {
 	a.cfg.Notify = &notifyOn
 	soundOn := a.fSound.Peek()
 	a.cfg.Sound = &soundOn
+	glassOn := a.fGlass.Peek()
+	a.cfg.Glass = &glassOn
 	remoteAccessOn := a.fRemoteOn.Peek()
 	a.cfg.Remote.Enabled = &remoteAccessOn
 	a.cfg.Remote.Listen = strings.TrimSpace(a.fRemoteListen.Peek())

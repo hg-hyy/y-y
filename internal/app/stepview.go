@@ -33,7 +33,7 @@ func (a *app) stepRow(st *step) {
 					return s.Transparent
 				})).Children(func() {
 				ui.Show(func() bool { return st.done.Get() },
-					func() { ui.Icon(kit.CheckIcon).Style(s.FontSize(10), s.TextColor(fgMuted)) },
+					func() { ui.Icon(kit.DoneIcon).Style(s.FontSize(10), s.TextColor(fgMuted)) },
 					func() { ui.Spinner().Style(s.FontSize(11), s.TextColor(fgMuted)) })
 			})
 		}, func() {

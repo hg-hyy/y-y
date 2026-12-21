@@ -18,6 +18,7 @@ func (a *app) settingsGeneral() {
 				a.themeCard(tr("Light", "浅色"), themeLight)
 				a.themeCard(tr("Dark", "深色"), themeDark)
 			})
+			settingsToggleRow(tr("Glass blur", "玻璃模糊"), a.fGlass)
 		})
 		settingsCard(tr("Language", "语言"), func() {
 			settingsRow(tr("Language", "语言"), func() {

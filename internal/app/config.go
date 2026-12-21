@@ -126,6 +126,8 @@ type config struct {
 	Notify *bool `json:"notify,omitempty"`
 	// Sound plays the notification sound; unset means on.
 	Sound *bool `json:"sound,omitempty"`
+	// Glass draws the floating glass blur on controls; unset means on.
+	Glass *bool `json:"glass,omitempty"`
 	// SSH is the last SSH terminal the person opened, so the dialog starts
 	// with the host and identity filled in.
 	SSH sshTerminalConfig `json:"ssh,omitempty"`
@@ -418,6 +420,7 @@ func loadConfig() config {
 	cfg.OpenAtLogin = stored.OpenAtLogin
 	cfg.Notify = stored.Notify
 	cfg.Sound = stored.Sound
+	cfg.Glass = stored.Glass
 	cfg.Memory = stored.Memory
 	cfg.Cost = stored.Cost
 	cfg.Snapshot = stored.Snapshot

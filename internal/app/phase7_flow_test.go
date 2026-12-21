@@ -309,7 +309,7 @@ func TestApprovalDialogShowsModeAndRemembersTool(t *testing.T) {
 	if !tt.HasText("Mode: Ask") {
 		t.Fatalf("the dialog does not name the mode: %q", tt.Texts())
 	}
-	const remember = "Remember for this session"
+	const remember = "Don't ask again (this session)"
 	if !tt.HasText(remember) {
 		t.Fatalf("the dialog has no remember box: %q", tt.Texts())
 	}

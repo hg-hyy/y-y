@@ -30,7 +30,7 @@ func (a *app) sidebarView() {
 		s.Background(bgSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(fgLine)).Children(func() {
 		ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Gap(8), s.Align(s.Center),
 			s.PaddingLeft(16)).DragWindow().Children(func() {
-			a.iconButton(tr("Hide chats", "隐藏聊天"), kit.PanelIcon, a.toggleSidebar)
+			a.iconButton(tr("Hide chats", "隐藏聊天"), kit.SidebarIcon, a.toggleSidebar)
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(10), s.Gap(10)).Children(func() {
@@ -39,7 +39,7 @@ func (a *app) sidebarView() {
 					s.Background(bgField), s.Cursor(s.CursorPointer),
 					s.Hover(s.Background(bgFieldHover))).
 				Children(func() {
-					ui.Icon(kit.PlusIcon).Style(s.FontSize(14), s.TextColor(fgMuted))
+					ui.Icon(kit.AddIcon).Style(s.FontSize(14), s.TextColor(fgMuted))
 					ui.Text(tr("New chat", "新聊天")).Style(s.FontSize(13), s.TextColor(fgMuted))
 				})
 			a.chatsView()
@@ -91,7 +91,7 @@ func groupBody(body func()) {
 // own, separate from the CHATS group.
 func (a *app) projectsView() {
 	a.sectionHeader(tr("PROJECTS", "项目"), a.projectsOpen, func() {
-		a.messageButton(tr("Add a project", "添加项目"), kit.PlusIcon, a.addProject)
+		a.messageButton(tr("Add a project", "添加项目"), kit.AddIcon, a.addProject)
 	})
 	ui.Show(a.projectsOpen, func() {
 		groupBody(func() {
@@ -214,7 +214,7 @@ func (a *app) projectMenu(p *project) {
 		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).
 		Style(s.Width(24), s.Height(24), s.Radius(7), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgField))).
-		Children(func() { ui.Icon(kit.DotsIcon).Style(s.FontSize(12), s.TextColor(fgFaint)) })
+		Children(func() { ui.Icon(kit.MoreIcon).Style(s.FontSize(12), s.TextColor(fgFaint)) })
 }
 
 // convRow is a chat in the sidebar: one line, the time on its right, and a
@@ -242,7 +242,7 @@ func (a *app) convRow(c *conversation) {
 						ui.Spinner().Label(tr("Running", "正在运行")).
 							Style(s.FontSize(13), s.TextColor(fgAccent))
 					}, func() {
-						ui.Icon(kit.DocIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
+						ui.Icon(kit.FileIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
 							if active() {
 								return fgAccent
 							}
@@ -270,7 +270,7 @@ func (a *app) convRow(c *conversation) {
 					ui.Show(func() bool {
 						return c.finished != nil && c.finished.Get() && !c.isRunning()
 					}, func() {
-						ui.Icon(kit.CheckIcon).Label(tr("Done", "已完成")).
+						ui.Icon(kit.DoneIcon).Label(tr("Done", "已完成")).
 							Style(s.FontSize(11), s.TextColor(fgStepAdd))
 					}, nil)
 					// The time sits inside the pressable area, so a press on
@@ -295,7 +295,7 @@ func (a *app) convMenu(c *conversation, open *ui.Signal[bool]) {
 		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}, Open: open}).
 		Style(s.Width(22), s.Height(22), s.Radius(6), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgFieldHover))).
-		Children(func() { ui.Icon(kit.DotsIcon).Style(s.FontSize(12), s.TextColor(fgMuted)) })
+		Children(func() { ui.Icon(kit.MoreIcon).Style(s.FontSize(12), s.TextColor(fgMuted)) })
 }
 
 // toggleSidebar opens or closes the list of chats.
@@ -486,7 +486,7 @@ func (a *app) modelMenu() {
 	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).Style(s.Padding(4, 7), s.Gap(5), s.Radius(8), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(bgFieldHover))).
 		Children(func() {
-			ui.Icon(kit.SparkIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
+			ui.Icon(kit.AssistantIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
 			ui.Text(func() string { return shortModel(a.modelName.Get()) }).
 				Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxWidth(130), s.MaxLines(1))
 			ui.Icon(kit.ChevronDownIcon).Style(s.FontSize(11), s.TextColor(fgFaint))
@@ -549,7 +549,7 @@ func (a *app) approvalMenu() {
 	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.Start}}).Style(s.Padding(4, 7), s.Gap(5), s.Radius(8), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(bgFieldHover))).
 		Children(func() {
-			ui.Icon(kit.ShieldIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
+			ui.Icon(kit.SecurityIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
 				if a.modeShown() == approval.Auto {
 					return fgMuted
 				}

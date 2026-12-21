@@ -105,7 +105,7 @@ func (a *app) backgroundTaskRow(t bgTask) {
 			a.openConversation(c)
 		}
 	}
-	ic, col := kit.CheckIcon, fgMuted
+	ic, col := kit.DoneIcon, fgMuted
 	if taskFailed(t) {
 		ic, col = kit.CloseIcon, fgDanger
 	}

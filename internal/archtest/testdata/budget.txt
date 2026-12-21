@@ -132,7 +132,15 @@ cmd/yyrelay 142 0
 # ask() collects the turn's calls, files and reply; the memory card and
 # /memory show the index usage against the 4 KB budget; post/flushPosted moved
 # from chat.go to post.go to keep chat.go under 500 lines.
-internal/app 32602 32994
+# internal/app prod 32602 -> 32679, test 32994 -> 33125: dsh-Go UI borrow
+# batch 3 - role-named icons across views, risk-tier approval dialog (medium
+# preselects "don't ask again" for the session, high shows the always-confirm
+# notice), glass blur switch with a solid fallback (appearance.go, fGlass),
+# and the risk tier, glass setting and concurrency test updates.
+# internal/app prod 32679 -> 32732: remote card writes serialized under
+# remoteCardMu (relay/server callbacks meet the caller without a window),
+# card code split into remotecard.go to keep remotehost.go under 500 lines.
+internal/app 32732 33125
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -166,7 +174,10 @@ internal/platform 953 112
 # internal/ui/kit prod 220 -> 389, test 44 -> 129: dsh-Go UI borrow batch 1 -
 # motion.go (press/fade transitions), format.go (token, span and clock
 # formatting, context tone thresholds), FgWarning, EyeOffIcon, with tests.
-internal/ui/kit 389 129
+# internal/ui/kit prod 389 -> 670, test 129 -> 264: dsh-Go UI borrow batch 3 -
+# light/dark palette struct with a contrast guard (contrast.go), role-named
+# icons (icons.go) and the bounded glass layer helper (glass.go), with tests.
+internal/ui/kit 670 264
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -234,7 +245,9 @@ internal/applog 105 95
 # like research (requires approval, CapFSRead|CapNet, never rememberable) with
 # its dialog label and parallel detail in fanout.go, with tests.
 # internal/approval prod 2026 -> 2026, test 2273 -> 2370: adversarial review fixes: shell-write regression tests (A1/A2).
-internal/approval 2026 2370
+# internal/approval prod 2026 -> 2078, test 2370 -> 2409: risk tiers
+# (risk.go RiskFor: low, medium, high) with tests.
+internal/approval 2078 2409
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
@@ -259,7 +272,9 @@ internal/approval 2026 2370
 # internal/archtest test 898 -> 1013: product discipline gate (TestProductCoreGate)
 # locks the discipline doc, PR template/check_pr audit section, the preview
 # commitment anchor and the core-only default tool groups.
-internal/archtest 318 1013
+# internal/archtest test 1013 -> 1154: role-icon and glass layer rules
+# (icons_test.go, glass_test.go).
+internal/archtest 318 1154
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.

@@ -133,11 +133,19 @@ func (a *app) askApprovalLocal(ctx context.Context, call approval.Call, allowRem
 		a.askWhere.Set(where)
 		a.askMeta.Set(call.Name + " · " + tr("Mode: ", "模式：") + modeTitleName(a.mode().Title()))
 		a.askWhy.Set(call.Reason)
-		a.askScope.Set(scopeOnce)
 		key, rememberable, alwaysable := rememberOffer(call.Name, call.Arguments, root)
 		if !allowRemember {
 			rememberable, alwaysable = false, false
 		}
+		risk := approval.RiskFor(call.Name, call.Arguments, root)
+		a.askRisk.Set(risk)
+		// Medium-risk calls confirm the first time with "don't ask again"
+		// checked by default; high-risk calls start at "only this once".
+		scope := scopeOnce
+		if risk == approval.RiskMedium && rememberable {
+			scope = scopeSession
+		}
+		a.askScope.Set(scope)
 		a.askKey.Set(key)
 		a.askRememberable.Set(rememberable)
 		a.askAlwaysable.Set(alwaysable)
@@ -202,6 +210,7 @@ func (a *app) askDismiss() {
 	a.askTool = ""
 	a.askArgs = ""
 	a.askScope.Set(scopeOnce)
+	a.askRisk.Set(approval.RiskLow)
 	a.askWhy.Set("")
 	a.askKey.Set("")
 	a.askAlwaysable.Set(false)
@@ -253,6 +262,7 @@ func (a *app) askAnswer(answer approval.Answer) {
 	a.askTool = ""
 	a.askArgs = ""
 	a.askScope.Set(scopeOnce)
+	a.askRisk.Set(approval.RiskLow)
 	a.askWhy.Set("")
 	a.askKey.Set("")
 	a.askAlwaysable.Set(false)
@@ -313,6 +323,7 @@ func (a *app) askAnswerAlways() {
 	a.askTool = ""
 	a.askArgs = ""
 	a.askScope.Set(scopeOnce)
+	a.askRisk.Set(approval.RiskLow)
 	a.askWhy.Set("")
 	a.askKey.Set("")
 	a.askAlwaysable.Set(false)

@@ -109,7 +109,7 @@ func TestRemoteDefaultOffAndToggle(t *testing.T) {
 	enableRemote(t, a, "127.0.0.1:0")
 	srv := a.remoteServer()
 	if srv == nil {
-		t.Fatalf("remote server did not start: %s", a.remoteInfo.Peek())
+		t.Fatalf("remote server did not start: %s", a.remoteCard().info)
 	}
 	addr := srv.Listening()
 	base := "http://" + addr
@@ -130,7 +130,7 @@ func TestRemoteDefaultOffAndToggle(t *testing.T) {
 	if dev.ID == "" || token == "" {
 		t.Fatal("pairing returned no device/token")
 	}
-	if got := len(a.remoteDevices.Peek()); got != 1 {
+	if got := len(a.remoteCard().devices); got != 1 {
 		t.Fatalf("card lists %d devices, want 1", got)
 	}
 	// Turning it off stops the listener.
@@ -210,7 +210,7 @@ func TestRemoteTLSCertServesHTTPSWithFingerprint(t *testing.T) {
 	a.saveSettings()
 	srv := a.remoteServer()
 	if srv == nil {
-		t.Fatalf("remote server did not start with the TLS certificate: %s", a.remoteInfo.Peek())
+		t.Fatalf("remote server did not start with the TLS certificate: %s", a.remoteCard().info)
 	}
 	if srv.Fingerprint() == "" {
 		t.Fatal("TLS server has no certificate fingerprint")
@@ -239,7 +239,7 @@ func TestRemoteTLSCertServesHTTPSWithFingerprint(t *testing.T) {
 			t.Fatal("plain HTTP answered 200 on a TLS listener")
 		}
 	}
-	if fp := a.remoteUI.fp.Peek(); fp == "" || fp != srv.Fingerprint() {
+	if fp := a.remoteCard().fp; fp == "" || fp != srv.Fingerprint() {
 		t.Fatalf("card fingerprint = %q, want %q", fp, srv.Fingerprint())
 	}
 }
@@ -256,7 +256,7 @@ func TestRemoteAskWithoutKeyPublishesErrorAndDone(t *testing.T) {
 	enableRemote(t, a, "127.0.0.1:0")
 	srv := a.remoteServer()
 	if srv == nil {
-		t.Fatalf("remote server did not start: %s", a.remoteInfo.Peek())
+		t.Fatalf("remote server did not start: %s", a.remoteCard().info)
 	}
 	addr := srv.Listening()
 	base := "http://" + addr

@@ -435,7 +435,7 @@ func (a *app) userAskDialog() {
 											return fgFaint
 										})).Children(func() {
 										ui.Show(picked, func() {
-											ui.Icon(kit.CheckIcon).Style(s.FontSize(10), s.TextColor(fgAccent))
+											ui.Icon(kit.DoneIcon).Style(s.FontSize(10), s.TextColor(fgAccent))
 										}, nil)
 									})
 									ui.Text(fmt.Sprintf("%d. %s", i+1, opt)).

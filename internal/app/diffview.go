@@ -399,7 +399,7 @@ func (a *app) diffRow(c diffChange) {
 			}),
 			s.Hover(s.Background(bgField))).
 		Children(func() {
-			ui.Icon(kit.DocIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
+			ui.Icon(kit.FileIcon).Style(s.FontSize(13), s.TextColor(func() s.Color {
 				if c.Undone {
 					return fgFaint
 				}

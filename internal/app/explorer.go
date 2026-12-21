@@ -51,7 +51,7 @@ func (a *app) filesPanel() {
 
 // fileRow is a folder or a file: a press opens the one, or enters the other.
 func (a *app) fileRow(e fsEntry) {
-	ic := kit.DocIcon
+	ic := kit.FileIcon
 	if e.dir {
 		ic = kit.FolderIcon
 	}

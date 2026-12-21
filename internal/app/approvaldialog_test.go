@@ -32,11 +32,12 @@ func TestApprovalDialogShowsImpactAndScopes(t *testing.T) {
 		"Create file: guide.md",
 		"Saves to: ",
 		"write_file · Mode: Ask",
+		"Medium risk: \"Don't ask again\" is checked. Matching calls run without asking for the rest of this session.",
 		"Authorization",
 		"Only this once",
 		"Runs this one call only.",
-		"Remember for this session",
-		"Auto-allows calls with the same tool and scope for the rest of this session.",
+		"Don't ask again (this session)",
+		"Matching calls run without asking again for the rest of this session.",
 		"Remembers: write_file guide.md",
 		"Always allow calls like this",
 		"Matching calls skip approval in later sessions.",
@@ -62,11 +63,25 @@ func TestApprovalDialogShowsImpactAndScopes(t *testing.T) {
 		t.Fatalf("the operation at %v is not above the tool line at %v", head.Y, meta.Y)
 	}
 
+	// A medium-risk call opens with "don't ask again" already checked, so the
+	// primary button allows and remembers the call for the session.
+	if !tt.Checked("Don't ask again (this session)") {
+		t.Fatal("a medium-risk call did not check \"don't ask again\" by default")
+	}
+	if _, ok := tt.Find("Allow and remember"); !ok {
+		t.Fatalf("the medium-risk default did not offer Allow and remember: %q", tt.Texts())
+	}
 	// The primary button follows the chosen authorization.
-	if err := tt.Click("Remember for this session"); err != nil {
+	if err := tt.Click("Only this once"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.Checked("Remember for this session") {
+	if _, ok := tt.Find("Allow"); !ok {
+		t.Fatalf("choosing once did not offer Allow: %q", tt.Texts())
+	}
+	if err := tt.Click("Don't ask again (this session)"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.Checked("Don't ask again (this session)") {
 		t.Fatal("the remember choice did not check")
 	}
 	if _, ok := tt.Find("Allow and remember"); !ok {
@@ -219,4 +234,65 @@ func TestApprovalDialogSurvivesOutsideClick(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err == nil {
 		t.Fatal("the dismissed write ran")
 	}
+}
+
+// TestApprovalRiskTiers checks the two tiers the dialog shows: a medium-risk
+// call opens with "don't ask again" checked for the session, while a
+// high-risk call opens at "only this once" and says it is confirmed every
+// time.
+func TestApprovalRiskTiers(t *testing.T) {
+	t.Run("medium", func(t *testing.T) {
+		isolateProfile(t)
+		dir := t.TempDir()
+		args, _ := json.Marshal(map[string]string{"path": "note.txt", "content": "hi"})
+		_, baseURL := newFakeModel(t,
+			modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(args)}},
+			modelTurn{text: "done"},
+		)
+		a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
+		sendPrompt(t, tt, "write the note")
+		waitDialog(t, tt, a)
+		if !tt.HasText("Medium risk: \"Don't ask again\" is checked.") {
+			t.Fatalf("a medium-risk call shows no medium notice: %q", tt.Texts())
+		}
+		if tt.HasText("High risk: confirmed every time.") {
+			t.Fatalf("a medium-risk call shows the high-risk notice: %q", tt.Texts())
+		}
+		if !tt.Checked("Don't ask again (this session)") {
+			t.Fatal("a medium-risk call did not check \"don't ask again\" by default")
+		}
+		if _, ok := tt.Find("Allow and remember"); !ok {
+			t.Fatalf("a medium-risk call did not offer Allow and remember: %q", tt.Texts())
+		}
+		if err := tt.Click("Deny"); err != nil {
+			t.Fatal(err)
+		}
+		waitTurnDone(t, tt, a, 2)
+	})
+
+	t.Run("high", func(t *testing.T) {
+		isolateProfile(t)
+		dir := t.TempDir()
+		args, _ := json.Marshal(map[string]string{"command": "git push --force origin main"})
+		_, baseURL := newFakeModel(t,
+			modelTurn{call: &modelCall{id: "call-1", name: "bash", args: string(args)}},
+			modelTurn{text: "done"},
+		)
+		a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
+		sendPrompt(t, tt, "push the branch")
+		waitDialog(t, tt, a)
+		if !tt.HasText("High risk: confirmed every time.") {
+			t.Fatalf("a high-risk call shows no high notice: %q", tt.Texts())
+		}
+		if tt.HasText("Don't ask again (this session)") || tt.HasText("Remember for this session") {
+			t.Fatalf("a high-risk call offered \"don't ask again\": %q", tt.Texts())
+		}
+		if _, ok := tt.Find("Allow"); !ok {
+			t.Fatalf("a high-risk call did not offer Allow: %q", tt.Texts())
+		}
+		if err := tt.Click("Deny"); err != nil {
+			t.Fatal(err)
+		}
+		waitTurnDone(t, tt, a, 2)
+	})
 }

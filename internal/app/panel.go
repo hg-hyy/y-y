@@ -36,11 +36,11 @@ func (a *app) panelView() {
 			// never slides under the minimize button.
 			ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-					a.tabButton(tr("Web page", "网页"), kit.GlobeIcon, tabWeb)
+					a.tabButton(tr("Web page", "网页"), kit.WebIcon, tabWeb)
 					a.tabButton(tr("Files", "文件"), kit.FolderIcon, tabFiles)
-					a.tabButton(tr("Editor", "编辑器"), kit.DocIcon, tabDoc)
+					a.tabButton(tr("Editor", "编辑器"), kit.FileIcon, tabDoc)
 					a.tabButton(tr("Changes", "改动"), kit.DiffIcon, tabDiff)
-					a.tabButton(tr("Artifacts", "成品"), kit.DocIcon, tabPreview)
+					a.tabButton(tr("Artifacts", "成品"), kit.FileIcon, tabPreview)
 					a.tabButton(tr("Terminal", "终端"), kit.TerminalIcon, tabTerm)
 				})
 			})
@@ -80,7 +80,7 @@ func (a *app) panelToggle() {
 		OnClick(a.togglePanel).
 		Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(8), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgField))).
-		Children(func() { ui.Icon(kit.PanelRightIcon).Style(s.FontSize(17), s.TextColor(fgMuted)) })
+		Children(func() { ui.Icon(kit.RightPanelIcon).Style(s.FontSize(17), s.TextColor(fgMuted)) })
 }
 
 // togglePanel shows or hides the panel.

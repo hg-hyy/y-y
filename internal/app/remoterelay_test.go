@@ -36,7 +36,7 @@ func TestRemoteRelayEndToEnd(t *testing.T) {
 
 	srv := a.remoteServer()
 	if srv == nil {
-		t.Fatalf("remote server did not start: %s", a.remoteInfo.Peek())
+		t.Fatalf("remote server did not start: %s", a.remoteCard().info)
 	}
 	if srv.Fingerprint() == "" {
 		t.Fatal("relay configured but loopback listener is not TLS")
@@ -84,7 +84,7 @@ func TestRemoteRelayEndToEnd(t *testing.T) {
 
 	// The card's relay line names the state and the host key.
 	a.refreshRemoteInfo()
-	if line := a.remoteUI.relay.Peek(); !strings.Contains(line, relayclient.StateOnline) || !strings.Contains(line, host.KeyHash()) {
+	if line := a.remoteCard().relay; !strings.Contains(line, relayclient.StateOnline) || !strings.Contains(line, host.KeyHash()) {
 		t.Fatalf("card relay line = %q", line)
 	}
 
@@ -133,7 +133,7 @@ func TestRemoteRelayBadURLFailsStart(t *testing.T) {
 	if a.remoteServer() != nil || a.remoteRelayHost() != nil {
 		t.Fatal("server started with an invalid relay URL")
 	}
-	if info := a.remoteInfo.Peek(); info == "" {
+	if info := a.remoteCard().info; info == "" {
 		t.Fatal("card does not say why remote access could not start")
 	}
 }

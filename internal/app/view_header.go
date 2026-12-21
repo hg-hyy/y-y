@@ -37,7 +37,7 @@ func (a *app) header() {
 	ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Align(s.Center), s.Gap(10),
 		s.PaddingLeft(left), s.PaddingRight(controlPad())).DragWindow().Children(func() {
 		ui.Show(func() bool { return !a.sidebar.Get() }, func() {
-			a.iconButton(tr("Show chats", "显示聊天"), kit.PanelIcon, a.toggleSidebar)
+			a.iconButton(tr("Show chats", "显示聊天"), kit.SidebarIcon, a.toggleSidebar)
 		}, nil)
 		// Unsafe mode is marked in the header as well as in the window title.
 		ui.Show(func() bool { return a.modeShown() == approval.Unsafe }, func() {

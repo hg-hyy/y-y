@@ -101,7 +101,7 @@ func TestRemoteQueueOneBusyAndRunsNext(t *testing.T) {
 	tt.Frame()
 	enableRemote(t, a, "127.0.0.1:0")
 	if a.remoteServer() == nil {
-		t.Fatalf("remote server did not start: %s", a.remoteInfo.Peek())
+		t.Fatalf("remote server did not start: %s", a.remoteCard().info)
 	}
 	host := &appRemoteHost{a: a}
 	c := a.newConversationIn(0)
@@ -339,12 +339,12 @@ func TestRemoteCardRows(t *testing.T) {
 	enableRemote(t, a, "127.0.0.1:0")
 	srv := a.remoteServer()
 	if srv == nil {
-		t.Fatalf("remote server did not start: %s", a.remoteInfo.Peek())
+		t.Fatalf("remote server did not start: %s", a.remoteCard().info)
 	}
 	code, _, url := srv.PairingInfo()
 	fp := srv.Fingerprint()
-	if !a.remoteUI.running.Peek() || a.remoteUI.code.Peek() != code || a.remoteUI.fp.Peek() != fp || a.remoteUI.url.Peek() != url {
-		t.Fatalf("card values = running %v code %q fp %q url %q", a.remoteUI.running.Peek(), a.remoteUI.code.Peek(), a.remoteUI.fp.Peek(), a.remoteUI.url.Peek())
+	if card := a.remoteCard(); !card.running || card.code != code || card.fp != fp || card.url != url {
+		t.Fatalf("card values = running %v code %q fp %q url %q", card.running, card.code, card.fp, card.url)
 	}
 	a.openSettingsOn(settingsSecurityTab)
 	a.securityTab.Set(securityRecordsTab)
@@ -371,7 +371,7 @@ func TestRemoteCardRows(t *testing.T) {
 	// Regenerate mints a new code and the card shows it.
 	clickInSettings(t, tt, "New pairing code")
 	tt.Frame()
-	if next := a.remoteUI.code.Peek(); next == "" || next == code {
+	if next := a.remoteCard().code; next == "" || next == code {
 		t.Fatalf("code after regenerate = %q, still %q", next, code)
 	}
 }

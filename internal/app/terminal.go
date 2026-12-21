@@ -34,8 +34,8 @@ func (a *app) termPanel() {
 				a.termTabRow(t)
 			})
 			ui.Spacer()
-			a.iconButton(tr("New SSH terminal", "新建 SSH 终端"), kit.GlobeIcon, a.openSSHTerminalDialog)
-			a.iconButton(tr("New terminal", "新建终端"), kit.PlusIcon, a.newTerminal)
+			a.iconButton(tr("New SSH terminal", "新建 SSH 终端"), kit.WebIcon, a.openSSHTerminalDialog)
+			a.iconButton(tr("New terminal", "新建终端"), kit.AddIcon, a.newTerminal)
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Show(func() bool { return a.termNote.Get() != "" }, func() {

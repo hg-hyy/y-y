@@ -693,36 +693,54 @@ func TestChatCommands(t *testing.T) {
 	}
 }
 
-// TestConcurrentChatsStaySeparate runs two chats at the same time: each
-// transcript and each request carries only its own messages.
+// TestConcurrentChatsStaySeparate runs two chats in two folders at the same
+// time (one folder each, so neither is refused by the other's workspace lock):
+// each transcript and each request carries only its own messages. The two
+// answers wait on gates, so both model calls are certainly in flight before
+// either finishes and the test never depends on machine speed.
 func TestConcurrentChatsStaySeparate(t *testing.T) {
-	isolateHome(t)
+	isolateProfile(t)
+	dir1, dir2 := t.TempDir(), t.TempDir()
+	gate1, gate2 := make(chan struct{}), make(chan struct{})
 	fm, baseURL := newFakeModel(t,
-		modelTurn{text: "alpha answer", delay: 250 * time.Millisecond},
-		modelTurn{text: "beta answer", delay: 250 * time.Millisecond},
+		modelTurn{text: "alpha answer", gate: gate1},
+		modelTurn{text: "beta answer", gate: gate2},
 	)
-	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	yes := true
+	cfg := config{
+		BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto",
+		Projects: []projectConfig{
+			{Name: "one", Path: dir1, Trusted: &yes},
+			{Name: "two", Path: dir2, Trusted: &yes},
+		},
+	}
+	a := newTestApp(t, cfg)
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
 
+	a.projID.Set(1)
+	a.newChat()
+	tt.Frame()
 	sendPrompt(t, tt, "alpha")
 	alpha := a.cur
+	waitFor(t, func() bool { return fm.requests() == 1 })
+
+	a.projID.Set(2)
 	a.newChat()
 	tt.Frame()
 	sendPrompt(t, tt, "beta")
 	beta := a.cur
-
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Frame()
-		if alpha.store != nil && beta.store != nil &&
-			alpha.store.MetaCopy().Turn >= 1 && beta.store.MetaCopy().Turn >= 1 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
+	waitFor(t, func() bool { return fm.requests() == 2 })
+	if a.running != 2 {
+		t.Fatalf("running = %d while both chats wait on the model, want 2", a.running)
 	}
-	if alpha.store.MetaCopy().Turn != 1 || beta.store.MetaCopy().Turn != 1 {
+
+	close(gate1)
+	close(gate2)
+	waitNoRuns(t, tt, a)
+	if alpha.store == nil || beta.store == nil ||
+		alpha.store.MetaCopy().Turn != 1 || beta.store.MetaCopy().Turn != 1 {
 		t.Fatalf("turns = %d and %d, want 1 and 1", alpha.store.MetaCopy().Turn, beta.store.MetaCopy().Turn)
 	}
 	alphaSaved := strings.Join(savedTexts(t, alpha.store.Path()), "\n")

@@ -67,9 +67,9 @@ func (a *app) secretEye(reveal *ui.Signal[bool]) {
 		Children(func() {
 			ui.Icon(func() *ui.SVG {
 				if reveal.Get() {
-					return kit.EyeOffIcon
+					return kit.HideIcon
 				}
-				return kit.EyeIcon
+				return kit.RevealIcon
 			}).Style(s.FontSize(12), s.TextColor(fgMuted))
 		})
 }

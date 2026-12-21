@@ -327,7 +327,7 @@ func (a *app) updateNotesItem() {
 			card.Trigger.Label(title).
 				Style(s.Grow(1), s.Align(s.Center), s.Gap(12), s.Cursor(s.CursorPointer)).
 				Children(func() {
-					ui.Icon(kit.DocIcon).Style(s.FontSize(16), s.TextColor(fgMuted))
+					ui.Icon(kit.FileIcon).Style(s.FontSize(16), s.TextColor(fgMuted))
 					ui.Column().Style(s.Grow(1), s.Gap(3), s.MinWidth(0)).Children(func() {
 						ui.Text(title).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText))
 						ui.Text(func() string {

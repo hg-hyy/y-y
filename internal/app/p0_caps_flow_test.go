@@ -151,7 +151,7 @@ func TestRememberedCallIsCallLevel(t *testing.T) {
 
 	sendPrompt(t, tt, "run commands")
 	waitDialog(t, tt, a)
-	const remember = "Remember for this session"
+	const remember = "Don't ask again (this session)"
 	if !tt.HasText(remember) {
 		t.Fatalf("the dialog has no remember box: %q", tt.Texts())
 	}
@@ -175,7 +175,7 @@ func TestRememberedCallIsCallLevel(t *testing.T) {
 	if !tt.HasText("echo two") || !tt.HasText("bash") {
 		t.Fatalf("the second dialog does not ask about echo two: %q", tt.Texts())
 	}
-	if err := tt.Click("Allow"); err != nil {
+	if err := tt.Click("Allow and remember"); err != nil {
 		t.Fatal(err)
 	}
 	// So does the third command.
@@ -183,7 +183,7 @@ func TestRememberedCallIsCallLevel(t *testing.T) {
 	if !tt.HasText("pwd") || !tt.HasText("Run command") {
 		t.Fatalf("the third dialog does not ask about pwd: %q", tt.Texts())
 	}
-	if err := tt.Click("Allow"); err != nil {
+	if err := tt.Click("Allow and remember"); err != nil {
 		t.Fatal(err)
 	}
 	waitTurnDone(t, tt, a, 2)
