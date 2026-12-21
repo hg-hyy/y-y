@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-22 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§93）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-22 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§94）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -93,7 +93,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   2. 设置索引：`internal/app/settingsindex.go` 把四个设置页与安全子页的卡片、行标题收成一份双语索引（工具组标题与设置页同源 `toolGroupName`），设置导航顶部加搜索框，输入即把导航替换为结果（标题、路径如「Security › Sandbox」，标题以查询开头的排前，多词全部命中、两种语言任一命中）；点击跳到对应页与安全子组并清空搜索；深链到具体行仍后置；`settingsindex_test.go` 覆盖搜索跳转、跨语言匹配与逐条索引标题在对应页可见。
   3. 测试与拆分：批次 3 的「玻璃模糊」设置行把通用页快捷键/通知控件推到首屏之外，设置测试改为先滚动再点击；中风险审批弹窗默认勾选「不再提示（本会话）」，审批流程测试改为跟随默认按钮（普通允许先选「仅本次」）；`conversations.go` 新增一行后越过 500 行上限，纯文本辅助 `when`/`plural`/`itoa` 移到 `textfmt.go`；`budget.txt` 上调 `internal/app`（带注释）；`internal/app` 全量本地通过。
   4. 工程债：`internal/eval` 的 `DefaultCaseTimeout` 由 60 秒提到 180 秒（verify 用例在子进程里跑 `go test`，满载时超过 60 秒并非卡死），`TestRunCaseTimeoutAndBudget` 同步。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§93）。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§94）。
 
 ## 3. 未做与下一步
 

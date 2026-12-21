@@ -1186,3 +1186,10 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **工程债（eval 超时）**：`internal/eval/eval.go` 的 `DefaultCaseTimeout` 60s → 180s（verify 用例要跑 `go test` 子进程，机器繁忙时超过一分钟并非卡死），`DefaultTotalBudget` 仍 10 分钟；`eval_test.go` 的 `TestRunCaseTimeoutAndBudget` 同步断言；`CHANGELOG.md` 0.2.0 的 Eval hardening 条目与 `internal/app/changelog.md` 同步，并新增「UI borrow, batch 3 leftovers」「Settings test fixes for batch 3」两条。
 - **文档**：`docs/2026-12-21-dsh-go-ui-borrow.md` §7 记项 15/19 落地、§8 第 6 条更新；`docs/handover.md` 头部与 §2 改 2026-12-22、补 v0.2.0 发布确认与批次 3 收尾、§3.1/3.2/3.4 同步；`docs/registry.json` 与 `docs/README.md` 同步本批次条目与 §1–§93 范围（并行会话的 `docs/2026-12-21-third-party-audit.md` 条目留在工作区，不随本批提交）。
 - **门禁**：`go test ./internal/archtest -count=1`（D0–D13）、`internal/eval -run TestRunCaseTimeoutAndBudget`、`internal/app -run 'TestSettingsSearch|TestSettingsIndexMatchesPages|TestSettings|TestSaveSettings|TestDesktopSettings|TestGlobalShortcutsFollowSettings|TestVoiceShortcut|TestTodoBar|TestAppearance|TestGlass'` 通过；`docs/generated/facts.md` 在干净克隆重生成后拷回。
+
+## 94. 2026-12-22 Race detector 失败修复：差异面板测试不再依赖 printf
+
+- **失败**：`v0.2.0` 重指到 `0a4be77` 后，CI 的 Race detector 作业在 `internal/app` 的 `TestDiffPanelShowsShellChanges` 失败（`diffview_test.go:371: change compares "before\n" with "", want before with after`）；同次运行的 Test、Gates、Build、Cross-build 与 Release 三作业均通过。
+- **原因**：该测试直接用 `printf 'after\n' > note.txt` 改文件，没有像 `undosnapshot_test.go` 那样按 shell 分支。race 作业把 `C:\mingw64\bin`、`C:\msys64\mingw64\bin` 放到 PATH 前面：PowerShell 先截断 `note.txt`，PATH 上的 `printf.exe`（Git usr/bin）加载到不匹配的 msys DLL 没写出内容，工作区留下空文件，`New` 读成空串。本地与非 race 作业的 PATH 下 printf 正常，所以只在 race 作业暴露。
+- **修复**：`internal/app/diffview_test.go` 新增 `shellWriteNote(t)`：按 `tools.FindShell("")` 选命令——PowerShell（pwsh/powershell）用 `[IO.File]::WriteAllText('note.txt', 'after' + [char]10)` 直接写字节，其余仍用 `printf 'after\n' > note.txt`，无 shell 时跳过。断言仍是逐字节比较 `"before\n"` 与 `"after\n"`。
+- **门禁**：`gofmt`、`go vet ./internal/app` 干净；`CC=clang go test -race ./internal/app -run 'TestDiffPanel' -count=3` 通过；`docs/generated/facts.md` 重生成。

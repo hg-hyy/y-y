@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui/editor"
+
+	"yy/internal/tools"
 )
 
 // TestDiffPanelShowsEachChangedFile runs a turn that writes two files, then
@@ -338,6 +340,23 @@ func TestDiffTabConfigName(t *testing.T) {
 	}
 }
 
+// shellWriteNote is a shell command that replaces note.txt with exactly
+// "after\n" in the shell the app runs it in. PowerShell has no printf
+// built-in: a printf.exe picked up from another toolchain on PATH can start
+// after the redirection truncated the file and leave it empty, so the
+// PowerShell form writes the bytes itself.
+func shellWriteNote(t *testing.T) string {
+	t.Helper()
+	sh, err := tools.FindShell("")
+	if err != nil {
+		t.Skipf("no shell to run the command: %v", err)
+	}
+	if strings.HasPrefix(sh.Name, "pwsh") || strings.HasPrefix(sh.Name, "powershell") {
+		return "[IO.File]::WriteAllText('note.txt', 'after' + [char]10)"
+	}
+	return "printf 'after\\n' > note.txt"
+}
+
 // TestDiffPanelShowsShellChanges runs a turn whose shell command changes a
 // file the file tools never saved: /diff still lists it and compares the
 // file before the turn with the file after it.
@@ -347,7 +366,7 @@ func TestDiffPanelShowsShellChanges(t *testing.T) {
 	if err := os.WriteFile(note, []byte("before\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	args, _ := json.Marshal(map[string]string{"command": "printf 'after\\n' > note.txt"})
+	args, _ := json.Marshal(map[string]string{"command": shellWriteNote(t)})
 	_, baseURL := newFakeModel(t,
 		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: string(args)}},
 		modelTurn{text: "changed it"},
