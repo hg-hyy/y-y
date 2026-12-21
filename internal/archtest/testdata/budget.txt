@@ -150,7 +150,9 @@ cmd/yyrelay 142 0
 # navigation (settingsindex.go, settingsSearchBox/settingsResults), the
 # small text helpers moved to textfmt.go to keep conversations.go under 500
 # lines, with their tests.
-internal/app 33214 33430
+# internal/app test 33430 -> 33449: shellWriteNote in diffview_test.go picks
+# the command that rewrites note.txt by shell, with its comment.
+internal/app 33214 33449
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
