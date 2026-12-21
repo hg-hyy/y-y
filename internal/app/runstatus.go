@@ -17,25 +17,24 @@ import (
 	"yy/internal/ui/kit"
 )
 
-// status is what the agent did, and how long it has been at it.
+// status is what the agent did, and how long it has been at it: while a
+// reply is in flight a heading row with a spinner on the shared process-row
+// geometry, then every step of the turn; once it finished, how long it
+// worked and how many steps it took. The running line and the meter moved
+// to the activity strip above the composer.
 func (a *app) status(t *turn) {
 	ui.Show(func() bool { return !t.done.Get() || len(t.steps.Get()) > 0 }, func() {
-		ui.Column().Style(s.Gap(7)).Children(func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
 			ui.Show(func() bool { return !t.done.Get() }, func() {
-				ui.Text(tr("Looking into it", "正在处理")).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(fgText))
-				ui.Text(func() string {
-					_ = a.now.Get()
-					return a.runningLine(t)
-				}).Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(1))
+				streamRow(func() {
+					ui.Spinner().Style(s.FontSize(13), s.TextColor(fgMuted))
+				}, func() {
+					ui.Text(tr("Looking into it", "正在处理")).
+						Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
+				}, "", nil, nil)
 			}, func() {
 				ui.Text(func() string { return workedFor(t, a.now.Get()) }).
 					Style(s.FontSize(11.5), s.TextColor(fgFaint))
-			})
-			ui.Show(func() bool { return a.meterText(t) != "" }, func() {
-				ui.Text(func() string {
-					_ = a.now.Get()
-					return a.meterText(t)
-				}).Style(s.FontSize(11), s.TextColor(fgFaint))
 			})
 			ui.For(t.steps, func(st *step) int { return st.id }, func(st *step) { a.stepRow(st) })
 		})

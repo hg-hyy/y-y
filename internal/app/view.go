@@ -387,6 +387,11 @@ type app struct {
 	ctxOpen  *ui.Signal[bool]
 	ctxUsage *ui.Memo[contextUsage]
 
+	// trajOpen shows the run trajectory of trajTurn, opened from the
+	// activity strip or a turn's footer.
+	trajOpen *ui.Signal[bool]
+	trajTurn *turn
+
 	win  *mygo.Window
 	tray *mygo.Tray
 	// notifier raises a desktop notification and runs the callback when the
@@ -600,6 +605,7 @@ func newApp(cfg config) *app {
 		usageRows:         ui.NewSignalFunc([]usageRow(nil), nil),
 		usageMetrics:      ui.NewSignalFunc(usageMetrics{}, nil),
 		ctxOpen:           ui.NewSignal(false),
+		trajOpen:          ui.NewSignal(false),
 	}
 	setInterfaceLanguage(cfg.language())
 	a.ctxUsage = ui.NewMemoFunc(a.contextUsage, equalContextUsage)
@@ -758,6 +764,7 @@ func (a *app) viewBody(c *ui.Context) {
 		a.voiceEndpointDialog()
 		a.userAskDialog()
 		a.worktreeDialog()
+		a.trajectoryDialog()
 		a.chatSelectionBar()
 	})
 }
@@ -821,13 +828,14 @@ func (a *app) turn(t *turn) {
 		)
 		return
 	}
-	ui.Column().Style(s.Gap(10)).Children(func() {
+	ui.Column().Style(s.Gap(10)).ContextMenu(a.replyMenu(t)).Children(func() {
 		a.replyHeader()
 		a.thinkingBlock(t)
 		a.status(t)
 		markdown.Stream(func() string { return audit.MaskSecrets(a.replyMarkdown(t), false) }, t.done, a.sel.md)
 		a.streamCursor(t)
 		a.artifactCards(t)
+		a.turnChangesCard(t)
 		a.errorNote(t)
 		ui.Show(func() bool { return t.done.Get() }, func() { a.replyActions(t) }, nil)
 	})
@@ -839,7 +847,7 @@ func (a *app) turn(t *turn) {
 func (a *app) myMessage(t *turn) {
 	hover := ui.NewSignal(false)
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(3)).
-		OnHover(func(in bool) { hover.Set(in) }).Children(func() {
+		OnHover(func(in bool) { hover.Set(in) }).ContextMenu(a.messageMenu(t)).Children(func() {
 		// A bubble with a square bottom right corner, as chat apps draw the
 		// reader's own messages. Pasted images sit inside it above the text.
 		if len(t.atts) > 0 {
@@ -870,10 +878,7 @@ func (a *app) myMessage(t *turn) {
 			ui.Text(t.began.Format("15:04")).Style(s.FontSize(10.5), s.TextColor(fgFaint),
 				s.Invisible(func() bool { return !hover.Get() }))
 			ui.Row().Style(s.Gap(2), s.Invisible(func() bool { return !hover.Get() })).Children(func() {
-				a.messageButton(tr("Copy message", "复制消息"), kit.CopyIcon, func() {
-					a.c.WriteClipboard(t.text.Peek())
-					a.c.Toast(tr("Copied", "已复制"))
-				})
+				a.messageButton(tr("Copy message", "复制消息"), kit.CopyIcon, func() { a.copyMessage(t) })
 				a.messageButton(tr("Edit message", "编辑消息"), kit.PencilIcon, func() { a.beginEdit(t) })
 			})
 		})
@@ -919,6 +924,10 @@ func (a *app) composer() {
 			// Messages typed while the run is in flight wait here until the
 			// agent picks them up with its next model call.
 			ui.Show(func() bool { return len(a.queued.Get()) > 0 }, func() { a.queuedView() }, nil)
+			// The activity strip sits just above the field while this
+			// chat's turn runs: what it is doing, for how long, and a line
+			// that turns over while it waits.
+			a.activityStrip()
 			// The / and @ menus sit just above the field while the draft
 			// is a command or a file mention being typed.
 			ui.DynamicOn(a.slashQuery, a.slashMenu)

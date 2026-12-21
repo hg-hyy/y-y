@@ -882,6 +882,9 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 				io.Publish(remote.Event{Type: remote.EventText, Text: text})
 			}
 			a.post(func() {
+				if t.firstText.IsZero() && text != "" {
+					t.firstText = time.Now()
+				}
 				t.text.Set(text)
 				a.pinToEnd()
 			})

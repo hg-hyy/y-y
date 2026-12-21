@@ -20,13 +20,14 @@ func shortReply(a *app) *turn {
 }
 
 // TestThinkingFoldOpensAndCloses checks the reasoning fold starts closed with
-// just its title showing, opens onto the reasoning text on a press, and
-// closes again on the next.
+// its title and a preview of the reasoning's first line showing, opens onto
+// the whole reasoning text on a press, and closes again on the next.
 func TestThinkingFoldOpensAndCloses(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
-	shortReply(a)
+	reply := shortReply(a)
+	reply.think.Set("Weighing the funnel numbers first.\nThen the second line of reasoning.")
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -34,22 +35,28 @@ func TestThinkingFoldOpensAndCloses(t *testing.T) {
 	if !tt.HasText("Thinking") {
 		t.Fatalf("no thinking fold: %q", tt.Texts())
 	}
-	if tt.HasText("Weighing the funnel") {
-		t.Fatal("the reasoning text shows while the fold is closed")
+	if !tt.HasText("Weighing the funnel numbers first.") {
+		t.Fatalf("the closed fold does not preview the first line: %q", tt.Texts())
+	}
+	if tt.HasText("Then the second line") {
+		t.Fatal("the closed fold shows past its first-line preview")
 	}
 	if err := tt.Click("Thinking"); err != nil {
 		t.Fatalf("open the thinking fold: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("Weighing the funnel numbers step by step.") {
+	if !tt.HasText("Then the second line of reasoning.") {
 		t.Fatalf("the reasoning text did not show: %q", tt.Texts())
 	}
 	if err := tt.Click("Thinking"); err != nil {
 		t.Fatalf("close the thinking fold: %v", err)
 	}
 	tt.Frame()
-	if tt.HasText("Weighing the funnel") {
+	if tt.HasText("Then the second line") {
 		t.Fatal("the reasoning text still shows after closing the fold")
+	}
+	if !tt.HasText("Weighing the funnel numbers first.") {
+		t.Fatalf("the closed fold lost its preview: %q", tt.Texts())
 	}
 }
 
@@ -166,7 +173,7 @@ func TestLineDelta(t *testing.T) {
 // beside the transcript, and comes back when the chat is rebuilt.
 func TestThinkingFromChatReasoningStream(t *testing.T) {
 	isolateProfile(t)
-	const reasoning = "Weigh the funnel numbers first."
+	const reasoning = "Weigh the funnel numbers first.\nThen check the edges."
 	_, baseURL := newFakeModel(t, modelTurn{reasoning: reasoning, text: "42"})
 	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "gpt-4.1-mini", Theme: "dark", Approval: "auto"})
 	tt := ui.NewTester(a.view, 1120, 760)
@@ -183,8 +190,8 @@ func TestThinkingFromChatReasoningStream(t *testing.T) {
 	if !tt.HasText("Thinking") {
 		t.Fatalf("no thinking fold: %q", tt.Texts())
 	}
-	if tt.HasText("Weigh the funnel") {
-		t.Fatal("the reasoning text shows while the fold is closed")
+	if tt.HasText("Then check the edges") {
+		t.Fatal("the closed fold shows past its first-line preview")
 	}
 	if err := tt.Click("Thinking"); err != nil {
 		t.Fatalf("open the thinking fold: %v", err)

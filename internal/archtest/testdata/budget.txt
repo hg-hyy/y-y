@@ -78,7 +78,13 @@ cmd/yyrelay 142 0
 # with a reveal eye, empty.go prompt cards, replyactions.go press motion and
 # copy-to-check, context meter tone colours, motion_budget_test.go frame
 # budgets.
-internal/app 30244 30361
+# internal/app prod 30244 -> 31102, test 30361 -> 31295: dsh-Go UI borrow
+# batch 2 (P1 items 7-14) - streamrow.go/stepview.go unified process rows,
+# thinking.go three-line live window, activity.go composer strip,
+# trajectory.go run trajectory dialog, turnchanges.go change summary card,
+# textclip.go head/tail output clipping, replyMenu/messageMenu + mobile
+# PopoverMenu long-press menu, with their tests.
+internal/app 31102 31295
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

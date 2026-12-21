@@ -12,6 +12,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"yy/internal/audit"
 	"yy/internal/ui/kit"
 	"yy/internal/yyhome"
 )
@@ -96,14 +97,56 @@ func (a *app) copiedTurn(t *turn) bool {
 	return t != nil && a.copied != nil && a.copied.Get() == t.id
 }
 
-// replyMore is the "..." button: the less used actions on a reply.
+// replyMenu builds the actions menu of a reply, shared by its "..." button
+// and by a right click or long press on the reply itself: a preview line,
+// the actions, then opening a new chat from it (a fork) at the end.
+func (a *app) replyMenu(t *turn) func(m *ui.Menu) {
+	return func(m *ui.Menu) {
+		if p := oneLineText(audit.MaskSecrets(strings.TrimSpace(t.text.Peek()), false), 48); p != "" {
+			m.Item(p).Disabled(true)
+			m.Separator()
+		}
+		m.Item(tr("Copy reply", "复制回复")).OnClick(func() { a.copyReply(t) })
+		m.Item(tr("Copy as quote", "复制为引用")).OnClick(func() { a.copyReplyQuote(t) })
+		m.Item(tr("Export this reply", "导出这条回复")).OnClick(func() { a.exportReply(t) })
+		m.Item(func() string {
+			if a.speakingTurn() == t.id {
+				return tr("Stop reading", "停止朗读")
+			}
+			return tr("Read aloud", "朗读")
+		}()).OnClick(func() { a.toggleSpeak(t) })
+		m.Item(tr("Regenerate", "重新生成")).OnClick(func() { a.regenerate(t) })
+		m.Item(tr("Share", "分享")).OnClick(func() { a.shareChat(t) })
+		m.Separator()
+		m.Item(tr("Fork chat", "分叉聊天")).OnClick(func() { a.forkChat() })
+	}
+}
+
+// messageMenu builds the actions menu of one of the reader's own messages:
+// a preview line, then copying it and editing it where it sits.
+func (a *app) messageMenu(t *turn) func(m *ui.Menu) {
+	return func(m *ui.Menu) {
+		if p := oneLineText(audit.MaskSecrets(strings.TrimSpace(t.text.Peek()), false), 48); p != "" {
+			m.Item(p).Disabled(true)
+			m.Separator()
+		}
+		m.Item(tr("Copy message", "复制消息")).OnClick(func() { a.copyMessage(t) })
+		m.Item(tr("Edit message", "编辑消息")).OnClick(func() { a.beginEdit(t) })
+	}
+}
+
+// copyMessage copies one of the reader's own messages to the clipboard.
+func (a *app) copyMessage(t *turn) {
+	a.c.WriteClipboard(t.text.Peek())
+	a.c.Toast(tr("Copied", "已复制"))
+}
+
+// replyMore is the "..." button: the same actions menu a right click on the
+// reply opens.
 func (a *app) replyMore(t *turn) {
 	ui.ButtonBase().Label(tr("More reply actions", "更多回复操作")).
 		Tooltip(tr("More reply actions", "更多回复操作")).
-		PopoverMenuButton(func(m *ui.Menu) {
-			m.Item(tr("Copy as quote", "复制为引用")).OnClick(func() { a.copyReplyQuote(t) })
-			m.Item(tr("Export this reply", "导出这条回复")).OnClick(func() { a.exportReply(t) })
-		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).
+		PopoverMenuButton(a.replyMenu(t), ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).
 		Style(s.Width(24), s.Height(24), s.Radius(7), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgFieldHover))).
 		Children(func() { ui.Icon(kit.DotsIcon).Style(s.FontSize(13), s.TextColor(fgMuted)) })

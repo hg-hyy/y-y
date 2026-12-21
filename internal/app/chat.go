@@ -67,6 +67,9 @@ type turn struct {
 	// atts are the images pasted with this message, shown in its bubble.
 	atts  []*attachment
 	began time.Time
+	// firstText splits TTFT from decoding; finishedAt fixes a finished span.
+	firstText  time.Time
+	finishedAt time.Time
 	// store is the chat's transcript, which the run reads and writes.
 	store *transcript.Store
 	// start is where this message's turn begins in the transcript: the index
@@ -406,6 +409,7 @@ func (a *app) done(t *turn) {
 				st.done.Set(true)
 			}
 		}
+		t.finishedAt = time.Now()
 		t.done.Set(true)
 		c := a.endTurnOf(t)
 		// A remote prompt waiting on this chat runs next, once the chat is

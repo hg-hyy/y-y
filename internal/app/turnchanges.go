@@ -1,0 +1,135 @@
+// The change summary under a finished reply: how many files the turn
+// changed and by how many lines, the first few files by name, and a way to
+// open the Changes tab beside the chat.
+package app
+
+import (
+	"fmt"
+	"path/filepath"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"yy/internal/ui/kit"
+)
+
+// turnChangeListMax is how many files the card lists before folding the
+// rest into a count.
+const turnChangeListMax = 3
+
+// fileChange is one file a turn changed, summed over every step that
+// touched it.
+type fileChange struct {
+	Path           string
+	Name           string
+	Added, Removed int
+	Count          int
+}
+
+// turnFileChanges collects the files a turn's steps changed, in the order
+// they were first touched, with the added and removed lines summed over
+// every step that touched each file. A step without a file change, or
+// without details, contributes nothing.
+func turnFileChanges(steps []*step) []fileChange {
+	var out []fileChange
+	for _, st := range steps {
+		if st == nil || st.detail == nil {
+			continue
+		}
+		d := st.detail.Peek()
+		if !d.HasFile || d.File == "" {
+			continue
+		}
+		found := false
+		for i := range out {
+			if sameFilePath(out[i].Path, d.File) {
+				out[i].Added += d.Added
+				out[i].Removed += d.Removed
+				out[i].Count++
+				found = true
+				break
+			}
+		}
+		if found {
+			continue
+		}
+		out = append(out, fileChange{
+			Path:    d.File,
+			Name:    filepath.Base(d.File),
+			Added:   d.Added,
+			Removed: d.Removed,
+			Count:   1,
+		})
+	}
+	return out
+}
+
+// turnChangeTotals sums the added and removed lines of the changed files.
+func turnChangeTotals(changes []fileChange) (added, removed int) {
+	for _, c := range changes {
+		added += c.Added
+		removed += c.Removed
+	}
+	return added, removed
+}
+
+// turnChangesSummary is the card's title line: how many files changed.
+func turnChangesSummary(n int) string {
+	if n == 1 {
+		return tr("Changed 1 file", "改动了 1 个文件")
+	}
+	return fmt.Sprintf(tr("Changed %d files", "改动了 %d 个文件"), n)
+}
+
+// turnChangesCard shows under a finished reply that changed files: the
+// file count with the total added and removed lines, up to three files with
+// their own counts, and a footer that opens the Changes tab.
+func (a *app) turnChangesCard(t *turn) {
+	ui.Show(func() bool {
+		return t != nil && t.done != nil && t.done.Get() && len(turnFileChanges(t.steps.Peek())) > 0
+	}, func() {
+		changes := turnFileChanges(t.steps.Peek())
+		added, removed := turnChangeTotals(changes)
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(560), s.Padding(9, 12), s.Radius(12),
+			s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgLine), s.Gap(6)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
+				ui.Icon(kit.DiffIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
+				ui.Text(turnChangesSummary(len(changes))).
+					Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText),
+						s.Grow(1), s.MinWidth(0), s.MaxLines(1))
+				ui.Text(fmt.Sprintf("+%d", added)).Style(s.FontSize(11.5), s.TextColor(fgStepAdd), s.MaxLines(1))
+				ui.Text(fmt.Sprintf("-%d", removed)).Style(s.FontSize(11.5), s.TextColor(fgDanger), s.MaxLines(1))
+			})
+			for i, c := range changes {
+				if i >= turnChangeListMax {
+					break
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
+					ui.Text(c.Name).Style(s.FontSize(12), s.TextColor(fgMuted), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
+					ui.Text(fmt.Sprintf("+%d", c.Added)).Style(s.FontSize(11), s.TextColor(fgStepAdd), s.MaxLines(1))
+					ui.Text(fmt.Sprintf("-%d", c.Removed)).Style(s.FontSize(11), s.TextColor(fgDanger), s.MaxLines(1))
+				})
+			}
+			if extra := len(changes) - turnChangeListMax; extra > 0 {
+				ui.Text(fmt.Sprintf(tr("and %d more files", "另有 %d 个文件"), extra)).
+					Style(s.FontSize(11), s.TextColor(fgFaint))
+			}
+			ui.ButtonBase().Label(tr("View changes", "查看改动")).
+				Tooltip(tr("Open the Changes tab", "在右侧打开改动对比")).
+				OnClick(a.openTurnChanges).
+				Style(s.AlignSelf(s.Start), s.Height(24), s.Padding(2, 4), s.Radius(6), s.Align(s.Center),
+					s.Gap(3), s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
+				Children(func() {
+					ui.Text(tr("View changes", "查看改动")).Style(s.FontSize(12), s.TextColor(fgAccent))
+					ui.Icon(kit.ChevronRightIcon).Style(s.FontSize(10), s.TextColor(fgAccent))
+				})
+		})
+	}, nil)
+}
+
+// openTurnChanges opens the panel on its Changes tab.
+func (a *app) openTurnChanges() {
+	a.refreshDiff()
+	a.panel.Set(true)
+	a.panelTab.Set(tabDiff)
+}

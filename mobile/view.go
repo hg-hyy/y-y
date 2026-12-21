@@ -211,7 +211,7 @@ func (a *app) lineView(ln chatLine, last bool) {
 	switch ln.kind {
 	case "user":
 		reveal := ui.NewSignal(false)
-		ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(2)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(2)).PopoverMenu(a.lineMenu(ln)).Children(func() {
 			ui.Text(func() string { return audit.MaskSecrets(ln.text, reveal.Get()) }).
 				Style(s.FontSize(14), s.TextColor(s.Palette.AccentText),
 					s.Background(s.Palette.Accent), s.Padding(8, 12), s.Radius(12))
@@ -220,7 +220,8 @@ func (a *app) lineView(ln chatLine, last bool) {
 	case "yy":
 		reveal := ui.NewSignal(false)
 		ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(12),
-			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).
+			PopoverMenu(a.lineMenu(ln)).Children(func() {
 			ui.Text(func() string { return audit.MaskSecrets(ln.text, reveal.Get()) }).
 				Style(s.FontSize(14), s.TextColor(s.Palette.Text), s.Width(s.Fill))
 			a.secretToggle(ln.text, reveal)
@@ -244,6 +245,39 @@ func (a *app) lineView(ln chatLine, last bool) {
 	default:
 		ui.Text(audit.MaskSecrets(ln.text, false)).Style(bodyText)
 	}
+}
+
+// lineMenu is the long-press menu of a chat message on the phone: copy it,
+// or quote it into the composer. A long press on the message opens the same
+// menu the desktop shows on a right click, drawn in the window.
+func (a *app) lineMenu(ln chatLine) func(m *ui.Menu) {
+	return func(m *ui.Menu) {
+		m.Item("复制").OnClick(func() { a.copyLine(ln.text) })
+		m.Item("引用到输入框").OnClick(func() { a.quoteLine(ln.text) })
+	}
+}
+
+// copyLine puts a message on the clipboard and says so.
+func (a *app) copyLine(text string) {
+	if a.ctx == nil {
+		return
+	}
+	a.ctx.WriteClipboard(text)
+	a.ctx.Toast("已复制")
+}
+
+// quoteLine adds a message to the composer as a Markdown quote, each line
+// prefixed, so the next message can answer it directly.
+func (a *app) quoteLine(text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = "> " + l
+	}
+	a.draft.Set(a.draft.Peek() + strings.Join(lines, "\n") + "\n")
 }
 
 // secretToggle is the button that shows and hides the credentials of a
