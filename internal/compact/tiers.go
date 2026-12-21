@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/microsoft/agent-framework-go/agent/compaction"
 	"github.com/microsoft/agent-framework-go/message"
@@ -179,9 +180,12 @@ func pruneMessage(m *message.Message, save func(callID, full string) string) (*m
 
 // truncateToolResult keeps the first and last pruneKeepLines lines of a long
 // tool result (or the first and last runes of a long single-line result) and
-// puts a marker between them naming how many characters were dropped.
+// puts a marker between them naming how many characters were dropped. Every
+// length and count here is in runes: mixing bytes for the threshold with
+// runes for the kept text made CJK results prune at the wrong size and report
+// a "chars pruned" number that was really bytes.
 func truncateToolResult(s string, save func(callID, full string) string, callID string) (string, bool) {
-	if len(s) <= pruneMinChars {
+	if utf8.RuneCountInString(s) <= pruneMinChars {
 		return s, false
 	}
 	trimmed := strings.TrimRight(s, "\n")
@@ -202,7 +206,7 @@ func truncateToolResult(s string, save func(callID, full string) string, callID 
 		head = string(runes[:keep])
 		tail = string(runes[len(runes)-keep:])
 	}
-	dropped := len(s) - len(head) - len(tail)
+	dropped := utf8.RuneCountInString(s) - utf8.RuneCountInString(head) - utf8.RuneCountInString(tail)
 	if dropped < 0 {
 		dropped = 0
 	}

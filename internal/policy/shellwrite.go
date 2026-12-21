@@ -1,10 +1,7 @@
 package policy
 
 import (
-	"os"
-	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 )
 
@@ -163,8 +160,14 @@ var inlineWriteMarker = regexp.MustCompile(`(?i)(open\s*\([^)]*['"][rbt]*[wax+][
 	`|File\.(write|delete|rename|open)|truncate)`)
 
 // shellTextInterpreterWrites walks the simple commands of text and reports
-// whether one runs inline code or an in-place edit that writes files.
+// whether one runs inline code or an in-place edit that writes files. It also
+// covers an interpreter reading its code from stdin or a heredoc
+// (python - <<'EOF' ... EOF): the code sits outside the command line, so the
+// path heuristic cannot resolve it either.
 func shellTextInterpreterWrites(text string) bool {
+	if stdinInterpreterWrite(text) {
+		return true
+	}
 	for _, seg := range shellSegments(text) {
 		start := 0
 		for start < len(seg) && seg[start].op {
@@ -209,6 +212,80 @@ func shellTextInterpreterWrites(text string) bool {
 			if code := inlineCode(args); code != "" && inlineWriteMarker.MatchString(code) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// stdinInterpreterBases are the interpreters whose code can come from stdin
+// or a heredoc instead of an inline flag.
+var stdinInterpreterBases = map[string]bool{
+	"python": true, "python3": true, "py": true, "node": true,
+	"deno": true, "ruby": true, "php": true, "perl": true,
+}
+
+// stdinInterpreterWrite reports whether a command line feeds an interpreter
+// from stdin or a heredoc and the text carries a file-write marker. The
+// heredoc body is separate lines, so the check is over the whole text.
+func stdinInterpreterWrite(text string) bool {
+	if !inlineWriteMarker.MatchString(text) {
+		return false
+	}
+	for _, line := range strings.Split(text, "\n") {
+		for _, part := range splitShellLine(line) {
+			fields := strings.Fields(part)
+			if len(fields) == 0 {
+				continue
+			}
+			if !stdinInterpreterBases[shellBase(fields[0])] {
+				continue
+			}
+			if strings.Contains(part, "<<") || hasStdinDash(fields[1:]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// splitShellLine splits one command line at ; | & outside quotes.
+func splitShellLine(line string) []string {
+	var parts []string
+	var b strings.Builder
+	quote := byte(0)
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+				continue
+			}
+			b.WriteByte(c)
+			continue
+		}
+		switch c {
+		case '\'', '"':
+			quote = c
+		case ';', '|', '&':
+			if c == '&' && i+1 < len(line) && line[i+1] == '&' {
+				i++
+			}
+			parts = append(parts, b.String())
+			b.Reset()
+		default:
+			b.WriteByte(c)
+		}
+	}
+	parts = append(parts, b.String())
+	return parts
+}
+
+// hasStdinDash reports whether an interpreter argument list asks it to read
+// the program from stdin ("-" on its own).
+func hasStdinDash(args []string) bool {
+	for _, a := range args {
+		if a == "-" {
+			return true
 		}
 	}
 	return false
@@ -350,88 +427,4 @@ func isCmdFlag(w string) bool {
 	}
 	c := w[1]
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '?'
-}
-
-var (
-	drivePath  = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
-	gitBashAbs = regexp.MustCompile(`^/([A-Za-z])/(.*)$`)
-)
-
-// pathOutsideWorkspace reports whether a path token names a location outside
-// root. Relative paths are resolved against root; ~ and well-known home
-// variables are expanded; device names and URLs are ignored.
-func pathOutsideWorkspace(root, raw string) bool {
-	p := strings.TrimSpace(raw)
-	p = strings.Trim(p, `"'`)
-	p = strings.TrimRight(p, `,;:)`)
-	if p == "" || p == "-" || strings.Contains(p, "://") {
-		return false
-	}
-	low := strings.ToLower(p)
-	switch low {
-	case "/dev/null", "/dev/stdout", "/dev/stderr", "nul", "$null", "con", "prn", "aux":
-		return false
-	}
-	if expanded, ok := expandHomePath(p); ok {
-		p = expanded
-	}
-	if strings.HasPrefix(p, "$") || strings.HasPrefix(p, "%") {
-		// A variable we cannot resolve: not judged here.
-		return false
-	}
-	if runtime.GOOS != "windows" && drivePath.MatchString(p) {
-		return true
-	}
-	if m := gitBashAbs.FindStringSubmatch(p); m != nil {
-		p = strings.ToUpper(m[1]) + `:\` + strings.ReplaceAll(m[2], "/", `\`)
-	}
-	abs := p
-	if !isAbsPath(p) {
-		abs = filepath.Join(root, p)
-	}
-	return !withinRoot(root, abs)
-}
-
-// expandHomePath expands a leading ~, $HOME, ${HOME}, %USERPROFILE% or
-// $env:USERPROFILE to the home folder. It reports false when nothing matched.
-func expandHomePath(p string) (string, bool) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return p, false
-	}
-	low := strings.ToLower(p)
-	for _, prefix := range []string{"$env:userprofile", "$env:home", "${home}", "$home", "%userprofile%"} {
-		if strings.HasPrefix(low, prefix) {
-			rest := strings.TrimLeft(p[len(prefix):], `/\`)
-			return filepath.Join(home, rest), true
-		}
-	}
-	if p == "~" {
-		return home, true
-	}
-	if strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
-		return filepath.Join(home, p[2:]), true
-	}
-	return p, false
-}
-
-func isAbsPath(p string) bool {
-	if filepath.IsAbs(p) || drivePath.MatchString(p) || strings.HasPrefix(p, `\\`) {
-		return true
-	}
-	return runtime.GOOS == "windows" && strings.HasPrefix(p, "/")
-}
-
-func withinRoot(root, p string) bool {
-	r := filepath.Clean(root)
-	q := filepath.Clean(p)
-	if runtime.GOOS == "windows" {
-		r = strings.ToLower(r)
-		q = strings.ToLower(q)
-	}
-	rel, err := filepath.Rel(r, q)
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }

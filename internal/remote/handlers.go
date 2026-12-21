@@ -93,6 +93,12 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, pairResponse{DeviceID: dev.ID, Token: token, Scopes: dev.Scopes})
 }
 
+// remoteIsLoopback reports whether the request came straight from this
+// machine. It trusts r.RemoteAddr, so it assumes the server listens directly
+// with no reverse proxy in front: behind a local proxy every proxied request
+// would look like loopback and reach /devices and DELETE /devices/<id>
+// without device auth. If a proxy is ever supported, loopback-only access
+// must also require a local token or an explicit allow-proxy setting.
 func remoteIsLoopback(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

@@ -72,7 +72,9 @@ func TestProgramBlacklist(t *testing.T) {
 	if len(list) != 2 || list[0].Name != "curl" || list[0].Disabled {
 		t.Fatalf("re-adding curl left %+v", list)
 	}
-	// An unsigned file is shown but not applied until confirmed.
+	// An unsigned file is shown but not trusted on its own; the blacklist
+	// fails closed, so the last signed copy and the file's entries both stay
+	// enforced until the file is confirmed.
 	dir, _ := yyhome.Dir()
 	path := filepath.Join(dir, programsFile)
 	raw := []byte(`{"programs":[{"name":"wget"}]}`)
@@ -83,8 +85,11 @@ func TestProgramBlacklist(t *testing.T) {
 	if err != nil || signed || len(list) != 1 || list[0].Name != "wget" {
 		t.Fatalf("unsigned file: %+v signed=%v err=%v", list, signed, err)
 	}
-	if got := BlockedProgram("bash", `{"command":"wget https://x"}`); got != "" {
-		t.Errorf("an unsigned blacklist blocked %q", got)
+	if got := BlockedProgram("bash", `{"command":"wget https://x"}`); got != "wget" {
+		t.Errorf("an unsigned blacklist failed open for wget (got %q)", got)
+	}
+	if got := BlockedProgram("bash", `{"command":"curl https://x"}`); got != "curl" {
+		t.Errorf("an unsigned blacklist dropped the last signed entry curl (got %q)", got)
 	}
 	if err := AddProgram("nc", ""); err == nil {
 		t.Fatal("AddProgram over an unsigned file was allowed")
@@ -94,6 +99,9 @@ func TestProgramBlacklist(t *testing.T) {
 	}
 	if got := BlockedProgram("bash", `{"command":"wget https://x"}`); got != "wget" {
 		t.Errorf("a confirmed blacklist did not block wget (got %q)", got)
+	}
+	if got := BlockedProgram("bash", `{"command":"curl https://x"}`); got != "" {
+		t.Errorf("after confirming a file without curl, curl was still blocked by %q", got)
 	}
 	if err := RemoveProgram("wget"); err != nil {
 		t.Fatal(err)
@@ -138,14 +146,81 @@ func TestProgramBlocker(t *testing.T) {
 	if got := ProgramBlocker()(`C:\Windows\System32\curl.exe`); got != "" {
 		t.Errorf("a disabled entry still blocked %q", got)
 	}
-	// An unsigned file is not applied at runtime either.
+	// An unsigned file still applies at runtime: the last signed copy stays
+	// enforced and the entries the file names are added to it.
 	dir, _ := yyhome.Dir()
 	if err := os.WriteFile(filepath.Join(dir, programsFile),
 		[]byte(`{"programs":[{"name":"wget"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	b = ProgramBlocker()
+	if b == nil {
+		t.Fatal("an unsigned blacklist returned no blocker")
+	}
+	if got := b(`C:\Windows\System32\wget.exe`); got != "wget" {
+		t.Errorf("blocker(wget.exe) with an unsigned file = %q, want wget", got)
+	}
+	if got := b(`C:\Python\python3.12.exe`); got != "python3.12" {
+		t.Errorf("blocker(python3.12.exe) lost the last signed entry: %q", got)
+	}
+	if got := b(`C:\Windows\System32\curl.exe`); got != "" {
+		t.Errorf("a disabled entry was revived by the unsigned file: %q", got)
+	}
+}
+
+// TestProgramBlacklistFailsClosed checks a tampered, corrupted or deleted
+// blacklist file never turns the runtime checks into "nothing is blocked":
+// the last signed copy stays enforced, and a fresh install with no file at
+// all is still empty.
+func TestProgramBlacklistFailsClosed(t *testing.T) {
+	guardFixture(t)
+	// Fresh install: no file, nothing blocked.
+	if got := BlockedProgram("bash", `{"command":"curl https://x"}`); got != "" {
+		t.Fatalf("fresh install blocked %q", got)
+	}
 	if b := ProgramBlocker(); b != nil {
-		t.Fatal("an unsigned blacklist returned a blocker")
+		t.Fatal("fresh install returned a blocker")
+	}
+	if err := AddProgram("curl", ""); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := yyhome.Dir()
+	path := filepath.Join(dir, programsFile)
+	// Corrupt the file: the last signed copy stays enforced, command text
+	// and runtime alike.
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := BlockedProgram("bash", `{"command":"curl https://x"}`); got != "curl" {
+		t.Fatalf("corrupt blacklist let curl through (got %q)", got)
+	}
+	if b := ProgramBlocker(); b == nil || b(`C:\Windows\System32\curl.exe`) != "curl" {
+		t.Fatal("corrupt blacklist dropped the runtime check")
+	}
+	// Delete the file: the last signed copy still applies, so deleting the
+	// file cannot unblock a program.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if got := BlockedProgram("bash", `{"command":"curl https://x"}`); got != "curl" {
+		t.Fatalf("deleting the blacklist file unblocked curl (got %q)", got)
+	}
+	// Disabling an entry in an unsigned file does not weaken the signed one.
+	if err := os.WriteFile(path, []byte(`{"programs":[{"name":"curl","disabled":true}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := BlockedProgram("bash", `{"command":"curl https://x"}`); got != "curl" {
+		t.Fatalf("an unsigned file switched a signed entry off (got %q)", got)
+	}
+	// Clearing the blacklist in yy removes the last signed copy too.
+	if err := ClearPrograms(); err != nil {
+		t.Fatal(err)
+	}
+	if got := BlockedProgram("bash", `{"command":"curl https://x"}`); got != "" {
+		t.Fatalf("after ClearPrograms curl was still blocked by %q", got)
+	}
+	if b := ProgramBlocker(); b != nil {
+		t.Fatal("after ClearPrograms a blocker remained")
 	}
 }
 

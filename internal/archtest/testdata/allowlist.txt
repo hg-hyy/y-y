@@ -7,5 +7,4 @@ internal/app/chat.go 557
 internal/app/sidebar.go 737
 internal/app/view.go 1217
 internal/approval/approval.go 546
-internal/policy/policy.go 676
 internal/transcript/store.go 908

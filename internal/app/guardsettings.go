@@ -54,8 +54,8 @@ func (a *app) settingsPrograms() {
 		}
 		switch {
 		case !signed:
-			ui.Text(tr("program_blacklist.json was changed outside yy and is ignored. Confirm it to let it apply:",
-				"program_blacklist.json 在 yy 之外被改动，目前不会生效。确认后才会生效：")).
+			ui.Text(tr("program_blacklist.json was changed outside yy. Until you confirm it, the last confirmed list and the entries in this file both stay enforced:",
+				"program_blacklist.json 在 yy 之外被改动。确认前，上一次确认的列表和该文件里的条目都会继续生效：")).
 				Style(s.FontSize(11.5), s.TextColor(fgDanger))
 			for _, p := range list {
 				ui.Text(programLine(p)).Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(1))

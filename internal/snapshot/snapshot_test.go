@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -73,6 +74,9 @@ func TestTakeAndUndoRestoresShellChanges(t *testing.T) {
 	want := []string{"a.txt", "added.txt", "newdir/deep.txt", "sub/b.txt"}
 	if strings.Join(res.Restored, ",") != strings.Join(want, ",") {
 		t.Fatalf("restored = %v, want %v", res.Restored, want)
+	}
+	if got := strings.Join(res.Removed, ","); got != "added.txt,newdir/deep.txt" {
+		t.Fatalf("removed = %q, want the files the turn created", got)
 	}
 	if got := readFile(t, filepath.Join(root, "a.txt")); got != "one\n" {
 		t.Fatalf("a.txt = %q, want restored content", got)
@@ -407,5 +411,128 @@ func TestCheckerReusesRuleset(t *testing.T) {
 	}
 	if err := chk.validate(second, "chat-2", root); err == nil {
 		t.Fatal("another chat's snapshot was accepted after a valid one")
+	}
+}
+
+// TestUndoRefusesAcrossSkippedTurn reproduces the F2 probe: turn 1 has a
+// snapshot, turn 2's snapshot fails because the workspace holds a file over
+// MaxFileBytes, and /undo must refuse instead of falling back to turn 1 and
+// deleting the files turn 2 created. The skip marker makes /diff show why.
+func TestUndoRefusesAcrossSkippedTurn(t *testing.T) {
+	root := t.TempDir()
+	store := New(t.TempDir())
+	writeFile(t, filepath.Join(root, "a.txt"), "one\n")
+	if _, err := store.Take("chat-1", 1, root); err != nil {
+		t.Fatalf("turn 1 snapshot: %v", err)
+	}
+	writeFile(t, filepath.Join(root, "build.bin"), strings.Repeat("x", MaxFileBytes+1))
+	writeFile(t, filepath.Join(root, "new.txt"), "new\n")
+	if _, err := store.Take("chat-1", 2, root); err == nil {
+		t.Fatal("turn 2 snapshot accepted a file over MaxFileBytes")
+	}
+	skips := store.Skips("chat-1")
+	if len(skips) != 1 || skips[0].Turn != 2 || !strings.Contains(skips[0].Reason, "larger than") {
+		t.Fatalf("skip markers = %+v, want one for turn 2 naming the oversize file", skips)
+	}
+
+	checkUntouched := func(label string) {
+		t.Helper()
+		for _, p := range []string{"a.txt", "build.bin", "new.txt"} {
+			if _, err := os.Stat(filepath.Join(root, p)); err != nil {
+				t.Fatalf("%s: %s disappeared: %v", label, p, err)
+			}
+		}
+		if got := readFile(t, filepath.Join(root, "a.txt")); got != "one\n" {
+			t.Fatalf("%s: a.txt = %q, want untouched", label, got)
+		}
+		if metas := store.List("chat-1"); len(metas) != 1 || metas[0].Undone {
+			t.Fatalf("%s: snapshots = %+v, want turn 1 still available", label, metas)
+		}
+	}
+
+	// The app passes the chat's current turn.
+	_, ok, err := store.UndoLastFor("chat-1", root, 2)
+	var refused *UndoRefused
+	if !errors.As(err, &refused) {
+		t.Fatalf("UndoLastFor = ok=%v err=%v, want *UndoRefused", ok, err)
+	}
+	if ok || refused.Turn != 1 || refused.Gap != 2 || !strings.Contains(refused.Reason, "larger than") {
+		t.Fatalf("refusal = %+v ok=%v, want turn 1 blocked by turn 2 skip", refused, ok)
+	}
+	checkUntouched("UndoLastFor")
+
+	// Even without the current turn the skip marker blocks the walk back.
+	_, ok, err = store.UndoLast("chat-1", root)
+	if !errors.As(err, &refused) || ok || refused.Turn != 1 || refused.Gap != 2 {
+		t.Fatalf("UndoLast = ok=%v err=%v, want the same refusal", ok, err)
+	}
+	checkUntouched("UndoLast")
+}
+
+// TestUndoRefusesStaleNewestTurn checks the freshness check catches a newest
+// turn with no snapshot even when no skip marker was written (for example a
+// crash before the marker landed): the current turn being newer than every
+// snapshot refuses the undo.
+func TestUndoRefusesStaleNewestTurn(t *testing.T) {
+	root := t.TempDir()
+	store := New(t.TempDir())
+	writeFile(t, filepath.Join(root, "a.txt"), "one\n")
+	if _, err := store.Take("chat-1", 1, root); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "new.txt"), "new\n")
+	_, ok, err := store.UndoLastFor("chat-1", root, 2)
+	var refused *UndoRefused
+	if !errors.As(err, &refused) || ok {
+		t.Fatalf("UndoLastFor = ok=%v err=%v, want *UndoRefused", ok, err)
+	}
+	if !refused.Stale || refused.Turn != 1 || refused.Gap != 2 {
+		t.Fatalf("refusal = %+v, want stale gap turn 2 over snapshot 1", refused)
+	}
+	if _, err := os.Stat(filepath.Join(root, "new.txt")); err != nil {
+		t.Fatalf("new.txt was removed by a refused undo: %v", err)
+	}
+	if got := readFile(t, filepath.Join(root, "a.txt")); got != "one\n" {
+		t.Fatalf("a.txt = %q, want untouched", got)
+	}
+}
+
+// TestSkipMarkerTamperIgnored checks a skip marker rewritten outside yy is
+// ignored: it neither invents a refusal nor hides one the freshness check
+// still catches.
+func TestSkipMarkerTamperIgnored(t *testing.T) {
+	root := t.TempDir()
+	store := New(t.TempDir())
+	writeFile(t, filepath.Join(root, "a.txt"), "one\n")
+	if _, err := store.Take("chat-1", 1, root); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "big.bin"), strings.Repeat("x", MaxFileBytes+1))
+	if _, err := store.Take("chat-1", 2, root); err == nil {
+		t.Fatal("turn 2 snapshot accepted a file over MaxFileBytes")
+	}
+	marker := filepath.Join(store.skippedDir("chat-1"), "turn-0002.json")
+	data, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(data, &obj); err != nil {
+		t.Fatal(err)
+	}
+	obj["reason"] = "forged"
+	forged, err := json.Marshal(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, forged, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if skips := store.Skips("chat-1"); len(skips) != 0 {
+		t.Fatalf("forged skip marker was trusted: %+v", skips)
+	}
+	// Without the marker the app's current-turn check still refuses.
+	if _, _, err := store.UndoLastFor("chat-1", root, 2); !errors.As(err, new(*UndoRefused)) {
+		t.Fatalf("UndoLastFor after forged marker = %v, want refusal", err)
 	}
 }

@@ -112,74 +112,96 @@ func TestCheckReadUsesTheSameBoundary(t *testing.T) {
 // instead of failing on setup.
 func linkDir(t *testing.T, target, dst string) bool {
 	t.Helper()
-	if err := os.Symlink(target, dst); err == nil {
+	if linkDirAs(t, "symlink", target, dst) {
 		return true
 	}
-	if runtime.GOOS == "windows" {
-		cmd := exec.Command("cmd", "/c", "mklink", "/J", dst, target)
-		if out, err := cmd.CombinedOutput(); err == nil {
-			t.Cleanup(func() { _ = os.Remove(dst) })
-			return true
-		} else {
-			t.Logf("mklink /J failed: %v (%s)", err, out)
+	return linkDirAs(t, "junction", target, dst)
+}
+
+// linkDirAs makes one specific kind of directory link ("symlink" or
+// "junction") so tests can assert both branches instead of whichever the
+// machine happens to allow first.
+func linkDirAs(t *testing.T, kind, target, dst string) bool {
+	t.Helper()
+	switch kind {
+	case "symlink":
+		if err := os.Symlink(target, dst); err != nil {
+			t.Logf("symlink %s -> %s unavailable: %v", dst, target, err)
+			return false
 		}
+	case "junction":
+		if runtime.GOOS != "windows" {
+			return false
+		}
+		cmd := exec.Command("cmd", "/c", "mklink", "/J", dst, target)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Logf("mklink /J %s -> %s failed: %v (%s)", dst, target, err, out)
+			return false
+		}
+	default:
+		return false
 	}
-	return false
+	t.Cleanup(func() { _ = os.Remove(dst) })
+	return true
 }
 
 func TestResolveDeniesLinkEscape(t *testing.T) {
-	base := t.TempDir()
-	root := filepath.Join(base, "ws")
-	outside := filepath.Join(base, "secret")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(outside, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(outside, "key.txt"), []byte("secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(root, "link")
-	if !linkDir(t, outside, link) {
-		t.Skip("directory links are not available on this machine")
-	}
-	g := Guard{Mode: WorkspaceWrite, Root: root}
-
-	// Reading or overwriting a file through a link to outside is denied.
-	for _, p := range []string{filepath.Join("link", "key.txt"), filepath.Join("link", "new", "file.txt")} {
-		if _, err := g.CheckWrite(p); err == nil {
-			t.Errorf("CheckWrite(%q) through a link to outside was allowed", p)
-		} else {
-			var denied *Denied
-			if !errors.As(err, &denied) {
-				t.Errorf("CheckWrite(%q) error = %T (%v), want *Denied", p, err, err)
+	for _, kind := range []string{"symlink", "junction"} {
+		t.Run(kind, func(t *testing.T) {
+			base := t.TempDir()
+			root := filepath.Join(base, "ws")
+			outside := filepath.Join(base, "secret")
+			if err := os.MkdirAll(root, 0o755); err != nil {
+				t.Fatal(err)
 			}
-		}
-		if _, err := g.CheckRead(p); err == nil {
-			t.Errorf("CheckRead(%q) through a link to outside was allowed", p)
-		}
-	}
-	// A link that stays inside the workspace is allowed, and so is a new file
-	// under a real folder inside it.
-	if err := os.MkdirAll(filepath.Join(root, "real"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if !linkDir(t, filepath.Join(root, "real"), filepath.Join(root, "inner")) {
-		t.Skip("directory links are not available on this machine")
-	}
-	if _, err := g.CheckWrite(filepath.Join("inner", "a.txt")); err != nil {
-		t.Errorf("link staying inside the workspace was denied: %v", err)
-	}
-	if _, err := g.CheckWrite(filepath.Join("real", "new", "a.txt")); err != nil {
-		t.Errorf("new file under a real folder was denied: %v", err)
-	}
-	// A dangling file symlink pointing outside is still an escape.
-	dangling := filepath.Join(root, "dangling.txt")
-	if err := os.Symlink(filepath.Join(outside, "planted.txt"), dangling); err == nil {
-		if _, err := g.CheckWrite("dangling.txt"); err == nil {
-			t.Error("write through a dangling symlink to outside was allowed")
-		}
+			if err := os.MkdirAll(outside, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(outside, "key.txt"), []byte("secret"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(root, "link")
+			if !linkDirAs(t, kind, outside, link) {
+				t.Skipf("%s directory links are not available on this machine", kind)
+			}
+			g := Guard{Mode: WorkspaceWrite, Root: root}
+
+			// Reading or overwriting a file through a link to outside is denied.
+			for _, p := range []string{filepath.Join("link", "key.txt"), filepath.Join("link", "new", "file.txt"), filepath.Join("link", "sub", "new", "file.txt")} {
+				if _, err := g.CheckWrite(p); err == nil {
+					t.Errorf("CheckWrite(%q) through a %s to outside was allowed", p, kind)
+				} else {
+					var denied *Denied
+					if !errors.As(err, &denied) {
+						t.Errorf("CheckWrite(%q) error = %T (%v), want *Denied", p, err, err)
+					}
+				}
+				if _, err := g.CheckRead(p); err == nil {
+					t.Errorf("CheckRead(%q) through a %s to outside was allowed", p, kind)
+				}
+			}
+			// A link that stays inside the workspace is allowed, and so is a new file
+			// under a real folder inside it.
+			if err := os.MkdirAll(filepath.Join(root, "real"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if !linkDirAs(t, kind, filepath.Join(root, "real"), filepath.Join(root, "inner")) {
+				t.Skipf("%s directory links are not available on this machine", kind)
+			}
+			if _, err := g.CheckWrite(filepath.Join("inner", "a.txt")); err != nil {
+				t.Errorf("link staying inside the workspace was denied: %v", err)
+			}
+			if _, err := g.CheckWrite(filepath.Join("real", "new", "a.txt")); err != nil {
+				t.Errorf("new file under a real folder was denied: %v", err)
+			}
+			// A dangling file symlink pointing outside is still an escape.
+			dangling := filepath.Join(root, "dangling.txt")
+			if err := os.Symlink(filepath.Join(outside, "planted.txt"), dangling); err == nil {
+				if _, err := g.CheckWrite("dangling.txt"); err == nil {
+					t.Error("write through a dangling symlink to outside was allowed")
+				}
+			}
+		})
 	}
 }
 

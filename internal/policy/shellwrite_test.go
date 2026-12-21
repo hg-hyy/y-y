@@ -62,6 +62,19 @@ func TestShellWritesOutside(t *testing.T) {
 		{`echo hi > /dev/null`, false},
 		{`echo hi > "$HOME/outside.txt"`, true},
 		{`echo hi > "$env:USERPROFILE\\outside.txt"`, true},
+		// A2: every spelling of the home variable and dd of= must be judged.
+		{`echo x > "$USERPROFILE\\outside.txt"`, true},
+		{`echo x > $USERPROFILE\\outside.txt`, true},
+		{`echo x > ${env:USERPROFILE}\\outside.txt`, true},
+		{`echo x > "${USERPROFILE}\\outside.txt"`, true},
+		{`echo x > ${USERPROFILE}\\outside.txt`, true},
+		{`echo x > %USERPROFILE%\\outside.txt`, true},
+		{`echo x > ${HOME}\\outside.txt`, true},
+		{`rm -rf ${env:USERPROFILE}\\..`, true},
+		{`dd of=C:\\outside.txt if=/dev/zero bs=1 count=1`, true},
+		{`dd if=/dev/zero of=out.txt bs=1 count=1`, false},
+		{`echo x > $UNRESOLVED`, false},
+		{`echo x > $UNRESOLVED/../outside.txt`, true},
 		{`Set-Content -Path a.txt -Value hi`, false},
 		{`Set-Content -Path ` + outside + ` -Value hi`, true},
 		{`Remove-Item -Recurse ../other`, true},
@@ -123,11 +136,27 @@ func TestInterpreterWrite(t *testing.T) {
 		`perl -e 'print 1'`,
 		`perl -Ilib -e 'print 1'`,
 		`python script.py`,
+		`python - <<'EOF'
+print(1)
+EOF`,
 		`go test ./...`,
 	}
 	for _, cmd := range no {
 		if InterpreterWrite("bash", bashArgs(cmd)) {
 			t.Errorf("InterpreterWrite(%q) = true, want false", cmd)
+		}
+	}
+	// A2: code fed through a heredoc or stdin with a write marker is an
+	// unverifiable write, even without an inline flag.
+	heredoc := []string{
+		"python - <<'EOF'\nopen(r'C:\\outside.txt','w').write('x')\nEOF",
+		"python3 - <<EOF\nfrom pathlib import Path\nPath('a.txt').write_text('x')\nEOF",
+		"node - <<'EOF'\nrequire('fs').writeFileSync('a.txt','x')\nEOF",
+		"python - <<'EOF'\nimport shutil\nshutil.rmtree('build')\nEOF",
+	}
+	for _, cmd := range heredoc {
+		if !InterpreterWrite("bash", bashArgs(cmd)) {
+			t.Errorf("InterpreterWrite(%q) = false, want true", cmd)
 		}
 	}
 	if InterpreterWrite("read_file", `{"path":"python -c open('a','w')"}`) {

@@ -111,6 +111,16 @@ func (a *app) wtRemove(force bool) {
 		d.note.Set(tr("Stop the run first: /worktree only changes folders between turns.", "请先停止正在运行的任务：/worktree 只能在两轮之间切换目录。"))
 		return
 	}
+	// A stored path that is not this chat's worktree folder is refused and
+	// forgotten before any risk check runs git in it.
+	if !validWorktreeDir(c.sid, c.worktree) {
+		if err := a.removeWorktree(c); err != nil {
+			a.persistMeta(c)
+			d.note.Set(tr("Could not remove the worktree: ", "无法移除工作树：") + err.Error())
+		}
+		a.refreshWorktreeDialog()
+		return
+	}
 	if !force {
 		if msg, blocked := a.worktreeOffBlock(c); blocked {
 			d.note.Set(msg)

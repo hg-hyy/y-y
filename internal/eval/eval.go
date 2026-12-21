@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -235,17 +236,34 @@ func PromptVersion(prompt string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// Fingerprint hashes the case set (canonical JSON), the model name and the
-// prompt version into a short id: runs with the same fingerprint are
-// comparable, runs with another are not.
+// Fingerprint hashes the case set (canonical JSON), the model name, the
+// prompt version and the running implementation into a short id: runs with
+// the same fingerprint are comparable, runs with another are not.
 func Fingerprint(cases []Case, model, promptVersion string) string {
+	return FingerprintFor(cases, model, promptVersion, "")
+}
+
+// FingerprintFor is Fingerprint with the judge model named too, so switching
+// the judge to another model changes the fingerprint as well. The
+// implementation identity (Go toolchain, module dependencies, tool table and
+// platform) is always part of it, so an upgraded build cannot pass an old
+// baseline.
+func FingerprintFor(cases []Case, model, promptVersion, judgeModel string) string {
+	return fingerprintWith(cases, model, promptVersion, judgeModel, implementationInfo())
+}
+
+// fingerprintWith is the pure fingerprint computation over explicit inputs,
+// so tests can vary the implementation identity without changing the build.
+func fingerprintWith(cases []Case, model, promptVersion, judgeModel string, impl implInfo) string {
 	sorted := append([]Case(nil), cases...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
 	raw, _ := json.Marshal(struct {
-		Cases         []Case `json:"cases"`
-		Model         string `json:"model"`
-		PromptVersion string `json:"prompt_version"`
-	}{sorted, model, promptVersion})
+		Cases         []Case   `json:"cases"`
+		Model         string   `json:"model"`
+		PromptVersion string   `json:"prompt_version"`
+		JudgeModel    string   `json:"judge_model,omitempty"`
+		Impl          implInfo `json:"impl"`
+	}{sorted, model, promptVersion, judgeModel, impl})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:8])
 }
@@ -262,19 +280,43 @@ const (
 type Options struct {
 	Model         string
 	PromptVersion string
-	Baseline      *BaselineRun
-	Judge         Judge
+	// JudgeModel names the judge model for the fingerprint. When empty and
+	// Judge implements JudgeNamer, its model name is used instead.
+	JudgeModel string
+	Baseline   *BaselineRun
+	Judge      Judge
 	// CaseTimeout bounds one case; zero uses DefaultCaseTimeout.
 	CaseTimeout time.Duration
 	// TotalBudget bounds the whole run; zero uses DefaultTotalBudget.
 	TotalBudget time.Duration
 }
 
+// JudgeNamer is optionally implemented by a Judge that can name the model it
+// calls, so switching the judge model changes the run's fingerprint.
+type JudgeNamer interface {
+	ModelName() string
+}
+
+// ModelName returns the judge model OpenAIJudge calls, the default when none
+// is set.
+func (j *OpenAIJudge) ModelName() string {
+	if m := strings.TrimSpace(j.Model); m != "" {
+		return m
+	}
+	return DefaultJudgeModel
+}
+
 // Run executes every case through r and returns the report. A case that fails
 // its expectations is "fail"; one that failed while the baseline for the same
 // fingerprint had it passing is "regressed".
 func Run(ctx context.Context, cases []Case, r Runner, opts Options) Report {
-	fp := Fingerprint(cases, opts.Model, opts.PromptVersion)
+	judgeModel := opts.JudgeModel
+	if judgeModel == "" {
+		if namer, ok := opts.Judge.(JudgeNamer); ok {
+			judgeModel = namer.ModelName()
+		}
+	}
+	fp := FingerprintFor(cases, opts.Model, opts.PromptVersion, judgeModel)
 	rep := Report{Fingerprint: fp, Model: opts.Model, PromptVersion: opts.PromptVersion}
 	base := opts.Baseline
 	if base != nil && base.Fingerprint != fp {

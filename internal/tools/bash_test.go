@@ -256,3 +256,30 @@ func TestTruncateTail(t *testing.T) {
 		t.Fatalf("tiny budget result is %d runes: %q", utf8.RuneCountInString(tiny), tiny)
 	}
 }
+
+// TestTruncateMiddleSmallBudget is the A4 regression: for every tiny max the
+// result must still fit in max runes and stay valid UTF-8.
+func TestTruncateMiddleSmallBudget(t *testing.T) {
+	texts := []string{
+		strings.Repeat("a", 400),
+		strings.Repeat("中", 400),
+		"prefix-" + strings.Repeat("x", 300) + "-suffix",
+	}
+	for _, text := range texts {
+		for max := 1; max <= 80; max++ {
+			got := TruncateMiddle(text, max)
+			if n := utf8.RuneCountInString(got); n > max {
+				t.Errorf("TruncateMiddle(%d runes, max=%d) = %d runes, want at most %d", utf8.RuneCountInString(text), max, n, max)
+			}
+			if !utf8.ValidString(got) {
+				t.Errorf("TruncateMiddle(max=%d) broke UTF-8", max)
+			}
+		}
+	}
+	for _, max := range []int{1, 2, 10, 27, 28, 29} {
+		got := TruncateMiddle(strings.Repeat("abcdef", 100), max)
+		if n := utf8.RuneCountInString(got); n > max {
+			t.Errorf("TruncateMiddle(max=%d) = %d runes, want at most %d", max, n, max)
+		}
+	}
+}

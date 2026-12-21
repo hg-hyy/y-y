@@ -120,3 +120,24 @@ func TestEvalCLIBaselineGateAndErrors(t *testing.T) {
 		t.Fatalf("unknown flag exit code = %d, want 2", code)
 	}
 }
+
+// TestEvalCLIRepeatVarianceGate checks -repeat runs the set more than once
+// and reports the pass-rate variance against the 0.10 gate, and that a
+// repeat count below 1 is a usage error.
+func TestEvalCLIRepeatVarianceGate(t *testing.T) {
+	dir := writeEvalCases(t, evalCLICase("cli-repeat", "hello world", "hello"))
+	missingBaseline := filepath.Join(t.TempDir(), "baseline.json")
+	var out, errb bytes.Buffer
+	code := RunEvalCLI([]string{"-cases", dir, "-baseline", missingBaseline, "-repeat", "3"}, &out, &errb)
+	if code != 0 {
+		t.Fatalf("-repeat 3 exit code = %d, want 0 (stderr %q)", code, errb.String())
+	}
+	if !strings.Contains(errb.String(), "3 runs, pass-rate variance 0.000 (gate: under 0.10)") {
+		t.Fatalf("stderr = %q, want the variance summary", errb.String())
+	}
+	out.Reset()
+	errb.Reset()
+	if code := RunEvalCLI([]string{"-cases", dir, "-repeat", "0"}, &out, &errb); code != 2 {
+		t.Fatalf("-repeat 0 exit code = %d, want 2 (stderr %q)", code, errb.String())
+	}
+}

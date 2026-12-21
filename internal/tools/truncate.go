@@ -60,6 +60,11 @@ func TruncateMiddle(text string, max int) string {
 	marker := func(omitted int) string {
 		return fmt.Sprintf("\n…[%d characters omitted]…\n", omitted)
 	}
+	if utf8.RuneCountInString(marker(len(r))) >= max {
+		// Too small for a marker: keep the last max runes, hard cut. Without
+		// this, a max below the marker length would return more than max.
+		return string(r[len(r)-max:])
+	}
 	if over := head + tail + utf8.RuneCountInString(marker(len(r)-head-tail)) - max; over > 0 {
 		if tail >= over {
 			tail -= over

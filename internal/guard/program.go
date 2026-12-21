@@ -7,6 +7,8 @@ package guard
 
 import (
 	"errors"
+	"io/fs"
+	"os"
 	"path"
 	"strings"
 
@@ -14,7 +16,14 @@ import (
 )
 
 // programsFile is the program blacklist's file in the person's yy folder.
-const programsFile = "program_blacklist.json"
+// programsBackupFile is the last list yy itself wrote and signed: a deny
+// list must fail closed, so when the main file is missing, unsigned or
+// unreadable the last signed copy (and any entries the main file still
+// names) stay enforced instead of nothing being blocked.
+const (
+	programsFile       = "program_blacklist.json"
+	programsBackupFile = "program_blacklist.lastgood.json"
+)
 
 // Program is one entry of the program blacklist: a program name or glob
 // pattern such as curl, python* or nc.exe.
@@ -66,9 +75,26 @@ func programMatches(pattern, program string) bool {
 // Programs returns the blacklist entries and whether yy's signature on the
 // file verified. A missing file is no entries and signed.
 func Programs() (list []Program, signed bool, err error) {
-	f, signed, err := loadFile[programFile](programsFile)
+	out, signed, _, err := loadProgramList(programsFile)
+	return out, signed, err
+}
+
+// loadProgramList reads one program blacklist file and reports whether it
+// exists on disk.
+func loadProgramList(name string) (list []Program, signed, exists bool, err error) {
+	path, err := filePath(name)
 	if err != nil {
-		return nil, signed, err
+		return nil, false, false, err
+	}
+	if _, statErr := os.Stat(path); statErr != nil {
+		if errors.Is(statErr, fs.ErrNotExist) {
+			return nil, true, false, nil
+		}
+		return nil, false, false, statErr
+	}
+	f, signed, err := loadFile[programFile](name)
+	if err != nil {
+		return nil, signed, true, err
 	}
 	out := make([]Program, 0, len(f.Programs))
 	for _, p := range f.Programs {
@@ -78,7 +104,37 @@ func Programs() (list []Program, signed bool, err error) {
 		}
 		out = append(out, u)
 	}
-	return out, signed, nil
+	return out, signed, true, nil
+}
+
+// activePrograms keeps the enabled entries of a list.
+func activePrograms(list []Program) []Program {
+	out := make([]Program, 0, len(list))
+	for _, p := range list {
+		if !p.Disabled {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// effectivePrograms returns the enabled entries the runtime checks enforce,
+// failing closed: a signed file is used as written; a missing, unsigned or
+// unreadable file never means "nothing is blocked" — the last signed copy yy
+// wrote and whatever entries the file still names are all enforced, so
+// deleting, rewriting or corrupting the file can neither drop entries nor
+// switch them off. Only a fresh install with no file at all blocks nothing.
+func effectivePrograms() []Program {
+	primary, signed, exists, err := loadProgramList(programsFile)
+	if exists && signed && err == nil {
+		return activePrograms(primary)
+	}
+	var out []Program
+	if backup, bsigned, bexists, berr := loadProgramList(programsBackupFile); bexists && bsigned && berr == nil {
+		out = append(out, activePrograms(backup)...)
+	}
+	out = append(out, activePrograms(primary)...)
+	return out
 }
 
 // SavePrograms validates and writes the blacklist and signs it.
@@ -96,7 +152,10 @@ func SavePrograms(list []Program) error {
 		seen[u.Name] = true
 		f.Programs = append(f.Programs, u)
 	}
-	return saveFile(programsFile, f)
+	if err := saveFile(programsFile, f); err != nil {
+		return err
+	}
+	return saveFile(programsBackupFile, f)
 }
 
 func itoa(n int) string {
@@ -179,27 +238,38 @@ func SetProgramDisabled(name string, disabled bool) error {
 	return SavePrograms(list)
 }
 
-// ClearPrograms removes program_blacklist.json and its signature.
-func ClearPrograms() error { return clearFile(programsFile) }
+// ClearPrograms removes program_blacklist.json, its last signed copy and
+// their signatures.
+func ClearPrograms() error {
+	if err := clearFile(programsFile); err != nil {
+		return err
+	}
+	return clearFile(programsBackupFile)
+}
 
-// ConfirmPrograms signs a program_blacklist.json that yy did not sign.
-func ConfirmPrograms() error { return confirmFile(programsFile) }
-
-// BlockedProgram returns the program a shell command would run that the
-// signed, enabled blacklist blocks, or "" when none does.
-func BlockedProgram(toolName, argsJSON string) string {
+// ConfirmPrograms signs a program_blacklist.json that yy did not sign and
+// records the confirmed list as the new last signed copy.
+func ConfirmPrograms() error {
+	if err := confirmFile(programsFile); err != nil {
+		return err
+	}
 	list, signed, err := Programs()
 	if err != nil || !signed {
-		return ""
+		return err
 	}
+	return saveFile(programsBackupFile, programFile{Programs: list})
+}
+
+// BlockedProgram returns the program a shell command would run that the
+// effective blacklist blocks, or "" when none does. The check fails closed:
+// an unsigned, corrupt or missing blacklist file keeps the last signed copy
+// enforced instead of letting every program through.
+func BlockedProgram(toolName, argsJSON string) string {
 	programs := policy.CommandPrograms(toolName, argsJSON)
 	if len(programs) == 0 {
 		return ""
 	}
-	for _, p := range list {
-		if p.Disabled {
-			continue
-		}
+	for _, p := range effectivePrograms() {
 		for _, prog := range programs {
 			if programMatches(p.Name, prog) {
 				return prog
@@ -211,20 +281,12 @@ func BlockedProgram(toolName, argsJSON string) string {
 
 // ProgramBlocker returns the runtime check for programs a command starts
 // indirectly: given the executable path of a new process, it returns the
-// program name the signed, enabled blacklist blocks, or "" to let it run.
-// It returns nil when nothing is blocked or the file is not yy's, so the
-// caller pays nothing per process in that case. The list is read once.
+// program name the effective blacklist blocks, or "" to let it run. It
+// returns nil when nothing is blocked, so the caller pays nothing per
+// process in that case. The list is read once and fails closed like
+// BlockedProgram.
 func ProgramBlocker() func(exePath string) string {
-	list, signed, err := Programs()
-	if err != nil || !signed {
-		return nil
-	}
-	active := make([]Program, 0, len(list))
-	for _, p := range list {
-		if !p.Disabled {
-			active = append(active, p)
-		}
-	}
+	active := effectivePrograms()
 	if len(active) == 0 {
 		return nil
 	}

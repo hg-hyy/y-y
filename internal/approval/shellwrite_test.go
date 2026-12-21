@@ -88,6 +88,103 @@ func TestBashOutsideWriteAsksInAuto(t *testing.T) {
 	}
 }
 
+// TestHomeVariableSpellingsCannotBeDeleted is the A1 regression: every
+// spelling of the home/profile variable must be refused in Auto, in every
+// sandbox mode, not just the one spelling the table happens to list.
+func TestHomeVariableSpellingsCannotBeDeleted(t *testing.T) {
+	f := newCapsFixture(t)
+	cmds := []string{
+		`rm -rf "$USERPROFILE"`,
+		`rm -rf "$USERPROFILE"/..`,
+		`rm -rf "${USERPROFILE}"`,
+		`rm -rf "${USERPROFILE}/.."`,
+		`rm -rf ${env:USERPROFILE}\..`,
+		`rm -rf $USERPROFILE`,
+		`rm -rf $HOME\..`,
+		`Remove-Item -Recurse -Force ${USERPROFILE}`,
+		`Remove-Item -Recurse -Force ${env:USERPROFILE}`,
+		`Remove-Item -Recurse -Force $USERPROFILE\..`,
+	}
+	modes := []sandbox.Mode{sandbox.WorkspaceWrite, sandbox.DangerFullAccess, sandbox.Off}
+	for _, cmd := range cmds {
+		raw, _ := json.Marshal(map[string]string{"command": cmd})
+		args := string(raw)
+		for _, m := range modes {
+			ws := f.ws
+			ws.Mode = m
+			d := DecideCall(Auto, "bash", args, ws)
+			if d.Verdict == Allow {
+				t.Errorf("DecideCall(Auto, %q, %s) = Allow, want Deny or Ask", cmd, m)
+			}
+		}
+		if d := DecideCall(Auto, "bash", args, f.ws); d.Verdict != Deny {
+			t.Errorf("DecideCall(Auto, %q, workspace_write) = %s, want Deny", cmd, d.Verdict)
+		}
+		if CanAlwaysAllow("bash", args, f.root) {
+			t.Errorf("CanAlwaysAllow(%q) = true, want false", cmd)
+		}
+	}
+}
+
+// TestA2OutsideWritesAreNotAllowed is the A2 regression: variable spellings,
+// heredoc writes and dd of= must not be allowed in Auto + workspace_write.
+func TestA2OutsideWritesAreNotAllowed(t *testing.T) {
+	f := newCapsFixture(t)
+	cmds := []string{
+		`echo x > "$USERPROFILE\outside.txt"`,
+		`echo x > $USERPROFILE\outside.txt`,
+		`echo x > ${env:USERPROFILE}\outside.txt`,
+		`echo x > "${USERPROFILE}\outside.txt"`,
+		"python - <<'EOF'\nopen(r'C:\\outside.txt','w').write('x')\nEOF",
+		`dd of=C:\outside.txt if=/dev/zero bs=1 count=1`,
+	}
+	for _, cmd := range cmds {
+		raw, _ := json.Marshal(map[string]string{"command": cmd})
+		args := string(raw)
+		if d := DecideCall(Auto, "bash", args, f.ws); d.Verdict != Deny {
+			t.Errorf("DecideCall(Auto, %q) = %s, want Deny in workspace_write", cmd, d.Verdict)
+		}
+		full := f.ws
+		full.Mode = sandbox.DangerFullAccess
+		if d := DecideCall(Auto, "bash", args, full); d.Verdict != Ask {
+			t.Errorf("DecideCall(Auto, %q, full access) = %s, want Ask", cmd, d.Verdict)
+		}
+		if CanAlwaysAllow("bash", args, f.root) {
+			t.Errorf("CanAlwaysAllow(%q) = true, want false", cmd)
+		}
+	}
+	inside := `{"command":"echo x > out.txt"}`
+	if d := DecideCall(Auto, "bash", inside, f.ws); d.Verdict != Allow {
+		t.Errorf("DecideCall(Auto, write inside) = %s, want Allow", d.Verdict)
+	}
+}
+
+// TestF1DestructiveCommandsDecideCall checks the first review's F1 table
+// through the approval decision: nothing in it may be allowed in Auto +
+// workspace_write.
+func TestF1DestructiveCommandsDecideCall(t *testing.T) {
+	f := newCapsFixture(t)
+	refused := []string{
+		"find / -delete",
+		"find /home -type f -delete",
+		"rm -rf .",
+		`xargs rm -rf < list.txt`,
+		"Clear-Disk -Number 0 -RemoveData",
+		"Format-Volume -DriveLetter C",
+		"Initialize-Disk -Number 1",
+	}
+	for _, cmd := range refused {
+		raw, _ := json.Marshal(map[string]string{"command": cmd})
+		if d := DecideCall(Auto, "bash", string(raw), f.ws); d.Verdict != Deny {
+			t.Errorf("DecideCall(Auto, %q) = %s, want Deny", cmd, d.Verdict)
+		}
+	}
+	raw, _ := json.Marshal(map[string]string{"command": "truncate -s 0 internal/app/core.go"})
+	if d := DecideCall(Auto, "bash", string(raw), f.ws); d.Verdict != Ask {
+		t.Errorf("DecideCall(Auto, truncate -s 0) = %s, want Ask", d.Verdict)
+	}
+}
+
 // TestInterpreterWriteCannotBeChecked checks a bash command that writes files
 // through inline interpreter code or an in-place edit flag is refused in
 // workspace_write, asks in the looser sandbox modes, and cannot be remembered

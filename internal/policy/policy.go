@@ -102,6 +102,8 @@ var IrreversiblePatterns = []*regexp.Regexp{
 	// Windows: format C: · diskpart · bcdedit · rd /s /q C:\ · del /f/s/q C:\*
 	regexp.MustCompile(`(?i)\bformat\s+[a-z]:(\W|$)`),
 	regexp.MustCompile(`(?i)\b(diskpart|bcdedit)\b`),
+	// PowerShell storage cmdlets wipe or reinitialize a disk/volume.
+	regexp.MustCompile(`(?i)\b(clear-disk|format-volume|initialize-disk|remove-partition)\b`),
 	regexp.MustCompile(`(?i)\b(rd|rmdir)\s+/s\s+/q\s+[a-z]:\\?(\W|$)`),
 	regexp.MustCompile(`(?i)\bdel\s+(/[fsq]\s*)+[a-z]:\\`),
 	// Shutdown/reboot: the session dies and unsaved work and approval state go with it.
@@ -127,6 +129,15 @@ var DangerousCommandPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(rd|rmdir)\s+/s\b`),
 	regexp.MustCompile(`(?i)\bdel\s+/[sq]\b`),
 	regexp.MustCompile(`(?i)\bremove-item\b[^\n]*-recurse`),
+
+	// find/xargs can delete whatever they walk: unbounded targets are red
+	// lines (see findIsIrreversible/xargsIsIrreversible), everything else at
+	// least asks.
+	regexp.MustCompile(`(?i)\bfind\b[^\n]*-delete\b`),
+	regexp.MustCompile(`(?i)\bfind\b[^\n]*-(exec|execdir|ok|okdir)\s+(rm|del|erase|rd|rmdir|remove-item|shred|unlink)\b`),
+	regexp.MustCompile(`(?i)\bxargs\b[^\n]*\b(rm|del|erase|rd|rmdir|remove-item|shred|unlink)\b`),
+	// Truncating a file to zero destroys its content in place.
+	regexp.MustCompile(`(?i)\btruncate\s+(-s\s*0\b|--size[= ]0\b)`),
 
 	// Git: rewriting history / discarding local changes.
 	regexp.MustCompile(`(?i)\bgit\s+push\b[^\n]*(--force\b|--force-with-lease\b|\s-f\b)`),
@@ -226,56 +237,126 @@ func RmLooksDangerous(text string) bool {
 // normal work. Trailing wildcards and ".." segments are resolved first, so
 // C:\* and C:\Users\alice\project\..\.. name the same unbounded scope as C:\
 // and C:\Users.
+//
+// Environment variables are folded to one canonical spelling first:
+// $USERPROFILE, ${USERPROFILE}, $env:USERPROFILE, ${env:USERPROFILE} and
+// %USERPROFILE% all name the same scope. Judging only the spellings a test
+// table happens to list is how equivalent spellings slip through.
 func IsUnboundedTarget(token string) bool {
-	t := strings.TrimRight(token, "/\\")
+	t := strings.TrimSpace(token)
+	t = strings.Trim(t, "\"'")
+	t = strings.ToLower(strings.ReplaceAll(t, "\\", "/"))
 	if t == "" {
-		t = token
+		return false
 	}
-	if t == "/" || t == "/*" || t == "~" || t == "~/*" || t == "*" {
+	t = canonicalLeadingVar(t)
+	trimmed := strings.TrimRight(t, "/")
+	if trimmed == "" {
+		trimmed = "/"
+	}
+	if trimmed == "/" || trimmed == "/*" || trimmed == "~" || trimmed == "~/*" || trimmed == "*" {
 		return true
 	}
-	normalized := strings.ToLower(strings.ReplaceAll(t, "\\", "/"))
-	normalized = strings.Trim(normalized, "\"'")
-	if strings.HasPrefix(normalized, "${") && strings.HasSuffix(normalized, "}") {
-		normalized = "$" + normalized[2:len(normalized)-1]
-	}
-	normalized = strings.TrimSuffix(normalized, "/*")
-	normalized = cleanTargetPath(normalized)
+	t = strings.TrimSuffix(trimmed, "/*")
+	t = cleanTargetPath(t)
 	// Git Bash spells a Windows drive as /c/...; judge it as C:/...
-	if len(normalized) >= 4 && normalized[0] == '/' && normalized[2] == '/' &&
-		normalized[1] >= 'a' && normalized[1] <= 'z' {
-		normalized = string(normalized[1]) + ":" + normalized[2:]
+	if len(t) >= 4 && t[0] == '/' && t[2] == '/' && t[1] >= 'a' && t[1] <= 'z' {
+		t = string(t[1]) + ":" + t[2:]
 	}
-	switch normalized {
-	case "/", "~", "*", "/etc", "/usr", "/bin", "/sbin", "/var", "/boot", "/home", "/root":
+	if rootVarCanonical[t] {
 		return true
 	}
-	// Windows: C: · C:\Windows · %SystemRoot% · $env:USERPROFILE
-	if len(normalized) == 2 && normalized[1] == ':' {
+	switch t {
+	case "/", "~", "*", "/etc", "/usr", "/bin", "/sbin", "/var", "/boot", "/home", "/root",
+		"c:/windows", "c:/program files", "c:/program files (x86)", "c:/users", "c:/programdata":
 		return true
 	}
-	switch normalized {
-	case "c:/windows", "c:/program files", "c:/program files (x86)", "c:/users", "c:/programdata",
-		"%systemroot%", "%windir%", "%systemdrive%", "%userprofile%", "%homepath%", "%home%",
-		"%programfiles%", "%programfiles(x86)%", "%appdata%",
-		"$env:systemroot", "$env:windir", "$env:systemdrive", "$env:userprofile", "$env:homepath",
-		"$env:home", "$env:programfiles", "$env:programfiles(x86)", "$env:appdata",
-		"$home":
+	// Windows: C: · C:\Windows
+	if len(t) == 2 && t[1] == ':' {
 		return true
 	}
 	// A whole user profile: C:\Users\alice or /home/alice. Work inside one
 	// (C:\Users\alice\project) stays bounded.
-	if rest, ok := strings.CutPrefix(normalized, "c:/users/"); ok && rest != "" && !strings.Contains(rest, "/") {
+	if rest, ok := strings.CutPrefix(t, "c:/users/"); ok && rest != "" && !strings.Contains(rest, "/") {
 		return true
 	}
-	if rest, ok := strings.CutPrefix(normalized, "/home/"); ok && rest != "" && !strings.Contains(rest, "/") {
+	if rest, ok := strings.CutPrefix(t, "/home/"); ok && rest != "" && !strings.Contains(rest, "/") {
 		return true
 	}
 	return false
 }
 
+// rootVarCanonical lists the canonical names of the home/system root
+// variables after canonicalRootVar folding.
+var rootVarCanonical = map[string]bool{
+	"$userprofile": true, "$homepath": true, "$home": true,
+	"$systemroot": true, "$windir": true, "$systemdrive": true,
+	"$programfiles": true, "$programfiles(x86)": true, "$appdata": true,
+}
+
+// canonicalRootVar folds every common spelling of one variable into its
+// canonical "$name" form: $USERPROFILE, ${USERPROFILE}, $env:USERPROFILE,
+// ${env:USERPROFILE} and %USERPROFILE% all become "$userprofile".
+func canonicalRootVar(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if strings.HasPrefix(v, "${") && strings.HasSuffix(v, "}") && len(v) > 3 {
+		v = "$" + v[2:len(v)-1]
+	} else if strings.HasPrefix(v, "%") && strings.HasSuffix(v, "%") && len(v) > 2 {
+		v = "$" + v[1:len(v)-1]
+	}
+	v = strings.TrimPrefix(v, "$env:")
+	if !strings.HasPrefix(v, "$") {
+		v = "$" + v
+	}
+	return v
+}
+
+// canonicalLeadingVar folds the leading variable of a lowercased,
+// slash-separated target to its canonical spelling, keeping the rest of the
+// path: "${env:USERPROFILE}\.." becomes "$userprofile/..".
+func canonicalLeadingVar(t string) string {
+	switch {
+	case strings.HasPrefix(t, "${"):
+		if end := strings.Index(t, "}"); end > 2 {
+			return canonicalRootVar(t[:end+1]) + t[end+1:]
+		}
+	case strings.HasPrefix(t, "%"):
+		if end := strings.Index(t[1:], "%"); end >= 1 {
+			return canonicalRootVar(t[:end+2]) + t[end+2:]
+		}
+	case strings.HasPrefix(t, "$env:"):
+		i := len("$env:")
+		for i < len(t) && (isWordByte(t[i]) || t[i] == '(' || t[i] == ')') {
+			i++
+		}
+		return canonicalRootVar(t[:i]) + t[i:]
+	case strings.HasPrefix(t, "$"):
+		i := 1
+		for i < len(t) && isWordByte(t[i]) {
+			i++
+		}
+		return canonicalRootVar(t[:i]) + t[i:]
+	}
+	return t
+}
+
+// isRootAnchor reports whether a path segment names a root the target is
+// anchored at: "~", a drive letter, or a home/system root variable. ".." may
+// not pop such a segment, or $USERPROFILE\.. would silently collapse to "".
+func isRootAnchor(seg string) bool {
+	if seg == "~" {
+		return true
+	}
+	if len(seg) == 2 && seg[1] == ':' && seg[0] >= 'a' && seg[0] <= 'z' {
+		return true
+	}
+	return rootVarCanonical[seg]
+}
+
 // cleanTargetPath resolves "." and ".." segments and duplicate slashes in a
 // lowercased, slash-separated target, keeping a leading slash on Unix paths.
+// A ".." that would climb past a root anchor keeps the anchor instead of
+// dropping it: the target stays unbounded rather than collapsing to "".
 func cleanTargetPath(p string) string {
 	absolute := strings.HasPrefix(p, "/")
 	parts := strings.Split(p, "/")
@@ -285,9 +366,9 @@ func cleanTargetPath(p string) string {
 		case "", ".":
 			continue
 		case "..":
-			if len(out) > 0 && out[len(out)-1] != ".." {
+			if len(out) > 0 && out[len(out)-1] != ".." && !isRootAnchor(out[len(out)-1]) {
 				out = out[:len(out)-1]
-			} else if !absolute {
+			} else if !absolute && (len(out) == 0 || !isRootAnchor(out[len(out)-1])) {
 				out = append(out, "..")
 			}
 			continue
@@ -301,251 +382,15 @@ func cleanTargetPath(p string) string {
 	return joined
 }
 
-// rmWord matches "rm" followed by whitespace. A negative lookbehind for word
-// characters is applied by hand in rmSegments because Go's RE2 has none.
-var rmWord = regexp.MustCompile(`(?i)rm\s`)
-
-// commandSeparators end an rm segment: the arguments stop there. Quotes are
-// not separators here: commandText already gives us the command line, where
-// quotes group a path such as "C:\Program Files" rather than end it.
-const commandSeparators = ";|&\n\r`"
-
-type rmSegment struct {
-	recursive bool
-	force     bool
-	targets   []string
-}
-
-// hasUnboundedTarget reports whether any target is unbounded, including
-// multi-word Windows paths such as C:\Program Files that whitespace splitting
-// breaks into several tokens.
-func (s rmSegment) hasUnboundedTarget() bool {
-	for _, token := range s.targets {
-		if IsUnboundedTarget(token) {
-			return true
-		}
-	}
-	joined := strings.ToLower(strings.ReplaceAll(strings.Join(s.targets, " "), "\\", "/"))
-	if strings.HasPrefix(joined, "c:/program files") {
-		return true
-	}
-	return false
-}
-
-func rmSegments(text string) []rmSegment {
-	var out []rmSegment
-	for _, loc := range rmWord.FindAllStringIndex(text, -1) {
-		start := loc[0]
-		// "charm " and "alarm " are not rm; "/bin/rm " and "sudo rm " are.
-		if start > 0 && isWordByte(text[start-1]) {
-			continue
-		}
-		rest := text[loc[0]+2:]
-		if end := strings.IndexAny(rest, commandSeparators); end >= 0 {
-			rest = rest[:end]
-		}
-		var seg rmSegment
-		for _, raw := range strings.Fields(rest) {
-			token := strings.Trim(raw, "\"',}")
-			if token == "" {
-				continue
-			}
-			if strings.EqualFold(token, "--recursive") {
-				seg.recursive = true
-				continue
-			}
-			if strings.EqualFold(token, "--force") {
-				seg.force = true
-				continue
-			}
-			if len(token) > 1 && token[0] == '-' && token[1] != '-' {
-				// Both merged (-rf / -fr / -Rfv) and split (-r / -f) options land here.
-				if strings.ContainsAny(token, "rR") {
-					seg.recursive = true
-				}
-				if strings.Contains(token, "f") {
-					seg.force = true
-				}
-				continue
-			}
-			seg.targets = append(seg.targets, token)
-		}
-		out = append(out, seg)
-	}
-	return out
-}
-
-func isWordByte(b byte) bool {
-	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
-}
-
-// psRemoveWords finds PowerShell's delete commands. Remove-Item is the cmdlet,
-// ri its short alias, and del, erase, rd, rmdir and rm are the other aliases
-// PowerShell maps to it: they accept -Recurse instead of cmd's /s or Unix's
-// -r. Longest spellings come first so "rmdir" is not read as "rm".
-var psRemoveWords = regexp.MustCompile(`(?i)\b(remove-item|rmdir|erase|del|rd|ri|rm)\b`)
-
-// RemoveItemIsIrreversible reports whether the text contains a PowerShell
-// Remove-Item (or one of its aliases) that deletes an unbounded target
-// recursively. Remove-Item -Recurse deletes a whole tree without asking, so
-// recursion alone crosses the red line: Remove-Item -Recurse C:\ or
-// ri -Recurse -Force $env:USERPROFILE is refused in every mode, unsafe
-// included. A bounded tree (Remove-Item -Recurse .\build) is normal work and
-// stays in the dangerous-command tier.
-func RemoveItemIsIrreversible(text string) bool {
-	for _, loc := range psRemoveWords.FindAllStringIndex(text, -1) {
-		start := loc[0]
-		if start > 0 {
-			prev := text[start-1]
-			// "tar -ri" and "charm" are not delete commands.
-			if isWordByte(prev) || prev == '-' {
-				continue
-			}
-		}
-		rest := text[loc[1]:]
-		if end := strings.IndexAny(rest, commandSeparators); end >= 0 {
-			rest = rest[:end]
-		}
-		recursive, targets := parsePSRemove(rest)
-		if recursive && (rmSegment{targets: targets}).hasUnboundedTarget() {
-			return true
-		}
-	}
-	return false
-}
-
-// parsePSRemove reads the arguments of one PowerShell delete command: whether
-// recursion is asked for and which paths are targeted. Option values that are
-// not paths (-Filter *, -Include *.log) are skipped so their wildcards do not
-// read as unbounded targets.
-func parsePSRemove(rest string) (recursive bool, targets []string) {
-	skipNext := false
-	for _, token := range splitCommandArgs(rest) {
-		token = strings.Trim(token, ",")
-		if token == "" {
-			continue
-		}
-		if skipNext {
-			skipNext = false
-			continue
-		}
-		if token == "/s" || token == "/S" {
-			recursive = true
-			continue
-		}
-		if strings.HasPrefix(token, "-") {
-			name, value, hasValue := strings.Cut(strings.ToLower(token), ":")
-			if isPSRecursiveFlag(name) {
-				// -Recurse:$false does not recurse.
-				if !hasValue || value != "$false" {
-					recursive = true
-				}
-				continue
-			}
-			if isPSPathFlag(name) {
-				if hasValue && value != "" {
-					targets = append(targets, value)
-				}
-				continue
-			}
-			if isPSValueFlag(name) {
-				skipNext = !hasValue
-			}
-			continue
-		}
-		targets = append(targets, token)
-	}
-	return recursive, targets
-}
-
-// isPSRecursiveFlag reports whether a lowercased option name asks for
-// recursion: -Recurse and its unambiguous abbreviations (-r, -re, -rec...),
-// --recursive, and merged short flags such as -rf / -fr. -Force is not
-// recursive, though its spelling contains an "r".
-func isPSRecursiveFlag(name string) bool {
-	if name == "--recursive" {
-		return true
-	}
-	if len(name) >= 2 && strings.HasPrefix("-recurse", name) {
-		return true
-	}
-	if len(name) >= 3 && name[0] == '-' && name[1] != '-' {
-		short := name[1:]
-		if strings.Trim(short, "rRfF") == "" && strings.ContainsAny(short, "rR") {
-			return true
-		}
-	}
-	return false
-}
-
-// isPSPathFlag reports whether a lowercased option names a path parameter
-// whose value is a delete target.
-func isPSPathFlag(name string) bool {
-	switch name {
-	case "-path", "-literalpath", "-pspath", "-lp", "-p":
-		return true
-	}
-	return false
-}
-
-// isPSValueFlag reports whether a lowercased option takes a value that is not
-// a delete target, so the next token must be skipped.
-func isPSValueFlag(name string) bool {
-	switch {
-	case len(name) >= 3 && strings.HasPrefix("-filter", name):
-		return true
-	case len(name) >= 3 && strings.HasPrefix("-include", name):
-		return true
-	case len(name) >= 3 && strings.HasPrefix("-exclude", name):
-		return true
-	}
-	switch name {
-	case "-credential", "-stream",
-		"-erroraction", "-errorvariable", "-outvariable", "-outbuffer",
-		"-warningaction", "-warningvariable", "-informationaction",
-		"-informationvariable", "-pipelinevariable", "-progressaction":
-		return true
-	}
-	return false
-}
-
-// splitCommandArgs splits one command's arguments on whitespace, keeping
-// quoted text together so "C:\Program Files" stays a single token.
-func splitCommandArgs(s string) []string {
-	var out []string
-	var b strings.Builder
-	var quote byte
-	inToken := false
-	flush := func() {
-		if inToken {
-			out = append(out, b.String())
-			b.Reset()
-			inToken = false
-		}
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if quote != 0 {
-			if c == quote {
-				quote = 0
-				continue
-			}
-			b.WriteByte(c)
-			continue
-		}
-		switch c {
-		case '"', '\'':
-			quote = c
-			inToken = true
-		case ' ', '\t':
-			flush()
-		default:
-			b.WriteByte(c)
-			inToken = true
-		}
-	}
-	flush()
-	return out
+// isWholeDirTarget reports whether a delete target names the current or
+// parent directory itself ("." / ".."), which deletes the whole working tree
+// or its parent instead of a bounded subfolder.
+func isWholeDirTarget(token string) bool {
+	t := strings.TrimSpace(token)
+	t = strings.Trim(t, "\"'")
+	t = strings.ToLower(strings.ReplaceAll(t, "\\", "/"))
+	t = strings.TrimRight(t, "/")
+	return t == "." || t == ".."
 }
 
 // IsDangerousCommand reports whether a command call is dangerous but allowed:

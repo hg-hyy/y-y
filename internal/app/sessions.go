@@ -5,6 +5,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -314,9 +315,21 @@ func (a *app) undoFiles() {
 	h := tools.NewHistory(tools.DefaultHistoryDir())
 	turn := 0
 	var restored []string
+	var removed []string
+	currentTurn := 0
+	if c.store != nil {
+		currentTurn = c.store.MetaCopy().Turn
+	}
 	if dir := snapshot.DefaultDir(); dir != "" {
-		res, ok, err := snapshot.New(dir).UndoLast(c.sid, a.chatRoot(c))
+		res, ok, err := snapshot.New(dir).UndoLastFor(c.sid, a.chatRoot(c), currentTurn)
 		if err != nil {
+			var refused *snapshot.UndoRefused
+			if errors.As(err, &refused) {
+				a.notice("/undo", tr("Undo refused: turn %d has no workspace snapshot, so restoring turn %d would delete files that turn created. Nothing was changed.",
+					"已拒绝撤销：第 %d 轮没有工作区快照，恢复第 %d 轮会删除那一轮创建的文件。没有改动任何文件。")+
+					"\n"+err.Error())
+				return
+			}
 			a.notice("/undo", tr("Could not restore the files: ", "无法恢复文件：")+err.Error())
 			return
 		}
@@ -328,6 +341,7 @@ func (a *app) undoFiles() {
 			}
 			turn = res.Turn
 			restored = res.Restored
+			removed = res.Removed
 		}
 	}
 	if turn == 0 {
@@ -353,8 +367,15 @@ func (a *app) undoFiles() {
 		names = append(names, p)
 	}
 	msg := fmt.Sprintf(tr("Restored %d file(s) to how they were before turn %d: %s", "已将 %d 个文件恢复到第 %d 轮之前的状态：%s"), len(names), turn, strings.Join(names, ", "))
+	if len(removed) > 0 {
+		msg += fmt.Sprintf(tr("\nRemoved %d file(s) that turn created: %s", "\n已删除该轮创建的 %d 个文件：%s"), len(removed), strings.Join(removed, ", "))
+	}
 	if c.store != nil {
-		c.store.Note(fmt.Sprintf("[harness] the user undid the file changes of turn %d (%s).", turn, strings.Join(names, ", ")))
+		note := fmt.Sprintf("[harness] the user undid the file changes of turn %d (%s).", turn, strings.Join(names, ", "))
+		if len(removed) > 0 {
+			note += fmt.Sprintf(" Removed files created by that turn: %s.", strings.Join(removed, ", "))
+		}
+		c.store.Note(note)
 		_ = session.AppendEvent(c.store.Dir(), session.Event{Type: "undo", Turn: turn, Text: strings.Join(names, ", ")})
 	}
 	// The Diff tab shows the restored changes marked undone.

@@ -483,8 +483,10 @@ func (a *app) shell() (tools.Shell, error) {
 }
 
 // takeSnapshot copies the workspace before the turn runs, so /undo can put
-// back what a shell command changed too. A failure is logged and never stops
-// the turn; /undo then falls back to the file history.
+// back what a shell command changed too. A failure is logged, recorded as a
+// skip marker for the turn and shown to the person, and never stops the
+// turn; /undo then refuses to cross that turn instead of falling back to an
+// older snapshot that would delete files the turn created.
 func (a *app) takeSnapshot(ctx context.Context, root string) {
 	rc := runFrom(ctx)
 	if rc == nil || rc.sessionID == "" || rc.turn <= 0 {
@@ -492,11 +494,27 @@ func (a *app) takeSnapshot(ctx context.Context, root string) {
 	}
 	dir := snapshot.DefaultDir()
 	if dir == "" {
+		err := fmt.Errorf("no snapshot folder")
+		applog.Printf("workspace snapshot for turn %d skipped: %v", rc.turn, err)
+		a.snapshotSkipped(rc.turn, err)
 		return
 	}
 	if _, err := snapshot.New(dir).WithKeep(a.cfgCopy().snapshotKeep()).Take(rc.sessionID, rc.turn, root); err != nil {
 		applog.Printf("workspace snapshot for turn %d skipped: %v", rc.turn, err)
+		a.snapshotSkipped(rc.turn, err)
 	}
+}
+
+// snapshotSkipped tells the person in the window that this turn has no
+// snapshot, so /undo will not cross it. Headless runs have no window.
+func (a *app) snapshotSkipped(turn int, err error) {
+	msg := fmt.Sprintf(tr("Turn %d has no workspace snapshot (%v): /undo will not cross this turn.",
+		"第 %d 轮没有工作区快照（%v）：/undo 不会越过这一轮。"), turn, err)
+	a.post(func() {
+		if a.c != nil {
+			a.c.Toast(msg)
+		}
+	})
 }
 
 // runBash runs one shell command in the workspace folder. The person's hooks

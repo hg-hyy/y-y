@@ -169,6 +169,15 @@ func (a *app) worktreeCommand(cmd, arg string) {
 			a.notice(cmd, tr("Stop the run first: /worktree only changes folders between turns.", "请先停止正在运行的任务：/worktree 只能在两轮之间切换目录。"))
 			return
 		}
+		// A stored path that is not this chat's worktree folder is refused
+		// and forgotten before any risk check runs git in it.
+		if !validWorktreeDir(c.sid, c.worktree) {
+			if err := a.removeWorktree(c); err != nil {
+				a.persistMeta(c)
+				a.notice(cmd, tr("Could not remove the worktree: ", "无法移除工作树：")+err.Error())
+			}
+			return
+		}
 		if !force {
 			if msg, blocked := a.worktreeOffBlock(c); blocked {
 				a.notice(cmd, msg)
@@ -200,8 +209,8 @@ func (a *app) worktreeCommand(cmd, arg string) {
 		a.notice(cmd, err.Error())
 		return
 	}
-	a.notice(cmd, fmt.Sprintf(tr("This chat now works in its own worktree: %s on branch %s (from %s). Files, snapshots and /undo follow it; deleting the chat removes the worktree and branch.",
-		"当前聊天改为在独立工作树中工作：%s（分支 %s，基线 %s）。文件、快照与 /undo 都跟随它；删除聊天时会移除工作树与分支。"), dir, branch, baseOrHEAD(base)))
+	a.notice(cmd, fmt.Sprintf(tr("This chat now works in its own worktree: %s on branch %s (from %s). Files, snapshots and /undo follow it; deleting the chat removes the worktree and branch when they hold nothing unmerged or uncommitted.",
+		"当前聊天改为在独立工作树中工作：%s（分支 %s，基线 %s）。文件、快照与 /undo 都跟随它；删除聊天时，若工作树与分支没有未合并或未提交的内容，会一并移除。"), dir, branch, baseOrHEAD(base)))
 }
 
 // createWorktree creates the chat's worktree on a new branch from base (HEAD
@@ -308,10 +317,12 @@ func baseOrHEAD(base string) string {
 
 // removeWorktree force-removes a chat's worktree and the branch yy made for
 // it, then clears the chat's fields; /worktree off and the dialog check
-// worktreeOffBlock first and pass only with --force, while deleting a chat
-// removes its worktree outright. A missing folder is not an error. A folder
-// that is not this chat's own worktree folder is refused and forgotten: the
-// path comes from meta.json, which any shell can rewrite.
+// worktreeOffBlock first and pass only with --force, and deleting a chat
+// checks it too and keeps a worktree with unmerged commits, uncommitted
+// changes or an unknown state (git failed) instead of removing it. A missing
+// folder is not an error. A folder that is not this chat's own worktree
+// folder is refused and forgotten: the path comes from meta.json, which any
+// shell can rewrite.
 func (a *app) removeWorktree(c *conversation) error {
 	if c == nil || c.worktree == "" {
 		return nil

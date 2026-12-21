@@ -46,7 +46,8 @@ cmd/yy 12 0
 # exit codes), app.shell() eval override for low-integrity runs, and the
 # cancel helpers moved out of view.go (cancels.go). Test lines stay under the
 # old budget after eval_flow_test.go shrank.
-internal/app 28679 29052
+# internal/app prod 28679 -> 28837 (test unchanged at 29052): adversarial review fixes: snapshot skip toast, /undo refusal messages, kept-worktree notice, worktree path validation before risk check.
+internal/app 28837 29052
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -141,7 +142,8 @@ internal/applog 105 95
 # internal/approval prod 1977 -> 2026, test 2233 -> 2273: fanout is approved
 # like research (requires approval, CapFSRead|CapNet, never rememberable) with
 # its dialog label and parallel detail in fanout.go, with tests.
-internal/approval 2026 2273
+# internal/approval prod 2026 -> 2026, test 2273 -> 2370: adversarial review fixes: shell-write regression tests (A1/A2).
+internal/approval 2026 2370
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
@@ -197,7 +199,8 @@ internal/audit 567 349
 # with tests.
 # internal/compact test 880 -> 928: TestTiersPruneSavesTokensOn20kOutput
 # measures the prune tier's saving on a 20k-character tool output.
-internal/compact 1324 928
+# internal/compact prod 1324 -> 1328, test 928 -> 964: adversarial review fixes: rune counting in prune markers (A5/F8) with tests.
+internal/compact 1328 964
 # internal/desktop: Windows computer-use core (screen capture, window list and
 # focus, mouse and keyboard input through SendInput, with ctx checks).
 # internal/desktop prod 847 -> 880: screenshot fills a 32-bit DIB section in
@@ -234,7 +237,8 @@ internal/desktop 2052 339
 # MaxDetailChars=4000 runes, Run bounds each case (60s) and the whole run
 # (10min), Case gains TranscriptNotContains for the prune golden case, with
 # tests.
-internal/eval 1415 1425
+# internal/eval prod 1415 -> 1518, test 1425 -> 1465: adversarial review fixes: implementation fingerprint, judge model, -repeat variance gate (F4/F10) with tests.
+internal/eval 1518 1465
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.
@@ -253,7 +257,8 @@ internal/filelock 161 74
 # internal/guard prod 913 -> 947, test 359 -> 402: P2 ProgramBlocker for the
 # runtime process check (program.go) with TestProgramBlocker.
 # internal/guard prod 947 -> 970: audit fix - DecideHost for redirect hops.
-internal/guard 970 402
+# internal/guard prod 970 -> 1032, test 402 -> 477: adversarial review fixes: fail-closed program blacklist with last signed copy (A7) with tests.
+internal/guard 1032 477
 # internal/hooks prod 316 -> 329, test 243 -> 273: hooks run through the
 # runtime program blacklist (Runner.BlockProgram, Outcome.Blocked, pre_bash
 # refusal when a blocked program was stopped) with TestHookProgramBlacklist.
@@ -307,7 +312,8 @@ internal/models 184 157
 # and key files, SECRET_EXFIL covers more credential stores, PlaintextHTTP
 # recognises interpreter commands and git-bash drive paths.
 # internal/policy test 1058 -> 1061: fanout counts as reaching the network.
-internal/policy 2082 1061
+# internal/policy prod 2082 -> 2463, test 1061 -> 1187: adversarial review fixes: F1 redlines, A1 variable normalization, A2 shell write check, rmparse/pathcheck split with tests.
+internal/policy 2463 1187
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -360,7 +366,8 @@ internal/prompt 639 681
 # (yy_ask/yy_turn by turn or session/yy_approve/yy_answer/yy_screen with
 # original size), the embedded phone page (fetch SSE stream, session
 # follow, multi-select questions, screen view) and their tests.
-internal/remote 2078 1057
+# internal/remote prod 2078 -> 2084, test 1057 -> 1057: adversarial review fixes: /devices loopback assumption note (A7).
+internal/remote 2084 1057
 # internal/remoteclient: the phone side of remote control (pairing with an
 # Ed25519 key that is reused on re-pair, fingerprint-pinned TLS, MCP tool
 # calls over streamable HTTP, event types, transcript parsing that drops
@@ -408,7 +415,8 @@ internal/resilience 600 421
 # internal/sandbox prod 1464 -> 1474, test 950 -> 993: audit fix - a user ask rule
 # holds in every mode, a write/delete through a link does not inherit an allow
 # rule, nested .env, gcloud config and named SSH keys are covered, with tests.
-internal/sandbox 1474 993
+# internal/sandbox prod 1474 -> 1563, test 993 -> 1015: adversarial review fixes: Windows junction resolution by handle (A3) with tests.
+internal/sandbox 1563 1015
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
 # internal/session prod 774 -> 907, test 676 -> 790: long-running harness S2
@@ -433,7 +441,8 @@ internal/skills 722 488
 # TestCheckerReusesRuleset.
 # internal/snapshot prod 957 -> 983: audit fix - restore writes through the
 # sandbox's handle-checked open (writeRestored in safety.go).
-internal/snapshot 983 542
+# internal/snapshot prod 983 -> 1205, test 542 -> 669: adversarial review fixes: skip markers and UndoLastFor freshness refusal (F2/F3), files.go split, with tests.
+internal/snapshot 1205 669
 # internal/tools prod 2539 -> 2592, test 1864 -> 1980: N1 file-history workspace path checks and tests.
 # internal/tools prod 2592 -> 2656, test 1980 -> 2042: N1 signed file-history meta
 # (writeEntryMeta/listAll) and unsigned-meta refusal tests.
@@ -488,7 +497,8 @@ internal/snapshot 983 542
 # internal/tools prod 3574 -> 3624, test 2809 -> 2858: TruncateTail keeps a
 # short head and the tail for shell output (truncate.go; TruncateMiddle moved
 # beside it), FormatShellResult uses it, with tests.
-internal/tools 3624 2858
+# internal/tools prod 3624 -> 3629, test 2858 -> 2922: adversarial review fixes: TruncateMiddle small-budget fallback (A4) and junction tests (A3).
+internal/tools 3629 2922
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.

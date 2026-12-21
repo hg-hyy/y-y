@@ -7,11 +7,8 @@ package snapshot
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -79,11 +76,14 @@ type Meta struct {
 
 // UndoResult is what one snapshot undo changed: the turn it took back and the
 // files put back the way they were before it, including files removed because
-// the turn created them.
+// the turn created them. Restored keeps every touched path for callers that
+// list them together; Removed names the files deleted because the snapshot
+// did not know them, so the undo message can say exactly what was removed.
 type UndoResult struct {
 	Turn     int
 	Root     string
 	Restored []string
+	Removed  []string
 }
 
 // Store keeps turn snapshots under Dir, one folder per chat and turn. Keep is
@@ -107,7 +107,8 @@ func DefaultDir() string {
 
 // Take copies the workspace at root before the turn runs. It fails without
 // writing a partial snapshot when the workspace holds a file too large or too
-// many files to copy, so an undo never works from a half picture.
+// many files to copy, so an undo never works from a half picture. A failed
+// copy records a skip marker for the turn so /undo refuses to walk past it.
 func (s *Store) Take(session string, turn int, root string) (Meta, error) {
 	if s == nil || s.Dir == "" {
 		return Meta{}, errors.New("no snapshot folder")
@@ -126,18 +127,23 @@ func (s *Store) Take(session string, turn int, root string) (Meta, error) {
 	if !info.IsDir() {
 		return Meta{}, fmt.Errorf("%s is not a folder", absRoot)
 	}
-	files, err := listWorkspace(absRoot)
-	if err != nil {
-		return Meta{}, err
-	}
 	dir, attempt, err := s.newTurnDir(session, turn)
 	if err != nil {
+		_ = s.recordSkip(session, turn, 0, err.Error())
 		return Meta{}, err
+	}
+	fail := func(err error) (Meta, error) {
+		_ = s.recordSkip(session, turn, attempt, err.Error())
+		return Meta{}, err
+	}
+	files, err := listWorkspace(absRoot)
+	if err != nil {
+		return fail(err)
 	}
 	filesDir := filepath.Join(dir, "files")
 	if err := os.MkdirAll(filesDir, 0o700); err != nil {
 		_ = os.RemoveAll(dir)
-		return Meta{}, err
+		return fail(err)
 	}
 	meta := Meta{Session: session, Turn: turn, Attempt: attempt, Root: absRoot, At: time.Now(), Files: files}
 	cleanup := func() { _ = os.RemoveAll(dir) }
@@ -147,14 +153,14 @@ func (s *Store) Take(session string, turn int, root string) (Meta, error) {
 		hash, err := copyFile(src, dst)
 		if err != nil {
 			cleanup()
-			return Meta{}, err
+			return fail(err)
 		}
 		files[i].Hash = hash
 	}
 	// Meta last: a folder with meta.json is a complete snapshot.
 	if err := writeMeta(dir, meta); err != nil {
 		cleanup()
-		return Meta{}, err
+		return fail(err)
 	}
 	s.prune(session)
 	return meta, nil
@@ -182,7 +188,13 @@ func (s *Store) newTurnDir(session string, turn int) (string, int, error) {
 // attemptDir is the folder of one attempt: turn-0001 for the first try,
 // turn-0001-a02 for the second, and so on.
 func (s *Store) attemptDir(session string, turn, attempt int) string {
-	base := filepath.Join(s.Dir, session, fmt.Sprintf("turn-%04d", turn))
+	return filepath.Join(s.Dir, session, attemptName(turn, attempt))
+}
+
+// attemptName is the folder name of one snapshot attempt: turn-0001 for the
+// first try, turn-0001-a02 for the second, and so on.
+func attemptName(turn, attempt int) string {
+	base := fmt.Sprintf("turn-%04d", turn)
 	if attempt <= 0 {
 		return base
 	}
@@ -248,40 +260,64 @@ func (s *Store) List(session string) []Meta {
 // skipped, because meta.json is writable by any shell and not trusted. It
 // reports false when the chat has no snapshot left to undo.
 func (s *Store) UndoLast(session, root string) (UndoResult, bool, error) {
+	return s.UndoLastFor(session, root, 0)
+}
+
+// UndoLastFor is UndoLast with the chat's newest turn number. When that turn
+// has no snapshot, or a newer turn than the snapshot being restored was
+// skipped, the undo is refused with *UndoRefused: restoring the older
+// snapshot would delete files the newer turn created and cannot put back.
+// currentTurn zero skips the newest-turn check; skip markers still apply.
+func (s *Store) UndoLastFor(session, root string, currentTurn int) (UndoResult, bool, error) {
 	if s == nil || s.Dir == "" || session == "" {
 		return UndoResult{}, false, nil
 	}
 	metas := s.List(session)
+	if len(metas) == 0 {
+		return UndoResult{}, false, nil
+	}
+	if currentTurn > 0 {
+		newest := metas[len(metas)-1].Turn
+		if newest < currentTurn {
+			return UndoResult{}, false, &UndoRefused{
+				Turn: newest, Gap: currentTurn, Reason: s.skipReason(session, currentTurn), Stale: true,
+			}
+		}
+	}
 	var chk checker
 	for i := len(metas) - 1; i >= 0; i-- {
 		m := metas[i]
 		if m.Undone || chk.validate(m, session, root) != nil {
 			continue
 		}
+		if k, blocked := s.skipAfter(session, m.Turn, m.Attempt); blocked {
+			return UndoResult{}, false, &UndoRefused{Turn: m.Turn, Gap: k.Turn, Reason: k.Reason}
+		}
 		info, err := os.Stat(m.Root)
 		if err != nil || !info.IsDir() {
 			continue
 		}
-		restored, err := s.restore(m)
+		restored, removed, err := s.restore(m)
 		if err != nil {
-			return UndoResult{Turn: m.Turn, Root: m.Root}, true, err
+			return UndoResult{Turn: m.Turn, Root: m.Root, Removed: removed}, true, err
 		}
 		m.Undone = true
 		if err := writeMeta(s.attemptDir(session, m.Turn, m.Attempt), m); err != nil {
-			return UndoResult{Turn: m.Turn, Root: m.Root}, true, err
+			return UndoResult{Turn: m.Turn, Root: m.Root, Removed: removed}, true, err
 		}
 		if len(restored) == 0 {
 			continue
 		}
-		return UndoResult{Turn: m.Turn, Root: m.Root, Restored: restored}, true, nil
+		return UndoResult{Turn: m.Turn, Root: m.Root, Restored: restored, Removed: removed}, true, nil
 	}
 	return UndoResult{}, false, nil
 }
 
 // restore makes the workspace match the snapshot: files the turn created are
 // removed, files it changed or deleted are put back. It returns the paths it
-// touched, relative to the root with forward slashes.
-func (s *Store) restore(m Meta) ([]string, error) {
+// touched, relative to the root with forward slashes, and the subset it
+// removed because the snapshot did not know them.
+func (s *Store) restore(m Meta) ([]string, []string, error) {
 	dir := s.attemptDir(m.Session, m.Turn, m.Attempt)
 	filesDir := filepath.Join(dir, "files")
 	known := make(map[string]bool, len(m.Files))
@@ -290,9 +326,10 @@ func (s *Store) restore(m Meta) ([]string, error) {
 	}
 	current, err := listCurrent(m.Root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var touched []string
+	var removed []string
 	// Files the snapshot does not know were created after it: remove them.
 	rs := sandbox.NewRuleset(m.Root)
 	for _, rel := range current {
@@ -301,190 +338,39 @@ func (s *Store) restore(m Meta) ([]string, error) {
 		}
 		p := filepath.Join(m.Root, filepath.FromSlash(rel))
 		if d := rs.DecideForMode(sandbox.WorkspaceWrite, sandbox.OpDelete, p); d.Verdict == sandbox.Deny {
-			return touched, fmt.Errorf("snapshot turn %d cannot remove %s: sandbox rule %s: %s", m.Turn, rel, d.RuleID, d.Reason)
+			return touched, removed, fmt.Errorf("snapshot turn %d cannot remove %s: sandbox rule %s: %s", m.Turn, rel, d.RuleID, d.Reason)
 		}
 		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return touched, err
+			return touched, removed, err
 		}
 		removeEmptyParents(filepath.Dir(p), m.Root)
 		touched = append(touched, rel)
+		removed = append(removed, rel)
 	}
 	// Files the snapshot knows are put back when missing or different.
 	for _, f := range m.Files {
 		saved := filepath.Join(filesDir, filepath.FromSlash(f.Path))
 		want, err := os.ReadFile(saved)
 		if err != nil {
-			return touched, fmt.Errorf("snapshot turn %d is missing %s: %w", m.Turn, f.Path, err)
+			return touched, removed, fmt.Errorf("snapshot turn %d is missing %s: %w", m.Turn, f.Path, err)
 		}
 		target := filepath.Join(m.Root, filepath.FromSlash(f.Path))
 		if isSymlink(target) {
-			return touched, fmt.Errorf("snapshot turn %d: %s is a symbolic link", m.Turn, f.Path)
+			return touched, removed, fmt.Errorf("snapshot turn %d: %s is a symbolic link", m.Turn, f.Path)
 		}
 		have, err := os.ReadFile(target)
 		if err == nil && bytes.Equal(have, want) {
 			continue
 		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return touched, err
+			return touched, removed, err
 		}
 		if err := writeRestored(m.Root, target, want); err != nil {
-			return touched, err
+			return touched, removed, err
 		}
 		touched = append(touched, f.Path)
 	}
 	sort.Strings(touched)
-	return touched, nil
-}
-
-// listWorkspace lists the files a snapshot copies, refusing workspaces too
-// big to copy whole.
-func listWorkspace(root string) ([]File, error) {
-	var files []File
-	var total int64
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if p != root && ignoredDirs[d.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		if info.Size() > MaxFileBytes {
-			return fmt.Errorf("%s is larger than %d bytes", rel, MaxFileBytes)
-		}
-		total += info.Size()
-		if total > MaxTotalBytes {
-			return fmt.Errorf("the workspace is larger than %d bytes", MaxTotalBytes)
-		}
-		files = append(files, File{Path: filepath.ToSlash(rel), Size: info.Size()})
-		if len(files) > MaxFiles {
-			return fmt.Errorf("the workspace has more than %d files", MaxFiles)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
-	return files, nil
-}
-
-// listCurrent lists the workspace files as they are now, with the same folder
-// ignores as a snapshot. It has no size limit: an undo has to see files the
-// turn created however big they are.
-func listCurrent(root string) ([]string, error) {
-	var out []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if p != root && ignoredDirs[d.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		out = append(out, filepath.ToSlash(rel))
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	sort.Strings(out)
-	return out, nil
-}
-
-// prune drops the oldest turn snapshots of a chat beyond the store's keep
-// count (KeepTurns when unset). Attempts of one turn count as separate
-// folders: only the newest entries stay, whatever turn they belong to.
-func (s *Store) prune(session string) {
-	entries, err := os.ReadDir(filepath.Join(s.Dir, session))
-	if err != nil {
-		return
-	}
-	type turnEntry struct {
-		turn    int
-		attempt int
-		path    string
-	}
-	var turns []turnEntry
-	for _, de := range entries {
-		if !de.IsDir() {
-			continue
-		}
-		n, a, ok := parseTurnDir(de.Name())
-		if !ok {
-			continue
-		}
-		turns = append(turns, turnEntry{turn: n, attempt: a, path: filepath.Join(s.Dir, session, de.Name())})
-	}
-	sort.Slice(turns, func(i, j int) bool {
-		if turns[i].turn != turns[j].turn {
-			return turns[i].turn < turns[j].turn
-		}
-		return turns[i].attempt < turns[j].attempt
-	})
-	keep := s.keepTurns()
-	for len(turns) > keep {
-		_ = os.RemoveAll(turns[0].path)
-		turns = turns[1:]
-	}
-}
-
-// copyFile copies src to dst and returns the sha256 of what it copied.
-func copyFile(src, dst string) (string, error) {
-	in, err := os.Open(src)
-	if err != nil {
-		return "", err
-	}
-	defer in.Close()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-		return "", err
-	}
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return "", err
-	}
-	h := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(out, h), in); err != nil {
-		out.Close()
-		return "", err
-	}
-	if err := out.Close(); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// removeEmptyParents removes folders left empty by a removed file, stopping
-// at root.
-func removeEmptyParents(dir, root string) {
-	dir = filepath.Clean(dir)
-	root = filepath.Clean(root)
-	for dir != root && strings.HasPrefix(dir, root) {
-		if err := os.Remove(dir); err != nil {
-			return
-		}
-		dir = filepath.Dir(dir)
-	}
+	sort.Strings(removed)
+	return touched, removed, nil
 }

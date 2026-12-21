@@ -422,9 +422,26 @@ func (a *app) removeConversation(c *conversation) {
 		a.history.Unbind(sess)
 	}
 	// A chat that worked in its own git worktree takes the worktree (and
-	// the branch yy made) with it.
+	// the branch yy made) with it only when nothing would be lost: a branch
+	// with unmerged commits, uncommitted changes, or a state git cannot
+	// check is kept for the person to merge or remove by hand. A folder that
+	// is not this chat's own worktree folder goes through removeWorktree,
+	// which refuses it and forgets the fields without touching the folder.
 	if c.worktree != "" {
-		if err := a.removeWorktree(c); err != nil {
+		if !validWorktreeDir(c.sid, c.worktree) {
+			if err := a.removeWorktree(c); err != nil {
+				applog.Printf("worktree of chat %s not fully removed: %v", c.sid, err)
+			}
+		} else if msg, blocked := a.worktreeOffBlock(c); blocked {
+			applog.Printf("chat %s deleted: kept worktree %s (branch %s): %s", c.sid, c.worktree, c.worktreeBranch, msg)
+			keptDir, keptBranch := c.worktree, c.worktreeBranch
+			a.post(func() {
+				if a.c != nil {
+					a.c.Toast(fmt.Sprintf(tr("Deleted the chat but kept its worktree %s (branch %s): %s",
+						"已删除聊天，但保留了它的工作树 %s（分支 %s）：%s"), keptDir, keptBranch, msg))
+				}
+			})
+		} else if err := a.removeWorktree(c); err != nil {
 			applog.Printf("worktree of chat %s not fully removed: %v", c.sid, err)
 		}
 	}

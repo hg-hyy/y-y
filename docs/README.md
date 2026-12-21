@@ -76,7 +76,8 @@
 | [`2026-12-20-rustxng-integration.md`](2026-12-20-rustxng-integration.md) | 🔵 RustXNG（SearXNG 的 Rust 版，自托管元搜索）能不能给 yy 用：本机实测 28.1 MB / 启动 222 ms / 38 引擎 / MCP 4 工具；无百度必应、中文不相关、有代理即禁用页读；AGPL 与三条接入路线 |
 | [`2026-12-20-multi-agent-cost-benefit.md`](2026-12-20-multi-agent-cost-benefit.md) | 🔵 多 Agent 必要性评估：墙钟 `T=max(分支)+串行`、成本 `C≈Σ(共享+任务)`、可靠性 `∏p×∏交接` 三组公式与算例；yy 三档建议（T0 保持 / T1 只读并行值得做 / T2 写 worker 暂缓，前置幂等+checkpoint+单写者锁+trace+信封）；6 项未验证；§8 核验记录（框架同轮工具调用默认串行）；T1 `fanout` 已落地（§9） |
 | [`2026-12-20-eval-verification-gap.md`](2026-12-20-eval-verification-gap.md) | 🟢 Osmani 五条验证判据 × yy eval/golden 差距表 + 落地记录（§8：yy.md 验证指令、bash 保尾截断、41–43 编码→验证 golden、只读 `yy eval` 子命令、台账 WrittenSince；**P1 已补**：`Check` 聚合差异上限 8 / `Detail` 4k / `Run` 60s+10min 超时预算；仅剩 P2 verify 分层与 flaky） |
-| [`2026-12-20-adversarial-review.md`](2026-12-20-adversarial-review.md) | 🟢 对抗性审查 F1–F10（含 4 段可复跑探针与逐字输出）：**F1 Critical** 默认 Auto 下 `find / -delete`、`Clear-Disk`、`Format-Volume`、`rm -rf .` 全 ALLOW 无提示；**F2 High** 快照被跳过时 undo 删掉后续新建文件；F3/F4/F8/F9 未修；F5/F6/F7/F10 已在 `34d1684` 修复并注明证据 |
+| [`2026-12-20-adversarial-review.md`](2026-12-20-adversarial-review.md) | 🟢 对抗性审查 F1–F10（含 4 段可复跑探针与逐字输出）：**F1 Critical** 默认 Auto 下 `find / -delete`、`Clear-Disk`、`Format-Volume`、`rm -rf .` 全 ALLOW 无提示；**F2 High** 快照被跳过时 undo 删掉后续新建文件；F3/F4/F8/F9 未修；F5/F6/F7/F10 已在 `34d1684` 修复并注明证据；2026-12-20 晚修复批次 F1/F2/F3/F4/F8/F9/F10 已全部落地 |
+| [`2026-12-20-adversarial-review-2.md`](2026-12-20-adversarial-review-2.md) | 🟢 第二轮对抗性审查 A1–A7：**A1 Critical** `$USERPROFILE`/`${USERPROFILE}` 绕过红线与写外判定；**A2 High** `ShellWritesOutside` 漏判；A3 junction 新路径放行；A4 `TruncateMiddle` 小 max 超限；A5 字节/rune 混用；A6 worktree 风险检查 fail-open；A7 黑名单未签名/损坏 fail-open；2026-12-20 晚修复批次 A1–A7 全部落地（回归测试 + golden 基线重录） |
 
 ## 日志（log，只追加）
 

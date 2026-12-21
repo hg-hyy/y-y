@@ -28,56 +28,90 @@ func (a *app) gitRootOf(c *conversation) string {
 
 // worktreeRisk reports what removing the chat's worktree would lose: the
 // commits on its branch not reachable from the project's current HEAD (the
-// ones git branch -D drops), and the uncommitted changes in the folder.
+// ones git branch -D drops), and the uncommitted changes in the folder. A
+// value below zero means git could not tell: it counts as risk, so a broken
+// repository or a missing git never lets a removal through unchecked.
 func (a *app) worktreeRisk(c *conversation) (unmerged, dirty int) {
 	if c == nil || c.worktree == "" {
 		return 0, 0
 	}
-	if root := a.gitRootOf(c); root != "" {
+	root := a.gitRootOf(c)
+	if root == "" {
+		if c.worktreeBranch != "" {
+			unmerged = -1
+		}
+	} else {
 		unmerged = worktreeUnmerged(root, c.worktreeBranch)
 	}
 	return unmerged, worktreeDirty(c.worktree)
 }
 
 // worktreeUnmerged counts the commits on branch not reachable from the
-// project's current HEAD; zero when git cannot tell.
+// project's current HEAD; -1 when git cannot tell.
 func worktreeUnmerged(root, branch string) int {
-	if root == "" || branch == "" {
+	if branch == "" {
 		return 0
+	}
+	if root == "" {
+		return -1
 	}
 	out, err := runGit(root, "rev-list", "--count", branch, "--not", "HEAD")
 	if err != nil {
-		return 0
+		return -1
 	}
-	n, _ := strconv.Atoi(strings.TrimSpace(out))
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil || n < 0 {
+		return -1
+	}
 	return n
 }
 
 // worktreeDirty counts the uncommitted changes (staged, modified, untracked)
-// in a worktree folder; zero when git cannot tell.
+// in a worktree folder; -1 when git cannot tell. A folder that is already
+// gone has nothing left to lose and counts as clean.
 func worktreeDirty(dir string) int {
 	if dir == "" {
 		return 0
 	}
+	if _, err := os.Stat(dir); err != nil {
+		if os.IsNotExist(err) {
+			return 0
+		}
+		return -1
+	}
 	out, err := runGit(dir, "status", "--porcelain")
-	if err != nil || strings.TrimSpace(out) == "" {
+	if err != nil {
+		return -1
+	}
+	if strings.TrimSpace(out) == "" {
 		return 0
 	}
 	return len(strings.Split(out, "\n"))
 }
 
+// worktreeBranchState reports whether the local branch still exists in root:
+// 1 when it does, 0 when it is gone, -1 when git cannot tell.
+func worktreeBranchState(root, branch string) int {
+	if root == "" || branch == "" {
+		return 0
+	}
+	if _, err := runGit(root, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+		return 1
+	}
+	if _, err := runGit(root, "rev-parse", "--git-dir"); err != nil {
+		return -1
+	}
+	return 0
+}
+
 // worktreeBranchExists reports whether the local branch still exists in root.
 func worktreeBranchExists(root, branch string) bool {
-	if root == "" || branch == "" {
-		return false
-	}
-	_, err := runGit(root, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
-	return err == nil
+	return worktreeBranchState(root, branch) == 1
 }
 
 // worktreeOffBlock reports whether removing the chat's worktree would lose
-// unmerged commits or uncommitted changes, and the refusal sentence naming
-// what and how to go on.
+// unmerged commits or uncommitted changes, or whether git could not check,
+// and the refusal sentence naming what and how to go on.
 func (a *app) worktreeOffBlock(c *conversation) (string, bool) {
 	unmerged, dirty := a.worktreeRisk(c)
 	if unmerged == 0 && dirty == 0 {
@@ -90,10 +124,16 @@ func (a *app) worktreeOffBlock(c *conversation) (string, bool) {
 // ways on: merge or commit first, or run /worktree off --force to discard.
 func worktreeOffRefusal(dir, branch string, unmerged, dirty int) string {
 	var parts []string
-	if unmerged > 0 {
+	switch {
+	case unmerged < 0:
+		parts = append(parts, fmt.Sprintf(tr("could not check branch %s for commits not merged into the project's current HEAD (git failed)", "无法检查分支 %s 是否有未合并到项目当前 HEAD 的提交（git 出错）"), branch))
+	case unmerged > 0:
 		parts = append(parts, fmt.Sprintf(tr("branch %s still has %d commit(s) not merged into the project's current HEAD", "分支 %s 还有 %d 个未合并到项目当前 HEAD 的提交"), branch, unmerged))
 	}
-	if dirty > 0 {
+	switch {
+	case dirty < 0:
+		parts = append(parts, tr("could not check the worktree for uncommitted changes (git failed)", "无法检查工作树是否有未提交的改动（git 出错）"))
+	case dirty > 0:
 		parts = append(parts, fmt.Sprintf(tr("the worktree has %d uncommitted change(s)", "工作树里有 %d 项未提交的改动"), dirty))
 	}
 	return fmt.Sprintf(tr("Not removing the worktree: %s. Merge or commit them first (git -C \"%s\" ...), or run /worktree off --force to discard them.",
@@ -148,14 +188,19 @@ func worktreeStateText(c *conversation, root string, unmerged, dirty int) string
 	}
 	var parts []string
 	switch {
-	case root != "" && !worktreeBranchExists(root, c.worktreeBranch):
+	case root != "" && worktreeBranchState(root, c.worktreeBranch) == 0:
 		parts = append(parts, tr("branch gone (maybe merged and deleted)", "分支已不存在（可能已合并删除）"))
+	case unmerged < 0:
+		parts = append(parts, tr("could not check unmerged commits (git failed)", "无法检查未合并提交（git 出错）"))
 	case unmerged > 0:
 		parts = append(parts, fmt.Sprintf(tr("%d commit(s) not merged into HEAD", "%d 个提交未合并到 HEAD"), unmerged))
 	default:
 		parts = append(parts, tr("nothing unmerged", "没有未合并提交"))
 	}
-	if dirty > 0 {
+	switch {
+	case dirty < 0:
+		parts = append(parts, tr("could not check uncommitted changes (git failed)", "无法检查未提交改动（git 出错）"))
+	case dirty > 0:
 		parts = append(parts, fmt.Sprintf(tr("%d uncommitted change(s)", "%d 项未提交改动"), dirty))
 	}
 	return strings.Join(parts, tr(", ", "，"))

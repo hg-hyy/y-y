@@ -37,6 +37,9 @@ func explainText(text string) *Prohibition {
 	if RemoveItemIsIrreversible(text) {
 		return irreversible()
 	}
+	if findIsIrreversible(text) || xargsIsIrreversible(text) {
+		return irreversible()
+	}
 	if (SecretSourcePattern.MatchString(text) || yySecretReference(text)) && NetworkSinkPattern.MatchString(text) {
 		return &Prohibition{
 			Code:   "SECRET_EXFIL",

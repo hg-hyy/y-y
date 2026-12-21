@@ -532,6 +532,15 @@
     "date": "2026-12-20",
     "topic": "adversarial-review",
     "as_of": "34d1684",
-    "note": "六个包（policy/approval/snapshot/compact/limits/eval）对抗性审查，含 4 段可复跑探针与逐字原始输出。F1 Critical：默认 Auto+workspace_write 下 find / -delete、xargs rm -rf、rm -rf .、Clear-Disk、Format-Volume 全部 ALLOW 无提示（红线表只覆盖已知写法，测试遍历表本身属自证）。F2 High：2MB+ 文件使该回合快照失败仅日志，undo 回退旧快照后删掉 build.bin 与 new.txt（复测于 34d1684 仍成立）。F3 静默降级；F4 eval 指纹不含框架/工具版本；F8 prune 标记字节当 chars。F5/F6/F7/F10 已在 34d1684 修复并注明证据；含 5 项未验证（OS 沙箱是否挡 find -delete、MCP depth>2 放行等）"
+    "note": "六个包（policy/approval/snapshot/compact/limits/eval）对抗性审查，含 4 段可复跑探针与逐字原始输出。F1 Critical：默认 Auto+workspace_write 下 find / -delete、xargs rm -rf、rm -rf .、Clear-Disk、Format-Volume 全部 ALLOW 无提示（红线表只覆盖已知写法，测试遍历表本身属自证）。F2 High：2MB+ 文件使该回合快照失败仅日志，undo 回退旧快照后删掉 build.bin 与 new.txt（复测于 34d1684 仍成立）。F3 静默降级；F4 eval 指纹不含框架/工具版本；F8 prune 标记字节当 chars。F5/F6/F7/F10 已在 34d1684 修复并注明证据；含 5 项未验证（OS 沙箱是否挡 find -delete、MCP depth>2 放行等）；2026-12-20 晚修复批次：F1/F2/F3/F4/F8/F9（删聊天路径）/F10（eval -repeat 接 Variance）全部落地，见第二轮报告条目 note"
+  },
+  {
+    "path": "docs/2026-12-20-adversarial-review-2.md",
+    "status": "reference",
+    "title": "yy 对抗性审查（第二轮：测试盲区与新缺口 A1–A7）",
+    "date": "2026-12-20",
+    "topic": "adversarial-review",
+    "as_of": "869284c",
+    "note": "第二轮审查（5 个探针包）：A1 Critical $USERPROFILE/${USERPROFILE} 写法同时绕过红线与写外判定；A2 High ShellWritesOutside 漏判（$USERPROFILE、heredoc、dd of=、stdin 解释器写）；A3 junction 下 CheckWrite 放行新路径；A4 TruncateMiddle 小 max 超限；A5 compact 字节/rune 混用；A6 worktree 风险检查 fail-open；A7 黑名单未签名/损坏 fail-open 与 /devices 环回假设。2026-12-20 晚修复批次：A1–A7 全部落地（变量归一化、shell 写外补全、Windows 句柄解析 junction、TruncateMiddle 兜底、rune 统一计数、worktree 风险未知拒绝 + 删聊天保留未合并/未提交工作树、黑名单 last-good 签名副本 fail-closed + /devices 环回注释），并同步修复第一轮 F1/F2/F3/F4/F8/F9/F10；含回归/属性测试与 golden 基线重录"
   }
 ]

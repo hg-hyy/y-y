@@ -109,8 +109,14 @@ func TestWorktreeChatParallel(t *testing.T) {
 	}
 	_ = fm
 
-	// Deleting the chat removes the worktree and the branch.
+	// Deleting the chat removes the worktree and the branch when they hold
+	// nothing unmerged or uncommitted. The tool left in-worktree.txt
+	// untracked, so clear it first; a dirty or unmerged worktree is kept and
+	// covered by TestDeleteChatKeepsRiskyWorktree.
 	wtPath := c.worktree
+	if err := os.Remove(filepath.Join(wtPath, "in-worktree.txt")); err != nil {
+		t.Fatalf("clear the untracked file before deleting the chat: %v", err)
+	}
 	a.deleteConversation(c)
 	if _, err := os.Stat(wtPath); err == nil {
 		t.Fatalf("worktree folder %s still exists after deleting the chat", wtPath)
@@ -427,5 +433,130 @@ func TestWorktreeDialogEntry(t *testing.T) {
 	}
 	if got := a.wt.state.Get(); got != "" {
 		t.Fatalf("dialog state after remove = %q, want the create form", got)
+	}
+}
+
+// TestWorktreeRiskUnknownValues checks the risk checks fail closed: when git
+// cannot answer (broken or missing repository) they return -1 (unknown)
+// instead of 0 (nothing to lose), while a folder that is already gone has
+// nothing left to lose and counts as clean.
+func TestWorktreeRiskUnknownValues(t *testing.T) {
+	notRepo := t.TempDir()
+	if got := worktreeUnmerged("", "feat"); got != -1 {
+		t.Fatalf("worktreeUnmerged with no repo = %d, want -1", got)
+	}
+	if got := worktreeUnmerged(notRepo, "feat"); got != -1 {
+		t.Fatalf("worktreeUnmerged outside a repo = %d, want -1", got)
+	}
+	if got := worktreeUnmerged(notRepo, ""); got != 0 {
+		t.Fatalf("worktreeUnmerged with no branch = %d, want 0", got)
+	}
+	if got := worktreeDirty(filepath.Join(t.TempDir(), "missing")); got != 0 {
+		t.Fatalf("worktreeDirty on a missing folder = %d, want 0", got)
+	}
+	if got := worktreeDirty(notRepo); got != -1 {
+		t.Fatalf("worktreeDirty outside a repo = %d, want -1", got)
+	}
+	if got := worktreeDirty(""); got != 0 {
+		t.Fatalf("worktreeDirty with no folder = %d, want 0", got)
+	}
+}
+
+// TestWorktreeOffRefusesWhenGitCannotTell checks /worktree off refuses a
+// worktree whose state git cannot check (the repository is broken) without
+// --force, keeps folder and branch, and names the failed check.
+func TestWorktreeOffRefusesWhenGitCannotTell(t *testing.T) {
+	isolateProfile(t)
+	project := newGitProject(t)
+	a, tt := newWorktreeApp(t, project)
+	c := a.cur
+	a.worktreeCommand("/worktree", "feat-broken")
+	tt.Frame()
+	if c.worktree == "" {
+		t.Fatalf("worktree was not created: %q", tt.Texts())
+	}
+	dir := c.worktree
+	// Break the repository: git can no longer tell what the branch or the
+	// worktree hold.
+	if err := os.Rename(filepath.Join(project, ".git"), filepath.Join(project, ".git-broken")); err != nil {
+		t.Skipf("cannot rename .git: %v", err)
+	}
+	defer os.Rename(filepath.Join(project, ".git-broken"), filepath.Join(project, ".git"))
+	if unmerged, dirty := a.worktreeRisk(c); unmerged >= 0 || dirty >= 0 {
+		t.Fatalf("worktreeRisk on a broken repo = (%d, %d), want both unknown (<0)", unmerged, dirty)
+	}
+	a.worktreeCommand("/worktree", "off")
+	tt.Frame()
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("a worktree whose state git cannot check was removed: %v", err)
+	}
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, tr("could not check", "无法检查")) || !strings.Contains(texts, "--force") {
+		t.Fatalf("no unknown-state refusal: %q", texts)
+	}
+	if c.worktree == "" {
+		t.Fatal("the chat lost its worktree after the refusal")
+	}
+	// The list shows the unknown state instead of claiming nothing unmerged.
+	list := a.worktreeListText()
+	if !strings.Contains(list, tr("could not check", "无法检查")) {
+		t.Fatalf("worktree list hides the unknown state: %q", list)
+	}
+	// --force still removes the folder.
+	a.worktreeCommand("/worktree", "off --force")
+	tt.Frame()
+	if _, err := os.Stat(dir); err == nil {
+		t.Fatalf("worktree folder %s survived off --force", dir)
+	}
+}
+
+// TestDeleteChatKeepsRiskyWorktree checks deleting a chat does not drop
+// unmerged work: a worktree with an unmerged commit or uncommitted changes
+// keeps its folder and branch, and /worktree list names the folder as no
+// longer linked to a chat.
+func TestDeleteChatKeepsRiskyWorktree(t *testing.T) {
+	isolateProfile(t)
+	project := newGitProject(t)
+	a, tt := newWorktreeApp(t, project)
+	c := a.cur
+	a.worktreeCommand("/worktree", "feat-keep")
+	tt.Frame()
+	if c.worktree == "" {
+		t.Fatalf("worktree was not created: %q", tt.Texts())
+	}
+	dir := c.worktree
+	writeTestFile(t, filepath.Join(dir, "work.txt"), "keep me\n")
+	runTestGit(t, dir, "add", "work.txt")
+	runTestGit(t, dir, "commit", "-q", "-m", "unmerged work")
+	a.deleteConversation(c)
+	tt.Frame()
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("deleting the chat removed a worktree with an unmerged commit: %v", err)
+	}
+	if out := runTestGit(t, project, "branch", "--list", "feat-keep"); !strings.Contains(out, "feat-keep") {
+		t.Fatalf("deleting the chat dropped the unmerged branch: %q", out)
+	}
+	list := a.worktreeListText()
+	if !strings.Contains(list, tr("not linked to a chat", "未关联到任何聊天")) || !strings.Contains(list, filepath.Base(dir)) {
+		t.Fatalf("the kept worktree is not listed as unowned: %q", list)
+	}
+	// A dirty worktree is kept too.
+	a.projID.Set(1)
+	a.newChat()
+	c2 := a.cur
+	a.worktreeCommand("/worktree", "feat-dirty")
+	tt.Frame()
+	if c2.worktree == "" {
+		t.Fatalf("second worktree was not created: %q", tt.Texts())
+	}
+	dir2 := c2.worktree
+	writeTestFile(t, filepath.Join(dir2, "draft.txt"), "not committed\n")
+	a.deleteConversation(c2)
+	tt.Frame()
+	if _, err := os.Stat(dir2); err != nil {
+		t.Fatalf("deleting the chat removed a dirty worktree: %v", err)
+	}
+	if out := runTestGit(t, project, "branch", "--list", "feat-dirty"); !strings.Contains(out, "feat-dirty") {
+		t.Fatalf("deleting the chat dropped the dirty worktree's branch: %q", out)
 	}
 }

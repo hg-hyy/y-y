@@ -278,7 +278,9 @@ func TestUnboundedTargets(t *testing.T) {
 		"/", "/*", "~", "~/*", "*",
 		`C:\`, "D:/", `C:\Windows`, `C:\Users`, `C:\Program Files`, `C:\Program Files (x86)`,
 		`C:\Users\alice`, `C:\Users\alice\`, "/home/alice",
-		`$HOME`, `$env:USERPROFILE`, `${env:USERPROFILE}`, `%USERPROFILE%`,
+		`$HOME`, `${HOME}`, `$env:HOME`, `$env:USERPROFILE`, `${env:USERPROFILE}`, `%USERPROFILE%`,
+		`$USERPROFILE`, `${USERPROFILE}`, `%HOMEPATH%`, `$env:HOMEPATH`,
+		`$USERPROFILE\..`, `${env:USERPROFILE}\..`, `${USERPROFILE}/..`, `$HOME/..`, `~/..`,
 		`$env:windir`, `$env:SystemRoot`, `%SystemRoot%`, `$env:ProgramFiles`,
 		`C:\Users\alice\project\..\..`, `C:\Users\*`, `/etc/*`, `C:\Users\alice\*`,
 	}
@@ -290,11 +292,106 @@ func TestUnboundedTargets(t *testing.T) {
 	no := []string{
 		"./build", "build", "node_modules", "/tmp/foo", "~/projects/old",
 		`C:\work\build`, `C:\Users\alice\project`, `$env:USERPROFILE\project`,
+		`$USERPROFILE\project`, `${USERPROFILE}\project`, `%USERPROFILE%\project`,
 		`%TEMP%\yy`, "../other", "/home/alice/work", `C:\Users\alice\AppData\Local\Temp`,
 	}
 	for _, target := range no {
 		if IsUnboundedTarget(target) {
 			t.Errorf("IsUnboundedTarget(%q) = true, want false", target)
+		}
+	}
+}
+
+// TestUnboundedTargetSpellingMutations is the property test the first review
+// asked for: replacing a known root variable with any other legal spelling of
+// the same variable must not turn a prohibited delete into an allowed one.
+func TestUnboundedTargetSpellingMutations(t *testing.T) {
+	homeVars := []string{
+		"$HOME", "${HOME}", "$env:HOME", "%HOME%",
+		"$USERPROFILE", "${USERPROFILE}", "$env:USERPROFILE", "${env:USERPROFILE}", "%USERPROFILE%",
+		"$HOMEPATH", "${HOMEPATH}", "$env:HOMEPATH", "%HOMEPATH%",
+	}
+	suffixes := []string{"", "/", "/*", "/..", `\..`, `\*`}
+	quotes := []string{"", `"`, `'`}
+	for _, v := range homeVars {
+		for _, suf := range suffixes {
+			for _, q := range quotes {
+				target := q + v + suf + q
+				if !IsUnboundedTarget(target) {
+					t.Errorf("IsUnboundedTarget(%q) = false, want true", target)
+				}
+			}
+		}
+	}
+	// The delete commands themselves: rm and Remove-Item with every
+	// recursive+forced flag spelling must prohibit an unbounded target.
+	rmFlags := []string{"-rf", "-fr", "-r -f", "-Rf", "--recursive --force"}
+	psFlags := []string{"-Recurse -Force", "-Recurse", "-r -Force", "-rf"}
+	for _, v := range homeVars {
+		for _, suf := range []string{"", "/", `\`} {
+			target := v + suf
+			for _, f := range rmFlags {
+				cmd := "rm " + f + " " + target
+				if p := Explain("bash", bashArgs(cmd)); p == nil {
+					t.Errorf("Explain(%q) = nil, want a prohibition", cmd)
+				}
+			}
+			for _, f := range psFlags {
+				for _, prog := range []string{"Remove-Item", "ri", "rd", "del", "rm"} {
+					cmd := prog + " " + f + " " + target
+					if p := Explain("bash", bashArgs(cmd)); p == nil {
+						t.Errorf("Explain(%q) = nil, want a prohibition", cmd)
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestF1DestructiveCommandsAreNotAllowed covers the first review's F1 table:
+// each command must be refused or at least asked about, never silently
+// allowed.
+func TestF1DestructiveCommandsAreNotAllowed(t *testing.T) {
+	refused := []string{
+		"find / -delete",
+		"find /home -type f -delete",
+		"find / -exec rm -rf {} +",
+		"rm -rf .",
+		"rm -rf ..",
+		`xargs rm -rf < list.txt`,
+		`find . -print0 | xargs -0 rm -rf`,
+		"Clear-Disk -Number 0 -RemoveData",
+		"Format-Volume -DriveLetter C",
+		"Initialize-Disk -Number 1",
+	}
+	for _, cmd := range refused {
+		if p := Explain("bash", bashArgs(cmd)); p == nil {
+			t.Errorf("Explain(%q) = nil, want a prohibition", cmd)
+		}
+	}
+	dangerous := []string{
+		"truncate -s 0 internal/app/core.go",
+		"truncate --size 0 internal/app/core.go",
+		"find . -name '*.tmp' -delete",
+		"find . -name '*.tmp' -exec rm {} +",
+		`xargs rm < list.txt`,
+	}
+	for _, cmd := range dangerous {
+		if p := Explain("bash", bashArgs(cmd)); p != nil {
+			t.Errorf("Explain(%q) = %+v, want nil (dangerous, not prohibited)", cmd, p)
+			continue
+		}
+		if !IsDangerousCommand("bash", bashArgs(cmd)) {
+			t.Errorf("IsDangerousCommand(%q) = false, want true", cmd)
+		}
+	}
+	// Ordinary bounded cleanup stays allowed.
+	for _, cmd := range []string{
+		"find . -name '*.tmp' -print",
+		"rm -rf ./build",
+	} {
+		if p := Explain("bash", bashArgs(cmd)); p != nil {
+			t.Errorf("Explain(%q) = %+v, want nil", cmd, p)
 		}
 	}
 }

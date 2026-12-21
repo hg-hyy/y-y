@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/microsoft/agent-framework-go/message"
 
@@ -342,5 +343,53 @@ func TestTiersPruneSavesTokensOn20kOutput(t *testing.T) {
 	t.Logf("prune 20k tool output: %d -> %d tokens (saved %d%%)", res.BeforeTokens, res.AfterTokens, saved)
 	if saved < 85 {
 		t.Fatalf("prune saved only %d%% (%d -> %d tokens), want at least 85%%", saved, res.BeforeTokens, res.AfterTokens)
+	}
+}
+
+// TestTruncateToolResultCountsRunes is the A5/F8 regression: the prune
+// threshold and the marker must both count runes, so a CJK result is judged
+// by its character count and the reported number is accurate.
+func TestTruncateToolResultCountsRunes(t *testing.T) {
+	// 300 CJK runes = 900 bytes: shorter than pruneMinChars runes, stays whole.
+	short := strings.Repeat("中", 300)
+	if out, cut := truncateToolResult(short, nil, "c1"); cut {
+		t.Fatalf("300-rune single line was pruned (out %d runes)", utf8.RuneCountInString(out))
+	}
+	// 670 CJK runes: pruned, keeps 100 runes at each end, reports 470 chars.
+	long := strings.Repeat("中", 670)
+	out, cut := truncateToolResult(long, nil, "c2")
+	if !cut {
+		t.Fatal("670-rune single line was not pruned")
+	}
+	if !strings.Contains(out, "[470 chars pruned]") {
+		t.Errorf("marker = %q, want 470 chars pruned (runes dropped)", out)
+	}
+	if n := utf8.RuneCountInString(out); n > 300 {
+		t.Errorf("pruned result is %d runes, want at most ~228", n)
+	}
+	// Multi-line CJK: the marker counts runes dropped, not bytes.
+	lines := make([]string, 60)
+	for i := range lines {
+		lines[i] = strings.Repeat("中", 10)
+	}
+	multi := strings.Join(lines, "\n")
+	out, cut = truncateToolResult(multi, nil, "c3")
+	if !cut {
+		t.Fatal("multi-line CJK result was not pruned")
+	}
+	if strings.Contains(out, "chars pruned") {
+		// Parse the number and compare against actual runes removed.
+		rest := out[strings.LastIndex(out, "\n…["):]
+		var dropped int
+		if _, err := fmt.Sscanf(rest, "\n…[%d", &dropped); err != nil {
+			t.Fatalf("cannot parse marker %q: %v", rest, err)
+		}
+		// head and tail are 3 lines each; the rest of the runes were dropped.
+		head := strings.Join(lines[:pruneKeepLines], "\n")
+		tail := strings.Join(lines[len(lines)-pruneKeepLines:], "\n")
+		want := utf8.RuneCountInString(multi) - utf8.RuneCountInString(head) - utf8.RuneCountInString(tail)
+		if dropped != want {
+			t.Errorf("marker reports %d pruned, actual runes dropped %d", dropped, want)
+		}
 	}
 }

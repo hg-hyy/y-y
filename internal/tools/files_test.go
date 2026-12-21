@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -796,5 +797,41 @@ func TestUndoLastRefusesYYDataPath(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(wf); string(data) != "v1" {
 		t.Fatalf("default workspace file = %q, want v1", data)
+	}
+}
+
+// TestWorkspaceWriteRefusesJunctionEscape is the A3 regression: a directory
+// junction inside the workspace pointing outside must refuse writes to both
+// existing and new paths, and MkdirAll must not create a folder outside.
+func TestWorkspaceWriteRefusesJunctionEscape(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("directory junctions are Windows-only")
+	}
+	base := t.TempDir()
+	root := filepath.Join(base, "ws")
+	outside := filepath.Join(base, "out")
+	for _, d := range []string{root, outside} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	junc := filepath.Join(root, "junc")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", junc, outside).CombinedOutput(); err != nil {
+		t.Skipf("mklink /J unavailable: %v (%s)", err, out)
+	}
+	t.Cleanup(func() { _ = os.Remove(junc) })
+	w := Workspace{Root: root, Sandbox: sandbox.WorkspaceWrite}
+	for _, p := range []string{
+		filepath.Join("junc", "new.txt"),
+		filepath.Join("junc", "sub", "new.txt"),
+	} {
+		if _, err := w.Write(p, "x"); err == nil {
+			t.Errorf("Write(%q) through a junction to outside was allowed", p)
+		}
+	}
+	for _, p := range []string{filepath.Join(outside, "new.txt"), filepath.Join(outside, "sub")} {
+		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("write through the junction created %s outside the workspace", p)
+		}
 	}
 }

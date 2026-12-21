@@ -108,6 +108,46 @@ func TestFingerprint(t *testing.T) {
 	}
 }
 
+// TestFingerprintCoversImplementation checks F4: a different Go toolchain,
+// platform, dependency set, tool table or judge model changes the
+// fingerprint, and the running build's identity fills every part.
+func TestFingerprintCoversImplementation(t *testing.T) {
+	cases := []Case{{ID: "a", Prompt: "first"}}
+	base := implInfo{Go: "go1.27.5", Platform: "windows/amd64", Tools: "tools-1", Deps: "deps-1"}
+	fp := fingerprintWith(cases, "m", "p", "", base)
+	if len(fp) != 16 {
+		t.Fatalf("fingerprint length = %d, want 16", len(fp))
+	}
+	variants := map[string]implInfo{
+		"go version": {Go: "go1.28.0", Platform: base.Platform, Tools: base.Tools, Deps: base.Deps},
+		"platform":   {Go: base.Go, Platform: "linux/amd64", Tools: base.Tools, Deps: base.Deps},
+		"tool table": {Go: base.Go, Platform: base.Platform, Tools: "tools-2", Deps: base.Deps},
+		"deps":       {Go: base.Go, Platform: base.Platform, Tools: base.Tools, Deps: "deps-2"},
+	}
+	for name, v := range variants {
+		if got := fingerprintWith(cases, "m", "p", "", v); got == fp {
+			t.Errorf("a changed %s kept the fingerprint %s", name, got)
+		}
+	}
+	if got := fingerprintWith(cases, "m", "p", "judge-a", base); got == fp {
+		t.Error("a judge model kept the fingerprint")
+	}
+	if got := fingerprintWith(cases, "m", "p", "judge-a", base); got != fingerprintWith(cases, "m", "p", "judge-a", base) {
+		t.Error("the same inputs gave two fingerprints")
+	}
+	if FingerprintFor(cases, "m", "p", "judge-a") == FingerprintFor(cases, "m", "p", "judge-b") {
+		t.Error("switching the judge model kept the fingerprint")
+	}
+	impl := implementationInfo()
+	if impl.Go == "" || impl.Platform == "" || len(impl.Tools) != 16 {
+		t.Fatalf("implementationInfo = %+v, want Go, platform and a 16-char tool hash", impl)
+	}
+	// The tool table hash is the full surface's names in mount order.
+	if toolSurfaceHash() != toolSurfaceHash() || toolSurfaceHash() == "" {
+		t.Fatal("toolSurfaceHash is not a stable non-empty hash")
+	}
+}
+
 // outcomeRunner answers each case from a table, so a test can script what the
 // harness observed without a real agent.
 type outcomeRunner map[string]Outcome

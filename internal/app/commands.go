@@ -181,10 +181,13 @@ func (a *app) diffCommand(cmd string) {
 		}
 	}
 	var snaps []snapshot.Meta
+	var skips []snapshot.Skip
 	if dir := snapshot.DefaultDir(); dir != "" {
-		snaps = snapshot.New(dir).List(c.sid)
+		store := snapshot.New(dir)
+		snaps = store.List(c.sid)
+		skips = store.Skips(c.sid)
 	}
-	if len(mine) == 0 && len(snaps) == 0 {
+	if len(mine) == 0 && len(snaps) == 0 && len(skips) == 0 {
 		a.notice(cmd, tr("No file changes recorded in this chat yet.", "当前聊天还没有文件修改记录。"))
 		return
 	}
@@ -222,6 +225,15 @@ func (a *app) diffCommand(cmd string) {
 				b.WriteString(tr(", undone", "，已撤销"))
 			}
 			b.WriteString(")")
+		}
+	}
+	if len(skips) > 0 {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(tr("Skipped snapshots (/undo cannot cross these turns):", "已跳过的快照（/undo 无法越过这些轮）："))
+		for _, k := range skips {
+			fmt.Fprintf(&b, tr("\n- turn %d: snapshot skipped: %s", "\n- 第 %d 轮：快照已跳过：%s"), k.Turn, k.Reason)
 		}
 	}
 	a.notice(cmd, b.String())
