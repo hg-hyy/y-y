@@ -81,6 +81,7 @@
 | [`2026-12-20-adversarial-review-2.md`](2026-12-20-adversarial-review-2.md) | 🟢 第二轮对抗性审查 A1–A7：**A1 Critical** `$USERPROFILE`/`${USERPROFILE}` 绕过红线与写外判定；**A2 High** `ShellWritesOutside` 漏判；A3 junction 新路径放行；A4 `TruncateMiddle` 小 max 超限；A5 字节/rune 混用；A6 worktree 风险检查 fail-open；A7 黑名单未签名/损坏 fail-open；**A1–A7 已在 `27a7886` 全部修复**（`/devices` 环回仍是假设），§5 修复复核 |
 | [`2026-12-20-multi-agent-gap-matrix.md`](2026-12-20-multi-agent-gap-matrix.md) | 🔵 Multi-Agent 架构 40 要点（33 分节 + 7 贯穿判据）× yy 三列对照：6 项已对齐、15 项部分、**0 项完全缺失**；2026-12-21 补跨聊天写保护（#20）、research/fanout 最小结果信封（#12/#35），再补原缺失 6 项机制（`internal/orchestrator`：任务契约/DAG 固定流程/任务表状态机与消息/角色/span/调度器与 saga 补偿），剩余 P2/P3 缺口见 §3.2 |
 | [`2026-12-20-dsh-go-mobile-gap.md`](2026-12-20-dsh-go-mobile-gap.md) | 🔵 dsh-Go（Flutter 多端客户端，AGPL，约 205 MB）对比 yy 手机端（Go+MyGo 遥控端，17 MB）10 项差距：公网盲中继、手机执行端、悬浮岛、ACP 多后端、蜂巢、应用内增量更新（6–8% 为估算，实测整包补丁 85.5%）、原生通知、语音、平台覆盖；2026-12-21 交叉验证修正 3 处，yy-relay/1 最小版已落地（`remote-relay.md`）改判 #1 已补；借鉴 P0 中继 + P0 全量更新（不做增量），含两个最小实现要点与 6 项未验证 |
+| [`2026-12-21-dsh-go-ui-borrow.md`](2026-12-21-dsh-go-ui-borrow.md) | 🔵 dsh-Go UI 可借鉴清单 × yy：AGPL 只借思想；现状（动效 API 零调用、硬编码双主题、状态三行文字）；P0 六项（动效 token、按压/复制反馈、流式光标、空状态卡、数字格式分档、行内凭据遮挡）＋计数预算测试、P1 过程呈现、P2 体系、P3 重投入（dsh-ui 可视化回复先 v1）；**MyGo 已内置流式 Markdown 修复与代码块标题条，不移植**；§4 收益评估四列决策；§5 动效性能（保留式 + 脏区 + GPU，只有 Size 才布局，LivePose/LiveOpacity 绘制期零绑定，三条红线） |
 
 ## 日志（log，只追加）
 
