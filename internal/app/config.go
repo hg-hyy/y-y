@@ -426,6 +426,9 @@ func loadConfig() config {
 	cfg.Cost = stored.Cost
 	cfg.Snapshot = stored.Snapshot
 	cfg.Remote = stored.Remote
+	// The relay token lives in auth.json; one left in config.json is moved
+	// there once and config.json is rewritten without it.
+	cfg.Remote.RelayToken, rewrite = adoptRelayToken(stored.Remote.RelayToken, rewrite)
 	// Hooks still in config.json from an older version are moved over once,
 	// then config.json is rewritten without them.
 	if stored.Hooks != nil && !stored.Hooks.Empty() {
@@ -461,6 +464,8 @@ func (c config) save() error {
 	}
 	// Every config yy writes is one the migration has seen.
 	c.Tools.Migrated = true
+	// The relay token lives in auth.json, never in config.json.
+	c.Remote.RelayToken = ""
 	// MCP servers can be added or removed by `yy mcp add/remove` or the
 	// mcp_add tool while yy is running. Take them from the file on disk so
 	// saving another setting never writes back a server that was removed.

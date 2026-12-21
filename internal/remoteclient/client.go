@@ -26,6 +26,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"yy/internal/relayproto"
 )
 
 // Errors the client answers with.
@@ -33,6 +35,7 @@ var (
 	ErrNotPaired    = errors.New("not paired yet")
 	ErrUnauthorized = errors.New("this device was removed or its token expired: pair again")
 	ErrBadBaseURL   = errors.New("the desktop address must be host:port, as 192.168.1.3:8765")
+	ErrBadRelay     = errors.New("relay access needs both a relay address (host:port) and the desktop's 43-character host key")
 )
 
 // Options configures a Client.
@@ -51,6 +54,15 @@ type Options struct {
 	// device entry instead of adding another one; nil makes Pair generate a
 	// new key.
 	Key ed25519.PrivateKey
+	// RelayURL, RelayHostKey and RelayToken route connections through yy's
+	// blind relay when the desktop is off the local network. With the first
+	// two set, every new connection tries the direct address briefly and
+	// then falls back to the relay; the TLS session and fingerprint pin run
+	// end to end inside the tunnel. Pair adopts the relay the desktop
+	// advertises even when these were left empty.
+	RelayURL     string
+	RelayHostKey string
+	RelayToken   string
 	// HTTPClient overrides the HTTP client (tests).
 	HTTPClient *http.Client
 }
@@ -59,12 +71,23 @@ type Options struct {
 type Client struct {
 	base string
 
-	mu      sync.Mutex
-	devID   string
-	token   string
-	priv    ed25519.PrivateKey
-	fp      string
-	gotFP   string
+	mu    sync.Mutex
+	devID string
+	token string
+	priv  ed25519.PrivateKey
+	fp    string
+	gotFP string
+	// relayURL, hostKey and relayToken are the optional relay route (empty
+	// when the phone only reaches the desktop directly). relayMu guards them
+	// on its own: the HTTP transport reads them from dialContext while
+	// session holds mu.
+	relayMu    sync.Mutex
+	relayURL   string
+	hostKey    string
+	relayToken string
+	// fpMu guards fp and gotFP on its own: the TLS handshake callback
+	// writes gotFP while session holds mu.
+	fpMu    sync.Mutex
 	http    *http.Client
 	tr      *http.Transport
 	cs      *mcp.ClientSession
@@ -100,12 +123,24 @@ func New(opts Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	relayURL := strings.TrimSpace(opts.RelayURL)
+	hostKey := strings.TrimSpace(opts.RelayHostKey)
+	if relayURL != "" || hostKey != "" {
+		norm, nerr := relayproto.NormalizeURL(relayURL)
+		if nerr != nil || !relayproto.ValidKeyHash(hostKey) {
+			return nil, ErrBadRelay
+		}
+		relayURL = norm
+	}
 	c := &Client{
-		base:    base,
-		devID:   strings.TrimSpace(opts.DeviceID),
-		token:   strings.TrimSpace(opts.Token),
-		fp:      strings.TrimSpace(opts.Fingerprint),
-		timeout: 30 * time.Second,
+		base:       base,
+		devID:      strings.TrimSpace(opts.DeviceID),
+		token:      strings.TrimSpace(opts.Token),
+		fp:         strings.TrimSpace(opts.Fingerprint),
+		relayURL:   relayURL,
+		hostKey:    hostKey,
+		relayToken: strings.TrimSpace(opts.RelayToken),
+		timeout:    30 * time.Second,
 	}
 	if len(opts.Key) == ed25519.PrivateKeySize {
 		c.priv = opts.Key
@@ -125,10 +160,10 @@ func New(opts Options) (*Client, error) {
 					return errors.New("the desktop sent no certificate")
 				}
 				got := Fingerprint(rawCerts[0])
-				c.mu.Lock()
+				c.fpMu.Lock()
 				c.gotFP = got
 				want := c.fp
-				c.mu.Unlock()
+				c.fpMu.Unlock()
 				if want != "" && !strings.EqualFold(got, want) {
 					return fmt.Errorf("certificate fingerprint mismatch: expected %s, got %s", want, got)
 				}
@@ -136,6 +171,7 @@ func New(opts Options) (*Client, error) {
 			},
 		},
 	}
+	c.tr.DialContext = c.dialContext
 	c.http = &http.Client{Transport: c.tr, Timeout: c.timeout}
 	return c, nil
 }
@@ -184,8 +220,8 @@ func (c *Client) PrivateKey() ed25519.PrivateKey {
 // ServerFingerprint is the certificate fingerprint the desktop presented on
 // the last connection.
 func (c *Client) ServerFingerprint() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.fpMu.Lock()
+	defer c.fpMu.Unlock()
 	return c.gotFP
 }
 
@@ -214,12 +250,16 @@ func (c *Client) Health(ctx context.Context) (string, error) {
 }
 
 // PairResult is what pairing returns: the device identity and the token,
-// plus the desktop's certificate fingerprint to show and pin.
+// plus the desktop's certificate fingerprint to show and pin. RelayURL and
+// HostKey are the relay route the desktop advertised (empty when relay
+// access is off); the client adopts them for later calls.
 type PairResult struct {
 	DeviceID    string
 	Token       string
 	Scopes      []string
 	Fingerprint string
+	RelayURL    string
+	HostKey     string
 }
 
 // Pair exchanges the one-time code for a device token. The phone makes a
@@ -266,6 +306,8 @@ func (c *Client) Pair(ctx context.Context, code, name, platform string) (PairRes
 		DeviceID string   `json:"device_id"`
 		Token    string   `json:"token"`
 		Scopes   []string `json:"scopes"`
+		RelayURL string   `json:"relay_url"`
+		HostKey  string   `json:"host_key"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
 		return PairResult{}, fmt.Errorf("unexpected pairing answer: %v", err)
@@ -273,67 +315,31 @@ func (c *Client) Pair(ctx context.Context, code, name, platform string) (PairRes
 	if out.DeviceID == "" || out.Token == "" {
 		return PairResult{}, errors.New("the desktop returned no device token")
 	}
+	// A relay route the desktop advertises must be well formed before it
+	// replaces what the phone was configured with.
+	advRelay, advHost := strings.TrimSpace(out.RelayURL), strings.TrimSpace(out.HostKey)
+	if advRelay != "" {
+		norm, nerr := relayproto.NormalizeURL(advRelay)
+		if nerr != nil || !relayproto.ValidKeyHash(advHost) {
+			return PairResult{}, errors.New("the desktop returned an invalid relay address")
+		}
+		advRelay = norm
+	}
 	c.mu.Lock()
 	c.devID, c.token, c.priv = out.DeviceID, out.Token, priv
 	c.mu.Unlock()
+	if advRelay != "" {
+		c.relayMu.Lock()
+		c.relayURL, c.hostKey = advRelay, advHost
+		c.relayMu.Unlock()
+	}
 	// A new pairing replaces the identity: drop any old MCP session.
 	c.reset()
-	return PairResult{DeviceID: out.DeviceID, Token: out.Token, Scopes: out.Scopes, Fingerprint: c.ServerFingerprint()}, nil
-}
-
-// errorText pulls the desktop's {"error": "..."} message out of a failed
-// answer, falling back to the HTTP status.
-func errorText(data []byte, status int) string {
-	var out struct {
-		Error string `json:"error"`
-	}
-	if json.Unmarshal(data, &out) == nil && out.Error != "" {
-		return out.Error
-	}
-	return fmt.Sprintf("desktop answered HTTP %d", status)
-}
-
-// friendlyNetErr adds a hint to connection failures the phone commonly
-// meets: not on the same network, the desktop not listening, or the
-// firewall blocking the port.
-func friendlyNetErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	msg := err.Error()
-	for _, key := range []string{"connection refused", "actively refused", "no route to host", "network is unreachable", "i/o timeout", "deadline exceeded", "no such host"} {
-		if strings.Contains(strings.ToLower(msg), key) {
-			return fmt.Errorf("%w (check that the phone and the desktop are on the same Wi-Fi or hotspot, remote access is on, and the desktop firewall allows the port)", err)
-		}
-	}
-	return err
-}
-
-// authRT adds the device headers to every request to the desktop: the
-// bearer token, the device id, the current unix time and a fresh nonce.
-type authRT struct {
-	c          *Client
-	base       http.RoundTripper
-	dev, token string
-}
-
-func randomHex(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
-func (t *authRT) RoundTrip(r *http.Request) (*http.Response, error) {
-	r2 := r.Clone(r.Context())
-	r2.Header.Set("Authorization", "Bearer "+t.token)
-	r2.Header.Set("X-YY-Device", t.dev)
-	r2.Header.Set("X-YY-Time", fmt.Sprintf("%d", time.Now().Unix()))
-	r2.Header.Set("X-YY-Nonce", randomHex(16))
-	res, err := t.base.RoundTrip(r2)
-	if res != nil {
-		t.c.lastSt.Store(int32(res.StatusCode))
-	}
-	return res, err
+	curRelay, curHost, _ := c.relayInfo()
+	return PairResult{
+		DeviceID: out.DeviceID, Token: out.Token, Scopes: out.Scopes,
+		Fingerprint: c.ServerFingerprint(), RelayURL: curRelay, HostKey: curHost,
+	}, nil
 }
 
 // session returns the MCP client session, connecting on first use.

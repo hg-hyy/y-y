@@ -23,9 +23,10 @@ import (
 // with DPAPI (Protected, STTProtected); APIKey is the plaintext field older
 // versions wrote and is read once to seal it.
 type authFile struct {
-	APIKey       string `json:"apiKey,omitempty"`
-	Protected    string `json:"dpapi,omitempty"`
-	STTProtected string `json:"sttDpapi,omitempty"`
+	APIKey         string `json:"apiKey,omitempty"`
+	Protected      string `json:"dpapi,omitempty"`
+	STTProtected   string `json:"sttDpapi,omitempty"`
+	RelayProtected string `json:"relayDpapi,omitempty"`
 }
 
 // authPath is where the secrets live: auth.json in the person's yy folder,
@@ -106,6 +107,40 @@ func loadSTTKey() string {
 	return key
 }
 
+// adoptRelayToken picks the relay token for cfg.Remote from auth.json and
+// moves a token left in config.json by an older build into auth.json once.
+// It returns the token and whether config.json should be rewritten without
+// a stored relay_token.
+func adoptRelayToken(stored string, rewrite bool) (string, bool) {
+	token := loadRelayToken()
+	legacy := strings.TrimSpace(stored)
+	if legacy == "" {
+		return token, rewrite
+	}
+	if token == "" {
+		if err := saveRelayToken(legacy); err != nil {
+			applog.Printf("could not move the relay token to auth.json: %v", err)
+		}
+		token = legacy
+	}
+	return token, true
+}
+
+// loadRelayToken reads the relay's shared RELAY_TOKEN from auth.json; empty
+// when none is stored.
+func loadRelayToken() string {
+	stored, ok := readAuthFile()
+	if !ok || stored.RelayProtected == "" {
+		return ""
+	}
+	token, err := unsealAuthKey(stored.RelayProtected)
+	if err != nil {
+		applog.Printf("auth.json relay token cannot be unlocked, ignoring it: %v", err)
+		return ""
+	}
+	return token
+}
+
 // unsealAuthKey decrypts the base64 DPAPI blob auth.json holds.
 func unsealAuthKey(blob string) (string, error) {
 	raw, err := base64.StdEncoding.DecodeString(blob)
@@ -139,17 +174,32 @@ func saveAuthKey(key string) error {
 	return saveAuthKeys(key, loadSTTKey())
 }
 
-// saveAuthKeys writes auth.json with both keys sealed by DPAPI, readable by
-// its owner alone: 0600 in a 0700 folder. When both keys are empty the file
-// is removed.
+// saveAuthKeys writes auth.json with both keys sealed by DPAPI, keeping
+// the relay token. An empty model key with no speech-to-text key removes
+// the file unless a relay token is kept.
 func saveAuthKeys(apiKey, sttKey string) error {
+	return saveAuthSecrets(apiKey, sttKey, loadRelayToken())
+}
+
+// saveRelayToken writes auth.json with the relay's RELAY_TOKEN sealed,
+// keeping the model and speech-to-text keys.
+func saveRelayToken(token string) error {
+	apiKey, sttKey := loadAuthSecrets()
+	return saveAuthSecrets(apiKey, sttKey, token)
+}
+
+// saveAuthSecrets writes auth.json with all three secrets sealed by DPAPI,
+// readable by its owner alone: 0600 in a 0700 folder. When every secret is
+// empty the file is removed.
+func saveAuthSecrets(apiKey, sttKey, relayToken string) error {
 	path, err := authPath()
 	if err != nil {
 		return err
 	}
 	apiKey = strings.TrimSpace(apiKey)
 	sttKey = strings.TrimSpace(sttKey)
-	if apiKey == "" && sttKey == "" {
+	relayToken = strings.TrimSpace(relayToken)
+	if apiKey == "" && sttKey == "" && relayToken == "" {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -166,6 +216,11 @@ func saveAuthKeys(apiKey, sttKey string) error {
 	}
 	if sttKey != "" {
 		if stored.STTProtected, err = sealAuthKey(sttKey); err != nil {
+			return err
+		}
+	}
+	if relayToken != "" {
+		if stored.RelayProtected, err = sealAuthKey(relayToken); err != nil {
 			return err
 		}
 	}

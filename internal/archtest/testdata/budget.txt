@@ -2,6 +2,10 @@
 # Format: <package directory relative to repo root> <prod lines> <test lines>
 # Budgets only go down. Raising one requires a note in the same change.
 cmd/yy 12 0
+# cmd/yyrelay: the standalone blind relay server (flags for listen address,
+# RELAY_TOKEN, TLS cert/key, heartbeat, ticket TTL and stream quotas; serves
+# relay.Server's handler with graceful shutdown).
+cmd/yyrelay 142 0
 # internal/app prod 26244 -> 26252, test 27493 -> 27512: selection bar sized to
 # its buttons with a uniform transparent button background; question rail
 # moved left of the scroll bar track (navRailInset), with the rail tests
@@ -61,7 +65,13 @@ cmd/yy 12 0
 # orchestrator (orchestrate.go): task contracts, per-role model and narrowed
 # tools, span trees and board messages, orchestration records under
 # sessions/<id>/orchestration/, with tests.
-internal/app 29868 30051
+# internal/app prod 29868 -> 30040, test 30051 -> 30190: blind relay wiring -
+# remote settings card gains Relay URL and Relay token fields (token kept
+# sealed in auth.json, stripped from config.json), applyRemote forces TLS on
+# loopback and starts a relayclient.Host forwarding to the tunnel listener
+# when a relay is set, card shows the relay state and host key, with
+# remoterelay_test.go.
+internal/app 30040 30190
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -372,6 +382,26 @@ internal/seal 189 90
 # (style.go: NormalizeStyle and StyleNote for cute/lively/strict, empty for
 # the default tone) with their budget tests in style_test.go.
 internal/prompt 639 681
+# internal/relay: yy's blind relay server ("yy-relay/1"): Ed25519 challenge-
+# response host registration keyed by key hash, optional shared token,
+# one-time 20s tickets handed to the host over the control connection,
+# verbatim binary frame forwarding between dialer and attached host,
+# heartbeat ping/pong with two-interval timeout, replaced-host close 4003,
+# per-host and global stream quotas, in-memory only, with tests.
+internal/relay 756 508
+# internal/relayclient: the desktop end of the relay - sealed Ed25519
+# identity in ~/.yy/relay.json, host control connection with register/prove,
+# heartbeat answers, reconnect backoff, replaced stops, and per-ticket
+# attach connections forwarded to the local remote listener, with tests.
+internal/relayclient 518 229
+# internal/relayproto: the yy-relay/1 wire protocol - message types, error
+# codes and WebSocket close codes, key hash, proof signing, nonce/ticket/
+# stream id generation and relay URL normalization, with tests.
+internal/relayproto 272 169
+# internal/relaytunnel: WebSocket-to-net.Conn for the phone (dial) and the
+# desktop (attach) ends of the relay tunnel, with typed relay errors, with
+# tests.
+internal/relaytunnel 161 39
 # internal/remote: the remote-control surface of the window process (plan A):
 # server/tls (listen policy, TLS 1.3, self-signed cert), pair, devices
 # (signed devices.json with token hashes; pairing again with the same key
@@ -381,13 +411,24 @@ internal/prompt 639 681
 # original size), the embedded phone page (fetch SSE stream, session
 # follow, multi-select questions, screen view) and their tests.
 # internal/remote prod 2078 -> 2084, test 1057 -> 1057: adversarial review fixes: /devices loopback assumption note (A7).
-internal/remote 2084 1057
+# internal/remote prod 2084 -> 2208, test 1057 -> 1215: blind relay support -
+# ForceTLS on loopback, RelayURL/RelayHostKey advertised in the pairing URL
+# and /pair response, loopback-only tunnel listener whose requests carry a
+# "relay-tunnel" remote address so they never get loopback trust, with
+# relay_test.go.
+internal/remote 2208 1215
 # internal/remoteclient: the phone side of remote control (pairing with an
 # Ed25519 key that is reused on re-pair, fingerprint-pinned TLS, MCP tool
 # calls over streamable HTTP, event types, transcript parsing that drops
 # the <context> block and harness lines like the desktop) used by the
 # Android app in mobile/.
-internal/remoteclient 738 242
+# internal/remoteclient prod 738 -> 873, test 242 -> 399: relay route - a
+# short direct probe then the relay tunnel via relaytunnel.Phone with TLS
+# and fingerprint pinning end to end, Pair adopts the advertised relay, the
+# relay fields get their own mutexes (relayMu, fpMu) so the HTTP transport's
+# DialContext and TLS callback never re-enter the session lock, with
+# relay_test.go.
+internal/remoteclient 873 399
 # internal/resilience prod 474 -> 570, test 346 -> 421: long-running harness S1
 # - ledger digest index (tool + argument digest, time window), confirmation
 # state and DefaultDedupeWindow in Policy, with tests.

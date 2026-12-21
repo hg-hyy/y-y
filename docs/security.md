@@ -439,7 +439,9 @@ go test ./internal/skills        # yy skill 安装器：本地/git 安装、--na
 go test ./internal/mcp           # MCP CLI 与配置读写（config.json 需签名）；yy mcp enable/disable 与 enabled 缺省为开；mcp_add 的 AddServer 写入/替换/校验；yy mcp serve：工作区/会话范围、yy_bash 开关与红线、审计、stdio 子进程 Job Object
 go test ./internal/app -run 'SecurityCommitments'  # 本文的 <!-- commitment:* --> 锚点与代码行为双向校验：锚点缺检查、检查缺锚点、行为被改回都会红（见下方说明）
 go test ./internal/app -run 'DefaultSurfaceBudget|ToolSurfaceMatrix|SecurityCommitments'  # CI 必需作业 Gates 运行的三项：默认工具面预算、四态工具面矩阵、本文承诺锚点
+go test ./internal/relay/... ./internal/relaytunnel/... ./internal/relayclient/... ./internal/relayproto/...  # 盲中继：主机注册证明与令牌、ticket 一次性与 TTL、二进制转发、心跳与替旧、配额、主机代理
 go test ./internal/app -run 'GoldenEval'  # golden 行为用例（含工具面开关与外挂面：默认面不含 browser_/desktop_、desktop/browser 开关、browser headless 与 browser_eval 审批、desktop Win+R 红线、research 子代理、MCP 直接挂载）
+go test ./internal/remote ./internal/remoteclient  # 中继广告与隧道监听器不获环回信任、ForceTLS 环回自签；手机直连探测回退中继与端到端指纹钉扎
 go test ./internal/app -run 'TestArtifact|TestSVGArtifact|TestPreview|TestReloadArtifact|TestServeArtifact|TestSnapshotArtifactPath'  # 产物卡片、不受信任预览（Untrusted/CSP/404/405/超限/frame-ancestors）、自动重载、版本快照与 worktree 根
 go test ./internal/app -run 'ToolSurface|SurfaceBudget|ConfigToolsMigration|ToolsSettingsPersist|ToolSchemaBudget'  # 四态工具面矩阵、默认/全开 schema 预算、旧配置迁移与一次性提示、设置页工具开关落盘
 go test ./internal/app -run 'RedLineMatrix|MCPEnabled|MCPDisabledServer|AuditRedacts'  # 任意工具组开关组合 × 四种审批模式下红线仍硬拒；MCP server 开关不挂载/不进上下文/设置页落盘；外挂 MCP 与 CLI 调用在审批记录与审计里脱敏
@@ -466,3 +468,17 @@ CI 的 `Gates` 作业是必需门禁，每次 push 与 pull request 都运行 `i
 同一会话的其他已配对设备可以只读跟随回合（`yy_turn` 按 `session_id`、`/events?session=`），但审批与提问只能由发起该回合的设备回答，其他设备的 `yy_approve`/`yy_answer` 一律 `forbidden`；远程回合的用户消息、文本增量、工具调用都只经已鉴权的设备连接传输。
 
 设备令牌只在配对响应里出现一次，`~/.yy/devices.json` 只存 SHA-256 哈希并用 `seal.SignFile` 签名；文件被改动或签名不符时全部设备被忽略、令牌一律 401；桌面移除设备后旧令牌立即 401。<!-- commitment:remote-token-hash -->
+
+### 8.1 盲中继（`yy-relay/1`）
+
+中继只转发密文：开启中继时桌面远程服务即使在环回也强制 TLS（`ForceTLS`），中继只看到 yy 的 TLS 1.3 密文字节，手机端证书指纹钉扎与设备令牌鉴权照旧在隧道内端到端完成；中继无数据库、不落盘，审计行不含 ticket、令牌或正文（详见 [`remote-relay.md`](remote-relay.md)）。
+
+中继身份是桌面 Ed25519 公钥的 SHA-256（base64url，43 字符），主机注册必须通过挑战-响应签名证明持有私钥；身份文件 `~/.yy/relay.json` 用 `seal.SignFile` 签名，校验失败拒绝启动而不覆盖。可选共享令牌 `RELAY_TOKEN` 用常量时间比较；桌面把令牌密封保存在 `auth.json`（DPAPI），不写 `config.json`，也不进配对 URL 与 `/pair` 响应。
+
+中继下发的 ticket 32 字节随机、默认 TTL 20 s、常量时间比较且一次性（重放拒绝）；每主机与全局流配额超限回 `busy`；心跳连续两次缺失断开；同 keyHash 的新连接替旧并回 `replaced`。
+
+隧道监听器（`127.0.0.1:0`）上的请求 `RemoteAddr` 固定为 `relay-tunnel`，因此永不继承环回信任：`GET /devices` 与 `DELETE /devices/<id>` 经中继仍是 403，配对与鉴权规则与直连一致。
+
+信任边界：中继是半可信的——它能看到 keyHash、流元数据、来源 IP 与流量大小/时序，也能拒绝服务；它看不到聊天、工具调用、审批或设备令牌，也无法冒充主机或设备。中继自身必须跑在 TLS 下（反代或 `-tls-cert/-tls-key`），否则 `RELAY_TOKEN` 与 ticket 会在首跳暴露。
+
+测试：`go test ./internal/relay/... ./internal/relaytunnel/... ./internal/relayclient/... ./internal/relayproto/... ./internal/remote ./internal/remoteclient`、`go test ./internal/app -run 'TestRemoteRelay'`、`cd mobile && go test ./...`。

@@ -24,6 +24,14 @@ type remoteConfig struct {
 	// KeepAwake stops the system from sleeping while a remote connection or
 	// turn is active; unset means on.
 	KeepAwake *bool `json:"keep_awake,omitempty"`
+	// RelayURL is yy's blind relay (https://relay.example.com). When set,
+	// the remote server also listens over TLS on loopback and advertises
+	// the relay in its pairing URL, and the desktop keeps a relay host
+	// connection so phones outside this network can reach it.
+	RelayURL string `json:"relay_url,omitempty"`
+	// RelayToken is the relay's shared RELAY_TOKEN, when it has one. It is
+	// kept sealed in auth.json, never in config.json (save strips it).
+	RelayToken string `json:"relay_token,omitempty"`
 }
 
 func (r remoteConfig) enabled() bool { return r.Enabled != nil && *r.Enabled }
@@ -36,6 +44,10 @@ func (r remoteConfig) listen() string {
 }
 
 func (r remoteConfig) workspace() string { return strings.TrimSpace(r.Workspace) }
+
+func (r remoteConfig) relayURL() string { return strings.TrimSpace(r.RelayURL) }
+
+func (r remoteConfig) relayToken() string { return strings.TrimSpace(r.RelayToken) }
 
 func (r remoteConfig) keepAwake() bool { return r.KeepAwake == nil || *r.KeepAwake }
 

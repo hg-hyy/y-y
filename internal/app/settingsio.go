@@ -47,6 +47,8 @@ func (a *app) openSettings() {
 	a.fRemoteTLSKey.Set(strings.TrimSpace(a.cfg.Remote.TLSKey))
 	a.fRemoteTimeout.Set(itoa(int(a.cfg.Remote.approvalTimeout() / time.Second)))
 	a.fRemoteKeepAwake.Set(a.cfg.Remote.keepAwake())
+	a.fRemoteRelayURL.Set(a.cfg.Remote.relayURL())
+	a.fRemoteRelayToken.Set(a.cfg.Remote.relayToken())
 	a.refreshRemoteInfo()
 	a.fAutoCheck.Set(a.cfg.checkUpdates())
 	a.fSendKey.Set(a.cfg.Shortcuts.sendKey())
@@ -156,6 +158,8 @@ func (a *app) saveSettings() {
 	a.cfg.Remote.TLSKey = strings.TrimSpace(a.fRemoteTLSKey.Peek())
 	remoteKeepAwake := a.fRemoteKeepAwake.Peek()
 	a.cfg.Remote.KeepAwake = &remoteKeepAwake
+	a.cfg.Remote.RelayURL = strings.TrimSpace(a.fRemoteRelayURL.Peek())
+	a.cfg.Remote.RelayToken = strings.TrimSpace(a.fRemoteRelayToken.Peek())
 	if secs, err := strconv.Atoi(strings.TrimSpace(a.fRemoteTimeout.Peek())); err == nil {
 		if secs < 0 {
 			secs = 0
@@ -173,7 +177,7 @@ func (a *app) saveSettings() {
 	a.model.reset(cfg)
 	a.modelName.Set(cfg.Model)
 	a.open.Set(false)
-	if err := saveAuthKeys(a.cfg.APIKey, a.cfg.STT.APIKey); err != nil {
+	if err := saveAuthSecrets(a.cfg.APIKey, a.cfg.STT.APIKey, a.cfg.Remote.RelayToken); err != nil {
 		applog.Printf("auth.json not saved: %v", err)
 		if a.c != nil {
 			a.c.Toast(tr("Could not save the API key: ", "无法保存 API 密钥：") + err.Error())

@@ -11,6 +11,7 @@ import (
 	"yy/internal/applog"
 	"yy/internal/approval"
 	"yy/internal/platform"
+	"yy/internal/relayclient"
 	"yy/internal/remote"
 	"yy/internal/transcript"
 	"yy/internal/yyhome"
@@ -96,14 +97,40 @@ func (a *app) remoteServer() *remote.Server {
 	return a.remote
 }
 
+// remoteRelayState is the running relay host connection: the host itself
+// and the cancel that stops its Run loop when the setting changes.
+type remoteRelayState struct {
+	host   *relayclient.Host
+	cancel context.CancelFunc
+}
+
+// remoteRelayHost returns the running relay host, or nil.
+func (a *app) remoteRelayHost() *relayclient.Host {
+	a.remoteMu.Lock()
+	defer a.remoteMu.Unlock()
+	if a.remoteRelay == nil {
+		return nil
+	}
+	return a.remoteRelay.host
+}
+
 // applyRemote stops the running remote server and, when the setting is on,
 // starts a new one with cfg. The server lives only in this window process
-// and only while the setting is on.
+// and only while the setting is on. When a relay URL is configured the
+// server also forces TLS on its loopback listener (so the relay only ever
+// carries ciphertext), advertises the relay in its pairing URL, and a relay
+// host connection registers this computer's Ed25519 key hash and forwards
+// tunneled streams to the server's loopback tunnel listener.
 func (a *app) applyRemote(cfg config) {
 	a.remoteMu.Lock()
 	old := a.remote
+	oldRelay := a.remoteRelay
 	a.remote = nil
+	a.remoteRelay = nil
 	a.remoteMu.Unlock()
+	if oldRelay != nil && oldRelay.cancel != nil {
+		oldRelay.cancel()
+	}
 	if old != nil {
 		old.Stop()
 	}
@@ -114,6 +141,21 @@ func (a *app) applyRemote(cfg config) {
 		return
 	}
 	autoDir, _ := yyhome.Path("remote")
+	relayURL, relayToken := cfg.Remote.relayURL(), cfg.Remote.relayToken()
+	relayIdentity := ""
+	if relayURL != "" {
+		identityPath, err := yyhome.Path("relay.json")
+		if err != nil {
+			a.remoteFailed(err)
+			return
+		}
+		id, err := relayclient.LoadIdentity(identityPath)
+		if err != nil {
+			a.remoteFailed(err)
+			return
+		}
+		relayIdentity = id.KeyHash
+	}
 	srv, err := remote.New(remote.Options{
 		Listen:          cfg.Remote.listen(),
 		TLSCert:         strings.TrimSpace(cfg.Remote.TLSCert),
@@ -123,6 +165,9 @@ func (a *app) applyRemote(cfg config) {
 		ApprovalTimeout: cfg.Remote.approvalTimeout(),
 		Host:            &appRemoteHost{a: a},
 		Version:         Version,
+		ForceTLS:        relayURL != "",
+		RelayURL:        relayURL,
+		RelayHostKey:    relayIdentity,
 		Audit: func(kind, detail string) {
 			applog.Printf("remote: %s %s", kind, detail)
 		},
@@ -136,8 +181,28 @@ func (a *app) applyRemote(cfg config) {
 		a.remoteFailed(err)
 		return
 	}
+	var relay *remoteRelayState
+	if relayURL != "" {
+		host, err := relayclient.NewHost(relayclient.Options{
+			RelayURL:  relayURL,
+			Token:     relayToken,
+			LocalAddr: srv.TunnelAddr(),
+			Version:   Version,
+			OnState:   func(string, string) { a.remoteChanged() },
+			Audit:     func(kind, detail string) { applog.Printf("relay: %s %s", kind, detail) },
+		})
+		if err != nil {
+			srv.Stop()
+			a.remoteFailed(err)
+			return
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		relay = &remoteRelayState{host: host, cancel: cancel}
+		go host.Run(ctx)
+	}
 	a.remoteMu.Lock()
 	a.remote = srv
+	a.remoteRelay = relay
 	a.remoteMu.Unlock()
 	platform.SetKeepAwake(cfg.Remote.keepAwake())
 	a.refreshRemoteInfo()
@@ -185,6 +250,7 @@ func (a *app) clearRemotePairing() {
 	a.remoteUI.ttl.Set("")
 	a.remoteUI.fp.Set("")
 	a.remoteUI.url.Set("")
+	a.remoteUI.relay.Set("")
 }
 
 // refreshRemoteInfo updates the settings card's pairing code, validity,
@@ -206,6 +272,20 @@ func (a *app) refreshRemoteInfo() {
 	a.remoteUI.ttl.Set(tr("valid for ", "有效期 ") + itoa(secs) + tr(" s", " 秒"))
 	a.remoteUI.fp.Set(srv.Fingerprint())
 	a.remoteUI.url.Set(url)
+	if relay := a.remoteRelayHost(); relay != nil {
+		state, detail := relay.State()
+		txt := tr("Relay: ", "中继：") + state
+		if detail != "" {
+			txt += " — " + detail
+		}
+		txt += tr(" · host key ", " · 主机密钥 ") + relay.KeyHash()
+		if n := relay.ActiveStreams(); n > 0 {
+			txt += tr(" · streams ", " · 连接 ") + itoa(n)
+		}
+		a.remoteUI.relay.Set(txt)
+	} else {
+		a.remoteUI.relay.Set("")
+	}
 	info := ""
 	if srv.Tampered() {
 		info = tr("devices.json failed its signature check: every device was ignored.", "devices.json 签名校验失败：已忽略全部已配对设备。")

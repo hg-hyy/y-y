@@ -345,20 +345,23 @@ type app struct {
 	fVoiceKey                         *ui.Signal[string]
 	fToggleKey, fNewChatKey, fStopKey *ui.Signal[ui.KeyShortcut]
 	// The remote-control settings card and the running remote server.
-	remoteMu         sync.Mutex
-	remote           *remote.Server
-	remoteQueued     map[int]*remoteQueued
-	fRemoteOn        *ui.Signal[bool]
-	fRemoteListen    *ui.Signal[string]
-	fRemoteWorkspace *ui.Signal[string]
-	fRemoteTLSCert   *ui.Signal[string]
-	fRemoteTLSKey    *ui.Signal[string]
-	fRemoteTimeout   *ui.Signal[string]
-	fRemoteKeepAwake *ui.Signal[bool]
-	remoteInfo       *ui.Signal[string]
-	remoteDevices    *ui.Signal[[]remote.Device]
-	remoteUI         remoteForm
-	sel              selectionState
+	remoteMu          sync.Mutex
+	remote            *remote.Server
+	remoteQueued      map[int]*remoteQueued
+	fRemoteOn         *ui.Signal[bool]
+	fRemoteListen     *ui.Signal[string]
+	fRemoteWorkspace  *ui.Signal[string]
+	fRemoteTLSCert    *ui.Signal[string]
+	fRemoteTLSKey     *ui.Signal[string]
+	fRemoteTimeout    *ui.Signal[string]
+	fRemoteKeepAwake  *ui.Signal[bool]
+	fRemoteRelayURL   *ui.Signal[string]
+	fRemoteRelayToken *ui.Signal[string]
+	remoteRelay       *remoteRelayState
+	remoteInfo        *ui.Signal[string]
+	remoteDevices     *ui.Signal[[]remote.Device]
+	remoteUI          remoteForm
+	sel               selectionState
 	// voiceHotkey is the voice shortcut in force; Save sets it.
 	voiceHotkey *ui.Signal[string]
 	// approvals is the approval log, newest first.
@@ -538,60 +541,62 @@ func newApp(cfg config) *app {
 		diffRev:          ui.NewSignal(0),
 		open:             ui.NewSignal(false),
 		settingsTab:      ui.NewSignal(settingsGeneralTab), securityTab: ui.NewSignal(securityPolicyTab),
-		updateVer:        ui.NewSignal(""),
-		updateNotes:      ui.NewSignal(""),
-		updateNote:       ui.NewSignal(""),
-		updateBusy:       ui.NewSignal(false),
-		fBase:            ui.NewSignal(cfg.BaseURL),
-		fKey:             ui.NewSignal(cfg.APIKey),
-		fModel:           ui.NewSignal(cfg.Model),
-		fTheme:           ui.NewSignal(themeMode(cfg.Theme)),
-		fLanguage:        ui.NewSignal(cfg.language()),
-		fReplyStyle:      ui.NewSignal(cfg.replyStyle()),
-		fAutoCheck:       ui.NewSignal(cfg.checkUpdates()),
-		lang:             ui.NewSignal(cfg.language()),
-		fProvider:        ui.NewSignal(cfg.provider()),
-		fApproval:        ui.NewSignal(baseMode.String()),
-		fSandbox:         ui.NewSignal(cfg.sandboxMode().String()),
-		fSandboxNet:      ui.NewSignal(sandboxNetworkName(cfg.SandboxNetwork)),
-		fSnapKeep:        ui.NewSignal(itoa(cfg.snapshotKeep())),
-		fMCPMount:        ui.NewSignal(cfg.MCP.mountTools()),
-		fMCPEnabled:      mcpEnabledSignals(cfg.MCPServers),
-		fSkillsProv:      ui.NewSignal(cfg.Skills.provider()),
-		fMemory:          ui.NewSignal(cfg.memoryOn()),
-		fToolBrowser:     ui.NewSignal(cfg.toolGroupOn("browser")),
-		fToolDesktop:     ui.NewSignal(cfg.toolGroupOn("desktop")),
-		fToolRemote:      ui.NewSignal(cfg.toolGroupOn("remote")),
-		fToolScript:      ui.NewSignal(cfg.toolGroupOn("script")),
-		fToolInstall:     ui.NewSignal(cfg.toolGroupOn("install")),
-		fToolResearch:    ui.NewSignal(cfg.toolGroupOn("research")),
-		fOpenAtLogin:     ui.NewSignal(cfg.openAtLogin()),
-		fNotify:          ui.NewSignal(cfg.notify()),
-		fSound:           ui.NewSignal(cfg.sound()),
-		fCompactOn:       ui.NewSignal(cfg.Compaction.enabled()),
-		fCompactPct:      ui.NewSignal(float64(cfg.Compaction.threshold())),
-		fSendKey:         ui.NewSignal(cfg.Shortcuts.sendKey()),
-		fVoiceKey:        ui.NewSignal(cfg.Shortcuts.voiceKey()),
-		fToggleKey:       ui.NewSignal(shortcutOf(cfg.Shortcuts.toggleWindowKey())),
-		fNewChatKey:      ui.NewSignal(shortcutOf(cfg.Shortcuts.newChatKey())),
-		fStopKey:         ui.NewSignal(shortcutOf(cfg.Shortcuts.stopKey())),
-		fRemoteOn:        ui.NewSignal(cfg.Remote.enabled()),
-		fRemoteListen:    ui.NewSignal(cfg.Remote.listen()),
-		fRemoteWorkspace: ui.NewSignal(cfg.Remote.workspace()),
-		fRemoteTLSCert:   ui.NewSignal(strings.TrimSpace(cfg.Remote.TLSCert)),
-		fRemoteTLSKey:    ui.NewSignal(strings.TrimSpace(cfg.Remote.TLSKey)),
-		fRemoteTimeout:   ui.NewSignal(itoa(int(cfg.Remote.approvalTimeout() / time.Second))),
-		fRemoteKeepAwake: ui.NewSignal(cfg.Remote.keepAwake()),
-		remoteInfo:       ui.NewSignal(""),
-		remoteDevices:    ui.NewSignalFunc([]remote.Device(nil), nil),
-		remoteUI:         newRemoteForm(),
-		voiceHotkey:      ui.NewSignal(cfg.Shortcuts.voiceKey()),
-		shortcutIssues:   ui.NewSignalFunc([]shortcutIssue(nil), nil),
-		approvals:        ui.NewSignalFunc(loadApprovalRecords(), nil),
-		hooksRev:         ui.NewSignal(0),
-		usageRows:        ui.NewSignalFunc([]usageRow(nil), nil),
-		usageMetrics:     ui.NewSignalFunc(usageMetrics{}, nil),
-		ctxOpen:          ui.NewSignal(false),
+		updateVer:         ui.NewSignal(""),
+		updateNotes:       ui.NewSignal(""),
+		updateNote:        ui.NewSignal(""),
+		updateBusy:        ui.NewSignal(false),
+		fBase:             ui.NewSignal(cfg.BaseURL),
+		fKey:              ui.NewSignal(cfg.APIKey),
+		fModel:            ui.NewSignal(cfg.Model),
+		fTheme:            ui.NewSignal(themeMode(cfg.Theme)),
+		fLanguage:         ui.NewSignal(cfg.language()),
+		fReplyStyle:       ui.NewSignal(cfg.replyStyle()),
+		fAutoCheck:        ui.NewSignal(cfg.checkUpdates()),
+		lang:              ui.NewSignal(cfg.language()),
+		fProvider:         ui.NewSignal(cfg.provider()),
+		fApproval:         ui.NewSignal(baseMode.String()),
+		fSandbox:          ui.NewSignal(cfg.sandboxMode().String()),
+		fSandboxNet:       ui.NewSignal(sandboxNetworkName(cfg.SandboxNetwork)),
+		fSnapKeep:         ui.NewSignal(itoa(cfg.snapshotKeep())),
+		fMCPMount:         ui.NewSignal(cfg.MCP.mountTools()),
+		fMCPEnabled:       mcpEnabledSignals(cfg.MCPServers),
+		fSkillsProv:       ui.NewSignal(cfg.Skills.provider()),
+		fMemory:           ui.NewSignal(cfg.memoryOn()),
+		fToolBrowser:      ui.NewSignal(cfg.toolGroupOn("browser")),
+		fToolDesktop:      ui.NewSignal(cfg.toolGroupOn("desktop")),
+		fToolRemote:       ui.NewSignal(cfg.toolGroupOn("remote")),
+		fToolScript:       ui.NewSignal(cfg.toolGroupOn("script")),
+		fToolInstall:      ui.NewSignal(cfg.toolGroupOn("install")),
+		fToolResearch:     ui.NewSignal(cfg.toolGroupOn("research")),
+		fOpenAtLogin:      ui.NewSignal(cfg.openAtLogin()),
+		fNotify:           ui.NewSignal(cfg.notify()),
+		fSound:            ui.NewSignal(cfg.sound()),
+		fCompactOn:        ui.NewSignal(cfg.Compaction.enabled()),
+		fCompactPct:       ui.NewSignal(float64(cfg.Compaction.threshold())),
+		fSendKey:          ui.NewSignal(cfg.Shortcuts.sendKey()),
+		fVoiceKey:         ui.NewSignal(cfg.Shortcuts.voiceKey()),
+		fToggleKey:        ui.NewSignal(shortcutOf(cfg.Shortcuts.toggleWindowKey())),
+		fNewChatKey:       ui.NewSignal(shortcutOf(cfg.Shortcuts.newChatKey())),
+		fStopKey:          ui.NewSignal(shortcutOf(cfg.Shortcuts.stopKey())),
+		fRemoteOn:         ui.NewSignal(cfg.Remote.enabled()),
+		fRemoteListen:     ui.NewSignal(cfg.Remote.listen()),
+		fRemoteWorkspace:  ui.NewSignal(cfg.Remote.workspace()),
+		fRemoteTLSCert:    ui.NewSignal(strings.TrimSpace(cfg.Remote.TLSCert)),
+		fRemoteTLSKey:     ui.NewSignal(strings.TrimSpace(cfg.Remote.TLSKey)),
+		fRemoteTimeout:    ui.NewSignal(itoa(int(cfg.Remote.approvalTimeout() / time.Second))),
+		fRemoteKeepAwake:  ui.NewSignal(cfg.Remote.keepAwake()),
+		fRemoteRelayURL:   ui.NewSignal(cfg.Remote.relayURL()),
+		fRemoteRelayToken: ui.NewSignal(cfg.Remote.relayToken()),
+		remoteInfo:        ui.NewSignal(""),
+		remoteDevices:     ui.NewSignalFunc([]remote.Device(nil), nil),
+		remoteUI:          newRemoteForm(),
+		voiceHotkey:       ui.NewSignal(cfg.Shortcuts.voiceKey()),
+		shortcutIssues:    ui.NewSignalFunc([]shortcutIssue(nil), nil),
+		approvals:         ui.NewSignalFunc(loadApprovalRecords(), nil),
+		hooksRev:          ui.NewSignal(0),
+		usageRows:         ui.NewSignalFunc([]usageRow(nil), nil),
+		usageMetrics:      ui.NewSignalFunc(usageMetrics{}, nil),
+		ctxOpen:           ui.NewSignal(false),
 	}
 	setInterfaceLanguage(cfg.language())
 	a.ctxUsage = ui.NewMemoFunc(a.contextUsage, equalContextUsage)

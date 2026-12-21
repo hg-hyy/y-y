@@ -18,6 +18,9 @@ import (
 type remoteForm struct {
 	running            *ui.Signal[bool]
 	code, ttl, fp, url *ui.Signal[string]
+	// relay is the relay host connection's state line (empty when no relay
+	// is configured).
+	relay *ui.Signal[string]
 }
 
 func newRemoteForm() remoteForm {
@@ -27,6 +30,7 @@ func newRemoteForm() remoteForm {
 		ttl:     ui.NewSignal(""),
 		fp:      ui.NewSignal(""),
 		url:     ui.NewSignal(""),
+		relay:   ui.NewSignal(""),
 	}
 }
 
@@ -47,6 +51,8 @@ func (a *app) settingsRemote() {
 		a.modelText(tr("Remote workspace", "远程工作区"), tr("empty: default workspace ~/.yy/workspace", "留空：默认工作区 ~/.yy/workspace"), a.fRemoteWorkspace, tr("default workspace", "默认工作区"), false)
 		a.modelText(tr("TLS certificate (PEM)", "TLS 证书（PEM）"), tr("empty: self-signed certificate under ~/.yy/remote", "留空：在 ~/.yy/remote 自动生成自签证书"), a.fRemoteTLSCert, tr("auto self-signed", "自动自签"), false)
 		a.modelText(tr("TLS private key (PEM)", "TLS 私钥（PEM）"), tr("the key that matches the certificate", "与证书配对的私钥"), a.fRemoteTLSKey, tr("auto self-signed", "自动自签"), false)
+		a.modelText(tr("Relay URL", "中继地址"), tr("optional: https://relay.example.com — lets phones on another network reach this computer through the relay", "可选：https://relay.example.com —— 外网手机通过中继连到这台电脑"), a.fRemoteRelayURL, "https://relay.example.com", false)
+		a.modelText(tr("Relay token", "中继令牌"), tr("optional: the relay's shared RELAY_TOKEN, kept sealed in auth.json", "可选：中继的共享 RELAY_TOKEN，密封保存在 auth.json"), a.fRemoteRelayToken, tr("none", "无"), true)
 		if addrs := localIPv4s(); len(addrs) > 0 {
 			ui.Text(tr("This computer's addresses: ", "本机地址：")+strings.Join(addrs, ", ")+tr(" — listen on one of them (or 0.0.0.0) and pick it in the pairing URL.", " —— 监听其中之一（或 0.0.0.0），配对 URL 使用所选地址。")).
 				Style(s.FontSize(11.5), s.TextColor(fgFaint))
@@ -55,6 +61,11 @@ func (a *app) settingsRemote() {
 		settingsToggleRow(tr("Keep the computer awake while remote", "远程期间阻止休眠"), a.fRemoteKeepAwake)
 		ui.Dynamic(func() {
 			if txt := a.remoteInfo.Get(); txt != "" {
+				ui.Text(txt).Style(s.FontSize(11.5), s.TextColor(fgMuted))
+			}
+		})
+		ui.Dynamic(func() {
+			if txt := a.remoteUI.relay.Get(); txt != "" {
 				ui.Text(txt).Style(s.FontSize(11.5), s.TextColor(fgMuted))
 			}
 		})

@@ -31,6 +31,7 @@
 | [`yy-vs-teststudio-agent-compare.md`](yy-vs-teststudio-agent-compare.md) | 🟢 yy × TestStudio Agent 层交叉比对（唯一权威；§19 含已合并的原对比文档独有内容） |
 | [`eval-set-design.md`](eval-set-design.md) | ✅ 评测集设计（S1–S5 已落地 `internal/eval`，含回放层与 OpenAIJudge） |
 | [`sandbox-rules-design.md`](sandbox-rules-design.md) | ✅ 沙箱路径规则表设计（已落地） |
+| [`remote-relay.md`](remote-relay.md) | ✅ 盲中继 `yy-relay/1` 最小版（透明转发 + 一次性 ticket + 心跳 + 替旧 + 配额；TLS 1.3 端到端，中继看不到明文；`cmd/yyrelay`、桌面设置卡片与手机配对页已接通；未在真实公网中继实测） |
 | [`artifact-preview-design.md`](artifact-preview-design.md) | ✅ Artifact 预览与安全渲染面（`yyart://` + `PageOptions.Untrusted` + CSP + 版本列表，已落地） |
 
 ## 计划（todo）
@@ -79,7 +80,7 @@
 | [`2026-12-20-adversarial-review.md`](2026-12-20-adversarial-review.md) | 🟢 对抗性审查 F1–F10（含 4 段可复跑探针与逐字输出）：**F1 Critical** 默认 Auto 下 `find / -delete`、`Clear-Disk`、`Format-Volume`、`rm -rf .` 全 ALLOW 无提示；**F2 High** 快照被跳过时 undo 删掉后续新建文件；F5/F6/F7/F10 在 `34d1684`/`869284c` 修复；**F1–F10 其余项已在 `27a7886` 全部修复**（状态列与 §7 修复复核） |
 | [`2026-12-20-adversarial-review-2.md`](2026-12-20-adversarial-review-2.md) | 🟢 第二轮对抗性审查 A1–A7：**A1 Critical** `$USERPROFILE`/`${USERPROFILE}` 绕过红线与写外判定；**A2 High** `ShellWritesOutside` 漏判；A3 junction 新路径放行；A4 `TruncateMiddle` 小 max 超限；A5 字节/rune 混用；A6 worktree 风险检查 fail-open；A7 黑名单未签名/损坏 fail-open；**A1–A7 已在 `27a7886` 全部修复**（`/devices` 环回仍是假设），§5 修复复核 |
 | [`2026-12-20-multi-agent-gap-matrix.md`](2026-12-20-multi-agent-gap-matrix.md) | 🔵 Multi-Agent 架构 40 要点（33 分节 + 7 贯穿判据）× yy 三列对照：6 项已对齐、15 项部分、**0 项完全缺失**；2026-12-21 补跨聊天写保护（#20）、research/fanout 最小结果信封（#12/#35），再补原缺失 6 项机制（`internal/orchestrator`：任务契约/DAG 固定流程/任务表状态机与消息/角色/span/调度器与 saga 补偿），剩余 P2/P3 缺口见 §3.2 |
-| [`2026-12-20-dsh-go-mobile-gap.md`](2026-12-20-dsh-go-mobile-gap.md) | 🔵 dsh-Go（Flutter 多端客户端，AGPL）对比 yy 手机端（Go+MyGo 遥控端，17 MB）10 项差距：公网盲中继、手机执行端、悬浮岛、ACP 多后端、蜂巢、应用内增量更新、原生通知、语音、平台覆盖；借鉴 P0 中继 + P0 全量更新（不做增量），含两个最小实现要点与 6 项未验证 |
+| [`2026-12-20-dsh-go-mobile-gap.md`](2026-12-20-dsh-go-mobile-gap.md) | 🔵 dsh-Go（Flutter 多端客户端，AGPL，约 205 MB）对比 yy 手机端（Go+MyGo 遥控端，17 MB）10 项差距：公网盲中继、手机执行端、悬浮岛、ACP 多后端、蜂巢、应用内增量更新（6–8% 为估算，实测整包补丁 85.5%）、原生通知、语音、平台覆盖；2026-12-21 交叉验证修正 3 处，yy-relay/1 最小版已落地（`remote-relay.md`）改判 #1 已补；借鉴 P0 中继 + P0 全量更新（不做增量），含两个最小实现要点与 6 项未验证 |
 
 ## 日志（log，只追加）
 

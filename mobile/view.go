@@ -48,15 +48,19 @@ func (a *app) input(label, placeholder string, value *ui.Signal[string], kb ui.K
 	})
 }
 
-// pairView is the first screen: desktop address, pairing code, device name.
+// pairView is the first screen: desktop address, pairing code, device name,
+// and — when the phone is on another network — the optional relay route.
 func (a *app) pairView() {
 	ui.ScrollView().Style(fillStyle).Children(func() {
 		ui.Column().Style(pageStyle).Children(func() {
 			ui.Text("yy 远程").Style(s.FontSize(26), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
-			ui.Text("连接电脑上的 yy。在桌面端打开 设置 › 安全 › 信任与记录 ›「远程接管」，启用并保存后，把监听地址与 6 位配对码填在这里；手机与电脑需在同一 Wi-Fi 或热点。").Style(mutedText)
+			ui.Text("连接电脑上的 yy。在桌面端打开 设置 › 安全 › 信任与记录 ›「远程接管」，启用并保存后，把监听地址与 6 位配对码填在这里。同一 Wi-Fi 或热点可直接连接；不在同一网络时，桌面端填写中继地址并启用后，把卡片上的中继地址与主机密钥也填在下面。").Style(mutedText)
 			a.input("桌面地址", "192.168.1.3:8765", a.fAddr, ui.KeyboardURL)
 			a.input("配对码", "6 位数字", a.fCode, ui.KeyboardNumber)
 			a.input("设备名称", "我的手机", a.fName, ui.KeyboardDefault)
+			a.input("中继地址（可选，外网时填）", "https://relay.example.com", a.fRelayURL, ui.KeyboardURL)
+			a.input("主机密钥（可选，外网时填）", "桌面端卡片上的 43 位主机密钥", a.fRelayHostKey, ui.KeyboardDefault)
+			a.input("中继令牌（可选）", "中继的 RELAY_TOKEN，没有则留空", a.fRelayToken, ui.KeyboardDefault)
 			// KeepFocus: pressing the button must not blur the field first,
 			// or the soft keyboard closes and the layout shifts before the
 			// finger lifts, losing the tap.

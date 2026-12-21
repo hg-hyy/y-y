@@ -39,6 +39,11 @@ type pairResponse struct {
 	DeviceID string   `json:"device_id"`
 	Token    string   `json:"token"`
 	Scopes   []string `json:"scopes"`
+	// RelayURL and RelayHostKey let the phone reach this desktop through
+	// yy's blind relay when it is off the local network; both are empty
+	// when relay access is not configured.
+	RelayURL     string `json:"relay_url,omitempty"`
+	RelayHostKey string `json:"host_key,omitempty"`
 }
 
 func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
@@ -90,7 +95,10 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(action, "device "+dev.ID+" ("+dev.Name+")")
 	s.changed()
-	writeJSON(w, http.StatusOK, pairResponse{DeviceID: dev.ID, Token: token, Scopes: dev.Scopes})
+	writeJSON(w, http.StatusOK, pairResponse{
+		DeviceID: dev.ID, Token: token, Scopes: dev.Scopes,
+		RelayURL: s.opts.RelayURL, RelayHostKey: s.opts.RelayHostKey,
+	})
 }
 
 // remoteIsLoopback reports whether the request came straight from this

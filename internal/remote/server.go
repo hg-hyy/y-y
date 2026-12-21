@@ -8,9 +8,13 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"strings"
 	"sync"
 	"time"
+
+	"yy/internal/relayproto"
+	"yy/internal/yyhome"
 )
 
 // Options configures a remote Server.
@@ -40,25 +44,36 @@ type Options struct {
 	// OnChange, when set, is called after a device is paired, revoked or
 	// has its scopes changed (the settings card refreshes itself).
 	OnChange func()
+	// ForceTLS makes the server use TLS even on a loopback listen: the
+	// relay path needs the inner session encrypted so the relay stays blind.
+	ForceTLS bool
+	// RelayURL and RelayHostKey advertise yy's blind relay in the pairing
+	// answer and pairing URL so a phone off the local network can reach
+	// this desktop. RelayURL also makes Start open a loopback-only tunnel
+	// listener (see TunnelAddr) whose requests never count as loopback.
+	RelayURL     string
+	RelayHostKey string
 }
 
 // Server is the remote-control surface of one yy window process.
 type Server struct {
-	opts    Options
-	hub     *hub
-	wait    *waiter
-	devices *deviceStore
-	pair    *pairState
-	nonces  map[string]time.Time
-	tools   map[string]*toolEntry
-	dedupe  map[string]string
-	mu      sync.Mutex
-	httpSrv *http.Server
-	ln      net.Listener
-	fp      string
-	tlsOn   bool
-	mcpOnce sync.Once
-	mcpHTTP http.Handler
+	opts      Options
+	hub       *hub
+	wait      *waiter
+	devices   *deviceStore
+	pair      *pairState
+	nonces    map[string]time.Time
+	tools     map[string]*toolEntry
+	dedupe    map[string]string
+	mu        sync.Mutex
+	httpSrv   *http.Server
+	ln        net.Listener
+	tunnelSrv *http.Server
+	tunnelLn  net.Listener
+	fp        string
+	tlsOn     bool
+	mcpOnce   sync.Once
+	mcpHTTP   http.Handler
 }
 
 // New builds a server; nothing listens until Start.
@@ -68,6 +83,25 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+	opts.RelayURL = strings.TrimSpace(opts.RelayURL)
+	opts.RelayHostKey = strings.TrimSpace(opts.RelayHostKey)
+	if opts.RelayURL != "" {
+		u, err := relayproto.NormalizeURL(opts.RelayURL)
+		if err != nil {
+			return nil, err
+		}
+		opts.RelayURL = u
+		if !relayproto.ValidKeyHash(opts.RelayHostKey) {
+			return nil, errors.New("remote: relay access needs a valid relay host key")
+		}
+	}
+	if opts.ForceTLS && opts.AutoCertDir == "" {
+		p, err := yyhome.Path("remote")
+		if err != nil {
+			return nil, err
+		}
+		opts.AutoCertDir = p
 	}
 	if opts.DevicesPath == "" {
 		p, err := defaultDevicesPath()
@@ -110,6 +144,9 @@ func (s *Server) PairingInfo() (code string, expires time.Time, url string) {
 	url = scheme + "://" + host + "/pair#code=" + code
 	if s.fp != "" {
 		url += "&fp=" + s.fp
+	}
+	if s.opts.RelayURL != "" {
+		url += "&relay=" + neturl.QueryEscape(s.opts.RelayURL) + "&host=" + s.opts.RelayHostKey
 	}
 	return code, expires, url
 }
@@ -176,7 +213,7 @@ func (s *Server) Start() error {
 			s.fp = certFingerprint(cert.Certificate[0])
 		}
 		tlsCfg = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
-	} else if !IsLoopbackListen(s.opts.Listen) {
+	} else if s.opts.ForceTLS || !IsLoopbackListen(s.opts.Listen) {
 		cert, fp, err := ensureSelfSigned(s.opts.AutoCertDir)
 		if err != nil {
 			ln.Close()
@@ -187,28 +224,34 @@ func (s *Server) Start() error {
 	}
 	mux := s.routes()
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	tunnelLn, tunnelSrv, err := s.openTunnel(mux)
+	if err != nil {
+		ln.Close()
+		return err
+	}
 	s.mu.Lock()
 	s.httpSrv = srv
 	s.ln = ln
+	s.tunnelSrv = tunnelSrv
+	s.tunnelLn = tunnelLn
 	s.tlsOn = tlsCfg != nil
 	s.mu.Unlock()
-	go func() {
-		if tlsCfg != nil {
-			_ = srv.Serve(tls.NewListener(ln, tlsCfg))
-			return
-		}
-		_ = srv.Serve(ln)
-	}()
+	serveListener(srv, ln, tlsCfg)
+	if tunnelLn != nil {
+		serveListener(tunnelSrv, tunnelLn, tlsCfg)
+	}
 	return nil
 }
 
-// Stop closes the listener and every open connection.
+// Stop closes the listeners and every open connection.
 func (s *Server) Stop() {
 	s.mu.Lock()
 	srv := s.httpSrv
-	s.httpSrv = nil
-	s.ln = nil
+	tsrv := s.tunnelSrv
+	tl := s.tunnelLn
+	s.httpSrv, s.ln, s.tunnelSrv, s.tunnelLn = nil, nil, nil, nil
 	s.mu.Unlock()
+	stopTunnel(tsrv, tl)
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()

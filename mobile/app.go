@@ -52,6 +52,12 @@ type savedState struct {
 	// the desktop recognise the same phone on a re-pair and update its
 	// existing device entry instead of adding a second one.
 	Key string `json:"key,omitempty"`
+	// RelayURL and RelayHostKey are yy's blind relay route (empty when the
+	// phone only reaches the desktop directly); RelayToken is the relay's
+	// shared token when it has one.
+	RelayURL     string `json:"relay_url,omitempty"`
+	RelayHostKey string `json:"host_key,omitempty"`
+	RelayToken   string `json:"relay_token,omitempty"`
 }
 
 // savedKey decodes the saved Ed25519 seed, or returns nil to make a new key.
@@ -80,6 +86,11 @@ type app struct {
 	fCode   *ui.Signal[string]
 	fName   *ui.Signal[string]
 	fpLabel *ui.Signal[string]
+	// The optional relay route, filled in when the phone is not on the
+	// desktop's network (or adopted from the desktop's pairing response).
+	fRelayURL     *ui.Signal[string]
+	fRelayHostKey *ui.Signal[string]
+	fRelayToken   *ui.Signal[string]
 
 	sessions   *ui.Signal[[]remoteclient.Session]
 	deviceLine *ui.Signal[string]
@@ -104,28 +115,31 @@ type app struct {
 
 func newApp() *app {
 	return &app{
-		screen:       ui.NewSignal("pair"),
-		status:       ui.NewSignal(""),
-		busy:         ui.NewSignal(false),
-		fAddr:        ui.NewSignal(""),
-		fCode:        ui.NewSignal(""),
-		fName:        ui.NewSignal("我的手机"),
-		fpLabel:      ui.NewSignal(""),
-		sessions:     ui.NewSignalFunc[[]remoteclient.Session](nil, nil),
-		deviceLine:   ui.NewSignal(""),
-		sessionID:    ui.NewSignal(""),
-		sessionTitle: ui.NewSignal(""),
-		lines:        ui.NewSignalFunc[[]chatLine](nil, nil),
-		draft:        ui.NewSignal(""),
-		turnBusy:     ui.NewSignal(false),
-		ap:           ui.NewSignal[*approvalView](nil),
-		apSending:    ui.NewSignal(false),
-		ask:          ui.NewSignal[*askView](nil),
-		askPicked:    ui.NewSignalFunc[[]string](nil, nil),
-		askCustom:    ui.NewSignal(""),
-		askSending:   ui.NewSignal(false),
-		shot:         ui.NewSignalFunc[[]byte](nil, nil),
-		shotNote:     ui.NewSignal(""),
+		screen:        ui.NewSignal("pair"),
+		status:        ui.NewSignal(""),
+		busy:          ui.NewSignal(false),
+		fAddr:         ui.NewSignal(""),
+		fCode:         ui.NewSignal(""),
+		fName:         ui.NewSignal("我的手机"),
+		fpLabel:       ui.NewSignal(""),
+		fRelayURL:     ui.NewSignal(""),
+		fRelayHostKey: ui.NewSignal(""),
+		fRelayToken:   ui.NewSignal(""),
+		sessions:      ui.NewSignalFunc[[]remoteclient.Session](nil, nil),
+		deviceLine:    ui.NewSignal(""),
+		sessionID:     ui.NewSignal(""),
+		sessionTitle:  ui.NewSignal(""),
+		lines:         ui.NewSignalFunc[[]chatLine](nil, nil),
+		draft:         ui.NewSignal(""),
+		turnBusy:      ui.NewSignal(false),
+		ap:            ui.NewSignal[*approvalView](nil),
+		apSending:     ui.NewSignal(false),
+		ask:           ui.NewSignal[*askView](nil),
+		askPicked:     ui.NewSignalFunc[[]string](nil, nil),
+		askCustom:     ui.NewSignal(""),
+		askSending:    ui.NewSignal(false),
+		shot:          ui.NewSignalFunc[[]byte](nil, nil),
+		shotNote:      ui.NewSignal(""),
 	}
 }
 
@@ -162,6 +176,14 @@ func (a *app) loadState() {
 	var st savedState
 	if json.Unmarshal(data, &st) == nil {
 		a.save = st
+		a.fAddr.Set(st.BaseURL)
+		a.fpLabel.Set(st.Fingerprint)
+		if st.Name != "" {
+			a.fName.Set(st.Name)
+		}
+		a.fRelayURL.Set(st.RelayURL)
+		a.fRelayHostKey.Set(st.RelayHostKey)
+		a.fRelayToken.Set(st.RelayToken)
 	}
 }
 
@@ -196,10 +218,13 @@ func (a *app) connectSaved() bool {
 		return false
 	}
 	c, err := remoteclient.New(remoteclient.Options{
-		BaseURL:     a.save.BaseURL,
-		Fingerprint: a.save.Fingerprint,
-		DeviceID:    a.save.DeviceID,
-		Token:       a.save.Token,
+		BaseURL:      a.save.BaseURL,
+		Fingerprint:  a.save.Fingerprint,
+		DeviceID:     a.save.DeviceID,
+		Token:        a.save.Token,
+		RelayURL:     a.save.RelayURL,
+		RelayHostKey: a.save.RelayHostKey,
+		RelayToken:   a.save.RelayToken,
 	})
 	if err != nil {
 		return false
@@ -221,7 +246,14 @@ func (a *app) connectSaved() bool {
 // clearPair forgets the paired device and returns to the pairing screen.
 func (a *app) clearPair(msg string) {
 	a.setClient(nil)
-	a.save = savedState{Fingerprint: a.save.Fingerprint, BaseURL: a.save.BaseURL, Key: a.save.Key}
+	a.save = savedState{
+		Fingerprint:  a.save.Fingerprint,
+		BaseURL:      a.save.BaseURL,
+		Key:          a.save.Key,
+		RelayURL:     a.save.RelayURL,
+		RelayHostKey: a.save.RelayHostKey,
+		RelayToken:   a.save.RelayToken,
+	}
 	if p := stateFile(); p != "" {
 		_ = os.Remove(p)
 	}
@@ -259,6 +291,9 @@ func (a *app) doPair() {
 	addr := strings.TrimSpace(a.fAddr.Peek())
 	code := strings.TrimSpace(a.fCode.Peek())
 	name := strings.TrimSpace(a.fName.Peek())
+	relayURL := strings.TrimSpace(a.fRelayURL.Peek())
+	relayHostKey := strings.TrimSpace(a.fRelayHostKey.Peek())
+	relayToken := strings.TrimSpace(a.fRelayToken.Peek())
 	if addr == "" {
 		a.status.Set("请填写桌面地址，例如 192.168.1.3:8765")
 		return
@@ -273,7 +308,13 @@ func (a *app) doPair() {
 	a.busy.Set(true)
 	a.status.Set("正在连接桌面…")
 	go func() {
-		c, err := remoteclient.New(remoteclient.Options{BaseURL: addr, Key: savedKey(a.save.Key)})
+		c, err := remoteclient.New(remoteclient.Options{
+			BaseURL:      addr,
+			Key:          savedKey(a.save.Key),
+			RelayURL:     relayURL,
+			RelayHostKey: relayHostKey,
+			RelayToken:   relayToken,
+		})
 		if err != nil {
 			a.busy.Set(false)
 			a.fail(err)
@@ -299,13 +340,35 @@ func (a *app) doPair() {
 			if priv := c.PrivateKey(); len(priv) == ed25519.PrivateKeySize {
 				key = base64.StdEncoding.EncodeToString(priv.Seed())
 			}
-			a.save = savedState{BaseURL: c.BaseURL(), DeviceID: res.DeviceID, Token: res.Token, Fingerprint: res.Fingerprint, Name: name, Key: key}
+			// The desktop advertises its relay in the pairing response;
+			// keep what it sent, else what the form had.
+			keepRelay, keepHost := res.RelayURL, res.HostKey
+			if keepRelay == "" {
+				keepRelay, keepHost = relayURL, relayHostKey
+			}
+			a.save = savedState{
+				BaseURL:      c.BaseURL(),
+				DeviceID:     res.DeviceID,
+				Token:        res.Token,
+				Fingerprint:  res.Fingerprint,
+				Name:         name,
+				Key:          key,
+				RelayURL:     keepRelay,
+				RelayHostKey: keepHost,
+				RelayToken:   relayToken,
+			}
 			a.persistState()
+			a.fRelayURL.Set(keepRelay)
+			a.fRelayHostKey.Set(keepHost)
 			a.busy.Set(false)
 			a.fCode.Set("")
 			a.fpLabel.Set(res.Fingerprint)
 			a.deviceLine.Set(name + " · " + res.DeviceID)
-			a.status.Set("已连接 yy " + ver + "；证书指纹 " + res.Fingerprint)
+			via := ""
+			if keepRelay != "" {
+				via = "（中继 " + keepRelay + "）"
+			}
+			a.status.Set("已连接 yy " + ver + via + "；证书指纹 " + res.Fingerprint)
 			a.screen.Set("sessions")
 			a.refreshSessions()
 		})
