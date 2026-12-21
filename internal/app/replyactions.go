@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"yy/internal/audit"
+	"yy/internal/transcript"
 	"yy/internal/ui/kit"
 	"yy/internal/yyhome"
 )
@@ -33,9 +34,10 @@ func (a *app) replyHeader(t *turn) {
 }
 
 // replyActions is the row under a finished reply: the small buttons the
-// reader can use on it, each named for assistive technology and a tooltip.
+// reader can use on it, each named for assistive technology and a tooltip,
+// and at the far right what the turn spent.
 func (a *app) replyActions(t *turn) {
-	ui.Row().Style(s.Align(s.Center), s.Gap(2), s.PaddingLeft(2)).ContextMenu(a.replyMenu(t)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2), s.PaddingLeft(2)).ContextMenu(a.replyMenu(t)).Children(func() {
 		a.replyActionIcon(func() string { return tr("Copy reply", "复制回复") },
 			func() *ui.SVG {
 				if a.copiedTurn(t) {
@@ -64,7 +66,40 @@ func (a *app) replyActions(t *turn) {
 		a.replyAction(func() string { return tr("Regenerate", "重新生成") }, kit.RefreshIcon, nil,
 			func() { a.regenerate(t) })
 		a.replyMore(t)
+		ui.Spacer()
+		a.replyUsage(t)
 	})
+}
+
+// replyUsage is what a finished reply's turn spent, at the right end of its
+// action row: the tokens used, with the input, cache, output and cost
+// breakdown in its tooltip. A turn that called no model shows nothing.
+func (a *app) replyUsage(t *turn) {
+	ui.Show(func() bool { return t.usage.Tokens() > 0 }, func() {
+		ui.Text(func() string { return tr("Used: ", "已消耗：") + fmtTokens(t.usage.Tokens()) }).
+			Tooltip(turnUsageDetail(t.usage)).
+			Style(s.FontSize(11.5), s.TextColor(fgFaint), s.PaddingRight(4))
+	}, nil)
+}
+
+// turnUsageDetail is the tooltip breakdown of one turn's use.
+func turnUsageDetail(u transcript.TurnUsage) string {
+	parts := []string{
+		tr("input ", "输入 ") + fmtTokens(u.Input),
+		tr("cached ", "缓存 ") + fmtTokens(u.Cached),
+		tr("output ", "输出 ") + fmtTokens(u.Output),
+	}
+	if u.Reasoning > 0 {
+		parts = append(parts, tr("reasoning ", "推理 ")+fmtTokens(u.Reasoning))
+	}
+	if u.CostKnown {
+		if u.CostMicros < 10000 && u.CostMicros > 0 {
+			parts = append(parts, fmt.Sprintf("$%.4f", float64(u.CostMicros)/1e6))
+		} else {
+			parts = append(parts, fmt.Sprintf("$%.2f", float64(u.CostMicros)/1e6))
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 // replyAction is one button of the row with a fixed icon. active, when set,

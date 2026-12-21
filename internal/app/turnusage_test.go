@@ -1,0 +1,163 @@
+// The "Worked for" line and the per-turn token use under a reply.
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"yy/internal/transcript"
+)
+
+// TestWorkedForMeasuresTheRunNotNow checks a finished turn's line measures
+// from its start to its own end: it stops when the run does, never growing
+// with the clock while a later turn runs. A turn rebuilt from the transcript
+// uses the elapsed time kept with its usage, and shows its steps alone when
+// there is none.
+func TestWorkedForMeasuresTheRunNotNow(t *testing.T) {
+	now := time.Now()
+	mk := func(done bool, began time.Time, finished time.Time, steps int, usage transcript.TurnUsage) *turn {
+		turn := &turn{
+			began:      began,
+			done:       ui.NewSignal(done),
+			steps:      ui.NewSignalFunc[[]*step](nil, nil),
+			finishedAt: finished,
+			usage:      usage,
+		}
+		if steps > 0 {
+			turn.steps.Set(make([]*step, steps))
+		}
+		return turn
+	}
+	began := now.Add(-5286 * time.Second)
+	finished := began.Add(15 * time.Second)
+	live := mk(true, began, finished, 10, transcript.TurnUsage{})
+	for _, at := range []time.Time{now, now.Add(time.Hour)} {
+		if got, want := workedFor(live, at), "Worked for 15s · 10 steps"; got != want {
+			t.Errorf("finished turn at %v = %q, want %q", at.Sub(now), got, want)
+		}
+	}
+	loaded := mk(true, began, time.Time{}, 10, transcript.TurnUsage{ElapsedMS: 42000})
+	if got, want := workedFor(loaded, now), "Worked for 42s · 10 steps"; got != want {
+		t.Errorf("loaded turn = %q, want %q", got, want)
+	}
+	untimed := mk(true, began, time.Time{}, 10, transcript.TurnUsage{})
+	if got, want := workedFor(untimed, now), "10 steps"; got != want {
+		t.Errorf("untimed loaded turn = %q, want %q", got, want)
+	}
+	running := mk(false, now.Add(-5*time.Second), time.Time{}, 2, transcript.TurnUsage{})
+	if got, want := workedFor(running, now), "Worked for 5s · 2 steps"; got != want {
+		t.Errorf("running turn = %q, want %q", got, want)
+	}
+	if got := workedFor(mk(true, began, finished, 0, transcript.TurnUsage{}), now); got != "Worked for 15s" {
+		t.Errorf("finished turn without steps = %q, want its time", got)
+	}
+	if got := workedFor(mk(true, began, time.Time{}, 0, transcript.TurnUsage{}), now); got != "" {
+		t.Errorf("untimed turn without steps = %q, want empty", got)
+	}
+}
+
+// TestWorkedForTitleMatchesThinkingHeight checks the "Worked for" fold's
+// title row is as tall as the reasoning fold's title row above it.
+func TestWorkedForTitleMatchesThinkingHeight(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
+	seedConversation(a, false)
+	reply := shortReply(a)
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	worked := workedFor(reply, a.now.Get())
+	heights := map[string]float32{}
+	for _, ai := range tt.AccessAll() {
+		if ai.Name == "Thinking" || ai.Name == worked {
+			heights[ai.Name] = ai.Bounds.H
+		}
+	}
+	thinkH, ok := heights["Thinking"]
+	if !ok || thinkH == 0 {
+		t.Fatalf("no Thinking title row: %v", heights)
+	}
+	workedH, ok := heights[worked]
+	if !ok || workedH == 0 {
+		t.Fatalf("no %q title row: %v", worked, heights)
+	}
+	if workedH != thinkH {
+		t.Fatalf("worked title height = %.1f, thinking = %.1f; want the same", workedH, thinkH)
+	}
+}
+
+// TestReplyShowsTurnTokens checks a finished reply shows what its turn spent
+// at the right end of its action row, and that the same record comes back
+// when the chat is rebuilt from its transcript.
+func TestReplyShowsTurnTokens(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	_, baseURL := newFakeModel(t, modelTurn{
+		text:  "done",
+		usage: &modelUsage{prompt: 120, completion: 30, cached: 20},
+	})
+	yes := true
+	a, tt := appInProject(t, dir, baseURL, &yes, func(cfg *config) { cfg.Language = "zh" })
+	if err := tt.Focus("继续提问"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("hello")
+	if err := tt.Click("发送"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	waitTurnDone(t, tt, a, 2)
+
+	reply := a.turns.Peek()[1]
+	if reply.usage.Input != 120 || reply.usage.Output != 30 || reply.usage.Cached != 20 {
+		t.Fatalf("turn usage = %+v, want in 120 / out 30 / cached 20", reply.usage)
+	}
+	if reply.usage.ElapsedMS <= 0 {
+		t.Fatalf("turn usage elapsed = %d ms, want > 0", reply.usage.ElapsedMS)
+	}
+	if !tt.HasText("已消耗：150") {
+		t.Fatalf("reply does not show its turn's tokens: %q", tt.Texts())
+	}
+	used, ok := tt.Find("已消耗：150")
+	if !ok {
+		t.Fatal("no usage text rect")
+	}
+	more, ok := tt.Find("更多回复操作")
+	if !ok {
+		t.Fatal("no more-actions button rect")
+	}
+	if used.X <= more.X+more.W {
+		t.Fatalf("usage at x=%.1f is not right of the action buttons (more ends at %.1f)", used.X, more.X+more.W)
+	}
+	detail := turnUsageDetail(transcript.TurnUsage{Input: 120, Output: 30, Cached: 20, CostMicros: 1140, CostKnown: true})
+	for _, want := range []string{"输入 120", "缓存 20", "输出 30", "$0.0011"} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("usage detail = %q, want %q", detail, want)
+		}
+	}
+
+	saved := a.cur.store.TurnUsage(1)
+	if saved.Input != 120 || saved.Output != 30 || saved.Cached != 20 || saved.ElapsedMS <= 0 {
+		t.Fatalf("saved turn usage = %+v, want the turn's use", saved)
+	}
+	rebuilt := a.turnsFromStore(a.cur, a.cur.store)
+	var loaded *turn
+	for _, x := range rebuilt {
+		if !x.mine {
+			loaded = x
+		}
+	}
+	if loaded == nil {
+		t.Fatal("the rebuilt transcript has no reply turn")
+	}
+	if loaded.usage.Tokens() != 150 {
+		t.Fatalf("rebuilt reply usage = %+v, want 150 tokens", loaded.usage)
+	}
+	if got := workedFor(loaded, time.Now()); !strings.HasPrefix(got, "已工作 ") {
+		t.Fatalf("rebuilt reply worked line = %q, want its kept elapsed time", got)
+	}
+}

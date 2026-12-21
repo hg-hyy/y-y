@@ -68,13 +68,14 @@ func (a *app) stepFold(t *turn) *ui.Signal[bool] {
 
 // stepsToggle is the "Worked for 16s · 4 steps" line under a finished run:
 // a chevron and the summary on the process-row text column that open and
-// close the steps below.
+// close the steps below. It matches the reasoning fold's title row in height
+// and type, so the two folds above a reply read as one pair.
 func (a *app) stepsToggle(t *turn, fold *ui.Signal[bool]) {
 	label := func() string { return workedFor(t, a.now.Get()) }
 	ui.ButtonBase().Label(label).
 		Tooltip(tr("Show or hide this run's steps", "展开或收起本轮步骤")).
 		OnClick(func() { fold.Set(!fold.Peek()) }).
-		Style(s.AlignSelf(s.Start), s.Align(s.Center), s.Gap(4), s.Padding(2, 6),
+		Style(s.AlignSelf(s.Start), s.MinHeight(28), s.Align(s.Center), s.Justify(s.Start), s.Gap(6), s.Padding(2, 6),
 			s.Radius(6), s.Cursor(s.CursorPointer), s.Hover(s.Background(bgField))).
 		Children(func() {
 			ui.Icon(func() *ui.SVG {
@@ -82,8 +83,8 @@ func (a *app) stepsToggle(t *turn, fold *ui.Signal[bool]) {
 					return kit.ChevronDownIcon
 				}
 				return kit.ChevronRightIcon
-			}).Style(s.FontSize(10), s.TextColor(fgFaint))
-			ui.Text(label).Style(s.FontSize(11.5), s.TextColor(fgFaint))
+			}).Style(s.FontSize(11), s.TextColor(fgMuted))
+			ui.Text(label).Style(s.FontSize(12), s.TextColor(fgMuted))
 		})
 }
 

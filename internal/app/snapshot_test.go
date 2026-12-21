@@ -173,6 +173,7 @@ func seedConversation(a *app, running bool) {
 		}
 	} else {
 		reply.done.Set(true)
+		reply.finishedAt = now
 	}
 	reply.text.Set(text)
 	a.turns.Set([]*turn{user, reply})

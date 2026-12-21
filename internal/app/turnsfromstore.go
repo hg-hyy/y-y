@@ -70,6 +70,7 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 		if reply == nil {
 			reply = newTurn(false)
 			reply.num = curTurn
+			reply.usage = st.TurnUsage(curTurn)
 			if fb := st.Feedback(curTurn); fb != "" {
 				reply.feedback.Set(fb)
 			}

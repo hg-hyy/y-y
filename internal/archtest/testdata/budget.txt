@@ -96,7 +96,11 @@ cmd/yyrelay 142 0
 # contextpanel.go) with their tests; automatic compaction also counts the
 # service's token count, shows a note in the chat and a toast when it ran
 # (compactrun.go); the reply menu keeps only what the action row does not.
-internal/app 31650 31956
+# internal/app prod 31650 -> 31731, test 31956 -> 32126: a finished reply shows
+# what its turn spent at the right of its action row (usageSince, replyUsage,
+# transcript.TurnUsage), the worked-for line measures to the turn's own end and
+# matches the reasoning title height, with turnusage_test.go.
+internal/app 31731 32126
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -636,7 +640,9 @@ internal/orchestrator 1769 987
 # chat's worktree was created from.
 # internal/transcript prod 1137 -> 1141: Meta.Side marks an ephemeral side
 # chat so a restart removes its folder instead of restoring it.
-internal/transcript 1141 920
+# internal/transcript prod 1141 -> 1227: TurnUsage kept per turn in usage.json
+# (turnusage.go), so a reply opened from the transcript shows what it spent.
+internal/transcript 1227 920
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.
 # internal/yyhome prod 147 -> 320, test 117 -> 212: low-integrity profile (integrity_windows.go, StateDir, settings seeding) with low_test.go.
 # internal/yyhome prod 320 -> 330: ForceNormalProfile lets the read-only eval

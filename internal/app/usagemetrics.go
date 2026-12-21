@@ -44,6 +44,23 @@ type turnStat struct {
 	Tools     int    `json:"tools"`
 }
 
+// usageSince is what a run spent between two snapshots of the session meta:
+// the token and cost deltas, and how long it took.
+func usageSince(before, after transcript.Meta, elapsed time.Duration) transcript.TurnUsage {
+	u := transcript.TurnUsage{
+		Input:     nonNegative(after.InputTokens - before.InputTokens),
+		Output:    nonNegative(after.OutputTokens - before.OutputTokens),
+		Cached:    nonNegative(after.CachedTokens - before.CachedTokens),
+		Reasoning: nonNegative(after.ReasoningTokens - before.ReasoningTokens),
+		ElapsedMS: elapsed.Milliseconds(),
+	}
+	if after.CostKnown && after.CostMicros > before.CostMicros {
+		u.CostMicros = after.CostMicros - before.CostMicros
+		u.CostKnown = true
+	}
+	return u
+}
+
 // recordTurnStats appends the turn's metrics line: the token and cost deltas
 // the turn added to the session meta, its outcome, model, elapsed time and
 // tool-call count.
@@ -52,14 +69,15 @@ func (a *app) recordTurnStats(store *transcript.Store, before transcript.Meta, o
 		return
 	}
 	m := store.MetaCopy()
+	u := usageSince(before, m, elapsed)
 	st := turnStat{
 		Outcome:   string(outcome),
 		Model:     a.cfg.Model,
 		Project:   hasProject,
-		Input:     nonNegative(m.InputTokens - before.InputTokens),
-		Output:    nonNegative(m.OutputTokens - before.OutputTokens),
-		Cached:    nonNegative(m.CachedTokens - before.CachedTokens),
-		ElapsedMS: elapsed.Milliseconds(),
+		Input:     u.Input,
+		Output:    u.Output,
+		Cached:    u.Cached,
+		ElapsedMS: u.ElapsedMS,
 		Tools:     tools,
 	}
 	raw, err := json.Marshal(st)

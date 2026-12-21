@@ -8,6 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/golden"
+
+	"yy/internal/transcript"
 )
 
 // TestGolden keeps four visual baselines of the Chinese interface: the chat
@@ -72,6 +74,10 @@ func seedGoldenConversation(a *app) {
 		err:   ui.NewSignal(""),
 		steps: ui.NewSignalFunc[[]*step](nil, nil),
 		began: began.Add(time.Second),
+		// The run ended 15 seconds after it began, and spent a fixed
+		// number of tokens, so the fold line and the usage text are fixed.
+		finishedAt: now,
+		usage:      transcript.TurnUsage{Input: 4200, Output: 860, Cached: 3000, CostMicros: 1200, CostKnown: true, ElapsedMS: 15000},
 	}
 	mk := func(id int, lead, strong, tail string, start time.Time, took time.Duration) *step {
 		st := &step{

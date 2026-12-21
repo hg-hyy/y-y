@@ -900,7 +900,12 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 			})
 		},
 	}
-	return a.runCore(ctx, t.store, t.conv, prompt, atts, t.began, sink, a.askApproval)
+	before := t.store.MetaCopy()
+	err := a.runCore(ctx, t.store, t.conv, prompt, atts, t.began, sink, a.askApproval)
+	// What the turn spent is the meta's delta across the run: every call it
+	// made, retries and continuations included.
+	t.usage = usageSince(before, t.store.MetaCopy(), time.Since(t.began))
+	return err
 }
 
 // runCore runs one prompt through the agent core on a chat's transcript: the

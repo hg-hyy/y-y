@@ -83,6 +83,10 @@ type turn struct {
 	// records kept beside it, such as the rating; prevTurn is the count
 	// before the run, so a stopped or failed run does not borrow a number.
 	num, prevTurn int
+	// usage is what this reply's turn spent: the token and cost deltas the
+	// run added to the session meta, and how long it took. A reply opened
+	// from the transcript carries the record kept beside it.
+	usage transcript.TurnUsage
 	// feedback is the reader's rating of this reply: "up", "down" or "".
 	feedback *ui.Signal[string]
 }
@@ -366,6 +370,7 @@ func (a *app) done(t *turn) {
 			if n := t.store.MetaCopy().Turn; n > t.prevTurn {
 				t.num = n
 				t.store.SaveFeedback(n, "")
+				t.store.SaveTurnUsage(n, t.usage)
 				t.feedback.Set("")
 			}
 		}
@@ -481,17 +486,33 @@ func (a *app) pinToEndFor(t *turn) {
 }
 
 // workedFor is the line under a finished run: how long it took, and how many
-// steps.
+// steps. A finished turn measures to its own end, never to now, so the line
+// stops when the run does and does not grow while a later turn runs; a turn
+// rebuilt from the transcript uses the elapsed time kept with its usage, and
+// shows its step count alone when there is none.
 func workedFor(t *turn, now time.Time) string {
+	n := len(t.steps.Peek())
+	if t.done.Get() {
+		switch {
+		case !t.finishedAt.IsZero():
+			now = t.finishedAt
+		case t.usage.ElapsedMS > 0:
+			now = t.began.Add(time.Duration(t.usage.ElapsedMS) * time.Millisecond)
+		default:
+			if n == 0 {
+				return ""
+			}
+			return fmt.Sprintf(tr("%d steps", "%d 步"), n)
+		}
+	}
 	d := now.Sub(t.began)
-	if t.done.Get() && len(t.steps.Peek()) == 0 {
-		return ""
+	if d < 0 {
+		d = 0
 	}
 	secs := int(d.Seconds() + 0.5)
 	if secs < 1 {
 		secs = 1
 	}
-	n := len(t.steps.Peek())
 	if n == 0 {
 		return fmt.Sprintf(tr("Worked for %ds", "已工作 %ds"), secs)
 	}
