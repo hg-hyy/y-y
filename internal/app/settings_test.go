@@ -98,6 +98,9 @@ func TestSettingsPages(t *testing.T) {
 		}
 	}
 	// The shortcut drop-downs list their other choices when opened.
+	// The shortcuts sit below the first screen of the page: scroll to them.
+	tt.Scroll(ui.Point{X: 560, Y: 400}, 0, 200)
+	tt.Frame()
 	if err := tt.Click("Send message"); err != nil {
 		t.Fatal(err)
 	}

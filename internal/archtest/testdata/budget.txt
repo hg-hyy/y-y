@@ -140,7 +140,11 @@ cmd/yyrelay 142 0
 # internal/app prod 32679 -> 32732: remote card writes serialized under
 # remoteCardMu (relay/server callbacks meet the caller without a window),
 # card code split into remotecard.go to keep remotehost.go under 500 lines.
-internal/app 32732 33125
+# internal/app test 33125 -> 33148: the settings tests scroll the general page
+# to the switches and shortcut drop-downs now that the glass blur row pushes
+# them below the first screen, and the approval flow tests follow the
+# medium-risk dialog's default "Allow and remember" choice.
+internal/app 32732 33148
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

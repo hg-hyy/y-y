@@ -151,6 +151,9 @@ func TestVoiceShortcut(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
+		// The shortcuts sit below the first screen of the page: scroll to them.
+		tt.Scroll(ui.Point{X: 560, Y: 400}, 0, 200)
+		tt.Frame()
 		if err := tt.Click("Voice input"); err != nil {
 			t.Fatal(err)
 		}
@@ -285,6 +288,12 @@ func TestApprovalLogAllowAndClear(t *testing.T) {
 
 	sendPrompt(t, tt, "read it")
 	waitDialog(t, tt, a)
+	// fetch_url is a medium-risk call, so the dialog starts on "Don't ask
+	// again": choose "Only this once" for a plain allow that is not remembered.
+	if err := tt.Click("Only this once"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("Allow"); err != nil {
 		t.Fatal(err)
 	}

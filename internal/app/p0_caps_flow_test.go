@@ -22,7 +22,7 @@ func TestNetworkModeWriteAsks(t *testing.T) {
 		button   string
 		wantFile bool
 	}{
-		{"allow", "Allow", true},
+		{"allow", "Allow and remember", true},
 		{"deny", "Deny", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -161,11 +161,10 @@ func TestRememberedCallIsCallLevel(t *testing.T) {
 	if !tt.HasText("Always allow calls like this") {
 		t.Fatalf("the dialog has no always-allow choice: %q", tt.Texts())
 	}
-	if err := tt.Click(remember); err != nil {
-		t.Fatal(err)
-	}
+	// bash is a medium-risk call: the dialog starts with "Don't ask again"
+	// checked for the session.
 	if !tt.Checked(remember) {
-		t.Fatal("the remember choice did not check")
+		t.Fatal("the medium-risk call did not start with its remember choice checked")
 	}
 	if err := tt.Click("Allow and remember"); err != nil {
 		t.Fatal(err)
@@ -175,7 +174,12 @@ func TestRememberedCallIsCallLevel(t *testing.T) {
 	if !tt.HasText("echo two") || !tt.HasText("bash") {
 		t.Fatalf("the second dialog does not ask about echo two: %q", tt.Texts())
 	}
-	if err := tt.Click("Allow and remember"); err != nil {
+	// Allow echo two once only, so it is not remembered.
+	if err := tt.Click("Only this once"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Allow"); err != nil {
 		t.Fatal(err)
 	}
 	// So does the third command.
@@ -183,7 +187,11 @@ func TestRememberedCallIsCallLevel(t *testing.T) {
 	if !tt.HasText("pwd") || !tt.HasText("Run command") {
 		t.Fatalf("the third dialog does not ask about pwd: %q", tt.Texts())
 	}
-	if err := tt.Click("Allow and remember"); err != nil {
+	if err := tt.Click("Only this once"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Allow"); err != nil {
 		t.Fatal(err)
 	}
 	waitTurnDone(t, tt, a, 2)
