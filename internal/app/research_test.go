@@ -278,8 +278,11 @@ func TestResearchSharesTheTurnBudget(t *testing.T) {
 	ctx = sandbox.WithWorkspace(ctx, t.TempDir(), sandbox.WorkspaceWrite)
 
 	got := a.research(ctx, "what is the answer?")
-	if got != "Report: the answer is 42." {
-		t.Fatalf("research = %q, want the report", got)
+	if !strings.HasPrefix(got, "[research] status: ok · model: m · tool calls: 0 · evidence: 0 · usage: 120 in / 15 out tokens") {
+		t.Fatalf("research = %q, want the readable envelope header", got)
+	}
+	if !strings.HasSuffix(got, "\n\nReport: the answer is 42.") {
+		t.Fatalf("research = %q, want the report under the envelope", got)
 	}
 	if fm.requests() != 1 {
 		t.Fatalf("subagent requests = %d, want 1", fm.requests())

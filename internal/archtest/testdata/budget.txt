@@ -51,7 +51,12 @@ cmd/yy 12 0
 # protection - workspace lock around every turn (workspacelock.go), /undo takes
 # the same lock and refuses when another chat changed the folder after the
 # snapshot, with tests.
-internal/app 28931 29214
+# internal/app prod 28931 -> 29379, test 29214 -> 29639: minimal result
+# envelope for research and fanout - readable header (status, model, tool
+# calls, evidence count, usage, time) and evidence line with read times above
+# the report, the same envelope stored in each research record, output-token
+# tracking in turnLimits (envelope.go, envelope_test.go).
+internal/app 29379 29639
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

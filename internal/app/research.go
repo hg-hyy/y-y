@@ -106,22 +106,67 @@ type researchOpts struct {
 // agent with a fresh session and no transcript of its own, so the main chat
 // only receives the question it was asked and the report it returns. The
 // subagent shares the turn's budget, cost cap and workspace through ctx; it
-// returns its report, or an "Error: ..." text the main agent can read and
-// recover from.
+// returns the envelope header, the evidence line and its report, or an
+// "Error: ..." text the main agent can read and recover from.
 func (a *app) research(ctx context.Context, question string) string {
-	return a.researchOne(ctx, question, researchOpts{})
+	out := a.researchRun(ctx, question, researchOpts{})
+	if out.status != "ok" {
+		return out.text
+	}
+	return out.envelopeText()
 }
 
-// researchOne runs the read-only research subagent once with the options of a
-// single research call or one fan-out branch: its own report cap and timeout.
-func (a *app) researchOne(ctx context.Context, question string, ro researchOpts) string {
+// researchOutcome is one subagent run's result: the report (or "Error: ..."
+// text) handed back plus what the result envelope records: status, the tool
+// calls made, evidence references, usage, errors and timing.
+type researchOutcome struct {
+	text      string
+	status    string
+	errText   string
+	model     string
+	steps     int
+	tools     []string
+	evidence  []evidenceRef
+	usage     envelopeUsage
+	elapsed   time.Duration
+	chars     int
+	truncated bool
+}
+
+// envelopeText renders a successful report behind its readable envelope: the
+// header line, the evidence line when there is evidence, a blank line, then
+// the report itself.
+func (o researchOutcome) envelopeText() string {
+	env := o.envelope("research")
+	var b strings.Builder
+	b.WriteString("[research] ")
+	b.WriteString(envelopeHeader(env))
+	if line := evidenceLine(env.Evidence); line != "" {
+		b.WriteString("\n")
+		b.WriteString(line)
+	}
+	b.WriteString("\n\n")
+	b.WriteString(o.text)
+	return b.String()
+}
+
+// researchRun runs the read-only research subagent once with the options of
+// a single research call or one fan-out branch: its own report cap and
+// timeout. Validation failures (blank question, no read-only tools) return a
+// failed outcome with no model call and no record.
+func (a *app) researchRun(ctx context.Context, question string, ro researchOpts) researchOutcome {
 	q := strings.TrimSpace(question)
 	if q == "" {
-		return "Error: pass the research question as question."
+		return researchOutcome{
+			status:  "failed",
+			errText: "pass the research question as question.",
+			text:    "Error: pass the research question as question.",
+		}
 	}
 	pool := a.researchToolPool()
 	if len(pool) == 0 {
-		return "Error: no read-only tools are mounted for the research subagent in this session."
+		const msg = "no read-only tools are mounted for the research subagent in this session."
+		return researchOutcome{status: "failed", errText: msg, text: "Error: " + msg}
 	}
 	maxChars := ro.maxChars
 	if maxChars <= 0 {
@@ -136,6 +181,7 @@ func (a *app) researchOne(ctx context.Context, question string, ro researchOpts)
 		option.WithAPIKey(cfg.APIKey),
 		option.WithBaseURL(cfg.BaseURL),
 	)
+	col := newEvidenceCollector()
 	ag := newProviderAgent(client, cfg, openaiprovider.AgentConfig{
 		Model: cfg.Model,
 		Config: agent.Config{
@@ -144,17 +190,20 @@ func (a *app) researchOne(ctx context.Context, question string, ro researchOpts)
 			Tools:       pool,
 			// The turn's shared budget and loop guard wrap the subagent's
 			// calls, the approval middleware auto-approves read-only calls
-			// the mode allows, and the gate enforces the read-only policy.
+			// the mode allows, the gate enforces the read-only policy and
+			// the evidence collector records what the calls read.
 			Middlewares: []agent.Middleware{
 				a.limitsMiddleware(),
 				approval.ToolApproval(func() approval.Mode { return approval.Auto }),
 				researchGate(a),
+				evidenceMiddleware(col),
 			},
 		},
 	})
 	sess, err := ag.CreateSession(ctx)
 	if err != nil {
-		return "Error: research subagent could not start: " + err.Error()
+		msg := "research subagent could not start: " + err.Error()
+		return researchOutcome{status: "failed", errText: msg, text: "Error: " + msg}
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -168,6 +217,10 @@ func (a *app) researchOne(ctx context.Context, question string, ro researchOpts)
 		conv = rc.conv
 	}
 	lim := turnLimitsFrom(ctx)
+	var before envelopeUsage
+	if lim != nil {
+		before = lim.Usage()
+	}
 	start := time.Now()
 	steps := 0
 	var report strings.Builder
@@ -201,42 +254,55 @@ func (a *app) researchOne(ctx context.Context, question string, ro researchOpts)
 			}
 		}
 	})
-	if err != nil {
-		status := "failed"
-		if runCtx.Err() != nil {
-			status = "stopped"
-			applog.Printf("research subagent stopped (chat %d, model %s): %v", conv, cfg.Model, runCtx.Err())
-			saveResearchRecord(ctx, researchRecord{
-				Question: q, Model: cfg.Model, Chat: conv, Status: status, Item: ro.item,
-				Error: runCtx.Err().Error(), Steps: steps,
-				ElapsedMS: time.Since(start).Milliseconds(),
-			})
-			return "Error: research subagent stopped: " + runCtx.Err().Error()
+	elapsed := time.Since(start)
+	evidence, calls := col.snapshot()
+	out := researchOutcome{
+		model:    cfg.Model,
+		steps:    steps,
+		tools:    calls,
+		evidence: evidence,
+		elapsed:  elapsed,
+	}
+	if lim != nil {
+		after := lim.Usage()
+		out.usage = envelopeUsage{
+			ModelCalls:   after.ModelCalls - before.ModelCalls,
+			InputTokens:  after.InputTokens - before.InputTokens,
+			OutputTokens: after.OutputTokens - before.OutputTokens,
+			CostMicros:   after.CostMicros - before.CostMicros,
 		}
+	}
+	if err != nil {
+		if runCtx.Err() != nil {
+			out.status = "stopped"
+			out.errText = runCtx.Err().Error()
+			out.text = "Error: research subagent stopped: " + runCtx.Err().Error()
+			applog.Printf("research subagent stopped (chat %d, model %s): %v", conv, cfg.Model, runCtx.Err())
+			saveResearchOutcome(ctx, q, conv, ro.item, out)
+			return out
+		}
+		out.status = "failed"
+		out.errText = err.Error()
+		out.text = "Error: research subagent failed: " + err.Error()
 		applog.Printf("research subagent failed (chat %d, model %s): %v", conv, cfg.Model, err)
-		saveResearchRecord(ctx, researchRecord{
-			Question: q, Model: cfg.Model, Chat: conv, Status: status, Item: ro.item,
-			Error: err.Error(), Steps: steps,
-			ElapsedMS: time.Since(start).Milliseconds(),
-		})
-		return "Error: research subagent failed: " + err.Error()
+		saveResearchOutcome(ctx, q, conv, ro.item, out)
+		return out
 	}
 	text := strings.TrimSpace(report.String())
 	if text == "" {
-		saveResearchRecord(ctx, researchRecord{
-			Question: q, Model: cfg.Model, Chat: conv, Status: "empty", Item: ro.item,
-			Steps: steps, ElapsedMS: time.Since(start).Milliseconds(),
-		})
-		return "Error: research subagent returned no report."
+		out.status = "empty"
+		out.errText = "the subagent returned no report."
+		out.text = "Error: research subagent returned no report."
+		saveResearchOutcome(ctx, q, conv, ro.item, out)
+		return out
 	}
-	out := truncateReport(text, maxChars)
+	out.status = "ok"
+	out.text = truncateReport(text, maxChars)
+	out.truncated = out.text != text
+	out.chars = utf8.RuneCountInString(out.text)
 	applog.Printf("research subagent finished (chat %d, model %s): %d tool calls, %d chars in %s",
-		conv, cfg.Model, steps, len(text), time.Since(start).Round(time.Millisecond))
-	saveResearchRecord(ctx, researchRecord{
-		Question: q, Model: cfg.Model, Chat: conv, Status: "ok", Item: ro.item,
-		Steps: steps, Chars: utf8.RuneCountInString(out), Report: out,
-		ElapsedMS: time.Since(start).Milliseconds(),
-	})
+		conv, cfg.Model, steps, len(text), elapsed.Round(time.Millisecond))
+	saveResearchOutcome(ctx, q, conv, ro.item, out)
 	return out
 }
 
@@ -259,6 +325,33 @@ type researchRecord struct {
 	ElapsedMS int64  `json:"elapsed_ms"`
 	Report    string `json:"report,omitempty"`
 	At        string `json:"at"`
+	// Envelope is the structured result of the run: status, tool calls,
+	// evidence references with their times, usage, errors and timing (see
+	// envelope.go). The readable tool result carries the same header line.
+	Envelope *resultEnvelope `json:"envelope,omitempty"`
+}
+
+// saveResearchOutcome writes the record of one subagent run, including its
+// result envelope, and returns the record path (empty when it could not be
+// written).
+func saveResearchOutcome(ctx context.Context, question string, conv, item int, out researchOutcome) string {
+	env := out.envelope("research")
+	rec := researchRecord{
+		Question:  question,
+		Model:     out.model,
+		Chat:      conv,
+		Item:      item,
+		Status:    out.status,
+		Error:     out.errText,
+		Steps:     out.steps,
+		Chars:     out.chars,
+		ElapsedMS: out.elapsed.Milliseconds(),
+		Envelope:  &env,
+	}
+	if out.status == "ok" {
+		rec.Report = out.text
+	}
+	return saveResearchRecord(ctx, rec)
 }
 
 // saveResearchRecord writes one subagent record under the chat's folder and

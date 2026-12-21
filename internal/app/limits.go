@@ -56,9 +56,10 @@ type turnLimits struct {
 	// first: the loop guard counts how often a signature repeated inside it.
 	recent []recentCall
 
-	usageCalls  int
-	inputTokens int64
-	warnedTurn  bool
+	usageCalls   int
+	inputTokens  int64
+	outputTokens int64
+	warnedTurn   bool
 
 	// prices costs each call; costCap (micro-dollars, 0 = no cap) stops the
 	// run through onCostCap when one turn spends more than that.
@@ -216,6 +217,7 @@ func (l *turnLimits) ObserveUsage(u message.UsageDetails, conv int, model string
 	l.usageCalls++
 	n := l.usageCalls
 	l.inputTokens += u.InputTokenCount
+	l.outputTokens += u.OutputTokenCount
 	total := l.inputTokens
 	warnTurn := !l.warnedTurn && total >= warnTurnInputTokens
 	if warnTurn {
@@ -256,6 +258,20 @@ func (l *turnLimits) Calls() int {
 	return l.calls
 }
 
+// Usage returns a copy of the limiter's usage counters so far (model calls,
+// input and output tokens, cost in micro-dollars). A subagent takes a copy
+// before and after its run and reports the difference in its envelope.
+func (l *turnLimits) Usage() envelopeUsage {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return envelopeUsage{
+		ModelCalls:   l.usageCalls,
+		InputTokens:  l.inputTokens,
+		OutputTokens: l.outputTokens,
+		CostMicros:   l.costMicros,
+	}
+}
+
 // Absorb folds another limiter's recorded usage (a fan-out branch's) into
 // this turn's totals: tokens, cost, the turn token warning and the cost cap
 // check. Branches run under their own limiter so their call budget and loop
@@ -265,15 +281,16 @@ func (l *turnLimits) Absorb(other *turnLimits, conv int) {
 		return
 	}
 	other.mu.Lock()
-	calls, in, cost := other.usageCalls, other.inputTokens, other.costMicros
+	calls, in, out, cost := other.usageCalls, other.inputTokens, other.outputTokens, other.costMicros
 	other.mu.Unlock()
-	if calls == 0 && in == 0 && cost == 0 {
+	if calls == 0 && in == 0 && out == 0 && cost == 0 {
 		return
 	}
 	l.mu.Lock()
 	l.usageCalls += calls
 	n := l.usageCalls
 	l.inputTokens += in
+	l.outputTokens += out
 	total := l.inputTokens
 	warnTurn := !l.warnedTurn && total >= warnTurnInputTokens
 	if warnTurn {

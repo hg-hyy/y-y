@@ -15,7 +15,7 @@
     "date": "2026-12-19",
     "topic": "security",
     "as_of": "1dc56df",
-    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明; 2026-12-19 增 §3.1 产物预览不受信任渲染面（yyart:// + Untrusted + CSP）与测试命令；§3.1 模型产物预览隔离与 commitment:artifact-untrusted-preview 锚点; P5 更新 hooks 7 事件、post_tool/pre_compact/matcher/timeout_seconds 与测试命令; 2026-12-19 增低完整性启动配置档（AppData\\LocalLow\\yy）说明与 internal/yyhome 测试命令；2026-12-21 加“同一文件夹同时只有一个聊天在写”：回合级工作区独占锁（internal/workspacelock，%LOCALAPPDATA%\\yy\\locks\\ws-*.lock）+ /undo 取同一把锁且跨聊天快照新鲜度拒绝"
+    "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明; 2026-12-19 增 §3.1 产物预览不受信任渲染面（yyart:// + Untrusted + CSP）与测试命令；§3.1 模型产物预览隔离与 commitment:artifact-untrusted-preview 锚点; P5 更新 hooks 7 事件、post_tool/pre_compact/matcher/timeout_seconds 与测试命令; 2026-12-19 增低完整性启动配置档（AppData\\LocalLow\\yy）说明与 internal/yyhome 测试命令；2026-12-21 加“同一文件夹同时只有一个聊天在写”：回合级工作区独占锁（internal/workspacelock，%LOCALAPPDATA%\\yy\\locks\\ws-*.lock）+ /undo 取同一把锁且跨聊天快照新鲜度拒绝；2026-12-21 再补 research/fanout 结果信封（状态/证据引用+读取时间/用量/工具清单，记录 JSON 带 envelope）"
   },
   {
     "path": "docs/release.md",
@@ -550,7 +550,7 @@
     "date": "2026-12-20",
     "topic": "multi-agent-gap-matrix",
     "as_of": "984322a",
-    "note": "三列对照：33 个分节要点（P1 A–F 6 / P2 3 / P3 4 / P4 3 / P5 4 / P6 4 / P7 6 / P8 3）+ 7 条贯穿判据 = 40 行，逐行给 yy file:line 与判定。结论：6 项已对齐（三层状态/上下文组装/幂等去重/崩溃恢复/取消传播/评估入口）、7 项部分、8 项完全缺失——编排层（planner/DAG/scheduler/aggregator）、任务契约、结果信封、agent 间通信、补偿、per-role 权限与模型、跨聊天写保护、span 级 trace。含 P0/P1/P2 缺口清单与 4 项未验证；定稿时 HEAD 由 34d1684 前进到 27a7886，6 类破坏写法已 DENY（实测），#31 已改写；2026-12-21 在 984322a 之上补跨聊天写保护（工作区独占锁 + /undo 跨聊天拒绝）：#20 改判“部分（有互斥锁，无版本号）”，完全缺失 8→7 项，§3.1 移出该行并加注，§5 加未验证项，§6 同步"
+    "note": "三列对照：33 个分节要点（P1 A–F 6 / P2 3 / P3 4 / P4 3 / P5 4 / P6 4 / P7 6 / P8 3）+ 7 条贯穿判据 = 40 行，逐行给 yy file:line 与判定。结论：6 项已对齐（三层状态/上下文组装/幂等去重/崩溃恢复/取消传播/评估入口）、7 项部分、8 项完全缺失——编排层（planner/DAG/scheduler/aggregator）、任务契约、结果信封、agent 间通信、补偿、per-role 权限与模型、跨聊天写保护、span 级 trace。含 P0/P1/P2 缺口清单与 4 项未验证；定稿时 HEAD 由 34d1684 前进到 27a7886，6 类破坏写法已 DENY（实测），#31 已改写；2026-12-21 在 984322a 之上补跨聊天写保护（工作区独占锁 + /undo 跨聊天拒绝）：#20 改判“部分（有互斥锁，无版本号）”，完全缺失 8→7 项，§3.1 移出该行并加注，§5 加未验证项，§6 同步；2026-12-21 再补 research/fanout 最小结果信封：#12、#35 改判部分，完全缺失 8→6，§3.1 移出结果信封行并加注，§5 加 2 条未验证，§6 同步"
   },
   {
     "path": "docs/2026-12-20-dsh-go-mobile-gap.md",

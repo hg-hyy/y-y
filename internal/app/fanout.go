@@ -50,15 +50,12 @@ var (
 	fanoutItemTimeout = 90 * time.Second
 )
 
-// fanoutResult is one branch's outcome: the question, the report or "Error:
-// ..." text, how long it took, how many tool calls it made inside its
-// subagent and whether it answered (no Error prefix).
+// fanoutResult is one branch's outcome: the question and the research
+// outcome it produced (the report or "Error: ..." text plus the envelope
+// fields: status, evidence, usage, tools and timing).
 type fanoutResult struct {
 	question string
-	report   string
-	elapsed  time.Duration
-	calls    int
-	ok       bool
+	out      researchOutcome
 }
 
 // fanoutTool is the main agent's fanout tool: it takes up to three
@@ -120,13 +117,49 @@ func (a *app) fanout(ctx context.Context, in tools.FanoutInput) string {
 	wg.Wait()
 	ok := 0
 	for _, r := range results {
-		if r.ok {
+		if r.out.status == "ok" {
 			ok++
 		}
 	}
+	elapsed := time.Since(start)
+	env := fanoutEnvelope(results, ok, elapsed)
 	applog.Printf("fanout (chat %d): %d questions, %d ok, %d failed in %s",
-		conv, len(qs), ok, len(qs)-ok, time.Since(start).Round(time.Millisecond))
-	return fanoutAssemble(results, fanoutTotalChars)
+		conv, len(qs), ok, len(qs)-ok, elapsed.Round(time.Millisecond))
+	return fanoutAssemble(results, fanoutTotalChars, env)
+}
+
+// fanoutEnvelope builds the top envelope of a fanout call: overall status
+// (ok when every branch answered, partial when some did, failed when none
+// did), the branch envelopes as items, their summed usage and tool calls,
+// and the errors of the failed branches.
+func fanoutEnvelope(results []fanoutResult, ok int, elapsed time.Duration) resultEnvelope {
+	status := "ok"
+	switch {
+	case ok == 0:
+		status = "failed"
+	case ok < len(results):
+		status = "partial"
+	}
+	env := resultEnvelope{
+		Kind:      "fanout",
+		Status:    status,
+		ElapsedMS: elapsed.Milliseconds(),
+		Items:     make([]resultEnvelope, 0, len(results)),
+	}
+	for i, r := range results {
+		item := r.out.envelope("research")
+		env.Items = append(env.Items, item)
+		env.ToolCalls += item.ToolCalls
+		env.Usage = addUsage(env.Usage, item.Usage)
+		if r.out.status != "ok" {
+			reason := r.out.errText
+			if reason == "" {
+				reason = r.out.status
+			}
+			env.Errors = append(env.Errors, fmt.Sprintf("question %d: %s", i+1, reason))
+		}
+	}
+	return env
 }
 
 // fanoutBranch runs one question on its own branch: a branch context with its
@@ -137,40 +170,43 @@ func (a *app) fanoutBranch(ctx context.Context, question string, item, maxChars 
 	defer cancel()
 	lim := newTurnLimits(fanoutBranchCalls)
 	branchCtx = withTurnLimits(branchCtx, lim)
-	start := time.Now()
-	out := a.researchOne(branchCtx, question, researchOpts{maxChars: maxChars, timeout: fanoutItemTimeout, item: item})
-	elapsed := time.Since(start)
+	out := a.researchRun(branchCtx, question, researchOpts{maxChars: maxChars, timeout: fanoutItemTimeout, item: item})
 	if parent != nil {
 		parent.Absorb(lim, conv)
 	}
-	return fanoutResult{
-		question: question,
-		report:   out,
-		elapsed:  elapsed,
-		calls:    lim.Calls(),
-		ok:       !strings.HasPrefix(out, "Error:"),
-	}
+	return fanoutResult{question: question, out: out}
 }
 
-// fanoutAssemble joins the branch results in the order asked: one header
-// ("1) question — 1.2s, 3 tool call(s)") and the report under it. Report
-// bodies share totalChars in order; a later body that does not fit is
-// shortened with the cut marker, then omitted. Failure items keep their
-// whole "Error: ..." line so the main agent sees why a branch failed.
-func fanoutAssemble(results []fanoutResult, totalChars int) string {
+// fanoutAssemble joins the branch results in the order asked behind the
+// fanout envelope line: one header per item ("1) question — ok · 1.2s · tool
+// calls: 3 · usage: …"), its evidence line when it read anything, then its
+// report. Report bodies share totalChars in order; a later body that does not
+// fit is shortened with the cut marker, then omitted. Failure items keep
+// their whole "Error: ..." line so the main agent sees why a branch failed.
+func fanoutAssemble(results []fanoutResult, totalChars int, env resultEnvelope) string {
 	var b strings.Builder
+	evidenceCount := 0
+	for _, item := range env.Items {
+		evidenceCount += len(item.Evidence)
+	}
+	ok := len(results) - len(env.Errors)
+	fmt.Fprintf(&b, "[fanout] status: %s · %d question(s): %d ok, %d failed · tool calls: %d · evidence: %d · usage: %s · %s\n",
+		env.Status, len(results), ok, len(env.Errors), env.ToolCalls, evidenceCount, usageText(env.Usage), shortElapsed(env.ElapsedMS))
 	remaining := totalChars
 	for i, r := range results {
 		if b.Len() > 0 {
 			b.WriteString("\n\n")
 		}
-		head := fmt.Sprintf("%d) %s — %s", i+1, oneLineText(r.question, 120), r.elapsed.Round(time.Millisecond))
-		if r.calls > 0 {
-			head += fmt.Sprintf(", %d tool call(s)", r.calls)
+		item := r.out.envelope("research")
+		head := fmt.Sprintf("%d) %s — %s · %s · tool calls: %d · usage: %s",
+			i+1, oneLineText(r.question, 120), item.Status,
+			r.out.elapsed.Round(time.Millisecond), item.ToolCalls, usageText(item.Usage))
+		if item.Truncated {
+			head += " · truncated"
 		}
-		body := r.report
+		body := r.out.text
 		switch {
-		case !r.ok:
+		case item.Status != "ok":
 			// Keep the failure text whole: it is short and explains the item.
 		case remaining <= 0:
 			body = "(omitted: the fanout total result limit was reached)"
@@ -179,6 +215,10 @@ func fanoutAssemble(results []fanoutResult, totalChars int) string {
 		}
 		b.WriteString(head)
 		b.WriteString("\n")
+		if line := evidenceLine(item.Evidence); line != "" {
+			b.WriteString(line)
+			b.WriteString("\n")
+		}
 		b.WriteString(body)
 		remaining -= utf8.RuneCountInString(body)
 		if remaining < 0 {
