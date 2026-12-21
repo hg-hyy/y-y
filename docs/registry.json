@@ -157,18 +157,18 @@
     "path": "docs/handover.md",
     "status": "active",
     "title": "yy 交接文档（当前状态）",
-    "date": "2026-12-19",
+    "date": "2026-12-21",
     "topic": "handover",
-    "as_of": "2f9f481",
-    "note": "当前状态与入口；2026-12-19 记录浅色悬浮高亮修复与低完整性启动配置档（§85），历史范围 §1–§85"
+    "as_of": "2976ec2",
+    "note": "当前状态与入口；§2 补 12-20～12-21 进展（远程接管与手机端、多 Agent、长程任务、UI 借鉴批次 1–2、长期记忆与自动 worklog），§3 按来源文档重排未完成工作（3.1 发布与人工验收、3.2 产品缺口、3.3 体系与长期项、3.4 验证与工程债），历史范围 §1–§91"
   },
   {
     "path": "docs/handover-log.md",
     "status": "log",
     "title": "yy 交接日志（历史批次，只追加）",
-    "date": "2026-12-19",
+    "date": "2026-12-21",
     "topic": "handover-log",
-    "note": "只追加历史批次；最新在文末（§85 浅色悬浮高亮修复与低完整性启动配置档）"
+    "note": "只追加历史批次；最新在文末（§91 交接文档刷新：当前状态与未完成工作盘点）"
   },
   {
     "path": "docs/reference/teststudio/agent-harness-cross-validation.md",

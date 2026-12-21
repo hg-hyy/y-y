@@ -1155,3 +1155,13 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **构建**：`yy.exe`（18:14，含选区条外观与右侧导航条修复）、`dist/yy-remote-0.2.0-android-arm64.apk`（17,839,262 B，sha256 `63c1ad4f…`）、`dist/yy-remote-0.2.0-android-universal.apk`（49,759,503 B，sha256 `863820b6…`）。
 - **门禁**：`gofmt`/`go vet`/`GOOS=linux go build ./...` 干净；`internal/remote`、`internal/mcp`、`internal/remoteclient`、`internal/app`（全量）、`mobile`、`internal/archtest` 绿；`budget.txt` 同步（app 26185/27488、mcp 1803/1338、remote 2078/1057、remoteclient 738/242），`docs/generated/facts.md` 重生成。
 
+## 91. 2026-12-21 交接文档刷新：当前状态补 12-20～12-21 进展、未完成工作按来源文档重排
+
+- **需求**：盘点仓库全部来源文档与提交历史，把当前仍未完成的工作写进交接文档，供接手人按序推进。
+- **`docs/handover.md`**：
+  - 头部日期改 2026-12-21，历史范围改为 §1–§91；§2 标题改「当前状态（2026-12-21）」，末尾补 12-20 至 12-21 五组进展（远程接管方案 A 全链路与手机端、多 Agent 与并行、长程任务与验证回路、dsh-Go UI 借鉴批次 1–2 与截图反馈修复、长期记忆含自动 worklog 与索引统计）。
+  - §3「未做与下一步」整体重排为四节：3.1 发布与人工验收（阻塞下一次发布：`v0.2.0` 标签未推、`release.yml` 三作业与增量包未跑；发布前先补 `CHANGELOG.md` 的 12-21 条目，或改升 0.3.0；真机人工项与 CI race job 改 `pwsh`）；3.2 产品与功能缺口（远程与手机端、dsh-Go UI 批次 3–4 与未做项 15/19、多 Agent P2/P3、长程 harness 剩余、侧栏 v2、评测 P2 与 Judge 校准、长期记忆后置项、Rustxng 集成）；3.3 体系与长期项（拆包 Phase 4/5、OS 沙箱后续、对抗审查-2 未验证项、auto-pr 可选项、roadmap 遗留）；3.4 验证与工程债（全量测试超时与 flaky、gofmt 既有 CRLF、并行会话未跟踪文件提醒）。每项标出来源文档。
+  - §4 补 `internal/remote`/`internal/remoteclient`/`internal/mcp`/`mobile`/`internal/memory` 测试命令，全量命令超时改为 `-timeout 30m`，文档门禁写为 D0–D13；§5 文档地图补远程与中继、多 Agent/长程/侧栏/评测差距、UI 借鉴与图标规格、对抗审查四行。
+- **索引**：`docs/registry.json` 更新 `handover.md`（date 2026-12-21、`as_of` 2976ec2、note 写 §1–§91 与未完成清单）与 `handover-log.md`（date、最新 §91）条目；`docs/README.md` 的 `handover-log.md` 行范围同步为 §1–§91。
+- **门禁**：`go test ./internal/archtest -count=1`（D0–D13，含 D8 `as_of`、D9 链接、D10 只追加、D13 active 文档不手写数字）通过。本轮只改文档，无代码/测试/facts 变化。
+
