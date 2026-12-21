@@ -577,6 +577,33 @@
     "date": "2026-12-21",
     "topic": "ui-borrow-dsh",
     "as_of": "3c08ad6",
-    "note": "读 dsh-Go（Flutter 多端客户端，AGPL-3.0）设计文档与 app/lib/ui 源码，对照 yy 桌面 internal/app + internal/ui/kit 与 mobile/。许可：只借思想/度量/规范/数据结构，不搬代码素材字体。现状：internal/app 对 MyGo 动效 API 零调用（markdown.Stream 自带显现节奏）；kit/theme.go 十四组 hex 硬编码；状态区三行纯文字；聊天正文无行内凭据遮挡；internal/app 已用 ui.NewTester 但未用 Tester.Stats 计数预算。清单：P0 六项（动效 token、按压/复制变对勾、流式光标、空状态卡、数字格式与上下文分档、行内凭据遮挡）＋计数预算测试；P1 过程呈现（StreamRow 几何、工具行内联展开、思考三行实时窗口、活动条、轨迹瀑布、改动卡、长文本截断、统一长按菜单、待办条）；P2 体系（对比度守卫与主题包、角色化图标、设置索引、风险三档、玻璃层）；P3 重投入（dsh-ui 可视化回复 v1 只读卡/v2 交互卡立项评估，dsh-app HTML 小应用不做，触感音效，特效克制规则）。省下的工作：MyGo ui/markdown 已内置流式未闭合补全、只更新尾块、代码块语言+Copy，stream_repair/markdown_split/code_block 标题条不移植。收益评估按感知/成本/风险/可验证四列给决策；动效性能：MyGo 保留式 + 分层脏标记 + GPU 局部重绘 + 空闲零帧，Transition 只有 Size 才布局不跑绑定，LivePose/LiveOpacity 绘制期不布局不跑绑定（M5 千盒子 0.23ms/帧），布局类/文本布局类每帧重排是坑；三条红线（持续动画只挂独立小元素、不对尺寸/字号做动画、Blur/Cache 图层内不放动画）＋减少动效兜底；7 项未验证（yy 本机帧耗时、WARP 回退、流式重绘范围等）"
+    "note": "读 dsh-Go（Flutter 多端客户端，AGPL-3.0）设计文档与 app/lib/ui 源码，对照 yy 桌面 internal/app + internal/ui/kit 与 mobile/。许可：只借思想/度量/规范/数据结构，不搬代码素材字体。现状：internal/app 对 MyGo 动效 API 零调用（markdown.Stream 自带显现节奏）；kit/theme.go 十四组 hex 硬编码；状态区三行纯文字；聊天正文无行内凭据遮挡；internal/app 已用 ui.NewTester 但未用 Tester.Stats 计数预算。清单：P0 六项（动效 token、按压/复制变对勾、流式光标、空状态卡、数字格式与上下文分档、行内凭据遮挡）＋计数预算测试；P1 过程呈现（StreamRow 几何、工具行内联展开、思考三行实时窗口、活动条、轨迹瀑布、改动卡、长文本截断、统一长按菜单、待办条）；P2 体系（对比度守卫与主题包、角色化图标、设置索引、风险三档、玻璃层）；P3 重投入（dsh-ui 可视化回复 v1 只读卡/v2 交互卡立项评估，dsh-app HTML 小应用不做，触感音效，特效克制规则）。省下的工作：MyGo ui/markdown 已内置流式未闭合补全、只更新尾块、代码块语言+Copy，stream_repair/markdown_split/code_block 标题条不移植。收益评估按感知/成本/风险/可验证四列给决策；动效性能：MyGo 保留式 + 分层脏标记 + GPU 局部重绘 + 空闲零帧，Transition 只有 Size 才布局不跑绑定，LivePose/LiveOpacity 绘制期不布局不跑绑定（M5 千盒子 0.23ms/帧），布局类/文本布局类每帧重排是坑；三条红线（持续动画只挂独立小元素、不对尺寸/字号做动画、Blur/Cache 图层内不放动画）＋减少动效兜底；7 项未验证（yy 本机帧耗时、WARP 回退、流式重绘范围等）；补充手机端深色主题调研：MyGo EventThemeChanged→systemTheme 链路已通、mobile 全用 s.Palette 无硬编码色；方案为 savedState.Theme + mygo.Theme.SetSource 三态、c.SetThemes(kit.LightTheme(), kit.DarkTheme()) 与桌面同色、SetDark(true) 补测试"
+  },
+  {
+    "path": "docs/2026-12-21-tern-research.md",
+    "status": "reference",
+    "title": "Tern 调研：Rust 原生终端工作台（规模、架构七层与可借决策）",
+    "date": "2026-12-21",
+    "topic": "tern-research",
+    "as_of": "35a939a",
+    "note": "调研 D:\\github\\tern（stencil-hq/tern，1.0.1，HEAD 5803524，MIT）。实测规模：180.1 MB / 10,308 文件 / 4,746 个 .rs；Rust ≈245 万行（lib 1,451,712 + app 982,252 + sdk 20,004，rg -c \"^\"）；112 个 Cargo 包；14,441 处 #[test]/#[tokio::test]，retries=0；app/tern 705,641 行（daemon/server.rs 158 KB、script.rs 121 KB、state.rs 104 KB）；lib/ui 136,480、lib/term 96,465、tern-acpchat 34,190；docs/src 117 篇。定位：自研 retained UI + CSS + 文本 + 5 GPU 后端，无 WebView；shell/agent/git/文件/浏览器同为 block。架构七层：lib/term（kitty 兼容、terminfo 进程内）、daemon（每用户一进程；Windows 命名管道受保护 DACL + 首实例当锁 + peer SID 校验；daemon.state 0600 + panes/ 增量分片 + 后台写线程；Unix exec 原地升级不断 PTY；恢复按是否 quit 判定，支持 OSC 7577 程序自报 resume）、lib/ui+gfx、tern-surface（APC 内联，跨 ssh/tmux）、lib/net（QUIC 8376 → 中继 → 打洞 STUN/UPnP/NAT-PMP/PCP；Ed448+ML-DSA-44+X448 混合后量子，NodeId=SPKI SHA-256；tailscale.rs 读 LocalAPI/CLI 做 whois；remote doctor 逐项诊断）、lib/acp（ACP JSON-RPC 客户端，Claude Code/Codex/Copilot/Antigravity，厂商扩展 + 流量脱敏记录）、插件（Luau 双半 VM，2s/50ms/4ms 预算、256 MiB；沙箱仅防 bug 不防恶意；tern sandbox 按 tab 限资源，Windows Job Object，fail-closed）。六个可借决策：会话归守护进程、状态清单+分片异步落盘、程序自报 resume、可达性分层+自诊断、无头控制协议测 UI（虚拟时钟 + shot/dump/tree/pick/a11y/css reload）、retries=0 + Chrome oracle。yy 对照七行：会话持久/恢复语义/远程手机/Agent 接入/资源上限/UI 测试/体量（245 万行 vs 约 6 万行 Go，不可照搬）。未验证 6 项：移动端主体不在仓库（仅 22 个 Swift 扩展 + Android 脚本）、中继与推送网关属 Stencil 云服务、性能未复跑、7/13/73/43 为 README 自述、未逐模块审读、提交为快照。下一步三选：OSC 7577 式恢复、远程分层专项、yy ctl 控制协议"
+  },
+  {
+    "path": "docs/2026-12-21-openworker-library-github.md",
+    "status": "reference",
+    "title": "OpenWorker 调研：资料库、调研报告与 GitHub 连接（yy 落地方案）",
+    "date": "2026-12-21",
+    "topic": "openworker-library-github",
+    "as_of": "e3cf0a3",
+    "note": "调研 D:\\github\\openworker（andrewyng/openworker，MIT，桌面 AI 同事 + Rust harness SDK）。实测规模：76.2 MB / 3,243 文件；coworker 266 个 .py / 105,864 行；harness 234,446 行 Rust + 1.7 万行 TS；surfaces/gui 约 77,627 行 TS/TSX。核心发现：OpenWorker 没有资料库模块、没有报告生成器——资料库=受权限约束的文件夹（多根、默认只读）+ 带行号 read_file（files.py:1-14）+ gitignore 感知 grep（search.py:1-3）+ 有硬上限附件（attachments.py:15-18：8 个/图片 12M/PDF 15M/文本 200k）+ 本地 PDF 降级与哈希缓存（pdf_support.py:1-14）+ 显式记忆四工具按 workspace/global 分域（memory/tools.py:1-8）+ 文件夹即真身的 skill（skills/store.py:1-8）；报告=在工作目录写 brief.md 并审批（README.md:87）；全仓库无向量库/BM25/RAG 存储（反向 rg 证据）。GitHub 连接器 10 个工具读写分离（tool_defs.py:169-243：search/get_issue/list_commits 为读，clone/pull/push/create_issue/reply/review/open_pr 为写），鉴权 PAT 优先否则云端 relay 短时 installation token（integration_tools.py:442-472），不做 code search、改 clone+本地 grep。yy 差距：read_file 8000 字符上限（agent_tools.go:56）、memory 16KB/100 条/索引 4KB（memory.go:39-48）、无库索引、无 GitHub 连接器、mcp__* 不可记住（allow.go:85-95）、密钥已有 DPAPI auth.json（authfile.go:145-180）、skills 为 SKILL.md 按名覆盖（skills.go:1-4）。方案：P0 库目录 schema（.yy/library/{index.jsonl,items,raw,INDEX.md,problems.md}，id=sha256 前 12 位，引用 [S1] lib:<id> #L12-L20）+ internal/library 与 5 工具（add/search/open/tag/index）；P1 organize（sha 去重 → 5-gram MinHash 0.85 提示 → 聚类摘要 + problems.md）；P2 research-report skill + report_lint（每个 lib: 必须存在）；P3 GitHub 两路线：A MCP 零代码但每次审批，B 内置 internal/github（读 6 / 写 4，PAT 进 DPAPI，写一律 ASK，clone 归写）。三个取舍：先不上向量库、不把资料灌上下文、不做 GitHub code search。未验证 5 项：OpenWorker 隐藏索引、yy 8000 上限可配置性、GitHub MCP Windows 二进制参数、trigram 中文召回、写工具与 policy.IsDangerous 交互。下一步四步：P0 落地验证引用、report skill 端到端、GitHub 先 MCP 统计审批、再校准 MinHash 阈值"
+  },
+  {
+    "path": "docs/2026-12-21-yy-icon-spec.md",
+    "status": "reference",
+    "title": "yy 图标规格 v1：母版、尺寸、平台细则与验收",
+    "date": "2026-12-21",
+    "topic": "icon-spec",
+    "as_of": "81585e0",
+    "note": "规定 yy 图标什么算合格，覆盖桌面 Windows、Android 遥控端、托盘、打包与文档用图。实测基线：icon.png 1024×1024 Format32bppArgb 四角 A=0 104,022 B 采样 923 色；tray.png 32×32 ARGB 四角 A=0 1,100 B 60 色；app.ico 6 条目（16/32/48/64 为 32bpp BMP，128/256 为 PNG 负载）55,177 B；rsrc_windows_amd64.syso 55,728 B；mobile/resources/icon.png 与桌面母版字节数相同（同一张图）。母版要求：1024 正方形 PNG RGBA sRGB、圆角 22.37% 烘进 alpha、主体 72–76%、最小特征 ≥64px、线宽 ≥2%、≤300 KB、≤3 语义色、禁投影/细线/尖角。尺寸规则：16/20/24 必须单独绘制（叶数≤5、无叶脉、枝干加粗 1.5–2×），32 可留 1 条 1px 叶脉，≥48 从母版缩。Windows：ICO 应含 16/20/24/32/48/64/128/256（现缺 20/24），≤64 BMP、≥128 PNG，四档任务栏与深浅主题都要验；改 ico 必须重建 syso（MyGo 检测到自带 syso 会跳过），而仓库无脚本、本机 rsrc/windres 均不在 PATH（缺口）。托盘应为 32 PNG 透明底单色 glyph，现状是缩小版 App 图标（60 色、紫底），16px 易混。Android：legacy mipmap 48–192；adaptive 前景 ≥432 且内容限中间 72/108=66.7%、背景纯色；mobile/mygo.json 仅配 splash 未配 adaptive；MyGo 未见 monochrome 主题图标字段。其他：Linux 仅交叉编译未打包；macOS 不发布（若发布由同一 PNG 生 icns 32–1024）；网页 favicon 暂无。验收 10 条含 ICO 自检脚本（解析 ICONDIR 打印档位/png/字节）。未验证 4 项：syso 内容是否即 app.ico、MyGo 是否支持 Android 13 主题图标、Linux 是否出包、20/24 档是否可由系统缩放替代。下一步：补 16/20/24 简化图、syso 重建进 justfile、托盘改单色、新 Logo 先出母版与简化版再走 5 步变更流程"
   }
 ]
