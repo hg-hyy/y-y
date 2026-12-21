@@ -22,7 +22,6 @@ import (
 	"yy/internal/applog"
 	"yy/internal/approval"
 	"yy/internal/audit"
-	"yy/internal/compact"
 	"yy/internal/resilience"
 	"yy/internal/transcript"
 )
@@ -173,7 +172,10 @@ type app struct {
 	// The reply being read aloud (its turn id, 0 for none), how to stop it,
 	// and the function that starts a reading (platform.SpeakFunc; tests
 	// replace it).
-	speaking     *ui.Signal[int]
+	speaking *ui.Signal[int]
+	// copied is the id of the reply whose copy button just showed its
+	// check mark (0 for none), cleared again after a moment.
+	copied       *ui.Signal[int]
 	speechStop   func()
 	speechDone   <-chan struct{}
 	speak        func(string) (func(), <-chan struct{}, error)
@@ -500,6 +502,7 @@ func newApp(cfg config) *app {
 		userAskPicked:    ui.NewSignalFunc[[]int](nil, nil),
 		userAskCollapsed: ui.NewSignal(false),
 		speaking:         ui.NewSignal(0),
+		copied:           ui.NewSignal(0),
 		speak:            platform.SpeakFunc,
 		queued:           ui.NewSignalFunc[[]queuedMsg](nil, nil),
 		bgTasks:          ui.NewSignalFunc[[]bgTask](nil, nil),
@@ -642,6 +645,9 @@ func (a *app) view() {
 	})
 	a.ensureMarkdown()
 	c.SetThemes(kit.LightTheme(), kit.DarkTheme())
+	// Motion follows the desktop (ui.MotionSystem); the kit's transitions
+	// are paint-only, so a press or a fade never lays anything out again.
+	c.SetMotion(ui.MotionSystem)
 	a.applyTheme()
 	// The interface is made again when the language changes, so every
 	// string it says follows the setting. State lives in the app's signals
@@ -819,7 +825,8 @@ func (a *app) turn(t *turn) {
 		a.replyHeader()
 		a.thinkingBlock(t)
 		a.status(t)
-		markdown.Stream(func() string { return a.replyMarkdown(t) }, t.done, a.sel.md)
+		markdown.Stream(func() string { return audit.MaskSecrets(a.replyMarkdown(t), false) }, t.done, a.sel.md)
+		a.streamCursor(t)
 		a.artifactCards(t)
 		a.errorNote(t)
 		ui.Show(func() bool { return t.done.Get() }, func() { a.replyActions(t) }, nil)
@@ -850,12 +857,14 @@ func (a *app) myMessage(t *turn) {
 					}
 				})
 				ui.Show(func() bool { return strings.TrimSpace(t.text.Get()) != "" }, func() {
-					ui.Text(t.text).Style(s.FontSize(14.5), s.TextColor(fgText))
+					a.maskedText(func() string { return t.text.Get() }, 14.5, fgText)
 				}, nil)
 			})
 		} else {
-			ui.Text(t.text).Style(s.Padding(9, 14), s.Radius(18, 18, 0, 18),
-				s.Background(bgBubble), s.FontSize(14.5), s.TextColor(fgText), s.MaxWidth(520))
+			ui.Column().Style(s.Padding(9, 14), s.Radius(18, 18, 0, 18),
+				s.Background(bgBubble), s.MaxWidth(520)).Children(func() {
+				a.maskedText(func() string { return t.text.Get() }, 14.5, fgText)
+			})
 		}
 		ui.Row().Style(s.Align(s.Center), s.Gap(2), s.PaddingRight(2)).Children(func() {
 			ui.Text(t.began.Format("15:04")).Style(s.FontSize(10.5), s.TextColor(fgFaint),
@@ -896,103 +905,6 @@ func (a *app) editBox(t *turn) {
 		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Justify(s.End)).Children(func() {
 			ui.Button(tr("Cancel", "取消")).OnClick(a.cancelEdit)
 			ui.PrimaryButton(tr("Send", "发送")).OnClick(func() { a.resend(t) })
-		})
-	})
-}
-
-// status is what the agent did, and how long it has been at it.
-func (a *app) status(t *turn) {
-	ui.Show(func() bool { return !t.done.Get() || len(t.steps.Get()) > 0 }, func() {
-		ui.Column().Style(s.Gap(7)).Children(func() {
-			ui.Show(func() bool { return !t.done.Get() }, func() {
-				ui.Text(tr("Looking into it", "正在处理")).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(fgText))
-				ui.Text(func() string {
-					_ = a.now.Get()
-					return a.runningLine(t)
-				}).Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(1))
-			}, func() {
-				ui.Text(func() string { return workedFor(t, a.now.Get()) }).
-					Style(s.FontSize(11.5), s.TextColor(fgFaint))
-			})
-			ui.Show(func() bool { return a.meterText(t) != "" }, func() {
-				ui.Text(func() string {
-					_ = a.now.Get()
-					return a.meterText(t)
-				}).Style(s.FontSize(11), s.TextColor(fgFaint))
-			})
-			ui.For(t.steps, func(st *step) int { return st.id }, func(st *step) { a.stepRow(st) })
-		})
-	})
-}
-
-// runningLine is the status line of a run in flight: how long it has been
-// running, the command it is on, and how long that command has taken.
-func (a *app) runningLine(t *turn) string {
-	line := tr("Working for ", "已运行 ") + elapsed(t.began, a.now.Get())
-	steps := t.steps.Peek()
-	if len(steps) == 0 {
-		return line
-	}
-	st := steps[len(steps)-1]
-	for i := len(steps) - 1; i >= 0; i-- {
-		if !steps[i].done.Peek() {
-			st = steps[i]
-			break
-		}
-	}
-	what := oneLineText(st.lead+st.strong+st.tail, 70)
-	if what == "" {
-		return line
-	}
-	return line + " · " + what + " (" + st.duration(a.now.Get()) + ")"
-}
-
-// meterText is the meter under a turn: how full the context is, the tokens
-// spent so far, and the cost when the model's price is known.
-func (a *app) meterText(t *turn) string {
-	if t == nil || t.store == nil {
-		return ""
-	}
-	m := t.store.MetaCopy()
-	if m.LastContextTokens == 0 && m.InputTokens == 0 && m.OutputTokens == 0 {
-		return ""
-	}
-	var parts []string
-	window := a.model.getWindow()
-	if window <= 0 {
-		window = compact.DefaultWindowTokens
-	}
-	if m.LastContextTokens > 0 && window > 0 {
-		share := float64(m.LastContextTokens) / float64(window) * 100
-		parts = append(parts, fmt.Sprintf(tr("context %.0f%%", "上下文 %.0f%%"), math.Round(share)))
-	}
-	parts = append(parts, fmt.Sprintf(tr("%d tokens", "%d token"), m.InputTokens+m.OutputTokens))
-	if m.CostKnown {
-		if m.CostUSD < 0.01 && m.CostUSD > 0 {
-			parts = append(parts, fmt.Sprintf("$%.4f", m.CostUSD))
-		} else {
-			parts = append(parts, fmt.Sprintf("$%.2f", m.CostUSD))
-		}
-	}
-	return strings.Join(parts, " · ")
-}
-
-// messageButton is one of the small buttons of a message: copy, edit.
-func (a *app) messageButton(label string, ic *ui.SVG, fn func()) {
-	ui.ButtonBase().Label(label).Tooltip(label).OnClick(fn).
-		Style(s.Width(22), s.Height(22), s.Radius(6), s.Cursor(s.CursorPointer),
-			s.Hover(s.Background(bgFieldHover))).
-		Children(func() { ui.Icon(ic).Style(s.FontSize(12), s.TextColor(fgMuted)) })
-}
-
-// errorNote shows why a run stopped.
-func (a *app) errorNote(t *turn) {
-	ui.Show(func() bool { return t.err.Get() != "" }, func() {
-		ui.Column().Style(s.Gap(3), s.Padding(10, 12), s.Radius(12), s.Background(bgBubble),
-			s.BorderWidth(1), s.BorderColor(fgDanger)).Children(func() {
-			ui.Text(tr("The run stopped", "运行已停止")).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgDanger))
-			ui.Text(t.err).Style(s.FontSize(12), s.TextColor(fgMuted))
-			ui.Text(tr("Check the endpoint, key and model in the settings.", "请在设置中检查接口地址、密钥和模型。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		})
 	})
 }
@@ -1048,7 +960,7 @@ func (a *app) queuedView() {
 			Style(s.FontSize(11), s.TextColor(fgFaint))
 		ui.For(a.queued, func(q queuedMsg) int { return q.id }, func(q queuedMsg) {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text(q.text).Style(s.FontSize(12.5), s.TextColor(fgText),
+				ui.Text(audit.MaskSecrets(q.text, false)).Style(s.FontSize(12.5), s.TextColor(fgText),
 					s.MaxLines(1), s.MinWidth(0), s.Shrink(1))
 				ui.Spacer()
 				a.messageButton(tr("Remove queued message: ", "移除排队消息：")+oneLineText(q.text, 30), kit.CloseIcon, func() {
@@ -1134,14 +1046,7 @@ func (a *app) contextMeter() {
 			ui.Row().Style(s.Width(44), s.Height(4), s.Radius(2), s.Background(fgLine), s.Overflow(s.Clip)).Children(func() {
 				ui.Box().Style(s.Height(4), s.Radius(2),
 					s.Background(func() s.Color {
-						switch p := a.ctxUsage.Get().Percent(); {
-						case p >= 90:
-							return fgDanger
-						case p >= 70:
-							return contextColors[2]
-						default:
-							return fgAccent
-						}
+						return contextToneColor(a.ctxUsage.Get().Percent())
 					}),
 					s.Width(func() float32 {
 						p := a.ctxUsage.Get().Percent()

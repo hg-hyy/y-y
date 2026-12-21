@@ -28,7 +28,7 @@ func (a *app) contextPanel(anchor ui.Element) {
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8)).Children(func() {
 			ui.Text(fmt.Sprintf("%.1f%%", u.Percent())).
-				Style(s.FontSize(24), s.FontWeight(s.Semibold), s.TextColor(fgText))
+				Style(s.FontSize(24), s.FontWeight(s.Semibold), s.TextColor(contextToneColor(u.Percent())))
 			ui.Text(tr("used ", "已用 ")+fmtTokens(u.Used)+" / "+fmtTokens(int64(u.Window))).
 				Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingBottom(4))
 		})

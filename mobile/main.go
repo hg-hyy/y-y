@@ -15,13 +15,15 @@ import (
 func main() {
 	a := newApp()
 	mygo.App.WhenReady(func() {
-		a.loadState()
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:   "yy 远程",
 			Width:   420,
 			Height:  800,
 			Content: ui.View(a.view),
 		})
+		// After the window exists, so the saved appearance has an app to
+		// apply to.
+		a.loadState()
 		if !a.connectSaved() {
 			a.screen.Set("pair")
 		}

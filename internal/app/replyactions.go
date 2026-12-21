@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -32,7 +33,13 @@ func (a *app) replyHeader() {
 // reader can use on it, each named for assistive technology and a tooltip.
 func (a *app) replyActions(t *turn) {
 	ui.Row().Style(s.Align(s.Center), s.Gap(2), s.PaddingLeft(2)).Children(func() {
-		a.replyAction(func() string { return tr("Copy reply", "复制回复") }, kit.CopyIcon, nil,
+		a.replyActionIcon(func() string { return tr("Copy reply", "复制回复") },
+			func() *ui.SVG {
+				if a.copiedTurn(t) {
+					return kit.CheckIcon
+				}
+				return kit.CopyIcon
+			}, func() bool { return a.copiedTurn(t) },
 			func() { a.copyReply(t) })
 		a.replyAction(func() string { return tr("Like", "点赞") }, kit.ThumbUpIcon,
 			func() bool { return replyFeedback(t) == "up" },
@@ -57,21 +64,36 @@ func (a *app) replyActions(t *turn) {
 	})
 }
 
-// replyAction is one button of the row. active, when set, lights its icon in
-// the accent color while the state it stands for holds (a thumb given, a
-// reading in progress).
+// replyAction is one button of the row with a fixed icon. active, when set,
+// lights its icon in the accent color while the state it stands for holds
+// (a thumb given, a reading in progress).
 func (a *app) replyAction(label func() string, ic *ui.SVG, active func() bool, fn func()) {
+	a.replyActionIcon(label, func() *ui.SVG { return ic }, active, fn)
+}
+
+// replyActionIcon is one button of the row whose icon can change with its
+// state (the copy button turning into a check mark). A press scales the
+// button to 0.94 in Press ms on the paint path, so it never lays the row
+// out again, and the icon's color and shape settle in Quick ms.
+func (a *app) replyActionIcon(label func() string, ic func() *ui.SVG, active func() bool, fn func()) {
 	ui.ButtonBase().Label(label).Tooltip(label).OnClick(fn).
 		Style(s.Width(24), s.Height(24), s.Radius(7), s.Cursor(s.CursorPointer),
-			s.Hover(s.Background(bgFieldHover))).
+			s.Hover(s.Background(bgFieldHover)), ui.Animate(kit.PressTransition()),
+			s.Pressed(s.Scale(0.94))).
 		Children(func() {
 			ui.Icon(ic).Style(s.FontSize(14), s.TextColor(func() s.Color {
 				if active != nil && active() {
 					return fgAccent
 				}
 				return fgMuted
-			}))
+			}), ui.Animate(kit.FadeTransition())).
+				ContentTransition(ui.ContentTransition{Animation: kit.MotionQuick})
 		})
+}
+
+// copiedTurn reports whether the copy button of t shows its check mark.
+func (a *app) copiedTurn(t *turn) bool {
+	return t != nil && a.copied != nil && a.copied.Get() == t.id
 }
 
 // replyMore is the "..." button: the less used actions on a reply.
@@ -95,6 +117,17 @@ func (a *app) copyReply(t *turn) {
 	}
 	a.c.WriteClipboard(text)
 	a.c.Toast(tr("Copied", "已复制"))
+	if a.copied != nil {
+		id := t.id
+		a.copied.Set(id)
+		if a.c != nil {
+			a.c.After(1200*time.Millisecond, func() {
+				if a.copied.Peek() == id {
+					a.copied.Set(0)
+				}
+			})
+		}
+	}
 }
 
 // copyReplyQuote copies a reply as a Markdown quote, each line prefixed.

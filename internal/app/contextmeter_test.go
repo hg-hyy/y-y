@@ -53,7 +53,7 @@ func TestCompactionThreshold(t *testing.T) {
 // TestContextFormats checks how the meter writes tokens, windows and shares.
 func TestContextFormats(t *testing.T) {
 	tokens := map[int64]string{
-		0: "0", 900: "900", 999: "999", 1000: "1.0K", 32300: "32.3K", 128000: "128.0K", 1200000: "1.2M",
+		0: "0", 900: "900", 999: "999", 1000: "1K", 32300: "32.3K", 128000: "128K", 1200000: "1.2M",
 	}
 	for in, want := range tokens {
 		if got := fmtTokens(in); got != want {

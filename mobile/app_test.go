@@ -142,6 +142,105 @@ func TestViewsRender(t *testing.T) {
 	}
 }
 
+// TestDarkThemeRenders checks the phone follows the system's dark mode and
+// draws in yy's own palettes: the window background is the kit light colour
+// in light mode and the kit dark one in dark mode, the screens still show
+// their texts, a credential in a reply is masked with a button to show it,
+// and a reply still being written breathes a cursor.
+func TestDarkThemeRenders(t *testing.T) {
+	a := newApp()
+	tt := ui.NewTester(a.view, 420, 800)
+	defer tt.Close()
+	tt.Frame()
+	if got := tt.Image().RGBAAt(2, 2); got.R != 0xEF || got.G != 0xEF || got.B != 0xF2 {
+		t.Fatalf("light background = %v, want the kit light #EFEFF2", got)
+	}
+	tt.SetDark(true)
+	tt.Frame()
+	if got := tt.Image().RGBAAt(2, 2); got.R != 0x08 || got.G != 0x08 || got.B != 0x0A {
+		t.Fatalf("dark background = %v, want the kit dark #08080A", got)
+	}
+	for _, want := range []string{"yy 远程", "外观：跟随系统", "配对并连接"} {
+		if !tt.HasText(want) {
+			t.Fatalf("dark pair view lacks %q: %q", want, tt.Texts())
+		}
+	}
+
+	a.screen.Set("chat")
+	a.sessionTitle.Set("My chat")
+	a.streaming = true
+	a.turnBusy.Set(true)
+	a.lines.Set([]chatLine{{kind: "yy", text: "use sk-abcdefgh12345678 here"}})
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("the streaming reply shows no cursor")
+	}
+	if tt.HasText("sk-abcdefgh12345678") {
+		t.Fatalf("the key is shown unmasked: %q", tt.Texts())
+	}
+	if !tt.HasText("显示凭据") {
+		t.Fatalf("a reply with a key has no reveal button: %q", tt.Texts())
+	}
+	if err := tt.Click("显示凭据"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("use sk-abcdefgh12345678 here") || !tt.HasText("隐藏凭据") {
+		t.Fatalf("the reveal button did not show the key: %q", tt.Texts())
+	}
+	// The turn ends: the cursor goes away and the window settles.
+	a.turnBusy.Set(false)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if tt.Animating() {
+		t.Fatal("the window still animates after the turn ended")
+	}
+}
+
+// TestThemeChoiceCyclesAndPersists checks the appearance button moves
+// through follow-system, light and dark, applies the choice to the app and
+// reloads it on the next run.
+func TestThemeChoiceCyclesAndPersists(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	if a.theme.Peek() != "system" || themeSource(a.theme.Peek()) != mygo.ThemeSystem {
+		t.Fatalf("new app theme = %q source %q, want system", a.theme.Peek(), themeSource(a.theme.Peek()))
+	}
+	a.cycleTheme()
+	if a.theme.Peek() != "light" || a.save.Theme != "light" || themeSource(a.theme.Peek()) != mygo.ThemeLight {
+		t.Fatalf("after one tap: theme %q saved %q, want light", a.theme.Peek(), a.save.Theme)
+	}
+	a.cycleTheme()
+	if a.theme.Peek() != "dark" || a.save.Theme != "dark" || themeSource(a.theme.Peek()) != mygo.ThemeDark {
+		t.Fatalf("after two taps: theme %q saved %q, want dark", a.theme.Peek(), a.save.Theme)
+	}
+	a.cycleTheme()
+	if a.theme.Peek() != "system" || a.save.Theme != "" || themeSource(a.theme.Peek()) != mygo.ThemeSystem {
+		t.Fatalf("after three taps: theme %q saved %q, want system", a.theme.Peek(), a.save.Theme)
+	}
+	// Pick dark, then reload from disk as the next run does.
+	a.cycleTheme()
+	a.cycleTheme()
+	b := newApp()
+	b.loadState()
+	if b.theme.Peek() != "dark" || themeSource(b.theme.Peek()) != mygo.ThemeDark {
+		t.Fatalf("reloaded theme = %q, want dark", b.theme.Peek())
+	}
+	tt := ui.NewTester(b.view, 420, 800)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasText("外观：深色") {
+		t.Fatalf("the button does not show the saved choice: %q", tt.Texts())
+	}
+	if err := tt.Click("外观：深色"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if b.theme.Peek() != "system" || !tt.HasText("外观：跟随系统") {
+		t.Fatalf("tapping the button moved to %q, want system: %q", b.theme.Peek(), tt.Texts())
+	}
+}
+
 // TestRepairKeepsSameDevice checks the phone remembers its pairing key: when
 // it pairs again the desktop updates the existing device (same id, scopes
 // kept) and the device list still has one card.

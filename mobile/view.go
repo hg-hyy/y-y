@@ -2,11 +2,14 @@ package main
 
 import (
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"yy/internal/audit"
 	"yy/internal/remoteclient"
+	"yy/internal/ui/kit"
 )
 
 var (
@@ -20,6 +23,9 @@ var (
 // view is the window's root: one screen at a time, picked by a.screen.
 func (a *app) view() {
 	a.ctx = ui.Current()
+	// yy's own palettes, the same the desktop uses, in light and dark; the
+	// appearance source picked in the app decides which one shows.
+	a.ctx.SetThemes(kit.LightTheme(), kit.DarkTheme())
 	ui.Column().Style(fillStyle, s.Background(s.Palette.Background)).Children(func() {
 		ui.DynamicOn(a.screen.Get, func(sc string) {
 			switch sc {
@@ -32,6 +38,20 @@ func (a *app) view() {
 			}
 		})
 	})
+}
+
+// themeButton cycles the appearance: follow the phone, light, dark.
+func (a *app) themeButton() {
+	ui.Button(func() string {
+		switch a.theme.Get() {
+		case "light":
+			return "外观：浅色"
+		case "dark":
+			return "外观：深色"
+		default:
+			return "外观：跟随系统"
+		}
+	}).OnClick(a.cycleTheme)
 }
 
 // input is one labelled text field of the pairing form.
@@ -77,6 +97,7 @@ func (a *app) pairView() {
 					ui.Text(fp).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				}
 			})
+			a.themeButton()
 		})
 	})
 }
@@ -87,6 +108,7 @@ func (a *app) sessionsView() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text("会话").Style(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
 			ui.Spacer()
+			a.themeButton()
 			ui.Button("新对话").OnClick(a.startNewChat)
 			ui.Button("刷新").OnClick(a.refreshSessions)
 		})
@@ -136,8 +158,9 @@ func (a *app) chatView() {
 		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).FollowEnd().Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(2, 4)).Children(func() {
 				ui.Dynamic(func() {
-					for _, ln := range a.lines.Get() {
-						a.lineView(ln)
+					lines := a.lines.Get()
+					for i, ln := range lines {
+						a.lineView(ln, i == len(lines)-1)
 					}
 				})
 			})
@@ -182,25 +205,61 @@ func (a *app) chatView() {
 
 // lineView draws one chat line: the person's on the right in the accent
 // colour, yy's on the left on a card, tool steps and errors muted.
-func (a *app) lineView(ln chatLine) {
+// Credentials in a line are masked; a message that holds one gets a button
+// to show them. The reply still being written ends with a breathing bar.
+func (a *app) lineView(ln chatLine, last bool) {
 	switch ln.kind {
 	case "user":
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-			ui.Text(ln.text).Style(s.FontSize(14), s.TextColor(s.Palette.AccentText),
-				s.Background(s.Palette.Accent), s.Padding(8, 12), s.Radius(12))
+		reveal := ui.NewSignal(false)
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(2)).Children(func() {
+			ui.Text(func() string { return audit.MaskSecrets(ln.text, reveal.Get()) }).
+				Style(s.FontSize(14), s.TextColor(s.Palette.AccentText),
+					s.Background(s.Palette.Accent), s.Padding(8, 12), s.Radius(12))
+			a.secretToggle(ln.text, reveal)
 		})
 	case "yy":
+		reveal := ui.NewSignal(false)
 		ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(12),
 			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
-			ui.Text(ln.text).Style(s.FontSize(14), s.TextColor(s.Palette.Text), s.Width(s.Fill))
+			ui.Text(func() string { return audit.MaskSecrets(ln.text, reveal.Get()) }).
+				Style(s.FontSize(14), s.TextColor(s.Palette.Text), s.Width(s.Fill))
+			a.secretToggle(ln.text, reveal)
+			if last && a.streaming && strings.TrimSpace(ln.text) != "" {
+				ui.Show(func() bool { return a.turnBusy.Get() }, func() {
+					opacity := ui.Keyframes([]ui.Keyframe{
+						{At: 0, Value: 1},
+						{At: time.Second, Value: 0.25, Ease: ui.EaseInOut},
+					}, ui.KeyframeOptions{Repeat: ui.RepeatForever, Alternate: true, NonMotion: true})
+					ui.Row().Style(s.Width(s.Fill), s.PaddingTop(2)).Children(func() {
+						ui.Box().Style(s.Width(2), s.Height(14), s.Radius(1), s.Background(s.Palette.Accent)).
+							Style(ui.LiveOpacity(opacity))
+					})
+				}, nil)
+			}
 		})
 	case "tool":
-		ui.Text(ln.text).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Text(audit.MaskSecrets(ln.text, false)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 	case "error":
-		ui.Text(ln.text).Style(s.FontSize(12.5), s.TextColor(s.Palette.Danger))
+		ui.Text(audit.MaskSecrets(ln.text, false)).Style(s.FontSize(12.5), s.TextColor(s.Palette.Danger))
 	default:
-		ui.Text(ln.text).Style(bodyText)
+		ui.Text(audit.MaskSecrets(ln.text, false)).Style(bodyText)
 	}
+}
+
+// secretToggle is the button that shows and hides the credentials of a
+// message; a message without any gets no button.
+func (a *app) secretToggle(text string, reveal *ui.Signal[bool]) {
+	ui.Show(func() bool { return audit.HasSecret(text) }, func() {
+		ui.Button(func() string {
+			if reveal.Get() {
+				return "隐藏凭据"
+			}
+			return "显示凭据"
+		}).OnClick(func() { reveal.Set(!reveal.Peek()) }).
+			Style(s.AlignSelf(s.Start), s.Height(26), s.Padding(4, 8), s.Radius(7),
+				s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(12),
+				s.TextColor(s.Palette.TextMuted))
+	}, nil)
 }
 
 // approvalCard shows the pending approval: what yy wants to do, the

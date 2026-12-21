@@ -30,7 +30,10 @@ var (
 	FgMuted  = style.LightDark(style.Hex("#6C6C75"), style.Hex("#93939B"))
 	FgFaint  = style.LightDark(style.Hex("#8E8E97"), style.Hex("#7C7C84"))
 	FgAccent = style.LightDark(style.Hex("#4F46E5"), style.Hex("#8B8BF8"))
-	FgDanger = style.LightDark(style.Hex("#D92D20"), style.Hex("#F97066"))
+	// FgWarning is the context meter's 60–85% band and other "look at
+	// this soon" states; it stays readable on both window backgrounds.
+	FgWarning = style.LightDark(style.Hex("#B45309"), style.Hex("#FBBF24"))
+	FgDanger  = style.LightDark(style.Hex("#D92D20"), style.Hex("#F97066"))
 )
 
 // lightTheme and darkTheme are the window themes: the toolkit's own, in yy's

@@ -51,7 +51,11 @@ func TestSnapshots(t *testing.T) {
 	// frames a window would draw, so its framebuffer is the picture.
 	tt := ui.NewTester(running.view, 1120, 760)
 	tt.Frame()
-	tt.Advance(600 * time.Millisecond)
+	// The answer lays out over a few frames; a run streaming it pins the
+	// thread to its end as it grows, so the picture pins it the same way.
+	tt.Advance(300 * time.Millisecond)
+	running.pinToEnd()
+	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	if running.list == nil || !running.list.AtEnd() {
 		t.Fatal("the running thread did not follow its end")

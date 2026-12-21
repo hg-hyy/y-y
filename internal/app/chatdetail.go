@@ -18,6 +18,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"yy/internal/audit"
 	"yy/internal/tools"
 	"yy/internal/ui/kit"
 )
@@ -333,6 +334,7 @@ func (a *app) thinkingBlock(t *turn) {
 // of a file call too.
 func (a *app) stepRow(st *step) {
 	label := strings.TrimSpace(st.lead + st.strong + st.tail)
+	reveal := ui.NewSignal(false)
 	ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
 			ui.Box().Style(s.Width(15), s.Height(15), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
@@ -355,11 +357,14 @@ func (a *app) stepRow(st *step) {
 				Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Align(s.Center), s.Justify(s.Start), s.Gap(7),
 					s.Cursor(s.CursorPointer), s.Radius(6), s.Hover(s.Background(bgField))).
 				Children(func() {
-					ui.Spans([]ui.Span{
-						{Text: st.lead, Style: s.TextColor(fgMuted)},
-						{Text: st.strong, Style: s.Of(s.TextColor(fgText), s.FontWeight(s.Semibold))},
-						{Text: st.tail, Style: s.TextColor(fgMuted)},
+					ui.Spans(func() []ui.Span {
+						return maskedParts([]textPart{
+							{st.lead, s.TextColor(fgMuted)},
+							{st.strong, s.Of(s.TextColor(fgText), s.FontWeight(s.Semibold))},
+							{st.tail, s.TextColor(fgMuted)},
+						}, reveal.Get())
 					}).Style(s.FontSize(13), s.MaxLines(1), s.Shrink(1))
+					ui.Show(func() bool { return audit.HasSecret(label) }, func() { a.secretEye(reveal) }, nil)
 					ui.Show(func() bool { return st.detail != nil && st.detail.Peek().HasFile }, func() {
 						d := st.detail.Get()
 						ui.Text(fmt.Sprintf("+%d", d.Added)).Style(s.FontSize(11.5), s.TextColor(fgStepAdd), s.MaxLines(1))
@@ -385,7 +390,7 @@ func (a *app) stepRow(st *step) {
 				Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		})
 		ui.Show(func() bool { return st.note != nil && st.note.Get() != "" }, func() {
-			ui.Text(func() string { return st.note.Get() }).
+			ui.Text(func() string { return audit.MaskSecrets(st.note.Get(), false) }).
 				Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingLeft(24), s.MaxLines(3))
 		})
 		a.stepDetails(st)

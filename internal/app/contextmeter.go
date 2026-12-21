@@ -14,6 +14,7 @@ import (
 
 	"yy/internal/compact"
 	"yy/internal/transcript"
+	"yy/internal/ui/kit"
 )
 
 // contextColors are the colors of the meter's parts, in the order the parts
@@ -278,15 +279,20 @@ func blockTokens(text, open, close string) int64 {
 	return int64(textTokens(text[i : i+j+len(close)]))
 }
 
-// fmtTokens formats a token count as the meter shows it: 900, 32.3K, 1.2M.
-func fmtTokens(n int64) string {
-	switch {
-	case n >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(n)/1e6)
-	case n >= 1000:
-		return fmt.Sprintf("%.1fK", float64(n)/1e3)
+// fmtTokens formats a token count as the meter and the usage pages show
+// it: 999, 8.4K, 43K, 500K, 1.05M.
+func fmtTokens(n int64) string { return kit.FormatTokens(n) }
+
+// contextToneColor is the meter's band color: accent under 60%, warning up
+// to 85%, danger above.
+func contextToneColor(percent float64) style.Color {
+	switch kit.ContextTone(percent) {
+	case kit.ContextDanger:
+		return fgDanger
+	case kit.ContextWarn:
+		return kit.FgWarning
 	default:
-		return fmt.Sprintf("%d", n)
+		return fgAccent
 	}
 }
 

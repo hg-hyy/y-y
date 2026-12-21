@@ -490,7 +490,7 @@ func TestUsagePage(t *testing.T) {
 		"second question",
 		fmtTokens(rows[0].tokens()) + " tok",
 		fmtTokens(rows[1].tokens()) + " tok",
-		"in 5.0K · out 1.0K · cached 800",
+		"in " + fmtTokens(totals.InputTokens) + " · out " + fmtTokens(totals.OutputTokens) + " · cached 800",
 		fmtUsageCost(totals.CostMicros),
 		"2 chats",
 	} {

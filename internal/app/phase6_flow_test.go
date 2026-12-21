@@ -311,7 +311,7 @@ func TestMeterCostMatchesPriceTable(t *testing.T) {
 	}
 	turns := a.turns.Peek()
 	meter := a.meterText(turns[len(turns)-1])
-	for _, want := range []string{"context 0%", "1500 tokens", "$0.0011"} {
+	for _, want := range []string{"context 0%", "1.5K tokens", "$0.0011"} {
 		if !strings.Contains(meter, want) {
 			t.Errorf("status meter is missing %q: %q", want, meter)
 		}

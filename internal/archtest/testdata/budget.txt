@@ -71,7 +71,14 @@ cmd/yyrelay 142 0
 # loopback and starts a relayclient.Host forwarding to the tunnel listener
 # when a relay is set, card shows the relay state and host key, with
 # remoterelay_test.go.
-internal/app 30040 30190
+# internal/app prod 30040 -> 30244, test 30190 -> 30361: dsh-Go UI borrow
+# batch 1 (P0 items 1-6 + item 20) - run status block moved to runstatus.go
+# (stream cursor, masked running line and errors, press motion on message
+# buttons), secretview.go masks inline credentials in bubbles and step rows
+# with a reveal eye, empty.go prompt cards, replyactions.go press motion and
+# copy-to-check, context meter tone colours, motion_budget_test.go frame
+# budgets.
+internal/app 30244 30361
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -99,7 +106,10 @@ internal/runtime 2434 176
 internal/platform 953 112
 # internal/ui/kit prod 219 -> 220: ChatIcon for the selection bar's Add to
 # chat button.
-internal/ui/kit 220 44
+# internal/ui/kit prod 220 -> 389, test 44 -> 129: dsh-Go UI borrow batch 1 -
+# motion.go (press/fade transitions), format.go (token, span and clock
+# formatting, context tone thresholds), FgWarning, EyeOffIcon, with tests.
+internal/ui/kit 389 129
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -202,7 +212,10 @@ internal/archtest 318 1013
 # internal/audit prod 548 -> 567: ErrUnavailable marks an unreachable audit state
 # (lock, key or trail file) apart from a chain that does not verify, so the startup
 # check reports a permission problem instead of tampering.
-internal/audit 567 349
+# internal/audit prod 567 -> 677, test 349 -> 401: secret.go finds credential
+# segments (URL userinfo and token shapes with word boundaries) and masks them
+# unless revealed, with tests.
+internal/audit 677 401
 # internal/compact prod 174 -> 181, test 160 -> 192: the default recent history
 # kept on a small window is capped at a quarter of the window, with
 # TestSmallWindowKeepsAQuarter.

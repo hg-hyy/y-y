@@ -133,3 +133,34 @@ func TestSendWithoutKey(t *testing.T) {
 		t.Fatal("the turn did not finish")
 	}
 }
+
+// TestPromptCardFillsDraft clicks a suggestion card of the empty chat: the
+// card shows its question with a line under it, and a click puts the
+// question in the composer without sending it.
+func TestPromptCardFillsDraft(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	tt := ui.NewTester(a.view, 940, 720)
+	defer tt.Close()
+	tt.Frame()
+
+	cards := promptCards()
+	if len(cards) != 3 {
+		t.Fatalf("%d suggestion cards", len(cards))
+	}
+	for _, c := range cards {
+		if !tt.HasText(c.text) || !tt.HasText(c.desc) {
+			t.Fatalf("the empty chat lacks card %q / %q: %q", c.text, c.desc, tt.Texts())
+		}
+	}
+	if err := tt.Click(cards[1].text); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := a.draft.Peek(); got != cards[1].text {
+		t.Fatalf("the click filled %q, want %q", got, cards[1].text)
+	}
+	if n := len(a.turns.Peek()); n != 0 {
+		t.Fatalf("the click sent %d turns", n)
+	}
+}

@@ -97,6 +97,17 @@
 | 26 | 触感与音效 | `lib/feel/feel.dart`：`Cue`（send/done/approval/question/error）+ 设置可关 | 桌面收益低；手机端先确认 MyGo 有无震动 API |
 | 27 | 特效库规则 | `docs/design/libraries-fx.md`：等待 <2 s 不加、>2 s 思考光球 + 文字、>3 s 才加边框流光；一区域一种；减少动画静止 | **借规则，不借特效** |
 
+### 手机端深色主题（2026-12-21 补充调研）
+
+| 问题 | 结论（证据） |
+|---|---|
+| 跟随系统深色现在能用吗 | **链路已在 MyGo 里接通**：手机后端收到 `EventThemeChanged` 后 `themeChanged()`（`internal/mobile/events.go:74`）→ `e.systemTheme()`（`ui/window.go:129`）；窗口创建时 `IsDark` 取 `backend().Theme().IsDark()`（`content.go:53`、`ui/window.go:169`）。`mobile/` 没有硬编码颜色，颜色全部走 `s.Palette.*`，`mobile/view.go:13-17` 是公共样式；系统切深色时自动解析为深色调色板（`ui/theme.go:210`）。**未实测**，用 `ui.NewTester` + `tt.SetDark(true)`（`ui/tester_text.go:157`）补测试即可确认 |
+| 应用内三选（跟随系统 / 浅色 / 深色） | `savedState` 加 `Theme string`（`mobile/app.go:43`），`applyTheme()` 调 `mygo.Theme.SetSource(mygo.ThemeSystem/ThemeLight/ThemeDark)`（`modules.go:535-537`、`:702`，手机后端 `internal/mobile/services.go:259` 已实现 `SetAppearance`）；`loadState()` 末尾调用；`sessionsView` 顶栏与配对页底部各放一个三态按钮 |
+| 手机与桌面同色 | 手机现用 MyGo 默认配色（浅底 `#FFFFFF` / 深底 `#18181b` / 主色 `#3b82f6`），与桌面 `kit`（`#EFEFF2` / `#08080A`、`#4F46E5` / `#8B8BF8`）不同。`yy/mobile` 已能 import `yy/internal/remoteclient`，同样可 import `yy/internal/ui/kit`，在 `view()` 里 `c.SetThemes(kit.LightTheme(), kit.DarkTheme())` 一行统一；`SetSource` 决定当前是浅还是深，`SetThemes` 决定两套色板长什么样 |
+| 注意 | `mygo.Theme.SetSource` 是整个 App 的外观（含状态栏、软键盘），不只是 yy 的窗口；`mobile/mygo.json` 的 `splash` 与 `splashDark` 同为 `#0F1115`，浅色下首屏会先深一下 |
+
+**本批落地**：`mobile/view.go` 接入 `kit` 主题（`SetThemes`）与行内凭据遮挡、流式光标；`mobile/app.go` 加主题三态持久化；`mobile/app_test.go` 补深色渲染测试（`SetDark(true)`）与主题切换测试。
+
 ---
 
 ## 4. 收益评估
@@ -212,7 +223,7 @@
 
 | 批次 | 内容 | 验收 |
 |---|---|---|
-| 1 | 项 1–6（P0）＋ 项 20（计数预算测试） | `gofmt -l`、`go vet ./...` 干净；`go test ./internal/app -count=1` 全绿；新增测试断言：过渡期间 `Tester.Stats()` 的 `Bindings`、`Measured` 不增，`Painted` 只增目标节点；`go test ./internal/archtest -count=1` 全绿；浅色 + 深色各看一遍 |
+| 1 | 项 1–6（P0）＋ 项 20（计数预算测试）＋ 手机端深色主题与手机端跟随项（流式光标、行内凭据遮挡） | `gofmt -l`、`go vet ./...` 干净；`go test ./internal/app -count=1` 全绿；新增测试断言：过渡期间 `Tester.Stats()` 的 `Bindings`、`Measured` 不增，`Painted` 只增目标节点；`go test ./internal/archtest -count=1` 全绿；浅色 + 深色各看一遍 |
 | 2 | 项 7–14（过程呈现） | 同上；展开类交互加计数断言（`Measured` 不增） |
 | 3 | 项 17、18、21、22（体系） | 对比度守卫纯函数测试；图标拦截进 archtest；审批流程测试 |
 | 4 | 项 23（可视化回复 v1） | 单独立项文档，不进本清单 |

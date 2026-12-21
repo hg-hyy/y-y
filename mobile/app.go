@@ -58,6 +58,9 @@ type savedState struct {
 	RelayURL     string `json:"relay_url,omitempty"`
 	RelayHostKey string `json:"host_key,omitempty"`
 	RelayToken   string `json:"relay_token,omitempty"`
+	// Theme is the appearance the person picked: "light", "dark", or empty
+	// to follow the phone's system setting.
+	Theme string `json:"theme,omitempty"`
 }
 
 // savedKey decodes the saved Ed25519 seed, or returns nil to make a new key.
@@ -80,6 +83,7 @@ type app struct {
 	save savedState
 
 	screen  *ui.Signal[string] // pair | sessions | chat
+	theme   *ui.Signal[string] // system | light | dark
 	status  *ui.Signal[string]
 	busy    *ui.Signal[bool]
 	fAddr   *ui.Signal[string]
@@ -116,6 +120,7 @@ type app struct {
 func newApp() *app {
 	return &app{
 		screen:        ui.NewSignal("pair"),
+		theme:         ui.NewSignal("system"),
 		status:        ui.NewSignal(""),
 		busy:          ui.NewSignal(false),
 		fAddr:         ui.NewSignal(""),
@@ -165,6 +170,8 @@ func stateFile() string {
 }
 
 func (a *app) loadState() {
+	// The saved appearance applies whether or not a pairing was saved.
+	defer a.applyTheme()
 	p := stateFile()
 	if p == "" {
 		return
@@ -184,7 +191,56 @@ func (a *app) loadState() {
 		a.fRelayURL.Set(st.RelayURL)
 		a.fRelayHostKey.Set(st.RelayHostKey)
 		a.fRelayToken.Set(st.RelayToken)
+		switch st.Theme {
+		case "light", "dark":
+			a.theme.Set(st.Theme)
+		default:
+			a.theme.Set("system")
+		}
 	}
+}
+
+// themeSource maps the picked appearance to MyGo's appearance source.
+func themeSource(mode string) mygo.ThemeSource {
+	switch mode {
+	case "light":
+		return mygo.ThemeLight
+	case "dark":
+		return mygo.ThemeDark
+	default:
+		return mygo.ThemeSystem
+	}
+}
+
+// applyTheme gives the app the appearance the person picked: follow the
+// phone, or hold light or dark whatever the phone does. Before the window
+// is up (and in tests that build the view without one) there is no app
+// loop to apply it on, so the choice waits in the theme signal and the
+// window shows it as it opens.
+func (a *app) applyTheme() {
+	if a.win == nil {
+		return
+	}
+	mygo.Theme.SetSource(themeSource(a.theme.Peek()))
+}
+
+// cycleTheme moves to the next appearance (system, light, dark), applies it
+// and saves the choice beside the pairing.
+func (a *app) cycleTheme() {
+	next := "light"
+	switch a.theme.Peek() {
+	case "light":
+		next = "dark"
+	case "dark":
+		next = "system"
+	}
+	a.theme.Set(next)
+	a.save.Theme = ""
+	if next != "system" {
+		a.save.Theme = next
+	}
+	a.applyTheme()
+	a.persistState()
 }
 
 func (a *app) persistState() {
@@ -253,6 +309,7 @@ func (a *app) clearPair(msg string) {
 		RelayURL:     a.save.RelayURL,
 		RelayHostKey: a.save.RelayHostKey,
 		RelayToken:   a.save.RelayToken,
+		Theme:        a.save.Theme,
 	}
 	if p := stateFile(); p != "" {
 		_ = os.Remove(p)
@@ -356,6 +413,7 @@ func (a *app) doPair() {
 				RelayURL:     keepRelay,
 				RelayHostKey: keepHost,
 				RelayToken:   relayToken,
+				Theme:        a.save.Theme,
 			}
 			a.persistState()
 			a.fRelayURL.Set(keepRelay)
