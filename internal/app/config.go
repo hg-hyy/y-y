@@ -71,6 +71,10 @@ type config struct {
 	Projects []projectConfig `json:"projects"`
 	// Tools switches optional tools on or off.
 	Tools toolConfig `json:"tools"`
+	// Roles overrides the delegated subagent roles (researcher, verifier,
+	// synthesizer): the model a role runs on and a narrower tool list. An
+	// override can only narrow a role's read-only tools, never widen them.
+	Roles map[string]roleConfig `json:"roles,omitempty"`
 	// toolsTrimmed is set for the run that moved a pre-group config to the
 	// trimmed default surface, so the app says so once. It is never saved.
 	toolsTrimmed bool
@@ -403,6 +407,7 @@ func loadConfig() config {
 	if stored.Tools != nil {
 		cfg.Tools = *stored.Tools
 	}
+	cfg.Roles = stored.Roles
 	cfg.MCPServers = stored.MCPServers
 	cfg.MCP = stored.MCP
 	cfg.Skills = stored.Skills

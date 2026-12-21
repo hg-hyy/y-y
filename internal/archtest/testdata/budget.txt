@@ -56,7 +56,12 @@ cmd/yy 12 0
 # calls, evidence count, usage, time) and evidence line with read times above
 # the report, the same envelope stored in each research record, output-token
 # tracking in turnLimits (envelope.go, envelope_test.go).
-internal/app 29379 29639
+# internal/app prod 29379 -> 29868, test 29639 -> 30051: multi-agent gap
+# matrix items 1-6 - research and fanout run as validated plans over the
+# orchestrator (orchestrate.go): task contracts, per-role model and narrowed
+# tools, span trees and board messages, orchestration records under
+# sessions/<id>/orchestration/, with tests.
+internal/app 29868 30051
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -536,6 +541,11 @@ internal/toolsurface 239 156
 # TestCheckWritableRefusesProtectedFolders, TestPrepareRefusesProtectedWritable
 # and TestPrepareRefusesJunctionToHome.
 internal/ossandbox 1140 425
+# internal/orchestrator baseline: task contract, decidable DAG with fixed
+# flows, shared task board with state machine and message rows, role registry,
+# span trace and scheduler with retries, deadlines, output schema checks and
+# reverse-order saga compensation, with tests.
+internal/orchestrator 1769 987
 # internal/transcript prod 908 -> 988: N1 signed session meta (meta.go).
 # internal/transcript prod 988 -> 1055: SaveThinking/Thinking keep a turn's
 # reasoning in thinking.json beside the transcript (thinking.go).

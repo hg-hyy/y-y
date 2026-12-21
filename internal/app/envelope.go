@@ -77,6 +77,11 @@ type resultEnvelope struct {
 	Chars     int              `json:"chars,omitempty"`
 	Truncated bool             `json:"truncated,omitempty"`
 	Items     []resultEnvelope `json:"items,omitempty"`
+	// TaskID, Role and TraceID tie the envelope to its task contract, the
+	// role that produced it and the trace of its plan.
+	TaskID  string `json:"task_id,omitempty"`
+	Role    string `json:"role,omitempty"`
+	TraceID string `json:"trace_id,omitempty"`
 }
 
 // evidenceCollector records the tool calls a subagent actually made (after
@@ -215,6 +220,9 @@ func (o researchOutcome) envelope(kind string) resultEnvelope {
 		ElapsedMS: o.elapsed.Milliseconds(),
 		Chars:     o.chars,
 		Truncated: o.truncated,
+		TaskID:    o.taskID,
+		Role:      o.role,
+		TraceID:   o.traceID,
 	}
 	if o.status != "ok" && o.errText != "" {
 		env.Errors = []string{o.errText}

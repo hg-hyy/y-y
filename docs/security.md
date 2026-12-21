@@ -182,7 +182,7 @@ Windows 上 shell 因 Low 完整性同样写不了这些 Medium 文件（另有�
      写工作区外的路径 → 询问（原因显示工作区根）。命中时不走后面的能力默认放行，也不能被记住或始终允许。
    - 先看路径规则（只对带本地路径的调用：`read_file`/`rg`/`write_file`/`edit_file`）：规则拒绝直接硬拒（不弹窗，写审计）；规则询问则弹窗并显示规则 id 与原因（`unsafe` 不弹）；用户规则允许的路径直接放行；仅由默认规则放行的读（工作区外）在 `ask` 下询问。
    - 其余按能力位裁决：`meta` 在任何模式都拒绝；危险调用与外部工具（MCP 工具、`request_tools`、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*`、`research`、`fanout`）在 `unsafe` 之外都询问；`research`/`fanout` 还计为联网工具（`ask` 下询问）；
-     `research` 启动的只读子代理有自己的工具白名单（`read_file`/`rg`/`calculate`/`now`/`fetch_url`/`web_search`/`memory_read`/`memory_search`/`memory_list`），`fanout` 对每个问题各启动一个同样的子代理（最多 3 个并行，每支独立上下文、独立 10 次工具预算与循环守卫、单项 90 秒与整体 200 秒超时，用量并入主回合计量），子代理内的每次调用再过同一张红线表与 `auto` 模式裁决，需要询问或越权的调用直接拒绝、不会弹窗，也不能再启动子代理；
+     `research` 启动的只读子代理有自己的工具白名单（`read_file`/`rg`/`calculate`/`now`/`fetch_url`/`web_search`/`memory_read`/`memory_search`/`memory_list`），`fanout` 对每个问题各启动一个同样的子代理（最多 3 个并行，每支独立上下文、独立 10 次工具预算与循环守卫、单项 90 秒与整体 200 秒超时，用量并入主回合计量），子代理内的每次调用再过同一张红线表与 `auto` 模式裁决，需要询问或越权的调用直接拒绝、不会弹窗，也不能再启动子代理；子代理的模型与工具按角色注册表（`researcher`/`verifier`/`synthesizer`）取，`config.json` 的 `roles.<name>` 只能覆盖模型与收窄工具白名单（不能扩权），并再与任务契约的 `allowed_tools` 取交集；`research`/`fanout` 以可判定计划（`single_research`/`parallel_research`）经 `internal/orchestrator` 调度器执行，任务表、事件、消息与 span 写进 `sessions/<id>/orchestration/`（只含任务元数据与报告，不含子代理原始工具结果），子代理仍是只读、不能升级审批；
      `memory_write` / `memory_delete` 的全局作用域写入在 `unsafe` 之外一律询问（不能被记住或始终允许），项目作用域按 `fs.write` 裁决；
      上述工具按组挂载：浏览器、桌面、记忆、远端、脚本、安装、调研与 MCP 网关默认关闭（`tools.<group>`，见第 5 节），关闭时调用不会出现；`tools.web=false` 只关闭 `fetch_url` / `web_search`，不影响浏览器组；
      - `ask`（默认；旧的 `network` 与 `always` 合并而来）：需要审批的工具或有副作用能力（写、执行、联网、截屏、凭据）的调用都询问，纯读放行；
