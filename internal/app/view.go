@@ -316,6 +316,9 @@ type app struct {
 	// The settings dialog and its fields.
 	open                     *ui.Signal[bool]
 	settingsTab, securityTab *ui.Signal[int]
+	// settingsQuery is the settings search box: what is typed filters the
+	// settings index into the results beside the page.
+	settingsQuery *ui.Signal[string]
 	// The updates page: the version a check found, its release notes, the
 	// line of status under them, and whether a check or an install is
 	// under way. updatePending is the update installUpdate installs.
@@ -417,6 +420,11 @@ type app struct {
 	trajOpen   *ui.Signal[bool]
 	trajTurn   *turn
 	trajScroll *ui.ScrollState
+
+	// todos is the todo list of the chat on show, from the todo extension
+	// provider; todoOpen remembers whether its full list is unfolded.
+	todos    *ui.Signal[[]todoItem]
+	todoOpen *ui.Signal[bool]
 
 	win  *mygo.Window
 	tray *mygo.Tray
@@ -576,6 +584,7 @@ func newApp(cfg config) *app {
 		diffRev:          ui.NewSignal(0),
 		open:             ui.NewSignal(false),
 		settingsTab:      ui.NewSignal(settingsGeneralTab), securityTab: ui.NewSignal(securityPolicyTab),
+		settingsQuery:     ui.NewSignal(""),
 		updateVer:         ui.NewSignal(""),
 		updateNotes:       ui.NewSignal(""),
 		updateNote:        ui.NewSignal(""),
@@ -638,6 +647,8 @@ func newApp(cfg config) *app {
 		trajOpen:          ui.NewSignal(false),
 		trajScroll:        ui.NewScrollState(),
 		ctxWin:            ui.NewSignal(cfg.contextWindow()),
+		todos:             ui.NewSignalFunc([]todoItem(nil), nil),
+		todoOpen:          ui.NewSignal(false),
 	}
 	setInterfaceLanguage(cfg.language())
 	a.ctxUsage = ui.NewMemoFunc(a.contextUsage, equalContextUsage)
@@ -995,6 +1006,10 @@ func (a *app) composer() {
 			// chat's turn runs: what it is doing, for how long, and a line
 			// that turns over while it waits.
 			a.activityStrip()
+			// The todo bar sits above the field while the chat has a todo
+			// list: one line with the progress and the item in progress
+			// that opens the full list.
+			a.todoBar()
 			// The / and @ menus sit just above the field while the draft
 			// is a command or a file mention being typed.
 			ui.DynamicOn(a.slashQuery, a.slashMenu)

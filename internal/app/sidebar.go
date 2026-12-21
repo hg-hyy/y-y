@@ -523,6 +523,7 @@ func (a *app) useModel(name string) bool {
 	a.modelName.Set(name)
 	a.model.reset(cfg)
 	a.ctxWin.Set(a.model.getWindow())
+	a.refreshTodos()
 	a.syncContextStop()
 	if err := a.cfg.save(); err != nil {
 		if a.c != nil {

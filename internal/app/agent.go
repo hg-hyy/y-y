@@ -60,6 +60,9 @@ type model struct {
 	skills *agentskills.ContextProvider
 	// memory is the optional file memory provider, closed with the agent.
 	memory *filememory.Provider
+	// todo is the optional todo list provider; the todo bar reads the
+	// chat's list through it. nil while the extension is off.
+	todo *todo.Provider
 	// compactor is the fallback summary, built with the agent's client.
 	compactor *compact.Compactor
 	// window is the model's context window from the price table; 0 when the
@@ -113,8 +116,10 @@ func (m *model) prepare(a *app) *agent.Agent {
 	}
 	// The optional framework extensions: all off unless the config turns them
 	// on, so a default build keeps exactly the P3 prompt and tool set.
+	var todoProv *todo.Provider
 	if m.cfg.Extensions.todo() {
-		providers = append(providers, todo.New(nil))
+		todoProv = todo.New(nil)
+		providers = append(providers, todoProv)
 	}
 	if m.cfg.Extensions.plan() {
 		providers = append(providers, agentmode.New(agentmode.Config{}))
@@ -208,6 +213,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 	m.mcp = mcpClient
 	m.skills = skillsProv
 	m.memory = memory
+	m.todo = todoProv
 	return m.agent
 }
 
@@ -880,7 +886,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 			if io != nil {
 				io.Publish(remote.Event{Type: remote.EventToolEnd, CallID: callID})
 			}
-			a.post(func() { a.endStep(t, callID) })
+			a.post(func() { a.endStep(t, callID); a.refreshTodos() })
 		},
 		think: func(full string) {
 			a.post(func() { a.setStepThink(t, full) })
@@ -893,7 +899,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 			a.post(func() { a.setStepCall(t, callID, name, args) })
 		},
 		stepResult: func(callID, result string) {
-			a.post(func() { a.setStepResult(t, callID, result) })
+			a.post(func() { a.setStepResult(t, callID, result); a.refreshTodos() })
 		},
 		note: func(res compact.Result) {
 			a.post(func() {

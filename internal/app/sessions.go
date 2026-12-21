@@ -188,6 +188,7 @@ func (a *app) clearChat() {
 	c.turns = nil
 	c.hydrated = true
 	a.turns.Set(nil)
+	a.refreshTodos()
 	a.notice("/clear", tr("Cleared this chat: its transcript and history start again.", "已清空当前聊天：记录与历史将重新开始。"))
 }
 

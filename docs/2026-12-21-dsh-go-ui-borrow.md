@@ -234,7 +234,9 @@
 - 项 18：`kit/icons.go` 改为角色命名（`ChatIcon`/`FolderIcon`/`ChartIcon` 等），`internal/archtest/icons_test.go` 禁止 kit 之外出现原始图标 SVG。
 - 项 21：`internal/approval/risk.go` 三档 `RiskFor`（High=危险命令/外部工具/ssh/越界写/解释器写；Medium=写文件、命令类工具、联网/研究/记忆写入；其余 Low）；审批弹窗按档显示提示与默认勾选（Medium 预选「不再提示（本会话）」并可「允许并记住」，High 红字每次确认、只给「仅本次」/「拒绝」），`approvaldialog_test.go` 与 `TestApprovalRiskTiers` 钉住。
 - 项 22：`kit/glass.go` 的 `GlassLayer` + `MaxGlassLayers=3`；配置 `glass` 与设置 › 外观「玻璃模糊」开关（`fGlass`/`glassOn()`），关闭时发送按钮等降级为实色；`archtest/glass_test.go` 禁止视图直接使用 glass/blur 并限制同屏真模糊层数；`appearance_test.go` 钉住开关持久化与降级。
-- 未做：项 15（待办条，数据源 `extensions.todo` 已有）、项 19（设置索引）。
+- 项 15（待办条）与项 19（设置索引）已落地（2026-12-22）：
+  - 项 15：`internal/app/todobar.go` 读 `extensions.todo` 的 `todo.Provider`（`agent.go` 的 `prepare` 挂载，默认关），聊天有清单时在输入框上方显示一行「已完成/总数 · 正在：当前项」，点击展开全清单并记住折叠态（状态存在窗口信号，跨聊天与回合保持），无清单或扩展关闭时不显示；工具步与回合结束、切换聊天、新建聊天、清空聊天、保存设置后刷新；`todobar_test.go` 钉住显示/折叠/记住/无扩展隐藏。待办状态仍只在框架 session 内存，重启即丢。
+  - 项 19：`internal/app/settingsindex.go` 把四个设置页与安全子页的卡片、行标题收成一份双语索引（工具组标题与设置页同源 `toolGroupName`），设置导航顶部加搜索框，输入即把导航替换为结果（标题、路径如「Security › Sandbox」，标题以查询开头的排前，多词全部命中、两种语言任一命中）；点击跳到对应页与安全子组并清空搜索；深链到具体行仍后置；`settingsindex_test.go` 覆盖搜索跳转、跨语言匹配与逐条索引标题在对应页可见。
 
 ---
 
@@ -245,5 +247,5 @@
 3. yy 流式输出时 markdown 每 chunk 的实际重绘范围未测（MyGo 文档称只更新尾块，需用 `Tester.Stats().Painted` 核实）。
 4. dsh-Go 全部为读码结论，未编译运行；其度量常量取自源码，未在真机验证观感。
 5. 手机端 MyGo 是否有震动/触感 API 未查，项 26 的可行性待定。
-6. 项 15（待办条）依赖 todo 数据源，未确认 yy 是否已有可用的 todo 状态。
+6. 项 15（待办条）依赖 todo 数据源：已确认 `extensions.todo` 提供 `todo.Provider`，项 15 已落地（见 §7）；待办状态仍只在框架 session 内存，重启即丢。
 7. 项 17 的 OKLCH 转换在 Go 里自实现的成本未评估（约百行量级，含色域裁剪）。

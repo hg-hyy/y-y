@@ -20,6 +20,7 @@ func configPath() (string, error) {
 
 // openSettings fills the form with what the app uses, and shows it.
 func (a *app) openSettings() {
+	a.settingsQuery.Set("")
 	a.fBase.Set(a.cfg.BaseURL)
 	a.fKey.Set(a.cfg.APIKey)
 	a.fModel.Set(a.cfg.Model)
@@ -187,6 +188,7 @@ func (a *app) saveSettings() {
 	a.model.reset(cfg)
 	a.modelName.Set(cfg.Model)
 	a.ctxWin.Set(a.model.getWindow())
+	a.refreshTodos()
 	a.syncContextStop()
 	a.open.Set(false)
 	if err := saveAuthSecrets(a.cfg.APIKey, a.cfg.STT.APIKey, a.cfg.Remote.RelayToken); err != nil {

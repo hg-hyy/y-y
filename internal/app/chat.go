@@ -361,6 +361,7 @@ func (a *app) done(t *turn) {
 		// so does its place: a chat just used moves to the top of its group.
 		a.now.Set(time.Now())
 		a.refreshChats()
+		a.refreshTodos()
 		// A reply that arrives while the window is hidden or showing another
 		// chat raises a notification; clicking it brings yy back to the chat.
 		if c != nil && !c.deleted {

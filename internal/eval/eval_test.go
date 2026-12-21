@@ -766,8 +766,8 @@ func (r slowRunner) Run(ctx context.Context, c Case) (Outcome, error) {
 // timeout without holding the rest of the run, and once the total budget is
 // spent the remaining cases are failed unrun.
 func TestRunCaseTimeoutAndBudget(t *testing.T) {
-	if DefaultCaseTimeout != 60*time.Second || DefaultTotalBudget != 10*time.Minute {
-		t.Fatalf("defaults = %s / %s, want 60s / 10m", DefaultCaseTimeout, DefaultTotalBudget)
+	if DefaultCaseTimeout != 180*time.Second || DefaultTotalBudget != 10*time.Minute {
+		t.Fatalf("defaults = %s / %s, want 180s / 10m", DefaultCaseTimeout, DefaultTotalBudget)
 	}
 	cases := []Case{
 		{ID: "slow", Expect: Expect{FinalContains: []string{"ok"}}},

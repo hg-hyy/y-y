@@ -270,9 +270,11 @@ func fingerprintWith(cases []Case, model, promptVersion, judgeModel string, impl
 
 // Default limits of one Run: a case taking longer than DefaultCaseTimeout is
 // failed without holding the rest of the run, and once DefaultTotalBudget is
-// spent the remaining cases are failed unrun.
+// spent the remaining cases are failed unrun. The case limit leaves room for
+// the verify cases, which run `go test` in a subprocess: on a loaded machine
+// one of them can take well over a minute without being stuck.
 const (
-	DefaultCaseTimeout = 60 * time.Second
+	DefaultCaseTimeout = 180 * time.Second
 	DefaultTotalBudget = 10 * time.Minute
 )
 

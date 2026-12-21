@@ -66,15 +66,25 @@ func (a *app) settingsDialog() {
 			s.Padding(0), s.Gap(0), s.Background(bgCard),
 			s.Radius(18), s.BorderWidth(1), s.BorderColor(fgLine), s.Overflow(s.Clip))
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
-			// The navigation: one button per page, the page on show lit.
+			// The navigation: the search box over one button per page, the
+			// page on show lit; a search shows its results in their place.
 			ui.Column().Style(s.Width(168), s.Height(s.Fill), s.Padding(14, 10), s.Gap(4),
 				s.Background(bgSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(fgLine)).Children(func() {
 				ui.Text(tr("Settings", "设置")).Style(s.FontSize(11), s.FontWeight(s.Semibold),
 					s.LetterSpacing(0.6), s.TextColor(fgFaint), s.Padding(4, 8))
-				a.settingsNav(tr("General", "通用"), settingsGeneralTab)
-				a.settingsNav(tr("Model", "模型"), settingsModelTab)
-				a.settingsNav(tr("Security", "安全"), settingsSecurityTab)
-				a.settingsNav(tr("Usage", "用量"), settingsUsageTab)
+				a.settingsSearchBox()
+				ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+					ui.Dynamic(func() {
+						if q := strings.TrimSpace(a.settingsQuery.Get()); q != "" {
+							a.settingsResults(q)
+							return
+						}
+						a.settingsNav(tr("General", "通用"), settingsGeneralTab)
+						a.settingsNav(tr("Model", "模型"), settingsModelTab)
+						a.settingsNav(tr("Security", "安全"), settingsSecurityTab)
+						a.settingsNav(tr("Usage", "用量"), settingsUsageTab)
+					})
+				})
 			})
 			// The page on show, with its heading and the actions.
 			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {

@@ -107,24 +107,32 @@ var toolTexts = map[string][2]string{
 }
 
 // toolGroupLabel names a tool group in the interface language.
-func toolGroupLabel(g toolsurface.Group) string {
+// toolGroupName is the name of a tool group in both languages: the card
+// heading and the settings index both read it from here.
+func toolGroupName(g toolsurface.Group) [2]string {
 	switch g.Name {
 	case "browser":
-		return tr("Browser", "浏览器")
+		return [2]string{"Browser", "浏览器"}
 	case "desktop":
-		return tr("Desktop", "桌面")
+		return [2]string{"Desktop", "桌面"}
 	case "memory":
-		return tr("Memory", "记忆")
+		return [2]string{"Memory", "记忆"}
 	case "remote":
-		return tr("Remote (SSH)", "远程 (SSH)")
+		return [2]string{"Remote (SSH)", "远程 (SSH)"}
 	case "script":
-		return tr("Script", "脚本")
+		return [2]string{"Script", "脚本"}
 	case "install":
-		return tr("Install", "安装")
+		return [2]string{"Install", "安装"}
 	case "research":
-		return tr("Research", "调研")
+		return [2]string{"Research", "调研"}
 	}
-	return g.Label
+	return [2]string{g.Label, g.Label}
+}
+
+// toolGroupLabel is the name of a tool group in the interface language.
+func toolGroupLabel(g toolsurface.Group) string {
+	p := toolGroupName(g)
+	return tr(p[0], p[1])
 }
 
 // toolGroupSignal is the settings signal of a switchable tool group.

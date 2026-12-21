@@ -81,7 +81,7 @@
 | [`2026-12-20-adversarial-review-2.md`](2026-12-20-adversarial-review-2.md) | 🟢 第二轮对抗性审查 A1–A7：**A1 Critical** `$USERPROFILE`/`${USERPROFILE}` 绕过红线与写外判定；**A2 High** `ShellWritesOutside` 漏判；A3 junction 新路径放行；A4 `TruncateMiddle` 小 max 超限；A5 字节/rune 混用；A6 worktree 风险检查 fail-open；A7 黑名单未签名/损坏 fail-open；**A1–A7 已在 `27a7886` 全部修复**（`/devices` 环回仍是假设），§5 修复复核 |
 | [`2026-12-20-multi-agent-gap-matrix.md`](2026-12-20-multi-agent-gap-matrix.md) | 🔵 Multi-Agent 架构 40 要点（33 分节 + 7 贯穿判据）× yy 三列对照：6 项已对齐、15 项部分、**0 项完全缺失**；2026-12-21 补跨聊天写保护（#20）、research/fanout 最小结果信封（#12/#35），再补原缺失 6 项机制（`internal/orchestrator`：任务契约/DAG 固定流程/任务表状态机与消息/角色/span/调度器与 saga 补偿），剩余 P2/P3 缺口见 §3.2 |
 | [`2026-12-20-dsh-go-mobile-gap.md`](2026-12-20-dsh-go-mobile-gap.md) | 🔵 dsh-Go（Flutter 多端客户端，AGPL，约 205 MB）对比 yy 手机端（Go+MyGo 遥控端，17 MB）10 项差距：公网盲中继、手机执行端、悬浮岛、ACP 多后端、蜂巢、应用内增量更新（6–8% 为估算，实测整包补丁 85.5%）、原生通知、语音、平台覆盖；2026-12-21 交叉验证修正 3 处，yy-relay/1 最小版已落地（`remote-relay.md`）改判 #1 已补；借鉴 P0 中继 + P0 全量更新（不做增量），含两个最小实现要点与 6 项未验证 |
-| [`2026-12-21-dsh-go-ui-borrow.md`](2026-12-21-dsh-go-ui-borrow.md) | 🔵 dsh-Go UI 可借鉴清单 × yy：AGPL 只借思想；现状（动效 API 零调用、硬编码双主题、状态三行文字）；P0 六项（动效 token、按压/复制反馈、流式光标、空状态卡、数字格式分档、行内凭据遮挡）＋计数预算测试、P1 过程呈现、P2 体系、P3 重投入（dsh-ui 可视化回复先 v1）；**MyGo 已内置流式 Markdown 修复与代码块标题条，不移植**；§4 收益评估四列决策；§5 动效性能（保留式 + 脏区 + GPU，只有 Size 才布局，LivePose/LiveOpacity 绘制期零绑定，三条红线） |
+| [`2026-12-21-dsh-go-ui-borrow.md`](2026-12-21-dsh-go-ui-borrow.md) | 🔵 dsh-Go UI 可借鉴清单 × yy：AGPL 只借思想；现状（动效 API 零调用、硬编码双主题、状态三行文字）；P0 六项（动效 token、按压/复制反馈、流式光标、空状态卡、数字格式分档、行内凭据遮挡）＋计数预算测试、P1 过程呈现、P2 体系、P3 重投入（dsh-ui 可视化回复先 v1）；**MyGo 已内置流式 Markdown 修复与代码块标题条，不移植**；§4 收益评估四列决策；§5 动效性能（保留式 + 脏区 + GPU，只有 Size 才布局，LivePose/LiveOpacity 绘制期零绑定，三条红线）；§7 批次 3 项 17/18/21/22 与 12-22 项 15 待办条、项 19 设置索引已落地 |
 | [`2026-12-21-tern-research.md`](2026-12-21-tern-research.md) | 🔵 Tern（stencil-hq/tern 1.0.1，MIT，Rust 原生终端工作台）调研：实测 180 MB / 4,746 个 .rs / **≈245 万行 Rust** / 112 crate / 14,441 处测试（`retries=0`）；架构七层（kitty 兼容终端核、每用户会话守护进程 + Windows 命名管道 DACL + 状态分片 + `exec` 原地升级、retained UI + 5 GPU 后端、APC 内联 Surface Protocol、QUIC→中继→打洞 + Ed448/ML-DSA-44 混合后量子 + Tailscale 感知 + `remote doctor`、ACP 客户端、Luau 双半插件 + fail-closed Job Object 限制）；六个可借决策与 yy 七行对照（会话持久/恢复语义/远程手机/Agent 接入/资源上限/UI 测试/体量）；§6 六项未验证（移动端主体与推送网关不在仓库） |
 | [`2026-12-21-openworker-library-github.md`](2026-12-21-openworker-library-github.md) | 🔵 OpenWorker（andrewyng/openworker，MIT，桌面 AI 同事）调研：**没有资料库模块、没有报告生成器**——资料库=受权限约束的文件夹（多根、默认只读）+ 带行号 `read_file` + gitignore 感知 `grep` + 附件硬上限（8 个/12M/15M/200k）+ 本地 PDF 降级与哈希缓存 + 四工具记忆（workspace/global 分域）+ 文件夹即真身 skill；报告=在工作目录写 brief 文件并审批；全仓无向量库。GitHub 连接器 10 工具读写分离、PAT 优先否则 relay 短时 token、**不做 code search（clone+本地 grep）**。yy 方案：P0 库 schema（`.yy/library/` + `lib:<id>#L12` 引用）+ `internal/library` 五工具，P1 去重聚类产 problems 清单，P2 `research-report` skill + `report_lint`，P3 GitHub 两路线（MCP 零代码但每次审批 / 内置连接器读写分权）；三个取舍（不先上向量库、不灌上下文、不做 code search）与 5 项未验证 |
 | [`2026-12-21-yy-icon-spec.md`](2026-12-21-yy-icon-spec.md) | 🔵 yy 图标规格 v1：实测基线（icon.png 1024 ARGB 圆角透明 104 KB；tray.png 32 ARGB；app.ico 6 档 16–256，16–64 为 BMP、128/256 为 PNG；syso 55,728 B；mobile 图标为母版副本）；母版要求（1024、圆角 22.37% 烘进 alpha、主体 72–76%、最小特征 ≥64px、≤300 KB）；逐档规则（16/20/24 单独绘制，≥48 从母版缩）；Windows（ICO 缺 20/24、改 ico 必重建 syso 且无脚本、托盘应改单色 glyph）；Android（mipmap 5 档、adaptive 未配）；10 条验收含 ICO 自检脚本；4 项未验证 |
@@ -90,7 +90,7 @@
 
 | 文档 | 说明 |
 |---|---|
-| [`handover-log.md`](handover-log.md) | 📜 yy 交接历史批次（§1–§92，最新批次在文末；D10 只追加） |
+| [`handover-log.md`](handover-log.md) | 📜 yy 交接历史批次（§1–§93，最新批次在文末；D10 只追加） |
 
 ## 归档（`_archive/`，不登记、只读）
 

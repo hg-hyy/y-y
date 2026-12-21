@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-21 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§92）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-22 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§93）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -14,7 +14,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 - 代码布局：`internal/app` 是桌面 UI + CLI + Agent 接线；其余是独立内核包，包括 `policy`/`approval`/`sandbox`/`ossandbox`/`tools`/`prompt`/`transcript`/`session`/`skills`/`mcp`/`memory`/`compact`/`models`/`hooks`/`eval`/`desktop`/`procjob`/`snapshot`/`audit`/`seal`/`resilience`/`dpapi`/`filelock`/`yyhome`/`applog`，以及拆包新增的 `internal/ui/kit`、`internal/platform`、`internal/runtime`。
 - 构建：`build.cmd`（根目录 `yy.exe`）或 `release.cmd`（版本化产物到 `dist/`）；版本注入 `mygo.json` 的 `version` 与 `-ldflags "-X yy/internal/app.Version=<version>"`。
 
-## 2. 当前状态（2026-12-21）
+## 2. 当前状态（2026-12-22）
 
 - 最新发布：**v0.1.4**（标签指向 `2505027`，Release 已发布，9 个资产：`yy-setup-0.1.4-amd64.exe`、`yy-0.1.4-windows-amd64-portable.zip`、`yy-0.1.4-windows-amd64.tar.gz`、`yy-0.1.1/0.1.2/0.1.3-to-0.1.4-windows-amd64.delta`、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`）。v0.1.4 内容：
   1. 只读研究子代理每次运行落盘一条记录（`sessions/<id>/research/research-turn-*.json`，成功/失败/超时/空报告都记）。
@@ -87,7 +87,13 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   4. **dsh-Go UI 借鉴**（`docs/2026-12-21-dsh-go-ui-borrow.md`）批次 1（P0 六项、动效 token 与计数预算测试、手机端深色主题与跟随项）与批次 2（过程呈现项 7–14：统一过程行、思考三行实时窗口、活动条、轨迹抽屉、改动汇总卡、长文本保尾、统一菜单），以及后续截图反馈修复（面板占满聊天列、菜单收窄与去重、单文件改动点击、步骤折叠与摘要、上下文大小滑块、思考强度四档、删内置模型预设、新聊天三卡片、已工作耗时口径、每轮 token 消耗、轨迹弹窗固定高度与滚动、自动压缩按服务 token 触发并提示、测试防火墙弹窗消除）；批次 3（项 17 对比度守卫与成对色板、项 18 角色化图标与 archtest、项 21 审批风险三档与弹窗默认勾选、项 22 玻璃层统一经 `kit.GlassLayer` 且设置可关）也已落地，见 `handover-log.md` §92。
   5. **长期记忆**：`/remember <内容> [global|project]` 与回复菜单「记住这条」确定性写入并拒绝疑似密钥/未信任目录；`memory_write`/`memory_delete`/`worklog_write` 成功弹 Toast；设置 › 模型 › 长期记忆 列出各作用域笔记并可逐条忘记；未绑定项目的聊天按文件夹（git 根或工作目录）自动获得 project 作用域（默认工作区为 `workspace-<sha8>`）；系统提示常驻记忆规则；回合结束空闲 45 秒（或下一条消息/退出时）确定性写入自动 worklog；设置与 `/memory` 显示索引占用。
 - **v0.2.0 发布收口与并发修复（2026-12-21，源码层）**：`CHANGELOG.md` 0.2.0 补 12-21 条目（同步 `internal/app/changelog.md`）并登记 12-21 新增文档；首次推 `v0.2.0` 后 `release.yml` 的 `Test` 与 `Race detector` 失败——① `TestConcurrentChatsStaySeparate` 用默认工作区并发跑两个聊天，在单写者锁落地后第二个聊天被拒，改为两个项目文件夹 + gate 确定性同步；② `TestRemoteRelayEndToEnd` 报数据竞争：无窗口时中继 `Host` 的 `OnState` 回调与启动它的调用方同时刷新远程卡片信号，改为 `remoteCardMu` 串行化卡片写入（卡片代码拆到 `remotecard.go`，`remotehost.go` 回到 500 行以内），测试改读加锁快照 `remoteCard()`。修复后本地 `-race` 复测通过，标签重指到修复提交重跑发布。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§92）。
+- **v0.2.0 已发布（2026-12-22 确认）**：`v0.2.0` 标签指向 `93ef8b5`（随本批提交再次重指，见 `handover-log.md` §93），`release.yml` 三作业（`draft-release` / `build` / `publish`）全绿，Release 资产 9 个：`yy-setup-0.2.0-amd64.exe`、`yy-0.2.0-windows-amd64-portable.zip`、`yy-0.2.0-windows-amd64.tar.gz`、`yy-0.1.2/0.1.3/0.1.4-to-0.2.0-windows-amd64.delta`、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`；CI 的 `Test` / `Gates` / `Race detector` / `Build` / `Cross-build` 全绿。真机人工验收项见 §3.1。
+- **UI 借鉴批次 3 收尾（项 15 待办条、项 19 设置索引，2026-12-22，源码层）**：
+  1. 待办条：`internal/app/todobar.go` 读 `extensions.todo` 的 `todo.Provider`（`agent.go` 的 `prepare` 挂载，默认关），聊天有清单时在输入框上方显示一行「已完成/总数 · 正在：当前项」，点击展开全清单并记住折叠态（窗口信号，跨聊天与回合保持），无清单或扩展关闭时不显示；工具步与回合结束、切换聊天、新建聊天、清空聊天、保存设置后刷新；`todobar_test.go` 钉住显示/折叠/记住/无扩展隐藏。待办状态仍只在框架 session 内存，重启即丢。
+  2. 设置索引：`internal/app/settingsindex.go` 把四个设置页与安全子页的卡片、行标题收成一份双语索引（工具组标题与设置页同源 `toolGroupName`），设置导航顶部加搜索框，输入即把导航替换为结果（标题、路径如「Security › Sandbox」，标题以查询开头的排前，多词全部命中、两种语言任一命中）；点击跳到对应页与安全子组并清空搜索；深链到具体行仍后置；`settingsindex_test.go` 覆盖搜索跳转、跨语言匹配与逐条索引标题在对应页可见。
+  3. 测试与拆分：批次 3 的「玻璃模糊」设置行把通用页快捷键/通知控件推到首屏之外，设置测试改为先滚动再点击；中风险审批弹窗默认勾选「不再提示（本会话）」，审批流程测试改为跟随默认按钮（普通允许先选「仅本次」）；`conversations.go` 新增一行后越过 500 行上限，纯文本辅助 `when`/`plural`/`itoa` 移到 `textfmt.go`；`budget.txt` 上调 `internal/app`（带注释）；`internal/app` 全量本地通过。
+  4. 工程债：`internal/eval` 的 `DefaultCaseTimeout` 由 60 秒提到 180 秒（verify 用例在子进程里跑 `go test`，满载时超过 60 秒并非卡死），`TestRunCaseTimeoutAndBudget` 同步。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§93）。
 
 ## 3. 未做与下一步
 
@@ -95,7 +101,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 
 ### 3.1 发布与人工验收（阻塞下一次发布）
 
-0. **v0.2.0 发布与人工验收（剩余步骤）**：`mygo.json` 已是 `0.2.0`，`CHANGELOG.md`（同步 `internal/app/changelog.md`）已补齐 12-21 条目，`v0.2.0` 标签已重指到含并发修复的提交并触发 `release.yml`（三作业 `draft-release`/`build`/`publish` 的结果以 GitHub Actions 为准；若 build 仍失败按日志修复后重推标签）。仍待**人工真机验收**：把新 `yy.exe` 放在工作区外复测（解除 SmartScreen 锁定或走安装包，最好从普通桌面/终端启动而非 arke 沙箱 shell，以继续使用 `~/.yy`）、复测切换聊天与启动耗时与浅色悬浮、确认 Release 资产与增量包/签名清单齐全，真机走查设置页「工具」卡片与外观「玻璃模糊」开关、审批弹窗三档文案、默认面、旧配置迁移、`v0.1.4 → v0.2.0` 自更新/回滚/拒绝篡改，补做 v0.1.4 人工验证（安装包、免安装版、`v0.1.3 → v0.1.4` 自更新/回滚/拒绝篡改）与真机 GUI 六场景。步骤见 [`release.md`](release.md) 与 `handover-log.md` §82–§85。
+0. **v0.2.0 发布与人工验收（剩余步骤）**：`mygo.json` 是 `0.2.0`，`CHANGELOG.md`（同步 `internal/app/changelog.md`）已补齐 12-21/12-22 条目，`v0.2.0` 标签已重指到含批次 3 收尾与测试修复的提交并触发 `release.yml`；上一轮（`93ef8b5`）三作业已全绿、Release 已发布 9 个资产（见 §2），本批结果以 GitHub Actions 为准（若 build 仍失败按日志修复后重推标签）。仍待**人工真机验收**：把新 `yy.exe` 放在工作区外复测（解除 SmartScreen 锁定或走安装包，最好从普通桌面/终端启动而非 arke 沙箱 shell，以继续使用 `~/.yy`）、复测切换聊天与启动耗时与浅色悬浮、确认 Release 资产与增量包/签名清单齐全，真机走查设置页「工具」卡片与外观「玻璃模糊」开关、设置搜索框与待办条（需开 `extensions.todo`）、审批弹窗三档文案、默认面、旧配置迁移、`v0.1.4 → v0.2.0` 自更新/回滚/拒绝篡改，补做 v0.1.4 人工验证（安装包、免安装版、`v0.1.3 → v0.1.4` 自更新/回滚/拒绝篡改）与真机 GUI 六场景。步骤见 [`release.md`](release.md) 与 `handover-log.md` §82–§85。
 
 ### 3.2 产品与功能缺口（按来源文档）
 
@@ -107,7 +113,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 - **dsh-Go UI 借鉴后续**（[`2026-12-21-dsh-go-ui-borrow.md`](2026-12-21-dsh-go-ui-borrow.md) §7–§8）：批次 1（P0 六项 + 计数预算 + 手机深色主题）、批次 2（项 7–14）与批次 3（项 17/18/21/22，见 `handover-log.md` §92）已完成，剩余：
   - 批次 3 后续：项 17 的主题包加载（先只收 `palette`，不收素材）与 OKLCH 转换后置；项 21 的文案规范（报错＝发生了什么＋怎么办、按钮动词 2–4 字、不用「请/您可以」）只在审批弹窗落了风险三档，其余报错/按钮文案未全量统一。
   - 批次 4：项 23 可视化回复 v1（3–4 种只读卡）需单独立项文档，不进本清单；项 24 交互卡 v2 独立立项；项 25 HTML 小应用不做；项 26 触感音效先确认手机端 MyGo 有无震动 API；项 27 只借特效规则。
-  - 未做项：项 15 待办/目标条（`extensions.todo` 已有数据源，默认关，可照叠卡结构做）；项 19 设置索引（四 tab 标题搜索，深链后置）。
+  - 未做项：项 15 待办/目标条与项 19 设置索引（四 tab 标题搜索，深链后置）已于 2026-12-22 落地（见 §2 与 `handover-log.md` §93）；待办状态仍只在框架 session 内存（不跨进程，重启即丢）。
   - §8 未验证：yy 本机帧耗时（`MYGO_FRAME_STATS=1` 未跑）、WARP 回退下的局部重绘与模糊成本、流式 markdown 每 chunk 的实际重绘范围、dsh 观感（只读码未运行）、手机端震动 API、todo 数据源、OKLCH 转换成本。
 - **多 Agent（P2/P3）**（[`2026-12-20-multi-agent-gap-matrix.md`](2026-12-20-multi-agent-gap-matrix.md) §3.2）：P2 审批参数绑定（args_hash/过期/一次性，矩阵仅剩的 P2 安全项）、重规划循环与 replan 计数/预算、消息持久化与跨进程投递（队列/租约/至少一次重投）、真实副作用补偿接入（现 research/fanout 记 noop，写工具未接）、verifier/synthesizer 接入真实流程与「单 vs 多」基准；P3 指标聚合/导出/租户、证据行覆盖 rg 命中行号与 read_file offset。已补机制仍留缺口：契约入口只由代码构造（主模型不能提交自定义契约/DAG，无通用规划器）、`waiting_approval`/`waiting_tool` 未由执行器驱动且无任务级 checkpoint 恢复、聊天文件仍是互斥锁没有并发合并、其他工具的结果信封与下游只读信封强制约束、部分完成无改派/降级替代分支。
 - **长程任务 harness 剩余**（[`2026-12-20-long-running-harness-gap.md`](2026-12-20-long-running-harness-gap.md) §5、§8）：S1–S4 已完成；剩余 P2 子代理只有只读一种（write-capable worker：同一 worktree、单写者锁、仍保持回报上限）、生产 trace 不含请求体（可选「诊断模式」把请求体写 eval 录制目录，默认关）、todo 状态不跨进程（只在框架 session 内存，重启即丢，`extensions.todo` 默认关）；§8-7 读图数字未验证。
@@ -126,7 +132,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 
 ### 3.4 验证与工程债
 
-- **全量测试超时**：`internal/app` 全量约 10 分钟，默认 10 分钟上限会踩线（本机实测 527–930 秒），用 `-timeout 30m`；满载下 `TestGoldenEval` 个别 verify 用例 60 秒超时、`TestHookRunsAreAudited` 并发下偶发失败，单独重跑通过——需要提高用例超时、降并发或标为 flaky。本机（非 CI 环境）`TestGoldenEval` 的三个 verify 用例还会因 eval 临时目录里的 `go test` 报 `package syscall is not in std`（本机 `GOROOT` 指向模块缓存里的 toolchain）而失败，CI 的 windows-latest 上通过，属环境债。
+- **全量测试超时**：`internal/app` 全量约 10 分钟，默认 10 分钟上限会踩线（本机实测 527–930 秒），用 `-timeout 30m`；`internal/eval` 的 `DefaultCaseTimeout` 已由 60 秒提到 180 秒（verify 用例满载超时的问题，见 §2），`TestHookRunsAreAudited` 并发下仍偶发失败、单独重跑通过——需要降并发或标为 flaky。本机（非 CI 环境）`TestGoldenEval` 的三个 verify 用例还会因 eval 临时目录里的 `go test` 报 `package syscall is not in std`（本机 `GOROOT` 指向模块缓存里的 toolchain）而失败，CI 的 windows-latest 上通过，属环境债。
 - **gofmt**：`internal/compact/tiers_test.go` 的 CRLF 已在本轮改为 LF 并入提交（`gofmt -l cmd internal` 应干净）。
 - **并行会话与未跟踪文件**：工作区可能同时存在其他会话未提交的文档与素材（`git status` 确认，勿误提交或清理）；图标素材（`icon-out/`、`ip-leaf-4k-test.png`、`tweets/` 等）由用户自行处理，不入提交。
 - **真机人工项**：见 3.1 与 [`release.md`](release.md) 发布后 7 步。
