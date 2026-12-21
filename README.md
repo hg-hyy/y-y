@@ -105,7 +105,47 @@
 - **终端**：右侧面板 Terminal 标签，ConPTY 本机 shell 与 SSH 标签（多标签、跟随会话目录、自动选 Nerd Font）；
   终端由你手动操作，不经 Agent 审批，也不在文件沙箱内。
 - 窗口后台或最小化时，回复完成 / 等待审批 / `ask_user` 提问发系统通知；关闭窗口留在托盘，单实例。
-- **手机远程接管（Android）**：设置 › 安全 › 信任与记录 ›「远程接管」默认关闭；启用并保存后窗口进程在局域网/本机监听（默认 `127.0.0.1:8765`，非环回需 TLS，未填证书时自动生成自签），卡片显示 6 位配对码、地址与证书指纹。手机端是 `mobile/` 下的原生 Android 应用「yy 远程」（`go tool mygo build -platform android mobile`，产物 `mobile/dist/android/`，也可用 `go tool mygo build -platform android/arm64 mobile` 只打 arm64）：输入桌面地址与配对码后即可看远程工作区的会话、发消息看流式回复与工具步骤、在手机上审批（只有拒绝/允许一次，无「记住允许」）与回答 `ask_user`、看桌面截图；`write`/`desktop` 权限只能由桌面端逐设备开启，审批与提问只接受发起该回合的设备。手机端代码在 `mobile/`（独立模块，复用 `internal/remoteclient`），方案与安全评估见 `docs/remote-control-plan.md`。
+- **手机远程接管（Android）**：设置 › 安全 › 信任与记录 ›「远程接管」默认关闭；启用并保存后在监听地址上提供服务（默认 `127.0.0.1:8765` 仅本机，非环回需 TLS，未填证书时自动生成自签），卡片显示 6 位配对码、地址与证书指纹。手机端是 `mobile/` 下的原生 Android 应用「yy 远程」，可看远程工作区会话、发消息看流式回复与工具步骤、在手机上审批（只有拒绝/允许一次）与回答 `ask_user`、看桌面截图；外网访问、手机端构建与权限规则见下节。
+
+### 手机远程接管与外网访问
+
+手机端构建：`go tool mygo build -platform android mobile`（产物 `mobile/dist/android/`；只打 arm64 用 `-platform android/arm64`），源码在 `mobile/`（独立模块，复用 `internal/remoteclient`）。`write` / `desktop` 权限只能由桌面端逐设备开启，审批与提问只接受发起该回合的设备。
+
+**同 Wi-Fi / 局域网（直连）**
+
+1. 桌面启用「远程接管」，监听地址改成局域网 IP 或 `0.0.0.0:8765`（自动自签 TLS），用卡片上的「放行 Windows 防火墙」按钮放行 8765；
+2. 手机配对页填「桌面地址」（如 `192.168.1.10:8765`）与 6 位配对码，点「配对并连接」，核对证书指纹与桌面卡片一致；
+3. 之后启动自动按保存的地址与指纹重连。
+
+**外网方案一：Tailscale（推荐，不经中继）**——电脑和手机都装 Tailscale 并登录同一 tailnet，不需要域名、证书、端口映射或 `RELAY_TOKEN`。
+
+1. 电脑上 `tailscale ip -4` 查到 Tailscale IP（`100.x.y.z`）；
+2. 桌面「远程接管」：启用，监听地址填 `100.x.y.z:8765`（只绑 Tailscale 网卡，别填 `0.0.0.0`），中继地址与中继令牌留空，保存；
+3. 防火墙：卡片按钮对 Tailscale 网段通常不生效，以管理员身份加一条只允许 tailnet 的入站规则：
+
+   ```powershell
+   netsh advfirewall firewall add rule name="yy remote tailscale" dir=in action=allow protocol=TCP localport=8765 remoteip=100.64.0.0/10 profile=any
+   ```
+
+4. 手机配对页：「桌面地址」填 `100.x.y.z:8765`（填 IP，别用 MagicDNS 短名）、「配对码」填卡片的 6 位数字，中继三项留空 → 配对并连接；手机关 Wi-Fi 用 4G/5G 再验证一次。
+5. 注意：**不要用 `tailscale serve` 反代 8765**（它会换掉 TLS 证书，手机钉扎的指纹会失效）；电脑睡眠即断线，长期远程请关闭睡眠或开卡片里的「远程期间阻止休眠」；`tailscale ping <手机 IP>` 显示 `via <ip>:port` 为打洞直连、`via DERP(...)` 为走 Tailscale 中继，两种都可用。
+
+**外网方案二：Cloudflare Tunnel + 本机 `yyrelay`（零公网 IP、不装 VPN）**——Cloudflare 只做外层 TLS，隧道内仍是桌面自签 TLS 1.3 + 手机端指纹钉扎，中继只看密文。
+
+1. 启动中继：`yyrelay.exe -listen 127.0.0.1:8787 -token <RELAY_TOKEN>`（令牌用 `openssl rand -hex 24` 生成，只放启动脚本/服务里）；
+2. `cloudflared` 的 ingress 配置（`%USERPROFILE%\.cloudflared\config.yml` 与 `--config` 指定的那份都要改）加一条：
+
+   ```yaml
+   - hostname: yy.example.com
+     service: http://127.0.0.1:8787
+   ```
+
+3. 建 DNS 路由并启动隧道：`cloudflared tunnel route dns <隧道名> yy.example.com` → `cloudflared tunnel run <隧道名>`；`curl -i https://yy.example.com/v1/host?id=bad` 返回 `400 bad key hash` 即链路通；
+4. 桌面「远程接管」：启用，监听保持 `127.0.0.1:8765`，**中继地址**填 `https://yy.example.com`、**中继令牌**填同一个 `RELAY_TOKEN`，保存；卡片显示 `Relay: online — … · host key <43 位>`，记下主机密钥；
+5. 手机配对页：**桌面地址**填任意合法地址（如 `https://127.0.0.1:8765`，外网时直连探测 800 ms 失败自动走中继）、**配对码**、**中继地址** `https://yy.example.com`、**主机密钥**（卡片上的 43 位）、**中继令牌** → 配对并连接，核对指纹；之后启动自动走中继重连。
+6. 注意：**不要把 `cloudflared` 直接反代桌面 8765**（手机钉扎的会变成 Cloudflare 边缘证书，轮换即断且与卡片指纹不一致）；Cloudflare 约 100 s 空闲会断开 WebSocket，数据流空闲后首次操作报错重试一次即可；本机设了 `HTTP_PROXY`/`HTTPS_PROXY` 时命令行测试加 `--noproxy '*'`，yy 进程若走系统代理请把中继域名加入直连；新建子域名刚建 CNAME 时本机 DNS 可能缓存 NXDOMAIN，等缓存过期或重启解析器。
+
+**自建 VPS 中继**（有公网机器时）：`yyrelay -listen 127.0.0.1:8787` 由 Caddy/nginx 反代并签发证书，或 `yyrelay -listen 0.0.0.0:8787 -tls-cert cert.pem -tls-key key.pem` 直接提供 TLS；桌面与手机按上面第 4–5 步填自己的中继地址与令牌。协议细节、安全模型、错误码与验证命令见 [`docs/remote-relay.md`](docs/remote-relay.md)，安全边界见 [`docs/security.md`](docs/security.md) §8.1。
 
 ## 命令
 
@@ -260,6 +300,7 @@ go test ./internal/archtest   # 架构门禁：文件 ≤500 行、包行数预�
 |---|---|
 | [`docs/README.md`](docs/README.md) | 文档总索引（机器可读注册表 `docs/registry.json`） |
 | [`docs/security.md`](docs/security.md) | 安全模型与边界 |
+| [`docs/remote-relay.md`](docs/remote-relay.md) | 手机远程接管的盲中继 `yy-relay/1` 与三种外网接入方案（自建中继 / Cloudflare Tunnel / Tailscale） |
 | [`docs/product-discipline.md`](docs/product-discipline.md) | 产品纪律：目标、漂移轴与需求准入审计（目标漂移 + 安全风险） |
 | [`docs/release.md`](docs/release.md) | 发布、签名与自动更新 |
 | [`docs/roadmap.md`](docs/roadmap.md) | 后续开发路线 |

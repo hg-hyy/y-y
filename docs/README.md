@@ -31,7 +31,7 @@
 | [`yy-vs-teststudio-agent-compare.md`](yy-vs-teststudio-agent-compare.md) | 🟢 yy × TestStudio Agent 层交叉比对（唯一权威；§19 含已合并的原对比文档独有内容） |
 | [`eval-set-design.md`](eval-set-design.md) | ✅ 评测集设计（S1–S5 已落地 `internal/eval`，含回放层与 OpenAIJudge） |
 | [`sandbox-rules-design.md`](sandbox-rules-design.md) | ✅ 沙箱路径规则表设计（已落地） |
-| [`remote-relay.md`](remote-relay.md) | ✅ 盲中继 `yy-relay/1` 最小版（透明转发 + 一次性 ticket + 心跳 + 替旧 + 配额；TLS 1.3 端到端，中继看不到明文；`cmd/yyrelay`、桌面设置卡片与手机配对页已接通；未在真实公网中继实测） |
+| [`remote-relay.md`](remote-relay.md) | ✅ 盲中继 `yy-relay/1` 最小版（透明转发 + 一次性 ticket + 心跳 + 替旧 + 配额；TLS 1.3 端到端，中继看不到明文；`cmd/yyrelay`、桌面设置卡片与手机配对页已接通）；§5 使用含三种外网方案：自建 yyrelay（VPS + 反代）、Cloudflare Tunnel + 本机 yyrelay、Tailscale 直连（不经中继） |
 | [`artifact-preview-design.md`](artifact-preview-design.md) | ✅ Artifact 预览与安全渲染面（`yyart://` + `PageOptions.Untrusted` + CSP + 版本列表，已落地） |
 
 ## 计划（todo）
