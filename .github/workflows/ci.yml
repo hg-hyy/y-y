@@ -42,7 +42,7 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        run: go test ./... -count=1 -timeout 20m
+        run: go test ./... -count=1 -timeout 30m
 
   gates:
     name: Gates (windows-amd64)

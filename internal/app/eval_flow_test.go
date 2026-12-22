@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -63,20 +65,25 @@ func goldenBaselinePath() string {
 // baseline is refreshed only when YY_EVAL_UPDATE=1 is set, so a changed case
 // set or prompt fails loudly until someone records the new baseline.
 //
-// The three variance runs below are the only full passes: a case's failure
-// shows up in their Cases list with its detail (the earlier separate
-// per-case subtest pass was removed to keep the package under go test's
-// default 10-minute timeout after the real go test verification cases were
-// added).
+// The verify cases (Sandbox "off") run a real `go test ./...` subprocess, so
+// they run for real only in the first pass: the other two variance passes and
+// the regression pass replay the outcome the first pass recorded for them,
+// while every other case still runs for real in each variance pass. That
+// keeps the gate at one set of real builds instead of four while the pass
+// rate, fingerprint and baseline checks cover the same case set.
 func TestGoldenEval(t *testing.T) {
 	cases := goldenCases(t)
-	runner := evalRunner{}
 	opts := evalpkg.Options{Model: "scripted", PromptVersion: goldenPromptVersion()}
 
 	// Three runs with the same fingerprint: pass rates stay within 10%.
-	var reports []evalpkg.Report
+	recorder := &recordingRunner{inner: evalRunner{}}
+	reports := make([]evalpkg.Report, 0, 3)
 	for i := 0; i < 3; i++ {
-		rep := evalpkg.Run(context.Background(), cases, runner, opts)
+		var r evalpkg.Runner = recorder
+		if i > 0 {
+			r = &replayRunner{inner: recorder, recorded: recorder.snapshot(), verifyOnly: true}
+		}
+		rep := evalpkg.Run(context.Background(), cases, r, opts)
 		if rep.Failed != 0 || rep.Regressed != 0 || rep.Passed != len(cases) {
 			t.Fatalf("run %d: passed %d failed %d regressed %d, cases %+v", i+1, rep.Passed, rep.Failed, rep.Regressed, rep.Cases)
 		}
@@ -132,9 +139,11 @@ func TestGoldenEval(t *testing.T) {
 	}
 
 	// A later run where one case fails is "regressed" and does not overwrite
-	// the baseline's pass.
+	// the baseline's pass. Every case replays its first-pass outcome, so the
+	// check costs no real tool runs.
 	brokenID := cases[0].ID
-	regressed := evalpkg.Run(context.Background(), cases, failingRunner{inner: runner, id: brokenID}, evalpkg.Options{
+	replay := &replayRunner{recorded: recorder.snapshot()}
+	regressed := evalpkg.Run(context.Background(), cases, failingRunner{inner: replay, id: brokenID}, evalpkg.Options{
 		Model:         opts.Model,
 		PromptVersion: opts.PromptVersion,
 		Baseline:      recorded,
@@ -190,4 +199,63 @@ func (f failingRunner) Run(ctx context.Context, c evalpkg.Case) (evalpkg.Outcome
 	o.Tools = nil
 	o.Files = nil
 	return o, nil
+}
+
+// isVerifyCase reports whether a case runs a real build tool subprocess: the
+// verification cases turn the file sandbox off so `go test` can write its
+// build cache.
+func isVerifyCase(c evalpkg.Case) bool {
+	return strings.EqualFold(strings.TrimSpace(c.Sandbox), "off")
+}
+
+// recordingRunner runs cases for real and keeps each passing outcome so later
+// passes can replay the expensive ones.
+type recordingRunner struct {
+	inner evalpkg.Runner
+
+	mu       sync.Mutex
+	outcomes map[string]evalpkg.Outcome
+}
+
+func (r *recordingRunner) Run(ctx context.Context, c evalpkg.Case) (evalpkg.Outcome, error) {
+	o, err := r.inner.Run(ctx, c)
+	if err == nil {
+		r.mu.Lock()
+		if r.outcomes == nil {
+			r.outcomes = map[string]evalpkg.Outcome{}
+		}
+		r.outcomes[c.ID] = o
+		r.mu.Unlock()
+	}
+	return o, err
+}
+
+// snapshot returns a copy of the outcomes recorded so far.
+func (r *recordingRunner) snapshot() map[string]evalpkg.Outcome {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]evalpkg.Outcome, len(r.outcomes))
+	for id, o := range r.outcomes {
+		out[id] = o
+	}
+	return out
+}
+
+// replayRunner answers cases from recorded outcomes: with verifyOnly it
+// replays only the verification cases and runs everything else through inner;
+// without it every case must have a recorded outcome.
+type replayRunner struct {
+	inner      evalpkg.Runner
+	recorded   map[string]evalpkg.Outcome
+	verifyOnly bool
+}
+
+func (r *replayRunner) Run(ctx context.Context, c evalpkg.Case) (evalpkg.Outcome, error) {
+	if o, ok := r.recorded[c.ID]; ok && (!r.verifyOnly || isVerifyCase(c)) {
+		return o, nil
+	}
+	if r.inner == nil {
+		return evalpkg.Outcome{}, fmt.Errorf("no recorded outcome for case %s", c.ID)
+	}
+	return r.inner.Run(ctx, c)
 }

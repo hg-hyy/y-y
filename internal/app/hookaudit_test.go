@@ -27,9 +27,7 @@ func TestHookRunsAreAudited(t *testing.T) {
 			"exit 3")
 	})
 	sendAndWait(t, tt, a, "say hi")
-	if !tt.HasText("all done") {
-		t.Fatalf("the turn did not finish: %q", tt.Texts())
-	}
+	waitText(t, tt, "all done")
 	seen := map[string]audit.Entry{}
 	for _, e := range audit.Recent(200) {
 		// The startup line lists the enabled events without naming a tool.

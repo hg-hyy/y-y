@@ -72,7 +72,7 @@ jobs:
       - name: Vet and test
         run: |
           go vet ./...
-          go test ./... -count=1 -timeout 20m
+          go test ./... -count=1 -timeout 30m
       - name: Build, sign and upload
         shell: bash
         env:

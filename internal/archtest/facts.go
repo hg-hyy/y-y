@@ -29,45 +29,94 @@ type goFile struct {
 	lines int
 }
 
-// walkGoFiles walks production (non-test) and test .go files under internal/
-// and cmd/, returning paths relative to root with forward slashes.
-func walkGoFiles(root string) (prod, test []goFile, err error) {
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+// trackedGoFiles lists the .go files git tracks under internal/ and cmd/,
+// relative to root with forward slashes. The gate counts only files that are
+// part of the repository, so untracked probes never move budgets or facts.
+// ok is false when git cannot list the repository; the caller falls back to
+// walking the tree.
+func trackedGoFiles(root string) (files []string, ok bool) {
+	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "--", "internal", "cmd").Output()
+	if err != nil {
+		return nil, false
+	}
+	for _, raw := range strings.Split(string(out), "\x00") {
+		if raw == "" || !strings.HasSuffix(raw, ".go") {
+			continue
 		}
-		if d.IsDir() {
-			name := d.Name()
-			if path != root && (name == "testdata" || name == "vendor" || name == "node_modules" || strings.HasPrefix(name, ".")) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(d.Name(), ".go") {
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
+		rel := filepath.ToSlash(raw)
 		if !strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "cmd/") {
-			return nil
+			continue
 		}
-		data, err := os.ReadFile(path)
+		parts := strings.Split(rel, "/")
+		skip := false
+		for _, part := range parts[1 : len(parts)-1] {
+			if part == "testdata" || part == "vendor" || part == "node_modules" || strings.HasPrefix(part, ".") {
+				skip = true
+				break
+			}
+		}
+		if skip {
+			continue
+		}
+		files = append(files, rel)
+	}
+	return files, true
+}
+
+// walkGoFiles walks production (non-test) and test .go files under internal/
+// and cmd/, returning paths relative to root with forward slashes. It uses
+// the git-tracked list when available and falls back to walking the tree
+// outside a git checkout.
+func walkGoFiles(root string) (prod, test []goFile, err error) {
+	var rels []string
+	if tracked, ok := trackedGoFiles(root); ok {
+		rels = tracked
+	} else {
+		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				name := d.Name()
+				if path != root && (name == "testdata" || name == "vendor" || name == "node_modules" || strings.HasPrefix(name, ".")) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(d.Name(), ".go") {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			if !strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "cmd/") {
+				return nil
+			}
+			rels = append(rels, rel)
+			return nil
+		})
 		if err != nil {
-			return err
+			return nil, nil, err
+		}
+	}
+	for _, rel := range rels {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			if os.IsNotExist(err) {
+				// A tracked file deleted in the working tree is no longer part
+				// of the code base; a staged deletion leaves the index already.
+				continue
+			}
+			return nil, nil, err
 		}
 		f := goFile{rel: rel, lines: bytes.Count(data, []byte("\n"))}
-		if strings.HasSuffix(d.Name(), "_test.go") {
+		if strings.HasSuffix(rel, "_test.go") {
 			test = append(test, f)
 		} else {
 			prod = append(prod, f)
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, nil, err
 	}
 	sort.Slice(prod, func(i, j int) bool { return prod[i].rel < prod[j].rel })
 	sort.Slice(test, func(i, j int) bool { return test[i].rel < test[j].rel })

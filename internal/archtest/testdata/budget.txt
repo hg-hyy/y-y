@@ -1,6 +1,9 @@
 # Package line budgets (production .go lines, _test.go lines).
 # Format: <package directory relative to repo root> <prod lines> <test lines>
-# Budgets only go down. Raising one requires a note in the same change.
+# Budgets only go down. Raising one requires a note in the comment block
+# directly above the entry, written as "prod A -> B" / "test A -> B: <reason>"
+# (an optional "internal/<pkg>" prefix is allowed). TestBudgetRaisesCarryNote
+# checks that the last arrow of the block matches the entry and has a reason.
 cmd/yy 12 0
 # cmd/yyrelay: the standalone blind relay server (flags for listen address,
 # RELAY_TOKEN, TLS cert/key, heartbeat, ticket TTL and stream quotas; serves
@@ -157,7 +160,16 @@ cmd/yyrelay 142 0
 # instead of deleting them, the red-line security commitment is checked by
 # securitycommitments_test.go, and a repaired transcript shows a note in the
 # rebuilt chat.
-internal/app 33224 33513
+# internal/app test 33513 -> 33517: P0 red-line commitment adds the spelling
+# bypasses (IFS/continuation, Start-Process inner commands) to its command list.
+# internal/app prod 33224 -> 33244, test 33517 -> 33563: P0-7 prune-only
+# compaction keeps the original <context> message instead of stacking a fresh
+# copy after it (hasContextBlock), with TestCompactionPruneDoesNotDuplicateContext.
+# internal/app test 33563 -> 33651: P1 test gate adds the recording and replay
+# runners to TestGoldenEval (verify cases run their real go test subprocess
+# only in the first round) plus waitText and the 3-frame stable waitTurnDone
+# in the approval flow helpers.
+internal/app 33244 33651
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -264,7 +276,12 @@ internal/applog 105 95
 # internal/approval prod 2026 -> 2026, test 2273 -> 2370: adversarial review fixes: shell-write regression tests (A1/A2).
 # internal/approval prod 2026 -> 2078, test 2370 -> 2409: risk tiers
 # (risk.go RiskFor: low, medium, high) with tests.
-internal/approval 2078 2409
+# internal/approval prod 2078 -> 2106, test 2409 -> 2474: P0-5 fetch_url URLs
+# carrying credential shapes ask outside unsafe and cannot be remembered
+# (fetchURLSecrets/fetchSecretsReason), P0-6 path rules no longer need a
+# non-empty workspace root so floor rules fail closed without one, with
+# secrets_test.go.
+internal/approval 2106 2474
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
@@ -291,7 +308,15 @@ internal/approval 2078 2409
 # commitment anchor and the core-only default tool groups.
 # internal/archtest test 1013 -> 1154: role-icon and glass layer rules
 # (icons_test.go, glass_test.go).
-internal/archtest 318 1154
+# internal/archtest prod 318 -> 357: P1-3 walkGoFiles counts only git-tracked
+# files (trackedGoFiles, falling back to walking the tree outside a checkout)
+# so untracked probes never move budgets or facts.
+# internal/archtest test 1154 -> 1288: TestBudgetRaisesCarryNote checks that a
+# raised budget records its note ("prod A -> B" / "test A -> B: reason") in the
+# comment block above the entry (readBudgetEntries), and
+# TestWalkGoFilesCountsOnlyTrackedGoFiles pins the tracked-only count with its
+# tree-walk fallback.
+internal/archtest 357 1288
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -329,7 +354,11 @@ internal/audit 677 401
 # internal/compact prod 1328 -> 1385, test 964 -> 1076: thresholds measure the
 # larger of the local estimate and the service's token count (observed_test.go),
 # and a prune scales that count by how much the history shrank.
-internal/compact 1385 1076
+# internal/compact prod 1385 -> 1433, test 1076 -> 1157: P0-8 hard collapse
+# degrades without a summary (keeps system groups and the newest messages,
+# inserts a [Summary] notice saying the older history went without one) and
+# P0-9 a forced compaction collapses when a summary is present, with tests.
+internal/compact 1433 1157
 # internal/desktop: Windows computer-use core (screen capture, window list and
 # focus, mouse and keyboard input through SendInput, with ctx checks).
 # internal/desktop prod 847 -> 880: screenshot fills a 32-bit DIB section in
@@ -451,7 +480,13 @@ internal/models 189 179
 # suffixes, PowerShell aliases and pipeline deletes, .NET File/Directory
 # Delete, Clear-Content), more irreversible patterns and redline cases, with
 # normalize_test.go.
-internal/policy 2710 1257
+# internal/policy prod 2710 -> 2980, test 1257 -> 1313: P0-1..P0-4 command text
+# normalization gains $IFS/${IFS} expansion and backslash line continuations
+# (normalize.go), Start-Process/saps inner commands are unpacked and checked
+# recursively (nested.go, explain.go), .NET File/Directory write calls and
+# PowerShell -Path:/-Destination: values count as shell writes outside the
+# workspace (shellwrite.go), with red-line and shell-write cases.
+internal/policy 2980 1313
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and

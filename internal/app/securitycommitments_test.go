@@ -437,6 +437,10 @@ func commitmentRedLine(t *testing.T) {
 		`Get-ChildItem C:\Users\Alice -Recurse | Remove-Item -Force`,
 		`[System.IO.Directory]::Delete('C:\Users\Alice', $true)`,
 		"rm -rf /",
+		`rm${IFS}-rf${IFS}/`,
+		"rm -rf \\\n/",
+		`Start-Process cmd -ArgumentList '/c','shutdown','/s'`,
+		`Start-Process powershell -ArgumentList '-Command','rm -rf /'`,
 	}
 	for _, cmd := range commands {
 		args, _ := json.Marshal(map[string]string{"command": cmd})

@@ -236,22 +236,44 @@ func waitTurnDone(t *testing.T, tt *ui.Tester, a *app, wantTurns int) {
 		turns := a.turns.Peek()
 		if len(turns) >= wantTurns && turns[wantTurns-1].done.Peek() {
 			// A reply that just finished may still be revealing its words;
-			// frame until the visible text settles so callers can assert on it.
+			// frame until the visible text has held still for a few frames so
+			// a loaded machine cannot end the wait between two reveal ticks.
 			prev := strings.Join(tt.Texts(), "\x00")
-			for i := 0; i < 40; i++ {
+			stable := 0
+			for i := 0; i < 60; i++ {
+				time.Sleep(5 * time.Millisecond)
 				tt.Frame()
 				cur := strings.Join(tt.Texts(), "\x00")
 				if cur == prev {
-					return
+					stable++
+					if stable >= 3 {
+						return
+					}
+					continue
 				}
+				stable = 0
 				prev = cur
-				time.Sleep(2 * time.Millisecond)
 			}
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("the reply turn did not finish: %d turns, %q", len(a.turns.Peek()), tt.Texts())
+}
+
+// waitText frames the window until the visible texts contain want, giving a
+// reply that is still revealing its words time to finish under load.
+func waitText(t *testing.T, tt *ui.Tester, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if tt.HasText(want) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("text %q did not appear: %q", want, tt.Texts())
 }
 
 // waitDialog frames the window until the approval dialog is open.

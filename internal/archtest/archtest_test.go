@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,6 +76,55 @@ func readAllowlist(t *testing.T) map[string]int {
 	return out
 }
 
+// TestWalkGoFilesCountsOnlyTrackedGoFiles pins the counting rule of the size
+// gate: inside a git checkout only tracked files under internal/ and cmd/
+// count, so an untracked probe never moves a budget or a fact; outside one the
+// tree walk is the fallback.
+func TestWalkGoFilesCountsOnlyTrackedGoFiles(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("internal/a/a.go", "package a\n")
+	write("internal/a/a_test.go", "package a\n")
+	write("internal/a/untracked.go", "package a\n")
+	write("cmd/tool/main.go", "package main\n")
+
+	prod, test, err := walkGoFiles(dir)
+	if err != nil {
+		t.Fatalf("walk without git: %v", err)
+	}
+	if len(prod) != 3 || len(test) != 1 {
+		t.Fatalf("fallback walk: got %d prod, %d test; want 3 and 1", len(prod), len(test))
+	}
+
+	if err := exec.Command("git", "-C", dir, "init", "-q").Run(); err != nil {
+		t.Skipf("git init: %v", err)
+	}
+	if out, err := exec.Command("git", "-C", dir, "add", "internal/a/a.go", "internal/a/a_test.go", "cmd/tool/main.go").CombinedOutput(); err != nil {
+		t.Skipf("git add: %v\n%s", err, out)
+	}
+	prod, test, err = walkGoFiles(dir)
+	if err != nil {
+		t.Fatalf("walk with git: %v", err)
+	}
+	for _, g := range append(append([]goFile{}, prod...), test...) {
+		if strings.HasSuffix(g.rel, "untracked.go") {
+			t.Errorf("untracked file %s counted by the size gate", g.rel)
+		}
+	}
+	if len(prod) != 2 || len(test) != 1 {
+		t.Fatalf("tracked walk: got %d prod, %d test; want 2 and 1", len(prod), len(test))
+	}
+}
+
 func TestProductionFileSize(t *testing.T) {
 	prod, _ := collectGoFiles(t, repoRoot(t))
 	allow := readAllowlist(t)
@@ -102,20 +152,41 @@ func TestProductionFileSize(t *testing.T) {
 	}
 }
 
-func readBudget(t *testing.T) map[string][2]int {
+// budgetEntry is one line of budget.txt with the comment block directly above
+// it, which is where a raise records its note.
+type budgetEntry struct {
+	pkg   string
+	prod  int
+	test  int
+	line  int
+	notes []string
+}
+
+// budgetArrowRe matches a budget transition note such as
+// "internal/app prod 33224 -> 33244, test 33517 -> 33563: ...". The package
+// prefix is optional inside a package's own comment block.
+var budgetArrowRe = regexp.MustCompile(`(?i)(?:(internal/[\w./-]+|cmd/[\w./-]+)\s+)?(prod|test)\s+(\d+)\s*->\s*(\d+)`)
+
+func readBudgetEntries(t *testing.T) []budgetEntry {
 	t.Helper()
 	f, err := os.Open(budgetPath)
 	if err != nil {
 		t.Fatalf("open %s: %v", budgetPath, err)
 	}
 	defer f.Close()
-	out := map[string][2]int{}
+	var out []budgetEntry
+	var pending []string
+	seen := map[string]bool{}
 	sc := bufio.NewScanner(f)
 	line := 0
 	for sc.Scan() {
 		line++
 		text := strings.TrimSpace(sc.Text())
-		if text == "" || strings.HasPrefix(text, "#") {
+		if text == "" {
+			continue
+		}
+		if strings.HasPrefix(text, "#") {
+			pending = append(pending, strings.TrimSpace(strings.TrimPrefix(text, "#")))
 			continue
 		}
 		fields := strings.Fields(text)
@@ -127,15 +198,78 @@ func readBudget(t *testing.T) map[string][2]int {
 		if err1 != nil || err2 != nil || prod < 0 || test < 0 {
 			t.Fatalf("%s:%d: invalid line counts in %q", budgetPath, line, text)
 		}
-		if _, dup := out[fields[0]]; dup {
+		if seen[fields[0]] {
 			t.Fatalf("%s:%d: duplicate entry for %s", budgetPath, line, fields[0])
 		}
-		out[fields[0]] = [2]int{prod, test}
+		seen[fields[0]] = true
+		out = append(out, budgetEntry{pkg: fields[0], prod: prod, test: test, line: line, notes: pending})
+		pending = nil
 	}
 	if err := sc.Err(); err != nil {
 		t.Fatalf("read %s: %v", budgetPath, err)
 	}
 	return out
+}
+
+func readBudget(t *testing.T) map[string][2]int {
+	t.Helper()
+	out := map[string][2]int{}
+	for _, e := range readBudgetEntries(t) {
+		out[e.pkg] = [2]int{e.prod, e.test}
+	}
+	return out
+}
+
+// TestBudgetRaisesCarryNote enforces the rule at the top of budget.txt: a
+// budget may only go up when the comment block directly above the entry
+// records the raise as "prod A -> B" / "test A -> B: <reason>". Lowering a
+// budget needs no note, so an entry below its last noted value passes.
+func TestBudgetRaisesCarryNote(t *testing.T) {
+	for _, e := range readBudgetEntries(t) {
+		lastProd, lastTest := -1, -1
+		noted := false
+		for i, note := range e.notes {
+			for _, m := range budgetArrowRe.FindAllStringSubmatchIndex(note, -1) {
+				pkg := ""
+				if m[2] >= 0 {
+					pkg = note[m[2]:m[3]]
+				}
+				if pkg != "" && pkg != e.pkg {
+					continue
+				}
+				noted = true
+				kind := strings.ToLower(note[m[4]:m[5]])
+				target, _ := strconv.Atoi(note[m[8]:m[9]])
+				if kind == "prod" {
+					lastProd = target
+				} else {
+					lastTest = target
+				}
+				// The reason follows the arrow's colon, either on the same
+				// comment line or wrapped onto the next lines of the block.
+				reason := note[m[1]:]
+				ok := false
+				if sep := strings.Index(reason, ":"); sep >= 0 && strings.TrimSpace(reason[sep+1:]) != "" {
+					ok = true
+				}
+				for j := i + 1; !ok && j < len(e.notes); j++ {
+					ok = e.notes[j] != ""
+				}
+				if !ok {
+					t.Errorf("%s: the raise note %q names no reason (want \"... -> %d: <reason>\")", e.pkg, strings.TrimSpace(note[m[0]:]), target)
+				}
+			}
+		}
+		if !noted {
+			continue
+		}
+		if lastProd >= 0 && e.prod > lastProd {
+			t.Errorf("%s:%d: production budget %d is above the last noted value %d; raise it only with a note above the entry", budgetPath, e.line, e.prod, lastProd)
+		}
+		if lastTest >= 0 && e.test > lastTest {
+			t.Errorf("%s:%d: test budget %d is above the last noted value %d; raise it only with a note above the entry", budgetPath, e.line, e.test, lastTest)
+		}
+	}
 }
 
 func TestPackageLineBudget(t *testing.T) {
