@@ -1,6 +1,8 @@
 package app
 
 import (
+	"yy/internal/approval"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -65,6 +67,7 @@ func (a *app) settingsSecurityPolicy() {
 	settingsPage(func() {
 		settingsCard(tr("Approval policy", "审批策略"), func() {
 			a.selectField(tr("Approval mode", "审批模式"), a.fApproval, []string{"auto", "ask"}, approvalName)
+			a.settingsUnsafeNote()
 		})
 		settingsCard(tr("Standing allows", "始终允许"), a.settingsStandingAllows)
 		a.settingsApprovalLog()
@@ -78,9 +81,22 @@ func (a *app) settingsSecuritySandbox() {
 		settingsCard(tr("Sandbox mode", "沙箱模式"), func() {
 			a.selectField(tr("Sandbox", "沙箱"), a.fSandbox, []string{"workspace_write", "off", "danger_full_access"}, sandboxName)
 			a.selectField(tr("Shell network", "命令网络"), a.fSandboxNet, []string{"allow", "block"}, sandboxNetName)
+			a.settingsUnsafeNote()
 		})
 		settingsCard(tr("Sandbox rules", "沙箱规则"), a.settingsRules)
 	})
+}
+
+// settingsUnsafeNote tells the person that the session-only unsafe mode is
+// running, and that choosing another approval or sandbox mode here and
+// saving leaves it.
+func (a *app) settingsUnsafeNote() {
+	if a.modeShown() != approval.Unsafe {
+		return
+	}
+	ui.Text(tr("Unsafe mode is on for this session: tools run without asking and the sandbox is off. Choosing another mode here and saving turns it off.",
+		"本次会话已开启无限制模式：工具不再询问，沙箱也处于关闭状态。在此选择其他模式并保存后会退出无限制模式。")).
+		Style(s.FontSize(11.5), s.TextColor(fgDanger), s.MaxLines(3))
 }
 
 // settingsSecurityRules is the third group: the program blacklist, the

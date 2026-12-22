@@ -172,7 +172,12 @@ cmd/yyrelay 142 0
 # internal/app test 33651 -> 33653: the diff panel shell-change test writes
 # note.txt with Set-Content instead of the .NET WriteAllText API, which is
 # now a dangerous command and would stop for approval in Auto mode.
-internal/app 33244 33653
+# internal/app prod 33244 -> 33269, test 33653 -> 33801: a mode picked in the
+# settings dialog applies at once even while the session-only unsafe mode is
+# on - saveSettings leaves unsafe when the approval or sandbox choice changed,
+# and the security page says unsafe is running (settingsUnsafeNote), with
+# tests for approval, sandbox and an unchanged save.
+internal/app 33269 33801
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

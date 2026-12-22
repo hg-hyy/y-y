@@ -1226,3 +1226,11 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 - **发布**：`v0.2.1` 指向 `60bb3a0`，CI run `50948368202` 全绿（Test、Gates、Build、Race detector、Cross-build success；Visual baselines 与 PR evidence 按设计 skipped），Release run `50948368553` 三作业（draft-release、Build and upload、publish）全绿；GitHub Release `v0.2.1` 已发布（非草稿），9 个资产：`yy-setup-0.2.1-amd64.exe`、`yy-0.2.1-windows-amd64.tar.gz`、`yy-0.2.1-windows-amd64-portable.zip`、`yy-0.1.3/0.1.4/0.2.0-to-0.2.1-windows-amd64.delta`、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`。
 - **状态**：`docs/handover.md` 头部/§2/§3.1 改为 v0.2.1 已发布、人工验收待做；并行会话的 `docs/README.md`、`docs/registry.json`、`docs/2026-12-21-third-party-audit.md` 仍未提交（不在本批）。
+
+## 99. 2026-12-22 修复：无限制模式下在设置里改审批/沙箱模式不生效、重开才生效
+
+- **现象与复现**：真机反馈「修改模式无效，重开才有效」。单测探针在 HEAD（`b810250`）上先排除普通路径：设置 › 安全 › 审批（询问 ↔ 自动）、设置 › 安全 › 沙箱（仅写工作区 ↔ 关闭）、输入框旁「审批」菜单（自动/询问）在普通状态下保存后立即生效，已有会话跑过一轮再切换也立即生效。唯一可复现的路径是会话级无限制（`unsafe`）模式：`saveSettings` 在 `a.mode() == approval.Unsafe` 时只写 `cfg.Approval`/`baseMode` 而不更新 `approval` 信号（沙箱也被 `workspace()` 强制为 `off`），于是设置页保存成功、配置已改，但运行中的模式仍是 `unsafe`，直到重启（`unsafe` 不落盘，重启后按配置的 `ask`/`auto` 运行）才生效——与反馈完全一致。
+- **修复（`internal/app/settingsio.go`、`internal/app/securitysettings.go`）**：`saveSettings` 在保存前记录 `modeChanged`（表单审批模式 ≠ `baseMode`）与 `sandboxChanged`（表单沙箱 ≠ 当前配置沙箱）；只要当前是 `unsafe` 且其中任一项被改动，就把 `approval` 信号设为表单所选模式并更新窗口标题（退出无限制、立即生效）；两项都未改动时（例如只改主题后保存）保持 `unsafe` 不变。安全页「审批策略」与「沙箱模式」卡片在 `unsafe` 生效时显示提示（`settingsUnsafeNote`：本次会话已开启无限制模式，在此选择其他模式并保存会退出无限制）。
+- **测试（`internal/app/approval_flow_test.go`）**：`TestSettingsApprovalChangeLeavesUnsafe`（无限制 → 设置改询问并保存 → 模式立即为询问、配置落盘 `ask`、下一回合工具调用弹窗）、`TestSettingsSaveKeepsUnsafeWhenModeUnchanged`（无限制下不动模式直接保存仍为无限制）、`TestSettingsSandboxChangeLeavesUnsafe`（无限制下改沙箱为关闭并保存 → 退出无限制、沙箱立即为关闭）。
+- **预算与文档**：`budget.txt` 上调 `internal/app prod 33244 -> 33269, test 33653 -> 33801`（带注释）；`docs/generated/facts.md` 重生成；`docs/security.md` 默认审批段补一句：`unsafe` 是会话开关不落盘，在设置里改选其他审批或沙箱模式并保存会立即退出并按所选模式生效。
+- **门禁**：`gofmt -l cmd internal` 空；`go vet ./internal/app/...` 无输出；`go test ./internal/app -count=1 -timeout 30m` 通过（602s）；`go test ./internal/archtest` 仅 `TestDocsReverseCoverage` 因并行会话未跟踪的 `docs/2026-12-22-worktree-task-gap.md` 未入 `registry.json` 失败（与本次改动无关），其余（含预算、`TestBudgetRaisesCarryNote`、D11）通过。

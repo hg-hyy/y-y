@@ -654,3 +654,151 @@ func TestRememberOfferForResearch(t *testing.T) {
 		t.Fatalf("rememberOffer(bash) = (%q, %v, %v), want non-empty key and both offers", k, r, a)
 	}
 }
+
+// TestSettingsApprovalChangeLeavesUnsafe checks that picking another approval
+// mode in the settings dialog while the session-only unsafe mode is on
+// applies at once instead of waiting for the next start: saving leaves
+// unsafe, and the next tool call asks as the new mode says.
+func TestSettingsApprovalChangeLeavesUnsafe(t *testing.T) {
+	isolateProfile(t)
+	args, _ := json.Marshal(map[string]string{"path": "u1.txt", "content": "hi"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(args)}},
+		modelTurn{text: "done"},
+	)
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto", Sandbox: "workspace_write"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	if err := tt.Click("Approval"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Unsafe"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.mode() != approval.Unsafe {
+		t.Fatalf("mode = %v, want unsafe", a.mode())
+	}
+
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Security"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Unsafe mode is on for this session") {
+		t.Fatalf("the security page does not say unsafe is on: %q", tt.Texts())
+	}
+	if err := tt.Click("Auto"); err != nil {
+		t.Fatalf("click approval select: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Ask"); err != nil {
+		t.Fatalf("click Ask: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.mode() != approval.AskAll {
+		t.Fatalf("after save: mode = %v, want ask", a.mode())
+	}
+	if a.baseMode != approval.AskAll || a.cfg.Approval != "ask" {
+		t.Fatalf("after save: baseMode = %v, config = %q; want ask", a.baseMode, a.cfg.Approval)
+	}
+	if got := loadConfig().Approval; got != "ask" {
+		t.Fatalf("saved approval = %q, want ask", got)
+	}
+
+	// The next call asks under the new mode without a restart.
+	sendPrompt(t, tt, "write it")
+	waitDialog(t, tt, a)
+	if err := tt.Click("Deny"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 2)
+}
+
+// TestSettingsSaveKeepsUnsafeWhenModeUnchanged checks that saving settings
+// without touching the approval or sandbox mode leaves the session-only
+// unsafe mode running.
+func TestSettingsSaveKeepsUnsafeWhenModeUnchanged(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto", Sandbox: "workspace_write"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	a.setUnsafe(true)
+	tt.Frame()
+
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Security"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.mode() != approval.Unsafe {
+		t.Fatalf("mode after saving unrelated settings = %v, want unsafe", a.mode())
+	}
+	if got := loadConfig().Approval; got != "auto" {
+		t.Fatalf("saved approval = %q, want auto", got)
+	}
+}
+
+// TestSettingsSandboxChangeLeavesUnsafe checks that picking another sandbox
+// mode in the settings dialog while unsafe is on applies at once too.
+func TestSettingsSandboxChangeLeavesUnsafe(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto", Sandbox: "workspace_write"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	a.setUnsafe(true)
+	tt.Frame()
+
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Security"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Sandbox"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Workspace write"); err != nil {
+		t.Fatalf("click sandbox select: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Off"); err != nil {
+		t.Fatalf("click Off: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.mode() != approval.Auto {
+		t.Fatalf("after save: mode = %v, want auto (unsafe left)", a.mode())
+	}
+	if a.cfg.sandboxMode() != sandbox.Off {
+		t.Fatalf("after save: sandbox = %v, want off", a.cfg.sandboxMode())
+	}
+	if got := a.workspace(t.Context()).Sandbox; got != sandbox.Off {
+		t.Fatalf("workspace sandbox = %v, want off", got)
+	}
+}

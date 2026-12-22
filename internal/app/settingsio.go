@@ -125,13 +125,22 @@ func (a *app) saveSettings() {
 	if mode == approval.Unsafe {
 		mode = approval.Default
 	}
+	// A change to the approval or sandbox mode picked here applies at once,
+	// even while the session-only unsafe mode is on: keeping unsafe would
+	// save the choice but go on running in unsafe until the next start.
+	modeChanged := mode != a.baseMode
+	sandboxMode := sandbox.ParseMode(a.fSandbox.Peek())
+	sandboxChanged := sandboxMode != a.cfg.sandboxMode()
 	a.cfg.Approval = mode.String()
 	a.baseMode = mode
-	if a.mode() != approval.Unsafe {
-		a.approval.Set(int(mode))
-	}
-	a.cfg.Sandbox = sandbox.ParseMode(a.fSandbox.Peek()).String()
+	a.cfg.Sandbox = sandboxMode.String()
 	a.cfg.SandboxNetwork = sandboxNetworkName(a.fSandboxNet.Peek())
+	if a.mode() != approval.Unsafe || modeChanged || sandboxChanged {
+		a.approval.Set(int(mode))
+		if a.win != nil {
+			a.win.SetTitle(a.windowTitle())
+		}
+	}
 	a.cfg.Snapshot.KeepTurns = keep
 	mount := a.fMCPMount.Peek()
 	a.cfg.MCP.MountTools = &mount
