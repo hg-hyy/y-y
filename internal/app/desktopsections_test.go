@@ -149,42 +149,6 @@ func TestNotificationSwitches(t *testing.T) {
 	}
 }
 
-// TestTestNotification checks the test button follows the form's switches
-// before they are saved: banner with sound, silent banner, beep only, and
-// nothing when both are off.
-func TestTestNotification(t *testing.T) {
-	isolateProfile(t)
-	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
-	got := captureNotices(a)
-	beeps := 0
-	a.beep = func() { beeps++ }
-
-	a.testNotice()
-	if len(*got) != 1 || (*got)[0].n.ID != noticeTest || !(*got)[0].n.Silent || beeps != 1 {
-		t.Fatalf("both on: %d notices, %d beeps, %+v", len(*got), beeps, *got)
-	}
-
-	*got = nil
-	a.fSound.Set(false)
-	a.testNotice()
-	if len(*got) != 1 || !(*got)[0].n.Silent || beeps != 1 {
-		t.Fatalf("sound off: %d notices, %d beeps, %+v", len(*got), beeps, *got)
-	}
-
-	*got = nil
-	a.fNotify.Set(false)
-	a.testNotice()
-	if len(*got) != 0 || beeps != 1 {
-		t.Fatalf("both off: %d notices, %d beeps", len(*got), beeps)
-	}
-
-	a.fSound.Set(true)
-	a.testNotice()
-	if len(*got) != 0 || beeps != 2 {
-		t.Fatalf("banners off: %d notices, %d beeps", len(*got), beeps)
-	}
-}
-
 // TestOpenAtLoginSync checks the login entry is written again at startup
 // only when the setting is on and the system no longer starts yy at login.
 func TestOpenAtLoginSync(t *testing.T) {

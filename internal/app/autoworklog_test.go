@@ -259,13 +259,13 @@ func TestMemoryStatsShowIndexUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("This project: 1 notes") {
+	if !tt.HasText("This project") || !tt.HasText("1 note · index") {
 		t.Fatalf("the memory card lacks the project count: %q", tt.Texts())
 	}
 	if !tt.HasText("index ") || !tt.HasText("of 4 KB") {
 		t.Fatalf("the memory card lacks the index usage: %q", tt.Texts())
 	}
-	if !tt.HasText("Work log: 1 days") {
+	if !tt.HasText("Work log") || !tt.HasText("1 day · 0 KB") {
 		t.Fatalf("the memory card lacks the work-log stats: %q", tt.Texts())
 	}
 	if err := tt.Click("Cancel"); err != nil {

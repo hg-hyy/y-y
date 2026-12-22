@@ -28,7 +28,6 @@ const (
 	NoticeAudit    = "yy-audit"
 	NoticeTaskDone = "yy-task-done"
 	NoticeSchedule = "yy-schedule"
-	NoticeTest     = "yy-test"
 )
 
 // NoticeBodyMax is how long a notification body is before it is cut short.

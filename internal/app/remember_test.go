@@ -208,7 +208,7 @@ func TestSettingsMemoryListsAndForgetsNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Long-term memory", "Global: 1 notes", "This project: 1 notes",
+	for _, want := range []string{"Long-term memory", "Global", "This project", "1 note",
 		"[user] reply-style", "How the person likes answers", "[project] build-notes", "How to build"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the memory card lacks %q: %q", want, tt.Texts())
@@ -221,7 +221,7 @@ func TestSettingsMemoryListsAndForgetsNotes(t *testing.T) {
 	if p, _ := store.List(memory.Project, dir); len(p) != 1 {
 		t.Fatalf("Forget removed the project note too: %+v", p)
 	}
-	if !tt.HasText("Global: 0 notes") || tt.HasText("How the person likes answers") {
+	if !tt.HasText("0 notes") || tt.HasText("How the person likes answers") {
 		t.Fatalf("the memory card did not redraw after Forget: %q", tt.Texts())
 	}
 }

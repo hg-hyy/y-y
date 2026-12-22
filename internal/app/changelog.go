@@ -3,6 +3,8 @@ package app
 import (
 	_ "embed"
 	"strings"
+
+	"yy/internal/ui/kit"
 )
 
 // changelogMD is the repository's CHANGELOG.md, embedded so the settings
@@ -12,6 +14,41 @@ import (
 //
 //go:embed changelog.md
 var changelogMD string
+
+// changelogZH is the Chinese changelog shown when the interface is in
+// Chinese: the English CHANGELOG.md stays the release's own notes, and
+// this file holds their Chinese form, section for section.
+//
+//go:embed changelog.zh.md
+var changelogZH string
+
+// localizedReleaseNotes returns the Chinese section for version when the
+// interface is Chinese and the embedded Chinese changelog has one, else
+// notes as given.
+func localizedReleaseNotes(version, notes string) string {
+	if kit.IsChinese() {
+		if zh := releaseNotesFor(changelogZH, version); zh != "" {
+			return zh
+		}
+	}
+	return notes
+}
+
+// currentReleaseNotes returns the notes the settings show when no update
+// is pending: the running version's section, or the newest section for a
+// development build, in the interface language when it is known.
+func currentReleaseNotes(version string) string {
+	if kit.IsChinese() {
+		if notes := releaseNotesFor(changelogZH, version); notes != "" {
+			return notes
+		}
+		return latestReleaseNotes(changelogZH)
+	}
+	if notes := releaseNotesFor(changelogMD, version); notes != "" {
+		return notes
+	}
+	return latestReleaseNotes(changelogMD)
+}
 
 // releaseNotesFor returns the notes of version's section of a Markdown
 // changelog: the text under "## <version>" (or "## [<version>]", with
@@ -79,6 +116,31 @@ func latestReleaseNotes(changelog string) string {
 		if fence == 0 && strings.HasPrefix(line, "## ") {
 			if fields := strings.Fields(line[3:]); len(fields) > 0 {
 				return releaseNotesFor(changelog, headingVersion(fields[0]))
+			}
+		}
+	}
+	return ""
+}
+
+// latestVersion returns the version of the newest section of a changelog.
+func latestVersion(changelog string) string {
+	changelog = strings.ReplaceAll(changelog, "\r\n", "\n")
+	fence := byte(0)
+	for _, line := range strings.Split(changelog, "\n") {
+		trimmed := strings.TrimLeft(line, " ")
+		indent := len(line) - len(trimmed)
+		if indent <= 3 && len(trimmed) >= 3 && (trimmed[0] == '`' || trimmed[0] == '~') &&
+			trimmed[1] == trimmed[0] && trimmed[2] == trimmed[0] {
+			if fence == 0 {
+				fence = trimmed[0]
+			} else if fence == trimmed[0] {
+				fence = 0
+			}
+			continue
+		}
+		if fence == 0 && strings.HasPrefix(line, "## ") {
+			if fields := strings.Fields(line[3:]); len(fields) > 0 {
+				return headingVersion(fields[0])
 			}
 		}
 	}

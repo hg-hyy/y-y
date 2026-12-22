@@ -183,27 +183,25 @@ func TestShortcutRecorderCapturesKeys(t *testing.T) {
 	}
 }
 
-// TestUpdateNotesListAndLimit checks the release notes become a short list
-// of items within the 100 character limit.
-func TestUpdateNotesListAndLimit(t *testing.T) {
+// TestUpdateNotesList checks the release notes become a list of whole
+// items: no item is cut short and the list is not capped at a length.
+func TestUpdateNotesList(t *testing.T) {
 	items := updateNoteItems("## 0.2.0\n\n- Faster search\n- Better voice input\n\n**Full Changelog**: v0.1.0...v0.2.0")
 	if len(items) != 3 || items[0] != "Faster search" || items[1] != "Better voice input" {
 		t.Fatalf("update note items = %q", items)
 	}
-	if got := strings.Join(items, ""); len([]rune(got)) > updateNotesLimit {
-		t.Fatalf("update note items run %d characters, want at most %d", len([]rune(got)), updateNotesLimit)
-	}
-	long := updateNoteItems("- " + strings.Repeat("a", 150))
-	if len(long) != 1 || len([]rune(long[0])) != updateNotesLimit || !strings.HasSuffix(long[0], "…") {
-		t.Fatalf("long note = %q, want one %d character item ending in an ellipsis", long, updateNotesLimit)
+	long := updateNoteItems("- " + strings.Repeat("a", 150) + "\n- second")
+	if len(long) != 2 || len([]rune(long[0])) != 150 || !strings.HasSuffix(long[0], "a") || long[1] != "second" {
+		t.Fatalf("long note items = %q, want both items whole", long)
 	}
 }
 
-// TestUpdateNotesShownAsList checks the general page lists a found
-// update's notes, cut to the limit.
+// TestUpdateNotesShownAsList checks the general page lists every item of
+// a found update's notes, whole.
 func TestUpdateNotesShownAsList(t *testing.T) {
 	isolateProfile(t)
-	up := &pendingUpdate{version: "0.2.0", notes: "## 0.2.0\n\n- Faster search\n- " + strings.Repeat("long note ", 30)}
+	longItem := strings.Repeat("long note ", 30)
+	up := &pendingUpdate{version: "0.2.0", notes: "## 0.2.0\n\n- Faster search\n- " + longItem}
 	stubUpdates(t, true, up, nil, nil)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	tt := ui.NewTester(a.view, 1120, 760)
@@ -220,7 +218,7 @@ func TestUpdateNotesShownAsList(t *testing.T) {
 	}
 	clickInSettings(t, tt, "Release notes")
 	tt.Frame()
-	for _, want := range []string{"Faster search", "…"} {
+	for _, want := range []string{"Faster search", strings.TrimSpace(longItem)} {
 		if !tt.HasText(want) {
 			t.Fatalf("the updates area lacks %q: %q", want, tt.Texts())
 		}

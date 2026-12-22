@@ -237,7 +237,7 @@ func TestUpdateCheckTransientFailure(t *testing.T) {
 }
 
 // TestUpdateNotesShowCurrentVersion: with no update pending, the release
-// notes card shows what the running version changed.
+// notes card shows every item of what the running version changed, whole.
 func TestUpdateNotesShowCurrentVersion(t *testing.T) {
 	isolateProfile(t)
 	stubUpdates(t, true, nil, nil, nil)
@@ -248,18 +248,54 @@ func TestUpdateNotesShowCurrentVersion(t *testing.T) {
 	openUpdateSettings(t, a, tt)
 	waitTerm(t, tt, "the check to end", func() bool { return !a.updateBusy.Peek() })
 	tt.Frame()
-	wantNotes := releaseNotesFor(changelogMD, Version)
-	if wantNotes == "" {
-		wantNotes = latestReleaseNotes(changelogMD)
-	}
-	items := updateNoteItems(wantNotes)
-	if len(items) == 0 {
-		t.Fatal("the embedded changelog has no notes for the running version")
+	items := updateNoteItems(currentReleaseNotes(Version))
+	if len(items) < 2 {
+		t.Fatalf("the embedded changelog has %d notes for the running version, want the whole list", len(items))
 	}
 	clickInSettings(t, tt, "Release notes")
 	tt.Frame()
-	if !tt.HasText(items[0]) {
-		t.Fatalf("the card does not show the running version's notes %q: %q", items[0], tt.Texts())
+	for _, item := range items {
+		if !tt.HasText(item) {
+			t.Fatalf("the card does not show the note %q: %q", item, tt.Texts())
+		}
+	}
+}
+
+// TestReleaseNotesChinese checks the Chinese changelog covers the newest
+// version and that a Chinese interface shows its notes instead of the
+// English ones.
+func TestReleaseNotesChinese(t *testing.T) {
+	isolateProfile(t)
+	newest := latestVersion(changelogMD)
+	if newest == "" || releaseNotesFor(changelogZH, newest) == "" {
+		t.Fatalf("changelog.zh.md has no section for the newest version %q", newest)
+	}
+	stubUpdates(t, true, nil, nil, nil)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark", Language: "zh"})
+	t.Cleanup(func() { setInterfaceLanguage("en") })
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+
+	notes := currentReleaseNotes(Version)
+	if !strings.Contains(notes, "加固红线") {
+		t.Fatalf("Chinese release notes = %q, want the Chinese section", notes)
+	}
+	if got := localizedReleaseNotes(newest, "## "+newest+"\n\n- English only"); strings.Contains(got, "English only") {
+		t.Fatalf("a Chinese interface showed the English notes: %q", got)
+	}
+	if got := localizedReleaseNotes("9.9.9", "English only"); got != "English only" {
+		t.Fatalf("unknown version notes = %q, want the feed's notes", got)
+	}
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	waitTerm(t, tt, "the check to end", func() bool { return !a.updateBusy.Peek() })
+	tt.Frame()
+	clickInSettings(t, tt, "更新内容")
+	tt.Frame()
+	if !tt.HasText("加固红线") {
+		t.Fatalf("the Chinese card does not show the Chinese notes: %q", tt.Texts())
 	}
 }
 

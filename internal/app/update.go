@@ -354,10 +354,12 @@ func (a *app) updateNotesItem() {
 					// No update is pending: show what the running version
 					// changed, so the card is never empty on a release build
 					// (a development build shows the newest release).
-					notes = releaseNotesFor(changelogMD, Version)
-					if notes == "" {
-						notes = latestReleaseNotes(changelogMD)
-					}
+					notes = currentReleaseNotes(Version)
+				} else if v := a.updateVer.Get(); v != "" {
+					// The feed's notes are English; show the embedded
+					// Chinese section when the interface is Chinese and
+					// the changelog has one for that version.
+					notes = localizedReleaseNotes(v, notes)
 				}
 				items := updateNoteItems(notes)
 				if len(items) == 0 {
@@ -366,24 +368,19 @@ func (a *app) updateNotesItem() {
 					return
 				}
 				for _, item := range items {
-					ui.Text("• "+item).Style(s.FontSize(12), s.TextColor(fgText), s.MaxLines(2))
+					ui.Text("• "+item).Style(s.FontSize(12), s.TextColor(fgText))
 				}
 			})
 		})
 	})
 }
 
-// updateNotesLimit is the most text of the release notes the settings
-// show, in characters.
-const updateNotesLimit = 100
-
 // updateNoteItems turns release notes, Markdown lines from the release,
-// into at most updateNotesLimit characters of list items: headings are
-// skipped and the last item is cut with an ellipsis when the notes run
-// longer.
+// into list items: headings are skipped, bullet markers stripped, and
+// every other line kept whole, so the card lists all of them instead of
+// cutting the list at a fixed length.
 func updateNoteItems(notes string) []string {
 	var items []string
-	used := 0
 	for _, raw := range strings.Split(notes, "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -393,20 +390,7 @@ func updateNoteItems(notes string) []string {
 		if line == "" {
 			continue
 		}
-		remain := updateNotesLimit - used
-		if remain <= 0 {
-			break
-		}
-		r := []rune(line)
-		if len(r) > remain {
-			if remain == 1 {
-				r = []rune("…")
-			} else {
-				r = append(r[:remain-1], '…')
-			}
-		}
-		items = append(items, string(r))
-		used += len(r)
+		items = append(items, line)
 	}
 	return items
 }

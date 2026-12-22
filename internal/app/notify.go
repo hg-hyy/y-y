@@ -19,7 +19,6 @@ const (
 	noticeAudit    = platform.NoticeAudit
 	noticeTaskDone = platform.NoticeTaskDone
 	noticeSchedule = platform.NoticeSchedule
-	noticeTest     = platform.NoticeTest
 )
 
 // noticeBodyMax is how long a notification body is before it is cut short.
@@ -44,21 +43,6 @@ func (a *app) raiseNotice(n notice, onClick func()) {
 // the sound.
 func (a *app) deliverNotice(n notice, notifyOn, soundOn bool, onClick func()) {
 	platform.Deliver(n, notifyOn, soundOn, a.beep, a.notifier, onClick)
-}
-
-// testNotice raises a sample notification with the switches as the form has
-// them, so the person sees and hears what the settings do before saving.
-func (a *app) testNotice() {
-	notifyOn, soundOn := a.fNotify.Peek(), a.fSound.Peek()
-	if !notifyOn && !soundOn {
-		a.toast(tr("Desktop notifications and sound are both off", "桌面通知和提示音都已关闭"))
-		return
-	}
-	a.deliverNotice(notice{
-		ID:    noticeTest,
-		Title: tr("yy notifications", "yy 通知"),
-		Body:  tr("This is a test notification.", "这是一条测试通知。"),
-	}, notifyOn, soundOn, nil)
 }
 
 // inForeground reports whether the window is on screen with the focus.

@@ -79,7 +79,6 @@ func settingsIndex() []settingsSpot {
 	for _, t := range [][2]string{
 		{"Desktop notifications", "桌面通知"},
 		{"Notification sound", "提示音"},
-		{"Test notification", "测试通知"},
 	} {
 		b.row(settingsGeneralTab, none, general, empty, notify, t)
 	}

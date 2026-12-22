@@ -13,10 +13,12 @@ import (
 // before pointing at /memory list for the rest.
 const memoryListPreview = 20
 
-// settingsMemory is the long-term memory card on the model page: the switch,
-// where the notes live, the notes of each scope with a Forget button, and
-// the work-log counts. The list is what makes memory visible: without it the
-// only way to see what yy remembered was /memory in the chat.
+// settingsMemory is the long-term memory card on the model page: the switch
+// and a hint, then one card per scope with its notes and a Forget button,
+// and a card for the work log. The cards keep each scope apart instead of
+// running the counts, paths and notes together as plain lines. The list is
+// what makes memory visible: without it the only way to see what yy
+// remembered was /memory in the chat.
 func (a *app) settingsMemory() {
 	ui.Checkbox(a.fMemory, tr("Keep long-term memory between chats", "在聊天之间保留长期记忆"))
 	ui.Text(tr("Use /remember <text> in a chat, or Remember this reply in a reply's menu, to save a note yourself.",
@@ -36,38 +38,72 @@ func (a *app) settingsMemory() {
 		a.memoryScopeList(store, memory.Project, project, tr("This project", "本项目"), rev)
 	}
 	if days, bytes := store.WorklogCounts(); days > 0 {
-		ui.Text(fmt.Sprintf(tr("Work log: %d days, %d KB in %s", "工作日志：%d 天，%d KB，位于 %s"), days, bytes/1024, store.WorklogDir())).
-			Style(s.FontSize(11.5), s.TextColor(fgFaint), s.MaxLines(2))
+		dayText := itoa(days) + tr(" days", " 天")
+		if days == 1 {
+			dayText = tr("1 day", "1 天")
+		}
+		memoryCard(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text(tr("Work log", "工作日志")).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(fgText))
+				ui.Spacer()
+				ui.Text(dayText+" · "+itoa(bytes/1024)+" KB").
+					Style(s.FontSize(11.5), s.TextColor(fgMuted))
+			})
+			ui.Text(store.WorklogDir()).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(1))
+		})
 	}
 }
 
-// memoryScopeList shows one scope of the settings card: its count and folder,
-// then its notes, newest first, each with a Forget button. rev is bumped by
-// Forget so the list redraws from disk.
+// memoryCard is one card inside the long-term memory card: a scope of
+// notes or the work log, on a surface of its own so the scopes do not run
+// together.
+func memoryCard(body func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(6), s.Radius(10),
+		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgLine)).Children(body)
+}
+
+// memoryNoteCount names how many notes a scope holds.
+func memoryNoteCount(n int) string {
+	if n == 1 {
+		return tr("1 note", "1 条")
+	}
+	return itoa(n) + tr(" notes", " 条")
+}
+
+// memoryScopeList shows one scope of the settings card: its label and count
+// with the index usage, its folder, then its notes, newest first, each with
+// a Forget button. rev is bumped by Forget so the list redraws from disk.
 func (a *app) memoryScopeList(store *memory.Store, scope memory.Scope, project, label string, rev *ui.Signal[int]) {
 	dir := memoryDirPath(store, scope, project)
 	ui.Dynamic(func() {
 		_ = rev.Get()
 		entries, _ := store.List(scope, project)
 		idx, _ := store.Index(scope, project)
-		ui.Text(fmt.Sprintf(tr("%s: %d notes, %s, in %s", "%s：%d 条，%s，位于 %s"), label, len(entries), memoryIndexUsage(idx), dir)).
-			Style(s.FontSize(11.5), s.TextColor(fgFaint), s.MaxLines(2))
-		if len(entries) == 0 {
-			ui.Text(tr("No notes yet.", "还没有记忆。")).
-				Style(s.FontSize(11.5), s.TextColor(fgFaint))
-			return
-		}
-		shown := entries
-		if len(shown) > memoryListPreview {
-			shown = shown[:memoryListPreview]
-		}
-		for _, e := range shown {
-			a.memoryNoteRow(store, scope, project, e, rev)
-		}
-		if len(entries) > len(shown) {
-			ui.Text(fmt.Sprintf(tr("... and %d more; see /memory list", "……还有 %d 条，可用 /memory list 查看"), len(entries)-len(shown))).
-				Style(s.FontSize(11.5), s.TextColor(fgFaint))
-		}
+		memoryCard(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text(label).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(fgText))
+				ui.Spacer()
+				ui.Text(memoryNoteCount(len(entries))+" · "+memoryIndexUsage(idx)).
+					Style(s.FontSize(11.5), s.TextColor(fgMuted))
+			})
+			ui.Text(dir).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(1))
+			if len(entries) == 0 {
+				ui.Text(tr("No notes yet.", "还没有记忆。")).
+					Style(s.FontSize(11.5), s.TextColor(fgFaint))
+				return
+			}
+			shown := entries
+			if len(shown) > memoryListPreview {
+				shown = shown[:memoryListPreview]
+			}
+			for _, e := range shown {
+				a.memoryNoteRow(store, scope, project, e, rev)
+			}
+			if len(entries) > len(shown) {
+				ui.Text(fmt.Sprintf(tr("... and %d more; see /memory list", "……还有 %d 条，可用 /memory list 查看"), len(entries)-len(shown))).
+					Style(s.FontSize(11.5), s.TextColor(fgFaint))
+			}
+		})
 	})
 }
 
@@ -97,10 +133,12 @@ func memorySize(n int) string {
 	return fmt.Sprintf("%.1f KB", float64(n)/1024)
 }
 
-// memoryNoteRow is one note of the settings list: its type and name, its
-// description, and the Forget button that deletes the note file.
+// memoryNoteRow is one note of the settings list, in a card of its own: its
+// type and name, its description, and the Forget button that deletes the
+// note file.
 func (a *app) memoryNoteRow(store *memory.Store, scope memory.Scope, project string, e memory.Entry, rev *ui.Signal[int]) {
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(8, 10), s.Radius(8),
+		s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text("["+e.Type+"] "+e.Name).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(fgText), s.MaxLines(1))
 			ui.Text(e.Description).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(2))

@@ -79,10 +79,15 @@ func (a *app) settingsDialog() {
 							a.settingsResults(q)
 							return
 						}
-						a.settingsNav(tr("General", "通用"), settingsGeneralTab)
-						a.settingsNav(tr("Model", "模型"), settingsModelTab)
-						a.settingsNav(tr("Security", "安全"), settingsSecurityTab)
-						a.settingsNav(tr("Usage", "用量"), settingsUsageTab)
+						// The buttons are a column of their own: a dynamic
+						// block does not pass the outer gap down, so without
+						// it the navigation rows touch each other.
+						ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+							a.settingsNav(tr("General", "通用"), settingsGeneralTab)
+							a.settingsNav(tr("Model", "模型"), settingsModelTab)
+							a.settingsNav(tr("Security", "安全"), settingsSecurityTab)
+							a.settingsNav(tr("Usage", "用量"), settingsUsageTab)
+						})
 					})
 				})
 			})

@@ -1234,3 +1234,11 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **测试（`internal/app/approval_flow_test.go`）**：`TestSettingsApprovalChangeLeavesUnsafe`（无限制 → 设置改询问并保存 → 模式立即为询问、配置落盘 `ask`、下一回合工具调用弹窗）、`TestSettingsSaveKeepsUnsafeWhenModeUnchanged`（无限制下不动模式直接保存仍为无限制）、`TestSettingsSandboxChangeLeavesUnsafe`（无限制下改沙箱为关闭并保存 → 退出无限制、沙箱立即为关闭）。
 - **预算与文档**：`budget.txt` 上调 `internal/app prod 33244 -> 33269, test 33653 -> 33801`（带注释）；`docs/generated/facts.md` 重生成；`docs/security.md` 默认审批段补一句：`unsafe` 是会话开关不落盘，在设置里改选其他审批或沙箱模式并保存会立即退出并按所选模式生效。
 - **门禁**：`gofmt -l cmd internal` 空；`go vet ./internal/app/...` 无输出；`go test ./internal/app -count=1 -timeout 30m` 通过（602s）；`go test ./internal/archtest` 仅 `TestDocsReverseCoverage` 因并行会话未跟踪的 `docs/2026-12-22-worktree-task-gap.md` 未入 `registry.json` 失败（与本次改动无关），其余（含预算、`TestBudgetRaisesCarryNote`、D11）通过。
+
+## 100. 2026-12-22 设置页四项调整：更新内容、导航间距、长期记忆卡片、移除测试通知
+
+- **更新内容条数与语言（`internal/app/changelog.go`、`changelog.zh.md`、`update.go`）**：原 `updateNoteItems` 把整份发布说明截在 100 个字符，0.2.1 的 8 条只剩 2 条且第二条带省略号；`CHANGELOG.md` 只有英文，中文界面也显示英文。现在不再限制总长度与单条行数，逐条保留整行（标题行跳过、列表符号去掉）；新增内嵌 `internal/app/changelog.zh.md`（0.2.1 中文全节），中文界面下当前版本与待安装更新都优先显示对应中文小节，缺失时回落到英文；`currentReleaseNotes`、`localizedReleaseNotes`、`latestVersion` 负责选择，`TestReleaseNotesChinese` 要求中文更新日志覆盖最新版本并验证中文界面显示中文条目。
+- **设置导航垂直间距（`internal/app/settings.go`）**：`ui.Dynamic` 不继承外层 `Gap`，导航按钮包进 `Gap(6)` 的列，通用/模型/安全/用量不再上下贴住。
+- **长期记忆卡片化（`internal/app/memorysettings.go`）**：全局、本项目、工作日志各自成为独立小卡片（`memoryCard`），作用域卡片头部是名称 + 条数 + 索引占用、下一行是目录，每条记忆再放进自己的卡片（类型/名称、描述、忘记按钮），不再把计数、路径和笔记堆成纯文本行。
+- **移除测试通知（`generalsettings.go`、`settingsindex.go`、`notify.go`、`internal/platform/notify.go`、`desktopsections_test.go`）**：通用页「通知」卡去掉「测试通知 / 发送」行，设置索引、`testNotice`、`noticeTest`/`NoticeTest` 与 `TestTestNotification` 一并删除；桌面通知与提示音开关保留。
+- **测试与门禁**：相关测试更新（`TestUpdateNotesList`、`TestUpdateNotesShownAsList`、`TestUpdateNotesShowCurrentVersion`、`TestReleaseNotesChinese`、`TestSettingsMemoryListsAndForgetsNotes`、`TestMemoryStatsShowIndexUsage`）；预算 `internal/app prod 33269 -> 33338`（带注释）；`docs/generated/facts.md` 重生成；`gofmt`、`go vet`、`go test ./internal/platform`、`go test ./internal/archtest` 全绿；`go test ./internal/app -count=1 -timeout 30m` 通过（507s）。
