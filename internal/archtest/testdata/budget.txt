@@ -250,7 +250,16 @@ cmd/yyrelay 142 0
 # chips outside the press that opens the file, the marked button follows the
 # version the preview shows, and a reopened chat merges the calls a turn made
 # on one file into one card (artifacts.go, turnsfromstore.go); tests.
-internal/app 37274 37736
+# internal/app prod 37274 -> 37380, test 37736 -> 37898: artifact preview fixes -
+# a preview page loads at yyart://localhost/a/<id>/ and files beside it are
+# served after every path segment is checked, with a CSP that allows 'self'
+# for images, styles, fonts, scripts and media; a finished turn and an undo
+# reload an open preview and refresh the versions, a second press on the shown
+# version reloads the page, and the preview header has a reload button
+# (artifactpreview.go, chat.go, sessions.go); tests add
+# TestArtifactPreviewServesSiblingFiles, TestReloadOpenPreviewOnlyWhenShown
+# and TestTurnEndRefreshesShellEditedArtifact.
+internal/app 37380 37898
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

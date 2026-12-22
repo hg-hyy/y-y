@@ -27,8 +27,16 @@ const (
 	// artifactScheme serves artifact pages. Pages must be registered with
 	// mygo before the window is made.
 	artifactScheme = "yyart"
-	// maxArtifactBytes bounds one page the preview serves.
+	// maxArtifactBytes bounds one file the preview serves.
 	maxArtifactBytes = 2 << 20
+	// artifactCSP is the policy of a preview page: it draws its own inline
+	// styles and scripts and the files in its own folder (a picture, style
+	// sheet, script or font next to the page, reached by a relative path),
+	// posts to its own origin, and reaches nothing else: no network, no
+	// frames, no forms, no base URL.
+	artifactCSP = "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+		"font-src 'self' data:; script-src 'self' 'unsafe-inline'; connect-src 'self'; " +
+		"media-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 var (
@@ -95,37 +103,56 @@ func artifactPath(id string) string {
 	return artifactReg.byID[id]
 }
 
-// artifactPathOf splits a preview URL path: /a/<id> is the page and
-// /a/<id>/<action> the endpoint a page sends to.
-func artifactPathOf(p string) (id, action string, ok bool) {
-	parts := strings.Split(strings.Trim(p, "/"), "/")
-	if len(parts) < 2 || len(parts) > 3 || parts[0] != "a" || parts[1] == "" {
+// artifactRequest splits a preview URL path: /a/<id> or /a/<id>/ is the page,
+// /a/<id>/act is the endpoint a page sends to, and /a/<id>/<rel...> is a file
+// in the artifact's own folder, which the page reaches by a relative path.
+func artifactRequest(p string) (id, rest string, ok bool) {
+	parts := strings.SplitN(strings.TrimPrefix(p, "/"), "/", 3)
+	if len(parts) < 2 || parts[0] != "a" || parts[1] == "" {
 		return "", "", false
 	}
 	if len(parts) == 3 {
-		if parts[2] == "" {
-			return "", "", false
-		}
-		return parts[1], parts[2], true
+		rest = parts[2]
 	}
-	return parts[1], "", true
+	return parts[1], rest, true
 }
 
-// serveArtifact answers one preview request: the registered file, with a
-// content type by extension and a policy that lets it draw and post back to
-// its own origin; a POST to /a/<id>/act takes a message the page sends to
-// its chat (serveArtifactAction).
+// artifactSibling returns the file rel in the folder that holds the artifact
+// file, or "" when rel is empty, names a folder, or tries to leave that
+// folder. A page loads the pictures, style sheets and scripts beside it by
+// relative path (/a/<id>/logo.png); nothing outside its own folder is
+// reachable, whichever way the path is spelled.
+func artifactSibling(file, rel string) string {
+	if file == "" || rel == "" || strings.ContainsRune(rel, 0) || strings.ContainsRune(rel, '\\') {
+		return ""
+	}
+	parts := strings.Split(rel, "/")
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return ""
+		}
+	}
+	dir := filepath.Dir(file)
+	target := filepath.Join(append([]string{dir}, parts...)...)
+	inside, err := filepath.Rel(dir, target)
+	if err != nil || inside == "." || inside == ".." ||
+		strings.HasPrefix(inside, ".."+string(filepath.Separator)) || filepath.IsAbs(inside) {
+		return ""
+	}
+	return target
+}
+
+// serveArtifact answers one preview request: the registered page or a file in
+// its folder, with a content type by extension and the preview policy; a POST
+// to /a/<id>/act takes a message the page sends to its chat
+// (serveArtifactAction).
 func serveArtifact(w http.ResponseWriter, r *http.Request) {
-	id, action, ok := artifactPathOf(r.URL.Path)
+	id, rest, ok := artifactRequest(r.URL.Path)
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
-	if action != "" {
-		if action != artifactActionSegment {
-			http.NotFound(w, r)
-			return
-		}
+	if rest == artifactActionSegment {
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
@@ -134,11 +161,36 @@ func serveArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if rest != "" {
+			// Only the action endpoint takes POST; a file is fetched with
+			// GET or HEAD.
+			http.NotFound(w, r)
+			return
+		}
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
 	file := artifactPath(id)
 	if file == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if rest != "" {
+		file = artifactSibling(file, rest)
+		if file == "" {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	serveArtifactFile(w, r, file)
+}
+
+// serveArtifactFile writes one file the preview serves, the page or a file
+// beside it: at most maxArtifactBytes, the type by extension, nosniff,
+// no-store and the preview policy.
+func serveArtifactFile(w http.ResponseWriter, r *http.Request, file string) {
+	info, err := os.Lstat(file)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || info.IsDir() || info.Size() > maxArtifactBytes {
 		http.NotFound(w, r)
 		return
 	}
@@ -148,11 +200,6 @@ func serveArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || info.IsDir() || info.Size() > maxArtifactBytes {
-		http.NotFound(w, r)
-		return
-	}
 	data, err := io.ReadAll(io.LimitReader(f, maxArtifactBytes+1))
 	if err != nil || len(data) > maxArtifactBytes {
 		http.NotFound(w, r)
@@ -161,8 +208,7 @@ func serveArtifact(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", artifactContentType(file))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy",
-		"default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", artifactCSP)
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(data)
@@ -194,7 +240,9 @@ func (a *app) previewPage(path string) {
 
 // previewPageFor is previewPage for the chat convID (0: the chat on show):
 // the preview remembers the chat that opened it, so a message the page
-// sends goes there, and only while that chat is on show.
+// sends goes there, and only while that chat is on show. The page URL ends
+// with a slash, so a picture or style sheet the page names by a relative
+// path resolves inside the artifact's own folder (/a/<id>/<name>).
 func (a *app) previewPageFor(path string, convID int) {
 	if path == "" {
 		return
@@ -209,10 +257,53 @@ func (a *app) previewPageFor(path string, convID int) {
 	a.previewMu.Unlock()
 	a.panel.Set(true)
 	a.panelTab.Set(tabPreview)
+	same := a.previewAddr.Peek() == path
 	a.previewAddr.Set(path)
 	a.previewNote.Set("")
-	url := artifactScheme + "://localhost/a/" + id
+	if same && a.reloadPreviewView() {
+		return
+	}
+	url := artifactScheme + "://localhost/a/" + id + "/"
 	a.loadInPreview(url)
+}
+
+// reloadPreviewView loads the preview page again when it is already made,
+// and reports whether it did. A page on show again (the same version pressed
+// twice, the preview refreshed) is read from disk again instead of being
+// left as it was.
+func (a *app) reloadPreviewView() bool {
+	v := a.currentPreview()
+	if v == nil || v.IsDestroyed() {
+		return false
+	}
+	go func() {
+		v.Page().Reload()
+	}()
+	return true
+}
+
+// reloadPreview shows the previewed file as it stands on disk now, whether
+// the turn changed it through a tool or a shell command, or another program
+// changed it.
+func (a *app) reloadPreview() {
+	path := a.previewAddr.Peek()
+	if path == "" {
+		return
+	}
+	if a.reloadPreviewView() {
+		return
+	}
+	a.previewPage(path)
+}
+
+// reloadOpenPreview reloads the page the preview panel is showing, if it is
+// on show, so a change a turn made without write_file or edit_file (a shell
+// command, a build) reaches the page when the turn ends.
+func (a *app) reloadOpenPreview() {
+	if a.previewAddr.Peek() == "" || !a.panel.Get() || a.panelTab.Peek() != tabPreview {
+		return
+	}
+	a.reloadPreview()
 }
 
 // loadInPreview loads target in the preview page, making it the first time.
@@ -362,6 +453,9 @@ func (a *app) previewPanel() {
 				return filepath.Base(addr)
 			}).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(fgText),
 				s.MaxLines(1), s.Grow(1), s.MinWidth(0))
+			ui.Show(func() bool { return a.previewAddr.Get() != "" }, func() {
+				a.iconButton(tr("Reload", "刷新"), kit.RefreshIcon, a.reloadPreview)
+			}, nil)
 			ui.Text(tr("untrusted", "不受信任")).Style(s.FontSize(10), s.TextColor(fgMuted),
 				s.Padding(2, 7), s.Radius(999), s.Background(bgField))
 		})

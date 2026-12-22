@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/microsoft/agent-framework-go/message"
 
 	"yy/internal/snapshot"
+	"yy/internal/tools"
 	"yy/internal/transcript"
 )
 
@@ -125,13 +127,78 @@ func TestArtifactPreviewServesWithPolicy(t *testing.T) {
 		t.Fatalf("Content-Type = %q, want text/html", got)
 	}
 	csp := w.Header().Get("Content-Security-Policy")
-	for _, want := range []string{"default-src 'none'", "connect-src 'self'", "script-src 'unsafe-inline'"} {
+	for _, want := range []string{"default-src 'none'", "connect-src 'self'", "img-src 'self' data:",
+		"script-src 'self' 'unsafe-inline'", "frame-ancestors 'none'"} {
 		if !strings.Contains(csp, want) {
 			t.Fatalf("CSP %q does not contain %q", csp, want)
 		}
 	}
 	if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+}
+
+// TestArtifactPreviewServesSiblingFiles checks a page loads the files beside
+// it (a picture or style sheet named by a relative path) from the artifact's
+// own folder, and that nothing outside that folder is reachable.
+func TestArtifactPreviewServesSiblingFiles(t *testing.T) {
+	registerArtifactScheme()
+	dir := t.TempDir()
+	web := filepath.Join(dir, "web")
+	assets := filepath.Join(web, "assets")
+	if err := os.MkdirAll(assets, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(web, "index.html")
+	if err := os.WriteFile(page, []byte(`<img src="logo.png"><img src="assets/icon.png">`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	logo := []byte("\x89PNG\r\n\x1a\nlogo")
+	if err := os.WriteFile(filepath.Join(web, "logo.png"), logo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	icon := []byte("\x89PNG\r\n\x1a\nicon")
+	if err := os.WriteFile(filepath.Join(assets, "icon.png"), icon, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(dir, "secret.txt")
+	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := artifactID(page)
+
+	w := httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("GET", "http://yyart/a/"+id+"/logo.png", nil))
+	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), logo) {
+		t.Fatalf("sibling logo = %d %q, want the file", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/png") {
+		t.Fatalf("sibling Content-Type = %q, want image/png", ct)
+	}
+	w = httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("GET", "http://yyart/a/"+id+"/assets/icon.png", nil))
+	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), icon) {
+		t.Fatalf("nested sibling = %d %q, want the file", w.Code, w.Body.String())
+	}
+	for _, bad := range []string{
+		"/a/" + id + "/../secret.txt",
+		"/a/" + id + "/assets/../../secret.txt",
+		"/a/" + id + "/..%2fsecret.txt",
+		"/a/" + id + "/missing.png",
+		"/a/" + id + "/assets",
+		"/a/" + id + "/assets/",
+	} {
+		w = httptest.NewRecorder()
+		serveArtifact(w, httptest.NewRequest("GET", "http://yyart"+bad, nil))
+		if w.Code != 404 {
+			t.Fatalf("GET %s = %d, want 404", bad, w.Code)
+		}
+	}
+	// The page itself serves at the folder URL a relative path resolves from.
+	w = httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("GET", "http://yyart/a/"+id+"/", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "logo.png") {
+		t.Fatalf("page at /a/<id>/ = %d %q, want the page", w.Code, w.Body.String())
 	}
 }
 
@@ -234,6 +301,80 @@ func TestReloadArtifactReloadsOnlyShownPage(t *testing.T) {
 	}
 	if note := a.previewNote.Peek(); note == "" {
 		t.Fatal("reload of the shown file did not load the page again")
+	}
+}
+
+// TestReloadOpenPreviewOnlyWhenShown checks the reload a turn or /undo asks
+// for: it reloads the preview only while the preview tab is the one on show.
+func TestReloadOpenPreviewOnlyWhenShown(t *testing.T) {
+	dir := t.TempDir()
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, _ := projectApp(t, dir, baseURL)
+	page := filepath.Join(dir, "a.html")
+	a.panel.Set(true)
+	a.panelTab.Set(tabDoc)
+	a.previewAddr.Set(page)
+	a.reloadOpenPreview()
+	if note := a.previewNote.Peek(); note != "" {
+		t.Fatalf("reloadOpenPreview touched a preview that is not on show: %q", note)
+	}
+	a.panelTab.Set(tabPreview)
+	a.reloadOpenPreview()
+	if note := a.previewNote.Peek(); note == "" {
+		t.Fatal("reloadOpenPreview did not reload the page on show")
+	}
+}
+
+// TestTurnEndRefreshesShellEditedArtifact checks a turn that changes a page
+// with a shell command instead of write_file or edit_file: when the turn
+// ends, the card's versions include the file as it stands now, and the
+// preview showing it is loaded again.
+func TestTurnEndRefreshesShellEditedArtifact(t *testing.T) {
+	isolateProfile(t)
+	sh, err := tools.FindShell("")
+	if err != nil {
+		t.Skipf("no shell to run the command: %v", err)
+	}
+	write := "printf '<h1>two</h1>' > index.html"
+	if strings.HasPrefix(sh.Name, "pwsh") || strings.HasPrefix(sh.Name, "powershell") {
+		write = "Set-Content -NoNewline -Path index.html -Value '<h1>two</h1>'"
+	}
+	dir := t.TempDir()
+	page := filepath.Join(dir, "index.html")
+	one, _ := json.Marshal(map[string]string{"path": "index.html", "content": "<h1>one</h1>"})
+	args, _ := json.Marshal(map[string]string{"command": write})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(one)}},
+		modelTurn{text: "wrote it"},
+		modelTurn{call: &modelCall{id: "call-2", name: "bash", args: string(args)}},
+		modelTurn{text: "changed it from the shell"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendPrompt(t, tt, "write a page")
+	waitTurnDone(t, tt, a, 2)
+
+	// Open the page in the preview, then change it with a shell command.
+	a.panel.Set(true)
+	a.panelTab.Set(tabPreview)
+	a.previewAddr.Set(page)
+	a.previewNote.Set("")
+	sendPrompt(t, tt, "change the page from the shell")
+	waitTurnDone(t, tt, a, 4)
+	tt.Frame()
+
+	var card *artifact
+	for _, t := range a.turns.Peek() {
+		if t.artifacts != nil {
+			if list := t.artifacts.Peek(); len(list) > 0 {
+				card = list[0]
+			}
+		}
+	}
+	if card == nil || len(card.versions) != 2 || !card.versions[1].Current || card.versions[1].Path != page {
+		t.Fatalf("card versions after the shell change = %+v, want the snapshot and the current file", card)
+	}
+	if note := a.previewNote.Peek(); note == "" {
+		t.Fatal("the preview showing the shell-edited page was not loaded again at turn end")
 	}
 }
 

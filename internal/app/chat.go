@@ -368,6 +368,16 @@ func (a *app) done(t *turn) {
 		a.now.Set(time.Now())
 		a.refreshChats()
 		a.refreshTodos()
+		// A turn can change files without write_file or edit_file (a shell
+		// command, a build): refresh the cards' versions and reload the
+		// preview when this chat is on show, so the cards and the page match
+		// the files as they stand now.
+		if c != nil {
+			a.refreshArtifactVersions(c.id)
+			if a.cur == c {
+				a.reloadOpenPreview()
+			}
+		}
 		// A reply that arrives while the window is hidden or showing another
 		// chat raises a notification; clicking it brings yy back to the chat.
 		if c != nil && !c.deleted {

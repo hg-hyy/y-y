@@ -244,6 +244,27 @@ func commitmentArtifactUntrustedPreview(t *testing.T) {
 	if !strings.Contains(csp, "connect-src 'self'") || strings.Contains(csp, "connect-src 'none'") {
 		t.Fatalf("preview CSP %q must let the page reach its own origin only", csp)
 	}
+	if !strings.Contains(csp, "img-src 'self' data:") {
+		t.Fatalf("preview CSP %q must let a page load files in its own folder and data: images", csp)
+	}
+	// A page loads a file beside it, and never one outside its own folder.
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), []byte("png"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(filepath.Dir(dir), filepath.Base(dir)+"-outside.txt")
+	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w = httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("GET", "http://yyart/a/"+id+"/pic.png", nil))
+	if w.Code != http.StatusOK || w.Body.String() != "png" {
+		t.Fatalf("a file in the artifact's folder = %d %q, want 200 png", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("GET", "http://yyart/a/"+id+"/../"+filepath.Base(outside), nil))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("a path leaving the artifact's folder = %d, want 404", w.Code)
+	}
 	a := &app{}
 	artifactClaim(id, a, 1)
 	w = httptest.NewRecorder()

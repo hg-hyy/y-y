@@ -267,10 +267,10 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 模型写的 HTML / SVG 产物不在可信 WebView 里打开：<!-- commitment:artifact-untrusted-preview -->
 
 - 独立 WebView：`PageOptions{Untrusted: true, DevTools: DevToolsDisabled, PreloadScript: artifactPreloadScript}`（`internal/app/artifactpreview.go`），页面调不到任何 Go 方法、开不了窗口、下载不了、跨不了源；
-- `yyart://` 自定义 scheme 只按登记过的 id 取文件（不接受路径），响应带 `Content-Type`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store` 与 CSP（`default-src 'none'`、`connect-src 'self'`、`img-src data:`、`frame-ancestors 'none'`，只允许内联样式与内联脚本），单文件上限 2 MiB；
+- `yyart://` 自定义 scheme 只按登记过的 id 取文件（不接受任意路径）：页面地址是 `yyart://localhost/a/<id>/`，页面可用相对路径加载与它同一文件夹（含子文件夹）里的图片、样式、脚本与字体（`/a/<id>/<相对路径>`，逐段校验并拒绝 `..`、反斜杠与符号链接，同样受 2 MiB 单文件上限约束），文件夹之外一律 404；响应带 `Content-Type`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store` 与 CSP（`default-src 'none'`、`connect-src 'self'`、`img-src 'self' data:`、`style-src 'self' 'unsafe-inline'`、`font-src 'self' data:`、`script-src 'self' 'unsafe-inline'`、`media-src 'self' data:`、`frame-ancestors 'none'`），单文件上限 2 MiB；
 - 页面唯一能向外做的是把一条文本发回打开它的聊天：预加载脚本定义 `window.yy.send(text)`，向自己的来源 `POST /a/<id>/act`；handler 只接受**正在显示该产物的预览页**发来的请求（`mygo.CallerPage` 与预览页比对，其他页面、无调用者 403，未打开过的 id 404），请求体只认一个 JSON 对象 `{"text":"..."}`（≤4 KB、≤2000 字符，未知字段与多余内容拒绝），同一产物 1 秒最多一条（429）；文本作为**用户消息**进入打开该产物的聊天（只在那个聊天仍显示时；切换聊天即作废，403 或丢弃），走与输入框相同的发送路径（运行中排队为 steer、未信任文件夹先问信任），但以 `/` 开头的行只当普通文本，不解析成 yy 命令；页面不能指定工具名或参数、不能调用 Go 方法，响应 204 无内容，页面不渲染任何返回（`internal/app/artifactaction.go`）；
 - 浏览器页签仍是可信视图（运行真实网页与 `browser_*` 工具）；地址栏只把本地 HTML 文件当 `file://` 页面打开，本地 SVG 不算；模型产物只走不受信任预览，两条路径不共用 WebView；
-- `TestPreviewViewIsUntrusted` 钉住 `Untrusted` 与禁用 DevTools，`TestPreviewNeverUsesTrustedBrowser` 钉住产物不进可信浏览器、本地 SVG 不进地址栏路径，`TestServeArtifactBoundaries` 钉住 404/405/HEAD/超限/`frame-ancestors`，`TestArtifactAction*` 钉住回写端点的调用者、请求体、限频与聊天归属，`TestSecurityCommitments` 的 `artifact-untrusted-preview` 检查预加载脚本、CSP `connect-src 'self'` 与无预览页调用者的 POST 被拒。
+- `TestPreviewViewIsUntrusted` 钉住 `Untrusted` 与禁用 DevTools，`TestPreviewNeverUsesTrustedBrowser` 钉住产物不进可信浏览器、本地 SVG 不进地址栏路径，`TestServeArtifactBoundaries` 钉住 404/405/HEAD/超限/`frame-ancestors`，`TestArtifactPreviewServesSiblingFiles` 钉住同目录资源可加载、越出文件夹与符号链接一律 404，`TestArtifactAction*` 钉住回写端点的调用者、请求体、限频与聊天归属，`TestSecurityCommitments` 的 `artifact-untrusted-preview` 检查预加载脚本、CSP `connect-src 'self'` 与 `img-src 'self' data:`、同目录资源的边界与无预览页调用者的 POST 被拒。
 
 ## 4. 密钥、文件权限与明文数据
 

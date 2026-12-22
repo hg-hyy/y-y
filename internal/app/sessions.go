@@ -419,7 +419,9 @@ func (a *app) undoFiles() {
 	}
 	// The Diff tab shows the restored changes marked undone.
 	a.refreshDiff()
-	// The cards show the file as it stands now and the snapshots that remain.
+	// The cards show the file as it stands now and the snapshots that remain,
+	// and a preview showing a restored page loads it again.
 	a.refreshArtifactVersions(c.id)
+	a.reloadOpenPreview()
 	a.notice("/undo", msg)
 }
