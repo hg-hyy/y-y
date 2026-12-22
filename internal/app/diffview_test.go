@@ -344,7 +344,9 @@ func TestDiffTabConfigName(t *testing.T) {
 // "after\n" in the shell the app runs it in. PowerShell has no printf
 // built-in: a printf.exe picked up from another toolchain on PATH can start
 // after the redirection truncated the file and leave it empty, so the
-// PowerShell form writes the bytes itself.
+// PowerShell form writes the bytes itself. It uses Set-Content rather than
+// [IO.File]::WriteAllText: the .NET write APIs are a dangerous command and
+// would stop for approval in Auto mode instead of running.
 func shellWriteNote(t *testing.T) string {
 	t.Helper()
 	sh, err := tools.FindShell("")
@@ -352,7 +354,7 @@ func shellWriteNote(t *testing.T) string {
 		t.Skipf("no shell to run the command: %v", err)
 	}
 	if strings.HasPrefix(sh.Name, "pwsh") || strings.HasPrefix(sh.Name, "powershell") {
-		return "[IO.File]::WriteAllText('note.txt', 'after' + [char]10)"
+		return "Set-Content -NoNewline -Path note.txt -Value \"after`n\""
 	}
 	return "printf 'after\\n' > note.txt"
 }
