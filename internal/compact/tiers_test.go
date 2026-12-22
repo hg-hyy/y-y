@@ -346,6 +346,87 @@ func TestTiersPruneSavesTokensOn20kOutput(t *testing.T) {
 	}
 }
 
+// TestTiersCollapseWithoutSummaryDegrades checks that a history past the
+// collapse threshold with no summarizer still collapses: the newest messages
+// stay, older ones are dropped, and a [Summary] notice says plainly that no
+// summary was made, instead of leaving the history over the window.
+func TestTiersCollapseWithoutSummaryDegrades(t *testing.T) {
+	c := New(Config{WindowTokens: 10000, Tiers: true}, nil)
+	items := toolHistory(8, 4500, 2000)
+	if p := c.percent(items); p < TierCollapsePercent {
+		t.Fatalf("history is at %d%% of the window, want at least %d%%", p, TierCollapsePercent)
+	}
+	out, res, err := c.Compact(context.Background(), items, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Compacted || res.Tier != "collapse" {
+		t.Fatalf("result = %+v, want the collapse layer", res)
+	}
+	if len(out) == 0 || !strings.HasPrefix(out[0].String(), "[Summary]\n") {
+		t.Fatalf("first collapsed message is not the summary notice: %v", out)
+	}
+	if !strings.Contains(out[0].String(), "without a summary") {
+		t.Fatalf("notice does not say the history went without a summary:\n%s", out[0].String())
+	}
+	if !strings.Contains(res.Summary, "without a summary") {
+		t.Fatalf("result summary does not carry the note:\n%s", res.Summary)
+	}
+	if len(out) >= len(items) {
+		t.Fatalf("collapse kept %d of %d messages", len(out), len(items))
+	}
+	if len(out) > 1+tierCollapseKeepMessages+3 {
+		t.Fatalf("collapse kept %d messages, want the notice plus the newest few", len(out))
+	}
+	last := out[len(out)-1]
+	fr, ok := last.Contents[0].(*message.FunctionResultContent)
+	if !ok || !strings.Contains(fr.Result.(string), "line 000:") {
+		t.Fatalf("newest tool result was not kept: %.80q", last.String())
+	}
+}
+
+// TestTiersForceCollapsesWithSummary checks a forced compaction (/compact)
+// runs the collapse layer when the history already carries a summary, even
+// below the collapse threshold, and leaves a short history without a summary
+// untouched.
+func TestTiersForceCollapsesWithSummary(t *testing.T) {
+	sum := &countingSummarizer{}
+	c := New(Config{WindowTokens: 10000, Tiers: true}, sum)
+	items := append([]*message.Message{msg(message.RoleAssistant, "[Summary]\n## Goal\nkeep going")},
+		toolHistory(3, 0, 100)...)
+	if p := c.percent(items); p >= TierCollapsePercent {
+		t.Fatalf("history is at %d%%, the test wants it below the collapse threshold", p)
+	}
+	out, res, err := c.Compact(context.Background(), items, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Compacted || res.Tier != "collapse" {
+		t.Fatalf("result = %+v, want the collapse layer on a forced run with a summary", res)
+	}
+	if len(out) == 0 || !strings.HasPrefix(out[0].String(), "[Summary]\n") {
+		t.Fatalf("first message is not the summary: %v", out)
+	}
+	if !strings.Contains(out[0].String(), "older history dropped") {
+		t.Fatalf("summary does not note the dropped range:\n%s", out[0].String())
+	}
+	if len(out) >= len(items) {
+		t.Fatalf("forced collapse kept %d of %d messages", len(out), len(items))
+	}
+
+	// A single-group history with no summary has nothing to summarize and
+	// nothing to collapse, so a forced run leaves it alone.
+	short := New(Config{WindowTokens: 10000, Tiers: true}, &countingSummarizer{})
+	small := []*message.Message{msg(message.RoleUser, "hello")}
+	out, res, err = short.Compact(context.Background(), small, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Compacted || len(out) != len(small) {
+		t.Fatalf("forced run changed a short history without a summary: %+v", res)
+	}
+}
+
 // TestTruncateToolResultCountsRunes is the A5/F8 regression: the prune
 // threshold and the marker must both count runes, so a CJK result is judged
 // by its character count and the reported number is accurate.

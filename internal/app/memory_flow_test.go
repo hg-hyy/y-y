@@ -297,6 +297,52 @@ func TestCompactionReinjectsContextWithMemory(t *testing.T) {
 	}
 }
 
+// TestCompactionPruneDoesNotDuplicateContext checks a prune-only compaction
+// pass keeps the first message and its <context> block as they are instead
+// of stacking a second copy after it: after four turns of large reads the
+// transcript carries exactly one <context> block.
+func TestCompactionPruneDoesNotDuplicateContext(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "big.txt"), strings.Repeat("line of text 0123456789 abcdefghij\n", 45))
+	writeModelsJSON(t, `{"tiny":{"input":1,"output":1,"context_window":3000}}`)
+	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "c1", name: "read_file", args: `{"path":"big.txt"}`}},
+		modelTurn{text: "first answer"},
+		modelTurn{call: &modelCall{id: "c2", name: "read_file", args: `{"path":"big.txt"}`}},
+		modelTurn{text: "second answer"},
+		modelTurn{call: &modelCall{id: "c3", name: "read_file", args: `{"path":"big.txt"}`}},
+		modelTurn{text: "third answer"},
+		modelTurn{call: &modelCall{id: "c4", name: "read_file", args: `{"path":"big.txt"}`}},
+		modelTurn{text: "fourth answer"},
+	)
+	yes := true
+	a, tt := appInProject(t, dir, baseURL, &yes, func(cfg *config) {
+		cfg.Model = "tiny"
+		cfg.Compaction = compactionConfig{Enabled: boolPtr(true), Percent: 70, KeepRecentTokens: 200}
+	})
+	for i, prompt := range []string{"one", "two", "three", "four"} {
+		sendPrompt(t, tt, prompt)
+		waitTurnDone(t, tt, a, (i+1)*2)
+	}
+	if n := summaryRequests(fm); n != 0 {
+		t.Fatalf("summarizer requests = %d, want 0 so only the prune layer ran", n)
+	}
+	saved := savedTexts(t, a.cur.store.Path())
+	contexts := 0
+	for _, s := range saved {
+		if strings.Contains(s, "<context>") {
+			contexts++
+		}
+	}
+	if contexts != 1 {
+		t.Fatalf("the transcript carries %d <context> blocks, want 1: %q", contexts, saved)
+	}
+	if len(saved) == 0 || !strings.HasPrefix(saved[0], "user:<context>") {
+		t.Fatalf("the first message is not the original context message: %q", saved)
+	}
+}
+
 // TestMemoryIndexTruncationInContext checks a large project memory says so
 // in the <memory> block instead of silently dropping entries.
 func TestMemoryIndexTruncationInContext(t *testing.T) {

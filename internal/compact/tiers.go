@@ -95,13 +95,17 @@ func (c *Compactor) compactTiers(ctx context.Context, items []*message.Message, 
 			}
 		}
 	}
-	if c.percent(work) >= c.cfg.collapsePercent() {
+	if c.percent(work) >= c.cfg.collapsePercent() || (force && hasSummary(work)) {
 		if out, note, changed := hardCollapse(work); changed {
 			work = out
 			res.Compacted = true
 			res.Tier = "collapse"
 			if note != "" {
-				res.Summary = strings.TrimRight(res.Summary, "\n") + "\n\n" + note
+				if res.Summary == "" {
+					res.Summary = note
+				} else {
+					res.Summary = strings.TrimRight(res.Summary, "\n") + "\n\n" + note
+				}
 			}
 		}
 	}
@@ -255,45 +259,53 @@ func prunedSaverFrom(ctx context.Context) func(callID, full string) string {
 	return save
 }
 
+// summaryGroupIndex returns the index of the first summary group in index: a
+// group the framework marked as a summary, or one holding a message that
+// starts with "[Summary]\n". It returns -1 when the history has none.
+func summaryGroupIndex(index *compaction.MessageIndex) int {
+	for i, g := range index.Groups {
+		if g.Kind == compaction.GroupKindSummary {
+			return i
+		}
+	}
+	for i, g := range index.Groups {
+		for _, m := range g.Messages {
+			if m != nil && strings.HasPrefix(m.String(), "[Summary]\n") {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// hasSummary reports whether items carry a summary message.
+func hasSummary(items []*message.Message) bool {
+	return summaryGroupIndex(compaction.CreateMessageIndex(items, tokenCounter{})) >= 0
+}
+
 // hardCollapse keeps the summary, the system messages and the newest
 // tierCollapseKeepMessages non-system messages, dropping every older group
 // whole so tool calls stay paired with their results. The summary gets a
-// note naming the range that was dropped. It reports the note and whether
-// anything changed.
+// note naming the range that was dropped; without a summary the collapse
+// still runs and leaves a [Summary] notice saying the older history went
+// without one, so a history over the window never stays past it. It reports
+// the note and whether anything changed.
 func hardCollapse(items []*message.Message) ([]*message.Message, string, bool) {
 	index := compaction.CreateMessageIndex(items, tokenCounter{})
-	summaryIdx := -1
+	summaryIdx := summaryGroupIndex(index)
+	keep := make(map[int]bool, len(index.Groups))
 	for i, g := range index.Groups {
-		if g.Kind == compaction.GroupKindSummary {
-			summaryIdx = i
-			break
+		if g.Kind == compaction.GroupKindSystem {
+			keep[i] = true
 		}
 	}
-	if summaryIdx < 0 {
-		for i, g := range index.Groups {
-			for _, m := range g.Messages {
-				if m != nil && strings.HasPrefix(m.String(), "[Summary]\n") {
-					summaryIdx = i
-					break
-				}
-			}
-			if summaryIdx >= 0 {
-				break
-			}
-		}
+	if summaryIdx >= 0 {
+		keep[summaryIdx] = true
 	}
-	if summaryIdx < 0 {
-		return items, "", false
-	}
-	keep := map[int]bool{summaryIdx: true}
 	keptMsgs := 0
 	for i := len(index.Groups) - 1; i >= 0 && keptMsgs < tierCollapseKeepMessages; i-- {
 		g := index.Groups[i]
-		if g.Kind == compaction.GroupKindSystem {
-			keep[i] = true
-			continue
-		}
-		if i == summaryIdx {
+		if keep[i] || i == summaryIdx {
 			continue
 		}
 		keep[i] = true
@@ -319,10 +331,18 @@ func hardCollapse(items []*message.Message) ([]*message.Message, string, bool) {
 		return items, "", false
 	}
 	note := collapseNote(minTurn, maxTurn, len(dropped))
-	out := make([]*message.Message, 0, len(items)-len(dropped))
+	if summaryIdx < 0 {
+		note = collapseNoSummaryNote(minTurn, maxTurn, len(dropped))
+	}
+	out := make([]*message.Message, 0, len(items)-len(dropped)+1)
+	inserted := false
 	for i, g := range index.Groups {
 		if !keep[i] {
 			continue
+		}
+		if summaryIdx < 0 && !inserted && g.Kind != compaction.GroupKindSystem {
+			out = append(out, collapseNotice(note))
+			inserted = true
 		}
 		for _, m := range g.Messages {
 			if i == summaryIdx && m != nil {
@@ -331,6 +351,9 @@ func hardCollapse(items []*message.Message) ([]*message.Message, string, bool) {
 			}
 			out = append(out, m)
 		}
+	}
+	if summaryIdx < 0 && !inserted {
+		out = append(out, collapseNotice(note))
 	}
 	return out, note, true
 }
@@ -347,6 +370,31 @@ func collapseNote(minTurn, maxTurn, dropped int) string {
 		}
 	}
 	return fmt.Sprintf("(older history dropped: %s%d messages)", span, dropped)
+}
+
+// collapseNoSummaryNote is the note a collapse without a summary records:
+// it names the dropped range and says plainly that no summary was made.
+func collapseNoSummaryNote(minTurn, maxTurn, dropped int) string {
+	span := ""
+	if minTurn >= 0 && maxTurn >= 0 {
+		if minTurn == maxTurn {
+			span = fmt.Sprintf("turn %d, ", minTurn)
+		} else {
+			span = fmt.Sprintf("turns %d-%d, ", minTurn, maxTurn)
+		}
+	}
+	return fmt.Sprintf("(older history dropped without a summary: %s%d messages)", span, dropped)
+}
+
+// collapseNotice is the summary-shaped message a collapse without a summary
+// puts in front of the newest messages, so the model sees the older history
+// is gone and no summary replaced it. The [Summary] prefix lets a later
+// collapse find and annotate it like any other summary.
+func collapseNotice(note string) *message.Message {
+	return &message.Message{
+		Role:     message.RoleAssistant,
+		Contents: message.Contents{&message.TextContent{Text: "[Summary]\n" + note}},
+	}
 }
 
 // annotateSummary clones the summary message and appends the collapse note

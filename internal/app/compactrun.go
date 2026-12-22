@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/microsoft/agent-framework-go/message"
 
@@ -48,7 +49,11 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 	}
 	if res.Compacted {
 		if c != nil && !(a.approval != nil && a.mode() == approval.Unsafe) {
-			if block := a.contextBlock(c); block != "" {
+			// A prune-only pass leaves the first message (with its <context>
+			// block) in place, so putting a fresh block after it would stack
+			// duplicates on every prune. Only inject when the first message
+			// no longer carries the block, e.g. after a summary replaced it.
+			if block := a.contextBlock(c); block != "" && !hasContextBlock(out) {
 				note := userMessage(block, nil)
 				if len(out) > 0 {
 					out = append([]*message.Message{out[0], note}, out[1:]...)
@@ -60,6 +65,21 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 		store.Compact(out)
 	}
 	return res, nil
+}
+
+// hasContextBlock reports whether the first message already starts with a
+// <context> block, in which case a compaction pass that kept it must not
+// add another copy.
+func hasContextBlock(items []*message.Message) bool {
+	if len(items) == 0 || items[0] == nil {
+		return false
+	}
+	for _, c := range items[0].Contents {
+		if tc, ok := c.(*message.TextContent); ok && tc != nil {
+			return strings.HasPrefix(strings.TrimSpace(tc.Text), "<context>")
+		}
+	}
+	return false
 }
 
 // compactFailedToast tells the person in the window that the summary could
