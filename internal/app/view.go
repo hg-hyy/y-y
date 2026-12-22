@@ -80,6 +80,8 @@ type app struct {
 	draft *ui.Signal[string]
 	// slashSel is the item of the / menu the keyboard has selected.
 	slashSel *ui.Signal[int]
+	// chatSearch is the /search results panel above the composer (chatsearch.go).
+	chatSearch chatSearchState
 	// The message being edited in place: its turn id (0 for none) and the
 	// text buffer. Keeping them on the window lets the edit survive the list
 	// rebuilding its rows.
@@ -1032,6 +1034,7 @@ func (a *app) composer() {
 			// is a command or a file mention being typed.
 			ui.DynamicOn(a.slashQuery, a.slashMenu)
 			ui.DynamicOn(a.atQuery, a.atMenu)
+			ui.DynamicOn(a.searchPanelKey, a.searchPanelFor)
 			ui.Column().Style(s.Padding(8, 11), s.Radius(20), s.Background(bgField),
 				s.BorderWidth(1), s.BorderColor(fgBorder), s.Gap(2)).Children(func() {
 				a.attachmentBar()

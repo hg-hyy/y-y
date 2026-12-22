@@ -93,6 +93,8 @@ func (a *app) beginSendIn(c *conversation, text string) {
 	if c == nil {
 		return
 	}
+	// A new message takes the composer back from a /search results panel.
+	a.closeSearchPanel()
 	// The chat is active again: write any finished turn still waiting for
 	// its idle window now, before this message becomes the new task.
 	a.flushAutoWorklog(c.id)

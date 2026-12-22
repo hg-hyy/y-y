@@ -20,6 +20,7 @@ func builtinSlashItems() []slashItem {
 		{"/new", tr("Start a new chat", "开始新聊天")},
 		{"/clear", tr("Clear this chat's messages", "清空当前聊天的消息")},
 		{"/resume", tr("Resume a chat: /resume [name or id]", "恢复聊天：/resume [名称或 ID]")},
+		{"/search", tr("Search chat history: /search <words> [--all] [--tools]", "搜索聊天记录：/search <关键词> [--all] [--tools]")},
 		{"/fork", tr("Fork this chat", "复制并分叉当前聊天")},
 		{"/rename", tr("Rename this chat: /rename <name>", "重命名当前聊天：/rename <名称>")},
 		{"/undo", tr("Undo the last turn's file changes", "撤销上一轮的文件修改")},
@@ -148,6 +149,9 @@ func (a *app) completeSlash() bool {
 // composerKey handles the keys pressed in the composer: sending, completing
 // the / or @ menu with Tab or Enter, and moving in them with Up and Down.
 func (a *app) composerKey(k ui.TextKey) bool {
+	if a.searchKey(k) {
+		return true
+	}
 	if a.isSendKey(k.Key, k.Mods) {
 		if a.completeSlash() {
 			return true

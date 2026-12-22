@@ -58,6 +58,17 @@ func parseItems(raw []byte) ([]*message.Message, error) {
 	return items, nil
 }
 
+// ReadItems reads dir's transcript.json as it is, without repairing or
+// writing anything: a missing or unreadable file is an error. It is the
+// read-only counterpart of Open, for scanning chats (chat search).
+func ReadItems(dir string) ([]*message.Message, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, transcriptFile))
+	if err != nil {
+		return nil, err
+	}
+	return parseItems(raw)
+}
+
 func hash(raw []byte) string {
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])

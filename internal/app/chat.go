@@ -217,6 +217,9 @@ func (a *app) command(text string) bool {
 	case "/resume":
 		a.resumeCommand(commandArg(text, fields[0]))
 		return true
+	case "/search":
+		a.searchCommand(text, commandArg(text, fields[0]))
+		return true
 	case "/fork":
 		a.forkChat()
 		return true

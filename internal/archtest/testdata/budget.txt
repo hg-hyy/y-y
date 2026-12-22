@@ -228,7 +228,12 @@ cmd/yyrelay 142 0
 # clears and leaves the field on Escape (sidebarfilter.go, sidebar.go); the
 # queued-message view moves out of view.go (queuedview.go) to keep that file
 # under its allowlist cap; tests.
-internal/app 36355 36861
+# internal/app prod 36355 -> 36838, test 36861 -> 37274: chat search L2 -
+# /search scans the transcripts read-only, groups matches by chat with turn
+# numbers and snippets, leaves out side chats unless --all and tool output
+# unless --tools, skips unreadable transcripts with a note, and Enter jumps to
+# the turn (chatsearch.go, slash.go, chat.go, send.go, view.go); tests.
+internal/app 36838 37274
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -821,7 +826,9 @@ internal/orchestrator 1769 987
 # transcript.last_good.json (or kept aside as transcript.corrupt.json) with a
 # note, saves log failures, writeAtomic fsyncs the file and the folder, file
 # helpers moved to fileio.go, with tests.
-internal/transcript 1327 1026
+# internal/transcript prod 1327 -> 1338: ReadItems reads a transcript as it is
+# without repairing or writing it, for chat search.
+internal/transcript 1338 1026
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.
 # internal/yyhome prod 147 -> 320, test 117 -> 212: low-integrity profile (integrity_windows.go, StateDir, settings seeding) with low_test.go.
 # internal/yyhome prod 320 -> 330: ForceNormalProfile lets the read-only eval
