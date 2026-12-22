@@ -43,6 +43,9 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 	if blocked := guard.BlockedProgram(name, argsJSON); blocked != "" {
 		return Decision{Verdict: Deny, Reason: programBlockedReason(blocked)}
 	}
+	if m != Unsafe && fetchURLSecrets(name, argsJSON) {
+		return Decision{Verdict: Ask, Reason: fetchSecretsReason}
+	}
 	if d, ok := guardListDecision(m, name, argsJSON); ok {
 		return d
 	}

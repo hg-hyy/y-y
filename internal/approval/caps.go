@@ -137,6 +137,9 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 	if blocked := guard.BlockedProgram(name, argsJSON); blocked != "" {
 		return Decision{Verdict: Deny, Reason: programBlockedReason(blocked)}
 	}
+	if m != Unsafe && fetchURLSecrets(name, argsJSON) {
+		return Decision{Verdict: Ask, Reason: fetchSecretsReason}
+	}
 	if d, ok := guardListDecision(m, name, argsJSON); ok {
 		return d
 	}
@@ -166,7 +169,11 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 			return Decision{Verdict: Ask, Reason: reason}
 		}
 	}
-	if op, p, ok := pathCall(name, argsJSON); ok && ws.Root != "" {
+	if op, p, ok := pathCall(name, argsJSON); ok {
+		// The path rules run even when the workspace root is empty: the
+		// floor rules (hosts, keys, yy's own data) name absolute locations
+		// and must hold without a root, and an unmatched write falls back to
+		// ask/deny rather than silently allowing.
 		d := sandbox.NewRuleset(ws.Root).DecideForMode(ws.Mode, op, p)
 		switch d.Verdict {
 		case sandbox.Deny:
@@ -212,6 +219,9 @@ func ruleReason(d sandbox.Decision) string {
 // DecideCaps applies the capability table for the mode. CapMeta is refused
 // in every mode, including unsafe.
 func DecideCaps(m Mode, caps Capability, name, argsJSON string) Decision {
+	if m != Unsafe && fetchURLSecrets(name, argsJSON) {
+		return Decision{Verdict: Ask, Reason: fetchSecretsReason}
+	}
 	if caps.Has(CapMeta) {
 		return Decision{Verdict: Deny, Reason: "this call would change yy's own metadata, which no mode allows"}
 	}
@@ -308,6 +318,21 @@ func decide(ctx context.Context, m Mode, name, argsJSON string) Decision {
 	return m.Decide(name, argsJSON)
 }
 
+// fetchURLSecrets reports whether a fetch_url call's URL looks like it
+// carries a credential or points at a key file (token=, password=, .env,
+// id_rsa, ...). Such a fetch asks in every mode but unsafe, even in auto:
+// the URL itself would send the secret out and land in logs.
+func fetchURLSecrets(name, argsJSON string) bool {
+	if strings.ToLower(strings.TrimSpace(name)) != "fetch_url" {
+		return false
+	}
+	return policy.MentionsSecrets(stringArg(argsJSON, "url"))
+}
+
+// fetchSecretsReason is the ask reason for a fetch_url whose URL mentions
+// credentials.
+const fetchSecretsReason = "the URL may carry a credential (token, password, key or .env path); confirm before fetching"
+
 // MemoryGlobalWrite reports whether a memory tool call writes the global
 // scope, which every project shares: the scope argument names "global", or
 // it is empty and the chat has no project folder (so global is the default).
@@ -361,7 +386,7 @@ func RememberKey(name, argsJSON string) string {
 		return n + " " + p
 	case "fetch_url", "browser_open":
 		raw := strings.TrimSpace(stringArg(argsJSON, "url"))
-		if raw == "" {
+		if raw == "" || fetchURLSecrets(name, argsJSON) {
 			return ""
 		}
 		if u, err := url.Parse(raw); err == nil && u.Host != "" {
