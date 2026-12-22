@@ -149,6 +149,19 @@ func (a *app) diffPanel() {
 			})
 			a.iconButton(tr("Undo last turn", "撤销上一轮改动"), kit.UndoIcon, a.undoFiles)
 		})
+		// The worktree source is where a worktree chat's branch goes back to
+		// its base: the merge and discard actions sit just under the header.
+		ui.Show(func() bool {
+			return a.diffGitSig().Get().src == srcWorktreeBase && a.cur != nil && a.cur.worktree != ""
+		}, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Padding(0, 10, 6, 10)).Children(func() {
+				ui.Spacer()
+				ui.Button(func() string { return mergeTargetLabel(a.cur) }).
+					OnClick(func() { a.askMergeWorktree(a.cur) })
+				ui.Button(tr("Discard worktree…", "丢弃工作树…")).
+					OnClick(func() { a.askDiscardWorktree(a.cur) })
+			})
+		}, nil)
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Show(func() bool {
 			a.diffGitSig().Get()

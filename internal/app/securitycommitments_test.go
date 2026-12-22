@@ -32,6 +32,7 @@ import (
 	"yy/internal/remote"
 	"yy/internal/sandbox"
 	"yy/internal/seal"
+	"yy/internal/toolsurface"
 	"yy/internal/transcript"
 )
 
@@ -67,6 +68,7 @@ func TestSecurityCommitments(t *testing.T) {
 		"side-readonly":              commitmentSideReadOnly,
 		"red-line":                   commitmentRedLine,
 		"git-readonly":               commitmentGitReadonly,
+		"worktree-merge":             commitmentWorktreeMerge,
 	}
 	for id := range checks {
 		if !found[id] {
@@ -544,6 +546,38 @@ func commitmentGitReadonly(t *testing.T) {
 	for _, ref := range []string{"--output=evil", "a..b", "-x", "a b", "ref@{0}"} {
 		if _, err := resolveGitDiffRef(t.TempDir(), ref); !errors.Is(err, errGitBadRef) {
 			t.Errorf("resolveGitDiffRef(%q) = %v, want errGitBadRef without running git", ref, err)
+		}
+	}
+}
+
+// commitmentWorktreeMerge: merging a worktree branch and discarding a
+// worktree run only from the interface, never as model tools; each asks
+// for confirmation first, holds the project folder's workspace lock, and
+// leaves a line in the audit trail; a conflicting merge is aborted so the
+// project folder is left as it was.
+func commitmentWorktreeMerge(t *testing.T) {
+	for _, name := range toolsurface.Names() {
+		for _, bad := range []string{"worktree", "merge", "discard"} {
+			if strings.Contains(name, bad) {
+				t.Errorf("toolsurface offers the model tool %q: worktree merge and discard stay out of the model's tools", name)
+			}
+		}
+	}
+	src, err := os.ReadFile("worktreeflow.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	for _, want := range []string{
+		"workspacelock.Acquire(mainRoot)",
+		`runGit(mainRoot, "merge", "--no-ff", "--no-edit", c.worktreeBranch)`,
+		`runGit(mainRoot, "merge", "--abort")`,
+		"ui.Dialog(d.flowOpen",
+		`a.auditCurrent(audit.TypeFile, "worktree", "merge", c.worktreeBranch+" -> "+target)`,
+		`a.auditCurrent(audit.TypeFile, "worktree", "discard", branch)`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("worktreeflow.go no longer has %s", want)
 		}
 	}
 }

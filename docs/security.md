@@ -381,6 +381,8 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 
 右侧面板 Diff 的 git 来源（未暂存 / 已暂存 / 对 HEAD / 对分支 / 工作树 vs 基线）是只读查看，不挂给模型，也不写仓库。所有调用走同一封装（`runGitReadOnly`）：子命令白名单只有 `diff` 与 `rev-parse`，参数数组直接交给 git（不经 shell 拼接），固定带 `--no-optional-locks`（不抢 index 锁）、`--no-pager`、`--no-ext-diff` 与 `--no-textconv`（仓库自己的 `diff.external` / textconv 配置不会被执行），分支名先过 `validWorktreeBase`（拒绝 `-` 开头、`..`、`@{`、空白等选项与范围写法）再经 `rev-parse --verify <ref>^{commit}` 确认存在，修订之后以 `--` 结束；60 秒超时，标准输出超过 8 MiB 即停止并提示「改动太大」，不整份读入内存。<!-- commitment:git-readonly -->
 
+工作树分支的合并与丢弃只从界面触发（Diff 面板的工作树来源与工作树对话框），不挂给模型、不是模型工具。两者都先弹确认框（丢弃写明无法恢复），合并与丢弃都先取主工作区的工作区锁（被另一个聊天占用即拒绝）；合并在工作树或主工作区有未提交改动时拒绝，`git merge --no-ff --no-edit` 失败且留下 `MERGE_HEAD` 时立即 `git merge --abort` 把主工作区恢复原样；每次合并 / 丢弃都写一条审计（只记分支与目标分支，不记路径）。<!-- commitment:worktree-merge -->
+
 MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**，它们拥有和当前用户相同的权限；
 只添加你信任的来源。`skill_install` / `mcp_add` 让模型可以安装你粘贴的内容，批准前请看清弹窗里的技能名与 server 命令/地址：
 装进去的 skill 会成为后续会话的指令，MCP server 的 stdio 命令之后会以当前用户权限运行。
@@ -465,7 +467,7 @@ go test ./...                    # 含主包端到端流程（假 SSE 服务）�
 
 验收口径见 `docs/port-design.md` 的 Phase 8 与总 DoD。
 
-本文的关键承诺带 `<!-- commitment:<id> -->` 锚点（审批默认 `ask`、不可记住的工具、`pre_tool` 可阻断、`workspace_write` 下 bash 走 OS 沙箱、未签名 `config.json`/`hooks.json` 不采信、模型产物只进不受信任预览 `artifact-untrusted-preview`、Diff 面板的 git 来源只读 `git-readonly`）。`TestSecurityCommitments` 解析锚点并断言对应代码行为：删掉一条锚点、新增锚点却没配检查、或把行为改回去，测试都会红；改承诺时请同时改文字、锚点与检查。
+本文的关键承诺带 `<!-- commitment:<id> -->` 锚点（审批默认 `ask`、不可记住的工具、`pre_tool` 可阻断、`workspace_write` 下 bash 走 OS 沙箱、未签名 `config.json`/`hooks.json` 不采信、模型产物只进不受信任预览 `artifact-untrusted-preview`、Diff 面板的 git 来源只读 `git-readonly`、工作树合并 / 丢弃 `worktree-merge`）。`TestSecurityCommitments` 解析锚点并断言对应代码行为：删掉一条锚点、新增锚点却没配检查、或把行为改回去，测试都会红；改承诺时请同时改文字、锚点与检查。
 
 CI 的 `Gates` 作业是必需门禁，每次 push 与 pull request 都运行 `internal/archtest`、`internal/eval`、`internal/approval`、`internal/toolsurface` 以及 `TestDefaultSurfaceBudget`、`TestToolSurfaceMatrix`、`TestSecurityCommitments`（视觉基线作业依赖 runner 字体，只在手动 `workflow_dispatch` 时运行，不作为门禁）。`internal/archtest` 的产品门禁 `TestProductCoreGate` 检查产品纪律文档、PR 模板与 `PR evidence` 校验脚本的审计段、`artifact-untrusted-preview` 锚点与「默认只开核心组」不被绕过（规则见 [`product-discipline.md`](product-discipline.md)）。默认面与开关面的评测证据在 `internal/eval/testdata/golden`：`default-tools-absent` 钉住默认请求里不出现 `browser_`/`desktop_`，`desktop-on`/`desktop-off`/`browser-on`/`browser-off` 钉住各开关只挂自己那组，`browser-headless`/`browser-eval-approval`/`desktop-redline`/`research-subagent`/`mcp-direct` 覆盖外挂面的审批、红线与只读子代理边界。
 

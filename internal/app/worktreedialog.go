@@ -20,8 +20,9 @@ type wtRow struct {
 	text string
 }
 
-// wtDialog is the worktree dialog's state. Its zero value works; the signals
-// are made on first use.
+// wtDialog is the worktree dialog's state, the confirmation of a merge or
+// discard, and the chat header's branch badge cache. Its zero value works;
+// the signals are made on first use.
 type wtDialog struct {
 	once   sync.Once
 	open   *ui.Signal[bool]
@@ -31,6 +32,13 @@ type wtDialog struct {
 	state  *ui.Signal[string]
 	risky  *ui.Signal[bool]
 	rows   *ui.Signal[[]wtRow]
+	// flowOpen shows the merge/discard confirmation; flow says which.
+	flowOpen *ui.Signal[bool]
+	flow     *ui.Signal[wtFlow]
+	// badges caches the chat header's branch badge per chat id; badgeRev
+	// redraws the header when a badge is dropped.
+	badges   map[int]branchBadge
+	badgeRev *ui.Signal[int]
 }
 
 // worktreeUI returns the dialog's signals, making them on first use.
@@ -43,6 +51,10 @@ func (a *app) worktreeUI() *wtDialog {
 		a.wt.state = ui.NewSignal("")
 		a.wt.risky = ui.NewSignal(false)
 		a.wt.rows = ui.NewSignalFunc[[]wtRow](nil, nil)
+		a.wt.flowOpen = ui.NewSignal(false)
+		a.wt.flow = ui.NewSignal(wtFlow{})
+		a.wt.badges = map[int]branchBadge{}
+		a.wt.badgeRev = ui.NewSignal(0)
 	})
 	return &a.wt
 }
@@ -148,15 +160,15 @@ func (a *app) worktreeDialog() {
 		panel.Style(s.Width(520), s.Padding(20), s.Gap(12), s.Background(bgCard), s.Radius(16),
 			s.BorderWidth(1), s.BorderColor(fgBorder))
 		ui.Text(tr("Git worktree", "独立工作树")).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
-		ui.Text(tr("A worktree gives this chat its own folder and branch, so parallel chats do not overwrite each other's files. yy never merges for you: merge the branch with git yourself.",
-			"独立工作树给当前聊天单独的目录与分支，避免并行聊天互相覆盖文件。yy 不负责合并：请自行用 git 合并分支。")).
+		ui.Text(tr("A worktree gives this chat its own folder and branch, so parallel chats do not overwrite each other's files. Merge the branch into its base from the Diff panel's worktree source, or with git yourself.",
+			"独立工作树给当前聊天单独的目录与分支，避免并行聊天互相覆盖文件。可在右侧改动面板的「工作树 vs 基线」里合并回基线，或自行用 git 合并分支。")).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint), s.MaxLines(3))
 		ui.Show(func() bool { return d.state.Get() != "" }, func() {
 			ui.Text(func() string { return d.state.Get() }).Style(s.FontSize(12.5), s.TextColor(fgText), s.MaxLines(4))
 			ui.Row().Style(s.Justify(s.End), s.Gap(8)).Children(func() {
 				ui.Button(tr("Remove worktree", "移除工作树")).OnClick(func() { a.wtRemove(false) })
 				ui.Show(func() bool { return d.risky.Get() }, func() {
-					ui.Button(tr("Force remove (discard)", "强制移除（丢弃）")).OnClick(func() { a.wtRemove(true) })
+					ui.Button(tr("Force remove (discard)", "强制移除（丢弃）")).OnClick(func() { a.askDiscardWorktree(a.cur) })
 				}, nil)
 			})
 		}, nil)
@@ -178,4 +190,5 @@ func (a *app) worktreeDialog() {
 			ui.Button(tr("Close", "关闭")).OnClick(func() { d.open.Set(false) })
 		})
 	})
+	a.worktreeFlowDialog()
 }

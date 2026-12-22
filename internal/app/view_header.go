@@ -50,6 +50,9 @@ func (a *app) header() {
 		ui.Text(func() string { return a.chatName() }).
 			Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(fgText),
 				s.MaxLines(1), s.MinWidth(0), s.Shrink(1))
+		// The branch the chat's files live on, when its project is a git
+		// repository: the worktree's branch, or the project's current one.
+		a.branchBadgeView()
 		ui.Spacer()
 		// The panel carries the button while it shows: the same place, just
 		// before the window's controls.

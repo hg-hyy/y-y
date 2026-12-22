@@ -201,7 +201,14 @@ cmd/yyrelay 142 0
 # reset rules (diffsource.go), the whitelisted git runner with --no-ext-diff
 # --no-textconv and validated refs (gitdiff.go), the loader (diffload.go),
 # the git-readonly security commitment, and tests.
-internal/app 34536 35054
+# internal/app prod 34536 -> 35032, test 35054 -> 35520: P3 worktree
+# visibility and merge back - the chat header's branch badge (worktreebadge.go,
+# cached per chat, read once per turn, copied on click), merging a worktree
+# branch into its base under the project folder's workspace lock with a
+# confirmation and an abort on conflict, discarding a worktree only after a
+# confirmation (worktreeflow.go), the diff panel's merge / discard actions,
+# the worktree-merge security commitment, and tests.
+internal/app 35032 35520
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

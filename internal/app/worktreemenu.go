@@ -41,10 +41,12 @@ func (a *app) wtGenSig() *ui.Signal[int] {
 	return a.wtGen
 }
 
-// bumpWorktreeUI tells the composer the chat's worktree changed.
+// bumpWorktreeUI tells the composer the chat's worktree changed, and drops
+// the header's branch badges so they are read again.
 func (a *app) bumpWorktreeUI() {
 	g := a.wtGenSig()
 	g.Set(g.Peek() + 1)
+	a.dropBranchBadges()
 }
 
 // syncWorktreePending publishes the current chat's pending worktree.

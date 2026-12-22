@@ -342,6 +342,9 @@ func (a *app) done(t *turn) {
 		t.finishedAt = time.Now()
 		t.done.Set(true)
 		c := a.endTurnOf(t)
+		// The branch badge of the chat is read again after a turn, since
+		// the agent may have switched branches or left the worktree.
+		a.dropBranchBadge(c)
 		// A remote prompt waiting on this chat runs next, once the chat is
 		// no longer busy.
 		nextRemote := a.takeQueuedRemote(c)
