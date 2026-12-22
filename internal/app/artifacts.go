@@ -179,6 +179,8 @@ func (a *app) addArtifact(t *turn, art *artifact) {
 		}
 		return append(list, art)
 	})
+	// The cards of the chat already on screen show the new version too.
+	a.refreshArtifactVersions(t.conv)
 	a.pinToEndFor(t)
 	a.reloadArtifact(art.path)
 }
@@ -245,8 +247,12 @@ func (a *app) artifactCard(art *artifact) {
 						}
 						for _, v := range vers {
 							ver := v
-							ui.ButtonBase().Label(fmt.Sprintf("v%d", ver.Turn)).
-								Tooltip(tr(fmt.Sprintf("Before turn %d", ver.Turn), fmt.Sprintf("第 %d 轮之前", ver.Turn))+" · "+ver.Path).
+							tip := tr("Current version", "当前版本")
+							if !ver.Current {
+								tip = tr(fmt.Sprintf("Before turn %d", ver.Turn), fmt.Sprintf("第 %d 轮之前", ver.Turn))
+							}
+							ui.ButtonBase().Label(fmt.Sprintf("v%d", ver.Index)).
+								Tooltip(tip+" · "+ver.Path).
 								OnClick(func() { a.previewPage(ver.Path) }).
 								Style(s.Padding(2, 6), s.Radius(6), s.Background(bgField),
 									s.FontSize(10), s.TextColor(fgMuted), s.Cursor(s.CursorPointer),

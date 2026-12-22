@@ -29,6 +29,8 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 	pending := map[string]artifactCall{}
 	askSteps := map[string]*step{}
 	callSteps := map[string]*step{}
+	// One scan per file: a file touched in several turns shares the list.
+	versions := map[string][]artifactVersion{}
 	at := c.began
 	if at.IsZero() {
 		at = time.Now()
@@ -175,6 +177,13 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 				replyTo()
 				a.ids++
 				art.id = a.ids
+				// A reopened chat shows the same version buttons as a live one.
+				if vs, ok := versions[art.path]; ok {
+					art.versions = vs
+				} else {
+					art.versions = a.artifactVersions(reply, art.path)
+					versions[art.path] = art.versions
+				}
 				reply.artifacts.Update(func(list []*artifact) []*artifact { return append(list, art) })
 			}
 		}

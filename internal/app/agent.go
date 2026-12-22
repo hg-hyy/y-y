@@ -532,6 +532,9 @@ func (a *app) takeSnapshot(ctx context.Context, root string) {
 	if _, err := snapshot.New(dir).WithKeep(a.cfgCopy().snapshotKeep()).Take(rc.sessionID, rc.turn, root); err != nil {
 		applog.Printf("workspace snapshot for turn %d skipped: %v", rc.turn, err)
 		a.snapshotSkipped(rc.turn, err)
+	} else if rc.conv != 0 {
+		// The new snapshot may hold a version the cards on screen lack.
+		a.post(func() { a.refreshArtifactVersions(rc.conv) })
 	}
 }
 

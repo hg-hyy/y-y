@@ -239,7 +239,14 @@ cmd/yyrelay 142 0
 # against the preview page, {text} only, 4 KB, one per second, dropped once
 # the chat is no longer on show), the preview view injects the script, CSP
 # connect-src 'self', open_artifact says so, with tests.
-internal/app 37125 37525
+# internal/app prod 37125 -> 37214, test 37525 -> 37638: artifact versions -
+# snapshots that hold the same content count once, a change with no snapshot
+# yet is the current version right away (so the card shows v1 and v2 from
+# its first change), the buttons are named v1..vN, every card in the chat
+# refreshes when a file, a snapshot or an undo changes the list, and a chat
+# reopened from its transcript computes them too (artifacts_versions.go,
+# artifacts.go, agent.go, sessions.go, turnsfromstore.go); tests.
+internal/app 37214 37638
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

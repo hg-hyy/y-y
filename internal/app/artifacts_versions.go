@@ -3,6 +3,7 @@
 package app
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,18 +16,23 @@ import (
 // are left out so a long-lived file does not grow its card without end.
 const maxArtifactVersions = 6
 
-// artifactVersion is one snapshot of an artifact: the turn that took it and
-// the file's path inside that snapshot.
+// artifactVersion is one version of an artifact: the snapshot that holds it
+// (or the file as it stands now), and where to read it. Index is its place
+// in the list, from 1, which the card's v<N> buttons name.
 type artifactVersion struct {
-	Turn int
-	Path string
+	Index   int
+	Turn    int
+	Path    string
+	Current bool // the file as it stands now, not a snapshot
 }
 
-// artifactVersions lists the snapshots of the chat that kept path, oldest
-// turn first. Each turn's snapshot is the workspace before that turn ran, so
-// a version button shows the file as it stood before that turn. An unset
-// snapshot folder, a chat without a store, an undone snapshot or a file
-// outside the snapshot's root is skipped.
+// artifactVersions lists the versions of path in the chat, oldest first:
+// the turn snapshots that kept the file, one per content, then the file as
+// it stands now when it differs from the newest snapshot (a change has no
+// snapshot of its own until the next turn starts). Each turn's snapshot is
+// the workspace before that turn ran. An unset snapshot folder, a chat
+// without a store, an undone snapshot or a file outside the snapshot's root
+// is skipped.
 func (a *app) artifactVersions(t *turn, path string) []artifactVersion {
 	if t == nil || t.store == nil || path == "" {
 		return nil
@@ -44,7 +50,7 @@ func (a *app) artifactVersions(t *turn, path string) []artifactVersion {
 		return nil
 	}
 	store := snapshot.New(dir)
-	var out []artifactVersion
+	var raw []artifactVersion
 	at := map[int]int{}
 	for _, m := range store.List(session) {
 		if m.Undone || !sameSnapshotRoot(m.Root, root) {
@@ -60,13 +66,47 @@ func (a *app) artifactVersions(t *turn, path string) []artifactVersion {
 		// A retried turn has one snapshot per attempt; keep the last try,
 		// which is the state the turn actually started from.
 		if i, ok := at[m.Turn]; ok {
-			out[i] = artifactVersion{Turn: m.Turn, Path: file}
+			raw[i] = artifactVersion{Turn: m.Turn, Path: file}
 			continue
 		}
-		at[m.Turn] = len(out)
-		out = append(out, artifactVersion{Turn: m.Turn, Path: file})
+		at[m.Turn] = len(raw)
+		raw = append(raw, artifactVersion{Turn: m.Turn, Path: file})
+	}
+	var out []artifactVersion
+	last := ""
+	for _, v := range raw {
+		sum, ok := fileDigest(v.Path)
+		if !ok {
+			continue
+		}
+		// A turn that did not change the file is not another version.
+		if sum == last {
+			continue
+		}
+		last = sum
+		v.Index = len(out) + 1
+		out = append(out, v)
+	}
+	// The file as it stands now: a change the person just made has no
+	// snapshot of its own until the next turn starts, so it is the newest
+	// version right away.
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		if sum, ok := fileDigest(path); ok && sum != last {
+			out = append(out, artifactVersion{Index: len(out) + 1, Path: path, Current: true})
+		}
 	}
 	return out
+}
+
+// fileDigest is the content hash of a version file, or false when it cannot
+// be read or is larger than a snapshot keeps.
+func fileDigest(path string) (string, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) > snapshot.MaxFileBytes {
+		return "", false
+	}
+	sum := sha256.Sum256(data)
+	return string(sum[:]), true
 }
 
 // snapshotArtifactPath is the path of path inside one turn's snapshot, and
@@ -91,4 +131,33 @@ func sameSnapshotRoot(a, b string) bool {
 		return true
 	}
 	return strings.EqualFold(a, b)
+}
+
+// refreshArtifactVersions updates the version buttons of every card in the
+// chat, so a card made in an earlier turn shows the versions later turns
+// added and the file as it stands now.
+func (a *app) refreshArtifactVersions(convID int) {
+	c := a.conversationByID(convID)
+	if c == nil || c.store == nil {
+		return
+	}
+	turns := a.turns.Peek()
+	if a.cur == nil || a.cur.id != convID {
+		turns = c.turns
+	}
+	base := &turn{conv: convID, store: c.store}
+	for _, other := range turns {
+		if other == nil || other.artifacts == nil {
+			continue
+		}
+		other.artifacts.Update(func(list []*artifact) []*artifact {
+			out := append([]*artifact(nil), list...)
+			for _, art := range out {
+				if art != nil {
+					art.versions = a.artifactVersions(base, art.path)
+				}
+			}
+			return out
+		})
+	}
 }

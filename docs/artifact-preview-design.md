@@ -13,7 +13,7 @@
 2. **原实现不安全**：页面走 `file://`，而 MyGo 默认把 `file:` 视为**可信 origin**（可调用绑定的 Go 方法）；模型写的 HTML/JS 在应用面板里拥有不该有的能力。【源码 + 实测】
 3. **已迁到独立的不受信任预览**：`yyart://localhost/a/<id>` 由 `mygo.Protocol` 的 `http.Handler` 提供，响应带 CSP；预览 WebView 用 `PageOptions{Untrusted: true, DevTools: DevToolsDisabled}`，页面调不到 Go 方法、开不了窗口、跨不了源。【源码 + 实测】
 4. **两条路径不共用 WebView**：浏览器页签仍是可信视图；地址栏只把本地 **HTML** 文件当 `file://` 页面打开，本地 SVG 不算（`isHTMLPage` 与 `isPreviewPage` 分开），模型产物只走不受信任预览。【源码】
-5. **版本列表复用快照**：卡片显示 `v<turn>`（>1 个版本时，最多显示最近 6 个），点一版直接预览该 turn 的快照副本，不新建存储；`v<turn>` 是该轮**开始前**的内容；`/undo` 过的快照不列，worktree 聊天按 worktree 根解析。【源码】
+5. **版本列表复用快照**：卡片显示 `v1..vN`（按内容去重、当前文件即最新版本，>1 个版本时显示，最多最近 6 个），点一版直接预览该版本（历史版本是快照副本，最新版本是当前文件），不新建存储；历史版本是该轮**开始前**的内容；`/undo` 过的快照不列，worktree 聊天按 worktree 根解析。【源码】
 6. **实测确认**：CSP 生效（当时 `connect-src 'none'` 下页面 `fetch` 抛 `TypeError`；2026-12-22 起改为 `connect-src 'self'`，只放行同源回写，外站仍被拒）；不受信任页调 `window.mygo.window.close()` 不生效，而可信页同一调用会把窗口关掉（`EvalContext` 报 `window has been destroyed`）。【实测】
 
 ---
@@ -27,7 +27,7 @@
 | 面板 | 新增 `Artifacts` 页签（`platform.TabPreview`），显示文件名 + `untrusted` 徽标 | `internal/platform/window.go`、`internal/app/panel.go` |
 | 打开 | `openArtifact`：HTML/SVG → `previewPage`；Markdown → 编辑器预览；其他 → 编辑器 | `internal/app/artifacts.go` |
 | 自动刷新 | 预览正显示该文件时，写入后按同一 URL 重载 | `artifacts.go` 的 `reloadArtifact` |
-| 版本 | `snapshotArtifactPath` 定位 `turn-NNNN[-aNN]/files/<rel>`；卡片渲染 `v<turn>` 按钮（最多 6 个，带 `…`），提示「第 N 轮之前」 | `internal/app/artifacts_versions.go` |
+| 版本 | `snapshotArtifactPath` 定位 `turn-NNNN[-aNN]/files/<rel>`；`artifactVersions` 按内容去重并追加当前文件，卡片渲染 `v1..vN` 按钮（最多 6 个，带 `…`），历史提示「第 N 轮之前」、当前提示「当前版本」 | `internal/app/artifacts_versions.go` |
 | 注册时机 | `registerArtifactScheme()` 在 `NewWindow` 之前调用（MyGo 要求 scheme 先注册） | `internal/app/entry.go` |
 
 CSP：
@@ -75,10 +75,12 @@ frame-ancestors 'none'
 ## 3. 版本与归因
 
 - 归因：`artifact.id` 进程内自增，`artifact.path` 绝对路径；预览 URL `yyart://localhost/a/<id>`，一个路径复用同一个 id（Windows 上大小写不敏感）。
-- 版本：快照目录 `snapshots/<session>/turn-<NNNN>[-aNN]/files/<rel>`；`artifactVersions` 从 `snapshot.List(session)` 里筛出包含该文件的 turn，按 turn 去重（重试保留最后一次 attempt）。
-- **语义**：快照在每轮开始前拍，所以 `v<turn>` 是**第 turn 轮开始前**的文件内容；编辑型卡片点 `vN` 看到的是改前版本。
+- 版本：快照目录 `snapshots/<session>/turn-<NNNN>[-aNN]/files/<rel>`；`artifactVersions` 从 `snapshot.List(session)` 里筛出包含该文件的 turn，按 turn 去重（重试保留最后一次 attempt），再按内容 hash 去重（同一内容的多个快照只算最早那一轮），最后把**当前文件**在内容与最新快照不同时追加为最新版本（刚改完还没有下一轮快照，所以改完立刻能看到新版本）。
+- 命名：按钮按列表序号叫 `v1`、`v2`…，最多显示最近 6 个（更早的前面显示 `…`）；历史版本的 tooltip 是「第 N 轮之前 · 快照路径」，当前版本的 tooltip 是「当前版本 · 文件路径」。
+- 刷新：`addArtifact`（写/改文件）、`takeSnapshot`（新快照拍完）和 `/undo` 之后都会重算当前聊天**所有**卡片的版本列表，所以创建卡片也会显示后来新增的版本，不会停在创建时的空列表；从 transcript 重新打开的聊天在 `turnsFromStore` 重建卡片时也按同一规则算好（每个文件只扫一次快照），不用等下一轮。
+- **语义**：历史 `vN` 是**第 N 轮开始前**的快照内容；当前文件（最新版本）就是卡片默认打开的对象。
 - 过滤：`m.Undone` 的快照不列；root 取聊天的 worktree（有则用 worktree，否则用 transcript meta 的 `Cwd`）；文件不在 root 内会被拒绝，名为 `..notes.html` 的合法文件不会被误判（按分隔符判定 `..`）。
-- 点 `v12` → `previewPage(snapshotFile)`，预览的是那一刻的副本；当前文件仍是卡片默认打开的对象。
+- 点 `v12` → `previewPage(snapshotFile)`，预览的是那一刻的副本；点「当前版本」→ `previewPage(path)`，预览当前文件。
 - 不新增目录/数据库；快照按既有配额淘汰，版本列表随之减少；卡片最多显示最近 6 个版本。
 
 ---
@@ -101,8 +103,10 @@ frame-ancestors 'none'
 | `TestArtifactActionQueuesWhileRunIsGoing` | 运行中页面消息作为 steer 入队并进下一次模型调用 |
 | `TestArtifactActionDroppedAfterChatSwitch` | 切换聊天清空预览归属（403），旧聊天的待投递消息被丢弃 |
 | `TestSnapshotArtifactPath` | turn 目录、attempt 后缀、root 外拒绝、`..notes.html` 不误伤 |
-| `TestArtifactVersionsFromSnapshots` | 版本列表读快照、撤销的快照不列 |
+| `TestArtifactVersionsFromSnapshots` | 版本列表读快照、序号 v1/v2、撤销的快照不列、撤销后当前文件成为最新版本 |
+| `TestArtifactVersionsSameContentAndCurrent` | 同内容快照只算一个版本；改完还没新快照时当前文件立即成为新版本（v1、v2） |
 | `TestArtifactVersionsWorktreeRoot` | worktree 聊天按 worktree 根解析版本 |
+| `TestArtifactCardShowsVersions` | 同一文件写两次后卡片出现 `v1`、`v2` 按钮，点 `v1` 打开第 2 轮快照；从 transcript 重开聊天时卡片也带 `v1`/`v2` |
 | 原有 `TestArtifact*` | 写文件/编辑/恢复/默认工作区行为不变（断言从 `tabWeb` 改为 `tabPreview`） |
 
 `go test ./internal/app -run 'TestArtifact|TestSVGArtifact|TestPreview|TestReloadArtifact|TestServeArtifact|TestSnapshotArtifactPath'` 与 `-run 'TestArtifactAction'` 全过。
@@ -115,7 +119,7 @@ frame-ancestors 'none'
 2. **CSP 在 WebView2/WebKitGTK 的 `yyart://` 响应上是否 100% 强制**：Windows 实测生效，其他平台未跑。
 3. **`EvalContext` 与 `Untrusted` 的组合**：本次只用于 `close()` 对照，未测更多 API。
 4. **预览页的资源**：相对图片/CSS/字体（非 data:）一律被 CSP 拒绝；需要内联资源。
-5. **版本列表的 UI 密度**：超过 6 个版本只显示最近 6 个（前面显示 `…`），更早的版本不可点；`vN` 是轮前快照，不是轮后；卡片上的版本列表在 `addArtifact` 时计算一次，旧卡片不随新轮次刷新。
+5. **版本列表的 UI 密度**：超过 6 个版本只显示最近 6 个（前面显示 `…`），更早的版本不可点；历史版本是轮前快照，最新版本（当前文件）指向当前文件；版本按内容 hash 去重，不按 diff 展示变化。
 6. **Markdown** 仍走编辑器预览，没有进 untrusted 预览；若将来走 WebView，需要先做 Markdown → HTML。
 7. **回写只到聊天，不到工具**：页面不能调工具、不能读响应；`navigator.userActivation` 不可靠，手势限制不做，靠服务端校验（预览页身份、`{text}` 白名单、4 KB、1 秒一条、聊天归属）。真机手验用探针做过（同源 fetch + 预加载脚本），完整 UI 流程（点按钮 → 对话出现用户消息 → 模型回复）仍需人工验收。
 

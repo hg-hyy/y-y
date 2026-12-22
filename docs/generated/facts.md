@@ -8,9 +8,9 @@
 ## code
 
 - code.prod_files: 403
-- code.prod_lines: 77294
+- code.prod_lines: 77383
 - code.test_files: 279
-- code.test_lines: 62681
+- code.test_lines: 62794
 - code.packages: 42
 - code.max_file: internal/app/view.go (1149 lines)
 
@@ -26,7 +26,7 @@
 
 ## tests
 
-- tests.funcs: 1288
+- tests.funcs: 1290
 
 ## build
 

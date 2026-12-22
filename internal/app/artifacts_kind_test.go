@@ -337,6 +337,9 @@ func TestArtifactVersionsFromSnapshots(t *testing.T) {
 	if len(got) != 2 || got[0].Turn != 2 || got[1].Turn != 3 {
 		t.Fatalf("versions = %+v, want turns 2 and 3", got)
 	}
+	if got[0].Index != 1 || got[1].Index != 2 || got[0].Current || got[1].Current {
+		t.Fatalf("versions = %+v, want v1 and v2 snapshots", got)
+	}
 	data, err := os.ReadFile(got[0].Path)
 	if err != nil || !strings.Contains(string(data), "v1") {
 		t.Fatalf("turn 2 snapshot = %q, %v; want v1", data, err)
@@ -347,7 +350,9 @@ func TestArtifactVersionsFromSnapshots(t *testing.T) {
 	}
 
 	// Undoing the newest turn (the file changed again after turn 3) marks its
-	// snapshot undone; the list drops it and keeps the earlier turn.
+	// snapshot undone; the list drops it, keeps the earlier turn, and shows
+	// the file as it stands now (v2, the restored content) as the newest
+	// version.
 	if err := os.WriteFile(page, []byte("<h1>v3</h1>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -355,8 +360,48 @@ func TestArtifactVersionsFromSnapshots(t *testing.T) {
 		t.Fatalf("UndoLast = %v, %v; want true", ok, err)
 	}
 	got = a.artifactVersions(&turn{store: ts}, page)
-	if len(got) != 1 || got[0].Turn != 2 {
-		t.Fatalf("versions after undo = %+v, want turn 2 only", got)
+	if len(got) != 2 || got[0].Turn != 2 || !got[1].Current || got[1].Path != page {
+		t.Fatalf("versions after undo = %+v, want turn 2 and the current file", got)
+	}
+}
+
+// TestArtifactVersionsSameContentAndCurrent checks that snapshots holding the
+// same content count once, and that a change with no snapshot of its own yet
+// is the newest version right away: creating a file and changing it once
+// gives v1 and v2 without waiting for another turn.
+func TestArtifactVersionsSameContentAndCurrent(t *testing.T) {
+	isolateHome(t)
+	root := t.TempDir()
+	session := "chat-2"
+	page := filepath.Join(root, "todo.html")
+	store := snapshot.New(snapshot.DefaultDir())
+	if err := os.WriteFile(page, []byte("<h1>one</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Turn 1 created the file; turns 2 and 3 left it as it was.
+	for _, n := range []int{1, 2, 3} {
+		if _, err := store.Take(session, n, root); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts, err := transcript.Open(filepath.Join(t.TempDir(), session))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.SetMeta(func(m *transcript.Meta) { m.Cwd = root })
+	a := newTestApp(t, config{})
+
+	got := a.artifactVersions(&turn{store: ts}, page)
+	if len(got) != 1 || got[0].Index != 1 || got[0].Turn != 1 || got[0].Current {
+		t.Fatalf("same content versions = %+v, want just v1 at turn 1", got)
+	}
+	// A change after the last snapshot is v2 right away.
+	if err := os.WriteFile(page, []byte("<h1>two</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got = a.artifactVersions(&turn{store: ts}, page)
+	if len(got) != 2 || got[1].Index != 2 || !got[1].Current || got[1].Path != page {
+		t.Fatalf("changed versions = %+v, want v1 then the current file as v2", got)
 	}
 }
 
@@ -388,5 +433,73 @@ func TestArtifactVersionsWorktreeRoot(t *testing.T) {
 	got := a.artifactVersions(&turn{conv: 77, store: ts}, page)
 	if len(got) != 1 || got[0].Turn != 1 {
 		t.Fatalf("worktree versions = %+v, want turn 1", got)
+	}
+}
+
+// TestArtifactCardShowsVersions writes the same file twice through the real
+// agent: the card (the first turn's included) shows v1 and v2, and v1 opens
+// the snapshot of the file before the change.
+func TestArtifactCardShowsVersions(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	one, _ := json.Marshal(map[string]string{"path": "todo.html", "content": "<h1>one</h1>"})
+	two, _ := json.Marshal(map[string]string{"path": "todo.html", "content": "<h1>two</h1>"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(one)}},
+		modelTurn{text: "wrote it"},
+		modelTurn{call: &modelCall{id: "call-2", name: "write_file", args: string(two)}},
+		modelTurn{text: "changed it"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+
+	sendPrompt(t, tt, "write a page")
+	waitTurnDone(t, tt, a, 2)
+	sendPrompt(t, tt, "change the page")
+	waitTurnDone(t, tt, a, 4)
+	tt.Frame()
+
+	// The first turn's card was made before the change: it is refreshed with
+	// the versions the later turn added.
+	turns := a.turns.Peek()
+	if len(turns) < 4 {
+		t.Fatalf("turns = %d, want 4", len(turns))
+	}
+	var first *artifact
+	for _, t := range turns[:2] {
+		if t.artifacts != nil {
+			if list := t.artifacts.Peek(); len(list) > 0 {
+				first = list[0]
+			}
+		}
+	}
+	if first == nil || len(first.versions) != 2 || first.versions[0].Index != 1 || first.versions[1].Index != 2 {
+		t.Fatalf("first turn's card versions = %+v, want v1 and v2 refreshed", first)
+	}
+	for _, want := range []string{"v1", "v2"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the card has no %s version button: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("v1"); err != nil {
+		t.Fatalf("v1 is not clickable: %v", err)
+	}
+	tt.Frame()
+	page := filepath.Join(dir, "todo.html")
+	if got := a.previewAddr.Peek(); got == page || !strings.Contains(got, "turn-0002") {
+		t.Fatalf("v1 opened %q, want the turn 2 snapshot", got)
+	}
+	// Opening the chat again rebuilds the cards from the transcript: they
+	// carry the versions right away, without waiting for another turn.
+	rebuilt := a.turnsFromStore(a.cur, a.cur.store)
+	var reopened *artifact
+	for _, t := range rebuilt {
+		if t.artifacts != nil {
+			if list := t.artifacts.Peek(); len(list) > 0 {
+				reopened = list[0]
+			}
+		}
+	}
+	if reopened == nil || len(reopened.versions) != 2 || reopened.versions[0].Index != 1 || reopened.versions[1].Index != 2 {
+		t.Fatalf("reopened card versions = %+v, want v1 and v2", reopened)
 	}
 }
