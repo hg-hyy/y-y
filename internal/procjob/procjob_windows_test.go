@@ -143,6 +143,40 @@ func TestKillEndsTheTree(t *testing.T) {
 	waitDead(t, pid)
 }
 
+// TestKillEndsTreeOfPackagedShell checks the children of a packaged shell
+// die with it. The Microsoft Store PowerShell 7 starts its children through
+// an app execution alias outside the job, so the job handle alone does not
+// reach them and taskkill /T cannot follow a dead parent: Kill has to find
+// the tree itself.
+func TestKillEndsTreeOfPackagedShell(t *testing.T) {
+	pwsh := filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WindowsApps", "pwsh.exe")
+	if _, err := os.Stat(pwsh); err != nil {
+		t.Skip("packaged shell is not installed")
+	}
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	script := "$p = Start-Process -FilePath ping -ArgumentList '-n','60','127.0.0.1' -PassThru -WindowStyle Hidden; " +
+		"Set-Content -Path '" + pidFile + "' -Value $p.Id; Start-Sleep -Seconds 60"
+	cmd := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-Command", script)
+	job, err := Start(cmd)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer job.Close()
+	pid := waitPidFile(t, pidFile)
+	if !processAlive(pid) {
+		t.Fatalf("child %d is not running", pid)
+	}
+	job.Kill(cmd)
+	waitDead(t, pid)
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the shell did not exit after Kill")
+	}
+}
+
 // blockPing is a runtime check that stops ping.exe and lets everything else
 // run.
 func blockPing(exePath string) string {

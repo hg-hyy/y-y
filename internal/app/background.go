@@ -36,11 +36,12 @@ func (a *app) hasBackgroundTasks() bool {
 
 // backgroundTasksView lists the work running behind the chat on show, above
 // the composer: a turn still in flight in another chat, and a local
-// background command. Each row opens its chat (or output) and can stop it.
+// background command. Each row stops its work; a chat row opens its chat, a
+// command row opens the command in the panel and folds its command line.
 func (a *app) backgroundTasksView() {
 	ui.Column().Style(s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
 		s.Radius(14), s.Padding(8, 10), s.Gap(4)).Children(func() {
-		ui.Text(tr("Background tasks · still using tokens", "后台任务 · 仍在消耗 token")).
+		ui.Text(tr("Background tasks", "后台任务")).
 			Style(s.FontSize(11), s.TextColor(fgFaint))
 		ui.For(a.convs, func(c *conversation) int { return c.id }, func(c *conversation) {
 			ui.Show(func() bool { return c.id != a.active.Get() && c.isRunning() }, func() {
@@ -55,7 +56,8 @@ func (a *app) backgroundTasksView() {
 
 // backgroundChatRow is one chat whose turn is running behind the chat on
 // show: its name, how long it has run and what it is on, a click to open it,
-// and a stop button.
+// and a stop button. A running turn still calls the model, so the row says
+// it is using tokens; a local command does not.
 func (a *app) backgroundChatRow(c *conversation) {
 	title := convTitle(c.title.Peek())
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
@@ -70,14 +72,15 @@ func (a *app) backgroundChatRow(c *conversation) {
 					ui.Text(func() string { return convTitle(c.title.Get()) }).
 						Style(s.FontSize(12.5), s.TextColor(fgText), s.MaxLines(1), s.MinWidth(0))
 					ui.Text(func() string {
+						line := tr("Starting…", "正在启动…")
 						if t := runningTurnOf(c); t != nil {
-							return a.runningLine(t)
+							line = a.runningLine(t)
 						}
-						return tr("Starting…", "正在启动…")
+						return tr("Still using tokens · ", "仍在消耗 token · ") + line
 					}).Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(1), s.MinWidth(0))
 				})
 			})
-		a.messageButton(tr("Stop background chat: ", "停止后台聊天：")+title, kit.StopIcon, func() {
+		a.stopTaskButton(tr("Stop background chat: ", "停止后台聊天：")+title, func() {
 			a.stopBackgroundChat(c)
 		})
 	})
@@ -93,48 +96,72 @@ func (a *app) stopBackgroundChat(c *conversation) {
 }
 
 // backgroundTaskRow is one local background command in the strip: its title
-// and state while it runs with a stop button; once it ended, a click opens
-// its saved output and the × takes it off the strip.
+// and state while it runs with a stop button; once it ended, a dismiss
+// button takes it off the strip. Clicking the row shows the command in the
+// panel's Tasks tab; the chevron folds the command line open and shut here.
 func (a *app) backgroundTaskRow(t bgTask) {
-	open := func() {
-		if t.output != "" {
-			a.openFile(t.output)
-			return
-		}
-		if c := a.conversationByID(t.convID); c != nil {
-			a.openConversation(c)
-		}
-	}
 	ic, col := kit.DoneIcon, fgMuted
 	if taskFailed(t) {
 		ic, col = kit.CloseIcon, fgDanger
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
-		ui.ButtonBase().Label(tr("Open background task: ", "打开后台任务：")+t.title).
-			OnClick(open).
-			Style(s.Grow(1), s.MinWidth(0), s.Padding(3, 4), s.Radius(8), s.Gap(8), s.Align(s.Center),
-				s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
-			Children(func() {
-				ui.Show(func() bool { return !t.done }, func() {
-					ui.Spinner().Label(tr("Running", "正在运行")).
-						Style(s.FontSize(11), s.TextColor(fgAccent))
-				}, func() {
-					ui.Icon(ic).Style(s.FontSize(11), s.TextColor(col))
+	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+			ui.ButtonBase().Label(tr("Open background task: ", "打开后台任务：")+t.title).
+				OnClick(func() { a.openTaskDetail(t) }).
+				Style(s.Grow(1), s.MinWidth(0), s.Padding(3, 4), s.Radius(8), s.Gap(8), s.Align(s.Center),
+					s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
+				Children(func() {
+					ui.Show(func() bool { return !t.done }, func() {
+						ui.Spinner().Label(tr("Running", "正在运行")).
+							Style(s.FontSize(11), s.TextColor(fgAccent))
+					}, func() {
+						ui.Icon(ic).Style(s.FontSize(11), s.TextColor(col))
+					})
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+						ui.Text(t.title).Style(s.FontSize(12.5), s.TextColor(fgText), s.MaxLines(1), s.MinWidth(0))
+						ui.Text(func() string { return taskState(t, a.now.Get()) }).
+							Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(1), s.MinWidth(0))
+					})
 				})
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-					ui.Text(t.title).Style(s.FontSize(12.5), s.TextColor(fgText), s.MaxLines(1), s.MinWidth(0))
-					ui.Text(func() string { return taskState(t, a.now.Get()) }).
-						Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(1), s.MinWidth(0))
+			a.taskFoldButton(t)
+			ui.Show(func() bool { return !t.done }, func() {
+				a.stopTaskButton(tr("Stop background task: ", "停止后台任务：")+t.title, func() {
+					a.stopTask(t.id)
 				})
-			})
-		ui.Show(func() bool { return !t.done }, func() {
-			a.messageButton(tr("Stop background task: ", "停止后台任务：")+t.title, kit.StopIcon, func() {
-				a.stopTask(t.id)
-			})
-		}, func() {
-			a.messageButton(tr("Dismiss background task: ", "移除后台任务：")+t.title, kit.CloseIcon, func() {
-				a.dismissTask(t.id)
+			}, func() {
+				a.messageButton(tr("Dismiss background task: ", "移除后台任务：")+t.title, kit.CloseIcon, func() {
+					a.dismissTask(t.id)
+				})
 			})
 		})
+		ui.Show(func() bool { return a.bgUI.isExpanded(t.id) }, func() {
+			ui.Text(t.command).Style(s.Width(s.Fill), s.Padding(7, 9), s.Radius(8),
+				s.Background(bgField), s.Font("monospace"), s.FontSize(11), s.TextColor(fgMuted),
+				s.MaxLines(3), s.MinWidth(0))
+		}, nil)
 	})
+}
+
+// taskFoldButton opens and folds a background task's command line in the
+// strip.
+func (a *app) taskFoldButton(t bgTask) {
+	ui.ButtonBase().
+		Label(func() string {
+			if a.bgUI.isExpanded(t.id) {
+				return tr("Collapse background task: ", "折叠后台任务：") + t.title
+			}
+			return tr("Expand background task: ", "展开后台任务：") + t.title
+		}).
+		Tooltip(tr("Show or hide the command line", "展开或收起命令行")).
+		OnClick(func() { a.bgUI.toggleExpanded(t.id) }).
+		Style(s.Width(24), s.Height(24), s.Radius(8), s.NoShrink(true), s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(bgFieldHover))).
+		Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if a.bgUI.isExpanded(t.id) {
+					return kit.ChevronUpIcon
+				}
+				return kit.ChevronDownIcon
+			}).Style(s.FontSize(12), s.TextColor(fgMuted))
+		})
 }

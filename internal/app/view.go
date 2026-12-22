@@ -222,6 +222,7 @@ type app struct {
 	taskSeq  int
 	taskList []*bgTask
 	bgTasks  *ui.Signal[[]bgTask]
+	bgUI     bgTasksUI // the Tasks tab's marked task and the strip's opened cards
 	// Scheduled prompts (schedules.go): the loaded list, the chats reused by
 	// same-chat schedules, and the poll goroutine's stop channel.
 	schedules  []schedule

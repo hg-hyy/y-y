@@ -140,34 +140,34 @@ func TestLayoutSavedAcrossRestart(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	// The chat list wider, the panel open on Files, the panel narrower.
-	tt.Drag(ui.Point{X: 252, Y: 300}, ui.Point{X: 292, Y: 300})
+	// The chat list narrower, the panel open on Files, the panel wider.
+	tt.Drag(ui.Point{X: 252, Y: 300}, ui.Point{X: 232, Y: 300})
 	tt.Frame()
 	a.panel.Set(true)
 	a.panelTab.Set(tabFiles)
 	tt.Frame()
-	tt.Drag(ui.Point{X: 799.5, Y: 300}, ui.Point{X: 839.5, Y: 300})
+	tt.Drag(ui.Point{X: 799.5, Y: 300}, ui.Point{X: 759.5, Y: 300})
 	tt.Frame()
-	if got := a.sidebarW.Peek(); got != 292 {
-		t.Fatalf("the chat list is %v wide, want 292", got)
+	if got := a.sidebarW.Peek(); got != 232 {
+		t.Fatalf("the chat list is %v wide, want 232", got)
 	}
-	if got := a.panelW.Peek(); got != 360 {
-		t.Fatalf("the panel is %v wide, want 360", got)
+	if got := a.panelW.Peek(); got != 440 {
+		t.Fatalf("the panel is %v wide, want 440", got)
 	}
 
 	// The layout is written once it stays still for a moment.
 	waitTerm(t, tt, "the layout to be saved", func() bool {
 		w := loadConfig().Window
-		return w.SidebarWidth == 292 && w.PanelWidth == 360 && w.PanelTab == "files" && w.PanelOpen
+		return w.SidebarWidth == 232 && w.PanelWidth == 440 && w.PanelTab == "files" && w.PanelOpen
 	})
 
 	// The next launch opens as it was left.
 	b := newTestApp(t, loadConfig())
-	if got := b.sidebarW.Peek(); got != 292 {
-		t.Fatalf("the chat list opens %v wide, want 292", got)
+	if got := b.sidebarW.Peek(); got != 232 {
+		t.Fatalf("the chat list opens %v wide, want 232", got)
 	}
-	if got := b.panelW.Peek(); got != 360 {
-		t.Fatalf("the panel opens %v wide, want 360", got)
+	if got := b.panelW.Peek(); got != 440 {
+		t.Fatalf("the panel opens %v wide, want 440", got)
 	}
 	if !b.panel.Peek() {
 		t.Fatal("the panel opens closed")

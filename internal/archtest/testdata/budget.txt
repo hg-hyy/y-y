@@ -259,7 +259,22 @@ cmd/yyrelay 142 0
 # (artifactpreview.go, chat.go, sessions.go); tests add
 # TestArtifactPreviewServesSiblingFiles, TestReloadOpenPreviewOnlyWhenShown
 # and TestTurnEndRefreshesShellEditedArtifact.
-internal/app 37380 37898
+# internal/app prod 37380 -> 37754, test 37898 -> 38250: background tasks panel
+# and local server auto-open - the panel gains a Tasks tab listing every
+# background command with its full command line, state, output and stop or
+# dismiss buttons (tasks.go), a background command that names a local port
+# opens its page in the web tab once the server answers (localservice.go), the
+# strip's stop button is a labelled 28px button, its chevron folds the command
+# line and clicking the card shows the task in the Tasks tab (background.go),
+# the panel's narrowest width fits all seven tabs (panel.go, window.go), and
+# the web reload button reopens the address when the view is missing and logs
+# each press (browser.go); tests add TestPanelTabsFitAtMinWidth,
+# TestLocalServiceOf, TestWatchLocalServiceOpensPage,
+# TestWatchLocalServiceStaysClosedAfterStop,
+# TestProbeLocalServiceFindsNothingOnAClosedPort, TestTasksTabShowsTaskDetail,
+# TestTasksTabIsEmptyWithoutTasks, TestBackgroundTaskCardOpensPanelAndFolds,
+# TestTasksTabDismissesFinishedTask and TestWebReloadReopensAddressWithoutView.
+internal/app 37754 38250
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -287,7 +302,10 @@ internal/runtime 2456 176
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.
-internal/platform 953 112
+# internal/platform prod 953 -> 958: the panel's narrowest width is 400 so its
+# seven tabs fit beside the window controls, and the Tasks tab joins the tab
+# names (window.go).
+internal/platform 958 112
 # internal/ui/kit prod 219 -> 220: ChatIcon for the selection bar's Add to
 # chat button.
 # internal/ui/kit prod 220 -> 389, test 44 -> 129: dsh-Go UI borrow batch 1 -
@@ -588,7 +606,12 @@ internal/policy 2980 1313
 # that carries a restricted token (the OS sandbox), where it dies in DLL init
 # with 0xc0000142; HideWindow still hides the console. Test 224 -> 242:
 # TestPrepareConsoleFlags pins both the ordinary and the restricted-token path.
-internal/procjob 521 242
+# internal/procjob prod 521 -> 657, test 242 -> 276: a stopped job ends every
+# descendant, including those a packaged shell starts outside the job - the
+# poll records descendants from a process snapshot and Kill terminates them
+# before and after closing the job (procjob_windows.go);
+# TestKillEndsTreeOfPackagedShell covers it.
+internal/procjob 657 276
 # internal/seal: HMAC seal key sealed with DPAPI, Sign/Verify and sidecar .sig files
 # (N2 hooks.json/config.json, N1 metadata).
 internal/seal 189 90

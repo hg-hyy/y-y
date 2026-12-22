@@ -140,6 +140,8 @@ func (a *app) startBackgroundTask(ctx context.Context, in tools.BashInput) (stri
 	})
 	maxChars := cfg.outputMaxChars()
 	go a.runBackgroundTask(taskCtx, bgCtx, task, sh, runner, ws.Root, in.Command, timeout, maxChars, a.osSandbox(ws))
+	// A command that starts a local server opens its page once it answers.
+	go a.watchLocalService(taskCtx, task.id, in.Command)
 	return fmt.Sprintf("Started background task %d: %s. It runs on its own and does not hold up this turn; its output is saved to the chat's outputs folder when it ends and the task shows above the composer. Check it with task_status (id %d) or stop it with task_stop.",
 		task.id, oneLineText(in.Command, 80), task.id), nil
 }

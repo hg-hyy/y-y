@@ -46,21 +46,29 @@ const (
 	JobActiveProcessLimit = 64
 )
 
+// stillActive is STILL_ACTIVE: the exit code a running process reports.
+const stillActive = 259
+
 // Job is a Windows Job Object holding one started process and its children.
 // When a process check was given, port carries the job's creation messages,
 // poll scans the root's process tree as a fallback, done and pollDone are
-// closed when the monitor and the poller have stopped.
+// closed when the monitor and the poller have stopped. desc remembers the
+// descendants the poller saw, so Kill can end a process whose parent already
+// exited and left it outside the job.
 type Job struct {
 	job       windows.Handle
 	port      windows.Handle
 	done      chan struct{}
 	pollStop  chan struct{}
 	pollDone  chan struct{}
+	root      uint32
 	block     func(exePath string) string
 	onBlocked func(program string)
 	mu        sync.Mutex
 	blocked   bool
 	reported  map[string]bool
+	descMu    sync.Mutex
+	desc      map[uint32]bool
 }
 
 // Prepare sets the process attributes for a child that is not tracked by a
@@ -141,7 +149,7 @@ func newJob(pid uint32, opt Options) (*Job, error) {
 		_ = windows.CloseHandle(job)
 		return nil, err
 	}
-	j := &Job{job: job, block: opt.Block, onBlocked: opt.Blocked}
+	j := &Job{job: job, root: pid, block: opt.Block, onBlocked: opt.Blocked}
 	if opt.Block != nil {
 		// A failed watch leaves the job without the runtime check: the
 		// command still runs under its limits.
@@ -158,9 +166,9 @@ func newJob(pid uint32, opt Options) (*Job, error) {
 		j.Close()
 		return nil, err
 	}
-	if opt.Block != nil {
-		j.startPoll(pid)
-	}
+	// The poller always runs: it records the descendants of the root so Kill
+	// can end one that outlived its parent, even without a process check.
+	j.startPoll(pid)
 	return j, nil
 }
 
@@ -240,7 +248,7 @@ func (j *Job) startPoll(root uint32) {
 }
 
 // poll checks new descendants of root until the job is closed or root has
-// exited.
+// exited. Descendants are remembered on every pass for Kill.
 func (j *Job) poll(root uint32) {
 	defer close(j.pollDone)
 	known := map[uint32]bool{}
@@ -260,27 +268,12 @@ func (j *Job) poll(root uint32) {
 
 // scanTree checks every process in root's tree that was not checked before
 // and returns false once root has exited: its pid may be reused, so the
-// scan stops after this last pass.
+// scan stops after this last pass. The running descendants found are
+// remembered for Kill.
 func (j *Job) scanTree(root uint32, known map[uint32]bool) bool {
-	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	children, alive, err := processTable()
 	if err != nil {
 		return true
-	}
-	defer windows.CloseHandle(snap)
-	var entry windows.ProcessEntry32
-	entry.Size = uint32(unsafe.Sizeof(entry))
-	if err := windows.Process32First(snap, &entry); err != nil {
-		return true
-	}
-	children := make(map[uint32][]uint32)
-	alive := make(map[uint32]bool)
-	for {
-		pid := entry.ProcessID
-		alive[pid] = true
-		children[entry.ParentProcessID] = append(children[entry.ParentProcessID], pid)
-		if err := windows.Process32Next(snap, &entry); err != nil {
-			break
-		}
 	}
 	rootAlive := alive[root]
 	for pid := range known {
@@ -290,6 +283,7 @@ func (j *Job) scanTree(root uint32, known map[uint32]bool) bool {
 	}
 	queue := []uint32{root}
 	seen := map[uint32]bool{root: true}
+	var descendants []uint32
 	for len(queue) > 0 {
 		pid := queue[0]
 		queue = queue[1:]
@@ -307,9 +301,132 @@ func (j *Job) scanTree(root uint32, known map[uint32]bool) bool {
 			}
 			seen[child] = true
 			queue = append(queue, child)
+			if alive[child] {
+				descendants = append(descendants, child)
+			}
 		}
 	}
+	j.setDescendants(descendants)
 	return rootAlive
+}
+
+// processTable reads one snapshot of every process: the children of each
+// parent pid and which pids are alive.
+func processTable() (children map[uint32][]uint32, alive map[uint32]bool, err error) {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer windows.CloseHandle(snap)
+	var entry windows.ProcessEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	if err := windows.Process32First(snap, &entry); err != nil {
+		return nil, nil, err
+	}
+	children = make(map[uint32][]uint32)
+	alive = make(map[uint32]bool)
+	for {
+		pid := entry.ProcessID
+		alive[pid] = true
+		children[entry.ParentProcessID] = append(children[entry.ParentProcessID], pid)
+		if err := windows.Process32Next(snap, &entry); err != nil {
+			break
+		}
+	}
+	return children, alive, nil
+}
+
+// setDescendants replaces the remembered descendants with the latest pass.
+func (j *Job) setDescendants(pids []uint32) {
+	next := make(map[uint32]bool, len(pids))
+	for _, pid := range pids {
+		next[pid] = true
+	}
+	j.descMu.Lock()
+	j.desc = next
+	j.descMu.Unlock()
+}
+
+// pidRunning reports whether pid is a running process.
+func pidRunning(pid uint32) bool {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	var code uint32
+	if err := windows.GetExitCodeProcess(h, &code); err != nil {
+		return false
+	}
+	return code == stillActive
+}
+
+// terminatePID ends pid and waits briefly for it to exit.
+func terminatePID(pid uint32) {
+	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, pid)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(h)
+	_ = windows.TerminateProcess(h, 1)
+	_, _ = windows.WaitForSingleObject(h, 500)
+}
+
+// descendants returns the running processes below root: those in the current
+// snapshot's tree plus any the poller saw before their parent exited.
+func (j *Job) descendants(root uint32) []uint32 {
+	seen := map[uint32]bool{root: true}
+	var out []uint32
+	add := func(pid uint32) {
+		if pid == 0 || seen[pid] {
+			return
+		}
+		seen[pid] = true
+		if pidRunning(pid) {
+			out = append(out, pid)
+		}
+	}
+	if children, _, err := processTable(); err == nil {
+		queue := []uint32{root}
+		for len(queue) > 0 {
+			pid := queue[0]
+			queue = queue[1:]
+			for _, child := range children[pid] {
+				if seen[child] {
+					continue
+				}
+				queue = append(queue, child)
+				add(child)
+			}
+		}
+	}
+	if j != nil {
+		j.descMu.Lock()
+		for pid := range j.desc {
+			add(pid)
+		}
+		j.descMu.Unlock()
+	}
+	return out
+}
+
+// killDescendants terminates every running descendant of root, rescanning
+// for a short while so a process started mid-kill is caught too.
+func (j *Job) killDescendants(root uint32) {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		pids := j.descendants(root)
+		if len(pids) == 0 {
+			return
+		}
+		for _, pid := range pids {
+			terminatePID(pid)
+		}
+		if time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // check reads the executable path of a process and stops it when the check
@@ -317,6 +434,9 @@ func (j *Job) scanTree(root uint32, known map[uint32]bool) bool {
 // process could not be inspected (it may have exited already), so a caller
 // polling the tree can try again.
 func (j *Job) check(pid uint32) (program string, ok bool) {
+	if j.block == nil {
+		return "", true
+	}
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, pid)
 	if err != nil {
 		return "", false
@@ -385,8 +505,20 @@ func resumeProcess(pid uint32) error {
 }
 
 // Kill ends the job (the process and every process it started) and releases
-// the handle. The taskkill fallback catches a process that could not join.
+// the handle. Descendants are snapshotted and terminated before the job is
+// closed: a packaged shell (the Microsoft Store PowerShell 7, for one)
+// starts its children outside the job, and taskkill /T cannot follow a tree
+// once its root is gone. taskkill and cmd.Process.Kill stay as fallbacks.
 func (j *Job) Kill(cmd *exec.Cmd) {
+	root := uint32(0)
+	if cmd != nil && cmd.Process != nil {
+		root = uint32(cmd.Process.Pid)
+	} else if j != nil {
+		root = j.root
+	}
+	if root != 0 {
+		j.killDescendants(root)
+	}
 	if j != nil && j.job != 0 {
 		_ = windows.TerminateJobObject(j.job, 1)
 		_ = windows.CloseHandle(j.job)
@@ -402,6 +534,10 @@ func (j *Job) Kill(cmd *exec.Cmd) {
 	tk.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	_ = tk.Run()
 	_ = cmd.Process.Kill()
+	if root != 0 {
+		// A process started while the tree was being killed is caught here.
+		j.killDescendants(root)
+	}
 }
 
 // Close stops the process monitor and releases the job handle. With

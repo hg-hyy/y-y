@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"yy/internal/applog"
 	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo"
@@ -209,10 +210,21 @@ func (a *app) webForward() {
 	}
 }
 
+// webReload reloads the page in the panel's web view. When the view is not
+// there (it was never made, or it was destroyed), the address is loaded
+// again, which makes the view.
 func (a *app) webReload() {
-	if v := a.currentBrowser(); v != nil && !v.IsDestroyed() {
-		v.Page().Reload()
+	addr := strings.TrimSpace(a.webAddr.Peek())
+	v := a.currentBrowser()
+	if v == nil || v.IsDestroyed() {
+		applog.Printf("web reload: no live view, reopening %q", addr)
+		if addr != "" {
+			a.openPage(addr)
+		}
+		return
 	}
+	applog.Printf("web reload: %s", addr)
+	go v.Page().Reload()
 }
 
 // backgroundHex is the window's own background, which fills a web view until

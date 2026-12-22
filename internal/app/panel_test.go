@@ -317,7 +317,7 @@ func TestPanelMaxFollowsSidebar(t *testing.T) {
 
 // TestNarrowWindowKeepsChatAndPanel checks that at the narrowest window with
 // the sidebar at its widest and the panel open, the sidebar gives way so the
-// chat keeps its 500 minimum and the panel its 320 minimum.
+// chat keeps its 500 minimum and the panel its narrowest.
 func TestNarrowWindowKeepsChatAndPanel(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{
@@ -386,5 +386,38 @@ func TestPanelToggleStaysFixedAtMinWidth(t *testing.T) {
 	// The last tab is inside the scrolling strip, left of the toggle.
 	if ed, ok := tt.Find("Editor"); ok && ed.X+ed.W > narrow.X {
 		t.Fatalf("the Editor tab ends at %.0f, over the toggle at %.0f", ed.X+ed.W, narrow.X)
+	}
+}
+
+// TestPanelTabsFitAtMinWidth checks every tab of the panel stays whole at the
+// panel's narrowest: none is cut by the panel's left edge or the toggle.
+func TestPanelTabsFitAtMinWidth(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	a.panel.Set(true)
+	a.panelTab.Set(tabWeb)
+	a.panelW.Set(minPanelWidth)
+	tt.Frame()
+	toggle, ok := tt.Find("Close panel")
+	if !ok {
+		t.Fatalf("no panel toggle: %q", tt.Texts())
+	}
+	left := float32(1200) - minPanelWidth
+	for _, name := range []string{"Web page", "Files", "Editor", "Changes", "Artifacts", "Terminal", "Tasks"} {
+		tab, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("the %s tab is missing at the panel's narrowest: %q", name, tt.Texts())
+		}
+		if tab.X < left {
+			t.Fatalf("the %s tab starts at %.0f, left of the panel at %.0f", name, tab.X, left)
+		}
+		if tab.X+tab.W > toggle.X {
+			t.Fatalf("the %s tab ends at %.0f, under the toggle at %.0f", name, tab.X+tab.W, toggle.X)
+		}
+		if tab.W < 28 || tab.H < 28 {
+			t.Fatalf("the %s tab is %vx%v, smaller than 28x28", name, tab.W, tab.H)
+		}
 	}
 }

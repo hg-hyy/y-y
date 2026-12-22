@@ -22,6 +22,7 @@ const (
 	tabTerm    = platform.TabTerm
 	tabDiff    = platform.TabDiff
 	tabPreview = platform.TabPreview
+	tabTasks   = platform.TabTasks
 )
 
 // panelView is the panel at the window's right: its tabs, and the tool chosen
@@ -30,7 +31,7 @@ func (a *app) panelView() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
 		s.Background(bgSidebar)).Children(func() {
 		ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Align(s.Center), s.Gap(2),
-			s.PaddingLeft(12), s.PaddingRight(controlPad)).DragWindow().Children(func() {
+			s.PaddingLeft(10), s.PaddingRight(controlPad)).DragWindow().Children(func() {
 			// The tabs scroll sideways when the panel is narrow, so the
 			// toggle stays fixed just before the window's controls and
 			// never slides under the minimize button.
@@ -42,6 +43,7 @@ func (a *app) panelView() {
 					a.tabButton(tr("Changes", "改动"), kit.DiffIcon, tabDiff)
 					a.tabButton(tr("Artifacts", "成品"), kit.FileIcon, tabPreview)
 					a.tabButton(tr("Terminal", "终端"), kit.TerminalIcon, tabTerm)
+					a.tabButton(tr("Tasks", "任务"), kit.ClockIcon, tabTasks)
 				})
 			})
 			a.panelToggle()
@@ -53,6 +55,7 @@ func (a *app) panelView() {
 		ui.Show(func() bool { return a.panelTab.Get() == tabDiff }, a.diffPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabPreview }, a.previewPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabTerm }, a.termPanel, nil)
+		ui.Show(func() bool { return a.panelTab.Get() == tabTasks }, a.tasksPanel, nil)
 	})
 }
 

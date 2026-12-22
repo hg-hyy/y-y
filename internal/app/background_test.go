@@ -20,7 +20,7 @@ func TestBackgroundTaskStripShowsRunningChat(t *testing.T) {
 	fm, baseURL := newFakeModel(t, modelTurn{text: "done", gate: gate})
 	yes := true
 	a, tt := appInProject(t, dir, baseURL, &yes, nil)
-	header := "Background tasks · still using tokens"
+	header := "Background tasks"
 	if tt.HasText(header) {
 		t.Fatalf("an idle window shows the background strip: %q", tt.Texts())
 	}
@@ -107,7 +107,7 @@ func TestBackgroundTaskStripOpensChat(t *testing.T) {
 		t.Fatalf("clicking the strip did not open the running chat: on show %q", a.cur.title.Peek())
 	}
 	// Back on show, its status is in the thread again and the strip is gone.
-	if tt.HasText("Background tasks · still using tokens") {
+	if tt.HasText("Background tasks") {
 		t.Fatalf("the strip stayed on the chat's own page: %q", tt.Texts())
 	}
 	open()

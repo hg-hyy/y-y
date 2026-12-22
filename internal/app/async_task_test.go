@@ -102,7 +102,7 @@ func TestBashAsyncTaskRunsAfterTurnAndSavesOutput(t *testing.T) {
 	if len(a.bgTasks.Peek()) != 0 {
 		t.Fatalf("the dismissed task stayed: %+v", a.bgTasks.Peek())
 	}
-	if tt.HasText("Background tasks · still using tokens") {
+	if tt.HasText("Background tasks") {
 		t.Fatalf("the strip stayed with no task: %q", tt.Texts())
 	}
 }
