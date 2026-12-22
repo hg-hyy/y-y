@@ -154,12 +154,16 @@ Windows 上 shell 因 Low 完整性同样写不了这些 Medium 文件（另有�
 
 1. **红线 Guard（硬拒）**：`internal/policy` 的纯规则表检查命令，命中红线（格式化/分区、`rm -rf /` 与
    PowerShell `Remove-Item -Recurse C:\` / `$env:USERPROFILE` 一类无界删除、关机重启、凭据外发等，
-   回归表 106 条，另有配置保护 `CONFIG_TAMPER`）时直接返回拒绝，**不弹窗、不可被批准、工具不执行**，
+   回归表 112 条，另有配置保护 `CONFIG_TAMPER`）时直接返回拒绝，**不弹窗、不可被批准、工具不执行**，
    并告诉模型不要换个写法重试。<!-- commitment:red-line -->
    红线按动作归一化（`internal/policy/normalize.go`）：命令名去 `.exe`/`.com`/`.cmd`/`.bat` 后缀（`shutdown.exe`、`format.com` 与 `shutdown`、`format` 同判）、
+   `$IFS`/`${IFS}` 变量展开与反斜杠续行（`rm${IFS}-rf${IFS}/`、`rm -rf \` 换行 `/` 与 `rm -rf /` 同判）、
    PowerShell `Stop-Computer`/`Restart-Computer` 与 `Clear-Content`（对用户/系统路径）、`vssadmin delete shadows`/`wmic shadowcopy delete`/`cipher /w`/`fsutil usn deletejournal`、
    `Get-ChildItem … -Recurse | Remove-Item`（`gci … | ri` 一类管道上游递归）与 `[System.IO.File|Directory]::Delete(...)`（对用户/系统路径）同样硬拒；
-   有界目录上的 `Clear-Content` 与 `.NET` 删除只进入危险命令询问档。`desktop_keyboard` 也过红线：`type` 的文本按 `explainText` 检查，`win+r`（`DESKTOP_RUN_DIALOG`）、
+   `Start-Process`/`saps` 的内层命令（`-FilePath`/`-ArgumentList`，含 `cmd /c`、`powershell -Command`）递归过同一张表，`Start-Process cmd -ArgumentList '/c','shutdown','/s'` 与直接 `shutdown` 同判；
+   有界目录上的 `Clear-Content` 与 `.NET` 删除只进入危险命令询问档。`shellwrite.go` 的写越界检查同样做上述归一化与 `Start-Process` 展开，并识别
+   `[System.IO.File|Directory]::WriteAllText/WriteAllBytes/Create/Copy/Move/...` 与 `-Path:`/`-LiteralPath:`/`-Destination:` 一类冒号或等号取值的目标路径。
+   `desktop_keyboard` 也过红线：`type` 的文本按 `explainText` 检查，`win+r`（`DESKTOP_RUN_DIALOG`）、
    `win+l`（`DESKTOP_LOCK_SESSION`）、`alt+f4`（`DESKTOP_CLOSE_WINDOW`）三个组合键硬拒。`SECRET_EXFIL` 把 `~/.yy` 下的 `auth.json`、`config.json`、`hooks.json`、`approvals.json`
    与 `~/.ssh` 私钥、`.aws/credentials`、`.env` 等一样视为秘密源：只要命令同时访问网络（`curl`/`wget`/`scp`/`Invoke-WebRequest` 等）就硬拒；
    本地读取这些文件不触发该红线（读到的内容仍受审批与文件沙箱约束；Windows 上 shell 另有 Low 完整性沙箱与凭据目录隐藏，Linux 上 shell 另有 Landlock 写限制，其他系统上 shell 无沙箱）。
@@ -180,11 +184,12 @@ Windows 上 shell 因 Low 完整性同样写不了这些 Medium 文件（另有�
    **外挂 MCP 与外部 CLI**：`mcp__<server>__<tool>` 与内置工具过同一张红线表——先解包网关（`call_tool` 的 `tool` + `arguments`）与 agent-desktop 的 compact 参数（`desktop_act`/`desktop_observe` 的 `command` + `arguments`、`desktop_batch` 的 `steps`），再按对应 `desktop_*` 规则判定：
    `desktop_type`/`desktop_set-value`/`desktop_clipboard-set` 的文本按 `explainText` 检查，`desktop_press`/`desktop_key-down`/`desktop_key-up` 的组合键按 `desktopChordRefusal`（含 `ctrl`/`alt`/`shift`/`win` 别名）判定；带 `force:true` 硬拒（`DESKTOP_FORCE_CHORD`），带 `headed:true` 硬拒（`MCP_HEADED_SESSION`），`desktop_sandbox-exec` 硬拒（`DESKTOP_SANDBOX_EXEC`）。
    `bash`/`bash_async` 命令行里调用外挂 CLI（`dbx`、`playwright-cli`、`agent-desktop`，含 `powershell -Command`/`cmd /c`/`bash -c` 包装内）按子命令分档：只读子命令放行（`dbx doctor|capabilities|context|version|connections list|schema list|schema describe|query`（不带 `--allow-writes`）、`playwright-cli snapshot|screenshot|console|network|list|tabs|status`、`agent-desktop version|status|permissions`，以及带 `--help`/`-h` 的调用），写库/点击/输入/安装/删除等其余子命令在 `unsafe` 之外询问（`auto` 也询问）；`dbx --allow-dangerous-sql` 硬拒（`DBX_DANGEROUS_SQL`，通用兜底码 `EXTERNAL_CLI_RED_LINE`）。
-   只看每段命令的首个程序名（跳过环境变量赋值、`env`/`sudo` 一类前缀与选项），普通命令不受影响；这是命令文本层面的启发式，红线虽做了命令名后缀归一化、PowerShell 别名/管道与 `.NET` 删除识别，编码、脚本或运行时拼出的路径仍可绕过，真正的隔离边界仍是上面的沙箱与审批。
+   只看每段命令的首个程序名（跳过环境变量赋值、`env`/`sudo` 一类前缀与选项），普通命令不受影响；这是命令文本层面的启发式，红线虽做了命令名后缀归一化、`$IFS`/续行展开、`Start-Process` 内层递归、PowerShell 别名/管道与 `.NET` 删除/写入识别，编码、脚本或运行时拼出的路径仍可绕过，真正的隔离边界仍是上面的沙箱与审批。
 2. **路径规则与能力审批**：
    - `bash` 在非 `unsafe` 模式下先过两条命令文本检查：通过 Windows 输入 API 模拟键鼠 → 询问并提示改用 `desktop_*`；
      写工作区外的路径 → 询问（原因显示工作区根）。命中时不走后面的能力默认放行，也不能被记住或始终允许。
-   - 先看路径规则（只对带本地路径的调用：`read_file`/`rg`/`write_file`/`edit_file`）：规则拒绝直接硬拒（不弹窗，写审计）；规则询问则弹窗并显示规则 id 与原因（`unsafe` 不弹）；用户规则允许的路径直接放行；仅由默认规则放行的读（工作区外）在 `ask` 下询问。
+   - 先看路径规则（只对带本地路径的调用：`read_file`/`rg`/`write_file`/`edit_file`）：规则拒绝直接硬拒（不弹窗，写审计）；规则询问则弹窗并显示规则 id 与原因（`unsafe` 不弹）；用户规则允许的路径直接放行；仅由默认规则放行的读（工作区外）在 `ask` 下询问。路径规则不依赖工作区根是否为空：未提供根（`Root == ""`）时 floor 规则照常判定，写系统路径仍硬拒（`floor-windows` 等）。
+   - `fetch_url` 的 URL 带凭据形态（`token=`/`password=`/`key=`/`secret=`、`.env`、`id_rsa` 等，`policy.MentionsSecrets`）时在 `unsafe` 之外一律询问，不能被「本会话记住」或「始终允许」。
    - 其余按能力位裁决：`meta` 在任何模式都拒绝；危险调用与外部工具（MCP 工具、`request_tools`、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*`、`research`、`fanout`）在 `unsafe` 之外都询问；`research`/`fanout` 还计为联网工具（`ask` 下询问）；
      `research` 启动的只读子代理有自己的工具白名单（`read_file`/`rg`/`calculate`/`now`/`fetch_url`/`web_search`/`memory_read`/`memory_search`/`memory_list`），`fanout` 对每个问题各启动一个同样的子代理（最多 3 个并行，每支独立上下文、独立 10 次工具预算与循环守卫、单项 90 秒与整体 200 秒超时，用量并入主回合计量），子代理内的每次调用再过同一张红线表与 `auto` 模式裁决，需要询问或越权的调用直接拒绝、不会弹窗，也不能再启动子代理；子代理的模型与工具按角色注册表（`researcher`/`verifier`/`synthesizer`）取，`config.json` 的 `roles.<name>` 只能覆盖模型与收窄工具白名单（不能扩权），并再与任务契约的 `allowed_tools` 取交集；`research`/`fanout` 以可判定计划（`single_research`/`parallel_research`）经 `internal/orchestrator` 调度器执行，任务表、事件、消息与 span 写进 `sessions/<id>/orchestration/`（只含任务元数据与报告，不含子代理原始工具结果），子代理仍是只读、不能升级审批；
      `memory_write` / `memory_delete` 的全局作用域写入在 `unsafe` 之外一律询问（不能被记住或始终允许），项目作用域按 `fs.write` 裁决；
@@ -203,7 +208,7 @@ Windows 上 shell 因 Low 完整性同样写不了这些 Medium 文件（另有�
 
 审批弹窗显示工具名、参数摘要、当前模式、询问原因（如命中的沙箱规则）与将记住的键，可以勾选「本会话记住这类调用」或点「始终允许」：
 记住的是**调用粒度**的键而不是整个工具名——`bash` 记住完整规范化命令行（多个空格折叠为一个），
-文件工具记住单个路径，`fetch_url`/`browser_open`/`ssh` 记住单个 host，`web_search` 记住查询，
+文件工具记住单个路径，`fetch_url`/`browser_open`/`ssh` 记住单个 host（`fetch_url` 的 URL 带凭据形态时不可记住），`web_search` 记住查询，
 `browser_click`/`browser_type` 记住选择器；红线、危险命令与动态执行/远端/桌面工具——`mcp__*`、`run_skill_script`、`run_script`、
 `browser_eval`、`skill_install`、`mcp_add`、`request_tools`、`ssh_file`、`desktop_*`、`research`、`fanout`——每次都会询问，不能被记住，弹窗也不显示授权方式选项。<!-- commitment:remember-research --><!-- commitment:remember-external-tools -->
 `bash` 写工作区外的调用同样不显示授权方式选项（仅保留「仅允许本次」与拒绝/允许）；`bash` 通过 Windows 输入 API 驱动桌面的命令按危险命令处理（每次询问、不能记住、无「始终允许」）。
@@ -329,7 +334,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
   `desktop_mouse`/`desktop_keyboard` 的参数摘要）。它们不加密，靠目录/文件权限保护
   （`meta.json` 带签名防篡改，但内容仍是明文）；工具返回的图片（`browser_screenshot`、`desktop_screenshot` 与 MCP 图片）只随该步发给模型，
   不写入 transcript，`browser_screenshot` / `desktop_screenshot` 的文本结果只记尺寸与摘要；
-  `transcript.json` 读不出时启动会从 `transcript.last_good.json` 恢复（没有可用好副本时把坏文件另存为 `transcript.corrupt.json`），并在聊天里提示一次；写入先 `fsync` 文件、改名后再 `fsync` 目录；
+  `transcript.json` 读不出时启动会从 `transcript.last_good.json` 恢复（没有可用好副本时把坏文件另存为 `transcript.corrupt.json`），并在聊天里提示一次；写入先 `fsync` 文件、改名后再 `fsync` 目录；写入失败只记 `yy.log`（`applog`），聊天里不弹提示，下次启动读到的是上一次成功保存的版本；
   在共享电脑或同步盘上使用时请自行评估，或用 `/export` 后自行清理。
 - **明文审批记录**：`approvals.json` 以明文 JSON 记录每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，
   以及模式自动放行的调用）：时间、工具名、摘要、决定、模式与 `auto`/`remembered` 标记，不保存完整参数与工具输出。
@@ -419,7 +424,7 @@ MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**�
 安全相关行为由测试锁定：
 
 ```bash
-go test ./internal/policy        # 红线表 106 条，全部有 code/reason/alternative；配置写入保护 CONFIG_TAMPER（含 ~/.yy 文件层/别名/下载写入/yy CLI 写入）；SECRET_EXFIL 含 auth.json/config.json/hooks.json/approvals.json 与本地读取放行；浏览器与 ssh_file 算联网工具；desktop_keyboard 文本过红线与 win+r/win+l/alt+f4 硬拒；explainMCP 解包网关/compact 参数后的红线；外挂 CLI（dbx/playwright-cli/agent-desktop）子命令分档与 --allow-dangerous-sql 硬拒
+go test ./internal/policy        # 红线表 112 条，全部有 code/reason/alternative；配置写入保护 CONFIG_TAMPER（含 ~/.yy 文件层/别名/下载写入/yy CLI 写入）；SECRET_EXFIL 含 auth.json/config.json/hooks.json/approvals.json 与本地读取放行；浏览器与 ssh_file 算联网工具；desktop_keyboard 文本过红线与 win+r/win+l/alt+f4 硬拒；explainMCP 解包网关/compact 参数后的红线；外挂 CLI（dbx/playwright-cli/agent-desktop）子命令分档与 --allow-dangerous-sql 硬拒
 go test ./internal/approval      # 四模式矩阵、能力表与能力 × 模式裁决（路径规则优先、CapMeta 永远拒绝）、调用级 RememberKey、拒绝理由、红线在四模式全部拒绝且工具零执行、审批桥、浏览器/安装/ssh_file/desktop/research 审批矩阵、动态工具不可记住
 go test ./internal/desktop       # 窗口/鼠标/键盘参数归一化（键名、修饰键、chord、按钮、动作）；Windows 上真截屏/列窗口/聚焦/输入的错误路径
 go test ./internal/sandbox       # 路径穿越/越界/模式解析；symlink/junction 越界拒绝；所有模式拒绝写 ~/.yy 下除 workspace/worktrees 外的路径（含经链接别名）；OpenWrite 按句柄校验最终路径、拒绝重解析点；路径规则表 floor/用户/preset/默认、双路径匹配、~ 与 %VAR% 展开、用户规则不能放宽 floor

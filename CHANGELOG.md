@@ -3,6 +3,19 @@
 What each release of yy changed. The section of a version becomes the
 release notes the update window shows (see `docs/roadmap.md` P0-2).
 
+## 0.2.1
+
+Hardened red lines, approvals and compaction, with a faster, more honest test gate.
+
+- Red-line bypasses: command text is normalized before matching red lines, so `$IFS`/`${IFS}` word splitting and backslash line continuations no longer hide a destructive command, and `Start-Process`/`saps` inner commands are unpacked and checked recursively (for example `Start-Process cmd -ArgumentList '/c','shutdown','/s'` is refused like `shutdown` itself). The red-line table grows from 106 to 112 cases and `TestSecurityCommitments` adds the new spellings.
+- Shell writes outside the workspace: `.NET` write calls (`[System.IO.File|Directory]::WriteAllText/WriteAllBytes/Create/Copy/Move/...`) and PowerShell `-Path:`/`-LiteralPath:`/`-Destination:` values now count as shell writes outside the workspace and ask, naming the target; bounded writes stay in the ask tier.
+- `fetch_url` credentials: a URL that looks like it carries a credential (`token=`, `password=`, `key=`, `secret=`, `.env`, `id_rsa`, ...) asks in every mode but `unsafe`, even in `auto`, and cannot be remembered for the session or always allowed.
+- Path rules fail closed without a root: `approval.DecideCall` runs the path rules even when the workspace root is empty, so floor rules (system folders, keys, yy's own data) still refuse and an unmatched write asks instead of silently passing.
+- Compaction: a prune-only pass keeps the original `<context>` message instead of stacking a fresh copy after it; a hard collapse without a summary no longer silently does nothing — it keeps the system groups and the newest messages and inserts a `[Summary]` notice that the older history was dropped without a summary; a forced compaction now collapses when a summary is present instead of stopping at the summary tier.
+- Gates: `internal/archtest` counts only git-tracked files under `internal/` and `cmd/` (with a tree-walk fallback outside a checkout), so untracked probes no longer move budgets or facts; raising a line budget requires a note in the comment block above the entry and `TestBudgetRaisesCarryNote` checks that the last arrow matches the entry and carries a reason.
+- Test gate: `TestGoldenEval` runs the three real `go test` verification cases only in the first pass and replays their recorded outcome in the other two variance passes and the regression pass (7 real subprocesses instead of 28); `TestHookRunsAreAudited` waits for the reply text with a deadline and `waitTurnDone` requires the visible text to hold still for several frames; CI, framework-check and release workflows raise `go test` to `-timeout 30m`.
+- Docs: `docs/security.md` records the new red-line and approval behavior, and that a failed transcript save is logged to `yy.log` without an in-chat alert (the next start reads the last saved version).
+
 ## 0.2.0
 
 A minimal default tool surface driven by one group table, with switches for the optional groups.
