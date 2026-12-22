@@ -63,6 +63,10 @@ type app struct {
 	projSeq      int
 	projectsOpen *ui.Signal[bool]
 	chatsOpen    *ui.Signal[bool]
+	// chatFilter is the sidebar's search box and chatFilterFocus whether it
+	// holds the keyboard focus (cleared by Escape).
+	chatFilter      *ui.Signal[string]
+	chatFilterFocus *ui.Signal[bool]
 
 	// The dialogs that name a project and a chat.
 	renameOpen     *ui.Signal[bool]
@@ -500,6 +504,8 @@ func newApp(cfg config) *app {
 		chats:            ui.NewSignalFunc[[]*conversation](nil, nil),
 		projectsOpen:     ui.NewSignal(true),
 		chatsOpen:        ui.NewSignal(true),
+		chatFilter:       ui.NewSignal(""),
+		chatFilterFocus:  ui.NewSignal(false),
 		renameOpen:       ui.NewSignal(false),
 		renameText:       ui.NewSignal(""),
 		convRenameOpen:   ui.NewSignal(false),
@@ -1043,26 +1049,6 @@ func (a *app) composer() {
 				ui.Text(tr("Content is AI-generated. Please verify.", "内容由AI生成，请仔细核实")).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(1))
 				ui.Spacer()
 				a.contextMeter()
-			})
-		})
-	})
-}
-
-// queuedView lists the messages typed while the run is in flight: they wait
-// for the agent's next model call, and the × drops one before it is sent.
-func (a *app) queuedView() {
-	ui.Column().Style(s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
-		s.Radius(14), s.Padding(8, 10), s.Gap(4)).Children(func() {
-		ui.Text(tr("Queued · sent with the next model call", "排队中 · 将在下次模型调用时发送")).
-			Style(s.FontSize(11), s.TextColor(fgFaint))
-		ui.For(a.queued, func(q queuedMsg) int { return q.id }, func(q queuedMsg) {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text(audit.MaskSecrets(q.text, false)).Style(s.FontSize(12.5), s.TextColor(fgText),
-					s.MaxLines(1), s.MinWidth(0), s.Shrink(1))
-				ui.Spacer()
-				a.messageButton(tr("Remove queued message: ", "移除排队消息：")+oneLineText(q.text, 30), kit.CloseIcon, func() {
-					a.dropQueued(a.cur, q.id)
-				})
 			})
 		})
 	})

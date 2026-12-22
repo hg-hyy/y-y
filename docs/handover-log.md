@@ -1334,3 +1334,18 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   - Security risk：低。只删 git 确认无未合并提交、无未提交改动、创建时间已知且（按范围）已超期的工作树；git 无法判断（-1）、聊天运行中、目录归属不符一律跳过并列出原因；删除走 `removeWorktree` 的 `validWorktreeDir` 校验并在项目根工作区锁下进行；确认前先列清单、取消不删；不删分支以外内容、不强制、不联网。
   - Delete-merge-retire list：无删除功能；G5 分支切换、自动 fetch、`.worktreeinclude`、`DiffBase` 均不做；清理并入既有工作树对话框；`/worktree list` 仅追加提示行。
   - Verdict：`admit trimmed`。
+
+## 107. 2026-12-22 聊天搜索 L1：侧栏过滤框（内存标题过滤、大小写与中文子串、无匹配提示、Esc 清空并退出焦点、不触盘）
+
+- **过滤逻辑（`internal/app/sidebarfilter.go`，新文件 108 行）**：`sidebarFilterQuery`（trim 后的输入）与 `filteringChats`；`chatTitleMatches` 用 `strings.ToLower` 做大小写不敏感的子串匹配（中文子串原样命中），只读会话内存里的 `title` 信号，不读 `transcript.json` / `meta.json`；`visibleChats` / `visibleProjectChats` / `visibleProjects`（过滤时只留有匹配聊天的项目）与 `anyChatMatch`（跳过 side 会话）；`chatFilterBox` 渲染 `ui.TextInput(a.chatFilter)`（占位与标签 `Search chats` / `搜索聊天`，`FocusBind(a.chatFilterFocus, true)`，`OnTextKey` 捕获 `KeyEscape` 调 `clearChatFilter`）；`clearChatFilter` 清空输入并把焦点信号置 false 退出焦点。
+- **侧栏接入（`internal/app/sidebar.go`，647→652 行）**：`sidebarView` 在「New chat」按钮下方加过滤框，并在过滤中且无任何聊天匹配时显示 `No chats match` / `没有匹配的聊天`；`chatsView` 的列表改为 `visibleChats`、无项目聊天为空提示仅在不过滤时显示；`projectsView` 列表改为 `visibleProjects`；`projectGroup` 在过滤中展开（`p.open || filteringChats()`）并用 `visibleProjectChats` 只列匹配聊天。
+- **状态与行数预算（`internal/app/view.go` 1156→1142 行；`internal/app/queuedview.go`，新文件 29 行）**：`app` 加 `chatFilter *ui.Signal[string]` 与 `chatFilterFocus *ui.Signal[bool]`（`newApp` 初始化为 `""` / `false`）；为不突破 `view.go` 在 allowlist 中的 1156 行上限，把 `queuedView` 原样拆到 `queuedview.go`。
+- **测试（`internal/app/sidebarfilter_test.go`，新文件 223 行）**：新增 3 个——`TestSidebarFilterMatchesTitles`（`wor` 只留标题含 `wor` 的会话；`WORLD` 大小写不敏感；`图标` 中文子串命中；`zzzz` 显示 `No chats match` 且 0 行；清空恢复全部；`Esc` 清空输入、退出焦点、恢复 3 行并去掉无匹配提示）、`TestSidebarFilterCoversProjectChats`（过滤跨项目：匹配的项目自动展开只显示匹配聊天，无匹配项目与空项目隐藏；项目名不当作聊天标题匹配；`Esc` 后折叠状态与其他项目/聊天恢复）、`TestSidebarFilterDoesNotTouchDisk`（只改内存标题即命中过滤；过滤前后 `transcript.json` 的 mtime 与大小不变）。
+- **门禁**：`gofmt -l cmd internal` 空；`go vet ./internal/app/... ./internal/platform/...` 无输出；新测试 2.7s 通过；回归 `TestSidebar|TestGroup|TestProject|TestChat|TestHover|TestFolded|TestHeader|TestDelete|TestNewChat|TestTwoGroups|TestRunning|TestFinished|TestQueued|TestSettings` 28.9s 通过；`go test ./internal/platform -count=1` 0.8s 通过；`go test ./internal/archtest -count=1` 6.8s 通过（预算 `internal/app prod 36227 -> 36355, test 36638 -> 36861` 带注释；`docs/generated/facts.md` 重生成；`view.go` 1142 ≤ 1156、`sidebar.go` 652 ≤ 737、新生产文件 108 / 29 行 ≤ 500）；全量 `go test ./internal/app -count=1 -timeout 30m` 通过（668.1s）。
+- **探针**：把 `chatTitleMatches` 的 `strings.ToLower` 去掉 → `TestSidebarFilterMatchesTitles` 红（`filtering for wor shows 0 chats`）；把 `OnTextKey` 的 Escape 分支改成 `return false` → `TestSidebarFilterMatchesTitles` 红（`Escape left "daily" in the filter`）；把 `visibleProjects` 改成直接返回 `list` → `TestSidebarFilterCoversProjectChats` 红（`a project or chat without a match stayed`）；三处均已还原并复跑 `TestSidebarFilter` 绿（2.7s）。
+- **提交切分**：一条 `feat: filter the sidebar chats with a search box`；不提交并行会话的 `docs/README.md`、`docs/registry.json` 与未跟踪素材/输入文档（含 `docs/2026-12-22-chat-search-gap.md`）。
+- **Product discipline audit**：
+  - Goal drift：无。不新增模型可见工具 / 组 / 提示词 / 依赖 / 持久化（过滤状态仅内存信号，不写配置）；不改 `/` 命令表；过滤框并入既有侧栏（非新面板 / 页签 / 设置页）；只读内存标题，不碰磁盘；`TestProductCoreGate`、`TestDefaultSurfaceBudget`、`TestToolSurfaceMatrix`、`TestDocsFacts` 绿。
+  - Security risk：极低。只读会话标题字符串，不新增磁盘 / 网络访问，不渲染原始 HTML（沿用 `ui.Text` 单行渲染），不改变任何工具 / 审批 / 沙箱边界。
+  - Delete-merge-retire list：无删除功能；L2 `/search`、L3 索引按计划暂不做；过滤只在 CHATS 与 PROJECTS 两个既有列表上做交集。
+  - Verdict：`admit trimmed`。

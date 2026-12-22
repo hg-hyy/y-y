@@ -42,6 +42,11 @@ func (a *app) sidebarView() {
 					ui.Icon(kit.AddIcon).Style(s.FontSize(14), s.TextColor(fgMuted))
 					ui.Text(tr("New chat", "新聊天")).Style(s.FontSize(13), s.TextColor(fgMuted))
 				})
+			a.chatFilterBox()
+			ui.Show(func() bool { return a.filteringChats() && !a.anyChatMatch() }, func() {
+				ui.Text(tr("No chats match", "没有匹配的聊天")).
+					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
+			}, nil)
 			a.chatsView()
 			a.projectsView()
 		})
@@ -99,7 +104,7 @@ func (a *app) projectsView() {
 				ui.Text(tr("Add a folder to keep chats together", "添加一个文件夹来归拢聊天")).
 					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
 			}, func() {
-				ui.List(a.projects, func(p *project) int { return p.id }, func(p *project, _ ui.ListRow) {
+				ui.List(func() []*project { return a.visibleProjects(a.projects.Get()) }, func(p *project) int { return p.id }, func(p *project, _ ui.ListRow) {
 					a.projectGroup(p)
 				}).Style(s.MinHeight(0), s.Gap(2))
 			})
@@ -125,11 +130,11 @@ func (a *app) chatsView() {
 	})
 	ui.Show(a.chatsOpen, func() {
 		groupBody(func() {
-			ui.Show(func() bool { return len(a.chats.Get()) == 0 }, func() {
+			ui.Show(func() bool { return !a.filteringChats() && len(a.chats.Get()) == 0 }, func() {
 				ui.Text(tr("No chats outside a project yet", "项目外还没有聊天")).
 					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
 			}, func() {
-				ui.List(a.chats, func(c *conversation) int { return c.id }, func(c *conversation, _ ui.ListRow) {
+				ui.List(func() []*conversation { return a.visibleChats(a.chats.Get()) }, func(c *conversation) int { return c.id }, func(c *conversation, _ ui.ListRow) {
 					a.convRow(c)
 				}).Style(s.MinHeight(0), s.Gap(2))
 			})
@@ -142,13 +147,13 @@ func (a *app) chatsView() {
 func (a *app) projectGroup(p *project) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 		a.projectRow(p)
-		ui.Show(p.open, func() {
+		ui.Show(func() bool { return p.open.Get() || a.filteringChats() }, func() {
 			ui.Column().Style(s.PaddingLeft(26), s.Gap(2)).Children(func() {
-				ui.Show(func() bool { return len(a.chatsIn(p.id)) == 0 }, func() {
+				ui.Show(func() bool { return len(a.visibleProjectChats(p.id)) == 0 }, func() {
 					ui.Text(tr("No chats yet", "还没有聊天")).
 						Style(s.FontSize(10), s.TextColor(fgFaint), s.Padding(4, 6), s.MaxLines(1))
 				}, func() {
-					ui.For(func() []*conversation { return a.chatsIn(p.id) },
+					ui.For(func() []*conversation { return a.visibleProjectChats(p.id) },
 						func(c *conversation) int { return c.id },
 						func(c *conversation) { a.convRow(c) })
 				})

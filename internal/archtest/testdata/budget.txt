@@ -222,7 +222,13 @@ cmd/yyrelay 142 0
 # unknown-age ones with the reason listed (worktreecleanup.go); /worktree list
 # and a successful create mention cleaning up once the machine holds 25
 # worktrees, without refusing; tests.
-internal/app 36227 36638
+# internal/app prod 36227 -> 36355, test 36638 -> 36861: chat search L1 - the
+# sidebar gains a search box that narrows the chat and project lists in memory
+# by title (either case, Chinese substrings), says when nothing matches, and
+# clears and leaves the field on Escape (sidebarfilter.go, sidebar.go); the
+# queued-message view moves out of view.go (queuedview.go) to keep that file
+# under its allowlist cap; tests.
+internal/app 36355 36861
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
