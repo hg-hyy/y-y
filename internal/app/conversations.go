@@ -140,6 +140,9 @@ func (a *app) openConversationNow(c *conversation) {
 	a.cur = c
 	a.active.Set(c.id)
 	a.syncWorktreePending()
+	// The Diff tab starts on the new chat's own changes: a git source
+	// picked in the chat left behind does not carry over.
+	a.resetDiffSource()
 	a.refreshTodos()
 	// The chat left behind is not on show any more: its lock is let go so
 	// another yy process (`yy -c`) can continue it, unless it is still

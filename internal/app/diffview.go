@@ -1,27 +1,19 @@
-// Diff: the file changes the agent made in the chat on show, shown with
-// mygo's diff viewer one file at a time, unified or split, with an undo of
-// the last turn's changes in the panel itself.
+// Diff: the file changes the agent made in the chat on show (or a
+// read-only git diff of the working folder, staged changes, HEAD, a branch
+// or a worktree against its base), shown with mygo's diff viewer one file
+// at a time, unified or split, with an undo of the last turn's changes in
+// the panel itself.
 package app
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"os"
 	"path/filepath"
-	"runtime"
-	"sort"
-	"strings"
-	"yy/internal/ui/kit"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"yy/internal/snapshot"
-	"yy/internal/tools"
+	"yy/internal/ui/kit"
 )
 
 // The layouts the diff viewer shows in.
@@ -30,16 +22,6 @@ const (
 	diffSplitLayout
 )
 
-// diffMaxText is the largest text the diff panel compares; a file larger
-// than this is reported rather than compared.
-const diffMaxText = 1 << 20
-
-// errDiffTooBig says a file is too large to compare in the panel.
-var errDiffTooBig = errors.New("the file is too large to compare")
-
-// errDiffBinary says a file is binary and has no lines to compare.
-var errDiffBinary = errors.New("the file is binary")
-
 // diffChange is one change kept in the file history for the chat on show:
 // the file before and after the change, and whether an undo took it back.
 type diffChange struct {
@@ -47,11 +29,13 @@ type diffChange struct {
 	Path    string
 	Name    string
 	Turn    int
-	Action  string // "Created", "Updated" or "Edited"
+	Action  string // "Created", "Updated", "Edited", "Deleted" or "Renamed"
 	Created bool
 	Undone  bool
 	Old     string // the file before the change
 	New     string // the file after it: the next change's old text, or the file as it stands now
+	Add     int    // lines added, for the +N count of the list and the detail
+	Del     int    // lines deleted, for the -M count
 	Err     string // why the change cannot be shown
 }
 
@@ -63,9 +47,10 @@ type diffViewKey struct {
 	Rev    int
 }
 
-// refreshDiff reads the chat's kept file changes again and has the diff
-// viewer made anew with them. The change on show stays selected while it
-// is still there; otherwise the newest is.
+// refreshDiff reads the changes of the Diff tab's source again and has the
+// diff viewer made anew with them: the chat's kept file changes, or the
+// read-only git diff of the source picked. The change on show stays
+// selected while it is still there; otherwise the first is.
 func (a *app) refreshDiff() {
 	sid := ""
 	root := ""
@@ -73,12 +58,30 @@ func (a *app) refreshDiff() {
 		sid = a.cur.sid
 		root = a.chatRoot(a.cur)
 	}
-	list := loadDiffChanges(sid, root)
+	sel := a.diffGitSig().Peek()
+	if sel.src == srcWorktreeBase && (a.cur == nil || a.cur.worktree == "") {
+		// The chat left its worktree: the worktree source is gone.
+		sel = gitDiffSelection{}
+		a.diffGitSig().Set(sel)
+	}
+	var list []diffChange
+	note := ""
+	if sel.src == srcChat {
+		list = loadDiffChanges(sid, root)
+	} else {
+		dir, base := a.gitDiffDirBase(sel)
+		var err error
+		list, err = loadGitDiffChanges(dir, sel, base)
+		if err != nil {
+			note = gitDiffErrText(err)
+		}
+	}
+	a.diffNoteSig().Set(note)
 	a.diffChanges.Set(list)
-	sel := a.diffSel.Peek()
+	want := a.diffSel.Peek()
 	found := false
 	for _, c := range list {
-		if c.ID == sel {
+		if c.ID == want {
 			found = true
 			break
 		}
@@ -98,210 +101,6 @@ func (a *app) showDiff() {
 	a.panel.Set(true)
 	a.refreshDiff()
 	a.panelTab.Set(tabDiff)
-}
-
-// loadDiffChanges reads the changes kept for a chat, newest first: the file
-// history's copies and, for files the file tools never saved (a shell
-// command, an SSH transfer or an MCP tool), what the turn snapshots show.
-// A file change the history already records is not listed twice.
-func loadDiffChanges(sid, root string) []diffChange {
-	if sid == "" {
-		return nil
-	}
-	out := loadHistoryDiffChanges(sid)
-	seen := make(map[string]bool, len(out))
-	for _, c := range out {
-		seen[diffKey(c.Turn, c.Path)] = true
-	}
-	if root == "" {
-		return out
-	}
-	dir := snapshot.DefaultDir()
-	if dir == "" {
-		return out
-	}
-	for _, d := range snapshot.New(dir).Changes(sid, root) {
-		abs := filepath.Join(root, filepath.FromSlash(d.Path))
-		if seen[diffKey(d.Turn, abs)] {
-			continue
-		}
-		c := diffChange{
-			ID: fmt.Sprintf("snapshot:%d:%s", d.Turn, d.Path), Path: abs, Name: filepath.Base(abs),
-			Turn: d.Turn, Action: d.Action, Created: d.Action == "Created", Undone: d.Undone,
-		}
-		oldText, err := readDiffPath(d.OldPath)
-		if err == nil {
-			var newText string
-			if newText, err = readDiffPath(d.NewPath); err == nil {
-				c.Old, c.New = oldText, newText
-			}
-		}
-		if err != nil {
-			c.Err = diffErrText(err)
-		}
-		out = append(out, c)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Turn > out[j].Turn })
-	return out
-}
-
-// diffKey names one change for telling a file-history change and a
-// snapshot change of the same turn and file apart.
-func diffKey(turn int, path string) string {
-	if abs, err := filepath.Abs(path); err == nil {
-		path = abs
-	}
-	return fmt.Sprintf("%d:%s", turn, diffPathKey(path))
-}
-
-// readDiffPath reads the text of a snapshot change's side; an empty path is
-// a file the turn created or deleted, which compares against nothing.
-func readDiffPath(path string) (string, error) {
-	if path == "" {
-		return "", nil
-	}
-	return readDiffText(path)
-}
-
-// loadHistoryDiffChanges reads the changes the file history kept for a chat,
-// newest first. Each change's old text is its saved copy; its new text is
-// the next newer change's saved copy of the same file, or the file as it
-// stands now for the newest change. Entries an undo used are kept, marked
-// undone.
-func loadHistoryDiffChanges(sid string) []diffChange {
-	dir := tools.DefaultHistoryDir()
-	if dir == "" {
-		return nil
-	}
-	h := tools.NewHistory(dir)
-	var entries []tools.Entry
-	for _, e := range h.List("") {
-		if e.Session != sid || e.Turn <= 0 {
-			continue
-		}
-		entries = append(entries, e)
-	}
-	if len(entries) == 0 {
-		return nil
-	}
-	newer := map[string]tools.Entry{}
-	out := make([]diffChange, 0, len(entries))
-	for _, e := range entries {
-		key := diffPathKey(e.Path)
-		c := diffChange{
-			ID: e.ID, Path: e.Path, Name: filepath.Base(e.Path), Turn: e.Turn,
-			Action: diffAction(e), Created: !e.Existed, Undone: e.Undone,
-		}
-		old, err := historyDiffText(dir, e)
-		if err != nil {
-			c.Err = diffErrText(err)
-		} else {
-			c.Old = old
-		}
-		if c.Err == "" {
-			var nw string
-			if prev, ok := newer[key]; ok {
-				nw, err = historyDiffText(dir, prev)
-				if err != nil {
-					// The newer change's copy is gone: fall back to the
-					// file as it stands now.
-					nw, err = currentDiffText(e.Path)
-				}
-			} else {
-				nw, err = currentDiffText(e.Path)
-			}
-			if err != nil {
-				c.Err = diffErrText(err)
-			} else {
-				c.New = nw
-			}
-		}
-		newer[key] = e
-		out = append(out, c)
-	}
-	return out
-}
-
-// diffAction names what a kept change did to its file, as artifact cards
-// name it.
-func diffAction(e tools.Entry) string {
-	switch e.Note {
-	case "edit_file":
-		return "Edited"
-	case "write_file":
-		if e.Existed {
-			return "Updated"
-		}
-		return "Created"
-	}
-	if e.Existed {
-		return "Updated"
-	}
-	return "Created"
-}
-
-// diffPathKey groups the changes of one file, ignoring case on Windows.
-func diffPathKey(path string) string {
-	path = filepath.Clean(path)
-	if runtime.GOOS == "windows" {
-		return strings.ToLower(path)
-	}
-	return path
-}
-
-// historyDiffText reads the saved copy of a file, empty for a file the
-// change made.
-func historyDiffText(dir string, e tools.Entry) (string, error) {
-	if !e.Existed {
-		return "", nil
-	}
-	return readDiffText(filepath.Join(dir, e.ID, "content.bak"))
-}
-
-// currentDiffText reads the file as it stands now; a file that is gone
-// reads as empty, as after an undone creation.
-func currentDiffText(path string) (string, error) {
-	text, err := readDiffText(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-	return text, err
-}
-
-// readDiffText reads a text file to compare, refusing one larger than the
-// panel compares.
-func readDiffText(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, diffMaxText+1))
-	if err != nil {
-		return "", err
-	}
-	if len(data) > diffMaxText {
-		return "", errDiffTooBig
-	}
-	// A NUL byte is how a binary file announces itself: there are no lines
-	// to compare in an image, an archive or an executable.
-	if bytes.IndexByte(data, 0) >= 0 {
-		return "", errDiffBinary
-	}
-	// A diff compares lines, not line endings: CRLF reads as LF.
-	return strings.ReplaceAll(string(data), "\r\n", "\n"), nil
-}
-
-// diffErrText says in the interface's language why a change cannot be
-// shown.
-func diffErrText(err error) string {
-	if errors.Is(err, errDiffTooBig) {
-		return tr("This file is too large to compare here.", "该文件太大，无法在此对比。")
-	}
-	if errors.Is(err, errDiffBinary) {
-		return tr("This is a binary file and cannot be compared here.", "这是二进制文件，无法在此对比。")
-	}
-	return tr("Could not read this change: ", "无法读取该改动：") + err.Error()
 }
 
 // selectedDiffChange is the change the Diff tab shows: the one selected
@@ -329,6 +128,7 @@ func (a *app) diffPanel() {
 			ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Gap(6), s.Padding(0, 4)).Children(func() {
 				ui.Icon(kit.DiffIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
 				ui.Text(tr("Changes", "改动")).Style(s.FontSize(12), s.TextColor(fgText), s.MaxLines(1))
+				a.diffSourceButton()
 			})
 			a.iconToggleButton(func() string {
 				if a.diffLayout.Get() == diffUnifiedLayout {
@@ -350,9 +150,12 @@ func (a *app) diffPanel() {
 			a.iconButton(tr("Undo last turn", "撤销上一轮改动"), kit.UndoIcon, a.undoFiles)
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
-		ui.Show(func() bool { return len(a.diffChanges.Get()) == 0 }, func() {
+		ui.Show(func() bool {
+			a.diffGitSig().Get()
+			return len(a.diffChanges.Get()) == 0
+		}, func() {
 			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(20)).Children(func() {
-				ui.Text(tr("No file changes recorded in this chat yet.", "当前聊天还没有文件修改记录。")).
+				ui.Text(func() string { return a.diffEmptyText() }).
 					Style(s.FontSize(11.5), s.TextColor(fgFaint), s.MaxLines(3))
 			})
 		}, a.diffBody)
@@ -370,6 +173,10 @@ func (a *app) diffBody() {
 			if h > 150 {
 				h = 150
 			}
+			ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
+				ui.Text(func() string { return diffSummaryText(a.diffChanges.Get()) }).
+					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.MaxLines(1))
+			})
 			ui.ScrollView().Style(s.Width(s.Fill), s.Height(h), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(1)).Children(func() {
 					ui.For(a.diffChanges, func(c diffChange) string { return c.ID }, func(c diffChange) {
@@ -384,11 +191,16 @@ func (a *app) diffBody() {
 }
 
 // diffRow is one changed file in the changes list: a press shows its diff.
-// Its label names the turn too, so two changes of one file are told apart.
+// Its label names the turn for the chat's changes, so two changes of one
+// file are told apart; every row shows the lines added and deleted (+N -M).
 func (a *app) diffRow(c diffChange) {
 	selected := func() bool { return a.diffSel.Get() == c.ID }
 	turn := fmt.Sprintf(tr("turn %d", "第 %d 轮"), c.Turn)
-	ui.ButtonBase().Label(c.Name+" ("+turn+")").Tooltip(c.Path).OnClick(func() { a.diffSel.Set(c.ID) }).
+	label := c.Name
+	if c.Turn > 0 {
+		label += " (" + turn + ")"
+	}
+	ui.ButtonBase().Label(label).Tooltip(c.Path).OnClick(func() { a.diffSel.Set(c.ID) }).
 		Style(s.Width(s.Fill), s.Height(30), s.Align(s.Center), s.Gap(8), s.Padding(0, 8),
 			s.Radius(7), s.Cursor(s.CursorPointer),
 			s.Background(func() s.Color {
@@ -406,14 +218,27 @@ func (a *app) diffRow(c diffChange) {
 				return fgAccent
 			}))
 			ui.Text(c.Name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(fgText), s.MaxLines(1))
+			a.diffStatsTexts(c)
 			ui.Text(artifactActionName(c.Action)).Style(s.FontSize(10), s.TextColor(fgMuted),
 				s.Padding(2, 6), s.Radius(999), s.Background(bgField))
 			if c.Undone {
 				ui.Text(tr("Undone", "已撤销")).Style(s.FontSize(10), s.TextColor(fgMuted),
 					s.Padding(2, 6), s.Radius(999), s.Background(bgField))
 			}
-			ui.Text(turn).Style(s.FontSize(10), s.TextColor(fgFaint))
+			if c.Turn > 0 {
+				ui.Text(turn).Style(s.FontSize(10), s.TextColor(fgFaint))
+			}
 		})
+}
+
+// diffStatsTexts adds the +N and -M counts of a change that can be shown
+// and has lines to count; a binary or unreadable change shows none.
+func (a *app) diffStatsTexts(c diffChange) {
+	if c.Err != "" || (c.Add == 0 && c.Del == 0) {
+		return
+	}
+	ui.Text(fmt.Sprintf("+%d", c.Add)).Style(s.FontSize(10.5), s.TextColor(fgStepAdd), s.MaxLines(1))
+	ui.Text(fmt.Sprintf("-%d", c.Del)).Style(s.FontSize(10.5), s.TextColor(fgDanger), s.MaxLines(1))
 }
 
 // diffDetail is the change on show: its file and status, then the diff
@@ -429,8 +254,12 @@ func (a *app) diffDetail() {
 				return
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(8, 10)).Children(func() {
+				if scope := a.diffSourceScope(); scope != "" {
+					ui.Text(scope).Style(s.FontSize(10), s.TextColor(fgFaint), s.NoShrink(true), s.MaxLines(1))
+				}
 				ui.Text(shortPath(c.Path)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11),
 					s.TextColor(fgMuted), s.MaxLines(1))
+				a.diffStatsTexts(c)
 				ui.Text(artifactActionName(c.Action)).Style(s.FontSize(10), s.TextColor(fgMuted),
 					s.Padding(2, 6), s.Radius(999), s.Background(bgField))
 				if c.Undone {

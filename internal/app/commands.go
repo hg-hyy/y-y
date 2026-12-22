@@ -192,7 +192,10 @@ func (a *app) diffCommand(cmd string) {
 		return
 	}
 	// Show the kept changes (and snapshot-seen shell changes) in the Diff tab.
+	// /diff always lists the chat's own changes, whatever source the panel
+	// was left on.
 	if len(mine) > 0 || len(snaps) > 0 {
+		a.resetDiffSource()
 		a.refreshDiff()
 		if list := a.diffChanges.Peek(); len(list) > 0 {
 			a.panel.Set(true)

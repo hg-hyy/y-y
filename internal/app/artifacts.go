@@ -269,6 +269,8 @@ func artifactActionName(action string) string {
 		return tr("Edited", "已编辑")
 	case "Deleted":
 		return tr("Deleted", "已删除")
+	case "Renamed":
+		return tr("Renamed", "已重命名")
 	}
 	return action
 }

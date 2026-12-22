@@ -66,6 +66,7 @@ func TestSecurityCommitments(t *testing.T) {
 		"remote-token-hash":          commitmentRemoteTokenHash,
 		"side-readonly":              commitmentSideReadOnly,
 		"red-line":                   commitmentRedLine,
+		"git-readonly":               commitmentGitReadonly,
 	}
 	for id := range checks {
 		if !found[id] {
@@ -490,5 +491,59 @@ func commitmentSideReadOnly(t *testing.T) {
 	}
 	if !strings.Contains(sideInstructions, "read-only") {
 		t.Fatal("the side chat prompt no longer says it is read-only")
+	}
+}
+
+// commitmentGitReadonly: the Diff tab's git source is read-only: only diff
+// and rev-parse may run, through an argument list with --no-ext-diff,
+// --no-textconv and --no-optional-locks, and a ref that is not a plain name
+// is refused before git runs.
+func commitmentGitReadonly(t *testing.T) {
+	if len(gitReadOnlyCommands) != 2 || !gitReadOnlyCommands["diff"] || !gitReadOnlyCommands["rev-parse"] {
+		t.Fatalf("gitReadOnlyCommands = %v, want only diff and rev-parse", gitReadOnlyCommands)
+	}
+	for _, args := range [][]string{{"push"}, {"-c", "x", "commit"}, {"status"}, {"-C", ".", "reset"}} {
+		if _, ok := gitReadOnlyVerb(args); ok {
+			t.Errorf("gitReadOnlyVerb(%q) allowed a command outside the read-only list", args)
+		}
+	}
+	if _, ok := gitReadOnlyVerb([]string{"--no-pager", "-c", "core.quotepath=false", "diff"}); !ok {
+		t.Fatal("gitReadOnlyVerb refused git diff")
+	}
+	args, err := gitDiffArgs(gitDiffSelection{src: srcUnstaged}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := " " + strings.Join(args, " ") + " "
+	for _, want := range []string{" --no-ext-diff ", " --no-textconv ", " --no-optional-locks ", " -- "} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("git diff args %q lack %q", joined, want)
+		}
+	}
+	args, err = gitDiffArgs(gitDiffSelection{src: srcRef, ref: "main"}, "main")
+	if err != nil || !strings.Contains(strings.Join(args, " "), "main...HEAD") {
+		t.Fatalf("gitDiffArgs(srcRef) = %q, %v, want main...HEAD", args, err)
+	}
+	src, err := os.ReadFile("gitdiff.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	for _, bad := range []string{`"sh"`, `"/bin/sh"`, `"bash"`, `"cmd"`, `"cmd.exe"`, `"powershell"`, `"pwsh"`} {
+		if strings.Contains(text, bad) {
+			t.Errorf("gitdiff.go mentions a shell %s: git must run from an argument list, never a shell", bad)
+		}
+	}
+	if !strings.Contains(text, `exec.CommandContext(ctx, "git", full...)`) {
+		t.Error(`gitdiff.go no longer runs git from an argument list (exec.CommandContext(ctx, "git", full...))`)
+	}
+	// A ref that is not a plain name is refused before git is asked: with
+	// PATH emptied of git, an invalid ref still gives errGitBadRef.
+	empty := t.TempDir()
+	t.Setenv("PATH", empty)
+	for _, ref := range []string{"--output=evil", "a..b", "-x", "a b", "ref@{0}"} {
+		if _, err := resolveGitDiffRef(t.TempDir(), ref); !errors.Is(err, errGitBadRef) {
+			t.Errorf("resolveGitDiffRef(%q) = %v, want errGitBadRef without running git", ref, err)
+		}
 	}
 }
