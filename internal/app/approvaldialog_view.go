@@ -52,6 +52,45 @@ func (a *app) approvalDialog() {
 			ui.Text(func() string { return a.askMeta.Get() }).
 				Style(s.FontSize(11.5), s.TextColor(fgFaint), s.MaxLines(1))
 		})
+		// The composer's approval menu sits behind the dialog's backdrop, so
+		// while a call waits the mode can only be changed here: picking one
+		// applies at once to the rest of the turn and to the turns after it.
+		ui.Column().Style(s.Gap(5)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Text(tr("Approval mode", "审批模式")).
+					Style(s.FontSize(11.5), s.TextColor(fgFaint))
+				for _, p := range approvalModes {
+					mode := p
+					on := func() bool { return a.modeShown() == mode }
+					ui.ButtonBase().Label(modeTitle(mode)).Tooltip(modeHint(mode)).
+						OnClick(func() { a.useApproval(mode) }).
+						Style(s.Padding(5, 9), s.Radius(8), s.Cursor(s.CursorPointer), s.BorderWidth(1),
+							s.BorderColor(func() s.Color {
+								if on() {
+									return fgAccent
+								}
+								return fgBorder
+							}),
+							s.Background(func() s.Color {
+								if on() {
+									return bgFieldHover
+								}
+								return s.Transparent
+							}),
+							s.Hover(s.Background(bgFieldHover))).
+						Children(func() {
+							ui.Text(modeTitle(mode)).Style(s.FontSize(12), s.TextColor(func() s.Color {
+								if on() {
+									return fgAccent
+								}
+								return fgMuted
+							}))
+						})
+				}
+			})
+			ui.Text(func() string { return modeHint(a.modeShown()) }).
+				Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(2))
+		})
 		// How the call's risk tier changes the ask: high always confirms,
 		// medium comes with "don't ask again" checked for the session.
 		ui.Show(func() bool { return riskNotice(a.askRisk.Get()) != "" }, func() {

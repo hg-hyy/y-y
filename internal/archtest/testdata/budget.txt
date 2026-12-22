@@ -181,7 +181,12 @@ cmd/yyrelay 142 0
 # interface language (embedded changelog.zh.md), the settings navigation has
 # vertical spacing, the memory settings use one card per scope and note, and
 # the test notification row is removed.
-internal/app 33338 33801
+# internal/app prod 33338 -> 33391, test 33801 -> 33912: the approval dialog
+# carries a mode switch (Auto / Ask / Unsafe), so a person can change the mode
+# while a call waits instead of being blocked by the modal backdrop over the
+# composer menu; the dialog meta line and approval log follow the switch
+# (syncAskMode), with a flow test for switching mid-dialog.
+internal/app 33391 33912
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

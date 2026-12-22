@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/approval"
 )
 
 // TestApprovalDialogShowsImpactAndScopes checks the approval dialog leads
@@ -233,6 +235,117 @@ func TestApprovalDialogSurvivesOutsideClick(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err == nil {
 		t.Fatal("the dismissed write ran")
+	}
+}
+
+// TestApprovalDialogSwitchesMode checks the approval dialog can change the
+// approval mode while a call waits: the composer menu sits behind the dialog's
+// backdrop, so without this a person stuck in ask could not switch mid-chat.
+// Picking another mode applies at once, keeps the dialog open for the call at
+// hand, and logs the answer under the new mode.
+func TestApprovalDialogSwitchesMode(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	first, _ := json.Marshal(map[string]string{"path": "a.txt", "content": "one"})
+	second, _ := json.Marshal(map[string]string{"path": "b.txt", "content": "two"})
+	third, _ := json.Marshal(map[string]string{"path": "c.txt", "content": "three"})
+	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(first)}},
+		modelTurn{text: "done one"},
+		modelTurn{call: &modelCall{id: "call-2", name: "write_file", args: string(second)}},
+		modelTurn{text: "done two"},
+		modelTurn{call: &modelCall{id: "call-3", name: "write_file", args: string(third)}},
+		modelTurn{text: "done three"},
+	)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) {
+		c.Approval = "ask"
+		c.Sandbox = "workspace_write"
+	})
+
+	// In ask the call opens the dialog; the mode row offers all three modes.
+	sendPrompt(t, tt, "one")
+	waitDialog(t, tt, a)
+	for _, want := range []string{"Approval mode", "Auto", "Ask", "Unsafe", "write_file · Mode: Ask"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the dialog does not show %q: %q", want, tt.Texts())
+		}
+	}
+
+	// Switching to auto inside the dialog applies at once and leaves the call
+	// at hand waiting for its answer.
+	if err := tt.Click("Auto"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.mode() != approval.Auto {
+		t.Fatalf("mode after picking Auto in the dialog = %v, want auto", a.mode())
+	}
+	if !a.askOpen.Peek() {
+		t.Fatal("picking a mode answered the dialog")
+	}
+	if !tt.HasText("write_file · Mode: Auto") {
+		t.Fatalf("the dialog meta line did not follow the switch: %q", tt.Texts())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err == nil {
+		t.Fatal("the pending write ran before it was answered")
+	}
+	if err := tt.Click("Deny"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 2)
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err == nil {
+		t.Fatal("the denied write ran")
+	}
+
+	// The next call runs without a dialog under the new mode.
+	sendPrompt(t, tt, "two")
+	waitTurnDone(t, tt, a, 4)
+	if a.askOpen.Peek() {
+		t.Fatalf("auto asked again after the dialog switch: %q", tt.Texts())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "b.txt")); err != nil {
+		t.Fatalf("b.txt was not written in auto: %v (tool results %q)", err, fm.lastToolResults())
+	}
+
+	// Back to ask from the composer menu (no dialog is open), then switch to
+	// unsafe inside the next dialog: the answer is logged under unsafe.
+	if err := tt.Click("Approval"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Ask"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.mode() != approval.AskAll {
+		t.Fatalf("mode after the composer menu picked Ask = %v", a.mode())
+	}
+	sendPrompt(t, tt, "three")
+	waitDialog(t, tt, a)
+	if err := tt.Click("Unsafe"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.mode() != approval.Unsafe {
+		t.Fatalf("mode after picking Unsafe in the dialog = %v", a.mode())
+	}
+	if err := tt.Click("Only this once"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Allow"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 6)
+	if _, err := os.Stat(filepath.Join(dir, "c.txt")); err != nil {
+		t.Fatalf("c.txt was not written after allowing it: %v", err)
+	}
+	recs := a.approvals.Peek()
+	if len(recs) == 0 || recs[0].Tool != "write_file" || recs[0].Decision != approvalDecisionAllowed {
+		t.Fatalf("approval log = %+v, want the allowed write_file first", recs)
+	}
+	if recs[0].Mode != "Unsafe" {
+		t.Fatalf("approval record mode = %q, want Unsafe after the switch inside the dialog", recs[0].Mode)
 	}
 }
 

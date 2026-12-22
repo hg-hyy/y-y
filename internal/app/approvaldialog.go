@@ -188,6 +188,18 @@ func (a *app) askApprovalLocal(ctx context.Context, call approval.Call, allowRem
 	}
 }
 
+// syncAskMode keeps an open approval dialog in step with a mode switch made
+// while it waits: the meta line names the new mode, and the answer is logged
+// under it.
+func (a *app) syncAskMode() {
+	if a.askReply == nil {
+		return
+	}
+	title := a.mode().Title()
+	a.askMode.Set(title)
+	a.askMeta.Set(a.askTool + " · " + tr("Mode: ", "模式：") + modeTitleName(title))
+}
+
 // askDismiss closes the approval dialog without an answer, as Escape does:
 // the call is cancelled, which the model and the approval log see apart
 // from a denial.

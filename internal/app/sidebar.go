@@ -571,6 +571,7 @@ func (a *app) useApproval(m approval.Mode) {
 	}
 	a.baseMode = m
 	a.approval.Set(int(m))
+	a.syncAskMode()
 	a.cfgMu.Lock()
 	a.cfg.Approval = m.String()
 	a.cfgMu.Unlock()
@@ -590,6 +591,7 @@ func (a *app) setUnsafe(on bool) {
 	} else {
 		a.approval.Set(int(a.baseMode))
 	}
+	a.syncAskMode()
 	a.model.rebuild()
 	if a.win != nil {
 		a.win.SetTitle(a.windowTitle())
