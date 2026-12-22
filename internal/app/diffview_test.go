@@ -73,7 +73,7 @@ func TestDiffPanelShowsEachChangedFile(t *testing.T) {
 	}
 
 	// Pick the other file: the viewer shows its diff.
-	if err := tt.Click("a.txt (turn 1)"); err != nil {
+	if err := tt.Click("a.txt"); err != nil {
 		t.Fatalf("the file row is not clickable: %v", err)
 	}
 	tt.Frame()

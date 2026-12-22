@@ -8,6 +8,7 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -37,14 +38,20 @@ type diffChange struct {
 	Add     int    // lines added, for the +N count of the list and the detail
 	Del     int    // lines deleted, for the -M count
 	Err     string // why the change cannot be shown
+	// At and Step are display-only: when the change was made and which
+	// step of its turn it is, for the version timeline.
+	At   time.Time
+	Step int
 }
 
 // diffViewKey names what the diff viewer on show is made for: the change
-// selected, the layout, and the reading of the changes it came from.
+// selected, the layout, the two versions compared, and the reading of the
+// changes it came from.
 type diffViewKey struct {
 	ID     string
 	Layout int
 	Rev    int
+	Cmp    diffCompare
 }
 
 // refreshDiff reads the changes of the Diff tab's source again and has the
@@ -68,6 +75,11 @@ func (a *app) refreshDiff() {
 	note := ""
 	if sel.src == srcChat {
 		list = loadDiffChanges(sid, root)
+		var turns []*turn
+		if a.turns != nil {
+			turns = a.turns.Peek()
+		}
+		annotateDiffChanges(list, turns)
 	} else {
 		dir, base := a.gitDiffDirBase(sel)
 		var err error
@@ -93,6 +105,7 @@ func (a *app) refreshDiff() {
 			a.diffSel.Set("")
 		}
 	}
+	a.syncDiffView(list)
 	a.diffRev.Update(func(n int) int { return n + 1 })
 }
 
@@ -176,30 +189,46 @@ func (a *app) diffPanel() {
 }
 
 // diffBody is the changes tab with something to show: the changed files
-// newest first, then the change on show.
+// (the chat's grouped by file with their timelines, or the git source's
+// flat rows), then the change on show.
 func (a *app) diffBody() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
-		// A few rows of files at most: the list scrolls when a turn
-		// changed many, leaving the diff below its room.
-		ui.DynamicOn(func() int { return len(a.diffChanges.Get()) }, func(n int) {
-			h := float32(n*30 + 8)
-			if h > 150 {
-				h = 150
+		ui.DynamicOn(func() int {
+			if a.diffGitSig().Get().src == srcChat {
+				return 1
 			}
-			ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
-				ui.Text(func() string { return diffSummaryText(a.diffChanges.Get()) }).
-					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.MaxLines(1))
-			})
-			ui.ScrollView().Style(s.Width(s.Fill), s.Height(h), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(1)).Children(func() {
-					ui.For(a.diffChanges, func(c diffChange) string { return c.ID }, func(c diffChange) {
-						a.diffRow(c)
-					})
-				})
-			})
+			return 0
+		}, func(kind int) {
+			if kind == 1 {
+				a.diffFileList()
+			} else {
+				a.diffGitList()
+			}
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		a.diffDetail()
+	})
+}
+
+// diffGitList is a git source's list: the changed files newest first as
+// flat rows, a few at most, scrolling when there are many.
+func (a *app) diffGitList() {
+	ui.DynamicOn(func() int { return len(a.diffChanges.Get()) }, func(n int) {
+		h := float32(n*30 + 8)
+		if h > 150 {
+			h = 150
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
+			ui.Text(func() string { return diffSummaryText(a.diffChanges.Get()) }).
+				Style(s.FontSize(10.5), s.TextColor(fgFaint), s.MaxLines(1))
+		})
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(h), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(1)).Children(func() {
+				ui.For(a.diffChanges, func(c diffChange) string { return c.ID }, func(c diffChange) {
+					a.diffRow(c)
+				})
+			})
+		})
 	})
 }
 
@@ -254,18 +283,24 @@ func (a *app) diffStatsTexts(c diffChange) {
 	ui.Text(fmt.Sprintf("-%d", c.Del)).Style(s.FontSize(10.5), s.TextColor(fgDanger), s.MaxLines(1))
 }
 
-// diffDetail is the change on show: its file and status, then the diff
-// viewer, or why there is none.
+// diffDetail is the change on show, or the comparison of two versions of
+// its file: its file and status, then the diff viewer, or why there is
+// none.
 func (a *app) diffDetail() {
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.DynamicOn(func() diffViewKey {
-			return diffViewKey{ID: a.diffSel.Get(), Layout: a.diffLayout.Get(), Rev: a.diffRev.Get()}
+			return diffViewKey{ID: a.diffSel.Get(), Layout: a.diffLayout.Get(), Rev: a.diffRev.Get(), Cmp: a.diffCmpSig().Get()}
 		}, func(k diffViewKey) {
 			a.diffState = nil
+			if k.Cmp.Active() {
+				a.diffCompareDetail(k)
+				return
+			}
 			c, ok := a.selectedDiffChange()
 			if !ok {
 				return
 			}
+			chat := a.diffGitSig().Peek().src == srcChat
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(8, 10)).Children(func() {
 				if scope := a.diffSourceScope(); scope != "" {
 					ui.Text(scope).Style(s.FontSize(10), s.TextColor(fgFaint), s.NoShrink(true), s.MaxLines(1))
@@ -278,6 +313,14 @@ func (a *app) diffDetail() {
 				if c.Undone {
 					ui.Text(tr("Undone", "已撤销")).Style(s.FontSize(10), s.TextColor(fgMuted),
 						s.Padding(2, 6), s.Radius(999), s.Background(bgField))
+				}
+				if chat && !c.Undone && c.Err == "" && !k.Cmp.Picking() {
+					ui.Button(tr("Compare with…", "与…对比")).OnClick(func() { a.startDiffCompare(c) })
+				}
+				if k.Cmp.Picking() {
+					ui.Text(tr("Pick another version to compare with.", "请选择另一个版本进行对比。")).
+						Style(s.FontSize(10), s.TextColor(fgMuted), s.NoShrink(true), s.MaxLines(1))
+					ui.Button(tr("Cancel", "取消")).OnClick(a.cancelDiffCompare)
 				}
 			})
 			if c.Undone {
@@ -296,28 +339,40 @@ func (a *app) diffDetail() {
 				})
 				return
 			}
-			layout := editor.DiffUnified
-			if k.Layout == diffSplitLayout {
-				layout = editor.DiffSplit
-			}
-			d := &editor.DiffState{
-				Old:      editor.NewBuffer(c.Old),
-				New:      editor.NewBuffer(c.New),
-				Layout:   layout,
-				Editable: false,
-			}
-			if lang := editor.LanguageFor(filepath.Base(c.Path)); lang != nil {
-				d.Old.SetLanguage(lang)
-				d.New.SetLanguage(lang)
-			}
-			a.diffState = d
-			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(0, 8, 8, 8)).Children(func() {
-				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
-					s.Background(bgField), s.Radius(10), s.BorderWidth(1), s.BorderColor(fgBorder),
-					s.Overflow(s.Clip)).Children(func() {
-					editor.DiffView(d).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
-				})
-			})
+			a.diffViewer(k, c.Old, c.New, c.Path, chat)
+		})
+	})
+}
+
+// diffViewer makes the diff viewer for oldText -> newText read-only and
+// keeps it in a.diffState. With hunkActions the viewer offers on each hunk
+// a button that undoes that hunk in the file on disk; only the chat's own
+// changes offer it.
+func (a *app) diffViewer(k diffViewKey, oldText, newText, path string, hunkActions bool) {
+	layout := editor.DiffUnified
+	if k.Layout == diffSplitLayout {
+		layout = editor.DiffSplit
+	}
+	d := &editor.DiffState{
+		Old:         editor.NewBuffer(oldText),
+		New:         editor.NewBuffer(newText),
+		Layout:      layout,
+		Editable:    false,
+		HunkActions: hunkActions,
+	}
+	if hunkActions {
+		d.RenderHunkActions = a.renderDiffHunkActions
+	}
+	if lang := editor.LanguageFor(filepath.Base(path)); lang != nil {
+		d.Old.SetLanguage(lang)
+		d.New.SetLanguage(lang)
+	}
+	a.diffState = d
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(0, 8, 8, 8)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
+			s.Background(bgField), s.Radius(10), s.BorderWidth(1), s.BorderColor(fgBorder),
+			s.Overflow(s.Clip)).Children(func() {
+			editor.DiffView(d).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 		})
 	})
 }

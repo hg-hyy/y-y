@@ -39,6 +39,9 @@ type wtDialog struct {
 	// redraws the header when a badge is dropped.
 	badges   map[int]branchBadge
 	badgeRev *ui.Signal[int]
+	// diff is the Diff tab's view state beyond the fields on app: the
+	// versions compared, the open timelines and the node picked.
+	diff *diffViewState
 }
 
 // worktreeUI returns the dialog's signals, making them on first use.

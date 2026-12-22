@@ -209,21 +209,11 @@ func (h *History) restoreIn(id, root string) error {
 	if h == nil || h.Dir == "" {
 		return errors.New("no file history folder")
 	}
-	if id == "" || strings.ContainsAny(id, `/\`) {
-		return fmt.Errorf("bad saved-copy id %q", id)
+	e, err := h.readEntry(id)
+	if err != nil {
+		return err
 	}
 	dir := filepath.Join(h.Dir, id)
-	data, err := os.ReadFile(filepath.Join(dir, "meta.json"))
-	if err != nil {
-		return fmt.Errorf("saved copy %s not found: %w", id, err)
-	}
-	var e Entry
-	if err := json.Unmarshal(data, &e); err != nil {
-		return fmt.Errorf("saved copy %s has a broken meta.json: %w", id, err)
-	}
-	if !verifyEntry(e) {
-		return fmt.Errorf("saved copy %s has a meta.json yy did not write", id)
-	}
 	var saved []byte
 	if e.Existed {
 		saved, err = os.ReadFile(filepath.Join(dir, "content.bak"))
@@ -269,6 +259,34 @@ func (h *History) RestoreLatest(path string) (Entry, error) {
 		return Entry{}, fmt.Errorf("no saved copy of %s", path)
 	}
 	return e, h.Restore(e.ID)
+}
+
+// UndoOne takes back one saved copy by id: its file is put back as it was
+// before the copy was taken, and the copy is marked undone. Unlike
+// UndoLast it takes back only that copy, not the whole turn, so a change
+// made after the turn, such as a hunk revert in the Diff tab, can be undone
+// on its own. Root and the path rules are checked before anything is
+// written, like UndoLast: a copy whose path falls outside the workspace or
+// at a protected path is refused and nothing is changed.
+func (h *History) UndoOne(id, root string) error {
+	if h == nil || h.Dir == "" {
+		return errors.New("no file history folder")
+	}
+	e, err := h.readEntry(id)
+	if err != nil {
+		return err
+	}
+	if !withinRoot(root, e.Path) || yyDataPath(e.Path) {
+		return fmt.Errorf("saved copy %s points outside the workspace: %s", e.ID, e.Path)
+	}
+	rs := sandbox.NewRuleset(root)
+	if d := rs.DecideForMode(sandbox.WorkspaceWrite, sandbox.OpWrite, e.Path); d.Verdict == sandbox.Deny {
+		return fmt.Errorf("saved copy %s is blocked by sandbox rule %s: %s", e.ID, d.RuleID, d.Reason)
+	}
+	if err := h.restoreIn(id, root); err != nil {
+		return err
+	}
+	return h.markUndone(id)
 }
 
 // UndoResult is what one undo restored: the turn whose changes were taken

@@ -32,10 +32,12 @@ func (a *app) diffNoteSig() *ui.Signal[string] {
 	return a.diffNote
 }
 
-// resetDiffSource puts the Diff tab back on the chat's own changes.
+// resetDiffSource puts the Diff tab back on the chat's own changes and
+// drops the view state kept for the chat that was on show.
 func (a *app) resetDiffSource() {
 	a.diffGitSig().Set(gitDiffSelection{})
 	a.diffNoteSig().Set("")
+	a.resetDiffView()
 }
 
 // setDiffSource picks the Diff tab's source and reads its changes again.

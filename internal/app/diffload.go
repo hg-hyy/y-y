@@ -148,7 +148,7 @@ func loadHistoryDiffChanges(sid string) []diffChange {
 		key := diffPathKey(e.Path)
 		c := diffChange{
 			ID: e.ID, Path: e.Path, Name: filepath.Base(e.Path), Turn: e.Turn,
-			Action: diffAction(e), Created: !e.Existed, Undone: e.Undone,
+			Action: diffAction(e), Created: !e.Existed, Undone: e.Undone, At: e.At,
 		}
 		old, err := historyDiffText(dir, e)
 		if err != nil {

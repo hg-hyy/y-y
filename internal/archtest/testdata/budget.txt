@@ -208,7 +208,15 @@ cmd/yyrelay 142 0
 # confirmation and an abort on conflict, discarding a worktree only after a
 # confirmation (worktreeflow.go), the diff panel's merge / discard actions,
 # the worktree-merge security commitment, and tests.
-internal/app 35032 35520
+# internal/app prod 35032 -> 35893, test 35520 -> 36237: P4 file timeline and
+# hunk undo - the Diff panel groups the chat's edits per file, shows every
+# saved version (v0, v1, ... current) with turn and step, and can compare any
+# two versions (diffhistory.go, difflist.go); the chat's own diff can revert a
+# single hunk through the sandbox, recording a file-history copy tagged
+# "diff undo" that /undo can restore, with refusals for git sources, a running
+# turn and a diff still comparing (diffundo.go, sessions.go); the hunk-undo
+# security commitment, and tests.
+internal/app 35893 36237
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -751,7 +759,10 @@ internal/snapshot 1337 855
 # short head and the tail for shell output (truncate.go; TruncateMiddle moved
 # beside it), FormatShellResult uses it, with tests.
 # internal/tools prod 3624 -> 3629, test 2858 -> 2922: adversarial review fixes: TruncateMiddle small-budget fallback (A4) and junction tests (A3).
-internal/tools 3629 2922
+# internal/tools prod 3629 -> 3708: P4 hunk undo - history gains LatestOpen,
+# UndoOne and Discard (historyopen.go) so one saved copy can be undone on its
+# own and a copy taken for a failed write can be dropped.
+internal/tools 3708 2922
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.

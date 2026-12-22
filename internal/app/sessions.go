@@ -329,11 +329,23 @@ func (a *app) undoFiles() {
 	var restored []string
 	var removed []string
 	var trashDir string
+	hunkUndo := false
 	currentTurn := 0
 	if c.store != nil {
 		currentTurn = c.store.MetaCopy().Turn
 	}
-	if dir := snapshot.DefaultDir(); dir != "" {
+	// A hunk revert made in the Diff tab after the turn kept its own saved
+	// copy: /undo takes back just that revert, leaving the turn's other
+	// changes in place. The next /undo then goes to the turn before.
+	if e, ok := h.LatestOpen(c.sid); ok && e.Note == "diff undo" {
+		if err := h.UndoOne(e.ID, root); err != nil {
+			a.notice("/undo", tr("Could not restore the files: ", "无法恢复文件：")+err.Error())
+			return
+		}
+		turn = e.Turn
+		restored = []string{e.Path}
+		hunkUndo = true
+	} else if dir := snapshot.DefaultDir(); dir != "" {
 		res, ok, err := snapshot.New(dir).UndoLastFor(c.sid, root, currentTurn)
 		if err != nil {
 			var refused *snapshot.UndoRefused
@@ -388,11 +400,17 @@ func (a *app) undoFiles() {
 		names = append(names, p)
 	}
 	msg := fmt.Sprintf(tr("Restored %d file(s) to how they were before turn %d: %s", "已将 %d 个文件恢复到第 %d 轮之前的状态：%s"), len(names), turn, strings.Join(names, ", "))
+	if hunkUndo {
+		msg = fmt.Sprintf(tr("Undid the hunk revert: restored %s to how it was before the revert.", "已撤销该段的撤销：%s 已恢复到撤销之前的内容。"), strings.Join(names, ", "))
+	}
 	if len(removed) > 0 {
 		msg += fmt.Sprintf(tr("\nMoved %d file(s) the snapshot did not know to the undo trash %s: %s", "\n已将 %d 个快照之外的文件移入撤销回收目录 %s：%s"), len(removed), trashDir, strings.Join(removed, ", "))
 	}
 	if c.store != nil {
 		note := fmt.Sprintf("[harness] the user undid the file changes of turn %d (%s).", turn, strings.Join(names, ", "))
+		if hunkUndo {
+			note = fmt.Sprintf("[harness] the user undid the hunk revert (%s).", strings.Join(names, ", "))
+		}
 		if len(removed) > 0 {
 			note += fmt.Sprintf(" Moved files the snapshot did not know to %s: %s.", trashDir, strings.Join(removed, ", "))
 		}

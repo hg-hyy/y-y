@@ -69,6 +69,7 @@ func TestSecurityCommitments(t *testing.T) {
 		"red-line":                   commitmentRedLine,
 		"git-readonly":               commitmentGitReadonly,
 		"worktree-merge":             commitmentWorktreeMerge,
+		"hunk-undo":                  commitmentHunkUndo,
 	}
 	for id := range checks {
 		if !found[id] {
@@ -579,5 +580,70 @@ func commitmentWorktreeMerge(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("worktreeflow.go no longer has %s", want)
 		}
+	}
+}
+
+// commitmentHunkUndo: undoing one hunk from the Diff tab is an interface
+// action only, never a model tool and never through the approval queue; it
+// works only on the chat's own changes, refuses while the chat runs or the
+// diff is still being compared, keeps a copy in the file history before
+// writing, writes through the sandbox's checked open, audits the undo, and
+// puts the viewer back without leaving a copy when the write fails.
+func commitmentHunkUndo(t *testing.T) {
+	for _, name := range toolsurface.Names() {
+		for _, bad := range []string{"hunk", "revert", "undo"} {
+			if strings.Contains(name, bad) {
+				t.Errorf("toolsurface offers the model tool %q: hunk undo stays out of the model's tools", name)
+			}
+		}
+	}
+	src, err := os.ReadFile("diffundo.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	for _, want := range []string{
+		`if a.diffGitSig().Peek().src != srcChat {`,
+		`if c.busy {`,
+		`if d.Comparing() {`,
+		`g.CheckWrite(ch.Path)`,
+		`h.CaptureTurn(abs, c.sid, turn, "diff undo")`,
+		`d.Revert(idx)`,
+		`g.OpenWrite(abs, perm, true)`,
+		`a.auditCurrent(audit.TypeFile, "diff", "undo", ch.Path)`,
+		`d.New.Set(orig)`,
+		`h.Discard(e.ID)`,
+		`a.refreshDiff()`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("diffundo.go no longer has %s", want)
+		}
+	}
+	// The order is fixed: the guards first, then the saved copy, the revert
+	// in the viewer, the checked write and the audit entry.
+	order := []string{
+		`if a.diffGitSig().Peek().src != srcChat {`,
+		`if c.busy {`,
+		`if d.Comparing() {`,
+		`h.CaptureTurn(abs, c.sid, turn, "diff undo")`,
+		`d.Revert(idx)`,
+		`g.OpenWrite(abs, perm, true)`,
+		`a.auditCurrent(audit.TypeFile, "diff", "undo", ch.Path)`,
+	}
+	last := -1
+	for _, want := range order {
+		i := strings.Index(text, want)
+		if i < 0 {
+			t.Fatalf("diffundo.go lacks %s", want)
+		}
+		if i <= last {
+			t.Errorf("diffundo.go has %s out of order: the guards, the saved copy, the revert, the write and the audit come in that order", want)
+		}
+		last = i
+	}
+	// The viewer asks for the app's own hunk actions, not mygo's default
+	// ones, which only edit the buffer in memory and never write the file.
+	if strings.Contains(text, "DefaultHunkActions") {
+		t.Error("diffundo.go uses mygo's default hunk actions, which never write the file")
 	}
 }
