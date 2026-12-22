@@ -38,6 +38,15 @@ func (a *app) send() {
 		}
 		return
 	}
+	// A new worktree picked at the composer is created here, when the
+	// first message is sent: on failure the draft and the choice stay, so
+	// the base or the branch name can be changed and sent again.
+	if c := a.cur; c != nil && c.pendingWorktree != nil && c.worktree == "" {
+		if err := a.createPendingWorktree(c); err != nil {
+			a.toast(err.Error())
+			return
+		}
+	}
 	a.draft.Set("")
 	if p := a.projectByID(a.cur.proj); p != nil && !p.trustAsked {
 		a.askTrust(p, text)

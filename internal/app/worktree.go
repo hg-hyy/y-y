@@ -20,6 +20,11 @@ import (
 	"yy/internal/yyhome"
 )
 
+// gitWorktreeAdd is the git call createWorktree makes; a test replaces it
+// to simulate a failing git worktree add that left a branch or a folder
+// behind.
+var gitWorktreeAdd = runGit
+
 // gitWorktreeDir is where a chat's worktree lives:
 // %USERPROFILE%\.yy\worktrees\<session id>.
 func gitWorktreeDir(sid string) (string, error) {
@@ -149,6 +154,29 @@ func (a *app) worktreeCommand(cmd, arg string) {
 	case "list", "ls":
 		a.notice(cmd, a.worktreeListText())
 		return
+	case "new":
+		if len(fields) > 2 {
+			a.notice(cmd, tr("Usage: /worktree <branch> [base] · /worktree new [base] · /worktree list · /worktree off [--force]",
+				"用法：/worktree <分支名> [基线] · /worktree new [基线] · /worktree list · /worktree off [--force]"))
+			return
+		}
+		base := ""
+		if len(fields) == 2 {
+			base = fields[1]
+		}
+		root := ""
+		if p := a.projectByID(c.proj); p != nil && strings.TrimSpace(p.path) != "" {
+			root = tools.GitRoot(p.path)
+		}
+		branch := autoWorktreeBranch(root, baseOrHEAD(base))
+		dir, err := a.createWorktree(c, branch, base)
+		if err != nil {
+			a.notice(cmd, err.Error())
+			return
+		}
+		a.notice(cmd, fmt.Sprintf(tr("This chat now works in its own worktree: %s on branch %s (from %s). Files, snapshots and /undo follow it; deleting the chat removes the worktree and branch when they hold nothing unmerged or uncommitted.",
+			"当前聊天改为在独立工作树中工作：%s（分支 %s，基线 %s）。文件、快照与 /undo 都跟随它；删除聊天时，若工作树与分支没有未合并或未提交的内容，会一并移除。"), dir, branch, baseOrHEAD(base)))
+		return
 	case "off", "remove":
 		force := false
 		for _, f := range fields[1:] {
@@ -196,8 +224,8 @@ func (a *app) worktreeCommand(cmd, arg string) {
 		return
 	}
 	if len(fields) > 2 {
-		a.notice(cmd, tr("Usage: /worktree <branch> [base] · /worktree list · /worktree off [--force]",
-			"用法：/worktree <分支名> [基线] · /worktree list · /worktree off [--force]"))
+		a.notice(cmd, tr("Usage: /worktree <branch> [base] · /worktree new [base] · /worktree list · /worktree off [--force]",
+			"用法：/worktree <分支名> [基线] · /worktree new [基线] · /worktree list · /worktree off [--force]"))
 		return
 	}
 	branch, base := fields[0], ""
@@ -258,11 +286,17 @@ func (a *app) createWorktree(c *conversation, branch, base string) (string, erro
 	}
 	// The new branch starts at baseRef (HEAD unless the person named a
 	// branch, tag or commit); existing branches are refused (-b) so the chat
-	// never shares a branch's working state.
-	if out, err := runGit(root, "worktree", "add", "-b", branch, dir, baseRef); err != nil {
+	// never shares a branch's working state. When the call fails, whatever
+	// it left behind (a branch it made, a worktree registration, a folder)
+	// is rolled back; a branch that existed before is never touched.
+	existed := worktreeBranchExists(root, branch)
+	if out, err := gitWorktreeAdd(root, "worktree", "add", "-b", branch, dir, baseRef); err != nil {
 		msg := out
 		if msg == "" {
 			msg = err.Error()
+		}
+		if rb := rollbackWorktreeAdd(c.sid, root, dir, branch, existed); rb != "" {
+			msg += "; " + tr("rollback failed: ", "回滚失败：") + rb
 		}
 		return "", fmt.Errorf("%s", tr("Could not create the worktree: ", "无法创建工作树：")+msg)
 	}
@@ -271,6 +305,7 @@ func (a *app) createWorktree(c *conversation, branch, base string) (string, erro
 	c.worktreeBase = baseRef
 	a.persistMeta(c)
 	a.followProject()
+	a.bumpWorktreeUI()
 	applog.Printf("worktree created for chat %s: %s (branch %s, base %s)", c.sid, dir, branch, baseRef)
 	return dir, nil
 }
@@ -356,6 +391,7 @@ func (a *app) removeWorktree(c *conversation) error {
 	if len(errs) == 0 {
 		c.worktree = ""
 		c.worktreeBranch = ""
+		a.bumpWorktreeUI()
 		return nil
 	}
 	// Keep the fields when something could not be removed, so the person can
@@ -363,6 +399,7 @@ func (a *app) removeWorktree(c *conversation) error {
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
 		c.worktree = ""
 		c.worktreeBranch = ""
+		a.bumpWorktreeUI()
 	}
 	return fmt.Errorf("%s", strings.Join(errs, "; "))
 }

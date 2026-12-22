@@ -140,6 +140,42 @@ func worktreeOffRefusal(dir, branch string, unmerged, dirty int) string {
 		"未移除工作树：%s。请先合并或提交（git -C \"%s\" ...），或执行 /worktree off --force 丢弃它们。"), strings.Join(parts, tr("; and ", "；并且 ")), dir)
 }
 
+// worktreeBases lists the base branches a new worktree can start from:
+// local branches first, then remote branches, each as git names it (main,
+// feature, origin/main); remote HEAD symrefs are left out and the list
+// stops at 50. It reads local refs only and never fetches; a folder that
+// is not a repository gives an empty list.
+func worktreeBases(root string) []string {
+	if strings.TrimSpace(root) == "" {
+		return nil
+	}
+	out, err := runGit(root, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return nil
+	}
+	var local, remote []string
+	for _, line := range strings.Split(out, "\n") {
+		ref := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(ref, "refs/heads/"):
+			if name := strings.TrimPrefix(ref, "refs/heads/"); name != "" {
+				local = append(local, name)
+			}
+		case strings.HasPrefix(ref, "refs/remotes/"):
+			name := strings.TrimPrefix(ref, "refs/remotes/")
+			if name == "" || strings.HasSuffix(name, "/HEAD") {
+				continue
+			}
+			remote = append(remote, name)
+		}
+	}
+	bases := append(local, remote...)
+	if len(bases) > 50 {
+		bases = bases[:50]
+	}
+	return bases
+}
+
 // worktreeListText lists every chat worktree on this machine: the chat, its
 // branch, the base it came from, whether the folder and branch still exist,
 // unmerged commits and uncommitted changes; folders under ~/.yy/worktrees

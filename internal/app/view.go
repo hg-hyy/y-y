@@ -126,7 +126,12 @@ type app struct {
 	// comes back when the session-only unsafe mode ends.
 	modelName *ui.Signal[string]
 	approval  *ui.Signal[int]
-	baseMode  approval.Mode
+	// wtPend mirrors the pending worktree of the chat on show (nil: none)
+	// and wtGen counts worktree changes, so the composer's worktree button
+	// redraws its label.
+	wtPend   *ui.Signal[*pendingWorktree]
+	wtGen    *ui.Signal[int]
+	baseMode approval.Mode
 	// toolsOnly is the session-only switch of /tools: only the basic tools
 	// are mounted. remembered holds the tools the person chose not to
 	// be asked about again in this session; rememberedMu guards it, since the
@@ -1017,6 +1022,7 @@ func (a *app) composer() {
 			ui.Column().Style(s.Padding(8, 11), s.Radius(20), s.Background(bgField),
 				s.BorderWidth(1), s.BorderColor(fgBorder), s.Gap(2)).Children(func() {
 				a.attachmentBar()
+				a.worktreePendingBar()
 				field := ui.TextArea(a.draft).Lines(1, 8).Placeholder(tr("Ask a follow up", "继续提问"))
 				a.field = field
 				field.Style(s.FontSize(14.5), s.TextColor(fgText), s.Background(s.Transparent),
@@ -1024,14 +1030,7 @@ func (a *app) composer() {
 				field.OnTextKey(a.composerKey)
 				field.OnPaste(a.pasteIntoComposer)
 				field.Focus()
-				ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-					a.ghostButton(tr("Attach", "附件"), kit.AttachIcon, a.attach, nil)
-					a.approvalMenu()
-					ui.Spacer()
-					a.modelMenu()
-					a.ghostButton(tr("Voice", "语音"), kit.VoiceIcon, a.startVoice, a.voiceOn.Peek)
-					a.sendArea()
-				})
+				a.composerTools()
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 				ui.Text(tr("Content is AI-generated. Please verify.", "内容由AI生成，请仔细核实")).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(1))

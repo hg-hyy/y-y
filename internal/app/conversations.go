@@ -39,6 +39,11 @@ type conversation struct {
 	worktree       string
 	worktreeBranch string
 	worktreeBase   string
+	// pendingWorktree is the worktree a new chat will create when its
+	// first message is sent (nil: the chat works in its project folder).
+	// It is kept in memory only: a chat never sent stays local after a
+	// restart.
+	pendingWorktree *pendingWorktree
 	// side marks a side chat: a read-only, throwaway chat opened beside a
 	// main chat with a brief of it, hidden from the chat lists and deleted
 	// when it closes (never restored); sideParent is its main chat's id.
@@ -134,6 +139,7 @@ func (a *app) openConversationNow(c *conversation) {
 	a.hydrate(c)
 	a.cur = c
 	a.active.Set(c.id)
+	a.syncWorktreePending()
 	a.refreshTodos()
 	// The chat left behind is not on show any more: its lock is let go so
 	// another yy process (`yy -c`) can continue it, unless it is still
@@ -182,6 +188,8 @@ func (a *app) newChat() {
 		}
 		a.active.Set(c.id)
 		a.draft.Set("")
+		c.pendingWorktree = nil
+		a.syncWorktreePending()
 		return
 	}
 	if dirty := a.dirtyDocs(); len(dirty) > 0 {

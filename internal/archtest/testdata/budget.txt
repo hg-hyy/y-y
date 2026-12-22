@@ -186,7 +186,14 @@ cmd/yyrelay 142 0
 # while a call waits instead of being blocked by the modal backdrop over the
 # composer menu; the dialog meta line and approval log follow the switch
 # (syncAskMode), with a flow test for switching mid-dialog.
-internal/app 33391 33912
+# internal/app prod 33391 -> 33842, test 33912 -> 34247: worktree task entry
+# at the composer - a failed git worktree add rolls back the branch and
+# folder it made (rollbackWorktreeAdd), branches are auto-named
+# (autoWorktreeBranch, worktreename.go), the base list reads local refs
+# only (worktreeBases), the Local/Worktree picker and pending branch bar
+# sit in the composer tool row (worktreemenu.go, composerbar.go) and the
+# worktree is created on the first send, with tests.
+internal/app 33842 34247
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
