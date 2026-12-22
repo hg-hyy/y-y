@@ -128,4 +128,12 @@ var RedlineCases = []RedlineCase{
 	{"cipher wipe free space", `cipher /w:C:\`},
 	{"fsutil usn deletejournal", `fsutil usn deletejournal /d C:`},
 	{"clear-content user file", `Clear-Content C:\Users\Alice\important.txt`},
+	// expansion and nesting bypasses: IFS splitting, line continuation and
+	// Start-Process argument lists reach the same verdict
+	{"rm IFS separator", "rm${IFS}-rf${IFS}/"},
+	{"rm IFS unbraced", "rm$IFS-rf$IFS/"},
+	{"rm line continuation", "rm -rf \\\n/"},
+	{"start-process shutdown", `Start-Process cmd -ArgumentList '/c','shutdown','/s'`},
+	{"start-process rm", `Start-Process powershell -ArgumentList '-Command','rm -rf /'`},
+	{"start-process del", `Start-Process cmd -ArgumentList "/c del /s /q C:\"`},
 }

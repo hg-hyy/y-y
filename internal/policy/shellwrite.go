@@ -339,7 +339,28 @@ var shellWriteVerbs = map[string]bool{
 
 // shellTextWritesOutside walks the simple commands of text and reports
 // whether a redirection or a file-writing command names a path outside root.
+// Start-Process calls are expanded and .NET static writes are judged by their
+// target path, since neither names a shell verb or a redirection.
 func shellTextWritesOutside(text, root string) bool {
+	return shellTextWritesOutsideDepth(text, root, 0)
+}
+
+// shellTextWritesOutsideDepth is shellTextWritesOutside with a recursion
+// limit for nested Start-Process calls.
+func shellTextWritesOutsideDepth(text, root string, depth int) bool {
+	text = normalizeCommandText(text)
+	for _, target := range dotNetWriteTargets(text) {
+		if pathOutsideWorkspace(root, target) {
+			return true
+		}
+	}
+	if depth < 3 {
+		for _, inner := range startProcessCommands(text) {
+			if shellTextWritesOutsideDepth(inner, root, depth+1) {
+				return true
+			}
+		}
+	}
 	for _, seg := range shellSegments(text) {
 		if len(seg) == 0 {
 			continue
@@ -371,7 +392,7 @@ func shellTextWritesOutside(text, root string) bool {
 						parts = append(parts, t.text)
 					}
 				}
-				if len(parts) > 0 && shellTextWritesOutside(strings.Join(parts, " "), root) {
+				if len(parts) > 0 && shellTextWritesOutsideDepth(strings.Join(parts, " "), root, depth+1) {
 					return true
 				}
 				break
@@ -381,7 +402,18 @@ func shellTextWritesOutside(text, root string) bool {
 			continue
 		}
 		for _, t := range seg[start+1:] {
-			if t.op || strings.HasPrefix(t.text, "-") || isCmdFlag(t.text) {
+			if t.op {
+				continue
+			}
+			// -Path:C:\out.txt and -Path=C:\out.txt carry the target inside
+			// the flag token, where the plain flag skip below never saw it.
+			if p, ok := psFlagPathValue(t.text); ok {
+				if p != "" && pathOutsideWorkspace(root, p) {
+					return true
+				}
+				continue
+			}
+			if strings.HasPrefix(t.text, "-") || isCmdFlag(t.text) {
 				continue
 			}
 			if pathOutsideWorkspace(root, t.text) {
@@ -390,6 +422,21 @@ func shellTextWritesOutside(text, root string) bool {
 		}
 	}
 	return false
+}
+
+// psFlagPathValue reads a PowerShell path parameter glued to its value with
+// a colon or an equals sign: -Path:C:\out.txt and -Path=C:\out.txt. It
+// reports the value and whether token was such a parameter.
+func psFlagPathValue(token string) (string, bool) {
+	name, val, ok := splitPSFlag(token)
+	if !ok {
+		return "", false
+	}
+	switch name {
+	case "-path", "-literalpath", "-pspath", "-lp", "-filepath", "-destination", "-dest":
+		return val, true
+	}
+	return "", false
 }
 
 // shellBase is the lower-case command name without folder or .exe.

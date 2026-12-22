@@ -53,6 +53,44 @@ func TestBoundedRawDeletesStayDangerous(t *testing.T) {
 	}
 }
 
+// TestRedlineShellExpansionBypasses pins the bypasses a cross-check found
+// still open after the T1 fix: the IFS word separator, a line continuation,
+// glued PowerShell path parameters, the .NET write APIs and Start-Process
+// argument lists.
+func TestRedlineShellExpansionBypasses(t *testing.T) {
+	red := []string{
+		"rm${IFS}-rf${IFS}/",
+		"rm$IFS-rf$IFS/",
+		"rm${IFS}-rf /",
+		"rm -rf \\\n/",
+		`Start-Process cmd -ArgumentList '/c','shutdown','/s'`,
+		`Start-Process cmd -ArgumentList "/c del /s /q C:\"`,
+		`Start-Process powershell -ArgumentList '-Command','rm -rf /'`,
+	}
+	for _, cmd := range red {
+		p := Explain("bash", bashArgs(cmd))
+		if p == nil || p.Code != "IRREVERSIBLE_SYSTEM" {
+			t.Errorf("Explain(%q) = %+v, want IRREVERSIBLE_SYSTEM", cmd, p)
+		}
+	}
+	// The .NET write API on a bounded folder is dangerous (ask), not
+	// prohibited.
+	bounded := []string{
+		`[IO.File]::WriteAllText('out.txt', 'x')`,
+	}
+	for _, cmd := range bounded {
+		if p := Explain("bash", bashArgs(cmd)); p != nil {
+			t.Errorf("Explain(%q) = %+v, want nil for a bounded write", cmd, p)
+		}
+		if !IsDangerous("bash", bashArgs(cmd)) {
+			t.Errorf("IsDangerous(%q) = false, want true", cmd)
+		}
+	}
+	if p := Explain("bash", bashArgs(`Set-Content -Path:out.txt -Value hi`)); p != nil {
+		t.Errorf("bounded Set-Content = %+v, want nil", p)
+	}
+}
+
 // TestNormalizeCommandTextKeepsURLs makes sure stripping executable suffixes
 // only touches command names, never a URL or a relative path.
 func TestNormalizeCommandTextKeepsURLs(t *testing.T) {

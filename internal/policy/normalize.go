@@ -16,9 +16,21 @@ import (
 // dots.
 var execSuffixRe = regexp.MustCompile("(?i)(^|[\\s;|&('\"`])((?:[a-z]:[\\\\/]?)?(?:[\\w.-]+[\\\\/])*[\\w-]+)\\.(exe|com|cmd|bat)\\b")
 
-// normalizeCommandText folds executable suffixes so the red-line patterns see
-// the command name itself, not its wrapper file name.
+// ifsRefRe matches the shell's word-splitting variable IFS in the spellings
+// bash accepts: $IFS, ${IFS} and ${IFS<modifier>...}. A command glued together
+// with it (rm${IFS}-rf${IFS}/) splits into the same words as rm -rf /.
+var ifsRefRe = regexp.MustCompile(`(?i)\$(?:\{IFS[^}]*\}|IFS\b)`)
+
+// lineContinuationRe matches a backslash-newline pair, which the shell joins
+// before running: "rm -rf \\\n/" is rm -rf /.
+var lineContinuationRe = regexp.MustCompile("\\\\\r?\n")
+
+// normalizeCommandText folds executable suffixes and expands the IFS word
+// separator and line continuations so the red-line patterns see the command
+// the shell would actually run, not its wrapper spelling.
 func normalizeCommandText(text string) string {
+	text = lineContinuationRe.ReplaceAllString(text, "")
+	text = ifsRefRe.ReplaceAllString(text, " ")
 	return execSuffixRe.ReplaceAllString(text, "$1$2")
 }
 
@@ -111,17 +123,53 @@ func dotNetDeleteIsIrreversible(text string) bool {
 
 // firstQuotedArg returns the first single- or double-quoted string in args.
 func firstQuotedArg(args string) string {
+	quoted := quotedArgs(args)
+	if len(quoted) == 0 {
+		return ""
+	}
+	return quoted[0]
+}
+
+// quotedArgs returns every single- or double-quoted string in args, in order.
+func quotedArgs(args string) []string {
+	var out []string
 	for i := 0; i < len(args); i++ {
 		q := args[i]
 		if q != '\'' && q != '"' {
 			continue
 		}
 		if end := strings.IndexByte(args[i+1:], q); end >= 0 {
-			return args[i+1 : i+1+end]
+			out = append(out, args[i+1:i+1+end])
+			i += end + 1
 		}
-		return ""
 	}
-	return ""
+	return out
+}
+
+// dotNetWriteRe finds the .NET static file-writing APIs, which write files
+// without any shell verb for the write check to see:
+// [System.IO.File]::WriteAllText(path, text) and friends.
+var dotNetWriteRe = regexp.MustCompile(`(?i)\[(?:system\.)?io\.(?:file|directory)\]::` +
+	`(writealltext|writeallbytes|writealllines|appendalltext|appendalllines|create|createtext|openwrite|copy|move|createdirectory|setattributes)\s*\(([^)]*)\)`)
+
+// dotNetWriteTargets returns the paths the .NET write calls in text write to:
+// the first quoted argument for writers, the last one (the destination) for
+// Copy and Move. A target built at run time is not returned.
+func dotNetWriteTargets(text string) []string {
+	var out []string
+	for _, m := range dotNetWriteRe.FindAllStringSubmatch(text, -1) {
+		quoted := quotedArgs(m[2])
+		if len(quoted) == 0 {
+			continue
+		}
+		switch strings.ToLower(m[1]) {
+		case "copy", "move":
+			out = append(out, quoted[len(quoted)-1])
+		default:
+			out = append(out, quoted[0])
+		}
+	}
+	return out
 }
 
 // listRecurseWords are the PowerShell/cmd listing commands whose -Recurse

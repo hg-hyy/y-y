@@ -148,10 +148,11 @@ var DangerousCommandPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bxargs\b[^\n]*\b(rm|del|erase|rd|rmdir|remove-item|shred|unlink)\b`),
 	// Truncating a file to zero destroys its content in place.
 	regexp.MustCompile(`(?i)\btruncate\s+(-s\s*0\b|--size[= ]0\b)`),
-	// PowerShell's truncation cmdlet and the .NET static delete APIs: bounded
-	// targets ask, user/system data is a red line (see normalize.go).
+	// PowerShell's truncation cmdlet and the .NET static delete and write
+	// APIs: bounded targets ask, user/system data is a red line (see normalize.go).
 	regexp.MustCompile(`(?i)\bclear-content\b`),
 	regexp.MustCompile(`(?i)\[(?:system\.)?io\.(?:file|directory)\]::delete\s*\(`),
+	regexp.MustCompile(`(?i)\[(?:system\.)?io\.(?:file|directory)\]::(writealltext|writeallbytes|writealllines|appendalltext|appendalllines|create|createtext|openwrite|copy|move|createdirectory|setattributes)\s*\(`),
 
 	// Git: rewriting history / discarding local changes.
 	regexp.MustCompile(`(?i)\bgit\s+push\b[^\n]*(--force\b|--force-with-lease\b|\s-f\b)`),
@@ -414,14 +415,12 @@ func IsDangerousCommand(name, argsJSON string) bool {
 	if !IsCommandTool(name) {
 		return false
 	}
-	command := commandText(argsJSON)
+	command := normalizeCommandText(commandText(argsJSON))
 	if command == "" {
 		return false
 	}
-	for _, pattern := range DangerousCommandPatterns {
-		if pattern.MatchString(command) {
-			return true
-		}
+	if dangerousText(command, 0) {
+		return true
 	}
 	if RmLooksDangerous(command) || DesktopInputCommand(name, argsJSON) {
 		return true

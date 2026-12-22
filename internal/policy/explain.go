@@ -21,13 +21,21 @@ func Explain(name, argsJSON string) *Prohibition {
 
 // explainText applies the red lines to text that would run as a command,
 // whether it is a shell command line or text about to be typed into another
-// program through desktop_keyboard.
+// program through desktop_keyboard. A command started through Start-Process
+// is expanded and judged as the command it would run.
 func explainText(text string) *Prohibition {
+	return explainTextDepth(text, 0)
+}
+
+// explainTextDepth is explainText with a recursion limit for nested
+// Start-Process calls.
+func explainTextDepth(text string, depth int) *Prohibition {
 	if text == "" {
 		return nil
 	}
-	// Fold executable suffixes first so shutdown.exe / format.com reach the
-	// same patterns as shutdown / format.
+	// Fold executable suffixes and the IFS separator first so shutdown.exe,
+	// format.com and rm${IFS}-rf${IFS}/ reach the same patterns as their
+	// canonical spellings.
 	text = normalizeCommandText(text)
 	for _, pattern := range IrreversiblePatterns {
 		if pattern.MatchString(text) {
@@ -54,6 +62,13 @@ func explainText(text string) *Prohibition {
 			Reason: "这条命令会改写 yy 自己的配置或审批文件（~/.yy 下的 config.json、hooks.json、approvals.json、auth.json），无论谁批准都不能执行。",
 			Alternative: "需要改设置时用设置面板或 yy 的命令（如 yy mcp）；需要装技能用 skill_install / yy skill；" +
 				"不要用 shell 重定向、Set-Content 或脚本直接改这些文件。",
+		}
+	}
+	if depth < 3 {
+		for _, inner := range startProcessCommands(text) {
+			if p := explainTextDepth(inner, depth+1); p != nil {
+				return p
+			}
 		}
 	}
 	return nil

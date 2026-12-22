@@ -92,6 +92,24 @@ func TestShellWritesOutside(t *testing.T) {
 		{`echo "a > ` + outside + `"`, false},
 		{`python script.py > log.txt`, false},
 		{`cmd /c dir`, false},
+		// Glued PowerShell path parameters, .NET static writes and
+		// Start-Process argument lists (cross-check bypasses).
+		{`Set-Content -Path:` + outside + ` -Value hi`, true},
+		{`Set-Content -Path=` + outside + ` -Value hi`, true},
+		{`Add-Content -Path:` + outside + ` -Value hi`, true},
+		{`Out-File -FilePath:` + outside + ` -InputObject hi`, true},
+		{`New-Item -Path:` + outside + ` -ItemType File`, true},
+		{`Copy-Item -Path:a.txt -Destination:` + outside, true},
+		{`Set-Content -Path:in.txt -Value hi`, false},
+		{`[IO.File]::WriteAllText('` + outside + `','x')`, true},
+		{`[System.IO.File]::WriteAllText('` + outside + `','x')`, true},
+		{`[IO.File]::WriteAllBytes('` + outside + `', $bytes)`, true},
+		{`[IO.Directory]::CreateDirectory('` + outside + `')`, true},
+		{`[IO.File]::Copy('a.txt','` + outside + `')`, true},
+		{`[IO.File]::WriteAllText('in.txt','x')`, false},
+		{`Start-Process cmd -ArgumentList '/c','copy','` + outside + `','b.txt'`, true},
+		{`Start-Process cmd -ArgumentList '/c','copy','a.txt','b.txt'`, false},
+		{`Start-Process -FilePath cmd -ArgumentList "/c copy ` + outside + ` b.txt"`, true},
 	}
 	for _, tc := range cases {
 		if got := ShellWritesOutside("bash", bashArgs(tc.cmd), root); got != tc.want {
