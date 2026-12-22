@@ -59,7 +59,7 @@ func (a *app) planTools() []tool.Tool {
 		})),
 		functool.MustNew(functool.Config{
 			Name:        "open_artifact",
-			Description: "Show a workspace file you wrote in yy's side panel: HTML and SVG open in the untrusted preview, Markdown and other text in the editor.",
+			Description: "Show a workspace file you wrote in yy's side panel: HTML and SVG open in the untrusted preview, Markdown and other text in the editor. Interactive HTML can call yy.send(text) to post a message back to its chat.",
 		}, func(ctx context.Context, in tools.OpenArtifactInput) (string, error) {
 			return a.openArtifactPath(ctx, in.Path)
 		}),
@@ -174,7 +174,7 @@ func (a *app) tools() []tool.Tool {
 		})),
 		functool.MustNew(functool.Config{
 			Name:        "open_artifact",
-			Description: "Show a workspace file you wrote in yy's side panel: HTML and SVG open in the untrusted preview, Markdown and other text in the editor.",
+			Description: "Show a workspace file you wrote in yy's side panel: HTML and SVG open in the untrusted preview, Markdown and other text in the editor. Interactive HTML can call yy.send(text) to post a message back to its chat.",
 		}, func(ctx context.Context, in tools.OpenArtifactInput) (string, error) {
 			return a.openArtifactPath(ctx, in.Path)
 		}),

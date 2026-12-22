@@ -266,10 +266,11 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 
 模型写的 HTML / SVG 产物不在可信 WebView 里打开：<!-- commitment:artifact-untrusted-preview -->
 
-- 独立 WebView：`PageOptions{Untrusted: true, DevTools: DevToolsDisabled}`（`internal/app/artifactpreview.go`），页面调不到任何 Go 方法、开不了窗口、下载不了、跨不了源；
-- `yyart://` 自定义 scheme 只按登记过的 id 取文件（不接受路径），响应带 `Content-Type`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store` 与 CSP（`default-src 'none'`、`connect-src 'none'`、`img-src data:`、`frame-ancestors 'none'`，只允许内联样式与内联脚本），单文件上限 2 MiB；
+- 独立 WebView：`PageOptions{Untrusted: true, DevTools: DevToolsDisabled, PreloadScript: artifactPreloadScript}`（`internal/app/artifactpreview.go`），页面调不到任何 Go 方法、开不了窗口、下载不了、跨不了源；
+- `yyart://` 自定义 scheme 只按登记过的 id 取文件（不接受路径），响应带 `Content-Type`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store` 与 CSP（`default-src 'none'`、`connect-src 'self'`、`img-src data:`、`frame-ancestors 'none'`，只允许内联样式与内联脚本），单文件上限 2 MiB；
+- 页面唯一能向外做的是把一条文本发回打开它的聊天：预加载脚本定义 `window.yy.send(text)`，向自己的来源 `POST /a/<id>/act`；handler 只接受**正在显示该产物的预览页**发来的请求（`mygo.CallerPage` 与预览页比对，其他页面、无调用者 403，未打开过的 id 404），请求体只认一个 JSON 对象 `{"text":"..."}`（≤4 KB、≤2000 字符，未知字段与多余内容拒绝），同一产物 1 秒最多一条（429）；文本作为**用户消息**进入打开该产物的聊天（只在那个聊天仍显示时；切换聊天即作废，403 或丢弃），走与输入框相同的发送路径（运行中排队为 steer、未信任文件夹先问信任），但以 `/` 开头的行只当普通文本，不解析成 yy 命令；页面不能指定工具名或参数、不能调用 Go 方法，响应 204 无内容，页面不渲染任何返回（`internal/app/artifactaction.go`）；
 - 浏览器页签仍是可信视图（运行真实网页与 `browser_*` 工具）；地址栏只把本地 HTML 文件当 `file://` 页面打开，本地 SVG 不算；模型产物只走不受信任预览，两条路径不共用 WebView；
-- `TestPreviewViewIsUntrusted` 钉住 `Untrusted` 与禁用 DevTools，`TestPreviewNeverUsesTrustedBrowser` 钉住产物不进可信浏览器、本地 SVG 不进地址栏路径，`TestServeArtifactBoundaries` 钉住 404/405/HEAD/超限/`frame-ancestors`。
+- `TestPreviewViewIsUntrusted` 钉住 `Untrusted` 与禁用 DevTools，`TestPreviewNeverUsesTrustedBrowser` 钉住产物不进可信浏览器、本地 SVG 不进地址栏路径，`TestServeArtifactBoundaries` 钉住 404/405/HEAD/超限/`frame-ancestors`，`TestArtifactAction*` 钉住回写端点的调用者、请求体、限频与聊天归属，`TestSecurityCommitments` 的 `artifact-untrusted-preview` 检查预加载脚本、CSP `connect-src 'self'` 与无预览页调用者的 POST 被拒。
 
 ## 4. 密钥、文件权限与明文数据
 
@@ -459,6 +460,7 @@ go test ./internal/relay/... ./internal/relaytunnel/... ./internal/relayclient/.
 go test ./internal/app -run 'GoldenEval'  # golden 行为用例（含工具面开关与外挂面：默认面不含 browser_/desktop_、desktop/browser 开关、browser headless 与 browser_eval 审批、desktop Win+R 红线、research 子代理、MCP 直接挂载）
 go test ./internal/remote ./internal/remoteclient  # 中继广告与隧道监听器不获环回信任、ForceTLS 环回自签；手机直连探测回退中继与端到端指纹钉扎
 go test ./internal/app -run 'TestArtifact|TestSVGArtifact|TestPreview|TestReloadArtifact|TestServeArtifact|TestSnapshotArtifactPath'  # 产物卡片、不受信任预览（Untrusted/CSP/404/405/超限/frame-ancestors）、自动重载、版本快照与 worktree 根
+go test ./internal/app -run 'TestArtifactAction'  # 预览页回写：只有显示该产物的预览页能发、只认 {text}、大小与限频、作为用户消息进打开它的聊天、切换聊天作废
 go test ./internal/app -run 'ToolSurface|SurfaceBudget|ConfigToolsMigration|ToolsSettingsPersist|ToolSchemaBudget'  # 四态工具面矩阵、默认/全开 schema 预算、旧配置迁移与一次性提示、设置页工具开关落盘
 go test ./internal/app -run 'RedLineMatrix|MCPEnabled|MCPDisabledServer|AuditRedacts'  # 任意工具组开关组合 × 四种审批模式下红线仍硬拒；MCP server 开关不挂载/不进上下文/设置页落盘；外挂 MCP 与 CLI 调用在审批记录与审计里脱敏
 go test ./internal/app -run 'ToolBudget|LoopGuard|ShrinkShot|RunScript|PathRule|NetworkMode|RememberedCall'  # 每轮工具预算、重复失败/空转拦截、截图降采样、路径规则与能力审批流程、run_script 折叠调用

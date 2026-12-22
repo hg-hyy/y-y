@@ -2,7 +2,7 @@
 
 > 范围：yy 的 Artifact 卡片从“文件卡片 + 浏览器打开”升级为**独立的不受信任预览页**（`yyart://` + CSP + 版本列表）。
 > 口径：`【源码】`读过实现并给行号；`【实测】`本机跑过；`【未验证】`未跑。
-> 状态：P0（类型/自动刷新）与 P1（隔离渲染 + 版本）已实现并审计修复；P2（分享/React 编译）不做。
+> 状态：P0（类型/自动刷新）与 P1（隔离渲染 + 版本）已实现并审计修复；P2（分享/React 编译）不做；2026-12-22 增加受控回写：预览页可用 `window.yy.send(text)` 把一条文本发回打开它的聊天（同源 `POST /a/<id>/act`，见 §1.1）。
 > 产品边界：这是**外壳层**的预览面，不增加模型可见工具/提示词，也不新增存储；是否漂移按产品纪律审计，见 [`product-discipline.md`](product-discipline.md)。
 
 ---
@@ -14,7 +14,7 @@
 3. **已迁到独立的不受信任预览**：`yyart://localhost/a/<id>` 由 `mygo.Protocol` 的 `http.Handler` 提供，响应带 CSP；预览 WebView 用 `PageOptions{Untrusted: true, DevTools: DevToolsDisabled}`，页面调不到 Go 方法、开不了窗口、跨不了源。【源码 + 实测】
 4. **两条路径不共用 WebView**：浏览器页签仍是可信视图；地址栏只把本地 **HTML** 文件当 `file://` 页面打开，本地 SVG 不算（`isHTMLPage` 与 `isPreviewPage` 分开），模型产物只走不受信任预览。【源码】
 5. **版本列表复用快照**：卡片显示 `v<turn>`（>1 个版本时，最多显示最近 6 个），点一版直接预览该 turn 的快照副本，不新建存储；`v<turn>` 是该轮**开始前**的内容；`/undo` 过的快照不列，worktree 聊天按 worktree 根解析。【源码】
-6. **实测确认**：CSP 的 `connect-src 'none'` 生效（页面收到 `securitypolicyviolation`，`fetch` 抛 `TypeError`）；不受信任页调 `window.mygo.window.close()` 不生效，而可信页同一调用会把窗口关掉（`EvalContext` 报 `window has been destroyed`）。【实测】
+6. **实测确认**：CSP 生效（当时 `connect-src 'none'` 下页面 `fetch` 抛 `TypeError`；2026-12-22 起改为 `connect-src 'self'`，只放行同源回写，外站仍被拒）；不受信任页调 `window.mygo.window.close()` 不生效，而可信页同一调用会把窗口关掉（`EvalContext` 报 `window has been destroyed`）。【实测】
 
 ---
 
@@ -34,13 +34,24 @@ CSP：
 
 ```
 default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:;
-script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none';
+script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none';
 frame-ancestors 'none'
 ```
 
 - `script-src 'unsafe-inline'` 保留交互式 HTML/SVG 的能力；只要静态展示可改成 `'none'`。
-- `connect-src 'none'` 断网；`img-src data:` 只允许内联图；`frame-ancestors 'none'` 禁止被嵌入。
+- `connect-src 'self'` 只让页面访问自己的来源（回写端点 `/a/<id>/act`）；不能访问外网、不能加载外部资源，`img-src data:` 只允许内联图；`frame-ancestors 'none'` 禁止被嵌入。
 - 2 MiB 上限之外，handler 只认登记过的 id，不接受路径（防穿越）。
+
+### 1.1 回写：预览页把一条消息发回聊天（2026-12-22）
+
+| 项 | 实现 | 位置 |
+|---|---|---|
+| 页面 API | `PreloadScript` 注入 `window.yy.send(text)`：`fetch(location.pathname + "/act", POST, JSON {text})`，不返回页面可渲染的内容，非 2xx 抛错 | `artifactaction.go` 的 `artifactPreloadScript`、`artifactpreview.go` 的 `previewViewOptions` |
+| 端点 | `POST /a/<id>/act`（`serveArtifact` 路由，非 POST 405，其他动作 404） | `artifactpreview.go`、`artifactaction.go` |
+| 校验 | `mygo.CallerPage(r.Context())` 必须等于预览 WebView 的页且预览正显示该 id（否则 403）；id 未登记或没被打开过 404；body ≤4 KB（413）；严格 JSON 只认 `{"text":"..."}`、非空、≤2000 字符（400）；同一产物 1 秒最多一条（429） | `artifactaction.go` 的 `artifactAction`、`artifactActionText` |
+| 归属 | 打开预览时记下聊天（`artifactClaim`）；只在那个聊天仍显示时投递，切换聊天清空 `previewID` 并作废旧页面的消息 | `artifactpreview.go`、`conversations.go`、`artifactaction.go` 的 `artifactSend` |
+| 投递 | 作为**用户消息**走输入框同一条发送路径（运行中 `steer` 入队、未信任文件夹先问信任、`beginSendIn`），但不经过 `command`/`expandCommand`，`/` 开头的行只当文本 | `artifactaction.go` 的 `artifactSend` |
+| 不做什么 | 页面不能指定工具名或参数、不能调用 Go 方法、不能读任何响应；不做 A2UI 组件目录、不做流式解析 | — |
 
 ---
 
@@ -53,6 +64,9 @@ frame-ancestors 'none'
 | 自定义 scheme 的页面地址 | 页面看到 `location.protocol == "http:"`（MyGo 把它映射成 http） | 实测 |
 | CSP 生效 | `connect-src` 违规事件触发，`fetch('https://example.com')` 抛 `TypeError` | 实测 |
 | `window.mygo.window.close()` | 不受信任页：调用返回、窗口不死；可信页：窗口被关，`EvalContext` 报 destroyed | 实测 |
+| 同源 `fetch` | `connect-src 'self'` 下页面 `fetch("/a/<id>/act", POST)` 到达 handler，请求带 `origin=http://yyart.localhost` | 实测（探针，已删） |
+| `PreloadScript` | 脚本在页面自身脚本之前运行，`window.yy.send` 可用；页面 `click()` 与 `EvalContext` 调用都能发到 handler | 实测（探针，已删） |
+| `navigator.userActivation.isActive` | 页面加载时为 `false`，但脚本自动调用仍能发出：手势检查不可靠，安全只能靠服务端校验 | 实测（探针，已删） |
 
 **结论**：`Untrusted` 足以挡住“页面调 Go 能力”这条主风险（源码行为）；CSP 补上“页面外带数据/加载外部资源”。两者叠加后，模型写的 HTML 只能在自己的页面里画。测试 `TestPreviewViewIsUntrusted` 钉住 `Untrusted` 与禁用 DevTools，回退会红。
 
@@ -80,13 +94,18 @@ frame-ancestors 'none'
 | `TestPreviewViewIsUntrusted` | 预览视图 `Untrusted: true` 且 `DevToolsDisabled` |
 | `TestPreviewNeverUsesTrustedBrowser` | 产物不进可信浏览器；本地 SVG 不是地址栏页面，本地 HTML 是 |
 | `TestReloadArtifactReloadsOnlyShownPage` | 只重载正在显示的那一页 |
-| `TestServeArtifactBoundaries` | 未知 id / 超 2 MiB → 404；非 GET/HEAD → 405；HEAD 无 body；CSP 含 `frame-ancestors 'none'` |
+| `TestServeArtifactBoundaries` | 未知 id / 超 2 MiB → 404；非 GET/HEAD → 405；HEAD 无 body；CSP 含 `frame-ancestors 'none'`；`/act` 只收 POST、未知动作与未打开的 id 404 |
+| `TestArtifactActionOnlyFromPreviewPage` | 只有显示该产物的预览页能发（无调用者/别的页/未显示 → 403）、未知 id 404、1 秒内第二条 429 |
+| `TestArtifactActionBodyLimits` | 非 JSON、数组、空/空白文本、未知字段、尾随内容、超长文本 → 400；超 4 KB → 413；合法 `{text}` → 204 |
+| `TestArtifactActionDeliversToItsChat` | 页面消息作为用户消息进模型请求并得到回复；`/new` 只当文本、不执行命令 |
+| `TestArtifactActionQueuesWhileRunIsGoing` | 运行中页面消息作为 steer 入队并进下一次模型调用 |
+| `TestArtifactActionDroppedAfterChatSwitch` | 切换聊天清空预览归属（403），旧聊天的待投递消息被丢弃 |
 | `TestSnapshotArtifactPath` | turn 目录、attempt 后缀、root 外拒绝、`..notes.html` 不误伤 |
 | `TestArtifactVersionsFromSnapshots` | 版本列表读快照、撤销的快照不列 |
 | `TestArtifactVersionsWorktreeRoot` | worktree 聊天按 worktree 根解析版本 |
 | 原有 `TestArtifact*` | 写文件/编辑/恢复/默认工作区行为不变（断言从 `tabWeb` 改为 `tabPreview`） |
 
-`go test ./internal/app -run 'TestArtifact|TestSVGArtifact|TestPreview|TestReloadArtifact|TestServeArtifact|TestSnapshotArtifactPath'` 全过。
+`go test ./internal/app -run 'TestArtifact|TestSVGArtifact|TestPreview|TestReloadArtifact|TestServeArtifact|TestSnapshotArtifactPath'` 与 `-run 'TestArtifactAction'` 全过。
 
 ---
 
@@ -98,6 +117,7 @@ frame-ancestors 'none'
 4. **预览页的资源**：相对图片/CSS/字体（非 data:）一律被 CSP 拒绝；需要内联资源。
 5. **版本列表的 UI 密度**：超过 6 个版本只显示最近 6 个（前面显示 `…`），更早的版本不可点；`vN` 是轮前快照，不是轮后；卡片上的版本列表在 `addArtifact` 时计算一次，旧卡片不随新轮次刷新。
 6. **Markdown** 仍走编辑器预览，没有进 untrusted 预览；若将来走 WebView，需要先做 Markdown → HTML。
+7. **回写只到聊天，不到工具**：页面不能调工具、不能读响应；`navigator.userActivation` 不可靠，手势限制不做，靠服务端校验（预览页身份、`{text}` 白名单、4 KB、1 秒一条、聊天归属）。真机手验用探针做过（同源 fetch + 预加载脚本），完整 UI 流程（点按钮 → 对话出现用户消息 → 模型回复）仍需人工验收。
 
 ---
 

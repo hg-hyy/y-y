@@ -139,6 +139,11 @@ func (a *app) openConversationNow(c *conversation) {
 	a.hydrate(c)
 	a.cur = c
 	a.active.Set(c.id)
+	// A preview left open from the chat before is no longer that chat's: a
+	// message its page sends is refused until this chat opens it again.
+	a.previewMu.Lock()
+	a.previewID = ""
+	a.previewMu.Unlock()
 	a.syncWorktreePending()
 	// The Diff tab starts on the new chat's own changes: a git source
 	// picked in the chat left behind does not carry over.

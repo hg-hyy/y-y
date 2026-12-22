@@ -21,11 +21,20 @@ func (a *app) openArtifactPath(ctx context.Context, path string) (string, error)
 	if err != nil {
 		return toolText("", err)
 	}
-	a.post(func() { a.showInPanel(abs) })
+	a.post(func() { a.showInPanelFor(abs, conversationOfTurn(ctx)) })
 	if isPreviewPage(abs) {
 		return "Opened " + filepath.Base(abs) + " in the untrusted preview panel.", nil
 	}
 	return "Opened " + filepath.Base(abs) + " in the side panel.", nil
+}
+
+// conversationOfTurn is the chat a tool call's turn belongs to, or 0 when
+// the call is not tied to a turn.
+func conversationOfTurn(ctx context.Context) int {
+	if t := turnFrom(ctx); t != nil {
+		return t.conv
+	}
+	return 0
 }
 
 // artifactPanelPath resolves path under root and checks that it is a file
@@ -76,12 +85,19 @@ func artifactPanelPath(root, path string) (string, error) {
 // showInPanel shows path in the side panel: HTML and SVG in the untrusted
 // preview, other files in the editor (Markdown in its rendered view).
 func (a *app) showInPanel(path string) {
+	a.showInPanelFor(path, 0)
+}
+
+// showInPanelFor is showInPanel for the chat convID (0: the chat on show):
+// a page opened there remembers the chat, so a message it sends goes back
+// to that chat.
+func (a *app) showInPanelFor(path string, convID int) {
 	if path == "" {
 		return
 	}
 	a.panel.Set(true)
 	if isPreviewPage(path) {
-		a.previewPage(path)
+		a.previewPageFor(path, convID)
 		return
 	}
 	a.openFile(path)

@@ -96,8 +96,8 @@ func TestArtifactOpenInPreview(t *testing.T) {
 }
 
 // TestArtifactPreviewServesWithPolicy checks what the yyart handler returns:
-// the file's type, a policy that lets it draw but not fetch or navigate, and
-// one id per path.
+// the file's type, a policy that lets it draw and post back to its own origin
+// and nowhere else, and one id per path.
 func TestArtifactPreviewServesWithPolicy(t *testing.T) {
 	registerArtifactScheme()
 	dir := t.TempDir()
@@ -123,7 +123,7 @@ func TestArtifactPreviewServesWithPolicy(t *testing.T) {
 		t.Fatalf("Content-Type = %q, want text/html", got)
 	}
 	csp := w.Header().Get("Content-Security-Policy")
-	for _, want := range []string{"default-src 'none'", "connect-src 'none'", "script-src 'unsafe-inline'"} {
+	for _, want := range []string{"default-src 'none'", "connect-src 'self'", "script-src 'unsafe-inline'"} {
 		if !strings.Contains(csp, want) {
 			t.Fatalf("CSP %q does not contain %q", csp, want)
 		}
@@ -275,6 +275,24 @@ func TestServeArtifactBoundaries(t *testing.T) {
 	}
 	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
 		t.Fatalf("CSP %q does not forbid framing", csp)
+	}
+
+	// The action endpoint takes POST only, knows one action, and refuses an
+	// artifact no preview opened.
+	w = httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("GET", "http://yyart/a/"+id+"/act", nil))
+	if w.Code != 405 {
+		t.Fatalf("GET /a/<id>/act = %d, want 405", w.Code)
+	}
+	w = httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("POST", "http://yyart/a/"+id+"/other", nil))
+	if w.Code != 404 {
+		t.Fatalf("unknown action = %d, want 404", w.Code)
+	}
+	w = httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("POST", "http://yyart/a/"+id+"/act", strings.NewReader(`{"text":"hi"}`)))
+	if w.Code != 404 {
+		t.Fatalf("POST /a/<id>/act with no preview opened = %d, want 404", w.Code)
 	}
 }
 

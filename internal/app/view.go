@@ -273,6 +273,10 @@ type app struct {
 	previewAddr    *ui.Signal[string]
 	previewOn      *ui.Signal[bool]
 	previewNote    *ui.Signal[string]
+	// previewID is the artifact the preview is showing, and previewPg the
+	// page that may send a message back to its chat; both under previewMu.
+	previewID string
+	previewPg *mygo.Page
 
 	// The folder the explorer shows, and its entries.
 	dirPath *ui.Signal[string]

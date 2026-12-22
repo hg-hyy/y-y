@@ -45,6 +45,13 @@ func TestOpenArtifactShowsPageInPreview(t *testing.T) {
 	if a.panelTab.Peek() == tabWeb {
 		t.Fatal("open_artifact put the page in the trusted browser tab")
 	}
+	id := artifactID(page)
+	artifactReg.Lock()
+	target := artifactReg.targets[id]
+	artifactReg.Unlock()
+	if target.app != a || target.convID != a.cur.id {
+		t.Fatalf("preview claimed for conv %d of app %p, want the chat on show %d", target.convID, target.app, a.cur.id)
+	}
 	results := strings.Join(fm.lastToolResults(), "\n")
 	if !strings.Contains(results, "outside the workspace") {
 		t.Fatalf("a file outside the workspace was not refused: %q", results)

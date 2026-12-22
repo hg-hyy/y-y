@@ -1,6 +1,7 @@
 // Artifact preview: an untrusted page of its own that shows a file the agent
 // wrote, served from the yyart scheme so a page the model wrote can never
-// reach the app's Go methods or the browser's trusted origin.
+// reach the app's Go methods or the browser's trusted origin. A page can
+// send a message back to its chat (artifactaction.go) and nothing else.
 package app
 
 import (
@@ -9,11 +10,11 @@ import (
 	"mime"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -36,12 +37,20 @@ var (
 		sync.Mutex
 		byID   map[string]string
 		byPath map[string]string
-		seq    int
+		// targets says which chat opened each preview and through which app:
+		// a message the page sends goes there, and nowhere else.
+		targets map[string]artifactTarget
+		// lastAct is when each artifact last sent a message, for the gap
+		// between two (artifactActionGap).
+		lastAct map[string]time.Time
+		seq     int
 	}{
 		// Ready before any scheme is registered, so a preview opened from a
 		// test or a restored chat never writes a nil map.
-		byID:   map[string]string{},
-		byPath: map[string]string{},
+		byID:    map[string]string{},
+		byPath:  map[string]string{},
+		targets: map[string]artifactTarget{},
+		lastAct: map[string]time.Time{},
 	}
 )
 
@@ -79,18 +88,56 @@ func artifactKey(path string) string {
 	return key
 }
 
+// artifactPath returns the file registered under id, or "".
+func artifactPath(id string) string {
+	artifactReg.Lock()
+	defer artifactReg.Unlock()
+	return artifactReg.byID[id]
+}
+
+// artifactPathOf splits a preview URL path: /a/<id> is the page and
+// /a/<id>/<action> the endpoint a page sends to.
+func artifactPathOf(p string) (id, action string, ok bool) {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	if len(parts) < 2 || len(parts) > 3 || parts[0] != "a" || parts[1] == "" {
+		return "", "", false
+	}
+	if len(parts) == 3 {
+		if parts[2] == "" {
+			return "", "", false
+		}
+		return parts[1], parts[2], true
+	}
+	return parts[1], "", true
+}
+
 // serveArtifact answers one preview request: the registered file, with a
-// content type by extension and a policy that lets it draw but not call,
-// fetch or navigate.
+// content type by extension and a policy that lets it draw and post back to
+// its own origin; a POST to /a/<id>/act takes a message the page sends to
+// its chat (serveArtifactAction).
 func serveArtifact(w http.ResponseWriter, r *http.Request) {
+	id, action, ok := artifactPathOf(r.URL.Path)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if action != "" {
+		if action != artifactActionSegment {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		serveArtifactAction(w, r, id)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	id := path.Base(r.URL.Path)
-	artifactReg.Lock()
-	file := artifactReg.byID[id]
-	artifactReg.Unlock()
+	file := artifactPath(id)
 	if file == "" {
 		http.NotFound(w, r)
 		return
@@ -115,7 +162,7 @@ func serveArtifact(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy",
-		"default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		"default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(data)
@@ -142,10 +189,24 @@ func artifactContentType(file string) string {
 // time. It is the only way an artifact page is loaded: never the browser's
 // trusted view.
 func (a *app) previewPage(path string) {
+	a.previewPageFor(path, 0)
+}
+
+// previewPageFor is previewPage for the chat convID (0: the chat on show):
+// the preview remembers the chat that opened it, so a message the page
+// sends goes there, and only while that chat is on show.
+func (a *app) previewPageFor(path string, convID int) {
 	if path == "" {
 		return
 	}
 	id := artifactID(path)
+	if convID == 0 && a.cur != nil {
+		convID = a.cur.id
+	}
+	artifactClaim(id, a, convID)
+	a.previewMu.Lock()
+	a.previewID = id
+	a.previewMu.Unlock()
 	a.panel.Set(true)
 	a.panelTab.Set(tabPreview)
 	a.previewAddr.Set(path)
@@ -217,9 +278,11 @@ func (a *app) loadInPreview(target string) {
 }
 
 // previewViewOptions is the page options of the preview web view: untrusted,
-// with DevTools off, so a page the model wrote can only draw in its own view.
+// with DevTools off and window.yy.send for sending a message back to the
+// chat, so a page the model wrote can only draw in its own view and send
+// text.
 func previewViewOptions() mygo.PageOptions {
-	return mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsDisabled}
+	return mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsDisabled, PreloadScript: artifactPreloadScript}
 }
 
 // newPreviewView makes the untrusted web view the preview shows.
@@ -258,7 +321,30 @@ func (a *app) currentPreview() *mygo.WebView {
 func (a *app) setPreview(v *mygo.WebView) {
 	a.previewMu.Lock()
 	a.preview = v
+	if v != nil && !v.IsDestroyed() {
+		a.previewPg = v.Page()
+	} else {
+		a.previewPg = nil
+	}
 	a.previewMu.Unlock()
+}
+
+// previewCallerPage is the page of the preview web view, nil before it is
+// made or once it is gone: only it may send a message back to the chat.
+func (a *app) previewCallerPage() *mygo.Page {
+	a.previewMu.Lock()
+	defer a.previewMu.Unlock()
+	if a.preview != nil && a.preview.IsDestroyed() {
+		return nil
+	}
+	return a.previewPg
+}
+
+// previewShowing reports whether the preview is showing artifact id.
+func (a *app) previewShowing(id string) bool {
+	a.previewMu.Lock()
+	defer a.previewMu.Unlock()
+	return a.previewID == id
 }
 
 // previewPanel is the panel's artifact tool: what it shows and the untrusted

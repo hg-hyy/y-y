@@ -233,7 +233,13 @@ cmd/yyrelay 142 0
 # numbers and snippets, leaves out side chats unless --all and tool output
 # unless --tools, skips unreadable transcripts with a note, and Enter jumps to
 # the turn (chatsearch.go, slash.go, chat.go, send.go, view.go); tests.
-internal/app 36838 37274
+# internal/app prod 36838 -> 37125, test 37274 -> 37525: artifact writeback -
+# the untrusted preview page may post one text message back to the chat that
+# opened it (artifactaction.go: window.yy.send, POST /a/<id>/act checked
+# against the preview page, {text} only, 4 KB, one per second, dropped once
+# the chat is no longer on show), the preview view injects the script, CSP
+# connect-src 'self', open_artifact says so, with tests.
+internal/app 37125 37525
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -203,7 +205,9 @@ func commitmentUnsignedConfig(t *testing.T) {
 
 // commitmentArtifactUntrustedPreview: model-written HTML and SVG open only in
 // the untrusted preview WebView with a CSP; a local SVG never takes the
-// trusted address-bar path, while local HTML keeps it.
+// trusted address-bar path, while local HTML keeps it. A preview page can
+// post one text message back to its own origin and nothing else, and only the
+// preview page showing the artifact may do it.
 func commitmentArtifactUntrustedPreview(t *testing.T) {
 	opts := previewViewOptions()
 	if !opts.Untrusted {
@@ -211,6 +215,9 @@ func commitmentArtifactUntrustedPreview(t *testing.T) {
 	}
 	if opts.DevTools != mygo.DevToolsDisabled {
 		t.Fatalf("preview WebView DevTools = %v, want DevToolsDisabled", opts.DevTools)
+	}
+	if !strings.Contains(opts.PreloadScript, "yy.send") || !strings.Contains(opts.PreloadScript, "/act") {
+		t.Fatalf("preview preload script does not define yy.send: %q", opts.PreloadScript)
 	}
 	dir := t.TempDir()
 	svg := filepath.Join(dir, "a.svg")
@@ -229,6 +236,20 @@ func commitmentArtifactUntrustedPreview(t *testing.T) {
 	}
 	if !isLocalPage(html) {
 		t.Fatal("local HTML lost the trusted address-bar path")
+	}
+	id := artifactID(html)
+	w := httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("GET", "http://yyart/a/"+id, nil))
+	csp := w.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "connect-src 'self'") || strings.Contains(csp, "connect-src 'none'") {
+		t.Fatalf("preview CSP %q must let the page reach its own origin only", csp)
+	}
+	a := &app{}
+	artifactClaim(id, a, 1)
+	w = httptest.NewRecorder()
+	serveArtifact(w, httptest.NewRequest("POST", "http://yyart/a/"+id+"/act", strings.NewReader(`{"text":"hi"}`)))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("a POST without the preview page as caller = %d, want 403", w.Code)
 	}
 }
 
