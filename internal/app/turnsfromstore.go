@@ -184,7 +184,22 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 					art.versions = a.artifactVersions(reply, art.path)
 					versions[art.path] = art.versions
 				}
-				reply.artifacts.Update(func(list []*artifact) []*artifact { return append(list, art) })
+				reply.artifacts.Update(func(list []*artifact) []*artifact {
+					// A file touched twice in one turn keeps one card, as
+					// when the turn runs live, still saying it was created
+					// when the turn made it.
+					for i, old := range list {
+						if old.path == art.path {
+							art.id = old.id
+							if old.action == "Created" {
+								art.action = "Created"
+							}
+							list[i] = art
+							return list
+						}
+					}
+					return append(list, art)
+				})
 			}
 		}
 	}

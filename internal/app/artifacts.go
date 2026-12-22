@@ -254,20 +254,43 @@ func (a *app) artifactCard(art *artifact) {
 				for _, v := range vers {
 					ver := v
 					tip := tr("Current version", "当前版本")
-					color := fgAccent
 					if !ver.Current {
 						tip = tr(fmt.Sprintf("Before turn %d", ver.Turn), fmt.Sprintf("第 %d 轮之前", ver.Turn))
-						color = fgText
 					}
 					name := fmt.Sprintf("v%d", ver.Index)
+					// The button is marked while the panel shows that very
+					// version, so the mark moves with the person's press
+					// instead of staying on one button.
+					shown := func() bool {
+						return a.panel.Get() && a.panelTab.Get() == tabPreview && a.previewAddr.Get() == ver.Path
+					}
 					ui.ButtonBase().Label(name).
 						Tooltip(tip+" · "+ver.Path).
+						AccessSelected(shown).
 						OnClick(func() { a.previewPage(ver.Path) }).
-						Style(s.Padding(4, 10), s.Radius(8), s.Background(bgField),
-							s.BorderWidth(1), s.BorderColor(fgBorder), s.Cursor(s.CursorPointer),
+						Style(s.Padding(4, 10), s.Radius(8), s.Cursor(s.CursorPointer),
+							s.Background(func() s.Color {
+								if shown() {
+									return bgFieldHover
+								}
+								return bgField
+							}),
+							s.BorderWidth(1),
+							s.BorderColor(func() s.Color {
+								if shown() {
+									return fgAccent
+								}
+								return fgBorder
+							}),
 							s.Hover(s.Background(bgFieldHover))).
 						Children(func() {
-							ui.Text(name).Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(color))
+							ui.Text(name).Style(s.FontSize(11.5), s.FontWeight(s.Medium),
+								s.TextColor(func() s.Color {
+									if shown() {
+										return fgAccent
+									}
+									return fgText
+								}))
 						})
 				}
 			})

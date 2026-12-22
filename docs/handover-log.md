@@ -1437,3 +1437,24 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   - Security risk：无。版本点击仍走 `previewPage` → 不受信任预览；不改变 `artifact-untrusted-preview` 承诺。
   - Delete-merge-retire list：无删除；旧的内嵌按钮版本行被独立的可见胶囊行取代（同一功能修正）。
   - Verdict：`admit trimmed`。
+
+## 112. 2026-12-22 修复 artifact 版本行三轮反馈：重开聊天同轮多张卡片、版本按钮高亮不跟随
+
+- **问题**：用户重启后在 chat 31（会话 `1797948042296058800-31`，项目 `D:/yy-accept-artifact`）反馈：turn 2 出现 3 张 `login.html` 卡片；`v1` 一直高亮（截图里 `v1` 白字、`v2` 蓝字，点哪个都不变）。
+- **日志核查（只读）**：`journal.jsonl` 显示 turn 2 有 3 次 `edit_file`（2895→2908→2908→2911）+ 1 次 `open_artifact`，均成功；实时运行 `addArtifact` 按路径合并，但重开聊天走 `turnsFromStore`，它对每个成功的 `edit_file` 结果直接 `append` 一张卡片，没有按路径合并，所以重建出 3 张。
+- **根因（两处）**：
+  1. `turnsFromStore` 重建卡片只 `append`，与实时路径 `addArtifact` 的「同轮同路径保留一张卡片、保留 `Created` 动作」不一致。
+  2. 版本按钮高亮按 `ver.Current`（磁盘当前文件）固定上色：`v1`（历史）是 `fgText` 白字最亮、`v2`（当前）是 `fgAccent` 蓝字，视觉上像 `v1` 被选中，且点 `v1`/`v2` 高亮都不会动。
+- **修复（2 个生产文件）**：
+  - `internal/app/turnsfromstore.go`（224→239 行）：重建卡片时按 `path` 合并同轮调用（沿用旧 `id`，旧卡片为 `Created` 时保留 `Created`），与 `addArtifact` 一致。
+  - `internal/app/artifacts.go`（354→377 行）：版本按钮高亮改为跟随预览面板当前显示的版本——`shown()` 检查 `a.panel.Get() && a.panelTab.Get() == tabPreview && a.previewAddr.Get() == ver.Path`，命中时背景 `bgFieldHover`、边框与文字 `fgAccent`，并设 `AccessSelected(shown)`；未命中统一 `bgField`/`fgBorder`/`fgText`。样式用响应式 `func() s.Color`（与 `panel.go` 的 `tabButton` 同一写法）。
+- **测试（`internal/app/artifacts_kind_test.go`，516→603 行）**：`TestArtifactCardShowsVersions` 增加高亮断言——点 `v1` 后无障碍树中 `v1` 按钮带 `v2` 没有的状态位、`v2` 反之；点 `v2` 后反转且 `previewAddr` 为当前文件。新增 `TestReopenedChatKeepsOneCardPerFile`：手工 transcript 同一轮 3 次 `edit_file` 合并为 1 张，`write_file` 后接 `edit_file` 仍为 `Created`。
+- **探针**：① `turnsFromStore` 改回直接 `append` → `TestReopenedChatKeepsOneCardPerFile` 红（`cards = 3, want one card`）；② 高亮改回 `ver.Current` → `TestArtifactCardShowsVersions` 红（`after v1: states v1=1537 v2=1553, want only v1 marked`）；两处还原后 `TestArtifact|TestReopenedChatKeepsOneCardPerFile` 绿（21.8s）。
+- **文档**：`docs/artifact-preview-design.md` §3（高亮跟随预览、重开聊天按路径合并）、§4 测试表；`CHANGELOG.md` 与 `internal/app/changelog.md` 0.2.1 版本行描述同步补「高亮跟随预览、重开聊天同轮一文件一张卡片」。
+- **门禁**：`gofmt -l internal/app` 空；`go vet ./internal/app/...` 无输出；定向回归 40.3s 通过；预算与 facts 在 `HEAD + 本次改动` 干净工作树验证 `archtest` 子集通过（预算 `internal/app prod 37125 -> 37274, test 37525 -> 37736` 带注释；facts `code.prod_lines 77405 -> 77443`、`code.test_lines 62805 -> 62892`、`tests.funcs 1290 -> 1291`）；全量 `go test ./internal/app -count=1 -timeout 30m` 通过（925.7s）。
+- **提交切分**：一条 `fix: mark the shown artifact version and merge reopened cards`（`artifacts.go`、`turnsfromstore.go`、`artifacts_kind_test.go`、`docs/artifact-preview-design.md`、`docs/handover-log.md`、`CHANGELOG.md`、`internal/app/changelog.md`、`docs/generated/facts.md` 与 `internal/archtest/testdata/budget.txt` 仅本改动增量）；不提交并行会话 library 工具组改动与未跟踪素材。
+- **Product discipline audit**：
+  - Goal drift：无。只改版本按钮选中态与重开聊天的卡片合并，不新增工具/提示词/存储/网络/面板。
+  - Security risk：无。点击仍走 `previewPage` → 不受信任预览；`shown()` 只读既有信号。
+  - Delete-merge-retire list：无删除；固定「当前版本」高亮被「预览中版本」高亮取代（同一功能修正）。
+  - Verdict：`admit trimmed`。

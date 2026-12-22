@@ -77,8 +77,8 @@ frame-ancestors 'none'
 - 归因：`artifact.id` 进程内自增，`artifact.path` 绝对路径；预览 URL `yyart://localhost/a/<id>`，一个路径复用同一个 id（Windows 上大小写不敏感）。
 - 版本：快照目录 `snapshots/<session>/turn-<NNNN>[-aNN]/files/<rel>`；`artifactVersions` 从 `snapshot.List(session)` 里筛出包含该文件的 turn，按 turn 去重（重试保留最后一次 attempt），再按内容 hash 去重（同一内容的多个快照只算最早那一轮），最后把**当前文件**在内容与最新快照不同时追加为最新版本（刚改完还没有下一轮快照，所以改完立刻能看到新版本）。
 - 命名：按钮按列表序号叫 `v1`、`v2`…，最多显示最近 6 个（更早的前面显示 `…`）；历史版本的 tooltip 是「第 N 轮之前 · 快照路径」，当前版本的 tooltip 是「当前版本 · 文件路径」。
-- 刷新：`addArtifact`（写/改文件）、`takeSnapshot`（新快照拍完）和 `/undo` 之后都会重算当前聊天**所有**卡片的版本列表，所以创建卡片也会显示后来新增的版本，不会停在创建时的空列表；从 transcript 重新打开的聊天在 `turnsFromStore` 重建卡片时也按同一规则算好（每个文件只扫一次快照），不用等下一轮。列表变化时换成新的 `*artifact` 再 `Update`（`ui.For` 对 `==` 相同的项保留旧行，原地改字段不会重绘卡片）。
-- 按钮：版本行在卡片底部、在「打开文件」按钮之外（不嵌套按钮，点偏了不会误开文件）；每个按钮是带 `vN` 文字的胶囊（`fgText`，当前版本用 `fgAccent`），`Padding(4,10)`，有边框与 hover 背景，不只是一个供辅助技术读的空标签。
+- 刷新：`addArtifact`（写/改文件）、`takeSnapshot`（新快照拍完）和 `/undo` 之后都会重算当前聊天**所有**卡片的版本列表，所以创建卡片也会显示后来新增的版本，不会停在创建时的空列表；从 transcript 重新打开的聊天在 `turnsFromStore` 重建卡片时也按同一规则算好（每个文件只扫一次快照），不用等下一轮，并且同一轮内对同一路径的多次调用合成一张卡片（保留 `Created` 动作，与实时运行时 `addArtifact` 的合并一致）。列表变化时换成新的 `*artifact` 再 `Update`（`ui.For` 对 `==` 相同的项保留旧行，原地改字段不会重绘卡片）。
+- 按钮：版本行在卡片底部、在「打开文件」按钮之外（不嵌套按钮，点偏了不会误开文件）；每个按钮是带 `vN` 文字的胶囊，`Padding(4,10)`，有边框与 hover 背景，不只是一个供辅助技术读的空标签。**高亮跟随预览面板当前显示的版本**（面板开着、停在 Artifacts 页签且 `previewAddr` 等于该版本路径时显示强调色与强调边框，并设 `AccessSelected`），不再固定标在某个按钮上。
 - **语义**：历史 `vN` 是**第 N 轮开始前**的快照内容；当前文件（最新版本）就是卡片默认打开的对象。
 - 过滤：`m.Undone` 的快照不列；root 取聊天的 worktree（有则用 worktree，否则用 transcript meta 的 `Cwd`）；文件不在 root 内会被拒绝，名为 `..notes.html` 的合法文件不会被误判（按分隔符判定 `..`）。
 - 点 `v12` → `previewPage(snapshotFile)`，预览的是那一刻的副本；点「当前版本」→ `previewPage(path)`，预览当前文件。
@@ -107,7 +107,8 @@ frame-ancestors 'none'
 | `TestArtifactVersionsFromSnapshots` | 版本列表读快照、序号 v1/v2、撤销的快照不列、撤销后当前文件成为最新版本 |
 | `TestArtifactVersionsSameContentAndCurrent` | 同内容快照只算一个版本；改完还没新快照时当前文件立即成为新版本（v1、v2） |
 | `TestArtifactVersionsWorktreeRoot` | worktree 聊天按 worktree 根解析版本 |
-| `TestArtifactCardShowsVersions` | 同一文件写两次后两张卡片都出现 `v1`、`v2` 按钮（各一个，首轮卡片随刷新重绘）、按钮尺寸可点（≥24×20），点 `v1` 打开第 2 轮快照；从 transcript 重开聊天时卡片也带 `v1`/`v2` |
+| `TestArtifactCardShowsVersions` | 同一文件写两次后两张卡片都出现 `v1`、`v2` 按钮（各一个，首轮卡片随刷新重绘）、按钮尺寸可点（≥24×20），点 `v1` 打开第 2 轮快照且只有 `v1` 被标记，点 `v2` 打开当前文件且只有 `v2` 被标记；从 transcript 重开聊天时卡片也带 `v1`/`v2` |
+| `TestReopenedChatKeepsOneCardPerFile` | 从 transcript 重开聊天时，同一轮内对同一文件的 3 次 `edit_file` 合成一张卡片，`write_file` 后接 `edit_file` 仍保留 `Created` |
 | 原有 `TestArtifact*` | 写文件/编辑/恢复/默认工作区行为不变（断言从 `tabWeb` 改为 `tabPreview`） |
 
 `go test ./internal/app -run 'TestArtifact|TestSVGArtifact|TestPreview|TestReloadArtifact|TestServeArtifact|TestSnapshotArtifactPath'` 与 `-run 'TestArtifactAction'` 全过。

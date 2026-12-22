@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/microsoft/agent-framework-go/message"
 
 	"yy/internal/snapshot"
 	"yy/internal/transcript"
@@ -499,6 +501,33 @@ func TestArtifactCardShowsVersions(t *testing.T) {
 	if got := a.previewAddr.Peek(); got == page || !strings.Contains(got, "turn-0002") {
 		t.Fatalf("v1 opened %q, want the turn 2 snapshot", got)
 	}
+	// The mark follows the version the panel shows, not one fixed button:
+	// v1 is marked while its snapshot is on show, v2 once the current file
+	// is opened.
+	state := func(label string) uint32 {
+		for _, n := range tt.Access().Nodes {
+			if n.Label == label && n.Role == ui.RoleButton {
+				return uint32(n.States)
+			}
+		}
+		t.Fatalf("no %s button in the access tree", label)
+		return 0
+	}
+	s1, s2 := state("v1"), state("v2")
+	if s1&^s2 == 0 || s2&^s1 != 0 {
+		t.Fatalf("after v1: states v1=%d v2=%d, want only v1 marked", s1, s2)
+	}
+	if err := tt.Click("v2"); err != nil {
+		t.Fatalf("v2 is not clickable: %v", err)
+	}
+	tt.Frame()
+	s1, s2 = state("v1"), state("v2")
+	if s2&^s1 == 0 || s1&^s2 != 0 {
+		t.Fatalf("after v2: states v1=%d v2=%d, want only v2 marked", s1, s2)
+	}
+	if got := a.previewAddr.Peek(); got != page {
+		t.Fatalf("v2 opened %q, want the current file", got)
+	}
 	// Opening the chat again rebuilds the cards from the transcript: they
 	// carry the versions right away, without waiting for another turn.
 	rebuilt := a.turnsFromStore(a.cur, a.cur.store)
@@ -512,5 +541,63 @@ func TestArtifactCardShowsVersions(t *testing.T) {
 	}
 	if reopened == nil || len(reopened.versions) != 2 || reopened.versions[0].Index != 1 || reopened.versions[1].Index != 2 {
 		t.Fatalf("reopened card versions = %+v, want v1 and v2", reopened)
+	}
+}
+
+// TestReopenedChatKeepsOneCardPerFile rebuilds a chat whose turn edited the
+// same file three times: the turn shows one card, as it did when it ran
+// live, not one per call.
+func TestReopenedChatKeepsOneCardPerFile(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	page := filepath.Join(dir, "login.html")
+	if err := os.WriteFile(page, []byte("<h1>winter</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	created := filepath.Join(dir, "new.html")
+	if err := os.WriteFile(created, []byte("<h1>new</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	trusted := true
+	a := newTestApp(t, config{Projects: []projectConfig{{Name: "work", Path: dir, Trusted: &trusted}}})
+	a.projID.Set(1)
+	a.newChat()
+	st, err := transcript.Open(filepath.Join(t.TempDir(), "chat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetMeta(func(m *transcript.Meta) { m.Cwd = dir })
+	args := `{"path":"login.html","old":"a","new":"b"}`
+	result := "Edited login.html: replaced 1 match(es), first at line 1 (10 → 10 characters)."
+	items := []*message.Message{
+		{Role: message.RoleUser, Contents: []message.Content{&message.TextContent{Text: "make it winter"}}},
+		{Role: message.RoleAssistant, Contents: []message.Content{
+			&message.FunctionCallContent{CallID: "c1", Name: "edit_file", Arguments: args},
+			&message.FunctionCallContent{CallID: "c2", Name: "edit_file", Arguments: args},
+			&message.FunctionCallContent{CallID: "c3", Name: "edit_file", Arguments: args},
+			&message.FunctionCallContent{CallID: "c4", Name: "write_file", Arguments: `{"path":"new.html","content":"<h1>new</h1>"}`},
+			&message.FunctionCallContent{CallID: "c5", Name: "edit_file", Arguments: `{"path":"new.html","old":"a","new":"b"}`},
+		}},
+		{Role: message.RoleTool, Contents: []message.Content{&message.FunctionResultContent{CallID: "c1", Result: result}}},
+		{Role: message.RoleTool, Contents: []message.Content{&message.FunctionResultContent{CallID: "c2", Result: result}}},
+		{Role: message.RoleTool, Contents: []message.Content{&message.FunctionResultContent{CallID: "c3", Result: result}}},
+		{Role: message.RoleTool, Contents: []message.Content{&message.FunctionResultContent{CallID: "c4", Result: "Wrote new.html (10 characters). It is a new file."}}},
+		{Role: message.RoleTool, Contents: []message.Content{&message.FunctionResultContent{CallID: "c5", Result: "Edited new.html: replaced 1 match(es), first at line 1 (10 → 12 characters)."}}},
+	}
+	st.ReplaceItems(items)
+	turns := a.turnsFromStore(a.cur, st)
+	if len(turns) != 2 {
+		t.Fatalf("turns = %d, want the prompt and its reply", len(turns))
+	}
+	var cards []*artifact
+	if turns[1].artifacts != nil {
+		cards = turns[1].artifacts.Peek()
+	}
+	if len(cards) != 2 || cards[0].path != page || cards[1].path != created {
+		t.Fatalf("cards = %d, want one for each of %s and %s", len(cards), page, created)
+	}
+	// The card still says the turn created the file, though it edited it next.
+	if cards[0].action != "Edited" || cards[1].action != "Created" {
+		t.Fatalf("actions = %q, %q; want Edited, Created", cards[0].action, cards[1].action)
 	}
 }
