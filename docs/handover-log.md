@@ -1416,3 +1416,24 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   - Security risk：无新增。`fileDigest` 只读已登记的产物文件与 `~/.yy/snapshots` 下快照（≤ `snapshot.MaxFileBytes`），不新增网络 / 磁盘写入 / 权限边界；按钮点击仍走 `previewPage` → 不受信任预览（`yyart` + CSP），不改变 `artifact-untrusted-preview` 承诺。
   - Delete-merge-retire list：无删除功能；`v<turn>` 命名由 `v1..vN` 取代（同一行为演进，非独立功能）；A2UI 目录、流式解析、页面调工具、L3 索引仍不做。
   - Verdict：`admit trimmed`。
+
+## 111. 2026-12-22 修复 artifact 版本行二轮反馈：首张卡片不重绘、版本按钮没有可见文字且太小
+
+- **问题**：用户按 5.3 重测（新聊天 31，会话 `1797948042296058800-31`，项目 `D:/yy-accept-artifact`）反馈：第一张卡片（turn 1 写 `login.html`）没有版本行；第二张卡片（turn 2 改背景）有「版本」但按钮很难点击。截图显示版本按钮是两个几乎看不见文字的小胶囊。
+- **日志核查（只读）**：`~/.yy/logs/yy.log` turn 1 22:01 `write_file` 创建 `login.html` + `open_artifact`，turn 2 22:02 三次 `edit_file`（2895→2908→2908→2911 字符）+ `open_artifact`，无错误；`snapshots/<sid>/turn-0001` 没有 `login.html`（turn 1 内创建），`turn-0002` 有原始版（2895 字节），当前文件为编辑后的 2911 字节。
+- **根因（两处）**：
+  1. `refreshArtifactVersions` 原地改 `art.versions` 后返回同一个 `*artifact` 切片；`ui.For` 对 `==` 相同的项保留旧行（`sameItem` 对可比较的 `*artifact` 用 `==`），所以 turn 1 卡片即便版本列表已更新成 2 个也不重绘，版本行不出现；turn 2 卡片是新加的行所以有版本行。
+  2. 版本按钮只写了 `ui.ButtonBase().Label("v1")`，没有 `Children`：`Label` 只是无障碍名称、不显示文字，按钮实际是 `Padding(2,6)` 约 14×21 的空胶囊（截图里的暗色小块），难看见也难点；它还嵌在整张卡片的打开按钮里，点偏会直接打开文件。
+- **修复（2 个生产文件）**：
+  - `internal/app/artifacts_versions.go`（163→174 行）：`refreshArtifactVersions` 用 `slices.Equal` 比较新旧版本列表，变化时复制 `artifact`（新指针）写入新 `versions`，`ui.For` 因此重建该行并画出版本行；未变化保持原指针不重绘。
+  - `internal/app/artifacts.go`（343→354 行）：卡片改为外层 Column（背景/边框/圆角/裁剪）+ 内层打开按钮 + 下方独立版本行（不再嵌套按钮）；版本按钮是可见胶囊：`Label(name)` + `Children(ui.Text(name))`，`Padding(4,10)`、边框、`fgText`（当前版本 `fgAccent`）、hover 背景，点击仍 `previewPage(ver.Path)`。
+- **测试（`internal/app/artifacts_kind_test.go`，505→516 行）**：`TestArtifactCardShowsVersions` 增加断言——两张卡片各有一个 `v1` 和一个 `v2`（`Texts()` 计数 == 2，旧实现只有 1 个），且 `v1` 按钮盒 ≥ 24×20（旧实现 14×21）。
+- **探针**：① `refreshArtifactVersions` 改回原地修改 → `TestArtifactCardShowsVersions` 红（`v1 buttons = 1, want 2`，首卡 `Texts()` 无 `Versions`/`v1`/`v2`，与用户截图一致）；② 去掉按钮里的 `ui.Text(name)` 并改回 `Padding(2,6)` → 红（`v1 button box = {W:14 H:21.3}`）；两处还原后 `TestArtifact` 绿。
+- **文档**：`docs/artifact-preview-design.md` §3（刷新改新指针、版本行在打开按钮之外、按钮可见文字与尺寸）、§4 测试行。
+- **门禁**：`gofmt -l` 空；`go vet ./internal/app/...` 无输出；`TestArtifact` 定向 9.7s 通过；干净 `HEAD + 本次改动` 工作树 `archtest` 子集通过（预算 `internal/app prod 37214 -> 37236, test 37638 -> 37649` 带注释；facts `code.prod_lines 77383 -> 77405`、`code.test_lines 62794 -> 62805`、`tests.funcs` 仍 1290）；全量 `go test ./internal/app -count=1 -timeout 30m` 除已知计时抖动 `TestChatSearchIsFast` 外全部通过（1117.0s；该测试在机器有 `yy.exe` 等负载时测到 453ms、单独复跑 218ms/227ms，均超 200ms 阈值，与本次改动无关——搜索代码未改）。
+- **提交切分**：一条 `fix: show artifact version buttons on every card`（`artifacts.go`、`artifacts_versions.go`、`artifacts_kind_test.go`、`docs/artifact-preview-design.md`、`docs/handover-log.md`、`docs/generated/facts.md`、`internal/archtest/testdata/budget.txt` 仅本改动增量）；不提交并行会话 library 工具组改动与未跟踪素材。
+- **Product discipline audit**：
+  - Goal drift：无。只改卡片绘制与重绘，不新增工具/提示词/存储/网络/面板。
+  - Security risk：无。版本点击仍走 `previewPage` → 不受信任预览；不改变 `artifact-untrusted-preview` 承诺。
+  - Delete-merge-retire list：无删除；旧的内嵌按钮版本行被独立的可见胶囊行取代（同一功能修正）。
+  - Verdict：`admit trimmed`。

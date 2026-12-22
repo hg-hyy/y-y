@@ -475,10 +475,21 @@ func TestArtifactCardShowsVersions(t *testing.T) {
 	if first == nil || len(first.versions) != 2 || first.versions[0].Index != 1 || first.versions[1].Index != 2 {
 		t.Fatalf("first turn's card versions = %+v, want v1 and v2 refreshed", first)
 	}
+	// Both cards are on screen and each shows its own version buttons: the
+	// first card's row is drawn again when the later turn adds a version.
+	counts := map[string]int{}
+	for _, x := range tt.Texts() {
+		counts[x]++
+	}
 	for _, want := range []string{"v1", "v2"} {
-		if !tt.HasText(want) {
-			t.Fatalf("the card has no %s version button: %q", want, tt.Texts())
+		if counts[want] != 2 {
+			t.Fatalf("%s buttons = %d, want 2 (one on each card): %q", want, counts[want], tt.Texts())
 		}
+	}
+	// The buttons show their name and are big enough to press: an empty
+	// pill named only for assistive technology is hard to hit.
+	if box, ok := tt.Find("v1"); !ok || box.W < 24 || box.H < 20 {
+		t.Fatalf("v1 button box = %+v, %v; want a visible button", box, ok)
 	}
 	if err := tt.Click("v1"); err != nil {
 		t.Fatalf("v1 is not clickable: %v", err)

@@ -200,68 +200,79 @@ func (a *app) artifactCards(t *turn) {
 }
 
 // artifactCard is one artifact: its name, how the turn changed it, and the
-// first lines of what it holds. A press opens it in the panel.
+// first lines of what it holds. A press opens it in the panel. The version
+// buttons sit under it, apart from the press that opens the file, so a
+// press near one never opens the wrong thing.
 func (a *app) artifactCard(art *artifact) {
-	ui.ButtonBase().Label(tr("Open ", "打开 ")+art.name).Tooltip(tr("Open ", "打开 ")+art.path+tr(" in the panel", "（在面板中打开）")).
-		OnClick(func() { a.openArtifact(art) }).
-		Style(s.Width(s.Fill), s.Padding(11, 12), s.Gap(8), s.Radius(12),
-			s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
-			s.Cursor(s.CursorPointer), s.Hover(s.Background(bgField))).
-		Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Icon(kit.FileIcon).Style(s.FontSize(15), s.TextColor(fgAccent))
-					ui.Text(art.name).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(fgText),
-						s.MaxLines(1), s.Shrink(1))
-					ui.Text(artifactActionName(art.action)).Style(s.FontSize(10), s.TextColor(fgMuted), s.Padding(2, 7),
-						s.Radius(999), s.Background(bgField))
-					if kind := artifactKind(art.path); kind != "" {
-						ui.Text(kind).Style(s.FontSize(10), s.TextColor(fgAccent), s.Padding(2, 7),
+	ui.Column().Style(s.Width(s.Fill), s.Radius(12), s.Background(bgCard), s.BorderWidth(1),
+		s.BorderColor(fgBorder), s.Overflow(s.Clip)).Children(func() {
+		ui.ButtonBase().Label(tr("Open ", "打开 ")+art.name).Tooltip(tr("Open ", "打开 ")+art.path+tr(" in the panel", "（在面板中打开）")).
+			OnClick(func() { a.openArtifact(art) }).
+			Style(s.Width(s.Fill), s.Padding(11, 12), s.Gap(8), s.Background(bgCard),
+				s.Cursor(s.CursorPointer), s.Hover(s.Background(bgField))).
+			Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+						ui.Icon(kit.FileIcon).Style(s.FontSize(15), s.TextColor(fgAccent))
+						ui.Text(art.name).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(fgText),
+							s.MaxLines(1), s.Shrink(1))
+						ui.Text(artifactActionName(art.action)).Style(s.FontSize(10), s.TextColor(fgMuted), s.Padding(2, 7),
 							s.Radius(999), s.Background(bgField))
-					}
-					ui.Spacer()
-					ui.Text(humanSize(art.size)).Style(s.FontSize(10.5), s.TextColor(fgFaint))
-				})
-				ui.Show(func() bool { return art.img != nil }, func() {
-					ui.Image(art.img).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(160), s.Radius(8),
-						s.Background(bgField))
-				}, func() {
-					ui.Show(func() bool { return art.preview != "" }, func() {
-						ui.Text(art.preview).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(8),
-							s.Background(bgField), s.Font("monospace"), s.FontSize(11),
-							s.TextColor(fgMuted), s.MaxLines(4))
-					}, nil)
-				})
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-					ui.Text(shortPath(art.path)).Style(s.FontSize(10.5), s.TextColor(fgFaint),
-						s.MaxLines(1), s.Grow(1), s.MinWidth(0))
-					ui.Text(tr("Open in panel", "在面板中打开")).Style(s.FontSize(10.5), s.TextColor(fgMuted))
-				})
-				ui.Show(func() bool { return len(art.versions) > 1 }, func() {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(5)).Children(func() {
-						ui.Text(tr("Versions", "版本")).Style(s.FontSize(10), s.TextColor(fgFaint))
-						vers := art.versions
-						if len(vers) > maxArtifactVersions {
-							vers = vers[len(vers)-maxArtifactVersions:]
-							ui.Text("…").Style(s.FontSize(10), s.TextColor(fgFaint))
+						if kind := artifactKind(art.path); kind != "" {
+							ui.Text(kind).Style(s.FontSize(10), s.TextColor(fgAccent), s.Padding(2, 7),
+								s.Radius(999), s.Background(bgField))
 						}
-						for _, v := range vers {
-							ver := v
-							tip := tr("Current version", "当前版本")
-							if !ver.Current {
-								tip = tr(fmt.Sprintf("Before turn %d", ver.Turn), fmt.Sprintf("第 %d 轮之前", ver.Turn))
-							}
-							ui.ButtonBase().Label(fmt.Sprintf("v%d", ver.Index)).
-								Tooltip(tip+" · "+ver.Path).
-								OnClick(func() { a.previewPage(ver.Path) }).
-								Style(s.Padding(2, 6), s.Radius(6), s.Background(bgField),
-									s.FontSize(10), s.TextColor(fgMuted), s.Cursor(s.CursorPointer),
-									s.Hover(s.Background(bgFieldHover)))
-						}
+						ui.Spacer()
+						ui.Text(humanSize(art.size)).Style(s.FontSize(10.5), s.TextColor(fgFaint))
 					})
-				}, nil)
+					ui.Show(func() bool { return art.img != nil }, func() {
+						ui.Image(art.img).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(160), s.Radius(8),
+							s.Background(bgField))
+					}, func() {
+						ui.Show(func() bool { return art.preview != "" }, func() {
+							ui.Text(art.preview).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(8),
+								s.Background(bgField), s.Font("monospace"), s.FontSize(11),
+								s.TextColor(fgMuted), s.MaxLines(4))
+						}, nil)
+					})
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+						ui.Text(shortPath(art.path)).Style(s.FontSize(10.5), s.TextColor(fgFaint),
+							s.MaxLines(1), s.Grow(1), s.MinWidth(0))
+						ui.Text(tr("Open in panel", "在面板中打开")).Style(s.FontSize(10.5), s.TextColor(fgMuted))
+					})
+				})
 			})
-		})
+		ui.Show(func() bool { return len(art.versions) > 1 }, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.PaddingLeft(12),
+				s.PaddingRight(12), s.PaddingBottom(11)).Children(func() {
+				ui.Text(tr("Versions", "版本")).Style(s.FontSize(11), s.TextColor(fgMuted), s.PaddingRight(2))
+				vers := art.versions
+				if len(vers) > maxArtifactVersions {
+					vers = vers[len(vers)-maxArtifactVersions:]
+					ui.Text("…").Style(s.FontSize(11), s.TextColor(fgFaint))
+				}
+				for _, v := range vers {
+					ver := v
+					tip := tr("Current version", "当前版本")
+					color := fgAccent
+					if !ver.Current {
+						tip = tr(fmt.Sprintf("Before turn %d", ver.Turn), fmt.Sprintf("第 %d 轮之前", ver.Turn))
+						color = fgText
+					}
+					name := fmt.Sprintf("v%d", ver.Index)
+					ui.ButtonBase().Label(name).
+						Tooltip(tip+" · "+ver.Path).
+						OnClick(func() { a.previewPage(ver.Path) }).
+						Style(s.Padding(4, 10), s.Radius(8), s.Background(bgField),
+							s.BorderWidth(1), s.BorderColor(fgBorder), s.Cursor(s.CursorPointer),
+							s.Hover(s.Background(bgFieldHover))).
+						Children(func() {
+							ui.Text(name).Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(color))
+						})
+				}
+			})
+		}, nil)
+	})
 }
 
 // artifactActionName is how a card names what the turn did to the file.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"yy/internal/snapshot"
@@ -151,11 +152,21 @@ func (a *app) refreshArtifactVersions(convID int) {
 			continue
 		}
 		other.artifacts.Update(func(list []*artifact) []*artifact {
-			out := append([]*artifact(nil), list...)
-			for _, art := range out {
-				if art != nil {
-					art.versions = a.artifactVersions(base, art.path)
+			out := make([]*artifact, len(list))
+			for i, art := range list {
+				if art == nil {
+					continue
 				}
+				vers := a.artifactVersions(base, art.path)
+				// ui.For keeps the row of an item that == the old one: only
+				// a new artifact makes the card draw its new versions.
+				if slices.Equal(art.versions, vers) {
+					out[i] = art
+					continue
+				}
+				cp := *art
+				cp.versions = vers
+				out[i] = &cp
 			}
 			return out
 		})
