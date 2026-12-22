@@ -216,7 +216,13 @@ cmd/yyrelay 142 0
 # "diff undo" that /undo can restore, with refusals for git sources, a running
 # turn and a diff still comparing (diffundo.go, sessions.go); the hunk-undo
 # security commitment, and tests.
-internal/app 35893 36237
+# internal/app prod 35893 -> 36227, test 36237 -> 36638: P5 worktree cleanup -
+# the worktree dialog gains a Clean up action that batch-removes old clean
+# worktrees (older than 7 days or all), skipping risky, running and
+# unknown-age ones with the reason listed (worktreecleanup.go); /worktree list
+# and a successful create mention cleaning up once the machine holds 25
+# worktrees, without refusing; tests.
+internal/app 36227 36638
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

@@ -35,6 +35,13 @@ type wtDialog struct {
 	// flowOpen shows the merge/discard confirmation; flow says which.
 	flowOpen *ui.Signal[bool]
 	flow     *ui.Signal[wtFlow]
+	// cleanOpen shows the cleanup confirmation; cleanAll picks the scope
+	// (all worktrees instead of older than 7 days); cleanRows lists what
+	// would be removed or skipped; cleanRemove counts what confirm removes.
+	cleanOpen   *ui.Signal[bool]
+	cleanAll    *ui.Signal[bool]
+	cleanRows   *ui.Signal[[]wtRow]
+	cleanRemove *ui.Signal[int]
 	// badges caches the chat header's branch badge per chat id; badgeRev
 	// redraws the header when a badge is dropped.
 	badges   map[int]branchBadge
@@ -56,6 +63,10 @@ func (a *app) worktreeUI() *wtDialog {
 		a.wt.rows = ui.NewSignalFunc[[]wtRow](nil, nil)
 		a.wt.flowOpen = ui.NewSignal(false)
 		a.wt.flow = ui.NewSignal(wtFlow{})
+		a.wt.cleanOpen = ui.NewSignal(false)
+		a.wt.cleanAll = ui.NewSignal(false)
+		a.wt.cleanRows = ui.NewSignalFunc[[]wtRow](nil, nil)
+		a.wt.cleanRemove = ui.NewSignal(0)
 		a.wt.badges = map[int]branchBadge{}
 		a.wt.badgeRev = ui.NewSignal(0)
 	})
@@ -190,8 +201,10 @@ func (a *app) worktreeDialog() {
 			})
 		})
 		ui.Row().Style(s.Justify(s.End), s.Gap(8)).Children(func() {
+			ui.Button(tr("Clean up…", "清理…")).OnClick(a.askCleanupWorktrees)
 			ui.Button(tr("Close", "关闭")).OnClick(func() { d.open.Set(false) })
 		})
 	})
 	a.worktreeFlowDialog()
+	a.worktreeCleanupDialog()
 }

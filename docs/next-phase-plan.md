@@ -188,3 +188,21 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 - 不启动拆包 Phase 4（等维护痛点或 golden 基线稳定后再议）。
 - 不做 OS 沙箱后续（真断网 / Linux 隐藏凭据 / macOS）、`yy serve` / daemon、移动端、i18n catalog 迁移（roadmap P4）。
 - 不把调研的“缺口 + 采纳”直接变默认能力：每篇调研必须同时给“删 / 并 / 下线”清单（治漂移根因）。
+
+## 10. 2026-12-22 追加阶段：git worktree 任务化与 Diff 能力补齐（P0–P5，已完成）
+
+> 阶段计划与逐项验收见工作区计划文件 `.workbuddy/plans/2026-12-22-worktree-diff-plan.md`（不入库）与 [`handover-log.md`](handover-log.md) §102–§106；输入评估为 [`2026-12-22-worktree-task-gap.md`](2026-12-22-worktree-task-gap.md) 与 [`2026-12-22-diff-capability.md`](2026-12-22-diff-capability.md)。
+
+**范围与结果**
+- P0 基线归位：两篇输入文档按实测勘误（G4 失败残留的是新建分支；G2 缺按天 / 全部批量清理与满额提示；D6 的 hunk 动作可在只读 viewer 上只开按钮）。
+- P1 入口与创建安全：composer 底部左侧 Local / 工作树菜单，首条消息发送前创建；失败回滚只删本次新建的分支与目录；`yy/<slug>-8hex` 自动命名；base 列表只读本地 refs。验收：`TestCreateWorktreeRollsBackOnFailure`、`TestAutoWorktreeBranch`、`TestWorktreeBases`、`TestWorktreeMenuCreatesOnFirstSend`、`TestWorktreeMenuNeedsGitProject`。
+- P2 Git diff 数据源：只读 git diff（未暂存 / 已暂存 / 对 HEAD / 对分支 / 工作树 vs 基线），子命令白名单与数组传参，`+N −M`，阈值统一 2 MiB，`commitment:git-readonly`。验收：`TestParseUnifiedDiff`、`TestGitDiffRefValidation`、`TestGitDiffIgnoresExternalDiff`、`TestGitDiffOutputLimit`、`TestDiffLimitMatchesSnapshot`、`TestDiffStats`、`TestDiffGitSource`、`TestDiffGitSourceNonRepo`、`TestDiffGitSourceUnborn`、`TestWorktreeDiffAgainstBase`、`TestDiffSourceResetsPerChat`。
+- P3 回流与可见性：聊天头部分支 badge（点击复制）、Diff 面板工作树来源的合并 / 丢弃（主工作区锁、二次确认、冲突 `merge --abort`、审计），`commitment:worktree-merge`。验收：`TestWorktreeBadgeShowsBranchAndCopies`、`TestWorktreeBadgeFallbacks`、`TestWorktreeMergeBackToBase`、`TestWorktreeMergeRefusedWhenDirty`、`TestWorktreeMergeConflictAborts`、`TestWorktreeMergeNeedsLock`、`TestWorktreeDiscardConfirm`。
+- P4 修改痕迹：Diff 面板按文件分组的版本时间线（`v0` / `v1…` / `current`，带回合与步骤）与任意两版本对比；本次聊天来源的 hunk 级「撤销此段」经沙箱写回，写前记 `file-history` 副本供 `/undo` 还原，写审计，`commitment:hunk-undo`。验收：`TestDiffFileTimelineGroupsEdits`、`TestDiffFileTimelineCompareAnyTwo`、`TestDiffHunkRevertWritesFile`、`TestDiffHunkRevertRefused`、`TestDiffHunkRevertIsUndoable`、`TestDiffHunkRevertWriteFails`。
+- P5 清理与收尾：工作树对话框「清理…」按 7 天前 / 全部批量清理，跳过有未合并提交、有未提交改动、git 无法判断、聊天正在运行与创建时间未知的工作树并列出原因；机器上满 25 个工作树时创建成功与 `/worktree list` 给出清理提示（不硬拒）。验收：`TestWorktreeCleanupSkipsRiskyAndUnknownAge`、`TestWorktreeCleanupConfirmList`、`TestWorktreeCountHint`。
+
+**删 / 并 / 下线清单**
+- 未删除任何模型工具、设置页或既有命令；默认工具面与提示词不变（`TestProductCoreGate`、`TestDefaultSurfaceBudget` 绿）。
+- 合并：worktree 入口并入 composer 工具行与既有工作树对话框；清理入口并入同一对话框的「清理…」确认框；Diff 面板聊天来源由平铺行改为「文件 → 版本」两级列表，git 来源行与只读 viewer 保留。
+- 不做 / 裁掉：G5 主工作区分支切换；自动 fetch；`.worktreeinclude`；编辑器 `DiffBase` 选项；二进制内容展示等其余 diff 能力仍按原评估搁置。
+- 安全承诺：`docs/security.md` 新增 `git-readonly`、`worktree-merge`、`hunk-undo` 三个锚点，由 `TestSecurityCommitments` 校验。

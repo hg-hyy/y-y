@@ -152,7 +152,11 @@ func (a *app) worktreeCommand(cmd, arg string) {
 			"当前聊天正在独立工作树中工作：%s（分支 %s，基线 %s）。/worktree off 会移除它并回到项目目录；/worktree list 列出本机的全部工作树。"), c.worktree, c.worktreeBranch, baseOrHEAD(c.worktreeBase)))
 		return
 	case "list", "ls":
-		a.notice(cmd, a.worktreeListText())
+		text := a.worktreeListText()
+		if hint := a.worktreeCountHint(); hint != "" {
+			text += "\n" + hint
+		}
+		a.notice(cmd, text)
 		return
 	case "new":
 		if len(fields) > 2 {
@@ -306,6 +310,9 @@ func (a *app) createWorktree(c *conversation, branch, base string) (string, erro
 	a.persistMeta(c)
 	a.followProject()
 	a.bumpWorktreeUI()
+	if hint := a.worktreeCountHint(); hint != "" {
+		a.toast(hint)
+	}
 	applog.Printf("worktree created for chat %s: %s (branch %s, base %s)", c.sid, dir, branch, baseRef)
 	return dir, nil
 }
