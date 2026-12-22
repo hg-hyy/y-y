@@ -1221,3 +1221,8 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **修复**：`internal/app/diffview_test.go` 的 `shellWriteNote` 的 PowerShell 分支改为 ``Set-Content -NoNewline -Path note.txt -Value "after`n"``（pwsh 7 与 Windows PowerShell 5.1 都写无 BOM 的 `after` 加换行，实测字节 `97,102,116,101,114,10`；`Set-Content` 在工作区内不是危险命令，Auto 直接执行）；注释说明不用 `.NET` 写 API 的原因。
 - **预算与文档**：`budget.txt` 上调 `internal/app test 33651 -> 33653`（带注释）；`docs/generated/facts.md` 重生成；§96 已提交不再改写，修复记在本节。
 - **门禁**：`go test ./internal/app -run '^TestDiffPanel' -count=1` 通过；`go test ./internal/archtest -count=1` 通过；`gofmt -l cmd internal` 空。`v0.2.1` 标签重指到修复提交重跑 CI 与 Release（结果见 §98）。
+
+## 98. 2026-12-22 v0.2.1 发布确认
+
+- **发布**：`v0.2.1` 指向 `60bb3a0`，CI run `50948368202` 全绿（Test、Gates、Build、Race detector、Cross-build success；Visual baselines 与 PR evidence 按设计 skipped），Release run `50948368553` 三作业（draft-release、Build and upload、publish）全绿；GitHub Release `v0.2.1` 已发布（非草稿），9 个资产：`yy-setup-0.2.1-amd64.exe`、`yy-0.2.1-windows-amd64.tar.gz`、`yy-0.2.1-windows-amd64-portable.zip`、`yy-0.1.3/0.1.4/0.2.0-to-0.2.1-windows-amd64.delta`、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`。
+- **状态**：`docs/handover.md` 头部/§2/§3.1 改为 v0.2.1 已发布、人工验收待做；并行会话的 `docs/README.md`、`docs/registry.json`、`docs/2026-12-21-third-party-audit.md` 仍未提交（不在本批）。

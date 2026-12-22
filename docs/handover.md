@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-22 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§96）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-22 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§98）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -106,7 +106,8 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   6. 门禁（P0-9）：`internal/archtest/facts.go` 的 `walkGoFiles` 改用 `git ls-files -z -- internal cmd`（`trackedGoFiles`，非 git 目录回退遍历），未跟踪探针不再移动预算或 facts；`budget.txt` 顶部说明改写并新增 `TestBudgetRaisesCarryNote`（上调条目须在紧邻注释块写 `prod A -> B` / `test A -> B: 原因`，最后箭头须等于条目值且带原因）与 `TestWalkGoFilesCountsOnlyTrackedGoFiles`。
   7. 测试门禁（P1-1～P1-4）：三个工作流与 `README.md` 统一 `-timeout 30m`；`TestGoldenEval` 的 verify 用例只在首轮真实跑子进程（`recordingRunner`/`replayRunner`/`isVerifyCase`，真实子进程 28 次降到 7 次，本机实测 188.61 秒通过）；`waitTurnDone` 改为连续 3 帧文本稳定、新增 `waitText` 带 5 秒期限（`TestHookRunsAreAudited` 用），`-count=3` 通过。
   8. 文档与版本（P1-5/P2）：`docs/security.md` 写明 transcript 保存失败只记 `yy.log` 不弹提示；`CHANGELOG.md` 新增 `0.2.1` 段并同步 `internal/app/changelog.md`；`mygo.json` 版本 `0.2.1`；`docs/generated/facts.md` 重生成。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§96）。
+- **v0.2.1 已发布（2026-12-22 确认）**：`v0.2.1` 指向 `60bb3a0`（含 P0/P1 修复与 `TestDiffPanelShowsShellChanges` 改用 `Set-Content` 的发布修复，见 `handover-log.md` §96–§98），CI 与 Release 全绿，Release 资产 9 个：`yy-setup-0.2.1-amd64.exe`、`yy-0.2.1-windows-amd64.tar.gz`、`yy-0.2.1-windows-amd64-portable.zip`、`yy-0.1.3/0.1.4/0.2.0-to-0.2.1-windows-amd64.delta`、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`。真机人工验收项见 §3.1。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§98）。
 
 ## 3. 未做与下一步
 
@@ -114,7 +115,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 
 ### 3.1 发布与人工验收（阻塞下一次发布）
 
-0. **v0.2.1 发布与人工验收（剩余步骤）**：`mygo.json` 是 `0.2.1`，`CHANGELOG.md`（同步 `internal/app/changelog.md`）已加 `0.2.1` 段（红线归一化补全、shell 越界写、`fetch_url` 凭据询问、路径规则 fail-closed、压缩三条、门禁与测试时长），`v0.2.1` 标签待推到含本批修复的提交触发 `release.yml`；上一版 `v0.2.0` 的 CI 与 Release 全绿、9 个资产已发布（见 §2），本批结果以 GitHub Actions 为准（若 build 仍失败按日志修复后重推标签）。仍待**人工真机验收**：把新 `yy.exe` 放在工作区外复测（解除 SmartScreen 锁定或走安装包，最好从普通桌面/终端启动而非 arke 沙箱 shell，以继续使用 `~/.yy`）、复测切换聊天与启动耗时与浅色悬浮、确认 Release 资产与增量包/签名清单齐全，真机走查红线新拼写（`rm${IFS}-rf${IFS}/`、`shutdown` 经 `Start-Process` 包装）被拒、工作区外 `.NET` 写被询问、含凭据的 `fetch_url` 在 `auto` 下仍询问且无「记住」、设置页「工具」卡片与外观「玻璃模糊」开关、设置搜索框与待办条（需开 `extensions.todo`）、审批弹窗三档文案、默认面、旧配置迁移、`v0.2.0 → v0.2.1` 自更新/回滚/拒绝篡改、`/undo` 提示的回收目录路径（`~/.yy/undo-trash/…`）与坏 transcript 启动提示，补做 v0.1.4 人工验证（安装包、免安装版、`v0.1.3 → v0.1.4` 自更新/回滚/拒绝篡改）与真机 GUI 六场景。步骤见 [`release.md`](release.md) 与 `handover-log.md` §82–§85、§96。
+0. **v0.2.1 发布与人工验收（剩余步骤）**：`mygo.json` 是 `0.2.1`，`CHANGELOG.md`（同步 `internal/app/changelog.md`）已加 `0.2.1` 段（红线归一化补全、shell 越界写、`fetch_url` 凭据询问、路径规则 fail-closed、压缩三条、门禁与测试时长），`v0.2.1` 已发布（见 §2 与 `handover-log.md` §98）。仍待**人工真机验收**：把新 `yy.exe` 放在工作区外复测（解除 SmartScreen 锁定或走安装包，最好从普通桌面/终端启动而非 arke 沙箱 shell，以继续使用 `~/.yy`）、复测切换聊天与启动耗时与浅色悬浮、确认 Release 资产与增量包/签名清单齐全，真机走查红线新拼写（`rm${IFS}-rf${IFS}/`、`shutdown` 经 `Start-Process` 包装）被拒、工作区外 `.NET` 写被询问、含凭据的 `fetch_url` 在 `auto` 下仍询问且无「记住」、设置页「工具」卡片与外观「玻璃模糊」开关、设置搜索框与待办条（需开 `extensions.todo`）、审批弹窗三档文案、默认面、旧配置迁移、`v0.2.0 → v0.2.1` 自更新/回滚/拒绝篡改、`/undo` 提示的回收目录路径（`~/.yy/undo-trash/…`）与坏 transcript 启动提示，补做 v0.1.4 人工验证（安装包、免安装版、`v0.1.3 → v0.1.4` 自更新/回滚/拒绝篡改）与真机 GUI 六场景。步骤见 [`release.md`](release.md) 与 `handover-log.md` §82–§85、§96。
 
 ### 3.2 产品与功能缺口（按来源文档）
 
