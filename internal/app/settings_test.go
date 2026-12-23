@@ -31,10 +31,10 @@ func TestSaveSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Base URL") || !tt.HasText("API key") || !tt.HasText("Model") {
+	if !tt.HasText("Models") || !tt.HasText("Add model") || !tt.HasText("gpt-4.1-mini") || !tt.HasText("MCP servers") {
 		t.Fatalf("incomplete model page: %q", tt.Texts())
 	}
-	a.fModel.Set("deepseek-chat")
+	a.cfg.Model = "deepseek-chat"
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestSaveSettings(t *testing.T) {
 	if a.cfg.Model != "deepseek-chat" {
 		t.Fatalf("model %q", a.cfg.Model)
 	}
-	if tt.HasText("Base URL") {
+	if tt.HasText("Add model") {
 		t.Fatal("the dialog stayed open")
 	}
 	path, err := configPath()
@@ -69,7 +69,7 @@ func TestSettingsCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if tt.HasText("Base URL") {
+	if tt.HasText("Add model") {
 		t.Fatal("the dialog stayed open")
 	}
 	if a.cfg.Model != "gpt-4.1-mini" {
@@ -126,7 +126,7 @@ func TestSettingsPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Provider", "Base URL", "API key", "Model", "MCP servers", "Skills"} {
+	for _, want := range []string{"Models", "Add model", "gpt-4.1-mini", "MCP servers", "Skills"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the model page lacks %q: %q", want, tt.Texts())
 		}

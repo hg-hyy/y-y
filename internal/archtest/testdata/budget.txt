@@ -293,7 +293,14 @@ cmd/yyrelay 142 0
 # checks the logged hash matches approval.ArgsHash of the surfaced call.
 # internal/app test 39209 -> 39276: TestSecurityCommitments gains the
 # approval-binding check (changed arguments, replay and denied call refused).
-internal/app 39094 39276
+# internal/app prod 39094 -> 40228, test 39276 -> 40108: multi-model endpoints -
+# the model list card with add/edit/delete dialogs (modeldialog.go), per-entry
+# endpoints, a mirrored active model and sealed per-model keys in auth.json
+# (modelsconfig.go, configsave.go, authfile.go, config.go, sidebar.go,
+# settingsio.go), the movable/resizable settings sheet (settingsbox.go,
+# settings.go), and tests for each (modelsconfig_test.go, modelsui_test.go,
+# settingsbox_test.go).
+internal/app 40228 40108
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

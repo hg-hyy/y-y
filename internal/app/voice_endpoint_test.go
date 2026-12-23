@@ -241,7 +241,7 @@ func TestVoiceCustomEndpointUsesOwnKey(t *testing.T) {
 	}))
 	defer srv.Close()
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", APIKey: "model-key", Model: "m", Theme: "dark"})
-	a.fKey.Set("model-key")
+	a.cfg.APIKey = "model-key"
 	a.fSTTKey.Set("sk-stt-only")
 	a.fSTTBase.Set(srv.URL + "/stt")
 	a.saveSettings()

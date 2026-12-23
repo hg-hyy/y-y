@@ -119,17 +119,17 @@ func settingsIndex() []settingsSpot {
 		b.row(settingsGeneralTab, none, general, empty, updates, t)
 	}
 
-	// Model: the endpoint, speech-to-text, MCP servers, skills, memory and
-	// the tool groups.
-	endpoint := [2]string{"Model endpoint", "模型接口"}
-	b.card(settingsModelTab, none, model, empty, endpoint)
+	// Model: the configured models, speech-to-text, MCP servers, skills,
+	// memory and the tool groups.
+	models := [2]string{"Models", "模型"}
+	b.card(settingsModelTab, none, model, empty, models)
 	for _, t := range [][2]string{
-		{"Provider", "服务商"},
-		{"Base URL", "接口地址"},
-		{"API key", "API 密钥"},
-		{"Model", "模型"},
+		{"Add model", "新增模型"},
+		{"Active", "当前"},
+		{"Edit", "编辑"},
+		{"Delete", "删除"},
 	} {
-		b.row(settingsModelTab, none, model, empty, endpoint, t)
+		b.row(settingsModelTab, none, model, empty, models, t)
 	}
 	stt := [2]string{"Speech-to-text", "语音转写"}
 	b.card(settingsModelTab, none, model, empty, stt)

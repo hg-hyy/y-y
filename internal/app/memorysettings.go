@@ -149,7 +149,7 @@ func (a *app) memoryNoteRow(store *memory.Store, scope memory.Scope, project str
 			ui.Text("["+e.Type+"] "+e.Name).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(fgText), s.MaxLines(1))
 			ui.Text(e.Description).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(2))
 		})
-		ui.Button(tr("Edit", "编辑")).OnClick(func() {
+		ui.Button(tr("Edit", "编辑")).Label(tr("Edit memory ", "编辑记忆 ")+e.Name).OnClick(func() {
 			a.beginMemoryEdit(store, scope, project, e, false)
 		}).Style(s.FontSize(11.5), s.NoShrink(true))
 		ui.Button(tr("Forget", "忘记")).OnClick(func() {

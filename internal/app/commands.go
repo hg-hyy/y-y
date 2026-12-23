@@ -106,10 +106,20 @@ func (a *app) modelCommand(text, arg string) {
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
 		cur := a.modelName.Peek()
-		a.notice(text, tr("Model: ", "模型：")+cur+tr("\nChange it with: /model <name>", "\n切换命令：/model <name>"))
+		msg := tr("Model: ", "模型：") + cur
+		var names []string
+		for _, e := range a.cfg.Models {
+			if n := e.displayName(); n != "" {
+				names = append(names, n)
+			}
+		}
+		if len(names) > 1 {
+			msg += tr("\nModels: ", "\n可用模型：") + strings.Join(names, ", ")
+		}
+		a.notice(text, msg+tr("\nChange it with: /model <name>", "\n切换命令：/model <name>"))
 		return
 	}
-	if arg == a.cfg.Model {
+	if arg == a.cfg.Model || arg == a.modelName.Peek() {
 		a.notice(text, tr("Model is already ", "当前已是模型 ")+arg+tr(".", "。"))
 		return
 	}

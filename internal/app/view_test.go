@@ -15,7 +15,7 @@ func TestSettings(t *testing.T) {
 	tt := ui.NewTester(a.view, 940, 720)
 	defer tt.Close()
 
-	if tt.HasText("Base URL") {
+	if tt.HasText("Add model") {
 		t.Fatal("the settings are open before they are asked for")
 	}
 	if err := tt.Click("Settings"); err != nil {
@@ -26,14 +26,14 @@ func TestSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Base URL") || !tt.HasText("API key") || !tt.HasText("Model") {
+	if !tt.HasText("Models") || !tt.HasText("Add model") || !tt.HasText("gpt-4.1-mini") {
 		t.Fatalf("incomplete dialog: %q", tt.Texts())
 	}
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if tt.HasText("Base URL") {
+	if tt.HasText("Add model") {
 		t.Fatal("the dialog stayed open")
 	}
 }

@@ -104,7 +104,7 @@ func TestSettingsMemoryAddsAndEditsNotes(t *testing.T) {
 	if tt.HasText("Save note") {
 		t.Fatal("the form stayed open after save")
 	}
-	clickInSettings(t, tt, "Edit")
+	clickInSettings(t, tt, "Edit memory new-note")
 	tt.Frame()
 	if !tt.HasText("Edit note") {
 		t.Fatalf("the edit form did not open: %q", tt.Texts())
@@ -119,7 +119,7 @@ func TestSettingsMemoryAddsAndEditsNotes(t *testing.T) {
 	if err != nil || cur.Content != "Remember this. More." {
 		t.Fatalf("edited note = %+v, %v", cur, err)
 	}
-	clickInSettings(t, tt, "Edit")
+	clickInSettings(t, tt, "Edit memory new-note")
 	tt.Frame()
 	clickInSettings(t, tt, "Cancel note")
 	tt.Frame()

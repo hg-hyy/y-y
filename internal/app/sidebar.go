@@ -477,14 +477,15 @@ func (a *app) navLeave() {
 	})
 }
 
-// modelMenu is the model selector beside the composer's Voice button.
+// modelMenu is the model selector beside the composer's Voice button:
+// every configured model is listed, the active one checked, and clicking
+// another switches to it.
 func (a *app) modelMenu() {
 	ui.ButtonBase().Label(tr("Model", "模型")).PopoverMenuButton(func(m *ui.Menu) {
-		current := a.modelName.Peek()
-		names := modelPresets(current)
-		for _, name := range names {
-			n := name
-			m.Item(n).Checked(current == n).OnClick(func() { a.useModel(n) })
+		current := a.cfg.ActiveModel
+		for _, e := range a.cfg.Models {
+			entry := e
+			m.Item(entry.displayName()).Checked(entry.ID == current).OnClick(func() { a.useModelID(entry.ID) })
 		}
 		m.Separator()
 		m.Item(tr("Other model…", "其他模型…")).OnClick(func() { a.openSettingsOn(settingsModelTab) })
@@ -498,15 +499,6 @@ func (a *app) modelMenu() {
 		})
 }
 
-// modelPresets are the models the menu offers: the one in use, so the
-// menu shows what is set; other models are chosen in the settings.
-func modelPresets(current string) []string {
-	if current == "" {
-		return nil
-	}
-	return []string{current}
-}
-
 func shortModel(name string) string {
 	if len(name) > 22 {
 		return name[:21] + "…"
@@ -514,30 +506,65 @@ func shortModel(name string) string {
 	return name
 }
 
-// useModel asks another model from now on. It reports whether the model
-// changed.
+// useModel asks another model from now on: a configured entry by its ID or
+// display name, or else a new model name on the active endpoint. It
+// reports whether the model changed.
 func (a *app) useModel(name string) bool {
 	name = strings.TrimSpace(name)
-	if name == "" || name == a.cfg.Model {
+	if name == "" {
+		return false
+	}
+	for _, e := range a.cfg.Models {
+		if e.ID == name || strings.EqualFold(e.displayName(), name) {
+			return a.useModelID(e.ID)
+		}
+	}
+	if name == a.cfg.Model || name == a.modelName.Peek() {
 		return false
 	}
 	a.cfgMu.Lock()
-	a.cfg.Model = name
-	cfg := a.cfg
+	next := a.cfg.cloneModels()
+	idx := next.activeIndex()
+	if idx < 0 {
+		a.cfgMu.Unlock()
+		return false
+	}
+	next.Models[idx].Model = name
+	next.activateEntry(idx)
 	a.cfgMu.Unlock()
-	a.modelName.Set(name)
-	a.model.reset(cfg)
-	a.ctxWin.Set(a.model.getWindow())
-	a.refreshTodos()
-	a.syncContextStop()
-	if err := a.cfg.save(); err != nil {
+	return a.switchModel(next, name)
+}
+
+// useModelID switches to the configured model entry with the given ID. It
+// reports whether the active model changed.
+func (a *app) useModelID(id string) bool {
+	a.cfgMu.Lock()
+	if a.cfg.ActiveModel == id || a.cfg.modelIndex(id) < 0 {
+		a.cfgMu.Unlock()
+		return false
+	}
+	next := a.cfg.cloneModels()
+	next.activateEntry(next.modelIndex(id))
+	a.cfgMu.Unlock()
+	return a.switchModel(next, next.modelLabel())
+}
+
+// switchModel makes next the config in use: the next run talks to the new
+// endpoint with its key, the context meter follows its window, and the
+// config is saved. It reports whether the model changed.
+func (a *app) switchModel(next config, label string) bool {
+	a.cfgMu.Lock()
+	a.cfg = next
+	a.cfgMu.Unlock()
+	a.applyModelState(next)
+	if err := persistModelConfig(next); err != nil {
 		if a.c != nil {
 			a.c.Toast(tr("Could not save the model: ", "无法保存模型：") + err.Error())
 		}
 		return true
 	}
 	if a.c != nil {
-		a.c.Toast(tr("Model: ", "模型：") + name + tr(" — the context of this chat starts again", " — 本聊天的上下文将重新开始"))
+		a.c.Toast(tr("Model: ", "模型：") + label + tr(" — the context of this chat starts again", " — 本聊天的上下文将重新开始"))
 	}
 	return true
 }

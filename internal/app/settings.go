@@ -57,12 +57,27 @@ func (a *app) settingsTitle() string {
 }
 
 // settingsDialog is the sheet the settings are set in: the pages down the
-// left, the page on show to the right.
+// left, the page on show to the right. Its title bar moves it, its corner
+// grip resizes it, and it stays inside the window.
 func (a *app) settingsDialog() {
-	ui.Dialog(a.open, func(panel ui.Element) {
-		// ui.Dialog's base style caps a panel at 560 wide; the sheet asks for
-		// more, so its own MaxWidth/MaxHeight must lift that cap too.
-		panel.Style(s.Width(880), s.Height(620), s.MaxWidth(880), s.MaxHeight(620),
+	st := a.settingsState()
+	// The window's size as it is now: the sheet is centered and kept
+	// inside it at the default size when it has no place of its own yet.
+	winSize := func() ui.Size {
+		if a.c != nil {
+			if sz := a.c.Size().Get(); sz.Width > 0 && sz.Height > 0 {
+				return sz
+			}
+		}
+		return ui.Size{Width: 1120, Height: 760}
+	}
+	box := func() settingsBox { return clampSettingsBox(st.box.Get(), winSize()) }
+	ui.DialogBase(a.open, func(back, panel ui.Element) {
+		back.Style(s.Background(s.RGBA(0, 0, 0, 0.4)), s.Align(s.Start), s.Justify(s.Start))
+		panel.Style(s.Width(func() float32 { return box().W }),
+			s.Height(func() float32 { return box().H }),
+			s.MarginLeft(func() float32 { return box().X }),
+			s.MarginTop(func() float32 { return box().Y }),
 			s.Padding(0), s.Gap(0), s.Background(bgCard),
 			s.Radius(18), s.BorderWidth(1), s.BorderColor(fgLine), s.Overflow(s.Clip))
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
@@ -91,13 +106,17 @@ func (a *app) settingsDialog() {
 					})
 				})
 			})
-			// The page on show, with its heading and the actions.
+			// The page on show, with its heading and the actions. The
+			// heading row moves the sheet while the pointer holds it.
 			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Height(46), s.Align(s.Center), s.Padding(0, 18),
-					s.BorderWidth(0, 0, 1, 0), s.BorderColor(fgLine)).Children(func() {
-					ui.Text(func() string { return a.settingsTitle() }).
-						Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(fgText))
-				})
+					s.Cursor(s.CursorMove),
+					s.BorderWidth(0, 0, 1, 0), s.BorderColor(fgLine)).
+					OnPointer(func(ev ui.PointerEvent) { st.dragSettings(ev, winSize) }).
+					Children(func() {
+						ui.Text(func() string { return a.settingsTitle() }).
+							Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(fgText))
+					})
 				ui.TabPanels(a.settingsTab, a.settingsGeneral, a.settingsModel, a.settingsSecurity, a.settingsUsage).
 					Style(s.Grow(1), s.MinHeight(0))
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(8), s.Padding(12, 18),
@@ -107,6 +126,9 @@ func (a *app) settingsDialog() {
 				})
 			})
 		})
+		// The corner grip: dragging it resizes the sheet.
+		ui.Box().Style(settingsGripStyle()).Draw(settingsGripDraw).
+			OnPointer(func(ev ui.PointerEvent) { st.resizeSettings(ev, winSize) })
 	})
 }
 
@@ -153,17 +175,12 @@ func settingsPage(body func()) {
 	})
 }
 
-// settingsModel is the page of the model endpoints, the speech-to-text
+// settingsModel is the page of the configured models, the speech-to-text
 // endpoint, the MCP servers, the skills provider and the long-term memory.
 // Auto-compact lives in the context panel under the composer, not here.
 func (a *app) settingsModel() {
 	settingsPage(func() {
-		settingsCard(tr("Model endpoint", "模型接口"), func() {
-			a.modelSelect(tr("Provider", "服务商"), "openai", a.fProvider, []string{"openai"}, func(v string) string { return v })
-			a.modelText(tr("Base URL", "接口地址"), tr("e.g. https://api.openai.com/v1 · required", "示例 https://api.openai.com/v1 · 必填"), a.fBase, "https://api.openai.com/v1", false)
-			a.modelText(tr("API key", "API 密钥"), tr("e.g. sk-… · required", "示例 sk-… · 必填"), a.fKey, "sk-…", true)
-			a.modelText(tr("Model", "模型"), tr("e.g. gpt-4.1-mini · required", "示例 gpt-4.1-mini · 必填"), a.fModel, "gpt-4.1-mini", false)
-		})
+		settingsCard(tr("Models", "模型"), a.settingsModels)
 		settingsCard(tr("Speech-to-text", "语音转写"), func() {
 			a.modelText(tr("Speech-to-text base URL", "语音转写接口地址"), tr("e.g. https://api.openai.com/v1 · optional", "示例 https://api.openai.com/v1 · 可选"), a.fSTTBase, "https://api.openai.com/v1", false)
 			a.modelText(tr("Speech-to-text model", "语音转写模型"), tr("e.g. whisper-1 · optional", "示例 whisper-1 · 可选"), a.fSTTModel, "whisper-1", false)
@@ -407,15 +424,6 @@ func modelField(label, hint string, control func()) {
 		ui.Text(label).Style(s.FontSize(12.5), s.TextColor(fgText), s.Width(160), s.NoShrink(true), s.MaxLines(2))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(control)
 		ui.Text(hint).Style(s.FontSize(11.5), s.TextColor(fgFaint), s.Width(200), s.NoShrink(true), s.MaxLines(2))
-	})
-}
-
-// modelSelect is a drop-down row of the model page.
-func (a *app) modelSelect(label, hint string, value *ui.Signal[string], options []string, name func(string) string) {
-	modelField(label, hint, func() {
-		ui.SelectNamed(value, options, name).Style(s.Width(s.Fill), s.Height(32), s.Radius(9), s.Padding(4, 9),
-			s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13),
-			s.Justify(s.Center), s.Gap(6))
 	})
 }
 

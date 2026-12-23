@@ -398,7 +398,7 @@ func TestModelPageHasNoAutoCompact(t *testing.T) {
 			t.Fatalf("the model page still shows %q: %q", gone, tt.Texts())
 		}
 	}
-	for _, want := range []string{"Provider", "Base URL", "API key", "Model", "MCP servers", "Skills"} {
+	for _, want := range []string{"Models", "Add model", "gpt-4.1-mini", "MCP servers", "Skills"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the model page lacks %q: %q", want, tt.Texts())
 		}

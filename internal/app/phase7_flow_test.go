@@ -223,7 +223,7 @@ func TestSettingsExtendedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Provider", "MCP servers", "Skills"} {
+	for _, want := range []string{"Models", "Add model", "MCP servers", "Skills"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the model page lacks %q: %q", want, tt.Texts())
 		}

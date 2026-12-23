@@ -136,12 +136,12 @@ func (a *app) applyContextStop(idx int) bool {
 	}
 	prev := a.cfg.ContextWindow
 	a.cfgMu.Lock()
-	a.cfg.ContextWindow = target
+	a.cfg.setActiveContextWindow(target)
 	a.cfgMu.Unlock()
 	a.model.setContextWindow(target)
 	if err := a.cfg.save(); err != nil {
 		a.cfgMu.Lock()
-		a.cfg.ContextWindow = prev
+		a.cfg.setActiveContextWindow(prev)
 		a.cfgMu.Unlock()
 		a.model.setContextWindow(prev)
 		a.ctxWin.Set(a.model.getWindow())
@@ -196,12 +196,12 @@ func (a *app) applyEffort(effort string) {
 	}
 	prev := a.cfg.ReasoningEffort
 	a.cfgMu.Lock()
-	a.cfg.ReasoningEffort = effort
+	a.cfg.setActiveEffort(effort)
 	a.cfgMu.Unlock()
 	a.model.setEffort(effort)
 	if err := a.cfg.save(); err != nil {
 		a.cfgMu.Lock()
-		a.cfg.ReasoningEffort = prev
+		a.cfg.setActiveEffort(prev)
 		a.cfgMu.Unlock()
 		a.model.setEffort(prev)
 		a.fEffort.Set(prev)

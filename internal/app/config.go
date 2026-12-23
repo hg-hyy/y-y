@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"yy/internal/applog"
@@ -47,6 +46,12 @@ type config struct {
 	// after a transport error or a 5xx answer; the main model stays the
 	// model for every other request and the next turns.
 	RetryModel string `json:"retry_model,omitempty"`
+	// Models are the configured model endpoints: each keeps its own address,
+	// API style, model and key, so models behind different endpoints can be
+	// switched between. ActiveModel is the ID of the one in use; the fields
+	// above mirror the active entry.
+	Models      []modelEntry `json:"models,omitempty"`
+	ActiveModel string       `json:"active_model,omitempty"`
 	// Theme is "system", "light" or "dark".
 	Theme string `json:"theme"`
 	// Language is the interface language: "en" (default) or "zh".
@@ -317,6 +322,7 @@ func loadConfig() config {
 	// The keys live in auth.json. A key left in config.json by an older
 	// version is moved there on first read.
 	authKey, sttKey := loadAuthSecrets()
+	modelKeys := loadModelKeys()
 	if authKey != "" {
 		cfg.APIKey = authKey
 	}
@@ -360,6 +366,9 @@ func loadConfig() config {
 	if stored.Provider != "" {
 		cfg.Provider = stored.Provider
 	}
+	if stored.API != "" {
+		cfg.API = normalizeAPI(stored.API)
+	}
 	if stored.BaseURL != "" {
 		cfg.BaseURL = stored.BaseURL
 	}
@@ -380,6 +389,10 @@ func loadConfig() config {
 	cfg.ContextWindow = normalizeContextWindow(stored.ContextWindow)
 	cfg.ReasoningEffort = normalizeEffort(stored.ReasoningEffort)
 	cfg.RetryModel = stored.RetryModel
+	// The model list: each entry takes its sealed key from auth.json.
+	if cfg.adoptStoredModels(stored.Models, stored.ActiveModel, modelKeys) {
+		rewrite = true
+	}
 	if stored.Theme != "" {
 		cfg.Theme = stored.Theme
 	}
@@ -449,48 +462,4 @@ func loadConfig() config {
 		}
 	}
 	return cfg
-}
-
-// save writes the config, readable by its owner alone. It holds no API key:
-// that lives in auth.json (saveAuthKey).
-func (c config) save() error {
-	path, err := configPath()
-	if err != nil {
-		return err
-	}
-	// Every config yy writes is one the migration has seen.
-	c.Tools.Migrated = true
-	// The relay token lives in auth.json, never in config.json.
-	c.Remote.RelayToken = ""
-	// MCP servers can be added or removed by `yy mcp add/remove` or the
-	// mcp_add tool while yy is running. Take them from the file on disk so
-	// saving another setting never writes back a server that was removed.
-	if data, err := os.ReadFile(path); err == nil && seal.VerifyFile(path, data) {
-		var onDisk struct {
-			MCPServers map[string]mcp.Server `json:"mcp_servers"`
-		}
-		if err := json.Unmarshal(data, &onDisk); err == nil {
-			// The settings dialog owns each server's enabled switch; the
-			// file owns which servers exist.
-			for name, cur := range c.MCPServers {
-				if srv, ok := onDisk.MCPServers[name]; ok {
-					srv.Enabled = cur.Enabled
-					onDisk.MCPServers[name] = srv
-				}
-			}
-			c.MCPServers = onDisk.MCPServers
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return err
-	}
-	return seal.SignFile(path, data)
 }

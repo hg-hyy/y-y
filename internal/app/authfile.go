@@ -23,10 +23,15 @@ import (
 // with DPAPI (Protected, STTProtected); APIKey is the plaintext field older
 // versions wrote and is read once to seal it.
 type authFile struct {
-	APIKey         string `json:"apiKey,omitempty"`
-	Protected      string `json:"dpapi,omitempty"`
-	STTProtected   string `json:"sttDpapi,omitempty"`
-	RelayProtected string `json:"relayDpapi,omitempty"`
+	APIKey    string `json:"apiKey,omitempty"`
+	Protected string `json:"dpapi,omitempty"`
+	// Models holds the key of each configured model entry, sealed with
+	// DPAPI and keyed by the entry's ID. Protected keeps the active key in
+	// the single-key field older versions read, so an older build still
+	// finds the key it expects.
+	Models         map[string]string `json:"models,omitempty"`
+	STTProtected   string            `json:"sttDpapi,omitempty"`
+	RelayProtected string            `json:"relayDpapi,omitempty"`
 }
 
 // authPath is where the secrets live: auth.json in the person's yy folder,
@@ -188,18 +193,57 @@ func saveRelayToken(token string) error {
 	return saveAuthSecrets(apiKey, sttKey, token)
 }
 
-// saveAuthSecrets writes auth.json with all three secrets sealed by DPAPI,
-// readable by its owner alone: 0600 in a 0700 folder. When every secret is
-// empty the file is removed.
-func saveAuthSecrets(apiKey, sttKey, relayToken string) error {
+// loadModelKeys reads the per-entry model keys from auth.json, unsealed:
+// entry ID to key. A key that cannot be unlocked is logged and skipped.
+func loadModelKeys() map[string]string {
+	stored, ok := readAuthFile()
+	if !ok || len(stored.Models) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(stored.Models))
+	for id, blob := range stored.Models {
+		key, err := unsealAuthKey(blob)
+		if err != nil {
+			applog.Printf("auth.json model key %q cannot be unlocked, ignoring it: %v", id, err)
+			continue
+		}
+		out[id] = key
+	}
+	return out
+}
+
+// saveAuthForConfig writes auth.json for cfg: the active key, every model
+// entry's key, the speech-to-text key and the relay token.
+func saveAuthForConfig(cfg config) error {
+	return saveAuthAll(cfg.APIKey, cfg.modelKeys(), cfg.STT.APIKey, cfg.Remote.RelayToken)
+}
+
+// saveAuthAll writes auth.json with the active key in the single-key field
+// and each entry's key under its ID, all sealed by DPAPI, readable by its
+// owner alone: 0600 in a 0700 folder. When every secret is empty the file
+// is removed.
+func saveAuthAll(activeKey string, keys map[string]string, sttKey, relayToken string) error {
 	path, err := authPath()
 	if err != nil {
 		return err
 	}
-	apiKey = strings.TrimSpace(apiKey)
+	activeKey = strings.TrimSpace(activeKey)
 	sttKey = strings.TrimSpace(sttKey)
 	relayToken = strings.TrimSpace(relayToken)
-	if apiKey == "" && sttKey == "" && relayToken == "" {
+	sealed := map[string]string{}
+	for id, key := range keys {
+		id = strings.TrimSpace(id)
+		key = strings.TrimSpace(key)
+		if id == "" || key == "" {
+			continue
+		}
+		blob, err := sealAuthKey(key)
+		if err != nil {
+			return err
+		}
+		sealed[id] = blob
+	}
+	if activeKey == "" && sttKey == "" && relayToken == "" && len(sealed) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -209,10 +253,13 @@ func saveAuthSecrets(apiKey, sttKey, relayToken string) error {
 		return err
 	}
 	var stored authFile
-	if apiKey != "" {
-		if stored.Protected, err = sealAuthKey(apiKey); err != nil {
+	if activeKey != "" {
+		if stored.Protected, err = sealAuthKey(activeKey); err != nil {
 			return err
 		}
+	}
+	if len(sealed) > 0 {
+		stored.Models = sealed
 	}
 	if sttKey != "" {
 		if stored.STTProtected, err = sealAuthKey(sttKey); err != nil {
@@ -229,6 +276,13 @@ func saveAuthSecrets(apiKey, sttKey, relayToken string) error {
 		return err
 	}
 	return writeAuthAtomic(path, append(data, '\n'))
+}
+
+// saveAuthSecrets writes auth.json with the three secrets sealed by DPAPI,
+// keeping the per-entry model keys. When every secret is empty the file
+// is removed.
+func saveAuthSecrets(apiKey, sttKey, relayToken string) error {
+	return saveAuthAll(apiKey, loadModelKeys(), sttKey, relayToken)
 }
 
 // writeAuthAtomic writes auth.json beside itself and renames it over, so a

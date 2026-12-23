@@ -21,13 +21,13 @@ func configPath() (string, error) {
 // openSettings fills the form with what the app uses, and shows it.
 func (a *app) openSettings() {
 	a.settingsQuery.Set("")
-	a.fBase.Set(a.cfg.BaseURL)
-	a.fKey.Set(a.cfg.APIKey)
-	a.fModel.Set(a.cfg.Model)
+	a.resetSettingsBox()
+	st := a.settingsState()
+	st.editOpen.Set(false)
+	st.modelListRev.Set(st.modelListRev.Peek() + 1)
 	a.fSTTBase.Set(a.cfg.STT.BaseURL)
 	a.fSTTModel.Set(a.cfg.STT.Model)
 	a.fSTTKey.Set(a.cfg.STT.APIKey)
-	a.fProvider.Set(a.cfg.provider())
 	a.fApproval.Set(a.baseMode.String())
 	a.fSandbox.Set(a.cfg.sandboxMode().String())
 	a.fSandboxNet.Set(sandboxNetworkName(a.cfg.SandboxNetwork))
@@ -94,22 +94,9 @@ func (a *app) saveSettings() {
 		return
 	}
 	a.cfgMu.Lock()
-	a.cfg.Provider = strings.TrimSpace(a.fProvider.Peek())
-	if a.cfg.Provider == "" {
-		a.cfg.Provider = "openai"
-	}
-	a.cfg.BaseURL = strings.TrimSpace(a.fBase.Peek())
-	a.cfg.APIKey = strings.TrimSpace(a.fKey.Peek())
-	a.cfg.Model = strings.TrimSpace(a.fModel.Peek())
 	a.cfg.STT.BaseURL = strings.TrimSpace(a.fSTTBase.Peek())
 	a.cfg.STT.Model = strings.TrimSpace(a.fSTTModel.Peek())
 	a.cfg.STT.APIKey = strings.TrimSpace(a.fSTTKey.Peek())
-	if a.cfg.BaseURL == "" {
-		a.cfg.BaseURL = "https://api.openai.com/v1"
-	}
-	if a.cfg.Model == "" {
-		a.cfg.Model = "gpt-4.1-mini"
-	}
 	a.cfg.Theme = themeName(a.fTheme.Peek())
 	a.cfg.Language = (config{Language: a.fLanguage.Peek()}).language()
 	a.cfg.ReplyStyle = prompt.NormalizeStyle(a.fReplyStyle.Peek())
@@ -197,15 +184,12 @@ func (a *app) saveSettings() {
 		a.cfg.Remote.ApprovalTimeoutSeconds = &secs
 	}
 	a.savePrefs(&a.cfg)
-	cfg := a.cfg
+	cfg := a.cfg.synced()
+	a.cfg = cfg
 	a.cfgMu.Unlock()
-	a.model.reset(cfg)
-	a.modelName.Set(cfg.Model)
-	a.ctxWin.Set(a.model.getWindow())
-	a.refreshTodos()
-	a.syncContextStop()
+	a.applyModelState(cfg)
 	a.open.Set(false)
-	if err := saveAuthSecrets(a.cfg.APIKey, a.cfg.STT.APIKey, a.cfg.Remote.RelayToken); err != nil {
+	if err := saveAuthForConfig(cfg); err != nil {
 		applog.Printf("auth.json not saved: %v", err)
 		if a.c != nil {
 			a.c.Toast(tr("Could not save the API key: ", "无法保存 API 密钥：") + err.Error())
@@ -251,7 +235,7 @@ func (a *app) saveSettings() {
 		a.c.Toast(tr("Saved. Add an API key in the settings to talk to a model.", "已保存。请在设置中填写 API 密钥后开始对话。"))
 		return
 	}
-	a.c.Toast(tr("Saved. yy now asks ", "已保存。yy 现在使用 ") + a.cfg.Model)
+	a.c.Toast(tr("Saved. yy now asks ", "已保存。yy 现在使用 ") + a.cfg.modelLabel())
 }
 
 // saveMCPSwitches copies the per-server switches onto the config: enabling

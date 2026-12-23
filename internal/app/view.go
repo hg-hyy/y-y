@@ -336,6 +336,7 @@ type app struct {
 
 	// The settings dialog and its fields.
 	open                     *ui.Signal[bool]
+	settingsUI               *settingsState
 	settingsTab, securityTab *ui.Signal[int]
 	// settingsQuery is the settings search box: what is typed filters the
 	// settings index into the results beside the page.
@@ -349,9 +350,6 @@ type app struct {
 	updateBusy    *ui.Signal[bool]
 	updateMu      sync.Mutex
 	updatePending *pendingUpdate
-	fBase         *ui.Signal[string]
-	fKey          *ui.Signal[string]
-	fModel        *ui.Signal[string]
 	fTheme        *ui.Signal[int]
 	fLanguage     *ui.Signal[string]
 	fReplyStyle   *ui.Signal[string]
@@ -359,7 +357,6 @@ type app struct {
 	// lang is the interface language in force: the view is made again as it
 	// changes, so every string follows it.
 	lang                           *ui.Signal[string]
-	fProvider                      *ui.Signal[string]
 	fApproval, fSandbox, fSnapKeep *ui.Signal[string]
 	fSandboxNet                    *ui.Signal[string]
 	fMCPMount                      *ui.Signal[bool]
@@ -493,6 +490,7 @@ type app struct {
 }
 
 func newApp(cfg config) *app {
+	cfg.normalizeModels()
 	baseMode := approval.ParseMode(cfg.Approval)
 	if baseMode == approval.Unsafe {
 		// Unsafe is a session switch only: a config naming it starts in the
@@ -541,7 +539,7 @@ func newApp(cfg config) *app {
 		sshOpen:          ui.NewSignal(false),
 		sshHost:          ui.NewSignal(""),
 		sshIdentity:      ui.NewSignal(""),
-		modelName:        ui.NewSignal(cfg.Model),
+		modelName:        ui.NewSignal(cfg.modelLabel()),
 		approval:         ui.NewSignal(int(baseMode)),
 		baseMode:         baseMode,
 		toolsOnly:        ui.NewSignal(false),
@@ -611,21 +609,18 @@ func newApp(cfg config) *app {
 		diffGit:          ui.NewSignal(gitDiffSelection{}),
 		diffNote:         ui.NewSignal(""),
 		open:             ui.NewSignal(false),
+		settingsUI:       newSettingsState(),
 		settingsTab:      ui.NewSignal(settingsGeneralTab), securityTab: ui.NewSignal(securityPolicyTab),
 		settingsQuery:     ui.NewSignal(""),
 		updateVer:         ui.NewSignal(""),
 		updateNotes:       ui.NewSignal(""),
 		updateNote:        ui.NewSignal(""),
 		updateBusy:        ui.NewSignal(false),
-		fBase:             ui.NewSignal(cfg.BaseURL),
-		fKey:              ui.NewSignal(cfg.APIKey),
-		fModel:            ui.NewSignal(cfg.Model),
 		fTheme:            ui.NewSignal(themeMode(cfg.Theme)),
 		fLanguage:         ui.NewSignal(cfg.language()),
 		fReplyStyle:       ui.NewSignal(cfg.replyStyle()),
 		fAutoCheck:        ui.NewSignal(cfg.checkUpdates()),
 		lang:              ui.NewSignal(cfg.language()),
-		fProvider:         ui.NewSignal(cfg.provider()),
 		fApproval:         ui.NewSignal(baseMode.String()),
 		fSandbox:          ui.NewSignal(cfg.sandboxMode().String()),
 		fSandboxNet:       ui.NewSignal(sandboxNetworkName(cfg.SandboxNetwork)),
@@ -853,6 +848,8 @@ func (a *app) viewBody(c *ui.Context) {
 			Gap(0).
 			Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0))
 		a.settingsDialog()
+		a.modelEditorDialog()
+		a.modelDeleteDialog()
 		a.approvalDialog()
 		a.renameDialog()
 		a.convRenameDialog()
