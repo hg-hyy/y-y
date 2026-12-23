@@ -41,6 +41,7 @@
 | [`agent-desktop-integration-plan.md`](agent-desktop-integration-plan.md) | 🟡 agent-desktop P0 接入方案（只读 MCP、参数红线、关停 7 个原生桌面工具、3–4 天） |
 | [`remote-control-plan.md`](remote-control-plan.md) | 🟡 远程接管方案：设计、安全与开发计划（方案 A：GUI 当宿主；待评审决策 D1–D9 + 纪律准入审计 + 网络与连通 + 安全性评估与治理（R1–R16 / 红线 / 治理规则 / 应急 Runbook / 分阶段安全验收）+ P0 契约 → P1 最小闭环 → P2 审批与控制 → P3 打磨） |
 | [`2026-12-20-side-chat-design.md`](2026-12-20-side-chat-design.md) | 🟢 `/side` 侧栏会话设计 + 裁剪版 v1 落地记录（`compact.Seed` 四段简报 6000 token 配额硬锚点不裁；隐藏临时只读会话注册在 `a.convs`、`meta.side` 启动清理、独立只读代理 `researchToolPool`+`readOnlyGate`、5 分钟墙钟；未做 `/side status`、审计 json、Esc、写权限） |
+| [`2026-12-24-remaining-work-plan.md`](2026-12-24-remaining-work-plan.md) | 🟡 剩余工作开发计划：发布前必做 R1–R5（v0.2.2 发布/线上 CI 首跑/真机走查/记录回填）· 工程债 E1–E7（flaky 隔离、Actions SHA pin、cmd/yy 黑盒、低覆盖包、拆包、沙箱复核、macOS 评估）· 产品缺口 F1–F7；每项含阶段目标/开发计划/验收标准/测试用例/门禁，§5–§7 为 REL-01..14、MAN-A..F、CI-01..15 详细用例 |
 
 ## 调研与审计（reference）
 

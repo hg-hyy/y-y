@@ -686,5 +686,14 @@
     "topic": "test-ci-audit",
     "as_of": "fc8212f",
     "note": "审计 HEAD fc8212f（= github/main）测试与 CI 完整性。实测：45 包 / 1,407 Test / 0 Bench / 0 Fuzz；零测试包 cmd/yy 与 cmd/yyrelay；mobile 为独立模块（7 Test）且 3 个 workflow 零 mobile 步骤（不进 CI）；非 app 43 包覆盖率实测（toolsurface 100%、orchestrator 93.9、eval 93.7、prompt 93.7；低：platform 9.9、runtime 19.7、relaytunnel 47.6、desktop 51.4、filelock 56.0、ui/kit 59.5）；app 覆盖率未测。CI 7 作业（Test/Gates/Race/Build/Cross-build/视觉 golden 手动/PR evidence）+ release（标签触发重跑 vet+test）+ framework-check（手动）；仅 Windows 跑测试，Linux 只 build，无 macOS；视觉 golden 不门禁；无覆盖率门禁、无 staticcheck/govulncheck/CodeQL/dependabot、actions 未 pin SHA；race 硬编码 MinGW 路径。当前 HEAD internal/prompt 2 红灯（FullOpenStable 45 工具 pin 过期、StyleNoteKeepsBudgets 1710/1704/1718>1700）且 TestDefaultInstructionsBudget 因缺 Library mask 假绿；实测 gofmt clean / vet 0；顺手修 agent.go 1045>1030 越限（拆 shellnote.go 后 PASS）。5 项未验证、5 条下一步。§8 补充测试/CI/issue 协同（复核 HEAD 9b4a1e5）：issue 验收标准→PR 验收表→CI PR evidence 校验（Closes #n、risk 交叉校验、验收表 [x]+证据、必填证据勾选、high 风险他人批准）→pr checks --wait 修复最多两轮→low/medium 且全绿自合、high 移交→Closes #n 自动关单→retro 固化检查；附流程/字段映射表与前提（审计时 mobile 不进 CI——T16 已补、gh.py 无 Actions 查询、pr list 不存在）。处理状态（2026-12-24，HEAD fd84f82）：T14–T23 按 §0/§9 收口——ci.yml 10 作业（mobile、Test linux-amd64、覆盖率棘轮、advisory 静态分析、race 探测 gcc + ./cmd/...、darwin/arm64 交叉构建、PR 触发 advisory 视觉基线）+ nightly（race/fuzz/govulncheck）+ dependabot；3 Fuzz + 3 Benchmark；scripts/auto-pr/test_scripts.py；同刻度副作用修复；golden 指纹 a29be4830b591795；降级/不做：macOS runner、actions SHA pin、live eval 进 CI、flaky 隔离、cmd/yy 黑盒。全量 internal/app 82.7%（干净 worktree 634 s）。"
+  },
+  {
+    "path": "docs/2026-12-24-remaining-work-plan.md",
+    "status": "todo",
+    "title": "yy 剩余工作开发计划（发布前必做 / 产品缺口 / 工程债）",
+    "date": "2026-12-24",
+    "topic": "remaining-work-plan",
+    "as_of": "129e60f",
+    "note": "按 handover §3 与审计 §9.5 把剩余工作分三档：P0 发布前必做（R1–R5：v0.2.2 标签与产物、线上 CI 首跑、真机走查、历史遗留验收、记录回填）、P1 工程债（E1–E7：flaky 隔离、Actions SHA pin、cmd/yy 黑盒、低覆盖包、拆包 Phase 4/5、沙箱与对抗审查复核、macOS 评估）、P2 产品缺口（F1–F7：远程与手机、资料库、评测校准、多 Agent、侧栏 v2、UI 借鉴、杂项）；每项含阶段目标、开发计划、验收标准、测试用例与门禁；§5–§7 为发布（REL-01..14）、真机走查（MAN-A..F 共 38 条）、线上 CI 核对（CI-01..15）的详细用例。"
   }
 ]
