@@ -46,6 +46,9 @@ func isolateProfile(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("LOCALAPPDATA", dir)
 	t.Setenv("XDG_CACHE_HOME", dir)
+	// The interface language lives in a process-wide kit value; a test that
+	// switches to Chinese must not change what the next one sees.
+	t.Cleanup(func() { setInterfaceLanguage("en") })
 }
 
 // newTestApp makes an app for a test and lets go of its chat folder locks when

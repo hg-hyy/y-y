@@ -1592,3 +1592,19 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   - Delete-merge-retire list：删除侧栏 `modelPresets` 快捷列表（由模型列表取代）；`config.save()` 仅移动文件位置，逻辑不变；无其他删除或合并。
   - Verdict：`admit`。
 - **提交切分**：一条 `feat: support multiple model endpoints and move/resize the settings sheet`（`internal/app/modelsconfig.go`、`modeldialog.go`、`configsave.go`、`settingsbox.go`、`config.go`、`authfile.go`、`sidebar.go`、`settings.go`、`settingsio.go`、`settingsindex.go`、`view.go`、`commands.go`、`contextsettings.go`、`memorysettings.go`、测试文件、`internal/archtest/testdata/budget.txt`、`docs/generated/facts.md`、`docs/handover.md`、`docs/handover-log.md`、`CHANGELOG.md`、`internal/app/changelog.md`、`internal/app/changelog.zh.md`）。
+
+## 120. 2026-12-23 构建缓存清理、编译与全量测试耗时排查（环境项 + 两处测试隔离修复）
+
+- **背景**：用户要求解决 `GOCACHE`（`C:\Users\Administrator\AppData\Local\go-build`）占用 53.73 GB 与全量测试、编译慢的问题。
+- **磁盘**：`go clean -cache` 清空旧缓存（清理本身耗时 72.8s，65,603 个文件 54.71 GB → 0），C 盘可用 40.32 GB → 95.08 GB；重新构建 `go build ./...` 与测试二进制后新缓存仅 1.7 GB。
+- **不迁 D 盘的依据**：本机 C 盘是 SSD（476 GB），D 盘是 HDD（931 GB）且只剩 57.82 GB 可用；把 53.7 GB 缓存迁到 D 盘会几乎占满 D 盘，并把编译/链接从 SSD 挪到机械盘。保留默认 `GOCACHE`（C 盘 SSD），增长靠定期 `go clean -cache` 控制（Go 自动 trim 只清理超过 5 天未用的条目，重构建日可再涨到几十 GB）。
+- **编译耗时实测**（本机 8 逻辑核 / 11.8 GB 内存 / CGO_ENABLED=0）：清缓存后冷构建 `go build ./...` 2m48s（首次曾出现一次瞬时 `crypto/internal/fips140/ecdsa is not in std` 报错，重试即过，未能复现）；热态 `go build ./internal/app` 3.06s、`go build -o ... ./cmd/yy` 8.86s、`go vet ./internal/app` 7.3s、`go test ./internal/app -run '^$'` 11.8s（冷态 68s；`go vet` 冷态 48s）。
+- **编译慢的主因与处理**：Defender 实时保护开启，排除项里没有 `go-build` 与 `D:\CS\go\pkg\mod`（只有 toolchain 子目录与 `Desktop\yy` 等）；在工具沙箱里执行 `Add-MpPreference -ExclusionPath ...` 被拒（沙箱创建失败），需用户自行在管理员终端执行：`Add-MpPreference -ExclusionPath 'C:\Users\Administrator\AppData\Local\go-build'` 与 `Add-MpPreference -ExclusionPath 'D:\CS\go\pkg\mod'`。另：`GOMODCACHE`（含工具链）在 D 盘 HDD，冷编译读源码偏慢，必要时可整体迁到 C 盘 SSD（C 盘清理后余量充足）；`go.mod` 已固定单一 mygo 版本（伪版本），避免在 module 缓存的多个 mygo 版本间切换即可避免整包重编。
+- **全量测试耗时构成**：`internal/app` 全量 768.3s = 726 个测试执行 744.6s + 编译/链接/启动约 23s；最慢 `TestGoldenEval` 155.9s（占 20%），`TestLongConversationFrameTime` 23.5s；200 个 ≥1s 的测试合计 594.3s，526 个 <1s 的合计 150.4s。瓶颈是串行集成测试执行时间，不是编译。
+- **并行分片实验（未采用为默认）**：按历史耗时用 LPT 把 726 个测试分片。4 路并发 `go test -run`：墙钟 353s（约 2.2x），但一路编译 OOM（`VirtualAlloc ... errno=1455`，12 GB 内存 + 页面文件不足），且暴露两处测试缺陷：`TestWorkedForCountsOnlyFoldableSteps` 因前面测试切到中文后未恢复而得到中文文案、`TestChatSearchIsFast` 在负载下 234ms 超过 200ms 上限。修复后改为预构建测试二进制（105 MB）直接跑 5 路分片（`TestGoldenEval` 单独一组 + 其余四组各约 152s 历史负载）：墙钟 414s（约 1.85x，并发争抢使每个分片比单跑慢约 2.5 倍），除 `TestChatSearchIsFast` 在 5 路 I/O 争抢下最好成绩仍 562ms 外全部通过。结论：本机内存与计时敏感用例不适合把分片作为默认全量方式；日常用 `-run` 定向，全量按 `go test ./... -count=1 -timeout 30m` 在提交前/CI 跑。
+- **测试隔离修复（入库）**：
+  - `internal/app/main_test.go` 的 `isolateProfile` 增加 `t.Cleanup(func() { setInterfaceLanguage("en") })`：界面语言是进程级 `kit` 值，切到中文的测试（如 `TestLanguageSetting`、`cfg.Language="zh"` 的用例）结束后恢复英文，后续测试不再受执行顺序影响。
+  - `internal/app/chatsearch_test.go` 的 `TestChatSearchIsFast` 改为连跑 3 次取最短耗时再与 200ms 上限比较（单次偶发停顿不再误报，42 个会话与命中断言每次仍检查）。
+- **验证**：`gofmt -l internal/ cmd/` 空；`go test ./internal/app -run 'TestLanguage|TestWorkedFor|TestReplyShowsTurnTokens|TestChatSearch|TestAskOnlyTurn|TestSettingsSearch|TestUpdate' -count=1` 通过（10.405s）；`go test ./internal/archtest -count=1` 全绿（8.733s）。
+- **预算与 facts**：`internal/archtest/testdata/budget.txt` 上调 `internal/app test 40108 -> 40116`（带注释）；`docs/generated/facts.md` 重生成：`code.test_lines 66352`、`commit.head 0298c1e`，其余不变。
+- **提交切分**：一条 `test: isolate the interface language between tests and take the best of three chat-search timings`（`internal/app/main_test.go`、`internal/app/chatsearch_test.go`、`internal/archtest/testdata/budget.txt`、`docs/generated/facts.md`、`docs/handover-log.md`）。

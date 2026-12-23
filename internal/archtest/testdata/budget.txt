@@ -300,7 +300,11 @@ cmd/yyrelay 142 0
 # settingsio.go), the movable/resizable settings sheet (settingsbox.go,
 # settings.go), and tests for each (modelsconfig_test.go, modelsui_test.go,
 # settingsbox_test.go).
-internal/app 40228 40108
+# internal/app test 40108 -> 40116: isolateProfile resets the process-wide
+# interface language after each test (a test that switches to Chinese no
+# longer changes what the next one sees) and TestChatSearchIsFast takes the
+# best of three runs so one stalled run on a busy machine does not fail it.
+internal/app 40228 40116
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
