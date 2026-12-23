@@ -1776,3 +1776,30 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **预算与 facts**：`internal/archtest/testdata/budget.txt`（CRLF）新增注释并上调：`internal/charset test 38 -> 65`、`internal/policy test 1313 -> 1351`、`internal/prompt test 682 -> 714`、`internal/transcript test 1026 -> 1074`、`internal/resilience prod 600 -> 613, test 421 -> 440`、`internal/app test 42720 -> 42738`；`docs/generated/facts.md` 重生成（`code.prod_files 449`、`code.prod_lines 86702`、`code.test_files 314`、`code.test_lines 69293`、`code.max_file internal/app/view.go (1094 lines)`、`tests.funcs 1425`）。
 - **文档**：见上「文档（T13）」。
 - **提交切分**：一条提交 `ci: add platform matrix, coverage ratchet, static analysis, fuzz/bench and fix same-tick side-effect repeats (T13, T17-T23)`（`.github/workflows/ci.yml`、`.github/workflows/nightly.yml`、`.github/dependabot.yml`、`CHANGELOG.md`、`internal/app/changelog.md`、`internal/app/changelog.zh.md`、`internal/app/compactrun.go`、`internal/app/toolsurface_test.go`、`internal/app/tools_schema_test.go`、`internal/app/chatsearch_test.go`、`internal/app/race_on_test.go`、`internal/app/race_off_test.go`、`internal/app/resilience.go`、`internal/resilience/ledger.go`、`internal/resilience/resilience_test.go`、`internal/policy/fuzz_test.go`、`internal/charset/fuzz_test.go`、`internal/prompt/bench_test.go`、`internal/transcript/bench_test.go`、`internal/eval/testdata/baseline.json`、`scripts/auto-pr/test_scripts.py`、`scripts/coverage_ratchet.py`、`scripts/coverage_baseline.json`、`docs/handover.md`、`docs/handover-log.md`、`docs/2026-12-22-chat-search-gap.md`、`internal/archtest/testdata/budget.txt`、`docs/generated/facts.md`）。
+## 132. 2026-12-24 shell note 收尾、CI/测试审计收口与全量复核（T13 提交、T15、T24）
+
+**背景**：§131 收尾后本批进入提交、推送与文档合并。并行会话留下的 PowerShell 5.1 / pwsh 7 shell note（`b5f8c0e`）先按独立提交入库并同步 archtest 预算与 facts；随后 T15 在其上做指纹与覆盖收尾（`fd84f82`）；最后 T24 把 `docs/2026-12-23-test-ci-audit.md` 补 §9 处理记录并连同 README/registry/CHANGELOG 一起入库（`2a3581a`）。
+
+**提交**：
+- `436e97f` ci: 平台矩阵、覆盖率棘轮、静态分析、fuzz/bench 与同刻度副作用修复（T13, T17-T23）——T13 的 28 个文件（`ci.yml`、`nightly.yml`、`dependabot.yml`、`coverage_ratchet.py`、`coverage_baseline.json`、3 个 fuzz、3 个 benchmark、`test_scripts.py`、`race_on/off_test.go`、`Ledger.WrittenSince`、golden 指纹 `a29be4830b591795`、CHANGELOG 与 handover §131 等）。
+- `b5f8c0e` prompt: 检测到非 bash 的 PowerShell 时追加实测的 Windows shell 规则（`shell.go`、`shell_powershell.md`、`shell_test.go`、`shellnote.go`、`agent.go`、`phase6_flow_test.go`、pitfalls 文档、README/registry 登记、`budget.txt` 与 facts 重算）。
+- `fd84f82` prompt: 片段并入 5.1 `Invoke-WebRequest` 必带 `-UseBasicParsing`（750 → 792 字符，800 预算余 8）；golden `PromptVersion` 不纳入 note 并加锁定测试；不按 shell 分流；`TestInstructionsSwitch` 去 note 后量 1,700（T15）。
+- `2a3581a` docs: 审计文档 §9 处理记录、README/registry 状态、CHANGELOG 增加 Windows shell 规则条（T24）。
+
+**T15 决策（写入 pitfalls 文档 §4/§7/§8）**：
+1. 指纹不纳入 shell note：note 只在检测到 PowerShell 时追加，纳入会让同一提交在 Windows 与 Linux 指纹分叉、已提交基线必有一边对不上；note 由 `TestShellNotePowerShell`（20 个必含子串、800 字符预算）锁定；`internal/app/eval_flow_test.go` 新增 `TestGoldenPromptVersionIgnoresShellNote`（断言 `goldenPromptVersion()` 等于无 note 默认提示哈希，且拼上 note 后哈希变化）。
+2. 800 字符内已并入 5.1 `Invoke-WebRequest -UseBasicParsing`；未并入项（`$PSNativeCommandArgumentPassing`、`$PSNativeCommandUseErrorActionPreference`、`ConvertFrom-Json` 返回 `PSCustomObject`、`ConvertTo-Json` 警告 ANSI）列入取舍。
+3. 不按 shell 分流：实测 合并 792 / 仅 pwsh 657 / 仅 5.1 746，最多省 135 字符（全开提示 2,449 的 5.5%），成本是第二份 embed、两套断言、分支与漂移风险；`FindShell` 的回落顺序可能随环境变化。
+4. `TestInstructionsSwitch` 之前在主工作区 1889 > 1700 是 shell note 引起（干净环境 1139）；改为先去掉 note 再量默认提示预算，与 `TestExtensionsDefaultSnapshot` 的期望值写法一致。
+
+**T24 文档**：`docs/2026-12-23-test-ci-audit.md` 新增 §9（§9.1 提交↔任务表、§9.2 收尾后 CI 矩阵 10 作业 + nightly 3 作业、§9.3 八条决策与理由、§9.4 实测证据含 §9.4.1 收尾全量、§9.5 仍开放项）；§1 加「基线矩阵」注、§7 加处理状态；§0 状态列与 §4 状态段落已在前批写入；`docs/README.md` 与 `docs/registry.json` 更新审计与 pitfalls 两条说明；`CHANGELOG.md`、`internal/app/changelog.md`、`internal/app/changelog.zh.md` 增加 Windows shell 规则条（前两者 `cmp` 一致）；`docs/handover.md` 指针 `§1–§131` → `§1–§132`、§2 新增第 18 条、§3.1 新增 Windows shell 规则人工走查项。
+
+**验证（HEAD `fd84f82` / `2a3581a` 前，主工作区无并行改动）**：
+- `go test ./internal/app -count=1 -timeout 30m -coverprofile=.tmp_app_cov.out` → ok 701.788 s，coverage 82.7%，EXIT=0。
+- 非 app 43 包 + `cmd/...`：43 个 ok，EXIT=0（2m07s）；与 app profile 合并 25,797 行后 `python scripts/coverage_ratchet.py .tmp_merged_cov.out` → `coverage ratchet ok (45 packages)`，RC=0（`internal/relay` 81.8 vs 基线 82.1，容差 1.0 内；其余 44 包与基线相等）。
+- `go test ./internal/archtest -count=1` ok；`gofmt -l cmd internal` 空；`go test ./internal/prompt -count=1` ok；`go test ./internal/app -run 'TestGoldenEval|TestExtensionsDefaultSnapshot' -count=1` 124.248 s ok。
+- 探针：去掉 `-UseBasicParsing` → `TestShellNotePowerShell` FAIL；`goldenPromptVersion()` 拼上 note → `TestGoldenPromptVersionIgnoresShellNote` FAIL（`effebbda5cd4` vs `6f496b9687d0`）；均还原后绿。
+- 推送：`436e97f`、`b5f8c0e`、`fd84f82`、`2a3581a` 依次快进到 `github/main`，每次 `git ls-remote github refs/heads/main` 核对一致；临时 worktree `../yy-wt-t13` 已 `git worktree remove --force` 清理，`.tmp_*` 临时文件已删除。
+
+**遗留**：GitHub Actions 线上运行结果、`release.yml`/`framework-check.yml` 未触发、macOS 未实机、flaky 隔离与 actions SHA pin 未做、`cmd/yy` 黑盒测试未做；真机人工走查（含 §3.1 新增 Windows shell 规则项）、Judge 20 条标注校准、远程真机验收、v0.2.2 发布仍需人工。
+
