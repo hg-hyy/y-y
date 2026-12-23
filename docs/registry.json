@@ -668,5 +668,23 @@
     "topic": "crawl-site-test",
     "as_of": "a743dc4",
     "note": "抽测 5 个真实站点（实测）：workbuddy.cn/docs 0 行（VitePress SPA 壳）；docs.qwenwork.ai 设置页 145 行/4,253 字符（正文仅 34 行，23%）；playwright.net.cn 默认 TLS handshake timeout 10.06s，GODEBUG=tlsmlkem=0 后 338ms/141 行/2,710 字符（fetch_url 同样复现：10.03s 超时 vs 373ms 成功；curl/.NET 正常）；claude 长文 388 行/11,470 字符（正文约 175/389 行）；siemens 论坛 603 行/5,855 字符（帖子区 224-401 行）。失败模式：F1 同 URL 二次抓取因按 sha256(raw) 去重而重复入库（claude 388/406、siemens 603/603、workbuddy 0/0 各两条）；F2 Go 1.27 默认 ClientHello 带 X25519MLKEM768 致部分站点握手超时（推断，A/B 实测）；F3 SPA/0 行页面仍入库；F4 depth1 按 DOM 顺序吃配额在导航（claude->首页/产品页、siemens->home/aixiaoxi、qwenwork->llms.txt）；F5 导航/页脚/隐藏弹层混入正文；F6 编码（5 站均 UTF-8，库未解析 charset）、分页、Cookie 未覆盖。含确认无问题项、4 项未验证与 5 条下一步。"
+  },
+  {
+    "path": "docs/2026-12-23-powershell-agent-pitfalls.md",
+    "status": "reference",
+    "title": "PowerShell 坑实测（PS 5.1 × pwsh 7）与 yy 系统提示片段",
+    "date": "2026-12-23",
+    "topic": "powershell-agent-pitfalls",
+    "as_of": "a057dd5",
+    "note": "同机 A/B 实测（Windows 10 19044 / 5.1.19041.7940 / 7.7.1 Core）：5.1→7 已修 7 项（&&/||、> 与 Out-File 默认 UTF-8 无 BOM、curl/wget/sc 恢复 exe、IWR 不再要 -UseBasicParsing、EAP=Stop 下原生 stderr 不再抛）；两版仍存在 7 项（@(1,2,3) -eq 2 过滤且 truthy、-eq 大小写不敏感、ConvertTo-Json 默认 -Depth 2 截断（7 加警告带 ANSI）、[ ] 路径通配（需 -LiteralPath）、Start-Process 约 165ms 早返回、where/rm/ls/sort/diff/tee/ps/kill 仍是别名、ConvertFrom-Json 返回 PSCustomObject）；7 专属新坑（$PSNativeCommandArgumentPassing=Windows 空串/引号/尾反斜杠原样传给 node、$PSNativeCommandUseErrorActionPreference=True 时原生非零退出抛 NativeCommandExitException、Store 别名 %LOCALAPPDATA%\\Microsoft\\WindowsApps\\pwsh.exe、错误/警告带 ANSI）。落点：yy.md 全开 49 工具 1,655 字符已超 1,600 且 TestDefaultInstructionsBudget 的 mask 缺 Library 字段假绿；新增 internal/prompt/shell_powershell.md（750 字符合并片段）+ shell.go ShellNote，internal/app/agent.go baseInstructions 经 withShellNote 仅对 PowerShell 追加（UNSAFE 不追加），shell_test 钉 800 字符预算与必含规则；TestShellNote/TestDefaultInstructionsBudget/TestExtensionsDefaultSnapshot PASS；既有无关红灯 TestDefaultInstructionsFullOpenStable（45 工具 pin 过期）与 TestStyleNoteKeepsBudgets（1710/1704/1718>1700）未修；5 项未验证、5 条下一步。"
+  },
+  {
+    "path": "docs/2026-12-23-test-ci-audit.md",
+    "status": "reference",
+    "title": "yy 自动化测试与 CI 完整性审计",
+    "date": "2026-12-23",
+    "topic": "test-ci-audit",
+    "as_of": "fc8212f",
+    "note": "审计 HEAD fc8212f（= github/main）测试与 CI 完整性。实测：45 包 / 1,407 Test / 0 Bench / 0 Fuzz；零测试包 cmd/yy 与 cmd/yyrelay；mobile 为独立模块（7 Test）且 3 个 workflow 零 mobile 步骤（不进 CI）；非 app 43 包覆盖率实测（toolsurface 100%、orchestrator 93.9、eval 93.7、prompt 93.7；低：platform 9.9、runtime 19.7、relaytunnel 47.6、desktop 51.4、filelock 56.0、ui/kit 59.5）；app 覆盖率未测。CI 7 作业（Test/Gates/Race/Build/Cross-build/视觉 golden 手动/PR evidence）+ release（标签触发重跑 vet+test）+ framework-check（手动）；仅 Windows 跑测试，Linux 只 build，无 macOS；视觉 golden 不门禁；无覆盖率门禁、无 staticcheck/govulncheck/CodeQL/dependabot、actions 未 pin SHA；race 硬编码 MinGW 路径。当前 HEAD internal/prompt 2 红灯（FullOpenStable 45 工具 pin 过期、StyleNoteKeepsBudgets 1710/1704/1718>1700）且 TestDefaultInstructionsBudget 因缺 Library mask 假绿；实测 gofmt clean / vet 0；顺手修 agent.go 1045>1030 越限（拆 shellnote.go 后 PASS）。5 项未验证、5 条下一步。§8 补充测试/CI/issue 协同（复核 HEAD 9b4a1e5）：issue 验收标准→PR 验收表→CI PR evidence 校验（Closes #n、risk 交叉校验、验收表 [x]+证据、必填证据勾选、high 风险他人批准）→pr checks --wait 修复最多两轮→low/medium 且全绿自合、high 移交→Closes #n 自动关单→retro 固化检查；附流程/字段映射表与前提（mobile 不进 CI、gh.py 无 Actions 查询、pr list 不存在）。"
   }
 ]

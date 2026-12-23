@@ -487,6 +487,11 @@ func TestExtensionsDefaultSnapshot(t *testing.T) {
 		t.Fatalf("tools = %v, want exactly %v", got, toolsurface.DefaultNames())
 	}
 	wantPrompt := prompt.DefaultInstructions(a.surfaceOptions(), a.cur.store.Path())
+	if sh, err := a.shell(); err == nil {
+		if note := prompt.ShellNote(sh.Name); note != "" {
+			wantPrompt += "\n\n" + note
+		}
+	}
 	if sys := systemTextOf(body); sys != wantPrompt {
 		t.Fatalf("system prompt changed from the default:\n--- got ---\n%s\n--- want ---\n%s", sys, wantPrompt)
 	}

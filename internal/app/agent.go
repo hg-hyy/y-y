@@ -418,15 +418,15 @@ func (a *app) baseInstructions(transcriptPath string) string {
 		return prompt.UnsafeInstructions(transcriptPath)
 	}
 	if a.grillOn() && !a.toolsMinimal() {
-		return grillInstructions + "\n\n" + prompt.DefaultInstructions(a.surfaceOptions(), transcriptPath)
+		return a.withShellNote(grillInstructions + "\n\n" + prompt.DefaultInstructions(a.surfaceOptions(), transcriptPath))
 	}
 	if a.planOn() && !a.toolsMinimal() {
-		return planInstructions + "\n\n" + prompt.DefaultInstructions(a.surfaceOptions(), transcriptPath)
+		return a.withShellNote(planInstructions + "\n\n" + prompt.DefaultInstructions(a.surfaceOptions(), transcriptPath))
 	}
 	if a.toolsMinimal() {
-		return prompt.BasicInstructions(transcriptPath)
+		return a.withShellNote(prompt.BasicInstructions(transcriptPath))
 	}
-	return prompt.DefaultInstructions(a.surfaceOptions(), transcriptPath)
+	return a.withShellNote(prompt.DefaultInstructions(a.surfaceOptions(), transcriptPath))
 }
 
 // toolText turns a tool's error into an ordinary result: the framework would
