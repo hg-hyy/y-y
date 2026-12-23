@@ -128,7 +128,12 @@ if c.sid == arg || strings.HasPrefix(strings.ToLower(c.sid), low) ||
 3. 是否存在用户把工作区设在 `~/.yy` 之下、使沙箱边界恰好覆盖 sessions 的情况。
 4. `transcript.json` 里 `Contents` 的结构在不同版本间是否稳定（只看了最大的一个样本）。
 
-**复核（2026-12-23）：四项仍未验证，未新增测试锚点。**
+**复核（2026-12-23，任务 T12）：四项已补测试锚点，结论如下。**
+
+1. **千会话扫描成本**：`TestSearchManyChatsCost`（200 会话 × 4 轮，3 次取最小）实测 **420 ms**；`BenchmarkSearchChats1000`（1000 会话 × 4 轮，约 2.5 MB，`-benchtime=1x`）实测 **3.23 s**。耗时主要来自每会话 3 次文件打开（meta.json、transcript.json、尝试读取不存在的 archive）与 Windows 文件系统开销，而非文本匹配；按此线性外推 100 MB 约 1 分钟量级。结论：千会话以内仍可接受显式搜索；会话数上千或单会话更大时触发 §5 L3 的索引条件（记录在案，暂不做）。
+2. **tool 输出体积占比**：对本地 `~/.yy/sessions` 37 个 transcript（967 条消息，1,127,915 字节）统计：`role=tool` 消息 316 条，加上 `functionCall`/`functionResult` 内容合计 **906,867 字节，占 80.4%**。结论：默认排除 tool 数据会跳过约八成字节，查找文件内容/命令结论时必须加 `--tools`（界面）或 `include_tools: true`（`search_chats`）；`TestSearchToolOutputShare` 用合成会话固定了「默认不中、`--tools` 命中」的行为。另发现真实数据中存在 1 个 `data` 类型内容（未知类型）。
+3. **工作区在 `~/.yy` 下的沙箱边界**：`TestSearchSandboxReadBoundary` 验证：工作区在 `~/.yy` 之外时 `CheckRead` 拒绝；即使工作区就是 `~/.yy` 本身或处于 `DangerFullAccess`，读取 `~/.yy/sessions/.../transcript.json` 仍被 floor 规则 `floor-yy-data` 拒绝。结论：不存在「把工作区设在 `~/.yy` 就能用 rg 读会话」的边界，agent 只能通过 `search_chats` 检索历史。
+4. **`Contents` 结构容忍**：`TestSearchToleratesUnknownContents` 写入带未知字段（`future_field`、`future`）与未知内容类型（`image_url`）的 transcript，`searchChats` 不报错、不 panic，仍能找到已知文本；真实数据中已出现 `data` 类型，进一步说明需要容忍。
 
 ## 8. 下一步
 
@@ -184,6 +189,7 @@ L3 未做，符合文档「现在不做」的结论。
 - 剩余最高价值项：压缩后历史可搜（9.4-1）、压缩后跳转失效（9.4-2）、会话内查找（9.4-9）、标题+正文统一搜索（9.4-3）、异步可取消扫描（9.4-7）。
 - L3 维持「暂不做」：本机 37 个会话、1.25 MB，扫描成本仍在毫秒级。
 - 复核基于当前 HEAD `9b4a1e5`；验证方式为代码走读、定向测试与文件统计（`~/.yy/sessions` 37 个 transcript、1.25 MB）。
+- 2026-12-23 后续批次（T3–T12）已补齐：多词 AND/引号短语、标题命中、多片段高亮、异步可取消扫描、上限/总数/分组折叠、压缩归档与跳转提示、`--tools` 保存输出、会话内 `Ctrl+F` 查找、只读工具 `search_chats`，以及 §7 四项锚点（见 §9.6、§9.7 与 §7 复核）。
 ### 9.6 搜索批次补齐（2026-12-23，任务 T3–T9）
 
 | §9.4 缺口 | 处理 | 位置 |

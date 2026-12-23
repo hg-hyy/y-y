@@ -359,8 +359,11 @@ cmd/yyrelay 142 70
 # on Ctrl+F (chatfind.go) with match stepping, count and turn highlight
 # (Ctrl+Shift+F puts /search in the composer); and the read-only
 # search_chats tool (chattool.go) mounted in normal and plan mode, with
-# tests.
-internal/app 43617 42499
+# tests; T12 anchors for the gap doc's four unverified questions (200-chat
+# scan cost, tool output share, sandbox read boundary around ~/.yy sessions,
+# tolerance of unknown content types) and a 1000-chat benchmark, plus a
+# best-of-5 timing run for the search speed test.
+internal/app 43617 42720
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
