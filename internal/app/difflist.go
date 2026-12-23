@@ -102,24 +102,11 @@ func (a *app) diffFileList() {
 	}, func(key [2]int) {
 		files := groupDiffFiles(a.diffChanges.Peek())
 		open := a.diffOpenSig().Peek()
-		rows := 0
-		for _, f := range files {
-			rows++
-			if open[f.Key] {
-				rows += len(diffVersions(f))
-			}
-		}
-		// A few rows at most: the list scrolls when a chat changed many
-		// files, leaving the diff below its room.
-		h := float32(rows*28 + 8)
-		if h > 220 {
-			h = 220
-		}
 		ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
 			ui.Text(func() string { return diffFileSummaryText(files) }).
 				Style(s.FontSize(10.5), s.TextColor(fgFaint), s.MaxLines(1))
 		})
-		ui.ScrollView().Style(s.Width(s.Fill), s.Height(h), s.MinHeight(0)).Children(func() {
+		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(1)).Children(func() {
 				for _, f := range files {
 					a.diffFileRow(f)

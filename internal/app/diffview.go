@@ -23,6 +23,14 @@ const (
 	diffSplitLayout
 )
 
+// The diff list's split: its default height above the diff, and the
+// least room either pane keeps.
+const (
+	diffListDefaultH float32 = 172
+	diffListMinH     float32 = 58
+	diffDetailMinH   float32 = 120
+)
+
 // diffChange is one change kept in the file history for the chat on show:
 // the file before and after the change, and whether an undo took it back.
 type diffChange struct {
@@ -190,10 +198,14 @@ func (a *app) diffPanel() {
 }
 
 // diffBody is the changes tab with something to show: the changed files
-// (the chat's grouped by file with their timelines, or the git source's
-// flat rows), then the change on show.
+// above, the change on show below, with a divider between them that the
+// user drags to give either pane more room. The list never grows past
+// its rows.
 func (a *app) diffBody() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+	limits := func(h int) ui.SplitLimits {
+		return ui.SplitLimits{FirstMin: diffListMinH, FirstMax: float32(h), SecondMin: diffDetailMinH}
+	}
+	sp := ui.SplitVertical(a.diffView().listH, func() {
 		ui.DynamicOn(func() int {
 			if a.diffGitSig().Get().src == srcChat {
 				return 1
@@ -206,24 +218,52 @@ func (a *app) diffBody() {
 				a.diffGitList()
 			}
 		})
-		ui.Box().Style(s.Height(1), s.Background(fgLine))
-		a.diffDetail()
+	}, a.diffDetail).
+		Limits(limits(a.diffListContentH())).
+		Reset(diffListDefaultH)
+	sp.Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0))
+	ui.Watch(func() int { return a.diffListContentH() }, func(h, _ int) {
+		sp.Limits(limits(h))
 	})
 }
 
+// diffListContentH is the height the changed files list needs for all of
+// its rows: the summary line above them and the rows, the chat's files
+// with the timelines open (30 high for a file, 26 for a version), or a
+// git source's flat rows (30 each), with the list's padding and gaps.
+func (a *app) diffListContentH() int {
+	rows, height := 0, 22+8
+	if a.diffGitSig().Get().src == srcChat {
+		files := groupDiffFiles(a.diffChanges.Get())
+		open := a.diffOpenSig().Get()
+		for _, f := range files {
+			rows++
+			height += 30
+			if open[f.Key] {
+				n := len(diffVersions(f))
+				rows += n
+				height += 26 * n
+			}
+		}
+	} else {
+		rows = len(a.diffChanges.Get())
+		height += 30 * rows
+	}
+	if rows > 0 {
+		height += rows - 1
+	}
+	return height
+}
+
 // diffGitList is a git source's list: the changed files newest first as
-// flat rows, a few at most, scrolling when there are many.
+// flat rows, scrolling when there are many.
 func (a *app) diffGitList() {
 	ui.DynamicOn(func() int { return len(a.diffChanges.Get()) }, func(n int) {
-		h := float32(n*30 + 8)
-		if h > 150 {
-			h = 150
-		}
 		ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
 			ui.Text(func() string { return diffSummaryText(a.diffChanges.Get()) }).
 				Style(s.FontSize(10.5), s.TextColor(fgFaint), s.MaxLines(1))
 		})
-		ui.ScrollView().Style(s.Width(s.Fill), s.Height(h), s.MinHeight(0)).Children(func() {
+		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(1)).Children(func() {
 				ui.For(a.diffChanges, func(c diffChange) string { return c.ID }, func(c diffChange) {
 					a.diffRow(c)
@@ -374,11 +414,17 @@ func (a *app) diffViewer(k diffViewKey, oldText, newText, path string, hunkActio
 		d.New.SetLanguage(lang)
 	}
 	a.diffState = d
+	sb := &a.diffView().sb
+	sb.reset(d)
+	d.OnView = sb.repaint
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(0, 8, 8, 8)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
 			s.Background(bgField), s.Radius(10), s.BorderWidth(1), s.BorderColor(fgBorder),
 			s.Overflow(s.Clip)).Children(func() {
-			editor.DiffView(d).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+				editor.DiffView(d).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0))
+				sb.view()
+			})
 		})
 	})
 }

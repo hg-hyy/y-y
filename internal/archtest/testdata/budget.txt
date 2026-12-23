@@ -333,7 +333,12 @@ cmd/yyrelay 142 0
 # running count; clicking it opens the card that lists every background
 # task, and the header's fold button puts the pill back (background.go,
 # tasks.go), with tests.
-internal/app 40789 40462
+# internal/app prod 40789 -> 41010, test 40462 -> 40755: the diff viewer gets
+# its own scroll bar beside it, drawn by the app so it carries no green hunk
+# marks (diffscroll.go), and the changed-files list and the diff share a
+# draggable vertical split that never grows past the list's rows
+# (diffview.go, difflist.go, diffhistory.go), with tests.
+internal/app 41010 40755
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

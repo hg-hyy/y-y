@@ -67,6 +67,11 @@ type diffViewState struct {
 	cmp  *ui.Signal[diffCompare]
 	open *ui.Signal[map[string]bool]
 	node *ui.Signal[string]
+	// listH is the height of the changed-files list above the diff, which
+	// the divider between the two panes drags; sb is the diff's own
+	// scroll bar.
+	listH *ui.Signal[float32]
+	sb    diffScrollbar
 }
 
 // diffView returns the Diff tab's view state, made on first use.
@@ -74,9 +79,10 @@ func (a *app) diffView() *diffViewState {
 	d := a.worktreeUI()
 	if d.diff == nil {
 		d.diff = &diffViewState{
-			cmp:  ui.NewSignal(diffCompare{}),
-			open: ui.NewSignalFunc[map[string]bool](map[string]bool{}, nil),
-			node: ui.NewSignal(""),
+			cmp:   ui.NewSignal(diffCompare{}),
+			open:  ui.NewSignalFunc[map[string]bool](map[string]bool{}, nil),
+			node:  ui.NewSignal(""),
+			listH: ui.NewSignal(diffListDefaultH),
 		}
 	}
 	return d.diff
