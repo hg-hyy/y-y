@@ -115,7 +115,7 @@ func (a *app) callSideEffect(next func(context.Context) (any, error), ctx contex
 		}
 		// A repeat after a successful file edit is a new action (the usual
 		// edit-then-rerun-tests loop), not a duplicate side effect.
-		if dup := led.Duplicate(name, digest, now, pol.DedupeWindow); dup != nil && !led.WrittenSince(dup.At) {
+		if dup := led.Duplicate(name, digest, now, pol.DedupeWindow); dup != nil && !led.WrittenSince(dup) {
 			if replayableSideEffect(name) {
 				applog.Printf("side-effect digest replay: %s call %s repeats %s; returning its recorded result", name, callID, dup.CallID)
 				return dup.Result, nil

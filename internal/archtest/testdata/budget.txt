@@ -365,7 +365,8 @@ cmd/yyrelay 142 70
 # best-of-5 timing run for the search speed test.
 # internal/app test 42499 -> 42720: gap §7 anchor tests and the 1000-chat
 # benchmark, with a best-of-5 run in the search speed test.
-internal/app 43617 42720
+# internal/app test 42720 -> 42738: race build-tag files and the race-aware search timing budget.
+internal/app 43617 42738
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -546,7 +547,8 @@ internal/audit 677 401
 # internal/charset: text decoding for fetched pages - GB2312/GBK/GB18030
 # picked from the Content-Type header or a <meta> charset in the first 2 KB,
 # any other charset read as UTF-8 (charset.go), with charset_test.go.
-internal/charset 45 38
+# internal/charset test 38 -> 65: FuzzDecode fuzz target keeps ASCII inputs intact.
+internal/charset 45 65
 # internal/compact prod 174 -> 181, test 160 -> 192: the default recent history
 # kept on a small window is capped at a quarter of the window, with
 # TestSmallWindowKeepsAQuarter.
@@ -710,7 +712,8 @@ internal/models 189 179
 # workspace (shellwrite.go), with red-line and shell-write cases.
 # internal/policy prod 2980 -> 2982: library_add is a network and write tool
 # (network.go, policy.go).
-internal/policy 2982 1313
+# internal/policy test 1313 -> 1351: FuzzExplain and FuzzShellSegments fuzz targets.
+internal/policy 2982 1351
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -763,7 +766,8 @@ internal/seal 189 90
 # (style.go: NormalizeStyle and StyleNote for cute/lively/strict, empty for
 # the default tone) with their budget tests in style_test.go.
 # internal/prompt test 681 -> 682: budget mask covers Library (11 switches), full-open pin names 49 tools, budgets raised to 1700/1750.
-internal/prompt 639 682
+# internal/prompt test 682 -> 714: benchmarks for DefaultInstructions and full-open instructions.
+internal/prompt 639 714
 # internal/relay: yy's blind relay server ("yy-relay/1"): Ed25519 challenge-
 # response host registration keyed by key hash, optional shared token,
 # one-time 20s tickets handed to the host over the control connection,
@@ -822,7 +826,8 @@ internal/remoteclient 873 403
 # internal/resilience prod 585 -> 600: Ledger.WrittenSince reports whether a
 # successful write_file/edit_file outcome came after an earlier call, so a
 # repeat after an edit is a new action, not a duplicate side effect.
-internal/resilience 600 421
+# internal/resilience prod 600 -> 613, test 421 -> 440: WrittenSince compares ledger order so same-tick edits count as writes.
+internal/resilience 613 440
 # internal/sandbox prod 175 -> 243, test 184 -> 282: N2 file-layer refusal to write
 # ~/.yy data in every mode and tests.
 # internal/sandbox prod 243 -> 393, test 282 -> 408: N8 handle-based OpenWrite
@@ -1017,7 +1022,8 @@ internal/orchestrator 1769 987
 # internal/transcript prod 1338 -> 1467: ArchiveItems and ReadArchive keep
 # compacted-out turns searchable in transcript.archive.jsonl, idempotent by
 # message hash; covered by the chat search tests.
-internal/transcript 1467 1026
+# internal/transcript test 1026 -> 1074: ReadItems benchmark on a 100-turn transcript.
+internal/transcript 1467 1074
 # internal/webclient: page-read HTTP client that retries once on classical
 # TLS curves after a handshake timeout and remembers the host for the rest of
 # the process, with webclient_test.go.

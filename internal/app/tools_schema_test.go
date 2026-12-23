@@ -56,9 +56,9 @@ func TestToolSchemaBudget(t *testing.T) {
 	}
 	// The budget: descriptions plus schemas, all tools together. Raise it on
 	// purpose when a tool really needs more words.
-	budget := 12314 // 12314 measured without the desktop group, including the four library tools, open_artifact's yy.send note, fanout, ask_user's questions, the three background task tools and the three work-log tools
+	budget := 12890 // 12890 measured without the desktop group, including the four library tools, open_artifact's yy.send note, fanout, ask_user's questions, search_chats (576), the three background task tools and the three work-log tools
 	if desktop.Supported() {
-		budget = 15601 // 15601 measured, including the four library tools, open_artifact's yy.send note, fanout (599), ask_user's questions (815), the nine desktop_* tools, the three background task tools and the three work-log tools
+		budget = 16177 // 16177 measured, including the four library tools, open_artifact's yy.send note, fanout (599), ask_user's questions (815), search_chats (576), the nine desktop_* tools, the three background task tools and the three work-log tools
 	}
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)

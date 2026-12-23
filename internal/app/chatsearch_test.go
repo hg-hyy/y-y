@@ -391,7 +391,8 @@ func TestChatSearchSnippet(t *testing.T) {
 }
 
 // TestChatSearchIsFast searches 42 chats of about 1 MB in total, the size of
-// a real profile, and wants the scan under 200 ms.
+// a real profile, and wants the scan under 200 ms (2 s under -race, whose
+// instrumentation slows every scan several times over).
 func TestChatSearchIsFast(t *testing.T) {
 	isolateProfile(t)
 	a, _ := searchWindow(t)
@@ -430,7 +431,11 @@ func TestChatSearchIsFast(t *testing.T) {
 			t.Fatalf("search = %+v skipped %d err %v", hits, skipped, err)
 		}
 	}
-	if elapsed > 200*time.Millisecond {
-		t.Fatalf("searching 42 chats took %v, want under 200ms", elapsed)
+	budget := 200 * time.Millisecond
+	if raceEnabled {
+		budget = 2 * time.Second
+	}
+	if elapsed > budget {
+		t.Fatalf("searching 42 chats took %v, want under %v", elapsed, budget)
 	}
 }

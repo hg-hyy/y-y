@@ -381,6 +381,25 @@ func TestLedgerDigestIndex(t *testing.T) {
 	if dup := l.Duplicate("write_file", d, now.Add(time.Minute), 0); dup != nil {
 		t.Fatalf("Duplicate with the window off = %+v, want nil", dup)
 	}
+	// Two calls can finish in the same clock tick: an edit recorded after a
+	// bash call still counts as a write since that earlier call.
+	d3 := Digest(`{"command":"go test ./..."}`)
+	if _, err := l.Begin("c3", "bash", d3, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Complete("c3", "ok", false, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	dup3 := l.Duplicate("bash", d3, now.Add(time.Minute), 10*time.Minute)
+	if _, err := l.Begin("c4", "edit_file", Digest(`{"path":"a.go"}`), now); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Complete("c4", "Edited a.go", false, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if dup3 == nil || !l.WrittenSince(dup3) {
+		t.Fatalf("WrittenSince(same-tick dup) = %v, want true (dup=%+v)", l.WrittenSince(dup3), dup3)
+	}
 	if err := l.Close(); err != nil {
 		t.Fatal(err)
 	}

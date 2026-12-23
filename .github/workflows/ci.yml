@@ -42,7 +42,18 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        run: go test ./... -count=1 -timeout 30m
+        run: go test ./... -count=1 -timeout 30m -coverprofile=coverage.txt -covermode=set
+
+      - name: Coverage ratchet
+        run: python scripts/coverage_ratchet.py coverage.txt
+
+      - name: Upload coverage profile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-profile
+          path: coverage.txt
+          if-no-files-found: ignore
 
   mobile:
     name: Mobile module (windows-amd64)
@@ -68,6 +79,48 @@ jobs:
       - name: Build mobile module
         working-directory: mobile
         run: go build ./...
+
+  linux:
+    name: Test (linux-amd64)
+    # Windows runs the whole tree; this job runs the packages whose tests are
+    # platform-neutral or have Linux branches (policy, prompt, transcript,
+    # tools, sandbox, ossandbox Landlock, platform, ...) so the Linux paths
+    # are exercised on every push and pull request too. The remaining
+    # Windows-only packages stay covered by the Test job above.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test Linux-relevant packages
+        run: >
+          go test
+          ./internal/policy
+          ./internal/prompt
+          ./internal/transcript
+          ./internal/approval
+          ./internal/tools
+          ./internal/toolsurface
+          ./internal/sandbox
+          ./internal/ossandbox
+          ./internal/platform
+          ./internal/compact
+          ./internal/session
+          ./internal/audit
+          ./internal/models
+          ./internal/guard
+          ./internal/library
+          ./internal/charset
+          ./internal/webclient
+          ./internal/eval
+          -count=1 -timeout 25m
 
   gates:
     name: Gates (windows-amd64)
@@ -119,13 +172,24 @@ jobs:
         # a reason unrelated to the code.
         shell: pwsh
         run: |
-          # The runner ships MinGW gcc 15 (LLVM 20's lld-link rejects the -T
-          # debug script Go passes on Windows). Locally clang works too.
-          $env:PATH = "C:\mingw64\bin;C:\msys64\mingw64\bin;$env:PATH"
+          # Probe for gcc instead of trusting one fixed runner path: the
+          # runner ships MinGW gcc 15 (LLVM 20's lld-link rejects the -T
+          # debug script Go passes on Windows); a local MSYS2/MinGW may put
+          # it elsewhere. Locally clang works too.
+          foreach ($dir in @("C:\mingw64\bin", "C:\msys64\mingw64\bin")) {
+            if (Test-Path (Join-Path $dir "gcc.exe")) {
+              $env:PATH = "$dir;$env:PATH"
+              break
+            }
+          }
+          if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
+            Write-Host "::error::gcc not found; install MinGW-w64 gcc or add it to PATH"
+            exit 1
+          }
           gcc --version | Select-Object -First 1
           $env:CGO_ENABLED = "1"
           $env:CC = "gcc"
-          go test -race ./internal/... -count=1 -timeout 45m *> race.log
+          go test -race ./internal/... ./cmd/... -count=1 -timeout 45m *> race.log
           $code = $LASTEXITCODE
           Get-Content race.log -Tail 80
           if ($code -ne 0) {
@@ -142,13 +206,13 @@ jobs:
           if-no-files-found: ignore
 
   golden:
-    name: Visual baselines (windows-amd64, manual)
-    # Pixel comparison depends on the runner's fonts, so this job runs only
-    # when dispatched by hand (workflow_dispatch) and never gates a push or
-    # pull request: a mismatch uploads the *.got.png frames for a look
-    # instead. Gate on a machine that owns the baselines with
+    name: Visual baselines (windows-amd64, advisory)
+    # Pixel comparison depends on the runner's fonts, so this job is advisory:
+    # it runs on pull requests and by hand, keeps continue-on-error, and a
+    # mismatch uploads the *.got.png frames for a look instead of failing the
+    # PR. Gate on a machine that owns the baselines with
     # YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$' -count=1.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -176,6 +240,35 @@ jobs:
           path: internal/app/testdata/golden/*.got.png
           if-no-files-found: ignore
 
+  static-analysis:
+    name: Static analysis (advisory)
+    # Pinned staticcheck and govulncheck, advisory for now: findings are shown
+    # in the job log without blocking a PR until they are triaged. Nightly
+    # runs govulncheck on a schedule (see nightly.yml).
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: staticcheck
+        continue-on-error: true
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.6.1
+          staticcheck ./...
+
+      - name: govulncheck
+        continue-on-error: true
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          govulncheck ./...
+
   build:
     name: Build (windows-amd64)
     runs-on: windows-latest
@@ -201,7 +294,7 @@ jobs:
           ./yy.exe --version
 
   cross-build:
-    name: Cross-build (linux-amd64)
+    name: Cross-build (linux-amd64, darwin-arm64)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -216,6 +309,9 @@ jobs:
 
       - name: Build all packages for linux/amd64
         run: GOOS=linux GOARCH=amd64 go build ./...
+
+      - name: Build all packages for darwin/arm64
+        run: GOOS=darwin GOARCH=arm64 go build ./...
 
   pr-evidence:
     name: PR evidence (pull_request)
@@ -237,7 +333,9 @@ jobs:
           fetch-depth: 0
 
       - name: Self-test the gate
-        run: python3 scripts/auto-pr/test_check_pr.py
+        run: |
+          python3 scripts/auto-pr/test_check_pr.py
+          python3 scripts/auto-pr/test_scripts.py
 
       - name: Check PR body, risk tier and evidence
         env:

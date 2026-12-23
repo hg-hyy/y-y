@@ -19,7 +19,7 @@ import (
 // group table: whether the tool is wrapped in the approval flow.
 var wantApprovalRequired = map[string]bool{
 	"read_file": false, "write_file": true, "edit_file": true, "bash": true,
-	"open_artifact": false, "calculate": false, "rg": false, "fetch_url": true, "web_search": true,
+	"open_artifact": false, "calculate": false, "rg": false, "search_chats": false, "fetch_url": true, "web_search": true,
 	"now": false, "ask_user": false, "bash_async": true, "task_status": false, "task_stop": false,
 
 	"browser_open": true, "browser_snapshot": true, "browser_screenshot": true,
@@ -50,7 +50,7 @@ var wantApprovalRequired = map[string]bool{
 // to every tool in the group table.
 var wantRememberable = map[string]bool{
 	"read_file": true, "write_file": true, "edit_file": true, "bash": true,
-	"open_artifact": true, "calculate": true, "rg": true, "fetch_url": true, "web_search": true,
+	"open_artifact": true, "calculate": true, "rg": true, "search_chats": true, "fetch_url": true, "web_search": true,
 	"now": true, "ask_user": true, "bash_async": true, "task_status": true, "task_stop": true,
 
 	"browser_open": true, "browser_snapshot": true, "browser_screenshot": true,
@@ -172,14 +172,14 @@ func toolsPromptLine(text string) string {
 	return ""
 }
 
-// TestDefaultSurfaceBudget keeps the default tool surface small: at most 14
+// TestDefaultSurfaceBudget keeps the default tool surface small: at most 15
 // tools, at most 6,500 schema characters and at most 11 non-rememberable
-// tools; the full-open surface stays at 49 tools and 15,601 schema
+// tools; the full-open surface stays at 50 tools and 16,177 schema
 // characters.
 func TestDefaultSurfaceBudget(t *testing.T) {
 	def := toolsurface.DefaultNames()
-	if len(def) > 14 {
-		t.Fatalf("default surface has %d tools, want at most 14: %v", len(def), def)
+	if len(def) > 15 {
+		t.Fatalf("default surface has %d tools, want at most 15: %v", len(def), def)
 	}
 	defChars := toolSchemaChars(config{})
 	if defChars > 6500 {
@@ -196,12 +196,12 @@ func TestDefaultSurfaceBudget(t *testing.T) {
 	}
 
 	full := toolsurface.Names()
-	if len(full) > 49 {
-		t.Fatalf("full surface has %d tools, want at most 45", len(full))
+	if len(full) > 50 {
+		t.Fatalf("full surface has %d tools, want at most 50", len(full))
 	}
 	fullChars := toolSchemaChars(fullToolConfig())
-	if fullChars > 15601 {
-		t.Fatalf("full schema size = %d characters, want at most 15601", fullChars)
+	if fullChars > 16177 {
+		t.Fatalf("full schema size = %d characters, want at most 16177", fullChars)
 	}
 	t.Logf("default surface: %d tools, %d schema chars, %d non-rememberable; full: %d tools, %d schema chars",
 		len(def), defChars, nonRememberable, len(full), fullChars)

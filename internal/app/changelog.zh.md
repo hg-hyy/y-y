@@ -21,6 +21,12 @@ yy 每个版本的变化。版本小节会作为更新窗口与设置页显示�
 - 资料库页：「最近 / 我的资料」分组、类型筛选（全部类型、网页、文件）、搜索框与「新建」（添加网页地址或选择文件）列出当前聊天目录 `.yy/library` 中的条目（名称、类型、位置、访问时间），点击在面板中打开条目的 Markdown；目录尚无资料库时打开页面不会创建它。
 - 产物与回复链接：`.ps1`、`.bat`、`.cmd` 产物卡片的右键菜单提供「在终端中执行」，在脚本所在目录打开面板终端标签运行（`.ps1` 用 PowerShell `-ExecutionPolicy Bypass -File`，批处理用 `cmd /c`）；回复中的文件链接悬浮时显示完整路径，右键菜单提供 打开 / 打开文件夹 / 另存为… / 分享给好友（复制路径）/ 添加到对话（聊天目录内用 `@` 引用，目录外用行内代码路径）；网页链接提供 在浏览器中打开 / 复制链接。
 
+- 聊天搜索 v2：`/search` 中未加引号的每个词都必须命中（AND），`"引号短语"` 作为一个整体匹配；同时搜索会话标题（标为 `title`）；每条消息最多给出 3 个片段并高亮所有命中词；最多保留 200 条命中，底部显示 `Showing first N of M matches.`；按会话分组且组头可折叠，关闭面板即清空；扫描在后台运行，`Esc` 可取消（`Search cancelled.`）；压缩前把即将离开窗口的轮次归档到 `transcript.archive.jsonl`（按消息哈希去重）使其仍可搜索，来自归档的命中提示该轮已被压缩出窗口；`--tools` 额外搜索保存的输出（`outputs/pruned-*.txt`），并跳过 `journal.jsonl` 与 `transcript.last_good.json` 以免同一命中重复计数。
+- 会话内查找与 `search_chats`：`Ctrl+F` 在输入框上方打开当前会话的查找条（忽略大小写、`n/m` 计数与片段、`Enter` / `Shift+Enter` 上下步进、`Esc` 关闭并归还焦点、命中轮次整行高亮并滚动到该轮），`Ctrl+Shift+F` 仍把 `/search ` 预填进输入框；新增只读工具 `search_chats`（核心工具组，`/plan` 也只读可用），按关键词（每个词都要命中，可用引号短语）搜索历史会话的标题、消息、归档轮次与可选的工具数据（`include_tools`、`include_side`、`limit` 1–20，默认 10），返回会话 id、轮次与不超过 160 字符的单行片段。全开工具面增至 50 个工具，默认面增至 15 个。
+- 提示词与工作规则：`/plan` 要求列出假设、歧义、取舍与每一步的验证方式；`/init` 的 AGENTS.md 起始模板新增四条工作规则（动手前先说明假设、优先最小可行改动、声称完成前先验证、沿用用户的语言与格式）；提示词测试钉住 `Library` 工具组、指令长度预算与全开 50 个工具的工具行。
+- CI 与测试：CI 新增 `mobile` 作业在独立的 `mobile/` 模块中运行 `go test ./mobile`；新增 `Test (linux-amd64)` 作业运行平台无关包；覆盖率 profile 配每包棘轮（`scripts/coverage_ratchet.py`，基线 `scripts/coverage_baseline.json`，容差 1.0 个百分点）；新增建议性的静态分析作业（`staticcheck`、`govulncheck`）、PR 可触发且不阻塞的视觉基线作业与 `darwin/arm64` 交叉构建；race 作业运行前先定位 `gcc.exe`，范围扩到 `./cmd/...`；新增 nightly 工作流运行 race、短时 fuzz（`FuzzExplain`、`FuzzShellSegments`、`FuzzDecode`）与 `govulncheck`；dependabot 监视根模块、`mobile` 模块与 GitHub Actions；`cmd/yyrelay` 增加首批测试（`main_test.go`），`scripts/auto-pr/test_scripts.py` 覆盖 `risk_tier.py`、`guard.py` 与 `gh.py`；prompt 与 transcript 增加基准测试。
+- 副作用重复判定：重复检查改为按账本顺序而非时间戳比较写入，编辑与它之前的 bash 调用落在同一时钟刻度内时仍算作写入，先编辑再重跑的循环可以正常再次运行。
+
 ## 0.2.1
 
 加固红线、审批与上下文压缩，并让测试门禁更快、更诚实。

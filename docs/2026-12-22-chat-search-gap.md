@@ -139,9 +139,9 @@ if c.sid == arg || strings.HasPrefix(strings.ToLower(c.sid), low) ||
 
 1. 只做 L1：`chatsView` 加过滤输入，一条测试覆盖大小写与中文子串。**（复核：已完成，见 §9。）**
 2. 做 L2：`/search` 扫 `transcript.json`，排除 side、跳过坏文件、回车跳转，性能断言 < 200 ms。**（复核：已完成，见 §9；验收 1 弱满足、验收 6 偶发超时。）**
-3. 先量再定 L3：造 500 个会话压测扫描耗时，据此定阈值。**（复核：未做。）**
-4. 把"agent 检索历史"做成显式只读工具（返回片段 + 会话 id + 轮次），而不是放开沙箱。**（复核：未做，仍是最重要的结构性缺口。）**
-5. 让压缩后的历史仍可搜索：`compactHistory` 当前用摘要替换 `transcript.json`（`last_good` 同步为新内容），被折叠的旧正文离开搜索范围；把 pruned 输出纳入范围或另存可搜索原文，见 §9.4 第 1 条。
+3. 先量再定 L3：造 500 个会话压测扫描耗时，据此定阈值。**（复核：已量，见 §7 复核第 1 条——千会话 3.23 s，L3 维持暂不做。）**
+4. 把"agent 检索历史"做成显式只读工具（返回片段 + 会话 id + 轮次），而不是放开沙箱。**（复核：已完成，`search_chats`，见 §9.7。）**
+5. 让压缩后的历史仍可搜索：`compactHistory` 当前用摘要替换 `transcript.json`（`last_good` 同步为新内容），被折叠的旧正文离开搜索范围；把 pruned 输出纳入范围或另存可搜索原文，见 §9.4 第 1 条。**（复核：已完成，压缩前写 `transcript.archive.jsonl` 并纳入搜索，见 §9.6。）**
 
 ## 9. 复核（2026-12-23，HEAD `9b4a1e5`）
 
@@ -169,6 +169,8 @@ L3 未做，符合文档「现在不做」的结论。
 1. **§3 结构性缺口仍在**：`agent_tools.go` 工具清单无会话检索工具；`rg` 仍受 `guard().CheckRead` 工作区沙箱限制。§8 第 4 条（只读历史检索工具）未做。
 2. **§7 四项未验证**仍无测试锚点：千会话扫描成本、tool 输出体积占比、工作区设在 `~/.yy` 下的边界、`Contents` 结构跨版本稳定性。
 3. **验收 6 测试不稳定**：全量并行负载下 `TestChatSearchIsFast` 偶发 221 ms 超 200 ms（单跑通过）。
+
+**后续状态（2026-12-23，T10–T12）**：以上三项均已落地——只读工具 `search_chats`（§9.7）、§7 四项测试锚点（§7 复核）、`TestChatSearchIsFast` 计时稳定化与锚点测试（`chatsearch_anchors_test.go`，`78e6079`）。
 
 ### 9.4 复核新发现的缺口
 
@@ -204,9 +206,9 @@ L3 未做，符合文档「现在不做」的结论。
 | 8 覆盖范围外 | `--tools` 额外搜 `outputs/pruned-*.txt`（≤8 MB，标 `saved output`）。**明确排除** `journal.jsonl`（重复 transcript 里已有的工具结果）与 `transcript.last_good.json`（`transcript.json` 的副本），避免同一命中重复计数；附件/图片内容仍不搜 | `scanOutputs`、`messageTexts` |
 | 10 关闭面板不清 hits / 无折叠高亮 | 关闭清空 hits/sel/footer/collapsed；组头折叠与命中词背景高亮已做 | `closeSearchPanel`、`searchPanel` |
 
-仍未做（见 §9.3）：只读历史检索工具（9.3-1，任务 T11）、§7 四项测试锚点（9.3-2，任务 T12）、`TestChatSearchIsFast` 负载稳定性（9.3-3，任务 T12）、会话内 Ctrl+F 查找（9.4-9，任务 T10）。
+仍未做（见 §9.3）：只读历史检索工具（9.3-1，任务 T11）、§7 四项测试锚点（9.3-2，任务 T12）、`TestChatSearchIsFast` 负载稳定性（9.3-3，任务 T12）、会话内 Ctrl+F 查找（9.4-9，任务 T10）。以上四项已由 T10–T12 完成，见 §9.7 与 §7 复核。
 
 ### 9.7 会话内查找与只读检索工具（2026-12-23，任务 T10–T11）
 
 - **T10 会话内查找（§9.4-9）**：`Ctrl+F` 不再预填 `/search`，改为打开输入框上方的查找条（`internal/app/chatfind.go`）：输入即忽略大小写查找当前会话所有轮次文本，显示 `n/m` 计数与片段，命中轮次整行背景高亮并滚动到该轮；`Enter` 下一个、`Shift+Enter` 上一个、`Esc` 关闭并把焦点还给输入框；无命中显示 `No matches`。全局搜索仍是 `/search` 命令，`Ctrl+Shift+F` 把 `/search ` 预填进输入框。局限：高亮是命中轮次的整行底色，未在 markdown 渲染文本内逐字符高亮。
-- **T11 只读会话检索工具（§3/§8.4）**：新增 `search_chats`（`internal/app/chattool.go`，输入 `internal/tools.ChatSearchInput`：`query`、`include_tools`、`include_side`、`limit` 默认 10、上限 20），复用 `/search` 的扫描（含标题、归档轮次与 `--tools` 对应开关），返回 `标题 (chat <sid>, turn N[, archived|title|saved output]): 片段`，片段压成单行并截到 160 字符，不返回整文件；空查询返回 `query is required`。它属于核心工具组（`internal/toolsurface`），默认与全开都挂载，`planTools()`/`toolNames()` 只读清单也包含，`describe_call.go`/`envelope.go`/`tools_settings.go` 同步；全开工具数 49→50，默认 14→15，golden 指纹变化留待 T15 决策。
+- **T11 只读会话检索工具（§3/§8.4）**：新增 `search_chats`（`internal/app/chattool.go`，输入 `internal/tools.ChatSearchInput`：`query`、`include_tools`、`include_side`、`limit` 默认 10、上限 20），复用 `/search` 的扫描（含标题、归档轮次与 `--tools` 对应开关），返回 `标题 (chat <sid>, turn N[, archived|title|saved output]): 片段`，片段压成单行并截到 160 字符，不返回整文件；空查询返回 `query is required`。它属于核心工具组（`internal/toolsurface`），默认与全开都挂载，`planTools()`/`toolNames()` 只读清单也包含，`describe_call.go`/`envelope.go`/`tools_settings.go` 同步；全开工具数 49→50，默认 14→15；golden 指纹已随 T13 重录为 `a29be4830b591795`（`internal/eval/testdata/baseline.json`，干净工作树录制），提示词预算与 T15 决策见 `docs/2026-12-23-test-ci-audit.md`。

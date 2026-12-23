@@ -275,13 +275,26 @@ func (l *Ledger) Records() []Record {
 }
 
 // WrittenSince reports whether a successful write_file or edit_file outcome
-// was recorded after t: the workspace changed since the earlier call, so
+// was recorded after dup: the workspace changed since the earlier call, so
 // repeating the same call is a new action, not a duplicate side effect.
-func (l *Ledger) WrittenSince(t time.Time) bool {
+// Records are compared in ledger order rather than by timestamp, because two
+// calls can finish within the same clock tick.
+func (l *Ledger) WrittenSince(dup *Record) bool {
+	if dup == nil {
+		return false
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for _, r := range l.records {
-		if r.Phase == PhaseOutcome && !r.Failed && r.At.After(t) &&
+	seen := false
+	for _, id := range l.order {
+		if id == dup.CallID {
+			seen = true
+			continue
+		}
+		if !seen {
+			continue
+		}
+		if r := l.records[id]; r != nil && r.Phase == PhaseOutcome && !r.Failed &&
 			(r.Tool == "write_file" || r.Tool == "edit_file") {
 			return true
 		}
