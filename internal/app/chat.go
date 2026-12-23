@@ -59,6 +59,9 @@ type turn struct {
 	think     *ui.Signal[string]
 	thinkOpen *ui.Signal[bool]
 	stepsOpen *ui.Signal[bool]
+	// changesOpen is whether the change card under a finished reply lists
+	// every changed file rather than its first few.
+	changesOpen *ui.Signal[bool]
 	// atts are the images pasted with this message, shown in its bubble.
 	atts []*attachment
 	// note is a system line shown above the reply, such as the note that

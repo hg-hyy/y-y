@@ -304,7 +304,12 @@ cmd/yyrelay 142 0
 # interface language after each test (a test that switches to Chinese no
 # longer changes what the next one sees) and TestChatSearchIsFast takes the
 # best of three runs so one stalled run on a busy machine does not fail it.
-internal/app 40228 40116
+# internal/app prod 40228 -> 40287, test 40116 -> 40180: the settings sheet
+# keeps the plain arrow pointer when dragged by its title bar and shows the
+# corner grip's dots only while the pointer is over it, and the change card
+# under a reply unfolds every changed file from its title (turnchanges.go,
+# settings.go, settingsbox.go, chat.go, and their tests).
+internal/app 40287 40180
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

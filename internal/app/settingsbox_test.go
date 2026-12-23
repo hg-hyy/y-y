@@ -3,6 +3,7 @@ package app
 import (
 	"testing"
 
+	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -102,5 +103,40 @@ func TestSettingsDialogMovesAndResizes(t *testing.T) {
 	tt.Frame()
 	if got := box(); got != (settingsBox{X: 120, Y: 70, W: 880, H: 620}) {
 		t.Fatalf("reopened box = %+v", got)
+	}
+}
+
+// TestSettingsSheetCursorAndGrip checks dragging the title bar leaves the
+// plain arrow pointer and the corner grip shows its dots only while the
+// pointer is over it.
+func TestSettingsSheetCursorAndGrip(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark", Language: "en"})
+	a.openSettingsOn(settingsModelTab)
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	st := a.settingsState()
+
+	// The title bar: the plain arrow, not a move cross.
+	tt.MoveTo(ui.Point{X: 700, Y: 93})
+	if got := tt.Cursor(); got != style.CursorDefault {
+		t.Fatalf("title bar cursor = %v, want the default arrow", got)
+	}
+	// The grip sits at the sheet's bottom right corner, 120+880-16 by
+	// 70+620-16: it is bare at rest and shows its dots under the pointer.
+	if st.gripHover {
+		t.Fatal("the grip shows at rest")
+	}
+	tt.MoveTo(ui.Point{X: 992, Y: 682})
+	if !st.gripHover {
+		t.Fatal("the grip does not show while the pointer is over it")
+	}
+	if got := tt.Cursor(); got != style.CursorResizeNWSE {
+		t.Fatalf("grip cursor = %v, want the resize pointer", got)
+	}
+	tt.MoveTo(ui.Point{X: 500, Y: 300})
+	if st.gripHover {
+		t.Fatal("the grip still shows after the pointer left it")
 	}
 }

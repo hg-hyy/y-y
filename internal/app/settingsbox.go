@@ -30,6 +30,9 @@ type settingsState struct {
 	dragFrom ui.Point
 	dragging bool
 	resizing bool
+	// gripHover is whether the pointer is over the corner grip, which
+	// shows its dots only then.
+	gripHover bool
 
 	modelListRev *ui.Signal[int]
 	editOpen     *ui.Signal[bool]
@@ -177,7 +180,8 @@ func (st *settingsState) resizeSettings(ev ui.PointerEvent, size func() ui.Size)
 	}
 }
 
-// settingsGripDraw paints the corner grip: three dots along the corner.
+// settingsGripDraw paints the corner grip: three dots along the corner,
+// while the pointer is over the grip.
 func settingsGripDraw(p *ui.Painter, r ui.Rect) {
 	for i := float32(0); i < 3; i++ {
 		p.Fill(ui.Rect{X: r.X + r.W - 5 - i*4, Y: r.Y + r.H - 4, W: 3, H: 3}, fgFaint, 1)

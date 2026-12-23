@@ -55,8 +55,9 @@ func TestTurnFileChanges(t *testing.T) {
 }
 
 // TestTurnChangesCard checks a finished reply that changed files shows the
-// summary card with at most three files, folds the rest into a count, and
-// opens the Changes tab from its footer.
+// summary card with at most three files folded and a count of the rest,
+// that its title unfolds every file and folds them back, and that its
+// footer opens the Changes tab.
 func TestTurnChangesCard(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
@@ -87,8 +88,35 @@ func TestTurnChangesCard(t *testing.T) {
 		t.Fatalf("the card does not list the third file: %q", tt.Texts())
 	}
 	if tt.HasExactText("file4.go") {
-		t.Fatal("the card listed more than three files")
+		t.Fatal("the folded card listed more than three files")
 	}
+
+	// The title row unfolds the rest of the files.
+	if err := tt.Click("Changed 4 files"); err != nil {
+		t.Fatalf("press the card title: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasExactText("file4.go") {
+		t.Fatalf("the unfolded card does not list file4.go: %q", tt.Texts())
+	}
+	if tt.HasText("and 1 more files") {
+		t.Fatalf("the unfolded card still counts the hidden files: %q", tt.Texts())
+	}
+	for _, want := range []string{"file1.go", "file2.go", "file3.go", "View changes"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the unfolded card lacks %q: %q", want, tt.Texts())
+		}
+	}
+
+	// The title row folds them back.
+	if err := tt.Click("Changed 4 files"); err != nil {
+		t.Fatalf("press the card title again: %v", err)
+	}
+	tt.Frame()
+	if tt.HasExactText("file4.go") || !tt.HasText("and 1 more files") {
+		t.Fatalf("the folded card = %q, want three files and a count", tt.Texts())
+	}
+
 	if err := tt.Click("View changes"); err != nil {
 		t.Fatalf("View changes: %v", err)
 	}

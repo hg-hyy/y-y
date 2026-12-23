@@ -110,7 +110,6 @@ func (a *app) settingsDialog() {
 			// heading row moves the sheet while the pointer holds it.
 			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Height(46), s.Align(s.Center), s.Padding(0, 18),
-					s.Cursor(s.CursorMove),
 					s.BorderWidth(0, 0, 1, 0), s.BorderColor(fgLine)).
 					OnPointer(func(ev ui.PointerEvent) { st.dragSettings(ev, winSize) }).
 					Children(func() {
@@ -126,9 +125,20 @@ func (a *app) settingsDialog() {
 				})
 			})
 		})
-		// The corner grip: dragging it resizes the sheet.
-		ui.Box().Style(settingsGripStyle()).Draw(settingsGripDraw).
+		// The corner grip: dragging it resizes the sheet, and its dots
+		// show only while the pointer is over it.
+		grip := ui.Box().Style(settingsGripStyle()).
+			Label(tr("Resize settings", "调整设置窗口大小")).
 			OnPointer(func(ev ui.PointerEvent) { st.resizeSettings(ev, winSize) })
+		grip.OnHover(func(in bool) {
+			st.gripHover = in
+			grip.Repaint()
+		})
+		grip.Draw(func(p *ui.Painter, r ui.Rect) {
+			if st.gripHover {
+				settingsGripDraw(p, r)
+			}
+		})
 	})
 }
 
