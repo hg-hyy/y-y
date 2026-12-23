@@ -1541,3 +1541,10 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   - Delete-merge-retire list：无删除；`runtime.FetchText` 原内联 HTTP 客户端被 `internal/webclient` 取代、`library` 的解码改为调用 `internal/charset`（同一功能抽取）。
   - Verdict：`admit trimmed`。
 - **提交切分**：一条 `feat: add the optional library tool group`（`internal/library/*`、`internal/charset/*`、`internal/webclient/*`、`internal/app/librarytools.go`、`librarytools_test.go`、`agent_tools.go`、`configtools.go`、`settingsio.go`、`tools_settings.go`、`tools_schema_test.go`、`toolsurface_test.go`、`view.go`、`internal/approval/allow.go`、`caps.go`、`remember_test.go`、`internal/policy/network.go`、`policy.go`、`internal/runtime/tools.go`、`runtime_test.go`、`htmltext_test.go`、`internal/tools/inputs.go`、`internal/toolsurface/groups.go`、`groups_test.go`、`internal/eval/testdata/baseline.json`、`internal/archtest/testdata/budget.txt`、`docs/generated/facts.md`、`README.md`、`docs/security.md`、`docs/handover.md`、`docs/handover-log.md`、`CHANGELOG.md`、`internal/app/changelog.md`、`internal/app/changelog.zh.md`）。
+
+## 117. 2026-12-23 本机 `-race` 复测（clang 代替 gcc）
+
+- 本机 `CGO_ENABLED=0` 且无 gcc；PATH 里有 scoop 的 LLVM clang（`scoop/apps/llvm/current/bin/clang.exe`），以 `CC=clang CGO_ENABLED=1 go test -race` 可跑通（仅 `lld-link: warning ... _errno LNK4217` 链接告警，不影响结果）。
+- 本轮改动涉及的 9 个包全部通过：`internal/charset`（3.229s）、`internal/webclient`（4.287s）、`internal/library`（3.993s）、`internal/approval`（19.831s）、`internal/policy`（5.832s）、`internal/runtime`（2.709s）、`internal/tools`（29.701s）、`internal/toolsurface`（1.809s）、`internal/eval`（2.418s），均 `-count=1`。
+- `internal/app` 未在本机跑 `-race`（非竞态全量已 20 分钟以上，竞态更久）；CI 的 `Race detector (windows-amd64)` 作业仍以 MinGW gcc 跑 `go test -race ./internal/... -timeout 45m` 覆盖。
+- 复现命令：`CC=clang CGO_ENABLED=1 go test -race ./internal/charset ./internal/webclient ./internal/library ./internal/approval ./internal/policy ./internal/runtime ./internal/tools ./internal/toolsurface ./internal/eval -count=1`。
