@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-23 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§115）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-23 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§117）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -116,7 +116,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   6. **窗口快捷键、人设、后续推荐、记忆编辑与文件修改开关（P1/P2/P3，§115）**：`shortcutConfig` 新增 11 个窗口快捷键（`Esc` 停止生成、`Ctrl+F` 搜索、`Ctrl+,` 设置、`Ctrl+B`/`Ctrl+J` 可改、`F11` 全屏、`Ctrl+Alt+Q` 截图、`Ctrl+Alt+Up/Down` 上下聊天、`Ctrl+Alt+L` 定位当前聊天、`Ctrl+D` 语音切换），通用页「窗口快捷键」卡片带筛选与恢复默认；「人设」（默认空）、「用户指令」（读写既有 `~/.yy/AGENTS.md`）、「后续推荐」（默认关，`<!-- yy:follow-ups -->` 解析为按钮）、「在步骤中显示文件修改」（默认开）四张卡片；长期记忆新增/编辑/忘记；默认配置下系统提示与回复渲染不变。
   7. **版本与文档收口（2026-12-23）**：`mygo.json` 升 `0.2.2`；`CHANGELOG.md` 新增 `0.2.2` 段（同步 `internal/app/changelog.md` 与 `internal/app/changelog.zh.md`）；`docs/2026-12-21-third-party-audit.md` 与 `docs/2026-12-22-*.md` 六份参考文档登记进 `docs/registry.json`/`docs/README.md` 并入库，干净检出 `TestDocsLinks`（D9）恢复全绿；第三方审查文档补修复状态表。
   8. **资料库（library）收口（2026-12-23，`handover-log.md` §116）**：新包 `internal/library`（`.yy/library/` 的 `index.jsonl` + `items/*.md` + `raw/*` + `INDEX.md`；按内容与按 URL 去重、robots.txt、同站爬取 depth 0–2 / `max_pages` ≤20 / 默认 1 s 间隔、全词搜索与标签过滤、按 `lib:<id>` 带行号打开、配额 500 条 / 400 KB、索引缺失自动重建）、`internal/charset`（GB2312/GBK/GB18030 解码）与 `internal/webclient`（TLS 握手超时后经典曲线重试一次并记住主机）；新工具组 `library`（默认关，`tools.library`）的 `library_add`/`library_search`/`library_open`/`library_index`，审批与能力分类（`library_add`/`library_index` 需审批、不可记住）、`library_add` URL 进 `policy.NetworkHosts`/`PlaintextHTTP` 与 `guard.DecideHost`；`runtime.FetchText` 改走 `webclient` + `charset.Decode`，`HTMLText` 修正 `</script>` 导致整页无文本的缺陷；`internal/archtest/testdata/budget.txt` 补 `charset`/`library`/`webclient` 条目并上调 app/approval/policy/runtime/tools/toolsurface（带注释），`docs/generated/facts.md` 重生成（`tools.all` 49，默认面仍 14）。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§116）。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§117）。
 
 ## 3. 未做与下一步
 
