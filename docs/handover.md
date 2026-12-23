@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-22 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§98）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-23 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§115）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -14,7 +14,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 - 代码布局：`internal/app` 是桌面 UI + CLI + Agent 接线；其余是独立内核包，包括 `policy`/`approval`/`sandbox`/`ossandbox`/`tools`/`prompt`/`transcript`/`session`/`skills`/`mcp`/`memory`/`compact`/`models`/`hooks`/`eval`/`desktop`/`procjob`/`snapshot`/`audit`/`seal`/`resilience`/`dpapi`/`filelock`/`yyhome`/`applog`，以及拆包新增的 `internal/ui/kit`、`internal/platform`、`internal/runtime`。
 - 构建：`build.cmd`（根目录 `yy.exe`）或 `release.cmd`（版本化产物到 `dist/`）；版本注入 `mygo.json` 的 `version` 与 `-ldflags "-X yy/internal/app.Version=<version>"`。
 
-## 2. 当前状态（2026-12-22）
+## 2. 当前状态（2026-12-23）
 
 - 最新发布：**v0.1.4**（标签指向 `2505027`，Release 已发布，9 个资产：`yy-setup-0.1.4-amd64.exe`、`yy-0.1.4-windows-amd64-portable.zip`、`yy-0.1.4-windows-amd64.tar.gz`、`yy-0.1.1/0.1.2/0.1.3-to-0.1.4-windows-amd64.delta`、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`）。v0.1.4 内容：
   1. 只读研究子代理每次运行落盘一条记录（`sessions/<id>/research/research-turn-*.json`，成功/失败/超时/空报告都记）。
@@ -107,7 +107,15 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   7. 测试门禁（P1-1～P1-4）：三个工作流与 `README.md` 统一 `-timeout 30m`；`TestGoldenEval` 的 verify 用例只在首轮真实跑子进程（`recordingRunner`/`replayRunner`/`isVerifyCase`，真实子进程 28 次降到 7 次，本机实测 188.61 秒通过）；`waitTurnDone` 改为连续 3 帧文本稳定、新增 `waitText` 带 5 秒期限（`TestHookRunsAreAudited` 用），`-count=3` 通过。
   8. 文档与版本（P1-5/P2）：`docs/security.md` 写明 transcript 保存失败只记 `yy.log` 不弹提示；`CHANGELOG.md` 新增 `0.2.1` 段并同步 `internal/app/changelog.md`；`mygo.json` 版本 `0.2.1`；`docs/generated/facts.md` 重生成。
 - **v0.2.1 已发布（2026-12-22 确认）**：`v0.2.1` 指向 `60bb3a0`（含 P0/P1 修复与 `TestDiffPanelShowsShellChanges` 改用 `Set-Content` 的发布修复，见 `handover-log.md` §96–§98），CI 与 Release 全绿，Release 资产 9 个：`yy-setup-0.2.1-amd64.exe`、`yy-0.2.1-windows-amd64.tar.gz`、`yy-0.2.1-windows-amd64-portable.zip`、`yy-0.1.3/0.1.4/0.2.0-to-0.2.1-windows-amd64.delta`、`update-windows-amd64.json`、`install.ps1`、`SHA256SUMS`。真机人工验收项见 §3.1。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§98）。
+- **v0.2.1 之后至 v0.2.2（2026-12-22～12-23，源码层，未发布）**：
+  1. **Worktree 任务化与 Diff 能力（P1–P5，`handover-log.md` §102–§106）**：输入框底部选 Local 或新工作树（`yy/<base>-<8hex>` 自动命名、基线分支列表、创建失败回滚）；聊天头部分支徽标；Diff 面板读 `git diff`（工作区/已暂存/提交）并显示 +N/-M、文本上限统一 2 MiB；按文件版本时间线与任意两版本对比、单 hunk 撤销（沙箱写回、`/undo`、审计）；Diff 面板合并/丢弃工作树（持锁、确认、冲突中止、审计）；工作树对话框按 7 天或全部清理（跳过风险与未知年龄并列出原因）、满 25 个提示；安全承诺新增 `git-readonly`、`worktree-merge`、`hunk-undo`。
+  2. **聊天搜索 L1/L2（§107–§108）**：侧栏过滤框（内存标题过滤、大小写不敏感与中文子串、无匹配提示、`Esc` 清空并退出焦点、不触盘）；`/search <关键词>` 只读扫描 transcript，按会话/轮次分组给片段，`--all` 含侧栏对话、`--tools` 含工具输出，坏文件跳过并提示，回车跳转到该轮，42 会话 <200 ms。
+  3. **生成式 UI 竖切与产物预览（§109–§113）**：HTML 产物 `window.yy.send(text)` → `POST /a/<id>/act` 向打开它的聊天回发消息；artifact 版本行四轮修复（内容去重、从第一次改动起显示 `v1`/`v2`、当前预览版本高亮、同轮重开卡片合并、三处刷新）；预览页重载、历史版本相对路径按页面所在目录解析。
+  4. **后台任务与本地服务（§114）**：停止任务结束整棵进程树（`procjob` 杀后代树）；任务启动的本地服务自动在浏览器打开（`localservice.go`）；右侧面板最小宽度 400 并新增第 7 个「任务」页签（后台任务卡片折叠/停止/详情）。
+  5. **设置与发布说明（§99–§101）**：无限制模式（`unsafe`）下在设置里改审批/沙箱模式立即退出并按所选生效；审批弹窗内可切换审批模式；通用页「通知」去掉测试通知；长期记忆按作用域各自成卡片；发布说明不再截断、逐条完整显示，新增 `internal/app/changelog.zh.md`，中文界面优先显示中文小节。
+  6. **窗口快捷键、人设、后续推荐、记忆编辑与文件修改开关（P1/P2/P3，§115）**：`shortcutConfig` 新增 11 个窗口快捷键（`Esc` 停止生成、`Ctrl+F` 搜索、`Ctrl+,` 设置、`Ctrl+B`/`Ctrl+J` 可改、`F11` 全屏、`Ctrl+Alt+Q` 截图、`Ctrl+Alt+Up/Down` 上下聊天、`Ctrl+Alt+L` 定位当前聊天、`Ctrl+D` 语音切换），通用页「窗口快捷键」卡片带筛选与恢复默认；「人设」（默认空）、「用户指令」（读写既有 `~/.yy/AGENTS.md`）、「后续推荐」（默认关，`<!-- yy:follow-ups -->` 解析为按钮）、「在步骤中显示文件修改」（默认开）四张卡片；长期记忆新增/编辑/忘记；默认配置下系统提示与回复渲染不变。
+  7. **版本与文档收口（2026-12-23）**：`mygo.json` 升 `0.2.2`；`CHANGELOG.md` 新增 `0.2.2` 段（同步 `internal/app/changelog.md` 与 `internal/app/changelog.zh.md`）；`docs/2026-12-21-third-party-audit.md` 与 `docs/2026-12-22-*.md` 六份参考文档登记进 `docs/registry.json`/`docs/README.md` 并入库，干净检出 `TestDocsLinks`（D9）恢复全绿；第三方审查文档补修复状态表。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§115）。
 
 ## 3. 未做与下一步
 
@@ -115,7 +123,10 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 
 ### 3.1 发布与人工验收（阻塞下一次发布）
 
-0. **v0.2.1 发布与人工验收（剩余步骤）**：`mygo.json` 是 `0.2.1`，`CHANGELOG.md`（同步 `internal/app/changelog.md`）已加 `0.2.1` 段（红线归一化补全、shell 越界写、`fetch_url` 凭据询问、路径规则 fail-closed、压缩三条、门禁与测试时长），`v0.2.1` 已发布（见 §2 与 `handover-log.md` §98）。仍待**人工真机验收**：把新 `yy.exe` 放在工作区外复测（解除 SmartScreen 锁定或走安装包，最好从普通桌面/终端启动而非 arke 沙箱 shell，以继续使用 `~/.yy`）、复测切换聊天与启动耗时与浅色悬浮、确认 Release 资产与增量包/签名清单齐全，真机走查红线新拼写（`rm${IFS}-rf${IFS}/`、`shutdown` 经 `Start-Process` 包装）被拒、工作区外 `.NET` 写被询问、含凭据的 `fetch_url` 在 `auto` 下仍询问且无「记住」、设置页「工具」卡片与外观「玻璃模糊」开关、设置搜索框与待办条（需开 `extensions.todo`）、审批弹窗三档文案、默认面、旧配置迁移、`v0.2.0 → v0.2.1` 自更新/回滚/拒绝篡改、`/undo` 提示的回收目录路径（`~/.yy/undo-trash/…`）与坏 transcript 启动提示，补做 v0.1.4 人工验证（安装包、免安装版、`v0.1.3 → v0.1.4` 自更新/回滚/拒绝篡改）与真机 GUI 六场景。步骤见 [`release.md`](release.md) 与 `handover-log.md` §82–§85、§96。
+0. **v0.2.2 发布与人工验收（剩余步骤）**：`mygo.json` 是 `0.2.2`，`CHANGELOG.md`（同步 `internal/app/changelog.md` 与 `internal/app/changelog.zh.md`）已加 `0.2.2` 段（工作树任务、Git 差异与文件时间线、聊天搜索、产物版本与回写、后台任务、设置与发布说明、窗口快捷键与偏好）。尚未打标签发布：按 [`release.md`](release.md) 7 步推 `v0.2.2` 并跑 `release.yml`。仍待**人工真机验收**（把新 `yy.exe` 放在工作区外复测，解除 SmartScreen 锁定或走安装包，最好从普通桌面/终端启动而非 arke 沙箱 shell，以继续使用 `~/.yy`）：
+   - 本轮新功能：窗口快捷键 11 项（改键即时生效、清空解绑、「恢复默认」、`Ctrl+F` 只填入 `/search `、`Esc` 在输入框聚焦/无弹窗时停止生成、`F11` 全屏、`Ctrl+Alt+Q` 截图进入附件、`Ctrl+Alt+Up/Down/L` 切换与定位聊天、`Ctrl+D` 语音切换）；设置 › 通用页「人设」「用户指令」（编辑 `~/.yy/AGENTS.md` 后下一轮生效）「后续推荐」（开启后对真实模型输出解析为按钮、点击填入输入框）「在步骤中显示文件修改」四张卡片；设置 › 模型 › 长期记忆新增/编辑/忘记；880×620 设置面板下新卡片的滚动与布局。
+   - 尚未真机走查的 0.2.2 功能：worktree 任务（Local/工作树选择、分支徽标、Diff 合并/丢弃、7 天清理）、Git diff 来源与 hunk 撤销、侧栏过滤与 `/search`、artifact 回写与版本按钮、后台任务停止与「任务」页签、本地服务自动开网页。
+   - 既有未补项：v0.2.1 人工验收（红线新拼写、`.NET` 越界写、含凭据 `fetch_url`、`/undo` 回收目录、坏 transcript 提示、设置「工具」卡片与外观「玻璃模糊」、设置搜索与待办条、审批弹窗三档文案、默认面与旧配置迁移、`v0.2.0 → v0.2.1` 自更新/回滚/拒绝篡改、Release 资产与增量包/签名清单）、v0.1.4 人工项与真机 GUI 六场景。
 
 ### 3.2 产品与功能缺口（按来源文档）
 
@@ -133,7 +144,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 - **长程任务 harness 剩余**（[`2026-12-20-long-running-harness-gap.md`](2026-12-20-long-running-harness-gap.md) §5、§8）：S1–S4 已完成；剩余 P2 子代理只有只读一种（write-capable worker：同一 worktree、单写者锁、仍保持回报上限）、生产 trace 不含请求体（可选「诊断模式」把请求体写 eval 录制目录，默认关）、todo 状态不跨进程（只在框架 session 内存，重启即丢，`extensions.todo` 默认关）；§8-7 读图数字未验证。
 - **侧栏对话 v2**（[`2026-12-20-side-chat-design.md`](2026-12-20-side-chat-design.md) §13）：v2 写权限与审批排队未做（先单独出「侧栏审批排队」设计文档）；`/side status`、Esc 关闭、`side-*.json` 审计文件 v1 未做（`/side exit|close` 只是 `off` 的别名）；UI 入口只有聊天区顶部横幅，聊天列表/设置页不显示入口。
 - **评测**（[`2026-12-20-eval-verification-gap.md`](2026-12-20-eval-verification-gap.md) §7–§8、[`eval-set-design.md`](eval-set-design.md)）：P2 快慢分层（`verify-fast`/`verify-full`）与 flaky 识别未做；Judge 校准未做（`OpenAIJudge` 已实现，尚未用 20 条人工标注测与人的一致率，启用前应先校准）；新增验证用例在 CI Linux 上的耗时未复测；eval golden 在非 Windows / 正常完整性环境的差异未验证（[`2026-12-20-adversarial-review-2.md`](2026-12-20-adversarial-review-2.md) §3）。
-- **长期记忆（2026-12-21 约定后置）**：记忆组默认开启未改（`tools.memory` 与旧 `memory.enabled` 缺省关；只是建议，需产品确认）；模型版后台 worklog 抽取未做（确定性自动条目只填 task/result/decisions/environment/cost，`dead_ends`/`open` 仍需模型主动调用 `worklog_write`）；完整记忆编辑器不做（已决定：只读列表 + 忘记 + 索引统计行已够，正文可直接改 `~/.yy/memories` 下的 markdown）。
+- **长期记忆**：记忆组默认开启未改（`tools.memory` 与旧 `memory.enabled` 缺省关；只是建议，需产品确认）；模型版后台 worklog 抽取未做（确定性自动条目只填 task/result/decisions/environment/cost，`dead_ends`/`open` 仍需模型主动调用 `worklog_write`）；设置 › 模型 › 长期记忆已支持按作用域列表、新增、编辑与忘记（2026-12-23，复用 `memory.Store` 校验），不做富文本或独立管理界面，正文仍可直接改 `~/.yy/memories` 下的 markdown。
 - **Rustxng 集成**（[`2026-12-20-rustxng-integration.md`](2026-12-20-rustxng-integration.md) §7–§8）：尚未接入；待做：按 A 路线用 MCP 真实跑 3 个英文 + 1 个中文查询并记录审批弹窗次数；若要免审批，写 DDG-HTML 适配壳或 yy 内 JSON 工具（二选一先做）；验证 `--profile clean` + 自建 local index 的中文召回与索引体积；决定分发形态（外部依赖/可选组件/不引入，前两者先落实 AGPL 义务）；把代理限制写进搜索配置文档。
 
 ### 3.3 体系、架构与长期项
@@ -148,7 +159,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 
 - **全量测试时长与超时**：`internal/app` 全量约 10 分钟，本机实测 527–930 秒；CI、发布与框架检查三个工作流及 `README.md` 已统一 `-timeout 30m`。`internal/eval` 的 `DefaultCaseTimeout` 为 180 秒。`TestGoldenEval` 的 verify 用例只在首轮真实跑 `go test` 子进程（方差后两轮与回归轮复用首轮结果，真实子进程 28 次降到 7 次），本机实测 188.61 秒通过；`TestHookRunsAreAudited` 改为 `waitText` 期限等待、`waitTurnDone` 改为连续 3 帧文本稳定后 `-count=3` 通过。本机 `GOROOT` 指向模块缓存 toolchain 时 verify 用例曾报 `package syscall is not in std`，本轮未复现，若再遇到按环境债处理（CI 的 windows-latest 正常）。
 - **gofmt**：`internal/compact/tiers_test.go` 的 CRLF 已改为 LF 并入提交（`gofmt -l cmd internal` 应干净）。
-- **第三方审查修复状态**：P0/P1 项已修（T1–T3 见 §2 与 `handover-log.md` §95；T4–T9 与 C1–C3 见 §2 新条目与 §96）：红线 IFS/续行/`Start-Process` 绕过、`.NET` 写与 `-Path:` 越界写、`fetch_url` 凭据 URL 询问且不可记住、`ws.Root == ""` 时路径规则不再跳过（`policy.MentionsSecrets` 现由 `approval.fetchURLSecrets` 调用）、`TestGoldenEval` 真实子进程 28 → 7 次、archtest 预算/facts 只计 git 跟踪文件、`go test ./...` 超时上限统一 30 分钟、`TestHookRunsAreAudited` 期限等待、transcript 保存失败策略写进 `security.md`（只记日志不弹提示，属产品决定）。审查文档 `docs/2026-12-21-third-party-audit.md` 在工作区未跟踪（并行会话登记），修复状态表待其所有者合入后补。
+- **第三方审查修复状态**：P0/P1 项已修（T1–T3 见 §2 与 `handover-log.md` §95；T4–T9 与 C1–C3 见 §2 新条目与 §96）：红线 IFS/续行/`Start-Process` 绕过、`.NET` 写与 `-Path:` 越界写、`fetch_url` 凭据 URL 询问且不可记住、`ws.Root == ""` 时路径规则不再跳过（`policy.MentionsSecrets` 现由 `approval.fetchURLSecrets` 调用）、`TestGoldenEval` 真实子进程 28 → 7 次、archtest 预算/facts 只计 git 跟踪文件、`go test ./...` 超时上限统一 30 分钟、`TestHookRunsAreAudited` 期限等待、transcript 保存失败策略写进 `security.md`（只记日志不弹提示，属产品决定）。审查文档 `docs/2026-12-21-third-party-audit.md` 已登记进 `docs/registry.json`（`reference`）并入库，文末「修复状态」表记录了 T1–T9 的修复提交与剩余边界（T8 的保存失败只记日志不弹提示属产品决定）。
 - **并行会话与未跟踪文件**：工作区可能同时存在其他会话未提交的文档与素材（`git status` 确认，勿误提交或清理）；图标素材（`icon-out/`、`ip-leaf-4k-test.png`、`tweets/` 等）由用户自行处理，不入提交。
 - **真机人工项**：见 3.1 与 [`release.md`](release.md) 发布后 7 步。
 
@@ -195,7 +206,8 @@ go test ./... -count=1 -timeout 30m                 # 全量（internal/app 约 
 | 手机端、远程接管与盲中继 | [`remote-control-plan.md`](remote-control-plan.md)、[`remote-relay.md`](remote-relay.md)、[`2026-12-20-dsh-go-mobile-gap.md`](2026-12-20-dsh-go-mobile-gap.md) |
 | 多 Agent、长程 harness、侧栏、评测差距 | [`2026-12-20-multi-agent-gap-matrix.md`](2026-12-20-multi-agent-gap-matrix.md)、[`2026-12-20-long-running-harness-gap.md`](2026-12-20-long-running-harness-gap.md)、[`2026-12-20-side-chat-design.md`](2026-12-20-side-chat-design.md)、[`2026-12-20-eval-verification-gap.md`](2026-12-20-eval-verification-gap.md) |
 | UI 借鉴与图标规格 | [`2026-12-21-dsh-go-ui-borrow.md`](2026-12-21-dsh-go-ui-borrow.md)、[`2026-12-21-yy-icon-spec.md`](2026-12-21-yy-icon-spec.md) |
-| 对抗审查与安全验证 | [`2026-12-20-adversarial-review.md`](2026-12-20-adversarial-review.md)、[`2026-12-20-adversarial-review-2.md`](2026-12-20-adversarial-review-2.md) |
+| 对抗审查与安全验证 | [`2026-12-20-adversarial-review.md`](2026-12-20-adversarial-review.md)、[`2026-12-20-adversarial-review-2.md`](2026-12-20-adversarial-review-2.md)、[`2026-12-21-third-party-audit.md`](2026-12-21-third-party-audit.md) |
+| 工作树任务、diff、聊天搜索、生成式 UI、资料库与抓取 | [`2026-12-22-worktree-task-gap.md`](2026-12-22-worktree-task-gap.md)、[`2026-12-22-diff-capability.md`](2026-12-22-diff-capability.md)、[`2026-12-22-chat-search-gap.md`](2026-12-22-chat-search-gap.md)、[`2026-12-22-generative-ui-comparison.md`](2026-12-22-generative-ui-comparison.md)、[`2026-12-22-fetch-crawl-library.md`](2026-12-22-fetch-crawl-library.md)、[`2026-12-22-crawl-site-test.md`](2026-12-22-crawl-site-test.md) |
 | docs 命名、registry、门禁 D0–D13 | [`docs-governance.md`](docs-governance.md) |
 | 历史批次与每次验收记录 | [`handover-log.md`](handover-log.md) |
 | 自动生成的数字（代码/工具/测试/依赖） | [`generated/facts.md`](generated/facts.md) |

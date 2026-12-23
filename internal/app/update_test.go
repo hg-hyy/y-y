@@ -277,7 +277,7 @@ func TestReleaseNotesChinese(t *testing.T) {
 	defer tt.Close()
 
 	notes := currentReleaseNotes(Version)
-	if !strings.Contains(notes, "加固红线") {
+	if !strings.Contains(notes, "窗口快捷键") {
 		t.Fatalf("Chinese release notes = %q, want the Chinese section", notes)
 	}
 	if got := localizedReleaseNotes(newest, "## "+newest+"\n\n- English only"); strings.Contains(got, "English only") {
@@ -294,7 +294,7 @@ func TestReleaseNotesChinese(t *testing.T) {
 	tt.Frame()
 	clickInSettings(t, tt, "更新内容")
 	tt.Frame()
-	if !tt.HasText("加固红线") {
+	if !tt.HasText("窗口快捷键") {
 		t.Fatalf("the Chinese card does not show the Chinese notes: %q", tt.Texts())
 	}
 }

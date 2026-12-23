@@ -605,5 +605,68 @@
     "topic": "icon-spec",
     "as_of": "81585e0",
     "note": "规定 yy 图标什么算合格，覆盖桌面 Windows、Android 遥控端、托盘、打包与文档用图。实测基线：icon.png 1024×1024 Format32bppArgb 四角 A=0 104,022 B 采样 923 色；tray.png 32×32 ARGB 四角 A=0 1,100 B 60 色；app.ico 6 条目（16/32/48/64 为 32bpp BMP，128/256 为 PNG 负载）55,177 B；rsrc_windows_amd64.syso 55,728 B；mobile/resources/icon.png 与桌面母版字节数相同（同一张图）。母版要求：1024 正方形 PNG RGBA sRGB、圆角 22.37% 烘进 alpha、主体 72–76%、最小特征 ≥64px、线宽 ≥2%、≤300 KB、≤3 语义色、禁投影/细线/尖角。尺寸规则：16/20/24 必须单独绘制（叶数≤5、无叶脉、枝干加粗 1.5–2×），32 可留 1 条 1px 叶脉，≥48 从母版缩。Windows：ICO 应含 16/20/24/32/48/64/128/256（现缺 20/24），≤64 BMP、≥128 PNG，四档任务栏与深浅主题都要验；改 ico 必须重建 syso（MyGo 检测到自带 syso 会跳过），而仓库无脚本、本机 rsrc/windres 均不在 PATH（缺口）。托盘应为 32 PNG 透明底单色 glyph，现状是缩小版 App 图标（60 色、紫底），16px 易混。Android：legacy mipmap 48–192；adaptive 前景 ≥432 且内容限中间 72/108=66.7%、背景纯色；mobile/mygo.json 仅配 splash 未配 adaptive；MyGo 未见 monochrome 主题图标字段。其他：Linux 仅交叉编译未打包；macOS 不发布（若发布由同一 PNG 生 icns 32–1024）；网页 favicon 暂无。验收 10 条含 ICO 自检脚本（解析 ICONDIR 打印档位/png/字节）。未验证 4 项：syso 内容是否即 app.ico、MyGo 是否支持 Android 13 主题图标、Linux 是否出包、20/24 档是否可由系统缩放替代。下一步：补 16/20/24 简化图、syso 重建进 justfile、托盘改单色、新 Logo 先出母版与简化版再走 5 步变更流程"
+  },
+  {
+    "path": "docs/2026-12-21-third-party-audit.md",
+    "status": "reference",
+    "title": "yy 第三方挑剔审查：红线拼写绕过、/undo 删用户文件、坏 transcript 静默空会话与门禁假绿",
+    "date": "2026-12-21",
+    "topic": "third-party-audit",
+    "as_of": "b564193",
+    "note": "以第三方测试工程师视角审查整个仓库（HEAD b564193，Windows 10 / Go 1.27.5），证据等级逐条标注。P0 三处实测：T1 红线按字符串拼写识别，12 条等价破坏命令（shutdown.exe、Stop-Computer、format.com、vssadmin delete shadows、[IO.Directory]::Delete(...,$true)、gci|Remove-Item -Force、gci|ri、cipher /w、fsutil usn deletejournal、Clear-Content 等）不触发红线——shutdown /s /t 0 是 DENY 而 shutdown.exe /s /t 0 是 ALLOW-SILENT；T2 /undo 把「快照里没有」的文件一律 os.Remove，包括用户手写进工作区的笔记（探针 FAIL，removed=[my-note.md]）；T3 transcript.json 解析失败时 Open 静默返回空会话，transcript.last_good.json 从不被 Open 读取（探针 FAIL）。P1：go test ./... 默认 10 分钟必红（internal/app 605s panic；TestGoldenEval 152s FAIL vs 孤立 179.89s PASS）；archtest 预算/facts 门禁自指且对未跟踪文件过敏（5 个探针文件即可全红，删除后 17.4s ok）；TestGoldenEval 每次真实拉起 28 次 go test ./... 子进程（3 用例×7 次×4 轮，单次 120s 上限）；golden 全部 sandbox:off，OS 沙箱不进 golden。P2：ws.Root==\"\" 时路径规则整段跳过（生产有 defaultWorkspaceDir 兜底，不可达）；writeAtomic 无 fsync 且写失败被静默丢弃；policy.MentionsSecrets 导出但无调用者；TestSecurityCommitments 15 个锚点无一覆盖红线。确认没问题：build/vet/gofmt 全绿、ossandbox 15 项 PASS、floor 规则拒绝读 .ssh/.aws/.yy 与写系统目录、规范写法红线 DENY、archtest 在 b564193 ok。含 4 个探针源码（跑完已移入回收站）与 6 项未验证"
+  },
+  {
+    "path": "docs/2026-12-22-worktree-task-gap.md",
+    "status": "reference",
+    "title": "WorkBuddy Worktree Task 对照 yy：逐条对照与 5 个差距的验收项",
+    "date": "2026-12-22",
+    "topic": "worktree-task-gap",
+    "as_of": "b810250",
+    "note": "对照 WorkBuddy 官方文档《Git 集成和并行开发》（抓取于 2026-12-22），把能力拆成两半：A 改主工作区 HEAD（建任务时显示/切换分支、未提交改动 Commit/Stash/Discard 三选一、失败整体回滚、远程分支自动建跟踪分支）、B 另开目录（Base Branch 选择器、workbuddy/{base}-{8hex} 自动分支、失败回滚、只读分支 Badge、按 3/7/14/30/60 天批量清理、满 25 个提示）。yy 现状逐条 16 行对照（HEAD b810250）：已具备独立目录 ~/.yy/worktrees/<sid>（worktree.go:25-31）、指定基线 /worktree <branch> [base]（198-207、298-307）、非 git 明确报错（232-239）、base 锁进 meta（store.go:65-67）、三态未合并风险检查（worktreestate.go:34-47，-1 视为风险）、机器级清单含无主目录（148-182）、meta HMAC 签名与目录归属校验（46-78）、workspacelock 同目录直接拒并提示开 worktree（workspacelock.go:1-7、app/workspacelock.go:56-60）——后四项强于对照文档。5 个差距及验收项：G4 创建失败不回滚（worktree.go:262-268 直接 return，验收含目录不存在/分支已删/worktree list 不含/同名重试成功四项断言）；G3 分支名手填（无自动命名，验收含 ^yy/[a-z0-9._-]+-[0-9a-f]{8}$ 正则、base 规范化、不重名）；G1 分支不可见（worktreeBranch 在 UI 零引用，验收含三态显示、hover 详情、点击复制、每回合至多一次 git 查询）；G2 无批量清理（days/cleanup/25 零命中，验收含三个 worktree 只删干净者、零值 created_at 归为未知跳过、-1 一律跳过）；G5 分支切换（建议不做，三条理由与最小验收若做）。另列不照搬项（云端/多仓/fork/25 硬上限）与 5 项未验证（created_at 零值占比、Badge 容器、worktree add 部分失败是否留目录、远程分支 upstream、WorkBuddy 未实测）"
+  },
+  {
+    "path": "docs/2026-12-22-diff-capability.md",
+    "status": "reference",
+    "title": "yy diff 能力评估：自研逐轮面板的现状、8 项短板与 git 数据源草案",
+    "date": "2026-12-22",
+    "topic": "diff-capability",
+    "as_of": "b810250",
+    "note": "评估 yy 的 diff 能力（HEAD b810250），结论：有自研面板，口径是「本次对话 × 逐文件 × 逐回合」，不是 git diff。已具备：/diff 命令（commands.go:169-205、chat.go:181）、Changes 为第 5 个面板标签（panel.go:53）、统一/分栏（diffview.go:27-31、333-349）、语法高亮（467-470）、词级内联高亮取 mygo 默认 DiffInlineWordAlt（mygo diffview.go:249-260）、双数据源=文件历史+回合快照（107-146、snapshot/changes.go:34-90）、逐次配对规则（171-223）、撤销上一轮（350、sessions.go:308+）、1 MiB/二进制/CRLF 兜底（35、38、273-305）、忽略 .git/.yy/node_modules 等（snapshot.go:41-48）。实测 go test -run TestDiffPanel|TestDiffTab 10 个用例全 PASS（21.8 s），internal/snapshot TestChanges ok。8 项短板：D1 无 git 数据源（rg 无 git diff 命中、工具表无 diff 工具）；D2 无整轮汇总与 +/- 统计；D3 diffMaxText 1 MiB 与快照 MaxFileBytes 2 MiB 不自洽；D4 不识别重命名（Deleted+Created）；D5 二进制只报有改动；D6 撤销仅整轮（viewer 的 hunk 动作未接）；D7 无相对初始版本合成 diff；D8 快照被跳过则整轮不可见（skip.go）。含诉求对照表、D1 补齐草案（loadGitDiffChanges/parseUnifiedDiff + 来源选择器，注意 runGit 60 s 超时与 --no-color -U3）与 4 项未验证"
+  },
+  {
+    "path": "docs/2026-12-22-generative-ui-comparison.md",
+    "status": "reference",
+    "title": "生成式界面三列对照：OpenAI Intelligent UI / Google A2UI 1.0 / yy",
+    "date": "2026-12-22",
+    "topic": "generative-ui-comparison",
+    "as_of": "cace0ce",
+    "note": "对照两条生成式界面路线并给 yy 的落点（HEAD cace0ce）。核心分野：Google A2UI 1.0（Apache 2.0，2026-11 稳定版）是声明式协议——模型只发 createSurface/updateComponents/updateDataModel，组件由应用 catalog.json 掌握、模型禁写脚本与原始 CSS，安全靠目录与函数白名单（1.0 新增双向函数与 allowedCallers/requiresUserActivation），Express 紧凑格式官方 54 样本基准输入 token 10,980→6,000（−45.4%）、UI 代码输出 −63.2%/−67.3%，但各端版本不齐（Compose 0.9.1、Lynx 0.9）；OpenAI Intelligent UI（2026-12-18 官方博客）是可执行路线——模型写 Markdown+JSX（自研 box/text 原语）+JavaScript，服务端编译、客户端运行时（自研 reconciler、跨更新保持组件 state）、平台原生渲染器三段，观感靠组件默认值兜底，安全靠沙箱+受限 API+Daybreak 红队。三个关键分歧（能否执行/谁掌握观感/谁保证安全）yy 全选 A2UI 侧：无 JS 引擎、观感属 MyGo 主题、静态白名单可进审批审计链。yy 现状证据：桌面 markdown.Stream（view.go:913）、markdownOptions 只用 Theme/PreserveLineBreaks/WrapCode（chat.go:443-463）、mygo 渲染器已有 Block/Code/HTML/Math/InlineMath 钩子（mygo ui/markdown/view.go:122-151）但一个未用、artifact 是文件卡片按扩展名分类（artifacts.go:18-28、309-319）、无组件目录、无交互回写。修正两个假设：手机端不渲染 Markdown（mobile/view.go 全为 ui.Text，rg markdown mobile 零命中，实测），故富 UI 在桌面与 Android 是两套工作量；Markdown 够用只在纯文字回答成立。四步最短路径：```ui 围栏 + Code[\"ui\"] → 6–8 个零配置组件（internal/richui）→ 组件树转 MyGo 元素树 + 交互转用户消息 → 提交外部动作仍走审批。含 4 项未验证（Block 钩子流式语义、Express 基准未复现、Android 工作量、流式重排开销）"
+  },
+  {
+    "path": "docs/2026-12-22-chat-search-gap.md",
+    "status": "reference",
+    "title": "yy 聊天搜索缺口：三层证据与 L1–L3 验收项",
+    "date": "2026-12-22",
+    "topic": "chat-search-gap",
+    "as_of": "cace0ce",
+    "note": "核实 yy 缺少全局聊天搜索（HEAD cace0ce），结论：三层全缺。L0 证据：侧栏为纯列表、对 search/filter/query 零命中（sidebar.go:92 projectsView、113 chatsView、142-287 行渲染）；26 个内置命令无检索（slash.go:19-48）；transcript 包对 index/fts/tokenize 零命中（store.go:30 transcriptFile、80-110 内存态与 SavedLen）；无 Ctrl+F 式对话内查找（navRail/jumpTo/questionCount 见 sidebar.go:324-444，是按轮次跳转不是搜索）。唯一近似物 /resume 只匹配 sid 前缀与标题子串、命中即 break（sessions.go:218-228），不触碰正文。四处同名前缀但非聊天搜索：设置页搜索框（settingsindex.go:252-253）、memory_search（tools_settings.go:93）、worklog_search（tools_settings.go:97）、/export 导出后外部 grep（slash.go:33）。结构性缺口：聊天记录在 ~/.yy/sessions/<sid>/transcript.json，不在工作区，而 rg 走与 read_file 相同沙箱边界（tools/search.go:2、46），故 agent 也无法检索历史对话。容量实测：42 个 transcript.json、合计 1.0 MB、平均 25 KB、全量 rg 扫描 79 ms、结构为 items[].Contents[].Text —— 现阶段不需要索引。L1–L3 验收项：L1 侧栏过滤（大小写不敏感、中文子串、不触发磁盘读写、Esc 恢复、无匹配文案）；L2 /search（按会话分组给标题·轮次·片段、排除 side 且 --all 可含、坏文件跳过并提示、空词给用法、回车复用 jumpTo、42 会话 < 200 ms、默认不含 tool 大段输出 --tools 可开）；L3 索引只定义触发条件与降级（阈值进配置、缺失/损坏回退扫描并提示、mtime 或哈希增量、以 transcript 为准）。不该现在做：倒排/FTS/bleve、向量搜索、放开 agent 直读 sessions（应做成显式只读片段工具）。4 项未验证：千级会话扫描成本为线性推算、tool 输出占比、工作区设在 ~/.yy 下的边界、Contents 结构跨版本稳定性"
+  },
+{
+    "path": "docs/2026-12-22-fetch-crawl-library.md",
+    "status": "reference",
+    "title": "抓取实验与资料库落地：HTMLText 修复、library 包与四个 library_* 工具",
+    "date": "2026-12-22",
+    "topic": "fetch-crawl-library",
+    "as_of": "ce3a934",
+    "note": "抓取实验（实测）：fetch_url 的 HTMLText 把 </script> 解析成空标签名、skip 永不回落，任何带 script 的页面返回空文本（修复前 go.dev 得 0 字符，修复后 13,592 字符，curl 原文 47,386 B）；修好后静态博客可用但 6000 字符截一半，SPA（excalidraw 32 字符）与登录墙（github 落到登录页 630 字符、x.com 仅 X）纯 HTTP 不可用。落地：internal/library（.yy/library：index.jsonl + items/<short>.md + raw/<short><ext> + INDEX.md；sha256 前 12 位去重；HTML/文本/二进制导入；同站 BFS depth 0-2、max_pages 1-20、默认 1s 间隔、robots.txt、4 MiB/20s/5 跳、非回环 https；搜索全词 AND 加权+标签过滤；lib:<id> #L12-L20 行号打开；配额 500 条/400 KB 正文；索引缺失或损坏从 items 重建）；四个默认关闭工具 library_add/search/open/index（新组 library，全开 45->49 工具、schema 13,676->15,079；CapFSWrite|CapNet/不可记住；URL 入 NetworkHosts/PlaintextHTTP 与 guard.DecideHost；写前 CheckWrite）；测试与门禁全绿，未验证 4 项。"
+  },
+{
+    "path": "docs/2026-12-22-crawl-site-test.md",
+    "status": "reference",
+    "title": "资料库抓取抽测：5 个真实站点与失败模式",
+    "date": "2026-12-22",
+    "topic": "crawl-site-test",
+    "as_of": "a743dc4",
+    "note": "抽测 5 个真实站点（实测）：workbuddy.cn/docs 0 行（VitePress SPA 壳）；docs.qwenwork.ai 设置页 145 行/4,253 字符（正文仅 34 行，23%）；playwright.net.cn 默认 TLS handshake timeout 10.06s，GODEBUG=tlsmlkem=0 后 338ms/141 行/2,710 字符（fetch_url 同样复现：10.03s 超时 vs 373ms 成功；curl/.NET 正常）；claude 长文 388 行/11,470 字符（正文约 175/389 行）；siemens 论坛 603 行/5,855 字符（帖子区 224-401 行）。失败模式：F1 同 URL 二次抓取因按 sha256(raw) 去重而重复入库（claude 388/406、siemens 603/603、workbuddy 0/0 各两条）；F2 Go 1.27 默认 ClientHello 带 X25519MLKEM768 致部分站点握手超时（推断，A/B 实测）；F3 SPA/0 行页面仍入库；F4 depth1 按 DOM 顺序吃配额在导航（claude->首页/产品页、siemens->home/aixiaoxi、qwenwork->llms.txt）；F5 导航/页脚/隐藏弹层混入正文；F6 编码（5 站均 UTF-8，库未解析 charset）、分页、Cookie 未覆盖。含确认无问题项、4 项未验证与 5 条下一步。"
   }
 ]

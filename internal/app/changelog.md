@@ -3,6 +3,18 @@
 What each release of yy changed. The section of a version becomes the
 release notes the update window shows (see `docs/roadmap.md` P0-2).
 
+## 0.2.2
+
+Worktree tasks, git diffs, chat search, artifact versions and background tasks, with configurable window shortcuts.
+
+- Worktree tasks: the composer offers Local or a new worktree (branch named automatically as `yy/<base>-<8hex>`, base branch picker, rollback when creation fails); the chat header shows the branch badge; the Diff panel merges or discards the worktree behind a lock, confirmation, conflict abort and audit; the worktree dialog cleans up old worktrees by 7 days or all, skipping risky and unknown-age ones with reasons, and warns at 25.
+- Git diffs and file history: the Diff panel reads `git diff` (working tree, staged or a commit) next to the conversation changes and shows +N/-M totals; the text limit is 2 MiB everywhere; each file has a version timeline where any two versions can be compared, and a single hunk can be undone (sandboxed write, `/undo`, audit).
+- Chat search: the sidebar has a filter box (case-insensitive and Chinese substrings, no-match note, `Esc` clears it and leaves focus, no disk reads); `/search <words>` scans transcripts read-only, groups hits by chat and turn with snippets, skips side chats and tool output unless asked, skips bad files with a note and jumps to the turn on Enter.
+- Artifact previews: HTML artifacts send a message back to their chat with `window.yy.send(text)`; cards show version buttons from the first change (`v1`, `v2`, ...), mark the version on screen, merge cards reopened in the same turn, reload when the file changes and resolve relative paths against the page's folder for old versions too.
+- Background tasks: stopping a task ends its whole process tree, local servers a task starts open in the browser, and the panel gains a Tasks tab and a minimum width of 400.
+- Settings: a mode picked in Settings applies at once even while unsafe is on; release notes list every item in the interface language; the long-term memory card groups notes into one card per scope.
+- Window shortcuts and preferences: the General page adds a Window shortcuts card with a filter and Reset to defaults — Stop generating (`Esc`), Search in chats (`Ctrl+F`), Open settings (`Ctrl+,`), Toggle sidebar (`Ctrl+B`), Toggle panel (`Ctrl+J`), Full screen (`F11`), Screenshot (`Ctrl+Alt+Q`), Previous/Next chat (`Ctrl+Alt+Up`/`Down`), Locate current chat (`Ctrl+Alt+L`) and Voice input toggle (`Ctrl+D`) — saved to `config.json` and applied without a restart. Four optional settings sit below Notifications: Persona (free text appended to the system prompt, empty by default), Instructions (edits the user AGENTS.md from Settings), Follow-ups (off by default; asks the model for 2–3 next steps shown as buttons under the reply) and Show file changes in steps (on by default); long-term memory notes can now be added, edited and forgotten in Settings › Model. With the defaults the prompt and the reply rendering are unchanged.
+
 ## 0.2.1
 
 Hardened red lines, approvals and compaction, with a faster, more honest test gate.
@@ -15,8 +27,6 @@ Hardened red lines, approvals and compaction, with a faster, more honest test ga
 - Gates: `internal/archtest` counts only git-tracked files under `internal/` and `cmd/` (with a tree-walk fallback outside a checkout), so untracked probes no longer move budgets or facts; raising a line budget requires a note in the comment block above the entry and `TestBudgetRaisesCarryNote` checks that the last arrow matches the entry and carries a reason.
 - Test gate: `TestGoldenEval` runs the three real `go test` verification cases only in the first pass and replays their recorded outcome in the other two variance passes and the regression pass (7 real subprocesses instead of 28); `TestHookRunsAreAudited` waits for the reply text with a deadline and `waitTurnDone` requires the visible text to hold still for several frames; CI, framework-check and release workflows raise `go test` to `-timeout 30m`.
 - Docs: `docs/security.md` records the new red-line and approval behavior, and that a failed transcript save is logged to `yy.log` without an in-chat alert (the next start reads the last saved version).
-
-- Window shortcuts and preferences: the General page adds a Window shortcuts card with a filter and Reset to defaults — Stop generating (`Esc`), Search in chats (`Ctrl+F`), Open settings (`Ctrl+,`), Toggle sidebar (`Ctrl+B`), Toggle panel (`Ctrl+J`), Full screen (`F11`), Screenshot (`Ctrl+Alt+Q`), Previous/Next chat (`Ctrl+Alt+Up`/`Down`), Locate current chat (`Ctrl+Alt+L`) and Voice input toggle (`Ctrl+D`) — saved to `config.json` and applied without a restart. Four optional settings sit below Notifications: Persona (free text appended to the system prompt, empty by default), Instructions (edits the user AGENTS.md from Settings), Follow-ups (off by default; asks the model for 2–3 next steps shown as buttons under the reply) and Show file changes in steps (on by default); long-term memory notes can now be added, edited and forgotten in Settings › Model. With the defaults the prompt and the reply rendering are unchanged.
 
 ## 0.2.0
 
