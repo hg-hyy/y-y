@@ -338,7 +338,13 @@ cmd/yyrelay 142 0
 # marks (diffscroll.go), and the changed-files list and the diff share a
 # draggable vertical split that never grows past the list's rows
 # (diffview.go, difflist.go, diffhistory.go), with tests.
-internal/app 41010 40755
+# internal/app prod 41010 -> 41253, test 40755 -> 40984: a Minimap switch
+# in Settings > General > Appearance swaps the editor's and the diff
+# viewer's scroll bars for minimaps, one at a time: the editor uses
+# mygo's Minimap with its own bar hidden (NoScrollbars), the diff viewer
+# draws a minimap with change marks and a viewport frame instead of its
+# scroll bar (minimap.go, diffminimap.go), with tests.
+internal/app 41253 40984
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

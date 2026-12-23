@@ -414,16 +414,28 @@ func (a *app) diffViewer(k diffViewKey, oldText, newText, path string, hunkActio
 		d.New.SetLanguage(lang)
 	}
 	a.diffState = d
-	sb := &a.diffView().sb
+	sb, mm := &a.diffView().sb, &a.diffView().mm
 	sb.reset(d)
-	d.OnView = sb.repaint
+	mm.reset(d)
+	d.OnView = func() {
+		sb.repaint()
+		mm.repaint()
+	}
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(0, 8, 8, 8)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
 			s.Background(bgField), s.Radius(10), s.BorderWidth(1), s.BorderColor(fgBorder),
 			s.Overflow(s.Clip)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 				editor.DiffView(d).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0))
-				sb.view()
+				// The minimap switch picks the column beside the code:
+				// the minimap when on, the plain scroll bar when off.
+				ui.DynamicOn(func() bool { return a.minimapOn() }, func(on bool) {
+					if on {
+						mm.view()
+					} else {
+						sb.view()
+					}
+				})
 			})
 		})
 	})

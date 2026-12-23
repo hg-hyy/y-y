@@ -45,13 +45,8 @@ func TestDesktopSettings(t *testing.T) {
 			a.fOpenAtLogin.Peek(), a.fNotify.Peek(), a.fSound.Peek())
 	}
 	// The switches sit below the first screen of the page: scroll to them.
-	tt.Scroll(ui.Point{X: 560, Y: 400}, 0, 400)
-	tt.Frame()
 	for _, label := range []string{"Start on login", "Desktop notifications", "Notification sound"} {
-		if err := tt.Click(label); err != nil {
-			t.Fatalf("%s: %v", label, err)
-		}
-		tt.Frame()
+		clickInSettings(t, tt, label)
 	}
 	if !a.fOpenAtLogin.Peek() || a.fNotify.Peek() || a.fSound.Peek() {
 		t.Fatalf("toggled form = login %v notify %v sound %v, want true false false",
@@ -83,13 +78,8 @@ func TestDesktopSettings(t *testing.T) {
 		t.Fatalf("reopened form = login %v notify %v sound %v, want true false false",
 			a.fOpenAtLogin.Peek(), a.fNotify.Peek(), a.fSound.Peek())
 	}
-	tt.Scroll(ui.Point{X: 560, Y: 400}, 0, 400)
-	tt.Frame()
 	for _, label := range []string{"Start on login", "Desktop notifications", "Notification sound"} {
-		if err := tt.Click(label); err != nil {
-			t.Fatalf("%s: %v", label, err)
-		}
-		tt.Frame()
+		clickInSettings(t, tt, label)
 	}
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)

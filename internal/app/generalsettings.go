@@ -19,6 +19,10 @@ func (a *app) settingsGeneral() {
 				a.themeCard(tr("Dark", "深色"), themeDark)
 			})
 			settingsToggleRow(tr("Glass blur", "玻璃模糊"), a.fGlass)
+			settingsToggleRow(tr("Minimap", "小地图"), a.prefsUI().minimap)
+			ui.Text(tr("On: the editor and the diff show a minimap and hide their scroll bar. Off: the scroll bar shows. Only one shows at a time.",
+				"开启后编辑器与改动视图显示小地图并隐藏滚动条；关闭则显示滚动条。同一时间只显示一种。")).
+				Style(prefsHintStyle())
 		})
 		settingsCard(tr("Language", "语言"), func() {
 			settingsRow(tr("Language", "语言"), func() {

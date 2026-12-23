@@ -69,6 +69,9 @@ type config struct {
 	// ShowFileEdits shows file-changing steps in a reply's step list; unset
 	// means on.
 	ShowFileEdits *bool `json:"show_file_edits,omitempty"`
+	// Minimap shows a minimap beside the editor and the diff viewer in
+	// place of their scroll bars; unset means off, so the scroll bars show.
+	Minimap *bool `json:"minimap,omitempty"`
 	// Window is the layout the window remembers between runs: the widths
 	// of the chat list and the panel, the tool the panel shows, and
 	// whether each was open. Where the window sat and how big it was is
@@ -244,6 +247,10 @@ func (c config) followUpsOn() bool { return c.FollowUps != nil && *c.FollowUps }
 // list; unset means on.
 func (c config) showFileEdits() bool { return c.ShowFileEdits == nil || *c.ShowFileEdits }
 
+// minimapOn reports whether the editor and the diff viewer show a minimap
+// in place of their scroll bars; it is off unless turned on.
+func (c config) minimapOn() bool { return c.Minimap != nil && *c.Minimap }
+
 // provider is the endpoint kind, "openai" when unset.
 func (c config) provider() string {
 	if strings.TrimSpace(c.Provider) == "" {
@@ -403,6 +410,7 @@ func loadConfig() config {
 	cfg.Persona = strings.TrimSpace(stored.Persona)
 	cfg.FollowUps = stored.FollowUps
 	cfg.ShowFileEdits = stored.ShowFileEdits
+	cfg.Minimap = stored.Minimap
 	cfg.Window = stored.Window
 	if stored.Approval != "" {
 		cfg.Approval = approval.ParseStored(stored.Approval).String()

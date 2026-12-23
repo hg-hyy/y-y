@@ -64,10 +64,7 @@ func TestSendShortcut(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("Send message"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	clickInSettings(t, tt, "Send message")
 	if err := tt.Click("Ctrl+Enter"); err != nil {
 		t.Fatal(err)
 	}

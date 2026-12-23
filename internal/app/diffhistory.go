@@ -69,9 +69,10 @@ type diffViewState struct {
 	node *ui.Signal[string]
 	// listH is the height of the changed-files list above the diff, which
 	// the divider between the two panes drags; sb is the diff's own
-	// scroll bar.
+	// scroll bar and mm its minimap, only one of which shows at a time.
 	listH *ui.Signal[float32]
 	sb    diffScrollbar
+	mm    diffMinimap
 }
 
 // diffView returns the Diff tab's view state, made on first use.

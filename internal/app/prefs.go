@@ -36,6 +36,7 @@ type uiPrefs struct {
 	agentsPath     *ui.Signal[string]
 	followUps      *ui.Signal[bool]
 	showFileEdits  *ui.Signal[bool]
+	minimap        *ui.Signal[bool]
 }
 
 // prefsUI returns the form signals, making them on first use from the
@@ -62,6 +63,7 @@ func (a *app) prefsUI() *uiPrefs {
 		p.agentsPath = ui.NewSignal("")
 		p.followUps = ui.NewSignal(cfg.followUpsOn())
 		p.showFileEdits = ui.NewSignal(cfg.showFileEdits())
+		p.minimap = ui.NewSignal(cfg.minimapOn())
 	})
 	return p
 }
@@ -86,6 +88,7 @@ func (a *app) openPrefs() {
 	p.persona.Set(a.cfg.personaText())
 	p.followUps.Set(a.cfg.followUpsOn())
 	p.showFileEdits.Set(a.cfg.showFileEdits())
+	p.minimap.Set(a.cfg.minimapOn())
 	path := a.folderFor(a.cur).userFile()
 	p.agentsPath.Set(path)
 	p.agentsMD.Set(readAgentsMD(path))
@@ -112,6 +115,8 @@ func (a *app) savePrefs(cfg *config) {
 	cfg.FollowUps = &followUps
 	showFileEdits := p.showFileEdits.Peek()
 	cfg.ShowFileEdits = &showFileEdits
+	minimap := p.minimap.Peek()
+	cfg.Minimap = &minimap
 }
 
 // resetShortcutForm puts every shortcut field of the settings back to its

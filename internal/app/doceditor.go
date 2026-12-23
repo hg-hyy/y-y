@@ -95,7 +95,18 @@ func (a *app) docEditor() {
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
 			s.Background(bgField), s.Radius(10), s.BorderWidth(1), s.BorderColor(fgBorder),
 			s.Overflow(s.Clip)).Children(func() {
-			editor.View(a.docEd).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+			// The minimap switch trades the editor's scroll bar for a
+			// minimap beside the text: only one of the two shows at a
+			// time, and the editor keeps its wheel and keys either way.
+			ui.DynamicOn(func() bool { return a.minimapOn() }, func(on bool) {
+				a.docEd.NoScrollbars = on
+				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+					editor.View(a.docEd).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0))
+					if on {
+						editor.Minimap(a.docEd).Style(s.Width(editorMinimapWidth), s.Height(s.Fill))
+					}
+				})
+			})
 		})
 	})
 }

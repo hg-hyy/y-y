@@ -18,8 +18,11 @@ func clickInSettings(t *testing.T, tt *ui.Tester, label string) {
 	for i := 0; i < 160; i++ {
 		r, ok := tt.Find(label)
 		// The dialog is 620 high, centered in the 760-high window: its
-		// scrollable body runs between the top bar and the footer.
-		if ok && r.Y >= 100 && r.Y+r.H <= 650 {
+		// scrollable body runs between the top bar and the footer. A
+		// label at either edge can have its control clipped there, and a
+		// click on the bare text would do nothing, so wait until the
+		// label sits well inside the body.
+		if ok && r.Y >= 130 && r.Y+r.H <= 610 {
 			if err := tt.Click(label); err == nil {
 				tt.Frame()
 				return
@@ -29,9 +32,9 @@ func clickInSettings(t *testing.T, tt *ui.Tester, label string) {
 		}
 		step := float32(300)
 		switch {
-		case ok && r.Y < 100:
+		case ok && r.Y < 130:
 			step = -300
-		case ok && r.Y+r.H > 650:
+		case ok && r.Y+r.H > 610:
 			step = 300
 		case !ok && (i/6)%2 == 1:
 			// The label is not rendered yet: walk down and back up.
