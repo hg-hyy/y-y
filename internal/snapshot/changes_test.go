@@ -129,3 +129,34 @@ func TestChangesReadsOldSnapshotsWithoutHashes(t *testing.T) {
 		t.Fatalf("compares %q with %q", old, nw)
 	}
 }
+
+// TestChangesSkipsCachesAndDependencies checks cache and dependency folders
+// a shell command fills in (npm's cache, node_modules, Python's cache, a
+// hidden cache folder) are left out of snapshots and turn diffs.
+func TestChangesSkipsCachesAndDependencies(t *testing.T) {
+	store := New(t.TempDir())
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "a.txt"), "one\n")
+	if _, err := store.Take("s1", 1, root); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "a.txt"), "two\n")
+	writeFile(t, filepath.Join(root, ".npm-cache", "_cacache", "index-v5", "ab"), "cache\n")
+	writeFile(t, filepath.Join(root, "web", "node_modules", "pkg", "index.js"), "dep\n")
+	writeFile(t, filepath.Join(root, "py", "__pycache__", "m.pyc"), "pyc\n")
+	writeFile(t, filepath.Join(root, ".build-cache", "x"), "x\n")
+	if _, err := store.Take("s1", 2, root); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range store.List("s1") {
+		for _, f := range m.Files {
+			if skippedRel(f.Path) {
+				t.Fatalf("snapshot turn %d kept %s", m.Turn, f.Path)
+			}
+		}
+	}
+	got := store.Changes("s1", root)
+	if len(got) != 1 || got[0].Path != "a.txt" || got[0].Action != "Updated" {
+		t.Fatalf("changes = %+v, want only a.txt updated", got)
+	}
+}

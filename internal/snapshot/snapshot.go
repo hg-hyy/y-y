@@ -47,6 +47,58 @@ var ignoredDirs = map[string]bool{
 	".svn":         true,
 }
 
+// generatedDirs are dependency and cache folders a snapshot skips like
+// ignoredDirs: tools recreate them and they are not the person's work.
+// Unlike ignoredDirs they stay accepted in metadata written before they
+// were skipped, so old snapshots keep working; undo and turn diffs leave
+// their files alone.
+var generatedDirs = map[string]bool{
+	".npm":             true,
+	".npm-cache":       true,
+	".yarn":            true,
+	".pnpm-store":      true,
+	".cache":           true,
+	".parcel-cache":    true,
+	".turbo":           true,
+	".next":            true,
+	".nuxt":            true,
+	".svelte-kit":      true,
+	".angular":         true,
+	".vite":            true,
+	".venv":            true,
+	"venv":             true,
+	"__pycache__":      true,
+	".pytest_cache":    true,
+	".mypy_cache":      true,
+	".ruff_cache":      true,
+	".tox":             true,
+	".gradle":          true,
+	".dart_tool":       true,
+	"bower_components": true,
+}
+
+// skippedDir reports whether a folder is left out of snapshots and turn
+// diffs: an ignored folder, a known dependency or cache folder, or a hidden
+// folder named like a cache (".npm-cache", ".yarn-cache", ".pnpm-store").
+func skippedDir(name string) bool {
+	if ignoredDirs[name] || generatedDirs[name] {
+		return true
+	}
+	return strings.HasPrefix(name, ".") &&
+		(strings.Contains(name, "cache") || strings.HasSuffix(name, "-store"))
+}
+
+// skippedRel reports whether a snapshot-relative path lies inside a
+// skipped folder.
+func skippedRel(rel string) bool {
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if skippedDir(part) {
+			return true
+		}
+	}
+	return false
+}
+
 // File is one file a snapshot holds: its path relative to the workspace root
 // with forward slashes, its size, and the sha256 of its contents so a later
 // snapshot can tell what a turn changed without reading every file again.
@@ -342,6 +394,9 @@ func (s *Store) restore(m Meta) ([]string, []string, string, error) {
 	filesDir := filepath.Join(dir, "files")
 	known := make(map[string]bool, len(m.Files))
 	for _, f := range m.Files {
+		if skippedRel(f.Path) {
+			continue
+		}
 		known[f.Path] = true
 	}
 	current, err := listCurrent(m.Root)
@@ -371,6 +426,9 @@ func (s *Store) restore(m Meta) ([]string, []string, string, error) {
 	}
 	// Files the snapshot knows are put back when missing or different.
 	for _, f := range m.Files {
+		if skippedRel(f.Path) {
+			continue
+		}
 		saved := filepath.Join(filesDir, filepath.FromSlash(f.Path))
 		want, err := os.ReadFile(saved)
 		if err != nil {

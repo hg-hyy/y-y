@@ -315,7 +315,11 @@ cmd/yyrelay 142 0
 # bottom right as Open in panel, and ask_user asks up to six questions
 # shown one at a time with back/next navigation in the dialog header
 # (askuserdialog.go split out of askuser.go, with their tests).
-internal/app 40509 40253
+# internal/app prod 40509 -> 40571, test 40253 -> 40262: ask_user answers
+# show one question and answer per line, question first, and the step
+# names how many questions were asked (askuser.go, describe_call.go,
+# stepview.go, with tests).
+internal/app 40571 40262
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -838,7 +842,11 @@ internal/skills 722 488
 # internal/snapshot prod 1280 -> 1337, test 815 -> 855: third-party audit T2 -
 # /undo moves files the snapshot did not know to ~/.yy/undo-trash instead of
 # deleting them and reports the trash folder (TrashDir), with tests.
-internal/snapshot 1337 855
+# internal/snapshot prod 1337 -> 1401, test 855 -> 934: dependency and
+# cache folders (.npm-cache, .yarn, __pycache__, hidden *cache*/*-store)
+# stay out of snapshots, turn diffs and undo, while old snapshots that
+# listed them keep working, with tests.
+internal/snapshot 1401 934
 # internal/tools prod 2539 -> 2592, test 1864 -> 1980: N1 file-history workspace path checks and tests.
 # internal/tools prod 2592 -> 2656, test 1980 -> 2042: N1 signed file-history meta
 # (writeEntryMeta/listAll) and unsigned-meta refusal tests.

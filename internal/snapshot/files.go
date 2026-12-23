@@ -23,7 +23,7 @@ func listWorkspace(root string) ([]File, error) {
 			return err
 		}
 		if d.IsDir() {
-			if p != root && ignoredDirs[d.Name()] {
+			if p != root && skippedDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -69,7 +69,7 @@ func listCurrent(root string) ([]string, error) {
 			return err
 		}
 		if d.IsDir() {
-			if p != root && ignoredDirs[d.Name()] {
+			if p != root && skippedDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil

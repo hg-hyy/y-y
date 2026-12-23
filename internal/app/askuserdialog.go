@@ -100,8 +100,8 @@ func userAskStepText(opts []string, picked []int, custom string) string {
 }
 
 // userAskCombined joins the answers of every step for the model: one step
-// sends its answer alone, several send "1) question => answer" for each
-// step, with an unanswered step marked as skipped.
+// sends its answer alone, several send one "N) question => answer" line
+// each, with an unanswered step marked as skipped.
 func userAskCombined(steps []askStep, answers []string) string {
 	if len(steps) == 1 {
 		return answers[0]
@@ -114,7 +114,7 @@ func userAskCombined(steps []askStep, answers []string) string {
 		}
 		parts = append(parts, fmt.Sprintf("%d) %s => %s", i+1, st.question, ans))
 	}
-	return strings.Join(parts, "; ")
+	return strings.Join(parts, "\n")
 }
 
 // userAskAllEmpty reports whether no step has an answer: the step on show

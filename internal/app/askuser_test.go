@@ -117,11 +117,12 @@ func TestAskUserDialog(t *testing.T) {
 func TestAskChoiceNote(t *testing.T) {
 	cases := map[string]string{
 		userAskAnswered + "blue": "You chose: blue",
-		userAskDismissed:         "Skipped",
-		userAskStopped:           "",
-		userAskExpired:           "",
-		userAskBusy:              "",
-		userAskHeadless:          "",
+		userAskAnswered + "1) Which color? => blue\n2) Which size? => (skipped)": "Which color? → blue\nWhich size? → (skipped)",
+		userAskDismissed: "Skipped",
+		userAskStopped:   "",
+		userAskExpired:   "",
+		userAskBusy:      "",
+		userAskHeadless:  "",
 	}
 	for result, want := range cases {
 		if got := askChoiceNote(result); got != want {
@@ -451,12 +452,20 @@ func TestAskUserMultiStep(t *testing.T) {
 	}
 	waitTurnDone(t, tt, a, 2)
 	results := fm.lastToolResults()
-	want := "The user answered: 1) Which color? => blue; 2) Which size? => large"
+	want := "The user answered: 1) Which color? => blue\n2) Which size? => large"
 	if len(results) == 0 || !strings.Contains(results[len(results)-1], want) {
 		t.Fatalf("tool results = %v, want %q", results, want)
 	}
-	if !tt.HasText("You chose: 1) Which color? => blue; 2) Which size? => large") {
-		t.Fatalf("the chat does not show the answers: %q", tt.Texts())
+	// The step names how many questions were asked, and the note shows one
+	// question and its answer per line, the question first.
+	if !tt.HasText("Asked the user 2 questions") {
+		t.Fatalf("the step does not name the two questions: %q", tt.Texts())
+	}
+	if !tt.HasText("Which color? → blue\nWhich size? → large") {
+		t.Fatalf("the chat does not show one answer per question: %q", tt.Texts())
+	}
+	if tt.HasText("You chose: 1)") {
+		t.Fatalf("the note still puts the answer label before the questions: %q", tt.Texts())
 	}
 }
 

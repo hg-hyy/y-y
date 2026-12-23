@@ -175,15 +175,32 @@ func describeCall(name, args string) (lead, strong, tail string) {
 			return tr("Read", "读取"), tr(" a remote file", "远程文件"), on
 		}
 	case "ask_user":
-		q := oneLineText(in.Question, 70)
-		if q == "" {
-			var ask struct {
-				Questions []struct {
-					Question string `json:"question"`
-				} `json:"questions"`
+		var ask struct {
+			Question  string `json:"question"`
+			Questions []struct {
+				Question string `json:"question"`
+			} `json:"questions"`
+		}
+		_ = json.Unmarshal([]byte(args), &ask)
+		n := 0
+		if strings.TrimSpace(ask.Question) != "" {
+			n++
+		}
+		for _, q := range ask.Questions {
+			if strings.TrimSpace(q.Question) != "" {
+				n++
 			}
-			if json.Unmarshal([]byte(args), &ask) == nil && len(ask.Questions) > 0 {
-				q = oneLineText(ask.Questions[0].Question, 70)
+		}
+		if n > 1 {
+			return tr("Asked the user ", "询问用户 "), fmt.Sprintf(tr("%d questions", "%d 个问题"), n), ""
+		}
+		q := oneLineText(ask.Question, 70)
+		if q == "" {
+			for _, s := range ask.Questions {
+				if text := oneLineText(s.Question, 70); text != "" {
+					q = text
+					break
+				}
 			}
 		}
 		if q != "" {

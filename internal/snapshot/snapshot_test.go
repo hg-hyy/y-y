@@ -576,3 +576,51 @@ func TestSkipMarkerTamperIgnored(t *testing.T) {
 		t.Fatalf("UndoLastFor after forged marker = %v, want refusal", err)
 	}
 }
+
+// TestUndoLeavesCachesAlone checks a cache folder filled by a command is
+// neither copied into a snapshot nor put back or removed by undo, and an
+// older snapshot that did copy one still undoes its other files.
+func TestUndoLeavesCachesAlone(t *testing.T) {
+	root := t.TempDir()
+	store := New(t.TempDir())
+	writeFile(t, filepath.Join(root, "a.txt"), "one\n")
+	cache := filepath.Join(root, ".npm-cache", "_cacache", "x")
+	writeFile(t, cache, "before\n")
+	meta, err := store.Take("chat-1", 1, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(meta.Files) != 1 || meta.Files[0].Path != "a.txt" {
+		t.Fatalf("snapshot files = %+v, want only a.txt", meta.Files)
+	}
+	// An older yy copied the cache into the snapshot: add it to the meta
+	// and its saved copy, then change both the file and the cache.
+	dir := store.attemptDir("chat-1", 1, 0)
+	writeFile(t, filepath.Join(dir, "files", ".npm-cache", "_cacache", "x"), "before\n")
+	meta.Files = append(meta.Files, File{Path: ".npm-cache/_cacache/x", Size: 7})
+	if err := writeMeta(dir, meta); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "a.txt"), "two\n")
+	writeFile(t, cache, "after\n")
+	writeFile(t, filepath.Join(root, ".npm-cache", "_cacache", "new"), "new\n")
+	if got := store.Changes("chat-1", root); len(got) != 1 || got[0].Path != "a.txt" {
+		t.Fatalf("changes = %+v, want only a.txt", got)
+	}
+	res, ok, err := store.UndoLast("chat-1", root)
+	if err != nil || !ok {
+		t.Fatalf("UndoLast = %+v, %v, %v", res, ok, err)
+	}
+	if strings.Join(res.Restored, ",") != "a.txt" || len(res.Removed) != 0 {
+		t.Fatalf("undo touched %v / %v, want only a.txt restored", res.Restored, res.Removed)
+	}
+	if got := readFile(t, cache); got != "after\n" {
+		t.Fatalf("cache = %q, want left alone", got)
+	}
+	if got := readFile(t, filepath.Join(root, ".npm-cache", "_cacache", "new")); got != "new\n" {
+		t.Fatalf("new cache file = %q, want left alone", got)
+	}
+	if got := readFile(t, filepath.Join(root, "a.txt")); got != "one\n" {
+		t.Fatalf("a.txt = %q, want restored", got)
+	}
+}

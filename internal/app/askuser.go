@@ -334,14 +334,58 @@ func cleanAskOption(s string) string {
 
 // askChoiceNote is the line the chat shows under the ask_user step for a
 // tool result: what the person chose, or that they skipped the question.
+// Several questions show one line per question with its answer after it.
 func askChoiceNote(result string) string {
 	switch {
 	case strings.HasPrefix(result, userAskAnswered):
-		return tr("You chose: ", "你选择了：") + strings.TrimPrefix(result, userAskAnswered)
+		return askChoiceText(strings.TrimPrefix(result, userAskAnswered))
 	case result == userAskDismissed:
 		return tr("Skipped", "已跳过")
 	}
 	return ""
+}
+
+// askChoiceText is the note for an answer: one question shows the choice
+// alone, since the step above already shows the question; several steps
+// show one "question → answer" line each, question first.
+func askChoiceText(answer string) string {
+	lines := strings.Split(answer, "\n")
+	if len(lines) == 1 {
+		return tr("You chose: ", "你选择了：") + answer
+	}
+	out := make([]string, 0, len(lines))
+	for _, ln := range lines {
+		q, a, ok := splitAskStepLine(ln)
+		if !ok {
+			out = append(out, ln)
+			continue
+		}
+		if a == "(skipped)" {
+			a = tr("(skipped)", "（未回答）")
+		}
+		out = append(out, q+" → "+a)
+	}
+	return strings.Join(out, "\n")
+}
+
+// splitAskStepLine splits one "N) question => answer" line of a multi-step
+// answer into its question and answer.
+func splitAskStepLine(line string) (question, answer string, ok bool) {
+	rest := strings.TrimSpace(line)
+	i := strings.Index(rest, ") ")
+	if i <= 0 {
+		return "", "", false
+	}
+	for _, r := range rest[:i] {
+		if r < '0' || r > '9' {
+			return "", "", false
+		}
+	}
+	question, answer, ok = strings.Cut(rest[i+2:], " => ")
+	if !ok {
+		return "", "", false
+	}
+	return strings.TrimSpace(question), strings.TrimSpace(answer), true
 }
 
 // noteAskChoice adds a line under the ask_user step saying what the person

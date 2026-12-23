@@ -77,7 +77,8 @@ func (a *app) stepRow(st *step) {
 		}, func() { a.stepClicked(st) })
 		ui.Show(func() bool { return st.note != nil && st.note.Get() != "" }, func() {
 			ui.Text(func() string { return audit.MaskSecrets(st.note.Get(), false) }).
-				Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingLeft(streamMarkCol+streamRowGap), s.MaxLines(3))
+				Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingLeft(streamMarkCol+streamRowGap),
+					s.MaxLines(maxAskSteps+2))
 		})
 		a.stepDetails(st)
 	})

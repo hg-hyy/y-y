@@ -100,10 +100,16 @@ func sameRoot(a, b string) bool {
 func diffLists(oldFiles []File, oldDir string, newFiles []File, newDir string) []Diff {
 	oldBy := make(map[string]File, len(oldFiles))
 	for _, f := range oldFiles {
+		if skippedRel(f.Path) {
+			continue
+		}
 		oldBy[f.Path] = f
 	}
 	newBy := make(map[string]File, len(newFiles))
 	for _, f := range newFiles {
+		if skippedRel(f.Path) {
+			continue
+		}
 		newBy[f.Path] = f
 	}
 	var out []Diff
@@ -189,7 +195,7 @@ func currentFiles(root string) ([]File, error) {
 			return err
 		}
 		if d.IsDir() {
-			if p != root && ignoredDirs[d.Name()] {
+			if p != root && skippedDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
