@@ -26,6 +26,22 @@ func writeSearchSession(t *testing.T, sid, title string, side bool, updated time
 	}
 }
 
+// waitSearchIdle frames the window until a background /search scan has
+// finished and posted its result.
+func waitSearchIdle(t *testing.T, tt *ui.Tester, a *app) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if !a.searchUI().scanning.Peek() {
+			tt.Frame()
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("search did not finish in 5s")
+}
+
 // searchWindow opens a window to run /search in.
 func searchWindow(t *testing.T) (*app, *ui.Tester) {
 	t.Helper()
@@ -66,7 +82,7 @@ func TestChatSearchGroupsHitsByChat(t *testing.T) {
 		`{"role":"user","contents":[{"type":"text","text":"unrelated text"}]}`)
 
 	sendPrompt(t, tt, "/search widget")
-	tt.Frame()
+	waitSearchIdle(t, tt, a)
 	hits := a.searchUI().hits.Peek()
 	if len(hits) != 3 {
 		t.Fatalf("hits = %d (%+v), want 3", len(hits), hits)
@@ -143,12 +159,12 @@ func TestChatSearchSkipsSideChatsUnlessAll(t *testing.T) {
 	}
 
 	sendPrompt(t, tt, "/search secret")
-	tt.Frame()
+	waitSearchIdle(t, tt, a)
 	if got := len(a.searchUI().hits.Peek()); got != 1 {
 		t.Fatalf("/search secret = %d hits, want 1", got)
 	}
 	sendPrompt(t, tt, "/search secret --all")
-	tt.Frame()
+	waitSearchIdle(t, tt, a)
 	if got := len(a.searchUI().hits.Peek()); got != 2 {
 		t.Fatalf("/search secret --all = %d hits, want 2", got)
 	}
@@ -184,12 +200,12 @@ func TestChatSearchSkipsBadTranscripts(t *testing.T) {
 	}
 
 	sendPrompt(t, tt, "/search needle")
-	tt.Frame()
+	waitSearchIdle(t, tt, a)
 	if !tt.HasText("Skipped 1 unreadable chat(s).") {
 		t.Fatalf("the panel does not say a chat was skipped: %v", tt.Texts())
 	}
 	sendPrompt(t, tt, "/search nothingmatches")
-	tt.Frame()
+	waitSearchIdle(t, tt, a)
 	if reply := lastReplyText(a); !strings.Contains(reply, "No chat matches") || !strings.Contains(reply, "Skipped 1 unreadable chat") {
 		t.Fatalf("no-match reply = %q", reply)
 	}
@@ -204,17 +220,17 @@ func TestChatSearchUsageAndNoMatch(t *testing.T) {
 		`{"role":"user","contents":[{"type":"text","text":"hello world"}]}`)
 
 	sendPrompt(t, tt, "/search")
-	tt.Frame()
+	waitSearchIdle(t, tt, a)
 	if reply := lastReplyText(a); !strings.Contains(reply, "Usage: /search") {
 		t.Fatalf("/search with no words = %q", reply)
 	}
 	sendPrompt(t, tt, "/search --all")
-	tt.Frame()
+	waitSearchIdle(t, tt, a)
 	if reply := lastReplyText(a); !strings.Contains(reply, "Usage: /search") {
 		t.Fatalf("/search with flags only = %q", reply)
 	}
 	sendPrompt(t, tt, "/search zebra")
-	tt.Frame()
+	waitSearchIdle(t, tt, a)
 	if reply := lastReplyText(a); !strings.Contains(reply, `No chat matches "zebra".`) {
 		t.Fatalf("/search with no hit = %q", reply)
 	}
@@ -242,7 +258,7 @@ func TestChatSearchEnterJumpsToTurn(t *testing.T) {
 	}
 
 	sendPrompt(t, tt, "/search zebra")
-	tt.Frame()
+	waitSearchIdle(t, tt, a)
 	hits := a.searchUI().hits.Peek()
 	if len(hits) != 1 || hits[0].turn != 2 {
 		t.Fatalf("hits = %+v, want one in turn 2", hits)
@@ -283,7 +299,7 @@ func TestChatSearchJumpOpensAnotherChat(t *testing.T) {
 	}
 
 	sendPrompt(t, tt, "/search zebra")
-	tt.Frame()
+	waitSearchIdle(t, tt, a)
 	if hits := a.searchUI().hits.Peek(); len(hits) != 1 || hits[0].title != "Old chat" {
 		t.Fatalf("hits = %+v, want the old chat's match", hits)
 	}
@@ -337,12 +353,12 @@ func TestChatSearchToolOutputOnlyWithFlag(t *testing.T) {
 	}
 
 	sendPrompt(t, tt, "/search zebra")
-	tt.Frame()
+	waitSearchIdle(t, tt, a)
 	if reply := lastReplyText(a); !strings.Contains(reply, "No chat matches") {
 		t.Fatalf("/search zebra without --tools = %q", reply)
 	}
 	sendPrompt(t, tt, "/search zebra --tools")
-	tt.Frame()
+	waitSearchIdle(t, tt, a)
 	if got := len(a.searchUI().hits.Peek()); got != 2 {
 		t.Fatalf("/search zebra --tools = %d hits, want 2", got)
 	}

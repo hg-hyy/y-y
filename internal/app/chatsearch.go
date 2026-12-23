@@ -1,40 +1,35 @@
 // Chat search: /search <words> scans the transcripts under the sessions
 // folder (read-only, no index) and lists the matches in a panel above the
-// composer; Enter jumps to the chosen turn.
+// composer; Enter jumps to the chosen turn. The scan runs off the UI
+// thread, can be cancelled, and covers chat titles, archived turns after
+// compaction and (with --tools) tool calls, results and saved outputs.
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/microsoft/agent-framework-go/message"
-
-	"yy/internal/session"
-	"yy/internal/transcript"
 )
 
-// How much of a match a snippet shows before and after the words.
-const (
-	searchSnippetBefore = 30
-	searchSnippetAfter  = 60
-)
-
-// searchHit is one match: the chat it is in, the turn it belongs to and the
-// text around the words.
+// searchHit is one match: the chat it is in, the turn it belongs to, the
+// snippet around the words and the rune spans of the snippet to highlight.
 type searchHit struct {
-	key     int
-	convID  int
-	sid     string
-	title   string
-	turn    int
-	snippet string
+	key      int
+	convID   int
+	sid      string
+	title    string
+	turn     int
+	snippet  string
+	spans    []textSpan
+	titleHit bool
+	archived bool
+	output   bool
 }
 
 // searchOptions are the flags of /search.
@@ -43,15 +38,29 @@ type searchOptions struct {
 	tools bool
 }
 
+// searchResult is what one scan produced: the hits kept (at most
+// searchMaxHits), the total number of matches found and how many chats
+// could not be read.
+type searchResult struct {
+	hits    []searchHit
+	total   int
+	skipped int
+}
+
 // chatSearchState is the /search panel's state. Its zero value works; the
 // signals are made on first use.
 type chatSearchState struct {
-	once   sync.Once
-	open   *ui.Signal[bool]
-	sel    *ui.Signal[int]
-	hits   *ui.Signal[[]searchHit]
-	rev    *ui.Signal[int]
-	footer *ui.Signal[string]
+	once      sync.Once
+	open      *ui.Signal[bool]
+	sel       *ui.Signal[int]
+	hits      *ui.Signal[[]searchHit]
+	rev       *ui.Signal[int]
+	footer    *ui.Signal[string]
+	scanning  *ui.Signal[bool]
+	collapsed *ui.Signal[string]
+	mu        sync.Mutex
+	gen       int
+	cancel    context.CancelFunc
 }
 
 // searchUI returns the panel's signals, making them on first use.
@@ -62,244 +71,155 @@ func (a *app) searchUI() *chatSearchState {
 		a.chatSearch.hits = ui.NewSignalFunc[[]searchHit](nil, nil)
 		a.chatSearch.rev = ui.NewSignal(0)
 		a.chatSearch.footer = ui.NewSignal("")
+		a.chatSearch.scanning = ui.NewSignal(false)
+		a.chatSearch.collapsed = ui.NewSignal("")
 	})
 	return &a.chatSearch
 }
 
 // parseSearchArgs splits /search's argument into the words to find and its
-// flags.
+// flags. Quoted phrases stay one term.
 func parseSearchArgs(arg string) (string, searchOptions) {
 	var opt searchOptions
 	var words []string
+	inQuote := false
 	for _, f := range strings.Fields(arg) {
-		switch strings.ToLower(f) {
-		case "--all":
-			opt.all = true
-		case "--tools":
-			opt.tools = true
-		default:
-			words = append(words, f)
+		if !inQuote {
+			switch strings.ToLower(f) {
+			case "--all":
+				opt.all = true
+				continue
+			case "--tools":
+				opt.tools = true
+				continue
+			}
+		}
+		words = append(words, f)
+		if strings.Count(f, `"`)%2 == 1 {
+			inQuote = !inQuote
 		}
 	}
 	return strings.Join(words, " "), opt
 }
 
-// searchCommand answers /search: it scans every chat's transcript for the
-// words and lists the matches in a panel above the composer, where Up and
-// Down pick one and Enter jumps to its turn. Side chats are left out unless
-// --all is given, and tool calls and results unless --tools.
+// searchUsage is the usage line of /search.
+const searchUsage = "Usage: /search <words or \"quoted phrase\"> [--all] [--tools] — every word must match (titles, chat text and archived turns); --all includes side chats, --tools includes tool calls, results and saved outputs."
+
+// searchCommand answers /search: it starts a background scan of every
+// chat's transcript for the words and lists the matches in a panel above the
+// composer, where Up and Down pick one and Enter jumps to its turn. Side
+// chats are left out unless --all is given, and tool calls, results and
+// saved pruned outputs unless --tools.
 func (a *app) searchCommand(text, arg string) {
 	query, opt := parseSearchArgs(arg)
-	if query == "" {
-		a.notice(text, tr("Usage: /search <words> [--all] [--tools] — searches the text of your chats; --all includes side chats, --tools includes tool calls and results.",
-			"用法：/search <关键词> [--all] [--tools] — 搜索聊天记录正文；--all 包含侧栏对话，--tools 包含工具调用与结果。"))
-		return
-	}
-	hits, skipped, err := a.searchChats(query, opt)
-	if err != nil {
-		a.notice(text, tr("Could not search the chats: ", "无法搜索聊天记录：")+err.Error())
-		return
-	}
-	footer := ""
-	if skipped > 0 {
-		footer = fmt.Sprintf(tr("Skipped %d unreadable chat(s).", "跳过 %d 个无法读取的会话。"), skipped)
-	}
-	if len(hits) == 0 {
-		msg := fmt.Sprintf(tr("No chat matches %q.", "没有聊天匹配 %q。"), query)
-		if footer != "" {
-			msg += "\n" + footer
-		}
-		a.closeSearchPanel()
-		a.notice(text, msg)
+	if len(searchTerms(query)) == 0 {
+		a.notice(text, tr(searchUsage, "用法：/search <关键词或\"短语\"> [--all] [--tools] — 多个词需同时命中（标题、正文与压缩归档）；--all 包含侧栏对话，--tools 包含工具调用、结果与保存的输出。"))
 		return
 	}
 	st := a.searchUI()
-	st.hits.Set(hits)
+	st.mu.Lock()
+	if st.cancel != nil {
+		st.cancel()
+	}
+	st.gen++
+	gen := st.gen
+	ctx, cancel := context.WithCancel(context.Background())
+	st.cancel = cancel
+	st.mu.Unlock()
+	snap := a.searchSnapshot()
+	st.scanning.Set(true)
+	st.hits.Set(nil)
 	st.sel.Set(0)
-	st.footer.Set(footer)
+	st.collapsed.Set("")
+	st.footer.Set(tr("Searching…", "正在搜索…"))
+	st.open.Set(true)
+	st.rev.Set(st.rev.Peek() + 1)
+	go func() {
+		res, err := a.runSearch(ctx, query, opt, snap)
+		a.post(func() {
+			st.mu.Lock()
+			stale := st.gen != gen
+			st.mu.Unlock()
+			if stale {
+				return
+			}
+			a.finishSearch(text, query, res, err)
+		})
+	}()
+}
+
+// finishSearch shows the outcome of a scan on the UI thread.
+func (a *app) finishSearch(text, query string, res searchResult, err error) {
+	st := a.searchUI()
+	st.scanning.Set(false)
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	if err != nil {
+		st.open.Set(false)
+		a.notice(text, tr("Could not search the chats: ", "无法搜索聊天记录：")+err.Error())
+		return
+	}
+	if res.total == 0 {
+		a.closeSearchPanel()
+		msg := fmt.Sprintf(tr("No chat matches %q.", "没有聊天匹配 %q。"), query)
+		if res.skipped > 0 {
+			msg += "\n" + fmt.Sprintf(tr("Skipped %d unreadable chat(s).", "跳过 %d 个无法读取的会话。"), res.skipped)
+		}
+		a.notice(text, msg)
+		return
+	}
+	st.hits.Set(res.hits)
+	st.sel.Set(0)
+	st.footer.Set(searchFooter(res))
 	st.open.Set(true)
 	st.rev.Set(st.rev.Peek() + 1)
 }
 
-// closeSearchPanel hides the /search results.
+// searchFooter says how many matches were kept of the total and how many
+// chats could not be read.
+func searchFooter(res searchResult) string {
+	var parts []string
+	if res.total > len(res.hits) {
+		parts = append(parts, fmt.Sprintf(tr("Showing first %d of %d matches.", "显示前 %d 条，共 %d 条。"), len(res.hits), res.total))
+	} else {
+		parts = append(parts, fmt.Sprintf(tr("%d matches.", "共 %d 条。"), res.total))
+	}
+	if res.skipped > 0 {
+		parts = append(parts, fmt.Sprintf(tr("Skipped %d unreadable chat(s).", "跳过 %d 个无法读取的会话。"), res.skipped))
+	}
+	return strings.Join(parts, " ")
+}
+
+// closeSearchPanel hides the /search results, cancels a scan in flight and
+// drops the hits so a stale list cannot reopen.
 func (a *app) closeSearchPanel() {
 	st := a.searchUI()
+	st.mu.Lock()
+	if st.cancel != nil {
+		st.cancel()
+		st.cancel = nil
+	}
+	st.gen++
+	st.mu.Unlock()
+	st.scanning.Set(false)
+	st.hits.Set(nil)
+	st.sel.Set(0)
+	st.footer.Set("")
+	st.collapsed.Set("")
 	if st.open.Peek() {
 		st.open.Set(false)
 	}
 }
 
-// searchChats scans every chat's transcript.json under the sessions folder
-// for query, ignoring case; a Chinese query matches as a plain substring.
-// Side chats are left out unless opt.all is set, and tool calls and results
-// unless opt.tools. A transcript that cannot be read is counted in skipped
-// and does not stop the scan; nothing is written to disk.
-func (a *app) searchChats(query string, opt searchOptions) (hits []searchHit, skipped int, err error) {
-	low := strings.ToLower(strings.TrimSpace(query))
-	if low == "" {
-		return nil, 0, nil
-	}
-	infos, err := session.List(a.sessionRoot())
-	if err != nil {
-		return nil, 0, err
-	}
-	bySID := make(map[string]*conversation, len(a.convs.Peek()))
-	for _, c := range a.convs.Peek() {
-		if c != nil && c.sid != "" {
-			bySID[c.sid] = c
-		}
-	}
-	for _, info := range infos {
-		if info.Meta.Side && !opt.all {
-			continue
-		}
-		items, rerr := transcript.ReadItems(info.Dir)
-		if rerr != nil {
-			if !errors.Is(rerr, fs.ErrNotExist) {
-				skipped++
-			}
-			continue
-		}
-		title := info.Meta.Title
-		convID := 0
-		if c := bySID[info.ID]; c != nil {
-			convID = c.id
-			if t := strings.TrimSpace(c.title.Peek()); t != "" {
-				title = t
-			}
-		}
-		if strings.TrimSpace(title) == "" {
-			title = "New chat"
-		}
-		hits = append(hits, searchTranscript(items, info.Meta.Turn, info.ID, convID, title, low, opt)...)
-	}
-	for i := range hits {
-		hits[i].key = i
-	}
-	return hits, skipped, nil
-}
-
-// searchTranscript finds the query in one transcript's items: the user's
-// prompts and the assistant's text, and with opt.tools the tool calls'
-// arguments and results. Turns are numbered as the window numbers them: a
-// shown user prompt opens a turn, counting back from the store's last turn
-// when compaction trimmed older ones.
-func searchTranscript(items []*message.Message, metaTurn int, sid string, convID int, title, low string, opt searchOptions) []searchHit {
-	shown := 0
-	for _, m := range items {
-		if m != nil && m.Role == message.RoleUser && shownPrompt(m) != "" {
-			shown++
-		}
-	}
-	next := metaTurn - shown
-	if next < 0 {
-		next = 0
-	}
-	cur := 0
-	var out []searchHit
-	add := func(turn int, text string) {
-		snip, ok := searchSnippet(text, low)
-		if !ok {
-			return
-		}
-		if turn < 1 {
-			turn = 1
-		}
-		out = append(out, searchHit{sid: sid, convID: convID, title: title, turn: turn, snippet: snip})
-	}
-	for _, m := range items {
-		if m == nil {
-			continue
-		}
-		switch m.Role {
-		case message.RoleUser:
-			text := shownPrompt(m)
-			if text == "" {
-				continue
-			}
-			next++
-			cur = next
-			add(cur, text)
-		case message.RoleAssistant:
-			for _, ct := range m.Contents {
-				switch v := ct.(type) {
-				case *message.TextContent:
-					if v != nil && v.Text != "" {
-						add(cur, v.Text)
-					}
-				case *message.FunctionCallContent:
-					if opt.tools && v != nil && v.Arguments != "" {
-						add(cur, v.Arguments)
-					}
-				}
-			}
-		case message.RoleTool:
-			if !opt.tools {
-				continue
-			}
-			for _, ct := range m.Contents {
-				if fr, ok := ct.(*message.FunctionResultContent); ok && fr != nil {
-					add(cur, resultText(fr.Result))
-				}
-			}
-		}
-	}
-	return out
-}
-
-// searchSnippet is the text around the first match of low in text, with
-// whitespace squeezed to single spaces and ellipses where it was cut. ok is
-// false when text does not hold low.
-func searchSnippet(text, low string) (string, bool) {
-	low = strings.ToLower(low)
-	if low == "" || text == "" {
-		return "", false
-	}
-	i := strings.Index(strings.ToLower(text), low)
-	if i < 0 {
-		return "", false
-	}
-	if i > len(text) {
-		i = len(text)
-	}
-	r := []rune(text)
-	start := utf8.RuneCountInString(text[:i])
-	if start > len(r) {
-		start = len(r)
-	}
-	end := start + utf8.RuneCountInString(low)
-	if end > len(r) {
-		end = len(r)
-	}
-	lo := start - searchSnippetBefore
-	if lo < 0 {
-		lo = 0
-	}
-	hi := end + searchSnippetAfter
-	if hi > len(r) {
-		hi = len(r)
-	}
-	snip := strings.Join(strings.Fields(string(r[lo:hi])), " ")
-	if lo > 0 {
-		snip = "…" + snip
-	}
-	if hi < len(r) {
-		snip += "…"
-	}
-	return snip, true
-}
-
-// searchHitLine is how one match reads in the panel: the chat's title, the
-// turn it is in and the text around the words.
-func searchHitLine(h searchHit) string {
-	return h.title + " · " + fmt.Sprintf(tr("turn %d", "第 %d 轮"), h.turn) + " · " + h.snippet
-}
-
 // searchPanelKey tells the composer's panel when to build the results: 0
-// while the panel is closed, and a new number for each search.
+// while the panel is closed, and a new number for each search or cancel.
 func (a *app) searchPanelKey() int {
 	st := a.searchUI()
-	if !st.open.Get() || len(st.hits.Get()) == 0 {
+	if !st.open.Get() {
+		return 0
+	}
+	if !st.scanning.Get() && len(st.hits.Get()) == 0 {
 		return 0
 	}
 	return st.rev.Get()
@@ -313,63 +233,23 @@ func (a *app) searchPanelFor(key int) {
 	a.searchPanel()
 }
 
-// searchPanel lists the matches above the composer, one row per match in the
-// order the scan found them: grouped by chat, oldest turn first. Clicking a
-// row jumps to its turn, as Enter does for the selected one.
-func (a *app) searchPanel() {
-	st := a.searchUI()
-	hits := st.hits.Peek()
-	if !st.open.Peek() || len(hits) == 0 {
-		return
-	}
-	refs := make([]ui.Element, len(hits))
-	ui.Column().Style(s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
-		s.Radius(14), s.Padding(6)).Children(func() {
-		ui.ScrollView().Style(s.MaxHeight(240)).Children(func() {
-			ui.Column().Style(s.Gap(2)).Children(func() {
-				for i, h := range hits {
-					hit, idx := h, i
-					ui.ButtonBase().Label(tr("Open search result", "打开搜索结果")).OnClick(func() {
-						a.openSearchHit(idx)
-					}).Ref(&refs[idx]).Style(s.Width(s.Fill), s.Padding(6, 10), s.Radius(9), s.Cursor(s.CursorPointer),
-						s.Background(func() s.Color {
-							if idx == st.sel.Get() {
-								return bgFieldHover
-							}
-							return s.Transparent
-						}),
-						s.Hover(s.Background(bgFieldHover))).Children(func() {
-						ui.Text(searchHitLine(hit)).Style(s.FontSize(12), s.TextColor(fgText),
-							s.NoWrap(true), s.MaxLines(1))
-					})
-				}
-			})
-		})
-		ui.Show(func() bool { return st.footer.Get() != "" }, func() {
-			ui.Text(func() string { return st.footer.Get() }).
-				Style(s.FontSize(11), s.TextColor(fgMuted), s.Padding(4, 10, 2, 10))
-		}, nil)
-	})
-	ui.Watch(func() int { return st.sel.Get() }, func(sel, _ int) {
-		if sel >= 0 && sel < len(refs) {
-			refs[sel].ScrollIntoView(ui.ScrollIntoViewOptions{})
-		}
-	})
-}
-
 // searchKey handles the panel's keys while the composer holds no draft: Up
-// and Down move the selection, Enter jumps to it and Escape closes the
-// panel. It reports whether the key was used.
+// and Down move the selection, Enter jumps to it and Escape cancels a scan
+// in flight or closes the panel. It reports whether the key was used.
 func (a *app) searchKey(k ui.TextKey) bool {
 	st := a.searchUI()
-	if !st.open.Peek() || len(st.hits.Peek()) == 0 {
+	if !st.open.Peek() || (len(st.hits.Peek()) == 0 && !st.scanning.Peek()) {
 		return false
 	}
 	if k.Mods == 0 && k.Key == ui.KeyEscape {
+		if st.scanning.Peek() {
+			a.cancelSearch()
+			return true
+		}
 		a.closeSearchPanel()
 		return true
 	}
-	if strings.TrimSpace(a.draft.Peek()) != "" {
+	if st.scanning.Peek() || strings.TrimSpace(a.draft.Peek()) != "" {
 		return false
 	}
 	if k.Mods == 0 {
@@ -389,18 +269,73 @@ func (a *app) searchKey(k ui.TextKey) bool {
 	return false
 }
 
-// moveSearchSel moves the panel's selection by delta, wrapping around it.
+// cancelSearch stops a scan in flight and tells the person.
+func (a *app) cancelSearch() {
+	st := a.searchUI()
+	st.mu.Lock()
+	if st.cancel != nil {
+		st.cancel()
+		st.cancel = nil
+	}
+	st.gen++
+	st.mu.Unlock()
+	st.scanning.Set(false)
+	a.closeSearchPanel()
+	a.notice("/search", tr("Search cancelled.", "已取消搜索。"))
+}
+
+// moveSearchSel moves the panel's selection by delta, skipping rows of
+// collapsed chats, wrapping around the list.
 func (a *app) moveSearchSel(delta int) {
 	st := a.searchUI()
-	n := len(st.hits.Peek())
+	hits := st.hits.Peek()
+	n := len(hits)
 	if n == 0 {
 		return
 	}
-	st.sel.Set((st.sel.Peek() + delta + n) % n)
+	col := st.collapsed.Peek()
+	sel := st.sel.Peek()
+	for i := 0; i < n; i++ {
+		sel = (sel + delta + n) % n
+		if !searchCollapsed(col, hits[sel].sid) {
+			st.sel.Set(sel)
+			return
+		}
+	}
+}
+
+// searchCollapsed reports whether sid's rows are folded in the panel.
+func searchCollapsed(set, sid string) bool {
+	for _, x := range strings.Split(set, "\n") {
+		if x != "" && x == sid {
+			return true
+		}
+	}
+	return false
+}
+
+// toggleSearchGroup folds or unfolds one chat's rows in the panel.
+func (a *app) toggleSearchGroup(sid string) {
+	st := a.searchUI()
+	cur := st.collapsed.Peek()
+	var kept []string
+	for _, x := range strings.Split(cur, "\n") {
+		if x != "" && x != sid {
+			kept = append(kept, x)
+		}
+	}
+	if !searchCollapsed(cur, sid) {
+		kept = append(kept, sid)
+	}
+	st.collapsed.Set(strings.Join(kept, "\n"))
+	// The panel is rebuilt only when its key changes, so a fold has to bump
+	// the revision for the rows to disappear.
+	st.rev.Set(st.rev.Get() + 1)
 }
 
 // openSearchHit jumps to the turn of the i-th match, opening its chat first
-// when it is another one. The panel closes.
+// when it is another one. The panel closes. Title and saved-output hits just
+// open the chat; an archived hit says the turn was compacted away.
 func (a *app) openSearchHit(i int) {
 	st := a.searchUI()
 	hits := st.hits.Peek()
@@ -422,17 +357,26 @@ func (a *app) openSearchHit(i int) {
 		a.notice("/search", fmt.Sprintf(tr("The chat %q is no longer open.", "聊天 %q 已不在列表中。"), h.title))
 		return
 	}
-	if c != a.cur {
+	switched := c != a.cur
+	if switched {
 		a.openConversationNow(c)
-		a.landOnTurn(c, h.turn)
-		// The thread lays out the other chat's rows on the next frame: jump
-		// again once it has, in case the list was not there yet.
-		if a.c != nil {
-			a.c.After(60*time.Millisecond, func() { a.landOnTurn(c, h.turn) })
+		if !h.titleHit && !h.output {
+			a.landOnTurn(c, h.turn)
+			// The thread lays out the other chat's rows on the next frame:
+			// jump again once it has, in case the list was not there yet.
+			if a.c != nil {
+				a.c.After(60*time.Millisecond, func() { a.landOnTurn(c, h.turn) })
+			}
 		}
-		return
+	} else if !h.titleHit && !h.output {
+		a.landOnTurn(c, h.turn)
 	}
-	a.landOnTurn(c, h.turn)
+	if h.archived && h.turn > 0 && !h.output {
+		a.notice("/search", fmt.Sprintf(tr("Turn %d was compacted out of the window; this match comes from the chat's archive.",
+			"第 %d 轮已被压缩出当前窗口；该结果来自会话归档。"), h.turn))
+	} else if !switched && !h.titleHit && !h.output && turnByNumber(a.turns.Peek(), h.turn) == nil {
+		a.notice("/search", fmt.Sprintf(tr("Turn %d is no longer in the current window.", "第 %d 轮已不在当前窗口。"), h.turn))
+	}
 }
 
 // landOnTurn scrolls the thread to turn n of chat c, when c is on show and
@@ -468,4 +412,36 @@ func turnByNumber(turns []*turn, n int) *turn {
 		return last
 	}
 	return nil
+}
+
+// searchHighlight returns the spans of a hit line: the prefix in the normal
+// look and the snippet with the matched terms highlighted.
+func searchHighlight(h searchHit) []ui.Span {
+	prefix := searchHitLine(h)
+	prefix = strings.TrimSuffix(prefix, h.snippet)
+	normal := s.Of(s.FontSize(12), s.TextColor(fgText))
+	marked := s.Of(s.FontSize(12), s.TextColor(fgText), s.Background(bgFieldHover))
+	out := []ui.Span{{Text: prefix, Style: normal}}
+	runes := []rune(h.snippet)
+	at := 0
+	for _, sp := range h.spans {
+		if sp.start < at || sp.start > len(runes) {
+			continue
+		}
+		end := sp.end
+		if end > len(runes) {
+			end = len(runes)
+		}
+		if sp.start > at {
+			out = append(out, ui.Span{Text: string(runes[at:sp.start]), Style: normal})
+		}
+		if end > sp.start {
+			out = append(out, ui.Span{Text: string(runes[sp.start:end]), Style: marked})
+		}
+		at = end
+	}
+	if at < len(runes) {
+		out = append(out, ui.Span{Text: string(runes[at:]), Style: normal})
+	}
+	return out
 }

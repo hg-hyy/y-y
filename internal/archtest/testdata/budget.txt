@@ -351,7 +351,12 @@ cmd/yyrelay 142 70
 # Run in terminal for script artifact cards (artifacts_run.go), full-path
 # tips and a context menu on reply file links (linkmenu.go), with tests.
 # internal/app prod 42693 -> 42699, test 41925 -> 41955: /plan states assumptions, ambiguity, trade-offs and per-step verification; /init starter AGENTS.md lists four working rules, with tests.
-internal/app 42699 41955
+# internal/app prod 42699 -> 43234, test 41955 -> 42254: chat search v2 -
+# AND terms with quoted phrases, title hits, several snippets per text with
+# highlighted matches, an async scan that can be cancelled and drops stale
+# results, a hit cap with a totals footer, per-chat groups that fold, turns
+# archived after compaction, and --tools saved pruned outputs, with tests.
+internal/app 43234 42254
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -998,7 +1003,10 @@ internal/orchestrator 1769 987
 # helpers moved to fileio.go, with tests.
 # internal/transcript prod 1327 -> 1338: ReadItems reads a transcript as it is
 # without repairing or writing it, for chat search.
-internal/transcript 1338 1026
+# internal/transcript prod 1338 -> 1467: ArchiveItems and ReadArchive keep
+# compacted-out turns searchable in transcript.archive.jsonl, idempotent by
+# message hash; covered by the chat search tests.
+internal/transcript 1467 1026
 # internal/webclient: page-read HTTP client that retries once on classical
 # TLS curves after a handshake timeout and remembers the host for the rest of
 # the process, with webclient_test.go.

@@ -10,6 +10,7 @@ import (
 	"github.com/microsoft/agent-framework-go/message"
 
 	"yy/internal/approval"
+	"yy/internal/applog"
 	"yy/internal/compact"
 	"yy/internal/session"
 	"yy/internal/transcript"
@@ -48,6 +49,14 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 		return res, err
 	}
 	if res.Compacted {
+		// Keep the turns compaction is about to drop searchable: archive
+		// every message leaving the window with its turn number, skipping
+		// anything already archived.
+		if dir := store.Dir(); dir != "" {
+			if _, aerr := transcript.ArchiveItems(dir, items, turnNumbers(items, store.MetaCopy().Turn)); aerr != nil {
+				applog.Printf("transcript archive not saved: %v", aerr)
+			}
+		}
 		if c != nil && !(a.approval != nil && a.mode() == approval.Unsafe) {
 			// A prune-only pass leaves the first message (with its <context>
 			// block) in place, so putting a fresh block after it would stack

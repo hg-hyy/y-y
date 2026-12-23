@@ -20,7 +20,7 @@ func builtinSlashItems() []slashItem {
 		{"/new", tr("Start a new chat", "开始新聊天")},
 		{"/clear", tr("Clear this chat's messages", "清空当前聊天的消息")},
 		{"/resume", tr("Resume a chat: /resume [name or id]", "恢复聊天：/resume [名称或 ID]")},
-		{"/search", tr("Search chat history: /search <words> [--all] [--tools]", "搜索聊天记录：/search <关键词> [--all] [--tools]")},
+		{"/search", tr("Search chat history: /search <words or \"quoted phrase\"> [--all] [--tools]", "搜索聊天记录：/search <关键词或\"短语\"> [--all] [--tools]")},
 		{"/fork", tr("Fork this chat", "复制并分叉当前聊天")},
 		{"/rename", tr("Rename this chat: /rename <name>", "重命名当前聊天：/rename <名称>")},
 		{"/undo", tr("Undo the last turn's file changes", "撤销上一轮的文件修改")},
