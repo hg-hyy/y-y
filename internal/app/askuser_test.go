@@ -117,7 +117,7 @@ func TestAskUserDialog(t *testing.T) {
 func TestAskChoiceNote(t *testing.T) {
 	cases := map[string]string{
 		userAskAnswered + "blue": "You chose: blue",
-		userAskAnswered + "1) Which color? => blue\n2) Which size? => (skipped)": "Which color? → blue\nWhich size? → (skipped)",
+		userAskAnswered + "1) Which color? => blue\n2) Which size? => (skipped)": "Which color?\nblue\nWhich size?\n(skipped)",
 		userAskDismissed: "Skipped",
 		userAskStopped:   "",
 		userAskExpired:   "",
@@ -461,7 +461,7 @@ func TestAskUserMultiStep(t *testing.T) {
 	if !tt.HasText("Asked the user 2 questions") {
 		t.Fatalf("the step does not name the two questions: %q", tt.Texts())
 	}
-	if !tt.HasText("Which color? → blue\nWhich size? → large") {
+	if !tt.HasText("Which color?\nblue\nWhich size?\nlarge") {
 		t.Fatalf("the chat does not show one answer per question: %q", tt.Texts())
 	}
 	if tt.HasText("You chose: 1)") {

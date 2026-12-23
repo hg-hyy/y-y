@@ -846,7 +846,11 @@ internal/skills 722 488
 # cache folders (.npm-cache, .yarn, __pycache__, hidden *cache*/*-store)
 # stay out of snapshots, turn diffs and undo, while old snapshots that
 # listed them keep working, with tests.
-internal/snapshot 1401 934
+# internal/snapshot prod 1401 -> 1421, test 934 -> 939: build output
+# folders (dist, build, out, coverage, target, hidden framework
+# outputs) are skipped too, in skipdirs.go so snapshot.go stays under
+# the file cap.
+internal/snapshot 1421 939
 # internal/tools prod 2539 -> 2592, test 1864 -> 1980: N1 file-history workspace path checks and tests.
 # internal/tools prod 2592 -> 2656, test 1980 -> 2042: N1 signed file-history meta
 # (writeEntryMeta/listAll) and unsigned-meta refusal tests.

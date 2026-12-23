@@ -130,9 +130,10 @@ func TestChangesReadsOldSnapshotsWithoutHashes(t *testing.T) {
 	}
 }
 
-// TestChangesSkipsCachesAndDependencies checks cache and dependency folders
-// a shell command fills in (npm's cache, node_modules, Python's cache, a
-// hidden cache folder) are left out of snapshots and turn diffs.
+// TestChangesSkipsCachesAndDependencies checks cache, dependency and build
+// output folders a shell command fills in (npm's cache, node_modules,
+// Python's cache, a hidden cache folder, dist, build) are left out of
+// snapshots and turn diffs.
 func TestChangesSkipsCachesAndDependencies(t *testing.T) {
 	store := New(t.TempDir())
 	root := t.TempDir()
@@ -145,6 +146,10 @@ func TestChangesSkipsCachesAndDependencies(t *testing.T) {
 	writeFile(t, filepath.Join(root, "web", "node_modules", "pkg", "index.js"), "dep\n")
 	writeFile(t, filepath.Join(root, "py", "__pycache__", "m.pyc"), "pyc\n")
 	writeFile(t, filepath.Join(root, ".build-cache", "x"), "x\n")
+	writeFile(t, filepath.Join(root, "dist", "app.js"), "built\n")
+	writeFile(t, filepath.Join(root, "web", "build", "index.html"), "built\n")
+	writeFile(t, filepath.Join(root, "out", "page.html"), "built\n")
+	writeFile(t, filepath.Join(root, "coverage", "lcov.info"), "cov\n")
 	if _, err := store.Take("s1", 2, root); err != nil {
 		t.Fatal(err)
 	}

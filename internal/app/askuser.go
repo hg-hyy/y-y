@@ -347,13 +347,13 @@ func askChoiceNote(result string) string {
 
 // askChoiceText is the note for an answer: one question shows the choice
 // alone, since the step above already shows the question; several steps
-// show one "question → answer" line each, question first.
+// show each question on its own line with its answer on the next line.
 func askChoiceText(answer string) string {
 	lines := strings.Split(answer, "\n")
 	if len(lines) == 1 {
 		return tr("You chose: ", "你选择了：") + answer
 	}
-	out := make([]string, 0, len(lines))
+	out := make([]string, 0, len(lines)*2)
 	for _, ln := range lines {
 		q, a, ok := splitAskStepLine(ln)
 		if !ok {
@@ -363,7 +363,7 @@ func askChoiceText(answer string) string {
 		if a == "(skipped)" {
 			a = tr("(skipped)", "（未回答）")
 		}
-		out = append(out, q+" → "+a)
+		out = append(out, q, a)
 	}
 	return strings.Join(out, "\n")
 }
