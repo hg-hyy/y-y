@@ -177,7 +177,7 @@ func (a *app) libraryDialog() {
 func (a *app) libraryGroup(label string, group int) {
 	active := func() bool { return a.libUI.groupSignal().Get() == group }
 	ui.ButtonBase().Label(label).OnClick(func() { a.libUI.groupSignal().Set(group) }).
-		Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 9), s.Radius(8), s.Align(s.Center), s.Gap(7),
+		Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 9), s.Radius(8), s.Align(s.Center), s.Justify(s.Start), s.Gap(7),
 			s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover)),
 			s.Background(func() s.Color {
 				if active() {
