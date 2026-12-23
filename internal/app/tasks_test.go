@@ -80,6 +80,10 @@ func TestBackgroundTaskCardOpensPanelAndFolds(t *testing.T) {
 	if tt.HasText("npx vite --port 5173 --strictPort") {
 		t.Fatalf("the folded card shows its command line: %q", tt.Texts())
 	}
+	if err := tt.Click("Expand background tasks"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("Expand background task: slow job"); err != nil {
 		t.Fatal(err)
 	}
@@ -111,6 +115,45 @@ func TestBackgroundTaskCardOpensPanelAndFolds(t *testing.T) {
 	}
 	if !tt.HasText("npx vite --port 5173 --strictPort") {
 		t.Fatalf("the Tasks tab does not show the full command: %q", tt.Texts())
+	}
+}
+
+// TestBackgroundTaskStripFoldsToTitleAndListsTasks keeps the strip above the
+// composer folded to its title and count: clicking it lists every task, and
+// the header's fold button puts the pill back.
+func TestBackgroundTaskStripFoldsToTitleAndListsTasks(t *testing.T) {
+	a, tt, _ := tasksWindow(t)
+	a.panel.Set(false)
+	a.taskMu.Lock()
+	a.taskSeq = 2
+	a.taskList = append(a.taskList, &bgTask{
+		id: 2, title: "dev server", command: "go run ./cmd/dev", started: time.Now(),
+	})
+	a.taskMu.Unlock()
+	a.syncTasks()
+	tt.Frame()
+	if !tt.HasText("Background tasks") || !tt.HasText("2 running") {
+		t.Fatalf("the folded strip does not show its title and count: %q", tt.Texts())
+	}
+	if tt.HasText("slow job") || tt.HasText("dev server") {
+		t.Fatalf("the folded strip lists its tasks: %q", tt.Texts())
+	}
+	if err := tt.Click("Expand background tasks"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("slow job") || !tt.HasText("dev server") {
+		t.Fatalf("the opened strip does not list every task: %q", tt.Texts())
+	}
+	if err := tt.Click("Fold background tasks"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("slow job") || tt.HasText("dev server") {
+		t.Fatalf("the folded strip kept its rows: %q", tt.Texts())
+	}
+	if !tt.HasText("Background tasks") {
+		t.Fatalf("the folded strip lost its title: %q", tt.Texts())
 	}
 }
 

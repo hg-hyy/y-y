@@ -44,6 +44,14 @@ func TestBackgroundTaskStripShowsRunningChat(t *testing.T) {
 	if !tt.HasText(header) {
 		t.Fatalf("no background strip for the running chat: %q", tt.Texts())
 	}
+	// Folded, the strip shows only its title; the rows come up on click.
+	if _, ok := tt.Find("Open background chat: hello from chat a"); ok {
+		t.Fatalf("the folded strip lists its rows: %q", tt.Texts())
+	}
+	if err := tt.Click("Expand background tasks"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if _, ok := tt.Find("Open background chat: hello from chat a"); !ok {
 		t.Fatalf("the strip does not name the running chat: %q", tt.Texts())
 	}
@@ -99,6 +107,10 @@ func TestBackgroundTaskStripOpensChat(t *testing.T) {
 	if other == running {
 		t.Fatal("the new chat did not open")
 	}
+	if err := tt.Click("Expand background tasks"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("Open background chat: hello from chat a"); err != nil {
 		t.Fatal(err)
 	}

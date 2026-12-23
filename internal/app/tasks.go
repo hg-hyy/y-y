@@ -10,13 +10,30 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// bgTasksUI is the panel's Tasks view state and which strip cards show
-// their command. It is zero-value ready: the signals are made on first use.
+// bgTasksUI is the panel's Tasks view state, whether the strip above the
+// composer lists its tasks, and which strip cards show their command. It is
+// zero-value ready: the signals are made on first use.
 type bgTasksUI struct {
 	focus  *ui.Signal[int]
 	open   *ui.Signal[int]
+	list   *ui.Signal[bool]
 	opened map[int]bool
 }
+
+// listSignal reports whether the strip lists its tasks. The strip starts
+// folded, showing only its title, and opens when that title is clicked.
+func (u *bgTasksUI) listSignal() *ui.Signal[bool] {
+	if u.list == nil {
+		u.list = ui.NewSignal(false)
+	}
+	return u.list
+}
+
+// isListOpen reports whether the strip lists its tasks.
+func (u *bgTasksUI) isListOpen() bool { return u.listSignal().Get() }
+
+// setListOpen folds the strip to its title or opens its task list.
+func (u *bgTasksUI) setListOpen(open bool) { u.listSignal().Set(open) }
 
 // focusSignal is the id of the task the panel highlights: the one whose
 // card was clicked.

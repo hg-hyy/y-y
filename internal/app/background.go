@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"yy/internal/ui/kit"
@@ -34,15 +36,90 @@ func (a *app) hasBackgroundTasks() bool {
 	return a.bgTasks != nil && len(a.bgTasks.Get()) > 0
 }
 
-// backgroundTasksView lists the work running behind the chat on show, above
-// the composer: a turn still in flight in another chat, and a local
-// background command. Each row stops its work; a chat row opens its chat, a
-// command row opens the command in the panel and folds its command line.
+// backgroundTaskCounts returns how many items the strip above the composer
+// lists and how many of them still run: a turn in flight in another chat,
+// or a local background command.
+func (a *app) backgroundTaskCounts() (running, total int) {
+	active := a.active.Get()
+	for _, c := range a.convs.Get() {
+		if c.id != active && c.isRunning() {
+			running++
+			total++
+		}
+	}
+	if a.bgTasks != nil {
+		for _, t := range a.bgTasks.Get() {
+			total++
+			if !t.done {
+				running++
+			}
+		}
+	}
+	return running, total
+}
+
+// backgroundCountLine names the count beside the strip's title: how many
+// tasks still run, or how many ended and wait to be dismissed.
+func backgroundCountLine(running, total int) string {
+	if running > 0 {
+		return fmt.Sprintf(tr("%d running", "%d 个运行中"), running)
+	}
+	return fmt.Sprintf(tr("%d finished", "%d 个已结束"), total)
+}
+
+// backgroundTasksView is the strip above the composer for work running
+// behind the chat on show: a turn in flight in another chat, or a local
+// background command. Folded it is one pill with the title and the count;
+// clicking it opens the card that lists every task.
 func (a *app) backgroundTasksView() {
+	ui.Dynamic(func() {
+		running, total := a.backgroundTaskCounts()
+		if total == 0 {
+			return
+		}
+		if !a.bgUI.isListOpen() {
+			a.backgroundTasksPill(running, total)
+			return
+		}
+		a.backgroundTasksCard(running, total)
+	})
+}
+
+// backgroundTasksPill is the folded strip: one pill with the clock, the
+// title and the count, which opens the task list when clicked.
+func (a *app) backgroundTasksPill(running, total int) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		ui.ButtonBase().Label(tr("Expand background tasks", "展开后台任务")).
+			Tooltip(tr("Show the background tasks", "查看后台任务")).
+			OnClick(func() { a.bgUI.setListOpen(true) }).
+			Style(s.Height(30), s.Padding(0, 12), s.Radius(15), s.Gap(6), s.Align(s.Center),
+				s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
+				s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover)),
+				ui.Animate(kit.PressTransition()), s.Pressed(s.Scale(0.97))).
+			Children(func() {
+				ui.Icon(kit.ClockIcon).Style(s.FontSize(12), s.TextColor(fgMuted))
+				ui.Text(tr("Background tasks", "后台任务")).Style(s.FontSize(12), s.TextColor(fgText))
+				ui.Text(backgroundCountLine(running, total)).Style(s.FontSize(12), s.TextColor(fgMuted))
+			})
+	})
+}
+
+// backgroundTasksCard is the opened strip: a header with the clock, the
+// title, the count and a button that folds it back to the pill, then one
+// row per task.
+func (a *app) backgroundTasksCard(running, total int) {
 	ui.Column().Style(s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
 		s.Radius(14), s.Padding(8, 10), s.Gap(4)).Children(func() {
-		ui.Text(tr("Background tasks", "后台任务")).
-			Style(s.FontSize(11), s.TextColor(fgFaint))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+			ui.Icon(kit.ClockIcon).Style(s.FontSize(11), s.TextColor(fgMuted))
+			ui.Text(tr("Background tasks", "后台任务")).
+				Style(s.FontSize(11), s.TextColor(fgFaint), s.Grow(1), s.MinWidth(0))
+			ui.Text(backgroundCountLine(running, total)).
+				Style(s.FontSize(11), s.TextColor(fgFaint))
+			a.messageButton(tr("Fold background tasks", "折叠后台任务"), kit.CloseIcon, func() {
+				a.bgUI.setListOpen(false)
+			})
+		})
 		ui.For(a.convs, func(c *conversation) int { return c.id }, func(c *conversation) {
 			ui.Show(func() bool { return c.id != a.active.Get() && c.isRunning() }, func() {
 				a.backgroundChatRow(c)

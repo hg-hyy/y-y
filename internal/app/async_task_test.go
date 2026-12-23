@@ -53,6 +53,11 @@ func TestBashAsyncTaskRunsAfterTurnAndSavesOutput(t *testing.T) {
 	if len(tasks) != 1 || tasks[0].done {
 		t.Fatalf("background tasks after the turn = %+v, want one still running", tasks)
 	}
+	// The strip is folded to its title; open it to see the task.
+	if err := tt.Click("Expand background tasks"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if _, ok := tt.Find("Open background task: slow job"); !ok {
 		t.Fatalf("the strip does not list the task: %q", tt.Texts())
 	}
