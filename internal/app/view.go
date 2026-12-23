@@ -80,6 +80,7 @@ type app struct {
 	slashSel *ui.Signal[int]
 	// chatSearch is the /search results panel above the composer (chatsearch.go).
 	chatSearch chatSearchState
+	chatFind   chatFindState
 	// The message being edited in place: its turn id (0 for none) and the
 	// text buffer. Keeping them on the window lets the edit survive the list
 	// rebuilding its rows.
@@ -889,7 +890,13 @@ func (a *app) thread() {
 				// A wheel up is the reader leaving the end, heard before the
 				// list scrolls: following stops at once, and the scroll goes on.
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24),
-					s.PaddingRight(func() float32 { return a.chatRightPad() })).
+					s.PaddingRight(func() float32 { return a.chatRightPad() }),
+					s.Background(func() s.Color {
+						if a.findMark(t.id) {
+							return bgFieldHover
+						}
+						return s.Transparent
+					})).
 					OnScroll(func(ev ui.ScrollEvent) bool {
 						if ev.DY < 0 {
 							a.pinned = false
@@ -1052,6 +1059,7 @@ func (a *app) composer() {
 			// is a command or a file mention being typed.
 			ui.DynamicOn(a.slashQuery, a.slashMenu)
 			ui.DynamicOn(a.atQuery, a.atMenu)
+			ui.Show(func() bool { return a.findUI().open.Get() }, a.findBar, nil)
 			ui.DynamicOn(a.searchPanelKey, a.searchPanelFor)
 			ui.Column().Style(s.Padding(8, 11), s.Radius(20), s.Background(bgField),
 				s.BorderWidth(1), s.BorderColor(fgBorder), s.Gap(2)).Children(func() {

@@ -199,3 +199,8 @@ L3 未做，符合文档「现在不做」的结论。
 | 10 关闭面板不清 hits / 无折叠高亮 | 关闭清空 hits/sel/footer/collapsed；组头折叠与命中词背景高亮已做 | `closeSearchPanel`、`searchPanel` |
 
 仍未做（见 §9.3）：只读历史检索工具（9.3-1，任务 T11）、§7 四项测试锚点（9.3-2，任务 T12）、`TestChatSearchIsFast` 负载稳定性（9.3-3，任务 T12）、会话内 Ctrl+F 查找（9.4-9，任务 T10）。
+
+### 9.7 会话内查找与只读检索工具（2026-12-23，任务 T10–T11）
+
+- **T10 会话内查找（§9.4-9）**：`Ctrl+F` 不再预填 `/search`，改为打开输入框上方的查找条（`internal/app/chatfind.go`）：输入即忽略大小写查找当前会话所有轮次文本，显示 `n/m` 计数与片段，命中轮次整行背景高亮并滚动到该轮；`Enter` 下一个、`Shift+Enter` 上一个、`Esc` 关闭并把焦点还给输入框；无命中显示 `No matches`。全局搜索仍是 `/search` 命令，`Ctrl+Shift+F` 把 `/search ` 预填进输入框。局限：高亮是命中轮次的整行底色，未在 markdown 渲染文本内逐字符高亮。
+- **T11 只读会话检索工具（§3/§8.4）**：新增 `search_chats`（`internal/app/chattool.go`，输入 `internal/tools.ChatSearchInput`：`query`、`include_tools`、`include_side`、`limit` 默认 10、上限 20），复用 `/search` 的扫描（含标题、归档轮次与 `--tools` 对应开关），返回 `标题 (chat <sid>, turn N[, archived|title|saved output]): 片段`，片段压成单行并截到 160 字符，不返回整文件；空查询返回 `query is required`。它属于核心工具组（`internal/toolsurface`），默认与全开都挂载，`planTools()`/`toolNames()` 只读清单也包含，`describe_call.go`/`envelope.go`/`tools_settings.go` 同步；全开工具数 49→50，默认 14→15，golden 指纹变化留待 T15 决策。

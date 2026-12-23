@@ -176,6 +176,11 @@ func evidenceRefOf(name, args string) string {
 		if json.Unmarshal([]byte(args), &in) == nil {
 			return strings.TrimSpace(in.Query)
 		}
+	case "search_chats":
+		var in tools.ChatSearchInput
+		if json.Unmarshal([]byte(args), &in) == nil {
+			return strings.TrimSpace(in.Query)
+		}
 	case "memory_read":
 		var in memoryReadInput
 		if json.Unmarshal([]byte(args), &in) == nil {

@@ -47,7 +47,7 @@ func TestGroupTable(t *testing.T) {
 		defaultOn bool
 		requires  string
 	}{
-		{"core", 14, true, ""},
+		{"core", 15, true, ""},
 		{"browser", 6, false, ""},
 		{"desktop", 9, false, RequiresWindows},
 		{"memory", 8, false, ""},
@@ -79,12 +79,12 @@ func TestGroupTable(t *testing.T) {
 // the tests use: default, one group at a time, and full.
 func TestEnabledStates(t *testing.T) {
 	def := DefaultNames()
-	wantDef := "read_file write_file edit_file bash open_artifact calculate rg fetch_url web_search now ask_user bash_async task_status task_stop"
+	wantDef := "read_file write_file edit_file bash open_artifact calculate rg search_chats fetch_url web_search now ask_user bash_async task_status task_stop"
 	if got := strings.Join(def, " "); got != wantDef {
 		t.Fatalf("default surface = %s, want %s", got, wantDef)
 	}
-	if len(def) != 14 {
-		t.Fatalf("default surface has %d tools, want 14", len(def))
+	if len(def) != 15 {
+		t.Fatalf("default surface has %d tools, want 15", len(def))
 	}
 	// Default is platform independent: desktop is off everywhere.
 	for _, o := range []Options{{Windows: true}, {Windows: false}} {
@@ -120,8 +120,8 @@ func TestEnabledStates(t *testing.T) {
 	}
 	// Full is every tool in the table.
 	full := Names()
-	if len(full) != 49 {
-		t.Fatalf("full surface has %d tools, want 49", len(full))
+	if len(full) != 50 {
+		t.Fatalf("full surface has %d tools, want 50", len(full))
 	}
 	if !slices.Equal(Enabled(Full()), full) {
 		t.Errorf("Enabled(Full()) = %v, want Names() = %v", Enabled(Full()), full)

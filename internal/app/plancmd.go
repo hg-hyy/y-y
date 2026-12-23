@@ -8,7 +8,7 @@ import "strings"
 // planInstructions is put in front of the normal prompt while plan mode is
 // on: read-only exploration and a written plan, no edits, commands or
 // installs until the person turns it off.
-const planInstructions = "# Plan mode\n\nYou are in PLAN mode for this session: explore with read-only tools only (read_file, rg, calculate, now" +
+const planInstructions = "# Plan mode\n\nYou are in PLAN mode for this session: explore with read-only tools only (read_file, rg, search_chats, calculate, now" +
 	", web reads and ask_user when available). Do not modify files, run shell commands, use ssh or ssh_file, MCP tools, skills scripts or install anything. " +
 	"Before proposing, state the assumptions you made, any ambiguity in the request and the trade-offs between options; if a simpler approach exists, say so and recommend it. " +
 	"For each step, say how it will be verified (a test, command or check). " +

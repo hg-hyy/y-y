@@ -61,7 +61,7 @@ func switchOf(b bool) *bool { return &b }
 // and their order must not change without re-recording the baseline on
 // purpose.
 func TestDefaultInstructionsFullOpenStable(t *testing.T) {
-	const want = "Tools: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, library_add, library_search, library_open, library_index, bash_async, task_status, task_stop."
+	const want = "Tools: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, search_chats, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, library_add, library_search, library_open, library_index, bash_async, task_status, task_stop."
 	text := DefaultInstructions(toolsurface.Full(), "")
 	if !strings.Contains(text, want) {
 		t.Fatalf("the full-open tools line changed:\n%s", text)

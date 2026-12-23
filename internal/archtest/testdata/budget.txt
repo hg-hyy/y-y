@@ -351,12 +351,16 @@ cmd/yyrelay 142 70
 # Run in terminal for script artifact cards (artifacts_run.go), full-path
 # tips and a context menu on reply file links (linkmenu.go), with tests.
 # internal/app prod 42693 -> 42699, test 41925 -> 41955: /plan states assumptions, ambiguity, trade-offs and per-step verification; /init starter AGENTS.md lists four working rules, with tests.
-# internal/app prod 42699 -> 43234, test 41955 -> 42254: chat search v2 -
+# internal/app prod 42699 -> 43617, test 41955 -> 42499: chat search v2 -
 # AND terms with quoted phrases, title hits, several snippets per text with
 # highlighted matches, an async scan that can be cancelled and drops stale
 # results, a hit cap with a totals footer, per-chat groups that fold, turns
-# archived after compaction, and --tools saved pruned outputs, with tests.
-internal/app 43234 42254
+# archived after compaction, and --tools saved pruned outputs; in-chat find
+# on Ctrl+F (chatfind.go) with match stepping, count and turn highlight
+# (Ctrl+Shift+F puts /search in the composer); and the read-only
+# search_chats tool (chattool.go) mounted in normal and plan mode, with
+# tests.
+internal/app 43617 42499
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -952,7 +956,9 @@ internal/snapshot 1421 939
 # internal/tools prod 3733 -> 3742: AskUserInput gains questions
 # (AskStepInput) for ask_user calls that ask several questions one at a
 # time.
-internal/tools 3742 2922
+# internal/tools prod 3742 -> 3751: ChatSearchInput for the search_chats
+# tool.
+internal/tools 3751 2922
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.

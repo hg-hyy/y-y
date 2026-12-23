@@ -52,7 +52,8 @@ type shortcutConfig struct {
 	// The window keys work while yy has the focus; "none" turns one off.
 	// StopRun stops the reply being generated: "esc" unless set.
 	StopRun string `json:"stopRun,omitempty"`
-	// Search opens chat search in the composer: "ctrl+f" unless set.
+	// Search opens the in-chat find bar: "ctrl+f" unless set. Ctrl+Shift+F
+	// always puts /search (global chat search) in the composer.
 	Search string `json:"search,omitempty"`
 	// Settings opens the settings dialog: "ctrl+," unless set.
 	Settings string `json:"settings,omitempty"`

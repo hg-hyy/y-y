@@ -80,6 +80,7 @@ func (a *app) planTools() []tool.Tool {
 		}, func(ctx context.Context, in tools.RGInput) (string, error) {
 			return toolText(a.workspace(ctx).Search(ctx, in))
 		})),
+		a.searchChatsTool(),
 	}
 	if a.toolsOn("fetch_url") {
 		list = append(list,
@@ -195,6 +196,7 @@ func (a *app) tools() []tool.Tool {
 		}, func(ctx context.Context, in tools.RGInput) (string, error) {
 			return toolText(a.workspace(ctx).Search(ctx, in))
 		})),
+		a.searchChatsTool(),
 	}
 	if a.toolsMinimal() {
 		// Basic tools only: read_file, write_file, edit_file, bash and rg.

@@ -49,7 +49,7 @@ func (g Group) Switchable() bool {
 var groups = []Group{
 	{Name: "core", Label: "Core", DefaultOn: true, Tools: []string{
 		"read_file", "write_file", "edit_file", "bash", "open_artifact", "calculate", "rg",
-		"fetch_url", "web_search", "now", "ask_user", "bash_async", "task_status", "task_stop",
+		"search_chats", "fetch_url", "web_search", "now", "ask_user", "bash_async", "task_status", "task_stop",
 	}},
 	{Name: "browser", Label: "Browser", Tools: []string{
 		"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval",
@@ -77,7 +77,7 @@ var groups = []Group{
 // golden eval prompt fingerprint is hashed from it.
 var order = []string{
 	"read_file", "write_file", "edit_file", "bash", "open_artifact", "calculate", "rg",
-	"fetch_url", "web_search",
+	"search_chats", "fetch_url", "web_search",
 	"browser",
 	"desktop",
 	"run_script",

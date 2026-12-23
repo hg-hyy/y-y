@@ -94,6 +94,15 @@ type LibraryOpenInput struct {
 	Lines int    `json:"lines,omitempty" jsonschema:"lines (default 120, max 400)"`
 }
 
+// ChatSearchInput is search_chats' arguments: words to find in past chats
+// and the optional switches for tool data, side chats and the hit limit.
+type ChatSearchInput struct {
+	Query        string `json:"query" jsonschema:"words to find; every word must match, quote a phrase with double quotes"`
+	IncludeTools bool   `json:"include_tools,omitempty" jsonschema:"also search tool calls, results and saved outputs"`
+	IncludeSide  bool   `json:"include_side,omitempty" jsonschema:"also search side chats"`
+	Limit        int    `json:"limit,omitempty" jsonschema:"1-20 (default 10)"`
+}
+
 // SearchInput is web_search's arguments.
 type SearchInput struct {
 	Query      string `json:"query"`

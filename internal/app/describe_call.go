@@ -103,6 +103,11 @@ func describeCall(name, args string) (lead, strong, tail string) {
 			return tr("Calculated", "计算"), tr(" an expression", "表达式"), ""
 		}
 		return tr("Calculated ", "计算 "), in.Expression, ""
+	case "search_chats":
+		if q := oneLineText(in.Query, 80); q != "" {
+			return tr("Searched chats for ", "搜索聊天记录 "), q, ""
+		}
+		return tr("Searched", "搜索"), tr(" the chats", "聊天记录"), ""
 	case "web_search":
 		if q := oneLineText(in.Query, 80); q != "" {
 			return tr("Searched for ", "搜索 "), q, ""

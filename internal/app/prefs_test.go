@@ -63,8 +63,9 @@ func TestEscapeStopsRunningTurn(t *testing.T) {
 	}
 }
 
-// TestSearchAndSettingsShortcuts checks Ctrl+F puts /search in the
-// composer and Ctrl+, opens the settings.
+// TestSearchAndSettingsShortcuts checks Ctrl+F opens the in-chat find bar
+// (Ctrl+Shift+F puts /search in the composer) and Ctrl+, opens the
+// settings.
 func TestSearchAndSettingsShortcuts(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
@@ -72,8 +73,17 @@ func TestSearchAndSettingsShortcuts(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 	tt.Key(ui.Ctrl, ui.KeyF)
+	tt.Frame()
+	if !a.findUI().open.Peek() {
+		t.Fatal("Ctrl+F did not open the in-chat find bar")
+	}
+	if got := a.draft.Peek(); got != "" {
+		t.Fatalf("Ctrl+F put %q in the composer, want the find bar instead", got)
+	}
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyF)
+	tt.Frame()
 	if got := a.draft.Peek(); got != "/search " {
-		t.Fatalf("Ctrl+F put %q in the composer, want /search ", got)
+		t.Fatalf("Ctrl+Shift+F put %q in the composer, want /search ", got)
 	}
 	tt.Key(ui.Ctrl, ui.KeyComma)
 	tt.Frame()
