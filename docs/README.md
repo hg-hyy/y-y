@@ -95,7 +95,7 @@
 
 | [`2026-12-23-powershell-agent-pitfalls.md`](2026-12-23-powershell-agent-pitfalls.md) | 🔵 PowerShell 坑 A/B 实测（5.1.19041 vs 7.7.1 Core，HEAD `a057dd5`）：5.1→7 修 7 项（`&&`、UTF-8 默认、curl/wget/sc 别名、IWR、EAP+stderr）仍存 7 项（`-eq` 过滤、`-Depth 2`、`[ ]` 通配、`Start-Process` 早返回等），7 新增 3 类坑（原生参数传递 / `PSNativeCommandUseErrorActionPreference` / Store 别名与 ANSI）；两版规则合并为 792 字符 `prompt.ShellNote`（含 5.1 `Invoke-WebRequest` 必带 `-UseBasicParsing`），内置提示词已 1,655>1,600 无余量故按 shell 条件追加；T15 收尾：golden `PromptVersion` 不纳入 note、不按 shell 分流（省 ≤135 字符）、既有 prompt 红灯已由 T14 修复；含 4 项未验证、6 条下一步 |
 
-| [`2026-12-23-test-ci-audit.md`](2026-12-23-test-ci-audit.md) | 🔵 自动化测试与 CI 完整性审计（HEAD `fc8212f`）：45 包/1,407 Test/0 Fuzz/0 Bench，mobile 独立模块 7 测试不进 CI，cmd 零测试，仅 Windows 跑测试、Linux 只 build、无 macOS；视觉 golden 手动不门禁；无覆盖率门禁/静态扫描/依赖机器人；43 非 app 包覆盖率实测（platform 9.9%、runtime 19.7% 等 12 包<75%）；当前 HEAD `internal/prompt` 2 红灯（45 工具 pin 过期、风格预算 1700 超限）+ `Library` mask 假绿；5 项未验证、5 条下一步；§8 补测试/CI 与 issue 协同（立单→worktree→先写失败测试→验收表→PR evidence 门禁→`pr checks --wait`→风险分流合并/移交→retro 固化，含字段映射与前提） |
+| [`2026-12-23-test-ci-audit.md`](2026-12-23-test-ci-audit.md) | 🔵 自动化测试与 CI 完整性审计（HEAD `fc8212f`）：45 包/1,407 Test/0 Fuzz/0 Bench，mobile 独立模块 7 测试不进 CI，cmd 零测试，仅 Windows 跑测试、Linux 只 build、无 macOS；视觉 golden 手动不门禁；无覆盖率门禁/静态扫描/依赖机器人；43 非 app 包覆盖率实测（platform 9.9%、runtime 19.7% 等 12 包<75%）；当前 HEAD `internal/prompt` 2 红灯（45 工具 pin 过期、风格预算 1700 超限）+ `Library` mask 假绿；5 项未验证、5 条下一步；§8 补测试/CI 与 issue 协同（立单→worktree→先写失败测试→验收表→PR evidence 门禁→`pr checks --wait`→风险分流合并/移交→retro 固化，含字段映射与前提）；§0 状态列与 §9 处理记录：T14–T23 已收口（`ci.yml` 10 作业 + nightly、覆盖率棘轮 45 包、3 Fuzz + 3 Benchmark、advisory 静态分析、golden 方案 B、同刻度副作用修复；macOS/actions pin/live eval/flaky 隔离为降级或不做），收尾 HEAD `fd84f82`，全量 app 82.7% |
 
 ## 日志（log，只追加）
 
