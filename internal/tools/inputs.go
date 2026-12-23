@@ -45,11 +45,20 @@ type RGInput struct {
 	MaxResults int    `json:"max_results,omitempty" jsonschema:"1-200 (default 50)"`
 }
 
-// AskUserInput is ask_user's arguments: a question for the person, and the
-// choices the dialog offers beside the field for an answer of their own.
-type AskUserInput struct {
-	Question string   `json:"question"`
+// AskStepInput is one question of ask_user when the model asks several:
+// shown one step at a time with back and next navigation.
+type AskStepInput struct {
+	Question string   `json:"question" jsonschema:"the question for the person"`
 	Options  []string `json:"options,omitempty" jsonschema:"suggested answers as buttons"`
+}
+
+// AskUserInput is ask_user's arguments: a question for the person, and the
+// choices the dialog offers beside the field for an answer of their own; or
+// several questions shown one at a time.
+type AskUserInput struct {
+	Question  string         `json:"question,omitempty" jsonschema:"the question for the person"`
+	Options   []string       `json:"options,omitempty" jsonschema:"suggested answers as buttons"`
+	Questions []AskStepInput `json:"questions,omitempty" jsonschema:"several questions shown one at a time with back and next navigation (up to 6 in all)"`
 }
 
 // FanoutInput is fanout's arguments: up to three independent research

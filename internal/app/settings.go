@@ -125,20 +125,11 @@ func (a *app) settingsDialog() {
 				})
 			})
 		})
-		// The corner grip: dragging it resizes the sheet, and its dots
-		// show only while the pointer is over it.
-		grip := ui.Box().Style(settingsGripStyle()).
+		// The corner grip: dragging it resizes the sheet. It draws nothing:
+		// only the resize pointer tells the pointer is over it.
+		ui.Box().Style(settingsGripStyle()).
 			Label(tr("Resize settings", "调整设置窗口大小")).
 			OnPointer(func(ev ui.PointerEvent) { st.resizeSettings(ev, winSize) })
-		grip.OnHover(func(in bool) {
-			st.gripHover = in
-			grip.Repaint()
-		})
-		grip.Draw(func(p *ui.Painter, r ui.Rect) {
-			if st.gripHover {
-				settingsGripDraw(p, r)
-			}
-		})
 	})
 }
 

@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-23 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§117）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-23 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§122）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -120,10 +120,12 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
   10. **多模型端点与设置弹窗移动/缩放（2026-12-23，`handover-log.md` §119）**：
   - **模型列表**：设置 › 模型首卡改为模型列表（`modeldialog.go` 的 `settingsModels`/`modelListRow`，限高 216 内部滚动、`N models` 与 `Add model`、当前条目 `Active` 标记、单击切换、`Edit`/`Delete`，仅剩一条时 `Delete` 禁用）；新增/编辑用内层弹窗 `modelEditorDialog`（`ui.Dialog` 宽 540，9 个字段：显示名、提供方、API 风格、端点地址、API 密钥、模型名、上下文窗口、推理强度、重试模型），独立 `Save model` 保存，校验必填/`http(s)` 地址/窗口 4000–10000000/重名/重复端点；密钥掩码回显，留空保持原密钥、输入新值才替换；脏表单拒绝 Escape 与点遮罩关闭；删除用 `AlertDialog` 确认（`modelDeleteDialog`），删当前条目先切到另一条再 `model.reset`，不允许删到空；条目 ID 自动分配（`m1`、`m2`…）。
   - **配置结构**（`modelsconfig.go`、`config.go`、`configsave.go`、`authfile.go`）：`config.Models []modelEntry` + `ActiveModel`，顶层 `Provider/API/BaseURL/Model/ContextWindow/ReasoningEffort/RetryModel/APIKey` 始终镜像当前条目（`projectActive()`/`synced()`）；`modelEntry.APIKey` 不写 `config.json`（`json:"-"`）；`auth.json` 新增 `models` 映射按条目 ID 密封密钥并保留旧单密钥 `dpapi` 字段兼容；`loadConfig` 经 `adoptStoredModels` 迁移旧单模型配置并把旧密钥交给当前条目；`config.save()` 移到 `configsave.go`（`config.go` 保持 466 行）；上下文窗口与推理强度改动写当前条目；侧栏模型菜单与 `/model` 按条目切换，`/model` 空参列出全部模型名；`settingsindex.go` 搜索索引同步 `Add model`/`Active`/`Edit`/`Delete`。
-  - **设置弹窗移动与缩放**（`settingsbox.go`、`settings.go`）：`settingsDialog` 改用 `ui.DialogBase`，初始 880×620 居中、最小 720×520、夹在窗口内（留边 14，窗口更小时按可用空间收窄）；标题栏 46 高可拖动移动（保持普通箭头指针，不再显示移动十字光标），右下角 16×16 点阵把手可缩放（`CursorResizeNWSE`，点阵只在鼠标悬停于把手时显示），坐标与宽高存响应式信号，重开设置回到居中默认尺寸。
-  - **测试**：新增 `modelsconfig_test.go`（6 项：旧配置迁移、镜像、条目辅助、密封密钥按条目、旧密钥归当前条目）、`modelsui_test.go`（5 项：弹窗新增并校验落盘与密钥掩码、脏表单拒绝关闭、表单校验文案、删除确认与回退、切换后真实请求路由到新端点并带新密钥）、`settingsbox_test.go`（3 项：夹边/居中/最小尺寸、拖动与缩放及重开复位、标题栏为默认箭头指针且把手点阵仅悬停时显示）；`turnchanges_test.go` 的 `TestTurnChangesCard` 增加点标题展开全部改动文件与再次折叠的断言（`handover-log.md` §121）；`contextmeter_test.go` 模型页文案断言、`settings_test.go`/`view_test.go`/`phase7_flow_test.go` 等旧单模型测试同步；记忆条目编辑按钮加 `Edit memory <name>` 可访问名以免与模型行同名按钮冲突。
+  - **设置弹窗移动与缩放**（`settingsbox.go`、`settings.go`）：`settingsDialog` 改用 `ui.DialogBase`，初始 880×620 居中、最小 720×520、夹在窗口内（留边 14，窗口更小时按可用空间收窄）；标题栏 46 高可拖动移动（保持普通箭头指针，不再显示移动十字光标），右下角 16×16 把手可缩放（`CursorResizeNWSE`，把手不绘制任何点阵，只有指针移到把手上时显示缩放光标），坐标与宽高存响应式信号，重开设置回到居中默认尺寸。
+  - **改动卡片**（`turnchanges.go`、`chat.go`）：回复下方改动卡片默认展开并列出全部改动文件（不再截断为 3 个、无计数行）；标题行高 30，点击折叠后只剩标题行（图标、`Changed N files`、+/− 统计、箭头），再次点击展开；底部按钮右对齐、文案「在面板中打开」/`Open in panel`，点击打开右侧面板 Changes 页签；点文件行仍打开该文件改动。
+  - **多步提问**（`askuser.go`、`askuserdialog.go`、`internal/tools/inputs.go`、`describe_call.go`）：`ask_user` 新增 `questions` 数组（每项 `question`/`options`，与单题 `question`/`options` 合并，最多 6 题）；弹窗一次显示一题，头部右侧有上一题/下一题箭头与 `N / M` 步号，切换时保留各步已选/已填答案，非末步主按钮为「下一步」，末步为「发送回答」，全部答案合并为 `1) Q => A; 2) Q => (skipped)` 回传模型；远程模式按顺序逐题发 `AskQuestion` 后合并；`askuserdialog.go` 为从 `askuser.go` 拆出的新文件（359/349 行，均低于 500 行上限）。
+  - **测试**：新增 `modelsconfig_test.go`（6 项：旧配置迁移、镜像、条目辅助、密封密钥按条目、旧密钥归当前条目）、`modelsui_test.go`（5 项：弹窗新增并校验落盘与密钥掩码、脏表单拒绝关闭、表单校验文案、删除确认与回退、切换后真实请求路由到新端点并带新密钥）、`settingsbox_test.go`（3 项：夹边/居中/最小尺寸、拖动与缩放及重开复位、标题栏为默认箭头指针且把手光标为缩放）、`askuser_test.go` 新增 `TestAskUserMultiStep`（两题逐步作答、前后导航保留答案、合并回传）；`turnchanges_test.go` 的 `TestTurnChangesCard` 改为默认展开断言全部文件与 `Open in panel`、点标题折叠仅剩标题、再点展开、点按钮打开面板；`contextmeter_test.go` 模型页文案断言、`settings_test.go`/`view_test.go`/`phase7_flow_test.go` 等旧单模型测试同步；记忆条目编辑按钮加 `Edit memory <name>` 可访问名以免与模型行同名按钮冲突。
   - **范围外**：按角色分配不同端点、跨端点 `RetryModel`、模型列表搜索与拖拽排序。
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§121）。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§122）。
 
 ## 3. 未做与下一步
 
@@ -133,7 +135,7 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 
 0. **v0.2.2 发布与人工验收（剩余步骤）**：`mygo.json` 是 `0.2.2`，`CHANGELOG.md`（同步 `internal/app/changelog.md` 与 `internal/app/changelog.zh.md`）已加 `0.2.2` 段（工作树任务、Git 差异与文件时间线、聊天搜索、产物版本与回写、后台任务、设置与发布说明、窗口快捷键与偏好、资料库）。尚未打标签发布：按 [`release.md`](release.md) 7 步推 `v0.2.2` 并跑 `release.yml`。仍待**人工真机验收**（把新 `yy.exe` 放在工作区外复测，解除 SmartScreen 锁定或走安装包，最好从普通桌面/终端启动而非 arke 沙箱 shell，以继续使用 `~/.yy`）：
    - 本轮新功能：窗口快捷键 11 项（改键即时生效、清空解绑、「恢复默认」、`Ctrl+F` 只填入 `/search `、`Esc` 在输入框聚焦/无弹窗时停止生成、`F11` 全屏、`Ctrl+Alt+Q` 截图进入附件、`Ctrl+Alt+Up/Down/L` 切换与定位聊天、`Ctrl+D` 语音切换）；设置 › 通用页「人设」「用户指令」（编辑 `~/.yy/AGENTS.md` 后下一轮生效）「后续推荐」（开启后对真实模型输出解析为按钮、点击填入输入框）「在步骤中显示文件修改」四张卡片；设置 › 模型 › 长期记忆新增/编辑/忘记；880×620 设置面板下新卡片的滚动与布局。
-   - 模型与设置窗口（2026-12-23）：设置 › 模型首卡列出全部模型（`Add model` 弹窗填两个不同端点地址与各自密钥、保存后列表出现、`Edit` 回填且留空密钥保持原值、`Delete` 确认、仅剩一条时删除禁用、删除当前条目自动切到另一条）；侧栏模型菜单与 `/model` 按条目切换，切换后发消息确认请求打到新端点且带新密钥；旧单模型 `config.json`/`auth.json` 迁移后密钥仍可用；拖动设置标题栏移动（普通箭头指针）、悬停右下角才出现点阵把手并拖动缩放、最小 720×520、不越出窗口、重开回到 880×620 居中；回复下方改动卡片折叠时列出 3 个文件与「另有 N 个文件」，点标题展开全部改动文件、再点折叠，点文件行仍打开右侧改动页。
+   - 模型与设置窗口（2026-12-23）：设置 › 模型首卡列出全部模型（`Add model` 弹窗填两个不同端点地址与各自密钥、保存后列表出现、`Edit` 回填且留空密钥保持原值、`Delete` 确认、仅剩一条时删除禁用、删除当前条目自动切到另一条）；侧栏模型菜单与 `/model` 按条目切换，切换后发消息确认请求打到新端点且带新密钥；旧单模型 `config.json`/`auth.json` 迁移后密钥仍可用；拖动设置标题栏移动（普通箭头指针）、悬停右下角出现缩放光标但无任何点阵并拖动缩放、最小 720×520、不越出窗口、重开回到 880×620 居中；回复下方改动卡片默认展开列出全部改动文件、标题行更高、点标题折叠后只剩标题行、再点展开、右下角「在面板中打开」打开右侧改动页签、点文件行仍打开该文件改动；`ask_user` 多题（让模型一次问 2–3 题，弹窗头部右侧有上一题/下一题箭头与 `N / M` 步号，切换保留各步答案，末步「发送回答」后模型看到合并答案）。
    - 尚未真机走查的 0.2.2 功能：worktree 任务（Local/工作树选择、分支徽标、Diff 合并/丢弃、7 天清理）、Git diff 来源与 hunk 撤销、侧栏过滤与 `/search`、artifact 回写与版本按钮、后台任务停止与「任务」页签、本地服务自动开网页、资料库（设置 › 模型 › 工具 打开 `library` 组后 `library_add` 抓一个真实 URL 与导入一个工作区文件、`library_search`/`library_open` 引用、`library_index` 重建；`library_add` 在 ask/auto 下弹审批且无记住框；GBK 页面与 TLS 握手超时站点的真实抓取只做了单测/探针）。
    - 既有未补项：v0.2.1 人工验收（红线新拼写、`.NET` 越界写、含凭据 `fetch_url`、`/undo` 回收目录、坏 transcript 提示、设置「工具」卡片与外观「玻璃模糊」、设置搜索与待办条、审批弹窗三档文案、默认面与旧配置迁移、`v0.2.0 → v0.2.1` 自更新/回滚/拒绝篡改、Release 资产与增量包/签名清单）、v0.1.4 人工项与真机 GUI 六场景。
 

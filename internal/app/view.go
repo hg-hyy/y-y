@@ -180,13 +180,14 @@ type app struct {
 	rules ruleForm
 	guard guardForm
 	// The question dialog of ask_user: the question, its options, the answer
-	// field, and the channel its answer goes back on.
-	userAskOpen      *ui.Signal[bool]
-	userAskQuestion  *ui.Signal[string]
-	userAskOptions   *ui.Signal[[]string]
-	userAskCustom    *ui.Signal[string]
-	userAskPicked    *ui.Signal[[]int]
-	userAskCollapsed *ui.Signal[bool]
+	// field, the step number, and the channel its answer goes back on.
+	userAskOpen                *ui.Signal[bool]
+	userAskQuestion            *ui.Signal[string]
+	userAskOptions             *ui.Signal[[]string]
+	userAskCustom              *ui.Signal[string]
+	userAskPicked              *ui.Signal[[]int]
+	userAskCollapsed           *ui.Signal[bool]
+	userAskIndex, userAskTotal *ui.Signal[int]
 	// The reply being read aloud (its turn id, 0 for none), how to stop it,
 	// and the function that starts a reading (platform.SpeakFunc; tests
 	// replace it).
@@ -198,6 +199,7 @@ type app struct {
 	speechDone   <-chan struct{}
 	speak        func(string) (func(), <-chan struct{}, error)
 	userAskReply chan askReply
+	userAskState askDraftState
 	// queued is the current chat's list of messages typed while its run was
 	// in flight; the conversation keeps the truth, this mirrors it.
 	queued *ui.Signal[[]queuedMsg]
@@ -565,52 +567,53 @@ func newApp(cfg config) *app {
 		userAskCustom:    ui.NewSignal(""),
 		userAskPicked:    ui.NewSignalFunc[[]int](nil, nil),
 		userAskCollapsed: ui.NewSignal(false),
-		speaking:         ui.NewSignal(0),
-		copied:           ui.NewSignal(0),
-		speak:            platform.SpeakFunc,
-		queued:           ui.NewSignalFunc[[]queuedMsg](nil, nil),
-		bgTasks:          ui.NewSignalFunc[[]bgTask](nil, nil),
-		quitter:          func() { mygo.App.Quit() },
-		navOpen:          ui.NewSignal(false),
-		navHover:         ui.NewSignal(0),
-		panel:            ui.NewSignal(layout.PanelOpen),
-		panelW:           ui.NewSignal(layout.PanelWidth),
-		panelTab:         ui.NewSignal(layout.PanelTabIndex()),
-		layout:           layout,
-		webAddr:          ui.NewSignal(""),
-		webOn:            ui.NewSignal(false),
-		webNote:          ui.NewSignal(""),
-		previewAddr:      ui.NewSignal(""),
-		previewOn:        ui.NewSignal(false),
-		previewNote:      ui.NewSignal(""),
-		dirPath:          ui.NewSignal(""),
-		entries:          ui.NewSignalFunc[[]fsEntry](nil, nil),
-		dirNote:          ui.NewSignal(""),
-		terms:            ui.NewSignalFunc[[]*terminalTab](nil, nil),
-		termSel:          ui.NewSignal(0),
-		termNote:         ui.NewSignal(""),
-		docPath:          ui.NewSignal(""),
-		docText:          ui.NewSignal(""),
-		docView:          ui.NewSignal(0),
-		docDirty:         ui.NewSignal(false),
-		docTabs:          ui.NewSignalFunc[[]*docTab](nil, nil),
-		docSel:           ui.NewSignal(0),
-		docCloseOpen:     ui.NewSignal(false),
-		docCloseName:     ui.NewSignal(""),
-		docEd:            &editor.State{Buffer: editor.NewBuffer(""), SoftWrap: true, Label: "Editor"},
-		docImg:           ui.NewSignal[*ui.Bitmap](nil),
-		docZoom:          ui.NewSignal(0),
-		atts:             ui.NewSignalFunc[[]*attachment](nil, nil),
-		atRef:            &atRefState{sel: ui.NewSignal(0)},
-		diffChanges:      ui.NewSignalFunc[[]diffChange](nil, nil),
-		diffSel:          ui.NewSignal(""),
-		diffLayout:       ui.NewSignal(diffUnifiedLayout),
-		diffRev:          ui.NewSignal(0),
-		diffGit:          ui.NewSignal(gitDiffSelection{}),
-		diffNote:         ui.NewSignal(""),
-		open:             ui.NewSignal(false),
-		settingsUI:       newSettingsState(),
-		settingsTab:      ui.NewSignal(settingsGeneralTab), securityTab: ui.NewSignal(securityPolicyTab),
+		userAskIndex:     ui.NewSignal(0), userAskTotal: ui.NewSignal(1),
+		speaking:     ui.NewSignal(0),
+		copied:       ui.NewSignal(0),
+		speak:        platform.SpeakFunc,
+		queued:       ui.NewSignalFunc[[]queuedMsg](nil, nil),
+		bgTasks:      ui.NewSignalFunc[[]bgTask](nil, nil),
+		quitter:      func() { mygo.App.Quit() },
+		navOpen:      ui.NewSignal(false),
+		navHover:     ui.NewSignal(0),
+		panel:        ui.NewSignal(layout.PanelOpen),
+		panelW:       ui.NewSignal(layout.PanelWidth),
+		panelTab:     ui.NewSignal(layout.PanelTabIndex()),
+		layout:       layout,
+		webAddr:      ui.NewSignal(""),
+		webOn:        ui.NewSignal(false),
+		webNote:      ui.NewSignal(""),
+		previewAddr:  ui.NewSignal(""),
+		previewOn:    ui.NewSignal(false),
+		previewNote:  ui.NewSignal(""),
+		dirPath:      ui.NewSignal(""),
+		entries:      ui.NewSignalFunc[[]fsEntry](nil, nil),
+		dirNote:      ui.NewSignal(""),
+		terms:        ui.NewSignalFunc[[]*terminalTab](nil, nil),
+		termSel:      ui.NewSignal(0),
+		termNote:     ui.NewSignal(""),
+		docPath:      ui.NewSignal(""),
+		docText:      ui.NewSignal(""),
+		docView:      ui.NewSignal(0),
+		docDirty:     ui.NewSignal(false),
+		docTabs:      ui.NewSignalFunc[[]*docTab](nil, nil),
+		docSel:       ui.NewSignal(0),
+		docCloseOpen: ui.NewSignal(false),
+		docCloseName: ui.NewSignal(""),
+		docEd:        &editor.State{Buffer: editor.NewBuffer(""), SoftWrap: true, Label: "Editor"},
+		docImg:       ui.NewSignal[*ui.Bitmap](nil),
+		docZoom:      ui.NewSignal(0),
+		atts:         ui.NewSignalFunc[[]*attachment](nil, nil),
+		atRef:        &atRefState{sel: ui.NewSignal(0)},
+		diffChanges:  ui.NewSignalFunc[[]diffChange](nil, nil),
+		diffSel:      ui.NewSignal(""),
+		diffLayout:   ui.NewSignal(diffUnifiedLayout),
+		diffRev:      ui.NewSignal(0),
+		diffGit:      ui.NewSignal(gitDiffSelection{}),
+		diffNote:     ui.NewSignal(""),
+		open:         ui.NewSignal(false),
+		settingsUI:   newSettingsState(),
+		settingsTab:  ui.NewSignal(settingsGeneralTab), securityTab: ui.NewSignal(securityPolicyTab),
 		settingsQuery:     ui.NewSignal(""),
 		updateVer:         ui.NewSignal(""),
 		updateNotes:       ui.NewSignal(""),

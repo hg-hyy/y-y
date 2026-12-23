@@ -377,6 +377,89 @@ func TestAskUserPicksSeveralOptions(t *testing.T) {
 	}
 }
 
+// TestAskUserMultiStep checks an ask_user call with several questions shows
+// them one at a time: the header shows the step number, the top-right
+// chevrons move between steps, a pick on one step is kept while moving,
+// and Send answer on the last step sends every answer back to the model.
+func TestAskUserMultiStep(t *testing.T) {
+	isolateProfile(t)
+	args, _ := json.Marshal(tools.AskUserInput{
+		Questions: []tools.AskStepInput{
+			{Question: "Which color?", Options: []string{"red", "blue"}},
+			{Question: "Which size?", Options: []string{"small", "large"}},
+		},
+	})
+	fm, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "ask_user", args: string(args)}},
+		modelTurn{text: "noted"},
+	)
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	sendPrompt(t, tt, "ask two things")
+	waitUserAsk(t, tt, a)
+	for _, want := range []string{"1 / 2", "Which color?", "1. red", "2. blue", "Next"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the first step lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if tt.HasExactText("Which size?") {
+		t.Fatalf("the second question shows before Next: %q", tt.Texts())
+	}
+	if err := tt.Click("blue"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Next"); err != nil {
+		t.Fatalf("go to the next step: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"2 / 2", "Which size?", "1. small", "2. large", "Send answer"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the second step lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if tt.HasExactText("Which color?") {
+		t.Fatalf("the first question still shows on the second step: %q", tt.Texts())
+	}
+	// The header chevron goes back to the first step with its pick kept.
+	if err := tt.Click("Previous question"); err != nil {
+		t.Fatalf("go back: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("1 / 2") || !tt.HasExactText("Which color?") {
+		t.Fatalf("going back did not show the first step: %q", tt.Texts())
+	}
+	if picked := a.userAskPicked.Peek(); len(picked) != 1 || picked[0] != 1 {
+		t.Fatalf("pick after going back = %v, want [1]", picked)
+	}
+	// The header chevron goes forward again, keeping the first answer.
+	if err := tt.Click("Next question"); err != nil {
+		t.Fatalf("go forward: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("2 / 2") || !tt.HasExactText("Which size?") {
+		t.Fatalf("going forward did not show the second step: %q", tt.Texts())
+	}
+	if err := tt.Click("large"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Send answer"); err != nil {
+		t.Fatalf("send the answers: %v", err)
+	}
+	waitTurnDone(t, tt, a, 2)
+	results := fm.lastToolResults()
+	want := "The user answered: 1) Which color? => blue; 2) Which size? => large"
+	if len(results) == 0 || !strings.Contains(results[len(results)-1], want) {
+		t.Fatalf("tool results = %v, want %q", results, want)
+	}
+	if !tt.HasText("You chose: 1) Which color? => blue; 2) Which size? => large") {
+		t.Fatalf("the chat does not show the answers: %q", tt.Texts())
+	}
+}
+
 // TestAskUserCollapseExpand checks the question dialog folds away: the
 // collapsed bar keeps the question and the dialog open, expanding brings the
 // options and buttons back, and the picks made before folding are still

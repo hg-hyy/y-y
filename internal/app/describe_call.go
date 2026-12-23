@@ -175,7 +175,18 @@ func describeCall(name, args string) (lead, strong, tail string) {
 			return tr("Read", "读取"), tr(" a remote file", "远程文件"), on
 		}
 	case "ask_user":
-		if q := oneLineText(in.Question, 70); q != "" {
+		q := oneLineText(in.Question, 70)
+		if q == "" {
+			var ask struct {
+				Questions []struct {
+					Question string `json:"question"`
+				} `json:"questions"`
+			}
+			if json.Unmarshal([]byte(args), &ask) == nil && len(ask.Questions) > 0 {
+				q = oneLineText(ask.Questions[0].Question, 70)
+			}
+		}
+		if q != "" {
 			return tr("Asked the user ", "询问用户 "), q, ""
 		}
 		return tr("Asked", "询问"), tr(" the user", "用户"), ""

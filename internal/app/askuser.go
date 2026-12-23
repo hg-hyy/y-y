@@ -5,18 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
-
 	"yy/internal/approval"
 	"yy/internal/remote"
 	"yy/internal/tools"
-	"yy/internal/ui/kit"
 )
 
 // userAskTimeout is how long ask_user waits for an answer before it gives
@@ -51,20 +46,68 @@ type askResult struct {
 	expired, headless bool
 }
 
-// askUser asks the person a question and waits for the answer: the dialog
-// shows the question, its options as buttons, and a field for an answer of
-// the person's own. It runs on the agent's goroutine. A remote turn offers
-// the question on both the desktop and the phone, whichever answers first.
+// maxAskSteps is how many questions one ask_user call may ask.
+const maxAskSteps = 6
+
+// askStep is one question of an ask_user call, with the options it offers
+// cleaned.
+type askStep struct {
+	question string
+	options  []string
+}
+
+// askDraft is the answer being given to one step: the options picked and
+// the person's own words.
+type askDraft struct {
+	picked []int
+	custom string
+}
+
+// askDraftState is the questions of the call on show and the answers given
+// to each step so far; the dialog signals mirror the step on show.
+type askDraftState struct {
+	steps  []askStep
+	drafts []askDraft
+}
+
+// askUser asks the person one or more questions and waits for the answers:
+// the dialog shows each question with its options as buttons and a field
+// for an answer of the person's own; several questions are shown one step
+// at a time with back and next navigation. It runs on the agent's
+// goroutine. A remote turn offers the questions on both the desktop and
+// the phone, whichever answers first.
 func (a *app) askUser(ctx context.Context, in tools.AskUserInput) (string, error) {
-	q := strings.TrimSpace(in.Question)
-	if q == "" {
-		return toolText("", errors.New("ask_user needs a question"))
+	steps, err := askUserSteps(in)
+	if err != nil {
+		return toolText("", err)
 	}
-	opts := cleanAskOptions(in.Options)
 	if io := remote.TurnIOFrom(ctx); io != nil {
-		return a.askUserRemote(ctx, io, q, opts)
+		return a.askUserRemoteSteps(ctx, io, steps)
 	}
-	return a.askUserLocal(ctx, q, opts), nil
+	return a.askUserLocal(ctx, steps), nil
+}
+
+// askUserSteps tidies the questions of an ask_user call: the single
+// question and its options, then any further questions, with the options
+// of each cleaned. A call without a question is an error, as is one that
+// asks more than maxAskSteps questions.
+func askUserSteps(in tools.AskUserInput) ([]askStep, error) {
+	var steps []askStep
+	if q := strings.TrimSpace(in.Question); q != "" {
+		steps = append(steps, askStep{question: q, options: cleanAskOptions(in.Options)})
+	}
+	for _, s := range in.Questions {
+		if q := strings.TrimSpace(s.Question); q != "" {
+			steps = append(steps, askStep{question: q, options: cleanAskOptions(s.Options)})
+		}
+	}
+	if len(steps) == 0 {
+		return nil, errors.New("ask_user needs a question")
+	}
+	if len(steps) > maxAskSteps {
+		return nil, fmt.Errorf("ask_user takes at most %d questions", maxAskSteps)
+	}
+	return steps, nil
 }
 
 // askUserText turns an answer (or an empty skip) into the tool result the
@@ -79,8 +122,8 @@ func (a *app) askUserText(ctx context.Context, answer string) string {
 }
 
 // askUserLocal runs one ask_user on the desktop dialog alone.
-func (a *app) askUserLocal(ctx context.Context, q string, opts []string) string {
-	r := a.askUserDialogAsk(ctx, q, opts)
+func (a *app) askUserLocal(ctx context.Context, steps []askStep) string {
+	r := a.askUserDialogAsk(ctx, steps)
 	switch {
 	case r.busy:
 		return userAskBusy
@@ -96,7 +139,7 @@ func (a *app) askUserLocal(ctx context.Context, q string, opts []string) string 
 
 // askUserDialogAsk opens the desktop question dialog and waits for an
 // answer, a skip, the run stopping or the dialog timing out.
-func (a *app) askUserDialogAsk(ctx context.Context, q string, opts []string) askResult {
+func (a *app) askUserDialogAsk(ctx context.Context, steps []askStep) askResult {
 	if a.c == nil {
 		return askResult{headless: true}
 	}
@@ -106,16 +149,17 @@ func (a *app) askUserDialogAsk(ctx context.Context, q string, opts []string) ask
 			reply <- askReply{busy: true}
 			return
 		}
-		a.userAskQuestion.Set(q)
-		a.userAskOptions.Set(opts)
-		a.userAskCustom.Set("")
-		a.userAskPicked.Set(nil)
+		a.userAskState.steps = steps
+		a.userAskState.drafts = make([]askDraft, len(steps))
+		a.userAskIndex.Set(0)
+		a.userAskTotal.Set(len(steps))
+		a.userAskLoad(0)
 		a.userAskCollapsed.Set(false)
 		a.userAskReply = reply
 		a.userAskOpen.Set(true)
 		// The dialog is in the window; a notification tells the person when
 		// the window is out of sight.
-		a.notifyQuestion(q)
+		a.notifyQuestion(steps[0].question)
 	})
 	closeDialog := func() {
 		a.post(func() {
@@ -164,7 +208,7 @@ func (a *app) askUserRemote(ctx context.Context, io remote.TurnIO, q string, opt
 	dctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	desk := make(chan askResult, 1)
-	go func() { desk <- a.askUserDialogAsk(dctx, q, opts) }()
+	go func() { desk <- a.askUserDialogAsk(dctx, []askStep{{question: q, options: opts}}) }()
 	type phoneAnswer struct {
 		answer   string
 		answered bool
@@ -209,6 +253,37 @@ func (a *app) askUserRemote(ctx context.Context, io remote.TurnIO, q string, opt
 			return userAskStopped, nil
 		}
 	}
+}
+
+// askUserRemoteSteps asks a remote turn's questions: one step is the same
+// single question on the phone and desktop; several are asked in order and
+// their answers joined for the model.
+func (a *app) askUserRemoteSteps(ctx context.Context, io remote.TurnIO, steps []askStep) (string, error) {
+	if len(steps) == 1 {
+		return a.askUserRemote(ctx, io, steps[0].question, steps[0].options)
+	}
+	answers := make([]string, len(steps))
+	any := false
+	for i, st := range steps {
+		out, err := a.askUserRemote(ctx, io, st.question, st.options)
+		if err != nil {
+			return out, err
+		}
+		switch {
+		case strings.HasPrefix(out, userAskAnswered):
+			answers[i] = strings.TrimPrefix(out, userAskAnswered)
+			any = true
+		case out == userAskDismissed:
+			// Skipped on the phone or desktop: this step has no answer.
+		default:
+			// Busy, stopped or expired: the call ends the same way.
+			return out, nil
+		}
+	}
+	if !any {
+		return a.askUserText(ctx, ""), nil
+	}
+	return a.askUserText(ctx, userAskCombined(steps, answers)), nil
 }
 
 // askNumberPrefix matches numbering a model already put at the start of an
@@ -281,184 +356,4 @@ func (a *app) noteAskChoice(ctx context.Context, note string) {
 		return
 	}
 	rc.onNote(callID, note)
-}
-
-// userAskAnswer closes the dialog with an answer; an empty answer is the
-// skip button or a dismissal.
-func (a *app) userAskAnswer(text string) {
-	r := a.userAskReply
-	a.userAskReply = nil
-	a.userAskPicked.Set(nil)
-	a.userAskOpen.Set(false)
-	if r != nil {
-		r <- askReply{text: text}
-	}
-}
-
-// userAskToggle picks or unpicks one of the options, so the person can
-// choose several; the picks keep the options' own order.
-func (a *app) userAskToggle(i int) {
-	a.userAskPicked.Update(func(p []int) []int {
-		out := make([]int, 0, len(p)+1)
-		found := false
-		for _, v := range p {
-			if v == i {
-				found = true
-				continue
-			}
-			out = append(out, v)
-		}
-		if !found {
-			out = append(out, i)
-		}
-		sort.Ints(out)
-		return out
-	})
-}
-
-// userAskSubmit sends the options picked and what the person typed in the
-// answer field, in the options' order with the typed words last.
-func (a *app) userAskSubmit() {
-	text := strings.TrimSpace(a.userAskCustom.Peek())
-	opts := a.userAskOptions.Peek()
-	sep := tr(", ", "、")
-	var picked []string
-	for _, i := range a.userAskPicked.Peek() {
-		if i >= 0 && i < len(opts) {
-			picked = append(picked, opts[i])
-		}
-	}
-	if len(picked) > 0 {
-		answer := strings.Join(picked, sep)
-		if text != "" {
-			answer += sep + text
-		}
-		text = answer
-	}
-	if text == "" {
-		return
-	}
-	a.userAskAnswer(text)
-}
-
-// userAskDialog is the question ask_user shows: the question, its options as
-// numbered buttons, and a field for an answer of the person's own. The
-// content is left-aligned, as a question reads.
-func (a *app) userAskDialog() {
-	ui.Dialog(a.userAskOpen, func(panel ui.Element) {
-		panel.Style(s.Width(460), s.Padding(20), s.Gap(12), s.Background(bgCard), s.Radius(16),
-			s.BorderWidth(1), s.BorderColor(fgBorder), s.Align(s.Start))
-		// Escape is an explicit skip; a press on the window outside the
-		// dialog is not an answer (view.go keeps the dialog open for it).
-		panel.OverlayShortcut(0, ui.KeyEscape, func() { a.userAskAnswer("") })
-		// The header names yy and folds the question away: collapsed, the
-		// dialog is a slim bar with the question beside the chevron, so the
-		// chat behind can be read while deciding; the picks and the typed
-		// answer stay as they were.
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-			if a.logo != nil {
-				ui.Image(a.logo).Style(s.Width(16), s.Height(16))
-			}
-			ui.Text(tr("yy asks", "yy 的提问")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(fgMuted))
-			ui.Show(func() bool { return a.userAskCollapsed.Get() }, func() {
-				ui.Text(func() string { return oneLineText(a.userAskQuestion.Get(), 80) }).
-					Style(s.FontSize(12), s.TextColor(fgText), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
-			}, func() { ui.Spacer() })
-			ui.ButtonBase().
-				Label(func() string {
-					if a.userAskCollapsed.Get() {
-						return tr("Expand question", "展开提问")
-					}
-					return tr("Collapse question", "折叠提问")
-				}).
-				Tooltip(func() string {
-					if a.userAskCollapsed.Get() {
-						return tr("Expand question", "展开提问")
-					}
-					return tr("Collapse question", "折叠提问")
-				}).
-				OnClick(func() { a.userAskCollapsed.Set(!a.userAskCollapsed.Peek()) }).
-				Style(s.Width(24), s.Height(24), s.Radius(7), s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(bgFieldHover))).
-				Children(func() {
-					ui.DynamicOn(func() bool { return a.userAskCollapsed.Get() }, func(collapsed bool) {
-						if collapsed {
-							ui.Icon(kit.ChevronDownIcon).Style(s.FontSize(14), s.TextColor(fgMuted))
-							return
-						}
-						ui.Icon(kit.ChevronUpIcon).Style(s.FontSize(14), s.TextColor(fgMuted))
-					})
-				})
-		})
-		ui.Show(func() bool { return !a.userAskCollapsed.Get() }, func() {
-			ui.Text(func() string { return a.userAskQuestion.Get() }).
-				Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText),
-					s.Width(s.Fill), s.TextAlign(s.Start))
-			if opts := a.userAskOptions.Peek(); len(opts) > 0 {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-					for i, opt := range opts {
-						i, opt := i, opt
-						picked := func() bool {
-							for _, v := range a.userAskPicked.Get() {
-								if v == i {
-									return true
-								}
-							}
-							return false
-						}
-						ui.Button("").Label(opt).OnClick(func() { a.userAskToggle(i) }).
-							Style(s.Width(s.Fill), s.Justify(s.Start), s.Padding(8, 12), s.Radius(9),
-								s.Background(func() s.Color {
-									if picked() {
-										return bgFieldHover
-									}
-									return bgField
-								}),
-								s.BorderWidth(1),
-								s.BorderColor(func() s.Color {
-									if picked() {
-										return fgAccent
-									}
-									return fgBorder
-								}),
-								s.Hover(s.Background(bgFieldHover))).
-							Children(func() {
-								ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-									// The box shows the option is one of several that
-									// can be picked together.
-									ui.Row().Style(s.Width(16), s.Height(16), s.Radius(4), s.BorderWidth(1.5),
-										s.Align(s.Center), s.Justify(s.Center), s.Background(bgCard),
-										s.BorderColor(func() s.Color {
-											if picked() {
-												return fgAccent
-											}
-											return fgFaint
-										})).Children(func() {
-										ui.Show(picked, func() {
-											ui.Icon(kit.DoneIcon).Style(s.FontSize(10), s.TextColor(fgAccent))
-										}, nil)
-									})
-									ui.Text(fmt.Sprintf("%d. %s", i+1, opt)).
-										Style(s.FontSize(13), s.TextColor(fgText), s.TextAlign(s.Start))
-								})
-							})
-					}
-				})
-			}
-			ui.Text(tr("Or type your own answer", "或者输入你自己的回答")).Style(s.FontSize(11.5), s.TextColor(fgMuted),
-				s.Width(s.Fill), s.TextAlign(s.Start))
-			input := ui.TextInput(a.userAskCustom).Placeholder(tr("Type your own answer", "输入你自己的回答"))
-			input.Style(s.Width(s.Fill), s.Height(34), s.Padding(4, 9), s.Radius(9), s.Background(bgField),
-				s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13), s.TextColor(fgText))
-			input.OnSubmit(a.userAskSubmit)
-			input.Focus()
-			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
-				ui.Button(tr("Skip", "跳过")).OnClick(func() { a.userAskAnswer("") })
-				ui.PrimaryButton(tr("Send answer", "发送回答")).OnClick(a.userAskSubmit).
-					Disabled(func() bool {
-						return strings.TrimSpace(a.userAskCustom.Get()) == "" && len(a.userAskPicked.Get()) == 0
-					})
-			})
-		}, nil)
-	})
 }

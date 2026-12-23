@@ -309,7 +309,13 @@ cmd/yyrelay 142 0
 # corner grip's dots only while the pointer is over it, and the change card
 # under a reply unfolds every changed file from its title (turnchanges.go,
 # settings.go, settingsbox.go, chat.go, and their tests).
-internal/app 40287 40180
+# internal/app prod 40287 -> 40509, test 40180 -> 40253: the settings
+# corner grip draws no dots, the change card starts open with every
+# file (folded it keeps only the title) and its footer moves to the
+# bottom right as Open in panel, and ask_user asks up to six questions
+# shown one at a time with back/next navigation in the dialog header
+# (askuserdialog.go split out of askuser.go, with their tests).
+internal/app 40509 40253
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -893,7 +899,10 @@ internal/snapshot 1337 855
 # own and a copy taken for a failed write can be dropped.
 # internal/tools prod 3708 -> 3733: inputs for the library tools
 # (LibraryAddInput, LibrarySearchInput, LibraryOpenInput, LibraryIndexInput).
-internal/tools 3733 2922
+# internal/tools prod 3733 -> 3742: AskUserInput gains questions
+# (AskStepInput) for ask_user calls that ask several questions one at a
+# time.
+internal/tools 3742 2922
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.

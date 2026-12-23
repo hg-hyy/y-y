@@ -105,7 +105,7 @@ func (a *app) planTools() []tool.Tool {
 		return nowText(time.Now()), nil
 	}), functool.MustNew(functool.Config{
 		Name:        "ask_user",
-		Description: "Ask the user; options become buttons and they can type their own answer.",
+		Description: "Ask the user; options become buttons and they can type their own answer. Pass several questions in questions to show them as steps with back and next navigation.",
 	}, func(ctx context.Context, in tools.AskUserInput) (string, error) {
 		return a.askUser(ctx, in)
 	}))
@@ -288,7 +288,7 @@ func (a *app) tools() []tool.Tool {
 	}
 	list = append(list, functool.MustNew(functool.Config{
 		Name:        "ask_user",
-		Description: "Ask the user; options become buttons and they can type their own answer.",
+		Description: "Ask the user; options become buttons and they can type their own answer. Pass several questions in questions to show them as steps with back and next navigation.",
 	}, func(ctx context.Context, in tools.AskUserInput) (string, error) {
 		return a.askUser(ctx, in)
 	}))

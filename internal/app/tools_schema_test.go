@@ -56,9 +56,9 @@ func TestToolSchemaBudget(t *testing.T) {
 	}
 	// The budget: descriptions plus schemas, all tools together. Raise it on
 	// purpose when a tool really needs more words.
-	budget := 11792 // 11792 measured without the desktop group, including the four library tools, open_artifact's yy.send note, fanout, the three background task tools and the three work-log tools
+	budget := 12314 // 12314 measured without the desktop group, including the four library tools, open_artifact's yy.send note, fanout, ask_user's questions, the three background task tools and the three work-log tools
 	if desktop.Supported() {
-		budget = 15079 // 15079 measured, including the four library tools, open_artifact's yy.send note, fanout (599), the nine desktop_* tools, the three background task tools and the three work-log tools
+		budget = 15601 // 15601 measured, including the four library tools, open_artifact's yy.send note, fanout (599), ask_user's questions (815), the nine desktop_* tools, the three background task tools and the three work-log tools
 	}
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)
@@ -136,7 +136,7 @@ func TestToolSchemasMarkRequiredFields(t *testing.T) {
 		{"desktop_clipboard", []string{"action"}, []string{"text"}},
 		{"desktop_procs", []string{"action"}, []string{"pid", "name", "limit"}},
 		{"now", nil, nil},
-		{"ask_user", []string{"question"}, []string{"options"}},
+		{"ask_user", nil, []string{"question", "options", "questions"}},
 		{"skill_install", []string{"content"}, []string{"name", "force"}},
 		{"mcp_add", []string{"name"}, []string{"command", "args", "env", "url", "headers"}},
 		{"research", []string{"question"}, nil},
