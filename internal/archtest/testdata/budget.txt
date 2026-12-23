@@ -344,7 +344,12 @@ cmd/yyrelay 142 0
 # mygo's Minimap with its own bar hidden (NoScrollbars), the diff viewer
 # draws a minimap with change marks and a viewport frame instead of its
 # scroll bar (minimap.go, diffminimap.go), with tests.
-internal/app 41253 40984
+# internal/app prod 41253 -> 42693, test 40984 -> 41925: a schedules page
+# (cards, filters, run history, new/edit form; schedulesui.go,
+# schedulesui_form.go, schedulesfile.go), a library page (libraryui.go),
+# Run in terminal for script artifact cards (artifacts_run.go), full-path
+# tips and a context menu on reply file links (linkmenu.go), with tests.
+internal/app 42693 41925
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

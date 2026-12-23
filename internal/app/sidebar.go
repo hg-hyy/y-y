@@ -56,6 +56,9 @@ func (a *app) sidebarView() {
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Row().Style(s.Width(s.Fill), s.Height(40), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
 			a.logoButton()
+			ui.Spacer()
+			a.iconButton(tr("Scheduled tasks", "定时任务"), kit.ClockIcon, a.openSchedulesPage)
+			a.iconButton(tr("Library", "资料库"), kit.FileIcon, a.openLibraryPage)
 		})
 	})
 }

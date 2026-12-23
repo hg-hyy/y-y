@@ -205,7 +205,8 @@ func (a *app) artifactCards(t *turn) {
 // press near one never opens the wrong thing.
 func (a *app) artifactCard(art *artifact) {
 	ui.Column().Style(s.Width(s.Fill), s.Radius(12), s.Background(bgCard), s.BorderWidth(1),
-		s.BorderColor(fgBorder), s.Overflow(s.Clip)).Children(func() {
+		s.BorderColor(fgBorder), s.Overflow(s.Clip)).
+		ContextMenu(a.artifactMenu(art)).Children(func() {
 		ui.ButtonBase().Label(tr("Open ", "打开 ")+art.name).Tooltip(tr("Open ", "打开 ")+art.path+tr(" in the panel", "（在面板中打开）")).
 			OnClick(func() { a.openArtifact(art) }).
 			Style(s.Width(s.Fill), s.Padding(11, 12), s.Gap(8), s.Background(bgCard),

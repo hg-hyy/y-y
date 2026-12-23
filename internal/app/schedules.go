@@ -6,19 +6,13 @@
 package app
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"yy/internal/applog"
-	"yy/internal/seal"
-	"yy/internal/yyhome"
 )
 
 // scheduleFileName is the schedules file in the person's yy folder.
@@ -42,60 +36,6 @@ type schedule struct {
 	Enabled  bool      `json:"enabled"`
 	LastRun  time.Time `json:"last_run,omitempty"`
 	NextRun  time.Time `json:"next_run,omitempty"`
-}
-
-type scheduleFile struct {
-	Schedules []schedule `json:"schedules"`
-}
-
-// loadSchedules reads schedules.json, only when yy signed it. A missing,
-// unreadable, broken or unsigned file has no schedules.
-func loadSchedules() []schedule {
-	path, err := yyhome.Path(scheduleFileName)
-	if err != nil {
-		return nil
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			applog.Printf("schedules.json unreadable, ignoring it: %v", err)
-		}
-		return nil
-	}
-	if !seal.VerifyFile(path, data) {
-		applog.Printf("schedules.json is not signed by yy, ignoring it; add schedules again with /schedule add")
-		return nil
-	}
-	var f scheduleFile
-	if err := json.Unmarshal(data, &f); err != nil {
-		applog.Printf("schedules.json is not valid JSON, ignoring it: %v", err)
-		return nil
-	}
-	return f.Schedules
-}
-
-// saveSchedules writes schedules.json (0600 in a 0700 folder) and its
-// signature. An empty list removes the file and its signature.
-func saveSchedules(list []schedule) error {
-	path, err := yyhome.Path(scheduleFileName)
-	if err != nil {
-		return err
-	}
-	if len(list) == 0 {
-		return seal.RemoveFile(path)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(scheduleFile{Schedules: list}, "", "  ")
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return err
-	}
-	return seal.SignFile(path, data)
 }
 
 // nextRun is the first time s comes due after after.
@@ -140,7 +80,9 @@ func scheduleTime(t time.Time) string {
 // loadSchedulesAtStart reads the saved schedules; the window's first render
 // starts the scheduler when there are any (a headless run does not).
 func (a *app) loadSchedulesAtStart() {
-	a.schedules = loadSchedules()
+	f := loadScheduleFile()
+	a.schedules = f.Schedules
+	a.schedRuns = f.Runs
 	a.schedChats = map[int]int{}
 }
 
@@ -177,11 +119,24 @@ func (a *app) stopScheduler() {
 	a.schedStop = nil
 }
 
-// persistSchedules writes the list to schedules.json, logging a failed write.
+// persistSchedules writes the list and its run history to schedules.json,
+// logging a failed write, and lets the schedules page know it changed.
 func (a *app) persistSchedules() {
-	if err := saveSchedules(a.schedules); err != nil {
+	if err := saveScheduleState(a.schedules, a.schedRuns); err != nil {
 		applog.Printf("could not save schedules.json: %v", err)
 	}
+	a.schedUI.changed()
+}
+
+// recordScheduleRun puts one run at the top of the history, keeping the most
+// recent scheduleMaxRuns, and saves it.
+func (a *app) recordScheduleRun(s schedule, status, detail string) {
+	run := scheduleRun{ScheduleID: s.ID, Prompt: s.Prompt, At: time.Now(), Status: status, Detail: detail}
+	a.schedRuns = append([]scheduleRun{run}, a.schedRuns...)
+	if len(a.schedRuns) > scheduleMaxRuns {
+		a.schedRuns = a.schedRuns[:scheduleMaxRuns]
+	}
+	a.persistSchedules()
 }
 
 // checkSchedules runs every enabled schedule that has come due. Each one is
@@ -248,6 +203,7 @@ func (a *app) runSchedule(s schedule) {
 			a.schedChats[s.ID] = c.id
 		}
 	}
+	a.recordScheduleRun(s, "ok", "")
 	a.beginSendIn(c, s.Prompt)
 }
 
@@ -256,6 +212,7 @@ func (a *app) runSchedule(s schedule) {
 func (a *app) scheduleSkip(s schedule, why string) {
 	msg := fmt.Sprintf(tr("Schedule #%d skipped: %s", "定时任务 #%d 已跳过：%s"), s.ID, why)
 	applog.Printf("%s", msg)
+	a.recordScheduleRun(s, "skipped", why)
 	a.raiseNotice(notice{ID: noticeSchedule, Title: tr("Scheduled prompt skipped", "定时任务已跳过"), Body: truncateNotice(msg)}, a.showWindow)
 }
 

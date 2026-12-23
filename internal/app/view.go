@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"strings"
 	"sync"
@@ -18,7 +17,6 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
-	"yy/internal/applog"
 	"yy/internal/approval"
 	"yy/internal/audit"
 	"yy/internal/resilience"
@@ -230,6 +228,13 @@ type app struct {
 	schedules  []schedule
 	schedChats map[int]int
 	schedStop  chan struct{}
+	// schedRuns is the recent run history of the schedules, kept beside
+	// them in schedules.json, and schedUI the schedules page's signals
+	// (schedulesui.go).
+	schedRuns []scheduleRun
+	schedUI   schedulesUI
+	// libUI is the library page's signals (libraryui.go).
+	libUI libraryUI
 	// quitter leaves the app; /exit calls it, and a test replaces it.
 	quitter func()
 
@@ -863,6 +868,8 @@ func (a *app) viewBody(c *ui.Context) {
 		a.userAskDialog()
 		a.worktreeDialog()
 		a.trajectoryDialog()
+		a.schedulesDialog()
+		a.libraryDialog()
 		a.chatSelectionBar()
 	})
 }
@@ -1077,80 +1084,3 @@ type compactionForm struct {
 
 // contextMeter is the strip at the bottom of the composer: how much of the
 // context window the chat uses, opening the context panel when clicked.
-func (a *app) contextMeter() {
-	anchor := ui.ButtonBase().Label(tr("Context usage", "上下文用量")).Tooltip(tr("Context usage", "上下文用量")).
-		OnClick(a.toggleContextPanel).
-		Style(s.Padding(3, 7), s.Gap(6), s.Radius(8), s.Cursor(s.CursorPointer), s.Align(s.Center),
-			s.Hover(s.Background(bgFieldHover))).
-		Children(func() {
-			ui.Row().Style(s.Width(44), s.Height(4), s.Radius(2), s.Background(fgLine), s.Overflow(s.Clip)).Children(func() {
-				ui.Box().Style(s.Height(4), s.Radius(2),
-					s.Background(func() s.Color {
-						return contextToneColor(a.ctxUsage.Get().Percent())
-					}),
-					s.Width(func() float32 {
-						p := a.ctxUsage.Get().Percent()
-						if p > 100 {
-							p = 100
-						}
-						if p < 0 {
-							p = 0
-						}
-						return float32(p) / 100 * 44
-					}))
-			})
-			ui.Text(func() string {
-				u := a.ctxUsage.Get()
-				return fmt.Sprintf(tr("Context %s / %s · %.0f%%", "上下文 %s / %s · %.0f%%"), fmtTokens(u.Used), fmtWindow(u.Window), math.Round(u.Percent()))
-			}).Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(1))
-		})
-	a.contextPanel(anchor)
-}
-
-// toggleContextPanel opens or closes the context panel, seeding its
-// auto-compact controls from the config.
-func (a *app) toggleContextPanel() {
-	if a.ctxOpen.Peek() {
-		a.ctxOpen.Set(false)
-		return
-	}
-	a.syncCompactForm()
-	a.ctxOpen.Set(true)
-}
-
-// syncCompactForm seeds the auto-compact, context size and reasoning effort
-// controls from the config.
-func (a *app) syncCompactForm() {
-	a.fCompactOn.Set(a.cfg.Compaction.enabled())
-	a.fCompactPct.Set(float64(a.cfg.Compaction.threshold()))
-	a.syncContextStop()
-	a.fEffort.Set(a.cfg.ReasoningEffort)
-}
-
-// applyCompaction turns automatic compaction on or off at pct% of the
-// window, as the context panel does: the next run uses the new threshold,
-// the chats keep their sessions, and the config is saved.
-func (a *app) applyCompaction(on bool, pct int) {
-	pct = clampCompactPercent(pct)
-	if a.cfg.Compaction.enabled() == on && a.cfg.Compaction.threshold() == pct {
-		return
-	}
-	a.cfg.Compaction.Enabled = &on
-	a.cfg.Compaction.Percent = pct
-	a.model.setCompaction(a.cfg.Compaction)
-	if err := a.cfg.save(); err != nil {
-		applog.Printf("settings not saved: %v", err)
-		if a.c != nil {
-			a.c.Toast(tr("Could not save the settings: ", "无法保存设置：") + err.Error())
-		}
-		return
-	}
-	if a.c == nil {
-		return
-	}
-	if on {
-		a.c.Toast(fmt.Sprintf(tr("Auto-compact on · summarizes at %d%% of the window", "自动压缩已开启 · 上下文达到 %d%% 时总结"), pct))
-	} else {
-		a.c.Toast(tr("Auto-compact off", "自动压缩已关闭"))
-	}
-}
