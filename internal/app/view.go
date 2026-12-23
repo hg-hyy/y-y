@@ -881,7 +881,8 @@ func (a *app) thread() {
 			a.list = ui.List(a.turns, func(t *turn) int { return t.id }, func(t *turn, _ ui.ListRow) {
 				// A wheel up is the reader leaving the end, heard before the
 				// list scrolls: following stops at once, and the scroll goes on.
-				ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24)).
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24),
+					s.PaddingRight(func() float32 { return a.chatRightPad() })).
 					OnScroll(func(ev ui.ScrollEvent) bool {
 						if ev.DY < 0 {
 							a.pinned = false
@@ -1023,7 +1024,8 @@ func (a *app) editBox(t *turn) {
 
 // composer is the field the user writes in, with its buttons.
 func (a *app) composer() {
-	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24, 14, 24)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24, 14, 24),
+		s.PaddingRight(func() float32 { return a.chatRightPad() })).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(func() float32 { return a.chatWidth() }), s.Gap(7)).Children(func() {
 			// Work still running behind the chat on show (a turn in another
 			// chat, a local background command) sits above the field.

@@ -231,3 +231,33 @@ func absDiff(a, b int) int {
 	}
 	return b - a
 }
+
+// TestQuestionsRailKeepsClearOfMessages checks the rail does not sit over
+// the reader's messages when the chat column is narrow (the panel open):
+// the thread keeps room on its right for the rail.
+func TestQuestionsRailKeepsClearOfMessages(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	seedConversation(a, false)
+	a.panel.Set(true)
+	a.panelTab.Set(tabWeb)
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+
+	question := "Why did signups drop last week? Check the funnel and the release notes."
+	r, ok := tt.Find(question)
+	if !ok {
+		t.Fatalf("no message bubble for %q: %q", question, tt.Texts())
+	}
+	// The bubble pads its text 14 on the right; the rail starts navRailInset
+	// plus navRailW left of the room's right edge.
+	roomRight := float32(1200 - defaultPanelWidth - 1)
+	bubbleRight := r.X + r.W + 14
+	railLeft := roomRight - navRailInset - navRailW
+	if bubbleRight > railLeft {
+		t.Fatalf("message bubble ends at %.0f, under the rail from %.0f", bubbleRight, railLeft)
+	}
+}

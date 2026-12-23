@@ -205,8 +205,8 @@ func TestTrajectoryDialogOpensAndCloses(t *testing.T) {
 	// edge and width as the replies, so the title and the close button sit
 	// on the column's own gutters.
 	left, width := a.sheetBox()
-	if width != 820 {
-		t.Fatalf("sheet width = %.1f, want 820 (the chat column at 1120)", width)
+	if want := float32(1120-defaultSidebarWidth) - 24 - a.chatRightPad(); width != want {
+		t.Fatalf("sheet width = %.1f, want %.1f (the chat column at 1120)", width, want)
 	}
 	title, ok := tt.Find("Run trajectory")
 	if !ok {

@@ -156,6 +156,7 @@ func (a *app) diffPanel() {
 			}, func() {
 				if a.diffLayout.Peek() == diffUnifiedLayout {
 					a.diffLayout.Set(diffSplitLayout)
+					a.widenPanelForSplit()
 				} else {
 					a.diffLayout.Set(diffUnifiedLayout)
 				}

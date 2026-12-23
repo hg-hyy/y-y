@@ -315,6 +315,8 @@ const (
 	navMarkHotW float32 = 24
 	navMarkH    float32 = 2
 	navMarkGap  float32 = 6
+	// navRailW is the width of the rail the marks sit in.
+	navRailW float32 = 26
 	// navRailInset keeps the rail clear of the thread's scroll bar track
 	// (thumb width 6 + 6 at the window's right edge).
 	navRailInset float32 = 14
@@ -335,7 +337,7 @@ func (a *app) navRail() {
 		s.Position(s.Absolute), s.Right(navRailInset),
 		s.Width(func() float32 {
 			if a.questionCount() > 0 {
-				return 26
+				return navRailW
 			}
 			return 0
 		}),

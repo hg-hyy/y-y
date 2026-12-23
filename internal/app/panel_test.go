@@ -421,3 +421,44 @@ func TestPanelTabsFitAtMinWidth(t *testing.T) {
 		}
 	}
 }
+
+// TestDiffSplitWidensPanel checks that picking the split view grows the
+// panel toward splitPanelWidth, as far as the chat's minimum and the
+// panel's maximum allow, and that going back to unified never shrinks it.
+func TestDiffSplitWidensPanel(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	a.panel.Set(true)
+	a.panelTab.Set(tabDiff)
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
+	if got := a.panelW.Peek(); got != defaultPanelWidth {
+		t.Fatalf("the panel opens %v wide, want %v", got, defaultPanelWidth)
+	}
+	if err := tt.Click("Split view"); err != nil {
+		t.Fatalf("no split view button: %v", err)
+	}
+	tt.Frame()
+	want := float32(1200 - defaultSidebarWidth - chatMinWidth - 1)
+	if got := a.panelW.Peek(); got != want {
+		t.Fatalf("sidebar open: panel grew to %v, want %v", got, want)
+	}
+	if err := tt.Click("Unified view"); err != nil {
+		t.Fatalf("no unified view button: %v", err)
+	}
+	tt.Frame()
+	if got := a.panelW.Peek(); got != want {
+		t.Fatalf("unified view shrank the panel to %v, want %v", got, want)
+	}
+	// With the sidebar folded the panel reaches splitPanelWidth.
+	a.toggleSidebar()
+	tt.Frame()
+	if err := tt.Click("Split view"); err != nil {
+		t.Fatalf("no split view button after folding: %v", err)
+	}
+	tt.Frame()
+	if got := a.panelW.Peek(); got != splitPanelWidth {
+		t.Fatalf("sidebar folded: panel grew to %v, want %v", got, splitPanelWidth)
+	}
+}

@@ -65,7 +65,8 @@ func (a *app) deadLetterPanel() {
 	ui.Show(func() bool {
 		return len(d.entries.Get()) > 0 && d.dismiss.Get() != convID
 	}, func() {
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(0, 24, 8, 24)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(0, 24, 8, 24),
+			s.PaddingRight(func() float32 { return a.chatRightPad() })).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(func() float32 { return a.chatWidth() }), s.Gap(4),
 				s.Padding(8, 12), s.Radius(12), s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
