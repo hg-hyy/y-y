@@ -60,6 +60,31 @@ type FanoutInput struct {
 	MaxCharsPer int      `json:"max_chars_per,omitempty" jsonschema:"report cap per question in characters (default 4000, max 8000)"`
 }
 
+// LibraryAddInput is library_add's arguments: a URL to fetch (crawling the
+// same host a little when depth is above zero) or a workspace file to store.
+type LibraryAddInput struct {
+	URL      string   `json:"url,omitempty" jsonschema:"http(s) page to fetch"`
+	Path     string   `json:"path,omitempty" jsonschema:"workspace file instead of a URL"`
+	Tags     []string `json:"tags,omitempty" jsonschema:"up to 8 labels"`
+	Summary  string   `json:"summary,omitempty" jsonschema:"one-line note"`
+	Depth    int      `json:"depth,omitempty" jsonschema:"same-host hops 0-2 (default 0)"`
+	MaxPages int      `json:"max_pages,omitempty" jsonschema:"pages to fetch (default 5, max 20)"`
+}
+
+// LibrarySearchInput is library_search's arguments.
+type LibrarySearchInput struct {
+	Query string   `json:"query,omitempty" jsonschema:"words that must all appear"`
+	Tags  []string `json:"tags,omitempty" jsonschema:"items with all these tags"`
+	Limit int      `json:"limit,omitempty" jsonschema:"1-50 (default 10)"`
+}
+
+// LibraryOpenInput is library_open's arguments: an item and a line window.
+type LibraryOpenInput struct {
+	ID    string `json:"id" jsonschema:"item id, like lib:8f3c1a2b9d0e"`
+	From  int    `json:"from,omitempty" jsonschema:"first line (default 1)"`
+	Lines int    `json:"lines,omitempty" jsonschema:"lines (default 120, max 400)"`
+}
+
 // SearchInput is web_search's arguments.
 type SearchInput struct {
 	Query      string `json:"query"`

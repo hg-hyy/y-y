@@ -42,6 +42,7 @@ func (a *app) openSettings() {
 	a.fToolScript.Set(a.cfg.toolGroupOn("script"))
 	a.fToolInstall.Set(a.cfg.toolGroupOn("install"))
 	a.fToolResearch.Set(a.cfg.toolGroupOn("research"))
+	a.fToolLibrary.Set(a.cfg.toolGroupOn("library"))
 	a.fOpenAtLogin.Set(a.openAtLoginState())
 	a.fNotify.Set(a.cfg.notify())
 	a.fSound.Set(a.cfg.sound())
@@ -163,6 +164,8 @@ func (a *app) saveSettings() {
 	a.cfg.Tools.Install = &installOn
 	researchOn := a.fToolResearch.Peek()
 	a.cfg.Tools.Research = &researchOn
+	libraryOn := a.fToolLibrary.Peek()
+	a.cfg.Tools.Library = &libraryOn
 	onLogin := a.fOpenAtLogin.Peek()
 	a.cfg.OpenAtLogin = &onLogin
 	notifyOn := a.fNotify.Peek()

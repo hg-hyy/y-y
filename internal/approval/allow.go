@@ -88,7 +88,7 @@ func Rememberable(name string) bool {
 		return false
 	}
 	switch n {
-	case "run_skill_script", "run_script", "browser_eval", "skill_install", "mcp_add", "ssh_file", "request_tools", "research", "fanout":
+	case "run_skill_script", "run_script", "browser_eval", "skill_install", "mcp_add", "ssh_file", "request_tools", "research", "fanout", "library_add", "library_index":
 		return false
 	}
 	return true

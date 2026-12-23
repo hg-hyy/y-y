@@ -104,6 +104,10 @@ var toolTexts = map[string][2]string{
 	"mcp_add":            {"Add a stdio or HTTP MCP server to config.json (replaces same name).", "向 config.json 添加 stdio 或 HTTP MCP 服务（同名则替换）"},
 	"research":           {"Delegate a research question to a read-only subagent with its own context; it reads files, memory or the web and returns a report. It cannot write files, run commands or ask the user.", "把调研问题交给只读子代理（独立上下文）；它可读取文件、记忆或网页并返回报告，不能写文件、执行命令或询问用户"},
 	"fanout":             {"Run 1-3 independent research questions in parallel, each in its own read-only subagent context, and return their numbered reports together. Use when the questions do not depend on each other's answers; it cannot write files, run commands or ask the user.", "并行运行 1–3 个独立调研问题（各自独立的只读子代理上下文），按序号合并返回报告；各问题互不依赖时使用，不能写文件、执行命令或询问用户"},
+	"library_add":        {"Store a URL (optional same-host crawl) or a workspace file in .yy/library, deduplicated; returns lib:<id>.", "把 URL（可选同站爬取）或工作区文件存入 .yy/library，按内容去重；返回用于引用的 lib:<id>"},
+	"library_search":     {"Search library items by words and tags; returns ids, titles and snippets.", "按关键词与标签检索资料库条目，返回 id、标题与片段"},
+	"library_open":       {"Read a library item by id, with line numbers for lib:<id> #L12-L20 citations.", "按 id 读取资料库条目，带行号以便用 lib:<id> #L12-L20 引用"},
+	"library_index":      {"Rebuild the library index from items/*.md and report the item count.", "从 items/*.md 重建资料库索引并报告条目数"},
 }
 
 // toolGroupLabel names a tool group in the interface language.
@@ -125,6 +129,8 @@ func toolGroupName(g toolsurface.Group) [2]string {
 		return [2]string{"Install", "安装"}
 	case "research":
 		return [2]string{"Research", "调研"}
+	case "library":
+		return [2]string{"Library", "资料库"}
 	}
 	return [2]string{g.Label, g.Label}
 }
@@ -152,6 +158,8 @@ func (a *app) toolGroupSignal(name string) *ui.Signal[bool] {
 		return a.fToolInstall
 	case "research":
 		return a.fToolResearch
+	case "library":
+		return a.fToolLibrary
 	}
 	return nil
 }
@@ -162,7 +170,7 @@ func fullToolConfig() config {
 	flag := func() *bool { v := true; return &v }
 	return config{Tools: toolConfig{
 		Browser: flag(), Desktop: flag(), Memory: flag(), Remote: flag(),
-		Script: flag(), Install: flag(), Research: flag(),
+		Script: flag(), Install: flag(), Research: flag(), Library: flag(),
 	}}
 }
 

@@ -14,9 +14,9 @@ type toolConfig struct {
 	// Web gives the model fetch_url and web_search; unset means on, so only
 	// false turns them off.
 	Web *bool `json:"web,omitempty"`
-	// Browser, Desktop, Memory, Remote, Script, Install and Research are
-	// the optional tool groups (see internal/toolsurface); unset takes the
-	// group default.
+	// Browser, Desktop, Memory, Remote, Script, Install, Research and
+	// Library are the optional tool groups (see internal/toolsurface); unset
+	// takes the group default.
 	Browser  *bool `json:"browser,omitempty"`
 	Desktop  *bool `json:"desktop,omitempty"`
 	Memory   *bool `json:"memory,omitempty"`
@@ -24,6 +24,7 @@ type toolConfig struct {
 	Script   *bool `json:"script,omitempty"`
 	Install  *bool `json:"install,omitempty"`
 	Research *bool `json:"research,omitempty"`
+	Library  *bool `json:"library,omitempty"`
 	// MaxCallsPerTurn caps how many tool calls one user turn may execute;
 	// unset or zero means DefaultToolCallsPerTurn.
 	MaxCallsPerTurn int `json:"max_calls_per_turn,omitempty"`
@@ -91,6 +92,8 @@ func (c config) toolGroupSwitch(name string) *bool {
 		return c.Tools.Install
 	case "research":
 		return c.Tools.Research
+	case "library":
+		return c.Tools.Library
 	}
 	return nil
 }
@@ -125,6 +128,8 @@ func (c *config) enableToolGroups(names []string) {
 			c.Tools.Install = &on
 		case "research":
 			c.Tools.Research = &on
+		case "library":
+			c.Tools.Library = &on
 		case "all":
 			c.Tools = fullToolConfig().Tools
 		}
@@ -143,6 +148,7 @@ func (c config) surfaceOptions(windows, mcp bool) toolsurface.Options {
 		Script:   c.toolGroupSwitch("script"),
 		Install:  c.toolGroupSwitch("install"),
 		Research: c.toolGroupSwitch("research"),
+		Library:  c.toolGroupSwitch("library"),
 		Windows:  windows,
 		MCP:      mcp,
 	}

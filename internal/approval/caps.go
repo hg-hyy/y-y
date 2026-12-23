@@ -110,6 +110,12 @@ func ToolCaps(name, argsJSON string) Capability {
 		// request_tools runs nothing itself: it lists or unlocks one MCP
 		// group, and each of that group's tools asks on its own.
 		return 0
+	case n == "library_add":
+		return CapFSWrite | CapNet
+	case n == "library_search" || n == "library_open":
+		return CapFSRead
+	case n == "library_index":
+		return CapFSWrite
 	case n == "research", n == "fanout":
 		// The subagent reads files and may reach the network, so the
 		// stricter modes ask once for the whole call; inside, the subagents
@@ -323,7 +329,8 @@ func decide(ctx context.Context, m Mode, name, argsJSON string) Decision {
 // id_rsa, ...). Such a fetch asks in every mode but unsafe, even in auto:
 // the URL itself would send the secret out and land in logs.
 func fetchURLSecrets(name, argsJSON string) bool {
-	if strings.ToLower(strings.TrimSpace(name)) != "fetch_url" {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if n != "fetch_url" && n != "library_add" {
 		return false
 	}
 	return policy.MentionsSecrets(stringArg(argsJSON, "url"))

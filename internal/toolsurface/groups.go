@@ -66,6 +66,7 @@ var groups = []Group{
 	{Name: "script", Label: "Script", Tools: []string{"run_script"}},
 	{Name: "install", Label: "Install", Tools: []string{"skill_install", "mcp_add"}},
 	{Name: "research", Label: "Research", Tools: []string{"research", "fanout"}},
+	{Name: "library", Label: "Library", Tools: []string{"library_add", "library_search", "library_open", "library_index"}},
 	{Name: "gateway", Label: "MCP gateway", Requires: RequiresMCP, Tools: []string{"request_tools"}},
 }
 
@@ -85,6 +86,7 @@ var order = []string{
 	"skill_install", "mcp_add",
 	"request_tools",
 	"research",
+	"library",
 	"bash_async", "task_status", "task_stop",
 }
 
@@ -137,8 +139,8 @@ func BasicNames() []string { return append([]string(nil), basic...) }
 type Options struct {
 	// Web switches fetch_url and web_search (tools.web); nil means on.
 	Web *bool
-	// Browser, Desktop, Memory, Remote, Script, Install and Research are the
-	// group switches (tools.<name>); nil means the group's default.
+	// Browser, Desktop, Memory, Remote, Script, Install, Research and Library
+	// are the group switches (tools.<name>); nil means the group's default.
 	Browser  *bool
 	Desktop  *bool
 	Memory   *bool
@@ -146,6 +148,7 @@ type Options struct {
 	Script   *bool
 	Install  *bool
 	Research *bool
+	Library  *bool
 	// Windows reports whether this platform has the desktop tools.
 	Windows bool
 	// MCP reports whether MCP servers are configured and their tools
@@ -159,6 +162,7 @@ func Full() Options {
 	return Options{
 		Web: flag(true), Browser: flag(true), Desktop: flag(true), Memory: flag(true),
 		Remote: flag(true), Script: flag(true), Install: flag(true), Research: flag(true),
+		Library: flag(true),
 		Windows: true, MCP: true,
 	}
 }
@@ -184,6 +188,8 @@ func switchFor(name string, o Options) *bool {
 		return o.Install
 	case "research":
 		return o.Research
+	case "library":
+		return o.Library
 	}
 	return nil
 }

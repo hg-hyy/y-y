@@ -62,6 +62,7 @@
 | 脚本（`tools.script`） | `run_script` | goja 只读 JS（`read` / `search` / `fetch` / `store` / `load` / `print`），把多次小调用折成一次，中间内容不进会话 |
 | 安装（`tools.install`） | `skill_install` `mcp_add` | 安装 Skill、写入 MCP 配置（每次都审批且不可记住） |
 | 调研（`tools.research`） | `research` `fanout` | 只读研究子代理：`research` 一次问一个问题（独立上下文，只回 ≤8000 字符报告）；`fanout` 并行问 1–3 个互不依赖的问题（每支独立只读子代理与独立工具预算/循环守卫、单项 90 s 与整体 200 s 超时、每项默认 4000 字符可设 `max_chars_per`、合并正文 ≤12000 字符，失败项单独 `Error:` 不拖垮其它项，按问题序号编号并标耗时）。两者每次都审批且不可记住；默认不挂载（`tools.research=true` 才挂载） |
+| 资料库（`tools.library`） | `library_add` `library_search` `library_open` `library_index` | 本地资料库（`<工作区>/.yy/library/`）：`library_add` 存 URL（可按深度/页数/间隔爬取同站页面，遵守 robots.txt）或工作区文件，按内容与按 URL 去重并返回 `lib:<id>`；`library_search` 全词搜索与标签过滤；`library_open` 按 `lib:<id>` 带行号读取（默认 120 行、上限 400）；`library_index` 重建索引。`library_add` / `library_index` 需审批且不可记住；`library_add` 的 URL 受网络域名规则与明文 HTTP 策略约束；默认不挂载（`tools.library=true` 才挂载） |
 | MCP 网关（随 `mcp.mount_tools`） | `request_tools` | 打开 `mcp.mount_tools` 且配置了 server 时挂载：按组解锁 `mcp__<server>__<tool>`（单 server 工具数超过 `gateway_threshold`（默认 15）改为 `list_tools` / `call_tool` 网关）；`mcp_servers.<name>.enabled=false`（或 `yy mcp disable <name>`、设置 › 模型 的 MCP 列表开关）的 server 不挂载、也不进 `<mcp>` 上下文 |
 | Skills provider（`skills.provider`） | `load_skill` `read_skill_resource` `run_skill_script` | 开启 skills provider 后由框架提供：加载技能与执行技能脚本（`run_skill_script` 按外部工具审批且不可记住） |
 
@@ -74,7 +75,7 @@
 - **模式**：`auto` 只对危险调用与外部工具询问；`ask`（默认）工作区只读放行，写文件 / 执行命令 / 联网 /
   截屏 / 外部工具先询问；`unsafe` 全部放行（红线与 `meta` 除外，仅会话级、不落盘）。
 - **记住**：审批弹窗可勾选「本会话记住这类调用」或点「始终允许」（写入带签名的规则文件，跨会话生效）；
-  动态执行 / 远端 / 桌面 / 安装 / 研究 / MCP 类工具（`run_script`、`browser_eval`、`ssh_file`、`desktop_*`、`skill_install`、`mcp_add`、`request_tools`、`research`、`fanout`、`mcp__*` 等）每次都询问且不可记住。
+  动态执行 / 远端 / 桌面 / 安装 / 研究 / MCP 类工具（`run_script`、`browser_eval`、`ssh_file`、`desktop_*`、`skill_install`、`mcp_add`、`request_tools`、`research`、`fanout`、`library_add`、`library_index`、`mcp__*` 等）每次都询问且不可记住。
 - **路径规则表**：`floor`（内置、不可放宽）→ 用户 `%USERPROFILE%\.yy\sandbox_rules.json` → `preset` → 默认，
   按路径 × read/write/delete 裁决；用户规则一条路径同时设置读取/写入/删除三档裁决，从上到下首条命中、新规则置顶、可上移下移；
   带 yy 签名，可在设置 › 安全页管理并预览裁决结果。
@@ -225,7 +226,7 @@ yy eval [-cases dir] [-baseline f]    # 只读重放 golden 行为用例：JSON 
   "language": "en",
   "theme": "system",
   "checkUpdates": true,
-  "tools": { "web": true, "browser": false, "desktop": false, "memory": false, "remote": false, "script": false, "install": false, "research": false, "max_calls_per_turn": 30, "migrated": true },
+  "tools": { "web": true, "browser": false, "desktop": false, "memory": false, "remote": false, "script": false, "install": false, "research": false, "library": false, "max_calls_per_turn": 30, "migrated": true },
   "cost": { "max_per_turn_usd": 0 },
   "memory": { "enabled": true },
   "compaction": { "enabled": true, "percent": 75, "reserve_tokens": 0, "keep_recent_tokens": 20000 },
@@ -244,7 +245,7 @@ yy eval [-cases dir] [-baseline f]    # 只读重放 golden 行为用例：JSON 
 - `tools.max_turn_seconds`：单回合墙钟上限（秒，默认不设）；到点像成本上限一样停止本回合，保留已完成的工作，并在对话与日志里留下"已做（工具调用次数与最后一个工具）/未做"小结，`turn_end` 记 `timed_out`。
 - 循环守卫在最近 6 次已完成的工具调用里统计同参同结果次数（环形窗口）：第 2 次相同结果附带告警，第 3 次同参同结果直接拦下并终止工具循环，覆盖 A,B,A,B 交错重复；聊天页在输入框上方显示"未完成动作"面板（读 `deadletter.jsonl`，可展开查看工具与原因、可隐藏）。
 - `bash.cwd_tracking=true` 时同回合里 `cd` 的结果带到下一条命令（仅限工作区内，越界会拒绝整条命令），默认关。
-- `tools.<组>`：可选工具组开关（`browser` / `desktop` / `memory` / `remote` / `script` / `install` / `research`），
+- `tools.<组>`：可选工具组开关（`browser` / `desktop` / `memory` / `remote` / `script` / `install` / `research` / `library`），
   不写按默认关闭；核心组始终挂载（组表见 `internal/toolsurface`）；`desktop` 仅在 Windows 生效；
   `tools.web=false` 只关闭 `fetch_url` / `web_search`。旧配置没有 `migrated` 时首次启动迁到核心面并提示一次。
 - `mcp.gateway_threshold`：单 server 工具数超过该值改用 `list_tools` / `call_tool` 网关；写 0 关闭网关。

@@ -371,6 +371,7 @@ type app struct {
 	fToolBrowser, fToolDesktop    *ui.Signal[bool]
 	fToolRemote, fToolScript      *ui.Signal[bool]
 	fToolInstall, fToolResearch   *ui.Signal[bool]
+	fToolLibrary                  *ui.Signal[bool]
 	fOpenAtLogin, fNotify, fSound *ui.Signal[bool]
 	fGlass                        *ui.Signal[bool]
 	fCompactOn                    *ui.Signal[bool]
@@ -639,6 +640,7 @@ func newApp(cfg config) *app {
 		fToolScript:       ui.NewSignal(cfg.toolGroupOn("script")),
 		fToolInstall:      ui.NewSignal(cfg.toolGroupOn("install")),
 		fToolResearch:     ui.NewSignal(cfg.toolGroupOn("research")),
+		fToolLibrary:      ui.NewSignal(cfg.toolGroupOn("library")),
 		fOpenAtLogin:      ui.NewSignal(cfg.openAtLogin()),
 		fNotify:           ui.NewSignal(cfg.notify()),
 		fSound:            ui.NewSignal(cfg.sound()),

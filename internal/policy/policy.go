@@ -60,8 +60,10 @@ var shellCommandTools = map[string]bool{"bash": true, "bash_async": true}
 
 // writeTools are the tools that write or edit files on disk.
 var writeTools = map[string]bool{
-	"write_file": true,
-	"edit_file":  true,
+	"write_file":    true,
+	"edit_file":     true,
+	"library_add":   true,
+	"library_index": true,
 }
 
 func norm(name string) string {

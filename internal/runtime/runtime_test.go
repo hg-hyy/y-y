@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 // TestClassifyTurn names how a finished turn ended from its finish reason,
@@ -122,5 +124,27 @@ func TestFetchTextRefusesRedirectToPlainHTTP(t *testing.T) {
 	_, err := FetchText(context.Background(), srv.URL)
 	if err == nil || !strings.Contains(err.Error(), "plain http") {
 		t.Fatalf("FetchText followed a plain http redirect: %v", err)
+	}
+}
+
+// TestFetchTextDecodesGBK checks a GBK page named in Content-Type comes back
+// as readable UTF-8 text instead of mojibake.
+func TestFetchTextDecodesGBK(t *testing.T) {
+	page := `<html><head><title>标题</title></head><body><p>调度器与资料库</p></body></html>`
+	body, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=gbk")
+		w.Write(body)
+	}))
+	defer srv.Close()
+	out, err := FetchText(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "调度器与资料库") {
+		t.Errorf("FetchText GBK output = %q, want the decoded text", out)
 	}
 }

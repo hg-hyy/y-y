@@ -11,7 +11,7 @@
 - **`bash` 驱动桌面输入与写工作区外单独询问**：非 `unsafe` 模式下，`bash` 命令若通过 Windows 输入 API（PowerShell `SendKeys`/`SendWait`、`SendInput`、`keybd_event`、`mouse_event`、`user32.dll`、`WM_CHAR`/`WM_KEYDOWN`/`WM_KEYUP`、`Add-Type`）模拟键鼠，一律询问并提示改用 `desktop_*`；若命令会写工作区之外的路径（`>`/`>>` 重定向或 `Out-File`/`Set-Content`/`Add-Content`/`New-Item`/`Remove-Item`/`cp`/`rm`/`mkdir`/`tee` 等写命令，含经 `powershell -Command`、`cmd /c`、`bash -lc` 嵌套），也一律询问（原因显示工作区根）。这两类调用不能被「本会话记住」，弹窗也不出现「始终允许」；判断只是命令文本启发式，脚本或拼接路径可以绕过。
 - **默认审批模式是 `ask`**（旧的 `network` 与 `always` 两种询问模式已合并为它，行为一致）：按能力裁决——工作区内的只读自动放行，写文件、执行命令、联网调用（`fetch_url`、`web_search`、`ssh`、`ssh_file`、`browser_*`、`bash`）与截屏/外部工具（MCP 工具、`desktop_*` 等）先弹窗询问；
   可切到 `auto`（只对危险调用与外部工具询问）或 `unsafe`（仅本次会话）。`unsafe` 是会话开关，不写入 `config.json`；在设置 › 安全里改选其他审批或沙箱模式并保存会立即退出 `unsafe` 并按所选模式生效（设置页会提示当前处于无限制模式）。审批弹窗打开时输入框下方的审批菜单被弹窗遮罩挡住，弹窗内「审批模式」一行可直接切换自动/询问/无限制：切换立即作用于当前回合的后续调用与之后的回合，当前这次调用仍由允许或拒绝决定，审批记录按切换后的模式记。<!-- commitment:default-network -->
-- **默认只挂核心工具组**：新配置只挂载核心组（`read_file`/`write_file`/`edit_file`/`bash`/`rg`/`calculate`/`fetch_url`/`web_search`/`now`/`ask_user`/`bash_async`/`task_status`/`task_stop`，实测 13 个工具）；浏览器、桌面、长期记忆、SSH、脚本、安装、调研与 MCP 网关各组默认关闭，在 设置 › 模型 › 工具 或 `config.json` 的 `tools.<group>` 打开后才挂载（组表是唯一真源 `internal/toolsurface`，挂载、提示词工具行、审批分类与设置开关都读它）。下文各工具的安全约束在对应组开启时适用，关闭的组既不挂载也不出现在提示词里。旧配置没有 `tools.migrated` 标记时首次启动迁到核心面（写回 `"migrated": true`）并提示一次。
+- **默认只挂核心工具组**：新配置只挂载核心组（`read_file`/`write_file`/`edit_file`/`bash`/`rg`/`calculate`/`fetch_url`/`web_search`/`now`/`ask_user`/`bash_async`/`task_status`/`task_stop`，实测 13 个工具）；浏览器、桌面、长期记忆、SSH、脚本、安装、调研、资料库与 MCP 网关各组默认关闭，在 设置 › 模型 › 工具 或 `config.json` 的 `tools.<group>` 打开后才挂载（组表是唯一真源 `internal/toolsurface`，挂载、提示词工具行、审批分类与设置开关都读它）。下文各工具的安全约束在对应组开启时适用，关闭的组既不挂载也不出现在提示词里。旧配置没有 `tools.migrated` 标记时首次启动迁到核心面（写回 `"migrated": true`）并提示一次。
 - **审批按能力裁决**：每个工具声明能力位（`fs.read` / `fs.write` / `exec` / `net` / `screen` / `cred` / `meta`），
   再按「能力 × 模式」决定放行或询问；`meta`（改 yy 自己的配置、规则、审批记录）在任何模式都硬拒。
   默认模式 `ask` 下，写文件、执行命令、联网、截屏/桌面操作与外部工具先弹窗询问，工作区内的只读放行；
@@ -179,8 +179,8 @@ Windows 上 shell 因 Low 完整性同样写不了这些 Medium 文件（另有�
    对 `bash`/`bash_async` 的每条简单命令（含嵌套 wrapper 内命令）匹配，**首条命中生效**：`deny` 在所有模式（含 `unsafe`）硬拒并写审计 `file`/`refused`；
    `ask` 除 `unsafe` 外弹窗询问；`allow` 直接放行该命令（跳过能力审批与 shell 写检查，但红线与程序黑名单仍先判）。设置面板「安全」页的「命令规则」卡片可添加、修改、上移/下移、禁用/启用、删除、清空、确认未签名文件。
    **网络域名规则与明文 HTTP**：`%USERPROFILE%\.yy\network_rules.json`（签名）按顺序保存域名模式（如 `example.com`、`*.example.com`、`*`）与 `allow`/`ask`/`deny` 裁决，**首条命中生效**；
-   匹配 `fetch_url`/`browser_open` 的 URL 主机、`ssh`/`ssh_file` 的远端主机，以及 `bash`/`bash_async` 命令文本中所有 `http(s)://` 地址的主机；语义同命令规则（`deny` 全模式硬拒、`ask` 除 `unsafe` 外询问、`allow` 放行）。
-   内置明文策略：任何非回环地址的 `http://`（`fetch_url`/`browser_open`/联网 shell 命令）在所有模式（含 `unsafe`）硬拒，提示改用 https；`https://` 与 `localhost`/`127.0.0.1`/`::1` 的 http 允许；`fetchText` 与浏览器工具执行前还会再做一次检查。设置面板「安全」页的「网络规则」卡片可添加、修改、上移/下移、禁用/启用、删除、清空、确认未签名文件。
+   匹配 `fetch_url`/`browser_open`/`library_add` 的 URL 主机、`ssh`/`ssh_file` 的远端主机，以及 `bash`/`bash_async` 命令文本中所有 `http(s)://` 地址的主机；语义同命令规则（`deny` 全模式硬拒、`ask` 除 `unsafe` 外询问、`allow` 放行）。
+   内置明文策略：任何非回环地址的 `http://`（`fetch_url`/`browser_open`/`library_add`/联网 shell 命令）在所有模式（含 `unsafe`）硬拒，提示改用 https；`https://` 与 `localhost`/`127.0.0.1`/`::1` 的 http 允许；`fetchText`、`library_add` 与浏览器工具执行前还会再做一次检查。设置面板「安全」页的「网络规则」卡片可添加、修改、上移/下移、禁用/启用、删除、清空、确认未签名文件。
    **外挂 MCP 与外部 CLI**：`mcp__<server>__<tool>` 与内置工具过同一张红线表——先解包网关（`call_tool` 的 `tool` + `arguments`）与 agent-desktop 的 compact 参数（`desktop_act`/`desktop_observe` 的 `command` + `arguments`、`desktop_batch` 的 `steps`），再按对应 `desktop_*` 规则判定：
    `desktop_type`/`desktop_set-value`/`desktop_clipboard-set` 的文本按 `explainText` 检查，`desktop_press`/`desktop_key-down`/`desktop_key-up` 的组合键按 `desktopChordRefusal`（含 `ctrl`/`alt`/`shift`/`win` 别名）判定；带 `force:true` 硬拒（`DESKTOP_FORCE_CHORD`），带 `headed:true` 硬拒（`MCP_HEADED_SESSION`），`desktop_sandbox-exec` 硬拒（`DESKTOP_SANDBOX_EXEC`）。
    `bash`/`bash_async` 命令行里调用外挂 CLI（`dbx`、`playwright-cli`、`agent-desktop`，含 `powershell -Command`/`cmd /c`/`bash -c` 包装内）按子命令分档：只读子命令放行（`dbx doctor|capabilities|context|version|connections list|schema list|schema describe|query`（不带 `--allow-writes`）、`playwright-cli snapshot|screenshot|console|network|list|tabs|status`、`agent-desktop version|status|permissions`，以及带 `--help`/`-h` 的调用），写库/点击/输入/安装/删除等其余子命令在 `unsafe` 之外询问（`auto` 也询问）；`dbx --allow-dangerous-sql` 硬拒（`DBX_DANGEROUS_SQL`，通用兜底码 `EXTERNAL_CLI_RED_LINE`）。
@@ -189,11 +189,12 @@ Windows 上 shell 因 Low 完整性同样写不了这些 Medium 文件（另有�
    - `bash` 在非 `unsafe` 模式下先过两条命令文本检查：通过 Windows 输入 API 模拟键鼠 → 询问并提示改用 `desktop_*`；
      写工作区外的路径 → 询问（原因显示工作区根）。命中时不走后面的能力默认放行，也不能被记住或始终允许。
    - 先看路径规则（只对带本地路径的调用：`read_file`/`rg`/`write_file`/`edit_file`）：规则拒绝直接硬拒（不弹窗，写审计）；规则询问则弹窗并显示规则 id 与原因（`unsafe` 不弹）；用户规则允许的路径直接放行；仅由默认规则放行的读（工作区外）在 `ask` 下询问。路径规则不依赖工作区根是否为空：未提供根（`Root == ""`）时 floor 规则照常判定，写系统路径仍硬拒（`floor-windows` 等）。
-   - `fetch_url` 的 URL 带凭据形态（`token=`/`password=`/`key=`/`secret=`、`.env`、`id_rsa` 等，`policy.MentionsSecrets`）时在 `unsafe` 之外一律询问，不能被「本会话记住」或「始终允许」。
+   - `fetch_url` 与 `library_add` 的 URL 带凭据形态（`token=`/`password=`/`key=`/`secret=`、`.env`、`id_rsa` 等，`policy.MentionsSecrets`）时在 `unsafe` 之外一律询问，不能被「本会话记住」或「始终允许」。
+   - 资料库工具：`library_add`（写 + 联网）与 `library_index`（写）需审批且不能被记住，`library_search`/`library_open` 只读（工作区内）；`library_add` 写入前经沙箱写检查（工作区落在 yy 数据目录时拒绝），抓取与每次重定向都查 `guard.DecideHost`（`ask`/`deny` 直接拒绝）；网页内容按不可信文本存入工作区 `.yy/library/`（不注入提示词，只有 `library_open`/`library_search` 的结果进入对话）。
    - 其余按能力位裁决：`meta` 在任何模式都拒绝；危险调用与外部工具（MCP 工具、`request_tools`、`run_skill_script`、`run_script`、`browser_eval`、`skill_install`、`mcp_add`、`ssh_file`、`desktop_*`、`research`、`fanout`）在 `unsafe` 之外都询问；`research`/`fanout` 还计为联网工具（`ask` 下询问）；
      `research` 启动的只读子代理有自己的工具白名单（`read_file`/`rg`/`calculate`/`now`/`fetch_url`/`web_search`/`memory_read`/`memory_search`/`memory_list`），`fanout` 对每个问题各启动一个同样的子代理（最多 3 个并行，每支独立上下文、独立 10 次工具预算与循环守卫、单项 90 秒与整体 200 秒超时，用量并入主回合计量），子代理内的每次调用再过同一张红线表与 `auto` 模式裁决，需要询问或越权的调用直接拒绝、不会弹窗，也不能再启动子代理；子代理的模型与工具按角色注册表（`researcher`/`verifier`/`synthesizer`）取，`config.json` 的 `roles.<name>` 只能覆盖模型与收窄工具白名单（不能扩权），并再与任务契约的 `allowed_tools` 取交集；`research`/`fanout` 以可判定计划（`single_research`/`parallel_research`）经 `internal/orchestrator` 调度器执行，任务表、事件、消息与 span 写进 `sessions/<id>/orchestration/`（只含任务元数据与报告，不含子代理原始工具结果），子代理仍是只读、不能升级审批；
      `memory_write` / `memory_delete` 的全局作用域写入在 `unsafe` 之外一律询问（不能被记住或始终允许），项目作用域按 `fs.write` 裁决；
-     上述工具按组挂载：浏览器、桌面、记忆、远端、脚本、安装、调研与 MCP 网关默认关闭（`tools.<group>`，见第 5 节），关闭时调用不会出现；`tools.web=false` 只关闭 `fetch_url` / `web_search`，不影响浏览器组；
+     上述工具按组挂载：浏览器、桌面、记忆、远端、脚本、安装、调研、资料库与 MCP 网关默认关闭（`tools.<group>`，见第 5 节），关闭时调用不会出现；`tools.web=false` 只关闭 `fetch_url` / `web_search`，不影响浏览器组；
      - `ask`（默认；旧的 `network` 与 `always` 合并而来）：需要审批的工具或有副作用能力（写、执行、联网、截屏、凭据）的调用都询问，纯读放行；
      - `auto`：只对危险调用与外部工具询问；
      - `unsafe`：不询问、沙箱关闭、只挂基础工具（`read_file`、`write_file`、`edit_file`、`bash`、`rg`），但红线 Guard 仍然硬拒。
@@ -201,7 +202,7 @@ Windows 上 shell 因 Low 完整性同样写不了这些 Medium 文件（另有�
 配置里 `approval` 的默认值是 `ask`；旧的 `network` 与 `always` 都按 `ask` 读取；
 写成 `unsafe` 或未知值时按默认的 `ask` 读取。
 
-工具组开关在 `config.json` 的 `tools` 下：`browser`/`desktop`/`memory`/`remote`/`script`/`install`/`research`
+工具组开关在 `config.json` 的 `tools` 下：`browser`/`desktop`/`memory`/`remote`/`script`/`install`/`research`/`library`
 （`*bool`，不写按默认关闭；核心组始终开启；`desktop` 仅 Windows 生效），`tools.web` 只管 `fetch_url`/`web_search`；
 旧字段 `memory.enabled` 仍兼容（`tools.memory` 优先）。旧配置没有 `tools.migrated` 时首次启动迁到核心面并在界面提示一次。
 设置 › 模型 › 工具 的开关保存后写回 `config.json`，下一轮组装工具时按新开关挂载；组开关只决定挂不挂工具，不改变审批模式、红线与沙箱。
@@ -210,7 +211,7 @@ Windows 上 shell 因 Low 完整性同样写不了这些 Medium 文件（另有�
 记住的是**调用粒度**的键而不是整个工具名——`bash` 记住完整规范化命令行（多个空格折叠为一个），
 文件工具记住单个路径，`fetch_url`/`browser_open`/`ssh` 记住单个 host（`fetch_url` 的 URL 带凭据形态时不可记住），`web_search` 记住查询，
 `browser_click`/`browser_type` 记住选择器；红线、危险命令与动态执行/远端/桌面工具——`mcp__*`、`run_skill_script`、`run_script`、
-`browser_eval`、`skill_install`、`mcp_add`、`request_tools`、`ssh_file`、`desktop_*`、`research`、`fanout`——每次都会询问，不能被记住，弹窗也不显示授权方式选项。<!-- commitment:remember-research --><!-- commitment:remember-external-tools -->
+`browser_eval`、`skill_install`、`mcp_add`、`request_tools`、`ssh_file`、`desktop_*`、`research`、`fanout`、`library_add`、`library_index`——每次都会询问，不能被记住，弹窗也不显示授权方式选项。<!-- commitment:remember-research --><!-- commitment:remember-external-tools -->
 `bash` 写工作区外的调用同样不显示授权方式选项（仅保留「仅允许本次」与拒绝/允许）；`bash` 通过 Windows 输入 API 驱动桌面的命令按危险命令处理（每次询问、不能记住、无「始终允许」）。
 弹窗标签与摘要做了脱敏：MCP 调用只显示 `mcp <server> <tool>`，不拼参数；`desktop_keyboard` 的 `type`、`desktop_uia` 的 `set_value`、`desktop_clipboard` 的 `set` 与 `browser_type` 的标签只显示目标（按键/窗口/ref/选择器）不显示输入文本，`research` 与 `fanout` 的标签固定为工具名（`fanout` 只显示工具名，详情行写明并行子代理数量与第一个问题）；输入文本与问题放在详情行里，仍显示在弹窗上供你判断。
 「始终允许」只在非红线、非危险的调用上出现：文件工具（`read_file`/`write_file`/`edit_file`）会向 `sandbox_rules.json` 添加一条该文件的 `allow` 路径规则
@@ -286,6 +287,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 每轮开始前的目录快照（工作区文件副本 + `meta.json`，带 yy 签名） | `%USERPROFILE%\.yy\snapshots\<id>\turn-NNNN\` | 目录 0700，文件 0600；默认保留最近 20 轮，可在设置面板「安全」页配置 1–100 轮 |
 | `run_script` 的 `store`/`load` 数据（每个会话一个文件夹，JSON 文件） | `%USERPROFILE%\.yy\script-store\<会话>\` | 目录 0700，文件 0600；单个值 ≤256 KiB，每会话 ≤4 MiB（超限先淘汰最旧的值）；删除聊天时一并删除；`/doctor` 显示总用量 |
 | 长期记忆（模型通过 `memory_*` 工具读写的明文 Markdown 笔记与 `MEMORY.md` 索引、`scope.json`） | `%USERPROFILE%\.yy\memories\global\` 与 `projects\<slug>-<sha8>\` | 目录 0700，文件 0600；单条 ≤16 KiB，每个作用域 ≤100 条；明文，内容会进入 `<context>` 与后续模型调用；`/memory` 查看/删除；记忆组默认关闭，`tools.memory=false` 关闭（旧字段 `memory.enabled` 兼容） |
+| 资料库条目与原始字节（`library_*` 工具写入） | `<工作区>/.yy/library/`（`index.jsonl`、`items/`、`raw/`、`INDEX.md`） | 工作区内普通文件（随工作区权限）；正文与原始网页均可能含提示词注入；`.yy` 被快照与 ripgrep 忽略；配额 500 条、正文 400 KB |
 | 用户路径规则（可选，可在设置面板「安全」页或审批弹窗「始终允许」编辑；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\sandbox_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略；文件工具与 shell 都不能写（`floor-yy-rules` 拒绝） |
 | 跨会话始终允许键（「始终允许」写入；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\standing_rules.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略 |
 | 程序黑名单（设置面板「安全」页编辑；带 yy 签名 `.sig`） | `%USERPROFILE%\.yy\program_blacklist.json` | 目录 0700，文件 0600；未签名/被改动时整份忽略 |
@@ -356,6 +358,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | `bash` | 本机 shell，当前用户权限；子进程在 Windows 上以挂起方式创建并加入 kill-on-close 的 Job Object（另设 2 GiB 内存与 64 进程上限，限制整棵进程树），其他系统放入独立进程组 | 危险命令与联网命令按模式审批（默认 `ask` 下写入、命令与联网都询问）；红线硬拒；`workspace_write` 下走 OS 级沙箱（Windows Low 完整性 / Linux Landlock，见第 1 节；其他系统以当前用户权限运行）；`unsafe` 之外，通过 Windows 输入 API 模拟键鼠的命令一律询问（提示改用 `desktop_*`），写工作区外路径的命令一律询问（`>`/`>>`、PowerShell/cmd 写命令、嵌套 shell），这两类不能记住或始终允许；超时/取消/结束时结束整棵子进程树（`internal/procjob`）；子进程环境经 `ScrubEnv` 去掉凭据变量（见第 1 节）；输出超过上限（默认 20000 字符）时保尾截断：保留至多 400 字符的头部（状态行与开头）与其余预算的尾部（测试失败摘要/报错在末尾），中间以省略标记替代，全文另存 `outputs/` |
 | `rg` | 调用本机 ripgrep 进程按正则搜索工作区文本（`path`/`glob`/`ignore_case`/`max_results`，30 秒超时） | 只读、不弹审批；路径经文件沙箱读检查（不能搜工作区之外）；本机需已安装 ripgrep |
 | `fetch_url` | 进程内 HTTP 抓取网页/文本 | 联网工具；`ask` 下询问 |
+| `library_add` / `library_search` / `library_open` / `library_index` | 进程内维护工作区 `.yy/library/` 的本地资料库（`index.jsonl` + `items/*.md` + `raw/*` + `INDEX.md`）：`library_add` 存一个 URL（`depth` 0–2 同站 BFS、`max_pages` ≤20、默认 1 s 间隔、遵守 robots.txt、响应 ≤4 MiB、重定向 ≤5、非回环仅 https）或一个工作区文件（≤4 MiB），按内容与按 URL 去重并返回 `lib:<id>`；`library_search` 全词匹配标题/标签/摘要/正文（默认 10 条、上限 50）；`library_open` 按 `lib:<id>` 带行号返回（默认 120 行、上限 400，单行 500 字符）；`library_index` 从 `items/*.md` 重建索引；配额 500 条、正文 400 KB（超出截断并注明 raw 路径）；网页按 `Content-Type` 或 `<meta charset>` 解码 GB2312/GBK/GB18030，去掉脚本/样式/注释与导航、隐藏块 | 按能力位：`library_add` 写 + 联网（`ask` 下询问、`auto`/`unsafe` 放行）、`library_index` 写（`ask` 下询问），两者**不可「本会话记住」或「始终允许」**；`library_search`/`library_open` 只读、`ask` 下放行（可记住）；`library_add` 的 URL 受网络域名规则、明文 HTTP 策略与 `guard.DecideHost` 约束，带凭据形态时 `unsafe` 外一律询问；写前经沙箱 `CheckWrite`；网页内容存入工作区 `.yy/library/`，属于不可信数据，可能含提示词注入；默认不挂载（`tools.library=true` 才挂载），`/plan` 与 `/tools off` 下不挂载 |
 | `web_search` | 进程内把查询 POST 到 DuckDuckGo HTML 结果页（或 `YY_SEARCH_ENDPOINT` 指定的镜像/代理）并解析标题/链接/摘要 | 联网工具；`ask` 下询问；`tools.web=false` 与 `fetch_url` 一起关闭；查询内容会发给该端点 |
 | `now` | 进程内读本机时间（日期、时间、星期、UTC 偏移） | 只读、无参数、无副作用，不需审批 |
 | `ask_user` | 进程内弹窗向用户提问（`options` 显示为按钮，另有自定义文本输入框），把回答作为工具结果返回 | 只读、无副作用，不需审批；headless 或无人回答时直接告诉模型自行决定；同时只开一个问题，10 分钟超时 |
@@ -374,7 +377,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 语音输入 | 系统默认麦克风录 16 kHz 单声道 WAV，POST 到 OpenAI 兼容的 `/audio/transcriptions` | 自定义端点必须 `https`（回环地址可用 `http`），只用 `auth.json` 里独立的 `stt` key（绝不发模型 key），首次使用/地址变化须弹窗确认；每次发送写审计（`TypeVoice`）；识别文本填入输入框不自动发送 |
 | `yy mcp serve` | 以 stdio 向另一个 MCP 客户端提供工作区工具与会话读取（不监听网络端口） | 工作区必须是项目文件夹（不能是盘根、用户主目录或其上级）；会话列表/读取只限记录在该工作区内的聊天；每次调用写审计；`yy_bash` 仅在 `--allow-bash` 时提供且仍拒绝红线命令；无审批弹窗（客户端即你本人的程序） |
 | `/plan` 只读规划模式 | 会话级切换工具集与提示词 | 只挂只读工具（记忆组开启时含 `memory_read`/`memory_search`/`memory_list`，不含写入/删除）；MCP server 与 skills provider（含 `run_skill_script`）都不挂载；运行进行中拒绝切换（`/plan` 提示等本轮结束或先停止），避免中途抽掉工具 |
-| 工具组开关（设置 › 模型 › 工具） | `tools.browser` / `tools.desktop` / `tools.memory` / `tools.remote` / `tools.script` / `tools.install` / `tools.research`；核心组始终开启，`tools.web` 只管 `fetch_url`/`web_search`；MCP 网关随 `mcp.mount_tools` | 组表在 `internal/toolsurface`，挂载、提示词工具行、审批分类与设置开关同源；`desktop` 仅 Windows 生效（其他平台开关置灰）；保存后写回 `config.json`，下一轮组装工具时按新开关挂载；旧配置首次启动迁到核心面并提示一次；组开关只决定挂不挂工具，不改变审批模式、红线与沙箱 |
+| 工具组开关（设置 › 模型 › 工具） | `tools.browser` / `tools.desktop` / `tools.memory` / `tools.remote` / `tools.script` / `tools.install` / `tools.research` / `tools.library`；核心组始终开启，`tools.web` 只管 `fetch_url`/`web_search`；MCP 网关随 `mcp.mount_tools` | 组表在 `internal/toolsurface`，挂载、提示词工具行、审批分类与设置开关同源；`desktop` 仅 Windows 生效（其他平台开关置灰）；保存后写回 `config.json`，下一轮组装工具时按新开关挂载；旧配置首次启动迁到核心面并提示一次；组开关只决定挂不挂工具，不改变审批模式、红线与沙箱 |
 | 右侧面板浏览器 | 系统 WebView2 | 显示网页；网页内容同样可能含提示词注入；用户手动输入地址不经过模型，浏览器工具由模型调用并经审批 |
 | 右侧面板终端 | 本机 shell（Windows 为 ConPTY）或 SSH 终端标签（PTY + 缩放），当前用户权限，本机终端工作目录为当前会话文件夹或默认工作区 | 用户手动操作，不是模型工具；不经审批、不在文件沙箱/红线内；关闭标签、切换或删除聊天、退出时结束 shell |
 

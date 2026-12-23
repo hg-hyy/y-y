@@ -16,7 +16,7 @@ import (
 func TestRememberableRules(t *testing.T) {
 	yes := []string{"bash", "write_file", "fetch_url", "browser_open", "ssh"}
 	no := []string{"", "mcp__srv__tool", "run_skill_script", "browser_eval", "skill_install", "mcp_add",
-		"request_tools", "research", "fanout",
+		"request_tools", "research", "fanout", "library_add", "library_index",
 		"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse", "desktop_keyboard",
 		"desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs"}
 	for _, name := range yes {

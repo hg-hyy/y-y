@@ -7,26 +7,26 @@
 
 ## code
 
-- code.prod_files: 415
-- code.prod_lines: 79119
-- code.test_files: 288
-- code.test_lines: 64204
-- code.packages: 42
-- code.max_file: internal/app/view.go (1152 lines)
+- code.prod_files: 427
+- code.prod_lines: 81651
+- code.test_files: 293
+- code.test_lines: 65245
+- code.packages: 45
+- code.max_file: internal/app/view.go (1154 lines)
 
 ## tools
 
 - tools.default: 14
 - tools.default_list: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, fetch_url, web_search, now, ask_user, bash_async, task_status, task_stop
-- tools.all: 45
-- tools.all_list: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, bash_async, task_status, task_stop
-- tools.native: 45
-- tools.list: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, bash_async, task_status, task_stop
+- tools.all: 49
+- tools.all_list: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, library_add, library_search, library_open, library_index, bash_async, task_status, task_stop
+- tools.native: 49
+- tools.list: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, library_add, library_search, library_open, library_index, bash_async, task_status, task_stop
 - tools.mcp_gateway_threshold: 15
 
 ## tests
 
-- tests.funcs: 1326
+- tests.funcs: 1355
 
 ## build
 
@@ -46,5 +46,5 @@
 
 ## commit
 
-- commit.head: 852b649
+- commit.head: 6411538
 - commit.date: 2026-12-23

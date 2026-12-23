@@ -55,6 +55,7 @@ func TestGroupTable(t *testing.T) {
 		{"script", 1, false, ""},
 		{"install", 2, false, ""},
 		{"research", 2, false, ""},
+		{"library", 4, false, ""},
 		{"gateway", 1, false, RequiresMCP},
 	}
 	if len(All()) != len(want) {
@@ -119,8 +120,8 @@ func TestEnabledStates(t *testing.T) {
 	}
 	// Full is every tool in the table.
 	full := Names()
-	if len(full) != 45 {
-		t.Fatalf("full surface has %d tools, want 45", len(full))
+	if len(full) != 49 {
+		t.Fatalf("full surface has %d tools, want 49", len(full))
 	}
 	if !slices.Equal(Enabled(Full()), full) {
 		t.Errorf("Enabled(Full()) = %v, want Names() = %v", Enabled(Full()), full)

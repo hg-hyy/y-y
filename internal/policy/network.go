@@ -23,7 +23,7 @@ var networkProgramPattern = regexp.MustCompile(
 func NetworkHosts(name, argsJSON string) []string {
 	n := norm(name)
 	switch n {
-	case "fetch_url", "browser_open":
+	case "fetch_url", "browser_open", "library_add":
 		if h := hostOf(ReadJSONString(argsJSON, "url")); h != "" {
 			return []string{h}
 		}
@@ -67,7 +67,7 @@ func PlaintextHTTP(name, argsJSON string) string {
 	n := norm(name)
 	var urls []string
 	switch n {
-	case "fetch_url", "browser_open":
+	case "fetch_url", "browser_open", "library_add":
 		if raw := strings.TrimSpace(ReadJSONString(argsJSON, "url")); raw != "" {
 			urls = []string{raw}
 		}

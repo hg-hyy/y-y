@@ -311,6 +311,9 @@ func (a *app) tools() []tool.Tool {
 	if a.toolsOn("research") {
 		list = append(list, a.researchTool(), a.fanoutTool())
 	}
+	if a.toolsOn("library_add") {
+		list = append(list, a.libraryTools()...)
+	}
 	list = append(list, a.asyncTools()...)
 	return list
 }

@@ -283,7 +283,12 @@ cmd/yyrelay 142 0
 # (memoryedit.go, memorysettings.go), and a show-file-changes switch
 # (fileedits.go, runstatus.go); mcpConfig moved to configmcp.go to keep
 # config.go under 500 lines; tests for each.
-internal/app 38798 39014
+# internal/app prod 38798 -> 39086, test 39014 -> 39206: library tool group -
+# library_add/search/open/index tools (librarytools.go, librarytools_test.go,
+# including the framework approval marker check), the tools.library switch
+# (configtools.go, tools_settings.go, view.go) and updated tool schema and
+# surface tests.
+internal/app 39086 39206
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -307,7 +312,11 @@ internal/app 38798 39014
 # internal/runtime prod 2434 -> 2456: the Compacted callback reports an
 # automatic or overflow compaction with its result; the approver and sink
 # interfaces moved to sink.go to keep core.go under 500 lines.
-internal/runtime 2456 176
+# internal/runtime prod 2456 -> 2495, test 176 -> 242: FetchText uses the
+# shared webclient with a redirect re-check and decodes the charset, and
+# HTMLText drops script/style/noscript bodies and comments (tools.go), with
+# htmltext_test.go.
+internal/runtime 2495 242
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.
@@ -398,7 +407,10 @@ internal/applog 105 95
 # (fetchURLSecrets/fetchSecretsReason), P0-6 path rules no longer need a
 # non-empty workspace root so floor rules fail closed without one, with
 # secrets_test.go.
-internal/approval 2106 2474
+# internal/approval prod 2106 -> 2113: library_add and library_index ask for
+# approval and cannot be remembered, the library tools declare their caps
+# (caps.go, allow.go), and fetchURLSecrets also covers library_add.
+internal/approval 2113 2474
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
@@ -447,6 +459,10 @@ internal/archtest 357 1288
 # segments (URL userinfo and token shapes with word boundaries) and masks them
 # unless revealed, with tests.
 internal/audit 677 401
+# internal/charset: text decoding for fetched pages - GB2312/GBK/GB18030
+# picked from the Content-Type header or a <meta> charset in the first 2 KB,
+# any other charset read as UTF-8 (charset.go), with charset_test.go.
+internal/charset 45 38
 # internal/compact prod 174 -> 181, test 160 -> 192: the default recent history
 # kept on a small window is capped at a quarter of the window, with
 # TestSmallWindowKeepsAQuarter.
@@ -547,6 +563,11 @@ internal/guard 1032 477
 # internal/hooks prod 360 -> 435, test 329 -> 438: P5-3 matcher, post_tool,
 # pre_compact and per-hook timeout_seconds, with tests.
 internal/hooks 435 438
+# internal/library: local research library - add a page or a file, extract
+# readable text, index and search by tags, robots.txt and URL rules
+# (fetch.go, html.go, content.go, robots.go, urls.go, store.go, item.go,
+# search.go, charset.go), with library_test.go.
+internal/library 1989 608
 # internal/mcp prod 1777 -> 1803, test 1288 -> 1338: yy_read_session drops the
 # <context> block and harness notes before truncating, with a test for a
 # context longer than the 4000-rune cap.
@@ -603,7 +624,9 @@ internal/models 189 179
 # recursively (nested.go, explain.go), .NET File/Directory write calls and
 # PowerShell -Path:/-Destination: values count as shell writes outside the
 # workspace (shellwrite.go), with red-line and shell-write cases.
-internal/policy 2980 1313
+# internal/policy prod 2980 -> 2982: library_add is a network and write tool
+# (network.go, policy.go).
+internal/policy 2982 1313
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -840,12 +863,16 @@ internal/snapshot 1337 855
 # internal/tools prod 3629 -> 3708: P4 hunk undo - history gains LatestOpen,
 # UndoOne and Discard (historyopen.go) so one saved copy can be undone on its
 # own and a copy taken for a failed write can be dropped.
-internal/tools 3708 2922
+# internal/tools prod 3708 -> 3733: inputs for the library tools
+# (LibraryAddInput, LibrarySearchInput, LibraryOpenInput, LibraryIndexInput).
+internal/tools 3733 2922
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.
 # internal/toolsurface prod 238 -> 239: rg is part of the basic tool set.
-internal/toolsurface 239 156
+# internal/toolsurface prod 239 -> 245, test 156 -> 157: the library group
+# (library_add, library_search, library_open, library_index) with its test.
+internal/toolsurface 245 157
 # internal/ossandbox 505 213: new leaf package for the OS-level sandbox - the
 # low-integrity token (newToken), the Low label on writable folders
 # (labelWritable), the fail-closed probe (Probe) and the per-spec cache
@@ -890,6 +917,10 @@ internal/orchestrator 1769 987
 # internal/transcript prod 1327 -> 1338: ReadItems reads a transcript as it is
 # without repairing or writing it, for chat search.
 internal/transcript 1338 1026
+# internal/webclient: page-read HTTP client that retries once on classical
+# TLS curves after a handshake timeout and remembers the host for the rest of
+# the process, with webclient_test.go.
+internal/webclient 131 136
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.
 # internal/yyhome prod 147 -> 320, test 117 -> 212: low-integrity profile (integrity_windows.go, StateDir, settings seeding) with low_test.go.
 # internal/yyhome prod 320 -> 330: ForceNormalProfile lets the read-only eval

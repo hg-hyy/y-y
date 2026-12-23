@@ -16,8 +16,10 @@ import (
 	"time"
 	"unicode"
 
+	"yy/internal/charset"
 	"yy/internal/guard"
 	"yy/internal/policy"
+	"yy/internal/webclient"
 )
 
 // FormatNumber prints a result without a needless fraction.
@@ -263,7 +265,7 @@ func FetchText(ctx context.Context, rawURL string) (string, error) {
 	}
 	req.Header.Set("User-Agent", "yy/0.1 (desktop agent)")
 	req.Header.Set("Accept", "text/html,text/plain;q=0.9,*/*;q=0.5")
-	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: checkFetchRedirect}
+	client := webclient.New(20*time.Second, checkFetchRedirect)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
@@ -276,7 +278,7 @@ func FetchText(ctx context.Context, rawURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text := string(body)
+	text := charset.Decode(body, resp.Header.Get("Content-Type"))
 	if strings.Contains(resp.Header.Get("Content-Type"), "html") || strings.HasPrefix(strings.TrimSpace(text), "<") {
 		text = HTMLText(text)
 	}
@@ -292,42 +294,60 @@ func FetchText(ctx context.Context, rawURL string) (string, error) {
 }
 
 // HTMLText keeps the text of an HTML document and drops its markup, scripts
-// and styles.
+// and styles. A script, style or noscript element is skipped up to its own
+// closing tag as one block: code inside them may contain "<" or even "</p>",
+// which is text, not markup.
 func HTMLText(s string) string {
 	var b strings.Builder
-	skip := 0
 	for i := 0; i < len(s); {
 		if s[i] != '<' {
 			j := strings.IndexByte(s[i:], '<')
 			if j < 0 {
 				j = len(s) - i
 			}
-			if skip == 0 {
-				b.WriteString(s[i : i+j])
-			}
+			b.WriteString(s[i : i+j])
 			i += j
 			continue
+		}
+		if strings.HasPrefix(s[i:], "<!--") {
+			if end := strings.Index(s[i+4:], "-->"); end >= 0 {
+				i += 4 + end + 3
+				continue
+			}
+			break
 		}
 		end := strings.IndexByte(s[i:], '>')
 		if end < 0 {
 			break
 		}
-		tag := strings.ToLower(strings.TrimSpace(s[i+1 : i+end]))
-		name := tag
+		raw := strings.TrimSpace(s[i+1 : i+end])
+		closing := strings.HasPrefix(raw, "/")
+		if closing {
+			raw = strings.TrimSpace(raw[1:])
+		}
+		name := strings.ToLower(raw)
 		if k := strings.IndexAny(name, " \t\r\n/"); k >= 0 {
 			name = name[:k]
 		}
-		switch {
-		case name == "script" || name == "style" || name == "noscript":
-			skip++
-		case name == "/script" || name == "/style" || name == "/noscript":
-			if skip > 0 {
-				skip--
+		i += end + 1
+		if name == "script" || name == "style" || name == "noscript" {
+			if !closing {
+				close := indexClosingTag(s[i:], name)
+				if close < 0 {
+					break
+				}
+				i += close
+				if gt := strings.IndexByte(s[i:], '>'); gt >= 0 {
+					i += gt + 1
+				} else {
+					break
+				}
 			}
-		case skip == 0 && (name == "p" || name == "div" || name == "br" || name == "li" || name == "tr" || name == "h1" || name == "h2" || name == "h3" || name == "section" || name == "article"):
+			continue
+		}
+		if !closing && (name == "p" || name == "div" || name == "br" || name == "li" || name == "tr" || name == "h1" || name == "h2" || name == "h3" || name == "section" || name == "article") {
 			b.WriteByte('\n')
 		}
-		i += end + 1
 	}
 	out := b.String()
 	out = strings.NewReplacer(
@@ -335,6 +355,25 @@ func HTMLText(s string) string {
 		"&quot;", `"`, "&#39;", "'", "&mdash;", "—", "&ndash;", "–",
 	).Replace(out)
 	return out
+}
+
+// indexClosingTag finds "</name" in s, ignoring case, followed by ">",
+// whitespace or "/". It returns the offset of "<", or -1.
+func indexClosingTag(s, name string) int {
+	for i := 0; i+2+len(name) <= len(s); i++ {
+		if s[i] != '<' || s[i+1] != '/' || !strings.EqualFold(s[i+2:i+2+len(name)], name) {
+			continue
+		}
+		after := i + 2 + len(name)
+		if after >= len(s) {
+			return i
+		}
+		switch s[after] {
+		case ' ', '\t', '\r', '\n', '>', '/':
+			return i
+		}
+	}
+	return -1
 }
 
 // NormalizeURL turns what the user typed into an address: one already, or a
