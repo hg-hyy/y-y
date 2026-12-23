@@ -12,6 +12,11 @@ const starterAgentsMD = `# AGENTS.md
 
 Project instructions for yy. They are added to the first message of every chat in this folder.
 
+- Think before coding: state assumptions, ambiguities and trade-offs; stop and ask when unclear.
+- Keep it simple: write the smallest change that solves the task; no unrequested features or abstractions.
+- Make precise edits: touch only what the task needs; do not refactor unrelated code.
+- Work toward a verifiable goal: turn the task into checks and iterate until they pass.
+
 - Add the rules this project should follow.
 `
 

@@ -173,6 +173,21 @@ func TestPlanCommandWaitsForRunningTurn(t *testing.T) {
 	}
 }
 
+// TestPlanInstructionsStateAssumptionsAndVerification locks the working
+// rules added to /plan: state assumptions, ambiguity and trade-offs, name a
+// simpler option when one exists, and give a verification for every step.
+func TestPlanInstructionsStateAssumptionsAndVerification(t *testing.T) {
+	for _, want := range []string{
+		"PLAN mode", "read-only tools only",
+		"assumptions", "ambiguity", "trade-offs", "simpler approach",
+		"how it will be verified", "files and changes",
+	} {
+		if !strings.Contains(planInstructions, want) {
+			t.Errorf("planInstructions is missing %q", want)
+		}
+	}
+}
+
 // toolNamesIn lists the function names of the tools a chat-completions body
 // offers.
 func toolNamesIn(body map[string]any) map[string]bool {

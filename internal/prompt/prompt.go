@@ -36,7 +36,7 @@ var instructionsMD string
 
 // DefaultInstructions is the runtime description: what the loop does, what
 // the tools are, that the model owns its transcript, and what the meter line
-// means. It stays within 1600 characters; a reply style adds one line of at
+// means. It stays within 1700 characters; a reply style adds one line of at
 // most 70 characters on top (StyleNote). The tool list comes from the
 // toolsurface group table: o names the switches, the platform and the MCP
 // mount, and the Tools line lists exactly the tools they enable.

@@ -139,8 +139,8 @@ func TestInstructionsSwitch(t *testing.T) {
 	a := newTestApp(t, config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	path := `C:\tmp\sessions\s1\transcript.json`
 	normal := a.instructions(path)
-	if n := utf8.RuneCountInString(normal); n > 1600 {
-		t.Fatalf("default instructions are %d characters, over 1600", n)
+	if n := utf8.RuneCountInString(normal); n > 1700 {
+		t.Fatalf("default instructions are %d characters, over 1700", n)
 	}
 	if !strings.Contains(normal, "editable context is "+path) || !strings.Contains(normal, "fetch_url") {
 		t.Fatalf("default instructions:\n%s", normal)

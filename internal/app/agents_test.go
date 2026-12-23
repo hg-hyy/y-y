@@ -113,6 +113,16 @@ func TestInitCopiesUserAgentsMD(t *testing.T) {
 		if string(project) != string(user) || !strings.Contains(string(project), "# AGENTS.md") {
 			t.Fatalf("project AGENTS.md = %q, want the starter copied from %q", project, userFile)
 		}
+		for _, want := range []string{
+			"Think before coding", "assumptions", "ambiguities", "trade-offs",
+			"Keep it simple", "smallest change",
+			"Make precise edits", "unrelated code",
+			"verifiable goal", "iterate until they pass",
+		} {
+			if !strings.Contains(string(project), want) {
+				t.Errorf("starter AGENTS.md is missing %q:\n%s", want, project)
+			}
+		}
 	})
 
 	t.Run("CLAUDE.md is ignored", func(t *testing.T) {

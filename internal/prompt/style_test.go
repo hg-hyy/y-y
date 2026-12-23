@@ -63,17 +63,17 @@ func TestStyleNote(t *testing.T) {
 
 // TestStyleNoteKeepsBudgets checks that adding a reply style to the longest
 // prompts stays within the prompt budgets: the runtime prompt plus one style
-// line stays under 1700 characters, and the unsafe prompt plus the line under
+// line stays under 1750 characters, and the unsafe prompt plus the line under
 // 500.
 func TestStyleNoteKeepsBudgets(t *testing.T) {
 	const path = `C:\Users\me\AppData\Roaming\yy\sessions\s1\transcript.json`
 	for _, style := range []string{StyleCute, StyleLively, StyleStrict} {
 		note := StyleNote(style)
-		if n := utf8.RuneCountInString(DefaultInstructions(toolsurface.Full(), path) + "\n\n" + note); n > 1700 {
-			t.Errorf("%s: full-open prompt with style is %d characters, over 1700", style, n)
+		if n := utf8.RuneCountInString(DefaultInstructions(toolsurface.Full(), path) + "\n\n" + note); n > 1750 {
+			t.Errorf("%s: full-open prompt with style is %d characters, over 1750", style, n)
 		}
-		if n := utf8.RuneCountInString(BasicInstructions(path) + "\n\n" + note); n > 1700 {
-			t.Errorf("%s: basic prompt with style is %d characters, over 1700", style, n)
+		if n := utf8.RuneCountInString(BasicInstructions(path) + "\n\n" + note); n > 1750 {
+			t.Errorf("%s: basic prompt with style is %d characters, over 1750", style, n)
 		}
 		if n := utf8.RuneCountInString(UnsafeInstructions(path) + "\n\n" + note); n > 500 {
 			t.Errorf("%s: unsafe prompt with style is %d characters, over 500", style, n)

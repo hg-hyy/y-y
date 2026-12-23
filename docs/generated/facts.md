@@ -8,9 +8,9 @@
 ## code
 
 - code.prod_files: 443
-- code.prod_lines: 85626
-- code.test_files: 303
-- code.test_lines: 68245
+- code.prod_lines: 85633
+- code.test_files: 304
+- code.test_lines: 68346
 - code.packages: 45
 - code.max_file: internal/app/view.go (1086 lines)
 
@@ -26,7 +26,7 @@
 
 ## tests
 
-- tests.funcs: 1405
+- tests.funcs: 1410
 
 ## build
 
@@ -46,5 +46,5 @@
 
 ## commit
 
-- commit.head: fc8212f
+- commit.head: 9b4a1e5
 - commit.date: 2026-12-23

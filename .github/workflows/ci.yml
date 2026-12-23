@@ -44,6 +44,31 @@ jobs:
       - name: Test
         run: go test ./... -count=1 -timeout 30m
 
+  mobile:
+    name: Mobile module (windows-amd64)
+    # mobile/ is a separate Go module (mobile/go.mod), so the root
+    # `go test ./...` never reaches it. Run its tests and a build smoke here
+    # so phone changes cannot go red without CI noticing.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: mobile/go.mod
+          cache: true
+
+      - name: Test mobile module
+        working-directory: mobile
+        run: go test ./... -count=1 -timeout 10m
+
+      - name: Build mobile module
+        working-directory: mobile
+        run: go build ./...
+
   gates:
     name: Gates (windows-amd64)
     # The required gate job: the architecture, docs and eval contracts, the

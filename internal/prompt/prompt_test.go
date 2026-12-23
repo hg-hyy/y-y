@@ -16,7 +16,7 @@ import (
 // checks the Tools line is exactly the group table's enabled list.
 func TestDefaultInstructionsBudget(t *testing.T) {
 	const path = `C://Users//me//AppData//Roaming//yy//sessions//s1//transcript.json`
-	for mask := 0; mask < 1<<10; mask++ {
+	for mask := 0; mask < 1<<11; mask++ {
 		o := toolsurface.Options{
 			Web:      switchOf(mask&1 != 0),
 			Browser:  switchOf(mask&2 != 0),
@@ -26,12 +26,13 @@ func TestDefaultInstructionsBudget(t *testing.T) {
 			Script:   switchOf(mask&32 != 0),
 			Install:  switchOf(mask&64 != 0),
 			Research: switchOf(mask&128 != 0),
+			Library:  switchOf(mask&1024 != 0),
 			Windows:  mask&256 != 0,
 			MCP:      mask&512 != 0,
 		}
 		text := DefaultInstructions(o, path)
-		if n := utf8.RuneCountInString(text); n > 1600 {
-			t.Errorf("mask %d: default instructions are %d characters, over 1600", mask, n)
+		if n := utf8.RuneCountInString(text); n > 1700 {
+			t.Errorf("mask %d: default instructions are %d characters, over 1700", mask, n)
 		}
 		if strings.Contains(text, TranscriptPlaceholder) {
 			t.Errorf("mask %d: {transcript_path} was not replaced", mask)
@@ -60,7 +61,7 @@ func switchOf(b bool) *bool { return &b }
 // and their order must not change without re-recording the baseline on
 // purpose.
 func TestDefaultInstructionsFullOpenStable(t *testing.T) {
-	const want = "Tools: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, bash_async, task_status, task_stop."
+	const want = "Tools: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, library_add, library_search, library_open, library_index, bash_async, task_status, task_stop."
 	text := DefaultInstructions(toolsurface.Full(), "")
 	if !strings.Contains(text, want) {
 		t.Fatalf("the full-open tools line changed:\n%s", text)
@@ -151,8 +152,8 @@ func displayWidth(s string) int {
 func TestBasicInstructions(t *testing.T) {
 	const path = `C:\tmp\transcript.json`
 	text := BasicInstructions(path)
-	if n := utf8.RuneCountInString(text); n > 1600 {
-		t.Errorf("basic instructions are %d characters, over 1600", n)
+	if n := utf8.RuneCountInString(text); n > 1700 {
+		t.Errorf("basic instructions are %d characters, over 1700", n)
 	}
 	if !strings.Contains(text, "read_file, write_file, edit_file, bash, rg.") {
 		t.Errorf("basic instructions do not name the five tools:\n%s", text)

@@ -8,7 +8,8 @@ cmd/yy 12 0
 # cmd/yyrelay: the standalone blind relay server (flags for listen address,
 # RELAY_TOKEN, TLS cert/key, heartbeat, ticket TTL and stream quotas; serves
 # relay.Server's handler with graceful shutdown).
-cmd/yyrelay 142 0
+# cmd/yyrelay test 0 -> 70: main_test.go covers run flag validation, listen/TLS failures and isLoopback.
+cmd/yyrelay 142 70
 # internal/app prod 26244 -> 26252, test 27493 -> 27512: selection bar sized to
 # its buttons with a uniform transparent button background; question rail
 # moved left of the scroll bar track (navRailInset), with the rail tests
@@ -349,7 +350,8 @@ cmd/yyrelay 142 0
 # schedulesui_form.go, schedulesfile.go), a library page (libraryui.go),
 # Run in terminal for script artifact cards (artifacts_run.go), full-path
 # tips and a context menu on reply file links (linkmenu.go), with tests.
-internal/app 42693 41925
+# internal/app prod 42693 -> 42699, test 41925 -> 41955: /plan states assumptions, ambiguity, trade-offs and per-step verification; /init starter AGENTS.md lists four working rules, with tests.
+internal/app 42699 41955
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -746,7 +748,8 @@ internal/seal 189 90
 # internal/prompt prod 613 -> 639, test 599 -> 681: reply style notes
 # (style.go: NormalizeStyle and StyleNote for cute/lively/strict, empty for
 # the default tone) with their budget tests in style_test.go.
-internal/prompt 639 681
+# internal/prompt test 681 -> 682: budget mask covers Library (11 switches), full-open pin names 49 tools, budgets raised to 1700/1750.
+internal/prompt 639 682
 # internal/relay: yy's blind relay server ("yy-relay/1"): Ed25519 challenge-
 # response host registration keyed by key hash, optional shared token,
 # one-time 20s tickets handed to the host over the control connection,
