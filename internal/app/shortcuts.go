@@ -17,6 +17,18 @@ const (
 	shortcutToggleDefault  = "ctrl+alt+space"
 	shortcutNewChatDefault = "ctrl+alt+n"
 	shortcutStopDefault    = "ctrl+alt+esc"
+	// The window keys that work while yy has the focus.
+	shortcutStopRunDefault     = "esc"
+	shortcutSearchDefault      = "ctrl+f"
+	shortcutSettingsDefault    = "ctrl+,"
+	shortcutSidebarDefault     = "ctrl+b"
+	shortcutPanelDefault       = "ctrl+j"
+	shortcutFullScreenDefault  = "f11"
+	shortcutScreenshotDefault  = "ctrl+alt+q"
+	shortcutPrevChatDefault    = "ctrl+alt+up"
+	shortcutNextChatDefault    = "ctrl+alt+down"
+	shortcutLocateChatDefault  = "ctrl+alt+l"
+	shortcutVoiceToggleDefault = "ctrl+d"
 )
 
 // shortcutConfig is the keyboard shortcuts of the composer and of the
@@ -37,6 +49,32 @@ type shortcutConfig struct {
 	// while a desktop tool drives another window: "ctrl+alt+esc" unless set;
 	// "none" leaves the key unregistered.
 	Stop string `json:"stop,omitempty"`
+	// The window keys work while yy has the focus; "none" turns one off.
+	// StopRun stops the reply being generated: "esc" unless set.
+	StopRun string `json:"stopRun,omitempty"`
+	// Search opens chat search in the composer: "ctrl+f" unless set.
+	Search string `json:"search,omitempty"`
+	// Settings opens the settings dialog: "ctrl+," unless set.
+	Settings string `json:"settings,omitempty"`
+	// Sidebar shows or hides the chat list: "ctrl+b" unless set.
+	Sidebar string `json:"sidebar,omitempty"`
+	// Panel shows or hides the side panel: "ctrl+j" unless set.
+	Panel string `json:"panel,omitempty"`
+	// FullScreen toggles full screen: "f11" unless set.
+	FullScreen string `json:"fullScreen,omitempty"`
+	// Screenshot captures the screen into the composer: "ctrl+alt+q"
+	// unless set.
+	Screenshot string `json:"screenshot,omitempty"`
+	// PrevChat opens the previous chat: "ctrl+alt+up" unless set.
+	PrevChat string `json:"prevChat,omitempty"`
+	// NextChat opens the next chat: "ctrl+alt+down" unless set.
+	NextChat string `json:"nextChat,omitempty"`
+	// LocateChat brings the current chat back into view: "ctrl+alt+l"
+	// unless set.
+	LocateChat string `json:"locateChat,omitempty"`
+	// VoiceToggle starts or stops voice input while yy has the focus:
+	// "ctrl+d" unless set.
+	VoiceToggle string `json:"voiceToggle,omitempty"`
 }
 
 // sendKey is the configured send shortcut, defaulting to Enter.
@@ -72,6 +110,70 @@ func (s shortcutConfig) newChatKey() string {
 // when it is turned off.
 func (s shortcutConfig) stopKey() string {
 	return shortcutOr(s.Stop, shortcutStopDefault)
+}
+
+// stopRunKey is the window key that stops the reply being generated, ""
+// when it is turned off.
+func (s shortcutConfig) stopRunKey() string {
+	return shortcutOr(s.StopRun, shortcutStopRunDefault)
+}
+
+// searchKey is the window key that opens chat search, "" when it is off.
+func (s shortcutConfig) searchKey() string {
+	return shortcutOr(s.Search, shortcutSearchDefault)
+}
+
+// settingsKey is the window key that opens the settings, "" when it is off.
+func (s shortcutConfig) settingsKey() string {
+	return shortcutOr(s.Settings, shortcutSettingsDefault)
+}
+
+// sidebarKey is the window key that shows or hides the chat list, "" when
+// it is off.
+func (s shortcutConfig) sidebarKey() string {
+	return shortcutOr(s.Sidebar, shortcutSidebarDefault)
+}
+
+// panelKey is the window key that shows or hides the side panel, "" when it
+// is off.
+func (s shortcutConfig) panelKey() string {
+	return shortcutOr(s.Panel, shortcutPanelDefault)
+}
+
+// fullScreenKey is the window key that toggles full screen, "" when it is
+// off.
+func (s shortcutConfig) fullScreenKey() string {
+	return shortcutOr(s.FullScreen, shortcutFullScreenDefault)
+}
+
+// screenshotKey is the window key that captures the screen, "" when it is
+// off.
+func (s shortcutConfig) screenshotKey() string {
+	return shortcutOr(s.Screenshot, shortcutScreenshotDefault)
+}
+
+// prevChatKey is the window key that opens the previous chat, "" when it
+// is off.
+func (s shortcutConfig) prevChatKey() string {
+	return shortcutOr(s.PrevChat, shortcutPrevChatDefault)
+}
+
+// nextChatKey is the window key that opens the next chat, "" when it is
+// off.
+func (s shortcutConfig) nextChatKey() string {
+	return shortcutOr(s.NextChat, shortcutNextChatDefault)
+}
+
+// locateChatKey is the window key that brings the current chat into view,
+// "" when it is off.
+func (s shortcutConfig) locateChatKey() string {
+	return shortcutOr(s.LocateChat, shortcutLocateChatDefault)
+}
+
+// voiceToggleKey is the window key that starts or stops voice input, ""
+// when it is off.
+func (s shortcutConfig) voiceToggleKey() string {
+	return shortcutOr(s.VoiceToggle, shortcutVoiceToggleDefault)
 }
 
 // shortcutOr reads a system-wide shortcut: unset takes def, "none" (or

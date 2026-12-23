@@ -37,37 +37,40 @@ func (a *app) replyHeader(t *turn) {
 // reader can use on it, each named for assistive technology and a tooltip,
 // and at the far right what the turn spent.
 func (a *app) replyActions(t *turn) {
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2), s.PaddingLeft(2)).ContextMenu(a.replyMenu(t)).Children(func() {
-		a.replyActionIcon(func() string { return tr("Copy reply", "复制回复") },
-			func() *ui.SVG {
-				if a.copiedTurn(t) {
-					return kit.DoneIcon
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2), s.PaddingLeft(2)).ContextMenu(a.replyMenu(t)).Children(func() {
+			a.replyActionIcon(func() string { return tr("Copy reply", "复制回复") },
+				func() *ui.SVG {
+					if a.copiedTurn(t) {
+						return kit.DoneIcon
+					}
+					return kit.CopyIcon
+				}, func() bool { return a.copiedTurn(t) },
+				func() { a.copyReply(t) })
+			a.replyAction(func() string { return tr("Like", "点赞") }, kit.LikeIcon,
+				func() bool { return replyFeedback(t) == "up" },
+				func() { a.rateReply(t, "up") })
+			a.replyAction(func() string { return tr("Dislike", "点踩") }, kit.DislikeIcon,
+				func() bool { return replyFeedback(t) == "down" },
+				func() { a.rateReply(t, "down") })
+			a.replyAction(func() string {
+				if a.speakingTurn() == t.id {
+					return tr("Stop reading", "停止朗读")
 				}
-				return kit.CopyIcon
-			}, func() bool { return a.copiedTurn(t) },
-			func() { a.copyReply(t) })
-		a.replyAction(func() string { return tr("Like", "点赞") }, kit.LikeIcon,
-			func() bool { return replyFeedback(t) == "up" },
-			func() { a.rateReply(t, "up") })
-		a.replyAction(func() string { return tr("Dislike", "点踩") }, kit.DislikeIcon,
-			func() bool { return replyFeedback(t) == "down" },
-			func() { a.rateReply(t, "down") })
-		a.replyAction(func() string {
-			if a.speakingTurn() == t.id {
-				return tr("Stop reading", "停止朗读")
-			}
-			return tr("Read aloud", "朗读")
-		}, kit.SpeakIcon, func() bool { return a.speakingTurn() == t.id },
-			func() { a.toggleSpeak(t) })
-		a.replyAction(func() string { return tr("Fork chat", "分叉聊天") }, kit.ForkIcon, nil,
-			func() { a.forkChat() })
-		a.replyAction(func() string { return tr("Share", "分享") }, kit.ShareIcon, nil,
-			func() { a.shareChat(t) })
-		a.replyAction(func() string { return tr("Regenerate", "重新生成") }, kit.RefreshIcon, nil,
-			func() { a.regenerate(t) })
-		a.replyMore(t)
-		ui.Spacer()
-		a.replyUsage(t)
+				return tr("Read aloud", "朗读")
+			}, kit.SpeakIcon, func() bool { return a.speakingTurn() == t.id },
+				func() { a.toggleSpeak(t) })
+			a.replyAction(func() string { return tr("Fork chat", "分叉聊天") }, kit.ForkIcon, nil,
+				func() { a.forkChat() })
+			a.replyAction(func() string { return tr("Share", "分享") }, kit.ShareIcon, nil,
+				func() { a.shareChat(t) })
+			a.replyAction(func() string { return tr("Regenerate", "重新生成") }, kit.RefreshIcon, nil,
+				func() { a.regenerate(t) })
+			a.replyMore(t)
+			ui.Spacer()
+			a.replyUsage(t)
+		})
+		a.followUps(t)
 	})
 }
 
@@ -146,7 +149,7 @@ const menuMaxWidth float32 = 240
 func (a *app) replyMenu(t *turn) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
 		m.MaxWidth(menuMaxWidth)
-		if p := oneLineText(audit.MaskSecrets(strings.TrimSpace(t.text.Peek()), false), 36); p != "" {
+		if p := oneLineText(audit.MaskSecrets(strings.TrimSpace(a.replyPlain(t)), false), 36); p != "" {
 			m.Item(p).Disabled(true)
 			m.Separator()
 		}
@@ -189,7 +192,7 @@ func (a *app) replyMore(t *turn) {
 
 // copyReply copies a reply's text to the clipboard.
 func (a *app) copyReply(t *turn) {
-	text := t.text.Peek()
+	text := a.replyPlain(t)
 	if strings.TrimSpace(text) == "" {
 		return
 	}
@@ -210,7 +213,7 @@ func (a *app) copyReply(t *turn) {
 
 // copyReplyQuote copies a reply as a Markdown quote, each line prefixed.
 func (a *app) copyReplyQuote(t *turn) {
-	text := strings.TrimSpace(t.text.Peek())
+	text := strings.TrimSpace(a.replyPlain(t))
 	if text == "" {
 		return
 	}
@@ -265,7 +268,7 @@ func (a *app) toggleSpeak(t *turn) {
 		return
 	}
 	a.stopSpeak()
-	text := strings.TrimSpace(t.text.Peek())
+	text := strings.TrimSpace(a.replyPlain(t))
 	if text == "" || a.speak == nil {
 		return
 	}
@@ -323,7 +326,7 @@ func (a *app) shareChat(t *turn) {
 // exportReply writes one reply as a Markdown file under exports/ and copies
 // its path.
 func (a *app) exportReply(t *turn) {
-	text := strings.TrimSpace(t.text.Peek())
+	text := strings.TrimSpace(a.replyPlain(t))
 	if text == "" {
 		return
 	}

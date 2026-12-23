@@ -406,6 +406,8 @@ type app struct {
 	remoteDevices     *ui.Signal[[]remote.Device]
 	remoteUI          remoteForm
 	sel               selectionState
+	prefs             uiPrefs
+	memEdit           memoryEditState
 	// voiceHotkey is the voice shortcut in force; Save sets it.
 	voiceHotkey *ui.Signal[string]
 	// approvals is the approval log, newest first.
@@ -735,9 +737,9 @@ func (a *app) view() {
 // the conversation, the composer and the dialogs.
 func (a *app) viewBody(c *ui.Context) {
 	ui.Effect(func() { a.syncWindowButtons(c.Theme().Dark) })
-	ui.Shortcut(ui.Cmd, ui.KeyN, a.newChat)
-	ui.Shortcut(ui.Cmd, ui.KeyB, a.toggleSidebar)
-	ui.Shortcut(ui.Cmd, ui.KeyJ, a.togglePanel)
+	// The window shortcuts (new chat, sidebar, panel, search, stop, ...)
+	// follow the settings form.
+	a.registerWindowShortcuts()
 	// The voice shortcut is the one the settings picked.
 	ui.DynamicOn(func() string { return a.voiceHotkey.Get() }, func(key string) {
 		mods, k := voiceShortcut(key)

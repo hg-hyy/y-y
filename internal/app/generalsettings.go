@@ -47,6 +47,11 @@ func (a *app) settingsGeneral() {
 			settingsToggleRow(tr("Desktop notifications", "桌面通知"), a.fNotify)
 			settingsToggleRow(tr("Notification sound", "提示音"), a.fSound)
 		})
+		a.settingsWindowShortcuts()
+		a.settingsPersona()
+		a.settingsInstructions()
+		a.settingsFollowUps()
+		a.settingsFileEdits()
 		settingsSection(tr("Updates", "更新"), a.settingsUpdateSection)
 	})
 }

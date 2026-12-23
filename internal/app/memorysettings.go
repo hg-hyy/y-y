@@ -85,8 +85,14 @@ func (a *app) memoryScopeList(store *memory.Store, scope memory.Scope, project, 
 				ui.Spacer()
 				ui.Text(memoryNoteCount(len(entries))+" · "+memoryIndexUsage(idx)).
 					Style(s.FontSize(11.5), s.TextColor(fgMuted))
+				ui.Button(tr("Add", "新增")).OnClick(func() {
+					a.beginMemoryEdit(store, scope, project, memory.Entry{}, true)
+				}).Style(s.FontSize(11.5), s.NoShrink(true))
 			})
 			ui.Text(dir).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(1))
+			ui.Show(func() bool { return a.memoryEditing(scope, project) }, func() {
+				a.memoryEditForm(store, scope, project, rev)
+			}, nil)
 			if len(entries) == 0 {
 				ui.Text(tr("No notes yet.", "还没有记忆。")).
 					Style(s.FontSize(11.5), s.TextColor(fgFaint))
@@ -143,6 +149,9 @@ func (a *app) memoryNoteRow(store *memory.Store, scope memory.Scope, project str
 			ui.Text("["+e.Type+"] "+e.Name).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(fgText), s.MaxLines(1))
 			ui.Text(e.Description).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(2))
 		})
+		ui.Button(tr("Edit", "编辑")).OnClick(func() {
+			a.beginMemoryEdit(store, scope, project, e, false)
+		}).Style(s.FontSize(11.5), s.NoShrink(true))
 		ui.Button(tr("Forget", "忘记")).OnClick(func() {
 			if err := store.Delete(scope, project, e.Name); err != nil {
 				a.toastMemory(tr("Could not forget the note: ", "无法删除该记忆：") + err.Error())

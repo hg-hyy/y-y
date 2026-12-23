@@ -54,6 +54,16 @@ type config struct {
 	// ReplyStyle is how yy talks in its replies: "cute", "lively" or
 	// "strict"; empty (or anything unknown) is yy's default tone.
 	ReplyStyle string `json:"reply_style,omitempty"`
+	// Persona is the person's own tone and behaviour instructions, added
+	// to the system prompt; empty adds nothing.
+	Persona string `json:"persona,omitempty"`
+	// FollowUps asks the model to end a reply with 2-3 suggested next
+	// steps that the window shows as buttons under it. Off unless set, so
+	// the default prompt stays as it was.
+	FollowUps *bool `json:"follow_ups,omitempty"`
+	// ShowFileEdits shows file-changing steps in a reply's step list; unset
+	// means on.
+	ShowFileEdits *bool `json:"show_file_edits,omitempty"`
 	// Window is the layout the window remembers between runs: the widths
 	// of the chat list and the panel, the tool the panel shows, and
 	// whether each was open. Where the window sat and how big it was is
@@ -183,36 +193,9 @@ type sttConfig struct {
 	ConfirmedURL string `json:"confirmedURL,omitempty"`
 }
 
-// mcpConfig is how MCP servers are offered to the model: by name in the
-// first message only, or also mounted as function tools.
-type mcpConfig struct {
-	// MountTools mounts every MCP server's tools as function tools named
-	// mcp__<server>__<tool>, each marked approval-required. Unset means off.
-	MountTools *bool `json:"mount_tools,omitempty"`
-	// GatewayThreshold is how many tools one server may expose and still
-	// have each one mounted on its own; a server with more tools is mounted
-	// as its two gateway tools (mcp__<server>__list_tools and
-	// mcp__<server>__call_tool) instead, so its schemas do not crowd the
-	// request. Unset means DefaultMCPGatewayThreshold; zero or less mounts
-	// every tool individually.
-	GatewayThreshold *int `json:"gateway_threshold,omitempty"`
-}
-
 // DefaultMCPGatewayThreshold is the tool count above which one MCP server is
 // mounted through its gateway tools instead of one function tool per schema.
 const DefaultMCPGatewayThreshold = 15
-
-// mountTools reports whether MCP tools are mounted as function tools.
-func (m mcpConfig) mountTools() bool { return m.MountTools != nil && *m.MountTools }
-
-// gatewayThreshold is how many tools one server may expose and still have
-// each one mounted on its own; zero or less means no limit.
-func (m mcpConfig) gatewayThreshold() int {
-	if m.GatewayThreshold == nil {
-		return DefaultMCPGatewayThreshold
-	}
-	return *m.GatewayThreshold
-}
 
 // skillsConfig is how skills are offered to the model.
 type skillsConfig struct {
@@ -244,6 +227,17 @@ func (c config) language() string {
 // replyStyle is the configured reply style, normalized: an empty or unknown
 // value is yy's default tone.
 func (c config) replyStyle() string { return prompt.NormalizeStyle(c.ReplyStyle) }
+
+// personaText is the person's own persona and instructions, trimmed.
+func (c config) personaText() string { return strings.TrimSpace(c.Persona) }
+
+// followUpsOn reports whether replies may end with suggested follow-ups; it
+// is off unless turned on.
+func (c config) followUpsOn() bool { return c.FollowUps != nil && *c.FollowUps }
+
+// showFileEdits reports whether file-changing steps show in a reply's step
+// list; unset means on.
+func (c config) showFileEdits() bool { return c.ShowFileEdits == nil || *c.ShowFileEdits }
 
 // provider is the endpoint kind, "openai" when unset.
 func (c config) provider() string {
@@ -393,6 +387,9 @@ func loadConfig() config {
 		cfg.Language = stored.Language
 	}
 	cfg.ReplyStyle = prompt.NormalizeStyle(stored.ReplyStyle)
+	cfg.Persona = strings.TrimSpace(stored.Persona)
+	cfg.FollowUps = stored.FollowUps
+	cfg.ShowFileEdits = stored.ShowFileEdits
 	cfg.Window = stored.Window
 	if stored.Approval != "" {
 		cfg.Approval = approval.ParseStored(stored.Approval).String()

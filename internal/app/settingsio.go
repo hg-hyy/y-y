@@ -65,6 +65,7 @@ func (a *app) openSettings() {
 	a.fToggleKey.Set(shortcutOf(a.cfg.Shortcuts.toggleWindowKey()))
 	a.fNewChatKey.Set(shortcutOf(a.cfg.Shortcuts.newChatKey()))
 	a.fStopKey.Set(shortcutOf(a.cfg.Shortcuts.stopKey()))
+	a.openPrefs()
 	a.refreshUsage()
 	// The general page shows the updater's state: ask the feed quietly so
 	// it is current whenever the dialog opens.
@@ -192,6 +193,7 @@ func (a *app) saveSettings() {
 		}
 		a.cfg.Remote.ApprovalTimeoutSeconds = &secs
 	}
+	a.savePrefs(&a.cfg)
 	cfg := a.cfg
 	a.cfgMu.Unlock()
 	a.model.reset(cfg)

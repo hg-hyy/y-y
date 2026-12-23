@@ -25,7 +25,7 @@ var mdLinkPattern = regexp.MustCompile(`!?\[[^\]\n]*\]\([^)\n]*\)`)
 // the names and paths of the files the turn produced turned into links that
 // open them in the side panel.
 func (a *app) replyMarkdown(t *turn) string {
-	text := t.text.Get()
+	text := a.replyPlain(t)
 	if t == nil || t.artifacts == nil {
 		return text
 	}

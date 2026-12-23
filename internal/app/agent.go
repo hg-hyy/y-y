@@ -398,7 +398,7 @@ func (m *model) forgetSession(conv int) *agent.Session {
 // unsafe prompt when unsafe mode is on. The transcript path is the chat's own,
 // so the instructions are passed with each run.
 func (a *app) instructions(transcriptPath string) string {
-	return withReplyStyle(withMemoryRule(a.baseInstructions(transcriptPath), a), a.cfgCopy().replyStyle())
+	return withPreferences(withReplyStyle(withMemoryRule(a.baseInstructions(transcriptPath), a), a.cfgCopy().replyStyle()), a.cfgCopy())
 }
 
 // withReplyStyle adds the chosen reply style as a closing line; the default

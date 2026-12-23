@@ -82,7 +82,7 @@ func (a *app) rememberReply(t *turn) {
 	if t == nil {
 		return
 	}
-	text := strings.TrimSpace(t.text.Peek())
+	text := strings.TrimSpace(a.replyPlain(t))
 	if text == "" {
 		return
 	}

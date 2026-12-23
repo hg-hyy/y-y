@@ -38,7 +38,7 @@ func (a *app) status(t *turn) {
 				a.finishedHeader(t, fold)
 			})
 			ui.For(t.steps, func(st *step) int { return st.id }, func(st *step) {
-				ui.Show(func() bool { return !stepFolded(st, t.done.Get(), fold.Get()) }, func() { a.stepRow(st) }, nil)
+				ui.Show(func() bool { return !a.stepHidden(st) && !a.stepFolded(st, t.done.Get(), fold.Get()) }, func() { a.stepRow(st) }, nil)
 			})
 		})
 	})
@@ -48,7 +48,7 @@ func (a *app) status(t *turn) {
 // are steps for it to hide, else the time alone, so the toggle never opens
 // onto nothing.
 func (a *app) finishedHeader(t *turn, fold *ui.Signal[bool]) {
-	ui.Show(func() bool { return foldableSteps(t) > 0 }, func() {
+	ui.Show(func() bool { return a.foldableSteps(t) > 0 }, func() {
 		a.stepsToggle(t, fold)
 	}, func() {
 		a.finishedLine(t)
@@ -59,7 +59,7 @@ func (a *app) finishedHeader(t *turn, fold *ui.Signal[bool]) {
 // one that only asked the person a question: no chevron, no press.
 func (a *app) finishedLine(t *turn) {
 	ui.Row().Style(s.AlignSelf(s.Start), s.MinHeight(28), s.Align(s.Center), s.Gap(6), s.Padding(2, 6)).Children(func() {
-		ui.Text(func() string { return workedFor(t, a.now.Get()) }).Style(s.FontSize(12), s.TextColor(fgMuted))
+		ui.Text(func() string { return a.workedFor(t, a.now.Get()) }).Style(s.FontSize(12), s.TextColor(fgMuted))
 	})
 }
 
@@ -169,7 +169,7 @@ func (a *app) stepFold(t *turn) *ui.Signal[bool] {
 // close the steps below. It matches the reasoning fold's title row in height
 // and type, so the two folds above a reply read as one pair.
 func (a *app) stepsToggle(t *turn, fold *ui.Signal[bool]) {
-	label := func() string { return workedFor(t, a.now.Get()) }
+	label := func() string { return a.workedFor(t, a.now.Get()) }
 	ui.ButtonBase().Label(label).
 		Tooltip(tr("Show or hide this run's steps", "展开或收起本轮步骤")).
 		OnClick(func() { fold.Set(!fold.Peek()) }).

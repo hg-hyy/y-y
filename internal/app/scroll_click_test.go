@@ -7,22 +7,38 @@ import (
 )
 
 // clickInSettings scrolls the settings page until label can be clicked
-// and clicks it. The security page holds several sections, so a button near
-// the bottom starts below the fold; the scroll walks down and back up.
+// and clicks it. The pages hold several sections, so a button near the
+// bottom starts below the fold; the page scrolls toward the label and
+// clicks only once the label shows inside the dialog's viewport, since
+// one clipped at the dialog's edge still lies inside the window and a
+// click there would land on what is behind the dialog.
 func clickInSettings(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
 	var last error
-	for i := 0; i < 80; i++ {
-		last = tt.Click(label)
-		if last == nil {
-			tt.Frame()
-			return
+	for i := 0; i < 160; i++ {
+		r, ok := tt.Find(label)
+		// The dialog is 620 high, centered in the 760-high window: its
+		// scrollable body runs between the top bar and the footer.
+		if ok && r.Y >= 100 && r.Y+r.H <= 650 {
+			if err := tt.Click(label); err == nil {
+				tt.Frame()
+				return
+			} else {
+				last = err
+			}
 		}
-		step := float32(200)
-		if (i/6)%2 == 1 {
-			step = -200
+		step := float32(300)
+		switch {
+		case ok && r.Y < 100:
+			step = -300
+		case ok && r.Y+r.H > 650:
+			step = 300
+		case !ok && (i/6)%2 == 1:
+			// The label is not rendered yet: walk down and back up.
+			step = -300
 		}
 		tt.Scroll(ui.Point{X: 560, Y: 400}, 0, step)
+		tt.Frame()
 	}
 	t.Fatalf("could not click %q in the settings page: %v", label, last)
 }

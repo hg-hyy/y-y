@@ -52,7 +52,7 @@ func settingsIndex() []settingsSpot {
 	none := -1
 
 	// General: appearance, language, reply style, shortcuts, startup,
-	// notifications and updates.
+	// notifications, the preference cards and updates.
 	appearance := [2]string{"Appearance", "外观"}
 	b.card(settingsGeneralTab, none, general, empty, appearance)
 	b.row(settingsGeneralTab, none, general, empty, appearance, [2]string{"Glass blur", "玻璃模糊"})
@@ -82,6 +82,33 @@ func settingsIndex() []settingsSpot {
 	} {
 		b.row(settingsGeneralTab, none, general, empty, notify, t)
 	}
+	windowKeys := [2]string{"Window shortcuts", "窗口快捷键"}
+	b.card(settingsGeneralTab, none, general, empty, windowKeys)
+	for _, t := range [][2]string{
+		{"Filter shortcuts", "筛选快捷键"},
+		{"Stop generating", "停止生成"},
+		{"Search in chats", "在聊天中搜索"},
+		{"Open settings", "打开设置"},
+		{"Toggle sidebar", "切换侧栏"},
+		{"Toggle panel", "切换面板"},
+		{"Full screen", "全屏"},
+		{"Screenshot", "截图"},
+		{"Previous chat", "上一个聊天"},
+		{"Next chat", "下一个聊天"},
+		{"Locate current chat", "定位当前聊天"},
+		{"Voice input toggle", "语音输入开关"},
+		{"Reset to defaults", "恢复默认"},
+	} {
+		b.row(settingsGeneralTab, none, general, empty, windowKeys, t)
+	}
+	b.card(settingsGeneralTab, none, general, empty, [2]string{"Persona", "人设"})
+	b.card(settingsGeneralTab, none, general, empty, [2]string{"Instructions", "用户指令"})
+	followUps := [2]string{"Follow-ups", "后续推荐"}
+	b.card(settingsGeneralTab, none, general, empty, followUps)
+	b.row(settingsGeneralTab, none, general, empty, followUps, [2]string{"Suggest follow-ups", "推荐后续问题"})
+	fileChanges := [2]string{"File changes", "文件修改"}
+	b.card(settingsGeneralTab, none, general, empty, fileChanges)
+	b.row(settingsGeneralTab, none, general, empty, fileChanges, [2]string{"Show file changes in steps", "在步骤中显示文件修改"})
 	updates := [2]string{"Updates", "更新"}
 	b.card(settingsGeneralTab, none, general, empty, updates)
 	for _, t := range [][2]string{

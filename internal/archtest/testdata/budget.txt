@@ -274,7 +274,16 @@ cmd/yyrelay 142 0
 # TestProbeLocalServiceFindsNothingOnAClosedPort, TestTasksTabShowsTaskDetail,
 # TestTasksTabIsEmptyWithoutTasks, TestBackgroundTaskCardOpensPanelAndFolds,
 # TestTasksTabDismissesFinishedTask and TestWebReloadReopensAddressWithoutView.
-internal/app 37754 38250
+# internal/app prod 37754 -> 38798, test 38250 -> 39014: P1/P2/P3 settings
+# and shortcuts - window shortcuts follow the settings form (prefs.go,
+# prefssettings.go, shortcuts.go), stop/search/settings/full screen/
+# screenshot/chat navigation/voice toggle actions (screenshot.go, tasknav.go),
+# optional follow-up suggestions parsed from the reply (followup.go), persona
+# and AGENTS.md instructions (persona.go), memory note editing
+# (memoryedit.go, memorysettings.go), and a show-file-changes switch
+# (fileedits.go, runstatus.go); mcpConfig moved to configmcp.go to keep
+# config.go under 500 lines; tests for each.
+internal/app 38798 39014
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -611,7 +620,10 @@ internal/policy 2980 1313
 # poll records descendants from a process snapshot and Kill terminates them
 # before and after closing the job (procjob_windows.go);
 # TestKillEndsTreeOfPackagedShell covers it.
-internal/procjob 657 276
+# internal/procjob prod 657 -> 667: the process-tree helpers (processTable,
+# descendants, killDescendants, ...) moved to procjob_tree_windows.go so
+# procjob_windows.go stays under 500 lines (pure move).
+internal/procjob 667 276
 # internal/seal: HMAC seal key sealed with DPAPI, Sign/Verify and sidecar .sig files
 # (N2 hooks.json/config.json, N1 metadata).
 internal/seal 189 90
