@@ -363,6 +363,8 @@ cmd/yyrelay 142 70
 # scan cost, tool output share, sandbox read boundary around ~/.yy sessions,
 # tolerance of unknown content types) and a 1000-chat benchmark, plus a
 # best-of-5 timing run for the search speed test.
+# internal/app test 42499 -> 42720: gap §7 anchor tests and the 1000-chat
+# benchmark, with a best-of-5 run in the search speed test.
 internal/app 43617 42720
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
