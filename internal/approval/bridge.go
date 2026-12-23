@@ -27,6 +27,11 @@ type Bridge struct {
 	// OnRuleRefusal, when set, is called when a sandbox rule refuses a call
 	// in Respond, with the rule's reason.
 	OnRuleRefusal func(ctx context.Context, call Call, reason string)
+	// Grants, when set, binds each answer the person gives to the call it
+	// was given for: the bridge records the call before asking, marks it
+	// approved (with an expiry) only when the answer is Allow, and releases
+	// it otherwise. When nil, the grants carried by ctx are used.
+	Grants *Grants
 }
 
 // maxApprovalRounds bounds how many approval round-trips one user turn may
@@ -99,12 +104,25 @@ func (b *Bridge) Respond(ctx context.Context, req *message.ToolApprovalRequestCo
 		return req.CreateResponse(false, d.Reason)
 	case Ask:
 		call.Reason = d.Reason
+		grants := b.Grants
+		if grants == nil {
+			grants = GrantsFrom(ctx)
+		}
+		if grants != nil {
+			grants.Begin(call)
+		}
 		answer := AnswerDeny
 		if b.Ask != nil {
 			answer = b.Ask(ctx, call)
 		}
 		if answer == AnswerAllow {
+			if grants != nil && !grants.Approve(call) {
+				return req.CreateResponse(false, ReasonUnbound)
+			}
 			return req.CreateResponse(true, "")
+		}
+		if grants != nil {
+			grants.Release(call)
 		}
 		return req.CreateResponse(false, answer.Reason())
 	default:

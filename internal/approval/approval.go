@@ -118,6 +118,7 @@ const (
 	ReasonCancel      = "the user dismissed the approval dialog without answering"
 	ReasonExpire      = "the approval request expired after 10 minutes without an answer"
 	ReasonUnsupported = "the approval request did not name a function call"
+	ReasonUnbound     = "the approval could not be bound to this call, so the call was not run"
 )
 
 // Reason is the rejection reason for an answer. It is empty for AnswerAllow.

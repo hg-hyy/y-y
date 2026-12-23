@@ -83,6 +83,7 @@ func (a *app) askApprovalRemote(ctx context.Context, call approval.Call, io remo
 				Label:    call.Label(),
 				Mode:     modeTitleName("Ask"),
 				Decision: decision,
+				ArgsHash: approval.ArgsHash(call.Name, call.Arguments),
 			})
 		})
 	}
@@ -218,6 +219,7 @@ func (a *app) askDismiss() {
 		Label:    label,
 		Mode:     mode,
 		Decision: approvalDecisionCancelled,
+		ArgsHash: approval.ArgsHash(a.askTool, a.askArgs),
 	})
 	a.askTool = ""
 	a.askArgs = ""
@@ -241,6 +243,7 @@ func (a *app) recordUnanswered(call approval.Call, decision string) {
 			Label:    call.Label(),
 			Mode:     a.mode().Title(),
 			Decision: decision,
+			ArgsHash: approval.ArgsHash(call.Name, call.Arguments),
 		})
 	})
 }
@@ -296,6 +299,7 @@ func (a *app) askAnswer(answer approval.Answer) {
 		Label:      label,
 		Mode:       mode,
 		Decision:   decision,
+		ArgsHash:   approval.ArgsHash(name, args),
 		Remembered: remember,
 	})
 	if r != nil {
@@ -359,6 +363,7 @@ func (a *app) askAnswerAlways() {
 		Label:      label,
 		Mode:       mode,
 		Decision:   approvalDecisionAllowed,
+		ArgsHash:   approval.ArgsHash(name, args),
 		Remembered: key != "",
 		Standing:   err == nil,
 	})

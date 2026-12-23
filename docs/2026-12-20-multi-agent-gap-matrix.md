@@ -9,6 +9,8 @@
 >
 > 2026-12-21 更新：在 `984322a` 之上补了 **跨聊天写保护**（工作区级独占锁 + `/undo` 跨聊天新鲜度拒绝）与 **research/fanout 最小结果信封**（status + 证据引用与读取时间 + 用量 + 工具调用清单，可读头行 + 记录 JSON）。#20、#12、#35 改判「部分」，§0 完全缺失从 8 项减为 6 项，§3.1 删去对应行并加注，§5/§6 同步。
 >
+> 2026-12-23 更新：审批参数绑定（#28、#38）已实现——`internal/approval/grant.go` 的每回合进程内凭证表按调用 ID 绑定工具名与规范化参数的 SHA-256（`ArgsHash`），`Bridge` 只在 `AnswerAllow` 时签发给该次调用（`GrantTTL = 2 分钟`），`Guard` 执行前核对并一次性消费；换参、重放、过期或未允许的调用被拒绝并写规则拒绝审计，`approvals.json` 每条记录带 `args_hash`。仍缺：凭证只在进程内、单回合有效，不跨进程/重启持久化。§0、§1 #28/#38、§3.2、§6 已同步。
+>
 > 2026-12-21 再更新（本轮）：在 `6faf4a7` 之上把原「完全缺失」的 6 项（编排层、任务契约、执行状态机、agent 间通信、补偿、per-role 权限与模型、span 级 trace）机制层补上——新叶子包 `internal/orchestrator`（仅 stdlib）＋ `internal/app/orchestrate.go` 接入（research→`single_research`、fanout→`parallel_research` 固定流程；`gather_verify` 由调度器与测试覆盖）。#2、#4、#7、#8、#10、#11、#14、#15、#16、#26、#32 改判（基本齐/部分），#20、#21、#23、#24、#25 补注；§0 完全缺失 6→0，§3.1 移出 6 项并改列剩余 P2/P3 缺口，§5/§6 同步。
 
 ---
@@ -19,8 +21,8 @@
 |---|---|
 | 已对齐 | 三层状态、上下文组装、幂等去重、崩溃恢复、评估双层、取消传播（6 项，形态不同但语义对上） |
 | 部分对齐 | 入口层、agent 构成、共享设施、并行探查、失败策略、审批关卡、安全、结果信封（最小信封仅 research/fanout）、编排层、任务契约、执行状态机、agent 间通信、补偿（saga）、per-role 权限与模型、span 级 trace（15 项；后 7 项本轮由「完全缺失」降级，见 §3.1 注） |
-| **完全缺失** | **0 项**（矩阵里原 6 项机制层已落地；剩余子缺口——重规划计数、审批参数绑定、消息持久化/队列、真实副作用补偿接入、指标导出——见 §3.1） |
-| 最要紧的三件 | ① 把任务契约开放给主模型（现在只有代码构造的固定流程，模型不能提交自定义 DAG）；② 审批参数绑定（args_hash + 过期 + 一次性，#28/#38，矩阵里仅剩的 P2 安全项）；③ 真实副作用工具的补偿接入与消息/任务表持久化（补偿机制就绪但只读流程记 noop，消息只在内存任务表） |
+| **完全缺失** | **0 项**（矩阵里原 6 项机制层已落地；剩余子缺口——重规划计数、消息持久化/队列、真实副作用补偿接入、指标导出——见 §3.2） |
+| 最要紧的三件 | ① 把任务契约开放给主模型（现在只有代码构造的固定流程，模型不能提交自定义 DAG）；② 重规划循环与 replan 计数/预算（#9）；③ 真实副作用工具的补偿接入与消息/任务表持久化（补偿机制就绪但只读流程记 noop，消息只在内存任务表） |
 
 ---
 
@@ -87,7 +89,7 @@
 | 25 | A. 失败→动作：超时/429/工具错/结构化输出不合格/重复投递/预算耗尽/死循环/崩溃 | 同左 | 只读重试 1s/5s/30s + 熔断；循环守卫窗口计数（`internal/resilience/resilience.go:24-43`、`internal/app/limits.go:30-32,144`）；调度器层：任务截止/预算超时（`taskContext`）、输出 schema 不合格按 failed 重试（`runTask`/`validateOutput`）、executor panic 捕获为 failed（`safeExec`）、重试上限 `Retries`（`sched.go:295-395`，测试 `TestSchedulerRetries`/`TestSchedulerOutputSchema`/`TestSchedulerTimeoutAndDeadline`） | 部分（429/重复投递仍无专门动作） |
 | 26 | B. 五种策略：重试/改派/降级/补偿/取消 | 同左 | 重试✓、降级=`retry_model`✓、取消✓、补偿✓（saga：`PolicyAbort` 或外部取消时按完成逆序 `Completed→Compensating→Compensated|CompensationFailed`，30s 总超时，记录 `Compensated`/`CompensationErrors`，`sched_compensate.go`，测试 `TestSchedulerAbortCompensatesInReverseOrder`/`TestSchedulerExternalCancelCompensates`/`TestRunPlanPersistsSagaCompensation`）；改派无；现有只读流程不注册补偿函数（记 noop） | 部分（补偿机制齐，副作用未接入；无改派） |
 | 27 | C. 重试任务 ≠ 重试副作用：同幂等键 + 先查状态 + 无"恰好一次" | 同左 | 台账按 `(tool, digest)` 去重 + intent/outcome + 不确定清单（`ledger.go:48,56-65`） | 齐 |
-| 28 | D. 审批关卡：对外+不可撤销、args_hash、一次性、过期 | 同左；LLM 说"已批准"不算授权 | 对话框审批 + 红线 + 工具组；**无 args_hash 绑定、无过期、无一次性凭证**（`approvaldialog.go`） | 部分（仅缺参数绑定/过期/一次性） |
+| 28 | D. 审批关卡：对外+不可撤销、args_hash、一次性、过期 | 同左；LLM 说"已批准"不算授权 | 对话框审批 + 红线 + 工具组 + **审批参数绑定**：`Bridge.Respond` 在询问前 `Begin` 记录调用（工具名 + 规范化 JSON 参数的 SHA-256），只有 `AnswerAllow` 才 `Approve` 签发凭证，否则 `Release`；`Guard` 执行前 `Consume` 核对并一次性消费（未批准/换参/已用/过期/被拒都拒绝，结果 `approval refused: ...` 回给模型并写规则拒绝审计，换参探测会烧掉凭证）；`GrantTTL = 2 分钟`；每回合一张进程内表挂在 `Core.Run` 的 ctx；`approvals.json` 每条带 `args_hash`（`internal/approval/grant.go`、`bridge.go`、`guard.go`，测试 `grant_test.go`、`TestSecurityCommitments/approval-binding`、`TestApprovalDialogEndToEnd`） | 基本齐（回合内参数绑定+过期+一次性；凭证只在进程内、不跨回合/重启持久化） |
 | 29 | E. 检查点 + 崩溃恢复：checkpoint = 状态+步骤+产物引用+未完成幂等键，副作用前先写 | 同左 | `state.json` 折叠 journal + `recoverNote` 与台账对账，告知模型"哪些已完成"（`session/state.go:1-43`、`app/recover.go:19-74`） | 基本齐（无租约接管） |
 | 30 | F. 取消传播 | 同左 | `cancelRun` + context 传播；取消后不再派发/作废审批未验证 | 齐（验证缺） |
 
@@ -109,7 +111,7 @@
 | 35 | **结果信封是下游唯一可用输入**，原始工具结果不出本 agent 循环 | research/fanout 子代理的原始工具结果不出子代理，主代理只拿到信封头+证据行+报告（`envelope.go`），任务表里下游读的是 `TaskEntry.Output`/`Envelope`（非原始工具结果）；其他工具的结果仍直接进主 transcript | 部分（仅委派工具） |
 | 36 | **共享状态是唯一权威**，模型上下文只是投影 | `state.json` 权威 + transcript；上下文每轮重拼 | 基本齐 |
 | 37 | **所有硬约束由运行时强制**（权限/审批/幂等/预算），不靠模型自觉 | 红线、审批、台账、预算、超时都在运行时 | 齐（覆盖面见 F1） |
-| 38 | **审批必须绑定参数且一次性**（args_hash + expires） | 只有对话框确认，无参数绑定与过期 | 部分 |
+| 38 | **审批必须绑定参数且一次性**（args_hash + expires） | 对话框答案绑定工具名与参数哈希（`ArgsHash`），2 分钟过期，`Guard` 一次性消费；换参/重放/过期即拒（`approval/grant.go`） | 齐（回合内进程内；不跨进程持久化） |
 | 39 | **并行只压到最慢分支**，必须与串行基准对比 | `fanout` 有并发，但无"并行 vs 串行"实测 | 缺度量 |
 | 40 | **多 agent 不必然更好**，始终拿单 agent 当基准 | eval 有基线，但基线是同配置多次运行，不是"单 vs 多" | 部分 |
 
@@ -125,7 +127,6 @@
 
 | 级 | 缺口 | 对应要点 | 影响 |
 |---|---|---|---|
-| P2 | 审批参数绑定（args_hash/过期/一次性） | #28、#38 | "人点过同意"不绑定具体参数，是矩阵里仅剩的 P2 安全项 |
 | P2 | 重规划循环与 replan 计数/预算 | #9 | 计划只在固定流程内可判定，失败后不会改计划 |
 | P2 | 消息持久化与跨进程投递 | #15、#16、#21 | 消息只是内存任务表行，进程退出即失；无队列/租约/至少一次重投 |
 | P2 | 真实副作用的补偿接入 | #26 | 补偿机制就绪，但现有只读流程不注册补偿函数（记 noop），写工具未接 |
@@ -133,6 +134,8 @@
 | P3 | 指标聚合/导出/租户 | #32 | span 只落盘 JSONL，无指标与外部导出 |
 | P3 | 证据行覆盖 rg 命中行号与 read_file offset | #12、#35 | 证据只到文件/URL/查询粒度 |
 
+> 2026-12-23 已补（从本表移出）：审批参数绑定（#28、#38）——`internal/approval/grant.go` 的 `Grants` 表按调用 ID 绑定 `ArgsHash(name, args)`（SHA-256，JSON 参数按 key 排序去空白规范化），`Bridge` 询问前 `Begin`、仅允许时 `Approve`（`GrantTTL = 2 分钟`）、其余答案 `Release`；`Guard` 执行前 `Consume`，未批准/换参/已用/过期/被拒一律拒绝并写规则拒绝审计，换参即烧掉凭证；`Core.Run` 每回合放一张表到 ctx；`approvals.json` 记录带 `args_hash`。测试：`internal/approval/grant_test.go`（哈希、一次性、换参、过期、拒绝、Guard、Bridge）与 `TestSecurityCommitments/approval-binding`。仍缺：凭证只在进程内、单回合有效，不跨进程/重启持久化。
+>
 > 2026-12-21 本轮已补（从「完全缺失」移出）：编排层（#2、#7、#8）——`Plan` 校验/分层/`Ready`（`internal/orchestrator/dag.go:13-129`）、`Scheduler` 按依赖并发派发（≤Concurrency）、任务截止/预算超时、重试、输出 schema 校验、`PolicyContinue`/`PolicyAbort` 与 `Summary`（ok/partial/failed/canceled，`sched.go:79-255`）；三个固定流程 `single_research`/`parallel_research`/`gather_verify`（`dag.go:131-220`）。`research` 走单任务计划（Abort），`fanout` 走并行计划（Continue），每次计划运行写 `sessions/<id>/orchestration/tasks-turn-%04d-<nano>.json`（plan/tasks/events/messages/dead_letters/compensated/usage）并追加 `spans.jsonl`（`internal/app/orchestrate.go:97-172`）。仍缺：主模型自定义契约/DAG、通用规划器、重规划计数（#9）。
 >
 > 2026-12-21 本轮已补：任务契约（#10）——`Task` 结构（id/parent/role/objective/input_refs/output_schema/allowed_tools/budget/deadline/retries/depends_on）、`Validate()` 与输出 schema 校验（`""`/`any`/`text/nonempty`/`research/report`，`contract.go:65-153`）；`ResearchSpec.ResearchTask()` 统一构造（`dag.go:138-170`）；`researchRecord` 与结果信封带 `task_id`/`role`/`trace_id`（`envelope.go`）。仍缺：契约入口只由代码构造，主模型不能提交自定义契约。
@@ -187,5 +190,5 @@
 3. ~~编排层只做"可判定的 DAG"——先覆盖 3–5 个固定流程，不追通用规划器。~~ 2026-12-21 已完成（`single_research`/`parallel_research`/`gather_verify` 三个固定流程 + 调度器/状态机/角色/补偿/span，见 §3.1 注）。
 4. ~~agent 间通信先做"共享任务表"单件，不做消息总线。~~ 2026-12-21 已完成（任务表消息行：去重/ack/死信/TTL/防环/schema_version，见 §3.1 注）。
 5. 把 `gather_verify`（verifier + synthesizer）接成可选流程（如 `/fanout --verify`），并让写工具注册补偿函数，把只读流程的 noop 换成真实 saga。
-6. 审批参数绑定（args_hash + 过期 + 一次性凭证）——矩阵里仅剩的 P2 安全项（#28/#38）。
+6. ~~审批参数绑定（args_hash + 过期 + 一次性凭证）——矩阵里仅剩的 P2 安全项（#28/#38）。~~ 2026-12-23 已完成（每回合进程内凭证表，`approval/grant.go`，见 §3.2 注）。
 7. 结果信封下一步：让证据行覆盖 `rg` 命中行号与 `read_file` 的 offset，再决定是否给写工具加同样信封。

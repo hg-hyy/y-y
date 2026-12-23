@@ -72,6 +72,7 @@ func TestSecurityCommitments(t *testing.T) {
 		"git-readonly":               commitmentGitReadonly,
 		"worktree-merge":             commitmentWorktreeMerge,
 		"hunk-undo":                  commitmentHunkUndo,
+		"approval-binding":           commitmentApprovalBinding,
 	}
 	for id := range checks {
 		if !found[id] {
@@ -687,5 +688,71 @@ func commitmentHunkUndo(t *testing.T) {
 	// ones, which only edit the buffer in memory and never write the file.
 	if strings.Contains(text, "DefaultHunkActions") {
 		t.Error("diffundo.go uses mygo's default hunk actions, which never write the file")
+	}
+}
+
+// commitmentApprovalBinding: a dialog answer runs only the exact call it was
+// given for (tool and arguments), once, within its short validity window; a
+// changed call, a replay or a denied call is refused by the guard.
+func commitmentApprovalBinding(t *testing.T) {
+	if approval.GrantTTL <= 0 || approval.GrantTTL > 10*time.Minute {
+		t.Fatalf("approval.GrantTTL = %v, want a short positive window", approval.GrantTTL)
+	}
+	approved := approval.Call{CallID: "c1", Name: "write_file", Arguments: `{"path":"a.txt","content":"x"}`}
+	var refused []string
+	hooks := approval.Guard(approval.GuardConfig{
+		OnRuleRefusal: func(_ context.Context, _ approval.Call, reason string) { refused = append(refused, reason) },
+	}).Hooks()
+	ran := 0
+	next := func(context.Context) (any, error) { ran++; return "ran", nil }
+	inv := &agent.FunctionInvocationContext{
+		Function: functool.MustNew(functool.Config{Name: "write_file", Description: "test"}, func(context.Context, struct{}) (string, error) {
+			return "", nil
+		}),
+		CallID:    "c1",
+		Arguments: `{"path":"a.txt","content":"y"}`,
+	}
+	// Changed arguments: the guard refuses and records the refusal.
+	g := approval.NewGrants()
+	g.Begin(approved)
+	if !g.Approve(approved) {
+		t.Fatal("Approve on the surfaced call returned false")
+	}
+	res, err := hooks.Function(next, approval.WithGrants(context.Background(), g), inv)
+	if err != nil {
+		t.Fatalf("guard: %v", err)
+	}
+	if ran != 0 {
+		t.Fatal("a call with changed arguments ran on the dialog's approval")
+	}
+	if text, _ := res.(string); !strings.Contains(text, approval.ErrGrantMismatch.Error()) {
+		t.Fatalf("refusal = %q, want the mismatch reason", text)
+	}
+	if len(refused) != 1 {
+		t.Fatalf("refusals = %v, want one audit entry", refused)
+	}
+	// The exact call runs once; a replay of the same call does not run again.
+	g2 := approval.NewGrants()
+	g2.Begin(approved)
+	if !g2.Approve(approved) {
+		t.Fatal("Approve returned false")
+	}
+	inv.Arguments = approved.Arguments
+	ctx := approval.WithGrants(context.Background(), g2)
+	if _, err := hooks.Function(next, ctx, inv); err != nil {
+		t.Fatalf("guard: %v", err)
+	}
+	if _, err := hooks.Function(next, ctx, inv); err != nil {
+		t.Fatalf("guard: %v", err)
+	}
+	if ran != 1 {
+		t.Fatalf("approved call ran %d times, want 1 (a replay must be refused)", ran)
+	}
+	// A denied call is refused rather than treated as never needing approval.
+	g3 := approval.NewGrants()
+	g3.Begin(approved)
+	g3.Release(approved)
+	if err := g3.Consume(approved); !errors.Is(err, approval.ErrGrantDenied) {
+		t.Fatalf("denied call Consume = %v, want ErrGrantDenied", err)
 	}
 }

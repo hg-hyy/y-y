@@ -288,7 +288,12 @@ cmd/yyrelay 142 0
 # including the framework approval marker check), the tools.library switch
 # (configtools.go, tools_settings.go, view.go) and updated tool schema and
 # surface tests.
-internal/app 39086 39206
+# internal/app prod 39086 -> 39094, test 39206 -> 39209: approval binding -
+# approvaldialog.go records args_hash on each decision and approval_flow_test.go
+# checks the logged hash matches approval.ArgsHash of the surfaced call.
+# internal/app test 39209 -> 39276: TestSecurityCommitments gains the
+# approval-binding check (changed arguments, replay and denied call refused).
+internal/app 39094 39276
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -316,7 +321,9 @@ internal/app 39086 39206
 # shared webclient with a redirect re-check and decodes the charset, and
 # HTMLText drops script/style/noscript bodies and comments (tools.go), with
 # htmltext_test.go.
-internal/runtime 2495 242
+# internal/runtime prod 2495 -> 2498: Core.Run puts one approval.Grants table
+# on each turn context so dialog answers are bound to the exact call.
+internal/runtime 2498 242
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.
@@ -410,7 +417,12 @@ internal/applog 105 95
 # internal/approval prod 2106 -> 2113: library_add and library_index ask for
 # approval and cannot be remembered, the library tools declare their caps
 # (caps.go, allow.go), and fetchURLSecrets also covers library_add.
-internal/approval 2113 2474
+# internal/approval prod 2113 -> 2386, test 2474 -> 2671: approval binding -
+# grant.go binds each dialog answer to the call (ArgsHash of tool and canonical
+# arguments), expires it (GrantTTL) and consumes it once in Guard; bridge.go
+# records/releases answers; grant_test.go covers hash, one-time, mismatch,
+# expiry, denial, Guard enforcement and Bridge binding.
+internal/approval 2386 2671
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps

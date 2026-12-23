@@ -219,7 +219,11 @@ Windows 上 shell 因 Low 完整性同样写不了这些 Medium 文件（另有�
 （`{"keys":["bash echo hi"]}`，0600，带 yy 签名 `standing_rules.json.sig`），之后的会话也免询问；写文件失败时该次调用仍按允许放行一次并提示原因。
 `standing_rules.json` 与 `sandbox_rules.json` 在 yy 之外被改动或缺少签名时整份忽略（设置面板「安全」页会提示并可清空/确认）。
 每次经过审批闸门的调用（弹窗的允许/拒绝/取消/超时，以及模式自动放行的调用）都写入
-`%USERPROFILE%\.yy\approvals.json`（0600 明文，最新在前，最多 100 条；`standing` 标记经「始终允许」放行的调用），可在设置面板「安全」页查看或清空。
+`%USERPROFILE%\.yy\approvals.json`（0600 明文，最新在前，最多 100 条；`standing` 标记经「始终允许」放行的调用；每条带 `args_hash`，绑定工具名与规范化后的参数），可在设置面板「安全」页查看或清空。
+弹窗的答案只对**它当时显示的那一次调用**有效：主回合为每轮建一张进程内审批凭证表，按调用 ID 记录工具名与参数的 SHA-256（JSON 参数按 key 排序、去空白后规范化），
+点允许后凭证只在 `approval.GrantTTL`（2 分钟）内有效，调用执行前由 `approval.Guard` 核对凭证并**一次性消费**——参数或工具被换掉、凭证已用过或已过期，该调用都不会执行
+（结果以 `approval refused: ...` 回给模型并写一条规则拒绝审计），换参探测还会烧掉该凭证；拒绝、取消或超时的调用同样被拒绝，不会被当作「无需审批」放行。
+模式或已记住规则自动放行的调用没有凭证条目，不受影响；凭证表只在进程内、单个回合内有效，不跨回合或跨进程持久化。<!-- commitment:approval-binding -->
 `unsafe` 只对当前会话生效，不写配置，窗口标题与界面显示 `UNSAFE` 标记。
 
 路径规则表由 `internal/sandbox` 提供（`rules.go` / `ruletables.go` / `userrules.go`）：`floor` 与 `preset` 层固定在代码里；
@@ -296,7 +300,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 签名密钥、审计密钥/锚点/锁、会话锁文件 | `%LOCALAPPDATA%\yy\`（`seal.key`、`audit.key`、`audit.anchor`、`audit.lock`、`locks/`） | 目录 0700，密钥 0600；DPAPI 封装，在 `~/.yy` 之外 |
 | `/export` 导出的 Markdown | `%USERPROFILE%\.yy\exports\<sid>.md` | 目录 0700，文件 0600 |
 | 运行日志（启动、轮次、错误、崩溃堆栈，不含对话内容） | `%USERPROFILE%\.yy\logs\yy.log` | 目录 0700，文件 0600 |
-| 审批记录（经过审批闸门的调用：时间、工具、摘要、决定、模式，不含完整参数与输出） | `%USERPROFILE%\.yy\approvals.json` | 目录 0700，文件 0600；最新在前，最多 100 条 |
+| 审批记录（经过审批闸门的调用：时间、工具、摘要、决定、模式与参数哈希 `args_hash`，不含完整参数与输出） | `%USERPROFILE%\.yy\approvals.json` | 目录 0700，文件 0600；最新在前，最多 100 条 |
 | 模型价格/窗口覆盖表 | `%USERPROFILE%\.yy\models.json` | 只读，用户自建 |
 | 无项目聊天的默认工作区（agent 产出的文件） | `%USERPROFILE%\.yy\workspace\` | 与数据目录分开 |
 
@@ -474,7 +478,7 @@ go test ./...                    # 含主包端到端流程（假 SSE 服务）�
 
 验收口径见 `docs/port-design.md` 的 Phase 8 与总 DoD。
 
-本文的关键承诺带 `<!-- commitment:<id> -->` 锚点（审批默认 `ask`、不可记住的工具、`pre_tool` 可阻断、`workspace_write` 下 bash 走 OS 沙箱、未签名 `config.json`/`hooks.json` 不采信、模型产物只进不受信任预览 `artifact-untrusted-preview`、Diff 面板的 git 来源只读 `git-readonly`、工作树合并 / 丢弃 `worktree-merge`、hunk 级撤销 `hunk-undo`）。`TestSecurityCommitments` 解析锚点并断言对应代码行为：删掉一条锚点、新增锚点却没配检查、或把行为改回去，测试都会红；改承诺时请同时改文字、锚点与检查。
+本文的关键承诺带 `<!-- commitment:<id> -->` 锚点（审批默认 `ask`、不可记住的工具、`pre_tool` 可阻断、`workspace_write` 下 bash 走 OS 沙箱、未签名 `config.json`/`hooks.json` 不采信、模型产物只进不受信任预览 `artifact-untrusted-preview`、Diff 面板的 git 来源只读 `git-readonly`、工作树合并 / 丢弃 `worktree-merge`、hunk 级撤销 `hunk-undo`、审批答案绑定调用参数且过期一次性 `approval-binding`）。`TestSecurityCommitments` 解析锚点并断言对应代码行为：删掉一条锚点、新增锚点却没配检查、或把行为改回去，测试都会红；改承诺时请同时改文字、锚点与检查。
 
 CI 的 `Gates` 作业是必需门禁，每次 push 与 pull request 都运行 `internal/archtest`、`internal/eval`、`internal/approval`、`internal/toolsurface` 以及 `TestDefaultSurfaceBudget`、`TestToolSurfaceMatrix`、`TestSecurityCommitments`（视觉基线作业依赖 runner 字体，只在手动 `workflow_dispatch` 时运行，不作为门禁）。`internal/archtest` 的产品门禁 `TestProductCoreGate` 检查产品纪律文档、PR 模板与 `PR evidence` 校验脚本的审计段、`artifact-untrusted-preview` 锚点与「默认只开核心组」不被绕过（规则见 [`product-discipline.md`](product-discipline.md)）。默认面与开关面的评测证据在 `internal/eval/testdata/golden`：`default-tools-absent` 钉住默认请求里不出现 `browser_`/`desktop_`，`desktop-on`/`desktop-off`/`browser-on`/`browser-off` 钉住各开关只挂自己那组，`browser-headless`/`browser-eval-approval`/`desktop-redline`/`research-subagent`/`mcp-direct` 覆盖外挂面的审批、红线与只读子代理边界。
 

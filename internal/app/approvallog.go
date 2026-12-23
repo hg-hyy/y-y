@@ -33,6 +33,9 @@ type approvalRecord struct {
 	Label    string    `json:"label"`
 	Mode     string    `json:"mode"`
 	Decision string    `json:"decision"`
+	// ArgsHash binds the record to the exact tool and arguments the dialog
+	// asked about (approval.ArgsHash); an allow covers only that call.
+	ArgsHash string `json:"args_hash,omitempty"`
 	// Auto is set when the mode let the call run without the dialog.
 	Auto bool `json:"auto,omitempty"`
 	// Remembered is set when the tool was remembered for the session, or the

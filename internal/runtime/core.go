@@ -138,6 +138,9 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	if sink == nil {
 		sink = nopSink{}
 	}
+	// One approval table per turn: a dialog answer is bound to the exact call
+	// (tool and arguments), expires, and is used up when the call runs.
+	ctx = approval.WithGrants(ctx, approval.NewGrants())
 	metaBefore := store.MetaCopy()
 	hasProject := c.HasRunContext && c.Project != ""
 	// The MCP group unlocked last turn does not carry over: every turn asks

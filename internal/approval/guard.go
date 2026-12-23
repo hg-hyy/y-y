@@ -29,6 +29,11 @@ type GuardConfig struct {
 	// tool's result (or error). It observes only: it cannot change the
 	// result or fail the call.
 	PostTool func(ctx context.Context, tool, args string, result any, err error)
+	// Grants, when set, verifies the person's approval for each call that was
+	// surfaced to the dialog: the approval must be for this exact tool and
+	// arguments, not expired and not used before. When nil, the grants
+	// carried by ctx (WithGrants) are used.
+	Grants *Grants
 }
 
 // Guard is the second line of defense: a function middleware that refuses a
@@ -71,6 +76,20 @@ func Guard(cfg GuardConfig) agent.Middleware {
 		}
 		if verdict, id, ok := guard.DecideNetwork(name, inv.Arguments); ok && verdict == "deny" {
 			reason := networkRuleReason(id)
+			if cfg.OnRuleRefusal != nil {
+				cfg.OnRuleRefusal(ctx, call, reason)
+			}
+			return reason, nil
+		}
+		// A call the dialog asked about runs only on the approval given for
+		// this exact call, before it expires and only once. Calls the mode or
+		// a remembered rule allowed have no grant entry and pass.
+		grants := cfg.Grants
+		if grants == nil {
+			grants = GrantsFrom(ctx)
+		}
+		if err := grants.Consume(call); err != nil {
+			reason := "approval refused: " + err.Error()
 			if cfg.OnRuleRefusal != nil {
 				cfg.OnRuleRefusal(ctx, call, reason)
 			}

@@ -364,6 +364,9 @@ func TestApprovalDialogEndToEnd(t *testing.T) {
 			if len(recs) != 1 || recs[0].Decision != wantDecision || recs[0].Auto {
 				t.Fatalf("approval log = %+v, want one %s record from the dialog", recs, wantDecision)
 			}
+			if want := approval.ArgsHash("fetch_url", string(args)); recs[0].ArgsHash != want {
+				t.Fatalf("approval record args_hash = %q, want %q", recs[0].ArgsHash, want)
+			}
 		})
 	}
 }
