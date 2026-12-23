@@ -367,7 +367,8 @@ cmd/yyrelay 142 70
 # benchmark, with a best-of-5 run in the search speed test.
 # internal/app test 42720 -> 42738: race build-tag files and the race-aware search timing budget.
 # internal/app prod 43617 -> 43635: the shell rules note helper (shellnote.go) and baseInstructions wiring.
-internal/app 43635 42738
+# internal/app test 42738 -> 42773: TestInstructionsSwitch trims the shell note before the 1,700 budget and TestGoldenPromptVersionIgnoresShellNote locks the shell-free fingerprint.
+internal/app 43635 42773
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -769,7 +770,8 @@ internal/seal 189 90
 # internal/prompt test 681 -> 682: budget mask covers Library (11 switches), full-open pin names 49 tools, budgets raised to 1700/1750.
 # internal/prompt test 682 -> 714: benchmarks for DefaultInstructions and full-open instructions.
 # internal/prompt prod 639 -> 671, test 714 -> 763: ShellNote and its tests.
-internal/prompt 671 763
+# internal/prompt test 763 -> 767: -UseBasicParsing assertion and the single-block decision note.
+internal/prompt 671 767
 # internal/relay: yy's blind relay server ("yy-relay/1"): Ed25519 challenge-
 # response host registration keyed by key hash, optional shared token,
 # one-time 20s tickets handed to the host over the control connection,

@@ -31,8 +31,32 @@ func goldenCases(t *testing.T) []evalpkg.Case {
 // goldenPromptVersion hashes the runtime instructions with every optional
 // tool group on, so a change to yy.md or the tool list changes the golden
 // fingerprint without depending on the platform or a chat's transcript path.
+//
+// The shell rules (prompt.ShellNote) are left out on purpose: they are
+// appended at runtime only when the detected shell is PowerShell 5.1 or
+// pwsh 7, so hashing them would make one commit fingerprint differently on
+// Windows and Linux and invalidate the committed baseline for half the
+// matrix. The note is locked by prompt.TestShellNotePowerShell instead, and
+// TestGoldenPromptVersionIgnoresShellNote keeps this decision in place.
 func goldenPromptVersion() string {
 	return evalpkg.PromptVersion(prompt.DefaultInstructions(toolsurface.Full(), ""))
+}
+
+// TestGoldenPromptVersionIgnoresShellNote locks the choice above: the
+// fingerprint is the shell-free default prompt, and appending the note would
+// change it, which is exactly why it must not be folded in.
+func TestGoldenPromptVersionIgnoresShellNote(t *testing.T) {
+	base := prompt.DefaultInstructions(toolsurface.Full(), "")
+	if got, want := goldenPromptVersion(), evalpkg.PromptVersion(base); got != want {
+		t.Fatalf("goldenPromptVersion() = %s, want %s (the shell-free default prompt)", got, want)
+	}
+	note := prompt.ShellNote("pwsh")
+	if note == "" {
+		t.Fatal("ShellNote(pwsh) is empty")
+	}
+	if withNote := evalpkg.PromptVersion(base + "\n\n" + note); withNote == goldenPromptVersion() {
+		t.Fatalf("appending the shell note kept the prompt version %s; the test no longer tells the two apart", withNote)
+	}
 }
 
 // goldenTurns turns a case's script into the fake model's answers.

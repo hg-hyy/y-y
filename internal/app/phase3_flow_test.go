@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"yy/internal/approval"
+	"yy/internal/prompt"
 	"yy/internal/seal"
 	"yy/internal/transcript"
 )
@@ -139,7 +140,17 @@ func TestInstructionsSwitch(t *testing.T) {
 	a := newTestApp(t, config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
 	path := `C:\tmp\sessions\s1\transcript.json`
 	normal := a.instructions(path)
-	if n := utf8.RuneCountInString(normal); n > 1700 {
+	// The 1,700 budget covers the default prompt; the shell rules are a
+	// separate block appended for PowerShell sessions (prompt.ShellNote), so
+	// they are trimmed before measuring, the same way the golden fingerprint
+	// leaves them out.
+	base := normal
+	if sh, err := a.shell(); err == nil {
+		if note := prompt.ShellNote(sh.Name); note != "" {
+			base = strings.TrimSuffix(normal, "\n\n"+note)
+		}
+	}
+	if n := utf8.RuneCountInString(base); n > 1700 {
 		t.Fatalf("default instructions are %d characters, over 1700", n)
 	}
 	if !strings.Contains(normal, "editable context is "+path) || !strings.Contains(normal, "fetch_url") {
