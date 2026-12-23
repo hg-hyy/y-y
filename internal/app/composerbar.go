@@ -12,21 +12,39 @@ import (
 	"yy/internal/ui/kit"
 )
 
+// composerCompactWidth is the chat width under which the composer's tool
+// row drops the labels of its icon buttons: the chat column can shrink to
+// chatMinWidth (420), and the icons with their tooltips keep every control
+// inside it while the labels would push the send button under the panel or
+// the question rail. Below it the labels do not fit with the rail's pad.
+const composerCompactWidth float32 = 536
+
+// composerCompact reports whether the chat column is too narrow for the
+// composer's labelled buttons.
+func (a *app) composerCompact() bool {
+	if a.c == nil {
+		return false
+	}
+	return a.roomWidth() < composerCompactWidth
+}
+
 // composerTools is the row of buttons under the composer field.
 func (a *app) composerTools() {
 	ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-		a.ghostButton(tr("Attach", "附件"), kit.AttachIcon, a.attach, nil)
+		a.ghostButton(tr("Attach", "附件"), kit.AttachIcon, a.attach, nil, true)
 		a.approvalMenu()
 		a.worktreeMenu()
 		ui.Spacer()
 		a.modelMenu()
-		a.ghostButton(tr("Voice", "语音"), kit.VoiceIcon, a.startVoice, a.voiceOn.Peek)
+		a.ghostButton(tr("Voice", "语音"), kit.VoiceIcon, a.startVoice, a.voiceOn.Peek, true)
 		a.sendArea()
 	})
 }
 
 // ghostButton is a small button with an icon and a label, quiet until hovered.
-func (a *app) ghostButton(label string, ic *ui.SVG, fn func(), on func() bool) {
+// A compactable one shows its icon alone while the composer is compact, and
+// keeps its label as its accessible name and tooltip.
+func (a *app) ghostButton(label string, ic *ui.SVG, fn func(), on func() bool, compactable bool) {
 	el := ui.ButtonBase().Label(label).Tooltip(label).
 		Style(s.Padding(4, 7), s.Gap(5), s.Radius(8), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgFieldHover)))
@@ -50,13 +68,30 @@ func (a *app) ghostButton(label string, ic *ui.SVG, fn func(), on func() bool) {
 			}
 			return fgMuted
 		}))
-		ui.Text(label).Style(s.FontSize(12), s.TextColor(func() s.Color {
-			if on != nil && on() {
-				return fgText
-			}
-			return fgMuted
-		}))
+		ui.Show(func() bool { return a.showGhostLabel(compactable) }, func() {
+			ui.Text(label).Style(s.FontSize(12), s.TextColor(func() s.Color {
+				if on != nil && on() {
+					return fgText
+				}
+				return fgMuted
+			}))
+		}, nil)
 	})
+}
+
+// showGhostLabel reports whether the ghost button's label is shown: the
+// compact ones keep the icon alone while the composer is compact.
+func (a *app) showGhostLabel(compactable bool) bool {
+	return !compactable || !a.composerCompact()
+}
+
+// composerPadLeft is the composer's left padding: 24 normally, 14 while the
+// composer is compact so its tool row keeps the room the labels gave up.
+func (a *app) composerPadLeft() float32 {
+	if a.composerCompact() {
+		return 14
+	}
+	return 24
 }
 
 // sendButtonSize is the diameter of the composer's send and stop buttons.

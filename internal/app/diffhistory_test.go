@@ -158,7 +158,7 @@ func TestDiffFileTimelineGroupsEdits(t *testing.T) {
 }
 
 // TestDiffFileTimelineCompareAnyTwo picks versions of one file's timeline:
-// a press on a node shows the edit that made it, "Compare with…" then a
+// a press on a node shows the edit that made it, "Compare versions…" then a
 // second node compares those two versions, picking the same node again
 // says to pick another, and opening another chat drops the comparison.
 func TestDiffFileTimelineCompareAnyTwo(t *testing.T) {
@@ -214,9 +214,9 @@ func TestDiffFileTimelineCompareAnyTwo(t *testing.T) {
 		t.Fatalf("viewer after picking v1 compares %q with %q, want v0 with v1", d.Old.String(), d.New.String())
 	}
 
-	// "Compare with…" starts picking the other version; picking the same
+	// "Compare versions…" starts picking the other version; picking the same
 	// node says to pick another and ends the picking.
-	if err := tt.Click("Compare with…"); err != nil {
+	if err := tt.Click("Compare versions…"); err != nil {
 		t.Fatalf("no compare button: %v", err)
 	}
 	tt.Frame()
@@ -241,7 +241,7 @@ func TestDiffFileTimelineCompareAnyTwo(t *testing.T) {
 	// Compare v1 with the current file: the viewer shows v1 on the old side
 	// and the current file on the new side, read-only and with no hunk
 	// undo.
-	if err := tt.Click("Compare with…"); err != nil {
+	if err := tt.Click("Compare versions…"); err != nil {
 		t.Fatalf("no compare button: %v", err)
 	}
 	tt.Frame()
@@ -289,7 +289,7 @@ func TestDiffFileTimelineCompareAnyTwo(t *testing.T) {
 		t.Fatalf("v1 node is not clickable: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("Compare with…"); err != nil {
+	if err := tt.Click("Compare versions…"); err != nil {
 		t.Fatalf("no compare button: %v", err)
 	}
 	tt.Frame()

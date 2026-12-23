@@ -496,7 +496,12 @@ func (a *app) modelMenu() {
 		Children(func() {
 			ui.Icon(kit.AssistantIcon).Style(s.FontSize(13), s.TextColor(fgMuted))
 			ui.Text(func() string { return shortModel(a.modelName.Get()) }).
-				Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxWidth(130), s.MaxLines(1))
+				Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxWidth(func() float32 {
+					if a.composerCompact() {
+						return 84
+					}
+					return 130
+				}), s.MaxLines(1))
 			ui.Icon(kit.ChevronDownIcon).Style(s.FontSize(11), s.TextColor(fgFaint))
 		})
 }

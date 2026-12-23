@@ -316,7 +316,7 @@ func (a *app) diffDetail() {
 						s.Padding(2, 6), s.Radius(999), s.Background(bgField))
 				}
 				if chat && !c.Undone && c.Err == "" && !k.Cmp.Picking() {
-					ui.Button(tr("Compare with…", "与…对比")).OnClick(func() { a.startDiffCompare(c) })
+					ui.Button(tr("Compare versions…", "对比其他版本")).OnClick(func() { a.startDiffCompare(c) })
 				}
 				if k.Cmp.Picking() {
 					ui.Text(tr("Pick another version to compare with.", "请选择另一个版本进行对比。")).
@@ -355,11 +355,16 @@ func (a *app) diffViewer(k diffViewKey, oldText, newText, path string, hunkActio
 		layout = editor.DiffSplit
 	}
 	d := &editor.DiffState{
-		Old:         editor.NewBuffer(oldText),
-		New:         editor.NewBuffer(newText),
-		Layout:      layout,
-		Editable:    false,
-		HunkActions: hunkActions,
+		Old:      editor.NewBuffer(oldText),
+		New:      editor.NewBuffer(newText),
+		Layout:   layout,
+		Editable: false,
+		// The viewer's scroll bar marks every diff hunk in green, which
+		// reads as a stray green strip beside the code; the changed lines
+		// already carry their tint, so the bar and its marks stay off.
+		// The wheel and the keys still scroll.
+		NoScrollbars: true,
+		HunkActions:  hunkActions,
 	}
 	if hunkActions {
 		d.RenderHunkActions = a.renderDiffHunkActions

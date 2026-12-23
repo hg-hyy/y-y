@@ -33,11 +33,12 @@ const (
 )
 
 // Width bounds of the chat and the panel beside it, in DIPs. The chat keeps
-// room for its composer whatever the sidebar does; the panel may grow to
+// room for its composer whatever the sidebar does (its tool row drops the
+// icon labels under composerCompactWidth); the panel may grow to
 // maxPanelWidth (960) when the sidebar is folded away, and to
 // maxPanelWidthWithSidebar (720) while the sidebar is open.
 const (
-	chatMinWidth             = 500
+	chatMinWidth             = 420
 	maxPanelWidthWithSidebar = 720
 )
 

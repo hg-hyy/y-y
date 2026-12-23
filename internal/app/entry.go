@@ -23,7 +23,7 @@ import (
 // minWidth is the narrowest yy goes: the list of chats, the room the composer
 // needs for its buttons, the panel at its narrowest (its tabs beside the
 // window's controls), and the line between them.
-const minWidth = 252 + 500 + minPanelWidth + 1
+const minWidth = 252 + chatMinWidth + minPanelWidth + 1
 
 func Main(args []string) int {
 	_ = applog.Init()

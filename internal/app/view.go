@@ -1024,7 +1024,7 @@ func (a *app) editBox(t *turn) {
 
 // composer is the field the user writes in, with its buttons.
 func (a *app) composer() {
-	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24, 14, 24),
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.PaddingTop(6), s.PaddingBottom(14), s.PaddingLeft(func() float32 { return a.composerPadLeft() }),
 		s.PaddingRight(func() float32 { return a.chatRightPad() })).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(func() float32 { return a.chatWidth() }), s.Gap(7)).Children(func() {
 			// Work still running behind the chat on show (a turn in another

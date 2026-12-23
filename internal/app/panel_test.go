@@ -79,11 +79,11 @@ func TestPanelResize(t *testing.T) {
 	if got := a.panelW.Peek(); got != start+40 {
 		t.Fatalf("dragged to %v, want %v", got, start+40)
 	}
-	// The chat keeps the room its composer needs: the divider stops 500 DIPs
-	// from the list of chats however far it is dragged.
+	// The chat keeps the room its composer needs: the divider stops
+	// chatMinWidth DIPs from the list of chats however far it is dragged.
 	tt.Drag(ui.Point{X: 760, Y: 300}, ui.Point{X: 300, Y: 300})
 	tt.Frame()
-	if got := a.panelW.Peek(); got != 1200-252-1-500 {
+	if got := a.panelW.Peek(); got != 1200-defaultSidebarWidth-1-chatMinWidth {
 		t.Fatalf("the panel grew to %v over the chat", got)
 	}
 }
@@ -276,7 +276,7 @@ func panelDivider(tt *ui.Tester) float32 {
 
 // TestPanelMaxFollowsSidebar checks the panel's largest width follows the
 // sidebar: 720 while the sidebar is open, 960 when it is folded away, with
-// the chat never shrinking below its 500 minimum.
+// the chat never shrinking below its chatMinWidth minimum.
 func TestPanelMaxFollowsSidebar(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
@@ -317,7 +317,7 @@ func TestPanelMaxFollowsSidebar(t *testing.T) {
 
 // TestNarrowWindowKeepsChatAndPanel checks that at the narrowest window with
 // the sidebar at its widest and the panel open, the sidebar gives way so the
-// chat keeps its 500 minimum and the panel its narrowest.
+// chat keeps its chatMinWidth minimum and the panel its narrowest.
 func TestNarrowWindowKeepsChatAndPanel(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{
@@ -460,5 +460,71 @@ func TestDiffSplitWidensPanel(t *testing.T) {
 	tt.Frame()
 	if got := a.panelW.Peek(); got != splitPanelWidth {
 		t.Fatalf("sidebar folded: panel grew to %v, want %v", got, splitPanelWidth)
+	}
+}
+
+// TestComposerGoesCompactWhenNarrow checks the composer's tool row drops the
+// labels of its icon buttons while the chat column is narrow (the window at
+// its narrowest with the panel open), keeps the send button left of the
+// panel and the question rail, and shows the labels again on a wide chat.
+func TestComposerGoesCompactWhenNarrow(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	seedConversation(a, false)
+	a.panel.Set(true)
+	a.panelTab.Set(tabWeb)
+	a.panelW.Set(minPanelWidth)
+	tt := ui.NewTester(a.view, minWidth, 760)
+	defer tt.Close()
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+
+	if !a.composerCompact() {
+		t.Fatalf("at %v the composer is not compact (room %v)", minWidth, a.roomWidth())
+	}
+	if tt.HasText("Local") {
+		t.Fatalf("the compact composer still shows the worktree label: %q", tt.Texts())
+	}
+	for _, name := range []string{"Attach", "Voice"} {
+		ai, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("no %s button: %q", name, tt.Texts())
+		}
+		if ai.W > 32 {
+			t.Fatalf("the compact %s button is %.1f wide, want the icon alone", name, ai.W)
+		}
+	}
+	send, ok := tt.Find("Send")
+	if !ok {
+		t.Fatalf("no send button: %q", tt.Texts())
+	}
+	div := panelDivider(tt)
+	if send.X+send.W > div {
+		t.Fatalf("the send button ends at %v, under the panel at %v", send.X+send.W, div)
+	}
+	if railLeft := div - navRailInset - navRailW; send.X+send.W > railLeft {
+		t.Fatalf("the send button ends at %v, under the rail from %v", send.X+send.W, railLeft)
+	}
+
+	// A wide chat keeps the labels.
+	b := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	wt := ui.NewTester(b.view, 1400, 760)
+	defer wt.Close()
+	wt.Frame()
+	if b.composerCompact() {
+		t.Fatalf("at 1400 the composer is compact (room %v)", b.roomWidth())
+	}
+	if !wt.HasText("Local") {
+		t.Fatalf("the wide composer hides the worktree label: %q", wt.Texts())
+	}
+	for _, name := range []string{"Attach", "Voice"} {
+		ai, ok := wt.Find(name)
+		if !ok {
+			t.Fatalf("no %s button: %q", name, wt.Texts())
+		}
+		if ai.W < 50 {
+			t.Fatalf("the wide %s button is %.1f wide, want its label back", name, ai.W)
+		}
 	}
 }

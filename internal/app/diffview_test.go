@@ -68,6 +68,9 @@ func TestDiffPanelShowsEachChangedFile(t *testing.T) {
 	if d.Layout != editor.DiffUnified {
 		t.Fatalf("the viewer opens in layout %d, want unified", d.Layout)
 	}
+	if !d.NoScrollbars {
+		t.Fatal("the viewer keeps its scroll bar with the green change marks")
+	}
 	if hs := d.Hunks(); len(hs) == 0 {
 		t.Fatal("the viewer found no changes for the created file")
 	}

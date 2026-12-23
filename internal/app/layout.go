@@ -71,8 +71,8 @@ func (a *app) chatRightPad() float32 {
 }
 
 // splitPanelWidth is the width the panel grows to for the split view: two
-// code columns beside their line numbers need about 640 DIPs.
-const splitPanelWidth float32 = 640
+// code columns beside their line numbers need about 720 DIPs.
+const splitPanelWidth float32 = 720
 
 // widenPanelForSplit grows the panel to splitPanelWidth, never shrinking
 // it, when the split view is picked. It stops at the panel's maximum and

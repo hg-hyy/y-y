@@ -157,8 +157,10 @@ func (a *app) worktreeMenu() {
 				}
 				return fgMuted
 			}))
-			ui.Text(func() string { return a.worktreeMenuLabel() }).
-				Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxWidth(160), s.MaxLines(1))
+			ui.Show(func() bool { return !a.composerCompact() }, func() {
+				ui.Text(func() string { return a.worktreeMenuLabel() }).
+					Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxWidth(160), s.MaxLines(1))
+			}, nil)
 			ui.Icon(kit.ChevronDownIcon).Style(s.FontSize(11), s.TextColor(fgFaint))
 		})
 }
@@ -215,7 +217,7 @@ func (a *app) worktreePendingBar() {
 			input.Style(s.Height(28), s.Padding(2, 8), s.Radius(8), s.Background(bgField),
 				s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(12), s.TextColor(fgText),
 				s.Grow(1), s.MinWidth(0))
-			a.ghostButton(tr("Cancel", "取消"), kit.CloseIcon, func() { a.useLocalWorkspace(c) }, nil)
+			a.ghostButton(tr("Cancel", "取消"), kit.CloseIcon, func() { a.useLocalWorkspace(c) }, nil, false)
 		})
 	}, nil)
 }
