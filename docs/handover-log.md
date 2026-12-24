@@ -1803,3 +1803,35 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 **遗留**：GitHub Actions 线上运行结果、`release.yml`/`framework-check.yml` 未触发、macOS 未实机、flaky 隔离与 actions SHA pin 未做、`cmd/yy` 黑盒测试未做；真机人工走查（含 §3.1 新增 Windows shell 规则项）、Judge 20 条标注校准、远程真机验收、v0.2.2 发布仍需人工。
 
+## 133. 2026-12-24 审查报告全量修复（09a3b53）与长期记忆「全量原始记录 + 按需检索」评估（127e1a2）
+
+**背景**：工作区 `审查报告.md` 给出 4 Major / 6 Warning / 4 Suggestion；按优先级 M1–M4 → W1–W6 → S1–S4 全量修复并提交 `09a3b53`。随后用户要求对照两篇文章（《The Bitter Lesson for Agent Memory》与 RLM 续篇）交叉验证 yy 的长期记忆缺口，产出 `docs/2026-12-24-memory-retrieval-evaluation.md` 与 B1–B6 开发计划，连同并行会话已登记的 gap-list / aibutler / fxembed / nsgo-remote 四篇文档提交 `127e1a2`。
+
+**提交**：
+- `09a3b53` review fixes: network policy, durable device store, breaker probe, loopback admin token —— 50 个文件（源码、测试、`docs/security.md`、`README.md`、`budget.txt`、`facts.md`、CHANGELOG 三件套）。
+- `127e1a2` docs: evaluate raw-log memory against yy and plan MEM-01..06 —— 新评估文档 + 四篇并行文档 + `registry.json`/`docs/README.md` + `budget.txt`/`facts.md` 补同步。
+
+**修复明细（09a3b53）**：
+- M1 IPv6 与主机规范化：`policy.NormalizeHost`（小写、去末尾点、去方括号、IP 规范形式），`urlPattern` 整体匹配 `[v6]` 地址，`guard/network.go` 与 `runtime/tools.go` 统一调用。
+- M2 共享 `~/.ssh/config`：新建 `internal/policy/sshhost.go`（`SSHConfigFor`/`SSHConfig`），`tools/sshconfig.go` 复用；`NetworkHosts` 对 ssh/ssh_file 同时返回别名与解析出的 `HostName`。
+- M3 shell 传输目标：新建 `internal/policy/shelltransfer.go`（从 `network.go` 拆出，使后者回到 500 行内），解析 curl/wget/nc/netcat/ftp/scp/sftp 的无协议目标（含 `user@host:port`、`[v6]:port`），无协议按明文 http 判 `PlaintextHTTP`。
+- W3 shell 写别名：`policy/shellwrite.go` 增加 sc/ac/clc/ni/cpi/mi/rni/ri。
+- W4 `FetchText` 首跳也查 `guard.DecideHost`（fetch_url / browser_open / run_script 的 fetch 共用）。
+- W5 `%` 改 `math.Mod`；W6 `tools.TimeoutFromSeconds` 先按整数比较上界（bash/ssh/后台/mcp 共用）；S3 截断按 rune 边界；S4 `transcript.ValidSessionID` 守住 `SessionDir` 与脚本输出目录。
+- W1 设备库持久化：`persistLocked` 临时文件 + fsync + 重命名后签名，写/签失败回滚旧文件与旧 `.sig` 且内存不变；`Revoke`/`SetScopes` 返回 `(bool, error)`，先写盘后审计/通知（设置页 Toast）；配对码 `reserve → upsertPair → consume/release` 单飞，失败不烧码，并发 409（`ErrPairBusy`）；`seal.writeAtomic` 补 `Sync`。
+- S1 熔断器半开单探测（`probing`/`probeAt`，无回音再一轮冷却自动恢复）；S2 `WrittenSince` 认成功 `bash`。
+- W2 低完整性配置档播种 `seal.key`（`yyhome.seedSealKey` 从 `UserCacheDir/yy/seal.key` 复制；`yyhome_test.isolate` 增加 `LOCALAPPDATA`/`XDG_CACHE_HOME` 隔离）。
+- M4 环回管理令牌：`remote.Server.adminToken`（随机 32 字节、仅内存、`AdminToken()`），`X-YY-Admin` 常量时间比较；`GET /devices` 与 `DELETE /devices/{id}` 需环回 + 令牌，手机端设备令牌路径不变。
+- 文档与门禁：README 红线计数改为 112 并由 `TestRedlineTableCountMatchesDocs` 钉住；`docs/security.md` 9 处补充（IPv6/规范化/sshconfig/传输目标、明文策略、shell 写别名、低完整性播种、`WrittenSince`、远程令牌哈希与原子写、`X-YY-Admin`、环回控制面边界）；`budget.txt` 9 个包带原因上调；`facts.md` 重算；CHANGELOG 三件套同步。
+
+**评估文档（127e1a2）**：
+- 新文档 `docs/2026-12-24-memory-retrieval-evaluation.md`（`status: todo`，`topic: memory-retrieval-evaluation`，`as_of: 09a3b53`）：两篇文章主张 × yy 现状（`~/.yy/sessions` 的 transcript/archive/journal/outputs 与 `.yy/library` raw 已全量保留；`MEMORY.md` 为 ≤4KB 索引、笔记按需 `memory_read`；`search_chats` 为全词 AND 扫描）；纠正三处前提（`run_script` 受 `floor-yy-data` 沙箱限制读不到 `~/.yy`，`bash` 只是旁路且本机无 sqlite3/jq；aibutler cheatsheet 不是检索策略记忆；基准 800 会话 / 4,650 万 Token 对比本机 47 会话 / 2.83 MB 约 1/65）。
+- 触发阈值：>50 MB 或 >1000 会话且 `search_chats` p95 >1 s 再评估索引。
+- 真收益 6 项 → 批次 B1–B6：MEM-01 `search_chats` 区间读取（GAP-06，2–3 人日）、MEM-02 摘要锚点 + 自动压缩 `compact` 事件（GAP-11，1–2）、MEM-03 `tidy`/`Replace`/`Write` 归档到 `_archive`（1–1.5）、MEM-04 `memory.Entry.Source` 来源锚点（0.5–1）、MEM-05 记忆关闭可见性 + `memory.inject_index`（GAP-07，0.5–1）、MEM-06 `scope=all`（GAP-21，按需 1–2）；合计 6.5–11.5 人日。不做 RLM 执行环境、向量库/知识图谱、SQLite 迁移、检索策略记忆、并行子模型、`memory_delete` 归档。
+- 门禁修复：`09a3b53` 的预算漏同步（`internal/policy` prod 3031→3510、`internal/remote` test 1232→1514，因 `sshhost.go` 与 `devices_test.go` 在预算记录后落地）与 `facts.md` 重算。
+
+**验证（09a3b53）**：`gofmt -l cmd internal mobile` 空；`go vet ./...` 无输出；`go test ./internal/archtest -count=1` 通过；相关内部包（policy/guard/approval/runtime/tools/transcript/remote/remoteclient/resilience/yyhome/seal/mcp）与 `mobile` 全量通过；`go test ./internal/app -count=1 -timeout 30m` 1411 s，仅两项失败且与本轮无关：`TestChatSearchIsFast` 301 ms > 200 ms（HEAD 干净工作树同样失败，本机性能基线问题）、`TestRememberedCallIsCallLevel` 并发负载下审批弹窗未出现（单独重跑 3 次全过）。`127e1a2` 后 `go test ./internal/archtest -count=1` 全绿。
+
+**交接刷新**：`docs/handover.md` §2 第 19–20 条、§3.1 第 0 条、§3.2 长期记忆、§3.4 第三方审查修复状态、§5 文档地图与指针 §1–§133；`docs/registry.json` 的 handover/handover-log 条目与 `docs/README.md` 索引同步。
+
+**遗留**：B1–B6 未开工（按评估文档 §6 顺序，B1 优先）；v0.2.2 尚未打标签发布与真机走查；并行未提交文件（`审查报告.md`、`2026-12-24-FxEmbed-会话总结.md`、`*.miora`、`icon-out/`、`tweets/`）由用户自行处理，不入库。

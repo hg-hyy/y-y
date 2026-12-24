@@ -113,7 +113,7 @@
 
 | 文档 | 说明 |
 |---|---|
-| [`handover-log.md`](handover-log.md) | 📜 yy 交接历史批次（§1–§95，最新批次在文末；D10 只追加） |
+| [`handover-log.md`](handover-log.md) | 📜 yy 交接历史批次（§1–§133，最新批次在文末；D10 只追加） |
 
 ## 归档（`_archive/`，不登记、只读）
 
