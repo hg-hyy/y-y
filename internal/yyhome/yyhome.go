@@ -94,6 +94,10 @@ var lowSeedDirs = map[string]bool{
 // with their .sig sidecars, approvals, standing rules, models, auth,
 // AGENTS.md and the like) and lowSeedDirs from the normal folder into the low
 // profile. The audit trail is not copied: the low profile starts its own.
+// The seal key is copied too, so the .sig sidecars seeded with the settings
+// still verify under the low profile's own state folder (DPAPI opens the same
+// account's key at low integrity); otherwise every seeded signature would
+// fail and hooks and config would silently fall back to defaults.
 func seedLowProfile(realDir, lowDir string) {
 	if err := os.MkdirAll(lowDir, 0o700); err != nil {
 		return
@@ -122,6 +126,27 @@ func seedLowProfile(realDir, lowDir string) {
 			_ = os.WriteFile(dst, data, 0o600)
 		}
 	}
+	seedSealKey(lowDir)
+}
+
+// seedSealKey copies the normal state folder's seal.key into the low profile
+// when it has none yet, so signatures made under the normal profile verify
+// there too.
+func seedSealKey(lowDir string) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return
+	}
+	src := filepath.Join(cache, "yy", "seal.key")
+	dst := filepath.Join(lowDir, "seal.key")
+	if _, err := os.Lstat(dst); err == nil {
+		return
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(dst, data, 0o600)
 }
 
 // Path returns the file with name in the person's yy folder.

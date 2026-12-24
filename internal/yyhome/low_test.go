@@ -25,7 +25,7 @@ func enableLow(t *testing.T) {
 // workspace or audit trail: their stored paths point at the normal folder,
 // which a low-integrity process cannot write.
 func TestLowProfileSeedsSettingsNotChats(t *testing.T) {
-	home, _ := isolate(t)
+	home, appdata := isolate(t)
 	realDir := filepath.Join(home, ".yy")
 	write := func(rel, data string) {
 		p := filepath.Join(realDir, filepath.FromSlash(rel))
@@ -46,6 +46,15 @@ func TestLowProfileSeedsSettingsNotChats(t *testing.T) {
 	write("sessions/s1/transcript.json", `{}`)
 	write("snapshots/t1/meta.json", `{}`)
 	write("workspace/note.txt", "ws")
+	// The normal state folder's seal key must be seeded too, so the copied
+	// .sig sidecars verify in the low profile.
+	stateDir := filepath.Join(appdata, "yy")
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, "seal.key"), []byte("sealed-key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	enableLow(t)
 
 	got, err := Path("config.json")
@@ -60,6 +69,10 @@ func TestLowProfileSeedsSettingsNotChats(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(lowDir, filepath.FromSlash(name))); err != nil {
 			t.Errorf("settings file %s not seeded: %v", name, err)
 		}
+	}
+	key, err := os.ReadFile(filepath.Join(lowDir, "seal.key"))
+	if err != nil || string(key) != "sealed-key" {
+		t.Fatalf("seal.key seeded = %q, %v; want the normal state folder's key", key, err)
 	}
 	for _, name := range []string{"audit.jsonl", "sessions", "snapshots", "workspace"} {
 		if _, err := os.Stat(filepath.Join(lowDir, name)); !os.IsNotExist(err) {

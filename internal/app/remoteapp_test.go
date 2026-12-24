@@ -347,8 +347,8 @@ func TestRemoteAskWithoutKeyPublishesErrorAndDone(t *testing.T) {
 		t.Fatal("a remote turn switched the desktop's current chat")
 	}
 	// Revoking the device makes the token answer 401.
-	if !srv.Revoke(dev.ID) {
-		t.Fatal("Revoke failed")
+	if ok, err := srv.Revoke(dev.ID); err != nil || !ok {
+		t.Fatalf("Revoke = %v, %v", ok, err)
 	}
 	req, _ := http.NewRequest(http.MethodPost, base+"/mcp", strings.NewReader(`{}`))
 	req.Header.Set("Authorization", "Bearer "+token)

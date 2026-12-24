@@ -10,6 +10,7 @@ import (
 
 	"yy/internal/applog"
 	"yy/internal/tools"
+	"yy/internal/transcript"
 	"yy/internal/yyhome"
 )
 
@@ -57,6 +58,9 @@ func scriptStoreDir(session string) string {
 	}
 	if session == "" {
 		session = "default"
+	}
+	if !transcript.ValidSessionID(session) {
+		return ""
 	}
 	return filepath.Join(root, session)
 }

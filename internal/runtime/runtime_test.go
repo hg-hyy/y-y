@@ -2,13 +2,19 @@ package runtime
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
+
+	"yy/internal/guard"
 )
 
 // TestClassifyTurn names how a finished turn ended from its finish reason,
@@ -42,6 +48,11 @@ func TestEvalArithmetic(t *testing.T) {
 		{"(1+2)*3", 9},
 		{"2^3^2", 512},
 		{"-4/2", -2},
+		{"10 % 3", 1},
+		{"5.5 % 2", 1.5},
+		{"10 % 1.5", 1},
+		{"10 % 0.5", 0},
+		{"-5 % 2", -1},
 	} {
 		got, err := Eval(c.expr)
 		if err != nil || got != c.want {
@@ -50,6 +61,69 @@ func TestEvalArithmetic(t *testing.T) {
 	}
 	if _, err := Eval("1/0"); err == nil {
 		t.Error("Eval(1/0) did not fail")
+	}
+	if _, err := Eval("10 % 0"); err == nil {
+		t.Error("Eval(10 % 0) did not fail")
+	}
+}
+
+// TestFetchTextTruncatesOnRuneBoundary checks the 6000-byte cut never leaves
+// half a multi-byte character in the returned text.
+func TestFetchTextTruncatesOnRuneBoundary(t *testing.T) {
+	body := "a" + strings.Repeat("中", 3000)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, body)
+	}))
+	defer srv.Close()
+	out, err := FetchText(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(out) {
+		t.Error("FetchText returned invalid UTF-8 after truncation")
+	}
+	if !strings.HasSuffix(out, " …(truncated)") {
+		t.Errorf("FetchText output was not marked truncated: %q", out[len(out)-20:])
+	}
+	if len(out) > 6000+len(" …(truncated)") {
+		t.Errorf("FetchText output kept %d bytes, want at most 6000 plus the suffix", len(out))
+	}
+}
+
+// TestFetchTextRefusesDeniedHost checks the first hop is judged by the
+// network rules like a redirect hop: a denied host is refused before any
+// request is sent, even when the caller is run_script's fetch.
+func TestFetchTextRefusesDeniedHost(t *testing.T) {
+	home := t.TempDir()
+	for _, d := range []string{"AppData/Roaming", "AppData/Local", "Temp"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+	t.Setenv("TEMP", filepath.Join(home, "Temp"))
+	t.Setenv("TMP", filepath.Join(home, "Temp"))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "SECRET_BODY")
+	}))
+	defer srv.Close()
+	if err := guard.AddNetworkRule("127.0.0.1", "deny", "test deny"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := FetchText(context.Background(), srv.URL)
+	if err == nil || !strings.Contains(err.Error(), "network rule") {
+		t.Fatalf("FetchText reached a denied host: %v", err)
+	}
+	if err := guard.AddNetworkRule("127.0.0.1", "ask", ""); err != nil {
+		t.Fatal(err)
+	}
+	_, err = FetchText(context.Background(), srv.URL)
+	if err == nil || !strings.Contains(err.Error(), "network rule") {
+		t.Fatalf("FetchText reached an ask-rule host without a dialog: %v", err)
 	}
 }
 

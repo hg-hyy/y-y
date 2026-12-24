@@ -72,8 +72,14 @@ type Server struct {
 	tunnelLn  net.Listener
 	fp        string
 	tlsOn     bool
-	mcpOnce   sync.Once
-	mcpHTTP   http.Handler
+	// adminToken guards the loopback-only management endpoints (/devices and
+	// DELETE /devices/<id>). It is minted per process, kept in memory only
+	// and never passed to child processes, so a sandboxed local process
+	// cannot reach them through the loopback listener. The desktop UI calls
+	// the Server methods directly and never needs it.
+	adminToken string
+	mcpOnce    sync.Once
+	mcpHTTP    http.Handler
 }
 
 // New builds a server; nothing listens until Start.
@@ -119,6 +125,8 @@ func New(opts Options) (*Server, error) {
 		nonces:  map[string]time.Time{},
 		tools:   map[string]*toolEntry{},
 		dedupe:  map[string]string{},
+
+		adminToken: randomHex(32),
 	}
 	s.pair.now = opts.Now
 	return s, nil
@@ -157,25 +165,40 @@ func (s *Server) RegeneratePairingCode() (string, time.Time) { return s.pair.reg
 // Devices returns the paired devices (for the desktop settings card).
 func (s *Server) Devices() []Device { return s.devices.list() }
 
+// AdminToken returns the per-process token that loopback HTTP callers must
+// send in the X-YY-Admin header to list or revoke devices. It exists only in
+// memory; the desktop UI does not need it because it calls the Server
+// methods directly.
+func (s *Server) AdminToken() string { return s.adminToken }
+
 // Revoke removes a device: its token answers 401 from the next request on
-// and its open streams are closed.
-func (s *Server) Revoke(id string) bool {
-	ok := s.devices.revoke(id)
+// and its open streams are closed. The removal is written to disk before it
+// takes effect in memory; a write error leaves the device paired and is
+// returned to the caller.
+func (s *Server) Revoke(id string) (bool, error) {
+	ok, err := s.devices.revoke(id)
+	if err != nil {
+		return false, err
+	}
 	if ok {
 		s.audit("remote.revoke", "device "+id)
 		s.changed()
 	}
-	return ok
+	return ok, nil
 }
 
-// SetScopes replaces a device's scopes (desktop only).
-func (s *Server) SetScopes(id string, scopes []string) bool {
-	ok := s.devices.setScopes(id, scopes)
+// SetScopes replaces a device's scopes (desktop only). A failed write leaves
+// the stored scopes unchanged and is returned to the caller.
+func (s *Server) SetScopes(id string, scopes []string) (bool, error) {
+	ok, err := s.devices.setScopes(id, scopes)
+	if err != nil {
+		return false, err
+	}
 	if ok {
 		s.audit("remote.scope", "device "+id+" scopes "+strings.Join(NormalizeScopes(scopes), ","))
 		s.changed()
 	}
-	return ok
+	return ok, nil
 }
 
 // Tampered reports whether devices.json failed its signature check.

@@ -35,6 +35,20 @@ const (
 	MaxTimeout = 30 * time.Minute
 )
 
+// TimeoutFromSeconds turns a call's timeout_s into a duration bounded by
+// MaxTimeout. The upper bound is compared as an integer before the
+// multiplication, so a huge value cannot overflow time.Duration into a
+// negative or tiny timeout.
+func TimeoutFromSeconds(seconds int) time.Duration {
+	if seconds <= 0 {
+		return DefaultTimeout
+	}
+	if int64(seconds) > int64(MaxTimeout/time.Second) {
+		return MaxTimeout
+	}
+	return time.Duration(seconds) * time.Second
+}
+
 // psUTF8Prefix makes PowerShell 7 and Windows PowerShell 5.1 write UTF-8 for
 // Write-Output, native commands and errors alike; without it the console
 // code page (GBK on a Chinese Windows) is used.

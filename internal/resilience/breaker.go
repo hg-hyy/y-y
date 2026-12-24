@@ -19,6 +19,10 @@ type Breaker struct {
 type breakerState struct {
 	fails     int
 	openUntil time.Time
+	// probing is set while the single half-open trial call is in flight, so
+	// concurrent calls keep failing fast until it reports a result.
+	probing bool
+	probeAt time.Time
 }
 
 // NewBreaker makes a breaker; zero values use DefaultThreshold and
@@ -39,7 +43,19 @@ func (b *Breaker) Allow(tool string, now time.Time) (ok bool, wait time.Duration
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	st := b.tools[tool]
-	if st == nil || st.openUntil.IsZero() {
+	if st == nil {
+		return true, 0
+	}
+	if st.openUntil.IsZero() {
+		if !st.probing {
+			return true, 0
+		}
+		// Half-open: a trial call is in flight; only one runs at a time.
+		if elapsed := now.Sub(st.probeAt); elapsed < b.cooldown {
+			return false, b.cooldown - elapsed
+		}
+		// The earlier trial never reported back: allow a fresh one.
+		st.probeAt = now
 		return true, 0
 	}
 	if now.Before(st.openUntil) {
@@ -51,6 +67,8 @@ func (b *Breaker) Allow(tool string, now time.Time) (ok bool, wait time.Duration
 	if st.fails < 0 {
 		st.fails = 0
 	}
+	st.probing = true
+	st.probeAt = now
 	return true, 0
 }
 
@@ -67,6 +85,7 @@ func (b *Breaker) Fail(tool string, now time.Time) bool {
 	st.fails++
 	if st.fails >= b.threshold {
 		st.openUntil = now.Add(b.cooldown)
+		st.probing = false
 		return true
 	}
 	return false

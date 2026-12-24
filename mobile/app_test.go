@@ -271,8 +271,8 @@ func TestRepairKeepsSameDevice(t *testing.T) {
 	if first.Key == "" {
 		t.Fatal("pairing did not save the device key")
 	}
-	if !srv.SetScopes(first.DeviceID, []string{remote.ScopeRead, remote.ScopeChat, remote.ScopeWrite}) {
-		t.Fatal("SetScopes failed")
+	if ok, err := srv.SetScopes(first.DeviceID, []string{remote.ScopeRead, remote.ScopeChat, remote.ScopeWrite}); err != nil || !ok {
+		t.Fatalf("SetScopes = %v, %v", ok, err)
 	}
 
 	// Pair again with a fresh code: same key, so the desktop updates the

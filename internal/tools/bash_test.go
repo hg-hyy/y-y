@@ -309,3 +309,21 @@ func TestFindShellPwshFallsBackToInstallFolder(t *testing.T) {
 		t.Fatalf("FindShell pwsh fallback = %+v, %v", sh, err)
 	}
 }
+
+// TestTimeoutFromSecondsClampsHugeValues checks the timeout_s conversion caps
+// an extreme value before multiplying, so time.Duration cannot overflow into
+// a negative or tiny timeout.
+func TestTimeoutFromSecondsClampsHugeValues(t *testing.T) {
+	if got := TimeoutFromSeconds(0); got != DefaultTimeout {
+		t.Errorf("TimeoutFromSeconds(0) = %v, want %v", got, DefaultTimeout)
+	}
+	if got := TimeoutFromSeconds(5); got != 5*time.Second {
+		t.Errorf("TimeoutFromSeconds(5) = %v, want 5s", got)
+	}
+	if got := TimeoutFromSeconds(int(^uint(0) >> 1)); got != MaxTimeout {
+		t.Errorf("TimeoutFromSeconds(max int) = %v, want %v", got, MaxTimeout)
+	}
+	if got := TimeoutFromSeconds(int(MaxTimeout/time.Second) + 1); got != MaxTimeout {
+		t.Errorf("TimeoutFromSeconds(MaxTimeout+1s) = %v, want %v", got, MaxTimeout)
+	}
+}

@@ -400,7 +400,9 @@ internal/app 44105 43393
 # htmltext_test.go.
 # internal/runtime prod 2495 -> 2498: Core.Run puts one approval.Grants table
 # on each turn context so dialog answers are bound to the exact call.
-internal/runtime 2498 242
+# internal/runtime prod 2498 -> 2515, test 242 -> 316: audit fixes - FetchText
+# first-hop network rule check, rune-safe truncation, math.Mod remainder.
+internal/runtime 2515 316
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.
@@ -499,7 +501,9 @@ internal/applog 105 95
 # arguments), expires it (GrantTTL) and consumes it once in Guard; bridge.go
 # records/releases answers; grant_test.go covers hash, one-time, mismatch,
 # expiry, denial, Guard enforcement and Bridge binding.
-internal/approval 2386 2671
+# internal/approval test 2671 -> 2713: PowerShell write-verb aliases (sc/ac/clc/
+# ni/cpi/mi/rni/ri) are judged like the full cmdlets in the shell-write check.
+internal/approval 2386 2713
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
@@ -717,7 +721,11 @@ internal/models 189 179
 # internal/policy prod 2980 -> 2982: library_add is a network and write tool
 # (network.go, policy.go).
 # internal/policy test 1313 -> 1351: FuzzExplain and FuzzShellSegments fuzz targets.
-internal/policy 2982 1351
+# internal/policy prod 2982 -> 3031, test 1351 -> 1416: audit fixes - IPv6 URL
+# matching and NormalizeHost across policy/guard, shared ~/.ssh/config lookup
+# (sshhost.go), scheme-less curl/wget/nc/ftp/scp/sftp targets
+# (shelltransfer.go split out of network.go), PowerShell write aliases.
+internal/policy 3031 1416
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -740,7 +748,9 @@ internal/policy 2982 1351
 internal/procjob 667 276
 # internal/seal: HMAC seal key sealed with DPAPI, Sign/Verify and sidecar .sig files
 # (N2 hooks.json/config.json, N1 metadata).
-internal/seal 189 90
+# internal/seal prod 189 -> 192, test 90 -> 123: audit fix - atomic write fsync
+# and copied-key verification test.
+internal/seal 192 123
 # internal/prompt prod 296 -> 301, test 350 -> 357: DefaultInstructions takes a
 # desktop flag and names the desktop_* tools; prompt_test.go covers it.
 # internal/prompt prod 301 -> 341, test 357 -> 408: P2 skills index trim -
@@ -808,7 +818,10 @@ internal/relaytunnel 161 39
 # and /pair response, loopback-only tunnel listener whose requests carry a
 # "relay-tunnel" remote address so they never get loopback trust, with
 # relay_test.go.
-internal/remote 2208 1215
+# internal/remote prod 2208 -> 2365, test 1215 -> 1232: audit fixes - atomic
+# fsync'd device store with rollback and error propagation, single-flight
+# pairing reservation, per-process admin token for loopback management.
+internal/remote 2365 1232
 # internal/remoteclient: the phone side of remote control (pairing with an
 # Ed25519 key that is reused on re-pair, fingerprint-pinned TLS, MCP tool
 # calls over streamable HTTP, event types, transcript parsing that drops
@@ -833,7 +846,10 @@ internal/remoteclient 873 403
 # successful write_file/edit_file outcome came after an earlier call, so a
 # repeat after an edit is a new action, not a duplicate side effect.
 # internal/resilience prod 600 -> 613, test 421 -> 440: WrittenSince compares ledger order so same-tick edits count as writes.
-internal/resilience 613 440
+# internal/resilience prod 613 -> 634, test 440 -> 501: audit fixes - breaker
+# half-open single probe with in-flight mark; WrittenSince counts successful
+# bash outcomes too.
+internal/resilience 634 501
 # internal/sandbox prod 175 -> 243, test 184 -> 282: N2 file-layer refusal to write
 # ~/.yy data in every mode and tests.
 # internal/sandbox prod 243 -> 393, test 282 -> 408: N8 handle-based OpenWrite
@@ -976,7 +992,8 @@ internal/snapshot 1424 970
 # internal/tools prod 3742 -> 3751: ChatSearchInput for the search_chats
 # tool.
 # internal/tools prod 3751 -> 3775, test 2922 -> 2948: pwsh lookup also checks the default install folders (Store WindowsApps alias and Program Files\PowerShell\7) when the process PATH does not list them, with a fallback test.
-internal/tools 3775 2948
+# internal/tools test 2948 -> 2966: TimeoutFromSeconds overflow-safe clamp test.
+internal/tools 3775 2966
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.
@@ -1031,7 +1048,9 @@ internal/orchestrator 1769 987
 # compacted-out turns searchable in transcript.archive.jsonl, idempotent by
 # message hash; covered by the chat search tests.
 # internal/transcript test 1026 -> 1074: ReadItems benchmark on a 100-turn transcript.
-internal/transcript 1467 1074
+# internal/transcript prod 1467 -> 1482, test 1074 -> 1103: audit fix -
+# ValidSessionID rejects unsafe session ids in SessionDir.
+internal/transcript 1482 1103
 # internal/webclient: page-read HTTP client that retries once on classical
 # TLS curves after a handshake timeout and remembers the host for the rest of
 # the process, with webclient_test.go.
@@ -1040,7 +1059,9 @@ internal/webclient 131 136
 # internal/yyhome prod 147 -> 320, test 117 -> 212: low-integrity profile (integrity_windows.go, StateDir, settings seeding) with low_test.go.
 # internal/yyhome prod 320 -> 330: ForceNormalProfile lets the read-only eval
 # runner ignore the low-integrity profile so it behaves the same in any shell.
-internal/yyhome 330 212
+# internal/yyhome prod 330 -> 355, test 212 -> 227: audit fix - low profile
+# seeding copies the normal seal.key so seeded .sig files verify.
+internal/yyhome 355 227
 # internal/workspacelock baseline: one writer per folder across chats and
 # processes (OS lock file under the state dir), with tests.
 internal/workspacelock 114 182

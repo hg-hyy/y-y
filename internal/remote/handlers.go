@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -67,10 +68,13 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, ErrBadSignature)
 		return
 	}
-	if err := s.pair.check(in.Code); err != nil {
+	if err := s.pair.reserve(in.Code); err != nil {
 		status := http.StatusForbidden
-		if errors.Is(err, ErrPairLocked) {
+		switch {
+		case errors.Is(err, ErrPairLocked):
 			status = http.StatusTooManyRequests
+		case errors.Is(err, ErrPairBusy):
+			status = http.StatusConflict
 		}
 		writeErr(w, status, err)
 		return
@@ -86,9 +90,15 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		PairedAt:  s.opts.Now(),
 	})
 	if err != nil {
-		writeErr(w, http.StatusConflict, err)
+		s.pair.release()
+		status := http.StatusServiceUnavailable
+		if errors.Is(err, ErrDeviceLimit) {
+			status = http.StatusConflict
+		}
+		writeErr(w, status, err)
 		return
 	}
+	s.pair.consume()
 	action := "remote.pair"
 	if updated {
 		action = "remote.pair.update"
@@ -104,9 +114,10 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 // remoteIsLoopback reports whether the request came straight from this
 // machine. It trusts r.RemoteAddr, so it assumes the server listens directly
 // with no reverse proxy in front: behind a local proxy every proxied request
-// would look like loopback and reach /devices and DELETE /devices/<id>
-// without device auth. If a proxy is ever supported, loopback-only access
-// must also require a local token or an explicit allow-proxy setting.
+// would look like loopback. Loopback alone is not enough for the management
+// endpoints: a sandboxed local process can reach a loopback listener too, so
+// handleDevices and loopback handleDevice also require the per-process admin
+// token (see adminOK).
 func remoteIsLoopback(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -116,8 +127,22 @@ func remoteIsLoopback(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// adminHeader carries the per-process admin token on loopback management
+// requests.
+const adminHeader = "X-YY-Admin"
+
+// adminOK reports whether the request carries the server's admin token. An
+// unset token never matches, so a failed random draw fails closed.
+func (s *Server) adminOK(r *http.Request) bool {
+	got := r.Header.Get(adminHeader)
+	if s.adminToken == "" || got == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(s.adminToken)) == 1
+}
+
 func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
-	if !remoteIsLoopback(r) {
+	if !remoteIsLoopback(r) || !s.adminOK(r) {
 		writeErr(w, http.StatusForbidden, ErrForbidden)
 		return
 	}
@@ -138,15 +163,24 @@ func (s *Server) handleDevice(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
 		return
 	}
-	if !remoteIsLoopback(r) {
+	if !remoteIsLoopback(r) || !s.adminOK(r) {
 		// A phone may only remove itself.
 		dev, ok := s.authDevice(r)
 		if !ok || dev.ID != id {
-			writeErr(w, http.StatusUnauthorized, ErrUnauthorized)
+			if remoteIsLoopback(r) {
+				writeErr(w, http.StatusForbidden, ErrForbidden)
+			} else {
+				writeErr(w, http.StatusUnauthorized, ErrUnauthorized)
+			}
 			return
 		}
 	}
-	if !s.Revoke(id) {
+	ok, err := s.Revoke(id)
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err)
+		return
+	}
+	if !ok {
 		writeErr(w, http.StatusNotFound, ErrNotFound)
 		return
 	}

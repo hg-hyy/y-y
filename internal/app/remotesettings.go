@@ -190,7 +190,9 @@ func (a *app) toggleRemoteScope(d remote.Device, scope string) {
 	if !remote.HasScope(d.Scopes, scope) {
 		next = append(next, scope)
 	}
-	srv.SetScopes(d.ID, next)
+	if _, err := srv.SetScopes(d.ID, next); err != nil {
+		a.c.Toast(tr("Could not save device settings: ", "保存设备设置失败：") + err.Error())
+	}
 	a.refreshRemoteInfo()
 }
 
@@ -201,7 +203,9 @@ func (a *app) revokeRemoteDevice(id string) {
 	if srv == nil {
 		return
 	}
-	srv.Revoke(id)
+	if _, err := srv.Revoke(id); err != nil {
+		a.c.Toast(tr("Could not remove the device: ", "移除设备失败：") + err.Error())
+	}
 	a.refreshRemoteInfo()
 }
 

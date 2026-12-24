@@ -42,7 +42,7 @@
 | 上下文 | 输入框底部上下文看板（分项占比、压缩开关与 50–95% 阈值滑杆，默认 75%）；超水位自动摘要较早历史；`compaction.tiers` 默认启用 50/70/90% 三层压缩（设 `false` 回到单阈值摘要）；`/compact` 手动压缩 |
 | 工具 | 默认只挂核心组（文件读写改、shell 与后台任务、ripgrep、网页抓取与搜索、算术、时间、`ask_user`）；浏览器、Windows 桌面 computer-use、长期记忆、SSH/SFTP、`run_script`、安装类、只读研究子代理与 MCP 网关按组开关（见下表） |
 | 护栏 | 每轮最多 30 次工具调用；同一调用重复返回熔断；只读工具退避重试与熔断；副作用调用账本防重放（同参重发先问一次；成功改过文件后再跑同一验证命令视为新动作）；单轮费用上限；输出截断自动续写；轮次结局分类；系统提示要求改完代码先跑验证命令（`go test ./...` 或 `package.json` scripts），bash 超长输出保尾截断（头部至多 400 字符，其余保留末尾，失败摘要在内，全文另存 `outputs/`） |
-| 审批与红线 | `auto` / `ask`（默认）/ `unsafe` 三种模式（旧的 `network`/`always` 合并为 `ask`）；按能力位裁决；审批可记住本会话或始终允许；四层路径规则表；91 条红线硬拒（含外挂 MCP 参数解包与外挂 CLI 敏感子命令）；`CONFIG_TAMPER` / `SECRET_EXFIL` 防篡改与外泄 |
+| 审批与红线 | `auto` / `ask`（默认）/ `unsafe` 三种模式（旧的 `network`/`always` 合并为 `ask`）；按能力位裁决；审批可记住本会话或始终允许；四层路径规则表；112 条红线硬拒（含外挂 MCP 参数解包与外挂 CLI 敏感子命令）；`CONFIG_TAMPER` / `SECRET_EXFIL` 防篡改与外泄 |
 | 界面 | 深色 / 浅色 / 跟随系统（设置里实时预览）；中文 / English；可拖宽的会话栏与右侧面板（Web page / Files / Editor / Changes / Artifacts / Terminal）；全局快捷键；托盘与系统通知 |
 | 扩展 | Skills（`SKILL.md`）、自定义命令、MCP（按组解锁与网关）、`@` 引用工作区文件、粘贴图片、语音输入 |
 | 其他入口 | Headless `yy -p`（含 `--json` NDJSON）、`yy mcp` / `yy skill` CLI、`yy mcp serve` 反向暴露工作区工具、只读 `yy eval`（重放 golden 用例并输出 JSON 报告与退出码） |
@@ -79,7 +79,7 @@
 - **路径规则表**：`floor`（内置、不可放宽）→ 用户 `%USERPROFILE%\.yy\sandbox_rules.json` → `preset` → 默认，
   按路径 × read/write/delete 裁决；用户规则一条路径同时设置读取/写入/删除三档裁决，从上到下首条命中、新规则置顶、可上移下移；
   带 yy 签名，可在设置 › 安全页管理并预览裁决结果。
-- **红线**：91 条在所有模式下硬拒（不弹窗、不可批准、工具不执行）；`CONFIG_TAMPER` 拒绝 shell 改写 `~/.yy` 配置，
+- **红线**：112 条在所有模式下硬拒（不弹窗、不可批准、工具不执行）；`CONFIG_TAMPER` 拒绝 shell 改写 `~/.yy` 配置，
   `SECRET_EXFIL` 拒绝把凭据发往网络。外挂面同样过红线：`mcp__*` 先解包网关与 compact 参数再按对应 `desktop_*` 规则判定（`headed`、`desktop_sandbox-exec`、`force` 组合键硬拒），
   `bash` 里调用 `dbx` / `playwright-cli` / `agent-desktop` 的只读子命令放行、写库/点击/输入/安装等敏感子命令在 `unsafe` 之外询问、`dbx --allow-dangerous-sql` 硬拒。
 - **脱敏**：审批标签对 MCP 只显示 `mcp <server> <tool>`，`desktop_keyboard type` / `desktop_uia set_value` / `desktop_clipboard set` / `browser_type` 只显示目标、不显示输入文本，`research` 与 `fanout` 只显示工具名；审计 `Sanitize` 打码 URL 凭据与密钥形态后截到 300 字符。

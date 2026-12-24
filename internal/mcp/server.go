@@ -179,10 +179,7 @@ func newToolServer(root string, allowBash bool, allow func(string) bool) *mcp.Se
 				if err != nil {
 					return "", err
 				}
-				timeout := tools.DefaultTimeout
-				if in.TimeoutS > 0 {
-					timeout = time.Duration(in.TimeoutS) * time.Second
-				}
+				timeout := tools.TimeoutFromSeconds(in.TimeoutS)
 				res, err := sh.Exec(ctx, tools.ShellRun{
 					Command:      in.Command,
 					Dir:          root,

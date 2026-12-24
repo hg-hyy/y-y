@@ -457,8 +457,25 @@ func commitmentRemoteTokenHash(t *testing.T) {
 	if !seal.VerifyFile(devicesPath, raw) {
 		t.Fatal("devices.json is not signed")
 	}
-	if !s.Revoke(dev.ID) || len(s.Devices()) != 0 {
-		t.Fatal("Revoke did not remove the device")
+	if ok, err := s.Revoke(dev.ID); err != nil || !ok || len(s.Devices()) != 0 {
+		t.Fatalf("Revoke = %v, %v", ok, err)
+	}
+	after, err := os.ReadFile(devicesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !seal.VerifyFile(devicesPath, after) {
+		t.Fatal("devices.json after revoke is not signed")
+	}
+	if bytes.Contains(after, []byte(dev.ID)) {
+		t.Fatalf("revoked device %s is still on disk", dev.ID)
+	}
+	sReload, err := remote.New(remote.Options{Listen: "127.0.0.1:0", DevicesPath: devicesPath, Host: commitmentHost{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sReload.Tampered() || len(sReload.Devices()) != 0 {
+		t.Fatalf("reloaded devices after revoke: tampered=%v devices=%v", sReload.Tampered(), sReload.Devices())
 	}
 	tampered := bytes.Replace(raw, []byte(`"read"`), []byte(`"write"`), 1)
 	if err := os.WriteFile(devicesPath, tampered, 0o600); err != nil {

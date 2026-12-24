@@ -7,8 +7,11 @@ import (
 	"strings"
 )
 
-// urlPattern finds http(s) addresses in shell command text.
-var urlPattern = regexp.MustCompile(`(?i)\bhttps?://[^\s"'<>|&;)\]]+`)
+// urlPattern finds http(s) addresses in shell command text. A bracketed IPv6
+// authority is matched as a whole so the port and path after it survive; for
+// any other address the match stops at ']' so a URL inside [brackets] keeps
+// its closing bracket out of the host.
+var urlPattern = regexp.MustCompile(`(?i)\bhttps?://(?:\[[0-9a-f:.%]+\]|[^\s"'<>|&;)\]])(?:[^\s"'<>|&;)\]]*)`)
 
 // networkProgramPattern finds the programs in shell command text that send a
 // request or copy over the network; unlike ReachesNetwork it ignores a bare
@@ -18,8 +21,9 @@ var networkProgramPattern = regexp.MustCompile(
 		`|\bpython[0-9.]*\b|\bpy\b|\bnode\b|\bdeno\b|\bruby\b|\bphp\b|\bperl\b|\bpowershell\b|\bpwsh\b)`)
 
 // NetworkHosts lists the hosts a tool call reaches: the address of fetch_url
-// and browser_open, the remote host of ssh and ssh_file, and every http(s)
-// address in a shell command's text. Domain rules match against these hosts.
+// and browser_open, the remote host of ssh and ssh_file, and every host in a
+// shell command's text (http(s) addresses plus the targets of transfer
+// programs such as curl or wget). Domain rules match against these hosts.
 func NetworkHosts(name, argsJSON string) []string {
 	n := norm(name)
 	switch n {
@@ -29,19 +33,15 @@ func NetworkHosts(name, argsJSON string) []string {
 		}
 		return nil
 	case "ssh", "ssh_file":
-		if h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(ReadJSONString(argsJSON, "host"))), "."); h != "" {
-			return []string{h}
-		}
-		return nil
+		return sshHosts(ReadJSONString(argsJSON, "host"))
 	}
 	if IsShellCommandTool(n) {
 		var out []string
 		seen := map[string]bool{}
-		for _, raw := range urlPattern.FindAllString(commandText(argsJSON), -1) {
-			h := hostOf(raw)
-			if h != "" && !seen[h] {
-				seen[h] = true
-				out = append(out, h)
+		for _, t := range shellTargets(commandText(argsJSON)) {
+			if t.host != "" && !seen[t.host] {
+				seen[t.host] = true
+				out = append(out, t.host)
 			}
 		}
 		return out
@@ -49,46 +49,88 @@ func NetworkHosts(name, argsJSON string) []string {
 	return nil
 }
 
-// hostOf returns the lower-case host name of a URL, or "" when raw is not
+// sshHosts lists the hosts an ssh call reaches: the host written in the call
+// (user@host, host:port and [v6]:port are understood) and, when it is a
+// ~/.ssh/config alias, the HostName it resolves to, as resolveSSH does.
+func sshHosts(raw string) []string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+	if at := strings.LastIndex(s, "@"); at > 0 {
+		s = s[at+1:]
+	}
+	if h, _, err := net.SplitHostPort(s); err == nil {
+		s = h
+	}
+	h := NormalizeHost(s)
+	if h == "" {
+		return nil
+	}
+	out := []string{h}
+	if c := SSHConfigFor(h); c.HostName != "" {
+		if resolved := NormalizeHost(c.HostName); resolved != "" && resolved != h {
+			out = append(out, resolved)
+		}
+	}
+	return out
+}
+
+// NormalizeHost folds a host name or IP address to one spelling: lower case,
+// no trailing dot, no IPv6 brackets and the canonical form of an IP literal,
+// so 2001:0db8::1, [2001:db8::1] and 2001:db8::1 match one another.
+func NormalizeHost(raw string) string {
+	h := strings.ToLower(strings.TrimSpace(raw))
+	if strings.HasPrefix(h, "[") && strings.HasSuffix(h, "]") {
+		h = h[1 : len(h)-1]
+	}
+	h = strings.TrimSuffix(h, ".")
+	if ip := net.ParseIP(strings.Trim(h, "[]")); ip != nil {
+		return ip.String()
+	}
+	return h
+}
+
+// hostOf returns the normalized host name of a URL, or "" when raw is not
 // one.
 func hostOf(raw string) string {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {
 		return ""
 	}
-	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	return NormalizeHost(u.Hostname())
 }
 
 // PlaintextHTTP returns the host of a plain http:// address a call uses that
 // is not loopback, or "" when every address uses https or stays on this
 // computer. Only calls that reach the network are judged, so a printed URL
-// in an echo is not refused.
+// in an echo is not refused. A transfer program's scheme-less target (curl
+// 1.2.3.4/x) is plain http too.
 func PlaintextHTTP(name, argsJSON string) string {
 	n := norm(name)
-	var urls []string
 	switch n {
 	case "fetch_url", "browser_open", "library_add":
-		if raw := strings.TrimSpace(ReadJSONString(argsJSON, "url")); raw != "" {
-			urls = []string{raw}
+		raw := strings.TrimSpace(ReadJSONString(argsJSON, "url"))
+		u, err := url.Parse(raw)
+		if err != nil || !strings.EqualFold(u.Scheme, "http") {
+			return ""
 		}
+		host := NormalizeHost(u.Hostname())
+		if host == "" || IsLoopbackHost(host) {
+			return ""
+		}
+		return host
 	default:
 		if !IsShellCommandTool(n) || !networkProgramPattern.MatchString(commandText(argsJSON)) {
 			return ""
 		}
-		urls = urlPattern.FindAllString(commandText(argsJSON), -1)
-	}
-	for _, raw := range urls {
-		u, err := url.Parse(raw)
-		if err != nil || !strings.EqualFold(u.Scheme, "http") {
-			continue
+		for _, t := range shellTargets(commandText(argsJSON)) {
+			if t.plaintext && t.host != "" && !IsLoopbackHost(t.host) {
+				return t.host
+			}
 		}
-		host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-		if host == "" || IsLoopbackHost(host) {
-			continue
-		}
-		return host
+		return ""
 	}
-	return ""
 }
 
 // PlaintextURL reports whether a single address uses plain http to a host
@@ -99,13 +141,13 @@ func PlaintextURL(raw string) bool {
 	if err != nil || !strings.EqualFold(u.Scheme, "http") {
 		return false
 	}
-	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	host := NormalizeHost(u.Hostname())
 	return host != "" && !IsLoopbackHost(host)
 }
 
 // IsLoopbackHost reports whether host names this computer.
 func IsLoopbackHost(host string) bool {
-	h := strings.ToLower(strings.TrimSpace(host))
+	h := NormalizeHost(host)
 	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
 		return true
 	}

@@ -92,10 +92,7 @@ func (a *app) startBackgroundTask(ctx context.Context, in tools.BashInput) (stri
 	}
 	timeout := tools.MaxTimeout
 	if in.TimeoutS > 0 {
-		timeout = time.Duration(in.TimeoutS) * time.Second
-		if timeout > tools.MaxTimeout {
-			timeout = tools.MaxTimeout
-		}
+		timeout = tools.TimeoutFromSeconds(in.TimeoutS)
 	}
 	rc := runFrom(ctx)
 	convID := 0

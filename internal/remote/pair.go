@@ -27,6 +27,7 @@ type pairState struct {
 	expires     time.Time
 	fails       int
 	lockedUntil time.Time
+	busy        bool
 	now         func() time.Time
 }
 
@@ -58,7 +59,7 @@ func (p *pairState) infoLocked() (string, time.Time) {
 }
 
 // regenerate replaces the code and clears a lockout, as the desktop button
-// does.
+// does. An in-flight pairing keeps its reservation.
 func (p *pairState) regenerate() (string, time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -69,14 +70,20 @@ func (p *pairState) regenerate() (string, time.Time) {
 	return p.code, p.expires
 }
 
-// check validates a code and consumes it on success. Wrong codes count
-// toward the lockout.
-func (p *pairState) check(code string) error {
+// reserve validates a code and marks a pairing in flight without consuming
+// the code: the caller consumes it with consume only after the device is
+// saved, or drops the reservation with release when saving failed, so a
+// storage error does not burn the one-time code. Wrong codes count toward
+// the lockout.
+func (p *pairState) reserve(code string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
 	if now.Before(p.lockedUntil) {
 		return ErrPairLocked
+	}
+	if p.busy {
+		return ErrPairBusy
 	}
 	if p.code == "" || !now.Before(p.expires) {
 		return ErrPairExpired
@@ -91,10 +98,25 @@ func (p *pairState) check(code string) error {
 		}
 		return ErrPairBadCode
 	}
-	// A code is single use.
-	p.code = ""
+	p.busy = true
 	p.fails = 0
 	return nil
+}
+
+// consume clears the code and the in-flight mark after a pairing succeeded.
+func (p *pairState) consume() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.code = ""
+	p.busy = false
+}
+
+// release clears the in-flight mark without consuming the code, so the phone
+// can retry after a transient storage error.
+func (p *pairState) release() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.busy = false
 }
 
 // pairPayload is what the phone signs when it pairs.

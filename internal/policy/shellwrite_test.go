@@ -110,6 +110,18 @@ func TestShellWritesOutside(t *testing.T) {
 		{`Start-Process cmd -ArgumentList '/c','copy','` + outside + `','b.txt'`, true},
 		{`Start-Process cmd -ArgumentList '/c','copy','a.txt','b.txt'`, false},
 		{`Start-Process -FilePath cmd -ArgumentList "/c copy ` + outside + ` b.txt"`, true},
+		// PowerShell built-in aliases write the same file as the full cmdlet.
+		{`sc ` + outside + ` hi`, true},
+		{`sc a.txt hi`, false},
+		{`ac ` + outside + ` hi`, true},
+		{`ri ` + outside, true},
+		{`ri ./build`, false},
+		{`ni ` + outside + ` -ItemType File`, true},
+		{`cpi a.txt ` + outside, true},
+		{`mi a.txt ` + outside, true},
+		{`rni a.txt ` + outside, true},
+		{`clc ` + outside, true},
+		{`ri -Recurse ../other`, true},
 	}
 	for _, tc := range cases {
 		if got := ShellWritesOutside("bash", bashArgs(tc.cmd), root); got != tc.want {

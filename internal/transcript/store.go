@@ -796,8 +796,23 @@ func RootDir() (string, error) {
 	return yyhome.ResolveDir("sessions")
 }
 
+// ValidSessionID reports whether id is one safe path element: non-empty, not
+// "." or "..", and free of path separators and a drive colon. Storage entry
+// points reject anything else so a future caller cannot escape the sessions
+// folder even if an outer check is missed.
+func ValidSessionID(id string) bool {
+	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\:`) {
+		return false
+	}
+	clean := filepath.Clean(id)
+	return clean == id && !filepath.IsAbs(clean)
+}
+
 // SessionDir is a conversation's directory under RootDir.
 func SessionDir(id string) (string, error) {
+	if !ValidSessionID(id) {
+		return "", fmt.Errorf("invalid session id %q", id)
+	}
 	root, err := RootDir()
 	if err != nil {
 		return "", err

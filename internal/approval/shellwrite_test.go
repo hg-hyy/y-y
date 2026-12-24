@@ -88,6 +88,48 @@ func TestBashOutsideWriteAsksInAuto(t *testing.T) {
 	}
 }
 
+// TestPowerShellAliasOutsideWrite checks the PowerShell built-in aliases
+// (sc, ac, ni, ri, ...) get the same verdict as the full cmdlet when they
+// write outside the workspace.
+func TestPowerShellAliasOutsideWrite(t *testing.T) {
+	f := newCapsFixture(t)
+	out := filepath.Join(f.home, "outside.txt")
+	full := f.ws
+	full.Mode = sandbox.DangerFullAccess
+	pairs := [][2]string{
+		{"sc " + out + " hi", "Set-Content " + out + " hi"},
+		{"ac " + out + " hi", "Add-Content " + out + " hi"},
+		{"ri " + out, "Remove-Item " + out},
+		{"ni " + out + " -ItemType File", "New-Item " + out + " -ItemType File"},
+		{"cpi a.txt " + out, "Copy-Item a.txt " + out},
+		{"mi a.txt " + out, "Move-Item a.txt " + out},
+		{"rni a.txt " + out, "Rename-Item a.txt " + out},
+		{"clc " + out, "Clear-Content " + out},
+	}
+	for _, pair := range pairs {
+		aliasArgs, _ := json.Marshal(map[string]string{"command": pair[0]})
+		fullArgs, _ := json.Marshal(map[string]string{"command": pair[1]})
+		if d := DecideCall(Auto, "bash", string(aliasArgs), f.ws); d.Verdict != Deny {
+			t.Errorf("DecideCall(Auto, %q) = %s, want Deny in workspace_write", pair[0], d.Verdict)
+		}
+		if d := DecideCall(Auto, "bash", string(aliasArgs), full); d.Verdict != Ask {
+			t.Errorf("DecideCall(Auto, %q, full access) = %s, want Ask", pair[0], d.Verdict)
+		}
+		da := DecideCall(Auto, "bash", string(aliasArgs), f.ws)
+		df := DecideCall(Auto, "bash", string(fullArgs), f.ws)
+		if da.Verdict != df.Verdict {
+			t.Errorf("alias %q verdict %s differs from full cmdlet %q verdict %s", pair[0], da.Verdict, pair[1], df.Verdict)
+		}
+		if CanAlwaysAllow("bash", string(aliasArgs), f.root) {
+			t.Errorf("CanAlwaysAllow(%q) = true, want false", pair[0])
+		}
+	}
+	inside, _ := json.Marshal(map[string]string{"command": "sc out.txt hi"})
+	if d := DecideCall(Auto, "bash", string(inside), f.ws); d.Verdict != Allow {
+		t.Errorf("DecideCall(Auto, sc out.txt hi) = %s, want Allow", d.Verdict)
+	}
+}
+
 // TestHomeVariableSpellingsCannotBeDeleted is the A1 regression: every
 // spelling of the home/profile variable must be refused in Auto, in every
 // sandbox mode, not just the one spelling the table happens to list.

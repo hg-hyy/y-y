@@ -822,3 +822,32 @@ func TestReset(t *testing.T) {
 		}
 	}
 }
+
+// TestSessionDirRejectsUnsafeID checks the storage entry point refuses an id
+// that is not one safe path element, even though callers already validate it.
+func TestSessionDirRejectsUnsafeID(t *testing.T) {
+	for _, id := range []string{"", ".", "..", "../x", `a\b`, "a/b", "C:evil", "chat/../other"} {
+		if _, err := SessionDir(id); err == nil {
+			t.Errorf("SessionDir(%q) succeeded, want an error", id)
+		}
+		if ValidSessionID(id) {
+			t.Errorf("ValidSessionID(%q) = true, want false", id)
+		}
+	}
+	home := t.TempDir()
+	for _, d := range []string{"AppData/Roaming", "AppData/Local", "Temp"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+	t.Setenv("TEMP", filepath.Join(home, "Temp"))
+	t.Setenv("TMP", filepath.Join(home, "Temp"))
+	dir, err := SessionDir("chat-1")
+	if err != nil || filepath.Base(dir) != "chat-1" {
+		t.Fatalf("SessionDir(chat-1) = %q, %v", dir, err)
+	}
+}

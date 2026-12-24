@@ -15,6 +15,8 @@ func isolate(t *testing.T) (home, appdata string) {
 	t.Setenv("HOME", home)
 	t.Setenv("APPDATA", appdata)
 	t.Setenv("XDG_CONFIG_HOME", appdata)
+	t.Setenv("LOCALAPPDATA", appdata)
+	t.Setenv("XDG_CACHE_HOME", appdata)
 	return home, appdata
 }
 

@@ -197,8 +197,8 @@ func TestPairAskApproveAndRevoke(t *testing.T) {
 		t.Fatalf("events = %v, want %v", kinds, want)
 	}
 	// Revoking the device makes the token answer ErrUnauthorized.
-	if !s.Revoke(pr.DeviceID) {
-		t.Fatal("Revoke failed")
+	if ok, err := s.Revoke(pr.DeviceID); err != nil || !ok {
+		t.Fatalf("Revoke = %v, %v", ok, err)
 	}
 	if _, err := c.Ask(ctx, "again", "", "msg-2"); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("Ask after revoke = %v, want ErrUnauthorized", err)

@@ -274,9 +274,11 @@ func (l *Ledger) Records() []Record {
 	return out
 }
 
-// WrittenSince reports whether a successful write_file or edit_file outcome
-// was recorded after dup: the workspace changed since the earlier call, so
-// repeating the same call is a new action, not a duplicate side effect.
+// WrittenSince reports whether a successful write_file, edit_file or bash
+// outcome was recorded after dup: the workspace changed since the earlier
+// call, so repeating the same call is a new action, not a duplicate side
+// effect. bash is included because a command can rewrite workspace files
+// just as well as the file tools; a failed bash outcome does not count.
 // Records are compared in ledger order rather than by timestamp, because two
 // calls can finish within the same clock tick.
 func (l *Ledger) WrittenSince(dup *Record) bool {
@@ -295,7 +297,7 @@ func (l *Ledger) WrittenSince(dup *Record) bool {
 			continue
 		}
 		if r := l.records[id]; r != nil && r.Phase == PhaseOutcome && !r.Failed &&
-			(r.Tool == "write_file" || r.Tool == "edit_file") {
+			(r.Tool == "write_file" || r.Tool == "edit_file" || r.Tool == "bash") {
 			return true
 		}
 	}

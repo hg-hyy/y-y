@@ -45,8 +45,7 @@ func normalizeHostPattern(raw string) string {
 	if i := strings.IndexAny(s, "/?#"); i >= 0 {
 		s = s[:i]
 	}
-	s = strings.TrimSuffix(s, ".")
-	return strings.TrimSpace(s)
+	return policy.NormalizeHost(s)
 }
 
 // normalizeNetworkRule trims and checks one network rule.
@@ -267,7 +266,7 @@ func ConfirmNetworkRules() error { return confirmFile(networksFile) }
 // spans any run of characters (so *.example.com covers subdomains).
 func HostMatches(pattern, host string) bool {
 	pattern = normalizeHostPattern(pattern)
-	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	host = policy.NormalizeHost(host)
 	if pattern == "" || host == "" {
 		return false
 	}
@@ -285,7 +284,7 @@ func DecideHost(host string) (verdict, ruleID string, ok bool) {
 	if err != nil || !signed {
 		return "", "", false
 	}
-	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	host = policy.NormalizeHost(host)
 	if host == "" {
 		return "", "", false
 	}

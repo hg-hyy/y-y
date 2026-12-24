@@ -87,13 +87,7 @@ func runSSH(ctx context.Context, in SSHInput) (ShellResult, time.Duration, error
 	if err != nil {
 		return ShellResult{}, 0, err
 	}
-	timeout := DefaultTimeout
-	if in.TimeoutS > 0 {
-		timeout = time.Duration(in.TimeoutS) * time.Second
-	}
-	if timeout > MaxTimeout {
-		timeout = MaxTimeout
-	}
+	timeout := TimeoutFromSeconds(in.TimeoutS)
 	client, err := dialSSH(ctx, target)
 	if err != nil {
 		return ShellResult{}, 0, err

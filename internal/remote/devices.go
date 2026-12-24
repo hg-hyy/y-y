@@ -138,8 +138,10 @@ func randomHex(n int) string {
 // upsertPair stores a pairing. A phone that pairs again with the same public
 // key keeps its device entry (same id, same scopes, paired time) and only
 // gets a fresh token, name and platform, so re-pairing never leaves a second
-// card behind; any other phone is a new device, within MaxDevices. It
-// returns the stored device and whether an existing one was updated.
+// card behind; any other phone is a new device, within MaxDevices. The new
+// list is persisted before it replaces the in-memory one, so a failed write
+// leaves the old pairing intact. It returns the stored device and whether an
+// existing one was updated.
 func (ds *deviceStore) upsertPair(d Device) (Device, bool, error) {
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
@@ -147,75 +149,106 @@ func (ds *deviceStore) upsertPair(d Device) (Device, bool, error) {
 		if ds.devices[i].PubKey != d.PubKey {
 			continue
 		}
-		ds.devices[i].Name = d.Name
-		ds.devices[i].Platform = d.Platform
-		ds.devices[i].TokenHash = d.TokenHash
-		ds.devices[i].LastSeen = d.PairedAt
-		ds.reindex()
-		if err := ds.saveLocked(); err != nil {
+		next := cloneDevices(ds.devices)
+		next[i].Name = d.Name
+		next[i].Platform = d.Platform
+		next[i].TokenHash = d.TokenHash
+		next[i].LastSeen = d.PairedAt
+		if err := ds.persistLocked(next); err != nil {
 			return Device{}, false, err
 		}
-		return cloneDevice(ds.devices[i]), true, nil
+		return cloneDevice(next[i]), true, nil
 	}
 	if len(ds.devices) >= MaxDevices {
 		return Device{}, false, ErrDeviceLimit
 	}
-	ds.devices = append(ds.devices, d)
-	ds.reindex()
-	if err := ds.saveLocked(); err != nil {
+	next := append(cloneDevices(ds.devices), cloneDevice(d))
+	if err := ds.persistLocked(next); err != nil {
 		return Device{}, false, err
 	}
 	return cloneDevice(d), false, nil
 }
 
-func (ds *deviceStore) revoke(id string) bool {
+// revoke removes a device and reports whether it existed. The removal is
+// persisted first: if the write fails the device stays paired in memory too.
+func (ds *deviceStore) revoke(id string) (bool, error) {
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
 	for i, d := range ds.devices {
-		if d.ID == id {
-			ds.devices = append(ds.devices[:i], ds.devices[i+1:]...)
-			ds.reindex()
-			_ = ds.saveLocked()
-			return true
+		if d.ID != id {
+			continue
 		}
+		next := make([]Device, 0, len(ds.devices)-1)
+		next = append(next, cloneDevices(ds.devices[:i])...)
+		next = append(next, cloneDevices(ds.devices[i+1:])...)
+		if err := ds.persistLocked(next); err != nil {
+			return false, err
+		}
+		return true, nil
 	}
-	return false
+	return false, nil
 }
 
-func (ds *deviceStore) setScopes(id string, scopes []string) bool {
+// setScopes replaces a device's scopes and reports whether it existed. Like
+// revoke, a failed write leaves both disk and memory unchanged.
+func (ds *deviceStore) setScopes(id string, scopes []string) (bool, error) {
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
 	for i := range ds.devices {
-		if ds.devices[i].ID == id {
-			ds.devices[i].Scopes = NormalizeScopes(scopes)
-			_ = ds.saveLocked()
-			return true
+		if ds.devices[i].ID != id {
+			continue
 		}
+		next := cloneDevices(ds.devices)
+		next[i].Scopes = NormalizeScopes(scopes)
+		if err := ds.persistLocked(next); err != nil {
+			return false, err
+		}
+		return true, nil
 	}
-	return false
+	return false, nil
 }
 
 // touch records the device's last seen time; the file is rewritten at most
 // once every 30 seconds, so a busy connection does not re-sign on every call.
+// A failed write only skips that update.
 func (ds *deviceStore) touch(id string, now time.Time) {
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
 	for i := range ds.devices {
-		if ds.devices[i].ID == id {
+		if ds.devices[i].ID != id {
+			continue
+		}
+		if now.Sub(ds.lastSave) <= 30*time.Second {
 			ds.devices[i].LastSeen = now
-			if now.Sub(ds.lastSave) > 30*time.Second {
-				_ = ds.saveLocked()
-			}
 			return
 		}
+		next := cloneDevices(ds.devices)
+		next[i].LastSeen = now
+		_ = ds.persistLocked(next)
+		return
 	}
 }
 
-func (ds *deviceStore) saveLocked() error {
+func cloneDevices(in []Device) []Device {
+	out := make([]Device, len(in))
+	for i, d := range in {
+		out[i] = cloneDevice(d)
+	}
+	return out
+}
+
+// persistLocked writes list as devices.json: the data goes to a temp file,
+// is fsynced and renamed over the old file, then the signature is written
+// the same way. Only after both succeed does list become the in-memory
+// state; if the signature write fails the previous data and signature are
+// put back.
+func (ds *deviceStore) persistLocked(list []Device) error {
 	if ds.path == "" {
+		ds.devices = list
+		ds.reindex()
 		return nil
 	}
-	data, err := json.MarshalIndent(ds.devices, "", "  ")
+	data, err := json.MarshalIndent(list, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -223,13 +256,57 @@ func (ds *deviceStore) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(ds.path), 0o700); err != nil {
 		return err
 	}
-	if err := os.WriteFile(ds.path, data, 0o600); err != nil {
+	oldData, oldDataErr := os.ReadFile(ds.path)
+	oldSig, oldSigErr := os.ReadFile(seal.SigPath(ds.path))
+	restore := func() {
+		if oldDataErr == nil {
+			_ = writeAtomicSync(ds.path, oldData, 0o600)
+		}
+		if oldSigErr == nil {
+			_ = writeAtomicSync(seal.SigPath(ds.path), oldSig, 0o600)
+		}
+	}
+	if err := writeAtomicSync(ds.path, data, 0o600); err != nil {
 		return err
 	}
 	if err := seal.SignFile(ds.path, data); err != nil {
+		restore()
 		return err
 	}
+	ds.devices = list
+	ds.reindex()
 	ds.lastSave = time.Now()
+	return nil
+}
+
+// writeAtomicSync writes data to a temp file beside path, fsyncs it and
+// renames it over path, so a crash leaves either the old file or the new
+// one, never a half-written file.
+func writeAtomicSync(path string, data []byte, perm os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(name)
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(name)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	_ = os.Chmod(name, perm)
+	if err := os.Rename(name, path); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
 	return nil
 }
 

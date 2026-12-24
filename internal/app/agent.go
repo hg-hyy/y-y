@@ -589,10 +589,7 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	if reason, blocked := runner.PreBash(ctx, dir, in.Command); blocked {
 		return toolText("the command was refused by the pre_bash hook: "+reason, nil)
 	}
-	timeout := tools.DefaultTimeout
-	if in.TimeoutS > 0 {
-		timeout = time.Duration(in.TimeoutS) * time.Second
-	}
+	timeout := tools.TimeoutFromSeconds(in.TimeoutS)
 	maxChars := cfg.outputMaxChars()
 	res, err := sh.Exec(ctx, tools.ShellRun{
 		Command:      in.Command,

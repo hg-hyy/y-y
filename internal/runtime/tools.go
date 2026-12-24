@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"yy/internal/charset"
 	"yy/internal/guard"
@@ -133,7 +134,9 @@ func (p *parser) product() (float64, error) {
 			if rhs == 0 {
 				return 0, errors.New("division by zero")
 			}
-			v = float64(int64(v) % int64(rhs))
+			// math.Mod keeps fractional operands meaningful: 5.5 % 2 = 1.5
+			// and 10 % 0.5 = 0 instead of truncating to integers.
+			v = math.Mod(v, rhs)
 		}
 	}
 }
@@ -234,10 +237,10 @@ func checkFetchRedirect(req *http.Request, via []*http.Request) error {
 	if policy.PlaintextURL(u.String()) {
 		return fmt.Errorf("plain http is not allowed for %s; use https", u.Hostname())
 	}
-	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	host := policy.NormalizeHost(u.Hostname())
 	initial := ""
 	if len(via) > 0 && via[0].URL != nil {
-		initial = strings.TrimSuffix(strings.ToLower(via[0].URL.Hostname()), ".")
+		initial = policy.NormalizeHost(via[0].URL.Hostname())
 	}
 	if host != initial {
 		if verdict, id, ok := guard.DecideHost(host); ok && verdict != "allow" {
@@ -258,6 +261,14 @@ func FetchText(ctx context.Context, rawURL string) (string, error) {
 	}
 	if policy.PlaintextURL(u.String()) {
 		return "", fmt.Errorf("plain http is not allowed for %s; use https", u.Hostname())
+	}
+	// The first hop is judged by the network rules just like every redirect
+	// hop: fetch_url, browser_open and run_script's fetch share this reader,
+	// so a denied host is refused here even when no approval dialog ran.
+	if host := policy.NormalizeHost(u.Hostname()); host != "" {
+		if verdict, id, ok := guard.DecideHost(host); ok && verdict != "allow" {
+			return "", fmt.Errorf("%s is blocked by network rule %s (%s)", host, id, verdict)
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
@@ -285,7 +296,13 @@ func FetchText(ctx context.Context, rawURL string) (string, error) {
 	text = strings.Join(strings.Fields(text), " ")
 	const limit = 6000
 	if len(text) > limit {
-		text = text[:limit] + " …(truncated)"
+		// Cut on a rune boundary so a multi-byte character is never split
+		// into invalid UTF-8 at the edge of the kept text.
+		cut := limit
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		text = text[:cut] + " …(truncated)"
 	}
 	if text == "" {
 		return "The page had no text.", nil

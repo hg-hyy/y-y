@@ -197,6 +197,7 @@ var (
 	ErrPairLocked   = errors.New("too many wrong codes: pairing is locked for a while")
 	ErrPairExpired  = errors.New("the pairing code expired or was already used")
 	ErrPairBadCode  = errors.New("wrong pairing code")
+	ErrPairBusy     = errors.New("another pairing is in progress")
 	ErrDeviceLimit  = errors.New("too many paired devices")
 	ErrBusy         = errors.New("this chat already has a turn running and one queued")
 	ErrBadSignature = errors.New("bad pairing signature")

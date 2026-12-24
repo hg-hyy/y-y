@@ -336,21 +336,21 @@ func TestRevokeAndScopes(t *testing.T) {
 	host := &fakeHost{}
 	s, _, rt := newTestServer(t, host, nil)
 	dev, token, _ := pairDevice(t, s, rt, s.Listening(), "phone")
-	if !s.SetScopes(dev.ID, []string{"read", "chat", "write"}) {
-		t.Fatal("SetScopes failed")
+	if ok, err := s.SetScopes(dev.ID, []string{"read", "chat", "write"}); err != nil || !ok {
+		t.Fatalf("SetScopes = %v, %v", ok, err)
 	}
 	got, _ := s.devices.get(dev.ID)
 	if !got.HasScope(ScopeWrite) {
 		t.Fatalf("scopes after SetScopes = %v", got.Scopes)
 	}
-	if !s.Revoke(dev.ID) {
-		t.Fatal("Revoke failed")
+	if ok, err := s.Revoke(dev.ID); err != nil || !ok {
+		t.Fatalf("Revoke = %v, %v", ok, err)
 	}
 	if _, ok := s.devices.byToken(token); ok {
 		t.Fatal("token still valid after revoke")
 	}
-	if s.Revoke(dev.ID) {
-		t.Fatal("second Revoke succeeded")
+	if ok, err := s.Revoke(dev.ID); err != nil || ok {
+		t.Fatalf("second Revoke = %v, %v", ok, err)
 	}
 }
 
@@ -417,7 +417,9 @@ func TestMCPToolListFollowsScopes(t *testing.T) {
 			t.Errorf("read+chat device sees %s: %v", unwanted, names)
 		}
 	}
-	s.SetScopes(dev.ID, []string{"read", "chat", "write"})
+	if ok, err := s.SetScopes(dev.ID, []string{"read", "chat", "write"}); err != nil || !ok {
+		t.Fatalf("SetScopes = %v, %v", ok, err)
+	}
 	names = toolNames(t, connect(t, addr, rt, dev.ID, token))
 	if !names["yy_write_file"] || !names["yy_bash"] {
 		t.Errorf("write scope did not add write tools: %v", names)
@@ -425,7 +427,9 @@ func TestMCPToolListFollowsScopes(t *testing.T) {
 	if names["yy_screen"] {
 		t.Errorf("write device sees yy_screen without desktop scope")
 	}
-	s.SetScopes(dev.ID, []string{"read", "chat", "write", "desktop"})
+	if ok, err := s.SetScopes(dev.ID, []string{"read", "chat", "write", "desktop"}); err != nil || !ok {
+		t.Fatalf("SetScopes = %v, %v", ok, err)
+	}
 	names = toolNames(t, connect(t, addr, rt, dev.ID, token))
 	if !names["yy_screen"] {
 		t.Errorf("desktop scope did not add yy_screen: %v", names)
@@ -777,8 +781,8 @@ func TestRepairSameKeyUpdatesDevice(t *testing.T) {
 	if status != 200 || first.DeviceID == "" {
 		t.Fatalf("first pairing = %d %+v", status, first)
 	}
-	if !s.SetScopes(first.DeviceID, []string{ScopeRead, ScopeChat, ScopeWrite}) {
-		t.Fatal("SetScopes failed")
+	if ok, err := s.SetScopes(first.DeviceID, []string{ScopeRead, ScopeChat, ScopeWrite}); err != nil || !ok {
+		t.Fatalf("SetScopes = %v, %v", ok, err)
 	}
 	second, status := pairAgain("我的手机（新）")
 	if status != 200 || second.DeviceID != first.DeviceID {

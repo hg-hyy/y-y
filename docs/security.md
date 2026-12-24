@@ -119,6 +119,7 @@ Medium 对象（用户文件与目录的默认标签）的写入、改名与删�
   （其他敏感路径靠红线 `SECRET_EXFIL`、审批与路径规则，不是 OS 沙箱）。
 - **网络默认不拦**：见上，`sandbox_network: "block"` 只是代理软约束，不是防火墙。
 - **已标 Low 的位置仍可写**：例如 `%USERPROFILE%\AppData\LocalLow`，内核分不清 yy 的 Low 子进程与其他 Low 进程。
+- **环回控制面不信任本机来源**：远程接管开启后，`GET /devices` 与环回 `DELETE /devices/<id>` 需要进程内随机管理令牌（`X-YY-Admin`），Low 子进程连上 127.0.0.1 也拿不到；手机删除自己走设备令牌（`DELETE /devices/<自身 id>`），中继隧道来的请求仍一律不按环回处理。
 - **不保护命名管道与 COM**：文件与注册表写入受 MIC 约束（Low 写 HKCU/HKLM 被拒绝），命名管道与 COM 对象不在其列。
 - **hooks 与 bash 用同一套沙箱**：`workspace_write` 模式下 `hooks.json` 的命令同样走 OS 沙箱（工作区与临时文件夹
   可写、凭据目录隐藏），仍受运行时程序黑名单与审计约束；`pre_bash` 钩子失败照样拒绝命令，`pre_tool` 钩子失败照样拒绝工具调用。
@@ -179,15 +180,15 @@ Windows 上 shell 因 Low 完整性同样写不了这些 Medium 文件（另有�
    对 `bash`/`bash_async` 的每条简单命令（含嵌套 wrapper 内命令）匹配，**首条命中生效**：`deny` 在所有模式（含 `unsafe`）硬拒并写审计 `file`/`refused`；
    `ask` 除 `unsafe` 外弹窗询问；`allow` 直接放行该命令（跳过能力审批与 shell 写检查，但红线与程序黑名单仍先判）。设置面板「安全」页的「命令规则」卡片可添加、修改、上移/下移、禁用/启用、删除、清空、确认未签名文件。
    **网络域名规则与明文 HTTP**：`%USERPROFILE%\.yy\network_rules.json`（签名）按顺序保存域名模式（如 `example.com`、`*.example.com`、`*`）与 `allow`/`ask`/`deny` 裁决，**首条命中生效**；
-   匹配 `fetch_url`/`browser_open`/`library_add` 的 URL 主机、`ssh`/`ssh_file` 的远端主机，以及 `bash`/`bash_async` 命令文本中所有 `http(s)://` 地址的主机；语义同命令规则（`deny` 全模式硬拒、`ask` 除 `unsafe` 外询问、`allow` 放行）。
-   内置明文策略：任何非回环地址的 `http://`（`fetch_url`/`browser_open`/`library_add`/联网 shell 命令）在所有模式（含 `unsafe`）硬拒，提示改用 https；`https://` 与 `localhost`/`127.0.0.1`/`::1` 的 http 允许；`fetchText`、`library_add` 与浏览器工具执行前还会再做一次检查。设置面板「安全」页的「网络规则」卡片可添加、修改、上移/下移、禁用/启用、删除、清空、确认未签名文件。
+   匹配 `fetch_url`/`browser_open`/`library_add` 的 URL 主机、`ssh`/`ssh_file` 的远端主机（IPv6 字面量、`user@host:port`、`[v6]:port` 与 `~/.ssh/config` 的 `Host` 别名按规范化主机和解析后的 `HostName` 一并匹配），以及 `bash`/`bash_async` 命令文本中所有 `http(s)://` 地址的主机与 `curl`/`wget`/`nc`/`netcat`/`ftp`/`scp`/`sftp` 的传输目标（含省略 scheme 的裸主机/端口，如 `curl 1.2.3.4/x`、`scp a.txt host:/x`）；语义同命令规则（`deny` 全模式硬拒、`ask` 除 `unsafe` 外询问、`allow` 放行）。
+   内置明文策略：任何非回环地址的 `http://`（`fetch_url`/`browser_open`/`library_add`/联网 shell 命令，含 curl/wget 省略 scheme 时默认的明文传输目标）在所有模式（含 `unsafe`）硬拒，提示改用 https；`https://` 与 `localhost`/`127.0.0.1`/`::1` 的 http 允许；`fetchText` 首跳与每次重定向都查 `guard.DecideHost`（`run_script` 的 `fetch` 共用同一函数，首跳同样受网络规则约束），`library_add` 与浏览器工具执行前还会再做一次检查。设置面板「安全」页的「网络规则」卡片可添加、修改、上移/下移、禁用/启用、删除、清空、确认未签名文件。
    **外挂 MCP 与外部 CLI**：`mcp__<server>__<tool>` 与内置工具过同一张红线表——先解包网关（`call_tool` 的 `tool` + `arguments`）与 agent-desktop 的 compact 参数（`desktop_act`/`desktop_observe` 的 `command` + `arguments`、`desktop_batch` 的 `steps`），再按对应 `desktop_*` 规则判定：
    `desktop_type`/`desktop_set-value`/`desktop_clipboard-set` 的文本按 `explainText` 检查，`desktop_press`/`desktop_key-down`/`desktop_key-up` 的组合键按 `desktopChordRefusal`（含 `ctrl`/`alt`/`shift`/`win` 别名）判定；带 `force:true` 硬拒（`DESKTOP_FORCE_CHORD`），带 `headed:true` 硬拒（`MCP_HEADED_SESSION`），`desktop_sandbox-exec` 硬拒（`DESKTOP_SANDBOX_EXEC`）。
    `bash`/`bash_async` 命令行里调用外挂 CLI（`dbx`、`playwright-cli`、`agent-desktop`，含 `powershell -Command`/`cmd /c`/`bash -c` 包装内）按子命令分档：只读子命令放行（`dbx doctor|capabilities|context|version|connections list|schema list|schema describe|query`（不带 `--allow-writes`）、`playwright-cli snapshot|screenshot|console|network|list|tabs|status`、`agent-desktop version|status|permissions`，以及带 `--help`/`-h` 的调用），写库/点击/输入/安装/删除等其余子命令在 `unsafe` 之外询问（`auto` 也询问）；`dbx --allow-dangerous-sql` 硬拒（`DBX_DANGEROUS_SQL`，通用兜底码 `EXTERNAL_CLI_RED_LINE`）。
    只看每段命令的首个程序名（跳过环境变量赋值、`env`/`sudo` 一类前缀与选项），普通命令不受影响；这是命令文本层面的启发式，红线虽做了命令名后缀归一化、`$IFS`/续行展开、`Start-Process` 内层递归、PowerShell 别名/管道与 `.NET` 删除/写入识别，编码、脚本或运行时拼出的路径仍可绕过，真正的隔离边界仍是上面的沙箱与审批。
 2. **路径规则与能力审批**：
    - `bash` 在非 `unsafe` 模式下先过两条命令文本检查：通过 Windows 输入 API 模拟键鼠 → 询问并提示改用 `desktop_*`；
-     写工作区外的路径 → 询问（原因显示工作区根）。命中时不走后面的能力默认放行，也不能被记住或始终允许。
+     写工作区外的路径 → 询问（原因显示工作区根；PowerShell 的 Set-Content/Add-Content/Clear-Content/New-Item/Copy-Item/Move-Item/Rename-Item/Remove-Item 及其内置别名 `sc`/`ac`/`clc`/`ni`/`cpi`/`mi`/`rni`/`ri` 与全名同判）。命中时不走后面的能力默认放行，也不能被记住或始终允许。
    - 先看路径规则（只对带本地路径的调用：`read_file`/`rg`/`write_file`/`edit_file`）：规则拒绝直接硬拒（不弹窗，写审计）；规则询问则弹窗并显示规则 id 与原因（`unsafe` 不弹）；用户规则允许的路径直接放行；仅由默认规则放行的读（工作区外）在 `ask` 下询问。路径规则不依赖工作区根是否为空：未提供根（`Root == ""`）时 floor 规则照常判定，写系统路径仍硬拒（`floor-windows` 等）。
    - `fetch_url` 与 `library_add` 的 URL 带凭据形态（`token=`/`password=`/`key=`/`secret=`、`.env`、`id_rsa` 等，`policy.MentionsSecrets`）时在 `unsafe` 之外一律询问，不能被「本会话记住」或「始终允许」。
    - 资料库工具：`library_add`（写 + 联网）与 `library_index`（写）需审批且不能被记住，`library_search`/`library_open` 只读（工作区内）；`library_add` 写入前经沙箱写检查（工作区落在 yy 数据目录时拒绝），抓取与每次重定向都查 `guard.DecideHost`（`ask`/`deny` 直接拒绝）；网页内容按不可信文本存入工作区 `.yy/library/`（不注入提示词，只有 `library_open`/`library_search` 的结果进入对话）。
@@ -313,7 +314,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
   `%USERPROFILE%\AppData\LocalLow\yy\`：首次进入时从 `~/.yy` 复制设置类文件（`config.json`、`hooks.json` 及其 `.sig`、
   `approvals.json`、`standing_rules.json`、`models.json`、`auth.json`、`AGENTS.md` 等）与 `skills/`、`commands/`、`memory/`、`memories/`；
   会话、快照、工作区、留底与审计链不复制，在该配置档下从空开始（`sessions/`、`snapshots/`、`workspace/`、`audit.jsonl`、
-  `seal.key`、`audit.key`、`audit.anchor`、`audit.lock`、`locks/` 都在 `AppData\LocalLow\yy\` 下，签名与审计校验针对该目录）。
+  `seal.key`、`audit.key`、`audit.anchor`、`audit.lock`、`locks/` 都在 `AppData\LocalLow\yy\` 下，签名与审计校验针对该目录）。首次播种时会把 `%LOCALAPPDATA%\yy\seal.key` 复制进低完整性配置档，让随设置一起复制的 `.sig` 仍能验签（DPAPI 在同一账户的低完整性令牌下可解开同一把密钥），避免复制来的 `config.json`/`hooks.json`/`standing_rules.json` 验签失败而静默回退默认配置、停用原有 hooks；`auth.json` 也复制（DPAPI 封装，只影响该独立配置档）。
   mygo 自己的数据/缓存/日志目录（`mygo/`、`logs/`）同样指到该配置档。这是独立的聊天空间：`~/.yy` 里原有聊天与项目不会出现，
   项目目录若仍在普通位置则对该进程只读（文件工具写入会失败）；从普通桌面或终端启动 yy 仍使用 `~/.yy`。
   默认工作区失败即关闭的规则不变，低完整性下默认工作区是 `AppData\LocalLow\yy\workspace`。
@@ -385,7 +386,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 右侧面板浏览器 | 系统 WebView2 | 显示网页；网页内容同样可能含提示词注入；用户手动输入地址不经过模型，浏览器工具由模型调用并经审批 |
 | 右侧面板终端 | 本机 shell（Windows 为 ConPTY）或 SSH 终端标签（PTY + 缩放），当前用户权限，本机终端工作目录为当前会话文件夹或默认工作区 | 用户手动操作，不是模型工具；不经审批、不在文件沙箱/红线内；关闭标签、切换或删除聊天、退出时结束 shell |
 
-`internal/app` 的审批中间件之内还有一层**稳定性护栏**（`internal/resilience` + `resilience.go`）：只读工具遇瞬时失败按 1s/5s/30s 退避重试，连续 3 次后熔断 60 秒；有副作用的调用把 CallID 与参数摘要记入会话目录 `sideeffects.jsonl`，同一 CallID 只执行一次，失败项进死信记录；同一工具同一参数在 10 分钟窗口内换 CallID 再发会被识别：`write_file`/`edit_file` 重放记录结果，其余工具首次拒绝、原样再发一次才确认执行，但若中间有成功的 `write_file`/`edit_file`（改了工作区）则该调用视为新动作直接执行。它位于审批之后，重试或重放已批准的调用不会再次弹窗，也绕不过红线与拒绝；`cost.max_per_turn_usd` 只限制单轮花费，不改变权限。
+`internal/app` 的审批中间件之内还有一层**稳定性护栏**（`internal/resilience` + `resilience.go`）：只读工具遇瞬时失败按 1s/5s/30s 退避重试，连续 3 次后熔断 60 秒；有副作用的调用把 CallID 与参数摘要记入会话目录 `sideeffects.jsonl`，同一 CallID 只执行一次，失败项进死信记录；同一工具同一参数在 10 分钟窗口内换 CallID 再发会被识别：`write_file`/`edit_file` 重放记录结果，其余工具首次拒绝、原样再发一次才确认执行，但若中间有成功的 `write_file`/`edit_file` 或 `bash`（命令可能改写工作区，失败的 `bash` 不算）则该调用视为新动作直接执行。它位于审批之后，重试或重放已批准的调用不会再次弹窗，也绕不过红线与拒绝；`cost.max_per_turn_usd` 只限制单轮花费，不改变权限。
 
 右侧面板 Diff 的 git 来源（未暂存 / 已暂存 / 对 HEAD / 对分支 / 工作树 vs 基线）是只读查看，不挂给模型，也不写仓库。所有调用走同一封装（`runGitReadOnly`）：子命令白名单只有 `diff` 与 `rev-parse`，参数数组直接交给 git（不经 shell 拼接），固定带 `--no-optional-locks`（不抢 index 锁）、`--no-pager`、`--no-ext-diff` 与 `--no-textconv`（仓库自己的 `diff.external` / textconv 配置不会被执行），分支名先过 `validWorktreeBase`（拒绝 `-` 开头、`..`、`@{`、空白等选项与范围写法）再经 `rev-parse --verify <ref>^{commit}` 确认存在，修订之后以 `--` 结束；60 秒超时，标准输出超过 8 MiB 即停止并提示「改动太大」，不整份读入内存。<!-- commitment:git-readonly -->
 
@@ -484,7 +485,7 @@ CI 的 `Gates` 作业是必需门禁，每次 push 与 pull request 都运行 `i
 
 ## 8. 远程面（远程接管，方案 A）
 
-远程接管默认关闭，只有桌面窗口进程在 设置 › 安全 › 信任与记录 ›「远程接管」显式打开并保存后才监听；默认只绑 `127.0.0.1`，非环回地址必须带 TLS（自签证书自动生成或自定义证书），否则拒绝启动。<!-- commitment:remote-default-off --><!-- commitment:remote-tls-required -->
+远程接管默认关闭，只有桌面窗口进程在 设置 › 安全 › 信任与记录 ›「远程接管」显式打开并保存后才监听；默认只绑 `127.0.0.1`，非环回地址必须带 TLS（自签证书自动生成或自定义证书），否则拒绝启动。环回管理接口（`GET /devices`、环回 `DELETE /devices/<id>`）除来源为环回外还要求请求头 `X-YY-Admin` 携带本进程启动时随机生成的管理令牌（只存内存、不落盘、不传给子进程；桌面界面直接调用进程内方法，不经 HTTP），Low 子进程等本机其他进程拿不到令牌，不能经环回控制面代写设备配置。<!-- commitment:remote-default-off --><!-- commitment:remote-tls-required -->
 
 远程回合固定 `AskAll`，没有任何接口能把它切到 `Unsafe` 或修改审批模式、沙箱、信任；远程 MCP 工具面只有只读 / 写 / 聊天 / 桌面四类工具（`remote.ToolScopes()` 单表），没有设置类工具。<!-- commitment:remote-no-unsafe -->
 
@@ -492,7 +493,7 @@ CI 的 `Gates` 作业是必需门禁，每次 push 与 pull request 都运行 `i
 
 同一会话的其他已配对设备可以只读跟随回合（`yy_turn` 按 `session_id`、`/events?session=`），但审批与提问只能由发起该回合的设备回答，其他设备的 `yy_approve`/`yy_answer` 一律 `forbidden`；远程回合的用户消息、文本增量、工具调用都只经已鉴权的设备连接传输。
 
-设备令牌只在配对响应里出现一次，`~/.yy/devices.json` 只存 SHA-256 哈希并用 `seal.SignFile` 签名；文件被改动或签名不符时全部设备被忽略、令牌一律 401；桌面移除设备后旧令牌立即 401。<!-- commitment:remote-token-hash -->
+设备令牌只在配对响应里出现一次，`~/.yy/devices.json` 只存 SHA-256 哈希并用 `seal.SignFile` 签名；文件被改动或签名不符时全部设备被忽略、令牌一律 401；桌面移除设备后旧令牌立即 401：撤销、降权与配对都先把新内容写入临时文件并 fsync 后原子改名、再原子更新 `.sig`，签名失败时回滚旧正文与旧签名，落盘成功后才改内存，写盘失败返回错误且设备保持原状；一次性配对码只在设备保存成功后才消费。<!-- commitment:remote-token-hash -->
 
 ### 8.1 盲中继（`yy-relay/1`）
 
@@ -502,7 +503,7 @@ CI 的 `Gates` 作业是必需门禁，每次 push 与 pull request 都运行 `i
 
 中继下发的 ticket 32 字节随机、默认 TTL 20 s、常量时间比较且一次性（重放拒绝）；每主机与全局流配额超限回 `busy`；心跳连续两次缺失断开；同 keyHash 的新连接替旧并回 `replaced`。
 
-隧道监听器（`127.0.0.1:0`）上的请求 `RemoteAddr` 固定为 `relay-tunnel`，因此永不继承环回信任：`GET /devices` 与 `DELETE /devices/<id>` 经中继仍是 403，配对与鉴权规则与直连一致。
+隧道监听器（`127.0.0.1:0`）上的请求 `RemoteAddr` 固定为 `relay-tunnel`，因此永不继承环回信任：`GET /devices` 与 `DELETE /devices/<id>` 经中继仍是 403（直连环回同样需要管理令牌 `X-YY-Admin`），配对与鉴权规则与直连一致。
 
 信任边界：中继是半可信的——它能看到 keyHash、流元数据、来源 IP 与流量大小/时序，也能拒绝服务；它看不到聊天、工具调用、审批或设备令牌，也无法冒充主机或设备。中继自身必须跑在 TLS 下（反代或 `-tls-cert/-tls-key`），否则 `RELAY_TOKEN` 与 ticket 会在首跳暴露。
 

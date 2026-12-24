@@ -88,3 +88,36 @@ func TestSignFileRoundTrip(t *testing.T) {
 		t.Fatalf("RemoveFile on a missing file: %v", err)
 	}
 }
+
+// TestCopiedSealKeyVerifiesSeed checks that copying seal.key to another state
+// folder (as the low-integrity profile seeding does) lets files signed under
+// the original folder verify there.
+func TestCopiedSealKeyVerifiesSeed(t *testing.T) {
+	normal := t.TempDir()
+	t.Setenv("LOCALAPPDATA", normal)
+	t.Setenv("XDG_CACHE_HOME", normal)
+	path := filepath.Join(t.TempDir(), "hooks.json")
+	data := []byte(`{"pre_tool":"exit 1"}`)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SignFile(path, data); err != nil {
+		t.Fatalf("SignFile: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(normal, "yy", keyFileName))
+	if err != nil {
+		t.Fatalf("seal key: %v", err)
+	}
+	low := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(low, "yy"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(low, "yy", keyFileName), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LOCALAPPDATA", low)
+	t.Setenv("XDG_CACHE_HOME", low)
+	if !VerifyFile(path, data) {
+		t.Fatal("a file signed with the normal key does not verify under the copied key")
+	}
+}

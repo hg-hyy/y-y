@@ -18,7 +18,9 @@ func TestScreenToolReportsOriginalSize(t *testing.T) {
 	s, _, rt := newTestServer(t, host, nil)
 	addr := s.Listening()
 	dev, token, _ := pairDevice(t, s, rt, addr, "phone")
-	s.SetScopes(dev.ID, []string{"read", "chat", "desktop"})
+	if ok, err := s.SetScopes(dev.ID, []string{"read", "chat", "desktop"}); err != nil || !ok {
+		t.Fatalf("SetScopes = %v, %v", ok, err)
+	}
 	cs := connect(t, addr, rt, dev.ID, token)
 	text, err := callText(t, cs, "yy_screen", map[string]any{})
 	if err != nil {

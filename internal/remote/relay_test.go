@@ -89,14 +89,25 @@ func TestRelayTunnelListenerIsNeverLoopback(t *testing.T) {
 		t.Fatalf("tunnel addr = %q, listening = %q", tun, s.Listening())
 	}
 	hc := &http.Client{Transport: rt}
-	// Direct loopback access to /devices is allowed, as before.
-	res, err := hc.Get("http://" + s.Listening() + "/devices")
+	// Direct loopback access to /devices needs the per-process admin token;
+	// without it even a local caller is refused.
+	noTok, err := hc.Get("http://" + s.Listening() + "/devices")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = noTok.Body.Close()
+	if noTok.StatusCode != http.StatusForbidden {
+		t.Fatalf("loopback /devices without token = %d, want 403", noTok.StatusCode)
+	}
+	req, _ := http.NewRequest(http.MethodGet, "http://"+s.Listening()+"/devices", nil)
+	req.Header.Set("X-YY-Admin", s.AdminToken())
+	res, err := hc.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		t.Fatalf("loopback /devices = %d", res.StatusCode)
+		t.Fatalf("loopback /devices with admin token = %d", res.StatusCode)
 	}
 	// The same request arriving through the tunnel listener comes from a
 	// phone: it must be refused, never treated as loopback.

@@ -175,12 +175,29 @@ func TestBreakerOpensAndRecovers(t *testing.T) {
 	if ok, _ := b.Allow("fetch_url", after); !ok {
 		t.Fatal("trial call after cooldown was blocked")
 	}
+	// While the trial is in flight every other caller fails fast.
+	if ok, wait := b.Allow("fetch_url", after); ok || wait != 60*time.Second {
+		t.Fatalf("second Allow during the trial = %v, %s; want false, 60s", ok, wait)
+	}
+	if ok, wait := b.Allow("fetch_url", after.Add(time.Second)); ok || wait != 59*time.Second {
+		t.Fatalf("Allow during the trial = %v, %s; want false, 59s", ok, wait)
+	}
 	if !b.Fail("fetch_url", after) {
 		t.Fatal("failing trial did not reopen the breaker")
 	}
 	if ok, _ := b.Allow("fetch_url", after.Add(time.Second)); ok {
 		t.Fatal("breaker allowed a call right after a failed trial")
 	}
+	// A trial that never reports back does not block the tool forever: once
+	// the probe window passes, a fresh trial is allowed.
+	after2 := after.Add(60*time.Second + time.Second)
+	if ok, _ := b.Allow("fetch_url", after2); !ok {
+		t.Fatal("trial call after second cooldown was blocked")
+	}
+	if ok, _ := b.Allow("fetch_url", after2.Add(61*time.Second)); !ok {
+		t.Fatal("stale trial never expired")
+	}
+	b.Succeed("fetch_url")
 	// Second cooldown: a successful trial clears the breaker.
 	later := after.Add(61 * time.Second)
 	if ok, _ := b.Allow("fetch_url", later); !ok {
@@ -413,6 +430,50 @@ func TestLedgerDigestIndex(t *testing.T) {
 	}
 	if p := l2.Prior("missing"); p != nil {
 		t.Fatalf("Prior(missing) = %+v, want nil", p)
+	}
+}
+
+// TestWrittenSinceBashRewrite checks that a successful bash call after a
+// duplicate outcome invalidates the stale replay, while a failed bash does
+// not.
+func TestWrittenSinceBashRewrite(t *testing.T) {
+	l, err := OpenLedger(filepath.Join(t.TempDir(), "sideeffects.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	now := time.Unix(7000, 0)
+	d := Digest(`{"path":"a.txt","content":"x"}`)
+	if _, err := l.Begin("w1", "write_file", d, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Complete("w1", "Wrote a.txt", false, now); err != nil {
+		t.Fatal(err)
+	}
+	dup := l.Duplicate("write_file", d, now, 10*time.Minute)
+	if dup == nil {
+		t.Fatal("no duplicate outcome recorded")
+	}
+	if l.WrittenSince(dup) {
+		t.Fatal("WrittenSince with nothing after the duplicate = true")
+	}
+	if _, err := l.Begin("b1", "bash", Digest(`{"command":"rm a.txt"}`), now); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Complete("b1", "Error: exit status 1", true, now); err != nil {
+		t.Fatal(err)
+	}
+	if l.WrittenSince(dup) {
+		t.Fatal("failed bash counted as a workspace write")
+	}
+	if _, err := l.Begin("b2", "bash", Digest(`{"command":"echo y > a.txt"}`), now); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Complete("b2", "ok", false, now); err != nil {
+		t.Fatal(err)
+	}
+	if !l.WrittenSince(dup) {
+		t.Fatal("successful bash after the duplicate did not invalidate it")
 	}
 }
 
