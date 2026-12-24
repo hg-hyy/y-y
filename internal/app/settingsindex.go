@@ -63,29 +63,12 @@ func settingsIndex() []settingsSpot {
 	shortcuts := [2]string{"Shortcuts", "快捷键"}
 	b.card(settingsGeneralTab, none, general, empty, shortcuts)
 	for _, t := range [][2]string{
+		{"Filter shortcuts", "筛选快捷键"},
 		{"Send message", "发送消息"},
 		{"Voice input", "语音输入"},
 		{"Show window", "显示窗口"},
 		{"New chat", "新建聊天"},
 		{"Stop task", "停止任务"},
-	} {
-		b.row(settingsGeneralTab, none, general, empty, shortcuts, t)
-	}
-	startup := [2]string{"Startup", "启动"}
-	b.card(settingsGeneralTab, none, general, empty, startup)
-	b.row(settingsGeneralTab, none, general, empty, startup, [2]string{"Start on login", "开机启动"})
-	notify := [2]string{"Notifications", "通知"}
-	b.card(settingsGeneralTab, none, general, empty, notify)
-	for _, t := range [][2]string{
-		{"Desktop notifications", "桌面通知"},
-		{"Notification sound", "提示音"},
-	} {
-		b.row(settingsGeneralTab, none, general, empty, notify, t)
-	}
-	windowKeys := [2]string{"Window shortcuts", "窗口快捷键"}
-	b.card(settingsGeneralTab, none, general, empty, windowKeys)
-	for _, t := range [][2]string{
-		{"Filter shortcuts", "筛选快捷键"},
 		{"Stop generating", "停止生成"},
 		{"Search in chats", "在聊天中搜索"},
 		{"Open settings", "打开设置"},
@@ -99,7 +82,18 @@ func settingsIndex() []settingsSpot {
 		{"Voice input toggle", "语音输入开关"},
 		{"Reset to defaults", "恢复默认"},
 	} {
-		b.row(settingsGeneralTab, none, general, empty, windowKeys, t)
+		b.row(settingsGeneralTab, none, general, empty, shortcuts, t)
+	}
+	startup := [2]string{"Startup", "启动"}
+	b.card(settingsGeneralTab, none, general, empty, startup)
+	b.row(settingsGeneralTab, none, general, empty, startup, [2]string{"Start on login", "开机启动"})
+	notify := [2]string{"Notifications", "通知"}
+	b.card(settingsGeneralTab, none, general, empty, notify)
+	for _, t := range [][2]string{
+		{"Desktop notifications", "桌面通知"},
+		{"Notification sound", "提示音"},
+	} {
+		b.row(settingsGeneralTab, none, general, empty, notify, t)
 	}
 	b.card(settingsGeneralTab, none, general, empty, [2]string{"Persona", "人设"})
 	b.card(settingsGeneralTab, none, general, empty, [2]string{"Instructions", "用户指令"})

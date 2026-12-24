@@ -1,8 +1,8 @@
 // The General page's preference cards beyond the original ones: the
-// window shortcuts (bound to the keys the window itself handles), the
-// persona, the user instructions file, the follow-up suggestions switch
-// and the file-change steps switch. They sit below Notifications and
-// above Updates.
+// shortcuts card (the system-wide keys and the window keys under one
+// filter), the persona, the user instructions file, the follow-up
+// suggestions switch and the file-change steps switch. They sit below
+// Notifications and above Updates.
 package app
 
 import (
@@ -23,27 +23,38 @@ func prefsHintStyle() s.Attr {
 	return s.Of(s.FontSize(11.5), s.TextColor(fgFaint))
 }
 
-// settingsWindowShortcuts is the card of the shortcuts that work while yy
-// has the focus: a filter over the rows and one recorder per action.
-func (a *app) settingsWindowShortcuts() {
+// settingsShortcuts is the card of every shortcut yy takes: the ones the
+// settings pick from a list, the system-wide ones and the keys that work
+// while yy has the focus, all under one filter.
+func (a *app) settingsShortcuts() {
 	p := a.prefsUI()
-	rows := []struct {
-		en, zh string
-		sig    *ui.Signal[ui.KeyShortcut]
-	}{
-		{"Stop generating", "停止生成", p.stopRun},
-		{"Search in chats", "在聊天中搜索", p.search},
-		{"Open settings", "打开设置", p.settings},
-		{"Toggle sidebar", "切换侧栏", p.sidebar},
-		{"Toggle panel", "切换面板", p.panel},
-		{"Full screen", "全屏", p.fullScreen},
-		{"Screenshot", "截图", p.screenshot},
-		{"Previous chat", "上一个聊天", p.prevChat},
-		{"Next chat", "下一个聊天", p.nextChat},
-		{"Locate current chat", "定位当前聊天", p.locateChat},
-		{"Voice input toggle", "语音输入开关", p.voiceToggle},
+	// shortcutRow is one line of the card: a drop-down of choices, or a
+	// recorder of any key; both languages of the name feed the filter.
+	type shortcutRow struct {
+		en, zh  string
+		choice  *ui.Signal[string]
+		options []choiceOption
+		key     *ui.Signal[ui.KeyShortcut]
 	}
-	settingsCard(tr("Window shortcuts", "窗口快捷键"), func() {
+	rows := []shortcutRow{
+		{"Send message", "发送消息", a.fSendKey, sendKeyOptions, nil},
+		{"Voice input", "语音输入", a.fVoiceKey, voiceKeyOptions, nil},
+		{"Show window", "显示窗口", nil, nil, a.fToggleKey},
+		{"New chat", "新建聊天", nil, nil, a.fNewChatKey},
+		{"Stop task", "停止任务", nil, nil, a.fStopKey},
+		{"Stop generating", "停止生成", nil, nil, p.stopRun},
+		{"Search in chats", "在聊天中搜索", nil, nil, p.search},
+		{"Open settings", "打开设置", nil, nil, p.settings},
+		{"Toggle sidebar", "切换侧栏", nil, nil, p.sidebar},
+		{"Toggle panel", "切换面板", nil, nil, p.panel},
+		{"Full screen", "全屏", nil, nil, p.fullScreen},
+		{"Screenshot", "截图", nil, nil, p.screenshot},
+		{"Previous chat", "上一个聊天", nil, nil, p.prevChat},
+		{"Next chat", "下一个聊天", nil, nil, p.nextChat},
+		{"Locate current chat", "定位当前聊天", nil, nil, p.locateChat},
+		{"Voice input toggle", "语音输入开关", nil, nil, p.voiceToggle},
+	}
+	settingsCard(tr("Shortcuts", "快捷键"), func() {
 		ui.TextInput(p.shortcutFilter).
 			Placeholder(tr("Filter shortcuts", "筛选快捷键")).
 			Label(tr("Filter shortcuts", "筛选快捷键")).
@@ -56,10 +67,19 @@ func (a *app) settingsWindowShortcuts() {
 				if q != "" && !strings.Contains(strings.ToLower(row.en), q) && !strings.Contains(row.zh, q) {
 					continue
 				}
-				a.shortcutRecorderRow(tr(row.en, row.zh), row.sig)
+				label := tr(row.en, row.zh)
+				if row.options != nil {
+					settingsRow(label, func() { a.settingsSelect(row.choice, row.options, label) })
+					continue
+				}
+				a.shortcutRecorderRow(label, row.key)
 			}
 		})
-		ui.Text(tr("These keys work while yy is focused.", "这些快捷键在 yy 窗口有焦点时生效。")).
+		for _, issue := range a.shortcutIssues.Get() {
+			ui.Text(shortcutIssueText(issue)).Style(s.FontSize(11.5), s.TextColor(fgDanger))
+		}
+		ui.Text(tr("Show window, New chat, Voice input and Stop task work anywhere; the other keys work while yy is focused.",
+			"显示窗口、新建聊天、语音输入与停止任务在任何地方生效；其余快捷键在 yy 窗口有焦点时生效。")).
 			Style(prefsHintStyle())
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
 			ui.Button(tr("Reset to defaults", "恢复默认")).OnClick(a.resetShortcutForm).

@@ -119,13 +119,11 @@ func TestShortcutRecorderCapturesKeys(t *testing.T) {
 	}
 	tt.Frame()
 	// The Reply style card sits above the shortcuts, so the Show window
-	// field starts below the fold of the 620-high dialog.
+	// field starts below the fold of the 620-high dialog; clickInSettings
+	// scrolls the merged Shortcuts card to the row.
 	tt.Scroll(ui.Point{X: 560, Y: 400}, 0, 200)
 	tt.Frame()
-	if err := tt.Click("Show window"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	clickInSettings(t, tt, "Show window")
 	if len(f.unregistered) == 0 {
 		t.Fatal("recording a shortcut did not pause the global keys")
 	}
@@ -159,10 +157,7 @@ func TestShortcutRecorderCapturesKeys(t *testing.T) {
 	tt.Frame()
 	tt.Scroll(ui.Point{X: 560, Y: 400}, 0, 200)
 	tt.Frame()
-	if err := tt.Click("Stop task"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	clickInSettings(t, tt, "Stop task")
 	tt.Key(0, ui.KeyBackspace)
 	tt.Frame()
 	if !a.fStopKey.Peek().IsZero() {

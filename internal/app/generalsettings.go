@@ -30,20 +30,7 @@ func (a *app) settingsGeneral() {
 			})
 		})
 		a.settingsReplyStyle()
-		settingsCard(tr("Shortcuts", "快捷键"), func() {
-			settingsRow(tr("Send message", "发送消息"), func() {
-				a.settingsSelect(a.fSendKey, sendKeyOptions, tr("Send message", "发送消息"))
-			})
-			settingsRow(tr("Voice input", "语音输入"), func() {
-				a.settingsSelect(a.fVoiceKey, voiceKeyOptions, tr("Voice input", "语音输入"))
-			})
-			a.shortcutRecorderRow(tr("Show window", "显示窗口"), a.fToggleKey)
-			a.shortcutRecorderRow(tr("New chat", "新建聊天"), a.fNewChatKey)
-			a.shortcutRecorderRow(tr("Stop task", "停止任务"), a.fStopKey)
-			for _, issue := range a.shortcutIssues.Get() {
-				ui.Text(shortcutIssueText(issue)).Style(s.FontSize(11.5), s.TextColor(fgDanger))
-			}
-		})
+		a.settingsShortcuts()
 		settingsCard(tr("Startup", "启动"), func() {
 			settingsToggleRow(tr("Start on login", "开机启动"), a.fOpenAtLogin)
 		})
@@ -51,7 +38,6 @@ func (a *app) settingsGeneral() {
 			settingsToggleRow(tr("Desktop notifications", "桌面通知"), a.fNotify)
 			settingsToggleRow(tr("Notification sound", "提示音"), a.fSound)
 		})
-		a.settingsWindowShortcuts()
 		a.settingsPersona()
 		a.settingsInstructions()
 		a.settingsFollowUps()
@@ -82,8 +68,10 @@ func (a *app) settingsSelect(value *ui.Signal[string], options []choiceOption, l
 	a.settingsSelectWidth(value, options, label, settingsSelectW)
 }
 
-// settingsSelectW is the width of a settings drop-down; wide enough for the
-// longest option name without leaving a gap beside it.
+// settingsSelectW is the width of the controls at the right of a settings
+// row: the drop-downs and the shortcut recorders share it, so the column
+// lines up; wide enough for the longest option name without leaving a gap
+// beside it.
 const settingsSelectW = 160
 
 // settingsSelectWidth is a settingsSelect of a given width, for places
@@ -105,8 +93,8 @@ func (a *app) settingsSelectWidth(value *ui.Signal[string], options []choiceOpti
 		s.Justify(s.Center), s.Gap(6))
 }
 
-// shortcutRecorderRow is a settings row whose field records a system-wide
-// shortcut from the keys pressed.
+// shortcutRecorderRow is a settings row whose field records a shortcut
+// from the keys pressed: the system-wide ones, and the window ones.
 func (a *app) shortcutRecorderRow(label string, value *ui.Signal[ui.KeyShortcut]) {
 	settingsRow(label, func() {
 		ui.ShortcutRecorder(value).Label(label).
@@ -120,7 +108,7 @@ func (a *app) shortcutRecorderRow(label string, value *ui.Signal[ui.KeyShortcut]
 				}
 				a.applyGlobalShortcuts()
 			}).
-			Style(s.Width(220), s.Height(32))
+			Style(s.Width(settingsSelectW), s.MinWidth(settingsSelectW), s.Height(32))
 	})
 }
 

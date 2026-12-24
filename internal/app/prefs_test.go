@@ -204,6 +204,84 @@ func TestWindowShortcutSettingsSaveAndReset(t *testing.T) {
 	}
 }
 
+// TestShortcutsAreOneCardWithOneWidth checks the shortcuts sit in one
+// card: there is no Window shortcuts card of its own, the filter covers
+// the rows of both kinds, and the drop-downs and recorders at the right
+// share one width so the column lines up.
+func TestShortcutsAreOneCardWithOneWidth(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("Window shortcuts") {
+		t.Fatalf("the window shortcuts still have a card of their own: %q", tt.Texts())
+	}
+	titles := 0
+	for _, s := range tt.Texts() {
+		if s == "Shortcuts" {
+			titles++
+		}
+	}
+	if titles != 1 {
+		t.Fatalf("the general page has %d Shortcuts cards, want 1", titles)
+	}
+	// The filter narrows both the drop-down rows and the recorder rows.
+	if err := tt.Focus("Filter shortcuts"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("message")
+	tt.Frame()
+	exact := func(want string) bool {
+		for _, s := range tt.Texts() {
+			if s == want {
+				return true
+			}
+		}
+		return false
+	}
+	if !exact("Send message") || exact("Voice input") || exact("Show window") || exact("Stop generating") {
+		t.Fatalf("the filter did not narrow every row: %q", tt.Texts())
+	}
+	a.prefsUI().shortcutFilter.Set("")
+	tt.Frame()
+	// Bring a drop-down row and a recorder row into view together and
+	// compare the boxes of their controls (the nodes holding a value, not
+	// the row labels beside them).
+	control := func(name string) (ui.Rect, bool) {
+		for _, info := range tt.AccessAll() {
+			if info.Name == name && info.Value != "" && info.Bounds.W > 0 {
+				return info.Bounds, true
+			}
+		}
+		return ui.Rect{}, false
+	}
+	var sel, rec ui.Rect
+	for i := 0; i < 40; i++ {
+		sm, ok1 := control("Send message")
+		sw, ok2 := control("Show window")
+		if ok1 && ok2 && sm.H > 0 && sw.H > 0 {
+			sel, rec = sm, sw
+			break
+		}
+		tt.Scroll(ui.Point{X: 560, Y: 400}, 0, 100)
+		tt.Frame()
+	}
+	if sel.W == 0 || rec.W == 0 {
+		t.Fatal("could not bring the send message and show window rows into view together")
+	}
+	if sel.W != rec.W || sel.X != rec.X {
+		t.Fatalf("the send message drop-down is %v and the show window recorder %v, want the same width and left edge", sel, rec)
+	}
+	if want := float32(settingsSelectW); sel.W != want {
+		t.Fatalf("the shortcut controls are %.1f wide, want %d", sel.W, settingsSelectW)
+	}
+}
+
 // TestShortcutFilterNarrowsRows checks the filter over the window
 // shortcuts leaves only the rows whose name holds the words typed.
 func TestShortcutFilterNarrowsRows(t *testing.T) {
