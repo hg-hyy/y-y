@@ -369,7 +369,8 @@ cmd/yyrelay 142 70
 # internal/app prod 43617 -> 43635: the shell rules note helper (shellnote.go) and baseInstructions wiring.
 # internal/app test 42738 -> 42773: TestInstructionsSwitch trims the shell note before the 1,700 budget and TestGoldenPromptVersionIgnoresShellNote locks the shell-free fingerprint.
 # internal/app prod 43635 -> 44077, test 42773 -> 43359: the diff minimap paints the file's lines, marks and view box, the viewer keeps its horizontal bar under the app's scroll bar column, and the split sides keep the share they were dragged to; added files show as pills in the composer and are sent to the model, file rows open in the system explorer, and quitting with edited documents normalizes line endings before it asks; the shortcuts are one card whose drop-downs and recorders share one width.
-internal/app 44077 43359
+# internal/app prod 44077 -> 44105, test 43359 -> 43393: the path tip brings its own card ground, the minimap marks changes with a tint and a narrow bar instead of a block, the activity strip drops its rotating copy, and the diff split folds the sidebar away for as long as it shows, widening the panel and bringing both back after.
+internal/app 44105 43393
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

@@ -15,14 +15,17 @@ import (
 
 // The diff minimap's sizes: its column beside the diff, the room above and
 // below its marks, the shortest the view's box gets, the thinnest a mark
-// is drawn, and the text's own: the height of a row of bars, the shortest
-// a bar gets, the most rows painted, and the columns a bar's full width
-// stands for.
+// is drawn, the width of the bar a change draws at the column's edge, the
+// tint it lays over its lines, and the text's own: the height of a row of
+// bars, the shortest a bar gets, the most rows painted, and the columns a
+// bar's full width stands for.
 const (
 	diffMiniW       float32 = 56
 	diffMiniInset   float32 = 4
 	diffMiniBoxMin  float32 = 10
 	diffMiniMarkMin float32 = 3
+	diffMiniMarkW   float32 = 3
+	diffMiniTint    float32 = 0.14
 	diffMiniRowStep float32 = 2.5
 	diffMiniBarMin  float32 = 1.5
 	diffMiniMaxRows         = 600
@@ -106,6 +109,40 @@ func (mm *diffMinimap) paint(p *ui.Painter, r ui.Rect) {
 	mm.scale = scale
 	at := func(y float64) float32 { return r.Y + diffMiniInset + float32(y*scale) }
 	x, w := r.X+diffMiniInset, r.W-2*diffMiniInset
+	// The changes first, as a faint tint behind the text: green where the
+	// new text has lines the old one did not, red where a change only took
+	// lines away. The tint keeps the text readable under it; the solid bar
+	// at the column's edge, over the text, is what names the change.
+	type mark struct {
+		top, bottom float32
+		c           s.Color
+	}
+	var marks []mark
+	for _, h := range mm.d.Hunks() {
+		from, to := h.NewStart, h.NewEnd
+		if side == editor.DiffOld {
+			from, to = h.OldStart, h.OldEnd
+		}
+		c := fgStepAdd
+		switch {
+		case to > from:
+			if h.NewEnd <= h.NewStart {
+				c = fgDanger
+			}
+		case h.OldEnd > h.OldStart:
+			c, to = fgDanger, from
+		default:
+			continue
+		}
+		top, bottom := at(mm.d.LineTop(side, from)), at(mm.d.LineTop(side, to))
+		if bottom-top < diffMiniMarkMin {
+			bottom = top + diffMiniMarkMin
+		}
+		marks = append(marks, mark{top: top, bottom: bottom, c: c})
+	}
+	for _, m := range marks {
+		p.Fill(ui.Rect{X: x, Y: m.top, W: w, H: m.bottom - m.top}, m.c, diffMiniTint)
+	}
 	// The text itself: a bar to a row, from where the line's indentation
 	// starts to where its columns end, so a change sits among the lines it
 	// is in.
@@ -134,28 +171,10 @@ func (mm *diffMinimap) paint(p *ui.Painter, r ui.Rect) {
 			fgFaint, 0.5)
 		mm.textRows++
 	}
-	// The changes over the text: green where the new text has lines the
-	// old one did not, red where a change only took lines away.
-	for _, h := range mm.d.Hunks() {
-		from, to := h.NewStart, h.NewEnd
-		if side == editor.DiffOld {
-			from, to = h.OldStart, h.OldEnd
-		}
-		switch {
-		case to > from:
-			c := fgStepAdd
-			if h.NewEnd <= h.NewStart {
-				c = fgDanger
-			}
-			top, bottom := at(mm.d.LineTop(side, from)), at(mm.d.LineTop(side, to))
-			if bottom-top < diffMiniMarkMin {
-				bottom = top + diffMiniMarkMin
-			}
-			p.Fill(ui.Rect{X: x, Y: top, W: w, H: bottom - top}, c, 1)
-		case h.OldEnd > h.OldStart:
-			top := at(mm.d.LineTop(side, from))
-			p.Fill(ui.Rect{X: x, Y: top, W: w, H: diffMiniMarkMin}, fgDanger, 1)
-		}
+	// The changes' bars at the column's left edge: a narrow solid strip
+	// down each change's lines, never a block across the column.
+	for _, m := range marks {
+		p.Fill(ui.Rect{X: x, Y: m.top, W: diffMiniMarkW, H: m.bottom - m.top}, m.c, 1)
 	}
 	// The part in view, boxed: the whole column while the diff fits it.
 	mm.maxY = max(content-float64(view), 0)

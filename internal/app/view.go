@@ -254,6 +254,9 @@ type app struct {
 	panel    *ui.Signal[bool]
 	panelW   *ui.Signal[float32]
 	panelTab *ui.Signal[int]
+	// splitFoldedSidebar records that the sidebar was folded away for the
+	// diff's split view, so it comes back once the split view is gone.
+	splitFoldedSidebar bool
 	// The layout as the window last saw it, and the timer that writes it
 	// to config.json once it stops changing. rememberLayout is set once
 	// the window exists, so a test's app never writes the person's config.
@@ -828,6 +831,17 @@ func (a *app) viewBody(c *ui.Context) {
 	ui.Watch(func() bool { return a.sidebar.Get() }, func(open, was bool) {
 		if chatSplit != nil && open != was {
 			chatSplit.Limits(chatSplitLimits(open))
+		}
+		if open != was && open {
+			a.clampPanelWidth()
+		}
+	})
+	// The sidebar the split view folded away comes back once the split
+	// view is no longer on show: the layout went back to unified, another
+	// tab took the Diff tab's place, or the panel closed.
+	ui.Watch(func() bool { return a.splitFoldedSidebar && !a.diffSplitShown() }, func(restore, _ bool) {
+		if restore {
+			a.restoreSplitSidebar()
 		}
 	})
 	ui.Watch(func() bool { return a.panel.Get() }, func(open, was bool) {

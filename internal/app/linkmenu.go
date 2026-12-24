@@ -50,7 +50,12 @@ func (a *app) linkPreview(dest string) func(tip ui.Element) {
 	}
 	abs := filepath.ToSlash(a.linkedAbsPath(path))
 	return func(tip ui.Element) {
-		tip.Style(s.Padding(8, 10), s.MaxWidth(520))
+		// A tip that brings its own text skips the theme's tip style, so
+		// the path's tip brings its own ground: a card that stands clear
+		// of the page in both themes.
+		tip.Style(s.Padding(8, 10), s.MaxWidth(520), s.Background(bgCard),
+			s.BorderWidth(1), s.BorderColor(fgBorder), s.Radius(8),
+			s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, 0.22)}))
 		ui.Text(abs).Style(s.FontSize(12), s.TextColor(fgText))
 	}
 }

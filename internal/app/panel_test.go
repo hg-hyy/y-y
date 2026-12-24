@@ -424,8 +424,11 @@ func TestPanelTabsFitAtMinWidth(t *testing.T) {
 }
 
 // TestDiffSplitWidensPanel checks that picking the split view grows the
-// panel toward splitPanelWidth, as far as the chat's minimum and the
-// panel's maximum allow, and that going back to unified never shrinks it.
+// panel to splitPanelWidth: when the sidebar leaves too little room for
+// two sides to drag between, the sidebar folds away for the split view
+// and comes back when unified view returns, with the panel kept inside
+// the room the sidebar leaves it. A window with room for both keeps the
+// sidebar open and still grows the panel.
 func TestDiffSplitWidensPanel(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
@@ -441,26 +444,36 @@ func TestDiffSplitWidensPanel(t *testing.T) {
 		t.Fatalf("no split view button: %v", err)
 	}
 	tt.Frame()
-	want := float32(1200 - defaultSidebarWidth - chatMinWidth - 1)
-	if got := a.panelW.Peek(); got != want {
-		t.Fatalf("sidebar open: panel grew to %v, want %v", got, want)
+	if a.sidebar.Peek() {
+		t.Fatal("the sidebar stayed open beside a split view too narrow for two sides")
+	}
+	if got := a.panelW.Peek(); got != splitPanelWidth {
+		t.Fatalf("split view folded the sidebar: panel grew to %v, want %v", got, splitPanelWidth)
 	}
 	if err := tt.Click("Unified view"); err != nil {
 		t.Fatalf("no unified view button: %v", err)
 	}
 	tt.Frame()
-	if got := a.panelW.Peek(); got != want {
-		t.Fatalf("unified view shrank the panel to %v, want %v", got, want)
+	if !a.sidebar.Peek() {
+		t.Fatal("the sidebar stayed folded after unified view came back")
 	}
-	// With the sidebar folded the panel reaches splitPanelWidth.
-	a.toggleSidebar()
+	want := float32(1200 - defaultSidebarWidth - chatMinWidth - 1)
+	if got := a.panelW.Peek(); got != want {
+		t.Fatalf("unified view left the panel %v wide, want %v", got, want)
+	}
+	// A wide window has room for the sidebar beside the split view: the
+	// sidebar stays and the panel still grows to splitPanelWidth.
+	tt.Resize(1600, 760)
 	tt.Frame()
 	if err := tt.Click("Split view"); err != nil {
-		t.Fatalf("no split view button after folding: %v", err)
+		t.Fatalf("no split view button on the wide window: %v", err)
 	}
 	tt.Frame()
+	if !a.sidebar.Peek() {
+		t.Fatal("the sidebar folded on a window with room for it beside the split view")
+	}
 	if got := a.panelW.Peek(); got != splitPanelWidth {
-		t.Fatalf("sidebar folded: panel grew to %v, want %v", got, splitPanelWidth)
+		t.Fatalf("wide window: panel grew to %v, want %v", got, splitPanelWidth)
 	}
 }
 

@@ -1,6 +1,5 @@
-// The activity strip above the composer: the deterministic self-description
-// rotation and the capsule that names the running step and opens the
-// trajectory.
+// The activity strip above the composer: the capsule that names the running
+// step and opens the trajectory.
 package app
 
 import (
@@ -11,45 +10,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestActivityCopyRotatesDeterministically checks the self-description is
-// picked from the turn's id, holds for a full window, steps to the next
-// entry at the window's end, and never repeats back to back.
-func TestActivityCopyRotatesDeterministically(t *testing.T) {
-	n := len(activityCopyPool)
-	if n < 2 {
-		t.Fatalf("the copy pool has %d entries, want at least 2", n)
-	}
-	began := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
-	for id := 1; id <= 20; id++ {
-		start := activityStart(id)
-		if start < 0 || start >= n {
-			t.Fatalf("activityStart(%d) = %d, want 0..%d", id, start, n-1)
-		}
-		if again := activityStart(id); again != start {
-			t.Fatalf("activityStart(%d) changed between calls: %d then %d", id, start, again)
-		}
-		first := activityLine(id, began, began)
-		if first != activityLine(id, began, began.Add(3999*time.Millisecond)) {
-			t.Fatalf("id %d: the copy changed inside its 4s window", id)
-		}
-		second := activityLine(id, began, began.Add(4*time.Second))
-		if second == first {
-			t.Fatalf("id %d: the copy repeated back to back at 4s", id)
-		}
-		prev := first
-		for w := 1; w <= 2*n; w++ {
-			cur := activityLine(id, began, began.Add(time.Duration(w)*4*time.Second))
-			if cur == prev {
-				t.Fatalf("id %d: window %d repeated the previous copy %q", id, w, cur)
-			}
-			prev = cur
-		}
-	}
-}
-
 // TestActivityStripShowsRunAndOpensTrajectory checks the strip above the
-// composer names the running step and the rotating copy, and pressing it
-// opens the run's trajectory.
+// composer names the running step, carries no self-description of its own,
+// and pressing it opens the run's trajectory.
 func TestActivityStripShowsRunAndOpensTrajectory(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
@@ -64,10 +27,10 @@ func TestActivityStripShowsRunAndOpensTrajectory(t *testing.T) {
 	if !tt.HasText("Working for 15s") || !tt.HasText("Writing a short summary") {
 		t.Fatalf("the strip does not name the running step: %q", tt.Texts())
 	}
-	reply := a.turns.Peek()[1]
-	want := activityLine(reply.id, reply.began, a.now.Peek())
-	if !tt.HasText(want) {
-		t.Fatalf("the strip lacks the rotating copy %q: %q", want, tt.Texts())
+	for _, gone := range []string{"Checking the details", "正在核对细节", "Taking a careful look", "正在仔细看一遍"} {
+		if tt.HasText(gone) {
+			t.Fatalf("the strip still carries the self-description %q: %q", gone, tt.Texts())
+		}
 	}
 	if err := tt.Click("Run activity"); err != nil {
 		t.Fatalf("press the activity strip: %v", err)

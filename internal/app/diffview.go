@@ -167,6 +167,7 @@ func (a *app) diffPanel() {
 					a.widenPanelForSplit()
 				} else {
 					a.diffLayout.Set(diffUnifiedLayout)
+					a.restoreSplitSidebar()
 				}
 			})
 			a.iconButton(tr("Undo last turn", "撤销上一轮改动"), kit.UndoIcon, a.undoFiles)

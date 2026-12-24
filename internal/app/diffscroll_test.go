@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -382,6 +383,68 @@ func TestDiffSplitKeepsDragShare(t *testing.T) {
 	}
 	if got := findDiv(); got.X < moved.X-1.5 || got.X > moved.X+1.5 {
 		t.Fatalf("the divider jumped from %v to %v after the refresh", moved.X, got.X)
+	}
+}
+
+// TestDiffSplitDragFollowsPointer drags the divider of the split view a
+// long way on a 1200 DIP window with the sidebar open and the minimap on:
+// the sidebar folds away for the split view so the two sides have room,
+// the divider stays under the pointer for the whole drag rather than
+// stopping at the sides' least width while the pointer runs on, and the
+// sidebar comes back when unified view returns.
+func TestDiffSplitDragFollowsPointer(t *testing.T) {
+	a, tt := diffScrollApp(t, 1, 120)
+	tt.Resize(1200, 760)
+	a.sidebarW.Set(335)
+	a.panelW.Set(400)
+	a.prefsUI().minimap.Set(true)
+	tt.Frame()
+	if err := tt.Click("Split view"); err != nil {
+		t.Fatalf("no split view button: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if a.sidebar.Peek() {
+		t.Fatal("the sidebar stayed open, leaving the split view no room to drag")
+	}
+	if got := a.panelW.Peek(); got != splitPanelWidth {
+		t.Fatalf("split view left the panel %v wide, want %v", got, splitPanelWidth)
+	}
+	findDiv := func() ui.Rect {
+		for _, ai := range tt.AccessAll() {
+			if ai.Role == ui.RoleSplitter && ai.Bounds.W < 12 && ai.Bounds.Y > 100 {
+				return ai.Bounds
+			}
+		}
+		return ui.Rect{}
+	}
+	div := findDiv()
+	if div.W == 0 {
+		t.Fatal("no divider between the sides of the split view")
+	}
+	start := ui.Point{X: div.X + div.W/2, Y: div.Y + div.H/2}
+	tt.PressButton(start, 0, 1)
+	tt.Frame()
+	for i := 1; i <= 6; i++ {
+		ptr := ui.Point{X: start.X - float32(i)*20, Y: start.Y}
+		tt.MoveTo(ptr)
+		tt.Frame()
+		got := findDiv()
+		if math.Abs(float64(got.X+got.W/2-ptr.X)) > 1.5 {
+			t.Fatalf("step %d: the divider is at %v while the pointer is at %v", i, got.X+got.W/2, ptr.X)
+		}
+	}
+	tt.ReleaseButton(ui.Point{X: start.X - 120, Y: start.Y}, 0)
+	tt.Frame()
+	if err := tt.Click("Unified view"); err != nil {
+		t.Fatalf("no unified view button: %v", err)
+	}
+	tt.Frame()
+	if !a.sidebar.Peek() {
+		t.Fatal("the sidebar stayed folded after unified view came back")
+	}
+	if got, want := a.panelW.Peek(), float32(1200-335-chatMinWidth-1); got != want {
+		t.Fatalf("unified view left the panel %v wide, want %v", got, want)
 	}
 }
 

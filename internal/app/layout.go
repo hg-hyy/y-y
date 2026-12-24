@@ -74,13 +74,10 @@ func (a *app) chatRightPad() float32 {
 // code columns beside their line numbers need about 720 DIPs.
 const splitPanelWidth float32 = 720
 
-// widenPanelForSplit grows the panel to splitPanelWidth, never shrinking
-// it, when the split view is picked. It stops at the panel's maximum and
-// at the room the window has beside the chat's minimum.
-func (a *app) widenPanelForSplit() {
-	if !a.panel.Get() {
-		return
-	}
+// panelWidthLimit is the widest the panel may be with the sidebar as it
+// stands: the panel's maximum, the room beside the chat's minimum, and
+// never under the panel's own minimum.
+func (a *app) panelWidthLimit() float32 {
 	limit := float32(maxPanelWidth)
 	if a.sidebar.Get() {
 		limit = maxPanelWidthWithSidebar
@@ -97,10 +94,53 @@ func (a *app) widenPanelForSplit() {
 	if limit < minPanelWidth {
 		limit = minPanelWidth
 	}
-	want := float32(splitPanelWidth)
-	if want > limit {
-		want = limit
+	return limit
+}
+
+// clampPanelWidth keeps the panel's width within what the layout shows
+// with the sidebar as it stands, so the width the layout reasons with
+// matches the width on screen when the sidebar comes back.
+func (a *app) clampPanelWidth() {
+	if a.c == nil {
+		return
 	}
+	if limit := a.panelWidthLimit(); a.panelW.Peek() > limit {
+		a.panelW.Set(limit)
+	}
+}
+
+// diffSplitShown reports whether the diff's split view is on show: the
+// panel open on the Diff tab with the split layout picked.
+func (a *app) diffSplitShown() bool {
+	return a.panel.Get() && a.panelTab.Get() == tabDiff && a.diffLayout.Get() == diffSplitLayout
+}
+
+// restoreSplitSidebar brings back the sidebar the split view folded away,
+// once the split view is gone, and keeps the panel within the room the
+// sidebar leaves it.
+func (a *app) restoreSplitSidebar() {
+	if !a.splitFoldedSidebar {
+		return
+	}
+	a.splitFoldedSidebar = false
+	a.sidebar.Set(true)
+	a.clampPanelWidth()
+}
+
+// widenPanelForSplit grows the panel to splitPanelWidth, never shrinking
+// it, when the split view is picked. Two sides need room for the line
+// between them to be dragged: when the sidebar leaves the panel under
+// that, the sidebar folds away for as long as the split view shows, and
+// comes back with the panel kept inside the room it leaves.
+func (a *app) widenPanelForSplit() {
+	if !a.panel.Get() {
+		return
+	}
+	if a.sidebar.Get() && a.panelWidthLimit() < splitPanelWidth {
+		a.sidebar.Set(false)
+		a.splitFoldedSidebar = true
+	}
+	want := min(float32(splitPanelWidth), a.panelWidthLimit())
 	if a.panelW.Peek() < want {
 		a.panelW.Set(want)
 	}

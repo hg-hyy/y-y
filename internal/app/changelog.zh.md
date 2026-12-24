@@ -27,6 +27,7 @@ yy 每个版本的变化。版本小节会作为更新窗口与设置页显示�
 - 提示词与工作规则：`/plan` 要求列出假设、歧义、取舍与每一步的验证方式；`/init` 的 AGENTS.md 起始模板新增四条工作规则（动手前先说明假设、优先最小可行改动、声称完成前先验证、沿用用户的语言与格式）；提示词测试钉住 `Library` 工具组、指令长度预算与全开 50 个工具的工具行。
 - CI 与测试：CI 新增 `mobile` 作业在独立的 `mobile/` 模块中运行 `go test ./mobile`；新增 `Test (linux-amd64)` 作业运行平台无关包；覆盖率 profile 配每包棘轮（`scripts/coverage_ratchet.py`，基线 `scripts/coverage_baseline.json`，容差 1.0 个百分点）；新增建议性的静态分析作业（`staticcheck`、`govulncheck`）、PR 可触发且不阻塞的视觉基线作业与 `darwin/arm64` 交叉构建；race 作业运行前先定位 `gcc.exe`，范围扩到 `./cmd/...`；新增 nightly 工作流运行 race、短时 fuzz（`FuzzExplain`、`FuzzShellSegments`、`FuzzDecode`）与 `govulncheck`；dependabot 监视根模块、`mobile` 模块与 GitHub Actions；`cmd/yyrelay` 增加首批测试（`main_test.go`），`scripts/auto-pr/test_scripts.py` 覆盖 `risk_tier.py`、`guard.py` 与 `gh.py`；prompt 与 transcript 增加基准测试。
 - 副作用重复判定：重复检查改为按账本顺序而非时间戳比较写入，编辑与它之前的 bash 调用落在同一时钟刻度内时仍算作写入，先编辑再重跑的循环可以正常再次运行。
+- 改动面板与界面细节：回复中文件链接的完整路径提示自带卡片背景（底色、边框、圆角与阴影），在浅色与深色主题下都清晰可读；改动视图小地图不再把一处改动画成横跨整列的实心色块，而是在改动行铺淡色底并在小地图左侧画一条窄竖条（新增为绿、删除为红）；输入框上方的活动条只保留转圈、当前步骤名称与回合用量，不再轮换显示自我描述文字；选择分栏对比视图时，在分栏显示期间自动折叠侧栏并把面板加宽到 720（窗口允许时），使分隔条有足够区间可拖动，回到统一视图、切到其他面板页签或关闭面板时恢复侧栏并把面板夹回剩余空间。
 
 ## 0.2.1
 
