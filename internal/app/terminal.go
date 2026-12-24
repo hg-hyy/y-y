@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"yy/internal/tools"
 	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo/plugins/terminal"
@@ -176,6 +177,13 @@ func (a *app) newTerminal() {
 // nil, the user's shell, and puts it on show. Its callbacks run on the
 // terminal's goroutine, so they post their changes to the window.
 func (a *app) startTerminal(dir string, command []string) (*terminalTab, error) {
+	if len(command) == 0 {
+		// Prefer PowerShell 7 (found on PATH or in its install folders) over
+		// the terminal plugin's own lookup, which only checks PATH.
+		if sh, err := tools.FindShell("pwsh"); err == nil {
+			command = []string{sh.Path}
+		}
+	}
 	a.termSeq++
 	tab := &terminalTab{
 		id:    a.termSeq,

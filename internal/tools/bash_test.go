@@ -283,3 +283,29 @@ func TestTruncateMiddleSmallBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestFindShellPwshFallsBackToInstallFolder(t *testing.T) {
+	emptyPath := t.TempDir()
+	localApp := t.TempDir()
+	progFiles := t.TempDir()
+	exeDir := filepath.Join(localApp, "Microsoft", "WindowsApps")
+	if err := os.MkdirAll(exeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(exeDir, "pwsh.exe")
+	if err := os.WriteFile(exe, []byte("MZ"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", emptyPath)
+	t.Setenv("LOCALAPPDATA", localApp)
+	t.Setenv("ProgramFiles", progFiles)
+
+	got, err := lookPwshKnown()
+	if err != nil || got != exe {
+		t.Fatalf("lookPwshKnown = %q, %v, want %q", got, err, exe)
+	}
+	sh, err := FindShell("pwsh")
+	if err != nil || sh.Path != exe || sh.kind != shellPowerShell {
+		t.Fatalf("FindShell pwsh fallback = %+v, %v", sh, err)
+	}
+}

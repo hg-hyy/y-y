@@ -25,8 +25,9 @@ func TestArtifactCommand(t *testing.T) {
 	}
 	script := filepath.Join("dir", "deploy.ps1")
 	ps := artifactCommand(script)
-	if len(ps) != 6 || ps[0] != "powershell" || ps[1] != "-NoProfile" || ps[2] != "-ExecutionPolicy" ||
-		ps[3] != "Bypass" || ps[4] != "-File" || ps[5] != script {
+	progOK := ps[0] == "powershell" || strings.HasSuffix(strings.ToLower(ps[0]), "pwsh.exe") || filepath.Base(ps[0]) == "pwsh"
+	if len(ps) != 7 || !progOK || ps[1] != "-NoExit" || ps[2] != "-NoProfile" || ps[3] != "-ExecutionPolicy" ||
+		ps[4] != "Bypass" || ps[5] != "-File" || ps[6] != script {
 		t.Fatalf("artifactCommand(.ps1) = %q", ps)
 	}
 	bat := artifactCommand("run.bat")
@@ -79,9 +80,9 @@ func TestArtifactScriptMenu(t *testing.T) {
 		t.Fatalf("right-click the script artifact: %v", err)
 	}
 	tt.Frame()
-	want := []string{"Run in terminal", "Open in terminal", "-", "Open in panel"}
+	want := []string{"Run in terminal", "-", "Open in panel"}
 	if got := tt.Menu(); strings.Join(got, "|") != strings.Join(want, "|") {
-		t.Fatalf("script artifact menu = %q, want %q", got, want)
+		t.Fatalf("script artifact menu = %q, want %q (one terminal entry only)", got, want)
 	}
 	if runtime.GOOS != "windows" {
 		t.Skip("running a PowerShell script in the panel's terminal is checked on Windows")
@@ -100,23 +101,5 @@ func TestArtifactScriptMenu(t *testing.T) {
 	}
 	if !a.panel.Peek() || a.panelTab.Peek() != tabTerm {
 		t.Fatalf("panel=%v tab=%v, want the terminal tab showing", a.panel.Peek(), a.panelTab.Peek())
-	}
-
-	// Open in terminal starts a plain shell in the script's folder instead
-	// of running the script.
-	if err := tt.RightClick("Open deploy.ps1"); err != nil {
-		t.Fatalf("right-click the script artifact again: %v", err)
-	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Open in terminal"); err != nil {
-		t.Fatalf("choose Open in terminal: %v", err)
-	}
-	waitTerm(t, tt, "a terminal in the script's folder", func() bool { return len(a.terms.Peek()) == 2 })
-	plain := a.terms.Peek()[1]
-	if plain.dir != root {
-		t.Fatalf("the opened terminal started in %q, want the script's folder %q", plain.dir, root)
-	}
-	if got := plain.title.Peek(); got == "deploy.ps1" {
-		t.Fatalf("the opened terminal title = %q, want the shell's own title, not the script's name", got)
 	}
 }

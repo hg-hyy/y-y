@@ -624,3 +624,34 @@ func TestUndoLeavesCachesAlone(t *testing.T) {
 		t.Fatalf("a.txt = %q, want restored", got)
 	}
 }
+
+func TestSnapshotSkipsPydepsFolder(t *testing.T) {
+	root := t.TempDir()
+	store := New(t.TempDir())
+	writeFile(t, filepath.Join(root, "a.txt"), "one\n")
+	// A pip --target .pydeps native extension larger than MaxFileBytes must
+	// not stop the whole snapshot, nor be moved by an undo.
+	big := make([]byte, MaxFileBytes+1024)
+	pyd := filepath.Join(root, ".pydeps", "resvg_py", "resvg_py.pyd")
+	writeFile(t, pyd, string(big))
+	meta, err := store.Take("chat-1", 1, root)
+	if err != nil {
+		t.Fatalf("Take with a large file in .pydeps: %v", err)
+	}
+	if len(meta.Files) != 1 || meta.Files[0].Path != "a.txt" {
+		t.Fatalf("snapshot files = %+v, want only a.txt", meta.Files)
+	}
+	if len(store.Skips("chat-1")) != 0 {
+		t.Fatal("a skipped marker was recorded for a folder .pydeps")
+	}
+	writeFile(t, filepath.Join(root, "a.txt"), "two\n")
+	if _, ok, err := store.UndoLast("chat-1", root); err != nil || !ok {
+		t.Fatalf("UndoLast = %v, %v", ok, err)
+	}
+	if got := readFile(t, filepath.Join(root, "a.txt")); got != "one\n" {
+		t.Fatalf("a.txt = %q, want restored", got)
+	}
+	if got := readFile(t, pyd); len(got) != len(big) {
+		t.Fatalf(".pydeps file size = %d, want %d (left alone)", len(got), len(big))
+	}
+}

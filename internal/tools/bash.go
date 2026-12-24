@@ -84,6 +84,9 @@ func lookShell(name string) (Shell, error) {
 	case "pwsh":
 		path, err := exec.LookPath("pwsh")
 		if err != nil {
+			path, err = lookPwshKnown()
+		}
+		if err != nil {
 			return Shell{}, fmt.Errorf("pwsh is not installed or not on PATH: %w", err)
 		}
 		return Shell{Name: "pwsh", Path: path, kind: shellPowerShell}, nil
@@ -108,6 +111,27 @@ func lookShell(name string) (Shell, error) {
 		return Shell{Name: "bash", Path: path, kind: kind}, nil
 	}
 	return Shell{}, fmt.Errorf("unknown shell %q", name)
+}
+
+// lookPwshKnown looks for PowerShell 7 in the folders it installs into by
+// default when it is not on this process's PATH: the Store's per-user app
+// alias folder (in the user PATH, which a program started without that
+// environment does not see) and the per-machine MSI folder.
+func lookPwshKnown() (string, error) {
+	var dirs []string
+	if d := os.Getenv("LOCALAPPDATA"); d != "" {
+		dirs = append(dirs, filepath.Join(d, "Microsoft", "WindowsApps"))
+	}
+	if d := os.Getenv("ProgramFiles"); d != "" {
+		dirs = append(dirs, filepath.Join(d, "PowerShell", "7"))
+	}
+	for _, d := range dirs {
+		p := filepath.Join(d, "pwsh.exe")
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p, nil
+		}
+	}
+	return "", errors.New("no default pwsh install folder holds pwsh.exe")
 }
 
 // args is the argument list that runs command in this shell.
