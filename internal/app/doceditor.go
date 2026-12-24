@@ -28,7 +28,20 @@ type docTab struct {
 	title      string
 }
 
-func (t *docTab) dirty() bool { return t != nil && t.text != t.saved }
+// normalizeNewlines turns every line break into a plain \n, the form the
+// editor buffer keeps: its String() reads a CRLF file back with \n only.
+// Tabs hold their text in this form too, so an untouched CRLF file reads
+// clean and discarding its edits really drops them.
+func normalizeNewlines(s string) string {
+	if !strings.ContainsRune(s, '\r') {
+		return s
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+}
+
+func (t *docTab) dirty() bool {
+	return t != nil && normalizeNewlines(t.text) != normalizeNewlines(t.saved)
+}
 func (t *docTab) name() string {
 	if t == nil {
 		return tr("Untitled.md", "未命名.md")
@@ -119,7 +132,7 @@ func (a *app) syncDocToActive() {
 		return
 	}
 	text := a.docEd.Buffer.String()
-	if t.text == text {
+	if normalizeNewlines(t.text) == text {
 		return
 	}
 	t.text = text
@@ -136,6 +149,7 @@ func (a *app) refreshDocTabs() {
 // it. An untitled document being edited becomes the tab of the file when it
 // is saved or another file is opened over it.
 func (a *app) loadDoc(path, text string) {
+	text = normalizeNewlines(text)
 	if path != "" {
 		for _, t := range a.docTabs.Peek() {
 			if t.path != "" && sameDocPath(t.path, path) {
@@ -182,12 +196,14 @@ func (a *app) applyDocTab(t *docTab) {
 	// editor runs its Watch once with whatever the buffer holds, so the
 	// buffer must already be this tab's text or that run would read an
 	// empty buffer and clear the tab.
+	saved := normalizeNewlines(t.saved)
+	cur := normalizeNewlines(t.text)
 	a.docEd.Buffer.SetLanguage(editor.LanguageFor(filepath.Base(t.path)))
-	a.docEd.Buffer.Reset(t.saved)
-	if t.text != t.saved {
-		a.docEd.Buffer.Set(t.text)
+	a.docEd.Buffer.Reset(saved)
+	if cur != saved {
+		a.docEd.Buffer.Set(cur)
 	}
-	a.docText.Set(t.text)
+	a.docText.Set(cur)
 	a.docDirty.Set(t.dirty())
 	a.docImg.Set(nil)
 }
@@ -404,10 +420,11 @@ func (a *app) markDocSaved(t *docTab, path, text string) {
 		a.refreshDocTabs()
 		return
 	}
+	text = normalizeNewlines(text)
 	t.path = path
 	t.saved = text
 	if a.activeDoc() == t {
-		if cur := a.docEd.Buffer.String(); cur != t.text {
+		if cur := a.docEd.Buffer.String(); normalizeNewlines(t.text) != cur {
 			t.text = cur
 		}
 	}

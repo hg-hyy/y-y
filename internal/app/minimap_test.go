@@ -51,8 +51,8 @@ func TestMinimapSwitchSwapsDiffScrollbar(t *testing.T) {
 	if _, ok := accessNamed(tt, tr("Diff scroll bar", "改动滚动条")); ok {
 		t.Fatal("the scroll bar still shows beside the minimap")
 	}
-	if !d.NoScrollbars {
-		t.Fatal("the viewer turned its own scroll bar back on, with the green change marks")
+	if d.NoScrollbars || !d.KeepScrollbars {
+		t.Fatal("the viewer hides its scroll bars or drops their thumbs, want its horizontal bar kept beside the minimap")
 	}
 	if col.W != diffMiniW || col.H < 100 {
 		t.Fatalf("the minimap is %+v, want %v wide beside the diff", col, diffMiniW)
@@ -60,6 +60,9 @@ func TestMinimapSwitchSwapsDiffScrollbar(t *testing.T) {
 	mm := &view.mm
 	if mm.scale <= 0 || mm.maxY <= 0 || mm.box.H <= 0 {
 		t.Fatalf("the long diff has no minimap geometry: scale %v maxY %v box %+v", mm.scale, mm.maxY, mm.box)
+	}
+	if mm.textRows <= 0 {
+		t.Fatal("the minimap drew no rows of the text")
 	}
 	if mm.box.H >= col.H {
 		t.Fatalf("the view's box is %v high in a %v high column, want it shorter", mm.box.H, col.H)

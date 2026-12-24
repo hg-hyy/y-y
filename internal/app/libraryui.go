@@ -201,6 +201,10 @@ func (a *app) libraryGroup(label string, group int) {
 		})
 }
 
+// libraryKindSelectW keeps the type filter narrow enough that the header
+// row leaves room for the title, the search box and New.
+const libraryKindSelectW = 132
+
 // libraryHeader is the page's top row: the group's title, the type filter,
 // the search box and New.
 func (a *app) libraryHeader() {
@@ -213,11 +217,11 @@ func (a *app) libraryHeader() {
 			}
 			return tr("Recent", "最近")
 		}).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(fgText))
-		a.settingsSelect(u.kindSignal(), []choiceOption{
+		a.settingsSelectWidth(u.kindSignal(), []choiceOption{
 			{key: "all", label: tr("All types", "全部类型")},
 			{key: "url", label: tr("Web page", "网页")},
 			{key: "file", label: tr("File", "文件")},
-		}, tr("Type", "类型"))
+		}, tr("Type", "类型"), libraryKindSelectW)
 		ui.Spacer()
 		ui.TextInput(u.querySignal()).Placeholder(tr("Search the library", "搜索资料库")).
 			Label(tr("Search the library", "搜索资料库")).

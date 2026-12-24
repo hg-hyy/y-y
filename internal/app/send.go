@@ -105,7 +105,7 @@ func (a *app) beginSendIn(c *conversation, text string) {
 	if strings.TrimSpace(text) != "" {
 		nameConversation(c, text)
 	} else if len(atts) > 0 {
-		nameConversation(c, tr("Image", "图片"))
+		nameConversation(c, attsTitle(atts))
 	}
 	store := a.ensureStore(c)
 	if store == nil {
@@ -124,7 +124,7 @@ func (a *app) beginSendIn(c *conversation, text string) {
 		mine.start = store.Len()
 	}
 	reply := a.newTurnIn(c, false)
-	prompt := a.firstPrompt(c, store, a.expandAtRefs(text))
+	prompt := a.firstPrompt(c, store, expandFileAtts(a.expandAtRefs(text), atts))
 
 	c.busy = true
 	if c.running != nil {

@@ -238,12 +238,21 @@ func (a *app) addSelectionToChat() {
 		return
 	}
 	draft := appendSelection(a.draft.Peek(), text)
-	a.draft.Set(draft)
+	a.replaceDraft(draft)
+}
+
+// replaceDraft puts draft in the composer with the caret at its end. Going
+// through the field keeps the caret from being reset to the start when the
+// draft signal update runs on the next frame.
+func (a *app) replaceDraft(draft string) {
 	if a.field != nil {
 		a.field.Focus()
+		a.field.ReplaceText(0, len([]rune(a.draft.Peek())), draft)
 		n := len([]rune(draft))
 		a.field.SetTextSelection(n, n)
+		return
 	}
+	a.draft.Set(draft)
 }
 
 // appendSelection adds text to the draft: an empty draft holds the text and a

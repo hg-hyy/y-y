@@ -74,7 +74,7 @@ func (a *app) resend(t *turn) {
 	}
 	reply := a.newTurn(false)
 	reply.store = store
-	prompt := a.firstPrompt(c, store, a.expandAtRefs(text))
+	prompt := a.firstPrompt(c, store, expandFileAtts(a.expandAtRefs(text), t.atts))
 	a.cur.busy = true
 	a.busy.Set(true)
 	a.running++

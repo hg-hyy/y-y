@@ -237,9 +237,10 @@ func (a *app) artifactCard(art *artifact) {
 						}, nil)
 					})
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-						ui.Text(shortPath(art.path)).Style(s.FontSize(10.5), s.TextColor(fgFaint),
-							s.MaxLines(1), s.Grow(1), s.MinWidth(0))
-						ui.Text(tr("Open in panel", "在面板中打开")).Style(s.FontSize(10.5), s.TextColor(fgMuted))
+						ui.Text(shortPath(art.path)).Style(s.FontSize(10.5), s.TextColor(fgMuted),
+							s.Background(bgField), s.Padding(2, 6), s.Radius(5), s.MaxLines(1),
+							s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+						ui.Text(tr("Open in panel", "在面板中打开")).Style(s.FontSize(10.5), s.TextColor(fgMuted), s.NoShrink(true))
 					})
 				})
 			})
@@ -316,12 +317,17 @@ func artifactActionName(action string) string {
 	return action
 }
 
-// shortPath is a path with the home folder shown as "~".
+// shortPath is a path with the home folder shown as "~", with forward
+// slashes so both native and slash-written paths shorten the same way.
 func shortPath(path string) string {
 	home := homeDir()
-	if home != "" && len(path) > len(home) && strings.EqualFold(path[:len(home)], home) &&
-		(path[len(home)] == '/' || path[len(home)] == '\\') {
-		return "~" + path[len(home):]
+	if home == "" {
+		return path
+	}
+	p := filepath.ToSlash(path)
+	h := filepath.ToSlash(home)
+	if len(p) > len(h) && strings.EqualFold(p[:len(h)], h) && p[len(h)] == '/' {
+		return "~" + p[len(h):]
 	}
 	return path
 }

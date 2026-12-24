@@ -121,9 +121,15 @@ func TestReplyFileLinkTipAndMenu(t *testing.T) {
 		t.Fatalf("choose Add to chat: %v", err)
 	}
 	tt.Frame()
-	if got := a.draft.Peek(); !strings.Contains(got, "@docs/handover.md") {
-		t.Fatalf("draft after Add to chat = %q, want an @docs/handover.md reference", got)
+	atts := a.atts.Peek()
+	if len(atts) != 1 || !atts[0].isFile() || filepath.Clean(atts[0].path) != filepath.Clean(page) {
+		t.Fatalf("attachments after Add to chat = %+v, want the handover.md pill", atts)
 	}
+	if got := a.draft.Peek(); got != "" {
+		t.Fatalf("Add to chat wrote into the draft: %q", got)
+	}
+	a.removeAttachment(atts[0].id)
+	tt.Frame()
 
 	openMenu()
 	if err := tt.ChooseMenuItem("Share"); err != nil {

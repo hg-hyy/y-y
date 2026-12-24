@@ -695,5 +695,23 @@
     "topic": "remaining-work-plan",
     "as_of": "129e60f",
     "note": "按 handover §3 与审计 §9.5 把剩余工作分三档：P0 发布前必做（R1–R5：v0.2.2 标签与产物、线上 CI 首跑、真机走查、历史遗留验收、记录回填）、P1 工程债（E1–E7：flaky 隔离、Actions SHA pin、cmd/yy 黑盒、低覆盖包、拆包 Phase 4/5、沙箱与对抗审查复核、macOS 评估）、P2 产品缺口（F1–F7：远程与手机、资料库、评测校准、多 Agent、侧栏 v2、UI 借鉴、杂项）；每项含阶段目标、开发计划、验收标准、测试用例与门禁；§5–§7 为发布（REL-01..14）、真机走查（MAN-A..F 共 38 条）、线上 CI 核对（CI-01..15）的详细用例。"
+  },
+  {
+    "path": "docs/2026-12-24-framework-removal-evaluation.md",
+    "status": "reference",
+    "title": "yy 去框架评估：不用 agent-framework-go、自实现 Agent 内核的可行性与收益",
+    "date": "2026-12-24",
+    "topic": "framework-removal-evaluation",
+    "as_of": "63a4358",
+    "note": "口径 HEAD 63a4358，框架锁定 6bb6944（public preview，本地参考仓 6e1db04 领先 2 提交）。实测：yy 直接导入框架 14 包，构建链接 27 包 19,762 行非测试代码；53 非测试文件/13,384 行（占 88,375 行 15.1%）直接 import，35 测试文件/11,485 行依赖框架；框架符号 0.77 MiB/100.5 MiB 符号字节（0.8%），体积收益 <1%；第三方模块 38 个，仅框架引入 jsonschema-go/uuid/otel 5 件/logr 2 件。自实现估算 5,000–7,500 行 + 测试 4,000–6,000 行，改造 4,000–7,000 行，单人 6–10 周（S0 边界 3–5 天 → S1 Chat 循环 2–3 周 → S2 Responses/压缩/技能 2–3 周 → S3 移除与迁移 1–2 周）；最大难点 Responses API（1,963 行+9,052 行测试）与 Chat 流式边界。收益以控制权为主：消除 6 处规避（reasoning_content 丢弃、工具错误文案、并行工具默认串行、todo 仅 session 内存、压缩全量重算、私有 state key/幂等键=CallID），解锁并行工具/持久状态/增量压缩/确定性幂等键。结论：现阶段不全量重写，先抽 internal/agentx 边界，按触发条件进入 S1；含切换验收标准与 6 项未验证。"
+  },
+  {
+    "path": "docs/2026-12-24-nsgo-nsh-ecosystem.md",
+    "status": "reference",
+    "title": "NSGo × NSH 生态调研报告：原生控件跨端 UI、签名包沙箱与 35 个应用仓",
+    "date": "2026-12-24",
+    "topic": "nsgo-nsh-ecosystem",
+    "as_of": "63a4358",
+    "note": "调研 D:\\github\\nsh（longbridge/nsh，本地 aefeb5c70，v0.11.0，5,500★）与 D:\\github\\nsgo（nsgo-dev/nsgo 为 NSH 的 Go 移植，本地 e8577edd7，origin/main 6165ff834，v0.7.0，1,149★）+ GitHub API 生态扫描（nsgo-dev 35 个公开仓）。实测：NSH Rust 1.73M 行（测试 331k）+ TSX 109k，32 crate；NSGo Go 1.79M 行（测试 723k，2,835 个 _test.go）+ Java 88k；两者版本约每周一个 minor（NSH 10 周 11 版、NSGo 1 个月 7 版）。构建实测：NSGo 本地 HEAD 与 origin/main 在 Windows/Go 1.27.5 下 go build ./examples/hello 失败（internal/platform/windows/text_grown.go:153 缺 drawClippedBackground，backgroundClip 跨端改造未同步），tag v0.7.0 解包后构建成功 84s（产物 21.9 MB 未 strip）、go test ./examples/hello 无头 1.2s PASS。Benchmark 读仓内 JSON：Windows 文件（2026-11-10，MyGo v0.8.3）NSGo 启动仅快 4.7 ms、体积 7.98 vs 10.54 MB，按 cpu+compositor 相加 list 154.9 vs 134.7、quotes 175.6 vs 127.2 反而更差；darwin 文件（2026-12-10，MyGo v1.0.0-beta.10）MyGo 启动 182.8 vs 332.4 ms 更快、NSGo 内存更低。yy 对照（HEAD 63a4358 工作树：非测试 Go 88,446 行，app 214 文件 44,075 行，mygo v1.0.0-beta.13 伪版本，无前端目录，mobile 仅 1 处 markdown 注释）：不替换 MyGo；可借四块——NSH 沙箱/签名包模型（每 surface QuickJS VM、256MB/4MB/10s/2s/200k 节点、capabilities、硬化、两级密钥）、nsgo-agio 的 host/wire/views 分层、nsgo-onegit 的 worktree 中心 Git 与 git 数据源（对应 yy diff D1）、nsgo ui/chat 组件切分与 nsgotest 用户级测试。许可：两者 Apache-2.0（NSGo NOTICE 归属 NSH、ONEO 商标另列）；NSH 核心设计在私有 nsh-docs。含 P0-1..P0-6 与 7 项未验证（未编译 NSH、未跑窗口、未 clone 其余 34 仓等）。"
   }
 ]

@@ -109,7 +109,7 @@ func (a *app) sendArea() {
 			Children(func() { ui.Icon(kit.StopIcon).Style(s.FontSize(18), s.TextColor(bgWindow)) })
 	}, func() {
 		ui.ButtonBase().Label(tr("Send", "发送")).Tooltip(tr("Send", "发送")).OnClick(a.send).
-			Disabled(func() bool { return strings.TrimSpace(a.draft.Get()) == "" }).
+			Disabled(func() bool { return strings.TrimSpace(a.draft.Get()) == "" && len(a.atts.Get()) == 0 }).
 			Style(s.Width(sendButtonSize), s.Height(sendButtonSize), s.Radius(sendButtonSize/2),
 				s.Cursor(s.CursorPointer),
 				s.Background(func() s.Color {

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -526,5 +527,43 @@ func TestComposerGoesCompactWhenNarrow(t *testing.T) {
 		if ai.W < 50 {
 			t.Fatalf("the wide %s button is %.1f wide, want its label back", name, ai.W)
 		}
+	}
+}
+
+// TestFilesRowMenuOpensInExplorer checks an explorer row's context menu:
+// it lists Open, Open in Explorer and Copy path, and Open in Explorer hands
+// the row's path to the system file manager.
+func TestFilesRowMenuOpensInExplorer(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	notes := filepath.Join(dir, "notes.md")
+	if err := os.WriteFile(notes, []byte("# Hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a, tt := panelWindow(t, tabFiles)
+	var revealed []string
+	a.revealItem = func(path string) error {
+		revealed = append(revealed, path)
+		return nil
+	}
+	a.loadDir(dir)
+	tt.Frame()
+
+	r, ok := tt.Find("notes.md")
+	if !ok || r.W == 0 {
+		t.Fatalf("no notes.md row: %q", tt.Texts())
+	}
+	tt.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.Frame()
+	want := []string{"Open", "Open in Explorer", "Copy path"}
+	if got := tt.Menu(); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("file row menu = %q, want %q", got, want)
+	}
+	if err := tt.ChooseMenuItem("Open in Explorer"); err != nil {
+		t.Fatalf("choose Open in Explorer: %v", err)
+	}
+	tt.Frame()
+	if len(revealed) != 1 || filepath.Clean(revealed[0]) != filepath.Clean(notes) {
+		t.Fatalf("revealed %q, want [%q]", revealed, notes)
 	}
 }

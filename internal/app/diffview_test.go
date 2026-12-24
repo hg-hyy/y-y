@@ -2,11 +2,13 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"yy/internal/tools"
@@ -68,8 +70,8 @@ func TestDiffPanelShowsEachChangedFile(t *testing.T) {
 	if d.Layout != editor.DiffUnified {
 		t.Fatalf("the viewer opens in layout %d, want unified", d.Layout)
 	}
-	if !d.NoScrollbars {
-		t.Fatal("the viewer keeps its scroll bar with the green change marks")
+	if d.NoScrollbars || !d.KeepScrollbars {
+		t.Fatal("the viewer hides its scroll bars or drops their thumbs, want its horizontal bar kept")
 	}
 	if hs := d.Hunks(); len(hs) == 0 {
 		t.Fatal("the viewer found no changes for the created file")
@@ -461,5 +463,53 @@ func TestDiffPanelNoChangesForNoopTurn(t *testing.T) {
 	}
 	if a.panel.Get() {
 		t.Fatal("/diff opened the panel for a turn that changed nothing")
+	}
+}
+
+// TestDiffDetailFitsNarrowPanel checks the change's header row on the
+// narrowest panel: the long path gives way, and the counts and the action
+// badge keep their room beside it instead of collapsing to nothing.
+func TestDiffDetailFitsNarrowPanel(t *testing.T) {
+	dir := newGitDiffRepo(t)
+	name := "internal/very/long/path/with/a/long/name/narrow_panel_test.go"
+	writeTestFile(t, filepath.Join(dir, name), "a\nb\nc\nd\n")
+	runTestGit(t, dir, "add", "-A")
+	runTestGit(t, dir, "commit", "-q", "-m", "base")
+	writeTestFile(t, filepath.Join(dir, name), "a\nB\nc\nd\ne\n")
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, tt := projectApp(t, dir, baseURL)
+	a.panel.Set(true)
+	a.panelTab.Set(tabDiff)
+	a.setDiffSource(gitDiffSelection{src: srcUnstaged})
+	tt.Resize(minWidth, 760)
+	tt.Frame()
+	tt.Frame()
+	changes := a.diffChanges.Peek()
+	if len(changes) != 1 {
+		t.Fatalf("changes = %+v, want one", changes)
+	}
+	c := changes[0]
+	if c.Add == 0 || c.Del == 0 {
+		t.Fatalf("the change counts +%d -%d, want both", c.Add, c.Del)
+	}
+	boxes := map[string]ui.Rect{}
+	for _, ai := range tt.AccessAll() {
+		boxes[ai.Name] = ai.Bounds
+	}
+	pathBox, ok := boxes[shortPath(c.Path)]
+	if !ok || pathBox.W <= 0 || pathBox.H <= 0 {
+		t.Fatalf("the path %q has no room: %+v", shortPath(c.Path), pathBox)
+	}
+	prev := pathBox.X + pathBox.W
+	stats := []string{fmt.Sprintf("+%d", c.Add), fmt.Sprintf("-%d", c.Del), artifactActionName(c.Action)}
+	for _, s := range stats {
+		b, ok := boxes[s]
+		if !ok || b.W <= 0 || b.H <= 0 {
+			t.Fatalf("the header's %q has no room on the narrow panel: %+v", s, b)
+		}
+		if b.X < prev-0.5 {
+			t.Fatalf("the header's %q at %v overlaps what is before it, ending at %v", s, b.X, prev)
+		}
+		prev = b.X + b.W
 	}
 }

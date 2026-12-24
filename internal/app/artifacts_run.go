@@ -58,12 +58,35 @@ func (a *app) runArtifactInTerminal(art *artifact) {
 	a.panelTab.Set(tabTerm)
 }
 
+// openArtifactInTerminal opens a terminal tab in the panel at the script's
+// own folder without running it, so the person can run it or look around.
+func (a *app) openArtifactInTerminal(art *artifact) {
+	if art == nil || art.path == "" {
+		return
+	}
+	dir := filepath.Dir(art.path)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		dir = a.terminalDir()
+	}
+	if _, err := a.startTerminal(dir, nil); err != nil {
+		a.termNote.Set(tr("The terminal could not start: ", "终端无法启动：") + err.Error())
+		if a.c != nil {
+			a.c.Toast(tr("The terminal could not start", "终端无法启动"))
+		}
+		return
+	}
+	a.panel.Set(true)
+	a.panelTab.Set(tabTerm)
+}
+
 // artifactMenu is the right-click menu of an artifact card: a script offers
-// to run in the panel's terminal, and every file offers to open there.
+// to run in the panel's terminal or to open a terminal in its folder, and
+// every file offers to open there.
 func (a *app) artifactMenu(art *artifact) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
 		if isRunnableScript(art.path) {
 			m.Item(tr("Run in terminal", "在终端中执行")).OnClick(func() { a.runArtifactInTerminal(art) })
+			m.Item(tr("Open in terminal", "在终端中打开")).OnClick(func() { a.openArtifactInTerminal(art) })
 			m.Separator()
 		}
 		m.Item(tr("Open in panel", "在面板中打开")).OnClick(func() { a.openArtifact(art) })

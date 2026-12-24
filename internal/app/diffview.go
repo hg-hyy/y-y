@@ -320,8 +320,8 @@ func (a *app) diffStatsTexts(c diffChange) {
 	if c.Err != "" || (c.Add == 0 && c.Del == 0) {
 		return
 	}
-	ui.Text(fmt.Sprintf("+%d", c.Add)).Style(s.FontSize(10.5), s.TextColor(fgStepAdd), s.MaxLines(1))
-	ui.Text(fmt.Sprintf("-%d", c.Del)).Style(s.FontSize(10.5), s.TextColor(fgDanger), s.MaxLines(1))
+	ui.Text(fmt.Sprintf("+%d", c.Add)).Style(s.FontSize(10.5), s.TextColor(fgStepAdd), s.MaxLines(1), s.NoShrink(true))
+	ui.Text(fmt.Sprintf("-%d", c.Del)).Style(s.FontSize(10.5), s.TextColor(fgDanger), s.MaxLines(1), s.NoShrink(true))
 }
 
 // diffDetail is the change on show, or the comparison of two versions of
@@ -332,6 +332,9 @@ func (a *app) diffDetail() {
 		ui.DynamicOn(func() diffViewKey {
 			return diffViewKey{ID: a.diffSel.Get(), Layout: a.diffLayout.Get(), Rev: a.diffRev.Get(), Cmp: a.diffCmpSig().Get()}
 		}, func(k diffViewKey) {
+			if prev := a.diffState; prev != nil && prev.Layout == editor.DiffSplit && prev.SplitPercent > 0 {
+				a.diffView().splitPct = prev.SplitPercent
+			}
 			a.diffState = nil
 			if k.Cmp.Active() {
 				a.diffCompareDetail(k)
@@ -342,26 +345,37 @@ func (a *app) diffDetail() {
 				return
 			}
 			chat := a.diffGitSig().Peek().src == srcChat
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(8, 10)).Children(func() {
-				if scope := a.diffSourceScope(); scope != "" {
-					ui.Text(scope).Style(s.FontSize(10), s.TextColor(fgFaint), s.NoShrink(true), s.MaxLines(1))
-				}
-				ui.Text(shortPath(c.Path)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11),
-					s.TextColor(fgMuted), s.MaxLines(1))
-				a.diffStatsTexts(c)
-				ui.Text(artifactActionName(c.Action)).Style(s.FontSize(10), s.TextColor(fgMuted),
-					s.Padding(2, 6), s.Radius(999), s.Background(bgField))
-				if c.Undone {
-					ui.Text(tr("Undone", "已撤销")).Style(s.FontSize(10), s.TextColor(fgMuted),
-						s.Padding(2, 6), s.Radius(999), s.Background(bgField))
-				}
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8, 10)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+					if scope := a.diffSourceScope(); scope != "" {
+						ui.Text(scope).Style(s.FontSize(10), s.TextColor(fgMuted), s.Padding(2, 6), s.Radius(6),
+							s.Background(bgField), s.NoShrink(true), s.MaxLines(1))
+					}
+					// The path sits on its own tinted strip, in the main
+					// text color, so it stays readable and never collides
+					// with the badges beside it on a narrow panel.
+					ui.Text(shortPath(c.Path)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11),
+						s.TextColor(fgText), s.Background(bgField), s.Padding(2, 6), s.Radius(6),
+						s.MaxLines(1), s.Ellipsis("…"))
+					a.diffStatsTexts(c)
+					ui.Text(artifactActionName(c.Action)).Style(s.FontSize(10), s.TextColor(fgMuted),
+						s.Padding(2, 6), s.Radius(999), s.Background(bgField), s.NoShrink(true))
+					if c.Undone {
+						ui.Text(tr("Undone", "已撤销")).Style(s.FontSize(10), s.TextColor(fgMuted),
+							s.Padding(2, 6), s.Radius(999), s.Background(bgField), s.NoShrink(true))
+					}
+				})
 				if chat && !c.Undone && c.Err == "" && !k.Cmp.Picking() {
-					ui.Button(tr("Compare versions…", "对比其他版本")).OnClick(func() { a.startDiffCompare(c) })
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+						ui.Button(tr("Compare versions…", "对比其他版本")).OnClick(func() { a.startDiffCompare(c) })
+					})
 				}
 				if k.Cmp.Picking() {
-					ui.Text(tr("Pick another version to compare with.", "请选择另一个版本进行对比。")).
-						Style(s.FontSize(10), s.TextColor(fgMuted), s.NoShrink(true), s.MaxLines(1))
-					ui.Button(tr("Cancel", "取消")).OnClick(a.cancelDiffCompare)
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+						ui.Text(tr("Pick another version to compare with.", "请选择另一个版本进行对比。")).
+							Style(s.Grow(1), s.MinWidth(0), s.FontSize(10), s.TextColor(fgMuted), s.MaxLines(1))
+						ui.Button(tr("Cancel", "取消")).OnClick(a.cancelDiffCompare)
+					})
 				}
 			})
 			if c.Undone {
@@ -394,17 +408,25 @@ func (a *app) diffViewer(k diffViewKey, oldText, newText, path string, hunkActio
 	if k.Layout == diffSplitLayout {
 		layout = editor.DiffSplit
 	}
+	view := a.diffView()
 	d := &editor.DiffState{
 		Old:      editor.NewBuffer(oldText),
 		New:      editor.NewBuffer(newText),
 		Layout:   layout,
 		Editable: false,
-		// The viewer's scroll bar marks every diff hunk in green, which
-		// reads as a stray green strip beside the code; the changed lines
-		// already carry their tint, so the bar and its marks stay off.
-		// The wheel and the keys still scroll.
-		NoScrollbars: true,
-		HunkActions:  hunkActions,
+		// The viewer keeps its own scroll bars for the horizontal one,
+		// which long lines scroll sideways with, its thumb showing with
+		// the pointer away. The vertical bar, with the viewer's green
+		// change marks, runs under the app's own column at the right (the
+		// plain scroll bar or the minimap), which paints the panel's
+		// ground over it.
+		KeepScrollbars: true,
+		HunkActions:    hunkActions,
+	}
+	if layout == editor.DiffSplit {
+		// The sides stay where the user dragged the line between them,
+		// across the viewer being made anew as the changes are read again.
+		d.SplitPercent = view.splitPct
 	}
 	if hunkActions {
 		d.RenderHunkActions = a.renderDiffHunkActions
@@ -414,10 +436,13 @@ func (a *app) diffViewer(k diffViewKey, oldText, newText, path string, hunkActio
 		d.New.SetLanguage(lang)
 	}
 	a.diffState = d
-	sb, mm := &a.diffView().sb, &a.diffView().mm
+	sb, mm := &view.sb, &view.mm
 	sb.reset(d)
 	mm.reset(d)
 	d.OnView = func() {
+		if d.Layout == editor.DiffSplit && d.SplitPercent > 0 {
+			view.splitPct = d.SplitPercent
+		}
 		sb.repaint()
 		mm.repaint()
 	}
@@ -425,12 +450,30 @@ func (a *app) diffViewer(k diffViewKey, oldText, newText, path string, hunkActio
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
 			s.Background(bgField), s.Radius(10), s.BorderWidth(1), s.BorderColor(fgBorder),
 			s.Overflow(s.Clip)).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
-				editor.DiffView(d).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0))
-				// The minimap switch picks the column beside the code:
-				// the minimap when on, the plain scroll bar when off.
+			// The viewer takes the whole box: the app's own column (the
+			// minimap switch picks it) lies over the viewer's vertical bar
+			// at the right, and the viewer's horizontal bar runs along the
+			// bottom, short of that column.
+			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
+				s.Position(s.Relative)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+					editor.DiffView(d).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0))
+					// The minimap's room beside the code, kept out of the
+					// viewer's width so the column never covers the text.
+					ui.Box().Style(s.Width(func() float32 {
+						if a.minimapOn() {
+							return diffMiniW
+						}
+						return 0
+					}), s.Height(s.Fill), s.NoShrink(true))
+				})
 				ui.DynamicOn(func() bool { return a.minimapOn() }, func(on bool) {
 					if on {
+						// The minimap takes the vertical bar's place: the
+						// bar is covered beside it, and takes no pointer.
+						ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(diffMiniW),
+							s.Width(diffViewerBarW), s.Background(bgField)).
+							OnPointer(func(ui.PointerEvent) {})
 						mm.view()
 					} else {
 						sb.view()

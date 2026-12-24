@@ -368,7 +368,8 @@ cmd/yyrelay 142 70
 # internal/app test 42720 -> 42738: race build-tag files and the race-aware search timing budget.
 # internal/app prod 43617 -> 43635: the shell rules note helper (shellnote.go) and baseInstructions wiring.
 # internal/app test 42738 -> 42773: TestInstructionsSwitch trims the shell note before the 1,700 budget and TestGoldenPromptVersionIgnoresShellNote locks the shell-free fingerprint.
-internal/app 43635 42773
+# internal/app prod 43635 -> 44075, test 42773 -> 43281: the diff minimap paints the file's lines, marks and view box, the viewer keeps its horizontal bar under the app's scroll bar column, and the split sides keep the share they were dragged to; added files show as pills in the composer and are sent to the model, file rows open in the system explorer, and quitting with edited documents normalizes line endings before it asks.
+internal/app 44075 43281
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

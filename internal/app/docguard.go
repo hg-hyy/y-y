@@ -42,17 +42,23 @@ func (a *app) askDiscardDocs(dirty []*docTab, then func()) {
 }
 
 // discardDocs puts every dirty tab back to its saved text: the unsaved edits
-// are dropped and the editor reads clean again.
+// are dropped and the editor reads clean again. Every tab goes back to its
+// saved copy, and the editor buffer with it even when no tab is selected,
+// so nothing the editor still holds can mark a tab dirty again.
 func (a *app) discardDocs() {
 	a.syncDocToActive()
 	active := a.activeDoc()
 	for _, t := range a.docTabs.Peek() {
 		if t.dirty() {
-			t.text = t.saved
+			t.text = normalizeNewlines(t.saved)
 		}
 	}
 	if active != nil {
 		a.applyDocTab(active)
+	} else {
+		a.docEd.Buffer.Reset("")
+		a.docText.Set("")
+		a.docDirty.Set(false)
 	}
 	a.refreshDocTabs()
 }

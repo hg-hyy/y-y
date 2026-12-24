@@ -98,6 +98,10 @@
 
 | [`2026-12-23-test-ci-audit.md`](2026-12-23-test-ci-audit.md) | 🔵 自动化测试与 CI 完整性审计（HEAD `fc8212f`）：45 包/1,407 Test/0 Fuzz/0 Bench，mobile 独立模块 7 测试不进 CI，cmd 零测试，仅 Windows 跑测试、Linux 只 build、无 macOS；视觉 golden 手动不门禁；无覆盖率门禁/静态扫描/依赖机器人；43 非 app 包覆盖率实测（platform 9.9%、runtime 19.7% 等 12 包<75%）；当前 HEAD `internal/prompt` 2 红灯（45 工具 pin 过期、风格预算 1700 超限）+ `Library` mask 假绿；5 项未验证、5 条下一步；§8 补测试/CI 与 issue 协同（立单→worktree→先写失败测试→验收表→PR evidence 门禁→`pr checks --wait`→风险分流合并/移交→retro 固化，含字段映射与前提）；§0 状态列与 §9 处理记录：T14–T23 已收口（`ci.yml` 10 作业 + nightly、覆盖率棘轮 45 包、3 Fuzz + 3 Benchmark、advisory 静态分析、golden 方案 B、同刻度副作用修复；macOS/actions pin/live eval/flaky 隔离为降级或不做），收尾 HEAD `fd84f82`，全量 app 82.7% |
 
+| [`2026-12-24-framework-removal-evaluation.md`](2026-12-24-framework-removal-evaluation.md) | 🔵 去框架评估（HEAD `63a4358`）：yy 直接导入框架 14 包、构建链接 27 包 19,762 行；53 非测试文件/13,384 行（15.1%）+ 35 测试文件/11,485 行耦合；框架符号仅占 0.8%（0.77 MiB），体积收益 <1%；自实现 5,000–7,500 行 + 测试 4,000–6,000 行，单人 6–10 周，最大难点 Responses API 与 Chat 流式边界；收益以控制权为主（消除 6 处规避、解锁并行工具/持久状态/增量压缩/确定性幂等键）；结论：先抽 `internal/agentx` 边界（3–5 天），不全量重写，按触发条件进入 S1 |
+
+| [`2026-12-24-nsgo-nsh-ecosystem.md`](2026-12-24-nsgo-nsh-ecosystem.md) | 🔵 NSGo × NSH 生态调研（HEAD `63a4358`）：NSH（Rust 1.73M 行 + TSX 109k，v0.11.0，5,500★）与 NSGo（NSH 的 Go 移植，Go 1.79M 行，v0.7.0，1,149★；nsgo-dev 35 个公开仓）规模/平台分级/授权；**实测** NSGo 本地 HEAD 与 origin/main 在 Windows 构建 `examples/hello` 失败（`text_grown.go:153` 缺 `drawClippedBackground`），tag `v0.7.0` 构建 84 s、`go test` 无头 1.2 s PASS；benchmark 旧版数据对照（Windows MyGo v0.8.3 / macOS beta.10）；yy 对照：不替换 MyGo，可借 NSH 沙箱签名包模型、nsgo-agio host/wire/views、nsgo-onegit worktree Git、`ui/chat` 与 `nsgotest`；含 P0-1..P0-6、7 项未验证 |
+
 ## 日志（log，只追加）
 
 | 文档 | 说明 |

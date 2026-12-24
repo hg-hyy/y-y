@@ -180,30 +180,15 @@ func (a *app) shareLinkedPath(path string) {
 	a.c.Toast(tr("Copied the path: ", "已复制路径：") + abs)
 }
 
-// addLinkedPathToChat puts a linked file into the composer: an @ reference
-// when the file sits in the chat's folder (the @ mention expands to the file
-// when the message is sent), otherwise its path in code.
+// addLinkedPathToChat puts a linked file into the composer as an attachment
+// pill: its name in the field, with the folder as its tip, a button to drop
+// it and a click to open it. The file's contents join the prompt when the
+// message is sent.
 func (a *app) addLinkedPathToChat(path string) {
 	abs := a.linkedAbsPath(path)
-	root := defaultWorkspace()
-	if a.cur != nil {
-		root = a.chatRoot(a.cur)
-	}
-	text := ""
-	if root != "" {
-		if rel, err := filepath.Rel(root, abs); err == nil && rel != ".." &&
-			!strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !strings.ContainsAny(rel, " \t") {
-			text = "@" + filepath.ToSlash(rel)
+	if a.addFileAttachment(abs) {
+		if a.field != nil {
+			a.field.Focus()
 		}
-	}
-	if text == "" {
-		text = "`" + filepath.ToSlash(abs) + "`"
-	}
-	draft := appendSelection(a.draft.Peek(), text)
-	a.draft.Set(draft)
-	if a.field != nil {
-		a.field.Focus()
-		n := len([]rune(draft))
-		a.field.SetTextSelection(n, n)
 	}
 }

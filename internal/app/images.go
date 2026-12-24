@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
 	"os"
@@ -15,8 +16,10 @@ import (
 	"github.com/microsoft/agent-framework-go/message"
 )
 
-// attachment is an image pasted into the composer: the PNG bytes sent to the
-// model, and the bitmap the composer and the chat show.
+// attachment is something waiting in the composer: a pasted or captured
+// image (the PNG bytes sent to the model, and the bitmap the composer and
+// the chat show), or a file attached by path (shown as a pill with its name
+// and read into the prompt when the message is sent).
 type attachment struct {
 	id        int
 	name      string
@@ -24,6 +27,22 @@ type attachment struct {
 	data      []byte
 	bmp       *ui.Bitmap
 	w, h      int
+	// path is the absolute path of an attached file; empty for an image.
+	path string
+}
+
+// isFile reports whether the attachment is a file attached by path rather
+// than an image.
+func (at *attachment) isFile() bool { return at != nil && at.path != "" && at.bmp == nil }
+
+// dirLabel is the folder holding path, in slash form with a trailing slash,
+// as the file pill's tip shows it.
+func dirLabel(path string) string {
+	dir := filepath.ToSlash(filepath.Dir(path))
+	if !strings.HasSuffix(dir, "/") {
+		dir += "/"
+	}
+	return dir
 }
 
 // maxPastedImage bounds a pasted image's bytes, so a huge screenshot does not
@@ -82,6 +101,58 @@ func (a *app) takeAtts() []*attachment {
 	return out
 }
 
+// addFileAttachment puts a file into the composer as a pill. A file already
+// in the composer is not added twice; a path that is not a readable file is
+// reported and left out.
+func (a *app) addFileAttachment(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = filepath.Clean(path)
+	}
+	info, err := os.Stat(abs)
+	if err != nil || info.IsDir() {
+		if a.c != nil {
+			if err == nil {
+				a.c.Toast(filepath.Base(abs) + tr(" is a folder, not a file", " 是文件夹，不是文件"))
+			} else {
+				a.c.Toast(tr("Could not attach ", "无法附加 ") + filepath.Base(abs) + tr(": ", "：") + err.Error())
+			}
+		}
+		return false
+	}
+	for _, at := range a.atts.Peek() {
+		if at.isFile() && sameDocPath(at.path, abs) {
+			return true
+		}
+	}
+	a.ids++
+	at := &attachment{id: a.ids, name: filepath.Base(abs), path: abs}
+	a.atts.Update(func(list []*attachment) []*attachment { return append(list, at) })
+	return true
+}
+
+// openAttachment opens an attached file in the side panel, the way its pill
+// does when clicked.
+func (a *app) openAttachment(at *attachment) {
+	if at == nil {
+		return
+	}
+	if at.isFile() {
+		if _, err := os.Stat(at.path); err != nil {
+			if a.c != nil {
+				a.c.Toast(tr("Could not open ", "无法打开 ") + at.name + tr(": ", "：") + err.Error())
+			}
+			return
+		}
+		a.showInPanel(at.path)
+		return
+	}
+	a.previewAttachment(at)
+}
+
 // previewAttachment shows a pasted image in a preview tab of the right panel,
 // whether it is still in the composer or already in a message.
 func (a *app) previewAttachment(at *attachment) {
@@ -93,12 +164,18 @@ func (a *app) previewAttachment(at *attachment) {
 	a.loadImageTab("", at.name, at.bmp, at.w, at.h)
 }
 
-// attachmentBar lists the images waiting in the composer, each with a
-// thumbnail that opens its preview and a button that drops it.
+// attachmentBar lists what waits in the composer: each pasted image with a
+// thumbnail that opens its preview and a button that drops it, and each
+// attached file as a pill with a remove button on the left and its name that
+// opens the file in the panel.
 func (a *app) attachmentBar() {
 	ui.Show(func() bool { return len(a.atts.Get()) > 0 }, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Padding(0, 2, 4, 2)).Children(func() {
 			ui.For(a.atts, func(at *attachment) int { return at.id }, func(at *attachment) {
+				if at.isFile() {
+					a.fileAttachmentPill(at)
+					return
+				}
 				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Padding(3, 5, 3, 3), s.Radius(10),
 					s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder)).Children(func() {
 					ui.ButtonBase().Label(at.name).Tooltip(tr("Preview ", "预览 ")+at.name).
@@ -118,6 +195,28 @@ func (a *app) attachmentBar() {
 			})
 		})
 	}, nil)
+}
+
+// fileAttachmentPill is one attached file in the composer: a rounded pill
+// with a remove button on the left and the file's name, which opens the
+// file; resting on it shows the folder it sits in.
+func (a *app) fileAttachmentPill(at *attachment) {
+	ui.Row().Style(s.Align(s.Center), s.Gap(2), s.Padding(2, 8, 4, 3), s.Radius(999),
+		s.Background(s.RGBA(38, 108, 246, 0.16)), s.MaxWidth(280)).Children(func() {
+		ui.ButtonBase().Label(tr("Remove ", "移除 ")+at.name).Tooltip(tr("Remove", "移除")).
+			OnClick(func() { a.removeAttachment(at.id) }).
+			Style(s.Width(18), s.Height(18), s.Radius(9), s.NoShrink(true),
+				s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
+			Children(func() { ui.Icon(kit.CloseIcon).Style(s.FontSize(9), s.TextColor(fgMuted)) })
+		ui.ButtonBase().Label(at.name).Tooltip(dirLabel(at.path)).
+			OnClick(func() { a.openAttachment(at) }).
+			Style(s.Align(s.Center), s.Padding(2, 4), s.Radius(8), s.MinWidth(0),
+				s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
+			Children(func() {
+				ui.Text(at.name).Style(s.FontSize(12), s.TextColor(fgText), s.MaxLines(1),
+					s.Ellipsis("…"), s.MinWidth(0))
+			})
+	})
 }
 
 // userMessage is the user's message as the model receives it: the prompt
@@ -141,11 +240,12 @@ func userMessage(prompt string, atts []*attachment) *message.Message {
 	return message.New(contents...)
 }
 
-// attach reads a text file the user picks into the composer.
+// attach asks for a file and adds it to the composer as a pill; the file is
+// read when the message is sent.
 func (a *app) attach() {
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Title: tr("Attach a text file", "附加文本文件"),
+			Title: tr("Attach a file", "附加文件"),
 			Filters: []mygo.FileFilter{{
 				Name:       tr("Text", "文本"),
 				Extensions: []string{"txt", "md", "json", "go", "py", "js", "ts", "csv", "log", "yaml", "yml", "toml", "html"},
@@ -154,21 +254,56 @@ func (a *app) attach() {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		data, err := os.ReadFile(paths[0])
-		if err != nil {
-			a.post(func() { a.c.Toast(tr("Could not read the file: ", "无法读取文件：") + err.Error()) })
-			return
-		}
-		const limit = 48 << 10
-		if len(data) > limit {
-			data = data[:limit]
-		}
-		ext := strings.TrimPrefix(filepath.Ext(paths[0]), ".")
-		snippet := fmt.Sprintf("\n\n```%s\n%s\n```", ext, strings.TrimRight(string(data), "\n"))
-		name := filepath.Base(paths[0])
-		a.post(func() {
-			a.draft.Set(a.draft.Peek() + snippet)
-			a.c.Toast(tr("Attached ", "已附加 ") + name)
-		})
+		path := paths[0]
+		a.post(func() { a.addFileAttachment(path) })
 	}()
+}
+
+// expandFileAtts appends the contents of attached files to the prompt as
+// fenced blocks, the way @ mentions expand. A file that cannot be read, is
+// binary or is huge is left out.
+func expandFileAtts(prompt string, atts []*attachment) string {
+	var blocks []string
+	for _, at := range atts {
+		if !at.isFile() {
+			continue
+		}
+		full := filepath.Clean(at.path)
+		info, err := os.Stat(full)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		data, err := os.ReadFile(full)
+		if err != nil {
+			continue
+		}
+		if len(data) > 48<<10 {
+			data = data[:48<<10]
+		}
+		if bytes.IndexByte(data, 0) >= 0 {
+			continue
+		}
+		ext := strings.TrimPrefix(filepath.Ext(full), ".")
+		blocks = append(blocks, fmt.Sprintf("File `%s`:\n```%s\n%s\n```",
+			filepath.ToSlash(full), ext, strings.TrimRight(string(data), "\n")))
+	}
+	if len(blocks) == 0 {
+		return prompt
+	}
+	joined := strings.Join(blocks, "\n\n")
+	if strings.TrimSpace(prompt) == "" {
+		return joined
+	}
+	return prompt + "\n\n" + joined
+}
+
+// attsTitle names a chat whose first message carried attachments and no
+// text: the first attached file's name, or "Image" for pictures alone.
+func attsTitle(atts []*attachment) string {
+	for _, at := range atts {
+		if at.isFile() {
+			return at.name
+		}
+	}
+	return tr("Image", "图片")
 }

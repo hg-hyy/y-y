@@ -98,6 +98,7 @@ func Main(args []string) int {
 	a := newApp(cfg)
 	defer a.closeTerminalsOnly()
 	a.quitter = func() { app.Quit() }
+	a.forceExit = func() { app.Exit(0) }
 	// One yy at a time: a second launch brings the running window forward,
 	// rather than starting a process of its own, with an icon of its own in
 	// the notification area.
@@ -128,6 +129,7 @@ func Main(args []string) int {
 		a.setOpenAtLogin = mygo.App.SetOpenAtLogin
 		a.openAtLogin = mygo.App.OpenAtLogin
 		a.beep = mygo.Shell.Beep
+		a.revealItem = mygo.Shell.RevealItem
 		// The login entry names the executable by its path: a moved copy,
 		// or an entry switched off in Task Manager, is written again while
 		// the setting is on.
@@ -176,15 +178,14 @@ func Main(args []string) int {
 				a.win.Hide()
 				return
 			}
-			if dirty := a.dirtyDocs(); len(dirty) > 0 {
-				e.PreventDefault()
-				a.askDiscardDocs(dirty, func() {
-					a.quitting = true
-					if a.quitter != nil {
-						a.quitter()
-					}
-				})
-				return
+			// A quit already agreed to in the unsaved-edits question goes
+			// through without asking again.
+			if !a.quitting {
+				if dirty := a.dirtyDocs(); len(dirty) > 0 {
+					e.PreventDefault()
+					a.askDiscardDocs(dirty, a.quitNow)
+					return
+				}
 			}
 			a.closeTerminalsOnly()
 		})

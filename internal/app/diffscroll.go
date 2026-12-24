@@ -1,9 +1,10 @@
 // Diff: the vertical scroll bar beside the diff viewer, drawn by the app
-// itself. The viewer's own bar marks every change in green along its
-// track, which reads as a stray strip beside the code, so the viewer
-// keeps its bars off and this plain one drives the same scrolling: the
-// thumb follows the view, dragging it or pressing the track scrolls the
-// diff, and the wheel over it scrolls too.
+// itself. The viewer's own vertical bar marks every change in green along
+// its track, which reads as a stray strip beside the code, so this plain
+// one lies over it and drives the same scrolling: the thumb follows the
+// view, dragging it or pressing the track scrolls the diff, and the wheel
+// over it scrolls too. The viewer's horizontal bar is left showing along
+// the bottom, for lines wider than the view.
 package app
 
 import (
@@ -16,12 +17,14 @@ import (
 
 // The diff scroll bar's sizes: its column beside the diff, the thumb in
 // it, the room above and below the thumb's travel, and the shortest the
-// thumb gets.
+// thumb gets. diffViewerBarW is the room the viewer's own vertical bar
+// takes at its right edge, which the app's column lies over.
 const (
-	diffBarWidth float32 = 12
-	diffThumbW   float32 = 6
-	diffBarInset float32 = 3
-	diffThumbMin float32 = 24
+	diffBarWidth   float32 = 12
+	diffThumbW     float32 = 6
+	diffBarInset   float32 = 3
+	diffThumbMin   float32 = 24
+	diffViewerBarW float32 = 10
 )
 
 // diffScrollbar is the diff viewer's scroll bar: the viewer it scrolls,
@@ -85,10 +88,11 @@ func diffScrollMetrics(d *editor.DiffState, h float32) (top, length float32, max
 	return top, length, maxY, true
 }
 
-// view builds the bar's element: it paints the thumb and takes the
-// pointer, the wheel and hover.
+// view builds the bar's element: it lies over the viewer's own vertical
+// bar at the right of the diff, paints the thumb and takes the pointer,
+// the wheel and hover.
 func (sb *diffScrollbar) view() ui.Element {
-	el := ui.Box().Style(s.Width(diffBarWidth), s.Height(s.Fill), s.NoShrink(true)).
+	el := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0), s.Width(diffBarWidth)).
 		Role(ui.RoleScroll).Label(tr("Diff scroll bar", "改动滚动条")).
 		OnHover(func(in bool) {
 			sb.hover = in
@@ -105,6 +109,9 @@ func (sb *diffScrollbar) view() ui.Element {
 // drags it, and keeps the geometry the pointer math reads.
 func (sb *diffScrollbar) paint(p *ui.Painter, r ui.Rect) {
 	sb.boxH = r.H
+	// The column lays its own ground: the viewer's vertical scroll bar,
+	// with its green change marks, runs under it.
+	p.Fill(r, bgField, 0)
 	top, length, maxY, ok := diffScrollMetrics(sb.d, r.H)
 	if !ok {
 		sb.thumb, sb.maxY = ui.Rect{}, 0

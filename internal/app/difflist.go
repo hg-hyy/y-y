@@ -288,8 +288,10 @@ func (a *app) diffCompareDetail(k diffViewKey) {
 		return
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(8, 10)).Children(func() {
-		ui.Text(from.Name+" → "+to.Name).Style(s.FontSize(10), s.TextColor(fgFaint), s.NoShrink(true), s.MaxLines(1))
-		ui.Text(shortPath(f.Path)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(1))
+		ui.Text(from.Name+" → "+to.Name).Style(s.FontSize(10), s.TextColor(fgMuted), s.Padding(2, 6), s.Radius(6),
+			s.Background(bgField), s.NoShrink(true), s.MaxLines(1))
+		ui.Text(shortPath(f.Path)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11), s.TextColor(fgText),
+			s.Background(bgField), s.Padding(2, 6), s.Radius(6), s.MaxLines(1), s.Ellipsis("…"))
 		if from.Err == "" && to.Err == "" {
 			diffCountTexts(diffTextStats(from.Text, to.Text))
 		}

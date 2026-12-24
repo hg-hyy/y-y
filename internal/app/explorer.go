@@ -61,7 +61,7 @@ func (a *app) fileRow(e fsEntry) {
 			return
 		}
 		a.openFile(e.path)
-	}).Style(s.Width(s.Fill), s.Height(27), s.Align(s.Center), s.Gap(8), s.Padding(0, 7),
+	}).ContextMenu(a.fileMenu(e)).Style(s.Width(s.Fill), s.Height(27), s.Align(s.Center), s.Gap(8), s.Padding(0, 7),
 		s.Radius(7), s.Cursor(s.CursorPointer), s.Hover(s.Background(bgField))).
 		Children(func() {
 			ui.Icon(ic).Style(s.FontSize(13), s.TextColor(func() s.Color {
@@ -75,6 +75,50 @@ func (a *app) fileRow(e fsEntry) {
 				ui.Text(humanSize(e.size)).Style(s.FontSize(10.5), s.TextColor(fgFaint))
 			}
 		})
+}
+
+// fileMenu is an explorer row's context menu: open it, show it in the
+// system's file manager, or copy its path.
+func (a *app) fileMenu(e fsEntry) func(m *ui.Menu) {
+	return func(m *ui.Menu) {
+		m.Item(tr("Open", "打开")).OnClick(func() {
+			if e.dir {
+				a.loadDir(e.path)
+				return
+			}
+			a.openFile(e.path)
+		})
+		m.Item(tr("Open in Explorer", "在资源管理器中打开")).OnClick(func() { a.revealInExplorer(e.path) })
+		m.Item(tr("Copy path", "复制路径")).OnClick(func() {
+			if a.c == nil {
+				return
+			}
+			a.c.WriteClipboard(e.path)
+			a.c.Toast(tr("Copied the path: ", "已复制路径：") + e.path)
+		})
+	}
+}
+
+// revealInExplorer opens the system's file manager at path, with the file
+// selected there. The reveal comes from mygo, which Main wires up; a test
+// replaces it.
+func (a *app) revealInExplorer(path string) {
+	if path == "" {
+		return
+	}
+	if _, err := os.Stat(path); err != nil {
+		if a.c != nil {
+			a.c.Toast(tr("Could not open ", "无法打开 ") + path + tr(": ", "：") + err.Error())
+		}
+		return
+	}
+	reveal := a.revealItem
+	if reveal == nil {
+		reveal = mygo.Shell.RevealItem
+	}
+	if err := reveal(path); err != nil && a.c != nil {
+		a.c.Toast(tr("Could not open the file manager: ", "无法打开资源管理器：") + err.Error())
+	}
 }
 
 // loadDir reads a folder into the explorer.

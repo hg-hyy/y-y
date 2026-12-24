@@ -79,6 +79,16 @@ func settingsRow(label string, control func()) {
 // settingsSelect is a drop-down of a settings row choosing one of
 // options, named as the options name them.
 func (a *app) settingsSelect(value *ui.Signal[string], options []choiceOption, label string) {
+	a.settingsSelectWidth(value, options, label, settingsSelectW)
+}
+
+// settingsSelectW is the width of a settings drop-down; wide enough for the
+// longest option name without leaving a gap beside it.
+const settingsSelectW = 160
+
+// settingsSelectWidth is a settingsSelect of a given width, for places
+// outside the settings rows whose room is tighter.
+func (a *app) settingsSelectWidth(value *ui.Signal[string], options []choiceOption, label string, width float32) {
 	keys := make([]string, len(options))
 	names := make(map[string]string, len(options))
 	for i, o := range options {
@@ -90,7 +100,7 @@ func (a *app) settingsSelect(value *ui.Signal[string], options []choiceOption, l
 			return name
 		}
 		return v
-	}).Label(label).Style(s.Width(220), s.Height(32), s.Radius(9), s.Padding(4, 9),
+	}).Label(label).Style(s.Width(width), s.MinWidth(width), s.Height(32), s.Radius(9), s.Padding(4, 9),
 		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.FontSize(13),
 		s.Justify(s.Center), s.Gap(6))
 }

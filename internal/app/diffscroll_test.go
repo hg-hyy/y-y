@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 // diffScrollApp builds an app on a git project with files changed files,
@@ -80,8 +81,8 @@ func TestDiffScrollbarScrollsLongDiff(t *testing.T) {
 	if d == nil {
 		t.Fatal("no diff viewer was made")
 	}
-	if !d.NoScrollbars {
-		t.Fatal("the viewer turned its own scroll bar back on, with the green change marks")
+	if d.NoScrollbars || !d.KeepScrollbars {
+		t.Fatal("the viewer hides its scroll bars or drops their thumbs, want its horizontal bar kept")
 	}
 	if d.ScrollY() != 0 {
 		t.Fatalf("the diff starts scrolled to %v", d.ScrollY())
@@ -275,6 +276,112 @@ func TestDiffListTimelineKeepsDiffScroll(t *testing.T) {
 	}
 	if a.diffState != d || d.ScrollY() != y {
 		t.Fatalf("opening the timeline made the viewer anew or scrolled it to %v, want %v", d.ScrollY(), y)
+	}
+}
+
+// TestDiffHorizontalScrollbarScrollsWideLines checks the viewer's own
+// horizontal bar, kept along the bottom for lines wider than the diff:
+// the wide lines scroll sideways with a sideways wheel and come back.
+func TestDiffHorizontalScrollbarScrollsWideLines(t *testing.T) {
+	dir := newGitDiffRepo(t)
+	write := func(changed bool) {
+		var b strings.Builder
+		for l := range 40 {
+			prefix := "line"
+			if changed && l%10 == 0 {
+				prefix = "changed"
+			}
+			fmt.Fprintf(&b, "%s %d %s\n", prefix, l, strings.Repeat("wide ", 80))
+		}
+		writeTestFile(t, filepath.Join(dir, "wide.txt"), b.String())
+	}
+	write(false)
+	runTestGit(t, dir, "add", "-A")
+	runTestGit(t, dir, "commit", "-q", "-m", "base")
+	write(true)
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, tt := projectApp(t, dir, baseURL)
+	a.panel.Set(true)
+	a.panelTab.Set(tabDiff)
+	a.setDiffSource(gitDiffSelection{src: srcUnstaged})
+	tt.Frame()
+	tt.Frame()
+	d := a.diffState
+	if d == nil {
+		t.Fatal("no diff viewer was made")
+	}
+	if d.NoScrollbars || !d.KeepScrollbars {
+		t.Fatal("the viewer hides its scroll bars or drops their thumbs, want its horizontal bar kept")
+	}
+	maxX := d.MaxScrollX(editor.DiffNew)
+	if maxX <= 0 {
+		t.Fatalf("the wide lines have no room to scroll sideways: max %v", maxX)
+	}
+	bar := diffScrollBar(t, tt)
+	p := ui.Point{X: bar.X - 200, Y: bar.Y + bar.H/2}
+	tt.Scroll(p, 120, 0)
+	if got := d.ScrollX(editor.DiffNew); got <= 0 {
+		t.Fatalf("the sideways wheel over the diff left it at %v, want it scrolled right", got)
+	}
+	tt.Scroll(p, -maxX-200, 0)
+	if got := d.ScrollX(editor.DiffNew); got != 0 {
+		t.Fatalf("scrolling back left the diff at %v, want 0", got)
+	}
+}
+
+// TestDiffSplitKeepsDragShare drags the divider between the sides of the
+// split view: the line follows the pointer, and the share it was dragged
+// to stays when the viewer is made anew as the changes are read again.
+func TestDiffSplitKeepsDragShare(t *testing.T) {
+	a, tt := diffScrollApp(t, 2, 30)
+	a.diffLayout.Set(diffSplitLayout)
+	a.widenPanelForSplit()
+	tt.Frame()
+	tt.Frame()
+	d := a.diffState
+	if d == nil || d.Layout != editor.DiffSplit {
+		t.Fatalf("the split view did not take: %v", d)
+	}
+	findDiv := func() ui.Rect {
+		for _, ai := range tt.AccessAll() {
+			if ai.Role == ui.RoleSplitter && ai.Bounds.W < 12 && ai.Bounds.Y > 100 {
+				return ai.Bounds
+			}
+		}
+		return ui.Rect{}
+	}
+	div := findDiv()
+	if div.W == 0 {
+		t.Fatal("no divider between the sides of the split view")
+	}
+	from := ui.Point{X: div.X + div.W/2, Y: div.Y + div.H/2}
+	tt.Drag(from, ui.Point{X: from.X + 40, Y: from.Y})
+	tt.Frame()
+	pct := d.SplitPercent
+	if pct <= 50 {
+		t.Fatalf("dragging the divider 40 right put the old side at %.2f%%, want past half", pct)
+	}
+	moved := findDiv()
+	if moved.X <= div.X {
+		t.Fatalf("the divider stayed at %v after dragging right from %v", moved.X, div.X)
+	}
+	// Reading the changes again makes the viewer anew: the sides stay
+	// where they were dragged.
+	a.refreshDiff()
+	tt.Frame()
+	tt.Frame()
+	nd := a.diffState
+	if nd == d {
+		t.Fatal("refreshDiff kept the viewer, want it made anew")
+	}
+	if nd == nil || nd.Layout != editor.DiffSplit {
+		t.Fatalf("the viewer came back in another layout: %v", nd)
+	}
+	if got := nd.SplitPercent; got < pct-0.01 || got > pct+0.01 {
+		t.Fatalf("the viewer came back with the old side at %.2f%%, want the dragged %.2f%%", got, pct)
+	}
+	if got := findDiv(); got.X < moved.X-1.5 || got.X > moved.X+1.5 {
+		t.Fatalf("the divider jumped from %v to %v after the refresh", moved.X, got.X)
 	}
 }
 

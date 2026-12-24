@@ -238,6 +238,9 @@ type app struct {
 	libUI libraryUI
 	// quitter leaves the app; /exit calls it, and a test replaces it.
 	quitter func()
+	// forceExit ends the process when a confirmed quit does not finish on
+	// its own; Main sets it, tests leave it nil.
+	forceExit func()
 
 	// The panel of questions at the thread's right edge, and the question
 	// the pointer rests on (0 when none), shared by the rail and the panel
@@ -471,6 +474,9 @@ type app struct {
 	// beep plays the system notification sound: what raises a sound while
 	// the notification banner is off.
 	beep func()
+	// revealItem shows a file in the system's file manager with the file
+	// selected; Main wires it to mygo, a test replaces it.
+	revealItem func(path string) error
 	// The system-wide shortcuts: how mygo's GlobalShortcut is reached, the
 	// accelerators yy holds, and the conflicts last seen. A test replaces
 	// the functions to see what would be registered.
@@ -478,8 +484,9 @@ type app struct {
 	unregisterShortcut func(acc string)
 	globalRegistered   []string
 	shortcutIssues     *ui.Signal[[]shortcutIssue]
-	// quitting is set as yy is asked to quit, from the tray or the system:
-	// the window then closes for good rather than hiding to the tray.
+	// quitting is set once a quit is under way or the person agreed to it:
+	// the window then closes for good rather than hiding to the tray, and
+	// the unsaved-edits question is not asked a second time.
 	quitting bool
 	list     *ui.ListElement[*turn, int]
 	field    *ui.TextAreaElement
@@ -977,6 +984,21 @@ func (a *app) myMessage(t *turn) {
 				s.Background(bgBubble), s.MaxWidth(520)).Children(func() {
 				ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
 					for _, at := range t.atts {
+						if at.isFile() {
+							ui.ButtonBase().Label(at.name).Tooltip(dirLabel(at.path)).
+								OnClick(func() { a.openAttachment(at) }).
+								Style(s.Align(s.Center), s.Gap(5), s.Padding(3, 9), s.Radius(999),
+									s.Background(s.RGBA(38, 108, 246, 0.16)), s.Cursor(s.CursorPointer),
+									s.Hover(s.Background(s.RGBA(38, 108, 246, 0.24)))).
+								Children(func() {
+									ui.Icon(kit.FileIcon).Style(s.FontSize(11), s.TextColor(fgAccent))
+									ui.Text(at.name).Style(s.FontSize(12), s.TextColor(fgText), s.MaxLines(1))
+								})
+							continue
+						}
+						if at.bmp == nil {
+							continue
+						}
 						ui.ButtonBase().Label(tr("Preview ", "预览 ")+at.name).
 							Tooltip(tr("Preview ", "预览 ")+at.name).
 							OnClick(func() { a.previewAttachment(at) }).

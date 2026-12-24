@@ -1,6 +1,8 @@
 package app
 
 import (
+	"time"
+
 	"github.com/egoist/mygo"
 
 	"yy/internal/platform"
@@ -97,23 +99,32 @@ func (a *app) setUpQuit() {
 // beforeQuit runs as yy is asked to quit, before its windows close. A quit
 // the system started cannot be canceled and goes ahead at once; one the
 // person started asks first when the editor has unsaved edits, and runs
-// again once they agree to discard them.
+// again once they agree to discard them. That second run finds quitting
+// already set and goes straight through: the question is asked once.
 func (a *app) beforeQuit(e *mygo.QuitEvent) {
-	if e.SessionEnding {
+	if e.SessionEnding || a.quitting {
 		a.quitting = true
 		return
 	}
 	if dirty := a.dirtyDocs(); len(dirty) > 0 {
 		e.PreventDefault()
-		a.askDiscardDocs(dirty, func() {
-			a.quitting = true
-			if a.quitter != nil {
-				a.quitter()
-			}
-		})
+		a.askDiscardDocs(dirty, a.quitNow)
 		return
 	}
 	a.quitting = true
+}
+
+// quitNow finishes a quit the person agreed to: marks it and asks mygo to
+// quit. Once the edits are dropped the quit is not stopped again; should
+// the quit still not finish, the process ends after a short wait.
+func (a *app) quitNow() {
+	a.quitting = true
+	if a.quitter != nil {
+		a.quitter()
+	}
+	if a.forceExit != nil {
+		time.AfterFunc(3*time.Second, a.forceExit)
+	}
 }
 
 // dropTray removes the icon, once.
