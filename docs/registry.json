@@ -713,5 +713,50 @@
     "topic": "nsgo-nsh-ecosystem",
     "as_of": "63a4358",
     "note": "调研 D:\\github\\nsh（longbridge/nsh，本地 aefeb5c70，v0.11.0，5,500★）与 D:\\github\\nsgo（nsgo-dev/nsgo 为 NSH 的 Go 移植，本地 e8577edd7，origin/main 6165ff834，v0.7.0，1,149★）+ GitHub API 生态扫描（nsgo-dev 35 个公开仓）。实测：NSH Rust 1.73M 行（测试 331k）+ TSX 109k，32 crate；NSGo Go 1.79M 行（测试 723k，2,835 个 _test.go）+ Java 88k；两者版本约每周一个 minor（NSH 10 周 11 版、NSGo 1 个月 7 版）。构建实测：NSGo 本地 HEAD 与 origin/main 在 Windows/Go 1.27.5 下 go build ./examples/hello 失败（internal/platform/windows/text_grown.go:153 缺 drawClippedBackground，backgroundClip 跨端改造未同步），tag v0.7.0 解包后构建成功 84s（产物 21.9 MB 未 strip）、go test ./examples/hello 无头 1.2s PASS。Benchmark 读仓内 JSON：Windows 文件（2026-11-10，MyGo v0.8.3）NSGo 启动仅快 4.7 ms、体积 7.98 vs 10.54 MB，按 cpu+compositor 相加 list 154.9 vs 134.7、quotes 175.6 vs 127.2 反而更差；darwin 文件（2026-12-10，MyGo v1.0.0-beta.10）MyGo 启动 182.8 vs 332.4 ms 更快、NSGo 内存更低。yy 对照（HEAD 63a4358 工作树：非测试 Go 88,446 行，app 214 文件 44,075 行，mygo v1.0.0-beta.13 伪版本，无前端目录，mobile 仅 1 处 markdown 注释）：不替换 MyGo；可借四块——NSH 沙箱/签名包模型（每 surface QuickJS VM、256MB/4MB/10s/2s/200k 节点、capabilities、硬化、两级密钥）、nsgo-agio 的 host/wire/views 分层、nsgo-onegit 的 worktree 中心 Git 与 git 数据源（对应 yy diff D1）、nsgo ui/chat 组件切分与 nsgotest 用户级测试。许可：两者 Apache-2.0（NSGo NOTICE 归属 NSH、ONEO 商标另列）；NSH 核心设计在私有 nsh-docs。含 P0-1..P0-6 与 7 项未验证（未编译 NSH、未跑窗口、未 clone 其余 34 仓等）。"
+  },
+  {
+    "path": "docs/2026-12-24-nsgo-remote-research.md",
+    "status": "reference",
+    "title": "NSGo Remote 调研报告：零信任通道的远程桌面库与应用",
+    "date": "2026-12-24",
+    "topic": "nsgo-remote-research",
+    "as_of": "63a4358",
+    "note": "调研 D:\\github\\nsgo-remote（nsgo-dev/nsgo-remote，本地 a37452a，2026-12-24 09:40，70 提交，12★/1 fork/1 open issue #75 Android，无 tag 无 release，Apache-2.0+FFmpeg LGPL 2.1+）。规模实测：332 文件、270 个 .go 共 69,837 行（生产 159 文件 41,084 行 + 测试 111 文件 28,753 行/471 个 func Test），app 独立 module 另 14+7 文件 3,469+1,615 行；依赖 NSGo nightly 伪版本 0d43b84ea3bb 与 nsgo-media。架构：host/server 不依赖 UI、会话跑在调用方 io.ReadWriteCloser；16 个消息类型；单流四车道发送队列（输入/光标/控制>声音>画面>剪贴板/文件，按帧不限时，状态只留最新）；兼容三规则（能力不占版本、消息号不复用、字段只追加）；回显心跳测 RTT；硬件 H.264/HEVC/AV1+软回退+先码率后帧率；显示跟随/虚拟显示（macOS CGVirtualDisplay、Hyprland headless）/日志先行先写后改、崩溃可恢复；输入 USB HID usage+文本分离+相对鼠标；Windows 可选 UMDF2 VHF HID 驱动（无内核代码、自签机器证书私钥即毁、HID 路径文本走剪贴板粘贴回滚）；只读由服务端强制、文件名校验/不覆盖/删半成品；明确无账号无中继无认证无加密、默认 127.0.0.1:47100。本机实测（Windows/Go 1.27.5）：go build ./... 143s 通过；go test ./... 105s：15/20 包 ok，host 3 例（TestRestoreAfter*）Windows 确定性失败（测试桩 fakeDisplay 双实例共享 display.json 文件无共享锁，host_test.go:168-171 与 :196；非生产 journal 问题），internal/transfer 1 例与 server 3 例（TestThrottledLink/TestAudioStreams/TestSlowReader）首跑失败、定向重跑 transfer 与 server 的 AudioStreams/SlowReader 均 PASS（负载时序抖动）。yy 对照：yy 远程是盲中继+TLS1.3+指纹钉扎+Ed25519 注册的 agent 会话接管（docs/remote-relay.md），非屏幕流；yy Windows 输入只有 SendInput（desktop_windows_input.go:179）+UIA，无 HID 备选；可借四车道队列/兼容三规则/显示日志先行/服务端强制只读与不可信文件名/VHF HID 路线/回显 RTT；不借零认证模型、NSGo 客户端视图、FFmpeg 依赖、多平台抓屏。含 P0-1..P0-4 与 8 项未验证（未构建 app、未跑真实流/真机/性能复现、host/server 脱离 NSGo 依赖图未逐包审计等）。"
+  },
+  {
+    "path": "docs/2026-12-24-fxembed-research.md",
+    "status": "reference",
+    "title": "FxEmbed 调研报告：它是什么、yy 怎么用",
+    "date": "2026-12-24",
+    "topic": "fxembed-research",
+    "as_of": "d880fad",
+    "note": "调研 D:\\github\\FxEmbed（FxEmbed/FxEmbed，本地 HEAD 7c3132df；GitHub API 实测 6,522★/352 fork/MIT/TypeScript/2026-12-24 仍活跃；仓库 24,101 KB）。定位：TS + Hono + zod-openapi 的 Cloudflare Worker，做 X/Bluesky/TikTok/Instagram/Threads/Mastodon 富嵌入与公开 JSON API（FxTwitter/FxBluesky）；X 取数走 guest token + GraphQL + x-client-transaction-id 生成（proxy/transaction/transaction.ts 25,583 B），可选 X 账号 cookie 池；缓存原始上游 JSON（status TTL 60 s）；Dockerfile node:26.15.0-bookworm-slim + wrangler dev --local，非普通 Node 服务。实测（2026-12-24 本机，Windows 10，系统代理 127.0.0.1:10808 与直连均通 api.fxtwitter.com）：yy fetch_url 走 runtime.FetchText 对 x.com 帖只返回 1 字符 X（4.03 s），fxtwitter.com embed 域 302 回 x.com 同样 X（4.97 s），直指 api.fxtwitter.com/2/status 得 6,015 字符且 truncated（6,000 截断、JSON 压单行）；curl 侧 /2/status 200 7,778 B、v1 6,316 B、thread 12,980 B、conversation 58,840 B、Article 25,879 B（article 24 块/13,769 字符完整正文）、profile 785 B、fxbsky profile 924 B；/2/status 延迟 n=5 直连 min 2.19/median 2.45/max 6.44 s、走代理 median 4.00 s；?lang=zh-cn 3.60 s 得 translation provider=grok；无 UA 401、非数字 id 400、不存在 404；/2/search 503（X 搜索不可用）、/2/profile/elonmusk/statuses 前 4 次 500 后 200（间歇）、api.fixupx.com TLS 握手失败、api.atmosphere.tools/2/twitter/status 404；媒体 pbs 3.4-6.7 s、video 14.2 s（慢）。yy 对照（HEAD d880fad，工作树有并行会话改动）：internal 下 Go 代码零 X/Twitter/Bluesky 特化（rg 0 命中）；fetch_url 6000 截断（internal/runtime/tools.go:254-300）、library 对 JSON 当文本存（internal/library/fetch.go:286-293）；tweets/ 已有 4 条手工用 api.fxtwitter.com 抓的存档；YY_SEARCH_ENDPOINT 可仿照做 YY_FXEMBED_API；fetch_url Medium 审批（approval/risk.go:47）、域名规则只看参数 URL host（policy/network.go:30-36）故改写需双 host 校验。结论：不可嵌入 yy 也不建议自托管；推荐 S1 在 fetch_url/library_add 前加 URL 识别→v2 取帖→Markdown 摘要（新包 internal/fxembed，约 250-350 行 Go + 250-350 行测试，不新增工具、不动 49 工具 golden 与 1700 字符提示词预算），不做 S2 新工具/默认 S3 自建；保留 YY_FXEMBED_API 与失败回退。含 7 项未验证与 5 条编号下一步。"
+  },
+  {
+    "path": "docs/2026-12-24-gap-list-and-plan.md",
+    "status": "todo",
+    "title": "yy 缺口清单与改进计划（P1–P6 六档优先级）",
+    "date": "2026-12-24",
+    "topic": "gap-list-plan-p1-p6",
+    "as_of": "d880fad",
+    "note": "三组材料（AI 辅助编程 21 条 / Agent 调用链 6 层与自优化 5 条 / L0-L2 三层记忆）对照 yy 的缺口清单：按 P1（结束态与截断止血 GAP-01..03）到 P6（暂缓/有意不做 GAP-23..26）六档共 26 项缺口，每项含源码证据、改进步骤、验收标准与模型面影响；§8 改进计划表分 W1..W5/W-MA/W6-S 批次给出依赖、排期人日估算、前置冲突与纪律审计要点；§9 防误报已具备能力基线。"
+  },
+  {
+    "path": "docs/2026-12-24-aibutler-research.md",
+    "status": "reference",
+    "title": "aibutler 调研报告：命题图记忆 + 引擎强制治理的 Electron 长程 Agent",
+    "date": "2026-12-24",
+    "topic": "aibutler-research",
+    "as_of": "09a3b53",
+    "note": "调研 fantasyxxj/aibutler（本地克隆 D:\\github\\aibutler，--depth 50，HEAD 16f3379，v1.2.9 2026-12-13；GitHub API 实测 20★/3 fork/0 issue/单作者 128 commits/Apache-2.0/仓库 40,825 KB/创建 2026-07-07/最近 push 2026-12-23；子包 agent-sdk 标 UNLICENSED）。规模实测：JS/TS 约 7.0 万行——core 136 文件 24,371 行、personal 108 生产文件 18,534 行+159 测试 22,079 行（main.js 单文件 2,636 行）、agent-sdk 70 .ts 4,360 行+20 .mjs 测试 1,894 行、scripts 50 文件 6,182 行；仓库大头 monologue 28.66 MB+docs-versions 21.93 MB（780 文件）。架构：Electron 33 + 原生 JS，core=图记忆引擎 v2（SQLite node-sqlite3-wasm 单文件，nodes/edges/pinned/redlines/error_log/history/vectors/utterances/recall_log/chores 表；claim 命题+数字主键+slug+anchors path:line+多语言 translations/body_i18n+只追加修订；三信号检索=词法 IDF+本地句向量 Xenova/multilingual-e5-small onnx+图扩散激活；doctor 冲突仲裁/supersedes 血缘；6 常用工具+memory_admin 18 op）、引擎强制治理（save-first/query-first/红线 PreToolUse 正则 trigger_pattern+validateTrigger/rule-ledger 纠错三级升级/checkup-gate/compact-gate/idle-watcher）、agent-sdk（Vercel AI SDK 进程内 drop-in claude-agent-sdk 子集，多 provider 含 chatgpt plan，Agent 子代理/后台/Workflow node:vm+journal 重放/Monitor/Skill/MCP）、插件单 JSON 包（butlerUI+固定原语+iframe 沙箱+net 白名单+vault+外部投递验签）、通道（桌面+TG/飞书/钉钉/企微 webhook 只发/Discord/Slack/LINE relay+bus）、本地 API POST /v1/poke（127.0.0.1:8787，64 KB，idempotency_key 10 min/500 LRU，无 token）。本机 Windows 实测（Node 24.16.0）：根 npm install --ignore-scripts 686 包 4 min OK；agent-sdk tsc 通过；npm test 的 node --test test/ 在 Node 24 报 Cannot find module；改 node --test --test-timeout=20000 test/*.mjs 得 92 用例 pass 87/fail 3/cancelled 2（test-cc-parity 2 例、test-node-tools 1 例）；scripts 测试 store 18/18 过、engine 18/26（bodyHardChars 未导出）、redline 28/30、tools 10/32 且硬编码 /tmp；无 .github/CI；未跑 Electron 本体与真实模型。yy 对照（HEAD 09a3b53，facts：生产 451 文件/87,443 行、测试 318/70,412、45 包、50 工具、1,447 Test）：yy 记忆是 Markdown 笔记+MEMORY.md 索引（16 KB/100 条/4 KB 索引，无 DB/向量/冲突/修订/锚点）；治理靠审批+shell hooks 无纠错账本；无 IM 通道与本地 HTTP 戳醒；有 orchestrator/compact/skills/MCP/run_script/手机 relay。结论：不照搬 Electron 壳/图数据库/UNLICENSED agent-sdk；最值借 P0 纠错三级升级+红线校验与错误日志、P1 claim/supersedes/anchors 元数据与本地 /v1/poke 入口。含 7 项未验证与 5 条编号下一步。"
+  },
+  {
+    "path": "docs/2026-12-24-memory-retrieval-evaluation.md",
+    "status": "todo",
+    "title": "yy 长期记忆「全量原始记录 + 按需检索」评估与开发计划",
+    "date": "2026-12-24",
+    "topic": "memory-retrieval-evaluation",
+    "as_of": "09a3b53",
+    "note": "两篇文章（《The Bitter Lesson for Agent Memory》与 RLM 续篇）主张 × yy 现状核对：原始记录（transcript/archive/journal/outputs + .yy/library raw）已具备，记忆为 ≤4KB 索引 + 笔记按需读，检索为 search_chats 全词 AND 扫描；纠正三处前提（run_script 受 floor-yy-data 沙箱限制读不到 ~/.yy、bash 只是旁路且无 sqlite3/jq；aibutler cheatsheet 不是检索策略记忆；文章基准 800 会话/4,650 万 Token 对比本机 47 会话/2.83 MB 约 1/65）。实测规模与触发阈值（>50 MB 或 >1000 会话且 p95>1s 再评估索引）。真收益 6 项 MEM-01..06：search_chats 区间读取（GAP-06，2–3 人日）、摘要锚点+自动压缩 compact 事件（GAP-11，1–2）、tidy/覆盖归档（1–1.5）、记忆 source 来源锚点（0.5–1）、记忆关闭可见性+memory.inject_index（GAP-07，0.5–1）、scope=all（GAP-21，按需 1–2）；合计 6.5–11.5 人日，批次 B1–B6 含依赖图、改动点、验收标准与模型面影响。不做：RLM 执行环境、向量库/知识图谱、SQLite 迁移、检索策略记忆、并行子模型、memory_delete 归档。含 6 项未验证。"
   }
 ]

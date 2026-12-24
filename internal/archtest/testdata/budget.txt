@@ -725,7 +725,11 @@ internal/models 189 179
 # matching and NormalizeHost across policy/guard, shared ~/.ssh/config lookup
 # (sshhost.go), scheme-less curl/wget/nc/ftp/scp/sftp targets
 # (shelltransfer.go split out of network.go), PowerShell write aliases.
-internal/policy 3031 1416
+# internal/policy prod 3031 -> 3510: sshhost.go is a new file (124 lines) for
+# the shared ~/.ssh/config lookup and the review-fix tests in network_test.go
+# and shellwrite_test.go cover IPv6 URLs, host aliases and scheme-less
+# transfer targets.
+internal/policy 3510 1416
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -821,7 +825,10 @@ internal/relaytunnel 161 39
 # internal/remote prod 2208 -> 2365, test 1215 -> 1232: audit fixes - atomic
 # fsync'd device store with rollback and error propagation, single-flight
 # pairing reservation, per-process admin token for loopback management.
-internal/remote 2365 1232
+# internal/remote test 1232 -> 1514: devices_test.go covers write and
+# signature rollback, pairing code kept on write failure, single-flight
+# pairing and the loopback admin token.
+internal/remote 2365 1514
 # internal/remoteclient: the phone side of remote control (pairing with an
 # Ed25519 key that is reused on re-pair, fingerprint-pinned TLS, MCP tool
 # calls over streamable HTTP, event types, transcript parsing that drops
