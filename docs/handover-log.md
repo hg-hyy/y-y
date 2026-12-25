@@ -2477,6 +2477,6 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 **文档同步**：`CHANGELOG.md` 0.2.2 加「Editable compaction summary」一条并逐字节同步 `internal/app/changelog.md`，`internal/app/changelog.zh.md` 加中文条，`README.md`「上下文」行与 `/context` `/compact` 行补摘要编辑说明，`docs/security.md` 3.1 节补摘要编辑的唯一允许边界（保留不做系统提示词自由编辑与中间轮次消息删改），`docs/handover.md` 第 46 条与指针 §1–§167，本日志 §167。
 
-**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向 8 项测试通过；变异探针 4 项 RED 后还原；`archtest` 与 `verify_fast.py` 全绿；全量测试按分步方式（`internal/app` 单独 `-timeout 30m`，其余包 `-p 2`，`mobile` 在其目录）在提交后运行并记录。
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向 8 项测试通过；变异探针 4 项 RED 后还原；`archtest` 与 `verify_fast.py` 全绿；全量测试按分步方式（`internal/app` 单独 `-timeout 30m`，942.8 s；其余 44 包 `-p 2`；`mobile` 在其目录）在提交 `434b318` 后运行：除既有时间相关偶发失败 `TestStepInlineDiffCapsAt20`（`tt.HasText("21")` 命中消息时间「21:55」，与本改动无关）外全部通过，`mobile` 通过。
 
 **遗留**：可选的「会话补充说明」（额外文本拼在系统提示词尾部、随会话保存）另拆一批待用户决定；系统提示词自由编辑与中间轮次消息删改明确不做；并行会话的 `docs/README.md`、`docs/registry.json`、research 文档与根目录报告未触碰。
