@@ -2527,3 +2527,22 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试 9 项通过；回归（Side/Remote/Stop/Artifact/DeleteChat/Fork/Sessions/Grill/Plan/ModelSwitch 等）通过；变异探针 11 项先 RED 后还原 GREEN（其中 2 项首轮存活：`syncQueueOf` 不清理已取走插话被「回合结束降级」掩盖，已加「模型调用进行中队列必须已空、总调用数=2」断言；远程顺序探针改到当前会话分支后杀死）；全量分步测试在提交 `666621e` 后运行：其余 44 包（`-p 2`）全部通过，`mobile` 通过，`internal/app` 单独 `-timeout 30m`（787.9 s）通过。
 
 **遗留**：队列仅内存、不跨重启（与旧实现一致）；拖拽重排不在本批。
+
+## §170 2026-12-26 任务队列卡片（批次 2：三按钮、展开折叠、状态文案）
+
+**起因**：批次 1 把队列语义改为 app 持有后，卡片仍是一行文本加 × 的单按钮视图，无法插话、编辑、查看长消息全文，也没有条数与状态。按已确认的方案补齐队列卡片交互：每条带「插话 / 编辑 / 删除」三个按钮，点击文本展开或折叠，状态文案区分「排队 · 本轮结束后发送」与「插话 · 下次模型调用时注入」，标题显示条数。
+
+**改动**：
+- `internal/app/queuedview.go`（重写，88 行）：标题改为 `Task queue (N)` / `任务队列 (N)`（读 `a.queued` 计数）；每条一行：`queuedToggle`（折叠为单行 `MaxLines(1)`，点击展开全文或收起，左端箭头随状态切换，展开态存于队列项 `expanded`）、状态文案（默认「排队 · 本轮结束后发送」，`queueInject` 显示「插话 · 下次模型调用时注入」）、「插话」按钮（仅 `queueNext` 显示，点击 `injectQueued`）、「编辑」按钮（`editQueued`，回填输入框并同步清理插话 pending 与气泡）、「删除」按钮（`dropQueued`，插话同时重建 pending）；`queueButton` 小按钮的辅助名按条目标识（`Steer: <文本>` / `Edit queued message: <文本>` / `Delete queued message: <文本>`），可见文字仍为「插话 / 编辑 / 删除」，同名条目不混淆。
+- `internal/app/queue.go`：新增 `toggleQueuedExpanded(c, id)`（仅当前聊天，翻转 `expanded` 后 `publishQueue`；仅显示态，不保存）；`cloneQueue` 原样保留展开态。
+- `internal/app/queuedcard_test.go`（新文件，6 项）：标题计数与状态文案、三按钮存在与插话按钮在插话后消失、插话按钮接线（pending、kind、气泡、状态文案、模型调用次数 2）、展开折叠（高度变化、其他入队后保持展开、折叠恢复原高度）、编辑按钮（空草稿填入并清 pending 与气泡、非空草稿空行追加）、删除保序（中间删除上提、删除插话清 pending 与气泡、清空后卡片隐藏、删除不写入草稿）。
+
+**测试**：`TestQueueCardShowsActionsAndStatus`、`TestQueueCardSteerButton`、`TestQueueCardExpandAndCollapse`、`TestQueueCardEditButton`、`TestQueueCardEditKeepsDraft`、`TestQueueCardDeleteKeepsOrder`；既有队列测试与 `TestSide*`/`TestArtifact*` 等回归复跑通过；变异探针 9 项先 RED 后还原 GREEN（首轮「删除按钮接线到编辑」存活：草稿文本不在界面文本里、原断言未检查草稿，已补「删除后草稿必须为空」断言后杀死）。
+
+**门禁与预算**：`budget.txt` 带注释上调 `internal/app` prod 51588 → 51661、test 52768 → 53042；`docs/generated/facts.md` 重生成（`prod_files 516`、`prod_lines 98990`、`test_files 393`、`test_lines 83726`、`tests.funcs 1721`）；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` → `verify_fast: ok (4 checks)`。
+
+**文档同步**：本日志追加本节；`CHANGELOG.md`/`README.md`/`docs/handover.md` 留到批次 5 统一收口。
+
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试 6 项通过；回归（Queued/UnpickedSteer/EditQueued/DropQueued/RemotePrompt/DeletingChat/MessageDuringRun/Steer/Side/Artifact）通过；变异探针 9/9 杀死并还原通过；`archtest` 与 `verify_fast.py` 全绿；全量分步测试结果见提交后补记。
+
+**遗留**：拖拽重排不纳入（如需另批做上移/下移）；队列仅内存、不跨重启。

@@ -549,7 +549,11 @@ cmd/yyrelay 142 70
 # send.go, settleQueue calls in chat.go, clearQueue in chatdelete.go,
 # enqueueNext in side.go and artifactaction.go, rewritten queue_test.go and
 # TestMessageDuringRunBecomesNextTurn in phase4_flow_test.go.
-internal/app 51588 52768
+# internal/app prod 51588 -> 51661, test 52768 -> 53042: queue card with a
+# counted title, per-item status, a click-to-open toggle (toggleQueuedExpanded
+# in queue.go, expanded kept on the queued item) and steer, edit and delete
+# buttons in queuedview.go, with queuedcard_test.go.
+internal/app 51661 53042
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

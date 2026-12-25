@@ -60,6 +60,21 @@ func (a *app) publishQueue(c *conversation) {
 	}
 }
 
+// toggleQueuedExpanded flips whether the queue card shows the whole text of
+// one queued message: a view state of the item, kept until it leaves the
+// queue and never saved.
+func (a *app) toggleQueuedExpanded(c *conversation, id int) {
+	if c == nil || a.cur != c {
+		return
+	}
+	idx := queueIndex(c.queue, id)
+	if idx < 0 {
+		return
+	}
+	c.queue[idx].expanded = !c.queue[idx].expanded
+	a.publishQueue(c)
+}
+
 // queueIndex finds a queued message by its id; -1 when it is not queued.
 func queueIndex(q []queuedMsg, id int) int {
 	for i := range q {
