@@ -93,3 +93,34 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
           govulncheck ./...
+
+  app-stability:
+    name: app-stability (manual, -count=3)
+    # Manual dispatch only until the known flaky list (docs/flaky-tests.md)
+    # shrinks; scheduled runs stay fast.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run internal/app three times
+        shell: bash
+        run: |
+          set -o pipefail
+          go test ./internal/app -count=3 -timeout 90m 2>&1 | tee app-stability.log
+
+      - name: Upload app-stability log on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: app-stability-log
+          path: app-stability.log
+          if-no-files-found: ignore

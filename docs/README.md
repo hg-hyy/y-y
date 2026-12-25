@@ -52,6 +52,7 @@
 
 | 文档 | 说明 |
 |---|---|
+| [`flaky-tests.md`](flaky-tests.md) | 🔵 已知 flaky 测试与 CI 抖动清单（线上 CI 实证用例的症状、根因假设、复现命令与状态；E1 轻量登记） |
 | [`audit-report.md`](audit-report.md) | 🔵 安全与质量审计报告（`as_of 5319a8d`，N1–N12 已修复） |
 | [`adoption-plan.md`](adoption-plan.md) | 🔵 从 Pi / ConeCode / FreeHand / cove 取什么、怎么落 |
 | [`internal-app-optimization.md`](internal-app-optimization.md) | 🔵 `internal/app` 优化方案（`as_of 6080193`） |

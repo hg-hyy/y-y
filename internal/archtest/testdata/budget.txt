@@ -793,7 +793,8 @@ internal/approval 2627 3329
 # (TestReadmeToolTableMatchesSurface) pins the README tool table and the
 # basic-tools line to toolsurface groups (GAP-15).
 # internal/archtest test 1438 -> 1549: B4 glass/icons rules parse the AST (astscan_test.go) instead of matching source text, and TestSecurityTestsDoNotReadSourceText rejects tests that read production .go text.
-internal/archtest 357 1549
+# internal/archtest test 1549 -> 1612: archtest test: workflow coverprofile quoting guard test
+internal/archtest 357 1612
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -1035,7 +1036,8 @@ internal/models 202 200
 # /setintegritylevel, takeown, cacls, Set-Acl, chown, chgrp, setfacl, recursive
 # or setuid or broad-write chmod) ask as dangerous commands, with tests.
 # internal/policy prod 4070 -> 4148, test 1861 -> 1904: structured per-segment shell destination parsing (git/ssh/proxy/body fixes) and network boundary tests
-internal/policy 4148 1904
+# internal/policy prod 4148 -> 4153, test 1904 -> 2055: policy: Windows drive scp local path and invalid port handling fixes plus shell boundary and nested branch tests
+internal/policy 4153 2055
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -1060,7 +1062,8 @@ internal/procjob 667 276
 # (N2 hooks.json/config.json, N1 metadata).
 # internal/seal prod 189 -> 192, test 90 -> 123: audit fix - atomic write fsync
 # and copied-key verification test.
-internal/seal 192 123
+# internal/seal test 123 -> 175: seal test: SignFile/VerifyFile/RemoveFile round trip, wrong key length and writeAtomic failure tests
+internal/seal 192 175
 # internal/prompt prod 296 -> 301, test 350 -> 357: DefaultInstructions takes a
 # desktop flag and names the desktop_* tools; prompt_test.go covers it.
 # internal/prompt prod 301 -> 341, test 357 -> 408: P2 skills index trim -
@@ -1210,7 +1213,8 @@ internal/resilience 682 566
 # internal/sandbox prod 1563 -> 1567, test 1021 -> 1030: per-chat working
 # folders under .yy/workspaces are let through by a built-in floor rule
 # (floor-yy-workspaces: read and write allow, delete ask), with tests.
-internal/sandbox 1567 1030
+# internal/sandbox test 1030 -> 1075: sandbox test: workspace/project context helpers and RuleDenied/Protected error string tests
+internal/sandbox 1567 1075
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
 # internal/session prod 774 -> 907, test 676 -> 790: long-running harness S2

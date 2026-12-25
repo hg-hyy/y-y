@@ -315,7 +315,10 @@ func scpHosts(program string, args []string) []string {
 			if colon <= 0 || strings.ContainsAny(s[:colon], `/\`) {
 				continue
 			}
-			if len(s) == 2 && colon == 1 && s[1] == ':' {
+			// Windows drive paths (C:\x, C:/x or bare C:) are local even
+			// though they carry a colon right after one letter.
+			if colon == 1 && s[1] == ':' && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) &&
+				(len(s) == 2 || s[2] == '\\' || s[2] == '/') {
 				continue
 			}
 			if h := hostAlias(s[:colon]); h != "" {
@@ -366,7 +369,9 @@ func bareHost(raw string) string {
 		if port == "" || allDigits(port) {
 			s = s[:i]
 			hadPort = true
-		} else if !strings.Contains(s, ":") {
+		} else if strings.Count(s, ":") < 2 {
+			// A single colon with a non-numeric port is not host:port;
+			// multiple colons may still be an unbracketed IPv6 literal.
 			return ""
 		}
 	}

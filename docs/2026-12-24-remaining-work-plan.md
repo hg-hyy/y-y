@@ -2,7 +2,7 @@
 
 > 基线 `129e60f`（= `github/main`，2026-12-24）｜依据 [`handover.md`](handover.md) §3 与 [`2026-12-23-test-ci-audit.md`](2026-12-23-test-ci-audit.md) §9.5｜状态 `todo`：完成一项后在 [`handover-log.md`](handover-log.md) 追加记录，并把本文件对应行与 `handover.md` §3 同步。
 
-> **进度与环境勘误（2026-12-26）**：远端名勘误——当前仓库只有 `origin` 指向 GitHub `hg-hyy/y-y`，下文 `github` 远端写法一律按 `origin` 执行；§1 中的 `D://CS//go` 与 LLVM 路径是编制机路径，执行机以 `go env` 与 `PATH` 实测为准。E1 运行时侧已完成、轻量余项（flaky 清单、手动 `app-stability`、不吞红的重跑脚本）排在 `todo-closure-plan.md` P6；E2 与 E3 排在 P1；E4 调整为优先补 `internal/runtime` 与 `internal/transcript`（P6）；E5 继续长期后置；R1–R5 发布收口排在 P2。本文状态保持 `todo`。
+> **进度与环境勘误（2026-12-26）**：远端名勘误——当前仓库只有 `origin` 指向 GitHub `hg-hyy/y-y`，下文 `github` 远端写法一律按 `origin` 执行；§1 中的 `D://CS//go` 与 LLVM 路径是编制机路径，执行机以 `go env` 与 `PATH` 实测为准。E1 运行时侧已完成、轻量余项（flaky 清单、手动 `app-stability`、不吞红的重跑脚本）排在 `todo-closure-plan.md` P6；E2 与 E3 排在 P1；E4 调整为优先补 `internal/runtime` 与 `internal/transcript`（P6）；E5 继续长期后置；R1–R5 发布收口排在 P2。 E7 决策（2026-12-26）：维持 `Cross-build` 交叉编译 `darwin/arm64`，暂不启用付费 macOS runner 作业；E6 的破坏性 VM 内沙箱实测仍列为外部环境人工项，不以本地未测冒充完成。本文状态保持 `todo`。
 
 ## §0 原则与阶段总览
 

@@ -42,7 +42,9 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        run: go test ./... -count=1 -timeout 30m -coverprofile=coverage.txt -covermode=set
+        # Quote -coverprofile=... for PowerShell (pwsh), which otherwise strips
+        # the .txt extension on unquoted -name=value.txt tokens.
+        run: go test ./... -count=1 -timeout 30m "-coverprofile=coverage.txt" "-covermode=set"
 
       - name: Coverage ratchet
         run: python scripts/coverage_ratchet.py coverage.txt
@@ -340,6 +342,7 @@ jobs:
           python3 scripts/auto-pr/test_check_pr.py
           python3 scripts/auto-pr/test_scripts.py
           python3 scripts/test_coverage_ratchet.py
+          python3 scripts/test_flaky_rerun.py
 
       - name: Check PR body, risk tier and evidence
         env:
