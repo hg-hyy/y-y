@@ -422,7 +422,13 @@ cmd/yyrelay 142 70
 # is in flight (modelswitch.go), G-10 live voice transcription while recording
 # (voicelive.go) and trash-style delete interception with /trash (trash.go),
 # with their tests.
-internal/app 47436 48165
+# internal/app prod 47436 -> 47489, test 48165 -> 48330: a message holding a
+# token too long for the bubble breaks between any characters (secretview.go),
+# the thread follows the list's own height changes when the composer is
+# dragged taller (view.go), and the context meter wakes as soon as compaction
+# swaps the history mid-run (compactrun.go, contextmeter.go), with tests
+# (secretview_test.go, composerresize_test.go, contextmeter_test.go).
+internal/app 47489 48330
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

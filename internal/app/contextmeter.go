@@ -130,6 +130,7 @@ func (a *app) contextUsage() contextUsage {
 	_ = a.active.Get()
 	_ = a.turns.Get()
 	_ = a.busy.Get()
+	_ = a.ctxRev.Get()
 	if a.modelName != nil {
 		_ = a.modelName.Get()
 	}
@@ -335,6 +336,22 @@ func fmtWindow(n int) string {
 	return fmt.Sprintf("%.1fK", v)
 }
 
+// compactionForm is the auto-compact switch and threshold the context panel
+// and the settings dialog both edit.
+type compactionForm struct {
+	on  bool
+	pct int
+}
+
+// bumpContext wakes the usage memo after the transcript's token count
+// changed outside a chat switch or a turn's start and end, as compaction
+// does while the run that triggered it is still in flight.
+func (a *app) bumpContext() {
+	a.ctxRev.Set(a.ctxRev.Peek() + 1)
+}
+
+// contextMeter is the strip at the bottom of the composer: how much of the
+// context window the chat uses, opening the context panel when clicked.
 func (a *app) contextMeter() {
 	anchor := ui.ButtonBase().Label(tr("Context usage", "上下文用量")).Tooltip(tr("Context usage", "上下文用量")).
 		OnClick(a.toggleContextPanel).

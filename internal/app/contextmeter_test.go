@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"os"
@@ -464,6 +465,49 @@ func TestAutoCompactionPercentThreshold(t *testing.T) {
 	saved := savedTexts(t, a.cur.store.Path())
 	if len(saved) == 0 || !strings.HasPrefix(saved[0], "assistant:[Summary]\n## Goal") {
 		t.Fatalf("transcript does not start with the summary:\n%q", saved)
+	}
+}
+
+// TestContextMeterFollowsCompactionMidRun checks the meter under the composer
+// shows the compacted count as soon as compaction swaps the history, while the
+// turn that triggered it is still running, not only on the next turn.
+func TestContextMeterFollowsCompactionMidRun(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	_, baseURL := newFakeModel(t,
+		modelTurn{text: "first answer"},
+		modelTurn{text: testSummary},
+	)
+	yes := true
+	a, tt := appInProject(t, dir, baseURL, &yes, func(cfg *config) {
+		cfg.Compaction = compactionConfig{
+			Enabled:          boolPtr(true),
+			Window:           2000,
+			ReserveTokens:    500,
+			KeepRecentTokens: 800,
+		}
+	})
+	big := "BIGPROMPTSTART " + strings.Repeat("a", 10000) + " BIGPROMPTEND"
+	sendPrompt(t, tt, big)
+	waitTurnDone(t, tt, a, 2)
+	before := a.ctxUsage.Get().Used
+	if before <= 0 {
+		t.Fatalf("the meter reads %d tokens before compaction", before)
+	}
+	// A turn is in flight when the compaction swaps the history.
+	a.busy.Set(true)
+	tt.Frame()
+	res, err := a.compactHistory(context.Background(), a.cur, a.cur.store, true)
+	if err != nil || !res.Compacted {
+		t.Fatalf("compaction = %+v, %v; want it to run", res, err)
+	}
+	waitFrames(tt)
+	after := a.ctxUsage.Get().Used
+	if after >= before {
+		t.Fatalf("the meter still reads %d tokens after compaction, before %d", after, before)
+	}
+	if !tt.HasText("Context " + fmtTokens(after)) {
+		t.Fatalf("the meter does not show the compacted count %s: %q", fmtTokens(after), tt.Texts())
 	}
 }
 

@@ -5,6 +5,8 @@
 package app
 
 import (
+	"unicode"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -41,15 +43,50 @@ func maskedParts(parts []textPart, reveal bool) []ui.Span {
 }
 
 // maskedText shows text with credentials hidden behind blocks until the
-// reader presses the eye button beside them.
+// reader presses the eye button beside them. A message holding a token too
+// long to fit the bubble (a key, a URL) breaks between any characters, as
+// word-break: break-all does, so it wraps inside the bubble instead of
+// running past its edge; ordinary prose keeps its words whole.
 func (a *app) maskedText(text func() string, size float32, color s.Color) {
 	reveal := ui.NewSignal(false)
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(4)).Children(func() {
 		ui.Spans(func() []ui.Span {
 			return maskedParts([]textPart{{text(), s.Of(s.FontSize(size), s.TextColor(color))}}, reveal.Get())
-		}).Style(s.Shrink(1))
+		}).Style(s.Shrink(1), s.BreakAll(func() bool { return hasOverlongToken(text()) }))
 		ui.Show(func() bool { return audit.HasSecret(text()) }, func() { a.secretEye(reveal) }, nil)
 	})
+}
+
+// overlongTokenRunes is the length past which a run of characters default
+// wrapping keeps whole is broken between graphemes: a key, a URL or a path
+// that long is wider than the bubble.
+const overlongTokenRunes = 32
+
+// hasOverlongToken reports whether text holds a run of more than
+// overlongTokenRunes characters without a space or a CJK character, which
+// default wrapping would let overflow the bubble. CJK characters break
+// anywhere already, so they end a run.
+func hasOverlongToken(text string) bool {
+	run := 0
+	for _, r := range text {
+		if r <= ' ' || breaksAnywhere(r) {
+			run = 0
+			continue
+		}
+		run++
+		if run > overlongTokenRunes {
+			return true
+		}
+	}
+	return false
+}
+
+// breaksAnywhere reports whether the default wrapping may break around r:
+// CJK scripts and their punctuation break without spaces.
+func breaksAnywhere(r rune) bool {
+	return unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) ||
+		unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r) ||
+		(r >= 0x3000 && r <= 0x303F) || (r >= 0xFF00 && r <= 0xFFEF)
 }
 
 // secretEye toggles whether the credentials of its line are readable.

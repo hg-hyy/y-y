@@ -2170,3 +2170,32 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l cmd internal` 空；`go test ./internal/app -count=1 -timeout 30m` 修复隔离回归后第三轮全绿（986.652 s，EXIT=0；前两轮失败项与根因见「回归与修正」）；`go test ./internal/archtest -count=1` 提交前后各跑一次均全绿（10.280 s）；`python scripts/verify_fast.py` → `verify_fast: ok (5 checks)`；`python scripts/test_verify.py` → `Ran 8 tests ... OK`。
 
 **遗留**：无（G-01 至 G-10 与回收站式删除拦截均已完成；§4 仍存在的差距与 §7 不做清单为后续可选）；`stash@{0}` 仍保留。
+
+## §154 2026-12-25 对话流三处界面缺陷修复（气泡内超长 token 换行 / 输入框调高后线程保持末尾 / 压缩后底部计量立即刷新，工作树未提交）
+
+**需求**：用户带两张截图报告三个问题——「内容超出了气泡区没有自动换行」（用户消息里的 MCP JSON 含超长 API key 溢出右侧气泡）；「调节输入框高度后，消息区被遮挡」（输入框拖高后最后一条消息落到视口下方）；「消息区提示上下文已压缩，但是底部上下文还是未压缩，下一轮才显示压缩，是否正常？」。
+
+**改动**：
+- **气泡内超长 token 任意字符断行**：`internal/app/secretview.go` 的 `maskedText` 在 `ui.Spans(...)` 样式上加 `s.Shrink(1), s.BreakAll(func() bool { return hasOverlongToken(text()) })`。新增 `overlongTokenRunes = 32`、`hasOverlongToken(text string) bool`（逐 rune 统计连续非空白、非 CJK 字符，超过 32 个返回 true；`r <= ' ' || breaksAnywhere(r)` 重置计数）与 `breaksAnywhere(r rune) bool`（Han/Hiragana/Katakana/Hangul、`0x3000–0x303F`、`0xFF00–0xFFEF`）。只有含超长连续串的消息启用任意字符断行，普通单词与中文仍按词边界换行；不改变消息内容、存储与复制出的文本。
+- **输入框调高后线程保持末尾**：问题不是遮挡，而是 `ui.List` 视口随输入框变高而变矮后没有跟随末尾。`internal/app/view.go` 的 `a.list` 链上 `.FollowEnd()`（mygo 在列表自身高度变化时也保持末尾可见；用户向上滚动离开末尾后不拉回，回到末尾或点向下箭头恢复跟随）。
+- **压缩后底部上下文计量立即刷新**：诊断确认 `transcript.Store.Compact` 已把 `Meta.LastContextTokens` 写为压缩后的本地估算，但底部计量 `a.ctxUsage`（`ui.MemoFunc(a.contextUsage, equalContextUsage)`）只依赖 `active`/`turns`/`busy`/`modelName`/`ctxWin`，而自动压缩发生在回合进行中（`busy=true`），要等 `done()` 的 `a.busy.Set(false)` 或下一轮 `send()` 的 `a.busy.Set(true)` 才重算，所以界面保留旧值直到下一轮。修复：`app` 新增 `ctxRev *ui.Signal[int]`（`newApp` 初始化 `ui.NewSignal(0)`），`contextmeter.go` 的 `contextUsage()` 读 `_ = a.ctxRev.Get()`，新增 `bumpContext()`（`a.ctxRev.Set(a.ctxRev.Peek() + 1)`），`compactrun.go` 的 `compactHistory` 在 `store.Compact(out)` 之后 `a.post(a.bumpContext)` 立即唤醒。压缩后数字先为本地估算，下一轮模型响应经 `accountLocked` 回写 `InputTokenCount` 后变为服务端计数，属正常。
+- **行数控制**：把 `compactionForm` 类型及其注释、`contextMeter` 注释从 `view.go` 移到 `contextmeter.go`（`contextMeter` 本就在该文件），`view.go` 1159→1150 行，低于 allowlist cap 1156，无需改 `allowlist.txt`。
+
+**测试与探针**：
+- 新增 `internal/app/secretview_test.go`：`TestOverlongTokenWrapsInsideBubble`（`seedConversation` 后把用户消息改为含两次 `key := "keen_6gyy..."` 的 MCP JSON，1120×760 下遍历 `tt.AccessAll()`，只取 `Role == ui.RoleText && strings.Contains(n.Name, "keen_6gyy")` 的节点，断言 `Bounds.W <= 520.5`；修复后 492，未修复 550，同内容 RoleGroup 容器 868 不计）与 `TestHasOverlongToken`（8 个表驱动用例：空、短词、key、长 URL、纯中文、中文+key、恰好 32 字符 false、33 字符 true）。
+- `internal/app/composerresize_test.go` 新增 `TestComposerResizeKeepsThreadAtEnd`：`seedConversation` + `grow`×6 + `waitFrames`，记录列表高度，拖动 `Resize input` 把手 `from.Y - 150`，断言列表变矮、`a.list.AtEnd()`、无 `Scroll to the latest message` 按钮；向上滚轮后 `AtEnd()` 为 false，`a.setComposerHeight(0)` 后仍不拉回且按钮仍在。
+- `internal/app/contextmeter_test.go` 新增 `TestContextMeterFollowsCompactionMidRun`：`newFakeModel` 两轮回复 + `appInProject` 配 `Compaction{Enabled, Window: 2000, ReserveTokens: 500, KeepRecentTokens: 800}`，发送 10000 字符长提示并等回合结束，记录 `a.ctxUsage.Get().Used`；置 `a.busy.Set(true)` 后直接调用 `a.compactHistory(ctx, a.cur, a.cur.store, true)`，`waitFrames` 后断言 `Used` 下降且界面出现 `Context <fmtTokens(after)>`。
+- 探针（改坏即红后已全部还原）：去掉 `s.BreakAll(...)` → `TestOverlongTokenWrapsInsideBubble` FAIL（the bubble text is 550 DIPs wide, past the bubble's 520 DIP limit）；去掉 `.FollowEnd()` → `TestComposerResizeKeepsThreadAtEnd` FAIL（the thread left its end when the composer grew taller）；去掉 `a.post(a.bumpContext)` → `TestContextMeterFollowsCompactionMidRun` FAIL（the meter still reads 2582 tokens after compaction, before 2582）。诊断用 `internal/app/tmp_diag_test.go` 已删除。
+
+**回归与修正**：
+- `TestOverlongTokenWrapsInsideBubble` 首版匹配到 RoleGroup 容器（W=868）误判为溢出 → 过滤 `Role == ui.RoleText` 只测文本节点。
+- 加 `FollowEnd` 后 `view.go` 1159 行超过 allowlist cap 1156 → 移动 `compactionForm` 与注释到 `contextmeter.go`，回到 1150 行。
+- 预算与 facts：`budget.txt` 带注释上调 `internal/app` prod 47436→47489 / test 48165→48330；`YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1` 重生成 `docs/generated/facts.md`（`code.prod_lines=92949`、`test_files=363`、`test_lines=77569`、`max_file=internal/app/view.go (1150 lines)`、`tests.funcs=1589`）。
+
+**产品纪律审计**：不新增模型可见工具/工具组/默认开启；不改 `internal/prompt/yy.md` 与 schema 预算；`ctxRev` 只是 UI 信号，无存储、无网络、无审计面变化；`secretview.go` 的断行只影响绘制；`.FollowEnd()` 只影响滚动位置；删除/合并/下线清单：无（三处均依附既有消息绘制、对话流列表与上下文计量，无新常驻入口）。
+
+**文档同步**：`CHANGELOG.md` 0.2.2 新增 3 条并逐字节同步 `internal/app/changelog.md`（`cmp` 一致）、`internal/app/changelog.zh.md` 加对应中文 3 条；`README.md` 对话流与输入框段补三处行为；`docs/handover.md` 第 33 条与指针 §1–§154；本日志 §154。
+
+**验证结果**：`gofmt -l cmd internal` 空；定向 `go test ./internal/app -run 'TestOverlongToken|TestHasOverlongToken|TestComposer|TestScrollEndButton|TestContext|TestCompaction|TestAutoCompaction|TestCompactCommand|TestFollowsEnd' -count=1` 通过（27.701 s）；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` 与 `python scripts/test_verify.py` 见提交前复跑记录；全量 `go test ./internal/app -count=1 -timeout 30m` 见提交前复跑记录。
+
+**遗留**：无；`stash@{0}` 仍保留。

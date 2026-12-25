@@ -452,6 +452,9 @@ type app struct {
 	// ctxWin is the window in force; the usage memo reads it so a new
 	// context size wakes the meter even when the field's text is unchanged.
 	ctxWin *ui.Signal[int]
+	// ctxRev wakes the usage memo when the transcript's token count changes
+	// mid-run (compaction swaps the history while the turn is in flight).
+	ctxRev *ui.Signal[int]
 	// ctxStopIdx is the context size stop the config was last set to, so
 	// the slider's watch can tell a failed save from a new choice.
 	ctxStopIdx int
@@ -705,6 +708,7 @@ func newApp(cfg config) *app {
 		trajOpen:          ui.NewSignal(false),
 		trajScroll:        ui.NewScrollState(),
 		ctxWin:            ui.NewSignal(cfg.contextWindow()),
+		ctxRev:            ui.NewSignal(0),
 		todos:             ui.NewSignalFunc([]todoItem(nil), nil),
 		todoOpen:          ui.NewSignal(false),
 	}
@@ -941,7 +945,9 @@ func (a *app) thread() {
 					}).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(func() float32 { return a.chatWidth() })).Children(func() { a.turn(t) })
 				})
-			}).Style(s.Grow(1), s.PaddingBottom(24))
+			}).Style(s.Grow(1), s.PaddingBottom(24)).
+				// FollowEnd also follows the list's own resizes (a taller composer).
+				FollowEnd()
 			// The way back to the end while the reader is scrolled away.
 			a.scrollEndButton()
 			// The thread opens at its end, then follows it while it shows it
@@ -1142,13 +1148,3 @@ func (a *app) composer() {
 		})
 	})
 }
-
-// compactionForm is the auto-compact switch and threshold the context panel
-// and the settings dialog both edit.
-type compactionForm struct {
-	on  bool
-	pct int
-}
-
-// contextMeter is the strip at the bottom of the composer: how much of the
-// context window the chat uses, opening the context panel when clicked.

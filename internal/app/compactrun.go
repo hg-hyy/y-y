@@ -72,6 +72,9 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 			}
 		}
 		store.Compact(out)
+		// The meter shows the compacted count at once, as the note above the
+		// reply does, instead of waiting for the turn to end.
+		a.post(a.bumpContext)
 	}
 	return res, nil
 }

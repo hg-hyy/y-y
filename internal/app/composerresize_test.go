@@ -95,6 +95,59 @@ func TestComposerDragResize(t *testing.T) {
 	}
 }
 
+// TestComposerResizeKeepsThreadAtEnd drags the composer taller while the
+// thread is at its end: the last message stays in view and no scroll-to-end
+// button appears. Scrolled away, a resize leaves the reader where they are.
+func TestComposerResizeKeepsThreadAtEnd(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	seedConversation(a, false)
+	reply := a.turns.Peek()[1]
+	tt := ui.NewTester(a.view, 960, 560)
+	defer tt.Close()
+	tt.Frame()
+	for range 6 {
+		grow(t, a, reply, strings.Repeat("A paragraph of the answer, so the thread is taller than the window.\n\n", 4))
+		waitFrames(tt)
+	}
+	if !a.list.AtEnd() {
+		t.Fatal("the thread did not start at its end")
+	}
+	before := a.list.Bounds().H
+
+	grip, ok := tt.Find("Resize input")
+	if !ok {
+		t.Fatal("the composer has no resize grip")
+	}
+	from := grip.Center()
+	tt.Drag(from, ui.Point{X: from.X, Y: from.Y - 150})
+	tt.Frame()
+	if a.list.Bounds().H >= before {
+		t.Fatalf("the thread is %v high after the drag, before %v: the composer took no room", a.list.Bounds().H, before)
+	}
+	if !a.list.AtEnd() {
+		t.Fatalf("the thread left its end when the composer grew taller (list %v high, was %v)", a.list.Bounds().H, before)
+	}
+	if _, ok := tt.Find("Scroll to the latest message"); ok {
+		t.Fatal("the scroll-to-end button shows while the thread is still at its end")
+	}
+
+	// Scrolled away, a resize must not pull the reader back to the end.
+	tt.Wheel(ui.Point{X: 480, Y: 200}, 0, -200, false, 0)
+	waitFrames(tt)
+	if a.list.AtEnd() {
+		t.Fatal("the wheel up did not scroll away from the end")
+	}
+	a.setComposerHeight(0)
+	tt.Frame()
+	if a.list.AtEnd() {
+		t.Fatal("resetting the composer dragged the reader back to the end")
+	}
+	if _, ok := tt.Find("Scroll to the latest message"); !ok {
+		t.Fatal("the scroll-to-end button vanished while the reader is still scrolled away")
+	}
+}
+
 // TestComposerHeightLimit checks the limit is the fixed maximum on a tall
 // window and leaves room for the thread on a short one.
 func TestComposerHeightLimit(t *testing.T) {
