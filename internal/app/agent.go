@@ -652,6 +652,8 @@ type runContext struct {
 	// onNote adds a line under a call's step, as ask_user does with the
 	// person's answer. Headless runs leave it nil.
 	onNote func(callID, note string)
+	// onLimits receives the turn's guard for the meter; headless runs leave it nil.
+	onLimits func(*turnLimits)
 	// bashExits remembers each bash command's last exit code for this run.
 	bashExits bashExitTracker
 	// writeFails counts the failed write_file and edit_file calls of this
@@ -792,6 +794,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 		onNote: func(callID, note string) {
 			a.post(func() { a.setStepNote(t, callID, note) })
 		},
+		onLimits: t.setLimiter,
 		onArtifact: func(tool, path, content, result, root string) {
 			auto.addFile(path)
 			a.post(func() {
@@ -982,6 +985,9 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		HasRunContext:  hasRunContext,
 		Limits: func(ctx context.Context) (context.Context, runtime.TurnLimits) {
 			lim := newTurnLimits(a.cfgCopy().Tools.maxCalls())
+			if rc := runFrom(ctx); rc != nil && rc.onLimits != nil {
+				rc.onLimits(lim)
+			}
 			return withTurnLimits(ctx, lim), lim
 		},
 		UserMessage: func(p string, withAtts bool) *message.Message {

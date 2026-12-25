@@ -361,13 +361,16 @@ type app struct {
 	fMCPMount                      *ui.Signal[bool]
 	// fMCPEnabled is one switch per configured MCP server; a server missing
 	// from the map is switched on.
-	fMCPEnabled                   map[string]*ui.Signal[bool]
-	fSkillsProv                   *ui.Signal[bool]
-	fMemory                       *ui.Signal[bool]
-	fToolBrowser, fToolDesktop    *ui.Signal[bool]
-	fToolRemote, fToolScript      *ui.Signal[bool]
-	fToolInstall, fToolResearch   *ui.Signal[bool]
-	fToolLibrary                  *ui.Signal[bool]
+	fMCPEnabled                 map[string]*ui.Signal[bool]
+	fSkillsProv                 *ui.Signal[bool]
+	fMemory                     *ui.Signal[bool]
+	fToolBrowser, fToolDesktop  *ui.Signal[bool]
+	fToolRemote, fToolScript    *ui.Signal[bool]
+	fToolInstall, fToolResearch *ui.Signal[bool]
+	fToolLibrary                *ui.Signal[bool]
+	// fToolCalls is the per-turn tool call budget drop-down: a number as
+	// text, or "-1" for no limit.
+	fToolCalls                    *ui.Signal[string]
 	fOpenAtLogin, fNotify, fSound *ui.Signal[bool]
 	fGlass                        *ui.Signal[bool]
 	fCompactOn                    *ui.Signal[bool]
@@ -650,6 +653,7 @@ func newApp(cfg config) *app {
 		fToolInstall:      ui.NewSignal(cfg.toolGroupOn("install")),
 		fToolResearch:     ui.NewSignal(cfg.toolGroupOn("research")),
 		fToolLibrary:      ui.NewSignal(cfg.toolGroupOn("library")),
+		fToolCalls:        ui.NewSignal(toolCallsKey(cfg.Tools.maxCalls())),
 		fOpenAtLogin:      ui.NewSignal(cfg.openAtLogin()),
 		fNotify:           ui.NewSignal(cfg.notify()),
 		fSound:            ui.NewSignal(cfg.sound()),

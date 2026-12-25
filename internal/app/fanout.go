@@ -40,8 +40,8 @@ const (
 	fanoutTotalChars = 12000
 	// fanoutBranchCalls is the tool-call budget of one branch: branches do
 	// not spend the main turn's budget, but neither may a single branch spin
-	// past ten calls.
-	fanoutBranchCalls = 10
+	// past twenty calls.
+	fanoutBranchCalls = 20
 )
 
 // fanoutTimeout bounds one whole fanout call and fanoutItemTimeout one

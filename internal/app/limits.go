@@ -16,7 +16,10 @@ import (
 // DefaultToolCallsPerTurn is how many tool calls one user turn may execute
 // before the harness stops them and tells the model to answer with what it
 // has. A turn that keeps calling tools is the main way a chat burns tokens.
-const DefaultToolCallsPerTurn = 30
+// A long task often needs more calls than a short one; the settings offer
+// 30, 60, 120 or no limit, and the turn's reply offers Continue when it
+// runs out.
+const DefaultToolCallsPerTurn = 60
 
 const (
 	// maxSameResults is how many times the same call may return the same
@@ -57,6 +60,10 @@ type turnLimits struct {
 	// toolStopped is set once the harness ends the tool loop (budget used up
 	// or a repeated call blocked), so the core does not ask the model again.
 	toolStopped bool
+	// budgetStopped is set once a call was refused for the turn's tool
+	// budget, so the turn can say it ran out and offer Continue; the loop
+	// guard and the cost cap leave it clear.
+	budgetStopped bool
 	// budgetWarned is set once the model has been told the turn is at
 	// toolBudgetWarnPercent of its budget, so the wrap-up note is said once.
 	budgetWarned bool
@@ -93,8 +100,10 @@ type turnLimits struct {
 	warnedPrice bool
 }
 
+// newTurnLimits makes the guard of a turn: budget is the tool call cap, a
+// negative value for no cap, and zero for DefaultToolCallsPerTurn.
 func newTurnLimits(budget int) *turnLimits {
-	if budget <= 0 {
+	if budget == 0 {
 		budget = DefaultToolCallsPerTurn
 	}
 	return &turnLimits{budget: budget, prices: models.Load()}
@@ -159,8 +168,9 @@ func (a *app) limitsMiddleware() agent.Middleware {
 func (l *turnLimits) begin(sig string) (msg string, stop bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if eff := l.budgetLocked(); l.calls >= eff {
+	if eff := l.budgetLocked(); eff >= 0 && l.calls >= eff {
 		l.blocked++
+		l.budgetStopped = true
 		// The first over-budget call returns the note so the model can answer
 		// in words; a second one stops the loop.
 		if l.blocked >= 2 {
@@ -405,6 +415,38 @@ func (l *turnLimits) ToolLoopStopped() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.toolStopped
+}
+
+// BudgetExhausted reports whether a tool call was refused because the turn
+// ran out of its tool budget; the loop guard and the cost cap leave it
+// false.
+func (l *turnLimits) BudgetExhausted() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.budgetStopped
+}
+
+// EffectiveBudget is the tool budget the next call is checked against: the
+// configured base, shrunk under context or cost pressure; negative when the
+// turn has no cap.
+func (l *turnLimits) EffectiveBudget() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.budgetLocked()
+}
+
+// setLimiter records the guard of the turn's run in flight, so the meter
+// under the activity strip can show the tool calls used of the budget.
+func (t *turn) setLimiter(l *turnLimits) { t.lim.Store(l) }
+
+// toolMeter returns how many tool calls the turn has used and its effective
+// budget (-1 when unlimited); ok is false before a run has started.
+func (t *turn) toolMeter() (used, budget int, ok bool) {
+	l := t.lim.Load()
+	if l == nil {
+		return 0, 0, false
+	}
+	return l.Calls(), l.EffectiveBudget(), true
 }
 
 // CostSpent returns the turn's cost so far and its cap, in micro-dollars.

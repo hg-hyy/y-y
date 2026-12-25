@@ -147,6 +147,7 @@ func settingsIndex() []settingsSpot {
 	b.row(settingsModelTab, none, model, empty, memory, [2]string{"Keep long-term memory between chats", "在聊天之间保留长期记忆"})
 	toolsCard := [2]string{"Tools", "工具"}
 	b.card(settingsModelTab, none, model, empty, toolsCard)
+	b.row(settingsModelTab, none, model, empty, toolsCard, [2]string{"Tool calls per turn", "每轮工具调用上限"})
 	for _, g := range toolsurface.All() {
 		if g.Switchable() {
 			b.row(settingsModelTab, none, model, empty, toolsCard, toolGroupName(g))

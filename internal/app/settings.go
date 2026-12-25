@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -41,6 +42,34 @@ var voiceKeyOptions = []choiceOption{
 var languageOptions = []choiceOption{
 	{languageChinese, "中文"},
 	{languageEnglish, "English"},
+}
+
+// toolCallsKey is the settings key of a per-turn tool call budget: the
+// number as text, or "-1" for unlimited.
+func toolCallsKey(n int) string { return strconv.Itoa(n) }
+
+// toolCallOptions are the per-turn tool call budgets the settings offer;
+// a configured value outside the tiers is kept as an option of its own.
+func (a *app) toolCallOptions() []choiceOption {
+	opts := []choiceOption{
+		{strconv.Itoa(30), "30"},
+		{strconv.Itoa(DefaultToolCallsPerTurn), strconv.Itoa(DefaultToolCallsPerTurn)},
+		{strconv.Itoa(120), "120"},
+		{strconv.Itoa(toolCallsUnlimited), tr("Unlimited", "不限")},
+	}
+	if v := a.fToolCalls.Peek(); v != "" {
+		known := false
+		for _, o := range opts {
+			if o.key == v {
+				known = true
+				break
+			}
+		}
+		if !known {
+			opts = append(opts, choiceOption{v, v})
+		}
+	}
+	return opts
 }
 
 // settingsTitle is the heading of the page on show.

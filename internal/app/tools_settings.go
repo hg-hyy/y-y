@@ -14,11 +14,18 @@ import (
 	"yy/internal/toolsurface"
 )
 
-// settingsTools is the tools card: one foldable card per switchable group
-// from the tool surface table. A click on a group's title opens and closes
-// its tool list, and the switch at the right turns the group on or off. Core
-// is always on; the MCP gateway follows the mount switch.
+// settingsTools is the tools card: the per-turn tool call budget, then one
+// foldable card per switchable group from the tool surface table. A click
+// on a group's title opens and closes its tool list, and the switch at the
+// right turns the group on or off. Core is always on; the MCP gateway
+// follows the mount switch.
 func (a *app) settingsTools() {
+	settingsRow(tr("Tool calls per turn", "每轮工具调用上限"), func() {
+		a.settingsSelect(a.fToolCalls, a.toolCallOptions(), tr("Tool calls per turn", "每轮工具调用上限"))
+	})
+	ui.Text(tr("When a turn reaches the limit, tools stop and the reply offers Continue to start a new turn with a fresh budget.",
+		"达到上限时本轮停止调用工具，回复下方提供“继续”按钮开始新一轮，工具调用次数重新计算。")).
+		Style(s.FontSize(11.5), s.TextColor(fgFaint))
 	ui.Text(tr("Choose the tool groups the model gets. Core tools are always on.",
 		"选择模型可用的工具组；核心工具始终开启。")).
 		Style(s.FontSize(11.5), s.TextColor(fgFaint))

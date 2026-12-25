@@ -26,7 +26,8 @@ type toolConfig struct {
 	Research *bool `json:"research,omitempty"`
 	Library  *bool `json:"library,omitempty"`
 	// MaxCallsPerTurn caps how many tool calls one user turn may execute;
-	// unset or zero means DefaultToolCallsPerTurn.
+	// unset or zero means DefaultToolCallsPerTurn, and toolCallsUnlimited
+	// (-1) removes the cap for the turn.
 	MaxCallsPerTurn int `json:"max_calls_per_turn,omitempty"`
 	// MaxTurnSeconds caps how long one user turn may run, in seconds;
 	// unset or zero means no wall-clock limit. When the limit is reached the
@@ -41,8 +42,17 @@ type toolConfig struct {
 // web reports whether fetch_url and web_search are on.
 func (t toolConfig) web() bool { return t.Web == nil || *t.Web }
 
-// maxCalls is the per-turn tool call budget.
+// toolCallsUnlimited is the max_calls_per_turn value that removes the
+// per-turn tool call cap: the turn runs until it finishes, is stopped, or
+// hits the cost cap or the loop guard.
+const toolCallsUnlimited = -1
+
+// maxCalls is the per-turn tool call budget: the configured value, -1 when
+// the turn is unlimited, else DefaultToolCallsPerTurn.
 func (t toolConfig) maxCalls() int {
+	if t.MaxCallsPerTurn == toolCallsUnlimited {
+		return toolCallsUnlimited
+	}
 	if t.MaxCallsPerTurn <= 0 {
 		return DefaultToolCallsPerTurn
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -72,9 +73,14 @@ type turn struct {
 	// note is a system line shown above the reply, such as the note that
 	// automatic compaction shrank the history before this answer.
 	note *ui.Signal[string]
-	// outcome is how the turn ended when it left no answer (no_final_answer
-	// or empty), "" otherwise; it shows the Continue button under the reply.
+	// outcome is how the turn ended when it offers Continue (no_final_answer,
+	// empty or tool_budget), "" otherwise; it shows the Continue button
+	// under the reply.
 	outcome *ui.Signal[string]
+	// lim is the guard of the turn's run in flight, so the meter under the
+	// activity strip can show the tool calls used of the budget; nil before
+	// the run starts.
+	lim atomic.Pointer[turnLimits]
 	// plan is the card a plan-mode reply carries: its plan file, the
 	// proposed change inline and the approve button (G-04).
 	plan *planNote

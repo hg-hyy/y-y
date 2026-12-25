@@ -219,9 +219,9 @@ func TestToolBudgetWarnsAtSeventyPercent(t *testing.T) {
 }
 
 // TestToolBudgetShrinksWithContextAndCost checks the effective budget: the
-// base holds while the context or cost is under half of its limit, shrinks
-// linearly to toolBudgetMin as either reaches its limit, and the shrunk
-// budget is what blocks calls and what the budget note names.
+// base holds while the context or cost is under toolBudgetPressureStart of
+// its limit, shrinks linearly to toolBudgetMin as either reaches its limit,
+// and the shrunk budget is what blocks calls and what the budget note names.
 func TestToolBudgetShrinksWithContextAndCost(t *testing.T) {
 	lim := newTurnLimits(30)
 	lim.prices = models.Table{"m": {Input: 1, Output: 1, Context: 100_000}}
@@ -229,9 +229,13 @@ func TestToolBudgetShrinksWithContextAndCost(t *testing.T) {
 	if got := lim.budgetLocked(); got != 30 {
 		t.Fatalf("at 50%% of the window the budget = %d, want 30", got)
 	}
-	lim.ObserveUsage(message.UsageDetails{InputTokenCount: 60_000}, 1, "m")
-	if got := lim.budgetLocked(); got != 26 {
-		t.Fatalf("at 60%% of the window the budget = %d, want 26", got)
+	lim.ObserveUsage(message.UsageDetails{InputTokenCount: 70_000}, 1, "m")
+	if got := lim.budgetLocked(); got != 30 {
+		t.Fatalf("at 70%% of the window the budget = %d, want 30", got)
+	}
+	lim.ObserveUsage(message.UsageDetails{InputTokenCount: 80_000}, 1, "m")
+	if got := lim.budgetLocked(); got != 24 {
+		t.Fatalf("at 80%% of the window the budget = %d, want 24", got)
 	}
 	lim.ObserveUsage(message.UsageDetails{InputTokenCount: 100_000}, 1, "m")
 	if got := lim.budgetLocked(); got != toolBudgetMin {
@@ -242,8 +246,8 @@ func TestToolBudgetShrinksWithContextAndCost(t *testing.T) {
 	cost.prices = models.Table{"m": {Input: 1, Output: 1}}
 	cost.SetCostCap(1000, nil)
 	cost.costMicros = 800
-	if got := cost.budgetLocked(); got != 16 {
-		t.Fatalf("at 80%% of the cost cap the budget = %d, want 16", got)
+	if got := cost.budgetLocked(); got != 24 {
+		t.Fatalf("at 80%% of the cost cap the budget = %d, want 24", got)
 	}
 
 	shrunk := newTurnLimits(10)
@@ -267,23 +271,30 @@ func TestToolBudgetShrinksWithContextAndCost(t *testing.T) {
 		}
 	}
 	res, inv := callThroughLimits(t, shrunk, "read_file", `{"path":"over"}`, next)
-	if s, _ := res.(string); !strings.Contains(s, "used up (6 calls)") || inv.Terminate {
-		t.Fatalf("call over the shrunk budget = %q, terminate=%v; want the 6-call budget note, false", s, inv.Terminate)
+	if s, _ := res.(string); !strings.Contains(s, "used up (10 calls)") || inv.Terminate {
+		t.Fatalf("call over the shrunk budget = %q, terminate=%v; want the 10-call budget note, false", s, inv.Terminate)
 	}
 	if executed != toolBudgetMin {
 		t.Fatalf("executed %d calls, want %d", executed, toolBudgetMin)
 	}
 }
 
-// TestToolBudgetDefault checks the budget defaults to 30 and honours a
-// positive config value.
+// TestToolBudgetDefault checks the budget defaults to 60, honours a positive
+// config value and takes -1 as no limit.
 func TestToolBudgetDefault(t *testing.T) {
+	if DefaultToolCallsPerTurn != 60 {
+		t.Fatalf("DefaultToolCallsPerTurn = %d, want 60", DefaultToolCallsPerTurn)
+	}
 	if got := (config{}).Tools.maxCalls(); got != DefaultToolCallsPerTurn {
 		t.Fatalf("default budget = %d, want %d", got, DefaultToolCallsPerTurn)
 	}
 	cfg := config{Tools: toolConfig{MaxCallsPerTurn: 5}}
 	if got := cfg.Tools.maxCalls(); got != 5 {
 		t.Fatalf("configured budget = %d, want 5", got)
+	}
+	unlimited := config{Tools: toolConfig{MaxCallsPerTurn: -1}}
+	if got := unlimited.Tools.maxCalls(); got != toolCallsUnlimited {
+		t.Fatalf("unlimited budget = %d, want %d", got, toolCallsUnlimited)
 	}
 }
 

@@ -2566,3 +2566,37 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试 7 项通过；回归通过；变异探针 7/7 杀死并还原通过；`archtest` 与 `verify_fast.py` 全绿；提交 `6e63026` 后的全量分步测试全部通过：其余 44 包 `OTHERS_EXIT=0`、`ok yy/mobile 5.025s`（`MOBILE_EXIT=0`）、`ok yy/internal/app 1050.351s`（`APP_EXIT=0`）。
 
 **遗留**：冷却 450ms 为固定值，暂不提供设置项；队列仅内存、不跨重启。
+
+## §172 2026-12-26 工具预算档位、继续按钮与工具用量表（批次 4）
+
+**起因**：每轮工具调用上限原本固定 30 次，长任务不够用且不可配置；达到上限时本轮静默停止，用户不知道发生过什么、也无法一键续跑。按已确认方案：默认上调到 60，设置中提供 30/60/120/不限（`-1`）四档；预算耗尽时本轮停止调用工具并保留已完成的工作，回复下方给出「继续」按钮（不自动续跑），点击后开始新一轮、预算重新计算；子代理分支预算 10 → 20；运行状态栏显示「工具 已用/上限」。
+
+**改动**：
+- `internal/app/configtools.go`：新增 `toolCallsUnlimited = -1`；`maxCalls()` 对 `-1` 返回不限、对 `<= 0` 返回默认值 `DefaultToolCallsPerTurn`（60）、否则返回配置值。
+- `internal/app/limits.go`：`DefaultToolCallsPerTurn` 30 → 60；`turnLimits` 新增 `budgetStopped bool`（仅预算耗尽置位，与循环守卫的 `toolStopped` 分开）；`newTurnLimits` 只在 `budget == 0` 时回退默认（负值保留为不限）；`begin` 用 `eff := l.budgetLocked()`，`eff >= 0 && l.calls >= eff` 时拒绝调用、`blocked++`、`budgetStopped = true`（`blocked >= 2` 才同时 `toolStopped = true`）；新增 `BudgetExhausted() bool`、`EffectiveBudget() int`；新增 `(t *turn) setLimiter(l *turnLimits)` 与 `(t *turn) toolMeter() (used, budget int, ok bool)`。
+- `internal/app/toolbudget.go`：压力起点 50% → 70%（`toolBudgetPressureStart = 70`），预算下限 6 → 10（`toolBudgetMin = 10`）；`budgetLocked()` 在基础预算 `< 0` 时直接返回 `-1`（不受上下文与成本压力影响）；`budgetWarnLocked()` 在不限或未达阈值时不告警。
+- `internal/app/fanout.go`：`fanoutBranchCalls` 10 → 20（注释同步）。
+- `internal/runtime/outcome.go`：新增 `OutcomeToolBudget TurnOutcome = "tool_budget"`；把 `turnDoneLog` 与 `FormatUsageCost` 从 `core.go` 移入本文件（使 `core.go` 486 行，低于 500 行上限）。
+- `internal/runtime/core.go`：`TurnLimits` 接口新增 `BudgetExhausted() bool`；`Run` 在 `ClassifyTurn` 之后若 `lim.BudgetExhausted() && outcome != OutcomeTruncated` 则改判为 `OutcomeToolBudget`；`OutcomeNoFinalAnswer, OutcomeToolBudget` 共用兜底摘要分支，但只有 `full.Len() == 0 && toolCalls > 0` 时才写摘要（模型写了进度说明时不覆盖）。
+- `internal/app/turnoutcome.go`：新增别名 `outcomeToolBudget = runtime.OutcomeToolBudget`。
+- `internal/app/outcomenote.go`：`outcomeNotice` 新增 `outcomeToolBudget` 分支（「本轮已达到工具调用上限，已完成的工作已保留。点击“继续”开始新一轮（工具调用次数重新计算）。」，`answerless = true` 使回复下方显示「继续」）；`continueTurn` 在该结果下改发「请从这里继续完成任务。」（其他结果仍为「请给出结论和下一步。」）。
+- `internal/app/chat.go`：import `sync/atomic`；`turn` 新增 `lim atomic.Pointer[turnLimits]`（本轮运行中的守卫，供用量表读取）；`outcome` 注释更新。
+- `internal/app/agent.go`：`runContext` 新增 `onLimits func(*turnLimits)`；`ask` 的 `runContext` 字面量填 `onLimits: t.setLimiter`；`runCore` 的 `Limits` 回调在创建 `newTurnLimits(a.cfgCopy().Tools.maxCalls())` 后若 `rc.onLimits != nil` 则回调它。
+- `internal/app/runstatus.go`：`meterText` 在上下文百分比之后、tokens 之前追加工具段：有限预算 `工具 已用/上限`，不限 `工具 已用`。
+- `internal/app/view.go`：新增 `fToolCalls *ui.Signal[string]`（预算下拉框，键为数字文本或 `-1`），构造时用 `toolCallsKey(cfg.Tools.maxCalls())` 初始化。
+- `internal/app/settings.go`：import `strconv`；新增 `toolCallsKey(n int) string`（用 `strconv.Itoa`，因为 `itoa` 只处理正数）；新增 `toolCallOptions() []choiceOption`（30 / 60 / 120 / 不限，配置值不在档位内时追加一项保留显示）。
+- `internal/app/tools_settings.go`：`settingsTools()` 顶部新增「每轮工具调用上限 / Tool calls per turn」下拉行与说明文字（达到上限停止调用工具、回复下方提供「继续」按钮）。
+- `internal/app/settingsio.go`：`openSettings` 回填 `fToolCalls`；`saveSettings` 写回 `MaxCallsPerTurn`（`-1` → `-1`，默认档或空 → `0`，其余正整数写入该值）。
+- `internal/app/settingsindex.go`：Tools 卡在分组卡片前新增 `Tool calls per turn` / `每轮工具调用上限` 索引行。
+- `internal/app/limits_test.go`：`TestToolBudgetShrinksWithContextAndCost` 更新为新曲线（50%→30、70%→30、80%→24、100%→10；成本 80%→24；预算 10 耗尽注 `used up (10 calls)`）；`TestToolBudgetDefault` 更新（默认 60、配置 5、`-1` 不限）。
+- `internal/app/toolbudget_test.go`（新文件，385 行，9 项）：见下。
+
+**测试**：`TestToolBudgetUnlimitedRunsPastSixty`（`-1` 时 `EffectiveBudget() == -1` 且 99% 上下文压力后仍为 `-1`，连跑 70 次调用全部执行、无预算注与收尾注、两标志均 false）、`TestToolBudgetPressureStartsAtSeventy`（常量 70/10；窗口 70%→30、80%→24、90%→17、100%→10；成本 70%→30、75%→27、90%→17）、`TestToolBudgetExhaustedSeparateFromLoopGuard`（预算 2：内预算两标志 false；第一次超预算 `BudgetExhausted=true`、`ToolLoopStopped=false`、`inv.Terminate=false`；第二次两者 true；循环守卫（3 次同错）`ToolLoopStopped=true`、`BudgetExhausted=false`）、`TestOutcomeNoticeOnlyOffersContinueWhenAppropriate`（`done/truncated/stopped/cost_capped/timed_out` 无通知；`no_final_answer/empty/tool_budget` 有通知且 `answerless`；`tool_budget` 文案含 `tool call limit`）、`TestToolBudgetContinueOffersFreshTurn`（预算 2，假模型 6 轮：首轮 `turn_end == "tool_budget"`、`outcome == "tool_budget"`、note 含 `tool call limit`、存在「Continue」按钮；点击后进入第 4 次请求，新轮 `turn_end == "done"`、`outcome == ""`，末条用户消息含 `continue the task from where you stopped`，末条工具结果不含 `tool budget`，用量表含 `tools 1/2`）、`TestToolBudgetNoContinueForDoneAndLoopGuard`（正常回复 `done` 且无通知；循环守卫停轮走 `no_final_answer` 而非 `tool_budget`）、`TestToolBudgetMeterShowsUsedOfLimit`（预算 10 显示 `tools 1/10`；`-1` 显示 `tools 1` 且不含 `tools 1/`）、`TestToolBudgetSettingsTierSaved`（档位键 `"30","60","120","-1"`，第 4 项 `Unlimited`；默认 `"60"`；存 `"120"` 写盘并回填；存 `"-1"` 写盘且 `maxCalls() == -1`；存 `"60"` 写盘为 `0` 且 `maxCalls() == 60`）、`TestFanoutBranchBudgetTwenty`（分支预算 20）；回归（`TestToolBudget*`、`TestOutcomeNoticeOnlyOffersContinue*`、`TestFanoutBranchBudgetTwenty`、`TestLoopGuard*`、`TestTurnLimits*`、`TestSettingsIndexMatchesPages`、`TestToolsSettings*`、`TestOutcome*`、`TestToolCallWithoutText*`、`TestMeterCostMatchesPriceTable`、`TestFanout*`、`TestOrchestrat*`、`TestTurnOutcome*`、`TestClassify*`、`TestWallClock*`、`TestCostCap*`）通过；变异探针 12 项全部杀死并还原通过（默认 60→30、`-1` 回退默认、不限仍被预算拦、压力起点回 50、下限回 6、不置 `budgetStopped`、不分类 `OutcomeToolBudget`、`outcomeNotice` 无 `tool_budget` 分支、`continueTurn` 不切提示语、用量表文本 `tools`→`calls`、默认档写 60 而非 0、分支预算回 10）。
+
+**门禁与预算**：`budget.txt` 带注释上调 `internal/app` prod 51705 → 51844、test 53380 → 53776，`internal/runtime` prod 2986 → 3005；`internal/app/agent.go` 精简新增注释后为 1010 行（allowlist 上限 1010），`internal/runtime/core.go` 移出 `turnDoneLog` 与 `FormatUsageCost` 后为 486 行（上限 500）；`docs/generated/facts.md` 重生成（`prod_lines 99192`、`test_files 395`、`test_lines 84460`、`tests.funcs 1737`、`max_file internal/app/view.go 1139`）；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` → `verify_fast: ok (5 checks)`。
+
+**文档同步**：本日志追加本节；`CHANGELOG.md`/`README.md`/`docs/security.md`/`docs/handover.md` 留到批次 5 统一收口。
+
+**验证结果**：`gofmt -l internal/app internal/runtime` 空；`go build ./...`、`go vet ./internal/app ./internal/runtime` 通过；定向测试 `TestToolBudget|TestOutcomeNoticeOnlyOffersContinue|TestFanoutBranchBudgetTwenty|TestLoopGuard|TestTurnLimits` → `ok yy/internal/app 14.457s`；`go test ./internal/runtime -count=1` → `ok yy/internal/runtime 1.956s`（移动函数后复跑于 `verify_fast.py` 内 `ok yy/internal/runtime 1.152s`）；回归 → `ok yy/internal/app 27.355s`；变异探针 12/12 杀死并还原通过；`archtest` 与 `verify_fast.py` 全绿；全量分步测试结果见提交后补记。
+
+**遗留**：预算只按每轮工具调用次数计，不区分工具种类；「不限」档位没有次数上限，但仍受每轮成本上限、时长上限与循环守卫约束；设置下拉框只提供四档，配置文件中可写任意正整数（打开设置时作为额外一项保留显示）。

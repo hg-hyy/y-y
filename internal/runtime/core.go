@@ -45,6 +45,11 @@ type TurnLimits interface {
 	// (tool budget used up or a repeated call blocked), so the core does not
 	// ask the model for another reply afterwards.
 	ToolLoopStopped() bool
+	// BudgetExhausted reports whether a tool call was refused for the turn's
+	// tool budget; the loop guard and the cost cap leave it false. The core
+	// classifies such a turn as OutcomeToolBudget so the chat offers
+	// Continue for a fresh turn.
+	BudgetExhausted() bool
 }
 
 // Core is one run's wiring: what the app hands the turn core so it can run a
@@ -445,16 +450,24 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 		return err
 	}
 	outcome := ClassifyTurn(finish, full.Len(), toolCalls, reasoned)
+	if lim.BudgetExhausted() && outcome != OutcomeTruncated {
+		// The turn hit its tool call budget: say so in the journal even when
+		// the model still wrote a progress answer, so the chat offers
+		// Continue for a fresh turn.
+		outcome = OutcomeToolBudget
+	}
 	switch outcome {
-	case OutcomeNoFinalAnswer:
+	case OutcomeNoFinalAnswer, OutcomeToolBudget:
 		// The model ran tools but never wrote a conclusion: keep a
 		// deterministic summary in the transcript tail and tell the model
 		// about it on its next request, and show the summary as the reply.
-		summaryText := FinalAnswerSummary(toolCalls, summary.ok, summary.failed, summary.files)
-		store.AppendNote(summaryText)
-		store.Note(summaryText)
-		sink.Text(summaryText)
-		applog.Printf("warning: turn %d called %d tool(s) but produced no answer text (chat %d, model %s)", store.MetaCopy().Turn+1, toolCalls, conv, c.Model)
+		if full.Len() == 0 && toolCalls > 0 {
+			summaryText := FinalAnswerSummary(toolCalls, summary.ok, summary.failed, summary.files)
+			store.AppendNote(summaryText)
+			store.Note(summaryText)
+			sink.Text(summaryText)
+			applog.Printf("warning: turn %d called %d tool(s) but produced no answer text (chat %d, model %s)", store.MetaCopy().Turn+1, toolCalls, conv, c.Model)
+		}
 	case OutcomeEmpty:
 		store.Note(EmptyTurnNote)
 		applog.Printf("warning: turn %d produced no text and no tool call (chat %d, model %s)", store.MetaCopy().Turn+1, conv, c.Model)
@@ -470,26 +483,4 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	c.RecordStats(store, metaBefore, outcome, time.Since(began), toolCalls, hasProject)
 	runner.Fire(ctx, hooks.EventPostTurn, root, "YY_TURN="+strconv.Itoa(turnNo))
 	return nil
-}
-
-// turnDoneLog formats a finished turn's log line from the turn's own totals:
-// elapsed time, model, input/cached/output tokens and the outcome. The chat's
-// running totals stay in the transcript meta; the log line answers "what did
-// this turn cost", so a long chat does not hide one expensive turn.
-func turnDoneLog(turnNo int, elapsed time.Duration, model string, in, cached, out int64, outcome TurnOutcome) string {
-	pct := 0.0
-	if in > 0 {
-		pct = float64(cached) * 100 / float64(in)
-	}
-	return fmt.Sprintf("turn %d done in %s (model %s, in %d cached %d (%.0f%%) out %d, outcome %s)",
-		turnNo, elapsed.Round(time.Millisecond), model, in, cached, pct, out, outcome)
-}
-
-// FormatUsageCost formats a cost in micro-dollars as the meter shows it.
-func FormatUsageCost(micros int64) string {
-	usd := float64(micros) / 1e6
-	if usd > 0 && usd < 0.01 {
-		return fmt.Sprintf("$%.4f", usd)
-	}
-	return fmt.Sprintf("$%.2f", usd)
 }

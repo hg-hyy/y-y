@@ -34,6 +34,9 @@ func outcomeNotice(o turnOutcome) (note string, answerless bool) {
 			"工具已执行，但模型没有给出文字结论；已在会话中写入兜底小结。点击“继续”让它补充结论。"), true
 	case outcomeEmpty:
 		return tr("The model returned no content (retried once automatically).", "模型未返回内容（已自动重试 1 次）。"), true
+	case outcomeToolBudget:
+		return tr("This turn reached its tool call limit; the work so far is kept. Click Continue to start a new turn with a fresh budget.",
+			"本轮已达到工具调用上限，已完成的工作已保留。点击“继续”开始新一轮（工具调用次数重新计算）。"), true
 	}
 	return "", false
 }
@@ -52,7 +55,8 @@ func (a *app) replyContinue(t *turn) {
 }
 
 // continueTurn sends a short follow-up in the chat of t, asking the model to
-// give the conclusion and next step of a turn that ended without an answer.
+// give the conclusion and next step of a turn that ended without an answer,
+// or to carry on a task whose turn ran out of its tool budget.
 func (a *app) continueTurn(t *turn) {
 	if t == nil || a.busy.Get() {
 		return
@@ -60,5 +64,9 @@ func (a *app) continueTurn(t *turn) {
 	if c := a.conversationOf(t); c != nil && c != a.cur {
 		return
 	}
-	a.beginSend(tr("Please give the conclusion and the next step.", "请给出结论和下一步。"))
+	text := tr("Please give the conclusion and the next step.", "请给出结论和下一步。")
+	if t.outcome != nil && t.outcome.Peek() == string(outcomeToolBudget) {
+		text = tr("Please continue the task from where you stopped.", "请从这里继续完成任务。")
+	}
+	a.beginSend(text)
 }

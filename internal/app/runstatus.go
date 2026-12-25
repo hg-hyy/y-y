@@ -210,8 +210,9 @@ func (a *app) runningLine(t *turn) string {
 	return line + " · " + what + " (" + st.duration(a.now.Get()) + ")"
 }
 
-// meterText is the meter under a turn: how full the context is, the tokens
-// spent so far, and the cost when the model's price is known.
+// meterText is the meter under a turn: how full the context is, the tool
+// calls used of the turn's budget, the tokens spent so far, and the cost
+// when the model's price is known.
 func (a *app) meterText(t *turn) string {
 	if t == nil || t.store == nil {
 		return ""
@@ -228,6 +229,13 @@ func (a *app) meterText(t *turn) string {
 	if m.LastContextTokens > 0 && window > 0 {
 		share := float64(m.LastContextTokens) / float64(window) * 100
 		parts = append(parts, fmt.Sprintf(tr("context %.0f%%", "上下文 %.0f%%"), math.Round(share)))
+	}
+	if used, budget, ok := t.toolMeter(); ok {
+		if budget < 0 {
+			parts = append(parts, fmt.Sprintf(tr("tools %d", "工具 %d"), used))
+		} else {
+			parts = append(parts, fmt.Sprintf(tr("tools %d/%d", "工具 %d/%d"), used, budget))
+		}
 	}
 	parts = append(parts, kit.FormatTokens(m.InputTokens+m.OutputTokens)+tr(" tokens", " token"))
 	if m.CostKnown {

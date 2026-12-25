@@ -22,6 +22,7 @@ const (
 	outcomeStopped       = runtime.OutcomeStopped
 	outcomeCostCapped    = runtime.OutcomeCostCapped
 	outcomeTimedOut      = runtime.OutcomeTimedOut
+	outcomeToolBudget    = runtime.OutcomeToolBudget
 )
 
 // classifyTurn names how a finished turn ended.

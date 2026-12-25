@@ -43,6 +43,7 @@ func (a *app) openSettings() {
 	a.fToolInstall.Set(a.cfg.toolGroupOn("install"))
 	a.fToolResearch.Set(a.cfg.toolGroupOn("research"))
 	a.fToolLibrary.Set(a.cfg.toolGroupOn("library"))
+	a.fToolCalls.Set(toolCallsKey(a.cfg.Tools.maxCalls()))
 	a.fOpenAtLogin.Set(a.openAtLoginState())
 	a.fNotify.Set(a.cfg.notify())
 	a.fSound.Set(a.cfg.sound())
@@ -153,6 +154,18 @@ func (a *app) saveSettings() {
 	a.cfg.Tools.Research = &researchOn
 	libraryOn := a.fToolLibrary.Peek()
 	a.cfg.Tools.Library = &libraryOn
+	// The budget drop-down: a tier other than the default is written out,
+	// the default clears the field, and Unlimited writes -1.
+	switch a.fToolCalls.Peek() {
+	case toolCallsKey(toolCallsUnlimited):
+		a.cfg.Tools.MaxCallsPerTurn = toolCallsUnlimited
+	case toolCallsKey(DefaultToolCallsPerTurn), "":
+		a.cfg.Tools.MaxCallsPerTurn = 0
+	default:
+		if n, err := strconv.Atoi(a.fToolCalls.Peek()); err == nil && n > 0 {
+			a.cfg.Tools.MaxCallsPerTurn = n
+		}
+	}
 	onLogin := a.fOpenAtLogin.Peek()
 	a.cfg.OpenAtLogin = &onLogin
 	notifyOn := a.fNotify.Peek()

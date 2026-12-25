@@ -558,7 +558,16 @@ cmd/yyrelay 142 70
 # and send otherwise (hasSendable, stopMuteUntil in view.go, stopFromButton
 # with a 450ms cooldown in composerbar.go, muteStop on a mid-run send in
 # send.go), with composerbutton_test.go.
-internal/app 51705 53380
+# internal/app prod 51705 -> 51844, test 53380 -> 53776: tool call budget
+# tiers (default 60, -1 unlimited, pressure from 70% down to a floor of 10)
+# in limits.go and toolbudget.go, BudgetExhausted in the TurnLimits
+# interface with OutcomeToolBudget in internal/runtime, the tool_budget
+# continue notice and fresh-turn prompt in outcomenote.go, the tools meter
+# in runstatus.go, the per-turn limit in configtools.go and fanout.go, the
+# settings drop-down in settings.go, tools_settings.go, settingsio.go and
+# settingsindex.go, the limiter pointer on the turn (chat.go, agent.go),
+# with toolbudget_test.go and limits_test.go.
+internal/app 51844 53776
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -616,7 +625,11 @@ internal/app 51705 53380
 # is parsed (overflowLimit) and handed to Core.LearnLimit before the forced
 # compaction, so the retry plans against the endpoint's real window
 # (core.go, errors.go).
-internal/runtime 2986 679
+# internal/runtime prod 2986 -> 3005: OutcomeToolBudget and BudgetExhausted
+# in the TurnLimits interface and the tool_budget classification in core.go;
+# turnDoneLog and FormatUsageCost moved from core.go to outcome.go to keep
+# core.go below the file size cap.
+internal/runtime 3005 679
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.

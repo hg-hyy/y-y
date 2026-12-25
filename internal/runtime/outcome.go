@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Turn outcome notes and classification: how a finished or stopped turn is
@@ -61,6 +62,11 @@ const (
 	OutcomeCostCapped TurnOutcome = "cost_capped"
 	// OutcomeTimedOut is a turn stopped by the per-turn wall-clock limit.
 	OutcomeTimedOut TurnOutcome = "timed_out"
+	// OutcomeToolBudget is a turn that ran out of its tool call budget: a
+	// call was refused for it, so the work may be incomplete even when the
+	// model wrote an answer with the progress so far. The chat offers
+	// Continue, which starts a new turn with a fresh budget.
+	OutcomeToolBudget TurnOutcome = "tool_budget"
 )
 
 // ClassifyTurn names how a finished turn ended from its last finish reason,
@@ -162,4 +168,26 @@ func FinalAnswerSummary(calls, ok, failed int, files []string) string {
 		list = strings.Join(files, "、")
 	}
 	return fmt.Sprintf("本轮调用了 %d 次工具（成功 %d，失败 %d），写入/编辑的文件：%s。模型没有给出文字结论，可以继续提问让它补充结论。", calls, ok, failed, list)
+}
+
+// turnDoneLog formats a finished turn's log line from the turn's own totals:
+// elapsed time, model, input/cached/output tokens and the outcome. The chat's
+// running totals stay in the transcript meta; the log line answers "what did
+// this turn cost", so a long chat does not hide one expensive turn.
+func turnDoneLog(turnNo int, elapsed time.Duration, model string, in, cached, out int64, outcome TurnOutcome) string {
+	pct := 0.0
+	if in > 0 {
+		pct = float64(cached) * 100 / float64(in)
+	}
+	return fmt.Sprintf("turn %d done in %s (model %s, in %d cached %d (%.0f%%) out %d, outcome %s)",
+		turnNo, elapsed.Round(time.Millisecond), model, in, cached, pct, out, outcome)
+}
+
+// FormatUsageCost formats a cost in micro-dollars as the meter shows it.
+func FormatUsageCost(micros int64) string {
+	usd := float64(micros) / 1e6
+	if usd > 0 && usd < 0.01 {
+		return fmt.Sprintf("$%.4f", usd)
+	}
+	return fmt.Sprintf("$%.2f", usd)
 }

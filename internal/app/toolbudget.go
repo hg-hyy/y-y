@@ -8,13 +8,13 @@ import "fmt"
 const (
 	// toolBudgetPressureStart is the share (percent) of the model's context
 	// window or the turn's cost cap at which the effective tool budget starts
-	// to shrink: a turn holding half the window or half the cap still gets
-	// the full base, past that it gets fewer calls.
-	toolBudgetPressureStart = 50
+	// to shrink: a turn holding 70% of the window or the cap still gets the
+	// full base, past that it gets fewer calls.
+	toolBudgetPressureStart = 70
 	// toolBudgetMin is the floor the effective budget shrinks to when the
 	// context or cost is at its limit: even a tight turn needs a few calls
 	// to finish what it started.
-	toolBudgetMin = 6
+	toolBudgetMin = 10
 	// toolBudgetWarnPercent is the share of the effective budget at which the
 	// harness tells the model to start wrapping up, before the hard stop.
 	toolBudgetWarnPercent = 70
@@ -30,9 +30,13 @@ const (
 // or the cost cap. A turn holding less than toolBudgetPressureStart of both
 // gets the full base; past that the budget shrinks linearly to toolBudgetMin
 // at 100%, so a turn that is already expensive wraps up with an answer
-// instead of running to the flat cap and being cut off mid-task.
+// instead of running to the flat cap and being cut off mid-task. A negative
+// base is no cap: it stays negative under any pressure.
 func (l *turnLimits) budgetLocked() int {
 	base := l.budget
+	if base < 0 {
+		return base
+	}
 	if base <= 1 {
 		return base
 	}
@@ -66,7 +70,7 @@ func (l *turnLimits) budgetWarnLocked() string {
 		return ""
 	}
 	eff := l.budgetLocked()
-	if l.calls*100 < eff*toolBudgetWarnPercent || l.calls >= eff {
+	if eff < 0 || l.calls*100 < eff*toolBudgetWarnPercent || l.calls >= eff {
 		return ""
 	}
 	l.budgetWarned = true
