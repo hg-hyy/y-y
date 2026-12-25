@@ -99,6 +99,19 @@ func (a *app) projectByID(id int) *project {
 	return nil
 }
 
+// newChatTip says where a new chat will go: into the project the sidebar is
+// scoped to, or into the default workspace. It reads the signals with Get so
+// the button's tooltip follows the project the sidebar moves to.
+func (a *app) newChatTip() string {
+	id := a.projID.Get()
+	for _, p := range a.projects.Get() {
+		if p.id == id {
+			return tr("New chats go into the project ", "新聊天将创建在项目 ") + p.name.Get() + " · " + p.path
+		}
+	}
+	return tr("New chats go into the default workspace", "新聊天将创建在默认工作区")
+}
+
 // addProject asks for a folder, and keeps it as a project.
 func (a *app) addProject() {
 	win := a.win

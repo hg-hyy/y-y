@@ -1,6 +1,6 @@
 // The file links in a reply: resting on one shows the file's full path, and
-// its context menu opens the file or its folder, saves a copy, copies its
-// path, or adds it to the chat.
+// its context menu opens the file, pops the system's file manager at its
+// folder, saves a copy, copies its path, or adds it to the chat.
 package app
 
 import (
@@ -67,13 +67,15 @@ func (a *app) linkPreview(dest string) func(tip ui.Element) {
 // linkMenu is the context menu of a link in a reply. A file link opens the
 // file or its folder, saves a copy where the person picks, copies the path
 // to hand over, and adds the file to the chat as an @ reference; a folder
-// link opens the folder or copies its path; a web link opens in the panel's
-// browser and copies its address.
+// link opens in the system's file manager, shows in the panel's Files tab
+// or copies its path; a web link opens in the panel's browser and copies
+// its address.
 func (a *app) linkMenu(m *ui.Menu, dest string) {
 	dest = strings.TrimSpace(dest)
 	if path, ok := linkedPath(dest); ok {
 		if strings.HasPrefix(dest, "yyfolder:") {
-			m.Item(tr("Open folder", "打开文件夹")).OnClick(func() { a.openReplyLink(dest) })
+			m.Item(tr("Open in Explorer", "在资源管理器中打开")).OnClick(func() { a.openReplyLink(dest) })
+			m.Item(tr("Show in panel", "在面板中显示")).OnClick(func() { a.openLinkedFolderInPanel(dest) })
 			m.Item(tr("Copy path", "复制路径")).OnClick(func() { a.shareLinkedPath(path) })
 			return
 		}
@@ -112,15 +114,35 @@ func (a *app) linkedAbsPath(path string) string {
 	return filepath.Clean(filepath.Join(root, p))
 }
 
-// openLinkedFolder shows the folder holding a linked file in the panel's
-// Files tab.
+// openLinkedFolder pops the system's file manager window at the folder
+// holding a linked file.
 func (a *app) openLinkedFolder(path string) {
-	a.openFolderInPanel(filepath.Dir(a.linkedAbsPath(path)))
+	a.openFolderExternally(filepath.Dir(a.linkedAbsPath(path)))
+}
+
+// openLinkedFolderInPanel shows the folder a yyfolder: link names in the
+// panel's Files tab, with the same workspace check as opening it.
+func (a *app) openLinkedFolderInPanel(dest string) {
+	path, ok := linkedPath(dest)
+	if !ok {
+		return
+	}
+	root := defaultWorkspace()
+	if a.cur != nil {
+		root = a.chatRoot(a.cur)
+	}
+	abs, err := artifactDirPath(root, filepath.FromSlash(path))
+	if err != nil {
+		if a.c != nil {
+			a.c.Toast(tr("Could not open ", "无法打开 ") + path + tr(": ", "：") + err.Error())
+		}
+		return
+	}
+	a.openFolderInPanel(abs)
 }
 
 // openFolderInPanel shows dir in the panel's Files tab, or says why it
-// cannot: the folder a reply's folder link names, or the one holding an
-// artifact card's file.
+// cannot: the folder a folder link's "Show in panel" names.
 func (a *app) openFolderInPanel(dir string) {
 	dir = filepath.Clean(dir)
 	if dir == "." {

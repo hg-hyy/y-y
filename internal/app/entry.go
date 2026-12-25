@@ -130,6 +130,7 @@ func Main(args []string) int {
 		a.openAtLogin = mygo.App.OpenAtLogin
 		a.beep = mygo.Shell.Beep
 		a.revealItem = mygo.Shell.RevealItem
+		a.openFolder = openFolderInOS
 		// The login entry names the executable by its path: a moved copy,
 		// or an entry switched off in Task Manager, is written again while
 		// the setting is on.

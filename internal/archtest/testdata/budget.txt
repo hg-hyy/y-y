@@ -507,7 +507,15 @@ cmd/yyrelay 142 70
 # openFolderInPanel), and an artifact card's context menu offers Open folder;
 # with the folder-link tests in replylinks_test.go and linkmenu_test.go and
 # the menu check in artifacts_run_test.go.
-internal/app 49914 50787
+# internal/app prod 49914 -> 49954, test 50787 -> 50855: a folder link pressed
+# in a reply or an artifact card's Open folder menu pops the system's file
+# manager at the folder (openfolder.go: openFolderInOS, openFolderExternally,
+# with an openFolder hook on app), the folder link menu gains Show in panel
+# (openLinkedFolderInPanel), the file link menu's Open folder does the same,
+# and the New chat button's tooltip names the project or default workspace a
+# new chat will go to (newChatTip in projects.go), with the updated folder,
+# file-link, artifact-menu and tooltip tests.
+internal/app 49954 50855
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

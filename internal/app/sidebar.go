@@ -34,7 +34,8 @@ func (a *app) sidebarView() {
 		})
 		ui.Box().Style(s.Height(1), s.Background(fgLine))
 		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(10), s.Gap(10)).Children(func() {
-			ui.ButtonBase().Label(tr("New chat", "新聊天")).OnClick(a.newChat).
+			ui.ButtonBase().Label(tr("New chat", "新聊天")).
+				Tooltip(func() string { return a.newChatTip() }).OnClick(a.newChat).
 				Style(s.Width(s.Fill), s.Height(32), s.Gap(7), s.Radius(10), s.Padding(0, 9),
 					s.Background(bgField), s.Cursor(s.CursorPointer),
 					s.Hover(s.Background(bgFieldHover))).

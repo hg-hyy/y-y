@@ -462,6 +462,9 @@ type app struct {
 	// revealItem shows a file in the system's file manager with the file
 	// selected; Main wires it to mygo, a test replaces it.
 	revealItem func(path string) error
+	// openFolder opens a folder in the system's file manager; Main wires it
+	// to openFolderInOS, a test replaces it.
+	openFolder func(dir string) error
 	// The system-wide shortcuts: how mygo's GlobalShortcut is reached, the
 	// accelerators yy holds, and the conflicts last seen. A test replaces
 	// the functions to see what would be registered.

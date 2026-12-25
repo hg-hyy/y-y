@@ -734,3 +734,39 @@ func TestFinishedChatShowsDoneMark(t *testing.T) {
 		t.Fatal("the done mark did not come back after the run")
 	}
 }
+
+// TestNewChatTooltipShowsTargetProject checks the New chat button's hover
+// tip says where a new chat will go: into the project the sidebar is scoped
+// to, or into the default workspace when no project is chosen.
+func TestNewChatTooltipShowsTargetProject(t *testing.T) {
+	isolateProfile(t)
+	a, tt := newSidebarWindow(t)
+	if tip := a.newChatTip(); !strings.Contains(tip, "default workspace") {
+		t.Fatalf("tip with no project = %q, want the default workspace named", tip)
+	}
+	dir := tempProjectDir(t)
+	p := a.newProject("proj", dir)
+	a.projID.Set(p.id)
+	tt.Frame()
+	btn, ok := tt.Find("New chat")
+	if !ok || btn.W == 0 {
+		t.Fatalf("no New chat button: %q", tt.Texts())
+	}
+	tt.MoveTo(ui.Point{X: btn.X + btn.W/2, Y: btn.Y + btn.H/2})
+	tt.Advance(700 * time.Millisecond)
+	tip := a.newChatTip()
+	if !strings.Contains(tip, "proj") || !strings.Contains(tip, dir) {
+		t.Fatalf("tip in a project = %q, want the project's name and folder", tip)
+	}
+	if !tt.HasText(tip) {
+		t.Fatalf("hovering New chat in a project does not show %q: %q", tip, tt.Texts())
+	}
+	a.clearProject()
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
+	tt.Advance(700 * time.Millisecond)
+	tt.MoveTo(ui.Point{X: btn.X + btn.W/2, Y: btn.Y + btn.H/2})
+	tt.Advance(700 * time.Millisecond)
+	if tip := a.newChatTip(); !tt.HasText(tip) {
+		t.Fatalf("hovering New chat outside a project does not show %q: %q", tip, tt.Texts())
+	}
+}

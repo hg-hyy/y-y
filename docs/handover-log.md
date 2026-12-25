@@ -2394,3 +2394,25 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l internal/app` 空；`go build ./...` 通过；`go test ./internal/app -run 'TestArtifactScriptMenu|TestReplyCodeFolderOpensInFiles|TestCodeFileLinkFolds|TestReplyFileLinkTipAndMenu|TestReplyCodeAndLinkOpenFile|TestReplyRelativeFileLink|TestLinkedPath|TestReplyWebLinkMenu' -count=1` 通过；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` → `ok (4 checks)`；变异探针 4 项（`codeFileLink` 去掉目录分支、产物菜单去掉 `Open folder`、`openLinkedFolderPath` 打开根目录而非目标目录、`artifactDirPath` 不拦工作区外路径）均先 RED 后还原。
 
 **遗留**：目录链接只由行内代码识别（Markdown 链接手写目录路径仍按文件打开失败提示）；远程手机端未同步；`C://Users//Administrator//Desktop//yy` 目录 Low 标签、`tools.install` 开关、`stash@{0}` 保持待用户决定。
+
+
+## §164 2026-12-25 目录链接弹出系统文件管理器与新聊天 tooltip
+
+**起因**：用户明确要求点击回复里的目录路径直接弹出 Windows 资源管理器窗口（悬停显示完整路径），并希望「新聊天」按钮悬停时说明新会话将创建在哪里。
+
+**改动**：
+- `internal/app/openfolder.go`（新文件）：`openFolderInOS(dir)` 按平台用 `explorer.exe <dir>` / `open <dir>` / `xdg-open <dir>` 启动并 `Process.Release`；`openFolderExternally(dir)` 校验目录存在后经 `app.openFolder` 钩子调用（`view.go` 新增字段，`entry.go` 接 `openFolderInOS`，测试替换钩子）。
+- `internal/app/replylinks.go`：`openLinkedFolderPath` 改为 `openFolderExternally(abs)`，点击 `yyfolder:` 链接直接弹出系统文件管理器。
+- `internal/app/linkmenu.go`：目录链接右键菜单改为「在资源管理器中打开」「在面板中显示」「复制路径」，新增 `openLinkedFolderInPanel(dest)` 保留面板 Files 页签入口；文件链接菜单的「打开文件夹」（`openLinkedFolder`）同样改为弹出系统文件管理器。
+- `internal/app/artifacts_run.go`：产物卡片菜单「打开文件夹」改为 `openFolderExternally(filepath.Dir(art.path))`。
+- `internal/app/sidebar.go` 与 `internal/app/projects.go`：`New chat` 按钮加 `.Tooltip(func() string { return a.newChatTip() })`，`newChatTip` 用 `Get` 订阅 `projID`/`projects`，有项目时显示「新聊天将创建在项目 X · 路径」，否则显示「新聊天将创建在默认工作区」。
+
+**测试**：`replylinks_test.go` 的 `TestReplyCodeFolderOpensInFiles` 改为 `TestReplyCodeFolderOpensInExplorer`（钩子断言点击链接与「Open in Explorer」都弹出 out 目录且不开面板；「Show in panel」仍在 Files 页签打开 out；复制路径不变；回复文本用相对目录名避免长路径换行导致悬停点落到链接外）；`artifacts_run_test.go` 的 `TestArtifactScriptMenu` 断言「Open folder」弹出 root 且不打开 Files 页签；`linkmenu_test.go` 的 `TestReplyFileLinkTipAndMenu` 断言文件链接「Open folder」弹出 docs；`sidebar_test.go` 新增 `TestNewChatTooltipShowsTargetProject`（无项目/有项目两种悬停提示）。
+
+**门禁与预算**：`budget.txt` 带注释上调 `internal/app` prod 49914→49954 / test 50787→50855；`docs/generated/facts.md` 重生成（`prod_lines 97279`、`test_lines 81530`、`tests.funcs 1680`、max_file `view.go 1118`）；`conversations.go` 超过 500 行限制，`newChatTip` 移到 `projects.go`。
+
+**文档同步**：`CHANGELOG.md` 0.2.2 加「Folder links open the system's file manager」一条并逐字节同步 `internal/app/changelog.md`，`internal/app/changelog.zh.md` 加中文条，`README.md`「回复链接与产物卡片」段更新，`docs/security.md` 3.1 节更新为固定启动器单参数启动、不经 shell，`docs/handover.md` 第 43 条与指针 §1–§164、本日志 §164。
+
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...` 通过；定向测试（`TestReplyCodeFolderOpensInExplorer|TestReplyFileLinkTipAndMenu|TestArtifactScriptMenu|TestNewChatTooltipShowsTargetProject`）通过；`go test ./internal/archtest -count=1` 全绿；变异探针 5 项（目录链接点击改回面板、产物菜单改回面板、Show in panel 改走外部、newChatTip 忽略项目、文件链接 Open folder 改回面板）均先 RED 后还原 GREEN。
+
+**遗留**：新聊天 tooltip 的文案随语言设置；远程手机端未同步；`C://Users//Administrator//Desktop//yy` 目录 Low 标签、`tools.install` 开关、`stash@{0}` 保持待用户决定。

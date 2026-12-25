@@ -42,7 +42,8 @@ func TestArtifactCommand(t *testing.T) {
 
 // TestArtifactScriptMenu checks the right-click menu of an artifact card: a
 // script offers to run in the panel's terminal, other files do not, every
-// card offers to open in the panel and to show its folder in the Files tab.
+// card offers to open in the panel and pops the system's file manager at its
+// folder.
 func TestArtifactScriptMenu(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
@@ -72,6 +73,11 @@ func TestArtifactScriptMenu(t *testing.T) {
 	}
 	a.addArtifact(reply, &artifact{id: 101, path: notes, name: "notes.txt", action: "Created"})
 	a.addArtifact(reply, &artifact{id: 102, path: script, name: "deploy.ps1", action: "Created"})
+	var opened []string
+	a.openFolder = func(dir string) error {
+		opened = append(opened, dir)
+		return nil
+	}
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
@@ -88,11 +94,11 @@ func TestArtifactScriptMenu(t *testing.T) {
 		t.Fatalf("choose Open folder: %v", err)
 	}
 	tt.Frame()
-	if !a.panel.Peek() || a.panelTab.Peek() != tabFiles {
-		t.Fatalf("panel=%v tab=%v, want the Files tab showing", a.panel.Peek(), a.panelTab.Peek())
+	if len(opened) != 1 || filepath.Clean(opened[0]) != root {
+		t.Fatalf("opened %q, want [%q] in the system's file manager", opened, root)
 	}
-	if got := a.dirPath.Peek(); got != root {
-		t.Fatalf("the Files tab shows %q, want the artifact's folder %q", got, root)
+	if a.panel.Peek() && a.panelTab.Peek() == tabFiles {
+		t.Fatal("Open folder opened the panel's Files tab; want the system's file manager only")
 	}
 
 	if err := tt.RightClick("Open deploy.ps1"); err != nil {

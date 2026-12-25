@@ -119,11 +119,12 @@ func TestReplyCodeAndLinkOpenFile(t *testing.T) {
 	}
 }
 
-// TestReplyCodeFolderOpensInFiles checks inline code naming a folder in the
-// chat's workspace becomes a link: resting on it shows its full path, its
-// menu opens the folder or copies its path, and a press shows it in the
-// panel's Files tab.
-func TestReplyCodeFolderOpensInFiles(t *testing.T) {
+// TestReplyCodeFolderOpensInExplorer checks inline code naming a folder in
+// the chat's workspace becomes a link: resting on it shows its full path,
+// its menu opens it in the system's file manager, shows it in the panel's
+// Files tab or copies its path, and a press pops the system's file manager
+// at it directly.
+func TestReplyCodeFolderOpensInExplorer(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
@@ -133,7 +134,14 @@ func TestReplyCodeFolderOpensInFiles(t *testing.T) {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	shown := out + string(filepath.Separator)
+	var opened []string
+	a.openFolder = func(dir string) error {
+		opened = append(opened, dir)
+		return nil
+	}
+	// A short relative name keeps the link on one line, so its middle is
+	// over the link; the tip shows the folder's full path.
+	shown := "out"
 	reply.text.Set("产物位于 `" + shown + "`")
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
@@ -150,7 +158,7 @@ func TestReplyCodeFolderOpensInFiles(t *testing.T) {
 
 	tt.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	tt.Frame()
-	wantMenu := []string{"Open folder", "Copy path"}
+	wantMenu := []string{"Open in Explorer", "Show in panel", "Copy path"}
 	if got := tt.Menu(); strings.Join(got, "|") != strings.Join(wantMenu, "|") {
 		t.Fatalf("folder link menu = %q, want %q", got, wantMenu)
 	}
@@ -164,8 +172,18 @@ func TestReplyCodeFolderOpensInFiles(t *testing.T) {
 
 	tt.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Open folder"); err != nil {
-		t.Fatalf("choose Open folder: %v", err)
+	if err := tt.ChooseMenuItem("Open in Explorer"); err != nil {
+		t.Fatalf("choose Open in Explorer: %v", err)
+	}
+	tt.Frame()
+	if len(opened) != 1 || filepath.Clean(opened[0]) != out {
+		t.Fatalf("opened %q, want [%q] in the system's file manager", opened, out)
+	}
+
+	tt.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	tt.Frame()
+	if err := tt.ChooseMenuItem("Show in panel"); err != nil {
+		t.Fatalf("choose Show in panel: %v", err)
 	}
 	tt.Frame()
 	if !a.panel.Peek() || a.panelTab.Peek() != tabFiles {
@@ -175,16 +193,18 @@ func TestReplyCodeFolderOpensInFiles(t *testing.T) {
 		t.Fatalf("the Files tab shows %q, want the linked folder %q", got, out)
 	}
 
-	// Close the panel and open it again with a press on the link itself.
+	// Close the panel and press the link itself: the system's file manager
+	// opens at the folder, not the panel.
 	a.panel.Set(false)
-	a.loadDir(root)
 	tt.Frame()
 	b = linkBounds(t, tt, shown)
 	tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	tt.Frame()
-	if !a.panel.Peek() || a.panelTab.Peek() != tabFiles || a.dirPath.Peek() != out {
-		t.Fatalf("after the press: panel=%v tab=%v dir=%q, want the Files tab at %q",
-			a.panel.Peek(), a.panelTab.Peek(), a.dirPath.Peek(), out)
+	if len(opened) != 2 || filepath.Clean(opened[1]) != out {
+		t.Fatalf("after the press: opened %q, want [%q] in the system's file manager", opened, out)
+	}
+	if a.panel.Peek() {
+		t.Fatal("pressing the folder link opened the panel; want the system's file manager only")
 	}
 }
 

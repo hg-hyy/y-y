@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-25 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§163）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-25 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§164）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)（2026-12-18 的快照）；近期每日工作记忆在 `.workbuddy/memory/YYYY-MM-DD.md`（本地，不入库）。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -167,7 +167,8 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 
  42. **回复目录链接与产物卡片「打开文件夹」（2026-12-25，`handover-log.md` §163）**：`internal/app/replylinks.go` 的 `codeFileLink` 在文件之外也把工作区内已存在的文件夹变成 `yyfolder:` 链接（`openartifact.go` 的 `artifactDirPath` 校验在工作区内且是目录）；`openReplyLink` 的 `yyfolder:` 分支经 `openLinkedFolderPath` 再校验后由 `openFolderInPanel`（`linkmenu.go`）在面板 Files 页签打开该目录；目录链接悬停显示完整路径，右键菜单为「打开文件夹」「复制路径」（`linkedPath` 支持 `yyfolder:`）；`artifacts_run.go` 的 `artifactMenu` 增加「打开文件夹」，在 Files 页签显示产物所在目录（`openLinkedFolder` 改为复用 `openFolderInPanel`）。不新增工具与存储，不改安全边界（仍限工作区内，只展示在面板，不启动系统程序）。
 
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§163）。
+ 43. **目录链接弹出系统文件管理器与新聊天 tooltip（2026-12-25，`handover-log.md` §164）**：`internal/app/openfolder.go` 新增 `openFolderInOS`（按平台用 `explorer.exe` / `open` / `xdg-open` 启动并 `Process.Release`）与 `openFolderExternally`（校验目录存在后经 `app.openFolder` 钩子调用，`entry.go` 接 `openFolderInOS`，测试替换钩子）；`replylinks.go` 的 `openLinkedFolderPath`、`artifacts_run.go` 的产物菜单「打开文件夹」、`linkmenu.go` 的 `openLinkedFolder` 改为弹出系统文件管理器；目录链接右键菜单为「在资源管理器中打开」「在面板中显示」（`openLinkedFolderInPanel`，仍走面板 Files 页签）「复制路径」；`sidebar.go` 的「新聊天」按钮加动态 tooltip，`projects.go` 的 `newChatTip` 用 `Get` 读取 `projID`/`projects` 信号，提示将创建在项目「X」还是默认工作区。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§164）。
 
 ## 3. 未做与下一步
 

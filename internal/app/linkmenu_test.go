@@ -75,7 +75,8 @@ func linkBounds(t *testing.T, tt *ui.Tester, name string) ui.Rect {
 
 // TestReplyFileLinkTipAndMenu checks a file link in a reply shows the file's
 // full path while the pointer rests on it, and its context menu opens the
-// file or its folder, copies its path and adds it to the chat.
+// file, pops the system's file manager at its folder, saves a copy, copies
+// its path and adds it to the chat.
 func TestReplyFileLinkTipAndMenu(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
@@ -89,6 +90,11 @@ func TestReplyFileLinkTipAndMenu(t *testing.T) {
 	page := filepath.Join(docs, "handover.md")
 	if err := os.WriteFile(page, []byte("# handover\n"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	var opened []string
+	a.openFolder = func(dir string) error {
+		opened = append(opened, dir)
+		return nil
 	}
 	reply.text.Set("I updated handover.md for the next session.")
 	a.addArtifact(reply, &artifact{id: 101, path: page, name: "handover.md", action: "Updated"})
@@ -146,11 +152,11 @@ func TestReplyFileLinkTipAndMenu(t *testing.T) {
 		t.Fatalf("choose Open folder: %v", err)
 	}
 	tt.Frame()
-	if !a.panel.Peek() || a.panelTab.Peek() != tabFiles {
-		t.Fatalf("panel=%v tab=%v, want the Files tab showing", a.panel.Peek(), a.panelTab.Peek())
+	if len(opened) != 1 || filepath.Clean(opened[0]) != docs {
+		t.Fatalf("opened %q, want [%q] in the system's file manager", opened, docs)
 	}
-	if got := a.dirPath.Peek(); got != docs {
-		t.Fatalf("the Files tab shows %q, want the file's folder %q", got, docs)
+	if a.panel.Peek() && a.panelTab.Peek() == tabFiles {
+		t.Fatal("Open folder opened the panel's Files tab; want the system's file manager only")
 	}
 }
 

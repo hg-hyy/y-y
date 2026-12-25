@@ -68,7 +68,7 @@ func (a *app) runArtifactInTerminal(art *artifact) {
 
 // artifactMenu is the right-click menu of an artifact card: a script offers
 // to run in the panel's terminal, every file offers to open there, and the
-// card offers the folder holding it in the panel's Files tab.
+// card pops the system's file manager window at the folder holding it.
 func (a *app) artifactMenu(art *artifact) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
 		if isRunnableScript(art.path) {
@@ -78,7 +78,7 @@ func (a *app) artifactMenu(art *artifact) func(m *ui.Menu) {
 		m.Item(tr("Open in panel", "在面板中打开")).OnClick(func() { a.openArtifact(art) })
 		m.Item(tr("Open folder", "打开文件夹")).OnClick(func() {
 			if art.path != "" {
-				a.openFolderInPanel(filepath.Dir(art.path))
+				a.openFolderExternally(filepath.Dir(art.path))
 			}
 		})
 	}
