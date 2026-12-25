@@ -48,21 +48,25 @@ func promptSuggestions() []string {
 	return out
 }
 
-// empty is what a new conversation shows.
+// empty is what a new conversation shows. It scrolls when the window is too
+// short for it, as the handover card can make it.
 func (a *app) empty() {
-	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(24)).Children(func() {
-		ui.Text("yy").Style(s.FontSize(30), s.FontWeight(s.Semibold), s.TextColor(fgText))
-		ui.Text(tr("Ask anything. I'll read, compare, and summarize.", "随便问点什么，我来阅读、比较和总结。")).Style(s.FontSize(14), s.TextColor(fgMuted))
-		ui.Row().Style(s.Gap(12), s.Wrap(true), s.Justify(s.Center), s.MaxWidth(640), s.PaddingTop(12)).Children(func() {
-			for _, c := range promptCards() {
-				a.chip(c)
-			}
-		})
-		ui.Text(tr("Or start with a command", "或者直接试个命令")).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.PaddingTop(6))
-		ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.Center), s.MaxWidth(640)).Children(func() {
-			for _, t := range tipCards() {
-				a.tipChip(t)
-			}
+	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(24)).Children(func() {
+			ui.Text("yy").Style(s.FontSize(30), s.FontWeight(s.Semibold), s.TextColor(fgText))
+			ui.Text(tr("Ask anything. I'll read, compare, and summarize.", "随便问点什么，我来阅读、比较和总结。")).Style(s.FontSize(14), s.TextColor(fgMuted))
+			ui.Row().Style(s.Gap(12), s.Wrap(true), s.Justify(s.Center), s.MaxWidth(640), s.PaddingTop(12)).Children(func() {
+				for _, c := range promptCards() {
+					a.chip(c)
+				}
+			})
+			ui.Text(tr("Or start with a command", "或者直接试个命令")).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.PaddingTop(6))
+			ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.Center), s.MaxWidth(640)).Children(func() {
+				for _, t := range tipCards() {
+					a.tipChip(t)
+				}
+			})
+			a.handoverView()
 		})
 	})
 }

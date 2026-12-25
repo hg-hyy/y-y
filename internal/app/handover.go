@@ -120,6 +120,7 @@ func (a *app) handoverCommand(cmd string) {
 		return
 	}
 	a.notice(cmd, tr("Wrote the handover to ", "已生成交接文档：")+path)
+	a.refreshHandoverCard()
 }
 
 // handoverFacts is the deterministic part of the handover input: the facts

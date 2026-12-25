@@ -515,7 +515,15 @@ cmd/yyrelay 142 70
 # and the New chat button's tooltip names the project or default workspace a
 # new chat will go to (newChatTip in projects.go), with the updated folder,
 # file-link, artifact-menu and tooltip tests.
-internal/app 49954 50855
+# internal/app prod 49954 -> 50337, test 50855 -> 51135: the empty chat of a
+# main chat whose working folder holds handover.md shows a foldable handover
+# card (handovercard.go: readHandoverCard, handoverOutline, handoverState,
+# handoverView, useHandoverInDraft, ignoreHandover), refreshed when the chat,
+# project or worktree changes and after /handover writes, with the card's
+# empty state scrolling when the window is too short (empty.go); with
+# handovercard_test.go. The old 49954/50855 entry was measured before
+# openfolder.go was added to git, so it is folded into this one.
+internal/app 50337 51135
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

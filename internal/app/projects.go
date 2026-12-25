@@ -246,6 +246,7 @@ func (a *app) removeProject(p *project) {
 	}
 	a.refreshChats()
 	a.saveProjects()
+	a.refreshHandoverCard()
 	if a.c != nil {
 		a.c.Toast(tr("Removed ", "已移除 ") + name + tr(". The folder is untouched.", "。文件夹本身未受影响。"))
 	}

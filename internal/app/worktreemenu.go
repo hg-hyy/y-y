@@ -42,11 +42,14 @@ func (a *app) wtGenSig() *ui.Signal[int] {
 }
 
 // bumpWorktreeUI tells the composer the chat's worktree changed, and drops
-// the header's branch badges so they are read again.
+// the header's branch badges so they are read again. The handover card follows
+// as well: its file lives in the chat's working folder, which the worktree
+// change may have moved.
 func (a *app) bumpWorktreeUI() {
 	g := a.wtGenSig()
 	g.Set(g.Peek() + 1)
 	a.dropBranchBadges()
+	a.refreshHandoverCard()
 }
 
 // syncWorktreePending publishes the current chat's pending worktree.

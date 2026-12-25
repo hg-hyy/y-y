@@ -443,6 +443,10 @@ type app struct {
 	todos    *ui.Signal[[]todoItem]
 	todoOpen *ui.Signal[bool]
 
+	// handover is the handover card of the empty chat: the handover.md found
+	// in the chat's working folder, folded or shown, and the versions ignored.
+	handover handoverState
+
 	win  *mygo.Window
 	tray *mygo.Tray
 	// notifier raises a desktop notification and runs the callback when the
@@ -696,6 +700,7 @@ func newApp(cfg config) *app {
 		a.cur = a.newConversation()
 		a.active.Set(a.cur.id)
 	}
+	a.refreshHandoverCard()
 	a.loadSchedulesAtStart()
 	// A remote server the config kept enabled starts with the window.
 	if cfg.Remote.enabled() {
