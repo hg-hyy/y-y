@@ -43,7 +43,7 @@
 | 对话 | 流式 Markdown、步骤与耗时、可停止、运行中排队插话（可撤回）、产物卡片、每轮 meter（上下文 / token / 成本 / 耗时） |
 | 上下文 | 输入框底部上下文看板（分项占比、压缩开关与 50–95% 阈值滑杆，默认 75%）；超水位自动摘要较早历史；`compaction.tiers` 默认启用 50/70/90% 三层压缩（设 `false` 回到单阈值摘要）；`/compact` 手动压缩 |
 | 工具 | 默认只挂核心组（文件读写改、shell 与后台任务、ripgrep、网页抓取与搜索、算术、时间、`ask_user`）；浏览器、Windows 桌面 computer-use、长期记忆、SSH/SFTP、`run_script`、安装类、只读研究子代理与 MCP 网关按组开关（见下表） |
-| 护栏 | 每轮最多 30 次工具调用；同一调用重复返回熔断；只读工具退避重试与熔断；副作用调用账本防重放（同参重发先问一次；成功改过文件后再跑同一验证命令视为新动作）；单轮费用上限；输出截断自动续写；轮次结局分类；系统提示要求改完代码先跑验证命令（`go test ./...` 或 `package.json` scripts），bash 超长输出保尾截断（头部至多 400 字符，其余保留末尾，失败摘要在内，全文另存 `outputs/`）；同一条 bash 命令（同目录、同文本）在一次运行内退出码前后不一致时，结果末尾标注疑似 flaky，提示直接报告而不要重跑碰通过（超时不比较，只标注不拦截） |
+| 护栏 | 每轮工具预算默认 30 次（`tools.max_calls_per_turn`），随本回合上下文窗口或成本上限的占用在 50%–100% 之间线性收紧到 6 次，用到有效预算 70% 时在工具结果末尾提醒模型收尾；同一调用重复返回熔断；只读工具退避重试与熔断；副作用调用账本防重放（同参重发先问一次；成功改过文件后再跑同一验证命令视为新动作）；单轮费用上限；输出截断自动续写；轮次结局分类；系统提示要求改完代码先跑验证命令（`go test ./...` 或 `package.json` scripts），bash 超长输出保尾截断（头部至多 400 字符，其余保留末尾，失败摘要在内，全文另存 `outputs/`）；同一条 bash 命令（同目录、同文本）在一次运行内退出码前后不一致时，结果末尾标注疑似 flaky，提示直接报告而不要重跑碰通过（超时不比较，只标注不拦截） |
 | 审批与红线 | `auto` / `ask`（默认）/ `unsafe` 三种模式（旧的 `network`/`always` 合并为 `ask`）；按能力位裁决；审批可记住本会话或始终允许；四层路径规则表；112 条红线硬拒（含外挂 MCP 参数解包与外挂 CLI 敏感子命令）；`CONFIG_TAMPER` / `SECRET_EXFIL` 防篡改与外泄 |
 | 界面 | 深色 / 浅色 / 跟随系统（设置里实时预览）；中文 / English；可拖宽的会话栏与右侧面板（Web page / Files / Editor / Changes / Artifacts / Terminal）；全局快捷键；托盘与系统通知 |
 | 扩展 | Skills（`SKILL.md`）、自定义命令、MCP（按组解锁与网关）、`@` 引用工作区文件、粘贴图片、语音输入（录音中实时转写） |
@@ -62,7 +62,7 @@
 | 记忆（`tools.memory`，兼容旧 `memory.enabled`） | `memory_read` `memory_search` `memory_list` `memory_write` `memory_delete` `worklog_search` `worklog_read` `worklog_write` | 长期记忆（`~/.yy/memories/`，global + project 两个作用域）与工作记忆；写入全局作用域在任何模式都询问 |
 | 远端（`tools.remote`） | `ssh` `ssh_file` | 密钥 / ssh-agent、`~/.ssh/config` 别名、`known_hosts` 校验；`ssh_file` 走 SFTP `read` / `write` / `list`，每次新建连接且不可记住 |
 | 脚本（`tools.script`） | `run_script` | goja 只读 JS（`read` / `search` / `fetch` / `store` / `load` / `print`），把多次小调用折成一次，中间内容不进会话 |
-| 安装（`tools.install`） | `skill_install` `mcp_add` | 安装 Skill、写入 MCP 配置（每次都审批且不可记住） |
+| 安装（`tools.install`） | `skill_install` `mcp_add` | 安装 Skill、写入 MCP 配置（每次都审批且不可记住；`unsafe` 模式与 `/plan` 下不挂载） |
 | 调研（`tools.research`） | `research` `fanout` | 只读研究子代理：`research` 一次问一个问题（独立上下文，只回 ≤8000 字符报告）；`fanout` 并行问 1–3 个互不依赖的问题（每支独立只读子代理与独立工具预算/循环守卫、单项 90 s 与整体 200 s 超时、每项默认 4000 字符可设 `max_chars_per`、合并正文 ≤12000 字符，失败项单独 `Error:` 不拖垮其它项，按问题序号编号并标耗时）。两者每次都审批且不可记住；默认不挂载（`tools.research=true` 才挂载） |
 | 资料库（`tools.library`） | `library_add` `library_search` `library_open` `library_index` | 本地资料库（`<工作区>/.yy/library/`）：`library_add` 存 URL（可按深度/页数/间隔爬取同站页面，遵守 robots.txt）或工作区文件，按内容与按 URL 去重并返回 `lib:<id>`；`library_search` 全词搜索与标签过滤；`library_open` 按 `lib:<id>` 带行号读取（默认 120 行、上限 400）；`library_index` 重建索引。`library_add` / `library_index` 需审批且不可记住；`library_add` 的 URL 受网络域名规则与明文 HTTP 策略约束；默认不挂载（`tools.library=true` 才挂载） |
 | MCP 网关（随 `mcp.mount_tools`） | `request_tools` | 打开 `mcp.mount_tools` 且配置了 server 时挂载：按组解锁 `mcp__<server>__<tool>`（单 server 工具数超过 `gateway_threshold`（默认 15）改为 `list_tools` / `call_tool` 网关）；`mcp_servers.<name>.enabled=false`（或 `yy mcp disable <name>`、设置 › 模型 的 MCP 列表开关）的 server 不挂载、也不进 `<mcp>` 上下文 |
@@ -257,8 +257,8 @@ yy eval [-cases dir] [-baseline f]    # 只读重放 golden 行为用例：JSON 
 - `reply_style`：yy 回复的语气，可选 `cute`（可爱）/ `lively`（活泼）/ `strict`（严谨）；不写或未知值即默认语气。在 设置 › 通用 › 回复风格 选择，保存后下一轮对话生效；只改语气，不改变结论、命令和路径的准确性。
 - `checkUpdates`：启动时检查一次更新，默认开启；关闭后仍可在 设置 › 通用 手动检查。
 - `compaction.percent` 有效范围 50–95（越界按 75）；`reserve_tokens > 0` 时直接按水位计算。`compaction.tiers` 默认开启：到 50% 剪枝较早的工具结果、到 70% 摘要、到 90% 硬收敛；设 `false` 回到单阈值摘要。三档阈值可用 `compaction.prune_percent` / `summary_percent` / `collapse_percent`（5–99）覆盖，`compaction.protect_turns` 指定剪枝时保留最近几轮完整（默认 2）。剪枝时被缩短的工具结果全文写入该聊天的 `outputs/pruned-<callID>.txt`，marker 里带路径；`run_script` 超长输出同样外置到 `outputs/`。已有摘要时再次摘要为增量式：上一版摘要放进 system 提示的 `## Previous summary`，只附新增消息合并重写。
-- `retry_model`：设为主模型之外的另一个模型名后，主模型请求遇到传输错误或 5xx 时只把这一条请求用 `retry_model` 重发一次，其余请求与后续回合仍用主模型（钉住主模型，不换主模型）。
-- 未配置 `retry_model`（或与主模型相同）时，含 `model` 字段的请求遇到传输错误、5xx 或非配额 429 会在同一模型上最多重试 2 次（共 3 次请求）：优先按 `Retry-After` 等待且封顶 10 秒，否则 800 毫秒到 2 秒随机抖动；回合取消立即停止；配额 429 与 400/401/403 不重试。配置了不同的 `retry_model` 时走上一行逻辑，两者不叠加。
+- `retry_model`：设为主模型之外的另一个模型名后，主模型请求遇到瞬时失败（传输错误、5xx、非配额 429，或响应体不是 API 错误对象——网关/代理返回的页面）时只把这一条请求用 `retry_model` 重发一次，其余请求与后续回合仍用主模型（钉住主模型，不换主模型）。
+- 未配置 `retry_model`（或与主模型相同）时，含 `model` 字段的请求遇到瞬时失败（传输错误、5xx、非配额 429，或响应体不是 API 错误对象的 4xx）会在同一模型上最多重试 4 次（连同首次共 5 次请求）：优先按 `Retry-After` 等待且封顶 30 秒，否则第 1 次 800 毫秒到 2 秒随机抖动、之后每次翻倍、封顶 20 秒；等待期间对话状态行显示「模型请求失败（原因），x 后重试（第 n/m 次）」；回合取消立即停止；配额 429、401/403 与响应体是规范错误对象的其他 4xx 不重试。配置了不同的 `retry_model` 时走上一行逻辑，两者不叠加。
 - `tools.max_turn_seconds`：单回合墙钟上限（秒，默认不设）；到点像成本上限一样停止本回合，保留已完成的工作，并在对话与日志里留下"已做（工具调用次数与最后一个工具）/未做"小结，`turn_end` 记 `timed_out`。
 - 循环守卫在最近 6 次已完成的工具调用里统计同参同结果次数（环形窗口）：第 2 次相同结果附带告警，第 3 次同参同结果直接拦下并终止工具循环，覆盖 A,B,A,B 交错重复；聊天页在输入框上方显示"未完成动作"面板（读 `deadletter.jsonl`，可展开查看工具与原因、可隐藏）。
 - `bash.cwd_tracking=true` 时同回合里 `cd` 的结果带到下一条命令（仅限工作区内，越界会拒绝整条命令），默认关。

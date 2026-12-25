@@ -52,8 +52,8 @@
   限制：脚本 ≤64 KiB、墙钟 30 秒、输出 ≤32 KiB（打印超 1 MiB 立即中断）、调用栈 1024、单个值 ≤256 KiB、store 总量 ≤4 MiB；
   `run_script` 按外部工具审批（`auto`/`ask` 每次询问，`unsafe` 放行）且**不可「本会话记住」**，`/plan` 与 `/tools off` 下不挂载。
   goja 不是安全边界：这些限制只防失控与误读，不构成隔离（见第 5 节）。
-- **token 与循环护栏**：每轮最多执行 30 次工具调用（`tools.max_calls_per_turn`，默认 30；超限调用不执行并提示模型回答，再次超限停止本轮工具循环）；循环守卫看最近 6 次已完成调用：同参同结果的第 2 次附加提示，第 3 次直接停止本轮工具循环（覆盖 A,B,A,B 交错重复；成功截图不算重复）；`tools.max_turn_seconds` 可设单回合墙钟上限，到点停止本回合并保留进度；`yy.log` 只记录每次模型调用的 token 数与 `warning:`（不含提示词与消息文本）；截图长边超过 1600 px 先降采样，`<skills>` 索引 ≤1000 字符。护栏只减少失控开销，不改变审批、红线与沙箱的判定。
-- **判定只走确定性代码，模型不参与判定**：红线表（`internal/policy`）、路径与沙箱规则（`internal/sandbox`）、审批能力表（`approval.DecideCall`/`CapMeta`）、幂等台账（`internal/resilience`）都是可测试的确定性代码；模型只提出工具调用与参数，不能改判规则，也不能用自然语言解释绕过它们。台账按 `(tool, args digest)` 时间窗拦截疑似重复副作用（成功 `write_file`/`edit_file` 之后的同一调用算新动作，不再拦），`retry_model` 仅在主模型传输错误、5xx 或限流 429（非配额/计费类）时重发一次：有 `Retry-After`（整数秒，封顶 10 秒）按其等待，否则抖动退避 0.8–2 秒；配额/计费类 429 与 400/401/403 不重试；重发只换模型名，后续请求仍钉主模型。
+- **token 与循环护栏**：每轮工具调用预算从 `tools.max_calls_per_turn`（默认 30）起步，并按本回合的上下文占用与成本进度动态收紧：两者都不超过 50% 时用满额度，之后线性缩小，到 100% 时降到 6 次（下限，不会低于 1）；用掉有效额度的 70% 时在工具结果末尾附一句提醒让模型收尾，超限调用不执行并提示模型回答，再次超限停止本轮工具循环；循环守卫看最近 6 次已完成调用：同参同结果的第 2 次附加提示，第 3 次直接停止本轮工具循环（覆盖 A,B,A,B 交错重复；成功截图不算重复）；`tools.max_turn_seconds` 可设单回合墙钟上限，到点停止本回合并保留进度；`yy.log` 只记录每次模型调用的 token 数与 `warning:`（不含提示词与消息文本）；截图长边超过 1600 px 先降采样，`<skills>` 索引 ≤1000 字符。护栏只减少失控开销，不改变审批、红线与沙箱的判定。
+- **判定只走确定性代码，模型不参与判定**：红线表（`internal/policy`）、路径与沙箱规则（`internal/sandbox`）、审批能力表（`approval.DecideCall`/`CapMeta`）、幂等台账（`internal/resilience`）都是可测试的确定性代码；模型只提出工具调用与参数，不能改判规则，也不能用自然语言解释绕过它们。台账按 `(tool, args digest)` 时间窗拦截疑似重复副作用（成功 `write_file`/`edit_file` 之后的同一调用算新动作，不再拦）；模型请求的瞬时失败（传输错误、5xx、限流 429（非配额/计费类），或 4xx 但响应体不是 API 错误对象——网关或代理返回的页面）由传输层重试：配了 `retry_model` 时换到备用模型重发一次（只换那一次请求的模型名，后续请求仍钉主模型），没配时在同一模型上重试，最多 4 次（连同首次共 5 个请求）。等待时间取 `Retry-After`（整数秒，封顶 30 秒），没有则用抖动退避：第 1 次 0.8–2 秒，之后每次翻倍，封顶 20 秒；配额/计费类 429、401/403 与响应体是规范错误对象的其他 4xx 不重试；等待期间对话状态行显示「模型请求失败（原因），x 后重试（第 n/m 次）」，成功后清除。
 - **侧栏对话只读**：`/side` 打开的旁支会话跑在独立只读代理上（`researchTools` 白名单 + `readOnlyGate` 失败即拒，不弹审批，不挂写文件、命令、桌面、MCP 或 `ask_user` 工具），不写主线 transcript（主线只多一条 `side` journal 事件），`meta.side` 标记使其在关闭或下次启动时被删除、不参与恢复，`/fork` 与 `/worktree` 拒绝侧栏对话。<!-- commitment:side-readonly -->
 - **桌面工具直接操作这台 Windows 机器的桌面**：`desktop_screenshot` / `desktop_windows` / `desktop_focus` / `desktop_mouse` /
   `desktop_keyboard` 与 v1 的 `desktop_uia` / `desktop_window` / `desktop_clipboard` / `desktop_procs` 只在 Windows 上挂载：
@@ -70,9 +70,11 @@
   `WM_CHAR`/`WM_KEYDOWN`/`WM_KEYUP`、`Add-Type` 等 Windows 输入 API 模拟键鼠的命令在 `unsafe` 之外一律询问（提示改用 `desktop_*`），
   且不能记住或始终允许（见第 2 节）；文本匹配可被脚本或编码绕过，需要严格把关时请切到 `ask`（写入、命令与联网都问）或 `/plan`（只读）。
 - **安装类工具写入 `.yy` 配置目录**：`skill_install` 把粘贴的 SKILL.md 写进 `%USERPROFILE%\.yy\skills\<名>\SKILL.md`，
-  `mcp_add` 把 server 写进 `config.json` 的 `mcp_servers`；两者在文件沙箱之外，但按外部工具审批（`auto`/`ask`
-  都会询问，`unsafe` 放行），`mcp_add` 的 stdio 命令还过红线检查；安装的 skill 会成为后续会话的指令、MCP server 之后以
-  当前用户权限运行（见第 5 节）。
+  `mcp_add` 把 server 写进 `config.json` 的 `mcp_servers`；两者在文件沙箱之外，属 `install` 工具组、默认不挂载，
+  在 设置 › 模型 › 工具（或 `config.json` 的 `tools.install`）打开后也只在正常模式下挂载，每次调用都按外部工具审批
+  （`auto`/`ask` 询问，且不可「本会话记住」或「始终允许」；`unsafe` 模式只挂基础工具，不含这两个工具；
+  `/plan` 与 `/tools off` 下同样不挂载），`mcp_add` 的 stdio 命令还过红线检查；安装的 skill 会成为后续会话的指令、
+  MCP server 之后以当前用户权限运行（见第 5 节）。
 - **长期记忆是模型可读写的明文文件**：`memory_read` / `memory_search` / `memory_list` / `memory_write` / `memory_delete` 读写
   `%USERPROFILE%\.yy\memories\` 下的 `global\`（所有项目共用）与 `projects\<slug>-<sha8>\`（每个项目一份，`/worktree` 共用项目目录）。
   记忆开启且目录受信任时，每个聊天的首条消息 `<context>` 注入 `<memory>`（两个作用域的索引，不含全文），压缩摘要后重新注入；
@@ -95,6 +97,13 @@ Medium 对象（用户文件与目录的默认标签）的写入、改名与删�
 文件夹（`TMP`/`TEMP`/`TMPDIR` 指向它，命令结束后删除）。yy 给这两个文件夹打上可继承的 Low 标签
 （`icacls <文件夹>` 里显示 `Mandatory Label\Low Mandatory Level:(OI)(CI)(NW)`，已有文件会被继承更新），
 普通程序不受影响。
+
+**含 yy 自身程序的文件夹不会被标 Low**：Windows 按可执行文件的标签决定进程完整性，被标 Low 的文件夹里的
+`yy.exe` 会继承 Low，下次启动时 yy 就以低完整性运行，设置档案随之切到 `%USERPROFILE%\AppData\LocalLow\yy`
+（`internal/yyhome`；那里的旧副本封签对不上时会报 `... is not signed by yy`）。所以 `checkWritable` 在打标签前
+拒绝任何包含运行中程序所在目录的可写文件夹（`ownProgramDirs`，跟随链接解析；报错含 `holds yy's own program folder`，
+提示从项目外的文件夹运行 yy 或把构建产物放到独立目录）。若目录已被标 Low（旧版本或手动 `icacls` 所致），
+对它执行 `icacls <文件夹> /setintegritylevel (OI)(CI)M` 可让目录与其中的文件回到 Medium。
 
 **凭据目录对命令隐藏**：`~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.kube`、`~/.azure`、`~/.docker`、`~/.netrc`、
 `~/.git-credentials`、`~/.config/gh`、`~/.config/gcloud` 与 `~/.yy/auth.json`（存在才处理）会打上比 Low 高一档的
@@ -119,6 +128,7 @@ Medium 对象（用户文件与目录的默认标签）的写入、改名与删�
   （其他敏感路径靠红线 `SECRET_EXFIL`、审批与路径规则，不是 OS 沙箱）。
 - **网络默认不拦**：见上，`sandbox_network: "block"` 只是代理软约束，不是防火墙。
 - **已标 Low 的位置仍可写**：例如 `%USERPROFILE%\AppData\LocalLow`，内核分不清 yy 的 Low 子进程与其他 Low 进程。
+- **工作区里的程序会被标 Low**：可写文件夹本身带可继承的 Low 标签，放在工作区里的程序（模型生成或别人给的 exe）之后启动时以低完整性运行；yy 只拒绝包含自己程序目录的文件夹，其他程序被标 Low 是这套机制的副作用，恢复用 `icacls <文件夹> /setintegritylevel (OI)(CI)M`。
 - **环回控制面不信任本机来源**：远程接管开启后，`GET /devices` 与环回 `DELETE /devices/<id>` 需要进程内随机管理令牌（`X-YY-Admin`），Low 子进程连上 127.0.0.1 也拿不到；手机删除自己走设备令牌（`DELETE /devices/<自身 id>`），中继隧道来的请求仍一律不按环回处理。
 - **不保护命名管道与 COM**：文件与注册表写入受 MIC 约束（Low 写 HKCU/HKLM 被拒绝），命名管道与 COM 对象不在其列。
 - **hooks 与 bash 用同一套沙箱**：`workspace_write` 模式下 `hooks.json` 的命令同样走 OS 沙箱（工作区与临时文件夹

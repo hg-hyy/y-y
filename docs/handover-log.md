@@ -2226,3 +2226,29 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l cmd internal` 空；`go test ./internal/app -run 'TestScroll|TestFollowsEnd|TestComposer|TestCodeBlock|TestSidebarResize|TestFoldedProjects|TestChatSearchIsFast|TestOpenConversation' -count=1` 通过（9.492 s）；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` 与 `python scripts/test_verify.py` 见提交前复跑记录。
 
 **遗留**：无；`stash@{0}` 仍保留。
+
+## §156 2026-12-25 日志分析修复批次：S1、F1–F9、S3、S2、S4（已提交）
+
+**起因**：用户让读 yy 最近日志，分析问题与 token 消耗是否正常；随后问「yy 在运行中查看了自己的源码并修改了完整性标签是否合理、MCP/Skill 安装工具在哪个模式开放」；两次分析汇总为 14 项修复清单（P0：S1、F1、F2、F3；P1：F4–F9；P1/P2：S2、S3、S4），用户确认「按这个计划开始修复，中间不要停」。
+
+**提交**（按序，每项带测试与变异探针）：
+- `7ef6442` **S1 危险权限命令**：`internal/policy/policy.go` 补 ACL/属主/完整性标签修改（`icacls` 的 `/grant` `/deny` `/remove` `/reset` `/setowner` `/setintegritylevel` `/inheritance` `/restore`、`takeown`、`cacls`、`Set-Acl`、`chown`、`chgrp`、`setfacl`、递归/setuid/宽写 `chmod`）为危险命令（非 `unsafe` 询问且不可记住，`unsafe` 在步骤下注明；普通 `chmod +x`/`755` 不变），测试 `internal/policy/policy_test.go` 与 `internal/app/unsafedanger_test.go`。**F1 失败回合保留进度**：`internal/runtime/core.go` 模型请求最终失败时改走 `StopTurn` + `FailedTurnNote`（不再丢弃本回合工具结果），`internal/runtime/outcome.go` 补失败结局；测试 `internal/app/failedturn_test.go`。**F2 回合内压缩**：历史 Provider 移到 `internal/transcript/provider.go` 并加 `BeforeInvoke`，`internal/app/compactrun.go` 的 `midTurnCompactor`/`withMidTurnCompaction` 在每次模型调用前按 `compact.Needs` 压缩，一轮后仍超阈值则本回合不再重试，压缩后 toast、轨迹与计量同步；测试 `internal/app/midturncompact_test.go`。
+- `4149057` **F3 模型价格表**：`internal/models/models.go` 内置 `deepseek-flash`/`deepseek-v4.1-flash`/`deepseek-v4-flash`（1M 上下文）与 `deepseek-v4-pro` 价格，默认模型的单回合成本上限与上下文窗口生效；无价格模型每回合日志提醒一次（`internal/app/limits.go` 的 `warnedPrice`）；测试 `internal/models/models_test.go`、`internal/app/turnoutcome_test.go`。
+- `de3ba92` **F4 缓存诊断日志 / F5 回合用量**：`internal/app/requestlog.go` 的 Provider 中间件每次模型调用记录端点主机与首条消息指纹（哈希、字节数、消息条数）；`turnDoneLog` 经 `TurnLimits.TurnUsage` 记本回合自己的输入/缓存/输出（`internal/runtime/core.go`、`internal/app/limits.go`）；测试 `internal/app/requestlog_test.go`、`internal/runtime/turndone_test.go`。
+- `5b85550` **F6 非对象错误体 / F7 429 重试与界面**：`internal/app/errbody.go`（`errorBodyTransport` 把非 API 错误对象的失败响应改写成 SDK 可解析的错误体）；`internal/app/retrymodel.go` 的 `retryableModelFailure` 把「4xx 且响应体不是错误对象」视为网关瞬时失败，`maxRetryAfter=30s`、退避 0.8–2s 每次翻倍封顶 20s；`internal/app/modelretry.go` 同模型重试 `modelRetryAttempts=4`（共 5 请求）；`internal/app/retrynote.go` 状态行「模型请求失败（原因），x 后重试（第 n/m 次）」；测试 `errbody_test.go`、`modelretry_test.go`、`retrymodel_test.go`。
+- `a0e7a4e` **F8 工具预算动态化 / F9 越界读取指引**：新 `internal/app/toolbudget.go`（`toolBudgetPressureStart=50`、`toolBudgetMin=6`、`toolBudgetWarnPercent=70`；`budgetLocked` 取上下文占比与成本占比的较大者，50% 内用满、线性收紧、100% 到 6；`budgetWarnLocked` 在 70% 时于工具结果末尾附一次收尾提醒）；`internal/app/limits.go` 增 `budgetWarned`/`lastInput`/`window` 并接 `models.ContextWindow`；`internal/app/writefix.go` 的 `readResult`/`classifyReadFailure`/`fixResult` 让越界 `read_file` 报出原因与「读工作区内路径 / 把该文件夹作为项目打开或切沙箱模式」的 `Next step`，重复同样失败提示停止重试；`internal/app/agent_tools.go` 的 `readFile` 走 `readResult`；测试 `limits_test.go`（`TestToolBudgetWarnsAtSeventyPercent`、`TestToolBudgetShrinksWithContextAndCost`、`TestToolBudgetWarnsLongTurn`）与 `writefix_test.go`（`TestClassifyReadFailure`、`TestReadOutsideWorkspaceTellsHowToSwitch`）。
+- `5278265` **S3 OS 沙箱拒绝自身程序目录**：`internal/ossandbox/ossandbox.go` 的 `checkWritable` 拒绝包含运行中程序所在目录的可写文件夹（`ownProgramDirs`，Windows 经 `finalPath` 跟随链接，Linux/其他返回 nil），错误含 `holds yy's own program folder`；`ossandbox_windows_test.go` 新增 `TestPrepareRefusesOwnProgramFolder`（用 `os.Executable` 独立断言目录与父目录被拒、子目录放行），`ossandbox_test.go` 同步。
+
+**S2 记忆修正**：`~/.yy/memories/global/yy-mcp-install-pitfalls.md` 第 1 节改写——根因是 yy 自己的 bash 沙箱给工作区文件夹打可继承 Low 标签、`yy.exe` 继承 `(I)(NW)`，导致下次以低完整性运行并切到 `LocalLow` 档案；正确修法为 `icacls "C:\Users\Administrator\Desktop\yy" /setintegritylevel (OI)(CI)M`（实测目录与子文件回到 Medium；Git Bash 需 `MSYS2_ARG_CONV_EXCL="*"`），长期不要把含 `yy.exe` 的目录当工作区，单改 exe 只是临时；并记下 `5278265` 的代码侧修复。
+
+**S4 文档**：`docs/security.md` 更新工具预算（动态收紧 + 70% 提醒）、模型重试（`retry_model` 一次 / 同模型 4 次共 5 请求、`Retry-After` 封顶 30s、退避翻倍封顶 20s、4xx 非错误对象可重试、状态行）、安装工具（仅 `tools.install` 打开且正常模式挂载，`unsafe` 只挂基础工具，每次询问且不可记住，`/plan` 与 `/tools off` 不挂载）、第 1 节 OS 沙箱（含 yy 自身程序目录的文件夹不被标 Low、Low 副作用与 `icacls` 还原）以及诚实边界新增「工作区里的程序会被标 Low」。
+
+**门禁与预算**：`budget.txt` 各提交带注释上调（最终 `internal/app 48155 49179`、`internal/ossandbox 1178 462`、`internal/models 202 200`、`internal/runtime 2934 539`、`internal/policy 4070 1861`、`internal/transcript 1635 1233`）；`docs/generated/facts.md` 每次重生成。
+
+**文档同步**：`CHANGELOG.md` 0.2.2 新增 9 条并逐字节同步 `internal/app/changelog.md`（`cmp` 一致）、`internal/app/changelog.zh.md` 加对应 9 条；`README.md` 护栏行、安装组行与 `retry_model` 两行；`docs/handover.md` 第 35 条与指针 §1–§156；本日志 §156。
+
+**产品纪律审计**：不新增模型可见工具/工具组/默认开启；不改 `internal/prompt/yy.md` 与 schema 预算；无新存储、无网络、无审计面变化（S1 只扩充既有危险命令表，F8/F9 只改预算与错误文案，S3 只在打标签前多一道拒绝）。
+
+**验证结果**：`gofmt -l cmd internal` 空；`go vet ./internal/ossandbox` 通过；`go test ./internal/ossandbox ./internal/tools -count=1` 通过；`internal/app` 相关回归（`Test(Tool|Write|Edit|Read|Loop|Turn|Cost|Approval|Fanout|Research|Envelope|Compact|MidTurn|FailedTurn|Context|Model|Retry|ErrorBody|StringError|RateLimit|SameModel|RequestLog|Outcome)`）106.510 s 通过；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` 见提交前复跑记录。
+
+**遗留**：`C:\Users\Administrator\Desktop\yy` 目录仍带 Low 标签（是否还原由用户决定，还原命令见 S2）；`tools.install` 是否打开由用户决定；`stash@{0}` 仍保留。
