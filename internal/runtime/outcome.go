@@ -30,6 +30,11 @@ const (
 	// wall-clock limit ends a turn: it names what was done (how many tool
 	// calls, the last one) and says the rest of the task was left undone.
 	WallClockNote = "[harness] this turn hit its %s wall-clock limit and was stopped. Done: %d tool call(s)%s. Not done: whatever the task still needs after that point; the work above is kept. Continue from it when the user asks, or raise tools.max_turn_seconds in config.json."
+	// FailedTurnNote replaces the stopped-turn note when the model request
+	// failed part way through a turn: the messages above are kept, so the
+	// next message continues from the completed work instead of starting
+	// over and paying for the same exploration again.
+	FailedTurnNote = "[harness] the model request failed before this turn finished. The messages above are what the user asked and what had already been done; continue from them if the next message refers to this task."
 )
 
 // TurnOutcome is how a turn ended, written to the session journal's turn_end

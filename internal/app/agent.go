@@ -739,6 +739,11 @@ func (a *app) toolInvoked(ctx context.Context, call approval.Call) {
 		if rc.onStep != nil {
 			rc.onStep(call.CallID, lead, strong, tail)
 		}
+		// Unsafe runs a dangerous command without asking. Say so under the
+		// step, so the chat still shows that one went through unchecked.
+		if rc.onNote != nil && a.mode() == approval.Unsafe && policy.IsDangerous(call.Name, call.Arguments) {
+			rc.onNote(call.CallID, tr("Unsafe mode ran this dangerous command without asking.", "无限制模式已直接执行这条危险命令，未询问。"))
+		}
 		return
 	}
 	t := turnFrom(ctx)
@@ -919,6 +924,12 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	var snapshot func(context.Context, string)
 	if !isSide {
 		snapshot = a.takeSnapshot
+	}
+	// A long turn checks the history before each model call as well, so a
+	// turn whose tool results outgrow the window is compacted mid-turn
+	// rather than sending the whole growth on every remaining call.
+	if compactionOn {
+		ctx = withMidTurnCompact(ctx, a.midTurnCompactor(conv, sideConv, sink))
 	}
 	core := &runtime.Core{
 		Model:         cfg.Model,

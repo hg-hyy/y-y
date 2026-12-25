@@ -739,7 +739,7 @@ func newApp(cfg config) *app {
 	if cfg.Remote.enabled() {
 		a.applyRemote(cfg)
 	}
-	return a
+	return a.withMidTurnCompaction()
 }
 
 // view is the window: a header, the conversation, and the composer.

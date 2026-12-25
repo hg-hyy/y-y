@@ -420,8 +420,12 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 			_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: store.MetaCopy().Turn + 1, Text: string(OutcomeStopped)})
 			c.RecordStats(store, metaBefore, OutcomeStopped, time.Since(began), toolCalls, hasProject)
 		} else {
-			store.DiscardTurn()
-			applog.Printf("turn failed (chat %d, model %s): %v", conv, c.Model, err)
+			// The request failed part way through: keep what the turn had
+			// already done, as a stopped turn does, so the next message
+			// continues from the completed tool calls instead of paying to
+			// explore the same ground again.
+			store.StopTurn(prompt, FailedTurnNote, repairTurn)
+			applog.Printf("turn failed (chat %d, model %s): kept %d tool call(s) and the turn's progress: %v", conv, c.Model, toolCalls, err)
 		}
 		return err
 	}

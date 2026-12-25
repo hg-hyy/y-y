@@ -432,7 +432,14 @@ cmd/yyrelay 142 70
 # pill at its top back to the start of the message cut off above it while the
 # reader is part way through that message (scrollstart.go, view.go, chat.go),
 # with its test (scrollstart_test.go).
-internal/app 47575 48427
+# internal/app prod 47575 -> 47657, test 48427 -> 48593: the log review fixes -
+# an unsafe-mode dangerous command is noted under its step (policy.go lists ACL,
+# ownership and integrity-label spellings; unsafedanger_test.go), a failed turn
+# keeps its tool results and progress with FailedTurnNote (runtime/core.go,
+# outcome.go, failedturn_test.go), and a long turn compacts its history between
+# model calls through the history provider's BeforeInvoke hook (provider.go,
+# compactrun.go, midturncompact_test.go).
+internal/app 47657 48593
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -474,7 +481,10 @@ internal/app 47575 48427
 # run_script's prompt-required flag; deny verdicts and redirect ask still fail.
 # internal/runtime test 423 -> 516: fetch-ask tests of the parallel review
 # fixes were untracked before the commit and are counted now.
-internal/runtime 2909 516
+# internal/runtime prod 2909 -> 2918: a failed turn stops with FailedTurnNote
+# and keeps its tool calls and progress instead of discarding the turn
+# (core.go, outcome.go).
+internal/runtime 2918 516
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.
@@ -839,7 +849,11 @@ internal/models 189 179
 # under them, capped at BulkDeleteThreshold (deletecount.go), with tests.
 # internal/policy test 1701 -> 1833: tee-object and web cmdlet tests of the
 # parallel review fixes were untracked before the commit and are counted now.
-internal/policy 4064 1833
+# internal/policy prod 4064 -> 4070, test 1833 -> 1861: ACL, ownership and
+# integrity-label changes (icacls /grant /deny /reset /setowner
+# /setintegritylevel, takeown, cacls, Set-Acl, chown, chgrp, setfacl, recursive
+# or setuid or broad-write chmod) ask as dangerous commands, with tests.
+internal/policy 4070 1861
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -1193,7 +1207,10 @@ internal/orchestrator 1769 987
 # chat's turn range merged from transcript.json and transcript.archive.jsonl
 # (ReadTurnRange), and owns TurnNumbers, StripContextBlock and ShownPrompt so
 # the window, search and range reads number turns the same way; with tests.
-internal/transcript 1613 1233
+# internal/transcript prod 1613 -> 1635: the history Provider moves to
+# provider.go and gains BeforeInvoke, a hook the app runs before each model
+# call's history is assembled so a long turn compacts mid-turn.
+internal/transcript 1635 1233
 # internal/webclient: page-read HTTP client that retries once on classical
 # TLS curves after a handshake timeout and remembers the host for the rest of
 # the process, with webclient_test.go.

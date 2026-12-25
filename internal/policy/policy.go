@@ -182,8 +182,14 @@ var DangerousCommandPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n|]*\|\s*(bash|sh|zsh|iex|powershell|pwsh|python)\b`),
 	regexp.MustCompile(`(?i)\s-(enc|encodedcommand)\b`),
 
-	// Permission / ownership mass changes.
-	regexp.MustCompile(`(?i)\btakeown\b|\bicacls\b[^\n]*/grant\b|\bchmod\s+-R\s+777\s+/`),
+	// ACL, ownership and integrity-label changes decide who may write what, and
+	// the sandbox's own label on a workspace is one of them: every spelling asks
+	// and none is remembered. Plain "chmod +x"/"chmod 755" on a work file stays
+	// ordinary; recursive changes, setuid/setgid and broad-write modes ask.
+	regexp.MustCompile(`(?i)\btakeown\b|\bcacls\b|\bset-acl\b|\bchown\b|\bchgrp\b|\bsetfacl\b`),
+	regexp.MustCompile(`(?i)\bicacls\b[^\n]*/(grant|deny|remove|reset|setowner|setintegritylevel|inheritance|restore)\b`),
+	regexp.MustCompile(`(?i)\bchmod\b[^\n]*\s(-[a-z]*r\b|--recursive\b)`),
+	regexp.MustCompile(`(?i)\bchmod\b\s+(?:-\S+\s+)*([2467][0-7]{3}\b|[0-7]?[0-7][0-7][2367]\b|[ugoa]*[+=][rwxXst]*[ws]\b)`),
 }
 
 // LevelOf is the single entry point of the three-tier decision.
