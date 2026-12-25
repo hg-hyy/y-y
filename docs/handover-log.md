@@ -2618,6 +2618,6 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 **文档同步**：本节即批次 5 的文档同步记录。
 
-**验证结果**：`go test ./internal/archtest -count=1` → `ok yy/internal/archtest 13.093s`；`python scripts/verify_fast.py` → `verify_fast: ok (3 checks)`；全量分步测试结果见提交后补记。
+**验证结果**：`go test ./internal/archtest -count=1` → `ok yy/internal/archtest 13.093s`；`python scripts/verify_fast.py` → `verify_fast: ok (3 checks)`；提交 `3443bb6` 后的全量分步测试全部通过：其余 44 包 `OTHERS_EXIT=0`、`ok yy/mobile 4.385s`（`MOBILE_EXIT=0`）、`ok yy/internal/app 830.841s`（`APP_EXIT=0`）。
 
 **遗留**：无新增遗留；此前批次的遗留（队列仅内存不跨重启、450 毫秒冷却为固定值、不限档位仍受成本与墙钟上限约束）已写入用户文档。
