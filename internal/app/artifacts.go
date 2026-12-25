@@ -185,9 +185,24 @@ func (a *app) addArtifact(t *turn, art *artifact) {
 	a.reloadArtifact(art.path)
 }
 
-// artifactCards shows the files a turn made or changed, under its answer.
+// artifactCards shows the files a turn made or changed, under its answer,
+// and above them the plan card of a plan-mode reply.
 func (a *app) artifactCards(t *turn) {
-	if t == nil || t.artifacts == nil {
+	if t == nil {
+		return
+	}
+	// A plan-mode reply gets its plan card when the turn finishes, which is
+	// also when done flips true: the card is built from that signal so it
+	// appears under the answer without rebuilding the turn.
+	// done is read first so the condition always subscribes to it: while the
+	// turn runs, plan is still nil and a short-circuit would leave the card
+	// with nothing to rebuild on.
+	ui.Show(func() bool { return t.done.Get() && t.plan != nil }, func() {
+		if t.plan != nil {
+			a.planCard(t, t.plan)
+		}
+	}, nil)
+	if t.artifacts == nil {
 		return
 	}
 	ui.Show(func() bool { return len(t.artifacts.Get()) > 0 }, func() {

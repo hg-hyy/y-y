@@ -177,7 +177,7 @@ func (a *app) tools() []tool.Tool {
 				// the write is refused, and the audit trail keeps the path.
 				a.auditEvent(ctx, audit.TypeFile, "write_file", "refused", in.Path)
 			}
-			return toolText(out, err)
+			return a.writeResult(ctx, "write_file", in.Path, out, err)
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "edit_file",
@@ -190,7 +190,7 @@ func (a *app) tools() []tool.Tool {
 				a.auditEvent(ctx, audit.TypeFile, "edit_file", "edit", in.Path)
 				a.reportArtifact(ctx, "edit_file", in.Path, "", out, ws.Root)
 			}
-			return toolText(out, err)
+			return a.writeResult(ctx, "edit_file", in.Path, out, err)
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "bash",

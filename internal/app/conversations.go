@@ -66,6 +66,10 @@ type conversation struct {
 	// draft is the unsent text of the composer while another chat is on
 	// show: switching chats keeps each one's draft and puts it back.
 	draft string
+	// pendingModel is a model switch asked for while this chat's run was in
+	// flight: the running turn and its approvals stay on the old model and
+	// the switch applies once no run is left (G-09).
+	pendingModel string
 }
 
 // newSessionID names a chat's transcript folder: unique across runs and chats.

@@ -600,6 +600,16 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 	if reason, blocked := runner.PreBash(ctx, dir, in.Command); blocked {
 		return toolText("the command was refused by the pre_bash hook: "+reason, nil)
 	}
+	// A plain delete command over workspace paths moves them to .yy/trash
+	// instead of erasing them. Approval and the sandbox have already run on
+	// the original command; anything the trash does not fully understand is
+	// left to the shell below.
+	if msg, moved := trashMoveCommand(ws.Root, dir, in.Command); moved {
+		runner.Fire(ctx, hooks.EventPostBash, dir,
+			"YY_BASH_COMMAND="+in.Command,
+			"YY_BASH_EXIT=0")
+		return msg, nil
+	}
 	timeout := tools.TimeoutFromSeconds(in.TimeoutS)
 	maxChars := cfg.outputMaxChars()
 	res, err := sh.Exec(ctx, tools.ShellRun{
@@ -653,6 +663,9 @@ type runContext struct {
 	onNote func(callID, note string)
 	// bashExits remembers each bash command's last exit code for this run.
 	bashExits bashExitTracker
+	// writeFails counts the failed write_file and edit_file calls of this
+	// turn per failure class, so the self-correction hint is given once.
+	writeFails writeFails
 }
 
 type runKey struct{}

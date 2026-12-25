@@ -119,6 +119,7 @@ func TestVoiceShortcut(t *testing.T) {
 	}
 	stopRecording := func(a *app) {
 		if a.voice != nil {
+			a.voice.stopLive()
 			a.voice.cancel()
 			_ = a.voice.rec.Close()
 			a.voice = nil

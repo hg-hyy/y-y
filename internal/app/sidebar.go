@@ -517,16 +517,42 @@ func shortModel(name string) string {
 }
 
 // useModel asks another model from now on: a configured entry by its ID or
-// display name, or else a new model name on the active endpoint. It
-// reports whether the model changed.
+// display name, or else a new model name on the active endpoint. While a
+// run is in flight the switch waits for the next turn, so the streaming
+// turn and the approvals it already bound stay on the old model. It reports
+// whether the model changed or the switch was queued.
 func (a *app) useModel(name string) bool {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return false
 	}
+	if a.busy.Peek() && a.cur != nil {
+		if !a.canSwitchModel(name) {
+			return false
+		}
+		a.queueModelSwitch(a.cur, name)
+		return true
+	}
+	return a.switchToModel(name)
+}
+
+// canSwitchModel reports whether name names a model yy can switch to: a
+// configured entry other than the active one, or a new model name on the
+// active endpoint that is not the one in use already.
+func (a *app) canSwitchModel(name string) bool {
 	for _, e := range a.cfg.Models {
 		if e.ID == name || strings.EqualFold(e.displayName(), name) {
-			return a.useModelID(e.ID)
+			return a.cfg.ActiveModel != e.ID
+		}
+	}
+	return name != a.cfg.Model && name != a.modelName.Peek() && a.cfg.activeIndex() >= 0
+}
+
+// switchToModel switches to a configured entry or a new model name at once.
+func (a *app) switchToModel(name string) bool {
+	for _, e := range a.cfg.Models {
+		if e.ID == name || strings.EqualFold(e.displayName(), name) {
+			return a.switchToModelID(e.ID)
 		}
 	}
 	if name == a.cfg.Model || name == a.modelName.Peek() {
@@ -545,9 +571,23 @@ func (a *app) useModel(name string) bool {
 	return a.switchModel(next, name)
 }
 
-// useModelID switches to the configured model entry with the given ID. It
-// reports whether the active model changed.
+// useModelID switches to the configured model entry with the given ID,
+// waiting for the next turn while a run is in flight. It reports whether
+// the model changed or the switch was queued.
 func (a *app) useModelID(id string) bool {
+	if a.busy.Peek() && a.cur != nil {
+		if a.cfg.ActiveModel == id || a.cfg.modelIndex(id) < 0 {
+			return false
+		}
+		a.queueModelSwitch(a.cur, id)
+		return true
+	}
+	return a.switchToModelID(id)
+}
+
+// switchToModelID switches to the configured model entry with the given ID
+// at once. It reports whether the active model changed.
+func (a *app) switchToModelID(id string) bool {
 	a.cfgMu.Lock()
 	if a.cfg.ActiveModel == id || a.cfg.modelIndex(id) < 0 {
 		a.cfgMu.Unlock()

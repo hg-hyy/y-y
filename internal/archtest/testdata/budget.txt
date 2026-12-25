@@ -416,7 +416,13 @@ cmd/yyrelay 142 70
 # internal/app test 47086 -> 47305: test files of the parallel review fixes
 # and the G-06/G-08 work that were untracked before the first commit are now
 # counted (readset, ledger replay, fetch-ask and outcome flow, paste tests).
-internal/app 46281 47305
+# internal/app prod 46281 -> 47436, test 47305 -> 48165: gap review items G-04
+# plan file and inline diff card with approve/run (plancard.go), G-05 write
+# failure self-correction (writefix.go), G-09 model switch queued while a run
+# is in flight (modelswitch.go), G-10 live voice transcription while recording
+# (voicelive.go) and trash-style delete interception with /trash (trash.go),
+# with their tests.
+internal/app 47436 48165
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1110,7 +1116,10 @@ internal/snapshot 1438 1023
 # internal/tools prod 3787 -> 3793, test 3092 -> 3111: G-06 - rg adds the
 # workspace's .yyignore as an extra ignore file (search.go), with
 # TestSearchHonorsYYIgnore.
-internal/tools 3793 3111
+# internal/tools prod 3793 -> 3833: typed edit_file failures (EditFailureKind,
+# EditFailure and ErrEditFileMissing/ErrEditTargetFolder/ErrEditTooLarge) moved
+# to editfailure.go so the write self-correction layer can tell causes apart.
+internal/tools 3833 3111
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.

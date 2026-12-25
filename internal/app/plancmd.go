@@ -12,7 +12,7 @@ const planInstructions = "# Plan mode\n\nYou are in PLAN mode for this session: 
 	", web reads and ask_user when available). Do not modify files, run shell commands, use ssh or ssh_file, MCP tools, skills scripts or install anything. " +
 	"Before proposing, state the assumptions you made, any ambiguity in the request and the trade-offs between options; if a simpler approach exists, say so and recommend it. " +
 	"For each step, say how it will be verified (a test, command or check). " +
-	"Return a clear, concrete plan with the files and changes you would make; the person turns plan mode off when they want it carried out."
+	"Return a clear, concrete plan with the files and changes you would make; put exact proposed edits in a fenced diff block (```diff) so the person can review them inline on the plan card. The person approves the card or turns plan mode off when they want it carried out."
 
 // planCommand answers /plan [on|off].
 func (a *app) planCommand(cmd string, fields []string) {

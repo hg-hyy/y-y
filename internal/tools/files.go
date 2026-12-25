@@ -248,17 +248,17 @@ func (w Workspace) Edit(path, oldText, newText string, replaceAll bool) (string,
 	}
 	info, err := os.Stat(abs)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("file not found: %s. edit_file changes an existing file; use write_file to create one", path)
+		return "", fmt.Errorf("%w: %s. edit_file changes an existing file; use write_file to create one", ErrEditFileMissing, path)
 	}
 	if err != nil {
 		return "", fmt.Errorf("could not open %s: %v", path, err)
 	}
 	if info.IsDir() {
-		return "", fmt.Errorf("%s is a folder, not a file", path)
+		return "", fmt.Errorf("%s %w", path, ErrEditTargetFolder)
 	}
 	if info.Size() > MaxEditBytes {
-		return "", fmt.Errorf("the file is too large (%d KB > %d KB). edit_file does point edits; use a script or split the file",
-			info.Size()/1024, MaxEditBytes/1024)
+		return "", fmt.Errorf("%w (%d KB > %d KB). edit_file does point edits; use a script or split the file",
+			ErrEditTooLarge, info.Size()/1024, MaxEditBytes/1024)
 	}
 	perm := info.Mode().Perm() | 0o600
 	f, err := w.guard().OpenWrite(abs, perm, false)
@@ -346,16 +346,16 @@ type EditOutcome struct {
 // cannot silently change the first.
 func ApplyTextEdit(content, oldText, newText string, replaceAll bool) (EditOutcome, error) {
 	if oldText == "" {
-		return EditOutcome{}, errors.New("old_text is empty. Use write_file to create a file or rewrite it whole")
+		return EditOutcome{}, &EditFailure{Kind: EditEmpty, Msg: "old_text is empty. Use write_file to create a file or rewrite it whole"}
 	}
 	body := normalizeText(content)
 	find := normalizeText(oldText)
 	repl := normalizeText(newText)
 	if find == "" {
-		return EditOutcome{}, errors.New("old_text is empty after normalization (control characters only?), so it cannot be located")
+		return EditOutcome{}, &EditFailure{Kind: EditEmpty, Msg: "old_text is empty after normalization (control characters only?), so it cannot be located"}
 	}
 	if find == repl {
-		return EditOutcome{}, errors.New("old_text and new_text are the same; there is nothing to change")
+		return EditOutcome{}, &EditFailure{Kind: EditNoChange, Msg: "old_text and new_text are the same; there is nothing to change"}
 	}
 	var hits []int
 	for from := 0; ; {
@@ -370,9 +370,9 @@ func ApplyTextEdit(content, oldText, newText string, replaceAll bool) (EditOutco
 		from += i + len(find)
 	}
 	if len(hits) == 0 {
-		return EditOutcome{}, fmt.Errorf("old_text was not found in the file (the file has %d characters). "+
+		return EditOutcome{}, &EditFailure{Kind: EditNotFound, Msg: fmt.Sprintf("old_text was not found in the file (the file has %d characters). "+
 			"Check indentation, blank lines and punctuation, or re-read the file and copy the exact text.\nfirst line of old_text: %s",
-			len([]rune(body)), firstLine(find))
+			len([]rune(body)), firstLine(find))}
 	}
 	if len(hits) > 1 && !replaceAll {
 		lines := make([]string, 0, 5)
@@ -382,8 +382,8 @@ func ApplyTextEdit(content, oldText, newText string, replaceAll bool) (EditOutco
 			}
 			lines = append(lines, strconv.Itoa(lineOf(body, i)))
 		}
-		return EditOutcome{}, fmt.Errorf("old_text matches %d places (lines %s). Make old_text unique by including more context, "+
-			"or pass replace_all=true to change every match", len(hits), strings.Join(lines, "/"))
+		return EditOutcome{}, &EditFailure{Kind: EditAmbiguous, Msg: fmt.Sprintf("old_text matches %d places (lines %s). Make old_text unique by including more context, "+
+			"or pass replace_all=true to change every match", len(hits), strings.Join(lines, "/"))}
 	}
 	count := 1
 	updated := ""

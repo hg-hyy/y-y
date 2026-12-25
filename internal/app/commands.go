@@ -123,6 +123,14 @@ func (a *app) modelCommand(text, arg string) {
 		a.notice(text, tr("Model is already ", "当前已是模型 ")+arg+tr(".", "。"))
 		return
 	}
+	if a.busy.Peek() {
+		if !a.useModel(arg) {
+			a.notice(text, tr("Could not change the model to ", "无法切换到模型 ")+arg+tr(".", "。"))
+			return
+		}
+		a.notice(text, tr("Model: ", "模型：")+arg+tr(" — the switch applies when the run in flight finishes.", " — 当前任务结束后切换生效。"))
+		return
+	}
 	if !a.useModel(arg) {
 		a.notice(text, tr("Could not change the model to ", "无法切换到模型 ")+arg+tr(".", "。"))
 		return
@@ -462,4 +470,18 @@ func mcpServerSummary(name string, srv mcp.Server) string {
 		return name + ": http " + srv.URL
 	}
 	return name + ": " + strings.Join(append([]string{srv.Command}, srv.Args...), " ")
+}
+
+// notice adds a local exchange to the chat: what the user typed and yy's
+// answer, without asking the model.
+func (a *app) notice(cmd, reply string) {
+	mine := a.newTurn(true)
+	mine.text.Set(cmd)
+	if mine.store != nil {
+		mine.start = mine.store.Len()
+	}
+	t := a.newTurn(false)
+	t.text.Set(reply)
+	t.done.Set(true)
+	a.pinToEndFor(t)
 }

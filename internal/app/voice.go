@@ -48,9 +48,22 @@ type voiceSession struct {
 	rec      *audiocapture.Recorder
 	cancel   context.CancelFunc
 	readDone chan struct{}
+	// liveStop ends the live transcription loop and liveDone reports that
+	// it has finished, so the final transcription always comes after it.
+	liveStop chan struct{}
+	liveDone chan struct{}
+	liveOnce sync.Once
 
 	mu  sync.Mutex
 	buf bytes.Buffer
+
+	// The draft bookkeeping is touched on the main thread only: base is the
+	// composer when the recording started, shown the live text written into
+	// it last, and finalized is set once the final transcription landed.
+	base      string
+	shown     string
+	wrote     bool
+	finalized bool
 }
 
 func (s *voiceSession) writer() io.Writer {
@@ -90,7 +103,7 @@ func (a *app) startVoice() {
 
 // beginVoiceRecording opens the microphone and starts reading audio.
 func (a *app) beginVoiceRecording() {
-	s := &voiceSession{readDone: make(chan struct{})}
+	s := &voiceSession{readDone: make(chan struct{}), base: a.draft.Peek()}
 	go func() {
 		opts := audiocapture.Options{Format: audiocapture.PresetSpeech}
 		if a.voiceBackend != nil {
@@ -115,9 +128,13 @@ func (a *app) beginVoiceRecording() {
 			defer close(s.readDone)
 			_, _ = io.Copy(s.writer(), rec.PCM16Reader(ctx))
 		}()
+		s.liveStop = make(chan struct{})
+		s.liveDone = make(chan struct{})
+		go a.liveVoice(s)
 		a.post(func() {
 			if a.voice != nil {
 				// Another press started a second recording meanwhile.
+				s.stopLive()
 				cancel()
 				_ = rec.Stop()
 				_ = rec.Close()
@@ -153,6 +170,9 @@ func (a *app) stopVoiceRecording() {
 		case <-s.readDone:
 		case <-time.After(2 * time.Second):
 		}
+		// The live loop stops before the final transcription starts, so no
+		// live answer can land after the final text.
+		s.waitLive()
 		pcm := s.bytes()
 		if len(pcm) < minVoiceBytes {
 			a.post(func() {
@@ -164,27 +184,49 @@ func (a *app) stopVoiceRecording() {
 		// changed) gets the dialog first; no audio leaves the machine until
 		// the person confirms it.
 		if base, need := voicePendingConfirm(a.cfg); need {
-			a.post(func() { a.askVoiceEndpoint(base, pcm) })
+			a.post(func() { a.askVoiceEndpoint(base, s, pcm) })
 			return
 		}
-		a.finishVoice(pcm)
+		a.finishVoice(s, pcm)
 	}()
 }
 
 // finishVoice transcribes a finished recording and puts the text into the
-// composer. It runs on a background goroutine.
-func (a *app) finishVoice(pcm []byte) {
+// composer, replacing the live text of the same recording. It runs on a
+// background goroutine.
+func (a *app) finishVoice(s *voiceSession, pcm []byte) {
 	text, err := a.transcribeVoice(pcm)
 	if err != nil {
-		a.post(func() { a.toast(tr("Voice input failed: ", "语音输入失败：") + err.Error()) })
+		a.post(func() {
+			if s != nil {
+				s.finalized = true
+			}
+			a.toast(tr("Voice input failed: ", "语音输入失败：") + err.Error())
+		})
 		return
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
-		a.post(func() { a.toast(tr("No speech was recognised.", "没有识别到语音内容。")) })
+		a.post(func() {
+			if s != nil {
+				s.finalized = true
+				if s.wrote && a.draft.Peek() == joinDraft(s.base, s.shown) {
+					a.draft.Set(joinDraft(s.base, ""))
+				}
+			}
+			a.toast(tr("No speech was recognised.", "没有识别到语音内容。"))
+		})
 		return
 	}
 	a.post(func() {
+		if s != nil {
+			s.finalized = true
+			if s.wrote && a.draft.Peek() == joinDraft(s.base, s.shown) {
+				a.draft.Set(joinDraft(s.base, text))
+				a.toast(tr("Voice input added to the message", "语音已填入输入框"))
+				return
+			}
+		}
 		old := strings.TrimSpace(a.draft.Peek())
 		if old == "" {
 			a.draft.Set(text)
@@ -197,18 +239,20 @@ func (a *app) finishVoice(pcm []byte) {
 
 // askVoiceEndpoint shows the confirmation dialog for a custom endpoint with
 // the recording that waits for it. It runs on the main thread.
-func (a *app) askVoiceEndpoint(base string, pcm []byte) {
+func (a *app) askVoiceEndpoint(base string, s *voiceSession, pcm []byte) {
 	a.voiceAsk.url.Set(base)
 	a.voiceAsk.pcm = pcm
+	a.voiceAsk.session = s
 	a.voiceAsk.open.Set(true)
 }
 
 // voiceAsk is the pending confirmation of a custom speech-to-text endpoint
 // and the recording that waits for it.
 type voiceAsk struct {
-	open *ui.Signal[bool]
-	url  *ui.Signal[string]
-	pcm  []byte
+	open    *ui.Signal[bool]
+	url     *ui.Signal[string]
+	pcm     []byte
+	session *voiceSession
 }
 
 // confirmVoiceEndpoint remembers the confirmed endpoint, saves the settings,
@@ -217,7 +261,9 @@ type voiceAsk struct {
 func (a *app) confirmVoiceEndpoint() {
 	base := strings.TrimSpace(a.voiceAsk.url.Get())
 	pcm := a.voiceAsk.pcm
+	s := a.voiceAsk.session
 	a.voiceAsk.pcm = nil
+	a.voiceAsk.session = nil
 	a.voiceAsk.open.Set(false)
 	if base == "" || len(pcm) == 0 {
 		return
@@ -229,7 +275,7 @@ func (a *app) confirmVoiceEndpoint() {
 	if err := a.cfg.save(); err != nil {
 		applog.Printf("settings not saved: %v", err)
 	}
-	go a.finishVoice(pcm)
+	go a.finishVoice(s, pcm)
 }
 
 // voiceEndpointDialog asks before recordings are sent to a custom
@@ -248,6 +294,7 @@ func (a *app) voiceEndpointDialog() {
 		ui.Row().Style(s.Justify(s.End), s.Gap(8), s.PaddingTop(2)).Children(func() {
 			ui.Button(tr("Cancel", "取消")).OnClick(func() {
 				a.voiceAsk.pcm = nil
+				a.voiceAsk.session = nil
 				a.voiceAsk.open.Set(false)
 			})
 			ui.PrimaryButton(tr("Confirm and send", "确认并发送")).OnClick(func() { a.confirmVoiceEndpoint() })

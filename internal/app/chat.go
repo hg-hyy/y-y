@@ -70,7 +70,10 @@ type turn struct {
 	// outcome is how the turn ended when it left no answer (no_final_answer
 	// or empty), "" otherwise; it shows the Continue button under the reply.
 	outcome *ui.Signal[string]
-	began   time.Time
+	// plan is the card a plan-mode reply carries: its plan file, the
+	// proposed change inline and the approve button (G-04).
+	plan  *planNote
+	began time.Time
 	// firstText splits TTFT from decoding; finishedAt fixes a finished span.
 	firstText  time.Time
 	finishedAt time.Time
@@ -245,6 +248,9 @@ func (a *app) command(text string) bool {
 	case "/undo", "/rewind-files":
 		a.undoFiles()
 		return true
+	case "/trash":
+		a.trashCommand(text, commandArg(text, fields[0]))
+		return true
 	case "/skills":
 		a.skillsCommand(text)
 		return true
@@ -292,20 +298,6 @@ func (a *app) skillsCommand(cmd string) {
 		}
 	}
 	a.notice(cmd, b.String())
-}
-
-// notice adds a local exchange to the chat: what the user typed and yy's
-// answer, without asking the model.
-func (a *app) notice(cmd, reply string) {
-	mine := a.newTurn(true)
-	mine.text.Set(cmd)
-	if mine.store != nil {
-		mine.start = mine.store.Len()
-	}
-	t := a.newTurn(false)
-	t.text.Set(reply)
-	t.done.Set(true)
-	a.pinToEndFor(t)
 }
 
 // stop cancels the run in flight in the chat on show.
@@ -359,6 +351,8 @@ func (a *app) done(t *turn) {
 			}
 		}
 		t.finishedAt = time.Now()
+		// A plan-mode answer becomes a plan file and a card to approve.
+		a.attachPlan(t)
 		t.done.Set(true)
 		c := a.endTurnOf(t)
 		// The branch badge of the chat is read again after a turn, since
@@ -405,6 +399,9 @@ func (a *app) done(t *turn) {
 		a.running--
 		if a.running <= 0 {
 			a.running = 0
+			// A model switch asked for while a run was in flight applies now
+			// that nothing is streaming or waiting on the old model.
+			a.applyPendingModels()
 		}
 		a.stopTickerIfIdle()
 		// A finished turn that did real work arms the idle work-log writer,

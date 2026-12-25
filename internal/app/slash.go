@@ -25,6 +25,7 @@ func builtinSlashItems() []slashItem {
 		{"/rename", tr("Rename this chat: /rename <name>", "重命名当前聊天：/rename <名称>")},
 		{"/undo", tr("Undo the last turn's file changes", "撤销上一轮的文件修改")},
 		{"/rewind-files", tr("Undo the last turn's file changes", "撤销上一轮的文件修改")},
+		{"/trash", tr("Shell deletes kept in .yy/trash: /trash [list|restore <id|latest>|empty]", "查看回收站 .yy/trash：/trash [list|restore <编号|latest>|empty]")},
 		{"/skills", tr("List the skills this folder offers", "列出当前目录可用的技能")},
 		{"/init", tr("Create this project's AGENTS.md from your ~/.yy/AGENTS.md", "基于 ~/.yy/AGENTS.md 创建本项目的 AGENTS.md")},
 		{"/mcp", tr("List the configured MCP servers", "列出已配置的 MCP 服务器")},
