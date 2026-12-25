@@ -32,6 +32,10 @@ func Prepare(cmd *exec.Cmd, spec Spec) (func(), error) {
 	return nil, ErrNotSupported
 }
 
+// ownProgramDirs returns nothing on platforms without an OS sandbox: no
+// folder is relabeled there, so the folder holding yy is not special.
+func ownProgramDirs() []string { return nil }
+
 // Probe cannot pass on this platform, so a caller that requires the OS
 // sandbox refuses to run commands (runtime.GOOS names the missing backend).
 func Probe(spec Spec) error {

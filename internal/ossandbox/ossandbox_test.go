@@ -8,8 +8,9 @@ import (
 )
 
 // TestCheckWritableRefusesProtectedFolders checks the guard refuses volume
-// roots and folders that contain the home folder or yy's own folders, while
-// the default workspace and an ordinary project folder pass.
+// roots, folders that contain the home folder or yy's own folders, and the
+// folder holding the running program, while the default workspace and an
+// ordinary project folder pass.
 func TestCheckWritableRefusesProtectedFolders(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -23,6 +24,9 @@ func TestCheckWritableRefusesProtectedFolders(t *testing.T) {
 	}
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
 		refused = append(refused, local, filepath.Join(local, "yy"))
+	}
+	for _, own := range ownProgramDirs() {
+		refused = append(refused, own, filepath.Dir(own))
 	}
 	for _, dir := range refused {
 		if err := checkWritable([]string{dir}); !errors.Is(err, ErrProtectedWritable) {

@@ -1198,7 +1198,11 @@ internal/toolsurface 245 157
 # %LOCALAPPDATA%\yy before any Low label or Landlock rule is applied, with
 # TestCheckWritableRefusesProtectedFolders, TestPrepareRefusesProtectedWritable
 # and TestPrepareRefusesJunctionToHome.
-internal/ossandbox 1140 425
+# internal/ossandbox prod 1140 -> 1178, test 425 -> 462: checkWritable also
+# refuses a folder holding yy's own program (ownProgramDirs), so the sandbox
+# cannot label yy.exe's folder Low and make the next launch run at low
+# integrity, with TestPrepareRefusesOwnProgramFolder.
+internal/ossandbox 1178 462
 # internal/orchestrator baseline: task contract, decidable DAG with fixed
 # flows, shared task board with state machine and message rows, role registry,
 # span trace and scheduler with retries, deadlines, output schema checks and

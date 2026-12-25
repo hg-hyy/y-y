@@ -246,6 +246,28 @@ func setDefaultDACL(tok windows.Token) error {
 	return nil
 }
 
+// ownProgramDirs returns the folder the running program sits in (and the
+// real folder when it is reached through a link). Windows starts a program
+// whose file is labeled Low at low integrity, so a writable folder that
+// contains this folder is refused before the Low label is applied: otherwise
+// working in yy's own folder would make the next launch of yy come up as a
+// low-integrity process and leave every file built beside it Low as well.
+func ownProgramDirs() []string {
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		return nil
+	}
+	dir := filepath.Dir(filepath.Clean(exe))
+	if dir == "" || dir == "." {
+		return nil
+	}
+	out := []string{dir}
+	if real := finalPath(dir); real != "" && !strings.EqualFold(real, dir) {
+		out = append(out, real)
+	}
+	return out
+}
+
 // labelWritable puts a Low mandatory label (inherited by new files and
 // folders) on dir, so a Low-integrity child may write there. A folder
 // already labeled Low with both inherit flags is left alone. The label only

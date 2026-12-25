@@ -220,6 +220,10 @@ func allowDir(ruleset int, dir string, allowed uint64) error {
 	return nil
 }
 
+// ownProgramDirs returns nothing on Linux: Landlock opens folders to writes
+// without relabeling them, so the folder holding yy is not special here.
+func ownProgramDirs() []string { return nil }
+
 // Probe runs a sentinel shell through Prepare and checks the promises the
 // sandbox makes: the child runs, it can write inside spec.Writable, it
 // cannot create or change a file outside it, and it can still read outside

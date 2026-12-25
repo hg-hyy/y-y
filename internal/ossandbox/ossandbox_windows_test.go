@@ -76,6 +76,39 @@ func TestPrepareRefusesProtectedWritable(t *testing.T) {
 	}
 }
 
+// TestPrepareRefusesOwnProgramFolder checks the folder holding the running
+// program (and any folder above it) is refused before the Low label is
+// applied: Windows starts a program whose file is labeled Low at low
+// integrity, so labeling that folder Low would make the next launch of yy
+// come up at low integrity and leave every file built beside it Low too. The
+// path is taken from os.Executable here, not from ownProgramDirs, so the
+// check still fails if the helper stops reporting the folder.
+func TestPrepareRefusesOwnProgramFolder(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		t.Skip("no executable path")
+	}
+	dir := filepath.Dir(filepath.Clean(exe))
+	for _, candidate := range []string{dir, filepath.Dir(dir)} {
+		cmd := exec.Command("cmd.exe")
+		_, err := Prepare(cmd, Spec{Writable: []string{candidate}})
+		if !errors.Is(err, ErrProtectedWritable) {
+			t.Errorf("Prepare(%s) = %v, want ErrProtectedWritable", candidate, err)
+		}
+		if cmd.SysProcAttr != nil && cmd.SysProcAttr.Token != 0 {
+			t.Errorf("Prepare(%s) attached a token despite refusing", candidate)
+		}
+	}
+	sub := filepath.Join(dir, "build")
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Skipf("cannot make a subfolder of the program folder: %v", err)
+	}
+	defer os.Remove(sub)
+	if err := checkWritable([]string{sub}); err != nil {
+		t.Errorf("checkWritable(%s) = %v, want nil: only the program's own folder and its parents are refused", sub, err)
+	}
+}
+
 // TestPrepareRefusesJunctionToHome checks a junction pointing at the home
 // folder is refused like the folder itself.
 func TestPrepareRefusesJunctionToHome(t *testing.T) {
