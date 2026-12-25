@@ -56,9 +56,9 @@ func TestToolSchemaBudget(t *testing.T) {
 	}
 	// The budget: descriptions plus schemas, all tools together. Raise it on
 	// purpose when a tool really needs more words.
-	budget := 13822 // 13822 measured without the desktop group, including the four library tools, open_artifact's yy.send note, fanout, ask_user's questions, search_chats (1196, raised from 576 by B5's chat_id/from_turn/to_turn/include_context), the three background task tools, the three work-log tools and memory_write's source/provenance note (312, P0-6)
+	budget := 15163 // 15163 measured without the desktop group, including the four library tools, open_artifact's yy.send note, fanout, ask_user's option objects and multi_select (1341, stage 5 P0-3), search_chats (1196, raised from 576 by B5's chat_id/from_turn/to_turn/include_context), the three background task tools, the three work-log tools and memory_write's source/provenance note (312, P0-6)
 	if desktop.Supported() {
-		budget = 17109 // 17109 measured, including the four library tools, open_artifact's yy.send note, fanout (599), ask_user's questions (815), search_chats (1196, raised from 576 by B5), the nine desktop_* tools, the three background task tools, the three work-log tools and memory_write's source/provenance note (312, P0-6)
+		budget = 18450 // 18450 measured, including the four library tools, open_artifact's yy.send note, fanout (599), ask_user's option objects and multi_select (2156, stage 5 P0-3), search_chats (1196, raised from 576 by B5), the nine desktop_* tools, the three background task tools, the three work-log tools and memory_write's source/provenance note (312, P0-6)
 	}
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)
@@ -137,7 +137,7 @@ func TestToolSchemasMarkRequiredFields(t *testing.T) {
 		{"desktop_clipboard", []string{"action"}, []string{"text"}},
 		{"desktop_procs", []string{"action"}, []string{"pid", "name", "limit"}},
 		{"now", nil, nil},
-		{"ask_user", nil, []string{"question", "options", "questions"}},
+		{"ask_user", nil, []string{"question", "options", "multi_select", "questions"}},
 		{"skill_install", []string{"content"}, []string{"name", "force"}},
 		{"mcp_add", []string{"name"}, []string{"command", "args", "env", "url", "headers"}},
 		{"research", []string{"question"}, nil},

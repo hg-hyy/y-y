@@ -490,7 +490,18 @@ cmd/yyrelay 142 70
 # model, always-allow moves into an options menu, the suggested answer carries
 # a badge, the dialog state lives in approvaldialog_state.go and a fresh dialog
 # ignores stray keys for a short quiet window; with approval_loop_test.go.
-internal/app 49304 50252
+# internal/app prod 49304 -> 49827, test 50252 -> 50683: P0-3 ask_user upgrade
+# - options may be objects with description, preview and recommended, single
+# select is the default and multi_select toggles, the dialog shows the badge,
+# a two-line description with the full text and preview on hover, a scrolling
+# option list and a Later fold, words given to a stopped or expired question
+# go back to the composer, the ask_user tool is a custom FuncTool whose schema
+# accepts a string or an object (askusertool.go), and the chat shows a summary
+# card of the question, the picks and Dismissed (asksummary.go); with
+# askuserupgrade_test.go; test 50683 -> 50685: remember_test.go names the
+# note's topic in the second chat's message so the zero-injection gate lists
+# it (the full suite found the test still sent "hello").
+internal/app 49827 50685
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1233,7 +1244,11 @@ internal/snapshot 1438 1023
 # internal/tools prod 3793 -> 3833: typed edit_file failures (EditFailureKind,
 # EditFailure and ErrEditFileMissing/ErrEditTargetFolder/ErrEditTooLarge) moved
 # to editfailure.go so the write self-correction layer can tell causes apart.
-internal/tools 3833 3111
+# internal/tools prod 3833 -> 3891, test 3111 -> 3209: P0-3 ask_user upgrade -
+# AskOption reads a plain string or an object with description, preview and
+# recommended and writes a plain label back as a string, AskStepInput and
+# AskUserInput gain multi_select, with inputs_test.go.
+internal/tools 3891 3209
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.

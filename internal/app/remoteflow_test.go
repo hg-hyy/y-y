@@ -165,7 +165,7 @@ func TestRemoteAskUserDualSource(t *testing.T) {
 		io := newFakeTurnIO()
 		got := make(chan string, 1)
 		go func() {
-			out, _ := a.askUser(remote.WithTurnIO(context.Background(), io), tools.AskUserInput{Question: "Which color?", Options: []string{"red", "blue"}})
+			out, _ := a.askUser(remote.WithTurnIO(context.Background(), io), tools.AskUserInput{Question: "Which color?", Options: []tools.AskOption{{Label: "red"}, {Label: "blue"}}})
 			got <- out
 		}()
 		deadline := time.Now().Add(10 * time.Second)
@@ -178,7 +178,7 @@ func TestRemoteAskUserDualSource(t *testing.T) {
 		}
 		select {
 		case req := <-io.questions:
-			if req.Question != "Which color?" || !req.Multi {
+			if req.Question != "Which color?" || req.Multi || len(req.Options) != 2 {
 				t.Fatalf("phone question = %+v", req)
 			}
 		case <-time.After(5 * time.Second):
@@ -219,7 +219,7 @@ func TestRemoteAskUserDualSource(t *testing.T) {
 		io := newFakeTurnIO()
 		got := make(chan string, 1)
 		go func() {
-			out, _ := a.askUser(remote.WithTurnIO(context.Background(), io), tools.AskUserInput{Question: "Which color?", Options: []string{"red", "blue"}})
+			out, _ := a.askUser(remote.WithTurnIO(context.Background(), io), tools.AskUserInput{Question: "Which color?", Options: []tools.AskOption{{Label: "red"}, {Label: "blue"}}})
 			got <- out
 		}()
 		deadline := time.Now().Add(10 * time.Second)

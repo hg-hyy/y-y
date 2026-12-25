@@ -160,7 +160,8 @@ type app struct {
 	// field, the step number, and the channel its answer goes back on.
 	userAskOpen                *ui.Signal[bool]
 	userAskQuestion            *ui.Signal[string]
-	userAskOptions             *ui.Signal[[]string]
+	userAskOptions             *ui.Signal[[]askOption]
+	userAskMulti               *ui.Signal[bool]
 	userAskCustom              *ui.Signal[string]
 	userAskPicked              *ui.Signal[[]int]
 	userAskCollapsed           *ui.Signal[bool]
@@ -555,7 +556,8 @@ func newApp(cfg config) *app {
 		guard:            newGuardForm(),
 		userAskOpen:      ui.NewSignal(false),
 		userAskQuestion:  ui.NewSignal(""),
-		userAskOptions:   ui.NewSignalFunc[[]string](nil, nil),
+		userAskOptions:   ui.NewSignalFunc[[]askOption](nil, nil),
+		userAskMulti:     ui.NewSignal(false),
 		userAskCustom:    ui.NewSignal(""),
 		userAskPicked:    ui.NewSignalFunc[[]int](nil, nil),
 		userAskCollapsed: ui.NewSignal(false),

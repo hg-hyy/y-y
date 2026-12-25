@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-25 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§161）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-25 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§162）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)（2026-12-18 的快照）；近期每日工作记忆在 `.workbuddy/memory/YYYY-MM-DD.md`（本地，不入库）。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -163,7 +163,9 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
 
  40. **阶段 4：审批闭环（2026-12-25，`handover-log.md` §161，P0-1 + P0-2）**：审批弹窗的每次回答在调用步骤下方留一行回执（`internal/app/approvalreceipt.go`：允许写明授权范围 `only this once`/`remembered for this session`/`always allowed`/`answered on the phone` 与满 1 秒才显示的等待时长，带理由拒绝写明理由原话，取消/超时不留回执；步骤晚到时经 `turn.approvalNotes` 暂存由 `addStep` 补上）；弹窗显示风险 pill 与依据三态（`approval.Basis`：规则命中及理由 / 模式要求 / 未识别所以先问），`Deny with reason` 的理由框原话随拒绝回给模型（`Reply.RefusalReason()` = `ReasonDenied + ": " + 理由`）并写入 `approvals.json` 的 `reason`；`Always allow` 收进 `More approval options` 菜单（副标题说明会保存的规则），建议答案带 `Recommended` 徽章且永不为 always；弹窗打开 300 ms 静默窗内忽略 Escape，理由框打开时 Escape 先关框清空；`approval.Approver` 改为返回 `approval.Reply`；不新增工具与存储。桌面通知动作按钮因 mygo `NotificationOptions` 无对应 API 未做。
 
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§161）。
+ 41. **阶段 5：ask_user 升级（2026-12-25，`handover-log.md` §162，P0-3）**：选项对象化（`internal/tools/inputs.go` 的 `AskOption{Label,Description,Preview,Recommended}`，`UnmarshalJSON` 接受纯字符串与对象、`MarshalJSON` 纯 label 回写字符串，旧 `[]string` 调用与历史转录照常读取；`AskStepInput`/`AskUserInput` 增 `multi_select`，默认单选）；`internal/app/askusertool.go` 改为自定义 `tool.FuncTool`，schema 用 `anyOf` 表达「字符串或对象」选项；`internal/app/askuserdialogview.go` 从 `askuserdialog.go` 拆出布局：单选圆点 / 多选方框、两行描述与 `Recommended` 徽章、悬停显示完整描述与 `preview`（600 ms 延迟）、选项区限高滚动（`max(132, min(窗口高度-430, 窗口高度×0.36))`）、`Later` 把问题折成一行并保留草稿、`Expand question` 再展开；`restoreAskDraft` 在回合停止或超时时把已填草稿写回输入框（已有草稿换行追加，跳过/Escape 与手机已答不恢复）；`internal/app/asksummary.go` 的问答总结卡（`ui.DynamicOn(st.detail)` 从工具参数与结果重建问题、选中标记、自填答案与 `Dismissed`，历史可回看，解析失败回退 `st.note` 文本行）；全量套件补漏：golden 用例 `24-compaction-summary.json` 的脚本摘要补 `## Hard Facts` 并刷新 `internal/eval/testdata/baseline.json`（新指纹）、`tools_settings.go` 的 `memory_write` 说明补阶段 2 新增的两句、`remember_test.go` 的第二个聊天消息改为能过零注入门的 `hello, 回答用中文`。不新增工具与存储（`ask_user` 仍属核心组），不改红线、审批与远程协议（手机端与 `remote.QuestionRequest` 沿用 `Options []string` 与 `Multi`）。
+
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§162）。
 
 ## 3. 未做与下一步
 

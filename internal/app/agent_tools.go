@@ -109,12 +109,7 @@ func (a *app) planTools() []tool.Tool {
 		Description: "Return the current local date, time and UTC offset.",
 	}, func(ctx context.Context, _ struct{}) (string, error) {
 		return nowText(time.Now()), nil
-	}), functool.MustNew(functool.Config{
-		Name:        "ask_user",
-		Description: "Ask the user; options become buttons and they can type their own answer. Pass several questions in questions to show them as steps with back and next navigation.",
-	}, func(ctx context.Context, in tools.AskUserInput) (string, error) {
-		return a.askUser(ctx, in)
-	}))
+	}), a.askUserTool())
 	if a.toolsOn("memory_read") {
 		list = append(list, a.memoryReadTools()...)
 		list = append(list, a.worklogReadTools()...)
@@ -318,12 +313,7 @@ func (a *app) tools() []tool.Tool {
 			return toolText(tools.RunSSHFile(ctx, in))
 		})))
 	}
-	list = append(list, functool.MustNew(functool.Config{
-		Name:        "ask_user",
-		Description: "Ask the user; options become buttons and they can type their own answer. Pass several questions in questions to show them as steps with back and next navigation.",
-	}, func(ctx context.Context, in tools.AskUserInput) (string, error) {
-		return a.askUser(ctx, in)
-	}))
+	list = append(list, a.askUserTool())
 	if a.toolsOn("skill_install") {
 		list = append(list, tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "skill_install",

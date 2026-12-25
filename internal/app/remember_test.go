@@ -145,7 +145,9 @@ func TestDefaultWorkspaceSharesMemoryAcrossChats(t *testing.T) {
 
 	a.newChat()
 	tt.Frame()
-	sendTurn(t, tt, a, "hello")
+	// The message names what the note is about: the <memory> block lists only
+	// the notes that match the opening message (zero-injection gate).
+	sendTurn(t, tt, a, "hello, 回答用中文")
 	users := strings.Join(userTextsOf(fm.bodyAt(0)), "\n")
 	if !strings.Contains(users, "<memory>") || !strings.Contains(users, "回答用中文") {
 		t.Fatalf("the next chat in the default workspace lacks the note:\n%s", users)

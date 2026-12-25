@@ -56,7 +56,7 @@
 
 | 组（开关） | 工具 | 说明 |
 |---|---|---|
-| 核心（始终开启） | `read_file` `write_file` `edit_file` `bash` `open_artifact` `calculate` `rg` `search_chats` `fetch_url` `web_search` `now` `ask_user` `bash_async` `task_status` `task_stop` | 文件读写改限制在工作区内（`workspace_write` 默认），`rg` 调用本机 ripgrep；`open_artifact` 在右侧预览面板打开生成的产物；`search_chats` 跨会话搜索历史聊天与归档；`bash_async` 后台运行、结束落盘并通知，`timeout_s` 默认 1800 秒；`fetch_url` 抓整页（遵守站点 robots.txt，同一 host 两次抓取至少间隔 1 秒）、`web_search` 查 DuckDuckGo 结果页（无需 key），两者同受 `tools.web` 控制；`calculate` 算术、`now` 本机时间、`ask_user` 弹窗向人提问 |
+| 核心（始终开启） | `read_file` `write_file` `edit_file` `bash` `open_artifact` `calculate` `rg` `search_chats` `fetch_url` `web_search` `now` `ask_user` `bash_async` `task_status` `task_stop` | 文件读写改限制在工作区内（`workspace_write` 默认），`rg` 调用本机 ripgrep；`open_artifact` 在右侧预览面板打开生成的产物；`search_chats` 跨会话搜索历史聊天与归档；`bash_async` 后台运行、结束落盘并通知，`timeout_s` 默认 1800 秒；`fetch_url` 抓整页（遵守站点 robots.txt，同一 host 两次抓取至少间隔 1 秒）、`web_search` 查 DuckDuckGo 结果页（无需 key），两者同受 `tools.web` 控制；`calculate` 算术、`now` 本机时间、`ask_user` 弹窗向人提问（选项可为对象，带说明、悬停预览与推荐标记；默认单选、`multi_select` 多选；`Later` 折叠保留草稿，停止或超时草稿回到输入框） |
 | 浏览器（`tools.browser`） | `browser_open` `browser_snapshot` `browser_screenshot` `browser_click` `browser_type` `browser_eval` | 直接驱动右侧面板的 WebView2（同一页面同一标签），截图作为图片交给模型 |
 | 桌面（`tools.desktop`，仅 Windows） | `desktop_screenshot` `desktop_windows` `desktop_focus` `desktop_mouse` `desktop_keyboard` `desktop_uia` `desktop_window` `desktop_clipboard` `desktop_procs` | 整屏截取、列窗口、置前、鼠标键盘、UIA 控件树与 ref 操作、窗口控制/显示器、剪贴板、进程；每次都审批且不可记住；`Ctrl+Alt+Esc` 急停 |
 | 记忆（`tools.memory`，兼容旧 `memory.enabled`） | `memory_read` `memory_search` `memory_list` `memory_write` `memory_delete` `worklog_search` `worklog_read` `worklog_write` | 长期记忆（`~/.yy/memories/`，global + project 两个作用域）与工作记忆；写入全局作用域在任何模式都询问 |
@@ -125,6 +125,7 @@
   越过最新一条恢复正在输入的草稿；浏览历史时 `↑`/`↓` 归历史，否则 `↑` 先用于 `/` 菜单与 `@` 菜单选择，按其他任意键结束浏览。切换聊天时每个聊天各自保留未发送的草稿，切回即恢复；粘贴超过 1500 字的文本会折叠为显示字数的胶囊「已粘贴长文本 · N 字」，点胶囊展开到输入框编辑（并入草稿），点 × 移除，直接发送则随消息一起发出（以 `/` 开头的长粘贴按文本发送，不当作命令）。语音输入在录音期间每隔约 1.2 秒把最近 30 秒音频转写并实时写入输入框（保留录音开始时的草稿，手动编辑后停止实时写入），停止录音后用最终结果替换实时文本；自定义转写端点未确认前不发送任何音频。
 - **变更与 diff**：聊天里文件调用（`write_file` / `edit_file`）的步骤下方直接显示内联 diff——改动行带行号与语法着色，每处改动保留前后 2 行未变内容，最多 20 行、最高 360 px（超出在块内滚动并给出去面板查看的入口）；头行显示文件名与 `+N`/`-N`，可收起 / 展开；点击一行把 `> 路径:行号 文本` 引用追加到输入框草稿（保留原草稿，换行后写评论）。回复下方的变更清单每行显示相对当前聊天的目录、各自的 `+N`/`-N` 与类型标签（代码 / 测试 / mock / 生成 / 文档 / 其他，按路径约定），悬停标题显示本轮构成（`code 2 · test 1 · docs 1`），点击行打开该文件的 diff。
 - **审批回执与依据**：审批弹窗的每次回答在工具调用步骤下方留一行回执（`✓ 已允许 · 等待 N 秒 · 仅本次 / 本会话内记住 / 已始终允许 / 已在手机端处理`，或 `⊘ 已拒绝 · 理由`），取消与超时不留回执；弹窗顶部显示风险等级（高 / 中）与询问依据（规则命中及规则理由 / 当前审批模式要求 / 无规则识别所以先问）；`带理由拒绝` 的原话随拒绝回给模型（`the user denied this tool call: 理由`）并记入 `approvals.json`；建议答案带 `推荐` 徽章，长期允许收进 `更多审批选项` 菜单（说明会保存的规则）；弹窗刚打开约 0.3 秒内忽略 Escape，理由框打开时按 Escape 先关框清空。
+- **问答（ask_user）**：选项可为对象（`label`、`description`、`preview`、`recommended`，纯字符串照旧），默认单选、`multi_select` 多选；选项行显示单选圆点或多选方框、两行描述与 `推荐` 徽章，悬停显示完整描述与预览，选项区在窗口较矮时限高滚动；`Later` 把问题折成一行并保留已填内容，`Expand question` 再展开；答题时回合被停止或超时，已填草稿回到输入框（已有草稿换行追加，不自动发送）；回答后聊天里显示问答总结卡（问题、选中标记、自填答案与「已跳过」，历史可回看），无法构建卡片时回退为步骤备注。
 - **产物预览**：模型写的 HTML / SVG 在独立的 Artifacts 页签打开（`yyart://` + `Untrusted` WebView + CSP），
   调不到 Go 方法、不能联网、不能跨源导航；编辑同一文件时预览原地刷新，卡片在保留多轮快照时显示版本按钮（`v<轮次>`，即该轮开始前的内容）。
 - **全局快捷键**：`Ctrl+Alt+Space` 显示/隐藏窗口、`Ctrl+Alt+N` 新建聊天、`Ctrl+Shift+Space` 语音输入、

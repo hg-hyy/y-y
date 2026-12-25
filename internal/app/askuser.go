@@ -49,11 +49,32 @@ type askResult struct {
 // maxAskSteps is how many questions one ask_user call may ask.
 const maxAskSteps = 6
 
+// askOption is one suggested answer with what the model said about it: a
+// line under the label, longer text shown on hover, and whether it is the
+// suggested choice.
+type askOption struct {
+	label       string
+	description string
+	preview     string
+	recommended bool
+}
+
 // askStep is one question of an ask_user call, with the options it offers
-// cleaned.
+// cleaned, and whether several of them may be picked together.
 type askStep struct {
-	question string
-	options  []string
+	question    string
+	options     []askOption
+	multiSelect bool
+}
+
+// askOptionLabels is the options' labels, for the phone card and the
+// answers the model reads.
+func askOptionLabels(opts []askOption) []string {
+	out := make([]string, 0, len(opts))
+	for _, o := range opts {
+		out = append(out, o.label)
+	}
+	return out
 }
 
 // askDraft is the answer being given to one step: the options picked and
@@ -94,11 +115,11 @@ func (a *app) askUser(ctx context.Context, in tools.AskUserInput) (string, error
 func askUserSteps(in tools.AskUserInput) ([]askStep, error) {
 	var steps []askStep
 	if q := strings.TrimSpace(in.Question); q != "" {
-		steps = append(steps, askStep{question: q, options: cleanAskOptions(in.Options)})
+		steps = append(steps, askStep{question: q, options: cleanAskOptions(in.Options), multiSelect: in.MultiSelect})
 	}
 	for _, s := range in.Questions {
 		if q := strings.TrimSpace(s.Question); q != "" {
-			steps = append(steps, askStep{question: q, options: cleanAskOptions(s.Options)})
+			steps = append(steps, askStep{question: q, options: cleanAskOptions(s.Options), multiSelect: s.MultiSelect})
 		}
 	}
 	if len(steps) == 0 {
@@ -138,8 +159,18 @@ func (a *app) askUserLocal(ctx context.Context, steps []askStep) string {
 }
 
 // askUserDialogAsk opens the desktop question dialog and waits for an
-// answer, a skip, the run stopping or the dialog timing out.
+// answer, a skip, the run stopping or the dialog timing out. When the
+// question goes away without an answer (the run stopped, or it timed out),
+// words already typed in the dialog go back to the composer as a draft.
 func (a *app) askUserDialogAsk(ctx context.Context, steps []askStep) askResult {
+	return a.askUserDialogRun(ctx, steps, true)
+}
+
+// askUserDialogRun is askUserDialogAsk with restore saying whether a
+// stopped or expired dialog gives its typed words back to the composer. A
+// remote turn whose question the phone answered clears the desktop dialog
+// without restoring, since the question was answered elsewhere.
+func (a *app) askUserDialogRun(ctx context.Context, steps []askStep, restore bool) askResult {
 	if a.c == nil {
 		return askResult{headless: true}
 	}
@@ -178,9 +209,15 @@ func (a *app) askUserDialogAsk(ctx context.Context, steps []askStep) askResult {
 	case <-ctx.Done():
 		// The run was stopped: close the dialog and tell the model nobody
 		// answered.
+		if restore {
+			a.restoreAskDraft()
+		}
 		closeDialog()
 		return askResult{stopped: true}
 	case <-time.After(userAskTimeout):
+		if restore {
+			a.restoreAskDraft()
+		}
 		closeDialog()
 		return askResult{expired: true}
 	}
@@ -192,8 +229,8 @@ func (a *app) askUserDialogAsk(ctx context.Context, steps []askStep) askResult {
 // question leaves the phone as the only answerer. Without a window the phone
 // is asked directly. Timeout or a stopped run reaches the model the same way
 // a local question does.
-func (a *app) askUserRemote(ctx context.Context, io remote.TurnIO, q string, opts []string) (string, error) {
-	req := remote.QuestionRequest{Question: q, Options: opts, Multi: len(opts) > 1}
+func (a *app) askUserRemote(ctx context.Context, io remote.TurnIO, st askStep) (string, error) {
+	req := remote.QuestionRequest{Question: st.question, Options: askOptionLabels(st.options), Multi: st.multiSelect}
 	if a.c == nil {
 		answer, answered := io.AskQuestion(ctx, req)
 		switch {
@@ -208,7 +245,7 @@ func (a *app) askUserRemote(ctx context.Context, io remote.TurnIO, q string, opt
 	dctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	desk := make(chan askResult, 1)
-	go func() { desk <- a.askUserDialogAsk(dctx, []askStep{{question: q, options: opts}}) }()
+	go func() { desk <- a.askUserDialogRun(dctx, []askStep{st}, false) }()
 	type phoneAnswer struct {
 		answer   string
 		answered bool
@@ -228,6 +265,9 @@ func (a *app) askUserRemote(ctx context.Context, io remote.TurnIO, q string, opt
 			}
 			cancel()
 			if r.stopped || r.expired {
+				// The run stopped or the question timed out: words typed on
+				// the desktop go back to the composer.
+				a.restoreAskDraft()
 				io.CloseQuestion("", "desktop")
 				if r.expired {
 					return userAskExpired, nil
@@ -249,6 +289,7 @@ func (a *app) askUserRemote(ctx context.Context, io remote.TurnIO, q string, opt
 			}
 			return a.askUserText(ctx, p.answer), nil
 		case <-ctx.Done():
+			a.restoreAskDraft()
 			cancel()
 			return userAskStopped, nil
 		}
@@ -260,12 +301,12 @@ func (a *app) askUserRemote(ctx context.Context, io remote.TurnIO, q string, opt
 // their answers joined for the model.
 func (a *app) askUserRemoteSteps(ctx context.Context, io remote.TurnIO, steps []askStep) (string, error) {
 	if len(steps) == 1 {
-		return a.askUserRemote(ctx, io, steps[0].question, steps[0].options)
+		return a.askUserRemote(ctx, io, steps[0])
 	}
 	answers := make([]string, len(steps))
 	any := false
 	for i, st := range steps {
-		out, err := a.askUserRemote(ctx, io, st.question, st.options)
+		out, err := a.askUserRemote(ctx, io, st)
 		if err != nil {
 			return out, err
 		}
@@ -292,17 +333,24 @@ var askNumberPrefix = regexp.MustCompile(`^(?:\(\d+\)|\d+\s*[\.、\):：])\s*`)
 
 // cleanAskOptions tidies the options a model offered: no numbering of its
 // own, no label repeated at the start ("篮球 篮球", "中餐 中餐，我更喜欢中餐"),
-// and no duplicates. What is left reads as one choice.
-func cleanAskOptions(in []string) []string {
-	out := make([]string, 0, len(in))
+// and no duplicates. What is left reads as one choice; the description,
+// preview and recommended mark of each option are kept as the model gave
+// them, with only their edges trimmed.
+func cleanAskOptions(in []tools.AskOption) []askOption {
+	out := make([]askOption, 0, len(in))
 	seen := map[string]bool{}
 	for _, o := range in {
-		o = cleanAskOption(o)
-		if o == "" || seen[o] {
+		label := cleanAskOption(o.Label)
+		if label == "" || seen[label] {
 			continue
 		}
-		seen[o] = true
-		out = append(out, o)
+		seen[label] = true
+		out = append(out, askOption{
+			label:       label,
+			description: strings.TrimSpace(o.Description),
+			preview:     strings.TrimSpace(o.Preview),
+			recommended: o.Recommended,
+		})
 	}
 	return out
 }
@@ -340,7 +388,7 @@ func askChoiceNote(result string) string {
 	case strings.HasPrefix(result, userAskAnswered):
 		return askChoiceText(strings.TrimPrefix(result, userAskAnswered))
 	case result == userAskDismissed:
-		return tr("Skipped", "已跳过")
+		return tr("Dismissed", "已跳过")
 	}
 	return ""
 }

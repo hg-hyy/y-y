@@ -3,6 +3,11 @@
 // model reads, so keep them short: every description rides in every request.
 package tools
 
+import (
+	"bytes"
+	"encoding/json"
+)
+
 // ReadInput is read_file's arguments.
 type ReadInput struct {
 	Path   string `json:"path"`
@@ -45,20 +50,73 @@ type RGInput struct {
 	MaxResults int    `json:"max_results,omitempty" jsonschema:"1-200 (default 50)"`
 }
 
+// AskOption is one suggested answer of ask_user: a plain label, or an object
+// that also says what the choice means, shows longer text on hover and marks
+// itself as the suggested one. In JSON a plain string is accepted as the
+// label alone, and a plain label is written back as a string, so calls and
+// stored transcripts written before options were objects still work.
+type AskOption struct {
+	Label       string `json:"label" jsonschema:"the choice shown as a button"`
+	Description string `json:"description,omitempty" jsonschema:"a line under the label saying what the choice means"`
+	Preview     string `json:"preview,omitempty" jsonschema:"longer text shown when hovering the option"`
+	Recommended bool   `json:"recommended,omitempty" jsonschema:"mark this as the suggested choice"`
+}
+
+// UnmarshalJSON reads a plain string as the option's label, or an object
+// with a label and its details. Anything else leaves the option empty, so a
+// malformed entry is dropped rather than failing the whole call.
+func (o *AskOption) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 {
+		*o = AskOption{}
+		return nil
+	}
+	switch trimmed[0] {
+	case '"':
+		var label string
+		if err := json.Unmarshal(trimmed, &label); err != nil {
+			return err
+		}
+		*o = AskOption{Label: label}
+	case '{':
+		type plain AskOption
+		var p plain
+		if err := json.Unmarshal(trimmed, &p); err != nil {
+			return err
+		}
+		*o = AskOption(p)
+	default:
+		*o = AskOption{}
+	}
+	return nil
+}
+
+// MarshalJSON writes an option that carries only a label as that plain
+// string, and one with details as an object.
+func (o AskOption) MarshalJSON() ([]byte, error) {
+	if o.Description == "" && o.Preview == "" && !o.Recommended {
+		return json.Marshal(o.Label)
+	}
+	type plain AskOption
+	return json.Marshal(plain(o))
+}
+
 // AskStepInput is one question of ask_user when the model asks several:
 // shown one step at a time with back and next navigation.
 type AskStepInput struct {
-	Question string   `json:"question" jsonschema:"the question for the person"`
-	Options  []string `json:"options,omitempty" jsonschema:"suggested answers as buttons"`
+	Question    string      `json:"question" jsonschema:"the question for the person"`
+	Options     []AskOption `json:"options,omitempty" jsonschema:"suggested answers as buttons: a string, or an object with label, description, preview and recommended"`
+	MultiSelect bool        `json:"multi_select,omitempty" jsonschema:"let several options be picked together (default: one)"`
 }
 
 // AskUserInput is ask_user's arguments: a question for the person, and the
 // choices the dialog offers beside the field for an answer of their own; or
 // several questions shown one at a time.
 type AskUserInput struct {
-	Question  string         `json:"question,omitempty" jsonschema:"the question for the person"`
-	Options   []string       `json:"options,omitempty" jsonschema:"suggested answers as buttons"`
-	Questions []AskStepInput `json:"questions,omitempty" jsonschema:"several questions shown one at a time with back and next navigation (up to 6 in all)"`
+	Question    string         `json:"question,omitempty" jsonschema:"the question for the person"`
+	Options     []AskOption    `json:"options,omitempty" jsonschema:"suggested answers as buttons: a string, or an object with label, description, preview and recommended"`
+	MultiSelect bool           `json:"multi_select,omitempty" jsonschema:"let several options be picked together (default: one)"`
+	Questions   []AskStepInput `json:"questions,omitempty" jsonschema:"several questions shown one at a time with back and next navigation (up to 6 in all)"`
 }
 
 // FanoutInput is fanout's arguments: up to three independent research

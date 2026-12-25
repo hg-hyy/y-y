@@ -75,11 +75,7 @@ func (a *app) stepRow(st *step) {
 			}
 			return tr("Show the call's arguments and result", "展开调用参数与结果")
 		}, func() { a.stepClicked(st) })
-		ui.Show(func() bool { return st.note != nil && st.note.Get() != "" }, func() {
-			ui.Text(func() string { return audit.MaskSecrets(st.note.Get(), false) }).
-				Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingLeft(streamMarkCol+streamRowGap),
-					s.MaxLines(maxAskSteps*2))
-		})
+		a.stepAskSummary(st)
 		a.stepInlineDiff(st)
 		a.stepDetails(st)
 	})

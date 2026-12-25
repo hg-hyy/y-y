@@ -71,15 +71,15 @@ func TestAskUserDialog(t *testing.T) {
 			if err := tt.Click("Skip"); err != nil {
 				t.Fatal(err)
 			}
-		}, userAskDismissed, "Skipped"},
+		}, userAskDismissed, "Dismissed"},
 		{"escape", func(t *testing.T, tt *ui.Tester) {
 			tt.Key(0, ui.KeyEscape)
-		}, userAskDismissed, "Skipped"},
+		}, userAskDismissed, "Dismissed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateProfile(t)
-			args, _ := json.Marshal(tools.AskUserInput{Question: "Which color?", Options: []string{"red", "blue"}})
+			args, _ := json.Marshal(tools.AskUserInput{Question: "Which color?", Options: []tools.AskOption{{Label: "red"}, {Label: "blue"}}})
 			fm, baseURL := newFakeModel(t,
 				modelTurn{call: &modelCall{id: "call-1", name: "ask_user", args: string(args)}},
 				modelTurn{text: "noted"},
@@ -118,7 +118,7 @@ func TestAskChoiceNote(t *testing.T) {
 	cases := map[string]string{
 		userAskAnswered + "blue": "You chose: blue",
 		userAskAnswered + "1) Which color? => blue\n2) Which size? => (skipped)": "Which color?\nblue\nWhich size?\n(skipped)",
-		userAskDismissed: "Skipped",
+		userAskDismissed: "Dismissed",
 		userAskStopped:   "",
 		userAskExpired:   "",
 		userAskBusy:      "",
@@ -135,7 +135,7 @@ func TestAskChoiceNote(t *testing.T) {
 // ask_user and opens it again: the restored step still shows the choice.
 func TestAskUserNoteRestoresFromTranscript(t *testing.T) {
 	isolateProfile(t)
-	args, _ := json.Marshal(tools.AskUserInput{Question: "Which color?", Options: []string{"red", "blue"}})
+	args, _ := json.Marshal(tools.AskUserInput{Question: "Which color?", Options: []tools.AskOption{{Label: "red"}, {Label: "blue"}}})
 	_, baseURL := newFakeModel(t,
 		modelTurn{call: &modelCall{id: "call-1", name: "ask_user", args: string(args)}},
 		modelTurn{text: "noted"},
@@ -262,15 +262,25 @@ func TestAskOptionsAreCleaned(t *testing.T) {
 			t.Errorf("cleanAskOption(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
-	got := cleanAskOptions([]string{"篮球 篮球", "足球 足球", "篮球", "  ", "其他（自己输入）"})
+	got := cleanAskOptions([]tools.AskOption{
+		{Label: "篮球 篮球"}, {Label: "足球 足球"}, {Label: "篮球"}, {Label: "  "}, {Label: "其他（自己输入）"},
+	})
 	want := []string{"篮球", "足球", "其他（自己输入）"}
 	if len(got) != len(want) {
-		t.Fatalf("cleanAskOptions = %q, want %q", got, want)
+		t.Fatalf("cleanAskOptions = %v, want %q", got, want)
 	}
 	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("cleanAskOptions = %q, want %q", got, want)
+		if got[i].label != want[i] {
+			t.Fatalf("cleanAskOptions = %v, want %q", got, want)
 		}
+	}
+	// The description, preview and recommended mark stay with the option.
+	got = cleanAskOptions([]tools.AskOption{{
+		Label: " 1. 深色 ", Description: " a dark theme ", Preview: " dark and dim ", Recommended: true,
+	}})
+	if len(got) != 1 || got[0].label != "深色" || got[0].description != "a dark theme" ||
+		got[0].preview != "dark and dim" || !got[0].recommended {
+		t.Fatalf("cleanAskOptions dropped the option's details: %+v", got)
 	}
 }
 
@@ -281,7 +291,7 @@ func TestAskUserOutsideClickKeepsDialog(t *testing.T) {
 	isolateProfile(t)
 	args, _ := json.Marshal(tools.AskUserInput{
 		Question: "你平时最喜欢哪种运动？",
-		Options:  []string{"篮球 篮球", "足球 足球", "其他（自己输入）"},
+		Options:  []tools.AskOption{{Label: "篮球 篮球"}, {Label: "足球 足球"}, {Label: "其他（自己输入）"}},
 	})
 	fm, baseURL := newFakeModel(t,
 		modelTurn{call: &modelCall{id: "call-1", name: "ask_user", args: string(args)}},
@@ -327,8 +337,9 @@ func TestAskUserOutsideClickKeepsDialog(t *testing.T) {
 func TestAskUserPicksSeveralOptions(t *testing.T) {
 	isolateProfile(t)
 	args, _ := json.Marshal(tools.AskUserInput{
-		Question: "Which colors?",
-		Options:  []string{"red", "blue", "green"},
+		Question:    "Which colors?",
+		Options:     []tools.AskOption{{Label: "red"}, {Label: "blue"}, {Label: "green"}},
+		MultiSelect: true,
 	})
 	fm, baseURL := newFakeModel(t,
 		modelTurn{call: &modelCall{id: "call-1", name: "ask_user", args: string(args)}},
@@ -386,8 +397,8 @@ func TestAskUserMultiStep(t *testing.T) {
 	isolateProfile(t)
 	args, _ := json.Marshal(tools.AskUserInput{
 		Questions: []tools.AskStepInput{
-			{Question: "Which color?", Options: []string{"red", "blue"}},
-			{Question: "Which size?", Options: []string{"small", "large"}},
+			{Question: "Which color?", Options: []tools.AskOption{{Label: "red"}, {Label: "blue"}}},
+			{Question: "Which size?", Options: []tools.AskOption{{Label: "small"}, {Label: "large"}}},
 		},
 	})
 	fm, baseURL := newFakeModel(t,
@@ -456,16 +467,19 @@ func TestAskUserMultiStep(t *testing.T) {
 	if len(results) == 0 || !strings.Contains(results[len(results)-1], want) {
 		t.Fatalf("tool results = %v, want %q", results, want)
 	}
-	// The step names how many questions were asked, and the note shows one
-	// question and its answer per line, the question first.
+	// The step names how many questions were asked, and the summary card
+	// marks the answer picked under each question.
 	if !tt.HasText("Asked the user 2 questions") {
 		t.Fatalf("the step does not name the two questions: %q", tt.Texts())
 	}
-	if !tt.HasText("Which color?\nblue\nWhich size?\nlarge") {
-		t.Fatalf("the chat does not show one answer per question: %q", tt.Texts())
+	if !tt.Checked("blue") || !tt.Checked("large") {
+		t.Fatalf("the summary card does not mark blue and large: %q", tt.Texts())
+	}
+	if tt.Checked("red") || tt.Checked("small") {
+		t.Fatalf("the summary card marks options nobody picked: %q", tt.Texts())
 	}
 	if tt.HasText("You chose: 1)") {
-		t.Fatalf("the note still puts the answer label before the questions: %q", tt.Texts())
+		t.Fatalf("the card still puts the answer label before the questions: %q", tt.Texts())
 	}
 }
 
@@ -475,7 +489,7 @@ func TestAskUserMultiStep(t *testing.T) {
 // picked.
 func TestAskUserCollapseExpand(t *testing.T) {
 	isolateProfile(t)
-	args, _ := json.Marshal(tools.AskUserInput{Question: "Which color?", Options: []string{"red", "blue"}})
+	args, _ := json.Marshal(tools.AskUserInput{Question: "Which color?", Options: []tools.AskOption{{Label: "red"}, {Label: "blue"}}})
 	fm, baseURL := newFakeModel(t,
 		modelTurn{call: &modelCall{id: "call-1", name: "ask_user", args: string(args)}},
 		modelTurn{text: "noted"},
