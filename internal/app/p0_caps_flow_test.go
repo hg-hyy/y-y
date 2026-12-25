@@ -158,8 +158,8 @@ func TestRememberedCallIsCallLevel(t *testing.T) {
 	if !tt.HasText("Remembers: bash echo one") {
 		t.Fatalf("the dialog does not show the key it remembers: %q", tt.Texts())
 	}
-	if !tt.HasText("Always allow calls like this") {
-		t.Fatalf("the dialog has no always-allow choice: %q", tt.Texts())
+	if _, ok := tt.Find("More approval options"); !ok {
+		t.Fatalf("the dialog has no options menu for the always-allow choice: %q", tt.Texts())
 	}
 	// bash is a medium-risk call: the dialog starts with "Don't ask again"
 	// checked for the session.

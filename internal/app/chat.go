@@ -23,7 +23,7 @@ type step struct {
 	// lead, strong and tail read as one line: "Read **3 dashboards**".
 	lead, strong, tail string
 	// note, when set, is a second line under the step: what the person chose
-	// in ask_user.
+	// in ask_user, or the receipt of an approval answer.
 	note    *ui.Signal[string]
 	started time.Time
 	doneAt  time.Time
@@ -47,14 +47,18 @@ func (s *step) duration(now time.Time) string {
 
 // turn is a message: the user's, or the agent's with what it did to answer.
 type turn struct {
-	id        int
-	conv      int
-	mine      bool
-	text      *ui.Signal[string]
-	done      *ui.Signal[bool]
-	err       *ui.Signal[string]
-	steps     *ui.Signal[[]*step]
-	artifacts *ui.Signal[[]*artifact]
+	id    int
+	conv  int
+	mine  bool
+	text  *ui.Signal[string]
+	done  *ui.Signal[bool]
+	err   *ui.Signal[string]
+	steps *ui.Signal[[]*step]
+	// approvalNotes holds receipts that arrived before their call's step was
+	// streamed, keyed by call ID; addStep applies them. Touched on the UI
+	// thread only.
+	approvalNotes map[string]string
+	artifacts     *ui.Signal[[]*artifact]
 	// think is the model's reasoning, in the thinkOpen fold above the steps;
 	// stepsOpen is a finished turn's steps, folded behind "Completed in".
 	think     *ui.Signal[string]
@@ -280,29 +284,6 @@ func (a *app) command(text string) bool {
 		return true
 	}
 	return false
-}
-
-// skillsCommand lists the skills the chat's folder offers. A skill that
-// turns off model invocation is marked: the model does not see it, but its
-// /NAME command still works.
-func (a *app) skillsCommand(cmd string) {
-	found := a.skillsFor(a.cur)
-	if len(found) == 0 {
-		a.notice(cmd, tr("No skills found. Add a folder with a SKILL.md under the yy skills folder, or under .agents/skills or .yy/skills of a trusted project.", "未找到技能。请在 yy 的 skills 目录、受信任项目的 .agents/skills 或 .yy/skills 下添加包含 SKILL.md 的文件夹。"))
-		return
-	}
-	var b strings.Builder
-	b.WriteString(tr("Skills:", "技能："))
-	for _, s := range found {
-		b.WriteString("\n- /" + s.Name)
-		if !s.ModelInvocation {
-			b.WriteString(tr(" (slash only)", "（仅斜杠命令）"))
-		}
-		if s.Description != "" {
-			b.WriteString(tr(": ", "：") + s.Description)
-		}
-	}
-	a.notice(cmd, b.String())
 }
 
 // stop cancels the run in flight in the chat on show.

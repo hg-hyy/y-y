@@ -225,6 +225,12 @@ func (a *app) addStep(t *turn, callID, lead, strong, tail string) {
 		detail:  ui.NewSignal(stepDetail{}),
 	}
 	t.steps.Update(func(ss []*step) []*step { return append(ss, st) })
+	if callID != "" {
+		if note, ok := t.approvalNotes[callID]; ok {
+			st.note.Set(note)
+			delete(t.approvalNotes, callID)
+		}
+	}
 	a.pinToEndFor(t)
 }
 
@@ -237,6 +243,26 @@ func (a *app) setStepNote(t *turn, callID, note string) {
 			return
 		}
 	}
+}
+
+// noteApproval puts an approval receipt under the call's step. The dialog is
+// answered before the framework streams the call's step, so a receipt that
+// arrives first is kept on the turn until addStep adds the step.
+func (a *app) noteApproval(t *turn, callID, note string) {
+	if callID == "" {
+		return
+	}
+	for _, st := range t.steps.Peek() {
+		if st.callID == callID {
+			st.note.Set(note)
+			a.pinToEndFor(t)
+			return
+		}
+	}
+	if t.approvalNotes == nil {
+		t.approvalNotes = map[string]string{}
+	}
+	t.approvalNotes[callID] = note
 }
 
 // endStep finishes the step of a call.

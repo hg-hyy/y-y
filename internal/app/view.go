@@ -150,38 +150,9 @@ type app struct {
 	// resilience tunes tool retries and the circuit breaker; the zero value
 	// uses the defaults (1s/5s/30s backoff, breaker after 3 failures for 60s).
 	resilience resilience.Policy
-	askOpen    *ui.Signal[bool]
-	// askName is the call's one-line label for the approval log; askHead,
-	// askBody and askWhere are what the dialog shows instead: what the call
-	// will do in plain words, the command or address it runs, and where a
-	// file lands. askMeta names the tool and the mode.
-	askName  *ui.Signal[string]
-	askHead  *ui.Signal[string]
-	askBody  *ui.Signal[string]
-	askWhere *ui.Signal[string]
-	// askPreview is the redacted diff preview of an edit_file or write_file
-	// call, and askPreviewMore how many of its lines did not fit.
-	askPreview     *ui.Signal[[]previewLine]
-	askPreviewMore *ui.Signal[int]
-	askMeta        *ui.Signal[string]
-	// askMode is the approval mode the dialog names, askScope the chosen
-	// authorization (once, this session, always), and askRememberable whether
-	// remembering for the session applies to this call. askRisk is the call's
-	// risk tier: medium calls preselect "don't ask again" for the session,
-	// high calls start at "only this once".
-	askMode         *ui.Signal[string]
-	askScope        *ui.Signal[int]
-	askRememberable *ui.Signal[bool]
-	askRisk         *ui.Signal[approval.Risk]
-	// askWhy is the reason an Ask carries (a sandbox rule, say); askKey is
-	// the call-level key the session remember stores, and askAlwaysable
-	// whether a persistent rule applies.
-	askWhy                 *ui.Signal[string]
-	askKey                 *ui.Signal[string]
-	askAlwaysable          *ui.Signal[bool]
-	askRulePath, askRuleOp string
-	askTool, askArgs       string
-	askReply               chan approval.Answer
+	// The approval dialog's state: whether it is open, what it says about
+	// the call, the authorization chosen and its answer channel.
+	askState
 	// rules and guard are the form and refresh state of the rules and guard lists.
 	rules ruleForm
 	guard guardForm
@@ -579,21 +550,7 @@ func newApp(cfg config) *app {
 		baseMode:         baseMode,
 		toolsOnly:        ui.NewSignal(false),
 		remembered:       map[string]bool{},
-		askOpen:          ui.NewSignal(false),
-		askName:          ui.NewSignal(""),
-		askHead:          ui.NewSignal(""),
-		askBody:          ui.NewSignal(""),
-		askWhere:         ui.NewSignal(""),
-		askPreview:       ui.NewSignalFunc[[]previewLine](nil, nil),
-		askPreviewMore:   ui.NewSignal(0),
-		askMeta:          ui.NewSignal(""),
-		askMode:          ui.NewSignal(baseMode.Title()),
-		askScope:         ui.NewSignal(scopeOnce),
-		askRememberable:  ui.NewSignal(true),
-		askRisk:          ui.NewSignal(approval.RiskLow),
-		askWhy:           ui.NewSignal(""),
-		askKey:           ui.NewSignal(""),
-		askAlwaysable:    ui.NewSignal(false),
+		askState:         newAskState(baseMode),
 		rules:            newRuleForm(),
 		guard:            newGuardForm(),
 		userAskOpen:      ui.NewSignal(false),

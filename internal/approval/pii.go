@@ -35,7 +35,7 @@ func piiEgressAsk(m Mode, name, argsJSON string) (Decision, bool) {
 	if len(hits) == 0 {
 		return Decision{}, false
 	}
-	return Decision{Verdict: Ask, Reason: piiReason(hits)}, true
+	return Decision{Verdict: Ask, Reason: piiReason(hits), Basis: BasisRule}, true
 }
 
 // piiHits reports whether a call would send high-confidence personal data to

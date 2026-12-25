@@ -148,7 +148,7 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 		return Decision{Verdict: Deny, Reason: programBlockedReason(blocked)}
 	}
 	if m != Unsafe && fetchURLSecrets(name, argsJSON) {
-		return Decision{Verdict: Ask, Reason: fetchSecretsReason}
+		return Decision{Verdict: Ask, Reason: fetchSecretsReason, Basis: BasisRule}
 	}
 	if d, ok := piiEgressAsk(m, name, argsJSON); ok {
 		return d
@@ -161,28 +161,29 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 		return Decision{Verdict: Deny, Reason: "this call would change yy's own metadata, which no mode allows"}
 	}
 	if m != Unsafe && MemoryGlobalWrite(name, argsJSON, ws.Project != "") {
-		return Decision{Verdict: Ask, Reason: "this writes the global memory shared by every project"}
+		return Decision{Verdict: Ask, Reason: "this writes the global memory shared by every project", Basis: BasisRule}
 	}
 	if m != Unsafe && policy.IsShellCommandTool(name) {
 		if policy.DesktopInputCommand(name, argsJSON) {
-			return Decision{Verdict: Ask, Reason: "this command drives the desktop keyboard or mouse through Windows APIs; use the desktop_* tools so approval and the emergency stop apply"}
+			return Decision{Verdict: Ask, Reason: "this command drives the desktop keyboard or mouse through Windows APIs; use the desktop_* tools so approval and the emergency stop apply", Basis: BasisRule}
 		}
 		if policy.InterpreterWrite(name, argsJSON) {
 			reason := "this command writes files through an interpreter or an in-place edit, whose target path cannot be checked against the workspace"
 			if ws.Mode == sandbox.WorkspaceWrite {
 				return Decision{Verdict: Deny, Reason: reason + "; use the file tools or switch the sandbox mode"}
 			}
-			return Decision{Verdict: Ask, Reason: reason}
+			return Decision{Verdict: Ask, Reason: reason, Basis: BasisRule}
 		}
 		if ws.Root != "" && policy.ShellWritesOutside(name, argsJSON, ws.Root) {
 			reason := "this command writes outside the workspace: " + ws.Root
 			if ws.Mode == sandbox.WorkspaceWrite {
 				return Decision{Verdict: Deny, Reason: reason}
 			}
-			return Decision{Verdict: Ask, Reason: reason}
+			return Decision{Verdict: Ask, Reason: reason, Basis: BasisRule}
 		}
 		if n := policy.BulkDeleteFiles(name, argsJSON, ws.Root); n >= policy.BulkDeleteThreshold {
-			return Decision{Verdict: Ask, Reason: fmt.Sprintf("this command deletes at least %d files; confirm before it runs (the turn's snapshot can still undo the change with /undo)", n)}
+			reason := fmt.Sprintf("this command deletes at least %d files; confirm before it runs (the turn's snapshot can still undo the change with /undo)", n)
+			return Decision{Verdict: Ask, Reason: reason, Basis: BasisRule}
 		}
 	}
 	if op, p, ok := pathCall(name, argsJSON); ok {
@@ -203,7 +204,7 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 				// default below decides an unremarkable path.
 				break
 			}
-			return Decision{Verdict: Ask, Reason: ruleReason(d)}
+			return Decision{Verdict: Ask, Reason: ruleReason(d), Basis: BasisRule}
 		}
 		if d.Verdict == sandbox.Allow {
 			if d.Source == "user" {
@@ -212,7 +213,7 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 			// A read the path rules only allow by default (outside the
 			// workspace) asks in the stricter modes.
 			if caps.Has(CapFSRead) && d.Source == "default" && m == AskAll {
-				return Decision{Verdict: Ask}
+				return Decision{Verdict: Ask, Basis: BasisMode}
 			}
 		}
 	}
@@ -236,7 +237,7 @@ func ruleReason(d sandbox.Decision) string {
 // in every mode, including unsafe.
 func DecideCaps(m Mode, caps Capability, name, argsJSON string) Decision {
 	if m != Unsafe && fetchURLSecrets(name, argsJSON) {
-		return Decision{Verdict: Ask, Reason: fetchSecretsReason}
+		return Decision{Verdict: Ask, Reason: fetchSecretsReason, Basis: BasisRule}
 	}
 	if d, ok := piiEgressAsk(m, name, argsJSON); ok {
 		return d
@@ -247,14 +248,14 @@ func DecideCaps(m Mode, caps Capability, name, argsJSON string) Decision {
 	// Only the explicit global scope is caught here; DecideCall also catches
 	// a memory write with no scope in a chat that has no project folder.
 	if m != Unsafe && MemoryGlobalWrite(name, argsJSON, true) {
-		return Decision{Verdict: Ask, Reason: "this writes the global memory shared by every project"}
+		return Decision{Verdict: Ask, Reason: "this writes the global memory shared by every project", Basis: BasisRule}
 	}
 	n := strings.ToLower(strings.TrimSpace(name))
 	if m == Unsafe {
 		return Decision{Verdict: Allow}
 	}
 	if policy.IsDangerous(n, argsJSON) || externalTool(n) {
-		return Decision{Verdict: Ask}
+		return Decision{Verdict: Ask, Basis: BasisRule}
 	}
 	if !RequiresApproval(n) && caps == 0 {
 		return Decision{Verdict: Allow}
@@ -262,7 +263,7 @@ func DecideCaps(m Mode, caps Capability, name, argsJSON string) Decision {
 	switch m {
 	case AskAll:
 		if RequiresApproval(n) || caps.Has(CapFSWrite|CapExec|CapNet|CapScreen|CapCred) || policy.ReachesNetwork(n, argsJSON) {
-			return Decision{Verdict: Ask}
+			return Decision{Verdict: Ask, Basis: BasisMode}
 		}
 		return Decision{Verdict: Allow}
 	default: // Auto

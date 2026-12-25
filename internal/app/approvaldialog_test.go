@@ -34,16 +34,17 @@ func TestApprovalDialogShowsImpactAndScopes(t *testing.T) {
 		"Create file: guide.md",
 		"Saves to: ",
 		"write_file · Mode: Ask",
-		"Medium risk: \"Don't ask again\" is checked. Matching calls run without asking for the rest of this session.",
+		"Medium risk",
+		"Confirmed first; matching calls can skip this session.",
+		"Approval mode asks before this kind of call.",
 		"Authorization",
 		"Only this once",
 		"Runs this one call only.",
 		"Don't ask again (this session)",
 		"Matching calls run without asking again for the rest of this session.",
 		"Remembers: write_file guide.md",
-		"Always allow calls like this",
-		"Matching calls skip approval in later sessions.",
-		"path rule",
+		"Recommended",
+		"More options",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the dialog does not show %q: %q", want, tt.Texts())
@@ -66,19 +67,48 @@ func TestApprovalDialogShowsImpactAndScopes(t *testing.T) {
 	}
 
 	// A medium-risk call opens with "don't ask again" already checked, so the
-	// primary button allows and remembers the call for the session.
+	// primary button allows and remembers the call for the session, and the
+	// Recommended badge marks that suggested answer.
 	if !tt.Checked("Don't ask again (this session)") {
 		t.Fatal("a medium-risk call did not check \"don't ask again\" by default")
+	}
+	if !recommendedOn(tt, "Don't ask again (this session)") {
+		t.Fatalf("the suggested session scope carries no Recommended badge: %q", tt.Texts())
 	}
 	if _, ok := tt.Find("Allow and remember"); !ok {
 		t.Fatalf("the medium-risk default did not offer Allow and remember: %q", tt.Texts())
 	}
-	// The primary button follows the chosen authorization.
+	// The persistent choice is not a radio or the primary button: it lives
+	// in the options menu drawn in the window, with the rule it would add.
+	if err := tt.Click("More approval options"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Always allow calls like this") {
+		t.Fatalf("the options menu lacks the always-allow item: %q", tt.Texts())
+	}
+	if !tt.HasText("Adds a path rule for writing") || !tt.HasText("in Settings > Security.") {
+		t.Fatalf("the always-allow item does not name the rule it adds: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tt.HasText("Always allow calls like this") {
+		t.Fatalf("Escape did not close the options menu: %q", tt.Texts())
+	}
+	// The primary button follows the chosen authorization. The Recommended
+	// badge marks the suggested answer, which stays where the dialog put it
+	// when the person picks the other choice.
 	if err := tt.Click("Only this once"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := tt.Find("Allow"); !ok {
 		t.Fatalf("choosing once did not offer Allow: %q", tt.Texts())
+	}
+	if !tt.Checked("Only this once") {
+		t.Fatal("the once choice did not check")
+	}
+	if !recommendedOn(tt, "Don't ask again (this session)") || recommendedOn(tt, "Only this once") {
+		t.Fatalf("the Recommended badge did not stay on the suggested scope: %q", tt.Texts())
 	}
 	if err := tt.Click("Don't ask again (this session)"); err != nil {
 		t.Fatal(err)
@@ -88,12 +118,6 @@ func TestApprovalDialogShowsImpactAndScopes(t *testing.T) {
 	}
 	if _, ok := tt.Find("Allow and remember"); !ok {
 		t.Fatalf("choosing the session scope left the button as Allow: %q", tt.Texts())
-	}
-	if err := tt.Click("Always allow calls like this"); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := tt.Find("Always allow"); !ok {
-		t.Fatalf("choosing the persistent scope did not offer Always allow: %q", tt.Texts())
 	}
 	if err := tt.Click("Only this once"); err != nil {
 		t.Fatal(err)
@@ -105,6 +129,20 @@ func TestApprovalDialogShowsImpactAndScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitTurnDone(t, tt, a, 2)
+}
+
+// recommendedOn reports whether the Recommended badge sits inside the option
+// row named label.
+func recommendedOn(tt *ui.Tester, label string) bool {
+	badge, ok := tt.Find("Recommended")
+	if !ok {
+		return false
+	}
+	opt, ok := tt.Find(label)
+	if !ok {
+		return false
+	}
+	return badge.Y >= opt.Y-1 && badge.Y <= opt.Y+opt.H+1 && badge.X >= opt.X-1
 }
 
 // TestApprovalDialogShowsOverwrite checks a write to an existing file is
@@ -185,7 +223,7 @@ func TestApprovalDialogNoChoicesWhenNotRememberable(t *testing.T) {
 	sendPrompt(t, tt, "type hello")
 	waitDialog(t, tt, a)
 
-	for _, unwanted := range []string{"Authorization", "Remember for this session", "Always allow"} {
+	for _, unwanted := range []string{"Authorization", "Remember for this session", "More approval options", "Always allow calls like this"} {
 		if tt.HasText(unwanted) {
 			t.Errorf("a call with no choices shows %q: %q", unwanted, tt.Texts())
 		}
@@ -223,7 +261,9 @@ func TestApprovalDialogSurvivesOutsideClick(t *testing.T) {
 		t.Fatal("the write ran without an answer")
 	}
 
-	// Escape dismisses the dialog without a denial.
+	// Escape dismisses the dialog without a denial. Wait out the quiet
+	// window first: a stray Escape right after opening is ignored on purpose.
+	waitQuiet(t, tt, a)
 	tt.Key(0, ui.KeyEscape)
 	waitTurnDone(t, tt, a, 2)
 	if a.askOpen.Peek() {
@@ -365,14 +405,17 @@ func TestApprovalRiskTiers(t *testing.T) {
 		a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
 		sendPrompt(t, tt, "write the note")
 		waitDialog(t, tt, a)
-		if !tt.HasText("Medium risk: \"Don't ask again\" is checked.") {
-			t.Fatalf("a medium-risk call shows no medium notice: %q", tt.Texts())
+		if !tt.HasText("Medium risk") || !tt.HasText("Confirmed first; matching calls can skip this session.") {
+			t.Fatalf("a medium-risk call shows no medium pill: %q", tt.Texts())
 		}
-		if tt.HasText("High risk: confirmed every time.") {
-			t.Fatalf("a medium-risk call shows the high-risk notice: %q", tt.Texts())
+		if tt.HasText("High risk") {
+			t.Fatalf("a medium-risk call shows the high-risk pill: %q", tt.Texts())
 		}
 		if !tt.Checked("Don't ask again (this session)") {
 			t.Fatal("a medium-risk call did not check \"don't ask again\" by default")
+		}
+		if !recommendedOn(tt, "Don't ask again (this session)") {
+			t.Fatalf("a medium-risk call did not mark the session scope Recommended: %q", tt.Texts())
 		}
 		if _, ok := tt.Find("Allow and remember"); !ok {
 			t.Fatalf("a medium-risk call did not offer Allow and remember: %q", tt.Texts())
@@ -394,11 +437,17 @@ func TestApprovalRiskTiers(t *testing.T) {
 		a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
 		sendPrompt(t, tt, "push the branch")
 		waitDialog(t, tt, a)
-		if !tt.HasText("High risk: confirmed every time.") {
-			t.Fatalf("a high-risk call shows no high notice: %q", tt.Texts())
+		if !tt.HasText("High risk") || !tt.HasText("Confirmed every time. Can change files or run code outside the workspace.") {
+			t.Fatalf("a high-risk call shows no high-risk pill: %q", tt.Texts())
+		}
+		if tt.HasText("Medium risk") {
+			t.Fatalf("a high-risk call shows the medium-risk pill: %q", tt.Texts())
 		}
 		if tt.HasText("Don't ask again (this session)") || tt.HasText("Remember for this session") {
 			t.Fatalf("a high-risk call offered \"don't ask again\": %q", tt.Texts())
+		}
+		if tt.HasText("More approval options") || tt.HasText("Always allow calls like this") {
+			t.Fatalf("a high-risk call offered a persistent rule: %q", tt.Texts())
 		}
 		if _, ok := tt.Find("Allow"); !ok {
 			t.Fatalf("a high-risk call did not offer Allow: %q", tt.Texts())

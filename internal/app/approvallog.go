@@ -33,6 +33,9 @@ type approvalRecord struct {
 	Label    string    `json:"label"`
 	Mode     string    `json:"mode"`
 	Decision string    `json:"decision"`
+	// Reason is the person's words when they denied with a reason; empty
+	// for every other decision.
+	Reason string `json:"reason,omitempty"`
 	// ArgsHash binds the record to the exact tool and arguments the dialog
 	// asked about (approval.ArgsHash); an allow covers only that call.
 	ArgsHash string `json:"args_hash,omitempty"`

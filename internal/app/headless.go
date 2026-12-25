@@ -156,9 +156,9 @@ func (a *app) runHeadless(ctx context.Context, o headlessOpts, prompt string, st
 	}
 	// Headless runs cannot ask: a call that needs approval is refused, and
 	// the model sees why.
-	ask := func(_ context.Context, call approval.Call) approval.Answer {
+	ask := func(_ context.Context, call approval.Call) approval.Reply {
 		emit.Approval(call)
-		return approval.AnswerDeny
+		return approval.Reply{Answer: approval.AnswerDeny}
 	}
 	began := time.Now()
 	// One chat at a time writes a folder: a headless run in the same project

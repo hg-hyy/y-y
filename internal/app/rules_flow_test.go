@@ -43,16 +43,20 @@ func TestAlwaysAllowAddsPathRule(t *testing.T) {
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
 	sendPrompt(t, tt, "write a.txt")
 	waitDialog(t, tt, a)
-	if !tt.HasText("Always allow calls like this") {
-		t.Fatalf("the dialog has no always-allow choice: %q", tt.Texts())
+	if _, ok := tt.Find("More approval options"); !ok {
+		t.Fatalf("the dialog has no options menu for the always-allow choice: %q", tt.Texts())
 	}
-	if !tt.HasText("path rule") {
+	if err := tt.Click("More approval options"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Always allow calls like this") {
+		t.Fatalf("the options menu lacks the always-allow item: %q", tt.Texts())
+	}
+	if !tt.HasText("Adds a path rule for writing") || !tt.HasText("in Settings > Security.") {
 		t.Fatalf("the dialog does not say a path rule is added: %q", tt.Texts())
 	}
 	if err := tt.Click("Always allow calls like this"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("Always allow"); err != nil {
 		t.Fatal(err)
 	}
 	waitTurnDone(t, tt, a, 2)
@@ -98,13 +102,14 @@ func TestAlwaysAllowAddsStandingKey(t *testing.T) {
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
 	sendPrompt(t, tt, "run echo")
 	waitDialog(t, tt, a)
-	if !tt.HasText("Always allow calls like this") || !tt.HasText("later sessions") {
+	if err := tt.Click("More approval options"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Keeps this exact call allowed in later sessions: bash echo hi") {
 		t.Fatalf("the dialog does not describe the standing allow: %q", tt.Texts())
 	}
 	if err := tt.Click("Always allow calls like this"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("Always allow"); err != nil {
 		t.Fatal(err)
 	}
 	waitTurnDone(t, tt, a, 2)

@@ -157,7 +157,7 @@ func TestMemoryGlobalWriteAsks(t *testing.T) {
 	if tt.HasText("Remember for this session") {
 		t.Fatal("a global memory write offered the remember box")
 	}
-	if tt.HasText("Always allow calls like this") || tt.HasText("Always allow") {
+	if tt.HasText("More approval options") || tt.HasText("Always allow calls like this") || tt.HasText("Always allow") {
 		t.Fatal("a global memory write offered Always allow")
 	}
 	if err := tt.Click("Allow"); err != nil {

@@ -17,9 +17,10 @@ import (
 type Bridge struct {
 	// Mode is read on each request, so switching mode takes effect at once.
 	Mode func() Mode
-	// Ask shows the approval dialog and waits for the user's answer. When nil,
-	// an Ask decision is denied.
-	Ask func(ctx context.Context, call Call) Answer
+	// Ask shows the approval dialog and waits for the user's answer, which
+	// may carry the person's reason for a denial and the scope of an allow.
+	// When nil, an Ask decision is denied.
+	Ask func(ctx context.Context, call Call) Reply
 	// OnRefusal, when set, is called when a red line refuses a call in
 	// Respond. A red line never surfaces as a request, so this is where the
 	// refusal reaches the audit trail.
@@ -104,6 +105,7 @@ func (b *Bridge) Respond(ctx context.Context, req *message.ToolApprovalRequestCo
 		return req.CreateResponse(false, d.Reason)
 	case Ask:
 		call.Reason = d.Reason
+		call.Basis = d.Basis
 		grants := b.Grants
 		if grants == nil {
 			grants = GrantsFrom(ctx)
@@ -111,11 +113,11 @@ func (b *Bridge) Respond(ctx context.Context, req *message.ToolApprovalRequestCo
 		if grants != nil {
 			grants.Begin(call)
 		}
-		answer := AnswerDeny
+		reply := Reply{Answer: AnswerDeny}
 		if b.Ask != nil {
-			answer = b.Ask(ctx, call)
+			reply = b.Ask(ctx, call)
 		}
-		if answer == AnswerAllow {
+		if reply.Answer == AnswerAllow {
 			if grants != nil && !grants.Approve(call) {
 				return req.CreateResponse(false, ReasonUnbound)
 			}
@@ -124,7 +126,7 @@ func (b *Bridge) Respond(ctx context.Context, req *message.ToolApprovalRequestCo
 		if grants != nil {
 			grants.Release(call)
 		}
-		return req.CreateResponse(false, answer.Reason())
+		return req.CreateResponse(false, reply.RefusalReason())
 	default:
 		return req.CreateResponse(true, "")
 	}

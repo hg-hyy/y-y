@@ -29,7 +29,7 @@ func TestBashDesktopInputAsksInAuto(t *testing.T) {
 	if tt.HasText("Remember for this session") {
 		t.Fatal("a desktop input command offered the remember box")
 	}
-	if tt.HasText("Always allow") {
+	if tt.HasText("Always allow") || tt.HasText("More approval options") {
 		t.Fatal("a desktop input command offered Always allow")
 	}
 	if tt.HasText("Authorization") {
@@ -87,7 +87,7 @@ func TestBashWriteOutsideRefusedInWorkspaceWrite(t *testing.T) {
 		if tt.HasText("Remember for this session") {
 			t.Fatal("a bash write outside the workspace offered the remember box")
 		}
-		if tt.HasText("Always allow") {
+		if tt.HasText("Always allow") || tt.HasText("More approval options") {
 			t.Fatal("a bash write outside the workspace offered Always allow")
 		}
 		if err := tt.Click("Deny"); err != nil {

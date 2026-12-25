@@ -14,18 +14,18 @@ import (
 // inside yy's window, so clicking Allow activates yy; without putting the
 // earlier foreground window back, desktop_keyboard would type into yy's own
 // chat box and desktop_mouse would click yy instead of the target window.
-func desktopFocusAsk(ask func(context.Context, approval.Call) approval.Answer) func(context.Context, approval.Call) approval.Answer {
-	return func(ctx context.Context, call approval.Call) approval.Answer {
+func desktopFocusAsk(ask func(context.Context, approval.Call) approval.Reply) func(context.Context, approval.Call) approval.Reply {
+	return func(ctx context.Context, call approval.Call) approval.Reply {
 		if !policy.IsDesktopTool(call.Name) {
 			return ask(ctx, call)
 		}
 		front := desktop.ForegroundWindow()
-		answer := ask(ctx, call)
-		if answer == approval.AnswerAllow && front != 0 {
+		reply := ask(ctx, call)
+		if reply.Answer == approval.AnswerAllow && front != 0 {
 			if err := desktop.FocusWindow(ctx, front); err != nil {
 				applog.Printf("desktop: could not put window %d back in front after approval: %v", front, err)
 			}
 		}
-		return answer
+		return reply
 	}
 }

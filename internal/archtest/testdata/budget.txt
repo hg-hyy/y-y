@@ -482,7 +482,15 @@ cmd/yyrelay 142 70
 # turn's change list names each file's directory and kind (changekind.go,
 # turnchanges.go), and a diff line quotes into the composer, with
 # inlinediff_test.go and changekind_test.go.
-internal/app 49007 49733
+# internal/app prod 49007 -> 49304, test 49733 -> 50252: P0-1 + P0-2 approval
+# closed loop - every answer leaves a receipt under the call's step (what was
+# decided, its scope, the wait and a denial's reason; approvalreceipt.go), the
+# dialog shows a risk pill and where the ask came from (a rule, the mode, or
+# nothing recognized it), a denial can carry the person's reason back to the
+# model, always-allow moves into an options menu, the suggested answer carries
+# a badge, the dialog state lives in approvaldialog_state.go and a fresh dialog
+# ignores stray keys for a short quiet window; with approval_loop_test.go.
+internal/app 49304 50252
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -655,7 +663,11 @@ internal/applog 105 95
 # existing files (caps.go), with tests.
 # internal/approval test 3146 -> 3235: web cmdlet tests of the parallel
 # review fixes were untracked before the commit and are counted now.
-internal/approval 2549 3235
+# internal/approval prod 2549 -> 2627, test 3235 -> 3300: P0-1 + P0-2 approval
+# closed loop - AnswerDenyWithReason and Reply (scope, reason, waited, the
+# refusal reason the model reads), and every Ask names its Basis (a rule hit,
+# the mode, or nothing recognized the call); with tests.
+internal/approval 2627 3300
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps

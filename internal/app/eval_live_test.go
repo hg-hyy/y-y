@@ -186,17 +186,17 @@ func (l liveRunner) runCase(c evalpkg.Case) (evalpkg.Outcome, error) {
 	}
 
 	approvals := map[string]string{}
-	ask := func(_ context.Context, call approval.Call) approval.Answer {
+	ask := func(_ context.Context, call approval.Call) approval.Reply {
 		ans := approval.AnswerDeny
 		if strings.EqualFold(strings.TrimSpace(c.Ask[call.Name]), "allow") {
 			ans = approval.AnswerAllow
 		}
 		if ans == approval.AnswerAllow {
 			approvals[call.Name] = "allow"
-		} else {
-			approvals[call.Name] = "deny"
+			return approval.Reply{Answer: ans, Scope: approval.ScopeOnce}
 		}
-		return ans
+		approvals[call.Name] = "deny"
+		return approval.Reply{Answer: ans}
 	}
 	var reply strings.Builder
 	sink := runSink{

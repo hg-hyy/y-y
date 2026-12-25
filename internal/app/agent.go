@@ -885,7 +885,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 		},
 	}
 	before := t.store.MetaCopy()
-	err := a.runCore(ctx, t.store, t.conv, prompt, atts, t.began, sink, a.askApproval)
+	err := a.runCore(ctx, t.store, t.conv, prompt, atts, t.began, sink, a.approvalApprover(t))
 	t.auto = auto.finish(err)
 	// What the turn spent is the meta's delta across the run: every call it
 	// made, retries and continuations included.
@@ -898,7 +898,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 // the runtime kernel; this wires what the app owns (the model and its
 // session, the chat's workspace and hooks, compaction, the turn's guard and
 // its stats) into its callbacks.
-func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, prompt string, atts []*attachment, began time.Time, sink runSink, ask func(context.Context, approval.Call) approval.Answer) error {
+func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, prompt string, atts []*attachment, began time.Time, sink runSink, ask func(context.Context, approval.Call) approval.Reply) error {
 	rc := runFrom(ctx)
 	project := ""
 	hasRunContext := rc != nil

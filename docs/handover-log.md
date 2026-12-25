@@ -2328,3 +2328,25 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l cmd internal` 空；`go build ./...` 通过；`go test ./internal/app -run 'TestInlineDiff|TestStepInlineDiff|TestQuoteDiffLine|TestChangeKind|TestTurnChange|TestTurnFileChanges|TestChangeDirText' -count=1` 通过；`go test ./internal/app -run 'TestTurn|TestStep|TestChat|TestDiff|TestFile|TestEdit|TestCompose|TestDraft|TestTrajectory|TestQuote|TestChange|TestInline|TestTimeline|TestPanel|TestArtifact|TestShellWrite|TestMinimap' -count=1` 通过（99s）；`go test ./internal/archtest -count=1` 全绿；变异探针 4 项（去掉 `stepInlineDiff` 调用、`changeKindOf` 恒返回 other、`quoteDiffLine` 不写草稿、内联 diff 上限传 0）均先 RED 后还原 GREEN；`python scripts/verify_fast.py` 见提交前记录。注：`go test ./internal/app` 默认 10 分钟超时，全量 app 套件须按 `scripts/verify_full.py` 用 `-timeout 30m`。
 
 **遗留**：阶段 4（P0-1+P0-2 审批闭环）、阶段 5（P0-3 ask-user 升级）待开工；`C://Users//Administrator//Desktop//yy` 目录 Low 标签、`tools.install` 开关、`stash@{0}` 保持待用户决定。
+
+## §161 2026-12-25 阶段 4：审批闭环（P0-1 + P0-2）
+
+**起因**：外部调研真收益评估排定的开发计划阶段 4（P0-1 + P0-2）：审批决策回执行、风险 pill 与依据来源三态、带理由拒绝（`AnswerDenyWithReason`，理由进审批日志、回执与回给模型的拒绝原因）、桌面通知可操作；以及 P0-2 的答后一行记录、撤回不留记录、建议答案标记（always 永不作为建议）、长期选项收进菜单、答案原词不改写、新弹窗短暂忽略按键。
+
+**改动**：
+- 审批答复模型（`internal/approval/answer.go` 新）：`Answer` 增 `AnswerDenyWithReason`，`Answer.Reason()` 给出拒绝措辞；`ScopeOnce`/`ScopeSession`/`ScopeAlways`/`ScopeRemote` 四个授权范围常量；`Reply{Answer, Reason, Scope, Waited}` 与 `Reply.RefusalReason()`（`AnswerDenyWithReason` 且理由非空时为 `ReasonDenied + ": " + oneLine(Reason, 300)`，否则退回 `Answer.Reason()`）。`internal/approval/bridge.go` 的 `Bridge.Ask` 改为 `func(ctx, Call) Reply`，Ask 分支把 `Decision.Basis` 写到 `Call.Basis`、仅 `AnswerAllow` 算批准、拒绝用 `Reply.RefusalReason()` 回给模型；`internal/runtime/sink.go` 的 `Approver` 同步改为返回 `approval.Reply`。
+- 依据来源（`internal/approval/approval.go`）：新增 `Basis`（`BasisUnchecked` / `BasisRule` / `BasisMode`），`Decision.Basis` 与 `Call.Basis`；`approval.go`、`caps.go`、`guardlists.go`、`pii.go` 中全部 `Verdict: Ask` 均标明依据（规则命中 / 模式要求 / 未识别）。
+- 回执（新 `internal/app/approvalreceipt.go`）：`approvalReceipt(Reply)` 生成步骤下方一行回执——允许为 `✓ Approved` + 可选 `waited Ns`（满 1 秒才显示）+ 授权范围（`only this once` / `remembered for this session` / `always allowed` / `answered on the phone`），拒绝为 `⊘ Denied`（带理由时 ` · <理由>`，空白折叠为一行、截到 200 字、不改写原词），取消与超时返回空；`approvalApprover(t)` 包装 `askApproval` 并把回执写到步骤。因框架在弹窗回答后才流式添加步骤，`turn` 增 `approvalNotes`（`chat.go`），`noteApproval`（`chatdetail.go`）先暂存，`addStep` 补上步骤时应用。
+- 弹窗（`internal/app/approvaldialog_view.go`、`approvaldialog.go`、新 `approvaldialog_state.go`）：顶部风险 pill（高风险 / 中风险 + 一句说明）与 `basisLine` 三态（`规则命中：<理由>` / `规则命中。` / `当前审批模式要求先询问这类调用。` / `没有规则识别这次调用，yy 先询问。`）；`Deny with reason` 打开理由框（`Reason for denying`、`Cancel`、`Submit deny reason`），空白按普通拒绝；长期允许从主按钮移到 `More approval options` 自绘菜单（`Always allow calls like this`，副标题写明会保存的路径规则或调用键），主按钮为 `Allow` / `Allow and remember`；建议答案带 `Recommended` 徽章（开窗时按风险定为 `scopeSession` 或 `scopeOnce`，永不为 always，切换选择不移动徽章）；弹窗状态字段迁到嵌入 `app` 的 `askState` 结构（`view.go` 的字段与初始化迁出）。静默窗 `approvalQuietWindow = 300ms` 内 `askDismiss` 忽略 Escape；理由框打开时 Escape 先关框并清空，再按才关闭弹窗（记 `approvalDecisionCancelled`、无回执）。
+- 日志：`approvalRecord` 增 `Reason`（`json:"reason,omitempty"`），只记带理由拒绝的原话；`approval_loop_test.go` 断言带理由拒绝、空理由、静默窗、理由框 Escape、依据三态与回执文案。
+- ④ 桌面通知可操作（Allow / Deny）：mygo `NotificationOptions` 只有 `OnClick`，无动作按钮 API，记录为未做（`notify.go` 保持 `OnClick: a.showWindow`）。
+
+**测试**：新增 `internal/app/approval_loop_test.go`（`TestApprovalReceiptSaysWhatWasDecided` 11 例、`TestBasisLineNamesTheThreeSources`、`TestApprovalReceiptUnderStep` 7 子测试、`TestApprovalDialogIgnoresStrayKeys`、`TestDenyReasonBoxClosesFirstOnEscape`、`TestApprovalDialogNamesWhereTheAskCameFrom` 3 子测试）；改 `approvaldialog_test.go`（自绘菜单断言、徽章固定断言）、`rules_flow_test.go`（`More approval options` 菜单路径）、`approval_flow_test.go`（`waitQuiet`）。
+
+**门禁与预算**：`agent.go` 的 `approve` 包装抽为 `approvalApprover`（1020→1009）；`view.go` 审批状态迁到 `approvaldialog_state.go`（1170→1113）；`chat.go` 的 `skillsCommand` 移到 `skillscommand.go`（504→481）；`budget.txt` 带注释上调 `internal/app` prod 49007→49304 / test 49733→50252、`internal/approval` prod 2549→2627 / test 3235→3300；`docs/generated/facts.md` 重生成。
+
+**文档同步**：`CHANGELOG.md` 0.2.2 加「Approval receipts and reasons」一条并逐字节同步 `internal/app/changelog.md`，`internal/app/changelog.zh.md` 加中文条，`README.md`（审批与红线表、「记住」与新增「审批回执与依据」）、`docs/security.md`（弹窗说明、`approvals.json` 的 `reason`、回执与静默窗）、`docs/handover.md` 第 40 条与指针 §1–§161、本日志 §161。
+
+**验证结果**：`gofmt -l cmd internal` 空；`go build ./...` 与 `go vet ./...` 通过；`go test ./internal/archtest -count=1` 全绿；涉及审批弹窗的定向 app 测试（`waitDialog|askOpen|waitQuiet|ApprovalDialog|askDismiss|askApproval|KeyEscape` 所在 33 个测试文件的全部 Test）通过（171s）；`internal/approval` 与 `internal/runtime` 通过；变异探针 7 项（`Reply.RefusalReason` 丢掉理由、`approvalReceipt` 恒返空、`askQuiet` 恒假、`askDismiss` 理由框开着时不先关框、`addStep` 不应用暂存回执、`Bridge` 不传 `Basis`、建议答案落为 always）均先 RED 后还原 GREEN；`python scripts/verify_fast.py` → `ok (5 checks)`。
+
+**遗留**：阶段 5（P0-3 ask-user 升级）待开工；桌面通知动作按钮受 mygo API 限制未做；`C://Users//Administrator//Desktop//yy` 目录 Low 标签、`tools.install` 开关、`stash@{0}` 保持待用户决定。

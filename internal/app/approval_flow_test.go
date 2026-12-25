@@ -307,6 +307,21 @@ func waitDialog(t *testing.T, tt *ui.Tester, a *app) {
 	t.Fatalf("the approval dialog did not open: %q", tt.Texts())
 }
 
+// waitQuiet frames the window until the approval dialog's quiet window has
+// passed, so a key the test presses next is not ignored as a stray one.
+func waitQuiet(t *testing.T, tt *ui.Tester, a *app) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if !a.askQuiet() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the approval dialog's quiet window never passed")
+}
+
 // TestApprovalDialogEndToEnd runs a tool call through the real agent, the
 // approval middleware and the window: the dialog opens, the user answers, and
 // the answer reaches the model as the tool result.
@@ -446,7 +461,9 @@ func TestApprovalDialogCancelAndExpire(t *testing.T) {
 		}
 		waitDialog(t, tt, a)
 		// Closing the dialog without clicking Deny (Escape) is a dismissal,
-		// not a denial.
+		// not a denial. Wait out the quiet window first: a stray Escape right
+		// after opening is ignored on purpose.
+		waitQuiet(t, tt, a)
 		tt.Key(0, ui.KeyEscape)
 		waitTurnDone(t, tt, a, 2)
 		joined := strings.Join(fm.lastToolResults(), "\n")

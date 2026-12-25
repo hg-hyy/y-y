@@ -26,10 +26,28 @@ const (
 	Deny
 )
 
-// Decision is the verdict on one call, with the refusal reason when denied.
+// Basis says where an Ask came from, so the dialog can say why it asks.
+type Basis int
+
+const (
+	// BasisUnchecked means no rule named a reason for the ask: it is asked
+	// before running because nothing recognized the call.
+	BasisUnchecked Basis = iota
+	// BasisRule means a written rule flagged the call: a dangerous-command
+	// pattern, an external tool, a guard list, a capability, PII or a
+	// secret in the arguments, or a sandbox path rule.
+	BasisRule
+	// BasisMode means the approval mode asks before every call of this
+	// kind (Ask asks writes, commands, network and external tools).
+	BasisMode
+)
+
+// Decision is the verdict on one call, with the refusal reason when denied
+// and the basis when the call is asked about.
 type Decision struct {
 	Verdict Verdict
 	Reason  string
+	Basis   Basis
 }
 
 // Decide answers what to do with one tool call in mode m.
@@ -44,7 +62,7 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 		return Decision{Verdict: Deny, Reason: programBlockedReason(blocked)}
 	}
 	if m != Unsafe && fetchURLSecrets(name, argsJSON) {
-		return Decision{Verdict: Ask, Reason: fetchSecretsReason}
+		return Decision{Verdict: Ask, Reason: fetchSecretsReason, Basis: BasisRule}
 	}
 	if d, ok := piiEgressAsk(m, name, argsJSON); ok {
 		return d
@@ -65,13 +83,16 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 	case Unsafe:
 		return Decision{Verdict: Allow}
 	case AskAll:
-		if RequiresApproval(n) || policy.IsDangerous(n, argsJSON) || externalTool(n) {
-			return Decision{Verdict: Ask}
+		if policy.IsDangerous(n, argsJSON) || externalTool(n) {
+			return Decision{Verdict: Ask, Basis: BasisRule}
+		}
+		if RequiresApproval(n) {
+			return Decision{Verdict: Ask, Basis: BasisMode}
 		}
 		return Decision{Verdict: Allow}
 	default: // Auto
 		if policy.IsDangerous(n, argsJSON) || externalTool(n) {
-			return Decision{Verdict: Ask}
+			return Decision{Verdict: Ask, Basis: BasisRule}
 		}
 		return Decision{Verdict: Allow}
 	}
@@ -103,49 +124,16 @@ func externalTool(n string) bool {
 		n == "skill_install" || n == "mcp_add" || n == "ssh_file" || n == "request_tools" || policy.IsDesktopTool(n)
 }
 
-// Answer is what the user answered in the approval dialog.
-type Answer int
-
-const (
-	AnswerAllow Answer = iota
-	AnswerDeny
-	AnswerCancel
-	AnswerExpire
-)
-
-// Reasons sent back to the model with a rejected tool call. They are distinct
-// on purpose: "the user said no", "the user closed the dialog" and "nobody
-// answered in time" are different events, and the journal should say which.
-const (
-	ReasonDenied      = "the user denied this tool call"
-	ReasonCancel      = "the user dismissed the approval dialog without answering"
-	ReasonExpire      = "the approval request expired after 10 minutes without an answer"
-	ReasonUnsupported = "the approval request did not name a function call"
-	ReasonUnbound     = "the approval could not be bound to this call, so the call was not run"
-)
-
-// Reason is the rejection reason for an answer. It is empty for AnswerAllow.
-func (a Answer) Reason() string {
-	switch a {
-	case AnswerAllow:
-		return ""
-	case AnswerCancel:
-		return ReasonCancel
-	case AnswerExpire:
-		return ReasonExpire
-	default:
-		return ReasonDenied
-	}
-}
-
 // Call is one tool call that the approval layer is deciding or asking about.
 // Reason, when set on an Ask, says why the call needs the person's answer
-// (for example the sandbox rule that asks about this path).
+// (for example the sandbox rule that asks about this path); Basis says
+// whether a rule, the mode or nothing recognized the call.
 type Call struct {
 	CallID    string
 	Name      string
 	Arguments string
 	Reason    string
+	Basis     Basis
 }
 
 // callIDKey carries the ID of the call a tool is running for.

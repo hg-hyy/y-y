@@ -24,6 +24,7 @@ import (
 	"github.com/openai/openai-go/v3/option"
 
 	"yy/internal/policy"
+	"yy/internal/sandbox"
 )
 
 // TestDecideTable covers the three modes for safe, dangerous, network and
@@ -95,6 +96,70 @@ func TestAnswerReasons(t *testing.T) {
 			t.Fatalf("reason %q is reused", r)
 		}
 		seen[r] = true
+	}
+}
+
+// TestRefusalReasonCarriesThePersonsWords checks a denial with a reason sends
+// the person's words back to the model with the denial, folded to one line
+// and cut at 300 runes; a plain denial keeps the old wording.
+func TestRefusalReasonCarriesThePersonsWords(t *testing.T) {
+	if got := (Reply{Answer: AnswerAllow}).RefusalReason(); got != "" {
+		t.Fatalf("allow refusal reason = %q, want empty", got)
+	}
+	if got := (Reply{Answer: AnswerDeny}).RefusalReason(); got != ReasonDenied {
+		t.Fatalf("deny refusal reason = %q, want %q", got, ReasonDenied)
+	}
+	if got := (Reply{Answer: AnswerDenyWithReason, Reason: "  use the file tool\ninstead  "}).RefusalReason(); got != ReasonDenied+": use the file tool instead" {
+		t.Fatalf("deny with reason = %q, want the denial and the person's words", got)
+	}
+	if got := (Reply{Answer: AnswerDenyWithReason, Reason: "   "}).RefusalReason(); got != ReasonDenied {
+		t.Fatalf("blank reason = %q, want the plain denial wording", got)
+	}
+	if got := (Reply{Answer: AnswerDenyWithReason}).Reason; got != "" {
+		t.Fatalf("Reply.Reason = %q, want empty", got)
+	}
+	long := strings.Repeat("长", 320)
+	got := (Reply{Answer: AnswerDenyWithReason, Reason: long}).RefusalReason()
+	if !strings.HasPrefix(got, ReasonDenied+": ") || !strings.HasSuffix(got, "…") {
+		t.Fatalf("long reason = %q, want the denial prefix and an ellipsis", got)
+	}
+	if r := []rune(strings.TrimPrefix(got, ReasonDenied+": ")); len(r) != 301 {
+		t.Fatalf("long reason kept %d runes, want 301 (300 plus the ellipsis)", len(r))
+	}
+}
+
+// TestEveryAskNamesItsBasis checks every Ask decision says where it came
+// from (a rule or the approval mode), so the dialog can always explain why it
+// asks instead of falling back to "no rule recognized this call".
+func TestEveryAskNamesItsBasis(t *testing.T) {
+	root := t.TempDir()
+	ws := sandbox.WorkspaceInfo{Root: root, Mode: sandbox.WorkspaceWrite}
+	calls := []struct{ name, args string }{
+		{"bash", `{"command":"echo hi"}`},
+		{"bash", `{"command":"rm -rf /"}`},
+		{"bash", `{"command":"git push --force origin main"}`},
+		{"bash", `{"command":"powershell -Command \"[System.Windows.Forms.SendKeys]::SendWait('x')\""}`},
+		{"bash", `{"command":"python -c \"open('a.txt','w').write('x')\""}`},
+		{"write_file", `{"path":"a.txt","content":"x"}`},
+		{"write_file", `{"path":"C:\\Windows\\System32\\x.dll","content":"x"}`},
+		{"read_file", `{"path":".env"}`},
+		{"read_file", `{"path":"C:\\Windows\\win.ini"}`},
+		{"fetch_url", `{"url":"https://example.com"}`},
+		{"fetch_url", `{"url":"https://example.com/?token=abc"}`},
+		{"web_search", `{"query":"go"}`},
+		{"mcp__srv__tool", `{}`},
+		{"browser_eval", `{"script":"1+1"}`},
+		{"memory_write", `{"scope":"global","name":"a","content":"b"}`},
+		{"desktop_keyboard", `{"text":"hi"}`},
+		{"request_tools", `{"servers":["s"]}`},
+	}
+	for _, m := range []Mode{Auto, AskAll} {
+		for _, c := range calls {
+			d := DecideCall(m, c.name, c.args, ws)
+			if d.Verdict == Ask && d.Basis == BasisUnchecked {
+				t.Errorf("%s %s in %s asks with no basis", c.name, c.args, m)
+			}
+		}
 	}
 }
 
@@ -186,9 +251,9 @@ func TestRedlineRefusedInEveryModeAndToolNotRun(t *testing.T) {
 				asks := 0
 				bridge := &Bridge{
 					Mode: func() Mode { return mode },
-					Ask: func(context.Context, Call) Answer {
+					Ask: func(context.Context, Call) Reply {
 						asks++
-						return AnswerAllow
+						return Reply{Answer: AnswerAllow}
 					},
 				}
 				sess, err := ag.CreateSession(t.Context())
@@ -430,9 +495,9 @@ func TestBridgeSSEEndToEnd(t *testing.T) {
 			var refusals []*policy.Prohibition
 			bridge := &Bridge{
 				Mode: func() Mode { return tc.mode },
-				Ask: func(_ context.Context, call Call) Answer {
+				Ask: func(_ context.Context, call Call) Reply {
 					asked = append(asked, call)
-					return tc.answer
+					return Reply{Answer: tc.answer}
 				},
 				OnRefusal: func(_ context.Context, _ Call, p *policy.Prohibition) {
 					refusals = append(refusals, p)
@@ -521,9 +586,9 @@ func TestGuardRefusesRedlineWithoutApprovalRequirement(t *testing.T) {
 	asked := 0
 	bridge := &Bridge{
 		Mode: func() Mode { return Auto },
-		Ask: func(context.Context, Call) Answer {
+		Ask: func(context.Context, Call) Reply {
 			asked++
-			return AnswerAllow
+			return Reply{Answer: AnswerAllow}
 		},
 	}
 	if err := bridge.Run(t.Context(), ag, []agent.Option{agent.WithSession(sess), agent.Stream(true)},

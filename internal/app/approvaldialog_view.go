@@ -1,27 +1,29 @@
-// The approval dialog's layout: what the call will do, the authorization
-// choices, and the two buttons.
+// The approval dialog's layout: what the call will do, why yy asks, how far
+// the answer reaches, and the buttons.
 package app
 
 import (
 	"fmt"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"yy/internal/approval"
+	"yy/internal/ui/kit"
 )
 
-// The authorization choices of the approval dialog: run this call only, allow
-// calls with the same scope for the rest of the session, or keep a rule that
-// covers matching calls in later sessions.
+// The authorization choices of the approval dialog: run this call only, or
+// allow calls with the same scope for the rest of the session. The
+// persistent "always allow" is not a choice here: it sits in the options
+// menu so the primary button never saves a standing rule by habit.
 const (
 	scopeOnce = iota
 	scopeSession
-	scopeAlways
 )
 
-// approvalDialog asks the user about a tool call: first what yy wants to do,
-// then how far the answer reaches, then deny or allow.
+// approvalDialog asks the user about a tool call: first what yy wants to do
+// and why it asks, then how far the answer reaches, then deny or allow.
 func (a *app) approvalDialog() {
 	ui.Dialog(a.askOpen, func(panel ui.Element) {
 		panel.Style(s.Width(470), s.Padding(22), s.Gap(14), s.Background(bgCard), s.Radius(16),
@@ -32,6 +34,29 @@ func (a *app) approvalDialog() {
 		a.yyMark(tr("yy approval", "yy 的审批"))
 		ui.Text(tr("Allow this tool call?", "允许这次工具调用？")).
 			Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(fgText))
+		// The risk pill names the tier in colour, and the basis line says
+		// where the ask came from: a rule hit, the approval mode, or no rule
+		// recognizing the call so yy asks first.
+		ui.Column().Style(s.Gap(6)).Children(func() {
+			ui.Show(func() bool { return a.askRisk.Get() != approval.RiskLow }, func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Padding(2, 8), s.Radius(999),
+						s.BorderWidth(1),
+						s.BorderColor(func() s.Color { return riskColor(a.askRisk.Get()) }),
+						s.Background(bgField)).Children(func() {
+						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4),
+							s.Background(func() s.Color { return riskColor(a.askRisk.Get()) }))
+						ui.Text(func() string { return riskPillLabel(a.askRisk.Get()) }).
+							Style(s.FontSize(11.5), s.FontWeight(s.Semibold),
+								s.TextColor(func() s.Color { return riskColor(a.askRisk.Get()) }), s.MaxLines(1))
+					})
+					ui.Text(func() string { return riskPillNote(a.askRisk.Get()) }).
+						Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(2))
+				})
+			}, nil)
+			ui.Text(func() string { return basisLine(a.askBasis.Get(), a.askWhy.Get()) }).
+				Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(3))
+		})
 		// What the call will do, in the order a person asks it: which
 		// operation, on what, and where it lands.
 		ui.Column().Style(s.Gap(5)).Children(func() {
@@ -43,10 +68,6 @@ func (a *app) approvalDialog() {
 			}, nil)
 			ui.Show(func() bool { return a.askWhere.Get() != "" }, func() {
 				ui.Text(func() string { return a.askWhere.Get() }).
-					Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(3))
-			}, nil)
-			ui.Show(func() bool { return a.askWhy.Get() != "" }, func() {
-				ui.Text(func() string { return a.askWhy.Get() }).
 					Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(3))
 			}, nil)
 			// The change itself for an edit or a write: a short redacted
@@ -120,55 +141,73 @@ func (a *app) approvalDialog() {
 			ui.Text(func() string { return modeHint(a.modeShown()) }).
 				Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(2))
 		})
-		// How the call's risk tier changes the ask: high always confirms,
-		// medium comes with "don't ask again" checked for the session.
-		ui.Show(func() bool { return riskNotice(a.askRisk.Get()) != "" }, func() {
-			ui.Text(func() string { return riskNotice(a.askRisk.Get()) }).
-				Style(s.FontSize(11.5), s.MaxLines(2), s.TextColor(func() s.Color {
-					if a.askRisk.Get() == approval.RiskHigh {
-						return fgDanger
-					}
-					return fgMuted
-				}))
-		}, nil)
-		// How far the answer reaches. Calls that are never remembered or
-		// always allowed (MCP, skill scripts, browser_eval, installers,
-		// ssh_file, dangerous commands) get no choices: the dialog never
-		// offers what it cannot keep.
-		ui.Show(func() bool { return a.askRememberable.Get() || a.askAlwaysable.Get() }, func() {
+		// How far the answer reaches. Calls that are never remembered (MCP,
+		// skill scripts, browser_eval, installers, ssh_file, dangerous
+		// commands) get no choices: the dialog never offers what it cannot
+		// keep. The persistent rule lives in the options menu below, so it
+		// never becomes the button a hurried answer hits.
+		ui.Show(func() bool { return a.askRememberable.Get() }, func() {
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				ui.Text(tr("Authorization", "授权方式")).
 					Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(fgMuted))
 				ui.RadioGroup(func() {
 					a.askOption(scopeOnce, tr("Only this once", "仅允许本次"),
 						tr("Runs this one call only.", "只执行当前这次工具调用。"), nil)
-					ui.Show(func() bool { return a.askRememberable.Get() }, func() {
-						title, desc := sessionOption(a.askRisk.Get())
-						a.askOption(scopeSession, title, desc,
-							func() string {
-								if key := a.askKey.Get(); key != "" {
-									return tr("Remembers: ", "将记住：") + key
-								}
-								return ""
-							})
-					}, nil)
-					ui.Show(func() bool { return a.askAlwaysable.Get() }, func() {
-						a.askOption(scopeAlways, tr("Always allow calls like this", "始终允许这类调用"),
-							tr("Matching calls skip approval in later sessions.",
-								"以后符合相同规则的调用无需审批。"),
-							a.alwaysHint)
-					}, nil)
+					title, desc := sessionOption(a.askRisk.Get())
+					a.askOption(scopeSession, title, desc,
+						func() string {
+							if key := a.askKey.Get(); key != "" {
+								return tr("Remembers: ", "将记住：") + key
+							}
+							return ""
+						})
 				}).Label(tr("Authorization", "授权方式"))
 			})
 		}, nil)
-		ui.Row().Style(s.Justify(s.End), s.Align(s.Center), s.Gap(8), s.PaddingTop(2)).Children(func() {
-			ui.Button(tr("Deny", "拒绝")).OnClick(func() { a.askAnswer(approval.AnswerDeny) })
+		// Deny with a reason: the person's words go to the model with the
+		// refusal, the receipt and the log. Escape closes this box before
+		// the dialog (askDismiss).
+		ui.Show(func() bool { return a.askReasonOpen.Get() }, func() {
+			ui.Column().Style(s.Gap(6)).Children(func() {
+				ui.Text(tr("Why deny?", "为什么拒绝？")).
+					Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(fgMuted))
+				ui.TextArea(a.askReason).Lines(2, 4).
+					Placeholder(tr("Tell yy what to do instead", "告诉 yy 接下来该怎么做")).
+					Label(tr("Reason for denying", "拒绝理由")).
+					Style(s.Width(s.Fill), s.FontSize(12.5), s.TextColor(fgText), s.Background(bgField),
+						s.BorderWidth(1), s.BorderColor(fgBorder), s.Radius(10), s.Padding(6, 9),
+						s.CaretColor(fgAccent))
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Button(tr("Cancel", "取消")).OnClick(func() {
+						a.askReasonOpen.Set(false)
+						a.askReason.Set("")
+					})
+					ui.Button(tr("Submit deny reason", "提交拒绝理由")).OnClick(a.askAnswerDenyWithReason)
+				})
+			})
+		}, nil)
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Align(s.Center), s.Gap(8), s.PaddingTop(2)).Children(func() {
+			ui.Button(tr("Deny", "拒绝")).OnClick(func() { a.askAnswer(approval.AnswerDeny, "") })
+			ui.Show(func() bool { return !a.askReasonOpen.Get() }, func() {
+				ui.Button(tr("Deny with reason", "带理由拒绝")).OnClick(func() { a.askReasonOpen.Set(true) })
+			}, nil)
+			ui.Show(func() bool { return a.askAlwaysable.Get() }, func() {
+				ui.ButtonBase().Label(tr("More approval options", "更多审批选项")).
+					Tooltip(tr("Always allow calls like this", "始终允许这类调用")).
+					PopoverMenuButton(func(m *ui.Menu) { a.askAlwaysMenu(m) },
+						ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).
+					Style(s.Padding(6, 10), s.Gap(4), s.Radius(8), s.Cursor(s.CursorPointer),
+						s.BorderWidth(1), s.BorderColor(fgBorder), s.Background(s.Transparent),
+						s.Hover(s.Background(bgFieldHover))).
+					Children(func() {
+						ui.Text(tr("More options", "更多选项")).
+							Style(s.FontSize(12.5), s.TextColor(fgMuted))
+						ui.Icon(kit.ChevronDownIcon).Style(s.FontSize(10), s.TextColor(fgFaint))
+					})
+			}, nil)
 			ui.PrimaryButton(func() string {
-				switch a.askScope.Get() {
-				case scopeSession:
+				if a.askScope.Get() == scopeSession {
 					return tr("Allow and remember", "允许并记住")
-				case scopeAlways:
-					return tr("Always allow", "始终允许")
 				}
 				return tr("Allow", "允许")
 			}).OnClick(a.askAnswerAllow)
@@ -176,20 +215,67 @@ func (a *app) approvalDialog() {
 	})
 }
 
-// riskNotice says how the dialog asks for a call's risk tier: high always
-// confirms, medium has "don't ask again" checked by default, and low needs no
-// dialog. The wording follows the copy rules: what happens, then what the
-// person can do, with no "please" or "you can".
-func riskNotice(r approval.Risk) string {
+// askAlwaysMenu is the options menu of the approval dialog: the persistent
+// "always allow" lives here, away from the primary button, so it is picked
+// on purpose and never by habit.
+func (a *app) askAlwaysMenu(m *ui.Menu) {
+	m.Item(tr("Always allow calls like this", "始终允许这类调用")).
+		Subtitle(a.alwaysHint()).
+		OnClick(a.askAnswerAlways)
+}
+
+// riskColor is the pill's colour for a risk tier.
+func riskColor(r approval.Risk) s.Color {
 	switch r {
 	case approval.RiskHigh:
-		return tr("High risk: confirmed every time. This call can change files or run code outside the workspace.",
-			"高风险：每次都确认。此调用可能改动工作区外的文件或运行外部代码。")
+		return fgDanger
 	case approval.RiskMedium:
-		return tr("Medium risk: \"Don't ask again\" is checked. Matching calls run without asking for the rest of this session.",
-			"中风险：已默认勾选「不再提示」，本次会话内相同调用直接允许。")
+		return fgWarning
+	}
+	return fgMuted
+}
+
+// riskPillLabel is the short name on the risk pill.
+func riskPillLabel(r approval.Risk) string {
+	switch r {
+	case approval.RiskHigh:
+		return tr("High risk", "高风险")
+	case approval.RiskMedium:
+		return tr("Medium risk", "中风险")
 	}
 	return ""
+}
+
+// riskPillNote is the one-line note beside the pill: what the tier means for
+// the ask. High always confirms; medium starts with the session remember
+// suggested, so matching calls can skip the dialog for this session.
+func riskPillNote(r approval.Risk) string {
+	switch r {
+	case approval.RiskHigh:
+		return tr("Confirmed every time. Can change files or run code outside the workspace.",
+			"每次都确认。可能改动工作区外的文件或运行外部代码。")
+	case approval.RiskMedium:
+		return tr("Confirmed first; matching calls can skip this session.",
+			"首次确认；相同调用本会话内可免问。")
+	}
+	return ""
+}
+
+// basisLine says where the ask came from, in three states: a rule flagged
+// the call (naming the rule's own words), the approval mode asks before this
+// kind of call, or no rule recognized the call so yy asks first.
+func basisLine(b approval.Basis, why string) string {
+	why = strings.TrimSpace(why)
+	switch b {
+	case approval.BasisRule:
+		if why != "" {
+			return tr("Flagged by a rule: ", "规则命中：") + why
+		}
+		return tr("Flagged by a rule.", "规则命中。")
+	case approval.BasisMode:
+		return tr("Approval mode asks before this kind of call.", "当前审批模式要求先询问这类调用。")
+	}
+	return tr("No rule recognized this call, so yy asks first.", "没有规则识别这次调用，yy 先询问。")
 }
 
 // sessionOption is the title and description of the session authorization
@@ -206,7 +292,8 @@ func sessionOption(r approval.Risk) (title, desc string) {
 }
 
 // askOption is one authorization choice: a radio button with its title, what
-// the choice covers, and a hint naming the exact rule or key it would keep.
+// the choice covers, a Recommended badge when it is the suggested answer, and
+// a hint naming the exact rule or key it would keep.
 func (a *app) askOption(value int, title, desc string, hint func() string) {
 	on := func() bool { return a.askScope.Get() == value }
 	ui.RadioBase(a.askScope, value).Label(title).
@@ -239,7 +326,16 @@ func (a *app) askOption(value int, title, desc string, hint func() string) {
 				}, nil)
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-				ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(fgText))
+				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(fgText))
+					ui.Show(func() bool { return a.askSuggested.Get() == value }, func() {
+						ui.Row().Style(s.Padding(1, 6), s.Radius(6), s.Background(bgFieldHover)).
+							Children(func() {
+								ui.Text(tr("Recommended", "推荐")).
+									Style(s.FontSize(10.5), s.FontWeight(s.Medium), s.TextColor(fgAccent))
+							})
+					}, nil)
+				})
 				ui.Text(desc).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(2))
 				if hint != nil {
 					ui.Show(func() bool { return hint() != "" }, func() {

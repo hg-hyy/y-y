@@ -29,13 +29,13 @@ func guardListDecision(m Mode, name, argsJSON string) (Decision, bool) {
 		if m == Unsafe {
 			return Decision{Verdict: Allow}, true
 		}
-		return Decision{Verdict: Ask, Reason: commandRuleReason(cmdID)}, true
+		return Decision{Verdict: Ask, Reason: commandRuleReason(cmdID), Basis: BasisRule}, true
 	}
 	if netOK && netVerdict == "ask" {
 		if m == Unsafe {
 			return Decision{Verdict: Allow}, true
 		}
-		return Decision{Verdict: Ask, Reason: networkRuleReason(netID)}, true
+		return Decision{Verdict: Ask, Reason: networkRuleReason(netID), Basis: BasisRule}, true
 	}
 	return Decision{Verdict: Allow}, true
 }

@@ -12,7 +12,7 @@ import (
 
 // Approver answers a tool-approval request: the window shows its dialog, the
 // headless entry decides from its mode.
-type Approver func(context.Context, approval.Call) approval.Answer
+type Approver func(context.Context, approval.Call) approval.Reply
 
 // Sink receives what a run streams: its text (cumulative), a reset of the
 // text, and the steps of its tool calls. Headless runs pass a Sink with nil

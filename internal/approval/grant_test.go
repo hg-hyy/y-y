@@ -167,7 +167,7 @@ func TestBridgeBindsAnswersToCalls(t *testing.T) {
 	allowed := NewGrants()
 	allowBridge := &Bridge{
 		Mode:   func() Mode { return AskAll },
-		Ask:    func(context.Context, Call) Answer { return AnswerAllow },
+		Ask:    func(context.Context, Call) Reply { return Reply{Answer: AnswerAllow, Scope: ScopeOnce} },
 		Grants: allowed,
 	}
 	resp := allowBridge.Respond(context.Background(), req())
@@ -184,7 +184,7 @@ func TestBridgeBindsAnswersToCalls(t *testing.T) {
 	denied := NewGrants()
 	denyBridge := &Bridge{
 		Mode:   func() Mode { return AskAll },
-		Ask:    func(context.Context, Call) Answer { return AnswerDeny },
+		Ask:    func(context.Context, Call) Reply { return Reply{Answer: AnswerDeny} },
 		Grants: denied,
 	}
 	resp = denyBridge.Respond(context.Background(), req())

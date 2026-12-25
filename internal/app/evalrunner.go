@@ -341,17 +341,17 @@ func runEvalCaseOn(c evalpkg.Case, baseURL string) (evalpkg.Outcome, error) {
 		return evalpkg.Outcome{}, fmt.Errorf("no transcript store: %v", conv.storeErr)
 	}
 	approvals := map[string]string{}
-	ask := func(_ context.Context, call approval.Call) approval.Answer {
-		ans := approval.AnswerDeny
+	ask := func(_ context.Context, call approval.Call) approval.Reply {
+		reply := approval.Reply{Answer: approval.AnswerDeny}
 		if strings.EqualFold(strings.TrimSpace(c.Ask[call.Name]), "allow") {
-			ans = approval.AnswerAllow
+			reply = approval.Reply{Answer: approval.AnswerAllow, Scope: approval.ScopeOnce}
 		}
-		if ans == approval.AnswerAllow {
+		if reply.Answer == approval.AnswerAllow {
 			approvals[call.Name] = "allow"
 		} else {
 			approvals[call.Name] = "deny"
 		}
-		return ans
+		return reply
 	}
 	var reply strings.Builder
 	sink := runSink{

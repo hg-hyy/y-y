@@ -19,6 +19,7 @@ var (
 	fgMuted      = kit.FgMuted
 	fgFaint      = kit.FgFaint
 	fgAccent     = kit.FgAccent
+	fgWarning    = kit.FgWarning
 	fgDanger     = kit.FgDanger
 )
 
