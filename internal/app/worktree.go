@@ -412,15 +412,8 @@ func (a *app) removeWorktree(c *conversation) error {
 }
 
 // chatRoot is the folder the chat works in: its worktree when it has one,
-// otherwise its project folder, otherwise the default workspace.
+// otherwise its project folder, otherwise its own per-chat folder, otherwise
+// the default workspace. It is workDir under the name most callers use.
 func (a *app) chatRoot(c *conversation) string {
-	if c != nil && c.worktree != "" && (c.side || validWorktreeDir(c.sid, c.worktree)) {
-		return c.worktree
-	}
-	if c != nil {
-		if p := a.projectByID(c.proj); p != nil && strings.TrimSpace(p.path) != "" {
-			return p.path
-		}
-	}
-	return defaultWorkspace()
+	return a.workDir(c)
 }

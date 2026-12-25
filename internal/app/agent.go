@@ -454,12 +454,7 @@ func (a *app) workspace(ctx context.Context) tools.Workspace {
 		root = rc.root
 	} else if t := turnFrom(ctx); t != nil {
 		if c := a.conversationOf(t); c != nil {
-			if p := a.projectByID(c.proj); p != nil && p.path != "" {
-				root = p.path
-			}
-			if c.worktree != "" {
-				root = c.worktree
-			}
+			root = a.workDir(c)
 		}
 	}
 	if root == "" {

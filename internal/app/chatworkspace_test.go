@@ -1,0 +1,649 @@
+package app
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"yy/internal/memory"
+	"yy/internal/remote"
+	"yy/internal/tools"
+)
+
+// plainChatConfig is a config for a chat outside any project with the fake
+// model behind baseURL.
+func plainChatConfig(baseURL string) config {
+	return config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"}
+}
+
+// TestChatWorkspaceNaming checks the folder name of a chat: the day, a slug
+// of the title and a short id from the session id, with Windows device names
+// and overlong titles made safe.
+func TestChatWorkspaceNaming(t *testing.T) {
+	cases := []struct{ title, want string }{
+		{"Fix Login Bug", "fix-login-bug"},
+		{"修复登录问题", "修复登录问题"},
+		{"what's up?  (v2)", "what-s-up-v2"},
+		{"", "chat"},
+		{"!!!", "chat"},
+		{"CON", "chat-con"},
+		{"com1", "chat-com1"},
+		{"LPT9", "chat-lpt9"},
+		{"console", "console"},
+		{strings.Repeat("a", 40), strings.Repeat("a", 32)},
+		{strings.Repeat("a", 31) + "-b", strings.Repeat("a", 31)},
+	}
+	for _, tc := range cases {
+		if got := workspaceSlug(tc.title); got != tc.want {
+			t.Errorf("workspaceSlug(%q) = %q, want %q", tc.title, got, tc.want)
+		}
+	}
+	hex6 := regexp.MustCompile(`^[0-9a-f]{6}$`)
+	a, b := workspaceShortID("sid-one"), workspaceShortID("sid-two")
+	if !hex6.MatchString(a) {
+		t.Errorf("workspaceShortID = %q, want six hex characters", a)
+	}
+	if a != workspaceShortID("sid-one") {
+		t.Error("workspaceShortID is not stable for one session id")
+	}
+	if a == b {
+		t.Errorf("two session ids share the short id %q", a)
+	}
+	at := time.Date(2026, 12, 25, 9, 30, 0, 0, time.UTC)
+	if got, want := chatWorkspaceName("Fix Login Bug", "sid-one", at), "2026-12-25-fix-login-bug-"+a; got != want {
+		t.Errorf("chatWorkspaceName = %q, want %q", got, want)
+	}
+	if got := chatWorkspaceName("hi", "sid-one", time.Time{}); strings.HasPrefix(got, "0001-") || !strings.HasSuffix(got, "-"+a) {
+		t.Errorf("chatWorkspaceName with zero time = %q, want today's date and the short id", got)
+	}
+}
+
+// TestPerChatWorkspaceConfigDefault checks the setting is on unless the
+// config turns it off.
+func TestPerChatWorkspaceConfigDefault(t *testing.T) {
+	if !(config{}).perChatWorkspaceOn() {
+		t.Error("perChatWorkspaceOn is off by default, want on")
+	}
+	if !(config{PerChatWorkspace: boolPtr(true)}).perChatWorkspaceOn() {
+		t.Error("perChatWorkspaceOn is off when set to true")
+	}
+	if (config{PerChatWorkspace: boolPtr(false)}).perChatWorkspaceOn() {
+		t.Error("perChatWorkspaceOn is on when set to false")
+	}
+}
+
+// TestFirstSendCreatesPerChatWorkspace checks a chat outside any project
+// gets its own folder under .yy/workspaces on its first send, named after
+// the day, the title and the short id, and works in it: the meta and the
+// first message's environment name it, and a second chat with the same
+// title gets another folder.
+func TestFirstSendCreatesPerChatWorkspace(t *testing.T) {
+	isolateProfile(t)
+	fm, baseURL := newFakeModel(t, modelTurn{text: "first"}, modelTurn{text: "second"})
+	a := newTestApp(t, plainChatConfig(baseURL))
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	sendPrompt(t, tt, "make a page")
+	waitTurnDone(t, tt, a, 2)
+	c := a.cur
+	root, err := workspacesRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.wsDir == "" {
+		t.Fatalf("a new chat outside a project has no folder of its own (workDir %q)", a.workDir(c))
+	}
+	if !sameDir(filepath.Dir(c.wsDir), root) {
+		t.Errorf("chat folder %q is not a direct child of %q", c.wsDir, root)
+	}
+	base := regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-make-a-page-` + workspaceShortID(c.sid) + `$`)
+	if !base.MatchString(filepath.Base(c.wsDir)) {
+		t.Errorf("chat folder name %q, want <day>-make-a-page-%s", filepath.Base(c.wsDir), workspaceShortID(c.sid))
+	}
+	if st, err := os.Stat(c.wsDir); err != nil || !st.IsDir() {
+		t.Errorf("chat folder %q was not made: %v", c.wsDir, err)
+	}
+	if got := a.workDir(c); got != c.wsDir {
+		t.Errorf("workDir = %q, want the chat folder %q", got, c.wsDir)
+	}
+	if got := readMeta(t, c.store).Cwd; got != c.wsDir {
+		t.Errorf("meta.json cwd = %q, want the chat folder %q", got, c.wsDir)
+	}
+	first := userTextsOf(fm.bodyAt(0))[0]
+	if !strings.Contains(first, "cwd: "+c.wsDir+"\n") {
+		t.Errorf("first message does not name the chat folder %q:\n%s", c.wsDir, first)
+	}
+
+	// Another chat with the same title gets its own folder.
+	a.newChat()
+	tt.Frame()
+	sendPrompt(t, tt, "make a page")
+	waitTurnDone(t, tt, a, 2)
+	second := a.cur
+	if second.wsDir == "" || sameDir(second.wsDir, c.wsDir) {
+		t.Fatalf("second chat works in %q, want a folder of its own (first %q)", second.wsDir, c.wsDir)
+	}
+	if !sameDir(filepath.Dir(second.wsDir), root) {
+		t.Errorf("second chat folder %q is not under %q", second.wsDir, root)
+	}
+}
+
+// TestPerChatWorkspaceSurvivesRestart checks the chat's folder comes back
+// from meta.json after a restart, and that a legacy meta pointing at the
+// shared root leaves the chat there.
+func TestPerChatWorkspaceSurvivesRestart(t *testing.T) {
+	isolateProfile(t)
+	_, baseURL := newFakeModel(t, modelTurn{text: "answer"})
+	cfg := plainChatConfig(baseURL)
+	a := newTestApp(t, cfg)
+	tt := ui.NewTester(a.view, 1120, 760)
+	tt.Frame()
+	sendPrompt(t, tt, "keep this folder")
+	waitTurnDone(t, tt, a, 2)
+	sid, wsDir := a.cur.sid, a.cur.wsDir
+	if wsDir == "" {
+		t.Fatal("precondition: the chat has no folder of its own")
+	}
+	tt.Close()
+
+	b := newTestApp(t, cfg)
+	var restored *conversation
+	for _, c := range b.convs.Peek() {
+		if c.sid == sid {
+			restored = c
+		}
+	}
+	if restored == nil {
+		t.Fatal("the chat did not come back after a restart")
+	}
+	if restored.wsDir != wsDir {
+		t.Errorf("restored chat works in %q, want %q", restored.wsDir, wsDir)
+	}
+	if got := b.workDir(restored); got != wsDir {
+		t.Errorf("restored workDir = %q, want %q", got, wsDir)
+	}
+
+	// A legacy chat whose meta still says the shared root stays there.
+	shared := defaultWorkspace()
+	m := readMeta(t, restored.store)
+	m.Cwd = shared
+	raw, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(sessionDirOf(t, sid), "meta.json"), string(raw)+"\n")
+	d := newTestApp(t, cfg)
+	for _, c := range d.convs.Peek() {
+		if c.sid == sid {
+			if c.wsDir != "" {
+				t.Errorf("legacy chat got the folder %q", c.wsDir)
+			}
+			if got := d.workDir(c); !sameDir(got, shared) {
+				t.Errorf("legacy chat works in %q, want the shared root %q", got, shared)
+			}
+			return
+		}
+	}
+	t.Fatal("the chat is gone after the second restart")
+}
+
+// TestRestoredWorkspaceDirValidation checks only a chat's own folder under
+// workspaces/ is restored from meta.json: the shared root, the workspaces
+// root itself, a nested folder, a project folder and another chat's folder
+// are refused.
+func TestRestoredWorkspaceDirValidation(t *testing.T) {
+	isolateProfile(t)
+	root, err := workspacesRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := "1700000000000000000-7"
+	short := workspaceShortID(sid)
+	own := filepath.Join(root, "2026-12-25-hello-"+short)
+	otherID := workspaceShortID("another-chat")
+	if otherID == short {
+		otherID = workspaceShortID("another-chat-2")
+	}
+	cases := []struct {
+		name, cwd, want string
+	}{
+		{"own folder", own, own},
+		{"shared root", defaultWorkspace(), ""},
+		{"workspaces root", root, ""},
+		{"another chat", filepath.Join(root, "2026-12-25-hello-"+otherID), ""},
+		{"nested", filepath.Join(root, "sub", "2026-12-25-hello-"+short), ""},
+		{"project folder", t.TempDir(), ""},
+		{"empty", "", ""},
+	}
+	for _, tc := range cases {
+		if got := restoredWorkspaceDir(sid, tc.cwd); got != tc.want {
+			t.Errorf("%s: restoredWorkspaceDir(%q) = %q, want %q", tc.name, tc.cwd, got, tc.want)
+		}
+	}
+}
+
+// TestOldChatStaysInSharedWorkspace checks a chat that already has a
+// transcript but no folder of its own keeps working in the shared root when
+// a new message is sent.
+func TestOldChatStaysInSharedWorkspace(t *testing.T) {
+	isolateProfile(t)
+	_, baseURL := newFakeModel(t, modelTurn{text: "one"}, modelTurn{text: "two"})
+	a := newTestApp(t, plainChatConfig(baseURL))
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	sendPrompt(t, tt, "first question")
+	waitTurnDone(t, tt, a, 2)
+	c := a.cur
+	if c.wsDir == "" {
+		t.Fatal("precondition: a new chat gets its own folder")
+	}
+	// Make it look like a chat from before per-chat folders: its transcript
+	// exists and its meta names the shared root.
+	shared := defaultWorkspace()
+	c.wsDir = ""
+	m := readMeta(t, c.store)
+	m.Cwd = shared
+	raw, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(sessionDirOf(t, c.sid), "meta.json"), string(raw)+"\n")
+
+	sendPrompt(t, tt, "follow up")
+	waitTurnDone(t, tt, a, 4)
+	if c.wsDir != "" {
+		t.Errorf("old chat got its own folder %q", c.wsDir)
+	}
+	if got := a.workDir(c); !sameDir(got, shared) {
+		t.Errorf("old chat works in %q, want the shared root %q", got, shared)
+	}
+	if got := readMeta(t, c.store).Cwd; !sameDir(got, shared) {
+		t.Errorf("old chat meta cwd = %q, want the shared root %q", got, shared)
+	}
+}
+
+// TestProjectAndWorktreeChatsKeepTheirFolder checks a chat in a project or a
+// worktree never gets a folder of its own, and a config with the setting off
+// leaves a plain chat in the shared root.
+func TestProjectAndWorktreeChatsKeepTheirFolder(t *testing.T) {
+	t.Run("project chat", func(t *testing.T) {
+		isolateProfile(t)
+		dir := t.TempDir()
+		_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+		a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+		sendAndWait(t, tt, a, "hello")
+		c := a.cur
+		if c.wsDir != "" {
+			t.Errorf("project chat got a folder of its own %q", c.wsDir)
+		}
+		if got := a.workDir(c); !sameDir(got, dir) {
+			t.Errorf("project chat works in %q, want the project %q", got, dir)
+		}
+		assertNoWorkspaces(t)
+	})
+
+	t.Run("worktree chat", func(t *testing.T) {
+		isolateProfile(t)
+		wt := t.TempDir()
+		_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+		a := newTestApp(t, plainChatConfig(baseURL))
+		tt := ui.NewTester(a.view, 1120, 760)
+		defer tt.Close()
+		tt.Frame()
+		a.cur.worktree = wt
+		sendPrompt(t, tt, "hello")
+		waitTurnDone(t, tt, a, 2)
+		c := a.cur
+		if c.wsDir != "" {
+			t.Errorf("worktree chat got a folder of its own %q", c.wsDir)
+		}
+		if got := a.workDir(c); !sameDir(got, wt) {
+			t.Errorf("worktree chat works in %q, want the worktree %q", got, wt)
+		}
+		assertNoWorkspaces(t)
+	})
+
+	t.Run("setting off", func(t *testing.T) {
+		isolateProfile(t)
+		_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+		cfg := plainChatConfig(baseURL)
+		cfg.PerChatWorkspace = boolPtr(false)
+		a := newTestApp(t, cfg)
+		tt := ui.NewTester(a.view, 1120, 760)
+		defer tt.Close()
+		tt.Frame()
+		sendPrompt(t, tt, "hello")
+		waitTurnDone(t, tt, a, 2)
+		c := a.cur
+		shared := defaultWorkspace()
+		if c.wsDir != "" {
+			t.Errorf("chat with the setting off got a folder of its own %q", c.wsDir)
+		}
+		if got := a.workDir(c); !sameDir(got, shared) {
+			t.Errorf("chat with the setting off works in %q, want the shared root %q", got, shared)
+		}
+		if got := readMeta(t, c.store).Cwd; !sameDir(got, shared) {
+			t.Errorf("chat with the setting off wrote meta cwd %q, want %q", got, shared)
+		}
+		assertNoWorkspaces(t)
+	})
+}
+
+// assertNoWorkspaces fails when any per-chat folder was made.
+func assertNoWorkspaces(t *testing.T) {
+	t.Helper()
+	root, err := workspacesRoot()
+	if err != nil {
+		return
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return
+		}
+		t.Fatalf("read %s: %v", root, err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("per-chat folders were made: %v", entries)
+	}
+}
+
+// TestSideChatInheritsParentWorkspace checks a side chat reads the folder of
+// its main chat, and a side chat of a legacy chat stays in the shared root.
+func TestSideChatInheritsParentWorkspace(t *testing.T) {
+	isolateProfile(t)
+	_, baseURL := newFakeModel(t, modelTurn{text: "main answer"}, modelTurn{text: "side answer"})
+	a := newTestApp(t, plainChatConfig(baseURL))
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	sendPrompt(t, tt, "fix the bug")
+	waitTurnDone(t, tt, a, 2)
+	main := a.cur
+	if main.wsDir == "" {
+		t.Fatal("precondition: the main chat has no folder of its own")
+	}
+	a.sideCommand("/side", "why did it fail?")
+	if a.cur == nil || !a.cur.side {
+		t.Fatal("the side chat did not open")
+	}
+	side := a.cur
+	if side.wsDir != main.wsDir {
+		t.Errorf("side chat works in %q, want the main chat's folder %q", side.wsDir, main.wsDir)
+	}
+	if got := a.workDir(side); got != main.wsDir {
+		t.Errorf("side chat workDir = %q, want %q", got, main.wsDir)
+	}
+	waitTurnDone(t, tt, a, 2)
+	a.sideCommand("/side", "off")
+	tt.Frame()
+	if _, err := os.Stat(main.wsDir); err != nil {
+		t.Errorf("closing the side chat removed the main chat's folder: %v", err)
+	}
+
+	// A side chat opened beside a legacy chat stays in the shared root.
+	legacy := a.newConversationIn(0)
+	legacySide := a.openSideChat(legacy)
+	if legacySide == nil {
+		t.Fatal("the side chat of a legacy chat did not open")
+	}
+	if legacySide.wsDir != "" {
+		t.Errorf("side chat of a legacy chat got the folder %q", legacySide.wsDir)
+	}
+	if got := a.workDir(legacySide); !sameDir(got, defaultWorkspace()) {
+		t.Errorf("side chat of a legacy chat works in %q, want the shared root", got)
+	}
+	a.removeSide(legacySide)
+}
+
+// TestRemoteChatStaysInSharedWorkspace checks a chat the phone starts stays
+// in the shared workspace root, and a desktop message in it does not move it
+// into a folder of its own.
+func TestRemoteChatStaysInSharedWorkspace(t *testing.T) {
+	isolateProfile(t)
+	_, baseURL := newFakeModel(t, modelTurn{text: "phone answer"})
+	a := newTestApp(t, plainChatConfig(baseURL))
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	c := a.newConversationIn(0)
+	io := newFakeTurnIO()
+	queued, err := a.beginRemoteSend(c, "from the phone", io)
+	if err != nil || queued {
+		t.Fatalf("beginRemoteSend = queued %t, err %v; want a started turn", queued, err)
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) && !io.has(remote.EventTurnDone) {
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !io.has(remote.EventTurnDone) {
+		t.Fatalf("the remote turn did not finish; events=%+v", io.events)
+	}
+	shared := defaultWorkspace()
+	if !c.remote {
+		t.Error("the remote chat is not marked remote")
+	}
+	if c.wsDir != "" {
+		t.Errorf("remote chat got a folder of its own %q", c.wsDir)
+	}
+	if got := a.conversationRoot(c); !sameDir(got, shared) {
+		t.Errorf("remote chat root = %q, want the shared root %q", got, shared)
+	}
+	if got := a.workDir(c); !sameDir(got, shared) {
+		t.Errorf("remote chat works in %q, want the shared root %q", got, shared)
+	}
+	a.ensureChatWorkspace(c)
+	if c.wsDir != "" {
+		t.Errorf("a desktop message moved the remote chat into %q", c.wsDir)
+	}
+	assertNoWorkspaces(t)
+}
+
+// TestWorkspaceScopeSharesMemoryAcrossChats checks chats in their own
+// folders share the shared workspace's memory scope: a note written for that
+// scope shows up in the first message of every plain chat.
+func TestWorkspaceScopeSharesMemoryAcrossChats(t *testing.T) {
+	isolateProfile(t)
+	scope := workspaceScope()
+	if scope == "" {
+		t.Fatal("workspaceScope is empty")
+	}
+	if want := memoryProjectFor(defaultWorkspace(), tools.GitRoot(defaultWorkspace())); scope != want {
+		t.Fatalf("workspaceScope = %q, want the shared workspace's project %q", scope, want)
+	}
+	store := testMemoryStore(t)
+	writeMemory(t, store, memory.Project, scope, "ws-note", "Workspace note", "Shared by every plain chat.")
+	fm, baseURL := newFakeModel(t, modelTurn{text: "one"}, modelTurn{text: "two"})
+	cfg := plainChatConfig(baseURL)
+	withMemory(&cfg)
+	a := newTestApp(t, cfg)
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	sendPrompt(t, tt, "tell me about ws-note")
+	waitTurnDone(t, tt, a, 2)
+	c := a.cur
+	if c.wsDir == "" {
+		t.Fatal("precondition: the chat has no folder of its own")
+	}
+	f := a.folderFor(c)
+	if f.cwd != c.wsDir {
+		t.Errorf("folderFor cwd = %q, want the chat folder %q", f.cwd, c.wsDir)
+	}
+	if f.project != scope {
+		t.Errorf("folderFor project = %q, want the shared workspace scope %q", f.project, scope)
+	}
+	first := userTextsOf(fm.bodyAt(0))[0]
+	for _, want := range []string{"<memory>", "ws-note", store.ProjectDir(scope)} {
+		if !strings.Contains(first, want) {
+			t.Errorf("first chat lacks %q in its memory block:\n%s", want, first)
+		}
+	}
+
+	a.newChat()
+	tt.Frame()
+	sendPrompt(t, tt, "ws-note again")
+	waitTurnDone(t, tt, a, 2)
+	if a.cur.wsDir == "" || sameDir(a.cur.wsDir, c.wsDir) {
+		t.Fatalf("second chat works in %q, want another folder (first %q)", a.cur.wsDir, c.wsDir)
+	}
+	second := userTextsOf(fm.bodyAt(1))[0]
+	if !strings.Contains(second, "ws-note") || !strings.Contains(second, store.ProjectDir(scope)) {
+		t.Errorf("second chat does not share the workspace memory:\n%s", second)
+	}
+}
+
+// TestReleaseChatWorkspace checks an empty folder of a chat is removed and a
+// folder with files is kept and reported; folders outside workspaces/ are
+// never touched.
+func TestReleaseChatWorkspace(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "http://127.0.0.1:1/v1", APIKey: "test", Model: "m", Theme: "dark"})
+	root, err := workspacesRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	empty := filepath.Join(root, "2026-12-25-empty-"+workspaceShortID("empty-sid"))
+	if err := os.MkdirAll(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if kept := a.releaseChatWorkspace(&conversation{sid: "empty-sid", wsDir: empty}); kept != "" {
+		t.Errorf("empty folder reported as kept: %q", kept)
+	}
+	if _, err := os.Stat(empty); !os.IsNotExist(err) {
+		t.Errorf("empty folder %q was not removed: %v", empty, err)
+	}
+
+	keptDir := filepath.Join(root, "2026-12-25-work-"+workspaceShortID("work-sid"))
+	if err := os.MkdirAll(keptDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	note := filepath.Join(keptDir, "notes.md")
+	if err := os.WriteFile(note, []byte("keep me\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.releaseChatWorkspace(&conversation{sid: "work-sid", wsDir: keptDir}); !sameDir(got, keptDir) {
+		t.Errorf("folder with files: releaseChatWorkspace = %q, want %q", got, keptDir)
+	}
+	if _, err := os.Stat(note); err != nil {
+		t.Errorf("folder with files lost its file: %v", err)
+	}
+
+	outside := t.TempDir()
+	if got := a.releaseChatWorkspace(&conversation{sid: "x", wsDir: outside}); got != "" {
+		t.Errorf("folder outside workspaces reported as kept: %q", got)
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Errorf("folder outside workspaces was touched: %v", err)
+	}
+	if got := a.releaseChatWorkspace(nil); got != "" {
+		t.Errorf("nil chat reported as kept: %q", got)
+	}
+	if got := a.releaseChatWorkspace(&conversation{}); got != "" {
+		t.Errorf("chat without a folder reported as kept: %q", got)
+	}
+}
+
+// TestDeleteChatKeepsItsWorkingFolder checks deleting a chat never deletes
+// the files it wrote: a folder with files stays, an empty one is removed.
+func TestDeleteChatKeepsItsWorkingFolder(t *testing.T) {
+	isolateProfile(t)
+	_, baseURL := newFakeModel(t, modelTurn{text: "answer"}, modelTurn{text: "answer"})
+	a := newTestApp(t, plainChatConfig(baseURL))
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	sendPrompt(t, tt, "write a note")
+	waitTurnDone(t, tt, a, 2)
+	c := a.cur
+	if c.wsDir == "" {
+		t.Fatal("precondition: the chat has no folder of its own")
+	}
+	note := filepath.Join(c.wsDir, "note.txt")
+	if err := os.WriteFile(note, []byte("keep me\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.deleteConversation(c)
+	tt.Frame()
+	if _, err := os.Stat(note); err != nil {
+		t.Errorf("deleting the chat removed its file: %v", err)
+	}
+	if _, err := os.Stat(c.wsDir); err != nil {
+		t.Errorf("deleting the chat removed its folder with files: %v", err)
+	}
+
+	// A chat whose folder stayed empty leaves no folder behind.
+	a.newChat()
+	tt.Frame()
+	sendPrompt(t, tt, "write nothing")
+	waitTurnDone(t, tt, a, 2)
+	emptyChat := a.cur
+	if emptyChat.wsDir == "" {
+		t.Fatal("precondition: the second chat has no folder of its own")
+	}
+	emptyDir := emptyChat.wsDir
+	if entries, err := os.ReadDir(emptyDir); err != nil || len(entries) != 0 {
+		t.Fatalf("precondition: new chat folder %q is not empty: %v (%v)", emptyDir, entries, err)
+	}
+	a.deleteConversation(emptyChat)
+	tt.Frame()
+	if _, err := os.Stat(emptyDir); !os.IsNotExist(err) {
+		t.Errorf("empty chat folder %q survived the delete: %v", emptyDir, err)
+	}
+}
+
+// TestHandoverWritesChatFolderAndSharedCopy checks /handover writes
+// handover.md into the chat's own folder and leaves the same copy in the
+// shared workspace root for the next new chat.
+func TestHandoverWritesChatFolderAndSharedCopy(t *testing.T) {
+	isolateProfile(t)
+	_, baseURL := newFakeModel(t,
+		modelTurn{text: "first answer"},
+		modelTurn{text: handoverAnswer},
+	)
+	a := newTestApp(t, plainChatConfig(baseURL))
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	sendPrompt(t, tt, "work on the task")
+	waitTurnDone(t, tt, a, 2)
+	wsDir := a.cur.wsDir
+	if wsDir == "" {
+		t.Fatal("precondition: the chat has no folder of its own")
+	}
+	sendTurn(t, tt, a, "/handover")
+	own := filepath.Join(wsDir, handoverName)
+	raw, err := os.ReadFile(own)
+	if err != nil {
+		t.Fatalf("/handover did not write handover.md in the chat folder: %v (notice %q)", err, lastReplyText(a))
+	}
+	if !strings.Contains(string(raw), "Ship the /handover command.") {
+		t.Errorf("handover.md lacks the answer:\n%s", raw)
+	}
+	shared := filepath.Join(defaultWorkspace(), handoverName)
+	sharedRaw, err := os.ReadFile(shared)
+	if err != nil {
+		t.Fatalf("/handover left no copy in the shared root %q: %v", shared, err)
+	}
+	if string(sharedRaw) != string(raw) {
+		t.Error("the shared root copy differs from the chat's handover.md")
+	}
+	if notice := lastReplyText(a); !strings.Contains(notice, own) {
+		t.Errorf("/handover notice = %q, want the written path %q", notice, own)
+	}
+}

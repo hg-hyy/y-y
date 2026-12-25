@@ -11,26 +11,16 @@ package app
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"yy/internal/workspacelock"
 )
 
 // turnRoot is the folder a turn of c works in: its worktree when it has one,
-// otherwise its project folder, otherwise the default workspace. It is the
-// root ask() gives the run's tools and the folder the workspace lock guards.
+// otherwise its project folder, otherwise its own per-chat folder, otherwise
+// the default workspace. It is the root ask() gives the run's tools and the
+// folder the workspace lock guards.
 func (a *app) turnRoot(c *conversation) string {
-	if c == nil {
-		return defaultWorkspace()
-	}
-	root := defaultWorkspace()
-	if p := a.projectByID(c.proj); p != nil && strings.TrimSpace(p.path) != "" {
-		root = p.path
-	}
-	if c.worktree != "" {
-		root = c.worktree
-	}
-	return root
+	return a.workDir(c)
 }
 
 // lockTurnWorkspace runs fn with the workspace lock of t's chat held. A side

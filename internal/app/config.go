@@ -139,6 +139,10 @@ type config struct {
 	// TrashSessions keeps a deleted chat in the sessions trash folder; unset
 	// means on, so only false removes a chat outright.
 	TrashSessions *bool `json:"trashSessions,omitempty"`
+	// PerChatWorkspace gives each chat without a project its own working
+	// folder under %USERPROFILE%\.yy\workspaces; unset means on, so only
+	// false puts new chats back in the shared workspace root.
+	PerChatWorkspace *bool `json:"per_chat_workspace,omitempty"`
 	// CheckUpdates looks for a newer version when yy starts; unset means
 	// on.
 	CheckUpdates *bool `json:"checkUpdates,omitempty"`
@@ -270,6 +274,13 @@ func (c config) sandboxMode() sandbox.Mode {
 
 // trashSessions reports whether deleting a chat moves it to the trash folder.
 func (c config) trashSessions() bool { return c.TrashSessions == nil || *c.TrashSessions }
+
+// perChatWorkspaceOn reports whether a chat without a project gets its own
+// working folder under workspaces/; unset means on, so only an explicit
+// false puts new chats back in the shared workspace root.
+func (c config) perChatWorkspaceOn() bool {
+	return c.PerChatWorkspace == nil || *c.PerChatWorkspace
+}
 
 // checkUpdates reports whether yy looks for updates when it starts.
 func (c config) checkUpdates() bool { return c.CheckUpdates == nil || *c.CheckUpdates }
@@ -419,6 +430,7 @@ func loadConfig() config {
 	cfg.FollowUps = stored.FollowUps
 	cfg.ShowFileEdits = stored.ShowFileEdits
 	cfg.Minimap = stored.Minimap
+	cfg.PerChatWorkspace = stored.PerChatWorkspace
 	cfg.Window = stored.Window
 	if stored.Approval != "" {
 		cfg.Approval = approval.ParseStored(stored.Approval).String()

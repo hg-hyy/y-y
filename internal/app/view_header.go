@@ -3,6 +3,7 @@
 package app
 
 import (
+	"path/filepath"
 	"runtime"
 
 	s "github.com/egoist/mygo/style"
@@ -53,6 +54,9 @@ func (a *app) header() {
 		// The branch the chat's files live on, when its project is a git
 		// repository: the worktree's branch, or the project's current one.
 		a.branchBadgeView()
+		// The folder the chat works in, by name; its full path is in the
+		// tooltip and a click opens it in the system's file manager.
+		a.folderBadgeView()
 		ui.Spacer()
 		// The panel carries the button while it shows: the same place, just
 		// before the window's controls.
@@ -72,6 +76,32 @@ func (a *app) chatName() string {
 		return ""
 	}
 	return convTitle(a.cur.title.Get())
+}
+
+// folderBadgeView is the header pill naming the folder the chat works in:
+// the folder's name, its full path in the tooltip; a click opens it in the
+// system's file manager.
+func (a *app) folderBadgeView() {
+	dir := func() string {
+		_ = a.active.Get()
+		// A new chat gets its folder as its first message is sent, before
+		// the turn is added: reading the turns makes the header redraw then.
+		_ = a.turns.Get()
+		return a.workDir(a.cur)
+	}
+	ui.Show(func() bool { return dir() != "" }, func() {
+		ui.ButtonBase().
+			Label(func() string { return filepath.Base(dir()) }).
+			Tooltip(func() string { return dir() }).
+			OnClick(func() { a.openFolderExternally(dir()) }).
+			Style(s.Padding(2, 7), s.Gap(4), s.Radius(999), s.Background(bgField),
+				s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
+			Children(func() {
+				ui.Icon(kit.FolderIcon).Style(s.FontSize(11), s.TextColor(fgMuted))
+				ui.Text(func() string { return filepath.Base(dir()) }).
+					Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(1), s.MaxWidth(180))
+			})
+	}, nil)
 }
 
 // iconButton is a square button holding one icon.

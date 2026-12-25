@@ -30,13 +30,14 @@ type uiPrefs struct {
 	locateChat  *ui.Signal[ui.KeyShortcut]
 	voiceToggle *ui.Signal[ui.KeyShortcut]
 	// shortcutFilter narrows the shortcut rows of the General page.
-	shortcutFilter *ui.Signal[string]
-	persona        *ui.Signal[string]
-	agentsMD       *ui.Signal[string]
-	agentsPath     *ui.Signal[string]
-	followUps      *ui.Signal[bool]
-	showFileEdits  *ui.Signal[bool]
-	minimap        *ui.Signal[bool]
+	shortcutFilter   *ui.Signal[string]
+	persona          *ui.Signal[string]
+	agentsMD         *ui.Signal[string]
+	agentsPath       *ui.Signal[string]
+	followUps        *ui.Signal[bool]
+	showFileEdits    *ui.Signal[bool]
+	minimap          *ui.Signal[bool]
+	perChatWorkspace *ui.Signal[bool]
 }
 
 // prefsUI returns the form signals, making them on first use from the
@@ -64,6 +65,7 @@ func (a *app) prefsUI() *uiPrefs {
 		p.followUps = ui.NewSignal(cfg.followUpsOn())
 		p.showFileEdits = ui.NewSignal(cfg.showFileEdits())
 		p.minimap = ui.NewSignal(cfg.minimapOn())
+		p.perChatWorkspace = ui.NewSignal(cfg.perChatWorkspaceOn())
 	})
 	return p
 }
@@ -89,6 +91,7 @@ func (a *app) openPrefs() {
 	p.followUps.Set(a.cfg.followUpsOn())
 	p.showFileEdits.Set(a.cfg.showFileEdits())
 	p.minimap.Set(a.cfg.minimapOn())
+	p.perChatWorkspace.Set(a.cfg.perChatWorkspaceOn())
 	path := a.folderFor(a.cur).userFile()
 	p.agentsPath.Set(path)
 	p.agentsMD.Set(readAgentsMD(path))
@@ -117,6 +120,8 @@ func (a *app) savePrefs(cfg *config) {
 	cfg.ShowFileEdits = &showFileEdits
 	minimap := p.minimap.Peek()
 	cfg.Minimap = &minimap
+	perChatWorkspace := p.perChatWorkspace.Peek()
+	cfg.PerChatWorkspace = &perChatWorkspace
 }
 
 // resetShortcutForm puts every shortcut field of the settings back to its

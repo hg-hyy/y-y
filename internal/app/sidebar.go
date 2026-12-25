@@ -300,6 +300,9 @@ func (a *app) convMenu(c *conversation, open *ui.Signal[bool]) {
 			m.Item(tr("Rename…", "重命名…")).OnClick(func() { a.renameConversation(c) })
 			m.Item(tr("Pin to top", "置顶")).Checked(c.pinned).OnClick(func() { a.pinConversation(c) })
 			m.Separator()
+			m.Item(tr("Open working folder", "打开工作目录")).OnClick(func() { a.openFolderExternally(a.workDir(c)) })
+			m.Item(tr("Copy folder path", "复制路径")).OnClick(func() { a.copyChatWorkspace(c) })
+			m.Separator()
 			m.Item(tr("Delete", "删除")).Danger().OnClick(func() { a.deleteConversation(c) })
 		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}, Open: open}).
 		Style(s.Width(22), s.Height(22), s.Radius(6), s.Cursor(s.CursorPointer),

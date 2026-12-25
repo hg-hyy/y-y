@@ -534,7 +534,14 @@ cmd/yyrelay 142 70
 # summaryEditDialog, summaryMessage, summaryEditParts, summaryEditMessage,
 # validateSummaryEdit), the Edit summary row in contextdetail.go, summaryEdit
 # on app in view.go and summaryedit_test.go.
-internal/app 51040 51716
+# internal/app prod 51040 -> 51355, test 51716 -> 52574: per-chat working
+# folders under .yy/workspaces (chatworkspace.go: workDir,
+# ensureChatWorkspace, chatWorkspaceName, workspaceSlug, restoredWorkspaceDir,
+# workspaceScope, copyChatWorkspace, releaseChatWorkspace; chatdelete.go split
+# out of conversations.go; folder badge in view_header.go, menu items in
+# sidebar.go, the switch in prefs.go/generalsettings.go/settingsindex.go),
+# with chatworkspace_test.go and chatworkspace_ui_test.go.
+internal/app 51355 52574
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1156,7 +1163,10 @@ internal/resilience 673 566
 # rule, nested .env, gcloud config and named SSH keys are covered, with tests.
 # internal/sandbox prod 1474 -> 1563, test 993 -> 1015: adversarial review fixes: Windows junction resolution by handle (A3) with tests.
 # internal/sandbox test 1015 -> 1021: B0 CI green - rule tests build paths with filepath.Join so they hold on Windows and Linux.
-internal/sandbox 1563 1021
+# internal/sandbox prod 1563 -> 1567, test 1021 -> 1030: per-chat working
+# folders under .yy/workspaces are let through by a built-in floor rule
+# (floor-yy-workspaces: read and write allow, delete ask), with tests.
+internal/sandbox 1567 1030
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
 # internal/session prod 774 -> 907, test 676 -> 790: long-running harness S2

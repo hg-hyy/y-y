@@ -207,13 +207,14 @@ func TestResolveDeniesLinkEscape(t *testing.T) {
 
 // TestCheckWriteRefusesYYDataInEveryMode locks the file-layer rule: no tool
 // writes yy's own config, hooks, approvals, auth or session files, whatever
-// the sandbox mode; the workspace and worktrees folders stay writable.
+// the sandbox mode; the workspace, per-chat workspaces and worktrees folders
+// stay writable.
 func TestCheckWriteRefusesYYDataInEveryMode(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("HOME", home)
 	yy := filepath.Join(home, ".yy")
-	for _, d := range []string{filepath.Join(yy, "workspace"), filepath.Join(yy, "worktrees"), filepath.Join(yy, "sessions", "s1")} {
+	for _, d := range []string{filepath.Join(yy, "workspace"), filepath.Join(yy, "workspaces"), filepath.Join(yy, "worktrees"), filepath.Join(yy, "sessions", "s1")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -253,11 +254,13 @@ func TestCheckWriteRefusesYYDataInEveryMode(t *testing.T) {
 			t.Errorf("mode %s: CheckRead(config.json) was allowed, want a floor refusal", mode)
 		}
 	}
-	// The workspace and worktrees folders under ~/.yy stay writable.
+	// The workspace, per-chat workspaces and worktrees folders under ~/.yy
+	// stay writable.
 	for _, mode := range []Mode{Off, DangerFullAccess} {
 		g := Guard{Mode: mode, Root: root}
 		for _, p := range []string{
 			filepath.Join(yy, "workspace", "notes.txt"),
+			filepath.Join(yy, "workspaces", "2026-01-01-chat-abcdef", "a.txt"),
 			filepath.Join(yy, "worktrees", "c1", "a.txt"),
 		} {
 			if _, err := g.CheckWrite(p); err != nil {
@@ -268,6 +271,10 @@ func TestCheckWriteRefusesYYDataInEveryMode(t *testing.T) {
 	ws := Guard{Mode: WorkspaceWrite, Root: filepath.Join(yy, "workspace")}
 	if _, err := ws.CheckWrite("notes.txt"); err != nil {
 		t.Errorf("write inside the default workspace was denied: %v", err)
+	}
+	chatWS := Guard{Mode: WorkspaceWrite, Root: filepath.Join(yy, "workspaces", "2026-01-01-chat-abcdef")}
+	if _, err := chatWS.CheckWrite("index.html"); err != nil {
+		t.Errorf("write inside a per-chat workspace was denied: %v", err)
 	}
 }
 

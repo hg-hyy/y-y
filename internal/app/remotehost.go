@@ -65,13 +65,7 @@ func (a *app) conversationRoot(c *conversation) string {
 	if c == nil {
 		return ""
 	}
-	if c.worktree != "" {
-		return c.worktree
-	}
-	if p := a.projectByID(c.proj); p != nil && p.path != "" {
-		return p.path
-	}
-	return defaultWorkspace()
+	return a.workDir(c)
 }
 
 // onUI runs fn on the window thread when there is a window, and directly in
@@ -259,6 +253,9 @@ func (h *appRemoteHost) Ask(ctx context.Context, req remote.AskRequest, io remot
 // prompt waits in the chat's single remote slot (queued=true); a second one
 // while that slot is taken answers remote.ErrBusy.
 func (a *app) beginRemoteSend(c *conversation, text string, io remote.TurnIO) (queued bool, err error) {
+	// A chat the phone starts or writes to stays in the shared workspace root
+	// the phone sees, not in a per-chat folder.
+	c.remote = true
 	if c.busy {
 		if a.remoteQueued == nil {
 			a.remoteQueued = map[int]*remoteQueued{}

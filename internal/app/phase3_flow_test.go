@@ -312,8 +312,11 @@ func TestTrustPromptAndContextBlock(t *testing.T) {
 		if !strings.HasPrefix(first, "<context>\n<environment>\n") {
 			t.Fatalf("first message has no context block:\n%s", first)
 		}
-		if wantCwd := filepath.Join(home, ".yy", "workspace"); !strings.Contains(first, "cwd: "+wantCwd+"\n") {
-			t.Errorf("environment cwd is not the default workspace %q:\n%s", wantCwd, first)
+		if wantCwd := a.workDir(a.cur); !strings.Contains(first, "cwd: "+wantCwd+"\n") {
+			t.Errorf("environment cwd is not the chat's own folder %q:\n%s", wantCwd, first)
+		}
+		if dir := a.workDir(a.cur); !strings.HasPrefix(dir, filepath.Join(home, ".yy", "workspaces")+string(filepath.Separator)) {
+			t.Errorf("plain chat works in %q, want a folder under .yy/workspaces", dir)
 		}
 		if !strings.HasSuffix(first, "</context>\n\nhello") {
 			t.Errorf("context block does not end before the message:\n%q", first)

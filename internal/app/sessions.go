@@ -85,6 +85,7 @@ func (a *app) restoreSessions() {
 			id:             a.convSeq,
 			sid:            info.ID,
 			proj:           proj,
+			wsDir:          restoredWorkspaceDir(info.ID, info.Meta.Cwd),
 			pinned:         info.Meta.Pinned,
 			title:          ui.NewSignal(title),
 			began:          began,
@@ -123,11 +124,10 @@ func (a *app) fillMeta(c *conversation, m *transcript.Meta) {
 		m.Title = c.title.Peek()
 	}
 	m.ProjectPath = ""
-	m.Cwd = defaultWorkspace()
+	m.Cwd = a.workDir(c)
 	m.Trusted = true
 	if p := a.projectByID(c.proj); p != nil && p.path != "" {
 		m.ProjectPath = p.path
-		m.Cwd = p.path
 		m.Trusted = p.trusted
 	}
 	m.Pinned = c.pinned

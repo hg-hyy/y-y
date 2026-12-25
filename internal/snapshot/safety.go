@@ -102,13 +102,13 @@ func within(root, p string) bool {
 
 // yyDataPath reports whether p is inside yy's own data folder (~/.yy) and
 // not inside one of the folders that are ordinary workspaces: the default
-// workspace and the chats' worktrees.
+// workspace, the per-chat workspaces and the chats' worktrees.
 func yyDataPath(p string) bool {
 	home, err := yyhome.Dir()
 	if err != nil || home == "" || !within(home, p) {
 		return false
 	}
-	for _, ok := range []string{"workspace", "worktrees"} {
+	for _, ok := range []string{"workspace", "workspaces", "worktrees"} {
 		if within(filepath.Join(home, ok), p) {
 			return false
 		}

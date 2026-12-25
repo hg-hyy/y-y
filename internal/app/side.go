@@ -136,6 +136,7 @@ func (a *app) openSideChat(parent *conversation) *conversation {
 		finished:       ui.NewSignal(false),
 		side:           true,
 		sideParent:     parent.id,
+		wsDir:          parent.wsDir,
 		worktree:       parent.worktree,
 		worktreeBranch: parent.worktreeBranch,
 		worktreeBase:   parent.worktreeBase,

@@ -2480,3 +2480,27 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向 8 项测试通过；变异探针 4 项 RED 后还原；`archtest` 与 `verify_fast.py` 全绿；全量测试按分步方式（`internal/app` 单独 `-timeout 30m`，942.8 s；其余 44 包 `-p 2`；`mobile` 在其目录）在提交 `434b318` 后运行：除既有时间相关偶发失败 `TestStepInlineDiffCapsAt20`（`tt.HasText("21")` 命中消息时间「21:55」，与本改动无关）外全部通过，`mobile` 通过。
 
 **遗留**：可选的「会话补充说明」（额外文本拼在系统提示词尾部、随会话保存）另拆一批待用户决定；系统提示词自由编辑与中间轮次消息删改明确不做；并行会话的 `docs/README.md`、`docs/registry.json`、research 文档与根目录报告未触碰。
+
+## §168 2026-12-25 每个聊天独立工作目录
+
+**起因**：无项目聊天的文件全部落在 `%USERPROFILE%\.yy\workspace` 根目录，对话一多文件堆在一起无法管理。用户要求按对话建目录并隔离，确认两项：新聊天的独立目录放在独立的 `~/.yy/workspaces/`（避开共享根里可能已有的 `.git`），旧文件与旧会话保留不动；随后选择一次做完 4 个批次（核心隔离、交互入口、设置开关、文档与门禁）。
+
+**改动**：
+- `internal/app/chatworkspace.go`（新文件）：`workspacesRoot()`、`(a *app) workDir(c)`（工作树 → 项目 → `c.wsDir` → 默认工作区的唯一裁决点，`chatDir`/`chatRoot`/`turnRoot`/`conversationRoot`/`agent.workspace` 统一委托给它）、`ensureChatWorkspace(c)`（首次发送时建 `<日期>-<标题>-<短id>` 目录；跳过侧栏、远程、已有目录、工作树、项目、开关关闭与已有转录）、`chatWorkspaceName`、`workspaceSlug`（任意语言字母数字转小写、其余合并 `-`、截 32 runes、空→`chat`、Windows 保留名加 `chat-`）、`workspaceShortID`（sha256(sid) 前 6 hex）、`restoredWorkspaceDir`（只接受 `workspaces/` 直接子目录且以 `-<短id>` 结尾）、`workspaceScope`（记忆仍归默认工作区作用域）、`copyChatWorkspace`（复制路径并提示）、`releaseChatWorkspace`（删除聊天时只删空目录，非空返回路径）。
+- `internal/app/conversations.go`：`conversation` 增 `wsDir`、`remote` 字段；删除相关函数拆到 `internal/app/chatdelete.go`（`deleteConversation`、`finishDeleted`、`leaveDeletedChat`、`removeConversation`，保持文件 500 行以内）；`removeConversation` 在 `closeStore` 后调用 `releaseChatWorkspace`，非空目录时提示保留路径。
+- `internal/app/sessions.go`：`restoreSessions` 按 `meta.Cwd` 用 `restoredWorkspaceDir` 恢复 `wsDir`；`send.go` 的 `beginSendIn` 在 `nameConversation` 之后、`ensureStore` 之前调用 `ensureChatWorkspace`；`context.go` 的 `folderFor` 在无项目且 `c.wsDir != ""` 时用 `workspaceScope()`；`side.go` 侧栏聊天继承父聊天目录；`handover.go` 在聊天目录写 `handover.md` 后同步一份到共享根目录；`config.go` 增 `PerChatWorkspace *bool`（`per_chat_workspace`）与 `perChatWorkspaceOn()`（缺省开启）。
+- `internal/app/sidebar.go`：聊天右键菜单在置顶与删除之间加「打开工作目录」（`openFolderExternally(a.workDir(c))`）与「复制路径」（`copyChatWorkspace`）。
+- `internal/app/view_header.go`：头部加文件夹徽标 `folderBadgeView`（显示目录名、悬停全路径、点击打开，读 `active` 与 `turns` 信号以便首次发送建目录后重绘）。
+- `internal/app/prefs.go`、`generalsettings.go`、`settingsindex.go`：`uiPrefs.perChatWorkspace` 信号接入 `prefsUI`/`openPrefs`/`savePrefs`；通用页外观卡片加「每个聊天独立工作目录」开关与说明；设置索引登记该行（并补登 Minimap 行）。
+- `internal/sandbox/ruletables.go`、`sandbox.go`、`internal/snapshot/safety.go`、`internal/tools/history.go`：内置规则 `floor-yy-workspaces`（读允许、写允许、删询问），`yyWorkspacePath` 与 `yyDataPath` 列表放行 `workspaces`。
+- `internal/app/chatworkspace_test.go`（新文件，13 项）与 `internal/app/chatworkspace_ui_test.go`（新文件，4 项）：命名与 slug、开关默认值、首次发送建目录、重启恢复与篡改 `meta.Cwd` 回退、`restoredWorkspaceDir` 校验、旧聊天留在共享根、项目/工作树/开关关闭、侧栏继承、远程共享、记忆共享、删除时目录保留或移除、`/handover` 双写、菜单打开与复制、头部徽标、删除提示路径、设置开关保存与回退。
+
+**测试**：`TestChatWorkspaceNaming`、`TestPerChatWorkspaceConfigDefault`、`TestFirstSendCreatesPerChatWorkspace`、`TestPerChatWorkspaceSurvivesRestart`、`TestRestoredWorkspaceDirValidation`、`TestOldChatStaysInSharedWorkspace`、`TestProjectAndWorktreeChatsKeepTheirFolder`、`TestSideChatInheritsParentWorkspace`、`TestRemoteChatStaysInSharedWorkspace`、`TestWorkspaceScopeSharesMemoryAcrossChats`、`TestReleaseChatWorkspace`、`TestDeleteChatKeepsItsWorkingFolder`、`TestHandoverWritesChatFolderAndSharedCopy`、`TestChatMenuOpensAndCopiesWorkingFolder`、`TestHeaderShowsWorkingFolder`、`TestDeleteToastNamesKeptFolder`、`TestPerChatWorkspaceSettingSaves`；既有相关测试（`TestMemory*`、`TestArtifacts*`、`TestSessionsSurviveRestart`、`TestForkChatIndependently`、`TestConcurrentChatsStaySeparate`、`TestChatDirMatchesFolderFor`、`TestGeneralPageOrder`、`TestSettingsIndexMatchesPages`、`TestSettingsSearch*`、`TestPreferenceSwitchesSave` 等）复跑通过；变异探针三批共 22 项（批次 1 10 项、批次 2 6 项、批次 3 6 项）先 RED 后还原 GREEN。
+
+**门禁与预算**：`budget.txt` 带注释上调 `internal/app` prod 51040 → 51355、test 51716 → 52574，`internal/sandbox` prod 1563 → 1567、test 1021 → 1030；`docs/generated/facts.md` 重生成；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` → `verify_fast: ok (4 checks)`。
+
+**文档同步**：`CHANGELOG.md` 0.2.2 加「Per-chat working folders」一条并逐字节同步 `internal/app/changelog.md`，`internal/app/changelog.zh.md` 加中文条，`README.md` 快速开始、长期记忆作用域与 `/handover` 行补充独立工作目录说明，`docs/security.md` 3.1 节补充聊天目录边界、`/handover` 副本、数据表与终端工作目录、沙箱测试说明，`docs/handover.md` 第 47 条与指针 §1–§168，本日志 §168。
+
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试通过；变异探针 22 项 RED 后还原；`archtest` 与 `verify_fast.py` 全绿；全量分步测试（`internal/app` 单独 `-timeout 30m`，其余 44 包 `-p 2`，`mobile` 在其目录）结果见提交后补记。
+
+**遗留**：可选的「会话补充说明」另拆一批待用户决定；旧共享根目录 `~/.yy/workspace` 的 51 个旧文件保留未迁移；并行会话的 `docs/README.md`、`docs/registry.json`、research 文档与根目录报告未触碰。

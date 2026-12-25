@@ -82,37 +82,26 @@ func (f folderInfo) userCommands() string {
 }
 
 // chatDir is the folder a chat works in: its project's when it has one, its
-// worktree when it works in one, the default workspace folder otherwise.
-// Unlike folderFor it does not ask git for the repository root, for callers
-// that only need the folder.
+// worktree when it works in one, its own per-chat folder when it has one, the
+// default workspace folder otherwise. Unlike folderFor it does not ask git
+// for the repository root, for callers that only need the folder.
 func (a *app) chatDir(c *conversation) string {
-	cwd := defaultWorkspace()
-	if c != nil {
-		if p := a.projectByID(c.proj); p != nil && p.path != "" {
-			cwd = p.path
-		}
-		if c.worktree != "" {
-			cwd = c.worktree
-		}
-	}
-	return cwd
+	return a.workDir(c)
 }
 
-// folderFor is the folder of a chat: its project's when it has one, the
-// default workspace folder otherwise, which is trusted. A chat without a
-// project works in the default workspace folder (%USERPROFILE%\.yy\workspace).
+// folderFor is the folder of a chat: its project's when it has one, its own
+// per-chat folder when it has one, the default workspace folder otherwise,
+// which is trusted. A chat without a project works in the default workspace
+// folder (%USERPROFILE%\.yy\workspace) or in its own folder under
+// %USERPROFILE%\.yy\workspaces, which shares the workspace memory scope.
 func (a *app) folderFor(c *conversation) folderInfo {
-	cwd := defaultWorkspace()
+	cwd := a.workDir(c)
 	trusted := true
 	project := ""
 	if c != nil {
 		if p := a.projectByID(c.proj); p != nil && p.path != "" {
-			cwd = p.path
 			project = p.path
 			trusted = p.trusted
-		}
-		if c.worktree != "" {
-			cwd = c.worktree
 		}
 	}
 	if cwd == "" {
@@ -123,7 +112,14 @@ func (a *app) folderFor(c *conversation) folderInfo {
 	}
 	gitRoot := tools.GitRoot(cwd)
 	if project == "" {
-		project = memoryProjectFor(cwd, gitRoot)
+		// A chat in its own folder under workspaces/ shares the memory scope
+		// of the shared workspace root, so memory does not fragment per chat.
+		if c != nil && c.wsDir != "" {
+			project = workspaceScope()
+		}
+		if project == "" {
+			project = memoryProjectFor(cwd, gitRoot)
+		}
 	}
 	return folderInfo{cwd: cwd, trusted: trusted, gitRoot: gitRoot, project: project}
 }

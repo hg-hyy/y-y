@@ -30,8 +30,10 @@
    （任意 OpenAI 兼容端点，如 `https://api.deepseek.com/v1` + `deepseek-chat`）。
    新增模型弹窗提供 7 个服务商预设（OpenAI / DeepSeek / Qwen / Kimi / GLM / SiliconFlow / OpenRouter），点击即填入接口地址与接口类型；
    「测试连接」会用当前密钥请求 `<Base URL>/models`，成功报告可用模型数量，失败显示 HTTP 状态与打码后的错误信息。
-2. 点会话栏 `PROJECTS` 右侧的 `+` 选择项目文件夹并确认信任；没有项目时聊天以
-   `%USERPROFILE%\.yy\workspace` 为工作区。
+2. 点会话栏 `PROJECTS` 右侧的 `+` 选择项目文件夹并确认信任；没有项目时，每个新聊天在首次发送消息时于
+   `%USERPROFILE%\.yy\workspaces` 下得到自己的目录（`<日期>-<标题>-<短id>`），聊天产生的文件互不混在一起；
+   旧聊天仍在 `%USERPROFILE%\.yy\workspace` 共享根目录。聊天右键菜单可「打开工作目录」「复制路径」，聊天头部显示当前目录（点击打开）；
+   删除聊天时含文件的目录保留并提示路径；设置 › 通用 › 外观 的「每个聊天独立工作目录」关闭后新聊天回退共享根目录（默认开启）。
 3. 输入问题，`Enter` 发送。生成的文件以产物卡片显示在回答下方，网页 / SVG 在右侧面板 Artifacts 页签的不受信任预览里打开，图片 / 文件在编辑器打开。
 
 首次运行也可以用环境变量给初值：`OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`。
@@ -96,8 +98,8 @@
 
 - **长期记忆**：`%USERPROFILE%\.yy\memories\` 下 `global\` 与 `projects\<slug>-<sha8>\` 两个作用域，各一份
   `MEMORY.md` 索引加若干笔记 `.md`；首条消息与压缩摘要后注入索引，模型需要细节再读取。作用域按工作文件夹自动归属：
-  绑定项目的聊天用项目目录，其余聊天用工作文件夹的 git 根（默认工作区自成一个 `workspace-<sha8>` 作用域），
-  同一工作区的多个聊天共享记忆。`/remember <内容> [global|project]` 与回复菜单「记住这条」不经过模型直接写入
+  绑定项目的聊天用项目目录，其余聊天用工作文件夹的 git 根（默认工作区自成一个 `workspace-<sha8>` 作用域，
+  使用独立工作目录的聊天也归到这个作用域），同一工作区的多个聊天共享记忆。`/remember <内容> [global|project]` 与回复菜单「记住这条」不经过模型直接写入
   （疑似密钥/令牌/密码会拒绝）；设置 › 模型 › 长期记忆 卡片列出各作用域的笔记（含索引占用多少 / 4 KB 与工作日志
   天数）并可逐条「忘记」；模型调用 `memory_write` / `worklog_write` 成功时会在窗口弹出「已记住 / 已写入工作日志」
   提示。记忆工具可写时系统提示常驻一条规则：改文件或多步工具调用的任务收尾写一条 worklog，纯问答不写；模型漏写时，
@@ -188,7 +190,7 @@
 | `/undo` `/rewind-files` | 撤销上一轮文件改动（优先每轮目录快照，退回文件留底） |
 | `/trash [list\|restore <id\|latest>\|empty]` | 查看 `.yy/trash` 回收站、恢复某个条目（默认最近一个）或清空；由纯删除命令自动移入，见「审批、沙箱与红线」 |
 | `/diff` `/export` | 列出本会话文件改动与快照 / 导出 Markdown |
-| `/handover` | 生成交接文档 `handover.md`（项目、工作树或默认工作区）：一次模型调用把当前主聊天整理为五段——Objective / Important Details（角色边界 / 环境约定 / 可用工具链）/ Work State（Completed / Active / Blocked）/ Next Move / Relevant Files，并附会话事实（工作文件夹、项目信任、模型、审批模式、会话模式、已挂载工具）；写盘前脱敏令牌与 URL 凭据，答案缺小节或调用失败不覆盖已有文件；有任务运行中、侧栏聊天、未设置密钥或空聊天时拒绝；写出的 `handover.md` 会在该文件夹的新会话空状态显示为交接文档卡片 |
+| `/handover` | 生成交接文档 `handover.md`（项目、工作树或默认工作区）：一次模型调用把当前主聊天整理为五段——Objective / Important Details（角色边界 / 环境约定 / 可用工具链）/ Work State（Completed / Active / Blocked）/ Next Move / Relevant Files，并附会话事实（工作文件夹、项目信任、模型、审批模式、会话模式、已挂载工具）；写盘前脱敏令牌与 URL 凭据，答案缺小节或调用失败不覆盖已有文件；有任务运行中、侧栏聊天、未设置密钥或空聊天时拒绝；写出的 `handover.md` 会在该文件夹的新会话空状态显示为交接文档卡片；聊天使用独立工作目录时同一份内容也会写到共享根目录 `%USERPROFILE%\.yy\workspace\handover.md` |
 | `/review [risk\|tests\|simplify] [关注点]` | 只读代码审查：在主聊天空闲时打开（或复用）只读侧栏对话，发送审查提示（预设重点 `risk` 正确性/安全/回归、`tests` 测试覆盖、`simplify` 简化，可加额外关注点；要求给出文件路径与行号、严重程度、原因与修复建议，不改文件不跑命令） |
 | `/recap` | 本地会话回顾：当前聊天的提问与回复数、首个与最近问题、本聊天改动的文件（来自文件历史，最多列 8 个）；不调用模型 |
 | `/side [问题\|off]` | 只读侧栏对话：带一份当前聊天的简报（`compact.Seed`，默认 6000 token：主线目标/已达成与未决/最近对话/涉及文件，目标是硬锚点不裁），独立会话、不进聊天列表、不写主线（主线只加一条 `side` journal 事件）；只读工具（`researchTools` 白名单 + 失败即拒、不弹审批）、5 分钟墙钟、关闭或下次启动即删；进入后聊天区顶部显示「侧栏 · 只读 · 主聊天」横幅，× 或 `/side off` 关闭；侧栏不能分叉、不能建工作树 |

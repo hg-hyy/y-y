@@ -125,6 +125,9 @@ func (a *app) beginSendIn(c *conversation, text string) {
 	} else if len(atts) > 0 {
 		nameConversation(c, attsTitle(atts))
 	}
+	// A chat without a project gets its own folder here, named after the
+	// title its first message just gave it, before the transcript opens.
+	a.ensureChatWorkspace(c)
 	store := a.ensureStore(c)
 	if store == nil {
 		a.notice(text, tr("Could not open this chat: ", "无法打开此聊天：")+

@@ -23,6 +23,10 @@ func (a *app) settingsGeneral() {
 			ui.Text(tr("On: the editor and the diff show a minimap and hide their scroll bar. Off: the scroll bar shows. Only one shows at a time.",
 				"开启后编辑器与改动视图显示小地图并隐藏滚动条；关闭则显示滚动条。同一时间只显示一种。")).
 				Style(prefsHintStyle())
+			settingsToggleRow(tr("Separate folder per chat", "每个聊天独立工作目录"), a.prefsUI().perChatWorkspace)
+			ui.Text(tr("On: a new chat without a project works in its own folder under .yy/workspaces. Off: chats share the workspace folder. Existing chats keep their folder.",
+				"开启后，没有项目的新聊天在 .yy/workspaces 下各自使用独立目录；关闭则共用工作目录。已有聊天保持原目录不变。")).
+				Style(prefsHintStyle())
 		})
 		settingsCard(tr("Language", "语言"), func() {
 			settingsRow(tr("Language", "语言"), func() {

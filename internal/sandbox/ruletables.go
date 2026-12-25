@@ -28,9 +28,12 @@ func floorRules(root string) []Rule {
 			out = append(out, Rule{ID: id, Path: pattern, Op: ov.op, Verdict: ov.v, Source: "floor", Note: note})
 		}
 	}
-	// yy's own data folder: the default workspace and worktrees stay usable,
-	// everything else in ~/.yy is off limits to tools in every mode.
+	// yy's own data folder: the default workspace, the per-chat workspaces
+	// and worktrees stay usable, everything else in ~/.yy is off limits to
+	// tools in every mode.
 	add("floor-yy-workspace", "~/.yy/workspace/**", "yy's default workspace",
+		opVerdict{OpRead, Allow}, opVerdict{OpWrite, Allow}, opVerdict{OpDelete, Ask})
+	add("floor-yy-workspaces", "~/.yy/workspaces/**", "yy's per-chat workspaces",
 		opVerdict{OpRead, Allow}, opVerdict{OpWrite, Allow}, opVerdict{OpDelete, Ask})
 	add("floor-yy-worktrees", "~/.yy/worktrees/**", "yy's worktrees folder",
 		opVerdict{OpRead, Allow}, opVerdict{OpWrite, Allow}, opVerdict{OpDelete, Ask})

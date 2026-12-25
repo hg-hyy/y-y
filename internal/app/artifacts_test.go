@@ -179,10 +179,11 @@ func TestOtherArtifactsOpenInEditor(t *testing.T) {
 	}
 }
 
-// TestArtifactsUseDefaultWorkspaceWithoutProject writes a file from a chat
-// with no project: the artifact lands in %USERPROFILE%\.yy\workspace, the
-// default workspace, and the browser opens the page from there.
-func TestArtifactsUseDefaultWorkspaceWithoutProject(t *testing.T) {
+// TestArtifactsUsePerChatWorkspaceWithoutProject writes a file from a chat
+// with no project: the chat gets its own folder under
+// %USERPROFILE%\.yy\workspaces, the artifact lands there, and the browser
+// opens the page from there.
+func TestArtifactsUsePerChatWorkspaceWithoutProject(t *testing.T) {
 	home, _ := isolateHome(t)
 	const page = "<!DOCTYPE html>\n<h1>Hello</h1>\n"
 	args, _ := json.Marshal(map[string]string{"path": "index.html", "content": page})
@@ -199,7 +200,14 @@ func TestArtifactsUseDefaultWorkspaceWithoutProject(t *testing.T) {
 	waitTurnDone(t, tt, a, 2)
 	tt.Frame()
 
-	wantDir := filepath.Join(home, ".yy", "workspace")
+	wantDir := a.cur.wsDir
+	root := filepath.Join(home, ".yy", "workspaces")
+	if wantDir == "" || !strings.HasPrefix(wantDir, root+string(filepath.Separator)) {
+		t.Fatalf("the chat's own folder = %q, want a folder under %s", wantDir, root)
+	}
+	if base := filepath.Base(wantDir); !strings.HasSuffix(base, "-make-a-page-"+workspaceShortID(a.cur.sid)) {
+		t.Fatalf("the chat's folder is named %q, want the day, title and short id", base)
+	}
 	wantPath := filepath.Join(wantDir, "index.html")
 	turns := a.turns.Peek()
 	if len(turns) != 2 {
@@ -210,10 +218,10 @@ func TestArtifactsUseDefaultWorkspaceWithoutProject(t *testing.T) {
 		t.Fatalf("artifacts = %+v, want one at %s", arts, wantPath)
 	}
 	if data, err := os.ReadFile(wantPath); err != nil || string(data) != page {
-		t.Fatalf("the page on disk = %q, %v, want %q in the default workspace", data, err, page)
+		t.Fatalf("the page on disk = %q, %v, want %q in the chat's folder", data, err, page)
 	}
 	if got := a.cur.store.MetaCopy().Cwd; got != wantDir {
-		t.Fatalf("the chat's folder = %q, want the default workspace %q", got, wantDir)
+		t.Fatalf("the chat's folder = %q, want its own folder %q", got, wantDir)
 	}
 
 	if err := tt.Click("Open index.html"); err != nil {

@@ -56,6 +56,8 @@ func settingsIndex() []settingsSpot {
 	appearance := [2]string{"Appearance", "外观"}
 	b.card(settingsGeneralTab, none, general, empty, appearance)
 	b.row(settingsGeneralTab, none, general, empty, appearance, [2]string{"Glass blur", "玻璃模糊"})
+	b.row(settingsGeneralTab, none, general, empty, appearance, [2]string{"Minimap", "小地图"})
+	b.row(settingsGeneralTab, none, general, empty, appearance, [2]string{"Separate folder per chat", "每个聊天独立工作目录"})
 	b.card(settingsGeneralTab, none, general, empty, [2]string{"Language", "语言"})
 	reply := [2]string{"Reply style", "回复风格"}
 	b.card(settingsGeneralTab, none, general, empty, reply)

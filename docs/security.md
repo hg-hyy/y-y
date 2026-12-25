@@ -263,7 +263,7 @@ yy 把「用户级配置」与「项目文件夹」分开：
   用户 `config.json` 里的 MCP servers、`hooks.json` 里的 hooks、审批/沙箱设置。这些只有你本人能改。
 - **项目级（仅信任目录加载）**：项目的 `AGENTS.md`、`.agents/skills/`、`.yy/skills/`、
   `.yy/commands/`。`/init` 是显式命令：项目没有 `AGENTS.md` 时，从用户级 `AGENTS.md` 拷贝一份到项目根目录。
-  `/handover` 也是显式命令：它把当前主聊天的记录与会话事实（工作文件夹、项目与信任状态、工作树分支、模型、审批模式、会话模式、已挂载工具、日期）发给模型一次，整理成五段交接文档后写入聊天工作文件夹（项目、工作树或默认工作区）的 `handover.md`，同名文件会被原子替换，写入前按令牌与 URL 凭据的形状脱敏（`audit.RedactSecrets`）；回答缺少五个小节或模型调用失败时不写文件、保留已有 `handover.md`。它不新增工具、存储目录或提示词内容，这一次模型调用不进聊天记录也不计入用量。
+  `/handover` 也是显式命令：它把当前主聊天的记录与会话事实（工作文件夹、项目与信任状态、工作树分支、模型、审批模式、会话模式、已挂载工具、日期）发给模型一次，整理成五段交接文档后写入聊天工作文件夹（项目、工作树或默认工作区）的 `handover.md`，同名文件会被原子替换，写入前按令牌与 URL 凭据的形状脱敏（`audit.RedactSecrets`）；回答缺少五个小节或模型调用失败时不写文件、保留已有 `handover.md`。它不新增工具、存储目录或提示词内容，这一次模型调用不进聊天记录也不计入用量。聊天使用独立工作目录时，同一份内容还会写到共享根目录 `%USERPROFILE%\.yy\workspace\handover.md`（新聊天首次发送前还没有自己的目录，它的交接卡片从共享根读取）。
   读入 `AGENTS.md` 时行首或空白后的 `@path` 会展开为 `<import path="...">` 块（相对该文件目录，支持绝对路径与 `~/`，最多 4 跳并去重，围栏/行内代码不展开）；不存在、目录、>512 KiB、二进制、空文件以及被沙箱 floor 读规则拒绝的敏感路径（`~/.ssh/id_*`、`~/.aws/**` 等）直接跳过，导入内容与正文共享 40,000 rune 预算，超出截断并注明完整路径。
 
 添加项目选好文件夹后立即弹出「Trust this folder?」询问（尚未回答的项目在首次发消息时仍会询问），答案写入 `config.json` 的
@@ -293,6 +293,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 - 新会话的交接文档卡片（`internal/app/handovercard.go`）只读展示聊天工作文件夹里的 `handover.md`（上限 64 KiB、预览 1500 字符）：不发送消息、不静默注入上下文，「带入本次对话」只把 `@handover.md` 填入输入框，内容要等用户自己发送时经 `@` 引用展开才进入消息；「打开」只走面板的 Markdown 渲染视图；「忽略」只记在进程内存（按文件夹路径与 mtime），文件更新后重新显示；侧边聊天不显示；
 - 上下文用量弹窗的分项下钻（`internal/app/contextdetail.go`）只读展示：系统提示词预览（≤1200 字符）、挂载工具名与 schema token、窗口内消息与轮数、压缩摘要预览（≤500 字符）、`<context>` 组成块、MCP 服务与技能来源；不提供系统提示词自由编辑或中间轮次消息删改的界面入口，明细不写盘、不改草稿、不发起回合；「打开 AGENTS.md」只把文件交给面板（Markdown 渲染视图），「打开设置」关闭弹窗并切到设置 › 模型页；
 - 压缩摘要编辑（`internal/app/summaryedit.go`）是窗口里唯一允许的消息编辑：只改聊天记录首条压缩摘要的正文，`<compaction_archives>` 归档指针不进入编辑器、保存时写回（正文已有则不重复）；保存前校验非空、至多 20000 个字符、七个标题（Goal、Constraints、Hard Facts、Progress、Files、Open Questions、Next Steps）齐全，运行中拒绝保存，打开后摘要被外部改动时拒绝覆盖；保存走 `store.ReplaceItems` 只替换该条摘要消息并按其 token 差调整记录的上下文计数，刷新用量并追加一条本地提示（不改草稿、不发起回合）；系统提示词、工具列表、`<context>` 块与其他轮次消息仍不可编辑；
+- 每个聊天的工作目录（`internal/app/chatworkspace.go`）：无项目的新聊天在首次发送消息时于 `%USERPROFILE%\.yy\workspaces\<日期>-<标题>-<短id>` 建立自己的工作目录（标题部分只保留任意语言的字母数字、截 32 字符、Windows 保留名加 `chat-` 前缀，短 id 为会话 id 的 SHA-256 前 6 位），文件工具、终端、产物卡片与 `/handover` 都以它作为工作区；设置 › 通用 › 外观 的「每个聊天独立工作目录」关闭后回退共享根 `%USERPROFILE%\.yy\workspace`。边界：重启恢复时只有位于 `workspaces\` 直接子目录且目录名以 `-<短id>` 结尾的路径才被当作聊天目录（`restoredWorkspaceDir`），指向共享根、项目、其他聊天或嵌套目录的 `meta.json` 一律回到共享根；项目聊天与工作树聊天仍用项目 / 工作树目录，远程聊天保持远程共享根，侧栏聊天只读主聊天的目录，旧会话留在共享根不迁移；删除聊天时只移除空目录，含用户文件的目录保留并提示路径，不删用户文件；长期记忆的作用域仍归默认工作区（`workspace-<sha8>`），聊天之间共享；沙箱内置规则新增 `floor-yy-workspaces`（读允许、写允许、删询问），快照与文件留底的 `yyDataPath` 也放行 `workspaces`，`~/.yy` 其余目录的拒绝不变；
 - `TestPreviewViewIsUntrusted` 钉住 `Untrusted` 与禁用 DevTools，`TestPreviewNeverUsesTrustedBrowser` 钉住产物不进可信浏览器、本地 SVG 不进地址栏路径，`TestServeArtifactBoundaries` 钉住 404/405/HEAD/超限/`frame-ancestors`，`TestArtifactPreviewServesSiblingFiles` 钉住同目录资源可加载、越出文件夹与符号链接一律 404，`TestArtifactAction*` 钉住回写端点的调用者、请求体、限频与聊天归属，`TestSecurityCommitments` 的 `artifact-untrusted-preview` 检查预加载脚本、CSP `connect-src 'self'` 与 `img-src 'self' data:`、同目录资源的边界与无预览页调用者的 POST 被拒。
 
 ## 4. 密钥、文件权限与明文数据
@@ -322,6 +323,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 审批记录（经过审批闸门的调用：时间、工具、摘要、决定、模式与参数哈希 `args_hash`，不含完整参数与输出） | `%USERPROFILE%\.yy\approvals.json` | 目录 0700，文件 0600；最新在前，最多 100 条 |
 | 模型价格/窗口覆盖表 | `%USERPROFILE%\.yy\models.json` | 只读，用户自建 |
 | 无项目聊天的默认工作区（agent 产出的文件） | `%USERPROFILE%\.yy\workspace\` | 与数据目录分开 |
+| 每个聊天独立工作目录（默认开启；`<日期>-<标题>-<短id>`） | `%USERPROFILE%\.yy\workspaces\<目录>\` | 与数据目录分开；删除聊天时非空目录保留 |
 
 旧位置 `%APPDATA%\yy\` 下的 `config.json`、`models.json`、`sessions/`、`file-history/`、`exports/`、
 `memory/` 在首次读取/使用时自动移动到 `%USERPROFILE%\.yy\`；新旧两处同时存在时不合并、不删除旧目录。
@@ -432,7 +434,7 @@ MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**�
 
 - 终端由用户在界面里打开、输入、关闭；模型不能调用它，它不在工具表里，不经过审批弹窗，也不受红线表与
   `workspace_write` 文件沙箱约束。你在里面敲的命令与直接在系统终端里敲一样，以当前用户权限运行。
-- 新终端的工作目录跟随当前会话：项目聊天用项目路径，无项目聊天用 `%USERPROFILE%\.yy\workspace`。
+- 新终端的工作目录跟随当前会话：项目聊天用项目路径，工作树聊天用工作树路径，其余聊天用聊天自己的工作目录（`%USERPROFILE%\.yy\workspaces\<目录>`；旧聊天与关闭「每个聊天独立工作目录」时为 `%USERPROFILE%\.yy\workspace`）。
   切换或删除聊天、窗口真正关闭或退出 yy 时，会结束该会话打开的 shell；关闭标签同样结束对应 shell
   （插件先请求退出，超时后强杀），避免残留进程。
 - 切到其他标签或收起右侧面板只是不再显示，shell 仍在后台运行。
@@ -462,7 +464,7 @@ MCP server、技能脚本与 hooks 都是**你主动配置的可执行内容**�
 go test ./internal/policy        # 红线表 112 条，全部有 code/reason/alternative；配置写入保护 CONFIG_TAMPER（含 ~/.yy 文件层/别名/下载写入/yy CLI 写入）；SECRET_EXFIL 含 auth.json/config.json/hooks.json/approvals.json 与本地读取放行；浏览器与 ssh_file 算联网工具；desktop_keyboard 文本过红线与 win+r/win+l/alt+f4 硬拒；explainMCP 解包网关/compact 参数后的红线；外挂 CLI（dbx/playwright-cli/agent-desktop）子命令分档与 --allow-dangerous-sql 硬拒；高置信 PII 检测（身份证校验位、Luhn 银行卡、手机号）与仅明确外发目标触发、脱敏片段
 go test ./internal/approval      # 四模式矩阵、能力表与能力 × 模式裁决（路径规则优先、CapMeta 永远拒绝）、调用级 RememberKey、拒绝理由、红线在四模式全部拒绝且工具零执行、审批桥、浏览器/安装/ssh_file/desktop/research 审批矩阵、动态工具不可记住、PII 外发除 unsafe 外一律询问且不可记住/始终允许、风险为高、标签/详情/影响摘要脱敏、pii_guard 开关
 go test ./internal/desktop       # 窗口/鼠标/键盘参数归一化（键名、修饰键、chord、按钮、动作）；Windows 上真截屏/列窗口/聚焦/输入的错误路径
-go test ./internal/sandbox       # 路径穿越/越界/模式解析；symlink/junction 越界拒绝；所有模式拒绝写 ~/.yy 下除 workspace/worktrees 外的路径（含经链接别名）；OpenWrite 按句柄校验最终路径、拒绝重解析点；路径规则表 floor/用户/preset/默认、双路径匹配、~ 与 %VAR% 展开、用户规则不能放宽 floor
+go test ./internal/sandbox       # 路径穿越/越界/模式解析；symlink/junction 越界拒绝；所有模式拒绝写 ~/.yy 下除 workspace/worktrees/workspaces 外的路径（含经链接别名）；OpenWrite 按句柄校验最终路径、拒绝重解析点；路径规则表 floor/用户/preset/默认、双路径匹配、~ 与 %VAR% 展开、用户规则不能放宽 floor
 go test ./internal/hooks         # hooks.json 读取/签名/迁移、未签名不运行与 Pending/Confirm、事件命令执行、pre_tool 的 YY_TOOL/YY_TOOL_ARGS 与拒绝、matcher 过滤与不匹配不起进程、post_tool 的结果摘要与超时不阻断、可配 timeout_seconds、运行时程序黑名单（TestHookProgramBlacklist）、OnRun 回调（每次运行上报审计，缺失 hook 不回调）
 go test ./internal/seal          # 签名密钥（DPAPI 封装）签名/校验/旁路签名文件/原子写；篡改内容或签名不通过
 go test ./internal/yyhome        # 用户数据/状态目录；低完整性配置档（设置播种、会话/快照/审计不复制、目录与状态目录指向 AppData\LocalLow\yy）

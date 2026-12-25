@@ -135,8 +135,8 @@ func (g Guard) Resolve(path string) (string, error) {
 
 // CheckWrite resolves path for writing and reports whether the write is
 // allowed. Besides the mode's boundary, yy's own data folder (~/.yy) is
-// refused in every mode, including off and danger_full_access; the workspace
-// and worktrees folders under it stay writable.
+// refused in every mode, including off and danger_full_access; the workspace,
+// per-chat workspaces and worktrees folders under it stay writable.
 func (g Guard) CheckWrite(path string) (string, error) {
 	abs, err := g.Resolve(path)
 	if err != nil {
@@ -154,10 +154,10 @@ func (g Guard) CheckWrite(path string) (string, error) {
 // rules builds the path rules for this guard's workspace.
 func (g Guard) rules() *Ruleset { return NewRuleset(g.root()) }
 
-// yyOwnedWrite reports whether path is inside ~/.yy but outside the workspace
-// and worktrees folders under it. Both the path as written and the path the
-// filesystem would really touch are judged, so a link or junction pointing at
-// ~/.yy is caught too.
+// yyOwnedWrite reports whether path is inside ~/.yy but outside the
+// workspace, per-chat workspaces and worktrees folders under it. Both the
+// path as written and the path the filesystem would really touch are judged,
+// so a link or junction pointing at ~/.yy is caught too.
 func yyOwnedWrite(path string) bool {
 	dir, err := yyhome.Dir()
 	if err != nil || dir == "" {
@@ -183,11 +183,12 @@ func yyOwnedWrite(path string) bool {
 	return false
 }
 
-// yyWorkspacePath reports whether candidate lies under the workspace or
-// worktrees folder of ~/.yy, where tools may write as in any other folder.
+// yyWorkspacePath reports whether candidate lies under the workspace,
+// per-chat workspaces or worktrees folder of ~/.yy, where tools may write as
+// in any other folder.
 func yyWorkspacePath(dir, realDir, candidate string) bool {
 	for _, base := range []string{dir, realDir} {
-		for _, name := range []string{"workspace", "worktrees"} {
+		for _, name := range []string{"workspace", "workspaces", "worktrees"} {
 			if within(filepath.Join(base, name), candidate) {
 				return true
 			}

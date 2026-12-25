@@ -15,6 +15,7 @@ import (
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 
+	"yy/internal/applog"
 	"yy/internal/audit"
 	"yy/internal/runtime"
 	"yy/internal/transcript"
@@ -118,6 +119,14 @@ func (a *app) handoverCommand(cmd string) {
 	if err := writeHandover(path, []byte(doc)); err != nil {
 		a.notice(cmd, tr("Could not write ", "无法写入 ")+path+tr(": ", "：")+err.Error())
 		return
+	}
+	// A chat working in its own folder also leaves a copy in the shared
+	// workspace root: a new chat has no folder of its own yet, so its
+	// handover card looks there for the last handover to pick up.
+	if shared := defaultWorkspace(); shared != "" && !sameDir(root, shared) {
+		if err := writeHandover(filepath.Join(shared, handoverName), []byte(doc)); err != nil {
+			applog.Printf("handover copy in the shared workspace not written: %v", err)
+		}
 	}
 	a.notice(cmd, tr("Wrote the handover to ", "已生成交接文档：")+path)
 	a.refreshHandoverCard()
