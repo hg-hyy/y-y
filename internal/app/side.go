@@ -147,7 +147,9 @@ func (a *app) openSideChat(parent *conversation) *conversation {
 		return nil
 	}
 	if seed != "" {
-		st.ReplaceItems([]*message.Message{userMessage("[harness] side-chat brief of the main chat (read-only context, not written by the user):\n\n"+seed, nil)})
+		if err := st.ReplaceItems([]*message.Message{userMessage("[harness] side-chat brief of the main chat (read-only context, not written by the user):\n\n"+seed, nil)}); err != nil {
+			applog.Printf("side chat brief not saved for chat %d: %v", parent.id, err)
+		}
 	}
 	a.convs.Update(func(cs []*conversation) []*conversation { return append([]*conversation{c}, cs...) })
 	if parent.sid != "" {

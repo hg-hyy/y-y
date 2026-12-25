@@ -30,7 +30,8 @@ BASELINE = os.path.join(HERE, "coverage_baseline.json")
 # Baseline packages that may be absent from the profile. Every entry needs a
 # reason; anything else missing fails the gate instead of being skipped.
 MISSING_ALLOWED = {
-    # No test files: `go test` prints 0.0% for it but writes no blocks.
+    # Black-box tests build and run yy.exe as a subprocess; its os.Exit child
+    # blocks are not recorded in the parent's coverprofile (floor stays 0.0).
     "yy/cmd/yy",
 }
 

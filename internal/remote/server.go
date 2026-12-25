@@ -57,21 +57,22 @@ type Options struct {
 
 // Server is the remote-control surface of one yy window process.
 type Server struct {
-	opts      Options
-	hub       *hub
-	wait      *waiter
-	devices   *deviceStore
-	pair      *pairState
-	nonces    map[string]time.Time
-	tools     map[string]*toolEntry
-	dedupe    map[string]string
-	mu        sync.Mutex
-	httpSrv   *http.Server
-	ln        net.Listener
-	tunnelSrv *http.Server
-	tunnelLn  net.Listener
-	fp        string
-	tlsOn     bool
+	opts       Options
+	hub        *hub
+	wait       *waiter
+	devices    *deviceStore
+	pair       *pairState
+	nonces     map[string]map[string]time.Time
+	nonceSweep time.Time
+	tools      map[string]*toolEntry
+	dedupe     map[string]string
+	mu         sync.Mutex
+	httpSrv    *http.Server
+	ln         net.Listener
+	tunnelSrv  *http.Server
+	tunnelLn   net.Listener
+	fp         string
+	tlsOn      bool
 	// adminToken guards the loopback-only management endpoints (/devices and
 	// DELETE /devices/<id>). It is minted per process, kept in memory only
 	// and never passed to child processes, so a sandboxed local process
@@ -122,7 +123,7 @@ func New(opts Options) (*Server, error) {
 		wait:    newWaiter(),
 		devices: newDeviceStore(opts.DevicesPath),
 		pair:    newPairState(),
-		nonces:  map[string]time.Time{},
+		nonces:  map[string]map[string]time.Time{},
 		tools:   map[string]*toolEntry{},
 		dedupe:  map[string]string{},
 
@@ -345,51 +346,14 @@ func (s *Server) requireDevice(next http.Handler) http.Handler {
 			writeErr(w, http.StatusUnauthorized, ErrUnauthorized)
 			return
 		}
-		ts := strings.TrimSpace(r.Header.Get("X-YY-Time"))
-		nonce := strings.TrimSpace(r.Header.Get("X-YY-Nonce"))
-		if ts == "" || nonce == "" {
-			writeErr(w, http.StatusUnauthorized, ErrReplay)
-			return
-		}
-		var unix int64
-		if _, err := fmt.Sscanf(ts, "%d", &unix); err != nil {
+		if !s.checkDeviceReplay(r, dev.ID) {
 			writeErr(w, http.StatusUnauthorized, ErrReplay)
 			return
 		}
 		now := s.opts.Now()
-		delta := now.Sub(time.Unix(unix, 0))
-		if delta < -60*time.Second || delta > 60*time.Second {
-			writeErr(w, http.StatusUnauthorized, ErrReplay)
-			return
-		}
-		if !s.useNonce(nonce, now) {
-			writeErr(w, http.StatusUnauthorized, ErrReplay)
-			return
-		}
 		s.devices.touch(dev.ID, now)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), deviceCtxKey{}, dev)))
 	})
-}
-
-func (s *Server) useNonce(nonce string, now time.Time) bool {
-	if len(nonce) > 128 {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for k, exp := range s.nonces {
-		if now.After(exp) {
-			delete(s.nonces, k)
-		}
-	}
-	if _, seen := s.nonces[nonce]; seen {
-		return false
-	}
-	if len(s.nonces) >= 20000 {
-		return false
-	}
-	s.nonces[nonce] = now.Add(2 * time.Minute)
-	return true
 }
 
 func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
@@ -403,6 +367,11 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	dev, ok := deviceFrom(r)
+	if !ok || !HasScope(s.liveScopes(dev.ID), ScopeChat) {
+		writeErr(w, http.StatusForbidden, ErrForbidden)
+		return
+	}
 	if r.Method != http.MethodGet {
 		writeErr(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
 		return
@@ -430,6 +399,10 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	sub, cancel := s.hub.subscribe(turn, session)
 	defer cancel()
 	writeEvent := func(ev Event) bool {
+		d, exists := s.devices.get(dev.ID)
+		if !exists || !HasScope(d.Scopes, ScopeChat) {
+			return false
+		}
 		data, err := json.Marshal(ev)
 		if err != nil {
 			return true
@@ -480,6 +453,10 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-heartbeat.C:
+			d, exists := s.devices.get(dev.ID)
+			if !exists || !HasScope(d.Scopes, ScopeChat) {
+				return
+			}
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
 				return
 			}

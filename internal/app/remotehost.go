@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"runtime"
@@ -203,6 +204,19 @@ func (a *app) applyRemote(cfg config) {
 // appRemoteHost implements remote.Host over the window's own conversation
 // manager: remote turns are ordinary turns of this process.
 type appRemoteHost struct{ a *app }
+
+// ApproveDirectBash asks both the desktop dialog (without remember options)
+// and the phone for a direct yy_bash call; the workspace shown in the dialog
+// is the remote workspace root.
+func (h *appRemoteHost) ApproveDirectBash(ctx context.Context, io remote.TurnIO, command string) (bool, error) {
+	a := h.a
+	args, _ := json.Marshal(map[string]string{"command": command})
+	root := a.remoteWorkspaceRoot(a.cfgCopy())
+	ctx = context.WithValue(ctx, runKey{}, &runContext{root: root})
+	ctx = remote.WithTurnIO(approval.WithNoAuto(ctx), io)
+	reply := a.askApproval(ctx, approval.Call{Name: "bash", Arguments: string(args)})
+	return reply.Answer == approval.AnswerAllow, nil
+}
 
 func (h *appRemoteHost) Ask(ctx context.Context, req remote.AskRequest, io remote.TurnIO) (remote.AskResult, error) {
 	a := h.a

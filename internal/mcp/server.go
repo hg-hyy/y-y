@@ -34,18 +34,18 @@ import (
 // person's chats. root defaults to the current folder when empty. yy_bash is
 // only offered when allowBash is set.
 func NewToolServer(root string, allowBash bool) *mcp.Server {
-	return newToolServer(root, allowBash, nil)
+	return newToolServer(root, allowBash, nil, nil)
 }
 
 // NewRemoteToolServer builds the tool server for a paired remote device:
-// allow names the tools the device's scopes permit. A tool allow rejects is
-// not registered at all, so it neither appears in tools/list nor can be
-// called; yy_bash is registered only when allow("yy_bash") is true.
-func NewRemoteToolServer(root string, allow func(tool string) bool) *mcp.Server {
-	return newToolServer(root, false, allow)
+// allow is checked at registration and again on every call, so narrowing
+// scopes takes effect on existing sessions; runBash runs a remote yy_bash
+// command with approval and the OS sandbox.
+func NewRemoteToolServer(root string, allow func(tool string) bool, runBash func(context.Context, string, int) (string, error)) *mcp.Server {
+	return newToolServer(root, false, allow, runBash)
 }
 
-func newToolServer(root string, allowBash bool, allow func(string) bool) *mcp.Server {
+func newToolServer(root string, allowBash bool, allow func(string) bool, runBash func(context.Context, string, int) (string, error)) *mcp.Server {
 	if strings.TrimSpace(root) == "" {
 		if wd, err := os.Getwd(); err == nil {
 			root = wd
@@ -80,6 +80,10 @@ func newToolServer(root string, allowBash bool, allow func(string) bool) *mcp.Se
 			Description: desc,
 			InputSchema: map[string]any{"type": "object", "properties": props},
 		}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			if allow != nil && !allow(name) {
+				auditMCP(audit.TypeTool, name, "refused", "scope removed after session start")
+				return fail(errors.New("tool is not allowed by the device's current scopes")), nil
+			}
 			detail := mcpCallDetail(name, req.Params.Arguments)
 			out, err := fn(ctx, req.Params.Arguments)
 			if err != nil {
@@ -169,6 +173,9 @@ func newToolServer(root string, allowBash bool, allow func(string) bool) *mcp.Se
 				}
 				if err := unmarshalArgs(raw, &in); err != nil {
 					return "", err
+				}
+				if runBash != nil {
+					return runBash(ctx, in.Command, in.TimeoutS)
 				}
 				args, _ := json.Marshal(map[string]string{"command": in.Command})
 				if p := policy.Explain("bash", string(args)); p != nil {

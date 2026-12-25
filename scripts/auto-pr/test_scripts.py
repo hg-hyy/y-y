@@ -17,6 +17,10 @@ import gh  # noqa: E402
 import guard  # noqa: E402
 import risk_tier  # noqa: E402
 
+SCRIPTS_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, SCRIPTS_DIR)
+import check_action_pins  # noqa: E402
+
 
 class RiskTierTest(unittest.TestCase):
     def test_tier_for_paths(self):
@@ -188,6 +192,52 @@ class GhTest(unittest.TestCase):
         self.assertEqual(gh.body_arg(args), "inline")
         with self.assertRaises(SystemExit):
             gh.body_arg(mock.Mock(body_file=None, body=None))
+
+
+class ActionPinsTest(unittest.TestCase):
+    GOOD_SHA = "11d5960a326750d5838078e36cf38b85af677262"
+
+    def write_wf(self, tmp, text):
+        path = os.path.join(tmp, "sample.yml")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def test_valid_sha_and_local_action_pass(self):
+        text = (
+            f"steps:\n  - uses: actions/checkout@{self.GOOD_SHA} # v4\n"
+            "  - uses: ./.github/actions/local\n  # uses: actions/fake@v1\n"
+        )
+        pinned, errors = check_action_pins.scan_text(text, "ok.yml")
+        self.assertEqual((pinned, errors), (2, []))
+
+    def test_tag_short_sha_and_missing_ref_fail_with_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wf_dir = tmp
+            self.write_wf(wf_dir, "steps:\n  - uses: actions/checkout@v4\n")
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(check_action_pins.main(["--dir", wf_dir]), 1)
+            with open(os.path.join(wf_dir, "sample.yml"), "w", encoding="utf-8") as f:
+                f.write(f"steps:\n  - uses: actions/checkout@{self.GOOD_SHA[:39]}\n")
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(check_action_pins.main(["--dir", wf_dir]), 1)
+            with open(os.path.join(wf_dir, "sample.yml"), "w", encoding="utf-8") as f:
+                f.write("steps:\n  - uses: actions/checkout\n")
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(check_action_pins.main(["--dir", wf_dir]), 1)
+
+    def test_cli_output_and_real_workflows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_wf(tmp, f"steps:\n  - uses: a/b@{self.GOOD_SHA}\n")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = check_action_pins.main(["--dir", tmp])
+            self.assertEqual(rc, 0)
+            self.assertIn("pinned 1", out.getvalue())
+        repo_wf = os.path.normpath(os.path.join(SCRIPTS_DIR, "..", ".github", "workflows"))
+        total, errors = check_action_pins.check_dir(repo_wf)
+        self.assertEqual(errors, [])
+        self.assertGreater(total, 0)
 
 
 if __name__ == "__main__":

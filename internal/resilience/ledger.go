@@ -274,14 +274,13 @@ func (l *Ledger) Records() []Record {
 	return out
 }
 
-// WrittenSince reports whether a file-writing or command-running outcome
-// (write_file, edit_file, bash, bash_async, run_script, run_skill_script) was
-// recorded after dup, regardless of whether the call succeeded: a failed
-// bash may already have rewritten files before exiting non-zero. Once such
+// WrittenSince reports whether a non-read-only outcome was recorded after
+// dup, regardless of whether the call succeeded or which tool ran it (a
+// failed bash or an MCP writer may already have rewritten files). Once such
 // an outcome ran, the workspace may have changed since the earlier call, so
 // repeating the same call is a new action, not a duplicate side effect.
-// Read-only tools in between do not count, so pure repeats can still reuse a
-// recorded result. Records are compared in ledger order rather than by
+// Tools always read-only by name do not count, so pure repeats can still reuse
+// a recorded result. Records are compared in ledger order rather than by
 // timestamp, because two calls can finish within the same clock tick.
 func (l *Ledger) WrittenSince(dup *Record) bool {
 	if dup == nil {
@@ -298,14 +297,24 @@ func (l *Ledger) WrittenSince(dup *Record) bool {
 		if !seen {
 			continue
 		}
-		if r := l.records[id]; r != nil && r.Phase == PhaseOutcome {
-			switch r.Tool {
-			case "write_file", "edit_file", "bash", "bash_async", "run_script", "run_skill_script":
-				return true
-			}
+		if r := l.records[id]; r != nil && r.Phase == PhaseOutcome && !ledgerAlwaysReadOnly[r.Tool] {
+			return true
 		}
 	}
 	return false
+}
+
+// ledgerAlwaysReadOnly lists tools whose names alone prove they never write
+// workspace files. ssh_file, MCP and unknown tools are conservatively treated
+// as possible writers because ledger records do not keep their args.
+var ledgerAlwaysReadOnly = map[string]bool{
+	"read_file": true, "rg": true, "calculate": true, "now": true, "open_artifact": true,
+	"fetch_url": true, "web_search": true, "search_chats": true,
+	"browser_snapshot": true, "browser_screenshot": true,
+	"desktop_screenshot": true, "desktop_windows": true,
+	"memory_list": true, "memory_read": true, "memory_search": true,
+	"load_skill": true, "read_skill_resource": true,
+	"library_search": true, "library_open": true, "worklog_read": true, "worklog_search": true,
 }
 
 // DeadLetters reads the dead letters written so far.
