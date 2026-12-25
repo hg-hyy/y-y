@@ -198,6 +198,9 @@ func (s *Server) authDevice(r *http.Request) (Device, bool) {
 	if !ok || dev.ID != strings.TrimSpace(r.Header.Get("X-YY-Device")) {
 		return Device{}, false
 	}
+	if !s.checkDeviceReplay(r, dev.ID) {
+		return Device{}, false
+	}
 	return dev, true
 }
 

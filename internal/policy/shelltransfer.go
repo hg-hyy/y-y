@@ -33,23 +33,17 @@ func shellTargets(command string) []shellTarget {
 		seen[host] = len(out)
 		out = append(out, shellTarget{host: host, plaintext: plaintext})
 	}
-	for _, raw := range urlPattern.FindAllString(command, -1) {
-		u, err := url.Parse(raw)
-		if err != nil {
-			continue
-		}
-		add(u.Hostname(), strings.EqualFold(u.Scheme, "http"))
-	}
-	for _, t := range shellTransferTargets(command, 0) {
+	for _, t := range shellSegmentTargets(command, 0) {
 		add(t.host, t.plaintext)
 	}
 	return out
 }
 
-// shellTransferTargets walks the simple commands of text and reads the
-// targets of command-line transfer programs (curl, wget, nc, ftp, scp, sftp),
-// descending into shell wrappers.
-func shellTransferTargets(text string, depth int) []shellTarget {
+// shellSegmentTargets reads destinations from each simple command's program
+// arguments, so an http URL inside a proxy option, header or request body is
+// not mistaken for a transfer target. Non-transfer interpreters fall back to
+// literal URLs in their own segment, and shell wrappers are unwrapped.
+func shellSegmentTargets(text string, depth int) []shellTarget {
 	if depth > maxProgramDepth {
 		return nil
 	}
@@ -63,32 +57,32 @@ func shellTransferTargets(text string, depth int) []shellTarget {
 			continue
 		}
 		base := shellBase(seg[start].text)
+		words := make([]string, 0, len(seg))
 		args := make([]string, 0, len(seg))
 		for _, t := range seg[start+1:] {
 			if !t.op {
+				words = append(words, t.text)
 				args = append(args, t.text)
 			}
 		}
-		switch base {
-		case "curl", "wget":
-			out = append(out, transferPositional(base, args)...)
-		case "invoke-webrequest", "invoke-restmethod", "iwr", "irm":
-			out = append(out, psWebTargets(args)...)
-		case "nc", "netcat":
-			if h := transferHostArg(args, ncValueOpts); h != "" {
-				out = append(out, shellTarget{host: h, plaintext: true})
-			}
-		case "ftp":
-			if h := transferHostArg(args, ftpValueOpts); h != "" {
-				out = append(out, shellTarget{host: h, plaintext: true})
-			}
-		case "scp", "sftp":
-			for _, h := range scpHosts(base, args) {
-				out = append(out, shellTarget{host: h, plaintext: false})
-			}
+		if len(seg[start:]) > 0 {
+			words = append([]string{seg[start].text}, words...)
 		}
 		if inner := wrapperInner(seg); inner != "" {
-			out = append(out, shellTransferTargets(inner, depth+1)...)
+			out = append(out, shellSegmentTargets(inner, depth+1)...)
+			continue
+		}
+		if isTransferProgram(base) {
+			out = append(out, programShellTargets(base, args)...)
+			continue
+		}
+		segText := strings.Join(words, " ")
+		if networkProgramPattern.MatchString(segText) {
+			for _, raw := range urlPattern.FindAllString(segText, -1) {
+				if u, err := url.Parse(raw); err == nil {
+					out = append(out, shellTarget{host: u.Hostname(), plaintext: strings.EqualFold(u.Scheme, "http")})
+				}
+			}
 		}
 	}
 	return out

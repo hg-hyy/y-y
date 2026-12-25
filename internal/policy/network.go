@@ -104,9 +104,9 @@ func hostOf(raw string) string {
 // PlaintextHTTP returns the host of a plain http:// address a call uses that
 // is not loopback, or "" when every address uses https or stays on this
 // computer. Only calls that reach the network are judged, so a printed URL
-// in an echo is not refused. A transfer program's or PowerShell web cmdlet's
-// scheme-less target (curl 1.2.3.4/x, iwr host:port/x, Invoke-WebRequest -Uri
-// host:port/x) is plain http too.
+// in an echo or a proxy/body value is not refused. A transfer program's or
+// PowerShell web cmdlet's scheme-less target (curl 1.2.3.4/x, iwr host:port/x,
+// Invoke-WebRequest -Uri host:port/x) and git's http:// URLs are plain http.
 func PlaintextHTTP(name, argsJSON string) string {
 	n := norm(name)
 	switch n {
@@ -122,7 +122,7 @@ func PlaintextHTTP(name, argsJSON string) string {
 		}
 		return host
 	default:
-		if !IsShellCommandTool(n) || !networkProgramPattern.MatchString(commandText(argsJSON)) {
+		if !IsShellCommandTool(n) {
 			return ""
 		}
 		for _, t := range shellTargets(commandText(argsJSON)) {

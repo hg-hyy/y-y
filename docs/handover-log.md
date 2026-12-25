@@ -2621,3 +2621,15 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`go test ./internal/archtest -count=1` → `ok yy/internal/archtest 13.093s`；`python scripts/verify_fast.py` → `verify_fast: ok (3 checks)`；提交 `3443bb6` 后的全量分步测试全部通过：其余 44 包 `OTHERS_EXIT=0`、`ok yy/mobile 4.385s`（`MOBILE_EXIT=0`）、`ok yy/internal/app 830.841s`（`APP_EXIT=0`）。
 
 **遗留**：无新增遗留；此前批次的遗留（队列仅内存不跨重启、450 毫秒冷却为固定值、不限档位仍受成本与墙钟上限约束）已写入用户文档。
+
+## §174 2026-12-26 第三方安全审查问题修复
+
+- **输入与审计依据**：按独立第三方安全审查确认的问题修复，范围全部来自可复现行为证据；`docs/security.md` 同步安全模型，CHANGELOG（英文、中文、内嵌副本）同步变更说明。
+- **改动**：
+  - 远端：`internal/mcp/server.go` 在每次调用 handler 时按 `liveScopes` 复查 scope；`/events` 要求实时 `chat` scope 并在降权或撤销后停止写入；新增 `internal/remote/bash.go`（`runRemoteBash` 每次审批后复查 `write` scope，并以 `Sandbox:true` 在远程工作区 OS 沙箱内执行；桌面与手机同源审批由 `appRemoteHost.ApproveDirectBash` 复用 `askApproval` 实现，本地 stdio `yy mcp serve --allow-bash` 行为不变）；新增 `internal/remote/nonce.go` 按设备分桶并周期性清理过期 nonce，自吊销 `authDevice` 同样校验时间戳与 nonce。
+  - 预览与网络：`artifactSibling` 逐段 `Lstat` 拒绝链接并做 `EvalSymlinks` 后包含校验；`shellSegmentTargets` 按程序目的地参数提取目标（代理由代理参数跳过，请求正文不扫 URL），补齐 `git` 显式 `http(s)://` URL 与 shell `ssh` 目的地解析（`transfer_programs.go`）。
+  - 台账与持久化：`WrittenSince` 对两次调用之间任何非纯只读 `PhaseOutcome` 失效，不再只列六个写工具；`callSideEffect` 处理 `Ledger.Begin` 返回的已有记录，并发同 CallID 不重复执行；`ReplaceItems` 拆入 `internal/transcript/replace.go` 并返回写盘错误、失败回滚内存，`session.Repair` 与摘要保存处理该错误。
+- **测试与反向验证**：新增行为测试文件覆盖上述每条路径（`security_regression_test.go`、`network_boundary_test.go`、`artifactboundary_test.go`、`ledger_boundary_test.go`、`summaryedit_failure_test.go`），并把目录链接越界并入 `artifact-untrusted-preview` 承诺检查。`store.go` 拆出 `ReplaceItems` 后低于原 allowlist 上限，allowlist 上限同步下调；`budget.txt` 上调均带原因注释，`facts.md` 按生成器刷新。`-race` 因本机无 gcc/CGO 未跑，Windows 与 Linux 交叉编译、架构门禁与全量测试在本机执行。
+- **Product discipline audit**：目标漂移：无——不新增或改名模型可见工具/组/提示词/schema，不改默认工具面、存储目录或网络协议端点（只收紧既有远端 `/mcp` 与预览行为）；安全风险：正向加固，不削弱任何既有锚点；成本：新增少量解析与权限检查代码，预算与 facts 已同步；删/并/下线清单：`none`；结论：`admit`（修复安全边界属产品不可回退内核）。
+
+**最终验收结果**：在无并行编译负载下于隔离用户配置目录执行 `go test ./... -count=1 -timeout=30m`，退出码 `0`（`internal/app` `546.243s`，其余含测试包全部 `ok`）；`python -B scripts/verify_fast.py` → `verify_fast: ok (5 checks)`；`test_verify.py` 与 `test_coverage_ratchet.py` 退出码均为 `0`；`mobile` 模块测试 `ok yy/mobile 5.082s`；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...` 退出码 `0`。反向证伪：用 `go test -overlay` 将各组对应的生产文件映射回 `HEAD` 旧实现，每组新增回归测试都因对应的漏洞行为断言失败而退出 `1`（不是编译或 setup 失败），而本机修复代码上全部通过。另注：审查期间并行产生的 `outputs/alma-vs-yy-code-research-2026-12-26.md` 非本批改动，保持未跟踪原样。

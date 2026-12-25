@@ -206,18 +206,6 @@ func (s *Store) MetaCopy() Meta {
 	return s.Meta
 }
 
-// ReplaceItems replaces the transcript with repaired items and writes it as
-// the accepted transcript.
-func (s *Store) ReplaceItems(items []*message.Message) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.Items = items
-	s.SavedLen = len(items)
-	s.EditedPending = false
-	s.Meta.TranscriptEditPending = false
-	s.saveTranscriptLocked(true)
-}
-
 // Compact replaces the transcript with a summarized history, updates the
 // context estimate and writes it as the accepted transcript. It returns the
 // new estimate.
@@ -609,7 +597,7 @@ func (s *Store) tailLocked() []*message.Message {
 
 // saveTranscriptLocked writes transcript.json atomically, updates the
 // fingerprint and, when the transcript is good, keeps a last-good copy.
-func (s *Store) saveTranscriptLocked(good bool) {
+func (s *Store) saveTranscriptLocked(good bool) error {
 	payload := struct {
 		Items []*message.Message `json:"items"`
 	}{Items: s.Items}
@@ -619,12 +607,12 @@ func (s *Store) saveTranscriptLocked(good bool) {
 	raw, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		applog.Printf("transcript not saved: %v", err)
-		return
+		return err
 	}
 	raw = append(raw, '\n')
 	if err := writeAtomic(s.Path(), raw); err != nil {
 		applog.Printf("transcript not saved: %v", err)
-		return
+		return err
 	}
 	s.SHA = hash(raw)
 	s.SavedLen = len(s.Items)
@@ -636,6 +624,7 @@ func (s *Store) saveTranscriptLocked(good bool) {
 		}
 	}
 	s.saveMetaLocked()
+	return nil
 }
 
 func (s *Store) saveMetaLocked() {

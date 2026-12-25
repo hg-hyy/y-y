@@ -118,7 +118,10 @@ func (a *app) saveSummaryEdit() {
 	items[idx] = summaryEditMessage(items[idx], body, archive)
 	newTokens := int64(textTokens(items[idx].String()))
 	after := transcript.EstimateTokens(items)
-	store.ReplaceItems(items)
+	if err := store.ReplaceItems(items); err != nil {
+		st.err.Set(tr("Could not save the summary to disk: "+err.Error(), "保存摘要到磁盘失败："+err.Error()))
+		return
+	}
 	delta := after - before
 	store.SetMeta(func(m *transcript.Meta) {
 		if m.LastContextTokens > 0 {

@@ -6,4 +6,4 @@ internal/app/agent.go 1010
 internal/app/sidebar.go 737
 internal/app/view.go 1156
 internal/approval/approval.go 546
-internal/transcript/store.go 845
+internal/transcript/store.go 834

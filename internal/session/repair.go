@@ -53,7 +53,9 @@ func Repair(dir string) (bool, error) {
 	if !changed {
 		return false, nil
 	}
-	st.ReplaceItems(out)
+	if err := st.ReplaceItems(out); err != nil {
+		return false, err
+	}
 	return true, nil
 }
 

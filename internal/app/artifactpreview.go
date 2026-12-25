@@ -139,7 +139,27 @@ func artifactSibling(file, rel string) string {
 		strings.HasPrefix(inside, ".."+string(filepath.Separator)) || filepath.IsAbs(inside) {
 		return ""
 	}
+	// Refuse links in every segment, then confirm the resolved path is still
+	// inside the artifact folder (catches directory junctions on Windows too).
+	cur := dir
+	for _, part := range parts {
+		cur = filepath.Join(cur, part)
+		info, err := os.Lstat(cur)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			return ""
+		}
+	}
+	realDir, err1 := filepath.EvalSymlinks(dir)
+	realTarget, err2 := filepath.EvalSymlinks(target)
+	if err1 != nil || err2 != nil || !pathInside(realDir, realTarget) {
+		return ""
+	}
 	return target
+}
+
+func pathInside(root, target string) bool {
+	rel, err := filepath.Rel(root, target)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 // serveArtifact answers one preview request: the registered page or a file in

@@ -134,8 +134,18 @@ func (a *app) callSideEffect(next func(context.Context) (any, error), ctx contex
 			// index is what catches a repeat.
 			callID = "auto-" + digest + "-" + strconv.FormatInt(now.UnixNano(), 36)
 		}
-		if _, berr := led.Begin(callID, name, digest, now); berr != nil {
+		prior, berr := led.Begin(callID, name, digest, now)
+		if berr != nil {
 			applog.Printf("side-effect ledger write failed (%s): %v", callID, berr)
+		}
+		if prior != nil {
+			// Another concurrent goroutine won the check-then-begin race.
+			if prior.Phase == resilience.PhaseOutcome {
+				return prior.Result, nil
+			}
+			reason := "an earlier run started this call and its outcome is unknown"
+			a.deadLetter(led, now, callID, name, digest, reason)
+			return "Error: " + reason + "; it was not run again automatically. Check the workspace state before trying again.", nil
 		}
 	}
 	res, err := next(ctx)

@@ -35,8 +35,11 @@ func (s *Server) toolServerFor(dev Device) *mcp.Server {
 		return srv
 	}
 	s.mu.Unlock()
-	allow := func(name string) bool { return s.toolAllowed(dev.Scopes, name) }
-	srv := yymcp.NewRemoteToolServer(s.opts.Workspace, allow)
+	deviceID := dev.ID
+	allow := func(name string) bool { return s.toolAllowed(s.liveScopes(deviceID), name) }
+	srv := yymcp.NewRemoteToolServer(s.opts.Workspace, allow, func(ctx context.Context, command string, timeoutS int) (string, error) {
+		return s.runRemoteBash(ctx, deviceID, command, timeoutS)
+	})
 	s.addRemoteTools(srv, dev.ID, allow)
 	s.mu.Lock()
 	s.tools[dev.ID] = &toolEntry{sig: sig, srv: srv}

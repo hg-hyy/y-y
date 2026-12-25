@@ -334,6 +334,7 @@ func commitmentArtifactUntrustedPreview(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("a POST without the preview page as caller = %d, want 403", w.Code)
 	}
+	checkArtifactOutsideLink(t)
 }
 
 // commitmentUnsignedHooks: an unsigned hooks.json runs no hooks and is only
