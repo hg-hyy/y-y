@@ -36,6 +36,9 @@ import (
 type TurnLimits interface {
 	SetCostCap(micros int64, onCap func())
 	ObserveUsage(u message.UsageDetails, conv int, model string)
+	// TurnUsage returns this turn's own token totals so far (input, cached
+	// input, output), so the turn-done line reports the turn, not the chat.
+	TurnUsage() (in, cached, out int64)
 	CostExceeded() bool
 	CostSpent() (spent, capMicros int64)
 	// ToolLoopStopped reports whether the harness ended the turn's tool loop
@@ -449,12 +452,25 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	if think.Len() > 0 {
 		store.SaveThinking(turnNo, think.String())
 	}
-	m := store.MetaCopy()
-	applog.Printf("turn %d done in %s (model %s, in %d out %d, outcome %s)", turnNo, time.Since(began).Round(time.Millisecond), c.Model, m.InputTokens, m.OutputTokens, outcome)
+	in, cached, out := lim.TurnUsage()
+	applog.Printf("%s", turnDoneLog(turnNo, time.Since(began), c.Model, in, cached, out, outcome))
 	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(outcome)})
 	c.RecordStats(store, metaBefore, outcome, time.Since(began), toolCalls, hasProject)
 	runner.Fire(ctx, hooks.EventPostTurn, root, "YY_TURN="+strconv.Itoa(turnNo))
 	return nil
+}
+
+// turnDoneLog formats a finished turn's log line from the turn's own totals:
+// elapsed time, model, input/cached/output tokens and the outcome. The chat's
+// running totals stay in the transcript meta; the log line answers "what did
+// this turn cost", so a long chat does not hide one expensive turn.
+func turnDoneLog(turnNo int, elapsed time.Duration, model string, in, cached, out int64, outcome TurnOutcome) string {
+	pct := 0.0
+	if in > 0 {
+		pct = float64(cached) * 100 / float64(in)
+	}
+	return fmt.Sprintf("turn %d done in %s (model %s, in %d cached %d (%.0f%%) out %d, outcome %s)",
+		turnNo, elapsed.Round(time.Millisecond), model, in, cached, pct, out, outcome)
 }
 
 // FormatUsageCost formats a cost in micro-dollars as the meter shows it.

@@ -173,7 +173,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 	if m.cfg.Extensions.otel() {
 		middlewares = append(middlewares, otelprovider.NewMiddleware(otelprovider.MiddlewareConfig{SourceName: "yy"}))
 	}
-	middlewares = append(middlewares, a.shotMiddleware())
+	middlewares = append(middlewares, a.shotMiddleware(), requestInfoMiddleware(m.cfg.BaseURL))
 	ac := openaiprovider.AgentConfig{
 		Model: m.cfg.Model,
 		Config: agent.Config{
@@ -294,7 +294,7 @@ func (m *model) prepareSide(a *app) *agent.Agent {
 			Tools:                                   a.researchToolPool(),
 			Middlewares: []agent.Middleware{
 				a.truncationMiddleware(),
-				a.limitsMiddleware(),
+				a.limitsMiddleware(), requestInfoMiddleware(m.cfg.BaseURL),
 				approval.ToolApproval(func() approval.Mode { return approval.Auto }),
 				readOnlyGate(a, sideGateWho),
 			},

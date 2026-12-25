@@ -442,7 +442,11 @@ cmd/yyrelay 142 70
 # internal/app prod 47657 -> 47667, test 48593 -> 48607: a model with no price
 # now logs a warning that the cost cap cannot trigger (limits.go), and the
 # cost cap test covers deepseek-v4.1-flash with the built-in table.
-internal/app 47667 48607
+# internal/app prod 47667 -> 47774, test 48607 -> 48786: the model-call log
+# carries the endpoint host and the first-message prefix fingerprint
+# (requestlog.go), the turn-done line reports the turn's own tokens with the
+# cached share (limits.go TurnUsage, TurnLogs test), with tests.
+internal/app 47774 48786
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -487,7 +491,10 @@ internal/app 47667 48607
 # internal/runtime prod 2909 -> 2918: a failed turn stops with FailedTurnNote
 # and keeps its tool calls and progress instead of discarding the turn
 # (core.go, outcome.go).
-internal/runtime 2918 516
+# internal/runtime prod 2918 -> 2934, test 516 -> 539: the turn-done log line
+# reports the turn's own tokens (in, cached, out) through TurnLimits.TurnUsage
+# instead of the chat's running totals (core.go, turndone_test.go).
+internal/runtime 2934 539
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.

@@ -61,8 +61,18 @@ type turnLimits struct {
 
 	usageCalls   int
 	inputTokens  int64
+	cachedTokens int64
 	outputTokens int64
 	warnedTurn   bool
+
+	// reqHost, reqPrefix, reqPrefixLen and reqMsgs describe the request of the
+	// model call being answered (set by requestInfoMiddleware before the call):
+	// the endpoint host, the first message's fingerprint and byte length, and
+	// the message count.
+	reqHost      string
+	reqPrefix    string
+	reqPrefixLen int
+	reqMsgs      int
 
 	// prices costs each call; costCap (micro-dollars, 0 = no cap) stops the
 	// run through onCostCap when one turn spends more than that.
@@ -217,6 +227,36 @@ func (l *turnLimits) SetCostCap(micros int64, onCap func()) {
 	l.onCostCap = onCap
 }
 
+// NoteRequest records the request diagnostics for the next call's usage line.
+func (l *turnLimits) NoteRequest(host, prefix string, prefixLen, msgs int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reqHost, l.reqPrefix, l.reqPrefixLen, l.reqMsgs = host, prefix, prefixLen, msgs
+}
+
+// TurnUsage returns this turn's own token totals so far (input, cached input,
+// output), so the turn-done line reports the turn rather than the chat.
+func (l *turnLimits) TurnUsage() (in, cached, out int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.inputTokens, l.cachedTokens, l.outputTokens
+}
+
+// modelCallLog formats one model call's log line: the token counts with the
+// cached share, then the request diagnostics (endpoint host, message count,
+// first-message fingerprint and byte length).
+func modelCallLog(n, conv int, model, host string, u message.UsageDetails, msgs int, prefix string, prefixLen int) string {
+	s := fmt.Sprintf("model call %d (chat %d, model %s", n, conv, model)
+	if host != "" {
+		s += ", host " + host
+	}
+	s += fmt.Sprintf("): in %d (cached %d) out %d", u.InputTokenCount, u.CachedInputTokenCount, u.OutputTokenCount)
+	if msgs > 0 || prefix != "" {
+		s += fmt.Sprintf("; request %d msgs, prefix %s (%d bytes)", msgs, prefix, prefixLen)
+	}
+	return s
+}
+
 // ObserveUsage logs one model call's token use and warns when a call or the
 // turn is getting expensive. The log never holds prompts or message text.
 func (l *turnLimits) ObserveUsage(u message.UsageDetails, conv int, model string) {
@@ -227,6 +267,7 @@ func (l *turnLimits) ObserveUsage(u message.UsageDetails, conv int, model string
 	l.usageCalls++
 	n := l.usageCalls
 	l.inputTokens += u.InputTokenCount
+	l.cachedTokens += u.CachedInputTokenCount
 	l.outputTokens += u.OutputTokenCount
 	total := l.inputTokens
 	warnTurn := !l.warnedTurn && total >= warnTurnInputTokens
@@ -249,8 +290,9 @@ func (l *turnLimits) ObserveUsage(u message.UsageDetails, conv int, model string
 	}
 	spent, capMicros := l.costMicros, l.costCap
 	stop := l.onCostCap
+	host, prefix, prefixLen, msgs := l.reqHost, l.reqPrefix, l.reqPrefixLen, l.reqMsgs
 	l.mu.Unlock()
-	applog.Printf("model call %d (chat %d, model %s): in %d (cached %d) out %d", n, conv, model, u.InputTokenCount, u.CachedInputTokenCount, u.OutputTokenCount)
+	applog.Printf("%s", modelCallLog(n, conv, model, host, u, msgs, prefix, prefixLen))
 	if warnPrice != "" {
 		applog.Printf("warning: model %s has no price; its cost is unknown and the cost cap cannot trigger (add it to ~/.yy/models.json)", warnPrice)
 	}
@@ -298,7 +340,7 @@ func (l *turnLimits) Absorb(other *turnLimits, conv int) {
 		return
 	}
 	other.mu.Lock()
-	calls, in, out, cost := other.usageCalls, other.inputTokens, other.outputTokens, other.costMicros
+	calls, in, cached, out, cost := other.usageCalls, other.inputTokens, other.cachedTokens, other.outputTokens, other.costMicros
 	other.mu.Unlock()
 	if calls == 0 && in == 0 && out == 0 && cost == 0 {
 		return
@@ -307,6 +349,7 @@ func (l *turnLimits) Absorb(other *turnLimits, conv int) {
 	l.usageCalls += calls
 	n := l.usageCalls
 	l.inputTokens += in
+	l.cachedTokens += cached
 	l.outputTokens += out
 	total := l.inputTokens
 	warnTurn := !l.warnedTurn && total >= warnTurnInputTokens
