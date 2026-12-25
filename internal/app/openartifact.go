@@ -82,6 +82,36 @@ func artifactPanelPath(root, path string) (string, error) {
 	return abs, nil
 }
 
+// artifactDirPath resolves path under root and checks that it is an existing
+// folder inside the chat's workspace, the folder counterpart of
+// artifactPanelPath: a folder a reply names opens in the panel's Files tab.
+func artifactDirPath(root, path string) (string, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", errors.New("path is required")
+	}
+	root = filepath.Clean(root)
+	if root == "" || root == "." {
+		return "", errors.New("the workspace folder is unavailable")
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	abs := filepath.Clean(path)
+	rel, err := filepath.Rel(root, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("%s is outside the workspace; only folders in the chat's workspace can be opened", path)
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", fmt.Errorf("could not find %s", path)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("%s is not a folder", path)
+	}
+	return abs, nil
+}
+
 // showInPanel shows path in the side panel: HTML and SVG in the untrusted
 // preview, other files in the editor (Markdown in its rendered view).
 func (a *app) showInPanel(path string) {

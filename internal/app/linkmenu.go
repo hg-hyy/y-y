@@ -15,19 +15,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// linkedPath is the file a reply link points at, and whether the link is a
-// file link at all: an artifact mention (a yyfile: destination, carrying the
-// absolute path) or a relative or absolute path written as a Markdown link.
-// Web links, mail addresses and in-page anchors are not file links.
+// linkedPath is the file or folder a reply link points at, and whether the
+// link is a file link at all: an artifact mention (a yyfile: or yyfolder:
+// destination, carrying the absolute path) or a relative or absolute path
+// written as a Markdown link. Web links, mail addresses and in-page anchors
+// are not file links.
 func linkedPath(dest string) (string, bool) {
 	dest = strings.TrimSpace(dest)
 	if dest == "" || strings.HasPrefix(dest, "#") {
 		return "", false
 	}
 	raw := dest
-	if strings.HasPrefix(dest, "yyfile:") {
+	switch {
+	case strings.HasPrefix(dest, "yyfile:"):
 		raw = strings.TrimPrefix(dest, "yyfile:")
-	} else if strings.Contains(dest, "://") || strings.HasPrefix(dest, "mailto:") {
+	case strings.HasPrefix(dest, "yyfolder:"):
+		raw = strings.TrimPrefix(dest, "yyfolder:")
+	case strings.Contains(dest, "://") || strings.HasPrefix(dest, "mailto:"):
 		return "", false
 	}
 	if unescaped, err := url.PathUnescape(raw); err == nil {
@@ -62,11 +66,17 @@ func (a *app) linkPreview(dest string) func(tip ui.Element) {
 
 // linkMenu is the context menu of a link in a reply. A file link opens the
 // file or its folder, saves a copy where the person picks, copies the path
-// to hand over, and adds the file to the chat as an @ reference; a web link
-// opens in the panel's browser and copies its address.
+// to hand over, and adds the file to the chat as an @ reference; a folder
+// link opens the folder or copies its path; a web link opens in the panel's
+// browser and copies its address.
 func (a *app) linkMenu(m *ui.Menu, dest string) {
 	dest = strings.TrimSpace(dest)
 	if path, ok := linkedPath(dest); ok {
+		if strings.HasPrefix(dest, "yyfolder:") {
+			m.Item(tr("Open folder", "打开文件夹")).OnClick(func() { a.openReplyLink(dest) })
+			m.Item(tr("Copy path", "复制路径")).OnClick(func() { a.shareLinkedPath(path) })
+			return
+		}
 		m.Item(tr("Open", "打开")).OnClick(func() { a.openReplyLink(dest) })
 		m.Item(tr("Open folder", "打开文件夹")).OnClick(func() { a.openLinkedFolder(path) })
 		m.Item(tr("Save as…", "另存为…")).OnClick(func() { a.saveLinkedPath(path) })
@@ -105,8 +115,17 @@ func (a *app) linkedAbsPath(path string) string {
 // openLinkedFolder shows the folder holding a linked file in the panel's
 // Files tab.
 func (a *app) openLinkedFolder(path string) {
-	abs := a.linkedAbsPath(path)
-	dir := filepath.Dir(abs)
+	a.openFolderInPanel(filepath.Dir(a.linkedAbsPath(path)))
+}
+
+// openFolderInPanel shows dir in the panel's Files tab, or says why it
+// cannot: the folder a reply's folder link names, or the one holding an
+// artifact card's file.
+func (a *app) openFolderInPanel(dir string) {
+	dir = filepath.Clean(dir)
+	if dir == "." {
+		return
+	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		if a.c != nil {
 			a.c.Toast(tr("Could not open the folder: ", "无法打开文件夹：") + dir)

@@ -1,6 +1,7 @@
 // Links in an agent's reply: a file it mentions — as inline code, a Markdown
-// link or the name of an artifact card — opens in the side panel, and a web
-// link opens in the panel's browser.
+// link or the name of an artifact card — opens in the side panel, a folder
+// named as inline code opens in the panel's Files tab, and a web link opens
+// in the panel's browser.
 package app
 
 import (
@@ -144,7 +145,8 @@ func mentionBoundary(line string, at, n int) bool {
 }
 
 // openReplyLink follows a link clicked in an agent's reply: a file link opens
-// in the side panel, a web link in the panel's browser.
+// in the side panel, a folder link in the panel's Files tab, a web link in
+// the panel's browser.
 func (a *app) openReplyLink(dest string) {
 	dest = strings.TrimSpace(dest)
 	if dest == "" {
@@ -156,6 +158,14 @@ func (a *app) openReplyLink(dest string) {
 			raw = unescaped
 		}
 		a.openLinkedPath(filepath.FromSlash(raw))
+		return
+	}
+	if strings.HasPrefix(dest, "yyfolder:") {
+		raw := strings.TrimPrefix(dest, "yyfolder:")
+		if unescaped, err := url.PathUnescape(raw); err == nil {
+			raw = unescaped
+		}
+		a.openLinkedFolderPath(filepath.FromSlash(raw))
 		return
 	}
 	if strings.HasPrefix(dest, "http://") || strings.HasPrefix(dest, "https://") {
@@ -186,8 +196,28 @@ func (a *app) openLinkedPath(path string) {
 	a.showInPanel(abs)
 }
 
-// codeFileLink turns inline code naming a file in the chat's workspace into
-// a link, so a reply that writes `snowy.html` or a path can be clicked open.
+// openLinkedFolderPath shows a folder named by a reply link in the panel's
+// Files tab, or says why it cannot: only a folder inside the chat's
+// workspace opens.
+func (a *app) openLinkedFolderPath(path string) {
+	root := defaultWorkspace()
+	if a.cur != nil {
+		root = a.chatRoot(a.cur)
+	}
+	abs, err := artifactDirPath(root, path)
+	if err != nil {
+		if a.c != nil {
+			a.c.Toast(tr("Could not open ", "无法打开 ") + path + tr(": ", "：") + err.Error())
+		}
+		return
+	}
+	a.openFolderInPanel(abs)
+}
+
+// codeFileLink turns inline code naming a file or folder in the chat's
+// workspace into a link, so a reply that writes `snowy.html` or a path can
+// be clicked open. A folder link carries the yyfolder: scheme: a press shows
+// it in the panel's Files tab.
 func (a *app) codeFileLink(code string) (string, bool) {
 	c := strings.TrimSpace(code)
 	if c == "" || strings.ContainsAny(c, "\n\r`") {
@@ -198,11 +228,13 @@ func (a *app) codeFileLink(code string) (string, bool) {
 	if a.cur != nil {
 		root = a.chatRoot(a.cur)
 	}
-	abs, err := artifactPanelPath(root, c)
-	if err != nil {
-		return "", false
+	if abs, err := artifactPanelPath(root, c); err == nil {
+		return "yyfile:" + url.PathEscape(filepath.ToSlash(abs)), true
 	}
-	return "yyfile:" + url.PathEscape(filepath.ToSlash(abs)), true
+	if abs, err := artifactDirPath(root, c); err == nil {
+		return "yyfolder:" + url.PathEscape(filepath.ToSlash(abs)), true
+	}
+	return "", false
 }
 
 // trimLineSuffix drops a trailing :line, :line:col or #Lline reference from

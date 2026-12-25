@@ -501,7 +501,13 @@ cmd/yyrelay 142 70
 # askuserupgrade_test.go; test 50683 -> 50685: remember_test.go names the
 # note's topic in the second chat's message so the zero-injection gate lists
 # it (the full suite found the test still sent "hello").
-internal/app 49827 50685
+# internal/app prod 49827 -> 49914, test 50685 -> 50787: inline code naming a
+# folder inside the workspace becomes a yyfolder: link that opens the panel's
+# Files tab, with its own menu (artifactDirPath, openLinkedFolderPath,
+# openFolderInPanel), and an artifact card's context menu offers Open folder;
+# with the folder-link tests in replylinks_test.go and linkmenu_test.go and
+# the menu check in artifacts_run_test.go.
+internal/app 49914 50787
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

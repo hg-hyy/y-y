@@ -2374,3 +2374,23 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l cmd internal` 空；`go build ./...` 与 `go vet ./...` 通过；`python scripts/verify_fast.py` → `ok (5 checks)`；`go test ./internal/app -count=1 -timeout 30m` 单独运行通过（736s，含 `TestGoldenEval`、`TestToolsSettingsDescriptions`、`TestDefaultWorkspaceSharesMemoryAcrossChats`）；其余全部包 `go test -p 2`（不含 `internal/app`）通过；`mobile` 模块 `go test ./...` 与 `go build ./...` 通过；`go test ./internal/archtest -count=1` 全绿；变异探针 8 项（`AskOption.UnmarshalJSON` 不接受字符串、单选被忽略、`Recommended` 徽章不显示、`preview` 不进悬停提示、`Later` 不折叠、`restoreAskDraft` 空操作、总结卡不标选中、schema 去掉 string 分支）均先 RED 后还原 GREEN。注：整包 `python scripts/verify_full.py` 的 `go test ./...` 一步在本机（12 GB 内存）因并发链接多个大测试二进制触发 Windows 提交限额（`VirtualAlloc ... errno=1455`，`internal/approval.test` 链接 OOM）未一次跑完，故按同样命令分步跑完上述全部包（`approval` 单独跑通过）。
 
 **遗留**：远程手机端未展示选项描述与推荐（`remote.QuestionRequest` 仍只传 label）；`C://Users//Administrator//Desktop//yy` 目录 Low 标签、`tools.install` 开关、`stash@{0}` 保持待用户决定。
+
+## §163 2026-12-25 回复目录链接与产物卡片「打开文件夹」
+
+**起因**：用户截图里回复正文「产物位于 `C:\Users\Administrator\.yy\workspace\vertex-openai-test\`」的路径高亮（行内代码）点击无反应，因为 `codeFileLink` 只把文件变成链接，`artifactPanelPath` 对目录返回「is a folder, not a file」；同时希望产物卡片右键菜单提供「打开文件夹」。
+
+**改动**：
+- `internal/app/openartifact.go`：新增 `artifactDirPath(root, path)`，与 `artifactPanelPath` 同样的工作区边界检查，要求存在且是目录。
+- `internal/app/replylinks.go`：`codeFileLink` 先按文件解析，失败再按目录解析，目录返回 `yyfolder:` + 转义后的绝对路径；`openReplyLink` 新增 `yyfolder:` 分支，经 `openLinkedFolderPath`（再校验工作区后）调 `openFolderInPanel`。
+- `internal/app/linkmenu.go`：`linkedPath` 识别 `yyfolder:`；`linkMenu` 对目录链接给出「打开文件夹」「复制路径」；抽出 `openFolderInPanel(dir)`（校验目录存在后在面板 Files 页签 `loadDir` 打开，不启动系统程序），`openLinkedFolder` 改为复用。
+- `internal/app/artifacts_run.go`：`artifactMenu` 在「在面板中打开」后加「打开文件夹」，打开产物所在目录。
+
+**测试**：`internal/app/replylinks_test.go` 新增 `TestReplyCodeFolderOpensInFiles`（绝对路径带尾部分隔符的目录链接：悬停显示完整路径、右键菜单两项、复制路径、选「打开文件夹」与直接点击都在 Files 页签打开该目录）与 `TestCodeFileLinkFolds`（工作区内目录成链接，缺失目录与工作区外目录不链接）；`linkmenu_test.go` 的 `TestLinkedPath` 增 `yyfolder:` 用例；`artifacts_run_test.go` 的 `TestArtifactScriptMenu` 更新菜单期望（文本 `Open in panel`、`Open folder`；脚本多 `Run in terminal` 与分隔线）并选「Open folder」断言 Files 页签显示产物目录。
+
+**门禁与预算**：`budget.txt` 带注释上调 `internal/app` prod 49827→49914 / test 50685→50787；`docs/generated/facts.md` 重生成（`prod_lines 97239`、`test_lines 81462`、`tests.funcs 1679`）。
+
+**文档同步**：`CHANGELOG.md` 0.2.2 加「Reply folder links and artifact menu」一条并逐字节同步 `internal/app/changelog.md`，`internal/app/changelog.zh.md` 加中文条，`README.md` 加「回复链接与产物卡片」段，`docs/security.md` 3.1 节补目录链接与「打开文件夹」边界说明，`docs/handover.md` 第 42 条与指针 §1–§163、本日志 §163。
+
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...` 通过；`go test ./internal/app -run 'TestArtifactScriptMenu|TestReplyCodeFolderOpensInFiles|TestCodeFileLinkFolds|TestReplyFileLinkTipAndMenu|TestReplyCodeAndLinkOpenFile|TestReplyRelativeFileLink|TestLinkedPath|TestReplyWebLinkMenu' -count=1` 通过；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` → `ok (4 checks)`；变异探针 4 项（`codeFileLink` 去掉目录分支、产物菜单去掉 `Open folder`、`openLinkedFolderPath` 打开根目录而非目标目录、`artifactDirPath` 不拦工作区外路径）均先 RED 后还原。
+
+**遗留**：目录链接只由行内代码识别（Markdown 链接手写目录路径仍按文件打开失败提示）；远程手机端未同步；`C://Users//Administrator//Desktop//yy` 目录 Low 标签、`tools.install` 开关、`stash@{0}` 保持待用户决定。

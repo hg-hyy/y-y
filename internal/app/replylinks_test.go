@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -115,6 +116,97 @@ func TestReplyCodeAndLinkOpenFile(t *testing.T) {
 	clickNamedAt(t, tt, "page.html")
 	if !a.panel.Get() || a.panelTab.Peek() != tabPreview || a.previewAddr.Peek() != page {
 		t.Fatalf("after the code span: panel=%v tab=%v preview=%q", a.panel.Get(), a.panelTab.Peek(), a.previewAddr.Peek())
+	}
+}
+
+// TestReplyCodeFolderOpensInFiles checks inline code naming a folder in the
+// chat's workspace becomes a link: resting on it shows its full path, its
+// menu opens the folder or copies its path, and a press shows it in the
+// panel's Files tab.
+func TestReplyCodeFolderOpensInFiles(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
+	seedConversation(a, false)
+	reply := a.turns.Peek()[1]
+	root := a.chatRoot(a.cur)
+	out := filepath.Join(root, "out")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shown := out + string(filepath.Separator)
+	reply.text.Set("产物位于 `" + shown + "`")
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	b := linkBounds(t, tt, shown)
+	tt.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	tt.Advance(time.Second)
+	if want := filepath.ToSlash(out); !tt.HasText(want) {
+		t.Fatalf("resting on the folder link does not show its full path %q: %q", want, tt.Texts())
+	}
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
+	tt.Advance(time.Second)
+
+	tt.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	tt.Frame()
+	wantMenu := []string{"Open folder", "Copy path"}
+	if got := tt.Menu(); strings.Join(got, "|") != strings.Join(wantMenu, "|") {
+		t.Fatalf("folder link menu = %q, want %q", got, wantMenu)
+	}
+	if err := tt.ChooseMenuItem("Copy path"); err != nil {
+		t.Fatalf("choose Copy path: %v", err)
+	}
+	tt.Frame()
+	if got := tt.Clipboard(); got != filepath.Clean(out) {
+		t.Fatalf("clipboard after Copy path = %q, want %q", got, filepath.Clean(out))
+	}
+
+	tt.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	tt.Frame()
+	if err := tt.ChooseMenuItem("Open folder"); err != nil {
+		t.Fatalf("choose Open folder: %v", err)
+	}
+	tt.Frame()
+	if !a.panel.Peek() || a.panelTab.Peek() != tabFiles {
+		t.Fatalf("panel=%v tab=%v, want the Files tab showing", a.panel.Peek(), a.panelTab.Peek())
+	}
+	if got := a.dirPath.Peek(); got != out {
+		t.Fatalf("the Files tab shows %q, want the linked folder %q", got, out)
+	}
+
+	// Close the panel and open it again with a press on the link itself.
+	a.panel.Set(false)
+	a.loadDir(root)
+	tt.Frame()
+	b = linkBounds(t, tt, shown)
+	tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	tt.Frame()
+	if !a.panel.Peek() || a.panelTab.Peek() != tabFiles || a.dirPath.Peek() != out {
+		t.Fatalf("after the press: panel=%v tab=%v dir=%q, want the Files tab at %q",
+			a.panel.Peek(), a.panelTab.Peek(), a.dirPath.Peek(), out)
+	}
+}
+
+// TestCodeFileLinkFolds checks codeFileLink links a folder inside the chat's
+// workspace, and leaves missing paths and paths outside the workspace alone.
+func TestCodeFileLinkFolds(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	seedConversation(a, false)
+	root := a.chatRoot(a.cur)
+	out := filepath.Join(root, "out")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if dest, ok := a.codeFileLink(out); !ok || !strings.HasPrefix(dest, "yyfolder:") {
+		t.Errorf("codeFileLink(folder) = %q, %v; want a yyfolder: link", dest, ok)
+	}
+	if _, ok := a.codeFileLink(filepath.Join(root, "missing")); ok {
+		t.Error("codeFileLink(missing folder) linked")
+	}
+	if _, ok := a.codeFileLink(t.TempDir()); ok {
+		t.Error("codeFileLink(outside the workspace) linked")
 	}
 }
 

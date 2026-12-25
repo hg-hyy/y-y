@@ -19,6 +19,7 @@ func TestLinkedPath(t *testing.T) {
 		ok   bool
 	}{
 		{"yyfile:C%3A%2Fwork%2Fdocs%2Fhandover.md", "C:/work/docs/handover.md", true},
+		{"yyfolder:C%3A%2Fwork%2Fdocs", "C:/work/docs", true},
 		{"yyfile:docs%20x/a.md", "docs x/a.md", true},
 		{"docs/handover.md", "docs/handover.md", true},
 		{"/abs/file.md", "/abs/file.md", true},
