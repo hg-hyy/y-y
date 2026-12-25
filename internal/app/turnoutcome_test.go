@@ -81,6 +81,20 @@ func TestTurnLimitsCostCap(t *testing.T) {
 		}
 	})
 
+	t.Run("deepseek-v4.1-flash trips the cap with the built-in table", func(t *testing.T) {
+		lim := newTurnLimits(30)
+		lim.prices = models.Builtin()
+		lim.costCap = 1_000_000
+		lim.onCostCap = func() {}
+		lim.ObserveUsage(message.UsageDetails{InputTokenCount: 1_000_000, OutputTokenCount: 1_000_000}, 1, "deepseek-v4.1-flash")
+		if !lim.CostExceeded() {
+			t.Fatal("deepseek-v4.1-flash spent $1.50 over the $1.00 cap but the cap did not trip")
+		}
+		if spent, _ := lim.CostSpent(); spent != 1_500_000 {
+			t.Fatalf("deepseek-v4.1-flash spent %d micros, want 1500000", spent)
+		}
+	})
+
 	t.Run("no cap never trips", func(t *testing.T) {
 		lim := newTurnLimits(30)
 		lim.prices = models.Table{"m": {Input: 1, Output: 1}}

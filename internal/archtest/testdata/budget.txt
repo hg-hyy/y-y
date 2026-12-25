@@ -439,7 +439,10 @@ cmd/yyrelay 142 70
 # outcome.go, failedturn_test.go), and a long turn compacts its history between
 # model calls through the history provider's BeforeInvoke hook (provider.go,
 # compactrun.go, midturncompact_test.go).
-internal/app 47657 48593
+# internal/app prod 47657 -> 47667, test 48593 -> 48607: a model with no price
+# now logs a warning that the cost cap cannot trigger (limits.go), and the
+# cost cap test covers deepseek-v4.1-flash with the built-in table.
+internal/app 47667 48607
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -780,7 +783,10 @@ internal/mcp 1803 1338
 internal/memory 1118 468
 # internal/models prod 184 -> 189, test 157 -> 179: u2-flash in the builtin
 # price table (1M context) with TestU2FlashBuiltin.
-internal/models 189 179
+# internal/models prod 189 -> 202, test 179 -> 200: DeepSeek V4.1 Flash (and
+# its alias names, plus deepseek-v4-pro) in the builtin price table at the
+# published peak-hour rates with its 1M window, with TestDeepSeekFlashBuiltin.
+internal/models 202 200
 # internal/policy prod 791 -> 835, test 472 -> 495: N2 configwrite.go split from
 # policy.go and bypass-spelling tests.
 # internal/policy prod 835 -> 854, test 495 -> 517: N3 yySecretReference for

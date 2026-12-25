@@ -71,6 +71,9 @@ type turnLimits struct {
 	costCap    int64
 	onCostCap  func()
 	costCapped bool
+	// warnedPrice is set once the log has said that this turn's model has no
+	// price, so a priced-table gap is visible instead of a silent no-op cap.
+	warnedPrice bool
 }
 
 func newTurnLimits(budget int) *turnLimits {
@@ -231,6 +234,7 @@ func (l *turnLimits) ObserveUsage(u message.UsageDetails, conv int, model string
 		l.warnedTurn = true
 	}
 	capHit := false
+	warnPrice := ""
 	if l.prices != nil {
 		if micro, ok := l.prices.CostMicros(model, u.InputTokenCount, u.CachedInputTokenCount, u.OutputTokenCount); ok {
 			l.costMicros += micro
@@ -238,12 +242,18 @@ func (l *turnLimits) ObserveUsage(u message.UsageDetails, conv int, model string
 				l.costCapped = true
 				capHit = true
 			}
+		} else if !l.warnedPrice {
+			l.warnedPrice = true
+			warnPrice = model
 		}
 	}
 	spent, capMicros := l.costMicros, l.costCap
 	stop := l.onCostCap
 	l.mu.Unlock()
 	applog.Printf("model call %d (chat %d, model %s): in %d (cached %d) out %d", n, conv, model, u.InputTokenCount, u.CachedInputTokenCount, u.OutputTokenCount)
+	if warnPrice != "" {
+		applog.Printf("warning: model %s has no price; its cost is unknown and the cost cap cannot trigger (add it to ~/.yy/models.json)", warnPrice)
+	}
 	if u.InputTokenCount >= warnCallInputTokens {
 		applog.Printf("warning: model call %d (chat %d) sent %d input tokens; trim history or lower the context", n, conv, u.InputTokenCount)
 	}

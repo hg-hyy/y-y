@@ -177,3 +177,24 @@ func TestU2FlashBuiltin(t *testing.T) {
 		t.Fatalf("u2-flash cost = %d micro-dollars (ok %v), want 250000", micro, ok)
 	}
 }
+
+// TestDeepSeekFlashBuiltin checks the DeepSeek V4.1 Flash names ship with their
+// 1M window and published peak-hour prices, so the meter, the context window
+// and the per-turn cost cap work for that model without a models.json entry.
+func TestDeepSeekFlashBuiltin(t *testing.T) {
+	table := Builtin()
+	for _, name := range []string{"deepseek-flash", "deepseek-v4.1-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"} {
+		if w := table.ContextWindow(name); w != 1000000 {
+			t.Fatalf("%s context window = %d, want 1000000", name, w)
+		}
+		// 1M uncached input at $0.30 + 1M output at $1.20 = $1.50.
+		micro, ok := table.CostMicros(name, 1_000_000, 0, 1_000_000)
+		if !ok || micro != 1_500_000 {
+			t.Fatalf("%s cost = %d micro-dollars (ok %v), want 1500000", name, micro, ok)
+		}
+	}
+	// 1M cached input on the pro model at $0.044 per million.
+	if micro, ok := table.CostMicros("deepseek-v4-pro", 1_000_000, 1_000_000, 0); !ok || micro != 44_000 {
+		t.Fatalf("deepseek-v4-pro cached input = %d (ok %v), want 44000", micro, ok)
+	}
+}

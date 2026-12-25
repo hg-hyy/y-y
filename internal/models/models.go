@@ -49,7 +49,20 @@ var builtin = Table{
 	// per million tokens); they are converted here at about ¥7.2 per US
 	// dollar. Its context window is 1M tokens.
 	"u2-flash": {Input: 0.083, Cached: 0.0028, Output: 0.167, Context: 1000000},
+	// DeepSeek's published list prices (api-docs.deepseek.com, Dec 2026), per
+	// million tokens in USD, at the peak-hour rate so the cost meter never
+	// under-counts against the real bill. deepseek-flash is served by
+	// DeepSeek-V4.1-Flash (1M window); the retired v4-flash names are billed
+	// the same, and deepseek-v4.1-flash is the id some gateways use for it.
+	"deepseek-flash":               deepseekFlash,
+	"deepseek-v4.1-flash":          deepseekFlash,
+	"deepseek-v4-flash":            deepseekFlash,
+	"deepseek-v4-flash-vision-exp": deepseekFlash,
+	"deepseek-v4-pro":              {Input: 1.32, Cached: 0.044, Output: 3.96, Context: 1000000},
 }
+
+// deepseekFlash is the price of DeepSeek-V4.1-Flash (and its alias names).
+var deepseekFlash = Price{Input: 0.30, Cached: 0.006, Output: 1.20, Context: 1000000}
 
 // Builtin returns a copy of the built-in price table.
 func Builtin() Table {
