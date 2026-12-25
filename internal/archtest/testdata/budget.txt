@@ -4,7 +4,8 @@
 # directly above the entry, written as "prod A -> B" / "test A -> B: <reason>"
 # (an optional "internal/<pkg>" prefix is allowed). TestBudgetRaisesCarryNote
 # checks that the last arrow of the block matches the entry and has a reason.
-cmd/yy 12 0
+# cmd/yy test 0 -> 163: black-box CLI smoke tests cover --version injection and headless mcp/skill/eval argument validation.
+cmd/yy 12 163
 # cmd/yyrelay: the standalone blind relay server (flags for listen address,
 # RELAY_TOKEN, TLS cert/key, heartbeat, ticket TTL and stream quotas; serves
 # relay.Server's handler with graceful shutdown).
