@@ -74,7 +74,7 @@ func classifyWriteFailure(tool, path string, err error) (writeFix, bool) {
 	var denied *sandbox.Denied
 	if errors.As(err, &denied) {
 		return writeFix{class: "sandbox", hint: fmt.Sprintf(
-			"the path is outside the workspace folder: use a path inside it, or ask the user which folder to work in. Do not retry the same path.")}, true
+			"the path is outside the workspace folder: use a path inside it, or tell the user to open that folder as a project (or switch Sandbox mode in Settings › Security › Sandbox) to work there. Do not retry the same path.")}, true
 	}
 	var protected *sandbox.Protected
 	if errors.As(err, &protected) {
@@ -106,11 +106,48 @@ func classifyWriteFailure(tool, path string, err error) (writeFix, bool) {
 // model can correct gets one deterministic next step; the same failure again
 // in the same turn tells the model to stop retrying and report to the user.
 func (a *app) writeResult(ctx context.Context, tool, path, out string, err error) (string, error) {
+	return a.fixResult(ctx, tool, path, out, err, classifyWriteFailure)
+}
+
+// readResult is toolText for read_file. A refusal the model cannot fix by
+// retrying (a path outside the workspace, or a path rule) gets the same
+// one-time next step and stop-retrying handling as a failed write, so the
+// model tells the person how to move the workspace instead of reading the
+// file through bash around the boundary.
+func (a *app) readResult(ctx context.Context, path, out string, err error) (string, error) {
+	return a.fixResult(ctx, "read_file", path, out, err, classifyReadFailure)
+}
+
+// classifyReadFailure maps a failed read_file call to the reason the model
+// can act on. Other failures (a missing file, a binary type) already carry
+// their own message and pass through unchanged.
+func classifyReadFailure(tool, path string, err error) (writeFix, bool) {
+	if err == nil {
+		return writeFix{}, false
+	}
+	var denied *sandbox.Denied
+	if errors.As(err, &denied) {
+		return writeFix{class: "sandbox", hint: fmt.Sprintf(
+			"%s is outside the workspace folder (%s): read a path inside it, or tell the user to open that folder as a project (or switch Sandbox mode in Settings › Security › Sandbox) to work there. Do not retry the same path and do not read it through bash around the boundary.",
+			denied.Path, denied.Root)}, true
+	}
+	var ruled *sandbox.RuleDenied
+	if errors.As(err, &ruled) {
+		return writeFix{class: "rule", hint: "a path rule blocks reading here: do not retry this path; tell the user which rule refused and how to proceed."}, true
+	}
+	return writeFix{}, false
+}
+
+// fixResult is the shared tool-result fix-up of the file tools: a failed
+// call the classifier recognises gets one deterministic next step, and the
+// same failure again in the same turn tells the model to stop retrying and
+// report to the user.
+func (a *app) fixResult(ctx context.Context, tool, path, out string, err error, classify func(tool, path string, err error) (writeFix, bool)) (string, error) {
 	text, _ := toolText(out, err)
 	if err == nil {
 		return text, nil
 	}
-	fix, ok := classifyWriteFailure(tool, path, err)
+	fix, ok := classify(tool, path, err)
 	if !ok {
 		return text, nil
 	}

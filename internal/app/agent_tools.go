@@ -124,14 +124,16 @@ func (a *app) planTools() []tool.Tool {
 
 // readFile runs read_file and, when the read succeeds, records the path in
 // the chat's read set so write_file may later overwrite that file without
-// being refused as a blind overwrite. A failed read records nothing.
+// being refused as a blind overwrite. A failed read records nothing; a
+// refusal for being outside the workspace carries the next step the model can
+// tell the person.
 func (a *app) readFile(ctx context.Context, in tools.ReadInput) (string, error) {
 	ws := a.workspace(ctx)
 	out, err := ws.Read(in.Path, in.Offset, in.Tail)
 	if err == nil {
 		ws.MarkRead(in.Path)
 	}
-	return toolText(out, err)
+	return a.readResult(ctx, in.Path, out, err)
 }
 
 // toolsMinimal reports whether only the basic tools are mounted: read_file,

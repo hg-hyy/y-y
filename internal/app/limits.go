@@ -38,9 +38,8 @@ const (
 )
 
 const (
-	toolBudgetNote = "The tool budget for this turn is used up (%d calls). Stop calling tools and answer the user with the progress so far."
-	loopGuardNote  = "\n[harness] this exact call already returned the same result %d times; stop repeating it and answer the user with what you know."
-	loopGuardStop  = "Stopped: this exact call already returned the same result %d times. Do not call it again; answer the user with the progress so far."
+	loopGuardNote = "\n[harness] this exact call already returned the same result %d times; stop repeating it and answer the user with what you know."
+	loopGuardStop = "Stopped: this exact call already returned the same result %d times. Do not call it again; answer the user with the progress so far."
 )
 
 // turnLimits is one user turn's tool guard and usage meter. It lives in the
@@ -58,12 +57,20 @@ type turnLimits struct {
 	// toolStopped is set once the harness ends the tool loop (budget used up
 	// or a repeated call blocked), so the core does not ask the model again.
 	toolStopped bool
+	// budgetWarned is set once the model has been told the turn is at
+	// toolBudgetWarnPercent of its budget, so the wrap-up note is said once.
+	budgetWarned bool
 
 	usageCalls   int
 	inputTokens  int64
 	cachedTokens int64
 	outputTokens int64
 	warnedTurn   bool
+	// lastInput is the latest model call's input tokens and window is the
+	// model's context window in tokens (0 when unknown); their ratio is the
+	// context pressure that shrinks the effective tool budget.
+	lastInput int64
+	window    int
 
 	// reqHost, reqPrefix, reqPrefixLen and reqMsgs describe the request of the
 	// model call being answered (set by requestInfoMiddleware before the call):
@@ -152,14 +159,14 @@ func (a *app) limitsMiddleware() agent.Middleware {
 func (l *turnLimits) begin(sig string) (msg string, stop bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.calls >= l.budget {
+	if eff := l.budgetLocked(); l.calls >= eff {
 		l.blocked++
 		// The first over-budget call returns the note so the model can answer
 		// in words; a second one stops the loop.
 		if l.blocked >= 2 {
 			l.toolStopped = true
 		}
-		return fmt.Sprintf(toolBudgetNote, l.budget), l.blocked >= 2
+		return fmt.Sprintf(toolBudgetNote, eff), l.blocked >= 2
 	}
 	if n, same := l.sameResultStreakLocked(sig); same && n+1 >= maxSameResults {
 		l.toolStopped = true
@@ -193,13 +200,16 @@ func (l *turnLimits) sameResultStreakLocked(sig string) (int, bool) {
 // finish watches a call's result for the repeated-failure / repeated-result
 // pattern: the call joins the window, and when the same signature has now
 // returned the same result maxSameResults-1 times the model gets a warning
-// note before the next attempt is blocked.
+// note before the next attempt is blocked. Once the turn passes
+// toolBudgetWarnPercent of its effective budget the result also carries the
+// wrap-up note, so the model starts finishing before the hard stop.
 func (l *turnLimits) finish(sig, result string, guardable bool) (note string, stop bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	warn := l.budgetWarnLocked()
 	if !guardable {
 		l.recent = nil
-		return "", false
+		return warn, false
 	}
 	l.recent = append(l.recent, recentCall{sig: sig, result: result})
 	if len(l.recent) > loopWindow {
@@ -212,9 +222,9 @@ func (l *turnLimits) finish(sig, result string, guardable bool) (note string, st
 		}
 	}
 	if n == maxSameResults-1 {
-		return fmt.Sprintf(loopGuardNote, n), false
+		note = fmt.Sprintf(loopGuardNote, n)
 	}
-	return "", false
+	return note + warn, false
 }
 
 // SetCostCap sets the turn's cost cap and the callback that stops the run
@@ -269,6 +279,12 @@ func (l *turnLimits) ObserveUsage(u message.UsageDetails, conv int, model string
 	l.inputTokens += u.InputTokenCount
 	l.cachedTokens += u.CachedInputTokenCount
 	l.outputTokens += u.OutputTokenCount
+	l.lastInput = u.InputTokenCount
+	if l.prices != nil {
+		if w := l.prices.ContextWindow(model); w > 0 {
+			l.window = w
+		}
+	}
 	total := l.inputTokens
 	warnTurn := !l.warnedTurn && total >= warnTurnInputTokens
 	if warnTurn {

@@ -52,6 +52,69 @@ func TestClassifyWriteFailure(t *testing.T) {
 	}
 }
 
+// TestClassifyReadFailure checks a read refused by the workspace boundary or
+// a path rule gets the next step that names how to move the workspace, and
+// ordinary read failures are left alone.
+func TestClassifyReadFailure(t *testing.T) {
+	cases := []struct {
+		name      string
+		err       error
+		wantClass string
+		wantHint  string
+		wantOK    bool
+	}{
+		{"sandbox outside", fmt.Errorf("read refused: %w", &sandbox.Denied{Path: "/x", Root: "/w", Mode: sandbox.WorkspaceWrite}), "sandbox", "open that folder as a project", true},
+		{"rule denied", fmt.Errorf("read refused: %w", &sandbox.RuleDenied{}), "rule", "path rule", true},
+		{"missing file", errors.New("file not found: a.txt"), "", "", false},
+	}
+	for _, tc := range cases {
+		fix, ok := classifyReadFailure("read_file", "a.txt", tc.err)
+		if ok != tc.wantOK {
+			t.Fatalf("%s: ok = %v, want %v", tc.name, ok, tc.wantOK)
+		}
+		if !ok {
+			continue
+		}
+		if fix.class != tc.wantClass || !strings.Contains(fix.hint, tc.wantHint) {
+			t.Fatalf("%s: class=%q hint=%q, want class %q and hint mentioning %q", tc.name, fix.class, fix.hint, tc.wantClass, tc.wantHint)
+		}
+	}
+}
+
+// TestReadOutsideWorkspaceTellsHowToSwitch runs the real agent: a read_file
+// outside the workspace is refused with a next step that names the project
+// and sandbox ways to move the workspace, a retry is told to stop, and the
+// outside file is never read.
+func TestReadOutsideWorkspaceTellsHowToSwitch(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("outside content"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := func(id string) modelTurn {
+		return modelTurn{call: &modelCall{id: id, name: "read_file", args: fmt.Sprintf(`{"path":%q}`, secret)}}
+	}
+	fm, baseURL := newFakeModel(t, read("call-1"), read("call-2"), modelTurn{text: "all done"})
+	a, tt := projectApp(t, dir, baseURL)
+	sendAndWait(t, tt, a, "read the file outside the workspace")
+
+	res := fm.lastToolResults()
+	if len(res) != 2 {
+		t.Fatalf("tool results = %d (%q), want 2", len(res), res)
+	}
+	if !strings.Contains(res[0], "outside the workspace") || !strings.Contains(res[0], "Next step:") ||
+		!strings.Contains(res[0], "open that folder as a project") || !strings.Contains(res[0], "Sandbox mode") {
+		t.Fatalf("outside read refusal = %q, want the reason and how to move the workspace", res[0])
+	}
+	if strings.Contains(res[0], "outside content") {
+		t.Fatal("the file outside the workspace was read")
+	}
+	if !strings.Contains(res[1], "Stop retrying") || strings.Contains(res[1], "Next step:") {
+		t.Fatalf("repeated outside read = %q, want it told to stop", res[1])
+	}
+}
+
 // TestWriteFailureGivesOneCorrection checks an unread overwrite gets one
 // deterministic next step, a blind retry is told to stop, and after a real
 // read the write goes through: the read set is never bypassed.

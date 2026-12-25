@@ -454,7 +454,14 @@ cmd/yyrelay 142 70
 # turn's note line shows each wait (modelretry.go, retrymodel.go, retrynote.go,
 # chat.go), with tests (errbody_test.go, modelretry_test.go,
 # retrymodel_test.go).
-internal/app 48026 48992
+# internal/app prod 48026 -> 48155, test 48992 -> 49179: the tool budget
+# shrinks as the turn's context window share or cost cap share passes half and
+# tells the model to wrap up at 70% of it (toolbudget.go, limits.go,
+# limits_test.go), and a read_file refusal for a path outside the workspace
+# now carries the same one-time next step as a failed write, naming the
+# project and sandbox ways to move the workspace (writefix.go, agent_tools.go,
+# writefix_test.go).
+internal/app 48155 49179
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

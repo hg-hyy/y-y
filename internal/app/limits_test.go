@@ -2,12 +2,15 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
 	"github.com/microsoft/agent-framework-go/tool/functool"
+
+	"yy/internal/models"
 )
 
 // callThroughLimits runs one tool call through the limits middleware with a
@@ -186,6 +189,92 @@ func TestTurnLimitsObserveUsage(t *testing.T) {
 	}
 }
 
+// TestToolBudgetWarnsAtSeventyPercent checks the wrap-up note: once the turn
+// has used toolBudgetWarnPercent of its budget the tool result tells the
+// model to start wrapping up, and the note is said only once.
+func TestToolBudgetWarnsAtSeventyPercent(t *testing.T) {
+	lim := newTurnLimits(10)
+	executed := 0
+	next := func(context.Context) (any, error) {
+		executed++
+		return fmt.Sprintf("result %d", executed), nil
+	}
+	for i := 1; i <= 9; i++ {
+		res, inv := callThroughLimits(t, lim, "read_file", fmt.Sprintf(`{"path":"f%d"}`, i), next)
+		s, _ := res.(string)
+		if inv.Terminate {
+			t.Fatalf("call %d terminated early", i)
+		}
+		has := strings.Contains(s, "start wrapping up")
+		if has != (i == 7) {
+			t.Fatalf("call %d result = %q, wrap-up note present=%v, want %v", i, s, has, i == 7)
+		}
+		if has && !strings.Contains(s, "7 of 10 tool calls") {
+			t.Fatalf("call %d result = %q, want it to name 7 of 10 calls", i, s)
+		}
+	}
+	if executed != 9 {
+		t.Fatalf("executed %d calls, want 9", executed)
+	}
+}
+
+// TestToolBudgetShrinksWithContextAndCost checks the effective budget: the
+// base holds while the context or cost is under half of its limit, shrinks
+// linearly to toolBudgetMin as either reaches its limit, and the shrunk
+// budget is what blocks calls and what the budget note names.
+func TestToolBudgetShrinksWithContextAndCost(t *testing.T) {
+	lim := newTurnLimits(30)
+	lim.prices = models.Table{"m": {Input: 1, Output: 1, Context: 100_000}}
+	lim.ObserveUsage(message.UsageDetails{InputTokenCount: 50_000}, 1, "m")
+	if got := lim.budgetLocked(); got != 30 {
+		t.Fatalf("at 50%% of the window the budget = %d, want 30", got)
+	}
+	lim.ObserveUsage(message.UsageDetails{InputTokenCount: 60_000}, 1, "m")
+	if got := lim.budgetLocked(); got != 26 {
+		t.Fatalf("at 60%% of the window the budget = %d, want 26", got)
+	}
+	lim.ObserveUsage(message.UsageDetails{InputTokenCount: 100_000}, 1, "m")
+	if got := lim.budgetLocked(); got != toolBudgetMin {
+		t.Fatalf("at the window limit the budget = %d, want %d", got, toolBudgetMin)
+	}
+
+	cost := newTurnLimits(30)
+	cost.prices = models.Table{"m": {Input: 1, Output: 1}}
+	cost.SetCostCap(1000, nil)
+	cost.costMicros = 800
+	if got := cost.budgetLocked(); got != 16 {
+		t.Fatalf("at 80%% of the cost cap the budget = %d, want 16", got)
+	}
+
+	shrunk := newTurnLimits(10)
+	shrunk.prices = models.Table{"m": {Input: 1, Output: 1, Context: 100_000}}
+	shrunk.ObserveUsage(message.UsageDetails{InputTokenCount: 100_000}, 1, "m")
+	if got := shrunk.budgetLocked(); got != toolBudgetMin {
+		t.Fatalf("shrunk budget = %d, want %d", got, toolBudgetMin)
+	}
+	executed := 0
+	next := func(context.Context) (any, error) {
+		executed++
+		return fmt.Sprintf("ok %d", executed), nil
+	}
+	for i := 1; i <= toolBudgetMin; i++ {
+		res, inv := callThroughLimits(t, shrunk, "read_file", fmt.Sprintf(`{"path":"f%d"}`, i), next)
+		if inv.Terminate {
+			t.Fatalf("call %d terminated early", i)
+		}
+		if s, _ := res.(string); !strings.HasPrefix(s, "ok ") {
+			t.Fatalf("call %d result = %q, want it to run", i, s)
+		}
+	}
+	res, inv := callThroughLimits(t, shrunk, "read_file", `{"path":"over"}`, next)
+	if s, _ := res.(string); !strings.Contains(s, "used up (6 calls)") || inv.Terminate {
+		t.Fatalf("call over the shrunk budget = %q, terminate=%v; want the 6-call budget note, false", s, inv.Terminate)
+	}
+	if executed != toolBudgetMin {
+		t.Fatalf("executed %d calls, want %d", executed, toolBudgetMin)
+	}
+}
+
 // TestToolBudgetDefault checks the budget defaults to 30 and honours a
 // positive config value.
 func TestToolBudgetDefault(t *testing.T) {
@@ -236,6 +325,41 @@ func TestToolBudgetStopsLongTurn(t *testing.T) {
 	waitTurnDone(t, tt, a, 2)
 	if got := fm.requests(); got != 4 {
 		t.Fatalf("model requests = %d, want 4 (the fourth call is stopped)", got)
+	}
+}
+
+// TestToolBudgetWarnsLongTurn runs the real agent: with a budget of ten tool
+// calls the seventh call's result carries the wrap-up note, and the turn
+// still reaches its final answer.
+func TestToolBudgetWarnsLongTurn(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	turns := make([]modelTurn, 0, 8)
+	for i := 1; i <= 7; i++ {
+		turns = append(turns, modelTurn{call: &modelCall{
+			id: fmt.Sprintf("c%d", i), name: "read_file", args: fmt.Sprintf(`{"path":"f%d.txt"}`, i),
+		}})
+	}
+	turns = append(turns, modelTurn{text: "done"})
+	fm, baseURL := newFakeModel(t, turns...)
+	yes := true
+	a, tt := appInProject(t, dir, baseURL, &yes, func(cfg *config) {
+		cfg.Tools.MaxCallsPerTurn = 10
+	})
+	sendPrompt(t, tt, "read seven files")
+	waitTurnDone(t, tt, a, 2)
+	if got := fm.requests(); got != 8 {
+		t.Fatalf("model requests = %d, want 8", got)
+	}
+	res := fm.lastToolResults()
+	if len(res) != 7 {
+		t.Fatalf("tool results = %d, want 7", len(res))
+	}
+	if strings.Contains(res[5], "start wrapping up") {
+		t.Fatalf("sixth result = %q, want no wrap-up note yet", res[5])
+	}
+	if !strings.Contains(res[6], "[harness] 7 of 10 tool calls used this turn") {
+		t.Fatalf("seventh result = %q, want the wrap-up note", res[6])
 	}
 }
 
