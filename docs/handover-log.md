@@ -2501,6 +2501,6 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 **文档同步**：`CHANGELOG.md` 0.2.2 加「Per-chat working folders」一条并逐字节同步 `internal/app/changelog.md`，`internal/app/changelog.zh.md` 加中文条，`README.md` 快速开始、长期记忆作用域与 `/handover` 行补充独立工作目录说明，`docs/security.md` 3.1 节补充聊天目录边界、`/handover` 副本、数据表与终端工作目录、沙箱测试说明，`docs/handover.md` 第 47 条与指针 §1–§168，本日志 §168。
 
-**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试通过；变异探针 22 项 RED 后还原；`archtest` 与 `verify_fast.py` 全绿；全量分步测试（`internal/app` 单独 `-timeout 30m`，其余 44 包 `-p 2`，`mobile` 在其目录）结果见提交后补记。
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试通过；变异探针 22 项 RED 后还原；`archtest` 与 `verify_fast.py` 全绿；全量分步测试在提交 `b8a3419` 后运行：其余 44 包（`-p 2`）全部通过，`mobile` 通过，`internal/app` 单独 `-timeout 30m`（1203.9 s）除 `TestPanelTerminal`（`terminal_test.go:119` 等待命令输出超时，机器负载下的偶发失败；单独复跑 3 次均通过，与本改动无关）外全部通过。
 
 **遗留**：可选的「会话补充说明」另拆一批待用户决定；旧共享根目录 `~/.yy/workspace` 的 51 个旧文件保留未迁移；并行会话的 `docs/README.md`、`docs/registry.json`、research 文档与根目录报告未触碰。
