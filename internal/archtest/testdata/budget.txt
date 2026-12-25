@@ -464,7 +464,13 @@ cmd/yyrelay 142 70
 # internal/app test 49179 -> 49195: fetch_url tests answer robots.txt with
 # 404 and count only page requests (approval_flow_test.go,
 # fetchask_flow_test.go, resilience_test.go).
-internal/app 48155 49195
+# internal/app prod 48155 -> 48209, test 49195 -> 49308: P0-4 compaction
+# enhancements - the summary carries an archive pointer to the chat's
+# transcript archive (compactrun.go), an overflow refusal clamps the
+# compactor and persists the learned window per endpoint and model
+# (contextlimits.go, contextlimits_test.go), and the summary fixtures move
+# to seven sections (phase6_flow_test.go).
+internal/app 48209 49308
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -518,7 +524,11 @@ internal/app 48155 49195
 # internal/webrobots with library; robots_test.go covers Disallow, a longer
 # Allow, a missing robots.txt and the per-host gap, and the fetch-ask tests
 # ignore robots.txt in their page counts.
-internal/runtime 2956 679
+# internal/runtime prod 2956 -> 2986: an overflow refusal that names a size
+# is parsed (overflowLimit) and handed to Core.LearnLimit before the forced
+# compaction, so the retry plans against the endpoint's real window
+# (core.go, errors.go).
+internal/runtime 2986 679
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.
@@ -722,7 +732,14 @@ internal/charset 45 65
 # degrades without a summary (keeps system groups and the newest messages,
 # inserts a [Summary] notice saying the older history went without one) and
 # P0-9 a forced compaction collapses when a summary is present, with tests.
-internal/compact 1433 1157
+# internal/compact prod 1433 -> 2219, test 1157 -> 1544: P0-4 compaction
+# enhancements - the summary gains a Hard Facts section whose verbatim values
+# are carried over from the previous summary when the new one drops them
+# (facts.go), the summary names the archive of removed messages
+# (archive.go), old tool outputs are cleared to markers after a summary
+# (clear.go, clear_test.go), and a provider refusal teaches the real context
+# window (limits.go), with tests.
+internal/compact 2219 1544
 # internal/desktop: Windows computer-use core (screen capture, window list and
 # focus, mouse and keyboard input through SendInput, with ctx checks).
 # internal/desktop prod 847 -> 880: screenshot fills a 32-bit DIB section in

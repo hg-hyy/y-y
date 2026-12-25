@@ -1,4 +1,4 @@
-// Parsing helpers for Seed: the six-section summary, the turns and tool
+// Parsing helpers for Seed: the seven-section summary, the turns and tool
 // calls of the history, the file list and the token-budget trimming.
 package compact
 
@@ -25,7 +25,7 @@ type seedSummary struct {
 	body              string
 }
 
-// parseSeedSummary splits a [Summary] body into its six sections; the body
+// parseSeedSummary splits a [Summary] body into its seven sections; the body
 // is kept whole too so a summary without the usual headings still yields a
 // goal.
 func parseSeedSummary(body string) *seedSummary {

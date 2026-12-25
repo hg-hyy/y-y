@@ -12,6 +12,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/microsoft/agent-framework-go/agent/compaction"
 	"github.com/microsoft/agent-framework-go/message"
@@ -30,23 +31,27 @@ const (
 	DefaultWindowTokens = 128000
 )
 
-// SummarySections are the six Markdown headings a summary must carry, so the
-// next turn knows the goal, the rules it works under, what happened, the
-// files involved, what is still open and what comes next.
-var SummarySections = []string{"Goal", "Constraints", "Progress", "Files", "Open Questions", "Next Steps"}
+// SummarySections are the seven Markdown headings a summary must carry, so
+// the next turn knows the goal, the rules it works under, the exact facts it
+// must not lose, what happened, the files involved, what is still open and
+// what comes next.
+var SummarySections = []string{"Goal", "Constraints", "Hard Facts", "Progress", "Files", "Open Questions", "Next Steps"}
 
-// SummaryPrompt asks the model for the six sections a summary must carry.
+// SummaryPrompt asks the model for the seven sections a summary must carry.
 const SummaryPrompt = `You are a conversation summarizer. Summarize the older part of the conversation below so the assistant can continue the work without the original messages.
 
 Preserve key facts, decisions, user preferences, file paths, commands and tool results that matter. Omit greetings and redundant exchanges. Be factual and brief.
 
-Reply with Markdown that has exactly these six sections:
+Reply with Markdown that has exactly these seven sections:
 
 ## Goal
 What the user is trying to achieve.
 
 ## Constraints
 Rules, limits and preferences the user stated that must keep being respected.
+
+## Hard Facts
+Exact values that must survive verbatim: file paths, commands, identifiers, error messages and numbers. Copy them in backticks, one per line with a short label, e.g. "- build: go test ./...".
 
 ## Progress
 What has been done so far, including important findings and tool outcomes.
@@ -58,7 +63,9 @@ Files, folders and paths that were read, written or mentioned, and what changed 
 Anything still unclear or unverified.
 
 ## Next Steps
-What remains to be done or should happen next.`
+What remains to be done or should happen next.
+
+Do not write a <compaction_archives> block or archive paths yourself; it is added automatically.`
 
 // Config is when compaction runs and how much history it keeps.
 type Config struct {
@@ -176,15 +183,86 @@ type Compactor struct {
 	// tokenizes differently, so it can sit well above the local estimate
 	// of the history; the thresholds measure whichever is larger.
 	observed int64
+	// learned is the window clamp learned from a provider refusal. It is a
+	// pointer so withObserved's copy shares it with every chat.
+	learned *learnedWindow
+}
+
+// learnedWindow is the tightest window a provider refusal has taught; zero
+// means nothing was learned and the configured window stands.
+type learnedWindow struct {
+	mu     sync.RWMutex
+	window int
 }
 
 // New makes a compactor. A nil summarizer leaves compaction a no-op.
 func New(cfg Config, summarizer compaction.Summarizer) *Compactor {
-	return &Compactor{cfg: cfg, summarizer: summarizer}
+	return &Compactor{cfg: cfg, summarizer: summarizer, learned: &learnedWindow{}}
+}
+
+// ClampWindow lowers the window to a bound learned from a provider refusal
+// (compact.ParseRejectedLimit). Only a tighter bound is kept, and every chat
+// sharing the compactor sees it at once.
+func (c *Compactor) ClampWindow(limit int) {
+	if c.learned == nil || limit <= 0 {
+		return
+	}
+	c.learned.mu.Lock()
+	defer c.learned.mu.Unlock()
+	if c.learned.window == 0 || limit < c.learned.window {
+		c.learned.window = limit
+	}
+}
+
+// window is the context window the thresholds measure against: the
+// configured window, lowered by a learned bound when there is one.
+func (c *Compactor) window() int {
+	w := c.cfg.window()
+	if c.learned != nil {
+		c.learned.mu.RLock()
+		l := c.learned.window
+		c.learned.mu.RUnlock()
+		if l > 0 && l < w {
+			w = l
+		}
+	}
+	return w
+}
+
+// reserve is the room kept for the answer: the configured reserve, shrunk to
+// a quarter of the window when a learned bound made the window smaller than
+// the reserve itself.
+func (c *Compactor) reserve() int {
+	w := c.window()
+	r := c.cfg.reserve()
+	if w > 0 && r >= w {
+		r = w / 4
+	}
+	return r
 }
 
 // Limit is the estimated token count above which compaction runs.
-func (c *Compactor) Limit() int { return c.cfg.Limit() }
+func (c *Compactor) Limit() int {
+	limit := c.window() - c.reserve()
+	if limit < 0 {
+		return 0
+	}
+	return limit
+}
+
+// keepRecent is how much of the newest history stays verbatim: the
+// configured amount, or at most a quarter of the (possibly learned) window
+// when none was set.
+func (c *Compactor) keepRecent() int {
+	if c.cfg.KeepRecentTokens > 0 {
+		return c.cfg.KeepRecentTokens
+	}
+	keep := DefaultKeepRecentTokens
+	if quarter := c.window() / 4; quarter > 0 && quarter < keep {
+		keep = quarter
+	}
+	return keep
+}
 
 // tokens is the size the thresholds measure: the larger of the local
 // estimate of items and the provider's count when one was given.
@@ -202,7 +280,7 @@ func (c *Compactor) Needs(items []*message.Message) bool {
 	if c.cfg.Tiers {
 		return c.percent(items) >= c.cfg.prunePercent()
 	}
-	return c.tokens(items) > int64(c.cfg.Limit())
+	return c.tokens(items) > int64(c.Limit())
 }
 
 // Compact summarizes the oldest message groups until the remaining history is
@@ -258,7 +336,7 @@ func (c *Compactor) summarize(ctx context.Context, items []*message.Message, res
 	checked := &structuredSummarizer{inner: c.summarizer}
 	strategy := &compaction.SummarizationStrategy{
 		Trigger:                compaction.Always(),
-		Target:                 compaction.TokensBelow(c.cfg.keepRecent()),
+		Target:                 compaction.TokensBelow(c.keepRecent()),
 		Summarizer:             checked,
 		MinimumPreservedGroups: &minimumPreserved,
 		SummarizationPrompt:    &prompt,
@@ -276,6 +354,12 @@ func (c *Compactor) summarize(ctx context.Context, items []*message.Message, res
 		return items, res, nil
 	}
 	out := index.IncludedMessages()
+	// The summary replaced the older history: the kept tail still holds the
+	// tool results of the last turns, and the oldest of those are cleared to
+	// one-line markers so only the newest keepTokens worth stay whole.
+	if cleared, n := clearOldToolResults(out, prunedSaverFrom(ctx), c.cfg.protectTurns(), clearKeepToolTokens); n > 0 {
+		out = cleared
+	}
 	res.Compacted = true
 	res.AfterItems = len(out)
 	res.AfterTokens = transcript.EstimateTokens(out)
@@ -291,10 +375,12 @@ func (c *Compactor) summarize(ctx context.Context, items []*message.Message, res
 	return out, res, nil
 }
 
-// structuredSummarizer checks that a summary carries all six sections. One
-// that misses any is asked for again once with the missing headings named;
-// when the second attempt still misses sections the summary is refused, so
-// the history is left as it was rather than replaced by a broken summary.
+// structuredSummarizer checks that a summary carries every SummarySections
+// heading. One that misses any is asked for again once with the missing
+// headings named; when the second attempt still misses sections the summary
+// is refused, so the history is left as it was rather than replaced by a
+// broken summary. A valid summary then gets the previous summary's hard
+// facts carried over (finalizeSummary) before it is returned.
 type structuredSummarizer struct {
 	inner   compaction.Summarizer
 	lastErr error
@@ -333,6 +419,9 @@ func MissingSections(text string) []string {
 
 func (s *structuredSummarizer) Summarize(ctx context.Context, msgs []*message.Message) (string, error) {
 	s.lastErr = nil
+	// The previous summary's hard facts are checked against the new answer,
+	// so it is read before the request rewrite drops its message.
+	prev := previousSummaryText(msgs)
 	// When the history already carries a previous summary, the request
 	// becomes incremental: the old summary moves into the system prompt and
 	// only the new messages follow it.
@@ -344,11 +433,11 @@ func (s *structuredSummarizer) Summarize(ctx context.Context, msgs []*message.Me
 	}
 	missing := MissingSections(text)
 	if len(missing) == 0 {
-		return text, nil
+		return finalizeSummary(text, prev), nil
 	}
 	asst := message.NewText(text)
 	asst.Role = message.RoleAssistant
-	fix := message.NewText(fmt.Sprintf("Your summary is missing these sections: %s. Reply again with the complete summary, using exactly the six Markdown headings: %s.",
+	fix := message.NewText(fmt.Sprintf("Your summary is missing these sections: %s. Reply again with the complete summary, using exactly the seven Markdown headings: %s.",
 		strings.Join(missing, ", "), strings.Join(SummarySections, ", ")))
 	fix.Role = message.RoleUser
 	second, err := s.inner.Summarize(ctx, append(append([]*message.Message(nil), req...), asst, fix))
@@ -360,7 +449,7 @@ func (s *structuredSummarizer) Summarize(ctx context.Context, msgs []*message.Me
 		s.lastErr = fmt.Errorf("summary is missing sections after a retry: %s", strings.Join(still, ", "))
 		return "", s.lastErr
 	}
-	return second, nil
+	return finalizeSummary(second, prev), nil
 }
 
 // tokenCounter estimates tokens the same way the transcript store does: CJK

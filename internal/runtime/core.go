@@ -69,6 +69,11 @@ type Core struct {
 	TakeSnapshot  func(ctx context.Context, root string)
 	Compact       func(ctx context.Context, store *transcript.Store, force bool) (compact.Result, error)
 	CompactFailed func()
+	// LearnLimit, when set, is called with the context window a provider's
+	// "too long" refusal implies (compact.ParseRejectedLimit), so the
+	// compactor can clamp its window below what the endpoint really accepts
+	// before the forced compaction of the same turn runs.
+	LearnLimit func(limit int)
 	// Compacted, when set, is called after automatic or overflow compaction
 	// changed the history, so the window can tell the person what happened
 	// (which layer ran, and how much the history shrank).
@@ -327,6 +332,13 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 		// now (even below the threshold, which may produce an extra model
 		// call) and send the same turn again.
 		applog.Printf("context overflow (chat %d, model %s): forcing compaction and retrying", conv, c.Model)
+		// A refusal that names a size is a measurement of the endpoint's
+		// real window: record it and clamp the compactor before the forced
+		// pass, so this and later turns plan against the tighter window.
+		if limit, ok := overflowLimit(err); ok && c.LearnLimit != nil {
+			c.LearnLimit(limit)
+			applog.Printf("context limit learned from refusal (chat %d, model %s): planning against %d tokens", conv, c.Model, limit)
+		}
 		runner.Fire(ctx, hooks.EventPreCompact, root, "YY_COMPACT=overflow")
 		res, cerr := c.Compact(ctx, store, true)
 		if cerr != nil {

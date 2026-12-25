@@ -211,6 +211,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 		CollapsePercent:  m.cfg.Compaction.collapsePercent(),
 		ProtectTurns:     m.cfg.Compaction.ProtectTurns,
 	}, summarizer(client, m.cfg.Model))
+	m.clampLearnedLimit()
 	m.window = modelWin
 	m.mcp = mcpClient
 	m.skills = skillsProv
@@ -959,6 +960,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 			return a.compactHistory(ctx, a.conversationByID(conv), store, force)
 		},
 		CompactFailed: a.compactFailedToast,
+		LearnLimit:    a.model.learnLimit,
 		Compacted: func(conv int, res compact.Result) {
 			// The note sits above the reply of the chat it belongs to; the
 			// toast says the same thing once for whoever is looking.

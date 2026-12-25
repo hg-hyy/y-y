@@ -1,5 +1,5 @@
 // The three-layer context budget (Config.Tiers): a cheap local layer that
-// prunes old tool results, the existing six-section summary, and a hard
+// prunes old tool results, the seven-section summary, and a hard
 // collapse that keeps only the summary and the newest few messages. Every
 // layer is triggered by the share of the model's window the history takes,
 // so a long chat sheds weight before the summarizer gets expensive and the
@@ -47,7 +47,7 @@ const (
 // the larger of the local estimate and the provider's count when one was
 // given, so the layers measure what the meter shows.
 func (c *Compactor) percent(items []*message.Message) int {
-	window := c.cfg.window()
+	window := c.window()
 	if window <= 0 {
 		return 0
 	}

@@ -300,6 +300,7 @@ headless 模式（`yy -p ...`）没有信任弹窗：未信任的项目目录按
 | 模型 API key 与可选的独立语音转写 key（DPAPI 封装，`protected`/`sttDpapi`） | `%USERPROFILE%\.yy\auth.json` | 目录 0700，文件 0600 |
 | 审计日志（哈希链 + HMAC，详见下文） | `%USERPROFILE%\.yy\audit.jsonl` | 目录 0700，文件 0600 |
 | 会话 transcript / meta / journal（`meta.json` 带 yy 签名） | `%USERPROFILE%\.yy\sessions\<id>\` | 目录 0700，文件 0600 |
+| 从模型拒答学到的上下文窗口（每个端点与模型一个 token 数） | `%USERPROFILE%\.yy\context-limits.json` | 目录 0700，文件 0600 |
 | 文件工具修改前的留底（`meta.json` 带 yy 签名） | `%USERPROFILE%\.yy\file-history\` | 目录 0700，备份 0600 |
 | 每轮开始前的目录快照（工作区文件副本 + `meta.json`，带 yy 签名） | `%USERPROFILE%\.yy\snapshots\<id>\turn-NNNN\` | 目录 0700，文件 0600；默认保留最近 20 轮，可在设置面板「安全」页配置 1–100 轮 |
 | `run_script` 的 `store`/`load` 数据（每个会话一个文件夹，JSON 文件） | `%USERPROFILE%\.yy\script-store\<会话>\` | 目录 0700，文件 0600；单个值 ≤256 KiB，每会话 ≤4 MiB（超限先淘汰最旧的值）；删除聊天时一并删除；`/doctor` 显示总用量 |
@@ -465,7 +466,7 @@ go test ./internal/filelock      # 跨进程独占锁：占用时 Try 返回 Err
 go test ./internal/procjob       # 子进程以挂起方式创建并加入 kill-on-close Job Object，并带 2 GiB 内存与 64 进程上限；Kill/Close 结束整棵进程树（非 Windows 为独立进程组）
 go test ./internal/resilience    # 重试退避与瞬时错误识别、熔断（3 次失败/60 秒冷却）、调用账本按 CallID 去重与死信记录
 go test ./internal/eval          # 黄金用例加载/判定/运行、基线读写与指纹、通过率方差
-go test ./internal/compact       # 摘要六段校验（缺段重试一次、仍缺则拒绝）、中文 token 估算、保留窗口与触发水位
+go test ./internal/compact       # 摘要七段校验（缺段重试一次、仍缺则拒绝）、上版硬事实原样回填、归档指针、摘要后清旧工具输出、拒答上限解析与持久化、中文 token 估算、保留窗口与触发水位
 go test ./internal/toolsurface   # 工具组表：默认核心组、组开关与挂载顺序、Windows/MCP 依赖、tools.web 只管 fetch_url/web_search
 go test ./internal/prompt        # 提示词预算、unsafe 四行 ≤78 列、信任边界、默认/全开提示词的工具行随组表（toolsurface）
 go test ./internal/tools         # SSH 客户端：远端命令/退出码/stderr、~/.ssh/config 别名、identity_file 限于 ~/.ssh、握手超时、known_hosts 校验、超时；ssh_file SFTP 读写列目录、临时文件+改名原子写、拒绝符号链接目标、截断/上限/超时/拒绝未知主机；RunCommand 超时与输出上限；文件写入经 OpenWrite；run_script：只读子集、store/load、fetch 注入、规则路径拒绝、无写/执行全局、取消与输出上限、输出截断

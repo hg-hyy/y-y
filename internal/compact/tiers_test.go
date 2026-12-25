@@ -474,3 +474,79 @@ func TestTruncateToolResultCountsRunes(t *testing.T) {
 		}
 	}
 }
+
+// TestClearOldToolResultsClearsBeyondBudget checks the clearing step after a
+// summary: the newest protected turn keeps its result whole, older results
+// are replaced once the kept results fill the budget, each cleared result
+// hands its full text to the saver and names the saved path, and the
+// caller's history is left alone.
+func TestClearOldToolResultsClearsBeyondBudget(t *testing.T) {
+	items := toolHistory(6, 0, 4000)
+	saved := map[string]string{}
+	out, n := clearOldToolResults(items, func(callID, full string) string {
+		saved[callID] = full
+		return "/chat/outputs/cleared-" + callID + ".txt"
+	}, 1, 1500)
+	if n != 5 {
+		t.Fatalf("cleared %d results, want 5 (turns 1-5; turn 6 is protected)", n)
+	}
+	if len(out) != len(items) {
+		t.Fatalf("item count changed: %d -> %d", len(items), len(out))
+	}
+	for i, m := range out {
+		fr, ok := m.Contents[0].(*message.FunctionResultContent)
+		if !ok {
+			continue
+		}
+		turn := i/3 + 1
+		s := fr.Result.(string)
+		cleared := strings.Contains(s, "[tool output cleared")
+		if turn <= 5 && !cleared {
+			t.Fatalf("turn %d result was not cleared: %.80q", turn, s)
+		}
+		if turn == 6 && cleared {
+			t.Fatalf("the protected newest turn was cleared")
+		}
+		if turn == 1 && !strings.Contains(s, "full result saved to /chat/outputs/cleared-c1.txt") {
+			t.Fatalf("cleared marker has no saved path: %q", s)
+		}
+	}
+	if len(saved) != 5 {
+		t.Fatalf("saver called for %d results, want 5", len(saved))
+	}
+	if full := saved["c1"]; !strings.Contains(full, "line 000:") || len(full) < 4000 {
+		t.Fatalf("saver got %d chars, want the complete result", len(full))
+	}
+	if s := items[2].Contents[0].(*message.FunctionResultContent).Result.(string); strings.Contains(s, "cleared") {
+		t.Fatalf("clearOldToolResults mutated the input history")
+	}
+	// A second pass finds nothing left to clear.
+	if _, again := clearOldToolResults(out, nil, 1, 1500); again != 0 {
+		t.Fatalf("second pass cleared %d results, want 0", again)
+	}
+}
+
+// TestClearToolResultReusesSavedPath checks a result the prune layer already
+// saved keeps that path in its cleared marker instead of calling the saver
+// again (which would overwrite the full text with the shortened one).
+func TestClearToolResultReusesSavedPath(t *testing.T) {
+	pruned := "line 000: x\n…[900 chars pruned; full result saved to /chat/outputs/pruned-c1.txt]\nline 099: y"
+	called := false
+	got, cleared := clearToolResult(pruned, func(callID, full string) string {
+		called = true
+		return "/should/not/be/used"
+	}, "c1")
+	if !cleared {
+		t.Fatal("a pruned result was not cleared")
+	}
+	if called {
+		t.Fatal("the saver was called again for an already saved result")
+	}
+	if !strings.Contains(got, "full result saved to /chat/outputs/pruned-c1.txt") {
+		t.Fatalf("cleared marker = %q, want the prune marker's saved path", got)
+	}
+	short, cleared := clearToolResult("tiny", nil, "c2")
+	if cleared || short != "tiny" {
+		t.Fatalf("short result was cleared: %q", short)
+	}
+}

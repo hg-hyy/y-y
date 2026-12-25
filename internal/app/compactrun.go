@@ -55,6 +55,11 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 		if dir := store.Dir(); dir != "" {
 			if _, aerr := transcript.ArchiveItems(dir, items, turnNumbers(items, store.MetaCopy().Turn)); aerr != nil {
 				applog.Printf("transcript archive not saved: %v", aerr)
+			} else {
+				// The summary is lossy: point the model at the archive of
+				// what compaction just dropped, so exact paths, commands
+				// and errors stay one grep away.
+				out = compact.WithArchivePointer(out, []string{transcript.ArchivePath(dir)})
 			}
 		}
 		if c != nil && !(a.approval != nil && a.mode() == approval.Unsafe) {

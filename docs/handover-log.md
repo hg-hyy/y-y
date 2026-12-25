@@ -2269,3 +2269,24 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l cmd internal` 空；`python scripts/verify_fast.py` ok（5 checks：vet、archtest、app 三个门禁测试、library/runtime/webrobots）；`go test ./internal/library ./internal/runtime ./internal/webrobots -count=1` 通过；`go test ./internal/app -run 'TestFetchURL|TestFetchText|TestApproval|TestApprovalDialogEndToEnd' -count=1` 通过；变异探针 2 项（去掉 robots 检查、去掉限速）均先 RED 后还原 GREEN。
 
 **遗留**：阶段 1（P0-4 压缩增强）待开工；`C://Users//Administrator//Desktop//yy` 目录 Low 标签、`tools.install` 开关、`stash@{0}` 保持待用户决定。
+
+## §158 2026-12-25 阶段 1：压缩增强（P0-4）
+
+**起因**：外部调研真收益评估排定的开发计划阶段 1（P0-4）：让压缩摘要不再丢关键约束与精确值、把被压缩原文落到可检索的归档并在摘要里给出指针、压缩时清掉旧工具输出、从 provider 拒答学习真实上下文上限。
+
+**改动**：
+- 摘要七段：`internal/compact/compact.go` 的 `SummarySections` 增 `Hard Facts`（Goal、Constraints、Hard Facts、Progress、Files、Open Questions、Next Steps），`SummaryPrompt` 与 `incremental.go` 的 `IncrementalSummaryPrompt` 同步并说明不要自己写 `<compaction_archives>`；`structuredSummarizer` 校验失败重试文案改为七个标题；`compact_test.go` 夹具 `fullSummary` 与 `TestMissingSections` 期望同步。
+- 硬事实回填（新 `internal/compact/facts.go`）：`previousSummaryText` 读上一版摘要，`finalizeSummary` 在新摘要通过校验后（含重试成功路径）把上一版 Constraints / Hard Facts 中带 `` `code` ``、`"quote"`、`“…”`、`「…」` 的值若在新摘要里消失则原样补回（同名条目视为更新，section 缺失则不补），按 `maxConstraintsLines=25/maxConstraintsChars=3000`、`maxHardFactLines=30/maxHardFactChars=3600` 截断。
+- 归档指针（新 `internal/compact/archive.go`）：`WithArchivePointer(items, paths)` 在第一条 `[Summary]\n` 消息末尾追加 `<compaction_archives>` 块（列出归档路径并说明摘要有损，精确路径/命令/报错/工具输出请 grep 或 Read 归档），已有该块则不重复追加；`internal/app/compactrun.go` 在 `transcript.ArchiveItems` 成功后调用，`store.Compact(out)` 保存带指针的摘要。
+- 清旧工具输出（新 `internal/compact/clear.go`，从 `tiers.go` 拆出）：`clearOldToolResults(items, save, protectTurns, keepTokens)` 在 `summarize` 成功路径调用，从最新工具调用组往回走，最近 `protectTurns` 轮永不触碰、最近 `clearKeepToolTokens=4000` token 的工具输出保持完整，更旧的超过 `clearMinChars=80` 字符的结果换成 `[tool output cleared: N chars]` 或 `[tool output cleared: N chars; full result saved to <path>]`；`savedPathFrom` 复用裁剪层已保存的路径不重复保存，已清过的结果跳过；返回克隆列表不改入参。
+- 上限学习（新 `internal/compact/limits.go`）：`ParseRejectedLimit` 先找显式上限（`maximum context length`/`context window`/`context length` 后的数，或 `N tokens maximum/max`），否则用被拒请求大小（`input/prompt/messages ... N tokens`、`N tokens >`、中文「约 N tokens」）×85/100，数值限 `2000..16_000_000`；`LimitKey(model, baseURL)` 为 `host/model`；`LimitStore` 读写 `context-limits.json`（0600，保留更紧上限，缺失/非法忽略）。`Compactor` 增共享的 `learned` 窗口：`ClampWindow` 只收紧、`window()` 取配置与学到的较小值、`reserve()` 在 reserve ≥ 窗口时缩为 `w/4`、`Limit()`/`percent()`/`keepRecent()` 改按新窗口算。`internal/runtime/errors.go` 的 `overflowLimit` 合并错误文本与 `openai.Error.RawJSON()` 交 `ParseRejectedLimit`；`core.go` 的 `Core.LearnLimit` 在溢出分支强制压缩前调用并记日志。
+- 应用层接线：新 `internal/app/contextlimits.go`（`contextLimitStore` 指向 `yyhome.Path("context-limits.json")`、`clampLearnedLimit` 在 `model.prepare` 构建压缩器后应用已学上限、`learnLimit` 收紧并持久化）；`internal/app/agent.go` 的 `runtime.Core` 接 `LearnLimit`。
+- 测试：`internal/compact` 新增 `facts_test.go`、`archive_test.go`、`limits_test.go`，`tiers_test.go` 追加清旧工具输出两项；`internal/app/phase6_flow_test.go` 夹具改七段并断言摘要请求含 Hard Facts、转录含 `<compaction_archives>` 与归档文件已写；新增 `internal/app/contextlimits_test.go`（拒答教会上限、强制摘要后重试成功并落盘 `context-limits.json`；已学上限在构建代理时生效）。
+
+**门禁与预算**：`budget.txt` 带注释上调 `internal/compact` prod 1433→2219 / test 1157→1497、`internal/runtime` prod 2956→2986、`internal/app` prod 48155→48209 / test 49195→49308；`tiers.go` 拆出 `clear.go` 回到文件大小门禁内；`docs/generated/facts.md` 重生成。
+
+**文档同步**：`docs/security.md`（存储表新增 `context-limits.json`、`internal/compact` 测试说明改七段与新增能力）、`README.md` 上下文行、`CHANGELOG.md` 0.2.2 加 1 条并逐字节同步 `internal/app/changelog.md`、`internal/app/changelog.zh.md` 加对应 1 条、`docs/handover.md` 第 37 条与指针 §1–§158、本日志 §158。
+
+**验证结果**：`gofmt -l cmd internal` 空；`go build ./...` 通过；`go test ./internal/compact ./internal/runtime -count=1` 通过；`go test ./internal/app -run 'TestCompaction|TestAutoCompaction|TestCompactCommand|TestContext|TestMidTurn|TestOverflowRefusalTeachesAndPersistsLimit|TestLearnedLimitAppliedWhenAgentBuilds' -count=1` 通过；`go test ./internal/archtest -count=1` 全绿；变异探针 4 项（去掉 `finalizeSummary`、去掉 `WithArchivePointer`、去掉 `clearOldToolResults` 调用、去掉 `LearnLimit` 接线）均先 RED 后还原 GREEN；`python scripts/verify_fast.py` 见提交前记录。
+
+**遗留**：阶段 2（P0-6 记忆规则层）待开工；`C://Users//Administrator//Desktop//yy` 目录 Low 标签、`tools.install` 开关、`stash@{0}` 保持待用户决定。

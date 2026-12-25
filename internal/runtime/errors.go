@@ -8,6 +8,7 @@ import (
 	"github.com/microsoft/agent-framework-go/message"
 	"github.com/openai/openai-go/v3"
 
+	"yy/internal/compact"
 	"yy/internal/session"
 )
 
@@ -48,6 +49,23 @@ func isContextOverflow(err error) bool {
 		}
 	}
 	return false
+}
+
+// overflowLimit reads the context window a "too long" refusal implies: the
+// explicit maximum when the provider names one, else a margin below the
+// request size it refused (compact.ParseRejectedLimit). The error's raw JSON
+// body is searched too, because the API error's message can be terse. It
+// reports whether the text named a plausible number at all.
+func overflowLimit(err error) (int, bool) {
+	if err == nil {
+		return 0, false
+	}
+	text := err.Error()
+	var apiErr *openai.Error
+	if errors.As(err, &apiErr) {
+		text += " " + apiErr.RawJSON()
+	}
+	return compact.ParseRejectedLimit(text)
 }
 
 // rejectionReason says why the API refused a call, in the words the revert

@@ -2,7 +2,7 @@
 // small, budgeted brief (goal, what is done and open, recent turns, files
 // touched) so a side chat can start with the context of the work without
 // copying the transcript. It is a pure function over the history: the latest
-// six-section summary is the base when there is one, tool results are dropped
+// seven-section summary is the base when there is one, tool results are dropped
 // and tool calls collapse to one line each, and the budgets are hard: the
 // goal is never dropped (it is shortened only when it alone is over budget),
 // recent turns are dropped oldest first, and files from the tail.

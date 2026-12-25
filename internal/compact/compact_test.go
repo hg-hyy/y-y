@@ -25,14 +25,14 @@ func (s *countingSummarizer) Summarize(_ context.Context, msgs []*message.Messag
 	if s.text != "" {
 		return s.text, nil
 	}
-	return sixSectionSummary, nil
+	return fullSummary, nil
 }
 
 func (s *countingSummarizer) count() int { return int(atomic.LoadInt32(&s.calls)) }
 
-// sixSectionSummary is a complete summary with all six required headings.
-const sixSectionSummary = "## Goal\nKeep the work going.\n\n## Constraints\nStay in the workspace.\n\n" +
-	"## Progress\nOlder turns were summarized.\n\n## Files\n- main.go\n\n" +
+// fullSummary is a complete summary with every required heading.
+const fullSummary = "## Goal\nKeep the work going.\n\n## Constraints\nStay in the workspace.\n\n" +
+	"## Hard Facts\n- none\n\n## Progress\nOlder turns were summarized.\n\n## Files\n- main.go\n\n" +
 	"## Open Questions\nNone.\n\n## Next Steps\nAnswer the latest request."
 
 func msg(role message.Role, text string) *message.Message {
@@ -172,25 +172,25 @@ func (s *scriptedSummarizer) Summarize(_ context.Context, msgs []*message.Messag
 	return text, nil
 }
 
-// TestMissingSections checks the six-section check accepts heading level,
+// TestMissingSections checks the section check accepts heading level,
 // numbering, a trailing colon and case, and names what is missing.
 func TestMissingSections(t *testing.T) {
-	if got := MissingSections(sixSectionSummary); len(got) != 0 {
+	if got := MissingSections(fullSummary); len(got) != 0 {
 		t.Fatalf("complete summary reported missing %v", got)
 	}
-	loose := "# goal\n## 1. Constraints:\n## 2) Progress\n## files：\n### Open Questions\n## NEXT STEPS"
+	loose := "# goal\n## 1. Constraints:\n## 2) Hard Facts\n## 3. Progress\n## files：\n### Open Questions\n## NEXT STEPS"
 	if got := MissingSections(loose); len(got) != 0 {
 		t.Fatalf("loose headings reported missing %v", got)
 	}
 	partial := "## Goal\nwork\n\n## Progress\nstuff\n\n## Next Steps\nmore"
 	got := MissingSections(partial)
-	want := []string{"Constraints", "Files", "Open Questions"}
+	want := []string{"Constraints", "Hard Facts", "Files", "Open Questions"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("missing = %v, want %v", got, want)
 	}
 	// A section named only in body text is not a heading.
 	body := "## Goal\nMention Constraints, Files and Open Questions in prose.\n## Progress\nx\n## Next Steps\ny"
-	if got := MissingSections(body); len(got) != 3 {
+	if got := MissingSections(body); len(got) != 4 {
 		t.Fatalf("body text counted as headings: missing = %v", got)
 	}
 }
@@ -201,7 +201,7 @@ func TestMissingSections(t *testing.T) {
 func TestSummaryMissingSectionsRetriedOnce(t *testing.T) {
 	sum := &scriptedSummarizer{answers: []string{
 		"## Goal\nwork\n\n## Progress\nstuff\n\n## Next Steps\nmore",
-		sixSectionSummary,
+		fullSummary,
 	}}
 	c := New(Config{WindowTokens: 10000, ReserveTokens: 2000, KeepRecentTokens: 5000}, sum)
 	items := longHistory()
@@ -296,7 +296,7 @@ func TestSmallWindowKeepsAQuarter(t *testing.T) {
 // "Previous summary", its old message is no longer sent as a message, and the
 // new messages follow as the delta to merge in.
 func TestIncrementalSummaryMergesPreviousSummary(t *testing.T) {
-	sum := &scriptedSummarizer{answers: []string{sixSectionSummary, sixSectionSummary}}
+	sum := &scriptedSummarizer{answers: []string{fullSummary, fullSummary}}
 	c := New(Config{WindowTokens: 10000, ReserveTokens: 2000, KeepRecentTokens: 5000}, sum)
 	items := longHistory()
 	out, res, err := c.Compact(context.Background(), items, false)

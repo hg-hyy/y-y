@@ -14,12 +14,13 @@ import (
 	"yy/internal/session"
 	"yy/internal/tools"
 	"yy/internal/toolsurface"
+	"yy/internal/transcript"
 	"yy/internal/yyhome"
 )
 
-// testSummary is the six-section summary the scripted model returns for a
+// testSummary is the seven-section summary the scripted model returns for a
 // compaction request, with every heading the summarizer prompt asks for.
-const testSummary = "## Goal\nAnswer the user's questions.\n\n## Constraints\nNone beyond the user's request.\n\n## Progress\n- Said hello.\n\n## Files\n- None.\n\n## Open Questions\n- None.\n\n## Next Steps\n- Answer the next question."
+const testSummary = "## Goal\nAnswer the user's questions.\n\n## Constraints\nNone beyond the user's request.\n\n## Hard Facts\n- None.\n\n## Progress\n- Said hello.\n\n## Files\n- None.\n\n## Open Questions\n- None.\n\n## Next Steps\n- Answer the next question."
 
 func boolPtr(v bool) *bool { return &v }
 func intPtr(v int) *int    { return &v }
@@ -138,7 +139,7 @@ func TestCompactionCanBeTurnedOff(t *testing.T) {
 
 // TestAutoCompactionTriggersOnceOverWindow runs the fallback summary through
 // the real agent: a history over window-reserve is summarized once, the
-// recent messages stay intact and the summary carries the six sections.
+// recent messages stay intact and the summary carries the seven sections.
 func TestAutoCompactionTriggersOnceOverWindow(t *testing.T) {
 	isolateProfile(t)
 	dir := t.TempDir()
@@ -176,8 +177,8 @@ func TestAutoCompactionTriggersOnceOverWindow(t *testing.T) {
 	// The summary request carries the summarizer prompt and the excluded
 	// older message, not the recent exchange.
 	summaryBody := fm.bodyAt(1)
-	if sys := systemTextOf(summaryBody); !strings.Contains(sys, "## Goal") || !strings.Contains(sys, "## Progress") {
-		t.Fatalf("summary request system prompt is not the six-section prompt:\n%s", sys)
+	if sys := systemTextOf(summaryBody); !strings.Contains(sys, "## Goal") || !strings.Contains(sys, "## Progress") || !strings.Contains(sys, "## Hard Facts") {
+		t.Fatalf("summary request system prompt is not the seven-section prompt:\n%s", sys)
 	}
 	if users := strings.Join(userTextsOf(summaryBody), "\n"); !strings.Contains(users, "BIGPROMPTSTART") {
 		t.Fatalf("summary request did not carry the old message:\n%s", users)
@@ -191,6 +192,13 @@ func TestAutoCompactionTriggersOnceOverWindow(t *testing.T) {
 		if !strings.Contains(all, want) {
 			t.Errorf("transcript is missing %q:\n%s", want, all)
 		}
+	}
+	// The summary points at the archive of the messages compaction dropped.
+	if !strings.Contains(all, "<compaction_archives>") || !strings.Contains(all, "transcript.archive.jsonl") {
+		t.Errorf("summary carries no archive pointer:\n%s", all)
+	}
+	if _, err := os.Stat(transcript.ArchivePath(a.cur.store.Dir())); err != nil {
+		t.Errorf("archive file not written: %v", err)
 	}
 	if strings.Contains(all, "BIGPROMPTSTART") {
 		t.Errorf("the summarized old message is still in the transcript:\n%s", all)
@@ -242,7 +250,7 @@ func TestCompactCommandWritesTranscript(t *testing.T) {
 	saved := savedTexts(t, a.cur.store.Path())
 	all := strings.Join(saved, "\n")
 	if !strings.Contains(all, "[Summary]\n## Goal") || !strings.Contains(all, "## Next Steps") {
-		t.Fatalf("transcript has no six-section summary:\n%s", all)
+		t.Fatalf("transcript has no seven-section summary:\n%s", all)
 	}
 	meta := readMeta(t, a.cur.store)
 	if meta.LastContextTokens >= before {
