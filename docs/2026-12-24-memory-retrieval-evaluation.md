@@ -8,6 +8,8 @@
   - 同仓对照：[`2026-12-24-gap-list-and-plan.md`](2026-12-24-gap-list-and-plan.md)（GAP-06/07/11/19/21/23/26）、[`2026-12-24-aibutler-research.md`](2026-12-24-aibutler-research.md)、[`2026-12-22-chat-search-gap.md`](2026-12-22-chat-search-gap.md)、[`yy-vs-teststudio-agent-compare.md`](yy-vs-teststudio-agent-compare.md) §20.9/§20.13A（2026-12-24 TestStudio 交叉验证）。
 - 证据等级：**代码审读**（file:line / 函数名）、**实测**（本机 `~/.yy` 统计）、**推算**（规模外推与估算）。
 
+> **进度（2026-12-26，对照当前代码）**：MEM-01（B1 `search_chats` 区间读取）、MEM-03（B3 删除归档/覆盖留旧版）、MEM-04（B4 `source` 来源锚点）已完成；MEM-02 完成一半（压缩归档指针已做，摘要锚点 + 自动压缩 `compact` 事件待 `todo-closure-plan.md` P4 与 `<identifiers>` 合并实施）；MEM-05 的关闭可见性提示排在 P5，`memory.inject_index` 裁剪为可选后置；MEM-06 未做、按需。本文状态保持 `todo`。
+
 ## §0 结论
 
 yy 现有架构与两篇文章的主张同向：**原始记录已完整保留（L2），记忆与摘要只当索引（L0/L1）**。不需要 RLM 执行环境、向量库、知识图谱或 SQLite 迁移；真收益集中在三件事：

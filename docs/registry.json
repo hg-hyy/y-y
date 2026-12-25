@@ -651,7 +651,7 @@
     "as_of": "cace0ce",
     "note": "核实 yy 缺少全局聊天搜索（HEAD cace0ce），结论：三层全缺。L0 证据：侧栏为纯列表、对 search/filter/query 零命中（sidebar.go:92 projectsView、113 chatsView、142-287 行渲染）；26 个内置命令无检索（slash.go:19-48）；transcript 包对 index/fts/tokenize 零命中（store.go:30 transcriptFile、80-110 内存态与 SavedLen）；无 Ctrl+F 式对话内查找（navRail/jumpTo/questionCount 见 sidebar.go:324-444，是按轮次跳转不是搜索）。唯一近似物 /resume 只匹配 sid 前缀与标题子串、命中即 break（sessions.go:218-228），不触碰正文。四处同名前缀但非聊天搜索：设置页搜索框（settingsindex.go:252-253）、memory_search（tools_settings.go:93）、worklog_search（tools_settings.go:97）、/export 导出后外部 grep（slash.go:33）。结构性缺口：聊天记录在 ~/.yy/sessions/<sid>/transcript.json，不在工作区，而 rg 走与 read_file 相同沙箱边界（tools/search.go:2、46），故 agent 也无法检索历史对话。容量实测：42 个 transcript.json、合计 1.0 MB、平均 25 KB、全量 rg 扫描 79 ms、结构为 items[].Contents[].Text —— 现阶段不需要索引。L1–L3 验收项：L1 侧栏过滤（大小写不敏感、中文子串、不触发磁盘读写、Esc 恢复、无匹配文案）；L2 /search（按会话分组给标题·轮次·片段、排除 side 且 --all 可含、坏文件跳过并提示、空词给用法、回车复用 jumpTo、42 会话 < 200 ms、默认不含 tool 大段输出 --tools 可开）；L3 索引只定义触发条件与降级（阈值进配置、缺失/损坏回退扫描并提示、mtime 或哈希增量、以 transcript 为准）。不该现在做：倒排/FTS/bleve、向量搜索、放开 agent 直读 sessions（应做成显式只读片段工具）。4 项未验证：千级会话扫描成本为线性推算、tool 输出占比、工作区设在 ~/.yy 下的边界、Contents 结构跨版本稳定性"
   },
-{
+  {
     "path": "docs/2026-12-22-fetch-crawl-library.md",
     "status": "reference",
     "title": "抓取实验与资料库落地：HTMLText 修复、library 包与四个 library_* 工具",
@@ -660,7 +660,7 @@
     "as_of": "ce3a934",
     "note": "抓取实验（实测）：fetch_url 的 HTMLText 把 </script> 解析成空标签名、skip 永不回落，任何带 script 的页面返回空文本（修复前 go.dev 得 0 字符，修复后 13,592 字符，curl 原文 47,386 B）；修好后静态博客可用但 6000 字符截一半，SPA（excalidraw 32 字符）与登录墙（github 落到登录页 630 字符、x.com 仅 X）纯 HTTP 不可用。落地：internal/library（.yy/library：index.jsonl + items/<short>.md + raw/<short><ext> + INDEX.md；sha256 前 12 位去重；HTML/文本/二进制导入；同站 BFS depth 0-2、max_pages 1-20、默认 1s 间隔、robots.txt、4 MiB/20s/5 跳、非回环 https；搜索全词 AND 加权+标签过滤；lib:<id> #L12-L20 行号打开；配额 500 条/400 KB 正文；索引缺失或损坏从 items 重建）；四个默认关闭工具 library_add/search/open/index（新组 library，全开 45->49 工具、schema 13,676->15,079；CapFSWrite|CapNet/不可记住；URL 入 NetworkHosts/PlaintextHTTP 与 guard.DecideHost；写前 CheckWrite）；测试与门禁全绿，未验证 4 项。"
   },
-{
+  {
     "path": "docs/2026-12-22-crawl-site-test.md",
     "status": "reference",
     "title": "资料库抓取抽测：5 个真实站点与失败模式",
@@ -761,7 +761,7 @@
   },
   {
     "path": "docs/2026-12-24-teststudio-hardening-plan.md",
-    "status": "todo",
+    "status": "implemented",
     "title": "yy 运行时加固开发计划（TestStudio 交叉验证真收益落地）",
     "date": "2026-12-24",
     "topic": "teststudio-hardening-plan",
@@ -897,11 +897,11 @@
   {
     "path": "docs/todo-closure-plan.md",
     "status": "todo",
-    "title": "yy 遗留 todo 收口开发计划（批次 0–5）",
+    "title": "yy 收口与下一阶段开发计划（P0–P6 重排版）",
     "date": "2026-12-26",
     "topic": "todo-closure-plan",
-    "as_of": "e0ac0ae",
-    "note": "6 批次收口计划（基线 e0ac0ae）：批次 0 登记状态核对（teststudio-hardening todo→implemented，gap-list / memory-eval / remaining-work 加进度块）→ 批次 1 MEM-02 余项（摘要七段锚点 + 自动/溢出/mid-turn/手动四触发各一条 compact journal 事件）→ 批次 2 E2（33 处 uses: 固定 40 位 SHA + check_action_pins.py + Gates 步骤）→ 批次 3 E1 余项（flaky 清单文档、nightly app-stability、ci 失败重跑标注 flaky_rerun.py）→ 批次 4 MEM-05（记忆关闭可见性提示 + memory.inject_index 只读注入，默认路径字节不变）→ 批次 5 文档收口（CHANGELOG 三份同步、README、security、handover、§174–§179）；每批含阶段目标/改动点/验收标准/测试用例/门禁与通用门禁；不做 GAP-08/19、E3–E5、GAP-14/16/17/21、表格面板、agent-desktop、release 人工项；尚未执行。"
+    "as_of": "572d83f",
+    "note": "P0–P6 重排计划（基线 572d83f）：P0-a 未提交安全修复独立落盘并过线上 CI/人审 → P0-b 登记状态核对与精简根 AGENTS.md → P1 E2 33 处 Actions SHA pin + E3 cmd/yy 黑盒测试 → P2 冻结范围发布 v0.2.2（R1–R5）→ P3 用户已确认的表格面板（先 spike）→ P4 MEM-02 锚点/compact 事件与 alma identifiers 合并批 → P5 记忆词面检索排序与关闭可见性提示（inject_index 可选后置）→ P6 定向覆盖率、E1 轻量版与 E6 VM 沙箱实测；含逐批 TestProductCoreGate 与 product-discipline 准入审计矩阵；E5 拆包、F4 多 Agent、LLM ToolSearch 后置，GAP-08 单独评审；尚未执行。"
   },
   {
     "path": "docs/round2-review-fix-plan.md",

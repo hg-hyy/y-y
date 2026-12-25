@@ -2633,3 +2633,9 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **Product discipline audit**：目标漂移：无——不新增或改名模型可见工具/组/提示词/schema，不改默认工具面、存储目录或网络协议端点（只收紧既有远端 `/mcp` 与预览行为）；安全风险：正向加固，不削弱任何既有锚点；成本：新增少量解析与权限检查代码，预算与 facts 已同步；删/并/下线清单：`none`；结论：`admit`（修复安全边界属产品不可回退内核）。
 
 **最终验收结果**：在无并行编译负载下于隔离用户配置目录执行 `go test ./... -count=1 -timeout=30m`，退出码 `0`（`internal/app` `546.243s`，其余含测试包全部 `ok`）；`python -B scripts/verify_fast.py` → `verify_fast: ok (5 checks)`；`test_verify.py` 与 `test_coverage_ratchet.py` 退出码均为 `0`；`mobile` 模块测试 `ok yy/mobile 5.082s`；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...` 退出码 `0`。反向证伪：用 `go test -overlay` 将各组对应的生产文件映射回 `HEAD` 旧实现，每组新增回归测试都因对应的漏洞行为断言失败而退出 `1`（不是编译或 setup 失败），而本机修复代码上全部通过。另注：审查期间并行产生的 `outputs/alma-vs-yy-code-research-2026-12-26.md` 非本批改动，保持未跟踪原样。
+
+## §175 2026-12-26 P0 安全修复落盘与文档登记对齐
+
+- **安全修复提交与推送**：第三方安全审查修复已作为独立提交 `1966603`（`fix: close third-party security boundary gaps`，34 文件）推送到 `origin main`；排除了并行研究目录 `outputs/` 与 `todo-closure-plan.md`/`registry.json`/`README.md` 的重排文档。推送触发线上 CI（10 个 check-run，含 `Race detector`），本机无 C 编译器未跑本地 `-race`。`1966603` 的 `internal/policy`/`internal/approval` 非作者人审属外部人工项，如实记为待办，不伪造。
+- **P0-b 纯文档对齐**：`teststudio-hardening-plan` 在 `registry.json` 由 `todo` 改为 `implemented`（保留 `as_of da0178f`），`docs/README.md` 对应行移入「对比与设计（active / implemented）」并改 ✅；给 `2026-12-24-gap-list-and-plan.md`、`2026-12-24-memory-retrieval-evaluation.md`、`2026-12-24-remaining-work-plan.md` 加进度块（含 `origin` 远端名与本机路径勘误），三份保持 `todo`；新增根 `AGENTS.md`（≤80 行，只指向现有文档与实测命令，不改 `yy.md`）。
+- **Product discipline audit**：Goal drift: 根 `AGENTS.md` 仅在 trusted `<context>` 注入项目规则，不改默认工具/组与 `yy.md`；Security risk: 收紧安全规则可见性，无新执行/网络面；Cost: 约 30 行规则文本；Delete/merge/retire list: 合并根目录旧报告已于上一批移入 `docs/`，本批无删并；Verdict: `admit`。
