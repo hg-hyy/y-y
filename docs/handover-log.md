@@ -2600,3 +2600,24 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l internal/app internal/runtime` 空；`go build ./...`、`go vet ./internal/app ./internal/runtime` 通过；定向测试 `TestToolBudget|TestOutcomeNoticeOnlyOffersContinue|TestFanoutBranchBudgetTwenty|TestLoopGuard|TestTurnLimits` → `ok yy/internal/app 14.457s`；`go test ./internal/runtime -count=1` → `ok yy/internal/runtime 1.956s`（移动函数后复跑于 `verify_fast.py` 内 `ok yy/internal/runtime 1.152s`）；回归 → `ok yy/internal/app 27.355s`；变异探针 12/12 杀死并还原通过；`archtest` 与 `verify_fast.py` 全绿；全量分步测试结果见提交后补记。
 
 **遗留**：预算只按每轮工具调用次数计，不区分工具种类；「不限」档位没有次数上限，但仍受每轮成本上限、时长上限与循环守卫约束；设置下拉框只提供四档，配置文件中可写任意正整数（打开设置时作为额外一项保留显示）。
+
+## §173 2026-12-26 文档同步与门禁收口（批次 5）
+
+**起因**：批次 1–4 的改动（任务队列语义、队列卡片、输入框单按钮、工具预算档位与「继续」按钮）先落在代码与交接日志，面向用户的文档（`CHANGELOG.md` 中英、`README.md`、`docs/security.md`、`docs/handover.md`）留到本批统一收口，避免同一功能在四处各写一遍、口径不一致。
+
+**改动**：
+- `CHANGELOG.md`（0.2.2 小节）：更新「Tool budget」条为默认 60、四档 30/60/120/不限（`-1`）、70% 起收紧到下限 10、`tool_budget` 结局与「继续」按钮、用量表 `tools used/limit`、`fanout` 分支 20；小节末尾新增「Run-time queue」与「One composer button」两条。`internal/app/changelog.md` 逐字节同步（`cmp` 一致）。
+- `internal/app/changelog.zh.md`（0.2.2 小节）：更新「工具预算」条，末尾新增「任务队列」与「输入框单按钮」两条，与英文版对应。
+- `README.md`：功能表「对话」行改为运行中发送自动排队为下一轮（队列卡片可展开折叠，支持插话 / 编辑 / 删除）与 meter 增列「工具 已用/上限」；「护栏」行改为默认 60 次、可选四档、70% 起收紧到 10 次、耗尽时给「继续」；「输入框」条补单按钮行为（待发内容为空显示停止、有内容显示发送、450 毫秒冷却、停止只结束当前一轮），新增「任务队列」条；配置示例 `max_calls_per_turn` 30 → 60；配置项说明新增 `tools.max_calls_per_turn`。
+- `docs/security.md`：「token 与循环护栏」条改为默认 60、四档与 `-1` 不限（仍受单轮费用上限、墙钟上限与循环守卫约束）、70% 起收紧到下限 10、`tool_budget` 与「继续」按钮不自动续跑、`fanout` 分支 20 次、运行中的任务队列只保存在进程内存中不写入磁盘也不跨重启。
+- `docs/handover.md`：头部与列表指针更新为 §1–§172、更新日期 2026-12-26；新增第 48 条汇总批次 1–4（任务队列 §169/§170、输入框单按钮 §171、工具预算档位 §172）。
+
+**测试**：本批只改文档，不新增测试；`go test ./internal/archtest -count=1`（含 `TestEmbeddedChangelogInSync` 与 D0–D13 文档门禁）通过。
+
+**门禁与预算**：无 Go 文件改动，`budget.txt` 与 `docs/generated/facts.md` 不变；`python scripts/verify_fast.py` → `verify_fast: ok (3 checks)`（gofmt、`go vet ./...`、`internal/archtest`）。
+
+**文档同步**：本节即批次 5 的文档同步记录。
+
+**验证结果**：`go test ./internal/archtest -count=1` → `ok yy/internal/archtest 13.093s`；`python scripts/verify_fast.py` → `verify_fast: ok (3 checks)`；全量分步测试结果见提交后补记。
+
+**遗留**：无新增遗留；此前批次的遗留（队列仅内存不跨重启、450 毫秒冷却为固定值、不限档位仍受成本与墙钟上限约束）已写入用户文档。
