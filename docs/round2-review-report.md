@@ -3,7 +3,7 @@
 - **复审日期**：2026-12-24（Windows 11 / win32 实机）
 - **复审基线**：原仓库 `HEAD = da0178f`（含修复提交 `09a3b53`、`127e1a2`）叠加当前**未提交工作区改动**。复审结束时已用 `cmp` 对 13 个核心被审文件（`policy/network.go`、`shellwrite.go`、`shelltransfer.go`、`approval/guardlists.go`、`remote/handlers.go`、`devices.go`、`runtime/tools.go`、`resilience/ledger.go`、`tools/bash.go`、`yyhome/yyhome.go`、`app/securitycommitments_test.go`、`app/resilience.go`、`scripts/coverage_ratchet.py`）逐一比对，与复审快照**零漂移**。
 - **只读与安全边界**：原仓库产品代码、测试与配置**零修改**；所有对抗探针只写入隔离副本 `%TEMP%\yy-audit-r2`，并在独立隔离的 `HOME`/`USERPROFILE`/`APPDATA`/`LOCALAPPDATA`/`TEMP` 下运行。全程未触碰 `Desktop\yy.exe`、真实 `~/.yy` 数据与 `8765` 端口（本地 HTTP 验证仅用随机回环端口或临时监听器 `18765`/`18766`）。
-- **交付文件说明**：第一轮生成的 `审查报告.md` 在本轮开始核查时已不在仓库根目录（非本轮删除或移动）。本报告写入新文件 `复审报告.md`，不覆盖任何已有文件。
+- **交付文件说明**：第一轮生成的 `审查报告.md` 在本轮开始核查时已不在仓库根目录（非本轮删除或移动）。本报告写入新文件 `round2-review-report.md`（原根目录 `复审报告.md`），不覆盖任何已有文件。
 - **证据留档**：统一实测输出日志位于 `C:\Users\Administrator\AppData\Local\Temp\yy-r2-evidence-all.log`（24,948 字节）；纯净基线全量测试日志位于同目录 `yy-r2-full.log`。
 
 ---

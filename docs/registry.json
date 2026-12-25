@@ -893,5 +893,41 @@
     "topic": "table-panel-plan",
     "as_of": "5900b85",
     "note": "仅调研与方案，未改生产代码、未实现未运行。需求（用户确认）：右栏新增第 8 个 tab「表格」+ 打开 .csv/.tsv 自动切换；数据=本地 CSV/TSV（yy/agent 生成或新建），存工作区或项目目录（a.workDir(c)：worktree→项目目录→会话 wsDir→~/.yy/workspace）；第一版完整编辑；不需要在线。结论：可行且无需升级 mygo——yy 锁定的 mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8 已含 ui.Table(table.go:171)、CellSelect(cellselect.go:79)、ColumnRange/CellsStyle(:38/:23)、TypeToEdit/EditChosen(table_typeedit.go:18/29)、EditableText(editable.go:82，编辑结束才写信号、单行)、Columns/VirtualColumns(558/576)、HeaderMenu/CellMenu(484/508)、SelectMany(607)、RowHeader/Frozen 列、Sort/SortBy(应用派生排序切片)；MyGo 缺剪贴板/撤销/增删行列/CSV IO/自动保存/冲突/筛选/公式/合并/xlsx，需 yy 自建。yy 现状：panel.go:17-26,30-60（7 tab + tabButton + ui.Show）、platform/window.go:86-94,123,145,157-165（Tab 常量/PanelTab/PanelTabNames/未知名回落 TabWeb；MinPanelWidth=400 注释按 7 tab 算，8 tab 需 428 同步改）、state.go:114；CSV 今天走文本编辑器（explorer.go:198-228 openFile/showFile/loadDoc；doceditor.go:316-355 过滤器已含 csv）；workDir 在 chatworkspace.go:52-66；对话框 mygo.Dialog（explorer.go:183、doceditor.go:321,360）；剪贴板 a.c.WriteClipboard/Clipboard()（chatworkspace.go:214、images.go:77）；快捷键 ui.Shortcut 在 prefs.go:151-178；文本域 ui.TextArea(approvaldialog_view.go:174)。方案：新纯逻辑包 internal/dsv（stdlib only：Parse/Format 嗅探分隔符/换行/BOM+RFC4180、行键 rowID/列键 c<id>、SetCell/Insert/Delete/Rename/Move、快照 UndoStack≤100）+ internal/app 五个 ≤500 行文件（tablepanel/tablemodel/tableops/tableio/table_test）；打开路由放 showFile 判 .csv/.tsv→openTableFile→panelTab.Set(tabTable)，保留文本编辑器入口；新建落 a.workDir；自动保存 600ms 防抖+同目录 tmp+rename 原子写+diskStamp(size/mtime/sha256) 外部冲突条（重载/覆盖/另存为）；块复制/粘贴 TSV（Excel 互读）、排序仅视图不改文件行序、列宽/排序/撤销栈仅内存；上限 ≤2 MiB 或 ≤20,000 行；含换行单元格走 ui.TextArea 弹窗；门禁：新生产文件 ≤500 行（TestProductionFileSize）、internal/app 预算 51355/52574 需同提交注记（prod A -> B, test C -> D: 原因）、新包加 budget.txt 基线、TestPackageLineBudget、TestDependencyDirection、D13 仅 active、图标仅 kit/icons.go（TestIconsOnlyInKit）。估：生产 ~1,300–1,700 行、测试 ~900–1,300 行、3–5 人日（估算）；不借/不做：公式、合并单元格、xlsx、条件格式、在线协作、GBK 自动转码（v1 提示，P2 用 internal/charset）。未验证 7 条（未实现未运行；未核对本地 mygo 新版与 beta.13 差异；未实测 20k 行性能/Excel 往返；remote workDir 仅推断；退出 flush 钩子、剪贴板文本读取 API 待查；EditableText+Watch 在虚拟化行的提交语义/Shortcut 优先级需 spike）；5 条编号下一步（spike → internal/dsv → 只读渲染+路由 → 完整编辑 → 测试/门禁/走查）。"
+  },
+  {
+    "path": "docs/todo-closure-plan.md",
+    "status": "todo",
+    "title": "yy 遗留 todo 收口开发计划（批次 0–5）",
+    "date": "2026-12-26",
+    "topic": "todo-closure-plan",
+    "as_of": "e0ac0ae",
+    "note": "6 批次收口计划（基线 e0ac0ae）：批次 0 登记状态核对（teststudio-hardening todo→implemented，gap-list / memory-eval / remaining-work 加进度块）→ 批次 1 MEM-02 余项（摘要七段锚点 + 自动/溢出/mid-turn/手动四触发各一条 compact journal 事件）→ 批次 2 E2（33 处 uses: 固定 40 位 SHA + check_action_pins.py + Gates 步骤）→ 批次 3 E1 余项（flaky 清单文档、nightly app-stability、ci 失败重跑标注 flaky_rerun.py）→ 批次 4 MEM-05（记忆关闭可见性提示 + memory.inject_index 只读注入，默认路径字节不变）→ 批次 5 文档收口（CHANGELOG 三份同步、README、security、handover、§174–§179）；每批含阶段目标/改动点/验收标准/测试用例/门禁与通用门禁；不做 GAP-08/19、E3–E5、GAP-14/16/17/21、表格面板、agent-desktop、release 人工项；尚未执行。"
+  },
+  {
+    "path": "docs/round2-review-fix-plan.md",
+    "status": "implemented",
+    "title": "yy 第二轮复审问题修复计划",
+    "date": "2026-12-24",
+    "topic": "round2-review-fix",
+    "as_of": "da0178f",
+    "note": "原根目录「修复计划.md」，2026-12-26 移入 docs 并按命名规则登记。输入为 round2-review-report.md（基线 da0178f）：4 项未闭环缺陷（R2-M1 / R2-W1 / R2-W2 / R2-W3）+ commitmentSandboxBash 承诺测试 + waitTurnDone 抖动，按批次 1–4 修复；全部批次已执行完成。"
+  },
+  {
+    "path": "docs/round2-review-report.md",
+    "status": "reference",
+    "title": "yy 修复第二轮严格复审报告（独立第三方测试视角）",
+    "date": "2026-12-24",
+    "topic": "round2-review",
+    "as_of": "da0178f",
+    "note": "原根目录「复审报告.md」，2026-12-26 移入 docs 并按命名规则登记。复审基线 da0178f + 未提交工作区改动；第一轮 14 项中 10 项完全修复、4 项部分修复（M3/W3/W4/S2）；新发现 R2-M1（Major）+ R2-W1/W2/W3（Warning）；含逐项核验表、修复建议与证据留档路径。"
+  },
+  {
+    "path": "docs/mainstream-agent-three-dimensions-research.md",
+    "status": "reference",
+    "title": "主流 Agent 三维度横向调研报告",
+    "date": "2026-12-25",
+    "topic": "mainstream-agent-three-dimensions",
+    "as_of": "a5efbf5",
+    "note": "原根目录「主流Agent调研报告.md」，2026-12-26 移入 docs 并按命名规则登记。调研 WorkBuddy / QwenWork / Claude Code / Antigravity / Codex / Pi 的配置自知与代改、资料库读取与使用、定时任务与唤醒三维度；2026-12-25-external-research-synthesis.md §2.1 的对照来源。"
   }
 ]

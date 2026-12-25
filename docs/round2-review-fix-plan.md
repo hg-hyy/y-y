@@ -1,7 +1,7 @@
 # yy 第二轮复审问题修复计划
 
 - **编制日期**：2026-12-24
-- **输入依据**：`复审报告.md`（基线 `HEAD = da0178f` + 当前未提交工作区改动）。本计划引用的文件行号均以该快照为准；开始改代码前若文件已变动，先按函数名重新定位。
+- **输入依据**：`round2-review-report.md`（基线 `HEAD = da0178f` + 当前未提交工作区改动）。本计划引用的文件行号均以该快照为准；开始改代码前若文件已变动，先按函数名重新定位。
 - **计划范围**：纳入报告中的 4 项未闭环产品缺陷（R2-M1、R2-W1、R2-W2、R2-W3）、1 项承诺测试虚假安全感（`commitmentSandboxBash`）、1 项高负载测试抖动（`waitTurnDone`）。已证伪撤回的候选不安排修复；两项结构性/硬件级残余单列为“暂缓项”。
 - **工作区纪律（重要）**：当前仓库存在大量与本计划无关的**未提交改动**。执行修复时：
   1. 只修改本计划列出的目标文件与对应测试文件；不顺手格式化或重排无关代码。
@@ -274,7 +274,7 @@ go test ./... -count=1 -timeout=30m
 - [x] **批次 2**：`fetch_url` 在 `ask` 弹窗批准后与 `unsafe` 下可真实拿到响应（注：`unsafe` 会话 `toolsMinimal()` 不挂载 `fetch_url` 给模型，故 unsafe 语义以 `fetchText` + `WithFetchAskAllowed` 入口测试覆盖，端到端覆盖弹窗批准路径与 `run_script` 拒绝路径）；裸 ctx 与 `run_script` 内 `fetch` 对 `ask` 仍拒绝；`deny` 即使已批准仍拒绝；重定向跳仍拒 `ask`；`Tee-Object` 及全名/别名成对测试通过，`cat` 不误判写。
 - [x] **批次 3**：失败 `bash` 与 `bash_async` 后重复 `write_file` 真正写盘（`writeRuns=2`、磁盘内容更新）；只读工具间隔下重复写仍命中去重。
 - [x] **批次 4**：`commitmentSandboxBash` 在真实沙箱子进程上验证越界写入失败（并通过 `go test -overlay` 临时放宽 `Writable` 的反向测试证明断言有效，`MUTANT2_EXIT=1`）；`waitTurnDone` 超时放宽至 60s 后高负载 `-count=5` 零失败（`STRESS_EXIT=0`）。
-- [x] **提交卫生**：按用户工作区状态决定**不执行 `git commit`**（避免裹挟仓库既有大量无关未提交改动）；所有修改保留在工作区，`复审报告.md`、本文件保持未跟踪，全程未用 `git add -A`。
+- [x] **提交卫生**：按用户工作区状态决定**不执行 `git commit`**（避免裹挟仓库既有大量无关未提交改动）；所有修改保留在工作区，`round2-review-report.md`、本文件保持未跟踪，全程未用 `git add -A`。
 
 ---
 
