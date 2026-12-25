@@ -298,6 +298,7 @@ func (a *app) researchRun(ctx context.Context, question string, ro researchOpts)
 			// the mode allows, the gate enforces the role's read-only tool
 			// set and the evidence collector records what the calls read.
 			Middlewares: []agent.Middleware{
+				a.truncationMiddleware(),
 				a.limitsMiddleware(),
 				approval.ToolApproval(func() approval.Mode { return approval.Auto }),
 				readOnlyGateFor(a, who, toolSetOf(allowed)),

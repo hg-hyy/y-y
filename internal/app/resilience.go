@@ -65,8 +65,9 @@ func (a *app) callReadOnly(next func(context.Context) (any, error), ctx context.
 		if attempt >= len(pol.Backoff) {
 			break
 		}
-		applog.Printf("transient failure of %s (attempt %d): retrying in %s", name, attempts, pol.Backoff[attempt])
-		if sleepErr := pol.Sleep(ctx, pol.Backoff[attempt]); sleepErr != nil {
+		wait := pol.Wait(pol.Backoff[attempt])
+		applog.Printf("transient failure of %s (attempt %d): retrying in %s", name, attempts, wait)
+		if sleepErr := pol.Sleep(ctx, wait); sleepErr != nil {
 			// The turn ended while waiting: hand back the last failure.
 			return text, nil
 		}

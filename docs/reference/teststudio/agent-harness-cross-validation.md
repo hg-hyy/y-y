@@ -1,5 +1,7 @@
 # Agent Harness 横向交叉验证报告
 
+> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`yy-vs-teststudio-agent-compare.md`](../../yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
+
 **8 个主流 Agent × 前序「五层质量闸门」结论**
 
 > 调研日期：2026-12-11（所有版本号、星数为当日快照，会快速失效）

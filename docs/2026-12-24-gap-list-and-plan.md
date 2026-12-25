@@ -1,6 +1,6 @@
 # yy 缺口清单与改进计划（P1–P6 六档优先级）
 
-> 基线 `d880fad`（2026-12-24）｜状态 `todo`｜来源：三组材料对照分析（材料 A：AI 辅助编程 21 条实践；材料 B：Agent 调用链 6 层与自优化 5 条；材料 C：L0/L1/L2 三层记忆架构）｜适用约束：[`product-discipline.md`](product-discipline.md)、[`docs-governance.md`](docs-governance.md)。
+> 基线 `d880fad`（2026-12-24）｜状态 `todo`｜来源：三组材料对照分析（材料 A：AI 辅助编程 21 条实践；材料 B：Agent 调用链 6 层与自优化 5 条；材料 C：L0/L1/L2 三层记忆架构）＋ 2026-12-24 与 TestStudio 源码交叉验证（[`yy-vs-teststudio-agent-compare.md`](yy-vs-teststudio-agent-compare.md) §20.13A）｜适用约束：[`product-discipline.md`](product-discipline.md)、[`docs-governance.md`](docs-governance.md)。
 
 **口径与边界声明（先读）**
 
@@ -72,6 +72,7 @@
   1. 在 `ClassifyTurn` 或 `core.go` 收尾前区分“调用过工具但最终零文本”：新增内部状态（或复用 `OutcomeEmpty` 的子原因标记，如 `EmptyAfterTools`）。
   2. 非用户取消、非墙钟/成本硬中断的前提下，自动追加一次运行时续问消息（例如“工具已执行完毕，请用中文简要给出结果结论与下一步”），让模型补一段总结，最多 1 次，防循环。
   3. 若续问后仍无文本，则由程序拼装确定性兜底小结（列出本轮工具调用次数、成功/失败数、写入或编辑的文件相对路径），并写入 `store.Note` 供下一轮参考。
+  4. **不照搬 TestStudio 的盲自动续问**（交叉验证补注）：若续问 1 次后仍无文本，该回合不得判为 `OutcomeDone`，应记为非成功态（如 `Stopped`/`NoFinalAnswer`）并在界面给出明确提示与“继续”入口；`eval` 与 `SessionMetrics` 的结局口径须一致（本项改动会影响 golden 的结局断言，需同次重录基线）。
 - **验收标准**：
   - 新增单测覆盖 `toolCalls=2, textLen=0` → 触发恰好 1 次续问，第二轮有文本时结局为 `OutcomeDone` 且文本非空。
   - 模拟两轮均无文本 → 会话最终消息为确定性兜底小结，不进入死循环，结局可观测（日志/`journal` 记录兜底原因）。
@@ -83,6 +84,7 @@
 - **改进计划**：
   1. `OutcomeEmpty` 且错误为 `nil`（排除取消、墙钟超时、成本封顶）时，当前回合自动重问 1 次（提示模型必须输出正文或发起工具调用）。
   2. 重问后仍空才收尾，并在 UI 结局提示中明确展示“模型未返回内容（已自动重试 1 次）”，而不是显示正常完成。重问同样受 `turnLimits` 工具与 token 统计约束。
+  3. **空回复判定补注**（交叉验证）：仅当整条响应既无正文也无任何非 `TextContent`（如推理片/工具调用）时才判空；带 reasoning 但无正文的响应不触发空回复重问，避免把“思考型空回复”误判为模型故障。
 - **验收标准**：
   - 单测模拟首轮 `Empty`、次轮正常文本：断言最终文本非空、重试计数为 1。
   - 单测模拟连续 `Empty`：断言回合以明确的空回复状态结束，UI 有可见说明，不无限重试。
@@ -97,6 +99,8 @@
 - **改进计划**：
   1. 优先在 yy 侧加一层包装（不改上游 module cache 文件，符合框架耦合治理方向）：在模型调用返回后、进入工具自动执行前拦截 `FinishReason == "length"` 且带工具调用的响应，把本轮所有 `FunctionCallContent` 替换为对应的错误结果（`Error` 说明 `finish=length: tool call skipped to avoid truncated arguments`），使框架不再执行副作用，同时满足“每个 tool call 都有 result”的协议不变量。
   2. 拦截后沿用现有 `ContinueTurnNote` 逻辑让模型续写或重新发起完整工具调用。若当前框架中间件链不支持在 `autocall` 之前过滤响应内容，评估在 yy 的模型 transport/响应组装层做过滤，具体接入点先写一个最小技术验证（spike）。
+  3. **借 `TruncatedToolCallGuard` 思路（交叉验证补注）**：被拦下的截断调用返回固定回执（如 `[truncated] code=OutputTruncated retryable=yes`）、拒执行且不耗预算；流式响应需在枚举时累积 CallId、末片 `length` 统一标记；pending 表设 TTL 与条数上限防内存膨胀。
+  4. **续写前置条件**：自动续写仅在“本轮 `finish=length` 且**未执行任何工具**”时触发；若本轮已有工具执行，只回执提示模型拆小重发，不盲目续写，避免诱导重复副作用。
 - **验收标准**：
   - 构造 `finish=length` 且参数为 `{"path":"a.txt"}`（缺 `content`，测试必填校验拦截）以及构造“截断但语法合法”的可选参数调用两类探针：断言 `sideeffects.jsonl` 中**没有**对应执行 intent，`ToolMessage` 为 skipped 错误说明。
   - 普通 `finish=tool_calls`（非 length）的工具调用完全不受影响（回归测试）。
@@ -113,6 +117,7 @@
   1. `retryModelTransport` 条件增加 `resp.StatusCode == http.StatusTooManyRequests`；重发前解析 `Retry-After` 秒数（封顶如 10s），未提供时等待带随机抖动的短退避（如 `800ms–2000ms` 随机）。保持原有纪律：仅重发 1 次、仅匹配主模型名 `modelInBody(body) == t.mainModel`、后续请求仍钉住主模型。
   2. 为 `retryModelTransport` 与只读重试器注入可替换的 `sleep`/`rand` 函数（测试时不真等）。
   3. `DefaultBackoff` 保持基础序列不变，实际 sleep 时乘 `0.8~1.2` 随机系数。
+  4. **失败分类（2026-12-24 交叉验证补注）**：借 TestStudio `ModelFailureClassifier` 的分类优先级——配额/鉴权/参数错误（明确为 quota/billing 的 429、401/403、400）**不重试**，仅把限流类 429 与 5xx/传输错误归为瞬态；yy 在 `RoundTrip` 层重试，天然满足“已吐字不重试”（`yielded==0`）前置，**不必照搬** TestStudio 循环层的探测缓冲。
 - **验收标准**：`httptest` 桩测试 429（带 `Retry-After: 1`、无 header、连续两次 429）与 503：断言 429 首次触发向 `retry_model` 重发、间隔不低于设定下限、第二次仍回主模型；`retrymodel` 测试全绿且不增加真实测试耗时超过 0.2s。
 - **涉及模块**：`internal/app/retrymodel.go`（及测试）、`internal/resilience/resilience.go`（及测试）。
 

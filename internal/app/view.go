@@ -76,6 +76,9 @@ type app struct {
 
 	turns *ui.Signal[[]*turn]
 	draft *ui.Signal[string]
+	// inputHist is the session's sent messages, recalled with Up and Down
+	// in the composer (inputhistory.go); its zero value is ready to use.
+	inputHist inputHistory
 	// slashSel is the item of the / menu the keyboard has selected.
 	slashSel *ui.Signal[int]
 	// chatSearch is the /search results panel above the composer (chatsearch.go).
@@ -156,7 +159,11 @@ type app struct {
 	askHead  *ui.Signal[string]
 	askBody  *ui.Signal[string]
 	askWhere *ui.Signal[string]
-	askMeta  *ui.Signal[string]
+	// askPreview is the redacted diff preview of an edit_file or write_file
+	// call, and askPreviewMore how many of its lines did not fit.
+	askPreview     *ui.Signal[[]previewLine]
+	askPreviewMore *ui.Signal[int]
+	askMeta        *ui.Signal[string]
 	// askMode is the approval mode the dialog names, askScope the chosen
 	// authorization (once, this session, always), and askRememberable whether
 	// remembering for the session applies to this call. askRisk is the call's
@@ -493,8 +500,12 @@ type app struct {
 	quitting bool
 	list     *ui.ListElement[*turn, int]
 	field    *ui.TextAreaElement
-	logo     *ui.Bitmap
-	ids      int
+	// composerH is the height the reader dragged the input field to, 0
+	// while it follows its text; composerDrag is the drag in flight.
+	composerH    *ui.Signal[float32]
+	composerDrag composerDrag
+	logo         *ui.Bitmap
+	ids          int
 	// cancels holds the cancel of the turn in flight in each chat, keyed by
 	// the chat's id, so stopping or deleting one chat never cancels another.
 	cancels map[int]context.CancelFunc
@@ -509,6 +520,7 @@ type app struct {
 
 func newApp(cfg config) *app {
 	cfg.normalizeModels()
+	approval.SetPIIGuard(cfg.piiGuard())
 	baseMode := approval.ParseMode(cfg.Approval)
 	if baseMode == approval.Unsafe {
 		// Unsafe is a session switch only: a config naming it starts in the
@@ -538,6 +550,7 @@ func newApp(cfg config) *app {
 		convRenameText:   ui.NewSignal(""),
 		turns:            ui.NewSignalFunc[[]*turn](nil, nil),
 		draft:            ui.NewSignal(""),
+		composerH:        ui.NewSignal(float32(0)),
 		slashSel:         ui.NewSignal(0),
 		editID:           ui.NewSignal(0),
 		editText:         ui.NewSignal(""),
@@ -567,6 +580,8 @@ func newApp(cfg config) *app {
 		askHead:          ui.NewSignal(""),
 		askBody:          ui.NewSignal(""),
 		askWhere:         ui.NewSignal(""),
+		askPreview:       ui.NewSignalFunc[[]previewLine](nil, nil),
+		askPreviewMore:   ui.NewSignal(0),
 		askMeta:          ui.NewSignal(""),
 		askMode:          ui.NewSignal(baseMode.Title()),
 		askScope:         ui.NewSignal(scopeOnce),
@@ -905,7 +920,7 @@ func (a *app) thread() {
 		// The thread shares one text selection: its replies share their
 		// markdown selection with this container (sel.md), and the floating
 		// bar reads SelectedTexts from it.
-		a.sel.doc = ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).
+		a.sel.doc = ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Position(s.Relative)).
 			Selectable().CopyData(markdown.CopyData).Children(func() {
 			a.list = ui.List(a.turns, func(t *turn) int { return t.id }, func(t *turn, _ ui.ListRow) {
 				// A wheel up is the reader leaving the end, heard before the
@@ -927,6 +942,8 @@ func (a *app) thread() {
 					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(func() float32 { return a.chatWidth() })).Children(func() { a.turn(t) })
 				})
 			}).Style(s.Grow(1), s.PaddingBottom(24))
+			// The way back to the end while the reader is scrolled away.
+			a.scrollEndButton()
 			// The thread opens at its end, then follows it while it shows it
 			// and stops as the reader scrolls away: AtEnd tells the view where
 			// the reader left it, and pinToEnd scrolls back as the agent
@@ -1098,17 +1115,24 @@ func (a *app) composer() {
 			ui.Show(func() bool { return a.findUI().open.Get() }, a.findBar, nil)
 			ui.DynamicOn(a.searchPanelKey, a.searchPanelFor)
 			ui.Column().Style(s.Padding(8, 11), s.Radius(20), s.Background(bgField),
-				s.BorderWidth(1), s.BorderColor(fgBorder), s.Gap(2)).Children(func() {
+				s.BorderWidth(1), s.BorderColor(fgBorder), s.Gap(2), s.Position(s.Relative)).Children(func() {
 				a.attachmentBar()
 				a.worktreePendingBar()
-				field := ui.TextArea(a.draft).Lines(1, 8).Placeholder(tr("Ask a follow up", "继续提问"))
+				// The placeholder turns over with the chat (tips.go); the
+				// accessible name stays "Ask a follow up" so focusing the
+				// composer never depends on the tip that shows.
+				field := ui.TextArea(a.draft).Lines(1, 8).Placeholder(func() string { return a.composerPlaceholder() })
+				field.Label(tr("Ask a follow up", "继续提问"))
 				a.field = field
 				field.Style(s.FontSize(14.5), s.TextColor(fgText), s.Background(s.Transparent),
-					s.BorderWidth(0), s.Padding(4, 3), s.CaretColor(fgAccent))
+					s.BorderWidth(0), s.Padding(4, 3), s.CaretColor(fgAccent), s.MinHeight(composerMinH),
+					s.Height(func() s.Length { return a.composerFieldHeight() }))
 				field.OnTextKey(a.composerKey)
 				field.OnPaste(a.pasteIntoComposer)
 				field.Focus()
 				a.composerTools()
+				// The top edge of the box resizes the field when dragged.
+				a.composerGrip()
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 				ui.Text(tr("Content is AI-generated. Please verify.", "内容由AI生成，请仔细核实")).Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(1))

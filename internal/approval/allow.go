@@ -60,6 +60,11 @@ func ToolAllowedRule(allowed func(name, argsJSON string) bool) toolapproval.Auto
 // plain-http rule) would ask about or refuse this call. A remembered or
 // standing allow may not skip an explicit ask rule.
 func guardAsksOrDenies(name, argsJSON string) bool {
+	if piiHits(name, argsJSON) {
+		// A call that would send personal data to a network target always
+		// asks; a remembered or standing allow may not skip that dialog.
+		return true
+	}
 	if policy.PlaintextHTTP(name, argsJSON) != "" {
 		return true
 	}
@@ -70,6 +75,25 @@ func guardAsksOrDenies(name, argsJSON string) bool {
 		return true
 	}
 	return false
+}
+
+// neverRemember are the fixed tools that always ask and never offer "remember
+// this call": dynamic execution surfaces, the installer tools, ssh_file
+// (remote writes sit outside the sandbox, snapshots and /undo) and the
+// read-only subagents. A gate test checks every name here exists in the tool
+// registry (toolsurface) or is provided by the skills provider.
+var neverRemember = map[string]bool{
+	"run_skill_script": true,
+	"run_script":       true,
+	"browser_eval":     true,
+	"skill_install":    true,
+	"mcp_add":          true,
+	"ssh_file":         true,
+	"request_tools":    true,
+	"research":         true,
+	"fanout":           true,
+	"library_add":      true,
+	"library_index":    true,
 }
 
 // Rememberable reports whether "remember this tool for this session" applies
@@ -87,8 +111,7 @@ func Rememberable(name string) bool {
 	if n == "" || strings.HasPrefix(n, "mcp__") || policy.IsDesktopTool(n) {
 		return false
 	}
-	switch n {
-	case "run_skill_script", "run_script", "browser_eval", "skill_install", "mcp_add", "ssh_file", "request_tools", "research", "fanout", "library_add", "library_index":
+	if neverRemember[n] {
 		return false
 	}
 	return true

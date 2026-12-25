@@ -216,24 +216,8 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 
 // stripContextBlock drops the <context> block a first message carries, so
 // the bubble shows what the person typed.
-func stripContextBlock(text string) string {
-	if !strings.HasPrefix(text, "<context>") {
-		return text
-	}
-	const end = "</context>"
-	i := strings.Index(text, end)
-	if i < 0 {
-		return text
-	}
-	return strings.TrimLeft(text[i+len(end):], "\r\n")
-}
+func stripContextBlock(text string) string { return transcript.StripContextBlock(text) }
 
 // shownPrompt is the text a user message shows, or "" for a message the
 // window does not show (empty, harness note or only a context block).
-func shownPrompt(m *message.Message) string {
-	text := strings.TrimSpace(m.Contents.Text())
-	if text == "" || strings.HasPrefix(text, "[harness] ") {
-		return ""
-	}
-	return strings.TrimSpace(stripContextBlock(text))
-}
+func shownPrompt(m *message.Message) string { return transcript.ShownPrompt(m) }

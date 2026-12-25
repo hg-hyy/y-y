@@ -63,6 +63,9 @@ func Check(c Case, o Outcome) (bool, string) {
 	if c.Expect.MaxToolCalls > 0 && o.ToolCalls > c.Expect.MaxToolCalls {
 		add("tool calls = %d, over the limit %d", o.ToolCalls, c.Expect.MaxToolCalls)
 	}
+	if c.Expect.Outcome != "" && o.Outcome != c.Expect.Outcome {
+		add("outcome = %q, want %q", o.Outcome, c.Expect.Outcome)
+	}
 	paths := make([]string, 0, len(c.Expect.Files))
 	for p := range c.Expect.Files {
 		paths = append(paths, p)

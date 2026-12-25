@@ -49,6 +49,35 @@ func (a *app) approvalDialog() {
 				ui.Text(func() string { return a.askWhy.Get() }).
 					Style(s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(3))
 			}, nil)
+			// The change itself for an edit or a write: a short redacted
+			// diff so the person sees what the call will remove and add
+			// before answering, not only the file's name.
+			ui.Dynamic(func() {
+				lines, more := a.askPreview.Get(), a.askPreviewMore.Get()
+				if len(lines) == 0 {
+					return
+				}
+				ui.Column().Style(s.Width(s.Fill), s.Background(bgField), s.BorderWidth(1),
+					s.BorderColor(fgBorder), s.Radius(10), s.Padding(7, 9), s.Gap(2)).Children(func() {
+					ui.ScrollView().Style(s.MaxHeight(132)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
+							for _, l := range lines {
+								ui.Text(l.Op+" "+l.Text).Style(s.Font("monospace"), s.FontSize(11.5),
+									s.TextColor(func() s.Color {
+										if l.Op == "-" {
+											return fgDanger
+										}
+										return fgText
+									}), s.NoWrap(true), s.MaxLines(1))
+							}
+						})
+					})
+					if more > 0 {
+						ui.Text(fmt.Sprintf(tr("… %d more lines not shown", "…… 另有 %d 行未显示"), more)).
+							Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(1))
+					}
+				})
+			})
 			ui.Text(func() string { return a.askMeta.Get() }).
 				Style(s.FontSize(11.5), s.TextColor(fgFaint), s.MaxLines(1))
 		})

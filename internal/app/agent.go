@@ -68,6 +68,9 @@ type model struct {
 	// window is the model's context window from the price table; 0 when the
 	// model is unknown.
 	window int
+	// reads keeps each chat's read set for the write-before-read rule
+	// (readsets.go).
+	reads readSetStore
 }
 
 // prepare returns the agent, making it on first use and after the settings
@@ -82,13 +85,14 @@ func (m *model) prepare(a *app) *agent.Agent {
 		option.WithAPIKey(m.cfg.APIKey),
 		option.WithBaseURL(m.cfg.BaseURL),
 	}
+	// Transient model failures are retried: once on retry_model when it is
+	// configured, otherwise up to modelRetryAttempts times on the same
+	// model. Every other request keeps the main model.
+	var transport http.RoundTripper = &sameModelRetryTransport{base: http.DefaultTransport}
 	if rm := strings.TrimSpace(m.cfg.RetryModel); rm != "" && rm != m.cfg.Model {
-		// One retry on the retry model after a transport error or a 5xx
-		// answer; every other request keeps the main model.
-		clientOpts = append(clientOpts, option.WithHTTPClient(&http.Client{
-			Transport: &retryModelTransport{base: http.DefaultTransport, mainModel: m.cfg.Model, retryModel: rm},
-		}))
+		transport = &retryModelTransport{base: http.DefaultTransport, mainModel: m.cfg.Model, retryModel: rm}
 	}
+	clientOpts = append(clientOpts, option.WithHTTPClient(&http.Client{Transport: transport}))
 	client := openai.NewClient(clientOpts...)
 	// yy's own tools, and when the config asks for them the MCP servers'
 	// tools and the native skills provider. Plan mode and grill mode mount
@@ -136,12 +140,16 @@ func (m *model) prepare(a *app) *agent.Agent {
 	// A tool the person chose to remember in the approval dialog runs without
 	// asking again for the rest of the session; the guard still refuses red
 	// lines before it runs.
-	extraRules := []toolapproval.AutoApprovalRule{approval.ToolAllowedRule(a.toolRemembered)}
+	extraRules := []toolapproval.AutoApprovalRule{approval.ToolAllowedRule(a.toolRemembered), truncatedCallRule()}
 	if m.cfg.Extensions.llmClassifier() {
 		extraRules = append(extraRules, approval.ClassifierRule(a.mode, classifier(client, m.cfg.Model)))
 	}
 	breaker := resilience.NewBreaker(resilience.DefaultThreshold, resilience.DefaultCooldown)
 	middlewares := []agent.Middleware{
+		// A tool call from a response cut off by the output token limit is
+		// refused before anything else, so it spends no budget and leaves no
+		// side-effect intent.
+		a.truncationMiddleware(),
 		// The per-turn budget and loop guard wrap a call before it runs, and
 		// can stop the tool loop when a turn is spinning.
 		a.limitsMiddleware(),
@@ -285,6 +293,7 @@ func (m *model) prepareSide(a *app) *agent.Agent {
 			RequirePerServiceCallHistoryPersistence: true,
 			Tools:                                   a.researchToolPool(),
 			Middlewares: []agent.Middleware{
+				a.truncationMiddleware(),
 				a.limitsMiddleware(),
 				approval.ToolApproval(func() approval.Mode { return approval.Auto }),
 				readOnlyGate(a, sideGateWho),
@@ -483,6 +492,8 @@ func (a *app) workspace(ctx context.Context) tools.Workspace {
 	ws.Root = root
 	ws.Sandbox = mode
 	ws.History = tools.NewHistory(tools.DefaultHistoryDir())
+	ws.Reads = a.model.reads.forSession(ws.Session)
+	ws.ExplicitOverwrite = approval.PersonApproved(ctx)
 	return ws
 }
 
@@ -612,6 +623,7 @@ func (a *app) runBash(ctx context.Context, in tools.BashInput) (string, error) {
 		"YY_BASH_EXIT="+strconv.Itoa(res.Code))
 	full := tools.ShellOutput(res, timeout)
 	out := tools.TruncateTail(full, maxChars)
+	out = noteFlakyBash(rc, dir, in.Command, res, out)
 	return a.saveLongOutput(ctx, "bash", full, out, maxChars), nil
 }
 
@@ -639,6 +651,8 @@ type runContext struct {
 	// onNote adds a line under a call's step, as ask_user does with the
 	// person's answer. Headless runs leave it nil.
 	onNote func(callID, note string)
+	// bashExits remembers each bash command's last exit code for this run.
+	bashExits bashExitTracker
 }
 
 type runKey struct{}
@@ -730,75 +744,6 @@ func (a *app) reportArtifact(ctx context.Context, tool, path, content, result, r
 		return
 	}
 	rc.onArtifact(tool, path, content, result, root)
-}
-
-// runSink receives what a run streams: its text (cumulative), a reset of the
-// text, the steps of its tool calls, the model's reasoning, and what each
-// call was given and answered.
-type runSink struct {
-	text       func(string)
-	resetText  func()
-	step       func(callID, lead, strong, tail string)
-	endStep    func(callID string)
-	think      func(string)
-	resetThink func()
-	stepCall   func(callID, name, args string)
-	stepResult func(callID, result string)
-	// note receives the result of an automatic compaction of the run, so
-	// the chat can say its history was compacted.
-	note func(compact.Result)
-}
-
-// Text, ResetText, Step and EndStep satisfy the runtime kernel's Sink: a nil
-// callback is simply not called.
-func (s runSink) Text(full string) {
-	if s.text != nil {
-		s.text(full)
-	}
-}
-
-func (s runSink) ResetText() {
-	if s.resetText != nil {
-		s.resetText()
-	}
-}
-
-func (s runSink) Step(callID, lead, strong, tail string) {
-	if s.step != nil {
-		s.step(callID, lead, strong, tail)
-	}
-}
-
-func (s runSink) EndStep(callID string) {
-	if s.endStep != nil {
-		s.endStep(callID)
-	}
-}
-
-// Think, ResetThink, StepCall and StepResult carry what the details view
-// shows; a sink that leaves them nil (the headless one) ignores them.
-func (s runSink) Think(full string) {
-	if s.think != nil {
-		s.think(full)
-	}
-}
-
-func (s runSink) ResetThink() {
-	if s.resetThink != nil {
-		s.resetThink()
-	}
-}
-
-func (s runSink) StepCall(callID, name, args string) {
-	if s.stepCall != nil {
-		s.stepCall(callID, name, args)
-	}
-}
-
-func (s runSink) StepResult(callID, result string) {
-	if s.stepResult != nil {
-		s.stepResult(callID, result)
-	}
 }
 
 // ask runs the agent for the turn, streaming its text and its tool calls back
@@ -908,6 +853,20 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 				}
 			})
 		},
+		outcome: func(o turnOutcome) {
+			note, answerless := outcomeNotice(o)
+			if note == "" {
+				return
+			}
+			a.post(func() {
+				if t.note != nil {
+					t.note.Set(note)
+				}
+				if t.outcome != nil && answerless {
+					t.outcome.Set(string(o))
+				}
+			})
+		},
 	}
 	before := t.store.MetaCopy()
 	err := a.runCore(ctx, t.store, t.conv, prompt, atts, t.began, sink, a.askApproval)
@@ -999,7 +958,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		Mode:           a.mode,
 		OnRedline:      a.redlineRefused,
 		OnRuleRefusal:  a.ruleRefused,
-		RecordStats:    a.recordTurnStats,
+		RecordStats:    a.outcomeRecorder(sink),
 		ResetToolGroup: a.resetToolGroup,
 		Project:        project,
 		HasRunContext:  hasRunContext,

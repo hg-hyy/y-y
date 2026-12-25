@@ -552,6 +552,7 @@ func TestUndoRestoresFiles(t *testing.T) {
 	writeArgs, _ := json.Marshal(map[string]string{"path": "note.txt", "content": "first change\n"})
 	editArgs, _ := json.Marshal(map[string]string{"path": "note.txt", "old_text": "line one", "new_text": "line ONE"})
 	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-0", name: "read_file", args: `{"path":"note.txt"}`}},
 		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(writeArgs)}},
 		modelTurn{text: "written"},
 		modelTurn{call: &modelCall{id: "call-2", name: "edit_file", args: string(editArgs)}},

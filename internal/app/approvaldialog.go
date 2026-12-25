@@ -134,6 +134,9 @@ func (a *app) askApprovalLocal(ctx context.Context, call approval.Call, allowRem
 		a.askWhere.Set(where)
 		a.askMeta.Set(call.Name + " · " + tr("Mode: ", "模式：") + modeTitleName(a.mode().Title()))
 		a.askWhy.Set(call.Reason)
+		lines, more := approvalPreview(call.Name, call.Arguments, root)
+		a.askPreview.Set(lines)
+		a.askPreviewMore.Set(more)
 		key, rememberable, alwaysable := rememberOffer(call.Name, call.Arguments, root)
 		if !allowRemember {
 			rememberable, alwaysable = false, false

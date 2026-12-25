@@ -42,6 +42,7 @@ yy 是一个**本地桌面 coding agent**，不是平台、不是 IDE、不是�
 - **新网络/外部依赖**：默认关闭并经审批；外部工具与本地工具同红线、同标签、同脱敏；外部 CLI 调用有前缀白名单与敏感子命令红线。
 - **新输入/执行面**：明确是否构成隔离边界；不构成时在 `security.md` 写清限制，不夸大承诺。
 - **既有承诺**：不删改 `security.md` 的 `<!-- commitment:* -->` 锚点；改承诺必须同时改文字、锚点与 `TestSecurityCommitments` 检查。
+- **安全测试只断言行为**：安全承诺（`TestSecurityCommitments` 等）必须调用真实入口（`approval.DecideCall`、`policy.Explain`、`approval.Guard`、`runGitReadOnly`、`mergeWorktree`、`revertDiffHunk` 等）输入真实参数，断言拒绝/审批/放行与审计字段；不得用 `os.ReadFile` 读取生产 `.go` 源码再做字符串匹配。结构约束（只经 kit 入口、图标只在 kit 等）归 `internal/archtest` 用 `go/parser` 的 AST 检查；`TestSecurityTestsDoNotReadSourceText` 拒绝读取生产 `.go` 文本的安全测试。
 
 ## 5. 删/并/下线清单规则
 

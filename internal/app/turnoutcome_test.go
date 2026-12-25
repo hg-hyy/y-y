@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -11,26 +12,29 @@ import (
 )
 
 // TestClassifyTurn checks how a finished turn is labelled: cut off by the
-// output limit, empty, or done.
+// output limit, empty, no final answer after tools, or done.
 func TestClassifyTurn(t *testing.T) {
 	cases := []struct {
 		name      string
 		finish    string
 		textLen   int
 		toolCalls int
+		reasoned  bool
 		want      turnOutcome
 	}{
-		{"stop with text", "stop", 10, 0, outcomeDone},
-		{"stop with a tool call and no text", "stop", 0, 1, outcomeDone},
-		{"tool_calls with a tool call", "tool_calls", 0, 1, outcomeDone},
-		{"length is truncated even with text", "length", 10, 0, outcomeTruncated},
-		{"length is truncated even with a tool call", "length", 0, 1, outcomeTruncated},
-		{"nothing said and nothing called", "stop", 0, 0, outcomeEmpty},
-		{"empty finish with nothing", "", 0, 0, outcomeEmpty},
+		{"stop with text", "stop", 10, 0, false, outcomeDone},
+		{"stop with text after tools", "stop", 10, 2, false, outcomeDone},
+		{"reasoning only is not empty", "stop", 0, 0, true, outcomeDone},
+		{"stop with a tool call and no text", "stop", 0, 1, false, outcomeNoFinalAnswer},
+		{"tool_calls with a tool call and no text", "tool_calls", 0, 1, false, outcomeNoFinalAnswer},
+		{"length is truncated even with text", "length", 10, 0, false, outcomeTruncated},
+		{"length is truncated even with a tool call", "length", 0, 1, false, outcomeTruncated},
+		{"nothing said and nothing called", "stop", 0, 0, false, outcomeEmpty},
+		{"empty finish with nothing", "", 0, 0, false, outcomeEmpty},
 	}
 	for _, c := range cases {
-		if got := classifyTurn(c.finish, c.textLen, c.toolCalls); got != c.want {
-			t.Errorf("%s: classifyTurn(%q, %d, %d) = %q, want %q", c.name, c.finish, c.textLen, c.toolCalls, got, c.want)
+		if got := classifyTurn(c.finish, c.textLen, c.toolCalls, c.reasoned); got != c.want {
+			t.Errorf("%s: classifyTurn(%q, %d, %d, %v) = %q, want %q", c.name, c.finish, c.textLen, c.toolCalls, c.reasoned, got, c.want)
 		}
 	}
 }
@@ -176,13 +180,16 @@ func TestTruncatedReplyTwiceRecordsTruncated(t *testing.T) {
 	}
 }
 
-// TestEmptyTurnRecordsEmptyAndNotes runs the real agent: a turn with no text
-// and no tool call is recorded as empty, and the next request carries a
+// TestEmptyReplyTwiceRecordsEmptyAndNotes runs the real agent: a reply with no
+// text, no tool call and no reasoning is retried once in the same turn; when
+// the retry is empty too the turn is recorded as empty, the chat shows the
+// retried-once notice with a Continue button, and the next request carries a
 // harness note telling the model to answer directly.
-func TestEmptyTurnRecordsEmptyAndNotes(t *testing.T) {
+func TestEmptyReplyTwiceRecordsEmptyAndNotes(t *testing.T) {
 	isolateProfile(t)
 	dir := t.TempDir()
 	fm, baseURL := newFakeModel(t,
+		modelTurn{text: ""},
 		modelTurn{text: ""},
 		modelTurn{text: "here is the answer"},
 	)
@@ -190,17 +197,153 @@ func TestEmptyTurnRecordsEmptyAndNotes(t *testing.T) {
 	a, tt := appInProject(t, dir, baseURL, &yes, nil)
 	sendPrompt(t, tt, "say something")
 	waitTurnDone(t, tt, a, 2)
+	if got := fm.requests(); got != 2 {
+		t.Fatalf("model requests = %d, want 2 (one automatic retry)", got)
+	}
+	retry := strings.Join(userTextsOf(fm.bodyAt(1)), "\n")
+	if !strings.Contains(retry, "previous response was empty") {
+		t.Fatalf("retry request = %q, want the empty-retry note", retry)
+	}
 	if got := lastTurnEnd(t, a.cur.store.Dir()); got != string(outcomeEmpty) {
 		t.Fatalf("turn_end = %q, want %q", got, outcomeEmpty)
 	}
-	sendPrompt(t, tt, "again")
-	waitTurnDone(t, tt, a, 4)
-	if got := fm.requests(); got != 2 {
-		t.Fatalf("model requests = %d, want 2", got)
+	reply := a.turns.Peek()[1]
+	if note := reply.note.Peek(); !strings.Contains(note, "retried once automatically") {
+		t.Fatalf("turn note = %q, want the empty-reply notice", note)
 	}
-	next := strings.Join(userTextsOf(fm.bodyAt(1)), "\n")
+	if reply.outcome.Peek() != string(outcomeEmpty) {
+		t.Fatalf("turn outcome = %q, want %q", reply.outcome.Peek(), outcomeEmpty)
+	}
+	if err := tt.Click("Continue"); err != nil {
+		t.Fatalf("Continue button: %v", err)
+	}
+	tt.Frame()
+	waitTurnDone(t, tt, a, 4)
+	if got := fm.requests(); got != 3 {
+		t.Fatalf("model requests = %d, want 3 (the Continue follow-up)", got)
+	}
+	next := strings.Join(userTextsOf(fm.bodyAt(2)), "\n")
 	if !strings.Contains(next, "without any answer text or tool call") {
 		t.Fatalf("next request = %q, want the empty-turn note", next)
+	}
+	if got := lastReplyText(a); got != "here is the answer" {
+		t.Fatalf("reply after Continue = %q, want the model's answer", got)
+	}
+}
+
+// lastTurnStat decodes the last turn_stats event of a chat.
+func lastTurnStat(t *testing.T, dir string) turnStat {
+	t.Helper()
+	events, err := session.Events(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out turnStat
+	for _, ev := range events {
+		if ev.Type != eventTurnStats {
+			continue
+		}
+		if json.Unmarshal([]byte(ev.Text), &out) != nil {
+			t.Fatalf("turn_stats event %q is not a turnStat", ev.Text)
+		}
+	}
+	return out
+}
+
+// TestEmptyReplyRetrySucceeds runs the real agent: an empty first reply is
+// retried once in the same turn, the retry's text becomes the reply, and the
+// turn ends done with no empty-reply notice.
+func TestEmptyReplyRetrySucceeds(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: ""},
+		modelTurn{text: "the answer"},
+		modelTurn{text: "never asked"},
+	)
+	yes := true
+	a, tt := appInProject(t, dir, baseURL, &yes, nil)
+	sendPrompt(t, tt, "say something")
+	waitTurnDone(t, tt, a, 2)
+	if got := fm.requests(); got != 2 {
+		t.Fatalf("model requests = %d, want 2 (one automatic retry)", got)
+	}
+	retry := strings.Join(userTextsOf(fm.bodyAt(1)), "\n")
+	if !strings.Contains(retry, "previous response was empty") {
+		t.Fatalf("retry request = %q, want the empty-retry note", retry)
+	}
+	if got := lastReplyText(a); got != "the answer" {
+		t.Fatalf("reply = %q, want the retry's text", got)
+	}
+	if got := lastTurnEnd(t, a.cur.store.Dir()); got != string(outcomeDone) {
+		t.Fatalf("turn_end = %q, want %q", got, outcomeDone)
+	}
+	reply := a.turns.Peek()[1]
+	if note := reply.note.Peek(); note != "" {
+		t.Fatalf("turn note = %q, want none after a successful retry", note)
+	}
+	if o := reply.outcome.Peek(); o != "" {
+		t.Fatalf("turn outcome = %q, want none after a successful retry", o)
+	}
+}
+
+// TestEmptyReplyRetryCountsToolsAndTokens runs the real agent: the empty
+// reply's automatic retry carries a tool call and a final answer. Every model
+// call's tokens land in the turn's record and the retry's tool call counts in
+// the turn's tool total.
+func TestEmptyReplyRetryCountsToolsAndTokens(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: "", usage: &modelUsage{prompt: 100}},
+		modelTurn{
+			call:  &modelCall{id: "w-1", name: "write_file", args: `{"path":"out.txt","content":"hi"}`},
+			usage: &modelUsage{prompt: 50},
+		},
+		modelTurn{text: "wrote out.txt", usage: &modelUsage{prompt: 25, completion: 5}},
+		modelTurn{text: "never asked"},
+	)
+	yes := true
+	a, tt := appInProject(t, dir, baseURL, &yes, nil)
+	sendPrompt(t, tt, "write out.txt")
+	waitTurnDone(t, tt, a, 2)
+	if got := fm.requests(); got != 3 {
+		t.Fatalf("model requests = %d, want 3 (empty reply, retry with a tool call, final answer)", got)
+	}
+	if got := lastReplyText(a); got != "wrote out.txt" {
+		t.Fatalf("reply = %q, want the final answer", got)
+	}
+	if got := lastTurnEnd(t, a.cur.store.Dir()); got != string(outcomeDone) {
+		t.Fatalf("turn_end = %q, want %q", got, outcomeDone)
+	}
+	st := lastTurnStat(t, a.cur.store.Dir())
+	if st.Input != 175 || st.Output != 5 {
+		t.Fatalf("turn tokens = in %d out %d, want in 175 out 5 (every model call counted)", st.Input, st.Output)
+	}
+	if st.Tools != 1 {
+		t.Fatalf("turn tools = %d, want 1 (the retry's tool call counts)", st.Tools)
+	}
+}
+
+// TestReasoningOnlyReplyIsNotRetried runs the real agent: a response that
+// carries reasoning but no text is not an empty reply, so it is neither
+// retried nor recorded as empty.
+func TestReasoningOnlyReplyIsNotRetried(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	fm, baseURL := newFakeModel(t,
+		modelTurn{reasoning: "weighing the options"},
+		modelTurn{text: "never asked"},
+	)
+	yes := true
+	a, tt := appInProject(t, dir, baseURL, &yes, nil)
+	sendPrompt(t, tt, "think about it")
+	waitTurnDone(t, tt, a, 2)
+	if got := fm.requests(); got != 1 {
+		t.Fatalf("model requests = %d, want 1 (a reasoned reply is not retried)", got)
+	}
+	if got := lastTurnEnd(t, a.cur.store.Dir()); got != string(outcomeDone) {
+		t.Fatalf("turn_end = %q, want %q", got, outcomeDone)
 	}
 }
 

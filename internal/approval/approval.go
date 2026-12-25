@@ -46,6 +46,9 @@ func (m Mode) Decide(name, argsJSON string) Decision {
 	if m != Unsafe && fetchURLSecrets(name, argsJSON) {
 		return Decision{Verdict: Ask, Reason: fetchSecretsReason}
 	}
+	if d, ok := piiEgressAsk(m, name, argsJSON); ok {
+		return d
+	}
 	if d, ok := guardListDecision(m, name, argsJSON); ok {
 		return d
 	}
@@ -190,9 +193,9 @@ func (c Call) num(key string) int {
 	return 0
 }
 
-// Label is the one-line call shown in the approval dialog, such as
-// "bash rm -rf build" or "fetch_url example.com".
-func (c Call) Label() string {
+// Label is the one-line call shown in the approval dialog; pii.go wraps it
+// with PII redaction.
+func (c Call) label() string {
 	args := c.args()
 	if server, tool, ok := mcp.ParseToolName(c.Name); ok {
 		// Only the server and tool names: the arguments can hold passwords or
@@ -323,8 +326,8 @@ func (c Call) Label() string {
 }
 
 // Detail is the sentence under the call in the approval dialog: what the tool
-// is about to do.
-func (c Call) Detail() string {
+// is about to do; pii.go wraps it with PII redaction.
+func (c Call) detail() string {
 	args := c.args()
 	if server, tool, ok := mcp.ParseToolName(c.Name); ok {
 		if tool == mcp.GatewayCallTool {
@@ -520,7 +523,7 @@ func ClassifierRule(mode func() Mode, classify ClassifyFunc) toolapproval.AutoAp
 			return false, nil
 		}
 		name, args := c.FunctionCall.Name, c.FunctionCall.Arguments
-		if policy.Explain(name, args) != nil {
+		if policy.Explain(name, args) != nil || piiHits(name, args) {
 			return false, nil
 		}
 		return classify(ctx, name, args), nil

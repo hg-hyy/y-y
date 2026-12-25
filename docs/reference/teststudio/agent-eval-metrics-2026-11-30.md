@@ -1,5 +1,7 @@
 # Agent 评测指标与工程纪律落点（2026-11-30）
 
+> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`yy-vs-teststudio-agent-compare.md`](../../yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
+
 > 范围：把 RAGAS / DeepEval 的 10 个官方 Agent 指标落成**可复算的代码**，并把用户给的 46 条工程纪律逐条对到现有实现。
 > 代码：`src/Agent/Eval/AgentMetrics.cs`（指标）、`LlmMetricJudge.cs`（判定器）、`EvalRunner.cs`（接线）、`eval/cases/metrics.json`（示例用例）。
 > 门禁：`AgentMetricsTests` 26/0、`verify-agent-eval` 25/0、`AgentEvalTests` 20/0、`LiveEvalExecutorTests` 4/0。

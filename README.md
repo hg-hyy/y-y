@@ -28,6 +28,8 @@
 
 1. 启动 yy，点侧栏底部的 yy 图标 → **设置 › 模型**，填写 Base URL、API key 与 Model
    （任意 OpenAI 兼容端点，如 `https://api.deepseek.com/v1` + `deepseek-chat`）。
+   新增模型弹窗提供 7 个服务商预设（OpenAI / DeepSeek / Qwen / Kimi / GLM / SiliconFlow / OpenRouter），点击即填入接口地址与接口类型；
+   「测试连接」会用当前密钥请求 `<Base URL>/models`，成功报告可用模型数量，失败显示 HTTP 状态与打码后的错误信息。
 2. 点会话栏 `PROJECTS` 右侧的 `+` 选择项目文件夹并确认信任；没有项目时聊天以
    `%USERPROFILE%\.yy\workspace` 为工作区。
 3. 输入问题，`Enter` 发送。生成的文件以产物卡片显示在回答下方，网页 / SVG 在右侧面板 Artifacts 页签的不受信任预览里打开，图片 / 文件在编辑器打开。
@@ -41,7 +43,7 @@
 | 对话 | 流式 Markdown、步骤与耗时、可停止、运行中排队插话（可撤回）、产物卡片、每轮 meter（上下文 / token / 成本 / 耗时） |
 | 上下文 | 输入框底部上下文看板（分项占比、压缩开关与 50–95% 阈值滑杆，默认 75%）；超水位自动摘要较早历史；`compaction.tiers` 默认启用 50/70/90% 三层压缩（设 `false` 回到单阈值摘要）；`/compact` 手动压缩 |
 | 工具 | 默认只挂核心组（文件读写改、shell 与后台任务、ripgrep、网页抓取与搜索、算术、时间、`ask_user`）；浏览器、Windows 桌面 computer-use、长期记忆、SSH/SFTP、`run_script`、安装类、只读研究子代理与 MCP 网关按组开关（见下表） |
-| 护栏 | 每轮最多 30 次工具调用；同一调用重复返回熔断；只读工具退避重试与熔断；副作用调用账本防重放（同参重发先问一次；成功改过文件后再跑同一验证命令视为新动作）；单轮费用上限；输出截断自动续写；轮次结局分类；系统提示要求改完代码先跑验证命令（`go test ./...` 或 `package.json` scripts），bash 超长输出保尾截断（头部至多 400 字符，其余保留末尾，失败摘要在内，全文另存 `outputs/`） |
+| 护栏 | 每轮最多 30 次工具调用；同一调用重复返回熔断；只读工具退避重试与熔断；副作用调用账本防重放（同参重发先问一次；成功改过文件后再跑同一验证命令视为新动作）；单轮费用上限；输出截断自动续写；轮次结局分类；系统提示要求改完代码先跑验证命令（`go test ./...` 或 `package.json` scripts），bash 超长输出保尾截断（头部至多 400 字符，其余保留末尾，失败摘要在内，全文另存 `outputs/`）；同一条 bash 命令（同目录、同文本）在一次运行内退出码前后不一致时，结果末尾标注疑似 flaky，提示直接报告而不要重跑碰通过（超时不比较，只标注不拦截） |
 | 审批与红线 | `auto` / `ask`（默认）/ `unsafe` 三种模式（旧的 `network`/`always` 合并为 `ask`）；按能力位裁决；审批可记住本会话或始终允许；四层路径规则表；112 条红线硬拒（含外挂 MCP 参数解包与外挂 CLI 敏感子命令）；`CONFIG_TAMPER` / `SECRET_EXFIL` 防篡改与外泄 |
 | 界面 | 深色 / 浅色 / 跟随系统（设置里实时预览）；中文 / English；可拖宽的会话栏与右侧面板（Web page / Files / Editor / Changes / Artifacts / Terminal）；全局快捷键；托盘与系统通知 |
 | 扩展 | Skills（`SKILL.md`）、自定义命令、MCP（按组解锁与网关）、`@` 引用工作区文件、粘贴图片、语音输入 |
@@ -54,8 +56,8 @@
 
 | 组（开关） | 工具 | 说明 |
 |---|---|---|
-| 核心（始终开启） | `read_file` `write_file` `edit_file` `bash` `calculate` `rg` `fetch_url` `web_search` `now` `ask_user` `bash_async` `task_status` `task_stop` | 文件读写改限制在工作区内（`workspace_write` 默认），`rg` 调用本机 ripgrep；`bash_async` 后台运行、结束落盘并通知，`timeout_s` 默认 1800 秒；`fetch_url` 抓整页、`web_search` 查 DuckDuckGo 结果页（无需 key），两者同受 `tools.web` 控制；`calculate` 算术、`now` 本机时间、`ask_user` 弹窗向人提问 |
-| 浏览器（`tools.browser`） | `browser_open` `browser_snapshot` `browser_click` `browser_type` `browser_eval` `browser_screenshot` | 直接驱动右侧面板的 WebView2（同一页面同一标签），截图作为图片交给模型 |
+| 核心（始终开启） | `read_file` `write_file` `edit_file` `bash` `open_artifact` `calculate` `rg` `search_chats` `fetch_url` `web_search` `now` `ask_user` `bash_async` `task_status` `task_stop` | 文件读写改限制在工作区内（`workspace_write` 默认），`rg` 调用本机 ripgrep；`open_artifact` 在右侧预览面板打开生成的产物；`search_chats` 跨会话搜索历史聊天与归档；`bash_async` 后台运行、结束落盘并通知，`timeout_s` 默认 1800 秒；`fetch_url` 抓整页、`web_search` 查 DuckDuckGo 结果页（无需 key），两者同受 `tools.web` 控制；`calculate` 算术、`now` 本机时间、`ask_user` 弹窗向人提问 |
+| 浏览器（`tools.browser`） | `browser_open` `browser_snapshot` `browser_screenshot` `browser_click` `browser_type` `browser_eval` | 直接驱动右侧面板的 WebView2（同一页面同一标签），截图作为图片交给模型 |
 | 桌面（`tools.desktop`，仅 Windows） | `desktop_screenshot` `desktop_windows` `desktop_focus` `desktop_mouse` `desktop_keyboard` `desktop_uia` `desktop_window` `desktop_clipboard` `desktop_procs` | 整屏截取、列窗口、置前、鼠标键盘、UIA 控件树与 ref 操作、窗口控制/显示器、剪贴板、进程；每次都审批且不可记住；`Ctrl+Alt+Esc` 急停 |
 | 记忆（`tools.memory`，兼容旧 `memory.enabled`） | `memory_read` `memory_search` `memory_list` `memory_write` `memory_delete` `worklog_search` `worklog_read` `worklog_write` | 长期记忆（`~/.yy/memories/`，global + project 两个作用域）与工作记忆；写入全局作用域在任何模式都询问 |
 | 远端（`tools.remote`） | `ssh` `ssh_file` | 密钥 / ssh-agent、`~/.ssh/config` 别名、`known_hosts` 校验；`ssh_file` 走 SFTP `read` / `write` / `list`，每次新建连接且不可记住 |
@@ -82,6 +84,9 @@
 - **红线**：112 条在所有模式下硬拒（不弹窗、不可批准、工具不执行）；`CONFIG_TAMPER` 拒绝 shell 改写 `~/.yy` 配置，
   `SECRET_EXFIL` 拒绝把凭据发往网络。外挂面同样过红线：`mcp__*` 先解包网关与 compact 参数再按对应 `desktop_*` 规则判定（`headed`、`desktop_sandbox-exec`、`force` 组合键硬拒），
   `bash` 里调用 `dbx` / `playwright-cli` / `agent-desktop` 的只读子命令放行、写库/点击/输入/安装等敏感子命令在 `unsafe` 之外询问、`dbx --allow-dangerous-sql` 硬拒。
+- **改动预览**：审批弹窗在回答前显示 `edit_file` 与 `write_file` 的改动行——`-` 行删除、`+` 行新增（`edit_file` 去掉公共前后缀，只留变化部分），每行经密钥脱敏、制表符展平并截到 96 字符，最多显示 8 行，超出时提示「另有 N 行未显示」；目标文件已存在时首行注明「修改前会把当前文件存入文件历史，可用 /undo 恢复」；删除类命令（`rm`、`Remove-Item`、`find -delete`）逐行列出删除目标与其中的文件数。
+- **批量删除确认**：一条 shell 命令会删除 50 个及以上已有文件时，即使 `auto` 模式也会弹审批（理由含数量与 `/undo` 兜底），`unsafe` 模式不询问，红线仍先拒绝；目标含 shell 变量或由管道动态生成时无法计数，按原有规则处理。
+- **项目级忽略文件**：工作区根的 `.yyignore`（可选，不超过 64 KiB）把额外路径排除在只读遍历之外——轮次快照、回合差异与 `/undo`、`rg` 搜索、`@` 文件列表；语法是 `.gitignore` 的子集（空行与 `#` 注释、尾部 `/` 仅目录、首部或中间 `/` 锚定工作区根、`*`/`?` 限于单段、`**` 跨多段、`!` 取反且后者覆盖前者）。它**不是安全边界**：被忽略的路径直接点名时 `read_file` / `write_file` / `edit_file` / `bash` 仍可读写执行，审批、沙箱与红线不变。
 - **脱敏**：审批标签对 MCP 只显示 `mcp <server> <tool>`，`desktop_keyboard type` / `desktop_uia set_value` / `desktop_clipboard set` / `browser_type` 只显示目标、不显示输入文本，`research` 与 `fanout` 只显示工具名；审计 `Sanitize` 打码 URL 凭据与密钥形态后截到 300 字符。
 - **信任目录**：未信任目录不读 `AGENTS.md`、不加载项目 skills 与 `.yy/commands`、不注入长期记忆。
 - 完整安全边界（shell 无沙箱、审批不是隔离边界、明文数据）见 [`docs/security.md`](docs/security.md)。
@@ -107,6 +112,10 @@
 - **布局**：左侧会话栏（`PROJECTS` / `CHATS` 两组，可折叠、可拖宽 200–420）；中间对话流；右侧面板
   （Web page / Files / Editor / Changes / Artifacts / Terminal，可拖宽 320–720，`Ctrl+J` 开合）；设置面板两栏
   （General / Model / Security / Usage，通用页含外观、语言、回复风格、快捷键、更新）。
+- **对话流与输入框**：向上滚动离开末尾时，对话流底部浮出圆形向下箭头按钮，点击回到最新消息并重新跟随末尾（回到末尾后自动隐藏）；
+  输入框默认单行并随文本增高到最多八行，拖动输入框上沿的短横把手可在单行（32 DIP）到 min(320 DIP, 窗口高度 45%) 之间调整高度，
+  双击把手恢复随文本自动增高；窗口变矮时拖出的高度停在当前上限。输入框为空时按 `↑` 可逐条回看最近 20 条已发送消息，`↓` 前进，
+  越过最新一条恢复正在输入的草稿；浏览历史时 `↑`/`↓` 归历史，否则 `↑` 先用于 `/` 菜单与 `@` 菜单选择，按其他任意键结束浏览。切换聊天时每个聊天各自保留未发送的草稿，切回即恢复；粘贴超过 1500 字的文本会折叠为显示字数的胶囊「已粘贴长文本 · N 字」，点胶囊展开到输入框编辑（并入草稿），点 × 移除，直接发送则随消息一起发出（以 `/` 开头的长粘贴按文本发送，不当作命令）。
 - **产物预览**：模型写的 HTML / SVG 在独立的 Artifacts 页签打开（`yyart://` + `Untrusted` WebView + CSP），
   调不到 Go 方法、不能联网、不能跨源导航；编辑同一文件时预览原地刷新，卡片在保留多轮快照时显示版本按钮（`v<轮次>`，即该轮开始前的内容）。
 - **全局快捷键**：`Ctrl+Alt+Space` 显示/隐藏窗口、`Ctrl+Alt+N` 新建聊天、`Ctrl+Shift+Space` 语音输入、
@@ -160,11 +169,16 @@
 
 输入框输入 `/` 弹出候选菜单（技能与自定义命令在前），`↑`/`↓` 选择，`Tab`/`Enter` 补全。
 
+自定义命令是 `.yy/commands/*.md`（用户级 `~/.yy/commands` 或项目级 `<工作区>/.yy/commands`，目录受信任时读取）：front matter 的 `description` 显示在 `/` 菜单，正文是发给模型的提示词，`$ARGUMENTS` 替换为命令后的参数（无占位符时把参数附在末尾）。本仓库自带四个示例：`/wbs`（拆工作包与验收命令）、`/retro`（复盘近期缺陷与返工找共同根因）、`/adversarial-review`（最强反对者审查主张）、`/newcomer-review`（新人接手成本审查）。空状态的三张能力卡下也有三枚命令胶囊（`/grill-me`、`/plan`、`/handover`），点击只填入输入框，不直接发起回合；输入框占位文字随聊天轮换。
+
 | 命令 | 作用 |
 |---|---|
 | `/new` `/clear` `/resume [name\|id]` `/fork` `/rename <name>` | 会话：新建 / 清空 / 继续 / 分叉 / 重命名 |
 | `/undo` `/rewind-files` | 撤销上一轮文件改动（优先每轮目录快照，退回文件留底） |
 | `/diff` `/export` | 列出本会话文件改动与快照 / 导出 Markdown |
+| `/handover` | 生成交接文档 `handover.md`（项目、工作树或默认工作区）：一次模型调用把当前主聊天整理为五段——Objective / Important Details（角色边界 / 环境约定 / 可用工具链）/ Work State（Completed / Active / Blocked）/ Next Move / Relevant Files，并附会话事实（工作文件夹、项目信任、模型、审批模式、会话模式、已挂载工具）；写盘前脱敏令牌与 URL 凭据，答案缺小节或调用失败不覆盖已有文件；有任务运行中、侧栏聊天、未设置密钥或空聊天时拒绝 |
+| `/review [risk\|tests\|simplify] [关注点]` | 只读代码审查：在主聊天空闲时打开（或复用）只读侧栏对话，发送审查提示（预设重点 `risk` 正确性/安全/回归、`tests` 测试覆盖、`simplify` 简化，可加额外关注点；要求给出文件路径与行号、严重程度、原因与修复建议，不改文件不跑命令） |
+| `/recap` | 本地会话回顾：当前聊天的提问与回复数、首个与最近问题、本聊天改动的文件（来自文件历史，最多列 8 个）；不调用模型 |
 | `/side [问题\|off]` | 只读侧栏对话：带一份当前聊天的简报（`compact.Seed`，默认 6000 token：主线目标/已达成与未决/最近对话/涉及文件，目标是硬锚点不裁），独立会话、不进聊天列表、不写主线（主线只加一条 `side` journal 事件）；只读工具（`researchTools` 白名单 + 失败即拒、不弹审批）、5 分钟墙钟、关闭或下次启动即删；进入后聊天区顶部显示「侧栏 · 只读 · 主聊天」横幅，× 或 `/side off` 关闭；侧栏不能分叉、不能建工作树 |
 | `/worktree [分支名 [基线]\|off [--force]\|list]` | 独立 git 工作树（资源管理器工具栏的「工作树」按钮是同一入口）：在项目的新分支上建树，默认从 `HEAD` 切出，也可指定基线（分支、标签或提交，如 `v1.0.0`、`HEAD~1`）；一个聊天同时只能有一个工作树；`off` 前检查分支上未合并进项目当前 `HEAD` 的提交与工作树里未提交的改动，有则拒绝并提示，`off --force` 才丢弃；`list` 列出本机全部工作树、分支、基线与未归属目录；yy 不负责合并，分支要自己 `git merge` |
 | `/context` `/compact` | 上下文占比与用量 / 手动摘要压缩 |
@@ -242,6 +256,7 @@ yy eval [-cases dir] [-baseline f]    # 只读重放 golden 行为用例：JSON 
 - `checkUpdates`：启动时检查一次更新，默认开启；关闭后仍可在 设置 › 通用 手动检查。
 - `compaction.percent` 有效范围 50–95（越界按 75）；`reserve_tokens > 0` 时直接按水位计算。`compaction.tiers` 默认开启：到 50% 剪枝较早的工具结果、到 70% 摘要、到 90% 硬收敛；设 `false` 回到单阈值摘要。三档阈值可用 `compaction.prune_percent` / `summary_percent` / `collapse_percent`（5–99）覆盖，`compaction.protect_turns` 指定剪枝时保留最近几轮完整（默认 2）。剪枝时被缩短的工具结果全文写入该聊天的 `outputs/pruned-<callID>.txt`，marker 里带路径；`run_script` 超长输出同样外置到 `outputs/`。已有摘要时再次摘要为增量式：上一版摘要放进 system 提示的 `## Previous summary`，只附新增消息合并重写。
 - `retry_model`：设为主模型之外的另一个模型名后，主模型请求遇到传输错误或 5xx 时只把这一条请求用 `retry_model` 重发一次，其余请求与后续回合仍用主模型（钉住主模型，不换主模型）。
+- 未配置 `retry_model`（或与主模型相同）时，含 `model` 字段的请求遇到传输错误、5xx 或非配额 429 会在同一模型上最多重试 2 次（共 3 次请求）：优先按 `Retry-After` 等待且封顶 10 秒，否则 800 毫秒到 2 秒随机抖动；回合取消立即停止；配额 429 与 400/401/403 不重试。配置了不同的 `retry_model` 时走上一行逻辑，两者不叠加。
 - `tools.max_turn_seconds`：单回合墙钟上限（秒，默认不设）；到点像成本上限一样停止本回合，保留已完成的工作，并在对话与日志里留下"已做（工具调用次数与最后一个工具）/未做"小结，`turn_end` 记 `timed_out`。
 - 循环守卫在最近 6 次已完成的工具调用里统计同参同结果次数（环形窗口）：第 2 次相同结果附带告警，第 3 次同参同结果直接拦下并终止工具循环，覆盖 A,B,A,B 交错重复；聊天页在输入框上方显示"未完成动作"面板（读 `deadletter.jsonl`，可展开查看工具与原因、可隐藏）。
 - `bash.cwd_tracking=true` 时同回合里 `cd` 的结果带到下一条命令（仅限工作区内，越界会拒绝整条命令），默认关。
@@ -284,8 +299,11 @@ go run ./cmd/yy          # 直接运行（带控制台，方便看日志）
 build.cmd                # 正式构建：go build -trimpath -ldflags "-s -w -H=windowsgui" -o yy.exe ./cmd/yy
 release.cmd              # 一键发布：测试 → go tool mygo build → 打包 dist/（安装包 + 签名更新 + 免安装 zip）
 build-mobile.cmd         # 手机端一键构建：mobile 测试 → go tool mygo build -platform android/arm64 → dist/yy-remote-<version>-android-arm64.apk（-universal 全 ABI，-all 两个都打，-notest 跳过测试）
-go test ./... -count=1 -timeout 30m   # 全量测试（假 SSE，不调真实模型；internal/app 含 44 例 golden，其中 3 例真实 go test 验证用例只在首轮拉起子进程，方差后两轮与回归轮复用首轮结果；本机约 10 分钟，CI/发布工作流同为 30m）
+go test ./... -count=1 -timeout 30m   # 全量测试（假 SSE，不调真实模型；internal/app 含 45 例 golden，其中 3 例真实 go test 验证用例只在首轮拉起子进程，方差后两轮与回归轮复用首轮结果；本机约 10 分钟，CI/发布工作流同为 30m）
 go test ./internal/archtest   # 架构门禁：文件 ≤500 行、包行数预算、依赖方向、docs 注册表与门禁 D0–D13、facts 一致、产品核心门禁
+python scripts/verify_fast.py          # 快验证：gofmt、go vet ./...、架构门禁与改动包的 go test（改到 internal/app 时只跑三项 CI 门禁测试；首个失败即停；--list 只打印命令）
+python scripts/verify_full.py          # 全验证：快验证 + go test ./...（30m）+ mobile 测试与构建（--list 只打印命令）
+python scripts/test_verify.py          # 上面两个脚本的自测
 ```
 
 后续任何需求（含调研落地）必须先按 [`docs/product-discipline.md`](docs/product-discipline.md) 审计：是否导致产品目标漂移、是否带来安全风险；审计结论填进 PR 的 `Product discipline audit` 段。

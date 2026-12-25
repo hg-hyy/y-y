@@ -21,15 +21,19 @@ const chatToolMaxHits = 20
 const chatToolSnippetLen = 160
 
 // searchChatsTool is the search_chats tool: words in, matching past chats
-// with chat id, turn and a short snippet out.
+// with chat id, turn and a short snippet out; a chat id with a turn range
+// in, the full turns of that chat out (see chattool_read.go).
 func (a *app) searchChatsTool() tool.Tool {
 	return functool.MustNew(functool.Config{
 		Name:        "search_chats",
-		Description: "Search past chats by words (every word must match; quote a phrase) across titles, messages and archived turns; returns chat id, turn and snippet.",
+		Description: "Search past chats by words (every word must match; quote a phrase) across titles, messages and archived turns; returns chat id, turn and snippet. Give chat_id (from a hit) with from_turn/to_turn to read those turns in full.",
 	}, func(ctx context.Context, in tools.ChatSearchInput) (string, error) {
+		if strings.TrimSpace(in.ChatID) != "" {
+			return a.readChatTurns(ctx, in)
+		}
 		query := strings.TrimSpace(in.Query)
 		if query == "" {
-			return "", fmt.Errorf("query is required: give the words to find")
+			return "", fmt.Errorf("query is required: give the words to find, or a chat_id with from_turn/to_turn")
 		}
 		limit := in.Limit
 		if limit <= 0 {

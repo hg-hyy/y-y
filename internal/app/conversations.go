@@ -63,6 +63,9 @@ type conversation struct {
 	// queue holds the messages typed while this chat's run was in flight:
 	// they wait in the session's injection queue for the next model call.
 	queue []queuedMsg
+	// draft is the unsent text of the composer while another chat is on
+	// show: switching chats keeps each one's draft and puts it back.
+	draft string
 }
 
 // newSessionID names a chat's transcript folder: unique across runs and chats.
@@ -135,10 +138,15 @@ func (a *app) openConversationNow(c *conversation) {
 	if a.cur != nil {
 		a.cur.turns = a.turns.Peek()
 		a.cur.busy = a.busy.Peek()
+		a.cur.draft = a.draft.Peek()
 	}
 	a.hydrate(c)
 	a.cur = c
 	a.active.Set(c.id)
+	// The composer shows the new chat's own unsent text: a draft typed in
+	// the chat left behind stays with it and comes back on return.
+	a.draft.Set(c.draft)
+	a.inputHist.reset()
 	// A preview left open from the chat before is no longer that chat's: a
 	// message its page sends is refused until this chat opens it again.
 	a.previewMu.Lock()
@@ -196,6 +204,7 @@ func (a *app) newChat() {
 		}
 		a.active.Set(c.id)
 		a.draft.Set("")
+		c.draft = ""
 		c.pendingWorktree = nil
 		a.syncWorktreePending()
 		return

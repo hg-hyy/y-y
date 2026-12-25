@@ -1,0 +1,34 @@
+{
+  "id": "no-final-answer",
+  "prompt": "Create out.txt with the word one.",
+  "script": [
+    {
+      "tool": "write_file",
+      "args": "{\"path\": \"out.txt\", \"content\": \"one\"}"
+    },
+    {
+      "text": ""
+    },
+    {
+      "text": ""
+    }
+  ],
+  "expect": {
+    "tools": [
+      "write_file"
+    ],
+    "final_contains": [
+      "本轮调用了 1 次工具",
+      "out.txt"
+    ],
+    "max_steps": 3,
+    "max_tool_calls": 1,
+    "files": {
+      "out.txt": "one"
+    },
+    "transcript_contains": [
+      "本轮调用了 1 次工具"
+    ],
+    "outcome": "no_final_answer"
+  }
+}

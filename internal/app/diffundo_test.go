@@ -37,6 +37,7 @@ func hunkDiffApp(t *testing.T) (a *app, tt *ui.Tester, note, before, after strin
 	}
 	writeArgs, _ := json.Marshal(map[string]string{"path": "note.txt", "content": after})
 	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-0", name: "read_file", args: `{"path":"note.txt"}`}},
 		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(writeArgs)}},
 		modelTurn{text: "rewrote note"},
 	)
@@ -189,6 +190,7 @@ func TestDiffHunkRevertRefused(t *testing.T) {
 		}
 		writeArgs, _ := json.Marshal(map[string]string{"path": "big.txt", "content": newText.String()})
 		_, baseURL := newFakeModel(t,
+			modelTurn{call: &modelCall{id: "call-0", name: "read_file", args: `{"path":"big.txt"}`}},
 			modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(writeArgs)}},
 			modelTurn{text: "rewrote big"},
 		)

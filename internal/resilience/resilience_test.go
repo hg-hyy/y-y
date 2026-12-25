@@ -134,13 +134,52 @@ func TestPolicyNormalize(t *testing.T) {
 	if p.Threshold != DefaultThreshold || p.Cooldown != DefaultCooldown {
 		t.Fatalf("default breaker = %d/%s, want %d/%s", p.Threshold, p.Cooldown, DefaultThreshold, DefaultCooldown)
 	}
-	if p.Now == nil || p.Sleep == nil {
-		t.Fatal("default clock or sleep missing")
+	if p.Now == nil || p.Sleep == nil || p.Rand == nil {
+		t.Fatal("default clock, sleep or rand missing")
 	}
 	custom := Policy{Backoff: []time.Duration{time.Millisecond}, Threshold: 1, Cooldown: time.Second}
 	got := custom.Normalize()
 	if len(got.Backoff) != 1 || got.Threshold != 1 || got.Cooldown != time.Second {
 		t.Fatalf("custom policy changed: %+v", got)
+	}
+}
+
+// TestJitter checks the jitter scales a backoff step by 0.8–1.2: the draw
+// picks the factor, values outside [0, 1] are clamped, and a non-positive
+// step stays zero.
+func TestJitter(t *testing.T) {
+	cases := []struct {
+		d    time.Duration
+		r    float64
+		want time.Duration
+	}{
+		{10 * time.Second, 0, 8 * time.Second},
+		{10 * time.Second, 0.5, 10 * time.Second},
+		{10 * time.Second, 1, 12 * time.Second},
+		{10 * time.Second, -1, 8 * time.Second},
+		{10 * time.Second, 2, 12 * time.Second},
+		{0, 0.5, 0},
+		{-time.Second, 0.5, -time.Second},
+	}
+	for _, c := range cases {
+		if got := Jitter(c.d, c.r); got != c.want {
+			t.Errorf("Jitter(%s, %v) = %s, want %s", c.d, c.r, got, c.want)
+		}
+	}
+}
+
+// TestPolicyWait checks Wait scales the step with the policy's Rand, and
+// falls back to a random draw inside [0.8, 1.2] when Rand is unset.
+func TestPolicyWait(t *testing.T) {
+	p := Policy{Rand: func() float64 { return 0 }}
+	if got := p.Wait(2 * time.Second); got != 1600*time.Millisecond {
+		t.Fatalf("Wait with Rand 0 = %s, want 1.6s", got)
+	}
+	for i := 0; i < 50; i++ {
+		got := Policy{}.Wait(2 * time.Second)
+		if got < 1600*time.Millisecond || got > 2400*time.Millisecond {
+			t.Fatalf("default Wait = %s, want within 1.6s..2.4s", got)
+		}
 	}
 }
 
@@ -433,9 +472,10 @@ func TestLedgerDigestIndex(t *testing.T) {
 	}
 }
 
-// TestWrittenSinceBashRewrite checks that a successful bash call after a
-// duplicate outcome invalidates the stale replay, while a failed bash does
-// not.
+// TestWrittenSinceBashRewrite checks that command outcomes after a duplicate
+// invalidate the stale replay even when the command failed (a failing bash
+// may already have written part of a file before exiting non-zero), while
+// read-only tools in between leave the recorded write reusable.
 func TestWrittenSinceBashRewrite(t *testing.T) {
 	l, err := OpenLedger(filepath.Join(t.TempDir(), "sideeffects.jsonl"))
 	if err != nil {
@@ -457,23 +497,48 @@ func TestWrittenSinceBashRewrite(t *testing.T) {
 	if l.WrittenSince(dup) {
 		t.Fatal("WrittenSince with nothing after the duplicate = true")
 	}
-	if _, err := l.Begin("b1", "bash", Digest(`{"command":"rm a.txt"}`), now); err != nil {
+	// A read-only tool outcome in between must not invalidate the replay.
+	if _, err := l.Begin("r1", "read_file", Digest(`{"path":"other.txt"}`), now); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Complete("r1", "contents", false, now); err != nil {
+		t.Fatal(err)
+	}
+	if l.WrittenSince(dup) {
+		t.Fatal("read-only read_file outcome invalidated the duplicate replay")
+	}
+	if _, err := l.Begin("b1", "bash", Digest(`{"command":"echo two > a.txt; exit 1"}`), now); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.Complete("b1", "Error: exit status 1", true, now); err != nil {
 		t.Fatal(err)
 	}
-	if l.WrittenSince(dup) {
-		t.Fatal("failed bash counted as a workspace write")
-	}
-	if _, err := l.Begin("b2", "bash", Digest(`{"command":"echo y > a.txt"}`), now); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.Complete("b2", "ok", false, now); err != nil {
-		t.Fatal(err)
-	}
 	if !l.WrittenSince(dup) {
-		t.Fatal("successful bash after the duplicate did not invalidate it")
+		t.Fatal("failed bash did not invalidate the duplicate: a partial write may already have landed")
+	}
+}
+
+// TestWrittenSinceOtherWriters checks bash_async, run_script and edit_file
+// outcomes also invalidate earlier write_file replays regardless of Failed.
+func TestWrittenSinceOtherWriters(t *testing.T) {
+	for _, tool := range []string{"bash_async", "run_script", "run_skill_script", "edit_file"} {
+		for _, failed := range []bool{false, true} {
+			l, err := OpenLedger(filepath.Join(t.TempDir(), "sideeffects.jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Unix(7100, 0)
+			d := Digest(`{"path":"a.txt","content":"x"}`)
+			_, _ = l.Begin("w1", "write_file", d, now)
+			_ = l.Complete("w1", "ok", false, now)
+			dup := l.Duplicate("write_file", d, now, 10*time.Minute)
+			_, _ = l.Begin("c2", tool, Digest(`{"command":"write"}`), now)
+			_ = l.Complete("c2", "out", failed, now)
+			if !l.WrittenSince(dup) {
+				t.Fatalf("%s (failed=%v) after duplicate: WrittenSince = false, want true", tool, failed)
+			}
+			_ = l.Close()
+		}
 	}
 }
 

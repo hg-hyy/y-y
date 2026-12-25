@@ -56,9 +56,9 @@ func TestToolSchemaBudget(t *testing.T) {
 	}
 	// The budget: descriptions plus schemas, all tools together. Raise it on
 	// purpose when a tool really needs more words.
-	budget := 12890 // 12890 measured without the desktop group, including the four library tools, open_artifact's yy.send note, fanout, ask_user's questions, search_chats (576), the three background task tools and the three work-log tools
+	budget := 13510 // 13510 measured without the desktop group, including the four library tools, open_artifact's yy.send note, fanout, ask_user's questions, search_chats (1196, raised from 576 by B5's chat_id/from_turn/to_turn/include_context), the three background task tools and the three work-log tools
 	if desktop.Supported() {
-		budget = 16177 // 16177 measured, including the four library tools, open_artifact's yy.send note, fanout (599), ask_user's questions (815), search_chats (576), the nine desktop_* tools, the three background task tools and the three work-log tools
+		budget = 16797 // 16797 measured, including the four library tools, open_artifact's yy.send note, fanout (599), ask_user's questions (815), search_chats (1196, raised from 576 by B5), the nine desktop_* tools, the three background task tools and the three work-log tools
 	}
 	if total > budget {
 		t.Fatalf("tool schema total = %d characters, over the %d budget: %v", total, budget, perTool)
@@ -109,6 +109,7 @@ func TestToolSchemasMarkRequiredFields(t *testing.T) {
 		{"bash", []string{"command"}, []string{"timeout_s", "description"}},
 		{"rg", []string{"pattern"}, []string{"path", "glob", "ignore_case", "max_results"}},
 		{"web_search", []string{"query"}, []string{"max_results"}},
+		{"search_chats", nil, []string{"query", "chat_id", "from_turn", "to_turn", "include_context", "include_tools", "include_side", "limit"}},
 		{"ssh", []string{"host", "command"}, []string{"port", "identity_file", "timeout_s"}},
 		{"ssh_file", []string{"host", "op", "path"}, []string{"content", "offset", "identity_file"}},
 		{"browser_open", []string{"url"}, nil},

@@ -174,8 +174,8 @@ func toolsPromptLine(text string) string {
 
 // TestDefaultSurfaceBudget keeps the default tool surface small: at most 15
 // tools, at most 6,500 schema characters and at most 11 non-rememberable
-// tools; the full-open surface stays at 50 tools and 16,177 schema
-// characters.
+// tools; the full-open surface stays at 50 tools and 16,797 schema
+// characters (raised from 16,177 by search_chats' read-range inputs, B5).
 func TestDefaultSurfaceBudget(t *testing.T) {
 	def := toolsurface.DefaultNames()
 	if len(def) > 15 {
@@ -200,8 +200,8 @@ func TestDefaultSurfaceBudget(t *testing.T) {
 		t.Fatalf("full surface has %d tools, want at most 50", len(full))
 	}
 	fullChars := toolSchemaChars(fullToolConfig())
-	if fullChars > 16177 {
-		t.Fatalf("full schema size = %d characters, want at most 16177", fullChars)
+	if fullChars > 16797 {
+		t.Fatalf("full schema size = %d characters, want at most 16797", fullChars)
 	}
 	t.Logf("default surface: %d tools, %d schema chars, %d non-rememberable; full: %d tools, %d schema chars",
 		len(def), defChars, nonRememberable, len(full), fullChars)

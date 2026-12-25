@@ -208,8 +208,10 @@ func TestAuditVerifyNeedsKey(t *testing.T) {
 	if err := os.WriteFile(keyPath, []byte("not a sealed key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Verify(); err == nil || !strings.Contains(err.Error(), "key cannot be unlocked") {
-		t.Fatalf("Verify with damaged key = %v; want an unlock failure", err)
+	if _, err := Verify(); err == nil || !strings.Contains(err.Error(), "key cannot be unlocked") && !strings.Contains(err.Error(), "audit key has the wrong length") {
+		// Outside Windows dpapi passes bytes through, so a damaged key is
+		// rejected by its length instead of failing to unlock.
+		t.Fatalf("Verify with damaged key = %v; want an unlock or wrong-length failure", err)
 	}
 }
 
@@ -345,5 +347,25 @@ func TestAuditSanitizeExternalToolShapes(t *testing.T) {
 	// A URL without credentials stays readable.
 	if got := Sanitize("fetch_url https://example.com/docs"); got != "fetch_url https://example.com/docs" {
 		t.Errorf("Sanitize changed a plain URL: %q", got)
+	}
+}
+
+// TestRedactSecretsKeepsLines checks the document redactor masks secrets
+// without collapsing line breaks or cutting the text short.
+func TestRedactSecretsKeepsLines(t *testing.T) {
+	long := strings.Repeat("line of markdown\n", 60) +
+		"key sk-1234567890abcdef\npostgres://user:hunter2@db.example/app\n"
+	got := RedactSecrets(long)
+	if strings.Contains(got, "sk-1234567890abcdef") || strings.Contains(got, "hunter2") {
+		t.Errorf("RedactSecrets left a secret: %q", got)
+	}
+	if !strings.Contains(got, "key [redacted]") || !strings.Contains(got, "postgres://[redacted]@db.example/app") {
+		t.Errorf("RedactSecrets markers missing: %q", got)
+	}
+	if strings.Count(got, "\n") != strings.Count(long, "\n") {
+		t.Errorf("RedactSecrets changed the line count")
+	}
+	if !strings.HasSuffix(got, "db.example/app\n") {
+		t.Errorf("RedactSecrets cut the text short: %q", got)
 	}
 }

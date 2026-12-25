@@ -1,8 +1,15 @@
 package runtime
 
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+)
+
 // Turn outcome notes and classification: how a finished or stopped turn is
 // recorded in the session journal and in the log, and the harness lines a
-// truncated or empty answer leaves for the model.
+// truncated, empty or answerless turn leaves for the model.
 const (
 	// ContinueTurnNote asks the model to resume a reply cut off by the
 	// output token limit, without repeating what it already wrote.
@@ -13,6 +20,12 @@ const (
 	// EmptyTurnNote tells the model its previous turn ended with neither an
 	// answer nor a tool call, so the next request is not a silent retry.
 	EmptyTurnNote = "[harness] the previous turn ended without any answer text or tool call. Answer the user's message directly next time."
+	// EmptyRetryNote asks the model to answer again after a response with
+	// neither answer text nor a tool call, within the same turn.
+	EmptyRetryNote = "[harness] the previous response was empty: it carried neither answer text nor a tool call. Answer the user's question directly now."
+	// NoFinalAnswerNote asks the model, in one short Chinese message, for the
+	// result and next step after a turn that ran tools but wrote no answer.
+	NoFinalAnswerNote = "[harness] 你刚才调用了工具，但没有给出最终回复。请用中文简短说明：工具执行的结果与结论，以及下一步建议。"
 	// WallClockNote replaces the stopped-turn note when the per-turn
 	// wall-clock limit ends a turn: it names what was done (how many tool
 	// calls, the last one) and says the rest of the task was left undone.
@@ -24,14 +37,19 @@ const (
 type TurnOutcome string
 
 const (
-	// OutcomeDone is a turn that answered with text, tools, or both.
+	// OutcomeDone is a turn that answered with text, or reasoned without
+	// needing an answer (reasoning-only is not an empty turn).
 	OutcomeDone TurnOutcome = "done"
 	// OutcomeTruncated is a turn whose last answer still hit the output
 	// token limit after the one continuation attempt.
 	OutcomeTruncated TurnOutcome = "truncated"
-	// OutcomeEmpty is a turn that produced no text and called no tool: the
-	// model "thought" and stopped, which is not a success.
+	// OutcomeEmpty is a turn that produced no text, no tool call and no
+	// reasoning: the model "thought" and stopped, which is not a success.
 	OutcomeEmpty TurnOutcome = "empty"
+	// OutcomeNoFinalAnswer is a turn that called tools but ended with no
+	// answer text, even after the one runtime continuation prompt: the work
+	// ran but the user got no written conclusion.
+	OutcomeNoFinalAnswer TurnOutcome = "no_final_answer"
 	// OutcomeStopped is a turn the user stopped.
 	OutcomeStopped TurnOutcome = "stopped"
 	// OutcomeCostCapped is a turn stopped by the per-turn cost cap.
@@ -41,13 +59,102 @@ const (
 )
 
 // ClassifyTurn names how a finished turn ended from its last finish reason,
-// the length of the answer text and the number of tool calls it made.
-func ClassifyTurn(finish string, textLen, toolCalls int) TurnOutcome {
+// the length of the answer text, the number of tool calls it made and whether
+// the model reasoned at all.
+func ClassifyTurn(finish string, textLen, toolCalls int, reasoned bool) TurnOutcome {
 	switch {
 	case finish == "length":
 		return OutcomeTruncated
-	case textLen == 0 && toolCalls == 0:
+	case textLen == 0 && toolCalls > 0:
+		return OutcomeNoFinalAnswer
+	case textLen == 0 && toolCalls == 0 && !reasoned:
 		return OutcomeEmpty
 	}
 	return OutcomeDone
+}
+
+// toolCall is one call the model made in a turn, kept until its result
+// arrives so the fallback summary can name the files it wrote.
+type toolCall struct {
+	name, args string
+}
+
+// turnSummary collects what a turn did with its tools for the deterministic
+// fallback summary of a turn that ended without answer text.
+type turnSummary struct {
+	root    string
+	pending map[string]toolCall
+	ok      int
+	failed  int
+	files   []string
+	seen    map[string]bool
+}
+
+func newTurnSummary(root string) *turnSummary {
+	return &turnSummary{root: root, pending: map[string]toolCall{}, seen: map[string]bool{}}
+}
+
+// call records a tool call the model made.
+func (s *turnSummary) call(id, name, args string) {
+	if id == "" {
+		return
+	}
+	s.pending[id] = toolCall{name: name, args: args}
+}
+
+// result records a tool result: success or failure, and the relative path a
+// successful write_file or edit_file changed.
+func (s *turnSummary) result(id, text string) {
+	call, known := s.pending[id]
+	delete(s.pending, id)
+	if isToolFailure(text) {
+		s.failed++
+		return
+	}
+	s.ok++
+	if !known || (call.name != "write_file" && call.name != "edit_file") {
+		return
+	}
+	var in struct {
+		Path string `json:"path"`
+	}
+	if json.Unmarshal([]byte(call.args), &in) != nil || strings.TrimSpace(in.Path) == "" {
+		return
+	}
+	rel := s.relPath(in.Path)
+	if !s.seen[rel] {
+		s.seen[rel] = true
+		s.files = append(s.files, rel)
+	}
+}
+
+// relPath turns a tool's path argument into the slash-separated path relative
+// to the workspace when it lies inside it.
+func (s *turnSummary) relPath(p string) string {
+	p = filepath.FromSlash(strings.TrimSpace(p))
+	if filepath.IsAbs(p) && s.root != "" {
+		if rel, err := filepath.Rel(s.root, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			p = rel
+		}
+	}
+	return filepath.ToSlash(filepath.Clean(p))
+}
+
+// isToolFailure reports whether a tool result text is an error, a stopped
+// call or the truncation receipt.
+func isToolFailure(text string) bool {
+	t := strings.TrimSpace(text)
+	return strings.HasPrefix(t, "Error:") || strings.HasPrefix(t, "Error ") ||
+		strings.HasPrefix(t, "Stopped:") || strings.HasPrefix(t, "[truncated]")
+}
+
+// FinalAnswerSummary is the deterministic fallback summary of a turn that
+// called tools but ended without answer text: the call count, how many
+// succeeded and failed, and the files written or edited.
+func FinalAnswerSummary(calls, ok, failed int, files []string) string {
+	list := "无"
+	if len(files) > 0 {
+		list = strings.Join(files, "、")
+	}
+	return fmt.Sprintf("本轮调用了 %d 次工具（成功 %d，失败 %d），写入/编辑的文件：%s。模型没有给出文字结论，可以继续提问让它补充结论。", calls, ok, failed, list)
 }

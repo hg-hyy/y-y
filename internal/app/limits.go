@@ -55,6 +55,9 @@ type turnLimits struct {
 	// recent holds the last loopWindow completed guardable calls, oldest
 	// first: the loop guard counts how often a signature repeated inside it.
 	recent []recentCall
+	// toolStopped is set once the harness ends the tool loop (budget used up
+	// or a repeated call blocked), so the core does not ask the model again.
+	toolStopped bool
 
 	usageCalls   int
 	inputTokens  int64
@@ -140,9 +143,13 @@ func (l *turnLimits) begin(sig string) (msg string, stop bool) {
 		l.blocked++
 		// The first over-budget call returns the note so the model can answer
 		// in words; a second one stops the loop.
+		if l.blocked >= 2 {
+			l.toolStopped = true
+		}
 		return fmt.Sprintf(toolBudgetNote, l.budget), l.blocked >= 2
 	}
 	if n, same := l.sameResultStreakLocked(sig); same && n+1 >= maxSameResults {
+		l.toolStopped = true
 		return fmt.Sprintf(loopGuardStop, maxSameResults), true
 	}
 	l.calls++
@@ -321,6 +328,14 @@ func (l *turnLimits) CostExceeded() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.costCapped
+}
+
+// ToolLoopStopped reports whether the harness ended this turn's tool loop
+// (tool budget used up or a repeated call blocked).
+func (l *turnLimits) ToolLoopStopped() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.toolStopped
 }
 
 // CostSpent returns the turn's cost so far and its cap, in micro-dollars.

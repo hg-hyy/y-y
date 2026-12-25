@@ -328,15 +328,16 @@ func inlineCode(args []shellToken) string {
 }
 
 // shellWriteVerbs are the commands that write, move or delete a path. The
-// PowerShell built-in aliases (sc, ac, clc, ni, cpi, mi, rni, ri) are listed
-// alongside their full names: on Windows the shell tool runs PowerShell by
-// default and the alias writes the same file as the cmdlet.
+// PowerShell built-in aliases (sc, ac, clc, ni, cpi, mi, rni, ri, tee) are
+// listed alongside their full names (including Tee-Object): on Windows the
+// shell tool runs PowerShell by default and the alias writes the same file
+// as the cmdlet.
 var shellWriteVerbs = map[string]bool{
 	"out-file": true, "set-content": true, "add-content": true, "clear-content": true,
 	"new-item": true, "copy-item": true, "move-item": true, "rename-item": true,
 	"remove-item": true, "mkdir": true, "md": true, "rmdir": true, "rd": true,
 	"del": true, "erase": true, "copy": true, "xcopy": true, "robocopy": true,
-	"move": true, "ren": true, "mklink": true, "tee": true, "touch": true,
+	"move": true, "ren": true, "mklink": true, "tee": true, "tee-object": true, "touch": true,
 	"rm": true, "mv": true, "cp": true, "dd": true, "truncate": true,
 	// PowerShell aliases: sc=Set-Content, ac=Add-Content, clc=Clear-Content,
 	// ni=New-Item, cpi=Copy-Item, mi=Move-Item, rni=Rename-Item, ri=Remove-Item.

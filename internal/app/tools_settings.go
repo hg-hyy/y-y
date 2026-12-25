@@ -108,7 +108,7 @@ var toolTexts = map[string][2]string{
 	"library_search":     {"Search library items by words and tags; returns ids, titles and snippets.", "按关键词与标签检索资料库条目，返回 id、标题与片段"},
 	"library_open":       {"Read a library item by id, with line numbers for lib:<id> #L12-L20 citations.", "按 id 读取资料库条目，带行号以便用 lib:<id> #L12-L20 引用"},
 	"library_index":      {"Rebuild the library index from items/*.md and report the item count.", "从 items/*.md 重建资料库索引并报告条目数"},
-	"search_chats":       {"Search past chats by words (every word must match; quote a phrase) across titles, messages and archived turns; returns chat id, turn and snippet.", "按关键词搜索历史会话（多个词需同时命中，可用引号短语），覆盖标题、消息与压缩归档，返回会话 id、轮次与片段"},
+	"search_chats":       {"Search past chats by words (every word must match; quote a phrase) across titles, messages and archived turns; returns chat id, turn and snippet. Give chat_id with from_turn/to_turn to read those turns in full.", "按关键词搜索历史会话（多个词需同时命中，可用引号短语），覆盖标题、消息与压缩归档，返回会话 id、轮次与片段；给出 chat_id 与 from_turn/to_turn 可读取这些轮次的完整原文"},
 }
 
 // toolGroupLabel names a tool group in the interface language.

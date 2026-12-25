@@ -1,5 +1,7 @@
 # 提示词注入与权限隔离调研（2026-12-08）
 
+> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`yy-vs-teststudio-agent-compare.md`](../../yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
+
 > 对照：OWASP LLM01:2025、NIST AI 100-2 E2025、Claude Code 权限模型、主流 Agent 纵深防御实践；TestStudio 现状逐文件核对。
 > 边界：注入无法根治，工程目标是**限制注入成功后的爆炸半径**。本轮只调研，未改产品代码。
 

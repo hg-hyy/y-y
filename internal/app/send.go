@@ -12,15 +12,33 @@ import (
 // first message in an untrusted folder asks whether to trust it first.
 func (a *app) send() {
 	text := strings.TrimSpace(a.draft.Peek())
+	// A long paste waits folded in the composer until the message goes out:
+	// it joins the text here, so the turn, the transcript and the model see
+	// one message. A message carrying folded text is never read as a
+	// command, so pasting a log that starts with "/" sends it as it is.
+	folded := a.takeFolded()
+	if text == "" {
+		text = folded
+	} else if folded != "" {
+		text += "\n\n" + folded
+	}
 	hasAtts := len(a.atts.Peek()) > 0
 	if text == "" && !hasAtts {
 		return
 	}
-	if text != "" && a.command(text) {
+	if text != "" {
+		a.inputHist.record(text)
+	}
+	if folded == "" && text != "" && strings.HasPrefix(text, "/") {
+		// A command line is not a draft: take it out of the composer before
+		// it runs, so a chat left behind by /fork, /review or /resume does
+		// not keep the command as its unsent text when it is opened again.
 		a.draft.Set("")
+	}
+	if folded == "" && text != "" && a.command(text) {
 		return
 	}
-	if text != "" {
+	if folded == "" && text != "" {
 		if expanded, ok := a.expandCommand(text); ok {
 			text = expanded
 		} else if fields := strings.Fields(text); len(fields) > 0 && strings.HasPrefix(fields[0], "/") {

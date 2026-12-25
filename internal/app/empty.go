@@ -58,7 +58,29 @@ func (a *app) empty() {
 				a.chip(c)
 			}
 		})
+		ui.Text(tr("Or start with a command", "或者直接试个命令")).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.PaddingTop(6))
+		ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.Center), s.MaxWidth(640)).Children(func() {
+			for _, t := range tipCards() {
+				a.tipChip(t)
+			}
+		})
 	})
+}
+
+// tipChip is one command the empty chat offers: a small pill that fills the
+// composer with the command and says what it does on hover. Like a
+// suggestion card it only fills the draft, so nothing runs until the person
+// sends it.
+func (a *app) tipChip(t tip) {
+	ui.ButtonBase().Label(t.text).OnClick(func() { a.draft.Set(t.text) }).Tooltip(t.desc).
+		Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(false),
+			s.Padding(4, 12), s.Radius(999), s.Background(bgCard), s.BorderWidth(1),
+			s.BorderColor(fgBorder), s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(bgFieldHover)),
+			ui.Animate(kit.PressTransition()), s.Pressed(s.Scale(0.97))).
+		Children(func() {
+			ui.Text(t.text).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(fgText), s.MaxLines(1))
+		})
 }
 
 // chip is one suggestion card: a tinted icon tile, the question and a line

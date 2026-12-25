@@ -1,9 +1,10 @@
 package archtest
 
 import (
-	"os"
-	"path/filepath"
+	"go/ast"
+	"go/token"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -12,50 +13,33 @@ import (
 // Views name a role (kit.SendIcon, kit.AddIcon, kit.SecurityIcon) instead of
 // writing their own <svg> markup, so the stroke, viewBox and currentColor
 // conventions of yy's line icons live in one place and a new icon cannot
-// drift from them.
+// drift from them. The rule reads string literals in the parsed syntax, so a
+// comment mentioning the tag is not an icon.
 func TestIconsOnlyInKit(t *testing.T) {
-	root := repoRoot(t)
 	const allowed = "internal/ui/kit/icons.go"
-	var offenders []string
-	for _, dir := range []string{"internal", "cmd", "mobile"} {
-		base := filepath.Join(root, dir)
-		if _, err := os.Stat(base); err != nil {
-			continue
+	bad := map[string]bool{}
+	walkProdGoFiles(t, func(f prodGoFile) {
+		if f.rel == allowed {
+			return
 		}
-		err := filepath.WalkDir(base, func(path string, d os.DirEntry, err error) error {
+		ast.Inspect(f.file, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			val, err := strconv.Unquote(lit.Value)
 			if err != nil {
-				return nil
+				val = lit.Value
 			}
-			if d.IsDir() {
-				switch d.Name() {
-				case "testdata", "dist", ".mygo", "node_modules":
-					return filepath.SkipDir
-				}
-				return nil
+			if strings.Contains(val, "<svg") {
+				bad[f.rel] = true
 			}
-			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			rel, relErr := filepath.Rel(root, path)
-			if relErr != nil {
-				return nil
-			}
-			rel = filepath.ToSlash(rel)
-			if rel == allowed {
-				return nil
-			}
-			data, readErr := os.ReadFile(path)
-			if readErr != nil {
-				return nil
-			}
-			if strings.Contains(string(data), "<svg") {
-				offenders = append(offenders, rel)
-			}
-			return nil
+			return true
 		})
-		if err != nil {
-			t.Fatalf("walk %s: %v", dir, err)
-		}
+	})
+	var offenders []string
+	for rel := range bad {
+		offenders = append(offenders, rel)
 	}
 	sort.Strings(offenders)
 	if len(offenders) > 0 {

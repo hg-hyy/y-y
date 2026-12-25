@@ -5,7 +5,7 @@
 - 对照材料：
   - 上篇《The Bitter Lesson for Agent Memory》（2026-12-21，DolphinBench 600 项）：全部历史原样落 SQLite，只给查看/全文检索/只读 SQL/读原文；提前摘要 = 预测未来什么有用。
   - 下篇续篇（RLM，2026-12-24，Letta Frontier Memory 15 任务 / 800 会话 / 约 4,650 万 Token）：存储不变，取用侧引入递归语言模型（JS 执行环境写代码批量查），平均通过率 +9~15 个百分点、记忆检索占主上下文 Token 减 20%–40%。
-  - 同仓对照：[`2026-12-24-gap-list-and-plan.md`](2026-12-24-gap-list-and-plan.md)（GAP-06/07/11/19/21/23/26）、[`2026-12-24-aibutler-research.md`](2026-12-24-aibutler-research.md)、[`2026-12-22-chat-search-gap.md`](2026-12-22-chat-search-gap.md)。
+  - 同仓对照：[`2026-12-24-gap-list-and-plan.md`](2026-12-24-gap-list-and-plan.md)（GAP-06/07/11/19/21/23/26）、[`2026-12-24-aibutler-research.md`](2026-12-24-aibutler-research.md)、[`2026-12-22-chat-search-gap.md`](2026-12-22-chat-search-gap.md)、[`yy-vs-teststudio-agent-compare.md`](yy-vs-teststudio-agent-compare.md) §20.9/§20.13A（2026-12-24 TestStudio 交叉验证）。
 - 证据等级：**代码审读**（file:line / 函数名）、**实测**（本机 `~/.yy` 统计）、**推算**（规模外推与估算）。
 
 ## §0 结论
@@ -17,6 +17,8 @@ yy 现有架构与两篇文章的主张同向：**原始记录已完整保留（
 3. **给记忆条目补确定性来源锚点**（MEM-04），与 MEM-01 配对形成"笔记 → 原文"可验证路径。
 
 按需项：MEM-05（记忆组关闭的可见性提示 + `memory.inject_index`）、MEM-06（`search_chats` `scope=all` 并入 worklog）。合计约 **6.5–11.5 人日**（不含按需项约 5–8.5 人日）。
+
+> **TestStudio 交叉验证补注（2026-12-24）**：结论与优先级不变，B1 仍第一。两条反证支持本评估：① TestStudio 的 `VectorChatHistoryProvider` 命名含 Vector 但实测不做向量检索，其 L2 同样**没有**跨会话按区间读原文的模型工具（只能 `ListLogs`/`ReadFile` 绕路），说明 L1→L2 断链是通病而非 yy 独有；② TestStudio 的 L0 每轮按 query 召回并放在提示前段，是 yy 不能照搬的做法——会破坏前缀缓存与 golden 稳定性，MEM-05 只能走“首条 `<context>` 显式开关 + 精简索引”。
 
 ## §1 两篇文章主张 × yy 现状对照
 

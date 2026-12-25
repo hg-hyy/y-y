@@ -1,5 +1,7 @@
 # Skills over MCP 调研：规范、现状、对 TestStudio 的落地（2026-12-13）
 
+> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`yy-vs-teststudio-agent-compare.md`](../../yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
+
 > 调研对象：Anthropic 2026-11-24 公告 + MCP 官方 Skills 扩展规范（SEP-2640）+ 本仓库技能与 MCP 实现
 > 证据标注：**【规范】**= modelcontextprotocol.io/extensions/skills（已抓取全文）；**【公告】**= claude.com 官方文章；
 > **【实测】**= 本机脚本/反射跑出来的数字；**【推断】**= 由代码结构推出，未端到端验证。

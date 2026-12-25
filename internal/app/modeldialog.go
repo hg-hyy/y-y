@@ -181,6 +181,7 @@ func (a *app) modelEditorDialog() {
 			ui.TextInput(st.eBase).Placeholder("https://api.openai.com/v1").
 				Label(tr("Model base URL", "模型接口地址")).Style(modelInputStyle())
 		})
+		a.modelPresetRow()
 		modelFormField(tr("API key", "API 密钥"), func() {
 			ph := "sk-…"
 			if a.modelEditorHasKey() {
@@ -220,6 +221,12 @@ func (a *app) modelEditorDialog() {
 			ui.Text(func() string { return st.eErr.Get() }).Style(s.FontSize(12), s.TextColor(fgDanger))
 		}, nil)
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(8), s.Padding(6, 0, 0, 0)).Children(func() {
+			ui.Button(tr("Test connection", "测试连接")).OnClick(a.testModelEditor)
+			ui.Show(func() bool { return st.eTest.Get() != "" }, func() {
+				ui.Text(func() string { return st.eTest.Get() }).
+					Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(2), s.Grow(1), s.MinWidth(0))
+			}, nil)
+			ui.Spacer()
 			ui.Button(tr("Cancel", "取消")).OnClick(a.cancelModelEditor)
 			ui.PrimaryButton(tr("Save model", "保存模型")).OnClick(a.saveModelEditor)
 		})
@@ -263,6 +270,7 @@ func (a *app) openModelEditor(id string) {
 	st.eEffort.Set(normalizeEffort(e.ReasoningEffort))
 	st.eRetry.Set(e.RetryModel)
 	st.eErr.Set("")
+	st.eTest.Set("")
 	st.editInit = st.formSnapshot()
 	st.editOpen.Set(true)
 }

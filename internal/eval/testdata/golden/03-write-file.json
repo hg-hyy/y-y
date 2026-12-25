@@ -21,6 +21,7 @@
     "max_tool_calls": 1,
     "files": {
       "out.txt": "one"
-    }
+    },
+    "outcome": "done"
   }
 }

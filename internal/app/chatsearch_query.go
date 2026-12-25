@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/transcript"
 )
 
 // How much of a match a snippet shows before and after the words, how many
@@ -187,35 +189,10 @@ func searchSnippet(text, low string) (string, bool) {
 	return hits[0].text, true
 }
 
-// turnNumbers numbers every message of items as the window numbers turns: a
-// shown user prompt opens a turn, counting back from the store's last turn
-// when compaction trimmed older ones. A message before the first prompt
-// gets turn 1.
+// turnNumbers numbers every message of items as the window numbers turns
+// (see transcript.TurnNumbers).
 func turnNumbers(items []*message.Message, metaTurn int) []int {
-	shown := 0
-	for _, m := range items {
-		if m != nil && m.Role == message.RoleUser && shownPrompt(m) != "" {
-			shown++
-		}
-	}
-	next := metaTurn - shown
-	if next < 0 {
-		next = 0
-	}
-	cur := 0
-	out := make([]int, len(items))
-	for i, m := range items {
-		if m != nil && m.Role == message.RoleUser && shownPrompt(m) != "" {
-			next++
-			cur = next
-		}
-		if cur < 1 {
-			out[i] = 1
-		} else {
-			out[i] = cur
-		}
-	}
-	return out
+	return transcript.TurnNumbers(items, metaTurn)
 }
 
 // searchHitLine is how one match reads in the panel: the chat's title, the

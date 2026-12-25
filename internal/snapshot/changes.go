@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"yy/internal/yyignore"
 )
 
 // Diff is one file a turn changed, as the turn's snapshots show it: the
@@ -55,6 +57,7 @@ func (s *Store) Changes(session, root string) []Diff {
 	}
 	var out []Diff
 	var chk checker
+	rules := yyignore.Load(root)
 	for i := len(turns) - 1; i >= 0; i-- {
 		cur := turns[i]
 		old := cur.first
@@ -69,7 +72,7 @@ func (s *Store) Changes(session, root string) []Diff {
 				continue
 			}
 			newDir := filepath.Join(s.attemptDir(session, next.Turn, next.Attempt), "files")
-			diffs = diffLists(old.Files, oldDir, next.Files, newDir)
+			diffs = diffLists(old.Files, oldDir, next.Files, newDir, rules)
 		} else {
 			if !sameRoot(old.Root, root) {
 				continue
@@ -78,7 +81,7 @@ func (s *Store) Changes(session, root string) []Diff {
 			if err != nil {
 				continue
 			}
-			diffs = diffLists(old.Files, oldDir, curFiles, old.Root)
+			diffs = diffLists(old.Files, oldDir, curFiles, old.Root, rules)
 		}
 		for _, d := range diffs {
 			d.Turn = cur.turn
@@ -97,17 +100,17 @@ func sameRoot(a, b string) bool {
 
 // diffLists compares the files of a snapshot with the files after a turn.
 // Old contents live under oldDir, new contents under newDir.
-func diffLists(oldFiles []File, oldDir string, newFiles []File, newDir string) []Diff {
+func diffLists(oldFiles []File, oldDir string, newFiles []File, newDir string, rules *yyignore.Rules) []Diff {
 	oldBy := make(map[string]File, len(oldFiles))
 	for _, f := range oldFiles {
-		if skippedRel(f.Path) {
+		if skippedRel(f.Path) || rules.Ignored(f.Path, false) {
 			continue
 		}
 		oldBy[f.Path] = f
 	}
 	newBy := make(map[string]File, len(newFiles))
 	for _, f := range newFiles {
-		if skippedRel(f.Path) {
+		if skippedRel(f.Path) || rules.Ignored(f.Path, false) {
 			continue
 		}
 		newBy[f.Path] = f
@@ -190,20 +193,8 @@ func hashFile(path string) (string, error) {
 // file too big to snapshot, and the diff should still show it was created.
 func currentFiles(root string) ([]File, error) {
 	var files []File
+	rules := yyignore.Load(root)
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if p != root && skippedDir(d.Name()) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		info, err := d.Info()
 		if err != nil {
 			return err
 		}
@@ -211,7 +202,21 @@ func currentFiles(root string) ([]File, error) {
 		if err != nil {
 			return err
 		}
-		files = append(files, File{Path: filepath.ToSlash(rel), Size: info.Size()})
+		slash := filepath.ToSlash(rel)
+		if d.IsDir() {
+			if p != root && (skippedDir(d.Name()) || rules.Ignored(slash, true)) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || rules.Ignored(slash, false) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		files = append(files, File{Path: slash, Size: info.Size()})
 		return nil
 	})
 	if err != nil {

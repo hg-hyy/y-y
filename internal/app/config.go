@@ -90,6 +90,10 @@ type config struct {
 	// SandboxNetwork is the network of sandboxed shell commands: "allow"
 	// (the default) or "block" (a proxy-based soft block, see sandboxnet.go).
 	SandboxNetwork string `json:"sandbox_network,omitempty"`
+	// PIIGuard asks before a call would send high-confidence personal data
+	// (an ID card number, a bank card number, a phone number) to a network
+	// target; unset means on, so only false turns the guard off.
+	PIIGuard *bool `json:"pii_guard,omitempty"`
 	// Bash holds the shell tool's behaviour switches.
 	Bash bashConfig `json:"bash,omitempty"`
 	// Projects are the folders yy keeps chats under, in the order of the
@@ -306,6 +310,10 @@ type projectConfig struct {
 	Trusted *bool  `json:"trusted,omitempty"`
 }
 
+// piiGuard reports whether the PII egress guard is on: unset means on, so
+// only an explicit false in config.json turns it off.
+func (c config) piiGuard() bool { return c.PIIGuard == nil || *c.PIIGuard }
+
 // defaultConfig is the config of a first run: the environment's endpoint, key
 // and model, and the system's appearance.
 func defaultConfig() config {
@@ -419,6 +427,7 @@ func loadConfig() config {
 		cfg.Sandbox = sandbox.ParseMode(stored.Sandbox).String()
 	}
 	cfg.SandboxNetwork = sandboxNetworkName(stored.SandboxNetwork)
+	cfg.PIIGuard = stored.PIIGuard
 	cfg.Projects = stored.Projects
 	if stored.Tools != nil {
 		cfg.Tools = *stored.Tools

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 	"yy/internal/ui/kit"
 
 	"github.com/egoist/mygo"
@@ -29,11 +30,18 @@ type attachment struct {
 	w, h      int
 	// path is the absolute path of an attached file; empty for an image.
 	path string
+	// text is a long paste kept folded out of the composer until the
+	// message is sent; empty for images and files.
+	text string
 }
 
 // isFile reports whether the attachment is a file attached by path rather
 // than an image.
 func (at *attachment) isFile() bool { return at != nil && at.path != "" && at.bmp == nil }
+
+// isText reports whether the attachment is a long paste folded out of the
+// composer rather than an image or a file.
+func (at *attachment) isText() bool { return at != nil && at.text != "" }
 
 // dirLabel is the folder holding path, in slash form with a trailing slash,
 // as the file pill's tip shows it.
@@ -49,11 +57,21 @@ func dirLabel(path string) string {
 // fill the transcript.
 const maxPastedImage = 12 << 20
 
+// pasteFoldChars is the pasted length past which the text is folded into a
+// pill above the composer instead of filling the field: the pill names the
+// character count, puts the text back into the field when expanded, and
+// sends it with the message either way.
+const pasteFoldChars = 1500
+
 // pasteIntoComposer sees a paste into the composer before its text is
-// inserted. An image on the clipboard with no text becomes an attachment and
-// the paste is taken; anything else is an ordinary text paste.
+// inserted. A long text paste is folded into a pill that shows its length,
+// an image on the clipboard with no text becomes an attachment and the paste
+// is taken; anything else is an ordinary text paste.
 func (a *app) pasteIntoComposer(text string) bool {
-	if strings.TrimSpace(text) != "" || a.c == nil {
+	if strings.TrimSpace(text) != "" {
+		return a.foldPaste(text)
+	}
+	if a.c == nil {
 		return false
 	}
 	raw, err := a.c.Clipboard().Data(transfer.PNG).Read(transfer.PNG)
@@ -74,6 +92,63 @@ func (a *app) pasteIntoComposer(text string) bool {
 	at.w, at.h = bmp.Size()
 	a.atts.Update(func(list []*attachment) []*attachment { return append(list, at) })
 	return true
+}
+
+// foldPaste keeps a long paste out of the composer as a pill: pastes up to
+// pasteFoldChars runes go into the field as usual.
+func (a *app) foldPaste(text string) bool {
+	if utf8.RuneCountInString(text) <= pasteFoldChars {
+		return false
+	}
+	a.ids++
+	at := &attachment{id: a.ids, text: text}
+	a.atts.Update(func(list []*attachment) []*attachment { return append(list, at) })
+	return true
+}
+
+// expandPastedText puts a folded paste back into the composer to edit and
+// drops its pill.
+func (a *app) expandPastedText(at *attachment) {
+	if !at.isText() {
+		return
+	}
+	a.removeAttachment(at.id)
+	d := strings.TrimRight(a.draft.Peek(), "\n")
+	if strings.TrimSpace(d) == "" {
+		a.replaceDraft(at.text)
+		return
+	}
+	a.replaceDraft(d + "\n\n" + at.text)
+}
+
+// takeFolded removes the folded long pastes from the composer and returns
+// their text in order, joined by a blank line; "" when none are folded.
+func (a *app) takeFolded() string {
+	list := a.atts.Peek()
+	folded := false
+	for _, at := range list {
+		if at.isText() {
+			folded = true
+			break
+		}
+	}
+	if !folded {
+		return ""
+	}
+	var texts []string
+	kept := make([]*attachment, 0, len(list))
+	for _, at := range list {
+		if at.isText() {
+			texts = append(texts, at.text)
+			continue
+		}
+		kept = append(kept, at)
+	}
+	if len(kept) == 0 {
+		kept = nil
+	}
+	a.atts.Set(kept)
+	return strings.Join(texts, "\n\n")
 }
 
 // removeAttachment drops one image from the composer's attachments.
@@ -172,6 +247,10 @@ func (a *app) attachmentBar() {
 	ui.Show(func() bool { return len(a.atts.Get()) > 0 }, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Padding(0, 2, 4, 2)).Children(func() {
 			ui.For(a.atts, func(at *attachment) int { return at.id }, func(at *attachment) {
+				if at.isText() {
+					a.textAttachmentPill(at)
+					return
+				}
 				if at.isFile() {
 					a.fileAttachmentPill(at)
 					return
@@ -195,6 +274,30 @@ func (a *app) attachmentBar() {
 			})
 		})
 	}, nil)
+}
+
+// textAttachmentPill is a long paste folded in the composer: its length,
+// a button that expands it back into the field to edit, and one that drops
+// it.
+func (a *app) textAttachmentPill(at *attachment) {
+	n := utf8.RuneCountInString(at.text)
+	label := tr(fmt.Sprintf("Pasted text · %d characters", n), fmt.Sprintf("已粘贴长文本 · %d 字", n))
+	ui.Row().Style(s.Align(s.Center), s.Gap(2), s.Padding(2, 8, 4, 3), s.Radius(999),
+		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.MaxWidth(320)).Children(func() {
+		ui.ButtonBase().Label(tr("Remove pasted text", "移除粘贴的长文本")).Tooltip(tr("Remove", "移除")).
+			OnClick(func() { a.removeAttachment(at.id) }).
+			Style(s.Width(18), s.Height(18), s.Radius(9), s.NoShrink(true),
+				s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
+			Children(func() { ui.Icon(kit.CloseIcon).Style(s.FontSize(9), s.TextColor(fgMuted)) })
+		ui.ButtonBase().Label(tr("Expand pasted text", "展开粘贴的长文本")).Tooltip(label).
+			OnClick(func() { a.expandPastedText(at) }).
+			Style(s.Align(s.Center), s.Gap(5), s.Padding(2, 4), s.Radius(8), s.MinWidth(0),
+				s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
+			Children(func() {
+				ui.Icon(kit.FileIcon).Style(s.FontSize(12), s.TextColor(fgMuted))
+				ui.Text(label).Style(s.FontSize(12), s.TextColor(fgText), s.MaxLines(1), s.Ellipsis("…"), s.MinWidth(0))
+			})
+	})
 }
 
 // fileAttachmentPill is one attached file in the composer: a rounded pill

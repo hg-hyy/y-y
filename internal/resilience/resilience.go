@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math/rand/v2"
 	"strings"
 	"time"
 )
@@ -18,9 +19,10 @@ import (
 // value uses DefaultBackoff, DefaultThreshold and DefaultCooldown with the
 // real clock; Normalize fills the zero fields in.
 type Policy struct {
-	// Backoff is the wait before each retry of a read-only call; the default
-	// is 1s, 5s, 30s, so a call is tried once and retried at most three
-	// times.
+	// Backoff is the base wait before each retry of a read-only call; the
+	// default is 1s, 5s, 30s, so a call is tried once and retried at most
+	// three times. Each actual wait is Jitter-scaled to 80%–120% of its
+	// step.
 	Backoff []time.Duration
 	// Threshold is how many consecutive transient failures of one tool open
 	// its breaker; the default is 3.
@@ -31,6 +33,9 @@ type Policy struct {
 	Now func() time.Time
 	// Sleep waits between retries; nil means a context-aware timer.
 	Sleep func(context.Context, time.Duration) error
+	// Rand returns a value in [0, 1) that picks the jitter of each wait; nil
+	// means rand.Float64.
+	Rand func() float64
 	// DedupeWindow is how long an outcome of the same tool with the same
 	// argument digest counts as a suspected duplicate when the call comes
 	// back under a new call id; zero uses DefaultDedupeWindow, negative
@@ -65,10 +70,40 @@ func (p Policy) Normalize() Policy {
 	if p.Sleep == nil {
 		p.Sleep = sleepCtx
 	}
+	if p.Rand == nil {
+		p.Rand = rand.Float64
+	}
 	if p.DedupeWindow == 0 {
 		p.DedupeWindow = DefaultDedupeWindow
 	}
 	return p
+}
+
+// Jitter returns a wait scaled from d by a random factor in [0.8, 1.2]: r in
+// [0, 1) picks the factor. Retries from parallel sessions spread out instead
+// of lining up on the same instant, and a wait never drops below 80% of the
+// backoff step.
+func Jitter(d time.Duration, r float64) time.Duration {
+	if d <= 0 {
+		return d
+	}
+	if r < 0 {
+		r = 0
+	}
+	if r > 1 {
+		r = 1
+	}
+	return time.Duration(float64(d) * (0.8 + 0.4*r))
+}
+
+// Wait returns the jittered wait before a retry whose backoff step is d,
+// using the policy's Rand (rand.Float64 when unset).
+func (p Policy) Wait(d time.Duration) time.Duration {
+	r := p.Rand
+	if r == nil {
+		return Jitter(d, rand.Float64())
+	}
+	return Jitter(d, r())
 }
 
 // sleepCtx waits d, returning early when ctx ends.

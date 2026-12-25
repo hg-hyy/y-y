@@ -28,7 +28,7 @@
 
 | 文档 | 说明 |
 |---|---|
-| [`yy-vs-teststudio-agent-compare.md`](yy-vs-teststudio-agent-compare.md) | 🟢 yy × TestStudio Agent 层交叉比对（唯一权威；§19 含已合并的原对比文档独有内容） |
+| [`yy-vs-teststudio-agent-compare.md`](yy-vs-teststudio-agent-compare.md) | 🟢 yy × TestStudio Agent 层交叉比对（唯一权威；**§20 为 2026-12-24 最新深度运行时交叉验证**（`yy da0178f × TS 11211f03`）：6 处默认值/接线纠偏、入方向三层护栏 vs OS 写沙箱与 HMAC、工具并发/截断/结束态/防胡编/记忆/观测评测对照、优缺点总表与映射 GAP 的双向借鉴路线，优先于 §0–§19 历史快照） |
 | [`eval-set-design.md`](eval-set-design.md) | ✅ 评测集设计（S1–S5 已落地 `internal/eval`，含回放层与 OpenAIJudge） |
 | [`sandbox-rules-design.md`](sandbox-rules-design.md) | ✅ 沙箱路径规则表设计（已落地） |
 | [`remote-relay.md`](remote-relay.md) | ✅ 盲中继 `yy-relay/1` 最小版（透明转发 + 一次性 ticket + 心跳 + 替旧 + 配额；TLS 1.3 端到端，中继看不到明文；`cmd/yyrelay`、桌面设置卡片与手机配对页已接通）；§5 使用含三种外网方案：自建 yyrelay（VPS + 反代）、Cloudflare Tunnel + 本机 yyrelay、Tailscale 直连（不经中继） |
@@ -43,6 +43,7 @@
 | [`2026-12-20-side-chat-design.md`](2026-12-20-side-chat-design.md) | 🟢 `/side` 侧栏会话设计 + 裁剪版 v1 落地记录（`compact.Seed` 四段简报 6000 token 配额硬锚点不裁；隐藏临时只读会话注册在 `a.convs`、`meta.side` 启动清理、独立只读代理 `researchToolPool`+`readOnlyGate`、5 分钟墙钟；未做 `/side status`、审计 json、Esc、写权限） |
 | [`2026-12-24-remaining-work-plan.md`](2026-12-24-remaining-work-plan.md) | 🟡 剩余工作开发计划：发布前必做 R1–R5（v0.2.2 发布/线上 CI 首跑/真机走查/记录回填）· 工程债 E1–E7（flaky 隔离、Actions SHA pin、cmd/yy 黑盒、低覆盖包、拆包、沙箱复核、macOS 评估）· 产品缺口 F1–F7；每项含阶段目标/开发计划/验收标准/测试用例/门禁，§5–§7 为 REL-01..14、MAN-A..F、CI-01..15 详细用例 |
 | [`2026-12-24-gap-list-and-plan.md`](2026-12-24-gap-list-and-plan.md) | 🟡 三组材料对照缺口清单与改进计划（按优先级 P1–P6 六档共 26 项 GAP：P1 结束态/空回复/截断工具调用止血，P2 模型 429 退避与预算提醒及 L0/L1/L2 记忆闭环，P3 入方向定界/写前先读/PII 与压缩锚点，P4 测试与 CI 去水分及根规则文档防腐，P5 体验编排按需项，P6 暂缓项与受控替代路线）；含 §8 批次改进计划表与 §9 已具备能力防误报基线 |
+| [`2026-12-24-teststudio-hardening-plan.md`](2026-12-24-teststudio-hardening-plan.md) | 🟡 运行时加固开发计划（TestStudio 交叉验证真收益落地，基线 `da0178f`）：批次 B0–B6 按 ROI 排序——B0 CI 红灯与覆盖率棘轮（GAP-13）→ B1 结束态与截断安全（GAP-03→01→02）→ B2 429 fallback 与退避抖动（GAP-04）→ B3 写前先读（GAP-09）→ B4 安全测试去源码字符串匹配（GAP-12 剩余；工具表行为断言门禁已落地）→ B5 `search_chats` 区间读取（GAP-06）→ B6 PII 外发确定性检测（GAP-10，硬前置审查报告 M1–M3）；每批含改动点/验收标准/探针/门禁影响，约 12–17 人日；含依赖图、门禁不放宽约束、条件收益与非真收益不进入本计划、5 项未验证 |
 
 ## 调研与审计（reference）
 
@@ -108,6 +109,13 @@
 | [`2026-12-24-aibutler-research.md`](2026-12-24-aibutler-research.md) | 🔵 aibutler 调研（yy HEAD `09a3b53`）：Electron 33 桌面长程 Agent（单作者 128 commits、20★、Apache-2.0 但子包 agent-sdk UNLICENSED；JS/TS 约 7 万行，monologue+docs-versions 占 50 MB）；核心=命题图记忆 v2（SQLite 单文件：claim/数字主键/anchors/多语言/supersedes/只追加修订；词法+本地 e5-small 向量+图扩散三信号检索；doctor 冲突仲裁）+ 引擎强制治理（save-first/query-first/红线 PreToolUse+trigger 校验/纠错三级升级 rule-ledger）+ agent-sdk（Vercel AI SDK drop-in）+ JSON 插件沙箱 + 多 IM 通道 + 本地 `POST /v1/poke`；**实测** Windows Node 24 根依赖 686 包 4 min、agent-sdk 92 用例 87 过/3 败/2 超时、`npm test` 目录参数报错、scripts 测试 store 18/18 过而 engine 18/26、redline 28/30、tools 10/32 且硬编码 `/tmp`、无 CI；yy 对照：yy 记忆为 Markdown 笔记无声称/冲突/修订/锚点，治理有审批+hooks 无纠错账本，无 IM 通道/本地戳醒；最值借 P0 纠错三级升级+红线校验、P1 claim/anchors 元数据与本地 poke；含 7 项未验证、5 条下一步 |
 
 | [`2026-12-24-memory-retrieval-evaluation.md`](2026-12-24-memory-retrieval-evaluation.md) | 🟡 长期记忆「全量原始记录 + 按需检索」评估与开发计划（`as_of 09a3b53`）：两篇文章（Bitter Lesson for Agent Memory / RLM 续篇）主张 × yy 现状（原始记录已具备、记忆为索引、检索为全词 AND）；实测 47 会话 / 2.83 MB、记忆 59 KB，与基准差约 65 倍，定触发阈值 >50 MB 或 >1000 会话；真收益 6 项 MEM-01..06（`search_chats` 区间读取、摘要锚点+自动压缩事件、tidy/覆盖归档、source 锚点、记忆关闭可见性、`scope=all`）分 B1–B6 批次，合计 6.5–11.5 人日；不做 RLM 执行环境/向量库/SQLite 迁移 |
+
+| [`2026-12-24-webxtract-research.md`](2026-12-24-webxtract-research.md) | 🔵 Webxtract 调研（yy HEAD `da0178f`）：MIT 本地 GBDT 文章抽取器（634★，2026-12-21 创建 3 天 80 提交，npm webxtract@0.0.6），返回 title/authors/publishedAt/bodyText 或 markdown/html + codeBlocks/equations/schemaOrgData 等；8 个 GBDT 权重 brotli+base64 内嵌，训练语料私有；作者基准 710 页 Markdown Title 98.17/Body 93.80/All 75.67 vs Defuddle 50.67、Trafilatura 48.32；**实测** 本机 `npm test` 76/76 PASS、bundle 92.6/94.2 KB gzip、go.dev Text 65–90 ms、三页 A/B（claudecook body 23,562 vs yy HTMLText 34,877 去 chrome 约 33%；go.dev 去导航约 8 KB）/ yy HTMLText 98,085；不能直接内嵌 Go 单二进制（ESM+node:zlib/DecompressionStream）；推荐先借设计做 `internal/htmlextract` 最小 Go 版（600–1,000 行），完整移植 4,000–7,000 行暂缓；含 7 项未验证、5 条下一步 |
+
+| [`2026-12-24-wails-research.md`](2026-12-24-wails-research.md) | 🔵 Wails 调研（yy HEAD `da0178f`）：MIT Go+系统 WebView 桌面框架（37,417★/1,979 fork/445 issue，v3.2.0 2026-12-23 + v2.17.4，仓库 ~753 MB）；v3 5,894 个 `.go`（生产 3,620 文件/748,888 行 + 测试 2,274/411,512 行），FluidUI 占大头（`pkg/fluidui` 127,907 行 + `internal/fluidui` 346,320 行）；v3.2 主推 FluidUI（GPU 自绘 Go UI 工具包，115 篇组件含 `approval-request`/`plan-card`/`reasoning`/`tool-call`/`diff-view`/`terminal`，实验态）与 Constructor；两套 MCP（`wails3 mcp --stdio --root` 项目生命周期 + `-tags mcp` 应用内 127.0.0.1:9099 控窗/DOM 快照/模拟输入/调用绑定方法）；**实测** Go 自动切 1.26.10、`go build ./cmd/wails3` 得 72,413,184 B exe、`--help` 约 25 命令、9 模板、68 examples、21 CI workflow；yy 对照：不建议迁移（MyGo 240 文件强绑定），可借 FluidUI Agent 组件语义清单（P0）、应用内 MCP 控制面与文件关联/URL 协议（P1）、setup/doctor/shot 与多平台发布矩阵（P2）；含 6 项未验证、5 条下一步 |
+
+| [`2026-12-24-horizon-research.md`](2026-12-24-horizon-research.md) | 🔵 Horizon 调研（yy HEAD `da0178f`）：MIT Python 个人 AI 新闻雷达（16,595★/2,432 fork/1 issue，v2.0.0，456 commits）；10 类来源 → Profile（5 个内置，Markdown rubric 可改）评分 0–10 → 阈值/去重/配额 → enrich → 中英日 Markdown 简报 → Markdown/GitHub Pages/Email/Webhook（飞书钉钉 Slack Discord）/微信；`src/` 76 个 `.py`/14,747 行、75 测试文件/782 个 test_；**两套对外接口**：`horizon-mcp`（12 工具 + 7 只读 resource，stdio，敏感字段打码）与 `skills/horizon` 5 文件 Agent Skill 包（SKILL.md + references + scripts + evals）；**实测** `uv sync --locked --extra dev` 成功、`horizon --version` = 2.0.0、全量 pytest 91% 处 4 F 后挂起被中止（未定位）、子集 47 用例全过；yy 对照：yy 可零改动接 `horizon-mcp`（12 工具 < 网关阈值 15）或手动复制 skill，但 `skill_install` 只写单文件 SKILL.md 装不了多文件 bundle；可借 Profile 文件化 rubric、阶段化 run 只读资源、skill evals；含 6 项未验证、5 条下一步 |
+| [`2026-12-24-mainstream-agent-gap-review.md`](2026-12-24-mainstream-agent-gap-review.md) | 🔵 yy 与主流 Agent 差距检查（yy HEAD `da0178f`）：对照 WorkBuddy / QwenWork / Trae / Claude Code / Codex CLI / Antigravity 2.0 三轴（安全 · 稳定 · 好用）；安全为 yy 强项（红线、能力位审批、参数绑定、OS 沙箱、哈希链审计、PII 外发审批），差距在改动前预览、修改前备份与删除保护；本轮已落地审批 diff 预览、无 `retry_model` 时的同模型瞬时失败重试、输入框 `↑`/`↓` 历史回溯、模型编辑器 7 个服务商预设与测试连接（均带测试与变异探针）；含三轴差距矩阵、G-01..G-10 后续优先级、不做清单与 6 项未验证 |
 
 ## 日志（log，只追加）
 

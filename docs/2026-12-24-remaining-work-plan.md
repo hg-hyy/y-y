@@ -160,7 +160,7 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 
 | 编号 | 项 | 优先级 | 预估 | 依赖 | 主要交付 |
 |---|---|---|---|---|---|
-| E1 | flaky 隔离与测试稳定性 | P1 | 2–3 天 | 无 | nightly `app-stability`、失败重跑标注、flaky 清单 |
+| E1 | flaky 隔离与测试稳定性 | P1 | 2–3 天 | 无 | nightly `app-stability`、失败重跑标注、flaky 清单（运行时 flaky 标注已于 2026-12-24 落地，见下） |
 | E2 | Actions SHA pin 与依赖固定 | P1 | 0.5 天 | 无 | 全部 `uses:` 固定 40 位 SHA + 校验步骤 |
 | E3 | `cmd/yy` 黑盒测试 | P1 | 1 天 | 无 | `cmd/yy/main_test.go` |
 | E4 | 低覆盖率包补齐 | P1 | 3–5 天 | E3 | desktop / transcript / cmd/yyrelay / platform 覆盖率上调并更新基线 |
@@ -171,6 +171,8 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 ### E1 flaky 隔离与测试稳定性
 
 **阶段目标**：任何 `internal/app` 测试失败都能区分真失败与环境抖动；抖动不静默吞掉，且已知抖动用例可追溯。
+
+> **进度（2026-12-24）**：运行时侧已完成——`internal/app/bashflaky.go` 在同一次运行内对同一目录同一 bash 命令的退出码变化追加「疑似 flaky，不要重跑碰通过」提示（只标注不拦截，超时不比较）；验证入口 `scripts/verify_fast.py` / `verify_full.py`（`--list` 可打印命令）与自测 `scripts/test_verify.py` 已落地。仍待做：nightly `app-stability`、CI 失败重跑标注、`docs/flaky-tests.md` 与 E1-T1～T3。
 
 **开发计划**
 
@@ -344,7 +346,7 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 |---|---|---|---|---|
 | F1 | 远程接管与手机端 | 1–2 周 | 无 | `handover.md` §3.2 |
 | F2 | 资料库补全 | 3–5 天 | 无 | `2026-12-22-fetch-crawl-library.md` §5–§6 |
-| F3 | 评测：Judge 校准与快慢分层 | 3–5 天 | 无 | `eval-set-design.md`、`2026-12-20-eval-verification-gap.md` |
+| F3 | 评测：Judge 校准与快慢分层 | 3–5 天 | 无 | `eval-set-design.md`、`2026-12-20-eval-verification-gap.md`（快慢验证入口已落地，Judge 校准待做） |
 | F4 | 多 Agent 与长程 harness | 2–3 周 | F3 | `2026-12-20-multi-agent-gap-matrix.md` §3.2 |
 | F5 | 侧栏对话 v2 | 1 周 | 无 | `2026-12-20-side-chat-design.md` §13 |
 | F6 | dsh-Go UI 借鉴后续 | 1 周 | 无 | `2026-12-21-dsh-go-ui-borrow.md` §7–§8 |
@@ -396,6 +398,8 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 ### F3 评测：Judge 校准与快慢分层
 
 **阶段目标**：`OpenAIJudge` 与人工一致率达到可用阈值；验证有快慢两档。
+
+> **进度（2026-12-24）**：快慢两档已落地为 `scripts/verify_fast.py`（gofmt + `go vet ./...` + `internal/archtest` + 改动包 `go test`；改到 `internal/app` 时只跑三项 CI 门禁测试，本机实测约 54 s）与 `scripts/verify_full.py`（再跑 `go test ./... -timeout 30m`、mobile 测试与构建），`/init` 的 AGENTS.md 起始模板要求写明两条命令；运行时 flaky 识别见 `internal/app/bashflaky.go`。仍待做：20 条人工标注跑 `OpenAIJudge` 的一致率与偏差、`TestGoldenEval` 复测。
 
 **开发计划**：用 20 条人工标注样本跑 `OpenAIJudge`，计算一致率与偏差；`verify-fast`/`verify-full` 分层与 flaky 识别；结果写入 `eval-set-design.md`。
 

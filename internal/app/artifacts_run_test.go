@@ -46,9 +46,19 @@ func TestArtifactCommand(t *testing.T) {
 func TestArtifactScriptMenu(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	// The script runs in the panel's terminal, so its folder must not be the
+	// profile's t.TempDir: Windows keeps a folder a console host started in
+	// locked past the test, which made TempDir cleanup flaky under -race.
+	dir := tempProjectDir(t)
+	p := a.newProject("proj", dir)
+	a.cur.proj = p.id
+	a.projID.Set(p.id)
 	seedConversation(a, false)
 	reply := a.turns.Peek()[1]
 	root := a.chatRoot(a.cur)
+	if root != dir {
+		t.Fatalf("chat root = %q, want the project folder %q", root, dir)
+	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}

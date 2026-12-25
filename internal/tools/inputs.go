@@ -94,13 +94,18 @@ type LibraryOpenInput struct {
 	Lines int    `json:"lines,omitempty" jsonschema:"lines (default 120, max 400)"`
 }
 
-// ChatSearchInput is search_chats' arguments: words to find in past chats
-// and the optional switches for tool data, side chats and the hit limit.
+// ChatSearchInput is search_chats' arguments: words to find in past chats,
+// or a chat id with a turn range to read those turns in full, plus the
+// optional switches for tool data, context blocks, side chats and the limit.
 type ChatSearchInput struct {
-	Query        string `json:"query" jsonschema:"words to find; every word must match, quote a phrase with double quotes"`
-	IncludeTools bool   `json:"include_tools,omitempty" jsonschema:"also search tool calls, results and saved outputs"`
-	IncludeSide  bool   `json:"include_side,omitempty" jsonschema:"also search side chats"`
-	Limit        int    `json:"limit,omitempty" jsonschema:"1-20 (default 10)"`
+	Query          string `json:"query,omitempty" jsonschema:"words to find; every word must match, quote a phrase with double quotes; required unless chat_id is given"`
+	ChatID         string `json:"chat_id,omitempty" jsonschema:"chat id from a search hit; read this chat's turns instead of searching"`
+	FromTurn       int    `json:"from_turn,omitempty" jsonschema:"first turn to read with chat_id (default 1)"`
+	ToTurn         int    `json:"to_turn,omitempty" jsonschema:"last turn to read with chat_id (default from_turn+2, at most 10 turns)"`
+	IncludeContext bool   `json:"include_context,omitempty" jsonschema:"keep the <context> block at the start of a user turn"`
+	IncludeTools   bool   `json:"include_tools,omitempty" jsonschema:"also search tool calls, results and saved outputs; with chat_id, add tool call and result summaries"`
+	IncludeSide    bool   `json:"include_side,omitempty" jsonschema:"also search side chats; with chat_id, allow reading a side chat"`
+	Limit          int    `json:"limit,omitempty" jsonschema:"1-20 (default 10)"`
 }
 
 // SearchInput is web_search's arguments.

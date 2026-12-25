@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"yy/internal/policy"
 )
 
 // ImpactKind names what a call does to the thing it touches: the operation
@@ -36,8 +38,16 @@ type Impact struct {
 }
 
 // Impact works out what c will do, resolving a relative file path against
-// root, the workspace the call runs in.
+// root, the workspace the call runs in. High-confidence personal data in the
+// command, query or address is masked like Call.Label.
 func (c Call) Impact(root string) Impact {
+	im := c.impact(root)
+	im.Target = policy.RedactPII(im.Target)
+	im.Path = policy.RedactPII(im.Path)
+	return im
+}
+
+func (c Call) impact(root string) Impact {
 	args := c.args()
 	im := Impact{Kind: ImpactOther, Target: oneLine(c.Arguments, 200)}
 	switch c.Name {

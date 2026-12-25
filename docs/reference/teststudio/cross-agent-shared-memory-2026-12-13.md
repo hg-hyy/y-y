@@ -1,5 +1,7 @@
 # 跨 agent 共享记忆：横向实测（2026-12-13）
 
+> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`yy-vs-teststudio-agent-compare.md`](../../yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
+
 > 目标：回答"让 Claude Code / Codex / Cursor / 自研 Agent 共用一套记忆"该选什么、代价多大。
 > 方法：**本机真装、真跑、真计时**，不是读 README 转述；跑不起来的明确标注"未实测"。
 > 原始数据：`outputs/cross-agent-memory-2026-12-13/*.json`

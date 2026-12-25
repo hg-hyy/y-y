@@ -1,5 +1,7 @@
 # 工具边界调研（2026-12-08）
 
+> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`yy-vs-teststudio-agent-compare.md`](../../yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
+
 > 对照：Claude Code 工具搜索/延迟加载、Skills 清单预算、MCP 输出限制；MAF discover/load/unload；FreeHand 极简单工具。
 > 本轮只调研，未改产品代码。
 

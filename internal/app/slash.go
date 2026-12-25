@@ -32,11 +32,14 @@ func builtinSlashItems() []slashItem {
 		{"/context", tr("Show this chat's context, tokens and cost", "查看当前聊天的上下文、Token 与费用")},
 		{"/diff", tr("List the file changes of this chat", "列出当前聊天的文件修改")},
 		{"/export", tr("Export this chat to a Markdown file", "将当前聊天导出为 Markdown 文件")},
+		{"/handover", tr("Write handover.md so another session or person can take over", "生成交接文档 handover.md，便于另一个会话或人接手")},
 		{"/compact", tr("Summarize older history to free context", "总结较早的历史以释放上下文")},
 		{"/memory", tr("Show yy's long-term memory: /memory [list|forget|tidy]", "查看 yy 的长期记忆：/memory [list|forget|tidy]")},
 		{"/remember", tr("Save a note to long-term memory: /remember <text> [global|project]", "把一段话记入长期记忆：/remember <内容> [global|project]")},
 		{"/worktree", tr("Work in a git worktree: /worktree [branch [base]|off [--force]|list]", "在独立 git 工作树中工作：/worktree [分支名 [基线]|off [--force]|list]")},
 		{"/side", tr("Quick read-only side chat with a brief of this chat: /side [question|off]", "只读侧栏对话（带当前聊天简报，不污染主线）：/side [问题|off]")},
+		{"/review", tr("Read-only code review in the side chat: /review [risk|tests|simplify] [focus]", "只读代码审查（在侧栏对话中进行）：/review [risk|tests|simplify] [关注点]")},
+		{"/recap", tr("Recap this chat locally: questions, replies, changed files", "在本地回顾当前聊天：提问、回复与改动的文件")},
 		{"/plan", tr("Read-only planning mode: /plan [on|off]", "只读规划模式：/plan [on|off]")},
 		{"/grill-me", tr("Interview you about a plan before doing it: /grill-me [on|off|topic]", "先就方案逐题追问你，不直接动手：/grill-me [on|off|主题]")},
 		{"/unsafe", tr("Turn the session-only unsafe mode on or off: /unsafe [on|off]", "开启或关闭仅本次会话的无限制模式：/unsafe [on|off]")},
@@ -152,6 +155,10 @@ func (a *app) composerKey(k ui.TextKey) bool {
 	if a.searchKey(k) {
 		return true
 	}
+	// Any key other than Up and Down ends a walk through the input history.
+	if k.Key != ui.KeyUp && k.Key != ui.KeyDown {
+		a.inputHist.reset()
+	}
 	if a.isSendKey(k.Key, k.Mods) {
 		if a.completeSlash() {
 			return true
@@ -176,11 +183,20 @@ func (a *app) composerKey(k ui.TextKey) bool {
 			return true
 		}
 	case ui.KeyUp:
+		if a.inputHist.browsing() {
+			return a.recallInput(-1)
+		}
 		if a.moveSlashSel(-1) {
 			return true
 		}
-		return a.moveAtSel(-1)
+		if a.moveAtSel(-1) {
+			return true
+		}
+		return a.recallInput(-1)
 	case ui.KeyDown:
+		if a.inputHist.browsing() {
+			return a.recallInput(1)
+		}
 		if a.moveSlashSel(1) {
 			return true
 		}

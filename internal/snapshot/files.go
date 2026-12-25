@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"yy/internal/yyignore"
 )
 
 // listWorkspace lists the files a snapshot copies, refusing workspaces too
@@ -18,12 +20,18 @@ import (
 func listWorkspace(root string) ([]File, error) {
 	var files []File
 	var total int64
+	rules := yyignore.Load(root)
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		slash := filepath.ToSlash(rel)
 		if d.IsDir() {
-			if p != root && skippedDir(d.Name()) {
+			if p != root && (skippedDir(d.Name()) || rules.Ignored(slash, true)) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -31,11 +39,10 @@ func listWorkspace(root string) ([]File, error) {
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		info, err := d.Info()
-		if err != nil {
-			return err
+		if rules.Ignored(slash, false) {
+			return nil
 		}
-		rel, err := filepath.Rel(root, p)
+		info, err := d.Info()
 		if err != nil {
 			return err
 		}
@@ -64,24 +71,26 @@ func listWorkspace(root string) ([]File, error) {
 // turn created however big they are.
 func listCurrent(root string) ([]string, error) {
 	var out []string
+	rules := yyignore.Load(root)
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
-		}
-		if d.IsDir() {
-			if p != root && skippedDir(d.Name()) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() {
-			return nil
 		}
 		rel, err := filepath.Rel(root, p)
 		if err != nil {
 			return err
 		}
-		out = append(out, filepath.ToSlash(rel))
+		slash := filepath.ToSlash(rel)
+		if d.IsDir() {
+			if p != root && (skippedDir(d.Name()) || rules.Ignored(slash, true)) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || rules.Ignored(slash, false) {
+			return nil
+		}
+		out = append(out, slash)
 		return nil
 	})
 	if err != nil {

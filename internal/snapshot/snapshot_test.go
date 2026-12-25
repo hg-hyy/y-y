@@ -655,3 +655,56 @@ func TestSnapshotSkipsPydepsFolder(t *testing.T) {
 		t.Fatalf(".pydeps file size = %d, want %d (left alone)", len(got), len(big))
 	}
 }
+
+// TestSnapshotHonorsYYIgnore checks a workspace's .yyignore leaves its
+// paths out of snapshots, turn diffs and undo, while other files keep
+// being copied and restored.
+func TestSnapshotHonorsYYIgnore(t *testing.T) {
+	root := t.TempDir()
+	store := New(t.TempDir())
+	writeFile(t, filepath.Join(root, "a.txt"), "one\n")
+	writeFile(t, filepath.Join(root, "notes", "keep.md"), "keep\n")
+	writeFile(t, filepath.Join(root, "secret", "private.txt"), "before\n")
+	writeFile(t, filepath.Join(root, "build.log"), "log\n")
+	writeFile(t, filepath.Join(root, ".yyignore"), "secret/\n*.log\n")
+	meta, err := store.Take("chat-1", 1, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, f := range meta.Files {
+		got[f.Path] = true
+	}
+	for _, want := range []string{"a.txt", "notes/keep.md", ".yyignore"} {
+		if !got[want] {
+			t.Errorf("snapshot lacks %q: %+v", want, meta.Files)
+		}
+	}
+	for _, skipped := range []string{"secret/private.txt", "build.log"} {
+		if got[skipped] {
+			t.Errorf("snapshot copied ignored %q: %+v", skipped, meta.Files)
+		}
+	}
+	writeFile(t, filepath.Join(root, "a.txt"), "two\n")
+	writeFile(t, filepath.Join(root, "secret", "private.txt"), "after\n")
+	writeFile(t, filepath.Join(root, "secret", "new.txt"), "new\n")
+	if diffs := store.Changes("chat-1", root); len(diffs) != 1 || diffs[0].Path != "a.txt" {
+		t.Fatalf("changes = %+v, want only a.txt", diffs)
+	}
+	res, ok, err := store.UndoLast("chat-1", root)
+	if err != nil || !ok {
+		t.Fatalf("UndoLast = %+v, %v, %v", res, ok, err)
+	}
+	if strings.Join(res.Restored, ",") != "a.txt" || len(res.Removed) != 0 {
+		t.Fatalf("undo touched %v / %v, want only a.txt restored", res.Restored, res.Removed)
+	}
+	if got := readFile(t, filepath.Join(root, "a.txt")); got != "one\n" {
+		t.Fatalf("a.txt = %q, want restored", got)
+	}
+	if got := readFile(t, filepath.Join(root, "secret", "private.txt")); got != "after\n" {
+		t.Fatalf("ignored file = %q, want left alone", got)
+	}
+	if got := readFile(t, filepath.Join(root, "secret", "new.txt")); got != "new\n" {
+		t.Fatalf("new ignored file = %q, want left alone", got)
+	}
+}

@@ -274,13 +274,15 @@ func (l *Ledger) Records() []Record {
 	return out
 }
 
-// WrittenSince reports whether a successful write_file, edit_file or bash
-// outcome was recorded after dup: the workspace changed since the earlier
-// call, so repeating the same call is a new action, not a duplicate side
-// effect. bash is included because a command can rewrite workspace files
-// just as well as the file tools; a failed bash outcome does not count.
-// Records are compared in ledger order rather than by timestamp, because two
-// calls can finish within the same clock tick.
+// WrittenSince reports whether a file-writing or command-running outcome
+// (write_file, edit_file, bash, bash_async, run_script, run_skill_script) was
+// recorded after dup, regardless of whether the call succeeded: a failed
+// bash may already have rewritten files before exiting non-zero. Once such
+// an outcome ran, the workspace may have changed since the earlier call, so
+// repeating the same call is a new action, not a duplicate side effect.
+// Read-only tools in between do not count, so pure repeats can still reuse a
+// recorded result. Records are compared in ledger order rather than by
+// timestamp, because two calls can finish within the same clock tick.
 func (l *Ledger) WrittenSince(dup *Record) bool {
 	if dup == nil {
 		return false
@@ -296,9 +298,11 @@ func (l *Ledger) WrittenSince(dup *Record) bool {
 		if !seen {
 			continue
 		}
-		if r := l.records[id]; r != nil && r.Phase == PhaseOutcome && !r.Failed &&
-			(r.Tool == "write_file" || r.Tool == "edit_file" || r.Tool == "bash") {
-			return true
+		if r := l.records[id]; r != nil && r.Phase == PhaseOutcome {
+			switch r.Tool {
+			case "write_file", "edit_file", "bash", "bash_async", "run_script", "run_skill_script":
+				return true
+			}
 		}
 	}
 	return false

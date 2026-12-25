@@ -1,5 +1,7 @@
 # 系统提示词语料库调研：`system_prompts_leaks`
 
+> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`yy-vs-teststudio-agent-compare.md`](../../yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
+
 **一句话结论**：这不是"泄漏截图合集"，而是一份可以量化研究大模型行为工程的语料库——最有价值的用法有两个：横向对比各家"行为规约"的写法，纵向测量提示词随版本的膨胀与漂移。仓库里还有一部分**不是泄漏，而是官方自己发布的**系统提示词，这部分可验证、可复现，价值最高。
 
 > 调研时点：本地仓库 `C:\Users\hg-hy\Desktop\github\system_prompts_leaks`，HEAD = `f954036`（2026-12-11 "Update Claude Duet system prompts"），1027 个提交。

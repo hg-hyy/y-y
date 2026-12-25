@@ -37,6 +37,7 @@ func parseHeadless(args []string) (headlessOpts, error) { return platform.ParseH
 // runHeadless is the command line entry. It returns the process exit code, or
 // -1 when the arguments are for the window.
 func runHeadless(args []string, stdin io.Reader, stdout, stderr io.Writer, cfg config) int {
+	approval.SetPIIGuard(cfg.piiGuard())
 	o, err := parseHeadless(args)
 	if errors.Is(err, errNotHeadless) {
 		return -1

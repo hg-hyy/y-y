@@ -17,7 +17,7 @@ var urlPattern = regexp.MustCompile(`(?i)\bhttps?://(?:\[[0-9a-f:.%]+\]|[^\s"'<>
 // request or copy over the network; unlike ReachesNetwork it ignores a bare
 // URL, so echoing an address is not judged as a network call.
 var networkProgramPattern = regexp.MustCompile(
-	`(?i)(\bcurl\b|\bwget\b|invoke-webrequest|invoke-restmethod|\bnc\s|\bnetcat\b|\bscp\s|\bsftp\b|\bftp\s` +
+	`(?i)(\bcurl\b|\bwget\b|\binvoke-webrequest\b|\binvoke-restmethod\b|\biwr\b|\birm\b|\bnc\s|\bnetcat\b|\bscp\s|\bsftp\b|\bftp\s` +
 		`|\bpython[0-9.]*\b|\bpy\b|\bnode\b|\bdeno\b|\bruby\b|\bphp\b|\bperl\b|\bpowershell\b|\bpwsh\b)`)
 
 // NetworkHosts lists the hosts a tool call reaches: the address of fetch_url
@@ -104,8 +104,9 @@ func hostOf(raw string) string {
 // PlaintextHTTP returns the host of a plain http:// address a call uses that
 // is not loopback, or "" when every address uses https or stays on this
 // computer. Only calls that reach the network are judged, so a printed URL
-// in an echo is not refused. A transfer program's scheme-less target (curl
-// 1.2.3.4/x) is plain http too.
+// in an echo is not refused. A transfer program's or PowerShell web cmdlet's
+// scheme-less target (curl 1.2.3.4/x, iwr host:port/x, Invoke-WebRequest -Uri
+// host:port/x) is plain http too.
 func PlaintextHTTP(name, argsJSON string) string {
 	n := norm(name)
 	switch n {

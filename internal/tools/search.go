@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"yy/internal/procjob"
+	"yy/internal/yyignore"
 )
 
 const (
@@ -78,6 +79,11 @@ func (w Workspace) Search(ctx context.Context, in RGInput) (string, error) {
 	}
 	if g := strings.TrimSpace(in.Glob); g != "" {
 		args = append(args, "--glob", g)
+	}
+	// The workspace's .yyignore adds to rg's own ignores (.gitignore,
+	// hidden files) the way it adds to snapshots and @ mentions.
+	if file, ok := yyignore.File(root); ok {
+		args = append(args, "--ignore-file", file)
 	}
 	args = append(args, "-e", pattern, "--", argPath)
 

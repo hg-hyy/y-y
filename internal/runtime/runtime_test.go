@@ -18,22 +18,27 @@ import (
 )
 
 // TestClassifyTurn names how a finished turn ended from its finish reason,
-// answer length and tool calls.
+// answer length, tool calls and whether the model reasoned.
 func TestClassifyTurn(t *testing.T) {
 	cases := []struct {
 		finish    string
 		textLen   int
 		toolCalls int
+		reasoned  bool
 		want      TurnOutcome
 	}{
-		{"stop", 12, 0, OutcomeDone},
-		{"tool_calls", 0, 2, OutcomeDone},
-		{"length", 500, 0, OutcomeTruncated},
-		{"stop", 0, 0, OutcomeEmpty},
+		{"stop", 12, 0, false, OutcomeDone},
+		{"stop", 0, 0, true, OutcomeDone},
+		{"tool_calls", 0, 2, false, OutcomeNoFinalAnswer},
+		{"stop", 0, 1, false, OutcomeNoFinalAnswer},
+		{"tool_calls", 12, 1, false, OutcomeDone},
+		{"length", 500, 0, false, OutcomeTruncated},
+		{"length", 0, 1, false, OutcomeTruncated},
+		{"stop", 0, 0, false, OutcomeEmpty},
 	}
 	for _, c := range cases {
-		if got := ClassifyTurn(c.finish, c.textLen, c.toolCalls); got != c.want {
-			t.Errorf("ClassifyTurn(%q, %d, %d) = %q, want %q", c.finish, c.textLen, c.toolCalls, got, c.want)
+		if got := ClassifyTurn(c.finish, c.textLen, c.toolCalls, c.reasoned); got != c.want {
+			t.Errorf("ClassifyTurn(%q, %d, %d, %v) = %q, want %q", c.finish, c.textLen, c.toolCalls, c.reasoned, got, c.want)
 		}
 	}
 }

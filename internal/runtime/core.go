@@ -17,7 +17,6 @@ import (
 
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
-	"github.com/openai/openai-go/v3"
 
 	"yy/internal/applog"
 	"yy/internal/approval"
@@ -39,6 +38,10 @@ type TurnLimits interface {
 	ObserveUsage(u message.UsageDetails, conv int, model string)
 	CostExceeded() bool
 	CostSpent() (spent, capMicros int64)
+	// ToolLoopStopped reports whether the harness ended the turn's tool loop
+	// (tool budget used up or a repeated call blocked), so the core does not
+	// ask the model for another reply afterwards.
+	ToolLoopStopped() bool
 }
 
 // Core is one run's wiring: what the app hands the turn core so it can run a
@@ -141,6 +144,11 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	// One approval table per turn: a dialog answer is bound to the exact call
 	// (tool and arguments), expires, and is used up when the call runs.
 	ctx = approval.WithGrants(ctx, approval.NewGrants())
+	// One truncation guard per turn: the model hooks refuse tool calls from
+	// a response cut off by the output token limit, and the continuation
+	// below reads whether any tool really ran.
+	guard := NewTruncationGuard()
+	ctx = WithTruncationGuard(ctx, guard)
 	metaBefore := store.MetaCopy()
 	hasProject := c.HasRunContext && c.Project != ""
 	// The MCP group unlocked last turn does not carry over: every turn asks
@@ -230,23 +238,26 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	lim.SetCostCap(c.CostCapMicros, cancelRun)
 	finish := ""
 	toolCalls := 0
+	reasoned := false
+	continued, retried := false, false
 	var called []string
 	var full strings.Builder
 	var think strings.Builder
+	summary := newTurnSummary(root)
 	ds, _ := sink.(DetailSink)
 	onUpdate := func(update *agent.ResponseUpdate) {
 		if update.FinishReason != "" {
 			finish = update.FinishReason
 		}
 		lim.ObserveUsage(update.Usage(), conv, c.Model)
-		reasoned := false
+		sawReasoning := false
 		for _, ct := range update.Contents {
 			switch ct := ct.(type) {
 			case *message.TextReasoningContent:
 				if ct.Text == "" {
 					continue
 				}
-				reasoned = true
+				reasoned, sawReasoning = true, true
 				think.WriteString(ct.Text)
 				if ds != nil {
 					ds.Think(think.String())
@@ -259,6 +270,7 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 				sink.Text(full.String())
 			case *message.FunctionCallContent:
 				toolCalls++
+				summary.call(ct.CallID, ct.Name, ct.Arguments)
 				if len(called) < 16 {
 					called = append(called, ct.Name)
 				}
@@ -271,6 +283,7 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 					ds.StepCall(ct.CallID, ct.Name, ct.Arguments)
 				}
 			case *message.FunctionResultContent:
+				summary.result(ct.CallID, resultText(ct.Result))
 				sink.EndStep(ct.CallID)
 				if ds != nil {
 					ds.StepResult(ct.CallID, resultText(ct.Result))
@@ -280,8 +293,9 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 		// Chat Completions providers that reason put the text in a delta
 		// field the framework does not map; read it from the raw chunk when
 		// the contents carried no reasoning of their own.
-		if !reasoned {
+		if !sawReasoning {
 			if delta := chatReasoningDelta(update.RawRepresentation); delta != "" {
+				reasoned = true
 				think.WriteString(delta)
 				if ds != nil {
 					ds.Think(think.String())
@@ -299,6 +313,7 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 		full.Reset()
 		sink.ResetText()
 		think.Reset()
+		reasoned = false
 		if ds != nil {
 			ds.ResetThink()
 		}
@@ -340,12 +355,36 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	}
 	// A reply cut off by the output token limit is asked to continue once,
 	// from where it stopped, so a half-finished answer is not left as if it
-	// were complete.
-	if err == nil && ctx.Err() == nil && finish == "length" && !lim.CostExceeded() {
+	// were complete. When a tool already ran in this turn the cut-off calls
+	// got their receipt instead, so the model is not asked again here.
+	if err == nil && ctx.Err() == nil && finish == "length" && !lim.CostExceeded() && guard.Executed() == 0 {
 		applog.Printf("model output hit the token limit (chat %d, model %s): asking it to continue once", conv, c.Model)
 		if cerr := run([]*message.Message{c.UserMessage(ContinueTurnNote, false)}); cerr != nil {
 			applog.Printf("continuation after truncation failed (chat %d): %v", conv, cerr)
 			err = cerr
+		}
+	}
+	// A reply that ran tools but wrote no answer, or one that was empty (no
+	// text, no tool call and no reasoning), is asked once more within the
+	// same turn: the first for a short conclusion and next step, the second
+	// with the plain empty-retry note. Neither loops: each happens at most
+	// once, and a cut-off reply keeps its own continuation above.
+	if err == nil && ctx.Err() == nil && finish != "length" && !lim.CostExceeded() && !lim.ToolLoopStopped() {
+		if full.Len() == 0 && toolCalls == 0 && !reasoned && !retried {
+			retried = true
+			applog.Printf("empty response (chat %d, model %s): retrying once", conv, c.Model)
+			if cerr := run([]*message.Message{c.UserMessage(EmptyRetryNote, false)}); cerr != nil {
+				applog.Printf("retry after an empty response failed (chat %d): %v", conv, cerr)
+				err = cerr
+			}
+		}
+		if err == nil && ctx.Err() == nil && finish != "length" && full.Len() == 0 && toolCalls > 0 && !continued {
+			continued = true
+			applog.Printf("model called tools but wrote no answer (chat %d, model %s): asking for a short conclusion once", conv, c.Model)
+			if cerr := run([]*message.Message{c.UserMessage(NoFinalAnswerNote, false)}); cerr != nil {
+				applog.Printf("continuation after tool calls failed (chat %d): %v", conv, cerr)
+				err = cerr
+			}
 		}
 	}
 	if err != nil && c.WallClock > 0 && ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
@@ -386,8 +425,18 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 		}
 		return err
 	}
-	outcome := ClassifyTurn(finish, full.Len(), toolCalls)
-	if outcome == OutcomeEmpty {
+	outcome := ClassifyTurn(finish, full.Len(), toolCalls, reasoned)
+	switch outcome {
+	case OutcomeNoFinalAnswer:
+		// The model ran tools but never wrote a conclusion: keep a
+		// deterministic summary in the transcript tail and tell the model
+		// about it on its next request, and show the summary as the reply.
+		summaryText := FinalAnswerSummary(toolCalls, summary.ok, summary.failed, summary.files)
+		store.AppendNote(summaryText)
+		store.Note(summaryText)
+		sink.Text(summaryText)
+		applog.Printf("warning: turn %d called %d tool(s) but produced no answer text (chat %d, model %s)", store.MetaCopy().Turn+1, toolCalls, conv, c.Model)
+	case OutcomeEmpty:
 		store.Note(EmptyTurnNote)
 		applog.Printf("warning: turn %d produced no text and no tool call (chat %d, model %s)", store.MetaCopy().Turn+1, conv, c.Model)
 	}
@@ -402,55 +451,6 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	c.RecordStats(store, metaBefore, outcome, time.Since(began), toolCalls, hasProject)
 	runner.Fire(ctx, hooks.EventPostTurn, root, "YY_TURN="+strconv.Itoa(turnNo))
 	return nil
-}
-
-// lastToolNote names the last tool call of a turn for the wall-clock note,
-// ", last: bash", or "" when the turn called no tool.
-func lastToolNote(called []string) string {
-	if len(called) == 0 {
-		return ""
-	}
-	return ", last: " + called[len(called)-1]
-}
-
-// repairTurn pairs every tool call in a kept turn with a result, so the next
-// request never carries an unanswered call.
-func repairTurn(items []*message.Message) []*message.Message {
-	out, _ := session.RepairItemsWith(items, session.RepairNote)
-	return out
-}
-
-// isContextOverflow reports whether a model error says the request exceeded
-// the model's context window, the case a forced summary can recover from.
-func isContextOverflow(err error) bool {
-	if err == nil {
-		return false
-	}
-	text := strings.ToLower(err.Error())
-	var apiErr *openai.Error
-	if errors.As(err, &apiErr) {
-		text += " " + strings.ToLower(apiErr.RawJSON())
-	}
-	for _, needle := range []string{
-		"context_length_exceeded", "maximum context length", "context length", "context window",
-		"too many tokens", "prompt is too long", "reduce the length of the messages",
-		"exceeds the context", "token limit", "max_tokens", "maximum number of tokens",
-	} {
-		if strings.Contains(text, needle) {
-			return true
-		}
-	}
-	return false
-}
-
-// rejectionReason says why the API refused a call, in the words the revert
-// note uses: the HTTP status and body when the service answered with one.
-func rejectionReason(err error) (reason, detail string) {
-	var apiErr *openai.Error
-	if errors.As(err, &apiErr) {
-		return fmt.Sprintf("HTTP %d", apiErr.StatusCode), apiErr.RawJSON()
-	}
-	return "stream validation", err.Error()
 }
 
 // FormatUsageCost formats a cost in micro-dollars as the meter shows it.

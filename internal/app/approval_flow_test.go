@@ -41,11 +41,14 @@ type modelTurn struct {
 	// Chat Completions provider that thinks sends it.
 	reasoning string
 	call      *modelCall
-	usage     *modelUsage
-	status    int
-	errBody   string
-	// finish is the finish_reason of a text answer; empty means "stop", and
-	// "length" scripts an answer cut off by the output token limit.
+	// calls are further tool calls streamed in the same answer after call.
+	calls   []modelCall
+	usage   *modelUsage
+	status  int
+	errBody string
+	// finish is the finish_reason of an answer; empty means "stop" for text
+	// and "tool_calls" for tool calls, and "length" scripts an answer cut
+	// off by the output token limit.
 	finish string
 	// delay holds the answer back for that long, so a test can act while
 	// the model call is still in flight (a steer, a stop).
@@ -115,10 +118,21 @@ func newFakeModel(t *testing.T, turns ...modelTurn) (*fakeModel, string) {
 				fl.Flush()
 			}
 		}
+		calls := make([]modelCall, 0, 1+len(turn.calls))
 		if turn.call != nil {
-			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":null}]}`+"\n\n",
-				turn.call.id, turn.call.name, turn.call.args)
-			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n")
+			calls = append(calls, *turn.call)
+		}
+		calls = append(calls, turn.calls...)
+		if len(calls) > 0 {
+			for i, c := range calls {
+				write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":%d,"id":%q,"type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":null}]}`+"\n\n",
+					i, c.id, c.name, c.args)
+			}
+			finish := turn.finish
+			if finish == "" {
+				finish = "tool_calls"
+			}
+			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":%q}]}`+"\n\n", finish)
 		} else {
 			if turn.reasoning != "" {
 				write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{"reasoning_content":%q},"finish_reason":null}]}`+"\n\n", turn.reasoning)
@@ -230,7 +244,10 @@ func contentText(v any) string {
 // done, or fails the test.
 func waitTurnDone(t *testing.T, tt *ui.Tester, a *app, wantTurns int) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	// A generous ceiling only caps pathological stalls: the loop returns as
+	// soon as the turn is done and its visible text settles, and on a heavily
+	// loaded machine UI reveal ticks can take well over 15s to settle.
+	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Frame()
 		turns := a.turns.Peek()

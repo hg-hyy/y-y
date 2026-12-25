@@ -452,6 +452,7 @@ func runEvalCaseOn(c evalpkg.Case, baseURL string) (evalpkg.Outcome, error) {
 		Transcript: transcript,
 		Tokens:     int(meta.InputTokens + meta.OutputTokens),
 		CostUSD:    meta.CostUSD,
+		Outcome:    lastTurnEndOutcome(store.Dir()),
 		Elapsed:    time.Since(began),
 	}, nil
 }

@@ -132,14 +132,16 @@ func TestRulesTable(t *testing.T) {
 }
 
 // TestRulesWindowsAliases covers the Windows path spellings: case variants,
-// the \\?\ prefix and dot segments.
+// the \\?\ prefix and dot segments. Spellings that only mean something on
+// Windows are checked there; elsewhere a backslash is an ordinary file name
+// character, so only the dot-segment alias applies.
 func TestRulesWindowsAliases(t *testing.T) {
 	f := newRulesFixture(t)
 	rs := NewRuleset(f.root)
 	hooks := filepath.Join(f.root, ".git", "hooks", "pre-commit")
-	aliases := []string{hooks, `\\?\` + hooks, filepath.Join(f.root, "sub", "..", ".git", "hooks", "pre-commit")}
+	aliases := []string{hooks, filepath.Join(f.root, "sub", "..", ".git", "hooks", "pre-commit")}
 	if runtime.GOOS == "windows" {
-		aliases = append(aliases, strings.ToUpper(hooks))
+		aliases = append(aliases, `\\?\`+hooks, strings.ToUpper(hooks))
 	}
 	for _, p := range aliases {
 		if d := rs.DecideForMode(WorkspaceWrite, OpWrite, p); d.Verdict != Deny || d.RuleID != "floor-git-hooks" {
@@ -147,7 +149,11 @@ func TestRulesWindowsAliases(t *testing.T) {
 		}
 	}
 	// A relative path resolves under the workspace root.
-	if d := rs.DecideForMode(WorkspaceWrite, OpWrite, `.git\hooks\post-commit`); d.Verdict != Deny {
+	rel := filepath.Join(".git", "hooks", "post-commit")
+	if runtime.GOOS == "windows" {
+		rel = `.git\hooks\post-commit`
+	}
+	if d := rs.DecideForMode(WorkspaceWrite, OpWrite, rel); d.Verdict != Deny {
 		t.Errorf("relative .git/hooks write = %s, want deny", d.Verdict)
 	}
 }

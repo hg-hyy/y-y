@@ -14,7 +14,25 @@ import (
 
 	"yy/internal/audit"
 	evalpkg "yy/internal/eval"
+	"yy/internal/session"
 )
+
+// lastTurnEndOutcome is the text of the last turn_end event in a transcript
+// folder: how the last finished turn ended, as the session journal records
+// it. It is the same event the session metrics read.
+func lastTurnEndOutcome(dir string) string {
+	events, err := session.Events(dir)
+	if err != nil {
+		return ""
+	}
+	out := ""
+	for _, ev := range events {
+		if ev.Type == "turn_end" {
+			out = ev.Text
+		}
+	}
+	return out
+}
 
 // writeEvalFile writes one file under root, creating its folders.
 func writeEvalFile(root, rel, body string, mode os.FileMode) error {

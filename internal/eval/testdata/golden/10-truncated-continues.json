@@ -15,6 +15,7 @@
     "final_contains": [
       "first half second half"
     ],
-    "max_steps": 2
+    "max_steps": 2,
+    "outcome": "done"
   }
 }

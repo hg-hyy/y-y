@@ -67,6 +67,9 @@ func (a *app) replyActions(t *turn) {
 			a.replyAction(func() string { return tr("Regenerate", "重新生成") }, kit.RefreshIcon, nil,
 				func() { a.regenerate(t) })
 			a.replyMore(t)
+			ui.Show(func() bool { return t.outcome != nil && t.outcome.Get() != "" }, func() {
+				a.replyContinue(t)
+			}, nil)
 			ui.Spacer()
 			a.replyUsage(t)
 		})

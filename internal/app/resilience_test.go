@@ -38,12 +38,15 @@ func callThroughResilience(t *testing.T, a *app, br *resilience.Breaker, ctx con
 }
 
 // recordSleep returns a policy whose sleeps are recorded instead of waited.
+// A fixed mid-scale Rand draw keeps the jitter factor at 1.0, so tests see
+// the plain backoff steps; the jitter itself is tested separately.
 func recordSleep(delays *[]time.Duration) resilience.Policy {
 	return resilience.Policy{
 		Sleep: func(_ context.Context, d time.Duration) error {
 			*delays = append(*delays, d)
 			return nil
 		},
+		Rand: func() float64 { return 0.5 },
 	}
 }
 
@@ -86,6 +89,32 @@ func TestReadOnlyRetriesTransientFailures(t *testing.T) {
 	}
 	if open, _ := br.Open("read_file", time.Now()); open {
 		t.Fatal("breaker opened after a success")
+	}
+}
+
+// TestReadOnlyRetryWaitsAreJittered checks the middleware sleeps for the
+// jittered wait, not the bare backoff step: a Rand draw of 0 scales the 1s
+// step down to 800ms.
+func TestReadOnlyRetryWaitsAreJittered(t *testing.T) {
+	var delays []time.Duration
+	a := &app{resilience: resilience.Policy{
+		Rand: func() float64 { return 0 },
+		Sleep: func(_ context.Context, d time.Duration) error {
+			delays = append(delays, d)
+			return nil
+		},
+	}}
+	executed := 0
+	next := func(context.Context) (any, error) {
+		executed++
+		if executed < 2 {
+			return "Error: read tcp: connection reset by peer", nil
+		}
+		return "ok", nil
+	}
+	callThroughResilience(t, a, nil, context.Background(), "c1", "read_file", `{"path":"a.txt"}`, next)
+	if len(delays) != 1 || delays[0] != 800*time.Millisecond {
+		t.Fatalf("delays = %v, want one jittered wait of 800ms", delays)
 	}
 }
 

@@ -118,3 +118,22 @@ func TestSearchErrors(t *testing.T) {
 		t.Errorf("empty pattern error = %v", err)
 	}
 }
+
+// TestSearchHonorsYYIgnore checks a workspace .yyignore leaves its paths
+// out of rg results while other files keep matching.
+func TestSearchHonorsYYIgnore(t *testing.T) {
+	ws, dir := searchWorkspace(t)
+	writeSearchFile(t, dir, ".yyignore", "sub/\n*.txt\n")
+	out, err := ws.Search(context.Background(), RGInput{Pattern: "world"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "a.go:1:hello world") {
+		t.Errorf("search result %q lacks a.go", out)
+	}
+	for _, skipped := range []string{"note.txt", "b.go"} {
+		if strings.Contains(out, skipped) {
+			t.Errorf("search result %q lists ignored %q", out, skipped)
+		}
+	}
+}

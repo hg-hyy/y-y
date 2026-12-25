@@ -40,7 +40,8 @@ func RiskFor(name, argsJSON, root string) Risk {
 	if policy.IsDangerous(n, argsJSON) || externalTool(n) || n == "ssh" {
 		return RiskHigh
 	}
-	if policy.ShellWritesOutside(n, argsJSON, root) || policy.InterpreterWrite(n, argsJSON) {
+	if policy.ShellWritesOutside(n, argsJSON, root) || policy.InterpreterWrite(n, argsJSON) ||
+		piiHits(name, argsJSON) {
 		return RiskHigh
 	}
 	if policy.IsWriteTool(n) || policy.IsCommandTool(n) ||

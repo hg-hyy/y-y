@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"yy/internal/approval"
 	"yy/internal/charset"
 	"yy/internal/guard"
 	"yy/internal/policy"
@@ -250,6 +251,29 @@ func checkFetchRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
+type fetchAskAllowKey struct{}
+
+// WithFetchAskAllowed records that an "ask" network rule has already been
+// resolved to allow for this fetch without a per-URL dialog (for example in
+// unsafe mode, where "ask" rules never prompt).
+func WithFetchAskAllowed(ctx context.Context) context.Context {
+	return context.WithValue(ctx, fetchAskAllowKey{}, true)
+}
+
+// WithFetchAskPromptRequired overrides any ambient dialog approval on ctx
+// for a fetch that has no per-URL approval dialog of its own (such as a fetch
+// issued inside run_script), so an "ask" network rule is refused there.
+func WithFetchAskPromptRequired(ctx context.Context) context.Context {
+	return context.WithValue(ctx, fetchAskAllowKey{}, false)
+}
+
+func fetchAskAllowed(ctx context.Context) bool {
+	if allowed, ok := ctx.Value(fetchAskAllowKey{}).(bool); ok {
+		return allowed
+	}
+	return approval.PersonApproved(ctx)
+}
+
 // FetchText reads a page or a text file at an http(s) address, as text.
 func FetchText(ctx context.Context, rawURL string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
@@ -262,11 +286,13 @@ func FetchText(ctx context.Context, rawURL string) (string, error) {
 	if policy.PlaintextURL(u.String()) {
 		return "", fmt.Errorf("plain http is not allowed for %s; use https", u.Hostname())
 	}
-	// The first hop is judged by the network rules just like every redirect
-	// hop: fetch_url, browser_open and run_script's fetch share this reader,
-	// so a denied host is refused here even when no approval dialog ran.
+	// The first hop always refuses a network "deny" rule. An "ask" rule is
+	// allowed only after the person approved this call in the dialog (or in
+	// unsafe mode, where ask resolves to allow); without a dialog (bare
+	// callers, run_script fetches) ask stays refused, like redirect hops.
 	if host := policy.NormalizeHost(u.Hostname()); host != "" {
-		if verdict, id, ok := guard.DecideHost(host); ok && verdict != "allow" {
+		if verdict, id, ok := guard.DecideHost(host); ok &&
+			(verdict == "deny" || (verdict == "ask" && !fetchAskAllowed(ctx))) {
 			return "", fmt.Errorf("%s is blocked by network rule %s (%s)", host, id, verdict)
 		}
 	}

@@ -370,7 +370,50 @@ cmd/yyrelay 142 70
 # internal/app test 42738 -> 42773: TestInstructionsSwitch trims the shell note before the 1,700 budget and TestGoldenPromptVersionIgnoresShellNote locks the shell-free fingerprint.
 # internal/app prod 43635 -> 44077, test 42773 -> 43359: the diff minimap paints the file's lines, marks and view box, the viewer keeps its horizontal bar under the app's scroll bar column, and the split sides keep the share they were dragged to; added files show as pills in the composer and are sent to the model, file rows open in the system explorer, and quitting with edited documents normalizes line endings before it asks; the shortcuts are one card whose drop-downs and recorders share one width.
 # internal/app prod 44077 -> 44105, test 43359 -> 43393: the path tip brings its own card ground, the minimap marks changes with a tint and a narrow bar instead of a block, the activity strip drops its rotating copy, and the diff split folds the sidebar away for as long as it shows, widening the panel and bringing both back after.
-internal/app 44105 43393
+# internal/app test 43393 -> 43403: B0 CI green - TestArtifactScriptMenu takes its project from tempProjectDir so a long race run cannot pick up another test's project.
+# internal/app prod 44105 -> 44316, test 43403 -> 44090: B1 truncation guard middleware and continuation tests; runSink moved to runsink.go and the turn outcome notice, fallback summary and Continue action live in outcomenote.go; a tool-only turn without text and an empty reply are retried once, recorded as no_final_answer/empty with a notice and Continue, and the truncation guard refuses tool calls from cut-off replies; with tests.
+# internal/app prod 44316 -> 44481, test 44090 -> 44367: B2 retry_model transport retries a rate-limit 429 once with a Retry-After wait (capped at 10s) or a jittered 800ms-2s backoff, classifies quota 429 and 400/401/403 as not retryable, and the read-only retry wait is jittered; with tests.
+# internal/app prod 44481 -> 44543, test 44367 -> 44565: B3 write_file refuses to overwrite an existing file the chat never read (per-session read set in readsets.go, audit refused event, read_file/write_file/edit_file mark the path); an explicit dialog approval overrides it; with flow tests.
+# internal/app test 44565 -> 44851: B4 security commitments assert behavior - TestSecurityCommitments drives runGitReadOnly, the worktree merge/discard dialog with the workspace lock and audit, and revertDiffHunk (guards, saved copy, audit, failed write) instead of reading gitdiff.go/worktreeflow.go/diffundo.go text; the diff undo and undo tests read the file before rewriting it.
+# internal/app prod 44543 -> 44728, test 44851 -> 45092: B5 search_chats chat_id/from_turn/to_turn turn reading (chattool_read.go) merges transcript.json and the compaction archive, strips <context> by default, caps the result at 8000 runes like read_file and saves the full range under the chat's outputs folder; describe_call names a chat read; with tests.
+# internal/app prod 44728 -> 44739, test 45092 -> 45273: B6 PII egress guard - the config pii_guard switch is wired in config.go, newApp and runHeadless, and the end-to-end dialog/audit/approvals.json test (pii_test.go) with the pii-egress commitment check.
+# internal/app prod 44739 -> 44995, test 45273 -> 45489: /handover slash command
+# (handover.go: five-section handover.md from one model call, session facts, section check,
+# atomic write and secret redaction; handover_test.go) plus audit.RedactSecrets.
+# internal/app prod 44995 -> 45007, test 45489 -> 45548: audit round-2 fixes -
+# fetch_url honours ask rules after dialog approval / unsafe (ctx fetch-ask
+# flag, run_script opts out), ledger replay regression tests after failed bash
+# and bash_async (ledger_replay_test.go), fetch ask flow tests
+# (fetchask_flow_test.go), sandbox-bash commitment runs a real sandboxed child,
+# and waitTurnDone timeout raised 15s -> 60s for loaded machines.
+# internal/app prod 45007 -> 45145, test 45548 -> 45771: the empty chat offers command pills under its cards and the composer placeholder turns over with the chat while keeping its accessible name (tips.go, empty.go, view.go); a bash command whose exit code changes within one run is marked as flaky in its result (bashflaky.go, agent.go), with tests.
+# internal/app prod 45145 -> 45327, test 45771 -> 46027: the thread floats a scroll-to-end button at its bottom while the reader is scrolled away, clicking it returns to the latest message and follows the end again (scrollend.go, ArrowDownIcon in ui/kit/icons.go); the composer's top edge drags the input taller or shorter between one line and min(320, 45% of the window), double-clicking it lets the field follow its text again (composerresize.go, view.go), with tests.
+# internal/app prod 45327 -> 45884, test 46027 -> 46557: safety and ease-of-use
+# pass against mainstream agents - the approval dialog previews the changed lines
+# of an edit_file or write_file call with secrets masked (approvalpreview.go,
+# approvaldialog.go, approvaldialog_view.go), a failed model request is retried
+# on the same model when retry_model is not configured (modelretry.go,
+# agent.go), the composer walks the last 20 sent messages with Up/Down
+# (inputhistory.go, slash.go, send.go), and the model editor offers provider
+# presets and a connection test (modelpresets.go, modeldialog.go,
+# settingsbox.go, view.go), with their tests.
+# internal/app prod 45884 -> 46150, test 46557 -> 46868: follow-up G items from
+# the gap review - each chat keeps its own unsent composer draft across
+# switches (conversations.go), /review opens the read-only side chat with a
+# review brief and presets (reviewcmd.go, chat.go, slash.go), /recap gives a
+# local recap of questions, replies and changed files (recapcmd.go), and the
+# approval preview now also notes that an existing file is saved to the file
+# history and lists the targets of a deleting shell command
+# (approvalpreview.go, approvaldialog.go), with their tests.
+# internal/app prod 46150 -> 46155, test 46868 -> 46895: send clears a slash
+# command line from the composer before it runs, so a chat left behind by
+# /fork, /review or /resume does not keep the command as its draft, with a
+# regression test (send.go, draft_test.go).
+# internal/app prod 46155 -> 46281, test 46895 -> 47086: G-06 project
+# .yyignore read by the @ file list (atref.go) and G-08 long pastes folded
+# into a counted pill that expands, removes or sends with the message
+# (images.go, send.go), with tests (atref_test.go, pastefold_test.go).
+internal/app 46281 47086
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -402,7 +445,15 @@ internal/app 44105 43393
 # on each turn context so dialog answers are bound to the exact call.
 # internal/runtime prod 2498 -> 2515, test 242 -> 316: audit fixes - FetchText
 # first-hop network rule check, rune-safe truncation, math.Mod remainder.
-internal/runtime 2515 316
+# internal/runtime prod 2515 -> 2883, test 316 -> 423: B1 truncation guard
+# (truncate.go) refuses tool calls from a cut-off reply and the core continues
+# the answer once; a reply that ran tools without an answer is asked once for
+# a conclusion and otherwise gets a deterministic fallback summary; an empty
+# reply is retried once; error helpers moved to errors.go, with tests.
+# internal/runtime prod 2883 -> 2909: fetchText first-hop ask verdict allowed
+# with fetch-ask approval in ctx (or PersonApproved) and refused under
+# run_script's prompt-required flag; deny verdicts and redirect ask still fail.
+internal/runtime 2909 423
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.
@@ -418,7 +469,8 @@ internal/platform 958 112
 # internal/ui/kit prod 389 -> 670, test 129 -> 264: dsh-Go UI borrow batch 3 -
 # light/dark palette struct with a contrast guard (contrast.go), role-named
 # icons (icons.go) and the bounded glass layer helper (glass.go), with tests.
-internal/ui/kit 670 264
+# internal/ui/kit prod 670 -> 671: ArrowDownIcon for the thread's scroll-to-end button.
+internal/ui/kit 671 264
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -503,7 +555,17 @@ internal/applog 105 95
 # expiry, denial, Guard enforcement and Bridge binding.
 # internal/approval test 2671 -> 2713: PowerShell write-verb aliases (sc/ac/clc/
 # ni/cpi/mi/rni/ri) are judged like the full cmdlets in the shell-write check.
-internal/approval 2386 2713
+# internal/approval prod 2386 -> 2408, test 2713 -> 2791: tool-registry gate -
+# neverRemember becomes an enumerable map and caps.go explicitly records the
+# zero-capability tools (search_chats/task_status/task_stop);
+# toolsurface_gate_test.go pins every registered tool to a declared capability
+# or the zeroCapTools allowlist and every never-remembered name to a real tool.
+# internal/approval prod 2408 -> 2442, test 2791 -> 2926: B3 ConsumeApproved reports whether the dialog explicitly approved this call, the guard puts that on the tool context (WithPersonApproval), and write_file honours it as an explicit overwrite; with tests.
+# internal/approval prod 2442 -> 2546, test 2926 -> 3096: B6 PII egress approval - pii.go wires the policy detector into Mode.Decide, DecideCall, DecideCaps, RememberKey, CanAlwaysAllow, ToolAllowedRule, ClassifierRule and RiskFor, masks Call.Label/Detail/Impact and adds the pii_guard switch; with tests.
+# internal/approval prod 2546 -> 2549, test 3096 -> 3146: DecideCall asks even in
+# auto mode when a shell command would delete BulkDeleteThreshold or more
+# existing files (caps.go), with tests.
+internal/approval 2549 3146
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
@@ -538,7 +600,11 @@ internal/approval 2386 2713
 # comment block above the entry (readBudgetEntries), and
 # TestWalkGoFilesCountsOnlyTrackedGoFiles pins the tracked-only count with its
 # tree-walk fallback.
-internal/archtest 357 1288
+# internal/archtest test 1288 -> 1438: toolsurface_gate_test.go
+# (TestReadmeToolTableMatchesSurface) pins the README tool table and the
+# basic-tools line to toolsurface groups (GAP-15).
+# internal/archtest test 1438 -> 1549: B4 glass/icons rules parse the AST (astscan_test.go) instead of matching source text, and TestSecurityTestsDoNotReadSourceText rejects tests that read production .go text.
+internal/archtest 357 1549
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -551,7 +617,10 @@ internal/archtest 357 1288
 # internal/audit prod 567 -> 677, test 349 -> 401: secret.go finds credential
 # segments (URL userinfo and token shapes with word boundaries) and masks them
 # unless revealed, with tests.
-internal/audit 677 401
+# internal/audit test 401 -> 403: B0 CI green - the tamper test accepts the error wording on Windows and Unix.
+# internal/audit prod 677 -> 683, test 403 -> 423: RedactSecrets split out of Sanitize so
+# /handover can mask tokens and URL credentials without collapsing lines, with a test.
+internal/audit 683 423
 # internal/charset: text decoding for fetched pages - GB2312/GBK/GB18030
 # picked from the Content-Type header or a <meta> charset in the first 2 KB,
 # any other charset read as UTF-8 (charset.go), with charset_test.go.
@@ -625,7 +694,10 @@ internal/desktop 2052 339
 # internal/eval prod 1415 -> 1518, test 1425 -> 1465: adversarial review fixes: implementation fingerprint, judge model, -repeat variance gate (F4/F10) with tests.
 # internal/eval prod 1518 -> 1520: DefaultCaseTimeout raised 60s -> 180s with the
 # longer note above it (verify cases run go test in a subprocess).
-internal/eval 1520 1465
+# internal/eval prod 1520 -> 1530, test 1465 -> 1468: B1 Expect.Outcome and
+# Outcome.Outcome record how the last turn ended, with a Check assertion and
+# the 45-no-final-answer golden case.
+internal/eval 1530 1468
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.
@@ -729,7 +801,19 @@ internal/models 189 179
 # the shared ~/.ssh/config lookup and the review-fix tests in network_test.go
 # and shellwrite_test.go cover IPv6 URLs, host aliases and scheme-less
 # transfer targets.
-internal/policy 3510 1416
+# internal/policy test 1416 -> 1461: toolsurface_gate_test.go
+# (TestToolTablesExistInRegistry) pins commandTools/shellCommandTools/writeTools
+# to the tool registry.
+# internal/policy prod 3510 -> 3828, test 1461 -> 1603: B6 high-confidence PII detector (pii.go) - ID card ISO 7064 check digit and real birth date, Luhn bank card, mainland mobile number, the explicit-egress gate and redaction; with tests.
+# internal/policy prod 3828 -> 3888: cover PowerShell Invoke-WebRequest /
+# Invoke-RestMethod / iwr / irm (and -Uri space, =, : forms with value-option
+# skipping) in plaintext HTTP and shell transfer target parsing, and add
+# tee-object to shellWriteVerbs. Web cmdlet tests stay within test budget.
+# internal/policy prod 3888 -> 4064, test 1603 -> 1701: batch-delete protection -
+# DeleteTargets, DeleteTargetFiles and BulkDeleteFiles read the paths a shell
+# command deletes (rm, Remove-Item, find -delete) and count the existing files
+# under them, capped at BulkDeleteThreshold (deletecount.go), with tests.
+internal/policy 4064 1701
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -787,7 +871,8 @@ internal/seal 192 123
 # internal/prompt test 682 -> 714: benchmarks for DefaultInstructions and full-open instructions.
 # internal/prompt prod 639 -> 671, test 714 -> 763: ShellNote and its tests.
 # internal/prompt test 763 -> 767: -UseBasicParsing assertion and the single-block decision note.
-internal/prompt 671 767
+# internal/prompt test 767 -> 771: B0 CI green - the instruction checks compare normalized line endings and accept both shell spellings.
+internal/prompt 671 771
 # internal/relay: yy's blind relay server ("yy-relay/1"): Ed25519 challenge-
 # response host registration keyed by key hash, optional shared token,
 # one-time 20s tickets handed to the host over the control connection,
@@ -856,7 +941,14 @@ internal/remoteclient 873 403
 # internal/resilience prod 613 -> 634, test 440 -> 501: audit fixes - breaker
 # half-open single probe with in-flight mark; WrittenSince counts successful
 # bash outcomes too.
-internal/resilience 634 501
+# internal/resilience prod 634 -> 669, test 501 -> 540: B2 Policy.Wait and Jitter
+# scale every read-only retry wait to 80%-120% of its backoff step, with an
+# injectable Rand, with tests.
+# internal/resilience prod 669 -> 673, test 540 -> 566: WrittenSince counts
+# completed write outcomes (write_file, edit_file, bash, bash_async, run_script,
+# run_skill_script) even when Failed, because a failed shell or script can
+# partially write files; resilience_test.go expectations and table tests updated.
+internal/resilience 673 566
 # internal/sandbox prod 175 -> 243, test 184 -> 282: N2 file-layer refusal to write
 # ~/.yy data in every mode and tests.
 # internal/sandbox prod 243 -> 393, test 282 -> 408: N8 handle-based OpenWrite
@@ -890,7 +982,8 @@ internal/resilience 634 501
 # holds in every mode, a write/delete through a link does not inherit an allow
 # rule, nested .env, gcloud config and named SSH keys are covered, with tests.
 # internal/sandbox prod 1474 -> 1563, test 993 -> 1015: adversarial review fixes: Windows junction resolution by handle (A3) with tests.
-internal/sandbox 1563 1015
+# internal/sandbox test 1015 -> 1021: B0 CI green - rule tests build paths with filepath.Join so they hold on Windows and Linux.
+internal/sandbox 1563 1021
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
 # internal/session prod 774 -> 907, test 676 -> 790: long-running harness S2
@@ -932,7 +1025,10 @@ internal/skills 722 488
 # outputs) are skipped too, in skipdirs.go so snapshot.go stays under
 # the file cap.
 # internal/snapshot prod 1421 -> 1424, test 939 -> 970: snapshots skip the .pydeps pip --target folder (and its oversized native extensions) so a dependency there neither fails the turn's snapshot nor is touched by an undo; regression test added.
-internal/snapshot 1424 970
+# internal/snapshot prod 1424 -> 1438, test 970 -> 1023: G-06 - a workspace's
+# .yyignore leaves its paths out of snapshots, turn diffs and undo
+# (files.go, changes.go), with TestSnapshotHonorsYYIgnore.
+internal/snapshot 1438 1023
 # internal/tools prod 2539 -> 2592, test 1864 -> 1980: N1 file-history workspace path checks and tests.
 # internal/tools prod 2592 -> 2656, test 1980 -> 2042: N1 signed file-history meta
 # (writeEntryMeta/listAll) and unsigned-meta refusal tests.
@@ -1000,7 +1096,12 @@ internal/snapshot 1424 970
 # tool.
 # internal/tools prod 3751 -> 3775, test 2922 -> 2948: pwsh lookup also checks the default install folders (Store WindowsApps alias and Program Files\PowerShell\7) when the process PATH does not list them, with a fallback test.
 # internal/tools test 2948 -> 2966: TimeoutFromSeconds overflow-safe clamp test.
-internal/tools 3775 2966
+# internal/tools prod 3751 -> 3782, test 2966 -> 3092: B3 ReadSet tracks the files a chat read or wrote (readset.go), Workspace.Write refuses an unread existing file unless the person explicitly approved the overwrite, and MarkRead records a path; with tests.
+# internal/tools prod 3782 -> 3787: B5 ChatSearchInput gains chat_id, from_turn, to_turn and include_context for search_chats' turn reading mode.
+# internal/tools prod 3787 -> 3793, test 3092 -> 3111: G-06 - rg adds the
+# workspace's .yyignore as an extra ignore file (search.go), with
+# TestSearchHonorsYYIgnore.
+internal/tools 3793 3111
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.
@@ -1057,7 +1158,13 @@ internal/orchestrator 1769 987
 # internal/transcript test 1026 -> 1074: ReadItems benchmark on a 100-turn transcript.
 # internal/transcript prod 1467 -> 1482, test 1074 -> 1103: audit fix -
 # ValidSessionID rejects unsafe session ids in SessionDir.
-internal/transcript 1482 1103
+# internal/transcript prod 1482 -> 1494: B1 AppendNote writes a harness note at
+# the transcript tail before EndTurn's meter line.
+# internal/transcript prod 1494 -> 1613, test 1103 -> 1233: B5 range.go reads a
+# chat's turn range merged from transcript.json and transcript.archive.jsonl
+# (ReadTurnRange), and owns TurnNumbers, StripContextBlock and ShownPrompt so
+# the window, search and range reads number turns the same way; with tests.
+internal/transcript 1613 1233
 # internal/webclient: page-read HTTP client that retries once on classical
 # TLS curves after a handshake timeout and remembers the host for the rest of
 # the process, with webclient_test.go.
@@ -1068,6 +1175,10 @@ internal/webclient 131 136
 # runner ignore the low-integrity profile so it behaves the same in any shell.
 # internal/yyhome prod 330 -> 355, test 212 -> 227: audit fix - low profile
 # seeding copies the normal seal.key so seeded .sig files verify.
+# internal/yyignore baseline: reads a workspace's .yyignore (a predictable
+# subset of .gitignore) for snapshots, rg and @ mentions; read-only
+# traversal only, never a security rule, with tests.
+internal/yyignore 182 110
 internal/yyhome 355 227
 # internal/workspacelock baseline: one writer per folder across chats and
 # processes (OS lock file under the state dir), with tests.

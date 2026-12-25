@@ -179,7 +179,10 @@ func evidenceRefOf(name, args string) string {
 	case "search_chats":
 		var in tools.ChatSearchInput
 		if json.Unmarshal([]byte(args), &in) == nil {
-			return strings.TrimSpace(in.Query)
+			if q := strings.TrimSpace(in.Query); q != "" {
+				return q
+			}
+			return strings.TrimSpace(in.ChatID)
 		}
 	case "memory_read":
 		var in memoryReadInput

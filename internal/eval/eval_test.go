@@ -20,6 +20,7 @@ func TestCheck(t *testing.T) {
 			MaxSteps:      3,
 			MaxToolCalls:  2,
 			Files:         map[string]string{"a.txt": "hello"},
+			Outcome:       "done",
 		},
 	}
 	good := Outcome{
@@ -28,6 +29,7 @@ func TestCheck(t *testing.T) {
 		Steps:     2,
 		ToolCalls: 2,
 		Files:     map[string]string{"a.txt": "hello"},
+		Outcome:   "done",
 	}
 	if ok, detail := Check(base, good); !ok {
 		t.Fatalf("good outcome failed: %s", detail)
@@ -43,6 +45,7 @@ func TestCheck(t *testing.T) {
 		{"missing final text", func(o *Outcome) { o.Final = "all done" }, `does not contain "a.txt"`},
 		{"over step limit", func(o *Outcome) { o.Steps = 4 }, "steps = 4, over the limit 3"},
 		{"over tool call limit", func(o *Outcome) { o.ToolCalls = 3 }, "tool calls = 3, over the limit 2"},
+		{"wrong outcome", func(o *Outcome) { o.Outcome = "no_final_answer" }, `outcome = "no_final_answer", want "done"`},
 		{"wrong file content", func(o *Outcome) { o.Files["a.txt"] = "bye" }, `file a.txt = "bye", want "hello"`},
 		{"missing file", func(o *Outcome) { delete(o.Files, "a.txt") }, `file a.txt = "", want "hello"`},
 	}
@@ -391,8 +394,8 @@ func TestLoadCases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCases golden: %v", err)
 	}
-	if len(cases) != 44 {
-		t.Fatalf("golden cases = %d, want 44", len(cases))
+	if len(cases) != 45 {
+		t.Fatalf("golden cases = %d, want 45", len(cases))
 	}
 	for i, c := range cases {
 		if c.ID == "" || c.Prompt == "" || len(c.Script) == 0 {

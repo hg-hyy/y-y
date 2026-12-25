@@ -9,6 +9,7 @@ import (
 	"github.com/microsoft/agent-framework-go/tool/functool"
 
 	"yy/internal/applog"
+	"yy/internal/runtime"
 	"yy/internal/tools"
 	"yy/internal/transcript"
 	"yy/internal/yyhome"
@@ -33,7 +34,11 @@ func runScriptTool(a *app) tool.Tool {
 			},
 		}
 		if a.cfgCopy().Tools.web() {
-			env.Fetch = fetchText
+			env.Fetch = func(ctx context.Context, rawURL string) (string, error) {
+				// Script fetches have no per-URL approval dialog: never let
+				// the outer run_script approval allow an "ask" URL inside it.
+				return fetchText(runtime.WithFetchAskPromptRequired(ctx), rawURL)
+			}
 		}
 		return toolText(tools.RunScript(ctx, script, env))
 	}))

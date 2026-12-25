@@ -106,9 +106,13 @@ func ToolCaps(name, argsJSON string) Capability {
 		return CapScreen
 	case strings.HasPrefix(n, "mcp__"):
 		return CapExec | CapNet
-	case n == "calculate" || n == "now" || n == "ask_user" || n == "request_tools" || n == "open_artifact":
+	case n == "calculate" || n == "now" || n == "ask_user" || n == "request_tools" || n == "open_artifact" ||
+		n == "search_chats" || n == "task_status" || n == "task_stop":
 		// request_tools runs nothing itself: it lists or unlocks one MCP
-		// group, and each of that group's tools asks on its own.
+		// group, and each of that group's tools asks on its own. search_chats
+		// only scans transcripts. task_status reads and task_stop stops
+		// background tasks the assistant itself started; none of them touch
+		// files, run a new command or reach the network.
 		return 0
 	case n == "library_add":
 		return CapFSWrite | CapNet
@@ -146,6 +150,9 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 	if m != Unsafe && fetchURLSecrets(name, argsJSON) {
 		return Decision{Verdict: Ask, Reason: fetchSecretsReason}
 	}
+	if d, ok := piiEgressAsk(m, name, argsJSON); ok {
+		return d
+	}
 	if d, ok := guardListDecision(m, name, argsJSON); ok {
 		return d
 	}
@@ -173,6 +180,9 @@ func DecideCall(m Mode, name, argsJSON string, ws sandbox.WorkspaceInfo) Decisio
 				return Decision{Verdict: Deny, Reason: reason}
 			}
 			return Decision{Verdict: Ask, Reason: reason}
+		}
+		if n := policy.BulkDeleteFiles(name, argsJSON, ws.Root); n >= policy.BulkDeleteThreshold {
+			return Decision{Verdict: Ask, Reason: fmt.Sprintf("this command deletes at least %d files; confirm before it runs (the turn's snapshot can still undo the change with /undo)", n)}
 		}
 	}
 	if op, p, ok := pathCall(name, argsJSON); ok {
@@ -227,6 +237,9 @@ func ruleReason(d sandbox.Decision) string {
 func DecideCaps(m Mode, caps Capability, name, argsJSON string) Decision {
 	if m != Unsafe && fetchURLSecrets(name, argsJSON) {
 		return Decision{Verdict: Ask, Reason: fetchSecretsReason}
+	}
+	if d, ok := piiEgressAsk(m, name, argsJSON); ok {
+		return d
 	}
 	if caps.Has(CapMeta) {
 		return Decision{Verdict: Deny, Reason: "this call would change yy's own metadata, which no mode allows"}
@@ -306,7 +319,8 @@ func PathRule(name, argsJSON, root string) (sandbox.Op, string, bool) {
 // allow.
 func CanAlwaysAllow(name, argsJSON, root string) bool {
 	if policy.Explain(name, argsJSON) != nil || policy.IsDangerous(name, argsJSON) ||
-		policy.ShellWritesOutside(name, argsJSON, root) || policy.InterpreterWrite(name, argsJSON) {
+		policy.ShellWritesOutside(name, argsJSON, root) || policy.InterpreterWrite(name, argsJSON) ||
+		piiHits(name, argsJSON) {
 		return false
 	}
 	if _, _, ok := PathRule(name, argsJSON, root); ok {
@@ -365,6 +379,12 @@ func MemoryGlobalWrite(name, argsJSON string, hasProject bool) bool {
 func RememberKey(name, argsJSON string) string {
 	n := strings.ToLower(strings.TrimSpace(name))
 	if !Rememberable(n) {
+		return ""
+	}
+	if piiHits(name, argsJSON) {
+		// A call that would send personal data to a network target is never
+		// remembered: its command or query holds the data itself, and a
+		// remembered key would also store that text in the approval journal.
 		return ""
 	}
 	switch n {

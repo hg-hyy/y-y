@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"yy/internal/approval"
 	"yy/internal/audit"
 	"yy/internal/desktop"
+	"yy/internal/runtime"
 	"yy/internal/tools"
 	"yy/internal/toolsurface"
 )
@@ -55,7 +57,7 @@ func (a *app) planTools() []tool.Tool {
 			Name:        "read_file",
 			Description: "Read a text file in the workspace, up to 8000 chars; use offset or tail.",
 		}, func(ctx context.Context, in tools.ReadInput) (string, error) {
-			return toolText(a.workspace(ctx).Read(in.Path, in.Offset, in.Tail))
+			return a.readFile(ctx, in)
 		})),
 		functool.MustNew(functool.Config{
 			Name:        "open_artifact",
@@ -89,6 +91,9 @@ func (a *app) planTools() []tool.Tool {
 				Description: "Read the text of an http/https page or text file.",
 				ArgName:     "url",
 			}, func(ctx context.Context, url string) (string, error) {
+				if a.approval != nil && a.mode() == approval.Unsafe {
+					ctx = runtime.WithFetchAskAllowed(ctx)
+				}
 				return toolText(fetchText(ctx, url))
 			})),
 			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
@@ -117,6 +122,18 @@ func (a *app) planTools() []tool.Tool {
 	return list
 }
 
+// readFile runs read_file and, when the read succeeds, records the path in
+// the chat's read set so write_file may later overwrite that file without
+// being refused as a blind overwrite. A failed read records nothing.
+func (a *app) readFile(ctx context.Context, in tools.ReadInput) (string, error) {
+	ws := a.workspace(ctx)
+	out, err := ws.Read(in.Path, in.Offset, in.Tail)
+	if err == nil {
+		ws.MarkRead(in.Path)
+	}
+	return toolText(out, err)
+}
+
 // toolsMinimal reports whether only the basic tools are mounted: read_file,
 // write_file, edit_file, bash and rg. Unsafe mode always mounts them, and
 // /tools on does for the session.
@@ -141,7 +158,7 @@ func (a *app) tools() []tool.Tool {
 			Name:        "read_file",
 			Description: "Read a text file in the workspace, up to 8000 chars; use offset or tail.",
 		}, func(ctx context.Context, in tools.ReadInput) (string, error) {
-			return toolText(a.workspace(ctx).Read(in.Path, in.Offset, in.Tail))
+			return a.readFile(ctx, in)
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "write_file",
@@ -150,8 +167,15 @@ func (a *app) tools() []tool.Tool {
 			ws := a.workspace(ctx)
 			out, err := ws.Write(in.Path, in.Content)
 			if err == nil {
+				// A file this chat wrote is known to it, so a later write
+				// to the same path is not a blind overwrite.
+				ws.MarkRead(in.Path)
 				a.auditEvent(ctx, audit.TypeFile, "write_file", "write", in.Path)
 				a.reportArtifact(ctx, "write_file", in.Path, in.Content, out, ws.Root)
+			} else if errors.Is(err, tools.ErrUnreadOverwrite) {
+				// The model tried to overwrite a file this chat never read:
+				// the write is refused, and the audit trail keeps the path.
+				a.auditEvent(ctx, audit.TypeFile, "write_file", "refused", in.Path)
 			}
 			return toolText(out, err)
 		})),
@@ -162,6 +186,7 @@ func (a *app) tools() []tool.Tool {
 			ws := a.workspace(ctx)
 			out, err := ws.Edit(in.Path, in.OldText, in.NewText, in.ReplaceAll)
 			if err == nil {
+				ws.MarkRead(in.Path)
 				a.auditEvent(ctx, audit.TypeFile, "edit_file", "edit", in.Path)
 				a.reportArtifact(ctx, "edit_file", in.Path, "", out, ws.Root)
 			}
@@ -211,6 +236,9 @@ func (a *app) tools() []tool.Tool {
 				Description: "Read the text of an http/https page or text file.",
 				ArgName:     "url",
 			}, func(ctx context.Context, url string) (string, error) {
+				if a.approval != nil && a.mode() == approval.Unsafe {
+					ctx = runtime.WithFetchAskAllowed(ctx)
+				}
 				return toolText(fetchText(ctx, url))
 			})),
 			tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{

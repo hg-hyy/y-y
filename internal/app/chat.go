@@ -66,8 +66,11 @@ type turn struct {
 	atts []*attachment
 	// note is a system line shown above the reply, such as the note that
 	// automatic compaction shrank the history before this answer.
-	note  *ui.Signal[string]
-	began time.Time
+	note *ui.Signal[string]
+	// outcome is how the turn ended when it left no answer (no_final_answer
+	// or empty), "" otherwise; it shows the Continue button under the reply.
+	outcome *ui.Signal[string]
+	began   time.Time
 	// firstText splits TTFT from decoding; finishedAt fixes a finished span.
 	firstText  time.Time
 	finishedAt time.Time
@@ -114,6 +117,7 @@ func (a *app) newTurnIn(c *conversation, mine bool) *turn {
 		think:     ui.NewSignal(""),
 		thinkOpen: ui.NewSignal(false),
 		note:      ui.NewSignal(""),
+		outcome:   ui.NewSignal(""),
 		began:     time.Now(),
 		start:     -1,
 		feedback:  ui.NewSignal(""),
@@ -190,6 +194,12 @@ func (a *app) command(text string) bool {
 	case "/side":
 		a.sideCommand(text, commandArg(text, fields[0]))
 		return true
+	case "/review":
+		a.reviewCommand(text, commandArg(text, fields[0]))
+		return true
+	case "/recap":
+		a.recapCommand(text)
+		return true
 	case "/plan":
 		a.planCommand(text, fields)
 		return true
@@ -198,6 +208,9 @@ func (a *app) command(text string) bool {
 		return true
 	case "/export":
 		a.exportCommand(text)
+		return true
+	case "/handover":
+		a.handoverCommand(text)
 		return true
 	case "/doctor":
 		a.doctorCommand(text)

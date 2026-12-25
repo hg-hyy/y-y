@@ -126,8 +126,8 @@
 | P1（已做） | `Check` 聚合**全部**差异（上限如 8 条），`Detail` 截断到 4k | ③ | `eval.go:226-305,411` |
 | P1（已做） | golden 增 3 条编码 case：① 写失败测试→让它过；② 改代码→跑 `go test`；③ 修 bug 先复现 | ②④ | `internal/eval/testdata/golden/` |
 | P1（已做） | `Run` 支持 per-case 超时与总预算（默认 60 s / 10 min） | ⑤ | `eval.go:351-371` |
-| P2 | 快慢分层：`verify-fast`（vet+lint+单包测试）与 `verify-full` 两个入口 | ⑤ | 新工具或脚本 + yy.md |
-| P2 | flaky 识别：同一验证命令连续两次结果不一致 → 标记并在结果里注明"疑似 flaky，勿重跑蒙过" | ④ | `limits.go` / bash 结果包装 |
+| P2（已做 2026-12-24） | 快慢分层：`verify-fast`（vet+lint+单包测试）与 `verify-full` 两个入口 | ⑤ | `scripts/verify_fast.py`、`scripts/verify_full.py`（`--list` 打印命令）+ `/init` 的 AGENTS.md 模板 |
+| P2（已做 2026-12-24） | flaky 识别：同一验证命令连续两次结果不一致 → 标记并在结果里注明"疑似 flaky，勿重跑蒙过" | ④ | `internal/app/bashflaky.go`（挂在 `runContext`，同目录同命令本次运行内退出码变化时在 bash 结果末尾标注；超时不比较，只标注不拦截） |
 
 ---
 
@@ -172,4 +172,4 @@
 - `Run` 的 `Detail` 截断到 `MaxDetailChars=4000` rune，带 `…(+N chars truncated)` 标记；覆盖 `TestRunTruncatesDetail`。
 - `Run` 支持 `Options.CaseTimeout`（默认 `DefaultCaseTimeout=60s`）与 `Options.TotalBudget`（默认 `DefaultTotalBudget=10min`）：超时用例记 `runner error: case timed out after …`，总预算耗尽后的用例记 `runner error: run budget of … exceeded …` 并不再运行；覆盖 `TestRunCaseTimeoutAndBudget`。golden 新用例另增 `44-tiers-prune`（验证 prune 层，见 long-running-harness 文档 §11）。
 
-仍未做（§5 剩余 P2）：快慢分层（`verify-fast`/`verify-full`）、flaky 识别。
+**P2 补做（2026-12-24）**：快慢分层与 flaky 识别已落地——`scripts/verify_fast.py`（gofmt、`go vet ./...`、`internal/archtest`、改动包的 `go test`，改到 `internal/app` 时只跑三项 CI 门禁测试；失败即停，`--list` 只打印命令）与 `scripts/verify_full.py`（追加 `go test ./... -timeout 30m`、mobile 测试与构建），自测 `scripts/test_verify.py`；`/init` 的 AGENTS.md 起始模板要求写明快慢两条验证命令；运行时侧 `internal/app/bashflaky.go` 对同一次运行内同目录同命令的退出码变化在结果末尾追加疑似 flaky 提示（测试 `internal/app/bashflaky_test.go`）。仍留：Judge 20 条人工标注校准、CI Linux 上新增验证用例耗时复测。

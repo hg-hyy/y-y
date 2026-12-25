@@ -398,24 +398,26 @@ func TestProjectFiles(t *testing.T) {
 // TestSkillDirs lists the person's skills always, the project's only when
 // trusted.
 func TestSkillDirs(t *testing.T) {
-	user := `C:\appdata\yy\skills`
-	got := SkillDirs(user, `C:\work\sub`, `C:\work`, false)
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	user := filepath.Join(root, "appdata", "yy", "skills")
+	got := SkillDirs(user, sub, root, false)
 	if len(got) != 1 || got[0] != user {
 		t.Fatalf("untrusted dirs = %v", got)
 	}
-	got = SkillDirs(user, `C:\work\sub`, `C:\work`, true)
+	got = SkillDirs(user, sub, root, true)
 	want := []string{
 		user,
-		filepath.Join(`C:\work`, ".agents", "skills"),
-		filepath.Join(`C:\work`, ".yy", "skills"),
-		filepath.Join(`C:\work\sub`, ".agents", "skills"),
-		filepath.Join(`C:\work\sub`, ".yy", "skills"),
+		filepath.Join(root, ".agents", "skills"),
+		filepath.Join(root, ".yy", "skills"),
+		filepath.Join(sub, ".agents", "skills"),
+		filepath.Join(sub, ".yy", "skills"),
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("trusted dirs = %v, want %v", got, want)
 	}
 	// git root == cwd: listed once.
-	got = SkillDirs(user, `C:\work`, `C:\work`, true)
+	got = SkillDirs(user, root, root, true)
 	if len(got) != 3 {
 		t.Fatalf("root==cwd dirs = %v", got)
 	}
@@ -424,25 +426,27 @@ func TestSkillDirs(t *testing.T) {
 // TestCommandDirs lists the person's commands always, the project's
 // .yy/commands only when trusted.
 func TestCommandDirs(t *testing.T) {
-	user := `C:\appdata\yy\commands`
-	got := CommandDirs(user, `C:\work\sub`, `C:\work`, false)
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	user := filepath.Join(root, "appdata", "yy", "commands")
+	got := CommandDirs(user, sub, root, false)
 	if len(got) != 1 || got[0] != user {
 		t.Fatalf("untrusted dirs = %v", got)
 	}
-	got = CommandDirs(user, `C:\work\sub`, `C:\work`, true)
+	got = CommandDirs(user, sub, root, true)
 	want := []string{
 		user,
-		filepath.Join(`C:\work`, ".yy", "commands"),
-		filepath.Join(`C:\work\sub`, ".yy", "commands"),
+		filepath.Join(root, ".yy", "commands"),
+		filepath.Join(sub, ".yy", "commands"),
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("trusted dirs = %v, want %v", got, want)
 	}
-	got = CommandDirs(user, `C:\work`, `C:\work`, true)
+	got = CommandDirs(user, root, root, true)
 	if len(got) != 2 {
 		t.Fatalf("root==cwd dirs = %v", got)
 	}
-	if got := CommandDirs("", `C:\work`, `C:\work`, true); len(got) != 1 || got[0] != filepath.Join(`C:\work`, ".yy", "commands") {
+	if got := CommandDirs("", root, root, true); len(got) != 1 || got[0] != filepath.Join(root, ".yy", "commands") {
 		t.Fatalf("no user dir = %v", got)
 	}
 	if got := CommandDirs(user, "", "", true); len(got) != 1 {

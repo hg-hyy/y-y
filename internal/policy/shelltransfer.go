@@ -72,6 +72,8 @@ func shellTransferTargets(text string, depth int) []shellTarget {
 		switch base {
 		case "curl", "wget":
 			out = append(out, transferPositional(base, args)...)
+		case "invoke-webrequest", "invoke-restmethod", "iwr", "irm":
+			out = append(out, psWebTargets(args)...)
 		case "nc", "netcat":
 			if h := transferHostArg(args, ncValueOpts); h != "" {
 				out = append(out, shellTarget{host: h, plaintext: true})
@@ -197,6 +199,62 @@ func transferPositional(program string, args []string) []shellTarget {
 		}
 		if t, ok := transferTarget(a); ok {
 			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// psWebValueOpts lists PowerShell Invoke-WebRequest / Invoke-RestMethod
+// options that take a separate value, so their value is never mistaken for
+// the request target (for example the 5 in -TimeoutSec 5 or POST in -Method
+// POST). Switch parameters without a value are deliberately absent.
+var psWebValueOpts = map[string]bool{
+	"-method": true, "-body": true, "-headers": true, "-timeoutsec": true,
+	"-contenttype": true, "-credential": true, "-proxy": true,
+	"-proxycredential": true, "-useragent": true, "-maximumredirection": true,
+	"-outfile": true, "-infile": true, "-sessionvariable": true,
+	"-authentication": true, "-token": true,
+	"-erroraction": true, "-ea": true, "-errorvariable": true, "-ev": true,
+}
+
+// psWebTargets reads the request targets of PowerShell's web cmdlets (and
+// their built-in aliases iwr / irm): -Uri in its separate, =-glued or :-glued
+// form, plus the first positional target. PowerShell treats a target without
+// a scheme such as host:port/x as plain http, which transferTarget records.
+func psWebTargets(args []string) []shellTarget {
+	var out []shellTarget
+	addArg := func(v string) {
+		if t, ok := transferTarget(v); ok {
+			out = append(out, t)
+		}
+	}
+	positionalSeen := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") && a != "-" {
+			name := strings.ToLower(a)
+			val := ""
+			hasInline := false
+			if p, v, ok := splitPSFlag(a); ok {
+				name, val, hasInline = p, v, true
+			}
+			if name == "-uri" {
+				if hasInline {
+					addArg(val)
+				} else if i+1 < len(args) {
+					i++
+					addArg(args[i])
+				}
+				continue
+			}
+			if psWebValueOpts[name] && !hasInline && i+1 < len(args) {
+				i++ // skip the option's value
+			}
+			continue
+		}
+		if !positionalSeen && a != "-" {
+			positionalSeen = true
+			addArg(a)
 		}
 	}
 	return out

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"yy/internal/ui/kit"
+	"yy/internal/yyignore"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -21,6 +22,9 @@ type atRefState struct {
 	sel   *ui.Signal[int]
 	root  string
 	files []string
+	// ignore stamps the folder's .yyignore the list was read with, so a
+	// changed ignore file reads the folder again.
+	ignore string
 }
 
 // atMaxFiles caps the file list of the @ menu, and atMaxRefs how many
@@ -48,9 +52,16 @@ func (a *app) atFiles() []string {
 	if a.atRef == nil {
 		a.atRef = &atRefState{sel: ui.NewSignal(0)}
 	}
-	if a.atRef.root == root && a.atRef.files != nil {
+	stamp := ""
+	if file, ok := yyignore.File(root); ok {
+		if info, err := os.Stat(file); err == nil {
+			stamp = fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size())
+		}
+	}
+	if a.atRef.root == root && a.atRef.ignore == stamp && a.atRef.files != nil {
 		return a.atRef.files
 	}
+	rules := yyignore.Load(root)
 	var out []string
 	visited := 0
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -63,9 +74,14 @@ func (a *app) atFiles() []string {
 		if path == root {
 			return nil
 		}
+		rel, rerr := filepath.Rel(root, path)
+		if rerr != nil {
+			return nil
+		}
+		slash := filepath.ToSlash(rel)
 		name := d.Name()
 		if d.IsDir() {
-			if strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor" || name == "__pycache__" {
+			if strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor" || name == "__pycache__" || rules.Ignored(slash, true) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -74,18 +90,15 @@ func (a *app) atFiles() []string {
 		if visited > 5000 || len(out) >= 2000 {
 			return filepath.SkipAll
 		}
-		if strings.ContainsAny(name, " \t") {
+		if strings.ContainsAny(name, " \t") || rules.Ignored(slash, false) {
 			return nil
 		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return nil
-		}
-		out = append(out, filepath.ToSlash(rel))
+		out = append(out, slash)
 		return nil
 	})
 	sort.Strings(out)
 	a.atRef.root = root
+	a.atRef.ignore = stamp
 	a.atRef.files = out
 	return out
 }

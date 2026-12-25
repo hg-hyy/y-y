@@ -399,6 +399,18 @@ func (s *Store) Note(text string) {
 	s.pending = append(s.pending, text)
 }
 
+// AppendNote appends a harness note to the end of the transcript, before the
+// meter line EndTurn writes, so the session keeps a record of what a turn
+// that ended without an answer did.
+func (s *Store) AppendNote(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	s.Items = append(s.Items, message.NewText(text))
+}
+
 // RetryMessages returns the messages the last Invoking was asked to send.
 func (s *Store) RetryMessages() []*message.Message {
 	s.mu.Lock()

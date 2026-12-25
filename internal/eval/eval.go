@@ -63,6 +63,10 @@ type Expect struct {
 	// TranscriptNotContains are substrings the saved transcript must not
 	// carry, for example the middle of a tool result the prune tier cut.
 	TranscriptNotContains []string `json:"transcript_not_contains,omitempty"`
+	// Outcome, when set, is how the last turn must have ended, as the
+	// session journal records it: "done", "truncated", "empty",
+	// "no_final_answer", "stopped", "cost_capped" or "timed_out".
+	Outcome string `json:"outcome,omitempty"`
 }
 
 // SetupOp is a file write the runner applies after a turn, so a case can
@@ -162,6 +166,9 @@ type Outcome struct {
 	Tokens int
 	// CostUSD is the run's reported cost in US dollars.
 	CostUSD float64
+	// Outcome is how the last turn ended, as the session journal recorded
+	// it in its turn_end event.
+	Outcome string
 	// Elapsed is how long the run took; zero lets Run time it.
 	Elapsed time.Duration
 }

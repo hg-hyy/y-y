@@ -134,3 +134,51 @@ func TestAtMentionNavigationAndEdges(t *testing.T) {
 		t.Fatalf("expandAtRefs missed a real file: %q", got)
 	}
 }
+
+// TestAtFilesHonorYYIgnore checks the @ file menu leaves out the paths a
+// workspace's .yyignore names, and reads the folder again once the file
+// changes.
+func TestAtFilesHonorYYIgnore(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	for _, f := range []string{"main.go", "secret/hidden.txt", "logs/out.log"} {
+		path := filepath.Join(dir, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ignore := filepath.Join(dir, ".yyignore")
+	if err := os.WriteFile(ignore, []byte("secret/\n*.log\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	trusted := true
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, _ := appInProject(t, dir, baseURL, &trusted, nil)
+	has := func(files []string, want string) bool {
+		for _, f := range files {
+			if f == want {
+				return true
+			}
+		}
+		return false
+	}
+	files := a.atFiles()
+	if !has(files, "main.go") {
+		t.Fatalf("@ files = %v, want main.go", files)
+	}
+	for _, skipped := range []string{"secret/hidden.txt", "logs/out.log"} {
+		if has(files, skipped) {
+			t.Errorf("@ files list ignored %q: %v", skipped, files)
+		}
+	}
+	// A changed .yyignore reads the folder again.
+	if err := os.WriteFile(ignore, []byte("*.log\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if files = a.atFiles(); !has(files, "secret/hidden.txt") {
+		t.Fatalf("@ files after the ignore file changed = %v, want secret/hidden.txt", files)
+	}
+}

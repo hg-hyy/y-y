@@ -83,18 +83,22 @@ func Guard(cfg GuardConfig) agent.Middleware {
 		}
 		// A call the dialog asked about runs only on the approval given for
 		// this exact call, before it expires and only once. Calls the mode or
-		// a remembered rule allowed have no grant entry and pass.
+		// a remembered rule allowed have no grant entry and pass. The
+		// explicit flag marks a call the person approved in the dialog, so a
+		// tool can tell that approval apart from an auto-allowed call.
 		grants := cfg.Grants
 		if grants == nil {
 			grants = GrantsFrom(ctx)
 		}
-		if err := grants.Consume(call); err != nil {
-			reason := "approval refused: " + err.Error()
+		explicit, gerr := grants.ConsumeApproved(call)
+		if gerr != nil {
+			reason := "approval refused: " + gerr.Error()
 			if cfg.OnRuleRefusal != nil {
 				cfg.OnRuleRefusal(ctx, call, reason)
 			}
 			return reason, nil
 		}
+		ctx = WithPersonApproval(ctx, explicit)
 		if cfg.PreTool != nil {
 			if reason, blocked := cfg.PreTool(ctx, name, inv.Arguments); blocked {
 				if cfg.OnRuleRefusal != nil {

@@ -103,12 +103,18 @@ var urlCredentials = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s:@]+:[
 // and cuts the detail to a short summary.
 func Sanitize(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
-	s = urlCredentials.ReplaceAllString(s, "${1}[redacted]@")
-	s = secretToken.ReplaceAllString(s, "[redacted]")
+	s = RedactSecrets(s)
 	if r := []rune(s); len(r) > maxDetail {
 		s = string(r[:maxDetail]) + "…"
 	}
 	return s
+}
+
+// RedactSecrets masks token-like text and URL credentials while keeping the
+// text's line breaks and length, for documents written out of a chat.
+func RedactSecrets(s string) string {
+	s = urlCredentials.ReplaceAllString(s, "${1}[redacted]@")
+	return secretToken.ReplaceAllString(s, "[redacted]")
 }
 
 // trail is what one scan of audit.jsonl found.

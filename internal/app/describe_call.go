@@ -31,6 +31,7 @@ func describeCall(name, args string) (lead, strong, tail string) {
 	var in struct {
 		URL          string   `json:"url"`
 		Query        string   `json:"query"`
+		ChatID       string   `json:"chat_id"`
 		Host         string   `json:"host"`
 		Expression   string   `json:"expression"`
 		Command      string   `json:"command"`
@@ -104,6 +105,9 @@ func describeCall(name, args string) (lead, strong, tail string) {
 		}
 		return tr("Calculated ", "计算 "), in.Expression, ""
 	case "search_chats":
+		if id := oneLineText(in.ChatID, 80); id != "" {
+			return tr("Read chat ", "读取会话 "), id, ""
+		}
 		if q := oneLineText(in.Query, 80); q != "" {
 			return tr("Searched chats for ", "搜索聊天记录 "), q, ""
 		}

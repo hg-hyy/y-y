@@ -62,7 +62,21 @@ type Workspace struct {
 	// default workspace could not be created): every file and shell call then
 	// fails with this error instead of falling back to another folder.
 	Unavailable error
+	// Reads is the chat's set of files it has read (or written) in this
+	// session; when set, Write refuses to overwrite an existing file that is
+	// not in it (ErrUnreadOverwrite). nil disables the check.
+	Reads *ReadSet
+	// ExplicitOverwrite is set when the person explicitly approved this exact
+	// call in the approval dialog: the overwrite then goes ahead even when
+	// the chat has not read the file.
+	ExplicitOverwrite bool
 }
+
+// ErrUnreadOverwrite is returned by Write when the target file already exists
+// and this chat has not read it: the model should read it first and write
+// again, or the person should explicitly confirm this overwrite in the
+// approval dialog.
+var ErrUnreadOverwrite = errors.New("file exists but was not read in this session; call read_file on it first, then write again (an overwrite the person explicitly confirms in the approval dialog is allowed)")
 
 // Err returns the reason the workspace cannot be used, or nil.
 func (w Workspace) Err() error { return w.Unavailable }
@@ -163,8 +177,23 @@ func readFrom(name, text string, offset int) (string, error) {
 	return out, nil
 }
 
+// MarkRead records that this chat read path, so write_file may overwrite it.
+// It does nothing when the workspace keeps no read set.
+func (w Workspace) MarkRead(path string) {
+	if w.Reads == nil {
+		return
+	}
+	abs, err := w.guard().Resolve(path)
+	if err != nil {
+		return
+	}
+	w.Reads.Add(abs)
+}
+
 // Write writes content to a file in the workspace, creating its folders and
-// keeping the old content in the history first.
+// keeping the old content in the history first. An existing file the chat
+// has not read is refused with ErrUnreadOverwrite unless the person
+// explicitly approved this overwrite in the approval dialog.
 func (w Workspace) Write(path, content string) (string, error) {
 	if w.Unavailable != nil {
 		return "", w.Unavailable
@@ -172,6 +201,11 @@ func (w Workspace) Write(path, content string) (string, error) {
 	abs, err := w.guard().CheckWrite(path)
 	if err != nil {
 		return "", fmt.Errorf("write refused: %w", err)
+	}
+	if w.Reads != nil && !w.ExplicitOverwrite && !w.Reads.Has(abs) {
+		if info, serr := os.Stat(abs); serr == nil && !info.IsDir() {
+			return "", fmt.Errorf("%w: %s", ErrUnreadOverwrite, path)
+		}
 	}
 	if dir := filepath.Dir(abs); dir != "" && dir != "." {
 		// Check the folder before making it: a link swapped into a parent

@@ -195,14 +195,15 @@ func (g *Grants) Release(call Call) {
 	}
 }
 
-// Consume verifies the approval for call and uses it up. A call with no
-// entry was not surfaced to the person (the mode or a rule allowed it) and
-// passes. An entry must be approved, for this exact tool and arguments, not
-// expired and not used before; any mismatch burns the entry so it cannot be
-// probed or replayed.
-func (g *Grants) Consume(call Call) error {
+// ConsumeApproved verifies the approval for call and uses it up, reporting
+// whether the person explicitly approved this call in the dialog. A call
+// with no entry was not surfaced to the person (the mode or a rule allowed
+// it): it passes and reports false. An entry must be approved, for this
+// exact tool and arguments, not expired and not used before; any mismatch
+// burns the entry so it cannot be probed or replayed.
+func (g *Grants) ConsumeApproved(call Call) (bool, error) {
 	if g == nil {
-		return nil
+		return false, nil
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -210,26 +211,55 @@ func (g *Grants) Consume(call Call) error {
 	g.pruneLocked(now)
 	e, ok := g.entries[call.CallID]
 	if !ok {
-		return nil
+		return false, nil
 	}
 	switch e.state {
 	case grantPending:
-		return ErrGrantPending
+		return false, ErrGrantPending
 	case grantDenied:
-		return ErrGrantDenied
+		return false, ErrGrantDenied
 	case grantExpired:
-		return ErrGrantExpired
+		return false, ErrGrantExpired
 	case grantUsed:
-		return ErrGrantUsed
+		return false, ErrGrantUsed
 	}
 	if !now.Before(e.expires) {
 		e.state = grantExpired
-		return ErrGrantExpired
+		return false, ErrGrantExpired
 	}
 	if e.tool != call.Name || e.hash != ArgsHash(call.Name, call.Arguments) {
 		e.state = grantDenied
-		return ErrGrantMismatch
+		return false, ErrGrantMismatch
 	}
 	e.state = grantUsed
-	return nil
+	return true, nil
+}
+
+// Consume verifies the approval for call and uses it up. A call with no
+// entry was not surfaced to the person (the mode or a rule allowed it) and
+// passes. An entry must be approved, for this exact tool and arguments, not
+// expired and not used before; any mismatch burns the entry so it cannot be
+// probed or replayed.
+func (g *Grants) Consume(call Call) error {
+	_, err := g.ConsumeApproved(call)
+	return err
+}
+
+// personApprovalKey carries whether the person explicitly approved the call
+// running under ctx in the approval dialog.
+type personApprovalKey struct{}
+
+// WithPersonApproval returns ctx marking whether the person explicitly
+// approved the call in the dialog (the dialog asked about this exact call
+// and they allowed it).
+func WithPersonApproval(ctx context.Context, approved bool) context.Context {
+	return context.WithValue(ctx, personApprovalKey{}, approved)
+}
+
+// PersonApproved reports whether the person explicitly approved the call
+// running under ctx in the dialog. A call the mode or a remembered rule
+// allowed on its own reports false.
+func PersonApproved(ctx context.Context) bool {
+	ok, _ := ctx.Value(personApprovalKey{}).(bool)
+	return ok
 }

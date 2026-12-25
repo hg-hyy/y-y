@@ -48,6 +48,7 @@ type settingsState struct {
 	eEffort  *ui.Signal[string]
 	eRetry   *ui.Signal[string]
 	eErr     *ui.Signal[string]
+	eTest    *ui.Signal[string]
 }
 
 // newSettingsState makes the sheet's signals.
@@ -67,6 +68,7 @@ func newSettingsState() *settingsState {
 		eEffort:      ui.NewSignal(""),
 		eRetry:       ui.NewSignal(""),
 		eErr:         ui.NewSignal(""),
+		eTest:        ui.NewSignal(""),
 	}
 }
 

@@ -118,6 +118,7 @@ func TestInitCopiesUserAgentsMD(t *testing.T) {
 			"Keep it simple", "smallest change",
 			"Make precise edits", "unrelated code",
 			"verifiable goal", "iterate until they pass",
+			"Name the checks", "fast command", "full one before a release",
 		} {
 			if !strings.Contains(string(project), want) {
 				t.Errorf("starter AGENTS.md is missing %q:\n%s", want, project)
