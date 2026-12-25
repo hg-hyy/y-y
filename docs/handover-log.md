@@ -2310,3 +2310,21 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l cmd internal` 空；`go build ./...` 通过；`go test ./internal/memory -count=1` 通过；`go test ./internal/app -run 'TestMemory|TestRemember|TestCompactionReinjectsContextWithMemory|TestToolsSchema|TestToolSchema|TestDefaultSurfaceBudget|TestSettingsMemory' -count=1` 通过；`go test ./internal/archtest -count=1` 全绿；变异探针 4 项（去掉 `checkSource`、去掉 `Write` 的 `archiveVersion`、去掉 `memory_write` 的 `VerifyProvenance`、首条消息改回 `contextBlock`）均先 RED 后还原 GREEN；`python scripts/verify_fast.py` → `ok (5 checks)`。
 
 **遗留**：阶段 3（P0-7 diff 体验）待开工；`C://Users//Administrator//Desktop//yy` 目录 Low 标签、`tools.install` 开关、`stash@{0}` 保持待用户决定。
+
+## §160 2026-12-25 阶段 3：变更与 diff 体验（P0-7）
+
+**起因**：外部调研真收益评估排定的开发计划阶段 3（P0-7）：Edit/Write 聊天内联折叠 diff、改动构成悬停分类、回复后变更清单显示目录 + 逐文件计数 + 点击直达、行级引用一键发回 composer。
+
+**改动**：
+- 内联 diff（新 `internal/app/inlinediff.go`）：`inlineDiffLines(oldText, newText, max)` 自带行级 LCS（`diffAllLines` 在 `len(old)*len(new) <= 250000` 时建 int32 表从尾回溯、同块先 removed 后 added；过大退化为公共前后缀 + 中间整块 removed/added），改动行前后保留 `inlineDiffContext=2` 行，返回最多 `inlineDiffMaxLines=20` 行与省略数；`stepInlineDiff(st)` 在文件调用步骤下方用 `ui.Show` 条件（有文件且新旧文本非空）+ `ui.DynamicOn` 渲染 `inlineDiffBlock`：头行 `kit.DiffIcon` + 文件名 + `+N`/`-N` + `diffFoldButton`（「Hide diff」/「Show diff」切换 `stepDiffFold`，初值展开），下面 `ui.ScrollView` 限高 `inlineDiffMaxHeight=360` 包住行，超过 20 行时给「… N more lines (open in panel)」按钮（`openStepFile`）；`inlineDiffRow` 每行是 `ButtonBase`（Label「Quote line N」，Tooltip「Quote this line in the composer」），显示右对齐行号、`+`/`-` 符号与 `syntaxSpans`（`editor.LanguageFor` + `Tokenize` 按 token 着色，映射 `inlineTokenColors`；新增/删除行底色 `bgDiffAdd`/`bgDiffDel`）；`quoteDiffLine(path, line, text)` 生成 `> <相对聊天根或 shortPath>:<行号> <文本截 200 rune>` 追加在输入框草稿之后并换行（`quoteFilePath` 在聊天根内取相对路径），经 `a.setComposerText` 写入。
+- 步骤详情（`chatdetail.go`、`chat.go`、`stepview.go`）：`stepDetail` 增 `OldText`/`NewText`；`fileStepChange` 改为六返回值，`write_file` 旧文本为空、`edit_file` 取 `old_text`/`new_text`，`capDiffText` 截到 `inlineDiffMaxBytes=64 KiB`（回退到 rune 边界）；`step` 增 `diffOpen *ui.Signal[bool]` 记住折叠；`stepRow` 在 note 之后、`stepDetails` 之前调用 `a.stepInlineDiff(st)`。
+- 改动构成与变更清单（新 `internal/app/changekind.go`，改 `turnchanges.go`）：`changeKindOf(p)` 按路径约定分类（generated → mock → test → docs → code → other；目录名、文件名中缀/前缀、锁文件、扩展名约 60 种），`label()` 给出中英文胶囊文字，`hint()` 给出悬停说明，`turnChangeComposition(changes)` 拼 `code 2 · test 1 · docs 1`；`fileChange` 增 `Kind`，清单每行显示文件名、`changeDirText(root, path)`（聊天根内相对目录，根外 `shortPath`，根下为空）、各自 `+N`/`-N`、类型胶囊与箭头，行 Tooltip 为类型说明 + 「Show this file's change」；标题 Tooltip 追加本轮构成。
+- 测试：新增 `internal/app/inlinediff_test.go`（行 diff 与上下文、20 行上限、步骤内联卡片展开/收起/行高 ≤360 px/点击行写入草稿、大写入 20 行截断与面板入口、引用草稿格式）与 `changekind_test.go`（24 条路径分类、构成字符串、目录文字、`turnFileChanges` 分类）。
+
+**门禁与预算**：`internal/app/chat.go` 压到 500 行内（`diffOpen` 单行注释）；`budget.txt` 带注释上调 `internal/app` prod 48298→49007 / test 49308→49733（P0-7），并补记阶段 2 新文件入库后 `internal/memory` prod 1147→1779 / test 480→961（此前上调时新文件未跟踪未计入）；`docs/generated/facts.md` 重生成。
+
+**文档同步**：`CHANGELOG.md` 0.2.2 加「Change and diff experience」一条并逐字节同步 `internal/app/changelog.md`、`internal/app/changelog.zh.md` 加对应中文条、`README.md` 界面与快捷键加「变更与 diff」一条、`docs/handover.md` 第 39 条与指针 §1–§160、本日志 §160。
+
+**验证结果**：`gofmt -l cmd internal` 空；`go build ./...` 通过；`go test ./internal/app -run 'TestInlineDiff|TestStepInlineDiff|TestQuoteDiffLine|TestChangeKind|TestTurnChange|TestTurnFileChanges|TestChangeDirText' -count=1` 通过；`go test ./internal/app -run 'TestTurn|TestStep|TestChat|TestDiff|TestFile|TestEdit|TestCompose|TestDraft|TestTrajectory|TestQuote|TestChange|TestInline|TestTimeline|TestPanel|TestArtifact|TestShellWrite|TestMinimap' -count=1` 通过（99s）；`go test ./internal/archtest -count=1` 全绿；变异探针 4 项（去掉 `stepInlineDiff` 调用、`changeKindOf` 恒返回 other、`quoteDiffLine` 不写草稿、内联 diff 上限传 0）均先 RED 后还原 GREEN；`python scripts/verify_fast.py` 见提交前记录。注：`go test ./internal/app` 默认 10 分钟超时，全量 app 套件须按 `scripts/verify_full.py` 用 `-timeout 30m`。
+
+**遗留**：阶段 4（P0-1+P0-2 审批闭环）、阶段 5（P0-3 ask-user 升级）待开工；`C://Users//Administrator//Desktop//yy` 目录 Low 标签、`tools.install` 开关、`stash@{0}` 保持待用户决定。

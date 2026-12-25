@@ -80,6 +80,7 @@ func (a *app) stepRow(st *step) {
 				Style(s.FontSize(12), s.TextColor(fgMuted), s.PaddingLeft(streamMarkCol+streamRowGap),
 					s.MaxLines(maxAskSteps*2))
 		})
+		a.stepInlineDiff(st)
 		a.stepDetails(st)
 	})
 }

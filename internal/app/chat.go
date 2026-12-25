@@ -32,7 +32,8 @@ type step struct {
 	open *ui.Signal[bool]
 	// detail carries what the call was given and answered, and for a file
 	// call the file it changed and how many lines it added and removed.
-	detail *ui.Signal[stepDetail]
+	detail   *ui.Signal[stepDetail]
+	diffOpen *ui.Signal[bool] // inline diff fold, nil until first used
 }
 
 // duration is how long the step took, or has been running.

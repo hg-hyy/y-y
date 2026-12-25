@@ -1,6 +1,6 @@
 # yy 交接文档（当前状态）
 
-> 更新：2026-12-25 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§159）在 [`handover-log.md`](handover-log.md)，只追加。
+> 更新：2026-12-25 · 本文件只写当前状态、入口、门禁与下一步；历史批次（§1–§160）在 [`handover-log.md`](handover-log.md)，只追加。
 > 相关文档：[`port-design.md`](port-design.md)（设计与阶段验收）、[`security.md`](security.md)（安全模型与诚实边界）、[`roadmap.md`](roadmap.md)（后续路线）、[`release.md`](release.md)（发布与自动更新）、[`eval-set-design.md`](eval-set-design.md)（评测集与三段协议）、[`docs-governance.md`](docs-governance.md)（docs 治理与门禁 D0–D13）、[`sandbox.md`](sandbox.md)（OS 级沙箱调研）、[`internal-app-optimization.md`](internal-app-optimization.md)（拆包路线）。
 > 使用与构建：[`../README.md`](../README.md)；工作记忆：[`../.ai-memory/project_memory.md`](../.ai-memory/project_memory.md)、[`../.ai-memory/handoff.md`](../.ai-memory/handoff.md)（2026-12-18 的快照）；近期每日工作记忆在 `.workbuddy/memory/YYYY-MM-DD.md`（本地，不入库）。
 > 代码量、工具数、测试数、依赖版本一律以 [`generated/facts.md`](generated/facts.md) 为准（门禁 D11 与现算比对），本文不手写这些数字。
@@ -159,8 +159,9 @@ yy 是用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循环由 
  36. **阶段 0：fetch_url 遵守 robots.txt 与同 host 限速（2026-12-25，`handover-log.md` §157，P0-8）**：新包 `internal/webrobots`（`*`/`yy` 组最长前缀解析、每 host 缓存 `robots.txt`、缺失/非 200/读失败放行、同 host 页面请求至少间隔 1 秒）；`internal/library` 改用共享解析并删除 `robots.go`；`internal/runtime` 的 `FetchText` 在页面请求前查 robots（命中返回 `<url> is blocked by robots.txt` 且不请求页面）并等限速槽，`run_script` 的 `fetch` 自动继承；不新增工具/工具组/默认开启，不改 prompt 与 schema 预算，不改红线与网络规则语义。
  37. **阶段 1：压缩增强（2026-12-25，`handover-log.md` §158，P0-4）**：摘要分七段（新增 Hard Facts 段），`internal/compact/facts.go` 把上一版 Constraints / Hard Facts 里被新摘要漏掉的原文值原样补回（同名条目视为更新，按段限行数与字符数）；`archive.go` 的 `WithArchivePointer` 在摘要末尾附 `<compaction_archives>` 指向聊天的 `transcript.archive.jsonl`；`clear.go` 在摘要后把较旧的大工具输出清成一行标记（保留最近一段工具输出与最近几轮，复用裁剪层已保存的路径）；`limits.go` 从「prompt too long」拒答解析真实上限（显式上限，或请求大小按 85% 计），`runtime` 的溢出分支调用 `Core.LearnLimit`，`internal/app/contextlimits.go` 收紧压缩窗口并按端点与模型持久化到 `context-limits.json`，下次构建代理直接生效；不新增工具/工具组/默认开启，不改 prompt 与 schema 预算。
  38. **阶段 2：记忆规则层（2026-12-25，`handover-log.md` §159，P0-6）**：每条记忆带来源 `source`（`user`/`tool`/`assistant`；`/remember`、设置卡片与手写无 frontmatter 为 `user`，模型只能写 `assistant`/`tool`），`internal/memory/source.go` 的写闸拒绝模型覆盖或合并 `source: user` 的笔记并计数（`/memory` 显示本次会话拒绝数）；`provenance.go` 校验笔记中的硬字面量（路径、端口、错误码、版本号与非近期年份的多位数字）须出现在来源对话（本轮 prompt + 转录里的用户消息与工具结果，不含模型回复；`internal/app/memorysource.go`）；`versions.go` 在每次覆盖、删除、整理改写前把旧版归档到 `_archive/versions/<名称>@<时间>-<序号>.md` 并以 `supersedes:` 链接，`/memory versions <名称>` 列出；`gate.go` 让 `<memory>` 块只注入与当前消息相关的笔记（名称/描述/正文命中，无命中时写明），压缩重注也按开场提问过滤；`/memory tidy` 只合并模型写入的笔记并核对合并结果溯源；不新增工具/工具组/默认开启，`memory_write` 仅多一个可选 `source` 参数。
+ 39. **阶段 3：变更与 diff 体验（2026-12-25，`handover-log.md` §160，P0-7）**：聊天里 `write_file`/`edit_file` 步骤下方显示内联 diff（`internal/app/inlinediff.go`：`inlineDiffLines` 自带 LCS 行 diff，改动行前后保留 2 行上下文，最多 20 行、最高 360 px 块内滚动并提示到面板查看；行带行号与语法着色，头行文件名 + `+N`/`-N` + 收起/展开，点击行 `quoteDiffLine` 以 `> 路径:行号 文本` 追加进输入框草稿）；`stepDetail` 增 `OldText`/`NewText`（`chatdetail.go` 的 `fileStepChange` 六返回值并截到 64 KiB），步骤 `diffOpen` 记住折叠状态；回复下方变更清单（`turnchanges.go`）每行显示相对聊天的目录（`changeDirText`）、各自的 `+N`/`-N`、类型胶囊（`changekind.go`：code / test / mock / generated / docs / other 按路径约定），标题悬停给出本轮构成（`turnChangeComposition`）；不新增工具与存储。
 
-- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§159）。
+- 历史批次、每个提交的改动明细与验收命令在 [`handover-log.md`](handover-log.md)（§1–§160）。
 
 ## 3. 未做与下一步
 

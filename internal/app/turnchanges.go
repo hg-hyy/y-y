@@ -6,6 +6,7 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -20,6 +21,9 @@ type fileChange struct {
 	Name           string
 	Added, Removed int
 	Count          int
+	// Kind is what the file is by its path, for the row's label and the
+	// header's composition tooltip.
+	Kind changeKind
 }
 
 // turnFileChanges collects the files a turn's steps changed, in the order
@@ -55,6 +59,7 @@ func turnFileChanges(steps []*step) []fileChange {
 			Added:   d.Added,
 			Removed: d.Removed,
 			Count:   1,
+			Kind:    changeKindOf(d.File),
 		})
 	}
 	return out
@@ -97,6 +102,7 @@ func (a *app) turnChangesCard(t *turn) {
 	}, func() {
 		changes := turnFileChanges(t.steps.Peek())
 		added, removed := turnChangeTotals(changes)
+		root := a.stepRoot(t)
 		fold := a.turnChangesFold(t)
 		ui.Column().Style(s.Width(s.Fill), s.Padding(9, 12), s.Radius(12),
 			s.Background(bgField), s.BorderWidth(1), s.BorderColor(fgLine), s.Gap(6)).Children(func() {
@@ -108,17 +114,22 @@ func (a *app) turnChangesCard(t *turn) {
 						for _, c := range changes {
 							change := c
 							ui.ButtonBase().Label(tr("Changes to ", "改动：")+change.Name).
-								Tooltip(tr("Show this file's change", "查看这个文件的改动")).
+								Tooltip(change.Kind.hint()+" · "+tr("Show this file's change", "查看这个文件的改动")).
 								OnClick(func() { a.openTurnFileChange(change.Path, t.num) }).
 								Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7), s.Padding(3, 6), s.MarginX(-6),
 									s.Radius(7), s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
 								Children(func() {
 									ui.Text(change.Name).Style(s.FontSize(12), s.TextColor(fgText),
-										s.Grow(1), s.MinWidth(0), s.MaxLines(1))
+										s.MaxLines(1), s.NoShrink(true))
+									ui.Text(changeDirText(root, change.Path)).Style(s.FontSize(11),
+										s.TextColor(fgFaint), s.Grow(1), s.MinWidth(0), s.MaxLines(1),
+										s.Ellipsis("…"))
 									ui.Text(fmt.Sprintf("+%d", change.Added)).
-										Style(s.FontSize(11), s.TextColor(fgStepAdd), s.MaxLines(1))
+										Style(s.FontSize(11), s.TextColor(fgStepAdd), s.MaxLines(1), s.NoShrink(true))
 									ui.Text(fmt.Sprintf("-%d", change.Removed)).
-										Style(s.FontSize(11), s.TextColor(fgDanger), s.MaxLines(1))
+										Style(s.FontSize(11), s.TextColor(fgDanger), s.MaxLines(1), s.NoShrink(true))
+									ui.Text(change.Kind.label()).Style(s.FontSize(10), s.TextColor(fgMuted),
+										s.Background(bgFieldHover), s.Padding(1, 5), s.Radius(999), s.NoShrink(true))
 									ui.Icon(kit.ChevronRightIcon).Style(s.FontSize(10), s.TextColor(fgFaint))
 								})
 						}
@@ -143,8 +154,12 @@ func (a *app) turnChangesCard(t *turn) {
 // it again.
 func (a *app) turnChangesHeader(changes []fileChange, added, removed int, fold *ui.Signal[bool]) {
 	summary := turnChangesSummary(len(changes))
+	tip := tr("Show or hide the changed files", "展开或收起改动文件")
+	if comp := turnChangeComposition(changes); comp != "" {
+		tip += " · " + comp
+	}
 	ui.ButtonBase().Label(summary).
-		Tooltip(tr("Show or hide the changed files", "展开或收起改动文件")).
+		Tooltip(tip).
 		OnClick(func() { fold.Set(!fold.Peek()) }).
 		Style(s.Width(s.Fill), s.Height(30), s.Align(s.Center), s.Gap(7), s.Padding(0), s.Radius(7),
 			s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
@@ -162,6 +177,25 @@ func (a *app) turnChangesHeader(changes []fileChange, added, removed int, fold *
 				return kit.ChevronDownIcon
 			}).Style(s.FontSize(11), s.TextColor(fgMuted))
 		})
+}
+
+// changeDirText is the folder a changed file sits in: relative to the
+// chat's root when the file is inside it, else shortened from home; empty
+// when the file is at the root itself.
+func changeDirText(root, file string) string {
+	dir := filepath.Dir(file)
+	if root != "" {
+		if rel, err := filepath.Rel(root, dir); err == nil && !strings.HasPrefix(rel, "..") {
+			if rel == "." {
+				return ""
+			}
+			return filepath.ToSlash(rel)
+		}
+	}
+	if dir == "." || dir == "" || dir == file {
+		return ""
+	}
+	return filepath.ToSlash(shortPath(dir))
 }
 
 // openTurnChanges opens the panel on its Changes tab.

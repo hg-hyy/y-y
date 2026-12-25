@@ -477,7 +477,12 @@ cmd/yyrelay 142 70
 # model notes and verifies them, /memory versions lists archived copies, and
 # compaction reinjects with the opening prompt (compactrun.go), with
 # memory_rules_test.go.
-internal/app 48298 49308
+# internal/app prod 48298 -> 49007, test 49308 -> 49733: P0-7 change and diff
+# experience - file calls show a folded inline diff (inlinediff.go), the
+# turn's change list names each file's directory and kind (changekind.go,
+# turnchanges.go), and a diff line quotes into the composer, with
+# inlinediff_test.go and changekind_test.go.
+internal/app 49007 49733
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -843,7 +848,10 @@ internal/mcp 1803 1338
 # it via supersedes (versions.go), hard literals must trace to the source
 # text (provenance.go), and the index block only lists notes relevant to the
 # message (gate.go, index.go), with tests.
-internal/memory 1147 480
+# internal/memory prod 1147 -> 1779, test 480 -> 961: the P0-6 new files
+# (entry.go, gate.go, provenance.go, source.go, versions.go and their tests)
+# were untracked when that budget was raised, so they are counted now.
+internal/memory 1779 961
 # internal/models prod 184 -> 189, test 157 -> 179: u2-flash in the builtin
 # price table (1M context) with TestU2FlashBuiltin.
 # internal/models prod 189 -> 202, test 179 -> 200: DeepSeek V4.1 Flash (and

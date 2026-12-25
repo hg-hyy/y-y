@@ -28,6 +28,9 @@ type stepDetail struct {
 	File           string
 	Added, Removed int
 	HasFile        bool
+	// OldText and NewText are the text before and after a file call, kept
+	// for the inline diff under the step (capped at inlineDiffMaxBytes).
+	OldText, NewText string
 }
 
 const (
@@ -57,8 +60,9 @@ func (a *app) stepRoot(t *turn) string {
 // the answer when it is already known.
 func callDetail(root, name, args, result string) stepDetail {
 	d := stepDetail{Args: prettyArgs(args), Result: result}
-	if file, added, removed, ok := fileStepChange(root, name, args); ok {
+	if file, added, removed, oldText, newText, ok := fileStepChange(root, name, args); ok {
 		d.File, d.Added, d.Removed, d.HasFile = file, added, removed, true
+		d.OldText, d.NewText = capDiffText(oldText), capDiffText(newText)
 	}
 	return d
 }
@@ -87,26 +91,39 @@ func clipDetail(text string, max int) string {
 	return string(r[:max]) + fmt.Sprintf(tr("\n… (%d more characters)", "\n…（还有 %d 个字符）"), len(r)-max)
 }
 
-// fileStepChange reads the file a write_file or edit_file call names and how
-// many lines it added and removed. Only the arguments are needed, so the
-// count is there as soon as the call streams.
-func fileStepChange(root, name, args string) (file string, added, removed int, ok bool) {
+// fileStepChange reads the file a write_file or edit_file call names, how
+// many lines it added and removed, and the text before and after. Only the
+// arguments are needed, so the count is there as soon as the call streams.
+func fileStepChange(root, name, args string) (file string, added, removed int, oldText, newText string, ok bool) {
 	switch name {
 	case "write_file":
 		var in tools.WriteInput
 		if json.Unmarshal([]byte(args), &in) != nil || strings.TrimSpace(in.Path) == "" {
-			return "", 0, 0, false
+			return "", 0, 0, "", "", false
 		}
-		return stepFilePath(root, in.Path), countLines(in.Content), 0, true
+		return stepFilePath(root, in.Path), countLines(in.Content), 0, "", in.Content, true
 	case "edit_file":
 		var in tools.EditInput
 		if json.Unmarshal([]byte(args), &in) != nil || strings.TrimSpace(in.Path) == "" {
-			return "", 0, 0, false
+			return "", 0, 0, "", "", false
 		}
 		added, removed = lineDelta(in.OldText, in.NewText)
-		return stepFilePath(root, in.Path), added, removed, true
+		return stepFilePath(root, in.Path), added, removed, in.OldText, in.NewText, true
 	}
-	return "", 0, 0, false
+	return "", 0, 0, "", "", false
+}
+
+// capDiffText keeps a file call's text for the inline diff under the step,
+// cut to inlineDiffMaxBytes with its tail dropped.
+func capDiffText(text string) string {
+	if len(text) <= inlineDiffMaxBytes {
+		return text
+	}
+	cut := inlineDiffMaxBytes
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
 }
 
 // stepFilePath resolves a call's path under the chat's root.
