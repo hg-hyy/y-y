@@ -2252,3 +2252,20 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l cmd internal` 空；`go vet ./internal/ossandbox` 通过；`go test ./internal/ossandbox ./internal/tools -count=1` 通过；`internal/app` 相关回归（`Test(Tool|Write|Edit|Read|Loop|Turn|Cost|Approval|Fanout|Research|Envelope|Compact|MidTurn|FailedTurn|Context|Model|Retry|ErrorBody|StringError|RateLimit|SameModel|RequestLog|Outcome)`）106.510 s 通过；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` 见提交前复跑记录。
 
 **遗留**：`C:\Users\Administrator\Desktop\yy` 目录仍带 Low 标签（是否还原由用户决定，还原命令见 S2）；`tools.install` 是否打开由用户决定；`stash@{0}` 仍保留。
+
+## §157 2026-12-25 阶段 0：fetch_url 遵守 robots.txt 与同 host 限速（P0-8）
+
+**起因**：外部调研真收益评估排定的落地计划，阶段 0（P0-8 bot 透明化最小闭环）：让 `fetch_url` 与 `library_add` 落在同一外发合规基线。
+
+**改动**：
+- 新包 `internal/webrobots`：`robots.go` 解析 `*`/`yy` 组、最长前缀胜（`Parse`/`Rules.Disallowed`）；`fetch.go` 的 `Cache` 每 host 取一次 `robots.txt` 并在进程内缓存，缺失、非 200 或读取失败一律放行；`Limiter` 保证同一 host 两次页面请求至少间隔 1 秒（`DefaultDelay`）。原 `internal/library/robots.go` 删除，`library` 改用共享解析（行为不变）。
+- `internal/runtime/tools.go` 的 `FetchText`：在网络规则与明文检查之后、请求页面之前先查 `fetchRobots.Disallowed`，命中返回 `<url> is blocked by robots.txt` 且不请求页面；页面请求前经 `fetchLimiter.Wait(u.Host)`；UA 常量 `fetchUserAgent`（`yy/0.1 (desktop agent)`）。`run_script` 的 `fetch` 复用 `FetchText`，自动继承同一策略；重定向跳保持原有网络规则与明文检查。
+- 测试：新增 `internal/webrobots/webrobots_test.go`（解析、每 host 只取一次、404/503/空/不可达放行、限速与取消）与 `internal/runtime/robots_test.go`（Disallow 拒绝且零页面请求、更长 Allow 胜、无 robots.txt 放行、同 host 间隔）；既有抓取测试（`fetch_ask_test.go`、`runtime_test.go`、`app/approval_flow_test.go`、`app/fetchask_flow_test.go`、`app/resilience_test.go`）的 httptest 处理器对 `/robots.txt` 回 404 并只统计页面请求。
+
+**门禁与预算**：`budget.txt` 新增 `internal/webrobots 190 142`；带注释上调 `internal/runtime` prod 2934→2956 / test 539→679、`internal/app` test 49179→49195；`internal/library` 降为 1924 610（test 608→610 注明导入共享包）；`docs/generated/facts.md` 重生成。
+
+**文档同步**：`docs/security.md`（网络与明文段补 fetchText 的 robots/限速说明、`fetch_url` 工具行）、`README.md` 核心组行、`CHANGELOG.md` 0.2.2 加 1 条并逐字节同步 `internal/app/changelog.md`、`internal/app/changelog.zh.md` 加对应 1 条、`docs/handover.md` 第 36 条与指针 §1–§157、本日志 §157。
+
+**验证结果**：`gofmt -l cmd internal` 空；`python scripts/verify_fast.py` ok（5 checks：vet、archtest、app 三个门禁测试、library/runtime/webrobots）；`go test ./internal/library ./internal/runtime ./internal/webrobots -count=1` 通过；`go test ./internal/app -run 'TestFetchURL|TestFetchText|TestApproval|TestApprovalDialogEndToEnd' -count=1` 通过；变异探针 2 项（去掉 robots 检查、去掉限速）均先 RED 后还原 GREEN。
+
+**遗留**：阶段 1（P0-4 压缩增强）待开工；`C://Users//Administrator//Desktop//yy` 目录 Low 标签、`tools.install` 开关、`stash@{0}` 保持待用户决定。

@@ -75,8 +75,13 @@ func TestEvalArithmetic(t *testing.T) {
 // TestFetchTextTruncatesOnRuneBoundary checks the 6000-byte cut never leaves
 // half a multi-byte character in the returned text.
 func TestFetchTextTruncatesOnRuneBoundary(t *testing.T) {
+	freshFetchPolicy(t, 0)
 	body := "a" + strings.Repeat("中", 3000)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			http.NotFound(w, r)
+			return
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, body)
 	}))

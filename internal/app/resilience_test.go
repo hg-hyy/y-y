@@ -505,6 +505,10 @@ func TestFetchURLRetriesTransientHTTPFailureEndToEnd(t *testing.T) {
 	dir := t.TempDir()
 	var hits int
 	srvHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			http.NotFound(w, r)
+			return
+		}
 		hits++
 		if hits <= 2 {
 			w.WriteHeader(http.StatusServiceUnavailable)

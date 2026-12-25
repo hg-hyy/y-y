@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"yy/internal/webclient"
+	"yy/internal/webrobots"
 )
 
 const (
@@ -137,7 +138,7 @@ func (s *Store) AddURL(ctx context.Context, rawURL string, opts AddOptions) (*Ad
 	}
 	f := &fetcher{
 		store: s, opts: opts, last: map[string]time.Time{},
-		robots: map[string]*robotsRules{},
+		robots: map[string]*webrobots.Rules{},
 		now:    now,
 		sleep:  opts.Sleep,
 	}
@@ -245,7 +246,7 @@ type fetcher struct {
 	now    func() time.Time
 	sleep  func(context.Context, time.Duration) error
 	last   map[string]time.Time
-	robots map[string]*robotsRules
+	robots map[string]*webrobots.Rules
 }
 
 // page fetches one URL and turns the body into text, a title and links.
@@ -315,7 +316,7 @@ func (f *fetcher) disallowed(ctx context.Context, u *url.URL) bool {
 	host := u.Host
 	rules, ok := f.robots[host]
 	if !ok {
-		rules = &robotsRules{}
+		rules = &webrobots.Rules{}
 		robotsURL := u.Scheme + "://" + host + "/robots.txt"
 		if err := f.wait(ctx, host); err == nil {
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, robotsURL, nil)
@@ -324,7 +325,7 @@ func (f *fetcher) disallowed(ctx context.Context, u *url.URL) bool {
 				if resp, err := f.client.Do(req); err == nil {
 					if resp.StatusCode == http.StatusOK {
 						b, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
-						rules = parseRobots(string(b))
+						rules = webrobots.Parse(string(b))
 					}
 					resp.Body.Close()
 				}
@@ -332,7 +333,7 @@ func (f *fetcher) disallowed(ctx context.Context, u *url.URL) bool {
 		}
 		f.robots[host] = rules
 	}
-	return rules.disallowed(u.Path)
+	return rules.Disallowed(u.Path)
 }
 
 func isTextExt(ext string) bool {

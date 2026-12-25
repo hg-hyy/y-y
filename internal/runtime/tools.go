@@ -22,6 +22,18 @@ import (
 	"yy/internal/guard"
 	"yy/internal/policy"
 	"yy/internal/webclient"
+	"yy/internal/webrobots"
+)
+
+// fetchUserAgent identifies yy to the sites it reads.
+const fetchUserAgent = "yy/0.1 (desktop agent)"
+
+// fetchRobots caches each host's robots.txt for the process, and
+// fetchLimiter keeps at least one second between two page requests to the
+// same host. They are package variables so tests can install fresh ones.
+var (
+	fetchRobots  = webrobots.NewCache(fetchUserAgent)
+	fetchLimiter = webrobots.NewLimiter(webrobots.DefaultDelay)
 )
 
 // FormatNumber prints a result without a needless fraction.
@@ -296,13 +308,23 @@ func FetchText(ctx context.Context, rawURL string) (string, error) {
 			return "", fmt.Errorf("%s is blocked by network rule %s (%s)", host, id, verdict)
 		}
 	}
+	// A site's robots.txt rules are honoured like library_add does: the rules
+	// are fetched once per host (a missing or unreadable robots.txt allows
+	// every path) and the page request waits its turn behind the per-host
+	// gap, so repeated fetch_url calls do not hammer one site.
+	client := webclient.New(20*time.Second, checkFetchRedirect)
+	if fetchRobots.Disallowed(ctx, client, u) {
+		return "", fmt.Errorf("%s is blocked by robots.txt", u.String())
+	}
+	if err := fetchLimiter.Wait(ctx, u.Host); err != nil {
+		return "", err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "yy/0.1 (desktop agent)")
+	req.Header.Set("User-Agent", fetchUserAgent)
 	req.Header.Set("Accept", "text/html,text/plain;q=0.9,*/*;q=0.5")
-	client := webclient.New(20*time.Second, checkFetchRedirect)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err

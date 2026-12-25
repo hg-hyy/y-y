@@ -325,6 +325,10 @@ func TestApprovalDialogEndToEnd(t *testing.T) {
 			isolateProfile(t)
 			var hits atomic.Int32
 			page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/robots.txt" {
+					http.NotFound(w, r)
+					return
+				}
 				hits.Add(1)
 				w.Header().Set("Content-Type", "text/plain")
 				_, _ = io.WriteString(w, "hello page")

@@ -461,7 +461,10 @@ cmd/yyrelay 142 70
 # now carries the same one-time next step as a failed write, naming the
 # project and sandbox ways to move the workspace (writefix.go, agent_tools.go,
 # writefix_test.go).
-internal/app 48155 49179
+# internal/app test 49179 -> 49195: fetch_url tests answer robots.txt with
+# 404 and count only page requests (approval_flow_test.go,
+# fetchask_flow_test.go, resilience_test.go).
+internal/app 48155 49195
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -509,7 +512,13 @@ internal/app 48155 49179
 # internal/runtime prod 2918 -> 2934, test 516 -> 539: the turn-done log line
 # reports the turn's own tokens (in, cached, out) through TurnLimits.TurnUsage
 # instead of the chat's running totals (core.go, turndone_test.go).
-internal/runtime 2934 539
+# internal/runtime prod 2934 -> 2956, test 539 -> 679: FetchText consults the
+# host's robots.txt (cached per host, a missing or unreadable file allows) and
+# keeps at least one second between two page requests to one host, sharing
+# internal/webrobots with library; robots_test.go covers Disallow, a longer
+# Allow, a missing robots.txt and the per-host gap, and the fetch-ask tests
+# ignore robots.txt in their page counts.
+internal/runtime 2956 679
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.
@@ -790,9 +799,11 @@ internal/guard 1032 477
 internal/hooks 435 438
 # internal/library: local research library - add a page or a file, extract
 # readable text, index and search by tags, robots.txt and URL rules
-# (fetch.go, html.go, content.go, robots.go, urls.go, store.go, item.go,
-# search.go, charset.go), with library_test.go.
-internal/library 1989 608
+# (fetch.go, html.go, content.go, urls.go, store.go, item.go, search.go,
+# charset.go), with library_test.go.
+# internal/library test 608 -> 610: the robots.txt parser moved to
+# internal/webrobots and library_test.go imports it.
+internal/library 1924 610
 # internal/mcp prod 1777 -> 1803, test 1288 -> 1338: yy_read_session drops the
 # <context> block and harness notes before truncating, with a test for a
 # context longer than the 4000-rune cap.
@@ -1247,6 +1258,10 @@ internal/transcript 1635 1233
 # TLS curves after a handshake timeout and remembers the host for the rest of
 # the process, with webclient_test.go.
 internal/webclient 131 136
+# internal/webrobots baseline: robots.txt parser and per-host cache plus the
+# limiter that keeps a gap between two page requests to one host, shared by
+# runtime.FetchText and internal/library (fetch.go, robots.go), with tests.
+internal/webrobots 190 142
 # internal/yyhome prod 140 -> 147: N2 .sig sidecar moves with migrated files.
 # internal/yyhome prod 147 -> 320, test 117 -> 212: low-integrity profile (integrity_windows.go, StateDir, settings seeding) with low_test.go.
 # internal/yyhome prod 320 -> 330: ForceNormalProfile lets the read-only eval

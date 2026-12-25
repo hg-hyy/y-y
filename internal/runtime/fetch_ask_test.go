@@ -20,6 +20,7 @@ import (
 // allowed once the person approved this call in the dialog or when the
 // caller resolved ask in unsafe mode, while "deny" is refused regardless.
 func TestFetchTextAskRuleApprovalSemantics(t *testing.T) {
+	freshFetchPolicy(t, 0)
 	home := t.TempDir()
 	for _, d := range []string{"AppData/Roaming", "AppData/Local", "Temp"} {
 		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
@@ -35,6 +36,10 @@ func TestFetchTextAskRuleApprovalSemantics(t *testing.T) {
 
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			http.NotFound(w, r)
+			return
+		}
 		hits.Add(1)
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = io.WriteString(w, "ASK_PAGE_BODY")

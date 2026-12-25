@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
+
+	"yy/internal/webrobots"
 )
 
 func TestAddFileDedupesAndIndexes(t *testing.T) {
@@ -264,9 +266,9 @@ func TestAddURLRefuses(t *testing.T) {
 }
 
 func TestRobotsAndLinkRules(t *testing.T) {
-	r := parseRobots("User-agent: other\nDisallow: /\n\nUser-agent: *\nDisallow: /private/\nAllow: /private/ok\n")
-	if !r.disallowed("/private/x") || r.disallowed("/private/ok/page") || r.disallowed("/public") {
-		t.Errorf("robots: disallowed(/private/x)=%v ok=%v public=%v", r.disallowed("/private/x"), r.disallowed("/private/ok/page"), r.disallowed("/public"))
+	r := webrobots.Parse("User-agent: other\nDisallow: /\n\nUser-agent: *\nDisallow: /private/\nAllow: /private/ok\n")
+	if !r.Disallowed("/private/x") || r.Disallowed("/private/ok/page") || r.Disallowed("/public") {
+		t.Errorf("robots: disallowed(/private/x)=%v ok=%v public=%v", r.Disallowed("/private/x"), r.Disallowed("/private/ok/page"), r.Disallowed("/public"))
 	}
 	base := mustURL(t, "https://site.example/docs/a.html")
 	if u, ok := resolveLink(base, "b.html#x", "site.example"); !ok || u.String() != "https://site.example/docs/b.html" {

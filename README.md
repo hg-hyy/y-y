@@ -56,7 +56,7 @@
 
 | 组（开关） | 工具 | 说明 |
 |---|---|---|
-| 核心（始终开启） | `read_file` `write_file` `edit_file` `bash` `open_artifact` `calculate` `rg` `search_chats` `fetch_url` `web_search` `now` `ask_user` `bash_async` `task_status` `task_stop` | 文件读写改限制在工作区内（`workspace_write` 默认），`rg` 调用本机 ripgrep；`open_artifact` 在右侧预览面板打开生成的产物；`search_chats` 跨会话搜索历史聊天与归档；`bash_async` 后台运行、结束落盘并通知，`timeout_s` 默认 1800 秒；`fetch_url` 抓整页、`web_search` 查 DuckDuckGo 结果页（无需 key），两者同受 `tools.web` 控制；`calculate` 算术、`now` 本机时间、`ask_user` 弹窗向人提问 |
+| 核心（始终开启） | `read_file` `write_file` `edit_file` `bash` `open_artifact` `calculate` `rg` `search_chats` `fetch_url` `web_search` `now` `ask_user` `bash_async` `task_status` `task_stop` | 文件读写改限制在工作区内（`workspace_write` 默认），`rg` 调用本机 ripgrep；`open_artifact` 在右侧预览面板打开生成的产物；`search_chats` 跨会话搜索历史聊天与归档；`bash_async` 后台运行、结束落盘并通知，`timeout_s` 默认 1800 秒；`fetch_url` 抓整页（遵守站点 robots.txt，同一 host 两次抓取至少间隔 1 秒）、`web_search` 查 DuckDuckGo 结果页（无需 key），两者同受 `tools.web` 控制；`calculate` 算术、`now` 本机时间、`ask_user` 弹窗向人提问 |
 | 浏览器（`tools.browser`） | `browser_open` `browser_snapshot` `browser_screenshot` `browser_click` `browser_type` `browser_eval` | 直接驱动右侧面板的 WebView2（同一页面同一标签），截图作为图片交给模型 |
 | 桌面（`tools.desktop`，仅 Windows） | `desktop_screenshot` `desktop_windows` `desktop_focus` `desktop_mouse` `desktop_keyboard` `desktop_uia` `desktop_window` `desktop_clipboard` `desktop_procs` | 整屏截取、列窗口、置前、鼠标键盘、UIA 控件树与 ref 操作、窗口控制/显示器、剪贴板、进程；每次都审批且不可记住；`Ctrl+Alt+Esc` 急停 |
 | 记忆（`tools.memory`，兼容旧 `memory.enabled`） | `memory_read` `memory_search` `memory_list` `memory_write` `memory_delete` `worklog_search` `worklog_read` `worklog_write` | 长期记忆（`~/.yy/memories/`，global + project 两个作用域）与工作记忆；写入全局作用域在任何模式都询问 |

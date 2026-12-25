@@ -1,16 +1,20 @@
-package library
+// Package webrobots reads robots.txt rules and keeps the crawl etiquette
+// yy's page fetchers share: a robots.txt cache per host and a minimum gap
+// between two page requests to the same host.
+package webrobots
 
 import "strings"
 
-// robotsRules are the Allow/Disallow prefixes for the "*" user agent.
-type robotsRules struct {
+// Rules are the Allow/Disallow prefixes of every robots.txt group that
+// names "*" (or yy).
+type Rules struct {
 	allow    []string
 	disallow []string
 }
 
-// parseRobots keeps the rules of every group that names "*" (or yy).
-func parseRobots(txt string) *robotsRules {
-	r := &robotsRules{}
+// Parse keeps the rules of every group that names "*" (or yy).
+func Parse(txt string) *Rules {
+	r := &Rules{}
 	var agents []string
 	apply := false
 	inRules := false
@@ -48,9 +52,9 @@ func parseRobots(txt string) *robotsRules {
 	return r
 }
 
-// disallowed reports whether p is blocked: the longest matching prefix wins,
+// Disallowed reports whether p is blocked: the longest matching prefix wins,
 // Allow on a tie or a longer Allow, and no match allows.
-func (r *robotsRules) disallowed(p string) bool {
+func (r *Rules) Disallowed(p string) bool {
 	best, allow := 0, true
 	for _, pre := range r.disallow {
 		if strings.HasPrefix(p, pre) && len(pre) > best {
