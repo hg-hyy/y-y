@@ -2524,6 +2524,6 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 **文档同步**：`docs/handover-log.md` 追加本节；`CHANGELOG.md`/`README.md`/`docs/handover.md` 留到批次 5 统一收口。
 
-**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试 9 项通过；回归（Side/Remote/Stop/Artifact/DeleteChat/Fork/Sessions/Grill/Plan/ModelSwitch 等）通过；变异探针 11 项先 RED 后还原 GREEN（其中 2 项首轮存活：`syncQueueOf` 不清理已取走插话被「回合结束降级」掩盖，已加「模型调用进行中队列必须已空、总调用数=2」断言；远程顺序探针改到当前会话分支后杀死）；全量分步测试结果见提交后补记。
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试 9 项通过；回归（Side/Remote/Stop/Artifact/DeleteChat/Fork/Sessions/Grill/Plan/ModelSwitch 等）通过；变异探针 11 项先 RED 后还原 GREEN（其中 2 项首轮存活：`syncQueueOf` 不清理已取走插话被「回合结束降级」掩盖，已加「模型调用进行中队列必须已空、总调用数=2」断言；远程顺序探针改到当前会话分支后杀死）；全量分步测试在提交 `666621e` 后运行：其余 44 包（`-p 2`）全部通过，`mobile` 通过，`internal/app` 单独 `-timeout 30m`（787.9 s）通过。
 
 **遗留**：队列仅内存、不跨重启（与旧实现一致）；拖拽重排不在本批。
