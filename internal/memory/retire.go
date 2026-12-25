@@ -36,6 +36,23 @@ func (s *Store) Retire(scope Scope, projectPath string, before time.Time) ([]str
 		}
 		src := filepath.Join(dir, e.Name+".md")
 		dst := filepath.Join(archive, e.Name+".md")
+		if _, statErr := os.Stat(dst); statErr == nil {
+			// An earlier retire already archived a note of this name: keep
+			// both by moving this one into the versions folder instead of
+			// overwriting the old archive.
+			raw, rerr := os.ReadFile(src)
+			if rerr != nil {
+				return moved, rerr
+			}
+			if _, aerr := archiveVersion(dir, e.Name, string(raw)); aerr != nil {
+				return moved, aerr
+			}
+			if rerr := os.Remove(src); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+				return moved, rerr
+			}
+			moved = append(moved, e.Name)
+			continue
+		}
 		if err := os.Rename(src, dst); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue

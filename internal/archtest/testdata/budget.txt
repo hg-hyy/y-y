@@ -470,7 +470,14 @@ cmd/yyrelay 142 70
 # compactor and persists the learned window per endpoint and model
 # (contextlimits.go, contextlimits_test.go), and the summary fixtures move
 # to seven sections (phase6_flow_test.go).
-internal/app 48209 49308
+# internal/app prod 48209 -> 48298: P0-6 memory rules - memory_write takes a
+# source and checks hard literals against the conversation (memorytools.go,
+# memorysource.go), the context block and injected-name metrics gate on the
+# message's relevance (context.go, usagemetrics.go), /memory tidy only merges
+# model notes and verifies them, /memory versions lists archived copies, and
+# compaction reinjects with the opening prompt (compactrun.go), with
+# memory_rules_test.go.
+internal/app 48298 49308
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -830,7 +837,13 @@ internal/mcp 1803 1338
 # internal/memory prod 641 -> 1118, test 279 -> 468: work-log day files,
 # compaction and counts (worklog.go), archive/retire (retire.go),
 # InjectedNames (index.go) and tests.
-internal/memory 1118 468
+# internal/memory prod 1118 -> 1147, test 468 -> 480: P0-6 memory rules - a
+# source gate keeps model writes from overwriting notes the person stated
+# (source.go), every overwrite or delete archives the previous copy and links
+# it via supersedes (versions.go), hard literals must trace to the source
+# text (provenance.go), and the index block only lists notes relevant to the
+# message (gate.go, index.go), with tests.
+internal/memory 1147 480
 # internal/models prod 184 -> 189, test 157 -> 179: u2-flash in the builtin
 # price table (1M context) with TestU2FlashBuiltin.
 # internal/models prod 189 -> 202, test 179 -> 200: DeepSeek V4.1 Flash (and

@@ -96,8 +96,9 @@ func nonNegative(n int64) int64 {
 
 // recordMemoryInjected appends the names of the notes the first message's
 // <memory> block lists, so the retrieval-hit metric knows what was in front
-// of the model.
-func (a *app) recordMemoryInjected(store *transcript.Store, c *conversation) {
+// of the model. The block is gated on the opening message: only the notes
+// that match it are listed and recorded.
+func (a *app) recordMemoryInjected(store *transcript.Store, c *conversation, query string) {
 	if store == nil || !a.cfg.memoryOn() {
 		return
 	}
@@ -109,7 +110,7 @@ func (a *app) recordMemoryInjected(store *transcript.Store, c *conversation) {
 	if err != nil {
 		return
 	}
-	names := memory.New(root).InjectedNames(f.project)
+	names := memory.New(root).InjectedNamesFor(f.project, query)
 	if len(names) == 0 {
 		return
 	}

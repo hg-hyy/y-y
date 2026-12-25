@@ -104,7 +104,13 @@
   改过文件或调用 ≥2 次工具的回合在聊天空闲约 45 秒（或收到下一条消息、退出 yy）时由程序自动补一条工作日志
   （任务取提问首行、结果取末条回复首行、decisions 记改动文件、cost 记调用数与耗时，不额外调用模型；模型已调用
   `worklog_write`、纯问答、plan/grill/unsafe、未信任目录都不写）。`/memory` 查看、`/memory forget` 删除、
-  `/memory tidy` 合并去重；记忆组默认关闭，在 设置 › 模型 › 工具 打开（`tools.memory`，旧字段 `memory.enabled` 仍兼容）。
+  `/memory tidy` 合并去重（只合并模型写入的笔记，并核对合并结果里的数字、路径、端口、错误码与版本号确实来自原笔记）、
+  `/memory versions <名称>` 列出归档版本；记忆组默认关闭，在 设置 › 模型 › 工具 打开（`tools.memory`，旧字段 `memory.enabled` 仍兼容）。
+- **记忆规则层**：每条笔记带来源 `source`（`user` / `tool` / `assistant`），模型写入（`memory_write`）只能写 `assistant` 或 `tool`，
+  永远不能覆盖或合并 `source: user` 的笔记（`/remember`、设置卡片与手写的无 frontmatter 笔记都是 user）；笔记里的硬字面量
+  （路径、端口、错误码、版本号与非近期年份的多位数字）必须出现在写入它的对话里（用户消息与工具结果，不含模型自己的回复），
+  否则拒绝并指出缺失值；每次覆盖、删除或整理改写前先把旧版归档到 `_archive/versions/` 并用 `supersedes:` 行链接；
+  `<memory>` 块只注入与当前消息相关的笔记（名称、描述或正文命中），无命中时写明「没有匹配的笔记」而不硬凑 4 KB 索引。
 - **定时任务**：`/schedule add every 30m|daily 09:00 [--same] <提示词>`，到点在项目里新建（或复用）聊天并发出提示词；
   `/schedule list|on|off|run|remove` 管理；排期存在 `%USERPROFILE%\.yy\schedules.json`（带签名），只在 yy 运行时触发。
 

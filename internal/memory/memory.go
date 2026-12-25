@@ -23,7 +23,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // Scope is where a memory lives: global (the person, every project) or
@@ -62,7 +61,14 @@ type Entry struct {
 	Description string
 	Created     string
 	Updated     string
-	Content     string
+	// Source is who stated the note: user, tool or assistant. The write gate
+	// refuses a write whose source ranks below the note's current source, so
+	// a model write never replaces a note the person stated.
+	Source string
+	// Supersedes is the archive path of the version this note replaced ("" for
+	// a new note); it links the chain of versions kept in _archive/versions.
+	Supersedes string
+	Content    string
 }
 
 // Index is what the <context> block and MEMORY.md show of a scope.
@@ -291,7 +297,9 @@ func (s *Store) Read(scope Scope, projectPath, name string) (Entry, error) {
 
 // Write creates or updates a note and rebuilds the index. A new note past
 // MaxEntries fails: the model is told to merge or delete rather than losing
-// an entry to a silent cap.
+// an entry to a silent cap. Updating an existing note is a write gate: a
+// write whose source ranks below the note's source is refused, and the old
+// version is archived before the new one replaces it.
 func (s *Store) Write(scope Scope, projectPath string, e Entry) (Entry, error) {
 	dir, err := s.ensureDir(scope, projectPath)
 	if err != nil {
@@ -304,14 +312,26 @@ func (s *Store) Write(scope Scope, projectPath string, e Entry) (Entry, error) {
 	path := filepath.Join(dir, e.Name+".md")
 	today := time.Now().Format("2006-01-02")
 	if old, err := os.ReadFile(path); err == nil {
-		if prev := parseEntry(e.Name, string(old)); prev.Created != "" {
+		prev := parseEntry(e.Name, string(old))
+		if err := checkSource(prev, e.Source); err != nil {
+			return Entry{}, err
+		}
+		if prev.Created != "" {
 			e.Created = prev.Created
 		}
+		// Write before archive: the old version is copied aside before the
+		// new one replaces it, and the new note links back to it.
+		sup, err := archiveVersion(dir, e.Name, string(old))
+		if err != nil {
+			return Entry{}, fmt.Errorf("could not archive the previous version of %q, so the note was left as it was: %w", e.Name, err)
+		}
+		e.Supersedes = sup
 	} else if errors.Is(err, fs.ErrNotExist) {
 		entries, _ := s.List(scope, projectPath)
 		if len(entries) >= MaxEntries {
 			return Entry{}, fmt.Errorf("the %s memory already has %d entries (limit %d); merge or delete some with memory_write and memory_delete before adding more", scope, len(entries), MaxEntries)
 		}
+		e.Supersedes = ""
 	}
 	if e.Created == "" {
 		e.Created = today
@@ -330,7 +350,9 @@ func (s *Store) Write(scope Scope, projectPath string, e Entry) (Entry, error) {
 	return e, nil
 }
 
-// Delete removes a note and rebuilds the index.
+// Delete removes a note and rebuilds the index. The note is archived under
+// _archive/versions first, so a delete stays recoverable; when the archive
+// cannot be written the note is left in place.
 func (s *Store) Delete(scope Scope, projectPath, name string) error {
 	dir, err := s.Dir(scope, projectPath)
 	if err != nil {
@@ -340,18 +362,30 @@ func (s *Store) Delete(scope Scope, projectPath, name string) error {
 	if key == "" {
 		return fmt.Errorf("invalid memory name %q", name)
 	}
-	if err := os.Remove(filepath.Join(dir, key+".md")); err != nil {
+	path := filepath.Join(dir, key+".md")
+	old, err := os.ReadFile(path)
+	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("no memory named %q in the %s scope", key, scope)
 		}
 		return err
 	}
+	if _, err := archiveVersion(dir, key, string(old)); err != nil {
+		return fmt.Errorf("could not archive %q, so it was not deleted: %w", key, err)
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	return s.rebuildIndex(scope, projectPath)
 }
 
-// Replace makes the scope hold exactly entries: notes not named there are
-// deleted, the others written. It is the offline tidy's write path. Notes
-// keep their created date and get today's updated date.
+// Replace makes the scope hold the tidied entries: model-written notes not
+// named there are archived and deleted, the named ones written. Notes the
+// person stated (source: user) and notes distilled from a tool result
+// (source: tool) are kept as they are and are never merged or overwritten,
+// because a tidy is a model write; a new entry that reuses one of their
+// names is ignored. Notes keep their created date and get today's updated
+// date. It returns how many notes the scope holds afterwards.
 func (s *Store) Replace(scope Scope, projectPath string, entries []Entry) (int, error) {
 	dir, err := s.ensureDir(scope, projectPath)
 	if err != nil {
@@ -360,6 +394,13 @@ func (s *Store) Replace(scope Scope, projectPath string, entries []Entry) (int, 
 	if len(entries) > MaxEntries {
 		return 0, fmt.Errorf("tidy produced %d entries, over the %d-entry limit", len(entries), MaxEntries)
 	}
+	old, _ := s.List(scope, projectPath)
+	kept := map[string]bool{}
+	for _, o := range old {
+		if o.Source != SourceAssistant {
+			kept[o.Name] = true
+		}
+	}
 	seen := map[string]bool{}
 	clean := make([]Entry, 0, len(entries))
 	for _, e := range entries {
@@ -367,23 +408,34 @@ func (s *Store) Replace(scope Scope, projectPath string, entries []Entry) (int, 
 		if err != nil {
 			return 0, err
 		}
-		if seen[valid.Name] {
-			return 0, fmt.Errorf("duplicate memory name %q", valid.Name)
+		valid.Source = SourceAssistant
+		valid.Supersedes = ""
+		if kept[valid.Name] || seen[valid.Name] {
+			continue
 		}
 		seen[valid.Name] = true
 		clean = append(clean, valid)
 	}
-	old, _ := s.List(scope, projectPath)
-	for _, o := range old {
-		if !seen[o.Name] {
-			_ = os.Remove(filepath.Join(dir, o.Name+".md"))
-		}
-	}
-	today := time.Now().Format("2006-01-02")
 	created := map[string]string{}
+	oldRaw := map[string]string{}
 	for _, o := range old {
 		created[o.Name] = o.Created
+		if raw, err := os.ReadFile(filepath.Join(dir, o.Name+".md")); err == nil {
+			oldRaw[o.Name] = string(raw)
+		}
 	}
+	for _, o := range old {
+		if kept[o.Name] || seen[o.Name] {
+			continue
+		}
+		if raw, ok := oldRaw[o.Name]; ok {
+			if _, err := archiveVersion(dir, o.Name, raw); err != nil {
+				return 0, fmt.Errorf("could not archive %q, so the tidy was not saved: %w", o.Name, err)
+			}
+		}
+		_ = os.Remove(filepath.Join(dir, o.Name+".md"))
+	}
+	today := time.Now().Format("2006-01-02")
 	for _, e := range clean {
 		if c := created[e.Name]; c != "" {
 			e.Created = c
@@ -392,6 +444,15 @@ func (s *Store) Replace(scope Scope, projectPath string, entries []Entry) (int, 
 			e.Created = today
 		}
 		e.Updated = today
+		if raw, ok := oldRaw[e.Name]; ok {
+			if _, ok := kept[e.Name]; !ok {
+				sup, err := archiveVersion(dir, e.Name, raw)
+				if err != nil {
+					return 0, fmt.Errorf("could not archive %q, so the tidy was not saved: %w", e.Name, err)
+				}
+				e.Supersedes = sup
+			}
+		}
 		rendered := render(e)
 		if len(rendered) > MaxFileBytes {
 			return 0, fmt.Errorf("the note %q would be %d bytes, over the %d-byte limit", e.Name, len(rendered), MaxFileBytes)
@@ -403,85 +464,5 @@ func (s *Store) Replace(scope Scope, projectPath string, entries []Entry) (int, 
 	if err := s.rebuildIndex(scope, projectPath); err != nil {
 		return 0, err
 	}
-	return len(clean), nil
-}
-
-// validate checks and normalizes an entry for writing.
-func validate(e Entry) (Entry, error) {
-	e.Name = NormalizeName(e.Name)
-	if e.Name == "" {
-		return Entry{}, errors.New("memory name must contain letters or digits (at most 64 characters, not \"memory\")")
-	}
-	e.Type = strings.ToLower(strings.TrimSpace(e.Type))
-	if e.Type == "" {
-		e.Type = "project"
-	}
-	if !ValidType(e.Type) {
-		return Entry{}, fmt.Errorf("memory type %q is not one of %s", e.Type, strings.Join(Types, ", "))
-	}
-	e.Description = strings.Join(strings.Fields(e.Description), " ")
-	if e.Description == "" {
-		return Entry{}, errors.New("memory description is required: one short line saying what the note holds")
-	}
-	if utf8.RuneCountInString(e.Description) > 200 {
-		e.Description = string([]rune(e.Description)[:199]) + "…"
-	}
-	e.Content = strings.TrimSpace(e.Content)
-	if e.Content == "" {
-		return Entry{}, errors.New("memory content is required")
-	}
-	return e, nil
-}
-
-// render writes an entry as a Markdown file with frontmatter.
-func render(e Entry) string {
-	var b strings.Builder
-	b.WriteString("---\n")
-	fmt.Fprintf(&b, "type: %s\n", e.Type)
-	fmt.Fprintf(&b, "description: %s\n", e.Description)
-	fmt.Fprintf(&b, "created: %s\n", e.Created)
-	fmt.Fprintf(&b, "updated: %s\n", e.Updated)
-	b.WriteString("---\n\n")
-	b.WriteString(e.Content)
-	b.WriteString("\n")
-	return b.String()
-}
-
-// parseEntry reads a note file; a file without frontmatter is kept as body
-// with the defaults, so a hand-written note still works.
-func parseEntry(name, data string) Entry {
-	e := Entry{Name: name, Type: "project"}
-	text := strings.ReplaceAll(data, "\r\n", "\n")
-	if !strings.HasPrefix(text, "---\n") {
-		e.Content = strings.TrimSpace(text)
-		return e
-	}
-	rest := text[len("---\n"):]
-	end := strings.Index(rest, "\n---")
-	if end < 0 {
-		e.Content = strings.TrimSpace(text)
-		return e
-	}
-	head := rest[:end]
-	e.Content = strings.TrimSpace(strings.TrimPrefix(rest[end+len("\n---"):], "\n"))
-	for _, line := range strings.Split(head, "\n") {
-		key, val, ok := strings.Cut(line, ":")
-		if !ok {
-			continue
-		}
-		val = strings.TrimSpace(val)
-		switch strings.TrimSpace(key) {
-		case "type":
-			if ValidType(strings.ToLower(val)) {
-				e.Type = strings.ToLower(val)
-			}
-		case "description":
-			e.Description = val
-		case "created":
-			e.Created = val
-		case "updated":
-			e.Updated = val
-		}
-	}
-	return e
+	return len(clean) + len(kept), nil
 }

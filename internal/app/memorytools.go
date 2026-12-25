@@ -29,6 +29,7 @@ type memoryWriteInput struct {
 	Type        string `json:"type,omitempty"`
 	Description string `json:"description"`
 	Content     string `json:"content"`
+	Source      string `json:"source,omitempty"`
 }
 
 type memorySearchInput struct {
@@ -50,21 +51,28 @@ func (a *app) memoryTools() []tool.Tool {
 	return append(a.memoryReadTools(),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "memory_write",
-			Description: "Create or update a long-term memory note (type: user, feedback, project or reference). Scope defaults to the project; use global only for facts that apply to every project.",
+			Description: "Create or update a long-term memory note (type: user, feedback, project or reference). Scope defaults to the project; use global only for facts that apply to every project. source defaults to assistant; use tool for a note distilled from a tool result; a note the person stated (source: user) cannot be overwritten by a model write. Numbers, paths, ports, error codes and version numbers in the note must appear in this chat's user messages or tool results.",
 		}, func(ctx context.Context, in memoryWriteInput) (string, error) {
 			store, scope, project, err := a.memoryTarget(ctx, in.Scope)
 			if err != nil {
 				return toolText("", err)
 			}
+			source, err := memory.NormalizeWriteSource(in.Source)
+			if err != nil {
+				return toolText("", err)
+			}
+			if err := memory.VerifyProvenance(in.Description+"\n"+in.Content, a.memorySourceFor(ctx)); err != nil {
+				return toolText("", err)
+			}
 			e, err := store.Write(scope, project, memory.Entry{
-				Name: in.Name, Type: in.Type, Description: in.Description, Content: in.Content,
+				Name: in.Name, Type: in.Type, Description: in.Description, Content: in.Content, Source: source,
 			})
 			if err != nil {
 				return toolText("", err)
 			}
 			dir, _ := store.Dir(scope, project)
 			a.toastMemory(fmt.Sprintf(tr("Remembered (%s): %s", "已记住（%s）：%s"), scope, oneLineText(e.Description, 80)))
-			return fmt.Sprintf("Saved memory %q in the %s scope: %s", e.Name, scope, filepath.Join(dir, e.Name+".md")), nil
+			return fmt.Sprintf("Saved memory %q in the %s scope (source: %s): %s", e.Name, scope, e.Source, filepath.Join(dir, e.Name+".md")), nil
 		})),
 		tool.ApprovalRequiredFunc(functool.MustNew(functool.Config{
 			Name:        "memory_delete",

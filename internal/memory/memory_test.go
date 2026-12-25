@@ -259,15 +259,27 @@ func TestReplaceAndBlockWithoutFrontmatter(t *testing.T) {
 		{Name: "one", Description: "first", Content: "a"},
 		{Name: "two", Description: "second", Content: "b"},
 	})
-	if err != nil || n != 2 {
-		t.Fatalf("replace = %d, %v", n, err)
+	if err != nil || n != 3 {
+		t.Fatalf("replace = %d, %v, want 3 (two new notes plus the hand-written one)", n, err)
 	}
 	list, _ := s.List(Project, project)
-	if len(list) != 2 {
+	if len(list) != 3 {
 		t.Fatalf("after replace: %+v", list)
 	}
-	if _, err := s.Read(Project, project, "hand"); err == nil {
-		t.Error("replace kept a note that was not in the new list")
+	// A tidy is a model write: it never drops or rewrites a note the person
+	// wrote by hand (read as source: user), and ignores a model entry that
+	// reuses its name.
+	if e, err := s.Read(Project, project, "hand"); err != nil || e.Content != "just text" || e.Source != SourceUser {
+		t.Errorf("replace dropped or changed the hand-written note: %+v, %v", e, err)
+	}
+	if _, err := s.Replace(Project, project, []Entry{
+		{Name: "hand", Description: "model version", Content: "replaced"},
+		{Name: "one", Description: "first", Content: "a"},
+	}); err != nil {
+		t.Fatalf("replace with a colliding model name: %v", err)
+	}
+	if e, _ := s.Read(Project, project, "hand"); e.Content != "just text" {
+		t.Errorf("a model entry overwrote the hand-written note: %+v", e)
 	}
 	// Replace validates before deleting anything.
 	if _, err := s.Replace(Project, project, []Entry{{Name: "ok", Description: "", Content: "x"}}); err == nil {

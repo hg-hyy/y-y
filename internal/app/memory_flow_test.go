@@ -51,7 +51,7 @@ func TestMemoryContextAndTools(t *testing.T) {
 	writeMemory(t, store, memory.Project, dir, "build-notes", "How to build", "Run go build.")
 	fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), withMemory)
-	sendAndWait(t, tt, a, "hello")
+	sendAndWait(t, tt, a, "what are my reply style and build notes?")
 	body := fm.bodyAt(0)
 	users := strings.Join(userTextsOf(body), "\n")
 	for _, want := range []string{"<memory>", "reply-style", "build-notes", "memory_write", "memory_search"} {
@@ -121,7 +121,7 @@ func TestMemoryProjectWriteAuto(t *testing.T) {
 	tt.Frame()
 	wt := t.TempDir()
 	a.cur.worktree = wt
-	sendTurn(t, tt, a, "hello from worktree")
+	sendTurn(t, tt, a, "build notes for this worktree")
 	body := fm.bodyAt(2)
 	users := strings.Join(userTextsOf(body), "\n")
 	if !strings.Contains(users, "<memory>") || !strings.Contains(users, "build-notes") {
@@ -275,10 +275,10 @@ func TestCompactionReinjectsContextWithMemory(t *testing.T) {
 		c.Compaction = compactionConfig{Enabled: boolPtr(true), Percent: 50, KeepRecentTokens: 200}
 		withMemory(c)
 	})
-	big := "BIGPROMPTSTART " + strings.Repeat("a", 10000) + " BIGPROMPTEND"
+	big := "BIGPROMPTSTART build " + strings.Repeat("a", 10000) + " BIGPROMPTEND"
 	sendPrompt(t, tt, big)
 	waitTurnDone(t, tt, a, 2)
-	sendPrompt(t, tt, "second question")
+	sendPrompt(t, tt, "how do I build it?")
 	waitTurnDone(t, tt, a, 4)
 	if n := summaryRequests(fm); n != 1 {
 		t.Fatalf("summarizer requests = %d, want 1", n)
@@ -355,7 +355,7 @@ func TestMemoryIndexTruncationInContext(t *testing.T) {
 	}
 	fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), withMemory)
-	sendAndWait(t, tt, a, "hello")
+	sendAndWait(t, tt, a, "long description notes")
 	users := strings.Join(userTextsOf(fm.bodyAt(0)), "\n")
 	if !strings.Contains(users, "showing ") || !strings.Contains(users, " of 45 entries; use memory_search to find the rest") {
 		t.Fatalf("the <memory> block does not say the index was truncated:\n%s", users)

@@ -23,11 +23,11 @@ func (a *app) firstPrompt(c *conversation, store *transcript.Store, text string)
 	if a.approval != nil && a.mode() == approval.Unsafe {
 		return text
 	}
-	block := a.contextBlock(c)
+	block := a.contextBlockFor(c, text)
 	if block == "" {
 		return text
 	}
-	a.recordMemoryInjected(store, c)
+	a.recordMemoryInjected(store, c, text)
 	return block + text
 }
 
@@ -156,8 +156,15 @@ func (a *app) commandsFor(c *conversation) []skills.Command {
 
 // contextBlock builds the <context> block for a chat's folder: the
 // environment, the AGENTS.md files (only when the folder is trusted), the
-// skills index and the MCP servers.
+// skills index and the MCP servers. It is the ungated form, for callers
+// with no message to match the memory index against.
 func (a *app) contextBlock(c *conversation) string {
+	return a.contextBlockFor(c, "")
+}
+
+// contextBlockFor is contextBlock with the chat's opening message: the
+// <memory> block lists only the notes that match query (zero-injection gate).
+func (a *app) contextBlockFor(c *conversation, query string) string {
 	f := a.folderFor(c)
 	shell := ""
 	if sh, err := a.shell(); err == nil {
@@ -172,14 +179,14 @@ func (a *app) contextBlock(c *conversation) string {
 		MCPServers:   mcpServerNames(enabledMCPServers(a.cfgCopy().MCPServers)),
 		Shell:        shell,
 		GitRoot:      f.gitRoot,
-		Memory:       a.memoryBlock(f),
+		Memory:       a.memoryBlockFor(f, query),
 	})
 }
 
-// memoryBlock is the <memory> block for a chat's folder: the memory usage
-// note and the global and project indexes. An untrusted folder or a config
-// with memory turned off gets none.
-func (a *app) memoryBlock(f folderInfo) string {
+// memoryBlockFor is the <memory> block for a chat's folder: the memory usage
+// note and the global and project indexes, listing only the notes that match
+// query. An untrusted folder or a config with memory turned off gets none.
+func (a *app) memoryBlockFor(f folderInfo, query string) string {
 	if !a.cfgCopy().memoryOn() || !f.trusted {
 		return ""
 	}
@@ -187,7 +194,7 @@ func (a *app) memoryBlock(f folderInfo) string {
 	if err != nil {
 		return ""
 	}
-	return memory.New(root).Block(f.project)
+	return memory.New(root).BlockFor(f.project, query)
 }
 
 // memoryRoot is where long-term memories live: %USERPROFILE%\.yy\memories.

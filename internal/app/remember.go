@@ -152,6 +152,7 @@ func rememberNote(text string, project bool, now time.Time) memory.Entry {
 		Type:        typ,
 		Description: desc,
 		Content:     text,
+		Source:      memory.SourceUser,
 	}
 }
 

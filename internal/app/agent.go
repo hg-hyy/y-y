@@ -662,6 +662,7 @@ type runContext struct {
 	// writeFails counts the failed write_file and edit_file calls of this
 	// turn per failure class, so the self-correction hint is given once.
 	writeFails writeFails
+	prompt     string // this run's prompt text, for the memory provenance check
 }
 
 type runKey struct{}
@@ -789,6 +790,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 		project:   project,
 		trusted:   trusted,
 		turn:      t.store.MetaCopy().Turn + 1,
+		prompt:    prompt,
 		onStep: func(callID, lead, strong, tail string) {
 			a.post(func() { a.addStep(t, callID, lead, strong, tail) })
 		},

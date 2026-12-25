@@ -67,7 +67,7 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 			// block) in place, so putting a fresh block after it would stack
 			// duplicates on every prune. Only inject when the first message
 			// no longer carries the block, e.g. after a summary replaced it.
-			if block := a.contextBlock(c); block != "" && !hasContextBlock(out) {
+			if block := a.contextBlockFor(c, openingPrompt(out)); block != "" && !hasContextBlock(out) {
 				note := userMessage(block, nil)
 				if len(out) > 0 {
 					out = append([]*message.Message{out[0], note}, out[1:]...)
@@ -82,6 +82,21 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 		a.post(a.bumpContext)
 	}
 	return res, nil
+}
+
+// openingPrompt is the first prompt in a history that is not a <context>
+// block: the message the zero-injection memory gate matches on when a fresh
+// context block is injected after compaction.
+func openingPrompt(items []*message.Message) string {
+	for _, m := range items {
+		if m == nil || m.Role != message.RoleUser {
+			continue
+		}
+		if text := transcript.ShownPrompt(m); text != "" {
+			return text
+		}
+	}
+	return ""
 }
 
 // hasContextBlock reports whether the first message already starts with a

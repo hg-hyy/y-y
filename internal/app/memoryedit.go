@@ -86,6 +86,7 @@ func (a *app) saveMemoryEdit(store *memory.Store, scope memory.Scope, project st
 		Type:        st.typ.Peek(),
 		Description: strings.TrimSpace(st.desc.Peek()),
 		Content:     strings.TrimSpace(st.content.Peek()),
+		Source:      memory.SourceUser,
 	}); err != nil {
 		a.toastMemory(tr("Could not save the note: ", "无法保存该记忆：") + err.Error())
 		return

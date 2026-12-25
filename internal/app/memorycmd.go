@@ -55,8 +55,14 @@ func (a *app) memoryCommand(cmd string) {
 		a.memoryWorklog(cmd, store, firstArg(args))
 	case "retire", "archive":
 		a.memoryRetire(cmd, store, f, args)
+	case "versions", "history":
+		if len(args) == 0 {
+			a.notice(cmd, tr("Usage: /memory versions <name> [global|project]", "用法：/memory versions <名称> [global|project]"))
+			return
+		}
+		a.memoryVersions(cmd, store, f, args[0], firstArg(args[1:]))
 	default:
-		a.notice(cmd, tr("Usage: /memory [list|forget|tidy|worklog|retire] [global|project]", "用法：/memory [list|forget|tidy|worklog|retire] [global|project]"))
+		a.notice(cmd, tr("Usage: /memory [list|forget|tidy|worklog|retire|versions] [global|project]", "用法：/memory [list|forget|tidy|worklog|retire|versions] [global|project]"))
 	}
 }
 
@@ -121,8 +127,11 @@ func (a *app) memoryShow(cmd string, store *memory.Store, f folderInfo) {
 	if days, bytes := store.WorklogCounts(); days > 0 {
 		fmt.Fprintf(&b, "\n\n%s: %d days, %d bytes in %s", tr("Work log", "工作日志"), days, bytes, store.WorklogDir())
 	}
-	b.WriteString("\n\n" + tr("Commands: /remember <text> [global|project], /memory list [global|project], /memory forget <name> [global|project], /memory tidy [global|project], /memory worklog [YYYY-MM-DD], /memory retire [days] [global|project]",
-		"命令：/remember <内容> [global|project]、/memory list [global|project]、/memory forget <名称> [global|project]、/memory tidy [global|project]、/memory worklog [YYYY-MM-DD]、/memory retire [天数] [global|project]"))
+	if n := memory.RejectedWrites(); n > 0 {
+		fmt.Fprintf(&b, "\n\n%s: %d", tr("Refused memory writes this session (a model write over a note the person stated)", "本次会话被拒绝的记忆写入（模型写入试图覆盖用户陈述的记忆）"), n)
+	}
+	b.WriteString("\n\n" + tr("Commands: /remember <text> [global|project], /memory list [global|project], /memory forget <name> [global|project], /memory tidy [global|project], /memory worklog [YYYY-MM-DD], /memory retire [days] [global|project], /memory versions <name> [global|project]",
+		"命令：/remember <内容> [global|project]、/memory list [global|project]、/memory forget <名称> [global|project]、/memory tidy [global|project]、/memory worklog [YYYY-MM-DD]、/memory retire [天数] [global|project]、/memory versions <名称> [global|project]"))
 	a.notice(cmd, b.String())
 }
 
@@ -168,12 +177,15 @@ func (a *app) memoryForget(cmd string, store *memory.Store, f folderInfo, name, 
 }
 
 // tidyPrompt asks the model to merge and de-duplicate a scope's notes, and
-// to answer with JSON only.
-const tidyPrompt = `You tidy an AI assistant's long-term memory notes. Merge duplicates, merge notes about the same fact, drop notes that are obsolete or empty, and keep every fact that still matters. Keep the existing names when a note survives; keep each note about one fact. Never keep secrets, keys or passwords. Answer with a JSON array only, no prose: [{"name":"...","type":"user|feedback|project|reference","description":"one short line","content":"markdown body"}]`
+// to answer with JSON only. Only model-written notes are sent: notes the
+// person stated (source: user) and notes distilled from tool results are
+// never merged.
+const tidyPrompt = `You tidy an AI assistant's long-term memory notes. Merge duplicates, merge notes about the same fact, drop notes that are obsolete or empty, and keep every fact that still matters. Keep the existing names when a note survives; keep each note about one fact. Do not invent numbers, paths, ports, error codes or version numbers that the notes do not state. Never keep secrets, keys or passwords. Answer with a JSON array only, no prose: [{"name":"...","type":"user|feedback|project|reference","description":"one short line","content":"markdown body"}]`
 
 // memoryTidy runs one model call over a scope's notes and replaces the
-// scope with the merged, de-duplicated result. A failed call or an answer
-// that is not a valid list leaves the scope as it was.
+// scope with the merged, de-duplicated result. A failed call, an answer
+// that is not a valid list or a merged note whose hard literals are not in
+// the original notes leaves the scope as it was.
 func (a *app) memoryTidy(cmd string, store *memory.Store, f folderInfo, scopeArg string) {
 	if a.busy.Peek() {
 		a.notice(cmd, tr("A run is in flight: wait for it to finish or stop it before tidying memory.", "有任务正在进行：请等待完成或先停止，再整理记忆。"))
@@ -193,25 +205,35 @@ func (a *app) memoryTidy(cmd string, store *memory.Store, f folderInfo, scopeArg
 		a.notice(cmd, err.Error())
 		return
 	}
-	if len(entries) < 2 {
-		a.notice(cmd, tr("Nothing to tidy: a scope needs at least two notes to merge.", "无需整理：至少需要两条记忆才能合并。"))
+	// A tidy is a model write: only model-written notes take part. Notes the
+	// person stated and notes distilled from tool results stay as they are.
+	var candidates []memory.Entry
+	for _, e := range entries {
+		if e.Source == memory.SourceAssistant {
+			candidates = append(candidates, e)
+		}
+	}
+	if len(candidates) < 2 {
+		a.notice(cmd, tr("Nothing to tidy: a scope needs at least two model-written notes to merge (notes the person stated are never merged).",
+			"无需整理：至少需要两条模型写入的记忆才能合并（用户陈述的记忆不会被合并）。"))
 		return
 	}
 	var b strings.Builder
-	for _, e := range entries {
+	for _, e := range candidates {
 		fmt.Fprintf(&b, "### %s\nType: %s\nDescription: %s\n\n%s\n\n", e.Name, e.Type, e.Description, e.Content)
 	}
 	if b.Len() > 60000 {
 		a.notice(cmd, tr("This scope is too large to tidy in one call; forget or shorten some notes first.", "该作用域太大，无法一次整理；请先删除或精简一些记忆。"))
 		return
 	}
+	source := b.String()
 	client := openai.NewClient(
 		option.WithAPIKey(a.cfg.APIKey),
 		option.WithBaseURL(a.cfg.BaseURL),
 	)
 	reply, err := chatText(context.Background(), client, a.cfg.Model, []openai.ChatCompletionMessageParamUnion{
 		openai.SystemMessage(tidyPrompt),
-		openai.UserMessage(b.String()),
+		openai.UserMessage(source),
 	})
 	if err != nil {
 		a.notice(cmd, tr("Could not tidy memory: ", "无法整理记忆：")+err.Error())
@@ -222,12 +244,44 @@ func (a *app) memoryTidy(cmd string, store *memory.Store, f folderInfo, scopeArg
 		a.notice(cmd, tr("The model's answer was not a usable note list, so memory was left as it was: ", "模型的回答不是可用的记忆列表，记忆保持原样：")+err.Error())
 		return
 	}
+	for _, m := range merged {
+		if err := memory.VerifyProvenance(m.Description+"\n"+m.Content, source); err != nil {
+			a.notice(cmd, tr("The merged notes did not check out, so memory was left as it was: ", "合并后的记忆未通过校验，记忆保持原样：")+err.Error())
+			return
+		}
+	}
 	n, err := store.Replace(scope, project, merged)
 	if err != nil {
 		a.notice(cmd, tr("Could not save the tidied memory: ", "无法保存整理后的记忆：")+err.Error())
 		return
 	}
 	a.notice(cmd, fmt.Sprintf(tr("Tidied the %s memory: %d notes became %d.", "已整理 %s 记忆：%d 条合并为 %d 条。"), scope, len(entries), n))
+}
+
+// memoryVersions lists the archived versions of a note: every overwrite and
+// delete leaves the old file under _archive/versions, linked by supersedes.
+func (a *app) memoryVersions(cmd string, store *memory.Store, f folderInfo, name, scopeArg string) {
+	scope, dir, project, err := a.memoryScopeFor(store, f, scopeArg)
+	if err != nil {
+		a.notice(cmd, err.Error())
+		return
+	}
+	versions, err := store.Versions(scope, project, name)
+	if err != nil {
+		a.notice(cmd, err.Error())
+		return
+	}
+	if len(versions) == 0 {
+		a.notice(cmd, fmt.Sprintf(tr("No archived versions of %q in the %s scope.", "%s 作用域中没有 %q 的归档版本。"), memory.NormalizeName(name), scope))
+		return
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s (%s): %d", memory.NormalizeName(name), scope, len(versions))
+	for _, v := range versions {
+		b.WriteString("\n- " + v)
+	}
+	b.WriteString("\n" + tr("Older versions are under ", "旧版本位于 ") + filepath.Join(dir, "_archive", "versions") + tr("; a note's supersedes line links the version it replaced.", "；每条记忆的 supersedes 行指向它替换的那一版。"))
+	a.notice(cmd, b.String())
 }
 
 // parseTidyReply reads the JSON array of notes the tidy prompt asks for,

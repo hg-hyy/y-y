@@ -26,10 +26,7 @@ func (s *Store) indexLimited(scope Scope, projectPath string, limit int) (Index,
 		return idx, nil
 	}
 	for _, e := range entries {
-		line := fmt.Sprintf("- [%s] %s — %s (updated %s)", e.Type, e.Name, e.Description, e.Updated)
-		if len(line) > 240 {
-			line = string([]rune(line)[:239]) + "…"
-		}
+		line := indexLine(e)
 		// Leave room for a final "showing N of M" line.
 		if idx.Shown > 0 && usedBytes(idx.Lines)+len(line)+1+120 > limit {
 			break
@@ -41,6 +38,16 @@ func (s *Store) indexLimited(scope Scope, projectPath string, limit int) (Index,
 		idx.Shown++
 	}
 	return idx, nil
+}
+
+// indexLine is one note's line in the index and in the <memory> block:
+// "- [type] name — description (updated date)", capped at 240 characters.
+func indexLine(e Entry) string {
+	line := fmt.Sprintf("- [%s] %s — %s (updated %s)", e.Type, e.Name, e.Description, e.Updated)
+	if len(line) > 240 {
+		line = string([]rune(line)[:239]) + "…"
+	}
+	return line
 }
 
 func usedBytes(lines []string) int {
@@ -125,9 +132,19 @@ func snippet(content, q string) string {
 // carries: how to use the memory tools, then the global index and, when the
 // chat has a project, the project index. A scope with no notes shows
 // "(empty)" so the model knows it can start it. The whole block never
-// exceeds MaxBlockBytes.
+// exceeds MaxBlockBytes. Every note is listed: Block is the ungated form,
+// for a chat with no message to match against.
 func (s *Store) Block(projectPath string) string {
-	if block := s.blockWith(projectPath, MaxIndexBytes, MaxIndexBytes); len(block) <= MaxBlockBytes {
+	return s.BlockFor(projectPath, "")
+}
+
+// BlockFor is Block with the zero-injection gate: the block lists only the
+// notes that match query, the message the chat starts with. A scope with no
+// matching note says so instead of listing its whole index. A blank query
+// turns the gate off and lists every note, as Block does.
+func (s *Store) BlockFor(projectPath, query string) string {
+	terms := gateTerms(query)
+	if block := s.blockWith(projectPath, terms, MaxIndexBytes, MaxIndexBytes); len(block) <= MaxBlockBytes {
 		return block
 	}
 	// Long folder paths or a huge intro ate the slack: split the remaining
@@ -136,20 +153,27 @@ func (s *Store) Block(projectPath string) string {
 	if half < 0 {
 		half = 0
 	}
-	return s.blockWith(projectPath, half, half)
+	return s.blockWith(projectPath, terms, half, half)
 }
 
-// blockWith builds the <memory> block with explicit per-scope index budgets.
-func (s *Store) blockWith(projectPath string, globalLimit, projectLimit int) string {
+// blockWith builds the <memory> block with explicit per-scope index budgets;
+// nil terms lists every note, non-nil terms apply the zero-injection gate.
+func (s *Store) blockWith(projectPath string, terms []string, globalLimit, projectLimit int) string {
 	var b strings.Builder
 	b.WriteString("<memory>\n")
 	b.WriteString("Long-term notes kept between chats. Read one with memory_read, search with memory_search, list with memory_list, add or update with memory_write, remove with memory_delete. Store only what code and AGENTS.md cannot tell: user preferences, corrections, project decisions and gotchas. Never store secrets. One fact per file; update instead of duplicating. Use project scope by default; global scope is for facts that apply to every project. When a task changes files or takes several tool calls, write one short work-log entry with worklog_write (task, result, decisions, dead ends, environment, open, cost); search past entries with worklog_search before starting similar work. Skip both for plain questions.\n")
 	writeScope := func(scope Scope, dir string, limit int) {
 		fmt.Fprintf(&b, "<%s path=\"%s\">\n", scope, dir)
-		idx, err := s.indexLimited(scope, projectPath, limit)
+		idx, err := s.indexFor(scope, projectPath, limit, terms)
 		switch {
 		case err != nil || idx.Total == 0:
-			b.WriteString("(empty)\n")
+			if terms == nil {
+				b.WriteString("(empty)\n")
+			} else {
+				b.WriteString("(no notes matched this message; use memory_search or memory_list to look)\n")
+			}
+		case idx.Shown == 0:
+			b.WriteString("(no matching note fit the index budget; use memory_search to look)\n")
 		default:
 			for _, line := range idx.Lines {
 				b.WriteString(line + "\n")
@@ -172,8 +196,15 @@ func (s *Store) blockWith(projectPath string, globalLimit, projectLimit int) str
 // project: the global index lines then the project's, under the same budget
 // Block uses. The metrics count how many of these a chat actually opened.
 func (s *Store) InjectedNames(projectPath string) []string {
+	return s.InjectedNamesFor(projectPath, "")
+}
+
+// InjectedNamesFor is InjectedNames for a gated block: only the notes that
+// match query, as BlockFor lists them.
+func (s *Store) InjectedNamesFor(projectPath, query string) []string {
+	terms := gateTerms(query)
 	limit := MaxIndexBytes
-	if len(s.blockWith(projectPath, limit, limit)) > MaxBlockBytes {
+	if len(s.blockWith(projectPath, terms, limit, limit)) > MaxBlockBytes {
 		limit = (MaxBlockBytes - 2<<10) / 2
 		if limit < 0 {
 			limit = 0
@@ -181,7 +212,7 @@ func (s *Store) InjectedNames(projectPath string) []string {
 	}
 	var names []string
 	collect := func(scope Scope, project string) {
-		idx, err := s.indexLimited(scope, project, limit)
+		idx, err := s.indexFor(scope, project, limit, terms)
 		if err != nil {
 			return
 		}
