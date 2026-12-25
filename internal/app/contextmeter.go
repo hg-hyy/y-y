@@ -33,6 +33,8 @@ var contextColors = []style.Color{
 // contextPart is one slice of the context meter: what it is and how many
 // tokens it takes.
 type contextPart struct {
+	// Key names the part for the drill-down under the legend.
+	Key    string
 	Name   string
 	Tokens int64
 	Color  style.Color
@@ -90,7 +92,7 @@ func equalContextUsage(a, b contextUsage) bool {
 		return false
 	}
 	for i := range a.Parts {
-		if a.Parts[i].Name != b.Parts[i].Name || a.Parts[i].Tokens != b.Parts[i].Tokens {
+		if a.Parts[i].Key != b.Parts[i].Key || a.Parts[i].Name != b.Parts[i].Name || a.Parts[i].Tokens != b.Parts[i].Tokens {
 			return false
 		}
 	}
@@ -181,11 +183,11 @@ func (a *app) contextUsage() contextUsage {
 		}
 	}
 	parts := []contextPart{
-		{Name: tr("System prompt", "系统提示词"), Tokens: sys, Color: contextColors[0]},
-		{Name: tr("Tools", "工具"), Tokens: toolTokens, Color: contextColors[1]},
-		{Name: tr("Messages", "消息"), Tokens: msgs, Color: contextColors[2]},
-		{Name: tr("Connectors & MCP", "连接器与 MCP"), Tokens: mcp, Color: contextColors[3]},
-		{Name: tr("Skills", "技能"), Tokens: skills, Color: contextColors[4]},
+		{Key: ctxDetailSystem, Name: tr("System prompt", "系统提示词"), Tokens: sys, Color: contextColors[0]},
+		{Key: ctxDetailTools, Name: tr("Tools", "工具"), Tokens: toolTokens, Color: contextColors[1]},
+		{Key: ctxDetailMessages, Name: tr("Messages", "消息"), Tokens: msgs, Color: contextColors[2]},
+		{Key: ctxDetailMCP, Name: tr("Connectors & MCP", "连接器与 MCP"), Tokens: mcp, Color: contextColors[3]},
+		{Key: ctxDetailSkills, Name: tr("Skills", "技能"), Tokens: skills, Color: contextColors[4]},
 	}
 	sum := sys + toolTokens + msgs + mcp + skills
 	if used <= 0 {
@@ -389,6 +391,7 @@ func (a *app) toggleContextPanel() {
 		a.ctxOpen.Set(false)
 		return
 	}
+	a.ctxDetail.Set("")
 	a.syncCompactForm()
 	a.ctxOpen.Set(true)
 }

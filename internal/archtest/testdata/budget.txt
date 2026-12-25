@@ -523,7 +523,13 @@ cmd/yyrelay 142 70
 # empty state scrolling when the window is too short (empty.go); with
 # handovercard_test.go. The old 49954/50855 entry was measured before
 # openfolder.go was added to git, so it is folded into this one.
-internal/app 50337 51135
+# internal/app prod 50337 -> 50789, test 51135 -> 51391: read-only drill-downs
+# of the context panel's parts (contextdetail.go: toggleContextDetail,
+# contextDetailView, contextDetailSystem/Tools/Messages/MCP/Skills,
+# contextSummary, contextBlockList, agentsDocPath, contextOpenSettings), with
+# contextPart.Key in contextmeter.go, clickable legend rows in contextpanel.go,
+# ctxDetail on app and contextdetail_test.go.
+internal/app 50789 51391
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

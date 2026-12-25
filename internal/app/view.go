@@ -421,6 +421,9 @@ type app struct {
 	// measure the chat three times a frame.
 	ctxOpen  *ui.Signal[bool]
 	ctxUsage *ui.Memo[contextUsage]
+	// ctxDetail is the part of the meter whose read-only drill-down is open
+	// under the legend, "" when none is.
+	ctxDetail *ui.Signal[string]
 	// ctxWin is the window in force; the usage memo reads it so a new
 	// context size wakes the meter even when the field's text is unchanged.
 	ctxWin *ui.Signal[int]
@@ -672,6 +675,7 @@ func newApp(cfg config) *app {
 		usageRows:         ui.NewSignalFunc([]usageRow(nil), nil),
 		usageMetrics:      ui.NewSignalFunc(usageMetrics{}, nil),
 		ctxOpen:           ui.NewSignal(false),
+		ctxDetail:         ui.NewSignal(""),
 		trajOpen:          ui.NewSignal(false),
 		trajScroll:        ui.NewScrollState(),
 		ctxWin:            ui.NewSignal(cfg.contextWindow()),

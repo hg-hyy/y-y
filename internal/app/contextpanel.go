@@ -48,19 +48,30 @@ func (a *app) contextPanel(anchor ui.Element) {
 		})
 		ui.DynamicOn(func() string { return contextPartsKey(a.ctxUsage.Get()) }, func(string) {
 			u := a.ctxUsage.Get()
-			ui.Column().Style(s.Width(s.Fill), s.Gap(7), s.PaddingTop(2)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.PaddingTop(2)).Children(func() {
 				for _, p := range u.Parts {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(p.Color))
-						ui.Text(p.Name).Style(s.FontSize(12.5), s.TextColor(fgText))
-						ui.Spacer()
-						ui.Text(fmtTokens(p.Tokens)).Style(s.FontSize(11.5), s.TextColor(fgFaint))
-						ui.Text(fmtPercent(p.Share(u.Window))).
-							Style(s.FontSize(12), s.TextColor(fgMuted), s.MinWidth(42), s.TextAlign(s.End))
-					})
+					part := p
+					ui.ButtonBase().Label(part.Name).OnClick(func() { a.toggleContextDetail(part.Key) }).
+						Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(3, 4), s.Radius(6),
+							s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
+						Children(func() {
+							ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(part.Color))
+							ui.Text(part.Name).Style(s.FontSize(12.5), s.TextColor(fgText))
+							ui.Spacer()
+							ui.Text(fmtTokens(part.Tokens)).Style(s.FontSize(11.5), s.TextColor(fgFaint))
+							ui.Text(fmtPercent(part.Share(u.Window))).
+								Style(s.FontSize(12), s.TextColor(fgMuted), s.MinWidth(42), s.TextAlign(s.End))
+							ui.Show(func() bool { return a.ctxDetail.Get() == part.Key }, func() {
+								ui.Icon(kit.ChevronDownIcon).Style(s.FontSize(10), s.TextColor(fgFaint))
+							})
+							ui.Show(func() bool { return a.ctxDetail.Get() != part.Key }, func() {
+								ui.Icon(kit.ChevronRightIcon).Style(s.FontSize(10), s.TextColor(fgFaint))
+							})
+						})
 				}
 			})
 		})
+		a.contextDetailView()
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(fgLine))
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2)).Children(func() {
 			ui.Text(func() string { return a.contextFooter(a.ctxUsage.Get()) }).

@@ -2437,3 +2437,24 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l internal/app` 空；`go build ./...` 通过；`go vet ./...` 通过；定向测试 6 项通过；`go test ./internal/archtest -count=1` 全绿；`verify_fast.py` 通过；后台全量 `go test ./internal/app -count=1 -timeout 30m` 结果见提交前确认。
 
 **遗留**：卡片忽略状态只在进程内存，重启后重新显示；`docs/security.md` 明确不做系统提示词自由编辑与中间轮次消息删改（后续批次）；并行会话的 `docs/README.md`、`docs/registry.json`、research 文档未触碰。
+
+## §166 2026-12-25 上下文弹窗分项只读下钻
+
+**起因**：交接文档增强 4 批次计划的批次 2（批次 1 交接卡片已提交 `dd1b324`）：让上下文用量弹窗的每个分项能点开查看只读明细，弄清 token 花在哪里，同时不开放系统提示词自由编辑与中间轮次消息删改。
+
+**改动**：
+- `internal/app/contextdetail.go`（新文件）：`ctxDetailSystem/Tools/Messages/MCP/Skills` 键；`toggleContextDetail` 与 `contextDetailView`（`ui.DynamicOn` 按分项与用量重建，标题「X · N token · 只读」+ 关闭按钮，明细在 `ui.ScrollView` 限高 150 px 的卡片内）；`contextDetailSystem` 显示 `instructions` 只读预览（≤1200 字符）与「打开 AGENTS.md」（`agentsDocPath` 优先最近的 `AGENTS.md`，否则用户文件；点击关闭弹窗并 `showInPanel`）；`contextDetailTools` 按 `toolSchemaTokens` 降序列出挂载工具；`contextDetailMessages` 显示消息/轮数、`contextSummary` 压缩摘要与 token、`contextBlockList` 解析的 `<context>` 块（环境/用户指令/项目指令/技能索引/记忆索引/MCP 服务）；`contextDetailMCP` 列出 MCP 服务（启用/关闭、HTTP/stdio、挂载开关、来源 config.json）；`contextDetailSkills` 列出技能（用户/项目来源、`disable-model-invocation` 标记、技能提供器开关）；后两者带「打开设置」按钮（`contextOpenSettings` 关闭弹窗并 `openSettingsOn(settingsModelTab)`）；辅助函数 `contextPreview`、`contextSummary`、`contextBlockList`、`contextBlockPath`、`contextBlockLabel`、`detailLine`、`detailNote`。
+- `internal/app/contextmeter.go`：`contextPart` 新增 `Key` 字段并在 `contextUsage` 赋值，`equalContextUsage` 比较 `Key`，`toggleContextPanel` 打开时重置 `ctxDetail`。
+- `internal/app/contextpanel.go`：图例分项行改为可点击按钮（悬停底色、当前分项箭头朝下/其余朝右），图例下方调用 `a.contextDetailView()`。
+- `internal/app/view.go`：`app` 新增 `ctxDetail *ui.Signal[string]` 并初始化。
+- `internal/app/contextdetail_test.go`（新文件）：4 项测试（系统提示词预览与打开 AGENTS.md、工具列表与折叠、消息/摘要/`<context>` 解析、MCP 与技能及打开设置），另含解析器单元断言。
+
+**测试**：`TestContextDetailSystemPreviewAndAgentsDoc`、`TestContextDetailToolsList`、`TestContextDetailMessagesSummaryAndContext`、`TestContextDetailMCPAndSkillsSettings`；既有上下文面板测试（`TestContextPanelShowsUsage|TestContextPanelAutoCompact|TestContextPanelSetsWindowSize|TestContextPanelSetsReasoningEffort`）复跑通过；变异探针 5 项（分项不折叠、`agentsDocPath` 恒空、`contextBlockList` 恒空、摘要永不命中、打开设置不跳转）均先 RED 后还原。
+
+**门禁与预算**：`budget.txt` 带注释上调 `internal/app` prod/test 数值（含新文件 `contextdetail.go` 与 `contextdetail_test.go`）；`docs/generated/facts.md` 重生成；`go test ./internal/archtest -count=1` 与 `python scripts/verify_fast.py` 通过。
+
+**文档同步**：`CHANGELOG.md` 0.2.2 加「Context panel drill-downs」一条并逐字节同步 `internal/app/changelog.md`，`internal/app/changelog.zh.md` 加中文条，`README.md`「上下文」行补分项下钻说明，`docs/security.md` 3.1 节补只读边界与不提供提示词/消息编辑入口，`docs/handover.md` 第 45 条与指针 §1–§166，本日志 §166。
+
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./...` 通过；定向测试 4 项通过；变异探针 5 项 RED 后还原；`verify_fast.py` 与 `archtest` 全绿；批次 1 的其余包全量（`-p 2`）与 `mobile` 全量通过，`internal/app` 全量除时间相关的既有偶发失败 `TestStepInlineDiffCapsAt20`（`tt.HasText("21")` 命中了消息时间「21:12」，与本改动无关）外全部通过。
+
+**遗留**：压缩摘要的编辑（批次 3，含保存校验与归档指针保留）待做；系统提示词自由编辑与中间轮次消息删改明确不做。
