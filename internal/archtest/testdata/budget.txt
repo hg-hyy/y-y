@@ -446,7 +446,15 @@ cmd/yyrelay 142 70
 # carries the endpoint host and the first-message prefix fingerprint
 # (requestlog.go), the turn-done line reports the turn's own tokens with the
 # cached share (limits.go TurnUsage, TurnLogs test), with tests.
-internal/app 47774 48786
+# internal/app prod 47774 -> 48026, test 48786 -> 48992: a failed answer whose
+# body is not the API's error object ({"error":"text"} or plain text) is
+# rewritten so the SDK decodes it and the chat shows the upstream message
+# (errbody.go); such a 4xx is retried like a 5xx, 429 retries grow to four with
+# a doubling backoff capped at 20s and Retry-After capped at 30s, and the
+# turn's note line shows each wait (modelretry.go, retrymodel.go, retrynote.go,
+# chat.go), with tests (errbody_test.go, modelretry_test.go,
+# retrymodel_test.go).
+internal/app 48026 48992
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

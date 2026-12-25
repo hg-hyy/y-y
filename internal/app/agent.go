@@ -3,9 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -84,15 +82,11 @@ func (m *model) prepare(a *app) *agent.Agent {
 	clientOpts := []option.RequestOption{
 		option.WithAPIKey(m.cfg.APIKey),
 		option.WithBaseURL(m.cfg.BaseURL),
+		// Transient model failures are retried: once on retry_model when it
+		// is configured, otherwise on the same model. Every other request
+		// keeps the main model.
+		option.WithHTTPClient(modelHTTPClient(m.cfg)),
 	}
-	// Transient model failures are retried: once on retry_model when it is
-	// configured, otherwise up to modelRetryAttempts times on the same
-	// model. Every other request keeps the main model.
-	var transport http.RoundTripper = &sameModelRetryTransport{base: http.DefaultTransport}
-	if rm := strings.TrimSpace(m.cfg.RetryModel); rm != "" && rm != m.cfg.Model {
-		transport = &retryModelTransport{base: http.DefaultTransport, mainModel: m.cfg.Model, retryModel: rm}
-	}
-	clientOpts = append(clientOpts, option.WithHTTPClient(&http.Client{Transport: transport}))
 	client := openai.NewClient(clientOpts...)
 	// yy's own tools, and when the config asks for them the MCP servers'
 	// tools and the native skills provider. Plan mode and grill mode mount
@@ -283,6 +277,7 @@ func (m *model) prepareSide(a *app) *agent.Agent {
 	client := openai.NewClient(
 		option.WithAPIKey(m.cfg.APIKey),
 		option.WithBaseURL(m.cfg.BaseURL),
+		option.WithHTTPClient(modelHTTPClient(m.cfg)),
 	)
 	ac := openaiprovider.AgentConfig{
 		Model: m.cfg.Model,

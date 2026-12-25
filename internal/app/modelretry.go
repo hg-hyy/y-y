@@ -1,9 +1,11 @@
 // Same-model retry: when no retry_model is configured, a model request that
-// fails transiently (a transport error, a 5xx answer or a rate-limit 429) is
-// sent again on the same model, up to modelRetryAttempts retries, with the
-// same bounded wait the retry model uses (Retry-After capped at 10s, or a
-// jittered 800ms–2s backoff). Quota or billing 429s and other 4xx answers
-// are never retried, and a request without a model field passes through.
+// fails transiently (a transport error, a 5xx answer, a rate-limit 429 or a
+// gateway answer that is not the API's error object) is sent again on the
+// same model, up to modelRetryAttempts retries, with the same bounded wait
+// the retry model uses (Retry-After capped at 30s, or a jittered backoff
+// that doubles per attempt from 800ms–2s up to 20s). Quota or billing 429s,
+// 401/403 and other well-formed 4xx answers are never retried, and a
+// request without a model field passes through.
 package app
 
 import (
@@ -12,14 +14,15 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"strings"
 	"time"
 
 	"yy/internal/applog"
 )
 
 // modelRetryAttempts is how many times a transient failure is retried on the
-// same model after the first attempt: three requests in all.
-const modelRetryAttempts = 2
+// same model after the first attempt: five requests in all.
+const modelRetryAttempts = 4
 
 // sameModelRetryTransport wraps a RoundTripper and resends a failed model
 // request on the same model while the failure stays transient.
@@ -53,17 +56,22 @@ func (t *sameModelRetryTransport) RoundTrip(req *http.Request) (*http.Response, 
 		attempts = modelRetryAttempts
 	}
 	resp, rerr := base.RoundTrip(restoreBody(req, body))
-	for i := 1; i <= attempts && retryableModelFailure(resp, rerr); i++ {
+	failed := retryableModelFailure(resp, rerr)
+	retried := false
+	for i := 1; i <= attempts && failed; i++ {
 		if req.Context().Err() != nil {
 			break
 		}
-		delay := retryWait(resp, t.randFloat())
+		delay := retryWaitFor(resp, i, t.randFloat())
+		reason := retryFailure(rerr, resp)
 		if resp != nil && resp.Body != nil {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 		}
+		retried = true
 		applog.Printf("model request failed (%s); retrying on the same model in %s (attempt %d/%d)",
-			retryFailure(rerr, resp), delay, i, attempts)
+			reason, delay, i, attempts)
+		noteRetry(req.Context(), RetryNotice{Attempt: i, Attempts: attempts, Wait: delay, Reason: reason})
 		if serr := t.wait(req.Context(), delay); serr != nil {
 			applog.Printf("model retry cancelled while waiting: %v", serr)
 			return nil, serr
@@ -75,6 +83,10 @@ func (t *sameModelRetryTransport) RoundTrip(req *http.Request) (*http.Response, 
 			return io.NopCloser(bytes.NewReader(body)), nil
 		}
 		resp, rerr = base.RoundTrip(next)
+		failed = retryableModelFailure(resp, rerr)
+	}
+	if retried && !failed {
+		noteRetry(req.Context(), RetryNotice{})
 	}
 	return resp, rerr
 }
@@ -93,4 +105,16 @@ func (t *sameModelRetryTransport) wait(ctx context.Context, d time.Duration) err
 		return t.sleep(ctx, d)
 	}
 	return retryModelSleep(ctx, d)
+}
+
+// modelHTTPClient is the HTTP client every model request goes through: a
+// transient failure is retried (on retry_model when configured, otherwise on
+// the same model), and a failed answer that is not the API's error object is
+// rewritten so the SDK can decode it.
+func modelHTTPClient(cfg config) *http.Client {
+	var transport http.RoundTripper = &sameModelRetryTransport{base: http.DefaultTransport}
+	if rm := strings.TrimSpace(cfg.RetryModel); rm != "" && rm != cfg.Model {
+		transport = &retryModelTransport{base: http.DefaultTransport, mainModel: cfg.Model, retryModel: rm}
+	}
+	return &http.Client{Transport: &errorBodyTransport{base: transport}}
 }

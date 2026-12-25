@@ -317,12 +317,15 @@ func (a *app) runTurn(ctx context.Context, t *turn, prompt string, atts []*attac
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
 		return fmt.Errorf("%s", tr("No API key set. Open the settings (⋯) and paste one to talk to a model.", "尚未设置 API 密钥。请打开设置（⋯）并粘贴密钥后再与模型对话。"))
 	}
-	return a.lockTurnWorkspace(t, func() error { return a.ask(ctx, t, prompt, atts) })
+	ctx, clearNote := a.withRetryNote(ctx, t)
+	err := a.lockTurnWorkspace(t, func() error { return a.ask(ctx, t, prompt, atts) })
+	clearNote()
+	return err
 }
 
 // fail shows the error in the turn.
 func (a *app) fail(t *turn, err error) {
-	msg := err.Error()
+	msg := turnErrorText(err)
 	if i := strings.IndexByte(msg, '\n'); i >= 0 {
 		msg = msg[:i]
 	}

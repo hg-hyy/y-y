@@ -83,10 +83,12 @@ func TestSameModelRetryGivesUpAfterAttempts(t *testing.T) {
 }
 
 // TestSameModelRetryFailureClasses checks the retry classes: rate-limit 429s
-// and 5xx are retried with Retry-After (capped at 10s) or the short backoff,
-// while quota 429s, 400/401/403 and requests without a model field are handed
-// back untouched.
+// and 5xx are retried with Retry-After (capped at 30s) or the short backoff,
+// a 4xx whose body is not the API's error object is treated as a transient
+// gateway failure, while quota 429s, well-formed 400/401/403 and requests
+// without a model field are handed back untouched.
 func TestSameModelRetryFailureClasses(t *testing.T) {
+	wellFormed := `{"model":"main","error":{"message":"no"}}`
 	cases := []struct {
 		name       string
 		body       string
@@ -96,12 +98,15 @@ func TestSameModelRetryFailureClasses(t *testing.T) {
 		wantWait   func(time.Duration) bool
 	}{
 		{"429 with Retry-After", `{"model":"main"}`, 429, "3", 2, func(d time.Duration) bool { return d == 3*time.Second }},
-		{"429 Retry-After capped", `{"model":"main"}`, 429, "60", 2, func(d time.Duration) bool { return d == 10*time.Second }},
+		{"429 Retry-After capped", `{"model":"main"}`, 429, "60", 2, func(d time.Duration) bool { return d == 30*time.Second }},
 		{"429 without header", `{"model":"main"}`, 429, "", 2, withinBackoff},
 		{"quota 429", `{"model":"main","error":"insufficient_quota"}`, 429, "1", 1, nil},
-		{"400", `{"model":"main"}`, 400, "", 1, nil},
-		{"401", `{"model":"main"}`, 401, "", 1, nil},
-		{"403", `{"model":"main"}`, 403, "", 1, nil},
+		{"400", wellFormed, 400, "", 1, nil},
+		{"401", wellFormed, 401, "", 1, nil},
+		{"403", wellFormed, 403, "", 1, nil},
+		{"400 with string error body", `{"model":"main","error":"gateway refused"}`, 400, "", 2, withinBackoff},
+		{"401 with string error body", `{"model":"main","error":"bad key"}`, 401, "", 1, nil},
+		{"403 with string error body", `{"model":"main","error":"forbidden"}`, 403, "", 1, nil},
 		{"no model field", `{"input":"hello"}`, 503, "", 1, nil},
 	}
 	for _, c := range cases {

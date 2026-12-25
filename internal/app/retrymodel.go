@@ -60,11 +60,13 @@ func (t *retryModelTransport) RoundTrip(req *http.Request) (*http.Response, erro
 		return resp, rerr
 	}
 	delay := retryWait(resp, t.randFloat())
+	reason := retryFailure(rerr, resp)
 	if resp != nil && resp.Body != nil {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 	}
-	applog.Printf("model request failed (%s); retrying once with retry_model %s in %s", retryFailure(rerr, resp), t.retryModel, delay)
+	applog.Printf("model request failed (%s); retrying once with retry_model %s in %s", reason, t.retryModel, delay)
+	noteRetry(req.Context(), RetryNotice{Attempt: 1, Attempts: 1, Wait: delay, Reason: reason})
 	if serr := t.wait(req.Context(), delay); serr != nil {
 		applog.Printf("retry_model %s retry cancelled while waiting: %v", t.retryModel, serr)
 		return nil, serr
@@ -79,14 +81,19 @@ func (t *retryModelTransport) RoundTrip(req *http.Request) (*http.Response, erro
 	if retryErr != nil {
 		applog.Printf("retry_model %s failed too: %v", t.retryModel, retryErr)
 	}
+	if !retryableModelFailure(retryResp, retryErr) {
+		noteRetry(req.Context(), RetryNotice{})
+	}
 	return retryResp, retryErr
 }
 
 // retryableModelFailure reports whether a failed main-model attempt is
 // transient and worth one retry on the fallback model: a transport error, a
-// 5xx answer, or a rate-limit 429. A 429 that names a quota or billing
-// problem is not transient, and neither are other 4xx answers (400, 401,
-// 403, ...): another model cannot fix them.
+// 5xx answer, a rate-limit 429, or an answer whose body is not the API's
+// error object (a gateway or proxy answered instead, which is no real
+// refusal). A 429 that names a quota or billing problem is not transient,
+// and neither are 401/403 or other well-formed 4xx answers: another model
+// cannot fix them.
 func retryableModelFailure(resp *http.Response, rerr error) bool {
 	if rerr != nil {
 		return true
@@ -97,10 +104,17 @@ func retryableModelFailure(resp *http.Response, rerr error) bool {
 	if resp.StatusCode >= 500 {
 		return true
 	}
-	if resp.StatusCode != http.StatusTooManyRequests {
+	if resp.StatusCode < 400 {
 		return false
 	}
-	return !isQuotaError(peekErrorBody(resp))
+	body := peekErrorBody(resp)
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return !isQuotaError(body)
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return false
+	}
+	return !hasErrorObject(body)
 }
 
 // maxErrorBody caps how much of a failed answer is read to classify it.
@@ -144,14 +158,16 @@ func isQuotaError(body []byte) bool {
 	return false
 }
 
-// maxRetryAfter caps how long one fallback retry waits: a longer server hint
-// would stall the turn, so the wait stops at the cap.
-const maxRetryAfter = 10 * time.Second
+// maxRetryAfter caps how long one retry waits: a longer server hint would
+// stall the turn, so the wait stops at the cap.
+const maxRetryAfter = 30 * time.Second
 
-// Wait bounds when a failed answer carries no usable Retry-After.
+// Wait bounds when a failed answer carries no usable Retry-After: the first
+// retry waits 800ms–2s and each later one doubles, up to retryBackoffCap.
 const (
 	retryBackoffMin = 800 * time.Millisecond
 	retryBackoffMax = 2 * time.Second
+	retryBackoffCap = 20 * time.Second
 )
 
 // retryAfterDelay reads a Retry-After header in seconds, clamped to
@@ -176,10 +192,30 @@ func retryAfterDelay(h http.Header) (time.Duration, bool) {
 	return d, true
 }
 
-// retryWait is the wait before the fallback retry: the answer's Retry-After
-// when it has one, otherwise a jittered 800ms–2s backoff scaled by r in
-// [0, 1).
-func retryWait(resp *http.Response, r float64) time.Duration {
+// retryBackoffFor is the wait range before retry attempt n (1-based): the
+// short backoff doubled for each earlier retry, capped at retryBackoffCap.
+func retryBackoffFor(attempt int) (lo, hi time.Duration) {
+	if attempt < 1 {
+		attempt = 1
+	}
+	if attempt > 5 {
+		attempt = 5
+	}
+	shift := time.Duration(1) << (attempt - 1)
+	lo, hi = retryBackoffMin*shift, retryBackoffMax*shift
+	if hi > retryBackoffCap {
+		hi = retryBackoffCap
+	}
+	if lo > hi {
+		lo = hi
+	}
+	return lo, hi
+}
+
+// retryWaitFor is the wait before retry attempt n (1-based): the answer's
+// Retry-After when it has one, otherwise the attempt's jittered backoff
+// scaled by r in [0, 1).
+func retryWaitFor(resp *http.Response, attempt int, r float64) time.Duration {
 	if resp != nil {
 		if d, ok := retryAfterDelay(resp.Header); ok {
 			return d
@@ -191,7 +227,13 @@ func retryWait(resp *http.Response, r float64) time.Duration {
 	if r > 1 {
 		r = 1
 	}
-	return retryBackoffMin + time.Duration(r*float64(retryBackoffMax-retryBackoffMin))
+	lo, hi := retryBackoffFor(attempt)
+	return lo + time.Duration(r*float64(hi-lo))
+}
+
+// retryWait is the wait before the first retry.
+func retryWait(resp *http.Response, r float64) time.Duration {
+	return retryWaitFor(resp, 1, r)
 }
 
 // randFloat returns a value in [0, 1) for the jitter of a wait.

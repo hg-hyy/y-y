@@ -138,7 +138,7 @@ func TestRetryModelTransportRetriesTransportError(t *testing.T) {
 
 // TestRetryModelTransportFailureClasses covers the retry classes: a
 // rate-limit 429 is retried once on the retry model with the Retry-After
-// wait (capped at 10s) or a jittered 800ms–2s backoff; a second failure is
+// wait (capped at 30s) or a jittered 800ms–2s backoff; a second failure is
 // returned, never retried again; quota 429s and 400/401/403 answers are
 // handed back untouched; and a 503 is retried.
 func TestRetryModelTransportFailureClasses(t *testing.T) {
@@ -156,8 +156,8 @@ func TestRetryModelTransportFailureClasses(t *testing.T) {
 			"main,backup", func(d time.Duration) bool { return d == time.Second }, 200, `{"ok":true}`},
 		{"429 without header", 429, "", `{"error":{"type":"rate_limit_error"}}`,
 			"main,backup", withinBackoff, 200, `{"ok":true}`},
-		{"429 Retry-After capped at 10s", 429, "60", `{"error":{"type":"rate_limit_error"}}`,
-			"main,backup", func(d time.Duration) bool { return d == 10*time.Second }, 200, `{"ok":true}`},
+		{"429 Retry-After capped at 30s", 429, "60", `{"error":{"type":"rate_limit_error"}}`,
+			"main,backup", func(d time.Duration) bool { return d == 30*time.Second }, 200, `{"ok":true}`},
 		{"429 Retry-After zero waits nothing", 429, "0", `{"error":{"type":"rate_limit_error"}}`,
 			"main,backup", func(d time.Duration) bool { return d == 0 }, 200, `{"ok":true}`},
 		{"second 429 is returned", 429, "0", `{"error":{"type":"rate_limit_error"}}`,
@@ -296,7 +296,7 @@ func TestRetryModelTransportStopsWhenCancelled(t *testing.T) {
 }
 
 // TestRetryAfterDelay checks Retry-After parsing: whole seconds, zero, a
-// missing or unreadable header, and the 10s cap.
+// missing or unreadable header, and the 30s cap.
 func TestRetryAfterDelay(t *testing.T) {
 	cases := []struct {
 		header string
@@ -306,7 +306,7 @@ func TestRetryAfterDelay(t *testing.T) {
 		{"", 0, false},
 		{"3", 3 * time.Second, true},
 		{"0", 0, true},
-		{"60", 10 * time.Second, true},
+		{"60", 30 * time.Second, true},
 		{"soon", 0, false},
 		{"-2", 0, false},
 	}
