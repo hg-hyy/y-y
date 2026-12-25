@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"yy/internal/platform"
 	"yy/internal/remote"
@@ -181,6 +182,11 @@ type app struct {
 	// queued is the current chat's list of messages typed while its run was
 	// in flight; the conversation keeps the truth, this mirrors it.
 	queued *ui.Signal[[]queuedMsg]
+	// stopMuteUntil is the Unix-millisecond time before which a click on
+	// the stop button is ignored: the button turns from send to stop as
+	// a message sent during a run clears the field, and a double click on
+	// send must not stop the run it just queued.
+	stopMuteUntil atomic.Int64
 	// dead is the unfinished-actions panel above the composer (deadletter.go);
 	// its zero value is ready to use.
 	dead deadPanel

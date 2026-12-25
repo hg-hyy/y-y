@@ -2546,3 +2546,23 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试 6 项通过；回归（Queued/UnpickedSteer/EditQueued/DropQueued/RemotePrompt/DeletingChat/MessageDuringRun/Steer/Side/Artifact）通过；变异探针 9/9 杀死并还原通过；`archtest` 与 `verify_fast.py` 全绿；全量分步测试在提交 `0941001` 后运行：其余 44 包 `-p 2` 全绿（`OTHERS_EXIT=0`），`mobile` `ok yy/mobile 4.204s`，`internal/app` 单独 `-timeout 30m` `ok yy/internal/app 867.831s`（`APP_EXIT=0`）。
 
 **遗留**：拖拽重排不纳入（如需另批做上移/下移）；队列仅内存、不跨重启。
+
+## §171 2026-12-26 输入框单按钮：运行中发送与停止合一（批次 3）
+
+**起因**：运行中原本只显示停止按钮，输入文字后发送按钮不出现，无法在本轮进行时把下一条任务排入队列；而「发送 + 停止」两按钮并排占位。按已确认的方案合并为一个按钮：运行中且输入框无待发内容（草稿、折叠长文、附件皆空）显示停止，一旦有内容就显示发送；空闲时始终是发送（无内容则禁用）。
+
+**改动**：
+- `internal/app/view.go`：`app` 新增 `stopMuteUntil atomic.Int64`（Unix 毫秒），记录停止按钮被忽略的截止时间，使运行中「点发送排队 → 按钮翻成停止 → 双击」不会误停本轮。
+- `internal/app/composerbar.go`：新增 `stopClickCooldown = 450 * time.Millisecond`、`hasSendable()`（`strings.TrimSpace(draft) != "" || len(atts) > 0`，折叠长文也是 `atts` 项）、`muteStop(d)`、`stopMuted()`、`stopFromButton()`（冷却内忽略，否则 `a.stop()`）；`sendArea()` 改为 `stop := func() bool { return a.busy.Get() && !a.hasSendable() }` 的 `ui.Show(stop, 停止按钮, 发送按钮)`：停止按钮 `Label("Stop"/"停止")`、`Tooltip("Stop (Esc)"/"停止（Esc）")`、`OnClick(a.stopFromButton)`；发送按钮 `Disabled(!a.hasSendable())`、`OnClick(a.send)`。空闲态发送按钮保持原样。
+- `internal/app/send.go`：运行中分支在 `a.enqueueNext(...)` 之后调用 `a.muteStop(stopClickCooldown)`，与按钮翻转同步。
+- `internal/app/composerbutton_test.go`（新文件，7 项）：空闲空输入为禁用发送且无停止、输入后可发送、清空再禁用；运行中空输入显示停止（tooltip 含 Esc）且点击停止结束本轮并回到禁用发送；运行中键入文字显示可用发送、点击后入队（队列 1 条、草稿空、pending 空、按钮变停止）；冷却内点击停止被忽略（仍运行、队列保留），冷却结束后点击停止结束本轮且队列继续成下一轮；折叠长文与附件都算待发内容并能入队；输入法组字回车不发送、提交后回车发送；冷却期内 Esc 仍可停止本轮且队列继续。
+
+**测试**：`TestComposerOneButtonIdle`、`TestComposerOneButtonBusyShowsStop`、`TestComposerOneButtonBusyWithTextSendsToQueue`、`TestComposerOneButtonSendCooldown`、`TestComposerOneButtonBusyWithPendingContent`、`TestComposerIMEEnterDoesNotSend`、`TestComposerEscapeStopsDuringCooldown`；回归（Stop/StopTargetsOwnConversation/EmergencyStopShortcut/PasteFoldsLongText/PasteImageIsSentToTheModel/ComposerDragResize/ComposerResizeKeepsThreadAtEnd/ComposerHeightLimit/ComposerAutoHeight/InlineEditResend/Resend*/QueueCard/QueuedMessage/UnpickedSteer/MessageDuringRun）通过；变异探针 7 项全部杀死并还原通过（运行中恒显示停止、忽略附件与折叠长文、空闲空输入可点发送、停止 tooltip 去掉 Esc、绕过冷却、停止按钮不经冷却检查、运行中发送不写冷却）。
+
+**门禁与预算**：`budget.txt` 带注释上调 `internal/app` prod 51661 → 51705、test 53042 → 53380；`docs/generated/facts.md` 重生成（`prod_lines 99034`、`test_files 394`、`test_lines 84064`、`tests.funcs 1728`、`max_file internal/app/view.go 1135`）；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` → `verify_fast: ok (4 checks)`。
+
+**文档同步**：本日志追加本节；`CHANGELOG.md`/`README.md`/`docs/security.md`/`docs/handover.md` 留到批次 5 统一收口。
+
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试 7 项通过；回归通过；变异探针 7/7 杀死并还原通过；`archtest` 与 `verify_fast.py` 全绿；全量分步测试结果见提交后补记。
+
+**遗留**：冷却 450ms 为固定值，暂不提供设置项；队列仅内存、不跨重启。

@@ -53,6 +53,9 @@ func (a *app) send() {
 		// the card joins the run in flight.
 		a.draft.Set("")
 		a.enqueueNext(a.cur, text, a.takeAtts())
+		// The button flips to stop as the field clears; a click within the
+		// cooldown is ignored so a double click on send does not stop the run.
+		a.muteStop(stopClickCooldown)
 		return
 	}
 	// A new worktree picked at the composer is created here, when the

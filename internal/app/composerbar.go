@@ -5,6 +5,7 @@ package app
 
 import (
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -94,22 +95,56 @@ func (a *app) composerPadLeft() float32 {
 	return 24
 }
 
-// sendButtonSize is the diameter of the composer's send and stop buttons.
+// sendButtonSize is the diameter of the composer's one round button.
 const sendButtonSize float32 = 32
 
-// sendArea is the send button, or the stop button while a run is in flight.
-// Both are the same round button: the stop one is filled with the highlight
-// color so it stands out while the agent runs, and its square is large
-// enough to read at a glance.
+// stopClickCooldown is how long a click on the stop button is ignored after a
+// message sent during a run turned the button from send to stop: a double
+// click on send must not stop the run it just queued.
+const stopClickCooldown = 450 * time.Millisecond
+
+// hasSendable reports whether the composer holds something to send: text in
+// the field, an image or file attachment, or a folded long paste.
+func (a *app) hasSendable() bool {
+	return strings.TrimSpace(a.draft.Get()) != "" || len(a.atts.Get()) > 0
+}
+
+// muteStop makes the stop button ignore clicks for d from now.
+func (a *app) muteStop(d time.Duration) {
+	a.stopMuteUntil.Store(time.Now().Add(d).UnixMilli())
+}
+
+// stopMuted reports whether the stop button's cooldown is still running.
+func (a *app) stopMuted() bool {
+	until := a.stopMuteUntil.Load()
+	return until > 0 && time.Now().UnixMilli() < until
+}
+
+// stopFromButton stops the run on show, unless the button just turned from
+// send to stop after a message was queued: a click that fast is the second
+// half of a double click on send.
+func (a *app) stopFromButton() {
+	if a.stopMuted() {
+		return
+	}
+	a.stop()
+}
+
+// sendArea is the composer's one round button: it sends when there is
+// something to send, and stops while a run is in flight and nothing waits to
+// be sent. A message sent during a run waits in the queue card, so the
+// button turns into stop as the field clears; Esc and /stop stop the run as
+// well.
 func (a *app) sendArea() {
-	ui.Show(func() bool { return a.busy.Get() }, func() {
-		ui.ButtonBase().Label(tr("Stop", "停止")).Tooltip(tr("Stop", "停止")).OnClick(a.stop).
+	stop := func() bool { return a.busy.Get() && !a.hasSendable() }
+	ui.Show(stop, func() {
+		ui.ButtonBase().Label(tr("Stop", "停止")).Tooltip(tr("Stop (Esc)", "停止（Esc）")).OnClick(a.stopFromButton).
 			Style(s.Width(sendButtonSize), s.Height(sendButtonSize), s.Radius(sendButtonSize/2),
 				s.Background(fgAccent), s.Cursor(s.CursorPointer), s.Hover(s.Opacity(0.86))).
 			Children(func() { ui.Icon(kit.StopIcon).Style(s.FontSize(18), s.TextColor(bgWindow)) })
 	}, func() {
 		ui.ButtonBase().Label(tr("Send", "发送")).Tooltip(tr("Send", "发送")).OnClick(a.send).
-			Disabled(func() bool { return strings.TrimSpace(a.draft.Get()) == "" && len(a.atts.Get()) == 0 }).
+			Disabled(func() bool { return !a.hasSendable() }).
 			Style(s.Width(sendButtonSize), s.Height(sendButtonSize), s.Radius(sendButtonSize/2),
 				s.Cursor(s.CursorPointer),
 				s.Background(func() s.Color {

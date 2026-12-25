@@ -553,7 +553,12 @@ cmd/yyrelay 142 70
 # counted title, per-item status, a click-to-open toggle (toggleQueuedExpanded
 # in queue.go, expanded kept on the queued item) and steer, edit and delete
 # buttons in queuedview.go, with queuedcard_test.go.
-internal/app 51661 53042
+# internal/app prod 51661 -> 51705, test 53042 -> 53380: one composer button
+# that shows stop while a run is busy and the field holds nothing to send,
+# and send otherwise (hasSendable, stopMuteUntil in view.go, stopFromButton
+# with a 450ms cooldown in composerbar.go, muteStop on a mid-run send in
+# send.go), with composerbutton_test.go.
+internal/app 51705 53380
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
