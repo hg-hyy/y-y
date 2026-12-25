@@ -32,6 +32,17 @@ func (a *app) settingsMemory() {
 	}
 	store := memory.New(root)
 	project := a.folderFor(a.cur).project
+	ui.Show(func() bool { return !a.fMemory.Get() }, func() {
+		g, p := store.Counts(project)
+		if g+p == 0 {
+			return
+		}
+		memoryCard(func() {
+			ui.Text(tr("Memory is off: saved notes exist but are not injected into chats until memory is turned on.",
+				"记忆当前已关闭：已有笔记在开启前不会注入聊天。")).Style(s.FontSize(11.5), s.TextColor(fgMuted))
+			ui.Button(tr("Enable memory", "开启记忆")).OnClick(func() { a.fMemory.Set(true) })
+		})
+	}, nil)
 	rev := ui.NewSignal(0)
 	a.memoryScopeList(store, memory.Global, "", tr("Global", "全局"), rev)
 	if project != "" {

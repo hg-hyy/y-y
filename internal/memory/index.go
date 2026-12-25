@@ -85,8 +85,8 @@ func (s *Store) rebuildIndex(scope Scope, projectPath string) error {
 	return os.WriteFile(filepath.Join(dir, indexFile), []byte(b.String()), 0o600)
 }
 
-// Search finds notes whose name, description or content contains the query,
-// ignoring case. An empty query returns nothing.
+// Search finds notes matching the query (exact phrase or lexical terms),
+// ranked by relevance. An empty query returns nothing.
 func (s *Store) Search(scope Scope, projectPath, query string) ([]Hit, error) {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
@@ -96,18 +96,7 @@ func (s *Store) Search(scope Scope, projectPath, query string) ([]Hit, error) {
 	if err != nil {
 		return nil, err
 	}
-	var hits []Hit
-	for _, e := range entries {
-		hay := strings.ToLower(e.Name + "\n" + e.Description + "\n" + e.Content)
-		if !strings.Contains(hay, q) {
-			continue
-		}
-		hits = append(hits, Hit{Name: e.Name, Type: e.Type, Description: e.Description, Snippet: snippet(e.Content, q)})
-		if len(hits) >= 20 {
-			break
-		}
-	}
-	return hits, nil
+	return rankSearchHits(entries, q, 20), nil
 }
 
 // snippet is the first line of content that matches q, shortened.
