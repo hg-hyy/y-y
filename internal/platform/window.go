@@ -91,6 +91,7 @@ const (
 	TabDiff
 	TabPreview
 	TabTasks
+	TabTable
 )
 
 // The widths of the chat list and the panel, in DIPs, and the bounds the
@@ -100,11 +101,10 @@ const (
 	MinSidebarWidth     = 200
 	MaxSidebarWidth     = 420
 	DefaultPanelWidth   = 400
-	// MinPanelWidth keeps every tab of the panel's header visible beside the
-	// toggle and the window's controls: seven 28px tabs with 2px between them
-	// (208), the 10px left pad, the 2px gap, the 28px toggle and the 150px
-	// the window's controls take add up to 398; the two left over keep a
-	// rounded edge from clipping the last tab.
+	// MinPanelWidth keeps the panel's header toggle and the window's controls
+	// clear of each other: the tab strip itself scrolls horizontally (400px
+	// shows the seven original tabs fully and keeps the Table tab reachable
+	// by scrolling), so adding the eighth tab never narrows the chat column.
 	MinPanelWidth = 400
 	MaxPanelWidth = 960
 )
@@ -142,7 +142,7 @@ func ClampWidth(v, def, lo, hi float32) float32 {
 }
 
 // PanelTabNames are the names config.json gives the panel's tabs.
-var PanelTabNames = [...]string{TabWeb: "web", TabFiles: "files", TabDoc: "doc", TabTerm: "term", TabDiff: "diff", TabPreview: "preview", TabTasks: "tasks"}
+var PanelTabNames = [...]string{TabWeb: "web", TabFiles: "files", TabDoc: "doc", TabTerm: "term", TabDiff: "diff", TabPreview: "preview", TabTasks: "tasks", TabTable: "table"}
 
 // PanelTabName is the name config.json keeps for a tab.
 func PanelTabName(tab int) string {

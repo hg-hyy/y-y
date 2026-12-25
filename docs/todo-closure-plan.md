@@ -4,7 +4,7 @@
 - **代码基线**：`572d83f`（`origin/main` 已快进到该提交；`mygo.json` 为 `0.2.2`，本地与 GitHub 远端最新 tag 均为 `v0.2.1`，`v0.2.2` **尚未发布**）
 - **工作区现状前提**：工作区有已完成并验证通过的「第三方安全审查修复」未提交改动（对应 `handover-log.md` 工作区草稿 §174、`handover.md` 草稿第 49 条），以及并行研究任务留下的未跟踪 `outputs/`。本计划**不把 `outputs/` 纳入任何提交**。
 - **输入依据**：`docs/registry.json` 中 6 份 `todo` 上游文档（`2026-12-25-table-panel-plan.md`、`2026-12-24-gap-list-and-plan.md`、`2026-12-24-remaining-work-plan.md`、`2026-12-24-teststudio-hardening-plan.md`、`2026-12-24-memory-retrieval-evaluation.md`、`agent-desktop-integration-plan.md`）、`handover.md` §3、`alma-vs-yy-code-research-2026-12-26.md` 交叉验证结论，以及当前源码实测。
-- **状态**：执行中——P0-a 安全修复已提交 `1966603` 并推送 `origin main`（线上 CI 运行中；非作者人审为外部人工待办），P0-b 文档对齐已完成并本地提交；P1 起按顺序推进。上游 6 份文档中仅 `teststudio-hardening-plan` 依 P0-b 改为 `implemented`。
+- **状态**：执行中——P0（`1966603`+`4d257d7`）、P1（`0b182e8`）已完成并推送到 `origin/main`（`Gates` 含 pin 检查已通过）；P2 本地构建预检已通过（tag 与真机走查待用户确认）；P3 表格面板代码与测试本地完成，正在跑全量测试，P3–P6 代码提交待 v0.2.2 tag 后推送 `main`。
 - **排序原则**：先落盘已验证的安全修复并过线上 CI 与人审 → 低成本发布门禁加固（E2、E3）→ 冻结范围发布 v0.2.2 → 用户已确认的表格面板 → 合并后的压缩证据批（MEM-02 + alma `<identifiers>`）→ 记忆词面检索与轻量可见性 → 定向工程债与安全增强。重型重构、未校准的多 Agent 编排和高成本 LLM/向量基础设施继续后置。
 
 ---

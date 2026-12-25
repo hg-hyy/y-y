@@ -23,6 +23,7 @@ const (
 	tabDiff    = platform.TabDiff
 	tabPreview = platform.TabPreview
 	tabTasks   = platform.TabTasks
+	tabTable   = platform.TabTable
 )
 
 // panelView is the panel at the window's right: its tabs, and the tool chosen
@@ -44,6 +45,7 @@ func (a *app) panelView() {
 					a.tabButton(tr("Artifacts", "成品"), kit.FileIcon, tabPreview)
 					a.tabButton(tr("Terminal", "终端"), kit.TerminalIcon, tabTerm)
 					a.tabButton(tr("Tasks", "任务"), kit.ClockIcon, tabTasks)
+					a.tabButton(tr("Table", "表格"), kit.SplitIcon, tabTable)
 				})
 			})
 			a.panelToggle()
@@ -56,6 +58,7 @@ func (a *app) panelView() {
 		ui.Show(func() bool { return a.panelTab.Get() == tabPreview }, a.previewPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabTerm }, a.termPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabTasks }, a.tasksPanel, nil)
+		ui.Show(func() bool { return a.panelTab.Get() == tabTable }, a.tablePanel, nil)
 	})
 }
 

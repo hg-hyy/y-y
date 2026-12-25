@@ -202,7 +202,28 @@ func (a *app) openFile(path string) {
 		a.c.Toast(tr("Could not read ", "无法读取 ") + name + tr(": ", "：") + err.Error())
 		return
 	}
+	if isTableFilePath(path) && a.tables != nil && a.tables.openTableBytes(path, data, nil) {
+		return
+	}
 	a.showFile(path, data)
+	a.panelTab.Set(tabDoc)
+}
+
+// openTextFile opens a file explicitly in the text editor tab, bypassing the
+// table routing used by CSV/TSV (used by the table panel's Text editor button).
+func (a *app) openTextFile(path string) {
+	name := filepath.Base(path)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		a.c.Toast(tr("Could not read ", "无法读取 ") + name + tr(": ", "：") + err.Error())
+		return
+	}
+	if len(data) > 1<<20 || strings.IndexByte(string(data), 0) >= 0 {
+		a.c.Toast(name + tr(" cannot be opened as text here", " 无法在此作为文本打开"))
+		return
+	}
+	a.loadDoc(path, string(data))
+	a.panel.Set(true)
 	a.panelTab.Set(tabDoc)
 }
 

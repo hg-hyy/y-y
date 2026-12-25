@@ -569,7 +569,8 @@ cmd/yyrelay 142 70
 # settingsindex.go, the limiter pointer on the turn (chat.go, agent.go),
 # with toolbudget_test.go and limits_test.go.
 # internal/app prod 51844 -> 51893, test 53776 -> 53956: third-party security audit fixes (live MCP scope checks, remote bash approval+sandbox, artifact junction boundary, git/ssh network target parsing, ledger replay/CallID concurrency, summary save error) and regression tests
-internal/app 51893 53956
+# internal/app prod 51893 -> 53214, test 53956 -> 54435: local CSV/TSV table panel (tablemodel/tableio/tableops/tablepanel), open routing, close/quit flush and regression tests
+internal/app 53214 54435
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -893,6 +894,8 @@ internal/desktop 2052 339
 internal/eval 1530 1468
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
+# internal/dsv: new pure stdlib CSV/TSV parse/format, row/col ops and bounded undo history.
+internal/dsv 564 170
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.
 # internal/filelock prod 132 -> 161: OpenLocked/Release keep the session lock file open
 # without delete sharing (N7).
