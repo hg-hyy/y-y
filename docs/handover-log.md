@@ -2597,7 +2597,7 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 **文档同步**：本日志追加本节；`CHANGELOG.md`/`README.md`/`docs/security.md`/`docs/handover.md` 留到批次 5 统一收口。
 
-**验证结果**：`gofmt -l internal/app internal/runtime` 空；`go build ./...`、`go vet ./internal/app ./internal/runtime` 通过；定向测试 `TestToolBudget|TestOutcomeNoticeOnlyOffersContinue|TestFanoutBranchBudgetTwenty|TestLoopGuard|TestTurnLimits` → `ok yy/internal/app 14.457s`；`go test ./internal/runtime -count=1` → `ok yy/internal/runtime 1.956s`（移动函数后复跑于 `verify_fast.py` 内 `ok yy/internal/runtime 1.152s`）；回归 → `ok yy/internal/app 27.355s`；变异探针 12/12 杀死并还原通过；`archtest` 与 `verify_fast.py` 全绿；全量分步测试结果见提交后补记。
+**验证结果**：`gofmt -l internal/app internal/runtime` 空；`go build ./...`、`go vet ./internal/app ./internal/runtime` 通过；定向测试 `TestToolBudget|TestOutcomeNoticeOnlyOffersContinue|TestFanoutBranchBudgetTwenty|TestLoopGuard|TestTurnLimits` → `ok yy/internal/app 14.457s`；`go test ./internal/runtime -count=1` → `ok yy/internal/runtime 1.956s`（移动函数后复跑于 `verify_fast.py` 内 `ok yy/internal/runtime 1.152s`）；回归 → `ok yy/internal/app 27.355s`；变异探针 12/12 杀死并还原通过；`archtest` 与 `verify_fast.py` 全绿；提交 `f8e1f5f` 后的全量分步测试全部通过：其余 44 包 `OTHERS_EXIT=0`、`ok yy/mobile 5.593s`（`MOBILE_EXIT=0`）、`ok yy/internal/app 841.652s`（`APP_EXIT=0`）。
 
 **遗留**：预算只按每轮工具调用次数计，不区分工具种类；「不限」档位没有次数上限，但仍受每轮成本上限、时长上限与循环守卫约束；设置下拉框只提供四档，配置文件中可写任意正整数（打开设置时作为额外一项保留显示）。
 
