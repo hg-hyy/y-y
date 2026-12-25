@@ -1,7 +1,8 @@
 // The read-only drill-downs of the context panel: each part of the meter
 // opens a listing of what is inside it. Nothing here edits the system prompt,
-// the tool list or the transcript; the only actions open a file in the panel
-// or the settings page that holds the setting.
+// the tool list or the messages; the only actions open a file in the panel,
+// the settings page that holds the setting, or the compaction summary
+// editor (summaryedit.go), which is the one message edit allowed.
 package app
 
 import (
@@ -91,9 +92,14 @@ func (a *app) contextDetailView() {
 }
 
 // contextDetailTitle names the part the drill-down belongs to and its tokens.
+// The messages drill-down names the summary as editable, since that is the
+// one edit its listing offers; every other part stays read-only.
 func contextDetailTitle(id string, u contextUsage) string {
 	for _, p := range u.Parts {
 		if p.Key == id {
+			if id == ctxDetailMessages {
+				return fmt.Sprintf(tr("%s · %s tokens · summary editable", "%s · %s token · 摘要可编辑"), p.Name, fmtTokens(p.Tokens))
+			}
 			return fmt.Sprintf(tr("%s · %s tokens · read-only", "%s · %s token · 只读"), p.Name, fmtTokens(p.Tokens))
 		}
 	}
@@ -198,7 +204,13 @@ func (a *app) contextDetailMessages() {
 	}
 	detailNote(fmt.Sprintf(tr("%d messages in the window · %d turns", "窗口内 %d 条消息 · %d 轮"), len(items), meta.Turn))
 	if text, tokens, ok := contextSummary(items); ok {
-		detailLine(tr("Compaction summary", "压缩摘要"), tokens)
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(tr("Compaction summary", "压缩摘要")).Style(s.FontSize(11.5), s.TextColor(fgText))
+			ui.Spacer()
+			ui.Text(fmtTokens(tokens)).Style(s.FontSize(11), s.TextColor(fgFaint))
+			ui.Button(tr("Edit summary", "编辑摘要")).OnClick(a.openSummaryEdit).
+				Disabled(func() bool { return a.busy.Get() })
+		})
 		ui.Text(contextPreview(text, contextDetailSummaryRunes)).Style(s.FontSize(11), s.TextColor(fgMuted))
 	} else {
 		detailNote(tr("No compaction summary in this chat.", "此会话没有压缩摘要。"))
@@ -328,17 +340,11 @@ func contextPreview(text string, max int) string {
 // that starts with the [Summary] marker. It returns its text without the
 // marker and the tokens the whole message takes.
 func contextSummary(items []*message.Message) (string, int64, bool) {
-	for _, m := range items {
-		if m == nil {
-			continue
-		}
-		text := m.String()
-		if !strings.HasPrefix(text, "[Summary]\n") {
-			continue
-		}
-		return strings.TrimSpace(strings.TrimPrefix(text, "[Summary]\n")), int64(textTokens(text)), true
+	_, text, ok := summaryMessage(items)
+	if !ok {
+		return "", 0, false
 	}
-	return "", 0, false
+	return strings.TrimSpace(strings.TrimPrefix(text, "[Summary]\n")), int64(textTokens(text)), true
 }
 
 // contextBlockList lists the blocks of the <context> text in order: the tag,

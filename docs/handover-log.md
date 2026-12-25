@@ -2458,3 +2458,25 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./...` 通过；定向测试 4 项通过；变异探针 5 项 RED 后还原；`verify_fast.py` 与 `archtest` 全绿；批次 1 的其余包全量（`-p 2`）与 `mobile` 全量通过，`internal/app` 全量除时间相关的既有偶发失败 `TestStepInlineDiffCapsAt20`（`tt.HasText("21")` 命中了消息时间「21:12」，与本改动无关）外全部通过。
 
 **遗留**：压缩摘要的编辑（批次 3，含保存校验与归档指针保留）待做；系统提示词自由编辑与中间轮次消息删改明确不做。
+
+
+## §167 2026-12-25 压缩摘要编辑
+
+**起因**：交接文档增强 4 批次计划的批次 3（批次 0 提交 `76326ed`、批次 1 提交 `dd1b324`、批次 2 提交 `84359c0`）：压缩摘要是模型继续对话的依据，在上下文弹窗的消息明细里让它可以编辑，同时保持七节校验、归档指针与运行中拒绝；系统提示词与中间轮次消息仍明确不做。
+
+**改动**：
+- `internal/app/summaryedit.go`（新文件）：`summaryEditMaxRunes = 20000`；`summaryEditState{open, text, err, orig}` 懒初始化（`summaryEditUI`）；`openSummaryEdit`（运行中不开、取首条摘要正文、关闭上下文弹窗）、`cancelSummaryEdit`、`saveSummaryEdit`（运行中二次检查、校验、原文已变化则拒绝覆盖、`store.ReplaceItems` 落盘、按 token 差 `SetMeta` 调整 `LastContextTokens`、`bumpContext`、`notice`）；`summaryEditDialog`（`ui.Dialog` 620 宽，`TextArea Lines(8, 14)`，错误行、运行中禁用说明与 `Save summary` 动态禁用）；解析器 `summaryMessage`、`summaryEditParts`（剥离 `<compaction_archives>` 块、块外折叠说明留在正文）、`summaryEditMessage`（克隆首条摘要消息、替换 `TextContent`、写回归档指针且不重复）与 `validateSummaryEdit`（非空、长度上限、`compact.MissingSections` 七节校验）。
+- `internal/app/contextdetail.go`：消息明细标题改为「摘要可编辑」（其余分项仍为只读）；压缩摘要行新增「编辑摘要」按钮（`Disabled(func() bool { return a.busy.Get() })`）；`contextSummary` 改为复用 `summaryMessage`；文件头注释说明摘要编辑是唯一允许的消息编辑。
+- `internal/app/view.go`：`app` 新增 `summaryEdit summaryEditState` 字段，挂载 `a.summaryEditDialog()`。
+- `internal/app/summaryedit_test.go`（新文件）：`TestCompactSummaryEditable`（保存后首条摘要更新、归档指针保留、`LastContextTokens` 刷新、notice、重开聊天与再次打开明细仍见新摘要）、`TestCompactSummaryEditRejectedWhileBusy`（运行中不开编辑器、保存被拒与按钮禁用、结束后可保存）、`TestCompactSummaryEditValidates`（空、超长、缺节、原文已变化拒绝，以及解析器断言）、`TestCompactSummaryEditCancel`（取消不改不增轮、重开回到原文）。
+- `internal/app/contextdetail_test.go`：`TestContextDetailMessagesSummaryAndContext` 期望更新为「summary editable」与「Edit summary」。
+
+**测试**：`TestCompactSummaryEditable`、`TestCompactSummaryEditRejectedWhileBusy`、`TestCompactSummaryEditValidates`、`TestCompactSummaryEditCancel`；既有 4 项 `TestContextDetail*` 复跑通过；变异探针 4 项（保存不落盘、运行中允许保存、空摘要校验缺失、归档指针丢失）均先 RED 后还原 GREEN。
+
+**门禁与预算**：`budget.txt` 带注释上调 `internal/app` prod 50789 → 51040、test 51391 → 51716；`docs/generated/facts.md` 重生成（`prod_files 514`、`prod_lines 98365`、`test_files 390`、`test_lines 82391`、`tests.funcs 1694`、max_file `view.go 1129`）；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` → `verify_fast: ok (4 checks)`。
+
+**文档同步**：`CHANGELOG.md` 0.2.2 加「Editable compaction summary」一条并逐字节同步 `internal/app/changelog.md`，`internal/app/changelog.zh.md` 加中文条，`README.md`「上下文」行与 `/context` `/compact` 行补摘要编辑说明，`docs/security.md` 3.1 节补摘要编辑的唯一允许边界（保留不做系统提示词自由编辑与中间轮次消息删改），`docs/handover.md` 第 46 条与指针 §1–§167，本日志 §167。
+
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向 8 项测试通过；变异探针 4 项 RED 后还原；`archtest` 与 `verify_fast.py` 全绿；全量测试按分步方式（`internal/app` 单独 `-timeout 30m`，其余包 `-p 2`，`mobile` 在其目录）在提交后运行并记录。
+
+**遗留**：可选的「会话补充说明」（额外文本拼在系统提示词尾部、随会话保存）另拆一批待用户决定；系统提示词自由编辑与中间轮次消息删改明确不做；并行会话的 `docs/README.md`、`docs/registry.json`、research 文档与根目录报告未触碰。

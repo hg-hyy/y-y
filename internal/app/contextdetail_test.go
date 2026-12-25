@@ -138,8 +138,8 @@ func TestContextDetailMessagesSummaryAndContext(t *testing.T) {
 		t.Fatalf("ctxDetail = %q, want messages", a.ctxDetail.Peek())
 	}
 	for _, want := range []string{
-		"Messages · ", "read-only", "3 messages in the window · 3 turns",
-		"Compaction summary", "Ship the context drill-down.",
+		"Messages · ", "summary editable", "3 messages in the window · 3 turns",
+		"Compaction summary", "Edit summary", "Ship the context drill-down.",
 		"Context block", "Environment", "Project instructions", "AGENTS.md",
 		"Skills index", "MCP servers",
 	} {

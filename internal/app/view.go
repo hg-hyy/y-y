@@ -399,6 +399,7 @@ type app struct {
 	sel               selectionState
 	prefs             uiPrefs
 	memEdit           memoryEditState
+	summaryEdit       summaryEditState
 	// voiceHotkey is the voice shortcut in force; Save sets it.
 	voiceHotkey *ui.Signal[string]
 	// approvals is the approval log, newest first.
@@ -883,6 +884,7 @@ func (a *app) viewBody(c *ui.Context) {
 		a.trajectoryDialog()
 		a.schedulesDialog()
 		a.libraryDialog()
+		a.summaryEditDialog()
 		a.chatSelectionBar()
 	})
 }
