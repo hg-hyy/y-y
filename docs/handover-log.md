@@ -2563,6 +2563,6 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 **文档同步**：本日志追加本节；`CHANGELOG.md`/`README.md`/`docs/security.md`/`docs/handover.md` 留到批次 5 统一收口。
 
-**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试 7 项通过；回归通过；变异探针 7/7 杀死并还原通过；`archtest` 与 `verify_fast.py` 全绿；全量分步测试结果见提交后补记。
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试 7 项通过；回归通过；变异探针 7/7 杀死并还原通过；`archtest` 与 `verify_fast.py` 全绿；提交  后的全量分步测试全部通过：其余 44 包 、（）、（）。
 
 **遗留**：冷却 450ms 为固定值，暂不提供设置项；队列仅内存、不跨重启。
