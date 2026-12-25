@@ -72,7 +72,11 @@ type turn struct {
 	outcome *ui.Signal[string]
 	// plan is the card a plan-mode reply carries: its plan file, the
 	// proposed change inline and the approve button (G-04).
-	plan  *planNote
+	plan *planNote
+	// row is the thread list's row for this message, kept as the list
+	// mounts it so the pill back to the start of a message cut off at the
+	// top of the thread can read where the row sits.
+	row   ui.Element
 	began time.Time
 	// firstText splits TTFT from decoding; finishedAt fixes a finished span.
 	firstText  time.Time

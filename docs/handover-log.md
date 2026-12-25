@@ -2199,3 +2199,30 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l cmd internal` 空；定向 `go test ./internal/app -run 'TestOverlongToken|TestHasOverlongToken|TestComposer|TestScrollEndButton|TestContext|TestCompaction|TestAutoCompaction|TestCompactCommand|TestFollowsEnd' -count=1` 通过（27.701 s）；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` 与 `python scripts/test_verify.py` 见提交前复跑记录；全量 `go test ./internal/app -count=1 -timeout 30m` 见提交前复跑记录。
 
 **遗留**：无；`stash@{0}` 仍保留。
+
+## §155 2026-12-25 顶部「回到本条开头」胶囊（工作树未提交）
+
+**需求**：用户截图（一枚带向上箭头的圆角胶囊「回到本条开头」浮在消息顶部）并要求「顶部增加 回到本条开头 按钮」。
+
+**改动**：
+- 新增 `internal/app/scrollstart.go`：`scrollStartHeight = 32`；`scrollStartButton()` 在 `ui.Show` 中以 `cutTurn()` 为条件渲染一枚胶囊按钮（`ui.ButtonBase`，`Label`/`Tooltip` 为 `Back to the start of this message` / `回到本条开头`，`OnClick(a.scrollToTurnStart)`；`s.Attach(s.AnchorTop, s.AnchorTop)` + `s.Top(12)` 相对对话流列水平居中并保持自身尺寸，`Height(32)`、`PaddingX(14)`、`Radius(16)`、`Gap(6)`、`Align(Center)`、`bgCard` 底、`fgBorder` 1 DIP 边、与底部按钮同款阴影、`Hover(bgFieldHover)`；内容为 `kit.ArrowUpIcon` 15 DIP 与 13 DIP 的 `fgText` 文案）。`scrollToTurnStart()` 先 `a.pinned = false` 再 `a.list.ScrollTo(i, s.Start)`：离开末尾跳到消息开头时停止跟随（否则流式增长会把视图拉回末尾），落回末尾时 thread 的 Effect 会恢复 `pinned`。`cutTurn()` 读 `a.scroll.Y()` 订阅滚动位置，`a.list.Visible()` 取顶部可见行，`a.turns.Get()[first].row` 取该行的列表行元素，其 `Bounds().Y` 比 `a.list.Bounds().Y` 高 0.5 DIP 以上即判定该条消息的开头被截在视口上方。
+- `internal/app/view.go`：`app` 新增 `scroll *ui.ScrollState`；thread() 的 `Children` 内每次构建列表时 `a.scroll = ui.NewScrollState()`，列表 `FollowEnd()` 之后 `a.list.TrackScroll(a.scroll)`（列表重建时新建状态，避免旧滚动位置被恢复到新列表），`a.scrollEndButton()` 之后调 `a.scrollStartButton()`；行构建器改用 `lr ui.ListRow` 并 `t.row = lr.Element()`。`view.go` 1150 → 1156 行（allowlist cap 1156 不变）。
+- `internal/app/chat.go`：`turn` 新增 `row ui.Element` 字段（列表挂载该条时记录行元素，供 `cutTurn` 读取行位置）。
+- `internal/ui/kit/icons.go`：新增 `ArrowUpIcon = Icon(...)`（`ArrowDownIcon` 的上下镜像）。
+- 交互语义：顶部可见消息的开头在视口上方时显示（长回复停在末尾、或读者滚到某条消息中间）；该条消息从视口顶部完整开始时隐藏；点击后该条开头对齐视口顶部、停止跟随末尾，底部向下按钮随之出现；滚回线程最顶部（第一条消息从顶部开始）隐藏。
+
+**测试与探针**：
+- 新增 `internal/app/scrollstart_test.go` 的 `TestScrollStartButton`：`seedConversation` 后 960×560 打开，`a.list.ScrollTo(0, s.Start)` 时线程顶部无胶囊；`grow` 6 次并 `a.scrollToEnd()` 后末尾显示胶囊，断言 `btn.W > btn.H`、高度 26–40、`btn.Center().Y <= list.Y+80`、与列表水平中心相差 ≤ 2 DIP（`Attach(AnchorTop, AnchorTop)` 后为 `{X:487.4 Y:61 W:237.2 H:32}`，列表 `{X:252 Y:49 W:708 H:379.4}`；首版用 `Left(0)+Right(0)+Width(Fit)+MarginX(AutoMargin)` 被绝对定位的左右内边距撑满为 708 宽，改用 `Attach` 后保持自身宽度并居中）；点击后胶囊隐藏、`!a.list.AtEnd()`、出现 `Scroll to the latest message`、`a.list.Visible()` 顶部行为 1（回复）；继续 `grow` 回复后仍不在末尾且胶囊不回来（`pinned=false` 生效）；向下滚轮后胶囊再现；`a.list.ScrollTo(0, s.Start)` 后胶囊隐藏。
+- 探针（改坏即红后已还原）：去掉 `_ = a.scroll.Y()` → FAIL（no back-to-start pill at the end of a long reply，条件不再订阅滚动）；去掉 `a.pinned = false` → FAIL（the thread followed its end again after going back to the start of the message）；把 `r.Y < top-0.5` 放宽为 `r.Y < top+1000` → FAIL（the pill shows at the thread's top, where no message is cut off）。
+
+**回归与修正**：首版 `s.Position(s.Absolute), s.Left(0), s.Right(0), s.Width(s.Fit), s.MarginX(s.AutoMargin)` 在 mygo 的 `arrangeOneOutOfFlow` 中因 `hasL && hasR` 走「填满两侧内边距」分支，胶囊宽度等于整列（708），改用 `s.Attach(s.AnchorTop, s.AnchorTop)`（自身宽度、按锚点居中）后为 237×32 且居中。
+
+**门禁与预算**：`git add -N internal/app/scrollstart.go internal/app/scrollstart_test.go` 后 `internal/archtest/testdata/budget.txt` 带注释上调 `internal/app` prod 47489→47575 / test 48330→48427 与 `internal/ui/kit` prod 671→672；`YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1` 重生成 `docs/generated/facts.md`（`code.prod_files=484`、`prod_lines=93036`、`test_files=364`、`test_lines=77666`、`max_file=internal/app/view.go (1156 lines)`、`tests.funcs=1590`）；`go test ./internal/archtest -count=1` 全绿（10.540 s）。
+
+**文档同步**：`CHANGELOG.md` 0.2.2 新增 1 条并逐字节同步 `internal/app/changelog.md`（`cmp` 一致）、`internal/app/changelog.zh.md` 加对应中文 1 条；`README.md` 对话流与输入框段补顶部胶囊行为；`docs/handover.md` 第 34 条与指针 §1–§155；本日志 §155。
+
+**产品纪律审计**：不新增模型可见工具/工具组/默认开启；不改 `internal/prompt/yy.md` 与 schema 预算；无新存储、无网络、无审计面变化；`turn.row` 只是列表行元素句柄（UI 线程使用，不落盘）；`a.scroll` 只是 `ui.ScrollState`（不落盘）；胶囊只在绘制层浮于对话流顶部，不改变消息内容与复制文本；删除/合并/下线清单：无（依附既有对话流列表与滚动机制，与既有「滚动到底部」按钮对称）。
+
+**验证结果**：`gofmt -l cmd internal` 空；`go test ./internal/app -run 'TestScroll|TestFollowsEnd|TestComposer|TestCodeBlock|TestSidebarResize|TestFoldedProjects|TestChatSearchIsFast|TestOpenConversation' -count=1` 通过（9.492 s）；`go test ./internal/archtest -count=1` 全绿；`python scripts/verify_fast.py` 与 `python scripts/test_verify.py` 见提交前复跑记录。
+
+**遗留**：无；`stash@{0}` 仍保留。

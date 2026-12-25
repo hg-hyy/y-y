@@ -502,6 +502,7 @@ type app struct {
 	// the unsaved-edits question is not asked a second time.
 	quitting bool
 	list     *ui.ListElement[*turn, int]
+	scroll   *ui.ScrollState // where the thread is scrolled
 	field    *ui.TextAreaElement
 	// composerH is the height the reader dragged the input field to, 0
 	// while it follows its text; composerDrag is the drag in flight.
@@ -926,7 +927,9 @@ func (a *app) thread() {
 		// bar reads SelectedTexts from it.
 		a.sel.doc = ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Position(s.Relative)).
 			Selectable().CopyData(markdown.CopyData).Children(func() {
-			a.list = ui.List(a.turns, func(t *turn) int { return t.id }, func(t *turn, _ ui.ListRow) {
+			a.scroll = ui.NewScrollState()
+			a.list = ui.List(a.turns, func(t *turn) int { return t.id }, func(t *turn, lr ui.ListRow) {
+				t.row = lr.Element()
 				// A wheel up is the reader leaving the end, heard before the
 				// list scrolls: following stops at once, and the scroll goes on.
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24),
@@ -948,8 +951,11 @@ func (a *app) thread() {
 			}).Style(s.Grow(1), s.PaddingBottom(24)).
 				// FollowEnd also follows the list's own resizes (a taller composer).
 				FollowEnd()
-			// The way back to the end while the reader is scrolled away.
+			a.list.TrackScroll(a.scroll)
+			// The way back to the end while the reader is scrolled away, and
+			// the way back to the start of the message cut off at the top.
 			a.scrollEndButton()
+			a.scrollStartButton()
 			// The thread opens at its end, then follows it while it shows it
 			// and stops as the reader scrolls away: AtEnd tells the view where
 			// the reader left it, and pinToEnd scrolls back as the agent

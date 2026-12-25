@@ -51,6 +51,7 @@ Worktree tasks, git diffs, chat search, artifact versions, background tasks and 
 - Long tokens in bubbles: a message holding a token too long for the bubble — an API key, a long URL or a path with no spaces — now breaks between any characters and stays inside the bubble's width (only messages with such a token change; ordinary words and CJK text keep word-boundary wrapping).
 - Thread and composer height: when the composer is dragged taller or the thread gets shorter for any other reason, a reader who was at the end stays at the latest message, and one who scrolled up stays where they were (the down-arrow button returns to the end and follows it again).
 - Context meter after compaction: the meter under the composer now shows the compacted count as soon as compaction finishes in the middle of a run, together with the note above the reply, instead of waiting for the turn to end; the count is the local estimate until the next reply reports the provider's input tokens.
+- Thread back to the start of a message: while the message at the top of the thread starts above the view (a long reply at its end, or one scrolled part way through), a pill with an up arrow appears at the top of the thread — Back to the start of this message — and clicking it scrolls that message's start to the top and stops following the end; it hides once the message starts the view.
 
 ## 0.2.1
 

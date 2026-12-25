@@ -428,7 +428,11 @@ cmd/yyrelay 142 70
 # dragged taller (view.go), and the context meter wakes as soon as compaction
 # swaps the history mid-run (compactrun.go, contextmeter.go), with tests
 # (secretview_test.go, composerresize_test.go, contextmeter_test.go).
-internal/app 47489 48330
+# internal/app prod 47489 -> 47575, test 48330 -> 48427: the thread floats a
+# pill at its top back to the start of the message cut off above it while the
+# reader is part way through that message (scrollstart.go, view.go, chat.go),
+# with its test (scrollstart_test.go).
+internal/app 47575 48427
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -487,7 +491,8 @@ internal/platform 958 112
 # light/dark palette struct with a contrast guard (contrast.go), role-named
 # icons (icons.go) and the bounded glass layer helper (glass.go), with tests.
 # internal/ui/kit prod 670 -> 671: ArrowDownIcon for the thread's scroll-to-end button.
-internal/ui/kit 671 264
+# internal/ui/kit prod 671 -> 672: ArrowUpIcon for the thread's back-to-start pill.
+internal/ui/kit 672 264
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
