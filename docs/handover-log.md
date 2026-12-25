@@ -2543,6 +2543,6 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 
 **文档同步**：本日志追加本节；`CHANGELOG.md`/`README.md`/`docs/handover.md` 留到批次 5 统一收口。
 
-**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试 6 项通过；回归（Queued/UnpickedSteer/EditQueued/DropQueued/RemotePrompt/DeletingChat/MessageDuringRun/Steer/Side/Artifact）通过；变异探针 9/9 杀死并还原通过；`archtest` 与 `verify_fast.py` 全绿；全量分步测试结果见提交后补记。
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试 6 项通过；回归（Queued/UnpickedSteer/EditQueued/DropQueued/RemotePrompt/DeletingChat/MessageDuringRun/Steer/Side/Artifact）通过；变异探针 9/9 杀死并还原通过；`archtest` 与 `verify_fast.py` 全绿；全量分步测试在提交 `0941001` 后运行：其余 44 包 `-p 2` 全绿（`OTHERS_EXIT=0`），`mobile` `ok yy/mobile 4.204s`，`internal/app` 单独 `-timeout 30m` `ok yy/internal/app 867.831s`（`APP_EXIT=0`）。
 
 **遗留**：拖拽重排不纳入（如需另批做上移/下移）；队列仅内存、不跨重启。
