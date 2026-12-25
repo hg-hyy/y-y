@@ -413,7 +413,10 @@ cmd/yyrelay 142 70
 # .yyignore read by the @ file list (atref.go) and G-08 long pastes folded
 # into a counted pill that expands, removes or sends with the message
 # (images.go, send.go), with tests (atref_test.go, pastefold_test.go).
-internal/app 46281 47086
+# internal/app test 47086 -> 47305: test files of the parallel review fixes
+# and the G-06/G-08 work that were untracked before the first commit are now
+# counted (readset, ledger replay, fetch-ask and outcome flow, paste tests).
+internal/app 46281 47305
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -453,7 +456,9 @@ internal/app 46281 47086
 # internal/runtime prod 2883 -> 2909: fetchText first-hop ask verdict allowed
 # with fetch-ask approval in ctx (or PersonApproved) and refused under
 # run_script's prompt-required flag; deny verdicts and redirect ask still fail.
-internal/runtime 2909 423
+# internal/runtime test 423 -> 516: fetch-ask tests of the parallel review
+# fixes were untracked before the commit and are counted now.
+internal/runtime 2909 516
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.
@@ -565,7 +570,9 @@ internal/applog 105 95
 # internal/approval prod 2546 -> 2549, test 3096 -> 3146: DecideCall asks even in
 # auto mode when a shell command would delete BulkDeleteThreshold or more
 # existing files (caps.go), with tests.
-internal/approval 2549 3146
+# internal/approval test 3146 -> 3235: web cmdlet tests of the parallel
+# review fixes were untracked before the commit and are counted now.
+internal/approval 2549 3235
 # internal/archtest test 356 -> 576 -> 606: docs gate D0-D7 + D12 (file names) in docs_test.go
 # (docs/registry.json + docs/README.md + reverse coverage, docs 治理方案 2026-12-18).
 # internal/archtest test 606 -> 625: TestEmbeddedChangelogInSync keeps
@@ -813,7 +820,9 @@ internal/models 189 179
 # DeleteTargets, DeleteTargetFiles and BulkDeleteFiles read the paths a shell
 # command deletes (rm, Remove-Item, find -delete) and count the existing files
 # under them, capped at BulkDeleteThreshold (deletecount.go), with tests.
-internal/policy 4064 1701
+# internal/policy test 1701 -> 1833: tee-object and web cmdlet tests of the
+# parallel review fixes were untracked before the commit and are counted now.
+internal/policy 4064 1833
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
