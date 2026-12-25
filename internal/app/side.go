@@ -71,7 +71,7 @@ func (a *app) sideCommand(cmd, arg string) {
 		}
 		a.draft.Set("")
 		if c.busy {
-			a.steer(arg)
+			a.enqueueNext(c, arg, nil)
 			return
 		}
 		a.beginSend(arg)

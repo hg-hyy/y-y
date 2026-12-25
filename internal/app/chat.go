@@ -350,18 +350,6 @@ func (a *app) done(t *turn) {
 		// A remote prompt waiting on this chat runs next, once the chat is
 		// no longer busy.
 		nextRemote := a.takeQueuedRemote(c)
-		// Messages the agent did not pick up before the run ended stay in
-		// the session's injection queue; drop them so a later run does not
-		// inject them out of order, and say so when this chat is on show.
-		if c != nil && len(c.queue) > 0 {
-			a.syncQueue()
-			if n := len(c.queue); n > 0 {
-				a.clearQueue(c)
-				if a.cur == c && a.c != nil {
-					a.c.Toast(tr("Dropped ", "已丢弃 ") + plural(n, tr("unsent queued message", "条未发送的排队消息")))
-				}
-			}
-		}
 		// The chat's meter in the list follows the turn that just ended, and
 		// so does its place: a chat just used moves to the top of its group.
 		a.now.Set(time.Now())
@@ -401,11 +389,15 @@ func (a *app) done(t *turn) {
 			// finished background chat lets go of its lock for `yy -c`.
 			releaseDoneLock(c, a.cur)
 			a.finishQueuedRemote(c, nextRemote)
+			// A queued message becomes the chat's next turn; a steer the
+			// agent never picked up falls back to one instead of being lost.
+			a.settleQueue(c)
 			return
 		}
 		a.pinToEndFor(t)
 		a.busy.Set(false)
 		a.finishQueuedRemote(c, nextRemote)
+		a.settleQueue(c)
 	})
 }
 

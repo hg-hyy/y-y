@@ -159,7 +159,7 @@ func (a *app) artifactSend(convID int, text string) {
 		return
 	}
 	if a.busy.Peek() {
-		a.steer(text)
+		a.enqueueNext(a.cur, text, nil)
 		return
 	}
 	if c.pendingWorktree != nil && c.worktree == "" {

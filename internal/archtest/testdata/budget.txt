@@ -541,7 +541,15 @@ cmd/yyrelay 142 70
 # out of conversations.go; folder badge in view_header.go, menu items in
 # sidebar.go, the switch in prefs.go/generalsettings.go/settingsindex.go),
 # with chatworkspace_test.go and chatworkspace_ui_test.go.
-internal/app 51355 52574
+# internal/app prod 51355 -> 51588, test 52574 -> 52768: app-owned queue with
+# two kinds (queueNext waits and becomes a new turn after the run ends;
+# queueInject is a steer that falls back to the next turn when unpicked) in
+# queue.go (enqueueNext, injectQueued, editQueued, dropQueued, syncPending,
+# syncQueueOf, demoteInjects, settleQueue, startNextQueued), beginSendWith in
+# send.go, settleQueue calls in chat.go, clearQueue in chatdelete.go,
+# enqueueNext in side.go and artifactaction.go, rewritten queue_test.go and
+# TestMessageDuringRunBecomesNextTurn in phase4_flow_test.go.
+internal/app 51588 52768
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

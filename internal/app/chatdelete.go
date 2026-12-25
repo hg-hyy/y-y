@@ -87,8 +87,10 @@ func (a *app) removeConversation(c *conversation) {
 		}
 		a.removeSide(x)
 	}
-	// A remote prompt waiting for this chat to finish will not run.
+	// A remote prompt waiting for this chat to finish will not run, and the
+	// messages queued for it go with it.
 	a.dropQueuedRemote(c)
+	a.clearQueue(c)
 	// Background commands the chat started stop with it; their output files
 	// go with its folder.
 	a.dropTasksOfChat(c.id)

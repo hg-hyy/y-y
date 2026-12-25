@@ -2504,3 +2504,26 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 **验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试通过；变异探针 22 项 RED 后还原；`archtest` 与 `verify_fast.py` 全绿；全量分步测试在提交 `b8a3419` 后运行：其余 44 包（`-p 2`）全部通过，`mobile` 通过，`internal/app` 单独 `-timeout 30m`（1203.9 s）除 `TestPanelTerminal`（`terminal_test.go:119` 等待命令输出超时，机器负载下的偶发失败；单独复跑 3 次均通过，与本改动无关）外全部通过。
 
 **遗留**：可选的「会话补充说明」另拆一批待用户决定；旧共享根目录 `~/.yy/workspace` 的 51 个旧文件保留未迁移；并行会话的 `docs/README.md`、`docs/registry.json`、research 文档与根目录报告未触碰。
+
+## §169 2026-12-26 任务队列语义（批次 1：app 持有队列）
+
+**起因**：运行中输入并发送走 `steer`，消息注入当前轮的下一次模型调用；本轮若在注入前结束（正常结束、停止、失败），`done()` 会清空队列并提示「已丢弃 N 条」，排队消息不保证送达；且队列由框架 session 持有，编辑、重排、下轮发送都无从谈起。用户确认的方案：运行中发送默认排队，本轮结束后作为新轮发送；「插话」单独作为队列项动作；队列改由 app 按会话持有。
+
+**改动**：
+- `internal/app/queue.go`（重写）：`queuedKind`（`queueNext` 默认下轮发送 / `queueInject` 插话注入下一次模型调用）；`queuedMsg` 加 `atts`、`kind`、`bubble`（插话在会话线程里的用户气泡）、`expanded`（仅显示态）；`enqueueNext`（不入 session，不会被提前取走）、`injectQueued`（标记插话、`syncPending` 重建 session pending、线程加气泡）、`syncPending`、`syncQueueOf`/`syncQueue`（按 inject 项与 session pending 的后缀关系移除已取走的插话）、`demoteInjects`（本轮结束时未取走的插话降级为 `queueNext` 并移除气泡）、`editQueued`（移出队列回填草稿：空则填入，非空则空行追加，附件一并回填）、`dropQueued`（插话同时移除气泡并重建 pending）、`clearQueue`、`settleQueue`（回合结束收尾：清 pending、降级、启动下一条）、`startNextQueued`、`removeTurnOf`、`publishQueue`。
+- `internal/app/send.go`：运行中发送改为 `enqueueNext(a.cur, text, a.takeAtts())`（附件随队列项走），删除 `steer`；`beginSendIn` 拆出 `beginSendWith(c, text, atts)`，供队列项携带自己的附件启动新轮。
+- `internal/app/chat.go`：`done()` 移除旧的「丢弃未发送排队消息 + toast」块；两条收尾路径在 `finishQueuedRemote` 之后调用 `settleQueue(c)`（远程提示优先，本地队列等该轮结束再启动）。
+- `internal/app/side.go`、`artifactaction.go`：`steer` 调用点改为 `enqueueNext`。
+- `internal/app/chatdelete.go`：`removeConversation` 调 `clearQueue(c)`，删聊天清空队列。
+- `internal/app/queuedview.go`：标题改为「排队中 · 本轮结束后发送」；`conversations.go` 更新 `queue` 字段注释。
+- 测试：重写 `internal/app/queue_test.go`（7 项）；`phase4_flow_test.go` 的 `TestSteerInjectsMessage` 改写为 `TestMessageDuringRunBecomesNextTurn`；`artifactaction_test.go` 注释同步。
+
+**测试**：`TestQueuedMessageBecomesNextTurn`（运行中发送只进队列卡片、不进线程与 session，首轮结束后作为新轮发送且用户气泡与回答归属正确）、`TestQueuedMessageInjectedAsSteer`（插话进 session pending、线程显示气泡、模型取走后队列清空、模型只被调用 2 次）、`TestUnpickedSteerFallsBackToNextTurn`（插话未被取走即停止：降级为下一轮、气泡移除、无「Dropped」提示）、`TestEditQueuedMessageBackfillsDraft`、`TestDropQueuedSteerRebuildsPending`、`TestRemotePromptRunsBeforeLocalQueue`、`TestDeletingChatClearsQueue`、`TestMessageDuringRunBecomesNextTurn`。
+
+**门禁与预算**：`budget.txt` 带注释上调 `internal/app` prod 51355 → 51588、test 52574 → 52768；`docs/generated/facts.md` 重生成；`go test ./internal/archtest -count=1` 通过；`python scripts/verify_fast.py` 输出 `ok (4 checks)`。
+
+**文档同步**：`docs/handover-log.md` 追加本节；`CHANGELOG.md`/`README.md`/`docs/handover.md` 留到批次 5 统一收口。
+
+**验证结果**：`gofmt -l internal/app` 空；`go build ./...`、`go vet ./internal/app` 通过；定向测试 9 项通过；回归（Side/Remote/Stop/Artifact/DeleteChat/Fork/Sessions/Grill/Plan/ModelSwitch 等）通过；变异探针 11 项先 RED 后还原 GREEN（其中 2 项首轮存活：`syncQueueOf` 不清理已取走插话被「回合结束降级」掩盖，已加「模型调用进行中队列必须已空、总调用数=2」断言；远程顺序探针改到当前会话分支后杀死）；全量分步测试结果见提交后补记。
+
+**遗留**：队列仅内存、不跨重启（与旧实现一致）；拖拽重排不在本批。

@@ -141,8 +141,8 @@ func TestArtifactActionDeliversToItsChat(t *testing.T) {
 }
 
 // TestArtifactActionQueuesWhileRunIsGoing sends from a preview page while a
-// run is in flight: the message waits on the session and reaches the next
-// model call, as a steer does.
+// run is in flight: the message waits in the queue card and becomes the
+// next turn once the run ends, like one typed into the composer.
 func TestArtifactActionQueuesWhileRunIsGoing(t *testing.T) {
 	isolateHome(t)
 	gate := make(chan struct{})

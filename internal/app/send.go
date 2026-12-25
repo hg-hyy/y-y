@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 	"strings"
-
-	"github.com/microsoft/agent-framework-go/message"
 )
 
 // send sends what the composer holds, and starts the agent on it. A line that
@@ -50,10 +48,11 @@ func (a *app) send() {
 		}
 	}
 	if a.busy.Peek() {
-		if text != "" {
-			a.draft.Set("")
-			a.steer(text)
-		}
+		// A message sent during a run waits in the queue card and becomes a
+		// new turn once the run ends; only a message picked as a steer in
+		// the card joins the run in flight.
+		a.draft.Set("")
+		a.enqueueNext(a.cur, text, a.takeAtts())
 		return
 	}
 	// A new worktree picked at the composer is created here, when the
@@ -73,41 +72,30 @@ func (a *app) send() {
 	a.beginSend(text)
 }
 
-// steer hands a message to the run in flight: the agent picks it up after
-// the model call it is waiting on, so the next call sees it. The message
-// shows in the thread as a turn of the user's, and waits in the composer's
-// queue list until the agent picks it up.
-func (a *app) steer(text string) {
-	c := a.cur
-	if c == nil {
-		return
-	}
-	sess := a.model.getSession(c.id)
-	if sess == nil {
-		a.notice(text, tr("The run has not started yet: send the message again in a moment.", "任务还没开始：请稍等片刻再发送这条消息。"))
-		return
-	}
-	if err := sess.EnqueueMessages(message.NewText(text)); err != nil {
-		a.notice(text, tr("Could not send this while the run is going: ", "任务进行中，无法发送这条消息：")+err.Error())
-		return
-	}
-	a.ids++
-	c.queue = append(c.queue, queuedMsg{id: a.ids, text: text})
-	a.queued.Set(cloneQueue(c.queue))
-	mine := a.newTurn(true)
-	mine.text.Set(text)
-	a.pinToEndFor(mine)
-}
-
 // beginSend starts the agent on the message in the chat on show: the chat's
 // turns, its transcript and the run itself.
 func (a *app) beginSend(text string) {
 	a.beginSendIn(a.cur, text)
 }
 
-// beginSendIn starts the agent on the message in c. A chat other than the one
-// on show runs in the background, as a scheduled prompt does.
+// beginSendIn starts the agent on the message in c with what the composer
+// holds for it. A chat other than the one on show runs in the background, as
+// a scheduled prompt does.
 func (a *app) beginSendIn(c *conversation, text string) {
+	if c == nil {
+		return
+	}
+	var atts []*attachment
+	if c == a.cur {
+		atts = a.takeAtts()
+	}
+	a.beginSendWith(c, text, atts)
+}
+
+// beginSendWith starts the agent on text with its attachments in c: the
+// chat's turns, its transcript and the run itself. A queued message brings
+// its own attachments; one typed into the composer takes the composer's.
+func (a *app) beginSendWith(c *conversation, text string, atts []*attachment) {
 	if c == nil {
 		return
 	}
@@ -116,10 +104,6 @@ func (a *app) beginSendIn(c *conversation, text string) {
 	// The chat is active again: write any finished turn still waiting for
 	// its idle window now, before this message becomes the new task.
 	a.flushAutoWorklog(c.id)
-	var atts []*attachment
-	if c == a.cur {
-		atts = a.takeAtts()
-	}
 	if strings.TrimSpace(text) != "" {
 		nameConversation(c, text)
 	} else if len(atts) > 0 {

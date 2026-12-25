@@ -69,7 +69,8 @@ type conversation struct {
 	deleted bool
 	began   time.Time
 	// queue holds the messages typed while this chat's run was in flight:
-	// they wait in the session's injection queue for the next model call.
+	// queued ones wait in the card and become new turns once the run ends,
+	// steers join the run at its next model call.
 	queue []queuedMsg
 	// draft is the unsent text of the composer while another chat is on
 	// show: switching chats keeps each one's draft and puts it back.

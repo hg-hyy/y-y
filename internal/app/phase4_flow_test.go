@@ -365,9 +365,10 @@ func TestCrashSnapshotRepaired(t *testing.T) {
 	}
 }
 
-// TestSteerInjectsMessage sends a message while the model call is in flight:
-// it is queued on the session and reaches the next call of the same run.
-func TestSteerInjectsMessage(t *testing.T) {
+// TestMessageDuringRunBecomesNextTurn sends a message while the model call
+// is in flight: it waits in the queue card and runs as a turn of its own
+// once the first turn ends, with its own reply.
+func TestMessageDuringRunBecomesNextTurn(t *testing.T) {
 	isolateHome(t)
 	fm, baseURL := newFakeModel(t,
 		modelTurn{text: "first answer", delay: 400 * time.Millisecond},
@@ -385,35 +386,30 @@ func TestSteerInjectsMessage(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if !a.busy.Peek() {
-		t.Fatal("the run finished before the steer could be sent")
+		t.Fatal("the run finished before the message could be sent")
 	}
-	typeEnter(t, tt, "steer me")
+	typeEnter(t, tt, "next message")
 	if got := a.draft.Peek(); got != "" {
-		t.Fatalf("the draft stayed %q after a steer", got)
+		t.Fatalf("the draft stayed %q after the message went to the queue", got)
 	}
-	turns := a.turns.Peek()
-	if len(turns) != 3 || !turns[2].mine || turns[2].text.Peek() != "steer me" {
-		t.Fatalf("turns after the steer = %d, want the user's message shown", len(turns))
+	if turns := a.turns.Peek(); len(turns) != 2 {
+		t.Fatalf("turns after queuing = %d, want 2: a queued message is not a turn yet", len(turns))
 	}
 
-	deadline = time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Frame()
-		turns = a.turns.Peek()
-		if fm.requests() >= 2 && len(turns) >= 2 && turns[1].done.Peek() {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitTurnDone(t, tt, a, 4)
 	if fm.requests() < 2 {
-		t.Fatalf("the model was called %d times, want the steer to start another call", fm.requests())
+		t.Fatalf("the model was called %d times, want the queued message to start a turn", fm.requests())
 	}
 	users := userTextsOf(fm.bodyAt(1))
-	if len(users) == 0 || users[len(users)-1] != "steer me" {
-		t.Fatalf("second request user texts = %v, want the steer last", users)
+	if len(users) == 0 || users[len(users)-1] != "next message" {
+		t.Fatalf("second request user texts = %v, want next message last", users)
 	}
-	if got := a.turns.Peek()[1].text.Peek(); !strings.Contains(got, "second answer") {
-		t.Fatalf("reply = %q, want the answer to the steer", got)
+	turns := a.turns.Peek()
+	if !turns[2].mine || turns[2].text.Peek() != "next message" {
+		t.Fatalf("third turn = %+v, want the queued message as the user's", turns[2])
+	}
+	if got := turns[3].text.Peek(); !strings.Contains(got, "second answer") {
+		t.Fatalf("reply = %q, want the answer to the queued message", got)
 	}
 }
 
