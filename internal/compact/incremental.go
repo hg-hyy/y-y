@@ -16,7 +16,7 @@ import (
 // exists: the model keeps every fact it holds and merges the new messages in.
 const IncrementalSummaryPrompt = `You are a conversation summarizer updating an existing summary with the newer messages below.
 
-The existing summary is in this system message under "Previous summary". Keep every fact, decision, file path, command, constraint and hard fact it already holds, merge in what the new messages add or change, and drop only what is no longer true. Reply with the complete updated Markdown summary using exactly the seven sections (Goal, Constraints, Hard Facts, Progress, Files, Open Questions, Next Steps). Do not write a <compaction_archives> block or archive paths yourself; it is added automatically.`
+The existing summary is in this system message under "Previous summary". Keep every fact, decision, file path, command, constraint and hard fact it already holds, merge in what the new messages add or change, and drop only what is no longer true. Reply with the complete updated Markdown summary using exactly the seven sections (Goal, Constraints, Hard Facts, Progress, Files, Open Questions, Next Steps). Do not write a <compaction_archives> block or archive paths yourself; it is added automatically.` + "\n\n" + summaryAnchorRules
 
 const previousSummaryHeading = "\n\n## Previous summary\n"
 

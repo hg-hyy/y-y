@@ -65,7 +65,7 @@ Anything still unclear or unverified.
 ## Next Steps
 What remains to be done or should happen next.
 
-Do not write a <compaction_archives> block or archive paths yourself; it is added automatically.`
+Do not write a <compaction_archives> block or archive paths yourself; it is added automatically.` + "\n\n" + summaryAnchorRules
 
 // Config is when compaction runs and how much history it keeps.
 type Config struct {
@@ -425,7 +425,15 @@ func (s *structuredSummarizer) Summarize(ctx context.Context, msgs []*message.Me
 	// When the history already carries a previous summary, the request
 	// becomes incremental: the old summary moves into the system prompt and
 	// only the new messages follow it.
-	req, _ := incrementalRequest(msgs)
+	req, inc := incrementalRequest(msgs)
+	if !inc {
+		// First summary: hand the model the concrete handles mentioned in the
+		// source so identifiers mentioned once cannot vanish silently.
+		if block := identifiersBlock(msgs); block != "" && len(req) > 0 {
+			req = append([]*message.Message(nil), req...)
+			req[0] = replacePromptText(req[0], SummaryPrompt+"\n\n"+block)
+		}
+	}
 	text, err := s.inner.Summarize(ctx, req)
 	if err != nil {
 		s.lastErr = err

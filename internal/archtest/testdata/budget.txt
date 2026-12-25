@@ -570,7 +570,8 @@ cmd/yyrelay 142 70
 # with toolbudget_test.go and limits_test.go.
 # internal/app prod 51844 -> 51893, test 53776 -> 53956: third-party security audit fixes (live MCP scope checks, remote bash approval+sandbox, artifact junction boundary, git/ssh network target parsing, ledger replay/CallID concurrency, summary save error) and regression tests
 # internal/app prod 51893 -> 53214, test 53956 -> 54435: local CSV/TSV table panel (tablemodel/tableio/tableops/tablepanel), open routing, close/quit flush and regression tests
-internal/app 53214 54435
+# internal/app prod 53214 -> 53249, test 54435 -> 54577: compaction journal trigger events and summary anchors/identifiers wiring and tests
+internal/app 53249 54577
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -848,7 +849,8 @@ internal/charset 45 65
 # (archive.go), old tool outputs are cleared to markers after a summary
 # (clear.go, clear_test.go), and a provider refusal teaches the real context
 # window (limits.go), with tests.
-internal/compact 2219 1544
+# internal/compact prod 2219 -> 2378, test 1544 -> 1649: first-summary identifiers extractor, shared anchor prompt constant and structured summarizer injection plus tests
+internal/compact 2378 1649
 # internal/desktop: Windows computer-use core (screen capture, window list and
 # focus, mouse and keyboard input through SendInput, with ctx checks).
 # internal/desktop prod 847 -> 880: screenshot fills a 32-bit DIB section in
