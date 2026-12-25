@@ -31,7 +31,7 @@
 - **首次线上证据**：提交 `e0ac0ae` 的 `Race detector (windows-amd64)`（job `160309208781`），race 栈指向 `internal/app/voice.go:133` 的 `(*app).beginVoiceRecording.func1()`；同一提交族后续 `1966603` 的 Race 作业通过，说明是并发交错窗口命中概率问题。
 - **症状**：`-race` 报 `race detected during execution of test`，失败于 `TestVoiceLiveTranscriptionReplacesLiveTextOnFinal`。
 - **根因假设**：实时转写回调 goroutine 与 UI/结束回调同时写 live 文本状态，缺少同一把锁或统一经 `a.post` 串行化。下次 Race 作业复现时按栈修锁，不应简单重跑掩盖。
-- **状态**：待按 race 栈修复（高优先于普通时间抖动）。
+- **状态**：根因已修复（本地提交，待线上 `-race` 复验）——`liveVoice` 原先在 `voicelive.go` 的 `time.NewTicker(voiceLiveEvery)` 中由后台 goroutine 读取包级全局变量，测试 `t.Cleanup` 恢复或下一测试改写该全局时发生读写竞争；改为 `voiceSession.liveEvery` 在 `beginVoiceRecording` 主线程一次性捕获，后台只读实例字段。本地 `TestVoice*` 连跑 5 轮通过，线上 `Race detector` 推送后复核。
 - **复现**（需本机 C 编译器或线上 runner）：`go test -race ./internal/app -run '^TestVoiceLiveTranscriptionReplacesLiveTextOnFinal$' -count=20 -timeout 10m`
 
 ### FLK-04 `TestPanelTerminal` — 高负载下终端面板超时

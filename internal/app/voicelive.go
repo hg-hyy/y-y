@@ -44,7 +44,11 @@ func (s *voiceSession) waitLive() {
 // while a custom endpoint still waits for its confirmation.
 func (a *app) liveVoice(s *voiceSession) {
 	defer close(s.liveDone)
-	tick := time.NewTicker(voiceLiveEvery)
+	every := s.liveEvery
+	if every <= 0 {
+		every = 1200 * time.Millisecond
+	}
+	tick := time.NewTicker(every)
 	defer tick.Stop()
 	lastLen := 0
 	for {

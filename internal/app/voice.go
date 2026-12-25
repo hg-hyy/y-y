@@ -50,9 +50,10 @@ type voiceSession struct {
 	readDone chan struct{}
 	// liveStop ends the live transcription loop and liveDone reports that
 	// it has finished, so the final transcription always comes after it.
-	liveStop chan struct{}
-	liveDone chan struct{}
-	liveOnce sync.Once
+	liveStop  chan struct{}
+	liveDone  chan struct{}
+	liveOnce  sync.Once
+	liveEvery time.Duration
 
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -103,7 +104,12 @@ func (a *app) startVoice() {
 
 // beginVoiceRecording opens the microphone and starts reading audio.
 func (a *app) beginVoiceRecording() {
-	s := &voiceSession{readDone: make(chan struct{}), base: a.draft.Peek()}
+	// Capture the live interval once on the main thread: background goroutines
+	// never read the package variable (which tests may restore on cleanup).
+	s := &voiceSession{readDone: make(chan struct{}), base: a.draft.Peek(), liveEvery: voiceLiveEvery}
+	if s.liveEvery <= 0 {
+		s.liveEvery = 1200 * time.Millisecond
+	}
 	go func() {
 		opts := audiocapture.Options{Format: audiocapture.PresetSpeech}
 		if a.voiceBackend != nil {

@@ -572,7 +572,8 @@ cmd/yyrelay 142 70
 # internal/app prod 51893 -> 53214, test 53956 -> 54435: local CSV/TSV table panel (tablemodel/tableio/tableops/tablepanel), open routing, close/quit flush and regression tests
 # internal/app prod 53214 -> 53249, test 54435 -> 54577: compaction journal trigger events and summary anchors/identifiers wiring and tests
 # internal/app prod 53249 -> 53260, test 54577 -> 54635: memory-off settings hint card with one-click enable and isolated UI tests (inject_index intentionally omitted)
-internal/app 53260 54635
+# internal/app prod 53260 -> 53270, test 54635 -> 54673: capture voiceLiveEvery per voiceSession on main thread to fix global interval data race and session capture test
+internal/app 53270 54673
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
