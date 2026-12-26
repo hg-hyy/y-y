@@ -15,7 +15,7 @@
 - **首次线上证据**：2026-12-26，提交 `1966603` 的 `Test (windows-amd64)` 作业（GitHub Actions run `51860083717`，job `160332810693`）。测试断言本身 0.00s 未报错，失败发生在 `testing` 的 `TempDir RemoveAll cleanup`。
 - **症状原文**：`TempDir RemoveAll cleanup: unlinkat C:\Users\RUNNER~1\AppData\Local\Temp\TestVoiceOpenErrorHintsMissingDevice...001\.yy: The directory is not empty.`
 - **根因假设**：测试结束后仍有后台 goroutine 往临时目录 `.yy` 下写入（如日志或语音错误延迟落盘），Windows 的 `RemoveAll` 与并发创建文件交错导致目录非空删除失败。
-- **状态**：未修根因（间歇性；与当批安全修复无关，安全批 `Race detector` 同次通过）。
+- **状态**：根因已修复（测试基建层，待线上 CI 复验）——测试本身不开麦克风，失败来自 `isolateProfile` 的裸 `t.TempDir()` 单次 `RemoveAll` 与 app 启动后尚未排空的防抖/后台写盘在 Windows 上交错。`isolateProfile` 改为自管目录并在 `newTestApp` 停止 `autoWorklog` 定时器/调度器/终端/会话锁之后最后执行 `RemoveAll`（最多 10 秒间隔重试，超期仍失败则 `t.Errorf` 报错不吞），该用例本地 `-count=100` 连跑全过。
 - **复现**：`go test ./internal/app -run '^TestVoiceOpenErrorHintsMissingDevice$' -count=30 -timeout 5m`
 
 ### FLK-02 `TestStepInlineDiffCapsAt20` — 线上 UI 文本断言抖动

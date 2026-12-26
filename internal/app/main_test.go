@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"testing"
+	"time"
 )
 
 // TestMain keeps the suite off the real profile: the app reads its config,
@@ -39,7 +40,28 @@ func TestMain(m *testing.M) {
 // real profile.
 func isolateProfile(t *testing.T) {
 	t.Helper()
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("", "yy-test-profile-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Registered before t.Setenv and before newTestApp's cleanups so it runs
+	// last (LIFO): goroutines and locks are already released when it runs.
+	// Windows handles may still lag briefly, so retry RemoveAll rather than
+	// failing the whole suite on a transient non-empty directory error.
+	t.Cleanup(func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			err := os.RemoveAll(dir)
+			if err == nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("profile temp dir cleanup failed: %v", err)
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
 	t.Setenv("APPDATA", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("USERPROFILE", dir)
@@ -56,7 +78,11 @@ func isolateProfile(t *testing.T) {
 func newTestApp(t *testing.T, cfg config) *app {
 	t.Helper()
 	a := newApp(cfg)
-	t.Cleanup(a.releaseSessionLocks)
-	t.Cleanup(a.stopScheduler)
+	t.Cleanup(func() {
+		a.stopAutoWorklogs(false)
+		a.stopScheduler()
+		a.closeTerminalsOnly()
+		a.releaseSessionLocks()
+	})
 	return a
 }
