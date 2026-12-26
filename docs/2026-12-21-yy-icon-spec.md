@@ -201,3 +201,4 @@ mobile/resources/icon.png              Android 源图
 - **母版**：mygo-icons 的 `resources/icon.png` 与 `icon-out/yy-icon-1024.png` 是同一图形重渲染（差异只在轮廓抗锯齿，逐像素平均差 20.9/255），母版维持不变。
 - **校验**：`TestIcon` 代码生成器已删除；`internal/app/icon_test.go` 改为 `TestIconAssets`（母版/ICO 十档/托盘六档的尺寸与四角透明，BMP 同时校验 AND 掩码，PNG 档位阈值 ≥96），`internal/platform/tray_test.go` 新增 `TestTrayIconAt`。
 - **预算**：`internal/app` prod 51893→51903；`internal/platform` prod 958→1017、test 112→135（`budget.txt` 已注明）。
+- **任务栏 / 任务管理器 / 「应用」列表的图标（同日三次核对）**：`yy.exe` 的 RT_ICON 十档（md5 与 `cmd/yy/app.ico` 逐档一致）、运行中窗口的类图标（32px）、任务栏按钮（24px）本就来自新套图；任务管理器与设置「应用」走的是 Windows shell 图标缓存（`%LOCALAPPDATA%\Microsoft\Windows\Explorer\iconcache_*.db`，原地覆盖 exe 不会刷新，仍是 12-24 的旧档）。处理：`SHChangeNotify(SHCNE_ASSOCCHANGED)` 触发重建并重启 Explorer，核对 `iconcache_256.db` 已写入新 256px 图标、`iconcache_32.db` 出现新 32px 条目；之后再打开任务管理器即为新图标。另：改 `resources/icon.png` 母版只影响界面 Logo，不影响 exe 图标；exe 图标只随 `app.ico` + syso 重建变化。
