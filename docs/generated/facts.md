@@ -8,7 +8,7 @@
 ## code
 
 - code.prod_files: 522
-- code.prod_lines: 99550
+- code.prod_lines: 99562
 - code.test_files: 403
 - code.test_lines: 85058
 - code.packages: 47
@@ -46,5 +46,5 @@
 
 ## commit
 
-- commit.head: 8653e89
+- commit.head: 967c542
 - commit.date: 2026-12-26

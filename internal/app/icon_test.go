@@ -13,10 +13,10 @@ import (
 )
 
 // TestIconAssets checks the icon files yy ships: the master and its rounded
-// corners, the executable's ico with every Windows size, and the tray's four
+// corners, the executable's ico with every Windows size, and the tray's six
 // drawn sizes. Every corner must be transparent, so no shell draws black
 // there, and the tray's sizes are the ones the notification area asks for at
-// 100–200% scaling, so none of them is resampled into a blur.
+// 100–300% scaling, so none of them is resampled into a blur.
 func TestIconAssets(t *testing.T) {
 	master, err := os.ReadFile(filepath.Join("resources", "icon.png"))
 	if err != nil {
@@ -36,7 +36,7 @@ func TestIconAssets(t *testing.T) {
 	}
 	checkICO(t, ico)
 
-	for _, n := range []int{16, 20, 24, 32} {
+	for _, n := range []int{16, 20, 24, 32, 40, 48} {
 		name := filepath.Join("..", "platform", "resources", "tray-"+strconv.Itoa(n)+".png")
 		data, err := os.ReadFile(name)
 		if err != nil {
@@ -46,7 +46,7 @@ func TestIconAssets(t *testing.T) {
 	}
 }
 
-// checkICO checks an ico's entries: the eight Windows sizes, bitmaps up to
+// checkICO checks an ico's entries: the ten Windows sizes, bitmaps up to
 // 64 pixels and PNGs above, with clear corners in every entry.
 func checkICO(t *testing.T, data []byte) {
 	t.Helper()
@@ -54,7 +54,7 @@ func checkICO(t *testing.T, data []byte) {
 		t.Fatal("cmd/yy/app.ico is not an icon file")
 	}
 	n := int(binary.LittleEndian.Uint16(data[4:]))
-	want := []int{16, 20, 24, 32, 48, 64, 128, 256}
+	want := []int{16, 20, 24, 32, 40, 48, 64, 96, 128, 256}
 	if n != len(want) {
 		t.Fatalf("cmd/yy/app.ico has %d entries, want %d (%v)", n, len(want), want)
 	}
@@ -76,8 +76,8 @@ func checkICO(t *testing.T, data []byte) {
 		off := int(binary.LittleEndian.Uint32(data[at+12:]))
 		body := data[off : off+size]
 		isPNG := bytes.HasPrefix(body, []byte("\x89PNG\r\n\x1a\n"))
-		if isPNG != (w >= 128) {
-			t.Errorf("cmd/yy/app.ico %dpx: png=%v, want %v", w, isPNG, w >= 128)
+		if isPNG != (w >= 96) {
+			t.Errorf("cmd/yy/app.ico %dpx: png=%v, want %v", w, isPNG, w >= 96)
 			continue
 		}
 		if isPNG {

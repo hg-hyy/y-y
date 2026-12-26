@@ -196,5 +196,8 @@ mobile/resources/icon.png              Android 源图
 - **托盘（通知栏不糊）**：四张按像素对齐的小图 `internal/platform/resources/tray-{16,20,24,32}.png`；`platform.TrayIcon()` 用 `GetDpiForSystem` 算出系统小图标边长（16×dpi/96），由 `trayIconAt` 取「不小于目标的最小已绘档」，系统不再缩放 32px 单图。
 - **界面 Logo**：侧栏底部 24×24 DIP（按钮 32×32）、回复头 20×20 DIP、审批/提问对话框 16×16 DIP，均改为从 1024 母版解码到 128px 的 `ui.Bitmap`（`logoPNG` + `DecodeBitmapScaled`），不再复用托盘 32px 图；任意 DPI 由渲染器从母版平滑缩小。
 - **小尺寸重绘（同日修正）**：`icon-out` 里的 16/20/24/32 是另画的简化版——只画了一个白色 Y 加三个方块，与 48+ 和界面 Logo 的「双 Y + 三片叶」不是同一个图形，而托盘与任务栏挑的正是这几档，所以只看到一个 y。现 16/20/24/32 改为从 1024 母版派生：预乘 alpha 盒式缩小后把颜色吸附回三个平色（背景紫 `#4F02B1`、白、叶青 `#3CC8EB`），再写入托盘 PNG 与 `app.ico` 的同名档位；48/64/128/256 原样保留，`syso` 同步重建。派生脚本是一次性的，母版仍是唯一真源。
-- **校验**：`TestIcon` 代码生成器已删除；`internal/app/icon_test.go` 改为 `TestIconAssets`（母版/ICO 八档/托盘四档的尺寸与四角透明，BMP 同时校验 AND 掩码），`internal/platform/tray_test.go` 新增 `TestTrayIconAt`。
+- **小尺寸改用 mygo-icons 套图（同日二次修正）**：平色吸附版在 16/20 下叶块发锯齿、底部弧线断成横条；`C:\Users\Administrator\Desktop\mygo-icons` 给的是从同一母版平滑缩小（保留叶面渐变与边缘抗锯齿）的整套资源，逐像素对比后全量采用：`tray/tray-{16,20,24,32,40,48}.png` → `internal/platform/resources/`（16/32 四角原带 alpha 14/2 的紫边，已清零以守「四角透明」）；`art/app.ico` 十档（16/20/24/32/40/48/64 为 BMP，96/128/256 为 PNG，118,002 B）→ `cmd/yy/app.ico` 并重建 syso。
+- **托盘选档**：扩为 16/20/24/32/40/48（对应 100/125/150/200/250/300%），`trayIconAt` 超出 48 取 48，`tray_other.go` 最大档改 `tray48`。
+- **母版**：mygo-icons 的 `resources/icon.png` 与 `icon-out/yy-icon-1024.png` 是同一图形重渲染（差异只在轮廓抗锯齿，逐像素平均差 20.9/255），母版维持不变。
+- **校验**：`TestIcon` 代码生成器已删除；`internal/app/icon_test.go` 改为 `TestIconAssets`（母版/ICO 十档/托盘六档的尺寸与四角透明，BMP 同时校验 AND 掩码，PNG 档位阈值 ≥96），`internal/platform/tray_test.go` 新增 `TestTrayIconAt`。
 - **预算**：`internal/app` prod 51893→51903；`internal/platform` prod 958→1017、test 112→135（`budget.txt` 已注明）。
