@@ -22,7 +22,7 @@ var powerShellNoteMD string
 // one block and marks where they differ, because yy picks either shell
 // (tools.FindShell) and both are installed side by side. The rules were
 // measured on Windows 10 (docs/_archive/implemented/2026-12-23-powershell-agent-pitfalls.md).
-// It stays within 800 characters.
+// It stays within 900 characters.
 func ShellNote(shell string) string {
 	switch strings.ToLower(strings.TrimSpace(shell)) {
 	case "pwsh", "powershell", "powershell.exe":

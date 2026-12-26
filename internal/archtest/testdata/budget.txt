@@ -1220,7 +1220,9 @@ internal/seal 192 175
 # internal/prompt test 767 -> 771: B0 CI green - the instruction checks compare normalized line endings and accept both shell spellings.
 # internal/prompt test 771 -> 777: the instruction tests expect the browser
 # tools in the default tool line now that the browser group is on by default.
-internal/prompt 671 777
+# internal/prompt test 777 -> 778: the shell note forbids wrapping commands in
+# powershell.exe (5.1, reads UTF-8 as ANSI); its cap moves 800 -> 900 characters.
+internal/prompt 671 778
 # internal/relay: yy's blind relay server ("yy-relay/1"): Ed25519 challenge-
 # response host registration keyed by key hash, optional shared token,
 # one-time 20s tickets handed to the host over the control connection,

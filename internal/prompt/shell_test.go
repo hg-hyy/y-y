@@ -7,7 +7,7 @@ import (
 )
 
 // TestShellNotePowerShell locks the merged PowerShell rules: one note for
-// Windows PowerShell 5.1 and pwsh 7, within 800 characters, naming the
+// Windows PowerShell 5.1 and pwsh 7, within 900 characters, naming the
 // differences that were measured on Windows 10 (docs/_archive/implemented/2026-12-23-powershell-agent-pitfalls.md).
 // Both shells get the same block on purpose: the clauses that only apply to
 // 5.1 are labelled, and splitting the note per shell would save at most 135
@@ -18,8 +18,8 @@ func TestShellNotePowerShell(t *testing.T) {
 	if note == "" {
 		t.Fatal("ShellNote(pwsh) is empty")
 	}
-	if n := utf8.RuneCountInString(note); n > 800 {
-		t.Errorf("PowerShell note is %d characters, over 800", n)
+	if n := utf8.RuneCountInString(note); n > 900 {
+		t.Errorf("PowerShell note is %d characters, over 900", n)
 	}
 	for _, name := range []string{"pwsh", "powershell.exe", "PowerShell", " powershell "} {
 		if got := ShellNote(name); got != note {
@@ -29,6 +29,7 @@ func TestShellNotePowerShell(t *testing.T) {
 	for _, want := range []string{
 		"PowerShell rules",
 		"Windows PowerShell 5.1", "pwsh 7",
+		"use cmdlets directly", "never wrap in powershell.exe", "5.1 reads UTF-8 as ANSI",
 		"no `&&`/`||` in 5.1",
 		"curl.exe", "where.exe", "Invoke-WebRequest/Set-Content", "-UseBasicParsing", "cmdlet aliases in both",
 		"write_file/edit_file", "not `>` or Out-File", "UTF-16LE",
