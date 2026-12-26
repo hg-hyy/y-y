@@ -53,10 +53,15 @@ func cloneQueue(q []queuedMsg) []queuedMsg {
 }
 
 // publishQueue hands the chat's queue to the view when it is the chat on
-// show.
+// show. An empty queue opens the card again, so the next batch of queued
+// messages does not start folded from an earlier choice.
 func (a *app) publishQueue(c *conversation) {
 	if c != nil && a.cur == c {
-		a.queued.Set(cloneQueue(c.queue))
+		q := cloneQueue(c.queue)
+		a.queued.Set(q)
+		if len(q) == 0 {
+			a.queueFolded.Set(false)
+		}
 	}
 }
 

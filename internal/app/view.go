@@ -182,6 +182,9 @@ type app struct {
 	// queued is the current chat's list of messages typed while its run was
 	// in flight; the conversation keeps the truth, this mirrors it.
 	queued *ui.Signal[[]queuedMsg]
+	// queueFolded is whether the task queue card shows only its title, its
+	// chevron folded shut; a view state only, never saved.
+	queueFolded *ui.Signal[bool]
 	// stopMuteUntil is the Unix-millisecond time before which a click on
 	// the stop button is ignored: the button turns from send to stop as
 	// a message sent during a run clears the field, and a double click on
@@ -587,6 +590,7 @@ func newApp(cfg config) *app {
 		copied:       ui.NewSignal(0),
 		speak:        platform.SpeakFunc,
 		queued:       ui.NewSignalFunc[[]queuedMsg](nil, nil),
+		queueFolded:  ui.NewSignal(false),
 		bgTasks:      ui.NewSignalFunc[[]bgTask](nil, nil),
 		quitter:      func() { mygo.App.Quit() },
 		navOpen:      ui.NewSignal(false),

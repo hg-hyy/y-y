@@ -23,8 +23,8 @@ func queueCardApp(t *testing.T, turns ...modelTurn) (*app, *ui.Tester, *fakeMode
 }
 
 // TestQueueCardShowsActionsAndStatus checks the queue card lists each waiting
-// message under a counted title with its state and the steer, edit and
-// delete actions.
+// message under a counted title with its state, an icon-only edit and delete
+// action, and the steer action with its icon and label.
 func TestQueueCardShowsActionsAndStatus(t *testing.T) {
 	a, tt, _ := queueCardApp(t, modelTurn{text: "slow", delay: 5 * time.Second}, modelTurn{text: "next"})
 	defer tt.Close()
@@ -34,19 +34,88 @@ func TestQueueCardShowsActionsAndStatus(t *testing.T) {
 	tt.Frame()
 	for _, want := range []string{
 		"Task queue (2)", "first task", "second task",
-		"Queued · sent after this turn", "Steer", "Edit", "Delete",
+		"Queued · sent after this turn", "Steer",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("the queue card does not show %q: %q", want, tt.Texts())
 		}
 	}
+	for _, gone := range []string{"Edit", "Delete"} {
+		for _, got := range tt.Texts() {
+			if got == gone {
+				t.Fatalf("the queue card still shows the text button %q: %q", gone, tt.Texts())
+			}
+		}
+	}
 	for _, label := range []string{
+		"Fold task queue",
 		"Steer: first task", "Edit queued message: first task", "Delete queued message: first task",
 		"Steer: second task", "Edit queued message: second task", "Delete queued message: second task",
 	} {
 		if _, ok := tt.Find(label); !ok {
 			t.Fatalf("the queue card has no button labeled %q", label)
 		}
+	}
+	a.stop()
+	waitIdle(t, tt, a)
+}
+
+// TestQueueCardFoldsToTitle clicks the chevron in the card's top right
+// corner: the card keeps its counted title and hides every waiting message
+// and action, and the same button brings them back.
+func TestQueueCardFoldsToTitle(t *testing.T) {
+	a, tt, _ := queueCardApp(t, modelTurn{text: "slow", delay: 5 * time.Second}, modelTurn{text: "next"})
+	defer tt.Close()
+
+	typeEnter(t, tt, "first task")
+	typeEnter(t, tt, "second task")
+	tt.Frame()
+	if err := tt.Click("Fold task queue"); err != nil {
+		t.Fatalf("click fold: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Task queue (2)") {
+		t.Fatalf("the folded card lost its title: %q", tt.Texts())
+	}
+	for _, gone := range []string{"first task", "second task", "Queued · sent after this turn", "Steer"} {
+		if tt.HasText(gone) {
+			t.Fatalf("the folded card still shows %q: %q", gone, tt.Texts())
+		}
+	}
+	if _, ok := tt.Find("Expand task queue"); !ok {
+		t.Fatal("the folded card has no expand button")
+	}
+	if err := tt.Click("Expand task queue"); err != nil {
+		t.Fatalf("click expand: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Task queue (2)", "first task", "second task", "Steer"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the opened card does not show %q: %q", want, tt.Texts())
+		}
+	}
+	if _, ok := tt.Find("Fold task queue"); !ok {
+		t.Fatal("the opened card has no fold button")
+	}
+	// A card folded when the queue empties opens again for the next batch.
+	if err := tt.Click("Fold task queue"); err != nil {
+		t.Fatalf("click fold again: %v", err)
+	}
+	tt.Frame()
+	for _, q := range append([]queuedMsg(nil), a.queued.Peek()...) {
+		a.dropQueued(a.cur, q.id)
+	}
+	tt.Frame()
+	if tt.HasText("Task queue") {
+		t.Fatalf("the card is still shown with an empty queue: %q", tt.Texts())
+	}
+	typeEnter(t, tt, "third task")
+	tt.Frame()
+	if !tt.HasText("third task") {
+		t.Fatalf("the next queued message is hidden behind the old fold: %q", tt.Texts())
+	}
+	if _, ok := tt.Find("Fold task queue"); !ok {
+		t.Fatal("the card did not open again for the next batch")
 	}
 	a.stop()
 	waitIdle(t, tt, a)

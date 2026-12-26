@@ -608,7 +608,12 @@ cmd/yyrelay 142 70
 # when the snapshot store refuses; the hover action row and the context menu
 # get Rewind to here, and takeSnapshot/snapshotSkipped move to
 # workspacesnapshot.go to keep agent.go under its cap; with rewind_test.go.
-internal/app 53733 55241
+# internal/app prod 53733 -> 53787, test 55241 -> 55310: the task queue card's
+# rows left-align the message text with no leading chevron, the card folds to
+# its title from a round chevron in the top right corner (queueFolded, opened
+# again when the queue empties), and its edit and delete buttons become icons
+# with the steer action an icon and label; with a fold test.
+internal/app 53787 55310
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
