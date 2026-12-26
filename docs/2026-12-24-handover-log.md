@@ -2768,3 +2768,13 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **门禁**：`budget.txt` 更新 `internal/app 53408/55014 -> 53733/55241`、`internal/snapshot 1438/1023 -> 1524/1157`、`internal/tools 3891 -> 3901`（均带注记）；`docs/generated/facts.md` 重生成；`./internal/archtest` 全绿；`gofmt -l` 无输出；新文件均低于 500 行。
 - **取舍**：被回退消息的 token 花费保留在累计用量里（只回退轮号，不改历史花费）；非当前聊天的回退不把消息文本塞进当前输入框；`rewind` 事件只入 journal（`stateEventType` 不折叠）；`a.post` 记录 `snapTurn` 若晚于极快结束的轮，回退时走 `snapshotBoundary` 推算。
 - **Product discipline audit**：Goal drift: 无新增模型工具/组、不改提示词与默认开启，只在消息动作行/右键菜单加回退并复用既有快照与文件历史；Security risk: 恢复前先取工作区锁，跨聊天/缺快照一律拒绝且不改文件，快照元数据仍经 `checker` 校验；Cost: 无新依赖，`snapshot.UndoFrom` 复用 `restore`，`takeSnapshot` 仅拆文件；Delete/merge/retire list: 无删除，失败快照尝试改为占用独立 attempt 号；Verdict: `admit`。
+
+## §189 2026-12-26 任务队列卡片改版：文本左对齐、去掉行首折叠箭头、右上角图标折叠、操作改图标
+
+- **需求**：排队卡片（`internal/app/queuedview.go`）按参考图调整：每行消息文本左对齐、去掉文本前的展开/折叠箭头；整卡折叠图标放到右上角并用图标代替文字；操作按钮改用图标（插话 = 上箭头图标 + 文字，编辑 = 铅笔图标，删除 = × 图标）。
+- **行内改动**：`queuedToggle` 去掉行首 `ui.Icon(ChevronRight/ChevronDown)`，ButtonBase 从默认居中改为 `s.Justify(s.Start)`，文本从卡片左边缘起排；点击文本仍可展开/折叠单条长消息（`expanded` 状态与标签 `Expand/Collapse queued message: …` 不变）。`queuedItem` 间距 6→4。
+- **卡片折叠**：`app` 新增视图信号 `queueFolded`（`view.go`，`newApp` 初始化为 `false`，不落盘）；头部改为 `Row`（标题左、按钮右，`SpaceBetween`），`queueFoldButton` 为 22×22 圆形按钮，展开时背景 `bgField` + `ChevronDownIcon`，折叠时透明背景 + `ChevronRightIcon`，标签/tooltip 在 `Fold task queue`/`Expand task queue`（「折叠任务队列」/「展开任务队列」）间切换；折叠时用 `ui.Show` 隐藏整个列表，只留带计数的标题。`publishQueue`（`queue.go`）在队列变空时把 `queueFolded` 复位为 `false`，下一批排队消息不会继承上次的折叠状态。
+- **操作图标**：`queueButton` 改为 `queueAction(label, text, ic, fn)`：无边框无底色的图标按钮（hover 才显 `bgFieldHover`），`ArrowUpIcon` + 「插话/Steer」、`EditIcon`、`CloseIcon`；无文字时固定 24×24 居中。可访问名与 tooltip 保留原标签（`Steer: …`、`Edit queued message: …`、`Delete queued message: …`），状态文字（`Queued · sent after this turn` / `Steer · injected at the next model call`）不变。
+- **测试**：`queuedcard_test.go` 的 `TestQueueCardShowsActionsAndStatus` 改为校验「Steer」文字仍在、不再出现「Edit」「Delete」文本按钮、折叠按钮与各图标按钮标签齐全；新增 `TestQueueCardFoldsToTitle`（点右上角折叠后只余标题与计数、消息/状态/操作全隐藏，再点展开恢复；折叠状态下队列清空后，新排队的消息自动以展开卡片出现）。`go test ./internal/app -run 'TestQueueCard|TestQueued|TestQueue'` 全绿。
+- **门禁**：`budget.txt` 更新 `internal/app 53733/55241 -> 53787/55310`（带注记）；`docs/generated/facts.md` 重生成；`./internal/archtest` 全绿；`gofmt -l` 无输出。
+- **Product discipline audit**：Goal drift: 无新增模型工具/组、不改提示词与默认开启，仅调整排队卡片视图；Security risk: 仅视图层变化，不改队列注入、删除、编辑逻辑与可访问名；Cost: 无新依赖，仅新增一个布尔视图信号；Delete/merge/retire list: 删除行首折叠箭头与文字按钮外观（逻辑保留）；Verdict: `admit`。
