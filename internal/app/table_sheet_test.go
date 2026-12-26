@@ -83,6 +83,21 @@ func TestTableOpenXlsxReadOnlySheetsAndNoEdit(t *testing.T) {
 	if len(tb.cellSlots) != 0 {
 		t.Fatalf("read-only grid made editable cell slots: %d", len(tb.cellSlots))
 	}
+	// The sheet keeps its own row numbers: the first row is row 1, and the
+	// columns are named as a spreadsheet names them (A, B, ...), with blank
+	// columns and rows out to A-Z and 1000 rows.
+	if got := tb.doc.Header; len(got) != 2 || got[0] != "A" || got[1] != "B" {
+		t.Fatalf("read-only sheet columns = %v, want A and B", got)
+	}
+	if rows := tb.doc.Rows; len(rows) != 3 || rows[0].Cells[0] != "Item" || rows[0].Cells[1] != "Qty" || rows[2].Cells[0] != "oranges" {
+		t.Fatalf("read-only sheet rows = %v, want every row from row 1", rows)
+	}
+	if ids := tb.rowsSig.Peek(); len(ids) != gridMinRows || !isFillerRow(ids[len(ids)-1]) || tb.gridRowNumber(ids[len(ids)-1]) != gridMinRows {
+		t.Fatalf("read-only grid rows = %d (last %d), want %d with blank rows to the bottom", len(ids), tb.gridRowNumber(ids[len(ids)-1]), gridMinRows)
+	}
+	if _, ok := tt.Find("Z"); !ok {
+		t.Fatalf("read-only grid does not show column Z: %v", tt.Texts())
+	}
 	if _, ok := tt.Find("Save"); ok {
 		t.Fatal("Save button shown for a read-only workbook")
 	}
@@ -115,7 +130,7 @@ func TestTableOpenXlsxReadOnlySheetsAndNoEdit(t *testing.T) {
 	if err := h.pasteClipboard(tb, tb.doc.Rows[0].ID, 0); err == nil {
 		t.Fatal("paste into a read-only tab succeeded")
 	}
-	if len(tb.doc.Rows) != 1 || len(tb.doc.Header) != 1 || tb.doc.Rows[0].Cells[0] != "hello" {
+	if len(tb.doc.Rows) != 2 || len(tb.doc.Header) != 1 || tb.doc.Rows[0].Cells[0] != "Note" || tb.doc.Rows[1].Cells[0] != "hello" {
 		t.Fatalf("read-only sheet was edited: header=%v rows=%v", tb.doc.Header, tb.doc.Rows)
 	}
 	if tb.dirty || h.hasUnsaved() || h.saveNow(tb) {

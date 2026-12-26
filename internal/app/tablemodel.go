@@ -298,29 +298,37 @@ func parseColID(id string) int {
 }
 
 // sortedRowIDs returns row IDs in view order for the current sort setting.
+// A read-only sheet gets blank filler rows out to the grid's default height
+// after its own rows, so the grid reads as a full sheet; filler IDs sit far
+// above any row ID a document hands out.
 func sortedRowIDs(t *tableTab, s ui.SortOrder) []uint64 {
 	ids := make([]uint64, len(t.doc.Rows))
 	for i, r := range t.doc.Rows {
 		ids[i] = r.ID
 	}
 	c := parseColID(s.Column)
-	if c < 0 || c >= len(t.doc.Header) {
-		return ids
-	}
-	idxs := make([]int, len(t.doc.Rows))
-	for i := range t.doc.Rows {
-		idxs[i] = i
-	}
-	sort.SliceStable(idxs, func(i, j int) bool {
-		a := t.doc.Rows[idxs[i]].Cells[c]
-		b := t.doc.Rows[idxs[j]].Cells[c]
-		if s.Descending {
-			return a > b
+	if c >= 0 && c < len(t.doc.Header) {
+		idxs := make([]int, len(t.doc.Rows))
+		for i := range t.doc.Rows {
+			idxs[i] = i
 		}
-		return a < b
-	})
-	for i, idx := range idxs {
-		ids[i] = t.doc.Rows[idx].ID
+		sort.SliceStable(idxs, func(i, j int) bool {
+			a := t.doc.Rows[idxs[i]].Cells[c]
+			b := t.doc.Rows[idxs[j]].Cells[c]
+			if s.Descending {
+				return a > b
+			}
+			return a < b
+		})
+		for i, idx := range idxs {
+			ids[i] = t.doc.Rows[idx].ID
+		}
+	}
+	if t.readOnly && len(ids) < gridMinRows {
+		real := len(t.doc.Rows)
+		for k := len(ids); k < gridMinRows; k++ {
+			ids = append(ids, fillerRowBase+uint64(k-real))
+		}
 	}
 	return ids
 }

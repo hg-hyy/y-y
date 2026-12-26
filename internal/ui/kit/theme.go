@@ -71,7 +71,7 @@ var DefaultPalette = Palette{
 	BgBubble:      hexPair("#E1E1EB", "#242428"),
 	FgLine:        hexPair("#DEDEE4", "#26262B"),
 	FgBorder:      hexPair("#D2D2DA", "#34343B"),
-	GridLine:      hexPair("#E0E0E6", "#3A3A42"),
+	GridLine:      hexPair("#C6C6D0", "#3A3A42"),
 	FgText:        hexPair("#131316", "#F5F5F7"),
 	FgMuted:       hexPair("#64646D", "#93939B"),
 	FgFaint:       hexPair("#8E8E97", "#7C7C84"),

@@ -12,6 +12,27 @@ import (
 	"yy/internal/ui/kit"
 )
 
+// The default extent of a read-only sheet grid: columns A to Z and 1000
+// rows, with blank cells out to it so every cell has its grid lines, as a
+// spreadsheet shows. Filler row IDs sit far above any document row ID.
+const (
+	gridMinCols   = 26
+	gridMinRows   = 1000
+	fillerRowBase = uint64(1) << 62
+)
+
+// isFillerRow reports whether id is a blank display row of a read-only grid.
+func isFillerRow(id uint64) bool { return id >= fillerRowBase }
+
+// gridRowNumber is the row number shown beside a grid row: the sheet's own
+// number for a real row, and the next number for a blank filler row.
+func (t *tableTab) gridRowNumber(id uint64) int {
+	if isFillerRow(id) {
+		return len(t.doc.Rows) + int(id-fillerRowBase) + 1
+	}
+	return t.doc.RowIndex(id) + 1
+}
+
 // tableIconButton is a square icon button of the table panel's top bar.
 func (a *app) tableIconButton(label, tip string, ic *ui.SVG, fn func()) {
 	ui.ButtonBase().Label(label).Tooltip(tip).OnClick(fn).
@@ -159,10 +180,11 @@ func (h *tableHub) activeTableBody(t *tableTab) {
 			})
 		}, nil)
 		h.sheetTabBar(t)
+		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(gridLine), style.NoShrink(true))
 		ui.For(func() []int { return []int{t.rev.Get()} }, func(v int) int { return v }, func(int) {
 			buildTableGrid(h, t)
 		})
-		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(fgLine))
+		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(gridLine), style.NoShrink(true))
 		ui.Text(func() string { return tableStatusLine(t) }).
 			Style(style.Padding(6, 10), style.FontSize(12), style.TextColor(fgMuted))
 	})
@@ -255,16 +277,27 @@ func cellInBlock(t *tableTab, id uint64, col int) bool {
 }
 
 func buildTableGrid(h *tableHub, t *tableTab) {
-	cols := make([]ui.TableColumn, 0, len(t.doc.Header)+1)
+	ncols := len(t.doc.Header)
+	if t.readOnly && ncols < gridMinCols {
+		ncols = gridMinCols
+	}
+	cols := make([]ui.TableColumn, 0, ncols+1)
 	cols = append(cols, ui.TableColumn{
 		Title: "#", ID: "row", Width: 48, MinWidth: 40,
 		// Fixed without Frozen: beta.13 Frozen+RowHeader breaks TypeToEdit mapping.
 		RowHeader: true, Fixed: true,
 	})
-	for i, name := range t.doc.Header {
-		title := name
+	for i := 0; i < ncols; i++ {
+		title := ""
+		if i < len(t.doc.Header) {
+			title = t.doc.Header[i]
+		}
 		if title == "" {
-			title = tr("Column ", "列 ") + strconv.Itoa(i+1)
+			if t.readOnly {
+				title = sheetColName(i)
+			} else {
+				title = tr("Column ", "列 ") + strconv.Itoa(i+1)
+			}
 		}
 		cols = append(cols, ui.TableColumn{Title: title, ID: colID(i), Width: 150, MinWidth: 60, Sortable: true})
 	}
@@ -272,9 +305,11 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 		refreshTableRows(t)
 	})
 	// gridCell wraps a body cell's content and draws its grid lines in the
-	// theme's line color: every cell its top and left edges, the last column
-	// its right edge too. Cells of the chosen block draw none, keeping the
-	// block a clean fill with the cursor's border whole.
+	// theme's line color: every cell its top and left edges (except the
+	// row-header column, whose left edge would sit against the panel's
+	// divider), the last column its right edge too. Cells of the chosen block
+	// draw none, keeping the block a clean fill with the cursor's border
+	// whole.
 	gridCell := func(id uint64, col int, lastCol bool, body func()) {
 		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
 			if cellInBlock(t, id, col) {
@@ -282,7 +317,9 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 			}
 			c := gridLine
 			p.Fill(ui.Rect{X: r.X - 10, Y: r.Y, W: r.W + 20, H: 1}, c, 0)
-			p.Fill(ui.Rect{X: r.X - 10, Y: r.Y, W: 1, H: r.H}, c, 0)
+			if col > 0 {
+				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, c, 0)
+			}
 			if lastCol {
 				p.Fill(ui.Rect{X: r.X + r.W + 9, Y: r.Y, W: 1, H: r.H}, c, 0)
 			}
@@ -293,12 +330,20 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 		lastCol := col == len(cols)-1
 		if col == 0 {
 			gridCell(id, col, lastCol, func() {
-				ui.Text(strconv.Itoa(t.doc.RowIndex(id) + 1)).Style(style.TextColor(fgMuted))
+				ui.Text(strconv.Itoa(t.gridRowNumber(id))).Style(style.TextColor(fgMuted))
 			})
 			return
 		}
 		c := col - 1
-		if c < 0 || c >= len(t.doc.Header) {
+		if c < 0 || c >= ncols {
+			return
+		}
+		if isFillerRow(id) || c >= len(t.doc.Header) {
+			// Blank cells out to the sheet's default extent: bordered and
+			// empty, read-only tabs only.
+			if t.readOnly {
+				gridCell(id, col, lastCol, func() {})
+			}
 			return
 		}
 		ri := t.doc.RowIndex(id)

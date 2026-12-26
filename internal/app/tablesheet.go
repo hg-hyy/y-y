@@ -19,21 +19,41 @@ import (
 var errReadOnlyTable = errors.New("the table is read-only")
 
 // sheetDoc turns one worksheet into the table model the panel shows: the
-// first row is the header, the rest are rows with stable ids.
+// columns are named as a spreadsheet names them (A, B, ... Z, AA, ...), and
+// every sheet row is a row, the first one included, so row numbers match the
+// workbook's own. The grid adds blank columns and rows out to the sheet's
+// default extent for display.
 func sheetDoc(sheet xlsx.Sheet) *dsv.Document {
 	doc := &dsv.Document{Delimiter: ',', Newline: "\n"}
-	if len(sheet.Rows) == 0 || len(sheet.Rows[0]) == 0 {
-		doc.Header = []string{"A"}
-		return doc
+	cols := 0
+	for _, r := range sheet.Rows {
+		if len(r) > cols {
+			cols = len(r)
+		}
 	}
-	cols := len(sheet.Rows[0])
-	doc.Header = append([]string(nil), sheet.Rows[0]...)
-	for i, r := range sheet.Rows[1:] {
+	if cols == 0 {
+		cols = 1
+	}
+	doc.Header = make([]string, cols)
+	for i := range doc.Header {
+		doc.Header[i] = sheetColName(i)
+	}
+	for i, r := range sheet.Rows {
 		cells := make([]string, cols)
 		copy(cells, r)
 		doc.Rows = append(doc.Rows, dsv.Row{ID: uint64(i + 1), Cells: cells})
 	}
 	return doc
+}
+
+// sheetColName is the name of the spreadsheet column at index i: A to Z,
+// then AA, AB, and so on.
+func sheetColName(i int) string {
+	name := ""
+	for n := i + 1; n > 0; n = (n - 1) / 26 {
+		name = string(rune('A'+(n-1)%26)) + name
+	}
+	return name
 }
 
 // openXlsxPath reads an .xlsx workbook and opens (or focuses) its read-only
