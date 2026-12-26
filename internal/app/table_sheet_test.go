@@ -1,0 +1,241 @@
+package app
+
+import (
+	"archive/zip"
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func writeTempXLSX(t *testing.T, name string, files map[string]string) string {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for entry, body := range files {
+		w, err := zw.Create(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func testBookFiles(salesRows, notesRows string) map[string]string {
+	return map[string]string{
+		"xl/workbook.xml": `<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` +
+			`<sheet name="Sales" sheetId="1" r:id="rId1"/><sheet name="Notes" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": `<Relationships>` +
+			`<Relationship Id="rId1" Target="worksheets/sheet1.xml"/>` +
+			`<Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>`,
+		"xl/worksheets/sheet1.xml": `<worksheet><sheetData>` + salesRows + `</sheetData></worksheet>`,
+		"xl/worksheets/sheet2.xml": `<worksheet><sheetData>` + notesRows + `</sheetData></worksheet>`,
+	}
+}
+
+const (
+	testSalesRows = `<row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c><c r="B1" t="inlineStr"><is><t>Qty</t></is></c></row>` +
+		`<row r="2"><c r="A2" t="inlineStr"><is><t>apples</t></is></c><c r="B2"><v>3</v></c></row>` +
+		`<row r="3"><c r="A3" t="inlineStr"><is><t>oranges</t></is></c><c r="B3"><v>5</v></c></row>`
+	testNotesRows = `<row r="1"><c r="A1" t="inlineStr"><is><t>Note</t></is></c></row>` +
+		`<row r="2"><c r="A2" t="inlineStr"><is><t>hello</t></is></c></row>`
+)
+
+func hasTextIn(texts []string, sub string) bool {
+	for _, s := range texts {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTableOpenXlsxReadOnlySheetsAndNoEdit(t *testing.T) {
+	a, h := tableTestApp(t)
+	path := writeTempXLSX(t, "report.xlsx", testBookFiles(testSalesRows, testNotesRows))
+	a.openFile(path)
+	if a.panelTab.Peek() != tabTable || !a.panel.Peek() {
+		t.Fatalf("openFile xlsx did not show the table tab: tab=%d panel=%v", a.panelTab.Peek(), a.panel.Peek())
+	}
+	tb := h.activeTab()
+	if tb == nil || !tb.readOnly || tb.book == nil || len(tb.book.Sheets) != 2 {
+		t.Fatalf("xlsx tab is not a read-only 2-sheet book: %+v", tb)
+	}
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasText("apples") || !tt.HasText("oranges") {
+		t.Fatalf("workbook cells not shown: %v", tt.Texts())
+	}
+	if len(tb.cellSlots) != 0 {
+		t.Fatalf("read-only grid made editable cell slots: %d", len(tb.cellSlots))
+	}
+	if _, ok := tt.Find("Save"); ok {
+		t.Fatal("Save button shown for a read-only workbook")
+	}
+	if !hasTextIn(tt.Texts(), "Read-only (raw values)") || !hasTextIn(tt.Texts(), `Sheet 1/2 "Sales"`) {
+		t.Fatalf("status line missing read-only note: %v", tt.Texts())
+	}
+	// Sheet tabs switch the grid and the status line.
+	if err := tt.Click("Notes"); err != nil {
+		t.Fatalf("sheet tab Notes: %v", err)
+	}
+	tt.Frame()
+	if tb.sheet != 1 || !tt.HasText("hello") || tt.HasText("apples") {
+		t.Fatalf("sheet switch failed: sheet=%d texts=%v", tb.sheet, tt.Texts())
+	}
+	if !hasTextIn(tt.Texts(), `Sheet 2/2 "Notes"`) {
+		t.Fatalf("status line did not follow the sheet: %v", tt.Texts())
+	}
+	// Typing and every model edit are refused on a read-only tab.
+	if err := tt.Click("hello"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyF2)
+	tt.Type("X")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	h.insertRow(tb, true)
+	h.insertCol(tb, 1)
+	h.clearSelectedCells(tb, tb.doc.Rows[0].ID, 0)
+	h.undoTable(tb)
+	if err := h.pasteClipboard(tb, tb.doc.Rows[0].ID, 0); err == nil {
+		t.Fatal("paste into a read-only tab succeeded")
+	}
+	if len(tb.doc.Rows) != 1 || len(tb.doc.Header) != 1 || tb.doc.Rows[0].Cells[0] != "hello" {
+		t.Fatalf("read-only sheet was edited: header=%v rows=%v", tb.doc.Header, tb.doc.Rows)
+	}
+	if tb.dirty || h.hasUnsaved() || h.saveNow(tb) {
+		t.Fatal("read-only tab reported changes or saved")
+	}
+	// Its cell menu offers copying only.
+	if err := tt.RightClick("hello"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if items := tt.Menu(); len(items) != 1 || items[0] != "Copy cell" {
+		t.Fatalf("read-only cell menu = %v, want [Copy cell]", items)
+	}
+}
+
+func TestTableXlsxRoutingFromDocPathsAndCSVStillEditable(t *testing.T) {
+	a, h := tableTestApp(t)
+	xlsxPath := writeTempXLSX(t, "book.xlsx", testBookFiles(testSalesRows, testNotesRows))
+	a.openDocPaths([]string{xlsxPath})
+	if a.panelTab.Peek() != tabTable || !a.panel.Peek() {
+		t.Fatalf("openDocPaths xlsx did not show the table tab: tab=%d", a.panelTab.Peek())
+	}
+	if len(h.tabs.Peek()) != 1 || !h.tabs.Peek()[0].readOnly {
+		t.Fatalf("openDocPaths xlsx did not open a read-only tab")
+	}
+	before, err := os.ReadFile(xlsxPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Opening the same path again focuses the existing tab.
+	a.openFile(xlsxPath)
+	if len(h.tabs.Peek()) != 1 {
+		t.Fatalf("reopening the workbook duplicated the tab: %d", len(h.tabs.Peek()))
+	}
+	// A CSV opened beside it stays editable and saves.
+	csvPath := writeTempCSV(t, "items.csv", "name,qty\nalpha,1\n")
+	a.openFile(csvPath)
+	csvTab := h.activeTab()
+	if csvTab == nil || csvTab.readOnly || len(h.tabs.Peek()) != 2 {
+		t.Fatalf("csv tab beside the workbook is wrong: %+v tabs=%d", csvTab, len(h.tabs.Peek()))
+	}
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
+	if _, ok := tt.Find("Save"); !ok {
+		t.Fatal("Save button missing for an editable CSV tab")
+	}
+	if err := tt.Click("alpha"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyF2)
+	tt.Type("beta")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if csvTab.doc.Rows[0].Cells[0] != "beta" || !csvTab.dirty {
+		t.Fatalf("csv inline edit failed beside a workbook: %v dirty=%v", csvTab.doc.Rows[0].Cells, csvTab.dirty)
+	}
+	if !h.saveNow(csvTab) {
+		t.Fatalf("csv save failed: %s", csvTab.notice)
+	}
+	// Closing the read-only tab needs no discard prompt and leaves the csv open.
+	roTab := h.findTab(1)
+	if roTab == nil || !h.closeTab(roTab.id, false) {
+		t.Fatal("closing the read-only tab failed")
+	}
+	if h.promptKind.Peek() != "" || len(h.tabs.Peek()) != 1 || h.activeTab() != csvTab {
+		t.Fatalf("read-only close changed state wrongly: prompt=%q tabs=%d", h.promptKind.Peek(), len(h.tabs.Peek()))
+	}
+	// Flushing never rewrites the workbook.
+	h.flushAll()
+	after, err := os.ReadFile(xlsxPath)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("workbook bytes changed after flushAll")
+	}
+}
+
+func TestTableXlsxRejectsBadAndOversizedWithoutChangingTab(t *testing.T) {
+	a, h := tableTestApp(t)
+	a.panel.Set(true)
+	a.panelTab.Set(tabDoc)
+	bad := filepath.Join(t.TempDir(), "bad.xlsx")
+	if err := os.WriteFile(bad, []byte("not a zip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.openFile(bad)
+	if len(h.tabs.Peek()) != 0 || a.panelTab.Peek() != tabDoc {
+		t.Fatalf("bad xlsx changed state: tabs=%d tab=%d", len(h.tabs.Peek()), a.panelTab.Peek())
+	}
+	huge := writeTempXLSX(t, "huge.xlsx", map[string]string{
+		"xl/workbook.xml":          `<workbook><sheets><sheet name="S" sheetId="1"/></sheets></workbook>`,
+		"xl/worksheets/sheet1.xml": `<worksheet><dimension ref="A1:XFD1048576"/><sheetData/></worksheet>`,
+	})
+	if h.openXlsxPath(huge) || len(h.tabs.Peek()) != 0 {
+		t.Fatal("oversized workbook was accepted")
+	}
+	a.openDocPaths([]string{huge})
+	if len(h.tabs.Peek()) != 0 || a.panelTab.Peek() != tabDoc {
+		t.Fatalf("openDocPaths oversized workbook changed state: tabs=%d tab=%d", len(h.tabs.Peek()), a.panelTab.Peek())
+	}
+}
+
+func TestTableOpenCSVShowsCellsWithoutTabSwitch(t *testing.T) {
+	a, h := tableTestApp(t)
+	a.panel.Set(true)
+	a.panelTab.Set(tabTable)
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasText("Open a local CSV, TSV or XLSX table") {
+		t.Fatalf("empty state not shown: %v", tt.Texts())
+	}
+	// Opening into the table panel already on show changes only the active
+	// tab: the grid must appear without switching tabs away and back.
+	path := writeTempCSV(t, "late.csv", "name,qty\napples,3\noranges,5\n")
+	a.openFile(path)
+	tt.Frame()
+	if h.activeTab() == nil || h.activeTab().path != filepath.Clean(path) {
+		t.Fatal("csv did not become the active table tab")
+	}
+	if !tt.HasText("apples") || !tt.HasText("oranges") {
+		t.Fatalf("cells not shown after opening into the showing table panel: %v", tt.Texts())
+	}
+}

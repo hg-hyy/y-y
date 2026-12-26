@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"yy/internal/dsv"
+	"yy/internal/xlsx"
 )
 
 type cellKey struct {
@@ -31,6 +31,9 @@ type cellSlot struct {
 type tableTab struct {
 	id          uint64
 	path        string
+	readOnly    bool
+	book        *xlsx.Book // read-only .xlsx workbook; nil for CSV/TSV
+	sheet       int        // sheet on show of book
 	doc         *dsv.Document
 	hist        *dsv.History
 	stamp       diskStamp
@@ -67,6 +70,7 @@ type tableHub struct {
 	promptTitle    *ui.Signal[string]
 	promptTarget   promptTarget
 	closeTarget    uint64
+	hoverTab       *ui.Signal[uint64]
 	readClipboard  func() string
 	writeClipboard func(string) error
 }
@@ -76,6 +80,7 @@ func newTableHub(a *app) *tableHub {
 		app:         a,
 		tabs:        ui.NewSignalFunc[[]*tableTab](nil, nil),
 		active:      ui.NewSignal(uint64(0)),
+		hoverTab:    ui.NewSignal(uint64(0)),
 		promptKind:  ui.NewSignal(""),
 		promptText:  ui.NewSignal(""),
 		promptTitle: ui.NewSignal(""),
@@ -107,6 +112,23 @@ func (h *tableHub) activeTab() *tableTab {
 		return nil
 	}
 	return h.findTab(id)
+}
+
+// activeTabTracked is activeTab reading the signals with Get, so a Show or
+// For built around it runs again when the active table or the tab list
+// changes: without the reads tracked, a table opened into the showing panel
+// left the empty state in place until a tab switch rebuilt the panel.
+func (h *tableHub) activeTabTracked() *tableTab {
+	id := h.active.Get()
+	if id == 0 {
+		return nil
+	}
+	for _, t := range h.tabs.Get() {
+		if t.id == id {
+			return t
+		}
+	}
+	return nil
 }
 
 func (h *tableHub) samePathIndex(path string) int {
@@ -197,56 +219,14 @@ func (h *tableHub) openDialog() {
 	win := h.app.win
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Title: tr("Open CSV/TSV table", "打开 CSV/TSV 表格"), Parent: win,
-			Filters: []mygo.FileFilter{{Name: "CSV/TSV", Extensions: []string{"csv", "tsv"}}},
+			Title: tr("Open table", "打开表格"), Parent: win,
+			Filters: []mygo.FileFilter{{Name: "CSV/TSV/XLSX", Extensions: []string{"csv", "tsv", "xlsx"}}},
 		})
 		if err != nil || len(paths) == 0 {
 			return
 		}
 		h.app.post(func() { h.openTablePath(paths[0]) })
 	}()
-}
-
-// newTableInWorkDir creates table-YYYYMMDD-HHMMSS.csv with A..E headers and
-// 20 empty rows in the chat's working folder and opens it.
-func (h *tableHub) newTableInWorkDir() bool {
-	dir := h.defaultTableDir()
-	if dir == "" {
-		return false
-	}
-	base := "table-" + time.Now().Format("20060102-150405")
-	path := filepath.Join(dir, base+".csv")
-	for suffix := 2; ; suffix++ {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-		if err == nil {
-			f.Close()
-			content := "A,B,C,D,E\r\n" + strings.Repeat(",,,,\r\n", 20)
-			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-				h.toast(tr("Could not write starter table: ", "无法写入初始表格：") + err.Error())
-				return false
-			}
-			return h.openTablePath(path)
-		}
-		if !os.IsExist(err) {
-			h.toast(tr("Could not create table: ", "无法新建表格：") + err.Error())
-			return false
-		}
-		path = filepath.Join(dir, fmt.Sprintf("%s-%d.csv", base, suffix))
-	}
-}
-
-func (h *tableHub) defaultTableDir() string {
-	if h.app.cur != nil {
-		if wd := h.app.workDir(h.app.cur); wd != "" {
-			return wd
-		}
-	}
-	dir, err := defaultWorkspaceDir()
-	if err != nil {
-		h.toast(err.Error())
-		return ""
-	}
-	return dir
 }
 
 // closeTab closes a table tab. Unsaved tabs must first be saved or discarded.
@@ -265,7 +245,7 @@ func (h *tableHub) closeTab(id uint64, discard bool) bool {
 	if target.timer != nil {
 		target.timer.Stop()
 	}
-	if target.dirty && !discard {
+	if !target.readOnly && target.dirty && !discard {
 		if target.conflict != "" || !h.saveNow(target) {
 			h.promptTarget = promptTarget{tabID: id}
 			h.closeTarget = id
@@ -279,6 +259,9 @@ func (h *tableHub) closeTab(id uint64, discard bool) bool {
 	h.publishTabs(list)
 	if target.timer != nil {
 		target.timer.Stop()
+	}
+	if h.hoverTab.Peek() == id {
+		h.hoverTab.Set(0)
 	}
 	if h.active.Peek() == id {
 		if len(list) > 0 {

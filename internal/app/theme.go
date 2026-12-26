@@ -15,6 +15,7 @@ var (
 	bgBubble     = kit.BgBubble
 	fgLine       = kit.FgLine
 	fgBorder     = kit.FgBorder
+	gridLine     = kit.GridLine
 	fgText       = kit.FgText
 	fgMuted      = kit.FgMuted
 	fgFaint      = kit.FgFaint

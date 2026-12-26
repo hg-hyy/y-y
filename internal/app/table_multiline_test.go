@@ -39,7 +39,7 @@ func TestTableMultilineProtectionAndDelayedClickEdit(t *testing.T) {
 	}
 }
 
-func TestTableToolbarAndHeaderButtonsWorkThroughUI(t *testing.T) {
+func TestTableTopBarSaveAndHoverClose(t *testing.T) {
 	a, h := tableTestApp(t)
 	p := filepath.Join(t.TempDir(), "bar.csv")
 	if err := os.WriteFile(p, []byte("H1,H2\nv1,v2\n"), 0o644); err != nil {
@@ -49,33 +49,49 @@ func TestTableToolbarAndHeaderButtonsWorkThroughUI(t *testing.T) {
 	tt := ui.NewTester(a.view, 1200, 760)
 	defer tt.Close()
 	tt.Frame()
-	// Insert row via toolbar "+Row" button, undo via toolbar "Undo" button, save via "Save".
-	if err := tt.Click("+Row"); err != nil {
-		t.Fatal(err)
+	// The old toolbars are gone; Save sits in the top bar.
+	if _, ok := tt.Find("+Row"); ok {
+		t.Fatal("old +Row toolbar button is still shown")
 	}
-	tt.Frame()
+	if _, ok := tt.Find("Undo"); ok {
+		t.Fatal("old Undo toolbar button is still shown")
+	}
 	tb := h.activeTab()
+	h.insertRow(tb, true)
+	tt.Frame()
 	if len(tb.doc.Rows) != 2 {
-		t.Fatalf("toolbar +Row did not add row: %d", len(tb.doc.Rows))
+		t.Fatalf("insertRow did not add a row: %d", len(tb.doc.Rows))
 	}
-	if err := tt.Click("Undo"); err != nil {
-		t.Fatal(err)
-	}
+	h.undoTable(tb)
 	tt.Frame()
 	if len(tb.doc.Rows) != 1 {
-		t.Fatalf("toolbar Undo did not undo row insert: %d", len(tb.doc.Rows))
+		t.Fatalf("undoTable did not undo row insert: %d", len(tb.doc.Rows))
 	}
 	h.commitCellSignal(tb, tb.doc.Rows[0].ID, 0, "saved-via-btn")
-	// Find and click Save button (exact label match).
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if tb.dirty {
-		t.Fatal("toolbar Save left table dirty")
+		t.Fatal("top bar Save left table dirty")
 	}
 	data, err := os.ReadFile(p)
 	if err != nil || string(data) != "H1,H2\nsaved-via-btn,v2\n" {
 		t.Fatalf("saved file mismatch: %q err=%v", data, err)
+	}
+	// The close button shows while the pointer is over the tab.
+	if _, ok := tt.Find("Close bar.csv"); ok {
+		t.Fatal("close button visible before hovering the tab")
+	}
+	if err := tt.Hover("bar.csv"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Close bar.csv"); err != nil {
+		t.Fatalf("hover close button missing: %v", err)
+	}
+	tt.Frame()
+	if len(h.tabs.Peek()) != 0 {
+		t.Fatalf("close button did not close the tab: %d tabs", len(h.tabs.Peek()))
 	}
 }

@@ -11,11 +11,17 @@ import (
 )
 
 func (h *tableHub) markEdited(t *tableTab) {
+	if t.readOnly {
+		return
+	}
 	t.setDirty(true)
 	h.scheduleSave(t)
 }
 
 func (h *tableHub) afterStructuralChange(t *tableTab) {
+	if t.readOnly {
+		return
+	}
 	t.setDirty(true)
 	t.syncSlots()
 	refreshTableRows(t)
@@ -26,6 +32,9 @@ func (h *tableHub) afterStructuralChange(t *tableTab) {
 // commitCellSignal writes back an EditableText commit when it differs from
 // the model. The equality guard also ignores Watch's initial and sync calls.
 func (h *tableHub) commitCellSignal(t *tableTab, rowID uint64, col int, v string) {
+	if t.readOnly {
+		return
+	}
 	ri := t.doc.RowIndex(rowID)
 	if ri < 0 || col < 0 || col >= len(t.doc.Header) {
 		return
@@ -42,6 +51,9 @@ func (h *tableHub) commitCellSignal(t *tableTab, rowID uint64, col int, v string
 }
 
 func (h *tableHub) undoTable(t *tableTab) {
+	if t.readOnly {
+		return
+	}
 	if t.hist.Undo(t.doc) {
 		t.setDirty(true)
 		t.syncSlots()
@@ -52,6 +64,9 @@ func (h *tableHub) undoTable(t *tableTab) {
 }
 
 func (h *tableHub) redoTable(t *tableTab) {
+	if t.readOnly {
+		return
+	}
 	if t.hist.Redo(t.doc) {
 		t.setDirty(true)
 		t.syncSlots()
@@ -112,6 +127,9 @@ func (t *tableTab) colBounds() (int, int) {
 }
 
 func (h *tableHub) insertRow(t *tableTab, below bool) {
+	if t.readOnly {
+		return
+	}
 	anchor := 0
 	if inds := selectedRowIndices(t, 0); len(inds) > 0 {
 		anchor = inds[0]
@@ -129,6 +147,9 @@ func (h *tableHub) insertRow(t *tableTab, below bool) {
 }
 
 func (h *tableHub) deleteRows(t *tableTab, indices []int) {
+	if t.readOnly {
+		return
+	}
 	if len(indices) == 0 {
 		indices = selectedRowIndices(t, 0)
 	}
@@ -145,6 +166,9 @@ func (h *tableHub) deleteRows(t *tableTab, indices []int) {
 }
 
 func (h *tableHub) insertCol(t *tableTab, pos int) {
+	if t.readOnly {
+		return
+	}
 	err := t.hist.Apply(t.doc, "", func(c *dsv.Document) error { return c.InsertCol(pos) })
 	if err != nil {
 		t.notice = err.Error()
@@ -154,6 +178,9 @@ func (h *tableHub) insertCol(t *tableTab, pos int) {
 }
 
 func (h *tableHub) deleteCol(t *tableTab, col int) {
+	if t.readOnly {
+		return
+	}
 	err := t.hist.Apply(t.doc, "", func(c *dsv.Document) error { return c.DeleteCols([]int{col}) })
 	if err != nil {
 		t.notice = err.Error()
@@ -164,7 +191,7 @@ func (h *tableHub) deleteCol(t *tableTab, col int) {
 }
 
 func (h *tableHub) startRenameCol(t *tableTab, col int) {
-	if col < 0 || col >= len(t.doc.Header) {
+	if t.readOnly || col < 0 || col >= len(t.doc.Header) {
 		return
 	}
 	h.promptTarget = promptTarget{col: col, tabID: t.id}
@@ -174,6 +201,9 @@ func (h *tableHub) startRenameCol(t *tableTab, col int) {
 }
 
 func (h *tableHub) startEditCell(t *tableTab, rowID uint64, col int) {
+	if t.readOnly {
+		return
+	}
 	ri := t.doc.RowIndex(rowID)
 	if ri < 0 || col < 0 || col >= len(t.doc.Header) {
 		return
@@ -195,7 +225,7 @@ func (h *tableHub) applyPrompt() {
 		return
 	}
 	t := h.findTab(h.promptTarget.tabID)
-	if t == nil {
+	if t == nil || t.readOnly {
 		h.promptKind.Set("")
 		return
 	}
@@ -282,6 +312,9 @@ func (h *tableHub) copySelection(t *tableTab) string {
 }
 
 func (h *tableHub) clearSelectedCells(t *tableTab, rowID uint64, col int) {
+	if t.readOnly {
+		return
+	}
 	rows := selectedRowIndices(t, rowID)
 	c1, c2 := t.colBounds()
 	if col >= 0 {
@@ -300,6 +333,9 @@ func (h *tableHub) clearSelectedCells(t *tableTab, rowID uint64, col int) {
 }
 
 func (h *tableHub) cutSelection(t *tableTab) {
+	if t.readOnly {
+		return
+	}
 	out := h.copySelection(t)
 	if out == "" {
 		return
@@ -308,6 +344,9 @@ func (h *tableHub) cutSelection(t *tableTab) {
 }
 
 func (h *tableHub) pasteClipboard(t *tableTab, anchorRowID uint64, col int) error {
+	if t.readOnly {
+		return errReadOnlyTable
+	}
 	text := h.readClipboard()
 	block, err := parseClipboardBlock(text)
 	if err != nil {

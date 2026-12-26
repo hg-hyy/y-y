@@ -6,13 +6,18 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/egoist/mygo/style"
+	"yy/internal/ui/kit"
 )
 
-func toolButton(label, tip string, onClick func()) {
-	ui.Button(label).Tooltip(tip).OnClick(onClick)
+// tableIconButton is a square icon button of the table panel's top bar.
+func (a *app) tableIconButton(label, tip string, ic *ui.SVG, fn func()) {
+	ui.ButtonBase().Label(label).Tooltip(tip).OnClick(fn).
+		Style(style.Width(28), style.Height(28), style.Radius(8), style.Cursor(style.CursorPointer),
+			style.Hover(style.Background(bgField))).
+		Children(func() { ui.Icon(ic).Style(style.FontSize(17), style.TextColor(fgMuted)) })
 }
 
 func (a *app) tablePanel() {
@@ -21,43 +26,44 @@ func (a *app) tablePanel() {
 	}
 	h := a.tables
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Children(func() {
-		ui.Row().Style(style.Height(36), style.Width(style.Fill), style.Gap(2), style.PaddingLeft(6),
-			style.PaddingRight(6), style.Align(style.Center), style.Background(bgSidebar)).Children(func() {
+		// One bar on top: the open tables as tabs on the left, the actions
+		// for the table on show on the right. The whole height under it is
+		// the grid, as a spreadsheet has it.
+		ui.Row().Style(style.Height(36), style.Width(style.Fill), style.Gap(2), style.Padding(0, 6),
+			style.Align(style.Center), style.Background(bgSidebar), style.NoShrink(true)).Children(func() {
 			ui.ScrollView().Style(style.Grow(1), style.MinWidth(0), style.Height(32)).Children(func() {
-				ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
 					ui.For(h.tabs, func(t *tableTab) uint64 { return t.id }, func(t *tableTab) {
-						ui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
-							ui.ButtonBase().Label(func() string {
-								dot := ""
-								if t.dirtySig.Get() {
-									dot = " ●"
-								}
-								return filepath.Base(t.path) + dot
-							}).Tooltip(t.path).OnClick(func() { h.focusTab(t) }).
-								Style(style.Height(26), style.PaddingLeft(8), style.PaddingRight(8), style.Radius(6), style.Cursor(style.CursorPointer))
-							ui.Button("×").Tooltip(tr("Close table", "关闭表格")).OnClick(func() { h.closeTab(t.id, false) })
-						})
+						h.tableTabRow(t)
 					})
-					ui.Button("+").Tooltip(tr("New table", "新建表格")).OnClick(func() { h.newTableInWorkDir() })
 				})
 			})
+			ui.Show(func() bool {
+				t := h.activeTabTracked()
+				return t != nil && !t.readOnly
+			}, func() {
+				a.tableIconButton(tr("Save", "保存"), tr("Save table", "保存表格"), kit.SaveIcon, func() {
+					if t := h.activeTab(); t != nil {
+						h.saveNow(t)
+					}
+				})
+			}, nil)
+			a.tableIconButton(tr("Open table", "打开表格"), tr("Open a CSV, TSV or XLSX file", "打开 CSV、TSV 或 XLSX 文件"),
+				kit.FolderIcon, h.openDialog)
 		})
-		tableToolbarRow1(h)
-		tableToolbarRow2(h)
 		tablePromptBar(h)
-		ui.Show(func() bool { return h.activeTab() == nil }, func() {
+		ui.Show(func() bool { return h.activeTabTracked() == nil }, func() {
 			ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center),
 				style.Gap(12), style.Padding(24)).Children(func() {
-				ui.Text(tr("Open a local CSV or TSV table", "打开本地 CSV 或 TSV 表格")).Style(style.FontSize(15))
+				ui.Text(tr("Open a local CSV, TSV or XLSX table", "打开本地 CSV、TSV 或 XLSX 表格")).Style(style.FontSize(15))
 				ui.Text(tr("Files in the workspace, or created by the agent. Local only.", "可打开工作区或生成的本地表格文件，不联网。")).Style(style.TextColor(fgMuted))
 				ui.Row().Style(style.Gap(10)).Children(func() {
-					ui.Button(tr("Open CSV/TSV", "打开 CSV/TSV")).OnClick(h.openDialog)
-					ui.Button(tr("New table", "新建表格")).OnClick(func() { h.newTableInWorkDir() })
+					ui.Button(tr("Open table…", "打开表格…")).OnClick(h.openDialog)
 				})
 			})
 		}, nil)
 		ui.For(func() []*tableTab {
-			t := h.activeTab()
+			t := h.activeTabTracked()
 			if t == nil {
 				return nil
 			}
@@ -68,106 +74,50 @@ func (a *app) tablePanel() {
 	})
 }
 
-func tableToolbarRow1(h *tableHub) {
-	ui.ScrollView().Style(style.Height(38), style.Width(style.Fill), style.NoShrink(true)).Children(func() {
-		ui.Row().Style(style.Gap(6), style.Padding(4, 8), style.Align(style.Center)).Children(func() {
-			toolButton(tr("New", "新建"), tr("New table in workspace", "在工作目录新建表格"), func() {
-				if t := h.activeTab(); t != nil && t.dirty {
-					_ = h.saveNow(t)
-				}
-				h.newTableInWorkDir()
-			})
-			toolButton(tr("Open…", "打开…"), tr("Open CSV/TSV file", "打开 CSV/TSV 文件"), h.openDialog)
-			toolButton(tr("Save", "保存"), tr("Save table now (Ctrl+S semantics)", "立即保存表格"), func() {
-				if t := h.activeTab(); t != nil {
-					h.saveNow(t)
-				}
-			})
-			toolButton(tr("Save As…", "另存为…"), tr("Save a copy to a new path", "另存为新文件"), func() {
-				if t := h.activeTab(); t != nil {
-					h.saveAsDialog(t)
-				}
-			})
-			toolButton(tr("Undo", "撤销"), tr("Undo last edit", "撤销上一步修改"), func() {
-				if t := h.activeTab(); t != nil {
-					h.undoTable(t)
-				}
-			})
-			toolButton(tr("Redo", "重做"), tr("Redo last undone edit", "重做已撤销的修改"), func() {
-				if t := h.activeTab(); t != nil {
-					h.redoTable(t)
-				}
-			})
-			toolButton(tr("Text editor", "文本编辑"), tr("Open in text editor (keeps raw CSV text)", "在文本编辑器中打开原文件"), func() {
-				if t := h.activeTab(); t != nil {
-					if t.dirty {
-						h.saveNow(t)
-					}
-					h.app.openTextFile(t.path)
-				}
-			})
+// tableTabRow is one table tab in the top bar: the file's name, a dot while
+// it has unsaved changes, and a close button that shows while the pointer is
+// over the tab.
+func (h *tableHub) tableTabRow(t *tableTab) {
+	ui.Row().Style(style.Align(style.Center), style.Radius(7),
+		style.Background(func() style.Color {
+			if h.active.Get() == t.id {
+				return bgFieldHover
+			}
+			return style.Transparent
+		})).
+		OnHover(func(in bool) {
+			if in {
+				h.hoverTab.Set(t.id)
+			} else if h.hoverTab.Peek() == t.id {
+				h.hoverTab.Set(0)
+			}
+		}).Children(func() {
+		ui.ButtonBase().Label(func() string { return tableTabLabel(t) }).Tooltip(t.path).
+			OnClick(func() { h.focusTab(t) }).
+			Style(style.Height(24), style.Padding(0, 8), style.Radius(7), style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(bgField))).Children(func() {
+			ui.Text(func() string { return filepath.Base(t.path) }).
+				Style(style.FontSize(11.5), style.MaxLines(1), style.TextColor(fgText))
+			ui.Show(func() bool { return t.dirtySig.Get() }, func() {
+				ui.Box().Style(style.Width(5), style.Height(5), style.Radius(3), style.MarginLeft(2), style.Background(fgAccent))
+			}, nil)
 		})
+		ui.Show(func() bool { return h.hoverTab.Get() == t.id }, func() {
+			ui.ButtonBase().Label(tr("Close ", "关闭 ")+filepath.Base(t.path)).Tooltip(tr("Close table", "关闭表格")).
+				OnClick(func() { h.closeTab(t.id, false) }).
+				Style(style.Width(20), style.Height(20), style.Radius(6), style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(bgField))).
+				Children(func() { ui.Icon(kit.CloseIcon).Style(style.FontSize(10), style.TextColor(fgMuted)) })
+		}, nil)
 	})
 }
 
-func tableToolbarRow2(h *tableHub) {
-	ui.ScrollView().Style(style.Height(38), style.Width(style.Fill), style.NoShrink(true)).Children(func() {
-		ui.Row().Style(style.Gap(6), style.Padding(4, 8), style.Align(style.Center)).Children(func() {
-			toolButton(tr("Copy", "复制"), tr("Copy selected cells as TSV", "以 TSV 复制选中单元格"), func() {
-				if t := h.activeTab(); t != nil {
-					h.copySelection(t)
-				}
-			})
-			toolButton(tr("Cut", "剪切"), tr("Copy and clear selected cells", "复制并清空选中单元格"), func() {
-				if t := h.activeTab(); t != nil {
-					h.cutSelection(t)
-				}
-			})
-			toolButton(tr("Paste", "粘贴"), tr("Paste TSV/CSV block from clipboard", "从剪贴板粘贴 TSV/CSV 块"), func() {
-				if t := h.activeTab(); t != nil {
-					_ = h.pasteClipboard(t, 0, t.cursorCol())
-				}
-			})
-			toolButton(tr("Clear", "清空"), tr("Clear selected cells", "清空选中单元格"), func() {
-				if t := h.activeTab(); t != nil {
-					h.clearSelectedCells(t, 0, -1)
-				}
-			})
-			toolButton(tr("+Row", "+行"), tr("Insert row below selected row", "在选中行下方插入一行"), func() {
-				if t := h.activeTab(); t != nil {
-					h.insertRow(t, true)
-				}
-			})
-			toolButton(tr("-Row", "-行"), tr("Delete selected rows", "删除选中行"), func() {
-				if t := h.activeTab(); t != nil {
-					h.deleteRows(t, nil)
-				}
-			})
-			toolButton(tr("+Col", "+列"), tr("Insert column after cursor column", "在光标列右侧插入一列"), func() {
-				if t := h.activeTab(); t != nil {
-					h.insertCol(t, t.cursorCol()+1)
-				}
-			})
-			toolButton(tr("-Col", "-列"), tr("Delete cursor column", "删除光标所在列"), func() {
-				if t := h.activeTab(); t != nil {
-					h.deleteCol(t, t.cursorCol())
-				}
-			})
-			toolButton(tr("Rename col", "重命名列"), tr("Rename cursor column", "重命名当前列"), func() {
-				if t := h.activeTab(); t != nil {
-					h.startRenameCol(t, t.cursorCol())
-				}
-			})
-			toolButton(tr("Edit cell", "编辑单元格"), tr("Edit selected/cursor cell with multiline support", "多行编辑光标单元格"), func() {
-				if t := h.activeTab(); t != nil {
-					rows := selectedRowIndices(t, 0)
-					if len(rows) > 0 {
-						h.startEditCell(t, t.doc.Rows[rows[0]].ID, t.cursorCol())
-					}
-				}
-			})
-		})
-	})
+func tableTabLabel(t *tableTab) string {
+	dot := ""
+	if t.dirtySig.Get() {
+		dot = " ●"
+	}
+	return filepath.Base(t.path) + dot
 }
 
 func tablePromptBar(h *tableHub) {
@@ -195,7 +145,7 @@ func tablePromptBar(h *tableHub) {
 
 func (h *tableHub) activeTableBody(t *tableTab) {
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-		ui.Show(func() bool { return t.conflictSig.Get() != "" }, func() {
+		ui.Show(func() bool { return !t.readOnly && t.conflictSig.Get() != "" }, func() {
 			ui.Row().Style(style.Gap(6), style.Padding(8), style.Align(style.Center), style.Background(bgField)).Children(func() {
 				ui.Text(func() string {
 					if t.conflictSig.Get() == "deleted" {
@@ -208,28 +158,100 @@ func (h *tableHub) activeTableBody(t *tableTab) {
 				ui.Button(tr("Save As…", "另存为…")).OnClick(func() { h.saveAsDialog(t) })
 			})
 		}, nil)
+		h.sheetTabBar(t)
 		ui.For(func() []int { return []int{t.rev.Get()} }, func(v int) int { return v }, func(int) {
 			buildTableGrid(h, t)
 		})
 		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(fgLine))
-		ui.Text(func() string {
-			_ = t.dirtySig.Get()
-			_ = t.conflictSig.Get()
-			_ = t.rowsSig.Get()
-			state := tr("Saved", "已保存")
-			if t.dirty {
-				state = tr("Unsaved changes", "未保存更改")
-			}
-			if t.conflict != "" {
-				state = tr("Conflict", "冲突未解决")
-			}
-			if t.notice != "" {
-				return fmt.Sprintf("%s · %d × %d · %s — %s", filepath.Base(t.path), len(t.doc.Header), len(t.doc.Rows), state, t.notice)
-			}
-			return fmt.Sprintf("%s · %d %s × %d %s · %s", filepath.Base(t.path), len(t.doc.Header),
-				tr("cols", "列"), len(t.doc.Rows), tr("rows", "行"), state)
-		}).Style(style.Padding(6, 10), style.FontSize(12), style.TextColor(fgMuted))
+		ui.Text(func() string { return tableStatusLine(t) }).
+			Style(style.Padding(6, 10), style.FontSize(12), style.TextColor(fgMuted))
 	})
+}
+
+// sheetTabBar lists the sheets of a read-only workbook above its grid, when
+// there is more than one to choose from.
+func (h *tableHub) sheetTabBar(t *tableTab) {
+	ui.Show(func() bool { return t.readOnly && t.book != nil && len(t.book.Sheets) > 1 }, func() {
+		ui.ScrollView().Style(style.Height(32), style.Width(style.Fill), style.NoShrink(true), style.Background(bgSidebar)).Children(func() {
+			ui.Row().Style(style.Gap(4), style.Padding(0, 8), style.Align(style.Center)).Children(func() {
+				ui.For(func() []int { return []int{t.rev.Get()} }, func(v int) int { return v }, func(int) {
+					for i, sheet := range t.book.Sheets {
+						i, name := i, sheet.Name
+						ui.ButtonBase().Label(name).Tooltip(name).
+							OnClick(func() { h.switchSheet(t, i) }).
+							Style(style.Height(24), style.Padding(0, 10), style.Radius(6), style.Cursor(style.CursorPointer),
+								style.Background(func() style.Color {
+									if t.sheet == i {
+										return bgFieldHover
+									}
+									return style.Transparent
+								}),
+								style.Hover(style.Background(bgField))).Children(func() {
+							ui.Text(name).Style(style.FontSize(11.5), style.TextColor(fgText))
+						})
+					}
+				})
+			})
+		})
+	}, nil)
+}
+
+// tableStatusLine is the line under the grid: the file, for a workbook the
+// sheet on show, the size and the save state or the read-only note.
+func tableStatusLine(t *tableTab) string {
+	_ = t.dirtySig.Get()
+	_ = t.conflictSig.Get()
+	_ = t.rowsSig.Get()
+	if t.readOnly {
+		total, name := 1, ""
+		if t.book != nil {
+			total = len(t.book.Sheets)
+			if t.sheet >= 0 && t.sheet < len(t.book.Sheets) {
+				name = t.book.Sheets[t.sheet].Name
+			}
+		}
+		return fmt.Sprintf("%s · %s %d/%d \"%s\" · %d %s × %d %s · %s", filepath.Base(t.path),
+			tr("Sheet", "工作表"), t.sheet+1, total, name,
+			len(t.doc.Header), tr("cols", "列"), len(t.doc.Rows), tr("rows", "行"),
+			tr("Read-only (raw values)", "只读（原值）"))
+	}
+	state := tr("Saved", "已保存")
+	if t.dirty {
+		state = tr("Unsaved changes", "未保存更改")
+	}
+	if t.conflict != "" {
+		state = tr("Conflict", "冲突未解决")
+	}
+	if t.notice != "" {
+		return fmt.Sprintf("%s · %d × %d · %s — %s", filepath.Base(t.path), len(t.doc.Header), len(t.doc.Rows), state, t.notice)
+	}
+	return fmt.Sprintf("%s · %d %s × %d %s · %s", filepath.Base(t.path), len(t.doc.Header),
+		tr("cols", "列"), len(t.doc.Rows), tr("rows", "行"), state)
+}
+
+// cellInBlock reports whether the cell of row id and table column col is in
+// the chosen block, whose cells paint their own highlight without the grid
+// lines, so the cursor's border stays whole.
+func cellInBlock(t *tableTab, id uint64, col int) bool {
+	if !t.selRows.PeekHas(id) {
+		return false
+	}
+	r := t.cells.Peek()
+	if r.All {
+		return true
+	}
+	if col <= 0 {
+		return false
+	}
+	c := col - 1
+	cur, anc := parseColID(r.Cursor), parseColID(r.Anchor)
+	if cur < 0 || cur >= len(t.doc.Header) {
+		cur = 0
+	}
+	if anc < 0 || anc >= len(t.doc.Header) {
+		anc = cur
+	}
+	return c >= min(cur, anc) && c <= max(cur, anc)
 }
 
 func buildTableGrid(h *tableHub, t *tableTab) {
@@ -249,10 +271,30 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 	ui.Watch(t.sort.Get, func(ui.SortOrder, ui.SortOrder) {
 		refreshTableRows(t)
 	})
+	// gridCell wraps a body cell's content and draws its grid lines in the
+	// theme's line color: every cell its top and left edges, the last column
+	// its right edge too. Cells of the chosen block draw none, keeping the
+	// block a clean fill with the cursor's border whole.
+	gridCell := func(id uint64, col int, lastCol bool, body func()) {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
+			if cellInBlock(t, id, col) {
+				return
+			}
+			c := gridLine
+			p.Fill(ui.Rect{X: r.X - 10, Y: r.Y, W: r.W + 20, H: 1}, c, 0)
+			p.Fill(ui.Rect{X: r.X - 10, Y: r.Y, W: 1, H: r.H}, c, 0)
+			if lastCol {
+				p.Fill(ui.Rect{X: r.X + r.W + 9, Y: r.Y, W: 1, H: r.H}, c, 0)
+			}
+		}).Children(body)
+	}
 	var tb *ui.TableElement[uint64, uint64]
 	tb = ui.Table(t.rowsSig, func(id uint64) uint64 { return id }, cols, func(id uint64, col int) {
+		lastCol := col == len(cols)-1
 		if col == 0 {
-			ui.Text(strconv.Itoa(t.doc.RowIndex(id) + 1)).Style(style.TextColor(fgMuted))
+			gridCell(id, col, lastCol, func() {
+				ui.Text(strconv.Itoa(t.doc.RowIndex(id) + 1)).Style(style.TextColor(fgMuted))
+			})
 			return
 		}
 		c := col - 1
@@ -263,30 +305,51 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 		if ri < 0 {
 			return
 		}
-		if strings.ContainsAny(t.doc.Rows[ri].Cells[c], "\r\n") {
-			v := strings.ReplaceAll(t.doc.Rows[ri].Cells[c], "\r\n", "\n")
-			ui.Text(strings.ReplaceAll(v, "\n", " ⏎ ")).Tooltip(tr("Multiline cell — use Edit cell to modify", "多行单元格——请用「编辑单元格」修改"))
+		raw := t.doc.Rows[ri].Cells[c]
+		if strings.ContainsAny(raw, "\r\n") {
+			v := strings.ReplaceAll(raw, "\r\n", "\n")
+			tip := tr("Multiline cell — use Edit cell to modify", "多行单元格——请用「编辑单元格」修改")
+			if t.readOnly {
+				tip = tr("Multiline cell — shown on one line", "多行单元格——单行显示")
+			}
+			gridCell(id, col, lastCol, func() {
+				ui.Text(strings.ReplaceAll(v, "\n", " ⏎ ")).Tooltip(tip)
+			})
+			return
+		}
+		if t.readOnly {
+			gridCell(id, col, lastCol, func() { ui.Text(raw) })
 			return
 		}
 		slot := t.slot(id, c)
-		ui.EditableText(slot.sig)
-		ui.Watch(slot.sig.Get, func(v, _ string) {
-			h.commitCellSignal(t, id, c, v)
+		gridCell(id, col, lastCol, func() {
+			ui.EditableText(slot.sig)
+			ui.Watch(slot.sig.Get, func(v, _ string) {
+				h.commitCellSignal(t, id, c, v)
+			})
 		})
-	}).SelectMany(t.selRows).CellSelect(t.cells).Sort(t.sort).Columns(t.layout).
-		TypeToEdit().RowHeight(32).
-		OnActivate(func(id uint64) { tb.EditChosen() }).
-		HeaderMenu(func(m *ui.Menu, col int) {
-			c := col - 1
-			if c < 0 {
-				m.Item(tr("Insert row below", "在下方插入行")).OnClick(func() { h.insertRow(t, true) })
-				return
+	}).SelectMany(t.selRows).CellSelect(t.cells).Sort(t.sort).Columns(t.layout).RowHeight(32).
+		CellsStyle(ui.CellsStyle{Cell: kit.DefaultPalette.Selection.Color(), CellText: fgText})
+	if !t.readOnly {
+		tb = tb.TypeToEdit().OnActivate(func(id uint64) { tb.EditChosen() })
+	}
+	tb.HeaderMenu(func(m *ui.Menu, col int) {
+		if t.readOnly {
+			if col > 0 {
+				m.Item(tr("Copy column", "复制此列")).OnClick(func() { h.copyColumn(t, col-1) })
 			}
-			m.Item(tr("Insert column left", "在左侧插入列")).OnClick(func() { h.insertCol(t, c) })
-			m.Item(tr("Insert column right", "在右侧插入列")).OnClick(func() { h.insertCol(t, c+1) })
-			m.Item(tr("Rename column…", "重命名列…")).OnClick(func() { h.startRenameCol(t, c) })
-			m.Item(tr("Delete column", "删除列")).OnClick(func() { h.deleteCol(t, c) })
-		}).
+			return
+		}
+		c := col - 1
+		if c < 0 {
+			m.Item(tr("Insert row below", "在下方插入行")).OnClick(func() { h.insertRow(t, true) })
+			return
+		}
+		m.Item(tr("Insert column left", "在左侧插入列")).OnClick(func() { h.insertCol(t, c) })
+		m.Item(tr("Insert column right", "在右侧插入列")).OnClick(func() { h.insertCol(t, c+1) })
+		m.Item(tr("Rename column…", "重命名列…")).OnClick(func() { h.startRenameCol(t, c) })
+		m.Item(tr("Delete column", "删除列")).OnClick(func() { h.deleteCol(t, c) })
+	}).
 		CellMenu(func(m *ui.Menu, id uint64, col int) {
 			c := col - 1
 			m.Item(tr("Copy cell", "复制此单元格")).OnClick(func() {
@@ -295,6 +358,9 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 					_ = h.writeClipboard(t.doc.Rows[ri].Cells[c])
 				}
 			})
+			if t.readOnly {
+				return
+			}
 			m.Item(tr("Paste here", "粘贴到此单元格")).OnClick(func() {
 				if c >= 0 {
 					_ = h.pasteClipboard(t, id, c)

@@ -37,6 +37,9 @@ type Palette struct {
 	BgBubble ColorPair
 	FgLine   ColorPair
 	FgBorder ColorPair
+	// GridLine draws the cell borders of a table grid, visible on BgCard in
+	// both themes.
+	GridLine ColorPair
 	// FgText, FgMuted and FgFaint are primary, secondary and decorative text.
 	// FgAccent marks interactive and selected states, FgWarning is the
 	// context meter's 60–85% band and other "look at this soon" states, and
@@ -68,6 +71,7 @@ var DefaultPalette = Palette{
 	BgBubble:      hexPair("#E1E1EB", "#242428"),
 	FgLine:        hexPair("#DEDEE4", "#26262B"),
 	FgBorder:      hexPair("#D2D2DA", "#34343B"),
+	GridLine:      hexPair("#E0E0E6", "#3A3A42"),
 	FgText:        hexPair("#131316", "#F5F5F7"),
 	FgMuted:       hexPair("#64646D", "#93939B"),
 	FgFaint:       hexPair("#8E8E97", "#7C7C84"),
@@ -96,6 +100,7 @@ var (
 	BgBubble     = DefaultPalette.BgBubble.Color()
 	FgLine       = DefaultPalette.FgLine.Color()
 	FgBorder     = DefaultPalette.FgBorder.Color()
+	GridLine     = DefaultPalette.GridLine.Color()
 	FgText       = DefaultPalette.FgText.Color()
 	FgMuted      = DefaultPalette.FgMuted.Color()
 	FgFaint      = DefaultPalette.FgFaint.Color()

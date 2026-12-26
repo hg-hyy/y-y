@@ -10,6 +10,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
+
+	"yy/internal/xlsx"
 )
 
 // docTab is one file open in the editor: its path (empty for an untitled
@@ -326,6 +328,9 @@ func (a *app) openDoc() {
 			}, {
 				Name:       tr("Images", "图片"),
 				Extensions: []string{"png", "jpg", "jpeg", "gif"},
+			}, {
+				Name:       tr("Excel workbook", "Excel 工作簿"),
+				Extensions: []string{"xlsx"},
 			}},
 		})
 		if err != nil || len(paths) == 0 {
@@ -341,6 +346,13 @@ func (a *app) openDocPaths(paths []string) {
 	opened := 0
 	lastTab := tabDoc
 	for _, path := range paths {
+		if xlsx.IsSheetFile(path) && a.tables != nil {
+			if a.tables.openXlsxPath(path) {
+				lastTab = tabTable
+				opened++
+			}
+			continue
+		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			a.c.Toast(tr("Could not read the file: ", "无法读取文件：") + err.Error())

@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
 	"yy/internal/ui/kit"
+	"yy/internal/xlsx"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -194,8 +196,12 @@ func (a *app) pickDir() {
 }
 
 // openFile opens a file in the editor panel: an image as a preview, text in
-// the editor.
+// the editor, CSV/TSV as an editable table and xlsx as a read-only one.
 func (a *app) openFile(path string) {
+	if xlsx.IsSheetFile(path) && a.tables != nil {
+		a.tables.openXlsxPath(path)
+		return
+	}
 	name := filepath.Base(path)
 	data, err := os.ReadFile(path)
 	if err != nil {

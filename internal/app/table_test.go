@@ -58,8 +58,11 @@ func TestTablePlatformTabRegistrationAndNarrowWindow(t *testing.T) {
 	if _, ok := tt.Find("Table"); !ok {
 		t.Fatalf("Table tab button not found: %v", tt.Texts())
 	}
-	if !tt.HasText("Open a local CSV or TSV table") {
+	if !tt.HasText("Open a local CSV, TSV or XLSX table") {
 		t.Fatalf("empty state not visible: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("Open table"); !ok {
+		t.Fatalf("top bar Open button not found: %v", tt.Texts())
 	}
 }
 

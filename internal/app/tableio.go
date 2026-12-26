@@ -81,6 +81,9 @@ func (h *tableHub) stopSaveTimer(t *tableTab) {
 func (h *tableHub) saveNow(t *tableTab) bool { return h.saveTable(t, false) }
 
 func (h *tableHub) saveTable(t *tableTab, force bool) bool {
+	if t.readOnly {
+		return false
+	}
 	if !t.dirty && !force {
 		return t.conflict == ""
 	}
@@ -123,7 +126,7 @@ func (h *tableHub) saveTable(t *tableTab, force bool) bool {
 
 // scheduleSave starts the 600 ms debounced auto-save on the app UI thread.
 func (h *tableHub) scheduleSave(t *tableTab) {
-	if t.dirty == false || t.conflict != "" {
+	if t.readOnly || t.dirty == false || t.conflict != "" {
 		return
 	}
 	h.stopSaveTimer(t)
@@ -141,6 +144,9 @@ func (h *tableHub) scheduleSave(t *tableTab) {
 }
 
 func (h *tableHub) saveAsDialog(t *tableTab) {
+	if t.readOnly {
+		return
+	}
 	win := h.app.win
 	cur := t.path
 	go func() {
@@ -158,7 +164,7 @@ func (h *tableHub) saveAsDialog(t *tableTab) {
 }
 
 func (h *tableHub) saveAsPath(t *tableTab, newPath string) bool {
-	if newPath == "" {
+	if t.readOnly || newPath == "" {
 		return false
 	}
 	data := formatTable(t)
@@ -212,7 +218,7 @@ func (h *tableHub) reloadFromDisk(t *tableTab) bool {
 // flushAll saves all non-conflicted dirty tables (used before quit).
 func (h *tableHub) flushAll() {
 	for _, t := range h.tabs.Peek() {
-		if t.dirty && t.conflict == "" {
+		if !t.readOnly && t.dirty && t.conflict == "" {
 			h.saveNow(t)
 		}
 	}
@@ -220,7 +226,7 @@ func (h *tableHub) flushAll() {
 
 func (h *tableHub) hasUnsaved() bool {
 	for _, t := range h.tabs.Peek() {
-		if t.dirty {
+		if !t.readOnly && t.dirty {
 			return true
 		}
 	}

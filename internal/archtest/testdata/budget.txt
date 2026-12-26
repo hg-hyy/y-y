@@ -586,7 +586,13 @@ cmd/yyrelay 142 70
 # OutcomeAnnounced in internal/runtime; the chat shows a notice and Continue
 # in outcomenote.go, Continue sends the carry-on prompt, and
 # outcome_flow_test.go covers the nudge and the Continue flow.
-internal/app 53288 54722
+# internal/app prod 53288 -> 53533, test 54722 -> 54982: the table panel drops
+# its two toolbars for one top bar (file tabs whose close shows on hover, Save
+# and Open), draws grid lines in a theme color over a soft selection fill,
+# tracks the active table so a CSV opened into the showing panel paints at
+# once, and adds read-only .xlsx sheets (tablesheet.go, sheet tabs, guards);
+# with tests.
+internal/app 53533 54982
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -682,7 +688,8 @@ internal/platform 1029 135
 # icons (icons.go) and the bounded glass layer helper (glass.go), with tests.
 # internal/ui/kit prod 670 -> 671: ArrowDownIcon for the thread's scroll-to-end button.
 # internal/ui/kit prod 671 -> 672: ArrowUpIcon for the thread's back-to-start pill.
-internal/ui/kit 672 264
+# internal/ui/kit prod 672 -> 677: GridLine color pair for table cell borders.
+internal/ui/kit 677 264
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).
@@ -1467,6 +1474,9 @@ internal/webrobots 190 142
 # internal/yyignore baseline: reads a workspace's .yyignore (a predictable
 # subset of .gitignore) for snapshots, rg and @ mentions; read-only
 # traversal only, never a security rule, with tests.
+# internal/xlsx baseline: pure stdlib read-only .xlsx parser (zip + xml, bounded
+# rows/cols/cells/sheets, ErrNotXLSX/ErrTooLarge) with tests.
+internal/xlsx 555 206
 internal/yyignore 182 110
 internal/yyhome 355 227
 # internal/workspacelock baseline: one writer per folder across chats and
