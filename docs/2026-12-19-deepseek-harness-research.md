@@ -2,7 +2,7 @@
 
 > 对象：`D:\github\agents\deepseek-harness`（deepseek-ai/deepseek-harness，`v0.3.0-rc.4`，commit `9e7a095561`，MIT）与 `yy`（HEAD `dba2678`）。
 > 口径：`【实测】`本机统计；`【源码】`读过实现/类型定义；`【文档】`来自仓库 README/docs；`【未验证】`未实跑。
-> 关联：[`deepseek-harness-computer-use.md`](deepseek-harness-computer-use.md)（dsh 0.3.0 CUA 专题）
+> 关联：[`2026-12-19-deepseek-harness-computer-use.md`](2026-12-19-deepseek-harness-computer-use.md)（dsh 0.3.0 CUA 专题）
 > 前提：dsh 官方自述“实验性开发者预览，**未接受安全审计**”，不得视为生产可用”。因此它只能做 **架构与工程方法的参考**，不能做安全实现的参考。
 >
 > **更新注记（2026-12-19，按 `2894f60` 复核）**：以下三处已过时——① §6 的 **P3（waterfall 拦截）**：hooks 现为 5 个事件，新增 `pre_tool` 并在 `internal/approval.Guard` 中可阻断任意工具调用（提交 `cab7726`），P3 不止 35%；② **G9（无 todo/goal）**：`todos_*`（`todos_add/complete/remove/get_remaining/get_all`）与 `mode_*` 已作为可选扩展存在（`extensions.todo` / `extensions.plan`，默认关闭，`internal/app/agent.go:105-112`，`/plan` 命令另见 `chat.go:155`），“无 todo”应读作“有但默认关闭、仍无同会话 goal”；③ **G15（遥测弱）**：OTel 中间件已存在（`extensions.otel`，默认关闭，`internal/app/agent.go:148`），只缺 token-meter 与大输出 spill。其余结论与数字仍按 `as_of` 读。
@@ -144,7 +144,7 @@
 | 文档治理 | 生成的目录/图、`type-equiv` 校验、双语配对、漂移测试；1,067 篇 | 51 篇 + registry/README/D0–D12 |
 | Lint/格式化 | oxlint（15 KB 配置）、jscpd、lefthook、.editorconfig | gofmt/go vet + 包行数预算 |
 | CI | GitHub Actions + GitLab CI（8.8 KB） | `.github` + `ci.yml` |
-| 发布 | rc 版本线、桌面签名、更新 | `release.md`（构建/签名/回滚） |
+| 发布 | rc 版本线、桌面签名、更新 | `2026-12-19-release.md`（构建/签名/回滚） |
 
 ---
 
@@ -272,7 +272,7 @@
 | 86 个工具全量 | 工具越多，模型选择成本越高；yy 43 个已覆盖主场景 |
 | IM/朗读/语音/翻译/liveshare | 非 yy 核心场景，且各自需要独立权限模型 |
 | 类型级 i18n 双语配对 | 工程收益真实，但需要专门工具链；yy 用 docs 门禁已够 |
-| 未审计的安全实现 | dsh 自述“不得视为安全软件”；yy 的安全参考应继续用自身 `security.md` |
+| 未审计的安全实现 | dsh 自述“不得视为安全软件”；yy 的安全参考应继续用自身 `2026-12-19-security.md` |
 
 ---
 
@@ -284,7 +284,7 @@
 4. **测试规模差距不可短期补齐**：dsh 845k 行测试对应 1.87M 行代码；yy 若按同比例需要 ~22k 行测试。
 5. **Node 版本门槛**：dsh 要 Node 24.22+/26.13+，yy 机器虽有 Node 24，但并行跑 dsh 与本机 agent 会争资源。
 6. **许可**：MIT，可参考可借鉴；但“参考架构”不等于“复制文档措辞”，本报告只提炼机制。
-7. **安全结论不可迁移**：dsh 的沙箱/审批是“降低风险”而非“保证隔离”（原文），yy 的安全边界仍以 `security.md` 与审计报告为准。
+7. **安全结论不可迁移**：dsh 的沙箱/审批是“降低风险”而非“保证隔离”（原文），yy 的安全边界仍以 `2026-12-19-security.md` 与审计报告为准。
 
 ---
 

@@ -27,3 +27,7 @@ __pycache__/
 # Android client (mobile/): mygo build and dev output.
 mobile/dist/
 mobile/.mygo/
+
+# Local research material (tweets/) and icon exports (icon-out/): not part of the app.
+tweets/
+icon-out/

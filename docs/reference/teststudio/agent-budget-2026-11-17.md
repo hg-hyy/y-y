@@ -1,6 +1,6 @@
 # Agent 预算与兜底三件（2026-11-17）
 
-> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`yy-vs-teststudio-agent-compare.md`](../../yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
+> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`2026-12-24-yy-vs-teststudio-agent-compare.md`](../../2026-12-24-yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
 
 > 对应门禁 `verify-agent-budget`（24 项，已进 `verify-all.sh` CORE，13 → 14 套）
 > 单测 `TokenEstimatorTests`(16) / `SopSectionMatchTests`(9) / `StuckDetectorTests`(12)

@@ -18,7 +18,7 @@
 | `cross-agent-shared-memory-2026-12-13.md` | — | 203 | 跨 agent 共享记忆本机实测（basic-memory / ai-memory） | yy 全局记忆（`memory_write scope=global`）的存储与写入口选型 |
 | `compaction-enhancement-2026-12-08.md` | — | 163 | 压缩链路诊断：缺的是"摘要里保留什么" | yy `internal/compact` 的摘要提示词与结构校验 |
 | `tool-boundaries-research-2026-12-08.md` | — | 120 | 工具边界五层：模型可见面 / 执行权限 / 数据路径 / 跨 Agent 授权 / 会话归属 | yy 的工具装载、`request_tools`、MCP 网关与审批边界 |
-| `prompt-injection-and-permission-isolation-2026-12-08.md` | — | 117 | 提示词注入与权限隔离：OWASP LLM01 / NIST / Rule of Two | yy 安全模型（`docs/security.md`）的补充判据 |
+| `prompt-injection-and-permission-isolation-2026-12-08.md` | — | 117 | 提示词注入与权限隔离：OWASP LLM01 / NIST / Rule of Two | yy 安全模型（`docs/2026-12-19-security.md`）的补充判据 |
 | `agent-form-assessment-2026-12-14.md` | — | 263 | Agent 形态评估：薄内核 + 厚产品 + 开放生态三分法 | yy 的形态定位与"不要长成单体"的约束 |
 | `claude-code-tool-coverage-check-2026-12-08.md` | — | 101 | Claude Code 13 项内置工具覆盖核对 | yy 35 工具的对标清单（看能力不只看名字） |
 | `mcp-cli-2026-12-07.md` | — | 102 | `mcp add/list/get/remove` 命令行、两个 scope、用户级技能根 | yy `yy mcp` / `yy skill` CLI 的交互与落盘 |
@@ -27,4 +27,4 @@
 
 - 引用时写 `docs/reference/teststudio/<file>.md`，并注明"TestStudio 口径，2026-12-18 复制"。
 - 不把这里的数字抄进 yy 的正文；yy 自己的数字见 `docs/generated/facts.md`（规划中）。
-- 与 yy 已有文档重叠的主题（Pi / FreeHand / 内存仓库 / 审计）不重复收录，见 `docs/docs-governance.md` §3。
+- 与 yy 已有文档重叠的主题（Pi / FreeHand / 内存仓库 / 审计）不重复收录，见 `docs/2026-12-18-docs-governance.md` §3。

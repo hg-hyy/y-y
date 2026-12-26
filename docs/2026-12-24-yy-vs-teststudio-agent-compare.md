@@ -14,7 +14,7 @@
 >
 > **证据分级**：`【实测】`本次命令计数/grep 结果；`【源码】`读过实现（部分由并行只读审计代读并抽查，见 §17）；`【推断】`由代码结构推理；`【自述】`代码注释/README 自述，未独立验证。
 >
-> **数字口径（2026-12-19 注记）**：本文 yy 侧的文件数/行数/工具数/测试数/包数是 2026-12-18 的实测快照（带 `<!-- facts:ignore -->` 的历史行），当前数字以 [`generated/facts.md`](generated/facts.md) 为准（默认工具分组见 [`next-phase-plan.md`](next-phase-plan.md)）。2026-12-19 已按现状修正：yy 在 `workspace_write` 下为 bash 提供 OS 级沙箱（Windows Low 完整性 / Linux Landlock，见 `docs/security.md` §1），评测已扩到 30 条 golden + LLM Judge + 回放（`internal/eval`）。
+> **数字口径（2026-12-19 注记）**：本文 yy 侧的文件数/行数/工具数/测试数/包数是 2026-12-18 的实测快照（带 `<!-- facts:ignore -->` 的历史行），当前数字以 [`generated/facts.md`](generated/facts.md) 为准（默认工具分组见 [`2026-12-19-next-phase-plan.md`](2026-12-19-next-phase-plan.md)）。2026-12-19 已按现状修正：yy 在 `workspace_write` 下为 bash 提供 OS 级沙箱（Windows Low 完整性 / Linux Landlock，见 `docs/2026-12-19-security.md` §1），评测已扩到 30 条 golden + LLM Judge + 回放（`internal/eval`）。
 
 ---
 
@@ -23,8 +23,8 @@
 1. **两者是同一族谱的两代不同取舍**：都建立在 Microsoft Agent Framework 之上（TS 用 .NET 1.28，yy 用 Go 移植版），都把"框架不提供的生产化能力"写在自己这一层。**TS 把 70% 的工程量投在"循环韧性 + 工具治理 + 评测闭环"；yy 把工程量投在"信任边界 + 可追溯 + 上下文所有权"**。【源码】【实测】
 2. **代码规模差一个数量级**：TS `src\Agent` 223 文件 / **75,875 行**，另有 `Core` 47,510 行；yy `internal` 非测试 181 文件 / **38,499 行**（其中 `app` 20,898 行是 UI+装配混合层） <!-- facts:ignore -->。TS 的中间件层单独就有 **9,459 行 / 32 个文件**，yy 的中间件只有 **5 个（+1 可选 OTel）**，另有 `internal/resilience` 474 行。【实测】
 3. **主循环：TS 自研 1,412 行 turn 循环，yy 把循环交给框架（`toolautocall` 默认 40 轮/请求），自己只做审批往返（≤200 轮）**。TS 有预算、截断保护、自动续写、目标续跑、历史护栏、卡死看门狗；yy 有 30 次工具调用/轮 + 同参重复 3 次熔断 + 只读重试/熔断/call-id 幂等台账/死信 + `finish_reason=length` 续写 1 次 + 每轮成本上限，仍无目标续跑/空转分类/历史护栏。【源码】
-4. **工具面：TS 是"108 条冻结清单 + 意图路由 + 工具自发现（RequestTools/FindTools/DropTools）"，yy 是"原生工具静态挂载（数量见 `generated/facts.md#tools`；2026-12-19 起默认只挂核心组、其余按组开关，见 `next-phase-plan.md`）+ plan/grill-me 只读裁剪 + MCP 工具按 server 分组、`request_tools` 一次解锁一组"**。在默认核心组的规模下 yy 的静态方案成立；MCP 分组 + `request_tools` 补上了多服务场景的上下文出口（`TestMCPGatewayListsAndCalls` 实测 20 工具 MCP 首请求 schema 增长 <20%），但 yy 仍无意图路由与自动挂载 TTL。【实测】【源码】
-5. **安全边界方向相反**：TS 试过 AppContainer / 受限令牌，实测不可用（`0xC0000142`）后**明确放弃**，只保留 Job Object（2GB/64 进程 + kill-on-close），**没有**配置/审计签名；yy 在 `workspace_write` 下给 shell 套 OS 级沙箱（Windows Low 完整性 / Linux Landlock，见 `docs/security.md` §1；其他系统退回路径规则 + 审批 + Job Object 2 GiB/64 进程），且**有 HMAC 审计链 + 外部锚点 + DPAPI 密钥 + 配置/钩子/规则/定时任务/meta 全签名**。【实测】【源码】
+4. **工具面：TS 是"108 条冻结清单 + 意图路由 + 工具自发现（RequestTools/FindTools/DropTools）"，yy 是"原生工具静态挂载（数量见 `generated/facts.md#tools`；2026-12-19 起默认只挂核心组、其余按组开关，见 `2026-12-19-next-phase-plan.md`）+ plan/grill-me 只读裁剪 + MCP 工具按 server 分组、`request_tools` 一次解锁一组"**。在默认核心组的规模下 yy 的静态方案成立；MCP 分组 + `request_tools` 补上了多服务场景的上下文出口（`TestMCPGatewayListsAndCalls` 实测 20 工具 MCP 首请求 schema 增长 <20%），但 yy 仍无意图路由与自动挂载 TTL。【实测】【源码】
+5. **安全边界方向相反**：TS 试过 AppContainer / 受限令牌，实测不可用（`0xC0000142`）后**明确放弃**，只保留 Job Object（2GB/64 进程 + kill-on-close），**没有**配置/审计签名；yy 在 `workspace_write` 下给 shell 套 OS 级沙箱（Windows Low 完整性 / Linux Landlock，见 `docs/2026-12-19-security.md` §1；其他系统退回路径规则 + 审批 + Job Object 2 GiB/64 进程），且**有 HMAC 审计链 + 外部锚点 + DPAPI 密钥 + 配置/钩子/规则/定时任务/meta 全签名**。【实测】【源码】
 6. **yy 独有、TS 没有的三件事**：① transcript 是**模型可写**的上下文（sha256 采纳 + last-good 回滚）；② 每轮工作区全量快照 + 受签名保护的回滚；③ 红线回归表与"能力表 + 路径规则"两层审批（本节 91 条为 2026-12-18 历史快照，2026-12-24 实测 112 条）。**TS 独有、yy 没有（或只有最小版）的四件事**：完整子代理（深度 2、工具授权、台账；yy 只有只读 `research` 深度 1）、10 指标评测 + LLM Judge + 回放（yy 已有 30 条 golden + 指纹 + 基线判定 + LLM Judge + 回放，规模仍小于 TS）、工具级失败治理的深度（yy 已有只读重试/熔断/call-id 幂等台账/死信的最小实现）、多协议 provider 与 RAG（yy 有 Chat Completions/Responses 两种，无 Anthropic/Gemini 与 RAG）。【源码】
 7. **对标判定**：以"通用桌面 Agent 的生产就绪度"为尺，yy 在**可追溯/可回滚/配置完整性**上 Pass，在**循环韧性/评测闭环/多智能体**上 Block；以"单机轻量个人助手"为尺，yy 的单 exe（v0.1.4 实测约 66 MB）+ 1.1 KB 系统提示是明显优势（TS 是 WPF + .NET + Node/Playwright 栈）。【推断】
 
@@ -590,7 +590,7 @@ logs/goals|todos|notices/…          goal / todo / 后台通知
 
 ### 19.1 同源部分（yy 从 TestStudio 移植并裁剪的）
 
-`docs/port-design.md` §1.4 列出的移植清单，逐项核对源码可确认：
+`docs/2026-12-17-port-design.md` §1.4 列出的移植清单，逐项核对源码可确认：
 
 | 移植项 | TestStudio 源 | yy 落点 | 裁剪 |
 |---|---|---|---|
@@ -617,7 +617,7 @@ logs/goals|todos|notices/…          goal / todo / 后台通知
 
 ### 19.4 共同承认的边界（两边都写在文档里）
 
-- 进程资源收容（Job Object）两边一致，但 OS 文件写隔离不同（2026-12-24 修正本行旧误述）：yy 在 `workspace_write` 下有 Windows Low 完整性 MIC / Linux Landlock 写隔离（[`security.md`](security.md) §1、§20.4）；TestStudio shell 子进程只有 Job Object（无文件/网络隔离），写文件工具另有应用层 `SandboxGuard.CheckWrite`。
+- 进程资源收容（Job Object）两边一致，但 OS 文件写隔离不同（2026-12-24 修正本行旧误述）：yy 在 `workspace_write` 下有 Windows Low 完整性 MIC / Linux Landlock 写隔离（[`2026-12-19-security.md`](2026-12-19-security.md) §1、§20.4）；TestStudio shell 子进程只有 Job Object（无文件/网络隔离），写文件工具另有应用层 `SandboxGuard.CheckWrite`。
 - 审批/红线是文本启发式，可被编码、脚本、别名绕过（yy 明说；TestStudio 分类器与规则表同理）。
 - 跨平台：yy 桌面与资源构建面向 Windows；TestStudio 沙箱三套全 Win32，AgentHost 跨平台交付但 Linux 无进程收容。
 
@@ -642,7 +642,7 @@ logs/goals|todos|notices/…          goal / todo / 后台通知
 1. **同名“yy”消歧（重要）**：TestStudio 内置 `Templates/DefaultSkills/yy-api/SKILL.md` 以及 `MemoryFileContextProvider` 中的 `yy` / `yy.md`，指的是 **TestStudio 自身体系内的 TUI/CLI 与记忆文件视图**（工具名为 `ReadFile`/`CreateFile`/`RunShellCommand`/`RunSubAgent` 等 PascalCase，审批落 `.teststudio/approvals.json`），**不是**当前工作区的 Go 版 yy（工具名 `read_file`/`bash` 等 snake_case）。本节所有“yy”均指 Go 仓库。
 2. **底层框架同源**：TestStudio 用 C# `Microsoft.Agents.AI` **1.28.0**（.NET 10，另有 `.Workflows`、`.A2A`、`.Tools.Shell` preview、`ModelContextProtocol` 2.4、`SqliteVec`）；yy 用 Go `agent-framework-go` `v0.4.1-0.20261215144827-6bb694456d3c`（见 `facts.md`）。两者都在框架之上自建了 harness 中间件，但产品形态不同：
    - **TestStudio**：TestStudio 应用内的**垂直测试工程 Agent**（生成/执行/研判/交付测试资产）。应用级契约 `Resources/AGENTS.md` 定义了 6 条硬红线（不手写交付物冒充生成结果、不编造执行结果、不把未测说成通过、不静默降级、不绕过审批、不跨模式硬凑）、错误码分类（`Fatal`/`Denied`/`Timeout`/`RateLimited`/`NeedLogin`/`PlatformBlocked`/`NeedSetup`/`BadInput`/`NotFound`）、交付四段式（结论/证据/未覆盖/下一步）、同会话单 run 拒绝排队，以及无人值守超时语义（方案审核 300s、提问 120s）。
-   - **yy**：通用桌面 coding / computer-use Agent，产品宪法强调极简模型面、前缀缓存稳定、默认不落敏感正文与 OS 级信任边界（[`product-discipline.md`](product-discipline.md)、[`security.md`](security.md)）。
+   - **yy**：通用桌面 coding / computer-use Agent，产品宪法强调极简模型面、前缀缓存稳定、默认不落敏感正文与 OS 级信任边界（[`2026-12-19-product-discipline.md`](2026-12-19-product-discipline.md)、[`2026-12-19-security.md`](2026-12-19-security.md)）。
 3. **基线规模实测（2026-12-24）**：TestStudio `src/Agent`（`11211f03`，工作区干净）223 个 `.cs` 文件 / 75,875 行（不含 `bin/obj`），与旧版记录完全一致；yy 侧代码规模、默认与全部原生工具数量以 [`generated/facts.md`](generated/facts.md) 为准（本次读取快照：生产 453 文件 / 87,922 行，测试 319 文件 / 70,694 行，45 个包，默认挂载 15 个原生工具、全量 50 个，`tests.funcs=1452`）。 <!-- facts:ignore -->
 4. **外部快照数字口径（2026-12-24 复核注记）**：TestStudio 侧数字（62 个 `verify-*` = ChatModule 46 + TestModule 10 + Tests/tools 5 + ElectricalModule 1；436 个测试文件 / 80,309 行 = StudioTest 75,597 + Agent tests 3,315 + Tests/tools 1,397）是对 `11211f03` 的实测快照，无法由 yy 的 `generated/facts.md` 自动生成；此类外部数字一律在行末标 `<!-- facts:ignore -->` 并注明快照 commit 与日期，避免 D13（数字不手写）与 D11（facts 一致）误报或数字漂移。 <!-- facts:ignore -->
 

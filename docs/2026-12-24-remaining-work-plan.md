@@ -1,8 +1,8 @@
 # yy 剩余工作开发计划（发布前必做 / 产品缺口 / 工程债）
 
-> 基线 `129e60f`（= `github/main`，2026-12-24）｜依据 [`handover.md`](handover.md) §3 与 [`2026-12-23-test-ci-audit.md`](2026-12-23-test-ci-audit.md) §9.5｜状态 `todo`：完成一项后在 [`handover-log.md`](handover-log.md) 追加记录，并把本文件对应行与 `handover.md` §3 同步。
+> 基线 `129e60f`（= `github/main`，2026-12-24）｜依据 [`2026-12-24-handover.md`](2026-12-24-handover.md) §3 与 [`_archive/implemented/2026-12-23-test-ci-audit.md`](_archive/implemented/2026-12-23-test-ci-audit.md) §9.5｜状态 `todo`：完成一项后在 [`2026-12-24-handover-log.md`](2026-12-24-handover-log.md) 追加记录，并把本文件对应行与 `2026-12-24-handover.md` §3 同步。
 
-> **进度与环境勘误（2026-12-26）**：远端名勘误——当前仓库只有 `origin` 指向 GitHub `hg-hyy/y-y`，下文 `github` 远端写法一律按 `origin` 执行；§1 中的 `D://CS//go` 与 LLVM 路径是编制机路径，执行机以 `go env` 与 `PATH` 实测为准。E1 运行时侧已完成、轻量余项（flaky 清单、手动 `app-stability`、不吞红的重跑脚本）排在 `todo-closure-plan.md` P6；E2 与 E3 排在 P1；E4 调整为优先补 `internal/runtime` 与 `internal/transcript`（P6）；E5 继续长期后置；R1–R5 发布收口排在 P2。本文状态保持 `todo`。
+> **进度与环境勘误（2026-12-26）**：远端名勘误——当前仓库只有 `origin` 指向 GitHub `hg-hyy/y-y`，下文 `github` 远端写法一律按 `origin` 执行；§1 中的 `D://CS//go` 与 LLVM 路径是编制机路径，执行机以 `go env` 与 `PATH` 实测为准。E1 运行时侧已完成、轻量余项（flaky 清单、手动 `app-stability`、不吞红的重跑脚本）排在 `2026-12-26-todo-closure-plan.md` P6；E2 与 E3 排在 P1；E4 调整为优先补 `internal/runtime` 与 `internal/transcript`（P6）；E5 继续长期后置；R1–R5 发布收口排在 P2。本文状态保持 `todo`。
 
 ## §0 原则与阶段总览
 
@@ -71,7 +71,7 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 2. 本地过 G1–G6、G8；`release.cmd 0.2.2 -notest` 生成 `dist/yy-0.2.2-windows-amd64/`，核对 `yy.exe --version`。
 3. 等 `main` 的 CI 全绿（R2），再 `git tag v0.2.2 <sha> && git push github v0.2.2`（`origin` 是 gitee，与发布无关）。
 4. 观察 `release.yml`：`draft-release` → `build` → `publish`；在草稿页核对资产与正文后放行。
-5. 按 `release.md` 7 步在干净机/VM 做安装、免安装、更新、回滚、拒绝篡改验证。
+5. 按 `2026-12-19-release.md` 7 步在干净机/VM 做安装、免安装、更新、回滚、拒绝篡改验证。
 
 **验收标准**
 
@@ -118,7 +118,7 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 1. 用发布版 `yy.exe`（安装包或免安装版）在干净用户目录启动。
 2. 按 §6 的 A–E 组逐条执行并记录（日期、版本、结果、截图/日志路径）。
 3. 发现问题先归因：产品缺陷 → 开 issue/任务；测试缺口 → 补自动化用例；环境问题 → 记录。
-4. 走查结论写入 `handover-log.md`（追加）与 `handover.md` §3.1。
+4. 走查结论写入 `2026-12-24-handover-log.md`（追加）与 `2026-12-24-handover.md` §3.1。
 
 **验收标准**
 
@@ -127,13 +127,13 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 
 **测试用例**：§6 MAN-A..MAN-E（共 36 条）。
 
-**门禁**：G4 + 走查记录入库；走查结论与 `handover.md` §3.1 一致。
+**门禁**：G4 + 走查记录入库；走查结论与 `2026-12-24-handover.md` §3.1 一致。
 
 ### R4 历史遗留人工验收
 
 **阶段目标**：v0.2.1、v0.1.4 与真机 GUI 六场景的人工项有结论（PASS、FAIL 或明确「已过时不再验」）。
 
-**开发计划**：按 `handover.md` §3.1 第 0 条「既有未补项」逐条过；无法复现的旧版本项（v0.1.4）标注过时并说明理由。
+**开发计划**：按 `2026-12-24-handover.md` §3.1 第 0 条「既有未补项」逐条过；无法复现的旧版本项（v0.1.4）标注过时并说明理由。
 
 **验收标准**：MAN-F01、MAN-F02 每条有结论；过时项写明原因。
 
@@ -147,9 +147,9 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 
 **开发计划**
 
-1. `handover-log.md` 追加本次发布小节（版本、标签、提交、产物、走查结论）。
-2. `release.md` 末尾「现状」段更新为 v0.2.2 已发布及验证情况。
-3. `roadmap.md` 的 W4 行更新。
+1. `2026-12-24-handover-log.md` 追加本次发布小节（版本、标签、提交、产物、走查结论）。
+2. `2026-12-19-release.md` 末尾「现状」段更新为 v0.2.2 已发布及验证情况。
+3. `2026-12-17-roadmap.md` 的 W4 行更新。
 4. 本文件对应行标为完成。
 
 **验收标准**：三份文档与 GitHub Release 状态一致；`go test ./internal/archtest -count=1` 通过（D10 只追加、D9 链接）。
@@ -180,7 +180,7 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 
 1. `.github/workflows/nightly.yml` 增 `app-stability` 作业：`go test ./internal/app -count=3 -timeout 90m`（advisory），失败时上传日志制品。
 2. CI `Test` 作业的 `internal/app` 失败自动重跑 1 次并把重跑结果写进 `$GITHUB_STEP_SUMMARY`（首次失败、重跑通过 → 标注 `FLAKY` 但仍以第一次结果为准，避免吞红）。
-3. 时钟敏感断言统一改为条件等待（`waitText` / `waitTurnDone` 模式）；已知时钟竞争已修（`resilience.WrittenSince` 按账本顺序，见 `handover-log.md` §131），补 `-count=30` 复现脚本说明。
+3. 时钟敏感断言统一改为条件等待（`waitText` / `waitTurnDone` 模式）；已知时钟竞争已修（`resilience.WrittenSince` 按账本顺序，见 `2026-12-24-handover-log.md` §131），补 `-count=30` 复现脚本说明。
 4. 新增 `docs/flaky-tests.md`（status `reference`，登记 flaky 用例、首次发现日期、根因、状态），按 D0–D13 登记到 `docs/registry.json` 与 `docs/README.md`。
 
 **验收标准**
@@ -284,7 +284,7 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 
 ### E5 拆包 Phase 4/5
 
-**阶段目标**：`internal/app` 从单体收敛为 composition root；UI 逻辑按 `transcript` → `chatside` → `panel` → `settings` 四包迁出（见 `internal-app-optimization.md`）。
+**阶段目标**：`internal/app` 从单体收敛为 composition root；UI 逻辑按 `transcript` → `chatside` → `panel` → `settings` 四包迁出（见 `2026-12-16-internal-app-optimization.md`）。
 
 **开发计划**
 
@@ -309,7 +309,7 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 
 ### E6 OS 沙箱与对抗审查未验证项
 
-**阶段目标**：把 `docs/2026-12-20-adversarial-review-2.md` §3 的未验证项变成实测结论。
+**阶段目标**：把 `docs/_archive/implemented/2026-12-20-adversarial-review-2.md` §3 的未验证项变成实测结论。
 
 **开发计划**：在隔离 VM 里逐条实测——默认 `workspace_write` 下 A1/A2 破坏命令被 Windows Low 完整性拦截；`mklink /J` 在 workspace 内是否允许；`side` 运行期只读门；hooks 签名；MCP 生命周期；session 锁；eval golden 在非 Windows 环境差异。结果追加到审查文档「修复状态」表。
 
@@ -346,13 +346,13 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 
 | 编号 | 主题 | 预估 | 依赖 | 来源 |
 |---|---|---|---|---|
-| F1 | 远程接管与手机端 | 1–2 周 | 无 | `handover.md` §3.2 |
-| F2 | 资料库补全 | 3–5 天 | 无 | `2026-12-22-fetch-crawl-library.md` §5–§6 |
-| F3 | 评测：Judge 校准与快慢分层 | 3–5 天 | 无 | `eval-set-design.md`、`2026-12-20-eval-verification-gap.md`（快慢验证入口已落地，Judge 校准待做） |
-| F4 | 多 Agent 与长程 harness | 2–3 周 | F3 | `2026-12-20-multi-agent-gap-matrix.md` §3.2 |
-| F5 | 侧栏对话 v2 | 1 周 | 无 | `2026-12-20-side-chat-design.md` §13 |
+| F1 | 远程接管与手机端 | 1–2 周 | 无 | `2026-12-24-handover.md` §3.2 |
+| F2 | 资料库补全 | 3–5 天 | 无 | `_archive/implemented/2026-12-22-fetch-crawl-library.md` §5–§6 |
+| F3 | 评测：Judge 校准与快慢分层 | 3–5 天 | 无 | `_archive/implemented/eval-set-design.md`、`_archive/implemented/2026-12-20-eval-verification-gap.md`（快慢验证入口已落地，Judge 校准待做） |
+| F4 | 多 Agent 与长程 harness | 2–3 周 | F3 | `_archive/implemented/2026-12-20-multi-agent-gap-matrix.md` §3.2 |
+| F5 | 侧栏对话 v2 | 1 周 | 无 | `_archive/implemented/2026-12-20-side-chat-design.md` §13 |
 | F6 | dsh-Go UI 借鉴后续 | 1 周 | 无 | `2026-12-21-dsh-go-ui-borrow.md` §7–§8 |
-| F7 | 杂项（记忆默认、worklog 抽取、Rustxng、auto-pr 可选） | 按项 | 无 | `handover.md` §3.2–§3.3 |
+| F7 | 杂项（记忆默认、worklog 抽取、Rustxng、auto-pr 可选） | 按项 | 无 | `2026-12-24-handover.md` §3.2–§3.3 |
 
 ### F1 远程接管与手机端
 
@@ -403,7 +403,7 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 
 > **进度（2026-12-24）**：快慢两档已落地为 `scripts/verify_fast.py`（gofmt + `go vet ./...` + `internal/archtest` + 改动包 `go test`；改到 `internal/app` 时只跑三项 CI 门禁测试，本机实测约 54 s）与 `scripts/verify_full.py`（再跑 `go test ./... -timeout 30m`、mobile 测试与构建），`/init` 的 AGENTS.md 起始模板要求写明两条命令；运行时 flaky 识别见 `internal/app/bashflaky.go`。仍待做：20 条人工标注跑 `OpenAIJudge` 的一致率与偏差、`TestGoldenEval` 复测。
 
-**开发计划**：用 20 条人工标注样本跑 `OpenAIJudge`，计算一致率与偏差；`verify-fast`/`verify-full` 分层与 flaky 识别；结果写入 `eval-set-design.md`。
+**开发计划**：用 20 条人工标注样本跑 `OpenAIJudge`，计算一致率与偏差；`verify-fast`/`verify-full` 分层与 flaky 识别；结果写入 `_archive/implemented/eval-set-design.md`。
 
 **验收标准**：一致率有数字（建议 ≥ 0.8 才启用 Judge 判分）；`verify-fast` 在 60 s 内完成且覆盖核心用例；`TestGoldenEval` 仍绿。
 
@@ -509,7 +509,7 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 | REL-11 | REL-10 后 | 破坏新版本目录的 `yy.exe` 使其窗口出现前退出；重启 yy | 自动回滚旧版本；通用页提示被回滚版本；同一版本不再提示更新 |
 | REL-12 | 有更新可用时 | 修改下载到的 `update-windows-amd64.json` 或更新归档一字节后触发检查/安装 | 签名或 SHA-256 校验失败并提示；旧版本保留 |
 | REL-13 | 任一作业失败场景 | 在 Actions 对该次运行点 `Re-run failed jobs` | `draft-release` 检测到草稿已存在跳过创建；`build` 重跑并上传；`publish` 转正；不产生重复草稿 |
-| REL-14 | REL-07..REL-12 | 更新 `docs/handover.md` §3.1、`docs/handover-log.md`（追加）、`docs/release.md`「现状」段、`docs/roadmap.md` W4 行、本文件状态 | 文档与 Release 状态一致；`go test ./internal/archtest -count=1` 通过 |
+| REL-14 | REL-07..REL-12 | 更新 `docs/2026-12-24-handover.md` §3.1、`docs/2026-12-24-handover-log.md`（追加）、`docs/2026-12-19-release.md`「现状」段、`docs/2026-12-17-roadmap.md` W4 行、本文件状态 | 文档与 Release 状态一致；`go test ./internal/archtest -count=1` 通过 |
 
 ## §6 真机走查详细测试用例（MAN）
 
@@ -585,7 +585,7 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 
 | 编号 | 步骤 | 预期 |
 |---|---|---|
-| MAN-F01 | 按 `handover.md` §3.1 第 0 条「既有未补项」逐条：v0.2.1 红线新拼写、`.NET` 越界写、含凭据 `fetch_url`、`/undo` 回收目录、坏 transcript 提示、设置「工具」卡片与外观「玻璃模糊」、设置搜索与待办条、审批弹窗三档文案、默认面与旧配置迁移、`v0.2.0 → v0.2.1` 自更新/回滚/拒绝篡改、Release 资产与增量包/签名清单 | 每条 PASS/FAIL 或标注过时；FAIL 开任务 |
+| MAN-F01 | 按 `2026-12-24-handover.md` §3.1 第 0 条「既有未补项」逐条：v0.2.1 红线新拼写、`.NET` 越界写、含凭据 `fetch_url`、`/undo` 回收目录、坏 transcript 提示、设置「工具」卡片与外观「玻璃模糊」、设置搜索与待办条、审批弹窗三档文案、默认面与旧配置迁移、`v0.2.0 → v0.2.1` 自更新/回滚/拒绝篡改、Release 资产与增量包/签名清单 | 每条 PASS/FAIL 或标注过时；FAIL 开任务 |
 | MAN-F02 | v0.1.4 人工项与真机 GUI 六场景 | 同上（过时项写明原因） |
 
 ## §7 线上 CI 核对详细测试用例（CI）
@@ -617,4 +617,4 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 3. **第 3–6 周（产品）**：F2 资料库 → F3 评测校准 → F1 远程真机 → F5 侧栏 v2 → F6 UI 借鉴 → F4 多 Agent → F7 杂项。
 4. **长期**：E5 拆包 Phase 4/5、E7 macOS 决策、E6 未验证项。
 
-完成一项：`handover-log.md` 追加 → 本文件对应行改「完成（日期，提交）」→ `handover.md` §3 同步 → 过 G1–G9。
+完成一项：`2026-12-24-handover-log.md` 追加 → 本文件对应行改「完成（日期，提交）」→ `2026-12-24-handover.md` §3 同步 → 过 G1–G9。

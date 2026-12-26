@@ -1,6 +1,6 @@
 # Claude Code 13 项内置工具覆盖核对（2026-12-08）
 
-> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`yy-vs-teststudio-agent-compare.md`](../../yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
+> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`2026-12-24-yy-vs-teststudio-agent-compare.md`](../../2026-12-24-yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
 
 > 核对清单：Read / Write / Edit / Glob / Grep / NotebookEdit / Bash / BashOutput / KillShell / WebFetch / WebSearch / Task / TodoWrite
 > 核对方式：`BuiltinTools` / `AgentFactoryTools` / `ToolRoutingCatalog` / `SearchTools` / `TodoTools` / `TaskTools` / `AgentFactory` 的真实注册点，排除 bin/obj 与注释。

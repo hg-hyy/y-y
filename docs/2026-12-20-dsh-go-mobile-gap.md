@@ -11,7 +11,7 @@
 | 问题 | 结论 |
 |---|---|
 | 两者定位 | dsh 的手机是**控制端 + 执行端**；yy 的手机只是**控制端**。方向不同，不能整包对标 |
-| yy 真正的硬缺口 | **① 公网可达性**：2026-12-21 已落地最小版 `yy-relay/1`（`docs/remote-relay.md`，透明转发 + 一次性 ticket + 心跳，TLS 端到端）；**② 应用内更新**仍未做——这条决定"能不能自己升级" |
+| yy 真正的硬缺口 | **① 公网可达性**：2026-12-21 已落地最小版 `yy-relay/1`（`docs/_archive/implemented/remote-relay.md`，透明转发 + 一次性 ticket + 心跳，TLS 端到端）；**② 应用内更新**仍未做——这条决定"能不能自己升级" |
 | yy 不算落后 | 设备 scope 分级、事件 cursor 补拉、审批/追问闭环、体积（17 MB vs 约 205 MB，实测 dsh 整包 205,180,162 字节）反而更干净 |
 | 值得借鉴 | 中继协议（P0）、应用内更新但不做增量（P0）、断线恢复实测（P1）、审批通知（P1）、手机语音（P2） |
 | 不该照搬 | 手机执行端（无障碍 DSL）、ACP 多后端、Live2D/鲸屿/桌宠/论坛；且 **AGPL 代码不能直接抄进 yy** |
@@ -35,7 +35,7 @@
 
 | # | 能力 | dsh-Go 做法（证据） | yy 现状（证据） | 判定 |
 |---|---|---|---|---|
-| 1 | **公网可达** | 盲中继 `dsh-go-relay/1`：`keyHash = base64url(SHA256(hostPubKey))` 索引主机；`/v1/host` `/v1/dial` `/v1/attach` 三条 WS；一次性 20 s ticket；主机注册为 X25519 挑战-响应 proof（`keyHash` 由公钥派生）；**Noise_IK_25519_ChaChaPoly_SHA256 端到端**，中继看不到明文；可选 `RELAY_TOKEN` 与可选 STUN/TURN（`docs/design/gateway-relay.md:1-70`）；Node 与 Cloudflare Workers 双实现 | 2026-12-21 已落地最小版 `yy-relay/1`（`docs/remote-relay.md`）：同 `keyHash` 索引 + Ed25519 挑战-响应注册 + `/v1/host` `/v1/dial` `/v1/attach` 三条 WS + 一次性 20 s ticket + 心跳 25 s（两次缺失断开）+ 替旧 4003 + 配额 4029 + 可选 `RELAY_TOKEN`；**不引入 Noise**，用 yy 现有 TLS 1.3 + 证书钉扎在隧道内端到端（中继只转发密文字节）；`cmd/yyrelay` 独立中继，桌面设置卡片与手机配对页已接通 | **已补（最小版）**；不做 WebRTC/ICE/STUN/TURN、房间、广播、持久化 |
+| 1 | **公网可达** | 盲中继 `dsh-go-relay/1`：`keyHash = base64url(SHA256(hostPubKey))` 索引主机；`/v1/host` `/v1/dial` `/v1/attach` 三条 WS；一次性 20 s ticket；主机注册为 X25519 挑战-响应 proof（`keyHash` 由公钥派生）；**Noise_IK_25519_ChaChaPoly_SHA256 端到端**，中继看不到明文；可选 `RELAY_TOKEN` 与可选 STUN/TURN（`docs/design/gateway-relay.md:1-70`）；Node 与 Cloudflare Workers 双实现 | 2026-12-21 已落地最小版 `yy-relay/1`（`docs/_archive/implemented/remote-relay.md`）：同 `keyHash` 索引 + Ed25519 挑战-响应注册 + `/v1/host` `/v1/dial` `/v1/attach` 三条 WS + 一次性 20 s ticket + 心跳 25 s（两次缺失断开）+ 替旧 4003 + 配额 4029 + 可选 `RELAY_TOKEN`；**不引入 Noise**，用 yy 现有 TLS 1.3 + 证书钉扎在隧道内端到端（中继只转发密文字节）；`cmd/yyrelay` 独立中继，桌面设置卡片与手机配对页已接通 | **已补（最小版）**；不做 WebRTC/ICE/STUN/TURN、房间、广播、持久化 |
 | 2 | 手机当执行器 | 计划 DSL：`open/tap/type/scroll/key/wait/collect/read` + `expect/optional/timeout_ms`（`docs/design/phone-runtime.md`） | 无 | 缺（定位外） |
 | 3 | 悬浮岛/进度可视 | 小球/胶囊/卡片三态，键盘与确认卡避让（`phone-control.md:13-19`） | 无 | 缺 |
 | 4 | 手机技能学习 | 五节自然语言技能，起草与生效分离，试用→常用→自动停用（`phone-control.md:21-26`） | 无 | 缺 |
@@ -64,7 +64,7 @@
 
 | 优先级 | 借鉴点 | 怎么接 | 不照搬的部分 | 理由 |
 |---|---|---|---|---|
-| **P0** | 盲中继协议（**已做最小版，2026-12-21**，见 `docs/remote-relay.md`） | 复用 yy 现有 TLS + Ed25519 身份，加一层 WS 盲转发：`keyHash` 索引、一次性 ticket、心跳与替旧连接 | **不做 WebRTC/ICE/STUN/TURN**，不做 Noise（TLS 已够） | 这是"出门也能用"的唯一硬缺口 |
+| **P0** | 盲中继协议（**已做最小版，2026-12-21**，见 `docs/_archive/implemented/remote-relay.md`） | 复用 yy 现有 TLS + Ed25519 身份，加一层 WS 盲转发：`keyHash` 索引、一次性 ticket、心跳与替旧连接 | **不做 WebRTC/ICE/STUN/TURN**，不做 Noise（TLS 已够） | 这是"出门也能用"的唯一硬缺口 |
 | **P0** | 应用内更新 | 版本接口 + 全量 APK 下载 + SHA256 校验 + 安装 Intent | **不做 DSHDLT01 增量**：yy 只有 17 MB，增量收益抵不上实现与测试成本 | 手机上装一次后能自更新 |
 | P1 | 移动网络断线恢复 | 现有 cursor + reset 已具备，补切网/后台回来的重试与退避；用评测固定场景 | —— | 低成本高收益 |
 | P1 | 审批到达通知 | Android 本地通知（不引 Flutter）；`approval_request` 事件已在流里 | 不做常驻悬浮窗 | 手机不在前台也能批 |
@@ -81,7 +81,7 @@
 
 ### 5.1 中继（最小版）——已落地（2026-12-21）
 
-> 实现与协议细节见 [`remote-relay.md`](remote-relay.md)：`internal/relayproto`（协议）、`internal/relay`（中继服务端）、`internal/relaytunnel`（WS↔net.Conn）、`internal/relayclient`（桌面主机代理）、`cmd/yyrelay`（独立中继程序），桌面 `internal/remote` 与手机 `internal/remoteclient`/`mobile` 已接通。与下面要点的唯一差异：端到端加密沿用 yy 的 TLS 1.3 + 证书钉扎，不引入 Noise。
+> 实现与协议细节见 [`_archive/implemented/remote-relay.md`](_archive/implemented/remote-relay.md)：`internal/relayproto`（协议）、`internal/relay`（中继服务端）、`internal/relaytunnel`（WS↔net.Conn）、`internal/relayclient`（桌面主机代理）、`cmd/yyrelay`（独立中继程序），桌面 `internal/remote` 与手机 `internal/remoteclient`/`mobile` 已接通。与下面要点的唯一差异：端到端加密沿用 yy 的 TLS 1.3 + 证书钉扎，不引入 Noise。
 
 1. 桌面启动时向中继注册：`hostPub = Ed25519 公钥`，`keyHash = base64url(SHA256(hostPub))`（与 yy 现有配对密钥同源）。
 2. 手机扫码/输入 `keyHash` 拨号 → 中继生成一次性 `ticket`（TTL 20 s）→ 桌面 `attach` 后两端配对。

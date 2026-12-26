@@ -89,7 +89,7 @@
 
 ## §3 yy 现状 × alma 对照
 
-yy 数字来自 `docs/generated/facts.md`（生产 483 文件 / 92,896 行、测试 362 / 77,400、50 工具、1,585 Test）；yy 架构来自 `README.md`、`internal/` 与 `docs/2026-12-24-framework-removal-evaluation.md`。
+yy 数字来自 `docs/generated/facts.md`（生产 483 文件 / 92,896 行、测试 362 / 77,400、50 工具、1,585 Test）；yy 架构来自 `README.md`、`internal/` 与 `docs/_archive/not-doing/2026-12-24-framework-removal-evaluation.md`。
 
 | # | 面 | alma（`ffd0e5582`） | yy（`031e4a7`） | 判定 |
 |---|---|---|---|---|

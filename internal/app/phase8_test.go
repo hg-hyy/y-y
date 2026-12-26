@@ -90,16 +90,16 @@ func TestLegacyConfigMovesToYYDir(t *testing.T) {
 	}
 }
 
-// TestSecurityDocStatesBoundaries locks the statements docs/security.md must
+// TestSecurityDocStatesBoundaries locks the statements docs/2026-12-19-security.md must
 // keep making: the shell's OS sandbox on Windows and Linux and its limits
 // (reads outside the hidden credential folders are not blocked, the network
 // is only blocked by the proxy switch), approval is not an isolation
 // boundary, untrusted folders skip project instructions and skills, and the
 // key and transcripts are plaintext with 0600 permissions.
 func TestSecurityDocStatesBoundaries(t *testing.T) {
-	raw, err := os.ReadFile("../../docs/security.md")
+	raw, err := os.ReadFile("../../docs/2026-12-19-security.md")
 	if err != nil {
-		t.Fatalf("read docs/security.md: %v", err)
+		t.Fatalf("read docs/2026-12-19-security.md: %v", err)
 	}
 	doc := string(raw)
 	for _, want := range []string{
@@ -116,7 +116,7 @@ func TestSecurityDocStatesBoundaries(t *testing.T) {
 		"以当前用户权限运行",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/security.md does not state %q", want)
+			t.Errorf("docs/2026-12-19-security.md does not state %q", want)
 		}
 	}
 }
@@ -137,7 +137,7 @@ func TestReadmeCoversBuildAndHeadless(t *testing.T) {
 		"yy mcp",
 		"/unsafe",
 		"/tools",
-		"docs/security.md",
+		"docs/2026-12-19-security.md",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("README.md does not mention %q", want)

@@ -321,7 +321,7 @@ jobs:
     # Every PR carries its evidence (see .github/pull_request_template.md and
     # scripts/auto-pr/): a linked issue, a risk tier that matches the changed
     # files, a filled product discipline audit (goal drift, security risk,
-    # delete/merge/retire list, verdict; docs/product-discipline.md), a fully
+    # delete/merge/retire list, verdict; docs/2026-12-19-product-discipline.md), a fully
     # met acceptance table, ticked verification evidence, and for high-risk
     # paths an approving review by someone other than the author.
     if: github.event_name == 'pull_request'

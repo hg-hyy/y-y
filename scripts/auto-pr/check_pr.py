@@ -52,7 +52,7 @@ REQUIRED_EVIDENCE = (
 )
 
 
-# The product discipline audit (docs/product-discipline.md): every PR answers
+# The product discipline audit (docs/2026-12-19-product-discipline.md): every PR answers
 # both questions plus the delete/merge/retire list and a verdict.
 PRODUCT_AUDIT_SECTION = "Product discipline audit"
 PRODUCT_AUDIT_FIELDS = (

@@ -43,7 +43,7 @@ python scripts/verify_full.py          # 全验证
 - 配置在 `%USERPROFILE%\.yy\config.json`（API key 在 `auth.json`，DPAPI 加密）；启动后 设置 › 模型 填 Base URL / API key / Model。
 - 命令行：`yy -p "问题"`、`yy -p - < prompt.txt`、`yy -p "..." --json`（NDJSON）、`yy mcp …`、`yy skill …`、`yy eval`。
 - 会话内输入 `/` 弹出命令菜单（`/plan`、`/compact`、`/memory`、`/schedule` 等）；`/unsafe` 会话级放行，`/tools` 只挂基础工具。
-- 审批、沙箱与 112 条红线见 [docs/security.md](docs/security.md)；发布见 [docs/release.md](docs/release.md)，交接见 [docs/handover.md](docs/handover.md)。
+- 审批、沙箱与 112 条红线见 [docs/2026-12-19-security.md](docs/2026-12-19-security.md)；发布见 [docs/2026-12-19-release.md](docs/2026-12-19-release.md)，交接见 [docs/2026-12-24-handover.md](docs/2026-12-24-handover.md)。
 
 <details>
 

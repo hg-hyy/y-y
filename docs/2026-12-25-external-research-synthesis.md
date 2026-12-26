@@ -23,7 +23,7 @@
 | 6 | **实测口径**：MemKernel 本机有效（`uv` 拉 CPython 3.12 + v1.2.1 wheel；`layout` 与 README 一致；`audit` ok；`pytest` 87 passed / 3 skipped）；alma 只跑过 `internal/ledger` ok + 11 个 fence 测试全过（CRLF 下 1 例源码扫描测试 panic，属环境差异）；Lody TS/Rust 测试均因缺依赖/子模块/私有 git 依赖未跑；Hey Momo 未登录只读公开页 | §6 |
 | 7 | **建议顺序**：B1 审批+ask-user → B2 压缩+工具治理 → B3 记忆规则层 → B4 变更/diff 体验（内联 diff、构成分类、行级评论）→ B5 Git 面板只读 → B6 命令面板/搜索/收件箱 → 之后 ACP/预览批注/GenUI 等评估 | §5 |
 
-> **补篇（§2.1）**：对照 `mainstream-agent-three-dimensions-research.md` 的三维度（配置自知与代改 / 资料库读取与使用 / 定时任务与唤醒），已补入 alma 的实现读码结果与 yy 可借项（P0-10、P0-11、P1-11~13、P2-14）。
+> **补篇（§2.1）**：对照 `2026-12-25-mainstream-agent-three-dimensions-research.md` 的三维度（配置自知与代改 / 资料库读取与使用 / 定时任务与唤醒），已补入 alma 的实现读码结果与 yy 可借项（P0-10、P0-11、P1-11~13、P2-14）。
 
 ## §1 调研对象总览
 
@@ -54,7 +54,7 @@
 
 ## §2.1 补篇：alma 在《主流Agent调研报告》三维度上的实现（读码，2026-12-25）
 
-> 参照 `mainstream-agent-three-dimensions-research.md`（WorkBuddy / QwenWork / Claude Code / Antigravity / Codex / Pi 的「配置自知与代改」「资料库读取与使用」「定时任务与唤醒」三维度）+ 直接读 `D:\github\alma` HEAD `ffd0e5582` 源码。**未运行 alma**，证据为代码/文档审读（file:line）。
+> 参照 `2026-12-25-mainstream-agent-three-dimensions-research.md`（WorkBuddy / QwenWork / Claude Code / Antigravity / Codex / Pi 的「配置自知与代改」「资料库读取与使用」「定时任务与唤醒」三维度）+ 直接读 `D:\github\alma` HEAD `ffd0e5582` 源码。**未运行 alma**，证据为代码/文档审读（file:line）。
 
 ### A. 配置自知与代改：两个内置 skill + 官方 CLI + 模型 shell 身份拒绝
 

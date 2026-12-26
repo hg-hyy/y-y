@@ -9,18 +9,18 @@ import (
 	"yy/internal/toolsurface"
 )
 
-// TestProductCoreGate locks the product discipline (docs/product-discipline.md)
+// TestProductCoreGate locks the product discipline (docs/2026-12-19-product-discipline.md)
 // into the repository: the discipline doc is active and indexed, the PR
 // template and the PR evidence gate both ask the two mandatory questions (goal
 // drift, security risk) plus the delete/merge/retire list and a verdict, the
-// artifact preview isolation promise is anchored in security.md, and the tool
+// artifact preview isolation promise is anchored in 2026-12-19-security.md, and the tool
 // group table keeps only the core group on by default.
 func TestProductCoreGate(t *testing.T) {
 	root := repoRoot(t)
 
 	// 1. The discipline doc exists, is registered active with a topic, and is
 	// listed in docs/README.md.
-	const docPath = "docs/product-discipline.md"
+	const docPath = "docs/2026-12-19-product-discipline.md"
 	if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(docPath))); err != nil || info.IsDir() {
 		t.Fatalf("product discipline doc is missing: %s", docPath)
 	}
@@ -63,7 +63,7 @@ func TestProductCoreGate(t *testing.T) {
 		"Verdict:",
 	} {
 		if !strings.Contains(text, want) {
-			t.Errorf("PR template is missing %q (see docs/product-discipline.md)", want)
+			t.Errorf("PR template is missing %q (see docs/2026-12-19-product-discipline.md)", want)
 		}
 	}
 
@@ -78,14 +78,14 @@ func TestProductCoreGate(t *testing.T) {
 		}
 	}
 
-	// 4. The artifact preview promise is anchored in security.md and pinned by
+	// 4. The artifact preview promise is anchored in 2026-12-19-security.md and pinned by
 	// TestSecurityCommitments in internal/app.
-	security, err := os.ReadFile(filepath.Join(root, "docs", "security.md"))
+	security, err := os.ReadFile(filepath.Join(root, "docs", "2026-12-19-security.md"))
 	if err != nil {
-		t.Fatalf("read docs/security.md: %v", err)
+		t.Fatalf("read docs/2026-12-19-security.md: %v", err)
 	}
 	if !strings.Contains(string(security), "<!-- commitment:artifact-untrusted-preview -->") {
-		t.Error("docs/security.md is missing the anchor <!-- commitment:artifact-untrusted-preview -->")
+		t.Error("docs/2026-12-19-security.md is missing the anchor <!-- commitment:artifact-untrusted-preview -->")
 	}
 
 	// 5. Only the core group is on by default; everything else stays opt-in.
@@ -107,7 +107,7 @@ func TestProductCoreGate(t *testing.T) {
 		}
 	}
 	if len(defaultOn) != 1 || defaultOn[0] != "core" {
-		t.Errorf("default-on tool groups = %v, want only [core]: non-core groups must stay opt-in (see docs/product-discipline.md)", defaultOn)
+		t.Errorf("default-on tool groups = %v, want only [core]: non-core groups must stay opt-in (see docs/2026-12-19-product-discipline.md)", defaultOn)
 	}
 	if core, ok := toolsurface.GroupOf("core"); !ok || len(core.Tools) == 0 {
 		t.Error("toolsurface core group is missing or empty")

@@ -27,7 +27,7 @@ class RiskTierTest(unittest.TestCase):
         self.assertEqual(risk_tier.tier_for(".github/workflows/ci.yml"), risk_tier.HIGH)
         self.assertEqual(risk_tier.tier_for("internal/policy/explain.go"), risk_tier.HIGH)
         self.assertEqual(risk_tier.tier_for("go.mod"), risk_tier.HIGH)
-        self.assertEqual(risk_tier.tier_for("docs/security.md"), risk_tier.LOW)
+        self.assertEqual(risk_tier.tier_for("docs/2026-12-19-security.md"), risk_tier.LOW)
         self.assertEqual(risk_tier.tier_for("CHANGELOG.md"), risk_tier.LOW)
         self.assertEqual(risk_tier.tier_for("internal/app/chatsearch.go"), risk_tier.MEDIUM)
         self.assertEqual(risk_tier.tier_for("./internal/app/view.go"), risk_tier.MEDIUM)

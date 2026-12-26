@@ -46,7 +46,7 @@
 | 远程控制 | 桌面侧边栏切换主机；All Hosts 底部选择器（#1832）；`--node` 从 CLI 在远端启/管 mission 与 session；手机经 iOS（TestFlight 公测）/Android（Alpha APK）配对连接 | `surfaces/remote_client/`、`remote/`、`cli` `--node` |
 | 文件与改动 | 文件浏览器（图片 PNG/JPEG/GIF/WebP/BMP/SVG ≤16k 边/64MP、Markdown 内联图片、tree-sitter 25 语法高亮）；Git changes 面板（Unified/Split 虚拟化 diff、Viewed 标记、分支/提交对比、`changes_snapshot`、#1632 stat 缓存） | `surfaces/files/`、`surfaces/changes/`、`docs/features/1631-*`、`1786-*` |
 | 自动化/扩展 | `runner` CLI（15 组、约 86 条叶命令、`--json`/`-q`/`--node`）；MCP 与技能按 agent 管理（直接改写各 CLI 的用户级配置）；内置 Runner skill 注入 4 个 agent 技能根目录；应用内命令面板、12 主题、en/zh-Hans | `crates/runner-cli`、`ops/mcp.rs`、`ops/skills.rs`、`surfaces/command_palette/` |
-| 后台/生命周期 | 关闭窗口可「保持运行」；`runnerd` 独立守护；开发版与正式版数据目录隔离（`com.wycstudios.runner[-dev]`）；macOS Sparkle / Win·Linux minisign 验签更新；Windows Inno Setup + Certum 签名；0.22.3 新增 Windows WSL2 agent 执行（`--target native\|wsl`、WSL 路径翻译） | `docs/roadmap.md`、`script/bundle-*`、`daemon/wsl/` |
+| 后台/生命周期 | 关闭窗口可「保持运行」；`runnerd` 独立守护；开发版与正式版数据目录隔离（`com.wycstudios.runner[-dev]`）；macOS Sparkle / Win·Linux minisign 验签更新；Windows Inno Setup + Certum 签名；0.22.3 新增 Windows WSL2 agent 执行（`--target native\|wsl`、WSL 路径翻译） | `docs/2026-12-17-roadmap.md`、`script/bundle-*`、`daemon/wsl/` |
 
 ---
 

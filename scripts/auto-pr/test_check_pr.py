@@ -56,8 +56,8 @@ risk: low
 None.
 """
 
-LOW_FILES = ["docs/roadmap.md"]
-HIGH_FILES = ["docs/roadmap.md", ".github/workflows/ci.yml"]
+LOW_FILES = ["docs/2026-12-17-roadmap.md"]
+HIGH_FILES = ["docs/2026-12-17-roadmap.md", ".github/workflows/ci.yml"]
 
 
 class FakeClient:

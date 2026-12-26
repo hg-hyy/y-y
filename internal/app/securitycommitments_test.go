@@ -1,4 +1,4 @@
-// TestSecurityCommitments ties the key promises of docs/security.md to code
+// TestSecurityCommitments ties the key promises of docs/2026-12-19-security.md to code
 // behavior: every promise carries a <!-- commitment:<id> --> anchor in the
 // doc, and this test fails when an anchor is missing or a check no longer
 // holds. Removing an anchor from the doc, or flipping a promise in code, turns
@@ -45,13 +45,13 @@ import (
 
 var commitmentAnchorRe = regexp.MustCompile(`<!--\s*commitment:([a-z0-9-]+)\s*-->`)
 
-// TestSecurityCommitments parses the anchors in docs/security.md and runs the
+// TestSecurityCommitments parses the anchors in docs/2026-12-19-security.md and runs the
 // check of each one. Anchors without a check and checks without an anchor both
 // fail, so the doc and the tests cannot drift apart.
 func TestSecurityCommitments(t *testing.T) {
-	raw, err := os.ReadFile("../../docs/security.md")
+	raw, err := os.ReadFile("../../docs/2026-12-19-security.md")
 	if err != nil {
-		t.Fatalf("read docs/security.md: %v", err)
+		t.Fatalf("read docs/2026-12-19-security.md: %v", err)
 	}
 	found := map[string]bool{}
 	for _, m := range commitmentAnchorRe.FindAllStringSubmatch(string(raw), -1) {
@@ -82,12 +82,12 @@ func TestSecurityCommitments(t *testing.T) {
 	}
 	for id := range checks {
 		if !found[id] {
-			t.Errorf("docs/security.md is missing the anchor <!-- commitment:%s -->", id)
+			t.Errorf("docs/2026-12-19-security.md is missing the anchor <!-- commitment:%s -->", id)
 		}
 	}
 	for id := range found {
 		if _, ok := checks[id]; !ok {
-			t.Errorf("docs/security.md has <!-- commitment:%s --> with no check in TestSecurityCommitments", id)
+			t.Errorf("docs/2026-12-19-security.md has <!-- commitment:%s --> with no check in TestSecurityCommitments", id)
 		}
 	}
 	for id, check := range checks {

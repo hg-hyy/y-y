@@ -26,7 +26,7 @@ risk: <low|medium|high>
 
 ## Product discipline audit
 
-Required for every PR (see `docs/product-discipline.md`). Replace every
+Required for every PR (see `docs/2026-12-19-product-discipline.md`). Replace every
 placeholder; an empty line or a `<...>` placeholder fails the PR evidence gate.
 
 - Goal drift: <does this change the model-visible surface, default surface, storage, UI shell or dependencies? if yes, which drift axis and why is it justified?>

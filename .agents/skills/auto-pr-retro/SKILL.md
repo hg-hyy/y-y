@@ -17,7 +17,7 @@ line: symptom, cause, how it was fixed.
 
 ## 2. Ask: has this happened before?
 
-Search for the same mistake: `docs/handover-log.md`, `.ai-memory/`,
+Search for the same mistake: `docs/2026-12-24-handover-log.md`, `.ai-memory/`,
 `git log --oneline -30`, existing issues labeled `auto-pr` or `retro`. One
 occurrence is noise; the second time is a check waiting to be written.
 

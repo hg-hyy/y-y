@@ -12,12 +12,15 @@ import (
 	"testing"
 )
 
-// Documentation gate D0–D7 + D12 + D13, modelled on TestStudio's docs registry
-// (docs/registry.json + verify-docs-registry): the registry is the single
-// source of truth, docs/README.md is the human view, and both directions are
-// checked — registered files must exist, and existing files must be registered.
-// D12 keeps every doc file name lowercase ASCII kebab-case. Design and P2/P3
-// rules (D8–D11) live in docs/docs-governance.md.
+// Documentation gate D0–D7 + D9 + D12 + D13 + D14, modelled on TestStudio's
+// docs registry (docs/registry.json + verify-docs-registry): the registry is
+// the single source of truth, docs/README.md is the human view, and both
+// directions are checked — registered files must exist, and existing files must
+// be registered. D12 keeps top-level docs on YYYY-MM-DD-<kebab-name>.md and
+// subdirectory docs on lowercase ASCII kebab-case. D14 keeps every archived doc
+// under docs/_archive/{outdated,implemented,not-doing}/ and listed in
+// docs/_archive/README.md. Design and P2/P3 rules (D8–D11) live in
+// docs/2026-12-18-docs-governance.md.
 
 const (
 	docRegistryPath = "docs/registry.json"
@@ -34,10 +37,12 @@ var docStatuses = map[string]bool{
 }
 
 var (
-	docBacktickRe = regexp.MustCompile("`([^`\\n]+)`")
-	docDateToken  = regexp.MustCompile(`20\d\d-\d\d`)
-	docPureDate   = regexp.MustCompile(`^(\d{4}|\d{4}-\d{2}-\d{2})$`)
-	docFileNameRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*\.md$`)
+	docBacktickRe    = regexp.MustCompile("`([^`\\n]+)`")
+	docDateToken     = regexp.MustCompile(`20\d\d-\d\d`)
+	docPureDate      = regexp.MustCompile(`^(\d{4}|\d{4}-\d{2}-\d{2})$`)
+	docFileNameRe    = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*\.md$`)
+	docTopFileNameRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-[a-z0-9]+(-[a-z0-9]+)*\.md$`)
+	docArchiveCats   = []string{"outdated", "implemented", "not-doing"}
 )
 
 type docEntry struct {
@@ -160,10 +165,10 @@ func TestDocsReverseCoverage(t *testing.T) {
 	}
 }
 
-// TestDocsFileNames covers D12: every markdown file under docs/ (including
-// _archive/, reference/ and generated/) must use a lowercase ASCII kebab-case
-// name. Dates belong in registry.json, not in yy's own file names; frozen
-// copies under reference/ keep their source name only when it is already ASCII.
+// TestDocsFileNames covers D12: every top-level docs/*.md (README.md excepted)
+// must be named YYYY-MM-DD-<kebab>.md; files in subdirectories (_archive/,
+// reference/, auto-pr/, generated/) keep lowercase ASCII kebab-case names and
+// are not forced to carry a date prefix.
 func TestDocsFileNames(t *testing.T) {
 	root := repoRoot(t)
 	docsDir := filepath.Join(root, "docs")
@@ -174,11 +179,17 @@ func TestDocsFileNames(t *testing.T) {
 		if d.IsDir() || !strings.HasSuffix(d.Name(), ".md") || d.Name() == "README.md" {
 			return nil
 		}
-		if !docFileNameRe.MatchString(d.Name()) {
-			rel, relErr := filepath.Rel(root, path)
-			if relErr != nil {
-				rel = path
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			rel = path
+		}
+		if filepath.Dir(path) == docsDir {
+			if !docTopFileNameRe.MatchString(d.Name()) {
+				t.Errorf("D12: %s: top-level doc name must be YYYY-MM-DD-<kebab-name>.md (lowercase ASCII)", filepath.ToSlash(rel))
 			}
+			return nil
+		}
+		if !docFileNameRe.MatchString(d.Name()) {
 			t.Errorf("D12: %s: file name must be lowercase kebab-case ASCII (.md)", filepath.ToSlash(rel))
 		}
 		return nil
@@ -319,10 +330,23 @@ func stripFenced(text string) string {
 
 // TestDocsLinks covers D9: relative .md links in registered docs (and the two
 // index files) must resolve. Logs are append-only history and are skipped; an
-// archived file with the same stem counts as present.
+// archived file with the same stem anywhere under docs/_archive/ counts as
+// present (archives live in _archive/<category>/).
 func TestDocsLinks(t *testing.T) {
 	root := repoRoot(t)
 	entries := loadDocRegistry(t, root)
+	archiveStems := map[string]bool{}
+	if err := filepath.WalkDir(filepath.Join(root, "docs", "_archive"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && strings.HasSuffix(d.Name(), ".md") && d.Name() != "README.md" {
+			archiveStems[strings.TrimSuffix(d.Name(), ".md")] = true
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("walk docs/_archive: %v", err)
+	}
 	check := func(rel string, data []byte) {
 		for _, m := range docLinkRe.FindAllStringSubmatch(stripFenced(string(data)), -1) {
 			target := strings.TrimSpace(m[1])
@@ -344,7 +368,7 @@ func TestDocsLinks(t *testing.T) {
 				continue
 			}
 			stem := strings.TrimSuffix(filepath.Base(target), ".md")
-			if _, err := os.Stat(filepath.Join(root, "docs", "_archive", stem+".md")); err == nil {
+			if archiveStems[stem] {
 				continue
 			}
 			t.Errorf("D9: %s -> %s: no such file", rel, target)
@@ -502,5 +526,58 @@ func TestDocsNoHandNumbers(t *testing.T) {
 				t.Errorf("D13: %s:%d: hand-written current number %q in an active doc; cite generated/facts.md instead (or mark the line as history with 历史/实测/快照, or append <!-- facts:ignore -->)", e.Path, i+1, strings.TrimSpace(m))
 			}
 		}
+	}
+}
+
+// TestDocsArchiveCategories covers D14: archived markdown must live in one of
+// the three category dirs under docs/_archive/ (outdated/implemented/not-doing),
+// and every archived file must be listed in docs/_archive/README.md by
+// "<category>/<file>".
+func TestDocsArchiveCategories(t *testing.T) {
+	root := repoRoot(t)
+	archiveDir := filepath.Join(root, "docs", "_archive")
+	allowed := map[string]bool{}
+	for _, c := range docArchiveCats {
+		allowed[c] = true
+	}
+	readme, err := os.ReadFile(filepath.Join(archiveDir, "README.md"))
+	if err != nil {
+		t.Fatalf("D14: read docs/_archive/README.md: %v", err)
+	}
+	readmeText := string(readme)
+	err = filepath.WalkDir(archiveDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path == archiveDir {
+				return nil
+			}
+			if filepath.Dir(path) == archiveDir && !allowed[d.Name()] {
+				t.Errorf("D14: docs/_archive/%s: unknown archive category (want one of %s)", d.Name(), strings.Join(docArchiveCats, ", "))
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".md") || d.Name() == "README.md" {
+			return nil
+		}
+		rel, relErr := filepath.Rel(archiveDir, path)
+		if relErr != nil {
+			rel = path
+		}
+		rel = filepath.ToSlash(rel)
+		parts := strings.Split(rel, "/")
+		if len(parts) != 2 || !allowed[parts[0]] {
+			t.Errorf("D14: docs/_archive/%s: archived file must sit directly under outdated/, implemented/ or not-doing/", rel)
+			return nil
+		}
+		if !strings.Contains(readmeText, rel) {
+			t.Errorf("D14: docs/_archive/%s: not listed in docs/_archive/README.md (add a row with %q)", rel, rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk docs/_archive: %v", err)
 	}
 }

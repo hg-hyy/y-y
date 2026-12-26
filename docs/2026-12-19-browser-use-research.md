@@ -168,7 +168,7 @@ yy mcp add browser-use -- "C:\Users\<u>\AppData\Local\uv\tools\browser-use\Scrip
 2. **锁版本**：`==1.0.12`，升级前读 release notes。
 3. **当动态执行面**：`browser_exec` 等同 `run_script`——每次审批、不可记住、沙箱内运行、输出截断。
 4. **密钥隔离**：`BROWSER_USE_API_KEY` 放 yy 的密封存储/环境，不进 config 明文、不进审计。
-5. **审计脱敏**：`browser_exec` 的 code 可能含密码/令牌；MCP 标签与 `approvals.json` 不能落原文（同 `agent-desktop-integration-plan.md` §5）。
+5. **审计脱敏**：`browser_exec` 的 code 可能含密码/令牌；MCP 标签与 `approvals.json` 不能落原文（同 `2026-12-19-agent-desktop-integration-plan.md` §5）。
 6. **接受云依赖**：默认云浏览器 + 云模型；本地 Chrome 要显式配置，且 live view 链接谁拿到谁能控制。
 
 风险：Python 运行时（yy 目前只内置 goja JS，不保证有 Python）、任意代码逃逸、云端数据合规、telemetry、API 破坏性变更。
@@ -215,5 +215,5 @@ yy mcp add browser-use -- "C:\Users\<u>\AppData\Local\uv\tools\browser-use\Scrip
 | yy 无窗口不可用 | `internal/app/browsertools.go:16-18` |
 | yy 截图进 shot store | `internal/app/browsershot.go` |
 | yy run_script 是 goja JS | `internal/tools/script.go:1-10` |
-| agent-desktop 无模型/61 命令 | `docs/agent-desktop-research.md` §1 |
-| dsh 的浏览器 provider 选择 | `docs/deepseek-harness-research.md` §3 |
+| agent-desktop 无模型/61 命令 | `docs/2026-12-19-agent-desktop-research.md` §1 |
+| dsh 的浏览器 provider 选择 | `docs/2026-12-19-deepseek-harness-research.md` §3 |

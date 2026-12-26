@@ -4,9 +4,9 @@ yy 是一个本地桌面 coding agent：极简内核 + 默认关闭的外挂工�
 
 ## 必读文档（改代码前）
 
-- [产品纪律与准入审计](docs/product-discipline.md)：目标漂移、安全风险、删/并/下线清单与 PR 审计格式。
-- [安全模型与边界](docs/security.md)：红线、审批、沙箱与承诺锚点的唯一正文。
-- [当前交接状态](docs/handover.md)：当前批次、门禁命令与下一步；历史批次在 `docs/handover-log.md`。
+- [产品纪律与准入审计](docs/2026-12-19-product-discipline.md)：目标漂移、安全风险、删/并/下线清单与 PR 审计格式。
+- [安全模型与边界](docs/2026-12-19-security.md)：红线、审批、沙箱与承诺锚点的唯一正文。
+- [当前交接状态](docs/2026-12-24-handover.md)：当前批次、门禁命令与下一步；历史批次在 `docs/2026-12-24-handover-log.md`。
 
 ## 默认禁改边界
 

@@ -8,7 +8,7 @@ import (
 
 // TestShellNotePowerShell locks the merged PowerShell rules: one note for
 // Windows PowerShell 5.1 and pwsh 7, within 800 characters, naming the
-// differences that were measured on Windows 10 (docs/2026-12-23-powershell-agent-pitfalls.md).
+// differences that were measured on Windows 10 (docs/_archive/implemented/2026-12-23-powershell-agent-pitfalls.md).
 // Both shells get the same block on purpose: the clauses that only apply to
 // 5.1 are labelled, and splitting the note per shell would save at most 135
 // of the ~2,400 characters the instructions already send (see the pitfalls

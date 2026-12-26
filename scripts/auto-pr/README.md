@@ -115,7 +115,7 @@ itself stays honest). It fails the PR until:
   an issue with `Closes #<number>`;
 - the `risk: <tier>` line matches `risk_tier.py` on the PR's changed files;
 - the `Product discipline audit` section answers all four questions from
-  `docs/product-discipline.md` (goal drift, security risk, delete/merge/retire
+  `docs/2026-12-19-product-discipline.md` (goal drift, security risk, delete/merge/retire
   list, verdict `admit` / `admit trimmed` / `reject`) with no blank or `<...>`
   placeholder;
 - every acceptance-criteria row is marked met (`[x]`) and has evidence;

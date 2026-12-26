@@ -78,7 +78,7 @@ const batch = await extractMany([html1, html2], { formats: ['markdown'] })
 | `go.dev/doc/effective_go`（142,916 B） | conf 0.941；title `Effective Go`；date null；body **89,952**；md 98,145（**153 个 codeBlocks**）；Text 198 ms / rich 523 ms（冷） | **98,085** 字符，开头含 `Skip to Main Content Why Go … Press Enter to activate/deactivate dropdown …`；`cookie=true` | 去掉导航/菜单约 8 KB；结构化产出 153 段代码，yy 只能平文本 |
 | `platform.claude.com/cookbook/capabilities-knowledge-graph-guide`（142,640 B） | conf 0.983；title 正确；date 2026-03-23；body **23,562**；md 24,620（8 codeBlocks、1 image）；Text 136.9 ms | **34,877** 字符，开头混 `Claude Cookbook RAG & Retrieval Tools View on GitHub …` | 剥离站点 chrome 约 **33%**；yy 无 title/date/Markdown，且 `fetch_url` 还会 6,000 字符截断（实测 6,015） |
 
-> 注：webxtract 对第三页返回了 23.5 KB 正文（该页是 Next.js/VitePress 预渲染 + 文本状态，并非纯空壳），说明其富文本/元数据路径可用；与 `docs/2026-12-22-crawl-site-test.md` 的 yy 抽样结论（导航混正文 23%–52%）方向一致。
+> 注：webxtract 对第三页返回了 23.5 KB 正文（该页是 Next.js/VitePress 预渲染 + 文本状态，并非纯空壳），说明其富文本/元数据路径可用；与 `docs/_archive/implemented/2026-12-22-crawl-site-test.md` 的 yy 抽样结论（导航混正文 23%–52%）方向一致。
 
 ### 3.2 作者基准数字（文档声明，未在本机复现语料）
 
@@ -140,7 +140,7 @@ const batch = await extractMany([html1, html2], { formats: ['markdown'] })
 
 ## §8 下一步（回数字继续）
 
-1. **A/B 基线实验**：用 webxtract 对 yy 既有 5 个抽样站点（`docs/2026-12-22-crawl-site-test.md`）跑一遍，产「字数/导航占比/元数据/耗时」对照表，作为 `internal/htmlextract` 的验收基线。
+1. **A/B 基线实验**：用 webxtract 对 yy 既有 5 个抽样站点（`docs/_archive/implemented/2026-12-22-crawl-site-test.md`）跑一遍，产「字数/导航占比/元数据/耗时」对照表，作为 `internal/htmlextract` 的验收基线。
 2. **落方案 A**：新建 `internal/htmlextract`（JSON-LD/meta 元数据 + 确定性正文区域选择 + 保留代码块/表格的 Markdown），接入 `library.page` 与 `runtime.FetchText`，配单测。
 3. **评估方案 B**：写一个解包脚本把 `dist/index.js` 内 brotli+base64 权重导出为 JSON，统计森林/树/特征数与体积，估 Go 移植的真实工作量后再决定是否立项。
 4. **可选方案 C**：在设置里加「外部抽取器：node + webxtract（路径）」开关，仅检测到 node 时启用，失败回退现有 HTMLText。

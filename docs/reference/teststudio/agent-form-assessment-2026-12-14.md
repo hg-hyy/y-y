@@ -1,6 +1,6 @@
 # TestStudio 形态评估：与主流 Agent 项目的结构性差距（2026-12-14）
 
-> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`yy-vs-teststudio-agent-compare.md`](../../yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
+> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`2026-12-24-yy-vs-teststudio-agent-compare.md`](../../2026-12-24-yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
 
 > 对象：`C:\Users\Administrator\Desktop\TestStudio`，`master` / `f271b83c`
 > 方法：全仓静态阅读 + 今日实测（全量单测、目录/注册点统计）+ 与既有 4 份对标文档交叉核对

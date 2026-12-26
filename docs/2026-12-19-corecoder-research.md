@@ -22,7 +22,7 @@
 | 项 | CoreCoder | yy |
 |---|---|---|
 | 语言/形态 | Python 3.10+，终端 CLI/REPL | Go，Windows 桌面应用（MyGo 原生 UI） |
-| 版本/许可 | `v0.42.0`，MIT | 自有，见 `release.md` |
+| 版本/许可 | `v0.42.0`，MIT | 自有，见 `2026-12-19-release.md` |
 | 规模 | 28 个 py 文件、**4,964 行**（核心循环 `agent.py` 241 行）/ 205,755 B | 247 生产文件 / **48,785 行**；187 测试文件 / 40,172 行；833 个 `Test*` |
 | 测试 | 31 个文件 / 8,403 行，`pytest` + CI | 187 文件 / 40,172 行 + `internal/archtest` 门禁 |
 | 依赖 | openai、rich、prompt_toolkit、python-dotenv；可选 litellm | agent-framework-go、MyGo、goja 等 |
@@ -94,7 +94,7 @@
 | token 估算 | CJK 感知（1 字≈1 token，ASCII 4 字符/token） | `internal/app/contextmeter.go:220-235` |
 | hooks | 5 个生命周期事件（`on_session_start`/`pre_bash`/`pre_tool`/`post_bash`/`post_turn`），**`pre_bash` 与 `pre_tool` 可阻断**；`pre_tool` 覆盖任意工具（环境变量 `YY_TOOL`/`YY_TOOL_ARGS` 传参，匹配逻辑写在 hook 脚本里）；文件签名、沙箱、程序黑名单、审计 | `internal/hooks/hooks.go:19-23`、`175-187`、`internal/app/guardhook.go` |
 | 审批 | 每次调用的 call-level key；固定工具可“记住本次会话”；MCP/桌面/SSH 等动态面不可记住 | `internal/approval/allow.go:56` |
-| 沙箱/策略 | Windows Low 完整性 / Linux Landlock；路径规则、TEN 红线、密钥外泄拦截 | `security.md`、`internal/policy` |
+| 沙箱/策略 | Windows Low 完整性 / Linux Landlock；路径规则、TEN 红线、密钥外泄拦截 | `2026-12-19-security.md`、`internal/policy` |
 | 撤销 | 回合前整个工作区快照 + `/undo`（bash 副作用也回滚） | `internal/snapshot` |
 | 会话 | `/resume`、`/fork`、`/rename`、`/undo`；transcript + meta 持久化；headless `yy -p` / `-c` / `--json` | `internal/app/chat.go:176-191`、`internal/platform/headless.go:18-27` |
 | 成本 | 每轮 token/缓存/费用展示；内置价目表 + `~/.yy/models.json` 覆盖；`cost.max_per_turn_usd` 每轮上限（无全局/会话预算） | `commands.go:140-160`、`internal/models/models.go:58-61`、`costconfig.go` |

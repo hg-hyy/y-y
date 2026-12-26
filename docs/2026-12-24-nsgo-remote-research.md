@@ -18,7 +18,7 @@
 | 6 | **本机实测能构建能跑无头测试**：`go build ./...` 143 s 通过（含下载 nsgo/nsgo-media 依赖）；`go test ./...` 105 s，20 个 Go 包里 15 个 ok、3 个失败包（host 3 例、transfer 1 例、server 3 例） | 实测 | §5 原始输出 |
 | 7 | 失败分两类：host 的 3 例（`TestRestoreAfterEnd`/`BrokenStream`/`Kill`）**Windows 上确定性失败**，根因是测试桩 `fakeDisplay` 建了两个实例共享同一状态文件且互斥锁不共享（`host_test.go:168-171` 与 `:196`），读/写重命名竞态在 Windows 变共享冲突；transfer/server 的 4 例**满载时抖动**，单独重跑均 PASS。不是生产代码 bug | 实测 + 代码审读 | §5.2、§5.3 |
 | 8 | 依赖钉在 NSGo nightly 伪版本（`nsgo v0.7.1-nightly.20261222.0.20261223032243-0d43b84ea3bb`、`nsgo-media v0.2.1-0.20261218…`），changelog 原文「Require a nightly of NSGo 0.7.1」；FFmpeg 通过 nsgo-media 以 LGPL 2.1+ 共享库提供 | 代码审读 | `go.mod:6-9`、`changelog.d/require-nsgo-0-7.md` |
-| 9 | 与 yy 对照：yy 的远程是「盲中继（TLS 1.3 + 证书钉扎 + 设备 token + Ed25519 注册）」承载 agent 对话式接管；NSGo Remote 是「实时桌面视频流 + 输入注入」，完全没有加密层。两者可互补：NSGo Remote 的 host/server 可直接跑在 yy 已有的 TLS 隧道上 | 代码审读 + 实测 | `docs/remote-relay.md`；`host.Host.Serve(ctx, stream, …)` |
+| 9 | 与 yy 对照：yy 的远程是「盲中继（TLS 1.3 + 证书钉扎 + 设备 token + Ed25519 注册）」承载 agent 对话式接管；NSGo Remote 是「实时桌面视频流 + 输入注入」，完全没有加密层。两者可互补：NSGo Remote 的 host/server 可直接跑在 yy 已有的 TLS 隧道上 | 代码审读 + 实测 | `docs/_archive/implemented/remote-relay.md`；`host.Host.Serve(ctx, stream, …)` |
 | 10 | 许可：`LICENSE` 为 Apache-2.0（版权 ONEO）；随包 FFmpeg 为 LGPL 2.1+，各安装包需在 `THIRD_PARTY_NOTICES.txt` 列明 | 代码审读 | `LICENSE`、README |
 
 ## §1 调研口径
@@ -229,7 +229,7 @@ FAIL  server 25.728s      3 例：TestThrottledLink（恢复后 0.5 s 仅 17 帧
 | 在 nsgo-dev 生态里的位置 | 35 个公开仓之一，12★；与其并列的是 `nsgo-agio`（agent 宿主）、`nsgo-onegit`（Git 客户端）、`weft-app`（终端）、`nsgo-game` 等；NSGo Remote 是「NSGo 能做出真实重量级应用」的验证品之一 |
 | 开发节奏 | 最近一周 PR #60–#89 密集合并（12-17 一批 10+ 个，12-23/24 继续），协议/文档/模块路径都在 12-23 大变（`refactor!: move the module to github.com/nsgo-dev/nsgo-remote`）→ **模块路径与 API 仍在移动** |
 | 依赖链 | NSGo（nightly 伪版本）+ NSGo Media（FFmpeg 绑定，LGPL 2.1+ 共享库）+ purego；不直接依赖其他第三方（go.mod 除 NSGo 系外只有 purego 直接依赖） |
-| 文档风格 | 面向「已经懂网络的人」：`requirements.md` 先列 In/Out of scope；`security.md` 直说无认证无加密并给出 SSH/VPN/frp 三种推荐拓扑；中英 README/公共文档齐全 |
+| 文档风格 | 面向「已经懂网络的人」：`requirements.md` 先列 In/Out of scope；`2026-12-19-security.md` 直说无认证无加密并给出 SSH/VPN/frp 三种推荐拓扑；中英 README/公共文档齐全 |
 
 ## §7 对 yy 的对照与可借清单
 
@@ -238,7 +238,7 @@ FAIL  server 25.728s      3 例：TestThrottledLink（恢复后 0.5 s 仅 17 帧
 | 能力 | NSGo Remote | yy 现状（实测/审读） |
 |---|---|---|
 | 形态 | 远程桌面：看屏 + 控屏 + 传文件/剪贴板/声音 | 手机端「接管 yy agent 会话」（聊天/审批/会话列表），非屏幕流；`mobile` 3 个生产文件 1,254 行 |
-| 传输模型 | 只要求一条 `io.ReadWriteCloser`；默认直连 TCP `127.0.0.1:47100` | 盲中继 `yy-relay/1`（WS 隧道）+ 桌面 TLS 1.3 + 证书指纹钉扎 + 设备 token + Ed25519 主机注册/ticket；`docs/remote-relay.md` |
+| 传输模型 | 只要求一条 `io.ReadWriteCloser`；默认直连 TCP `127.0.0.1:47100` | 盲中继 `yy-relay/1`（WS 隧道）+ 桌面 TLS 1.3 + 证书指纹钉扎 + 设备 token + Ed25519 主机注册/ticket；`docs/_archive/implemented/remote-relay.md` |
 | 认证/加密 | **无**（明确交给 VPN/SSH/隧道） | 有：TLS 端到端 + 配对码 + 设备 token + 中继 keyHash/挑战-响应 |
 | 服务端平台 | Windows / macOS / Linux（GNOME/KDE portal、X11、wlroots） | 仅 Windows（`internal/desktop` 7 文件中 6 个 Windows 专属，`desktop_other.go` 25 行） |
 | 客户端平台 | Windows / macOS / Linux / iOS/iPadOS（Android #75 未做） | Android（MyGo）+ 桌面同机 |
@@ -258,10 +258,10 @@ FAIL  server 25.728s      3 例：TestThrottledLink（恢复后 0.5 s 仅 17 帧
 | 1 | **四车道发送队列**：输入/光标/控制 > 声音 > 画面 > 剪贴板/文件，按帧数限界；状态只留最新；指针合并仅在按键不变时；丢帧连同依赖帧一起丢到关键帧（`protocol.md` Send queue） | 若 yy 未来做手机看屏/远程操作，或任何「多路复用一条隧道」的功能（远程会话里同时推流+传文件），这套优先级与背压模型可避免大帧/大文件饿死点击 | 直接照搬车道划分与「按帧不限时」原则到 yy 的新协议文档 |
 | 2 | **协议兼容三规则**：可选能力用 capability 不占版本号；消息号永不复用；字段只追加尾部、读者跳过未知尾字节（`protocol.md` Compatibility） | yy 的 `yy-relay/1`、remote 协议演进时同样需要（当前版本演进策略未核实）；这套规则与 Protobuf 式兼容思路一致但更轻 | 抄进 yy 协议规范；给 `internal/remote`/`relayproto` 加兼容测试 |
 | 3 | **显示变更日志先行**：改模式前写 `display-journal.json`，恢复成功删、失败留待下次，崩溃重启时先恢复再服务（`display.md` Restoring；`internal/display/journal.go`） | yy 若做「手机看屏跟随窗口尺寸」必然要动分辨率；这是保证不把用户显示器留在异常模式的唯一可靠办法 | 采用「写日志→改→恢复→删日志」状态机；Windows 用 `ChangeDisplaySettingsEx` 不写注册表这一细节也照抄 |
-| 4 | **服务端强制只读 + 不可信文件名**：不依赖对端自觉；路径穿越拒绝、重名另起、取消/断流删半成品（`security.md`；`protocol.md` Read-only / Clipboard and files） | yy 的工具沙箱已有写外判定（`internal/guard`），但远端的文件落地/剪贴板写入若未来出现，可直接套用这套不变量 | 写进 yy 远程功能的安全不变量清单 |
+| 4 | **服务端强制只读 + 不可信文件名**：不依赖对端自觉；路径穿越拒绝、重名另起、取消/断流删半成品（`2026-12-19-security.md`；`protocol.md` Read-only / Clipboard and files） | yy 的工具沙箱已有写外判定（`internal/guard`），但远端的文件落地/剪贴板写入若未来出现，可直接套用这套不变量 | 写进 yy 远程功能的安全不变量清单 |
 | 5 | **可选 Windows HID 驱动（UMDF 2 + VHF，无内核代码）**：自签机器证书、私钥即毁；HID 路径下文本走剪贴板粘贴并回滚、安全桌面降级为逐字符键入（`winhid.md`） | yy 的 `desktop_mouse`/`desktop_keyboard` 工具同样会遇到拒绝 `SendInput` 的目标（游戏、安全软件、部分 UIA 失效应用）；若 yy 的桌面自动化需要更「像硬件」的注入，这是现成路线 | 先评估成本（WDK 构建 + 提权安装 + 证书信任），不急于落地；驱动契约版本化与「文本粘贴降级」两条可先借 |
 | 6 | **USB HID usage 键 + 独立文本 + 画面像素坐标 + 相对鼠标**（`protocol.md` Input） | 跨端输入若未来做，不必传递键盘布局映射；文本与按键分离适配 IME；相对模式适配游戏/3D | 抄输入模型 |
-| 7 | **RTT 用回显心跳而非时钟同步；自适应先码率后帧率**（`protocol.md` Liveness；`adapt` 目录） | yy 的 remote 心跳目前只是保活（25 s 两周期超时，`docs/remote-relay.md`）；加入回显时间戳可在不依赖时钟的前提下测 RTT，用于弱网策略 | 在 yy 现有心跳消息里追加 `echo/held` 字段即可（按兼容规则追加尾部） |
+| 7 | **RTT 用回显心跳而非时钟同步；自适应先码率后帧率**（`protocol.md` Liveness；`adapt` 目录） | yy 的 remote 心跳目前只是保活（25 s 两周期超时，`docs/_archive/implemented/remote-relay.md`）；加入回显时间戳可在不依赖时钟的前提下测 RTT，用于弱网策略 | 在 yy 现有心跳消息里追加 `echo/held` 字段即可（按兼容规则追加尾部） |
 | 8 | **把 host/server 做成不依赖 UI 的库**，协议跑在调用方给的流上（`ARCHITECTURE.md` 边界；`library.md`） | yy 的远程协议若也要被手机、CLI、MCP 复用，「核心不依赖 UI」是好边界；NSGo Remote 的 `host.Serve(ctx, stream, peer)` 接口证明可行 | 若 yy 做屏幕共享，可让屏幕服务 `Serve(stream)` 挂在 yy 现有 TLS 隧道上（认证加密都由 yy 通道提供） |
 | 9 | **测试策略**：无头内存流 + fake 后端；真机测试用环境变量门控；把延迟/绘制成本做成可跑的 benchmark 测试并写进文档 | yy 的 `internal/desktop` 只有 Windows 实现且测试覆盖低（约 51% 覆盖率）；可借鉴「fake 后端 + 真机门控」拆分 | 用于 yy 若新建屏幕/输入包时的测试骨架 |
 
@@ -290,7 +290,7 @@ FAIL  server 25.728s      3 例：TestThrottledLink（恢复后 0.5 s 仅 17 帧
 | # | 严重度 | 风险 | 证据 |
 |---|---|---|---|
 | 1 | 高 | 依赖 NSGo **nightly 伪版本**（`v0.7.1-nightly.20261222…-0d43b84ea3bb`），不是稳定 release；且 12-23 刚做模块路径破坏性迁移（`refactor!: move the module`），API/导入路径仍会变 | `go.mod:6-8`、`changelog.d/require-nsgo-0-7.md`、`git log` |
-| 2 | 中 | 默认无认证/无加密，若用户误把监听地址设为 `0.0.0.0` 且未开只读，能连到端口的人就能控制桌面；文档已提示但产品无强制（如非回环地址需二次确认） | `security.md`；`requirements.md` Out of scope |
+| 2 | 中 | 默认无认证/无加密，若用户误把监听地址设为 `0.0.0.0` 且未开只读，能连到端口的人就能控制桌面；文档已提示但产品无强制（如非回环地址需二次确认） | `2026-12-19-security.md`；`requirements.md` Out of scope |
 | 3 | 中 | Windows 无虚拟显示（需 IddCx 驱动与签名），分辨率只能「最接近」不能精确匹配；macOS 用了私有 API `CGVirtualDisplay`，系统更新可能失效 | `display.md` |
 | 4 | 中 | Windows 测试桩存在确定性失败（本次实测 3 例）；项目 CI 是否跑 Windows 未知（可能只在 macOS/Linux 跑无头测试），Windows 平台回归风险靠真机门控测试 | 实测 + 代码审读 |
 | 5 | 中 | 单维护者（ONEO 66/70 提交）；无 release、无 tag、无版本化安装包；仅 1 个 open issue 但 PR 数 30+ 在 10 天内合并完——当前研发密度极高，外部跟随成本高 | API + `git shortlog` |
@@ -313,10 +313,10 @@ FAIL  server 25.728s      3 例：TestThrottledLink（恢复后 0.5 s 仅 17 帧
 
 | # | 严重度 | 问题 | 证据 |
 |---|---|---|---|
-| P0-1 | 中 | yy 的 F1「远程接管」目前是 agent 会话接管（聊天/审批），**没有看屏/控屏画面链路**；若产品预期包括手机看到桌面画面或直接操作桌面，需要决定「自建流媒体」还是「把 NSGo Remote 的 host/server 挂在 yy 现有 TLS 隧道上」 | `docs/2026-12-24-remaining-work-plan.md:353` F1；`docs/remote-relay.md`；NSGo Remote `host.Serve(ctx, stream, …)` |
+| P0-1 | 中 | yy 的 F1「远程接管」目前是 agent 会话接管（聊天/审批），**没有看屏/控屏画面链路**；若产品预期包括手机看到桌面画面或直接操作桌面，需要决定「自建流媒体」还是「把 NSGo Remote 的 host/server 挂在 yy 现有 TLS 隧道上」 | `docs/2026-12-24-remaining-work-plan.md:353` F1；`docs/_archive/implemented/remote-relay.md`；NSGo Remote `host.Serve(ctx, stream, …)` |
 | P0-2 | 中 | yy 的 Windows 输入注入只有 `SendInput`（`desktop_windows_input.go:179`）与 UIA；遇到拒绝合成输入的应用无备选方案。NSGo Remote 的 VHF HID 驱动是同类问题的现成解法（但需提权安装与自签证书） | 实测 grep；`docs/architecture/winhid.md` |
-| P0-3 | 低 | yy 远程心跳只做保活（连续两周期丢失断开），没有 RTT 测量与弱网策略（无码率/帧率，因无流媒体）；若未来引入流媒体，`heartbeat` 回显字段 + 先码率后帧率的自适应策略可直接借鉴 | `docs/remote-relay.md` §1 心跳；`protocol.md` Liveness |
-| P0-4 | 低 | yy 自身协议（`yy-relay/1` 与 remote）的兼容演进规则未在文档中明确成文；NSGo Remote 的三条兼容规则可作模板，避免后续加字段/能力时破坏旧手机端 | `docs/remote-relay.md`；`docs/architecture/protocol.md` Compatibility |
+| P0-3 | 低 | yy 远程心跳只做保活（连续两周期丢失断开），没有 RTT 测量与弱网策略（无码率/帧率，因无流媒体）；若未来引入流媒体，`heartbeat` 回显字段 + 先码率后帧率的自适应策略可直接借鉴 | `docs/_archive/implemented/remote-relay.md` §1 心跳；`protocol.md` Liveness |
+| P0-4 | 低 | yy 自身协议（`yy-relay/1` 与 remote）的兼容演进规则未在文档中明确成文；NSGo Remote 的三条兼容规则可作模板，避免后续加字段/能力时破坏旧手机端 | `docs/_archive/implemented/remote-relay.md`；`docs/architecture/protocol.md` Compatibility |
 
 **确认没问题的部分**：① NSGo Remote 根模块在 Windows 上可构建（143 s）、15/20 个包无头测试全绿；② 其生产代码（传输/协议/显示日志/文件传输）不是本机失败的根因，3 个 host 失败是测试桩双实例竞态，transfer/server 4 例是负载时序抖动；③ 它的安全边界写得诚实明确（无认证无加密、默认环回、服务端强制只读、文件落盘不变量），没有夸大；④ 上游 NSGo 本轮我未修改，nsgo-remote 工作树保持干净。
 

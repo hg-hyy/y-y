@@ -4,7 +4,7 @@ description: Review recent bugs, rework and reverts, find shared root causes, an
 
 Review recent failures in this repository. Scope: $ARGUMENTS
 
-If no scope is given, use the last 30 commits and the newest entries of docs/handover-log.md.
+If no scope is given, use the last 30 commits and the newest entries of docs/2026-12-24-handover-log.md.
 
 1. List the real record: bugs, reverts, rework and repeated fixes. Cite each one with a commit hash or a log entry.
 2. Group them by shared root cause. One occurrence is noise; two or more is a pattern.

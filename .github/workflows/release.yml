@@ -80,7 +80,7 @@ jobs:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           if [ -z "$MYGO_UPDATER_PRIVATE_KEY" ]; then
-            echo "::error::The repository secret MYGO_UPDATER_PRIVATE_KEY is not set; see docs/release.md."
+            echo "::error::The repository secret MYGO_UPDATER_PRIVATE_KEY is not set; see docs/2026-12-19-release.md."
             exit 1
           fi
           go tool mygo build -platform "windows/amd64" -upload

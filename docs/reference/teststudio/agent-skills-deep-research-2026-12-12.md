@@ -1,6 +1,6 @@
 # addyosmani/agent-skills 深度调研（v0.6.19，2026-12-12）
 
-> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`yy-vs-teststudio-agent-compare.md`](../../yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
+> **快照说明**：本文为 TestStudio 仓库 2026-12-11 前后的调研摘录，只作历史参考、不随其后提交更新；最新源码级交叉验证见 [`2026-12-24-yy-vs-teststudio-agent-compare.md`](../../2026-12-24-yy-vs-teststudio-agent-compare.md) §20（2026-12-24，TS `11211f03`）。
 
 > 仓库：`C:\Users\hg-hy\Desktop\github\agent-skills`（origin `https://github.com/addyosmani/agent-skills.git`）
 > 拉取：`301b02b` → `57d90c8`，fast-forward，**150 个非合并提交**，新增 tag 0.6.16–0.6.19

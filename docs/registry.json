@@ -1,15 +1,15 @@
 [
   {
-    "path": "docs/port-design.md",
+    "path": "docs/2026-12-17-port-design.md",
     "status": "active",
     "title": "yy 移植设计方案 · 阶段目标 · 验收标准",
     "date": "2026-12-17",
     "topic": "design",
     "as_of": "56c47b8",
-    "note": "宪法：设计与阶段验收；口径声明（2026-12-19）改为引用 generated/facts.md、internal/toolsurface 组表与 next-phase-plan.md，历史数字标为历史"
+    "note": "宪法：设计与阶段验收；口径声明（2026-12-19）改为引用 generated/facts.md、internal/toolsurface 组表与 2026-12-19-next-phase-plan.md，历史数字标为历史"
   },
   {
-    "path": "docs/security.md",
+    "path": "docs/2026-12-19-security.md",
     "status": "active",
     "title": "yy 安全模型",
     "date": "2026-12-19",
@@ -18,7 +18,7 @@
     "note": "宪法：安全边界与诚实声明；2026-12-19 修正 §5 bash 行（workspace_write 下走 OS 沙箱）并确认 research 不可记住（G1）；P2 起按工具组改写（默认只挂核心组、tools.<group> 开关、旧配置一次性迁移）；P3 加外挂红线/脱敏与承诺锚点；P4 补 CI Gates 门禁与 golden 覆盖说明; 2026-12-19 增 §3.1 产物预览不受信任渲染面（yyart:// + Untrusted + CSP）与测试命令；§3.1 模型产物预览隔离与 commitment:artifact-untrusted-preview 锚点; P5 更新 hooks 7 事件、post_tool/pre_compact/matcher/timeout_seconds 与测试命令; 2026-12-19 增低完整性启动配置档（AppData\\LocalLow\\yy）说明与 internal/yyhome 测试命令；2026-12-21 加“同一文件夹同时只有一个聊天在写”：回合级工作区独占锁（internal/workspacelock，%LOCALAPPDATA%\\yy\\locks\\ws-*.lock）+ /undo 取同一把锁且跨聊天快照新鲜度拒绝；2026-12-21 再补 research/fanout 结果信封（状态/证据引用+读取时间/用量/工具清单，记录 JSON 带 envelope）；2026-12-22 加红线归一化（normalize.go、红线表 106 条、commitment:red-line 锚点）、/undo 未知文件移入 ~/.yy/undo-trash 回收目录、transcript 启动自愈（last_good 恢复/transcript.corrupt.json 另存 + fsync）"
   },
   {
-    "path": "docs/release.md",
+    "path": "docs/2026-12-19-release.md",
     "status": "active",
     "title": "发布与自动更新",
     "date": "2026-12-19",
@@ -27,7 +27,7 @@
     "note": "宪法：构建、签名、自动更新；2026-12-19 记录 v0.2.0 本地构建（未发布）与待人工走查项"
   },
   {
-    "path": "docs/roadmap.md",
+    "path": "docs/2026-12-17-roadmap.md",
     "status": "active",
     "title": "yy 后续开发路线图",
     "date": "2026-12-17",
@@ -36,7 +36,7 @@
     "note": "路线；§7.6 拆包改为 Phase 1–3a 已完成、剩余 Phase 4（2026-12-19）"
   },
   {
-    "path": "docs/docs-governance.md",
+    "path": "docs/2026-12-18-docs-governance.md",
     "status": "active",
     "title": "docs 治理方案 v2：借鉴 TestStudio 文档门禁 + yy 文档整理",
     "date": "2026-12-18",
@@ -45,16 +45,7 @@
     "note": "docs 目录的维护约定：命名规则、registry schema、门禁 D0–D13（已全部落地，D13 为正文数字不手写）、facts 生成器与 handover 切分"
   },
   {
-    "path": "docs/eval-set-design.md",
-    "status": "implemented",
-    "title": "yy Agent 评测集设计（2026-12-18）",
-    "date": "2026-12-18",
-    "topic": "eval-set",
-    "as_of": "9f4a483",
-    "note": "S1–S5 已落地（internal/eval：回放层 + OpenAIJudge）；文首现状注记更新（设计时 10 条，P4 后 40 条，含工具面与外挂面用例）"
-  },
-  {
-    "path": "docs/yy-vs-teststudio-agent-compare.md",
+    "path": "docs/2026-12-24-yy-vs-teststudio-agent-compare.md",
     "status": "active",
     "title": "yy × TestStudio：Agent 层交叉比对",
     "date": "2026-12-24",
@@ -63,33 +54,7 @@
     "note": "唯一权威对比文档（yy da0178f × TestStudio 11211f03）；新增 §20（20.1–20.14）2026-12-24 深度运行时交叉验证：同名 yy-api 消歧、6 处名不副实/默认值纠偏（Vector 无向量检索、shell 仅 Job Object、PII 与权限分类器实际默认开、yy 工具串行、备用模型 fallback 反转）、安全/上下文缓存/工具流水线/预算重试截断结局/防胡编/记忆压缩/观测评测逐层对照与优缺点表、映射 GAP-01..24 的双向借鉴路线；§20 优先于 §0–§19 历史快照"
   },
   {
-    "path": "docs/sandbox-rules-design.md",
-    "status": "implemented",
-    "title": "yy sandbox 规则设计：per-path × read/write/delete",
-    "date": "2026-12-17",
-    "topic": "sandbox-rules",
-    "as_of": "a1f1376",
-    "note": "规则表已落地"
-  },
-  {
-    "path": "docs/audit-report.md",
-    "status": "reference",
-    "title": "yy 安全与质量审计报告",
-    "date": "2026-12-17",
-    "topic": "audit-2026-12",
-    "as_of": "5319a8d",
-    "note": "对 5319a8d 的审计；N1–N12 已修复"
-  },
-  {
-    "path": "docs/adoption-plan.md",
-    "status": "reference",
-    "title": "yy 借鉴方案：从 Pi / ConeCode / FreeHand / cove 取什么，怎么落",
-    "date": "2026-12-17",
-    "topic": "adopt-plan",
-    "note": "决策依据；落地见 roadmap 与 handover"
-  },
-  {
-    "path": "docs/internal-app-optimization.md",
+    "path": "docs/2026-12-16-internal-app-optimization.md",
     "status": "reference",
     "title": "internal/app 优化方案（yy）",
     "date": "2026-12-16",
@@ -98,7 +63,7 @@
     "note": "基线为 6080193；现状以 facts 为准"
   },
   {
-    "path": "docs/mygo-research.md",
+    "path": "docs/2026-12-16-mygo-research.md",
     "status": "reference",
     "title": "MyGo 生态工作区调研报告",
     "date": "2026-12-16",
@@ -106,7 +71,7 @@
     "note": "冻结调研"
   },
   {
-    "path": "docs/harness-research.md",
+    "path": "docs/2026-12-16-harness-research.md",
     "status": "reference",
     "title": "harness.md —— 最小 harness 与重 harness：FreeHand 与 AF-Go 的逐条对照",
     "date": "2026-12-16",
@@ -114,47 +79,7 @@
     "note": "冻结调研"
   },
   {
-    "path": "docs/pi-research.md",
-    "status": "reference",
-    "title": "Pi 深度调研报告",
-    "date": "2026-12-17",
-    "topic": "research-pi",
-    "note": "冻结调研"
-  },
-  {
-    "path": "docs/conecode-research.md",
-    "status": "reference",
-    "title": "ConeCode 深度调研报告",
-    "date": "2026-12-17",
-    "topic": "research-conecode",
-    "note": "冻结调研"
-  },
-  {
-    "path": "docs/antigravity-research.md",
-    "status": "reference",
-    "title": "Google Antigravity 深度调研",
-    "date": "2026-12-17",
-    "topic": "research-antigravity",
-    "note": "冻结调研"
-  },
-  {
-    "path": "docs/claude-code-best-practice-research.md",
-    "status": "reference",
-    "title": "claude-code-best-practice 深度调研报告",
-    "date": "2026-12-17",
-    "topic": "research-ccbp",
-    "note": "冻结调研"
-  },
-  {
-    "path": "docs/agent-memory-context-research.md",
-    "status": "reference",
-    "title": "Agent 记忆与上下文：GitHub 优质仓库调研",
-    "date": "2026-12-17",
-    "topic": "research-memory",
-    "note": "冻结调研；长期记忆依据"
-  },
-  {
-    "path": "docs/handover.md",
+    "path": "docs/2026-12-24-handover.md",
     "status": "active",
     "title": "yy 交接文档（当前状态）",
     "date": "2026-12-24",
@@ -163,7 +88,7 @@
     "note": "当前状态与入口；§2 补至 2026-12-24 第 20 条（§131 搜索 v2 与 CI 门禁、§132 shell note 收尾、§133 审查报告 4 Major/6 Warning/4 Suggestion 全量修复 09a3b53 与长期记忆评估 127e1a2），§3 未完成工作按发布→产品缺口→体系→工程债重排（3.2 长期记忆指向 memory-retrieval-evaluation 的 B1–B6），历史范围 §1–§133；2026-12-24 补 §3.4 CI 红灯与 §3.5 下一步排序（TestStudio 交叉验证后真收益/条件收益/不做/门禁口径）"
   },
   {
-    "path": "docs/handover-log.md",
+    "path": "docs/2026-12-24-handover-log.md",
     "status": "log",
     "title": "yy 交接日志（历史批次，只追加）",
     "date": "2026-12-24",
@@ -283,16 +208,7 @@
     "note": "TestStudio docs 复制（冻结参考，正文未改）"
   },
   {
-    "path": "docs/kubai-icons-usage-report.md",
-    "status": "reference",
-    "title": "Kubai Icons 在 yy / MyGo 中的使用报告：体积与可用性实测",
-    "date": "2026-12-18",
-    "topic": "research-kubai-icons",
-    "as_of": "1a6249b",
-    "note": "冻结测量：JS 打包 / 静态 SVG / go:embed 三种口径的体积数据与 MyGo filter 限制"
-  },
-  {
-    "path": "docs/liquid-glass-feasibility-report.md",
+    "path": "docs/2026-12-18-liquid-glass-feasibility-report.md",
     "status": "reference",
     "title": "Liquid Glass 组件库在 MyGo 上的可行性报告",
     "date": "2026-12-18",
@@ -301,25 +217,7 @@
     "note": "冻结测量：plugins/glass 能力面、D3D11 一致性、Merge 行为、21 组件映射、§3.5 输入框发送/停止原型（docs/assets）、§3.6 成本模型（体积归因：1.42 MB 编译器 + 0.1 MB 材质；帧耗 12 ms/块；启动 +9 ms）"
   },
   {
-    "path": "docs/windows-agent-toolkit-spec.md",
-    "status": "reference",
-    "title": "windows-agent-toolkit 规格说明（Spec v0.3.0 draft）",
-    "date": "2026-12-18",
-    "topic": "spec-windows-agent-toolkit",
-    "as_of": "1a6249b",
-    "note": "草案规格；评审见 windows-agent-toolkit-spec-review.md；yy 只借鉴收敛后的 v1 桌面能力"
-  },
-  {
-    "path": "docs/windows-agent-toolkit-spec-review.md",
-    "status": "reference",
-    "title": "评审：windows-agent-toolkit-spec v0.3.0",
-    "date": "2026-12-18",
-    "topic": "spec-windows-agent-toolkit-review",
-    "as_of": "1a6249b",
-    "note": "逐节评审：S1–S7 结构问题、B1–B18 契约 bug、v1 范围建议"
-  },
-  {
-    "path": "docs/agent-discipline-memory-token-design.md",
+    "path": "docs/2026-12-18-agent-discipline-memory-token-design.md",
     "status": "reference",
     "title": "错误→纪律、任务→记忆、token 预算：agent 自改进机制设计",
     "date": "2026-12-18",
@@ -328,7 +226,7 @@
     "note": "设计草案；轻量部分（工作记忆日文件、第一层上限/淘汰、4 项度量）已落地，见 handover"
   },
   {
-    "path": "docs/sandbox.md",
+    "path": "docs/2026-12-18-sandbox.md",
     "status": "reference",
     "title": "Agent Sandbox 的七道锁：一篇推文的干货提炼",
     "date": "2026-12-18",
@@ -337,7 +235,7 @@
     "note": "调研：七层沙箱防线（进程组/环境变量/Mount+Namespace/bwrap/断网+出口代理/OverlayFS）；第八节为 yy 的实现对照（Windows Low 完整性令牌 + Low/隐藏标签，Linux Landlock，代理软阻断，Fail-Closed 探针）与已知边界"
   },
   {
-    "path": "docs/dbx.md",
+    "path": "docs/2026-12-19-dbx.md",
     "status": "active",
     "title": "DBX 接入 yy：数据库操作指南",
     "date": "2026-12-19",
@@ -346,7 +244,7 @@
     "note": "外部集成指南：MCP / CLI / Skill 三条路线、权限双闸门、坑与验证清单；DBX 命令以官方文档为准，本机尚未端到端验证（2026-12-19 按 2894f60 核对行号与 CLI 语法）"
   },
   {
-    "path": "docs/agent-desktop-research.md",
+    "path": "docs/2026-12-19-agent-desktop-research.md",
     "status": "reference",
     "title": "agent-desktop 调研与 yy 缺口分析",
     "date": "2026-12-19",
@@ -355,7 +253,7 @@
     "note": "调研 vercel-labs/agent-desktop v1.4.1（61 命令/三平台/refs+actionability+delivery 语义）；yy 已有 9 个 Windows desktop 工具与 6 个 browser 工具；给出 G1–G10 缺口与 MCP/CLI/FFI/自研四路线"
   },
   {
-    "path": "docs/corecoder-research.md",
+    "path": "docs/2026-12-19-corecoder-research.md",
     "status": "reference",
     "title": "CoreCoder 调研与 yy 缺口分析",
     "date": "2026-12-19",
@@ -364,7 +262,7 @@
     "note": "调研 he-yufeng/CoreCoder v0.42.0（4,964 行极简 coding agent）；对比 yy 43 工具/48.8k 行；缺口 G1–G8 与 P0/P1/P2 方案；2026-12-19 按 8e692f0 复核：G1/G4/G6/G7 已收窄（pre_tool、extensions.todo、headless -p/-c/--json、models.json 价目表覆盖），仍缺 G2 三层压缩、G3 coder 子代理、G5 bash cwd 跟踪、G8 provider 广度"
   },
   {
-    "path": "docs/deepseek-harness-research.md",
+    "path": "docs/2026-12-19-deepseek-harness-research.md",
     "status": "reference",
     "title": "DeepSeek Harness 深度调研：作为 yy 核心参考标准的全方位对比",
     "date": "2026-12-19",
@@ -373,7 +271,7 @@
     "note": "调研 dsh v0.3.0-rc.4（1.87M 行 TS / 447 包 / 86 工具 / 2,970 测试文件）；提炼十条准则与 15 项缺口（G1–G15），给 P0–P2 采纳路线与不照搬清单；未实跑，dsh 自述未安全审计；yy 测试数已复核"
   },
   {
-    "path": "docs/deepseek-harness-computer-use.md",
+    "path": "docs/2026-12-19-deepseek-harness-computer-use.md",
     "status": "reference",
     "title": "DeepSeek Harness 0.3.0 Computer Use 深度调研与核心对比",
     "date": "2026-12-19",
@@ -391,16 +289,16 @@
     "note": "X 推文原文与中文翻译 + 两张流程图；提炼四个可迁移设计（规格先行、一 issue 一 PR + worktree/TDD、附证据开 PR + CI 看守、按路径风险分级且裁判不可自审、retro 变自动检查）；对应落地见 scripts/auto-pr/ 与 .agents/skills/auto-pr*"
   },
   {
-    "path": "docs/rsi.md",
+    "path": "docs/2026-12-19-rsi.md",
     "status": "reference",
     "title": "RSI 全景：定义、论文脉络与一个真实实现",
     "date": "2026-12-19",
     "topic": "research-rsi",
     "as_of": "cab7726",
-    "note": "调研资料汇总（已并入原 rsi-paper-landscape.md）：RSI 三道关/四级阶梯/五条自测题、172 method 论文全景（2026-12-17 快照）、ConeCode 的 RSI 子系统拆解与落地清单"
+    "note": "调研资料汇总（已并入原 _archive/outdated/rsi-paper-landscape-2026-12-19.md）：RSI 三道关/四级阶梯/五条自测题、172 method 论文全景（2026-12-17 快照）、ConeCode 的 RSI 子系统拆解与落地清单"
   },
   {
-    "path": "docs/agent-desktop-integration-plan.md",
+    "path": "docs/2026-12-19-agent-desktop-integration-plan.md",
     "status": "todo",
     "title": "agent-desktop P0 接入方案：只读 MCP + 参数红线 + 关停原生桌面工具",
     "date": "2026-12-19",
@@ -409,7 +307,7 @@
     "note": "P0 接入步骤：yy mcp add 只读、Mount MCP tools、关 7 留 2 的原生工具、policy.Explain 解包网关/compact 的参数红线、Label/审计脱敏；3–4 天；未实跑；§2.4 记录 CLI vs MCP 决策（--read-only 仅 MCP、Low 完整性 bash 受 UIPI、PowerShell @ 引用、CLI daemon 活不过一次 bash 调用）；policy 预算 prod 1683/1683、test 883/883（余量 0）"
   },
   {
-    "path": "docs/browser-use-research.md",
+    "path": "docs/2026-12-19-browser-use-research.md",
     "status": "reference",
     "title": "browser-use 调研：yy 要不要走“和 computer use 一样”的接法",
     "date": "2026-12-19",
@@ -418,16 +316,7 @@
     "note": "调研 browser-use v1.0.12（15,428 行 Python；1.0 MCP 只暴露 browser_exec 等 4 工具，旧结构化工具已删）；对比 yy 右面板 WebView 6 工具；结论：通用浏览器用 Playwright CLI + skills（官方推荐）而非 browser-use，但 yy 每次 bash 一个 KILL_ON_JOB_CLOSE 的 Job Object，CLI daemon 活不过一次调用（v0.1.26 实测），落地需 Playwright MCP --persistent 或 yy 常驻载体；browser-use 仅按需委派"
   },
   {
-    "path": "docs/docs-code-gap-audit.md",
-    "status": "reference",
-    "title": "docs × 源码交叉验证：文档缺口清单",
-    "date": "2026-12-19",
-    "topic": "audit-docs-code",
-    "as_of": "ee31c84",
-    "note": "抽查 20 条断言：15 条一致、7 处不符（G1–G7）；2026-12-19 勘误 3 处并补 2 处漏项，G1–G7 全部修复/勘误（P1 落地）"
-  },
-  {
-    "path": "docs/next-phase-plan.md",
+    "path": "docs/2026-12-19-2026-12-19-next-phase-plan.md",
     "status": "active",
     "title": "yy 下阶段开发计划：阶段目标与验收标准",
     "date": "2026-12-19",
@@ -436,16 +325,7 @@
     "note": "P0 决策门（已确认 D-1=A 极简默认、D-2=A 新默认迁移）、P1 安全止血与文档真实化（已完成）、P2 工具面单一真源与默认极简（已完成）、P3 外挂化治理（已完成）、P4 评测与门禁（已完成，含完成记录）、P5 能力补齐（已完成，含完成记录）、P6 发布验收（本地部分已完成，含完成记录）；含不做清单"
   },
   {
-    "path": "docs/artifact-preview-design.md",
-    "status": "implemented",
-    "title": "Artifact 预览与安全渲染面：设计与实现",
-    "date": "2026-12-19",
-    "topic": "artifact-preview",
-    "as_of": "493aab8",
-    "note": "Artifact 预览与不受信任渲染面（yyart:// + PageOptions.Untrusted + CSP + 版本列表）已实现并按审计修复：独立预览 WebView、地址栏只认本地 HTML（SVG 不进可信浏览器）、自动重载、最多 6 个轮前版本（worktree/撤销过滤）、测试钉住 Untrusted 与 handler 边界；产品边界按 product-discipline.md 审计；P2 分享/React 编译不做"
-  },
-  {
-    "path": "docs/product-discipline.md",
+    "path": "docs/2026-12-19-product-discipline.md",
     "status": "active",
     "title": "yy 产品纪律：目标、漂移轴与需求准入审计",
     "date": "2026-12-19",
@@ -454,40 +334,13 @@
     "note": "产品宪法：极简内核 + 外挂工具组（默认只开核心组）、漂移轴、需求准入审计清单（目标漂移 + 安全风险 + 成本 + 删/并/下线清单 + 结论）、安全风险审计项、删/并/下线清单规则、PR 模板与 archtest 门禁（TestProductCoreGate）"
   },
   {
-    "path": "docs/provider-breadth-evaluation.md",
-    "status": "reference",
-    "title": "Provider 广度评估：非 OpenAI 兼容接口（G8）",
-    "date": "2026-12-19",
-    "topic": "research-provider-breadth",
-    "as_of": "b551181",
-    "note": "一页评估：yy 现仅支持 OpenAI Chat Completions 兼容接口（含兼容网关）；非兼容接口需协议/计费/鉴权/评测适配；结论本阶段不做（reject），给出触发条件与最小路径"
-  },
-  {
-    "path": "docs/size-startup-mobile-research.md",
+    "path": "docs/2026-12-20-size-startup-mobile-research.md",
     "status": "reference",
     "title": "yy 体积、启动速度与手机端可行性实测",
     "date": "2026-12-20",
     "topic": "research-size-startup-mobile",
     "as_of": "4131552",
     "note": "冻结实测（Windows 10 / go1.27.5 / MyGo beta.13）：体积构成（元数据 45.8%）、去 goja 实测 -14.9 MB、UPX +1.6 s 否决、启动阶段分解（会话 56 ms / 首聊 67 ms / 首帧 104 ms）、iOS/Android 构建阻塞与三条落地路线；未做真机与首帧内部归因"
-  },
-  {
-    "path": "docs/remote-control-plan.md",
-    "status": "implemented",
-    "title": "yy 远程接管方案：设计、安全与开发计划（方案 A：GUI 当宿主）",
-    "date": "2026-12-20",
-    "topic": "remote-control",
-    "as_of": "4131552",
-    "note": "已开工：D1–D9 冻结为 A；P0/P1/P2 代码与自动化验收完成，P3 只读跟随完成；Android 客户端 mobile/（yy 远程 0.2.0 APK 已出，调试签名）+ internal/remoteclient；真机走查/抓包/演练待人工；P3 其余与 §11 差距见文档"
-  },
-  {
-    "path": "docs/2026-12-20-long-running-harness-gap.md",
-    "status": "reference",
-    "title": "长程 Agent Harness 工程清单 × yy 现状对照（分层记忆 / 状态快照 / 幂等恢复）",
-    "date": "2026-12-20",
-    "topic": "research-long-running-harness",
-    "as_of": "4131552",
-    "note": "材料要点逐条对到源码（已交叉验证，§10）：27 项对照矩阵 + P0 四缺口（Tiers 默认关 / run_script 与 prune 未外置 / 幂等键=CallID 且空 ID 无保护 / 无 run 级 checkpoint）；更正\"无输出外置\"\"WithTimeout 仅两处\"等 16 处；§8 的 todo 重启、CallID、golden、MCP 审计、沙箱关闭策略已核实；含 §6 外部参考与 S1-S4；2026-12-20 晚已补：§8-4 20k 输出 prune 实测 5871→822 token（省 86%），44-tiers-prune golden 覆盖 prune 层，TranscriptNotContains 断言"
   },
   {
     "path": "docs/2026-12-20-rustxng-integration.md",
@@ -497,69 +350,6 @@
     "topic": "research-rustxng",
     "as_of": "4131552",
     "note": "实测（本机构建 Windows release 28.1 MB / 15m32s、启动 222 ms、RSS 11 MB、38 个 keyless 引擎、MCP 4 工具）：可用但只作补充检索层——无百度/必应、中文实测不相关；有代理即禁用页面抓取（原文 page reads are unavailable with configured proxies）；AGPL-3.0 分发义务；三条接入路线 A(MCP 零代码)/B(边车)/B′(DDG 适配壳)，C 直接换 endpoint 不可行"
-  },
-  {
-    "path": "docs/2026-12-20-side-chat-design.md",
-    "status": "implemented",
-    "title": "yy /side 设计草案：旁支会话（复用 research 骨架 + 主线上下文裁剪）",
-    "date": "2026-12-20",
-    "topic": "side-chat",
-    "as_of": "4131552",
-    "note": "裁剪版 v1 已落地（见文末 §13 落地记录）：compact.Seed 四段简报（6000 token 默认配额、硬锚点不裁、增量裁剪）+ /side [question|off] 隐藏临时会话（注册在 a.convs 内、side 标记过滤列表与恢复、meta.side 启动清理、独立只读代理 researchToolPool + readOnlyGate 失败即拒、5 分钟墙钟、不压缩不快照）+ 顶部横幅与资源管理器入口；未做：/side status、side-*.json 审计文件、Esc 关闭、写权限与审批排队（v2）"
-  },
-  {
-    "path": "docs/2026-12-20-multi-agent-cost-benefit.md",
-    "status": "reference",
-    "title": "多 Agent 的必要性与收益评估（成本/墙钟公式 + yy 三档建议）",
-    "date": "2026-12-20",
-    "topic": "multi-agent-cost-benefit",
-    "as_of": "4131552",
-    "note": "结论：多 Agent 非必需，是花 token 换上下文隔离/并行墙钟/独立视角；给出墙钟 T=max(分支)+串行、成本 C≈Σ(共享+任务)、可靠性 ∏p×∏交接 三组公式与算例（算例数字取自公开长图文示例，非实测）；yy 判 T0 单 agent 保持、T1 只读并行探查值得做、T2 可写 worker/swarm 暂缓（前置：内容级幂等/Run checkpoint/单写者锁/逐步 trace/结果信封）；含 6 项未验证。§8 核验记录已补（框架同轮工具调用默认串行、yy 未开启 AllowConcurrentInvocations；四处现状已更新）；T1 已落地 fanout 工具（§9：questions[1..3]、工具内并发 3、每支独立 10 次预算与 90s 超时、总 200s、默认 4000 字符/项、合并正文 ≤12000、失败项隔离、与 research 同组挂载）"
-  },
-  {
-    "path": "docs/2026-12-20-eval-verification-gap.md",
-    "status": "reference",
-    "title": "《Testing for coding agents》五条验证判据 × yy eval 与 golden 集对照",
-    "date": "2026-12-20",
-    "topic": "eval-verification-gap",
-    "as_of": "4131552",
-    "note": "五条判据逐条判定：eval 侧满足 ②④（三态 verdict、scripted+fingerprint+按指纹 baseline）、半满足 ①⑤（TestGoldenEval 实测 77.3 s/40 例=1.9 s/例，Run 串行且无 per-case 超时）、弱在 ③（fail-fast 只报首个差异、Detail 不截断）；agent 侧几乎空缺（yy.md 13 行无验证要求、无 verify 工具、bash 20k 中段截断会吞错误）。三个 P0：eval 无生产入口（仅测试调用）、golden 40 例零覆盖编码→验证、agent 侧无入口；含 P0/P1/P2 改进清单与 5 项未验证；2026-12-20 晚落地（§8）：yy.md 增验证指令（1600 预算内）、bash 截断改保尾（TruncateTail）、3 条编码→验证 golden（41–43，Sandbox=off）、只读 yy eval 子命令（生产版 evalRunner，0/1/2 退出码）；台账加 WrittenSince 允许改文件后重跑同一验证命令；TestGoldenEval 本机约 250 s；2026-12-20 晚第二批 P1：Check 聚合差异≤8、Detail 截断 4k、Run per-case 60s/总 10min 超时预算；仅剩 P2"
-  },
-  {
-    "path": "docs/2026-12-20-adversarial-review.md",
-    "status": "reference",
-    "title": "yy 对抗性审查（第三方测试工程师视角，F1–F10）",
-    "date": "2026-12-20",
-    "topic": "adversarial-review",
-    "as_of": "27a7886",
-    "note": "六个包（policy/approval/snapshot/compact/limits/eval）对抗性审查，含 4 段可复跑探针与逐字原始输出。F1 Critical：默认 Auto+workspace_write 下 find / -delete、xargs rm -rf、rm -rf .、Clear-Disk、Format-Volume 全部 ALLOW 无提示（红线表只覆盖已知写法，测试遍历表本身属自证）。F2 High：2MB+ 文件使该回合快照失败仅日志，undo 回退旧快照后删掉 build.bin 与 new.txt（复测于 34d1684 仍成立）。F3 静默降级；F4 eval 指纹不含框架/工具版本；F8 prune 标记字节当 chars。F5/F6/F7/F10 已在 34d1684 修复并注明证据；含 5 项未验证（OS 沙箱是否挡 find -delete、MCP depth>2 放行等）；2026-12-21 `27a7886` 修复批次：F1/F2/F3/F4/F8/F9（删聊天路径）/F10（eval -repeat 接 Variance）全部落地，状态列与 §7 修复复核已更新"
-  },
-  {
-    "path": "docs/2026-12-20-adversarial-review-2.md",
-    "status": "reference",
-    "title": "yy 对抗性审查（第二轮：测试盲区与新缺口 A1–A7）",
-    "date": "2026-12-20",
-    "topic": "adversarial-review",
-    "as_of": "27a7886",
-    "note": "第二轮审查（5 个探针包）：A1 Critical $USERPROFILE/${USERPROFILE} 写法同时绕过红线与写外判定；A2 High ShellWritesOutside 漏判（$USERPROFILE、heredoc、dd of=、stdin 解释器写）；A3 junction 下 CheckWrite 放行新路径；A4 TruncateMiddle 小 max 超限；A5 compact 字节/rune 混用；A6 worktree 风险检查 fail-open；A7 黑名单未签名/损坏 fail-open 与 /devices 环回假设。2026-12-21 `27a7886` 修复批次：A1–A7 全部落地（变量归一化、shell 写外补全、Windows 句柄解析 junction、TruncateMiddle 兜底、rune 统一计数、worktree 风险未知拒绝 + 删聊天保留未合并/未提交工作树、黑名单 last-good 签名副本 fail-closed + /devices 环回注释），并同步修复第一轮 F1/F2/F3/F4/F8/F9/F10；含回归/属性测试与 golden 基线重录；状态列与 §5 修复复核已更新"
-  },
-  {
-    "path": "docs/2026-12-20-multi-agent-gap-matrix.md",
-    "status": "reference",
-    "title": "Multi-Agent 架构 40 要点 × yy 缺口矩阵（英文原版 / 中文整理版 / yy 现状）",
-    "date": "2026-12-20",
-    "topic": "multi-agent-gap-matrix",
-    "as_of": "6faf4a7",
-    "note": "三列对照：33 个分节要点（P1 A–F 6 / P2 3 / P3 4 / P4 3 / P5 4 / P6 4 / P7 6 / P8 3）+ 7 条贯穿判据 = 40 行，逐行给 yy file:line 与判定。结论：6 项已对齐（三层状态/上下文组装/幂等去重/崩溃恢复/取消传播/评估入口）、7 项部分、8 项完全缺失——编排层（planner/DAG/scheduler/aggregator）、任务契约、结果信封、agent 间通信、补偿、per-role 权限与模型、跨聊天写保护、span 级 trace。含 P0/P1/P2 缺口清单与 4 项未验证；定稿时 HEAD 由 34d1684 前进到 27a7886，6 类破坏写法已 DENY（实测），#31 已改写；2026-12-21 在 984322a 之上补跨聊天写保护（工作区独占锁 + /undo 跨聊天拒绝）：#20 改判“部分（有互斥锁，无版本号）”，完全缺失 8→7 项，§3.1 移出该行并加注，§5 加未验证项，§6 同步；2026-12-21 再补 research/fanout 最小结果信封：#12、#35 改判部分，完全缺失 8→6，§3.1 移出结果信封行并加注，§5 加 2 条未验证，§6 同步；2026-12-21 本轮在 6faf4a7 之上补多 agent 六项机制（新叶子包 internal/orchestrator：任务契约/DAG 固定流程/任务表状态机与消息/角色/span/调度器与 saga 补偿，internal/app/orchestrate.go 接入 research 与 fanout）：#2/#4/#7/#8/#10/#11/#14/#15/#16/#26/#32 改判基本齐或部分，#20/#21/#23/#24/#25 补注，完全缺失 6→0，§3.1 改为剩余 P2/P3 缺口并逐项加注，§5 增 3 条未验证，§6 更新"
-  },
-  {
-    "path": "docs/remote-relay.md",
-    "status": "implemented",
-    "title": "yy 盲中继 yy-relay/1（最小版）：协议、安全模型与使用",
-    "date": "2026-12-21",
-    "topic": "remote-relay",
-    "as_of": "586a909",
-    "note": "最小版已落地：internal/relayproto（协议）、internal/relay（中继服务端：keyHash 索引、Ed25519 挑战-响应注册、可选 RELAY_TOKEN、一次性 20s ticket、二进制透明转发、心跳 25s 两周期超时、替旧 4003、配额 4029）、internal/relaytunnel（WS↔net.Conn）、internal/relayclient（桌面主机代理与 ~/.yy/relay.json 身份）、cmd/yyrelay（独立中继）、internal/remote（ForceTLS、配对广告 relay/host、隧道监听器 RemoteAddr=relay-tunnel 不获环回信任）、internal/remoteclient（直连 800ms 探测回退中继、端到端指纹钉扎）、internal/app（设置卡片中继字段、令牌密封进 auth.json）、mobile（配对页中继字段与保存重连）；中继看不到明文（TLS 1.3 端到端，不引入 Noise）；不做 WebRTC/ICE/STUN/TURN、房间、广播、持久化；未在真实公网中继实测。§5 使用含三种外网接入方案：A 自建 yyrelay（VPS + Caddy/nginx 或 -tls-cert）、B Cloudflare Tunnel + 本机 yyrelay（ingress 指向 127.0.0.1:8787，不直代 8765）、C Tailscale 直连（监听绑 Tailscale IP、防火墙只放行 100.64.0.0/10、不经中继、不要 tailscale serve）；本机已用 B 跑通公网注册验证"
   },
   {
     "path": "docs/2026-12-20-dsh-go-mobile-gap.md",
@@ -580,15 +370,6 @@
     "note": "读 dsh-Go（Flutter 多端客户端，AGPL-3.0）设计文档与 app/lib/ui 源码，对照 yy 桌面 internal/app + internal/ui/kit 与 mobile/。许可：只借思想/度量/规范/数据结构，不搬代码素材字体。现状：internal/app 对 MyGo 动效 API 零调用（markdown.Stream 自带显现节奏）；kit/theme.go 十四组 hex 硬编码；状态区三行纯文字；聊天正文无行内凭据遮挡；internal/app 已用 ui.NewTester 但未用 Tester.Stats 计数预算。清单：P0 六项（动效 token、按压/复制变对勾、流式光标、空状态卡、数字格式与上下文分档、行内凭据遮挡）＋计数预算测试；P1 过程呈现（StreamRow 几何、工具行内联展开、思考三行实时窗口、活动条、轨迹瀑布、改动卡、长文本截断、统一长按菜单、待办条）；P2 体系（对比度守卫与主题包、角色化图标、设置索引、风险三档、玻璃层）；P3 重投入（dsh-ui 可视化回复 v1 只读卡/v2 交互卡立项评估，dsh-app HTML 小应用不做，触感音效，特效克制规则）。省下的工作：MyGo ui/markdown 已内置流式未闭合补全、只更新尾块、代码块语言+Copy，stream_repair/markdown_split/code_block 标题条不移植。收益评估按感知/成本/风险/可验证四列给决策；动效性能：MyGo 保留式 + 分层脏标记 + GPU 局部重绘 + 空闲零帧，Transition 只有 Size 才布局不跑绑定，LivePose/LiveOpacity 绘制期不布局不跑绑定（M5 千盒子 0.23ms/帧），布局类/文本布局类每帧重排是坑；三条红线（持续动画只挂独立小元素、不对尺寸/字号做动画、Blur/Cache 图层内不放动画）＋减少动效兜底；7 项未验证（yy 本机帧耗时、WARP 回退、流式重绘范围等）；补充手机端深色主题调研：MyGo EventThemeChanged→systemTheme 链路已通、mobile 全用 s.Palette 无硬编码色；方案为 savedState.Theme + mygo.Theme.SetSource 三态、c.SetThemes(kit.LightTheme(), kit.DarkTheme()) 与桌面同色、SetDark(true) 补测试；§7 批次 3（项 17/18/21/22）已落地（2026-12-21）；项 15 待办条与项 19 设置索引已落地（2026-12-22，见 §7）"
   },
   {
-    "path": "docs/2026-12-21-tern-research.md",
-    "status": "reference",
-    "title": "Tern 调研：Rust 原生终端工作台（规模、架构七层与可借决策）",
-    "date": "2026-12-21",
-    "topic": "tern-research",
-    "as_of": "35a939a",
-    "note": "调研 D:\\github\\tern（stencil-hq/tern，1.0.1，HEAD 5803524，MIT）。实测规模：180.1 MB / 10,308 文件 / 4,746 个 .rs；Rust ≈245 万行（lib 1,451,712 + app 982,252 + sdk 20,004，rg -c \"^\"）；112 个 Cargo 包；14,441 处 #[test]/#[tokio::test]，retries=0；app/tern 705,641 行（daemon/server.rs 158 KB、script.rs 121 KB、state.rs 104 KB）；lib/ui 136,480、lib/term 96,465、tern-acpchat 34,190；docs/src 117 篇。定位：自研 retained UI + CSS + 文本 + 5 GPU 后端，无 WebView；shell/agent/git/文件/浏览器同为 block。架构七层：lib/term（kitty 兼容、terminfo 进程内）、daemon（每用户一进程；Windows 命名管道受保护 DACL + 首实例当锁 + peer SID 校验；daemon.state 0600 + panes/ 增量分片 + 后台写线程；Unix exec 原地升级不断 PTY；恢复按是否 quit 判定，支持 OSC 7577 程序自报 resume）、lib/ui+gfx、tern-surface（APC 内联，跨 ssh/tmux）、lib/net（QUIC 8376 → 中继 → 打洞 STUN/UPnP/NAT-PMP/PCP；Ed448+ML-DSA-44+X448 混合后量子，NodeId=SPKI SHA-256；tailscale.rs 读 LocalAPI/CLI 做 whois；remote doctor 逐项诊断）、lib/acp（ACP JSON-RPC 客户端，Claude Code/Codex/Copilot/Antigravity，厂商扩展 + 流量脱敏记录）、插件（Luau 双半 VM，2s/50ms/4ms 预算、256 MiB；沙箱仅防 bug 不防恶意；tern sandbox 按 tab 限资源，Windows Job Object，fail-closed）。六个可借决策：会话归守护进程、状态清单+分片异步落盘、程序自报 resume、可达性分层+自诊断、无头控制协议测 UI（虚拟时钟 + shot/dump/tree/pick/a11y/css reload）、retries=0 + Chrome oracle。yy 对照七行：会话持久/恢复语义/远程手机/Agent 接入/资源上限/UI 测试/体量（245 万行 vs 约 6 万行 Go，不可照搬）。未验证 6 项：移动端主体不在仓库（仅 22 个 Swift 扩展 + Android 脚本）、中继与推送网关属 Stencil 云服务、性能未复跑、7/13/73/43 为 README 自述、未逐模块审读、提交为快照。下一步三选：OSC 7577 式恢复、远程分层专项、yy ctl 控制协议"
-  },
-  {
     "path": "docs/2026-12-21-openworker-library-github.md",
     "status": "reference",
     "title": "OpenWorker 调研：资料库、调研报告与 GitHub 连接（yy 落地方案）",
@@ -607,33 +388,6 @@
     "note": "规定 yy 图标什么算合格，覆盖桌面 Windows、Android 遥控端、托盘、打包与文档用图。实测基线：icon.png 1024×1024 Format32bppArgb 四角 A=0 104,022 B 采样 923 色；tray.png 32×32 ARGB 四角 A=0 1,100 B 60 色；app.ico 6 条目（16/32/48/64 为 32bpp BMP，128/256 为 PNG 负载）55,177 B；rsrc_windows_amd64.syso 55,728 B；mobile/resources/icon.png 与桌面母版字节数相同（同一张图）。母版要求：1024 正方形 PNG RGBA sRGB、圆角 22.37% 烘进 alpha、主体 72–76%、最小特征 ≥64px、线宽 ≥2%、≤300 KB、≤3 语义色、禁投影/细线/尖角。尺寸规则：16/20/24 必须单独绘制（叶数≤5、无叶脉、枝干加粗 1.5–2×），32 可留 1 条 1px 叶脉，≥48 从母版缩。Windows：ICO 应含 16/20/24/32/48/64/128/256（现缺 20/24），≤64 BMP、≥128 PNG，四档任务栏与深浅主题都要验；改 ico 必须重建 syso（MyGo 检测到自带 syso 会跳过），而仓库无脚本、本机 rsrc/windres 均不在 PATH（缺口）。托盘应为 32 PNG 透明底单色 glyph，现状是缩小版 App 图标（60 色、紫底），16px 易混。Android：legacy mipmap 48–192；adaptive 前景 ≥432 且内容限中间 72/108=66.7%、背景纯色；mobile/mygo.json 仅配 splash 未配 adaptive；MyGo 未见 monochrome 主题图标字段。其他：Linux 仅交叉编译未打包；macOS 不发布（若发布由同一 PNG 生 icns 32–1024）；网页 favicon 暂无。验收 10 条含 ICO 自检脚本（解析 ICONDIR 打印档位/png/字节）。未验证 4 项：syso 内容是否即 app.ico、MyGo 是否支持 Android 13 主题图标、Linux 是否出包、20/24 档是否可由系统缩放替代。下一步：补 16/20/24 简化图、syso 重建进 justfile、托盘改单色、新 Logo 先出母版与简化版再走 5 步变更流程"
   },
   {
-    "path": "docs/2026-12-21-third-party-audit.md",
-    "status": "reference",
-    "title": "yy 第三方挑剔审查：红线拼写绕过、/undo 删用户文件、坏 transcript 静默空会话与门禁假绿",
-    "date": "2026-12-21",
-    "topic": "third-party-audit",
-    "as_of": "b564193",
-    "note": "以第三方测试工程师视角审查整个仓库（HEAD b564193，Windows 10 / Go 1.27.5），证据等级逐条标注。P0 三处实测：T1 红线按字符串拼写识别，12 条等价破坏命令（shutdown.exe、Stop-Computer、format.com、vssadmin delete shadows、[IO.Directory]::Delete(...,$true)、gci|Remove-Item -Force、gci|ri、cipher /w、fsutil usn deletejournal、Clear-Content 等）不触发红线——shutdown /s /t 0 是 DENY 而 shutdown.exe /s /t 0 是 ALLOW-SILENT；T2 /undo 把「快照里没有」的文件一律 os.Remove，包括用户手写进工作区的笔记（探针 FAIL，removed=[my-note.md]）；T3 transcript.json 解析失败时 Open 静默返回空会话，transcript.last_good.json 从不被 Open 读取（探针 FAIL）。P1：go test ./... 默认 10 分钟必红（internal/app 605s panic；TestGoldenEval 152s FAIL vs 孤立 179.89s PASS）；archtest 预算/facts 门禁自指且对未跟踪文件过敏（5 个探针文件即可全红，删除后 17.4s ok）；TestGoldenEval 每次真实拉起 28 次 go test ./... 子进程（3 用例×7 次×4 轮，单次 120s 上限）；golden 全部 sandbox:off，OS 沙箱不进 golden。P2：ws.Root==\"\" 时路径规则整段跳过（生产有 defaultWorkspaceDir 兜底，不可达）；writeAtomic 无 fsync 且写失败被静默丢弃；policy.MentionsSecrets 导出但无调用者；TestSecurityCommitments 15 个锚点无一覆盖红线。确认没问题：build/vet/gofmt 全绿、ossandbox 15 项 PASS、floor 规则拒绝读 .ssh/.aws/.yy 与写系统目录、规范写法红线 DENY、archtest 在 b564193 ok。含 4 个探针源码（跑完已移入回收站）与 6 项未验证"
-  },
-  {
-    "path": "docs/2026-12-22-worktree-task-gap.md",
-    "status": "reference",
-    "title": "WorkBuddy Worktree Task 对照 yy：逐条对照与 5 个差距的验收项",
-    "date": "2026-12-22",
-    "topic": "worktree-task-gap",
-    "as_of": "b810250",
-    "note": "对照 WorkBuddy 官方文档《Git 集成和并行开发》（抓取于 2026-12-22），把能力拆成两半：A 改主工作区 HEAD（建任务时显示/切换分支、未提交改动 Commit/Stash/Discard 三选一、失败整体回滚、远程分支自动建跟踪分支）、B 另开目录（Base Branch 选择器、workbuddy/{base}-{8hex} 自动分支、失败回滚、只读分支 Badge、按 3/7/14/30/60 天批量清理、满 25 个提示）。yy 现状逐条 16 行对照（HEAD b810250）：已具备独立目录 ~/.yy/worktrees/<sid>（worktree.go:25-31）、指定基线 /worktree <branch> [base]（198-207、298-307）、非 git 明确报错（232-239）、base 锁进 meta（store.go:65-67）、三态未合并风险检查（worktreestate.go:34-47，-1 视为风险）、机器级清单含无主目录（148-182）、meta HMAC 签名与目录归属校验（46-78）、workspacelock 同目录直接拒并提示开 worktree（workspacelock.go:1-7、app/workspacelock.go:56-60）——后四项强于对照文档。5 个差距及验收项：G4 创建失败不回滚（worktree.go:262-268 直接 return，验收含目录不存在/分支已删/worktree list 不含/同名重试成功四项断言）；G3 分支名手填（无自动命名，验收含 ^yy/[a-z0-9._-]+-[0-9a-f]{8}$ 正则、base 规范化、不重名）；G1 分支不可见（worktreeBranch 在 UI 零引用，验收含三态显示、hover 详情、点击复制、每回合至多一次 git 查询）；G2 无批量清理（days/cleanup/25 零命中，验收含三个 worktree 只删干净者、零值 created_at 归为未知跳过、-1 一律跳过）；G5 分支切换（建议不做，三条理由与最小验收若做）。另列不照搬项（云端/多仓/fork/25 硬上限）与 5 项未验证（created_at 零值占比、Badge 容器、worktree add 部分失败是否留目录、远程分支 upstream、WorkBuddy 未实测）"
-  },
-  {
-    "path": "docs/2026-12-22-diff-capability.md",
-    "status": "reference",
-    "title": "yy diff 能力评估：自研逐轮面板的现状、8 项短板与 git 数据源草案",
-    "date": "2026-12-22",
-    "topic": "diff-capability",
-    "as_of": "b810250",
-    "note": "评估 yy 的 diff 能力（HEAD b810250），结论：有自研面板，口径是「本次对话 × 逐文件 × 逐回合」，不是 git diff。已具备：/diff 命令（commands.go:169-205、chat.go:181）、Changes 为第 5 个面板标签（panel.go:53）、统一/分栏（diffview.go:27-31、333-349）、语法高亮（467-470）、词级内联高亮取 mygo 默认 DiffInlineWordAlt（mygo diffview.go:249-260）、双数据源=文件历史+回合快照（107-146、snapshot/changes.go:34-90）、逐次配对规则（171-223）、撤销上一轮（350、sessions.go:308+）、1 MiB/二进制/CRLF 兜底（35、38、273-305）、忽略 .git/.yy/node_modules 等（snapshot.go:41-48）。实测 go test -run TestDiffPanel|TestDiffTab 10 个用例全 PASS（21.8 s），internal/snapshot TestChanges ok。8 项短板：D1 无 git 数据源（rg 无 git diff 命中、工具表无 diff 工具）；D2 无整轮汇总与 +/- 统计；D3 diffMaxText 1 MiB 与快照 MaxFileBytes 2 MiB 不自洽；D4 不识别重命名（Deleted+Created）；D5 二进制只报有改动；D6 撤销仅整轮（viewer 的 hunk 动作未接）；D7 无相对初始版本合成 diff；D8 快照被跳过则整轮不可见（skip.go）。含诉求对照表、D1 补齐草案（loadGitDiffChanges/parseUnifiedDiff + 来源选择器，注意 runGit 60 s 超时与 --no-color -U3）与 4 项未验证"
-  },
-  {
     "path": "docs/2026-12-22-generative-ui-comparison.md",
     "status": "reference",
     "title": "生成式界面三列对照：OpenAI Intelligent UI / Google A2UI 1.0 / yy",
@@ -643,51 +397,6 @@
     "note": "对照两条生成式界面路线并给 yy 的落点（HEAD cace0ce）。核心分野：Google A2UI 1.0（Apache 2.0，2026-11 稳定版）是声明式协议——模型只发 createSurface/updateComponents/updateDataModel，组件由应用 catalog.json 掌握、模型禁写脚本与原始 CSS，安全靠目录与函数白名单（1.0 新增双向函数与 allowedCallers/requiresUserActivation），Express 紧凑格式官方 54 样本基准输入 token 10,980→6,000（−45.4%）、UI 代码输出 −63.2%/−67.3%，但各端版本不齐（Compose 0.9.1、Lynx 0.9）；OpenAI Intelligent UI（2026-12-18 官方博客）是可执行路线——模型写 Markdown+JSX（自研 box/text 原语）+JavaScript，服务端编译、客户端运行时（自研 reconciler、跨更新保持组件 state）、平台原生渲染器三段，观感靠组件默认值兜底，安全靠沙箱+受限 API+Daybreak 红队。三个关键分歧（能否执行/谁掌握观感/谁保证安全）yy 全选 A2UI 侧：无 JS 引擎、观感属 MyGo 主题、静态白名单可进审批审计链。yy 现状证据：桌面 markdown.Stream（view.go:913）、markdownOptions 只用 Theme/PreserveLineBreaks/WrapCode（chat.go:443-463）、mygo 渲染器已有 Block/Code/HTML/Math/InlineMath 钩子（mygo ui/markdown/view.go:122-151）但一个未用、artifact 是文件卡片按扩展名分类（artifacts.go:18-28、309-319）、无组件目录、无交互回写。修正两个假设：手机端不渲染 Markdown（mobile/view.go 全为 ui.Text，rg markdown mobile 零命中，实测），故富 UI 在桌面与 Android 是两套工作量；Markdown 够用只在纯文字回答成立。四步最短路径：```ui 围栏 + Code[\"ui\"] → 6–8 个零配置组件（internal/richui）→ 组件树转 MyGo 元素树 + 交互转用户消息 → 提交外部动作仍走审批。含 4 项未验证（Block 钩子流式语义、Express 基准未复现、Android 工作量、流式重排开销）"
   },
   {
-    "path": "docs/2026-12-22-chat-search-gap.md",
-    "status": "reference",
-    "title": "yy 聊天搜索缺口：三层证据与 L1–L3 验收项",
-    "date": "2026-12-22",
-    "topic": "chat-search-gap",
-    "as_of": "cace0ce",
-    "note": "核实 yy 缺少全局聊天搜索（HEAD cace0ce），结论：三层全缺。L0 证据：侧栏为纯列表、对 search/filter/query 零命中（sidebar.go:92 projectsView、113 chatsView、142-287 行渲染）；26 个内置命令无检索（slash.go:19-48）；transcript 包对 index/fts/tokenize 零命中（store.go:30 transcriptFile、80-110 内存态与 SavedLen）；无 Ctrl+F 式对话内查找（navRail/jumpTo/questionCount 见 sidebar.go:324-444，是按轮次跳转不是搜索）。唯一近似物 /resume 只匹配 sid 前缀与标题子串、命中即 break（sessions.go:218-228），不触碰正文。四处同名前缀但非聊天搜索：设置页搜索框（settingsindex.go:252-253）、memory_search（tools_settings.go:93）、worklog_search（tools_settings.go:97）、/export 导出后外部 grep（slash.go:33）。结构性缺口：聊天记录在 ~/.yy/sessions/<sid>/transcript.json，不在工作区，而 rg 走与 read_file 相同沙箱边界（tools/search.go:2、46），故 agent 也无法检索历史对话。容量实测：42 个 transcript.json、合计 1.0 MB、平均 25 KB、全量 rg 扫描 79 ms、结构为 items[].Contents[].Text —— 现阶段不需要索引。L1–L3 验收项：L1 侧栏过滤（大小写不敏感、中文子串、不触发磁盘读写、Esc 恢复、无匹配文案）；L2 /search（按会话分组给标题·轮次·片段、排除 side 且 --all 可含、坏文件跳过并提示、空词给用法、回车复用 jumpTo、42 会话 < 200 ms、默认不含 tool 大段输出 --tools 可开）；L3 索引只定义触发条件与降级（阈值进配置、缺失/损坏回退扫描并提示、mtime 或哈希增量、以 transcript 为准）。不该现在做：倒排/FTS/bleve、向量搜索、放开 agent 直读 sessions（应做成显式只读片段工具）。4 项未验证：千级会话扫描成本为线性推算、tool 输出占比、工作区设在 ~/.yy 下的边界、Contents 结构跨版本稳定性"
-  },
-  {
-    "path": "docs/2026-12-22-fetch-crawl-library.md",
-    "status": "reference",
-    "title": "抓取实验与资料库落地：HTMLText 修复、library 包与四个 library_* 工具",
-    "date": "2026-12-22",
-    "topic": "fetch-crawl-library",
-    "as_of": "ce3a934",
-    "note": "抓取实验（实测）：fetch_url 的 HTMLText 把 </script> 解析成空标签名、skip 永不回落，任何带 script 的页面返回空文本（修复前 go.dev 得 0 字符，修复后 13,592 字符，curl 原文 47,386 B）；修好后静态博客可用但 6000 字符截一半，SPA（excalidraw 32 字符）与登录墙（github 落到登录页 630 字符、x.com 仅 X）纯 HTTP 不可用。落地：internal/library（.yy/library：index.jsonl + items/<short>.md + raw/<short><ext> + INDEX.md；sha256 前 12 位去重；HTML/文本/二进制导入；同站 BFS depth 0-2、max_pages 1-20、默认 1s 间隔、robots.txt、4 MiB/20s/5 跳、非回环 https；搜索全词 AND 加权+标签过滤；lib:<id> #L12-L20 行号打开；配额 500 条/400 KB 正文；索引缺失或损坏从 items 重建）；四个默认关闭工具 library_add/search/open/index（新组 library，全开 45->49 工具、schema 13,676->15,079；CapFSWrite|CapNet/不可记住；URL 入 NetworkHosts/PlaintextHTTP 与 guard.DecideHost；写前 CheckWrite）；测试与门禁全绿，未验证 4 项。"
-  },
-  {
-    "path": "docs/2026-12-22-crawl-site-test.md",
-    "status": "reference",
-    "title": "资料库抓取抽测：5 个真实站点与失败模式",
-    "date": "2026-12-22",
-    "topic": "crawl-site-test",
-    "as_of": "a743dc4",
-    "note": "抽测 5 个真实站点（实测）：workbuddy.cn/docs 0 行（VitePress SPA 壳）；docs.qwenwork.ai 设置页 145 行/4,253 字符（正文仅 34 行，23%）；playwright.net.cn 默认 TLS handshake timeout 10.06s，GODEBUG=tlsmlkem=0 后 338ms/141 行/2,710 字符（fetch_url 同样复现：10.03s 超时 vs 373ms 成功；curl/.NET 正常）；claude 长文 388 行/11,470 字符（正文约 175/389 行）；siemens 论坛 603 行/5,855 字符（帖子区 224-401 行）。失败模式：F1 同 URL 二次抓取因按 sha256(raw) 去重而重复入库（claude 388/406、siemens 603/603、workbuddy 0/0 各两条）；F2 Go 1.27 默认 ClientHello 带 X25519MLKEM768 致部分站点握手超时（推断，A/B 实测）；F3 SPA/0 行页面仍入库；F4 depth1 按 DOM 顺序吃配额在导航（claude->首页/产品页、siemens->home/aixiaoxi、qwenwork->llms.txt）；F5 导航/页脚/隐藏弹层混入正文；F6 编码（5 站均 UTF-8，库未解析 charset）、分页、Cookie 未覆盖。含确认无问题项、4 项未验证与 5 条下一步。"
-  },
-  {
-    "path": "docs/2026-12-23-powershell-agent-pitfalls.md",
-    "status": "reference",
-    "title": "PowerShell 坑实测（PS 5.1 × pwsh 7）与 yy 系统提示片段",
-    "date": "2026-12-23",
-    "topic": "powershell-agent-pitfalls",
-    "as_of": "a057dd5",
-    "note": "同机 A/B 实测（Windows 10 19044 / 5.1.19041.7940 / 7.7.1 Core）：5.1→7 已修 7 项（&&/||、> 与 Out-File 默认 UTF-8 无 BOM、curl/wget/sc 恢复 exe、IWR 不再要 -UseBasicParsing、EAP=Stop 下原生 stderr 不再抛）；两版仍存在 7 项（@(1,2,3) -eq 2 过滤且 truthy、-eq 大小写不敏感、ConvertTo-Json 默认 -Depth 2 截断（7 加警告带 ANSI）、[ ] 路径通配（需 -LiteralPath）、Start-Process 约 165ms 早返回、where/rm/ls/sort/diff/tee/ps/kill 仍是别名、ConvertFrom-Json 返回 PSCustomObject）；7 专属新坑（$PSNativeCommandArgumentPassing=Windows 空串/引号/尾反斜杠原样传给 node、$PSNativeCommandUseErrorActionPreference=True 时原生非零退出抛 NativeCommandExitException、Store 别名 %LOCALAPPDATA%\\Microsoft\\WindowsApps\\pwsh.exe、错误/警告带 ANSI）。落点：yy.md 全开 49 工具 1,655 字符已超 1,600 且 TestDefaultInstructionsBudget 的 mask 缺 Library 字段假绿；新增 internal/prompt/shell_powershell.md（792 字符合并片段，含 5.1 Invoke-WebRequest 必带 -UseBasicParsing）+ shell.go ShellNote，internal/app/agent.go baseInstructions 经 withShellNote 仅对 PowerShell 追加（UNSAFE 不追加），shell_test 钉 800 字符预算与必含规则；TestShellNote/TestDefaultInstructionsBudget/TestExtensionsDefaultSnapshot PASS；既有红灯已由 T14 修复；T15 决策 golden PromptVersion 不纳入 note（eval_flow_test.go TestGoldenPromptVersionIgnoresShellNote 锁定）、不按 shell 分流（pwsh-only 657 / 5.1-only 746 / 合并 792）、TestInstructionsSwitch 去 note 后量 1,700；4 项未验证、6 条下一步。"
-  },
-  {
-    "path": "docs/2026-12-23-test-ci-audit.md",
-    "status": "reference",
-    "title": "yy 自动化测试与 CI 完整性审计",
-    "date": "2026-12-23",
-    "topic": "test-ci-audit",
-    "as_of": "fc8212f",
-    "note": "审计 HEAD fc8212f（= github/main）测试与 CI 完整性。实测：45 包 / 1,407 Test / 0 Bench / 0 Fuzz；零测试包 cmd/yy 与 cmd/yyrelay；mobile 为独立模块（7 Test）且 3 个 workflow 零 mobile 步骤（不进 CI）；非 app 43 包覆盖率实测（toolsurface 100%、orchestrator 93.9、eval 93.7、prompt 93.7；低：platform 9.9、runtime 19.7、relaytunnel 47.6、desktop 51.4、filelock 56.0、ui/kit 59.5）；app 覆盖率未测。CI 7 作业（Test/Gates/Race/Build/Cross-build/视觉 golden 手动/PR evidence）+ release（标签触发重跑 vet+test）+ framework-check（手动）；仅 Windows 跑测试，Linux 只 build，无 macOS；视觉 golden 不门禁；无覆盖率门禁、无 staticcheck/govulncheck/CodeQL/dependabot、actions 未 pin SHA；race 硬编码 MinGW 路径。当前 HEAD internal/prompt 2 红灯（FullOpenStable 45 工具 pin 过期、StyleNoteKeepsBudgets 1710/1704/1718>1700）且 TestDefaultInstructionsBudget 因缺 Library mask 假绿；实测 gofmt clean / vet 0；顺手修 agent.go 1045>1030 越限（拆 shellnote.go 后 PASS）。5 项未验证、5 条下一步。§8 补充测试/CI/issue 协同（复核 HEAD 9b4a1e5）：issue 验收标准→PR 验收表→CI PR evidence 校验（Closes #n、risk 交叉校验、验收表 [x]+证据、必填证据勾选、high 风险他人批准）→pr checks --wait 修复最多两轮→low/medium 且全绿自合、high 移交→Closes #n 自动关单→retro 固化检查；附流程/字段映射表与前提（审计时 mobile 不进 CI——T16 已补、gh.py 无 Actions 查询、pr list 不存在）。处理状态（2026-12-24，HEAD fd84f82）：T14–T23 按 §0/§9 收口——ci.yml 10 作业（mobile、Test linux-amd64、覆盖率棘轮、advisory 静态分析、race 探测 gcc + ./cmd/...、darwin/arm64 交叉构建、PR 触发 advisory 视觉基线）+ nightly（race/fuzz/govulncheck）+ dependabot；3 Fuzz + 3 Benchmark；scripts/auto-pr/test_scripts.py；同刻度副作用修复；golden 指纹 a29be4830b591795；降级/不做：macOS runner、actions SHA pin、live eval 进 CI、flaky 隔离、cmd/yy 黑盒。全量 internal/app 82.7%（干净 worktree 634 s）。"
-  },
-  {
     "path": "docs/2026-12-24-remaining-work-plan.md",
     "status": "todo",
     "title": "yy 剩余工作开发计划（发布前必做 / 产品缺口 / 工程债）",
@@ -695,24 +404,6 @@
     "topic": "remaining-work-plan",
     "as_of": "129e60f",
     "note": "按 handover §3 与审计 §9.5 把剩余工作分三档：P0 发布前必做（R1–R5：v0.2.2 标签与产物、线上 CI 首跑、真机走查、历史遗留验收、记录回填）、P1 工程债（E1–E7：flaky 隔离、Actions SHA pin、cmd/yy 黑盒、低覆盖包、拆包 Phase 4/5、沙箱与对抗审查复核、macOS 评估）、P2 产品缺口（F1–F7：远程与手机、资料库、评测校准、多 Agent、侧栏 v2、UI 借鉴、杂项）；每项含阶段目标、开发计划、验收标准、测试用例与门禁；§5–§7 为发布（REL-01..14）、真机走查（MAN-A..F 共 38 条）、线上 CI 核对（CI-01..15）的详细用例。"
-  },
-  {
-    "path": "docs/2026-12-24-framework-removal-evaluation.md",
-    "status": "reference",
-    "title": "yy 去框架评估：不用 agent-framework-go、自实现 Agent 内核的可行性与收益",
-    "date": "2026-12-24",
-    "topic": "framework-removal-evaluation",
-    "as_of": "da0178f",
-    "note": "口径 HEAD 63a4358，框架锁定 6bb6944（public preview，本地参考仓 6e1db04 领先 2 提交）。实测：yy 直接导入框架 14 包，构建链接 27 包 19,762 行非测试代码；53 非测试文件/13,384 行（占 88,375 行 15.1%）直接 import，35 测试文件/11,485 行依赖框架；框架符号 0.77 MiB/100.5 MiB 符号字节（0.8%），体积收益 <1%；第三方模块 38 个，仅框架引入 jsonschema-go/uuid/otel 5 件/logr 2 件。自实现估算 5,000–7,500 行 + 测试 4,000–6,000 行，改造 4,000–7,000 行，单人 6–10 周（S0 边界 3–5 天 → S1 Chat 循环 2–3 周 → S2 Responses/压缩/技能 2–3 周 → S3 移除与迁移 1–2 周）；最大难点 Responses API（1,963 行+9,052 行测试）与 Chat 流式边界。收益以控制权为主：消除 6 处规避（reasoning_content 丢弃、工具错误文案、并行工具默认串行、todo 仅 session 内存、压缩全量重算、私有 state key/幂等键=CallID），解锁并行工具/持久状态/增量压缩/确定性幂等键。结论：现阶段不全量重写，先抽 internal/agentx 边界，按触发条件进入 S1；含切换验收标准与 6 项未验证；2026-12-24 §6.2 补交叉验证触发注（先在框架外 guard 落地，证明必须改内循环才重评）。"
-  },
-  {
-    "path": "docs/2026-12-24-nsgo-nsh-ecosystem.md",
-    "status": "reference",
-    "title": "NSGo × NSH 生态调研报告：原生控件跨端 UI、签名包沙箱与 35 个应用仓",
-    "date": "2026-12-24",
-    "topic": "nsgo-nsh-ecosystem",
-    "as_of": "63a4358",
-    "note": "调研 D:\\github\\nsh（longbridge/nsh，本地 aefeb5c70，v0.11.0，5,500★）与 D:\\github\\nsgo（nsgo-dev/nsgo 为 NSH 的 Go 移植，本地 e8577edd7，origin/main 6165ff834，v0.7.0，1,149★）+ GitHub API 生态扫描（nsgo-dev 35 个公开仓）。实测：NSH Rust 1.73M 行（测试 331k）+ TSX 109k，32 crate；NSGo Go 1.79M 行（测试 723k，2,835 个 _test.go）+ Java 88k；两者版本约每周一个 minor（NSH 10 周 11 版、NSGo 1 个月 7 版）。构建实测：NSGo 本地 HEAD 与 origin/main 在 Windows/Go 1.27.5 下 go build ./examples/hello 失败（internal/platform/windows/text_grown.go:153 缺 drawClippedBackground，backgroundClip 跨端改造未同步），tag v0.7.0 解包后构建成功 84s（产物 21.9 MB 未 strip）、go test ./examples/hello 无头 1.2s PASS。Benchmark 读仓内 JSON：Windows 文件（2026-11-10，MyGo v0.8.3）NSGo 启动仅快 4.7 ms、体积 7.98 vs 10.54 MB，按 cpu+compositor 相加 list 154.9 vs 134.7、quotes 175.6 vs 127.2 反而更差；darwin 文件（2026-12-10，MyGo v1.0.0-beta.10）MyGo 启动 182.8 vs 332.4 ms 更快、NSGo 内存更低。yy 对照（HEAD 63a4358 工作树：非测试 Go 88,446 行，app 214 文件 44,075 行，mygo v1.0.0-beta.13 伪版本，无前端目录，mobile 仅 1 处 markdown 注释）：不替换 MyGo；可借四块——NSH 沙箱/签名包模型（每 surface QuickJS VM、256MB/4MB/10s/2s/200k 节点、capabilities、硬化、两级密钥）、nsgo-agio 的 host/wire/views 分层、nsgo-onegit 的 worktree 中心 Git 与 git 数据源（对应 yy diff D1）、nsgo ui/chat 组件切分与 nsgotest 用户级测试。许可：两者 Apache-2.0（NSGo NOTICE 归属 NSH、ONEO 商标另列）；NSH 核心设计在私有 nsh-docs。含 P0-1..P0-6 与 7 项未验证（未编译 NSH、未跑窗口、未 clone 其余 34 仓等）。"
   },
   {
     "path": "docs/2026-12-24-nsgo-remote-research.md",
@@ -760,15 +451,6 @@
     "note": "两篇文章（《The Bitter Lesson for Agent Memory》与 RLM 续篇）主张 × yy 现状核对：原始记录（transcript/archive/journal/outputs + .yy/library raw）已具备，记忆为 ≤4KB 索引 + 笔记按需读，检索为 search_chats 全词 AND 扫描；纠正三处前提（run_script 受 floor-yy-data 沙箱限制读不到 ~/.yy、bash 只是旁路且无 sqlite3/jq；aibutler cheatsheet 不是检索策略记忆；文章基准 800 会话/4,650 万 Token 对比本机 47 会话/2.83 MB 约 1/65）。实测规模与触发阈值（>50 MB 或 >1000 会话且 p95>1s 再评估索引）。真收益 6 项 MEM-01..06：search_chats 区间读取（GAP-06，2–3 人日）、摘要锚点+自动压缩 compact 事件（GAP-11，1–2）、tidy/覆盖归档（1–1.5）、记忆 source 来源锚点（0.5–1）、记忆关闭可见性+memory.inject_index（GAP-07，0.5–1）、scope=all（GAP-21，按需 1–2）；合计 6.5–11.5 人日，批次 B1–B6 含依赖图、改动点、验收标准与模型面影响。不做：RLM 执行环境、向量库/知识图谱、SQLite 迁移、检索策略记忆、并行子模型、memory_delete 归档。含 6 项未验证；2026-12-24 补 TestStudio 反证（其 L2 同样无区间读、L0 每轮召回破坏缓存）。"
   },
   {
-    "path": "docs/2026-12-24-teststudio-hardening-plan.md",
-    "status": "implemented",
-    "title": "yy 运行时加固开发计划（TestStudio 交叉验证真收益落地）",
-    "date": "2026-12-24",
-    "topic": "teststudio-hardening-plan",
-    "as_of": "da0178f",
-    "note": "按 compare §20.13A 与 handover §3.5 真收益排序的 7 项落地批次 B0–B6：B0 CI 红灯与覆盖率棘轮（GAP-13）、B1 结束态与截断安全（GAP-03→01→02）、B2 429 fallback 与退避抖动（GAP-04）、B3 写前先读（GAP-09）、B4 安全测试去源码字符串匹配（GAP-12 剩余，工具表行为断言门禁已于 2026-12-24 落地）、B5 search_chats 区间读取（GAP-06）、B6 高置信 PII 外发检测（GAP-10，硬前置审查报告 M1–M3）；每批含改动点/验收/探针/门禁影响，合计约 12–17 人日；含依赖图、门禁不放宽约束、不进入本计划的条件收益与非真收益、5 项未验证。"
-  },
-  {
     "path": "docs/2026-12-24-webxtract-research.md",
     "status": "reference",
     "title": "Webxtract 调研报告：本地 GBDT 文章抽取器与 yy 的 HTML 抽取差距",
@@ -776,33 +458,6 @@
     "topic": "webxtract-research",
     "as_of": "da0178f",
     "note": "调研 D:\\github\\webxtract（taehnkim/webxtract，本地 HEAD 69222b9，80 commits；npm webxtract@0.0.6 / pyproject 0.0.2；GitHub API 实测 634★/42 fork/4 issue/MIT/JavaScript/创建 2026-12-21/3 天 80 提交/单作者 79 commits/有 CI）。定位：本地小模型 HTML 文章抽取器，返回 title/authors/publishedAt/bodyText，可选 markdown/html 与结构化字段（images/codeBlocks/equations/footnotes/charts/schemaOrgData/metaTags）；JS 零运行时依赖，Node+browser bundle 92.6/94.2 KB gzip，输入 ≤10 MiB，不联网不执行 JS。模型：8 个直方图 GBDT（页面检测+title/date/byline/2 block 投票/非文章信号/根排序），权重 brotli+base64 内嵌（Node 用 node:zlib.brotliDecompressSync，浏览器 DecompressionStream）；训练脚本公开但语料与 weights.js 私有；JS 源 19 文件 6,249 行（document.js 1,585、html-tree.js 1,204、metadata.js 502…），dist/index.js 234 KB；Python 端仍为旧 v9 tiny.bin 33,894 B + numpy，未发布。作者基准（710 页 holdout，文档声明未复核）：Webxtract Markdown Title 98.17/Author 83.39/Date 96.47/Body 93.80/All 75.67，Text 97.04/81.73/95.00/90.85/73.49；对照 Defuddle 50.67、Trafilatura 48.32、Readability 31.54、Firecrawl 8.05/2.85。本机 Windows 实测（Node 24.16.0）：packages/dom-extractor npm install 26 包 47 s、npm run build 产 92,568/94,217 B gzip（browser.js 被 gitignore）、npm test 76/76 PASS；PYTHONPATH=. python examples/extract.py 跑通（numpy 2.5.5，未跑 pytest）；延迟 go.dev 143 KB Text 65–90 ms（冷 270 ms）、Markdown 149–164 ms，与文档 p50 4.02/7.38 ms 差一个数量级（原因未查）；三页 A/B（临时探针已删）：go.dev webxtract body 89,952 chars/153 codeBlocks vs yy HTMLText 98,085 chars 含 Skip to Main Content；claudecook 142,640 B webxtract body 23,562 vs yy HTMLText 34,877（页眉页脚 chrome 约 33%，8 codeBlocks）；paulgraham 4,897 vs 4,970。yy 对照（HEAD da0178f，facts：生产 453 文件/87,922 行、测试 319/70,694、50 工具、1,452 Test）：yy HTMLText 60 行剥标签无元数据/无区域打分/Markdown，library 仅 main/article 限域；fetch_url 6000 截断。结论：不能直接内嵌（Go 单二进制 vs ESM+node:zlib/DecompressionStream，goja 不支持，未实测）；推荐方案 A 借鉴做 internal/htmlextract 最小 Go 版（600–1,000 行），方案 B 完整移植 4,000–7,000 行推算暂缓，方案 C Node sidecar 仅可选开关，方案 D goja 否定。含 7 项未验证与 5 条编号下一步。"
-  },
-  {
-    "path": "docs/2026-12-24-wails-research.md",
-    "status": "reference",
-    "title": "Wails 调研报告：Go + WebView 桌面框架 v3 的能力面、FluidUI 与 Agent 化接口",
-    "date": "2026-12-24",
-    "topic": "wails-research",
-    "as_of": "da0178f",
-    "note": "调研 D:\\github\\wails（wailsapp/wails，本地 HEAD 00d01f592，describe v2.17.4-355-g00d01f592；最新标签 v3.2.0 2026-12-23 + v2.17.4；GitHub API 实测 37,417★/1,979 fork/445 open issues/MIT/Go/2018-12-15 创建/size 771,793 KB）。双版本线：v2 稳定 441 go 文件（382 生产 50,236 行 + 59 测试 5,743 行）；v3 地面重写（应用/窗口/Services/Manager API/事件、静态分析 generate bindings 生成 TS/JS、托盘/菜单/对话框/通知/全局快捷键/每窗权限表、跨平台+Linux purego 实验+移动端实验+Server build、Taskfile 构建/NSIS+MSIX/DMG/AppImage/deb/rpm/签名/内置 Updater（原子替换+回滚）/单实例/文件关联/自定义协议、wails3 setup/dev/doctor/doctor-ng/shot 等 25 命令、9 模板、68 examples、21 CI workflow）。v3 规模实测：5,894 个 .go（3,620 生产 748,888 行 + 2,274 测试 411,512 行）；FluidUI 占大头（pkg/fluidui 442 文件 127,907 行 + internal/fluidui 1,435 文件 346,320 行），pkg/application 331/71,476，internal/webview2 465/42,470，commands 126/24,345，generator 106/10,979，wake 54/12,987，assetserver 59/5,995。v3.2.0 主推 FluidUI：GPU 自绘的 Go UI 工具包（无 HTML/JS/WebView，115 篇组件 reference，含 approval-request/plan-card/reasoning/tool-call/prompt-input/diff-view/markdown-view/terminal 等 Agent 风格组件）+ Constructor 可视化 IDE + fluid-* 模板；但位于 experimental/，自述文件格式可变、List/Table 等高、自定义绘制不稳、Android 未实跑、iPhone 未见启动。Agent 化：两套 MCP——wails3 mcp --stdio --root 项目生命周期（inspect/doctor/task_list/build/dev_start/generate_bindings/task_run + job_status/job_stop，限 root、session token、不暴露任意 shell）与应用内 -tags mcp / WAILS_MCP=1 监听 127.0.0.1:9099/mcp（控窗/DOM 结构快照/eval JS/模拟输入带动效光标/逐字符键入/调用 Go 绑定方法/事件；发布构建不带 tag 则零开销零端口）；wails3 shot 无屏渲染 PNG。本机 Windows/Go 1.27.5 实测：go 自动切 toolchain go1.26.10（v3 go.mod go 1.26.0）；go build ./cmd/wails3 成功产 72,413,184 B exe；--help 列约 25 命令；init -l 列 9 模板；doctor TUI 扫描输出未读完；未 init/构建/启动任何 Wails 应用、未连 MCP、未测打包签名/Updater/移动端/Server build/启动内存（文档 15MB/10MB/<0.5s 未复核）。yy 对照（HEAD da0178f，facts：生产 453 文件/87,922 行、测试 319/70,694、50 工具、1,452 Test；MyGo v1.0.0-beta.13 伪版本 240 个 .go import；已有 mygo Tray/GlobalShortcut/Notification/Updater/单实例/NSIS updater 清单；无文件关联/URL 协议、无对外的应用控制 MCP server）。结论：不建议迁 Wails/FluidUI（yy 与 MyGo 深度绑定、FluidUI 实验且 ~47 万行）；可借 P0 FluidUI Agent 组件语义清单做 UI 对标、P1 应用内 MCP 控制面设计规范与文件关联/URL 协议入口、P2 setup/doctor/shot 与多平台发布矩阵；含 6 项未验证与 5 条编号下一步。"
-  },
-  {
-    "path": "docs/2026-12-24-horizon-research.md",
-    "status": "reference",
-    "title": "Horizon 调研报告：Profile 驱动的 AI 新闻雷达，及其 MCP / Skill 与 yy 的接法",
-    "date": "2026-12-24",
-    "topic": "horizon-research",
-    "as_of": "da0178f",
-    "note": "调研 D:\\github\\Horizon（Thysrael/Horizon，本地 HEAD 4791f6b = v2.0.0-2-g4791f6b，456 commits，最新 release v2.0.0 2026-12-24；GitHub API 实测 16,595★/2,432 fork/1 open issue/MIT/Python/创建 2026-02-20/size 18,362 KB）。定位：MIT 许可的个人 AI 新闻雷达/日报生成器（Python ≥3.11.5、uv）：10 类来源（HN/RSS/Reddit/Telegram/X(Apify 或 Playwright)/GitHub/OpenBB/GDELT/Google News）→ Profile 评分 0–10（5 个内置 Profile，各 profile.json+analysis.md+match.md+enrichment.md 全部 Markdown 可配置）→ 阈值/主题去重/配额 → enrich（history_search/背景/社区讨论）→ 多语言 Markdown 简报 → Markdown 归档/GitHub Pages/Email/Webhook（飞书钉钉 Slack Discord）/微信。规模实测：src 76 py/14,747 行（ai 19/3,137、scrapers 12/3,060、services 6/2,064、mcp 6/1,798、setup 7/1,193、processing 7/847、extractors 7/316、storage 2/164 + orchestrator.py 38 KB）；tests 75 文件/782 个 test_；docs 13 md；CI ubuntu Python 3.12/3.13 uv locked pytest + uv build。对外接口：① horizon-mcp stdio server：12 工具（hz_validate_config/fetch_items/score_items/filter_items/enrich_items/generate_summary/run_pipeline/list_runs/get_run_meta/get_run_stage/get_run_summary/get_metrics/send_webhook）+7 只读 resource（horizon://runs 等），复用同一套 pipeline 模块，配置敏感字段按 *_KEY/*_TOKEN 打码；② Agent Skill 包 skills/horizon（SKILL.md 14,955 B + references/pipeline.md,automation.md + scripts/horizon_ops.py + evals/scenarios.json），支持 npx skills add/ZIP/整目录复制到 Claude Code/Codex/OpenCode/OpenClaw。AI provider：anthropic/openai/openai-chatgpt/gemini/azure/deepseek/minimax/ali/doubao/atlascloud/ollama + 可选 litellm。本机 Windows 实测（Python 3.13.11，uv 0.5.4）：uv sync --locked --extra dev 成功；uv run horizon --version → Horizon 2.0.0；全量 pytest 跑到 91% 出现 4 个 F 后卡住 >7min 被中止（无最终摘要，疑似浏览器/网络依赖用例未定位）；子集 test_mcp_server/test_models/test_profiles/test_url_security 47 用例全过；.venv 与 .pytest_cache 已回收站删除，git status 干净；未配 key 未跑真实流水线、未起 horizon-mcp、未装 skill 到 yy。yy 对照（HEAD da0178f，facts：生产 453 文件/87,922 行、319/70,694 测试、50 工具、1,452 Test）：yy 无 RSS/新闻聚合/定时简报与 IM 通道；yy 是 MCP 客户端（mcp_add + request_tools，网关阈值 15）可直接接 horizon-mcp（12 工具 < 15，但 mcp__ 每次 High 审批）；yy skills Discover 扫 <dir>/*/SKILL.md 且 runtime 支持 read_skill_resource/run_skill_script 多文件，但 skill_install 仅写单文件 SKILL.md（internal/skills/install.go:10-67）装不了 5 文件 bundle。可借：P0 零代码接 Horizon MCP 或手动复制 skill；P1 skill_install 多文件 bundle 支持、skill 带 evals/scenarios；P2 Profile 文件化 rubric、阶段化 run 产物+只读资源、Webhook 投递模板。不借 Python 内核/Playwright 抓推。含 6 项未验证与 5 条编号下一步。"
-  },
-  {
-    "path": "docs/2026-12-24-mainstream-agent-gap-review.md",
-    "status": "reference",
-    "title": "yy 与主流 Agent 差距检查（安全 · 稳定 · 好用）：WorkBuddy / QwenWork / Trae / Claude Code / Codex CLI / Antigravity",
-    "date": "2026-12-24",
-    "topic": "mainstream-agent-gap-review",
-    "as_of": "da0178f",
-    "note": "对照六家主流 Agent（腾讯 WorkBuddy、阿里 QwenWork、字节 Trae、Claude Code、OpenAI Codex CLI、Google Antigravity 2.0）从安全、稳定、好用三轴检查 yy（HEAD da0178f 工作树）的差距：结论是安全为 yy 强项（红线+能力位审批+参数绑定+OS 沙箱+哈希链审计+PII 外发审批，差距在用户可感知的改动前预览、修改前备份与删除保护），稳定性差距在模型瞬时失败重试与长任务恢复，好用差距在输入历史、服务商预设与测试连接等低摩擦细节。本轮已实施 4 项并带测试与变异探针：审批弹窗 diff 预览（approvalpreview.go）、无 retry_model 时的同模型瞬时失败重试（modelretry.go）、输入框 Up/Down 历史回溯（inputhistory.go）、模型编辑器 7 个服务商预设与测试连接（modelpresets.go）；给出三轴差距矩阵、G-01..G-10 后续真收益优先级（修改前备份与回收站式删除保护、按聊天草稿、/review 只读审查、计划产物+内联 diff 批准等）、不做清单（云端托管、内置 IDE、自动审批分类器模型、Swarm 并行写、遥测）与 6 项未验证。"
   },
   {
     "path": "docs/2026-12-25-alma-research.md",
@@ -895,7 +550,7 @@
     "note": "仅调研与方案，未改生产代码、未实现未运行。需求（用户确认）：右栏新增第 8 个 tab「表格」+ 打开 .csv/.tsv 自动切换；数据=本地 CSV/TSV（yy/agent 生成或新建），存工作区或项目目录（a.workDir(c)：worktree→项目目录→会话 wsDir→~/.yy/workspace）；第一版完整编辑；不需要在线。结论：可行且无需升级 mygo——yy 锁定的 mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8 已含 ui.Table(table.go:171)、CellSelect(cellselect.go:79)、ColumnRange/CellsStyle(:38/:23)、TypeToEdit/EditChosen(table_typeedit.go:18/29)、EditableText(editable.go:82，编辑结束才写信号、单行)、Columns/VirtualColumns(558/576)、HeaderMenu/CellMenu(484/508)、SelectMany(607)、RowHeader/Frozen 列、Sort/SortBy(应用派生排序切片)；MyGo 缺剪贴板/撤销/增删行列/CSV IO/自动保存/冲突/筛选/公式/合并/xlsx，需 yy 自建。yy 现状：panel.go:17-26,30-60（7 tab + tabButton + ui.Show）、platform/window.go:86-94,123,145,157-165（Tab 常量/PanelTab/PanelTabNames/未知名回落 TabWeb；MinPanelWidth=400 注释按 7 tab 算，8 tab 需 428 同步改）、state.go:114；CSV 今天走文本编辑器（explorer.go:198-228 openFile/showFile/loadDoc；doceditor.go:316-355 过滤器已含 csv）；workDir 在 chatworkspace.go:52-66；对话框 mygo.Dialog（explorer.go:183、doceditor.go:321,360）；剪贴板 a.c.WriteClipboard/Clipboard()（chatworkspace.go:214、images.go:77）；快捷键 ui.Shortcut 在 prefs.go:151-178；文本域 ui.TextArea(approvaldialog_view.go:174)。方案：新纯逻辑包 internal/dsv（stdlib only：Parse/Format 嗅探分隔符/换行/BOM+RFC4180、行键 rowID/列键 c<id>、SetCell/Insert/Delete/Rename/Move、快照 UndoStack≤100）+ internal/app 五个 ≤500 行文件（tablepanel/tablemodel/tableops/tableio/table_test）；打开路由放 showFile 判 .csv/.tsv→openTableFile→panelTab.Set(tabTable)，保留文本编辑器入口；新建落 a.workDir；自动保存 600ms 防抖+同目录 tmp+rename 原子写+diskStamp(size/mtime/sha256) 外部冲突条（重载/覆盖/另存为）；块复制/粘贴 TSV（Excel 互读）、排序仅视图不改文件行序、列宽/排序/撤销栈仅内存；上限 ≤2 MiB 或 ≤20,000 行；含换行单元格走 ui.TextArea 弹窗；门禁：新生产文件 ≤500 行（TestProductionFileSize）、internal/app 预算 51355/52574 需同提交注记（prod A -> B, test C -> D: 原因）、新包加 budget.txt 基线、TestPackageLineBudget、TestDependencyDirection、D13 仅 active、图标仅 kit/icons.go（TestIconsOnlyInKit）。估：生产 ~1,300–1,700 行、测试 ~900–1,300 行、3–5 人日（估算）；不借/不做：公式、合并单元格、xlsx、条件格式、在线协作、GBK 自动转码（v1 提示，P2 用 internal/charset）。未验证 7 条（未实现未运行；未核对本地 mygo 新版与 beta.13 差异；未实测 20k 行性能/Excel 往返；remote workDir 仅推断；退出 flush 钩子、剪贴板文本读取 API 待查；EditableText+Watch 在虚拟化行的提交语义/Shortcut 优先级需 spike）；5 条编号下一步（spike → internal/dsv → 只读渲染+路由 → 完整编辑 → 测试/门禁/走查）。"
   },
   {
-    "path": "docs/todo-closure-plan.md",
+    "path": "docs/2026-12-26-todo-closure-plan.md",
     "status": "todo",
     "title": "yy 收口与下一阶段开发计划（P0–P6 重排版）",
     "date": "2026-12-26",
@@ -904,25 +559,7 @@
     "note": "P0–P6 重排计划（基线 572d83f）：P0-a 未提交安全修复独立落盘并过线上 CI/人审 → P0-b 登记状态核对与精简根 AGENTS.md → P1 E2 33 处 Actions SHA pin + E3 cmd/yy 黑盒测试 → P2 冻结范围发布 v0.2.2（R1–R5）→ P3 用户已确认的表格面板（先 spike）→ P4 MEM-02 锚点/compact 事件与 alma identifiers 合并批 → P5 记忆词面检索排序与关闭可见性提示（inject_index 可选后置）→ P6 定向覆盖率、E1 轻量版与 E6 VM 沙箱实测；含逐批 TestProductCoreGate 与 product-discipline 准入审计矩阵；E5 拆包、F4 多 Agent、LLM ToolSearch 后置，GAP-08 单独评审；尚未执行。"
   },
   {
-    "path": "docs/round2-review-fix-plan.md",
-    "status": "implemented",
-    "title": "yy 第二轮复审问题修复计划",
-    "date": "2026-12-24",
-    "topic": "round2-review-fix",
-    "as_of": "da0178f",
-    "note": "原根目录「修复计划.md」，2026-12-26 移入 docs 并按命名规则登记。输入为 round2-review-report.md（基线 da0178f）：4 项未闭环缺陷（R2-M1 / R2-W1 / R2-W2 / R2-W3）+ commitmentSandboxBash 承诺测试 + waitTurnDone 抖动，按批次 1–4 修复；全部批次已执行完成。"
-  },
-  {
-    "path": "docs/round2-review-report.md",
-    "status": "reference",
-    "title": "yy 修复第二轮严格复审报告（独立第三方测试视角）",
-    "date": "2026-12-24",
-    "topic": "round2-review",
-    "as_of": "da0178f",
-    "note": "原根目录「复审报告.md」，2026-12-26 移入 docs 并按命名规则登记。复审基线 da0178f + 未提交工作区改动；第一轮 14 项中 10 项完全修复、4 项部分修复（M3/W3/W4/S2）；新发现 R2-M1（Major）+ R2-W1/W2/W3（Warning）；含逐项核验表、修复建议与证据留档路径。"
-  },
-  {
-    "path": "docs/mainstream-agent-three-dimensions-research.md",
+    "path": "docs/2026-12-25-mainstream-agent-three-dimensions-research.md",
     "status": "reference",
     "title": "主流 Agent 三维度横向调研报告",
     "date": "2026-12-25",
@@ -931,7 +568,7 @@
     "note": "原根目录「主流Agent调研报告.md」，2026-12-26 移入 docs 并按命名规则登记。调研 WorkBuddy / QwenWork / Claude Code / Antigravity / Codex / Pi 的配置自知与代改、资料库读取与使用、定时任务与唤醒三维度；2026-12-25-external-research-synthesis.md §2.1 的对照来源。"
   },
   {
-    "path": "docs/small-patches-plan.md",
+    "path": "docs/2026-12-26-small-patches-plan.md",
     "status": "todo",
     "title": "yy 小补丁收口计划（9 项：库索引块 / YY_HOME / 发布回读 / 浏览器敏感值 / F3 口径 / diff 行级评论 / 待办可见与持久化 / 工具清单补全 / 技能卡片列表）",
     "date": "2026-12-26",

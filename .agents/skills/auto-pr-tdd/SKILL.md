@@ -47,8 +47,8 @@ screenshot will prove the result in the verify step.
 ## 4. Implement
 
 - Smallest change that satisfies the issue; do not refactor unrelated code.
-- Follow the package's existing patterns (see `docs/port-design.md` and
-  `docs/handover.md` section 4 for the gates).
+- Follow the package's existing patterns (see `docs/2026-12-17-port-design.md` and
+  `docs/2026-12-24-handover.md` section 4 for the gates).
 - Keep `gofmt` clean as you go: `gofmt -l internal/ cmd/` must print nothing.
 - If the issue turns out wrong or needs a product decision, comment on the
   issue with `python scripts/auto-pr/gh.py issue comment <n> --body "..."` and

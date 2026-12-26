@@ -14,7 +14,7 @@ import (
 // TestSecurityTestsDoNotReadSourceText keeps security tests behavioral: a
 // test must not open a production .go file by name and match its text, but
 // call the real entry point and assert the refusal, approval, allow or
-// audit fields (docs/product-discipline.md §4). Structural rules live here
+// audit fields (docs/2026-12-19-product-discipline.md §4). Structural rules live here
 // in internal/archtest and read the parsed syntax (astscan_test.go).
 func TestSecurityTestsDoNotReadSourceText(t *testing.T) {
 	root := repoRoot(t)
@@ -65,7 +65,7 @@ func TestSecurityTestsDoNotReadSourceText(t *testing.T) {
 				if uerr != nil || !strings.HasSuffix(name, ".go") {
 					return true
 				}
-				t.Errorf("%s reads %q from disk: security tests must call the real entry point and assert behavior, not match source text (docs/product-discipline.md §4)", rel, name)
+				t.Errorf("%s reads %q from disk: security tests must call the real entry point and assert behavior, not match source text (docs/2026-12-19-product-discipline.md §4)", rel, name)
 				return true
 			})
 			return nil

@@ -5,10 +5,10 @@
 - 对照材料：
   - 上篇《The Bitter Lesson for Agent Memory》（2026-12-21，DolphinBench 600 项）：全部历史原样落 SQLite，只给查看/全文检索/只读 SQL/读原文；提前摘要 = 预测未来什么有用。
   - 下篇续篇（RLM，2026-12-24，Letta Frontier Memory 15 任务 / 800 会话 / 约 4,650 万 Token）：存储不变，取用侧引入递归语言模型（JS 执行环境写代码批量查），平均通过率 +9~15 个百分点、记忆检索占主上下文 Token 减 20%–40%。
-  - 同仓对照：[`2026-12-24-gap-list-and-plan.md`](2026-12-24-gap-list-and-plan.md)（GAP-06/07/11/19/21/23/26）、[`2026-12-24-aibutler-research.md`](2026-12-24-aibutler-research.md)、[`2026-12-22-chat-search-gap.md`](2026-12-22-chat-search-gap.md)、[`yy-vs-teststudio-agent-compare.md`](yy-vs-teststudio-agent-compare.md) §20.9/§20.13A（2026-12-24 TestStudio 交叉验证）。
+  - 同仓对照：[`2026-12-24-gap-list-and-plan.md`](2026-12-24-gap-list-and-plan.md)（GAP-06/07/11/19/21/23/26）、[`2026-12-24-aibutler-research.md`](2026-12-24-aibutler-research.md)、[`_archive/implemented/2026-12-22-chat-search-gap.md`](_archive/implemented/2026-12-22-chat-search-gap.md)、[`2026-12-24-yy-vs-teststudio-agent-compare.md`](2026-12-24-yy-vs-teststudio-agent-compare.md) §20.9/§20.13A（2026-12-24 TestStudio 交叉验证）。
 - 证据等级：**代码审读**（file:line / 函数名）、**实测**（本机 `~/.yy` 统计）、**推算**（规模外推与估算）。
 
-> **进度（2026-12-26，对照当前代码）**：MEM-01（B1 `search_chats` 区间读取）、MEM-03（B3 删除归档/覆盖留旧版）、MEM-04（B4 `source` 来源锚点）已完成；MEM-02 完成一半（压缩归档指针已做，摘要锚点 + 自动压缩 `compact` 事件待 `todo-closure-plan.md` P4 与 `<identifiers>` 合并实施）；MEM-05 的关闭可见性提示排在 P5，`memory.inject_index` 裁剪为可选后置；MEM-06 未做、按需。本文状态保持 `todo`。
+> **进度（2026-12-26，对照当前代码）**：MEM-01（B1 `search_chats` 区间读取）、MEM-03（B3 删除归档/覆盖留旧版）、MEM-04（B4 `source` 来源锚点）已完成；MEM-02 完成一半（压缩归档指针已做，摘要锚点 + 自动压缩 `compact` 事件待 `2026-12-26-todo-closure-plan.md` P4 与 `<identifiers>` 合并实施）；MEM-05 的关闭可见性提示排在 P5，`memory.inject_index` 裁剪为可选后置；MEM-06 未做、按需。本文状态保持 `todo`。
 
 ## §0 结论
 
@@ -210,6 +210,6 @@ B5 (MEM-05) 独立
 
 - 上篇：The Bitter Lesson for Agent Memory（2026-12-21）；下篇：RLM 续篇（2026-12-24），数据来自用户提供的要点对照表。
 - [`2026-12-24-gap-list-and-plan.md`](2026-12-24-gap-list-and-plan.md) §3 GAP-06/07、§4 GAP-11、§6 GAP-21、§8 计划表
-- [`2026-12-22-chat-search-gap.md`](2026-12-22-chat-search-gap.md)（搜索容量实测与"现在不该建索引"结论）
+- [`_archive/implemented/2026-12-22-chat-search-gap.md`](_archive/implemented/2026-12-22-chat-search-gap.md)（搜索容量实测与"现在不该建索引"结论）
 - [`2026-12-24-aibutler-research.md`](2026-12-24-aibutler-research.md)（命题图记忆与 cheatsheet/rule-ledger 定位）
 - `docs/generated/facts.md`（工具数、包数、代码量引用口径）

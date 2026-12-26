@@ -2,8 +2,8 @@
 
 - **修订日期**：2026-12-26（替换原 2026-12-26「批次 0–5」版）
 - **代码基线**：`572d83f`（`origin/main` 已快进到该提交；`mygo.json` 为 `0.2.2`，本地与 GitHub 远端最新 tag 均为 `v0.2.1`，`v0.2.2` **尚未发布**）
-- **工作区现状前提**：工作区有已完成并验证通过的「第三方安全审查修复」未提交改动（对应 `handover-log.md` 工作区草稿 §174、`handover.md` 草稿第 49 条），以及并行研究任务留下的未跟踪 `outputs/`。本计划**不把 `outputs/` 纳入任何提交**。
-- **输入依据**：`docs/registry.json` 中 6 份 `todo` 上游文档（`2026-12-25-table-panel-plan.md`、`2026-12-24-gap-list-and-plan.md`、`2026-12-24-remaining-work-plan.md`、`2026-12-24-teststudio-hardening-plan.md`、`2026-12-24-memory-retrieval-evaluation.md`、`agent-desktop-integration-plan.md`）、`handover.md` §3、`alma-vs-yy-code-research-2026-12-26.md` 交叉验证结论，以及当前源码实测。
+- **工作区现状前提**：工作区有已完成并验证通过的「第三方安全审查修复」未提交改动（对应 `2026-12-24-handover-log.md` 工作区草稿 §174、`2026-12-24-handover.md` 草稿第 49 条），以及并行研究任务留下的未跟踪 `outputs/`。本计划**不把 `outputs/` 纳入任何提交**。
+- **输入依据**：`docs/registry.json` 中 6 份 `todo` 上游文档（`2026-12-25-table-panel-plan.md`、`2026-12-24-gap-list-and-plan.md`、`2026-12-24-remaining-work-plan.md`、`_archive/implemented/2026-12-24-teststudio-hardening-plan.md`、`2026-12-24-memory-retrieval-evaluation.md`、`2026-12-19-agent-desktop-integration-plan.md`）、`2026-12-24-handover.md` §3、`alma-vs-yy-code-research-2026-12-26.md` 交叉验证结论，以及当前源码实测。
 - **状态**：执行中——P0-a 安全修复已提交 `1966603` 并推送 `origin main`（线上 CI 运行中；非作者人审为外部人工待办），P0-b 文档对齐已完成并本地提交；P1 起按顺序推进。上游 6 份文档中仅 `teststudio-hardening-plan` 依 P0-b 改为 `implemented`。
 - **排序原则**：先落盘已验证的安全修复并过线上 CI 与人审 → 低成本发布门禁加固（E2、E3）→ 冻结范围发布 v0.2.2 → 用户已确认的表格面板 → 合并后的压缩证据批（MEM-02 + alma `<identifiers>`）→ 记忆词面检索与轻量可见性 → 定向工程债与安全增强。重型重构、未校准的多 Agent 编排和高成本 LLM/向量基础设施继续后置。
 
@@ -21,7 +21,7 @@
 | **P5** | 记忆词面检索/排序升级 + 记忆关闭可见性提示（`inject_index` 可选后置） | `internal/memory/index.go`、`gate.go`、设置页提示 | Go prod ~150 / test ~280（估） | 默认记忆组仍关，`TestProductCoreGate` 不受影响；非默认 `<memory>` 排序变化需审计说明 |
 | **P6** | 定向覆盖率（`runtime`/`transcript`）、E1 轻量版、E6 沙箱 VM 实测；GAP-08 单独立项评估 | 测试文件、`coverage_baseline.json`、轻量 CI 脚本、`flaky-tests.md` | 测试与脚本为主 | GAP-08 触碰核心网页工具结果/description，单独立项审计，不默认并入本批 |
 
-> 编号与 handover 规则：**不预占固定 § 号或列表序号**。每个执行批次在写入时读取 `docs/handover-log.md` 当前最大节号 **+1** 顺延（安全修复工作区草稿已占 §174，其正式提交前若远端无新增则沿用 §174），`docs/handover.md` 列表取当前下一空闲序号并同步头部与尾部的 `§1–§N` 指针。原计划的「批次 0–5 固定写 §174–§179 / 第 49 条」作废。
+> 编号与 handover 规则：**不预占固定 § 号或列表序号**。每个执行批次在写入时读取 `docs/2026-12-24-handover-log.md` 当前最大节号 **+1** 顺延（安全修复工作区草稿已占 §174，其正式提交前若远端无新增则沿用 §174），`docs/2026-12-24-handover.md` 列表取当前下一空闲序号并同步头部与尾部的 `§1–§N` 指针。原计划的「批次 0–5 固定写 §174–§179 / 第 49 条」作废。
 
 ---
 
@@ -32,9 +32,9 @@
 **目标**：把已在隔离环境全量验证通过的安全修复从工作区独立落盘，不混入后续计划或文档改动，借线上 CI 补本机缺失的 `-race` 与 Linux 实跑验证。
 
 **步骤**
-1. 核对工作区安全修复文件清单与 `docs/security.md`、`CHANGELOG.md` 三件套、`budget.txt`、`facts.md`、`handover.md`/`handover-log.md` 中已有的安全批草稿；确认 `go test ./... -count=1 -timeout=30m`、`verify_fast.py`、`archtest` 结果仍有效（若在 `572d83f` 后未再改 Go 代码，可引用最近全量结果并在提交说明注明基线快进）。
+1. 核对工作区安全修复文件清单与 `docs/2026-12-19-security.md`、`CHANGELOG.md` 三件套、`budget.txt`、`facts.md`、`2026-12-24-handover.md`/`2026-12-24-handover-log.md` 中已有的安全批草稿；确认 `go test ./... -count=1 -timeout=30m`、`verify_fast.py`、`archtest` 结果仍有效（若在 `572d83f` 后未再改 Go 代码，可引用最近全量结果并在提交说明注明基线快进）。
 2. 单独提交安全修复相关文件：**严禁 `git add -A` 或 `git add .`**，显式列出安全批文件；排除未跟踪的 `outputs/`、本计划文档、`docs/registry.json` 和 `docs/README.md`（本计划的三处写回留在 P0-b 或独立文档提交）。
-3. 推送到 `origin`（`https://github.com/hg-hyy/y-y.git`；当前仓库**没有**旧文档假设的 `github` 远端）。若走 PR 路径，按 `Product discipline audit` 模板完整填写，因触及 `internal/policy`、`internal/approval` 和 `internal/archtest` 预算文件属 `scripts/auto-pr/risk_tier.py` 的 **HIGH** 规则，必须取得作者以外的人审批（对应 `handover.md` §3.5 的安全策略非作者人审）。
+3. 推送到 `origin`（`https://github.com/hg-hyy/y-y.git`；当前仓库**没有**旧文档假设的 `github` 远端）。若走 PR 路径，按 `Product discipline audit` 模板完整填写，因触及 `internal/policy`、`internal/approval` 和 `internal/archtest` 预算文件属 `scripts/auto-pr/risk_tier.py` 的 **HIGH** 规则，必须取得作者以外的人审批（对应 `2026-12-24-handover.md` §3.5 的安全策略非作者人审）。
 4. 在 GitHub Actions 核对 `Test`、`Gates`、`Test (linux-amd64)`、`Mobile module`、`Race detector`、`Build`、`Cross-build` 全绿；手动 dispatch 一次 Nightly 跑 race / fuzz / govulncheck。本机当前 PATH 与默认 scoop 路径均未找到 `gcc`/`clang`，不以本地未跑 `-race` 冒充已验证。
 
 **验收**
@@ -44,12 +44,12 @@
 ### P0-b 登记状态与规则文档对齐（纯文档，对应原批次 0 + GAP-14 精简版）
 
 **改动点**
-1. `docs/registry.json`：把 `2026-12-24-teststudio-hardening-plan.md` 的 `status` 由 `todo` 改为 `implemented`（保留真实提交 `as_of` `da0178f`）；同步把 `docs/README.md` 中该行从「计划（todo）」表移到「对比与设计（active/implemented）」表并改为 ✅（反引号文件名保留，D6/D7 才绿）。
+1. `docs/registry.json`：把 `_archive/implemented/2026-12-24-teststudio-hardening-plan.md` 的 `status` 由 `todo` 改为 `implemented`（保留真实提交 `as_of` `da0178f`）；同步把 `docs/README.md` 中该行从「计划（todo）」表移到「对比与设计（active/implemented）」表并改为 ✅（反引号文件名保留，D6/D7 才绿）。
 2. 三份上游 `todo` 文档只加「进度（2026-12-26）」块、保持 `status: todo`：
    - `2026-12-24-gap-list-and-plan.md`：已落地 GAP-01～06、09、10、12、13、15；部分 GAP-11（锚点/事件与本计划 P4 合并）；未落地 GAP-07（P5 可见性部分）、08、14（P0-b 根规则文档部分）、16–22；GAP-23～26 有意不做。
    - `2026-12-24-memory-retrieval-evaluation.md`：MEM-01/03/04 已完成；MEM-02 待 P4 合并批；MEM-05 的可见性提示在 P5、`inject_index` 裁剪为可选；MEM-06 未做、按需。
    - `2026-12-24-remaining-work-plan.md`：记录修正后的远端事实（`origin` 即 GitHub `hg-hyy/y-y`，无 `github` 远端）；E1 轻量余项在 P6；E2/E3 在 P1；E4 定向部分在 P6；E5 继续长期后置。
-3. 根目录新建精简 `AGENTS.md`（≤80 行）：只写产品定位一句话、必读相对链接（`docs/product-discipline.md`、`docs/handover.md`）、本机实际可跑的验证命令（`scripts/verify_fast.py`、定向包测试、`go vet`）与禁改边界（不默认新增工具/组、不改 `yy.md`、安全审批代码须人审、不替用户 commit）。`/init` 模板本轮不改，避免扩大 P0 面。
+3. 根目录新建精简 `AGENTS.md`（≤80 行）：只写产品定位一句话、必读相对链接（`docs/2026-12-19-product-discipline.md`、`docs/2026-12-24-handover.md`）、本机实际可跑的验证命令（`scripts/verify_fast.py`、定向包测试、`go vet`）与禁改边界（不默认新增工具/组、不改 `yy.md`、安全审批代码须人审、不替用户 commit）。`/init` 模板本轮不改，避免扩大 P0 面。
 
 **产品纪律与门禁说明**
 - 根 `AGENTS.md` 只在目录受信任时进入首条 `<context>` 项目指令（`prompt.Context.ProjectFiles`），**不改 `yy.md` 或 `PromptVersion` 哈希**；但它在 `risk_tier.py` 的 HIGH 规则中，且属纪律文档的「文档/上下文承诺」，PR 路径需非作者审批。
@@ -85,7 +85,7 @@
    - **发布阻塞级（必须 PASS 或修复后重测）**：远端配对/审批/吊销与本轮远端安全边界（scope 降权、远端 `yy_bash` 双端审批与沙箱）；worktree 创建/合并/丢弃/冲突中止；审批弹窗（ArgsHash 绑定、三档模式、不可记住项）；模型新增/切换/密钥迁移与仅剩一条保护；自更新、回滚、`SHA256SUMS` 与签名清单校验。
    - **重要功能级（逐条记录 PASS/FAIL，FAIL 开单）**：`library` 组真实网页/文件导入与审批；11 项窗口快捷键与设置搜索；worktree Diff/hunk 撤销；后台任务页签与停止进程树；任务队列三按钮与工具预算「继续」；定时任务页与资料库页、文件链接右键菜单。
    - **允许标过时的旧项**：v0.1.4 专属人工项若已无法在新栈复现或已被后续 UI 替代，按 R4 规则逐条写「已过时不再验 + 理由」，不无限期挂账。
-4. **R1/R5 发布与回填（用户确认后执行）**：以上阻塞项通过后打 `git tag v0.2.2 <sha> && git push origin v0.2.2`；核对 `release.yml` 的 `draft-release → build → publish` 三作业与 9 项资产（安装器、portable zip、tar.gz、delta、更新清单、install.ps1、SHA256SUMS 等），发布正文为 `0.2.2` 原文；回填 `handover-log.md`（动态下一节号）、`release.md` 现状段与 `roadmap.md` 对应行。
+4. **R1/R5 发布与回填（用户确认后执行）**：以上阻塞项通过后打 `git tag v0.2.2 <sha> && git push origin v0.2.2`；核对 `release.yml` 的 `draft-release → build → publish` 三作业与 9 项资产（安装器、portable zip、tar.gz、delta、更新清单、install.ps1、SHA256SUMS 等），发布正文为 `0.2.2` 原文；回填 `2026-12-24-handover-log.md`（动态下一节号）、`2026-12-19-release.md` 现状段与 `2026-12-17-roadmap.md` 对应行。
 
 **纪律边界**：发布本身不改 `TestProductCoreGate`；打 tag、push tag 和放行 GitHub Release 必须由用户明确确认，AI 不自动执行。
 
@@ -167,23 +167,23 @@
 ### A. 狭义 `TestProductCoreGate`（`internal/archtest/product_discipline_test.go:18`）会不会红？
 
 该测试只锁 5 件事：
-1. `docs/product-discipline.md` 存在、`status: active` 且有 `topic`，并被 `docs/README.md` 提及；
+1. `docs/2026-12-19-product-discipline.md` 存在、`status: active` 且有 `topic`，并被 `docs/README.md` 提及；
 2. `.github/pull_request_template.md` 含 `## Product discipline audit`、`Goal drift:`、`Security risk:`、`Delete/merge/retire list:`、`Verdict:`；
 3. `scripts/auto-pr/check_pr.py` 仍校验 `Product discipline audit` 及相关字段；
-4. `docs/security.md` 含 `<!-- commitment:artifact-untrusted-preview -->`；
+4. `docs/2026-12-19-security.md` 含 `<!-- commitment:artifact-untrusted-preview -->`；
 5. `internal/toolsurface` 中 `DefaultOn == true` 的组**恰好只有 `core`**，且 `core` 非空。
 
 **结论：本计划 P0–P6 按设计执行时，没有任何一项会触发 `TestProductCoreGate` 失败。**
 - P3 表格面板加的是 UI 页签（外壳），不是模型工具组，`toolsurface.DefaultOn` 不动。
 - P5 不打开 `tools.memory` 默认开关（记忆组保持默认关），也不把非核心组设为 `DefaultOn`。
-- P4 改压缩提示词不动 `toolsurface`、不动 `security.md` 承诺锚点、不动 PR 模板或 `check_pr.py`。
+- P4 改压缩提示词不动 `toolsurface`、不动 `2026-12-19-security.md` 承诺锚点、不动 PR 模板或 `check_pr.py`。
 - 唯一硬约束提醒：实施过程中**不得顺手把 `memory`、`script`、`desktop` 等任何非 core 组的 `DefaultOn` 改成 `true`**；一旦改动，`TestProductCoreGate` 和 `TestProductCoreGate` 之外的产品核心测试都会立即变红。
 
-### B. 广义产品纪律门禁（`product-discipline.md` + 模型面/安全/PR 检查）逐批核对
+### B. 广义产品纪律门禁（`2026-12-19-product-discipline.md` + 模型面/安全/PR 检查）逐批核对
 
 | 批次 | 是否触发 `TestProductCoreGate` 变红 | 是否触及纪律漂移轴 / 相邻硬门禁 / HIGH 审批 | 准入结论与必须满足的条件 |
 |---|---|---|---|
-| P0-a 安全修复提交 | 否 | 触及 `internal/policy`、`internal/approval`、`internal/archtest`（HIGH 规则）；改安全模型文字与测试 | `admit`：保留 `security.md` 所有 `commitment:*` 锚点、`TestSecurityCommitments` 全绿；PR 路径需非作者审批；线上 Race detector 必绿 |
+| P0-a 安全修复提交 | 否 | 触及 `internal/policy`、`internal/approval`、`internal/archtest`（HIGH 规则）；改安全模型文字与测试 | `admit`：保留 `2026-12-19-security.md` 所有 `commitment:*` 锚点、`TestSecurityCommitments` 全绿；PR 路径需非作者审批；线上 Race detector 必绿 |
 | P0-b 根 `AGENTS.md` 与登记 | 否 | `AGENTS.md` 属 HIGH 规则；进入 trusted `<context>`（不进 `yy.md` / `PromptVersion`）；改 `docs/registry.json`（HIGH 规则，D6–D8） | `admit`：根规则 ≤80 行、与 `yy.md` 不冲突；`archtest` 与 `verify_fast` 全绿；PR 路径需非作者审批 |
 | P1 E2/E3/CHANGELOG | 否 | `.github/` 属 HIGH 规则；改 `coverage_baseline.json`；E2 新增 pin 门禁脚本 | `admit`：pin 探针与 YAML 解析通过；不改工具/schema/提示词；PR 路径需非作者审批 |
 | P2 发布 v0.2.2 | 否 | 发布 tag、`mygo.json`/release 产物、签名与更新清单 | 代码冻结后 `admit`：tag/push/release 放行须用户确认；线上 CI 与走查阻塞项全过 |
@@ -208,7 +208,7 @@
 3. **变异探针**：新增测试先证明「改坏对应生产代码会变红」（可用 `go test -overlay` 映射回旧实现，不污染工作区），且失败必须是**断言失败**而非编译/setup 错误，随后还原确认 GREEN。
 4. **文件与包预算**：新生产 `.go` 文件 ≤500 行且**不入 allowlist**；`view.go`（当前 1139 行、cap 1156）与 `store.go`（cap 834）等 allowlist 文件只准缩不准涨；`budget.txt` 上调必须紧邻注释写 `prod A -> B` / `test A -> B: 原因`（最后箭头值等于新条目值）。`budget.txt` 当前为 LF 换行，局部编辑保持原行尾。
 5. **facts 与文档**：facts/预算按 `git ls-files` 统计，因此新增 `.go` 文件在跑 facts 前至少执行 `git add -N <新文件>` 或正式暂存；执行 `YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1` 刷新，再跑 `go test ./internal/archtest -count=1` 和 `python -B scripts/verify_fast.py`。
-6. **changelog 与 handover**：英文两份 `cmp CHANGELOG.md internal/app/changelog.md` 无差异；中文 `changelog.zh.md` 含同版本对应条目。每批向 `docs/handover-log.md` **追加**新节（节号按当时最大节号 +1，不改写旧节），并同步 `docs/handover.md` 的当前摘要项与 `§1–§N` 指针。安全承诺变动必须同时改 `security.md` 文字、`commitment:*` 锚点与 `TestSecurityCommitments` 行为断言。
+6. **changelog 与 handover**：英文两份 `cmp CHANGELOG.md internal/app/changelog.md` 无差异；中文 `changelog.zh.md` 含同版本对应条目。每批向 `docs/2026-12-24-handover-log.md` **追加**新节（节号按当时最大节号 +1，不改写旧节），并同步 `docs/2026-12-24-handover.md` 的当前摘要项与 `§1–§N` 指针。安全承诺变动必须同时改 `2026-12-19-security.md` 文字、`commitment:*` 锚点与 `TestSecurityCommitments` 行为断言。
 7. **提交卫生**：只显式暂存本批文件并提交，绝不提交并行任务产物 `outputs/`、临时日志或他人未跟踪文件；不在安全修复提交里夹带后续批次代码。改 Go 的批次（P3/P4/P5）提交后跑隔离 profile 下全量 `go test ./... -count=1 -timeout=30m` 与 `cd mobile && go test ./... -count=1`，结果补记到对应 handover 节（可单独补记提交）。
 
 ---

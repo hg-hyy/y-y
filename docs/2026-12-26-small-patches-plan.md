@@ -29,7 +29,7 @@
 5. 新测试文件先 `git add`（`TestDocsFacts` 只统计 tracked）。
 6. 改了 Go 代码：`YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1` 重生成 `docs/generated/facts.md`。
 7. `go test ./internal/archtest -count=1` 全量 + `python scripts/verify_fast.py`。
-8. 每项完成后在 `docs/handover-log.md` 末尾追加小节（只追加，D10）。
+8. 每项完成后在 `docs/2026-12-24-handover-log.md` 末尾追加小节（只追加，D10）。
 
 ---
 
@@ -83,7 +83,7 @@
 | `internal/prompt/prompt.go` | `Context` 加 `Library string`；`ContextBlock` 在 memory 之后 `if c.Trusted && c.Library != ""` 追加（约 4 行） |
 | `internal/app/context.go` | `Context{Library: a.libraryBlockFor(f, query)}`；新函数 `libraryBlockFor(f folderInfo, query string) string`（开关 + trusted + 调 `library.BlockFor(f.cwd, ...)`） |
 | `internal/archtest/testdata/budget.txt` | `internal/library`、`internal/prompt`、`internal/app` 三条上调 + 注释 |
-| `docs/handover-log.md` | 追加小节 |
+| `docs/2026-12-24-handover-log.md` | 追加小节 |
 
 ### 验收标准
 
@@ -131,7 +131,7 @@
 - `Resolve` / `ResolveDir` / `Path` 走 `Dir()` 自然生效；`sandbox.yyOwnedWrite`（`internal/sandbox/sandbox.go:162`）、`guard`（`internal/guard/guard.go:21`）、`userrules`（`internal/sandbox/userrules.go:116`）都取 `yyhome.Dir()`，保护范围自动跟随。
 - 优先级：`YY_HOME` > 低完整性 profile > 默认（显式设置即覆盖）。
 
-**改动点**：`internal/yyhome/yyhome.go`（约 15 行）；`internal/yyhome/yyhome_env_test.go`（新）；`docs/security.md` 数据目录一句；`docs/handover-log.md`；`budget.txt`。
+**改动点**：`internal/yyhome/yyhome.go`（约 15 行）；`internal/yyhome/yyhome_env_test.go`（新）；`docs/2026-12-19-security.md` 数据目录一句；`docs/2026-12-24-handover-log.md`；`budget.txt`。
 
 **验收标准**：`YY_HOME=/tmp/yy-dev go run ./cmd/yy` 后 sessions/ 等在 `/tmp/yy-dev` 下，真实 `~/.yy` 无新增文件；不设 `YY_HOME` 时行为与基线一致；`YY_HOME=` 空串视同未设置。
 
@@ -151,7 +151,7 @@
 
 ## 4. 项 3：发布回读校验
 
-**现状**：`.github/workflows/release.yml:110-117` 的 `publish` 只有 `gh release edit --draft=false`，`build` 上传后无任何回读；`docs/release.md` 的 7 步校验全靠人工。【源码】
+**现状**：`.github/workflows/release.yml:110-117` 的 `publish` 只有 `gh release edit --draft=false`，`build` 上传后无任何回读；`docs/2026-12-19-release.md` 的 7 步校验全靠人工。【源码】
 
 **目标**：`publish` 之前加 `verify` 步骤（新 job 或 build 内末尾一步），失败则 release 保持 draft：
 
@@ -160,7 +160,7 @@
 3. 下载 `update-windows-amd64.json`，`jq -e .version` 等于 `mygo.json` 的 version。
 4. 任一失败 → `exit 1`，`publish` 不执行。
 
-**改动点**：`.github/workflows/release.yml`（约 25 行）；`scripts/test_scripts.py` 加一条文本断言（`verify` 步骤存在、在 `publish` 之前、含 `gh release download` 与 `sha256sum -c`）；`docs/release.md` 步骤说明同步；`docs/handover-log.md`。
+**改动点**：`.github/workflows/release.yml`（约 25 行）；`scripts/test_scripts.py` 加一条文本断言（`verify` 步骤存在、在 `publish` 之前、含 `gh release download` 与 `sha256sum -c`）；`docs/2026-12-19-release.md` 步骤说明同步；`docs/2026-12-24-handover-log.md`。
 
 **验收标准**：`scripts/test_scripts.py` 断言通过；删掉 verify 步骤或 `sha256sum -c` 时断言红（变异探针）；`publish` 的 `needs` 指向 verify。本地无法真跑（需推 tag），以静态断言 + 人工复核为准。
 
@@ -185,7 +185,7 @@
 - 命中条件：`type === "password"`，或 `autocomplete` 含 `one-time-code` / `cc-number` / `cc-csc` / `cc-exp`，或 `name|id|placeholder|aria-label` 命中 `otp|one-time|cvv|cvc|card|secret|token|api[_-]?key|passcode|pin`（大小写不敏感、词边界）。
 - 命中时：快照 label 不回填 value；ClickJS label 不回填；TypeJS 返回 `value: ""`。
 
-**改动点**：`internal/runtime/browser_script.go`（约 30 行）；`internal/runtime/browser_script_test.go`（新，用 goja 跑 `sensitiveFieldJS` 的真实断言——goja 已是直接依赖，见 `go.mod`，`internal/tools/script.go` 在用）；`budget.txt`；`docs/handover-log.md`。
+**改动点**：`internal/runtime/browser_script.go`（约 30 行）；`internal/runtime/browser_script_test.go`（新，用 goja 跑 `sensitiveFieldJS` 的真实断言——goja 已是直接依赖，见 `go.mod`，`internal/tools/script.go` 在用）；`budget.txt`；`docs/2026-12-24-handover-log.md`。
 
 **验收标准**：普通 `input[type=text]` 的 value 仍进 label（不误伤）；password / otp / cc-number / 名字含 token 的输入框 label 与 TypeJS 返回值均为空串；无新增依赖。
 
@@ -215,7 +215,7 @@
 3. 仲裁/复判模型与生成模型异源；
 4. 20 条标注样本冻结在 `internal/eval/testdata/`，改样本须记版本号。
 
-**改动点**：`docs/2026-12-24-remaining-work-plan.md` F3 段（补 4 条口径 + 改写验收标准）；`docs/handover-log.md`。不改 Go 代码。
+**改动点**：`docs/2026-12-24-remaining-work-plan.md` F3 段（补 4 条口径 + 改写验收标准）；`docs/2026-12-24-handover-log.md`。不改 Go 代码。
 
 **验收标准**：F3 段含 4 条口径；`docs/registry.json` 不变；archtest 全绿（D13 只扫 active，本文件 todo 豁免）。
 
@@ -266,7 +266,7 @@
 | `internal/app/inlinediff.go` | 从 `quoteDiffLine` 抽出 `quoteLineRef(root, path string, line int, text string) string`，内联 diff 与评论发送共用（行为不变，`TestQuoteDiffLine` 仍绿） |
 | `internal/app/diffcomments_test.go`（新） | C-T1–C-T8 |
 | `internal/archtest/testdata/budget.txt` | `internal/app` 上调 + 注释 |
-| `docs/handover-log.md` | 追加小节 |
+| `docs/2026-12-24-handover-log.md` | 追加小节 |
 
 ### 验收标准
 
@@ -303,7 +303,7 @@
 
 - 待办条已存在：`internal/app/todobar.go`（148 行）在输入框上方渲染框架 todo 扩展的待办：`todoSummary`（:67）显示 `done/total · 正在：当前项` 或 `全部完成`，`todoBar()`（:78）可折叠（`todoOpen` 跨聊天与回合保持），`todoRow`（:121）显示勾选圈 + 标题 + 描述；`refreshTodos()`（:33）在工具步结束、回合结束、切换/新建/清空聊天、切换模型、保存设置后刷新（`agent.go:848,861`、`chat.go:363`、`conversations.go:172`、`modelsconfig.go:346`、`sessions.go:191`）；`len(items)==0` 时整条不渲染（`todobar.go:81-83`）。【源码】
 - 默认不可见：`extensions.todo` 默认关（`config.go:297-310`：Every switch is off by default，`todo()` 走 `on(v)`）；设置页没有任何扩展开关（`settings.go` 的模型页只有 Models / Speech-to-text / MCP servers / Skills / Long-term memory / Tools 六张卡），只能手改 `config.json`。【源码】
-- 状态只在内存：`agent.go:117-120` 挂 `todo.New(nil)`；框架 `agent/harness/todo/todo.go` 的 state（`stateKey = "todoProviderState"`，`state{NextID, Items}`，`Item{ID,Title,Description,IsComplete}` 均带 json tag，:29、:54-57、:70-72）存在 `agent.Session` 的 state map；yy 的 `internal/session/state.go` 的 `State{SessionID,Turn,Goal,Plan,Open,StartedAt,UpdatedAt,Completed}` 不含它，重启即丢（`docs/2026-12-20-long-running-harness-gap.md` 项 23）。【源码】
+- 状态只在内存：`agent.go:117-120` 挂 `todo.New(nil)`；框架 `agent/harness/todo/todo.go` 的 state（`stateKey = "todoProviderState"`，`state{NextID, Items}`，`Item{ID,Title,Description,IsComplete}` 均带 json tag，:29、:54-57、:70-72）存在 `agent.Session` 的 state map；yy 的 `internal/session/state.go` 的 `State{SessionID,Turn,Goal,Plan,Open,StartedAt,UpdatedAt,Completed}` 不含它，重启即丢（`docs/_archive/implemented/2026-12-20-long-running-harness-gap.md` 项 23）。【源码】
 - 框架 `agent.Session` 可 JSON 往返：`MarshalJSON`（`agent/session.go:172`）把每个 state 值按原始 JSON 保存，`UnmarshalJSON`（:186）重建，`readInto`（`agent/value.go:42`）对 raw 值 `json.Unmarshal` 到目标类型；`ServiceID()`/`SetServiceID()`（:150、:162）可读出并还原。【源码】
 - 会话目录：`transcript.SessionDir(sid)`（`internal/transcript/store.go:813`）给出 `sessions/<id>/`；已有子目录落盘先例（`sessions/<id>/research/`，`research_record.go:110-116`）。【源码】
 
@@ -342,7 +342,7 @@
 | `internal/app/agent.go` | chat 的框架 session 首次创建后调 `a.restoreTodos(conv)`（约 8 行） |
 | `internal/app/todobar_test.go` | 新增 T-T1–T-T7（已有两条保留） |
 | `internal/archtest/testdata/budget.txt` | `internal/app` 上调 + 注释 |
-| `docs/handover-log.md` | 追加小节 |
+| `docs/2026-12-24-handover-log.md` | 追加小节 |
 
 ### 验收标准
 
@@ -405,7 +405,7 @@
 |---|---|
 | `internal/app/contextdetail.go` | `contextDetailTools` 追加扩展工具段与 MCP 说明（约 25 行）；新 `extensionToolNames`（约 15 行）；`detailLine` token 0 显示 `—` |
 | `internal/app/contextdetail_test.go` | 新增 E-T1–E-T4；`TestContextDetailToolsList` 不回归 |
-| `docs/handover-log.md` | 追加小节 |
+| `docs/2026-12-24-handover-log.md` | 追加小节 |
 
 ### 验收标准
 
@@ -457,7 +457,7 @@
 | `internal/app/settings.go` | `settingsSkills` 追加列表、提示与说明（约 25 行） |
 | `internal/app/contextdetail.go` | 抽出 `skillSourceLabel` 共用（约 6 行） |
 | `internal/app/contextdetail_test.go` / `settings_test.go` | S-T1–S-T4 |
-| `docs/handover-log.md` | 追加小节 |
+| `docs/2026-12-24-handover-log.md` | 追加小节 |
 
 ### 验收标准
 
@@ -510,7 +510,7 @@
 ## 13. 未验证
 
 1. 项 1 的 `gateTerms` 与 memory 完全同分需实施时对照 `internal/memory/gate.go` 逐行核对（本计划只定了口径）。
-2. 项 3 的 release 资产名以实际 `gh release view` 为准（本计划依据 `docs/release.md` 的清单）。
+2. 项 3 的 release 资产名以实际 `gh release view` 为准（本计划依据 `docs/2026-12-19-release.md` 的清单）。
 3. 项 4 的 goja 测试需确认 `browser_script.go` 的常量在同包测试中可直接取用。
 4. 项 2 的 `YY_HOME` 对低完整性 profile 的优先级（本计划定为 `YY_HOME` 优先），实施时确认 `lowActive()` 分支无副作用。
 5. 项 6 的 mygo 注释位在 yy 面板里的实际高度/焦点行为需实机走查（headless 测试只覆盖纯函数与 `DiffState` 字段）。

@@ -434,7 +434,7 @@ cmd/zfm/main.go  组装：日志/panic 落盘/config/session/telemetry/窗口/�
 - **规模**：Python 216 文件 / 50,449 行 + 前端 28,030 行；154 个离线测试【实测】。
 - **设计（源码可验证）**：只有 1 个 `bash` 工具（`runtime/agent.py:298-318,1502`）；系统提示 **202 词**（`src/freehand/prompt.md`，实测 1,159 字节）；上下文 = 可编辑的 `transcript.json`（模型改动即生效，`agent.py:1013-1054`）；压缩默认关（`compaction.py:13`）。
 - **工程亮点**：runtime 纯标准库可拷进容器；154 个测试全用假 provider + 伪终端；CI 分片（core 3 + browser 3）并测试 CI 自身（`test_ci.py`）；nightly live-provider smoke 抓上游 SSE 漂移。
-- **硬风险**：**无沙箱、无审批提示**（README:41-43、`docs/security.md:3-9`），命令以你的权限运行；`/undo` 只覆盖工作目录内 <1MB 且非 gitignore 的文件；**无原生 Windows**（用 `os.killpg`/`SIGKILL`，需 WSL2）；benchmark "全胜"是自述，仓库只有 Harbor 适配器，没有竞品对跑编排（`docs/benchmarks.md:9-22`）。
+- **硬风险**：**无沙箱、无审批提示**（README:41-43、`docs/2026-12-19-security.md:3-9`），命令以你的权限运行；`/undo` 只覆盖工作目录内 <1MB 且非 gitignore 的文件；**无原生 Windows**（用 `os.killpg`/`SIGKILL`，需 WSL2）；benchmark "全胜"是自述，仓库只有 Harbor 适配器，没有竞品对跑编排（`docs/benchmarks.md:9-22`）。
 
 ### 5.3 deep-eye —— AI 渗透测试编排器
 

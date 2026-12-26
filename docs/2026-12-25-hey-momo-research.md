@@ -103,7 +103,7 @@ yy 数字来自 `docs/generated/facts.md`（`commit.head a0fc645`：生产 477 �
 ### P0（与 yy 现有审批/浏览器/记忆直接相关，先出设计再写码）
 
 1. **审批卡升级为「可编辑动作卡 + 回执卡」**：在现有 `approvaldialog.go` / `approvalpreview.go` 之上，对结构化动作（写文件、发消息/邮件、`ask_user`、未来浏览器提交）允许在批准前编辑目标参数；执行后给「结果/摘要/产物位置」回执；改动只记「字段 + 哈希后的新值」不存明文（对齐 yy 的哈希链审计 `internal/audit`）。
-2. **给浏览器/桌面工具立「三层执行位置」规则**：明确哪些操作在沙箱/面板/用户身份下执行；统一「密码/卡/OTP 字段永不代填」「最后一次提交（checkout/pay/book）永远归用户」「敏感截图涂黑」「device token 只存 hash、可单方失效」——先把规则写进 `docs/security.md` 与工具描述，再决定是否改代码。
+2. **给浏览器/桌面工具立「三层执行位置」规则**：明确哪些操作在沙箱/面板/用户身份下执行；统一「密码/卡/OTP 字段永不代填」「最后一次提交（checkout/pay/book）永远归用户」「敏感截图涂黑」「device token 只存 hash、可单方失效」——先把规则写进 `docs/2026-12-19-security.md` 与工具描述，再决定是否改代码。
 3. **`fetch_url`/`library_add` 的 bot 透明化**：为 yy 写一个 `/bot` 等价说明（UA、限速、robots 策略、headless 回退、失败处理），`fetch_url` 也读 robots.txt 并加并发/体积/超时上限；可选 Web Bot Auth（Ed25519）签名与公钥目录。与上一份抓取审计（webxtract / crawl-site）结论互补。
 
 ### P1（评估后再定）
@@ -132,7 +132,7 @@ yy 数字来自 `docs/generated/facts.md`（`commit.head a0fc645`：生产 477 �
 ## §7 下一步（编号选一个，可连续做）
 
 1. 出「审批卡可编辑 + 执行回执 + 改动哈希审计」设计文档（对齐 `internal/app/approvaldialog.go`、`internal/audit`），先评审不改码。
-2. 给 `docs/security.md` 增「三层执行位置与凭证隔离」章节（沙箱/面板/用户身份；密码·卡·OTP 永不代填；最后提交归用户；涂黑与 device token），并标出 yy 现有 9 个桌面工具/6 个浏览器工具的逐项裁决。
+2. 给 `docs/2026-12-19-security.md` 增「三层执行位置与凭证隔离」章节（沙箱/面板/用户身份；密码·卡·OTP 永不代填；最后提交归用户；涂黑与 device token），并标出 yy 现有 9 个桌面工具/6 个浏览器工具的逐项裁决。
 3. 出 `fetch_url`/`library_add` bot 透明化改造方案（robots 全链路、并发/体积/超时、`/bot` 说明页、可选 Web Bot Auth 签名）。
 4. 评估 yy 记忆「日记/草稿」不可变域与「来源开关 + 整轮排除」的落点（不引入向量库）。
 5. 把 Hey Momo 与上一份 alma 报告的可借项合并成一份 P0/P1 清单（审批可编辑卡、三层执行位置、Chrome Relay、bot 透明化、skill bundle），给出优先级与依赖。

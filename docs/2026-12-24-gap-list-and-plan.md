@@ -1,15 +1,15 @@
 # yy 缺口清单与改进计划（P1–P6 六档优先级）
 
-> 基线 `d880fad`（2026-12-24）｜状态 `todo`｜来源：三组材料对照分析（材料 A：AI 辅助编程 21 条实践；材料 B：Agent 调用链 6 层与自优化 5 条；材料 C：L0/L1/L2 三层记忆架构）＋ 2026-12-24 与 TestStudio 源码交叉验证（[`yy-vs-teststudio-agent-compare.md`](yy-vs-teststudio-agent-compare.md) §20.13A）｜适用约束：[`product-discipline.md`](product-discipline.md)、[`docs-governance.md`](docs-governance.md)。
+> 基线 `d880fad`（2026-12-24）｜状态 `todo`｜来源：三组材料对照分析（材料 A：AI 辅助编程 21 条实践；材料 B：Agent 调用链 6 层与自优化 5 条；材料 C：L0/L1/L2 三层记忆架构）＋ 2026-12-24 与 TestStudio 源码交叉验证（[`2026-12-24-yy-vs-teststudio-agent-compare.md`](2026-12-24-yy-vs-teststudio-agent-compare.md) §20.13A）｜适用约束：[`2026-12-19-product-discipline.md`](2026-12-19-product-discipline.md)、[`2026-12-18-docs-governance.md`](2026-12-18-docs-governance.md)。
 
 **口径与边界声明（先读）**
 
-1. **本文 P1–P6 是“缺口优先级档位”**：P1 最高（立即做）到 P6 最低（暂缓或仅允许受控替代路线）。它与 [`next-phase-plan.md`](next-phase-plan.md) 的 P0–P6 阶段、[`2026-12-24-remaining-work-plan.md`](2026-12-24-remaining-work-plan.md) 的 P0–P2 阶段编号**不是同一套编号体系**，引用时请带本文前缀（如 `缺口 P1` 或 `GAP-01`）。
+1. **本文 P1–P6 是“缺口优先级档位”**：P1 最高（立即做）到 P6 最低（暂缓或仅允许受控替代路线）。它与 [`2026-12-19-next-phase-plan.md`](2026-12-19-next-phase-plan.md) 的 P0–P6 阶段、[`2026-12-24-remaining-work-plan.md`](2026-12-24-remaining-work-plan.md) 的 P0–P2 阶段编号**不是同一套编号体系**，引用时请带本文前缀（如 `缺口 P1` 或 `GAP-01`）。
 2. **只读分析产物**：本次分析未修改业务代码、未运行全量测试（全量测试按仓库要求需 `go test ./... -count=1 -timeout 30m`）。
 3. **并行修复时效**：分析时工作区存在大量其他会话的未提交修改，`审查报告.md` 中 M1–M4、W1–W6 涉及的安全/网络/沙箱文件正在并行修复。本文**不把审查报告中的未合并漏洞列为本文缺口**；涉及 `policy`、`network`、`shellwrite` 等文件的改进项，开工前必须先 `git diff` 核对最新工作区状态。
 4. **产品哲学约束**：yy 奉行“极简内核 + 外挂工具组”，非核心组默认关闭（`browser`、`memory`、`research` 等）是**有意取舍**而非缺陷；本清单区分“真实机制缺口”与“默认未开启但已具备的能力”，所有改进优先复用现有工具与配置，避免扩张模型工具面。
 
-> **进度（2026-12-26，对照 `572d83f` + 安全修复 `1966603`）**：已落地 GAP-01～06、09、10、12、13、15（B0–B6 见 `2026-12-24-teststudio-hardening-plan.md`）；部分落地 GAP-11（`compaction_archives` 锚点已做，摘要锚点与自动压缩事件并入 `todo-closure-plan.md` P4）；未落地 GAP-07（P5 可见性部分）、08（`todo-closure-plan.md` 单列评审）、14（P0-b 根 `AGENTS.md` 部分）、16～22；GAP-23～26 维持有意不做。本文状态保持 `todo`。
+> **进度（2026-12-26，对照 `572d83f` + 安全修复 `1966603`）**：已落地 GAP-01～06、09、10、12、13、15（B0–B6 见 `_archive/implemented/2026-12-24-teststudio-hardening-plan.md`）；部分落地 GAP-11（`compaction_archives` 锚点已做，摘要锚点与自动压缩事件并入 `2026-12-26-todo-closure-plan.md` P4）；未落地 GAP-07（P5 可见性部分）、08（`2026-12-26-todo-closure-plan.md` 单列评审）、14（P0-b 根 `AGENTS.md` 部分）、16～22；GAP-23～26 维持有意不做。本文状态保持 `todo`。
 
 ---
 
@@ -28,7 +28,7 @@
 
 - 过 [`2026-12-24-remaining-work-plan.md`](2026-12-24-remaining-work-plan.md) §1 的 G1–G10 通用门禁（gofmt、vet、archtest、全量 30m 测试、覆盖率棘轮、race、changelog 同步、`YY_FACTS_UPDATE=1` 重新生成 `docs/generated/facts.md`、线上 CI、行预算 `internal/archtest/testdata/budget.txt` 同步）。
 - 新增或收紧的测试门禁必须先做**探针验证**（故意改坏生产代码 → 确认测试变红 → 还原确认变绿），禁止仅靠 `strings.Contains` 匹配源码充当行为断言。
-- 默认不新增顶层工具、不改 `internal/prompt/yy.md`（保稳定前缀与提示词字符预算）。凡确需改工具 schema 或提示词的项，单独走 `product-discipline.md` 准入审计，并在下表“模型面影响”列明示。
+- 默认不新增顶层工具、不改 `internal/prompt/yy.md`（保稳定前缀与提示词字符预算）。凡确需改工具 schema 或提示词的项，单独走 `2026-12-19-product-discipline.md` 准入审计，并在下表“模型面影响”列明示。
 
 ---
 
@@ -106,7 +106,7 @@
 - **验收标准**：
   - 构造 `finish=length` 且参数为 `{"path":"a.txt"}`（缺 `content`，测试必填校验拦截）以及构造“截断但语法合法”的可选参数调用两类探针：断言 `sideeffects.jsonl` 中**没有**对应执行 intent，`ToolMessage` 为 skipped 错误说明。
   - 普通 `finish=tool_calls`（非 length）的工具调用完全不受影响（回归测试）。
-- **涉及模块**：`internal/runtime/`（agent 中间件或 transport 包装处）、`internal/app/`（模型 client 配置处）；实施前先读 `2026-12-24-framework-removal-evaluation.md` 中已有的框架边界封装结论。
+- **涉及模块**：`internal/runtime/`（agent 中间件或 transport 包装处）、`internal/app/`（模型 client 配置处）；实施前先读 `_archive/not-doing/2026-12-24-framework-removal-evaluation.md` 中已有的框架边界封装结论。
 
 ---
 
@@ -135,7 +135,7 @@
 
 ### GAP-06 L2 只回 snippet 无按区间读原文工具；L1→L2 取证断链
 
-- **现状与证据**：`internal/app/chattool.go` 的 `searchChatsTool` 命中后只返回 `chat <sid>`、turn、`archived`/`saved output` 标记与 ≤160 rune 的 snippet（`chatToolMaxHits=20`、`chatToolSnippetLen=160`）。会话文件位于 `~/.yy/sessions`，在工作区沙箱之外（`rg`/`read_file` 读不到，见 [`2026-12-22-chat-search-gap.md`](2026-12-22-chat-search-gap.md)）。因此模型拿到线索后**没有专用只读途径读取命中点前后的完整对话**。
+- **现状与证据**：`internal/app/chattool.go` 的 `searchChatsTool` 命中后只返回 `chat <sid>`、turn、`archived`/`saved output` 标记与 ≤160 rune 的 snippet（`chatToolMaxHits=20`、`chatToolSnippetLen=160`）。会话文件位于 `~/.yy/sessions`，在工作区沙箱之外（`rg`/`read_file` 读不到，见 [`_archive/implemented/2026-12-22-chat-search-gap.md`](_archive/implemented/2026-12-22-chat-search-gap.md)）。因此模型拿到线索后**没有专用只读途径读取命中点前后的完整对话**。
 - **改进计划**（不新增顶层工具，保持默认工具数不变）：
   1. 扩展 `search_chats` 的入参结构：保留现有 `query` 搜索模式；新增可选参数 `chat_id`、`from_turn`、`to_turn`（或 `around_turn` + `context_turns`）进入“区间读取模式”。提供 `chat_id` 时不要求 `query` 必填。
   2. 区间读取返回：该轮用户正文（默认剥离 `<context>` 大段环境块或提供 `include_context` 开关）、助手回复、可选工具调用摘要；标注消息来自当前 transcript 还是 `transcript.archive.jsonl`。
@@ -143,7 +143,7 @@
 - **验收标准**：
   - 单测覆盖：`search_chats` 关键词命中拿到 `chat_id` 和 turn → 调区间模式读 `turn-1..turn+1` → 返回完整消息正文（不受 160 字符限制）。
   - 边界测试：不存在的 `chat_id`、负 turn 区间、超范围区间（自动夹紧）、超长返回外置并返回外置路径；工具清单 golden 与 `TestProductCoreGate` 通过（工具数量不变，仅 schema 字段增加）。
-- **模型面影响**：修改现有 `search_chats` 的 description 与 input schema，需走 `product-discipline.md` 审计并在提交说明给出“不新增工具、复用既有检索面”的理由。
+- **模型面影响**：修改现有 `search_chats` 的 description 与 input schema，需走 `2026-12-19-product-discipline.md` 审计并在提交说明给出“不新增工具、复用既有检索面”的理由。
 - **涉及模块**：`internal/app/chattool.go`、`internal/transcript/`（读取指定轮次区间与归档合并的只读 API）、`internal/app/chattool_test.go`。
 
 ### GAP-07 L0 记忆索引默认不注入，画像缓存存在感低
@@ -184,7 +184,7 @@
 - **现状与证据**：现有 `SECRET_EXFIL` 针对 API key、token、私钥等凭据模式做硬拒/审批，但普通个人敏感信息（身份证号、手机号、银行卡号）出现在网页或文件中后，模型若把它拼进外发命令或请求参数，没有专门防线。完整 taint 追踪列为 GAP-25（P6 不做）。
 - **改进计划**：
   1. 在现有外发安全审计路径（`approval` / `policy` 的 `SECRET_EXFIL` 同级位置）增加高置信 PII 检测器（纯确定性函数，可单测）：18 位大陆身份证（含 ISO 7064 加权校验位验证，排除随机 18 位 hex）、银行卡号（Luhn 校验 + 16–19 位数字边界）、11 位大陆手机号（号段正则 + 仅在明确外发目标场景触发，避免误伤代码行号/时间戳）。
-  2. 命中策略：**默认升级审批并要求显式确认外发数据类别**（而不是静默修改用户数据，防止破坏正常业务测试数据）。提供配置开关（默认开或默认审批升级，在 `docs/security.md` 中写清）。
+  2. 命中策略：**默认升级审批并要求显式确认外发数据类别**（而不是静默修改用户数据，防止破坏正常业务测试数据）。提供配置开关（默认开或默认审批升级，在 `docs/2026-12-19-security.md` 中写清）。
   3. **前置依赖**：审查报告 M1–M3 正在改 `internal/policy/network.go`、`shellwrite.go` 等外发识别逻辑，本项必须在那些修改合并后再实施，直接复用统一后的“外发目标识别”函数，不另写一套 URL/主机提取正则。
 - **验收标准**：表驱动单测覆盖正例（真校验位身份证、Luhn 合法卡号）与反例（全 0、假校验位身份证、git commit sha、UUID、版本号、时间戳），反例零误报；审批事件记录命中的 PII **类别**而非完整 PII 明文（日志只记脱敏前后各 2 位）。
 - **涉及模块**：`internal/policy/` 或 `internal/approval/` 的外发审计文件（以审查报告修复后的最新代码为准）。
@@ -217,7 +217,7 @@
 
 ### GAP-13 覆盖率棘轮与 CI 门禁假绿
 
-- **现状与证据**：`scripts/coverage_ratchet.py` 对清单内但报告缺失的包执行 `continue` 跳过而非失败；`remaining-work-plan.md` G5 记录容差为 `1.0` 个百分点；覆盖率采集 `-covermode=set` 不区分语句执行次数/分支。`审查报告.md` 与 [`2026-12-23-test-ci-audit.md`](2026-12-23-test-ci-audit.md) 还指出部分 CI job（含非安全关键项）使用 `continue-on-error`。
+- **现状与证据**：`scripts/coverage_ratchet.py` 对清单内但报告缺失的包执行 `continue` 跳过而非失败；`remaining-work-plan.md` G5 记录容差为 `1.0` 个百分点；覆盖率采集 `-covermode=set` 不区分语句执行次数/分支。`审查报告.md` 与 [`_archive/implemented/2026-12-23-test-ci-audit.md`](_archive/implemented/2026-12-23-test-ci-audit.md) 还指出部分 CI job（含非安全关键项）使用 `continue-on-error`。
 - **改进计划**：
   1. 修改 `coverage_ratchet.py`：期望包列表中的包若在 `coverage.txt` 中**完全缺失**，默认报错退出（确因构建标签排除的包放入脚本内显式注释白名单）。
   2. 梳理 `.github/workflows/` 中所有 `continue-on-error`：安全红线、审批、沙箱、密钥防外泄相关测试**必须移除** `continue-on-error`；视觉基线、静态实验分析等保留 advisory 但在 CI summary 里集中列出告警状态。
@@ -227,16 +227,16 @@
 
 ### GAP-14 仓库根目录无 `AGENTS.md`；TDD 纪律未进产品默认模板
 
-- **现状与证据**：仓库根目录没有 `AGENTS.md`（虽有 `docs/product-discipline.md`、`docs/handover.md` 和 `.agents/skills/auto-pr-tdd`）。`internal/prompt/yy.md` 第 9 行只写 `After changing code, run tests...`，不强制测试先行；用户用 yy 在其他项目执行 `/init` 生成的 `AGENTS.md` 模板也偏通用结构。
+- **现状与证据**：仓库根目录没有 `AGENTS.md`（虽有 `docs/2026-12-19-product-discipline.md`、`docs/2026-12-24-handover.md` 和 `.agents/skills/auto-pr-tdd`）。`internal/prompt/yy.md` 第 9 行只写 `After changing code, run tests...`，不强制测试先行；用户用 yy 在其他项目执行 `/init` 生成的 `AGENTS.md` 模板也偏通用结构。
 - **改进计划**：
-  1. 在仓库根目录新建精简 `AGENTS.md`（控制在约 80 行 / 4000 字符内，远低于默认 40000 字符加载上限）：包含产品定位一句话、必读文档链接（用相对路径指向 `docs/product-discipline.md` 与 `docs/handover.md`）、G1–G10 门禁命令速查、默认不新增工具/不改 `yy.md` 的禁改边界、安全与审批代码必须人审清单。
+  1. 在仓库根目录新建精简 `AGENTS.md`（控制在约 80 行 / 4000 字符内，远低于默认 40000 字符加载上限）：包含产品定位一句话、必读文档链接（用相对路径指向 `docs/2026-12-19-product-discipline.md` 与 `docs/2026-12-24-handover.md`）、G1–G10 门禁命令速查、默认不新增工具/不改 `yy.md` 的禁改边界、安全与审批代码必须人审清单。
   2. 检查 `/init` 生成 `AGENTS.md` 的模板代码：增加一段可选的“验证纪律”小节（如“修 bug 时先写能复现失败的测试再改实现；提交前跑相关包测试与 `go vet`”），放在项目模板里由仓库自身 `AGENTS.md` 决定是否保留，**不改 `yy.md` 系统提示词**。
 - **验收标准**：根 `AGENTS.md` 存在且加载后首条 `<context>` 包含其内容（复用现有 prompt/context 加载测试模式验证）；`/init` 模板渲染测试通过；文档链接有效。
 - **涉及模块**：仓库根 `AGENTS.md`（新建）、`internal/prompt/` 中 `/init` 模板所在文件（grep `/init` 实现确认具体文件名）。
 
 ### GAP-15 默认工具文档与代码漂移，缺自动防腐门禁
 
-- **现状与证据**：`internal/toolsurface/groups.go` 及其测试显示默认核心工具已含 `open_artifact` 和 `search_chats`，但 `README.md` 的核心默认工具表仍是旧列表。仓库有 D0–D13 文档门禁和 `facts.md` 自动工具数统计，但 README 手写表格不在自动同步范围内；部分早期 `reference` 文档（如 `2026-12-20-long-running-harness-gap.md` 原文段落）中的“Tiers 默认关”等旧结论也未在正文开头醒目标注已被取代（仅在索引或后文补注），容易误导快速翻阅的人。
+- **现状与证据**：`internal/toolsurface/groups.go` 及其测试显示默认核心工具已含 `open_artifact` 和 `search_chats`，但 `README.md` 的核心默认工具表仍是旧列表。仓库有 D0–D13 文档门禁和 `facts.md` 自动工具数统计，但 README 手写表格不在自动同步范围内；部分早期 `reference` 文档（如 `_archive/implemented/2026-12-20-long-running-harness-gap.md` 原文段落）中的“Tiers 默认关”等旧结论也未在正文开头醒目标注已被取代（仅在索引或后文补注），容易误导快速翻阅的人。
 - **改进计划**：
   1. 立即把 `README.md` 核心工具表更新到与 `internal/toolsurface` 一致；更稳妥的长期做法是把 README 中的具体工具清单替换为引用 `docs/generated/facts.md` 的 `#tools` 段，或只写分组说明+链接，避免双写。
   2. 若 README 保留表格，在 `internal/archtest` 增加一条测试：解析 README 默认工具表中的工具名集合，断言其与 `toolsurface.Default`（或生产 `surfaceOptions` 默认挂载集）相等。
@@ -257,7 +257,7 @@
 
 ### GAP-17 任务拆解“每步独立验证”与 git 小步回退缺流程模板
 
-- **现状与证据**：`todo` 工具可追踪步骤、文件快照支持 `/undo` 与 `/rewind-files`，但没有“步骤清单必须绑定验证命令、验证通过才勾选完成”的流程约束；`git` 提交靠模型自觉或用户手动（`/undo` 快照不等于 git commit，git 维度差异见 [`2026-12-22-diff-capability.md`](2026-12-22-diff-capability.md) D1）。
+- **现状与证据**：`todo` 工具可追踪步骤、文件快照支持 `/undo` 与 `/rewind-files`，但没有“步骤清单必须绑定验证命令、验证通过才勾选完成”的流程约束；`git` 提交靠模型自觉或用户手动（`/undo` 快照不等于 git commit，git 维度差异见 [`_archive/implemented/2026-12-22-diff-capability.md`](_archive/implemented/2026-12-22-diff-capability.md) D1）。
 - **改进计划**：在计划模式（`plan`）输出模板或 `/init` 项目约定中提供可选的“可验证步骤清单”格式（每步含 `目标 | 修改范围 | 验证命令`）；用户要求严格分步执行时，模型每完成一步先跑对应命令再更新 `todo`。git commit 维持“不主动替用户 commit”的安全纪律，仅在 `auto-pr` 工作流中按既有规则提交。
 - **验收标准**：模板文本测试通过；默认非 plan 模式工具调用行为零变化。
 - **涉及模块**：`internal/app/` 中 plan 模式提示或模板文件（非 `yy.md` 主提示）。
@@ -271,7 +271,7 @@
 
 ### GAP-19 “同根因踩坑自动晋升规则”未落地代码
 
-- **现状与证据**：[`agent-discipline-memory-token-design.md`](agent-discipline-memory-token-design.md) 设计了“快循环 worklog → 慢循环纪律晋升（≥2 次同根因）”机制，但代码中只有 `worklog_write`/自动补写与手动 `memory_write`/`Retire`，没有自动统计同根因死路并生成规则候选的逻辑；`auto-pr-retro` 则是针对 PR 流程的复盘，不扫描日常会话 worklog。
+- **现状与证据**：[`2026-12-18-agent-discipline-memory-token-design.md`](2026-12-18-agent-discipline-memory-token-design.md) 设计了“快循环 worklog → 慢循环纪律晋升（≥2 次同根因）”机制，但代码中只有 `worklog_write`/自动补写与手动 `memory_write`/`Retire`，没有自动统计同根因死路并生成规则候选的逻辑；`auto-pr-retro` 则是针对 PR 流程的复盘，不扫描日常会话 worklog。
 - **改进计划**：做**确定性候选汇总，不做自动写入**：写一个纯函数扫描近 30 天 worklog 的 `Dead ends` 字段（当前自动 worklog 不填 dead ends，因此主要覆盖模型手写的 `worklog_write` 与复盘记录），按关键词重叠度归组，找出出现 ≥2 次的相似死路，在记忆/规则设置页生成“建议写入项目 `AGENTS.md` 或 `feedback` 记忆”的候选草稿列表。用户点击采纳时才走正常写文件审批与 `AGENTS.md` 更新。自动 worklog 补写时可尝试从失败工具的 stderr 首行提炼简短死路摘要（仍限 1KB 总条目预算内）。
 - **验收标准**：纯函数单测（相同根因不同措辞能聚合、不同根因不误并、无候选时不产生 UI 项）；未经用户确认 `AGENTS.md` 内容不变。
 - **涉及模块**：`internal/memory/`（worklog 扫描与候选聚合纯函数）、`internal/app/`（设置面板候选列表 UI）。
@@ -285,14 +285,14 @@
 
 ### GAP-21 L1 跨会话摘要索引分散，检索仅全词 AND
 
-- **现状与证据**：L1 信息分散在 `MEMORY.md` 索引、当前会话六段摘要、`worklog/YYYY-MM-DD.md`、会话 `meta` 标题中；`search_chats` 用全词 AND 匹配聊天标题、消息和归档，不支持跨源统一命中（搜 worklog 死路结论与搜聊天内容要用不同工具），也无语义检索。[`2026-12-22-chat-search-gap.md`](2026-12-22-chat-search-gap.md) 实测结论是“当前容量下不该建索引”，本清单尊重该结论。
+- **现状与证据**：L1 信息分散在 `MEMORY.md` 索引、当前会话六段摘要、`worklog/YYYY-MM-DD.md`、会话 `meta` 标题中；`search_chats` 用全词 AND 匹配聊天标题、消息和归档，不支持跨源统一命中（搜 worklog 死路结论与搜聊天内容要用不同工具），也无语义检索。[`_archive/implemented/2026-12-22-chat-search-gap.md`](_archive/implemented/2026-12-22-chat-search-gap.md) 实测结论是“当前容量下不该建索引”，本清单尊重该结论。
 - **改进计划**：不引入向量库或后台索引守护进程。在 `search_chats`（或复用 GAP-06 扩展后的同一工具）增加可选 `scope` 参数（`chats` 默认 / `worklog` / `all`），让模型一次调用能同时搜聊天归档和 worklog 任务记录，返回行首标注 `[chat]` 或 `[worklog]` 来源标签，引导模型再按来源精确读取。
 - **验收标准**：`scope=all` 时能同时返回带 `[worklog]` 标签的任务条目与 `[chat]` 标签的聊天命中；默认不传 `scope` 时行为与现在完全一致。
 - **涉及模块**：`internal/app/chattool.go`、`internal/memory/`（只读 worklog 检索函数，确认是否已有 `worklog_search` 逻辑可复用——代码中已有 `worklog_search` 工具，优先直接复用其底层函数）。
 
 ### GAP-22 多 Agent 编排层自定义 DAG、replan、持久消息与角色实接未闭环
 
-- **现状与证据**：`internal/orchestrator` 已有任务契约、DAG 结构、13 态 Board、内存消息行、角色注册、`spans.jsonl` 与 saga 框架，但主流程只接了 `single_research`/`parallel_research`；`gather_verify`、verifier/synthesizer 主要在测试中运行；主模型不能提交自定义 DAG、无 replan 计数循环、Board 消息非持久队列、真实副作用未接补偿（详见 [`2026-12-20-multi-agent-gap-matrix.md`](2026-12-20-multi-agent-gap-matrix.md) §3.2）。
+- **现状与证据**：`internal/orchestrator` 已有任务契约、DAG 结构、13 态 Board、内存消息行、角色注册、`spans.jsonl` 与 saga 框架，但主流程只接了 `single_research`/`parallel_research`；`gather_verify`、verifier/synthesizer 主要在测试中运行；主模型不能提交自定义 DAG、无 replan 计数循环、Board 消息非持久队列、真实副作用未接补偿（详见 [`_archive/implemented/2026-12-20-multi-agent-gap-matrix.md`](_archive/implemented/2026-12-20-multi-agent-gap-matrix.md) §3.2）。
 - **改进计划**：不独立在本清单中扩张开发。归入既有计划 [`2026-12-24-remaining-work-plan.md`](2026-12-24-remaining-work-plan.md) 的 F4（多 Agent 基准）作为前置门禁：先完成“单 agent vs research vs fanout/verify”在真实编码/调研任务上的正确率、token 成本、墙钟对比基准，再决定是否开放 DAG 自定义。所有多 Agent 改进继续限制只读副作用或独立 worktree 写隔离，不接无补偿的真实副作用 saga。
 - **验收标准**：F4 基准报告入库 `docs/` 后再单独立 `todo` 设计文档；在此之前 `toolsurface` 默认工具清单不变。
 - **涉及模块**：`internal/orchestrator/`、`internal/app/orchestrate.go`（后续按 F4 结论再定）。
@@ -305,7 +305,7 @@
 
 - **缺口本质**：`internal/eval` 已有 `train`/`held-out`/`regression` 三段 `Gate`（held-out 正是“未见任务验证”，regression 防修旧生新）、baseline 指纹 `pass/fail/regressed` 判定和 fail-closed LLM judge，但**候选生成半边为空**：没有模块读取失败 diff 后自动提出 prompt/Skill/工具描述修改。
 - **为什么不直接做原始设想**：
-  1. 直接违反 [`product-discipline.md`](product-discipline.md) 的模型面稳定原则与 [`product-discipline` 准入审计]（防模型面漂移是 yy 的核心宪法）。
+  1. 直接违反 [`2026-12-19-product-discipline.md`](2026-12-19-product-discipline.md) 的模型面稳定原则与 [`product-discipline` 准入审计]（防模型面漂移是 yy 的核心宪法）。
   2. 在线自动改 `yy.md` 或工具 description 会击穿前缀缓存，并可能让“修一个旧测试”变成“引入一类新偏差”，离线 eval 三段也覆盖不完所有真实场景。
 - **受控替代路线（本档唯一允许实施的方案）**：把已有的 `auto-pr-retro` 流程扩展为**离线候选 PR 生成器**（人工触发或 CI 定时任务触发，绝不在线热改）：
   1. 读取最近一次 `yy eval` 的失败报告与聚合差异（`Check` 最多聚合 8 条 diff、Detail 上限 4000 字符）。
@@ -327,7 +327,7 @@
 
 - **缺口本质**：材料要求标记不可信数据并在其流向敏感操作（如发请求、写命令）时阻断。yy 跨 `bash` 子进程、临时文件、管道执行，纯 Go 层的内存污点标记无法跟踪数据进入外部进程后的流向，做完整 OS 级信息流追踪（IFC）成本极高且误报不可控。
 - **决策**：**P6 不做完整 taint**。采用 GAP-08（外部内容不可信定界标签）+ GAP-10（高置信密钥/PII 外发确定性拦截）+ 现有 `SECRET_EXFIL` 组合成浅层纵深防御。
-- **收尾动作（文档级，工作量极小）**：在 [`security.md`](security.md) 威胁模型一节明确写入：yy 对提示注入的防护是“定界提示 + 动作审批/红线 + 密钥外发拦截”，**不承诺对高明 prompt injection 的完备阻断**，高风险外发动作仍需人类审批。此条写入 `security.md` 后即可视为本项闭环。
+- **收尾动作（文档级，工作量极小）**：在 [`2026-12-19-security.md`](2026-12-19-security.md) 威胁模型一节明确写入：yy 对提示注入的防护是“定界提示 + 动作审批/红线 + 密钥外发拦截”，**不承诺对高明 prompt injection 的完备阻断**，高风险外发动作仍需人类审批。此条写入 `2026-12-19-security.md` 后即可视为本项闭环。
 
 ### GAP-26 长会话按时间强制切段（材料 A-13 的强推版本）
 
@@ -352,7 +352,7 @@
 | **W4-B** | 根规则文档与默认工具表防腐 | GAP-14、GAP-15 | 根 `AGENTS.md`（新建）、`/init` 模板、`README.md`、`internal/archtest`（工具表一致性测试） | `archtest` 测试文件行数受 `budget.txt` 约束，优先复用现有文件或同步调预算 | 根 `AGENTS.md` 在 `<context>` 中正常加载；README 工具表与 `toolsurface` 默认集一致（探针删工具名变红）；D0–D13 全绿 | 2 | `/init` 模板增加可选 TDD 段（不动 `yy.md`） |
 | **W5**（按需） | 体验与规则候选增强 | GAP-16、GAP-17、GAP-18、GAP-19、GAP-20、GAP-21 | `internal/app/` UI 状态与提示、plan 模板、`internal/memory/` worklog 聚合、`search_chats` scope | 每项独立立项，须先补一句收益假设（解决哪类真实用户抱怨）；GAP-20 先看慢写日志数据 | 各子项验收标准（见 §6 对应小节）全过；默认关闭的可选功能保证默认路径零行为变化 | 8–14（合计） | GAP-21 改 `search_chats` schema 需审计；其余不动模型面或仅改可选模板 |
 | **W-MA**（基准先行） | 多 Agent 编排价值验证 | GAP-22 | `internal/orchestrator/`、`internal/app/orchestrate.go`、评测基准脚本 | 合并进既有计划 F4，不单独铺 DAG 开发 | 单 agent vs 多 agent 基准四维对比报告入库 `docs/`，依据报告决定是否立后续 PR | 基准 3–5（后续另估） | 基准阶段不改默认工具面 |
-| **W6-S**（受控替代） | P6 允许的替代方案落地 | GAP-23（离线候选 PR）、GAP-24（显式调试录制）、GAP-25（`security.md` 边界补写） | `scripts/auto-pr/` 或 CI 工作流、`internal/eval/replay.go` 适配层、`docs/security.md` | GAP-23 需在 W4 测试/门禁可信之后上线，否则“Gate 全绿”本身不可信 | 候选 PR 触碰 `yy.md` 即 CI 拒；默认无 `trace/` 生成、开启后回放可复现且脱敏；`security.md` 威胁模型段落评审通过 | 6–8（合计） | GAP-23 **硬禁改 `yy.md` 与工具 schema**；其余不动模型面 |
+| **W6-S**（受控替代） | P6 允许的替代方案落地 | GAP-23（离线候选 PR）、GAP-24（显式调试录制）、GAP-25（`2026-12-19-security.md` 边界补写） | `scripts/auto-pr/` 或 CI 工作流、`internal/eval/replay.go` 适配层、`docs/2026-12-19-security.md` | GAP-23 需在 W4 测试/门禁可信之后上线，否则“Gate 全绿”本身不可信 | 候选 PR 触碰 `yy.md` 即 CI 拒；默认无 `trace/` 生成、开启后回放可复现且脱敏；`2026-12-19-security.md` 威胁模型段落评审通过 | 6–8（合计） | GAP-23 **硬禁改 `yy.md` 与工具 schema**；其余不动模型面 |
 
 ### 批次依赖关系
 
@@ -394,4 +394,4 @@ F4 多 Agent 基准（既有计划） ──> 决定是否做 GAP-22 后续 DAG/
 1. **未跑全量测试**：本次文档编写只运行了文档与 registry 相关的 archtest 校验（D0–D13 与 facts），未执行全量 `go test ./... -count=1 -timeout 30m` 与 race 测试。
 2. **上游框架中间件挂点待 spike 验证**（GAP-03）：框架版本 `v0.4.1-0.20261215144827-6bb694456d3c` 的 `toolautocall` 不读 `FinishReason` 已确认，但 yy 侧“在 `autocall` 执行前拦截并改写响应”的具体中间件接口需在 W1-A 开工第一天写最小 spike 确认；若框架中间件顺序不允许，回退方案是在 yy 模型响应组装/流聚合处（`core.go` 或 transport 层）改写返回。
 3. **自动 worklog 覆盖范围有限**（GAP-19 相关）：当前自动 worklog 只填 task/result/decisions/environment/cost 五类信息（`Dead ends` 与 `Open` 主要靠模型自己写 `worklog_write`），做“踩坑聚类”前不要假设所有失败都已落入 `Dead ends` 字段。
-4. **更新纪律**：本文件状态为 `todo`。后续每完成一个 GAP，在本文件对应小节标题后标注 `（已完成，见 <commit/PR>）` 并同步 [`handover-log.md`](handover-log.md)（只追加），全部批次收口后再考虑将 `status` 改为 `implemented` 或移入归档；`reference` 类历史结论不要反向改写正文历史。
+4. **更新纪律**：本文件状态为 `todo`。后续每完成一个 GAP，在本文件对应小节标题后标注 `（已完成，见 <commit/PR>）` 并同步 [`2026-12-24-handover-log.md`](2026-12-24-handover-log.md)（只追加），全部批次收口后再考虑将 `status` 改为 `implemented` 或移入归档；`reference` 类历史结论不要反向改写正文历史。

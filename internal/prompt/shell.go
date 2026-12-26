@@ -21,7 +21,7 @@ var powerShellNoteMD string
 // The PowerShell note folds Windows PowerShell 5.1 and PowerShell 7 into
 // one block and marks where they differ, because yy picks either shell
 // (tools.FindShell) and both are installed side by side. The rules were
-// measured on Windows 10 (docs/2026-12-23-powershell-agent-pitfalls.md).
+// measured on Windows 10 (docs/_archive/implemented/2026-12-23-powershell-agent-pitfalls.md).
 // It stays within 800 characters.
 func ShellNote(shell string) string {
 	switch strings.ToLower(strings.TrimSpace(shell)) {

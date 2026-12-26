@@ -1,6 +1,6 @@
 # yy 下阶段开发计划：阶段目标与验收标准（2026-12-19）
 
-> 依据：[`docs-code-gap-audit.md`](docs-code-gap-audit.md)（文档 × 源码交叉验证 G1–G7 与本轮勘误）、[`corecoder-research.md`](corecoder-research.md)（G2 三层压缩、G3 子代理、G5 cwd 跟踪、G8 provider）、[`agent-desktop-integration-plan.md`](agent-desktop-integration-plan.md)（只读 MCP、关停原生桌面工具、`explainMCP`、CLI 前缀白名单）、[`browser-use-research.md`](browser-use-research.md)（Playwright CLI daemon 实测）、[`deepseek-harness-research.md`](deepseek-harness-research.md)（不照搬清单）、[`roadmap.md`](roadmap.md)、[`handover.md`](handover.md)、[`security.md`](security.md)，以及 2026-12-19 工具面评估（browser / desktop / dbx 开关化、门禁与评测缺口）。
+> 依据：[`_archive/implemented/docs-code-gap-audit.md`](_archive/implemented/docs-code-gap-audit.md)（文档 × 源码交叉验证 G1–G7 与本轮勘误）、[`2026-12-19-corecoder-research.md`](2026-12-19-corecoder-research.md)（G2 三层压缩、G3 子代理、G5 cwd 跟踪、G8 provider）、[`2026-12-19-agent-desktop-integration-plan.md`](2026-12-19-agent-desktop-integration-plan.md)（只读 MCP、关停原生桌面工具、`explainMCP`、CLI 前缀白名单）、[`2026-12-19-browser-use-research.md`](2026-12-19-browser-use-research.md)（Playwright CLI daemon 实测）、[`2026-12-19-deepseek-harness-research.md`](2026-12-19-deepseek-harness-research.md)（不照搬清单）、[`2026-12-17-roadmap.md`](2026-12-17-roadmap.md)、[`2026-12-24-handover.md`](2026-12-24-handover.md)、[`2026-12-19-security.md`](2026-12-19-security.md)，以及 2026-12-19 工具面评估（browser / desktop / dbx 开关化、门禁与评测缺口）。
 > 基线：HEAD `90cadf7`。现状数字以 [`generated/facts.md`](generated/facts.md) 为准；本文带“实测”的是 2026-12-19 基线，带 `≤` / `≥` 的是验收阈值，不是现状。
 > 范围：P0–P4 已排期（约 7–10 个工作日）；P5 按需；P6 发布与人工验收。
 
@@ -54,16 +54,16 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 
 **任务**
 1. **G1 修复**：`internal/approval/allow.go` 的 `Rememberable` 排除列表加 `"research"`；`internal/approval/remember_test.go` 的 `no` 列表加 `research`，并补 `CanAlwaysAllow("research") == false`（或 `RememberKey("research", …) == ""`）断言；审批弹窗按 `RememberKey != ""` 派生，补一条“research 不显示记住框”的断言。
-2. **G2 两处表述**：`docs/security.md` §5 表格的 bash 行删掉“无 OS 沙箱”，改为指向 §1（`workspace_write` 下走 OS 沙箱）；[`docs/README.md`](README.md) 安全模型摘要由“shell 无沙箱”改为“shell 有 OS 沙箱（Windows / Linux）”。
-3. **G3–G6 过期数字/状态**：`port-design.md` 的口径声明与 Phase 8 记录改为引用 `generated/facts.md#tools` 或标“历史记录（默认已改为 `network`）”；`yy-vs-teststudio-agent-compare.md` 的 yy 侧数字改为引用 `facts.md` 并重写“评测”结论；`eval-set-design.md` 文首注明“设计时 10 条，现已扩展，现状见 `internal/eval/testdata/golden` 与 `facts.md`”；`roadmap.md` §7.6 拆包行改为“Phase 1–3a 已完成，剩余 Phase 4 待做”；同步 `registry.json` 的 `as_of` / `note`。
-4. **审计文档勘误**：`docs-code-gap-audit.md` 修正 3 处（facts 基线数字改用当前值；`security.md` 的“每次询问”注释不当作承诺；`remember_test.go` 的 `no` 列表行号），补 2 处漏项（对比文档的沙箱/评测断言、`agent-desktop-research.md` 的 browser 工具数、`dsh-research.md` 旧数、`facts.md` 的 `commit.head` 停在旧提交）。
+2. **G2 两处表述**：`docs/2026-12-19-security.md` §5 表格的 bash 行删掉“无 OS 沙箱”，改为指向 §1（`workspace_write` 下走 OS 沙箱）；[`docs/README.md`](README.md) 安全模型摘要由“shell 无沙箱”改为“shell 有 OS 沙箱（Windows / Linux）”。
+3. **G3–G6 过期数字/状态**：`2026-12-17-port-design.md` 的口径声明与 Phase 8 记录改为引用 `generated/facts.md#tools` 或标“历史记录（默认已改为 `network`）”；`2026-12-24-yy-vs-teststudio-agent-compare.md` 的 yy 侧数字改为引用 `facts.md` 并重写“评测”结论；`_archive/implemented/eval-set-design.md` 文首注明“设计时 10 条，现已扩展，现状见 `internal/eval/testdata/golden` 与 `facts.md`”；`2026-12-17-roadmap.md` §7.6 拆包行改为“Phase 1–3a 已完成，剩余 Phase 4 待做”；同步 `registry.json` 的 `as_of` / `note`。
+4. **审计文档勘误**：`_archive/implemented/docs-code-gap-audit.md` 修正 3 处（facts 基线数字改用当前值；`2026-12-19-security.md` 的“每次询问”注释不当作承诺；`remember_test.go` 的 `no` 列表行号），补 2 处漏项（对比文档的沙箱/评测断言、`2026-12-19-agent-desktop-research.md` 的 browser 工具数、`dsh-research.md` 旧数、`facts.md` 的 `commit.head` 停在旧提交）。
 5. **G7 门禁**：`internal/archtest/docs_test.go` 新增 D13——扫描 `status=active` 文档中手写现状数字的模式（`\d+ 个工具`、`\d+ 条 golden`、`\d+ 个 Test`、`\d+ 文件 / \d+ 行` 等），命中即失败并提示改引 `facts.md`；豁免：同句含 `facts.md` / `实测` / `历史` / `目标` / `≤` / `≥` 或行尾 `<!-- facts:ignore -->`。`budget.txt` 的 `internal/archtest` 测试预算同次上调并写 `#` 注释。
-6. **收尾**：重新生成 `docs/generated/facts.md`；更新 `handover.md` 的下一步；`CHANGELOG.md` 记 v0.1.5。
+6. **收尾**：重新生成 `docs/generated/facts.md`；更新 `2026-12-24-handover.md` 的下一步；`CHANGELOG.md` 记 v0.1.5。
 
 **验收标准**
 - `go test ./internal/approval ./internal/app ./internal/archtest -count=1` 全绿。
 - `Rememberable("research") == false`、`CanAlwaysAllow("research") == false`（测试断言）；`research` 审批弹窗无“记住本会话”选项。
-- `grep -rn "无 OS 沙箱" docs/security.md` 0 命中；`grep -n "shell 无沙箱" docs/README.md` 0 命中。
+- `grep -rn "无 OS 沙箱" docs/2026-12-19-security.md` 0 命中；`grep -n "shell 无沙箱" docs/README.md` 0 命中。
 - 探针：在任一 active 文档写“43 个工具”→ `TestDocs*` 红；改回引用 `facts.md` → 绿。
 - `go test ./internal/archtest -run TestDocs -count=1` 绿（D0–D13）。
 - 审计文档 G1–G7 每条的“修复/勘误”状态已更新；`git grep` 在 active 文档中不再命中旧口径（“20 个工具”“25 工具”“35 个原生工具”“10 条 golden”）。 <!-- facts:ignore -->
@@ -78,7 +78,7 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 3. **配置与迁移**：`internal/app/config.go` 的 `toolConfig` 增加 `Browser` / `Desktop` / `Memory` / `Remote` / `Script` / `Install` / `Research`（`*bool`，缺省取组表默认；`tools.web` 保留只管 `fetch_url` / `web_search`）；按 D-2 实现迁移（`tools.migrated` 标记 + 首次启动一次性提示）。
 4. **设置页「工具」卡片**：分组开关、当前 schema 占用提示（默认 / 全开）、Windows-only 组在非 Windows 置灰；中英文文案；`TestSettingsDialogSize` 不超 880×620（可滚动）。
 5. **测试同步**：`TestToolSchemaBudget`、`TestDesktopToolsMounted`、`TestBrowserToolsFollowToolsWeb`、`TestNewToolsRegistered`、`TestZeroConfigDefaults`；`goldenPromptVersion()` 全开输出不变（eval 指纹基线不刷）。
-6. **文档**：README 工具表按组重写、`security.md` 工具/审批矩阵按组、`port-design.md` 口径、`handover.md`、`CHANGELOG.md`。
+6. **文档**：README 工具表按组重写、`2026-12-19-security.md` 工具/审批矩阵按组、`2026-12-17-port-design.md` 口径、`2026-12-24-handover.md`、`CHANGELOG.md`。
 
 **验收标准**
 - 新测试 `TestToolSurfaceMatrix`：默认 / 仅 browser / 仅 desktop / 全开四态下，挂载工具集合、prompt 工具行、schema 总数、审批分类、`Rememberable` 全部与组表一致。
@@ -91,19 +91,19 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 
 ## 4. P3 · 外挂化后的治理与安全下移（2 天，v0.2.0 后半）
 
-**状态**：已完成（2026-12-19，源码层，未发布；实现与验收见 `handover.md` §2 与 `handover-log.md` §77）。
+**状态**：已完成（2026-12-19，源码层，未发布；实现与验收见 `2026-12-24-handover.md` §2 与 `2026-12-24-handover-log.md` §77）。
 
 **目标**：工具外挂不降低安全边界——外挂的 MCP / CLI / 桌面 / 浏览器面纳入同一套红线、审批标签、审计脱敏与开关治理。
 
 **任务**
-1. **`explainMCP`**：`policy.Explain` 对 `mcp__*` 解包网关 / compact 参数（`name` + `args`）后再走命令红线（按 `agent-desktop-integration-plan.md` 的设计）。
+1. **`explainMCP`**：`policy.Explain` 对 `mcp__*` 解包网关 / compact 参数（`name` + `args`）后再走命令红线（按 `2026-12-19-agent-desktop-integration-plan.md` 的设计）。
 2. **CLI 前缀白名单 + 敏感子命令红线**：`policy` 识别外挂 CLI（playwright / dbx / agent-desktop 等）的 bash 命令行：读类前缀放行，写库 / 点击 / 输入 / 删除 / 安装等敏感子命令走 `Explain` 询问或硬拒；不误伤普通命令。
 3. **审批标签 / 审计脱敏**：`approval.Label` 与 `audit.Sanitize` 覆盖新组参数（`desktop_keyboard type` 文本、`browser_type` 文本、`research` 问题、MCP 参数）。
 4. **MCP per-server `enabled`**：`mcp.Server` 加 `enabled *bool`（缺省 `true` 保持现状）；`yy mcp enable/disable <name>`；设置页 MCP 列表开关；`MountTools` 默认关不变。
-5. **`TestSecurityCommitments`**：`security.md` 的关键承诺加锚点（`<!-- commitment:remember-research -->` 等），测试解析锚点并断言对应代码行为：`research` / `desktop_*` / `mcp__*` / `ssh_file` / `run_skill_script` / `browser_eval` / `request_tools` 不可记住；`pre_tool` 可阻断；`workspace_write` 下 bash 走 OS 沙箱；默认 `network`；未签名 `config.json` / `hooks.json` 不采信。
+5. **`TestSecurityCommitments`**：`2026-12-19-security.md` 的关键承诺加锚点（`<!-- commitment:remember-research -->` 等），测试解析锚点并断言对应代码行为：`research` / `desktop_*` / `mcp__*` / `ssh_file` / `run_skill_script` / `browser_eval` / `request_tools` 不可记住；`pre_tool` 可阻断；`workspace_write` 下 bash 走 OS 沙箱；默认 `network`；未签名 `config.json` / `hooks.json` 不采信。
 
 **验收标准**
-- `TestSecurityCommitments` 通过；探针：删 `security.md` 一条承诺锚点 → 红；把 `Rememberable("research")` 改回 `true` → 红。
+- `TestSecurityCommitments` 通过；探针：删 `2026-12-19-security.md` 一条承诺锚点 → 红；把 `Rememberable("research")` 改回 `true` → 红。
 - 外挂 MCP / CLI 调用在审计记录中脱敏（测试断言不含原文密钥/输入文本）。
 - `yy mcp disable dbx` 后 `dbx` 工具不挂载、`enable` 后恢复（测试）；`enabled` 缺省为 true。
 - 红线矩阵：任意组开关组合下危险命令仍被拒绝（测试）。
@@ -118,15 +118,15 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 2. **eval 外挂面**：新增 ≥4 条（browser / desktop / research / MCP 外挂各至少 1 条，离线回放；`//go:build live` smoke 保持）。
 3. **CI**：必需 job 跑 `internal/archtest`、`internal/eval`、`internal/approval`、`internal/toolsurface` 及 `TestDefaultSurfaceBudget` / `TestToolSurfaceMatrix` / `TestSecurityCommitments`；视觉 golden job 保持手动（`workflow_dispatch`）。
 4. **facts 分组**：`internal/archtest/facts.go` 的 `#tools` 增 `tools.default` / `tools.default_list` / `tools.all` / `tools.all_list`，重新生成 `facts.md`。
-5. **文档**：`security.md`、`README.md`、`handover.md`、`CHANGELOG.md` 同步；`docs/registry.json` 的 `as_of` 更新。
+5. **文档**：`2026-12-19-security.md`、`README.md`、`2026-12-24-handover.md`、`CHANGELOG.md` 同步；`docs/registry.json` 的 `as_of` 更新。
 
 **验收标准**
 - `go test ./... -count=1` 全绿；关键包 `-race` 通过；`go vet ./...`、`gofmt -l` 干净。
 - `go test ./internal/eval -count=1` 通过，golden 数 ≥34。
-- CI 探针：默认组加回 `browser_*` → `TestDefaultSurfaceBudget` 红；`security.md` 删锚点 → `TestSecurityCommitments` 红。
+- CI 探针：默认组加回 `browser_*` → `TestDefaultSurfaceBudget` 红；`2026-12-19-security.md` 删锚点 → `TestSecurityCommitments` 红。
 - `docs/generated/facts.md#tools` 同时有默认与全开两组数字。
 
-> **完成记录（2026-12-19）**：任务 1/2 落地为 10 条新 golden（`31-default-tools-absent`、`32-desktop-on`、`33-desktop-off`、`34-browser-on`、`35-browser-off`、`36-browser-headless`、`37-browser-eval-approval`、`38-desktop-redline`、`39-research-subagent`、`40-mcp-direct`，条数见 `internal/eval/testdata/golden` 与 `TestLoadCases`），`Expect` 新增 `request_not_contains` 让默认面用例能钉住「请求里不出现 `browser_`/`desktop_`」；基线重录（旧指纹保留）。任务 3 在 `ci.yml` 新增必需作业 `Gates`（archtest/eval/approval/toolsurface + `TestDefaultSurfaceBudget`/`TestToolSurfaceMatrix`/`TestSecurityCommitments`），视觉基线 job 改为仅 `workflow_dispatch`。任务 4 的 `tools.default`/`tools.default_list`/`tools.all`/`tools.all_list` 已生成到 `docs/generated/facts.md#tools`（保留 `tools.native`/`tools.list`）。任务 5 文档与 `registry.json` 已同步；探针（默认组加回 `browser_*`、删 `security.md` 锚点）均验证变红后还原。`-race` 本机无 gcc 未跑，由 CI `race` 作业覆盖。
+> **完成记录（2026-12-19）**：任务 1/2 落地为 10 条新 golden（`31-default-tools-absent`、`32-desktop-on`、`33-desktop-off`、`34-browser-on`、`35-browser-off`、`36-browser-headless`、`37-browser-eval-approval`、`38-desktop-redline`、`39-research-subagent`、`40-mcp-direct`，条数见 `internal/eval/testdata/golden` 与 `TestLoadCases`），`Expect` 新增 `request_not_contains` 让默认面用例能钉住「请求里不出现 `browser_`/`desktop_`」；基线重录（旧指纹保留）。任务 3 在 `ci.yml` 新增必需作业 `Gates`（archtest/eval/approval/toolsurface + `TestDefaultSurfaceBudget`/`TestToolSurfaceMatrix`/`TestSecurityCommitments`），视觉基线 job 改为仅 `workflow_dispatch`。任务 4 的 `tools.default`/`tools.default_list`/`tools.all`/`tools.all_list` 已生成到 `docs/generated/facts.md#tools`（保留 `tools.native`/`tools.list`）。任务 5 文档与 `registry.json` 已同步；探针（默认组加回 `browser_*`、删 `2026-12-19-security.md` 锚点）均验证变红后还原。`-race` 本机无 gcc 未跑，由 CI `race` 作业覆盖。
 
 ## 6. P5 · 能力补齐（已完成，2026-12-19）
 
@@ -134,7 +134,7 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 
 | 项 | 来源 | 范围 | 验收 |
 |---|---|---|---|
-| 三层压缩阈值 | `corecoder-research.md` G2（50 / 70 / 90%） | 与现有自动压缩、6.6 兜底合并 | 三档行为测试；摘要失败/溢出仍可重试 |
+| 三层压缩阈值 | `2026-12-19-corecoder-research.md` G2（50 / 70 / 90%） | 与现有自动压缩、6.6 兜底合并 | 三档行为测试；摘要失败/溢出仍可重试 |
 | bash cwd 跟踪 | G5（`runContext.cwd` 现为占位） | `cd` 后后续 bash 保持目录，受沙箱根约束 | 测试：`cd sub && pwd` 后下一条 `bash` 的 `pwd` 在 `sub`；越界 `cd` 被拒 |
 | hooks `matcher` + `post_tool` | G1 剩余 | 5 事件 → 7 事件；`matcher` 过滤 | 测试：matcher 不匹配不执行；`post_tool` 拿得到结果摘要 |
 | todo 每轮注入 | G4 剩余（`extensions.todo` 已有、默认关） | 开启时每轮注入当前清单 | 测试：开启后 prompt 含清单；关闭不变 |
@@ -146,20 +146,20 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 - `TestDefaultSurfaceBudget` 仍绿：默认工具 ≤14、schema ≤6,500 不增长。
 - 每项对应行为测试通过（上表）。
 
-> **完成记录（2026-12-19）**：六项全部落地，均默认关、不改默认工具面（`TestDefaultSurfaceBudget` 仍为 13 工具 / 3,424 schema 字符，`TestToolSurfaceMatrix` 通过），随 v0.2.0 源码层合入。① 三层压缩：`internal/compact/tiers.go`（新）按估算 token 占窗口 50% 剪枝较早工具结果（保留最近 2 轮完整、旧结果首尾 3 行 + `…[N chars pruned]`）、70% 六段摘要、90% 硬收敛（摘要 + system + 最新 4 条非 system 消息），摘要失败回滚原历史；`compaction.tiers` 开关（`internal/app/compactconfig.go`），`/doctor` 诊断行同步；测试 `tiers_test.go`（剪枝/摘要/硬收敛/摘要失败回滚/关时单阈值）。② bash cwd 跟踪：`internal/app/bashcwd.go` 解析分段取 `cd`（引号内不分段），相对路径按当前 cwd 解析，`~`/`$`/通配/越界一律拒绝整条命令，仅 exit 0 时应用；`bash.cwd_tracking` 开关；测试 `TestBashCwdAfter`、`TestBashCwdTrackingCarriesBetweenCommands`。③ hooks：事件 5→7（加 `post_tool`、`pre_compact`），`hooks.json` 每条可选 `matcher`（空/`*` 全部、尾 `*` 前缀、否则精确名，不匹配不起进程）与 `timeout_seconds`（默认 30 秒），`post_tool` 只观察不阻断（`YY_TOOL`/`YY_TOOL_ARGS`/`YY_TOOL_RESULT` 截断 2000 字符/`YY_TOOL_OK`），`pre_compact` 在自动与溢出强制压缩前触发；`approval.Guard` 加 `PostTool` 观察回调，`app/guardhook.go` 的 `postToolHook` 与 bash 同沙箱/黑名单/审计，`hooksettings.go`/`auditlog.go`/`doctor.go` 事件表同步；测试 `TestMatchesTool`、`TestMatcherSkipsHookProcess`、`TestPostToolSeesResultSummary`、`TestPostToolHookMatcherSkipsOtherTools`、`TestPostToolHookTimeoutDoesNotBlockTurn`、`TestSummarizeResultBoundsText`、`TestConfiguredTimeoutBoundsHook`、`TestGuardPostToolObservesResult`。④ todo 每轮注入：既有 `extensions.todo` 已每轮注入清单，补 `TestTodoListInjectedEachTurn` 钉住（开启后第二轮请求含 `### Current todo list` 与条目，system 含 `## Todo Items`，关闭不变）。⑤ 只读子代理：既有 `research`（`tools.research` 组默认关、只读工具集、独立 session、共享回合预算、超时 2 分钟）补 `TestResearchIsOffByDefault` 与 `TestResearchTimeoutBoundsRun`，`researchTimeout` 改 `var` 便于测试缩短。⑥ provider 广度：出一页评估 [`provider-breadth-evaluation.md`](provider-breadth-evaluation.md)，结论本阶段 `reject`（不改默认面、不新增协议适配），给出触发条件与最小路径。行预算上调 app/runtime/approval/compact/hooks（带注释），`config.go` 拆出 `compactconfig.go` 守住 500 行上限；`facts.md` 重生成；`go test ./... -count=1` 与 `internal/archtest` 全绿。
+> **完成记录（2026-12-19）**：六项全部落地，均默认关、不改默认工具面（`TestDefaultSurfaceBudget` 仍为 13 工具 / 3,424 schema 字符，`TestToolSurfaceMatrix` 通过），随 v0.2.0 源码层合入。① 三层压缩：`internal/compact/tiers.go`（新）按估算 token 占窗口 50% 剪枝较早工具结果（保留最近 2 轮完整、旧结果首尾 3 行 + `…[N chars pruned]`）、70% 六段摘要、90% 硬收敛（摘要 + system + 最新 4 条非 system 消息），摘要失败回滚原历史；`compaction.tiers` 开关（`internal/app/compactconfig.go`），`/doctor` 诊断行同步；测试 `tiers_test.go`（剪枝/摘要/硬收敛/摘要失败回滚/关时单阈值）。② bash cwd 跟踪：`internal/app/bashcwd.go` 解析分段取 `cd`（引号内不分段），相对路径按当前 cwd 解析，`~`/`$`/通配/越界一律拒绝整条命令，仅 exit 0 时应用；`bash.cwd_tracking` 开关；测试 `TestBashCwdAfter`、`TestBashCwdTrackingCarriesBetweenCommands`。③ hooks：事件 5→7（加 `post_tool`、`pre_compact`），`hooks.json` 每条可选 `matcher`（空/`*` 全部、尾 `*` 前缀、否则精确名，不匹配不起进程）与 `timeout_seconds`（默认 30 秒），`post_tool` 只观察不阻断（`YY_TOOL`/`YY_TOOL_ARGS`/`YY_TOOL_RESULT` 截断 2000 字符/`YY_TOOL_OK`），`pre_compact` 在自动与溢出强制压缩前触发；`approval.Guard` 加 `PostTool` 观察回调，`app/guardhook.go` 的 `postToolHook` 与 bash 同沙箱/黑名单/审计，`hooksettings.go`/`auditlog.go`/`doctor.go` 事件表同步；测试 `TestMatchesTool`、`TestMatcherSkipsHookProcess`、`TestPostToolSeesResultSummary`、`TestPostToolHookMatcherSkipsOtherTools`、`TestPostToolHookTimeoutDoesNotBlockTurn`、`TestSummarizeResultBoundsText`、`TestConfiguredTimeoutBoundsHook`、`TestGuardPostToolObservesResult`。④ todo 每轮注入：既有 `extensions.todo` 已每轮注入清单，补 `TestTodoListInjectedEachTurn` 钉住（开启后第二轮请求含 `### Current todo list` 与条目，system 含 `## Todo Items`，关闭不变）。⑤ 只读子代理：既有 `research`（`tools.research` 组默认关、只读工具集、独立 session、共享回合预算、超时 2 分钟）补 `TestResearchIsOffByDefault` 与 `TestResearchTimeoutBoundsRun`，`researchTimeout` 改 `var` 便于测试缩短。⑥ provider 广度：出一页评估 [`_archive/not-doing/provider-breadth-evaluation.md`](_archive/not-doing/provider-breadth-evaluation.md)，结论本阶段 `reject`（不改默认面、不新增协议适配），给出触发条件与最小路径。行预算上调 app/runtime/approval/compact/hooks（带注释），`config.go` 拆出 `compactconfig.go` 守住 500 行上限；`facts.md` 重生成；`go test ./... -count=1` 与 `internal/archtest` 全绿。
 
 ## 7. P6 · 发布与人工验收（0.5–1 天）
 
 **任务**
 - 版本：v0.1.5 = P1；v0.2.0 = P2 + P3 + P4 + P5（P5 各项默认关、默认工具面不增长；CHANGELOG 写明默认工具面变化与迁移说明）。
-- 真机走查：设置页「工具」卡片开关、默认面确认、旧配置迁移、v0.1.4 → v0.2.0 自更新 / 回滚；补做 v0.1.4 人工验证与真机 GUI 六场景（`handover-log.md` §3.1 B）。
-- 记录：走查结果写入 `handover-log.md`；`docs/registry.json` 的 `as_of` 更新。
+- 真机走查：设置页「工具」卡片开关、默认面确认、旧配置迁移、v0.1.4 → v0.2.0 自更新 / 回滚；补做 v0.1.4 人工验证与真机 GUI 六场景（`2026-12-24-handover-log.md` §3.1 B）。
+- 记录：走查结果写入 `2026-12-24-handover-log.md`；`docs/registry.json` 的 `as_of` 更新。
 
 **验收标准**
 - `release.yml` 成功，安装包 / 免安装版 / 增量包 / 签名清单齐全；自更新与回滚人工确认。
 - 走查记录入库；`go test ./... -count=1` 与 `internal/archtest` 全绿。
 
-> **完成记录（2026-12-19，本地部分）**：`mygo.json` 升 `0.2.0`、CHANGELOG 0.2.0 定稿（含默认面变化与迁移说明，同步 `internal/app/changelog.md`）；本地 `release.cmd 0.2.0 -notest` 成功，`dist/yy-0.2.0-windows-amd64/` 含 `yy.exe`（`--version` 为 `yy 0.2.0`）、安装包、`yy-0.2.0-windows-amd64.tar.gz`、签名更新清单（`signature`/`signature2`）、`install.ps1`、`SHA256SUMS`，并有免安装 zip；本地取上一版更新清单 TLS 超时，增量包留给 CI。`go test ./... -count=1` 与 `internal/archtest` 绿。**未完成**：推 `v0.2.0` 标签跑 `release.yml`（三作业与增量包）、真机走查（设置页工具卡片、默认面、旧配置迁移、自更新/回滚）与 v0.1.4 人工项——见 `docs/release.md` 7 步与 `handover-log.md` §82。
+> **完成记录（2026-12-19，本地部分）**：`mygo.json` 升 `0.2.0`、CHANGELOG 0.2.0 定稿（含默认面变化与迁移说明，同步 `internal/app/changelog.md`）；本地 `release.cmd 0.2.0 -notest` 成功，`dist/yy-0.2.0-windows-amd64/` 含 `yy.exe`（`--version` 为 `yy 0.2.0`）、安装包、`yy-0.2.0-windows-amd64.tar.gz`、签名更新清单（`signature`/`signature2`）、`install.ps1`、`SHA256SUMS`，并有免安装 zip；本地取上一版更新清单 TLS 超时，增量包留给 CI。`go test ./... -count=1` 与 `internal/archtest` 绿。**未完成**：推 `v0.2.0` 标签跑 `release.yml`（三作业与增量包）、真机走查（设置页工具卡片、默认面、旧配置迁移、自更新/回滚）与 v0.1.4 人工项——见 `docs/2026-12-19-release.md` 7 步与 `2026-12-24-handover-log.md` §82。
 
 ## 8. 依赖、排期与风险
 
@@ -176,22 +176,22 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 - **5 份副本收敛期测试大面积变红**：一次提交只改组表与消费方，测试同次更新；全开 `DefaultInstructions` 输出必须逐字节不变（eval 指纹不刷）。
 - **开关不删代码**：desktop / browser 实现与二进制体积不降（v0.1.4 实测 exe 66.19 MB）；减体积需另立“删除周”或 build tag（P5 后评估），本计划不承诺。
 - **G7 lint 误伤**：只扫 `active`，豁免 `facts.md` / 实测 / 历史 / 目标 / `≤` / `≥` / `<!-- facts:ignore -->`。
-- **安全承诺测试耦合文案**：只认 `security.md` 的承诺锚点，不改正文措辞。
+- **安全承诺测试耦合文案**：只认 `2026-12-19-security.md` 的承诺锚点，不改正文措辞。
 - **P3 可能超时**：`explainMCP` + 审计脱敏先交，CLI 红线拆 P3b，不阻塞 v0.2.0。
-- **文档与测试同步**：改工具面/安全陈述时同步 `phase8_test.go`、`tools_schema_test.go`、`security.md`、`README.md`；每次交付跑 `gofmt -l`、`go vet ./...`、`go test ./... -count=1`。
+- **文档与测试同步**：改工具面/安全陈述时同步 `phase8_test.go`、`tools_schema_test.go`、`2026-12-19-security.md`、`README.md`；每次交付跑 `gofmt -l`、`go vet ./...`、`go test ./... -count=1`。
 
 ## 9. 不做清单（本计划期间）
 
 - 不新增默认工具；任何新增原生工具必须同时给出删除 / 合并项，并默认关。
-- 不接 browser-use；通用浏览器走 Playwright MCP `--persistent`（见 `browser-use-research.md`）。
-- 不做 agent-desktop 全量 61 命令；只读 MCP P0 按 `agent-desktop-integration-plan.md` 单独排期（P5 后）。
+- 不接 browser-use；通用浏览器走 Playwright MCP `--persistent`（见 `2026-12-19-browser-use-research.md`）。
+- 不做 agent-desktop 全量 61 命令；只读 MCP P0 按 `2026-12-19-agent-desktop-integration-plan.md` 单独排期（P5 后）。
 - 不启动拆包 Phase 4（等维护痛点或 golden 基线稳定后再议）。
 - 不做 OS 沙箱后续（真断网 / Linux 隐藏凭据 / macOS）、`yy serve` / daemon、移动端、i18n catalog 迁移（roadmap P4）。
 - 不把调研的“缺口 + 采纳”直接变默认能力：每篇调研必须同时给“删 / 并 / 下线”清单（治漂移根因）。
 
 ## 10. 2026-12-22 追加阶段：git worktree 任务化与 Diff 能力补齐（P0–P5，已完成）
 
-> 阶段计划与逐项验收见工作区计划文件 `.workbuddy/plans/2026-12-22-worktree-diff-plan.md`（不入库）与 [`handover-log.md`](handover-log.md) §102–§106；输入评估为 [`2026-12-22-worktree-task-gap.md`](2026-12-22-worktree-task-gap.md) 与 [`2026-12-22-diff-capability.md`](2026-12-22-diff-capability.md)。
+> 阶段计划与逐项验收见工作区计划文件 `.workbuddy/plans/2026-12-22-worktree-diff-plan.md`（不入库）与 [`2026-12-24-handover-log.md`](2026-12-24-handover-log.md) §102–§106；输入评估为 [`_archive/implemented/2026-12-22-worktree-task-gap.md`](_archive/implemented/2026-12-22-worktree-task-gap.md) 与 [`_archive/implemented/2026-12-22-diff-capability.md`](_archive/implemented/2026-12-22-diff-capability.md)。
 
 **范围与结果**
 - P0 基线归位：两篇输入文档按实测勘误（G4 失败残留的是新建分支；G2 缺按天 / 全部批量清理与满额提示；D6 的 hunk 动作可在只读 viewer 上只开按钮）。
@@ -205,4 +205,4 @@ P1 不依赖本门，可先做；P2 必须等本门确认。
 - 未删除任何模型工具、设置页或既有命令；默认工具面与提示词不变（`TestProductCoreGate`、`TestDefaultSurfaceBudget` 绿）。
 - 合并：worktree 入口并入 composer 工具行与既有工作树对话框；清理入口并入同一对话框的「清理…」确认框；Diff 面板聊天来源由平铺行改为「文件 → 版本」两级列表，git 来源行与只读 viewer 保留。
 - 不做 / 裁掉：G5 主工作区分支切换；自动 fetch；`.worktreeinclude`；编辑器 `DiffBase` 选项；二进制内容展示等其余 diff 能力仍按原评估搁置。
-- 安全承诺：`docs/security.md` 新增 `git-readonly`、`worktree-merge`、`hunk-undo` 三个锚点，由 `TestSecurityCommitments` 校验。
+- 安全承诺：`docs/2026-12-19-security.md` 新增 `git-readonly`、`worktree-merge`、`hunk-undo` 三个锚点，由 `TestSecurityCommitments` 校验。

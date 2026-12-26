@@ -106,7 +106,7 @@ media:  all[] / photos[] / videos[]：type,url,thumbnail_url,duration,width,heig
 | `https://api.fxtwitter.com/2/status/2134621085224095788` | 7.75 s | 6,015 | `…(truncated)`，JSON 被 `strings.Fields` 压成单行，**6,000 字符截断** | 实测 |
 | `https://api.fxtwitter.com/2/status/2133821323004760171`（Article） | 1.17 s（缓存命中） | 6,015 | 同上，Article 正文完全没进来 | 实测 |
 
-对照源码：`internal/runtime/tools.go:254-300`（UA `yy/0.1 (desktop agent)`、20 s 超时、512 KB 读入上限、HTML 判定、`strings.Join(strings.Fields(text), " ")`、`limit = 6000` 截断）。这与既有文档 `docs/2026-12-22-crawl-site-test.md` §10（`x.com` 纯 HTTP 只得 `X`，正文靠第三方 fxtwitter）一致。
+对照源码：`internal/runtime/tools.go:254-300`（UA `yy/0.1 (desktop agent)`、20 s 超时、512 KB 读入上限、HTML 判定、`strings.Join(strings.Fields(text), " ")`、`limit = 6000` 截断）。这与既有文档 `docs/_archive/implemented/2026-12-22-crawl-site-test.md` §10（`x.com` 纯 HTTP 只得 `X`，正文靠第三方 fxtwitter）一致。
 
 ### 3.2 上游 API 侧测量（curl，2026-12-24）
 
@@ -138,7 +138,7 @@ media:  all[] / photos[] / videos[]：type,url,thumbnail_url,duration,width,heig
 
 | 能力 | yy 现状（file:line） | 证据等级 | FxEmbed 能否补 | 补法 |
 |---|---|---|---|---|
-| 读 X 单帖正文 | `fetch_url` → 1 字符 `X`（`internal/runtime/tools.go:254-300`，本轮探针 + `docs/2026-12-22-crawl-site-test.md` §10） | 实测 | ✅ `/2/status/{id}` | S1 改写 + 摘要 |
+| 读 X 单帖正文 | `fetch_url` → 1 字符 `X`（`internal/runtime/tools.go:254-300`，本轮探针 + `docs/_archive/implemented/2026-12-22-crawl-site-test.md` §10） | 实测 | ✅ `/2/status/{id}` | S1 改写 + 摘要 |
 | 读 X 长文（Article） | 同上不可用 | 实测 | ✅ `status.article.content.blocks`（24 块/13,769 字） | 摘要里拼出正文 |
 | 读 X 线程/会话 | 无 | 代码审读（`internal/` rg `twitter\|x.com\|fxtwitter\|bsky` 仅 0 命中 Go 文件） | ✅ `/2/thread`（12,980 B）、`/2/conversation`（58,840 B） | 可选：URL 是帖链时先取 thread |
 | 读 X 媒体（图/视频） | `fetch_url` 只回文本；`browser_screenshot` 仅右面板 | 代码审读 | ✅ `media.all[].url` / `videos[].formats[]` 直链（pbs/video.twimg.com 可下但慢：3.4 s / 14.2 s） | 摘要里列 URL，下载按需 |

@@ -12,8 +12,8 @@ the PR is ready (or high risk).
 ## 1. Read the ground first
 
 Read what the repository already says about the area: `AGENTS.md`,
-`docs/handover.md` (current state, gates, next steps), `docs/port-design.md`
-and `docs/security.md` when the change touches security or architecture.
+`docs/2026-12-24-handover.md` (current state, gates, next steps), `docs/2026-12-17-port-design.md`
+and `docs/2026-12-19-security.md` when the change touches security or architecture.
 Do not ask the person what the repository answers.
 
 ## 2. Interview, then settle

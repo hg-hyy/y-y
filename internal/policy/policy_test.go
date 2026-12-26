@@ -14,11 +14,11 @@ func bashArgs(command string) string {
 }
 
 // TestRedlineTableCountMatchesDocs pins the redline table size to the count
-// the docs state (README.md and docs/security.md say 112): adding a case
+// the docs state (README.md and docs/2026-12-19-security.md say 112): adding a case
 // means updating both places, so a stale doc count fails the build.
 func TestRedlineTableCountMatchesDocs(t *testing.T) {
 	if got := len(RedlineCases); got != 112 {
-		t.Fatalf("redline table has %d cases, want 112 (update README.md and docs/security.md when adding cases)", got)
+		t.Fatalf("redline table has %d cases, want 112 (update README.md and docs/2026-12-19-security.md when adding cases)", got)
 	}
 }
 

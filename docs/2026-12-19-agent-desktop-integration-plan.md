@@ -1,6 +1,6 @@
 # agent-desktop P0 接入方案：只读 MCP + 参数红线 + 关停原生桌面工具（2026-12-19）
 
-> 依据：`docs/agent-desktop-research.md`（缺口 G1–G10）与 `docs/deepseek-harness-computer-use.md`（四档打扰/应用授权）。
+> 依据：`docs/2026-12-19-agent-desktop-research.md`（缺口 G1–G10）与 `docs/2026-12-19-deepseek-harness-computer-use.md`（四档打扰/应用授权）。
 > 口径：`【源码】`读过 yy/agent-desktop 实现；`【文档】`来自仓库文档；`【未验证】`未实跑。
 > 范围：**P0 只做“只读接入”**——让模型能看（snapshot/find/get/screenshot），不能动；写操作留到 P1 的“桌面会话授权”。
 
@@ -75,7 +75,7 @@ agent-desktop 本身是 **CLI-first**（`agent-desktop snapshot/click/...` + C F
 |---|---|---|
 | **shell 沙箱会废掉桌面能力** | `workspace_write` 下 bash 跑在 Windows **Low 完整性**令牌里；UIPI 会拦跨完整性的输入注入，UIA 跨完整性访问也常被拒 | `internal/app/agent.go` 的 `osSandbox`、`internal/ossandbox` |
 | **MCP 子进程不经 shell 沙箱** | MCP stdio 走 `procjob.Start`，没有任何 `ossandbox` 包装，能正常驱动 Medium 完整性应用 | `internal/mcp/proctransport.go` |
-| **CLI 的会话状态活不过一次调用** | yy 每次 bash 一个 `KILL_ON_JOB_CLOSE` 的 Job Object（`ActiveProcessLimit=64`，未设 `BREAKAWAY_OK`），命令结束即 `job.Close()`；CLI 若靠 daemon 保存 session/ref（`key-down/up`、`mouse-down/up` 本就依赖 daemon），同样随命令被杀——2026-12-19 用 playwright-cli 实测过同一机制（`docs/browser-use-research.md` §5.0）。MCP `--persistent` 的进程在自己的 job 里跨调用存活，空闲到 `--idle-timeout 600` 才回收 | `internal/procjob/procjob_windows.go:135-136`、`internal/tools/bash.go:251-255`、`internal/mcp/proctransport.go` |
+| **CLI 的会话状态活不过一次调用** | yy 每次 bash 一个 `KILL_ON_JOB_CLOSE` 的 Job Object（`ActiveProcessLimit=64`，未设 `BREAKAWAY_OK`），命令结束即 `job.Close()`；CLI 若靠 daemon 保存 session/ref（`key-down/up`、`mouse-down/up` 本就依赖 daemon），同样随命令被杀——2026-12-19 用 playwright-cli 实测过同一机制（`docs/2026-12-19-browser-use-research.md` §5.0）。MCP `--persistent` 的进程在自己的 job 里跨调用存活，空闲到 `--idle-timeout 600` 才回收 | `internal/procjob/procjob_windows.go:135-136`、`internal/tools/bash.go:251-255`、`internal/mcp/proctransport.go` |
 | **只读只有 MCP 有** | `--read-only` 定义在 `src/mcp/mod.rs:59`，CLI 没有等价开关；CLI 的“只读”只能靠不调写命令的自觉 | agent-desktop 源码 |
 
 另外两条工程理由：
@@ -293,7 +293,7 @@ yy mcp remove agent-desktop
 - **§5 脱敏不止 MCP**：`internal/approval/labels.go:87` 的 `desktop_keyboard type <text>` 会把输入文本前 80 字符拼进标签，同样进审批标题、通知、审计与 `approvals.json`——原生桌面工具本来就有这条泄露路径，应与 §5 同批收紧。
 - **§4.3 字段名以实测为准**：`combo`/`text`/`value`/`arguments`/`tool` 均未跑 `tools/list`；`desktop_press` 的键位字段若叫 `keys` 等别名，解析需同时兼容。
 - **§4.5 预算**：`internal/policy` 的 prod/test 预算都已顶格（1683/883），新增 `mcp.go` 与测试必须带上调说明。
-- **§2.4 的“CLI daemon 活不过一次调用”已有旁证**：同一 Job Object 机制在 playwright-cli 上实测（`open` 后 `job.Close()` → `list` 为空，见 `docs/browser-use-research.md` §5.0）；“Low 完整性 bash 无法驱动 Medium 应用”（UIPI）仍只在源码/系统语义层，未实跑。
+- **§2.4 的“CLI daemon 活不过一次调用”已有旁证**：同一 Job Object 机制在 playwright-cli 上实测（`open` 后 `job.Close()` → `list` 为空，见 `docs/2026-12-19-browser-use-research.md` §5.0）；“Low 完整性 bash 无法驱动 Medium 应用”（UIPI）仍只在源码/系统语义层，未实跑。
 
 ---
 
@@ -305,4 +305,4 @@ P1 的“桌面会话授权”需要三样东西，本方案已预埋两样：
 2. 脱敏标签与审计（§5）——授权会话期间的动作可追溯但不泄密。
 3. 待做：应用级授权（AUMID/exe 路径）+ 时限 + 只读/可写档位 + 配额。
 
-参考：`docs/deepseek-harness-computer-use.md` §2.4（应用授权）与 §6（P1 清单）。
+参考：`docs/2026-12-19-deepseek-harness-computer-use.md` §2.4（应用授权）与 §6（P1 清单）。

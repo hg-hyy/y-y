@@ -30,7 +30,7 @@ func TestChangeKindOf(t *testing.T) {
 		{"web/dist/app.js", changeGenerated},
 		{"web/static/app.min.js", changeGenerated},
 		{"go.sum", changeGenerated},
-		{"docs/security.md", changeDocs},
+		{"docs/2026-12-19-security.md", changeDocs},
 		{"README.md", changeDocs},
 		{"notes/plan.txt", changeDocs},
 		{"internal/app/mocks/mock_test.go", changeMock}, // mock wins over test

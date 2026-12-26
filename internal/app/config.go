@@ -165,7 +165,7 @@ type config struct {
 	// Snapshot is how many turn snapshots each chat keeps; unset means 20.
 	Snapshot snapshotConfig `json:"snapshot,omitempty"`
 	// Remote is the remote-control surface (plan A: this window process is
-	// the host). Off unless enabled; see docs/remote-control-plan.md.
+	// the host). Off unless enabled; see docs/_archive/implemented/remote-control-plan.md.
 	Remote remoteConfig `json:"remote,omitempty"`
 }
 
