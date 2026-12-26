@@ -4,7 +4,7 @@
 - **代码基线**：`572d83f`（`origin/main` 已快进到该提交；`mygo.json` 为 `0.2.2`，本地与 GitHub 远端最新 tag 均为 `v0.2.1`，`v0.2.2` **尚未发布**）
 - **工作区现状前提**：工作区有已完成并验证通过的「第三方安全审查修复」未提交改动（对应 `2026-12-24-handover-log.md` 工作区草稿 §174、`2026-12-24-handover.md` 草稿第 49 条），以及并行研究任务留下的未跟踪 `outputs/`。本计划**不把 `outputs/` 纳入任何提交**。
 - **输入依据**：`docs/registry.json` 中 6 份 `todo` 上游文档（`2026-12-25-table-panel-plan.md`、`2026-12-24-gap-list-and-plan.md`、`2026-12-24-remaining-work-plan.md`、`_archive/implemented/2026-12-24-teststudio-hardening-plan.md`、`2026-12-24-memory-retrieval-evaluation.md`、`2026-12-19-agent-desktop-integration-plan.md`）、`2026-12-24-handover.md` §3、`alma-vs-yy-code-research-2026-12-26.md` 交叉验证结论，以及当前源码实测。
-- **状态**：执行中——P0-a 安全修复已提交 `1966603` 并推送 `origin main`（线上 CI 运行中；非作者人审为外部人工待办），P0-b 文档对齐已完成并本地提交；P1 起按顺序推进。上游 6 份文档中仅 `teststudio-hardening-plan` 依 P0-b 改为 `implemented`。
+- **状态**：代码与自动化部分已完成——P0–P6 全部实现、测试与预算/文档均已本地提交；P4+P5 全量测试退出 0，覆盖率棘轮 46 包在不降原基线下退出 0，修复三项基线抖动后的最终全量 `go test ./...` 退出 0（提交 `c4d85fb`）。统一推送 `origin/main` 后线上 CI 结果追加到 handover-log。仍需人工项：非作者安全评审、v0.2.2 真机走查与打 tag 发布确认、E6 VM 破坏性实测、手动 dispatch nightly `app-stability`。
 - **排序原则**：先落盘已验证的安全修复并过线上 CI 与人审 → 低成本发布门禁加固（E2、E3）→ 冻结范围发布 v0.2.2 → 用户已确认的表格面板 → 合并后的压缩证据批（MEM-02 + alma `<identifiers>`）→ 记忆词面检索与轻量可见性 → 定向工程债与安全增强。重型重构、未校准的多 Agent 编排和高成本 LLM/向量基础设施继续后置。
 
 ---
@@ -152,7 +152,7 @@
 
 **改动点（前三项可一个批次内分提交做）**
 1. **E4 定向覆盖率（调整原目标优先级）**：优先给 `internal/runtime`（当前 `coverage_baseline.json` 为 **19.7%**，核心回合/预算/结局判定主循环）补直接单测，其次补 `internal/transcript` 的写失败回滚与 `ReplaceItems` 分支；`internal/platform`（9.9%）多为原生窗口调用，不设强制涨幅、避免为凑覆盖率写脆弱 UI 测试。每次按实测值阶梯上调 `scripts/coverage_baseline.json` 并用 `python scripts/coverage_ratchet.py` 验证。
-2. **E1 轻量版**：新增 `docs/flaky-tests.md`（`status: reference`、`topic: flaky-tests`、`date: 2026-12-26`、`as_of` 留空，登记 `TestStepInlineDiffCapsAt20`、`TestPanelTerminal` 等已知抖动项，同步 `registry.json` 与 `docs/README.md` reference 表）；新增 `scripts/flaky_rerun.py` 与自测（重跑通过 → 输出 `FLAKY: ... job stays red on the first failure`，重跑仍失败 → `STILL FAILING: ...`，脚本自身退出 0，绝不吞红）。**裁剪重型自动重跑与 nightly 三连跑**：`nightly.yml` 的 `app-stability` 只加 `workflow_dispatch` 手动触发入口（首轮确认绿后再评估是否加定时），`ci.yml` 暂不默认重跑整个 `internal/app`（单次约 10–15 分钟），等 flaky 清单显示确有必要再开。`E7` macOS 决策顺手在 P6 文档中记录为「维持 `Cross-build` 交叉编译、暂不增 macOS runner 作业」（理由与成本写清即可）。
+2. **E1 轻量版**：新增 `docs/2026-12-26-flaky-tests.md`（`status: reference`、`topic: flaky-tests`、`date: 2026-12-26`、`as_of` 留空，登记 `TestStepInlineDiffCapsAt20`、`TestPanelTerminal` 等已知抖动项，同步 `registry.json` 与 `docs/README.md` reference 表）；新增 `scripts/flaky_rerun.py` 与自测（重跑通过 → 输出 `FLAKY: ... job stays red on the first failure`，重跑仍失败 → `STILL FAILING: ...`，脚本自身退出 0，绝不吞红）。**裁剪重型自动重跑与 nightly 三连跑**：`nightly.yml` 的 `app-stability` 只加 `workflow_dispatch` 手动触发入口（首轮确认绿后再评估是否加定时），`ci.yml` 暂不默认重跑整个 `internal/app`（单次约 10–15 分钟），等 flaky 清单显示确有必要再开。`E7` macOS 决策顺手在 P6 文档中记录为「维持 `Cross-build` 交叉编译、暂不增 macOS runner 作业」（理由与成本写清即可）。
 3. **E6 OS 沙箱 VM 实测**：在隔离 VM 与真实 Low 完整性进程下实测并记录命令/输出：A1/A2 破坏写是否被默认 `workspace_write` 拦截、`mklink /J` 在工作区内能否创建及指向外部目录（直接验证本次产物预览 junction 修复的攻击前提）、`side` 运行期只读门、hooks 签名拒绝、MCP 生命周期与 session 锁。发现绕过立即升级为独立 P0 修复任务，不混入文档批。
 
 **GAP-08（入方向外部内容定界）——单独提案、不在本批次直接实施**

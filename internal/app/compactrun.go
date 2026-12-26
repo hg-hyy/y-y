@@ -12,7 +12,6 @@ import (
 	"yy/internal/applog"
 	"yy/internal/approval"
 	"yy/internal/compact"
-	"yy/internal/session"
 	"yy/internal/transcript"
 )
 
@@ -23,7 +22,13 @@ import (
 // carried the <context> block (AGENTS.md, skills, memory index), so a fresh
 // context block is put back in front of the summary: after compaction the
 // model still knows the folder and its long-term memory.
-func (a *app) compactHistory(ctx context.Context, c *conversation, store *transcript.Store, force bool) (compact.Result, error) {
+func (a *app) compactHistory(ctx context.Context, c *conversation, store *transcript.Store, force bool, trigger string) (compact.Result, error) {
+	if trigger == "" {
+		trigger = "auto"
+		if force {
+			trigger = "overflow"
+		}
+	}
 	comp := a.model.getCompactor()
 	if comp == nil {
 		return compact.Result{}, nil
@@ -77,6 +82,7 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 			}
 		}
 		store.Compact(out)
+		appendCompactEvent(store.Dir(), res, trigger)
 		// The meter shows the compacted count at once, as the note above the
 		// reply does, instead of waiting for the turn to end.
 		a.post(a.bumpContext)
@@ -156,7 +162,7 @@ func (a *app) midTurnCompactor(conv int, c *conversation, sink runSink) func(con
 		if stopped || store == nil {
 			return
 		}
-		res, err := a.compactHistory(ctx, c, store, false)
+		res, err := a.compactHistory(ctx, c, store, false, "mid-turn")
 		if err != nil {
 			stopped = true
 			applog.Printf("mid-turn compaction failed (chat %d): %v", conv, err)
@@ -237,7 +243,7 @@ func (a *app) compactCommand(cmd string) {
 		a.notice(cmd, tr("Nothing to compact yet.", "暂无可压缩的内容。"))
 		return
 	}
-	res, err := a.compactHistory(context.Background(), c, store, true)
+	res, err := a.compactHistory(context.Background(), c, store, true, "manual")
 	if err != nil {
 		a.notice(cmd, tr("Could not compact this chat: ", "无法压缩此聊天：")+err.Error())
 		return
@@ -246,10 +252,6 @@ func (a *app) compactCommand(cmd string) {
 		a.notice(cmd, tr("Nothing to compact yet: the history is already short enough to keep as it is.", "暂无可压缩的内容：历史记录已经足够短，无需压缩。"))
 		return
 	}
-	_ = session.AppendEvent(store.Dir(), session.Event{
-		Type: "compact",
-		Text: fmt.Sprintf("%d -> %d messages, %d -> %d tokens", res.BeforeItems, res.AfterItems, res.BeforeTokens, res.AfterTokens),
-	})
 	a.notice(cmd, fmt.Sprintf(tr("Compacted the history: %d messages (%d tokens) became %d messages (%d tokens).", "已压缩历史记录：%d 条消息（%d tokens）压缩为 %d 条消息（%d tokens）。"),
 		res.BeforeItems, res.BeforeTokens, res.AfterItems, res.AfterTokens))
 }

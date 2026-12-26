@@ -2,7 +2,7 @@
 
 > 基线 `129e60f`（= `github/main`，2026-12-24）｜依据 [`2026-12-24-handover.md`](2026-12-24-handover.md) §3 与 [`_archive/implemented/2026-12-23-test-ci-audit.md`](_archive/implemented/2026-12-23-test-ci-audit.md) §9.5｜状态 `todo`：完成一项后在 [`2026-12-24-handover-log.md`](2026-12-24-handover-log.md) 追加记录，并把本文件对应行与 `2026-12-24-handover.md` §3 同步。
 
-> **进度与环境勘误（2026-12-26）**：远端名勘误——当前仓库只有 `origin` 指向 GitHub `hg-hyy/y-y`，下文 `github` 远端写法一律按 `origin` 执行；§1 中的 `D://CS//go` 与 LLVM 路径是编制机路径，执行机以 `go env` 与 `PATH` 实测为准。E1 运行时侧已完成、轻量余项（flaky 清单、手动 `app-stability`、不吞红的重跑脚本）排在 `2026-12-26-todo-closure-plan.md` P6；E2 与 E3 排在 P1；E4 调整为优先补 `internal/runtime` 与 `internal/transcript`（P6）；E5 继续长期后置；R1–R5 发布收口排在 P2。本文状态保持 `todo`。
+> **进度与环境勘误（2026-12-26）**：远端名勘误——当前仓库只有 `origin` 指向 GitHub `hg-hyy/y-y`，下文 `github` 远端写法一律按 `origin` 执行；§1 中的 `D://CS//go` 与 LLVM 路径是编制机路径，执行机以 `go env` 与 `PATH` 实测为准。E1 运行时侧已完成、轻量余项（flaky 清单、手动 `app-stability`、不吞红的重跑脚本）排在 `2026-12-26-todo-closure-plan.md` P6；E2 与 E3 排在 P1；E4 调整为优先补 `internal/runtime` 与 `internal/transcript`（P6）；E5 继续长期后置；R1–R5 发布收口排在 P2。 E7 决策（2026-12-26）：维持 `Cross-build` 交叉编译 `darwin/arm64`，暂不启用付费 macOS runner 作业；E6 的破坏性 VM 内沙箱实测仍列为外部环境人工项，不以本地未测冒充完成。本文状态保持 `todo`。
 
 ## §0 原则与阶段总览
 
@@ -174,20 +174,20 @@ export GOMODCACHE="D:\\CS\\go\\pkg\\mod"
 
 **阶段目标**：任何 `internal/app` 测试失败都能区分真失败与环境抖动；抖动不静默吞掉，且已知抖动用例可追溯。
 
-> **进度（2026-12-24）**：运行时侧已完成——`internal/app/bashflaky.go` 在同一次运行内对同一目录同一 bash 命令的退出码变化追加「疑似 flaky，不要重跑碰通过」提示（只标注不拦截，超时不比较）；验证入口 `scripts/verify_fast.py` / `verify_full.py`（`--list` 可打印命令）与自测 `scripts/test_verify.py` 已落地。仍待做：nightly `app-stability`、CI 失败重跑标注、`docs/flaky-tests.md` 与 E1-T1～T3。
+> **进度（2026-12-24）**：运行时侧已完成——`internal/app/bashflaky.go` 在同一次运行内对同一目录同一 bash 命令的退出码变化追加「疑似 flaky，不要重跑碰通过」提示（只标注不拦截，超时不比较）；验证入口 `scripts/verify_fast.py` / `verify_full.py`（`--list` 可打印命令）与自测 `scripts/test_verify.py` 已落地。仍待做：nightly `app-stability`、CI 失败重跑标注、`docs/2026-12-26-flaky-tests.md` 与 E1-T1～T3。
 
 **开发计划**
 
 1. `.github/workflows/nightly.yml` 增 `app-stability` 作业：`go test ./internal/app -count=3 -timeout 90m`（advisory），失败时上传日志制品。
 2. CI `Test` 作业的 `internal/app` 失败自动重跑 1 次并把重跑结果写进 `$GITHUB_STEP_SUMMARY`（首次失败、重跑通过 → 标注 `FLAKY` 但仍以第一次结果为准，避免吞红）。
 3. 时钟敏感断言统一改为条件等待（`waitText` / `waitTurnDone` 模式）；已知时钟竞争已修（`resilience.WrittenSince` 按账本顺序，见 `2026-12-24-handover-log.md` §131），补 `-count=30` 复现脚本说明。
-4. 新增 `docs/flaky-tests.md`（status `reference`，登记 flaky 用例、首次发现日期、根因、状态），按 D0–D13 登记到 `docs/registry.json` 与 `docs/README.md`。
+4. 新增 `docs/2026-12-26-flaky-tests.md`（status `reference`，登记 flaky 用例、首次发现日期、根因、状态），按 D0–D13 登记到 `docs/registry.json` 与 `docs/README.md`。
 
 **验收标准**
 
 - 连续 3 次 `nightly` 的 `app-stability` 绿。
 - 探针：临时在一个测试里注入 `time.Sleep` 竞争，`-count=3` 能红，且 CI 重跑标注流程可见（本地以脚本模拟验证）。
-- `docs/flaky-tests.md` 通过 D6/D7。
+- `docs/2026-12-26-flaky-tests.md` 通过 D6/D7。
 
 **测试用例**
 

@@ -572,7 +572,16 @@ cmd/yyrelay 142 70
 # internal/app prod 51893 -> 51903: the sidebar and reply logo marks decode the
 # embedded 1024-pixel icon master (logoPNG in logo.go) instead of the tray small
 # copy, so they stay sharp at any DPI.
-internal/app 51903 53956
+# internal/app prod 51903 -> 53214, test 53956 -> 54435: local CSV/TSV table panel (tablemodel/tableio/tableops/tablepanel), open routing, close/quit flush and regression tests
+# internal/app prod 53214 -> 53249, test 54435 -> 54577: compaction journal trigger events and summary anchors/identifiers wiring and tests
+# internal/app prod 53249 -> 53260, test 54577 -> 54635: memory-off settings hint card with one-click enable and isolated UI tests (inject_index intentionally omitted)
+# internal/app prod 53260 -> 53270, test 54635 -> 54673: capture voiceLiveEvery per voiceSession on main thread to fix global interval data race and session capture test
+# internal/app test 54673 -> 54699: isolateProfile LIFO temp dir retry cleanup and deterministic newTestApp shutdown order for FLK-01
+# internal/app test 54699 -> 54700: TestStepInlineDiffCapsAt20 asserts exact Quote line labels instead of substring digit matching clock stamps
+# internal/app prod 53270 -> 53280: the sidebar and reply logo marks decode the
+# embedded 1024-pixel icon master (logoPNG in logo.go) instead of the tray small
+# copy, so they stay sharp at any DPI.
+internal/app 53280 54631
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -807,7 +816,10 @@ internal/approval 2627 3329
 # YYYY-MM-DD-<name>.md and subdirectory kebab-case, D9 falls back to recursive
 # docs/_archive/** stems, and D14 keeps archived docs in the three archive
 # categories listed in docs/_archive/README.md.
-internal/archtest 357 1626
+# internal/archtest test 1549 -> 1612: archtest test: workflow coverprofile quoting guard test
+# internal/archtest test 1626 -> 1689: the merged branch adds ci_workflow_test.go and
+# the workflow coverprofile quoting guard test to the docs gate suite.
+internal/archtest 357 1689
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -864,7 +876,8 @@ internal/charset 45 65
 # (archive.go), old tool outputs are cleared to markers after a summary
 # (clear.go, clear_test.go), and a provider refusal teaches the real context
 # window (limits.go), with tests.
-internal/compact 2219 1544
+# internal/compact prod 2219 -> 2378, test 1544 -> 1649: first-summary identifiers extractor, shared anchor prompt constant and structured summarizer injection plus tests
+internal/compact 2378 1649
 # internal/desktop: Windows computer-use core (screen capture, window list and
 # focus, mouse and keyboard input through SendInput, with ctx checks).
 # internal/desktop prod 847 -> 880: screenshot fills a 32-bit DIB section in
@@ -910,6 +923,8 @@ internal/desktop 2052 339
 internal/eval 1530 1468
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
+# internal/dsv: new pure stdlib CSV/TSV parse/format, row/col ops and bounded undo history.
+internal/dsv 564 170
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.
 # internal/filelock prod 132 -> 161: OpenLocked/Release keep the session lock file open
 # without delete sharing (N7).
@@ -965,7 +980,8 @@ internal/mcp 1807 1338
 # internal/memory prod 1147 -> 1779, test 480 -> 961: the P0-6 new files
 # (entry.go, gate.go, provenance.go, source.go, versions.go and their tests)
 # were untracked when that budget was raised, so they are counted now.
-internal/memory 1779 961
+# internal/memory prod 1779 -> 1922, test 961 -> 1044: IDF-weighted lexical multi-term/CJK search ranking and relevance-sorted indexFor budget truncation plus tests
+internal/memory 1922 1044
 # internal/models prod 184 -> 189, test 157 -> 179: u2-flash in the builtin
 # price table (1M context) with TestU2FlashBuiltin.
 # internal/models prod 189 -> 202, test 179 -> 200: DeepSeek V4.1 Flash (and
@@ -1045,7 +1061,8 @@ internal/models 202 200
 # /setintegritylevel, takeown, cacls, Set-Acl, chown, chgrp, setfacl, recursive
 # or setuid or broad-write chmod) ask as dangerous commands, with tests.
 # internal/policy prod 4070 -> 4148, test 1861 -> 1904: structured per-segment shell destination parsing (git/ssh/proxy/body fixes) and network boundary tests
-internal/policy 4148 1904
+# internal/policy prod 4148 -> 4153, test 1904 -> 2055: policy: Windows drive scp local path and invalid port handling fixes plus shell boundary and nested branch tests
+internal/policy 4153 2055
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -1065,12 +1082,14 @@ internal/policy 4148 1904
 # internal/procjob prod 657 -> 667: the process-tree helpers (processTable,
 # descendants, killDescendants, ...) moved to procjob_tree_windows.go so
 # procjob_windows.go stays under 500 lines (pure move).
-internal/procjob 667 276
+# internal/procjob test 276 -> 332: deterministic edge branch tests lift procjob coverage above 85.5% floor (dead-pid root avoids system pid 0 children)
+internal/procjob 667 332
 # internal/seal: HMAC seal key sealed with DPAPI, Sign/Verify and sidecar .sig files
 # (N2 hooks.json/config.json, N1 metadata).
 # internal/seal prod 189 -> 192, test 90 -> 123: audit fix - atomic write fsync
 # and copied-key verification test.
-internal/seal 192 123
+# internal/seal test 123 -> 175: seal test: SignFile/VerifyFile/RemoveFile round trip, wrong key length and writeAtomic failure tests
+internal/seal 192 175
 # internal/prompt prod 296 -> 301, test 350 -> 357: DefaultInstructions takes a
 # desktop flag and names the desktop_* tools; prompt_test.go covers it.
 # internal/prompt prod 301 -> 341, test 357 -> 408: P2 skills index trim -
@@ -1220,7 +1239,8 @@ internal/resilience 682 566
 # internal/sandbox prod 1563 -> 1567, test 1021 -> 1030: per-chat working
 # folders under .yy/workspaces are let through by a built-in floor rule
 # (floor-yy-workspaces: read and write allow, delete ask), with tests.
-internal/sandbox 1567 1030
+# internal/sandbox test 1030 -> 1075: sandbox test: workspace/project context helpers and RuleDenied/Protected error string tests
+internal/sandbox 1567 1075
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
 # internal/session prod 774 -> 907, test 676 -> 790: long-running harness S2
@@ -1346,7 +1366,8 @@ internal/snapshot 1438 1023
 # AskOption reads a plain string or an object with description, preview and
 # recommended and writes a plain label back as a string, AskStepInput and
 # AskUserInput gain multi_select, with inputs_test.go.
-internal/tools 3891 3209
+# internal/tools test 3209 -> 3431: deterministic stub ripgrep via test binary re-exec so search/script coverage does not depend on host rg installation
+internal/tools 3891 3431
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.

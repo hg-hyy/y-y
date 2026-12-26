@@ -568,6 +568,15 @@
     "note": "原根目录「主流Agent调研报告.md」，2026-12-26 移入 docs 并按命名规则登记。调研 WorkBuddy / QwenWork / Claude Code / Antigravity / Codex / Pi 的配置自知与代改、资料库读取与使用、定时任务与唤醒三维度；2026-12-25-external-research-synthesis.md §2.1 的对照来源。"
   },
   {
+    "path": "docs/2026-12-26-flaky-tests.md",
+    "status": "reference",
+    "title": "yy 已知 flaky 测试与 CI 抖动清单",
+    "date": "2026-12-26",
+    "topic": "flaky-tests",
+    "as_of": "",
+    "note": "登记线上 CI 实测抖动用例（TestVoiceOpenErrorHintsMissingDevice TempDir 清理、TestStepInlineDiffCapsAt20、TestVoiceLiveTranscriptionReplacesLiveTextOnFinal voice.go:133 race、TestPanelTerminal）与症状/根因假设/复现命令；附 Windows 默认 shell 吞 .txt 后缀导致 coverage.txt 缺失的工程假阳性修复记录。"
+  },
+  {
     "path": "docs/2026-12-26-small-patches-plan.md",
     "status": "todo",
     "title": "yy 小补丁收口计划（9 项：库索引块 / YY_HOME / 发布回读 / 浏览器敏感值 / F3 口径 / diff 行级评论 / 待办可见与持久化 / 工具清单补全 / 技能卡片列表）",

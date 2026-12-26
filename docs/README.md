@@ -46,6 +46,7 @@
 
 | 文档 | 说明 |
 |---|---|
+| [`2026-12-26-flaky-tests.md`](2026-12-26-flaky-tests.md) | 🔵 已知 flaky 测试与 CI 抖动清单（线上 CI 实证用例的症状、根因假设、复现命令与状态；E1 轻量登记） |
 | [`2026-12-16-internal-app-optimization.md`](2026-12-16-internal-app-optimization.md) | 🔵 `internal/app` 优化方案（`as_of 6080193`） |
 | [`2026-12-16-mygo-research.md`](2026-12-16-mygo-research.md) | 🔵 MyGo 生态调研 |
 | [`2026-12-16-harness-research.md`](2026-12-16-harness-research.md) | 🔵 最小 harness vs 重 harness 对照 |
@@ -98,7 +99,7 @@
 
 | 文档 | 说明 |
 |---|---|
-| [`2026-12-24-handover-log.md`](2026-12-24-handover-log.md) | 📜 yy 交接历史批次（§1–§133，最新批次在文末；D10 只追加） |
+| [`2026-12-24-handover-log.md`](2026-12-24-handover-log.md) | 📜 yy 交接历史批次（§1–§183，最新批次在文末；D10 只追加） |
 
 ## 归档（`_archive/`，不登记、只读）
 

@@ -957,7 +957,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		},
 		TakeSnapshot: snapshot,
 		Compact: func(ctx context.Context, store *transcript.Store, force bool) (compact.Result, error) {
-			return a.compactHistory(ctx, a.conversationByID(conv), store, force)
+			return a.compactHistory(ctx, a.conversationByID(conv), store, force, compactTriggerName(force))
 		},
 		CompactFailed: a.compactFailedToast,
 		LearnLimit:    a.model.learnLimit,

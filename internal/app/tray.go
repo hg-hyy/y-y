@@ -106,6 +106,14 @@ func (a *app) beforeQuit(e *mygo.QuitEvent) {
 		a.quitting = true
 		return
 	}
+	if a.tables != nil {
+		a.tables.flushAll()
+		if a.tables.hasUnsaved() {
+			e.PreventDefault()
+			a.c.Toast(tr("Some tables could not be saved; resolve table conflicts or close them first.", "部分表格尚未保存成功；请先处理表格冲突或关闭这些页签。"))
+			return
+		}
+	}
 	if dirty := a.dirtyDocs(); len(dirty) > 0 {
 		e.PreventDefault()
 		a.askDiscardDocs(dirty, a.quitNow)

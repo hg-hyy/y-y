@@ -161,11 +161,12 @@ func TestStepInlineDiffCapsAt20(t *testing.T) {
 	if !tt.HasText("… 10 more lines (open in panel)") {
 		t.Fatalf("the capped inline diff lacks the panel pointer: %q", tt.Texts())
 	}
-	// Only 20 rows: line 20 is there, line 21 is not.
-	if !tt.HasText("20") {
-		t.Fatalf("the inline diff lacks line number 20: %q", tt.Texts())
+	// Only 20 rows: line 20 is there, line 21 is not. Assert exact row labels
+	// instead of bare digits ("21" also matches clock stamps like "08:21").
+	if _, ok := tt.Find("Quote line 20"); !ok {
+		t.Fatalf("the inline diff lacks line 20 row: %q", tt.Texts())
 	}
-	if tt.HasText("21") {
+	if _, ok := tt.Find("Quote line 21"); ok {
 		t.Fatalf("the inline diff shows line 21 past the 20-line cap: %q", tt.Texts())
 	}
 }

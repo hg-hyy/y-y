@@ -322,7 +322,7 @@ func (a *app) openDoc() {
 			Multiple: true,
 			Filters: []mygo.FileFilter{{
 				Name:       tr("Text", "文本"),
-				Extensions: []string{"md", "markdown", "txt", "json", "go", "py", "js", "ts", "yaml", "yml", "toml", "csv"},
+				Extensions: []string{"md", "markdown", "txt", "json", "go", "py", "js", "ts", "yaml", "yml", "toml", "csv", "tsv"},
 			}, {
 				Name:       tr("Images", "图片"),
 				Extensions: []string{"png", "jpg", "jpeg", "gif"},
@@ -339,17 +339,26 @@ func (a *app) openDoc() {
 // that cannot be read is reported and the others still open.
 func (a *app) openDocPaths(paths []string) {
 	opened := 0
+	lastTab := tabDoc
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			a.c.Toast(tr("Could not read the file: ", "无法读取文件：") + err.Error())
 			continue
 		}
-		a.showFile(path, data)
+		if isTableFilePath(path) && a.tables != nil && a.tables.openTableBytes(path, data, nil) {
+			lastTab = tabTable
+		} else {
+			a.showFile(path, data)
+			lastTab = tabDoc
+		}
 		opened++
 	}
 	if opened > 0 {
-		a.panelTab.Set(tabDoc)
+		if lastTab == tabTable {
+			a.panel.Set(true)
+		}
+		a.panelTab.Set(lastTab)
 	}
 }
 

@@ -5,6 +5,7 @@
 package memory
 
 import (
+	"sort"
 	"strings"
 )
 
@@ -130,10 +131,29 @@ func (s *Store) indexFor(scope Scope, projectPath string, limit int, terms []str
 	if limit <= 0 {
 		return idx, nil
 	}
+	type scored struct {
+		e     Entry
+		score int
+	}
+	var ranked []scored
 	for _, e := range entries {
-		if noteRelevance(e, terms) < gateMinScore {
-			continue
+		if sc := noteRelevance(e, terms); sc >= gateMinScore {
+			ranked = append(ranked, scored{e: e, score: sc})
 		}
+	}
+	// Rank by relevance before applying the byte budget so marginal matches
+	// listed early cannot crowd out the strongest notes.
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].score != ranked[j].score {
+			return ranked[i].score > ranked[j].score
+		}
+		if ranked[i].e.Updated != ranked[j].e.Updated {
+			return ranked[i].e.Updated > ranked[j].e.Updated
+		}
+		return ranked[i].e.Name < ranked[j].e.Name
+	})
+	for _, item := range ranked {
+		e := item.e
 		idx.Total++
 		line := indexLine(e)
 		if idx.Shown > 0 && usedBytes(idx.Lines)+len(line)+1+120 > limit {

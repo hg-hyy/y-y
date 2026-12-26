@@ -497,7 +497,7 @@ func TestContextMeterFollowsCompactionMidRun(t *testing.T) {
 	// A turn is in flight when the compaction swaps the history.
 	a.busy.Set(true)
 	tt.Frame()
-	res, err := a.compactHistory(context.Background(), a.cur, a.cur.store, true)
+	res, err := a.compactHistory(context.Background(), a.cur, a.cur.store, true, "manual")
 	if err != nil || !res.Compacted {
 		t.Fatalf("compaction = %+v, %v; want it to run", res, err)
 	}

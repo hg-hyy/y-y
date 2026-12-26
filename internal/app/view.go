@@ -239,6 +239,7 @@ type app struct {
 	panel    *ui.Signal[bool]
 	panelW   *ui.Signal[float32]
 	panelTab *ui.Signal[int]
+	tables   *tableHub
 	// splitFoldedSidebar records that the sidebar was folded away for the
 	// diff's split view, so it comes back once the split view is gone.
 	splitFoldedSidebar bool
@@ -694,6 +695,7 @@ func newApp(cfg config) *app {
 		todos:             ui.NewSignalFunc([]todoItem(nil), nil),
 		todoOpen:          ui.NewSignal(false),
 	}
+	a.tables = newTableHub(a)
 	setInterfaceLanguage(cfg.language())
 	a.ctxUsage = ui.NewMemoFunc(a.contextUsage, equalContextUsage)
 	if bmp, err := ui.DecodeBitmapScaled(logoPNG, 128); err == nil {
