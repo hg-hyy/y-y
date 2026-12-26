@@ -44,14 +44,14 @@ func (g Group) Switchable() bool {
 }
 
 // groups are the tool groups, in the order the settings page and the docs
-// list them. core is always on; gateway follows the MCP mount; the rest are
-// off unless the config turns them on.
+// list them. core and browser are on unless the config turns them off;
+// gateway follows the MCP mount; the rest are off unless the config turns them on.
 var groups = []Group{
 	{Name: "core", Label: "Core", DefaultOn: true, Tools: []string{
 		"read_file", "write_file", "edit_file", "bash", "open_artifact", "calculate", "rg",
 		"search_chats", "fetch_url", "web_search", "now", "ask_user", "bash_async", "task_status", "task_stop",
 	}},
-	{Name: "browser", Label: "Browser", Tools: []string{
+	{Name: "browser", Label: "Browser", DefaultOn: true, Tools: []string{
 		"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval",
 	}},
 	{Name: "desktop", Label: "Desktop", Requires: RequiresWindows, Tools: []string{

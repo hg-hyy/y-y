@@ -6,7 +6,7 @@
 
 yy 是一个**本地桌面 coding agent**，不是平台、不是 IDE、不是浏览器，也不做工具市场。目标按优先级只有三条：
 
-1. **极简内核 + 外挂工具组**：模型默认只看到核心工具组（数量见 `docs/generated/facts.md` 的 `tools.default`）；浏览器、桌面、记忆、SSH、脚本、安装、调研、MCP 网关都是外挂组，默认关闭、按需打开。组表是唯一真源 `internal/toolsurface`。
+1. **极简内核 + 外挂工具组**：模型默认只看到核心工具组与浏览器组（数量见 `docs/generated/facts.md` 的 `tools.default`；浏览器组自 2026-12-26 起默认开启，仍受审批、红线与网络策略约束）；桌面、记忆、SSH、脚本、安装、调研、MCP 网关都是外挂组，默认关闭、按需打开。组表是唯一真源 `internal/toolsurface`。
 2. **安全边界是内核，不是外壳**：OS 级沙箱、红线、审批、签名与不可信渲染面属于产品不可回退的部分；任何便利都不能以削弱它们为代价。
 3. **外壳可以长，模型面不能乱长**：右侧面板、设置页、卡片等 UI 外壳可以随体验需要演进，但不得改变模型可见工具、提示词工具行、默认面或 schema 预算。
 
@@ -15,10 +15,10 @@ yy 是一个**本地桌面 coding agent**，不是平台、不是 IDE、不是�
 | 轴 | 漂移信号 | 默认结论 |
 |---|---|---|
 | 模型可见面 | 新增/改名/删除工具、工具组、默认开启、提示词段落、schema 预算变化 | 不新增；确需新增必须走准入审计并给出删/并/下线清单 |
-| 默认面 | 任何非核心组变为默认开启，或核心组扩张 | 拒绝（默认只开核心组，见门禁 `TestProductCoreGate`） |
+| 默认面 | 任何非核心/浏览器组变为默认开启，或核心组扩张 | 拒绝（默认只开核心组与浏览器组，见门禁 `TestProductCoreGate`） |
 | 存储与协议 | 新的持久化目录/文件、新的自定义 scheme 或 IPC、后台常驻进程、账号/云同步 | 拒绝，除非没有它功能不成立且同时给出配额、清理、签名与路径白名单 |
 | 外壳密度 | 新页签、新面板、新设置页、常驻卡片、新弹窗 | 允许但需说明为何现有入口放不下；优先并入已有入口 |
-| 能力默认开启 | 任何需要审批/联网/外部依赖的能力默认开启 | 拒绝；外挂组一律默认关闭 |
+| 能力默认开启 | 任何需要审批/联网/外部依赖的能力默认开启 | 拒绝；除浏览器组（2026-12-26 产品决定，仍走审批、红线与网络策略）外，外挂组一律默认关闭 |
 | 依赖 | 新增第三方模块、二进制、字体、运行时 | 拒绝，除非收益明确且通过许可/体积/供应链检查（见 `THIRD_PARTY_NOTICES`） |
 | 文档承诺 | 在 `2026-12-19-security.md` 等 active 文档新增承诺但不配测试锚点 | 拒绝；承诺必须有 `<!-- commitment:* -->` 锚点或门禁测试 |
 
@@ -37,7 +37,7 @@ yy 是一个**本地桌面 coding agent**，不是平台、不是 IDE、不是�
 按变更类型逐项核对；命中任一条都必须有对应测试：
 
 - **新渲染面**（如 Artifact 预览）：独立 WebView + `PageOptions.Untrusted` + 禁用 DevTools；内容走受控 scheme/handler，只认登记 id、不接受路径、限制大小、带 CSP 与 `nosniff`/`no-store`；模型内容不得进入可信浏览器或地址栏 `file://` 路径；安全承诺锚点见 `2026-12-19-security.md` §3.1（`artifact-untrusted-preview`）。
-- **新工具/新组**：在 `internal/toolsurface` 组表登记；默认关闭（除核心组）；声明能力位并接入审批分类、标签与审计脱敏；评估是否进入不可记住清单；纳入红线矩阵测试；不得绕过 `TestDefaultSurfaceBudget` 与 `TestToolSurfaceMatrix`。
+- **新工具/新组**：在 `internal/toolsurface` 组表登记；默认关闭（除核心组与浏览器组）；声明能力位并接入审批分类、标签与审计脱敏；评估是否进入不可记住清单；纳入红线矩阵测试；不得绕过 `TestDefaultSurfaceBudget` 与 `TestToolSurfaceMatrix`。
 - **新存储/新文件**：路径在 `~/.yy` 下并纳入路径白名单与签名；有配额与淘汰/清理策略；删除会话/项目时一并清理；不写入工作区污染快照（或在快照排除清单中说明）。
 - **新网络/外部依赖**：默认关闭并经审批；外部工具与本地工具同红线、同标签、同脱敏；外部 CLI 调用有前缀白名单与敏感子命令红线。
 - **新输入/执行面**：明确是否构成隔离边界；不构成时在 `2026-12-19-security.md` 写清限制，不夸大承诺。
@@ -54,13 +54,13 @@ yy 是一个**本地桌面 coding agent**，不是平台、不是 IDE、不是�
 ## 6. 门禁与执行
 
 - **PR 模板**：`.github/pull_request_template.md` 的 `Product discipline audit` 段必填（目标漂移、安全风险、删/并/下线清单、结论四项）；`scripts/auto-pr/check_pr.py` 在 CI 的 `PR evidence` 作业里校验它存在且已填写，缺项或占位符会红。
-- **架构门禁**：`internal/archtest` 的 `TestProductCoreGate` 检查本文件已注册为 active 且被 `docs/README.md` 索引、PR 模板审计段存在、`check_pr.py` 仍校验该段、`2026-12-19-security.md` 含 `artifact-untrusted-preview` 锚点、工具组表默认只开核心组。
+- **架构门禁**：`internal/archtest` 的 `TestProductCoreGate` 检查本文件已注册为 active 且被 `docs/README.md` 索引、PR 模板审计段存在、`check_pr.py` 仍校验该段、`2026-12-19-security.md` 含 `artifact-untrusted-preview` 锚点、工具组表默认只开核心组与浏览器组。
 - **安全承诺门禁**：`TestSecurityCommitments` 把 `artifact-untrusted-preview` 锚点与产物预览代码行为双向绑定（`Untrusted`、禁用 DevTools、本地 SVG 不进可信浏览器）。
 - **不通过不合入**：审计缺项、结论为 `reject`、或门禁变红的需求不得合入；`high` 风险路径仍需作者以外的人审批（见 PR 模板与 `scripts/auto-pr/risk_tier.py`）。
 
 ## 7. 与既有文档的关系
 
-- [`2026-12-19-next-phase-plan.md`](2026-12-19-next-phase-plan.md)：D-1=A（极简内核 + 外挂工具组，默认只开核心组）是本文产品目标的决策来源；“每篇调研必须同时给删/并/下线清单”是本文 §5 的来源。
+- [`2026-12-19-next-phase-plan.md`](2026-12-19-next-phase-plan.md)：D-1=A（极简内核 + 外挂工具组，默认只开核心组）是本文产品目标的决策来源；“每篇调研必须同时给删/并/下线清单”是本文 §5 的来源。2026-12-26 产品决定把浏览器组加入默认面（见交接日志 §190），其余外挂组仍默认关闭。
 - [`2026-12-19-security.md`](2026-12-19-security.md)：安全边界与承诺锚点的唯一正文；本文 §4 只做审计清单，不重复其细节。
 - [`2026-12-18-docs-governance.md`](2026-12-18-docs-governance.md)：文档注册、命名与 D0–D13 门禁；本文件作为 active 文档受同一套门禁约束。
 - [`2026-12-24-handover.md`](2026-12-24-handover.md)：当前状态与门禁命令入口。

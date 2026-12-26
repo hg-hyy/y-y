@@ -17,15 +17,15 @@
       "edit_file",
       "bash",
       "fetch_url",
-      "web_search"
-    ],
-    "request_tools_absent": [
+      "web_search",
       "browser_open",
       "browser_snapshot",
       "browser_screenshot",
       "browser_click",
       "browser_type",
-      "browser_eval",
+      "browser_eval"
+    ],
+    "request_tools_absent": [
       "desktop_screenshot",
       "desktop_windows",
       "desktop_focus",
@@ -37,7 +37,6 @@
       "desktop_procs"
     ],
     "request_not_contains": [
-      "browser_",
       "desktop_"
     ],
     "max_steps": 1

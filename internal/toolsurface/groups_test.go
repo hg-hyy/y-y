@@ -48,7 +48,7 @@ func TestGroupTable(t *testing.T) {
 		requires  string
 	}{
 		{"core", 15, true, ""},
-		{"browser", 6, false, ""},
+		{"browser", 6, true, ""},
 		{"desktop", 9, false, RequiresWindows},
 		{"memory", 8, false, ""},
 		{"remote", 2, false, ""},
@@ -79,12 +79,12 @@ func TestGroupTable(t *testing.T) {
 // the tests use: default, one group at a time, and full.
 func TestEnabledStates(t *testing.T) {
 	def := DefaultNames()
-	wantDef := "read_file write_file edit_file bash open_artifact calculate rg search_chats fetch_url web_search now ask_user bash_async task_status task_stop"
+	wantDef := "read_file write_file edit_file bash open_artifact calculate rg search_chats fetch_url web_search browser_open browser_snapshot browser_screenshot browser_click browser_type browser_eval now ask_user bash_async task_status task_stop"
 	if got := strings.Join(def, " "); got != wantDef {
 		t.Fatalf("default surface = %s, want %s", got, wantDef)
 	}
-	if len(def) != 15 {
-		t.Fatalf("default surface has %d tools, want 15", len(def))
+	if len(def) != 21 {
+		t.Fatalf("default surface has %d tools, want 21", len(def))
 	}
 	// Default is platform independent: desktop is off everywhere.
 	for _, o := range []Options{{Windows: true}, {Windows: false}} {
@@ -151,7 +151,7 @@ func TestGroupOfTool(t *testing.T) {
 	if _, ok := GroupOfTool("nope"); ok {
 		t.Error("GroupOfTool(nope) found a group")
 	}
-	if DefaultOn("memory") || !DefaultOn("core") || DefaultOn("gateway") || DefaultOn("nope") {
+	if DefaultOn("memory") || !DefaultOn("core") || !DefaultOn("browser") || DefaultOn("gateway") || DefaultOn("nope") {
 		t.Error("DefaultOn does not follow the table")
 	}
 }

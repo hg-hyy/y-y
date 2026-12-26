@@ -68,8 +68,9 @@ func TestDefaultInstructionsFullOpenStable(t *testing.T) {
 	}
 }
 
-// TestDefaultInstructionsDefaultSurface checks the trimmed default: the
-// default options name the core tools only, with no optional group.
+// TestDefaultInstructionsDefaultSurface checks the default surface: the
+// default options name the core tools and the browser group, with no other
+// optional group.
 func TestDefaultInstructionsDefaultSurface(t *testing.T) {
 	text := DefaultInstructions(toolsurface.Options{}, `C:\tmp\transcript.json`)
 	want := "Tools: " + strings.Join(toolsurface.DefaultNames(), ", ") + "."
@@ -77,7 +78,12 @@ func TestDefaultInstructionsDefaultSurface(t *testing.T) {
 	if line != want {
 		t.Fatalf("the default tools line = %q, want %q", line, want)
 	}
-	for _, name := range []string{"browser_open", "desktop_screenshot", "memory_read", "worklog_write",
+	for _, name := range []string{"browser_open", "browser_eval"} {
+		if !strings.Contains(line, name) {
+			t.Errorf("the default tools line does not name %s: %s", name, line)
+		}
+	}
+	for _, name := range []string{"desktop_screenshot", "memory_read", "worklog_write",
 		"ssh_file", "run_script", "skill_install", "mcp_add", "research", "fanout", "request_tools"} {
 		if strings.Contains(line, name) {
 			t.Errorf("the default tools line names %s: %s", name, line)

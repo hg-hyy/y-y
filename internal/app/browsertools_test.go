@@ -60,8 +60,8 @@ func TestBrowserToolsHeadless(t *testing.T) {
 }
 
 // TestBrowserToolsFollowToolsBrowser checks the browser group is its own
-// switch: off by default and independent of tools.web, which only drops
-// fetch_url and web_search.
+// switch: on by default and independent of tools.web, which only drops
+// fetch_url and web_search; tools.browser=false turns it off.
 func TestBrowserToolsFollowToolsBrowser(t *testing.T) {
 	off := false
 	noWeb := &app{cfg: config{Tools: toolConfig{Web: &off}}}
@@ -70,24 +70,23 @@ func TestBrowserToolsFollowToolsBrowser(t *testing.T) {
 			t.Errorf("%s is mounted with tools.web=false", name)
 		}
 	}
-	for _, tl := range (&app{cfg: config{}}).tools() {
-		if strings.HasPrefix(tl.Name(), "browser_") {
-			t.Errorf("%s is mounted by default; the browser group is off by default", tl.Name())
-		}
-	}
-	on := true
-	enabled := &app{cfg: config{Tools: toolConfig{Web: &off, Browser: &on}}}
 	mounted := map[string]bool{}
-	for _, name := range enabled.toolNames() {
-		mounted[name] = true
+	for _, tl := range (&app{cfg: config{}}).tools() {
+		mounted[tl.Name()] = true
 	}
 	for _, name := range []string{"browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_eval"} {
 		if !mounted[name] {
-			t.Errorf("%s is not mounted with tools.browser=true", name)
+			t.Errorf("%s is not mounted by default; the browser group is on by default", name)
 		}
 	}
-	if mounted["fetch_url"] || mounted["web_search"] {
-		t.Errorf("tools.web=false did not drop the web tools: %v", enabled.toolNames())
+	disabled := &app{cfg: config{Tools: toolConfig{Web: &off, Browser: &off}}}
+	for _, tl := range disabled.tools() {
+		if strings.HasPrefix(tl.Name(), "browser_") {
+			t.Errorf("%s is mounted with tools.browser=false", tl.Name())
+		}
+	}
+	if !mounted["fetch_url"] || !mounted["web_search"] {
+		t.Errorf("the default config does not mount the web tools: %v", mounted)
 	}
 }
 

@@ -60,6 +60,9 @@ type turn struct {
 	// thread only.
 	approvalNotes map[string]string
 	artifacts     *ui.Signal[[]*artifact]
+	// shots are the screenshots the turn's browser or desktop tools took,
+	// shown as thumbnails under the reply.
+	shots *ui.Signal[[]*attachment]
 	// think is the model's reasoning, in the thinkOpen fold above the steps;
 	// stepsOpen is a finished turn's steps, folded behind "Completed in".
 	think     *ui.Signal[string]
@@ -139,6 +142,7 @@ func (a *app) newTurnIn(c *conversation, mine bool) *turn {
 		err:       ui.NewSignal(""),
 		steps:     ui.NewSignalFunc[[]*step](nil, nil),
 		artifacts: ui.NewSignalFunc[[]*artifact](nil, nil),
+		shots:     ui.NewSignalFunc[[]*attachment](nil, nil),
 		think:     ui.NewSignal(""),
 		thinkOpen: ui.NewSignal(false),
 		note:      ui.NewSignal(""),

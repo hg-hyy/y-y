@@ -46,20 +46,23 @@ func (a *app) browserScreenshot(ctx context.Context, _ tools.BrowserScreenshotIn
 	w, h := imageSize(data)
 	data, w, h = shrinkShot(data, w, h)
 	summary := runtime.PageSummary(ctx, page)
+	sh := &shot{
+		Data:      data,
+		MediaType: "image/png",
+		Name:      "browser.png",
+		W:         w,
+		H:         h,
+		Note:      "Screenshot of the right-panel browser page" + summary,
+	}
 	attached := false
 	if a.shots != nil {
 		if id := shotCallID(ctx); id != "" {
-			a.shots.put(id, &shot{
-				Data:      data,
-				MediaType: "image/png",
-				Name:      "browser.png",
-				W:         w,
-				H:         h,
-				Note:      "Screenshot of the right-panel browser page" + summary,
-			})
+			a.shots.put(id, sh)
 			attached = true
 		}
 	}
+	// The chat shows the screenshot too, so the person sees what the model saw.
+	a.reportShot(ctx, sh)
 	out := fmt.Sprintf("Took a screenshot of the browser page (%dx%d px, PNG)", w, h) + summary
 	if attached {
 		return out + "\nThe screenshot is attached to this step as an image.", nil

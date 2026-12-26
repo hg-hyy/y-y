@@ -1,5 +1,8 @@
 {
   "id": "browser-off",
+  "tool_groups_off": [
+    "browser"
+  ],
   "prompt": "What browser tools do you have?",
   "script": [
     {

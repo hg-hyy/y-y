@@ -85,20 +85,23 @@ func (a *app) desktopScreenshot(ctx context.Context) (string, error) {
 		return toolText("", errors.New("the desktop returned an empty screenshot"))
 	}
 	data, w, h = shrinkShot(data, w, h)
+	sh := &shot{
+		Data:      data,
+		MediaType: "image/png",
+		Name:      "desktop.png",
+		W:         w,
+		H:         h,
+		Note:      "Screenshot of the desktop (all monitors)",
+	}
 	attached := false
 	if a.shots != nil {
 		if id := shotCallID(ctx); id != "" {
-			a.shots.put(id, &shot{
-				Data:      data,
-				MediaType: "image/png",
-				Name:      "desktop.png",
-				W:         w,
-				H:         h,
-				Note:      "Screenshot of the desktop (all monitors)",
-			})
+			a.shots.put(id, sh)
 			attached = true
 		}
 	}
+	// The chat shows the screenshot too, so the person sees what the model saw.
+	a.reportShot(ctx, sh)
 	out := fmt.Sprintf("Took a desktop screenshot (%dx%d px, PNG)", w, h)
 	if attached {
 		return out + "\nThe screenshot is attached to this step as an image.", nil

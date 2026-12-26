@@ -57,6 +57,7 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 			err:       ui.NewSignal(""),
 			steps:     ui.NewSignalFunc[[]*step](nil, nil),
 			artifacts: ui.NewSignalFunc[[]*artifact](nil, nil),
+			shots:     ui.NewSignalFunc[[]*attachment](nil, nil),
 			think:     ui.NewSignal(""),
 			thinkOpen: ui.NewSignal(false),
 			began:     at,

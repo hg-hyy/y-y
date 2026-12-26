@@ -109,8 +109,11 @@ type Case struct {
 	ChatMode string `json:"chat_mode,omitempty"`
 	// ToolGroups names the optional tool groups the case turns on (browser,
 	// desktop, memory, remote, script, install, research, or "all"); the
-	// rest keep the trimmed default surface.
+	// rest keep the default surface.
 	ToolGroups []string `json:"tool_groups,omitempty"`
+	// ToolGroupsOff names the switchable tool groups the case turns off,
+	// so a case can prove a default-on group (browser) can be disabled.
+	ToolGroupsOff []string `json:"tool_groups_off,omitempty"`
 	// ModelWindow, when set, overrides the model's context window in tokens
 	// (written to models.json), so compaction can be triggered in a case.
 	ModelWindow int `json:"model_window,omitempty"`

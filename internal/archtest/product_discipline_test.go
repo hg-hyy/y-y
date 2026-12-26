@@ -14,7 +14,7 @@ import (
 // template and the PR evidence gate both ask the two mandatory questions (goal
 // drift, security risk) plus the delete/merge/retire list and a verdict, the
 // artifact preview isolation promise is anchored in 2026-12-19-security.md, and the tool
-// group table keeps only the core group on by default.
+// group table keeps only core and browser on by default.
 func TestProductCoreGate(t *testing.T) {
 	root := repoRoot(t)
 
@@ -88,7 +88,7 @@ func TestProductCoreGate(t *testing.T) {
 		t.Error("docs/2026-12-19-security.md is missing the anchor <!-- commitment:artifact-untrusted-preview -->")
 	}
 
-	// 5. Only the core group is on by default; everything else stays opt-in.
+	// 5. Only the core and browser groups are on by default; the rest stay opt-in.
 	var defaultOn []string
 	seen := map[string]bool{}
 	for _, g := range toolsurface.All() {
@@ -106,8 +106,8 @@ func TestProductCoreGate(t *testing.T) {
 			defaultOn = append(defaultOn, g.Name)
 		}
 	}
-	if len(defaultOn) != 1 || defaultOn[0] != "core" {
-		t.Errorf("default-on tool groups = %v, want only [core]: non-core groups must stay opt-in (see docs/2026-12-19-product-discipline.md)", defaultOn)
+	if len(defaultOn) != 2 || defaultOn[0] != "core" || defaultOn[1] != "browser" {
+		t.Errorf("default-on tool groups = %v, want [core browser]: the other groups must stay opt-in (see docs/2026-12-19-product-discipline.md)", defaultOn)
 	}
 	if core, ok := toolsurface.GroupOf("core"); !ok || len(core.Tools) == 0 {
 		t.Error("toolsurface core group is missing or empty")

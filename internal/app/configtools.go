@@ -8,8 +8,8 @@ import (
 )
 
 // toolConfig is which optional tools the model is given. Every group switch
-// is nil when unset, which takes the group table's default (off, except
-// core).
+// is nil when unset, which takes the group table's default (on for core and
+// browser, off for the rest).
 type toolConfig struct {
 	// Web gives the model fetch_url and web_search; unset means on, so only
 	// false turns them off.
@@ -142,6 +142,33 @@ func (c *config) enableToolGroups(names []string) {
 			c.Tools.Library = &on
 		case "all":
 			c.Tools = fullToolConfig().Tools
+		}
+	}
+}
+
+// disableToolGroups turns off the named switchable tool groups in the config;
+// golden cases use it to prove a group default (browser) can be switched off.
+func (c *config) disableToolGroups(names []string) {
+	for _, name := range names {
+		off := false
+		switch name {
+		case "browser":
+			c.Tools.Browser = &off
+		case "desktop":
+			c.Tools.Desktop = &off
+		case "memory":
+			c.Tools.Memory = &off
+			c.Memory.Enabled = &off
+		case "remote":
+			c.Tools.Remote = &off
+		case "script":
+			c.Tools.Script = &off
+		case "install":
+			c.Tools.Install = &off
+		case "research":
+			c.Tools.Research = &off
+		case "library":
+			c.Tools.Library = &off
 		}
 	}
 }

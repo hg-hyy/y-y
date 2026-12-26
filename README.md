@@ -54,7 +54,7 @@ python scripts/verify_full.py          # 全验证
 | 组（开关）                              | 工具                                                                                                                                                                           |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 核心（始终开启）                           | `read_file` `write_file` `edit_file` `bash` `open_artifact` `calculate` `rg` `search_chats` `fetch_url` `web_search` `now` `ask_user` `bash_async` `task_status` `task_stop` |
-| 浏览器（`tools.browser`）               | `browser_open` `browser_snapshot` `browser_screenshot` `browser_click` `browser_type` `browser_eval`                                                                         |
+| 浏览器（`tools.browser`，默认开启）        | `browser_open` `browser_snapshot` `browser_screenshot` `browser_click` `browser_type` `browser_eval`                                                                         |
 | 桌面（`tools.desktop`，仅 Windows）      | `desktop_screenshot` `desktop_windows` `desktop_focus` `desktop_mouse` `desktop_keyboard` `desktop_uia` `desktop_window` `desktop_clipboard` `desktop_procs`                 |
 | 记忆（`tools.memory`）                 | `memory_read` `memory_search` `memory_list` `memory_write` `memory_delete` `worklog_search` `worklog_read` `worklog_write`                                                   |
 | 远端（`tools.remote`）                 | `ssh` `ssh_file`                                                                                                                                                             |

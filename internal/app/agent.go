@@ -611,6 +611,9 @@ type runContext struct {
 	// onArtifact reports a file a tool wrote or edited, so the window can
 	// show it in the chat. Headless runs leave it nil.
 	onArtifact func(tool, path, content, result, root string)
+	// onShot reports a screenshot a tool took, so the window can show it
+	// under the reply. Headless runs leave it nil.
+	onShot func(sh *shot)
 	// onNote adds a line under a call's step, as ask_user does with the
 	// person's answer. Headless runs leave it nil.
 	onNote func(callID, note string)
@@ -761,6 +764,9 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 			a.post(func() { a.setStepNote(t, callID, note) })
 		},
 		onLimits: t.setLimiter,
+		onShot: func(sh *shot) {
+			a.post(func() { a.addTurnShot(t, sh) })
+		},
 		onArtifact: func(tool, path, content, result, root string) {
 			auto.addFile(path)
 			a.post(func() {

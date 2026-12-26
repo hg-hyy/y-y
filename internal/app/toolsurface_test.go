@@ -172,19 +172,19 @@ func toolsPromptLine(text string) string {
 	return ""
 }
 
-// TestDefaultSurfaceBudget keeps the default tool surface small: at most 15
-// tools, at most 6,800 schema characters and at most 11 non-rememberable
-// tools; the full-open surface stays at 50 tools and 18,450 schema
-// characters (raised from 17,109 by ask_user's option objects and
-// multi_select, P0-3).
+// TestDefaultSurfaceBudget keeps the default tool surface small: at most 21
+// tools (core plus the browser group, on by default since 2026-12-26), at
+// most 10,000 schema characters and at most 11 non-rememberable tools; the
+// full-open surface stays at 50 tools and 18,450 schema characters (raised
+// from 17,109 by ask_user's option objects and multi_select, P0-3).
 func TestDefaultSurfaceBudget(t *testing.T) {
 	def := toolsurface.DefaultNames()
-	if len(def) > 15 {
-		t.Fatalf("default surface has %d tools, want at most 15: %v", len(def), def)
+	if len(def) > 21 {
+		t.Fatalf("default surface has %d tools, want at most 21: %v", len(def), def)
 	}
 	defChars := toolSchemaChars(config{})
-	if defChars > 6800 {
-		t.Fatalf("default schema size = %d characters, want at most 6800", defChars)
+	if defChars > 10000 {
+		t.Fatalf("default schema size = %d characters, want at most 10000", defChars)
 	}
 	nonRememberable := 0
 	for _, name := range def {
@@ -315,6 +315,9 @@ func TestToolsSettingsPersist(t *testing.T) {
 	if tt.HasText("Tool schemas:") {
 		t.Fatalf("the tools card still shows the schema size hint: %q", tt.Texts())
 	}
+	if !a.fToolBrowser.Peek() {
+		t.Fatal("Browser starts off; want on by default")
+	}
 	clickToolsSwitch(t, tt, "Browser")
 	clickToolsSwitch(t, tt, "Memory")
 	if err := tt.Click("Save"); err != nil {
@@ -323,8 +326,8 @@ func TestToolsSettingsPersist(t *testing.T) {
 	tt.Frame()
 
 	cfg := loadConfig()
-	if cfg.Tools.Browser == nil || !*cfg.Tools.Browser {
-		t.Fatalf("tools.browser = %v, want true", cfg.Tools.Browser)
+	if cfg.Tools.Browser == nil || *cfg.Tools.Browser {
+		t.Fatalf("tools.browser = %v, want false (Browser is on by default, the switch turned it off)", cfg.Tools.Browser)
 	}
 	if !cfg.memoryOn() {
 		t.Fatalf("memory is off after the Memory switch was turned on: %+v", cfg.Tools)
@@ -334,12 +337,12 @@ func TestToolsSettingsPersist(t *testing.T) {
 	}
 	reloaded := &app{cfg: cfg}
 	names := strings.Join(reloaded.toolNames(), ",")
-	for _, want := range []string{"browser_open", "memory_read", "worklog_write"} {
+	for _, want := range []string{"memory_read", "worklog_write"} {
 		if !strings.Contains(names, want) {
 			t.Errorf("a reloaded app lacks %s: %s", want, names)
 		}
 	}
-	if strings.Contains(names, "desktop_screenshot") || strings.Contains(names, "research") {
+	if strings.Contains(names, "browser_open") || strings.Contains(names, "desktop_screenshot") || strings.Contains(names, "research") {
 		t.Errorf("a reloaded app mounts a group left off: %s", names)
 	}
 }
@@ -364,7 +367,7 @@ func clickToolsSwitch(t *testing.T, tt *ui.Tester, label string) {
 // TestToolsSettingsFold checks the tools card: each group starts folded, a
 // click on its title opens the list of its tools with their names and
 // descriptions, a second click closes it, and the switch in the heading row
-// still turns the group on.
+// still turns the group off (Browser is on by default).
 func TestToolsSettingsFold(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
@@ -382,6 +385,9 @@ func TestToolsSettingsFold(t *testing.T) {
 	if tt.HasText("browser_open") {
 		t.Fatalf("the browser tools show before their title is clicked: %q", tt.Texts())
 	}
+	if !a.fToolBrowser.Peek() {
+		t.Fatal("Browser starts off; want on by default")
+	}
 	clickInSettings(t, tt, "Browser")
 	for _, want := range []string{"browser_open", "browser_snapshot", "browser_screenshot",
 		"browser_click", "browser_type", "browser_eval",
@@ -398,8 +404,8 @@ func TestToolsSettingsFold(t *testing.T) {
 		t.Fatalf("the browser list stays open after its title is clicked again: %q", tt.Texts())
 	}
 	clickToolsSwitch(t, tt, "Browser")
-	if !a.fToolBrowser.Peek() {
-		t.Fatal("the Browser switch did not turn the group on")
+	if a.fToolBrowser.Peek() {
+		t.Fatal("the Browser switch did not turn the default-on group off")
 	}
 }
 

@@ -995,6 +995,7 @@ func (a *app) turn(t *turn) {
 		a.status(t)
 		markdown.Stream(func() string { return audit.MaskSecrets(a.replyMarkdown(t), false) }, t.done, a.sel.md)
 		a.streamCursor(t)
+		a.turnShots(t)
 		a.artifactCards(t)
 		a.turnChangesCard(t)
 		a.errorNote(t)

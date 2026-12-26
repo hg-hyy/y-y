@@ -292,6 +292,7 @@ func runEvalCaseOn(c evalpkg.Case, baseURL string) (evalpkg.Outcome, error) {
 		cfg.MCP = mcpConfig{MountTools: &on}
 	}
 	cfg.enableToolGroups(c.ToolGroups)
+	cfg.disableToolGroups(c.ToolGroupsOff)
 	if c.Skills {
 		on := true
 		cfg.Skills = skillsConfig{Provider: &on}
