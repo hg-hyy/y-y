@@ -2872,3 +2872,11 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **测试**：`internal/tools/files_test.go` 新增 `TestUTF16Files`：UTF-16LE/BE 读回文本无 NUL、无 U+FFFD；编辑后写回字节与原编码一致（带 BOM）；奇数字节 UTF-16 被拒。变异验证：overlay 去掉 UTF-16 BOM 分支 → `TestUTF16Files` 4 项失败，输出正是 `\uFFFD\x00<\x00t\x00i…`。用真实损坏的 file-history `content.bak` 跑临时探针 `tools.Workspace.Read`：`[guide.html] (17391 characters)`，无 NUL、无 U+FFFD、首行 `<!DOCTYPE html>`。
 - **门禁**：`budget.txt` 注记 `internal/tools prod 3927 -> 3987, test 3473 -> 3545`（并注明编码代码拆到 `textcodec.go` 以保持单文件 ≤500 行）；`facts.md` 重生成；`gofmt -l cmd internal` 无输出；`go vet ./...` 通过；`internal/archtest` 全绿；`internal/tools` 全量通过；`python -B scripts/verify_fast.py` 通过（4 checks）。已知边界：UTF-16 无 BOM 不猜；`bash` 输出解码（`decodeOutput`）仍只认 UTF-8/GB18030。
 - **Product discipline audit**：Goal drift: 无新增模型工具/组、不改提示词与默认开启；Security risk: 不改沙箱边界（默认工作区仍不可直接读，只修解码与记忆文案）；Cost: 无新依赖（`unicode/utf16` 为 stdlib）；Delete/merge/retire list: 无；Verdict: `admit`。
+
+## §199 2026-12-26 插话反馈：气泡显示「yy 已收到」并在注入后更新
+
+- **问题**：运行中点「插话」后，`injectQueued` 只是把排队项标记为 `queueInject` 并在对话线程末尾追加一个普通用户气泡；它看起来与普通消息一样，看不出是否被收到、是否会被模型执行；被模型取走时 `syncQueueOf` 只从队列移除、气泡没有任何变化。
+- **修复**：`internal/app/chat.go` 的 `turn` 新增 `steer *ui.Signal[string]`（`newTurnIn` 初始化为空）；`internal/app/queue.go` 新增 `steerReceived`/`steerInjected` 与 `steerStatus`：`injectQueued` 给气泡设 `steerReceived` 并弹 toast「yy 已收到，将在下次模型调用时处理。」；`syncQueueOf` 在确认模型已取走（drained）时把对应气泡置为 `steerInjected`；`internal/app/view.go` 的 `myMessage` 在气泡下方显示状态行（`DoneIcon` + 「插话 · yy 已收到 · 将在下次模型调用时处理」/「插话 · yy 已收到 · 已注入本轮」）。本轮结束未被取走的插话仍按原逻辑降级为下一轮，气泡移除后以普通消息发送。
+- **测试**：`internal/app/queue_test.go` 新增 `TestSteerBubbleShowsReceipt`（插话后立即断言 `steerReceived`、气泡状态行和 toast；模型取走后断言 `steerInjected` 与更新后的状态行）。变异验证：去掉 `b.steer.Set(steerInjected)` → 测试失败（状态停留在 received）；去掉 toast → 测试失败。既有 `TestQueuedMessageInjectedAsSteer`/`TestUnpickedSteerFallsBackToNextTurn`/`TestQueueCardSteerButton` 与 `TestGolden*` 通过。
+- **门禁**：`budget.txt` 注记 `internal/app prod 54371 -> 54414, test 56164 -> 56214`；`facts.md` 重生成；`gofmt`/`go vet`/`internal/archtest`/`verify_fast.py` 通过；`internal/app` 全量（跳过 FLK-04 `TestPanelTerminal`）通过。
+- **Product discipline audit**：Goal drift: 无新增模型工具/组、不改提示词与默认开启；Security risk: 无审批/红线/沙箱/审计改动；Cost: 无新依赖；Delete/merge/retire list: 无；Verdict: `admit`。
