@@ -1,6 +1,7 @@
 // The model list of the settings page and its editor: each configured
 // endpoint is a row, one of them active; Add model and Edit open a dialog
-// of their own that saves on its own, and Delete asks first.
+// of their own that saves on its own, and Delete asks first. Export and
+// Import beside Add model move the list to and from a JSON file.
 package app
 
 import (
@@ -41,6 +42,12 @@ func (a *app) settingsModels() {
 			ui.Text(modelCountText(len(cfg.Models))).Style(s.FontSize(11.5), s.TextColor(fgMuted))
 			ui.Spacer()
 			ui.Button(tr("Add model", "新增模型")).OnClick(func() { a.openModelEditor("") })
+			ui.Button(tr("Export config", "导出配置")).
+				Tooltip(tr("Save the model list to a file, without API keys", "把模型列表导出为文件（不含 API 密钥）")).
+				OnClick(a.exportModelConfig)
+			ui.Button(tr("Import config", "导入配置")).
+				Tooltip(tr("Add or update models from an exported file", "从导出的文件导入或更新模型")).
+				OnClick(a.importModelConfig)
 		})
 		if len(cfg.Models) == 0 {
 			ui.Text(tr("No models yet. Add one to talk to a model.", "还没有模型，新增一个即可开始对话。")).
@@ -181,7 +188,6 @@ func (a *app) modelEditorDialog() {
 			ui.TextInput(st.eBase).Placeholder("https://api.openai.com/v1").
 				Label(tr("Model base URL", "模型接口地址")).Style(modelInputStyle())
 		})
-		a.modelPresetRow()
 		modelFormField(tr("API key", "API 密钥"), func() {
 			ph := "sk-…"
 			if a.modelEditorHasKey() {

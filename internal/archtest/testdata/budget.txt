@@ -613,7 +613,15 @@ cmd/yyrelay 142 70
 # its title from a round chevron in the top right corner (queueFolded, opened
 # again when the queue empties), and its edit and delete buttons become icons
 # with the steer action an icon and label; with a fold test.
-internal/app 53787 55310
+# internal/app prod 53787 -> 54321, test 55310 -> 55582: running turns fold their
+# steps behind the "Looking into it" heading (runstatus.go, stepFold), the
+# table sheet shows columns A-Z and 1000 rows with grid lines drawn on a new
+# GridLine theme color, the browser group is on by default, browser and desktop
+# screenshots also land in the chat as thumbnails (turnshots.go, onShot hook),
+# and the model list exports to and imports from JSON without API keys
+# (modelio.go, modeldialog.go) while the preset row leaves the editor
+# (modelpresets.go -> modelprobe.go); with tests.
+internal/app 54321 55582
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -959,7 +967,9 @@ internal/desktop 2052 339
 # internal/eval prod 1520 -> 1530, test 1465 -> 1468: B1 Expect.Outcome and
 # Outcome.Outcome record how the last turn ended, with a Check assertion and
 # the 45-no-final-answer golden case.
-internal/eval 1530 1468
+# internal/eval prod 1530 -> 1533: Case.ToolGroupsOff lets a golden case turn a
+# default-on group off, so 35-browser-off turns the browser group off itself.
+internal/eval 1533 1468
 # internal/dpapi: Windows DPAPI Protect/Unprotect for small secrets (N4 key, N2 auth).
 internal/dpapi 67 43
 # internal/dsv: new pure stdlib CSV/TSV parse/format, row/col ops and bounded undo history.
@@ -1162,7 +1172,9 @@ internal/seal 192 175
 # internal/prompt prod 639 -> 671, test 714 -> 763: ShellNote and its tests.
 # internal/prompt test 763 -> 767: -UseBasicParsing assertion and the single-block decision note.
 # internal/prompt test 767 -> 771: B0 CI green - the instruction checks compare normalized line endings and accept both shell spellings.
-internal/prompt 671 771
+# internal/prompt test 771 -> 777: the instruction tests expect the browser
+# tools in the default tool line now that the browser group is on by default.
+internal/prompt 671 777
 # internal/relay: yy's blind relay server ("yy-relay/1"): Ed25519 challenge-
 # response host registration keyed by key hash, optional shared token,
 # one-time 20s tickets handed to the host over the control connection,

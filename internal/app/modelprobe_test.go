@@ -9,24 +9,6 @@ import (
 	"time"
 )
 
-// TestModelPresetsAreUsable checks every provider preset names an
-// http(s) endpoint, speaks a known API style and has a unique name.
-func TestModelPresetsAreUsable(t *testing.T) {
-	seen := map[string]bool{}
-	for _, p := range modelPresets {
-		if !validModelBaseURL(p.Base) {
-			t.Errorf("preset %q has an invalid base URL %q", p.Name, p.Base)
-		}
-		if p.API != "chat" && p.API != "responses" {
-			t.Errorf("preset %q has an unknown API style %q", p.Name, p.API)
-		}
-		if p.Name == "" || seen[p.Name] {
-			t.Errorf("preset name %q is empty or repeated", p.Name)
-		}
-		seen[p.Name] = true
-	}
-}
-
 // TestProbeModelEndpoint checks the connection test: a 200 model list is
 // reported with its count, an error answer names the status and a masked
 // message (never the key it echoed), and an empty or non-http address is
@@ -62,22 +44,18 @@ func TestProbeModelEndpoint(t *testing.T) {
 	}
 }
 
-// TestModelEditorPresetAndConnection checks a preset chip fills the address
-// and API style of the editor, and Test connection reports the endpoint's
-// model list on the editor's status line.
-func TestModelEditorPresetAndConnection(t *testing.T) {
+// TestModelEditorConnection checks Test connection reports the endpoint's
+// model list on the editor's status line, and the editor offers no provider
+// presets any more.
+func TestModelEditorConnection(t *testing.T) {
 	a, tt := modelSettingsApp(t)
 	st := a.settingsState()
 	if err := tt.Click("Add model"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("DeepSeek"); err != nil {
-		t.Fatalf("no DeepSeek preset chip in the editor: %q", tt.Texts())
-	}
-	tt.Frame()
-	if got := st.eBase.Peek(); got != "https://api.deepseek.com/v1" {
-		t.Fatalf("preset filled base = %q, want the DeepSeek address", got)
+	if tt.HasText("Presets") || tt.HasText("DeepSeek") {
+		t.Fatalf("the editor still shows provider presets: %q", tt.Texts())
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

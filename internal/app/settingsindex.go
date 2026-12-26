@@ -121,6 +121,8 @@ func settingsIndex() []settingsSpot {
 	b.card(settingsModelTab, none, model, empty, models)
 	for _, t := range [][2]string{
 		{"Add model", "新增模型"},
+		{"Export config", "导出配置"},
+		{"Import config", "导入配置"},
 		{"Active", "当前"},
 		{"Edit", "编辑"},
 		{"Delete", "删除"},

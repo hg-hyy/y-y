@@ -1,6 +1,5 @@
-// Model provider presets and the editor's connection test: common
-// OpenAI-compatible endpoints filled in with one click, and a probe that
-// checks the address and key answer before the model is saved.
+// The model editor's connection test: a probe that checks the endpoint
+// address and key answer before the model is saved.
 package app
 
 import (
@@ -11,72 +10,8 @@ import (
 	"strings"
 	"time"
 
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
-
 	"yy/internal/audit"
 )
-
-// modelPreset is one provider preset of the model editor: the name shown on
-// its chip, the endpoint address and the API style it speaks.
-type modelPreset struct {
-	Name string
-	Base string
-	API  string
-}
-
-// modelPresets are the endpoints offered beside the address field. They are
-// plain OpenAI-compatible addresses; the key and the model name stay the
-// person's to fill in.
-var modelPresets = []modelPreset{
-	{"OpenAI", "https://api.openai.com/v1", "chat"},
-	{"DeepSeek", "https://api.deepseek.com/v1", "chat"},
-	{"Qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1", "chat"},
-	{"Kimi", "https://api.moonshot.cn/v1", "chat"},
-	{"GLM", "https://open.bigmodel.cn/api/paas/v4", "chat"},
-	{"SiliconFlow", "https://api.siliconflow.cn/v1", "chat"},
-	{"OpenRouter", "https://openrouter.ai/api/v1", "chat"},
-}
-
-// modelPresetRow is the row of preset chips under the editor's address
-// field: a press fills the address and API style of that provider.
-func (a *app) modelPresetRow() {
-	st := a.settingsState()
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-		ui.Text(tr("Presets", "常用服务商")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
-		for _, p := range modelPresets {
-			preset := p
-			on := func() bool {
-				return strings.EqualFold(strings.TrimRight(st.eBase.Get(), "/"), strings.TrimRight(preset.Base, "/"))
-			}
-			ui.ButtonBase().Label(preset.Name).Tooltip(preset.Base).OnClick(func() {
-				st.eBase.Set(preset.Base)
-				st.eAPI.Set(preset.API)
-				st.eTest.Set("")
-			}).Style(s.Padding(4, 9), s.Radius(999), s.Cursor(s.CursorPointer), s.BorderWidth(1),
-				s.BorderColor(func() s.Color {
-					if on() {
-						return fgAccent
-					}
-					return fgBorder
-				}),
-				s.Background(func() s.Color {
-					if on() {
-						return bgFieldHover
-					}
-					return s.Transparent
-				}),
-				s.Hover(s.Background(bgFieldHover))).Children(func() {
-				ui.Text(preset.Name).Style(s.FontSize(11.5), s.TextColor(func() s.Color {
-					if on() {
-						return fgAccent
-					}
-					return fgMuted
-				}))
-			})
-		}
-	})
-}
 
 // modelProbeTimeout bounds the connection test so a slow or unreachable
 // address answers the editor in a few seconds.
