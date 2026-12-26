@@ -55,7 +55,7 @@ func TestFileChangeStepsHiddenWhenOff(t *testing.T) {
 	if !a.stepHidden(fileStep) || a.stepHidden(other) {
 		t.Fatalf("step hidden state: file=%v other=%v", a.stepHidden(fileStep), a.stepHidden(other))
 	}
-	if a.stepFolded(fileStep, true, false) {
+	if a.stepFolded(fileStep, false) {
 		t.Fatal("a hidden step was counted as folded")
 	}
 	if got, want := a.workedFor(reply, a.now.Get()), fmt.Sprintf(tr("Completed in %s · %d steps", "已完成 %s · %d 步"), formatSpan(reply.finishedAt.Sub(reply.began)), 1); got != want {

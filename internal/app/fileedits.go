@@ -36,18 +36,18 @@ func (a *app) visibleSteps(t *turn) []*step {
 
 // stepFolded is the app's fold rule: a hidden step is not folded, any other
 // step follows stepFolded.
-func (a *app) stepFolded(st *step, done, open bool) bool {
+func (a *app) stepFolded(st *step, open bool) bool {
 	if a.stepHidden(st) {
 		return false
 	}
-	return stepFolded(st, done, open)
+	return stepFolded(st, open)
 }
 
 // foldableSteps is foldableSteps over the steps the switch shows.
 func (a *app) foldableSteps(t *turn) int {
 	n := 0
 	for _, st := range a.visibleSteps(t) {
-		if stepFolded(st, true, false) {
+		if stepFolded(st, false) {
 			n++
 		}
 	}

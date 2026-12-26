@@ -54,7 +54,8 @@ func TestStreamRowGeometry(t *testing.T) {
 
 // TestStatusAndStepRowsShareTextColumn checks the running heading and the
 // step rows below it start their text on the same column, since both come
-// through streamRow.
+// through streamRow. The running turn starts folded, so the heading is
+// pressed first to open its steps.
 func TestStatusAndStepRowsShareTextColumn(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
@@ -63,20 +64,28 @@ func TestStatusAndStepRowsShareTextColumn(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	head, ok := tt.Find("Looking into it")
-	if !ok {
+	if _, ok := tt.Find("Looking into it"); !ok {
 		t.Fatalf("no running heading: %q", tt.Texts())
 	}
-	// Find returns the step's press target (the button labeled with the
-	// step's text), whose box bleeds streamRowBleed left of the row and pads
-	// the same amount back inside; the heading's text sits on the text
-	// column of its row. Both texts must start on the same column.
+	if err := tt.Click("Looking into it"); err != nil {
+		t.Fatalf("open the running steps: %v", err)
+	}
+	tt.Frame()
+	head, ok := tt.Find("Looking into it")
+	if !ok {
+		t.Fatalf("no running heading after opening its steps: %q", tt.Texts())
+	}
+	// Find returns the press target of a pressable row (the button labeled
+	// with the row's text), whose box bleeds streamRowBleed left of the row
+	// and pads the same amount back inside; both the heading and the step
+	// rows use that geometry, so their press targets and text columns line
+	// up.
 	step, ok := tt.Find("Read 3 dashboards and 12 release notes")
 	if !ok {
 		t.Fatalf("no step row: %q", tt.Texts())
 	}
-	if got := step.X + streamRowBleed + streamMarkCol + streamRowGap; got != head.X {
-		t.Fatalf("step text X = %.1f, heading text X = %.1f; want the same text column", got, head.X)
+	if step.X != head.X {
+		t.Fatalf("step row X = %.1f, heading row X = %.1f; want the same row column", step.X, head.X)
 	}
 }
 
@@ -213,7 +222,8 @@ func TestThinkingFoldExpandKeepsLayout(t *testing.T) {
 
 // TestFinishedStepsFoldBehindSummary checks a finished run folds its steps
 // behind the "Worked for" line: closed at first, opened by a press and
-// closed again by the next, while a run in flight always shows them.
+// closed again by the next, while a run in flight folds its steps behind
+// the running heading the same way.
 func TestFinishedStepsFoldBehindSummary(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
@@ -250,11 +260,28 @@ func TestFinishedStepsFoldBehindSummary(t *testing.T) {
 	bt := ui.NewTester(b.view, 1120, 760)
 	defer bt.Close()
 	bt.Frame()
-	if !bt.HasText(step) {
-		t.Fatalf("a run in flight hides its steps: %q", bt.Texts())
+	if !bt.HasText("Looking into it") {
+		t.Fatalf("no running heading: %q", bt.Texts())
+	}
+	if bt.HasText(step) {
+		t.Fatalf("a run in flight shows its steps before the heading is pressed: %q", bt.Texts())
 	}
 	if bt.HasText("Completed in") {
 		t.Fatalf("a run in flight shows the finished summary: %q", bt.Texts())
+	}
+	if err := bt.Click("Looking into it"); err != nil {
+		t.Fatalf("press the running heading: %v", err)
+	}
+	bt.Frame()
+	if !bt.HasText(step) {
+		t.Fatalf("pressing the running heading did not open the steps: %q", bt.Texts())
+	}
+	if err := bt.Click("Looking into it"); err != nil {
+		t.Fatalf("press the running heading again: %v", err)
+	}
+	bt.Frame()
+	if bt.HasText(step) {
+		t.Fatal("the running steps still show after closing the heading")
 	}
 }
 
@@ -322,6 +349,10 @@ func TestExpandedPanelsFillTheChatColumn(t *testing.T) {
 	b.turns.Peek()[1].thinkOpen = ui.NewSignal(false)
 	bt := ui.NewTester(b.view, 1120, 760)
 	defer bt.Close()
+	bt.Frame()
+	if err := bt.Click("Looking into it"); err != nil {
+		t.Fatalf("open the running steps: %v", err)
+	}
 	bt.Frame()
 	row, ok := bt.Find("Read 3 dashboards and 12 release notes")
 	if !ok {

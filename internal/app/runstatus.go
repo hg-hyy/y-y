@@ -21,27 +21,57 @@ import (
 // reply is in flight a heading row with a spinner on the shared process-row
 // geometry, then every step of the turn; once it finished, the "Completed in
 // 16s · 4 steps" line folds the steps away behind it and opens them again
-// on a press. The running line and the meter moved to the activity strip
-// above the composer.
+// on a press. A running turn folds the same way: the heading itself is the
+// toggle, closed at first so a long run does not fill the chat. The running
+// line and the meter moved to the activity strip above the composer.
 func (a *app) status(t *turn) {
 	ui.Show(func() bool { return !t.done.Get() || len(t.steps.Get()) > 0 }, func() {
 		fold := a.stepFold(t)
 		ui.Column().Style(s.Gap(4)).Children(func() {
 			ui.Show(func() bool { return !t.done.Get() }, func() {
-				streamRow(func() {
-					ui.Spinner().Style(s.FontSize(13), s.TextColor(fgMuted))
+				ui.Show(func() bool { return a.foldableSteps(t) > 0 }, func() {
+					a.runningToggle(t, fold)
 				}, func() {
-					ui.Text(tr("Looking into it", "正在处理")).
-						Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
-				}, "", nil, nil)
+					a.runningHeading()
+				})
 			}, func() {
 				a.finishedHeader(t, fold)
 			})
 			ui.For(t.steps, func(st *step) int { return st.id }, func(st *step) {
-				ui.Show(func() bool { return !a.stepHidden(st) && !a.stepFolded(st, t.done.Get(), fold.Get()) }, func() { a.stepRow(st) }, nil)
+				ui.Show(func() bool { return !a.stepHidden(st) && !a.stepFolded(st, fold.Get()) }, func() { a.stepRow(st) }, nil)
 			})
 		})
 	})
+}
+
+// runningHeading is the status row of a run with nothing to fold yet: the
+// spinner and "Looking into it".
+func (a *app) runningHeading() {
+	streamRow(func() {
+		ui.Spinner().Style(s.FontSize(13), s.TextColor(fgMuted))
+	}, func() {
+		ui.Text(tr("Looking into it", "正在处理")).
+			Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
+	}, "", nil, nil)
+}
+
+// runningToggle is the running heading when the turn has steps under it: the
+// same row as runningHeading, pressable, with a chevron that opens and closes
+// them, so a run with many steps stays one line while it works.
+func (a *app) runningToggle(t *turn, fold *ui.Signal[bool]) {
+	label := tr("Looking into it", "正在处理")
+	streamRow(func() {
+		ui.Spinner().Style(s.FontSize(13), s.TextColor(fgMuted))
+	}, func() {
+		ui.Text(label).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(fgText))
+		ui.Icon(func() *ui.SVG {
+			if fold.Get() {
+				return kit.ChevronDownIcon
+			}
+			return kit.ChevronRightIcon
+		}).Style(s.FontSize(11), s.TextColor(fgMuted))
+	}, label, func() string { return tr("Show or hide this run's steps", "展开或收起本轮步骤") },
+		func() { fold.Set(!fold.Peek()) })
 }
 
 // finishedHeader is the line over a finished run: the fold toggle when there
@@ -63,13 +93,13 @@ func (a *app) finishedLine(t *turn) {
 	})
 }
 
-// foldableSteps is how many of a finished turn's steps the fold hides: every
-// step except an ask_user one, whose question and the person's answer stay in
-// the conversation.
+// foldableSteps is how many of a turn's steps the fold hides: every step
+// except an ask_user one, whose question and the person's answer stay in the
+// conversation.
 func foldableSteps(t *turn) int {
 	n := 0
 	for _, st := range t.steps.Peek() {
-		if stepFolded(st, true, false) {
+		if stepFolded(st, false) {
 			n++
 		}
 	}
@@ -142,11 +172,11 @@ func formatSpan(d time.Duration) string {
 	}
 }
 
-// stepFolded is whether st hides under the "Completed in" line: every step of
-// a finished turn does once the fold closed, except an ask_user step, whose
-// question and the person's answer stay in the conversation.
-func stepFolded(st *step, done, open bool) bool {
-	if !done || open {
+// stepFolded is whether st hides under the turn's fold: every step does
+// while the fold is closed, running or finished, except an ask_user step,
+// whose question and the person's answer stay in the conversation.
+func stepFolded(st *step, open bool) bool {
+	if open {
 		return false
 	}
 	if st.tool == "ask_user" || (st.note != nil && st.note.Get() != "") {
@@ -155,8 +185,9 @@ func stepFolded(st *step, done, open bool) bool {
 	return true
 }
 
-// stepFold is the fold of a turn's steps: closed once the turn finished,
-// and always open while it runs, when the steps are what the reply is doing.
+// stepFold is the fold of a turn's steps: closed at first, both while the
+// turn runs and once it finished, and opened by pressing the heading row or
+// the summary line.
 func (a *app) stepFold(t *turn) *ui.Signal[bool] {
 	if t.stepsOpen == nil {
 		t.stepsOpen = ui.NewSignal(false)
