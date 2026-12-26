@@ -15,8 +15,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"golang.org/x/text/encoding/simplifiedchinese"
-
 	"yy/internal/sandbox"
 )
 
@@ -273,7 +271,7 @@ func (w Workspace) Edit(path, oldText, newText string, replaceAll bool) (string,
 	text, enc, err := decodeText(data)
 	if err != nil {
 		_ = f.Close()
-		return "", fmt.Errorf("could not decode %s as UTF-8 or GB18030: %v", path, err)
+		return "", fmt.Errorf("could not decode %s as UTF-8, UTF-16 or GB18030: %v", path, err)
 	}
 	out, err := ApplyTextEdit(text, oldText, newText, replaceAll)
 	if err != nil {
@@ -437,61 +435,4 @@ func detectNewline(text string) string {
 		return "\r\n"
 	}
 	return "\n"
-}
-
-// normalizeText makes text comparable and printable: a BOM is dropped, and
-// CRLF and lone CR become LF.
-func normalizeText(s string) string {
-	s = strings.TrimPrefix(s, "\ufeff")
-	if !strings.ContainsRune(s, '\r') {
-		return s
-	}
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	return strings.ReplaceAll(s, "\r", "\n")
-}
-
-// textEncoding is how a file's bytes are encoded, remembered so a write puts
-// the same encoding back.
-type textEncoding int
-
-const (
-	encUTF8 textEncoding = iota
-	encUTF8BOM
-	encGB18030
-)
-
-// decodeText decodes a file's bytes: strict UTF-8 first (a BOM is stripped and
-// remembered), then GB18030 for older Chinese files. Decoding as UTF-8 when
-// the bytes are not UTF-8 would turn a whole Chinese file into U+FFFD, which
-// is an irreversible loss.
-func decodeText(data []byte) (string, textEncoding, error) {
-	if len(data) >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF && utf8.Valid(data[3:]) {
-		return string(data[3:]), encUTF8BOM, nil
-	}
-	if utf8.Valid(data) {
-		return string(data), encUTF8, nil
-	}
-	out, err := simplifiedchinese.GB18030.NewDecoder().Bytes(data)
-	if err != nil {
-		return "", encUTF8, fmt.Errorf("neither UTF-8 nor GB18030: %w", err)
-	}
-	return string(out), encGB18030, nil
-}
-
-// encode turns text back into bytes in the encoding it was read in.
-func (e textEncoding) encode(s string) ([]byte, error) {
-	switch e {
-	case encUTF8BOM:
-		return append([]byte{0xEF, 0xBB, 0xBF}, []byte(s)...), nil
-	case encGB18030:
-		return simplifiedchinese.GB18030.NewEncoder().Bytes([]byte(s))
-	default:
-		return []byte(s), nil
-	}
-}
-
-// isTextFile reports whether path has a text extension (or none).
-func isTextFile(path string) bool {
-	ext := strings.ToLower(filepath.Ext(path))
-	return ext == "" || textExtensions[ext]
 }

@@ -1469,7 +1469,8 @@ internal/snapshot 1524 1157
 # internal/tools test 3209 -> 3431: deterministic stub ripgrep via test binary re-exec so search/script coverage does not depend on host rg installation
 # internal/tools prod 3891 -> 3901: History.MarkUndone exports the existing markUndone so a rewind that restored a snapshot marks that turn's saved copies used without restoring them again.
 # internal/tools prod 3901 -> 3927, test 3431 -> 3473: GitRoot checks for a .git entry above the folder before starting git (hasGitEntry), with tests.
-internal/tools 3927 3473
+# internal/tools prod 3927 -> 3987, test 3473 -> 3545: decodeText reads UTF-16 with a BOM (what Windows PowerShell's Out-File writes) instead of falling back to GB18030, and Edit writes the same encoding back, with tests; the codec moves to textcodec.go to keep files.go under 500 lines.
+internal/tools 3987 3545
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.

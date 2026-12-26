@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
 
@@ -834,4 +836,74 @@ func TestWorkspaceWriteRefusesJunctionEscape(t *testing.T) {
 			t.Errorf("write through the junction created %s outside the workspace", p)
 		}
 	}
+}
+
+// TestUTF16Files covers the encoding Windows tools such as PowerShell's
+// Out-File write: a UTF-16 file with a BOM reads as its text (no NUL bytes
+// between characters) and an edit writes UTF-16 back.
+func TestUTF16Files(t *testing.T) {
+	utf16Bytes := func(s string, bigEndian bool) []byte {
+		var b []byte
+		if bigEndian {
+			b = append(b, 0xFE, 0xFF)
+		} else {
+			b = append(b, 0xFF, 0xFE)
+		}
+		for _, u := range utf16.Encode([]rune(s)) {
+			if bigEndian {
+				b = append(b, byte(u>>8), byte(u))
+			} else {
+				b = append(b, byte(u), byte(u>>8))
+			}
+		}
+		return b
+	}
+
+	for _, tc := range []struct {
+		name      string
+		bigEndian bool
+	}{
+		{"utf-16le", false},
+		{"utf-16be", true},
+	} {
+		t.Run(tc.name+" reads as text", func(t *testing.T) {
+			w, _, root := testWorkspace(t)
+			path := filepath.Join(root, "guide.html")
+			if err := os.WriteFile(path, utf16Bytes("<title>yy 能力地图</title>\n", tc.bigEndian), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, err := w.Read("guide.html", 0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out, "<title>yy 能力地图</title>") {
+				t.Errorf("output = %q, want decoded text", out)
+			}
+			if strings.ContainsRune(out, '\x00') || strings.ContainsRune(out, utf8.RuneError) {
+				t.Errorf("output = %q, want no NUL or U+FFFD", out)
+			}
+		})
+
+		t.Run(tc.name+" edit keeps encoding", func(t *testing.T) {
+			w, _, root := testWorkspace(t)
+			path := filepath.Join(root, "guide.html")
+			os.WriteFile(path, utf16Bytes("标题：旧\n", tc.bigEndian), 0o644)
+			if _, err := w.Edit("guide.html", "旧", "新", false); err != nil {
+				t.Fatal(err)
+			}
+			data, _ := os.ReadFile(path)
+			want := utf16Bytes("标题：新\n", tc.bigEndian)
+			if !bytes.Equal(data, want) {
+				t.Errorf("file = % x, want UTF-16 % x", data, want)
+			}
+		})
+	}
+
+	t.Run("odd byte count is refused", func(t *testing.T) {
+		w, _, root := testWorkspace(t)
+		os.WriteFile(filepath.Join(root, "bad.txt"), []byte{0xFF, 0xFE, 0x41}, 0o644)
+		if _, err := w.Read("bad.txt", 0, 0); err == nil || !strings.Contains(err.Error(), "odd number of bytes") {
+			t.Errorf("error = %v, want odd byte count refusal", err)
+		}
+	})
 }
