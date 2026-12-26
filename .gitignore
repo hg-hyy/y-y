@@ -31,3 +31,6 @@ mobile/.mygo/
 # Local research material (tweets/) and icon exports (icon-out/): not part of the app.
 tweets/
 icon-out/
+
+# Editor image drop folder (pasted screenshots): local only.
+.qoder-input-images/
