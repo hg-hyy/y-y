@@ -1060,7 +1060,8 @@ internal/policy 4153 2055
 # internal/procjob prod 657 -> 667: the process-tree helpers (processTable,
 # descendants, killDescendants, ...) moved to procjob_tree_windows.go so
 # procjob_windows.go stays under 500 lines (pure move).
-internal/procjob 667 276
+# internal/procjob test 276 -> 332: deterministic edge branch tests lift procjob coverage to 86.9% so CI without store shell stays above 85.5% floor
+internal/procjob 667 332
 # internal/seal: HMAC seal key sealed with DPAPI, Sign/Verify and sidecar .sig files
 # (N2 hooks.json/config.json, N1 metadata).
 # internal/seal prod 189 -> 192, test 90 -> 123: audit fix - atomic write fsync

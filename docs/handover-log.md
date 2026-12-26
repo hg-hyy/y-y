@@ -2704,3 +2704,9 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **最后一处棘轮差异定位**：线上 `coverage.txt` 已正常生成（证明双引号修复生效），棘轮只报 `yy/internal/tools` 71.9% 对基线 77.3%。下载线上 `coverage-profile` 产物与本地 profile 逐块比对，丢失的 90 个语句恰好集中在 `search.go` 与 `script.go`——线上 runner 环境未找到 `rg` 可执行文件，`search_test.go` 与 `script_test.go` 中的 `t.Skip("rg is not on PATH")` 把相关测试整组跳过。
 - **修复（不依赖宿主 rg、不降低基线）**：新增 `internal/tools/rg_fallback_test.go`（含本包 `TestMain` 测试二进制重入桩）：把测试可执行文件复制为临时 `rg(.exe)` 并通过 `t.Setenv` 放到 PATH 最前，实现 Search 用到的参数子集（`--ignore-case`、`--glob`、`--ignore-file`、`-e`、`--`、退出码 0/1），用真实 `ws.Search` 与 `RunScript` 测截断、格式化、忽略文件/后缀、无匹配、路径沙箱拒绝与脚本 search/store/load/越界拒绝。无论 runner 是否安装 `rg`，桩测试都执行——实测覆盖回收线上此前缺失的 **90/90** 个目标语句；并在本机屏蔽真实 `rg` 的 PATH 下跑 `internal/tools` 全包通过、覆盖率 77.5%（>77.3% 基线），正常 PATH 下全包测试也通过。
 - 验证与门禁：`budget.txt` 补 `internal/tools` test 注记上调、`facts.md` 刷新、`archtest` 与 `verify_fast` 通过；推送后由线上 CI 复验全绿。
+
+## §183 2026-12-26 线上 CI 全绿收口：procjob 覆盖率补齐
+
+- **上一批 `7366551` 线上结果**：`Race detector` 再次 **success**（连续两次全绿）；`Gates`（含 36 处 Actions SHA pin 校验）、`Build`、`Cross-build`、`Mobile`、`Linux Test`、静态分析全部 **success**；Windows `Test` 的**全部测试包通过**（包括新增的表格、压缩、记忆与桩 rg 测试），`internal/tools` 覆盖率回升到 **77.4%**（>77.3% 基线，桩 rg 生效），棘轮只剩最后一项 `yy/internal/procjob` **84.1% < 85.5%**。
+- **原因与修复（不降基线）**：对比线上 `coverage-profile` 产物与本地 profile，`procjob` 总语句基数小，仅差 3 条语句跨线；本机单跑也只有 85.2%，`TestKillEndsTreeOfPackagedShell` 在未安装应用商店版命令行外壳的机器（含线上 runner）跳过，加上 `descendants`/`scanTree`/`procjob_windows` 三条时序敏感分支不稳定。新增 `internal/procjob/procjob_edge_windows_test.go`（纯确定性边界测试：`StartWith(nil)` 与不存在可执行文件报错、`wasBlocked` 各状态、nil/空 Job `descendants` 对死进程与 pid 0 的过滤、`check` 无 block 与不可打开进程分支、`pidRunning`/`terminatePID` 不存在 pid 分支）。实测 `go test ./internal/procjob -count=3` 覆盖率稳定 **86.9%**（>85.5% 基线 1.4 个百分点）。
+- **门禁**：`budget.txt` 补 `internal/procjob` test 276 -> 332 原因注释，`archtest` 与 `verify_fast` 通过后推送 `origin/main`，由线上 CI 做最终确认。
