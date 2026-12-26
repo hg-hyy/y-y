@@ -1,7 +1,7 @@
-# yy 小补丁收口计划（6 项，基线 `572d83f`）
+# yy 小补丁收口计划（9 项，基线 `572d83f`）
 
 - **日期**：2026-12-26 · **基线**：`572d83f`（`main`） · **状态**：todo（未执行）
-- **来源**：`2026-12-25-runner-research.md`、`2026-12-25-autotest-research.md` 的真收益评估（项 2–5）+ TestStudio 知识型技能对照（项 1）+ `2026-12-25-lody-research.md`（项 6，证据核对于 `ebb139e`）
+- **来源**：`2026-12-25-runner-research.md`、`2026-12-25-autotest-research.md` 的真收益评估（项 2–5）+ TestStudio 知识型技能对照（项 1）+ `2026-12-25-lody-research.md`（项 6，证据核对于 `ebb139e`）+ 2026-12-26 三轮界面评估（任务监控面板 / 任务摘要 / 工具与技能展示，项 7–9，证据核对于 `6084e19`；不纳入项见 §11）
 - **证据分级**：`【源码】` 读过实现与行号；`【实测】` 本机命令结果；`【推断】` 未验证
 
 ## 0. 总览
@@ -14,8 +14,11 @@
 | 4 | 浏览器快照/回填的敏感输入值置空 | OTP/卡号/token 不再随快照外发 | `internal/runtime/browser_script.go` | 约 30 行 + 测试 | 低 | 无 |
 | 5 | F3 Judge 校准验收口径 | 判定方法论落地，不新增功能 | `docs/2026-12-24-remaining-work-plan.md` | 纯文档 | 无 | 无 |
 | 6 | Changes 面板行级评论 + 发回对话 | 对 agent 改动逐行留意见，一键带引用回到输入框 | `internal/app/diffcomments.go`（新）+ `diffview.go` + `inlinediff.go` | 约 200 行 + 测试 | 低（仅 chat 源启用，无评论时渲染不变） | 无 |
+| 7 | 待办条（任务摘要）可见与持久化 | 设置页可开 `extensions.todo`；重启后待办不丢 | `internal/app/settings*.go` + `todobar.go` + `todostore.go`（新）+ `agent.go` | 约 120 行 + 测试 | 低（默认关时字节不变） | 无 |
+| 8 | 上下文面板工具清单补全 | 「当前对话挂载的工具」不再漏扩展工具与 MCP 网关 | `internal/app/contextdetail.go` | 约 45 行 + 测试 | 低（只增展示） | 无 |
+| 9 | 设置页「技能」卡片列出技能 | 开着技能提供器也能直接看到有哪些技能、从哪来 | `internal/app/settings.go` + `contextdetail.go` | 约 30 行 + 测试 | 低（只读展示） | 无 |
 
-执行顺序建议：1 → 2 → 3 → 4 → 5 → 6；每项独立提交，互不依赖，可单独取消。
+执行顺序建议：1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9；每项独立提交，互不依赖，可单独取消。
 
 ## 1. 通用门禁（每项都要过）
 
@@ -294,17 +297,223 @@
 
 ---
 
-## 8. 不做清单
+## 8. 项 7：待办条（任务摘要）可见与持久化
+
+### 现状（证据）
+
+- 待办条已存在：`internal/app/todobar.go`（148 行）在输入框上方渲染框架 todo 扩展的待办：`todoSummary`（:67）显示 `done/total · 正在：当前项` 或 `全部完成`，`todoBar()`（:78）可折叠（`todoOpen` 跨聊天与回合保持），`todoRow`（:121）显示勾选圈 + 标题 + 描述；`refreshTodos()`（:33）在工具步结束、回合结束、切换/新建/清空聊天、切换模型、保存设置后刷新（`agent.go:848,861`、`chat.go:363`、`conversations.go:172`、`modelsconfig.go:346`、`sessions.go:191`）；`len(items)==0` 时整条不渲染（`todobar.go:81-83`）。【源码】
+- 默认不可见：`extensions.todo` 默认关（`config.go:297-310`：Every switch is off by default，`todo()` 走 `on(v)`）；设置页没有任何扩展开关（`settings.go` 的模型页只有 Models / Speech-to-text / MCP servers / Skills / Long-term memory / Tools 六张卡），只能手改 `config.json`。【源码】
+- 状态只在内存：`agent.go:117-120` 挂 `todo.New(nil)`；框架 `agent/harness/todo/todo.go` 的 state（`stateKey = "todoProviderState"`，`state{NextID, Items}`，`Item{ID,Title,Description,IsComplete}` 均带 json tag，:29、:54-57、:70-72）存在 `agent.Session` 的 state map；yy 的 `internal/session/state.go` 的 `State{SessionID,Turn,Goal,Plan,Open,StartedAt,UpdatedAt,Completed}` 不含它，重启即丢（`docs/2026-12-20-long-running-harness-gap.md` 项 23）。【源码】
+- 框架 `agent.Session` 可 JSON 往返：`MarshalJSON`（`agent/session.go:172`）把每个 state 值按原始 JSON 保存，`UnmarshalJSON`（:186）重建，`readInto`（`agent/value.go:42`）对 raw 值 `json.Unmarshal` 到目标类型；`ServiceID()`/`SetServiceID()`（:150、:162）可读出并还原。【源码】
+- 会话目录：`transcript.SessionDir(sid)`（`internal/transcript/store.go:813`）给出 `sessions/<id>/`；已有子目录落盘先例（`sessions/<id>/research/`，`research_record.go:110-116`）。【源码】
+
+### 目标
+
+- **7a**：设置 → 模型页新增「待办列表」卡片，一个开关（`使用待办列表`），写入 `config.json` 的 `extensions.todo`；开启后待办条按现有逻辑显示（无待办仍隐藏，不加空状态占位）。
+- **7b**：待办随 chat 持久化到 `sessions/<id>/todos.json`；重启后该 chat 的待办条与模型的 `todos_get_all` 都恢复。
+
+### 设计
+
+**7a 开关**（仿 `fSkillsProv` 现有模式）：
+
+- `view.go` 加 `fTodo *ui.Signal[bool]`（初值 `cfg.Extensions.todo()`，对应 `fSkillsProv` :647）；`settingsio.go` 读初值（对应 :37）并在保存时写 `a.cfg.Extensions.Todo = &v`（对应 :138-139），保存后走既有 rebuild 链路，`refreshTodos()` 随 `sessions.go:191` 刷新。
+- `settings.go` 的 `settingsModel`（:220 附近）在 Skills 与 Long-term memory 之间加 `settingsCard(tr("Todo list", "待办列表"), a.settingsTodo)`；`settingsTodo()` 只放 `ui.Checkbox(a.fTodo, tr("Use the todo list", "使用待办列表"))` + 一行说明（待办条在输入框上方，无待办时隐藏）。
+- `settingsindex.go`（:142-144 附近，模型页）同步登记卡片与行，否则 `TestSettingsIndexMatchesPages` 与搜索不完整。
+- **不改默认值**：`extensions.todo` 仍默认关，保持「默认构建 = P3 提示词与工具集」（`agent.go:112-113` 注释）。
+
+**7b 持久化**：
+
+- 文件 `sessions/<sid>/todos.json`，内容为框架 todo state 的镜像（字段名按框架 JSON tag）：
+  `{"nextId":3,"items":[{"id":1,"title":"…","description":"…","isComplete":true}]}`
+- 保存点：`refreshTodos()` 末尾（已有全部刷新调用点）在 UI goroutine 把 `a.model.todos(conv)` 写成上述 JSON（`MkdirAll 0o700`，临时文件 + rename 原子写）；`items` 为空且文件存在时删除。
+- 恢复点：chat 的框架 session 首次创建后（`model.session`，`agent.go:305` 的 `CreateSession` 之后由 app 侧触发一次 `restoreTodos(conv)`）读 `todos.json`，包成 `{"State":{"todoProviderState":<raw>}}` 后 `json.Unmarshal` 到该 `*agent.Session`（`Session.UnmarshalJSON`），先记下 `sess.ServiceID()` 解完再 `SetServiceID` 还原（`UnmarshalJSON` 会替换整个 state 与 serviceID）；随后 `refreshTodos()`。`model.sessions` 已有缓存则跳过（每 chat 只恢复一次）。
+- 恢复后 `NextID` 取文件值；文件缺失/损坏按空处理，不 panic、不阻塞发送。
+
+### 改动点
+
+| 文件 | 改动 |
+|---|---|
+| `internal/app/settings.go` | `settingsModel` 加「待办列表」卡片；新 `settingsTodo()`（约 10 行） |
+| `internal/app/view.go` | `fTodo` 信号（初值 `cfg.Extensions.todo()`） |
+| `internal/app/settingsio.go` | 读初值 + 保存写 `cfg.Extensions.Todo` |
+| `internal/app/settingsindex.go` | 模型页卡片与行登记（中英文） |
+| `internal/app/todostore.go`（新，≤120 行） | `todosPath(dir)`、`saveTodos(dir string, items []todoItem) error`、`loadTodos(dir string) (json.RawMessage, bool)`、`restoreTodoState(sess *agent.Session, raw json.RawMessage)` |
+| `internal/app/todobar.go` | `refreshTodos()` 末尾调 `a.saveTodosFor(conv)`（约 6 行） |
+| `internal/app/agent.go` | chat 的框架 session 首次创建后调 `a.restoreTodos(conv)`（约 8 行） |
+| `internal/app/todobar_test.go` | 新增 T-T1–T-T7（已有两条保留） |
+| `internal/archtest/testdata/budget.txt` | `internal/app` 上调 + 注释 |
+| `docs/handover-log.md` | 追加小节 |
+
+### 验收标准
+
+- 设置 → 模型页出现「待办列表」卡片与开关；开/关写入 `config.json` 的 `extensions.todo`；关闭时待办条不显示（现有 `TestTodoBarHiddenWithoutExtension` 仍绿）。
+- 开扩展 + 模型调用 `todos_add` 两条、完成一条 → 待办条 `1/2 · 正在：…`；`sessions/<sid>/todos.json` 与 UI 一致。
+- 同一 sid 新建 app 实例（模拟重启）→ 待办条恢复同样条目，`todos_get_all` 返回同样条目。
+- 未开扩展 / 无待办时：不产生 `todos.json`，不创建 `sessions/<sid>` 目录；UI 与改动前一致。
+- 设置搜索索引测试、archtest 全绿。
+
+### 测试用例
+
+| 编号 | 步骤 | 预期 |
+|---|---|---|
+| T-T1 | 默认配置打开设置 → 模型页 | 有「待办列表」卡片与「使用待办列表」开关；`settingsIndex()` 含该条目 |
+| T-T2 | 开关打开 → 保存 | `cfg.Extensions.Todo` 为 true 并写入 config.json；rebuild 后 `a.model.todo != nil` |
+| T-T3 | `todos_add` 2 条、完成 1 条 | `todos.json` 含 2 条、1 条 `isComplete`；`todoSummary` = `1/2 · 正在：…` |
+| T-T4 | 同一 sid 新建 app 实例并恢复 | `todos_get_all` 返回 2 条；待办条显示 `1/2` |
+| T-T5 | `todos.json` 损坏（截断 / 非法 JSON） | 恢复为空列表，不 panic；发送消息不受阻 |
+| T-T6 | `todos_remove` 全部条目 | `todos.json` 被删除或 `items` 为空；待办条隐藏 |
+| T-T7 | 未开扩展时 `refreshTodos` / 恢复 | 不写 `todos.json`，不创建 `sessions/<sid>` 目录 |
+
+### 风险与边界
+
+- `todoProviderState` 键名与 `nextId`/`items`/`id`/`title`/`description`/`isComplete` 字段是框架内部契约，升级框架依赖时要跑 T-T4 防漂移；实施时以 `agent/harness/todo/todo.go` 实际 JSON 为准。
+- 恢复时 `json.Unmarshal` 会替换整个 session state 与 serviceID：必须先记 `ServiceID()`，解完 `SetServiceID` 还原；若同 session 已有其他 state（当前 yy 没有），改为只合并 `todoProviderState` 一个键。
+- 重启后模型侧与 UI 读同一份框架 state，不另存镜像，避免分叉。
+- 不做：空状态占位（无待办仍隐藏）；research/fanout 写待办；改默认 `extensions.todo`。
+
+---
+
+## 9. 项 8：上下文面板工具清单补全
+
+### 现状（证据）
+
+- 上下文用量面板（composer 下方，`contextmeter.go:390` 打开 popover，`contextpanel.go:17`）分段：系统提示词 / 工具 / 消息 / 连接器与 MCP / 技能（`contextmeter.go:186-190`）；点「工具」下钻 `contextDetailTools`（`contextdetail.go:165-189`）遍历 `a.tools()`，显示「N tools mounted for this chat: name, description and schema.」+ 每行工具名与 `toolSchemaTokens`，按 token 降序。【源码】
+- `a.tools()`（`agent_tools.go:149`）只含 core + 启用组（只读模式返回 `planTools()`，`/tools on` 或 unsafe 返回 basic 5 个）；**不含**：
+  - `request_tools` 与 MCP deferred 工具——它们在 `agent.go:96-104` 才 append 到 agent 的 Tools（`requestToolsOn()` 为真时），不在 `a.tools()`。【源码】
+  - 框架扩展工具：todo 5 个（`todos_add/complete/remove/get_remaining/get_all`，`agent.go:117-120`）、plan 2 个（`mode_set`/`mode_get`，`agent.go:122-124`）、file_memory 7 个（`agent.go:126-132`）、技能 3 个（`load_skill`/`read_skill_resource`/`run_skill_script`，`agent.go:106-109`）。【源码】
+- 「连接器与 MCP」下钻（`contextdetail.go:233-268`）只列服务器名 / 开关 / 类型与挂载开关，不列工具名。【源码】
+- 已有测试 `TestContextDetailToolsList`（`contextdetail_test.go:73`）断言下钻含 `"tools mounted for this chat"` 与 `a.toolNames()` 首项。【源码】
+
+### 目标
+
+「工具」下钻显示本次对话模型真正拿到的工具全集：原有组工具之外，追加「扩展工具」段（按配置开关决定显示哪些）与一行 MCP 说明（`request_tools` + 由 MCP 服务按组解锁）。
+
+### 设计
+
+- `contextDetailTools` 在排序后的组工具列表之后追加：
+  - 小标题（`扩展工具` / `Extension tools`）+ 每个启用来源的工具名（`—` 作 token 列，不估算、排在末尾）：
+    - `cfg.Extensions.todo()` 且非只读 / 非 basic → 5 个 `todos_*`
+    - `cfg.Extensions.plan()` 且非只读 → `mode_set`、`mode_get`
+    - `cfg.Extensions.fileMemory()` 且非只读 / 非 basic → 7 个文件记忆工具（名字取框架 `filememory` 导出常量，不硬编码猜）
+    - `cfg.Skills.provider()` 且非只读 → `load_skill`、`read_skill_resource`、`run_skill_script`
+  - 若 `requestToolsOn()`：追加一行说明（`request_tools + MCP tools (per group, see Connectors & MCP)` / 中文），**不调用 `ListTools`**（UI 线程不发起网络 / 进程调用），详情指向「连接器与 MCP」段。
+- 抽纯函数 `extensionToolNames(cfg config, readOnly, minimal bool) []string` 便于单测；`detailLine` 对 token 0 显示 `—`（或新增 `detailNameLine`）。
+
+### 改动点
+
+| 文件 | 改动 |
+|---|---|
+| `internal/app/contextdetail.go` | `contextDetailTools` 追加扩展工具段与 MCP 说明（约 25 行）；新 `extensionToolNames`（约 15 行）；`detailLine` token 0 显示 `—` |
+| `internal/app/contextdetail_test.go` | 新增 E-T1–E-T4；`TestContextDetailToolsList` 不回归 |
+| `docs/handover-log.md` | 追加小节 |
+
+### 验收标准
+
+- 默认配置（全扩展关、无 MCP）：「工具」下钻与原输出一致（core 15 行 + 说明行），无「扩展工具」段。
+- 开 `extensions.todo` + `skills.provider`：下钻多出 5 个 `todos_*` 与 3 个技能工具名；token 列 `—`。
+- 配置 MCP 且挂载：多一行 `request_tools` 说明；打开下钻不触发 MCP 连接（测试用不可达 server 断言不报错不阻塞）。
+- 只读 / 规划模式与 `/tools on`：不列扩展工具（与挂载一致）。
+
+### 测试用例
+
+| 编号 | 步骤 | 预期 |
+|---|---|---|
+| E-T1 | 默认配置 `extensionToolNames` | 空 |
+| E-T2 | todo + plan + file_memory + skills 全开 | 17 个名字，顺序固定；与框架常量一致 |
+| E-T3 | 开 todo 后打开「工具」下钻 | 文本含「扩展工具」与 `todos_add`…`todos_get_all`；`read_file` 等原行仍在 |
+| E-T4 | 配置 MCP 挂载（server 不可达）打开下钻 | 含 `request_tools` 说明行；不报错不阻塞 |
+
+### 风险与边界
+
+- 扩展工具名 / 数量随框架版本变 → 用框架导出常量，未导出的用测试锁定，升级时红；不猜名字。
+- 不把 MCP 工具逐个列名（需 `ListTools` 连接服务器，UI 线程不可接受）；指向「连接器与 MCP」段。
+- 不改 `a.tools()` / `a.toolNames()` 的语义（提示词与 doctor / handover 依赖它们），只改展示。
+
+---
+
+## 10. 项 9：设置页「技能」卡片列出技能
+
+### 现状（证据）
+
+- `settings.go:432-434` 的 `settingsSkills` 只有一个复选框 `Use the skills provider`；卡片在模型页 MCP 与长期记忆之间（`settings.go:220`）。【源码】
+- 技能已有三处入口：`/skills` 命令（`skillscommand.go:8-26`：名字、描述、是否仅斜杠）、`/` 菜单（`slash.go:60` 技能排最前）、上下文面板「技能」下钻（`contextdetail.go:273-306`：名字、来源 用户/项目、是否进入模型上下文、路径、provider 开关、打开设置）。【源码】
+- 技能索引 `<skills>`（≤1000 字符，名字 + 描述 + 路径）**始终**注入首条消息的 `<context>`（`context.go:174` 直接 `Discover`，不看 `skills.provider()`）；`/技能名` 始终可用（`commandargs.go:19` 展开为 `Use the NAME skill.`）；provider 开关只决定是否挂 `load_skill` 等三个工具（`agent.go:106-109`）。【源码】
+- 设置搜索索引 `settingsindex.go:142-144` 已登记该卡片与那一行。【源码】
+
+### 目标
+
+设置 → 模型页「技能」卡片在开关下方列出当前聊天文件夹发现的技能（名字 + 来源 用户/项目 + 是否仅斜杠），无技能时一行提示；提供器关闭时加一句说明「索引仍注入、`/名称` 仍可用，模型用 read_file 读 SKILL.md」。只读展示，不新增技能开关 / 编辑 / 安装。
+
+### 设计
+
+- `settingsSkills()` 追加：列表来自 `a.skillsFor(a.cur)`（与 `/skills` 同源），每行 `name · 用户|项目 [· 仅斜杠命令]`；无技能显示 `未找到技能…`（与 `/skills` 文案一致）；下方一行目录提示（用户目录与受信任项目的 `.agents/skills`、`.yy/skills`）。
+- 提供器关闭时加说明句；开启时不显示。
+- 抽出 `skillSourceLabel(sk skills.Skill, userRoot string) string`（`contextdetail.go:287-293` 已有同逻辑），`contextDetailSkills` 改调它共用。
+
+### 改动点
+
+| 文件 | 改动 |
+|---|---|
+| `internal/app/settings.go` | `settingsSkills` 追加列表、提示与说明（约 25 行） |
+| `internal/app/contextdetail.go` | 抽出 `skillSourceLabel` 共用（约 6 行） |
+| `internal/app/contextdetail_test.go` / `settings_test.go` | S-T1–S-T4 |
+| `docs/handover-log.md` | 追加小节 |
+
+### 验收标准
+
+- 有技能（用户 + 项目 + 仅斜杠各一）时，设置 → 模型页「技能」卡片显示 3 行，来源标注正确，仅斜杠标「仅斜杠命令」。
+- 无技能时显示提示行，不报错。
+- 提供器关时显示说明句；开时不显示。
+- `TestSettingsIndexMatchesPages`、`TestContextDetailMCPAndSkillsSettings` 不回归；archtest 全绿。
+
+### 测试用例
+
+| 编号 | 步骤 | 预期 |
+|---|---|---|
+| S-T1 | 无技能打开设置模型页 | 含「未找到技能」/ `No skills found` 提示 |
+| S-T2 | 用户技能 + 项目技能 + 仅斜杠技能 | 卡片含 3 个名字与 用户 / 项目 / 仅斜杠命令 标注 |
+| S-T3 | provider 关 | 卡片含说明句；provider 开时不含 |
+| S-T4 | `skillSourceLabel` 纯函数 | 用户 / 项目判定与 `contextDetailSkills` 一致（原测试仍绿） |
+
+### 风险与边界
+
+- 设置页打开时读一次技能目录，之后变化不自动刷新 → 可接受，与 `/skills` 一致。
+- 不在设置页加安装 / 删除技能按钮（`skill_install` 工具与既有安装流程负责）。
+- 不新增独立「技能」面板或产物面板「技能与 MCP 建议」（见 §11）。
+
+---
+
+## 11. 调研结论：评估后不纳入的项
+
+2026-12-26 三轮界面评估（任务监控面板截图 / 任务摘要截图 / 工具与技能展示）的结论留档，真缺口已分别立为项 7、8、9。
+
+- **独立「任务监控面板」：不做。** 依据：yy 编排只在工具调用内同步跑（`runPlan` 仅 `research` 1 任务、`fanout` 1–3 分支，`internal/app/research.go`、`fanout.go`），无跨轮任务队列、无长驻 worker、无用户可编辑 DAG；结束即由工具信封给出 `[research] status · elapsed · tool calls · usage`（`research.go:227`、`fanout.go:180`）；后台命令已有 Tasks 标签页（`internal/app/tasks.go` + `panel.go:46`）与输入框上方运行中折叠条（`background.go:178`）；`sessions/<id>/orchestration/`、`spans.jsonl`、`research/` 只有写入没有读取，属审计文件，非日常界面。三个候选均未纳入执行项：
+  - A fanout/research 分支级实时进度（3 分支并行时逐分支 running/ok/failed + 已用时）——未纳入；若多分支并发成为常态可单独立项。
+  - B Tasks 标签页聚合其他会话运行中的 turn ——未纳入（折叠条已能跳转）。
+  - C 审计记录只读入口 ——未纳入（排查问题用）。
+- **待办条空状态占位（「暂无待办 / 复杂任务的进展会显示在这里」）：不做。** yy 没有常驻面板，输入框上方长期空占一条是噪音；保持「无待办即隐藏」（`todobar.go:81-83`）。「复杂任务的进展」不来自 todo，来自工具信封与 Tasks 页。
+- **research / fanout 写待办：不做。** 单次 ≤2 分钟的工具调用，结果信封已给状态 / 耗时 / 用量，再套一层待办是重复。
+- **独立「技能」面板 / 产物面板「技能与 MCP 建议」：不做。** 技能已有 `/skills`、`/` 菜单、上下文面板「技能」下钻三处展示；推荐类 UI 在单用户本地是噪音。设置页技能列表（项 9）补齐唯一可见性缺口。
+- **既有展示已覆盖的部分**：「当前对话加载了哪些工具」有上下文面板「工具」下钻（`contextdetail.go:165`）+ `/tools` 会话开关（`commands.go:341`）+ 设置 → 工具分组卡片（`tools_settings.go`）；缺口仅扩展工具与 MCP 网关未列出，已列项 8。
+
+---
+
+## 12. 不做清单
 
 - GAP-08/19（另立项）、E3/E4/E5、GAP-14/16/17/21、表格面板、agent-desktop、release 人工项（打 tag、真机走查）。
 - 不新增「知识型技能」/ SOP / 意图路由（见 2026-12-25 调研评估与 TestStudio 对照结论）。
 - 不引入新依赖（goja 已在 `go.mod`）。
 - 项 6 的 PR/MR 同步、评论 `@` 引用、HTML 审查报告、预览元素级批注（另评估，见 `2026-12-25-lody-research.md` §6）。
+- 独立任务监控面板（含 fanout 分支实时进度、Tasks 聚合其他会话 turn、审计只读入口）、待办条空状态占位、research/fanout 写待办、独立技能面板与「技能与 MCP 建议」类推荐 UI（见 §11）。
+- 项 7 不改默认 `extensions.todo`（保持默认关）、不让待办跨 chat 共享；项 8 不在 UI 线程列 MCP 工具名；项 9 不在设置页做技能安装 / 删除。
 
-## 9. 未验证
+## 13. 未验证
 
 1. 项 1 的 `gateTerms` 与 memory 完全同分需实施时对照 `internal/memory/gate.go` 逐行核对（本计划只定了口径）。
 2. 项 3 的 release 资产名以实际 `gh release view` 为准（本计划依据 `docs/release.md` 的清单）。
 3. 项 4 的 goja 测试需确认 `browser_script.go` 的常量在同包测试中可直接取用。
 4. 项 2 的 `YY_HOME` 对低完整性 profile 的优先级（本计划定为 `YY_HOME` 优先），实施时确认 `lowActive()` 分支无副作用。
 5. 项 6 的 mygo 注释位在 yy 面板里的实际高度/焦点行为需实机走查（headless 测试只覆盖纯函数与 `DiffState` 字段）。
+6. 项 7 的 `todoProviderState` JSON 字段（`nextId`/`items`/`id`/`title`/`description`/`isComplete`）与恢复时 `ServiceID` 还原需实施时按框架 `agent/session.go`、`agent/harness/todo/todo.go` 逐行核对（本计划依据 `session.go:186` `UnmarshalJSON` 与 `value.go:42` `readInto` 的 JSON 往返读法）。
+7. 项 8 的 file_memory 工具名以框架 `agent/harness/filememory` 导出常量为准（本计划不硬编码具体名）。
+8. 项 9 的设置页技能列表在 `a.cur` 为空时的表现需实施时确认（与 `/skills` 同源即可）。
