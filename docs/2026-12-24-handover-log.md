@@ -2812,3 +2812,12 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **门禁**：`budget.txt` 更新 `internal/app prod 54321 -> 54359, test 55582 -> 55657`、`internal/tools prod 3901 -> 3927, test 3431 -> 3473`（带注记）；`docs/generated/facts.md` 重生成；`gofmt -l cmd internal` 无输出；`go vet ./...` 通过；`go test ./internal/archtest` 全绿；`go test ./internal/tools ./internal/transcript ./internal/session` 全绿；`go test ./internal/app -run 'TestChatMeterInSidebar|TestConvMeterCachesMetaWithoutStore|TestGetWindowDoesNotWaitForPrepare|TestContext...|TestChatWorkspace|TestConversations|TestMemory|TestModel...|TestSidebar|TestPrompt|TestSend'` 全绿（24.6s）。
 - **取舍**：`convMeta` 缓存以「本进程最近一次写入/读取的 meta」为准，另一进程在锁外改写 `meta.json` 时侧栏 meter 仍显示旧值，直到该会话重新打开（`hydrate`）或重启；`GitRoot` 不再感知仅通过 `GIT_DIR`/`GIT_WORK_TREE` 环境变量指定的仓库（仓库与 worktree 的 `.git` 入口仍走 git 实测），并消除了每次 `folderFor` 最多 5s 的 git 超时阻塞 UI 的风险。`prepare` 内 MCP `ListTools` 的网络耗时未改，只保证不阻塞 UI 线程。
 - **Product discipline audit**：Goal drift: 无新增模型工具/组、不改提示词与默认开启，只改侧栏 meter 缓存、模型窗口读取方式与 GitRoot 快速路径；Security risk: `meta.json` 签名校验逻辑不变（仍由 `ReadMeta`/`verifyMeta` 校验，缓存仅保存已验签的结果），`GitRoot` 仍关闭 fsmonitor、仍只在发现 `.git` 入口后调用 git；Cost: 无新依赖，`internal/app` prod +38 行、`internal/tools` prod +26 行均带预算注记；Delete/merge/retire list: 无删除，`recordMemoryInjected` 改为接收已解析的 `folderInfo`；Verdict: `admit`。
+
+## §192 2026-12-26 CSV 网格对齐 Excel、表格关闭按钮常显、连接器/技能明细调整
+
+- **CSV 表格默认范围**：可编辑 CSV/TSV 与只读工作簿一致，网格默认显示到 Z 列与 1000 行，空白单元格同样绘制网格边框（`tablemodel.go` `sortedRowIDs` 对所有表补 filler 行；`tablepanel.go` `ncols` 至少 26、空白列表头用 `sheetColName`、空白行/列统一 `gridCell`）。空白行/列仍只做展示：右键菜单仅保留复制（列头可追加一列），不会把空白行写回文档。
+- **关闭按钮常显**：表格页签文件名后的关闭按钮不再依赖悬停，移除 `hoverTab` 信号（`tablepanel.go`、`tablemodel.go`）。
+- **上下文明细**：删除「连接器与 MCP」「技能」展开后的顶部来源说明；MCP 的「挂载 MCP 工具：开/关」与技能的「技能提供器：开/关」置顶，并在其后放「打开设置」按钮；技能条目只显示名称与路径两行（`contextdetail.go`）。
+- **测试**：`TestTableCSVGridShowsDefaultExtentLikeExcel`（CSV 行数 1000、末行 filler、Z 列可见、仍可保存）；`TestTableTopBarSaveAndAlwaysVisibleClose` 改为断言未悬停也能看到并点击关闭；`TestContextDetailMCPAndSkillsSettings` 断言顶部说明消失、技能路径显示且不再显示来源标注。相关 app 测试子集全绿；`TestPanelTerminal` 仍为已知 FLK-04 超时（与本次无关）。
+- **门禁**：`budget.txt` 注记 `internal/app prod 54359 -> 54329, test 55657 -> 55688`；`facts.md` 重生成；`gofmt -l` 无输出；`go vet ./...` 通过；`internal/archtest` 全绿。
+- **Product discipline audit**：Goal drift: 无新增模型工具/组、不改提示词与默认开启；Security risk: 无安全边界改动；Cost: 无新依赖，测试预算 +31 行已带注记、生产预算 -30 行；Delete/merge/retire list: 无删除功能，移除表格页签悬停状态与明细顶部说明文字；Verdict: `admit`。
