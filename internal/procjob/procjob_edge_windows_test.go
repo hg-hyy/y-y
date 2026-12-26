@@ -30,10 +30,10 @@ func TestJobEdgeBranchesDeterministic(t *testing.T) {
 		t.Fatal("job with blocked=true reported false")
 	}
 
-	// pid 0 (System Idle) and a very high unused pid exercise pid==0 and
-	// dead-process branches in add/descendants without spawning processes.
-	if got := nilJob.descendants(0); len(got) != 0 {
-		t.Fatalf("nil job descendants(0) = %v, want empty", got)
+	// Use a nonexistent root pid (never children of System Idle pid 0, whose
+	// real system children may be inspectable by an elevated runner).
+	if got := nilJob.descendants(0xFFFFFFFE); len(got) != 0 {
+		t.Fatalf("nil job descendants(dead pid) = %v, want empty", got)
 	}
 	j.desc = map[uint32]bool{0: true, 0xFFFFFFFE: true}
 	got := j.descendants(0xFFFFFFFE)
