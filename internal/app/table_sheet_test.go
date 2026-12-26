@@ -239,3 +239,33 @@ func TestTableOpenCSVShowsCellsWithoutTabSwitch(t *testing.T) {
 		t.Fatalf("cells not shown after opening into the showing table panel: %v", tt.Texts())
 	}
 }
+
+func TestTableOpenDialogPathRoutesXlsxReadOnly(t *testing.T) {
+	a, h := tableTestApp(t)
+	path := writeTempXLSX(t, "words.xlsx", testBookFiles(testSalesRows, testNotesRows))
+	// The table panel's Open dialog hands the chosen path to openTablePath;
+	// an .xlsx must take the read-only workbook route, not the CSV parser.
+	if !h.openTablePath(path) {
+		t.Fatal("openTablePath refused an xlsx workbook")
+	}
+	tb := h.activeTab()
+	if tb == nil || !tb.readOnly || tb.book == nil || len(tb.book.Sheets) != 2 {
+		t.Fatalf("openTablePath xlsx did not open a read-only tab: %+v", tb)
+	}
+	if a.panelTab.Peek() != tabTable || !a.panel.Peek() {
+		t.Fatalf("openTablePath xlsx did not show the table tab: tab=%d panel=%v", a.panelTab.Peek(), a.panel.Peek())
+	}
+	// openTableBytes routes by extension too, so no caller can feed workbook
+	// bytes to the CSV parser.
+	second := writeTempXLSX(t, "second.xlsx", testBookFiles(testSalesRows, testNotesRows))
+	data, err := os.ReadFile(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !h.openTableBytes(second, data, nil) {
+		t.Fatal("openTableBytes refused an xlsx workbook")
+	}
+	if len(h.tabs.Peek()) != 2 || !h.activeTab().readOnly || h.activeTab().path != filepath.Clean(second) {
+		t.Fatalf("openTableBytes xlsx did not open a read-only tab: tabs=%d active=%+v", len(h.tabs.Peek()), h.activeTab())
+	}
+}

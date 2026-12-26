@@ -596,7 +596,10 @@ cmd/yyrelay 142 70
 # lists only running work (a finished command leaves the pill at once while
 # task_status keeps it), the panel's Tasks tab is removed and the strip's card
 # folds each task's full command line open instead; with tests.
-internal/app 53401 54984
+# internal/app prod 53401 -> 53408, test 54984 -> 55014: the table panel's
+# Open dialog routes an .xlsx path (and workbook bytes) to the read-only
+# opener instead of the CSV parser; with a regression test.
+internal/app 53408 55014
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

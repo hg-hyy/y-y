@@ -157,8 +157,12 @@ func (h *tableHub) focusTab(t *tableTab) {
 }
 
 // openTablePath reads a CSV/TSV file from disk and opens (or focuses) its tab.
+// An .xlsx path goes to the read-only workbook opener instead.
 // It returns false without touching existing state when the file is invalid.
 func (h *tableHub) openTablePath(path string) bool {
+	if xlsx.IsSheetFile(path) {
+		return h.openXlsxPath(path)
+	}
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
 		h.toast(tr("Could not read table file", "无法读取表格文件"))
@@ -177,6 +181,9 @@ func (h *tableHub) openTablePath(path string) bool {
 }
 
 func (h *tableHub) openTableBytes(path string, data []byte, info os.FileInfo) bool {
+	if xlsx.IsSheetFile(path) {
+		return h.openXlsxBytes(path, data, info)
+	}
 	if idx := h.samePathIndex(path); idx >= 0 {
 		t := h.tabs.Peek()[idx]
 		h.focusTab(t)
