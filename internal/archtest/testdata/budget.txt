@@ -1343,7 +1343,8 @@ internal/snapshot 1438 1023
 # AskOption reads a plain string or an object with description, preview and
 # recommended and writes a plain label back as a string, AskStepInput and
 # AskUserInput gain multi_select, with inputs_test.go.
-internal/tools 3891 3209
+# internal/tools test 3209 -> 3431: deterministic stub ripgrep via test binary re-exec so search/script coverage does not depend on host rg installation
+internal/tools 3891 3431
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.

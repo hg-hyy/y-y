@@ -2697,3 +2697,10 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **计划执行状态**：P0–P6 的可自动化代码、脚本、测试、预算与文档全部完成并提交；P0–P1 已推 `origin main`，其余本地提交统一在本次验证通过后推送 `origin main` 触发线上 CI。E2 的 Gates pin 步骤已在 `0b182e8` 线上验证绿。
 - **仍属用户/外部环境的待办（未伪造、未越权执行）**：① `internal/policy`/`approval` 安全改动的非作者人审（`1966603`）；② v0.2.2 真机分级走查（R3/R4）与打 `v0.2.2` tag / 放行 Release（计划明确由用户确认；tag 可选 `0b182e8` 或推送后线上全绿的最新提交）；③ E6 隔离 VM 内破坏性沙箱命令与 Low 完整性目录联接实测；④ 手动 `workflow_dispatch` 触发一次 Nightly `app-stability` 观察。
 - **最终 Product discipline audit**：Goal drift: 全系列无新增模型工具/组、不改默认开启与 `yy.md`（`TestProductCoreGate` 全绿）；Security risk: 正向加固与测试假阳性清理，未降低覆盖率原基线；Cost: 预算与 facts 均已同步；Delete/merge/retire list: 砍掉 `inject_index`、删除手动重复 compact 事件；Verdict: `admit`。
+
+## §182 2026-12-26 线上 CI 验证与最后一处覆盖率波动收口
+
+- **合并推送 `b2c2f33`（merge 了并行会话的 `small-patches-plan` 文档提交）后线上 CI 结果**：`Race detector (windows-amd64)` **success**（voice `liveEvery` 会话捕获修复与台账并发修复通过线上 `-race`）；`Gates`（含 Actions SHA pin 步骤）、`Build`、`Cross-build`、`Mobile`、`Test (linux-amd64)`、静态分析全部 **success**；`Test (windows-amd64)` 的 **go test 测试部分全部通过**（此前修复的 FLK-01 TempDir、FLK-03 voice race 和 FLK-02 行标签断言在线上全过），作业失败仅发生在最后一步 `Coverage ratchet`。
+- **最后一处棘轮差异定位**：线上 `coverage.txt` 已正常生成（证明双引号修复生效），棘轮只报 `yy/internal/tools` 71.9% 对基线 77.3%。下载线上 `coverage-profile` 产物与本地 profile 逐块比对，丢失的 90 个语句恰好集中在 `search.go` 与 `script.go`——线上 runner 环境未找到 `rg` 可执行文件，`search_test.go` 与 `script_test.go` 中的 `t.Skip("rg is not on PATH")` 把相关测试整组跳过。
+- **修复（不依赖宿主 rg、不降低基线）**：新增 `internal/tools/rg_fallback_test.go`（含本包 `TestMain` 测试二进制重入桩）：把测试可执行文件复制为临时 `rg(.exe)` 并通过 `t.Setenv` 放到 PATH 最前，实现 Search 用到的参数子集（`--ignore-case`、`--glob`、`--ignore-file`、`-e`、`--`、退出码 0/1），用真实 `ws.Search` 与 `RunScript` 测截断、格式化、忽略文件/后缀、无匹配、路径沙箱拒绝与脚本 search/store/load/越界拒绝。无论 runner 是否安装 `rg`，桩测试都执行——实测覆盖回收线上此前缺失的 **90/90** 个目标语句；并在本机屏蔽真实 `rg` 的 PATH 下跑 `internal/tools` 全包通过、覆盖率 77.5%（>77.3% 基线），正常 PATH 下全包测试也通过。
+- 验证与门禁：`budget.txt` 补 `internal/tools` test 注记上调、`facts.md` 刷新、`archtest` 与 `verify_fast` 通过；推送后由线上 CI 复验全绿。
