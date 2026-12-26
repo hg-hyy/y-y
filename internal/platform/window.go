@@ -90,7 +90,6 @@ const (
 	TabTerm
 	TabDiff
 	TabPreview
-	TabTasks
 	TabTable
 )
 
@@ -103,8 +102,8 @@ const (
 	DefaultPanelWidth   = 400
 	// MinPanelWidth keeps the panel's header toggle and the window's controls
 	// clear of each other: the tab strip itself scrolls horizontally (400px
-	// shows the seven original tabs fully and keeps the Table tab reachable
-	// by scrolling), so adding the eighth tab never narrows the chat column.
+	// shows the six original tabs fully and keeps the Table tab reachable
+	// by scrolling), so adding the Table tab never narrows the chat column.
 	MinPanelWidth = 400
 	MaxPanelWidth = 960
 )
@@ -119,7 +118,8 @@ type WindowConfig struct {
 	PanelWidth    float32 `json:"panelWidth,omitempty"`
 	PanelOpen     bool    `json:"panelOpen,omitempty"`
 	// PanelTab is the tool the panel shows: "web", "files", "doc",
-	// "term", "diff", "preview" or "tasks".
+	// "term", "diff", "preview" or "table". An older config naming the
+	// removed "tasks" tab opens the web page.
 	PanelTab string `json:"panelTab,omitempty"`
 }
 
@@ -142,7 +142,7 @@ func ClampWidth(v, def, lo, hi float32) float32 {
 }
 
 // PanelTabNames are the names config.json gives the panel's tabs.
-var PanelTabNames = [...]string{TabWeb: "web", TabFiles: "files", TabDoc: "doc", TabTerm: "term", TabDiff: "diff", TabPreview: "preview", TabTasks: "tasks", TabTable: "table"}
+var PanelTabNames = [...]string{TabWeb: "web", TabFiles: "files", TabDoc: "doc", TabTerm: "term", TabDiff: "diff", TabPreview: "preview", TabTable: "table"}
 
 // PanelTabName is the name config.json keeps for a tab.
 func PanelTabName(tab int) string {

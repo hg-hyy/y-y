@@ -367,25 +367,6 @@ func (a *app) stopTask(id int) {
 	}
 }
 
-// dismissTask takes a background task off the strip; a running one is
-// stopped first. Its output file stays in the chat's outputs folder.
-func (a *app) dismissTask(id int) {
-	a.taskMu.Lock()
-	kept := make([]*bgTask, 0, len(a.taskList))
-	for _, t := range a.taskList {
-		if t.id == id {
-			if !t.done && t.cancel != nil {
-				t.cancel()
-			}
-			continue
-		}
-		kept = append(kept, t)
-	}
-	a.taskList = kept
-	a.taskMu.Unlock()
-	a.syncTasks()
-}
-
 // dropTasksOfChat stops and forgets the background tasks of a deleted chat.
 func (a *app) dropTasksOfChat(convID int) {
 	a.taskMu.Lock()

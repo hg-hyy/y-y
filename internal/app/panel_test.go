@@ -406,7 +406,7 @@ func TestPanelTabsFitAtMinWidth(t *testing.T) {
 		t.Fatalf("no panel toggle: %q", tt.Texts())
 	}
 	left := float32(1200) - minPanelWidth
-	for _, name := range []string{"Web page", "Files", "Editor", "Changes", "Artifacts", "Terminal", "Tasks"} {
+	for _, name := range []string{"Web page", "Files", "Editor", "Changes", "Artifacts", "Terminal"} {
 		tab, ok := tt.Find(name)
 		if !ok {
 			t.Fatalf("the %s tab is missing at the panel's narrowest: %q", name, tt.Texts())

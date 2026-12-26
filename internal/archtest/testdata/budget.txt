@@ -592,7 +592,11 @@ cmd/yyrelay 142 70
 # tracks the active table so a CSV opened into the showing panel paints at
 # once, and adds read-only .xlsx sheets (tablesheet.go, sheet tabs, guards);
 # with tests.
-internal/app 53533 54982
+# internal/app prod 53533 -> 53401, test 54982 -> 54984: the background strip
+# lists only running work (a finished command leaves the pill at once while
+# task_status keeps it), the panel's Tasks tab is removed and the strip's card
+# folds each task's full command line open instead; with tests.
+internal/app 53401 54984
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

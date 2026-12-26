@@ -22,7 +22,6 @@ const (
 	tabTerm    = platform.TabTerm
 	tabDiff    = platform.TabDiff
 	tabPreview = platform.TabPreview
-	tabTasks   = platform.TabTasks
 	tabTable   = platform.TabTable
 )
 
@@ -44,7 +43,6 @@ func (a *app) panelView() {
 					a.tabButton(tr("Changes", "改动"), kit.DiffIcon, tabDiff)
 					a.tabButton(tr("Artifacts", "成品"), kit.FileIcon, tabPreview)
 					a.tabButton(tr("Terminal", "终端"), kit.TerminalIcon, tabTerm)
-					a.tabButton(tr("Tasks", "任务"), kit.ClockIcon, tabTasks)
 					a.tabButton(tr("Table", "表格"), kit.SplitIcon, tabTable)
 				})
 			})
@@ -57,7 +55,6 @@ func (a *app) panelView() {
 		ui.Show(func() bool { return a.panelTab.Get() == tabDiff }, a.diffPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabPreview }, a.previewPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabTerm }, a.termPanel, nil)
-		ui.Show(func() bool { return a.panelTab.Get() == tabTasks }, a.tasksPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabTable }, a.tablePanel, nil)
 	})
 }

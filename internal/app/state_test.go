@@ -113,6 +113,7 @@ func TestLayoutClamped(t *testing.T) {
 	}{
 		{windowConfig{SidebarWidth: 5000, PanelWidth: 5000, PanelTab: "bogus"}, maxSidebarWidth, maxPanelWidth, tabWeb},
 		{windowConfig{SidebarWidth: 10, PanelWidth: 10, PanelTab: "doc"}, minSidebarWidth, minPanelWidth, tabDoc},
+		{windowConfig{PanelTab: "tasks"}, defaultSidebarWidth, defaultPanelWidth, tabWeb},
 		{windowConfig{}, defaultSidebarWidth, defaultPanelWidth, tabWeb},
 	}
 	for _, c := range cases {

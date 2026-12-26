@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -58,7 +59,7 @@ func TestBashAsyncTaskRunsAfterTurnAndSavesOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, ok := tt.Find("Open background task: slow job"); !ok {
+	if _, ok := tt.Find("Expand background task: slow job"); !ok {
 		t.Fatalf("the strip does not list the task: %q", tt.Texts())
 	}
 	if _, ok := tt.Find("Stop background task: slow job"); !ok {
@@ -95,20 +96,22 @@ func TestBashAsyncTaskRunsAfterTurnAndSavesOutput(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "done.txt")); err != nil {
 		t.Fatalf("the command did not run to the end: %v", err)
 	}
-	// A finished task offers its output and a dismiss button.
+	// The task ended on its own: the strip and its pill leave at once,
+	// with no dismiss click, while task_status still reads the task.
 	tt.Frame()
-	if _, ok := tt.Find("Dismiss background task: slow job"); !ok {
-		t.Fatalf("the strip has no dismiss button: %q", tt.Texts())
-	}
-	if err := tt.Click("Dismiss background task: slow job"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(a.bgTasks.Peek()) != 0 {
-		t.Fatalf("the dismissed task stayed: %+v", a.bgTasks.Peek())
-	}
 	if tt.HasText("Background tasks") {
-		t.Fatalf("the strip stayed with no task: %q", tt.Texts())
+		t.Fatalf("the strip stayed after the task ended: %q", tt.Texts())
+	}
+	if _, ok := tt.Find("Expand background task: slow job"); ok {
+		t.Fatalf("the strip kept the ended task: %q", tt.Texts())
+	}
+	a.taskMu.Lock()
+	convID := a.taskList[0].convID
+	a.taskMu.Unlock()
+	ctx := context.WithValue(context.Background(), runKey{}, &runContext{conv: convID})
+	out := a.taskStatus(ctx, tools.TaskStatusInput{ID: 1})
+	if !strings.Contains(out, "bg-finished") {
+		t.Fatalf("task_status lost the ended task's output: %q", out)
 	}
 }
 
