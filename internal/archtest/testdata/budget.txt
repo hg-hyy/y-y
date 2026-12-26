@@ -5,7 +5,11 @@
 # (an optional "internal/<pkg>" prefix is allowed). TestBudgetRaisesCarryNote
 # checks that the last arrow of the block matches the entry and has a reason.
 # cmd/yy test 0 -> 163: black-box CLI smoke tests cover --version injection and headless mcp/skill/eval argument validation.
-cmd/yy 12 163
+# cmd/yy test 163 -> 552: winres_test.go generates rsrc_windows_amd64.syso
+# (the icon set of app.ico and a version resource naming yy, so Task Manager
+# and Explorer show the app's name and version) and fails when the committed
+# file drifts from it.
+cmd/yy 12 552
 # cmd/yyrelay: the standalone blind relay server (flags for listen address,
 # RELAY_TOKEN, TLS cert/key, heartbeat, ticket TTL and stream quotas; serves
 # relay.Server's handler with graceful shutdown).
@@ -648,7 +652,11 @@ cmd/yyrelay 142 70
 # such as an approval receipt, folds with its step instead of keeping it
 # shown, while an ask_user step stays in the chat and re-checks the fold rule
 # when its call is named; with tests.
-internal/app 54358 56137
+# internal/app prod 54358 -> 54371, test 56137 -> 56164: Main names the
+# process to the Windows shell with an explicit AppUserModelID
+# (app.yy.desktop, mygo.json's identifier) before any window or tray icon
+# exists, and a test keeps the two equal.
+internal/app 54371 56164
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -733,7 +741,11 @@ internal/runtime 3182 769
 # sizes and tray_other.go returns the largest of them.
 # internal/platform test 112 -> 135: TestTrayIconAt checks that each
 # notification area edge picks the drawn icon that covers it.
-internal/platform 1029 135
+# internal/platform prod 1029 -> 1067, test 135 -> 158: SetAppUserModelID
+# (aumid_windows.go, aumid_other.go) names the process to the Windows shell
+# so Task Manager groups yy under its own id, with a test that the API's
+# refusal of an over-long id comes back as an error.
+internal/platform 1067 158
 # internal/ui/kit prod 219 -> 220: ChatIcon for the selection bar's Add to
 # chat button.
 # internal/ui/kit prod 220 -> 389, test 44 -> 129: dsh-Go UI borrow batch 1 -

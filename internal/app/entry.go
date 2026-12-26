@@ -25,6 +25,11 @@ import (
 // window's controls), and the line between them.
 const minWidth = 252 + chatMinWidth + minPanelWidth + 1
 
+// appUserModelID is the name the Windows shell files yy's taskbar button,
+// jump list and Task Manager group under; it is mygo.json's identifier, the
+// name the installed app registers under.
+const appUserModelID = "app.yy.desktop"
+
 func Main(args []string) int {
 	_ = applog.Init()
 	defer applog.Close()
@@ -38,6 +43,14 @@ func Main(args []string) int {
 	app := mygo.App
 	// The name decides where the app keeps its data.
 	app.SetName("yy")
+	// The shell fixes a process's AppUserModelID the first time it sees a
+	// window, a tray icon or a notification; without one it derives an id
+	// from the exe's path and Task Manager shows that id (a long hex
+	// string) as the group's name. Naming yy here, before any of them
+	// exist, gives the group its own name on every machine.
+	if err := platform.SetAppUserModelID(appUserModelID); err != nil {
+		applog.Printf("app id not set: %v", err)
+	}
 	// A low-integrity launch (a sandboxed shell) cannot write mygo's own
 	// folders under %APPDATA% and %LOCALAPPDATA%: keep them in the low
 	// profile, beside yy's own data there.
