@@ -181,7 +181,7 @@ func TestOtherArtifactsOpenInEditor(t *testing.T) {
 
 // TestArtifactsUsePerChatWorkspaceWithoutProject writes a file from a chat
 // with no project: the chat gets its own folder under
-// %USERPROFILE%\.yy\workspaces, the artifact lands there, and the browser
+// %USERPROFILE%\.yy\chatspace, the artifact lands there, and the browser
 // opens the page from there.
 func TestArtifactsUsePerChatWorkspaceWithoutProject(t *testing.T) {
 	home, _ := isolateHome(t)
@@ -201,7 +201,7 @@ func TestArtifactsUsePerChatWorkspaceWithoutProject(t *testing.T) {
 	tt.Frame()
 
 	wantDir := a.cur.wsDir
-	root := filepath.Join(home, ".yy", "workspaces")
+	root := filepath.Join(home, ".yy", "chatspace")
 	if wantDir == "" || !strings.HasPrefix(wantDir, root+string(filepath.Separator)) {
 		t.Fatalf("the chat's own folder = %q, want a folder under %s", wantDir, root)
 	}

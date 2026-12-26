@@ -96,7 +96,7 @@ func (a *app) chatDir(c *conversation) string {
 // per-chat folder when it has one, the default workspace folder otherwise,
 // which is trusted. A chat without a project works in the default workspace
 // folder (%USERPROFILE%\.yy\workspace) or in its own folder under
-// %USERPROFILE%\.yy\workspaces, which shares the workspace memory scope.
+// %USERPROFILE%\.yy\chatspace, which shares the workspace memory scope.
 func (a *app) folderFor(c *conversation) folderInfo {
 	cwd := a.workDir(c)
 	trusted := true

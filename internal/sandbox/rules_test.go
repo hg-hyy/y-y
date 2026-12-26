@@ -93,6 +93,8 @@ func TestRulesTable(t *testing.T) {
 		{"yy auth read denied", OpRead, filepath.Join(f.home, ".yy", "auth.json"), WorkspaceWrite, Deny, "floor-yy-data"},
 		{"yy workspace write allowed", OpWrite, filepath.Join(f.home, ".yy", "workspace", "a.txt"), WorkspaceWrite, Allow, "floor-yy-workspace"},
 		{"yy workspace delete asks", OpDelete, filepath.Join(f.home, ".yy", "workspace", "a.txt"), WorkspaceWrite, Ask, "floor-yy-workspace"},
+		{"yy chatspace write allowed", OpWrite, filepath.Join(f.home, ".yy", "chatspace", "2026-01-01-chat-abcdef", "a.txt"), WorkspaceWrite, Allow, "floor-yy-chatspace"},
+		{"yy chatspace delete asks", OpDelete, filepath.Join(f.home, ".yy", "chatspace", "2026-01-01-chat-abcdef", "a.txt"), WorkspaceWrite, Ask, "floor-yy-chatspace"},
 		{"yy workspaces write allowed", OpWrite, filepath.Join(f.home, ".yy", "workspaces", "2026-01-01-chat-abcdef", "a.txt"), WorkspaceWrite, Allow, "floor-yy-workspaces"},
 		{"yy workspaces delete asks", OpDelete, filepath.Join(f.home, ".yy", "workspaces", "2026-01-01-chat-abcdef", "a.txt"), WorkspaceWrite, Ask, "floor-yy-workspaces"},
 		{"yy worktrees write allowed", OpWrite, filepath.Join(f.home, ".yy", "worktrees", "c1", "a.txt"), WorkspaceWrite, Allow, "floor-yy-worktrees"},

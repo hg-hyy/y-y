@@ -13,7 +13,9 @@ import (
 
 	"yy/internal/memory"
 	"yy/internal/remote"
+	"yy/internal/session"
 	"yy/internal/tools"
+	"yy/internal/transcript"
 )
 
 // plainChatConfig is a config for a chat outside any project with the fake
@@ -79,7 +81,7 @@ func TestPerChatWorkspaceConfigDefault(t *testing.T) {
 }
 
 // TestFirstSendCreatesPerChatWorkspace checks a chat outside any project
-// gets its own folder under .yy/workspaces on its first send, named after
+// gets its own folder under .yy/chatspace on its first send, named after
 // the day, the title and the short id, and works in it: the meta and the
 // first message's environment name it, and a second chat with the same
 // title gets another folder.
@@ -645,5 +647,104 @@ func TestHandoverWritesChatFolderAndSharedCopy(t *testing.T) {
 	}
 	if notice := lastReplyText(a); !strings.Contains(notice, own) {
 		t.Errorf("/handover notice = %q, want the written path %q", notice, own)
+	}
+}
+
+// TestLegacyWorkspacesMigrated checks the per-chat folders in the old
+// .yy/workspaces folder are moved to .yy/chatspace at startup, the session
+// whose meta.json named the old folder is repointed there with a fresh
+// signature, the old folder is removed once it is empty, and a folder that
+// already exists in chatspace is not overwritten.
+func TestLegacyWorkspacesMigrated(t *testing.T) {
+	isolateProfile(t)
+	roots := chatspaceRoots()
+	if len(roots) != 2 {
+		t.Fatalf("chatspaceRoots() = %v, want the chatspace and workspaces roots", roots)
+	}
+	newRoot, oldRoot := roots[0], roots[1]
+	if filepath.Base(newRoot) != "chatspace" || filepath.Base(oldRoot) != "workspaces" {
+		t.Fatalf("roots = %v, want .../chatspace and .../workspaces", roots)
+	}
+
+	_, baseURL := newFakeModel(t, modelTurn{text: "answer"})
+	cfg := plainChatConfig(baseURL)
+	a := newTestApp(t, cfg)
+	tt := ui.NewTester(a.view, 1120, 760)
+	tt.Frame()
+	sendPrompt(t, tt, "keep this folder")
+	waitTurnDone(t, tt, a, 2)
+	sid, wsDir := a.cur.sid, a.cur.wsDir
+	if wsDir == "" {
+		t.Fatal("precondition: the chat has no folder of its own")
+	}
+	if err := os.WriteFile(filepath.Join(wsDir, "note.txt"), []byte("keep me\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tt.Close()
+
+	// Put the chat's folder back under the old workspaces root and point its
+	// signed meta.json there, as it was before the rename.
+	oldDir := filepath.Join(oldRoot, filepath.Base(wsDir))
+	if err := os.MkdirAll(oldRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(wsDir, oldDir); err != nil {
+		t.Fatal(err)
+	}
+	dir := sessionDirOf(t, sid)
+	m, err := session.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Cwd = oldDir
+	if err := transcript.WriteMeta(dir, m); err != nil {
+		t.Fatal(err)
+	}
+
+	b := newTestApp(t, cfg)
+	newDir := filepath.Join(newRoot, filepath.Base(wsDir))
+	if data, err := os.ReadFile(filepath.Join(newDir, "note.txt")); err != nil || string(data) != "keep me\n" {
+		t.Errorf("the chat's file was not moved to %s: %q (%v)", newDir, data, err)
+	}
+	if _, err := os.Stat(oldRoot); !os.IsNotExist(err) {
+		t.Errorf("the empty legacy folder %s was not removed: %v", oldRoot, err)
+	}
+	got, err := session.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Cwd != newDir {
+		t.Errorf("meta.json cwd = %q, want the moved folder %q", got.Cwd, newDir)
+	}
+	var restored *conversation
+	for _, c := range b.convs.Peek() {
+		if c.sid == sid {
+			restored = c
+		}
+	}
+	if restored == nil {
+		t.Fatal("the chat did not come back after the migration")
+	}
+	if restored.wsDir != newDir {
+		t.Errorf("restored chat works in %q, want the moved folder %q", restored.wsDir, newDir)
+	}
+
+	// A folder that already exists in chatspace is never overwritten: the
+	// legacy folder stays, and a chat still working in it restores there.
+	isolateProfile(t)
+	roots = chatspaceRoots()
+	newRoot, oldRoot = roots[0], roots[1]
+	name := "2026-12-25-hello-" + workspaceShortID("sid-x")
+	writeTestFile(t, filepath.Join(oldRoot, name, "old.txt"), "old\n")
+	writeTestFile(t, filepath.Join(newRoot, name, "new.txt"), "new\n")
+	migrateLegacyWorkspaces("")
+	if data, err := os.ReadFile(filepath.Join(newRoot, name, "new.txt")); err != nil || string(data) != "new\n" {
+		t.Errorf("the existing chatspace folder changed: %q (%v)", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(oldRoot, name, "old.txt")); err != nil || string(data) != "old\n" {
+		t.Errorf("the legacy folder was removed: %q (%v)", data, err)
+	}
+	if got := restoredWorkspaceDir("sid-x", filepath.Join(oldRoot, name)); got != filepath.Join(oldRoot, name) {
+		t.Errorf("a chat still in the legacy folder restores as %q, want %q", got, filepath.Join(oldRoot, name))
 	}
 }

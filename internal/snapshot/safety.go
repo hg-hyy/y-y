@@ -108,7 +108,7 @@ func yyDataPath(p string) bool {
 	if err != nil || home == "" || !within(home, p) {
 		return false
 	}
-	for _, ok := range []string{"workspace", "workspaces", "worktrees"} {
+	for _, ok := range []string{"workspace", "chatspace", "workspaces", "worktrees"} {
 		if within(filepath.Join(home, ok), p) {
 			return false
 		}

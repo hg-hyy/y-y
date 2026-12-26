@@ -188,7 +188,7 @@ func yyOwnedWrite(path string) bool {
 // in any other folder.
 func yyWorkspacePath(dir, realDir, candidate string) bool {
 	for _, base := range []string{dir, realDir} {
-		for _, name := range []string{"workspace", "workspaces", "worktrees"} {
+		for _, name := range []string{"workspace", "chatspace", "workspaces", "worktrees"} {
 			if within(filepath.Join(base, name), candidate) {
 				return true
 			}

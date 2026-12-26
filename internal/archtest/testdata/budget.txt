@@ -660,7 +660,11 @@ cmd/yyrelay 142 70
 # bubble says yy received it (and shows a toast when the steer is marked),
 # and changes to say it was injected into the turn once a model call picks
 # it up; with a test.
-internal/app 54414 56214
+# internal/app prod 54414 -> 54530, test 56214 -> 56315: per-chat folders move
+# from .yy/workspaces to .yy/chatspace at startup (legacy folder still read
+# and protected, session meta.json repointed and re-signed, old folder removed
+# when empty), with a migration test.
+internal/app 54530 56315
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1339,7 +1343,10 @@ internal/resilience 682 566
 # folders under .yy/workspaces are let through by a built-in floor rule
 # (floor-yy-workspaces: read and write allow, delete ask), with tests.
 # internal/sandbox test 1030 -> 1075: sandbox test: workspace/project context helpers and RuleDenied/Protected error string tests
-internal/sandbox 1567 1075
+# internal/sandbox prod 1567 -> 1570, test 1075 -> 1082: the renamed per-chat
+# folder .yy/chatspace gets its own floor rule (floor-yy-chatspace) while the
+# legacy .yy/workspaces rule stays, with tests.
+internal/sandbox 1570 1082
 # internal/session test 556 -> 676: N7 lock tests (outside lock folder, no delete while
 # held, real path/case key).
 # internal/session prod 774 -> 907, test 676 -> 790: long-running harness S2

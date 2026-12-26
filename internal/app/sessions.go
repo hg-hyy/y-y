@@ -50,6 +50,9 @@ func (a *app) projectByPath(path string) *project {
 // crash left with an unanswered tool call is repaired before it is used.
 func (a *app) restoreSessions() {
 	root := a.sessionRoot()
+	// Per-chat folders in the old .yy\workspaces folder move to .yy\chatspace
+	// before their chats come back.
+	migrateLegacyWorkspaces(root)
 	infos, err := session.List(root)
 	if err != nil || len(infos) == 0 {
 		return

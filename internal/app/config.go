@@ -140,7 +140,7 @@ type config struct {
 	// means on, so only false removes a chat outright.
 	TrashSessions *bool `json:"trashSessions,omitempty"`
 	// PerChatWorkspace gives each chat without a project its own working
-	// folder under %USERPROFILE%\.yy\workspaces; unset means on, so only
+	// folder under %USERPROFILE%\.yy\chatspace; unset means on, so only
 	// false puts new chats back in the shared workspace root.
 	PerChatWorkspace *bool `json:"per_chat_workspace,omitempty"`
 	// CheckUpdates looks for a newer version when yy starts; unset means

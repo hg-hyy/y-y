@@ -19,7 +19,7 @@ type conversation struct {
 	sid string
 	// proj is the project the chat belongs to, 0 for none.
 	proj int
-	// wsDir is the chat's own working folder under %USERPROFILE%\.yy\workspaces,
+	// wsDir is the chat's own working folder under %USERPROFILE%\.yy\chatspace,
 	// made when its first message is sent; empty for a chat with a project
 	// or a worktree, for a chat from before per-chat folders (which keeps
 	// the shared workspace root) and for a chat whose folder could not be
