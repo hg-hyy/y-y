@@ -194,6 +194,7 @@ mobile/resources/icon.png              Android 源图
 - **ICO**：`cmd/yy/app.ico` 换成 `icon-out/yy-icon.ico`：16/20/24/32/48/64 为 32bpp BMP（AND 掩码角落为 clear），128/256 为 PNG，8 档齐全，74,558 B（≤120 KB）。
 - **syso**：`rsrc v0.10.2` 重建 `cmd/yy/rsrc_windows_amd64.syso`：`rsrc -ico cmd\yy\app.ico -arch amd64 -o cmd\yy\rsrc_windows_amd64.syso`。
 - **托盘（通知栏不糊）**：四张按像素对齐的小图 `internal/platform/resources/tray-{16,20,24,32}.png`；`platform.TrayIcon()` 用 `GetDpiForSystem` 算出系统小图标边长（16×dpi/96），由 `trayIconAt` 取「不小于目标的最小已绘档」，系统不再缩放 32px 单图。
-- **界面 Logo**：侧栏底部 20×20 DIP（按钮 26×26）、回复头与审批/提问对话框 16×16 DIP，均改为从 1024 母版解码到 128px 的 `ui.Bitmap`（`logoPNG` + `DecodeBitmapScaled`），不再复用托盘 32px 图；任意 DPI 由渲染器从母版平滑缩小。
+- **界面 Logo**：侧栏底部 24×24 DIP（按钮 32×32）、回复头 20×20 DIP、审批/提问对话框 16×16 DIP，均改为从 1024 母版解码到 128px 的 `ui.Bitmap`（`logoPNG` + `DecodeBitmapScaled`），不再复用托盘 32px 图；任意 DPI 由渲染器从母版平滑缩小。
+- **小尺寸重绘（同日修正）**：`icon-out` 里的 16/20/24/32 是另画的简化版——只画了一个白色 Y 加三个方块，与 48+ 和界面 Logo 的「双 Y + 三片叶」不是同一个图形，而托盘与任务栏挑的正是这几档，所以只看到一个 y。现 16/20/24/32 改为从 1024 母版派生：预乘 alpha 盒式缩小后把颜色吸附回三个平色（背景紫 `#4F02B1`、白、叶青 `#3CC8EB`），再写入托盘 PNG 与 `app.ico` 的同名档位；48/64/128/256 原样保留，`syso` 同步重建。派生脚本是一次性的，母版仍是唯一真源。
 - **校验**：`TestIcon` 代码生成器已删除；`internal/app/icon_test.go` 改为 `TestIconAssets`（母版/ICO 八档/托盘四档的尺寸与四角透明，BMP 同时校验 AND 掩码），`internal/platform/tray_test.go` 新增 `TestTrayIconAt`。
-- **预算**：`internal/app` prod 51893→51903；`internal/platform` prod 958→983、test 112→135（`budget.txt` 已注明）。
+- **预算**：`internal/app` prod 51893→51903；`internal/platform` prod 958→1017、test 112→135（`budget.txt` 已注明）。
