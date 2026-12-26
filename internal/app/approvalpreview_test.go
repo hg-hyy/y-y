@@ -72,6 +72,33 @@ func TestApprovalPreviewWriteCapsLines(t *testing.T) {
 	}
 }
 
+// TestApprovalCommandKeepsWholeScript checks the command the dialog shows is
+// the whole shell script, line breaks included and credentials masked, rather
+// than the clipped one-line excerpt the impact summary carries.
+func TestApprovalCommandKeepsWholeScript(t *testing.T) {
+	script := "cd /work/dl\n$dest = Join-Path (Get-Location) \"minitool-zip-builder\"\n" +
+		"$env:TOKEN = \"sk-abcdefgh12345678\"\n" +
+		"if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }\n" +
+		strings.Repeat("Write-Output \"building the archive\"\n", 11) +
+		"Write-Output \"building the archive\""
+	args, _ := json.Marshal(map[string]string{"command": script})
+	got := approvalCommand("bash", string(args))
+	if !strings.Contains(got, "if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }") ||
+		!strings.Contains(got, "Write-Output \"building the archive\"") {
+		t.Fatalf("command = %q, want the whole script", got)
+	}
+	if strings.Count(got, "\n") != strings.Count(script, "\n") {
+		t.Fatalf("command = %q, want %d lines kept", got, strings.Count(script, "\n")+1)
+	}
+	if strings.Contains(got, "sk-abcdefgh") || !strings.Contains(got, "••••••") {
+		t.Fatalf("command does not mask the secret: %q", got)
+	}
+	other, _ := json.Marshal(map[string]string{"path": "a.txt"})
+	if got := approvalCommand("read_file", string(other)); got != "" {
+		t.Fatalf("read_file command = %q, want none", got)
+	}
+}
+
 // TestApprovalPreviewOtherToolsHaveNone checks tools other than edit_file and
 // write_file get no preview, and an edit that changes nothing is empty.
 func TestApprovalPreviewOtherToolsHaveNone(t *testing.T) {

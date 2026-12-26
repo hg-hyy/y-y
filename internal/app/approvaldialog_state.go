@@ -22,6 +22,10 @@ type askState struct {
 	askHead  *ui.Signal[string]
 	askBody  *ui.Signal[string]
 	askWhere *ui.Signal[string]
+	// askCommand is the whole command a shell call runs, masked, with its
+	// line breaks kept: the dialog shows it in a scrollable block so a long
+	// or multi-line script is never cut off. It is empty for other tools.
+	askCommand *ui.Signal[string]
 	// askPreview is the redacted diff preview of an edit_file or write_file
 	// call, and askPreviewMore how many of its lines did not fit.
 	askPreview     *ui.Signal[[]previewLine]
@@ -65,6 +69,7 @@ func newAskState(base approval.Mode) askState {
 		askHead:         ui.NewSignal(""),
 		askBody:         ui.NewSignal(""),
 		askWhere:        ui.NewSignal(""),
+		askCommand:      ui.NewSignal(""),
 		askPreview:      ui.NewSignalFunc[[]previewLine](nil, nil),
 		askPreviewMore:  ui.NewSignal(0),
 		askMeta:         ui.NewSignal(""),

@@ -30,7 +30,7 @@ func DeleteTargets(name, argsJSON string) []string {
 	seen := map[string]bool{}
 	add := func(t string) {
 		t = strings.TrimSpace(strings.Trim(t, `"'`))
-		if t == "" || isCmdSwitch(t) || seen[t] {
+		if t == "" || isCmdSwitch(t) || isShellVarOrGroup(t) || seen[t] {
 			return
 		}
 		seen[t] = true
@@ -86,6 +86,18 @@ func isCmdSwitch(t string) bool {
 		return false
 	}
 	return strings.ContainsRune("afpqrdsy?h", rune(strings.ToLower(t)[1]))
+}
+
+// isShellVarOrGroup reports whether t is a bare shell variable such as $dest
+// or a grouping token such as the } that closes a PowerShell if block: the
+// shell expands the one and the other ends the statement, so neither names a
+// path the command deletes. A variable used inside a path ($HOME\build) still
+// reads as a target.
+func isShellVarOrGroup(t string) bool {
+	if strings.HasPrefix(t, "$") && !strings.ContainsAny(t, `/\`) {
+		return true
+	}
+	return strings.Trim(t, "{}()[]") == ""
 }
 
 // DeleteTargetFiles counts the existing files one delete target holds under

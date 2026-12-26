@@ -19,6 +19,8 @@ func TestDeleteTargets(t *testing.T) {
 		{"rm -rf build", []string{"build"}},
 		{"rm -f a.txt b.txt", []string{"a.txt", "b.txt"}},
 		{"Remove-Item -Recurse -Force .\\build", []string{".\\build"}},
+		{"if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }", nil},
+		{"Remove-Item -Recurse -Force $HOME\\build", []string{"$HOME\\build"}},
 		{"del /q old.log", []string{"old.log"}},
 		{"find . -name '*.tmp' -delete", []string{"."}},
 		{"echo hi", nil},

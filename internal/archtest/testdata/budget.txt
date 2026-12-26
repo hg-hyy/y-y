@@ -640,7 +640,11 @@ cmd/yyrelay 142 70
 # wears the sidebar's chosen-chat background in both themes without the
 # cursor border on its last cell, and cell text sets its own color so it
 # stays readable; with tests.
-internal/app 54313 55979
+# internal/app prod 54313 -> 54354, test 55979 -> 56043: the approval dialog
+# shows a shell call's whole command in a scrollable monospace block, masked
+# and with its line breaks kept, instead of the clipped one-line impact
+# summary; with tests.
+internal/app 54354 56043
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1130,7 +1134,9 @@ internal/models 202 200
 # or setuid or broad-write chmod) ask as dangerous commands, with tests.
 # internal/policy prod 4070 -> 4148, test 1861 -> 1904: structured per-segment shell destination parsing (git/ssh/proxy/body fixes) and network boundary tests
 # internal/policy prod 4148 -> 4153, test 1904 -> 2055: policy: Windows drive scp local path and invalid port handling fixes plus shell boundary and nested branch tests
-internal/policy 4153 2055
+# internal/policy prod 4153 -> 4165, test 2055 -> 2057: bare shell variables
+# ($dest) and grouping tokens (}) are not delete targets; with tests.
+internal/policy 4165 2057
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and

@@ -94,6 +94,29 @@ func approvalPreview(name, argsJSON, root string) (lines []previewLine, more int
 	return lines, more
 }
 
+// approvalCommand returns the full command a shell call runs, with
+// credentials masked and personal data redacted, keeping its line breaks so
+// the approval dialog shows the whole script instead of a clipped one-line
+// excerpt. Other tools return "".
+func approvalCommand(name, argsJSON string) string {
+	if name != "bash" && name != "bash_async" {
+		return ""
+	}
+	var in struct {
+		Command string `json:"command"`
+	}
+	if json.Unmarshal([]byte(argsJSON), &in) != nil {
+		return ""
+	}
+	cmd := strings.TrimSpace(in.Command)
+	if cmd == "" {
+		return ""
+	}
+	cmd = strings.ReplaceAll(cmd, "\r\n", "\n")
+	cmd = strings.ReplaceAll(cmd, "\r", "\n")
+	return policy.RedactPII(audit.MaskSecrets(cmd, false))
+}
+
 // previewFileExists reports whether the path an edit or write call names is
 // an existing file under root.
 func previewFileExists(root, path string) bool {

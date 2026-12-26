@@ -207,6 +207,43 @@ func TestApprovalDialogShowsCommand(t *testing.T) {
 	waitTurnDone(t, tt, a, 2)
 }
 
+// TestApprovalDialogShowsWholeCommand checks a long or multi-line shell call
+// shows its whole command in the dialog instead of a clipped excerpt, and a
+// PowerShell variable or closing brace is not previewed as a delete target.
+func TestApprovalDialogShowsWholeCommand(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	script := "cd /work/dl; Add-Type -AssemblyName System.IO.Compression.FileSystem\n" +
+		"$dest = Join-Path (Get-Location) \"minitool-zip-builder\"\n" +
+		"if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }\n" +
+		"Write-Output \"zip the downloaded folder and keep every part of the command visible in the card, " +
+		"including the tail that a clipped one-line excerpt would cut off\"\n"
+	if len(script) <= 300 {
+		t.Fatalf("test script is %d bytes, want longer than the impact summary keeps", len(script))
+	}
+	args, _ := json.Marshal(map[string]string{"command": script})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "bash", args: string(args)}},
+		modelTurn{text: "done"},
+	)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), func(c *config) { c.Approval = "ask" })
+	sendPrompt(t, tt, "run the script")
+	waitDialog(t, tt, a)
+
+	if want := approvalCommand("bash", string(args)); !tt.HasExactText(want) {
+		t.Fatalf("the dialog does not show the whole command %q: %q", want, tt.Texts())
+	}
+	for _, unwanted := range []string{"- $dest", "- }", "…"} {
+		if tt.HasText(unwanted) {
+			t.Errorf("the dialog shows %q: %q", unwanted, tt.Texts())
+		}
+	}
+	if err := tt.Click("Deny"); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, tt, a, 2)
+}
+
 // TestApprovalDialogNoChoicesWhenNotRememberable checks a call that can be
 // neither remembered nor always allowed shows no authorization section.
 func TestApprovalDialogNoChoicesWhenNotRememberable(t *testing.T) {

@@ -140,6 +140,7 @@ func (a *app) askApprovalLocal(ctx context.Context, call approval.Call, allowRem
 		a.askHead.Set(head)
 		a.askBody.Set(body)
 		a.askWhere.Set(where)
+		a.askCommand.Set(approvalCommand(call.Name, call.Arguments))
 		a.askMeta.Set(call.Name + " · " + tr("Mode: ", "模式：") + modeTitleName(a.mode().Title()))
 		a.askWhy.Set(call.Reason)
 		a.askBasis.Set(call.Basis)

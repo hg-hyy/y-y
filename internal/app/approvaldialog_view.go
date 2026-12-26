@@ -62,7 +62,19 @@ func (a *app) approvalDialog() {
 		ui.Column().Style(s.Gap(5)).Children(func() {
 			ui.Text(func() string { return a.askHead.Get() }).
 				Style(s.FontSize(14), s.FontWeight(s.Medium), s.TextColor(fgText), s.MaxLines(3))
-			ui.Show(func() bool { return a.askBody.Get() != "" }, func() {
+			// A shell call's command is shown whole in a monospace block
+			// that scrolls when the script is taller than the dialog has
+			// room for, so no part of what will run is cut off.
+			ui.Show(func() bool { return a.askCommand.Get() != "" }, func() {
+				ui.Column().Style(s.Width(s.Fill), s.Background(bgField), s.BorderWidth(1),
+					s.BorderColor(fgBorder), s.Radius(10), s.Padding(7, 9)).Children(func() {
+					ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(132)).Children(func() {
+						ui.Text(func() string { return a.askCommand.Get() }).
+							Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(fgText))
+					})
+				})
+			}, nil)
+			ui.Show(func() bool { return a.askCommand.Get() == "" && a.askBody.Get() != "" }, func() {
 				ui.Text(func() string { return a.askBody.Get() }).
 					Style(s.FontSize(12.5), s.TextColor(fgMuted), s.MaxLines(3))
 			}, nil)
