@@ -4,7 +4,7 @@
 - **代码基线**：`572d83f`（`origin/main` 已快进到该提交；`mygo.json` 为 `0.2.2`，本地与 GitHub 远端最新 tag 均为 `v0.2.1`，`v0.2.2` **尚未发布**）
 - **工作区现状前提**：工作区有已完成并验证通过的「第三方安全审查修复」未提交改动（对应 `handover-log.md` 工作区草稿 §174、`handover.md` 草稿第 49 条），以及并行研究任务留下的未跟踪 `outputs/`。本计划**不把 `outputs/` 纳入任何提交**。
 - **输入依据**：`docs/registry.json` 中 6 份 `todo` 上游文档（`2026-12-25-table-panel-plan.md`、`2026-12-24-gap-list-and-plan.md`、`2026-12-24-remaining-work-plan.md`、`2026-12-24-teststudio-hardening-plan.md`、`2026-12-24-memory-retrieval-evaluation.md`、`agent-desktop-integration-plan.md`）、`handover.md` §3、`alma-vs-yy-code-research-2026-12-26.md` 交叉验证结论，以及当前源码实测。
-- **状态**：执行中——P0（`1966603`、`4d257d7`）与 P1（`0b182e8`）已推送 `origin/main`；P2 本地发布构建预检通过（打 tag 与真机走查待用户确认）；P3–P6 代码、测试与预算/文档已全部本地提交（`24f399d`、`c24f0b5`、`21245de`、`fb53486`），最终全量测试与覆盖率棘轮端到端验证通过后推送 `main`。E6 VM 破坏性实测与 E7 真机 runner 为明确保留的外部人工项。
+- **状态**：代码与自动化部分已完成——P0–P6 全部实现、测试与预算/文档均已本地提交；P4+P5 全量测试退出 0，覆盖率棘轮 46 包在不降原基线下退出 0，修复三项基线抖动后的最终全量 `go test ./...` 退出 0（提交 `c4d85fb`）。统一推送 `origin/main` 后线上 CI 结果追加到 handover-log。仍需人工项：非作者安全评审、v0.2.2 真机走查与打 tag 发布确认、E6 VM 破坏性实测、手动 dispatch nightly `app-stability`。
 - **排序原则**：先落盘已验证的安全修复并过线上 CI 与人审 → 低成本发布门禁加固（E2、E3）→ 冻结范围发布 v0.2.2 → 用户已确认的表格面板 → 合并后的压缩证据批（MEM-02 + alma `<identifiers>`）→ 记忆词面检索与轻量可见性 → 定向工程债与安全增强。重型重构、未校准的多 Agent 编排和高成本 LLM/向量基础设施继续后置。
 
 ---

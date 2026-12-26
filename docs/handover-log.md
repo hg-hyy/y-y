@@ -2680,3 +2680,20 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **E1 轻量版**：新增 `docs/flaky-tests.md`（`status: reference`，登记线上 CI 实证的四条：TempDir `.yy` 清理竞争、`TestStepInlineDiffCapsAt20`、voice.go:133 实时转写 race、`TestPanelTerminal`，并同步 `registry.json` 与 `docs/README.md`）。新增 `scripts/flaky_rerun.py` 与 3 个单测用例（脚本恒 0 不吞红），自测接入 `ci.yml` `pr-evidence`。`nightly.yml` 新增 `app-stability` 作业（仅 `workflow_dispatch` 手动触发 `-count=3`，失败上传日志；新增 3 处 `uses:` 均固定 SHA，`check_action_pins.py` 输出 `pinned 36`）。`ci.yml` 不默认自动重跑 `internal/app`。
 - **E7 与 E6 边界**：E7 记录决策为维持 `Cross-build` 交叉编译、暂不启用 macOS runner。E6 的隔离 VM 破坏性命令与 Low 完整性目录联接实测属于外部环境人工项，本批未执行、不伪造结论。`budget.txt` 五个包上调均带原因注释、`facts.md` 已重生成。
 - **Product discipline audit**：Goal drift: 不改模型可见面、工具或默认组，CI 修引号与测试门禁加固；Security risk: 正向修复本地盘符误识别为网络目标，覆盖率不降级；Cost: 测试代码为主；Delete/merge/retire list: 无；Verdict: `admit`。
+
+## §181 2026-12-26 全量验证收口、三项反复阻塞基线的根因修复与推送
+
+- **全量测试结果（隔离克隆、隔离用户 profile）**：
+  - P3 提交 `24f399d`：`go test ./... -count=1 -timeout=30m` 退出码 0；mobile 测试与 `GOOS=linux GOARCH=amd64` 交叉编译退出 0。
+  - P4+P5 合并提交 `21245de`：全量 `go test ./...` 退出码 0（`internal/app` 467.977s 全 `ok`）。
+  - P6 基线 `fb53486`：带 `-coverprofile` 全量跑出 1.4 MB `coverage.txt`，`scripts/coverage_ratchet.py` 退出码 0（**`coverage ratchet ok (46 packages)`**，在保持 `policy`/`sandbox`/`seal` 原基线不降低的前提下通过，且包含上调后的 `runtime`/`transcript`/`dsv` 新基线）；该轮唯一测试失败是 FLK-01 TempDir 清理。
+  - 最终代码提交 `c4d85fb`：修复下方三项根因后，Git Bash 隔离环境全量 `go test ./... -count=1 -timeout=30m` 退出码 **0**（全包 `ok`）。
+- **Windows 默认命令行环境与 coverage.txt 根因验证**：用原生工具隔离验证——不加引号的 `-coverprofile=x.txt` 实际生成无后缀文件（`EXISTS=False`），双引号后 `coverage.txt` 正常生成，且同轮跑出 `RATCHET_EXIT=0`、`COVERAGE_EXISTS=True`。本地原生工具包装层的输出重定向编码导致两个 shell 文本用例乱码失败（属包装层现象，同用例在 CI `internal/app` 包中已 `ok`），线上由推送后的真实 CI 最终确认。
+- **三项反复阻塞 `main` CI/全量的抖动根因（全部实测修复，非重跑掩盖）**：
+  1. **FLK-03 voice 实时转写数据竞争**：线上 Race 栈显示读方为 `liveVoice` 在 `voicelive.go` `time.NewTicker(voiceLiveEvery)` 读取包级全局变量，写方为测试主 goroutine 清理/下一测试改写该全局。修复为 `voiceSession.liveEvery` 在主线程 `beginVoiceRecording` 一次性捕获、后台只读实例字段；`TestVoice*` 本地 5 轮全过、捕获测试 `-count=5` 全过且变异探针捕获；线上 `-race` 由推送后的 Race 作业验证。
+  2. **FLK-01 TempDir `.yy` 清理目录非空**：`isolateProfile` 裸 `t.TempDir()` 单次 `RemoveAll` 与后台写盘交错。改为自管目录、在 `newTestApp` 先停 `autoWorklog`（不 flush）/调度器/终端/会话锁之后再最后执行最多 10 秒重试删除（超期仍报错不吞）；`-count=100` 连跑全过，后续全量运行均未再出现。
+  3. **FLK-02 `TestStepInlineDiffCapsAt20` 时间碰撞**：`Tester.HasText` 是 `strings.Contains` 子串匹配，测试断言 `HasText("21")` 撞上时间戳 `"08:21"`（失败现场 Texts 实证）；改为精确标签 `tt.Find("Quote line 20")` 存在、`Quote line 21` 不存在，本地 `-count=50` 连跑全过。
+- **顺带修复的真实解析 bug**：`scpHosts` 本地 Windows 盘符 `C://...` 因 `len(s)` 笔误被当成远程主机 `c`；`bareHost` 非数字端口死分支导致 `host:notaport` 被判为合法主机。均有断言测试与变异探针。
+- **计划执行状态**：P0–P6 的可自动化代码、脚本、测试、预算与文档全部完成并提交；P0–P1 已推 `origin main`，其余本地提交统一在本次验证通过后推送 `origin main` 触发线上 CI。E2 的 Gates pin 步骤已在 `0b182e8` 线上验证绿。
+- **仍属用户/外部环境的待办（未伪造、未越权执行）**：① `internal/policy`/`approval` 安全改动的非作者人审（`1966603`）；② v0.2.2 真机分级走查（R3/R4）与打 `v0.2.2` tag / 放行 Release（计划明确由用户确认；tag 可选 `0b182e8` 或推送后线上全绿的最新提交）；③ E6 隔离 VM 内破坏性沙箱命令与 Low 完整性目录联接实测；④ 手动 `workflow_dispatch` 触发一次 Nightly `app-stability` 观察。
+- **最终 Product discipline audit**：Goal drift: 全系列无新增模型工具/组、不改默认开启与 `yy.md`（`TestProductCoreGate` 全绿）；Security risk: 正向加固与测试假阳性清理，未降低覆盖率原基线；Cost: 预算与 facts 均已同步；Delete/merge/retire list: 砍掉 `inject_index`、删除手动重复 compact 事件；Verdict: `admit`。
