@@ -76,6 +76,10 @@ type turn struct {
 	// note is a system line shown above the reply, such as the note that
 	// automatic compaction shrank the history before this answer.
 	note *ui.Signal[string]
+	// steer is how a message the reader steered into a running turn stands:
+	// steerReceived once yy has it, steerInjected once a model call picked
+	// it up, "" for an ordinary message. It shows under the bubble.
+	steer *ui.Signal[string]
 	// outcome is how the turn ended when it offers Continue (no_final_answer,
 	// empty, tool_budget or announced), "" otherwise; it shows the Continue
 	// button under the reply.
@@ -146,6 +150,7 @@ func (a *app) newTurnIn(c *conversation, mine bool) *turn {
 		think:     ui.NewSignal(""),
 		thinkOpen: ui.NewSignal(false),
 		note:      ui.NewSignal(""),
+		steer:     ui.NewSignal(""),
 		outcome:   ui.NewSignal(""),
 		began:     time.Now(),
 		start:     -1,

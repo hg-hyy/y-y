@@ -388,3 +388,53 @@ func TestDeletingChatClearsQueue(t *testing.T) {
 		t.Fatalf("the model was called %d times, want the queued message never sent", fm.requests())
 	}
 }
+
+// TestSteerBubbleShowsReceipt checks the feedback a steer gives the reader:
+// marking a queued message as a steer immediately shows a receipt under its
+// bubble in the thread and a toast, and the line changes once a model call
+// has injected the message into the turn.
+func TestSteerBubbleShowsReceipt(t *testing.T) {
+	isolateHome(t)
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: "first answer", delay: 900 * time.Millisecond},
+		modelTurn{text: "second answer", delay: 1200 * time.Millisecond},
+	)
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	sendPrompt(t, tt, "start")
+	waitRequests(t, tt, fm, 1)
+	typeEnter(t, tt, "steer me")
+	q := a.queued.Peek()
+	if len(q) != 1 || !a.injectQueued(a.cur, q[0].id) {
+		t.Fatalf("injectQueued did not mark the message: %v", queuedTexts(a))
+	}
+	tt.Frame()
+	turns := a.turns.Peek()
+	if len(turns) != 3 || turns[2].steer == nil || turns[2].steer.Peek() != steerReceived {
+		t.Fatalf("steer bubble = %+v, want the received state", turns)
+	}
+	if !tt.HasText("Steer · yy received it · handled at the next model call") {
+		t.Fatalf("the steer bubble has no receipt: %q", tt.Texts())
+	}
+	if !tt.HasText("yy has your message: it will be handled at the next model call.") {
+		t.Fatalf("marking a steer gave no toast: %q", tt.Texts())
+	}
+
+	waitRequests(t, tt, fm, 2)
+	deadline := time.Now().Add(5 * time.Second)
+	for turns[2].steer.Peek() != steerInjected && time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := turns[2].steer.Peek(); got != steerInjected {
+		t.Fatalf("steer state after the model picked it up = %q, want %q", got, steerInjected)
+	}
+	tt.Frame()
+	if !tt.HasText("Steer · yy received it · injected into this turn") {
+		t.Fatalf("the steer bubble does not say it was injected: %q", tt.Texts())
+	}
+	waitIdle(t, tt, a)
+}

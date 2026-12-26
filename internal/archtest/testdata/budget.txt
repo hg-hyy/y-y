@@ -656,7 +656,11 @@ cmd/yyrelay 142 70
 # process to the Windows shell with an explicit AppUserModelID
 # (app.yy.desktop, mygo.json's identifier) before any window or tray icon
 # exists, and a test keeps the two equal.
-internal/app 54371 56164
+# internal/app prod 54371 -> 54414, test 56164 -> 56214: a steered message's
+# bubble says yy received it (and shows a toast when the steer is marked),
+# and changes to say it was injected into the turn once a model call picks
+# it up; with a test.
+internal/app 54414 56214
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

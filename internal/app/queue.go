@@ -44,6 +44,27 @@ type queuedMsg struct {
 // later run never injects them unexpectedly.
 const pendingInjectedKey = "agent.pendingInjectedMessages"
 
+// The states a steered message's bubble shows under its text: received once
+// yy has the message and it waits for the next model call, injected once a
+// model call has picked it up.
+const (
+	steerReceived = "received"
+	steerInjected = "injected"
+)
+
+// steerStatus is the line under a steered message's bubble: that yy has the
+// message and whether a model call has picked it up. Empty for an ordinary
+// message.
+func steerStatus(state string) string {
+	switch state {
+	case steerReceived:
+		return tr("Steer · yy received it · handled at the next model call", "插话 · yy 已收到 · 将在下次模型调用时处理")
+	case steerInjected:
+		return tr("Steer · yy received it · injected into this turn", "插话 · yy 已收到 · 已注入本轮")
+	}
+	return ""
+}
+
 // cloneQueue copies a chat's queue for the view's signal.
 func cloneQueue(q []queuedMsg) []queuedMsg {
 	if len(q) == 0 {
@@ -181,7 +202,13 @@ func (a *app) syncQueueOf(c *conversation) {
 	}
 	drop := make(map[int]bool, used)
 	for i := 0; i < used; i++ {
-		drop[injectIdx[i]] = true
+		idx := injectIdx[i]
+		drop[idx] = true
+		// The agent picked this steer up at a model call: its bubble stays in
+		// the thread and now says so.
+		if b := c.queue[idx].bubble; b != nil && b.steer != nil {
+			b.steer.Set(steerInjected)
+		}
 	}
 	out := make([]queuedMsg, 0, len(c.queue)-used)
 	for i, q := range c.queue {
@@ -228,9 +255,13 @@ func (a *app) injectQueued(c *conversation, id int) bool {
 	a.syncPending(c)
 	bubble := a.newTurnIn(c, true)
 	bubble.text.Set(c.queue[idx].text)
+	bubble.steer.Set(steerReceived)
 	c.queue[idx].bubble = bubble
 	a.pinToEndFor(bubble)
 	a.publishQueue(c)
+	if c == a.cur {
+		a.toast(tr("yy has your message: it will be handled at the next model call.", "yy 已收到，将在下次模型调用时处理。"))
+	}
 	return true
 }
 

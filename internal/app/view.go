@@ -1052,6 +1052,13 @@ func (a *app) myMessage(t *turn) {
 				a.maskedText(func() string { return t.text.Get() }, 14.5, fgText)
 			})
 		}
+		ui.Show(func() bool { return t.steer != nil && t.steer.Get() != "" }, func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+				ui.Icon(kit.DoneIcon).Style(s.FontSize(11), s.TextColor(fgAccent))
+				ui.Text(func() string { return steerStatus(t.steer.Get()) }).
+					Style(s.FontSize(10.5), s.TextColor(fgMuted))
+			})
+		}, nil)
 		ui.Row().Style(s.Align(s.Center), s.Gap(2), s.PaddingRight(2)).Children(func() {
 			ui.Text(t.began.Format("15:04")).Style(s.FontSize(10.5), s.TextColor(fgFaint),
 				s.Invisible(func() bool { return !hover.Get() }))
