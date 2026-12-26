@@ -2746,3 +2746,12 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **测试**：`tasks_test.go` 重写为 5 个测试（展开/折叠完整命令行且不打开面板、条带停止按钮取消任务上下文、任务结束后胶囊立即消失且 `task_status` 仍读到输出、折叠为标题与计数、面板无 Tasks 页签且旧配置回落到网页）；`async_task_test.go` 的结束断言改为胶囊自动消失 + `task_status` 保留输出，行标签改为 `Expand background task: slow job`；`panel_test.go` 页签清单去掉 Tasks；`state_test.go` 增加 `PanelTab: "tasks"` 回落 `tabWeb` 用例。
 - **门禁**：`budget.txt` 更新 `internal/app` 为 `prod 53401 / test 54984`（带注记，prod 降 132 行、test 增 2 行）；`facts.md` 重生成；`./internal/archtest` 全绿；`go test ./internal/platform` 全绿；相关 app 测试全绿（`TestPanelTerminal` 为已知 FLK-04 超时，与本次无关）。渲染截图核对：深色条带卡片为「Background tasks」标题 + 两行任务（spinner、标题、运行时长、右侧停止按钮），展开行下方为等宽命令行。
 - **Product discipline audit**：Goal drift: 无新增模型工具/组、不改提示词与默认开启，只改右栏与输入框上方条带；Security risk: 移除界面不改任务注册与审批/沙箱路径，任务输出仍落会话 outputs；Cost: 减少一个页签与移除分支，`internal/app` 生产行数下降；Delete/merge/retire list: 删除面板任务页签、`dismissTask`、`focus` 信号与「已结束」计数；Verdict: `admit`。
+
+## §187 2026-12-26 修复：表格面板「打开」对话框选 .xlsx 被当作文本解析
+
+- **现象**：通过表格面板的「打开」按钮选择 `.xlsx` 时提示 `…xlsx: not a UTF-8 text file (it may be GBK or binary); 改用文本编辑器打开`，没有进入只读工作簿视图。
+- **根因**：`openDialog` 的过滤器已列出 `xlsx`，但回调走 `openTablePath` → `openTableBytes` → `dsv.Parse`，只有 `explorer.openFile` 与 `doceditor.openDocPaths` 在入口处做了 `xlsx.IsSheetFile` 分派，对话框这条路径漏了。
+- **修复**：`tablemodel.go` 的 `openTablePath` 开头分派 `xlsx.IsSheetFile(path)` → `openXlsxPath(path)`；`openTableBytes` 同样按扩展名分派 `openXlsxBytes`，避免任何调用方把工作簿字节喂给 CSV 解析器。
+- **测试**：`table_sheet_test.go` 新增 `TestTableOpenDialogPathRoutesXlsxReadOnly`（`openTablePath` 与 `openTableBytes` 对 `.xlsx` 都建只读双 Sheet tab 并切到表格页）。`go test ./internal/app -run TestTable` 全绿（3.27s）；真实文件核对 `internal/xlsx.Open`：`数采网关环境信息.xlsx`（4 sheet）、`申迪工厂 2026年4月工时统计新.xlsx`（6.8 MiB、23 sheet、11313 行）均解析成功；`人名汇总及明细统计.xlsx` 因 380 个工作表超过 `MaxSheets=64` 按上限拒绝并提示。
+- **门禁**：`budget.txt` 更新 `internal/app prod 53401 -> 53408, test 54984 -> 55014`（带注记）；`facts.md` 重生成；`./internal/archtest` 全绿；`gofmt -l` 无输出。
+- **Product discipline audit**：Goal drift: 无，仅补一处路由；Security risk: 仍走既有的只读工作簿路径与上限校验，不写回文件；Cost: 无新依赖；Delete/merge/retire list: 无；Verdict: `admit`。
