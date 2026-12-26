@@ -1,9 +1,19 @@
 package app
 
 import (
+	_ "embed"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+// logoPNG is the icon's 1024-pixel master. The sidebar and reply marks draw
+// from it rather than from the tray's small copy: the UI renderer shrinks
+// the master smoothly to whatever DPI asks for, so the mark stays sharp and
+// its rounded corners stay clear.
+//
+//go:embed resources/icon.png
+var logoPNG []byte
 
 // logoButton is the yy mark at the sidebar's bottom left: a click opens the
 // settings.

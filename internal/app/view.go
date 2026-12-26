@@ -696,7 +696,7 @@ func newApp(cfg config) *app {
 	}
 	setInterfaceLanguage(cfg.language())
 	a.ctxUsage = ui.NewMemoFunc(a.contextUsage, equalContextUsage)
-	if bmp, err := ui.DecodeBitmap(platform.TrayIcon()); err == nil {
+	if bmp, err := ui.DecodeBitmapScaled(logoPNG, 128); err == nil {
 		a.logo = bmp
 	}
 	// The explorer opens at home: the folder the user knows best.

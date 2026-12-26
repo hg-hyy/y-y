@@ -3,171 +3,120 @@ package app
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"image"
-	"image/color"
 	"image/png"
-	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
-	"yy/internal/ui/kit"
-
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 )
 
-// The icon's colors: an indigo that stands out on a light taskbar and a dark
-// one, with white letters.
-var (
-	iconFill = ui.LinearGradient{
-		From:  s.Hex("#6F68FF"),
-		To:    s.Hex("#4633D9"),
-		Angle: 135,
-		Oklab: true,
-	}
-	iconInk = s.Hex("#FFFFFF")
-)
-
-// iconView draws the icon at size DIPs: "yy" on a square of the fill, shifted
-// by dx and dy so the letters can be put in the middle of their ink.
-func iconView(size, dx, dy float32) func() {
-	k := size / 1024
-	return func() {
-		ui.Column().
-			Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
-				ui.GradientFill(iconFill)).
-			Children(func() {
-				ui.Text("yy").Style(
-					s.FontSize(548*k),
-					s.FontWeight(s.Bold),
-					s.TextColor(iconInk),
-					s.LetterSpacing(-12*k),
-					s.Translate(dx, dy),
-				)
-			})
-	}
-}
-
-// appIcon returns the icon at size pixels: the letters centered by their ink, and
-// the corners rounded away, transparent where it is not painted.
-func appIcon(size int) *image.RGBA {
-	var dx, dy float32
-	img := ui.Render(iconView(float32(size), 0, 0), size, size, 1)
-	for range 3 {
-		ox, oy := inkOffset(img)
-		if ox == 0 && oy == 0 {
-			break
-		}
-		dx += ox
-		dy += oy
-		img = ui.Render(iconView(float32(size), dx, dy), size, size, 1)
-	}
-	roundCorners(img, float32(size)*0.219)
-	return img
-}
-
-// inkOffset is how far the painted letters are from the middle of img.
-func inkOffset(img *image.RGBA) (dx, dy float32) {
-	b := img.Bounds()
-	minX, minY, maxX, maxY := b.Max.X, b.Max.Y, -1, -1
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			r, g, bl, a := img.RGBAAt(x, y).RGBA()
-			if a < 0x8000 || r < 0xd800 || g < 0xd800 || bl < 0xd800 {
-				continue
-			}
-			if x < minX {
-				minX = x
-			}
-			if y < minY {
-				minY = y
-			}
-			if x > maxX {
-				maxX = x
-			}
-			if y > maxY {
-				maxY = y
-			}
-		}
-	}
-	if maxX < 0 {
-		return 0, 0
-	}
-	cx := float32(minX+maxX+1) / 2
-	cy := float32(minY+maxY+1) / 2
-	return float32(b.Dx())/2 - cx, float32(b.Dy())/2 - cy
-}
-
-// roundCorners clears what lies outside a rounded square of radius r, with an
-// edge a pixel wide that fades, as a drawn one would.
-func roundCorners(img *image.RGBA, r float32) {
-	b := img.Bounds()
-	w, h := float32(b.Dx()), float32(b.Dy())
-	for y := 0; y < b.Dy(); y++ {
-		for x := 0; x < b.Dx(); x++ {
-			cy := float32(y) + 0.5 - h/2
-			cx := float32(x) + 0.5 - w/2
-			ox := float32(0)
-			if ax := absf(cx) - (w/2 - r); ax > 0 {
-				ox = ax
-			}
-			oy := float32(0)
-			if ay := absf(cy) - (h/2 - r); ay > 0 {
-				oy = ay
-			}
-			d := float32(math.Hypot(float64(ox), float64(oy))) - r
-			if d <= -0.5 {
-				continue
-			}
-			c := img.RGBAAt(x, y)
-			switch {
-			case d >= 0.5:
-				c = color.RGBA{}
-			default:
-				c.A = uint8(float32(c.A) * (0.5 - d))
-			}
-			img.SetRGBA(x, y, c)
-		}
-	}
-}
-
-func absf(v float32) float32 {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
-
-// TestIcon draws the icon, and writes resources/icon.png, the platform
-// layer's resources/tray.png and app.ico, which the executable embeds.
-func TestIcon(t *testing.T) {
-	if os.Getenv("YY_ICON") == "" {
-		t.Skip("set YY_ICON=1 to draw the icon")
-	}
-	sizes := []int{16, 32, 48, 64, 128, 256, 512, 1024}
-	imgs := map[int]*image.RGBA{}
-	for _, n := range sizes {
-		imgs[n] = appIcon(n)
-	}
-	if err := os.MkdirAll("resources", 0o755); err != nil {
+// TestIconAssets checks the icon files yy ships: the master and its rounded
+// corners, the executable's ico with every Windows size, and the tray's four
+// drawn sizes. Every corner must be transparent, so no shell draws black
+// there, and the tray's sizes are the ones the notification area asks for at
+// 100–200% scaling, so none of them is resampled into a blur.
+func TestIconAssets(t *testing.T) {
+	master, err := os.ReadFile(filepath.Join("resources", "icon.png"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	writePNG(t, filepath.Join("resources", "icon.png"), imgs[1024])
-	writePNG(t, filepath.Join("..", "platform", "resources", "tray.png"), imgs[32])
-	writeICO(t, filepath.Join("..", "..", "cmd", "yy", "app.ico"), imgs, []int{16, 32, 48, 64, 128, 256})
-
-	// The letters' ink, as the icon has them, and the corners.
-	dx, dy := inkOffset(imgs[1024])
-	if absf(dx) > 0.5 || absf(dy) > 0.5 {
-		t.Errorf("the letters sit %v, %v off the middle", dx, dy)
+	if len(master) > 300*1024 {
+		t.Errorf("resources/icon.png is %d bytes, want at most 300 KB", len(master))
 	}
-	for _, p := range [][2]int{{0, 0}, {1023, 0}, {0, 1023}, {1023, 1023}} {
-		if _, _, _, a := imgs[1024].At(p[0], p[1]).RGBA(); a != 0 {
-			t.Errorf("the corner at %v is not transparent: alpha %d", p, a)
+	checkCorners(t, "resources/icon.png", decodePNG(t, master), 1024)
+
+	ico, err := os.ReadFile(filepath.Join("..", "..", "cmd", "yy", "app.ico"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ico) > 120*1024 {
+		t.Errorf("cmd/yy/app.ico is %d bytes, want at most 120 KB", len(ico))
+	}
+	checkICO(t, ico)
+
+	for _, n := range []int{16, 20, 24, 32} {
+		name := filepath.Join("..", "platform", "resources", "tray-"+strconv.Itoa(n)+".png")
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkCorners(t, name, decodePNG(t, data), n)
+	}
+}
+
+// checkICO checks an ico's entries: the eight Windows sizes, bitmaps up to
+// 64 pixels and PNGs above, with clear corners in every entry.
+func checkICO(t *testing.T, data []byte) {
+	t.Helper()
+	if len(data) < 6 || binary.LittleEndian.Uint16(data[2:]) != 1 {
+		t.Fatal("cmd/yy/app.ico is not an icon file")
+	}
+	n := int(binary.LittleEndian.Uint16(data[4:]))
+	want := []int{16, 20, 24, 32, 48, 64, 128, 256}
+	if n != len(want) {
+		t.Fatalf("cmd/yy/app.ico has %d entries, want %d (%v)", n, len(want), want)
+	}
+	for i, w := range want {
+		at := 6 + 16*i
+		width := int(data[at])
+		if width == 0 {
+			width = 256
+		}
+		height := int(data[at+1])
+		if height == 0 {
+			height = 256
+		}
+		if width != w || height != w {
+			t.Errorf("cmd/yy/app.ico entry %d is %dx%d, want %dx%d", i, width, height, w, w)
+			continue
+		}
+		size := int(binary.LittleEndian.Uint32(data[at+8:]))
+		off := int(binary.LittleEndian.Uint32(data[at+12:]))
+		body := data[off : off+size]
+		isPNG := bytes.HasPrefix(body, []byte("\x89PNG\r\n\x1a\n"))
+		if isPNG != (w >= 128) {
+			t.Errorf("cmd/yy/app.ico %dpx: png=%v, want %v", w, isPNG, w >= 128)
+			continue
+		}
+		if isPNG {
+			checkCorners(t, fmt.Sprintf("cmd/yy/app.ico %dpx", w), decodePNG(t, body), w)
+			continue
+		}
+		checkDIB(t, w, body)
+	}
+}
+
+// checkDIB checks one 32bpp bitmap entry of an ico: its header, and that its
+// four corners are both transparent in alpha and clear in the mask, which
+// every shell reads.
+func checkDIB(t *testing.T, w int, body []byte) {
+	t.Helper()
+	if len(body) < 40 {
+		t.Fatalf("cmd/yy/app.ico %dpx: bitmap is truncated", w)
+	}
+	bw := int(int32(binary.LittleEndian.Uint32(body[4:])))
+	bh := int(int32(binary.LittleEndian.Uint32(body[8:]))) / 2
+	if bw != w || bh != w {
+		t.Errorf("cmd/yy/app.ico %dpx: bitmap is %dx%d", w, bw, bh)
+		return
+	}
+	const pix = 40
+	row := ((w + 31) / 32) * 4
+	mask := pix + w*w*4
+	for _, p := range [][2]int{{0, 0}, {w - 1, 0}, {0, w - 1}, {w - 1, w - 1}} {
+		x, y := p[0], p[1]
+		alpha := body[pix+((bh-1-y)*bw+x)*4+3]
+		clear := body[mask+(bh-1-y)*row+x/8]&(0x80>>(x%8)) != 0
+		if alpha != 0 || !clear {
+			t.Errorf("cmd/yy/app.ico %dpx corner (%d,%d): alpha %d, clear mask %v; want transparent",
+				w, x, y, alpha, clear)
 		}
 	}
 }
 
+// writePNG writes img to path as a PNG, for the snapshot test's pictures.
 func writePNG(t *testing.T, path string, img image.Image) {
 	t.Helper()
 	f, err := os.Create(path)
@@ -180,46 +129,28 @@ func writePNG(t *testing.T, path string, img image.Image) {
 	}
 }
 
-// writeICO writes a Windows icon of PNG-compressed images.
-func writeICO(t *testing.T, path string, imgs map[int]*image.RGBA, sizes []int) {
+// decodePNG decodes a PNG asset the test reads.
+func decodePNG(t *testing.T, data []byte) image.Image {
 	t.Helper()
-	var buf bytes.Buffer
-	write := func(v any) { _ = binary.Write(&buf, binary.LittleEndian, v) }
-	write(uint16(0))          // reserved
-	write(uint16(1))          // an icon
-	write(uint16(len(sizes))) // how many
-
-	datas := make([][]byte, len(sizes))
-	for i, n := range sizes {
-		if n <= 64 {
-			// Small icons as bitmaps with a mask, which every shell reads,
-			// and whose clear pixels are clear to those that know no alpha.
-			datas[i] = kit.DIBEntry(imgs[n])
-			continue
-		}
-		var p bytes.Buffer
-		if err := png.Encode(&p, imgs[n]); err != nil {
-			t.Fatal(err)
-		}
-		datas[i] = p.Bytes()
-	}
-	offset := 6 + 16*len(sizes)
-	for i, n := range sizes {
-		b := byte(n)
-		if n >= 256 {
-			b = 0
-		}
-		buf.Write([]byte{b, b, 0, 0})
-		write(uint16(1)) // planes
-		write(uint16(32))
-		write(uint32(len(datas[i])))
-		write(uint32(offset))
-		offset += len(datas[i])
-	}
-	for _, d := range datas {
-		buf.Write(d)
-	}
-	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
 		t.Fatal(err)
+	}
+	return img
+}
+
+// checkCorners checks that img is want by want pixels and that its four
+// corners are fully transparent.
+func checkCorners(t *testing.T, name string, img image.Image, want int) {
+	t.Helper()
+	b := img.Bounds()
+	if b.Dx() != want || b.Dy() != want {
+		t.Errorf("%s is %dx%d, want %dx%d", name, b.Dx(), b.Dy(), want, want)
+		return
+	}
+	for _, p := range [][2]int{{0, 0}, {want - 1, 0}, {0, want - 1}, {want - 1, want - 1}} {
+		if _, _, _, a := img.At(p[0], p[1]).RGBA(); a != 0 {
+			t.Errorf("%s corner (%d,%d) has alpha %d, want 0 (transparent)", name, p[0], p[1], a)
+		}
 	}
 }

@@ -3,6 +3,7 @@
 > 适用范围：yy 桌面端（Windows）、Android 遥控端、托盘、打包与文档用图。
 > 依据：仓库现有资产实测 + MyGo 打包规则（`validateIcon`、`pngToICO`/`pngToICNS`）+ Windows 图标结构。
 > 基线提交：`81585e0`。本规格不含设计稿本身，只规定"什么算合格"。
+> 2026-12-26 更新：已换用 `icon-out/` 的三叶芽资产，`TestIcon` 生成器已由 `TestIconAssets` 资产校验取代，落地细节见 §15；§1/§11 描述的是换标前的流程。
 
 ## §0 结论
 
@@ -186,3 +187,13 @@ mobile/resources/icon.png              Android 源图
 2. 把 syso 重建写进 `justfile`（`just icon`），避免下次换图标再踩。
 3. 托盘改单色 glyph（与 App 图标解耦），深/浅任务栏各验一次。
 4. 若确定用新的树叶 Logo，先按 §2/§8 出母版与 16/24 简化版，再走 §11 流程。
+
+## §15 2026-12-26 换标落地（icon-out 三叶芽）
+
+- **母版**：`internal/app/resources/icon.png`、`mobile/resources/icon.png` 换成 `icon-out/yy-icon-1024.png`（1024×1024 RGBA、223,752 B、圆角烘进 alpha；透明像素带主体色而非纯黑，缩小时四角不出黑边）。
+- **ICO**：`cmd/yy/app.ico` 换成 `icon-out/yy-icon.ico`：16/20/24/32/48/64 为 32bpp BMP（AND 掩码角落为 clear），128/256 为 PNG，8 档齐全，74,558 B（≤120 KB）。
+- **syso**：`rsrc v0.10.2` 重建 `cmd/yy/rsrc_windows_amd64.syso`：`rsrc -ico cmd\yy\app.ico -arch amd64 -o cmd\yy\rsrc_windows_amd64.syso`。
+- **托盘（通知栏不糊）**：四张按像素对齐的小图 `internal/platform/resources/tray-{16,20,24,32}.png`；`platform.TrayIcon()` 用 `GetDpiForSystem` 算出系统小图标边长（16×dpi/96），由 `trayIconAt` 取「不小于目标的最小已绘档」，系统不再缩放 32px 单图。
+- **界面 Logo**：侧栏底部 20×20 DIP（按钮 26×26）、回复头与审批/提问对话框 16×16 DIP，均改为从 1024 母版解码到 128px 的 `ui.Bitmap`（`logoPNG` + `DecodeBitmapScaled`），不再复用托盘 32px 图；任意 DPI 由渲染器从母版平滑缩小。
+- **校验**：`TestIcon` 代码生成器已删除；`internal/app/icon_test.go` 改为 `TestIconAssets`（母版/ICO 八档/托盘四档的尺寸与四角透明，BMP 同时校验 AND 掩码），`internal/platform/tray_test.go` 新增 `TestTrayIconAt`。
+- **预算**：`internal/app` prod 51893→51903；`internal/platform` prod 958→983、test 112→135（`budget.txt` 已注明）。
