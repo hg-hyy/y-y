@@ -23,7 +23,7 @@
 - **首次线上证据**：2026-12-26 查询历史时发现提交 `e0ac0ae` 的 `Test (windows-amd64)` 运行（job `160309209324`）失败于 `TestStepInlineDiffCapsAt20`（0.07s），失败时输出了包含输入框提示语的整屏 `Texts()` 列表。
 - **症状**：UI 渲染帧文本尚未包含期望的内联 diff 内容时就断言（或元素尚未可见）。
 - **根因假设**：UI 帧更新与异步快照/diff 计算完成时序不一致；属时钟敏感断言，宜改为条件等待目标文本出现。
-- **状态**：未修根因（2026-12-24 `teststudio` 计划中即列为时间相关观察项）。
+- **根因与修复**：`Tester.HasText` 是子串匹配（`strings.Contains`），测试用 `tt.HasText("21")` 断言第 21 行未显示时，撞上了窗口时间戳 `"08:21"`（失败现场 Texts 里正好有 `"08:21"`，属时钟碰撞而非截断失效）。已改为精确可访问性标签断言：`tt.Find("Quote line 20")` 必须存在、`tt.Find("Quote line 21")` 必须不存在，`-count=50` 本地连跑全过（待线上 CI 复验）。
 - **复现**：`go test ./internal/app -run '^TestStepInlineDiffCapsAt20$' -count=20 -timeout 5m`
 
 ### FLK-03 `TestVoiceLiveTranscriptionReplacesLiveTextOnFinal` — voice 录制回调数据竞争
