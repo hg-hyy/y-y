@@ -933,10 +933,10 @@
   {
     "path": "docs/small-patches-plan.md",
     "status": "todo",
-    "title": "yy 小补丁收口计划（5 项：库索引块 / YY_HOME / 发布回读 / 浏览器敏感值 / F3 口径）",
+    "title": "yy 小补丁收口计划（6 项：库索引块 / YY_HOME / 发布回读 / 浏览器敏感值 / F3 口径 / diff 行级评论）",
     "date": "2026-12-26",
     "topic": "small-patches-plan",
     "as_of": "572d83f",
-    "note": "基线 572d83f；5 项互不依赖的小补丁，来自 2026-12-25-runner-research / 2026-12-25-autotest-research 的真收益评估（项 2–5）与 TestStudio 知识型技能对照（项 1）：1 `<library>` 索引块（仅 toolsOn(\"library_add\") 且 trusted 且库非空时输出；指针行 + 门控列表 ≤8 条/≤1500 字节；只读 index.jsonl 不注入正文；默认路径字节不变）→ 2 YY_HOME 开发数据目录隔离（Dir/StateDir 跟随，sandbox/guard 保护路径自动跟随）→ 3 release.yml publish 前回读校验（资产齐全 + sha256sum -c + update json 版本一致，失败保持 draft）→ 4 browser_script 敏感输入值置空（password / one-time-code / cc-* / otp|token|secret|card，三段脚本共用 sensitiveFieldJS，goja 单测）→ 5 F3 Judge 校准验收口径（纯文档：确定性检查管行为、一致率 ≥0.8 才启用、0.6–0.8 记 unverified、异源仲裁、样本冻结）；每项含现状证据/改动点/验收标准/测试用例/门禁；尚未执行。"
+    "note": "基线 572d83f；5 项互不依赖的小补丁，来自 2026-12-25-runner-research / 2026-12-25-autotest-research 的真收益评估（项 2–5）与 TestStudio 知识型技能对照（项 1）：1 `<library>` 索引块（仅 toolsOn(\"library_add\") 且 trusted 且库非空时输出；指针行 + 门控列表 ≤8 条/≤1500 字节；只读 index.jsonl 不注入正文；默认路径字节不变）→ 2 YY_HOME 开发数据目录隔离（Dir/StateDir 跟随，sandbox/guard 保护路径自动跟随）→ 3 release.yml publish 前回读校验（资产齐全 + sha256sum -c + update json 版本一致，失败保持 draft）→ 4 browser_script 敏感输入值置空（password / one-time-code / cc-* / otp|token|secret|card，三段脚本共用 sensitiveFieldJS，goja 单测）→ 5 F3 Judge 校准验收口径（纯文档：确定性检查管行为、一致率 ≥0.8 才启用、0.6–0.8 记 unverified、异源仲裁、样本冻结）→ 6 Changes 面板行级评论 + 发回对话（来自 2026-12-25-lody-research，证据核对于 ebb139e：仅 chat 变更源启用，接线 mygo DiffState.OnGutterButton/Annotations/RenderAnnotation，行下评论存 sessions/<id>/diff-comments.json 按 ChangeID 隔离，发送到对话复用 quoteDiffLine 的 > 相对路径:行号 原文 引用格式，纯本地不同步 PR，不升 mygo 依赖）；每项含现状证据/改动点/验收标准/测试用例/门禁；尚未执行。"
   }
 ]

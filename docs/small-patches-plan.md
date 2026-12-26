@@ -1,7 +1,7 @@
-# yy 小补丁收口计划（5 项，基线 `572d83f`）
+# yy 小补丁收口计划（6 项，基线 `572d83f`）
 
 - **日期**：2026-12-26 · **基线**：`572d83f`（`main`） · **状态**：todo（未执行）
-- **来源**：`2026-12-25-runner-research.md`、`2026-12-25-autotest-research.md` 的真收益评估（项 2–5）+ TestStudio 知识型技能对照（项 1）
+- **来源**：`2026-12-25-runner-research.md`、`2026-12-25-autotest-research.md` 的真收益评估（项 2–5）+ TestStudio 知识型技能对照（项 1）+ `2026-12-25-lody-research.md`（项 6，证据核对于 `ebb139e`）
 - **证据分级**：`【源码】` 读过实现与行号；`【实测】` 本机命令结果；`【推断】` 未验证
 
 ## 0. 总览
@@ -13,8 +13,9 @@
 | 3 | 发布回读校验 | 资产缺失/哈希不符时不发正式版 | `.github/workflows/release.yml` + `scripts/test_scripts.py` | 1 个步骤 + 1 条断言 | 低（低频、失败后果高） | 无 |
 | 4 | 浏览器快照/回填的敏感输入值置空 | OTP/卡号/token 不再随快照外发 | `internal/runtime/browser_script.go` | 约 30 行 + 测试 | 低 | 无 |
 | 5 | F3 Judge 校准验收口径 | 判定方法论落地，不新增功能 | `docs/2026-12-24-remaining-work-plan.md` | 纯文档 | 无 | 无 |
+| 6 | Changes 面板行级评论 + 发回对话 | 对 agent 改动逐行留意见，一键带引用回到输入框 | `internal/app/diffcomments.go`（新）+ `diffview.go` + `inlinediff.go` | 约 200 行 + 测试 | 低（仅 chat 源启用，无评论时渲染不变） | 无 |
 
-执行顺序建议：1 → 2 → 3 → 4 → 5；每项独立提交，互不依赖，可单独取消。
+执行顺序建议：1 → 2 → 3 → 4 → 5 → 6；每项独立提交，互不依赖，可单独取消。
 
 ## 1. 通用门禁（每项都要过）
 
@@ -217,15 +218,93 @@
 
 ---
 
-## 7. 不做清单
+## 7. 项 6：Changes 面板行级评论 + 发回对话
+
+### 现状（证据）
+
+- 右侧 Diff/Changes 面板的详情走 `diffViewer`（`internal/app/diffview.go:407`）：mygo `editor.DiffView(d)` 只读渲染，`DiffState` 没设任何交互钩子；`internal/app` 里没有 `OnGutterButton` / `Annotations` / `RenderAnnotation` / `LineSelection` 的引用。【源码】
+- 聊天内联 diff（`internal/app/inlinediff.go:311`）已有「点行引用」：`quoteDiffLine`（:365）把 `> path:line text` 追加到 composer 末尾（相对 chat root，`quoteFilePath` :388；>200 字截断为 200 + `…`）；测试 `TestQuoteDiffLine`（`inlinediff_test.go:175`）。【源码】
+- mygo（go.mod 钉 `mygo@v1.0.0-beta.13.0.20261215151100-922687f5b0d8`）`ui/editor/diffview.go` 已提供：`OnGutterButton func(DiffLineRange)`（:122，悬停行号槽出 +，点击回调）、`Annotations []DiffAnnotation` + `RenderAnnotation`（:127-128，行下注释位，`Height` DIP、`Key` 保元素跨行移动）、`DiffAnnotation{Side, Line, Height, Key}`（:300，`Line` 从 0）、`DiffSide` = `DiffOld`/`DiffNew`（:283）。不用改 mygo、不升依赖，只接线。【源码】
+- 聊天目录 `sessions/<id>/`（`chatDir`，`internal/app/context.go:88`），已有子目录记录先例（`sessions/<id>/research/`，`research_record.go`）。【源码】
+
+### 目标
+
+- 仅 chat 变更源（`hunkActions` / `diffGitSig().src == srcChat`）：Diff 面板查看器行号槽点 +，在该行下方开评论框；保存后评论显示在行下，同一行多条按添加顺序叠放。
+- 每条评论可「发送到对话」、整个文件可「全部发送到对话」：把 `> 相对路径:行号 原文` 引用行 + 评论正文追加进 composer（复用 `quoteFilePath` 与 200 字截断），不自动发送。
+- 评论随 chat 存 `sessions/<id>/diff-comments.json`（原子写，load 失败按空处理），key = `ChangeID` + 相对路径 + side + 行号：不同版本（v1→v2 与 v2→v3）同路径同行的评论互不串。
+- git 只读源（工作区/暂存/HEAD/分支/对比）不出 + 按钮、不渲染评论，也不落盘。
+- 纯本地：不写 git、不调 `gh`、不同步 PR/MR。
+
+### 设计
+
+评论记录：
+
+```
+{"id":"dc-1","file":"internal/app/x.go","change_id":"...","side":"new","line":11,"text":"…","at":"2026-12-26T08:00:00+08:00"}
+```
+
+- `line` 从 0（与 mygo `DiffAnnotation.Line` / `DiffLineRange.Start` 一致）；引用行里显示 1-based（+1，与 `quoteDiffLine` 一致）。
+- 注释高度：单行输入框 34 DIP；纯文本展示每 60 字一行、上下各 6 DIP；`Key` = 评论 ID。
+- 发送格式（多条按 side 再按行号升序，空行分隔）：
+
+```
+> internal/app/x.go:12  return nil
+这里应该先判 err
+```
+
+- 发送后评论保留（不自动清除），由用户点删除。
+
+### 改动点
+
+| 文件 | 改动 |
+|---|---|
+| `internal/app/diffcomments.go`（新，≤200 行） | `diffComment`、`diffCommentStore`（load/save）、`annotationsFor(change diffChange, comments []diffComment) []editor.DiffAnnotation`、`commentQuoteText(...)`、`commentHeight(text)`、新增/删除/发送动作 |
+| `internal/app/diffview.go` | `diffViewer`：chat 源且 `hunkActions` 时设 `d.OnGutterButton`、`d.Annotations`、`d.RenderAnnotation`（约 15 行）；文件头注释补一句 |
+| `internal/app/inlinediff.go` | 从 `quoteDiffLine` 抽出 `quoteLineRef(root, path string, line int, text string) string`，内联 diff 与评论发送共用（行为不变，`TestQuoteDiffLine` 仍绿） |
+| `internal/app/diffcomments_test.go`（新） | C-T1–C-T8 |
+| `internal/archtest/testdata/budget.txt` | `internal/app` 上调 + 注释 |
+| `docs/handover-log.md` | 追加小节 |
+
+### 验收标准
+
+- chat 源点某行 + → 行下出输入框；保存后该行下显示评论；重开面板/重启后仍在（读 `diff-comments.json`）。
+- v1→v2 的评论不出现在 v2→v3 的同路径同行（按 `ChangeID` 隔离）。
+- 「发送到对话」后 composer 含 `> 相对路径:行号 原文` 与评论正文，不自动发送；>200 字原文截断；多条按行号升序、空行分隔。
+- git 只读源：`a.diffState.OnGutterButton == nil` 且 `Annotations` 为空；不写 `diff-comments.json`。
+- 无评论时 diff 渲染与改动前一致（`Annotations` 为空、不设 `RenderAnnotation`）；mygo 版本不变；`go test ./internal/app`、archtest 全绿。
+
+### 测试用例
+
+| 编号 | 步骤 | 预期 |
+|---|---|---|
+| C-T1 | 无评论 | `annotationsFor` 返回 nil |
+| C-T2 | 1 条 `{side:"new", line:11}` | 1 个 annotation：`Side==DiffNew`、`Line==11`、`Height>0`、`Key==id` |
+| C-T3 | 同行 2 条 | 2 个 annotation，同 Side/Line，顺序 = 添加顺序 |
+| C-T4 | 存 → 读往返（`diff-comments.json`） | 字段/顺序/ID 一致；文件损坏时按空处理不 panic |
+| C-T5 | `commentQuoteText` 1 条，原文 >200 字 | 首行 `> x.go:12 ` + 200 字 + `…`，次行评论正文 |
+| C-T6 | 同文件 3 条（行 30/12/12） | 升序 12、12、30；空行分隔；末尾换行 |
+| C-T7 | git 只读源打开 `diffViewer` | `a.diffState.OnGutterButton == nil`，`Annotations` 空 |
+| C-T8 | 删除一条评论 | store 少一条、文件更新、annotations 相应减少 |
+
+### 风险与边界
+
+- mygo `Annotations` 在 split 视图另一侧留空（mygo 既有行为）→ 接受，不自定义布局。
+- 行号漂移：评论绑在 `ChangeID` 上，同一变更内文件不变；撤销（`Undone`）后该变更详情不渲染，评论保留不显示。
+- 只做「评论 + 发回对话」；`@` 引用评论、PR/MR 同步、多人协作、`npx lody review` 式 HTML 报告都不做。
+
+---
+
+## 8. 不做清单
 
 - GAP-08/19（另立项）、E3/E4/E5、GAP-14/16/17/21、表格面板、agent-desktop、release 人工项（打 tag、真机走查）。
 - 不新增「知识型技能」/ SOP / 意图路由（见 2026-12-25 调研评估与 TestStudio 对照结论）。
 - 不引入新依赖（goja 已在 `go.mod`）。
+- 项 6 的 PR/MR 同步、评论 `@` 引用、HTML 审查报告、预览元素级批注（另评估，见 `2026-12-25-lody-research.md` §6）。
 
-## 8. 未验证
+## 9. 未验证
 
 1. 项 1 的 `gateTerms` 与 memory 完全同分需实施时对照 `internal/memory/gate.go` 逐行核对（本计划只定了口径）。
 2. 项 3 的 release 资产名以实际 `gh release view` 为准（本计划依据 `docs/release.md` 的清单）。
 3. 项 4 的 goja 测试需确认 `browser_script.go` 的常量在同包测试中可直接取用。
 4. 项 2 的 `YY_HOME` 对低完整性 profile 的优先级（本计划定为 `YY_HOME` 优先），实施时确认 `lowActive()` 分支无副作用。
+5. 项 6 的 mygo 注释位在 yy 面板里的实际高度/焦点行为需实机走查（headless 测试只覆盖纯函数与 `DiffState` 字段）。
