@@ -400,14 +400,21 @@ func onOff(v bool) string {
 	return tr("off", "关")
 }
 
-// convMeta reads the chat's transcript meta, from its open store or from
-// disk, without making a store when there is none.
+// convMeta reads the chat's transcript meta, from its open store or from the
+// copy kept on the chat, without making a store when there is none. The
+// sidebar meter asks for it on every render and on every clock tick, so a
+// chat without an open store is read from disk once and remembered on the
+// chat: reading and verifying meta.json per row per tick froze the window
+// for seconds as a turn started.
 func (a *app) convMeta(c *conversation) (transcript.Meta, bool) {
 	if c == nil {
 		return transcript.Meta{}, false
 	}
 	if c.store != nil {
 		return c.store.MetaCopy(), true
+	}
+	if c.hasMeta {
+		return c.meta, true
 	}
 	if c.sid == "" {
 		return transcript.Meta{}, false
@@ -420,6 +427,7 @@ func (a *app) convMeta(c *conversation) (transcript.Meta, bool) {
 	if err != nil {
 		return transcript.Meta{}, false
 	}
+	c.meta, c.hasMeta = m, true
 	return m, true
 }
 

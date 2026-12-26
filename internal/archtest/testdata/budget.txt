@@ -621,7 +621,12 @@ cmd/yyrelay 142 70
 # and the model list exports to and imports from JSON without API keys
 # (modelio.go, modeldialog.go) while the preset row leaves the editor
 # (modelpresets.go -> modelprobe.go); with tests.
-internal/app 54321 55582
+# internal/app prod 54321 -> 54359, test 55582 -> 55657: sending no longer
+# stalls - the sidebar meter keeps a chat's meta on the chat instead of
+# reading and verifying meta.json per row per clock tick (conversation.meta,
+# convMeta), the model window is read without waiting on prepare (atomic
+# window), and the first prompt resolves its folder once; with tests.
+internal/app 54359 55657
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1426,7 +1431,8 @@ internal/snapshot 1524 1157
 # AskUserInput gain multi_select, with inputs_test.go.
 # internal/tools test 3209 -> 3431: deterministic stub ripgrep via test binary re-exec so search/script coverage does not depend on host rg installation
 # internal/tools prod 3891 -> 3901: History.MarkUndone exports the existing markUndone so a rewind that restored a snapshot marks that turn's saved copies used without restoring them again.
-internal/tools 3901 3431
+# internal/tools prod 3901 -> 3927, test 3431 -> 3473: GitRoot checks for a .git entry above the folder before starting git (hasGitEntry), with tests.
+internal/tools 3927 3473
 # internal/toolsurface: new leaf package holding the tool group table (core,
 # browser, desktop, memory, remote, script, install, research, gateway), the
 # mount order and the options that enable groups, with groups_test.go.

@@ -23,11 +23,14 @@ func (a *app) firstPrompt(c *conversation, store *transcript.Store, text string)
 	if a.approval != nil && a.mode() == approval.Unsafe {
 		return text
 	}
-	block := a.contextBlockFor(c, text)
+	// The folder is resolved once: the block and the memory notes it listed
+	// are both read from it, and asking git for the root is not free.
+	f := a.folderFor(c)
+	block := a.contextBlockAt(f, text)
 	if block == "" {
 		return text
 	}
-	a.recordMemoryInjected(store, c, text)
+	a.recordMemoryInjected(store, f, text)
 	return block + text
 }
 
@@ -161,7 +164,12 @@ func (a *app) contextBlock(c *conversation) string {
 // contextBlockFor is contextBlock with the chat's opening message: the
 // <memory> block lists only the notes that match query (zero-injection gate).
 func (a *app) contextBlockFor(c *conversation, query string) string {
-	f := a.folderFor(c)
+	return a.contextBlockAt(a.folderFor(c), query)
+}
+
+// contextBlockAt is contextBlockFor for a folder already resolved, so a
+// caller that needs the folder as well asks git and the shell only once.
+func (a *app) contextBlockAt(f folderInfo, query string) string {
 	shell := ""
 	if sh, err := a.shell(); err == nil {
 		shell = sh.Label()

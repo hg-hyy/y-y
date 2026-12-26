@@ -34,6 +34,12 @@ type conversation struct {
 	turns  []*turn
 	// store is the chat's transcript, made when its first message is sent.
 	store *transcript.Store
+	// meta caches the chat's meta.json for a chat without an open store: the
+	// sidebar meter reads it on every render and clock tick, and must not
+	// read and verify the file from disk each time. It is filled when the
+	// chat is restored and whenever meta.json is written.
+	meta    transcript.Meta
+	hasMeta bool
 	// lock is this process's exclusive lock on the chat's folder, held while
 	// the chat is on show or running; storeErr says why it could not be
 	// opened.

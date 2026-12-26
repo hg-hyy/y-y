@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/microsoft/agent-framework-go/agent"
@@ -62,8 +63,11 @@ type model struct {
 	// compactor is the fallback summary, built with the agent's client.
 	compactor *compact.Compactor
 	// window is the model's context window from the price table; 0 when the
-	// model is unknown.
-	window int
+	// model is unknown. It is atomic: the UI reads it on every render and
+	// clock tick, and must not wait for prepare, which holds mu while it
+	// builds the agent and asks each MCP server for its tools over the
+	// network.
+	window atomic.Int64
 	// reads keeps each chat's read set for the write-before-read rule
 	// (readsets.go).
 	reads readSetStore
@@ -210,7 +214,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 		ProtectTurns:     m.cfg.Compaction.ProtectTurns,
 	}, summarizer(client, m.cfg.Model))
 	m.clampLearnedLimit()
-	m.window = modelWin
+	m.window.Store(int64(modelWin))
 	m.mcp = mcpClient
 	m.skills = skillsProv
 	m.memory = memory
@@ -224,11 +228,11 @@ func modelWindow(name string) int {
 	return models.Load().ContextWindow(name)
 }
 
-// getWindow returns the model's context window.
+// getWindow returns the model's context window. It does not take mu: the
+// sidebar meter asks for it on every render and tick, while a run starting
+// holds mu for the whole of prepare.
 func (m *model) getWindow() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.window
+	return int(m.window.Load())
 }
 
 // memoryDir is where the file memory extension keeps its files:
@@ -346,7 +350,7 @@ func (m *model) reset(cfg config) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.cfg = cfg
-	m.window = cfg.contextWindow()
+	m.window.Store(int64(cfg.contextWindow()))
 	m.agent = nil
 	m.sessions = nil
 	m.closeResources()
@@ -370,7 +374,7 @@ func (m *model) setContextWindow(override int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.cfg.ContextWindow = override
-	m.window = m.cfg.contextWindow()
+	m.window.Store(int64(m.cfg.contextWindow()))
 	m.agent = nil
 	m.closeResources()
 }

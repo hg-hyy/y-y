@@ -532,7 +532,7 @@ func newApp(cfg config) *app {
 	layout := cfg.Window.Normalized()
 	a := &app{
 		cfg:              cfg,
-		model:            model{cfg: cfg, window: cfg.contextWindow()},
+		model:            model{cfg: cfg},
 		convs:            ui.NewSignalFunc[[]*conversation](nil, nil),
 		active:           ui.NewSignal(0),
 		sidebar:          ui.NewSignal(!layout.SidebarClosed),
@@ -700,6 +700,7 @@ func newApp(cfg config) *app {
 		todoOpen:          ui.NewSignal(false),
 	}
 	a.tables = newTableHub(a)
+	a.model.window.Store(int64(cfg.contextWindow()))
 	setInterfaceLanguage(cfg.language())
 	a.ctxUsage = ui.NewMemoFunc(a.contextUsage, equalContextUsage)
 	if bmp, err := ui.DecodeBitmapScaled(logoPNG, 128); err == nil {

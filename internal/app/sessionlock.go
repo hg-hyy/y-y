@@ -61,6 +61,7 @@ func (a *app) ensureStore(c *conversation) *transcript.Store {
 	c.storeErr = nil
 	c.store = st
 	st.SetMeta(func(m *transcript.Meta) { a.fillMeta(c, m) })
+	c.meta, c.hasMeta = st.MetaCopy(), true
 	return st
 }
 
@@ -124,6 +125,11 @@ func closeStore(c *conversation) {
 	if c == nil {
 		return
 	}
+	if c.store != nil {
+		// Keep the meta the store held, so the sidebar meter of a chat
+		// without a store still shows what was last written.
+		c.meta, c.hasMeta = c.store.MetaCopy(), true
+	}
 	releaseStoreLock(c)
 	c.store = nil
 }
@@ -174,6 +180,7 @@ func (a *app) persistMeta(c *conversation) {
 	}
 	if c.store != nil && c.lock != nil {
 		c.store.SetMeta(func(m *transcript.Meta) { a.fillMeta(c, m) })
+		c.meta, c.hasMeta = c.store.MetaCopy(), true
 		return
 	}
 	if c.sid == "" {
@@ -201,4 +208,5 @@ func (a *app) persistMeta(c *conversation) {
 		return
 	}
 	st.SetMeta(func(m *transcript.Meta) { a.fillMeta(c, m) })
+	c.meta, c.hasMeta = st.MetaCopy(), true
 }

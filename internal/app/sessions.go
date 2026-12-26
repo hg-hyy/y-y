@@ -94,6 +94,8 @@ func (a *app) restoreSessions() {
 			worktreeBase:   restoredWorktreeBranch(info.ID, info.Meta.Worktree, info.Meta.WorktreeBase),
 			running:        ui.NewSignal(false),
 			finished:       ui.NewSignal(info.Meta.Turn > 0),
+			meta:           info.Meta,
+			hasMeta:        true,
 		})
 	}
 	a.convs.Set(restored)
@@ -269,6 +271,8 @@ func (a *app) forkChat() {
 		began:    time.Now(),
 		running:  ui.NewSignal(false),
 		finished: ui.NewSignal(info.Meta.Turn > 0),
+		meta:     info.Meta,
+		hasMeta:  true,
 	}
 	a.convs.Update(func(cs []*conversation) []*conversation {
 		return append([]*conversation{nc}, cs...)

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,12 @@ import (
 // a repository's own config cannot run a command just by being looked at.
 func GitRoot(dir string) string {
 	if strings.TrimSpace(dir) == "" {
+		return ""
+	}
+	// A folder with no .git entry anywhere above it is not in a work tree:
+	// say so without starting git, which costs about 0.1s on Windows and
+	// runs on the UI thread whenever a chat's folder is resolved.
+	if !hasGitEntry(dir) {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -33,4 +40,23 @@ func GitRoot(dir string) string {
 		root = abs
 	}
 	return filepath.Clean(root)
+}
+
+// hasGitEntry reports whether dir or any folder above it holds a .git entry,
+// a folder for a repository or a file for a worktree or submodule.
+func hasGitEntry(dir string) bool {
+	p := filepath.Clean(dir)
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(p, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Clean(filepath.Dir(p))
+		if parent == p {
+			return false
+		}
+		p = parent
+	}
 }

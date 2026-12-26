@@ -98,11 +98,10 @@ func nonNegative(n int64) int64 {
 // <memory> block lists, so the retrieval-hit metric knows what was in front
 // of the model. The block is gated on the opening message: only the notes
 // that match it are listed and recorded.
-func (a *app) recordMemoryInjected(store *transcript.Store, c *conversation, query string) {
+func (a *app) recordMemoryInjected(store *transcript.Store, f folderInfo, query string) {
 	if store == nil || !a.cfg.memoryOn() {
 		return
 	}
-	f := a.folderFor(c)
 	if !f.trusted {
 		return
 	}
