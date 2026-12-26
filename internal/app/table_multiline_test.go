@@ -39,7 +39,7 @@ func TestTableMultilineProtectionAndDelayedClickEdit(t *testing.T) {
 	}
 }
 
-func TestTableTopBarSaveAndHoverClose(t *testing.T) {
+func TestTableTopBarSaveAndAlwaysVisibleClose(t *testing.T) {
 	a, h := tableTestApp(t)
 	p := filepath.Join(t.TempDir(), "bar.csv")
 	if err := os.WriteFile(p, []byte("H1,H2\nv1,v2\n"), 0o644); err != nil {
@@ -79,16 +79,12 @@ func TestTableTopBarSaveAndHoverClose(t *testing.T) {
 	if err != nil || string(data) != "H1,H2\nsaved-via-btn,v2\n" {
 		t.Fatalf("saved file mismatch: %q err=%v", data, err)
 	}
-	// The close button shows while the pointer is over the tab.
-	if _, ok := tt.Find("Close bar.csv"); ok {
-		t.Fatal("close button visible before hovering the tab")
+	// The close button always shows, without hovering the tab.
+	if _, ok := tt.Find("Close bar.csv"); !ok {
+		t.Fatal("close button not visible without hovering the tab")
 	}
-	if err := tt.Hover("bar.csv"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 	if err := tt.Click("Close bar.csv"); err != nil {
-		t.Fatalf("hover close button missing: %v", err)
+		t.Fatalf("close button missing: %v", err)
 	}
 	tt.Frame()
 	if len(h.tabs.Peek()) != 0 {

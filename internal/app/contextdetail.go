@@ -231,12 +231,16 @@ func (a *app) contextDetailMessages() {
 }
 
 // contextDetailMCP lists the configured MCP servers, whether each is on and
-// how it connects, with the way to the settings that change them.
+// how it connects, with the mount state and the way to the settings that
+// change them on top.
 func (a *app) contextDetailMCP() {
 	cfg := a.cfgCopy()
-	detailNote(tr("Source: config.json in your yy folder. Change servers in Settings.",
-		"来源：用户 yy 目录的 config.json。修改请到设置。"))
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+	mount := tr("off", "关")
+	if cfg.MCP.mountTools() {
+		mount = tr("on", "开")
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Text(tr("Mount MCP tools: ", "挂载 MCP 工具：")+mount).Style(s.FontSize(11.5), s.TextColor(fgText))
 		ui.Button(tr(contextDetailOpenSettings, "打开设置")).OnClick(a.contextOpenSettings)
 	})
 	names := mcpServerNames(cfg.MCPServers)
@@ -260,50 +264,30 @@ func (a *app) contextDetailMCP() {
 			ui.Text(kind).Style(s.FontSize(10.5), s.TextColor(fgFaint))
 		})
 	}
-	mount := tr("off", "关")
-	if cfg.MCP.mountTools() {
-		mount = tr("on", "开")
-	}
-	detailNote(tr("Mount MCP tools: ", "挂载 MCP 工具：") + mount)
 }
 
-// contextDetailSkills lists the skills this chat's folders offer, where each
-// came from and whether it enters the model's context, with the way to the
-// settings that change the provider.
+// contextDetailSkills lists the skills this chat's folders offer with the
+// provider state and the way to the settings that change it on top.
 func (a *app) contextDetailSkills() {
 	cfg := a.cfgCopy()
-	detailNote(tr("Source: your yy folder and, in a trusted project, its .agents/skills and .yy/skills folders.",
-		"来源：用户 yy 目录，以及受信任项目的 .agents/skills 与 .yy/skills 目录。"))
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+	prov := tr("off", "关")
+	if cfg.Skills.provider() {
+		prov = tr("on", "开")
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Text(tr("Skills provider: ", "技能提供器：")+prov).Style(s.FontSize(11.5), s.TextColor(fgText))
 		ui.Button(tr(contextDetailOpenSettings, "打开设置")).OnClick(a.contextOpenSettings)
 	})
 	list := a.skillsFor(a.cur)
 	if len(list) == 0 {
 		detailNote(tr("No skills found for this chat's folders.", "当前聊天文件夹没有技能。"))
 	}
-	f := a.folderFor(a.cur)
-	userRoot := filepath.Clean(f.userSkills())
 	for _, sk := range list {
-		source := tr("project", "项目")
-		if userRoot != "." && strings.HasPrefix(filepath.Clean(sk.Path), userRoot+string(filepath.Separator)) {
-			source = tr("user", "用户")
-		}
-		if !sk.ModelInvocation {
-			source += tr(" · not in the model context", " · 不进入模型上下文")
-		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-				ui.Text(sk.Name).Style(s.FontSize(11.5), s.TextColor(fgText))
-				ui.Text("· "+source).Style(s.FontSize(11), s.TextColor(fgMuted))
-			})
+			ui.Text(sk.Name).Style(s.FontSize(11.5), s.TextColor(fgText))
 			ui.Text(sk.Path).Style(s.FontSize(10), s.TextColor(fgFaint))
 		})
 	}
-	prov := tr("off", "关")
-	if cfg.Skills.provider() {
-		prov = tr("on", "开")
-	}
-	detailNote(tr("Skills provider: ", "技能提供器：") + prov)
 }
 
 // contextOpenSettings closes the panel and opens the Model page of the

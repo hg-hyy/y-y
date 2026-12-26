@@ -255,6 +255,32 @@ func TestTableOpenCSVShowsCellsWithoutTabSwitch(t *testing.T) {
 	}
 }
 
+func TestTableCSVGridShowsDefaultExtentLikeExcel(t *testing.T) {
+	a, h := tableTestApp(t)
+	path := writeTempCSV(t, "small.csv", "name,qty\napples,3\noranges,5\n")
+	a.openFile(path)
+	tb := h.activeTab()
+	if tb == nil || tb.readOnly {
+		t.Fatalf("csv tab is not editable: %+v", tb)
+	}
+	ids := tb.rowsSig.Peek()
+	if len(ids) != gridMinRows || !isFillerRow(ids[len(ids)-1]) || tb.gridRowNumber(ids[len(ids)-1]) != gridMinRows {
+		t.Fatalf("csv grid rows = %d (last %d), want %d with blank rows to the bottom", len(ids), tb.gridRowNumber(ids[len(ids)-1]), gridMinRows)
+	}
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
+	if _, ok := tt.Find("Z"); !ok {
+		t.Fatalf("csv grid does not show column Z: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("Save"); !ok {
+		t.Fatal("Save button missing for an editable CSV tab")
+	}
+	if !tt.HasText("apples") || !tt.HasText("oranges") {
+		t.Fatalf("csv cells not shown: %v", tt.Texts())
+	}
+}
+
 func TestTableOpenDialogPathRoutesXlsxReadOnly(t *testing.T) {
 	a, h := tableTestApp(t)
 	path := writeTempXLSX(t, "words.xlsx", testBookFiles(testSalesRows, testNotesRows))

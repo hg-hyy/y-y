@@ -70,7 +70,6 @@ type tableHub struct {
 	promptTitle    *ui.Signal[string]
 	promptTarget   promptTarget
 	closeTarget    uint64
-	hoverTab       *ui.Signal[uint64]
 	readClipboard  func() string
 	writeClipboard func(string) error
 }
@@ -80,7 +79,6 @@ func newTableHub(a *app) *tableHub {
 		app:         a,
 		tabs:        ui.NewSignalFunc[[]*tableTab](nil, nil),
 		active:      ui.NewSignal(uint64(0)),
-		hoverTab:    ui.NewSignal(uint64(0)),
 		promptKind:  ui.NewSignal(""),
 		promptText:  ui.NewSignal(""),
 		promptTitle: ui.NewSignal(""),
@@ -267,9 +265,6 @@ func (h *tableHub) closeTab(id uint64, discard bool) bool {
 	if target.timer != nil {
 		target.timer.Stop()
 	}
-	if h.hoverTab.Peek() == id {
-		h.hoverTab.Set(0)
-	}
 	if h.active.Peek() == id {
 		if len(list) > 0 {
 			next := list[min(idx, len(list)-1)]
@@ -298,9 +293,9 @@ func parseColID(id string) int {
 }
 
 // sortedRowIDs returns row IDs in view order for the current sort setting.
-// A read-only sheet gets blank filler rows out to the grid's default height
-// after its own rows, so the grid reads as a full sheet; filler IDs sit far
-// above any row ID a document hands out.
+// Every table gets blank filler rows out to the grid's default height after
+// its own rows, so the grid reads as a full sheet like Excel; filler IDs sit
+// far above any row ID a document hands out.
 func sortedRowIDs(t *tableTab, s ui.SortOrder) []uint64 {
 	ids := make([]uint64, len(t.doc.Rows))
 	for i, r := range t.doc.Rows {
@@ -324,7 +319,7 @@ func sortedRowIDs(t *tableTab, s ui.SortOrder) []uint64 {
 			ids[i] = t.doc.Rows[idx].ID
 		}
 	}
-	if t.readOnly && len(ids) < gridMinRows {
+	if len(ids) < gridMinRows {
 		real := len(t.doc.Rows)
 		for k := len(ids); k < gridMinRows; k++ {
 			ids = append(ids, fillerRowBase+uint64(k-real))

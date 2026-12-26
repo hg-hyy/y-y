@@ -96,8 +96,7 @@ func (a *app) tablePanel() {
 }
 
 // tableTabRow is one table tab in the top bar: the file's name, a dot while
-// it has unsaved changes, and a close button that shows while the pointer is
-// over the tab.
+// it has unsaved changes, and a close button that always shows.
 func (h *tableHub) tableTabRow(t *tableTab) {
 	ui.Row().Style(style.Align(style.Center), style.Radius(7),
 		style.Background(func() style.Color {
@@ -105,14 +104,7 @@ func (h *tableHub) tableTabRow(t *tableTab) {
 				return bgFieldHover
 			}
 			return style.Transparent
-		})).
-		OnHover(func(in bool) {
-			if in {
-				h.hoverTab.Set(t.id)
-			} else if h.hoverTab.Peek() == t.id {
-				h.hoverTab.Set(0)
-			}
-		}).Children(func() {
+		})).Children(func() {
 		ui.ButtonBase().Label(func() string { return tableTabLabel(t) }).Tooltip(t.path).
 			OnClick(func() { h.focusTab(t) }).
 			Style(style.Height(24), style.Padding(0, 8), style.Radius(7), style.Cursor(style.CursorPointer),
@@ -123,13 +115,11 @@ func (h *tableHub) tableTabRow(t *tableTab) {
 				ui.Box().Style(style.Width(5), style.Height(5), style.Radius(3), style.MarginLeft(2), style.Background(fgAccent))
 			}, nil)
 		})
-		ui.Show(func() bool { return h.hoverTab.Get() == t.id }, func() {
-			ui.ButtonBase().Label(tr("Close ", "关闭 ")+filepath.Base(t.path)).Tooltip(tr("Close table", "关闭表格")).
-				OnClick(func() { h.closeTab(t.id, false) }).
-				Style(style.Width(20), style.Height(20), style.Radius(6), style.Cursor(style.CursorPointer),
-					style.Hover(style.Background(bgField))).
-				Children(func() { ui.Icon(kit.CloseIcon).Style(style.FontSize(10), style.TextColor(fgMuted)) })
-		}, nil)
+		ui.ButtonBase().Label(tr("Close ", "关闭 ")+filepath.Base(t.path)).Tooltip(tr("Close table", "关闭表格")).
+			OnClick(func() { h.closeTab(t.id, false) }).
+			Style(style.Width(20), style.Height(20), style.Radius(6), style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(bgField))).
+			Children(func() { ui.Icon(kit.CloseIcon).Style(style.FontSize(10), style.TextColor(fgMuted)) })
 	})
 }
 
@@ -278,7 +268,7 @@ func cellInBlock(t *tableTab, id uint64, col int) bool {
 
 func buildTableGrid(h *tableHub, t *tableTab) {
 	ncols := len(t.doc.Header)
-	if t.readOnly && ncols < gridMinCols {
+	if ncols < gridMinCols {
 		ncols = gridMinCols
 	}
 	cols := make([]ui.TableColumn, 0, ncols+1)
@@ -288,15 +278,15 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 		RowHeader: true, Fixed: true,
 	})
 	for i := 0; i < ncols; i++ {
-		title := ""
+		title := sheetColName(i)
 		if i < len(t.doc.Header) {
 			title = t.doc.Header[i]
-		}
-		if title == "" {
-			if t.readOnly {
-				title = sheetColName(i)
-			} else {
-				title = tr("Column ", "列 ") + strconv.Itoa(i+1)
+			if title == "" {
+				if t.readOnly {
+					title = sheetColName(i)
+				} else {
+					title = tr("Column ", "列 ") + strconv.Itoa(i+1)
+				}
 			}
 		}
 		cols = append(cols, ui.TableColumn{Title: title, ID: colID(i), Width: 150, MinWidth: 60, Sortable: true})
@@ -340,10 +330,8 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 		}
 		if isFillerRow(id) || c >= len(t.doc.Header) {
 			// Blank cells out to the sheet's default extent: bordered and
-			// empty, read-only tabs only.
-			if t.readOnly {
-				gridCell(id, col, lastCol, func() {})
-			}
+			// empty on every table, as a spreadsheet shows them.
+			gridCell(id, col, lastCol, func() {})
 			return
 		}
 		ri := t.doc.RowIndex(id)
@@ -390,6 +378,12 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 			m.Item(tr("Insert row below", "在下方插入行")).OnClick(func() { h.insertRow(t, true) })
 			return
 		}
+		if c >= len(t.doc.Header) {
+			// A blank column beyond the table: the only edit it takes is
+			// adding a column at the end.
+			m.Item(tr("Insert column", "插入列")).OnClick(func() { h.insertCol(t, len(t.doc.Header)) })
+			return
+		}
 		m.Item(tr("Insert column left", "在左侧插入列")).OnClick(func() { h.insertCol(t, c) })
 		m.Item(tr("Insert column right", "在右侧插入列")).OnClick(func() { h.insertCol(t, c+1) })
 		m.Item(tr("Rename column…", "重命名列…")).OnClick(func() { h.startRenameCol(t, c) })
@@ -397,28 +391,25 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 	}).
 		CellMenu(func(m *ui.Menu, id uint64, col int) {
 			c := col - 1
+			ri := t.doc.RowIndex(id)
+			real := ri >= 0 && c >= 0 && c < len(t.doc.Header)
 			m.Item(tr("Copy cell", "复制此单元格")).OnClick(func() {
-				ri := t.doc.RowIndex(id)
-				if ri >= 0 && c >= 0 && c < len(t.doc.Header) {
+				if real {
 					_ = h.writeClipboard(t.doc.Rows[ri].Cells[c])
 				}
 			})
-			if t.readOnly {
+			if t.readOnly || !real {
 				return
 			}
 			m.Item(tr("Paste here", "粘贴到此单元格")).OnClick(func() {
-				if c >= 0 {
-					_ = h.pasteClipboard(t, id, c)
-				}
+				_ = h.pasteClipboard(t, id, c)
 			})
-			if c >= 0 {
-				m.Item(tr("Edit multiline…", "多行编辑…")).OnClick(func() { h.startEditCell(t, id, c) })
-				m.Item(tr("Clear cell", "清空此单元格")).OnClick(func() { h.clearSelectedCells(t, id, c) })
-			}
+			m.Item(tr("Edit multiline…", "多行编辑…")).OnClick(func() { h.startEditCell(t, id, c) })
+			m.Item(tr("Clear cell", "清空此单元格")).OnClick(func() { h.clearSelectedCells(t, id, c) })
 			m.Separator()
 			m.Item(tr("Insert row above", "在上方插入行")).OnClick(func() { h.insertRow(t, false) })
 			m.Item(tr("Insert row below", "在下方插入行")).OnClick(func() { h.insertRow(t, true) })
-			m.Item(tr("Delete this row", "删除此行")).OnClick(func() { h.deleteRows(t, []int{t.doc.RowIndex(id)}) })
+			m.Item(tr("Delete this row", "删除此行")).OnClick(func() { h.deleteRows(t, []int{ri}) })
 		}).
 		Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
 }

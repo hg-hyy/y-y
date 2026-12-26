@@ -210,13 +210,16 @@ func TestContextDetailMCPAndSkillsSettings(t *testing.T) {
 		t.Fatalf("ctxDetail = %q, want mcp", a.ctxDetail.Peek())
 	}
 	for _, want := range []string{
-		"Connectors & MCP · ", "read-only", "config.json",
+		"Connectors & MCP · ", "read-only",
 		"remote", "local", "HTTP", "stdio", "· on", "· off",
 		"Mount MCP tools: on", "Open settings",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("the MCP drill-down lacks %q: %q", want, tt.Texts())
 		}
+	}
+	if tt.HasText("Source: config.json") {
+		t.Fatalf("the MCP drill-down kept its top note: %q", tt.Texts())
 	}
 	if err := tt.Click("Open settings"); err != nil {
 		t.Fatal(err)
@@ -239,11 +242,17 @@ func TestContextDetailMCPAndSkillsSettings(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Skills · ", "read-only", "notes", "projskill", "quiet",
-		"· user", "· project", "not in the model context",
 		"Skills provider: on", "Open settings",
+		filepath.Join(home, ".yy", "skills", "notes", "SKILL.md"),
+		filepath.Join(dir, ".yy", "skills", "projskill", "SKILL.md"),
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("the skills drill-down lacks %q: %q", want, tt.Texts())
+		}
+	}
+	for _, gone := range []string{"Source: your yy folder", "· user", "· project", "not in the model context"} {
+		if tt.HasText(gone) {
+			t.Fatalf("the skills drill-down kept %q: %q", gone, tt.Texts())
 		}
 	}
 	if err := tt.Click("Open settings"); err != nil {

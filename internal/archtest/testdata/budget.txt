@@ -626,7 +626,11 @@ cmd/yyrelay 142 70
 # reading and verifying meta.json per row per clock tick (conversation.meta,
 # convMeta), the model window is read without waiting on prepare (atomic
 # window), and the first prompt resolves its folder once; with tests.
-internal/app 54359 55657
+# internal/app prod 54359 -> 54329, test 55657 -> 55688: CSV grids fill to
+# columns A-Z and 1000 bordered rows like sheets, the table tab close button
+# always shows, and the Connectors & MCP and Skills drill-downs put their
+# state and Open settings on top without the source note; with tests.
+internal/app 54329 55688
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
