@@ -999,8 +999,8 @@ func (a *app) turn(t *turn) {
 }
 
 // myMessage is one of the reader's own messages: the bubble, and below it the
-// time with the copy and edit buttons just after it. The buttons only show
-// while the pointer rests on the message.
+// time with the copy, edit and rewind buttons just after it. The buttons only
+// show while the pointer rests on the message.
 func (a *app) myMessage(t *turn) {
 	hover := ui.NewSignal(false)
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(3)).
@@ -1052,6 +1052,7 @@ func (a *app) myMessage(t *turn) {
 			ui.Row().Style(s.Gap(2), s.Invisible(func() bool { return !hover.Get() })).Children(func() {
 				a.messageButton(tr("Copy message", "复制消息"), kit.CopyIcon, func() { a.copyMessage(t) })
 				a.messageButton(tr("Edit message", "编辑消息"), kit.EditIcon, func() { a.beginEdit(t) })
+				a.messageButton(tr("Rewind to here", "回退到此消息"), kit.UndoIcon, func() { a.rewindTo(t) })
 			})
 		})
 	})

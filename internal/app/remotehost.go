@@ -293,6 +293,7 @@ func (a *app) beginRemoteSend(c *conversation, text string, io remote.TurnIO) (q
 	io.Publish(remote.Event{Type: remote.EventUser, Text: text})
 	mine.start = store.Len()
 	reply := a.newTurnIn(c, false)
+	reply.owner = mine
 	prompt := a.firstPrompt(c, store, text)
 
 	c.busy = true

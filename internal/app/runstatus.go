@@ -248,7 +248,7 @@ func (a *app) meterText(t *turn) string {
 	return strings.Join(parts, " · ")
 }
 
-// messageButton is one of the small buttons of a message: copy, edit.
+// messageButton is one of the small buttons of a message: copy, edit, rewind.
 func (a *app) messageButton(label string, ic *ui.SVG, fn func()) {
 	ui.ButtonBase().Label(label).Tooltip(label).OnClick(fn).
 		Style(s.Width(22), s.Height(22), s.Radius(6), s.Cursor(s.CursorPointer),

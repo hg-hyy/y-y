@@ -61,7 +61,7 @@ func TestReplyContextMenuSharesTheMoreMenu(t *testing.T) {
 }
 
 // TestUserMessageContextMenu checks a right click on the reader's own
-// message offers copying it and editing it where it sits.
+// message offers copying it, editing it where it sits and rewinding to it.
 func TestUserMessageContextMenu(t *testing.T) {
 	isolateProfile(t)
 	_, baseURL := newFakeModel(t, modelTurn{text: "ok"}, modelTurn{text: "ok"})
@@ -82,7 +82,7 @@ func TestUserMessageContextMenu(t *testing.T) {
 	}
 	tt.Frame()
 	menu := tt.Menu()
-	want := []string{"hello there", "-", "Copy message", "Edit message"}
+	want := []string{"hello there", "-", "Copy message", "Edit message", "Rewind to here"}
 	if strings.Join(menu, "|") != strings.Join(want, "|") {
 		t.Fatalf("message context menu = %q, want %q", menu, want)
 	}

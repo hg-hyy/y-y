@@ -43,6 +43,16 @@ func (h *History) LatestOpen(session string) (Entry, bool) {
 	return Entry{}, false
 }
 
+// MarkUndone marks one saved copy as used by an undo without restoring it:
+// the workspace snapshot already put its file back, so /diff shows it undone
+// and a later /undo does not take it up again.
+func (h *History) MarkUndone(id string) error {
+	if h == nil || h.Dir == "" || id == "" {
+		return nil
+	}
+	return h.markUndone(id)
+}
+
 // Discard removes a saved copy yy took and then did not use, as when a
 // write the copy was taken for failed before the file changed. A copy an
 // undo already used is left alone.

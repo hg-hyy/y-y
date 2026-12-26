@@ -132,6 +132,7 @@ func (a *app) beginSendWith(c *conversation, text string, atts []*attachment) {
 		mine.start = store.Len()
 	}
 	reply := a.newTurnIn(c, false)
+	reply.owner = mine
 	prompt := a.firstPrompt(c, store, expandFileAtts(a.expandAtRefs(text), atts))
 
 	c.busy = true

@@ -163,7 +163,8 @@ func (a *app) replyMenu(t *turn) func(m *ui.Menu) {
 }
 
 // messageMenu builds the actions menu of one of the reader's own messages:
-// a preview line, then copying it and editing it where it sits.
+// a preview line, then copying it, editing it where it sits and rewinding the
+// chat to before it.
 func (a *app) messageMenu(t *turn) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
 		m.MaxWidth(menuMaxWidth)
@@ -173,6 +174,7 @@ func (a *app) messageMenu(t *turn) func(m *ui.Menu) {
 		}
 		m.Item(tr("Copy message", "复制消息")).OnClick(func() { a.copyMessage(t) })
 		m.Item(tr("Edit message", "编辑消息")).OnClick(func() { a.beginEdit(t) })
+		m.Item(tr("Rewind to here", "回退到此消息")).OnClick(func() { a.rewindTo(t) })
 	}
 }
 

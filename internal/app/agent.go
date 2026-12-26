@@ -21,7 +21,6 @@ import (
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 
-	"yy/internal/applog"
 	"yy/internal/approval"
 	"yy/internal/audit"
 	"yy/internal/compact"
@@ -35,7 +34,6 @@ import (
 	"yy/internal/resilience"
 	"yy/internal/runtime"
 	"yy/internal/sandbox"
-	"yy/internal/snapshot"
 	"yy/internal/tools"
 	"yy/internal/transcript"
 	"yy/internal/yyhome"
@@ -514,43 +512,7 @@ func (a *app) shell() (tools.Shell, error) {
 	return tools.FindShell("")
 }
 
-// takeSnapshot copies the workspace before the turn runs, so /undo can put
-// back what a shell command changed too. A failure is logged, recorded as a
-// skip marker for the turn and shown to the person, and never stops the
-// turn; /undo then refuses to cross that turn instead of falling back to an
-// older snapshot that would delete files the turn created.
-func (a *app) takeSnapshot(ctx context.Context, root string) {
-	rc := runFrom(ctx)
-	if rc == nil || rc.sessionID == "" || rc.turn <= 0 {
-		return
-	}
-	dir := snapshot.DefaultDir()
-	if dir == "" {
-		err := fmt.Errorf("no snapshot folder")
-		applog.Printf("workspace snapshot for turn %d skipped: %v", rc.turn, err)
-		a.snapshotSkipped(rc.turn, err)
-		return
-	}
-	if _, err := snapshot.New(dir).WithKeep(a.cfgCopy().snapshotKeep()).Take(rc.sessionID, rc.turn, root); err != nil {
-		applog.Printf("workspace snapshot for turn %d skipped: %v", rc.turn, err)
-		a.snapshotSkipped(rc.turn, err)
-	} else if rc.conv != 0 {
-		// The new snapshot may hold a version the cards on screen lack.
-		a.post(func() { a.refreshArtifactVersions(rc.conv) })
-	}
-}
-
-// snapshotSkipped tells the person in the window that this turn has no
-// snapshot, so /undo will not cross it. Headless runs have no window.
-func (a *app) snapshotSkipped(turn int, err error) {
-	msg := fmt.Sprintf(tr("Turn %d has no workspace snapshot (%v): /undo will not cross this turn.",
-		"第 %d 轮没有工作区快照（%v）：/undo 不会越过这一轮。"), turn, err)
-	a.post(func() {
-		if a.c != nil {
-			a.c.Toast(msg)
-		}
-	})
-}
+// takeSnapshot and snapshotSkipped live in workspacesnapshot.go.
 
 // runBash runs one shell command in the workspace folder. The person's hooks
 // run around it: a failing pre_bash hook refuses the command and its reason
@@ -659,7 +621,10 @@ type runContext struct {
 	// writeFails counts the failed write_file and edit_file calls of this
 	// turn per failure class, so the self-correction hint is given once.
 	writeFails writeFails
-	prompt     string // this run's prompt text, for the memory provenance check
+	// owner is the reader's message the run answers, when there is one: the
+	// snapshot taken for the turn is recorded on it for a later rewind.
+	owner  *turn
+	prompt string // this run's prompt text, for the memory provenance check
 }
 
 type runKey struct{}
@@ -788,6 +753,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 		trusted:   trusted,
 		turn:      t.store.MetaCopy().Turn + 1,
 		prompt:    prompt,
+		owner:     t.owner,
 		onStep: func(callID, lead, strong, tail string) {
 			a.post(func() { a.addStep(t, callID, lead, strong, tail) })
 		},

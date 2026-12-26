@@ -188,9 +188,23 @@ const maxAttempts = 20
 // newTurnDir picks a folder for the next snapshot of a turn without replacing
 // an earlier attempt: the first try is turn-NNNN, a retry turn-NNNN-aNN. An
 // interrupted earlier attempt (a folder with no meta.json or stray files) is
-// moved off the plain name first so it is never overwritten either.
+// moved off the plain name first so it is never overwritten either. A try
+// whose snapshot failed keeps its number too (its skip marker names it), so a
+// later message of the same turn never reuses a failed try's coordinate.
 func (s *Store) newTurnDir(session string, turn int) (string, int, error) {
+	skips := s.Skips(session)
+	taken := func(attempt int) bool {
+		for _, k := range skips {
+			if k.Turn == turn && k.Attempt == attempt {
+				return true
+			}
+		}
+		return false
+	}
 	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if taken(attempt) {
+			continue
+		}
 		dir := s.attemptDir(session, turn, attempt)
 		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 			return dir, attempt, nil

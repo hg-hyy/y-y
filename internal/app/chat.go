@@ -102,6 +102,13 @@ type turn struct {
 	// records kept beside it, such as the rating; prevTurn is the count
 	// before the run, so a stopped or failed run does not borrow a number.
 	num, prevTurn int
+	// snapTurn and snapAttempt name the workspace snapshot taken before this
+	// message ran, so a rewind to it takes back exactly from there; 0 when no
+	// snapshot was taken (a rebuilt turn works the boundary out itself).
+	snapTurn, snapAttempt int
+	// owner is the reader's message a reply answers: the snapshot the reply's
+	// run takes is recorded on it.
+	owner *turn
 	// usage is what this reply's turn spent: the token and cost deltas the
 	// run added to the session meta, and how long it took. A reply opened
 	// from the transcript carries the record kept beside it.
