@@ -316,7 +316,7 @@
     "note": "调研 browser-use v1.0.12（15,428 行 Python；1.0 MCP 只暴露 browser_exec 等 4 工具，旧结构化工具已删）；对比 yy 右面板 WebView 6 工具；结论：通用浏览器用 Playwright CLI + skills（官方推荐）而非 browser-use，但 yy 每次 bash 一个 KILL_ON_JOB_CLOSE 的 Job Object，CLI daemon 活不过一次调用（v0.1.26 实测），落地需 Playwright MCP --persistent 或 yy 常驻载体；browser-use 仅按需委派"
   },
   {
-    "path": "docs/2026-12-19-2026-12-19-next-phase-plan.md",
+    "path": "docs/2026-12-19-next-phase-plan.md",
     "status": "active",
     "title": "yy 下阶段开发计划：阶段目标与验收标准",
     "date": "2026-12-19",
