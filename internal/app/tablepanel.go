@@ -24,6 +24,12 @@ const (
 // isFillerRow reports whether id is a blank display row of a read-only grid.
 func isFillerRow(id uint64) bool { return id >= fillerRowBase }
 
+// tableSelectionStyle paints the chosen block of cells in the sidebar's
+// chosen-chat background, in both themes. CellText is transparent only to
+// keep the toolkit from drawing its cursor border around the block's last
+// cell; the grid's cells set their own text colors, so text stays readable.
+var tableSelectionStyle = ui.CellsStyle{Cell: bgFieldHover, CellText: style.Transparent}
+
 // gridRowNumber is the row number shown beside a grid row: the sheet's own
 // number for a real row, and the next number for a blank filler row.
 func (t *tableTab) gridRowNumber(id uint64) int {
@@ -289,19 +295,20 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 				}
 			}
 		}
-		cols = append(cols, ui.TableColumn{Title: title, ID: colID(i), Width: 150, MinWidth: 60, Sortable: true})
+		// No Sortable: sorting only reordered the view while the row numbers
+		// stayed with the document's rows, so the # column read out of order.
+		cols = append(cols, ui.TableColumn{Title: title, ID: colID(i), Width: 150, MinWidth: 60})
 	}
-	ui.Watch(t.sort.Get, func(ui.SortOrder, ui.SortOrder) {
-		refreshTableRows(t)
-	})
 	// gridCell wraps a body cell's content and draws its grid lines in the
 	// theme's line color: every cell its top edge and its right edge, which
 	// is the column edge its header draws its short separator on. The box is
 	// the cell's content box, 10 units in from the cell's left and right
 	// edges (the cell's horizontal padding at the fixed row height), so the
 	// lines are moved back out to the cell's own edges. Cells of the chosen
-	// block draw none, keeping the block a clean fill with the cursor's
-	// border whole.
+	// block draw none, keeping the block a clean fill.
+	//
+	// Every cell sets its own text color because the chosen block's cell
+	// style uses a transparent text color (see selectionStyle below).
 	gridCell := func(id uint64, col int, body func()) {
 		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Justify(style.Center)).Draw(func(p *ui.Painter, r ui.Rect) {
 			if cellInBlock(t, id, col) {
@@ -342,23 +349,23 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 				tip = tr("Multiline cell — shown on one line", "多行单元格——单行显示")
 			}
 			gridCell(id, col, func() {
-				ui.Text(strings.ReplaceAll(v, "\n", " ⏎ ")).Tooltip(tip)
+				ui.Text(strings.ReplaceAll(v, "\n", " ⏎ ")).Tooltip(tip).Style(style.TextColor(fgText))
 			})
 			return
 		}
 		if t.readOnly {
-			gridCell(id, col, func() { ui.Text(raw) })
+			gridCell(id, col, func() { ui.Text(raw).Style(style.TextColor(fgText)) })
 			return
 		}
 		slot := t.slot(id, c)
 		gridCell(id, col, func() {
-			ui.EditableText(slot.sig)
+			ui.EditableText(slot.sig).Style(style.TextColor(fgText))
 			ui.Watch(slot.sig.Get, func(v, _ string) {
 				h.commitCellSignal(t, id, c, v)
 			})
 		})
-	}).SelectMany(t.selRows).CellSelect(t.cells).Sort(t.sort).Columns(t.layout).RowHeight(32).
-		CellsStyle(ui.CellsStyle{Cell: kit.DefaultPalette.Selection.Color(), CellText: fgText})
+	}).SelectMany(t.selRows).CellSelect(t.cells).Columns(t.layout).RowHeight(32).
+		CellsStyle(tableSelectionStyle)
 	if !t.readOnly {
 		tb = tb.TypeToEdit().OnActivate(func(id uint64) { tb.EditChosen() })
 	}

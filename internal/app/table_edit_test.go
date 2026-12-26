@@ -13,20 +13,30 @@ import (
 	"yy/internal/dsv"
 )
 
-func TestTableSortIsViewOnlyAndUndoRedo(t *testing.T) {
+func TestTableHeaderDoesNotSortAndEditUndoRedo(t *testing.T) {
 	a, h := tableTestApp(t)
 	path := writeTempCSV(t, "sort.csv", "name,n\nzeta,3\nalpha,1\nbeta,2\n")
 	a.openFile(path)
 	tb := h.activeTab()
-	// Sort ascending by name (col-0).
-	tb.sort.Set(ui.SortOrder{Column: colID(0)})
-	refreshTableRows(tb)
-	ids := tb.rowsSig.Peek()
-	if got := tb.doc.Rows[tb.doc.RowIndex(ids[0])].Cells[0]; got != "alpha" {
-		t.Fatalf("view sort order wrong: first is %q", got)
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
+	// Clicking a column header no longer sorts the view: the rows keep the
+	// document's order, so the row numbers in the # column stay 1, 2, 3.
+	if err := tt.Click("name"); err != nil {
+		t.Fatalf("click column header: %v", err)
 	}
-	// Edit the first row in sorted view -> writes to row whose name was zeta? No, alpha is row index 1.
-	h.commitCellSignal(tb, ids[0], 1, "99")
+	tt.Frame()
+	ids := tb.rowsSig.Peek()
+	names := make([]string, len(tb.doc.Rows))
+	for i := range tb.doc.Rows {
+		names[i] = tb.doc.Rows[tb.doc.RowIndex(ids[i])].Cells[0]
+	}
+	if names[0] != "zeta" || names[1] != "alpha" || names[2] != "beta" {
+		t.Fatalf("clicking the header sorted the rows: view order %v", names)
+	}
+	// Edit the row named alpha in view order.
+	h.commitCellSignal(tb, ids[1], 1, "99")
 	// Save and verify disk row order is still original (zeta first), with alpha's qty updated.
 	if !h.saveNow(tb) {
 		t.Fatal("save failed")
@@ -34,18 +44,17 @@ func TestTableSortIsViewOnlyAndUndoRedo(t *testing.T) {
 	data, _ := os.ReadFile(path)
 	d, _ := dsv.Parse(data, ".csv")
 	if d.Rows[0].Cells[0] != "zeta" || d.Rows[1].Cells[0] != "alpha" || d.Rows[1].Cells[1] != "99" {
-		t.Fatalf("disk row order changed by view sort or edit landed on wrong row: %#v", d.Rows)
+		t.Fatalf("edit landed on the wrong row or changed the row order: %#v", d.Rows)
 	}
 	// Undo restores 99 -> 1, redo re-applies.
 	h.undoTable(tb)
-	if got := tb.doc.Rows[tb.doc.RowIndex(ids[0])].Cells[1]; got != "1" {
+	if got := tb.doc.Rows[tb.doc.RowIndex(ids[1])].Cells[1]; got != "1" {
 		t.Fatalf("undo did not restore cell: %q", got)
 	}
 	h.redoTable(tb)
-	if got := tb.doc.Rows[tb.doc.RowIndex(ids[0])].Cells[1]; got != "99" {
+	if got := tb.doc.Rows[tb.doc.RowIndex(ids[1])].Cells[1]; got != "99" {
 		t.Fatalf("redo did not reapply cell: %q", got)
 	}
-	_ = a
 }
 
 func TestTableRowColOpsAndOneColumnGuard(t *testing.T) {

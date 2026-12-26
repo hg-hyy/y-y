@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -45,7 +44,6 @@ type tableTab struct {
 	saving      bool
 	timer       *time.Timer
 	saveGen     uint64
-	sort        *ui.Signal[ui.SortOrder]
 	rowsSig     *ui.Signal[[]uint64]
 	rev         *ui.Signal[int]
 	layout      *ui.Signal[ui.TableLayout]
@@ -195,14 +193,14 @@ func (h *tableHub) openTableBytes(path string, data []byte, info os.FileInfo) bo
 	h.nextID++
 	t := &tableTab{
 		id: h.nextID, path: filepath.Clean(path), doc: doc,
-		hist: newTableHistory(), sort: ui.NewSignal(ui.SortOrder{}),
-		rev: ui.NewSignal(0), layout: ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal), selRows: ui.NewSet[uint64](),
+		hist: newTableHistory(),
+		rev:  ui.NewSignal(0), layout: ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal), selRows: ui.NewSet[uint64](),
 		cells:     ui.NewSignal(ui.ColumnRange{Cursor: colID(0), Anchor: colID(0)}),
 		cellSlots: map[cellKey]*cellSlot{},
 	}
 	t.dirtySig = ui.NewSignal(false)
 	t.conflictSig = ui.NewSignal("")
-	t.rowsSig = ui.NewSignalFunc(sortedRowIDs(t, ui.SortOrder{}), func(a, b []uint64) bool { return slices.Equal(a, b) })
+	t.rowsSig = ui.NewSignalFunc(gridRowIDs(t), func(a, b []uint64) bool { return slices.Equal(a, b) })
 	if info != nil {
 		t.stamp = makeStamp(data, info)
 	} else {
@@ -292,32 +290,16 @@ func parseColID(id string) int {
 	return n
 }
 
-// sortedRowIDs returns row IDs in view order for the current sort setting.
-// Every table gets blank filler rows out to the grid's default height after
-// its own rows, so the grid reads as a full sheet like Excel; filler IDs sit
-// far above any row ID a document hands out.
-func sortedRowIDs(t *tableTab, s ui.SortOrder) []uint64 {
+// gridRowIDs returns row IDs in view order: the document's rows in their
+// own order, with no header sorting, so the row numbers in the # column
+// always run 1, 2, 3, ... down the grid. Every table gets blank filler rows
+// out to the grid's default height after its own rows, so the grid reads as
+// a full sheet like Excel; filler IDs sit far above any row ID a document
+// hands out.
+func gridRowIDs(t *tableTab) []uint64 {
 	ids := make([]uint64, len(t.doc.Rows))
 	for i, r := range t.doc.Rows {
 		ids[i] = r.ID
-	}
-	c := parseColID(s.Column)
-	if c >= 0 && c < len(t.doc.Header) {
-		idxs := make([]int, len(t.doc.Rows))
-		for i := range t.doc.Rows {
-			idxs[i] = i
-		}
-		sort.SliceStable(idxs, func(i, j int) bool {
-			a := t.doc.Rows[idxs[i]].Cells[c]
-			b := t.doc.Rows[idxs[j]].Cells[c]
-			if s.Descending {
-				return a > b
-			}
-			return a < b
-		})
-		for i, idx := range idxs {
-			ids[i] = t.doc.Rows[idx].ID
-		}
 	}
 	if len(ids) < gridMinRows {
 		real := len(t.doc.Rows)
@@ -365,7 +347,7 @@ func (t *tableTab) syncSlots() {
 func formatTable(t *tableTab) []byte { return dsv.Format(t.doc) }
 
 func refreshTableRows(t *tableTab) {
-	t.rowsSig.Set(sortedRowIDs(t, t.sort.Peek()))
+	t.rowsSig.Set(gridRowIDs(t))
 }
 
 func isTableFilePath(p string) bool { return dsv.IsTableFile(p) }

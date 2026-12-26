@@ -635,7 +635,12 @@ cmd/yyrelay 142 70
 # edge), its cursor cell highlight covers only its own cell, row numbers and
 # cell text are centred vertically, and the file tab's title is centred in the
 # top bar; with a pixel regression test.
-internal/app 54325 55870
+# internal/app prod 54325 -> 54313, test 55870 -> 55979: table headers no
+# longer sort (row numbers stay in document order), the chosen cell block
+# wears the sidebar's chosen-chat background in both themes without the
+# cursor border on its last cell, and cell text sets its own color so it
+# stays readable; with tests.
+internal/app 54313 55979
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow

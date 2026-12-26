@@ -94,8 +94,8 @@ func (h *tableHub) openXlsxBytes(path string, data []byte, info os.FileInfo) boo
 	h.nextID++
 	t := &tableTab{
 		id: h.nextID, path: filepath.Clean(path), readOnly: true, book: book,
-		hist: newTableHistory(), sort: ui.NewSignal(ui.SortOrder{}),
-		rev: ui.NewSignal(0), layout: ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		hist: newTableHistory(),
+		rev:  ui.NewSignal(0), layout: ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
 		selRows:   ui.NewSet[uint64](),
 		cells:     ui.NewSignal(ui.ColumnRange{Cursor: colID(0), Anchor: colID(0)}),
 		cellSlots: map[cellKey]*cellSlot{},
@@ -103,7 +103,7 @@ func (h *tableHub) openXlsxBytes(path string, data []byte, info os.FileInfo) boo
 	t.dirtySig = ui.NewSignal(false)
 	t.conflictSig = ui.NewSignal("")
 	t.doc = sheetDoc(book.Sheets[0])
-	t.rowsSig = ui.NewSignalFunc(sortedRowIDs(t, ui.SortOrder{}), func(a, b []uint64) bool { return slices.Equal(a, b) })
+	t.rowsSig = ui.NewSignalFunc(gridRowIDs(t), func(a, b []uint64) bool { return slices.Equal(a, b) })
 	t.stamp = makeStamp(data, info)
 	h.publishTabs(append(append([]*tableTab(nil), h.tabs.Peek()...), t))
 	h.focusTab(t)
@@ -124,7 +124,6 @@ func (h *tableHub) switchSheet(t *tableTab, i int) bool {
 	t.doc = sheetDoc(t.book.Sheets[i])
 	t.cellSlots = map[cellKey]*cellSlot{}
 	t.selRows.Clear()
-	t.sort.Set(ui.SortOrder{})
 	t.cells.Set(ui.ColumnRange{Cursor: colID(0), Anchor: colID(0)})
 	refreshTableRows(t)
 	t.rev.Set(t.rev.Peek() + 1)
