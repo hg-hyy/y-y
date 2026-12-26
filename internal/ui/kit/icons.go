@@ -49,6 +49,7 @@ var (
 	HideIcon         = Icon(`<path d="M3 3l18 18"/><path d="M10.6 5.2A9.8 9.8 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-3.2 4.2"/><path d="M6.3 6.9A17 17 0 0 0 2.5 12s3.5 7 9.5 7a9.6 9.6 0 0 0 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>`)
 	DiffIcon         = Icon(`<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/><path d="M6 9h3M6 13h3M15 9h3M15 13h3"/>`)
 	SplitIcon        = Icon(`<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/>`)
+	TableIcon        = Icon(`<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9.5h18"/><path d="M9.5 9.5V20M15 9.5V20"/>`)
 	UnifiedIcon      = Icon(`<path d="M4 6h16M4 10h16M4 14h16M4 18h10"/>`)
 	UndoIcon         = Icon(`<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>`)
 	LikeIcon         = Icon(`<path d="M7 10v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z"/><path d="M7 10l4.4-6.4a1.8 1.8 0 0 1 3.2 1.3L14 9h4.7a2 2 0 0 1 2 2.4l-1.3 6A2 2 0 0 1 17.4 19H7"/>`)

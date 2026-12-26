@@ -644,7 +644,11 @@ cmd/yyrelay 142 70
 # shows a shell call's whole command in a scrollable monospace block, masked
 # and with its line breaks kept, instead of the clipped one-line impact
 # summary; with tests.
-internal/app 54354 56043
+# internal/app prod 54354 -> 54358, test 56043 -> 56137: a note under a step,
+# such as an approval receipt, folds with its step instead of keeping it
+# shown, while an ask_user step stays in the chat and re-checks the fold rule
+# when its call is named; with tests.
+internal/app 54358 56137
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -741,7 +745,8 @@ internal/platform 1029 135
 # internal/ui/kit prod 670 -> 671: ArrowDownIcon for the thread's scroll-to-end button.
 # internal/ui/kit prod 671 -> 672: ArrowUpIcon for the thread's back-to-start pill.
 # internal/ui/kit prod 672 -> 677: GridLine color pair for table cell borders.
-internal/ui/kit 677 264
+# internal/ui/kit prod 677 -> 678: TableIcon for the panel's table tab.
+internal/ui/kit 678 264
 internal/applog 105 95
 # internal/approval prod 729 -> 746, test 1053 -> 1068: Bridge.OnRefusal reports red-line
 # refusals for the audit trail; Bridge moved into bridge.go (its own header lines).

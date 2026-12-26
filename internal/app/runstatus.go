@@ -174,15 +174,14 @@ func formatSpan(d time.Duration) string {
 
 // stepFolded is whether st hides under the turn's fold: every step does
 // while the fold is closed, running or finished, except an ask_user step,
-// whose question and the person's answer stay in the conversation.
+// whose question and the person's answer stay in the conversation. A line
+// under a step, such as an approval receipt, belongs to the step and folds
+// with it.
 func stepFolded(st *step, open bool) bool {
 	if open {
 		return false
 	}
-	if st.tool == "ask_user" || (st.note != nil && st.note.Get() != "") {
-		return false
-	}
-	return true
+	return st.tool != "ask_user"
 }
 
 // stepFold is the fold of a turn's steps: closed at first, both while the

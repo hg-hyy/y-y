@@ -35,10 +35,15 @@ func (a *app) visibleSteps(t *turn) []*step {
 }
 
 // stepFolded is the app's fold rule: a hidden step is not folded, any other
-// step follows stepFolded.
+// step follows stepFolded. Reading the call's detail subscribes the row to
+// the call's name arriving: a step is streamed before its call is named, and
+// whether it folds depends on that name (ask_user never folds).
 func (a *app) stepFolded(st *step, open bool) bool {
 	if a.stepHidden(st) {
 		return false
+	}
+	if st.detail != nil {
+		st.detail.Get()
 	}
 	return stepFolded(st, open)
 }

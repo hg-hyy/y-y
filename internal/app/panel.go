@@ -43,7 +43,7 @@ func (a *app) panelView() {
 					a.tabButton(tr("Changes", "改动"), kit.DiffIcon, tabDiff)
 					a.tabButton(tr("Artifacts", "成品"), kit.FileIcon, tabPreview)
 					a.tabButton(tr("Terminal", "终端"), kit.TerminalIcon, tabTerm)
-					a.tabButton(tr("Table", "表格"), kit.SplitIcon, tabTable)
+					a.tabButton(tr("Table", "表格"), kit.TableIcon, tabTable)
 				})
 			})
 			a.panelToggle()

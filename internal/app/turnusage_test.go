@@ -234,6 +234,100 @@ func TestAskOnlyTurnHasNoEmptyStepFold(t *testing.T) {
 	}
 }
 
+// foldedNoteTurn builds a conversation whose reply has one ordinary step
+// carrying a note, such as an approval receipt, and one ask_user step.
+func foldedNoteTurn(t *testing.T, running bool) (*app, *turn) {
+	t.Helper()
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "light"})
+	now := time.Now()
+	began := now.Add(-5 * time.Second)
+	a.ids = 2
+	user := &turn{id: 1, conv: a.cur.id, mine: true, text: ui.NewSignal("go ahead"), done: ui.NewSignal(true),
+		err: ui.NewSignal(""), steps: ui.NewSignalFunc[[]*step](nil, nil), began: began}
+	reply := &turn{id: 2, conv: a.cur.id, mine: false, text: ui.NewSignal("all done"), done: ui.NewSignal(!running),
+		err: ui.NewSignal(""), steps: ui.NewSignalFunc[[]*step](nil, nil), began: began.Add(time.Second)}
+	if !running {
+		reply.finishedAt = now
+	}
+	ran := &step{
+		id: 10, tool: "bash", lead: "Ran ", strong: "rm -rf build",
+		started: began.Add(time.Second), doneAt: began.Add(2 * time.Second),
+		done: ui.NewSignal(true), note: ui.NewSignal("✓ Approved · only this once"),
+	}
+	ask := &step{
+		id: 11, tool: "ask_user", lead: "Asked ", strong: "what to eat",
+		started: began.Add(2 * time.Second), doneAt: began.Add(3 * time.Second),
+		done: ui.NewSignal(true), note: ui.NewSignal("You chose: anything"),
+	}
+	reply.steps.Set([]*step{ran, ask})
+	a.turns.Set([]*turn{user, reply})
+	a.busy.Set(running)
+	a.now.Set(now)
+	return a, reply
+}
+
+// TestRunningFoldHidesStepNotes checks the fold of a running turn hides the
+// step and the line under it, such as an approval receipt, together: a note
+// belongs to its step and does not keep the step showing while the fold is
+// closed. The ask_user step and its answer stay in the chat, and opening the
+// fold shows the step and its note again.
+func TestRunningFoldHidesStepNotes(t *testing.T) {
+	a, _ := foldedNoteTurn(t, true)
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	if tt.HasText("Ran rm -rf build") || tt.HasText("✓ Approved · only this once") {
+		t.Fatalf("a folded step or its note shows while the fold is closed: %q", tt.Texts())
+	}
+	if !tt.HasText("Asked what to eat") || !tt.HasText("You chose: anything") {
+		t.Fatalf("the ask_user step folded away: %q", tt.Texts())
+	}
+	if err := tt.Click("Looking into it"); err != nil {
+		t.Fatalf("open the steps: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Ran rm -rf build") || !tt.HasText("✓ Approved · only this once") {
+		t.Fatalf("the opened step or its note is missing: %q", tt.Texts())
+	}
+	if err := tt.Click("Looking into it"); err != nil {
+		t.Fatalf("close the steps: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("Ran rm -rf build") || tt.HasText("✓ Approved · only this once") {
+		t.Fatalf("the step or its note still shows after closing: %q", tt.Texts())
+	}
+}
+
+// TestFinishedFoldHidesStepNotes checks the same rule over a finished turn:
+// the summary line folds the step and its note away, and opens them again.
+func TestFinishedFoldHidesStepNotes(t *testing.T) {
+	a, reply := foldedNoteTurn(t, false)
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	if tt.HasText("Ran rm -rf build") || tt.HasText("✓ Approved · only this once") {
+		t.Fatalf("a folded step or its note shows while the fold is closed: %q", tt.Texts())
+	}
+	if !tt.HasText("Asked what to eat") || !tt.HasText("You chose: anything") {
+		t.Fatalf("the ask_user step folded away: %q", tt.Texts())
+	}
+	if err := tt.Click(workedFor(reply, a.now.Get())); err != nil {
+		t.Fatalf("open the steps: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Ran rm -rf build") || !tt.HasText("✓ Approved · only this once") {
+		t.Fatalf("the opened step or its note is missing: %q", tt.Texts())
+	}
+	if err := tt.Click(workedFor(reply, a.now.Get())); err != nil {
+		t.Fatalf("close the steps: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("Ran rm -rf build") || tt.HasText("✓ Approved · only this once") {
+		t.Fatalf("the step or its note still shows after closing: %q", tt.Texts())
+	}
+}
+
 // TestWorkedForCountsOnlyFoldableSteps checks the step count beside the time
 // is how many steps the fold hides: ask_user steps, which stay in the chat,
 // are left out.
