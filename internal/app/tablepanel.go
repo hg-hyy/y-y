@@ -53,7 +53,7 @@ func (a *app) tablePanel() {
 		ui.Row().Style(style.Height(36), style.Width(style.Fill), style.Gap(2), style.Padding(0, 6),
 			style.Align(style.Center), style.Background(bgSidebar), style.NoShrink(true)).Children(func() {
 			ui.ScrollView().Style(style.Grow(1), style.MinWidth(0), style.Height(32)).Children(func() {
-				ui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
+				ui.Row().Style(style.Height(32), style.Align(style.Center), style.Gap(3)).Children(func() {
 					ui.For(h.tabs, func(t *tableTab) uint64 { return t.id }, func(t *tableTab) {
 						h.tableTabRow(t)
 					})
@@ -185,7 +185,7 @@ func (h *tableHub) activeTableBody(t *tableTab) {
 func (h *tableHub) sheetTabBar(t *tableTab) {
 	ui.Show(func() bool { return t.readOnly && t.book != nil && len(t.book.Sheets) > 1 }, func() {
 		ui.ScrollView().Style(style.Height(32), style.Width(style.Fill), style.NoShrink(true), style.Background(bgSidebar)).Children(func() {
-			ui.Row().Style(style.Gap(4), style.Padding(0, 8), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Height(32), style.Gap(4), style.Padding(0, 8), style.Align(style.Center)).Children(func() {
 				ui.For(func() []int { return []int{t.rev.Get()} }, func(v int) int { return v }, func(int) {
 					for i, sheet := range t.book.Sheets {
 						i, name := i, sheet.Name
@@ -295,31 +295,27 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 		refreshTableRows(t)
 	})
 	// gridCell wraps a body cell's content and draws its grid lines in the
-	// theme's line color: every cell its top and left edges (except the
-	// row-header column, whose left edge would sit against the panel's
-	// divider), the last column its right edge too. Cells of the chosen block
-	// draw none, keeping the block a clean fill with the cursor's border
-	// whole.
-	gridCell := func(id uint64, col int, lastCol bool, body func()) {
-		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
+	// theme's line color: every cell its top edge and its right edge, which
+	// is the column edge its header draws its short separator on. The box is
+	// the cell's content box, 10 units in from the cell's left and right
+	// edges (the cell's horizontal padding at the fixed row height), so the
+	// lines are moved back out to the cell's own edges. Cells of the chosen
+	// block draw none, keeping the block a clean fill with the cursor's
+	// border whole.
+	gridCell := func(id uint64, col int, body func()) {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Justify(style.Center)).Draw(func(p *ui.Painter, r ui.Rect) {
 			if cellInBlock(t, id, col) {
 				return
 			}
 			c := gridLine
 			p.Fill(ui.Rect{X: r.X - 10, Y: r.Y, W: r.W + 20, H: 1}, c, 0)
-			if col > 0 {
-				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, c, 0)
-			}
-			if lastCol {
-				p.Fill(ui.Rect{X: r.X + r.W + 9, Y: r.Y, W: 1, H: r.H}, c, 0)
-			}
+			p.Fill(ui.Rect{X: r.X + r.W + 9, Y: r.Y, W: 1, H: r.H}, c, 0)
 		}).Children(body)
 	}
 	var tb *ui.TableElement[uint64, uint64]
 	tb = ui.Table(t.rowsSig, func(id uint64) uint64 { return id }, cols, func(id uint64, col int) {
-		lastCol := col == len(cols)-1
 		if col == 0 {
-			gridCell(id, col, lastCol, func() {
+			gridCell(id, col, func() {
 				ui.Text(strconv.Itoa(t.gridRowNumber(id))).Style(style.TextColor(fgMuted))
 			})
 			return
@@ -331,7 +327,7 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 		if isFillerRow(id) || c >= len(t.doc.Header) {
 			// Blank cells out to the sheet's default extent: bordered and
 			// empty on every table, as a spreadsheet shows them.
-			gridCell(id, col, lastCol, func() {})
+			gridCell(id, col, func() {})
 			return
 		}
 		ri := t.doc.RowIndex(id)
@@ -345,17 +341,17 @@ func buildTableGrid(h *tableHub, t *tableTab) {
 			if t.readOnly {
 				tip = tr("Multiline cell — shown on one line", "多行单元格——单行显示")
 			}
-			gridCell(id, col, lastCol, func() {
+			gridCell(id, col, func() {
 				ui.Text(strings.ReplaceAll(v, "\n", " ⏎ ")).Tooltip(tip)
 			})
 			return
 		}
 		if t.readOnly {
-			gridCell(id, col, lastCol, func() { ui.Text(raw) })
+			gridCell(id, col, func() { ui.Text(raw) })
 			return
 		}
 		slot := t.slot(id, c)
-		gridCell(id, col, lastCol, func() {
+		gridCell(id, col, func() {
 			ui.EditableText(slot.sig)
 			ui.Watch(slot.sig.Get, func(v, _ string) {
 				h.commitCellSignal(t, id, c, v)

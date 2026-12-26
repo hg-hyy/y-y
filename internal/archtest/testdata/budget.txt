@@ -630,7 +630,12 @@ cmd/yyrelay 142 70
 # columns A-Z and 1000 bordered rows like sheets, the table tab close button
 # always shows, and the Connectors & MCP and Skills drill-downs put their
 # state and Open settings on top without the source note; with tests.
-internal/app 54329 55688
+# internal/app prod 54329 -> 54325, test 55688 -> 55870: the table grid's body
+# borders sit on the header separators' vertical line (the column's right
+# edge), its cursor cell highlight covers only its own cell, row numbers and
+# cell text are centred vertically, and the file tab's title is centred in the
+# top bar; with a pixel regression test.
+internal/app 54325 55870
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
