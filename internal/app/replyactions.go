@@ -25,7 +25,7 @@ import (
 func (a *app) replyHeader(t *turn) {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).ContextMenu(a.replyMenu(t)).Children(func() {
 		if a.logo != nil {
-			ui.Image(a.logo).Style(s.Width(16), s.Height(16))
+			ui.Image(a.logo).Style(s.Width(20), s.Height(20))
 			ui.Text("yy").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(fgText))
 			return
 		}

@@ -641,13 +641,14 @@ internal/runtime 3005 679
 # internal/platform prod 953 -> 958: the panel's narrowest width is 400 so its
 # seven tabs fit beside the window controls, and the Tasks tab joins the tab
 # names (window.go).
-# internal/platform prod 958 -> 983: the notification area icon is picked per
+# internal/platform prod 958 -> 1017: the notification area icon is picked per
 # system DPI from four drawn sizes (tray-16/20/24/32.png, trayIconAt in tray.go,
 # smallIconSize in tray_windows.go, tray_other.go) instead of one 32-pixel PNG
-# the shell shrinks into a blur.
+# the shell shrinks into a blur; tray_windows.go and tray_other.go are new
+# files that were still untracked when the previous budget was written.
 # internal/platform test 112 -> 135: TestTrayIconAt checks that each
 # notification area edge picks the drawn icon that covers it.
-internal/platform 983 135
+internal/platform 1017 135
 # internal/ui/kit prod 219 -> 220: ChatIcon for the selection bar's Add to
 # chat button.
 # internal/ui/kit prod 220 -> 389, test 44 -> 129: dsh-Go UI borrow batch 1 -

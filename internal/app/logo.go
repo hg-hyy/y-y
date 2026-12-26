@@ -20,11 +20,11 @@ var logoPNG []byte
 func (a *app) logoButton() {
 	ui.ButtonBase().Label("Settings").Tooltip(tr("Settings", "设置")).
 		OnClick(a.openSettings).
-		Style(s.Width(26), s.Height(26), s.Radius(7), s.Cursor(s.CursorPointer),
+		Style(s.Width(32), s.Height(32), s.Radius(8), s.Cursor(s.CursorPointer),
 			s.Hover(s.Opacity(0.85))).
 		Children(func() {
 			if a.logo != nil {
-				ui.Image(a.logo).Style(s.Width(20), s.Height(20))
+				ui.Image(a.logo).Style(s.Width(24), s.Height(24))
 				return
 			}
 			ui.Text("yy").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(fgAccent))
