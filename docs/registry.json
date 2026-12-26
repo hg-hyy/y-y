@@ -938,5 +938,14 @@
     "topic": "flaky-tests",
     "as_of": "",
     "note": "登记线上 CI 实测抖动用例（TestVoiceOpenErrorHintsMissingDevice TempDir 清理、TestStepInlineDiffCapsAt20、TestVoiceLiveTranscriptionReplacesLiveTextOnFinal voice.go:133 race、TestPanelTerminal）与症状/根因假设/复现命令；附 Windows 默认 shell 吞 .txt 后缀导致 coverage.txt 缺失的工程假阳性修复记录。"
+  },
+  {
+    "path": "docs/small-patches-plan.md",
+    "status": "todo",
+    "title": "yy 小补丁收口计划（9 项：库索引块 / YY_HOME / 发布回读 / 浏览器敏感值 / F3 口径 / diff 行级评论 / 待办可见与持久化 / 工具清单补全 / 技能卡片列表）",
+    "date": "2026-12-26",
+    "topic": "small-patches-plan",
+    "as_of": "572d83f",
+    "note": "基线 572d83f；9 项互不依赖的小补丁，来自 2026-12-25-runner-research / 2026-12-25-autotest-research 的真收益评估（项 2–5）与 TestStudio 知识型技能对照（项 1）：1 `<library>` 索引块（仅 toolsOn(\"library_add\") 且 trusted 且库非空时输出；指针行 + 门控列表 ≤8 条/≤1500 字节；只读 index.jsonl 不注入正文；默认路径字节不变）→ 2 YY_HOME 开发数据目录隔离（Dir/StateDir 跟随，sandbox/guard 保护路径自动跟随）→ 3 release.yml publish 前回读校验（资产齐全 + sha256sum -c + update json 版本一致，失败保持 draft）→ 4 browser_script 敏感输入值置空（password / one-time-code / cc-* / otp|token|secret|card，三段脚本共用 sensitiveFieldJS，goja 单测）→ 5 F3 Judge 校准验收口径（纯文档：确定性检查管行为、一致率 ≥0.8 才启用、0.6–0.8 记 unverified、异源仲裁、样本冻结）→ 6 Changes 面板行级评论 + 发回对话（来自 2026-12-25-lody-research，证据核对于 ebb139e：仅 chat 变更源启用，接线 mygo DiffState.OnGutterButton/Annotations/RenderAnnotation，行下评论存 sessions/<id>/diff-comments.json 按 ChangeID 隔离，发送到对话复用 quoteDiffLine 的 > 相对路径:行号 原文 引用格式，纯本地不同步 PR，不升 mygo 依赖）→ 7 待办条（任务摘要）可见与持久化（来自 2026-12-26 任务摘要评估，证据核对于 6084e19：设置页模型页加 extensions.todo 开关，仿 fSkillsProv 初值与保存链路并登记 settingsindex；待办随 chat 落 sessions/<id>/todos.json，重启经 agent.Session JSON 往返恢复 todoProviderState 并还原 ServiceID；默认仍关，不加空状态占位）→ 8 上下文面板工具清单补全（contextDetailTools 只遍历 a.tools() 漏掉扩展工具与 MCP 网关：追加扩展工具段 todos_*/mode_set+mode_get/file_memory 7 个/load_skill 等 3 个，按配置开关显示，token 列 —；request_tools 只加一行说明不调 ListTools）→ 9 设置页「技能」卡片列出技能（settingsSkills 复用 skillsFor，标用户/项目/仅斜杠，provider 关时说明索引仍注入、/名称 仍可用；抽出 skillSourceLabel 与 contextDetailSkills 共用）；§11 留档不纳入项（独立任务监控面板及 fanout 分支实时进度/Tasks 聚合/审计只读入口三候选、待办空状态占位、research/fanout 写待办、独立技能面板与技能与 MCP 建议类 UI）；每项含现状证据/改动点/验收标准/测试用例/门禁；尚未执行。"
   }
 ]
