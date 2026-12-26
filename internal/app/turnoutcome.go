@@ -10,6 +10,7 @@ const (
 	emptyTurnNote     = runtime.EmptyTurnNote
 	emptyRetryNote    = runtime.EmptyRetryNote
 	noFinalAnswerNote = runtime.NoFinalAnswerNote
+	announceNote      = runtime.AnnounceNote
 )
 
 type turnOutcome = runtime.TurnOutcome
@@ -23,6 +24,7 @@ const (
 	outcomeCostCapped    = runtime.OutcomeCostCapped
 	outcomeTimedOut      = runtime.OutcomeTimedOut
 	outcomeToolBudget    = runtime.OutcomeToolBudget
+	outcomeAnnounced     = runtime.OutcomeAnnounced
 )
 
 // classifyTurn names how a finished turn ended.

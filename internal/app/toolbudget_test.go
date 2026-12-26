@@ -132,16 +132,16 @@ func TestToolBudgetExhaustedSeparateFromLoopGuard(t *testing.T) {
 }
 
 // TestOutcomeNoticeOnlyOffersContinueWhenAppropriate checks which outcomes
-// carry a note and the Continue button: an answerless, empty or budget-hit
-// turn does; a done, truncated, stopped, cost-capped or timed-out turn does
-// not.
+// carry a note and the Continue button: an answerless, empty, budget-hit or
+// announced turn does; a done, truncated, stopped, cost-capped or timed-out
+// turn does not.
 func TestOutcomeNoticeOnlyOffersContinueWhenAppropriate(t *testing.T) {
 	for _, o := range []turnOutcome{outcomeDone, outcomeTruncated, outcomeStopped, outcomeCostCapped, outcomeTimedOut} {
 		if note, answerless := outcomeNotice(o); note != "" || answerless {
 			t.Fatalf("outcome %q = note %q, answerless %v; want no notice", o, note, answerless)
 		}
 	}
-	for _, o := range []turnOutcome{outcomeNoFinalAnswer, outcomeEmpty, outcomeToolBudget} {
+	for _, o := range []turnOutcome{outcomeNoFinalAnswer, outcomeEmpty, outcomeToolBudget, outcomeAnnounced} {
 		note, answerless := outcomeNotice(o)
 		if strings.TrimSpace(note) == "" || !answerless {
 			t.Fatalf("outcome %q = note %q, answerless %v; want a notice and Continue", o, note, answerless)
@@ -149,6 +149,9 @@ func TestOutcomeNoticeOnlyOffersContinueWhenAppropriate(t *testing.T) {
 	}
 	if note, _ := outcomeNotice(outcomeToolBudget); !strings.Contains(note, "tool call limit") {
 		t.Fatalf("tool budget notice = %q, want it to name the tool call limit", note)
+	}
+	if note, _ := outcomeNotice(outcomeAnnounced); !strings.Contains(note, "did not take it") {
+		t.Fatalf("announcement notice = %q, want it to say the step was not taken", note)
 	}
 }
 

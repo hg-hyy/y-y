@@ -37,6 +37,9 @@ func outcomeNotice(o turnOutcome) (note string, answerless bool) {
 	case outcomeToolBudget:
 		return tr("This turn reached its tool call limit; the work so far is kept. Click Continue to start a new turn with a fresh budget.",
 			"本轮已达到工具调用上限，已完成的工作已保留。点击“继续”开始新一轮（工具调用次数重新计算）。"), true
+	case outcomeAnnounced:
+		return tr("The model only described the next step and did not take it. Click Continue to have it do that step.",
+			"模型只说明了下一步要做什么，却没有执行。点击“继续”让它接着完成。"), true
 	}
 	return "", false
 }
@@ -65,8 +68,11 @@ func (a *app) continueTurn(t *turn) {
 		return
 	}
 	text := tr("Please give the conclusion and the next step.", "请给出结论和下一步。")
-	if t.outcome != nil && t.outcome.Peek() == string(outcomeToolBudget) {
-		text = tr("Please continue the task from where you stopped.", "请从这里继续完成任务。")
+	if t.outcome != nil {
+		switch t.outcome.Peek() {
+		case string(outcomeToolBudget), string(outcomeAnnounced):
+			text = tr("Please continue the task from where you stopped.", "请从这里继续完成任务。")
+		}
 	}
 	a.beginSend(text)
 }

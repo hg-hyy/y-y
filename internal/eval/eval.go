@@ -65,7 +65,7 @@ type Expect struct {
 	TranscriptNotContains []string `json:"transcript_not_contains,omitempty"`
 	// Outcome, when set, is how the last turn must have ended, as the
 	// session journal records it: "done", "truncated", "empty",
-	// "no_final_answer", "stopped", "cost_capped" or "timed_out".
+	// "no_final_answer", "stopped", "cost_capped", "timed_out", "tool_budget", "announced".
 	Outcome string `json:"outcome,omitempty"`
 }
 

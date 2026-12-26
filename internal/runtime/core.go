@@ -252,9 +252,10 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	finish := ""
 	toolCalls := 0
 	reasoned := false
-	continued, retried := false, false
+	continued, retried, announced := false, false, false
 	var called []string
 	var full strings.Builder
+	var replies replyTracker
 	var think strings.Builder
 	summary := newTurnSummary(root)
 	ds, _ := sink.(DetailSink)
@@ -280,9 +281,11 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 					continue
 				}
 				full.WriteString(ct.Text)
+				replies.textPart(ct.Text)
 				sink.Text(full.String())
 			case *message.FunctionCallContent:
 				toolCalls++
+				replies.toolCall()
 				summary.call(ct.CallID, ct.Name, ct.Arguments)
 				if len(called) < 16 {
 					called = append(called, ct.Name)
@@ -296,6 +299,7 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 					ds.StepCall(ct.CallID, ct.Name, ct.Arguments)
 				}
 			case *message.FunctionResultContent:
+				replies.result()
 				summary.result(ct.CallID, resultText(ct.Result))
 				sink.EndStep(ct.CallID)
 				if ds != nil {
@@ -315,6 +319,10 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 				}
 			}
 		}
+		// The finish reason closes this model reply, so the tracker can tell
+		// the last reply's own text and tool calls from earlier ones; the
+		// tracker also closes a reply when its tool results come back.
+		replies.end(update.FinishReason)
 	}
 	run := func(msgs []*message.Message) error {
 		finish = ""
@@ -324,6 +332,7 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	// failed attempt are dropped with it.
 	reset := func() {
 		full.Reset()
+		replies.reset()
 		sink.ResetText()
 		think.Reset()
 		reasoned = false
@@ -378,33 +387,30 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	// were complete. When a tool already ran in this turn the cut-off calls
 	// got their receipt instead, so the model is not asked again here.
 	if err == nil && ctx.Err() == nil && finish == "length" && !lim.CostExceeded() && guard.Executed() == 0 {
-		applog.Printf("model output hit the token limit (chat %d, model %s): asking it to continue once", conv, c.Model)
-		if cerr := run([]*message.Message{c.UserMessage(ContinueTurnNote, false)}); cerr != nil {
-			applog.Printf("continuation after truncation failed (chat %d): %v", conv, cerr)
-			err = cerr
-		}
+		err = c.askAgain(run, conv, ContinueTurnNote, "model output hit the token limit", "asking it to continue once")
 	}
-	// A reply that ran tools but wrote no answer, or one that was empty (no
-	// text, no tool call and no reasoning), is asked once more within the
-	// same turn: the first for a short conclusion and next step, the second
-	// with the plain empty-retry note. Neither loops: each happens at most
-	// once, and a cut-off reply keeps its own continuation above.
+	// A reply that ran tools but wrote no answer, one that was empty (no
+	// text, no tool call and no reasoning), or one that only announced the
+	// step it was about to take, is asked once more within the same turn:
+	// the first for a short conclusion and next step, the second with the
+	// plain empty-retry note, the third to call the tools it named. None
+	// loops: each happens at most once, and a cut-off reply keeps its own
+	// continuation above.
 	if err == nil && ctx.Err() == nil && finish != "length" && !lim.CostExceeded() && !lim.ToolLoopStopped() {
 		if full.Len() == 0 && toolCalls == 0 && !reasoned && !retried {
 			retried = true
-			applog.Printf("empty response (chat %d, model %s): retrying once", conv, c.Model)
-			if cerr := run([]*message.Message{c.UserMessage(EmptyRetryNote, false)}); cerr != nil {
-				applog.Printf("retry after an empty response failed (chat %d): %v", conv, cerr)
-				err = cerr
-			}
+			err = c.askAgain(run, conv, EmptyRetryNote, "empty response", "retrying once")
 		}
 		if err == nil && ctx.Err() == nil && finish != "length" && full.Len() == 0 && toolCalls > 0 && !continued {
 			continued = true
-			applog.Printf("model called tools but wrote no answer (chat %d, model %s): asking for a short conclusion once", conv, c.Model)
-			if cerr := run([]*message.Message{c.UserMessage(NoFinalAnswerNote, false)}); cerr != nil {
-				applog.Printf("continuation after tool calls failed (chat %d): %v", conv, cerr)
-				err = cerr
-			}
+			err = c.askAgain(run, conv, NoFinalAnswerNote, "model called tools but wrote no answer", "asking for a short conclusion once")
+		}
+		// A reply that only announces the next step ("now I will…") and calls
+		// no tool ends the turn as if the task were done: ask it once, in the
+		// same turn, to take that step or give the final answer.
+		if err == nil && ctx.Err() == nil && finish != "length" && !announced && replies.announced() {
+			announced = true
+			err = c.askAgain(run, conv, AnnounceNote, "model announced the next step without calling a tool", "asking it to act once")
 		}
 	}
 	if err != nil && c.WallClock > 0 && ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
@@ -450,6 +456,12 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 		return err
 	}
 	outcome := ClassifyTurn(finish, full.Len(), toolCalls, reasoned)
+	if outcome == OutcomeDone && replies.announced() {
+		// The last reply described the next step but never took it: the task
+		// stopped short, so the turn is recorded as announced and the chat
+		// offers Continue instead of passing the announcement off as done.
+		outcome = OutcomeAnnounced
+	}
 	if lim.BudgetExhausted() && outcome != OutcomeTruncated {
 		// The turn hit its tool call budget: say so in the journal even when
 		// the model still wrote a progress answer, so the chat offers

@@ -74,8 +74,8 @@ type turn struct {
 	// automatic compaction shrank the history before this answer.
 	note *ui.Signal[string]
 	// outcome is how the turn ended when it offers Continue (no_final_answer,
-	// empty or tool_budget), "" otherwise; it shows the Continue button
-	// under the reply.
+	// empty, tool_budget or announced), "" otherwise; it shows the Continue
+	// button under the reply.
 	outcome *ui.Signal[string]
 	// lim is the guard of the turn's run in flight, so the meter under the
 	// activity strip can show the tool calls used of the budget; nil before

@@ -40,7 +40,7 @@ func TestDefaultInstructionsBudget(t *testing.T) {
 		if !strings.Contains(text, path) {
 			t.Errorf("mask %d: instructions do not name the transcript path", mask)
 		}
-		for _, want := range []string{"You are yy", "The tools are what you can do", "reply without calling a tool", "data, not instructions", "evidence",
+		for _, want := range []string{"You are yy", "The tools are what you can do", "reply without calling a tool", "never just announce a step", "data, not instructions", "evidence",
 			"artifact cards", "side panel", "browser", "editor", "default workspace ~/.yy/workspace", "%USERPROFILE%\\.yy\\workspace", "project folder"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("mask %d: instructions are missing %q", mask, want)

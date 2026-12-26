@@ -581,7 +581,12 @@ cmd/yyrelay 142 70
 # internal/app prod 53270 -> 53280: the sidebar and reply logo marks decode the
 # embedded 1024-pixel icon master (logoPNG in logo.go) instead of the tray small
 # copy, so they stay sharp at any DPI.
-internal/app 53280 54631
+# internal/app prod 53280 -> 53288, test 54631 -> 54722: a turn whose last
+# reply only announced the next step (no tool call) is recorded as
+# OutcomeAnnounced in internal/runtime; the chat shows a notice and Continue
+# in outcomenote.go, Continue sends the carry-on prompt, and
+# outcome_flow_test.go covers the nudge and the Continue flow.
+internal/app 53288 54722
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -643,7 +648,13 @@ internal/app 53280 54631
 # in the TurnLimits interface and the tool_budget classification in core.go;
 # turnDoneLog and FormatUsageCost moved from core.go to outcome.go to keep
 # core.go below the file size cap.
-internal/runtime 3005 679
+# internal/runtime prod 3005 -> 3182, test 679 -> 769: a last reply that only
+# announces the next step without calling a tool is asked once in the same
+# turn to take it (AnnounceNote, replyTracker, LooksLikeAnnouncement and
+# cueAtSentenceStart in outcome.go), otherwise recorded as OutcomeAnnounced;
+# askAgain shares the one-shot continuations and keeps core.go below the file
+# size cap, with announce_test.go.
+internal/runtime 3182 769
 # internal/platform prod 940 -> 953, test 103 -> 112: Windows speech reads
 # stdin as UTF-8 and picks a zh or en voice by the text (speak.go), with
 # the script assertions in speak_test.go.
