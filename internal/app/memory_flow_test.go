@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,24 @@ func writeMemory(t *testing.T, store *memory.Store, scope memory.Scope, project,
 	t.Helper()
 	if _, err := store.Write(scope, project, memory.Entry{Name: name, Type: "project", Description: desc, Content: content}); err != nil {
 		t.Fatalf("write memory %s: %v", name, err)
+	}
+}
+
+// seedMemoryNote writes one note file straight into the store's scope folder.
+// Write reindexes the whole scope on every note, so a test that needs many
+// notes on disk seeds them directly instead.
+func seedMemoryNote(t *testing.T, store *memory.Store, scope memory.Scope, project, name, desc, content string) {
+	t.Helper()
+	dir := store.ProjectDir(project)
+	if scope == memory.Global {
+		dir = store.GlobalDir()
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	note := fmt.Sprintf("---\ntype: project\ndescription: %s\ncreated: 2026-01-02\nupdated: 2026-01-02\nsource: assistant\n---\n\n%s\n", desc, content)
+	if err := os.WriteFile(filepath.Join(dir, name+".md"), []byte(note), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -351,7 +370,7 @@ func TestMemoryIndexTruncationInContext(t *testing.T) {
 	store := testMemoryStore(t)
 	desc := strings.Repeat("long description ", 10)
 	for i := 0; i < 45; i++ {
-		writeMemory(t, store, memory.Project, dir, "note-"+string(rune('a'+i%26))+string(rune('a'+i/26)), desc, "body")
+		seedMemoryNote(t, store, memory.Project, dir, "note-"+string(rune('a'+i%26))+string(rune('a'+i/26)), desc, "body")
 	}
 	fm, baseURL := newFakeModel(t, modelTurn{text: "ok"})
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), withMemory)

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/memory"
 )
 
 // TestAppendSelection checks the text the composer receives: the selected
@@ -49,23 +51,24 @@ func TestSelectionBarCopiesAndQuotes(t *testing.T) {
 	if sel := a.selectionText(); !strings.Contains(sel, "world") {
 		t.Fatalf("selection after drag = %q", sel)
 	}
-	if !tt.HasText("Copy text") || !tt.HasText("Add to chat") {
+	if !tt.HasText("Copy text") || !tt.HasText("Add to chat") || !tt.HasText("Remember this") {
 		t.Fatalf("the selection bar is missing: %q", tt.Texts())
 	}
-	// One row: Add to chat left of Copy text, both above the selected line.
+	// One row: Add to chat, Copy text, Remember this, above the selected line.
 	addR, ok1 := tt.Find("Add to chat")
 	copyR, ok2 := tt.Find("Copy text")
-	if !ok1 || !ok2 {
+	remR, ok3 := tt.Find("Remember this")
+	if !ok1 || !ok2 || !ok3 {
 		t.Fatalf("selection buttons not found: %q", tt.Texts())
 	}
-	if addR.Y != copyR.Y || addR.X >= copyR.X {
-		t.Fatalf("bar is not one row Add to chat -> Copy text: add %v copy %v", addR, copyR)
+	if addR.Y != copyR.Y || copyR.Y != remR.Y || addR.X >= copyR.X || copyR.X >= remR.X {
+		t.Fatalf("bar is not one row Add to chat -> Copy text -> Remember this: add %v copy %v remember %v", addR, copyR, remR)
 	}
 	if addR.Y+addR.H > r.Y+1 {
 		t.Fatalf("selection bar y=%.0f..%.0f is not above the reply y=%.0f", addR.Y, addR.Y+addR.H, r.Y)
 	}
-	if w := copyR.X + copyR.W - addR.X; w > 190 {
-		t.Fatalf("selection bar is %.0f wide, want it sized to its two buttons", w)
+	if w := remR.X + remR.W - addR.X; w > 310 {
+		t.Fatalf("selection bar is %.0f wide, want it sized to its three buttons", w)
 	}
 	if mid := addR.X + (copyR.X+copyR.W-addR.X)/2; mid >= r.X+r.W*0.4 {
 		t.Fatalf("selection bar centre x=%.0f is at the paragraph centre, not near the selection (paragraph %.0f..%.0f)", mid, r.X, r.X+r.W)
@@ -86,5 +89,22 @@ func TestSelectionBarCopiesAndQuotes(t *testing.T) {
 	}
 	if got := tt.Clipboard(); !strings.Contains(got, "world") {
 		t.Fatalf("clipboard after Copy text = %q", got)
+	}
+
+	// Select again and remember: the text is saved to long-term memory.
+	tt.Drag(from, to)
+	tt.Frame()
+	if err := tt.Click("Remember this"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	store := testMemoryStore(t)
+	f := a.folderFor(a.cur)
+	entries, err := store.List(memory.Project, f.project)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("memory notes after Remember this = %+v, %v; want one note", entries, err)
+	}
+	if !strings.Contains(entries[0].Content, "world") {
+		t.Fatalf("saved note = %+v, want the selected text", entries[0])
 	}
 }

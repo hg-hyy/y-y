@@ -42,6 +42,11 @@ type turnStat struct {
 	Cached    int64  `json:"cached"`
 	ElapsedMS int64  `json:"elapsed_ms"`
 	Tools     int    `json:"tools"`
+	// ModelMS and ToolMS split the turn's elapsed time into the time spent
+	// in model calls and in tool calls, so the usage page can show where the
+	// time went.
+	ModelMS int64 `json:"model_ms,omitempty"`
+	ToolMS  int64 `json:"tool_ms,omitempty"`
 }
 
 // usageSince is what a run spent between two snapshots of the session meta:
@@ -64,21 +69,27 @@ func usageSince(before, after transcript.Meta, elapsed time.Duration) transcript
 // recordTurnStats appends the turn's metrics line: the token and cost deltas
 // the turn added to the session meta, its outcome, model, elapsed time and
 // tool-call count.
-func (a *app) recordTurnStats(store *transcript.Store, before transcript.Meta, outcome turnOutcome, elapsed time.Duration, tools int, hasProject bool) {
+func (a *app) recordTurnStats(store *transcript.Store, before transcript.Meta, outcome turnOutcome, elapsed time.Duration, tools int, hasProject bool, modelMS, toolMS int64) {
 	if store == nil {
 		return
 	}
 	m := store.MetaCopy()
 	u := usageSince(before, m, elapsed)
+	model := m.Model
+	if model == "" {
+		model = a.cfgCopy().Model
+	}
 	st := turnStat{
 		Outcome:   string(outcome),
-		Model:     a.cfg.Model,
+		Model:     model,
 		Project:   hasProject,
 		Input:     u.Input,
 		Output:    u.Output,
 		Cached:    u.Cached,
 		ElapsedMS: u.ElapsedMS,
 		Tools:     tools,
+		ModelMS:   modelMS,
+		ToolMS:    toolMS,
 	}
 	raw, err := json.Marshal(st)
 	if err != nil {
@@ -160,8 +171,12 @@ type usageMetrics struct {
 	Retrieval     float64
 	Violations    int
 	ViolationRate float64
-	ByModel       []metricBucket
-	ByKind        []metricBucket
+	// ModelMS and ToolMS are the total time spent in model calls and in tool
+	// calls across the recorded turns.
+	ModelMS int64
+	ToolMS  int64
+	ByModel []metricBucket
+	ByKind  []metricBucket
 }
 
 // collectMetrics reads every session journal and returns the four metrics.
@@ -195,6 +210,8 @@ func collectMetrics(root string, violations int) usageMetrics {
 				m.Tokens += tokens
 				m.Input += st.Input
 				m.Cached += st.Cached
+				m.ModelMS += st.ModelMS
+				m.ToolMS += st.ToolMS
 				key := st.Model
 				if key == "" {
 					key = "unknown"
@@ -313,6 +330,10 @@ func usageMetricsCard(m usageMetrics) {
 			m.Injected, m.Used, m.Retrieval*100),
 		fmt.Sprintf(tr("Rule violations: %.1f per 100 tasks (%d in %d tasks)", "规则违反率：每 100 任务 %.1f 次（%d 次 / %d 任务）"),
 			m.ViolationRate, m.Violations, m.Tasks),
+	}
+	if m.ModelMS > 0 || m.ToolMS > 0 {
+		lines = append(lines, fmt.Sprintf(tr("Call time: models %.1fs, tools %.1fs", "调用耗时：模型 %.1fs，工具 %.1fs"),
+			float64(m.ModelMS)/1000, float64(m.ToolMS)/1000))
 	}
 	for _, line := range lines {
 		ui.Text(line).Style(s.FontSize(11.5), s.TextColor(fgMuted), s.MaxLines(2))

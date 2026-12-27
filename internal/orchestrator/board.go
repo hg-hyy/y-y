@@ -257,6 +257,32 @@ func (b *Board) Update(id string, expectedVersion int, fn func(*TaskEntry) error
 	return nil
 }
 
+// SeedCompleted copies the tasks a previous run of the same plan finished
+// onto the board, so a resumed run keeps their results instead of running
+// them again. Only entries of this plan in the Completed state are taken;
+// anything else starts fresh. It returns the ids that were seeded.
+func (b *Board) SeedCompleted(prior []TaskEntry) []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var seeded []string
+	for _, p := range prior {
+		e, ok := b.tasks[p.TaskID]
+		if !ok || p.State != StateCompleted || e.State != StateCreated {
+			continue
+		}
+		cp := p.clone()
+		cp.Version = e.Version + 1
+		cp.Compensation = ""
+		*e = cp
+		b.events = append(b.events, Event{
+			At: b.stamp(), TaskID: e.TaskID, From: StateCreated, To: StateCompleted,
+			Detail: "resumed: completed in an earlier run",
+		})
+		seeded = append(seeded, e.TaskID)
+	}
+	return seeded
+}
+
 // Message schema and limits: a message is a row on the shared task board,
 // not a bus. It carries an id (dedupe), a sender and a recipient task (or
 // "*"), a type, a correlation id, the schema version, a payload reference,

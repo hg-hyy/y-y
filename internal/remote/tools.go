@@ -231,6 +231,57 @@ func (s *Server) addRemoteTools(srv *mcp.Server, deviceID string, allow func(str
 			})
 			return string(out), nil
 		})
+
+	add("yy_llm_list", "List the models this desktop can run and the model a chat uses: {session_id?} returns {models:[{id,name,model,active}], current}.",
+		map[string]any{
+			"session_id": map[string]any{"type": "string"},
+		}, func(ctx context.Context, raw json.RawMessage, _ []string) (string, error) {
+			if s.opts.Host == nil {
+				return "", errors.New("no host is running")
+			}
+			var in struct {
+				SessionID string `json:"session_id"`
+			}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return "", fmt.Errorf("bad arguments: %w", err)
+				}
+			}
+			res, err := s.opts.Host.Models(ctx, strings.TrimSpace(in.SessionID))
+			if err != nil {
+				return "", err
+			}
+			out, _ := json.Marshal(res)
+			return string(out), nil
+		})
+
+	add("yy_llm_pick", "Switch the model a chat uses: {session_id?, model_id} returns {ok, current}. Only picks among the configured models; it never changes the approval mode, the sandbox or trust.",
+		map[string]any{
+			"session_id": map[string]any{"type": "string"},
+			"model_id":   map[string]any{"type": "string"},
+		}, func(ctx context.Context, raw json.RawMessage, _ []string) (string, error) {
+			if s.opts.Host == nil {
+				return "", errors.New("no host is running")
+			}
+			var in struct {
+				SessionID string `json:"session_id"`
+				ModelID   string `json:"model_id"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return "", fmt.Errorf("bad arguments: %w", err)
+			}
+			in.SessionID = strings.TrimSpace(in.SessionID)
+			in.ModelID = strings.TrimSpace(in.ModelID)
+			if in.ModelID == "" {
+				return "", errors.New("model_id is required")
+			}
+			label, err := s.opts.Host.PickModel(ctx, in.SessionID, in.ModelID)
+			if err != nil {
+				return "", err
+			}
+			out, _ := json.Marshal(map[string]any{"ok": true, "current": label})
+			return string(out), nil
+		})
 }
 
 // toolAsk starts a turn for deviceID, deduplicating on client_msg_id.
@@ -310,5 +361,7 @@ func ToolScopes() map[string]string {
 		"yy_approve":       ScopeChat,
 		"yy_answer":        ScopeChat,
 		"yy_screen":        ScopeDesktop,
+		"yy_llm_list":      ScopeRead,
+		"yy_llm_pick":      ScopeChat,
 	}
 }

@@ -50,7 +50,10 @@ func builtBinary(t *testing.T) string {
 		}
 		binDir = dir
 		binPath = filepath.Join(dir, "yy.exe")
-		args := []string{"build", "-ldflags", "-X yy/internal/app.Version=" + ver, "-o", binPath}
+		// -s -w keeps the link quick and the binary small: the black-box tests
+		// only run headless subcommands, and an 80MB exe takes longer to link
+		// and start on Windows.
+		args := []string{"build", "-ldflags", "-s -w -X yy/internal/app.Version=" + ver, "-o", binPath}
 		if ov := strings.TrimSpace(os.Getenv("YY_CMDYY_TEST_OVERLAY")); ov != "" {
 			args = append(args, "-overlay="+ov)
 		}

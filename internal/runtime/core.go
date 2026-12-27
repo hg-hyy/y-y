@@ -20,118 +20,13 @@ import (
 
 	"yy/internal/applog"
 	"yy/internal/approval"
-	"yy/internal/compact"
 	"yy/internal/hooks"
-	"yy/internal/policy"
 	"yy/internal/resilience"
 	"yy/internal/sandbox"
 	"yy/internal/session"
+	"yy/internal/trace"
 	"yy/internal/transcript"
 )
-
-// TurnLimits is one user turn's tool guard and usage meter, as the core sees
-// it: the app makes it (with the configured tool budget and price table),
-// attaches it to the run's context for the limits middleware, and the core
-// feeds it each model call's usage.
-type TurnLimits interface {
-	SetCostCap(micros int64, onCap func())
-	ObserveUsage(u message.UsageDetails, conv int, model string)
-	// TurnUsage returns this turn's own token totals so far (input, cached
-	// input, output), so the turn-done line reports the turn, not the chat.
-	TurnUsage() (in, cached, out int64)
-	CostExceeded() bool
-	CostSpent() (spent, capMicros int64)
-	// ToolLoopStopped reports whether the harness ended the turn's tool loop
-	// (tool budget used up or a repeated call blocked), so the core does not
-	// ask the model for another reply afterwards.
-	ToolLoopStopped() bool
-	// BudgetExhausted reports whether a tool call was refused for the turn's
-	// tool budget; the loop guard and the cost cap leave it false. The core
-	// classifies such a turn as OutcomeToolBudget so the chat offers
-	// Continue for a fresh turn.
-	BudgetExhausted() bool
-}
-
-// Core is one run's wiring: what the app hands the turn core so it can run a
-// prompt without importing the app, the views or the window state. Only the
-// fields the run needs are set.
-type Core struct {
-	Model         string
-	CompactionOn  bool
-	CostCapMicros int64
-	// WallClock, when positive, is the most one turn may run; the run's
-	// context gets a deadline and hitting it stops the turn like the cost
-	// cap, keeping the work so far with a note of what was done and left.
-	WallClock time.Duration
-	// Prepare returns the agent and the chat's session, making them when
-	// needed, and binds the transcript provider to the session.
-	Prepare func(ctx context.Context) (*agent.Agent, *agent.Session, error)
-	// Workspace returns the folder the run works in and its sandbox mode.
-	Workspace func(ctx context.Context) (root string, mode sandbox.Mode)
-	// Hooks returns the lifecycle runner for the run's folder and sandbox
-	// mode.
-	Hooks         func(ctx context.Context, root string, mode sandbox.Mode) hooks.Runner
-	TakeSnapshot  func(ctx context.Context, root string)
-	Compact       func(ctx context.Context, store *transcript.Store, force bool) (compact.Result, error)
-	CompactFailed func()
-	// LearnLimit, when set, is called with the context window a provider's
-	// "too long" refusal implies (compact.ParseRejectedLimit), so the
-	// compactor can clamp its window below what the endpoint really accepts
-	// before the forced compaction of the same turn runs.
-	LearnLimit func(limit int)
-	// Compacted, when set, is called after automatic or overflow compaction
-	// changed the history, so the window can tell the person what happened
-	// (which layer ran, and how much the history shrank).
-	Compacted      func(conv int, res compact.Result)
-	Instructions   func(transcriptPath string) string
-	Mode           func() approval.Mode
-	OnRedline      func(ctx context.Context, call approval.Call, p *policy.Prohibition)
-	OnRuleRefusal  func(ctx context.Context, call approval.Call, reason string)
-	RecordStats    func(store *transcript.Store, before transcript.Meta, outcome TurnOutcome, elapsed time.Duration, toolCalls int, hasProject bool)
-	ResetToolGroup func(conv int)
-	// Project is the chat's project folder, "" when it has none; HasRunContext
-	// says a run context named it, so the path rules see the project.
-	Project       string
-	HasRunContext bool
-	// Limits makes the turn's guard and attaches it to the run's context.
-	Limits func(ctx context.Context) (context.Context, TurnLimits)
-	// UserMessage builds one message from the model; withAtts includes the
-	// turn's attachments.
-	UserMessage func(prompt string, withAtts bool) *message.Message
-	// Recover, when set, returns a harness note put before the user's
-	// message when the previous turn was interrupted before it finished (it
-	// names the tool calls that already completed); empty when there is
-	// nothing to recover.
-	Recover func(ctx context.Context, store *transcript.Store) string
-	// Plan, when set, names the plan the turn starts under for the
-	// turn_start journal line; empty when there is none.
-	Plan func(ctx context.Context) string
-	// Describe names a tool call for its step line in the chat.
-	Describe func(name, args string) (lead, strong, tail string)
-	Approver Approver
-}
-
-// turnGoal is the goal line a turn_start journal event carries: the first
-// line of the user's prompt, trimmed to 200 runes. A leading <context> block
-// the app puts in front of the prompt is skipped, so the goal names what the
-// person asked rather than the injected context.
-func turnGoal(prompt string) string {
-	line := strings.TrimSpace(prompt)
-	for strings.HasPrefix(line, "<context>") {
-		i := strings.Index(line, "</context>")
-		if i < 0 {
-			break
-		}
-		line = strings.TrimSpace(line[i+len("</context>"):])
-	}
-	if i := strings.IndexByte(line, '\n'); i >= 0 {
-		line = strings.TrimSpace(line[:i])
-	}
-	if r := []rune(line); len(r) > 200 {
-		line = string(r[:200]) + "…"
-	}
-	return line
-}
 
 // stoppedTurnNote is the harness line a stopped turn leaves at the end of the
 // transcript, so the model knows the turn was interrupted rather than done.
@@ -147,7 +42,7 @@ func (nopSink) EndStep(string)                      {}
 // Run runs one prompt through the agent on a chat's transcript: it binds the
 // history, runs the hooks, compacts when enabled, streams through sink,
 // answers approval requests with the Approver, and ends the turn.
-func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, prompt string, began time.Time, sink Sink) error {
+func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, prompt string, began time.Time, sink Sink) (runErr error) {
 	if store == nil {
 		return fmt.Errorf("this chat has no transcript folder to keep its memory in")
 	}
@@ -162,6 +57,25 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	// below reads whether any tool really ran.
 	guard := NewTruncationGuard()
 	ctx = WithTruncationGuard(ctx, guard)
+	// One trace per turn: the turn is the root span and each model call,
+	// tool call and remote request is a child span carrying its duration.
+	tr := trace.New(trace.NewID(conv, store.MetaCopy().Turn+1, began), began)
+	ctx = trace.With(ctx, tr)
+	rootStatus := ""
+	defer func() {
+		status := rootStatus
+		if status == "" {
+			if runErr != nil {
+				status = "failed"
+			} else {
+				status = "ok"
+			}
+		}
+		tr.Finish(tr.Root(), status, map[string]string{"conv": strconv.Itoa(conv), "model": c.Model})
+		if c.ExportTrace != nil {
+			c.ExportTrace(context.Background(), tr.Spans())
+		}
+	}()
 	metaBefore := store.MetaCopy()
 	hasProject := c.HasRunContext && c.Project != ""
 	// The MCP group unlocked last turn does not carry over: every turn asks
@@ -192,8 +106,10 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 		plan = c.Plan(ctx)
 	}
 	_ = session.AppendEvent(store.Dir(), session.Event{
-		Type: "turn_start", Turn: store.MetaCopy().Turn + 1, Goal: turnGoal(prompt), Plan: plan,
+		Type: "turn_start", Turn: store.MetaCopy().Turn + 1, Goal: turnGoal(prompt), Plan: plan, TraceID: tr.ID(),
 	})
+	cp := startTurnCheckpoint(store.Dir(), prompt, store.MetaCopy().Turn+1)
+	defer cp.close()
 	root, mode := c.Workspace(ctx)
 	runner := c.Hooks(ctx, root, mode)
 	// The approval layer reads the workspace and sandbox mode from ctx, so
@@ -265,6 +181,7 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 		}
 		lim.ObserveUsage(update.Usage(), conv, c.Model)
 		sawReasoning := false
+		gotResult := false
 		for _, ct := range update.Contents {
 			switch ct := ct.(type) {
 			case *message.TextReasoningContent:
@@ -283,6 +200,9 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 				full.WriteString(ct.Text)
 				replies.textPart(ct.Text)
 				sink.Text(full.String())
+				if cp.due() {
+					cp.save(full.String(), toolCalls)
+				}
 			case *message.FunctionCallContent:
 				toolCalls++
 				replies.toolCall()
@@ -302,6 +222,7 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 				replies.result()
 				summary.result(ct.CallID, resultText(ct.Result))
 				sink.EndStep(ct.CallID)
+				gotResult = true
 				if ds != nil {
 					ds.StepResult(ct.CallID, resultText(ct.Result))
 				}
@@ -323,6 +244,9 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 		// the last reply's own text and tool calls from earlier ones; the
 		// tracker also closes a reply when its tool results come back.
 		replies.end(update.FinishReason)
+		if update.FinishReason != "" || gotResult {
+			cp.save(full.String(), toolCalls)
+		}
 	}
 	run := func(msgs []*message.Message) error {
 		finish = ""
@@ -420,8 +344,10 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 		store.StopTurn(prompt, note, repairTurn)
 		turnNo := store.MetaCopy().Turn + 1
 		applog.Printf("turn stopped by the wall-clock limit (chat %d, model %s): %s, %d tool calls", conv, c.Model, c.WallClock, toolCalls)
-		_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(OutcomeTimedOut)})
-		c.RecordStats(store, metaBefore, OutcomeTimedOut, time.Since(began), toolCalls, hasProject)
+		rootStatus = string(OutcomeTimedOut)
+		_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(OutcomeTimedOut), TraceID: tr.ID()})
+		modelMS, toolMS := lim.Durations()
+		c.RecordStats(store, metaBefore, OutcomeTimedOut, time.Since(began), toolCalls, hasProject, modelMS, toolMS)
 		return fmt.Errorf("turn time limit reached: this turn ran %s with %d tool calls and was stopped; the work so far is kept. Raise tools.max_turn_seconds in config.json to allow more.",
 			c.WallClock, toolCalls)
 	}
@@ -432,8 +358,10 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 		store.StopTurn(prompt, fmt.Sprintf(CostCapNote, FormatUsageCost(spent), FormatUsageCost(capMicros)), repairTurn)
 		turnNo := store.MetaCopy().Turn + 1
 		applog.Printf("turn stopped by the cost cap (chat %d, model %s): spent %s of %s", conv, c.Model, FormatUsageCost(spent), FormatUsageCost(capMicros))
-		_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(OutcomeCostCapped)})
-		c.RecordStats(store, metaBefore, OutcomeCostCapped, time.Since(began), toolCalls, hasProject)
+		rootStatus = string(OutcomeCostCapped)
+		_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(OutcomeCostCapped), TraceID: tr.ID()})
+		modelMS, toolMS := lim.Durations()
+		c.RecordStats(store, metaBefore, OutcomeCostCapped, time.Since(began), toolCalls, hasProject, modelMS, toolMS)
 		return fmt.Errorf("cost cap reached: this turn spent %s of the %s limit; stopped and kept the work so far. Raise cost.max_per_turn_usd in config.json to allow more.",
 			FormatUsageCost(spent), FormatUsageCost(capMicros))
 	}
@@ -443,8 +371,10 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 			// been done, so the next message still knows about this task.
 			store.StopTurn(prompt, stoppedTurnNote, repairTurn)
 			applog.Printf("turn stopped (chat %d, model %s): kept the turn's progress", conv, c.Model)
-			_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: store.MetaCopy().Turn + 1, Text: string(OutcomeStopped)})
-			c.RecordStats(store, metaBefore, OutcomeStopped, time.Since(began), toolCalls, hasProject)
+			rootStatus = string(OutcomeStopped)
+			_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: store.MetaCopy().Turn + 1, Text: string(OutcomeStopped), TraceID: tr.ID()})
+			modelMS, toolMS := lim.Durations()
+			c.RecordStats(store, metaBefore, OutcomeStopped, time.Since(began), toolCalls, hasProject, modelMS, toolMS)
 		} else {
 			// The request failed part way through: keep what the turn had
 			// already done, as a stopped turn does, so the next message
@@ -491,8 +421,10 @@ func (c *Core) Run(ctx context.Context, store *transcript.Store, conv int, promp
 	}
 	in, cached, out := lim.TurnUsage()
 	applog.Printf("%s", turnDoneLog(turnNo, time.Since(began), c.Model, in, cached, out, outcome))
-	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(outcome)})
-	c.RecordStats(store, metaBefore, outcome, time.Since(began), toolCalls, hasProject)
+	rootStatus = string(outcome)
+	_ = session.AppendEvent(store.Dir(), session.Event{Type: "turn_end", Turn: turnNo, Text: string(outcome), TraceID: tr.ID()})
+	modelMS, toolMS := lim.Durations()
+	c.RecordStats(store, metaBefore, outcome, time.Since(began), toolCalls, hasProject, modelMS, toolMS)
 	runner.Fire(ctx, hooks.EventPostTurn, root, "YY_TURN="+strconv.Itoa(turnNo))
 	return nil
 }

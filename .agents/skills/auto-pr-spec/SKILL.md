@@ -31,9 +31,8 @@ When the answers are in, write the spec:
   observable behavior), not wishes.
 - **Decisions**: what the person decided in this batch, recorded here so the
   implementation never has to ask again.
-- **Risk hint**: low / medium / high per `scripts/auto-pr/risk_tier.py` rules
-  (high when it touches CI, hooks, approval, sandbox, gates, dependencies,
-  release config, `.agents/`, `scripts/auto-pr/`).
+- **Risk hint**: low / medium / high per `scripts/auto-pr/risk_tier.py` (the
+  script is the authority for which paths are high risk).
 
 ## 3. Split into issues
 

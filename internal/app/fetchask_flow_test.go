@@ -11,9 +11,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/microsoft/agent-framework-go/tool"
 
-	"yy/internal/approval"
 	"yy/internal/guard"
 	"yy/internal/runtime"
 )
@@ -69,10 +67,9 @@ func TestFetchURLAskRuleAfterDialogApproval(t *testing.T) {
 	}
 }
 
-// TestFetchURLUnsafeAndRunScriptAskSemantics checks that unsafe mode fetches
-// ask-rule hosts without a dialog, while a script's internal fetch still
-// refuses ask-rule URLs even when the run_script call itself was approved.
-func TestFetchURLUnsafeAndRunScriptAskSemantics(t *testing.T) {
+// TestFetchURLUnsafeAskSemantics checks that unsafe mode fetches ask-rule
+// hosts without a dialog.
+func TestFetchURLUnsafeAskSemantics(t *testing.T) {
 	isolateProfile(t)
 	if err := guard.AddNetworkRule("127.0.0.1", "ask", "test ask host"); err != nil {
 		t.Fatal(err)
@@ -103,34 +100,4 @@ func TestFetchURLUnsafeAndRunScriptAskSemantics(t *testing.T) {
 		}
 	})
 
-	t.Run("run_script fetch refuses ask despite approved script", func(t *testing.T) {
-		on := true
-		a := newTestApp(t, config{Theme: "dark", Approval: "ask", Tools: toolConfig{Web: &on}})
-		tl, ok := runScriptTool(a).(tool.FuncTool)
-		if !ok {
-			t.Fatal("run_script tool is not a FuncTool")
-		}
-		before := hits.Load()
-		// Simulate the ctx Guard passes after the person approved run_script.
-		ctx := approval.WithPersonApproval(context.Background(), true)
-		args, _ := json.Marshal(map[string]string{"script": `fetch("` + page.URL + `")`})
-		out, err := tl.Call(ctx, string(args))
-		if err != nil {
-			t.Fatalf("run_script call error: %v", err)
-		}
-		if got := hits.Load(); got != before {
-			t.Fatalf("run_script internal fetch reached an ask-rule URL without its own dialog: hitsDelta=%d out=%v", got-before, out)
-		}
-		if !strings.Contains(outString(out), "ask") {
-			t.Fatalf("run_script result %v does not mention the (ask) network refusal", out)
-		}
-	})
-}
-
-func outString(v any) string {
-	if s, ok := v.(string); ok {
-		return s
-	}
-	b, _ := json.Marshal(v)
-	return string(b)
 }

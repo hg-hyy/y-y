@@ -13,10 +13,10 @@ import (
 	"yy/internal/toolsurface"
 )
 
-// TestRedLineMatrixAcrossToolGroups walks all 2^9 combinations of the seven
+// TestRedLineMatrixAcrossToolGroups walks all 2^7 combinations of the six
 // switchable groups, tools.web and the MCP mount.
 func TestRedLineMatrixAcrossToolGroups(t *testing.T) {
-	groups := []string{"browser", "desktop", "memory", "remote", "script", "install", "research"}
+	groups := []string{"browser", "desktop", "memory", "remote", "install", "research"}
 	redLines := []struct {
 		name string
 		args string
@@ -77,8 +77,6 @@ func setTestToolGroup(cfg *config, name string, on bool) {
 		cfg.Tools.Memory = &v
 	case "remote":
 		cfg.Tools.Remote = &v
-	case "script":
-		cfg.Tools.Script = &v
 	case "install":
 		cfg.Tools.Install = &v
 	case "research":

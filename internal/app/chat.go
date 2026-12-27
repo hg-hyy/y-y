@@ -48,13 +48,13 @@ func (s *step) duration(now time.Time) string {
 
 // turn is a message: the user's, or the agent's with what it did to answer.
 type turn struct {
-	id    int
-	conv  int
-	mine  bool
-	text  *ui.Signal[string]
-	done  *ui.Signal[bool]
-	err   *ui.Signal[string]
-	steps *ui.Signal[[]*step]
+	id          int
+	conv        int
+	mine, local bool // local: yy's own notice, not in the transcript
+	text        *ui.Signal[string]
+	done        *ui.Signal[bool]
+	err         *ui.Signal[string]
+	steps       *ui.Signal[[]*step]
 	// approvalNotes holds receipts that arrived before their call's step was
 	// streamed, keyed by call ID; addStep applies them. Touched on the UI
 	// thread only.
@@ -168,6 +168,8 @@ func (a *app) newTurnIn(c *conversation, mine bool) *turn {
 	}
 	if c != nil && c != a.cur {
 		c.turns = append(c.turns, t)
+		// Mirror a docked side chat's turn into the panel's Chat tab.
+		a.sidePaneTurnAdded(c, t)
 		return t
 	}
 	a.turns.Update(func(ts []*turn) []*turn { return append(ts, t) })
@@ -318,9 +320,11 @@ func (a *app) stop() {
 // runTurn answers the prompt with the model. Without a key there is nothing
 // to ask, so say so in the turn instead of leaving it blank.
 func (a *app) runTurn(ctx context.Context, t *turn, prompt string, atts []*attachment) error {
-	if strings.TrimSpace(a.cfg.APIKey) == "" {
+	cfg := a.chatConfig(a.conversationOf(t))
+	if strings.TrimSpace(cfg.APIKey) == "" {
 		return fmt.Errorf("%s", tr("No API key set. Open the settings (⋯) and paste one to talk to a model.", "尚未设置 API 密钥。请打开设置（⋯）并粘贴密钥后再与模型对话。"))
 	}
+	a.noteDeprecatedModel(t, cfg.Model)
 	ctx, clearNote := a.withRetryNote(ctx, t)
 	err := a.lockTurnWorkspace(t, func() error { return a.ask(ctx, t, prompt, atts) })
 	clearNote()
@@ -366,6 +370,7 @@ func (a *app) done(t *turn) {
 		a.attachPlan(t)
 		t.done.Set(true)
 		c := a.endTurnOf(t)
+		a.sidePaneTurnDone(c)
 		// The branch badge of the chat is read again after a turn, since
 		// the agent may have switched branches or left the worktree.
 		a.dropBranchBadge(c)

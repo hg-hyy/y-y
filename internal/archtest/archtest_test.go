@@ -3,6 +3,7 @@ package archtest
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"io"
 	"os"
@@ -122,6 +123,63 @@ func TestWalkGoFilesCountsOnlyTrackedGoFiles(t *testing.T) {
 	}
 	if len(prod) != 2 || len(test) != 1 {
 		t.Fatalf("tracked walk: got %d prod, %d test; want 2 and 1", len(prod), len(test))
+	}
+}
+
+// TestUntrackedGoFilesNeedIntentToAdd covers the P1 pitfall: budgets and
+// facts count only git-indexed .go files, so a new file left untracked would
+// silently escape both gates. `git add -N` puts it in the index.
+func TestUntrackedGoFilesNeedIntentToAdd(t *testing.T) {
+	files, ok := untrackedGoFiles(repoRoot(t))
+	if !ok {
+		t.Skip("not a git checkout")
+	}
+	if len(files) > 0 {
+		t.Errorf("untracked Go files under internal/ or cmd/ are not counted by budgets/facts; run: git add -N %s", strings.Join(files, " "))
+	}
+}
+
+// TestUntrackedGoFilesListsNewFilesUntilIntentToAdd pins the helper: a new
+// .go file is listed until it is intent-to-add, and testdata is ignored.
+func TestUntrackedGoFilesListsNewFilesUntilIntentToAdd(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("internal/a/a.go", "package a\n")
+	write("internal/a/new.go", "package a\n")
+	write("internal/a/testdata/fixture.go", "package fixture\n")
+	write("cmd/tool/main.go", "package main\n")
+
+	if err := exec.Command("git", "-C", dir, "init", "-q").Run(); err != nil {
+		t.Skipf("git init: %v", err)
+	}
+	if out, err := exec.Command("git", "-C", dir, "add", "internal/a/a.go", "cmd/tool/main.go").CombinedOutput(); err != nil {
+		t.Skipf("git add: %v\n%s", err, out)
+	}
+	got, ok := untrackedGoFiles(dir)
+	if !ok {
+		t.Skip("git ls-files unavailable")
+	}
+	if len(got) != 1 || got[0] != "internal/a/new.go" {
+		t.Fatalf("untracked = %v, want [internal/a/new.go]", got)
+	}
+	if out, err := exec.Command("git", "-C", dir, "add", "-N", "internal/a/new.go").CombinedOutput(); err != nil {
+		t.Fatalf("git add -N: %v\n%s", err, out)
+	}
+	got, ok = untrackedGoFiles(dir)
+	if !ok {
+		t.Skip("git ls-files unavailable")
+	}
+	if len(got) != 0 {
+		t.Fatalf("after git add -N untracked = %v, want none", got)
 	}
 }
 
@@ -522,5 +580,46 @@ func TestEmbeddedChangelogInSync(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatal("internal/app/changelog.md differs from CHANGELOG.md; copy the root file over it")
+	}
+}
+
+// packedTextSources lists the text assets the binary links gzip-compressed;
+// scripts/pack_text.py writes each .gz beside its readable source.
+var packedTextSources = []string{
+	"internal/app/changelog.md",
+	"internal/app/changelog.zh.md",
+	"internal/remote/web/index.html",
+	"internal/remote/web/app.js",
+	"internal/remote/web/app.css",
+	"internal/prompt/yy.md",
+	"internal/prompt/shell_powershell.md",
+}
+
+// TestPackedTextAssetsMatchSources fails when an embedded .gz no longer
+// matches its readable source (or is missing), so the binary cannot ship a
+// stale changelog, prompt or phone page: run scripts/pack_text.py.
+func TestPackedTextAssetsMatchSources(t *testing.T) {
+	root := repoRoot(t)
+	for _, rel := range packedTextSources {
+		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		packed, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel+".gz")))
+		if err != nil {
+			t.Fatalf("read %s.gz: %v (run python -B scripts/pack_text.py)", rel, err)
+		}
+		zr, err := gzip.NewReader(bytes.NewReader(packed))
+		if err != nil {
+			t.Fatalf("%s.gz is not gzip: %v", rel, err)
+		}
+		got, err := io.ReadAll(zr)
+		zr.Close()
+		if err != nil {
+			t.Fatalf("decompress %s.gz: %v", rel, err)
+		}
+		if !bytes.Equal(got, src) {
+			t.Fatalf("%s.gz is stale: run python -B scripts/pack_text.py", rel)
+		}
 	}
 }

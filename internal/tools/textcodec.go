@@ -10,7 +10,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"golang.org/x/text/encoding/simplifiedchinese"
+	"yy/internal/charset"
 )
 
 // normalizeText makes text comparable and printable: a BOM is dropped, and
@@ -54,7 +54,7 @@ func decodeText(data []byte) (string, textEncoding, error) {
 	if utf8.Valid(data) {
 		return string(data), encUTF8, nil
 	}
-	out, err := simplifiedchinese.GB18030.NewDecoder().Bytes(data)
+	out, err := charset.GB18030Decode(data)
 	if err != nil {
 		return "", encUTF8, fmt.Errorf("neither UTF-8, UTF-16 nor GB18030: %w", err)
 	}
@@ -84,7 +84,7 @@ func (e textEncoding) encode(s string) ([]byte, error) {
 	case encUTF8BOM:
 		return append([]byte{0xEF, 0xBB, 0xBF}, []byte(s)...), nil
 	case encGB18030:
-		return simplifiedchinese.GB18030.NewEncoder().Bytes([]byte(s))
+		return charset.GB18030Encode(s), nil
 	case encUTF16LE, encUTF16BE:
 		return encodeUTF16(s, e == encUTF16BE), nil
 	default:

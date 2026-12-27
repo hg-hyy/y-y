@@ -7,6 +7,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 
 	s "github.com/egoist/mygo/style"
@@ -44,7 +45,23 @@ func (a *app) readDeadLetters() []resilience.Entry {
 		return nil
 	}
 	entries, _ := resilience.ReadDeadLetters(a.cur.store.Dir())
-	return entries
+	return unfinishedDeadLetters(entries)
+}
+
+// unfinishedDeadLetters drops dead letters recorded for a call that never
+// ran: an argument schema rejection is refused before the tool starts, so it
+// is not an unfinished action. Older builds recorded one as a transient
+// failure (the message names the rejected property, often "timeout"); those
+// stay in the chat's file but leave the panel.
+func unfinishedDeadLetters(entries []resilience.Entry) []resilience.Entry {
+	out := make([]resilience.Entry, 0, len(entries))
+	for _, e := range entries {
+		if strings.Contains(e.Reason, "validation error") || strings.Contains(e.Reason, "unexpected additional properties") {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // refreshDeadLetters re-reads the chat on show's dead letters into the

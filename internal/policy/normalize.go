@@ -11,10 +11,11 @@ import (
 
 // execSuffixRe strips a Windows executable suffix from a command name in
 // command position: "shutdown.exe /s" reads as "shutdown /s" and
-// "format.com C:" as "format C:". Only the word right after the start of the
-// line or a separator is touched, so a URL such as https://evil.com keeps its
-// dots.
-var execSuffixRe = regexp.MustCompile("(?i)(^|[\\s;|&('\"`])((?:[a-z]:[\\\\/]?)?(?:[\\w.-]+[\\\\/])*[\\w-]+)\\.(exe|com|cmd|bat)\\b")
+// "format.com C:" as "format C:". Trailing dots after the suffix are folded
+// too: Win32 resolves "shutdown.exe." to the same file. Only the word right
+// after the start of the line or a separator is touched, so a URL such as
+// https://evil.com keeps its dots.
+var execSuffixRe = regexp.MustCompile("(?i)(^|[\\s;|&('\"`])((?:[a-z]:[\\\\/]?)?(?:[\\w.-]+[\\\\/])*[\\w-]+)\\.(exe|com|cmd|bat)\\b\\.*")
 
 // ifsRefRe matches the shell's word-splitting variable IFS in the spellings
 // bash accepts: $IFS, ${IFS} and ${IFS<modifier>...}. A command glued together

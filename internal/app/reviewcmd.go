@@ -51,8 +51,9 @@ func reviewPrompt(preset, focus string) string {
 }
 
 // reviewCommand answers /review [preset] [focus]: it opens the chat's
-// read-only side chat (the same one /side uses) and sends the review brief
-// there, so the main chat and the files stay untouched.
+// read-only side chat (the same one /side uses) in the right panel's Chat
+// tab and sends the review brief there, so the main chat, its run and the
+// files stay untouched.
 func (a *app) reviewCommand(cmd, arg string) {
 	c := a.cur
 	if c == nil {
@@ -60,10 +61,6 @@ func (a *app) reviewCommand(cmd, arg string) {
 	}
 	if c.side {
 		a.notice(cmd, tr("You are in a side chat already: run /review from the main chat.", "当前已在侧栏对话中：请在主聊天里使用 /review。"))
-		return
-	}
-	if a.busy.Peek() {
-		a.notice(cmd, tr("A run is in flight: wait for it to finish or stop it before reviewing.", "有任务正在进行：请等待完成或先停止，再开始审查。"))
 		return
 	}
 	preset := "risk"
@@ -82,11 +79,6 @@ func (a *app) reviewCommand(cmd, arg string) {
 		a.notice(cmd, tr("Could not open the review chat: its folder could not be created.", "无法打开审查对话：无法创建它的文件夹。"))
 		return
 	}
-	if side.busy {
-		a.notice(cmd, tr("The side chat is still running: wait for it to finish, then run /review again.", "侧栏对话仍在运行：请等待完成后再运行 /review。"))
-		return
-	}
-	a.openConversationNow(side)
-	a.draft.Set("")
-	a.beginSend(reviewPrompt(preset, focus))
+	a.openSidePanel(side)
+	a.askSide(side, reviewPrompt(preset, focus))
 }

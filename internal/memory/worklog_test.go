@@ -141,19 +141,17 @@ func TestRetireMovesOldNotesToArchive(t *testing.T) {
 func TestBlockStaysWithinBudget(t *testing.T) {
 	s := New(t.TempDir())
 	project := filepath.Join(t.TempDir(), "p")
+	// Seed the notes straight into their folders: Block reads the notes, and
+	// a Write per note would reindex the whole scope every time.
 	for i := 0; i < 40; i++ {
-		if _, err := s.Write(Project, project, Entry{
+		seedNoteFile(t, s, Project, project, Entry{
 			Name: fmt.Sprintf("note-%02d", i), Description: strings.Repeat("d", 180), Content: "body",
-		}); err != nil {
-			t.Fatal(err)
-		}
+		})
 	}
 	for i := 0; i < 40; i++ {
-		if _, err := s.Write(Global, "", Entry{
+		seedNoteFile(t, s, Global, "", Entry{
 			Name: fmt.Sprintf("g-%02d", i), Description: strings.Repeat("g", 180), Content: "body",
-		}); err != nil {
-			t.Fatal(err)
-		}
+		})
 	}
 	block := s.Block(project)
 	if len(block) > MaxBlockBytes {

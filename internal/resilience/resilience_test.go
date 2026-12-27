@@ -30,6 +30,9 @@ func TestTransientClassification(t *testing.T) {
 		"Error: server misbehaving",
 		"Error: 503",
 		"Error: HTTP 502",
+		"Error: HTTP 429",
+		"Error: status 500",
+		"Error: EOF",
 		"Error: rate limit exceeded",
 		"Error: command timed out after 30s",
 	}
@@ -51,6 +54,16 @@ func TestTransientClassification(t *testing.T) {
 		"Error: old_text not found in the file",
 		"Error: exit status 1",
 		"Error: expression has a syntax error",
+		"Error: validation error: validating root: unexpected additional properties [\"timeout\"]",
+		"Error: validation error: validating root: missing required property \"command\"",
+		// A refused write whose path happens to contain a status code or a
+		// marker word is still a definite refusal: the path is data, not an
+		// HTTP answer or an EOF.
+		"Error: write refused: path C:\\Temp\\TestWriteCorrectionNeverBypassesSandbox2429474756\\escape.txt is outside the workspace C:\\Temp\\001 (sandbox workspace_write)\nNext step: the path is outside the workspace folder: use a path inside it. Do not retry the same path.",
+		"Error: write refused: path /work/429/out.txt is outside the workspace",
+		"Error: write refused: path /work/503.txt is outside the workspace",
+		"Error: file not found: internal/timeout.go",
+		"Error: no error thereof",
 		"hello world",
 	}
 	for _, text := range no {
@@ -95,7 +108,6 @@ func TestReadOnlyClassification(t *testing.T) {
 		{"browser_eval", `{}`, false},
 		{"desktop_mouse", `{}`, false},
 		{"desktop_keyboard", `{}`, false},
-		{"run_script", `{}`, false},
 		{"ask_user", `{}`, false},
 		{"memory_write", `{}`, false},
 		{"memory_delete", `{}`, false},
@@ -122,6 +134,34 @@ func TestDigest(t *testing.T) {
 	}
 	if len(a) != 16 || strings.Contains(a, "secret") {
 		t.Fatalf("digest = %q, want 16 hex chars", a)
+	}
+}
+
+// TestIdempotencyKey checks the key derived from a call id is stable across
+// retries, different for different call ids, safe in a header (short ASCII)
+// and empty when there is no call id.
+func TestIdempotencyKey(t *testing.T) {
+	a := IdempotencyKey("call_abc123")
+	if a != IdempotencyKey(" call_abc123 ") {
+		t.Fatalf("key changed with surrounding space: %q", a)
+	}
+	if a == "" || !strings.HasPrefix(a, "yy-") {
+		t.Fatalf("key = %q, want a yy- prefix", a)
+	}
+	if len(a) != len("yy-")+16 {
+		t.Fatalf("key = %q, want yy- plus 16 hex chars", a)
+	}
+	if strings.ContainsAny(a, " \t\r\n:") || strings.Contains(a, "call_abc123") {
+		t.Fatalf("key = %q, want a compact key that does not leak the raw call id", a)
+	}
+	if b := IdempotencyKey("call_def456"); b == a {
+		t.Fatalf("two call ids share key %q", a)
+	}
+	if got := IdempotencyKey(""); got != "" {
+		t.Fatalf("IdempotencyKey(\"\") = %q, want empty", got)
+	}
+	if got := IdempotencyKey("   "); got != "" {
+		t.Fatalf("IdempotencyKey(whitespace) = %q, want empty", got)
 	}
 }
 
@@ -518,10 +558,10 @@ func TestWrittenSinceBashRewrite(t *testing.T) {
 	}
 }
 
-// TestWrittenSinceOtherWriters checks bash_async, run_script and edit_file
+// TestWrittenSinceOtherWriters checks bash_async, run_skill_script and edit_file
 // outcomes also invalidate earlier write_file replays regardless of Failed.
 func TestWrittenSinceOtherWriters(t *testing.T) {
-	for _, tool := range []string{"bash_async", "run_script", "run_skill_script", "edit_file"} {
+	for _, tool := range []string{"bash_async", "run_skill_script", "edit_file"} {
 		for _, failed := range []bool{false, true} {
 			l, err := OpenLedger(filepath.Join(t.TempDir(), "sideeffects.jsonl"))
 			if err != nil {

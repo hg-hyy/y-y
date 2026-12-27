@@ -18,6 +18,9 @@ import (
 type remoteForm struct {
 	running            *ui.Signal[bool]
 	code, ttl, fp, url *ui.Signal[string]
+	// qr is the pairing URL as a QR bitmap for the phone to scan (nil when
+	// the server is not running).
+	qr *ui.Signal[*ui.Bitmap]
 	// relay is the relay host connection's state line (empty when no relay
 	// is configured).
 	relay *ui.Signal[string]
@@ -30,6 +33,7 @@ func newRemoteForm() remoteForm {
 		ttl:     ui.NewSignal(""),
 		fp:      ui.NewSignal(""),
 		url:     ui.NewSignal(""),
+		qr:      ui.NewSignal[*ui.Bitmap](nil),
 		relay:   ui.NewSignal(""),
 	}
 }
@@ -47,14 +51,25 @@ func (a *app) settingsRemote() {
 		ui.Text(tr("Off by default. A non-loopback address needs a certificate; a self-signed one is generated under ~/.yy/remote when none is given.",
 			"默认关闭。非环回地址必须带证书；不填证书时在 ~/.yy/remote 自动生成自签证书。")).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint))
-		a.modelText(tr("Listen address", "监听地址"), tr("host:port · default 127.0.0.1:8765", "主机:端口 · 默认 127.0.0.1:8765"), a.fRemoteListen, "127.0.0.1:8765", false)
+		a.modelText(tr("Listen address", "监听地址"), tr("host:port · default 0.0.0.0:8765 (phones on the LAN can connect)", "主机:端口 · 默认 0.0.0.0:8765（同一局域网的手机可直连）"), a.fRemoteListen, defaultRemoteListen, false)
+		ui.Dynamic(func() {
+			listen := strings.TrimSpace(a.fRemoteListen.Get())
+			if listen == "" {
+				listen = defaultRemoteListen
+			}
+			if remote.IsLoopbackListen(listen) && strings.TrimSpace(a.fRemoteRelayURL.Get()) == "" {
+				ui.Text(tr("Loopback only: a phone cannot reach 127.0.0.1; set the listen address to 0.0.0.0:8765 or this computer's LAN IP.",
+					"仅监听本机回环：手机无法连接 127.0.0.1；请把监听地址改为 0.0.0.0:8765 或本机局域网 IP。")).
+					Style(s.FontSize(11.5), s.TextColor(fgDanger))
+			}
+		})
 		a.modelText(tr("Remote workspace", "远程工作区"), tr("empty: default workspace ~/.yy/workspace", "留空：默认工作区 ~/.yy/workspace"), a.fRemoteWorkspace, tr("default workspace", "默认工作区"), false)
 		a.modelText(tr("TLS certificate (PEM)", "TLS 证书（PEM）"), tr("empty: self-signed certificate under ~/.yy/remote", "留空：在 ~/.yy/remote 自动生成自签证书"), a.fRemoteTLSCert, tr("auto self-signed", "自动自签"), false)
 		a.modelText(tr("TLS private key (PEM)", "TLS 私钥（PEM）"), tr("the key that matches the certificate", "与证书配对的私钥"), a.fRemoteTLSKey, tr("auto self-signed", "自动自签"), false)
 		a.modelText(tr("Relay URL", "中继地址"), tr("optional: https://relay.example.com — lets phones on another network reach this computer through the relay", "可选：https://relay.example.com —— 外网手机通过中继连到这台电脑"), a.fRemoteRelayURL, "https://relay.example.com", false)
 		a.modelText(tr("Relay token", "中继令牌"), tr("optional: the relay's shared RELAY_TOKEN, kept sealed in auth.json", "可选：中继的共享 RELAY_TOKEN，密封保存在 auth.json"), a.fRemoteRelayToken, tr("none", "无"), true)
 		if addrs := localIPv4s(); len(addrs) > 0 {
-			ui.Text(tr("This computer's addresses: ", "本机地址：")+strings.Join(addrs, ", ")+tr(" — listen on one of them (or 0.0.0.0) and pick it in the pairing URL.", " —— 监听其中之一（或 0.0.0.0），配对 URL 使用所选地址。")).
+			ui.Text(tr("This computer's addresses: ", "本机地址：")+strings.Join(addrs, ", ")+tr(" — 0.0.0.0 listens on all of them and the pairing URL carries a LAN address; you can also type one of them.", " —— 监听 0.0.0.0 时二维码使用其中一个局域网地址；也可以直接填入其中一个。")).
 				Style(s.FontSize(11.5), s.TextColor(fgFaint))
 		}
 		a.modelText(tr("Approval timeout (s)", "审批超时（秒）"), tr("60-900, 0 waits until answered · default 300", "60–900，0 为一直等待 · 默认 300"), a.fRemoteTimeout, "300", false)
@@ -82,6 +97,23 @@ func (a *app) settingsRemote() {
 				ui.Text(func() string { return a.remoteUI.ttl.Get() }).Style(s.FontSize(11.5), s.TextColor(fgFaint))
 			}, func() {
 				ui.Button(tr("New pairing code", "重新生成配对码")).OnClick(a.regenerateRemoteCode)
+			})
+			// The pairing URL as a QR code: the phone scans it to pair.
+			ui.Dynamic(func() {
+				bmp := a.remoteUI.qr.Get()
+				if bmp == nil {
+					return
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14), s.Padding(10), s.Radius(10),
+					s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
+					ui.Image(bmp).Style(s.Width(148), s.Height(148), s.Radius(8))
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+						ui.Text(tr("Scan to pair", "扫码配对")).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText))
+						ui.Text(tr("Open yy Remote on the phone and scan this code. It carries the pairing URL, the certificate fingerprint and the relay. Generate a new code after it expires or a device pairs.",
+							"在手机端打开 yy 远程，扫描此码即可配对。二维码包含配对地址、证书指纹与中继信息；过期或配对成功后请点『重新生成配对码』。")).
+							Style(s.FontSize(11), s.TextColor(fgFaint))
+					})
+				})
 			})
 			// Row 2: Certificate | fingerprint | Copy.
 			remoteRowCard(tr("Certificate", "证书指纹"), func() {
@@ -252,7 +284,7 @@ func localIPv4s() []string {
 func (a *app) remoteListenPort() int {
 	listen := strings.TrimSpace(a.fRemoteListen.Peek())
 	if listen == "" {
-		listen = "127.0.0.1:8765"
+		listen = defaultRemoteListen
 	}
 	if _, p, err := net.SplitHostPort(listen); err == nil {
 		if n, err := strconv.Atoi(p); err == nil && n > 0 && n < 65536 {

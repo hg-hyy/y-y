@@ -29,7 +29,7 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 			trigger = "overflow"
 		}
 	}
-	comp := a.model.getCompactor()
+	comp := a.chatModel(c).getCompactor()
 	if comp == nil {
 		return compact.Result{}, nil
 	}
@@ -184,7 +184,7 @@ func (a *app) midTurnCompactor(conv int, c *conversation, sink runSink) func(con
 			})
 		}
 		if res.Tier == "summary" || res.Tier == "collapse" {
-			if comp := a.model.getCompactor(); comp != nil && comp.Needs(store.ItemsCopy()) {
+			if comp := a.chatModel(c).getCompactor(); comp != nil && comp.Needs(store.ItemsCopy()) {
 				stopped = true
 			}
 		}

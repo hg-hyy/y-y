@@ -103,7 +103,7 @@ func TestFetchTextTruncatesOnRuneBoundary(t *testing.T) {
 
 // TestFetchTextRefusesDeniedHost checks the first hop is judged by the
 // network rules like a redirect hop: a denied host is refused before any
-// request is sent, even when the caller is run_script's fetch.
+// request is sent, even when the caller is a fetch without its own dialog.
 func TestFetchTextRefusesDeniedHost(t *testing.T) {
 	home := t.TempDir()
 	for _, d := range []string{"AppData/Roaming", "AppData/Local", "Temp"} {

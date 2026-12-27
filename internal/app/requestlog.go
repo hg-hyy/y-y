@@ -11,14 +11,22 @@ import (
 	"iter"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/session"
+	"yy/internal/trace"
+	"yy/internal/transcript"
 )
 
 // requestInfoMiddleware records, before each model call, the endpoint host
 // and a fingerprint of the request's first message on the turn's limiter, so
-// the call's usage line carries them next to the token counts.
+// the call's usage line carries them next to the token counts. It also times
+// the call: the model span joins the turn's trace, its duration goes to the
+// turn's limiter and the call log, and a "model" journal line ties the call
+// to the trace.
 func requestInfoMiddleware(baseURL string) agent.Middleware {
 	host := endpointHost(baseURL)
 	return agent.Hooks{
@@ -27,9 +35,56 @@ func requestInfoMiddleware(baseURL string) agent.Middleware {
 				prefix, n := prefixFingerprint(messages)
 				lim.NoteRequest(host, prefix, n, len(messages))
 			}
-			return next(ctx, messages, opts...)
+			return func(yield func(*agent.ResponseUpdate, error) bool) {
+				start := time.Now()
+				tr := trace.From(ctx)
+				var h trace.Handle
+				if tr != nil {
+					h = tr.Start("model", trace.KindModel, map[string]string{"host": host})
+				}
+				var callErr error
+				defer func() {
+					d := time.Since(start)
+					if tr != nil {
+						status := "ok"
+						if callErr != nil {
+							status = "failed"
+						}
+						sp := tr.Finish(h, status, nil)
+						noteModelJournal(ctx, sp, host)
+					}
+					if lim := turnLimitsFrom(ctx); lim != nil {
+						lim.NoteModelDuration(d)
+					}
+				}()
+				for u, err := range next(ctx, messages, opts...) {
+					if err != nil {
+						callErr = err
+					}
+					if !yield(u, err) {
+						return
+					}
+				}
+			}
 		},
 	}
+}
+
+// noteModelJournal appends the model call's span to the chat's journal, so a
+// slow call can be read back with its trace id, parent span and duration.
+func noteModelJournal(ctx context.Context, sp trace.Span, host string) {
+	rc := runFrom(ctx)
+	if rc == nil || rc.sessionID == "" || sp.SpanID == "" {
+		return
+	}
+	dir, err := transcript.SessionDir(rc.sessionID)
+	if err != nil || dir == "" {
+		return
+	}
+	_ = session.AppendEvent(dir, session.Event{
+		Type: "model", Turn: rc.turn, Text: host,
+		TraceID: sp.TraceID, SpanID: sp.SpanID, ParentID: sp.ParentID, DurationMS: sp.DurationMS,
+	})
 }
 
 // endpointHost is the host part of a base URL for the log line; empty when

@@ -71,7 +71,7 @@ func runHeadless(args []string, stdin io.Reader, stdout, stderr io.Writer, cfg c
 	defer stop()
 	a := newApp(cfg)
 	defer a.releaseSessionLocks()
-	defer a.model.closeResources()
+	defer a.closeAllModels()
 	return a.runHeadless(ctx, o, prompt, stdout, stderr)
 }
 

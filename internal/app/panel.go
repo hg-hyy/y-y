@@ -23,6 +23,7 @@ const (
 	tabDiff    = platform.TabDiff
 	tabPreview = platform.TabPreview
 	tabTable   = platform.TabTable
+	tabSide    = platform.TabSide
 )
 
 // panelView is the panel at the window's right: its tabs, and the tool chosen
@@ -44,6 +45,7 @@ func (a *app) panelView() {
 					a.tabButton(tr("Artifacts", "成品"), kit.FileIcon, tabPreview)
 					a.tabButton(tr("Terminal", "终端"), kit.TerminalIcon, tabTerm)
 					a.tabButton(tr("Table", "表格"), kit.TableIcon, tabTable)
+					a.tabButton(tr("Chat", "聊天"), kit.ChatIcon, tabSide)
 				})
 			})
 			a.panelToggle()
@@ -56,6 +58,7 @@ func (a *app) panelView() {
 		ui.Show(func() bool { return a.panelTab.Get() == tabPreview }, a.previewPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabTerm }, a.termPanel, nil)
 		ui.Show(func() bool { return a.panelTab.Get() == tabTable }, a.tablePanel, nil)
+		ui.Show(func() bool { return a.panelTab.Get() == tabSide }, a.sidePanelView, nil)
 	})
 }
 
@@ -79,7 +82,7 @@ func (a *app) panelToggle() {
 			}
 			return tr("Open panel", "打开面板")
 		}).
-		Tooltip(tr("A web page, the files, an editor, the changes, and a terminal", "网页、文件、编辑器、改动与终端")).
+		Tooltip(tr("A web page, the files, an editor, the changes, a terminal, and the side chat", "网页、文件、编辑器、改动、终端与侧聊")).
 		OnClick(a.togglePanel).
 		Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(8), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(bgField))).
@@ -88,7 +91,21 @@ func (a *app) panelToggle() {
 
 // togglePanel shows or hides the panel.
 func (a *app) togglePanel() {
-	a.panel.Update(func(v bool) bool { return !v })
+	open := !a.panel.Get()
+	a.panel.Update(func(bool) bool { return open })
+	if !open {
+		return
+	}
+	if a.panelTab.Peek() == tabDiff {
+		a.refreshDiffIfStale()
+	}
+	switch a.panelTab.Peek() {
+	case tabSide:
+		// Opening on the Chat tab binds the side chat of the chat on show.
+		a.openSideTab()
+	case tabPreview:
+		a.showChatPreview()
+	}
 }
 
 // tabButton is one of the panel's tabs, the tool on show marked.
@@ -99,7 +116,17 @@ func (a *app) tabButton(label string, ic *ui.SVG, tab int) {
 			a.showTerminal()
 			return
 		}
+		if tab == tabSide {
+			a.openSideTab()
+			return
+		}
+		if tab == tabDiff {
+			a.refreshDiffIfStale()
+		}
 		a.panelTab.Set(tab)
+		if tab == tabPreview {
+			a.showChatPreview()
+		}
 	}).
 		Style(s.Width(28), s.Height(28), s.Radius(8), s.Cursor(s.CursorPointer),
 			s.Background(func() s.Color {

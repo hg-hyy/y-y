@@ -47,7 +47,7 @@ risk: low
 - [x] `go build ./...` and `GOOS=linux go build ./...`
 - [x] `go test ./internal/archtest -count=1`
 - [x] targeted tests: `go test ./internal/archtest -count=1`
-- [x] `go test ./... -count=1 -timeout 20m` (or say why it was not run)
+- [x] `go test ./... -count=1 -timeout 30m` (or say why it was not run)
 - [ ] docs facts regenerated when code/test counts changed
 - [ ] visual baseline or screenshot when the window changed
 
@@ -95,7 +95,7 @@ class CheckBodyTest(unittest.TestCase):
         self.assertTrue(any("not ticked: archtest" in p for p in problems), problems)
 
     def test_missing_full_test_line_fails(self):
-        body = VALID.replace("- [x] `go test ./... -count=1 -timeout 20m` (or say why it was not run)\n", "")
+        body = VALID.replace("- [x] `go test ./... -count=1 -timeout 30m` (or say why it was not run)\n", "")
         problems = check_pr.check_body(body, LOW_FILES)
         self.assertTrue(any("missing verification evidence line for full tests" in p for p in problems), problems)
 

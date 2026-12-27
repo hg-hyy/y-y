@@ -32,6 +32,24 @@ var errDiffTooBig = errors.New("the file is too large to compare")
 // errDiffBinary says a file is binary and has no lines to compare.
 var errDiffBinary = errors.New("the file is binary")
 
+// refreshDiffIfShown reads the chat's changes when the Diff tab is on show;
+// when it is not, the read waits until the tab opens.
+func (a *app) refreshDiffIfShown() {
+	if a.panel.Peek() && a.panelTab.Peek() == tabDiff {
+		a.refreshDiff()
+		return
+	}
+	a.diffStale = true
+}
+
+// refreshDiffIfStale reads the changes a chat switch left for later, when
+// the Diff tab is about to show.
+func (a *app) refreshDiffIfStale() {
+	if a.diffStale {
+		a.refreshDiff()
+	}
+}
+
 // loadDiffChanges reads the changes kept for a chat, newest first: the file
 // history's copies and, for files the file tools never saved (a shell
 // command, an SSH transfer or an MCP tool), what the turn snapshots show.

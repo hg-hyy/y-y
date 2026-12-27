@@ -19,6 +19,10 @@ type TurnUsage struct {
 	CostMicros int64 `json:"cost_micros,omitempty"`
 	CostKnown  bool  `json:"cost_known,omitempty"`
 	ElapsedMS  int64 `json:"elapsed_ms,omitempty"`
+	// ModelMS and ToolMS are the time the turn spent in model calls and in
+	// tool calls, in milliseconds.
+	ModelMS int64 `json:"model_ms,omitempty"`
+	ToolMS  int64 `json:"tool_ms,omitempty"`
 }
 
 // Tokens is what the turn used: the tokens sent plus the tokens generated.
@@ -33,7 +37,7 @@ func (s *Store) SaveTurnUsage(turn int, u TurnUsage) {
 		return
 	}
 	if u.Input == 0 && u.Output == 0 && u.Cached == 0 && u.Reasoning == 0 &&
-		u.CostMicros == 0 && u.ElapsedMS == 0 {
+		u.CostMicros == 0 && u.ElapsedMS == 0 && u.ModelMS == 0 && u.ToolMS == 0 {
 		return
 	}
 	s.mu.Lock()

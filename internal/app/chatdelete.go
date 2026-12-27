@@ -96,9 +96,7 @@ func (a *app) removeConversation(c *conversation) {
 	a.dropTasksOfChat(c.id)
 	// The chat's memory and its transcript folder go with it: to the trash
 	// folder, or removed outright when the config says so.
-	if sess := a.model.forgetSession(c.id); sess != nil && a.history != nil {
-		a.history.Unbind(sess)
-	}
+	a.forgetChatSession(c.id)
 	// A chat that worked in its own git worktree takes the worktree (and
 	// the branch yy made) with it only when nothing would be lost: a branch
 	// with unmerged commits, uncommitted changes, or a state git cannot
@@ -133,7 +131,6 @@ func (a *app) removeConversation(c *conversation) {
 		applog.Printf("chat %s deleted: kept its working folder %s", c.sid, keptWorkspace)
 	}
 	if c.sid != "" {
-		removeScriptStore(c.sid)
 		if err := session.Delete(a.sessionRoot(), c.sid, a.cfg.trashSessions()); err != nil {
 			if dir, derr := transcript.SessionDir(c.sid); derr == nil {
 				_ = transcript.Remove(dir)

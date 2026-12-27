@@ -65,6 +65,11 @@ func (a *app) notifyTurnDone(c *conversation, failed string) {
 	if c == a.cur && a.inForeground() {
 		return
 	}
+	// A side chat in flight in the panel's Chat tab on screen is already in
+	// front of the person: no notification for it.
+	if c.side && a.inForeground() && a.sidePaneShowing(c) {
+		return
+	}
 	title := tr("Reply ready", "回复完成")
 	body := convTitle(c.title.Peek())
 	if failed != "" {
@@ -138,7 +143,18 @@ func (a *app) revealConversation(c *conversation) {
 	if c == nil || a.c == nil {
 		return
 	}
-	a.c.Post(func() { a.openConversation(c) })
+	a.c.Post(func() {
+		// A side chat is shown in the panel beside its main chat, never in
+		// the middle of the window.
+		if c.side {
+			if parent := a.conversationByID(c.sideParent); parent != nil {
+				a.openConversation(parent)
+			}
+			a.openSidePanel(c)
+			return
+		}
+		a.openConversation(c)
+	})
 }
 
 // truncateNotice folds a text into one line a notification body can show,

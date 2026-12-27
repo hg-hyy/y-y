@@ -23,7 +23,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
@@ -141,18 +140,6 @@ type Ruleset struct {
 	preset []compiledRule
 }
 
-// NewRuleset builds the rules for a workspace folder. Root may be empty, in
-// which case relative paths are judged as written.
-func NewRuleset(root string) *Ruleset {
-	root = canonicalRoot(root)
-	return &Ruleset{
-		root:   root,
-		floor:  compileRules(floorRules(root), root),
-		user:   compileRules(loadUserRules(), root),
-		preset: compileRules(presetRules(root), root),
-	}
-}
-
 // canonicalRoot resolves the workspace folder to the long spelling the
 // filesystem reports, so a root given as an 8.3 short path still matches the
 // resolved paths the rule check compares against.
@@ -178,6 +165,9 @@ func canonicalRoot(root string) string {
 func (r *Ruleset) Decide(op Op, p string) Decision {
 	if r == nil || strings.TrimSpace(p) == "" {
 		return Decision{Verdict: Allow, RuleID: "empty", Source: "default"}
+	}
+	if isDevicePath(p) {
+		return Decision{Verdict: Deny, RuleID: "floor-windows-device", Source: "floor", Path: p, Reason: "Windows device paths are refused in every mode"}
 	}
 	abs := p
 	if !filepath.IsAbs(abs) && r.root != "" {
@@ -230,12 +220,15 @@ func (r *Ruleset) DecideForMode(mode Mode, op Op, p string) Decision {
 // other denied locations, or a read the floor would only allow after asking.
 // It is used by instruction file @path imports, which have no approval dialog.
 func FloorReadDenied(p string) bool {
+	if isDevicePath(p) {
+		return true
+	}
 	abs := p
 	if a, err := filepath.Abs(p); err == nil {
 		abs = a
 	}
 	abs = filepath.Clean(abs)
-	floor := compileRules(floorRules(""), "")
+	floor := NewRuleset("").floor
 	match := func(path string) Decision {
 		segs := splitSegments(normalizePath(path))
 		for _, cr := range floor {
@@ -394,25 +387,6 @@ func expandPattern(p string) (string, bool) {
 		p = b.String()
 	}
 	return p, true
-}
-
-// normalizePath makes a path or pattern comparable: forward slashes, no
-// \\?\ prefix, clean segments, and lower case on Windows where paths ignore
-// case.
-func normalizePath(p string) string {
-	p = strings.TrimSpace(p)
-	for _, pre := range []string{`\\?\`, `\\.\`, `//?/`, `//./`} {
-		if strings.HasPrefix(p, pre) {
-			p = p[len(pre):]
-			break
-		}
-	}
-	p = strings.ReplaceAll(p, `\`, "/")
-	p = path.Clean(p)
-	if runtime.GOOS == "windows" {
-		p = strings.ToLower(p)
-	}
-	return p
 }
 
 func splitSegments(norm string) []string {

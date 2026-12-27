@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"yy/internal/packed"
 	"yy/internal/skills"
 	"yy/internal/toolsurface"
 )
@@ -27,12 +28,15 @@ const TranscriptPlaceholder = "{transcript_path}"
 const DefaultMaxChars = 40000
 
 // instructionsMD is the built-in runtime prompt. It lives in yy.md next to
-// this file so it can be edited as text, and is embedded at build time: change
-// the file and rebuild yy. {{tools}} is replaced by the tool list and
-// {transcript_path} by the chat's transcript path.
+// this file so it can be edited as text, and is embedded gzip-compressed at
+// build time: change the file, run scripts/pack_text.py and rebuild yy.
+// {{tools}} is replaced by the tool list and {transcript_path} by the chat's
+// transcript path.
 //
-//go:embed yy.md
-var instructionsMD string
+//go:embed yy.md.gz
+var instructionsGZ []byte
+
+var instructionsMD = packed.Text("yy.md.gz", instructionsGZ)
 
 // DefaultInstructions is the runtime description: what the loop does, what
 // the tools are, that the model owns its transcript, and what the meter line

@@ -32,6 +32,7 @@ func (a *app) recoverNote(_ context.Context, store *transcript.Store) string {
 	if err != nil || st == nil || !st.Open {
 		return ""
 	}
+	cp, _ := session.LoadCheckpoint(dir)
 	steps := append([]session.Step(nil), st.Completed...)
 	seen := make(map[string]bool, len(steps))
 	for _, s := range steps {
@@ -58,7 +59,7 @@ func (a *app) recoverNote(_ context.Context, store *transcript.Store) string {
 		}
 		_ = led.Close()
 	}
-	if len(steps) == 0 && len(uncertain) == 0 {
+	if len(steps) == 0 && len(uncertain) == 0 && (cp == nil || (strings.TrimSpace(cp.Prompt) == "" && strings.TrimSpace(cp.Text) == "")) {
 		return ""
 	}
 	var b strings.Builder
@@ -67,6 +68,12 @@ func (a *app) recoverNote(_ context.Context, store *transcript.Store) string {
 		fmt.Fprintf(&b, "; its goal was: %s", st.Goal)
 	}
 	b.WriteString(". Do not start it over.")
+	if cp != nil && strings.TrimSpace(cp.Prompt) != "" {
+		fmt.Fprintf(&b, "\nWhat the person asked:\n%s", clipText(cp.Prompt, 4000))
+	}
+	if cp != nil && strings.TrimSpace(cp.Text) != "" {
+		fmt.Fprintf(&b, "\nThe answer written before the interruption (keep it, do not repeat it):\n%s", clipText(cp.Text, 4000))
+	}
 	if len(steps) > 0 {
 		b.WriteString(" These tool calls already completed:")
 		for _, s := range steps {
@@ -94,4 +101,28 @@ func stepCallID(callID string) string {
 		return "(no call id)"
 	}
 	return callID
+}
+
+// interruptedNotice is the line a reopened chat shows when its last turn is
+// still open in state.json: the process died mid-turn and nothing closed it.
+// It names what was kept and asks whether to continue instead of pretending
+// the turn ended.
+func interruptedNotice(st *session.State) string {
+	n := 0
+	if st != nil {
+		n = len(st.Completed)
+	}
+	return fmt.Sprintf(tr("The previous turn (turn %d) was interrupted before it finished (%d completed tool calls kept). Click Continue to resume from where it stopped.",
+		"上一轮（第 %d 轮）在完成前被中断（已保留 %d 个已完成的工具调用）。点击“继续”从中断处接着做。"), st.Turn, n)
+}
+
+// clipText trims text to at most max runes, marking the cut, so a long
+// checkpointed prompt or partial answer does not swamp the recovery note.
+func clipText(text string, max int) string {
+	text = strings.TrimSpace(text)
+	r := []rune(text)
+	if len(r) <= max {
+		return text
+	}
+	return string(r[:max]) + "…"
 }

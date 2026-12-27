@@ -79,7 +79,7 @@ func (a *app) grillCommand(cmd string, fields []string) {
 		planOff = true
 	}
 	// Rebuild the agent with the new tool set, keeping the chats' sessions.
-	a.model.rebuild()
+	a.rebuildChatModels()
 	if !on {
 		a.notice(cmd, tr("Grill mode is off: the normal tools are back.", "追问模式已关闭：恢复正常工具集。"))
 		return

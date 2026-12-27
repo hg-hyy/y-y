@@ -21,6 +21,7 @@ import (
 	"yy/internal/charset"
 	"yy/internal/guard"
 	"yy/internal/policy"
+	"yy/internal/trace"
 	"yy/internal/webclient"
 	"yy/internal/webrobots"
 )
@@ -272,13 +273,6 @@ func WithFetchAskAllowed(ctx context.Context) context.Context {
 	return context.WithValue(ctx, fetchAskAllowKey{}, true)
 }
 
-// WithFetchAskPromptRequired overrides any ambient dialog approval on ctx
-// for a fetch that has no per-URL approval dialog of its own (such as a fetch
-// issued inside run_script), so an "ask" network rule is refused there.
-func WithFetchAskPromptRequired(ctx context.Context) context.Context {
-	return context.WithValue(ctx, fetchAskAllowKey{}, false)
-}
-
 func fetchAskAllowed(ctx context.Context) bool {
 	if allowed, ok := ctx.Value(fetchAskAllowKey{}).(bool); ok {
 		return allowed
@@ -287,7 +281,7 @@ func fetchAskAllowed(ctx context.Context) bool {
 }
 
 // FetchText reads a page or a text file at an http(s) address, as text.
-func FetchText(ctx context.Context, rawURL string) (string, error) {
+func FetchText(ctx context.Context, rawURL string) (text string, err error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
 		return "", err
@@ -295,13 +289,23 @@ func FetchText(ctx context.Context, rawURL string) (string, error) {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return "", fmt.Errorf("%q is not an http or https address", rawURL)
 	}
+	if tr := trace.From(ctx); tr != nil {
+		h := tr.Start("fetch_url", trace.KindRemote, map[string]string{"host": u.Hostname()})
+		defer func() {
+			status := "ok"
+			if err != nil {
+				status = "failed"
+			}
+			tr.Finish(h, status, nil)
+		}()
+	}
 	if policy.PlaintextURL(u.String()) {
 		return "", fmt.Errorf("plain http is not allowed for %s; use https", u.Hostname())
 	}
 	// The first hop always refuses a network "deny" rule. An "ask" rule is
 	// allowed only after the person approved this call in the dialog (or in
 	// unsafe mode, where ask resolves to allow); without a dialog (bare
-	// callers, run_script fetches) ask stays refused, like redirect hops.
+	// callers) ask stays refused, like redirect hops.
 	if host := policy.NormalizeHost(u.Hostname()); host != "" {
 		if verdict, id, ok := guard.DecideHost(host); ok &&
 			(verdict == "deny" || (verdict == "ask" && !fetchAskAllowed(ctx))) {
@@ -337,7 +341,7 @@ func FetchText(ctx context.Context, rawURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text := charset.Decode(body, resp.Header.Get("Content-Type"))
+	text = charset.Decode(body, resp.Header.Get("Content-Type"))
 	if strings.Contains(resp.Header.Get("Content-Type"), "html") || strings.HasPrefix(strings.TrimSpace(text), "<") {
 		text = HTMLText(text)
 	}

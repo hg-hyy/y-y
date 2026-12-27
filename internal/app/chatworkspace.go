@@ -305,7 +305,7 @@ func migrateLegacyWorkspaces(sessionsRoot string) {
 			applog.Printf("chatspace migration: %s already exists, leaving %s in place", dst, src)
 			continue
 		}
-		if err := os.Rename(src, dst); err != nil {
+		if err := moveDir(src, dst); err != nil {
 			applog.Printf("chatspace migration: %s could not be moved: %v", src, err)
 			continue
 		}

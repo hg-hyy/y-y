@@ -152,9 +152,7 @@ func (a *app) rewindTo(t *turn) {
 		}
 	}
 	// The agent's memory still holds the dropped turns; start it fresh.
-	if sess := a.model.forgetSession(c.id); sess != nil && a.history != nil {
-		a.history.Unbind(sess)
-	}
+	a.forgetChatSession(c.id)
 	if c.finished != nil {
 		c.finished.Set(after > 0)
 	}

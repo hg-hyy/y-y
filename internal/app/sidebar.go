@@ -44,7 +44,10 @@ func (a *app) sidebarView() {
 					ui.Text(tr("New chat", "新聊天")).Style(s.FontSize(13), s.TextColor(fgMuted))
 				})
 			a.chatFilterBox()
-			ui.Show(func() bool { return a.filteringChats() && !a.anyChatMatch() }, func() {
+			a.sidebarSearchResults()
+			ui.Show(func() bool {
+				return a.filteringChats() && !a.anyChatMatch() && !a.sidebarSearchHasHits()
+			}, func() {
 				ui.Text(tr("No chats match", "没有匹配的聊天")).
 					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
 			}, nil)
@@ -110,7 +113,7 @@ func (a *app) projectsView() {
 			}, func() {
 				ui.List(func() []*project { return a.visibleProjects(a.projects.Get()) }, func(p *project) int { return p.id }, func(p *project, _ ui.ListRow) {
 					a.projectGroup(p)
-				}).Style(s.MinHeight(0), s.Gap(2))
+				}).RowLabel(func(p *project) string { return p.title() }).Style(s.MinHeight(0), s.Gap(2))
 			})
 		})
 	}, nil)
@@ -140,7 +143,7 @@ func (a *app) chatsView() {
 			}, func() {
 				ui.List(func() []*conversation { return a.visibleChats(a.chats.Get()) }, func(c *conversation) int { return c.id }, func(c *conversation, _ ui.ListRow) {
 					a.convRow(c)
-				}).Style(s.MinHeight(0), s.Gap(2))
+				}).RowLabel(func(c *conversation) string { return convTitle(c.title.Get()) }).Style(s.MinHeight(0), s.Gap(2))
 			})
 		})
 	}, nil)
@@ -233,7 +236,8 @@ func (a *app) convRow(c *conversation) {
 	active := func() bool { return a.active.Get() == c.id }
 	hovered := ui.NewSignal(false)
 	menuOpen := ui.NewSignal(false)
-	ui.Row().Style(s.Width(s.Fill), s.Padding(2, 3), s.Radius(9), s.Gap(2), s.Align(s.Center),
+	row := ui.Row()
+	row.Style(s.Width(s.Fill), s.Padding(2, 3), s.Radius(9), s.Gap(2), s.Align(s.Center),
 		s.Background(func() s.Color {
 			if active() {
 				return bgFieldHover
@@ -290,6 +294,14 @@ func (a *app) convRow(c *conversation) {
 				})
 			ui.Show(func() bool { return hovered.Get() || menuOpen.Get() }, func() { a.convMenu(c, menuOpen) })
 		})
+	// A chat located by an opened search result is scrolled into view, so
+	// the list shows which chat the result belongs to even when the box
+	// still filters titles on the query.
+	ui.Effect(func() {
+		if a.sideSearchUI().located.Get() == c.id && row.Valid() {
+			row.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center})
+		}
+	})
 }
 
 // convMenu is the menu of one chat: its name, its place in the list, and
@@ -491,7 +503,7 @@ func (a *app) navLeave() {
 // another switches to it.
 func (a *app) modelMenu() {
 	ui.ButtonBase().Label(tr("Model", "模型")).PopoverMenuButton(func(m *ui.Menu) {
-		current := a.cfg.ActiveModel
+		current := a.chatModelID(a.cur)
 		for _, e := range a.cfg.Models {
 			entry := e
 			m.Item(entry.displayName()).Checked(entry.ID == current).OnClick(func() { a.useModelID(entry.ID) })
@@ -520,17 +532,18 @@ func shortModel(name string) string {
 	return name
 }
 
-// useModel asks another model from now on: a configured entry by its ID or
-// display name, or else a new model name on the active endpoint. While a
-// run is in flight the switch waits for the next turn, so the streaming
-// turn and the approvals it already bound stay on the old model. It reports
+// useModel asks another model from now on for the chat on show: a
+// configured entry by its ID or display name, or else a new model name on
+// the chat's endpoint. While a run is in flight the switch waits for the
+// next turn, so the streaming turn and the approvals it already bound stay
+// on the old model. Other chats keep the models they picked. It reports
 // whether the model changed or the switch was queued.
 func (a *app) useModel(name string) bool {
 	name = strings.TrimSpace(name)
-	if name == "" {
+	if name == "" || a.cur == nil {
 		return false
 	}
-	if a.busy.Peek() && a.cur != nil {
+	if a.busy.Peek() {
 		if !a.canSwitchModel(name) {
 			return false
 		}
@@ -540,47 +553,35 @@ func (a *app) useModel(name string) bool {
 	return a.switchToModel(name)
 }
 
-// canSwitchModel reports whether name names a model yy can switch to: a
-// configured entry other than the active one, or a new model name on the
-// active endpoint that is not the one in use already.
+// canSwitchModel reports whether name names a model yy can switch the chat
+// on show to: a configured entry other than the chat's own, or a new model
+// name on the chat's endpoint that is not the one in use already.
 func (a *app) canSwitchModel(name string) bool {
-	for _, e := range a.cfg.Models {
+	cfg := a.cfgCopy()
+	cur := a.chatConfig(a.cur)
+	for _, e := range cfg.Models {
 		if e.ID == name || strings.EqualFold(e.displayName(), name) {
-			return a.cfg.ActiveModel != e.ID
+			return a.chatModelID(a.cur) != e.ID
 		}
 	}
-	return name != a.cfg.Model && name != a.modelName.Peek() && a.cfg.activeIndex() >= 0
+	return name != cur.Model && name != cur.modelLabel() && cfg.activeIndex() >= 0
 }
 
-// switchToModel switches to a configured entry or a new model name at once.
+// switchToModel switches the chat on show to a configured entry or a new
+// model name at once.
 func (a *app) switchToModel(name string) bool {
-	for _, e := range a.cfg.Models {
-		if e.ID == name || strings.EqualFold(e.displayName(), name) {
-			return a.switchToModelID(e.ID)
-		}
-	}
-	if name == a.cfg.Model || name == a.modelName.Peek() {
-		return false
-	}
-	a.cfgMu.Lock()
-	next := a.cfg.cloneModels()
-	idx := next.activeIndex()
-	if idx < 0 {
-		a.cfgMu.Unlock()
-		return false
-	}
-	next.Models[idx].Model = name
-	next.activateEntry(idx)
-	a.cfgMu.Unlock()
-	return a.switchModel(next, name)
+	return a.switchChatToModel(a.cur, name)
 }
 
-// useModelID switches to the configured model entry with the given ID,
-// waiting for the next turn while a run is in flight. It reports whether
-// the model changed or the switch was queued.
+// useModelID switches the chat on show to the configured model entry with
+// the given ID, waiting for the next turn while a run is in flight. It
+// reports whether the model changed or the switch was queued.
 func (a *app) useModelID(id string) bool {
-	if a.busy.Peek() && a.cur != nil {
-		if a.cfg.ActiveModel == id || a.cfg.modelIndex(id) < 0 {
+	if a.cur == nil {
+		return false
+	}
+	if a.busy.Peek() {
+		if a.chatModelID(a.cur) == id || a.cfgCopy().modelIndex(id) < 0 {
 			return false
 		}
 		a.queueModelSwitch(a.cur, id)
@@ -589,38 +590,17 @@ func (a *app) useModelID(id string) bool {
 	return a.switchToModelID(id)
 }
 
-// switchToModelID switches to the configured model entry with the given ID
-// at once. It reports whether the active model changed.
+// switchToModelID switches the chat on show to the configured model entry
+// with the given ID at once. It reports whether the chat's model changed.
 func (a *app) switchToModelID(id string) bool {
-	a.cfgMu.Lock()
-	if a.cfg.ActiveModel == id || a.cfg.modelIndex(id) < 0 {
-		a.cfgMu.Unlock()
-		return false
-	}
-	next := a.cfg.cloneModels()
-	next.activateEntry(next.modelIndex(id))
-	a.cfgMu.Unlock()
-	return a.switchModel(next, next.modelLabel())
+	return a.switchChatToModelID(a.cur, id)
 }
 
-// switchModel makes next the config in use: the next run talks to the new
-// endpoint with its key, the context meter follows its window, and the
-// config is saved. It reports whether the model changed.
+// switchModel makes next the config in use for the chat on show: the next
+// run talks to the new endpoint with its key, the context meter follows
+// its window, and the config is saved. It reports whether the model changed.
 func (a *app) switchModel(next config, label string) bool {
-	a.cfgMu.Lock()
-	a.cfg = next
-	a.cfgMu.Unlock()
-	a.applyModelState(next)
-	if err := persistModelConfig(next); err != nil {
-		if a.c != nil {
-			a.c.Toast(tr("Could not save the model: ", "无法保存模型：") + err.Error())
-		}
-		return true
-	}
-	if a.c != nil {
-		a.c.Toast(tr("Model: ", "模型：") + label + tr(" — the context of this chat starts again", " — 本聊天的上下文将重新开始"))
-	}
-	return true
+	return a.switchChatModel(a.cur, next, label)
 }
 
 // approvalMenu is the selector that says when tools are asked about.
@@ -661,7 +641,7 @@ func (a *app) useApproval(m approval.Mode) {
 	a.cfgMu.Lock()
 	a.cfg.Approval = m.String()
 	a.cfgMu.Unlock()
-	a.model.rebuild()
+	a.rebuildChatModels()
 	if err := a.cfg.save(); err != nil {
 		if a.c != nil {
 			a.c.Toast(tr("Could not save the approval rule: ", "无法保存审批规则：") + err.Error())
@@ -678,7 +658,7 @@ func (a *app) setUnsafe(on bool) {
 		a.approval.Set(int(a.baseMode))
 	}
 	a.syncAskMode()
-	a.model.rebuild()
+	a.rebuildChatModels()
 	if a.win != nil {
 		a.win.SetTitle(a.windowTitle())
 	}

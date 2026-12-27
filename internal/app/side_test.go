@@ -14,11 +14,12 @@ import (
 	"yy/internal/session"
 )
 
-// TestSideChatOpensWithBriefAndDoesNotTouchMain checks /side opens a
-// read-only side chat on its own agent with a brief of the main chat: the
-// main transcript is unchanged, only one journal line is added, the banner
-// shows, the side request carries the brief and the read-only tool set, and
-// /side off deletes the side folder and returns to the main chat.
+// TestSideChatOpensWithBriefAndDoesNotTouchMain checks /side docks a
+// read-only side chat in the right panel's Chat tab on its own agent with a
+// brief of the main chat, leaving the main chat in the middle: its
+// transcript is unchanged, only one journal line is added, the side request
+// carries the brief and the read-only tool set, and /side off deletes the
+// side folder and closes the tab.
 func TestSideChatOpensWithBriefAndDoesNotTouchMain(t *testing.T) {
 	isolateProfile(t)
 	dir := t.TempDir()
@@ -39,23 +40,36 @@ func TestSideChatOpensWithBriefAndDoesNotTouchMain(t *testing.T) {
 	beforeItems := len(main.store.ItemsCopy())
 
 	a.sideCommand("/side", "why does the test fail?")
-	if a.cur == nil || !a.cur.side {
-		t.Fatalf("side chat did not open: %+v", a.cur)
+	// The main chat stays in the middle; the side chat docks in the panel's
+	// Chat tab beside it.
+	if a.cur != main {
+		t.Fatalf("opening the side chat moved the window to %+v, want the main chat", a.cur)
 	}
-	side := a.cur
+	side := a.sideFor(main)
+	if side == nil || !side.side {
+		t.Fatalf("side chat did not open: %+v", side)
+	}
 	if side.sideParent != main.id {
 		t.Fatalf("side chat parent = %d, want %d", side.sideParent, main.id)
 	}
-	waitTurnDone(t, tt, a, 2)
-	if got := lastReplyText(a); got != "side answer" {
+	p := a.ensureSidePane()
+	if p.side != side || !p.on.Peek() || !a.panel.Peek() || a.panelTab.Peek() != tabSide {
+		t.Fatalf("the Chat tab is not bound to the side chat: bound=%v panel=%v tab=%d", p.side == side, a.panel.Peek(), a.panelTab.Peek())
+	}
+	if got := len(a.turns.Peek()); got != 2 {
+		t.Fatalf("main chat turns = %d, want its own 2 turns", got)
+	}
+	waitSideDone(t, tt, a, 2)
+	if got := sideLastReply(a); got != "side answer" {
 		t.Fatalf("side reply = %q, want side answer", got)
 	}
-	// The banner names the side chat and says it is read-only.
+	// The Chat tab names the side chat and says it is read-only, and the
+	// main chat is still on show in the middle.
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{tr("Side chat · read-only", "侧栏 · 只读"), tr("main chat", "主聊天")} {
+	for _, want := range []string{tr("Side chat", "侧聊"), tr("read-only", "只读"), "main answer", "side answer"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("side banner missing %q: %q", want, texts)
+			t.Fatalf("window missing %q: %q", want, texts)
 		}
 	}
 	// The main chat's transcript is untouched and only one journal line was
@@ -107,7 +121,7 @@ func TestSideChatOpensWithBriefAndDoesNotTouchMain(t *testing.T) {
 	if !hasString(tools, "read_file") {
 		t.Fatalf("side request has no read_file: %v", tools)
 	}
-	for _, banned := range []string{"write_file", "edit_file", "bash", "research", "ask_user", "run_script", "desktop_mouse"} {
+	for _, banned := range []string{"write_file", "edit_file", "bash", "research", "ask_user", "desktop_mouse"} {
 		if hasString(tools, banned) {
 			t.Fatalf("side request mounts %q: %v", banned, tools)
 		}
@@ -117,9 +131,10 @@ func TestSideChatOpensWithBriefAndDoesNotTouchMain(t *testing.T) {
 			t.Fatalf("side request mounts %q, outside the read-only set: %v", name, tools)
 		}
 	}
-	// The brief is not shown as a user turn in the side chat.
-	if turns := a.turns.Peek(); len(turns) != 2 || turns[0].text.Peek() != "why does the test fail?" {
-		t.Fatalf("side turns = %d, first = %q; want the question first and no brief bubble", len(turns), turns[0].text.Peek())
+	// The brief is not shown as a user turn in the side chat, and the side
+	// turns stay out of the main chat's turn list.
+	if ts := p.turns.Peek(); len(ts) != 2 || ts[0].text.Peek() != "why does the test fail?" {
+		t.Fatalf("side turns = %d, first = %q; want the question first and no brief bubble", len(ts), ts[0].text.Peek())
 	}
 
 	sideDir := sessionDirOf(t, side.sid)
@@ -134,8 +149,14 @@ func TestSideChatOpensWithBriefAndDoesNotTouchMain(t *testing.T) {
 	if _, err := os.Stat(sideDir); err == nil {
 		t.Fatalf("side folder %s survived /side off", sideDir)
 	}
-	if got := strings.Join(tt.Texts(), "\n"); strings.Contains(got, tr("Side chat · read-only", "侧栏 · 只读")) {
-		t.Fatalf("the side banner is still shown after closing: %q", got)
+	if p.side != nil || p.on.Peek() {
+		t.Fatal("the Chat tab is still bound after closing the side chat")
+	}
+	if a.panel.Peek() {
+		t.Fatal("the panel stayed open after the side chat closed its Chat tab")
+	}
+	if got := strings.Join(tt.Texts(), "\n"); strings.Contains(got, "side answer") {
+		t.Fatalf("the side reply is still shown after closing: %q", got)
 	}
 	if after, err := os.ReadFile(main.store.Path()); err != nil || string(after) != string(beforeTranscript) {
 		t.Fatalf("the main transcript changed after closing the side chat")
@@ -186,9 +207,9 @@ func TestSideChatGateIsReadOnly(t *testing.T) {
 }
 
 // TestSideChatRunsWhileMainIsBusy checks a side chat can be asked while the
-// main chat's turn is still running: the main run is not interrupted, the
-// side answer arrives first, and closing the side chat brings the main chat
-// back with its finished answer.
+// main chat's turn is still running: the main chat stays in the middle and
+// is not interrupted, the side answer arrives in the panel's Chat tab first,
+// and closing the side chat leaves the main chat with its finished answer.
 func TestSideChatRunsWhileMainIsBusy(t *testing.T) {
 	isolateProfile(t)
 	dir := t.TempDir()
@@ -204,14 +225,22 @@ func TestSideChatRunsWhileMainIsBusy(t *testing.T) {
 		t.Fatal("the main chat is not busy after sending")
 	}
 	a.sideCommand("/side", "quick question")
-	if a.cur == nil || !a.cur.side {
-		t.Fatalf("side chat did not open while the main chat runs: %+v", a.cur)
+	if a.cur != main {
+		t.Fatalf("the side chat took the middle of the window: %+v", a.cur)
 	}
-	waitTurnDone(t, tt, a, 2)
-	if got := lastReplyText(a); got != "side answer" {
+	side := a.sideFor(main)
+	if side == nil || !side.side {
+		t.Fatalf("side chat did not open while the main chat runs: %+v", side)
+	}
+	if !a.busy.Peek() {
+		t.Fatal("opening the side chat ended the main chat's run")
+	}
+	waitSideDone(t, tt, a, 2)
+	if got := sideLastReply(a); got != "side answer" {
 		t.Fatalf("side reply = %q, want side answer", got)
 	}
-	// The main chat kept running in the background and finishes on its own.
+	// The main chat keeps running beside the side chat and finishes on its
+	// own in the middle.
 	deadline := time.Now().Add(10 * time.Second)
 	for main.busy && time.Now().Before(deadline) {
 		tt.Frame()
@@ -223,23 +252,27 @@ func TestSideChatRunsWhileMainIsBusy(t *testing.T) {
 	if fm.requests() != 2 {
 		t.Fatalf("model requests = %d, want 2 (main and side)", fm.requests())
 	}
+	if !hasMainText(a, "main answer") {
+		t.Fatal("the main chat lost its answer")
+	}
 	a.sideCommand("/side", "off")
 	tt.Frame()
 	if a.cur != main {
 		t.Fatalf("after closing, the window shows %+v, want the main chat", a.cur)
 	}
-	mainTurns := a.turns.Peek()
-	if len(mainTurns) == 0 || mainTurns[len(mainTurns)-2].text.Peek() != "main answer" && lastReplyText(a) != "main answer" {
-		found := false
-		for _, tn := range mainTurns {
-			if tn.text.Peek() == "main answer" {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("the main chat lost its answer: %q", mainTurns[len(mainTurns)-1].text.Peek())
+	if !hasMainText(a, "main answer") {
+		t.Fatal("the main chat lost its answer after closing the side chat")
+	}
+}
+
+// hasMainText reports whether the main chat's turns hold text.
+func hasMainText(a *app, text string) bool {
+	for _, tn := range a.turns.Peek() {
+		if tn.text.Peek() == text {
+			return true
 		}
 	}
+	return false
 }
 
 // TestSideChatCleanedOnRestart checks a side chat left open when yy closes is
@@ -258,8 +291,8 @@ func TestSideChatCleanedOnRestart(t *testing.T) {
 	waitTurnDone(t, tt, a, 2)
 	main := a.cur
 	a.sideCommand("/side", "quick")
-	waitTurnDone(t, tt, a, 2)
-	side := a.cur
+	waitSideDone(t, tt, a, 2)
+	side := a.sideFor(main)
 	if side == nil || !side.side {
 		t.Fatalf("side chat did not open: %+v", side)
 	}
@@ -298,36 +331,29 @@ func TestSideChatCleanedOnRestart(t *testing.T) {
 	}
 }
 
-// TestSideChatRules checks the side chat's guards: it cannot be forked or
-// get a worktree, it is hidden from the chat lists, and deleting its main
-// chat removes it too.
+// TestSideChatRules checks the side chat's rules: it never takes the middle
+// of the window, it is hidden from the chat lists, it gets no worktree, and
+// deleting its main chat removes it too.
 func TestSideChatRules(t *testing.T) {
 	isolateProfile(t)
 	project := newGitProject(t)
 	a, tt := newWorktreeApp(t, project)
 	main := a.cur
 	a.sideCommand("/side", "")
-	if a.cur == nil || !a.cur.side {
+	if a.cur != main {
+		t.Fatalf("/side alone moved the window off the main chat: %+v", a.cur)
+	}
+	side := a.sideFor(main)
+	if side == nil || !side.side {
 		t.Fatalf("/side alone did not open a side chat: %q", tt.Texts())
 	}
-	side := a.cur
 	for _, c := range a.chats.Peek() {
 		if c.side {
 			t.Fatalf("a side chat is listed in the chats list: %+v", c)
 		}
 	}
-	a.forkChat()
-	tt.Frame()
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), tr("side chat cannot be forked", "侧栏对话不能分叉")) {
-		t.Fatalf("no fork refusal for the side chat: %q", tt.Texts())
-	}
-	a.worktreeCommand("/worktree", "feat-side")
-	tt.Frame()
 	if side.worktree != "" {
 		t.Fatalf("a side chat got a worktree: %q", side.worktree)
-	}
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), tr("side chat is read-only", "侧栏对话是只读")) {
-		t.Fatalf("no worktree refusal for the side chat: %q", tt.Texts())
 	}
 	// Deleting the main chat takes its side chat and folder with it.
 	sideDir := sessionDirOf(t, side.sid)

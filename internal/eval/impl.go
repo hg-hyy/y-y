@@ -1,7 +1,8 @@
 // Implementation identity for eval fingerprints: the Go toolchain, the
-// module's dependency versions, the tool table hash and the platform. A
-// dependency or tool-table change must make a new fingerprint, so an old
-// baseline cannot judge a new build's behaviour as pass.
+// module's dependency versions, the tool table hash, its schema version and
+// the platform. A dependency, tool-table or tool-schema change must make a
+// new fingerprint, so an old baseline cannot judge a new build's behaviour as
+// pass.
 package eval
 
 import (
@@ -20,7 +21,10 @@ type implInfo struct {
 	Go       string `json:"go"`
 	Platform string `json:"platform"`
 	Tools    string `json:"tools"`
-	Deps     string `json:"deps"`
+	// Schema is toolsurface.SchemaVersion: bumping the tool schema version
+	// invalidates every earlier baseline even when the tool names are the same.
+	Schema int    `json:"schema,omitempty"`
+	Deps   string `json:"deps"`
 }
 
 // implementationInfo reads the running build's identity. Missing build info
@@ -30,16 +34,14 @@ func implementationInfo() implInfo {
 		Go:       runtime.Version(),
 		Platform: runtime.GOOS + "/" + runtime.GOARCH,
 		Tools:    toolSurfaceHash(),
+		Schema:   toolsurface.SchemaVersion,
 		Deps:     moduleDepsHash(),
 	}
 }
 
 // toolSurfaceHash hashes the mounted tool names of the full surface, in
 // mount order, so adding, removing or reordering a tool changes it.
-func toolSurfaceHash() string {
-	sum := sha256.Sum256([]byte(strings.Join(toolsurface.Names(), "\n")))
-	return hex.EncodeToString(sum[:8])
-}
+func toolSurfaceHash() string { return toolsurface.SurfaceHash() }
 
 // moduleDepsHash hashes the module dependency paths and versions the binary
 // was built with, sorted so the map order of build info cannot move it.

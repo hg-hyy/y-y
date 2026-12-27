@@ -12,7 +12,11 @@ func (a *app) queueModelSwitch(c *conversation, arg string) {
 		if idx := a.cfg.modelIndex(arg); idx >= 0 {
 			label = a.cfg.Models[idx].displayName()
 		}
-		a.c.Toast(tr("Model: ", "模型：") + label + tr(" — switches when the current run finishes", " — 当前任务结束后切换"))
+		prefix := tr("Model: ", "模型：")
+		if c != nil && c.side {
+			prefix = tr("Side-chat model: ", "侧聊模型：")
+		}
+		a.c.Toast(prefix + label + tr(" — switches when the current run finishes", " — 当前任务结束后切换"))
 	}
 }
 
@@ -26,10 +30,10 @@ func (a *app) applyPendingModels() {
 		}
 		arg := c.pendingModel
 		c.pendingModel = ""
-		if a.cfg.modelIndex(arg) >= 0 {
-			a.switchToModelID(arg)
+		if a.cfgCopy().modelIndex(arg) >= 0 {
+			a.switchChatToModelID(c, arg)
 		} else {
-			a.switchToModel(arg)
+			a.switchChatToModel(c, arg)
 		}
 	}
 }

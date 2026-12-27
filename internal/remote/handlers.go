@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"strings"
+
+	"yy/internal/packed"
 )
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -217,11 +219,12 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, ErrNotFound)
 		return
 	}
-	data, err := fs.ReadFile(webFS, "web/"+name)
+	raw, err := fs.ReadFile(webFS, "web/"+name+".gz")
 	if err != nil {
 		writeErr(w, http.StatusNotFound, ErrNotFound)
 		return
 	}
+	data := []byte(packed.Text("web/"+name+".gz", raw))
 	switch {
 	case strings.HasSuffix(name, ".html"):
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -60,9 +60,26 @@ func (a *app) ensureStore(c *conversation) *transcript.Store {
 	}
 	c.storeErr = nil
 	c.store = st
-	st.SetMeta(func(m *transcript.Meta) { a.fillMeta(c, m) })
+	a.syncStoreMeta(c, st)
 	c.meta, c.hasMeta = st.MetaCopy(), true
 	return st
+}
+
+// syncStoreMeta writes the chat's current name, place and model into the
+// store's meta when they differ from what it already carries. Writing
+// meta.json signs and fsyncs it, so a chat opened again with nothing changed
+// skips the write instead of paying for it on every switch.
+func (a *app) syncStoreMeta(c *conversation, st *transcript.Store) {
+	if c == nil || st == nil {
+		return
+	}
+	cur := st.MetaCopy()
+	want := cur
+	a.fillMeta(c, &want)
+	if want == cur {
+		return
+	}
+	st.SetMeta(func(m *transcript.Meta) { a.fillMeta(c, m) })
 }
 
 // storeErrorText says why a chat's transcript folder could not be opened:
@@ -142,6 +159,36 @@ func (a *app) hydrate(c *conversation) {
 	if c == nil {
 		return
 	}
+	// A chat with a run in flight keeps the live turns it holds: rebuilding
+	// them from the transcript would replace the streaming answer with a
+	// finished copy and drop its loading state.
+	if c.busy || c.isRunning() {
+		c.hydrated = true
+		return
+	}
+	if c.store != nil && c.lock == nil && c.store.Unchanged() {
+		// The transcript is exactly what the loaded store last read or wrote:
+		// keep the store and its turns and only take the lock again, so a
+		// switch back does not reread and reparse the whole transcript. A
+		// command's local notice is not in the transcript, so turns holding
+		// one are rebuilt from the store instead of kept.
+		if hasLocalTurns(c.turns) {
+			c.turns = a.turnsFromStore(c, c.store)
+		}
+		if _, err := a.lockChat(c); err != nil {
+			c.storeErr = err
+			c.store = nil
+			return
+		}
+		c.storeErr = nil
+		a.syncStoreMeta(c, c.store)
+		c.hydrated = true
+		return
+	}
+	// An idle chat whose transcript changed on disk is rebuilt from it when
+	// it comes back on show: keeping the in-memory turns would also keep
+	// transient command replies (for example the "/stop" exchange) that the
+	// transcript never recorded.
 	if c.hydrated {
 		if c.lock == nil && (c.store != nil || a.hasTranscript(c)) {
 			before := 0
@@ -153,7 +200,7 @@ func (a *app) hydrate(c *conversation) {
 				c.store = nil
 				return
 			}
-			if before != len(st.ItemsCopy()) {
+			if before != len(st.ItemsCopy()) || hasLocalTurns(c.turns) {
 				c.turns = a.turnsFromStore(c, st)
 			}
 		}
@@ -179,7 +226,7 @@ func (a *app) persistMeta(c *conversation) {
 		return
 	}
 	if c.store != nil && c.lock != nil {
-		c.store.SetMeta(func(m *transcript.Meta) { a.fillMeta(c, m) })
+		a.syncStoreMeta(c, c.store)
 		c.meta, c.hasMeta = c.store.MetaCopy(), true
 		return
 	}
@@ -207,6 +254,17 @@ func (a *app) persistMeta(c *conversation) {
 		applog.Printf("chat %s meta not written: %v", c.sid, err)
 		return
 	}
-	st.SetMeta(func(m *transcript.Meta) { a.fillMeta(c, m) })
+	a.syncStoreMeta(c, st)
 	c.meta, c.hasMeta = st.MetaCopy(), true
+}
+
+// hasLocalTurns reports whether turns holds a command's local notice,
+// which the transcript never saved.
+func hasLocalTurns(turns []*turn) bool {
+	for _, t := range turns {
+		if t != nil && t.local {
+			return true
+		}
+	}
+	return false
 }

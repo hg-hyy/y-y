@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -259,6 +260,69 @@ func TestHTTPListAndCall(t *testing.T) {
 
 	if _, err := c.ListTools(ctx, "bad"); err == nil || !strings.Contains(err.Error(), "mcp server bad:") {
 		t.Fatalf("the server without the right header should fail: %v", err)
+	}
+}
+
+// TestHTTPCallSendsIdempotencyKey checks a call made with an idempotency key
+// in its context sends the same key on every attempt: in the request's _meta
+// for the tool, and as the Idempotency-Key header over HTTP. A call without a
+// key sends neither.
+func TestHTTPCallSendsIdempotencyKey(t *testing.T) {
+	srv := mcp.NewServer(&mcp.Implementation{Name: "fake", Version: "1"}, nil)
+	srv.AddTool(&mcp.Tool{
+		Name:        "meta",
+		Description: "Return the idempotency key from _meta",
+		InputSchema: objectSchema(nil),
+	}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		key, _ := req.Params.Meta["idempotency_key"].(string)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "key=" + key}}}, nil
+	})
+	var mu sync.Mutex
+	var seen []string
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if k := r.Header.Get("Idempotency-Key"); k != "" {
+			mu.Lock()
+			seen = append(seen, k)
+			mu.Unlock()
+		}
+		h.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+	c := NewClient(map[string]Server{"web": {URL: ts.URL}})
+	defer c.Close()
+
+	key := "yy-0123456789abcdef"
+	ctx := WithIdempotencyKey(context.Background(), key)
+	for i := 0; i < 2; i++ {
+		res, err := c.Call(ctx, "web", "meta", nil)
+		if err != nil {
+			t.Fatalf("call %d: %v", i+1, err)
+		}
+		if res.Text != "key="+key {
+			t.Fatalf("call %d _meta key = %q, want %q", i+1, res.Text, key)
+		}
+	}
+	mu.Lock()
+	headers := append([]string(nil), seen...)
+	mu.Unlock()
+	if len(headers) != 2 || headers[0] != key || headers[1] != key {
+		t.Fatalf("Idempotency-Key headers = %v, want the same key on both calls", headers)
+	}
+
+	res, err := c.Call(context.Background(), "web", "meta", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Text != "key=" {
+		t.Fatalf("call without a key sent _meta key %q, want none", res.Text)
+	}
+	mu.Lock()
+	n := len(seen)
+	mu.Unlock()
+	if n != 2 {
+		t.Fatalf("a call without a key sent %d extra header(s)", n-2)
 	}
 }
 

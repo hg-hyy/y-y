@@ -25,8 +25,8 @@ occurrence is noise; the second time is a check waiting to be written.
 
 Pick the cheapest check that would have caught it:
 
-- **Repository invariant** -> a rule in `internal/archtest` (like D0-D12,
-  budget, dependency direction) with a test that fails without the fix.
+- **Repository invariant** -> a rule in `internal/archtest` (docs, budget,
+  dependency or product gates) with a test that fails without the fix.
 - **Behavior** -> a table test or golden case (`internal/app` golden, eval
   case under `internal/eval`).
 - **Process** -> a step in `.github/workflows/ci.yml`, or a rule in

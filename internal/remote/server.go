@@ -137,9 +137,14 @@ func New(opts Options) (*Server, error) {
 func (s *Server) Fingerprint() string { return s.fp }
 
 // PairingInfo returns the active code, when it expires, and the pairing URL.
+// The URL always carries a host the phone can dial: a wildcard listen
+// address (0.0.0.0, ::) is replaced by this computer's LAN IPv4 address.
 func (s *Server) PairingInfo() (code string, expires time.Time, url string) {
 	code, expires = s.pair.info()
 	host := s.opts.Listen
+	if _, port, err := net.SplitHostPort(host); err == nil {
+		host = net.JoinHostPort(AdvertiseHost(s.opts.Listen), port)
+	}
 	scheme := "http"
 	if s.tlsOn || s.opts.TLSCert != "" || (s.fp != "") {
 		scheme = "https"

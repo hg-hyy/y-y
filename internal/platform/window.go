@@ -91,6 +91,7 @@ const (
 	TabDiff
 	TabPreview
 	TabTable
+	TabSide
 )
 
 // The widths of the chat list and the panel, in DIPs, and the bounds the
@@ -118,8 +119,8 @@ type WindowConfig struct {
 	PanelWidth    float32 `json:"panelWidth,omitempty"`
 	PanelOpen     bool    `json:"panelOpen,omitempty"`
 	// PanelTab is the tool the panel shows: "web", "files", "doc",
-	// "term", "diff", "preview" or "table". An older config naming the
-	// removed "tasks" tab opens the web page.
+	// "term", "diff", "preview", "table" or "side" (the docked side chat).
+	// An older config naming the removed "tasks" tab opens the web page.
 	PanelTab string `json:"panelTab,omitempty"`
 }
 
@@ -142,7 +143,7 @@ func ClampWidth(v, def, lo, hi float32) float32 {
 }
 
 // PanelTabNames are the names config.json gives the panel's tabs.
-var PanelTabNames = [...]string{TabWeb: "web", TabFiles: "files", TabDoc: "doc", TabTerm: "term", TabDiff: "diff", TabPreview: "preview", TabTable: "table"}
+var PanelTabNames = [...]string{TabWeb: "web", TabFiles: "files", TabDoc: "doc", TabTerm: "term", TabDiff: "diff", TabPreview: "preview", TabTable: "table", TabSide: "side"}
 
 // PanelTabName is the name config.json keeps for a tab.
 func PanelTabName(tab int) string {

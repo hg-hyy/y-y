@@ -52,6 +52,8 @@ type config struct {
 	// above mirror the active entry.
 	Models      []modelEntry `json:"models,omitempty"`
 	ActiveModel string       `json:"active_model,omitempty"`
+	// SideModel is the model new side chats use, apart from the active model.
+	SideModel string `json:"side_model,omitempty"`
 	// Theme is "system", "light" or "dark".
 	Theme string `json:"theme"`
 	// Language is the interface language: "en" (default) or "zh".
@@ -105,6 +107,11 @@ type config struct {
 	// synthesizer): the model a role runs on and a narrower tool list. An
 	// override can only narrow a role's read-only tools, never widen them.
 	Roles map[string]roleConfig `json:"roles,omitempty"`
+	// Compensations declares undo actions for side-effecting tools outside
+	// the orchestrator: when a declared tool succeeds and a later
+	// side-effecting call in the same turn fails, its compensating tool runs
+	// with arguments rendered from the original call, newest first.
+	Compensations map[string]compensationSpec `json:"compensations,omitempty"`
 	// toolsTrimmed is set for the run that moved a pre-group config to the
 	// trimmed default surface, so the app says so once. It is never saved.
 	toolsTrimmed bool
@@ -143,6 +150,10 @@ type config struct {
 	// folder under %USERPROFILE%\.yy\chatspace; unset means on, so only
 	// false puts new chats back in the shared workspace root.
 	PerChatWorkspace *bool `json:"per_chat_workspace,omitempty"`
+	// RecordModelTraces writes every model request and response of a chat
+	// (including tool results) to model-traces.jsonl in its session folder,
+	// capped in size; off unless true.
+	RecordModelTraces *bool `json:"record_model_traces,omitempty"`
 	// CheckUpdates looks for a newer version when yy starts; unset means
 	// on.
 	CheckUpdates *bool `json:"checkUpdates,omitempty"`
@@ -282,6 +293,12 @@ func (c config) perChatWorkspaceOn() bool {
 	return c.PerChatWorkspace == nil || *c.PerChatWorkspace
 }
 
+// recordModelTraces reports whether full model requests and responses are
+// written to each chat's session folder; off unless explicitly on.
+func (c config) recordModelTraces() bool {
+	return c.RecordModelTraces != nil && *c.RecordModelTraces
+}
+
 // checkUpdates reports whether yy looks for updates when it starts.
 func (c config) checkUpdates() bool { return c.CheckUpdates == nil || *c.CheckUpdates }
 
@@ -293,24 +310,6 @@ func (c config) outputMaxChars() int {
 	}
 	return tools.DefaultOutputMaxChars
 }
-
-// extensionConfig switches the optional framework extensions on. Every switch
-// is off by default.
-type extensionConfig struct {
-	Todo          *bool `json:"todo,omitempty"`
-	Plan          *bool `json:"plan,omitempty"`
-	FileMemory    *bool `json:"file_memory,omitempty"`
-	LLMClassifier *bool `json:"llm_classifier,omitempty"`
-	OTel          *bool `json:"otel,omitempty"`
-}
-
-func on(v *bool) bool { return v != nil && *v }
-
-func (e extensionConfig) todo() bool          { return on(e.Todo) }
-func (e extensionConfig) plan() bool          { return on(e.Plan) }
-func (e extensionConfig) fileMemory() bool    { return on(e.FileMemory) }
-func (e extensionConfig) llmClassifier() bool { return on(e.LLMClassifier) }
-func (e extensionConfig) otel() bool          { return on(e.OTel) }
 
 // projectConfig is a project as the config keeps it: a name, the folder it
 // stands for, and whether the person trusts that folder (nil when never
@@ -419,6 +418,10 @@ func loadConfig() config {
 	if cfg.adoptStoredModels(stored.Models, stored.ActiveModel, modelKeys) {
 		rewrite = true
 	}
+	cfg.SideModel = strings.TrimSpace(stored.SideModel)
+	if cfg.modelIndex(cfg.SideModel) < 0 { // unset or gone: pin the active entry
+		cfg.SideModel, rewrite = cfg.ActiveModel, true
+	}
 	if stored.Theme != "" {
 		cfg.Theme = stored.Theme
 	}
@@ -431,6 +434,7 @@ func loadConfig() config {
 	cfg.ShowFileEdits = stored.ShowFileEdits
 	cfg.Minimap = stored.Minimap
 	cfg.PerChatWorkspace = stored.PerChatWorkspace
+	cfg.RecordModelTraces = stored.RecordModelTraces
 	cfg.Window = stored.Window
 	if stored.Approval != "" {
 		cfg.Approval = approval.ParseStored(stored.Approval).String()
@@ -445,6 +449,7 @@ func loadConfig() config {
 		cfg.Tools = *stored.Tools
 	}
 	cfg.Roles = stored.Roles
+	cfg.Compensations = normalizeCompensations(stored.Compensations)
 	cfg.MCPServers = stored.MCPServers
 	cfg.MCP = stored.MCP
 	cfg.Skills = stored.Skills
@@ -464,6 +469,7 @@ func loadConfig() config {
 	cfg.Cost = stored.Cost
 	cfg.Snapshot = stored.Snapshot
 	cfg.Remote = stored.Remote
+	rewrite = migrateRemoteListen(&cfg, rewrite)
 	// The relay token lives in auth.json; one left in config.json is moved
 	// there once and config.json is rewritten without it.
 	cfg.Remote.RelayToken, rewrite = adoptRelayToken(stored.Remote.RelayToken, rewrite)

@@ -15,9 +15,9 @@ import (
 // outcomeRecorder is the core's RecordStats callback: it records the turn's
 // metrics and hands the outcome to the run's sink, so the chat can show what
 // an answerless or empty turn left.
-func (a *app) outcomeRecorder(sink runSink) func(*transcript.Store, transcript.Meta, turnOutcome, time.Duration, int, bool) {
-	return func(store *transcript.Store, before transcript.Meta, outcome turnOutcome, elapsed time.Duration, tools int, hasProject bool) {
-		a.recordTurnStats(store, before, outcome, elapsed, tools, hasProject)
+func (a *app) outcomeRecorder(sink runSink) func(*transcript.Store, transcript.Meta, turnOutcome, time.Duration, int, bool, int64, int64) {
+	return func(store *transcript.Store, before transcript.Meta, outcome turnOutcome, elapsed time.Duration, tools int, hasProject bool, modelMS, toolMS int64) {
+		a.recordTurnStats(store, before, outcome, elapsed, tools, hasProject, modelMS, toolMS)
 		if sink.outcome != nil {
 			sink.outcome(outcome)
 		}
@@ -67,12 +67,20 @@ func (a *app) continueTurn(t *turn) {
 	if c := a.conversationOf(t); c != nil && c != a.cur {
 		return
 	}
+	text := continueTextFor(t)
+	a.beginSend(text)
+}
+
+// continueTextFor picks the follow-up a Continue press sends: the plain
+// "give the conclusion" line for an answerless turn, or "continue from where
+// you stopped" for a budget-stopped, announced or interrupted turn.
+func continueTextFor(t *turn) string {
 	text := tr("Please give the conclusion and the next step.", "请给出结论和下一步。")
-	if t.outcome != nil {
+	if t != nil && t.outcome != nil {
 		switch t.outcome.Peek() {
-		case string(outcomeToolBudget), string(outcomeAnnounced):
+		case string(outcomeToolBudget), string(outcomeAnnounced), string(outcomeInterrupted):
 			text = tr("Please continue the task from where you stopped.", "请从这里继续完成任务。")
 		}
 	}
-	a.beginSend(text)
+	return text
 }

@@ -85,6 +85,15 @@ type conversation struct {
 	// flight: the running turn and its approvals stay on the old model and
 	// the switch applies once no run is left (G-09).
 	pendingModel string
+	// modelID is the configured model entry this chat talks to: each chat
+	// keeps its own pick, so changing one chat's model leaves the others as
+	// they were. Empty follows the config's active entry.
+	modelID string
+	// previewAddr and previewID are the artifact page open in this chat's
+	// Preview tab, kept per chat so switching chats shows each one's own
+	// preview instead of the one left behind.
+	previewAddr string
+	previewID   string
 }
 
 // newSessionID names a chat's transcript folder: unique across runs and chats.
@@ -111,6 +120,7 @@ func (a *app) newConversationIn(proj int) *conversation {
 		began:    time.Now(),
 		running:  ui.NewSignal(false),
 		finished: ui.NewSignal(false),
+		modelID:  a.cfgCopy().ActiveModel,
 	}
 	a.convs.Update(func(cs []*conversation) []*conversation {
 		return append([]*conversation{c}, cs...)
@@ -141,6 +151,15 @@ func (a *app) openConversationNow(c *conversation) {
 	if c == nil {
 		return
 	}
+	// A side chat never takes the middle of the window: showing one puts it
+	// in the right panel's Chat tab beside its main chat.
+	if c.side {
+		if parent := a.conversationByID(c.sideParent); parent != nil && a.cur != parent {
+			a.openConversationNow(parent)
+		}
+		a.openSidePanel(c)
+		return
+	}
 	if c == a.cur {
 		// The chat is on show already: clicking it in the list only brings
 		// the window back to its project when it wandered into another one.
@@ -151,6 +170,10 @@ func (a *app) openConversationNow(c *conversation) {
 		}
 		return
 	}
+	// A highlight or located chat from an earlier search result belongs to
+	// the chat being left, not the one opened now.
+	a.clearSearchMark()
+	a.clearSidebarLocated()
 	// The terminals of the chat left behind go with it: their folder and
 	// their shell belonged to that chat.
 	a.closeAllTerminals()
@@ -158,30 +181,42 @@ func (a *app) openConversationNow(c *conversation) {
 		a.cur.turns = a.turns.Peek()
 		a.cur.busy = a.busy.Peek()
 		a.cur.draft = a.draft.Peek()
+		a.cur.previewAddr = a.previewAddr.Peek()
+		a.previewMu.Lock()
+		a.cur.previewID = a.previewID
+		a.previewMu.Unlock()
 	}
 	a.hydrate(c)
 	a.cur = c
 	a.active.Set(c.id)
+	// A run trajectory opened in the chat left behind is not this chat's:
+	// close it so one chat's steps never show over another.
+	if a.trajOpen != nil && a.trajOpen.Peek() && a.trajTurn != nil && a.trajTurn.conv != c.id {
+		a.trajOpen.Set(false)
+		a.trajTurn = nil
+	}
 	// The composer shows the new chat's own unsent text: a draft typed in
 	// the chat left behind stays with it and comes back on return.
 	a.draft.Set(c.draft)
 	a.inputHist.reset()
-	// A preview left open from the chat before is no longer that chat's: a
-	// message its page sends is refused until this chat opens it again.
-	a.previewMu.Lock()
-	a.previewID = ""
-	a.previewMu.Unlock()
+	// The preview tab follows the chat on show: its own artifact comes back,
+	// or the panel is left empty, so one chat's page never stands in for
+	// another's.
+	a.restoreChatPreview(c)
 	a.syncWorktreePending()
 	// The Diff tab starts on the new chat's own changes: a git source
 	// picked in the chat left behind does not carry over.
 	a.resetDiffSource()
-	a.refreshTodos()
+	// The model controls follow the chat's own model.
+	a.applyChatModelState()
 	// The chat left behind is not on show any more: its lock is let go so
 	// another yy process (`yy -c`) can continue it, unless it is still
 	// running in the background.
 	a.releaseInactiveLocks()
-	// The Diff tab follows the chat on show: its own kept changes.
-	a.refreshDiff()
+	// The Diff tab follows the chat on show: its own kept changes. When
+	// the tab is not on show the read waits until it opens, so a switch
+	// never walks every kept change of the chat in the background.
+	a.refreshDiffIfShown()
 	// The window is in the chat's project now: its chats in the list, its
 	// folder in the explorer.
 	if a.projID.Peek() != c.proj {
@@ -196,6 +231,9 @@ func (a *app) openConversationNow(c *conversation) {
 			a.projectsOpen.Set(true)
 		}
 	}
+	// The Chat tab of the right panel follows the chat on show: its own
+	// side chat appears there, or the tab waits empty.
+	a.sidePaneFollowCurrent()
 	a.turns.Set(c.turns)
 	a.busy.Set(c.busy)
 	a.queued.Set(cloneQueue(c.queue))

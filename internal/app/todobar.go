@@ -38,7 +38,7 @@ func (a *app) refreshTodos() {
 		a.todos.Set(nil)
 		return
 	}
-	a.todos.Set(a.model.todos(a.cur.id))
+	a.todos.Set(a.chatModel(a.cur).todos(a.cur.id))
 }
 
 // todoCounts returns how many items are complete and how many there are.

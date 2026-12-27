@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """verify_fast: the checks a change must pass before it is called done.
 
-Format, vet, the architecture and documentation gates, and the tests of the
-packages the working tree changed. When internal/app changed it runs that
+Format, vet, the architecture and documentation gates, the eval cases
+(golden and generated replay fixtures) and the tests of the packages the
+working tree changed. When internal/app changed it runs that
 package's three CI gate tests rather than its whole suite (which takes
 minutes); verify_full.py runs the whole suite and the mobile module before a
 wide change or a release.
@@ -25,6 +26,7 @@ GATE_CHECKS = [
     (["gofmt", "-l", "cmd", "internal"], "", "no Go file needs gofmt"),
     (["go", "vet", "./..."], "", "vet is clean"),
     (["go", "test", "./internal/archtest", "-count=1"], "", "architecture, docs and budget gates pass"),
+    (["go", "test", "./internal/eval", "-count=1"], "", "the eval golden and generated replay cases pass"),
 ]
 
 APP_PKG = "./internal/app"

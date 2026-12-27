@@ -238,7 +238,7 @@ func (a *app) approvePlan(t *turn, p *planNote) {
 	a.dismissOtherPlans(c, p)
 	if a.planMode.Peek() {
 		a.planMode.Set(false)
-		a.model.rebuild()
+		a.rebuildChatModels()
 	}
 	if a.cur != c {
 		a.openConversation(c)

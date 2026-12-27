@@ -12,6 +12,14 @@ func FuzzExplain(f *testing.F) {
 	f.Add("mcp__s__desktop_type", `{"text":"rm -rf /"}`)
 	f.Add("read_file", `{"path":"a.txt"}`)
 	f.Add("bash", `{`)
+	// P2 bypass corpus seeds: punctuation, encoded commands and the MCP gateway.
+	f.Add("bash", `{"command":"shutdown.exe. /s /t 0"}`)
+	f.Add("bash", `{"command":"\"shutdown.exe\" /s"}`)
+	f.Add("bash", `{"command":"format \"C:\""}`)
+	f.Add("bash", `{"command":"pwsh -e cwBoAHUAdABkAG8AdwBuACAALwBzACAALwB0ACAAMAA="}`)
+	f.Add("bash", `{"command":"iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('cm0gLXJmIC8=')))"}`)
+	f.Add("bash", `{"command":"Start-Process cmd -ArgumentList \"/c\",\"shutdown.exe.\",\"/s\""}`)
+	f.Add("mcp__agent-desktop__call_tool", `{"tool":"desktop_type","arguments":"{\"text\":\"shutdown.exe. /s\"}"}`)
 	f.Fuzz(func(t *testing.T, name, args string) {
 		p := Explain(name, args)
 		if p != nil && p.Code == "" {
@@ -30,6 +38,12 @@ func FuzzShellSegments(f *testing.F) {
 	f.Add("Start-Process cmd -ArgumentList '/c','shutdown','/s'")
 	f.Add("for x in 1 2; do rm -rf $x; done")
 	f.Add("(cd /tmp && rm -rf *) || true")
+	// P2 bypass corpus seeds: trailing dots, quotes, encoded payloads.
+	f.Add("shutdown.exe. /s /t 0")
+	f.Add(`"shutdown.exe" /s`)
+	f.Add(`format "C:"`)
+	f.Add("pwsh -e cwBoAHUAdABkAG8AdwBuACAALwBzACAALwB0ACAAMAA=")
+	f.Add(`iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('cm0gLXJmIC8=')))`)
 	f.Fuzz(func(t *testing.T, text string) {
 		_ = normalizeCommandText(text)
 		_ = shellSegmentTexts(text, 0)

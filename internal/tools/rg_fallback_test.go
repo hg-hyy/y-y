@@ -15,8 +15,7 @@ import (
 )
 
 // TestMain doubles as a deterministic mini-ripgrep when this test binary is
-// copied to rg(.exe) by installStubRG. It lets Search and run_script search
-// tests run and assert real process/output/truncation behavior even on
+// copied to rg(.exe) by installStubRG. It lets Search tests run and assert real process/output/truncation behavior even on
 // machines (or CI runners) where ripgrep is not installed.
 func TestMain(m *testing.M) {
 	base := filepath.Base(os.Args[0])
@@ -195,28 +194,5 @@ func TestSearchWithStubRGCoversTruncationAndBranches(t *testing.T) {
 	}
 	if _, err := ws.Search(context.Background(), RGInput{Pattern: "x", Path: "../outside"}); err == nil {
 		t.Fatal("path outside workspace accepted")
-	}
-}
-
-func TestRunScriptSearchStoreLoadWithStubRG(t *testing.T) {
-	installStubRG(t)
-	_, env := scriptFixture(t)
-	out, err := RunScript(context.Background(), `
-const hits = search("needle", {maxResults: 5});
-store("hits", hits);
-print(hits.includes("needle one"));
-print(load("hits") === hits);
-print(load("missing") === undefined);
-`, env)
-	if err != nil {
-		t.Fatalf("RunScript search/store/load failed: %v", err)
-	}
-	if !strings.Contains(out, "true") {
-		t.Fatalf("script search assertions did not print true: %q", out)
-	}
-	// search with disallowed path option exercises scriptReadAllowed refusal.
-	_, err = RunScript(context.Background(), `search("x", {path: "../outside"})`, env)
-	if err == nil {
-		t.Fatal("script search outside workspace should fail with a script error")
 	}
 }

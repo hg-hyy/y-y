@@ -12,6 +12,7 @@ import (
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
 
+	"yy/internal/tools"
 	"yy/internal/transcript"
 )
 
@@ -522,5 +523,29 @@ func TestCompactionTiersOnByDefault(t *testing.T) {
 	}
 	if (compactionConfig{Tiers: boolPtr(false)}).tiers() {
 		t.Fatal("tiers=false left the tiers on")
+	}
+}
+
+// TestShellLookupIsCached checks the shell is located once per app: the
+// context meter asks for it on every switch and compute, and each lookup
+// walks PATH and probes install folders.
+func TestShellLookupIsCached(t *testing.T) {
+	isolateHome(t)
+	real := shellFinder
+	calls := 0
+	shellFinder = func(prefer string) (tools.Shell, error) {
+		calls++
+		return real(prefer)
+	}
+	defer func() { shellFinder = real }()
+	a := newTestApp(t, config{BaseURL: "http://127.0.0.1:1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	for i := 0; i < 5; i++ {
+		if _, err := a.shell(); err != nil {
+			t.Fatalf("shell lookup: %v", err)
+		}
+		_ = a.contextUsage()
+	}
+	if calls != 1 {
+		t.Fatalf("the shell lookup ran %d times, want once per app", calls)
 	}
 }

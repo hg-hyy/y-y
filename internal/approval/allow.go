@@ -84,7 +84,6 @@ func guardAsksOrDenies(name, argsJSON string) bool {
 // registry (toolsurface) or is provided by the skills provider.
 var neverRemember = map[string]bool{
 	"run_skill_script": true,
-	"run_script":       true,
 	"browser_eval":     true,
 	"skill_install":    true,
 	"mcp_add":          true,

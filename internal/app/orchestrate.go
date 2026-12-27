@@ -80,6 +80,11 @@ type orchestrationRecord struct {
 	CompensationErrors []string                 `json:"compensation_errors,omitempty"`
 	Usage              orchestrator.Usage       `json:"usage"`
 	At                 string                   `json:"at"`
+	// ResumedFrom is the trace id of the interrupted run this one resumed.
+	ResumedFrom string `json:"resumed_from,omitempty"`
+	// Noticed marks an interrupted record whose notice was already shown in
+	// the chat, so reopening the chat does not repeat it.
+	Noticed bool `json:"noticed,omitempty"`
 }
 
 // newTraceID names a trace from the chat, turn and clock.
@@ -95,10 +100,41 @@ func newTraceID(ctx context.Context) string {
 // the board snapshot and span lines under the chat's folder. It never fails
 // the delegation: a rejected plan comes back as a failed summary.
 func (a *app) runPlan(ctx context.Context, plan orchestrator.Plan, exec orchestrator.Executor, concurrency int, policy string) (orchestrator.Summary, *orchestrator.Trace) {
+	return a.runPlanFrom(ctx, plan, exec, concurrency, policy, orchestrationRecord{})
+}
+
+// runPlanFrom is runPlan with the option of resuming an interrupted run:
+// prior holds the saved board, whose completed tasks are kept and never run
+// again. While the plan runs a "running" snapshot is written under the
+// chat's orchestration folder, so a restart can tell the run was cut off.
+func (a *app) runPlanFrom(ctx context.Context, plan orchestrator.Plan, exec orchestrator.Executor, concurrency int, policy string, prior orchestrationRecord) (orchestrator.Summary, *orchestrator.Trace) {
+	traceID := newTraceID(ctx)
+	runningPath := ""
+	if rc := runFrom(ctx); rc != nil && rc.sessionID != "" {
+		if dir, err := orchestrationDir(rc.sessionID); err == nil {
+			if err := os.MkdirAll(dir, 0o700); err == nil {
+				runningPath = filepath.Join(dir, runningRecordName(traceID))
+			}
+		}
+	}
 	opts := orchestrator.Options{
 		Concurrency:   concurrency,
 		FailurePolicy: policy,
-		TraceID:       newTraceID(ctx),
+		TraceID:       traceID,
+		Resume:        prior.Tasks,
+	}
+	if runningPath != "" {
+		opts.OnProgress = func(tasks []orchestrator.TaskEntry, events []orchestrator.Event, usage orchestrator.Usage) {
+			rec := orchestrationRecord{
+				Plan: plan, TraceID: traceID, Status: orchestrationStatusRunning,
+				Tasks: tasks, Events: events, Usage: usage,
+				At:          time.Now().UTC().Format(time.RFC3339),
+				ResumedFrom: prior.TraceID,
+			}
+			if err := writeOrchestrationFile(runningPath, rec); err != nil {
+				applog.Printf("could not save the orchestration snapshot: %v", err)
+			}
+		}
 	}
 	s, err := orchestrator.NewScheduler(plan, exec, opts)
 	if err != nil {
@@ -108,18 +144,22 @@ func (a *app) runPlan(ctx context.Context, plan orchestrator.Plan, exec orchestr
 	sum, err := s.Run(ctx)
 	if err != nil {
 		applog.Printf("orchestration plan %s failed: %v", plan.Name, err)
+		if runningPath != "" {
+			_ = os.Remove(runningPath)
+		}
 		return orchestrator.Summary{Status: "failed"}, s.Trace()
 	}
-	saveOrchestration(ctx, plan, sum, s.Board(), s.Trace())
+	saveOrchestration(ctx, plan, sum, s.Board(), s.Trace(), prior.TraceID)
 	applog.Printf("orchestration %s: %d task(s), status %s, %d compensated",
 		plan.Name, len(plan.Tasks), sum.Status, len(sum.Compensated))
 	return sum, s.Trace()
 }
 
 // saveOrchestration writes the board snapshot (tasks, events, messages) as
-// JSON and appends the run's spans to spans.jsonl under the chat's folder.
-// It is best effort: a failed write is logged and never fails the run.
-func saveOrchestration(ctx context.Context, plan orchestrator.Plan, sum orchestrator.Summary, board *orchestrator.Board, tr *orchestrator.Trace) {
+// JSON and appends the run's spans to spans.jsonl under the chat's folder,
+// then drops the in-flight running snapshot of the run. It is best effort: a
+// failed write is logged and never fails the run.
+func saveOrchestration(ctx context.Context, plan orchestrator.Plan, sum orchestrator.Summary, board *orchestrator.Board, tr *orchestrator.Trace, resumedFrom string) {
 	rc := runFrom(ctx)
 	if rc == nil || rc.sessionID == "" || tr == nil {
 		return
@@ -144,6 +184,7 @@ func saveOrchestration(ctx context.Context, plan orchestrator.Plan, sum orchestr
 		CompensationErrors: sum.CompensationErrors,
 		Usage:              sum.Usage,
 		At:                 time.Now().UTC().Format(time.RFC3339),
+		ResumedFrom:        resumedFrom,
 	}
 	if board != nil {
 		rec.Messages = board.Messages()
@@ -159,6 +200,7 @@ func saveOrchestration(ctx context.Context, plan orchestrator.Plan, sum orchestr
 	if err := os.WriteFile(filepath.Join(outDir, name), data, 0o600); err != nil {
 		applog.Printf("could not save the orchestration record: %v", err)
 	}
+	_ = os.Remove(filepath.Join(outDir, runningRecordName(tr.ID())))
 	f, err := os.OpenFile(filepath.Join(outDir, "spans.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		applog.Printf("could not open the spans file: %v", err)

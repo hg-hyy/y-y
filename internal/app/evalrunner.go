@@ -73,10 +73,23 @@ func startEvalEnv() (*evalEnv, error) {
 	return e, nil
 }
 
-// evalGoCacheDir is the shared Go build cache directory eval cases use.
+// evalGoCacheDir is the shared Go build cache directory eval cases use. It is
+// a fixed folder under the user's cache directory, not a fresh temp folder per
+// run: the verify cases run `go test` in a scratch module, and with an empty
+// cache the first of them compiles the standard library from scratch on every
+// run (tens of seconds in the golden eval) while each run leaves a temp cache
+// behind. The base is read at package init, before startEvalEnv points
+// LOCALAPPDATA and XDG_CACHE_HOME at the case's temp profile.
+var evalCacheBase = func() string {
+	if base, err := os.UserCacheDir(); err == nil && base != "" {
+		return base
+	}
+	return os.TempDir()
+}()
+
 var evalGoCacheDir = sync.OnceValue(func() string {
-	dir, err := os.MkdirTemp("", "yy-eval-gocache-")
-	if err != nil {
+	dir := filepath.Join(evalCacheBase, "yy", "eval-gocache")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return filepath.Join(os.TempDir(), "yy-eval-gocache")
 	}
 	return dir

@@ -95,6 +95,12 @@ func Main(args []string) int {
 		fmt.Fprintln(os.Stdout, "yy "+Version)
 		return 0
 	}
+	// `yy smoke --csv <file> --xlsx <file>` checks the built app's table paths
+	// headlessly for the release smoke script, before any window exists.
+	if len(args) > 0 && args[0] == "smoke" {
+		platform.EnsureHeadlessStdio()
+		return runSmokeCLI(args[1:], loadConfig(), os.Stdout, os.Stderr)
+	}
 	// `yy -p ...` is headless too: it runs one prompt through the same core
 	// the window uses and prints the answer, without creating a window or
 	// taking the single-instance lock.

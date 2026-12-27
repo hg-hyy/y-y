@@ -27,6 +27,13 @@ type Event struct {
 	Failed bool      `json:"failed,omitempty"`
 	Goal   string    `json:"goal,omitempty"`
 	Plan   string    `json:"plan,omitempty"`
+	// TraceID, SpanID, ParentID and DurationMS tie an event to the turn's
+	// trace: the turn root span and the model, tool or remote child span
+	// that produced it, and how long that span ran.
+	TraceID    string `json:"trace_id,omitempty"`
+	SpanID     string `json:"span_id,omitempty"`
+	ParentID   string `json:"parent_id,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
 }
 
 // journalMu serialises appends across sessions, so two chats writing at once

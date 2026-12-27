@@ -56,11 +56,14 @@ type Entry struct {
 	Time    time.Time `json:"time"`
 	Type    string    `json:"type"`
 	Session string    `json:"session,omitempty"`
-	Tool    string    `json:"tool,omitempty"`
-	Action  string    `json:"action,omitempty"`
-	Detail  string    `json:"detail,omitempty"`
-	Prev    string    `json:"prev,omitempty"`
-	Hash    string    `json:"hash"`
+	// TraceID ties the entry to the turn that caused it, the same id the
+	// turn's journal lines and call log lines carry.
+	TraceID string `json:"trace_id,omitempty"`
+	Tool    string `json:"tool,omitempty"`
+	Action  string `json:"action,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+	Prev    string `json:"prev,omitempty"`
+	Hash    string `json:"hash"`
 }
 
 // Path is %USERPROFILE%\.yy\audit.jsonl.

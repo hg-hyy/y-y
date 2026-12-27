@@ -198,3 +198,52 @@ func TestDeepSeekFlashBuiltin(t *testing.T) {
 		t.Fatalf("deepseek-v4-pro cached input = %d (ok %v), want 44000", micro, ok)
 	}
 }
+
+// TestVersionAndDeprecationMetadata checks models.json can pin a model's
+// version and mark one deprecated with its replacement, that the metadata
+// follows the same lookup rules as prices, and that built-in models carry
+// neither unless the person's file says so.
+func TestVersionAndDeprecationMetadata(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "models.json")
+	content := `{
+		"my-model": {"input": 1, "output": 2, "version": " 2026-12 "},
+		"old-model": {"input": 1, "output": 2, "deprecated": true, "replaced_by": " my-model "},
+		"retired-model": {"input": 1, "output": 2, "deprecated": true}
+	}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	table := LoadFile(path)
+	if got := table.Version("my-model"); got != "2026-12" {
+		t.Fatalf("my-model version = %q, want 2026-12", got)
+	}
+	// A dated model name resolves to its entry, so it sees the same pin.
+	if got := table.Version("my-model-2026-12-01"); got != "2026-12" {
+		t.Fatalf("dated my-model version = %q, want 2026-12", got)
+	}
+	if got := table.Version("gpt-4.1-mini"); got != "" {
+		t.Fatalf("unpinned model version = %q, want empty", got)
+	}
+	replacedBy, deprecated := table.Deprecation("old-model")
+	if !deprecated || replacedBy != "my-model" {
+		t.Fatalf("old-model deprecation = (%q, %v), want (my-model, true)", replacedBy, deprecated)
+	}
+	if replacedBy, deprecated := table.Deprecation("old-model-2025-01-01"); !deprecated || replacedBy != "my-model" {
+		t.Fatalf("dated old-model deprecation = (%q, %v), want (my-model, true)", replacedBy, deprecated)
+	}
+	if replacedBy, deprecated := table.Deprecation("retired-model"); !deprecated || replacedBy != "" {
+		t.Fatalf("retired-model deprecation = (%q, %v), want (\"\", true)", replacedBy, deprecated)
+	}
+	if _, deprecated := table.Deprecation("my-model"); deprecated {
+		t.Fatal("a current model was reported deprecated")
+	}
+	if _, deprecated := table.Deprecation("not-listed"); deprecated {
+		t.Fatal("an unknown model was reported deprecated")
+	}
+	for name := range Builtin() {
+		if _, deprecated := table.Deprecation(name); deprecated {
+			t.Fatalf("built-in model %s is deprecated without the person's file saying so", name)
+		}
+	}
+}

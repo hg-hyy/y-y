@@ -4,6 +4,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strings"
@@ -252,7 +253,7 @@ func (a *app) meterText(t *turn) string {
 		return ""
 	}
 	var parts []string
-	window := a.model.getWindow()
+	window := a.chatWindow(a.conversationOf(t))
 	if window <= 0 {
 		window = compact.DefaultWindowTokens
 	}
@@ -287,16 +288,92 @@ func (a *app) messageButton(label string, ic *ui.SVG, fn func()) {
 		Children(func() { ui.Icon(ic).Style(s.FontSize(12), s.TextColor(fgMuted)) })
 }
 
-// errorNote shows why a run stopped.
+// errorNote shows why a run stopped, with a Retry button at the right that
+// continues from where it failed: the turn keeps its steps and transcript,
+// so nothing already done is thrown away or paid for again.
 func (a *app) errorNote(t *turn) {
 	ui.Show(func() bool { return t.err.Get() != "" }, func() {
-		ui.Column().Style(s.Gap(3), s.Padding(10, 12), s.Radius(12), s.Background(bgBubble),
-			s.BorderWidth(1), s.BorderColor(fgDanger)).Children(func() {
-			ui.Text(tr("The run stopped", "运行已停止")).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgDanger))
-			ui.Text(func() string { return audit.MaskSecrets(t.err.Get(), false) }).Style(s.FontSize(12), s.TextColor(fgMuted))
-			ui.Text(tr("Check the endpoint, key and model in the settings.", "请在设置中检查接口地址、密钥和模型。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Padding(10, 12), s.Radius(12),
+			s.Background(bgBubble), s.BorderWidth(1), s.BorderColor(fgDanger)).Children(func() {
+			ui.Column().Style(s.Gap(3), s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Text(tr("The run stopped", "运行已停止")).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgDanger))
+				ui.Text(func() string { return audit.MaskSecrets(t.err.Get(), false) }).Style(s.FontSize(12), s.TextColor(fgMuted))
+				ui.Text(tr("Check the endpoint, key and model in the settings.", "请在设置中检查接口地址、密钥和模型。")).Style(s.FontSize(11.5), s.TextColor(fgFaint))
+			})
+			label := tr("Retry", "重试")
+			ui.ButtonBase().Label(label).Tooltip(tr("Continue from where it stopped", "从停止处继续")).
+				OnClick(func() { a.retryTurn(t) }).
+				Disabled(func() bool { return a.busy.Get() }).
+				Style(s.Padding(5, 12), s.Radius(9), s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgDanger),
+					s.NoShrink(true), s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
+				Children(func() {
+					ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(fgDanger), s.MaxLines(1))
+				})
 		})
 	})
+}
+
+// retryTurn continues a stopped run from where it failed. The reply turn on
+// show keeps its steps and the transcript keeps the prompt and the tool calls
+// already completed (runtime.StopTurn wrote them), and the model is asked to
+// carry on, so a retry does not discard the work done so far and start the
+// task over. Regenerate stays the way to answer the prompt again from scratch.
+func (a *app) retryTurn(t *turn) {
+	if t == nil || t.mine || t.err.Peek() == "" || !t.done.Peek() || a.busy.Get() {
+		return
+	}
+	c := a.conversationOf(t)
+	if c == nil || c.busy {
+		return
+	}
+	store := t.store
+	if store == nil {
+		store = a.ensureStore(c)
+	}
+	if store == nil {
+		a.fail(t, fmt.Errorf("%s", storeErrorText(c, tr("its transcript folder could not be opened.", "无法打开聊天记录文件夹。"))))
+		return
+	}
+	t.store = store
+	var atts []*attachment
+	if t.owner != nil {
+		atts = t.owner.atts
+	}
+	// Clear only what the stopped attempt left on the card (the error line
+	// and any partial answer). The steps and the saved transcript stay, and
+	// the core's recovery note tells the model which calls already ran.
+	t.err.Set("")
+	t.done.Set(false)
+	t.firstText = time.Time{}
+	t.finishedAt = time.Time{}
+	if t.text != nil {
+		t.text.Set("")
+	}
+	if t.outcome != nil {
+		t.outcome.Set("")
+	}
+	t.began = time.Now()
+	prompt := tr("Please continue the task from where it stopped.", "请从这里继续完成任务。")
+	c.busy = true
+	if c.running != nil {
+		c.running.Set(true)
+	}
+	a.running++
+	a.startTicker()
+	ctx, cancel := context.WithCancel(context.Background())
+	a.setCancel(c.id, cancel)
+	if c == a.cur {
+		a.busy.Set(true)
+		a.pinned = true
+		a.pinToEnd()
+	}
+	go func() {
+		defer cancel()
+		defer a.done(t)
+		if err := a.runTurn(ctx, t, prompt, atts); err != nil && ctx.Err() == nil {
+			a.fail(t, err)
+		}
+	}()
 }
 
 // streamCursor is the breathing bar after a reply while it is still being

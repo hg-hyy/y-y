@@ -34,47 +34,6 @@ const (
 
 // Meta is what meta.json keeps: the session's name and place, the transcript
 // fingerprint, the turn count and the token totals shown in the meter line.
-type Meta struct {
-	TranscriptSHA         string  `json:"transcript_sha"`
-	TranscriptEditPending bool    `json:"transcript_edit_pending"`
-	TranscriptEdits       int     `json:"transcript_edits"`
-	Turn                  int     `json:"turn"`
-	ModelCalls            int     `json:"model_calls"`
-	InputTokens           int64   `json:"input_tokens"`
-	OutputTokens          int64   `json:"output_tokens"`
-	CachedTokens          int64   `json:"cached_tokens"`
-	ReasoningTokens       int64   `json:"reasoning_tokens"`
-	LastContextTokens     int64   `json:"last_context_tokens"`
-	CostUSD               float64 `json:"cost_usd"`
-	CostMicros            int64   `json:"cost_micros,omitempty"`
-	CostKnown             bool    `json:"cost_known"`
-	ElapsedSeconds        float64 `json:"elapsed_s"`
-
-	// Session metadata, filled by the app when a chat is created or changed,
-	// so the list of chats comes back after a restart.
-	Title       string `json:"title,omitempty"`
-	ProjectPath string `json:"project_path,omitempty"`
-	Pinned      bool   `json:"pinned,omitempty"`
-	Provider    string `json:"provider,omitempty"`
-	Model       string `json:"model,omitempty"`
-	Cwd         string `json:"cwd,omitempty"`
-	Trusted     bool   `json:"trusted"`
-	// Worktree is the git worktree this chat works in, when /worktree made
-	// one, WorktreeBranch the branch yy created for it and WorktreeBase the
-	// base it was created from (HEAD when none was named).
-	Worktree       string `json:"worktree,omitempty"`
-	WorktreeBranch string `json:"worktree_branch,omitempty"`
-	WorktreeBase   string `json:"worktree_base,omitempty"`
-	// Side marks a side chat: an ephemeral read-only conversation beside a
-	// main chat, deleted when it closes and never restored after a restart.
-	Side      bool      `json:"side,omitempty"`
-	CreatedAt time.Time `json:"created_at,omitempty"`
-	UpdatedAt time.Time `json:"updated_at,omitempty"`
-	// Sig is the HMAC yy writes over the meta. A meta.json without a valid
-	// signature was rewritten by something other than yy: its path and trust
-	// fields are dropped on read.
-	Sig string `json:"sig,omitempty"`
-}
 
 // Store is one conversation's transcript and meta, held in memory and written
 // to its directory.
@@ -107,6 +66,14 @@ type Store struct {
 	// prices is the model price table used to cost each call.
 	prices models.Table
 
+	// diskSize and diskMod fingerprint transcript.json as this store last
+	// read or wrote it, so a caller about to reuse the store can tell from
+	// one stat whether another process changed the file in between. diskSize
+	// is -1 when the file did not exist.
+	diskSize  int64
+	diskMod   time.Time
+	diskKnown bool
+
 	// recovered describes a transcript.json that Open could not read and
 	// repaired (or set aside), so the window can show what happened; empty
 	// when the transcript loaded normally.
@@ -129,8 +96,15 @@ func Open(dir string) (*Store, error) {
 		}
 	}
 	path := filepath.Join(dir, transcriptFile)
+	// Stat before reading: if another process replaces the file between the
+	// stat and the read, the recorded fingerprint is older than the content,
+	// so Unchanged reports false and the store is reopened rather than kept.
+	fi, statErr := os.Stat(path)
 	raw, err := os.ReadFile(path)
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			s.diskSize, s.diskKnown = -1, true
+		}
 		if !errors.Is(err, fs.ErrNotExist) {
 			s.recoverCorrupt(err)
 		}
@@ -145,6 +119,9 @@ func Open(dir string) (*Store, error) {
 	s.SavedLen = len(items)
 	s.SHA = hash(raw)
 	s.Meta.TranscriptSHA = s.SHA
+	if statErr == nil {
+		s.diskSize, s.diskMod, s.diskKnown = fi.Size(), fi.ModTime(), true
+	}
 	return s, nil
 }
 
@@ -613,6 +590,11 @@ func (s *Store) saveTranscriptLocked(good bool) error {
 	if err := writeAtomic(s.Path(), raw); err != nil {
 		applog.Printf("transcript not saved: %v", err)
 		return err
+	}
+	if fi, serr := os.Stat(s.Path()); serr == nil {
+		s.diskSize, s.diskMod, s.diskKnown = fi.Size(), fi.ModTime(), true
+	} else {
+		s.diskKnown = false
 	}
 	s.SHA = hash(raw)
 	s.SavedLen = len(s.Items)

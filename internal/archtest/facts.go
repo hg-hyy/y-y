@@ -63,6 +63,39 @@ func trackedGoFiles(root string) (files []string, ok bool) {
 	return files, true
 }
 
+// untrackedGoFiles lists .go files under internal/ and cmd/ that are in
+// neither the index nor an intent-to-add entry. Budgets and facts count only
+// indexed files, so a new file left untracked silently escapes both; the gate
+// names it and asks for `git add -N`.
+func untrackedGoFiles(root string) (files []string, ok bool) {
+	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "--others", "--exclude-standard", "--", "internal", "cmd").Output()
+	if err != nil {
+		return nil, false
+	}
+	for _, raw := range strings.Split(string(out), "\x00") {
+		rel := filepath.ToSlash(raw)
+		if rel == "" || !strings.HasSuffix(rel, ".go") {
+			continue
+		}
+		parts := strings.Split(rel, "/")
+		if len(parts) < 2 || (parts[0] != "internal" && parts[0] != "cmd") {
+			continue
+		}
+		skip := false
+		for _, part := range parts[1 : len(parts)-1] {
+			if part == "testdata" || part == "vendor" || part == "node_modules" || strings.HasPrefix(part, ".") {
+				skip = true
+				break
+			}
+		}
+		if !skip {
+			files = append(files, rel)
+		}
+	}
+	sort.Strings(files)
+	return files, true
+}
+
 // walkGoFiles walks production (non-test) and test .go files under internal/
 // and cmd/, returning paths relative to root with forward slashes. It uses
 // the git-tracked list when available and falls back to walking the tree

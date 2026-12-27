@@ -65,6 +65,11 @@ func explainTextDepth(text string, depth int) *Prohibition {
 		}
 	}
 	if depth < 3 {
+		for _, decoded := range decodedPayloads(text) {
+			if p := explainTextDepth(decoded, depth+1); p != nil {
+				return p
+			}
+		}
 		for _, inner := range startProcessCommands(text) {
 			if p := explainTextDepth(inner, depth+1); p != nil {
 				return p

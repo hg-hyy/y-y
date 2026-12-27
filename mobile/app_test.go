@@ -39,6 +39,18 @@ func (testHost) Transcript(context.Context, string) ([]remote.Message, error) {
 func (testHost) Screen(context.Context) (remote.ScreenResult, error) {
 	return remote.ScreenResult{}, errors.New("no screen in tests")
 }
+func (testHost) Models(context.Context, string) (remote.ModelsResult, error) {
+	return remote.ModelsResult{Models: []remote.ModelInfo{
+		{ID: "m1", Name: "Fast", Model: "fast-1", Active: true},
+		{ID: "m2", Name: "Smart", Model: "smart-1"},
+	}, Current: "m1"}, nil
+}
+func (testHost) PickModel(_ context.Context, _, id string) (string, error) {
+	if id == "m2" {
+		return "Smart", nil
+	}
+	return "Fast", nil
+}
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()

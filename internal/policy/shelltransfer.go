@@ -181,11 +181,9 @@ func transferPositional(program string, args []string) []shellTarget {
 				}
 				continue
 			}
-			if strings.HasPrefix(a, "--") {
-				continue
-			}
 			// A glued short option value (-oout.txt, -d@file) has no separate
-			// argument to skip.
+			// argument to skip, and a long option without a value has nothing
+			// to skip either.
 			continue
 		}
 		if a == "-" {

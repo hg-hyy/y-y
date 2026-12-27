@@ -212,7 +212,7 @@ func TestTableGridLinesAlignWithHeadersAndCenterContent(t *testing.T) {
 	a.c.SetTheme(kit.DarkTheme())
 	tt.Frame()
 	tt.Frame()
-	g = newGridView(t, tt, 1200)
+	_ = newGridView(t, tt, 1200)
 
 	// Row numbers sit in the middle of their row.
 	rowNo, ok := tt.Find("1")

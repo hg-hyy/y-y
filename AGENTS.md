@@ -26,11 +26,17 @@ python -B scripts/verify_fast.py
 
 - 改 Go 代码：跑受影响包定向测试；改核心压缩/预算/审批/持久化或一个功能批次收口时，在隔离的 `HOME`/`USERPROFILE`/`APPDATA` 下跑 `go test ./... -count=1 -timeout=30m` 与 `cd mobile && go test ./... -count=1`。
 - 新回归测试必须做过变异验证（临时改坏对应实现或用 `go test -overlay` 映射回旧代码时断言失败，而非编译失败）。
+
+## 测试改动约定
+
+- oracle 文件（`internal/eval/testdata/baseline.json`、`docs/generated/facts.md`、`internal/archtest/testdata/budget.txt`、`docs/registry.json`、`scripts/coverage_baseline.json`）的改动必须独立提交并写明理由，不与功能提交混在一起（来源：`docs/_archive/implemented/2026-12-26-gains-development-plan.md` P0 0.2）。
+- `fix:` 提交说明必须写 `fail-before:`（指向先失败的新回归测试）或 `no-test:`（说明为何没有测试）。
 - 本地跑 `-race` 需要 `CGO_ENABLED=1` 与 C 编译器（gcc/clang）；本机没有 C 编译器时以线上 `Race detector` 作业为准，不声称本地已跑 race。
 
 ## 文档与预算门禁
 
 - 新增 `docs/*.md` 必须同时登记 `docs/registry.json`（文件名小写 kebab-case）并在 `docs/README.md` 用反引号引用；只追加日志 `handover-log.md` 不改写旧节。
 - 新生产 `.go` 文件 ≤500 行且不入 `allowlist`；`budget.txt` 上调须紧邻注释写 `prod A -> B` / `test A -> B: 原因`，局部编辑保持原换行符。
-- facts/预算只统计 `git ls-files` 跟踪的 `.go` 文件：新文件先 `git add -N` 或暂存，再运行 `YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1` 刷新 `facts.md`。
+- facts/预算只统计 `git ls-files` 跟踪的 `.go` 文件：新文件先 `git add -N` 或暂存（`TestUntrackedGoFilesNeedIntentToAdd` 会拦截未索引的新 `.go` 文件），再运行 `YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1` 刷新 `facts.md`。
+- 新增规则/门禁前先查 [踩坑→规则落点清单](docs/2026-12-26-agent-pitfall-rules.md)：同一规则只保留一个权威落点，可机器化的优先落 `internal/archtest`。
 - 发布说明：`cmp CHANGELOG.md internal/app/changelog.md` 无差异，`internal/app/changelog.zh.md` 含对应版本中文小节。

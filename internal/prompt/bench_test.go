@@ -21,7 +21,7 @@ func BenchmarkFullInstructions(b *testing.B) {
 	on := true
 	o := toolsurface.Options{
 		Web: &on, Browser: &on, Desktop: &on, Memory: &on,
-		Remote: &on, Script: &on, Install: &on, Research: &on, Library: &on,
+		Remote: &on, Install: &on, Research: &on, Library: &on,
 		Windows: true,
 	}
 	const transcript = `C:/Users/yy/.yy/sessions/s1/transcript.json`

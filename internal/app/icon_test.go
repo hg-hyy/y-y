@@ -25,7 +25,7 @@ func TestIconAssets(t *testing.T) {
 	if len(master) > 300*1024 {
 		t.Errorf("resources/icon.png is %d bytes, want at most 300 KB", len(master))
 	}
-	checkCorners(t, "resources/icon.png", decodePNG(t, master), 1024)
+	checkCorners(t, "resources/icon.png", decodePNG(t, master), 256)
 
 	ico, err := os.ReadFile(filepath.Join("..", "..", "cmd", "yy", "app.ico"))
 	if err != nil {

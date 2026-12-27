@@ -42,7 +42,8 @@ func TestHashRequestCanonicalJSON(t *testing.T) {
 	if HashRequest(a) == HashRequest(d) {
 		t.Fatal("different tool list hashed the same")
 	}
-	if HashRequest([]byte("not json")) != HashRequest([]byte("not json")) {
+	n1, n2 := HashRequest([]byte("not json")), HashRequest([]byte("not json"))
+	if n1 != n2 {
 		t.Fatal("non-JSON body is not deterministic")
 	}
 	if HashRequest([]byte("not json")) == HashRequest([]byte("not json!")) {

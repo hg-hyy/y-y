@@ -44,40 +44,48 @@ class StepsTest(unittest.TestCase):
     def test_fast_steps_run_the_app_gate_tests(self):
         with mock.patch.object(verify_fast, "changed_packages", return_value=["./internal/app"]):
             cmds = [" ".join(c) for c, _, _ in verify_fast.steps(".")]
-        self.assertEqual(cmds[:3], [
+        self.assertEqual(cmds[:4], [
             "gofmt -l cmd internal",
             "go vet ./...",
             "go test ./internal/archtest -count=1",
+            "go test ./internal/eval -count=1",
         ])
-        self.assertEqual(cmds[3], " ".join(verify_fast.APP_SMOKE))
-        self.assertIn("TestDefaultSurfaceBudget", cmds[3])
+        self.assertEqual(cmds[4], " ".join(verify_fast.APP_SMOKE))
+        self.assertIn("TestDefaultSurfaceBudget", cmds[4])
         self.assertNotIn("./internal/app -count=1", " ".join(cmds))
 
     def test_fast_steps_mix_app_and_other_packages(self):
         changed = ["./internal/app", "./internal/tools"]
         with mock.patch.object(verify_fast, "changed_packages", return_value=changed):
             cmds = [" ".join(c) for c, _, _ in verify_fast.steps(".")]
-        self.assertEqual(cmds[3], " ".join(verify_fast.APP_SMOKE))
-        self.assertEqual(cmds[4], "go test ./internal/tools -count=1")
+        self.assertEqual(cmds[4], " ".join(verify_fast.APP_SMOKE))
+        self.assertEqual(cmds[5], "go test ./internal/tools -count=1")
 
     def test_fast_steps_without_changes(self):
         with mock.patch.object(verify_fast, "changed_packages", return_value=[]):
             cmds = [" ".join(c) for c, _, _ in verify_fast.steps(".")]
-        self.assertEqual(len(cmds), 3)
+        self.assertEqual(len(cmds), 4)
         self.assertFalse(any(c.startswith("go test ./internal/app") for c in cmds))
+        self.assertIn("go test ./internal/eval -count=1", cmds)
 
-    def test_full_steps_add_the_whole_suite_and_mobile(self):
+    def test_full_steps_leave_the_suite_to_test_all(self):
+        import test_all
+
         with mock.patch.object(verify_fast, "changed_packages", return_value=["./internal/app"]):
             todo = verify_full.steps(".")
         cmds = [(c, d) for c, d, _ in todo]
         self.assertEqual(cmds[0], (["gofmt", "-l", "cmd", "internal"], ""))
-        self.assertIn((["go", "test", "./...", "-count=1", "-timeout", "30m"], ""), cmds)
-        self.assertIn((["go", "test", "./...", "-count=1", "-timeout", "10m"], "mobile"), cmds)
-        self.assertIn((["go", "build", "./..."], "mobile"), cmds)
-        self.assertLess(
-            cmds.index((["go", "test", "./internal/archtest", "-count=1"], "")),
-            cmds.index((["go", "test", "./...", "-count=1", "-timeout", "30m"], "")),
-        )
+        # The whole suite is sharded by test_all, not run as one `go test ./...`.
+        self.assertNotIn((["go", "test", "./...", "-count=1", "-timeout", "30m"], ""), cmds)
+        with mock.patch.object(test_all, "list_app_tests", return_value=["TestA", "TestB", "TestC"]), \
+                mock.patch.object(test_all, "other_packages", return_value=["yy/internal/tools"]):
+            plan = test_all.plan(".", 2)
+        names = [name for name, _, _ in plan]
+        self.assertEqual(names, ["app shard 1", "app shard 2", "other packages", "mobile", "mobile build"])
+        self.assertEqual(plan[0][1][0], "app.test.exe")
+        self.assertIn("-test.v", plan[0][1])
+        self.assertIn("-test.run", plan[0][1])
+        self.assertEqual(plan[3][2], "mobile")
 
 
 class RunTest(unittest.TestCase):

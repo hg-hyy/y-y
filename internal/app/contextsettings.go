@@ -127,31 +127,48 @@ func (a *app) syncContextStop() {
 func (a *app) applyContextStop(idx int) bool {
 	idx = contextStop(float64(idx))
 	n := contextSizeStops[idx]
+	c := a.cur
+	cur := a.chatConfig(c)
 	target := n
-	if n == a.modelContextWindow() {
+	own := modelWindow(cur.Model)
+	if own <= 0 {
+		own = compact.DefaultWindowTokens
+	}
+	if n == own {
 		target = 0
 	}
-	if target == a.cfg.ContextWindow {
+	if target == cur.ContextWindow {
 		return true
 	}
-	prev := a.cfg.ContextWindow
+	id := cur.ActiveModel
+	prev := a.cfgCopy()
 	a.cfgMu.Lock()
-	a.cfg.setActiveContextWindow(target)
+	next := a.cfg.cloneModels()
+	if i := next.modelIndex(id); i >= 0 {
+		next.Models[i].ContextWindow = target
+		if next.ActiveModel == id || next.ActiveModel == "" {
+			next.ContextWindow = target
+		}
+	} else {
+		next.setActiveContextWindow(target)
+	}
+	a.cfg = next
 	a.cfgMu.Unlock()
-	a.model.setContextWindow(target)
-	if err := a.cfg.save(); err != nil {
+	md := a.chatModel(c)
+	md.setContextWindow(target)
+	if err := next.save(); err != nil {
 		a.cfgMu.Lock()
-		a.cfg.setActiveContextWindow(prev)
+		a.cfg = prev
 		a.cfgMu.Unlock()
-		a.model.setContextWindow(prev)
-		a.ctxWin.Set(a.model.getWindow())
+		md.setContextWindow(cur.ContextWindow)
+		a.ctxWin.Set(md.getWindow())
 		applog.Printf("settings not saved: %v", err)
 		if a.c != nil {
 			a.c.Toast(tr("Could not save the settings: ", "无法保存设置：") + err.Error())
 		}
 		return false
 	}
-	a.ctxWin.Set(a.model.getWindow())
+	a.ctxWin.Set(md.getWindow())
 	window, _ := a.contextWindow()
 	applog.Printf("context window set to %d", window)
 	if a.c != nil {
@@ -191,20 +208,33 @@ func effortName(v string) string {
 // their sessions, and the config is saved.
 func (a *app) applyEffort(effort string) {
 	effort = normalizeEffort(effort)
-	if effort == a.cfg.ReasoningEffort {
+	c := a.cur
+	cur := a.chatConfig(c)
+	if effort == cur.ReasoningEffort {
 		return
 	}
-	prev := a.cfg.ReasoningEffort
+	id := cur.ActiveModel
+	prev := a.cfgCopy()
 	a.cfgMu.Lock()
-	a.cfg.setActiveEffort(effort)
+	next := a.cfg.cloneModels()
+	if i := next.modelIndex(id); i >= 0 {
+		next.Models[i].ReasoningEffort = effort
+		if next.ActiveModel == id || next.ActiveModel == "" {
+			next.ReasoningEffort = effort
+		}
+	} else {
+		next.setActiveEffort(effort)
+	}
+	a.cfg = next
 	a.cfgMu.Unlock()
-	a.model.setEffort(effort)
-	if err := a.cfg.save(); err != nil {
+	md := a.chatModel(c)
+	md.setEffort(effort)
+	if err := next.save(); err != nil {
 		a.cfgMu.Lock()
-		a.cfg.setActiveEffort(prev)
+		a.cfg = prev
 		a.cfgMu.Unlock()
-		a.model.setEffort(prev)
-		a.fEffort.Set(prev)
+		md.setEffort(cur.ReasoningEffort)
+		a.fEffort.Set(cur.ReasoningEffort)
 		applog.Printf("settings not saved: %v", err)
 		if a.c != nil {
 			a.c.Toast(tr("Could not save the settings: ", "无法保存设置：") + err.Error())

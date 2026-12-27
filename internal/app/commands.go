@@ -9,7 +9,6 @@ import (
 	"github.com/microsoft/agent-framework-go/message"
 
 	"yy/internal/approval"
-	"yy/internal/compact"
 	"yy/internal/mcp"
 	"yy/internal/session"
 	"yy/internal/snapshot"
@@ -116,26 +115,34 @@ func (a *app) modelCommand(text, arg string) {
 		if len(names) > 1 {
 			msg += tr("\nModels: ", "\n可用模型：") + strings.Join(names, ", ")
 		}
+		if hint := modelDeprecationHint(cur); hint != "" {
+			msg += "\n" + hint
+		}
 		a.notice(text, msg+tr("\nChange it with: /model <name>", "\n切换命令：/model <name>"))
 		return
 	}
-	if arg == a.cfg.Model || arg == a.modelName.Peek() {
+	cur := a.chatConfig(a.cur)
+	if arg == cur.Model || arg == a.modelName.Peek() {
 		a.notice(text, tr("Model is already ", "当前已是模型 ")+arg+tr(".", "。"))
 		return
+	}
+	hint := ""
+	if h := modelDeprecationHint(arg); h != "" {
+		hint = "\n" + h
 	}
 	if a.busy.Peek() {
 		if !a.useModel(arg) {
 			a.notice(text, tr("Could not change the model to ", "无法切换到模型 ")+arg+tr(".", "。"))
 			return
 		}
-		a.notice(text, tr("Model: ", "模型：")+arg+tr(" — the switch applies when the run in flight finishes.", " — 当前任务结束后切换生效。"))
+		a.notice(text, tr("Model: ", "模型：")+arg+tr(" — the switch applies when the run in flight finishes.", " — 当前任务结束后切换生效。")+hint)
 		return
 	}
 	if !a.useModel(arg) {
 		a.notice(text, tr("Could not change the model to ", "无法切换到模型 ")+arg+tr(".", "。"))
 		return
 	}
-	a.notice(text, tr("Model: ", "模型：")+arg+tr(" — the context of this chat starts again.", " — 当前聊天的上下文将重新开始。"))
+	a.notice(text, tr("Model: ", "模型：")+arg+tr(" — the context of this chat starts again.", " — 当前聊天的上下文将重新开始。")+hint)
 }
 
 // contextCommand shows the chat's context use, tokens, cost and turns.
@@ -158,13 +165,7 @@ func (a *app) contextCommand(cmd string) {
 		return
 	}
 	m := store.MetaCopy()
-	window := a.model.getWindow()
-	if window <= 0 {
-		window = modelWindow(a.cfg.Model)
-	}
-	if window <= 0 {
-		window = compact.DefaultWindowTokens
-	}
+	window := a.chatWindow(c)
 	share := 0.0
 	if window > 0 {
 		share = float64(m.LastContextTokens) / float64(window) * 100
@@ -367,7 +368,7 @@ func (a *app) toolsCommand(text, arg string) {
 		return
 	}
 	a.toolsOnly.Set(on)
-	a.model.rebuild()
+	a.rebuildChatModels()
 	if on {
 		a.notice(text, tr("Tools: only read_file, write_file, edit_file and bash for this session. /tools off brings the rest back.", "工具：本次会话仅使用 read_file、write_file、edit_file 和 bash。执行 /tools off 可恢复其余工具。"))
 	} else {
@@ -447,13 +448,7 @@ func (a *app) convMeter(c *conversation) string {
 		return ""
 	}
 	var parts []string
-	window := a.model.getWindow()
-	if window <= 0 {
-		window = modelWindow(a.cfg.Model)
-	}
-	if window <= 0 {
-		window = compact.DefaultWindowTokens
-	}
+	window := a.chatWindow(c)
 	if m.LastContextTokens > 0 && window > 0 {
 		share := float64(m.LastContextTokens) / float64(window) * 100
 		parts = append(parts, fmt.Sprintf(tr("ctx %.0f%%", "上下文 %.0f%%"), math.Round(share)))
@@ -484,11 +479,13 @@ func mcpServerSummary(name string, srv mcp.Server) string {
 // answer, without asking the model.
 func (a *app) notice(cmd, reply string) {
 	mine := a.newTurn(true)
+	mine.local = true
 	mine.text.Set(cmd)
 	if mine.store != nil {
 		mine.start = mine.store.Len()
 	}
 	t := a.newTurn(false)
+	t.local = true
 	t.text.Set(reply)
 	t.done.Set(true)
 	a.pinToEndFor(t)

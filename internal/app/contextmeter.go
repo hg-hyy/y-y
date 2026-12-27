@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/style"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/microsoft/agent-framework-go/message"
 	"github.com/microsoft/agent-framework-go/tool"
@@ -78,8 +77,10 @@ func (p contextPart) Share(window int) float64 {
 // contextWindow is the window the meter measures against: the configured
 // override, the model's own from the price table, else the fallback 128K.
 func (a *app) contextWindow() (window int, fallback bool) {
-	if w := a.model.getWindow(); w > 0 {
-		return w, false
+	if md := a.chatModel(a.cur); md != nil {
+		if w := md.getWindow(); w > 0 {
+			return w, false
+		}
 	}
 	return compact.DefaultWindowTokens, true
 }
@@ -141,7 +142,8 @@ func (a *app) contextUsage() contextUsage {
 		_ = a.ctxWin.Get()
 	}
 	window, fallback := a.contextWindow()
-	u := contextUsage{Window: window, WindowDefault: fallback, Custom: a.cfg.ContextWindow > 0, Model: a.cfg.Model}
+	cfg := a.chatConfig(a.cur)
+	u := contextUsage{Window: window, WindowDefault: fallback, Custom: cfg.ContextWindow > 0, Model: cfg.Model}
 	var store *transcript.Store
 	if a.cur != nil {
 		store = a.cur.store
@@ -357,15 +359,15 @@ func (a *app) bumpContext() {
 func (a *app) contextMeter() {
 	anchor := ui.ButtonBase().Label(tr("Context usage", "上下文用量")).Tooltip(tr("Context usage", "上下文用量")).
 		OnClick(a.toggleContextPanel).
-		Style(s.Padding(3, 7), s.Gap(6), s.Radius(8), s.Cursor(s.CursorPointer), s.Align(s.Center),
-			s.Hover(s.Background(bgFieldHover))).
+		Style(style.Padding(3, 7), style.Gap(6), style.Radius(8), style.Cursor(style.CursorPointer), style.Align(style.Center),
+			style.Hover(style.Background(bgFieldHover))).
 		Children(func() {
-			ui.Row().Style(s.Width(44), s.Height(4), s.Radius(2), s.Background(fgLine), s.Overflow(s.Clip)).Children(func() {
-				ui.Box().Style(s.Height(4), s.Radius(2),
-					s.Background(func() s.Color {
+			ui.Row().Style(style.Width(44), style.Height(4), style.Radius(2), style.Background(fgLine), style.Overflow(style.Clip)).Children(func() {
+				ui.Box().Style(style.Height(4), style.Radius(2),
+					style.Background(func() style.Color {
 						return contextToneColor(a.ctxUsage.Get().Percent())
 					}),
-					s.Width(func() float32 {
+					style.Width(func() float32 {
 						p := a.ctxUsage.Get().Percent()
 						if p > 100 {
 							p = 100
@@ -379,7 +381,7 @@ func (a *app) contextMeter() {
 			ui.Text(func() string {
 				u := a.ctxUsage.Get()
 				return fmt.Sprintf(tr("Context %s / %s · %.0f%%", "上下文 %s / %s · %.0f%%"), fmtTokens(u.Used), fmtWindow(u.Window), math.Round(u.Percent()))
-			}).Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(1))
+			}).Style(style.FontSize(11), style.TextColor(fgMuted), style.MaxLines(1))
 		})
 	a.contextPanel(anchor)
 }
@@ -415,7 +417,7 @@ func (a *app) applyCompaction(on bool, pct int) {
 	}
 	a.cfg.Compaction.Enabled = &on
 	a.cfg.Compaction.Percent = pct
-	a.model.setCompaction(a.cfg.Compaction)
+	a.setCompactionAll(a.cfg.Compaction)
 	if err := a.cfg.save(); err != nil {
 		applog.Printf("settings not saved: %v", err)
 		if a.c != nil {

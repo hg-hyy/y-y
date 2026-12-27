@@ -42,9 +42,15 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        # Quote -coverprofile=... for PowerShell (pwsh), which otherwise strips
-        # the .txt extension on unquoted -name=value.txt tokens.
-        run: go test ./... -count=1 -timeout 30m "-coverprofile=coverage.txt" "-covermode=set"
+        # test_all.py is the same full suite the release check runs: the app
+        # package is sharded across processes, the golden eval and the
+        # timing-sensitive tests get processes of their own, and every job's
+        # coverage profile is merged into coverage.txt for the ratchet. The
+        # mobile module has its own job below, so it is skipped here.
+        # -coverprofile is passed as a space-separated argument to keep the
+        # workflow free of PowerShell's unquoted -name=value.ext pitfall
+        # (internal/archtest/ci_workflow_test.go).
+        run: python scripts/test_all.py --no-mobile --coverprofile coverage.txt
 
       - name: Coverage ratchet
         run: python scripts/coverage_ratchet.py coverage.txt
@@ -343,6 +349,7 @@ jobs:
           python3 scripts/auto-pr/test_scripts.py
           python3 scripts/test_coverage_ratchet.py
           python3 scripts/test_flaky_rerun.py
+          python3 scripts/test_test_all.py
 
       - name: Check PR body, risk tier and evidence
         env:

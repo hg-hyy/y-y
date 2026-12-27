@@ -105,7 +105,22 @@ func turnUsageDetail(u transcript.TurnUsage) string {
 			parts = append(parts, fmt.Sprintf("$%.2f", float64(u.CostMicros)/1e6))
 		}
 	}
+	if u.ModelMS > 0 {
+		parts = append(parts, tr("model ", "模型 ")+fmtCallMS(u.ModelMS))
+	}
+	if u.ToolMS > 0 {
+		parts = append(parts, tr("tools ", "工具 ")+fmtCallMS(u.ToolMS))
+	}
 	return strings.Join(parts, " · ")
+}
+
+// fmtCallMS writes a call duration: milliseconds under a second, then the
+// stopwatch form.
+func fmtCallMS(ms int64) string {
+	if ms < 1000 {
+		return fmt.Sprintf("%dms", ms)
+	}
+	return formatSpan(time.Duration(ms) * time.Millisecond)
 }
 
 // replyAction is one button of the row with a fixed icon. active, when set,

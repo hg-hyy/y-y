@@ -7,12 +7,14 @@ package app
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"yy/internal/approval"
 	"yy/internal/audit"
 	"yy/internal/hooks"
 	"yy/internal/resilience"
 	"yy/internal/session"
+	"yy/internal/trace"
 	"yy/internal/transcript"
 )
 
@@ -87,15 +89,29 @@ func (a *app) journalToolStep(ctx context.Context, tool, args string, result any
 		return
 	}
 	text, ok := toolResultSummary(result, err)
-	_ = session.AppendEvent(dir, session.Event{
+	callID := approval.CallIDFromContext(ctx)
+	ev := session.Event{
 		Type:   "tool",
 		Turn:   rc.turn,
-		CallID: approval.CallIDFromContext(ctx),
+		CallID: callID,
 		Tool:   tool,
 		Digest: resilience.Digest(args),
 		Failed: !ok || isFailure(text),
 		Text:   brief(text),
-	})
+	}
+	if tr := trace.From(ctx); tr != nil {
+		status := "ok"
+		if ev.Failed {
+			status = "failed"
+		}
+		if sp, finished := tr.FinishKeyed(callID, status, nil); finished {
+			ev.TraceID, ev.SpanID, ev.ParentID, ev.DurationMS = sp.TraceID, sp.SpanID, sp.ParentID, sp.DurationMS
+			if lim := turnLimitsFrom(ctx); lim != nil {
+				lim.NoteToolDuration(time.Duration(sp.DurationMS) * time.Millisecond)
+			}
+		}
+	}
+	_ = session.AppendEvent(dir, ev)
 }
 
 // toolResultSummary turns a tool call's return value into the text and

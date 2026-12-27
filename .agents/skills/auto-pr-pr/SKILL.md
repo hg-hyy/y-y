@@ -58,9 +58,8 @@ timeout, 1 failed). On failure read the failing jobs:
 python scripts/auto-pr/gh.py pr logs <n>
 ```
 
-Fix the cause on the branch, commit, push, and wait again. At most two fix
-rounds; on the third failure mark the PR as draft (comment on it), tell the
-person what failed, and stop.
+Fix the cause on the branch, commit, push, and wait again; the two-round
+limit is the failure rule in the auto-pr skill.
 
 ## 5. Merge or hand over
 

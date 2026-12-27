@@ -98,6 +98,14 @@ type turnLimits struct {
 	// warnedPrice is set once the log has said that this turn's model has no
 	// price, so a priced-table gap is visible instead of a silent no-op cap.
 	warnedPrice bool
+
+	// modelMS and toolMS are the time this turn spent in model calls and in
+	// tool calls so far; lastConv and lastModel are the latest call's chat
+	// and model, for the call's duration log line.
+	modelMS   int64
+	toolMS    int64
+	lastConv  int
+	lastModel string
 }
 
 // newTurnLimits makes the guard of a turn: budget is the tool call cap, a
@@ -286,6 +294,7 @@ func (l *turnLimits) ObserveUsage(u message.UsageDetails, conv int, model string
 	l.mu.Lock()
 	l.usageCalls++
 	n := l.usageCalls
+	l.lastConv, l.lastModel = conv, model
 	l.inputTokens += u.InputTokenCount
 	l.cachedTokens += u.CachedInputTokenCount
 	l.outputTokens += u.OutputTokenCount
@@ -334,13 +343,6 @@ func (l *turnLimits) ObserveUsage(u message.UsageDetails, conv int, model string
 			stop()
 		}
 	}
-}
-
-// Calls returns how many tool calls this limiter has counted so far.
-func (l *turnLimits) Calls() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.calls
 }
 
 // Usage returns a copy of the limiter's usage counters so far (model calls,

@@ -22,7 +22,7 @@ func tasksWindow(t *testing.T) (*app, *ui.Tester, context.Context) {
 	a.taskMu.Lock()
 	a.taskSeq = 1
 	a.taskList = append(a.taskList, &bgTask{
-		id: 1, title: "slow job", command: "npx vite --port 5173 --strictPort",
+		id: 1, convID: a.active.Get(), title: "slow job", command: "npx vite --port 5173 --strictPort",
 		started: time.Now(), cancel: cancel,
 	})
 	a.taskMu.Unlock()
@@ -114,7 +114,8 @@ func TestBackgroundStripHidesFinishedTaskAtOnce(t *testing.T) {
 	if joined := strings.Join(tt.Texts(), "\n"); strings.Contains(joined, "finished") {
 		t.Fatalf("the strip kept a finished count: %q", tt.Texts())
 	}
-	out := a.taskStatus(context.Background(), tools.TaskStatusInput{ID: 1})
+	ctx := context.WithValue(context.Background(), runKey{}, &runContext{conv: a.active.Get()})
+	out := a.taskStatus(ctx, tools.TaskStatusInput{ID: 1})
 	for _, want := range []string{"task 1: done · exit 0", "output saved to: /tmp/async-out.txt"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("task_status = %q, want %q", out, want)
@@ -130,7 +131,7 @@ func TestBackgroundTaskStripFoldsToTitleAndListsTasks(t *testing.T) {
 	a.taskMu.Lock()
 	a.taskSeq = 2
 	a.taskList = append(a.taskList, &bgTask{
-		id: 2, title: "dev server", command: "go run ./cmd/dev", started: time.Now(),
+		id: 2, convID: a.active.Get(), title: "dev server", command: "go run ./cmd/dev", started: time.Now(),
 	})
 	a.taskMu.Unlock()
 	a.syncTasks()

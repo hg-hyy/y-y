@@ -3,6 +3,8 @@ package app
 import (
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"yy/internal/applog"
 	"yy/internal/remote"
 )
@@ -53,6 +55,7 @@ func (a *app) clearRemotePairing() {
 	a.remoteUI.ttl.Set("")
 	a.remoteUI.fp.Set("")
 	a.remoteUI.url.Set("")
+	a.remoteUI.qr.Set(nil)
 	a.remoteUI.relay.Set("")
 }
 
@@ -62,6 +65,7 @@ func (a *app) clearRemotePairing() {
 type remoteCardView struct {
 	running                         bool
 	code, ttl, fp, url, relay, info string
+	qr                              *ui.Bitmap
 	devices                         []remote.Device
 }
 
@@ -75,6 +79,7 @@ func (a *app) remoteCard() remoteCardView {
 		ttl:     a.remoteUI.ttl.Peek(),
 		fp:      a.remoteUI.fp.Peek(),
 		url:     a.remoteUI.url.Peek(),
+		qr:      a.remoteUI.qr.Peek(),
 		relay:   a.remoteUI.relay.Peek(),
 	}
 	if a.remoteInfo != nil {
@@ -113,6 +118,9 @@ func (a *app) refreshRemoteInfoLocked() {
 	a.remoteUI.ttl.Set(tr("valid for ", "有效期 ") + itoa(secs) + tr(" s", " 秒"))
 	a.remoteUI.fp.Set(srv.Fingerprint())
 	a.remoteUI.url.Set(url)
+	if a.remoteUI.qr != nil {
+		a.remoteUI.qr.Set(pairQRCode(url))
+	}
 	if relay := a.remoteRelayHost(); relay != nil {
 		state, detail := relay.State()
 		txt := tr("Relay: ", "中继：") + state

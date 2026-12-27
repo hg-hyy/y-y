@@ -13,8 +13,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	evalpkg "yy/internal/eval"
+	"yy/internal/models"
 	"yy/internal/prompt"
 	"yy/internal/toolsurface"
 )
@@ -22,6 +24,13 @@ import (
 // evalModelName is the fingerprint's model name for the scripted runner; the
 // committed baseline records its runs under this name.
 const evalModelName = "scripted"
+
+// evalRunFingerprint is the fingerprint the golden run is recorded under: the
+// scripted model, the prompt version, the pinned model version and the
+// running implementation identity (which carries the tool schema version).
+func evalRunFingerprint(cases []evalpkg.Case, promptVersion, modelVersion string) string {
+	return evalpkg.FingerprintVersion(cases, evalModelName, promptVersion, modelVersion, "")
+}
 
 // RunEvalCLI runs the golden cases read-only and returns the process exit
 // code: 0 when every case passed and none regressed, 1 when a case failed,
@@ -33,8 +42,9 @@ func RunEvalCLI(args []string, stdout, stderr io.Writer) int {
 	casesDir := fs.String("cases", filepath.Join("internal", "eval", "testdata", "golden"), "golden case folder")
 	baselinePath := fs.String("baseline", "", "baseline.json to compare verdicts against (default: beside the cases folder)")
 	repeat := fs.Int("repeat", 1, "run the case set N times and fail when the pass-rate variance is 0.10 or more")
+	modelVersion := fs.String("model-version", "", "pinned model version for the fingerprint (default: the version models.json pins for the model)")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: yy eval [-cases dir] [-baseline baseline.json] [-repeat N]")
+		fmt.Fprintln(stderr, "usage: yy eval [-cases dir] [-baseline baseline.json] [-repeat N] [-model-version v]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -58,7 +68,11 @@ func RunEvalCLI(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	promptVersion := evalpkg.PromptVersion(prompt.DefaultInstructions(toolsurface.Full(), ""))
-	fp := evalpkg.Fingerprint(cases, evalModelName, promptVersion)
+	version := strings.TrimSpace(*modelVersion)
+	if version == "" {
+		version = models.Load().Version(evalModelName)
+	}
+	fp := evalRunFingerprint(cases, promptVersion, version)
 	basePath := *baselinePath
 	if basePath == "" {
 		basePath = filepath.Join(filepath.Dir(filepath.Clean(*casesDir)), "baseline.json")
@@ -83,6 +97,7 @@ func RunEvalCLI(args []string, stdout, stderr io.Writer) int {
 	}
 	opts := evalpkg.Options{
 		Model:         evalModelName,
+		ModelVersion:  version,
 		PromptVersion: promptVersion,
 		Baseline:      base,
 	}
@@ -98,8 +113,12 @@ func RunEvalCLI(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	variance := evalpkg.Variance(reports)
-	fmt.Fprintf(stderr, "yy eval: %d cases, %d passed, %d failed, %d regressed (fingerprint %s)\n",
-		len(cases), rep.Passed, rep.Failed, rep.Regressed, rep.Fingerprint)
+	versionNote := ""
+	if version != "" {
+		versionNote = ", model version " + version
+	}
+	fmt.Fprintf(stderr, "yy eval: %d cases, %d passed, %d failed, %d regressed (fingerprint %s%s)\n",
+		len(cases), rep.Passed, rep.Failed, rep.Regressed, rep.Fingerprint, versionNote)
 	if len(reports) > 1 {
 		fmt.Fprintf(stderr, "yy eval: %d runs, pass-rate variance %.3f (gate: under 0.10)\n", len(reports), variance)
 	}

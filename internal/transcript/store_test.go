@@ -851,3 +851,41 @@ func TestSessionDirRejectsUnsafeID(t *testing.T) {
 		t.Fatalf("SessionDir(chat-1) = %q, %v", dir, err)
 	}
 }
+
+// TestStoreUnchangedFollowsTranscriptFile checks the disk fingerprint a
+// reopened store is judged by: a freshly opened store is unchanged, its own
+// writes keep it unchanged, and a transcript another process replaced makes
+// it report changed.
+func TestStoreUnchangedFollowsTranscriptFile(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Unchanged() {
+		t.Fatal("a freshly opened store whose transcript does not exist yet should be unchanged")
+	}
+	if err := s.ReplaceItems([]*message.Message{textMsg(message.RoleUser, "hi")}); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Unchanged() {
+		t.Fatal("a store that just wrote its transcript should be unchanged")
+	}
+	raw, err := os.ReadFile(s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.Path(), append(raw, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s.Unchanged() {
+		t.Fatal("a transcript changed on disk should not read as unchanged")
+	}
+	again, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Unchanged() {
+		t.Fatal("a store opened after the change should be unchanged again")
+	}
+}

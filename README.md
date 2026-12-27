@@ -43,7 +43,7 @@ python scripts/verify_full.py          # 全验证
 - 配置在 `%USERPROFILE%\.yy\config.json`（API key 在 `auth.json`，DPAPI 加密）；启动后 设置 › 模型 填 Base URL / API key / Model。
 - 命令行：`yy -p "问题"`、`yy -p - < prompt.txt`、`yy -p "..." --json`（NDJSON）、`yy mcp …`、`yy skill …`、`yy eval`。
 - 会话内输入 `/` 弹出命令菜单（`/plan`、`/compact`、`/memory`、`/schedule` 等）；`/unsafe` 会话级放行，`/tools` 只挂基础工具。
-- 审批、沙箱与 112 条红线见 [docs/2026-12-19-security.md](docs/2026-12-19-security.md)；发布见 [docs/2026-12-19-release.md](docs/2026-12-19-release.md)，交接见 [docs/2026-12-24-handover.md](docs/2026-12-24-handover.md)。
+- 审批、沙箱与 118 条红线见 [docs/2026-12-19-security.md](docs/2026-12-19-security.md)；发布见 [docs/2026-12-19-release.md](docs/2026-12-19-release.md)，交接见 [docs/2026-12-24-handover.md](docs/2026-12-24-handover.md)。
 
 <details>
 
@@ -58,7 +58,6 @@ python scripts/verify_full.py          # 全验证
 | 桌面（`tools.desktop`，仅 Windows）      | `desktop_screenshot` `desktop_windows` `desktop_focus` `desktop_mouse` `desktop_keyboard` `desktop_uia` `desktop_window` `desktop_clipboard` `desktop_procs`                 |
 | 记忆（`tools.memory`）                 | `memory_read` `memory_search` `memory_list` `memory_write` `memory_delete` `worklog_search` `worklog_read` `worklog_write`                                                   |
 | 远端（`tools.remote`）                 | `ssh` `ssh_file`                                                                                                                                                             |
-| 脚本（`tools.script`）                 | `run_script`                                                                                                                                                                 |
 | 安装（`tools.install`）                | `skill_install` `mcp_add`                                                                                                                                                    |
 | 调研（`tools.research`）               | `research` `fanout`                                                                                                                                                          |
 | 资料库（`tools.library`）               | `library_add` `library_search` `library_open` `library_index`                                                                                                                |

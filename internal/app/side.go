@@ -1,8 +1,8 @@
 // Side chats: a throwaway, read-only conversation opened beside a main chat
-// with a small brief of it (/side). The side chat has its own transcript and
-// folder, is hidden from the chat lists, never writes to the main chat (only
-// one journal line is kept there), and is deleted when it closes or when yy
-// restarts.
+// in the right panel's Chat tab (/side). The side chat has its own transcript
+// and folder, is hidden from the chat lists, never writes to the main chat
+// (only one journal line is kept there), and is deleted when it closes or
+// when yy restarts.
 package app
 
 import (
@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/microsoft/agent-framework-go/message"
 
@@ -18,7 +17,6 @@ import (
 	"yy/internal/compact"
 	"yy/internal/session"
 	"yy/internal/transcript"
-	"yy/internal/ui/kit"
 )
 
 // sideWallClock bounds one side-chat turn; a variable so tests can shorten
@@ -48,33 +46,26 @@ func (a *app) sidePrompt(c *conversation) string {
 	return sideInstructions + "\n\nWorking folder: " + root
 }
 
-// sideCommand answers /side:
-//   - /side: open the side chat of the chat on show (make one if needed)
-//   - /side <question>: open it and ask the question
+// sideCommand answers /side from the main chat:
+//   - /side: open the Chat tab of the right panel with the side chat of the
+//     chat on show (make one if needed)
+//   - /side <question>: open it and ask the question there
 //   - /side off: close it and delete its folder
+//
+// The side chat never takes the main chat's place in the middle.
 func (a *app) sideCommand(cmd, arg string) {
 	c := a.cur
 	if c == nil {
+		return
+	}
+	if c.side {
+		a.openSidePanel(c)
 		return
 	}
 	arg = strings.TrimSpace(arg)
 	switch strings.ToLower(arg) {
 	case "off", "exit", "close":
 		a.closeSide(cmd, c)
-		return
-	}
-	if c.side {
-		if arg == "" {
-			a.notice(cmd, tr("You are in a side chat: read-only, with a brief of the main chat. Type a question, or /side off to close it and go back.",
-				"当前在侧栏对话中：只读，已带一份主聊天简报。直接输入问题即可，/side off 关闭并回到主聊天。"))
-			return
-		}
-		a.draft.Set("")
-		if c.busy {
-			a.enqueueNext(c, arg, nil)
-			return
-		}
-		a.beginSend(arg)
 		return
 	}
 	side := a.sideFor(c)
@@ -85,11 +76,28 @@ func (a *app) sideCommand(cmd, arg string) {
 		a.notice(cmd, tr("Could not open the side chat: its folder could not be created.", "无法打开侧栏：无法创建它的文件夹。"))
 		return
 	}
-	a.openConversationNow(side)
+	a.openSidePanel(side)
 	if arg != "" {
-		a.draft.Set("")
-		a.beginSend(arg)
+		a.askSide(side, arg)
 	}
+}
+
+// openSideForCurrent opens (or makes) the side chat of the main chat on show
+// and shows it in the panel's Chat tab. It backs the empty state's button.
+func (a *app) openSideForCurrent() {
+	c := a.cur
+	if c == nil || c.side {
+		return
+	}
+	side := a.sideFor(c)
+	if side == nil {
+		side = a.openSideChat(c)
+	}
+	if side == nil {
+		a.toast(tr("Could not open the side chat: its folder could not be created.", "无法打开侧栏：无法创建它的文件夹。"))
+		return
+	}
+	a.openSidePanel(side)
 }
 
 // sideFor returns the side chat opened for parent, or nil.
@@ -136,6 +144,7 @@ func (a *app) openSideChat(parent *conversation) *conversation {
 		finished:       ui.NewSignal(false),
 		side:           true,
 		sideParent:     parent.id,
+		modelID:        a.sideModelID(),
 		wsDir:          parent.wsDir,
 		worktree:       parent.worktree,
 		worktreeBranch: parent.worktreeBranch,
@@ -165,35 +174,36 @@ func (a *app) openSideChat(parent *conversation) *conversation {
 	return c
 }
 
-// closeSide closes the side chat of the chat on show (or the side chat it
-// belongs to) and deletes its folder, returning to the main chat when the
-// side chat was on show.
-func (a *app) closeSide(cmd string, cur *conversation) {
-	side := cur
-	if side != nil && !side.side {
-		side = a.sideFor(cur)
+// closeSide closes the side chat of the chat on show and deletes its folder.
+// The main chat stays in the middle; when the panel shows the Chat tab it
+// closes with the side chat.
+func (a *app) closeSide(cmd string, parent *conversation) {
+	side := a.sideFor(parent)
+	if side == nil && parent != nil && parent.side {
+		side = parent
 	}
 	if side == nil {
 		a.notice(cmd, tr("No side chat is open for this chat: /side [question] opens one.", "当前聊天没有打开的侧栏：输入 /side [问题] 打开一个。"))
 		return
 	}
 	if side.busy {
-		a.notice(cmd, tr("Stop the side chat first: /side off closes it between turns.", "请先停止侧栏正在运行的任务：/side off 只能在两轮之间关闭。"))
+		msg := tr("Stop the side chat first: /side off closes it between turns.", "请先停止侧栏正在运行的任务：/side off 只能在两轮之间关闭。")
+		if cmd != "" {
+			a.notice(cmd, msg)
+		} else {
+			a.toast(msg)
+		}
 		return
 	}
-	parent := a.conversationByID(side.sideParent)
-	wasSide := a.cur == side
 	a.removeSide(side)
-	if wasSide && parent != nil {
-		a.openConversationNow(parent)
-	}
 	if cmd != "" {
 		a.notice(cmd, tr("Closed the side chat; its conversation was deleted.", "已关闭侧栏，侧栏对话已删除。"))
 	}
 }
 
 // removeSide takes a side chat away: its session, transcript folder and
-// row, cancelling its run if one is still in flight.
+// row, cancelling its run if one is still in flight, and unbinds the Chat
+// tab when it was showing it.
 func (a *app) removeSide(side *conversation) {
 	if side == nil {
 		return
@@ -201,12 +211,9 @@ func (a *app) removeSide(side *conversation) {
 	if side.busy {
 		a.cancelRun(side.id)
 	}
-	if sess := a.model.forgetSession(side.id); sess != nil && a.history != nil {
-		a.history.Unbind(sess)
-	}
+	a.forgetChatSession(side.id)
 	a.dropTasksOfChat(side.id)
 	closeStore(side)
-	removeScriptStore(side.sid)
 	if dir, err := transcript.SessionDir(side.sid); err == nil {
 		if rerr := transcript.Remove(dir); rerr != nil {
 			applog.Printf("side chat %s folder not removed: %v", side.sid, rerr)
@@ -221,36 +228,11 @@ func (a *app) removeSide(side *conversation) {
 		}
 		return out
 	})
+	a.sidePaneSideRemoved(side)
 	if a.cur == side {
 		a.cur = nil
 		a.active.Set(0)
 	}
 	a.refreshChats()
 	applog.Printf("side chat closed: %s", side.sid)
-}
-
-// sideBanner is the strip at the top of the chat while a side chat is on
-// show: it names the main chat, says the side chat is read-only, and closes
-// it.
-func (a *app) sideBanner() {
-	ui.Show(func() bool { a.active.Get(); return a.cur != nil && a.cur.side }, func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(5, 14),
-			s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
-			ui.Icon(kit.ChatIcon).Style(s.FontSize(13), s.TextColor(fgAccent))
-			ui.Text(func() string {
-				a.active.Get()
-				parent := ""
-				if a.cur != nil {
-					if p := a.conversationByID(a.cur.sideParent); p != nil && p.title != nil {
-						parent = convTitle(p.title.Peek())
-					}
-				}
-				return fmt.Sprintf(tr("Side chat · read-only · main chat \"%s\"", "侧栏 · 只读 · 主聊天「%s」"), parent)
-			}).Style(s.Grow(1), s.FontSize(12), s.TextColor(fgMuted), s.MaxLines(1), s.MinWidth(0))
-			ui.Spacer()
-			a.messageButton(tr("Close the side chat", "关闭侧栏"), kit.CloseIcon, func() {
-				a.closeSide("", a.cur)
-			})
-		})
-	})
 }

@@ -1,17 +1,15 @@
 package main
 
 import (
-	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
+	"sync/atomic"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -20,10 +18,22 @@ import (
 )
 
 // chatLine is one row of the chat: what the person typed, yy's reply (the
-// last one grows as text_delta arrives), a tool step, or an error.
+// last one grows as text_delta arrives), a tool step, an artifact card, or
+// an error.
 type chatLine struct {
-	kind string // user, yy, tool, error
+	kind string // user, yy, tool, error, artifact
 	text string
+	// Tool steps: the call they belong to, whether they finished, and a
+	// short excerpt of their result.
+	callID string
+	done   bool
+	result string
+	// Artifact cards: the file a tool wrote or edited.
+	path    string
+	name    string
+	action  string
+	size    int64
+	preview string
 }
 
 // approvalView is the pending approval card.
@@ -38,6 +48,20 @@ type askView struct {
 	Question string
 	Options  []string
 	Multi    bool
+}
+
+// errAction is one button of the app's error dialog.
+type errAction struct {
+	Label       string
+	Destructive bool
+	Fn          func()
+}
+
+// errInfo is what the error dialog shows.
+type errInfo struct {
+	Title   string
+	Text    string
+	Actions []errAction
 }
 
 // savedState is what the app keeps between runs: the desktop address, the
@@ -82,7 +106,7 @@ type app struct {
 	cli  *remoteclient.Client
 	save savedState
 
-	screen  *ui.Signal[string] // pair | sessions | chat
+	screen  *ui.Signal[string] // pair | scan | sessions | chat
 	theme   *ui.Signal[string] // system | light | dark
 	status  *ui.Signal[string]
 	busy    *ui.Signal[bool]
@@ -95,14 +119,20 @@ type app struct {
 	fRelayURL     *ui.Signal[string]
 	fRelayHostKey *ui.Signal[string]
 	fRelayToken   *ui.Signal[string]
+	// pinFP is the certificate fingerprint a scanned or pasted pairing link
+	// carried; doPair pins it for the first connection.
+	pinFP string
 
 	sessions   *ui.Signal[[]remoteclient.Session]
 	deviceLine *ui.Signal[string]
+	refreshing *ui.Signal[bool]
+	query      *ui.Signal[string]
 
 	sessionID    *ui.Signal[string]
 	sessionTitle *ui.Signal[string]
 	lines        *ui.Signal[[]chatLine]
 	draft        *ui.Signal[string]
+	drafts       map[string]string // per-chat unsent drafts (UI thread)
 	turnBusy     *ui.Signal[bool]
 	streaming    bool // UI thread only: the last yy line is still growing
 
@@ -115,10 +145,53 @@ type app struct {
 
 	shot     *ui.Signal[[]byte]
 	shotNote *ui.Signal[string]
+
+	// Model picker: the phone picks among the desktop's configured models.
+	models       *ui.Signal[[]remoteclient.ModelInfo]
+	modelCur     *ui.Signal[string]
+	modelName    *ui.Signal[string]
+	modelOpen    *ui.Signal[bool]
+	modelLoading *ui.Signal[bool]
+	modelErr     *ui.Signal[string]
+	modelBusy    *ui.Signal[bool]
+
+	// Dialogs.
+	errOpen *ui.Signal[bool]
+	errSig  *ui.Signal[*errInfo]
+	rmOpen  *ui.Signal[bool]
+	rmBusy  *ui.Signal[bool]
+
+	// Screen scanning.
+	scan     *scanState
+	scanNote *ui.Signal[string]
+
+	// Chat turn bookkeeping (UI thread only).
+	lastPrompt      string
+	pendingUserEcho string
+	turnErrored     bool
+
+	// Follow generation: each navigation or new send bumps it so updates
+	// posted by an old stream are dropped.
+	gen atomic.Int64
+
+	followMu     sync.Mutex
+	followCancel func()
+	followSid    string
+
+	// Notifications and background execution.
+	foreground atomic.Bool
+	noteFn     func(note)
+	keepFn     func(string) func() // tests inject a fake KeepRunning
+	keepMu     sync.Mutex
+	keepStop   func()
+
+	// pendingSid is a chat to open once the app has a connection and its
+	// chat list (a notification tap while the app was not running).
+	pendingSid string
 }
 
 func newApp() *app {
-	return &app{
+	a := &app{
 		screen:        ui.NewSignal("pair"),
 		theme:         ui.NewSignal("system"),
 		status:        ui.NewSignal(""),
@@ -132,10 +205,13 @@ func newApp() *app {
 		fRelayToken:   ui.NewSignal(""),
 		sessions:      ui.NewSignalFunc[[]remoteclient.Session](nil, nil),
 		deviceLine:    ui.NewSignal(""),
+		refreshing:    ui.NewSignal(false),
+		query:         ui.NewSignal(""),
 		sessionID:     ui.NewSignal(""),
 		sessionTitle:  ui.NewSignal(""),
 		lines:         ui.NewSignalFunc[[]chatLine](nil, nil),
 		draft:         ui.NewSignal(""),
+		drafts:        map[string]string{},
 		turnBusy:      ui.NewSignal(false),
 		ap:            ui.NewSignal[*approvalView](nil),
 		apSending:     ui.NewSignal(false),
@@ -145,7 +221,22 @@ func newApp() *app {
 		askSending:    ui.NewSignal(false),
 		shot:          ui.NewSignalFunc[[]byte](nil, nil),
 		shotNote:      ui.NewSignal(""),
+		models:        ui.NewSignalFunc[[]remoteclient.ModelInfo](nil, nil),
+		modelCur:      ui.NewSignal(""),
+		modelName:     ui.NewSignal(""),
+		modelOpen:     ui.NewSignal(false),
+		modelLoading:  ui.NewSignal(false),
+		modelErr:      ui.NewSignal(""),
+		modelBusy:     ui.NewSignal(false),
+		errOpen:       ui.NewSignal(false),
+		errSig:        ui.NewSignal[*errInfo](nil),
+		rmOpen:        ui.NewSignal(false),
+		rmBusy:        ui.NewSignal(false),
+		scan:          newScanState(),
+		scanNote:      ui.NewSignal(""),
 	}
+	a.foreground.Store(true)
+	return a
 }
 
 // post runs fn on the window's thread, whichever goroutine called it.
@@ -160,6 +251,9 @@ func (a *app) post(fn func()) {
 	}
 	fn()
 }
+
+// bumpGen invalidates work started for the previous screen or turn.
+func (a *app) bumpGen() int64 { return a.gen.Add(1) }
 
 func stateFile() string {
 	dir, err := mygo.App.Path(mygo.PathUserData)
@@ -267,63 +361,44 @@ func (a *app) setClient(c *remoteclient.Client) {
 	a.mu.Unlock()
 }
 
-// connectSaved reconnects with the saved device when there is one; it
-// returns false when the app has to show the pairing screen.
-func (a *app) connectSaved() bool {
-	if a.save.Token == "" || a.save.BaseURL == "" || a.save.DeviceID == "" {
-		return false
+// setTurnBusy updates the running flag and keeps the app working in the
+// background while a turn runs: a phone gives a just-backgrounded app a
+// short window (about three minutes on Android, thirty seconds on iOS) in
+// which the stream still delivers events and the local notifications fire.
+func (a *app) setTurnBusy(v bool) {
+	a.turnBusy.Set(v)
+	if v {
+		a.acquireKeep()
+	} else {
+		a.releaseKeep()
 	}
-	c, err := remoteclient.New(remoteclient.Options{
-		BaseURL:      a.save.BaseURL,
-		Fingerprint:  a.save.Fingerprint,
-		DeviceID:     a.save.DeviceID,
-		Token:        a.save.Token,
-		RelayURL:     a.save.RelayURL,
-		RelayHostKey: a.save.RelayHostKey,
-		RelayToken:   a.save.RelayToken,
-	})
-	if err != nil {
-		return false
-	}
-	a.setClient(c)
-	a.fAddr.Set(a.save.BaseURL)
-	a.fpLabel.Set(a.save.Fingerprint)
-	name := a.save.Name
-	if name == "" {
-		name = "我的手机"
-	}
-	a.fName.Set(name)
-	a.deviceLine.Set(name + " · " + a.save.DeviceID)
-	a.screen.Set("sessions")
-	a.refreshSessions()
-	return true
 }
 
-// clearPair forgets the paired device and returns to the pairing screen.
-func (a *app) clearPair(msg string) {
-	a.setClient(nil)
-	a.save = savedState{
-		Fingerprint:  a.save.Fingerprint,
-		BaseURL:      a.save.BaseURL,
-		Key:          a.save.Key,
-		RelayURL:     a.save.RelayURL,
-		RelayHostKey: a.save.RelayHostKey,
-		RelayToken:   a.save.RelayToken,
-		Theme:        a.save.Theme,
+// showErr opens the error dialog. Call it on the window thread (or from a
+// post callback).
+func (a *app) showErr(title, text string, actions ...errAction) {
+	if len(actions) == 0 {
+		actions = []errAction{{Label: "知道了"}}
 	}
-	if p := stateFile(); p != "" {
-		_ = os.Remove(p)
-	}
-	a.sessions.Set(nil)
-	a.ap.Set(nil)
-	a.ask.Set(nil)
-	a.turnBusy.Set(false)
-	a.screen.Set("pair")
-	a.status.Set(msg)
+	a.errSig.Set(&errInfo{Title: title, Text: text, Actions: actions})
+	a.errOpen.Set(true)
+}
+
+func (a *app) closeErr() {
+	a.errOpen.Set(false)
+	a.errSig.Set(nil)
+}
+
+// closeOverlays closes every dialog of the previous screen.
+func (a *app) closeOverlays() {
+	a.errOpen.Set(false)
+	a.errSig.Set(nil)
+	a.rmOpen.Set(false)
+	a.modelOpen.Set(false)
 }
 
 // fail shows an error from a background call: a revoked token goes back to
-// pairing, anything else lands in the status line.
+// pairing, anything else lands in the status line and the error dialog.
 func (a *app) fail(err error) { a.failClient(nil, err) }
 
 // failClient is fail for a call made with c: a 401 from a client that is no
@@ -340,462 +415,66 @@ func (a *app) failClient(c *remoteclient.Client, err error) {
 		a.post(func() { a.clearPair("这台设备已在桌面端被移除或令牌失效，请重新配对。") })
 		return
 	}
-	a.post(func() { a.status.Set(err.Error()) })
-}
-
-// doPair pairs with the desktop using the form and moves to the chat list.
-func (a *app) doPair() {
-	addr := strings.TrimSpace(a.fAddr.Peek())
-	code := strings.TrimSpace(a.fCode.Peek())
-	name := strings.TrimSpace(a.fName.Peek())
-	relayURL := strings.TrimSpace(a.fRelayURL.Peek())
-	relayHostKey := strings.TrimSpace(a.fRelayHostKey.Peek())
-	relayToken := strings.TrimSpace(a.fRelayToken.Peek())
-	if addr == "" {
-		a.status.Set("请填写桌面地址，例如 192.168.1.3:8765")
-		return
-	}
-	if len(code) != 6 {
-		a.status.Set("配对码是 6 位数字，显示在桌面端「远程接管」卡片上")
-		return
-	}
-	if name == "" {
-		name = "我的手机"
-	}
-	a.busy.Set(true)
-	a.status.Set("正在连接桌面…")
-	go func() {
-		c, err := remoteclient.New(remoteclient.Options{
-			BaseURL:      addr,
-			Key:          savedKey(a.save.Key),
-			RelayURL:     relayURL,
-			RelayHostKey: relayHostKey,
-			RelayToken:   relayToken,
-		})
-		if err != nil {
-			a.busy.Set(false)
-			a.fail(err)
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		defer cancel()
-		ver, err := c.Health(ctx)
-		if err != nil {
-			a.post(func() { a.busy.Set(false) })
-			a.fail(err)
-			return
-		}
-		res, err := c.Pair(ctx, code, name, "android")
-		if err != nil {
-			a.post(func() { a.busy.Set(false) })
-			a.fail(err)
-			return
-		}
-		a.post(func() {
-			a.setClient(c)
-			key := ""
-			if priv := c.PrivateKey(); len(priv) == ed25519.PrivateKeySize {
-				key = base64.StdEncoding.EncodeToString(priv.Seed())
-			}
-			// The desktop advertises its relay in the pairing response;
-			// keep what it sent, else what the form had.
-			keepRelay, keepHost := res.RelayURL, res.HostKey
-			if keepRelay == "" {
-				keepRelay, keepHost = relayURL, relayHostKey
-			}
-			a.save = savedState{
-				BaseURL:      c.BaseURL(),
-				DeviceID:     res.DeviceID,
-				Token:        res.Token,
-				Fingerprint:  res.Fingerprint,
-				Name:         name,
-				Key:          key,
-				RelayURL:     keepRelay,
-				RelayHostKey: keepHost,
-				RelayToken:   relayToken,
-				Theme:        a.save.Theme,
-			}
-			a.persistState()
-			a.fRelayURL.Set(keepRelay)
-			a.fRelayHostKey.Set(keepHost)
-			a.busy.Set(false)
-			a.fCode.Set("")
-			a.fpLabel.Set(res.Fingerprint)
-			a.deviceLine.Set(name + " · " + res.DeviceID)
-			via := ""
-			if keepRelay != "" {
-				via = "（中继 " + keepRelay + "）"
-			}
-			a.status.Set("已连接 yy " + ver + via + "；证书指纹 " + res.Fingerprint)
-			a.screen.Set("sessions")
-			a.refreshSessions()
-		})
-	}()
-}
-
-// refreshSessions loads the chats of the remote workspace.
-func (a *app) refreshSessions() {
-	c := a.client()
-	if c == nil {
-		return
-	}
-	a.status.Set("正在加载会话…")
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		ss, err := c.ListSessions(ctx)
-		if err != nil {
-			a.failClient(c, err)
-			return
-		}
-		a.post(func() {
-			a.sessions.Set(ss)
-			a.status.Set("")
-		})
-	}()
-}
-
-// openSession shows one chat: its recent transcript, then the composer.
-func (a *app) openSession(sess remoteclient.Session) {
-	c := a.client()
-	if c == nil {
-		return
-	}
-	a.sessionID.Set(sess.ID)
-	a.sessionTitle.Set(sess.Title)
-	a.lines.Set(nil)
-	a.ap.Set(nil)
-	a.ask.Set(nil)
-	a.shot.Set(nil)
-	a.shotNote.Set("")
-	a.streaming = false
-	a.status.Set("")
-	a.screen.Set("chat")
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		msgs, err := c.ReadSession(ctx, sess.ID, 30)
-		if err != nil {
-			a.failClient(c, err)
-			return
-		}
-		var out []chatLine
-		for _, m := range msgs {
-			switch m.Role {
-			case "user":
-				out = append(out, chatLine{kind: "user", text: m.Text})
-			case "assistant":
-				out = append(out, chatLine{kind: "yy", text: m.Text})
-			}
-		}
-		a.post(func() {
-			if len(out) > 0 {
-				a.lines.Set(out)
-			}
-		})
-	}()
-}
-
-// backToSessions leaves the chat and refreshes the list.
-func (a *app) backToSessions() {
-	a.ap.Set(nil)
-	a.ask.Set(nil)
-	a.shot.Set(nil)
-	a.shotNote.Set("")
-	a.status.Set("")
-	a.screen.Set("sessions")
-	a.refreshSessions()
-}
-
-// startNewChat opens an empty chat: the next message creates a new session
-// in the remote workspace.
-func (a *app) startNewChat() {
-	a.sessionID.Set("")
-	a.sessionTitle.Set("新对话")
-	a.lines.Set(nil)
-	a.ap.Set(nil)
-	a.ask.Set(nil)
-	a.shot.Set(nil)
-	a.shotNote.Set("")
-	a.streaming = false
-	a.status.Set("")
-	a.screen.Set("chat")
-}
-
-// send starts a remote turn with what the composer holds.
-func (a *app) send() {
-	text := strings.TrimSpace(a.draft.Peek())
-	if text == "" || a.turnBusy.Peek() {
-		return
-	}
-	c := a.client()
-	if c == nil {
-		return
-	}
-	sid := a.sessionID.Peek()
-	a.draft.Set("")
-	a.appendLine(chatLine{kind: "user", text: text})
-	a.streaming = false
-	a.turnBusy.Set(true)
-	a.status.Set("yy 正在处理…")
-	cid := fmt.Sprintf("m%d", time.Now().UnixNano())
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		res, err := c.Ask(ctx, text, sid, cid)
-		cancel()
-		if err != nil {
-			a.post(func() { a.turnBusy.Set(false) })
-			a.fail(err)
-			return
-		}
-		if res.SessionID != "" && sid == "" {
-			a.post(func() { a.sessionID.Set(res.SessionID) })
-		}
-		if res.Queued {
-			a.post(func() { a.status.Set("排队中：等当前任务结束后开始…") })
-		}
-		a.pollTurn(c, res.TurnID)
-	}()
-}
-
-// pollTurn reads the turn's events until turn_done, retrying a dropped
-// connection a few times before giving up on this turn.
-func (a *app) pollTurn(c *remoteclient.Client, turnID string) {
-	since := 0
-	fails := 0
-	for {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		page, err := c.Turn(ctx, turnID, since)
-		cancel()
-		if err != nil {
-			if errors.Is(err, remoteclient.ErrUnauthorized) {
-				a.failClient(c, err)
-				return
-			}
-			fails++
-			if fails >= 5 {
-				a.post(func() {
-					a.turnBusy.Set(false)
-					a.status.Set("连接中断：" + err.Error())
-				})
-				return
-			}
-			a.post(func() { a.status.Set("连接中断，重试中…") })
-			time.Sleep(1200 * time.Millisecond)
-			continue
-		}
-		fails = 0
-		for _, ev := range page.Events {
-			a.handleEvent(ev)
-		}
-		since = page.Next
-		if page.Done {
-			a.post(func() {
-				a.streaming = false
-				a.turnBusy.Set(false)
-				a.status.Set("")
-				a.ap.Set(nil)
-				a.ask.Set(nil)
-			})
-			return
-		}
-		time.Sleep(450 * time.Millisecond)
-	}
-}
-
-func (a *app) appendLine(ln chatLine) {
-	a.lines.Update(func(ls []chatLine) []chatLine {
-		out := make([]chatLine, len(ls), len(ls)+1)
-		copy(out, ls)
-		return append(out, ln)
+	msg := a.friendlyErrText(err)
+	a.post(func() {
+		a.status.Set(msg)
+		a.showErr("请求失败", msg, errAction{Label: "知道了"})
 	})
 }
 
-// handleEvent applies one turn event on the window thread.
-func (a *app) handleEvent(ev remoteclient.Event) {
-	switch ev.Type {
-	case remoteclient.EventText:
-		a.post(func() {
-			ls := a.lines.Peek()
-			if n := len(ls); n > 0 && a.streaming && ls[n-1].kind == "yy" {
-				cp := make([]chatLine, len(ls))
-				copy(cp, ls)
-				cp[n-1].text = ev.Text
-				a.lines.Set(cp)
-				return
-			}
-			a.streaming = true
-			a.appendLine(chatLine{kind: "yy", text: ev.Text})
-		})
-	case remoteclient.EventTextReset:
-		a.post(func() {
-			ls := a.lines.Peek()
-			if n := len(ls); n > 0 && a.streaming && ls[n-1].kind == "yy" {
-				cp := make([]chatLine, len(ls))
-				copy(cp, ls)
-				cp[n-1].text = ""
-				a.lines.Set(cp)
-			}
-		})
-	case remoteclient.EventToolCall:
-		text := strings.TrimSpace(ev.Lead + " " + ev.Strong + " " + ev.Tail)
-		if text == "" {
-			text = ev.Tool
-		}
-		a.post(func() {
-			a.streaming = false
-			a.appendLine(chatLine{kind: "tool", text: "· " + text})
-		})
-	case remoteclient.EventApprovalRequest:
-		a.post(func() {
-			a.apSending.Set(false)
-			a.ap.Set(&approvalView{ID: ev.ApprovalID, Tool: ev.Tool, Summary: ev.Summary, Impact: ev.Impact, ExpiresIn: ev.ExpiresIn})
-		})
-	case remoteclient.EventApprovalAnswer:
-		a.post(func() {
-			if cur := a.ap.Peek(); cur != nil && cur.ID == ev.ApprovalID {
-				a.ap.Set(nil)
-			}
-		})
-	case remoteclient.EventAskUser:
-		a.post(func() {
-			a.askSending.Set(false)
-			a.askPicked.Set(nil)
-			a.askCustom.Set("")
-			a.ask.Set(&askView{ID: ev.AskID, Question: ev.Question, Options: ev.Options, Multi: ev.Multi})
-		})
-	case remoteclient.EventAskUserAnswer:
-		a.post(func() {
-			if cur := a.ask.Peek(); cur != nil && cur.ID == ev.AskID {
-				a.ask.Set(nil)
-			}
-		})
-	case remoteclient.EventError:
-		a.post(func() { a.appendLine(chatLine{kind: "error", text: "错误：" + ev.Err}) })
+// friendlyErrText turns a client or network error into something the person
+// on the phone can act on.
+func (a *app) friendlyErrText(err error) string {
+	if err == nil {
+		return ""
 	}
+	switch {
+	case errors.Is(err, remoteclient.ErrPairExpired):
+		return "配对码已过期或已被使用：请在桌面端「远程接管」卡片点『重新生成配对码』，把新码填到这里再试。"
+	case errors.Is(err, remoteclient.ErrPairLocked):
+		return "连续输错次数过多，配对已临时锁定，请等几分钟后再试。"
+	case errors.Is(err, remoteclient.ErrPairBadCode):
+		return "配对码不正确：请核对桌面端卡片上的 6 位数字。"
+	case errors.Is(err, remoteclient.ErrPairBusy):
+		return "另一台手机正在配对，请稍等几秒再试。"
+	case errors.Is(err, remoteclient.ErrBadBaseURL):
+		return "桌面地址格式不对：应类似 192.168.1.3:8765。"
+	case errors.Is(err, remoteclient.ErrBadRelay):
+		return "中继配置不完整：中继地址和 43 位主机密钥要同时填写。"
+	case errors.Is(err, remoteclient.ErrUnauthorized):
+		return "这台设备已在桌面端被移除或令牌失效，请重新配对。"
+	}
+	msg := err.Error()
+	low := strings.ToLower(msg)
+	switch {
+	case strings.Contains(low, "certificate fingerprint mismatch"):
+		return "证书指纹与桌面端不一致：可能连到了另一台设备，或桌面端重新生成了证书。确认是同一台电脑后，可在配对页清空证书指纹再试；否则请检查桌面地址。"
+	case strings.Contains(low, "relay"):
+		return "中继连接失败：请检查中继地址、桌面端是否在线并已连接中继，以及中继令牌是否正确。"
+	case strings.Contains(low, "connection refused"), strings.Contains(low, "actively refused"):
+		return "连接被拒绝：桌面端可能没有启用远程接管、端口不对，或手机与电脑不在同一 Wi-Fi/热点；电脑防火墙也需要放行该端口。"
+	case strings.Contains(low, "i/o timeout"), strings.Contains(low, "deadline exceeded"), strings.Contains(low, "no route to host"),
+		strings.Contains(low, "network is unreachable"), strings.Contains(low, "no such host"), strings.Contains(low, "connection reset"),
+		strings.Contains(low, "unexpected eof"), strings.Contains(low, "broken pipe"):
+		return "连不上桌面：请确认手机与电脑在同一 Wi-Fi/热点、桌面端已启用远程接管并在运行；不在同一网络时请填写中继地址与主机密钥。"
+	}
+	return msg
 }
 
-// answerApproval sends this device's vote on the pending approval. There
-// is no remember option on the phone.
-func (a *app) answerApproval(allow bool) {
-	ap := a.ap.Peek()
-	c := a.client()
-	if ap == nil || c == nil || a.apSending.Peek() {
-		return
-	}
-	a.apSending.Set(true)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		if err := c.Approve(ctx, ap.ID, allow); err != nil {
-			a.post(func() { a.apSending.Set(false) })
-			a.failClient(c, err)
+// statusOr keeps a status line set for a moment; used for transient notes.
+func (a *app) setStatusIfGen(gen int64, c *remoteclient.Client, text string) {
+	a.post(func() {
+		if a.gen.Load() != gen || (c != nil && a.client() != c) {
 			return
 		}
-		a.post(func() {
-			if cur := a.ap.Peek(); cur != nil && cur.ID == ap.ID {
-				a.ap.Set(nil)
-			}
-			a.apSending.Set(false)
-		})
-	}()
-}
-
-// toggleOption picks or unpicks one option of the ask_user card.
-func (a *app) toggleOption(opt string) {
-	a.askPicked.Update(func(p []string) []string {
-		out := make([]string, 0, len(p)+1)
-		found := false
-		for _, v := range p {
-			if v == opt {
-				found = true
-				continue
-			}
-			out = append(out, v)
-		}
-		if !found {
-			out = append(out, opt)
-		}
-		return out
+		a.status.Set(text)
 	})
 }
 
-// submitAsk answers the pending question with the picked options and the
-// typed text.
-func (a *app) submitAsk() {
-	ask := a.ask.Peek()
-	c := a.client()
-	if ask == nil || c == nil || a.askSending.Peek() {
-		return
+// modelLabel is the entry's display name: its name, else the model id.
+func modelLabel(m remoteclient.ModelInfo) string {
+	if strings.TrimSpace(m.Name) != "" {
+		return m.Name
 	}
-	parts := append([]string(nil), a.askPicked.Peek()...)
-	if custom := strings.TrimSpace(a.askCustom.Peek()); custom != "" {
-		parts = append(parts, custom)
-	}
-	if len(parts) == 0 {
-		return
-	}
-	answer := strings.Join(parts, "、")
-	a.askSending.Set(true)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		if err := c.Answer(ctx, ask.ID, answer); err != nil {
-			a.post(func() { a.askSending.Set(false) })
-			a.failClient(c, err)
-			return
-		}
-		a.post(func() {
-			if cur := a.ask.Peek(); cur != nil && cur.ID == ask.ID {
-				a.ask.Set(nil)
-			}
-			a.askSending.Set(false)
-		})
-	}()
-}
-
-// lookAtDesktop fetches a desktop screenshot (needs the desktop scope).
-func (a *app) lookAtDesktop() {
-	c := a.client()
-	if c == nil {
-		return
-	}
-	a.shotNote.Set("正在截取桌面…")
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
-		defer cancel()
-		res, err := c.Screen(ctx)
-		if err != nil {
-			msg := "看桌面失败：" + err.Error()
-			low := strings.ToLower(err.Error())
-			if strings.Contains(low, "forbidden") || strings.Contains(low, "unknown tool") || strings.Contains(low, "not found") {
-				msg = "看桌面需要桌面端为这台设备开启「桌面控制」：" + err.Error()
-			}
-			a.post(func() { a.shotNote.Set(msg) })
-			return
-		}
-		a.post(func() {
-			a.shot.Set(res.PNG)
-			a.shotNote.Set(fmt.Sprintf("桌面 %d×%d（截图 %d×%d）", res.OrigWidth, res.OrigHeight, res.Width, res.Height))
-		})
-	}()
-}
-
-// removeSelf revokes this device on the desktop and forgets the pairing.
-func (a *app) removeSelf() {
-	c := a.client()
-	if c == nil {
-		return
-	}
-	a.status.Set("正在移除本设备…")
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		err := c.RevokeSelf(ctx)
-		if err != nil && !errors.Is(err, remoteclient.ErrUnauthorized) {
-			a.fail(err)
-			return
-		}
-		a.post(func() { a.clearPair("本设备已移除，请重新配对。") })
-	}()
+	return m.Model
 }

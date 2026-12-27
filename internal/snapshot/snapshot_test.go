@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -231,12 +232,39 @@ func TestTakeRefusesOversizeWorkspace(t *testing.T) {
 func TestTakeRefusesTooManyFiles(t *testing.T) {
 	root := t.TempDir()
 	store := New(t.TempDir())
-	for i := 0; i <= MaxFiles; i++ {
-		p := filepath.Join(root, fmt.Sprintf("f%04d.txt", i))
-		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+	// Creating and removing thousands of files one at a time is slow on
+	// Windows (each create and delete goes through the file system filter),
+	// so fan out; the cleanup is registered after t.TempDir's so it runs
+	// first and leaves the folder empty for t.TempDir's own RemoveAll.
+	const workers = 8
+	each := func(fn func(i int) error) {
+		var wg sync.WaitGroup
+		errs := make(chan error, MaxFiles+1)
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func(w int) {
+				defer wg.Done()
+				for i := w; i <= MaxFiles; i += workers {
+					if err := fn(i); err != nil {
+						errs <- err
+					}
+				}
+			}(w)
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
 			t.Fatal(err)
 		}
 	}
+	each(func(i int) error {
+		return os.WriteFile(filepath.Join(root, fmt.Sprintf("f%04d.txt", i)), []byte("x"), 0o600)
+	})
+	t.Cleanup(func() {
+		each(func(i int) error {
+			return os.Remove(filepath.Join(root, fmt.Sprintf("f%04d.txt", i)))
+		})
+	})
 	if _, err := store.Take("chat-1", 1, root); err == nil {
 		t.Fatal("Take accepted a workspace with more than MaxFiles files")
 	}

@@ -52,7 +52,6 @@ func TestGroupTable(t *testing.T) {
 		{"desktop", 9, false, RequiresWindows},
 		{"memory", 8, false, ""},
 		{"remote", 2, false, ""},
-		{"script", 1, false, ""},
 		{"install", 2, false, ""},
 		{"research", 2, false, ""},
 		{"library", 4, false, ""},
@@ -120,8 +119,8 @@ func TestEnabledStates(t *testing.T) {
 	}
 	// Full is every tool in the table.
 	full := Names()
-	if len(full) != 50 {
-		t.Fatalf("full surface has %d tools, want 50", len(full))
+	if len(full) != 49 {
+		t.Fatalf("full surface has %d tools, want 49", len(full))
 	}
 	if !slices.Equal(Enabled(Full()), full) {
 		t.Errorf("Enabled(Full()) = %v, want Names() = %v", Enabled(Full()), full)
@@ -140,7 +139,7 @@ func TestGroupOfTool(t *testing.T) {
 	cases := map[string]string{
 		"read_file": "core", "fetch_url": "core", "bash_async": "core",
 		"browser_eval": "browser", "desktop_procs": "desktop", "worklog_write": "memory",
-		"ssh_file": "remote", "run_script": "script", "mcp_add": "install",
+		"ssh_file": "remote", "mcp_add": "install",
 		"research": "research", "request_tools": "gateway",
 	}
 	for tool, want := range cases {
@@ -153,5 +152,23 @@ func TestGroupOfTool(t *testing.T) {
 	}
 	if DefaultOn("memory") || !DefaultOn("core") || !DefaultOn("browser") || DefaultOn("gateway") || DefaultOn("nope") {
 		t.Error("DefaultOn does not follow the table")
+	}
+}
+
+// TestSchemaVersionTracksSurface is the tool schema's compatibility policy:
+// the mounted surface hash and the schema version it is recorded under are a
+// pair. Changing a tool's name, group or mount order changes the hash, which
+// fails here until SchemaVersion is bumped and this canary is updated with
+// the new pair; the eval fingerprint then names the new schema version, so an
+// old baseline cannot judge the changed surface.
+func TestSchemaVersionTracksSurface(t *testing.T) {
+	const canaryVersion = 1
+	const canaryHash = "a2a5e3a52e4dba39"
+	hash := SurfaceHash()
+	if hash != canaryHash {
+		t.Fatalf("the tool surface hash is %s, the canary records %s: bump toolsurface.SchemaVersion and record the new (version, hash) pair in this test", hash, canaryHash)
+	}
+	if SchemaVersion != canaryVersion {
+		t.Fatalf("toolsurface.SchemaVersion = %d, the canary records %d: record the new (version, hash) pair in this test", SchemaVersion, canaryVersion)
 	}
 }

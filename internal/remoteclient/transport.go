@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -20,6 +21,25 @@ func errorText(data []byte, status int) string {
 		return out.Error
 	}
 	return fmt.Sprintf("desktop answered HTTP %d", status)
+}
+
+// pairError maps a failed /pair answer to the reason the phone can act on:
+// an expired or used code, a lockout after wrong codes, a pairing already in
+// progress, else the desktop's own message.
+func pairError(status int, data []byte) error {
+	msg := errorText(data, status)
+	low := strings.ToLower(msg)
+	switch {
+	case status == http.StatusTooManyRequests:
+		return fmt.Errorf("%w (%s)", ErrPairLocked, msg)
+	case status == http.StatusConflict && !strings.Contains(low, "device"):
+		return fmt.Errorf("%w (%s)", ErrPairBusy, msg)
+	case status == http.StatusForbidden && strings.Contains(low, "wrong"):
+		return fmt.Errorf("%w (%s)", ErrPairBadCode, msg)
+	case status == http.StatusForbidden:
+		return fmt.Errorf("%w (%s)", ErrPairExpired, msg)
+	}
+	return errors.New(msg)
 }
 
 // friendlyNetErr adds a hint to connection failures the phone commonly

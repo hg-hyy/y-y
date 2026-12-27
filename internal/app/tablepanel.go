@@ -75,6 +75,23 @@ func (a *app) tablePanel() {
 					}
 				})
 			}, nil)
+			ui.Show(func() bool {
+				t := h.activeTabTracked()
+				return t != nil && t.readOnly
+			}, func() {
+				a.tableIconButton(tr("Save as", "另存为"), tr("Save a copy as CSV or TSV", "另存为 CSV 或 TSV 副本"), kit.SaveIcon, func() {
+					if t := h.activeTab(); t != nil {
+						h.saveAsDialog(t)
+					}
+				})
+			}, nil)
+			ui.Show(func() bool { return h.activeTabTracked() != nil }, func() {
+				a.tableIconButton(tr("Export Excel", "导出 Excel"), tr("Export as an Excel workbook", "导出为 Excel 工作簿"), kit.FileIcon, func() {
+					if t := h.activeTab(); t != nil {
+						h.exportExcelDialog(t)
+					}
+				})
+			}, nil)
 			a.tableIconButton(tr("Open table", "打开表格"), tr("Open a CSV, TSV or XLSX file", "打开 CSV、TSV 或 XLSX 文件"),
 				kit.FolderIcon, h.openDialog)
 		})

@@ -118,6 +118,11 @@ func dangerousText(text string, depth int) bool {
 	if depth >= 3 {
 		return false
 	}
+	for _, decoded := range decodedPayloads(text) {
+		if dangerousText(normalizeCommandText(decoded), depth+1) {
+			return true
+		}
+	}
 	for _, inner := range startProcessCommands(text) {
 		if dangerousText(normalizeCommandText(inner), depth+1) {
 			return true

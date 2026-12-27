@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -156,4 +157,53 @@ func TestRestoredChatTakesNameOnFirstSend(t *testing.T) {
 		}
 	}
 	t.Fatal("the chat is gone after the second restart")
+}
+
+// TestChatSwitchReusesUnchangedStore checks that switching back to an idle
+// chat nobody else changed reuses the loaded store and its turns instead of
+// reopening the transcript folder on every switch, while a transcript another
+// process changed is read again.
+func TestChatSwitchReusesUnchangedStore(t *testing.T) {
+	isolateProfile(t)
+	_, baseURL := newFakeModel(t, modelTurn{text: "first answer"})
+	a := newTestApp(t, config{BaseURL: baseURL, APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	sendPrompt(t, tt, "first question")
+	waitTurnDone(t, tt, a, 2)
+	first := a.cur
+	store := first.store
+	if store == nil {
+		t.Fatal("the chat has no transcript store after its turn")
+	}
+	turns := a.turns.Peek()
+
+	a.newChat()
+	tt.Frame()
+	a.openConversation(first)
+	tt.Frame()
+	if first.store != store {
+		t.Fatal("switching back to an unchanged chat reopened its transcript")
+	}
+	if got := a.turns.Peek(); len(got) != len(turns) || len(got) == 0 || got[0] != turns[0] {
+		t.Fatalf("switching back rebuilt the turns of an unchanged chat: %d -> %d turns", len(turns), len(got))
+	}
+
+	// Another process writes the transcript while the chat is left behind.
+	a.newChat()
+	tt.Frame()
+	raw, err := os.ReadFile(store.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.Path(), append(raw, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.openConversation(first)
+	tt.Frame()
+	if first.store == store {
+		t.Fatal("switching back kept a store whose transcript changed on disk")
+	}
 }

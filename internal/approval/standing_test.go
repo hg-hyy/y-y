@@ -132,7 +132,6 @@ func TestPathRuleAndAlwaysAllow(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, args string }{
 		{"bash", `{"command":"rm -rf /"}`},
-		{"run_script", `{"script":"print(1)"}`},
 		{"ssh_file", `{"op":"read","path":"a.txt"}`},
 		{"desktop_mouse", `{"action":"click","x":1,"y":2}`},
 		{"mcp__srv__tool", `{}`},

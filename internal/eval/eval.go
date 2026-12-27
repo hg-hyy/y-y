@@ -7,14 +7,13 @@ package eval
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
 	"strings"
 	"time"
+
+	"yy/internal/toolsurface"
 )
 
 // Turn is one scripted model answer in a golden case: text, or a tool call,
@@ -218,14 +217,18 @@ type CaseResult struct {
 
 // Report is the result of one run of a case set.
 type Report struct {
-	Fingerprint   string       `json:"fingerprint"`
-	Model         string       `json:"model"`
-	PromptVersion string       `json:"prompt_version"`
-	Cases         []CaseResult `json:"cases"`
-	Passed        int          `json:"passed"`
-	Failed        int          `json:"failed"`
-	Regressed     int          `json:"regressed"`
-	PassRate      float64      `json:"pass_rate"`
+	Fingerprint   string `json:"fingerprint"`
+	Model         string `json:"model"`
+	ModelVersion  string `json:"model_version,omitempty"`
+	PromptVersion string `json:"prompt_version"`
+	// ToolSchema is the toolsurface.SchemaVersion the run was fingerprinted
+	// under, so a baseline says which tool schema it was recorded for.
+	ToolSchema int          `json:"tool_schema,omitempty"`
+	Cases      []CaseResult `json:"cases"`
+	Passed     int          `json:"passed"`
+	Failed     int          `json:"failed"`
+	Regressed  int          `json:"regressed"`
+	PassRate   float64      `json:"pass_rate"`
 	// Tokens and CostUSD are the run's totals across cases.
 	Tokens  int     `json:"tokens,omitempty"`
 	CostUSD float64 `json:"cost_usd,omitempty"`
@@ -237,45 +240,6 @@ type Report struct {
 	// Splits breaks the run down by evaluation split (train, held-out,
 	// regression) so a tuned set cannot hide a held-out or regression miss.
 	Splits []SplitSummary `json:"splits,omitempty"`
-}
-
-// PromptVersion hashes a prompt text into a short version id, so a change to
-// the instructions changes the fingerprint.
-func PromptVersion(prompt string) string {
-	sum := sha256.Sum256([]byte(prompt))
-	return hex.EncodeToString(sum[:6])
-}
-
-// Fingerprint hashes the case set (canonical JSON), the model name, the
-// prompt version and the running implementation into a short id: runs with
-// the same fingerprint are comparable, runs with another are not.
-func Fingerprint(cases []Case, model, promptVersion string) string {
-	return FingerprintFor(cases, model, promptVersion, "")
-}
-
-// FingerprintFor is Fingerprint with the judge model named too, so switching
-// the judge to another model changes the fingerprint as well. The
-// implementation identity (Go toolchain, module dependencies, tool table and
-// platform) is always part of it, so an upgraded build cannot pass an old
-// baseline.
-func FingerprintFor(cases []Case, model, promptVersion, judgeModel string) string {
-	return fingerprintWith(cases, model, promptVersion, judgeModel, implementationInfo())
-}
-
-// fingerprintWith is the pure fingerprint computation over explicit inputs,
-// so tests can vary the implementation identity without changing the build.
-func fingerprintWith(cases []Case, model, promptVersion, judgeModel string, impl implInfo) string {
-	sorted := append([]Case(nil), cases...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
-	raw, _ := json.Marshal(struct {
-		Cases         []Case   `json:"cases"`
-		Model         string   `json:"model"`
-		PromptVersion string   `json:"prompt_version"`
-		JudgeModel    string   `json:"judge_model,omitempty"`
-		Impl          implInfo `json:"impl"`
-	}{sorted, model, promptVersion, judgeModel, impl})
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:8])
 }
 
 // Default limits of one Run: a case taking longer than DefaultCaseTimeout is
@@ -291,6 +255,7 @@ const (
 // Options are the run settings that are not part of a case.
 type Options struct {
 	Model         string
+	ModelVersion  string
 	PromptVersion string
 	// JudgeModel names the judge model for the fingerprint. When empty and
 	// Judge implements JudgeNamer, its model name is used instead.
@@ -328,8 +293,9 @@ func Run(ctx context.Context, cases []Case, r Runner, opts Options) Report {
 			judgeModel = namer.ModelName()
 		}
 	}
-	fp := FingerprintFor(cases, opts.Model, opts.PromptVersion, judgeModel)
-	rep := Report{Fingerprint: fp, Model: opts.Model, PromptVersion: opts.PromptVersion}
+	fp := FingerprintVersion(cases, opts.Model, opts.PromptVersion, opts.ModelVersion, judgeModel)
+	rep := Report{Fingerprint: fp, Model: opts.Model, ModelVersion: opts.ModelVersion,
+		PromptVersion: opts.PromptVersion, ToolSchema: toolsurface.SchemaVersion}
 	base := opts.Baseline
 	if base != nil && base.Fingerprint != fp {
 		base = nil

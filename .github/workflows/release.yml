@@ -78,12 +78,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          # Disables inlining, dropping ~3.3 MB of duplicated inlined code and
+          # its function metadata from yy.exe, and omits the HTTP/2 bundle
+          # (~0.5 MB); see release.cmd.
+          GOFLAGS: -gcflags=all=-l -tags=nethttpomithttp2
         run: |
           if [ -z "$MYGO_UPDATER_PRIVATE_KEY" ]; then
             echo "::error::The repository secret MYGO_UPDATER_PRIVATE_KEY is not set; see docs/2026-12-19-release.md."
             exit 1
           fi
-          go tool mygo build -platform "windows/amd64" -upload
+          go tool mygo build -platform "windows/amd64" -upload -max-size 50
       - name: Package portable zip
         shell: bash
         env:

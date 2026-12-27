@@ -15,7 +15,6 @@ type Rules struct {
 // Parse keeps the rules of every group that names "*" (or yy).
 func Parse(txt string) *Rules {
 	r := &Rules{}
-	var agents []string
 	apply := false
 	inRules := false
 	for _, raw := range strings.Split(txt, "\n") {
@@ -29,9 +28,8 @@ func Parse(txt string) *Rules {
 		switch k {
 		case "user-agent":
 			if inRules {
-				agents, apply, inRules = nil, false, false
+				apply, inRules = false, false
 			}
-			agents = append(agents, strings.ToLower(v))
 			if v == "*" || strings.EqualFold(v, "yy") {
 				apply = true
 			}

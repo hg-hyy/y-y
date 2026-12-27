@@ -9,6 +9,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/ui/kit"
 )
 
 // modelEffortOptions are the reasoning efforts the editor offers: the
@@ -54,6 +56,7 @@ func (a *app) settingsModels() {
 				Style(s.FontSize(11.5), s.TextColor(fgFaint))
 			return
 		}
+		a.sideModelRow(cfg)
 		h := float32(len(cfg.Models))*modelRowH + float32(len(cfg.Models)-1)*modelRowGap
 		if h > modelListMaxH {
 			h = modelListMaxH
@@ -68,6 +71,36 @@ func (a *app) settingsModels() {
 		ui.Text(tr("Click a model to make it active. Each model keeps its own endpoint address and API key.",
 			"点击模型即可切换为当前模型；每个模型有独立的接口地址和 API 密钥。")).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint))
+	})
+}
+
+// sideModelRow is the side-chat model picker of the model page: the model
+// new side chats use, chosen on its own and kept apart from the main chat's
+// active model. Picking one saves it at once and applies to side chats opened
+// from then on.
+func (a *app) sideModelRow(cfg config) {
+	side := cfg.sideModelEntry()
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Padding(6, 10), s.Radius(10),
+		s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgLine)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(tr("Side-chat model", "侧聊模型")).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText))
+			ui.Text(tr("New side chats (/side) use this model, independent of the main chat.", "新建的侧聊（/side）固定使用这个模型，与主聊天相互独立。")).
+				Style(s.FontSize(11), s.TextColor(fgFaint), s.MaxLines(2))
+		})
+		ui.ButtonBase().Label(tr("Side-chat model: ", "侧聊模型：")+side.displayName()).
+			PopoverMenuButton(func(m *ui.Menu) {
+				current := a.sideModelID()
+				for _, e := range cfg.Models {
+					entry := e
+					m.Item(entry.displayName()).Checked(entry.ID == current).OnClick(func() { a.setSideChatModelID(entry.ID) })
+				}
+			}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).
+			Style(s.Height(30), s.Padding(0, 10), s.Radius(8), s.Align(s.Center), s.Gap(6), s.Cursor(s.CursorPointer),
+				s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder), s.Hover(s.Background(bgNavHover))).
+			Children(func() {
+				ui.Text(shortModel(side.displayName())).Style(s.FontSize(12.5), s.TextColor(fgText), s.MaxLines(1))
+				ui.Icon(kit.ChevronDownIcon).Style(s.FontSize(11), s.TextColor(fgFaint))
+			})
 	})
 }
 
@@ -433,6 +466,10 @@ func (a *app) deleteModel(id string) {
 		next.ActiveModel = ""
 	}
 	next.activateEntry(next.activeIndex())
+	if next.SideModel == id {
+		next.SideModel = ""
+	}
+	next.normalizeSideModel()
 	a.cfg = next
 	cfg := a.cfg
 	a.cfgMu.Unlock()

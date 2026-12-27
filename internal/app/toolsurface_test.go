@@ -35,8 +35,6 @@ var wantApprovalRequired = map[string]bool{
 
 	"ssh": true, "ssh_file": true,
 
-	"run_script": true,
-
 	"skill_install": true, "mcp_add": true,
 
 	"research": true, "fanout": true,
@@ -65,8 +63,6 @@ var wantRememberable = map[string]bool{
 	"worklog_search": true, "worklog_read": true, "worklog_write": true,
 
 	"ssh": true, "ssh_file": false,
-
-	"run_script": false,
 
 	"skill_install": false, "mcp_add": false,
 
@@ -307,7 +303,7 @@ func TestToolsSettingsPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Tools", "Browser", "Memory", "Remote (SSH)", "Script", "Install", "Research"} {
+	for _, want := range []string{"Tools", "Browser", "Memory", "Remote (SSH)", "Install", "Research"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the model page lacks the tools card text %q: %q", want, tt.Texts())
 		}

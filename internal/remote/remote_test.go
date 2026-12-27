@@ -64,6 +64,23 @@ func (h *fakeHost) Screen(context.Context) (ScreenResult, error) {
 	return h.screen, h.screenErr
 }
 
+func (h *fakeHost) Models(context.Context, string) (ModelsResult, error) {
+	return ModelsResult{Models: []ModelInfo{
+		{ID: "m1", Name: "Fast", Model: "fast-1", Active: true},
+		{ID: "m2", Name: "Smart", Model: "smart-1"},
+	}, Current: "m1"}, nil
+}
+
+func (h *fakeHost) PickModel(_ context.Context, _, id string) (string, error) {
+	if id != "m1" && id != "m2" {
+		return "", errors.New("unknown model")
+	}
+	if id == "m2" {
+		return "Smart", nil
+	}
+	return "Fast", nil
+}
+
 type fixedClock struct{ t time.Time }
 
 func (c *fixedClock) now() time.Time { return c.t }
@@ -360,6 +377,7 @@ func TestToolScopeMapping(t *testing.T) {
 	for name, want := range map[string]bool{
 		"yy_read_file": true, "yy_search": true, "yy_ask": true, "yy_turn": true, "yy_approve": true,
 		"yy_answer": true, "yy_write_file": false, "yy_edit_file": false, "yy_bash": false, "yy_screen": false,
+		"yy_llm_list": true, "yy_llm_pick": true,
 	} {
 		if got := s.toolAllowed(readOnly, name); got != want {
 			t.Errorf("read+chat allows %s = %v, want %v", name, got, want)
@@ -407,7 +425,7 @@ func TestMCPToolListFollowsScopes(t *testing.T) {
 	dev, token, _ := pairDevice(t, s, rt, addr, "phone")
 
 	names := toolNames(t, connect(t, addr, rt, dev.ID, token))
-	for _, want := range []string{"yy_read_file", "yy_search", "yy_ask", "yy_turn", "yy_approve", "yy_answer"} {
+	for _, want := range []string{"yy_read_file", "yy_search", "yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_llm_list", "yy_llm_pick"} {
 		if !names[want] {
 			t.Errorf("read+chat device lacks %s: %v", want, names)
 		}
@@ -433,6 +451,37 @@ func TestMCPToolListFollowsScopes(t *testing.T) {
 	names = toolNames(t, connect(t, addr, rt, dev.ID, token))
 	if !names["yy_screen"] {
 		t.Errorf("desktop scope did not add yy_screen: %v", names)
+	}
+}
+
+// TestModelTools checks yy_llm_list and yy_llm_pick reach the host, require a
+// chat scope for the pick and reject an unknown model.
+func TestModelTools(t *testing.T) {
+	host := &fakeHost{}
+	s, _, rt := newTestServer(t, host, nil)
+	addr := s.Listening()
+	dev, token, _ := pairDevice(t, s, rt, addr, "phone")
+	cs := connect(t, addr, rt, dev.ID, token)
+	text, err := callText(t, cs, "yy_llm_list", map[string]any{"session_id": "s1"})
+	if err != nil {
+		t.Fatalf("yy_llm_list: %v", err)
+	}
+	var list ModelsResult
+	if err := json.Unmarshal([]byte(text), &list); err != nil {
+		t.Fatalf("yy_llm_list answer %q: %v", text, err)
+	}
+	if list.Current != "m1" || len(list.Models) != 2 || list.Models[0].ID != "m1" || !list.Models[0].Active {
+		t.Fatalf("models = %+v", list)
+	}
+	text, err = callText(t, cs, "yy_llm_pick", map[string]any{"session_id": "s1", "model_id": "m2"})
+	if err != nil {
+		t.Fatalf("yy_llm_pick: %v", err)
+	}
+	if !strings.Contains(text, `"current":"Smart"`) {
+		t.Fatalf("yy_llm_pick answer = %q", text)
+	}
+	if _, err := callText(t, cs, "yy_llm_pick", map[string]any{"model_id": "nope"}); err == nil {
+		t.Fatal("yy_llm_pick accepted an unknown model")
 	}
 }
 
@@ -676,6 +725,20 @@ func TestHubTrimSetsReset(t *testing.T) {
 	}
 	if _, ok := h.page("missing", 0); ok {
 		t.Fatal("unknown turn returned a page")
+	}
+	// Sequence numbers are global: a fresh, untrimmed turn starts past 1
+	// without anything having been dropped, so it must not report reset.
+	h.publish("u", Event{Type: EventText, Text: "a"})
+	h.publish("u", Event{Type: EventText, Text: "b"})
+	if page, _ := h.page("u", 0); page.Reset {
+		t.Fatal("an untrimmed turn read from the start reported reset")
+	}
+	first := h.turns["u"].events[0].Seq
+	if page, _ := h.page("u", first-1); page.Reset {
+		t.Fatal("a cursor right before the first event reported reset")
+	}
+	if page, _ := h.page("u", first-2); !page.Reset {
+		t.Fatal("a cursor before the retained window did not report reset")
 	}
 }
 

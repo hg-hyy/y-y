@@ -20,11 +20,17 @@ import (
 // searchHit is one match: the chat it is in, the turn it belongs to, the
 // snippet around the words and the rune spans of the snippet to highlight.
 type searchHit struct {
-	key      int
-	convID   int
-	sid      string
-	title    string
-	turn     int
+	key    int
+	convID int
+	sid    string
+	title  string
+	turn   int
+	// reply is whether the matched text is in the reply of the turn rather
+	// than the reader's prompt; opening the hit scrolls to that message.
+	reply bool
+	// terms are the query's lowercased terms, which the opened turn
+	// highlights in the thread.
+	terms    []string
 	snippet  string
 	spans    []textSpan
 	titleHit bool
@@ -344,6 +350,21 @@ func (a *app) openSearchHit(i int) {
 	}
 	h := hits[i]
 	a.closeSearchPanel()
+	a.openHit(h, true)
+}
+
+// openHit jumps to the turn of a match, opening its chat first when it is
+// another one. The /search panel reports a match it cannot open or an
+// archived turn as a notice in the chat (asCommand); the sidebar's search
+// reports them as a toast.
+func (a *app) openHit(h searchHit, asCommand bool) {
+	tell := func(msg string) {
+		if asCommand {
+			a.notice("/search", msg)
+			return
+		}
+		a.toast(msg)
+	}
 	c := a.conversationByID(h.convID)
 	if c == nil {
 		for _, x := range a.convs.Peek() {
@@ -354,38 +375,46 @@ func (a *app) openSearchHit(i int) {
 		}
 	}
 	if c == nil {
-		a.notice("/search", fmt.Sprintf(tr("The chat %q is no longer open.", "聊天 %q 已不在列表中。"), h.title))
+		tell(fmt.Sprintf(tr("The chat %q is no longer open.", "聊天 %q 已不在列表中。"), h.title))
 		return
 	}
 	switched := c != a.cur
 	if switched {
 		a.openConversationNow(c)
-		if !h.titleHit && !h.output {
-			a.landOnTurn(c, h.turn)
+	}
+	// Locate the chat in the sidebar whatever the hit kind: the list shows
+	// the chat even when the search box still filters titles on the query.
+	a.locateSidebarChat(c)
+	if !h.titleHit && !h.output && h.turn > 0 && c == a.cur {
+		a.markSearchHit(c, h)
+		a.landOnHit(c, h)
+		if switched && a.c != nil {
 			// The thread lays out the other chat's rows on the next frame:
 			// jump again once it has, in case the list was not there yet.
-			if a.c != nil {
-				a.c.After(60*time.Millisecond, func() { a.landOnTurn(c, h.turn) })
-			}
+			a.c.After(60*time.Millisecond, func() { a.landOnHit(c, h) })
 		}
-	} else if !h.titleHit && !h.output {
-		a.landOnTurn(c, h.turn)
 	}
 	if h.archived && h.turn > 0 && !h.output {
-		a.notice("/search", fmt.Sprintf(tr("Turn %d was compacted out of the window; this match comes from the chat's archive.",
+		tell(fmt.Sprintf(tr("Turn %d was compacted out of the window; this match comes from the chat's archive.",
 			"第 %d 轮已被压缩出当前窗口；该结果来自会话归档。"), h.turn))
 	} else if !switched && !h.titleHit && !h.output && turnByNumber(a.turns.Peek(), h.turn) == nil {
-		a.notice("/search", fmt.Sprintf(tr("Turn %d is no longer in the current window.", "第 %d 轮已不在当前窗口。"), h.turn))
+		tell(fmt.Sprintf(tr("Turn %d is no longer in the current window.", "第 %d 轮已不在当前窗口。"), h.turn))
 	}
 }
 
-// landOnTurn scrolls the thread to turn n of chat c, when c is on show and
-// the turn is in its transcript.
-func (a *app) landOnTurn(c *conversation, n int) {
-	if a.cur != c {
+// landOnHit scrolls the thread to the message of hit h in chat c: its
+// reply when the match is in the reply, its question otherwise. When c is
+// not on show or the turn is not in the window it does nothing.
+func (a *app) landOnHit(c *conversation, h searchHit) {
+	if a.cur != c || h.turn <= 0 {
 		return
 	}
-	if t := turnByNumber(a.turns.Peek(), n); t != nil {
+	user, reply := searchTurnsForHit(a.turns.Peek(), h)
+	t := user
+	if h.reply && reply != nil {
+		t = reply
+	}
+	if t != nil {
 		a.jumpTo(t)
 	}
 }
@@ -422,9 +451,16 @@ func searchHighlight(h searchHit) []ui.Span {
 	normal := s.Of(s.FontSize(12), s.TextColor(fgText))
 	marked := s.Of(s.FontSize(12), s.TextColor(fgText), s.Background(bgFieldHover))
 	out := []ui.Span{{Text: prefix, Style: normal}}
-	runes := []rune(h.snippet)
+	return append(out, snippetSpans(h.snippet, h.spans, normal, marked)...)
+}
+
+// snippetSpans turns a snippet into runs: normal outside the highlighted
+// ranges and marked inside them.
+func snippetSpans(text string, spans []textSpan, normal, marked s.Attr) []ui.Span {
+	var out []ui.Span
+	runes := []rune(text)
 	at := 0
-	for _, sp := range h.spans {
+	for _, sp := range spans {
 		if sp.start < at || sp.start > len(runes) {
 			continue
 		}

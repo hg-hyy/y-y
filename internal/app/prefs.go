@@ -38,6 +38,7 @@ type uiPrefs struct {
 	showFileEdits    *ui.Signal[bool]
 	minimap          *ui.Signal[bool]
 	perChatWorkspace *ui.Signal[bool]
+	recordTraces     *ui.Signal[bool]
 }
 
 // prefsUI returns the form signals, making them on first use from the
@@ -66,6 +67,7 @@ func (a *app) prefsUI() *uiPrefs {
 		p.showFileEdits = ui.NewSignal(cfg.showFileEdits())
 		p.minimap = ui.NewSignal(cfg.minimapOn())
 		p.perChatWorkspace = ui.NewSignal(cfg.perChatWorkspaceOn())
+		p.recordTraces = ui.NewSignal(cfg.recordModelTraces())
 	})
 	return p
 }
@@ -92,6 +94,7 @@ func (a *app) openPrefs() {
 	p.showFileEdits.Set(a.cfg.showFileEdits())
 	p.minimap.Set(a.cfg.minimapOn())
 	p.perChatWorkspace.Set(a.cfg.perChatWorkspaceOn())
+	p.recordTraces.Set(a.cfg.recordModelTraces())
 	path := a.folderFor(a.cur).userFile()
 	p.agentsPath.Set(path)
 	p.agentsMD.Set(readAgentsMD(path))
@@ -122,6 +125,8 @@ func (a *app) savePrefs(cfg *config) {
 	cfg.Minimap = &minimap
 	perChatWorkspace := p.perChatWorkspace.Peek()
 	cfg.PerChatWorkspace = &perChatWorkspace
+	recordTraces := p.recordTraces.Peek()
+	cfg.RecordModelTraces = &recordTraces
 }
 
 // resetShortcutForm puts every shortcut field of the settings back to its

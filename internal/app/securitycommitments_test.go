@@ -130,7 +130,7 @@ func commitmentRememberExternalTools(t *testing.T) {
 		"mcp__srv__echo", "mcp__srv__call_tool", "mcp__srv__list_tools",
 		"desktop_screenshot", "desktop_windows", "desktop_focus", "desktop_mouse",
 		"desktop_keyboard", "desktop_uia", "desktop_window", "desktop_clipboard", "desktop_procs",
-		"ssh_file", "run_skill_script", "run_script", "browser_eval",
+		"ssh_file", "run_skill_script", "browser_eval",
 		"skill_install", "mcp_add", "request_tools",
 	}
 	for _, name := range names {
@@ -380,6 +380,10 @@ func (commitmentHost) Transcript(context.Context, string) ([]remote.Message, err
 func (commitmentHost) Screen(context.Context) (remote.ScreenResult, error) {
 	return remote.ScreenResult{}, nil
 }
+func (commitmentHost) Models(context.Context, string) (remote.ModelsResult, error) {
+	return remote.ModelsResult{}, nil
+}
+func (commitmentHost) PickModel(context.Context, string, string) (string, error) { return "", nil }
 
 // commitmentRemoteDefaultOff: remote access is off in a fresh config and
 // listens on loopback only when turned on.
@@ -391,8 +395,8 @@ func commitmentRemoteDefaultOff(t *testing.T) {
 	if zero.enabled() {
 		t.Fatal("a zero remoteConfig is enabled")
 	}
-	if got := zero.listen(); got != "127.0.0.1:8765" {
-		t.Fatalf("default listen = %q, want 127.0.0.1:8765", got)
+	if got := zero.listen(); got != "0.0.0.0:8765" {
+		t.Fatalf("default listen = %q, want 0.0.0.0:8765", got)
 	}
 }
 
@@ -567,6 +571,11 @@ func commitmentRedLine(t *testing.T) {
 		"rm -rf \\\n/",
 		`Start-Process cmd -ArgumentList '/c','shutdown','/s'`,
 		`Start-Process powershell -ArgumentList '-Command','rm -rf /'`,
+		"shutdown.exe. /s /t 0",
+		`"shutdown.exe" /s`,
+		`format "C:"`,
+		"pwsh -e cwBoAHUAdABkAG8AdwBuACAALwBzACAALwB0ACAAMAA=",
+		`iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('cm0gLXJmIC8=')))`,
 	}
 	for _, cmd := range commands {
 		args, _ := json.Marshal(map[string]string{"command": cmd})

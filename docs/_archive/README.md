@@ -38,6 +38,7 @@
 | [`implemented/remote-relay.md`](implemented/remote-relay.md) | 2026-12-26 | 盲中继 `yy-relay/1` 最小版已落地 |
 | [`implemented/2026-12-20-side-chat-design.md`](implemented/2026-12-20-side-chat-design.md) | 2026-12-26 | `/side` 裁剪版 v1 已落地 |
 | [`implemented/2026-12-24-teststudio-hardening-plan.md`](implemented/2026-12-24-teststudio-hardening-plan.md) | 2026-12-26 | 运行时加固 B0–B6 全部完成 |
+| [`implemented/2026-12-26-gains-development-plan.md`](implemented/2026-12-26-gains-development-plan.md) | 2026-12-27 | 真收益开发计划 P0–P8 全部完成 |
 | [`implemented/round2-review-fix-plan.md`](implemented/round2-review-fix-plan.md) | 2026-12-26 | 第二轮复审问题修复计划，已全部完成 |
 | [`implemented/round2-review-report.md`](implemented/round2-review-report.md) | 2026-12-26 | 第二轮复审报告，问题已全部修复 |
 | [`implemented/audit-report.md`](implemented/audit-report.md) | 2026-12-26 | 安全与质量审计报告，N1–N12 已修复 |

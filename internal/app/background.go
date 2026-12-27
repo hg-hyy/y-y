@@ -8,60 +8,29 @@ import (
 	"yy/internal/ui/kit"
 )
 
-// runningTurnOf returns the assistant turn still in flight in the chat, or
-// nil when none is.
-func runningTurnOf(c *conversation) *turn {
-	if c == nil {
-		return nil
-	}
-	for i := len(c.turns) - 1; i >= 0; i-- {
-		t := c.turns[i]
-		if !t.mine && !t.done.Peek() {
-			return t
-		}
-	}
-	return nil
-}
-
-// hasBackgroundTasks reports whether any work is running behind the chat on
-// show: a turn in flight in another chat, or a local background command
-// still running. The strip above the composer shows while it does; a
-// command that ended leaves the strip at once.
+// hasBackgroundTasks reports whether the chat on show has a local background
+// command still running. Every chat is its own: a turn in flight in another
+// chat stays in that chat (its sidebar row shows the spinner, and opening it
+// shows its own activity strip), never as background work in this one. The
+// strip above the composer shows while this chat's command runs; a command
+// that ended leaves the strip at once.
 func (a *app) hasBackgroundTasks() bool {
-	active := a.active.Get()
-	for _, c := range a.convs.Get() {
-		if c.id != active && c.isRunning() {
-			return true
-		}
-	}
-	if a.bgTasks == nil {
-		return false
-	}
-	for _, t := range a.bgTasks.Get() {
-		if !t.done {
-			return true
-		}
-	}
-	return false
+	return a.backgroundTaskCounts() > 0
 }
 
 // backgroundTaskCounts returns how many items the strip above the composer
-// lists: a turn in flight in another chat, or a local background command
-// still running. Finished commands are not counted, so the pill leaves on
-// its own as soon as nothing runs.
+// lists: this chat's local background commands still running. Finished
+// commands are not counted, so the pill leaves on its own as soon as nothing
+// runs.
 func (a *app) backgroundTaskCounts() int {
+	if a.bgTasks == nil {
+		return 0
+	}
 	active := a.active.Get()
 	running := 0
-	for _, c := range a.convs.Get() {
-		if c.id != active && c.isRunning() {
+	for _, t := range a.bgTasks.Get() {
+		if !t.done && t.convID == active {
 			running++
-		}
-	}
-	if a.bgTasks != nil {
-		for _, t := range a.bgTasks.Get() {
-			if !t.done {
-				running++
-			}
 		}
 	}
 	return running
@@ -73,10 +42,9 @@ func backgroundCountLine(running int) string {
 	return fmt.Sprintf(tr("%d running", "%d 个运行中"), running)
 }
 
-// backgroundTasksView is the strip above the composer for work running
-// behind the chat on show: a turn in flight in another chat, or a local
-// background command still running. Folded it is one pill with the title
-// and the count; clicking it opens the card that lists every task.
+// backgroundTasksView is the strip above the composer for this chat's local
+// background commands still running. Folded it is one pill with the title
+// and the count; clicking it opens the card that lists them.
 func (a *app) backgroundTasksView() {
 	ui.Dynamic(func() {
 		running := a.backgroundTaskCounts()
@@ -112,7 +80,8 @@ func (a *app) backgroundTasksPill(running int) {
 
 // backgroundTasksCard is the opened strip: a header with the clock, the
 // title, the count and a button that folds it back to the pill, then one
-// row per running task, each folding its full command line open.
+// row per running command of this chat, each folding its full command line
+// open.
 func (a *app) backgroundTasksCard(running int) {
 	ui.Column().Style(s.Background(bgCard), s.BorderWidth(1), s.BorderColor(fgBorder),
 		s.Radius(14), s.Padding(8, 10), s.Gap(4)).Children(func() {
@@ -126,58 +95,12 @@ func (a *app) backgroundTasksCard(running int) {
 				a.bgUI.setListOpen(false)
 			})
 		})
-		ui.For(a.convs, func(c *conversation) int { return c.id }, func(c *conversation) {
-			ui.Show(func() bool { return c.id != a.active.Get() && c.isRunning() }, func() {
-				a.backgroundChatRow(c)
-			}, nil)
-		})
 		ui.For(a.bgTasks, func(t bgTask) int { return t.id }, func(t bgTask) {
-			ui.Show(func() bool { return !t.done }, func() {
+			ui.Show(func() bool { return !t.done && t.convID == a.active.Get() }, func() {
 				a.backgroundTaskRow(t)
 			}, nil)
 		})
 	})
-}
-
-// backgroundChatRow is one chat whose turn is running behind the chat on
-// show: its name, how long it has run and what it is on, a click to open it,
-// and a stop button. A running turn still calls the model, so the row says
-// it is using tokens; a local command does not.
-func (a *app) backgroundChatRow(c *conversation) {
-	title := convTitle(c.title.Peek())
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
-		ui.ButtonBase().Label(tr("Open background chat: ", "打开后台聊天：")+title).
-			OnClick(func() { a.openConversation(c) }).
-			Style(s.Grow(1), s.MinWidth(0), s.Padding(3, 4), s.Radius(8), s.Gap(8), s.Align(s.Center),
-				s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
-			Children(func() {
-				ui.Spinner().Label(tr("Running", "正在运行")).
-					Style(s.FontSize(11), s.TextColor(fgAccent))
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-					ui.Text(func() string { return convTitle(c.title.Get()) }).
-						Style(s.FontSize(12.5), s.TextColor(fgText), s.MaxLines(1), s.MinWidth(0))
-					ui.Text(func() string {
-						line := tr("Starting…", "正在启动…")
-						if t := runningTurnOf(c); t != nil {
-							line = a.runningLine(t)
-						}
-						return tr("Still using tokens · ", "仍在消耗 token · ") + line
-					}).Style(s.FontSize(11), s.TextColor(fgMuted), s.MaxLines(1), s.MinWidth(0))
-				})
-			})
-		a.stopTaskButton(tr("Stop background chat: ", "停止后台聊天：")+title, func() {
-			a.stopBackgroundChat(c)
-		})
-	})
-}
-
-// stopBackgroundChat cancels the turn in flight in a chat that is not on
-// show. The chat stays open; its turn ends the way a stopped turn does.
-func (a *app) stopBackgroundChat(c *conversation) {
-	if c == nil || !c.isRunning() {
-		return
-	}
-	a.cancelRun(c.id)
 }
 
 // backgroundTaskRow is one running local background command in the strip:

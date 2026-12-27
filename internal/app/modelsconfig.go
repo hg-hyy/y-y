@@ -220,6 +220,7 @@ func (c *config) normalizeModels() {
 		}
 		c.Models = []modelEntry{entry}
 		c.projectActive()
+		c.normalizeSideModel()
 		return
 	}
 	seen := make(map[string]bool, len(c.Models))
@@ -260,6 +261,16 @@ func (c *config) normalizeModels() {
 	}
 	c.Models[idx] = e
 	c.projectActive()
+	c.normalizeSideModel()
+}
+
+// normalizeSideModel pins the side-chat model to the active entry when none
+// is set or the stored pick is no longer configured, so a side chat always
+// has a model of its own that later main-chat switches do not move.
+func (c *config) normalizeSideModel() {
+	if c.modelIndex(c.SideModel) < 0 {
+		c.SideModel = c.ActiveModel
+	}
 }
 
 // adoptStoredModels fills the model list from a loaded config: each entry
@@ -336,16 +347,13 @@ func (c *config) setActiveEffort(v string) {
 	}
 }
 
-// applyModelState makes the running app follow the active entry of cfg:
-// the next run talks to that endpoint with its key, the window names it,
-// the context meter follows its window and the settings list is rebuilt.
+// applyModelState makes the running app follow cfg: every model instance is
+// brought in step with its entry (the next run talks to that endpoint with
+// its key), the window's model controls follow the chat on show, and the
+// settings list is rebuilt.
 func (a *app) applyModelState(cfg config) {
-	a.modelName.Set(cfg.modelLabel())
-	a.model.reset(cfg)
-	a.ctxWin.Set(a.model.getWindow())
-	a.refreshTodos()
-	a.syncContextStop()
-	a.fEffort.Set(cfg.ReasoningEffort)
+	a.syncModels(cfg)
+	a.applyChatModelState()
 	if a.settingsUI != nil {
 		a.settingsUI.modelListRev.Set(a.settingsUI.modelListRev.Peek() + 1)
 	}

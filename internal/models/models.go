@@ -2,10 +2,13 @@
 // windows, and merges the person's models.json over it.
 //
 // Prices are in US dollars per million tokens. A models.json in the user's
-// yy folder may add or override entries with the same shape:
+// yy folder may add or override entries with the same shape, and may pin a
+// model's version or mark it deprecated:
 //
 //	{
-//	  "my-model": {"input": 0.5, "cached": 0.1, "output": 1.5, "context_window": 128000}
+//	  "my-model": {"input": 0.5, "cached": 0.1, "output": 1.5, "context_window": 128000,
+//	               "version": "2026-12"},
+//	  "old-model": {"input": 1, "output": 2, "deprecated": true, "replaced_by": "my-model"}
 //	}
 package models
 
@@ -29,6 +32,16 @@ type Price struct {
 	Output float64 `json:"output"`
 	// Context is the model's context window in tokens; zero means unknown.
 	Context int `json:"context_window,omitempty"`
+	// Version pins the model snapshot the entry stands for, such as a dated
+	// model id or a release name. It is recorded with eval baselines so a run
+	// on another version gets its own fingerprint while the earlier baseline
+	// stays for rollback.
+	Version string `json:"version,omitempty"`
+	// Deprecated marks a model that should no longer be chosen for new chats.
+	// yy still runs it but says so, and names ReplacedBy when one is set.
+	Deprecated bool `json:"deprecated,omitempty"`
+	// ReplacedBy names the model to use instead of a deprecated one.
+	ReplacedBy string `json:"replaced_by,omitempty"`
 }
 
 // Table maps model names to their prices.
@@ -108,6 +121,8 @@ func LoadFile(path string) Table {
 		if name == "" {
 			continue
 		}
+		p.Version = strings.TrimSpace(p.Version)
+		p.ReplacedBy = strings.TrimSpace(p.ReplacedBy)
 		t[name] = p
 	}
 	return t
@@ -144,6 +159,25 @@ func (t Table) Lookup(model string) (Price, bool) {
 		return bestPrice, true
 	}
 	return Price{}, false
+}
+
+// Version returns the model snapshot its entry pins, or "" when the entry
+// does not pin one.
+func (t Table) Version(model string) string {
+	if p, ok := t.Lookup(model); ok {
+		return strings.TrimSpace(p.Version)
+	}
+	return ""
+}
+
+// Deprecation reports whether a model is marked deprecated, and the model
+// its entry names as the replacement ("" when none is named).
+func (t Table) Deprecation(model string) (replacedBy string, deprecated bool) {
+	p, ok := t.Lookup(model)
+	if !ok || !p.Deprecated {
+		return "", false
+	}
+	return strings.TrimSpace(p.ReplacedBy), true
 }
 
 // ContextWindow is the model's context window in tokens, or 0 when unknown.

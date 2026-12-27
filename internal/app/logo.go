@@ -7,10 +7,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// logoPNG is the icon's 1024-pixel master. The sidebar and reply marks draw
+// logoPNG is the icon's 256-pixel master. The sidebar and reply marks draw
 // from it rather than from the tray's small copy: the UI renderer shrinks
 // the master smoothly to whatever DPI asks for, so the mark stays sharp and
-// its rounded corners stay clear.
+// its rounded corners stay clear. 256 pixels is the largest size Windows asks
+// an icon for and twice the 128-pixel bitmap the window decodes, and the
+// file is a quarter of the 1024-pixel master's size.
 //
 //go:embed resources/icon.png
 var logoPNG []byte

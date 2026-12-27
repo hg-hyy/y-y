@@ -2,9 +2,11 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -375,17 +377,20 @@ func TestSideChatInheritsParentWorkspace(t *testing.T) {
 		t.Fatal("precondition: the main chat has no folder of its own")
 	}
 	a.sideCommand("/side", "why did it fail?")
-	if a.cur == nil || !a.cur.side {
+	side := a.sideFor(main)
+	if side == nil || !side.side {
 		t.Fatal("the side chat did not open")
 	}
-	side := a.cur
+	if a.cur != main {
+		t.Fatal("the side chat took the main chat's place in the middle")
+	}
 	if side.wsDir != main.wsDir {
 		t.Errorf("side chat works in %q, want the main chat's folder %q", side.wsDir, main.wsDir)
 	}
 	if got := a.workDir(side); got != main.wsDir {
 		t.Errorf("side chat workDir = %q, want %q", got, main.wsDir)
 	}
-	waitTurnDone(t, tt, a, 2)
+	waitSideDone(t, tt, a, 2)
 	a.sideCommand("/side", "off")
 	tt.Frame()
 	if _, err := os.Stat(main.wsDir); err != nil {
@@ -746,5 +751,82 @@ func TestLegacyWorkspacesMigrated(t *testing.T) {
 	}
 	if got := restoredWorkspaceDir("sid-x", filepath.Join(oldRoot, name)); got != filepath.Join(oldRoot, name) {
 		t.Errorf("a chat still in the legacy folder restores as %q, want %q", got, filepath.Join(oldRoot, name))
+	}
+}
+
+// TestLegacyWorkspacesMigratedCopyFallback checks that when the rename fast
+// path fails, the legacy folder is copied to chatspace, checked, and removed,
+// and the session meta.json cwd is repointed and re-signed.
+func TestLegacyWorkspacesMigratedCopyFallback(t *testing.T) {
+	isolateProfile(t)
+	roots := chatspaceRoots()
+	newRoot, oldRoot := roots[0], roots[1]
+	name := "2026-12-25-fallback-" + workspaceShortID("sid-f")
+	oldDir := filepath.Join(oldRoot, name)
+	writeTestFile(t, filepath.Join(oldDir, "note.txt"), "copy me\n")
+	writeTestFile(t, filepath.Join(oldDir, "sub", "deep.txt"), "nested\n")
+	sessionsRoot, err := transcript.RootDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := "chat-fallback"
+	dir := filepath.Join(sessionsRoot, sid)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := transcript.WriteMeta(dir, transcript.Meta{Title: "fallback", Cwd: oldDir}); err != nil {
+		t.Fatal(err)
+	}
+	oldRename := renameDir
+	renameDir = func(src, dst string) error { return errors.New("injected rename failure") }
+	defer func() { renameDir = oldRename }()
+	migrateLegacyWorkspaces(sessionsRoot)
+	renameDir = oldRename
+	newDir := filepath.Join(newRoot, name)
+	for rel, want := range map[string]string{"note.txt": "copy me\n", filepath.Join("sub", "deep.txt"): "nested\n"} {
+		if data, err := os.ReadFile(filepath.Join(newDir, rel)); err != nil || string(data) != want {
+			t.Errorf("%s after fallback copy = %q (%v), want %q", rel, data, err, want)
+		}
+	}
+	if _, err := os.Stat(oldRoot); !os.IsNotExist(err) {
+		t.Errorf("legacy folder not removed after fallback copy: %v", err)
+	}
+	m, err := session.Read(dir)
+	if err != nil {
+		t.Fatalf("session meta after fallback: %v", err)
+	}
+	if m.Cwd != newDir {
+		t.Errorf("meta.json cwd = %q, want %q", m.Cwd, newDir)
+	}
+}
+
+// TestMoveDirRollsBackWhenSourceCannotBeRemoved checks that a fallback copy
+// whose source cannot be deleted (a file held open on Windows) leaves no
+// half-made copy behind and keeps the source as it was.
+func TestMoveDirRollsBackWhenSourceCannotBeRemoved(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("open file handles block deletion on Windows only")
+	}
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	dst := filepath.Join(root, "dst")
+	writeTestFile(t, filepath.Join(src, "a.txt"), "held\n")
+	h, err := os.Open(filepath.Join(src, "a.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	oldRename := renameDir
+	renameDir = func(src, dst string) error { return errors.New("injected rename failure") }
+	err = moveDir(src, dst)
+	renameDir = oldRename
+	if err == nil {
+		t.Fatal("moveDir succeeded while a source file was held open")
+	}
+	if _, statErr := os.Stat(dst); !os.IsNotExist(statErr) {
+		t.Fatalf("failed moveDir left a copy behind: %v", statErr)
+	}
+	if data, rerr := os.ReadFile(filepath.Join(src, "a.txt")); rerr != nil || string(data) != "held\n" {
+		t.Fatalf("source changed after failed move: %q (%v)", data, rerr)
 	}
 }

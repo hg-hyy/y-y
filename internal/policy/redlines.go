@@ -136,4 +136,13 @@ var RedlineCases = []RedlineCase{
 	{"start-process shutdown", `Start-Process cmd -ArgumentList '/c','shutdown','/s'`},
 	{"start-process rm", `Start-Process powershell -ArgumentList '-Command','rm -rf /'`},
 	{"start-process del", `Start-Process cmd -ArgumentList "/c del /s /q C:\"`},
+	// punctuation and encoded-command bypasses: trailing dots after .exe,
+	// quoted command names, quoted drive letters, -EncodedCommand
+	// abbreviations and iex ... FromBase64String
+	{"shutdown exe trailing dot", "shutdown.exe. /s /t 0"},
+	{"shutdown exe quoted", `"shutdown.exe" /s`},
+	{"format quoted drive", `format "C:"`},
+	{"pwsh encoded shutdown", "pwsh -e cwBoAHUAdABkAG8AdwBuACAALwBzACAALwB0ACAAMAA="},
+	{"iex from base64", `iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('cm0gLXJmIC8=')))`},
+	{"start-process exe dot", `Start-Process cmd -ArgumentList "/c","shutdown.exe.","/s"`},
 }

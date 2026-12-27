@@ -22,6 +22,10 @@ type ReplayExchange struct {
 	// RequestHash is the SHA-256 of the canonical request body, so a changed
 	// system prompt, tool list or transcript shows up as a drift.
 	RequestHash string `json:"request_hash"`
+	// Request is the redacted request body of a generated fixture, so the
+	// recorded failure can be replayed without a model; recordings made
+	// through the Recorder leave it empty.
+	Request     string `json:"request,omitempty"`
 	Status      int    `json:"status,omitempty"`
 	ContentType string `json:"content_type,omitempty"`
 	Body        string `json:"body"`
@@ -39,6 +43,9 @@ type ReplayFixture struct {
 	Exchanges     []ReplayExchange `json:"exchanges"`
 	Tools         []string         `json:"tools,omitempty"`
 	Final         string           `json:"final,omitempty"`
+	// Failure describes the production failure a generated fixture was made
+	// from (a down-voted turn, a dead letter, a failed model request).
+	Failure string `json:"failure,omitempty"`
 }
 
 // HashRequest is the hash of a request body: JSON is canonicalized (object

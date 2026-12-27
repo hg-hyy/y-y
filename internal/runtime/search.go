@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"golang.org/x/net/html"
+
+	"yy/internal/trace"
 )
 
 const (
@@ -44,7 +46,7 @@ type SearchResult struct {
 }
 
 // WebSearch runs one search and formats the results for the model.
-func WebSearch(ctx context.Context, query string, max int) (string, error) {
+func WebSearch(ctx context.Context, query string, max int) (out string, err error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return "", errors.New("the query is empty")
@@ -54,6 +56,20 @@ func WebSearch(ctx context.Context, query string, max int) (string, error) {
 	}
 	if max > SearchMaxResults {
 		max = SearchMaxResults
+	}
+	if tr := trace.From(ctx); tr != nil {
+		host := ""
+		if ep, perr := url.Parse(SearchEndpoint()); perr == nil {
+			host = ep.Hostname()
+		}
+		h := tr.Start("web_search", trace.KindRemote, map[string]string{"host": host})
+		defer func() {
+			status := "ok"
+			if err != nil {
+				status = "failed"
+			}
+			tr.Finish(h, status, nil)
+		}()
 	}
 	form := url.Values{"q": {query}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, SearchEndpoint(), strings.NewReader(form.Encode()))

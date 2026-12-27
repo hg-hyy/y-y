@@ -145,7 +145,12 @@ func TestModelSwitchWhileRunningQueuesMenuPickAndNewName(t *testing.T) {
 	close(gate)
 	waitTurnDone(t, tt, a, 2)
 	waitModel(t, tt, a, "model-c")
-	if a.cfg.ActiveModel != "m1" || a.modelName.Peek() != "model-c" {
-		t.Fatalf("after the run: active %q, shown %q", a.cfg.ActiveModel, a.modelName.Peek())
+	if a.cfg.Model != "model-c" || a.modelName.Peek() != "model-c" || a.chatModelID(a.cur) != a.cfg.ActiveModel {
+		t.Fatalf("after the run: model %q, shown %q, chat model %q", a.cfg.Model, a.modelName.Peek(), a.chatModelID(a.cur))
+	}
+	// The new name cloned the chat's entry instead of editing it: the
+	// original entry keeps model-a for other chats.
+	if e, ok := a.cfgCopy().modelByID("m1"); !ok || e.Model != "model-a" {
+		t.Fatalf("the chat's old entry was edited: %+v", e)
 	}
 }

@@ -80,6 +80,7 @@ func (a *app) runSearch(ctx context.Context, query string, opt searchOptions, sn
 		res.total += total
 		for _, sh := range snippets {
 			h := base
+			h.terms = terms
 			h.snippet = sh.text
 			h.spans = sh.spans
 			record(h)
@@ -121,8 +122,9 @@ func (a *app) runSearch(ctx context.Context, query string, opt searchOptions, sn
 						return res, err
 					}
 				}
+				reply := m != nil && m.Role != message.RoleUser
 				for _, txt := range messageTexts(m, opt) {
-					addText(searchHit{sid: info.ID, convID: convID, title: title, turn: turns[i]}, txt)
+					addText(searchHit{sid: info.ID, convID: convID, title: title, turn: turns[i], reply: reply}, txt)
 				}
 			}
 		}
@@ -133,8 +135,9 @@ func (a *app) runSearch(ctx context.Context, query string, opt searchOptions, sn
 						return res, err
 					}
 				}
+				archReply := e.Message != nil && e.Message.Role != message.RoleUser
 				for _, txt := range messageTexts(e.Message, opt) {
-					addText(searchHit{sid: info.ID, convID: convID, title: title, turn: e.Turn, archived: true}, txt)
+					addText(searchHit{sid: info.ID, convID: convID, title: title, turn: e.Turn, reply: archReply, archived: true}, txt)
 				}
 			}
 		}

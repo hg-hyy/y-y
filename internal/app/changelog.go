@@ -4,23 +4,30 @@ import (
 	_ "embed"
 	"strings"
 
+	"yy/internal/packed"
 	"yy/internal/ui/kit"
 )
 
-// changelogMD is the repository's CHANGELOG.md, embedded so the settings
-// page can show the release notes of the running version when no update
-// is pending. internal/archtest keeps this copy identical to the root
-// file, which `mygo build` turns into the update manifest's notes.
+// changelogMD is the repository's CHANGELOG.md, embedded gzip-compressed so
+// the settings page can show the release notes of the running version when
+// no update is pending. internal/archtest keeps this copy identical to the
+// root file, which `mygo build` turns into the update manifest's notes, and
+// keeps changelog.md.gz in sync with it (scripts/pack_text.py).
 //
-//go:embed changelog.md
-var changelogMD string
+//go:embed changelog.md.gz
+var changelogMDGZ []byte
 
 // changelogZH is the Chinese changelog shown when the interface is in
 // Chinese: the English CHANGELOG.md stays the release's own notes, and
 // this file holds their Chinese form, section for section.
 //
-//go:embed changelog.zh.md
-var changelogZH string
+//go:embed changelog.zh.md.gz
+var changelogZHGZ []byte
+
+var (
+	changelogMD = packed.Text("changelog.md.gz", changelogMDGZ)
+	changelogZH = packed.Text("changelog.zh.md.gz", changelogZHGZ)
+)
 
 // localizedReleaseNotes returns the Chinese section for version when the
 // interface is Chinese and the embedded Chinese changelog has one, else

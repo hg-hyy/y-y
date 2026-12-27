@@ -176,8 +176,19 @@ func (c *Client) Call(ctx context.Context, name, toolName string, args json.RawM
 		}
 	}
 	var res *mcp.CallToolResult
-	err = c.withSession(ctx, name, srv, func(callCtx context.Context, sess *mcp.ClientSession) error {
-		r, err := sess.CallTool(callCtx, &mcp.CallToolParams{Name: toolName, Arguments: arguments})
+	key := IdempotencyKeyFrom(ctx)
+	params := &mcp.CallToolParams{Name: toolName, Arguments: arguments}
+	if key != "" {
+		// Servers that support idempotent calls read the key from _meta; the
+		// HTTP transport also sends it as the Idempotency-Key header.
+		params.Meta = mcp.Meta{"idempotency_key": key}
+	}
+	// The handshake is not the tool call, so it goes out without the key.
+	err = c.withSession(withoutIdempotencyKey(ctx), name, srv, func(callCtx context.Context, sess *mcp.ClientSession) error {
+		if key != "" {
+			callCtx = WithIdempotencyKey(callCtx, key)
+		}
+		r, err := sess.CallTool(callCtx, params)
 		if err != nil {
 			return err
 		}
@@ -366,12 +377,18 @@ func (h *headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	if len(h.headers) == 0 {
+	key := IdempotencyKeyFrom(r.Context())
+	if len(h.headers) == 0 && key == "" {
 		return base.RoundTrip(r)
 	}
 	r2 := r.Clone(r.Context())
 	for k, v := range h.headers {
 		r2.Header.Set(k, v)
+	}
+	if key != "" {
+		// The streamable transport builds each POST with the call's context,
+		// so the key the resilience middleware attached reaches this request.
+		r2.Header.Set("Idempotency-Key", key)
 	}
 	return base.RoundTrip(r2)
 }

@@ -50,7 +50,7 @@ func (a *app) watchSelection() {
 // (each view its own selection) and sel.md for chat replies, whose
 // selection the thread container shares.
 func (a *app) ensureMarkdown() {
-	if a.md != nil {
+	if a.md != nil && a.sel.md != nil && a.sideMD != nil {
 		return
 	}
 	a.md = markdownOptions()
@@ -64,6 +64,11 @@ func (a *app) ensureMarkdown() {
 	a.sel.md.Preview = a.linkPreview
 	a.sel.md.LinkMenu = a.linkMenu
 	a.sel.md.ShareSelection = true
+	a.sideMD = markdownOptions()
+	a.sideMD.OnLink = a.openReplyLink
+	a.sideMD.CodeLink = a.codeFileLink
+	a.sideMD.Preview = a.linkPreview
+	a.sideMD.LinkMenu = a.linkMenu
 }
 
 // parts is the thread's current selection.
@@ -107,15 +112,15 @@ func (a *app) chatSelectionBar() {
 
 // selectionBar draws the floating bar just above the selected text (below it
 // when there is no room above), inside the window's edges. The bar is one
-// row: Add to chat first, then Copy text.
+// row: Add to chat, Copy text and Remember this.
 func (a *app) selectionBar() {
 	parts := a.selectionParts()
 	if len(parts) == 0 || a.c == nil {
 		return
 	}
-	// The bar sizes to its two buttons; barW is only the estimate used to
+	// The bar sizes to its three buttons; barW is only the estimate used to
 	// centre and clamp it.
-	const barW, barH float32 = 196, 34
+	const barW, barH float32 = 304, 34
 	sx, sy, sw, lh := selectionAnchor(parts[0])
 	win := a.c.Size().Get()
 	x := sx + sw/2 - barW/2
@@ -141,6 +146,7 @@ func (a *app) selectionBar() {
 			s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			a.selectionButton(tr("Add to chat", "添加到对话"), kit.ChatIcon, a.addSelectionToChat)
 			a.selectionButton(tr("Copy text", "复制文本"), kit.CopyIcon, a.copySelection)
+			a.selectionButton(tr("Remember this", "记住这条"), kit.SaveIcon, a.rememberSelection)
 		})
 	})
 }
@@ -226,6 +232,26 @@ func (a *app) copySelection() {
 	}
 	a.c.WriteClipboard(text)
 	a.c.Toast(tr("Copied", "已复制"))
+}
+
+// rememberSelection saves the selected text to long-term memory in the
+// chat's default scope, the way the reply menu's Remember this reply does,
+// and confirms it with a toast (or says why it was not saved).
+func (a *app) rememberSelection() {
+	text := strings.TrimSpace(a.selectionText())
+	if text == "" {
+		return
+	}
+	reply, toast, ok := a.saveRemembered(text, "", a.cur)
+	if !ok {
+		if toast == "" {
+			toast = reply
+		}
+		if strings.TrimSpace(toast) == "" {
+			toast = tr("Could not remember this text", "无法记住这段文字")
+		}
+	}
+	a.toastMemory(toast)
 }
 
 // addSelectionToChat puts the selected text into the composer after what is

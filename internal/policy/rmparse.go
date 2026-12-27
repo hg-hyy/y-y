@@ -32,10 +32,7 @@ func (s rmSegment) hasUnboundedTarget() bool {
 		}
 	}
 	joined := strings.ToLower(strings.ReplaceAll(strings.Join(s.targets, " "), "\\", "/"))
-	if strings.HasPrefix(joined, "c:/program files") {
-		return true
-	}
-	return false
+	return strings.HasPrefix(joined, "c:/program files")
 }
 
 func rmSegments(text string) []rmSegment {

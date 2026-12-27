@@ -14,11 +14,14 @@ import (
 
 // BaselineRun is the recorded verdicts of one fingerprint.
 type BaselineRun struct {
-	Fingerprint   string            `json:"fingerprint"`
-	Model         string            `json:"model"`
-	PromptVersion string            `json:"prompt_version"`
-	Cases         map[string]string `json:"cases"`
-	UpdatedAt     time.Time         `json:"updated_at"`
+	Fingerprint   string `json:"fingerprint"`
+	Model         string `json:"model"`
+	ModelVersion  string `json:"model_version,omitempty"`
+	PromptVersion string `json:"prompt_version"`
+	// ToolSchema is the tool schema version the run was recorded under.
+	ToolSchema int               `json:"tool_schema,omitempty"`
+	Cases      map[string]string `json:"cases"`
+	UpdatedAt  time.Time         `json:"updated_at"`
 }
 
 // BaselineFile keeps one BaselineRun per fingerprint, so changing the model
@@ -92,7 +95,9 @@ func (b *BaselineFile) Record(rep Report, now time.Time) {
 	}
 	run.Fingerprint = rep.Fingerprint
 	run.Model = rep.Model
+	run.ModelVersion = rep.ModelVersion
 	run.PromptVersion = rep.PromptVersion
+	run.ToolSchema = rep.ToolSchema
 	for _, c := range rep.Cases {
 		if c.Verdict == VerdictRegressed {
 			// Keep the earlier pass: the regression is the signal, not the

@@ -35,9 +35,12 @@ func (a *app) visibleChats(list []*conversation) []*conversation {
 	if q == "" {
 		return list
 	}
+	// The chat a search result opened stays visible even when its title does
+	// not hold the query, so the list says which chat the result belongs to.
+	loc := a.sideSearchUI().located.Get()
 	out := make([]*conversation, 0, len(list))
 	for _, c := range list {
-		if chatTitleMatches(c, q) {
+		if c != nil && (c.id == loc || chatTitleMatches(c, q)) {
 			out = append(out, c)
 		}
 	}
@@ -83,7 +86,8 @@ func (a *app) anyChatMatch() bool {
 }
 
 // chatFilterBox is the search field above the sidebar's chat lists: what is
-// typed narrows the lists in memory; Escape clears it and leaves the field.
+// typed narrows the lists in memory and, after a pause, searches the chat
+// text on disk (sidebarsearch.go); Escape clears it and leaves the field.
 func (a *app) chatFilterBox() {
 	field := ui.TextInput(a.chatFilter).
 		Placeholder(tr("Search chats", "搜索聊天")).
@@ -94,6 +98,7 @@ func (a *app) chatFilterBox() {
 			a.clearChatFilter()
 			return true
 		}).
+		OnChange(a.sidebarSearchChanged).
 		Label(tr("Search chats", "搜索聊天")).
 		FocusBind(a.chatFilterFocus, true)
 	field.Style(s.Width(s.Fill), s.Height(30), s.Padding(4, 8), s.Radius(8),
@@ -101,8 +106,10 @@ func (a *app) chatFilterBox() {
 		s.FontSize(12), s.TextColor(fgText), s.CaretColor(fgAccent))
 }
 
-// clearChatFilter empties the search box and takes the focus out of it.
+// clearChatFilter empties the search box, drops the chat-text matches and
+// takes the focus out of it.
 func (a *app) clearChatFilter() {
 	a.chatFilter.Set("")
+	a.cancelSidebarSearch()
 	a.chatFilterFocus.Set(false)
 }

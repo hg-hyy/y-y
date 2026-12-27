@@ -6,9 +6,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+
+	"yy/internal/dsv"
+	"yy/internal/xlsx"
 )
 
 type diskStamp struct {
@@ -126,7 +131,7 @@ func (h *tableHub) saveTable(t *tableTab, force bool) bool {
 
 // scheduleSave starts the 600 ms debounced auto-save on the app UI thread.
 func (h *tableHub) scheduleSave(t *tableTab) {
-	if t.readOnly || t.dirty == false || t.conflict != "" {
+	if t.readOnly || !t.dirty || t.conflict != "" {
 		return
 	}
 	h.stopSaveTimer(t)
@@ -143,12 +148,24 @@ func (h *tableHub) scheduleSave(t *tableTab) {
 	})
 }
 
-func (h *tableHub) saveAsDialog(t *tableTab) {
-	if t.readOnly {
-		return
+// sameTablePath reports whether two table paths name the same file, ignoring
+// case on Windows where the file system does.
+func sameTablePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if a == b {
+		return true
 	}
+	return runtime.GOOS == "windows" && strings.EqualFold(a, b)
+}
+
+func (h *tableHub) saveAsDialog(t *tableTab) {
 	win := h.app.win
 	cur := t.path
+	if t.readOnly {
+		// A read-only workbook is saved as a copy in CSV or TSV, never back
+		// over the .xlsx itself.
+		cur = strings.TrimSuffix(cur, filepath.Ext(cur)) + ".csv"
+	}
 	go func() {
 		saved, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Title:       tr("Save table as", "表格另存为"),
@@ -164,8 +181,11 @@ func (h *tableHub) saveAsDialog(t *tableTab) {
 }
 
 func (h *tableHub) saveAsPath(t *tableTab, newPath string) bool {
-	if t.readOnly || newPath == "" {
+	if newPath == "" {
 		return false
+	}
+	if t.readOnly {
+		return h.exportReadOnlyTable(t, newPath)
 	}
 	data := formatTable(t)
 	if err := writeTableAtomic(newPath, data); err != nil {
@@ -184,6 +204,98 @@ func (h *tableHub) saveAsPath(t *tableTab, newPath string) bool {
 	t.setDirty(false)
 	t.setConflict("")
 	t.notice = ""
+	return true
+}
+
+// exportReadOnlyTable writes the grid of a read-only workbook tab to a CSV
+// or TSV copy. The tab stays on the workbook, still read-only and never
+// dirty, and writing back over the workbook itself is refused.
+func (h *tableHub) exportReadOnlyTable(t *tableTab, newPath string) bool {
+	clean := filepath.Clean(newPath)
+	ext := strings.ToLower(filepath.Ext(clean))
+	if ext != ".csv" && ext != ".tsv" {
+		t.notice = tr("A read-only workbook can only be saved as CSV or TSV.", "只读工作簿只能另存为 CSV 或 TSV。")
+		h.toast(t.notice)
+		return false
+	}
+	if sameTablePath(clean, t.path) {
+		t.notice = tr("A read-only workbook cannot be written back over itself.", "只读工作簿不能写回原文件。")
+		h.toast(t.notice)
+		return false
+	}
+	doc := *t.doc
+	doc.HasBOM = false
+	doc.Newline = "\n"
+	doc.Delimiter = ','
+	if ext == ".tsv" {
+		doc.Delimiter = '\t'
+	}
+	if err := writeTableAtomic(clean, dsv.Format(&doc)); err != nil {
+		t.notice = tr("Save As failed: ", "另存为失败：") + err.Error()
+		h.toast(t.notice)
+		return false
+	}
+	t.notice = ""
+	h.toast(tr("Saved as ", "已另存为 ") + filepath.Base(clean))
+	return true
+}
+
+// exportExcelDialog asks where to write a copy of the active table as an
+// .xlsx workbook, then exports it.
+func (h *tableHub) exportExcelDialog(t *tableTab) {
+	win := h.app.win
+	cur := strings.TrimSuffix(t.path, filepath.Ext(t.path)) + ".xlsx"
+	go func() {
+		saved, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+			Title:       tr("Export Excel", "导出 Excel"),
+			Parent:      win,
+			DefaultPath: cur,
+			Filters:     []mygo.FileFilter{{Name: "Excel workbook", Extensions: []string{"xlsx"}}},
+		})
+		if err != nil || saved == "" {
+			return
+		}
+		h.app.post(func() { h.exportExcelPath(t, saved) })
+	}()
+}
+
+// exportExcelPath writes the grid of t to a new .xlsx workbook. The open
+// file itself is never overwritten, and the tab keeps its own path and
+// read-only state.
+func (h *tableHub) exportExcelPath(t *tableTab, newPath string) bool {
+	if t == nil || newPath == "" {
+		return false
+	}
+	clean := filepath.Clean(newPath)
+	if !strings.EqualFold(filepath.Ext(clean), ".xlsx") {
+		clean += ".xlsx"
+	}
+	if sameTablePath(clean, t.path) {
+		t.notice = tr("Choose a new file name: exporting must not overwrite the open file.", "请换一个文件名：导出不能覆盖当前打开的文件。")
+		h.toast(t.notice)
+		return false
+	}
+	sheet := strings.TrimSuffix(filepath.Base(t.path), filepath.Ext(t.path))
+	if t.readOnly && t.book != nil && t.sheet >= 0 && t.sheet < len(t.book.Sheets) {
+		sheet = t.book.Sheets[t.sheet].Name
+	}
+	rows := make([][]string, 0, len(t.doc.Rows))
+	for _, r := range t.doc.Rows {
+		rows = append(rows, r.Cells)
+	}
+	data, err := xlsx.Build(t.doc.Header, rows, sheet)
+	if err != nil {
+		t.notice = tr("Export failed: ", "导出失败：") + err.Error()
+		h.toast(t.notice)
+		return false
+	}
+	if err := writeTableAtomic(clean, data); err != nil {
+		t.notice = tr("Export failed: ", "导出失败：") + err.Error()
+		h.toast(t.notice)
+		return false
+	}
+	t.notice = ""
+	h.toast(tr("Exported to ", "已导出到 ") + filepath.Base(clean))
 	return true
 }
 

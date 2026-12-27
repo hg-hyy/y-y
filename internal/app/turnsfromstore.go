@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/microsoft/agent-framework-go/message"
 
+	"yy/internal/session"
 	"yy/internal/transcript"
 )
 
@@ -210,6 +211,28 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 	if note := st.Recovered(); note != "" {
 		t := newTurn(false)
 		t.text.Set(note)
+		out = append(out, t)
+	}
+	// A turn still open in state.json was interrupted by a crash or a kill:
+	// show it at the end of the chat with a Continue button instead of
+	// leaving the person to guess why the last answer stops mid-way.
+	if state, err := session.LoadState(st.Dir()); err == nil && state != nil && state.Open {
+		t := newTurn(false)
+		t.note = ui.NewSignal(interruptedNotice(state))
+		t.outcome = ui.NewSignal(string(outcomeInterrupted))
+		out = append(out, t)
+	}
+	// A plan still marked running in the chat's orchestration folder was cut
+	// off by the restart: mark it interrupted once and say so in the chat.
+	for _, note := range markInterruptedOrchestrations(st.Dir()) {
+		t := newTurn(false)
+		t.note = ui.NewSignal(note)
+		out = append(out, t)
+	}
+	// Background commands cut off by the restart are named once too.
+	for _, note := range taskInterruptionNotices(st.Dir()) {
+		t := newTurn(false)
+		t.note = ui.NewSignal(note)
 		out = append(out, t)
 	}
 	return out

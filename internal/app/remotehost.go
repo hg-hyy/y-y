@@ -13,6 +13,7 @@ import (
 	"yy/internal/platform"
 	"yy/internal/relayclient"
 	"yy/internal/remote"
+	"yy/internal/resilience"
 	"yy/internal/transcript"
 	"yy/internal/yyhome"
 )
@@ -225,19 +226,8 @@ func (h *appRemoteHost) Ask(ctx context.Context, req remote.AskRequest, io remot
 	var err error
 	a.onUI(func() {
 		if req.SessionID != "" {
-			for _, cv := range a.convs.Peek() {
-				if cv != nil && cv.sid == req.SessionID {
-					c = cv
-					break
-				}
-			}
-			if c == nil {
-				err = errors.New("chat not found in the remote workspace")
-				return
-			}
-			if !sameDir(a.conversationRoot(c), ws) {
-				c = nil
-				err = errors.New("chat not found in the remote workspace")
+			c, err = a.remoteConversation(req.SessionID)
+			if err != nil {
 				return
 			}
 			return
@@ -261,6 +251,62 @@ func (h *appRemoteHost) Ask(ctx context.Context, req remote.AskRequest, io remot
 	return remote.AskResult{SessionID: c.sid, Queued: queued}, nil
 }
 
+// remoteConversation finds the chat sid in the remote workspace. Callers run
+// it on the window thread.
+func (a *app) remoteConversation(sid string) (*conversation, error) {
+	if sid == "" {
+		return nil, errors.New("session_id is required")
+	}
+	ws := a.remoteWorkspaceRoot(a.cfgCopy())
+	for _, cv := range a.convs.Peek() {
+		if cv == nil || cv.sid != sid {
+			continue
+		}
+		if !sameDir(a.conversationRoot(cv), ws) {
+			break
+		}
+		return cv, nil
+	}
+	return nil, errors.New("chat not found in the remote workspace")
+}
+
+// clipRunes caps text to at most n runes, ending with an ellipsis when it
+// was cut, so a remote event never carries a whole file or tool result.
+func clipRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+// remoteErrorEvent turns a turn error into the event the phone shows: a
+// rate-limited or quota answer carries a code and whether a retry can help,
+// so the phone offers a retry or a model switch instead of only printing
+// the text.
+func remoteErrorEvent(err error) remote.Event {
+	ev := remote.Event{Type: remote.EventError, Err: err.Error()}
+	low := strings.ToLower(ev.Err)
+	quota := false
+	for _, n := range quotaNeedles {
+		if strings.Contains(low, n) {
+			quota = true
+			break
+		}
+	}
+	switch {
+	case quota:
+		ev.Code = remote.ErrCodeQuota
+	case strings.Contains(low, "429") || strings.Contains(low, "rate limit") || strings.Contains(low, "too many requests"):
+		ev.Code = remote.ErrCodeRateLimit
+		ev.Retryable = true
+	case resilience.Transient(ev.Err):
+		ev.Code = remote.ErrCodeTransient
+		ev.Retryable = true
+	}
+	return ev
+}
+
 // beginRemoteSend starts a turn for a remote yy_ask. It mirrors beginSendIn
 // but carries the remote turn io on the run context and never steals the
 // desktop's current chat (D9). When the chat already has a turn running the
@@ -278,6 +324,7 @@ func (a *app) beginRemoteSend(c *conversation, text string, io remote.TurnIO) (q
 			return false, remote.ErrBusy
 		}
 		a.remoteQueued[c.id] = &remoteQueued{prompt: text, io: io}
+		io.Publish(remote.Event{Type: remote.EventStatus, Phase: "queued", Text: "排队中：等当前任务结束后开始…"})
 		return true, nil
 	}
 	nameConversation(c, text)
@@ -291,6 +338,7 @@ func (a *app) beginRemoteSend(c *conversation, text string, io remote.TurnIO) (q
 	// The prompt is part of the turn's stream, so another device following
 	// the chat sees what was asked.
 	io.Publish(remote.Event{Type: remote.EventUser, Text: text})
+	io.Publish(remote.Event{Type: remote.EventStatus, Phase: "running", Text: "yy 正在处理…"})
 	mine.start = store.Len()
 	reply := a.newTurnIn(c, false)
 	reply.owner = mine
@@ -317,7 +365,7 @@ func (a *app) beginRemoteSend(c *conversation, text string, io remote.TurnIO) (q
 		ctx := remote.WithTurnIO(approval.WithNoAuto(runCtx), io)
 		if err := a.runTurn(ctx, reply, prompt, nil); err != nil && runCtx.Err() == nil {
 			a.fail(reply, err)
-			io.Publish(remote.Event{Type: remote.EventError, Err: err.Error()})
+			io.Publish(remoteErrorEvent(err))
 		}
 		io.Publish(remote.Event{Type: remote.EventTurnDone})
 	}()

@@ -54,8 +54,9 @@ The pieces live in the repository, not in this prompt:
   and the commands with their results (see `.github/pull_request_template.md`).
 - **Fail closed.** A check that cannot run is a failure, not a pass. If the
   risk tier cannot be computed, do not merge.
-- **Stop after two failed fixes** on the same step (verify, CI, review): make
-  the PR a draft, comment what failed, and tell the person.
+- **Stop after two failed fixes** on the same step (verify, CI, review): on the
+  third failure push what exists as a draft PR, comment the failing output on
+  the PR and the issue, and tell the person.
 - **The GitHub token is not yours to read.** Use `scripts/auto-pr/gh.py`; never
   `cat` the token file, never echo the token. The hook refuses both that and a
   high-risk merge.
@@ -70,12 +71,6 @@ shell commands, so the file is the reliable route inside yy). Repo: the
 
 `pr merge` itself refuses a high-risk PR and a PR whose checks are not green,
 so the rule does not depend on the caller remembering it.
-
-## Failure handling
-
-A failure in verify, CI or review gets one fix and re-run, a second fix and
-re-run, and on the third failure the loop stops: push what exists as a draft
-PR, comment the failing output on the PR and the issue, and tell the person.
 
 ## When not to use this
 

@@ -48,10 +48,24 @@ func maskedParts(parts []textPart, reveal bool) []ui.Span {
 // word-break: break-all does, so it wraps inside the bubble instead of
 // running past its edge; ordinary prose keeps its words whole.
 func (a *app) maskedText(text func() string, size float32, color s.Color) {
+	a.maskedTextMarked(text, nil, size, color)
+}
+
+// maskedTextMarked is maskedText with the words terms returns highlighted
+// in the text, as a prompt holds the match an opened search result marked.
+func (a *app) maskedTextMarked(text func() string, terms func() []string, size float32, color s.Color) {
 	reveal := ui.NewSignal(false)
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(4)).Children(func() {
 		ui.Spans(func() []ui.Span {
-			return maskedParts([]textPart{{text(), s.Of(s.FontSize(size), s.TextColor(color))}}, reveal.Get())
+			txt := text()
+			base := s.Of(s.FontSize(size), s.TextColor(color))
+			parts := []textPart{{text: txt, attr: base}}
+			if terms != nil {
+				if ts := terms(); len(ts) > 0 {
+					parts = highlightedTextParts(txt, ts, base)
+				}
+			}
+			return maskedParts(parts, reveal.Get())
 		}).Style(s.Shrink(1), s.BreakAll(func() bool { return hasOverlongToken(text()) }))
 		ui.Show(func() bool { return audit.HasSecret(text()) }, func() { a.secretEye(reveal) }, nil)
 	})

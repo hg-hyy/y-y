@@ -32,11 +32,11 @@ func writeTempCSV(t *testing.T, name, content string) string {
 }
 
 func TestTablePlatformTabRegistrationAndNarrowWindow(t *testing.T) {
-	if platform.TabTable != len(platform.PanelTabNames)-1 {
-		t.Fatalf("TabTable should be last tab: %d", platform.TabTable)
-	}
 	if platform.PanelTabNames[platform.TabTable] != "table" {
 		t.Fatalf("panel tab names missing table: %v", platform.PanelTabNames)
+	}
+	if platform.TabSide != len(platform.PanelTabNames)-1 || platform.PanelTabNames[platform.TabSide] != "side" {
+		t.Fatalf("side chat tab should be the last named tab: %d %v", platform.TabSide, platform.PanelTabNames)
 	}
 	w := platform.WindowConfig{PanelTab: "table"}
 	w = w.Normalized()

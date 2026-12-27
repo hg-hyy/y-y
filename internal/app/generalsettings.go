@@ -46,6 +46,12 @@ func (a *app) settingsGeneral() {
 		a.settingsInstructions()
 		a.settingsFollowUps()
 		a.settingsFileEdits()
+		settingsCard(tr("Diagnostics", "诊断"), func() {
+			settingsToggleRow(tr("Record model requests", "记录模型请求"), a.prefsUI().recordTraces)
+			ui.Text(tr("Off by default. On: every model request and response of a chat, tool results included, is written to model-traces.jsonl in its session folder; old records are dropped past the size cap.",
+				"默认关闭。开启后，每个聊天的完整模型请求与响应（含工具结果）写入其会话目录的 model-traces.jsonl，超出大小上限时丢弃最旧的记录。")).
+				Style(prefsHintStyle())
+		})
 		settingsSection(tr("Updates", "更新"), a.settingsUpdateSection)
 	})
 }

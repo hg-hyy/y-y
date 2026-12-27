@@ -84,8 +84,9 @@ func (a *app) restoreSessions() {
 			proj = p.id
 		}
 		a.convSeq++
+		convID := a.convSeq
 		restored = append(restored, &conversation{
-			id:             a.convSeq,
+			id:             convID,
 			sid:            info.ID,
 			proj:           proj,
 			wsDir:          restoredWorkspaceDir(info.ID, info.Meta.Cwd),
@@ -97,9 +98,13 @@ func (a *app) restoreSessions() {
 			worktreeBase:   restoredWorktreeBranch(info.ID, info.Meta.Worktree, info.Meta.WorktreeBase),
 			running:        ui.NewSignal(false),
 			finished:       ui.NewSignal(info.Meta.Turn > 0),
+			modelID:        info.Meta.ModelID,
 			meta:           info.Meta,
 			hasMeta:        true,
 		})
+		// Background commands do not outlive yy: a task still saved as
+		// running was cut off by the restart, so it comes back interrupted.
+		a.restoreTasks(info.Dir, info.ID, convID)
 	}
 	a.convs.Set(restored)
 	// The sidebar lists read the chats signal: wake it so the restored chats
@@ -141,7 +146,9 @@ func (a *app) fillMeta(c *conversation, m *transcript.Meta) {
 	m.WorktreeBase = c.worktreeBase
 	m.Side = c.side
 	m.Provider = "openai"
-	m.Model = a.cfg.Model
+	cfg := a.chatConfig(c)
+	m.Model = cfg.Model
+	m.ModelID = cfg.ActiveModel
 	if m.CreatedAt.IsZero() {
 		m.CreatedAt = c.began
 	}
@@ -182,9 +189,7 @@ func (a *app) clearChat() {
 		a.notice("/clear", tr("Stop the run first: /clear works on a chat at rest.", "请先停止正在运行的任务：/clear 只能用于空闲的聊天。"))
 		return
 	}
-	if sess := a.model.forgetSession(c.id); sess != nil && a.history != nil {
-		a.history.Unbind(sess)
-	}
+	a.forgetChatSession(c.id)
 	if st := a.ensureStore(c); st != nil {
 		st.Reset()
 		st.SetMeta(func(m *transcript.Meta) { a.fillMeta(c, m) })
@@ -274,6 +279,7 @@ func (a *app) forkChat() {
 		began:    time.Now(),
 		running:  ui.NewSignal(false),
 		finished: ui.NewSignal(info.Meta.Turn > 0),
+		modelID:  c.modelID,
 		meta:     info.Meta,
 		hasMeta:  true,
 	}

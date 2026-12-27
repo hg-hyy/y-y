@@ -8,6 +8,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"yy/internal/remote"
 )
 
 // RetryNotice is one wait before a retried model request. Attempt 0 means
@@ -54,11 +56,18 @@ func (a *app) withRetryNote(ctx context.Context, t *turn) (context.Context, func
 		})
 	}
 	ctx = context.WithValue(ctx, retryNoteKey{}, func(n RetryNotice) {
+		io := remote.TurnIOFrom(ctx)
 		if n.Attempt == 0 {
+			if io != nil {
+				io.Publish(remote.Event{Type: remote.EventStatus, Phase: "running", Text: "yy 正在处理…"})
+			}
 			clear()
 			return
 		}
 		msg := retryNoteText(n)
+		if io != nil {
+			io.Publish(remote.Event{Type: remote.EventStatus, Phase: "retrying", Text: msg})
+		}
 		last = msg
 		a.post(func() {
 			if t.note != nil {

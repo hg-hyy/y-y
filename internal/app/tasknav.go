@@ -49,6 +49,7 @@ func (a *app) locateCurrentChat() {
 	}
 	if a.chatFilter.Peek() != "" {
 		a.chatFilter.Set("")
+		a.cancelSidebarSearch()
 	}
 	turns := a.turns.Peek()
 	if len(turns) > 0 {

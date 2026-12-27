@@ -1,10 +1,10 @@
 name: Nightly
 
 # Runs the slow, advisory checks that are too costly or too noisy for every
-# push: the race detector on the Linux-relevant packages, short fuzz runs for
-# the red-line / charset parsers, and govulncheck. A failure here opens no PR
-# and blocks nothing; it is the early-warning signal for drift in the
-# toolchain, the module graph and the parsers.
+# push: the race detector on the Linux-relevant packages, a 6-minute fuzz run
+# for each red-line / shell / charset / path parser target, and govulncheck. A
+# failure here opens no PR and blocks nothing; it is the early-warning signal
+# for drift in the toolchain, the module graph and the parsers.
 
 on:
   schedule:
@@ -53,9 +53,9 @@ jobs:
           -count=1 -timeout 50m
 
   fuzz:
-    name: Fuzz seeds (short)
+    name: Fuzz (6m per target)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -67,13 +67,46 @@ jobs:
           cache: true
 
       - name: Fuzz policy red lines
-        run: go test ./internal/policy -run '^$' -fuzz '^FuzzExplain$' -fuzztime 60s
+        run: go test ./internal/policy -run '^$' -fuzz '^FuzzExplain$' -fuzztime 6m
 
       - name: Fuzz shell segments
-        run: go test ./internal/policy -run '^$' -fuzz '^FuzzShellSegments$' -fuzztime 60s
+        run: go test ./internal/policy -run '^$' -fuzz '^FuzzShellSegments$' -fuzztime 6m
 
       - name: Fuzz charset decode
-        run: go test ./internal/charset -run '^$' -fuzz '^FuzzDecode$' -fuzztime 60s
+        run: go test ./internal/charset -run '^$' -fuzz '^FuzzDecode$' -fuzztime 6m
+
+      - name: Fuzz sandbox path normalization
+        run: go test ./internal/sandbox -run '^$' -fuzz '^FuzzNormalizePath$' -fuzztime 6m
+
+  mutation:
+    name: Mutation probe (dsv, xlsx)
+    # Advisory like the rest of nightly: one run takes many minutes, so it is
+    # not part of the blocking CI. See docs/2026-12-27-mutation-baseline.md.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Mutation probe script tests
+        run: python3 scripts/test_mutation_probe.py
+
+      - name: Mutation probe
+        run: python3 scripts/mutation_probe.py --time-budget 1800 --json mutation-results.json
+
+      - name: Upload mutation results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-results
+          path: mutation-results.json
+          if-no-files-found: ignore
 
   vuln:
     name: govulncheck

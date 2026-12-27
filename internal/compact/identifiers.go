@@ -106,7 +106,7 @@ func identifiersBlock(msgs []*message.Message) string {
 func trimHandle(s string) string {
 	s = strings.TrimSpace(s)
 	s = strings.TrimLeft(s, "'\"`([{<")
-	s = strings.TrimRight(s, "'\"`).,;:!?)}]>")
+	s = strings.TrimRight(s, "'\"`).,;:!?}]>")
 	return s
 }
 

@@ -34,8 +34,16 @@ func (a *app) resend(t *turn) {
 		return
 	}
 	conv := t.conv
+	c := a.conversationOf(t)
+	if c == nil {
+		c = a.cur
+	}
+	if c == nil {
+		a.cancelEdit()
+		return
+	}
 	// Drop the turns after this one, then update the message in place.
-	a.turns.Update(func(ts []*turn) []*turn {
+	truncate := func(ts []*turn) []*turn {
 		out := make([]*turn, 0, len(ts))
 		for _, x := range ts {
 			out = append(out, x)
@@ -44,21 +52,20 @@ func (a *app) resend(t *turn) {
 			}
 		}
 		return out
-	})
+	}
+	if c != nil && c != a.cur {
+		c.turns = truncate(c.turns)
+	} else {
+		a.turns.Update(truncate)
+	}
 	t.text.Set(text)
 	t.began = time.Now()
 	a.cancelEdit()
 	// The agent's memory holds the answer we just threw away; start fresh.
-	if sess := a.model.forgetSession(conv); sess != nil && a.history != nil {
-		a.history.Unbind(sess)
-	}
-	c := a.conversationOf(t)
-	if c == nil {
-		c = a.cur
-	}
+	a.forgetChatSession(conv)
 	store := a.ensureStore(c)
 	if store == nil {
-		reply := a.newTurn(false)
+		reply := a.newTurnIn(c, false)
 		reply.err.Set(storeErrorText(c, tr("its transcript folder could not be opened.", "无法打开聊天记录文件夹。")))
 		reply.done.Set(true)
 		return
@@ -72,18 +79,26 @@ func (a *app) resend(t *turn) {
 		}
 		t.start = store.Len()
 	}
-	reply := a.newTurn(false)
+	reply := a.newTurnIn(c, false)
 	reply.store = store
 	reply.owner = t
 	prompt := a.firstPrompt(c, store, expandFileAtts(a.expandAtRefs(text), t.atts))
-	a.cur.busy = true
-	a.busy.Set(true)
+	// Mark the chat that owns this run as running, whether or not it is the
+	// one on show: its sidebar row shows the spinner instead of the done
+	// mark, and switching to it keeps the loading state.
+	c.busy = true
+	if c.running != nil {
+		c.running.Set(true)
+	}
 	a.running++
 	a.startTicker()
 	ctx, cancel := context.WithCancel(context.Background())
 	a.setCancel(c.id, cancel)
-	a.pinned = true
-	a.pinToEnd()
+	if c == a.cur {
+		a.busy.Set(true)
+		a.pinned = true
+		a.pinToEnd()
+	}
 	go func() {
 		defer cancel()
 		defer a.done(reply)

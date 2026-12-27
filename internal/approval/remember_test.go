@@ -70,7 +70,6 @@ func TestToolAllowedRuleSkipsDynamicTools(t *testing.T) {
 		{"write_file", `{}`, false},
 		{"mcp__srv__tool", `{}`, false},
 		{"run_skill_script", `{"scriptName":"x"}`, false},
-		{"run_script", `{"script":"return 1"}`, false},
 		{"browser_eval", `{"script":"1"}`, false},
 		{"skill_install", `{"name":"x"}`, false},
 		{"mcp_add", `{"name":"x"}`, false},

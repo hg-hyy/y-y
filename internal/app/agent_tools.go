@@ -284,9 +284,6 @@ func (a *app) tools() []tool.Tool {
 	if a.toolsOn("desktop_screenshot") {
 		list = append(list, desktopTools(a)...)
 	}
-	if a.toolsOn("run_script") {
-		list = append(list, runScriptTool(a))
-	}
 	if a.toolsOn("memory_read") {
 		list = append(list, a.memoryTools()...)
 		list = append(list, a.worklogTools()...)

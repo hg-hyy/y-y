@@ -39,7 +39,6 @@ func (a *app) openSettings() {
 	a.fToolBrowser.Set(a.cfg.toolGroupOn("browser"))
 	a.fToolDesktop.Set(a.cfg.toolGroupOn("desktop"))
 	a.fToolRemote.Set(a.cfg.toolGroupOn("remote"))
-	a.fToolScript.Set(a.cfg.toolGroupOn("script"))
 	a.fToolInstall.Set(a.cfg.toolGroupOn("install"))
 	a.fToolResearch.Set(a.cfg.toolGroupOn("research"))
 	a.fToolLibrary.Set(a.cfg.toolGroupOn("library"))
@@ -146,8 +145,6 @@ func (a *app) saveSettings() {
 	a.cfg.Tools.Desktop = &desktopOn
 	remoteOn := a.fToolRemote.Peek()
 	a.cfg.Tools.Remote = &remoteOn
-	scriptOn := a.fToolScript.Peek()
-	a.cfg.Tools.Script = &scriptOn
 	installOn := a.fToolInstall.Peek()
 	a.cfg.Tools.Install = &installOn
 	researchOn := a.fToolResearch.Peek()

@@ -16,7 +16,7 @@ import (
 )
 
 // TestFetchTextAskRuleApprovalSemantics checks that an "ask" network rule is
-// refused without a dialog (bare ctx and run_script's dialog-free fetch) but
+// refused without a dialog (bare ctx) but
 // allowed once the person approved this call in the dialog or when the
 // caller resolved ask in unsafe mode, while "deny" is refused regardless.
 func TestFetchTextAskRuleApprovalSemantics(t *testing.T) {
@@ -74,17 +74,7 @@ func TestFetchTextAskRuleApprovalSemantics(t *testing.T) {
 		t.Fatalf("approved fetches hit the server %d times, want 2", got)
 	}
 
-	// 4. run_script's dialog-free wrapper refuses ask even inside an approved
-	// run_script call context (outer approval must not leak into script URLs).
-	ctxScript := WithFetchAskPromptRequired(approval.WithPersonApproval(WithFetchAskAllowed(context.Background()), true))
-	if _, err := FetchText(ctxScript, srv.URL); err == nil || !strings.Contains(err.Error(), "(ask)") {
-		t.Fatalf("run_script-style FetchText on ask host: err = %v, want (ask) refusal", err)
-	}
-	if got := hits.Load(); got != 2 {
-		t.Fatalf("script fetch leaked through ask rule, hits=%d want 2", got)
-	}
-
-	// 5. deny rules still refuse even with both approval markers present.
+	// 4. deny rules still refuse even with both approval markers present.
 	if err := guard.AddNetworkRule("127.0.0.1", "deny", "deny rule test"); err != nil {
 		t.Fatal(err)
 	}

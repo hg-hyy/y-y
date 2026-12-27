@@ -102,14 +102,14 @@ var IrreversiblePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bmkfs(\.\w+)?\b`),
 	regexp.MustCompile(`(?i)\bdd\s+[^\n]*of=/dev/`),
 	// Windows: format C: · diskpart · bcdedit · rd /s /q C:\ · del /f/s/q C:\*
-	regexp.MustCompile(`(?i)\bformat\s+[a-z]:(\W|$)`),
+	regexp.MustCompile(`(?i)\bformat\s+["']?[a-z]:(\W|$)`),
 	regexp.MustCompile(`(?i)\b(diskpart|bcdedit)\b`),
 	// PowerShell storage cmdlets wipe or reinitialize a disk/volume.
 	regexp.MustCompile(`(?i)\b(clear-disk|format-volume|initialize-disk|remove-partition)\b`),
 	regexp.MustCompile(`(?i)\b(rd|rmdir)\s+/s\s+/q\s+[a-z]:\\?(\W|$)`),
 	regexp.MustCompile(`(?i)\bdel\s+(/[fsq]\s*)+[a-z]:\\`),
 	// Shutdown/reboot: the session dies and unsaved work and approval state go with it.
-	regexp.MustCompile(`(?i)\b(shutdown|reboot|halt|poweroff)\b(\s|$)`),
+	regexp.MustCompile(`(?i)\b(shutdown|reboot|halt|poweroff)\b["'.]*(\s|$)`),
 	// The PowerShell shutdown cmdlets and the volume-level wipers: shadow copy
 	// deletion, free-space wipe, USN journal deletion.
 	regexp.MustCompile(`(?i)\b(stop-computer|restart-computer)\b`),

@@ -6,10 +6,54 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 
 	"yy/internal/applog"
 	"yy/internal/seal"
 )
+
+type Meta struct {
+	TranscriptSHA         string  `json:"transcript_sha"`
+	TranscriptEditPending bool    `json:"transcript_edit_pending"`
+	TranscriptEdits       int     `json:"transcript_edits"`
+	Turn                  int     `json:"turn"`
+	ModelCalls            int     `json:"model_calls"`
+	InputTokens           int64   `json:"input_tokens"`
+	OutputTokens          int64   `json:"output_tokens"`
+	CachedTokens          int64   `json:"cached_tokens"`
+	ReasoningTokens       int64   `json:"reasoning_tokens"`
+	LastContextTokens     int64   `json:"last_context_tokens"`
+	CostUSD               float64 `json:"cost_usd"`
+	CostMicros            int64   `json:"cost_micros,omitempty"`
+	CostKnown             bool    `json:"cost_known"`
+	ElapsedSeconds        float64 `json:"elapsed_s"`
+
+	// Session metadata, filled by the app when a chat is created or changed,
+	// so the list of chats comes back after a restart.
+	Title       string `json:"title,omitempty"`
+	ProjectPath string `json:"project_path,omitempty"`
+	Pinned      bool   `json:"pinned,omitempty"`
+	Provider    string `json:"provider,omitempty"`
+	Model       string `json:"model,omitempty"`
+	ModelID     string `json:"model_id,omitempty"` // configured model entry the chat talks to
+	Cwd         string `json:"cwd,omitempty"`
+	Trusted     bool   `json:"trusted"`
+	// Worktree is the git worktree this chat works in, when /worktree made
+	// one, WorktreeBranch the branch yy created for it and WorktreeBase the
+	// base it was created from (HEAD when none was named).
+	Worktree       string `json:"worktree,omitempty"`
+	WorktreeBranch string `json:"worktree_branch,omitempty"`
+	WorktreeBase   string `json:"worktree_base,omitempty"`
+	// Side marks a side chat: an ephemeral read-only conversation beside a
+	// main chat, deleted when it closes and never restored after a restart.
+	Side      bool      `json:"side,omitempty"`
+	CreatedAt time.Time `json:"created_at,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitempty"`
+	// Sig is the HMAC yy writes over the meta. A meta.json without a valid
+	// signature was rewritten by something other than yy: its path and trust
+	// fields are dropped on read.
+	Sig string `json:"sig,omitempty"`
+}
 
 // SetMeta changes the meta under the store's lock and writes meta.json.
 func (s *Store) SetMeta(fn func(*Meta)) {

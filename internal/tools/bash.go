@@ -19,8 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"golang.org/x/text/encoding/simplifiedchinese"
-
+	"yy/internal/charset"
 	"yy/internal/ossandbox"
 	"yy/internal/procjob"
 )
@@ -376,49 +375,6 @@ func blockNetworkEnv() []string {
 	}
 }
 
-// sandboxSpec builds the spec for one sandboxed command: the command's
-// folder and the process-wide sandbox temp root (stable, so the probe result
-// is cached), plus a fresh per-command temp folder that inherits the root's
-// Low label and is removed when the command ends. The credential folders in
-// the home directory are hidden from the command.
-func sandboxSpec(dir string) (ossandbox.Spec, string, error) {
-	if dir == "" {
-		wd, err := os.Getwd()
-		if err != nil {
-			return ossandbox.Spec{}, "", fmt.Errorf("could not find the command's folder: %w", err)
-		}
-		dir = wd
-	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return ossandbox.Spec{}, "", fmt.Errorf("could not find the command's folder: %w", err)
-	}
-	root, err := sandboxTempRoot()
-	if err != nil {
-		return ossandbox.Spec{}, "", fmt.Errorf("could not make the sandbox temp folder: %w", err)
-	}
-	tmp, err := os.MkdirTemp(root, "cmd-")
-	if err != nil {
-		return ossandbox.Spec{}, "", fmt.Errorf("could not make the command's temp folder: %w", err)
-	}
-	return ossandbox.Spec{Writable: []string{abs, root}, Hidden: ossandbox.DefaultHidden()}, tmp, nil
-}
-
-var (
-	sandboxTmpOnce sync.Once
-	sandboxTmpDir  string
-	sandboxTmpErr  error
-)
-
-// sandboxTempRoot is the one temp folder the sandbox makes writable for the
-// life of the process; per-command folders are made inside it.
-func sandboxTempRoot() (string, error) {
-	sandboxTmpOnce.Do(func() {
-		sandboxTmpDir, sandboxTmpErr = os.MkdirTemp("", "yy-sandbox-")
-	})
-	return sandboxTmpDir, sandboxTmpErr
-}
-
 // Run executes the command and returns the text the model sees: a status
 // line, the combined output, and stderr marked. A non-zero exit is a normal
 // result, not an error. A command that times out is stopped with its child
@@ -492,7 +448,7 @@ func decodeOutput(data []byte) string {
 	if utf8.Valid(data) {
 		return string(data)
 	}
-	if out, err := simplifiedchinese.GB18030.NewDecoder().Bytes(data); err == nil {
+	if out, err := charset.GB18030Decode(data); err == nil {
 		return string(out)
 	}
 	return string(data)

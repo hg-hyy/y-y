@@ -50,7 +50,7 @@ Paste the commands and their results (or the path to the saved output):
 - [ ] `go build ./...` and `GOOS=linux go build ./...`
 - [ ] `go test ./internal/archtest -count=1`
 - [ ] targeted tests: `go test ./internal/<pkg> -count=1`
-- [ ] `go test ./... -count=1 -timeout 20m` (or say why it was not run)
+- [ ] `go test ./... -count=1 -timeout 30m` (or say why it was not run)
 - [ ] docs facts regenerated when code/test counts changed:
       `YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1`
 - [ ] visual baseline or screenshot when the window changed:

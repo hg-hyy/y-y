@@ -5,11 +5,37 @@ import (
 	"time"
 )
 
+// defaultRemoteListen is what the remote server binds when the listen field
+// is empty: every interface on the default port, so a phone on the same
+// network can reach it. Remote access itself stays off by default; a fresh
+// config only listens after the person turns it on. A loopback address is
+// still allowed when typed on purpose (this computer only, or through the
+// relay).
+const defaultRemoteListen = "0.0.0.0:8765"
+
+// legacyRemoteListen is the loopback default older versions filled in and
+// saved; loadConfig treats it as unset so the pairing QR stops pointing the
+// phone at its own loopback.
+const legacyRemoteListen = "127.0.0.1:8765"
+
+// migrateRemoteListen clears the old default loopback listen address saved by
+// older versions: a pairing QR code built from it sent the phone to its own
+// 127.0.0.1 and the phone refused the connection. A loopback address picked on
+// purpose on another port is left alone. It reports whether config.json has to
+// be rewritten.
+func migrateRemoteListen(cfg *config, rewrite bool) bool {
+	if strings.TrimSpace(cfg.Remote.Listen) == legacyRemoteListen {
+		cfg.Remote.Listen = ""
+		return true
+	}
+	return rewrite
+}
+
 // remoteConfig is the remote-control setting: off by default; a non-loopback
 // listen address needs a certificate or the auto-generated self-signed one.
 type remoteConfig struct {
 	Enabled *bool `json:"enabled,omitempty"`
-	// Listen is host:port; empty means 127.0.0.1:8765.
+	// Listen is host:port; empty means 0.0.0.0:8765.
 	Listen string `json:"listen,omitempty"`
 	// Workspace is the one folder remote chats and tools are limited to;
 	// empty means the default workspace (~/.yy/workspace).
@@ -40,7 +66,7 @@ func (r remoteConfig) listen() string {
 	if v := strings.TrimSpace(r.Listen); v != "" {
 		return v
 	}
-	return "127.0.0.1:8765"
+	return defaultRemoteListen
 }
 
 func (r remoteConfig) workspace() string { return strings.TrimSpace(r.Workspace) }

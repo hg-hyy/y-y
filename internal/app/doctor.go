@@ -33,6 +33,9 @@ func (a *app) doctorCommand(cmd string) {
 		window = compact.DefaultWindowTokens
 	}
 	add(fmt.Sprintf(tr("Model: %s (context window %d)", "模型：%s（上下文窗口 %d）"), a.cfg.Model, window))
+	if hint := modelDeprecationHint(a.cfg.Model); hint != "" {
+		add(hint)
+	}
 	if a.cfg.ReasoningEffort != "" {
 		add(tr("Reasoning effort: ", "思考强度：") + a.cfg.ReasoningEffort)
 	}
@@ -98,9 +101,6 @@ func (a *app) doctorCommand(cmd string) {
 	add(fmt.Sprintf(tr("Scheduled prompts: %d (%d on)", "定时任务：%d（启用 %d）"), len(a.schedules), enabled))
 	add(tr("Sessions: ", "会话目录：") + a.sessionRoot())
 	add(tr("File history: ", "文件历史：") + tools.DefaultHistoryDir())
-	files, bytes := tools.ScriptStoreUsage(scriptStoreRoot())
-	add(fmt.Sprintf(tr("Script store: %d files, %s (max %s)", "脚本存储：%d 个文件，%s（上限 %s）"),
-		files, humanSize(bytes), humanSize(tools.ScriptMaxStoreBytes)))
 	trusted, total := 0, 0
 	if a.projects != nil {
 		for _, p := range a.projects.Peek() {

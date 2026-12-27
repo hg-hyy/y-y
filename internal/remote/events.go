@@ -145,7 +145,11 @@ func (h *hub) page(turn string, since int) (TurnPage, bool) {
 	page := TurnPage{Done: log.done, Next: since}
 	if len(log.events) > 0 {
 		first := log.events[0].Seq
-		if since+1 < first {
+		// Reset only when events the caller may have seen are gone: a cursor
+		// before the retained window, or a trimmed turn read from the start.
+		// Sequence numbers are global, so a fresh turn's first event is
+		// usually past 1 without anything having been dropped.
+		if (since > 0 && since+1 < first) || (since == 0 && log.dropped > 0) {
 			page.Reset = true
 		}
 		for _, ev := range log.events {

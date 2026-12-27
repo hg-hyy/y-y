@@ -106,7 +106,6 @@ var toolTexts = map[string][2]string{
 	"worklog_write":      {"Append one work-log entry for a finished task: task and result required; decisions, dead_ends, environment, open, cost are one short line each (entry under 1 KB).", "为完成的任务追加一条工作日志：task 和 result 必填；decisions、dead_ends、environment、open、cost 各一行短文本（每条不超过 1 KB）"},
 	"ssh":                {"Run a shell command on a remote host over SSH (host key checked).", "通过 SSH 在远程主机上执行 shell 命令（校验主机密钥）"},
 	"ssh_file":           {"Read, write or list a remote path over SFTP (op: read/write/list).", "通过 SFTP 读取、写入或列出远程路径（op：read/write/list）"},
-	"run_script":         {"Run a read-only JavaScript snippet (read, search, fetch, store, load, print); only its output returns.", "运行只读 JavaScript 片段（read、search、fetch、store、load、print），仅返回其输出"},
 	"skill_install":      {"Install a skill from SKILL.md text into the user's skills folder.", "根据 SKILL.md 文本把技能安装到用户技能目录"},
 	"mcp_add":            {"Add a stdio or HTTP MCP server to config.json (replaces same name).", "向 config.json 添加 stdio 或 HTTP MCP 服务（同名则替换）"},
 	"research":           {"Delegate a research question to a read-only subagent with its own context; it reads files, memory or the web and returns a report. It cannot write files, run commands or ask the user.", "把调研问题交给只读子代理（独立上下文）；它可读取文件、记忆或网页并返回报告，不能写文件、执行命令或询问用户"},
@@ -131,8 +130,6 @@ func toolGroupName(g toolsurface.Group) [2]string {
 		return [2]string{"Memory", "记忆"}
 	case "remote":
 		return [2]string{"Remote (SSH)", "远程 (SSH)"}
-	case "script":
-		return [2]string{"Script", "脚本"}
 	case "install":
 		return [2]string{"Install", "安装"}
 	case "research":
@@ -160,8 +157,6 @@ func (a *app) toolGroupSignal(name string) *ui.Signal[bool] {
 		return a.fMemory
 	case "remote":
 		return a.fToolRemote
-	case "script":
-		return a.fToolScript
 	case "install":
 		return a.fToolInstall
 	case "research":
@@ -178,7 +173,7 @@ func fullToolConfig() config {
 	flag := func() *bool { v := true; return &v }
 	return config{Tools: toolConfig{
 		Browser: flag(), Desktop: flag(), Memory: flag(), Remote: flag(),
-		Script: flag(), Install: flag(), Research: flag(), Library: flag(),
+		Install: flag(), Research: flag(), Library: flag(),
 	}}
 }
 

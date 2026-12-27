@@ -62,3 +62,18 @@ func TestDeadLetterPanelShowsUnfinishedActions(t *testing.T) {
 		t.Fatal("the panel stayed after being hidden")
 	}
 }
+
+// TestUnfinishedDeadLettersSkipsSchemaRejections checks a dead letter kept
+// for an argument schema rejection (a call that never ran) is left out of the
+// panel, while a real uncertain outcome stays.
+func TestUnfinishedDeadLettersSkipsSchemaRejections(t *testing.T) {
+	entries := []resilience.Entry{
+		{CallID: "c1", Tool: "bash", Reason: `side-effecting call failed transiently and was not retried: Error: validation error: validating root: unexpected additional properties ["timeout"]`},
+		{CallID: "c2", Tool: "read_file", Reason: "read-only call failed transiently after retries: Error: validation error: validating root: missing required property \"path\""},
+		{CallID: "c3", Tool: "bash", Reason: "an earlier run started this call and its outcome is unknown"},
+	}
+	got := unfinishedDeadLetters(entries)
+	if len(got) != 1 || got[0].CallID != "c3" {
+		t.Fatalf("unfinishedDeadLetters = %+v, want only c3", got)
+	}
+}

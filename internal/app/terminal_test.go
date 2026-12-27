@@ -88,6 +88,15 @@ func waitClosed(t *testing.T, term *terminal.Terminal, what string) {
 	}
 }
 
+// termEchoed reports whether text shows up twice in a terminal: in the
+// echoed command line and in its output. The terminal wraps long lines, which
+// breaks the echoed command across lines, so line breaks are dropped before
+// counting.
+func termEchoed(term *terminal.Terminal, text string) bool {
+	joined := strings.NewReplacer("\r", "", "\n", "").Replace(term.Text())
+	return strings.Count(joined, text) >= 2
+}
+
 // TestPanelTerminal opens the terminal from the panel's tab: the shell
 // starts in the default workspace, runs what is typed, keeps running while
 // another tab shows, and ends when its tab closes.
@@ -117,7 +126,7 @@ func TestPanelTerminal(t *testing.T) {
 	tt.Type("echo yy-terminal-ok")
 	tt.Key(0, ui.KeyEnter)
 	waitTerm(t, tt, "the command's output", func() bool {
-		return strings.Count(term.Text(), "yy-terminal-ok") >= 2
+		return termEchoed(term, "yy-terminal-ok")
 	})
 
 	// A file the shell writes lands in the chat's folder: the working
@@ -148,7 +157,7 @@ func TestPanelTerminal(t *testing.T) {
 	tt.Type("echo yy-second-ok")
 	tt.Key(0, ui.KeyEnter)
 	waitTerm(t, tt, "a command after returning", func() bool {
-		return strings.Count(term.Text(), "yy-second-ok") >= 2
+		return termEchoed(term, "yy-second-ok")
 	})
 
 	// The program ending is noted on its tab.

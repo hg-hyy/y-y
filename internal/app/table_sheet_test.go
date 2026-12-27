@@ -5,10 +5,14 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/dsv"
+	"yy/internal/xlsx"
 )
 
 func writeTempXLSX(t *testing.T, name string, files map[string]string) string {
@@ -308,5 +312,183 @@ func TestTableOpenDialogPathRoutesXlsxReadOnly(t *testing.T) {
 	}
 	if len(h.tabs.Peek()) != 2 || !h.activeTab().readOnly || h.activeTab().path != filepath.Clean(second) {
 		t.Fatalf("openTableBytes xlsx did not open a read-only tab: tabs=%d active=%+v", len(h.tabs.Peek()), h.activeTab())
+	}
+}
+
+func gridRows(tb *tableTab) [][]string {
+	out := [][]string{append([]string(nil), tb.doc.Header...)}
+	for _, r := range tb.doc.Rows {
+		out = append(out, append([]string(nil), r.Cells...))
+	}
+	return out
+}
+
+func TestTableReadOnlyXlsxSaveAsCSVAndTSV(t *testing.T) {
+	a, h := tableTestApp(t)
+	rows := `<row r="1"><c r="A1" t="inlineStr"><is><t>名称</t></is></c><c r="B1" t="inlineStr"><is><t>备注</t></is></c></row>` +
+		`<row r="2"><c r="A2" t="inlineStr"><is><t>苹果</t></is></c><c r="B2" t="inlineStr"><is><t>line1&#10;line2</t></is></c></row>` +
+		`<row r="3"><c r="A3" t="inlineStr"><is><t>带"引号"</t></is></c><c r="B3" t="inlineStr"><is><t>ok</t></is></c></row>`
+	path := writeTempXLSX(t, "book.xlsx", testBookFiles(rows, testNotesRows))
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.openFile(path)
+	tb := h.activeTab()
+	if tb == nil || !tb.readOnly {
+		t.Fatalf("xlsx tab is not read-only: %+v", tb)
+	}
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
+	if _, ok := tt.Find("Save as"); !ok {
+		t.Fatalf("Save as button missing for a read-only workbook: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("Export Excel"); !ok {
+		t.Fatalf("Export Excel button missing for a read-only workbook: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("Save"); ok {
+		t.Fatal("Save button shown for a read-only workbook")
+	}
+	want := gridRows(tb)
+	dir := t.TempDir()
+	for _, tc := range []struct{ name, ext string }{{"copy.csv", ".csv"}, {"copy.tsv", ".tsv"}} {
+		dst := filepath.Join(dir, tc.name)
+		if !h.saveAsPath(tb, dst) {
+			t.Fatalf("saveAsPath(%s) failed: %s", tc.name, tb.notice)
+		}
+		data, err := os.ReadFile(dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := dsv.Parse(data, tc.ext)
+		if err != nil {
+			t.Fatalf("parse %s: %v", tc.name, err)
+		}
+		got := [][]string{doc.Header}
+		for _, r := range doc.Rows {
+			got = append(got, r.Cells)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%s rows = %d, want %d: %q", tc.name, len(got), len(want), got)
+		}
+		for i := range want {
+			if !slices.Equal(got[i], want[i]) {
+				t.Fatalf("%s row %d = %q, want %q", tc.name, i, got[i], want[i])
+			}
+		}
+	}
+	// The workbook is never a Save As target, and the open file stays untouched.
+	outXlsx := filepath.Join(dir, "out.xlsx")
+	if h.saveAsPath(tb, outXlsx) {
+		t.Fatal("read-only Save As wrote an .xlsx file")
+	}
+	if _, err := os.Stat(outXlsx); !os.IsNotExist(err) {
+		t.Fatalf("rejected Save As left a file behind: %v", err)
+	}
+	if h.saveAsPath(tb, path) {
+		t.Fatal("read-only Save As wrote over the workbook")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("workbook bytes changed after Save As")
+	}
+	if !tb.readOnly || tb.dirty || tb.timer != nil || h.hasUnsaved() || tb.path != filepath.Clean(path) || len(tb.cellSlots) != 0 {
+		t.Fatalf("read-only tab state changed after Save As: readOnly=%v dirty=%v timer=%v path=%q", tb.readOnly, tb.dirty, tb.timer, tb.path)
+	}
+}
+
+func TestTableExportXlsxRoundTrip(t *testing.T) {
+	a, h := tableTestApp(t)
+	csvPath := writeTempCSV(t, "items.csv", "名称,备注\n苹果,\"line1\nline2\"\n\"带\"\"引号\"\"\",ok\n")
+	a.openFile(csvPath)
+	tb := h.activeTab()
+	if tb == nil || tb.readOnly {
+		t.Fatalf("csv tab is not editable: %+v", tb)
+	}
+	out := filepath.Join(t.TempDir(), "exported.xlsx")
+	if !h.exportExcelPath(tb, out) {
+		t.Fatalf("export csv failed: %s", tb.notice)
+	}
+	if tb.path != filepath.Clean(csvPath) || tb.readOnly {
+		t.Fatalf("export changed the csv tab: path=%q readOnly=%v", tb.path, tb.readOnly)
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, err := xlsx.Open(data)
+	if err != nil {
+		t.Fatalf("Open exported workbook: %v", err)
+	}
+	if len(book.Sheets) != 1 || book.Sheets[0].Name != "items" {
+		t.Fatalf("exported sheets = %+v, want one named items", book.Sheets)
+	}
+	want := gridRows(tb)
+	got := book.Sheets[0].Rows
+	if len(got) != len(want) {
+		t.Fatalf("exported rows = %d, want %d: %q", len(got), len(want), got)
+	}
+	for i := range want {
+		if !slices.Equal(got[i], want[i]) {
+			t.Fatalf("exported row %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+	// A read-only workbook exports its current sheet, and exporting never
+	// overwrites the open workbook.
+	xlsxPath := writeTempXLSX(t, "book.xlsx", testBookFiles(testSalesRows, testNotesRows))
+	before, err := os.ReadFile(xlsxPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.openFile(xlsxPath)
+	ro := h.activeTab()
+	if ro == nil || !ro.readOnly {
+		t.Fatalf("xlsx tab is not read-only: %+v", ro)
+	}
+	roOut := filepath.Join(t.TempDir(), "book-copy.xlsx")
+	if !h.exportExcelPath(ro, roOut) {
+		t.Fatalf("export xlsx failed: %s", ro.notice)
+	}
+	roData, err := os.ReadFile(roOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roBook, err := xlsx.Open(roData)
+	if err != nil {
+		t.Fatalf("Open exported xlsx: %v", err)
+	}
+	if len(roBook.Sheets) != 1 || roBook.Sheets[0].Name != "Sales" {
+		t.Fatalf("exported xlsx sheets = %+v, want one named Sales", roBook.Sheets)
+	}
+	roWant := gridRows(ro)
+	roGot := roBook.Sheets[0].Rows
+	if len(roGot) != len(roWant) || !slices.Equal(roGot[1], roWant[1]) || !slices.Equal(roGot[3], roWant[3]) {
+		t.Fatalf("exported xlsx rows = %q, want %q", roGot, roWant)
+	}
+	if h.exportExcelPath(ro, xlsxPath) {
+		t.Fatal("export overwrote the open workbook")
+	}
+	after, err := os.ReadFile(xlsxPath)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("workbook bytes changed after refused export")
+	}
+	// The exported workbook opens as a read-only tab with the same cells.
+	a.openFile(out)
+	reopened := h.activeTab()
+	if reopened == nil || !reopened.readOnly || reopened.path != filepath.Clean(out) {
+		t.Fatalf("exported workbook did not reopen read-only: %+v", reopened)
+	}
+	reopenedRows := make([][]string, 0, len(reopened.doc.Rows))
+	for _, r := range reopened.doc.Rows {
+		reopenedRows = append(reopenedRows, r.Cells)
+	}
+	if len(reopenedRows) != len(want) {
+		t.Fatalf("reopened exported rows = %q, want %q", reopenedRows, want)
+	}
+	for i := range want {
+		if !slices.Equal(reopenedRows[i], want[i]) {
+			t.Fatalf("reopened exported row %d = %q, want %q", i, reopenedRows[i], want[i])
+		}
 	}
 }

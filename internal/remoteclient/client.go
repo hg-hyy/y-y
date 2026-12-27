@@ -36,6 +36,13 @@ var (
 	ErrUnauthorized = errors.New("this device was removed or its token expired: pair again")
 	ErrBadBaseURL   = errors.New("the desktop address must be host:port, as 192.168.1.3:8765")
 	ErrBadRelay     = errors.New("relay access needs both a relay address (host:port) and the desktop's 43-character host key")
+	// Pairing failures the phone can explain and act on: the code expired or
+	// was already used, wrong codes locked pairing, another phone is pairing
+	// right now, or the code did not match.
+	ErrPairExpired = errors.New("the pairing code expired or was already used")
+	ErrPairLocked  = errors.New("too many wrong codes: pairing is locked for a while")
+	ErrPairBadCode = errors.New("wrong pairing code")
+	ErrPairBusy    = errors.New("another pairing is in progress")
 )
 
 // Options configures a Client.
@@ -300,7 +307,7 @@ func (c *Client) Pair(ctx context.Context, code, name, platform string) (PairRes
 	defer res.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
 	if res.StatusCode != http.StatusOK {
-		return PairResult{}, errors.New(errorText(data, res.StatusCode))
+		return PairResult{}, pairError(res.StatusCode, data)
 	}
 	var out struct {
 		DeviceID string   `json:"device_id"`
@@ -352,14 +359,7 @@ func (c *Client) session(ctx context.Context) (*mcp.ClientSession, error) {
 	if c.token == "" || c.devID == "" {
 		return nil, ErrNotPaired
 	}
-	base := http.RoundTripper(c.tr)
-	if c.tr == nil {
-		base = c.http.Transport
-		if base == nil {
-			base = http.DefaultTransport
-		}
-	}
-	rt := &authRT{c: c, base: base, dev: c.devID, token: c.token}
+	rt := &authRT{c: c, base: c.roundTripper(), dev: c.devID, token: c.token}
 	hc := &http.Client{Transport: rt}
 	tr := &mcp.StreamableClientTransport{Endpoint: c.base + "/mcp", HTTPClient: hc}
 	cl := mcp.NewClient(&mcp.Implementation{Name: "yy-remote-android", Version: "0.2.0"}, nil)
@@ -424,17 +424,10 @@ func (c *Client) RevokeSelf(ctx context.Context) error {
 	if id == "" {
 		return ErrNotPaired
 	}
-	base := http.RoundTripper(c.tr)
-	if base == nil {
-		base = c.http.Transport
-		if base == nil {
-			base = http.DefaultTransport
-		}
-	}
 	c.mu.Lock()
 	dev, tok := c.devID, c.token
 	c.mu.Unlock()
-	hc := &http.Client{Transport: &authRT{c: c, base: base, dev: dev, token: tok}, Timeout: c.timeout}
+	hc := &http.Client{Transport: &authRT{c: c, base: c.roundTripper(), dev: dev, token: tok}, Timeout: c.timeout}
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.base+"/devices/"+id, nil)
 	if err != nil {
 		return err

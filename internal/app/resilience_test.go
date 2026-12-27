@@ -214,6 +214,37 @@ func TestSideEffectNotRetriedOnTransient(t *testing.T) {
 	}
 }
 
+// TestValidationFailureIsNotDeadLettered checks an argument schema rejection
+// is an ordinary error: the call is not retried and leaves no dead letter, so
+// the unfinished-actions panel does not show a call that never ran, even when
+// the rejected property is named "timeout".
+func TestValidationFailureIsNotDeadLettered(t *testing.T) {
+	const rejected = `Error: validation error: validating root: unexpected additional properties ["timeout"]`
+	for _, c := range []struct{ tool, args string }{
+		{"bash", `{"command":"go test ./...","timeout":30}`},
+		{"read_file", `{"path":"a.txt","timeout":30}`},
+	} {
+		var delays []time.Duration
+		a := &app{resilience: recordSleep(&delays)}
+		led, ctx := openTestLedger(t)
+		executed := 0
+		next := func(context.Context) (any, error) {
+			executed++
+			return rejected, nil
+		}
+		res := callThroughResilience(t, a, nil, ctx, "c1", c.tool, c.args, next)
+		if executed != 1 || len(delays) != 0 {
+			t.Errorf("%s: executed=%d delays=%v; want one attempt and no retry", c.tool, executed, delays)
+		}
+		if res != rejected {
+			t.Errorf("%s: result = %v, want the rejection unchanged", c.tool, res)
+		}
+		if entries, _ := led.DeadLetters(); len(entries) != 0 {
+			t.Errorf("%s: dead letters = %+v, want none for a rejected call", c.tool, entries)
+		}
+	}
+}
+
 // TestSideEffectReplaySkipsSecondExecution checks a repeated call id returns
 // the recorded outcome and does not run the tool again, even with different
 // arguments.

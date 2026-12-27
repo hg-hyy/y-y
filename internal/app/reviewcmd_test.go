@@ -49,14 +49,21 @@ func TestReviewOpensReadOnlySideChat(t *testing.T) {
 	before := len(main.store.ItemsCopy())
 
 	a.reviewCommand("/review", "tests concurrency")
-	if a.cur == nil || !a.cur.side {
-		t.Fatalf("review did not open the side chat: %+v", a.cur)
+	if a.cur != main {
+		t.Fatalf("/review took the main chat's place in the middle: %+v", a.cur)
 	}
-	if a.cur.sideParent != main.id {
-		t.Fatalf("review chat parent = %d, want %d", a.cur.sideParent, main.id)
+	side := a.sideFor(main)
+	if side == nil || !side.side {
+		t.Fatalf("review did not open the side chat: %+v", side)
 	}
-	waitTurnDone(t, tt, a, 2)
-	if got := lastReplyText(a); got != "review answer" {
+	if side.sideParent != main.id {
+		t.Fatalf("review chat parent = %d, want %d", side.sideParent, main.id)
+	}
+	if sideBound(a) != side || !a.panel.Peek() || a.panelTab.Peek() != tabSide {
+		t.Fatalf("the review chat is not docked in the Chat tab: bound=%v panel=%v tab=%d", sideBound(a) == side, a.panel.Peek(), a.panelTab.Peek())
+	}
+	waitSideDone(t, tt, a, 2)
+	if got := sideLastReply(a); got != "review answer" {
 		t.Fatalf("review reply = %q, want review answer", got)
 	}
 	body := fm.bodyAt(1)

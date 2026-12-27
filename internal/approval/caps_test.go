@@ -67,7 +67,6 @@ func TestToolCapsTable(t *testing.T) {
 		{"ssh_file", `{"host":"h","op":"read","path":"/x"}`, CapFSRead | CapNet},
 		{"ssh_file", `{"host":"h","op":"write","path":"/x"}`, CapFSWrite | CapNet},
 		{"run_skill_script", `{"scriptName":"x"}`, CapExec},
-		{"run_script", `{"script":"1"}`, CapExec},
 		{"skill_install", `{"name":"x"}`, CapFSWrite | CapExec},
 		{"mcp_add", `{"name":"x"}`, CapFSWrite | CapExec},
 		{"desktop_mouse", `{"action":"move"}`, CapScreen},
@@ -169,8 +168,6 @@ func TestDecideCallTable(t *testing.T) {
 		{"mcp auto", Auto, "mcp__srv__tool", `{}`, Ask},
 		{"mcp network", AskAll, "mcp__srv__tool", `{}`, Ask},
 		{"mcp unsafe", Unsafe, "mcp__srv__tool", `{}`, Allow},
-		{"run script auto", Auto, "run_script", `{"script":"1"}`, Ask},
-		{"run script unsafe", Unsafe, "run_script", `{"script":"1"}`, Allow},
 		{"skill install network", AskAll, "skill_install", `{"name":"x"}`, Ask},
 		{"mcp add always", AskAll, "mcp_add", `{"name":"x"}`, Ask},
 
@@ -307,7 +304,7 @@ func TestRememberKeyGranularity(t *testing.T) {
 	if RememberKey("ssh", `{"host":"a","command":"ls"}`) == RememberKey("ssh", `{"host":"b","command":"ls"}`) {
 		t.Error("two ssh hosts got the same key")
 	}
-	for _, name := range []string{"mcp__srv__tool", "run_script", "run_skill_script", "browser_eval", "skill_install", "mcp_add", "ssh_file", "desktop_mouse"} {
+	for _, name := range []string{"mcp__srv__tool", "run_skill_script", "browser_eval", "skill_install", "mcp_add", "ssh_file", "desktop_mouse"} {
 		if k := RememberKey(name, `{"script":"1"}`); k != "" {
 			t.Errorf("RememberKey(%s) = %q, want empty", name, k)
 		}

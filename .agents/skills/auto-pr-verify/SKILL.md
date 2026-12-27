@@ -10,20 +10,14 @@ not run is a failure, not a pass. Never paste a result you did not see.
 
 ## Checks (fast to slow)
 
+Run the repository gates from `AGENTS.md` (single authority for the command
+list): first `python -B scripts/verify_fast.py` (gofmt, vet, archtest and the
+changed packages), then the builds and the full suite:
+
 ```bash
-gofmt -l internal/ cmd/                                  # must print nothing
-go vet ./internal/... ./cmd/...
 go build ./...
 GOOS=linux go build ./...
-go test ./internal/archtest -count=1                      # D0-D12, budgets, facts, deps
-go test ./internal/<changed pkg> -count=1                 # targeted
-```
-
-Then the full suite (internal/app takes 3-6 minutes; run it in the background
-if the tool supports it and wait for the result):
-
-```bash
-go test ./... -count=1 -timeout 20m
+go test ./... -count=1 -timeout 30m
 ```
 
 Conditional checks:
@@ -31,11 +25,10 @@ Conditional checks:
 - **Code or test line counts changed** (any `internal/**/*.go` edit):
   ```bash
   YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1
-  go test ./internal/archtest -count=1
   ```
-- **Docs changed** (`docs/`): registry `as_of` must be a commit in this repo,
-  the doc must be registered and listed in `docs/README.md`, `handover-log.md`
-  is append-only. `go test ./internal/archtest -count=1` enforces all of it.
+- **Docs changed** (`docs/`): registration, README listing, `as_of` and
+  append-only are enforced by `internal/archtest` (already in
+  `verify_fast.py`).
 - **Window/UI changed**:
   ```bash
   YY_GOLDEN=1 go test ./internal/app -run '^TestGolden$' -count=1
@@ -48,10 +41,9 @@ Conditional checks:
 
 ## On failure
 
-Fix the cause, rerun the failed check and the ones after it. At most two
-fix rounds per failure; on the third failure stop: leave the branch as it is
-(or a draft PR), report the exact failing output to the person, and do not
-claim the work is done.
+Follow the failure rule in the auto-pr skill: fix the cause and rerun the
+failed check and the ones after it; never claim a check passed without its
+output.
 
 ## Evidence table
 

@@ -126,7 +126,7 @@ func (a *app) enqueueNext(c *conversation, text string, atts []*attachment) int 
 
 // sessionPendingTexts is the session's injection queue as plain strings.
 func (a *app) sessionPendingTexts(c *conversation) []string {
-	sess := a.model.getSession(c.id)
+	sess := a.chatModel(c).getSession(c.id)
 	if sess == nil {
 		return nil
 	}
@@ -147,7 +147,7 @@ func (a *app) sessionPendingTexts(c *conversation) []string {
 // order: the framework drains that queue on each model call, so it holds
 // exactly the steers not yet picked up.
 func (a *app) syncPending(c *conversation) {
-	sess := a.model.getSession(c.id)
+	sess := a.chatModel(c).getSession(c.id)
 	if sess == nil {
 		return
 	}
@@ -175,7 +175,7 @@ func (a *app) syncQueueOf(c *conversation) {
 	if len(injectIdx) == 0 {
 		return
 	}
-	sess := a.model.getSession(c.id)
+	sess := a.chatModel(c).getSession(c.id)
 	if sess == nil {
 		return
 	}
@@ -247,7 +247,7 @@ func (a *app) injectQueued(c *conversation, id int) bool {
 	if c.queue[idx].kind == queueInject {
 		return true
 	}
-	if a.model.getSession(c.id) == nil {
+	if a.chatModel(c).getSession(c.id) == nil {
 		a.toast(tr("The run has not started yet: try again in a moment.", "任务还没开始：请稍等片刻再试。"))
 		return false
 	}
@@ -381,7 +381,7 @@ func (a *app) clearQueue(c *conversation) {
 			a.removeTurnOf(c, c.queue[i].bubble)
 		}
 	}
-	if sess := a.model.getSession(c.id); sess != nil {
+	if sess := a.chatModel(c).getSession(c.id); sess != nil {
 		sess.Delete(pendingInjectedKey)
 	}
 	if len(c.queue) == 0 {
@@ -404,7 +404,7 @@ func (a *app) settleQueue(c *conversation) {
 		return
 	}
 	a.demoteInjects(c)
-	if sess := a.model.getSession(c.id); sess != nil {
+	if sess := a.chatModel(c).getSession(c.id); sess != nil {
 		sess.Delete(pendingInjectedKey)
 	}
 	a.startNextQueued(c)

@@ -68,8 +68,20 @@ set "OUT=dist\%NAME%"
 set "BUILD=dist\mygo-build"
 
 echo ==^> go tool mygo build (windows-amd64)
+rem mygo build passes its own ldflags to `go build`; the only way in for
+rem -gcflags is GOFLAGS. It disables inlining, which drops ~3.3 MB of
+rem duplicated inlined code and its function metadata from yy.exe.
+rem nethttpomithttp2 drops the bundled HTTP/2 client and server (~0.5 MB);
+rem yy talks HTTP/1.1 to model APIs and its remote page server. It is set
+rem after the tests above so they still run the normal build.
 set "MYGO_LDFLAGS=-X yy/internal/app.Version=%VERSION%"
-"%GO%" tool mygo build -version "%VERSION%" -o "%BUILD%"
+set "GOFLAGS=-gcflags=all=-l -tags=nethttpomithttp2"
+rem -max-size is a budget in MiB: yy.exe is 49.997 MiB after the 0.2.2 size
+rem pass (zopfli-compressed embedded DLL and assets, recompressed icons, no
+rem HTTP/2, GB18030 tables without x/text), so 50 is the cap the user asked
+rem for and fails the build as soon as the binary grows past it.
+"%GO%" tool mygo build -version "%VERSION%" -max-size 50 -o "%BUILD%"
+set "GOFLAGS="
 if errorlevel 1 (
   echo release failed: mygo build failed
   exit /b 1

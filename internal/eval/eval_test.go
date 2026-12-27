@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"yy/internal/toolsurface"
 )
 
 func TestCheck(t *testing.T) {
@@ -116,26 +118,33 @@ func TestFingerprint(t *testing.T) {
 // fingerprint, and the running build's identity fills every part.
 func TestFingerprintCoversImplementation(t *testing.T) {
 	cases := []Case{{ID: "a", Prompt: "first"}}
-	base := implInfo{Go: "go1.27.5", Platform: "windows/amd64", Tools: "tools-1", Deps: "deps-1"}
-	fp := fingerprintWith(cases, "m", "p", "", base)
+	base := implInfo{Go: "go1.27.5", Platform: "windows/amd64", Tools: "tools-1", Schema: 1, Deps: "deps-1"}
+	fp := fingerprintWith(cases, "m", "p", "", "", base)
 	if len(fp) != 16 {
 		t.Fatalf("fingerprint length = %d, want 16", len(fp))
 	}
 	variants := map[string]implInfo{
-		"go version": {Go: "go1.28.0", Platform: base.Platform, Tools: base.Tools, Deps: base.Deps},
-		"platform":   {Go: base.Go, Platform: "linux/amd64", Tools: base.Tools, Deps: base.Deps},
-		"tool table": {Go: base.Go, Platform: base.Platform, Tools: "tools-2", Deps: base.Deps},
-		"deps":       {Go: base.Go, Platform: base.Platform, Tools: base.Tools, Deps: "deps-2"},
+		"go version":  {Go: "go1.28.0", Platform: base.Platform, Tools: base.Tools, Schema: base.Schema, Deps: base.Deps},
+		"platform":    {Go: base.Go, Platform: "linux/amd64", Tools: base.Tools, Schema: base.Schema, Deps: base.Deps},
+		"tool table":  {Go: base.Go, Platform: base.Platform, Tools: "tools-2", Schema: base.Schema, Deps: base.Deps},
+		"tool schema": {Go: base.Go, Platform: base.Platform, Tools: base.Tools, Schema: 2, Deps: base.Deps},
+		"deps":        {Go: base.Go, Platform: base.Platform, Tools: base.Tools, Schema: base.Schema, Deps: "deps-2"},
 	}
 	for name, v := range variants {
-		if got := fingerprintWith(cases, "m", "p", "", v); got == fp {
+		if got := fingerprintWith(cases, "m", "p", "", "", v); got == fp {
 			t.Errorf("a changed %s kept the fingerprint %s", name, got)
 		}
 	}
-	if got := fingerprintWith(cases, "m", "p", "judge-a", base); got == fp {
+	if got := fingerprintWith(cases, "m", "p", "", "", base); got != fp {
+		t.Error("the same inputs gave two fingerprints")
+	}
+	if got := fingerprintWith(cases, "m", "p", "", "2026-12", base); got == fp {
+		t.Error("a pinned model version kept the fingerprint")
+	}
+	if got := fingerprintWith(cases, "m", "p", "", "judge-a", base); got == fp {
 		t.Error("a judge model kept the fingerprint")
 	}
-	if got := fingerprintWith(cases, "m", "p", "judge-a", base); got != fingerprintWith(cases, "m", "p", "judge-a", base) {
+	if got := fingerprintWith(cases, "m", "p", "", "judge-a", base); got != fingerprintWith(cases, "m", "p", "", "judge-a", base) {
 		t.Error("the same inputs gave two fingerprints")
 	}
 	if FingerprintFor(cases, "m", "p", "judge-a") == FingerprintFor(cases, "m", "p", "judge-b") {
@@ -146,7 +155,8 @@ func TestFingerprintCoversImplementation(t *testing.T) {
 		t.Fatalf("implementationInfo = %+v, want Go, platform and a 16-char tool hash", impl)
 	}
 	// The tool table hash is the full surface's names in mount order.
-	if toolSurfaceHash() != toolSurfaceHash() || toolSurfaceHash() == "" {
+	h1, h2 := toolSurfaceHash(), toolSurfaceHash()
+	if h1 != h2 || h1 == "" {
 		t.Fatal("toolSurfaceHash is not a stable non-empty hash")
 	}
 }
@@ -822,5 +832,77 @@ func TestCheckTranscriptNotContains(t *testing.T) {
 	ok, detail := Check(c, Outcome{Transcript: "head MIDDLE-SECRET tail"})
 	if ok || !strings.Contains(detail, `transcript must not contain "MIDDLE-SECRET"`) {
 		t.Fatalf("Check = %v %q, want the transcript ban failure", ok, detail)
+	}
+}
+
+// TestBaselinePerModelVersionKeepsRollback checks the version governance
+// flow: a run records the model version and tool schema version it was made
+// under; switching the pinned version gets its own fingerprint and baseline,
+// so an old baseline cannot judge the new version; rolling back to the old
+// version finds its baseline again and still flags a regression against it.
+func TestBaselinePerModelVersionKeepsRollback(t *testing.T) {
+	cases := []Case{{ID: "a", Prompt: "first", Expect: Expect{FinalContains: []string{"ok"}}}}
+	pass := RunnerFunc(func(context.Context, Case) (Outcome, error) {
+		return Outcome{Final: "ok"}, nil
+	})
+	fail := RunnerFunc(func(context.Context, Case) (Outcome, error) {
+		return Outcome{Final: "no"}, nil
+	})
+	run := func(version string, r Runner, base *BaselineRun) Report {
+		return Run(context.Background(), cases, r, Options{
+			Model: "m", ModelVersion: version, PromptVersion: "p", Baseline: base,
+		})
+	}
+	v1 := run("2026-11", pass, nil)
+	v2 := run("2026-12", pass, nil)
+	if v1.Fingerprint == v2.Fingerprint {
+		t.Fatal("switching the pinned model version kept the fingerprint")
+	}
+	if v1.ModelVersion != "2026-11" || v1.ToolSchema != toolsurface.SchemaVersion {
+		t.Fatalf("v1 report = %+v, want model_version 2026-11 and tool_schema %d", v1, toolsurface.SchemaVersion)
+	}
+	if v1.Fingerprint == Fingerprint(cases, "m", "p") {
+		t.Fatal("a run with a pinned model version shares the unpinned fingerprint")
+	}
+
+	base := &BaselineFile{Runs: map[string]BaselineRun{}}
+	now := time.Unix(1000, 0)
+	base.Record(v1, now)
+	recorded := base.Lookup(v1.Fingerprint)
+	if recorded == nil || recorded.ModelVersion != "2026-11" || recorded.ToolSchema != toolsurface.SchemaVersion {
+		t.Fatalf("recorded baseline = %+v", recorded)
+	}
+	if base.Lookup(v2.Fingerprint) != nil {
+		t.Fatal("the new model version shares the old version's baseline")
+	}
+
+	// A failing run on the new version is not judged against the old
+	// baseline: it is a plain fail, not a regression, and the old baseline is
+	// untouched.
+	badV2 := run("2026-12", fail, recorded)
+	if badV2.Failed != 1 || badV2.Regressed != 0 {
+		t.Fatalf("v2 failing run: failed %d regressed %d, want 1 and 0", badV2.Failed, badV2.Regressed)
+	}
+	// Rolling back to the old version finds its baseline again: a passing run
+	// matches it and a failing one is reported as regressed against it.
+	back := run("2026-11", pass, base.Lookup(v1.Fingerprint))
+	if back.Fingerprint != v1.Fingerprint || back.Passed != 1 || back.Regressed != 0 {
+		t.Fatalf("rollback run = %+v, want the v1 fingerprint passing", back)
+	}
+	regressed := run("2026-11", fail, base.Lookup(v1.Fingerprint))
+	if regressed.Regressed != 1 || regressed.Failed != 0 {
+		t.Fatalf("rollback failing run: failed %d regressed %d, want 0 and 1", regressed.Failed, regressed.Regressed)
+	}
+	if got := base.Lookup(v1.Fingerprint); got == nil || got.ModelVersion != "2026-11" {
+		t.Fatalf("rollback lost the v1 baseline: %+v", got)
+	}
+
+	// Recording the new version keeps both runs side by side.
+	base.Record(v2, now)
+	if len(base.Runs) != 2 {
+		t.Fatalf("baseline runs = %d, want 2", len(base.Runs))
+	}
+	if base.Lookup(v1.Fingerprint) == nil || base.Lookup(v2.Fingerprint) == nil {
+		t.Fatal("recording the new version dropped the old baseline")
 	}
 }

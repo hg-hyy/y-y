@@ -14,14 +14,13 @@ type toolConfig struct {
 	// Web gives the model fetch_url and web_search; unset means on, so only
 	// false turns them off.
 	Web *bool `json:"web,omitempty"`
-	// Browser, Desktop, Memory, Remote, Script, Install, Research and
-	// Library are the optional tool groups (see internal/toolsurface); unset
-	// takes the group default.
+	// Browser, Desktop, Memory, Remote, Install, Research and Library are
+	// the optional tool groups (see internal/toolsurface); unset takes the
+	// group default.
 	Browser  *bool `json:"browser,omitempty"`
 	Desktop  *bool `json:"desktop,omitempty"`
 	Memory   *bool `json:"memory,omitempty"`
 	Remote   *bool `json:"remote,omitempty"`
-	Script   *bool `json:"script,omitempty"`
 	Install  *bool `json:"install,omitempty"`
 	Research *bool `json:"research,omitempty"`
 	Library  *bool `json:"library,omitempty"`
@@ -96,8 +95,6 @@ func (c config) toolGroupSwitch(name string) *bool {
 		return c.memorySwitch()
 	case "remote":
 		return c.Tools.Remote
-	case "script":
-		return c.Tools.Script
 	case "install":
 		return c.Tools.Install
 	case "research":
@@ -132,8 +129,6 @@ func (c *config) enableToolGroups(names []string) {
 			c.Tools.Memory = &on
 		case "remote":
 			c.Tools.Remote = &on
-		case "script":
-			c.Tools.Script = &on
 		case "install":
 			c.Tools.Install = &on
 		case "research":
@@ -161,8 +156,6 @@ func (c *config) disableToolGroups(names []string) {
 			c.Memory.Enabled = &off
 		case "remote":
 			c.Tools.Remote = &off
-		case "script":
-			c.Tools.Script = &off
 		case "install":
 			c.Tools.Install = &off
 		case "research":
@@ -182,7 +175,6 @@ func (c config) surfaceOptions(windows, mcp bool) toolsurface.Options {
 		Desktop:  c.toolGroupSwitch("desktop"),
 		Memory:   c.toolGroupSwitch("memory"),
 		Remote:   c.toolGroupSwitch("remote"),
-		Script:   c.toolGroupSwitch("script"),
 		Install:  c.toolGroupSwitch("install"),
 		Research: c.toolGroupSwitch("research"),
 		Library:  c.toolGroupSwitch("library"),

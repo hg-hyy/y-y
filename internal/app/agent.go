@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,12 +23,12 @@ import (
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 
+	"yy/internal/applog"
 	"yy/internal/approval"
 	"yy/internal/audit"
 	"yy/internal/compact"
 	"yy/internal/hooks"
 	"yy/internal/mcp"
-	"yy/internal/models"
 	"yy/internal/ossandbox"
 	"yy/internal/policy"
 	"yy/internal/prompt"
@@ -36,8 +37,8 @@ import (
 	"yy/internal/runtime"
 	"yy/internal/sandbox"
 	"yy/internal/tools"
+	"yy/internal/trace"
 	"yy/internal/transcript"
-	"yy/internal/yyhome"
 )
 
 // model is the agent yy talks to: one agent, and a session per chat, so that
@@ -55,6 +56,9 @@ type model struct {
 	// made for.
 	mcp    *mcp.Client
 	skills *agentskills.ContextProvider
+	// mcpTools are the MCP tools of the current agent, kept so a declared
+	// compensation can call one by name without listing the servers again.
+	mcpTools []tool.Tool
 	// memory is the optional file memory provider, closed with the agent.
 	memory *filememory.Provider
 	// todo is the optional todo list provider; the todo bar reads the
@@ -97,6 +101,7 @@ func (m *model) prepare(a *app) *agent.Agent {
 	readOnly := a.readOnlyOn() && !a.toolsMinimal()
 	list := a.tools()
 	var mcpClient *mcp.Client
+	var mcpFuncs []tool.Tool
 	var deferred []tool.Tool
 	if servers := enabledMCPServers(m.cfg.MCPServers); !readOnly && m.cfg.MCP.mountTools() && len(servers) > 0 {
 		mcpClient = mcp.NewClient(servers)
@@ -106,6 +111,9 @@ func (m *model) prepare(a *app) *agent.Agent {
 			// unlocks one server's group at a time through request_tools.
 			list = append(list, a.requestToolsTool(groups))
 			deferred = a.deferredMCPTools(groups)
+			for _, g := range groups {
+				mcpFuncs = append(mcpFuncs, g.Tools...)
+			}
 		}
 	}
 	var providers []agent.ContextProvider
@@ -216,55 +224,11 @@ func (m *model) prepare(a *app) *agent.Agent {
 	m.clampLearnedLimit()
 	m.window.Store(int64(modelWin))
 	m.mcp = mcpClient
+	m.mcpTools = mcpFuncs
 	m.skills = skillsProv
 	m.memory = memory
 	m.todo = todoProv
 	return m.agent
-}
-
-// modelWindow is the model's context window from the price table, or 0 when
-// the model is not listed.
-func modelWindow(name string) int {
-	return models.Load().ContextWindow(name)
-}
-
-// getWindow returns the model's context window. It does not take mu: the
-// sidebar meter asks for it on every render and tick, while a run starting
-// holds mu for the whole of prepare.
-func (m *model) getWindow() int {
-	return int(m.window.Load())
-}
-
-// memoryDir is where the file memory extension keeps its files:
-// %USERPROFILE%\.yy\memory.
-func memoryDir() (string, error) {
-	return yyhome.ResolveDir("memory")
-}
-
-// getCompactor returns the fallback summary built with the agent.
-func (m *model) getCompactor() *compact.Compactor {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.compactor
-}
-
-// closeResources ends what the last agent was built with: its MCP servers,
-// its skills provider and its file memory provider.
-func (m *model) closeResources() {
-	if m.mcp != nil {
-		_ = m.mcp.Close()
-		m.mcp = nil
-	}
-	if m.skills != nil {
-		_ = m.skills.Close()
-		m.skills = nil
-	}
-	if m.memory != nil {
-		_ = m.memory.Close()
-		m.memory = nil
-	}
-	m.compactor = nil
-	m.sideAgent = nil
 }
 
 // prepareSide returns the read-only agent the side chats run on: the main
@@ -485,7 +449,7 @@ func (a *app) workspace(ctx context.Context) tools.Workspace {
 	ws.Root = root
 	ws.Sandbox = mode
 	ws.History = tools.NewHistory(tools.DefaultHistoryDir())
-	ws.Reads = a.model.reads.forSession(ws.Session)
+	ws.Reads = a.defaultModel().reads.forSession(ws.Session)
 	ws.ExplicitOverwrite = approval.PersonApproved(ctx)
 	return ws
 }
@@ -505,15 +469,25 @@ func (a *app) osSandboxMode(mode sandbox.Mode) bool {
 	return mode == sandbox.WorkspaceWrite && ossandbox.Supported() && !a.evalNoOSSandbox
 }
 
+// shellFinder finds the shell executable; a variable so tests can count the
+// lookups.
+var shellFinder = tools.FindShell
+
 // shell returns the shell commands run in: the eval override when set, else
-// the default order (the PowerShell shells, then bash).
+// the default order (the PowerShell shells, then bash). The lookup is done
+// once per app: it walks PATH and probes install folders, and the context
+// meter asks for the shell on every chat switch.
 func (a *app) shell() (tools.Shell, error) {
-	if a.evalShell != "" {
-		if sh, err := tools.FindShell(a.evalShell); err == nil {
-			return sh, nil
+	a.shellOnce.Do(func() {
+		if a.evalShell != "" {
+			if sh, err := shellFinder(a.evalShell); err == nil {
+				a.shellSh, a.shellErr = sh, nil
+				return
+			}
 		}
-	}
-	return tools.FindShell("")
+		a.shellSh, a.shellErr = shellFinder("")
+	})
+	return a.shellSh, a.shellErr
 }
 
 // takeSnapshot and snapshotSkipped live in workspacesnapshot.go.
@@ -685,6 +659,9 @@ func (a *app) redlineRefused(ctx context.Context, call approval.Call, p *policy.
 // reports it here.
 func (a *app) toolInvoked(ctx context.Context, call approval.Call) {
 	a.auditEvent(ctx, audit.TypeTool, call.Name, "invoked", call.Label())
+	if tr := trace.From(ctx); tr != nil {
+		tr.StartKeyed(call.CallID, call.Name, trace.KindTool, map[string]string{"tool": call.Name})
+	}
 	lead, strong, tail := describeCall(call.Name, call.Arguments)
 	// A call the mode let run on its own is logged as such: the dialog's
 	// own answer was logged when it came, so that one is skipped.
@@ -751,6 +728,10 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 		trusted = f.trusted
 	}
 	auto := newAutoWorklog(t, prompt, trusted, root)
+	// A remote turn also streams its text, tool calls, artifacts and status
+	// to the phone.
+	io := remote.TurnIOFrom(ctx)
+	thinking := false
 	rc := &runContext{
 		conv:      t.conv,
 		sessionID: sessionID,
@@ -781,6 +762,12 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 				a.ids++
 				art.id = a.ids
 				a.addArtifact(t, art)
+				if io != nil {
+					io.Publish(remote.Event{
+						Type: remote.EventArtifact, Tool: tool, Path: art.path, Name: art.name,
+						Action: art.action, Size: art.size, Preview: clipRunes(art.preview, 400),
+					})
+				}
 				if a.cur != nil && a.cur.id == t.conv {
 					a.refreshDiff()
 				}
@@ -788,8 +775,6 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 		},
 	}
 	ctx = context.WithValue(ctx, runKey{}, rc)
-	// A remote turn also streams its text and tool calls to the phone.
-	io := remote.TurnIOFrom(ctx)
 	sink := runSink{
 		text: func(text string) {
 			auto.setText(text)
@@ -824,9 +809,14 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 			a.post(func() { a.endStep(t, callID); a.refreshTodos() })
 		},
 		think: func(full string) {
+			if io != nil && !thinking && strings.TrimSpace(full) != "" {
+				thinking = true
+				io.Publish(remote.Event{Type: remote.EventStatus, Phase: "thinking", Text: "yy 正在思考…"})
+			}
 			a.post(func() { a.setStepThink(t, full) })
 		},
 		resetThink: func() {
+			thinking = false
 			a.post(func() { a.resetStepThink(t) })
 		},
 		stepCall: func(callID, name, args string) {
@@ -834,6 +824,9 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 			a.post(func() { a.setStepCall(t, callID, name, args) })
 		},
 		stepResult: func(callID, result string) {
+			if io != nil {
+				io.Publish(remote.Event{Type: remote.EventToolResult, CallID: callID, Text: clipRunes(result, 300)})
+			}
 			a.post(func() { a.setStepResult(t, callID, result); a.refreshTodos() })
 		},
 		note: func(res compact.Result) {
@@ -864,6 +857,9 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 	// What the turn spent is the meta's delta across the run: every call it
 	// made, retries and continuations included.
 	t.usage = usageSince(before, t.store.MetaCopy(), time.Since(t.began))
+	if lim := t.lim.Load(); lim != nil {
+		t.usage.ModelMS, t.usage.ToolMS = lim.Durations()
+	}
 	return err
 }
 
@@ -879,10 +875,12 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	if rc != nil {
 		project = rc.project
 	}
-	cfg := a.cfgCopy()
+	convC := a.conversationByID(conv)
+	cfg := a.chatConfig(convC)
+	md := a.chatModel(convC)
 	// A side chat runs read-only on its own agent: no compaction, no
 	// snapshots, the side prompt and a five-minute wall clock.
-	sideConv := a.conversationByID(conv)
+	sideConv := convC
 	isSide := sideConv != nil && sideConv.side
 	compactionOn := cfg.Compaction.enabled() && !isSide
 	wallClock := cfg.Tools.maxTurn()
@@ -903,6 +901,11 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 	if compactionOn {
 		ctx = withMidTurnCompact(ctx, a.midTurnCompactor(conv, sideConv, sink))
 	}
+	// With the opt-in on, the chat's session folder rides the context so the
+	// model transport records each request and response beside its transcript.
+	if store != nil && cfg.recordModelTraces() {
+		ctx = withModelTraceTurn(ctx, store.Dir(), store.MetaCopy().Turn+1)
+	}
 	core := &runtime.Core{
 		Model:         cfg.Model,
 		CompactionOn:  compactionOn,
@@ -911,11 +914,11 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		Prepare: func(ctx context.Context) (*agent.Agent, *agent.Session, error) {
 			var ag *agent.Agent
 			if isSide {
-				ag = a.model.prepareSide(a)
+				ag = md.prepareSide(a)
 			} else {
-				ag = a.model.prepare(a)
+				ag = md.prepare(a)
 			}
-			sess, err := a.model.session(ctx, ag, conv)
+			sess, err := md.session(ctx, ag, conv)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -936,7 +939,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 			return a.compactHistory(ctx, a.conversationByID(conv), store, force, compactTriggerName(force))
 		},
 		CompactFailed: a.compactFailedToast,
-		LearnLimit:    a.model.learnLimit,
+		LearnLimit:    md.learnLimit,
 		Compacted: func(conv int, res compact.Result) {
 			// The note sits above the reply of the chat it belongs to; the
 			// toast says the same thing once for whoever is looking.
@@ -964,7 +967,7 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 			if rc := runFrom(ctx); rc != nil && rc.onLimits != nil {
 				rc.onLimits(lim)
 			}
-			return withTurnLimits(ctx, lim), lim
+			return withCompensations(withTurnLimits(ctx, lim), newCompState()), lim
 		},
 		UserMessage: func(p string, withAtts bool) *message.Message {
 			if !withAtts {
@@ -975,6 +978,14 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		Describe: describeCall,
 		Approver: desktopFocusAsk(ask),
 		Recover:  a.recoverNote,
+		ExportTrace: func(ctx context.Context, spans []trace.Span) {
+			if !cfg.Extensions.otel() {
+				return
+			}
+			if err := trace.ExportOTel(ctx, spans); err != nil {
+				applog.Printf("otel export failed: %v", err)
+			}
+		},
 		Plan: func(context.Context) string {
 			if a.planMode != nil && a.planMode.Peek() {
 				return "read-only plan mode"

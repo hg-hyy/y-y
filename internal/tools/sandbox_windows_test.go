@@ -177,3 +177,36 @@ func TestGitBashSandboxConflict(t *testing.T) {
 		}
 	}
 }
+
+// TestShellSandboxRecoversWhenTempRootIsRemoved checks a long-running yy
+// keeps running commands after something outside yy deletes the process-wide
+// sandbox temp root (a temp sweeper does this to an app left open): the next
+// command puts the same root back instead of failing every call from then on.
+func TestShellSandboxRecoversWhenTempRootIsRemoved(t *testing.T) {
+	sh, err := FindShell("")
+	if err != nil {
+		t.Skipf("no shell: %v", err)
+	}
+	root, err := sandboxTempRoot()
+	if err != nil {
+		t.Fatalf("sandbox temp root: %v", err)
+	}
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatalf("remove sandbox temp root: %v", err)
+	}
+	res, err := sh.Exec(context.Background(), ShellRun{
+		Command: "echo recovered",
+		Dir:     t.TempDir(),
+		Timeout: 60 * time.Second,
+		Sandbox: true,
+	})
+	if err != nil {
+		t.Fatalf("Exec after the temp root was removed: %v", err)
+	}
+	if !strings.Contains(res.Stdout, "recovered") {
+		t.Fatalf("stdout=%q stderr=%q, want the command's output", res.Stdout, res.Stderr)
+	}
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		t.Fatalf("the sandbox temp root was not put back: %v", err)
+	}
+}

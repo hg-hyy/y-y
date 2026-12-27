@@ -120,7 +120,7 @@ func RequiresApproval(name string) bool {
 // drive this computer's screen, mouse and keyboard outside the workspace
 // sandbox. Every mode but unsafe asks before running them.
 func externalTool(n string) bool {
-	return strings.HasPrefix(n, "mcp__") || n == "run_skill_script" || n == "run_script" || n == "browser_eval" ||
+	return strings.HasPrefix(n, "mcp__") || n == "run_skill_script" || n == "browser_eval" ||
 		n == "skill_install" || n == "mcp_add" || n == "ssh_file" || n == "request_tools" || policy.IsDesktopTool(n)
 }
 
@@ -233,8 +233,6 @@ func (c Call) label() string {
 		if s := oneLine(args["script"], 100); s != "" {
 			return "browser_eval " + s
 		}
-	case "run_script":
-		return scriptLabel(args)
 	case "ssh":
 		if host := args["host"]; host != "" {
 			label := "ssh " + oneLine(host, 80)
@@ -370,8 +368,6 @@ func (c Call) detail() string {
 			return "Runs this JavaScript in the right-panel browser: " + s
 		}
 		return "Runs JavaScript in the page shown in the right-panel browser."
-	case "run_script":
-		return scriptDetail(args)
 	case "ssh":
 		host := args["host"]
 		if host == "" {

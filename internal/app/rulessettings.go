@@ -137,8 +137,7 @@ func (a *app) userRuleCard(r sandbox.UserRule) {
 // count, opening onto its body.
 func ruleFold(title, summary string, open *ui.Signal[bool], body func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		var fold *ui.CollapsibleParts
-		fold = ui.CollapsibleBase(open)
+		fold := ui.CollapsibleBase(open)
 		fold.Trigger.Label(title).
 			Style(s.Width(s.Fill), s.Height(26), s.Align(s.Center), s.Gap(6), s.Cursor(s.CursorPointer)).
 			Children(func() {

@@ -33,7 +33,25 @@ type Event struct {
 	Multi      bool     `json:"multi,omitempty"`
 	Err        string   `json:"error,omitempty"`
 	At         string   `json:"at,omitempty"`
+	// Status events carry the turn phase and a line to show.
+	Phase string `json:"phase,omitempty"`
+	// Artifact events carry the file a tool wrote or edited.
+	Path    string `json:"path,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Action  string `json:"action,omitempty"`
+	Size    int64  `json:"size,omitempty"`
+	Preview string `json:"preview,omitempty"`
+	// Error events carry a code and whether a retry can help.
+	Code      string `json:"code,omitempty"`
+	Retryable bool   `json:"retryable,omitempty"`
 }
+
+// Error codes carried by Event.Code.
+const (
+	ErrCodeRateLimit = "rate_limit"
+	ErrCodeQuota     = "quota"
+	ErrCodeTransient = "transient"
+)
 
 // Event types the client reacts to.
 const (
@@ -41,14 +59,31 @@ const (
 	EventText            = "text_delta"
 	EventTextReset       = "text_reset"
 	EventToolCall        = "tool_call"
+	EventToolResult      = "tool_result"
 	EventToolEnd         = "tool_end"
 	EventApprovalRequest = "approval_request"
 	EventApprovalAnswer  = "approval_answer"
 	EventAskUser         = "ask_user_request"
 	EventAskUserAnswer   = "ask_user_answer"
+	EventStatus          = "status"
+	EventArtifact        = "artifact"
 	EventTurnDone        = "turn_done"
 	EventError           = "error"
 )
+
+// ModelInfo is one configured model entry a chat can switch to.
+type ModelInfo struct {
+	ID     string `json:"id"`
+	Name   string `json:"name,omitempty"`
+	Model  string `json:"model"`
+	Active bool   `json:"active,omitempty"`
+}
+
+// ModelsResult is what ListModels returns.
+type ModelsResult struct {
+	Models  []ModelInfo `json:"models"`
+	Current string      `json:"current"`
+}
 
 // TurnPage is what yy_turn returns.
 type TurnPage struct {
@@ -235,6 +270,20 @@ func (c *Client) Turn(ctx context.Context, turnID string, since int) (TurnPage, 
 	return page, nil
 }
 
+// TurnSession reads the events of the chat's latest turn after since: the
+// turn it is running, or the one waiting in the queue.
+func (c *Client) TurnSession(ctx context.Context, sessionID string, since int) (TurnPage, error) {
+	text, err := c.Call(ctx, "yy_turn", map[string]any{"session_id": sessionID, "since": since})
+	if err != nil {
+		return TurnPage{}, err
+	}
+	var page TurnPage
+	if err := json.Unmarshal([]byte(text), &page); err != nil {
+		return TurnPage{}, fmt.Errorf("yy_turn answer: %v", err)
+	}
+	return page, nil
+}
+
 // Approve answers a pending approval. Only the device that started the
 // turn may answer; there is no remember option.
 func (c *Client) Approve(ctx context.Context, approvalID string, allow bool) error {
@@ -276,6 +325,46 @@ func (c *Client) Screen(ctx context.Context) (ScreenResult, error) {
 		res.OrigHeight = res.Height
 	}
 	return res, nil
+}
+
+// ListModels lists the desktop's configured models and the entry the chat
+// sessionID (or a new chat when empty) talks to now.
+func (c *Client) ListModels(ctx context.Context, sessionID string) (ModelsResult, error) {
+	args := map[string]any{}
+	if sessionID != "" {
+		args["session_id"] = sessionID
+	}
+	text, err := c.Call(ctx, "yy_llm_list", args)
+	if err != nil {
+		return ModelsResult{}, err
+	}
+	var out ModelsResult
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		return ModelsResult{}, fmt.Errorf("yy_llm_list answer: %v", err)
+	}
+	return out, nil
+}
+
+// PickModel switches the chat sessionID (or the default for new chats when
+// empty) to the configured entry modelID and returns the desktop's label
+// for it.
+func (c *Client) PickModel(ctx context.Context, sessionID, modelID string) (string, error) {
+	args := map[string]any{"model_id": modelID}
+	if sessionID != "" {
+		args["session_id"] = sessionID
+	}
+	text, err := c.Call(ctx, "yy_llm_pick", args)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		OK      bool   `json:"ok"`
+		Current string `json:"current"`
+	}
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		return "", fmt.Errorf("yy_llm_pick answer: %v", err)
+	}
+	return out.Current, nil
 }
 
 // FormatTurns renders a turn count from yy_list_sessions' "N turns" field.

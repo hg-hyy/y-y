@@ -25,6 +25,10 @@ const (
 	outcomeTimedOut      = runtime.OutcomeTimedOut
 	outcomeToolBudget    = runtime.OutcomeToolBudget
 	outcomeAnnounced     = runtime.OutcomeAnnounced
+	// outcomeInterrupted marks a reply rebuilt from disk whose turn is still
+	// open in state.json (the process died mid-turn); it only exists on the
+	// rebuilt turn and offers Continue.
+	outcomeInterrupted = turnOutcome("interrupted")
 )
 
 // classifyTurn names how a finished turn ended.

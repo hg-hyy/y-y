@@ -98,7 +98,7 @@ func ToolCaps(name, argsJSON string) Capability {
 			return CapFSWrite | CapNet
 		}
 		return CapFSRead | CapNet
-	case n == "run_skill_script" || n == "run_script":
+	case n == "run_skill_script":
 		return CapExec
 	case n == "skill_install" || n == "mcp_add":
 		return CapFSWrite | CapExec

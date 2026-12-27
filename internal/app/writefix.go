@@ -73,8 +73,7 @@ func classifyWriteFailure(tool, path string, err error) (writeFix, bool) {
 	}
 	var denied *sandbox.Denied
 	if errors.As(err, &denied) {
-		return writeFix{class: "sandbox", hint: fmt.Sprintf(
-			"the path is outside the workspace folder: use a path inside it, or tell the user to open that folder as a project (or switch Sandbox mode in Settings › Security › Sandbox) to work there. Do not retry the same path.")}, true
+		return writeFix{class: "sandbox", hint: "the path is outside the workspace folder: use a path inside it, or tell the user to open that folder as a project (or switch Sandbox mode in Settings › Security › Sandbox) to work there. Do not retry the same path."}, true
 	}
 	var protected *sandbox.Protected
 	if errors.As(err, &protected) {

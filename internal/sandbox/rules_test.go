@@ -344,3 +344,18 @@ func TestDecideLinkWriteNotAllowedByPreset(t *testing.T) {
 		t.Errorf("workspace write through link = %s, want deny", d.Verdict)
 	}
 }
+
+// TestRulesetCachedPerRootAndEnvironment checks a ruleset is compiled once
+// for the same root, environment and user rules, and compiled afresh when
+// the environment the patterns expand against changes.
+func TestRulesetCachedPerRootAndEnvironment(t *testing.T) {
+	f := newRulesFixture(t)
+	rs1 := NewRuleset(f.root)
+	if rs2 := NewRuleset(f.root); rs2 != rs1 {
+		t.Fatal("NewRuleset rebuilt an unchanged ruleset instead of reusing the cached one")
+	}
+	t.Setenv("TEMP", t.TempDir())
+	if rs3 := NewRuleset(f.root); rs3 == rs1 {
+		t.Fatal("NewRuleset reused a ruleset compiled against another environment")
+	}
+}

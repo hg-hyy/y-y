@@ -105,6 +105,9 @@ func settingsIndex() []settingsSpot {
 	fileChanges := [2]string{"File changes", "文件修改"}
 	b.card(settingsGeneralTab, none, general, empty, fileChanges)
 	b.row(settingsGeneralTab, none, general, empty, fileChanges, [2]string{"Show file changes in steps", "在步骤中显示文件修改"})
+	diagnostics := [2]string{"Diagnostics", "诊断"}
+	b.card(settingsGeneralTab, none, general, empty, diagnostics)
+	b.row(settingsGeneralTab, none, general, empty, diagnostics, [2]string{"Record model requests", "记录模型请求"})
 	updates := [2]string{"Updates", "更新"}
 	b.card(settingsGeneralTab, none, general, empty, updates)
 	for _, t := range [][2]string{

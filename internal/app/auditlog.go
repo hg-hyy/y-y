@@ -13,6 +13,7 @@ import (
 
 	"yy/internal/audit"
 	"yy/internal/hooks"
+	"yy/internal/trace"
 	"yy/internal/yyhome"
 )
 
@@ -43,7 +44,11 @@ func (a *app) auditEvent(ctx context.Context, typ, tool, action, detail string) 
 	if rc := runFrom(ctx); rc != nil {
 		sid = rc.sessionID
 	}
-	a.auditWithSession(sid, typ, tool, action, detail)
+	tid := ""
+	if tr := trace.From(ctx); tr != nil {
+		tid = tr.ID()
+	}
+	appendAudit(sid, tid, typ, tool, action, detail)
 }
 
 // auditCurrent appends one event for the chat on show; call it on the main
@@ -57,7 +62,7 @@ func (a *app) auditCurrent(typ, tool, action, detail string) {
 }
 
 func (a *app) auditWithSession(sid, typ, tool, action, detail string) {
-	appendAudit(sid, typ, tool, action, detail)
+	appendAudit(sid, "", typ, tool, action, detail)
 }
 
 // auditEventFor appends one event with the session taken from ctx; it is the
@@ -67,16 +72,21 @@ func auditEventFor(ctx context.Context, typ, tool, action, detail string) {
 	if rc := runFrom(ctx); rc != nil {
 		sid = rc.sessionID
 	}
-	appendAudit(sid, typ, tool, action, detail)
+	tid := ""
+	if tr := trace.From(ctx); tr != nil {
+		tid = tr.ID()
+	}
+	appendAudit(sid, tid, typ, tool, action, detail)
 }
 
 // appendAudit writes one entry and logs a failure instead of failing the
 // tool call or the turn.
-func appendAudit(sid, typ, tool, action, detail string) {
+func appendAudit(sid, traceID, typ, tool, action, detail string) {
 	err := audit.Append(audit.Entry{
 		Time:    time.Now(),
 		Type:    typ,
 		Session: sid,
+		TraceID: traceID,
 		Tool:    tool,
 		Action:  action,
 		Detail:  detail,

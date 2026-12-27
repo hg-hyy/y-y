@@ -513,3 +513,72 @@ func TestDiffDetailFitsNarrowPanel(t *testing.T) {
 		prev = b.X + b.W
 	}
 }
+
+// TestHiddenDiffTabSkipsChangesOnChatSwitch checks that switching chats
+// while the Diff tab is not on show leaves the chat's kept changes for the
+// next time the tab opens, instead of reading them on every switch; the tab
+// reads them as soon as it shows, and shows the new chat's own changes.
+func TestHiddenDiffTabSkipsChangesOnChatSwitch(t *testing.T) {
+	dir := t.TempDir()
+	writeA, _ := json.Marshal(map[string]string{"path": "a.txt", "content": "hello world\n"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(writeA)}},
+		modelTurn{text: "wrote it"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendPrompt(t, tt, "write one file")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+	first := a.cur
+
+	orig := diffChangesLoader
+	defer func() { diffChangesLoader = orig }()
+	loads := 0
+	diffChangesLoader = func(sid, root string) []diffChange {
+		loads++
+		return orig(sid, root)
+	}
+
+	// The panel is closed: the switch must not read the changes.
+	a.newChat()
+	tt.Frame()
+	if loads != 0 {
+		t.Fatalf("switching chats read the Diff tab's changes %d time(s) with the panel closed", loads)
+	}
+	if !a.diffStale {
+		t.Fatal("the switch did not leave the Diff tab's changes for later")
+	}
+
+	// Opening the Changes tab reads them once and shows the new chat's own
+	// (empty) list.
+	a.panel.Set(true)
+	tt.Frame()
+	if err := tt.Click(tr("Changes", "改动")); err != nil {
+		t.Fatalf("click the Changes tab: %v", err)
+	}
+	tt.Frame()
+	if loads != 1 {
+		t.Fatalf("opening the Changes tab read the changes %d time(s), want 1", loads)
+	}
+	if a.diffStale {
+		t.Fatal("the Diff tab still marks its changes stale after opening")
+	}
+	if list := a.diffChanges.Peek(); len(list) != 0 {
+		t.Fatalf("the new chat's Diff tab shows %+v, want none", list)
+	}
+	if !tt.HasText(tr("No file changes recorded in this chat yet.", "当前聊天还没有文件修改记录。")) {
+		t.Fatalf("the new chat's Diff tab shows %q, want its empty state", tt.Texts())
+	}
+
+	// Switching back with the tab on show reads at once and lists the
+	// first chat's change.
+	a.openConversation(first)
+	tt.Frame()
+	if loads != 2 {
+		t.Fatalf("switching back with the Diff tab on show read the changes %d time(s), want 2", loads)
+	}
+	list := a.diffChanges.Peek()
+	if len(list) != 1 || list[0].Name != "a.txt" {
+		t.Fatalf("the first chat's Diff tab shows %+v, want a.txt", list)
+	}
+}

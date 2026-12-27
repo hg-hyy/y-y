@@ -49,6 +49,23 @@ func (h *fakeHost) Screen(context.Context) (remote.ScreenResult, error) {
 	return remote.ScreenResult{}, errors.New("not in tests")
 }
 
+func (h *fakeHost) Models(context.Context, string) (remote.ModelsResult, error) {
+	return remote.ModelsResult{Models: []remote.ModelInfo{
+		{ID: "m1", Name: "Fast", Model: "fast-1", Active: true},
+		{ID: "m2", Name: "Smart", Model: "smart-1"},
+	}, Current: "m1"}, nil
+}
+
+func (h *fakeHost) PickModel(_ context.Context, _, id string) (string, error) {
+	switch id {
+	case "m1":
+		return "Fast", nil
+	case "m2":
+		return "Smart", nil
+	}
+	return "", errors.New("unknown model")
+}
+
 func startServer(t *testing.T, mutate func(*remote.Options)) (*remote.Server, *fakeHost) {
 	t.Helper()
 	h := &fakeHost{}

@@ -37,6 +37,9 @@ type bgTask struct {
 	timedOut bool
 	// stopped is true when the person stopped it before it ended.
 	stopped bool
+	// interrupted is true when a restart cut the command off before it
+	// finished; its process died with the app and it never runs again.
+	interrupted bool
 	// err is why the command could not run at all.
 	err string
 	// output is the path of the saved output, "" when it could not be saved.
@@ -135,6 +138,7 @@ func (a *app) startBackgroundTask(ctx context.Context, in tools.BashInput) (stri
 		a.syncTasks()
 		a.startTicker()
 	})
+	a.persistTasks(task.sid)
 	maxChars := cfg.outputMaxChars()
 	go a.runBackgroundTask(taskCtx, bgCtx, task, sh, runner, ws.Root, in.Command, timeout, maxChars, a.osSandbox(ws))
 	// A command that starts a local server opens its page once it answers.
@@ -188,6 +192,7 @@ func (a *app) runBackgroundTask(taskCtx, bgCtx context.Context, task *bgTask, sh
 	snap := *task
 	a.taskMu.Unlock()
 	a.recordTaskEnd(snap)
+	a.persistTasks(snap.sid)
 	a.post(func() {
 		a.syncTasks()
 		a.notifyTaskDone(snap)
@@ -217,6 +222,8 @@ func taskState(t bgTask, now time.Time) string {
 	}
 	d := elapsed(t.started, t.doneAt)
 	switch {
+	case t.interrupted:
+		return tr("interrupted by a restart after ", "被重启中断，此前运行 ") + d
 	case t.stopped:
 		return tr("stopped after ", "已停止，运行 ") + d
 	case t.err != "":
@@ -369,6 +376,8 @@ func (a *app) stopTask(id int) {
 
 // dropTasksOfChat stops and forgets the background tasks of a deleted chat.
 func (a *app) dropTasksOfChat(convID int) {
+	var sids []string
+	seen := map[string]bool{}
 	a.taskMu.Lock()
 	kept := make([]*bgTask, 0, len(a.taskList))
 	for _, t := range a.taskList {
@@ -376,12 +385,19 @@ func (a *app) dropTasksOfChat(convID int) {
 			if !t.done && t.cancel != nil {
 				t.cancel()
 			}
+			if t.sid != "" && !seen[t.sid] {
+				seen[t.sid] = true
+				sids = append(sids, t.sid)
+			}
 			continue
 		}
 		kept = append(kept, t)
 	}
 	a.taskList = kept
 	a.taskMu.Unlock()
+	for _, sid := range sids {
+		a.persistTasks(sid)
+	}
 	a.post(a.syncTasks)
 }
 

@@ -3,15 +3,20 @@ package prompt
 import (
 	_ "embed"
 	"strings"
+
+	"yy/internal/packed"
 )
 
 // powerShellNoteMD is the PowerShell rules appended to the system
 // instructions when the bash tool runs in Windows PowerShell 5.1 or
 // pwsh 7. It lives as text next to this file so it can be edited without
-// touching Go code, and is embedded at build time.
+// touching Go code, and is embedded gzip-compressed at build time (run
+// scripts/pack_text.py after editing it).
 //
-//go:embed shell_powershell.md
-var powerShellNoteMD string
+//go:embed shell_powershell.md.gz
+var powerShellNoteGZ []byte
+
+var powerShellNoteMD = packed.Text("shell_powershell.md.gz", powerShellNoteGZ)
 
 // ShellNote returns the shell rules appended to the instructions for the
 // shell commands run in (tools.Shell.Name: "pwsh", "powershell.exe",

@@ -62,11 +62,16 @@ type diffViewKey struct {
 	Cmp    diffCompare
 }
 
+// diffChangesLoader reads a chat's kept changes for refreshDiff; a test
+// replaces it to count the reads a chat switch makes.
+var diffChangesLoader = loadDiffChanges
+
 // refreshDiff reads the changes of the Diff tab's source again and has the
 // diff viewer made anew with them: the chat's kept file changes, or the
 // read-only git diff of the source picked. The change on show stays
 // selected while it is still there; otherwise the first is.
 func (a *app) refreshDiff() {
+	a.diffStale = false
 	sid := ""
 	root := ""
 	if a.cur != nil {
@@ -82,7 +87,7 @@ func (a *app) refreshDiff() {
 	var list []diffChange
 	note := ""
 	if sel.src == srcChat {
-		list = loadDiffChanges(sid, root)
+		list = diffChangesLoader(sid, root)
 		var turns []*turn
 		if a.turns != nil {
 			turns = a.turns.Peek()

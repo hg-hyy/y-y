@@ -10,6 +10,7 @@ import (
 	"github.com/microsoft/agent-framework-go/agent"
 
 	"yy/internal/applog"
+	"yy/internal/mcp"
 	"yy/internal/resilience"
 )
 
@@ -148,8 +149,14 @@ func (a *app) callSideEffect(next func(context.Context) (any, error), ctx contex
 			return "Error: " + reason + "; it was not run again automatically. Check the workspace state before trying again.", nil
 		}
 	}
+	if key := resilience.IdempotencyKey(callID); key != "" {
+		// A retry of the same call id sends the same key to external systems
+		// that accept one (MCP _meta, HTTP Idempotency-Key).
+		ctx = mcp.WithIdempotencyKey(ctx, key)
+	}
 	res, err := next(ctx)
 	text := toolResultText(res, err)
+	failed := err != nil || isFailure(text)
 	transient := transientFailure(text)
 	if br != nil {
 		if transient {
@@ -161,12 +168,19 @@ func (a *app) callSideEffect(next func(context.Context) (any, error), ctx contex
 		}
 	}
 	if led != nil {
-		if cerr := led.Complete(callID, text, err != nil || isFailure(text), pol.Now()); cerr != nil {
+		if cerr := led.Complete(callID, text, failed, pol.Now()); cerr != nil {
 			applog.Printf("side-effect ledger outcome failed (%s): %v", callID, cerr)
 		}
 		if transient {
 			a.deadLetter(led, pol.Now(), callID, name, digest, "side-effecting call failed transiently and was not retried: "+brief(text))
 		}
+	}
+	if failed {
+		if note := a.runCompensations(ctx, name); note != "" && err == nil {
+			res = text + note
+		}
+	} else {
+		a.recordCompensation(ctx, name, callID, inv.Arguments)
 	}
 	return res, err
 }

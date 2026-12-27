@@ -77,7 +77,7 @@ func TestResearchToolPoolIsReadOnly(t *testing.T) {
 		t.Fatalf("subagent tools = %v, want %v", names, want)
 	}
 	for _, banned := range []string{"write_file", "edit_file", "bash", "research", "ask_user",
-		"run_script", "ssh", "ssh_file", "skill_install", "mcp_add"} {
+		"ssh", "ssh_file", "skill_install", "mcp_add"} {
 		if hasString(names, banned) {
 			t.Errorf("subagent tools include %q: %v", banned, names)
 		}
@@ -177,7 +177,7 @@ func TestResearchSubagentEndToEnd(t *testing.T) {
 			t.Errorf("subagent request offers %q, which is not read-only: %v", name, subTools)
 		}
 	}
-	for _, banned := range []string{"write_file", "edit_file", "bash", "research", "ask_user", "run_script"} {
+	for _, banned := range []string{"write_file", "edit_file", "bash", "research", "ask_user"} {
 		if hasString(subTools, banned) {
 			t.Errorf("subagent request offers %q: %v", banned, subTools)
 		}

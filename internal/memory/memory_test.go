@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -177,6 +178,33 @@ func TestSearchAndDelete(t *testing.T) {
 	}
 }
 
+// seedNoteFile writes a note straight into its scope folder, without the full
+// reindex every Write does: a test that needs many notes on disk should not
+// pay a reindex per note.
+func seedNoteFile(t *testing.T, s *Store, scope Scope, project string, e Entry) {
+	t.Helper()
+	dir, err := s.ensureDir(scope, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Name = NormalizeName(e.Name)
+	if e.Type == "" {
+		e.Type = "project"
+	}
+	if e.Source == "" {
+		e.Source = SourceAssistant
+	}
+	if e.Created == "" {
+		e.Created = "2026-01-02"
+	}
+	if e.Updated == "" {
+		e.Updated = e.Created
+	}
+	if err := os.WriteFile(filepath.Join(dir, e.Name+".md"), []byte(render(e)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // idxDate pulls the date out of an index line, so the test does not depend
 // on today's date.
 func idxDate(line string) string {
@@ -194,11 +222,26 @@ func TestEntryLimitFailsLoudly(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < MaxEntries; i++ {
-		name := fmt.Sprintf("n%03d", i)
-		if err := os.WriteFile(filepath.Join(dir, name+".md"), []byte("---\ntype: project\ndescription: d\n---\nbody\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	// Fan the file creation out: on Windows each create goes through the file
+	// system filter, and a hundred of them in a row dominate the test.
+	var wg sync.WaitGroup
+	errs := make(chan error, MaxEntries)
+	for w := 0; w < 8; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := w; i < MaxEntries; i += 8 {
+				name := fmt.Sprintf("n%03d", i)
+				if err := os.WriteFile(filepath.Join(dir, name+".md"), []byte("---\ntype: project\ndescription: d\n---\nbody\n"), 0o600); err != nil {
+					errs <- err
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
 	}
 	_, err := s.Write(Project, project, Entry{Name: "overflow", Description: "d", Content: "c"})
 	if err == nil || !strings.Contains(err.Error(), "limit 100") {
@@ -214,10 +257,13 @@ func TestIndexTruncationIsExplicit(t *testing.T) {
 	s := New(t.TempDir())
 	project := filepath.Join(t.TempDir(), "p")
 	desc := strings.Repeat("d", 180)
+	// Seed the notes straight into the folder and rebuild the index once:
+	// the subject is the index's truncation, not 45 full Write cycles.
 	for i := 0; i < 45; i++ {
-		if _, err := s.Write(Project, project, Entry{Name: fmt.Sprintf("note-%02d", i), Description: desc, Content: "body"}); err != nil {
-			t.Fatal(err)
-		}
+		seedNoteFile(t, s, Project, project, Entry{Name: fmt.Sprintf("note-%02d", i), Description: desc, Content: "body"})
+	}
+	if err := s.rebuildIndex(Project, project); err != nil {
+		t.Fatal(err)
 	}
 	idx, err := s.Index(Project, project)
 	if err != nil {

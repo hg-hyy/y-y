@@ -88,8 +88,18 @@ const (
 	EventApprovalAnswer  = "approval_answer"
 	EventAskUser         = "ask_user_request"
 	EventAskUserAnswer   = "ask_user_answer"
+	EventStatus          = "status"
+	EventArtifact        = "artifact"
 	EventTurnDone        = "turn_done"
 	EventError           = "error"
+)
+
+// Error codes carried by EventError so a client can tell a rate limit or an
+// exhausted quota from a plain failure and offer the right next step.
+const (
+	ErrCodeRateLimit = "rate_limit"
+	ErrCodeQuota     = "quota"
+	ErrCodeTransient = "transient"
 )
 
 // Event is one item of a turn's stream. Only the fields that belong to Type
@@ -116,6 +126,34 @@ type Event struct {
 	Multi      bool     `json:"multi,omitempty"`
 	Err        string   `json:"error,omitempty"`
 	At         string   `json:"at,omitempty"`
+	// Status events carry the phase the turn is in ("running", "thinking",
+	// "tool", "retrying", "queued") and a line for the phone to show.
+	Phase string `json:"phase,omitempty"`
+	// Artifact events carry the file a tool wrote or edited.
+	Path    string `json:"path,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Action  string `json:"action,omitempty"`
+	Size    int64  `json:"size,omitempty"`
+	Preview string `json:"preview,omitempty"`
+	// Error events carry a machine-readable code (ErrCode*) and whether a
+	// retry can help.
+	Code      string `json:"code,omitempty"`
+	Retryable bool   `json:"retryable,omitempty"`
+}
+
+// ModelInfo is one configured model entry a chat can switch to.
+type ModelInfo struct {
+	ID     string `json:"id"`
+	Name   string `json:"name,omitempty"`
+	Model  string `json:"model"`
+	Active bool   `json:"active,omitempty"`
+}
+
+// ModelsResult is what yy_llm_list returns: the configured entries and the
+// entry the chat (or a new chat) talks to now.
+type ModelsResult struct {
+	Models  []ModelInfo `json:"models"`
+	Current string      `json:"current"`
 }
 
 // AskRequest is what yy_ask hands the host: a prompt for a chat in the

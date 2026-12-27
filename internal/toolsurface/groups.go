@@ -9,6 +9,20 @@
 // without a cycle.
 package toolsurface
 
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+)
+
+// SchemaVersion is the version of the tool surface's schema: the mounted
+// tool names, their groups and their input schemas. Bump it whenever the
+// surface changes, so the eval fingerprint and the recorded baselines name
+// the new schema version and an old baseline cannot judge a changed surface.
+// TestSchemaVersionTracksSurface fails until the version and its canary hash
+// are updated together.
+const SchemaVersion = 1
+
 // The requirements a group may declare in Group.Requires.
 const (
 	// RequiresWindows marks a group whose tools exist only on Windows (the
@@ -63,7 +77,6 @@ var groups = []Group{
 		"worklog_search", "worklog_read", "worklog_write",
 	}},
 	{Name: "remote", Label: "Remote (SSH)", Tools: []string{"ssh", "ssh_file"}},
-	{Name: "script", Label: "Script", Tools: []string{"run_script"}},
 	{Name: "install", Label: "Install", Tools: []string{"skill_install", "mcp_add"}},
 	{Name: "research", Label: "Research", Tools: []string{"research", "fanout"}},
 	{Name: "library", Label: "Library", Tools: []string{"library_add", "library_search", "library_open", "library_index"}},
@@ -80,7 +93,6 @@ var order = []string{
 	"search_chats", "fetch_url", "web_search",
 	"browser",
 	"desktop",
-	"run_script",
 	"memory",
 	"now", "ssh", "ssh_file", "ask_user",
 	"skill_install", "mcp_add",
@@ -139,13 +151,12 @@ func BasicNames() []string { return append([]string(nil), basic...) }
 type Options struct {
 	// Web switches fetch_url and web_search (tools.web); nil means on.
 	Web *bool
-	// Browser, Desktop, Memory, Remote, Script, Install, Research and Library
-	// are the group switches (tools.<name>); nil means the group's default.
+	// Browser, Desktop, Memory, Remote, Install, Research and Library are
+	// the group switches (tools.<name>); nil means the group's default.
 	Browser  *bool
 	Desktop  *bool
 	Memory   *bool
 	Remote   *bool
-	Script   *bool
 	Install  *bool
 	Research *bool
 	Library  *bool
@@ -161,7 +172,7 @@ type Options struct {
 func Full() Options {
 	return Options{
 		Web: flag(true), Browser: flag(true), Desktop: flag(true), Memory: flag(true),
-		Remote: flag(true), Script: flag(true), Install: flag(true), Research: flag(true),
+		Remote: flag(true), Install: flag(true), Research: flag(true),
 		Library: flag(true),
 		Windows: true, MCP: true,
 	}
@@ -182,8 +193,6 @@ func switchFor(name string, o Options) *bool {
 		return o.Memory
 	case "remote":
 		return o.Remote
-	case "script":
-		return o.Script
 	case "install":
 		return o.Install
 	case "research":
@@ -243,3 +252,10 @@ func Names() []string { return Enabled(Full()) }
 
 // DefaultNames returns the tools a fresh config mounts, in mount order.
 func DefaultNames() []string { return Enabled(Options{}) }
+
+// SurfaceHash is a short hash of the mounted tool names of the full surface,
+// in mount order, so adding, removing or reordering a tool changes it.
+func SurfaceHash() string {
+	sum := sha256.Sum256([]byte(strings.Join(Names(), "\n")))
+	return hex.EncodeToString(sum[:8])
+}

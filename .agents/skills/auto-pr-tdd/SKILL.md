@@ -49,7 +49,6 @@ screenshot will prove the result in the verify step.
 - Smallest change that satisfies the issue; do not refactor unrelated code.
 - Follow the package's existing patterns (see `docs/2026-12-17-port-design.md` and
   `docs/2026-12-24-handover.md` section 4 for the gates).
-- Keep `gofmt` clean as you go: `gofmt -l internal/ cmd/` must print nothing.
 - If the issue turns out wrong or needs a product decision, comment on the
   issue with `python scripts/auto-pr/gh.py issue comment <n> --body "..."` and
   stop instead of widening the scope.
@@ -62,7 +61,6 @@ git add <changed files>
 git commit -m "<type>: <what> (#<n>)"
 ```
 
-One issue, one branch, one PR. Never commit on `main`, never push `main`.
 If the change touches a high-risk path (see `scripts/auto-pr/risk_tier.py`),
 say so in the commit body and in the PR: a person merges it.
 

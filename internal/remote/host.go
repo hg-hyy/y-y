@@ -42,6 +42,14 @@ type Host interface {
 	Transcript(ctx context.Context, sessionID string) ([]Message, error)
 	// Screen captures the desktop for yy_screen (scope desktop).
 	Screen(ctx context.Context) (ScreenResult, error)
+	// Models lists the configured model entries and the entry the chat
+	// sessionID (or a new chat when empty) talks to now.
+	Models(ctx context.Context, sessionID string) (ModelsResult, error)
+	// PickModel makes the chat sessionID (or the default for new chats when
+	// empty) talk to the configured entry modelID and returns its label.
+	// It only chooses among configured models: it never changes the
+	// approval mode, the sandbox or trust.
+	PickModel(ctx context.Context, sessionID, modelID string) (string, error)
 }
 
 // turnIO binds one turn and its requesting device to the server.

@@ -112,9 +112,13 @@ func (t *sameModelRetryTransport) wait(ctx context.Context, d time.Duration) err
 // the same model), and a failed answer that is not the API's error object is
 // rewritten so the SDK can decode it.
 func modelHTTPClient(cfg config) *http.Client {
-	var transport http.RoundTripper = &sameModelRetryTransport{base: http.DefaultTransport}
+	// The trace transport is a pass-through unless the request context
+	// names a chat folder (opt-in recording, modeltrace.go), so with the
+	// setting off requests and responses are exactly as before.
+	trace := &modelTraceTransport{base: http.DefaultTransport}
+	var transport http.RoundTripper = &sameModelRetryTransport{base: trace}
 	if rm := strings.TrimSpace(cfg.RetryModel); rm != "" && rm != cfg.Model {
-		transport = &retryModelTransport{base: http.DefaultTransport, mainModel: cfg.Model, retryModel: rm}
+		transport = &retryModelTransport{base: trace, mainModel: cfg.Model, retryModel: rm}
 	}
 	return &http.Client{Transport: &errorBodyTransport{base: transport}}
 }

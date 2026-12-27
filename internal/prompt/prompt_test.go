@@ -16,17 +16,16 @@ import (
 // checks the Tools line is exactly the group table's enabled list.
 func TestDefaultInstructionsBudget(t *testing.T) {
 	const path = `C://Users//me//AppData//Roaming//yy//sessions//s1//transcript.json`
-	for mask := 0; mask < 1<<11; mask++ {
+	for mask := 0; mask < 1<<10; mask++ {
 		o := toolsurface.Options{
 			Web:      switchOf(mask&1 != 0),
 			Browser:  switchOf(mask&2 != 0),
 			Desktop:  switchOf(mask&4 != 0),
 			Memory:   switchOf(mask&8 != 0),
 			Remote:   switchOf(mask&16 != 0),
-			Script:   switchOf(mask&32 != 0),
-			Install:  switchOf(mask&64 != 0),
-			Research: switchOf(mask&128 != 0),
-			Library:  switchOf(mask&1024 != 0),
+			Install:  switchOf(mask&32 != 0),
+			Research: switchOf(mask&64 != 0),
+			Library:  switchOf(mask&128 != 0),
 			Windows:  mask&256 != 0,
 			MCP:      mask&512 != 0,
 		}
@@ -61,7 +60,7 @@ func switchOf(b bool) *bool { return &b }
 // and their order must not change without re-recording the baseline on
 // purpose.
 func TestDefaultInstructionsFullOpenStable(t *testing.T) {
-	const want = "Tools: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, search_chats, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, library_add, library_search, library_open, library_index, bash_async, task_status, task_stop."
+	const want = "Tools: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, search_chats, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, library_add, library_search, library_open, library_index, bash_async, task_status, task_stop."
 	text := DefaultInstructions(toolsurface.Full(), "")
 	if !strings.Contains(text, want) {
 		t.Fatalf("the full-open tools line changed:\n%s", text)
@@ -84,7 +83,7 @@ func TestDefaultInstructionsDefaultSurface(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"desktop_screenshot", "memory_read", "worklog_write",
-		"ssh_file", "run_script", "skill_install", "mcp_add", "research", "fanout", "request_tools"} {
+		"ssh_file", "skill_install", "mcp_add", "research", "fanout", "request_tools"} {
 		if strings.Contains(line, name) {
 			t.Errorf("the default tools line names %s: %s", name, line)
 		}

@@ -118,7 +118,6 @@ func TestToolSchemasMarkRequiredFields(t *testing.T) {
 		{"browser_click", nil, []string{"ref", "selector"}},
 		{"browser_type", []string{"text"}, []string{"ref", "selector", "submit"}},
 		{"browser_eval", []string{"script"}, nil},
-		{"run_script", []string{"script"}, nil},
 		{"memory_read", []string{"name"}, []string{"scope"}},
 		{"memory_search", []string{"query"}, []string{"scope"}},
 		{"memory_list", nil, []string{"scope"}},
