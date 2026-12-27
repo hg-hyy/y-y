@@ -593,5 +593,77 @@
     "topic": "small-patches-plan",
     "as_of": "572d83f",
     "note": "基线 572d83f；9 项互不依赖的小补丁，来自 2026-12-25-runner-research / 2026-12-25-autotest-research 的真收益评估（项 2–5）与 TestStudio 知识型技能对照（项 1）：1 `<library>` 索引块（仅 toolsOn(\"library_add\") 且 trusted 且库非空时输出；指针行 + 门控列表 ≤8 条/≤1500 字节；只读 index.jsonl 不注入正文；默认路径字节不变）→ 2 YY_HOME 开发数据目录隔离（Dir/StateDir 跟随，sandbox/guard 保护路径自动跟随）→ 3 release.yml publish 前回读校验（资产齐全 + sha256sum -c + update json 版本一致，失败保持 draft）→ 4 browser_script 敏感输入值置空（password / one-time-code / cc-* / otp|token|secret|card，三段脚本共用 sensitiveFieldJS，goja 单测）→ 5 F3 Judge 校准验收口径（纯文档：确定性检查管行为、一致率 ≥0.8 才启用、0.6–0.8 记 unverified、异源仲裁、样本冻结）→ 6 Changes 面板行级评论 + 发回对话（来自 2026-12-25-lody-research，证据核对于 ebb139e：仅 chat 变更源启用，接线 mygo DiffState.OnGutterButton/Annotations/RenderAnnotation，行下评论存 sessions/<id>/diff-comments.json 按 ChangeID 隔离，发送到对话复用 quoteDiffLine 的 > 相对路径:行号 原文 引用格式，纯本地不同步 PR，不升 mygo 依赖）→ 7 待办条（任务摘要）可见与持久化（来自 2026-12-26 任务摘要评估，证据核对于 6084e19：设置页模型页加 extensions.todo 开关，仿 fSkillsProv 初值与保存链路并登记 settingsindex；待办随 chat 落 sessions/<id>/todos.json，重启经 agent.Session JSON 往返恢复 todoProviderState 并还原 ServiceID；默认仍关，不加空状态占位）→ 8 上下文面板工具清单补全（contextDetailTools 只遍历 a.tools() 漏掉扩展工具与 MCP 网关：追加扩展工具段 todos_*/mode_set+mode_get/file_memory 7 个/load_skill 等 3 个，按配置开关显示，token 列 —；request_tools 只加一行说明不调 ListTools）→ 9 设置页「技能」卡片列出技能（settingsSkills 复用 skillsFor，标用户/项目/仅斜杠，provider 关时说明索引仍注入、/名称 仍可用；抽出 skillSourceLabel 与 contextDetailSkills 共用）；§11 留档不纳入项（独立任务监控面板及 fanout 分支实时进度/Tasks 聚合/审计只读入口三候选、待办空状态占位、research/fanout 写待办、独立技能面板与技能与 MCP 建议类 UI）；每项含现状证据/改动点/验收标准/测试用例/门禁；尚未执行。"
+  },
+  {
+    "path": "docs/2026-12-26-table-preview-borrow-plan.md",
+    "status": "todo",
+    "title": "yy 可借方案：CSV/TSV 表格预览 + xlsx 只读表格预览（借鉴 alma ExcelPreview）",
+    "date": "2026-12-26",
+    "topic": "table-preview-borrow-plan",
+    "as_of": "bb5a07a",
+    "note": "仅调研与方案，未改生产代码、未实现未运行。承接 2026-12-25-table-panel-plan（CSV/TSV 可编辑表格已落地提交 24f399d，不再重复），只做差量：① xlsx 只读表格预览（yy 全仓无 xlsx 解析；explorer.go:198-212 openFile 与 doceditor.go:340-363 openDocPaths 只认 csv/tsv，其余交 showFile/explorer.go:232-245 把含 NUL 的 xlsx 当非文本拒绝）② CSV/TSV 嗅探缺 |（dsv.go:145-188 只认 , \\t ; 且只看首行；alma ux23_csv.go:36-67 用前 12 行一致性打分认 , ; \\t |）。alma（D:\\github\\alma HEAD ffd0e5582，MIT）借鉴点：apParseXlsx/apParseSheet（ap_preview_office.go:113-181/:183-293）zip+xml 自研解析（sharedStrings、inlineStr、bool、数字、str/e、公式缓存 <v>、dimension 修正）、apXlsxView（:358-464）多 Sheet 页签/行号/只读 ui.Text 可选中/列宽拖不写回（ux24_xlcols.go:12-15）、.xls BIFF8（az_xls.go:1-26，P2）；alma 缺陷不照抄：200000×2000 截断后 dense 分配可达 4 亿格（约 6.4GB）OOM（:304-319）、entry 256MiB（:49-62）、SST 无上限（:141-153）。yy 方案：新纯 stdlib 包 internal/xlsx（Open→Book/Sheet、IsSheetFile；上限 32MiB/单 entry 64MiB/单 sheet 200000×1024 且 ≤2,000,000 格/≤64 sheet/总格 ≤5,000,000，流式计数即停，超限拒绝并 toast）；复用右栏「表格」tab 加只读模式（tableTab 增 readOnly/book/sheet；buildTableGrid 只读分支用 ui.Text、不挂 EditableText/TypeToEdit/OnActivate，保留 SelectMany/CellSelect/Sort/Columns；toolbar/右键/tableops 12 个入口/tableio saveNow/saveTable/closeTab 逐处守卫），openFile 与 openDocPaths 分派；不新开 tab（8 个 tab 不变）、不改 internal/dsv 核心、不加第三方依赖；首版不做公式重算/样式/合并单元格/日期与数字格式（alma 亦不做，显示原值并在状态条标注）/xlsx 写回/在线；估生产 ~550–650 行、测试 ~400–480 行、1–1.5 人日。本机实测：alma 4 个定向测试 PASS 3.618s（CSV 解析/表格渲染/列宽/.xls 解析），alma xlsx e2e（-tags e2e TestE2EApFiles）编译崩溃未跑成；yy internal/dsv ok 0.692s、internal/app TestTable ok 2.579s。未验证 7 条（未实现未运行；xlsx 全链未实测；真实 Excel 边界；上限未压测；.xls 不在 v1；dsv 嗅探改动影响；远程/移动端不在范围）；5 条编号下一步（只读 ui.Table spike → internal/xlsx → 只读 tab+路由 → 门禁/P2 dsv | → .xls）。"
+  },
+  {
+    "path": "docs/2026-12-26-testing-investment-policy.md",
+    "status": "todo",
+    "title": "yy 测试投入政策提案：AI 时代加投什么、砍什么，谁来写、谁来执行",
+    "date": "2026-12-26",
+    "topic": "testing-investment-policy",
+    "as_of": "4959ff8",
+    "note": "政策提案，未改生产代码、AGENTS.md、verify_fast.py、CI（仅新增本文）。缘起：观点文《Unit Tests Are Dead. And That's Fine》（@e_matsyuk 2026-12-23；@shao__meng 解读 2026-12-25，本地存档 154 行/非空 94 行；读文转写，非实证）。结论：不按用例数量加投，新增测试预算 ≥70% 投 L0 确定性规则/L2 契约集成/L3 少量 E2E/L4 发布安全，≤30% 投无 IO 无 mock 的纯逻辑单测，压减方法级 mock 单测与覆盖率填充；预算口径测试/生产行比 ≤现值 0.85；人定 oracle，AI 写与维护用例，实现与验收分离；日常 100% 机器执行（CI + scripts/verify_fast.py），人只审 oracle 变更/真机发布验收/处置 flaky/决定删豁免，AI 做失败分诊。yy 现状实测（facts.md commit.head 4959ff8）：生产 537 文件/103,096 行、测试 424 文件/87,789 行（行比≈0.85）、1,813 测试函数；flaky 4 条（2026-12-26-flaky-tests.md）；本会话 TestDocsFacts 两次漂移红（101,975→101,995；86,927→86,930）。已有资产（代码审读）：archtest D0–D14（docs_test.go:86-536）、生产文件 ≤500 行 allowlist（archtest_test.go:19,128）、行预算/依赖方向（:227,:275,:372）、verify_fast GATE_CHECKS+APP_SMOKE（scripts/verify_fast.py:24-39）、YY_FACTS_UPDATE（facts.go:23-24）、YY_EVAL_UPDATE + baseline.json（eval_flow_test.go:89,137-140）、AGENTS.md:28 新回归测试须变异验证（无留痕）、ci.yml coverage ratchet（scripts/coverage_ratchet.py + coverage_baseline.json）、release.md:81 自动回滚。缺口 G1–G6：实现与验收同手无机器检查、先红后绿靠自觉、覆盖率棘轮不防无 oracle 填数、无 flaky 率与断言删改统计、facts/budget 漂移无审批留痕、E2E 依赖真机走查。提案五闸门：① oracle 冻结（golden/baseline/facts/budget/registry/coverage 基线须人签独立提交）② 实现 diff 与既有断言改动分离（verify_fast 解析 git diff -U0，需 ALLOW_TEST_EDITS/label）③ bugfix 先红后绿（fail-before:/no-test: 留痕）④ 无 IO 叶子包变异测试（scripts/mutation_probe.py，go test -overlay，先 internal/dsv、internal/xlsx，目标 ≥70% 杀死率待测基线）⑤ 指标换血（flaky 率/逃逸缺陷/红灯恢复时长/断言删改次数/变异杀死率/fix 带测试比例，不以用例数与覆盖率为目标）。落地 P1 文档约定→P2 verify_fast 机器闸门→P3 变异试点→P4 flaky 周报→P5 发布冒烟（均未执行，估 3–4 人日）。未验证 7 条（未执行；比例均为判断值无实验；文章为观点文；变异探针成本未测；flaky 数据源未核对；CI 未实跑；coverage_baseline 未逐包核对）；5 条编号下一步（P1 → P2 → P3 → P4 → 先做基线测量）。"
+  },
+  {
+    "path": "docs/2026-12-26-wails-table-csv-excel-research.md",
+    "status": "reference",
+    "title": "Wails 表格组件取证：有没有 CSV / Excel 表格组件",
+    "date": "2026-12-26",
+    "topic": "wails-table-csv-excel-research",
+    "as_of": "a0d9087",
+    "note": "调研对象 D:\\github\\wails HEAD 00d01f592（2026-12-24，含 v3.2.0）。结论：① 有表格组件但仅在 v3 实验性 FluidUI（pkg/fluidui）：DataGrid（datagrid.go:185，排序/过滤/分页/列宽重排持久化/内联编辑+Validate/虚拟化）、DataTable（data_table.go:88，几百行、逐列过滤/列可见性/多选）、Table（data_table.go:781，[][]string 上限 1000 行）、TableOf[T]（table_of.go:50，结构体反射只读）、Renderer.Table、Markdown 只读表格；② 无 CSV 组件/导入导出 API（全仓 encoding/csv 仅在 tests/stream-performance/report.go 与 resizecheck/probe.go 两个内部工具）；③ 无 Excel/xlsx 组件或依赖（xlsx 仅 Linux MIME、拖放示例扩展名、Lucide 图标）；git ls-files 无 csv/xlsx/xls 文件，v2 无表格组件；④ FluidUI 于 2026-12-15 以 2d03b45a7 opt-in 合入，仅随 v3.2.0 发布，API 标 Experimental（WAILS_EXP_FLUIDUI 默认关），Go 原生 GPU 窗口不能给 WebView 前端用。本机实测：v3/pkg/fluidui 递归 948 个 .go（生产 442/非空 120,227 行）；GOFLAGS=-mod=readonly go test ./pkg/fluidui 定向 6 用例 ok 1.523s（Go 1.27.5，无 GPU 窗口）。yy 对照：CSV/Excel 格式层无物可借（yy 自建 internal/dsv + xlsx 路线），仅 DataGrid 交互语义（SortKeys/Validate/ColumnLayout/稳定行 ID/a11y）可作补强参考；不迁移 FluidUI。含 5 项未验证、5 条编号下一步。"
+  },
+  {
+    "path": "docs/2026-12-26-xlsx-table-integration-plan.md",
+    "status": "todo",
+    "title": "yy 表格面板接入 Excel（.xlsx）方案",
+    "date": "2026-12-26",
+    "topic": "xlsx-table-integration-plan",
+    "as_of": "6a03ae9",
+    "note": "评估结论（2026-12-26）：方案已过期。P1 只读 xlsx 已用纯 stdlib 实现并上线（internal/xlsx、app/tablesheet.go、ab42186/de3220b/cb0825a），设计为单 tab + sheet 切换、列名 A-Z、上限 32MiB/200000 行/1024 列/200 万格每 sheet；方案中的 excelize 依赖、P1 重做、按 sheet 分 tab 去重均不再需要；P3 原地回写风险高不建议。真收益只剩：只读 xlsx 另存为 CSV/TSV（tableio.go:146/166 当前 readOnly 直接返回）与 stdlib 导出 xlsx，已纳入 2026-12-26-gains-development-plan.md P0。"
+  },
+  {
+    "path": "docs/2026-12-26-agent-pitfall-rules.md",
+    "status": "reference",
+    "title": "yy Agent 踩坑 → 确定性规则落点清单",
+    "date": "2026-12-26",
+    "topic": "agent-pitfall-rules",
+    "as_of": "6a03ae9",
+    "note": "P1 1.1 清单（2026-12-26）：把最近几轮 Agent 踩过的坑逐条落到唯一位置，分「已机器化 / 已写规则 / 计划中 / 只核对」四态。新增机器检查：internal/archtest 的 TestUntrackedGoFilesNeedIntentToAdd（facts.go untrackedGoFiles）拦住未 git add -N 的新 .go 文件，避免 budget/facts 静默漏计；其余为既有规则核对（facts/budget/文档/依赖/产品纪律/打包资产/UTF-16/chatspace 迁移/双聊回归等）或只能约定的规则（变异验证待 P4 mutation_probe.py 机器化、并行会话隔离、oracle 独立提交、fix 提交 fail-before/no-test、flaky 处置）。本表不重复规则正文，规则变更只改落点。"
+  },
+  {
+    "path": "docs/2026-12-27-mutation-baseline.md",
+    "status": "reference",
+    "title": "变异探针基线（internal/dsv 与 internal/xlsx）",
+    "date": "2026-12-27",
+    "topic": "mutation-baseline",
+    "as_of": "6a03ae9",
+    "note": "P4 4.1 基线（2026-12-27，基线提交 6a03ae9）：两包单独跑完整探针——internal/dsv 130 变异体、67 killed、59 survived、4 invalid、0 skipped、53.2%、682.0s；internal/xlsx 172 变异体、85 killed、87 survived、0 invalid、0 skipped、49.4%、644.9s。默认阈值据测定为 45%（比最低实测低约 4 个百分点）、默认时间预算 1800s（两包合计约 1327s，留 1.35 倍余量）；原 70% 与 900s 不符（900s 时 xlsx 仅 1 个变异体被执行、171 个 skipped 却报 100% 假阳性）。记录运行方式/退出码、只进 nightly mutation job 不进 verify_fast 与阻塞 CI、dsv 存活变异体按文件/算子/行号分布（引号/分隔符/空值/表头/行列边界）、xlsx 存活未分类、探针粒度与单次实测方差等限制。"
+  },
+  {
+    "path": "docs/2026-12-27-agent-memory-architectures-research.md",
+    "status": "reference",
+    "title": "《8 种核心 Agent 记忆架构》推文调研与 yy 对照",
+    "date": "2026-12-27",
+    "topic": "agent-memory-architectures-research",
+    "as_of": "6a03ae9",
+    "note": "推文调研（X Article @XPulsel 2026-12-27，推文 2137083816779092068 → article 2137075821441585152，84 块/4,497 字符/封面 1 张 + 8 张动图；全文转写归档 tweets/2137083816779092068/2137083816779092068.md，逐字比对 equal=True）。文章是经验归纳式框架地图（3 层 8 类：1 滑动窗口+摘要、2 向量语义、3 混合+时序衰减、4 情景/语义/程序三分、5 时序知识图谱、6 OS 分页、7 反思巩固、8 自主读写+多 Agent 分层共享），无代码、无基准、无外链。yy 对照（HEAD 6a03ae9，代码审读）：#1 已有（compact 三层 50/70/90 + identifiers 回填 + compaction_archives 指针）、#3 部分（词面短语+IDF+Updated 平局；source 写闸 + supersedes 版本链 + retire 归档替代时间衰减，无显式权重/valid_to）、#4 已有（笔记/worklog/skills）、#6 部分（首条 context 的 memory 块 ≤8KB + 按需 memory_read；无 memory_replace 常驻块）、#7 已有但仅命令触发（tidy 只并 assistant 笔记、retire 90 天、worklog 月折叠、auto worklog 45s 空闲）、#8 部分（global/project 共享域 + researcher/verifier 只读记忆；无角色私有层与多写者冲突裁决）；#2 向量与 #5 图谱刻意不做（沿用 2026-12-24 评估阈值）。yy 领先项：来源分级写闸 U>T>A 与硬字面量溯源。无 P0；P2 三条候选（记忆检索时间衰减 A/B、tidy 矛盾检查提示、索引溢出/MaxEntries 可操作提示）。实测：memories 24 md/44,823 B（21 文件去索引 42,796 B）、sessions 60 目录/8,789,023 B、go test ./internal/memory ok 3.799s；未验证 6 项。"
+  },
+  {
+    "path": "docs/2026-12-27-alma-vector-kg-research.md",
+    "status": "reference",
+    "title": "alma 是否引入向量与知识图谱（D:\\github\\alma 只读调研）",
+    "date": "2026-12-27",
+    "topic": "alma-vector-kg-research",
+    "as_of": "6a03ae9",
+    "note": "只读调研 D:\\github\\alma（HEAD ffd0e5582 = v0.4.3041，2026-12-25，工作树干净；未运行 alma，node_modules 不存在，本机无 alma 数据目录/DB）。结论：① 向量=已引入且为记忆主检索通道——sqlite-vec 0.1.7-alpha.2 的 vec0 虚表 memory_embeddings（默认 1536 维，按模型维度重建，memory-service.ts:97,242-245,344-367），余弦 1-vec_distance_cosine（:813-845）；每轮自动召回默认 autoRetrieve=true/max 5/threshold 0.1/queryRewriting=true/activityInChats=true（server.ts:26403-26416,26585-26655）；嵌入来源 getEmbeddingProvider（server.ts:35972-36027）：OpenAI 兼容（openai/aihubmix/openrouter/deepseek/azure/moonshot/ollama）/Google/custom/本地 __local__ 4 个 ONNX 384 维 q8 模型（local-embedding-service.ts:26-60,208-213）；本地失败不自动回落远端。向量另用于：睡眠整合 L2 余弦≥0.95 合并 + L3 [0.75,0.95) LLM 合成（memory-sleep-service.ts:5-24,66-80,812-830，默认每日 03:00）；屏幕活动 OCR 帧 embedding BLOB（database-sqlite.ts:1173-1175，activityEmbedder.ts:1-25,252-312，阈值 0.75）；Crystal 语义种子扫描（crystal/service.ts:398-441，cosine≥0.62，模型已加载才用）；无文档 RAG/切块。无向量降级：Go 侧 words.go 按词打分（阈值 0.05）、记忆照存后 fillVectors（retrieve.go:188-230）；Go 等价实现 internal/embeddings + internal/memories 20 生产文件/7,773 行 + embed_cache.go 扁平 f32 缓存；记忆无模型工具（builtInTools.ts:65-133 无 memory/recall，recallTool 未注册）。② 知识图谱=没有：knowledge graph/知识图谱/knowledge_graph/RDF/OWL/Neo4j/SPARQL 在 ts/go/sql/md 0 命中（RDF/SPARQL 仅 sendtypes.go MIME 表）；无 entity/triple/edge 表；MemoryMetadata 仅 source/tags/importance/accessCount/durability/expiresAt（database-schema.ts:977-985）。图状物只有：reference_links 引用/提及邻域图（database-sqlite.ts:1329，links.ts:117-165 depth≤3 节点≤300，/api/refs/graph，alma ref graph CLI bin/alma:6732，27 种 URI kind，无类型化谓词/无推理）、Crystal @对象结晶（crystals/crystal_materials，relatedCrystals 仅共享材料计数 derived never asserted，service.ts:488-527）、i18n 的 delegationGraph 字样（无代码引用）。实测：git grep -l sqlite-vec/vec0 54 文件、embedding 270 文件；sqlite-vec/vec0/vec_distance_cosine 245 行、memory_embeddings 123 行、reference_links 189 行；kind 去重 27；node v24.16.0/pnpm 10.14.0。与 yy：维持不建向量库；alma 也没做 KG，为 yy 不做 #5 添独立样本；可借候选仅 P1 零注入门换词漏召回探针与 tidy 重复检测（均未测）；不借 sqlite-vec/每轮召回注入/后台睡眠/Crystal/引用图。未验证 6 项。"
   }
 ]

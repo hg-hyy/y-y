@@ -7,33 +7,34 @@
 
 ## code
 
-- code.prod_files: 542
-- code.prod_lines: 104036
-- code.test_files: 432
-- code.test_lines: 89405
-- code.packages: 49
-- code.max_file: internal/app/view.go (1155 lines)
+- code.prod_files: 581
+- code.prod_lines: 110302
+- code.test_files: 462
+- code.test_lines: 95726
+- code.packages: 51
+- code.max_file: internal/app/agent.go (997 lines)
 
 ## tools
 
 - tools.default: 21
 - tools.default_list: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, search_chats, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, now, ask_user, bash_async, task_status, task_stop
-- tools.all: 50
-- tools.all_list: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, search_chats, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, library_add, library_search, library_open, library_index, bash_async, task_status, task_stop
-- tools.native: 50
-- tools.list: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, search_chats, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, run_script, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, library_add, library_search, library_open, library_index, bash_async, task_status, task_stop
+- tools.all: 49
+- tools.all_list: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, search_chats, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, library_add, library_search, library_open, library_index, bash_async, task_status, task_stop
+- tools.native: 49
+- tools.list: read_file, write_file, edit_file, bash, open_artifact, calculate, rg, search_chats, fetch_url, web_search, browser_open, browser_snapshot, browser_screenshot, browser_click, browser_type, browser_eval, desktop_screenshot, desktop_windows, desktop_focus, desktop_mouse, desktop_keyboard, desktop_uia, desktop_window, desktop_clipboard, desktop_procs, memory_read, memory_search, memory_list, memory_write, memory_delete, worklog_search, worklog_read, worklog_write, now, ssh, ssh_file, ask_user, skill_install, mcp_add, request_tools, research, fanout, library_add, library_search, library_open, library_index, bash_async, task_status, task_stop
 - tools.mcp_gateway_threshold: 15
 
 ## tests
 
-- tests.funcs: 1834
+- tests.funcs: 1942
 
 ## build
 
 - build.module: yy
 - build.go_directive: 1.27.5
-- build.dep.github.com/dop251/goja: v0.0.0-20261216232457-32574441cf84
+- build.dep.github.com/coder/websocket: v1.8.16
 - build.dep.github.com/egoist/mygo: v1.0.0-beta.13.0.20261215151100-922687f5b0d8
+- build.dep.github.com/google/jsonschema-go: v0.4.4
 - build.dep.github.com/microsoft/agent-framework-go: v0.4.1-0.20261215144827-6bb694456d3c
 - build.dep.github.com/modelcontextprotocol/go-sdk: v1.9.1
 - build.dep.github.com/openai/openai-go/v3: v3.111.0
@@ -43,8 +44,9 @@
 - build.dep.golang.org/x/net: v0.63.0
 - build.dep.golang.org/x/sys: v0.50.0
 - build.dep.golang.org/x/text: v0.44.0
+- build.dep.github.com/skip2/go-qrcode: v0.0.0-20200617195104-da1b6568686e
 
 ## commit
 
-- commit.head: 59368cc
+- commit.head: 6a03ae9
 - commit.date: 2026-12-26
