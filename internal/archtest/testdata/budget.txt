@@ -1322,7 +1322,10 @@ internal/models 289 249
 # quoted/trailing-dot command names, -e/-enc encoded commands and FromBase64
 # payloads decoded and re-explained (encoded.go), with bypass corpus tests and
 # new fuzz seeds.
-internal/policy 4314 2214
+# internal/policy prod 4314 -> 4354, test 2214 -> 2244: pipeline delete red
+# line recognises ForEach-Object / % / foreach script blocks (stageDeletes,
+# scriptBlock) with tests.
+internal/policy 4354 2244
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
@@ -1793,7 +1796,11 @@ internal/webrobots 190 142
 # internal/xlsx prod 555 -> 703, test 206 -> 302: stdlib xlsx Build writer
 # (write.go: inline strings, bold frozen header, sheet-name cleanup, limits)
 # with round-trip, sheet-name, empty and limit tests.
-internal/xlsx 703 302
+# internal/xlsx prod 703 -> 771, test 302 -> 436: BuildChecked reports
+# characters XML 1.0 cannot carry (sanitizeXMLText/sanitizeSheetNameChecked)
+# and inline strings keep their text verbatim (inInline), with control
+# character and numeric-looking text tests.
+internal/xlsx 771 436
 internal/yyignore 182 110
 internal/yyhome 355 227
 # internal/workspacelock baseline: one writer per folder across chats and
