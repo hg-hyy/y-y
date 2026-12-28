@@ -745,7 +745,21 @@ cmd/yyrelay 142 70
 # and prompts (maskedTextMarked), with searchmark.go/_test.go; reopening
 # an unchanged chat drops command notices (turn.local, hasLocalTurns)
 # that its transcript never saved.
-internal/app 58408 60283
+# internal/app test 60283 -> 60346: an opened search result marks only the
+# matched words, not the whole turn row, with a regression test.
+# internal/app prod 58408 -> 58421, test 60346 -> 60467: a chat the phone
+# starts opens on the desktop, and a chatspace chat belongs to the default
+# remote workspace, with tests.
+# internal/app test 60467 -> 60470: the panel tabs test covers the Table and
+# Chat tabs at the minimum panel width, and the resize and layout-save drags
+# follow the wider default panel.
+# internal/app prod 58421 -> 59174, test 60470 -> 60737: long-chat switch
+# performance - lazy artifact cards and file diffs (artifactscan.go,
+# artifacts.go, chatdetail.go), per-window workspace and reply-display caches,
+# fast transcript parsing (transcript/fastparse.go, fastcontent.go), token
+# estimate and side-file caches (transcript/estimate.go, sidefile.go), with
+# switch and rebuild performance tests in perf_test.go.
+internal/app 59174 60737
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -822,7 +836,9 @@ internal/app 58408 60283
 # turn's model/tool call time and exports the spans when asked (core.go,
 # tools.go, search.go); the TurnLimits and Core types moved to core_types.go
 # to keep core.go below the file size cap.
-internal/runtime 3312 769
+# internal/runtime prod 3312 -> 3336: OneLineText is one pass over the text
+# (strings.Builder, stops at the cut) instead of splitting and joining runs.
+internal/runtime 3336 769
 # internal/packed: decompresses the gzip-compressed text assets the binary
 # embeds (changelogs, phone page, prompts); the readable files stay in the
 # repository and scripts/pack_text.py writes the .gz beside each one.
@@ -853,7 +869,9 @@ internal/packed 29 0
 # the tests check the decompressed bytes against the repository's DLL.
 # internal/platform prod 1104 -> 1105: TabSide names the right panel's Chat
 # tab (panel tab numbering and the persisted panelTab value "side").
-internal/platform 1105 168
+# internal/platform prod 1105 -> 1106: MinPanelWidth and DefaultPanelWidth
+# rise to 430 so all eight panel tabs show at the narrowest panel.
+internal/platform 1106 168
 # internal/ui/kit prod 219 -> 220: ChatIcon for the selection bar's Add to
 # chat button.
 # internal/ui/kit prod 220 -> 389, test 44 -> 129: dsh-Go UI borrow batch 1 -
@@ -1150,7 +1168,9 @@ internal/dsv 564 170
 # internal/filelock: cross-process file lock shared by audit (N4) and session locks.
 # internal/filelock prod 132 -> 161: OpenLocked/Release keep the session lock file open
 # without delete sharing (N7).
-internal/filelock 161 74
+# internal/filelock prod 161 -> 171: an existing lock file is opened read-only
+# (LockFileEx/flock need no write handle), creating it only when missing.
+internal/filelock 171 74
 # internal/hooks prod 227 -> 242, test 152 -> 174: N2 Runner.OnRun callback and test.
 # internal/hooks prod 242 -> 316, test 174 -> 243: N2 signed hooks.json (Load/Pending/
 # Confirm/CommandHash in file.go) and file_test.go coverage.
@@ -1190,7 +1210,10 @@ internal/library 1924 610
 # internal/mcp prod 1807 -> 1855, test 1338 -> 1402: P7.2 idempotency key
 # passthrough - MCP call _meta and HTTP Idempotency-Key header (idempotency.go)
 # with tests.
-internal/mcp 1855 1402
+# internal/mcp prod 1855 -> 1909, test 1402 -> 1480: chats in per-chat folders
+# under ~/.yy/chatspace belong to the default workspace in session listing
+# and reading, with tests.
+internal/mcp 1909 1480
 # internal/memory: long-term memory store (memory.go), index/search/block
 # (index.go) and memory_test.go.
 # internal/memory prod 641 -> 1118, test 279 -> 468: work-log day files,
@@ -1215,7 +1238,10 @@ internal/memory 1922 1088
 # published peak-hour rates with its 1M window, with TestDeepSeekFlashBuiltin.
 # internal/models prod 202 -> 236, test 200 -> 249: P7.1 model version and
 # deprecation metadata (Version, Deprecated, ReplacedBy) with tests.
-internal/models 236 249
+# internal/models prod 236 -> 289: models.json overrides are cached per file
+# until its size or mtime changes, so opening a chat does not decode the
+# table again; each call still returns a fresh table.
+internal/models 289 249
 # internal/policy prod 791 -> 835, test 472 -> 495: N2 configwrite.go split from
 # policy.go and bypass-spelling tests.
 # internal/policy prod 835 -> 854, test 495 -> 517: N3 yySecretReference for
@@ -1323,7 +1349,10 @@ internal/procjob 667 332
 # internal/seal prod 189 -> 192, test 90 -> 123: audit fix - atomic write fsync
 # and copied-key verification test.
 # internal/seal test 123 -> 175: seal test: SignFile/VerifyFile/RemoveFile round trip, wrong key length and writeAtomic failure tests
-internal/seal 192 175
+# internal/seal prod 192 -> 222: the unlocked HMAC key is kept in memory per
+# key file path, so signing or verifying meta/config files on a chat switch
+# does not unseal the DPAPI blob again.
+internal/seal 222 175
 # internal/prompt prod 296 -> 301, test 350 -> 357: DefaultInstructions takes a
 # desktop flag and names the desktop_* tools; prompt_test.go covers it.
 # internal/prompt prod 301 -> 341, test 357 -> 408: P2 skills index trim -
@@ -1514,7 +1543,9 @@ internal/sandbox 1702 1253
 # checkpoint_test.go).
 # internal/session prod 997 -> 1004: P6 journal events carry trace_id, span_id,
 # parent_id and duration_ms.
-internal/session 1004 849
+# internal/session prod 1004 -> 1013: lockKey caches each folder's resolved
+# real path, avoiding symlink resolution on every switch.
+internal/session 1013 849
 # internal/skills prod 701 -> 722: N8 git clone runs in a Job Object.
 internal/skills 722 488
 # internal/snapshot prod 486 -> 604, test 232 -> 333: N1 safety.go path validation and tests.
@@ -1730,7 +1761,12 @@ internal/orchestrator 1841 1117
 # internal/transcript prod 1652 -> 1705, test 1233 -> 1271: the store keeps
 # its transcript file fingerprint and Unchanged (store_unchanged.go), so a
 # chat switch can reuse an unchanged store, with a regression test.
-internal/transcript 1705 1271
+# internal/transcript prod 1705 -> 2584, test 1271 -> 1510: fast transcript
+# decoder (fastparse.go, fastcontent.go) with encoding/json fallback and its
+# equivalence tests, memoized Store.EstimateTokens and ASCII fast path
+# (estimate.go), cached per-turn side files (sidefile.go), and stat-first
+# loadIfEditedLocked.
+internal/transcript 2584 1510
 # internal/trace baseline: one turn trace with a root turn span, child model/
 # tool/remote spans carrying parent ids and millisecond durations, and an
 # opt-in OpenTelemetry export that recovers a panicking provider, with tests.

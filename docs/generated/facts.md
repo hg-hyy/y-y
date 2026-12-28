@@ -7,12 +7,12 @@
 
 ## code
 
-- code.prod_files: 581
-- code.prod_lines: 110302
-- code.test_files: 462
-- code.test_lines: 95726
+- code.prod_files: 585
+- code.prod_lines: 112142
+- code.test_files: 463
+- code.test_lines: 96272
 - code.packages: 51
-- code.max_file: internal/app/agent.go (997 lines)
+- code.max_file: internal/app/agent.go (984 lines)
 
 ## tools
 
@@ -26,7 +26,7 @@
 
 ## tests
 
-- tests.funcs: 1942
+- tests.funcs: 1948
 
 ## build
 
@@ -39,14 +39,14 @@
 - build.dep.github.com/modelcontextprotocol/go-sdk: v1.9.1
 - build.dep.github.com/openai/openai-go/v3: v3.111.0
 - build.dep.github.com/pkg/sftp: v1.13.13
+- build.dep.github.com/skip2/go-qrcode: v0.0.0-20200617195104-da1b6568686e
 - build.dep.golang.org/x/crypto: v0.60.0
 - build.dep.golang.org/x/image: v0.46.0
 - build.dep.golang.org/x/net: v0.63.0
 - build.dep.golang.org/x/sys: v0.50.0
 - build.dep.golang.org/x/text: v0.44.0
-- build.dep.github.com/skip2/go-qrcode: v0.0.0-20200617195104-da1b6568686e
 
 ## commit
 
-- commit.head: 6a03ae9
-- commit.date: 2026-12-26
+- commit.head: 37e5d89
+- commit.date: 2026-12-28
