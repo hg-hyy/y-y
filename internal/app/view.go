@@ -738,7 +738,7 @@ func (a *app) thread() {
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 24),
 					s.PaddingRight(func() float32 { return a.chatRightPad() }),
 					s.Background(func() s.Color {
-						if a.findMark(t.id) || a.searchMarked(t) {
+						if a.findMark(t.id) {
 							return bgFieldHover
 						}
 						return s.Transparent
@@ -749,7 +749,7 @@ func (a *app) thread() {
 						}
 						return false
 					}).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(func() float32 { return a.chatWidth() })).Children(func() { a.turn(t) })
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(func() float32 { return a.chatWidth() })).Children(func() { a.turn(t) })
 				})
 			}).Style(s.Grow(1), s.PaddingBottom(24)).
 				// FollowEnd also follows the list's own resizes (a taller composer).

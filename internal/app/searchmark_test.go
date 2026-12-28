@@ -253,6 +253,69 @@ func TestSidebarSearchLocatesChatAndHighlightsMatch(t *testing.T) {
 	}
 }
 
+// TestSearchHitLeavesChatBackgroundPlain checks that opening a chat-text
+// match marks only the matched words: the turn's row keeps the chat's own
+// background instead of a full-width highlight band.
+func TestSearchHitLeavesChatBackgroundPlain(t *testing.T) {
+	isolateProfile(t)
+	writeSearchSession(t, "s-plain", "Plain chat", false, time.Now(), 1,
+		`{"role":"user","contents":[{"type":"text","text":"tell me about the animal"}]},`+
+			`{"role":"assistant","id":"1","contents":[{"type":"text","text":"the zebra escaped from the garden"}]}`)
+	a, tt := sidebarWindowWith(t)
+	if err := tt.Focus("Search chats"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("zebra")
+	tt.Advance(sidebarSearchDelay + 20*time.Millisecond)
+	waitSidebarSearchIdle(t, tt, a)
+	if err := tt.Click("Open search result"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	var reply *turn
+	for _, tr := range a.turns.Peek() {
+		if tr.mine && strings.Contains(tr.text.Peek(), "animal") {
+			reply = nil
+		}
+		if !tr.mine && strings.Contains(tr.text.Peek(), "zebra") {
+			reply = tr
+		}
+	}
+	if reply == nil {
+		t.Fatalf("the opened chat lacks the matched reply: %+v", a.turns.Peek())
+	}
+	if terms := a.searchTermsFor(reply); len(terms) == 0 {
+		t.Fatal("the matched reply has no highlight terms")
+	}
+	if !strings.Contains(a.replyDisplay(reply), "<mark>zebra</mark>") {
+		t.Fatalf("the matched word is not marked: %q", a.replyDisplay(reply))
+	}
+	// The dark theme's hover surface is #26262B: a row highlighted as a
+	// whole paints a tall band of it in the chat pane's left gutter, which
+	// no matched word reaches. A one-pixel divider can share the color, so
+	// only a run taller than that counts as a band.
+	im := tt.Image()
+	tallest := 0
+	for x := 320; x < 360 && x < im.Rect.Max.X; x++ {
+		run := 0
+		for y := im.Rect.Min.Y; y < im.Rect.Max.Y; y++ {
+			o := im.PixOffset(x, y)
+			if im.Pix[o] == 0x26 && im.Pix[o+1] == 0x26 && im.Pix[o+2] == 0x2B {
+				run++
+				if run > tallest {
+					tallest = run
+				}
+			} else {
+				run = 0
+			}
+		}
+	}
+	if tallest >= 4 {
+		t.Fatalf("the chat pane shows a %d-pixel tall row background band, want only the matched words highlighted", tallest)
+	}
+}
+
 // TestSearchResultScrollsSidebarChatIntoView: a matched chat far down the
 // list, whose row the title filter already lists, is scrolled into view
 // when its search result opens, so the sidebar shows where the chat is.

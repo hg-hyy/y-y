@@ -71,8 +71,8 @@ func TestPanelToggle(t *testing.T) {
 func TestPanelResize(t *testing.T) {
 	a, tt := panelWindow(t, tabWeb)
 	start := a.panelW.Peek()
-	if start != 400 {
-		t.Fatalf("the panel opens %v wide", start)
+	if start != defaultPanelWidth {
+		t.Fatalf("the panel opens %v wide, want %v", start, defaultPanelWidth)
 	}
 	x := 1200 - start - 0.5
 	tt.Drag(ui.Point{X: x, Y: 300}, ui.Point{X: x - 40, Y: 300})
@@ -82,7 +82,8 @@ func TestPanelResize(t *testing.T) {
 	}
 	// The chat keeps the room its composer needs: the divider stops
 	// chatMinWidth DIPs from the list of chats however far it is dragged.
-	tt.Drag(ui.Point{X: 760, Y: 300}, ui.Point{X: 300, Y: 300})
+	x = 1200 - (start + 40) - 0.5
+	tt.Drag(ui.Point{X: x, Y: 300}, ui.Point{X: x - 460, Y: 300})
 	tt.Frame()
 	if got := a.panelW.Peek(); got != 1200-defaultSidebarWidth-1-chatMinWidth {
 		t.Fatalf("the panel grew to %v over the chat", got)
@@ -406,7 +407,7 @@ func TestPanelTabsFitAtMinWidth(t *testing.T) {
 		t.Fatalf("no panel toggle: %q", tt.Texts())
 	}
 	left := float32(1200) - minPanelWidth
-	for _, name := range []string{"Web page", "Files", "Editor", "Changes", "Artifacts", "Terminal"} {
+	for _, name := range []string{"Web page", "Files", "Editor", "Changes", "Artifacts", "Terminal", "Table", "Chat"} {
 		tab, ok := tt.Find(name)
 		if !ok {
 			t.Fatalf("the %s tab is missing at the panel's narrowest: %q", name, tt.Texts())

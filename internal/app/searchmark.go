@@ -1,7 +1,6 @@
-// Search result marking: the turn a search result opened stays highlighted
-// in the thread, the words it matched are marked in its text, and the chat
-// list shows the chat it belongs to while the search box still filters
-// titles on the query.
+// Search result marking: the words a search result matched are marked in the
+// text of its turn, and the chat list shows the chat it belongs to while the
+// search box still filters titles on the query.
 package app
 
 import (
@@ -55,9 +54,9 @@ func (a *app) clearSearchMark() {
 	st.terms.Set(nil)
 }
 
-// markSearchHit highlights the turn of h in the chat on show and the words
-// the hit matched. An archived hit or one whose turn is no longer in the
-// window leaves no highlight.
+// markSearchHit marks the words the hit matched in the turn of h in the chat
+// on show. An archived hit or one whose turn is no longer in the window
+// leaves no highlight.
 func (a *app) markSearchHit(c *conversation, h searchHit) {
 	if c == nil || a.cur != c || h.titleHit || h.output || h.turn <= 0 || len(h.terms) == 0 {
 		a.clearSearchMark()
@@ -120,12 +119,6 @@ func (a *app) searchTermsFor(t *turn) []string {
 		return nil
 	}
 	return terms
-}
-
-// searchMarked reports whether turn t holds the words a search result
-// highlights.
-func (a *app) searchMarked(t *turn) bool {
-	return len(a.searchTermsFor(t)) > 0
 }
 
 // replyDisplay is the Markdown of a reply as the thread shows it: credentials

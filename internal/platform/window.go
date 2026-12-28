@@ -100,12 +100,13 @@ const (
 	DefaultSidebarWidth = 252
 	MinSidebarWidth     = 200
 	MaxSidebarWidth     = 420
-	DefaultPanelWidth   = 400
-	// MinPanelWidth keeps the panel's header toggle and the window's controls
-	// clear of each other: the tab strip itself scrolls horizontally (400px
-	// shows the six original tabs fully and keeps the Table tab reachable
-	// by scrolling), so adding the Table tab never narrows the chat column.
-	MinPanelWidth = 400
+	DefaultPanelWidth   = 430
+	// MinPanelWidth keeps every tab of the panel's header visible beside the
+	// toggle and the window's controls: eight 28px tabs with 2px between them
+	// (238), the 10px left pad, the 2px gap, the 28px toggle and the 150px
+	// the window's controls take add up to 428; the two left over keep a
+	// rounded edge from clipping the last tab.
+	MinPanelWidth = 430
 	MaxPanelWidth = 960
 )
 

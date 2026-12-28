@@ -396,7 +396,7 @@ func TestDiffSplitDragFollowsPointer(t *testing.T) {
 	a, tt := diffScrollApp(t, 1, 120)
 	tt.Resize(1200, 760)
 	a.sidebarW.Set(335)
-	a.panelW.Set(400)
+	a.panelW.Set(minPanelWidth)
 	a.prefsUI().minimap.Set(true)
 	tt.Frame()
 	if err := tt.Click("Split view"); err != nil {

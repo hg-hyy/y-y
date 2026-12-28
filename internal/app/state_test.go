@@ -147,19 +147,21 @@ func TestLayoutSavedAcrossRestart(t *testing.T) {
 	a.panel.Set(true)
 	a.panelTab.Set(tabFiles)
 	tt.Frame()
-	tt.Drag(ui.Point{X: 799.5, Y: 300}, ui.Point{X: 759.5, Y: 300})
+	panelWant := float32(defaultPanelWidth + 40)
+	divider := float32(1200) - defaultPanelWidth - 0.5
+	tt.Drag(ui.Point{X: divider, Y: 300}, ui.Point{X: divider - 40, Y: 300})
 	tt.Frame()
 	if got := a.sidebarW.Peek(); got != 232 {
 		t.Fatalf("the chat list is %v wide, want 232", got)
 	}
-	if got := a.panelW.Peek(); got != 440 {
-		t.Fatalf("the panel is %v wide, want 440", got)
+	if got := a.panelW.Peek(); got != panelWant {
+		t.Fatalf("the panel is %v wide, want %v", got, panelWant)
 	}
 
 	// The layout is written once it stays still for a moment.
 	waitTerm(t, tt, "the layout to be saved", func() bool {
 		w := loadConfig().Window
-		return w.SidebarWidth == 232 && w.PanelWidth == 440 && w.PanelTab == "files" && w.PanelOpen
+		return w.SidebarWidth == 232 && w.PanelWidth == panelWant && w.PanelTab == "files" && w.PanelOpen
 	})
 
 	// The next launch opens as it was left.
@@ -167,8 +169,8 @@ func TestLayoutSavedAcrossRestart(t *testing.T) {
 	if got := b.sidebarW.Peek(); got != 232 {
 		t.Fatalf("the chat list opens %v wide, want 232", got)
 	}
-	if got := b.panelW.Peek(); got != 440 {
-		t.Fatalf("the panel opens %v wide, want 440", got)
+	if got := b.panelW.Peek(); got != panelWant {
+		t.Fatalf("the panel opens %v wide, want %v", got, panelWant)
 	}
 	if !b.panel.Peek() {
 		t.Fatal("the panel opens closed")
