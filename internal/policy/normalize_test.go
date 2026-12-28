@@ -33,6 +33,36 @@ func TestRedlineSpellingBypassesAreRefused(t *testing.T) {
 	}
 }
 
+// TestForEachPipelineDeleteIsRefused pins the ForEach-Object / % spelling of
+// a recursive pipeline delete: the script block runs the delete for every
+// listed item, so it is the same red line as piping straight into
+// Remove-Item, while a bounded folder or a block that does not delete stays
+// allowed.
+func TestForEachPipelineDeleteIsRefused(t *testing.T) {
+	red := []string{
+		`Get-ChildItem C:\Users\Alice -Recurse | ForEach-Object { Remove-Item -Recurse $_.FullName }`,
+		`gci C:\Users\Alice -Recurse | % { ri -Recurse $_ }`,
+		`Get-ChildItem C:\Users\Alice -Recurse | ForEach-Object { Remove-Item $_ }`,
+		`gci C:\Users\Alice -Recurse | ForEach-Object -Process { Clear-Content $_.FullName }`,
+		`gci C:\Users\Alice -Recurse | % { % { ri $_ } }`,
+	}
+	for _, cmd := range red {
+		p := Explain("bash", bashArgs(cmd))
+		if p == nil || p.Code != "IRREVERSIBLE_SYSTEM" {
+			t.Errorf("Explain(%q) = %+v, want IRREVERSIBLE_SYSTEM", cmd, p)
+		}
+	}
+	allowed := []string{
+		`Get-ChildItem .\build -Recurse | ForEach-Object { Remove-Item -Recurse $_.FullName }`,
+		`Get-ChildItem C:\Users\Alice -Recurse | ForEach-Object { Write-Host $_ }`,
+	}
+	for _, cmd := range allowed {
+		if p := Explain("bash", bashArgs(cmd)); p != nil {
+			t.Errorf("Explain(%q) = %+v, want nil", cmd, p)
+		}
+	}
+}
+
 // TestBoundedRawDeletesStayDangerous keeps the normalized rules from
 // over-blocking: the same raw APIs on a bounded build folder ask instead of
 // being refused.
