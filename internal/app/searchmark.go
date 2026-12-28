@@ -125,11 +125,60 @@ func (a *app) searchTermsFor(t *turn) []string {
 // masked, and the terms of an opened search result marked when this reply is
 // the one the result highlighted.
 func (a *app) replyDisplay(t *turn) string {
+	if t == nil {
+		return audit.MaskSecrets(a.replyMarkdown(t), false)
+	}
+	// Read every input first, so the view keeps following each of them,
+	// then reuse the text made from the same inputs: masking and linkifying
+	// a long reply is not work to redo every time its row mounts.
+	key := replyDisplayKey{}
+	if t.text != nil {
+		key.text = t.text.Get()
+	}
+	if t.done != nil {
+		key.done = t.done.Get()
+	}
+	key.follow = a.followUpsOn()
+	if t.artifacts != nil {
+		arts := t.artifacts.Get()
+		if len(arts) > 0 {
+			var b strings.Builder
+			for _, art := range arts {
+				if art != nil {
+					b.WriteString(art.path)
+					b.WriteByte('\n')
+				}
+			}
+			key.arts = b.String()
+			key.root = a.stepRoot(t)
+		}
+	}
+	terms := a.searchTermsFor(t)
+	key.terms = strings.Join(terms, "\x00")
+	if t.disp.ok && t.disp.key == key {
+		return t.disp.out
+	}
 	text := audit.MaskSecrets(a.replyMarkdown(t), false)
-	if terms := a.searchTermsFor(t); len(terms) > 0 {
+	if len(terms) > 0 {
 		text = highlightMarkdownTerms(text, terms)
 	}
+	t.disp = replyDisplayCache{key: key, out: text, ok: true}
 	return text
+}
+
+// replyDisplayKey is what replyDisplay's text was made from: the reply's
+// text, whether it is finished, the follow-up switch, the files it names
+// with their root, and the terms of an opened search result.
+type replyDisplayKey struct {
+	text, root, arts, terms string
+	done, follow            bool
+}
+
+// replyDisplayCache is the last replyDisplay result and its inputs.
+type replyDisplayCache struct {
+	key replyDisplayKey
+	out string
+	ok  bool
 }
 
 // highlightedTextParts splits plain text into parts with every occurrence

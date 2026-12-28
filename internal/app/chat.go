@@ -105,9 +105,8 @@ type turn struct {
 	// of its prompt among the store's items. Editing the message rewinds the
 	// transcript there, keeping the history before it. -1 when unknown.
 	start int
-	// num is the turn's number in the transcript (1-based), which keys the
-	// records kept beside it, such as the rating; prevTurn is the count
-	// before the run, so a stopped or failed run does not borrow a number.
+	// num is the turn's number in the transcript (1-based), keying the records
+	// beside it; prevTurn is the count before the run so a failed one borrows none.
 	num, prevTurn int
 	// snapTurn and snapAttempt name the workspace snapshot taken before this
 	// message ran, so a rewind to it takes back exactly from there; 0 when no
@@ -122,9 +121,10 @@ type turn struct {
 	usage transcript.TurnUsage
 	// feedback is the reader's rating of this reply: "up", "down" or "".
 	feedback *ui.Signal[string]
-	// auto is what this turn left for the idle work-log writer: its prompt,
-	// reply, tool calls and changed files (autoworklog.go).
+	// auto is what this turn left for the idle work-log writer (autoworklog.go).
 	auto *autoWorklogCand
+	// disp caches the markdown shown for the reply (replyDisplay).
+	disp replyDisplayCache
 }
 
 // newTurn makes a turn in the chat on show: its signals and its place in the

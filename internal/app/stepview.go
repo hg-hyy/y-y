@@ -46,8 +46,8 @@ func (a *app) stepRow(st *step) {
 					}, reveal.Get())
 				}).Style(s.FontSize(13), s.MaxLines(1), s.Shrink(1), s.MinWidth(0))
 				ui.Show(func() bool { return audit.HasSecret(label) }, func() { a.secretEye(reveal) }, nil)
-				ui.Show(func() bool { return st.detail != nil && st.detail.Peek().HasFile }, func() {
-					d := st.detail.Get()
+				ui.Show(func() bool { return st.detail != nil && st.detail.Peek().resolve().HasFile }, func() {
+					d := st.detail.Get().resolve()
 					ui.Text(fmt.Sprintf("+%d", d.Added)).Style(s.FontSize(11.5), s.TextColor(fgStepAdd), s.MaxLines(1))
 					ui.Text(fmt.Sprintf("-%d", d.Removed)).Style(s.FontSize(11.5), s.TextColor(fgDanger), s.MaxLines(1))
 				}, nil)
@@ -70,8 +70,10 @@ func (a *app) stepRow(st *step) {
 			ui.Text(func() string { return st.duration(a.now.Get()) }).
 				Style(s.FontSize(11.5), s.TextColor(fgFaint), s.NoShrink(true))
 		}, label, func() string {
-			if st.detail != nil && st.detail.Peek().HasFile {
-				return tr("Open ", "在右侧查看 ") + st.detail.Peek().File
+			if st.detail != nil {
+				if d := st.detail.Peek().resolve(); d.HasFile {
+					return tr("Open ", "在右侧查看 ") + d.File
+				}
 			}
 			return tr("Show the call's arguments and result", "展开调用参数与结果")
 		}, func() { a.stepClicked(st) })
@@ -85,7 +87,7 @@ func (a *app) stepRow(st *step) {
 // in the panel, any other call opens or closes its details.
 func (a *app) stepClicked(st *step) {
 	if st.detail != nil {
-		if d := st.detail.Peek(); d.HasFile && d.File != "" {
+		if d := st.detail.Peek().resolve(); d.HasFile && d.File != "" {
 			a.openStepFile(d.File)
 			return
 		}
@@ -111,9 +113,10 @@ func (a *app) stepDetails(st *step) {
 				ui.Animate(kit.FadeTransition()),
 				s.Enter(s.Opacity(0), s.Y(-3)),
 				s.Exit(s.Opacity(0), s.Y(-3))).Children(func() {
-				if d.Args != "" {
+				args := d.args()
+				if args != "" {
 					ui.Text(tr("Arguments", "参数")).Style(s.FontSize(10.5), s.TextColor(fgFaint))
-					ui.Text(clipDetail(d.Args, detailMaxRunes)).
+					ui.Text(clipDetail(args, detailMaxRunes)).
 						Style(s.Font("monospace"), s.FontSize(11), s.TextColor(fgMuted))
 				}
 				if d.Result != "" {
@@ -123,7 +126,7 @@ func (a *app) stepDetails(st *step) {
 							Style(s.Font("monospace"), s.FontSize(11), s.TextColor(fgMuted))
 					})
 				}
-				if d.Args == "" && d.Result == "" {
+				if args == "" && d.Result == "" {
 					ui.Text(tr("Waiting for the call's details…", "等待调用详情…")).
 						Style(s.FontSize(11.5), s.TextColor(fgFaint))
 				}

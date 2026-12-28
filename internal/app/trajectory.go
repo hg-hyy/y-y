@@ -184,7 +184,7 @@ func trajStepRowData(t *turn, st *step, now time.Time) trajRow {
 		row.detail = tr("running · ", "进行中 · ") + kit.FormatSpan(row.duration)
 	}
 	if st.detail != nil {
-		if d := st.detail.Peek(); d.HasFile && d.File != "" {
+		if d := st.detail.Peek().resolve(); d.HasFile && d.File != "" {
 			row.detail = fmt.Sprintf("+%d -%d · %s", d.Added, d.Removed, row.detail)
 		}
 	}

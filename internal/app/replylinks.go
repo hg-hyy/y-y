@@ -6,10 +6,13 @@ package app
 
 import (
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 )
 
 // artifactLink is one file name or path of a turn's artifacts to linkify.
@@ -200,9 +203,11 @@ func (a *app) openLinkedPath(path string) {
 // reply link names, or says why it cannot: only a folder inside the chat's
 // workspace opens.
 func (a *app) openLinkedFolderPath(path string) {
-	root := defaultWorkspace()
+	root := ""
 	if a.cur != nil {
 		root = a.chatRoot(a.cur)
+	} else {
+		root = a.defaultWorkspace()
 	}
 	abs, err := artifactDirPath(root, path)
 	if err != nil {
@@ -224,17 +229,94 @@ func (a *app) codeFileLink(code string) (string, bool) {
 		return "", false
 	}
 	c = trimLineSuffix(c)
-	root := defaultWorkspace()
+	root := ""
 	if a.cur != nil {
 		root = a.chatRoot(a.cur)
+	} else {
+		root = a.defaultWorkspace()
 	}
-	if abs, err := artifactPanelPath(root, c); err == nil {
-		return "yyfile:" + url.PathEscape(filepath.ToSlash(abs)), true
+	key := root + "\x00" + c
+	if dest, ok, hit := lookupCodeLink(key); hit {
+		return dest, ok
 	}
-	if abs, err := artifactDirPath(root, c); err == nil {
+	dest, ok := codeLinkTarget(root, c)
+	storeCodeLink(key, dest, ok)
+	return dest, ok
+}
+
+// codeLinks remembers what each piece of inline code resolved to for a
+// short while. Every time a reply's row mounts its code spans are resolved
+// again, and resolving stats the path (and reads a small file to see the
+// panel can show it): a switch into a long chat would otherwise walk the
+// disk once more for every path its visible replies mention. A file the
+// agent writes clears the cache, so a new file is a link at once.
+var (
+	codeLinksMu sync.Mutex
+	codeLinks   = map[string]codeLink{}
+)
+
+type codeLink struct {
+	dest string
+	ok   bool
+	at   time.Time
+}
+
+// codeLinkTTL is how long a resolution is trusted without asking the disk
+// again: long enough to cover a switch and its layout passes, short enough
+// that a file made or removed outside the agent shows up on its own.
+const codeLinkTTL = 2 * time.Second
+
+// maxCodeLinks caps the cache; clearing it only costs a few stats.
+const maxCodeLinks = 4096
+
+// lookupCodeLink returns the remembered resolution of key, if still fresh.
+func lookupCodeLink(key string) (dest string, ok, hit bool) {
+	codeLinksMu.Lock()
+	e, found := codeLinks[key]
+	codeLinksMu.Unlock()
+	if !found || time.Since(e.at) > codeLinkTTL {
+		return "", false, false
+	}
+	return e.dest, e.ok, true
+}
+
+// storeCodeLink remembers what key resolved to.
+func storeCodeLink(key, dest string, ok bool) {
+	codeLinksMu.Lock()
+	if len(codeLinks) >= maxCodeLinks {
+		clear(codeLinks)
+	}
+	codeLinks[key] = codeLink{dest: dest, ok: ok, at: time.Now()}
+	codeLinksMu.Unlock()
+}
+
+// forgetCodeLinks drops every remembered resolution, as after the agent
+// wrote a file a reply may name.
+func forgetCodeLinks() {
+	codeLinksMu.Lock()
+	clear(codeLinks)
+	codeLinksMu.Unlock()
+}
+
+// codeLinkTarget resolves one piece of inline code to its link, with one
+// stat of the path: a file the panel can show is a yyfile: link, a folder a
+// yyfolder: link, anything else none.
+func codeLinkTarget(root, path string) (string, bool) {
+	abs, err := workspaceAbs(root, path, "files")
+	if err != nil {
+		return "", false
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", false
+	}
+	if info.IsDir() {
 		return "yyfolder:" + url.PathEscape(filepath.ToSlash(abs)), true
 	}
-	return "", false
+	if err := panelFileCheck(abs, path, info); err != nil {
+		return "", false
+	}
+	return "yyfile:" + url.PathEscape(filepath.ToSlash(abs)), true
 }
 
 // trimLineSuffix drops a trailing :line, :line:col or #Lline reference from

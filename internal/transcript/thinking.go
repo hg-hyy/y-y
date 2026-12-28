@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,7 +21,10 @@ func (s *Store) SaveThinking(turn int, text string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	all := s.readThinkingLocked()
+	all := maps.Clone(s.readThinkingLocked())
+	if all == nil {
+		all = map[string]string{}
+	}
 	all[strconv.Itoa(turn)] = text
 	s.writeThinkingLocked(all)
 }
@@ -36,22 +40,27 @@ func (s *Store) Thinking(turn int) string {
 }
 
 // readThinkingLocked loads the turn-to-reasoning map; a missing or broken
-// file is an empty map.
+// file is an empty map. The parsed map stays on the store until
+// thinking.json's size or modification time changes.
 func (s *Store) readThinkingLocked() map[string]string {
-	out := map[string]string{}
-	raw, err := os.ReadFile(filepath.Join(s.dir, thinkingFile))
-	if err != nil {
+	path := filepath.Join(s.dir, thinkingFile)
+	m := readSideFile(&s.thinkingSide, path, func(raw []byte) map[string]string {
+		out := map[string]string{}
+		if json.Unmarshal(raw, &out) != nil || out == nil {
+			return map[string]string{}
+		}
 		return out
-	}
-	if json.Unmarshal(raw, &out) != nil || out == nil {
+	})
+	if m == nil {
 		return map[string]string{}
 	}
-	return out
+	return m
 }
 
 // writeThinkingLocked writes the map through a temporary file so a crash
 // cannot leave a half-written file.
 func (s *Store) writeThinkingLocked(all map[string]string) {
+	s.thinkingSide.loaded = false
 	raw, err := json.Marshal(all)
 	if err != nil {
 		return

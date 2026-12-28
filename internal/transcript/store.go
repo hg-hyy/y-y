@@ -78,6 +78,21 @@ type Store struct {
 	// repaired (or set aside), so the window can show what happened; empty
 	// when the transcript loaded normally.
 	recovered string
+
+	// usageSide, feedbackSide and thinkingSide keep the parsed per-turn side
+	// files beside the transcript until the file's size or modification time
+	// changes, so rebuilding a chat's turns reads each one once rather than
+	// once per turn.
+	usageSide    sideFile[map[string]TurnUsage]
+	feedbackSide sideFile[map[string]string]
+	thinkingSide sideFile[map[string]string]
+
+	// estItems and estTokens remember the last token estimate of Items, so
+	// the context meter reading it on every switch and update does not walk
+	// the whole transcript's text again while the items stay the same.
+	estItems  []*message.Message
+	estTokens int64
+	estValid  bool
 }
 
 // Open loads the store in dir, making the directory when needed. A missing
@@ -528,12 +543,21 @@ func (s *Store) statusLineLocked() string {
 // transcript stays in use.
 func (s *Store) loadIfEditedLocked() {
 	path := s.Path()
+	// The file this store last read or wrote, by the same fingerprint
+	// Unchanged uses: when neither size nor modification time moved there is
+	// nothing to adopt, so a reader (the context meter, a turn rebuild) does
+	// not reread and hash a whole transcript to find that out.
+	fi, statErr := os.Stat(path)
+	if statErr == nil && s.diskKnown && s.diskSize == fi.Size() && s.diskMod.Equal(fi.ModTime()) {
+		return
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return
 	}
 	sum := hash(raw)
 	if sum == s.SHA {
+		s.rememberDiskLocked(fi, statErr)
 		return
 	}
 	items, perr := parseItems(raw)
@@ -542,6 +566,7 @@ func (s *Store) loadIfEditedLocked() {
 		s.SHA = sum
 		s.Meta.TranscriptSHA = sum
 		s.saveMetaLocked()
+		s.rememberDiskLocked(fi, statErr)
 		return
 	}
 	tail := s.tailLocked()
@@ -559,6 +584,15 @@ func (s *Store) loadIfEditedLocked() {
 	}
 	s.pending = append(s.pending, fmt.Sprintf("[harness] loaded your edited transcript.json (%d -> %d items%s).", before, len(items), kept))
 	s.saveMetaLocked()
+	s.rememberDiskLocked(fi, statErr)
+}
+
+// rememberDiskLocked records the fingerprint of transcript.json as read, when
+// its stat succeeded.
+func (s *Store) rememberDiskLocked(fi os.FileInfo, statErr error) {
+	if statErr == nil {
+		s.diskSize, s.diskMod, s.diskKnown = fi.Size(), fi.ModTime(), true
+	}
 }
 
 func (s *Store) tailLocked() []*message.Message {
@@ -645,96 +679,6 @@ func (s *Store) accountLocked(responses []*message.Message) {
 		}
 	}
 	s.Meta.LastContextTokens = estimateTokens(s.Items)
-}
-
-// EstimateTextTokens estimates how many tokens a piece of text costs: ASCII
-// text about four characters to a token, CJK characters about one token
-// each. A Chinese sentence is not four times cheaper than an English one,
-// so counting every rune as a quarter token would undercount a Chinese chat
-// several times over.
-func EstimateTextTokens(s string) int64 {
-	if s == "" {
-		return 0
-	}
-	ascii := 0
-	tokens := 0.0
-	for _, r := range s {
-		if isCJK(r) {
-			if ascii > 0 {
-				tokens += float64(ascii) / 4
-				ascii = 0
-			}
-			tokens++
-			continue
-		}
-		ascii++
-	}
-	if ascii > 0 {
-		tokens += float64(ascii) / 4
-	}
-	if tokens < 1 {
-		return 1
-	}
-	return int64(math.Ceil(tokens))
-}
-
-// isCJK reports whether r is a CJK character (Han, kana, Hangul, CJK
-// punctuation or fullwidth forms) that costs about one token each.
-func isCJK(r rune) bool {
-	switch {
-	case r >= 0x2E80 && r <= 0x9FFF:
-		return true
-	case r >= 0xAC00 && r <= 0xD7AF:
-		return true
-	case r >= 0xF900 && r <= 0xFAFF:
-		return true
-	case r >= 0xFE30 && r <= 0xFE4F:
-		return true
-	case r >= 0xFF00 && r <= 0xFFEF:
-		return true
-	case r >= 0x20000 && r <= 0x2FA1F:
-		return true
-	}
-	return false
-}
-
-// EstimateTokens is a rough size for a list of messages: CJK characters count
-// about one token each, other text about four characters to a token, plus a
-// little per message.
-func EstimateTokens(items []*message.Message) int64 { return estimateTokens(items) }
-
-// estimateTokens is a rough size for the context when the service reported no
-// usage: weighted text tokens plus a little per message.
-func estimateTokens(items []*message.Message) int64 {
-	var tokens int64
-	for _, m := range items {
-		if m == nil {
-			continue
-		}
-		for _, c := range m.Contents {
-			switch v := c.(type) {
-			case *message.TextContent:
-				if v != nil {
-					tokens += EstimateTextTokens(v.Text)
-				}
-			case *message.FunctionCallContent:
-				if v != nil {
-					tokens += EstimateTextTokens(v.Name) + EstimateTextTokens(v.Arguments)
-				}
-			case *message.FunctionResultContent:
-				if v != nil {
-					if s, ok := v.Result.(string); ok {
-						tokens += EstimateTextTokens(s)
-					}
-				}
-			}
-		}
-		tokens += 4
-	}
-	if tokens == 0 && len(items) > 0 {
-		tokens = 1
-	}
-	return tokens
 }
 
 // withoutUsage drops UsageContent from messages: usage is accounted in meta,

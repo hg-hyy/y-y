@@ -12,13 +12,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"yy/internal/tools"
 )
 
 // stepDetail is what a step shows when opened: the call's arguments and
@@ -31,6 +30,57 @@ type stepDetail struct {
 	// OldText and NewText are the text before and after a file call, kept
 	// for the inline diff under the step (capped at inlineDiffMaxBytes).
 	OldText, NewText string
+	// rawArgs is the call's arguments as they came; Args is only indented
+	// from it when the details are opened, so a step restored from a
+	// transcript does not pretty-print every call's arguments up front.
+	rawArgs string
+	// pending is the file change of a call rebuilt from a transcript,
+	// worked out the first time a row or card reads it: the hidden turns of
+	// a long chat keep their file calls' texts unread until they show.
+	pending *pendingFileChange
+}
+
+// pendingFileChange is a file call's change not worked out yet. Its result
+// is shared by every copy of the stepDetail, so the arguments are read once.
+type pendingFileChange struct {
+	once             sync.Once
+	root, name, args string
+	file             string
+	added, removed   int
+	oldText, newText string
+	ok               bool
+}
+
+func (p *pendingFileChange) load() {
+	p.file, p.added, p.removed, p.oldText, p.newText, p.ok = fileStepChange(p.root, p.name, p.args)
+	if p.ok {
+		p.oldText, p.newText = capDiffText(p.oldText), capDiffText(p.newText)
+	}
+}
+
+// resolve fills a rebuilt step's file fields the first time they are read;
+// a detail built from a live call already carries them.
+func (d stepDetail) resolve() stepDetail {
+	if d.pending == nil {
+		return d
+	}
+	p := d.pending
+	p.once.Do(p.load)
+	d.File, d.Added, d.Removed, d.HasFile = p.file, p.added, p.removed, p.ok
+	d.OldText, d.NewText = p.oldText, p.newText
+	return d
+}
+
+// args returns the step's arguments indented for reading, working it out
+// from rawArgs the first time they are asked for.
+func (d stepDetail) args() string {
+	if d.Args != "" {
+		return d.Args
+	}
+	if d.rawArgs != "" {
+		return prettyArgs(d.rawArgs)
+	}
+	return ""
 }
 
 const (
@@ -57,12 +107,23 @@ func (a *app) stepRoot(t *turn) string {
 }
 
 // callDetail builds a step's detail from a call's name and arguments, with
-// the answer when it is already known.
+// the answer when it is already known. The file change is read now, for a
+// call that is on screen as it streams.
 func callDetail(root, name, args, result string) stepDetail {
-	d := stepDetail{Args: prettyArgs(args), Result: result}
+	d := stepDetail{rawArgs: args, Result: result}
 	if file, added, removed, oldText, newText, ok := fileStepChange(root, name, args); ok {
 		d.File, d.Added, d.Removed, d.HasFile = file, added, removed, true
 		d.OldText, d.NewText = capDiffText(oldText), capDiffText(newText)
+	}
+	return d
+}
+
+// callDetailLazy is callDetail for a call rebuilt from a transcript: its
+// file change waits until a row or card reads it.
+func callDetailLazy(root, name, args, result string) stepDetail {
+	d := stepDetail{rawArgs: args, Result: result}
+	if name == "write_file" || name == "edit_file" {
+		d.pending = &pendingFileChange{root: root, name: name, args: args}
 	}
 	return d
 }
@@ -97,18 +158,20 @@ func clipDetail(text string, max int) string {
 func fileStepChange(root, name, args string) (file string, added, removed int, oldText, newText string, ok bool) {
 	switch name {
 	case "write_file":
-		var in tools.WriteInput
-		if json.Unmarshal([]byte(args), &in) != nil || strings.TrimSpace(in.Path) == "" {
+		f := jsonStringFields(args, "path", "content")
+		path, content := f[0], f[1]
+		if strings.TrimSpace(path) == "" {
 			return "", 0, 0, "", "", false
 		}
-		return stepFilePath(root, in.Path), countLines(in.Content), 0, "", in.Content, true
+		return stepFilePath(root, path), countLines(content), 0, "", content, true
 	case "edit_file":
-		var in tools.EditInput
-		if json.Unmarshal([]byte(args), &in) != nil || strings.TrimSpace(in.Path) == "" {
+		f := jsonStringFields(args, "path", "old_text", "new_text")
+		path, oldText, newText := f[0], f[1], f[2]
+		if strings.TrimSpace(path) == "" {
 			return "", 0, 0, "", "", false
 		}
-		added, removed = lineDelta(in.OldText, in.NewText)
-		return stepFilePath(root, in.Path), added, removed, in.OldText, in.NewText, true
+		added, removed = lineDelta(oldText, newText)
+		return stepFilePath(root, path), added, removed, oldText, newText, true
 	}
 	return "", 0, 0, "", "", false
 }

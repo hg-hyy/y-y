@@ -17,6 +17,8 @@ import (
 	"math"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"yy/internal/yyhome"
 )
@@ -99,11 +101,61 @@ func Load() Table {
 
 // LoadFile returns the built-in table with the file at path merged over it. A
 // missing or unreadable file leaves the built-in table as it is.
+//
+// The parsed overrides are remembered per file until its size or modification
+// time changes: opening a chat's transcript asks for the table every time, and
+// reading and decoding models.json again on each switch is wasted work. Every
+// call still returns a fresh table, so callers may keep or change it.
 func LoadFile(path string) Table {
 	t := Builtin()
+	raw, ok := loadOverrides(path)
+	if !ok {
+		return t
+	}
+	for name, p := range raw {
+		t[name] = p
+	}
+	return t
+}
+
+type overrideEntry struct {
+	size int64
+	mod  time.Time
+	raw  map[string]Price
+	ok   bool
+}
+
+var (
+	overrideMu    sync.Mutex
+	overrideCache = map[string]overrideEntry{}
+)
+
+// loadOverrides returns the normalized entries of path's models.json, from
+// the cache while the file is unchanged.
+func loadOverrides(path string) (map[string]Price, bool) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, false
+	}
+	size, mod := fi.Size(), fi.ModTime()
+	overrideMu.Lock()
+	if e, hit := overrideCache[path]; hit && e.size == size && e.mod.Equal(mod) {
+		overrideMu.Unlock()
+		return e.raw, e.ok
+	}
+	overrideMu.Unlock()
+	raw, ok := readOverrides(path)
+	overrideMu.Lock()
+	overrideCache[path] = overrideEntry{size: size, mod: mod, raw: raw, ok: ok}
+	overrideMu.Unlock()
+	return raw, ok
+}
+
+// readOverrides reads and normalizes path's model entries.
+func readOverrides(path string) (map[string]Price, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return t
+		return nil, false
 	}
 	var raw map[string]Price
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -112,10 +164,11 @@ func LoadFile(path string) Table {
 			Models map[string]Price `json:"models"`
 		}
 		if err := json.Unmarshal(data, &wrapper); err != nil || wrapper.Models == nil {
-			return t
+			return nil, false
 		}
 		raw = wrapper.Models
 	}
+	out := make(map[string]Price, len(raw))
 	for name, p := range raw {
 		name = strings.TrimSpace(name)
 		if name == "" {
@@ -123,9 +176,9 @@ func LoadFile(path string) Table {
 		}
 		p.Version = strings.TrimSpace(p.Version)
 		p.ReplacedBy = strings.TrimSpace(p.ReplacedBy)
-		t[name] = p
+		out[name] = p
 	}
-	return t
+	return out, true
 }
 
 // Lookup finds a model's price: exact name first, then ignoring case, then

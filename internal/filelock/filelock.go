@@ -72,13 +72,23 @@ func Release(f *os.File) error {
 	return f.Close()
 }
 
-// openLockFile opens path, retrying briefly when Windows reports access
-// denied: two processes creating the same lock file at once can see that
-// transiently.
+// openLockFile opens the lock file, making it the first time. A lock file
+// that already exists is opened read-only: LockFileEx and flock take the
+// exclusive lock on a read handle just the same, and on Windows opening a
+// file for writing costs milliseconds where a read-only open costs
+// microseconds (a scanner looks at every file opened for writing). Creating
+// the file is the only time a write handle is needed.
 func openLockFile(path string) (*os.File, error) {
-	var err error
+	f, err := os.Open(path)
+	if err == nil {
+		return f, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	// Another process may be creating the same lock file at once, which
+	// Windows can report as access denied for a moment: retry briefly.
 	for attempt := 0; attempt < 5; attempt++ {
-		var f *os.File
 		f, err = os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 		if err == nil {
 			return f, nil

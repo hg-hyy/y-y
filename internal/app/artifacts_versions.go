@@ -35,7 +35,21 @@ type artifactVersion struct {
 // without a store, an undone snapshot or a file outside the snapshot's root
 // is skipped.
 func (a *app) artifactVersions(t *turn, path string) []artifactVersion {
-	if t == nil || t.store == nil || path == "" {
+	return a.artifactVersionsIn(t, path, a.artifactSnapshotSet(t))
+}
+
+// artifactSnapshotSet is what every version lookup of one chat shares: the
+// snapshot folder, the chat's session folder under it, the workspace root
+// and the chat's snapshots, listed once instead of once per file.
+type artifactSnapshotSet struct {
+	dir, session, root string
+	metas              []snapshot.Meta
+}
+
+// artifactSnapshotSet loads the snapshot list of t's chat, or nil when the
+// chat keeps no snapshots.
+func (a *app) artifactSnapshotSet(t *turn) *artifactSnapshotSet {
+	if t == nil || t.store == nil {
 		return nil
 	}
 	dir := snapshot.DefaultDir()
@@ -50,10 +64,19 @@ func (a *app) artifactVersions(t *turn, path string) []artifactVersion {
 	if root == "" || session == "" || session == "." {
 		return nil
 	}
-	store := snapshot.New(dir)
+	return &artifactSnapshotSet{dir: dir, session: session, root: root, metas: snapshot.New(dir).List(session)}
+}
+
+// artifactVersionsIn lists the versions of path against a snapshot list
+// already loaded by artifactSnapshotSet.
+func (a *app) artifactVersionsIn(t *turn, path string, set *artifactSnapshotSet) []artifactVersion {
+	if set == nil || path == "" {
+		return nil
+	}
+	dir, session, root := set.dir, set.session, set.root
 	var raw []artifactVersion
 	at := map[int]int{}
-	for _, m := range store.List(session) {
+	for _, m := range set.metas {
 		if m.Undone || !sameSnapshotRoot(m.Root, root) {
 			continue
 		}

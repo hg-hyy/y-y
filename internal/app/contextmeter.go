@@ -173,7 +173,11 @@ func (a *app) contextUsage() contextUsage {
 	sys += blockTokens(ctx, "<project_instructions", "</project_instructions>")
 	var msgs int64
 	if len(items) > 0 {
-		msgs = transcript.EstimateTokens(items) - skills - mcp
+		if store != nil {
+			msgs = store.EstimateTokens() - skills - mcp
+		} else {
+			msgs = transcript.EstimateTokens(items) - skills - mcp
+		}
 		if msgs < 0 {
 			msgs = 0
 		}

@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -42,7 +43,10 @@ func (s *Store) SaveTurnUsage(turn int, u TurnUsage) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	all := s.readTurnUsageLocked()
+	all := maps.Clone(s.readTurnUsageLocked())
+	if all == nil {
+		all = map[string]TurnUsage{}
+	}
 	all[strconv.Itoa(turn)] = u
 	s.writeTurnUsageLocked(all)
 }
@@ -58,23 +62,41 @@ func (s *Store) TurnUsage(turn int) TurnUsage {
 	return s.readTurnUsageLocked()[strconv.Itoa(turn)]
 }
 
-// readTurnUsageLocked loads the turn-to-usage map; a missing or broken file
-// is an empty map.
-func (s *Store) readTurnUsageLocked() map[string]TurnUsage {
-	out := map[string]TurnUsage{}
-	raw, err := os.ReadFile(filepath.Join(s.dir, turnUsageFile))
-	if err != nil {
-		return out
+// TurnSides returns the per-turn usage, rating and reasoning maps as they
+// stand on disk, read once so rebuilding a chat's turns does not stat each
+// side file for every turn. The maps are copies the caller may keep.
+func (s *Store) TurnSides() (map[string]TurnUsage, map[string]string, map[string]string) {
+	if s == nil || s.dir == "" {
+		return nil, nil, nil
 	}
-	if json.Unmarshal(raw, &out) != nil || out == nil {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.readTurnUsageLocked()), maps.Clone(s.readFeedbackLocked()), maps.Clone(s.readThinkingLocked())
+}
+
+// readTurnUsageLocked loads the turn-to-usage map; a missing or broken file
+// is an empty map. The parsed map stays on the store until usage.json's size
+// or modification time changes, so rebuilding a chat's turns reads the file
+// once instead of once per turn.
+func (s *Store) readTurnUsageLocked() map[string]TurnUsage {
+	path := filepath.Join(s.dir, turnUsageFile)
+	m := readSideFile(&s.usageSide, path, func(raw []byte) map[string]TurnUsage {
+		out := map[string]TurnUsage{}
+		if json.Unmarshal(raw, &out) != nil || out == nil {
+			return map[string]TurnUsage{}
+		}
+		return out
+	})
+	if m == nil {
 		return map[string]TurnUsage{}
 	}
-	return out
+	return m
 }
 
 // writeTurnUsageLocked writes the map through a temporary file so a crash
 // cannot leave a half-written file.
 func (s *Store) writeTurnUsageLocked(all map[string]TurnUsage) {
+	s.usageSide.loaded = false
 	raw, err := json.Marshal(all)
 	if err != nil {
 		return

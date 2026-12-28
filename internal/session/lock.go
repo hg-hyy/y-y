@@ -124,8 +124,13 @@ func (l *Lock) Path() string {
 
 // lockKey is the chat folder's real path in lower case: two spellings of the
 // same folder (a junction, a short path, a different letter case) name one
-// lock.
+// lock. The answer is kept per folder: resolving symlinks on Windows opens
+// the path's components on every switch, while a folder's real path does not
+// change under a running process.
 func lockKey(dir string) string {
+	if k, ok := lockKeys.Load(dir); ok {
+		return k.(string)
+	}
 	key := dir
 	if abs, err := filepath.Abs(key); err == nil {
 		key = abs
@@ -137,8 +142,12 @@ func lockKey(dir string) string {
 	if runtime.GOOS == "windows" {
 		key = strings.ToLower(key)
 	}
+	lockKeys.Store(dir, key)
 	return key
 }
+
+// lockKeys remembers each folder's lock key for the life of the process.
+var lockKeys sync.Map
 
 // locksDir is where the lock files live, outside every session folder.
 func locksDir() string {

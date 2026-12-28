@@ -26,29 +26,27 @@ func parseItems(raw []byte) ([]*message.Message, error) {
 	}
 	list := trimmed
 	if trimmed[0] == '{' {
-		var wrapper struct {
-			Items json.RawMessage `json:"items"`
+		if arr, ok := itemsArray(trimmed); ok {
+			list = arr
+		} else {
+			var wrapper struct {
+				Items json.RawMessage `json:"items"`
+			}
+			if err := json.Unmarshal(trimmed, &wrapper); err != nil || wrapper.Items == nil {
+				return nil, bad
+			}
+			list = bytes.TrimSpace(wrapper.Items)
 		}
-		if err := json.Unmarshal(trimmed, &wrapper); err != nil || wrapper.Items == nil {
-			return nil, bad
-		}
-		list = bytes.TrimSpace(wrapper.Items)
 	} else if trimmed[0] != '[' {
 		return nil, bad
 	}
-	var raws []json.RawMessage
-	if err := json.Unmarshal(list, &raws); err != nil {
-		return nil, bad
-	}
-	for _, r := range raws {
-		t := bytes.TrimSpace(r)
-		if len(t) == 0 || t[0] != '{' {
+	items, ok := fastItems(list)
+	if !ok {
+		var out []*message.Message
+		if err := json.Unmarshal(list, &out); err != nil {
 			return nil, bad
 		}
-	}
-	var items []*message.Message
-	if err := json.Unmarshal(list, &items); err != nil {
-		return nil, bad
+		items = out
 	}
 	for _, it := range items {
 		if it == nil {
@@ -56,6 +54,69 @@ func parseItems(raw []byte) ([]*message.Message, error) {
 		}
 	}
 	return items, nil
+}
+
+// itemsArray returns the [...] value of a transcript object written in the
+// shape {"items": [...]}, without decoding the object around it: the bytes
+// are scanned once for the array's brackets and the items are decoded once,
+// where decoding the whole object into a json.RawMessage copies and scans
+// the whole array a second time before the items are decoded. ok is false
+// for any other shape, which the caller decodes the general way.
+func itemsArray(b []byte) ([]byte, bool) {
+	i := skipJSONSpace(b, 1) // after '{'
+	const key = `"items"`
+	if len(b)-i < len(key) || string(b[i:i+len(key)]) != key {
+		return nil, false
+	}
+	i = skipJSONSpace(b, i+len(key))
+	if i >= len(b) || b[i] != ':' {
+		return nil, false
+	}
+	i = skipJSONSpace(b, i+1)
+	if i >= len(b) || b[i] != '[' {
+		return nil, false
+	}
+	start := i
+	depth := 0
+	inStr, esc := false, false
+	for ; i < len(b); i++ {
+		c := b[i]
+		if inStr {
+			switch {
+			case esc:
+				esc = false
+			case c == '\\':
+				esc = true
+			case c == '"':
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				j := skipJSONSpace(b, i+1)
+				if j == len(b)-1 && b[j] == '}' {
+					return b[start : i+1], true
+				}
+				return nil, false
+			}
+		}
+	}
+	return nil, false
+}
+
+// skipJSONSpace advances past JSON whitespace.
+func skipJSONSpace(b []byte, i int) int {
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') {
+		i++
+	}
+	return i
 }
 
 // ReadItems reads dir's transcript.json as it is, without repairing or

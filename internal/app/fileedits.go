@@ -16,7 +16,7 @@ func (a *app) stepHidden(st *step) bool {
 	if a.showFileEdits() || st == nil || st.detail == nil {
 		return false
 	}
-	return st.detail.Get().HasFile
+	return st.detail.Get().resolve().HasFile
 }
 
 // visibleSteps are the steps of t the switch leaves in the list.

@@ -48,7 +48,7 @@ func buildAskCard(d stepDetail) (askCard, bool) {
 		return askCard{}, false
 	}
 	var in tools.AskUserInput
-	if err := json.Unmarshal([]byte(d.Args), &in); err != nil {
+	if err := json.Unmarshal([]byte(d.args()), &in); err != nil {
 		return askCard{}, false
 	}
 	steps, err := askUserSteps(in)

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"yy/internal/dpapi"
 	"yy/internal/filelock"
@@ -39,14 +40,30 @@ func stateDir() (string, error) {
 
 // Key returns the 32-byte HMAC key, creating and DPAPI-sealing it on first
 // use. Copying the key file to another account does not yield a usable key.
+//
+// The unlocked key is kept in memory per state folder: every signed meta or
+// config file would otherwise read the blob and unseal it through DPAPI
+// again, which is the bulk of the cost of opening a chat's transcript. The
+// cache is keyed by the key file's path, so a process that switches profiles
+// (tests set LOCALAPPDATA per case) never reuses another folder's key.
 func Key() ([]byte, error) {
 	dir, err := stateDir()
 	if err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dir, keyFileName)
+	keyCacheMu.RLock()
+	if k, ok := keyCache[path]; ok {
+		keyCacheMu.RUnlock()
+		return k, nil
+	}
+	keyCacheMu.RUnlock()
 	if raw, err := os.ReadFile(path); err == nil {
-		return openKey(raw)
+		k, oerr := openKey(raw)
+		if oerr != nil {
+			return nil, oerr
+		}
+		return rememberKey(path, k), nil
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
@@ -78,7 +95,20 @@ func Key() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return key, nil
+	return rememberKey(path, key), nil
+}
+
+var (
+	keyCacheMu sync.RWMutex
+	keyCache   = map[string][]byte{}
+)
+
+// rememberKey keeps the unlocked key for path and returns it.
+func rememberKey(path string, k []byte) []byte {
+	keyCacheMu.Lock()
+	keyCache[path] = k
+	keyCacheMu.Unlock()
+	return k
 }
 
 func openKey(raw []byte) ([]byte, error) {

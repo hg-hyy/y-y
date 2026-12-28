@@ -36,7 +36,7 @@ func turnFileChanges(steps []*step) []fileChange {
 		if st == nil || st.detail == nil {
 			continue
 		}
-		d := st.detail.Peek()
+		d := st.detail.Peek().resolve()
 		if !d.HasFile || d.File == "" {
 			continue
 		}

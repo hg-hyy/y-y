@@ -38,10 +38,50 @@ func (a *app) status(t *turn) {
 			}, func() {
 				a.finishedHeader(t, fold)
 			})
-			ui.For(t.steps, func(st *step) int { return st.id }, func(st *step) {
-				ui.Show(func() bool { return !a.stepHidden(st) && !a.stepFolded(st, fold.Get()) }, func() { a.stepRow(st) }, nil)
+			// A finished turn's steps are fixed: only the rows the fold
+			// leaves open are built, so the hidden steps of a long chat
+			// cost no components. A running turn keeps a reactive row per
+			// step, since a call's name can arrive after the step itself.
+			ui.Show(func() bool { return t.done.Get() }, func() {
+				ui.Show(func() bool { return fold.Get() }, func() {
+					a.finishedStepRows(t, true)
+				}, func() {
+					a.finishedStepRows(t, false)
+				})
+			}, func() {
+				ui.For(t.steps, func(st *step) int { return st.id }, func(st *step) {
+					ui.Show(func() bool { return !a.stepHidden(st) && !a.stepFolded(st, fold.Get()) }, func() { a.stepRow(st) }, nil)
+				})
 			})
 		})
+	})
+}
+
+// finishedStepRows draws the rows of a finished turn's steps: every step
+// the switch shows when the fold is open, only the steps that never fold
+// (ask_user) when it is closed.
+func (a *app) finishedStepRows(t *turn, open bool) {
+	steps := t.steps.Peek()
+	if !open {
+		for _, st := range steps {
+			if st != nil && st.tool == "ask_user" {
+				a.stepRow(st)
+			}
+		}
+		return
+	}
+	ui.Show(func() bool { return a.showFileEdits() }, func() {
+		for _, st := range steps {
+			if st != nil {
+				a.stepRow(st)
+			}
+		}
+	}, func() {
+		for _, st := range steps {
+			if st != nil && !st.detail.Peek().resolve().HasFile {
+				a.stepRow(st)
+			}
+		}
 	})
 }
 

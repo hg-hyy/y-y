@@ -209,11 +209,11 @@ func (a *app) stepInlineDiff(st *step) {
 		return
 	}
 	ui.Show(func() bool {
-		d := st.detail.Peek()
+		d := st.detail.Peek().resolve()
 		return d.HasFile && d.File != "" && (d.OldText != "" || d.NewText != "")
 	}, func() {
 		fold := a.stepDiffFold(st)
-		ui.DynamicOn(func() stepDetail { return st.detail.Get() }, func(d stepDetail) {
+		ui.DynamicOn(func() stepDetail { return st.detail.Get().resolve() }, func(d stepDetail) {
 			a.inlineDiffBlock(d, fold)
 		})
 	}, nil)

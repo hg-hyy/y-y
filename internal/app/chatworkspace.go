@@ -71,7 +71,7 @@ func workspacesRoot() (string, error) {
 // otherwise the shared default workspace.
 func (a *app) workDir(c *conversation) string {
 	if c == nil {
-		return defaultWorkspace()
+		return a.defaultWorkspace()
 	}
 	if c.worktree != "" {
 		return c.worktree
@@ -82,7 +82,7 @@ func (a *app) workDir(c *conversation) string {
 	if c.wsDir != "" {
 		return c.wsDir
 	}
-	return defaultWorkspace()
+	return a.defaultWorkspace()
 }
 
 // ensureChatWorkspace makes the chat's own working folder the first time a

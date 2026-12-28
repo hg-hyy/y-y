@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"yy/internal/platform"
 	"yy/internal/ui/kit"
 	"yy/internal/yyhome"
@@ -166,17 +167,50 @@ func defaultWorkspaceDir() (string, error) {
 	if err != nil || root == "" {
 		return "", errors.New("the default workspace folder is unavailable: the user's yy folder could not be found")
 	}
+	if dir, ok := workspaceDirs.Load(root); ok {
+		return dir.(string), nil
+	}
 	dir := filepath.Join(root, "workspace")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("the default workspace folder %s could not be created: %v. Create it, or open the chat under a project folder", dir, err)
 	}
+	workspaceDirs.Store(root, dir)
 	return dir, nil
 }
+
+// workspaceDirs remembers the shared workspace folder per yy folder: it is
+// made once, and the answer is reused so that resolving a reply's inline
+// code does not stat the folder for every code span on every frame.
+var workspaceDirs sync.Map
 
 // defaultWorkspace is the folder a chat without a project works in, or "" when
 // it cannot be made; callers that run file or shell tools report the failure
 // instead of falling back to another folder.
 func defaultWorkspace() string {
 	dir, _ := defaultWorkspaceDir()
+	return dir
+}
+
+// defaultWorkspace is the window's copy of defaultWorkspace: the folder does
+// not change while the window runs, and resolving a reply's inline code asks
+// for it on every code span of every layout pass. A failure is not kept, so a
+// folder made later is still picked up.
+func (a *app) defaultWorkspace() string {
+	a.wsMu.Lock()
+	dir := a.wsDefault
+	a.wsMu.Unlock()
+	if dir != "" {
+		return dir
+	}
+	dir = defaultWorkspace()
+	if dir == "" {
+		return ""
+	}
+	a.wsMu.Lock()
+	if a.wsDefault == "" {
+		a.wsDefault = dir
+	}
+	dir = a.wsDefault
+	a.wsMu.Unlock()
 	return dir
 }

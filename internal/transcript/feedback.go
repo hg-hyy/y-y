@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,7 +24,10 @@ func (s *Store) SaveFeedback(turn int, value string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	all := s.readFeedbackLocked()
+	all := maps.Clone(s.readFeedbackLocked())
+	if all == nil {
+		all = map[string]string{}
+	}
 	key := strconv.Itoa(turn)
 	if value == "" {
 		if _, ok := all[key]; !ok {
@@ -48,22 +52,27 @@ func (s *Store) Feedback(turn int) string {
 }
 
 // readFeedbackLocked loads the turn-to-rating map; a missing or broken file
-// is an empty map.
+// is an empty map. The parsed map stays on the store until feedback.json's
+// size or modification time changes.
 func (s *Store) readFeedbackLocked() map[string]string {
-	out := map[string]string{}
-	raw, err := os.ReadFile(filepath.Join(s.dir, feedbackFile))
-	if err != nil {
+	path := filepath.Join(s.dir, feedbackFile)
+	m := readSideFile(&s.feedbackSide, path, func(raw []byte) map[string]string {
+		out := map[string]string{}
+		if json.Unmarshal(raw, &out) != nil || out == nil {
+			return map[string]string{}
+		}
 		return out
-	}
-	if json.Unmarshal(raw, &out) != nil || out == nil {
+	})
+	if m == nil {
 		return map[string]string{}
 	}
-	return out
+	return m
 }
 
 // writeFeedbackLocked writes the map through a temporary file so a crash
 // cannot leave a half-written file.
 func (s *Store) writeFeedbackLocked(all map[string]string) {
+	s.feedbackSide.loaded = false
 	raw, err := json.Marshal(all)
 	if err != nil {
 		return

@@ -49,6 +49,11 @@ type app struct {
 	cur      *conversation
 	convSeq  int
 	running  int
+	// wsDefault remembers defaultWorkspace for this window: resolving a
+	// reply's inline code asks for the folder once per code span and layout
+	// pass, and finding the user's profile on Windows costs a syscall.
+	wsMu      sync.Mutex
+	wsDefault string
 	// The finished turns waiting for their chat to sit idle before they are
 	// written to the task work log, keyed by chat id (autoworklog.go).
 	autoMu      sync.Mutex

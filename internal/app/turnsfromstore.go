@@ -3,6 +3,7 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +33,28 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 	callSteps := map[string]*step{}
 	// One scan per file: a file touched in several turns shares the list.
 	versions := map[string][]artifactVersion{}
+	// The chat's snapshots are listed once for every artifact card, not
+	// once per file.
+	var snaps *artifactSnapshotSet
+	snapsTried := false
+	// Per-turn usage, ratings and reasoning are read once for the chat.
+	usage, feedback, thinking := st.TurnSides()
+	var textBuf, thinkBuf strings.Builder
+	// The steps and artifacts of the reply being built wait in plain slices
+	// and are published once when the reply is flushed, so a turn with many
+	// calls does not copy its signal slice on every call.
+	var stepsBuf []*step
+	var artsBuf []*artifact
+	flushReply := func() {
+		if reply == nil {
+			return
+		}
+		reply.text.Set(textBuf.String())
+		reply.think.Set(thinkBuf.String())
+		reply.steps.Set(stepsBuf)
+		reply.artifacts.Set(artsBuf)
+		stepsBuf, artsBuf = nil, nil
+	}
 	at := c.began
 	if at.IsZero() {
 		at = time.Now()
@@ -74,12 +97,15 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 		if reply == nil {
 			reply = newTurn(false)
 			reply.num = curTurn
-			reply.usage = st.TurnUsage(curTurn)
-			if fb := st.Feedback(curTurn); fb != "" {
+			key := strconv.Itoa(curTurn)
+			reply.usage = usage[key]
+			if fb := feedback[key]; fb != "" {
 				reply.feedback.Set(fb)
 			}
-			if txt := st.Thinking(curTurn); txt != "" {
-				reply.think.Set(txt)
+			textBuf.Reset()
+			thinkBuf.Reset()
+			if txt := thinking[key]; txt != "" {
+				thinkBuf.WriteString(txt)
 			}
 			out = append(out, reply)
 		}
@@ -99,6 +125,7 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 			if strings.TrimSpace(text) == "" {
 				continue
 			}
+			flushReply()
 			reply = nil
 			pending = map[string]artifactCall{}
 			askSteps = map[string]*step{}
@@ -116,12 +143,14 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 					if v == nil || v.Text == "" {
 						continue
 					}
-					replyTo().text.Set(reply.text.Peek() + v.Text)
+					replyTo()
+					textBuf.WriteString(v.Text)
 				case *message.TextReasoningContent:
 					if v == nil || v.Text == "" {
 						continue
 					}
-					replyTo().think.Set(reply.think.Peek() + v.Text)
+					replyTo()
+					thinkBuf.WriteString(v.Text)
 				case *message.FunctionCallContent:
 					if v == nil {
 						continue
@@ -140,8 +169,8 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 						detail:  ui.NewSignal(stepDetail{}),
 					}
 					stp.lead, stp.strong, stp.tail = describeCall(v.Name, v.Arguments)
-					stp.detail.Set(callDetail(root, v.Name, v.Arguments, ""))
-					reply.steps.Update(func(ss []*step) []*step { return append(ss, stp) })
+					stp.detail.Set(callDetailLazy(root, v.Name, v.Arguments, ""))
+					stepsBuf = append(stepsBuf, stp)
 					callSteps[v.CallID] = stp
 					if isArtifactTool(v.Name) {
 						pending[v.CallID] = artifactCall{tool: v.Name, args: v.Arguments}
@@ -183,28 +212,35 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 				if vs, ok := versions[art.path]; ok {
 					art.versions = vs
 				} else {
-					art.versions = a.artifactVersions(reply, art.path)
+					if !snapsTried {
+						snapsTried = true
+						snaps = a.artifactSnapshotSet(reply)
+					}
+					art.versions = a.artifactVersionsIn(reply, art.path, snaps)
 					versions[art.path] = art.versions
 				}
-				reply.artifacts.Update(func(list []*artifact) []*artifact {
-					// A file touched twice in one turn keeps one card, as
-					// when the turn runs live, still saying it was created
-					// when the turn made it.
-					for i, old := range list {
-						if old.path == art.path {
-							art.id = old.id
-							if old.action == "Created" {
-								art.action = "Created"
-							}
-							list[i] = art
-							return list
+				// A file touched twice in one turn keeps one card, as when
+				// the turn runs live, still saying it was created when the
+				// turn made it.
+				kept := false
+				for i, old := range artsBuf {
+					if old.path == art.path {
+						art.id = old.id
+						if old.action == "Created" {
+							art.action = "Created"
 						}
+						artsBuf[i] = art
+						kept = true
+						break
 					}
-					return append(list, art)
-				})
+				}
+				if !kept {
+					artsBuf = append(artsBuf, art)
+				}
 			}
 		}
 	}
+	flushReply()
 	// A transcript.json that could not be read at startup was repaired from
 	// the last good copy (or kept aside): say so once in the chat, so an
 	// empty-looking chat is never silent about what happened.

@@ -25,6 +25,66 @@ type artifact struct {
 	img     *ui.Bitmap // the decoded picture of an image file
 	// versions are the turn snapshots that kept this file, oldest first.
 	versions []artifactVersion
+	// lazy is set on a card rebuilt from a transcript: its size, preview
+	// and picture wait until the card is drawn, so restoring a chat does
+	// not read and decode every file a history of turns touched.
+	lazy *artifactLazy
+}
+
+// artifactLazy holds the call a card rebuilt from a transcript was made
+// from, and what drawing the card works out from it: the file's size, the
+// preview of its first lines, or its decoded picture.
+type artifactLazy struct {
+	tool, args, root string
+	filled           bool
+	size             int64
+	preview          string
+	img              *ui.Bitmap
+}
+
+// load fills the card's size, preview and picture from its call the first
+// time the card is drawn, or does nothing for a card made live.
+func (art *artifact) load() {
+	if art == nil || art.lazy == nil {
+		return
+	}
+	lz := art.lazy
+	if !lz.filled {
+		lz.fill(art.path)
+		lz.filled = true
+	}
+	art.size, art.preview, art.img = lz.size, lz.preview, lz.img
+}
+
+// fill reads the file the call named, as buildArtifact does for a live
+// call: an image is read and decoded, an edit reads only the head of the
+// file for its preview and its size from the file itself, and a write
+// previews the content its arguments carried.
+func (lz *artifactLazy) fill(path string) {
+	content := ""
+	if lz.tool == "write_file" {
+		content, _ = jsonStringField(lz.args, "content")
+	}
+	if isImagePath(path) {
+		if data, err := os.ReadFile(path); err == nil {
+			lz.size = int64(len(data))
+			lz.img, _ = decodeImageFile(data)
+		}
+		if lz.size == 0 {
+			lz.size = int64(len(content))
+		}
+		return
+	}
+	if lz.tool == "edit_file" {
+		content = readHead(path, previewReadBytes)
+		lz.size = int64(len(content))
+		if info, err := os.Stat(path); err == nil {
+			lz.size = info.Size()
+		}
+	} else {
+		lz.size = int64(len(content))
+	}
+	lz.preview = previewOf(content)
 }
 
 // artifactCall remembers a write_file or edit_file call until its result
@@ -41,38 +101,60 @@ func isArtifactTool(name string) bool {
 
 // artifactFromCall builds the artifact of a tool call recorded in a
 // transcript: the arguments name the file, and the result says whether the
-// call worked.
+// call worked. Only the path is read now; the content, size and preview wait
+// until the card is drawn (load).
 func artifactFromCall(tool, args, result, root string) *artifact {
-	var in struct {
-		Path    string `json:"path"`
-		Content string `json:"content"`
-	}
-	if err := json.Unmarshal([]byte(args), &in); err != nil {
+	action, ok := artifactCallAction(tool, strings.TrimSpace(result))
+	if !ok {
 		return nil
 	}
-	return buildArtifact(tool, in.Path, in.Content, result, root)
+	path, ok := jsonStringField(args, "path")
+	if !ok {
+		return nil
+	}
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	path = filepath.Clean(path)
+	return &artifact{
+		path:   path,
+		name:   filepath.Base(path),
+		action: action,
+		lazy:   &artifactLazy{tool: tool, args: args, root: root},
+	}
+}
+
+// artifactAction says what a successful write_file or edit_file call did to
+// its file, from the result text; false when the call failed or is another
+// tool.
+func artifactCallAction(tool, result string) (string, bool) {
+	switch tool {
+	case "write_file":
+		if !strings.HasPrefix(result, "Wrote ") {
+			return "", false
+		}
+		if strings.Contains(result, "It is a new file.") {
+			return "Created", true
+		}
+		return "Updated", true
+	case "edit_file":
+		if !strings.HasPrefix(result, "Edited ") {
+			return "", false
+		}
+		return "Edited", true
+	}
+	return "", false
 }
 
 // buildArtifact builds the card of a file the agent wrote or edited. A call
 // that failed makes no artifact: only a successful write has a product.
 func buildArtifact(tool, path, content, result, root string) *artifact {
-	result = strings.TrimSpace(result)
-	var action string
-	switch tool {
-	case "write_file":
-		if !strings.HasPrefix(result, "Wrote ") {
-			return nil
-		}
-		action = "Updated"
-		if strings.Contains(result, "It is a new file.") {
-			action = "Created"
-		}
-	case "edit_file":
-		if !strings.HasPrefix(result, "Edited ") {
-			return nil
-		}
-		action = "Edited"
-	default:
+	action, ok := artifactCallAction(tool, strings.TrimSpace(result))
+	if !ok {
 		return nil
 	}
 	path = strings.TrimSpace(path)
@@ -98,14 +180,14 @@ func buildArtifact(tool, path, content, result, root string) *artifact {
 		return art
 	}
 	// An edit carries only the changed text: the card previews the file as
-	// it stands now.
+	// it stands now. Only its first lines are read, and the size comes from
+	// the file itself, so restoring a chat does not read every edited file
+	// whole just to draw a card.
 	if tool == "edit_file" && content == "" {
-		if data, err := os.ReadFile(path); err == nil && len(data) <= 1<<20 {
-			content = string(data)
-		}
+		content = readHead(path, previewReadBytes)
 	}
 	size := int64(len(content))
-	if tool == "edit_file" && content == "" {
+	if tool == "edit_file" {
 		if info, err := os.Stat(path); err == nil {
 			size = info.Size()
 		}
@@ -162,6 +244,8 @@ func (a *app) addArtifact(t *turn, art *artifact) {
 	if t == nil || art == nil {
 		return
 	}
+	// The file a reply named may be this one: resolve links anew.
+	forgetCodeLinks()
 	if t.artifacts == nil {
 		t.artifacts = ui.NewSignalFunc[[]*artifact](nil, nil)
 	}
@@ -219,6 +303,7 @@ func (a *app) artifactCards(t *turn) {
 // buttons sit under it, apart from the press that opens the file, so a
 // press near one never opens the wrong thing.
 func (a *app) artifactCard(art *artifact) {
+	art.load()
 	ui.Column().Style(s.Width(s.Fill), s.Radius(12), s.Background(bgCard), s.BorderWidth(1),
 		s.BorderColor(fgBorder), s.Overflow(s.Clip)).
 		ContextMenu(a.artifactMenu(art)).Children(func() {
