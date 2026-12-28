@@ -3,7 +3,7 @@ module yy
 go 1.27.5
 
 require (
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	github.com/egoist/mygo v1.0.0-beta.13.0.20261215151100-922687f5b0d8
 	github.com/google/jsonschema-go v0.4.4
 	github.com/microsoft/agent-framework-go v0.4.1-0.20261215144827-6bb694456d3c
@@ -11,11 +11,11 @@ require (
 	github.com/openai/openai-go/v3 v3.111.0
 	github.com/pkg/sftp v1.13.13
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
-	golang.org/x/crypto v0.60.0
-	golang.org/x/image v0.46.0
-	golang.org/x/net v0.63.0
-	golang.org/x/sys v0.50.0
-	golang.org/x/text v0.44.0
+	golang.org/x/crypto v0.62.0
+	golang.org/x/image v0.49.0
+	golang.org/x/net v0.65.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/text v0.45.0
 )
 
 require (
