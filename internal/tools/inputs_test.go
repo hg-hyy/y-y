@@ -2,6 +2,7 @@ package tools
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -94,5 +95,68 @@ func TestAskUserInputOldAndNewJSON(t *testing.T) {
 	if len(steps.Questions) != 2 || !steps.Questions[0].MultiSelect || steps.Questions[0].Options[0].Label != "a" ||
 		!steps.Questions[1].Options[0].Recommended {
 		t.Fatalf("steps decoded to %+v", steps.Questions)
+	}
+}
+
+// TestAskUserInputQuestionsTolerance checks ask_user still asks when a model
+// writes questions as plain strings, one object, or a JSON-encoded string
+// instead of the array the schema asks for.
+func TestAskUserInputQuestionsTolerance(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want AskUserInput
+	}{
+		{
+			name: "strings array",
+			in:   `{"questions":["First?","Second?"]}`,
+			want: AskUserInput{Questions: []AskStepInput{{Question: "First?"}, {Question: "Second?"}}},
+		},
+		{
+			name: "one object",
+			in:   `{"questions":{"question":"Only?","options":["x"],"multi_select":true}}`,
+			want: AskUserInput{Questions: []AskStepInput{{Question: "Only?", Options: []AskOption{{Label: "x"}}, MultiSelect: true}}},
+		},
+		{
+			name: "one object takes top-level options",
+			in:   `{"questions":{"question":"One?"},"options":["red","blue"],"multi_select":true}`,
+			want: AskUserInput{Options: []AskOption{{Label: "red"}, {Label: "blue"}}, MultiSelect: true,
+				Questions: []AskStepInput{{Question: "One?", Options: []AskOption{{Label: "red"}, {Label: "blue"}}, MultiSelect: true}}},
+		},
+		{
+			name: "plain string as question",
+			in:   `{"questions":"What now?"}`,
+			want: AskUserInput{Question: "What now?"},
+		},
+		{
+			name: "plain string beside question",
+			in:   `{"question":"Which?","questions":"Pick one","options":["a"]}`,
+			want: AskUserInput{Question: "Which?", Options: []AskOption{{Label: "a"}}, Questions: []AskStepInput{{Question: "Pick one"}}},
+		},
+		{
+			name: "encoded array",
+			in:   `{"questions":"[{\"question\":\"A?\",\"options\":[\"x\"]}]"}`,
+			want: AskUserInput{Questions: []AskStepInput{{Question: "A?", Options: []AskOption{{Label: "x"}}}}},
+		},
+		{
+			name: "encoded object",
+			in:   `{"questions":"{\"question\":\"B?\"}"}`,
+			want: AskUserInput{Questions: []AskStepInput{{Question: "B?"}}},
+		},
+		{
+			name: "null",
+			in:   `{"question":"Q?","questions":null}`,
+			want: AskUserInput{Question: "Q?"},
+		},
+	}
+	for _, tc := range cases {
+		var got AskUserInput
+		if err := json.Unmarshal([]byte(tc.in), &got); err != nil {
+			t.Errorf("%s: Unmarshal(%s) failed: %v", tc.name, tc.in, err)
+			continue
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: Unmarshal(%s) = %+v, want %+v", tc.name, tc.in, got, tc.want)
+		}
 	}
 }

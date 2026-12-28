@@ -297,6 +297,128 @@ func TestFitScreenPNG(t *testing.T) {
 	}
 }
 
+// TestRemoteAskOpensNewChatOnDesktop checks the desktop view of a remote
+// turn: a chat the phone starts becomes the desktop's current chat, while a
+// turn in an existing chat leaves the desktop's current chat alone (D9).
+func TestRemoteAskOpensNewChatOnDesktop(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	enableRemote(t, a, "127.0.0.1:0")
+	if a.remoteServer() == nil {
+		t.Fatalf("remote server did not start: %s", a.remoteCard().info)
+	}
+	host := &appRemoteHost{a: a}
+	waitDone := func(io *fakeTurnIO) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) && !io.has(remote.EventTurnDone) {
+			tt.Frame()
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !io.has(remote.EventTurnDone) {
+			t.Fatalf("turn did not finish; events=%+v", io.events)
+		}
+	}
+
+	existing := a.newConversationIn(0)
+	a.openConversationNow(existing)
+	if a.cur != existing {
+		t.Fatalf("current chat = %v, want the existing chat", a.cur)
+	}
+	io1 := newFakeTurnIO()
+	err := pumpCall(t, tt, func() error {
+		_, err := host.Ask(context.Background(), remote.AskRequest{Prompt: "in the old chat", SessionID: existing.sid}, io1)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("yy_ask in existing chat: %v", err)
+	}
+	if a.cur != existing {
+		t.Fatal("a remote turn in an existing chat switched the desktop's current chat")
+	}
+	waitDone(io1)
+
+	before := len(a.convs.Peek())
+	io2 := newFakeTurnIO()
+	var res remote.AskResult
+	err = pumpCall(t, tt, func() error {
+		var err error
+		res, err = host.Ask(context.Background(), remote.AskRequest{Prompt: "from the phone", SessionID: ""}, io2)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("yy_ask from the phone: %v", err)
+	}
+	if res.SessionID == "" || res.SessionID == existing.sid {
+		t.Fatalf("new chat session = %q, want a new one", res.SessionID)
+	}
+	if got := len(a.convs.Peek()); got != before+1 {
+		t.Fatalf("conversations = %d, want %d", got, before+1)
+	}
+	if a.cur == nil || a.cur.sid != res.SessionID {
+		t.Fatalf("desktop current chat = %v, want the chat the phone started (%s)", a.cur, res.SessionID)
+	}
+	if a.active.Peek() != a.cur.id {
+		t.Fatalf("active chat id = %d, want %d", a.active.Peek(), a.cur.id)
+	}
+	waitDone(io2)
+}
+
+// TestRemoteWorkspaceIncludesChatspaceChats checks a desktop chat without a
+// project (it works in its own folder under ~/.yy/chatspace) belongs to the
+// default remote workspace: the phone lists it and can continue it, while a
+// chat pointing at someone else's folder or a custom remote workspace does
+// not include it.
+func TestRemoteWorkspaceIncludesChatspaceChats(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	enableRemote(t, a, "127.0.0.1:0")
+	if a.remoteServer() == nil {
+		t.Fatalf("remote server did not start: %s", a.remoteCard().info)
+	}
+	c := a.newConversationIn(0)
+	a.ensureChatWorkspace(c)
+	if c.wsDir == "" {
+		t.Fatal("a new chat without a project got no per-chat folder")
+	}
+	if restoredWorkspaceDir(c.sid, c.wsDir) == "" {
+		t.Fatalf("per-chat folder %q is not restored for %s", c.wsDir, c.sid)
+	}
+	ws := a.remoteWorkspaceRoot(a.cfgCopy())
+	if !a.inRemoteWorkspace(c, ws) {
+		t.Fatalf("chat in %q is not in the remote workspace %q", c.wsDir, ws)
+	}
+	if got, err := a.remoteConversation(c.sid); err != nil || got != c {
+		t.Fatalf("remoteConversation = %v, %v; want the chatspace chat", got, err)
+	}
+	host := &appRemoteHost{a: a}
+	ss, err := host.Sessions(context.Background())
+	if err != nil {
+		t.Fatalf("Sessions: %v", err)
+	}
+	listed := false
+	for _, s := range ss {
+		if s.ID == c.sid {
+			listed = true
+		}
+	}
+	if !listed {
+		t.Fatalf("chatspace chat %s missing from Sessions: %+v", c.sid, ss)
+	}
+
+	other := a.newConversationIn(0)
+	other.wsDir = c.wsDir
+	if a.inRemoteWorkspace(other, ws) {
+		t.Fatal("a chat pointing at another chat's folder was counted in the remote workspace")
+	}
+	if a.inRemoteWorkspace(c, t.TempDir()) {
+		t.Fatal("a chatspace chat was counted in a custom remote workspace")
+	}
+}
+
 // TestRemoteSettingsCertAndFirewall checks the remote card's certificate
 // fields round-trip through config.json and the firewall command only opens
 // the private local subnet.

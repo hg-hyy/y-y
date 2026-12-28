@@ -70,6 +70,21 @@ func (a *app) conversationRoot(c *conversation) string {
 	return a.workDir(c)
 }
 
+// inRemoteWorkspace reports whether chat c belongs to the remote workspace ws:
+// it works in ws, or it works in its own per-chat folder while ws is the
+// default workspace (a chat without a project keeps its files in
+// ~/.yy/chatspace and shares the default workspace's scope, so the phone
+// lists it beside the chats working in the shared root).
+func (a *app) inRemoteWorkspace(c *conversation, ws string) bool {
+	if c == nil || ws == "" {
+		return false
+	}
+	if sameDir(a.conversationRoot(c), ws) {
+		return true
+	}
+	return sameDir(ws, defaultWorkspace()) && restoredWorkspaceDir(c.sid, c.wsDir) != ""
+}
+
 // onUI runs fn on the window thread when there is a window, and directly in
 // headless runs and tests (no window context).
 func (a *app) onUI(fn func()) {
@@ -233,6 +248,10 @@ func (h *appRemoteHost) Ask(ctx context.Context, req remote.AskRequest, io remot
 			return
 		}
 		c = a.newConversationIn(a.projectIDForPath(ws))
+		// A chat the phone starts opens on the desktop, so the person sees
+		// the new conversation and its live reply there too. Unsaved editor
+		// edits are confirmed first, as on any switch.
+		a.openConversation(c)
 	})
 	if err != nil {
 		return remote.AskResult{}, err
@@ -262,7 +281,7 @@ func (a *app) remoteConversation(sid string) (*conversation, error) {
 		if cv == nil || cv.sid != sid {
 			continue
 		}
-		if !sameDir(a.conversationRoot(cv), ws) {
+		if !a.inRemoteWorkspace(cv, ws) {
 			break
 		}
 		return cv, nil
@@ -308,10 +327,11 @@ func remoteErrorEvent(err error) remote.Event {
 }
 
 // beginRemoteSend starts a turn for a remote yy_ask. It mirrors beginSendIn
-// but carries the remote turn io on the run context and never steals the
-// desktop's current chat (D9). When the chat already has a turn running the
-// prompt waits in the chat's single remote slot (queued=true); a second one
-// while that slot is taken answers remote.ErrBusy.
+// but carries the remote turn io on the run context. A chat the phone starts
+// is opened on the desktop by Ask; a turn in an existing chat never steals
+// the desktop's current chat (D9). When the chat already has a turn running
+// the prompt waits in the chat's single remote slot (queued=true); a second
+// one while that slot is taken answers remote.ErrBusy.
 func (a *app) beginRemoteSend(c *conversation, text string, io remote.TurnIO) (queued bool, err error) {
 	// A chat the phone starts or writes to stays in the shared workspace root
 	// the phone sees, not in a per-chat folder.
@@ -409,7 +429,7 @@ func (h *appRemoteHost) Sessions(context.Context) ([]remote.SessionInfo, error) 
 	var out []remote.SessionInfo
 	a.onUI(func() {
 		for _, c := range a.convs.Peek() {
-			if c == nil || c.side || !sameDir(a.conversationRoot(c), ws) {
+			if c == nil || c.side || !a.inRemoteWorkspace(c, ws) {
 				continue
 			}
 			out = append(out, remote.SessionInfo{ID: c.sid, Title: c.title.Peek()})

@@ -124,8 +124,18 @@ func (a *app) answerApproval(allow bool) {
 	}()
 }
 
-// toggleOption picks or unpicks one option of the ask_user card.
+// toggleOption picks or unpicks one option of the ask_user card: a single
+// answer question keeps only the option tapped last, a multiple answer
+// question adds and removes options.
 func (a *app) toggleOption(opt string) {
+	ask := a.ask.Peek()
+	if ask == nil || a.askSending.Peek() {
+		return
+	}
+	if !ask.Multi {
+		a.askPicked.Set([]string{opt})
+		return
+	}
 	a.askPicked.Update(func(p []string) []string {
 		out := make([]string, 0, len(p)+1)
 		found := false

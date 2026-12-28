@@ -12,6 +12,7 @@ import (
 
 	"yy/internal/audit"
 	"yy/internal/transcript"
+	"yy/internal/yyhome"
 )
 
 func callResultText(res *mcp.CallToolResult) string {
@@ -245,6 +246,83 @@ func TestToolServerSessionsStayInWorkspace(t *testing.T) {
 		if strings.Contains(callResultText(res), "chat") && !strings.Contains(callResultText(res), "not found") {
 			t.Errorf("read %s leaked content: %q", id, callResultText(res))
 		}
+	}
+}
+
+// TestToolServerListsChatspaceChatsInDefaultWorkspace checks a server whose
+// workspace is the default workspace (~/.yy/workspace) lists and reads the
+// chats a desktop starts without a project: they work in their own folder
+// under ~/.yy/chatspace (or the legacy ~/.yy/workspaces) named after their
+// session id. A folder named for another chat, a folder elsewhere and a chat
+// with no folder stay out.
+func TestToolServerListsChatspaceChatsInDefaultWorkspace(t *testing.T) {
+	isolateMCP(t)
+	base, err := yyhome.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "workspace")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeChat := func(id, cwd string) {
+		dir, err := transcript.SessionDir(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := transcript.WriteMeta(dir, transcript.Meta{Title: "chat " + id, Cwd: cwd, Turn: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := filepath.Join(base, "chatspace", "2026-12-28-hello-"+workspaceShortID("chat-in"))
+	legacy := filepath.Join(base, "workspaces", "2026-12-01-old-"+workspaceShortID("chat-old"))
+	writeChat("chat-in", own)
+	writeChat("chat-old", legacy)
+	writeChat("chat-wrong", filepath.Join(base, "chatspace", "2026-12-28-hello-"+workspaceShortID("other")))
+	writeChat("chat-out", t.TempDir())
+	writeChat("chat-plain", "")
+
+	srv := NewToolServer(root, false)
+	cs, ctx := connectServer(t, srv)
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_list_sessions"})
+	if err != nil || res.IsError {
+		t.Fatalf("list sessions: %v %+v", err, res)
+	}
+	text := callResultText(res)
+	for _, want := range []string{"chat-in", "chat-old"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("chatspace chat %s missing from list: %q", want, text)
+		}
+	}
+	for _, bad := range []string{"chat-wrong", "chat-out", "chat-plain"} {
+		if strings.Contains(text, bad) {
+			t.Errorf("a chat outside the default workspace was listed: %s in %q", bad, text)
+		}
+	}
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_read_session", Arguments: map[string]any{"id": "chat-in"}})
+	if err != nil || res.IsError {
+		t.Fatalf("read chatspace chat: %v %+v", err, res)
+	}
+	for _, bad := range []string{"chat-wrong", "chat-out", "chat-plain"} {
+		res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_read_session", Arguments: map[string]any{"id": bad}})
+		if err != nil || !res.IsError || !strings.Contains(callResultText(res), "not found") {
+			t.Errorf("read %s = %v %+v; want refused as not found", bad, err, res)
+		}
+	}
+
+	// The exception belongs to the default workspace alone: a server scoped
+	// to another folder does not list them.
+	other := NewToolServer(t.TempDir(), false)
+	ocs, octx := connectServer(t, other)
+	res, err = ocs.CallTool(octx, &mcp.CallToolParams{Name: "yy_list_sessions"})
+	if err != nil || res.IsError {
+		t.Fatalf("list sessions of other root: %v %+v", err, res)
+	}
+	if text := callResultText(res); strings.Contains(text, "chat-in") || strings.Contains(text, "chat-old") {
+		t.Errorf("a server scoped to another folder listed chatspace chats: %q", text)
 	}
 }
 

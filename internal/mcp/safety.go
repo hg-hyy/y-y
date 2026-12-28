@@ -4,6 +4,8 @@
 package mcp
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,6 +15,7 @@ import (
 
 	"yy/internal/audit"
 	"yy/internal/transcript"
+	"yy/internal/yyhome"
 )
 
 // workspaceRoot checks that dir is a project folder the server may expose:
@@ -81,9 +84,12 @@ func pathWithin(child, parent string) bool {
 }
 
 // sessionInWorkspace reports whether a chat belongs to root: the folder,
-// project or worktree it records is root or inside it. A chat without a
-// recorded folder belongs to no workspace and stays private.
-func sessionInWorkspace(m transcript.Meta, root string) bool {
+// project or worktree it records is root or inside it, or it works in its own
+// per-chat folder under ~/.yy/chatspace while root is the default workspace
+// (a chat without a project shares that workspace with the chats working in
+// its shared root). A chat without a recorded folder belongs to no workspace
+// and stays private.
+func sessionInWorkspace(id string, m transcript.Meta, root string) bool {
 	root = resolvePath(root)
 	for _, p := range []string{m.Cwd, m.ProjectPath, m.Worktree} {
 		if strings.TrimSpace(p) == "" {
@@ -93,7 +99,55 @@ func sessionInWorkspace(m transcript.Meta, root string) bool {
 			return true
 		}
 	}
+	def := defaultWorkspaceDir()
+	return def != "" && samePath(root, resolvePath(def)) && perChatFolderInDefaultWorkspace(id, m.Cwd)
+}
+
+// defaultWorkspaceDir is the shared workspace root a chat without a project
+// works in: %USERPROFILE%\.yy\workspace.
+func defaultWorkspaceDir() string {
+	root, err := yyhome.Dir()
+	if err != nil || root == "" {
+		return ""
+	}
+	return filepath.Join(root, "workspace")
+}
+
+// perChatFolderInDefaultWorkspace reports whether cwd is the chat's own
+// working folder under ~/.yy/chatspace (or the legacy ~/.yy/workspaces): a
+// direct child named for this chat (its name ends with "-<short id>"). Any
+// other folder is not the chat's own.
+func perChatFolderInDefaultWorkspace(id, cwd string) bool {
+	cwd = strings.TrimSpace(cwd)
+	if id == "" || cwd == "" {
+		return false
+	}
+	base, err := yyhome.Dir()
+	if err != nil || base == "" {
+		return false
+	}
+	dir := resolvePath(cwd)
+	for _, name := range []string{"chatspace", "workspaces"} {
+		root := resolvePath(filepath.Join(base, name))
+		if samePath(dir, root) || !samePath(filepath.Dir(dir), root) {
+			continue
+		}
+		if strings.HasSuffix(strings.ToLower(filepath.Base(dir)), "-"+workspaceShortID(id)) {
+			return true
+		}
+	}
 	return false
+}
+
+// workspaceShortID is the folder-name short id of a chat's own working folder:
+// the first six hex characters of the session id's SHA-256.
+func workspaceShortID(sid string) string {
+	sum := sha256.Sum256([]byte(sid))
+	s := hex.EncodeToString(sum[:])
+	if len(s) > 6 {
+		s = s[:6]
+	}
+	return s
 }
 
 // auditMCP records one MCP call in the audit trail; a failure is logged and

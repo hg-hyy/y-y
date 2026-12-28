@@ -109,6 +109,35 @@ type AskStepInput struct {
 	MultiSelect bool        `json:"multi_select,omitempty" jsonschema:"let several options be picked together (default: one)"`
 }
 
+// UnmarshalJSON reads a plain string as a question with no options, or an
+// object with the question and its details, so a model that writes the
+// questions as strings still asks them.
+func (s *AskStepInput) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 {
+		*s = AskStepInput{}
+		return nil
+	}
+	switch trimmed[0] {
+	case '"':
+		var q string
+		if err := json.Unmarshal(trimmed, &q); err != nil {
+			return err
+		}
+		*s = AskStepInput{Question: q}
+	case '{':
+		type plain AskStepInput
+		var p plain
+		if err := json.Unmarshal(trimmed, &p); err != nil {
+			return err
+		}
+		*s = AskStepInput(p)
+	default:
+		*s = AskStepInput{}
+	}
+	return nil
+}
+
 // AskUserInput is ask_user's arguments: a question for the person, and the
 // choices the dialog offers beside the field for an answer of their own; or
 // several questions shown one at a time.
@@ -117,6 +146,67 @@ type AskUserInput struct {
 	Options     []AskOption    `json:"options,omitempty" jsonschema:"suggested answers as buttons: a string, or an object with label, description, preview and recommended"`
 	MultiSelect bool           `json:"multi_select,omitempty" jsonschema:"let several options be picked together (default: one)"`
 	Questions   []AskStepInput `json:"questions,omitempty" jsonschema:"several questions shown one at a time with back and next navigation (up to 6 in all)"`
+}
+
+// UnmarshalJSON reads ask_user's arguments, also accepting questions written
+// as a string or an object instead of an array: a model that sends one
+// question under questions, or the questions as a JSON-encoded string, still
+// asks them instead of failing the call. A single question object under
+// questions takes the top-level options and multi_select when it has none of
+// its own, as question does.
+func (in *AskUserInput) UnmarshalJSON(data []byte) error {
+	type plain AskUserInput
+	aux := struct {
+		*plain
+		Questions json.RawMessage `json:"questions,omitempty"`
+	}{plain: (*plain)(in)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	in.Questions = nil
+	raw := bytes.TrimSpace(aux.Questions)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return nil
+	}
+	switch raw[0] {
+	case '[':
+		return json.Unmarshal(raw, &in.Questions)
+	case '{':
+		var one AskStepInput
+		if err := json.Unmarshal(raw, &one); err != nil {
+			return err
+		}
+		if len(one.Options) == 0 && len(in.Options) > 0 {
+			one.Options = in.Options
+		}
+		if in.MultiSelect {
+			one.MultiSelect = true
+		}
+		in.Questions = []AskStepInput{one}
+	case '"':
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return err
+		}
+		if inner := bytes.TrimSpace([]byte(text)); len(inner) > 0 && (inner[0] == '[' || inner[0] == '{') {
+			var steps []AskStepInput
+			if err := json.Unmarshal(inner, &steps); err == nil {
+				in.Questions = steps
+				return nil
+			}
+			var one AskStepInput
+			if err := json.Unmarshal(inner, &one); err == nil {
+				in.Questions = []AskStepInput{one}
+				return nil
+			}
+		}
+		if in.Question == "" {
+			in.Question = text
+			return nil
+		}
+		in.Questions = []AskStepInput{{Question: text}}
+	}
+	return nil
 }
 
 // FanoutInput is fanout's arguments: up to three independent research

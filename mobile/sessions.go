@@ -49,25 +49,48 @@ func (a *app) restoreDraft(key string) {
 // keeps the list it already had and shows why, with a retry and a way to fix
 // the address or pair again.
 func (a *app) refreshSessions() {
+	a.loadSessions(true)
+}
+
+// loadSessions fetches the chat list. A loud load is one the person asked
+// for (opening the list, pulling down, tapping 刷新): it shows a loading
+// status and reports a failure. A quiet load runs while the list stays on
+// screen, so a chat started on the desktop shows up without a pull; it keeps
+// the list and the status it has when the request fails.
+func (a *app) loadSessions(loud bool) {
 	c := a.client()
 	if c == nil {
-		a.refreshing.Set(false)
+		if loud {
+			a.refreshing.Set(false)
+		}
 		return
 	}
-	a.status.Set("正在加载会话…")
-	a.refreshing.Set(true)
+	if a.sessionsLoading {
+		return
+	}
+	a.sessionsLoading = true
+	if loud {
+		a.status.Set("正在加载会话…")
+		a.refreshing.Set(true)
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		ss, err := c.ListSessions(ctx)
 		a.post(func() {
-			a.refreshing.Set(false)
+			a.sessionsLoading = false
+			if loud {
+				a.refreshing.Set(false)
+			}
 			if a.client() != c {
 				return
 			}
 			if err != nil {
 				if errors.Is(err, remoteclient.ErrUnauthorized) {
 					a.failClient(c, err)
+					return
+				}
+				if !loud {
 					return
 				}
 				msg := a.friendlyErrText(err)
@@ -81,13 +104,42 @@ func (a *app) refreshSessions() {
 				return
 			}
 			a.sessions.Set(ss)
-			a.status.Set("")
+			if loud || strings.HasPrefix(a.status.Peek(), "加载会话失败：") {
+				a.status.Set("")
+			}
 			if sid := a.pendingSid; sid != "" && a.screen.Peek() == "sessions" {
 				a.pendingSid = ""
 				a.openSessionByID(sid)
 			}
 		})
 	}()
+}
+
+// sessionsPollInterval is how often the chat list refreshes quietly while it
+// stays on screen.
+var sessionsPollInterval = 4 * time.Second
+
+// pollSessionsOnce refreshes the chat list quietly when the list is on
+// screen, the app is in the foreground and a chat list load is not already
+// running.
+func (a *app) pollSessionsOnce() {
+	a.post(func() {
+		if a.screen.Peek() != "sessions" || !a.foreground.Load() || a.client() == nil || a.sessionsLoading {
+			return
+		}
+		a.loadSessions(false)
+	})
+}
+
+// pollSessions refreshes the chat list quietly while the list is on screen
+// and the app is in the foreground, so chats started on the desktop appear
+// without a pull.
+func (a *app) pollSessions() {
+	t := time.NewTicker(sessionsPollInterval)
+	defer t.Stop()
+	for range t.C {
+		a.pollSessionsOnce()
+	}
 }
 
 // openSession shows one chat: its recent transcript, the pending state of a

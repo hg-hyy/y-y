@@ -6,14 +6,25 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"yy/internal/audit"
 	"yy/internal/remoteclient"
+	"yy/internal/ui/kit"
 )
 
-// sessionsView lists the chats of the remote workspace, with a search
-// field, pull to refresh, and the ways to re-pair or remove this device.
+// sessionsView lists the chats of the remote workspace, grouped by the day
+// they were last updated with a tappable heading that folds and unfolds
+// each day, plus a search field, pull to refresh, and the ways to re-pair
+// or remove this device.
 func (a *app) sessionsView() {
+	// Typing a search opens every day, so a match is never hidden inside a
+	// folded group; the person can fold days again while searching.
+	ui.Watch(func() string { return strings.TrimSpace(a.query.Get()) }, func(q, prev string) {
+		if q != "" && prev == "" {
+			a.foldedGroups.Set(nil)
+		}
+	})
 	ui.Column().Style(fillStyle, s.Padding(16, 14, 16, 16), s.Gap(10)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text("会话").Style(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
@@ -48,19 +59,18 @@ func (a *app) sessionsView() {
 					}
 					busy := a.turnBusy.Get()
 					cur := a.sessionID.Get()
-					for _, item := range ss {
-						item := item
-						ui.Column().Style(cardStyle, s.Hover(s.Background(s.Palette.SurfaceHover))).
-							OnClick(func() { a.openSession(item) }).Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-								ui.Text(item.Title).Style(s.FontSize(15), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.Grow(1))
-								if busy && cur == item.ID {
-									ui.Text("运行中").Style(s.FontSize(11.5), s.TextColor(s.Palette.Accent))
-								}
-							})
-							meta := strings.TrimSpace(item.Updated + " · " + remoteclient.FormatTurns(item.Turns))
-							if meta != "" {
-								ui.Text(meta).Style(mutedText)
+					folded := a.foldedGroups.Get()
+					for _, g := range groupSessions(ss, time.Now()) {
+						g := g
+						closed := folded[g.Key]
+						ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+							a.dateHeader(g, closed)
+							if closed {
+								return
+							}
+							for _, item := range g.Items {
+								item := item
+								a.sessionCard(item, busy, cur)
 							}
 						})
 					}
@@ -73,6 +83,45 @@ func (a *app) sessionsView() {
 			ui.Button("移除本设备").OnClick(a.requestRemove).Style(s.Grow(1), s.Height(40), s.Radius(10),
 				s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.Danger))
 		})
+	})
+}
+
+// dateHeader is the tappable date heading of the chat list: tapping it
+// folds or unfolds that day's chats, the chevron says which way the next
+// tap goes, and the count stays visible while the day is folded.
+func (a *app) dateHeader(g sessionGroup, closed bool) {
+	ui.ButtonBase().Label("切换 "+g.Label).OnClick(func() { a.toggleSessionGroup(g.Key) }).
+		Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 6), s.Radius(8), s.Align(s.Center), s.Justify(s.Start), s.Gap(5),
+			s.Background(s.Transparent), s.Cursor(s.CursorPointer)).
+		Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if closed {
+					return kit.ChevronRightIcon
+				}
+				return kit.ChevronDownIcon
+			}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			ui.Text(g.Label).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
+			ui.Spacer()
+			ui.Text(itoa(len(g.Items))).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+		})
+}
+
+// sessionCard is one chat row of the list: its title, a running mark when
+// the chat is the one on screen and still working, and its updated time
+// and turn count.
+func (a *app) sessionCard(item remoteclient.Session, busy bool, cur string) {
+	ui.Column().Style(cardStyle, s.Hover(s.Background(s.Palette.SurfaceHover))).
+		OnClick(func() { a.openSession(item) }).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(item.Title).Style(s.FontSize(15), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.Grow(1))
+			if busy && cur == item.ID {
+				ui.Text("运行中").Style(s.FontSize(11.5), s.TextColor(s.Palette.Accent))
+			}
+		})
+		meta := strings.TrimSpace(item.Updated + " · " + remoteclient.FormatTurns(item.Turns))
+		if meta != "" {
+			ui.Text(meta).Style(mutedText)
+		}
 	})
 }
 
@@ -177,8 +226,7 @@ func (a *app) lineView(ln chatLine, last bool) {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(12),
 			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).
 			PopoverMenu(a.lineMenu(ln)).Children(func() {
-			ui.Text(func() string { return audit.MaskSecrets(ln.text, reveal.Get()) }).
-				Style(s.FontSize(14), s.TextColor(s.Palette.Text), s.Width(s.Fill))
+			markdown.View(func() string { return audit.MaskSecrets(ln.text, reveal.Get()) }, a.md)
 			a.secretToggle(ln.text, reveal)
 			if last && a.streaming && strings.TrimSpace(ln.text) != "" {
 				ui.Show(func() bool { return a.turnBusy.Get() }, func() {
@@ -325,7 +373,9 @@ func (a *app) approvalCard() {
 }
 
 // askCard shows the pending ask_user question: its options (tappable, one
-// or several) and a field for an answer of the person's own.
+// or several) and a field for an answer of the person's own. The card does
+// not keep the focus: a tap on the answer field must move the focus to it
+// so the soft keyboard can type there.
 func (a *app) askCard() {
 	ui.DynamicOn(func() string {
 		if q := a.ask.Get(); q != nil {
@@ -348,35 +398,23 @@ func (a *app) askCard() {
 			}
 			return false
 		}
-		ui.Column().Style(cardStyle).KeepFocus().Children(func() {
+		ui.Column().Style(cardStyle).Children(func() {
 			ui.Text("yy 提问").Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 			ui.Text(q.Question).Style(bodyText)
 			if len(q.Options) > 0 {
 				if q.Multi {
 					ui.Text("可多选，然后点「回答」。").Style(mutedText)
+				} else {
+					ui.Text("选一个，然后点「回答」；也可以在下面输入自己的回答。").Style(mutedText)
 				}
 				for _, opt := range q.Options {
 					opt := opt
-					ui.Button("").Label(opt).OnClick(func() { a.toggleOption(opt) }).
-						Style(s.Width(s.Fill), s.Justify(s.Start), s.Height(38), s.Padding(8, 12), s.Radius(9),
-							s.Background(func() s.Color {
-								if picked(opt) {
-									return s.Palette.Accent
-								}
-								return s.Palette.Background
-							}),
-							s.TextColor(func() s.Color {
-								if picked(opt) {
-									return s.Palette.AccentText
-								}
-								return s.Palette.Text
-							}),
-							s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+					a.askOptionRow(opt, q.Multi, func() bool { return picked(opt) })
 				}
 			}
 			in := ui.TextInput(a.askCustom)
 			in.Placeholder("自定义回答…")
-			in.Label("回答")
+			in.Label("自定义回答")
 			in.OnSubmit(a.submitAsk)
 			in.Style(s.Width(s.Fill), s.Height(38), s.Padding(6, 10), s.Radius(9),
 				s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -386,6 +424,55 @@ func (a *app) askCard() {
 					return a.askSending.Get() || (strings.TrimSpace(a.askCustom.Get()) == "" && len(a.askPicked.Get()) == 0)
 				}).OnClick(a.submitAsk).Style(s.Height(38), s.Padding(12, 16), s.Radius(10))
 			})
+		})
+	})
+}
+
+// askOptionRow is one tappable option of the question card: a marker (a
+// dot for a single answer, a box with a check for several), the option's
+// label as visible text, and the accent fill while it is picked. An empty
+// button with only an accessibility label draws as a blank row, so the
+// label is drawn here as a child text.
+func (a *app) askOptionRow(opt string, multi bool, picked func() bool) {
+	ui.Button("").Label(opt).OnClick(func() { a.toggleOption(opt) }).
+		Style(s.Width(s.Fill), s.Justify(s.Start), s.Height(40), s.Padding(8, 12), s.Radius(9),
+			s.Background(func() s.Color {
+				if picked() {
+					return s.Palette.Accent
+				}
+				return s.Palette.Background
+			}),
+			s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Width(16), s.Height(16), s.Shrink(0),
+				s.Radius(func() float32 {
+					if multi {
+						return 4
+					}
+					return 8
+				}),
+				s.BorderWidth(1.5), s.Align(s.Center), s.Justify(s.Center),
+				s.BorderColor(func() s.Color {
+					if picked() {
+						return s.Palette.AccentText
+					}
+					return s.Palette.TextMuted
+				})).Children(func() {
+				ui.Show(picked, func() {
+					if multi {
+						ui.Icon(kit.DoneIcon).Style(s.FontSize(10), s.TextColor(s.Palette.AccentText))
+						return
+					}
+					ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.AccentText))
+				}, nil)
+			})
+			ui.Text(opt).Style(s.FontSize(14), s.Grow(1), s.MinWidth(0),
+				s.TextColor(func() s.Color {
+					if picked() {
+						return s.Palette.AccentText
+					}
+					return s.Palette.Text
+				}))
 		})
 	})
 }

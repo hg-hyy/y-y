@@ -246,13 +246,12 @@ func TestRemoteTLSCertServesHTTPSWithFingerprint(t *testing.T) {
 
 // TestRemoteAskWithoutKeyPublishesErrorAndDone drives yy_ask through the MCP
 // tool face of the app host: with no API key the turn fails, the phone sees
-// an error event and turn_done, the chat is created in the remote workspace,
-// and the desktop's current chat is not switched (D9).
+// an error event and turn_done, the chat is created in the remote workspace
+// and opened on the desktop (a chat the phone starts is the desktop's chat).
 func TestRemoteAskWithoutKeyPublishesErrorAndDone(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
 	before := len(a.convs.Peek())
-	curBefore := a.cur
 	enableRemote(t, a, "127.0.0.1:0")
 	srv := a.remoteServer()
 	if srv == nil {
@@ -339,12 +338,12 @@ func TestRemoteAskWithoutKeyPublishesErrorAndDone(t *testing.T) {
 	if !hasError || !hasDone || !hasUser {
 		t.Fatalf("events = %v, want user_message, an error event and turn_done", kinds)
 	}
-	// The chat was created in the remote workspace; the current chat stayed.
+	// The chat was created in the remote workspace and is the desktop's chat.
 	if got := len(a.convs.Peek()); got != before+1 {
 		t.Fatalf("conversations = %d, want %d", got, before+1)
 	}
-	if a.cur != curBefore {
-		t.Fatal("a remote turn switched the desktop's current chat")
+	if a.cur == nil || a.cur.sid != started.SessionID {
+		t.Fatalf("desktop current chat = %v, want the chat the phone started (%s)", a.cur, started.SessionID)
 	}
 	// Revoking the device makes the token answer 401.
 	if ok, err := srv.Revoke(dev.ID); err != nil || !ok {

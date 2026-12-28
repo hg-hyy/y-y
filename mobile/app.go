@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"yy/internal/remoteclient"
 )
@@ -127,6 +128,13 @@ type app struct {
 	deviceLine *ui.Signal[string]
 	refreshing *ui.Signal[bool]
 	query      *ui.Signal[string]
+	// foldedGroups holds the date headings of the chat list the person
+	// folded; it lives as long as the app, not across runs.
+	foldedGroups *ui.Signal[map[string]bool]
+	// sessionsLoading is UI-thread only: a chat list request is in flight.
+	sessionsLoading bool
+	// md is the Markdown look of yy's replies, shared by every reply view.
+	md *markdown.Options
 
 	sessionID    *ui.Signal[string]
 	sessionTitle *ui.Signal[string]
@@ -207,33 +215,41 @@ func newApp() *app {
 		deviceLine:    ui.NewSignal(""),
 		refreshing:    ui.NewSignal(false),
 		query:         ui.NewSignal(""),
-		sessionID:     ui.NewSignal(""),
-		sessionTitle:  ui.NewSignal(""),
-		lines:         ui.NewSignalFunc[[]chatLine](nil, nil),
-		draft:         ui.NewSignal(""),
-		drafts:        map[string]string{},
-		turnBusy:      ui.NewSignal(false),
-		ap:            ui.NewSignal[*approvalView](nil),
-		apSending:     ui.NewSignal(false),
-		ask:           ui.NewSignal[*askView](nil),
-		askPicked:     ui.NewSignalFunc[[]string](nil, nil),
-		askCustom:     ui.NewSignal(""),
-		askSending:    ui.NewSignal(false),
-		shot:          ui.NewSignalFunc[[]byte](nil, nil),
-		shotNote:      ui.NewSignal(""),
-		models:        ui.NewSignalFunc[[]remoteclient.ModelInfo](nil, nil),
-		modelCur:      ui.NewSignal(""),
-		modelName:     ui.NewSignal(""),
-		modelOpen:     ui.NewSignal(false),
-		modelLoading:  ui.NewSignal(false),
-		modelErr:      ui.NewSignal(""),
-		modelBusy:     ui.NewSignal(false),
-		errOpen:       ui.NewSignal(false),
-		errSig:        ui.NewSignal[*errInfo](nil),
-		rmOpen:        ui.NewSignal(false),
-		rmBusy:        ui.NewSignal(false),
-		scan:          newScanState(),
-		scanNote:      ui.NewSignal(""),
+		foldedGroups:  ui.NewSignalFunc[map[string]bool](nil, nil),
+		md: &markdown.Options{
+			Theme:    &markdown.Theme{FontSize: 14},
+			WrapCode: true,
+			// The phone's long press opens the message menu (copy, quote):
+			// the view's own selection and context menu would take it.
+			ShareSelection: true,
+		},
+		sessionID:    ui.NewSignal(""),
+		sessionTitle: ui.NewSignal(""),
+		lines:        ui.NewSignalFunc[[]chatLine](nil, nil),
+		draft:        ui.NewSignal(""),
+		drafts:       map[string]string{},
+		turnBusy:     ui.NewSignal(false),
+		ap:           ui.NewSignal[*approvalView](nil),
+		apSending:    ui.NewSignal(false),
+		ask:          ui.NewSignal[*askView](nil),
+		askPicked:    ui.NewSignalFunc[[]string](nil, nil),
+		askCustom:    ui.NewSignal(""),
+		askSending:   ui.NewSignal(false),
+		shot:         ui.NewSignalFunc[[]byte](nil, nil),
+		shotNote:     ui.NewSignal(""),
+		models:       ui.NewSignalFunc[[]remoteclient.ModelInfo](nil, nil),
+		modelCur:     ui.NewSignal(""),
+		modelName:    ui.NewSignal(""),
+		modelOpen:    ui.NewSignal(false),
+		modelLoading: ui.NewSignal(false),
+		modelErr:     ui.NewSignal(""),
+		modelBusy:    ui.NewSignal(false),
+		errOpen:      ui.NewSignal(false),
+		errSig:       ui.NewSignal[*errInfo](nil),
+		rmOpen:       ui.NewSignal(false),
+		rmBusy:       ui.NewSignal(false),
+		scan:         newScanState(),
+		scanNote:     ui.NewSignal(""),
 	}
 	a.foreground.Store(true)
 	return a

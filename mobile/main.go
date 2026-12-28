@@ -69,6 +69,9 @@ func main() {
 		if !a.connectSaved() {
 			a.screen.Set("pair")
 		}
+		// Keep the chat list in step with chats started on the desktop while
+		// the list is on screen.
+		go a.pollSessions()
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
