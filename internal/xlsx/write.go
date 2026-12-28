@@ -6,12 +6,25 @@ import (
 	"encoding/xml"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // Build writes a minimal single-sheet .xlsx workbook holding the header and
 // rows as inline text cells, with the header row bold and frozen. It uses
-// only the standard library, and the result is readable by Open.
+// only the standard library, and the result is readable by Open. Characters
+// XML 1.0 cannot carry are replaced with U+FFFD; use BuildChecked to learn
+// how many were changed.
 func Build(header []string, rows [][]string, sheetName string) ([]byte, error) {
+	data, _, err := BuildChecked(header, rows, sheetName)
+	return data, err
+}
+
+// BuildChecked is Build and also reports how many characters were replaced
+// with U+FFFD because XML 1.0 cannot carry them (C0 controls other than tab,
+// newline and carriage return, U+FFFE, U+FFFF and invalid UTF-8 bytes). A
+// caller can warn that the export changed the text instead of losing it
+// silently.
+func BuildChecked(header []string, rows [][]string, sheetName string) ([]byte, int, error) {
 	cols := len(header)
 	for _, r := range rows {
 		if len(r) > cols {
@@ -23,9 +36,9 @@ func Build(header []string, rows [][]string, sheetName string) ([]byte, error) {
 		totalRows++
 	}
 	if totalRows > MaxRows || cols > MaxCols || totalRows*cols > MaxCellsPerSheet || totalRows*cols > MaxTotalCells {
-		return nil, fmt.Errorf("%w: the table is too large to export", ErrTooLarge)
+		return nil, 0, fmt.Errorf("%w: the table is too large to export", ErrTooLarge)
 	}
-	name := sanitizeSheetName(sheetName)
+	name, replaced := sanitizeSheetNameChecked(sheetName)
 	var sheet bytes.Buffer
 	sheet.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n")
 	sheet.WriteString(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`)
@@ -38,11 +51,11 @@ func Build(header []string, rows [][]string, sheetName string) ([]byte, error) {
 	sheet.WriteString(`<sheetData>`)
 	rowNum := 1
 	if len(header) > 0 {
-		writeSheetRow(&sheet, rowNum, header, cols, true)
+		replaced += writeSheetRow(&sheet, rowNum, header, cols, true)
 		rowNum++
 	}
 	for _, r := range rows {
-		writeSheetRow(&sheet, rowNum, r, cols, false)
+		replaced += writeSheetRow(&sheet, rowNum, r, cols, false)
 		rowNum++
 	}
 	sheet.WriteString(`</sheetData></worksheet>`)
@@ -75,36 +88,41 @@ func Build(header []string, rows [][]string, sheetName string) ([]byte, error) {
 	for _, e := range entries {
 		w, err := zw.Create(e.name)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if _, err := w.Write([]byte(e.body)); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	if err := zw.Close(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return buf.Bytes(), nil
+	return buf.Bytes(), replaced, nil
 }
 
 // writeSheetRow writes one row of cells padded to cols. A header row uses
-// the bold style (s="1"); every value is an inline string.
-func writeSheetRow(buf *bytes.Buffer, rowNum int, cells []string, cols int, bold bool) {
+// the bold style (s="1"); every value is an inline string. It returns how
+// many characters had to be replaced because XML 1.0 cannot carry them.
+func writeSheetRow(buf *bytes.Buffer, rowNum int, cells []string, cols int, bold bool) int {
 	fmt.Fprintf(buf, `<row r="%d">`, rowNum)
 	style := ""
 	if bold {
 		style = ` s="1"`
 	}
+	replaced := 0
 	for c := 0; c < cols; c++ {
 		v := ""
 		if c < len(cells) {
 			v = cells[c]
 		}
+		clean, n := sanitizeXMLText(v)
+		replaced += n
 		fmt.Fprintf(buf, `<c r="%s%d" t="inlineStr"%s><is><t xml:space="preserve">`, colName(c), rowNum, style)
-		xmlEscapeTo(buf, v)
+		xmlEscapeTo(buf, clean)
 		buf.WriteString(`</t></is></c>`)
 	}
 	buf.WriteString(`</row>`)
+	return replaced
 }
 
 // colName is the spreadsheet name of column i: A to Z, then AA, AB, ...
@@ -116,11 +134,20 @@ func colName(i int) string {
 	return name
 }
 
-// sanitizeSheetName makes a valid Excel sheet name: the characters
-// []:*?/\ are replaced with '_', the name is trimmed and cut to 31
-// characters, and an empty result becomes Sheet1.
+// sanitizeSheetName makes a valid Excel sheet name: characters XML 1.0
+// cannot carry become U+FFFD, the characters []:*?/\ are replaced with '_',
+// the name is trimmed and cut to 31 characters, and an empty result becomes
+// Sheet1.
 func sanitizeSheetName(name string) string {
+	clean, _ := sanitizeSheetNameChecked(name)
+	return clean
+}
+
+// sanitizeSheetNameChecked is sanitizeSheetName and also reports how many
+// characters were replaced with U+FFFD.
+func sanitizeSheetNameChecked(name string) (string, int) {
 	name = strings.TrimSpace(name)
+	name, replaced := sanitizeXMLText(name)
 	name = strings.Map(func(r rune) rune {
 		if strings.ContainsRune(`[]:*?/\`, r) {
 			return '_'
@@ -132,9 +159,43 @@ func sanitizeSheetName(name string) string {
 		name = string(runes[:31])
 	}
 	if strings.TrimSpace(name) == "" {
-		return "Sheet1"
+		return "Sheet1", replaced
 	}
-	return name
+	return name, replaced
+}
+
+// xmlValidRune reports whether r may appear in an XML 1.0 document: tab,
+// line feed, carriage return, the printable ranges up to U+FFFD and the
+// supplementary planes.
+func xmlValidRune(r rune) bool {
+	return r == '\t' || r == '\n' || r == '\r' ||
+		(r >= 0x20 && r <= 0xD7FF) || (r >= 0xE000 && r <= 0xFFFD) ||
+		(r >= 0x10000 && r <= 0x10FFFF)
+}
+
+// sanitizeXMLText replaces every character XML 1.0 cannot carry (C0 controls
+// other than tab, newline and carriage return, U+FFFE, U+FFFF and invalid
+// UTF-8 bytes) with U+FFFD and reports how many were replaced. It is the one
+// policy for cells and sheet names: an export never writes a character the
+// format cannot represent, and the caller learns when text had to change.
+func sanitizeXMLText(s string) (string, int) {
+	var b strings.Builder
+	b.Grow(len(s))
+	replaced := 0
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if (r == utf8.RuneError && size == 1) || !xmlValidRune(r) {
+			b.WriteRune(utf8.RuneError)
+			replaced++
+		} else {
+			b.WriteRune(r)
+		}
+		i += size
+	}
+	if replaced == 0 {
+		return s, 0
+	}
+	return b.String(), replaced
 }
 
 func xmlEscape(s string) string {
@@ -143,6 +204,7 @@ func xmlEscape(s string) string {
 	return b.String()
 }
 
+// xmlEscapeTo escapes text already cleaned by sanitizeXMLText for XML markup.
 func xmlEscapeTo(b *bytes.Buffer, s string) {
 	_ = xml.EscapeText(b, []byte(s))
 }

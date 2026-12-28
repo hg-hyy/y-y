@@ -71,7 +71,7 @@ func parseSheet(data []byte, shared []string) ([][]string, error) {
 	cellRow, cellCol := 0, 0
 	hasRef := false
 	var val strings.Builder
-	inV, inIs, inT, inRPh := false, false, false, 0
+	inV, inIs, inT, inInline, inRPh := false, false, false, false, 0
 
 	place := func() error {
 		if !inCell {
@@ -97,7 +97,7 @@ func parseSheet(data []byte, shared []string) ([][]string, error) {
 		if len(row) <= c {
 			row = append(row, make([]string, c+1-len(row))...)
 		}
-		row[c] = cellText(cellType, val.String(), inIs, shared)
+		row[c] = cellText(cellType, val.String(), inInline, shared)
 		rows[r-1] = row
 		curRow, curCol = r, c
 		if c+1 > maxCols {
@@ -152,7 +152,7 @@ func parseSheet(data []byte, shared []string) ([][]string, error) {
 				cellType = attr(t, "t")
 				hasRef = false
 				val.Reset()
-				inV, inIs, inT, inRPh = false, false, false, 0
+				inV, inIs, inT, inInline, inRPh = false, false, false, false, 0
 				if ref := attr(t, "r"); ref != "" {
 					if r, c, ok := parseRef(ref); ok {
 						cellRow, cellCol, hasRef = r, c, true
@@ -165,6 +165,9 @@ func parseSheet(data []byte, shared []string) ([][]string, error) {
 			case "is":
 				if inCell {
 					inIs = true
+					// inInline stays set until </c>: place() runs after
+					// </is> has already cleared inIs.
+					inInline = true
 				}
 			case "t":
 				if inIs && inRPh == 0 {
@@ -186,7 +189,7 @@ func parseSheet(data []byte, shared []string) ([][]string, error) {
 					return nil, err
 				}
 				inCell = false
-				inV, inIs, inT, inRPh = false, false, false, 0
+				inV, inIs, inT, inInline, inRPh = false, false, false, false, 0
 			case "v":
 				inV = false
 			case "is":
@@ -232,10 +235,13 @@ func parseSheet(data []byte, shared []string) ([][]string, error) {
 	return out, nil
 }
 
-// cellText turns a cell's stored value into the text shown for it: shared
-// string indexes are looked up, booleans read true/false, numbers are
-// written without a trailing ".0" or exponent, and everything else is kept
-// as stored.
+// cellText turns a cell's stored value into the text shown for it: inline
+// strings keep their text exactly as stored, shared string indexes are looked
+// up, booleans read true/false, numbers are written without a trailing ".0"
+// or exponent, and everything else is kept as stored. inline is true for a
+// cell that carried an <is> inline string block, whose text is already the
+// displayed value and must not be re-read as a number ("00123" stays
+// "00123").
 func cellText(typ, raw string, inline bool, shared []string) string {
 	if inline {
 		return raw

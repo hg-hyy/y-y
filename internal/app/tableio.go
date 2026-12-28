@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -283,7 +284,7 @@ func (h *tableHub) exportExcelPath(t *tableTab, newPath string) bool {
 	for _, r := range t.doc.Rows {
 		rows = append(rows, r.Cells)
 	}
-	data, err := xlsx.Build(t.doc.Header, rows, sheet)
+	data, replaced, err := xlsx.BuildChecked(t.doc.Header, rows, sheet)
 	if err != nil {
 		t.notice = tr("Export failed: ", "导出失败：") + err.Error()
 		h.toast(t.notice)
@@ -295,7 +296,13 @@ func (h *tableHub) exportExcelPath(t *tableTab, newPath string) bool {
 		return false
 	}
 	t.notice = ""
-	h.toast(tr("Exported to ", "已导出到 ") + filepath.Base(clean))
+	notice := tr("Exported to ", "已导出到 ") + filepath.Base(clean)
+	if replaced > 0 {
+		notice += " (" + strconv.Itoa(replaced) +
+			tr(" characters XML cannot store were replaced with U+FFFD)",
+				" 个 XML 无法保存的字符已替换为 U+FFFD）")
+	}
+	h.toast(notice)
 	return true
 }
 
