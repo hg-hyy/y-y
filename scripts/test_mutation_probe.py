@@ -85,6 +85,25 @@ class ScoreAndExitTest(unittest.TestCase):
         self.assertEqual(mutation_probe.verdict(69.9, 70.0), 1)
         self.assertEqual(mutation_probe.verdict(100.0, 70.0), 0)
 
+    def test_verdict_fails_incomplete_or_empty_runs(self):
+        # A partial run that skipped most mutants must never pass, even at 100%.
+        skipped = {"killed": 1, "survived": 0, "invalid": 0, "skipped": 171}
+        self.assertEqual(mutation_probe.verdict(100.0, 45.0, skipped), 1)
+        lines = []
+        result = {"package": "internal/dsv", "counts": skipped, "score": 100.0}
+        self.assertEqual(mutation_probe.report(result, 45.0, log=lines.append), 1)
+        self.assertIn("FAIL (incomplete: 171 skipped)", lines[0])
+        empty = {"killed": 0, "survived": 0, "invalid": 0, "skipped": 0}
+        self.assertEqual(mutation_probe.verdict(100.0, 45.0, empty), 1)
+        self.assertEqual(
+            mutation_probe.report({"package": "internal/xlsx", "counts": empty, "score": 100.0},
+                                  45.0, log=lambda _: None),
+            1,
+        )
+        complete = {"killed": 2, "survived": 2, "invalid": 0, "skipped": 0}
+        self.assertEqual(mutation_probe.verdict(50.0, 45.0, complete), 0)
+        self.assertEqual(mutation_probe.verdict(40.0, 45.0, complete), 1)
+
     def test_probe_package_with_fake_runner(self):
         with tempfile.TemporaryDirectory() as root:
             pkg = os.path.join(root, "internal", "demo")

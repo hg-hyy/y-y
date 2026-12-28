@@ -2,11 +2,11 @@
 """verify_fast: the checks a change must pass before it is called done.
 
 Format, vet, the architecture and documentation gates, the eval cases
-(golden and generated replay fixtures) and the tests of the packages the
-working tree changed. When internal/app changed it runs that
-package's three CI gate tests rather than its whole suite (which takes
-minutes); verify_full.py runs the whole suite and the mobile module before a
-wide change or a release.
+(golden and generated replay fixtures), the golden behavior eval against its
+baseline and the tests of the packages the working tree changed. When
+internal/app changed it runs that package's gate tests rather than its whole
+suite (which takes minutes); verify_full.py runs the whole suite and the
+mobile module before a wide change or a release.
 
     python scripts/verify_fast.py            # run the checks
     python scripts/verify_fast.py --list     # print the commands only
@@ -27,12 +27,14 @@ GATE_CHECKS = [
     (["go", "vet", "./..."], "", "vet is clean"),
     (["go", "test", "./internal/archtest", "-count=1"], "", "architecture, docs and budget gates pass"),
     (["go", "test", "./internal/eval", "-count=1"], "", "the eval golden and generated replay cases pass"),
+    (["go", "test", "./internal/app", "-run", "^TestGoldenEval$", "-count=1"], "",
+     "the golden behavior eval passes against its baseline"),
 ]
 
 APP_PKG = "./internal/app"
 
 # APP_SMOKE runs instead of the whole app suite when internal/app changed: the
-# three gate tests CI requires finish in seconds, while the full suite takes
+# gate tests CI requires finish in seconds, while the full suite takes
 # minutes and belongs to verify_full.
 APP_SMOKE = [
     "go", "test", APP_PKG,

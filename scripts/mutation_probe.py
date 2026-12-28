@@ -20,9 +20,12 @@ string or a comment). The package's tests run against the mutant through
 
 The score is killed / (killed + survived), as a percentage. The script exits
 0 when every package reaches the threshold (45% by default, calibrated from
-the measured baselines in docs/2026-12-27-mutation-baseline.md) and 1 when
-one is below it, 2 on bad input. It is meant for the nightly and for manual
-runs, not for the blocking CI: one run takes minutes.
+the measured baselines in docs/2026-12-27-mutation-baseline.md) with no
+skipped mutants and at least one mutant executed, 1 when a package is below
+the threshold, skipped a mutant (the time budget ran out) or executed none,
+2 on bad input. A partial run is never a pass, however high its score. It is
+meant for the nightly and for manual runs, not for the blocking CI: one run
+takes minutes.
 """
 
 import argparse
@@ -48,6 +51,10 @@ DEFAULT_THRESHOLD = 45.0
 # took about 21 minutes on a laptop, so the default leaves headroom.
 DEFAULT_TIME_BUDGET = 1800
 DEFAULT_TEST_TIMEOUT = 60
+
+# Fewest killed+survived mutants a run must have to count as a result. Any
+# skipped mutant already fails the run; this also refuses an empty run.
+MIN_EXECUTED = 1
 
 # Marker strings Go prints when a mutant does not compile.
 BUILD_FAIL_MARKERS = (
@@ -215,8 +222,18 @@ def summarize(results):
     return counts, pct
 
 
-def verdict(pct, threshold):
-    """The exit code for a score against the threshold."""
+def verdict(pct, threshold, counts=None):
+    """The exit code for a score against the threshold.
+
+    With counts, a run that skipped any mutant or executed fewer than
+    MIN_EXECUTED mutants fails even when the score of the ones that did run
+    clears the threshold: a partial run is not a result.
+    """
+    if counts is not None:
+        if counts.get("skipped", 0) > 0:
+            return 1
+        if counts.get("killed", 0) + counts.get("survived", 0) < MIN_EXECUTED:
+            return 1
     return 0 if pct >= threshold else 1
 
 
@@ -286,13 +303,20 @@ def report(result, threshold, log=print):
     """Print one package's line and return its exit code."""
     counts = result["counts"]
     total = sum(counts.values())
+    skipped = counts.get("skipped", 0)
+    ran = counts.get("killed", 0) + counts.get("survived", 0)
+    code = verdict(result["score"], threshold, counts)
+    status = "PASS" if code == 0 else "FAIL"
+    if skipped > 0:
+        status += " (incomplete: %d skipped)" % skipped
+    elif ran < MIN_EXECUTED:
+        status += " (no mutants executed)"
     line = ("%s: %d mutants, %d killed, %d survived, %d invalid, %d skipped, "
             "score %.1f%% (threshold %.1f%%) %s") % (
         result["package"], total, counts.get("killed", 0), counts.get("survived", 0),
-        counts.get("invalid", 0), counts.get("skipped", 0), result["score"],
-        threshold, "PASS" if result["score"] >= threshold else "FAIL")
+        counts.get("invalid", 0), skipped, result["score"], threshold, status)
     log(line)
-    return verdict(result["score"], threshold)
+    return code
 
 
 def main(argv=None, log=print):
@@ -336,8 +360,8 @@ def main(argv=None, log=print):
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump({"threshold": args.threshold, "results": results}, f, indent=2)
     if not args.list:
-        log("mutation_probe: %s (%.1fs)" % ("ok" if code == 0 else "below threshold",
-                                             time.monotonic() - began))
+        log("mutation_probe: %s (%.1fs)" % (
+            "ok" if code == 0 else "failed (below threshold or incomplete)", time.monotonic() - began))
     return code
 
 

@@ -21,6 +21,7 @@
 - `DEFAULT_THRESHOLD = 45.0`：比两包中较低的实测（49.4%）低约 4 个百分点，留出单次改动与机器负载带来的波动余量；高于 45% 说明新测试确实杀掉了原先存活的变异体，此时应重跑本基线并上调。
 - `DEFAULT_TIME_BUDGET = 1800`：两包合计约 1327s，预算留约 1.35 倍余量。
 - 原定的 70% 目标与 900s 预算与实测不符：900s 时 xlsx 只跑到 1 个变异体、其余 171 个被 skipped，却报 100% PASS，属于假阳性；因此把预算提到 1800s 并把阈值下调到 45%。上调阈值时须同步改本文件并在提交说明里写 `threshold 45 -> X`；下调须在脚本常量旁注释原因。
+- 2026-12-28 修复假绿判定：`mutation_probe.py` 的 `verdict`/`report` 现在对 `skipped > 0` 或已执行（killed + survived）少于 `MIN_EXECUTED` 的批次直接判 FAIL（退出码 1），行尾标注 `(incomplete: N skipped)` 或 `(no mutants executed)`；`test_mutation_probe.py` 补对应断言。部分执行的分数再高也不通过，预算不足时 nightly 会显式失败而不是报 100%。
 
 ## 运行方式
 
@@ -32,7 +33,7 @@ python -B scripts/mutation_probe.py --json mutation-results.json
 python -B scripts/mutation_probe.py --time-budget 1500 --test-timeout 60
 ```
 
-退出码：0 达标，1 低于阈值或有包未跑完，2 参数错误。脚本只进 nightly 的 `mutation` job（`timeout-minutes: 45`，也可 `workflow_dispatch` 手动触发），不进 `verify_fast.py` 与阻塞 CI——单包约 11 分钟，不适合每次提交跑。
+退出码：0 达标且所有变异体都已执行（`skipped == 0`），1 低于阈值、存在被跳过的变异体（有包未跑完）或一个变异体都未执行，2 参数错误。脚本只进 nightly 的 `mutation` job（`timeout-minutes: 45`，也可 `workflow_dispatch` 手动触发），不进 `verify_fast.py` 与阻塞 CI——单包约 11 分钟，不适合每次提交跑。
 
 ## 存活变异体分布
 

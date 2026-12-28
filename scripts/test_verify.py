@@ -44,28 +44,30 @@ class StepsTest(unittest.TestCase):
     def test_fast_steps_run_the_app_gate_tests(self):
         with mock.patch.object(verify_fast, "changed_packages", return_value=["./internal/app"]):
             cmds = [" ".join(c) for c, _, _ in verify_fast.steps(".")]
-        self.assertEqual(cmds[:4], [
+        self.assertEqual(cmds[:5], [
             "gofmt -l cmd internal",
             "go vet ./...",
             "go test ./internal/archtest -count=1",
             "go test ./internal/eval -count=1",
+            "go test ./internal/app -run ^TestGoldenEval$ -count=1",
         ])
-        self.assertEqual(cmds[4], " ".join(verify_fast.APP_SMOKE))
-        self.assertIn("TestDefaultSurfaceBudget", cmds[4])
+        self.assertEqual(cmds[5], " ".join(verify_fast.APP_SMOKE))
+        self.assertIn("TestDefaultSurfaceBudget", cmds[5])
         self.assertNotIn("./internal/app -count=1", " ".join(cmds))
 
     def test_fast_steps_mix_app_and_other_packages(self):
         changed = ["./internal/app", "./internal/tools"]
         with mock.patch.object(verify_fast, "changed_packages", return_value=changed):
             cmds = [" ".join(c) for c, _, _ in verify_fast.steps(".")]
-        self.assertEqual(cmds[4], " ".join(verify_fast.APP_SMOKE))
-        self.assertEqual(cmds[5], "go test ./internal/tools -count=1")
+        self.assertEqual(cmds[5], " ".join(verify_fast.APP_SMOKE))
+        self.assertEqual(cmds[6], "go test ./internal/tools -count=1")
 
     def test_fast_steps_without_changes(self):
         with mock.patch.object(verify_fast, "changed_packages", return_value=[]):
             cmds = [" ".join(c) for c, _, _ in verify_fast.steps(".")]
-        self.assertEqual(len(cmds), 4)
-        self.assertFalse(any(c.startswith("go test ./internal/app") for c in cmds))
+        self.assertEqual(len(cmds), 5)
+        self.assertIn("go test ./internal/app -run ^TestGoldenEval$ -count=1", cmds)
+        self.assertFalse(any(c.startswith("go test ./internal/app -run ^TestDefaultSurfaceBudget") for c in cmds))
         self.assertIn("go test ./internal/eval -count=1", cmds)
 
     def test_full_steps_leave_the_suite_to_test_all(self):
