@@ -32,10 +32,6 @@ LICENSE 的 repi 中的任何代码。
 | `github.com/yosida95/uritemplate/v3` | `v3.0.2` | BSD-3-Clause | `modelcontextprotocol/go-sdk` |
 | `github.com/go-text/typesetting` | `v0.3.5` | Unlicense OR BSD-3-Clause | `mygo` |
 | `github.com/ebitengine/purego` | `v0.11.3` | Apache-2.0 | `mygo` |
-| `github.com/cespare/xxhash/v2` | `v2.3.0` | MIT | `openai-go` / `mygo` |
-| `github.com/go-logr/logr` / `stdr` | `v1.4.4` / `v1.2.2` | Apache-2.0 | `otel` |
-| `go.opentelemetry.io/otel`（`log`/`metric`/`trace`） | `v1.48.0` | Apache-2.0 | `agent-framework-go` |
-| `go.opentelemetry.io/auto/sdk` | `v1.2.2` | Apache-2.0 | `otel` |
 | `golang.org/x/oauth2` / `sync` / `time` | `v0.36.0` / `v0.25.0` / `v0.15.0` | BSD-3-Clause | `openai-go` / `agent-framework-go` |
 
 完整依赖树见 `go.mod` / `go.sum`；仅测试或构建工具使用、未编入 `yy.exe` 的模块

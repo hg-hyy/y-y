@@ -18,12 +18,10 @@ import (
 	agentskills "github.com/microsoft/agent-framework-go/agent/skills"
 	"github.com/microsoft/agent-framework-go/message"
 	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
-	"github.com/microsoft/agent-framework-go/provider/otelprovider"
 	"github.com/microsoft/agent-framework-go/tool"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 
-	"yy/internal/applog"
 	"yy/internal/approval"
 	"yy/internal/audit"
 	"yy/internal/compact"
@@ -173,9 +171,6 @@ func (m *model) prepare(a *app) *agent.Agent {
 		// failure (read-only tools) or replayed from the call-id ledger
 		// (side-effecting tools) without asking the person again.
 		a.resilienceMiddleware(breaker),
-	}
-	if m.cfg.Extensions.otel() {
-		middlewares = append(middlewares, otelprovider.NewMiddleware(otelprovider.MiddlewareConfig{SourceName: "yy"}))
 	}
 	middlewares = append(middlewares, a.shotMiddleware(), requestInfoMiddleware(m.cfg.BaseURL))
 	ac := openaiprovider.AgentConfig{
@@ -978,14 +973,6 @@ func (a *app) runCore(ctx context.Context, store *transcript.Store, conv int, pr
 		Describe: describeCall,
 		Approver: desktopFocusAsk(ask),
 		Recover:  a.recoverNote,
-		ExportTrace: func(ctx context.Context, spans []trace.Span) {
-			if !cfg.Extensions.otel() {
-				return
-			}
-			if err := trace.ExportOTel(ctx, spans); err != nil {
-				applog.Printf("otel export failed: %v", err)
-			}
-		},
 		Plan: func(context.Context) string {
 			if a.planMode != nil && a.planMode.Peek() {
 				return "read-only plan mode"

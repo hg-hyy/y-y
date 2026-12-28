@@ -217,6 +217,14 @@ func TestSideChatRunsWhileMainIsBusy(t *testing.T) {
 		modelTurn{text: "main answer", delay: 1500 * time.Millisecond},
 		modelTurn{text: "side answer"},
 	)
+	// The two chats reach the fake model in any order; route by the prompt
+	// each carries so the side chat gets its own answer.
+	fm.pickBy(func(body map[string]any) int {
+		if strings.Contains(lastUserText(body), "quick question") {
+			return 1
+		}
+		return 0
+	})
 	yes := true
 	a, tt := appInProject(t, dir, baseURL, &yes, nil)
 	main := a.cur

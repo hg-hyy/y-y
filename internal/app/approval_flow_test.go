@@ -65,6 +65,18 @@ type fakeModel struct {
 	turns  []modelTurn
 	bodies []map[string]any
 	idx    int
+	// pick chooses the turn for a request from its body when set; a
+	// negative result falls back to the scripted order.
+	pick func(body map[string]any) int
+}
+
+// pickBy makes the fake choose each request's turn from its body instead of
+// the order requests arrive in. Concurrent chats reach the server in any
+// order, so a test that runs two at once routes by what each asks.
+func (fm *fakeModel) pickBy(fn func(body map[string]any) int) {
+	fm.mu.Lock()
+	fm.pick = fn
+	fm.mu.Unlock()
 }
 
 func newFakeModel(t *testing.T, turns ...modelTurn) (*fakeModel, string) {
@@ -76,8 +88,14 @@ func newFakeModel(t *testing.T, turns ...modelTurn) (*fakeModel, string) {
 		_ = json.Unmarshal(body, &req)
 		fm.mu.Lock()
 		fm.bodies = append(fm.bodies, req)
-		i := fm.idx
-		fm.idx++
+		i := -1
+		if fm.pick != nil {
+			i = fm.pick(req)
+		}
+		if i < 0 {
+			i = fm.idx
+			fm.idx++
+		}
 		turn := modelTurn{text: "done"}
 		if i < len(fm.turns) {
 			turn = fm.turns[i]
