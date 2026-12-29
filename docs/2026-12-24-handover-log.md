@@ -3380,3 +3380,23 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   - 性能预算依赖 wall clock，`TIMING_TESTS` 已从并发分片挪到独立 `app timing` job；本地负载极高时仍可能偶发，`raceEnabled` 时阈值 ×10。
   - 未跑 `-race`（本机无 C 编译器，以 CI Race job 为准）；未跑完整 `python -B scripts/test_all.py`（本次以 verify_fast + 定向 app/archtest/session/transcript 覆盖）；未改 changelog 三件套。
 - **Product discipline audit**：Goal drift: 无新增/改名模型可见工具或组、不改 `internal/prompt/yy.md`、不改默认开启组；Security risk: 无（`lastActive` 改读缓存元数据，`convMeta` 的验签路径不变；新增测试与门禁仅增强，不削弱审批、红线、沙箱、签名或审计）；Cost: 无新依赖、无新存储，运行时成本降低（每聊天每次刷新由读盘+DPAPI 验签降为内存读取）；Delete/merge/retire list: 无删除能力；oracle 文件（`budget.txt`、`facts.md`）按约定独立提交并写明理由；Verdict: `admit`。
+
+## §232 2026-12-29 120Hz 优化第一批（worktree `perf/120hz`）：徽标 git 后台化、侧栏单次求值、120Hz 帧预算门禁
+
+- **用户要求**：「你开一个 worktree 开始120hz开发，中间不要停，我睡觉了。」——在独立 worktree/分支 `perf/120hz` 上按 `docs/2026-12-29-120hz-optimization-plan.md` 推进，不中断、不 push。
+- **实现（生产代码）**：
+  - **O1 徽标 git 后台化**（`internal/app/worktreebadge.go`、`worktreedialog.go`）：回合结束 `dropBranchBadge` 只删缓存、bump 每聊天 `badgeGen`、bump `badgeRev`；`branchBadgeOf` 对项目分支调 `loadProjectBadge` 在 goroutine 里跑 `tools.GitRoot(path)` + `gitBranchQuery(root)`，结果经 `a.post` + `landBadge` 按 `badgeEpoch`/`badgeGen` 校验后回填并 bump `badgeRev`；worktree 聊天徽标仍由 `worktreeBadgeOf` 纯内存构造；`dropBranchBadges` bump `badgeEpoch` 并清空 `badgeBusy` 丢弃在途结果。`wtDialog` 增 `badgeGen`/`badgeBusy`/`badgeEpoch` 字段。
+  - **O4 侧栏单次求值**（`internal/app/sidebarfilter.go`、`sidebar.go`）：空状态由 `len(a.visibleProjectChats(p.id)) == 0` 改为 `!a.projectHasVisibleChats(p.id)`（按同一过滤条件扫描、不排序、不构造切片）；`ui.For` 仍调用一次 `visibleProjectChats`，一个渲染周期每个项目只排序一次。
+- **新增测试与门禁**：
+  - `internal/app/perf_test.go` 增 `frame120 = 8333µs`、`frameTarget = 6ms`；`TestChatSwitchFrame120Hz`（150 个其他聊天 + 项目内 24 轮长聊，跨项目切入，open/frame 均须 ≤`frame120`，best-of-5，race ×10）；`TestLongChatScrollFramesUnder120Hz`（240 回合滚动 12 次，最差帧 ≤`frame120`）。两者入 `scripts/test_all.py` `TIMING_TESTS` 独立 `app timing` job。
+  - `internal/app/worktreeflow_test.go`：`waitBadge` 轮询帧等待异步徽标；`TestWorktreeBadgeFallbacks` 改为异步语义（`calls` 用 `atomic.Int32`，等待落地后再切换 `gitBranchQuery` 桩避免竞态）；新增 `TestTurnEndBadgeDoesNotBlockFrame`（`gitBranchQuery` 桩 sleep 300ms，计时 `dropBranchBadge` + 下一帧须 ≤`frame120`）。
+  - `internal/archtest/ui_block_test.go`：`windowHotFuncs` 增 `branchBadge`/`branchBadgeOf`/`dropBranchBadge`/`dropBranchBadges`/`projectHasVisibleChats`；`isBlockingWindowCall` 增 Ident 级 `runGit`/`runGitLimited`/`runGitReadOnly`/`gitBranchQuery`；新增 `TestSidebarEvaluatesProjectChatsOncePerRender`（`projectGroup` 最多调一次 `visibleProjectChats`，`projectHasVisibleChats` 不得调用）。
+- **先红/变异验证（实测）**：
+  - O1 旧同步实现变异：`TestTurnEndBadgeDoesNotBlockFrame` FAIL `dropping the badge and drawing the next frame took 374.9998ms while git was pending, want under 8.333ms`；AST 门禁 FAIL `branchBadgeOf: gitBranchQuery / tools.GitRoot runs on the window's thread`。
+  - O4 旧双调用变异：`TestSidebarEvaluatesProjectChatsOncePerRender` FAIL `projectGroup calls visibleProjectChats 2 times in one render`。
+  - TC120-03 旧 `lastActive` 变异：`TestChatSwitchFrame120Hz` FAIL `switching into a warm 24-turn chat across projects with 150 other chats took 139.7601ms, want under 8.333ms`；修复后实测 open 0s、frame 3.567ms。滚动测试最差 537.1µs。
+- **预算与 facts**：`budget.txt` 带注释依次上调 `internal/app 60305 63063`（prod 60329 / test 63063 分步注记）、`internal/archtest 390 2889`；`facts.md` 三次 `YY_FACTS_UPDATE=1` 刷新。
+- **验收（worktree 内）**：`gofmt -l cmd internal` 无输出；`go vet ./internal/app ./internal/archtest` 通过；`go test ./internal/app -run 'Worktree|Badge'`、`'TestSidebar|TestProject|TestChatList'` ok；`go test ./internal/archtest -run 'TestPackageLineBudget|TestDocsFacts|TestBudgetRaisesCarryNote|TestProductionFileSize'` ok；`python -B scripts/test_test_all.py` 27 tests OK；`go test ./internal/app -run 'TestChatSwitchFrame120Hz|TestLongChatScrollFramesUnder120Hz|TestChatSwitchIsFastWithManyChats|TestLongConversationFrameTime'` ok 14.7s。未跑 `-race`（本机无 C 编译器）与完整 `test_all.py` / `verify_fast.py`（留待合并前）。
+- **提交（分支 `perf/120hz`，未 push）**：`7affeb6` fix 徽标后台化、`cfebb34` chore oracle、`8b4249e` fix 侧栏单次求值、`5da0cf7` chore oracle、`6ee3ab1` test 120Hz 切换/滚动门禁、`e83e87d` chore oracle。
+- **未完成（见 `2026-12-29-120hz-optimization-plan.md` §8）**：O2 冷开异步化、O3 切换帧塑形缓存、O5 其余同步 IO、O6 启动首帧、O7 装饰动画 60fps（MyGo `AnimationFrameRate` 仅自定义 `Draw` 可用，`streamCursor` 走 `ui.Keyframes`，需自定义绘制或 MyGo 支持）、O8 真机基线；TC120-04/07/08/09/10/12 未落地。
+- **边界**：未改模型可见工具/组/`internal/prompt/yy.md`；未削弱审批/红线/沙箱/签名/审计；`verify_fast.py` 未改；worktree 外的 `main` 工作树未动（clean，HEAD `1634e10`）。
