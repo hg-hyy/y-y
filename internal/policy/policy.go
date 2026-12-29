@@ -427,6 +427,10 @@ func IsDangerousCommand(name, argsJSON string) bool {
 	if command == "" {
 		return false
 	}
+	command, unresolved := resolvePSDynamic(command)
+	if unresolved {
+		return true
+	}
 	if dangerousText(command, 0) {
 		return true
 	}
@@ -451,32 +455,6 @@ func ReachesNetwork(name, argsJSON string) bool {
 		return NetworkSinkPattern.MatchString(commandText(argsJSON))
 	}
 	return false
-}
-
-// commandText extracts the command text from a command tool's arguments. When
-// the arguments are not a JSON object (raw text in tests or direct calls), the
-// whole argument is the command. A JSON object without a command field has no
-// command text and matches nothing.
-func commandText(argsJSON string) string {
-	trimmed := strings.TrimSpace(argsJSON)
-	if trimmed == "" {
-		return ""
-	}
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
-		return trimmed
-	}
-	for _, key := range []string{"command", "script", "code"} {
-		raw, ok := obj[key]
-		if !ok {
-			continue
-		}
-		var s string
-		if json.Unmarshal(raw, &s) == nil && strings.TrimSpace(s) != "" {
-			return s
-		}
-	}
-	return ""
 }
 
 // ReadJSONString returns a string field from a JSON object, or "" when the

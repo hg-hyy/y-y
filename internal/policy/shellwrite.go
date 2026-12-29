@@ -20,7 +20,8 @@ func DesktopInputCommand(name, argsJSON string) bool {
 	if !IsShellCommandTool(name) {
 		return false
 	}
-	return DesktopInputPattern.MatchString(commandText(argsJSON))
+	text, _ := resolvePSDynamic(commandText(argsJSON))
+	return DesktopInputPattern.MatchString(text)
 }
 
 // ShellWritesOutside reports whether a bash call writes to a path outside the
@@ -165,6 +166,10 @@ var inlineWriteMarker = regexp.MustCompile(`(?i)(open\s*\([^)]*['"][rbt]*[wax+][
 // (python - <<'EOF' ... EOF): the code sits outside the command line, so the
 // path heuristic cannot resolve it either.
 func shellTextInterpreterWrites(text string) bool {
+	text, unresolved := resolvePSDynamic(text)
+	if unresolved {
+		return true
+	}
 	if stdinInterpreterWrite(text) {
 		return true
 	}
@@ -357,6 +362,11 @@ func shellTextWritesOutside(text, root string) bool {
 // limit for nested Start-Process calls.
 func shellTextWritesOutsideDepth(text, root string, depth int) bool {
 	text = normalizeCommandText(text)
+	text, unresolved := resolvePSDynamic(text)
+	if unresolved {
+		// The write target of an unresolved dynamic command cannot be bounded.
+		return true
+	}
 	for _, target := range dotNetWriteTargets(text) {
 		if pathOutsideWorkspace(root, target) {
 			return true

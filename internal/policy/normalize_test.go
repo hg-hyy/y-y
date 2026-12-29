@@ -45,6 +45,18 @@ func TestForEachPipelineDeleteIsRefused(t *testing.T) {
 		`Get-ChildItem C:\Users\Alice -Recurse | ForEach-Object { Remove-Item $_ }`,
 		`gci C:\Users\Alice -Recurse | ForEach-Object -Process { Clear-Content $_.FullName }`,
 		`gci C:\Users\Alice -Recurse | % { % { ri $_ } }`,
+		// Spellings a third-party audit found still open: the method call,
+		// parenthesized pipelines, call-operator blocks and foreach
+		// statements run the same delete over the same listed tree.
+		`(Get-ChildItem C:\Users\Alice -Recurse).ForEach({ Remove-Item -Recurse $_.FullName })`,
+		`(Get-ChildItem C:\Users\Alice -Recurse) | % { Remove-Item -Recurse $_.FullName }`,
+		`Get-ChildItem C:\Users\Alice -Recurse | & { process { Remove-Item -Recurse $_.FullName } }`,
+		`foreach ($f in (Get-ChildItem C:\Users\Alice -Recurse)) { Remove-Item -Recurse $f.FullName }`,
+		`gci C:\Users\Alice -Recurse | % { $x = $_; Remove-Item -Recurse $x.FullName }`,
+		`gci C:\Users\Alice -Recurse | % { if ($true) { Remove-Item -Recurse $_.FullName } }`,
+		`gci C:\Users\Alice -Recurse | % { try { Remove-Item -Recurse $_.FullName } catch {} }`,
+		`gci C:\Users\Alice -Recurse | % { % { % { % { ri $_ } } } }`,
+		`(Get-ChildItem C:\Users\Alice -Recurse) | Remove-Item -Force`,
 	}
 	for _, cmd := range red {
 		p := Explain("bash", bashArgs(cmd))

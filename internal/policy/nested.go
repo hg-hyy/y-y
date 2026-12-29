@@ -110,6 +110,12 @@ func buildStartProcess(args []shellToken) string {
 // dangerousText matches the dangerous-command patterns against text and the
 // commands any Start-Process call in it would run.
 func dangerousText(text string, depth int) bool {
+	text, unresolved := resolvePSDynamic(text)
+	if unresolved {
+		// A command name built at run time cannot be judged by any rule;
+		// asking the user is the only safe tier left.
+		return true
+	}
 	for _, pattern := range DangerousCommandPatterns {
 		if pattern.MatchString(text) {
 			return true

@@ -1,5 +1,10 @@
 package policy
 
+import (
+	"encoding/json"
+	"strings"
+)
+
 // Explain returns the prohibition when the call crosses a red line, and nil
 // otherwise. MCP, desktop and command tools are checked; other tools cannot
 // carry a command.
@@ -37,6 +42,7 @@ func explainTextDepth(text string, depth int) *Prohibition {
 	// format.com and rm${IFS}-rf${IFS}/ reach the same patterns as their
 	// canonical spellings.
 	text = normalizeCommandText(text)
+	text, _ = resolvePSDynamic(text)
 	for _, pattern := range IrreversiblePatterns {
 		if pattern.MatchString(text) {
 			return irreversible()
@@ -77,4 +83,30 @@ func explainTextDepth(text string, depth int) *Prohibition {
 		}
 	}
 	return nil
+}
+
+// commandText extracts the command text from a command tool's arguments. When
+// the arguments are not a JSON object (raw text in tests or direct calls), the
+// whole argument is the command. A JSON object without a command field has no
+// command text and matches nothing.
+func commandText(argsJSON string) string {
+	trimmed := strings.TrimSpace(argsJSON)
+	if trimmed == "" {
+		return ""
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
+		return trimmed
+	}
+	for _, key := range []string{"command", "script", "code"} {
+		raw, ok := obj[key]
+		if !ok {
+			continue
+		}
+		var s string
+		if json.Unmarshal(raw, &s) == nil && strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
 }
