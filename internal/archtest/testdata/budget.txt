@@ -830,7 +830,12 @@ cmd/yyrelay 142 70
 # running in each chat, appRemoteHost.Cancel stops a queued or running turn
 # (remotecancel.go) and the finished turn publishes turn_done canceled, with
 # tests.
-internal/app 60368 63133
+# internal/app prod 60368 -> 60507, test 63133 -> 63381: B2 yy_search_sessions
+# host - runSearch grows scope/skipTitle/maxHits/maxPerConv options and a
+# truncated flag (searchOptions moved to chatsearch_scan.go), remotesearch.go
+# scans only the remote workspace via mcp.SessionInWorkspace with limits,
+# timeout and read-only tests, and mcp.SessionInWorkspace is exported for it.
+internal/app 60507 63381
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1145,7 +1150,10 @@ internal/approval 2627 3329
 # preview node and failed badge hooks in web app.js and mobile sessionlist.go.
 # internal/archtest test 2903 -> 2904: B5a prototype contracts require the
 # stop button in mobile view_chat.go and the stop/cancel hooks in web app.js.
-internal/archtest 390 2904
+# internal/archtest test 2904 -> 2906: B2 prototype contracts require the
+# content-search group, count and no-match wording in web app.js and mobile
+# sessionlist.go.
+internal/archtest 390 2906
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -1602,7 +1610,11 @@ internal/relaytunnel 161 39
 # with turn ownership in the event hub, late events dropped after turn_done,
 # pending approvals/questions invalidated on cancel (questionOutcome), and
 # cancel tests for ownership, idempotence, stream end, scope audit and waiters.
-internal/remote 2889 2417
+# internal/remote prod 2889 -> 2980, test 2417 -> 2650: B2 yy_search_sessions
+# (ScopeRead) - search protocol types and limits, Host.SearchSessions, tool
+# validation/limit clamping and search_test.go for scope audit, limits, JSON
+# output and error passthrough, plus host fakes in tests.
+internal/remote 2980 2650
 # internal/remoteclient: the phone side of remote control (pairing with an
 # Ed25519 key that is reused on re-pair, fingerprint-pinned TLS, MCP tool
 # calls over streamable HTTP, event types, transcript parsing that drops
@@ -1629,7 +1641,10 @@ internal/remote 2889 2417
 # rows (older 4-column rows stay valid), with parse tests.
 # internal/remoteclient prod 1213 -> 1241, test 882 -> 992: B5a Cancel() wrapper
 # for yy_cancel and its test.
-internal/remoteclient 1241 992
+# internal/remoteclient prod 1241 -> 1362, test 992 -> 1086: B2
+# SearchSessions/ParseSearchResult (moved to search.go to keep tools.go under
+# 500 lines) with parse and call tests.
+internal/remoteclient 1362 1086
 # internal/resilience prod 474 -> 570, test 346 -> 421: long-running harness S1
 # - ledger digest index (tool + argument digest, time window), confirmation
 # state and DefaultDedupeWindow in Policy, with tests.
