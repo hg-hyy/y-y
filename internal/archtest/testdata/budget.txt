@@ -821,7 +821,11 @@ cmd/yyrelay 142 70
 # internal/app prod 60240 -> 60236, test 62648 -> 62882: chat list ordering uses
 # the cached meta (lastActive through convMeta) and the switch gates cover
 # many chats, cached meta order and a stalled turn on the window thread.
-internal/app 60236 62882
+# internal/app prod 60236 -> 60269, test 62882 -> 62940: B1 session preview and
+# failed-turn count - remote Sessions carries preview/failed from
+# session.RowOf (remotehost_sessions.go split out to keep remotehost.go under
+# 500 lines), with its host test.
+internal/app 60269 62940
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -900,7 +904,8 @@ internal/app 60236 62882
 # to keep core.go below the file size cap.
 # internal/runtime prod 3312 -> 3336: OneLineText is one pass over the text
 # (strings.Builder, stops at the cut) instead of splitting and joining runs.
-internal/runtime 3336 769
+# internal/runtime prod 3336 -> 3337: FailedTurnNote reuses transcript.FailedTurnMarker.
+internal/runtime 3337 769
 # internal/packed: decompresses the gzip-compressed text assets the binary
 # embeds (changelogs, phone page, prompts); the readable files stay in the
 # repository and scripts/pack_text.py writes the .gz beside each one.
@@ -1128,7 +1133,12 @@ internal/approval 2627 3329
 # internal/archtest test 2691 -> 2835: mobile_ui_gate_test.go holds the phone
 # prototype gates (palette-only colours, screen labels, settings tabs, remote
 # tool whitelist and the presence of the tester-driven prototype suite).
-internal/archtest 390 2835
+# internal/archtest test 2835 -> 2901: B-class stage 0 - web and mobile
+# whitelist gates derive from remote.ToolScopes() (single source), plus the
+# remoteclient tool-name check.
+# internal/archtest test 2901 -> 2903: B1 prototype contracts require the
+# preview node and failed badge hooks in web app.js and mobile sessionlist.go.
+internal/archtest 390 2903
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -1315,7 +1325,9 @@ internal/library 1924 610
 # internal/mcp test 1528 -> 1575: TestReadSessionHidesExpandedFiles checks
 # that yy_read_session returns the typed @mention, not the file blocks it
 # expanded into nor yy's model-only note after them.
-internal/mcp 1925 1575
+# internal/mcp test 1575 -> 1655: B1 TestListSessionsPreviewFailedAndSide
+# covers the 6-column list row, side chat exclusion and the remote server path.
+internal/mcp 1925 1655
 # internal/memory: long-term memory store (memory.go), index/search/block
 # (index.go) and memory_test.go.
 # internal/memory prod 641 -> 1118, test 279 -> 468: work-log day files,
@@ -1573,7 +1585,13 @@ internal/relaytunnel 161 39
 # internal/remote test 1921 -> 1985: TestWebSessionListAndThemeHelpers runs
 # session.js in node to cover the sidebar query filter, match highlighting,
 # session day grouping and theme preference helpers.
-internal/remote 2725 1985
+# internal/remote test 1985 -> 1993: node assertions for the capability
+# helper (toolSetFromList/hasTool) in web/session.js.
+# internal/remote prod 2725 -> 2729: B1 session preview line (.sprev) and
+# failed badge (.stag.fail) styles in web app.css.
+# internal/remote test 1993 -> 2005: B1 parseSessionsText node assertions
+# (4/6 column rows, bad counts, empty list).
+internal/remote 2729 2005
 # internal/remoteclient: the phone side of remote control (pairing with an
 # Ed25519 key that is reused on re-pair, fingerprint-pinned TLS, MCP tool
 # calls over streamable HTTP, event types, transcript parsing that drops
@@ -1593,7 +1611,12 @@ internal/remote 2725 1985
 # hides compaction summaries and strips archive pointer blocks, with tests.
 # internal/remoteclient test 849 -> 869: ParseMessages also strips expanded
 # file blocks and the model-only note after them, with tests.
-internal/remoteclient 1167 869
+# internal/remoteclient prod 1167 -> 1197: Tools() lists the desktop's remote
+# tools (tools/list) for capability checks, cached per MCP session.
+# internal/remoteclient prod 1197 -> 1213, test 869 -> 882: B1 Session gains
+# preview and failed-turn columns parsed from the 6-column yy_list_sessions
+# rows (older 4-column rows stay valid), with parse tests.
+internal/remoteclient 1213 882
 # internal/resilience prod 474 -> 570, test 346 -> 421: long-running harness S1
 # - ledger digest index (tool + argument digest, time window), confirmation
 # state and DefaultDedupeWindow in Policy, with tests.
@@ -1682,7 +1705,11 @@ internal/sandbox 1702 1253
 # parent_id and duration_ms.
 # internal/session prod 1004 -> 1013: lockKey caches each folder's resolved
 # real path, avoiding symlink resolution on every switch.
-internal/session 1013 849
+# internal/session prod 1013 -> 1213, test 849 -> 1002: B1 summary.go is the
+# single assembly for the one-line session preview and failed-turn count
+# (RowOf/Row.Line/Summarize, cached by transcript size+mtime) shared by
+# yy_list_sessions and the remote host, with summary_test.go.
+internal/session 1213 1002
 # internal/shown: the one filter for internal context in transcript messages
 # (compaction summary and its archive pointer), used by every display exit.
 # internal/shown prod 51 -> 92, test 43 -> 74: follow-up suggestion blocks
@@ -1929,7 +1956,10 @@ internal/orchestrator 1841 1117
 # internal/transcript prod 2730 -> 2753, test 1614 -> 1623: StripExpandedFiles
 # drops the file blocks when a "[yy] " note follows them, so the typed text
 # survives alone; range_test.go covers the note cases.
-internal/transcript 2753 1623
+# internal/transcript prod 2753 -> 2759: FailedTurnMarker is the shared prefix of
+# runtime.FailedTurnNote, so session/mcp can count failed turns without
+# importing runtime.
+internal/transcript 2759 1623
 # internal/trace baseline: one turn trace with a root turn span, child model/
 # tool/remote spans carrying parent ids and millisecond durations, and an
 # opt-in OpenTelemetry export that recovers a panicking provider, with tests.
