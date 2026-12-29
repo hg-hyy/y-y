@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -68,6 +69,70 @@ func runesEqual(a, b []rune) bool {
 	return true
 }
 
+// spanHighlight cuts snippet into plain pieces and the pieces the desktop's
+// rune spans mark as search hits. Out-of-range or overlapping spans are
+// clamped and merged, and adjacent pieces of the same kind join, so the
+// highlight never splits a rune.
+func spanHighlight(text string, spans []remoteclient.SearchSpan) []titlePart {
+	rs := []rune(text)
+	if len(rs) == 0 {
+		return []titlePart{{Text: text}}
+	}
+	clean := make([]remoteclient.SearchSpan, 0, len(spans))
+	for _, sp := range spans {
+		a, b := sp.Start, sp.End
+		if a < 0 {
+			a = 0
+		}
+		if b > len(rs) {
+			b = len(rs)
+		}
+		if a < b {
+			clean = append(clean, remoteclient.SearchSpan{Start: a, End: b})
+		}
+	}
+	sort.Slice(clean, func(i, j int) bool {
+		if clean[i].Start != clean[j].Start {
+			return clean[i].Start < clean[j].Start
+		}
+		return clean[i].End < clean[j].End
+	})
+	var parts []titlePart
+	at := 0
+	for _, sp := range clean {
+		start := sp.Start
+		if start < at {
+			start = at
+		}
+		if sp.End <= start {
+			continue
+		}
+		if start > at {
+			parts = append(parts, titlePart{Text: string(rs[at:start])})
+		}
+		parts = append(parts, titlePart{Text: string(rs[start:sp.End]), Hit: true})
+		at = sp.End
+	}
+	if at < len(rs) {
+		parts = append(parts, titlePart{Text: string(rs[at:])})
+	}
+	var merged []titlePart
+	for _, p := range parts {
+		if p.Text == "" {
+			continue
+		}
+		if n := len(merged); n > 0 && merged[n-1].Hit == p.Hit {
+			merged[n-1].Text += p.Text
+			continue
+		}
+		merged = append(merged, p)
+	}
+	if len(merged) == 0 {
+		return []titlePart{{Text: text}}
+	}
+	return merged
+}
+
 // turnsLabel names a chat's turn count the way the phone reads it: the
 // desktop's "3 turns" becomes "3 个回合".
 func turnsLabel(turns string) string {
@@ -104,9 +169,13 @@ func (a *app) sessionsView() {
 	// Typing a search opens every day, so a match is never hidden inside a
 	// folded group; the person can fold days again while searching.
 	ui.Watch(func() string { return strings.TrimSpace(a.query.Get()) }, func(q, prev string) {
+		if q == prev {
+			return
+		}
 		if q != "" && prev == "" {
 			a.foldedGroups.Set(nil)
 		}
+		a.scheduleSearch(q)
 	})
 	ui.Column().Style(fillStyle, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(14, 14, 8, 14)).Children(func() {
@@ -143,7 +212,8 @@ func (a *app) sessionsView() {
 							ui.Text("还没有会话。在电脑上发一条消息后，这里会出现；也可以点「新对话」直接开始，或下拉刷新。").Style(mutedText)
 							return
 						}
-						if len(ss) == 0 {
+						total, hits := a.contentHits(q)
+						if len(ss) == 0 && len(hits) == 0 {
 							if q != "" {
 								ui.Text("没有匹配的会话").Style(mutedText)
 							} else {
@@ -153,13 +223,25 @@ func (a *app) sessionsView() {
 						}
 						cur := a.sessionID.Get()
 						if q != "" {
-							ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Padding(4, 4, 0, 4)).Children(func() {
-								ui.Text("匹配 "+itoa(len(ss))+" 个会话").Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
-								ui.Text("标题").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
-							})
-							for _, item := range ss {
-								item := item
-								a.sessionCard(item, cur)
+							if len(ss) > 0 {
+								ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Padding(4, 4, 0, 4)).Children(func() {
+									ui.Text("匹配 "+itoa(len(ss))+" 个会话").Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
+									ui.Text("标题").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+								})
+								for _, item := range ss {
+									item := item
+									a.sessionCard(item, cur)
+								}
+							}
+							if len(hits) > 0 {
+								ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Padding(4, 4, 0, 4)).Children(func() {
+									ui.Text("消息内容命中 "+itoa(total)+" 处").Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
+									ui.Text("全文检索").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+								})
+								for _, h := range hits {
+									h := h
+									a.contentHitCard(h, cur)
+								}
 							}
 							return
 						}
@@ -302,6 +384,41 @@ func (a *app) sessionCard(item remoteclient.Session, cur string) {
 		}
 		if meta := sessionMeta(item); meta != "" {
 			ui.Text(meta).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+		}
+	})
+}
+
+// contentHitCard is one message-content match of the search: the snippet
+// with the hits highlighted on the accent fill and the chat it belongs to
+// (its title and updated time). Tapping it opens that chat.
+func (a *app) contentHitCard(h contentHit, cur string) {
+	active := h.Session.ID != "" && h.Session.ID == cur
+	ui.Column().Style(cardStyle, s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.BorderColor(func() s.Color {
+			if active {
+				return s.Palette.Accent
+			}
+			return s.Palette.Border
+		})).OnClick(func() { a.openSession(h.Session) }).Children(func() {
+		ui.RichText(func() {
+			for _, p := range spanHighlight(h.Snippet, h.Spans) {
+				p := p
+				if p.Hit {
+					ui.Text(p.Text).Style(s.TextColor(s.Palette.AccentText), s.Background(s.Palette.Accent), s.Radius(4), s.Padding(0, 2))
+					continue
+				}
+				ui.Text(p.Text).Style(s.TextColor(s.Palette.TextMuted))
+			}
+		}).Style(s.Width(s.Fill), s.FontSize(12.5), s.MaxLines(2))
+		meta := strings.TrimSpace(h.Session.Title)
+		if t := strings.TrimSpace(h.Session.Updated); t != "" {
+			if meta != "" {
+				meta += " · "
+			}
+			meta += t
+		}
+		if meta != "" {
+			ui.Text(meta).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
 		}
 	})
 }

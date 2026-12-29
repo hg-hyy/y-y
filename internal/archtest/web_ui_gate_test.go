@@ -179,7 +179,8 @@ func TestWebPagePrototypeContract(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"远程审批没有「记住允许」", "e.shiftKey", `k === "n"`, "openSettings", "toggleWsPop", "pickModel",
-		"parseSessionsText", `"sprev"`, `"stag fail"`, "yy_cancel", `"已停止本轮"`, "canStop", "#i-stop"} {
+		"parseSessionsText", `"sprev"`, `"stag fail"`, "yy_cancel", `"已停止本轮"`, "canStop", "#i-stop",
+		"yy_search_sessions", "消息内容命中", "全文检索", "没有匹配的会话", "parseSearchResult", "searchSpansParts"} {
 		if !strings.Contains(js, s) {
 			t.Errorf("app.js is missing the prototype behaviour %q", s)
 		}

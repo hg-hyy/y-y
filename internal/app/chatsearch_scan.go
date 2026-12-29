@@ -18,6 +18,31 @@ import (
 	"yy/internal/transcript"
 )
 
+// searchOptions are the flags and limits of one scan. The zero value is
+// /search's own: side chats left out, every chat in scope, desktop limits.
+type searchOptions struct {
+	all bool
+	// scope limits the scan to the chats it accepts; nil scans every chat.
+	scope func(id string, meta transcript.Meta) bool
+	// skipTitle leaves title matches out of the result (the remote tool
+	// filters titles on the client instead).
+	skipTitle bool
+	// maxHits caps the hits kept; 0 keeps searchMaxHits.
+	maxHits int
+	// maxPerConv caps the hits kept per chat; 0 has no per-chat cap.
+	maxPerConv int
+}
+
+// searchResult is what one scan produced: the hits kept, the total number of
+// matches found, how many chats could not be read and whether the hit limit
+// dropped matches.
+type searchResult struct {
+	hits      []searchHit
+	total     int
+	skipped   int
+	truncated bool
+}
+
 // searchConv is a conversation snapshot taken on the UI thread: the id and
 // title of an open chat, so a background scan never reads app state.
 type searchConv struct {
@@ -65,11 +90,23 @@ func (a *app) runSearch(ctx context.Context, query string, opt searchOptions, sn
 	if err != nil {
 		return res, err
 	}
+	maxHits := opt.maxHits
+	if maxHits <= 0 {
+		maxHits = searchMaxHits
+	}
+	perConv := map[string]int{}
 	record := func(h searchHit) {
-		if len(res.hits) < searchMaxHits {
-			h.key = len(res.hits)
-			res.hits = append(res.hits, h)
+		if len(res.hits) >= maxHits {
+			res.truncated = true
+			return
 		}
+		if opt.maxPerConv > 0 && perConv[h.sid] >= opt.maxPerConv {
+			res.truncated = true
+			return
+		}
+		perConv[h.sid]++
+		h.key = len(res.hits)
+		res.hits = append(res.hits, h)
 	}
 	addText := func(base searchHit, text string) {
 		snippets, total := searchTextHits(text, terms)
@@ -92,6 +129,9 @@ func (a *app) runSearch(ctx context.Context, query string, opt searchOptions, sn
 		if info.Meta.Side && !opt.all {
 			continue
 		}
+		if opt.scope != nil && !opt.scope(info.ID, info.Meta) {
+			continue
+		}
 		title := info.Meta.Title
 		convID := 0
 		if c, ok := snap.convs[info.ID]; ok {
@@ -103,10 +143,12 @@ func (a *app) runSearch(ctx context.Context, query string, opt searchOptions, sn
 		if strings.TrimSpace(title) == "" {
 			title = "New chat"
 		}
-		if _, ok := textMatches(title, terms); ok {
-			res.total++
-			record(searchHit{sid: info.ID, convID: convID, title: title, snippet: title,
-				spans: allTermSpans(title, terms), titleHit: true})
+		if !opt.skipTitle {
+			if _, ok := textMatches(title, terms); ok {
+				res.total++
+				record(searchHit{sid: info.ID, convID: convID, title: title, snippet: title,
+					spans: allTermSpans(title, terms), titleHit: true})
+			}
 		}
 		base := searchHit{sid: info.ID, convID: convID, title: title}
 		items, rerr := transcript.ReadItems(info.Dir)

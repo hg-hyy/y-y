@@ -219,6 +219,50 @@ type Message struct {
 	Text string `json:"text"`
 }
 
+// Search limits shared by yy_search_sessions and the desktop host: the query
+// (after trimming) is at most SearchMaxQueryRunes runes, and limit defaults
+// to SearchDefaultLimit and is clamped to SearchMaxLimit hits.
+const (
+	SearchMaxQueryRunes = 120
+	SearchDefaultLimit  = 50
+	SearchMaxLimit      = 100
+)
+
+// SearchSpan is a rune range [Start, End) inside a hit's snippet to highlight.
+type SearchSpan struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
+}
+
+// SearchHit is one content match in a chat: the turn it is in, whether it is
+// the reply or an artifact name, the snippet around the words and the rune
+// spans of the snippet to highlight.
+type SearchHit struct {
+	Turn     int          `json:"turn,omitempty"`
+	Reply    bool         `json:"reply,omitempty"`
+	Artifact bool         `json:"artifact,omitempty"`
+	Archived bool         `json:"archived,omitempty"`
+	Snippet  string       `json:"snippet"`
+	Spans    []SearchSpan `json:"spans,omitempty"`
+}
+
+// SearchSession is one chat with content matches.
+type SearchSession struct {
+	ID    string      `json:"id"`
+	Title string      `json:"title"`
+	Hits  []SearchHit `json:"hits"`
+}
+
+// SearchResult is what yy_search_sessions returns: content matches grouped
+// by chat (title matches are not included; clients filter titles locally),
+// the total number of matches found and how many chats could not be read.
+type SearchResult struct {
+	Sessions  []SearchSession `json:"sessions,omitempty"`
+	Total     int             `json:"total"`
+	Skipped   int             `json:"skipped,omitempty"`
+	Truncated bool            `json:"truncated,omitempty"`
+}
+
 // ScreenResult is one desktop capture. Width and Height are the size of the
 // PNG (which may be scaled down to stay under the size limit); OrigWidth and
 // OrigHeight are the desktop's pixel size, so a point in the image maps to a

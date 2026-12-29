@@ -36,6 +36,11 @@
   var stopping = false;
   var sessions = [];
   var sessionsErr = "";
+  // searchHits is the latest yy_search_sessions answer for the current
+  // query; null when the query is empty or the capability is missing.
+  var searchHits = null;
+  var searchSeq = 0;
+  var searchTimer = 0;
   var artifacts = [];
   var models = [];
   var modelCur = "";
@@ -249,6 +254,7 @@
       caps = {};
     }
     updateSendButton();
+    if ($("session-search") && $("session-search").value.trim()) scheduleSearch();
   }
   function hasCap(name) { return hasTool(caps, name); }
 
@@ -278,6 +284,7 @@
     try { store.removeItem(KEY); } catch (e) {}
     mcpSession = null; mcpReady = null; caps = null;
     stopSessionFollow(); stopStream();
+    resetSearchHits();
     currentSession = ""; currentTitle = "";
     sessions = []; models = []; modelCur = ""; modelErr = ""; artifacts = [];
     turnRunning = false; myTurn = "";
@@ -356,6 +363,70 @@
     });
     return div;
   }
+  function resetSearchHits() {
+    searchSeq++;
+    clearTimeout(searchTimer);
+    searchHits = null;
+  }
+  // scheduleSearch keeps the title filter instant and asks the desktop for
+  // content matches after a short pause; the sequence number drops answers
+  // for an older query.
+  function scheduleSearch() {
+    var q = $("session-search") ? $("session-search").value.trim() : "";
+    resetSearchHits();
+    renderSessionList();
+    if (!q || !hasCap("yy_search_sessions")) return;
+    var seq = searchSeq;
+    searchTimer = setTimeout(function () { runSearch(q, seq); }, 180);
+  }
+  async function runSearch(q, seq) {
+    var got = null;
+    try {
+      var text = await tool("yy_search_sessions", { query: q });
+      if (seq === searchSeq) got = parseSearchResult(text);
+    } catch (e) {
+      got = null;
+    }
+    if (seq !== searchSeq) return;
+    searchHits = got;
+    renderSessionList();
+  }
+  function sessionRow(s, query) {
+    var row = el("button", "sess" + (s.id === currentSession ? " active" : ""));
+    row.type = "button";
+    var top = el("div", "srow");
+    top.appendChild(titleNode(s.title, query));
+    if (s.state === "running" || s.state === "waiting") {
+      var tag = el("span", "stag " + (s.state === "waiting" ? "wait" : "run"));
+      tag.appendChild(el("span", "d"));
+      tag.appendChild(document.createTextNode(s.state === "waiting" ? "待处理" : "运行中"));
+      top.appendChild(tag);
+    } else if (s.failed > 0) {
+      top.appendChild(el("span", "stag fail", s.failed + " 失败"));
+    }
+    row.appendChild(top);
+    if (s.preview) row.appendChild(previewNode(s.preview, query));
+    var meta = [s.updated, s.turns].filter(function (x) { return !!x; }).join(" · ");
+    if (meta) row.appendChild(el("div", "smeta tnum", meta));
+    row.addEventListener("click", function () { openSession(s.id, s.title); });
+    return row;
+  }
+  function contentHitRow(h, query) {
+    var row = el("button", "sess" + (h.sid === currentSession ? " active" : ""));
+    row.type = "button";
+    var prev = el("div", "sprev");
+    var parts = h.spans.length ? searchSpansParts(h.snippet, h.spans) : highlightParts(h.snippet, query);
+    parts.forEach(function (p) {
+      if (p.hit) prev.appendChild(el("span", "hl", p.text));
+      else prev.appendChild(document.createTextNode(p.text));
+    });
+    row.appendChild(prev);
+    var src = sessions.filter(function (s) { return s.id === h.sid; })[0];
+    var meta = [h.title, src && src.updated].filter(function (x) { return !!x; }).join(" · ");
+    if (meta) row.appendChild(el("div", "smeta tnum", meta));
+    row.addEventListener("click", function () { openSession(h.sid, h.title); });
+    return row;
+  }
   function renderSessionList() {
     var box = $("session-list");
     if (!box) return;
@@ -366,37 +437,37 @@
       return;
     }
     var q = $("session-search") ? $("session-search").value : "";
+    var qn = normalizeQuery(q);
     var list = sessions.map(function (s) {
       return { id: s.id, title: s.title, updated: s.updated, turns: s.turns, preview: s.preview || "", failed: s.failed || 0, state: stateOf(s) };
     });
     var shown = filterSessions(list, q, "all");
-    if (!shown.length) {
-      box.appendChild(el("div", "side-empty", "没有匹配「" + q.trim() + "」的会话。"));
+    var hitData = qn && hasCap("yy_search_sessions") && searchHits ? contentHitItems(searchHits) : { total: 0, items: [] };
+    if (!shown.length && !hitData.items.length) {
+      box.appendChild(el("div", "side-empty", "没有匹配的会话"));
       return;
     }
-    groupSessionsByDay(shown, new Date()).forEach(function (g) {
-      box.appendChild(el("div", "group-label", g.label));
-      g.items.forEach(function (s) {
-        var row = el("button", "sess" + (s.id === currentSession ? " active" : ""));
-        row.type = "button";
-        var top = el("div", "srow");
-        top.appendChild(titleNode(s.title, q));
-        if (s.state === "running" || s.state === "waiting") {
-          var tag = el("span", "stag " + (s.state === "waiting" ? "wait" : "run"));
-          tag.appendChild(el("span", "d"));
-          tag.appendChild(document.createTextNode(s.state === "waiting" ? "待处理" : "运行中"));
-          top.appendChild(tag);
-        } else if (s.failed > 0) {
-          top.appendChild(el("span", "stag fail", s.failed + " 失败"));
-        }
-        row.appendChild(top);
-        if (s.preview) row.appendChild(previewNode(s.preview, q));
-        var meta = [s.updated, s.turns].filter(function (x) { return !!x; }).join(" · ");
-        if (meta) row.appendChild(el("div", "smeta tnum", meta));
-        row.addEventListener("click", function () { openSession(s.id, s.title); });
-        box.appendChild(row);
+    if (!qn) {
+      groupSessionsByDay(shown, new Date()).forEach(function (g) {
+        box.appendChild(el("div", "group-label", g.label));
+        g.items.forEach(function (s) { box.appendChild(sessionRow(s, q)); });
       });
-    });
+      return;
+    }
+    if (shown.length) {
+      var titleHead = el("div", "group-label");
+      titleHead.appendChild(el("span", "", "匹配 " + shown.length + " 个会话"));
+      titleHead.appendChild(el("span", "", "标题"));
+      box.appendChild(titleHead);
+      shown.forEach(function (s) { box.appendChild(sessionRow(s, q)); });
+    }
+    if (hitData.items.length) {
+      var hitHead = el("div", "group-label");
+      hitHead.appendChild(el("span", "", "消息内容命中 " + hitData.total + " 处"));
+      hitHead.appendChild(el("span", "", "全文检索"));
+      box.appendChild(hitHead);
+      hitData.items.forEach(function (h) { box.appendChild(contentHitRow(h, q)); });
+    }
   }
   async function loadSessions() {
     if (!state.token) return;
@@ -1234,7 +1305,7 @@
   });
   if ($("revoke-btn")) $("revoke-btn").addEventListener("click", revokeSelf);
   if ($("new-chat")) $("new-chat").addEventListener("click", newChat);
-  if ($("session-search")) $("session-search").addEventListener("input", renderSessionList);
+  if ($("session-search")) $("session-search").addEventListener("input", scheduleSearch);
   if ($("side-toggle")) $("side-toggle").addEventListener("click", function () {
     if ($("app").classList.contains("side-open")) closeSide(); else openSide();
   });

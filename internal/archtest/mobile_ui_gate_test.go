@@ -83,6 +83,7 @@ func TestMobilePrototypeContract(t *testing.T) {
 		"sessionlist.go": {
 			`"会话"`, `"打开设置"`, `"搜索会话标题…"`, `"清除搜索"`, `"新对话"`,
 			`"全部"`, `"运行中"`, `"待处理"`, `"没有匹配的会话"`, `"匹配 "`,
+			`"消息内容命中 "`, `"全文检索"`, `contentHitCard`, `spanHighlight`,
 			`"已连接 · 远程工作区"`, `"设备设置"`, `"待批准"`, `"移除本设备"`,
 			`" 失败"`, `item.Preview`, `item.Failed`,
 		},

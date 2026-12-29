@@ -245,6 +245,101 @@ function hasTool(set, name) {
   return !!(set && set[name] === true);
 }
 
+// parseSearchResult reads yy_search_sessions' JSON answer, mirroring
+// internal/remoteclient.ParseSearchResult: malformed entries are dropped so
+// the content group stays hidden instead of failing the screen.
+function parseSearchResult(text) {
+  var out = { sessions: [], total: 0, skipped: 0, truncated: false };
+  var src = trimSpace(text || "");
+  if (!src) return out;
+  var raw;
+  try { raw = JSON.parse(src); } catch (e) { return out; }
+  if (!raw || typeof raw !== "object") return out;
+  out.skipped = typeof raw.skipped === "number" && raw.skipped > 0 ? raw.skipped : 0;
+  out.truncated = raw.truncated === true;
+  (Array.isArray(raw.sessions) ? raw.sessions : []).forEach(function (s) {
+    if (!s || typeof s.id !== "string" || !s.id || !Array.isArray(s.hits) || !s.hits.length) return;
+    var hits = [];
+    s.hits.forEach(function (h) {
+      if (!h || typeof h.snippet !== "string" || !h.snippet) return;
+      var spans = [];
+      (Array.isArray(h.spans) ? h.spans : []).forEach(function (sp) {
+        if (!sp) return;
+        var a = sp.start, b = sp.end;
+        if (typeof a === "number" && typeof b === "number" && a >= 0 && b > a) spans.push({ start: a, end: b });
+      });
+      hits.push({
+        turn: typeof h.turn === "number" ? h.turn : 0,
+        reply: h.reply === true,
+        artifact: h.artifact === true,
+        archived: h.archived === true,
+        snippet: h.snippet,
+        spans: spans
+      });
+    });
+    if (hits.length) out.sessions.push({ id: s.id, title: typeof s.title === "string" ? s.title : "", hits: hits });
+  });
+  var total = typeof raw.total === "number" ? raw.total : 0;
+  if (total < 0) total = 0;
+  if (total === 0) out.sessions.forEach(function (s) { total += s.hits.length; });
+  out.total = total;
+  return out;
+}
+
+// searchSpansParts splits a snippet into runs by the rune spans the desktop
+// returns: Go indexes runes while JS strings index UTF-16 units, so the text
+// is walked by code points. Invalid or overlapping spans are clamped/merged.
+function searchSpansParts(text, spans) {
+  text = text || "";
+  var chars = Array.from(text), out = [], at = 0;
+  var list = (spans || []).map(function (sp) {
+    var a = Math.max(0, Math.min(chars.length, (sp && sp.start) || 0));
+    var b = Math.max(0, Math.min(chars.length, (sp && sp.end) || 0));
+    return { start: a, end: b };
+  }).filter(function (sp) { return sp.end > sp.start; }).sort(function (a, b) {
+    return a.start - b.start || a.end - b.end;
+  });
+  list.forEach(function (sp) {
+    if (sp.start < at) sp.start = at;
+    if (sp.end <= sp.start) return;
+    if (sp.start > at) out.push({ text: chars.slice(at, sp.start).join(""), hit: false });
+    out.push({ text: chars.slice(sp.start, sp.end).join(""), hit: true });
+    at = sp.end;
+  });
+  if (at < chars.length) out.push({ text: chars.slice(at).join(""), hit: false });
+  var merged = [];
+  out.forEach(function (p) {
+    if (!p.text) return;
+    if (merged.length && merged[merged.length - 1].hit === p.hit) merged[merged.length - 1].text += p.text;
+    else merged.push(p);
+  });
+  return merged.length ? merged : [{ text: text, hit: false }];
+}
+
+// contentHitItems flattens a parsed search result into one card per kept
+// hit (with its chat id and title), keeping the desktop's order. The count
+// is the desktop's total occurrence count, falling back to the kept hits.
+function contentHitItems(result) {
+  var items = [], kept = 0;
+  (result && result.sessions ? result.sessions : []).forEach(function (s) {
+    (s.hits || []).forEach(function (h) {
+      kept++;
+      items.push({
+        sid: s.id,
+        title: s.title || "",
+        turn: h.turn || 0,
+        reply: !!h.reply,
+        artifact: !!h.artifact,
+        archived: !!h.archived,
+        snippet: h.snippet || "",
+        spans: h.spans || []
+      });
+    });
+  });
+  var count = result && typeof result.total === "number" && result.total > 0 ? result.total : kept;
+  return { total: count, items: items };
+}
+
 // resolveTheme turns the stored appearance preference into the theme the
 // page paints: "system" follows the operating system's dark preference.
 function resolveTheme(pref, systemDark) {

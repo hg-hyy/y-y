@@ -46,6 +46,9 @@ func (testHost) Models(context.Context, string) (remote.ModelsResult, error) {
 	}, Current: "m1"}, nil
 }
 func (testHost) Cancel(context.Context, string) (bool, error) { return false, nil }
+func (testHost) SearchSessions(context.Context, string, int) (remote.SearchResult, error) {
+	return remote.SearchResult{}, nil
+}
 
 func (testHost) PickModel(_ context.Context, _, id string) (string, error) {
 	if id == "m2" {

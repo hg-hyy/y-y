@@ -40,20 +40,6 @@ type searchHit struct {
 	artifact bool
 }
 
-// searchOptions are the flags of /search.
-type searchOptions struct {
-	all bool
-}
-
-// searchResult is what one scan produced: the hits kept (at most
-// searchMaxHits), the total number of matches found and how many chats
-// could not be read.
-type searchResult struct {
-	hits    []searchHit
-	total   int
-	skipped int
-}
-
 // chatSearchState is the /search panel's state. Its zero value works; the
 // signals are made on first use.
 type chatSearchState struct {

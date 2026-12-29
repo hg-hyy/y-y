@@ -32,6 +32,7 @@ type fakeHost struct {
 	screen    ScreenResult
 	screenErr error
 	cancelFn  func(ctx context.Context, turnID string) (bool, error)
+	searchFn  func(ctx context.Context, query string, limit int) (SearchResult, error)
 }
 
 func (h *fakeHost) Ask(ctx context.Context, req AskRequest, io TurnIO) (AskResult, error) {
@@ -80,6 +81,16 @@ func (h *fakeHost) Cancel(ctx context.Context, turnID string) (bool, error) {
 		return fn(ctx, turnID)
 	}
 	return false, nil
+}
+
+func (h *fakeHost) SearchSessions(ctx context.Context, query string, limit int) (SearchResult, error) {
+	h.mu.Lock()
+	fn := h.searchFn
+	h.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, query, limit)
+	}
+	return SearchResult{}, nil
 }
 
 func (h *fakeHost) PickModel(_ context.Context, _, id string) (string, error) {
@@ -388,7 +399,7 @@ func TestToolScopeMapping(t *testing.T) {
 	for name, want := range map[string]bool{
 		"yy_read_file": true, "yy_search": true, "yy_ask": true, "yy_turn": true, "yy_approve": true,
 		"yy_answer": true, "yy_cancel": true, "yy_write_file": false, "yy_edit_file": false, "yy_bash": false, "yy_screen": false,
-		"yy_llm_list": true, "yy_llm_pick": true,
+		"yy_llm_list": true, "yy_llm_pick": true, "yy_list_sessions": true, "yy_read_session": true, "yy_search_sessions": true,
 	} {
 		if got := s.toolAllowed(readOnly, name); got != want {
 			t.Errorf("read+chat allows %s = %v, want %v", name, got, want)
@@ -436,7 +447,7 @@ func TestMCPToolListFollowsScopes(t *testing.T) {
 	dev, token, _ := pairDevice(t, s, rt, addr, "phone")
 
 	names := toolNames(t, connect(t, addr, rt, dev.ID, token))
-	for _, want := range []string{"yy_read_file", "yy_search", "yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_cancel", "yy_llm_list", "yy_llm_pick"} {
+	for _, want := range []string{"yy_read_file", "yy_search", "yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_cancel", "yy_llm_list", "yy_llm_pick", "yy_list_sessions", "yy_read_session", "yy_search_sessions"} {
 		if !names[want] {
 			t.Errorf("read+chat device lacks %s: %v", want, names)
 		}

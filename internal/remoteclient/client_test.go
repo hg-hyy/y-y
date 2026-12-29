@@ -21,6 +21,7 @@ type fakeHost struct {
 	asks     []remote.AskRequest
 	askFn    func(ctx context.Context, req remote.AskRequest, io remote.TurnIO) (remote.AskResult, error)
 	cancelFn func(ctx context.Context, turnID string) (bool, error)
+	searchFn func(ctx context.Context, query string, limit int) (remote.SearchResult, error)
 }
 
 func (h *fakeHost) Ask(ctx context.Context, req remote.AskRequest, io remote.TurnIO) (remote.AskResult, error) {
@@ -66,6 +67,16 @@ func (h *fakeHost) Cancel(ctx context.Context, turnID string) (bool, error) {
 		return fn(ctx, turnID)
 	}
 	return false, nil
+}
+
+func (h *fakeHost) SearchSessions(ctx context.Context, query string, limit int) (remote.SearchResult, error) {
+	h.mu.Lock()
+	fn := h.searchFn
+	h.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, query, limit)
+	}
+	return remote.SearchResult{}, nil
 }
 
 func (h *fakeHost) PickModel(_ context.Context, _, id string) (string, error) {
@@ -413,5 +424,88 @@ func TestFingerprintPinOnSelfSignedTLS(t *testing.T) {
 	code, _, _ := s.PairingInfo()
 	if _, err := good.Pair(ctx, code, "Pixel", "android"); err != nil {
 		t.Fatalf("Pair over pinned TLS: %v", err)
+	}
+}
+
+func TestParseSearchResult(t *testing.T) {
+	if got := ParseSearchResult(""); got.Total != 0 || len(got.Sessions) != 0 {
+		t.Fatalf("empty = %+v", got)
+	}
+	if got := ParseSearchResult("not json"); got.Total != 0 || len(got.Sessions) != 0 {
+		t.Fatalf("malformed = %+v", got)
+	}
+	raw := `{"sessions":[
+		{"id":"s1","title":"Alpha","hits":[
+			{"turn":2,"reply":true,"archived":true,"snippet":"find needle","spans":[{"start":5,"end":11},{"start":-1,"end":2},{"start":3,"end":3}]},
+			{"snippet":""}
+		]},
+		{"id":"s2","title":"Empty","hits":[]},
+		{"id":"","title":"NoID","hits":[{"snippet":"x"}]}
+	],"total":7,"skipped":1,"truncated":true}`
+	got := ParseSearchResult(raw)
+	if got.Total != 7 || got.Skipped != 1 || !got.Truncated || len(got.Sessions) != 1 {
+		t.Fatalf("result = %+v", got)
+	}
+	s := got.Sessions[0]
+	if s.ID != "s1" || s.Title != "Alpha" || len(s.Hits) != 1 {
+		t.Fatalf("session = %+v", s)
+	}
+	h := s.Hits[0]
+	if h.Turn != 2 || !h.Reply || !h.Archived || h.Snippet != "find needle" || len(h.Spans) != 1 || h.Spans[0] != (SearchSpan{Start: 5, End: 11}) {
+		t.Fatalf("hit = %+v", h)
+	}
+	// A missing total falls back to the kept hits.
+	fb := ParseSearchResult(`{"sessions":[{"id":"s1","hits":[{"snippet":"a"},{"snippet":"b"}]}]}`)
+	if fb.Total != 2 {
+		t.Fatalf("fallback total = %d, want 2", fb.Total)
+	}
+}
+
+func TestSearchSessionsCallPassesLimit(t *testing.T) {
+	s, host := startServer(t, nil)
+	var mu sync.Mutex
+	var gotQuery string
+	var gotLimit int
+	host.mu.Lock()
+	host.searchFn = func(_ context.Context, query string, limit int) (remote.SearchResult, error) {
+		mu.Lock()
+		gotQuery, gotLimit = query, limit
+		mu.Unlock()
+		return remote.SearchResult{
+			Sessions: []remote.SearchSession{{ID: "s1", Title: "Alpha", Hits: []remote.SearchHit{{Snippet: "needle"}}}},
+			Total:    1,
+		}, nil
+	}
+	host.mu.Unlock()
+	ctx := context.Background()
+	c, err := New(Options{BaseURL: "http://" + s.Listening()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, _ := s.PairingInfo()
+	if _, err := c.Pair(ctx, code, "Pixel", "android"); err != nil {
+		t.Fatalf("Pair: %v", err)
+	}
+	got, err := c.SearchSessions(ctx, "needle", 0)
+	if err != nil {
+		t.Fatalf("SearchSessions: %v", err)
+	}
+	mu.Lock()
+	q, l := gotQuery, gotLimit
+	mu.Unlock()
+	if q != "needle" || l != remote.SearchDefaultLimit {
+		t.Fatalf("host got %q/%d, want needle/%d", q, l, remote.SearchDefaultLimit)
+	}
+	if got.Total != 1 || len(got.Sessions) != 1 || got.Sessions[0].Hits[0].Snippet != "needle" {
+		t.Fatalf("result = %+v", got)
+	}
+	if _, err := c.SearchSessions(ctx, "needle", 9); err != nil {
+		t.Fatalf("SearchSessions limit: %v", err)
+	}
+	mu.Lock()
+	l = gotLimit
+	mu.Unlock()
+	if l != 9 {
+		t.Fatalf("host got limit %d, want 9", l)
 	}
 }

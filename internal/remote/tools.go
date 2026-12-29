@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -207,6 +208,45 @@ func (s *Server) addRemoteTools(srv *mcp.Server, deviceID string, allow func(str
 			return s.toolCancel(ctx, deviceID, strings.TrimSpace(in.TurnID), strings.TrimSpace(in.SessionID))
 		})
 
+	add("yy_search_sessions", "Search the text of chats in the remote workspace: {query, limit?} returns {sessions:[{id,title,hits:[{turn,reply,artifact,archived,snippet,spans}]}], total, skipped?, truncated?}. Read-only: title matches are filtered by the client, side chats and chats outside the remote workspace are never searched, and nothing is indexed or written.",
+		map[string]any{
+			"query": map[string]any{"type": "string"},
+			"limit": map[string]any{"type": "integer"},
+		}, func(ctx context.Context, raw json.RawMessage, _ []string) (string, error) {
+			if s.opts.Host == nil {
+				return "", errors.New("no host is running")
+			}
+			var in struct {
+				Query string `json:"query"`
+				Limit int    `json:"limit"`
+			}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return "", fmt.Errorf("bad arguments: %w", err)
+				}
+			}
+			q := strings.TrimSpace(in.Query)
+			if q == "" {
+				return "", errors.New("query is required")
+			}
+			if utf8.RuneCountInString(q) > SearchMaxQueryRunes {
+				return "", errors.New("query is too long")
+			}
+			limit := in.Limit
+			if limit <= 0 {
+				limit = SearchDefaultLimit
+			}
+			if limit > SearchMaxLimit {
+				limit = SearchMaxLimit
+			}
+			res, err := s.opts.Host.SearchSessions(ctx, q, limit)
+			if err != nil {
+				return "", err
+			}
+			out, _ := json.Marshal(res)
+			return string(out), nil
+		})
+
 	add("yy_screen", "Capture the desktop (scope desktop): {max_width?} returns {png_base64, width, height, orig_width, orig_height} (PNG at most 200 KB; a point in the image maps to a screen pixel by multiplying by orig_width/width and orig_height/height).",
 		map[string]any{
 			"max_width": map[string]any{"type": "integer"},
@@ -366,21 +406,22 @@ func (s *Server) mcpHandler() http.Handler {
 // commitments read.
 func ToolScopes() map[string]string {
 	return map[string]string{
-		"yy_read_file":     ScopeRead,
-		"yy_search":        ScopeRead,
-		"yy_now":           ScopeRead,
-		"yy_list_sessions": ScopeRead,
-		"yy_read_session":  ScopeRead,
-		"yy_write_file":    ScopeWrite,
-		"yy_edit_file":     ScopeWrite,
-		"yy_bash":          ScopeWrite,
-		"yy_ask":           ScopeChat,
-		"yy_turn":          ScopeChat,
-		"yy_approve":       ScopeChat,
-		"yy_answer":        ScopeChat,
-		"yy_cancel":        ScopeChat,
-		"yy_screen":        ScopeDesktop,
-		"yy_llm_list":      ScopeRead,
-		"yy_llm_pick":      ScopeChat,
+		"yy_read_file":       ScopeRead,
+		"yy_search":          ScopeRead,
+		"yy_now":             ScopeRead,
+		"yy_list_sessions":   ScopeRead,
+		"yy_read_session":    ScopeRead,
+		"yy_search_sessions": ScopeRead,
+		"yy_write_file":      ScopeWrite,
+		"yy_edit_file":       ScopeWrite,
+		"yy_bash":            ScopeWrite,
+		"yy_ask":             ScopeChat,
+		"yy_turn":            ScopeChat,
+		"yy_approve":         ScopeChat,
+		"yy_answer":          ScopeChat,
+		"yy_cancel":          ScopeChat,
+		"yy_screen":          ScopeDesktop,
+		"yy_llm_list":        ScopeRead,
+		"yy_llm_pick":        ScopeChat,
 	}
 }

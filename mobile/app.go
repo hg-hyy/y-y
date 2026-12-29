@@ -126,6 +126,12 @@ type app struct {
 
 	sessions   *ui.Signal[[]remoteclient.Session]
 	deviceLine *ui.Signal[string]
+	// searchHits is the desktop's yy_search_sessions answer for the current
+	// query; nil while the query is empty, the tool is unavailable or the
+	// request failed. searchSeq is UI-thread only and drops answers for an
+	// older query.
+	searchHits *ui.Signal[*remoteclient.SearchResult]
+	searchSeq  int
 	// caps is the remote tool names the desktop offers this device (MCP
 	// tools/list). Entries newer than the desktop stay hidden while it is
 	// empty or the check failed; capsFor is UI-thread only and records which
@@ -231,6 +237,7 @@ func newApp() *app {
 		fRelayToken:   ui.NewSignal(""),
 		sessions:      ui.NewSignalFunc[[]remoteclient.Session](nil, nil),
 		deviceLine:    ui.NewSignal(""),
+		searchHits:    ui.NewSignal[*remoteclient.SearchResult](nil),
 		caps:          ui.NewSignalFunc[[]string](nil, nil),
 		refreshing:    ui.NewSignal(false),
 		query:         ui.NewSignal(""),
@@ -409,6 +416,7 @@ func (a *app) setClient(c *remoteclient.Client) {
 	a.mu.Unlock()
 	a.capsFor = nil
 	a.caps.Set(nil)
+	a.resetSearchHits()
 }
 
 // hasTool reports whether the desktop offers the named remote tool. Reading

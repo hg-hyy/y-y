@@ -64,6 +64,12 @@ type Host interface {
 	// whether a running or queued turn was stopped. Stopping a finished or
 	// already stopped turn is not an error (it returns false).
 	Cancel(ctx context.Context, turnID string) (bool, error)
+	// SearchSessions scans the text of chats in the remote workspace for
+	// query (user messages, replies, artifact names and archived turns,
+	// read-only and with no index) and returns content matches grouped by
+	// chat, at most limit hits. Side chats and chats outside the remote
+	// workspace are never searched; title matches are left to the clients.
+	SearchSessions(ctx context.Context, query string, limit int) (SearchResult, error)
 }
 
 // turnIO binds one turn and its requesting device to the server.

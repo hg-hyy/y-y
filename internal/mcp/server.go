@@ -238,7 +238,7 @@ func newToolServer(root string, allowBash bool, allow func(string) bool, runBash
 				if info.Meta.Side {
 					continue
 				}
-				if !allSessions && !sessionInWorkspace(info.ID, info.Meta, root) {
+				if !allSessions && !SessionInWorkspace(info.ID, info.Meta, root) {
 					continue
 				}
 				if shown >= 100 {
@@ -280,7 +280,7 @@ func newToolServer(root string, allowBash bool, allow func(string) bool, runBash
 			if err != nil {
 				return "", errors.New("chat not found in this workspace")
 			}
-			if !allSessions && !sessionInWorkspace(in.ID, meta, root) {
+			if !allSessions && !SessionInWorkspace(in.ID, meta, root) {
 				return "", errors.New("chat not found in this workspace")
 			}
 			st, err := transcript.Open(dir)

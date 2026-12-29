@@ -49,6 +49,41 @@ func TestSplitHighlight(t *testing.T) {
 	}
 }
 
+func TestSpanHighlight(t *testing.T) {
+	sp := func(a, b int) remoteclient.SearchSpan { return remoteclient.SearchSpan{Start: a, End: b} }
+	for _, tc := range []struct {
+		name  string
+		text  string
+		spans []remoteclient.SearchSpan
+		want  []titlePart
+	}{
+		{"empty", "", nil, []titlePart{{Text: ""}}},
+		{"plain", "no match", nil, []titlePart{{Text: "no match"}}},
+		{"single", "find needle", []remoteclient.SearchSpan{sp(5, 11)}, []titlePart{
+			{Text: "find "}, {Text: "needle", Hit: true},
+		}},
+		{"chinese", "修复登录接口", []remoteclient.SearchSpan{sp(2, 4)}, []titlePart{
+			{Text: "修复"}, {Text: "登录", Hit: true}, {Text: "接口"},
+		}},
+		{"overlap-merge", "abcdef", []remoteclient.SearchSpan{sp(3, 9), sp(1, 3), sp(0, 0)}, []titlePart{
+			{Text: "a"}, {Text: "bcdef", Hit: true},
+		}},
+		{"clamp", "abc", []remoteclient.SearchSpan{sp(-2, 2)}, []titlePart{
+			{Text: "ab", Hit: true}, {Text: "c"},
+		}},
+	} {
+		got := spanHighlight(tc.text, tc.spans)
+		if len(got) != len(tc.want) {
+			t.Fatalf("%s: spanHighlight = %+v, want %+v", tc.name, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("%s: spanHighlight[%d] = %+v, want %+v", tc.name, i, got[i], tc.want[i])
+			}
+		}
+	}
+}
+
 func TestTurnsLabelAndSessionMeta(t *testing.T) {
 	for in, want := range map[string]string{
 		"":        "",
@@ -84,7 +119,8 @@ func TestRemoteToolWhitelistPinned(t *testing.T) {
 	want := []string{
 		"yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_cancel", "yy_screen",
 		"yy_llm_list", "yy_llm_pick", "yy_list_sessions", "yy_read_session",
-		"yy_read_file", "yy_search", "yy_now", "yy_write_file", "yy_edit_file", "yy_bash",
+		"yy_search_sessions", "yy_read_file", "yy_search", "yy_now",
+		"yy_write_file", "yy_edit_file", "yy_bash",
 	}
 	if len(remoteToolWhitelist) != len(want) {
 		t.Fatalf("remoteToolWhitelist = %v, want %v", remoteToolWhitelist, want)
@@ -340,6 +376,90 @@ func TestProtoSessionSearch(t *testing.T) {
 	}
 	if !tt.HasText("今天") || !tt.HasText("昨天") || !tt.HasText("Today chat") {
 		t.Fatalf("clearing the search did not restore the grouped list: %q", tt.Texts())
+	}
+}
+
+func TestProtoSessionContentSearch(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("sessions")
+	now := time.Now()
+	updated := now.Format("2006-01-02 15:04")
+	a.sessions.Set([]remoteclient.Session{
+		{ID: "s1", Title: "Alpha", Updated: updated, Turns: "2 turns"},
+		{ID: "s2", Title: "Beta", Updated: updated, Turns: "1 turns"},
+	})
+	a.query.Set("needle")
+	a.caps.Set([]string{"yy_ask", "yy_list_sessions", "yy_search_sessions"})
+	tt := newTestWindow(t, a)
+	tt.Frame()
+	// Mounting the list re-schedules the search; with no client the hits
+	// stay empty, so the content group is hidden.
+	if tt.HasText("消息内容命中") || tt.HasText("全文检索") {
+		t.Fatalf("content group shown without hits: %q", tt.Texts())
+	}
+	if !tt.HasText("没有匹配的会话") {
+		t.Fatalf("no-match view lacks its note: %q", tt.Texts())
+	}
+
+	// With hits the group shows its count and the snippet's highlighted
+	// segments, and the title group stays hidden when no title matched.
+	a.searchHits.Set(&remoteclient.SearchResult{
+		Total: 3,
+		Sessions: []remoteclient.SearchSession{{
+			ID: "s1", Title: "Alpha",
+			Hits: []remoteclient.SearchHit{{
+				Turn: 2, Snippet: "find needle here", Spans: []remoteclient.SearchSpan{{Start: 5, End: 11}},
+			}},
+		}},
+	})
+	tt.Frame()
+	for _, want := range []string{"消息内容命中 3 处", "全文检索", "find ", "needle", " here", "Alpha · " + updated} {
+		if !tt.HasText(want) {
+			t.Fatalf("content search view lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("匹配 0 个会话") || tt.HasText("标题") || tt.HasText("没有匹配的会话") {
+		t.Fatalf("content-only match showed the title group or empty note: %q", tt.Texts())
+	}
+
+	// A title match adds the title group above the content group.
+	a.query.Set("Alph")
+	a.searchHits.Set(&remoteclient.SearchResult{
+		Total: 1,
+		Sessions: []remoteclient.SearchSession{{
+			ID: "s1", Title: "Alpha",
+			Hits: []remoteclient.SearchHit{{Snippet: "Alph in body", Spans: []remoteclient.SearchSpan{{Start: 0, End: 4}}}},
+		}},
+	})
+	tt.Frame()
+	for _, want := range []string{"匹配 1 个会话", "标题", "消息内容命中 1 处", "全文检索"} {
+		if !tt.HasText(want) {
+			t.Fatalf("both groups lack %q: %q", want, tt.Texts())
+		}
+	}
+	// Without the capability the content group stays hidden.
+	a.caps.Set([]string{"yy_ask", "yy_list_sessions"})
+	tt.Frame()
+	if tt.HasText("消息内容命中") || tt.HasText("全文检索") {
+		t.Fatalf("content group shown without yy_search_sessions: %q", tt.Texts())
+	}
+	if !tt.HasText("匹配 1 个会话") {
+		t.Fatalf("title group disappeared without the capability: %q", tt.Texts())
+	}
+	// Clearing the query drops the content group and restores the day list.
+	if err := tt.Click("清除搜索"); err != nil {
+		t.Fatalf("click 清除搜索: %v", err)
+	}
+	tt.Frame()
+	if a.query.Peek() != "" {
+		t.Fatalf("query after clear = %q", a.query.Peek())
+	}
+	if tt.HasText("消息内容命中") || tt.HasText("全文检索") || tt.HasText("匹配 1 个会话") {
+		t.Fatalf("search chrome stayed after clearing: %q", tt.Texts())
+	}
+	if !tt.HasText("今天") {
+		t.Fatalf("clearing the search did not restore the day list: %q", tt.Texts())
 	}
 }
 

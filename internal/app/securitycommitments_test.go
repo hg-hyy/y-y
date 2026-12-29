@@ -385,6 +385,9 @@ func (commitmentHost) Models(context.Context, string) (remote.ModelsResult, erro
 }
 func (commitmentHost) PickModel(context.Context, string, string) (string, error) { return "", nil }
 func (commitmentHost) Cancel(context.Context, string) (bool, error)              { return false, nil }
+func (commitmentHost) SearchSessions(context.Context, string, int) (remote.SearchResult, error) {
+	return remote.SearchResult{}, nil
+}
 
 // commitmentRemoteDefaultOff: remote access is off in a fresh config and
 // listens on loopback only when turned on.

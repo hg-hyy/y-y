@@ -30,6 +30,7 @@ var remoteToolWhitelist = []string{
 	"yy_llm_pick",
 	"yy_list_sessions",
 	"yy_read_session",
+	"yy_search_sessions",
 	"yy_read_file",
 	"yy_search",
 	"yy_now",

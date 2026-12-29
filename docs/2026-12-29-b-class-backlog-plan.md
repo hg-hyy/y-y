@@ -86,12 +86,12 @@
   4. 客户端：能力可用时 M0b 显示「消息内容命中 N 处」分组（标题组保留「匹配 N 个会话」），点击命中打开对应会话（阶段 2 首版只跳到会话；定位到具体回合需回合锚点，列为 2b 可选项）。
   5. 文案与样式沿用原型：B 类徽标仅原型标注，产品界面不显示「B」标记。
 - **验收标准**：
-  - [ ] 标题命中与内容命中分两组展示，计数正确，片段命中词高亮。
-  - [ ] 无内容命中时不渲染内容分组；工具不可用时整组隐藏（与现状一致）。
-  - [ ] 无结果时显示「没有匹配的会话」。
-  - [ ] 只读设备可调用；无 `ScopeRead` 设备被拒并写审计 `remote.call`。
-  - [ ] 越权范围（非远程工作区、`side`、路径穿越）不返回任何内容。
-  - [ ] 超长查询、超时、取消均返回明确错误/空结果，不挂起 UI。
+  - [x] 标题命中与内容命中分两组展示，计数正确，片段命中词高亮。
+  - [x] 无内容命中时不渲染内容分组；工具不可用时整组隐藏（与现状一致）。
+  - [x] 无结果时显示「没有匹配的会话」。
+  - [x] 只读设备可调用；无 `ScopeRead` 设备被拒并写审计 `remote.call`。
+  - [x] 越权范围（非远程工作区、`side`、路径穿越）不返回任何内容。
+  - [x] 超长查询、超时、取消均返回明确错误/空结果，不挂起 UI。
 - **测试用例**：
   - TC-B2-01 scope 表与拒绝路径（有/无 read scope）。
   - TC-B2-02 仅标题命中不入内容组；仅内容命中计入内容组。
@@ -101,6 +101,12 @@
   - TC-B2-06 客户端能力缺失时隐藏内容分组；可用时渲染计数与片段。
   - TC-B2-07 Web `session.js` 分组/过滤/高亮；手机 `ui.NewTester` 搜索态与分组。
 - **门禁**：§4 全部落点；`internal/archtest/web_ui_gate_test.go` 与 `mobile_ui_gate_test.go` 白名单/安全页更新；`internal/remote/web_session_test.go`；`mobile/ui_proto_test.go`；变异验证；预算/facts 刷新。
+- **实施记录（2026-12-29）**：
+  - 服务端：`internal/app/chatsearch_scan.go` 的 `runSearch` 扩展 `searchOptions`（`scope` / `skipTitle` / `maxHits` / `maxPerConv`）与 `searchResult.truncated`，`/search` 零值行为不变；`internal/app/remotesearch.go` 的 `appRemoteHost.SearchSessions` 复用该核心，按 `mcp.SessionInWorkspace` 限远程工作区、`skipTitle`、每会话 5 条、总超时 5 s，limit 默认 50 / 上限 100、查询词 trim 后 ≤120 rune（`remote.SearchMaxQueryRunes` / `SearchDefaultLimit` / `SearchMaxLimit`）。
+  - 工具与客户端：`yy_search_sessions` 登记 `ScopeRead`（`ToolScopes()` 17 项），`addRemoteTools` 做参数校验与 limit 夹取，审计沿用 `remote.call`；`remoteclient.SearchSessions` / `ParseSearchResult` 与手机、Web `session.js` 的 `parseSearchResult` 口径一致（丢弃空 id/空片段、过滤非法 span、total 缺失回退为保留命中数）。
+  - 客户端：Web `app.js` 与手机 `sessions.go`/`sessionlist.go` 在能力可用时渲染「匹配 N 个会话」+「消息内容命中 N 处 / 全文检索」两组，片段按 rune span 高亮（`searchSpansParts` / `spanHighlight`），点击打开对应会话；无内容命中、能力缺失或请求失败时整组隐藏；无结果文案两端统一为「没有匹配的会话」；B 徽标不进入产品界面。
+  - 测试：`internal/app/remotesearch_test.go`（范围/排除/上限/校验/取消/只读不落盘）、`internal/remote/search_test.go`（scope 拒绝与审计、limit 夹取、输出 JSON、错误透传）、`internal/remoteclient/client_test.go`（解析与调用）、`internal/remote/web_session_test.go`（node 解析/span/分组辅助）、`mobile/ui_proto_test.go`（高亮、可用/不可用两态与清除恢复）、`mobile/search_test.go`（真实服务端配对后的搜索调用与隐藏态）。
+  - 范围口径：B1 列表按 handover 保留跨工作区非 `side` 会话；B2 搜索按本计划仅限远程工作区（`SessionInWorkspace`），与桌面 `/search` 的当前工作区口径一致。
 
 ### B3 用量统计（只读）
 - **现状**：桌面 `TurnUsage` 记录 input/output/cached/reasoning/cost_micros/cost_known/elapsed/model_ms/tool_ms，`usagesettings.go` 已有汇总；远程无端点；两端设置›用量仅说明文案。

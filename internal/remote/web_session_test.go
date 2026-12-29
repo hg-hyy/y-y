@@ -134,3 +134,73 @@ console.log("ok");
 		t.Fatalf("session.js list/theme checks failed: %v\n%s", err, out)
 	}
 }
+
+// TestWebContentSearchHelpers runs the yy_search_sessions helpers in
+// web/session.js in node: the JSON answer is parsed with the same drops as
+// the phone client, snippets are split by rune spans (multi-byte text and
+// overlapping spans included), and hits flatten into one card per match.
+func TestWebContentSearchHelpers(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	js, err := os.ReadFile(filepath.Join("web", "session.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(js) + `
+const assert = require("assert");
+assert.deepStrictEqual(parseSearchResult(""), { sessions: [], total: 0, skipped: 0, truncated: false });
+assert.deepStrictEqual(parseSearchResult("not json"), { sessions: [], total: 0, skipped: 0, truncated: false });
+const res = parseSearchResult(JSON.stringify({
+  sessions: [
+    { id: "s1", title: "Alpha", hits: [
+      { turn: 2, reply: true, archived: true, snippet: "find needle", spans: [{ start: 5, end: 11 }, { start: -1, end: 2 }, { start: 3, end: 3 }] },
+      { snippet: "" }
+    ] },
+    { id: "s2", title: "Empty", hits: [] },
+    { id: "", title: "NoID", hits: [{ snippet: "x" }] }
+  ],
+  total: 7, skipped: 1, truncated: true
+}));
+assert.strictEqual(res.total, 7);
+assert.strictEqual(res.skipped, 1);
+assert.strictEqual(res.truncated, true);
+assert.strictEqual(res.sessions.length, 1);
+assert.strictEqual(res.sessions[0].id, "s1");
+assert.strictEqual(res.sessions[0].title, "Alpha");
+assert.strictEqual(res.sessions[0].hits.length, 1);
+assert.deepStrictEqual(res.sessions[0].hits[0], {
+  turn: 2, reply: true, artifact: false, archived: true, snippet: "find needle", spans: [{ start: 5, end: 11 }]
+});
+const fb = parseSearchResult(JSON.stringify({ sessions: [{ id: "s1", hits: [{ snippet: "a" }, { snippet: "b" }] }] }));
+assert.strictEqual(fb.total, 2);
+const items = contentHitItems(res);
+assert.strictEqual(items.total, 7);
+assert.strictEqual(items.items.length, 1);
+assert.strictEqual(items.items[0].sid, "s1");
+assert.strictEqual(items.items[0].title, "Alpha");
+assert.strictEqual(contentHitItems(fb).total, 2);
+assert.deepStrictEqual(contentHitItems(null), { total: 0, items: [] });
+assert.deepStrictEqual(searchSpansParts("find needle", [{ start: 5, end: 11 }]), [
+  { text: "find ", hit: false }, { text: "needle", hit: true }
+]);
+assert.deepStrictEqual(searchSpansParts("修复登录接口 504", [{ start: 2, end: 4 }]), [
+  { text: "修复", hit: false }, { text: "登录", hit: true }, { text: "接口 504", hit: false }
+]);
+// Rune spans count code points, not UTF-16 units: an emoji is one rune.
+assert.deepStrictEqual(searchSpansParts("\u{1F680} needle", [{ start: 2, end: 8 }]), [
+  { text: "\u{1F680} ", hit: false }, { text: "needle", hit: true }
+]);
+// Overlapping and unsorted spans merge; out-of-range spans clamp.
+assert.deepStrictEqual(searchSpansParts("abcdef", [{ start: 3, end: 9 }, { start: 1, end: 3 }, { start: 0, end: 0 }]), [
+  { text: "a", hit: false }, { text: "bcdef", hit: true }
+]);
+assert.deepStrictEqual(searchSpansParts("abc", []), [{ text: "abc", hit: false }]);
+console.log("ok");
+`
+	out, err := exec.Command(node, "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("session.js search checks failed: %v\n%s", err, out)
+	}
+}
