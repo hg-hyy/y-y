@@ -538,7 +538,10 @@ type app struct {
 	composerH    *ui.Signal[float32]
 	composerDrag composerDrag
 	logo         *ui.Bitmap
-	ids          int
+	// idMu guards ids, shared by the window and background transcript reads
+	// that rebuild a chat's turns.
+	idMu sync.Mutex
+	ids  int
 	// cancels holds the cancel of the turn in flight in each chat, keyed by
 	// the chat's id, so stopping or deleting one chat never cancels another.
 	cancels map[int]context.CancelFunc

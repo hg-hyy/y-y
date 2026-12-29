@@ -94,6 +94,9 @@ func (a *app) removeConversation(c *conversation) {
 	// Background commands the chat started stop with it; their output files
 	// go with its folder.
 	a.dropTasksOfChat(c.id)
+	// A background read of the chat's transcript is stale now: its result
+	// is dropped and the lock it took is released when it lands.
+	c.hydSeq++
 	// The chat's memory and its transcript folder go with it: to the trash
 	// folder, or removed outright when the config says so.
 	a.forgetChatSession(c.id)

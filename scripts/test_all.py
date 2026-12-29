@@ -157,6 +157,7 @@ TIMING_TESTS = (
     "TestChatSwitchFrame120Hz",
     "TestLongChatScrollFramesUnder120Hz",
     "TestStreamingFramesUnder120Hz",
+    "TestColdOpenLongChatDoesNotBlockWindow",
     "TestTurnsFromStoreIsFast",
     "TestMiddlewareOverhead",
     "TestFanoutRunsBranchesInParallelAndInOrder",

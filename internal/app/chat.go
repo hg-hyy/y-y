@@ -108,13 +108,21 @@ func (a *app) newTurn(mine bool) *turn {
 	return a.newTurnIn(a.cur, mine)
 }
 
+// nextID gives the next turn, step, artifact or attachment id, shared by
+// the window and the background reads that rebuild a chat's turns.
+func (a *app) nextID() int {
+	a.idMu.Lock()
+	defer a.idMu.Unlock()
+	a.ids++
+	return a.ids
+}
+
 // newTurnIn makes a turn in c. A turn of the chat on show goes into the turns
 // the window reads; a turn of another chat goes into that chat's own list, so
 // it can run in the background.
 func (a *app) newTurnIn(c *conversation, mine bool) *turn {
-	a.ids++
 	t := &turn{
-		id:        a.ids,
+		id:        a.nextID(),
 		mine:      mine,
 		text:      ui.NewSignal(""),
 		done:      ui.NewSignal(false),

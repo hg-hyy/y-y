@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"yy/internal/applog"
 	"yy/internal/session"
@@ -151,10 +152,20 @@ func closeStore(c *conversation) {
 	c.store = nil
 }
 
+// asyncHydrateTurns is the stored turn count from which a cold open reads
+// the chat's transcript in the background. Reading one is a few dozen
+// milliseconds of file I/O, JSON parsing, meta signing and turn building:
+// on the window's thread that is many dropped 120Hz frames. Smaller chats
+// (and chats whose meta carries no turn count) still open with their turns
+// ready on the first frame; reading those is bounded and quick.
+const asyncHydrateTurns = 8
+
 // hydrate loads a chat's turns from its transcript the first time it is
 // opened, so a chat restored at startup shows its history again. A chat
 // opened again after being left takes its lock while it is on show, and
-// rereads its transcript when another process changed it in between.
+// rereads its transcript when another process changed it in between. A long
+// chat's first open runs in the background (startHydrate): the window shows
+// the chat at once and fills its turns when they land.
 func (a *app) hydrate(c *conversation) {
 	if c == nil {
 		return
@@ -164,6 +175,11 @@ func (a *app) hydrate(c *conversation) {
 	// finished copy and drop its loading state.
 	if c.busy || c.isRunning() {
 		c.hydrated = true
+		return
+	}
+	if c.hydrating {
+		// A background read is already on its way; keep what the chat shows
+		// until it lands.
 		return
 	}
 	if c.store != nil && c.lock == nil && c.store.Unchanged() {
@@ -207,6 +223,10 @@ func (a *app) hydrate(c *conversation) {
 		return
 	}
 	c.hydrated = true
+	if c.hasMeta && c.meta.Turn >= asyncHydrateTurns {
+		a.startHydrate(c)
+		return
+	}
 	if !a.hasTranscript(c) {
 		return
 	}
@@ -215,6 +235,101 @@ func (a *app) hydrate(c *conversation) {
 		return
 	}
 	c.turns = a.turnsFromStore(c, st)
+}
+
+// startHydrate opens a long chat's transcript in the background: it takes
+// the session lock, opens and parses the transcript, writes the chat's meta
+// when it changed and rebuilds the turns, then lands the result through
+// post while the chat's generation is still the one it started with. The
+// window's thread does none of that work, so the frame that opens the chat
+// stays inside one 120Hz refresh.
+func (a *app) startHydrate(c *conversation) {
+	if c.sid == "" {
+		return
+	}
+	c.hydSeq++
+	seq := c.hydSeq
+	c.hydrating = true
+	sid := c.sid
+	view := hydrateView{conv: c.id, began: c.began, root: a.chatRoot(c), worktree: c.worktree}
+	want := transcript.Meta{}
+	a.fillMeta(c, &want)
+	go func() {
+		var lock *session.Lock
+		var st *transcript.Store
+		var turns []*turn
+		var openErr error
+		dir, derr := transcript.SessionDir(sid)
+		if derr != nil {
+			openErr = fmt.Errorf("could not find the sessions folder: %w", derr)
+		} else if lock, openErr = session.Acquire(dir); openErr == nil {
+			if st, openErr = transcript.Open(dir); openErr != nil {
+				openErr = fmt.Errorf("could not open the chat's transcript folder %s: %w", dir, openErr)
+				st = nil
+			}
+		}
+		if st != nil {
+			if cur := st.MetaCopy(); cur != want {
+				st.SetMeta(func(m *transcript.Meta) { *m = want })
+			}
+			turns = a.turnsFromStoreIn(view, st)
+		}
+		a.post(func() {
+			a.landHydrate(c, seq, lock, st, turns, openErr)
+		})
+	}()
+}
+
+// landHydrate stores a background cold open's result, unless the chat was
+// given a store since (a message was sent, it was cleared), deleted or
+// opened again: then the read is dropped and the lock it took let go.
+func (a *app) landHydrate(c *conversation, seq int, lock *session.Lock, st *transcript.Store, turns []*turn, err error) {
+	if c == nil {
+		if lock != nil {
+			_ = lock.Release()
+		}
+		return
+	}
+	if c.hydSeq != seq || c.deleted {
+		if lock != nil {
+			_ = lock.Release()
+		}
+		return
+	}
+	if c.store != nil {
+		// A message was sent or the chat was cleared while the read was on
+		// its way: that path opened the store itself, so drop this read.
+		c.hydrating = false
+		if lock != nil {
+			_ = lock.Release()
+		}
+		return
+	}
+	c.hydrating = false
+	if err != nil {
+		if lock != nil {
+			_ = lock.Release()
+		}
+		c.storeErr = err
+		return
+	}
+	c.storeErr = nil
+	c.lock = lock
+	c.store = st
+	c.meta, c.hasMeta = st.MetaCopy(), true
+	c.turns = turns
+	if c != a.cur && !c.busy {
+		// A chat left before its read landed keeps its store and turns but
+		// not the lock, as any other chat not on show.
+		releaseStoreLock(c)
+	}
+	if a.cur == c {
+		a.turns.Set(c.turns)
+		if a.c != nil {
+			// The list lays the messages out before it can show their end.
+			a.c.After(20*time.Millisecond, a.pinToEnd)
+		}
+	}
 }
 
 // persistMeta writes the chat's name, project and pinning into its

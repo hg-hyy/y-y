@@ -48,6 +48,12 @@ type conversation struct {
 	storeErr error
 	// hydrated is whether the chat's turns were loaded from its transcript.
 	hydrated bool
+	// hydrating is true while a cold open of a long chat reads its transcript
+	// in the background; hydSeq tells which read is current, so a read that
+	// lands after the chat was cleared, deleted or opened elsewhere is
+	// dropped and its lock released.
+	hydrating bool
+	hydSeq    int
 	// worktree is the git worktree this chat works in (empty: its project
 	// folder or the default workspace), the branch yy made for it and the
 	// base it was created from.

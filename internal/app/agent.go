@@ -761,8 +761,7 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 				if art == nil {
 					return
 				}
-				a.ids++
-				art.id = a.ids
+				art.id = a.nextID()
 				a.addArtifact(t, art)
 				if pub != nil {
 					pub.Publish(remote.Event{

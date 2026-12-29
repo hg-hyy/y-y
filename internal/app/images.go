@@ -87,8 +87,8 @@ func (a *app) pasteIntoComposer(text string) bool {
 		a.c.Toast(tr("Could not read the pasted image: ", "无法读取粘贴的图片：") + err.Error())
 		return true
 	}
-	a.ids++
-	at := &attachment{id: a.ids, name: fmt.Sprintf("pasted-%d.png", a.ids), mediaType: "image/png", data: raw, bmp: bmp}
+	id := a.nextID()
+	at := &attachment{id: id, name: fmt.Sprintf("pasted-%d.png", id), mediaType: "image/png", data: raw, bmp: bmp}
 	at.w, at.h = bmp.Size()
 	a.atts.Update(func(list []*attachment) []*attachment { return append(list, at) })
 	return true
@@ -100,8 +100,7 @@ func (a *app) foldPaste(text string) bool {
 	if utf8.RuneCountInString(text) <= pasteFoldChars {
 		return false
 	}
-	a.ids++
-	at := &attachment{id: a.ids, text: text}
+	at := &attachment{id: a.nextID(), text: text}
 	a.atts.Update(func(list []*attachment) []*attachment { return append(list, at) })
 	return true
 }
@@ -203,8 +202,7 @@ func (a *app) addFileAttachment(path string) bool {
 			return true
 		}
 	}
-	a.ids++
-	at := &attachment{id: a.ids, name: filepath.Base(abs), path: abs}
+	at := &attachment{id: a.nextID(), name: filepath.Base(abs), path: abs}
 	a.atts.Update(func(list []*attachment) []*attachment { return append(list, at) })
 	return true
 }

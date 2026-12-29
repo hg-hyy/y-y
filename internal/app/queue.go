@@ -117,8 +117,7 @@ func (a *app) enqueueNext(c *conversation, text string, atts []*attachment) int 
 	if c == nil {
 		return 0
 	}
-	a.ids++
-	id := a.ids
+	id := a.nextID()
 	c.queue = append(c.queue, queuedMsg{id: id, text: text, atts: atts})
 	a.publishQueue(c)
 	return id
