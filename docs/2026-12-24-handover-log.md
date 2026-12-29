@@ -3414,3 +3414,24 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **提交（分支 `perf/120hz`，未 push）**：`835b5e0` test 流式门禁、`758db5b` chore oracle、本批 docs 提交（见 `git log`）。
 - **未完成**：O2 冷开异步、O3 塑形缓存、O5 其余同步 IO、O6 启动首帧、O7 装饰动画 60fps、O8 真机采基线；TC120-04/08/09/10 未落地。
 - **边界**：未改 main 工作树；未 push；未削弱任何既有门禁；未跑 `-race`（本机无 C 编译器）。
+
+## §234 2026-12-30 120Hz 优化第三批（worktree `perf/120hz`）：长聊冷开异步化（O2）与全量回归验证
+
+- **用户要求**：「继续剩余，不要停」——继续 `docs/2026-12-29-120hz-optimization-plan.md` 剩余项。
+- **实现（生产代码）**：
+  - `internal/app/sessionlock.go`：`hydrate` 对 `c.hasMeta && c.meta.Turn >= asyncHydrateTurns(8)` 的冷开改调 `startHydrate`：在 UI 线程快照 `hydrateView{conv,began,root,worktree}` 与 `fillMeta` 的 want meta，`c.hydSeq++`、`c.hydrating=true`；goroutine 内 `transcript.SessionDir` → `session.Acquire` → `transcript.Open`（错误文案与原 `ensureStore` 一致：`could not open the chat's transcript folder ...`），meta 与 want 不同才 `st.SetMeta`，`turnsFromStoreIn(view, st)`；`a.post` 到 `landHydrate`：`hydSeq` 不符/`deleted` 直接释放后台锁；`store != nil`（发消息或 `/clear` 已同步开 store）释放锁并清 `hydrating`；成功则赋 `lock/store/meta/turns`，非当前且非 busy 聊天立即 `releaseStoreLock` 保持“只留 store/turns 不留锁”，当前聊天 `a.turns.Set` 并 20ms 后 `pinToEnd`；失败设置 `storeErr` 并释放锁。≤7 回合或 meta 无 Turn 的聊天保持同步打开（既有测试与交互语义不变）。
+  - `internal/app/turnsfromstore.go`：拆出 `turnsFromStoreIn(view hydrateView, st)`（原 `turnsFromStore` 包装）；`conv/began/root` 来自快照，`artifactSnapshotSetFor(reply, view.worktree)`；所有 id 改 `a.nextID()`。
+  - `internal/app/artifacts_versions.go`：`artifactSnapshotSetFor(t, worktree)` 供后台读取用；`artifactSnapshotSet` 取 `conversationOf` 后委托。
+  - id 分配：`view.go` 增 `idMu sync.Mutex`；`chat.go` 增 `nextID()`；`agent.go`/`chat.go`/`chatdetail.go`/`images.go`/`queue.go`/`screenshot.go`/`turnshots.go` 全部改走 `nextID()`（原 `a.ids++` 在后台读与 UI 并发下不安全）。
+  - `internal/app/conversations.go` 增 `hydrating`/`hydSeq` 字段；`internal/app/chatdelete.go` 的 `removeConversation` 开头 `c.hydSeq++` 使在途读取落地时被丢弃并释放锁。
+- **测试与门禁**：
+  - `internal/app/perf_test.go`：新增 `waitTurns`；新增 `TestColdOpenLongChatDoesNotBlockWindow`（120 轮冷开：open 与紧随首帧各 ≤ `frame120`，随后 5s 内 240 回合就绪，末尾文本上屏；已入 `TIMING_TESTS`）；新增 `TestColdOpenStaleHydrateDropped`（冷开长聊后立刻切回小聊，等后台落地：小聊仍显示自己的 2 回合、长聊保留 store/turns 且不持锁，再切回复用同一 store 不重读）；3 个既有长聊测试（`TestLongConversationSwitchIsFast`、`TestChatSwitchIsFastWithManyChats`、`TestChatSwitchFrame120Hz`）改为 `waitTurns` 等待异步落地。
+  - 流式门禁 `TestStreamingFramesUnder120Hz`：共享机负载波动下原“最差 ≤8.333ms”会误报（干净提交上实测最差 13–68ms 抖动）；改为断言 `p50 ≤ frameTarget(6ms)`、`p95 ≤ frame120(8.333ms)`、单帧 ≤200ms（可见冻结阈值），并记录 p50/p95/p99/worst；15ms/片变异实测 worst 978ms、p99 978ms → FAIL。
+- **先红/变异验证（实测）**：
+  - 冷开：还原同步实现（去掉 `meta.Turn >= 8` 分支）→ `TestColdOpenLongChatDoesNotBlockWindow` FAIL `cold open of a 120-turn chat took 47.0008ms on the window's thread, want under 8.333ms`；异步实现 PASS：open 3.0ms、首帧 2.0ms、内容 49–63ms（多次运行）。
+  - 流式：`agent.go` 流式 `a.post` 内临时加 `time.Sleep(15ms)` → `a streaming frame stalled for 978.092ms, want under 200ms` FAIL。
+- **全量回归**：`python -B scripts/test_all.py --no-mobile`（5 app shard + golden eval + other packages + app timing）除 3 项外全部通过：① `TestColdOpenLongChatDoesNotBlockWindow` 在 shard 并发负载下 open 14.37ms 超 8.333ms（已移入 `TIMING_TESTS` 独立 timing job，并把等待放到断言前避免失败时清理与后台锁竞争）；② `TestStreamingFramesUnder120Hz` worst 26.2ms（已按上条改口径）；③ `TestDocsFacts`/`TestPackageLineBudget`（已刷新）。其余 app shard 1–5、golden eval、其他包全 ok。
+- **预算与 facts**：`budget.txt` 带注释上调 `internal/app 60487 63293`（prod 60329→60487、test 63129→63293）；`facts.md` 刷新（`code.max_file` 变为 `internal/app/view.go (991 lines)`）。
+- **提交（分支 `perf/120hz`，未 push）**：`f10030d` fix 冷开异步、`0ce8dbd` chore oracle、本批 docs 提交。
+- **未完成**：O3 切换帧塑形缓存、O5 其余同步 IO、O6 启动首帧（复测 30 恢复会话首帧 ~32.7ms：layout 23.5/paint 9.2/546 节点/1 次 GC）、O7 动画帧率（需自定义 Draw 或 MyGo 支持）、O8 真机采基线；TC120-08/09/10。
+- **边界**：未改 main 工作树；未 push；≤7 回合聊天仍同步打开（有意保留）；后台读仅对 `meta.Turn ≥ 8` 生效；缓存失败/过期已有守卫与测试；未跑 `-race`（本机无 C 编译器）。

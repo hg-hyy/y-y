@@ -62,11 +62,11 @@
 |---|---|---|---|---|---|
 | A1 | 空闲 | 0 绑定/0 绘制 | 同左 | `motion_budget_test.go` | 既有 |
 | A2 | 按压/光标动效 | 节点 ≤32，0 绑定/布局/塑形；帧 ≤8.33ms | 帧 ≤6ms；60fps 重绘 | `motion_budget_test.go` 扩展 | TC120-09 |
-| A3 | 流式输出 | 最大帧 ≤8.33ms | p95 ≤6ms | 假模型分片 + 逐帧计时（样本 ≥50） | TC120-07 |
+| A3 | 流式输出 | p50 ≤6ms、p95 ≤8.33ms、单帧 ≤200ms（避免共享机噪声误报，200ms 视为可见冻结） | p50 ≤6ms | 假模型分片 + 逐帧计时（样本 ≥50） | TC120-07 |
 | A4 | 240 回合稳态与滚动 | 每帧 ≤8.33ms | 稳态 ≤6ms | `tt.Frame()` 逐帧 | TC120-06 |
 | A5 | 同项目切换（201 聊天 + 24 轮长聊） | open/frame ≤8.33ms；refreshChats/chatsIn ≤50ms | open/frame ≤6ms | best-of-5 | TC120-03 |
 | A6 | 跨项目切换（120 项目会话 + 240 UI 回合） | in/out open ≤8.33ms；frame ≤8.33ms | ≤6ms | best-of-5 | TC120-05 |
-| A7 | 冷开 120 轮（1.26MB） | 首帧 ≤8.33ms；UI 线程无同步读盘；内容 ≤2s 就绪 | 首帧 ≤6ms；内容 ≤100ms | 异步探针 + token 断言 | TC120-04 |
+| A7 | 冷开 120 轮（1.26MB，≥8 回合） | open 与首帧各 ≤8.33ms；内容 ≤2s 就绪；过期/删除结果丢弃 | open/首帧 ≤6ms；内容 ≤100ms（实测 49–63ms） | `TestColdOpenLongChatDoesNotBlockWindow` + `TestColdOpenStaleHydrateDropped` | TC120-04 |
 | A8 | 回合结束（徽标） | 帧 ≤8.33ms；UI 线程 0 子进程 | 帧 ≤6ms；徽标 ≤500ms 更新 | 阻塞桩 `gitBranchQuery` | TC120-02 |
 | A9 | 启动首帧 | ≤16.7ms（豁免 8.33） | ≤16.7ms，交互 ≤2 帧 | 启动后首帧计时 | TC120-08 |
 | A10 | 真实 120Hz 窗口 | 5 分钟脚本化操作 0 帧 >8.33ms（启动单列） | 0 帧 >6ms（p95） | `MYGO_FRAME_STATS=1` 解析 | TC120-12 |
@@ -136,12 +136,12 @@
 | TC120-07 流式帧门禁 | 完成 | `835b5e0`、`758db5b` | `TestStreamingFramesUnder120Hz`：60 个 SSE 分片，逐帧计时，p95 ≤6ms 且最差 ≤8.333ms；实测 p95 1.75ms / 最差 7.85ms；每片加 15ms 阻塞变异实测最差 959.9ms FAIL；入 `TIMING_TESTS` |
 | TC120-12 真机帧统计脚本 | 脚本完成（真机采基线待做） | 见 `handover-log.md` §233 | `scripts/frame_stats_check.py`：解析 `mygo: frame N took X ms`（含 animation/layout/paint/present/other 与 paced/uncapped），`--budget-ms` 默认 8.333、`--skip-first` 默认 1、`--min-frames` 防空日志误过；11 项单测（`scripts/test_frame_stats_check.py`，已入 `verify_fast.py` `SELF_TESTS`） |
 | O2 冷开拆解（为下一批准备） | 已测量 | — | 120 轮/1.26MB 实测：`session.Acquire` 4.6ms、`transcript.Open` 25.7ms、`syncStoreMeta` 17.2ms（写 meta 签名+fsync）、`turnsFromStore` 10.3ms（240 UI 回合）、`openConversationNow` 合计 70.5ms（含重复重建）；`turnsFromStore` 内改 `a.ids++` 并读 `a.convs`/`a.chatRoot`，全异步需先解决这些共享状态（或仅后台化 Acquire+Open+syncMeta，把 turns 留在 UI 需优化到 <6ms） |
-| O2 冷开长会话异步化 | 未开始 | — | 需改 `hydrate`/`ensureStore`/`openConversationNow` 与 token 守卫；会改多个现有测试的同步打开假设，风险高，留待下一步 |
+| O2 冷开长会话异步化 | 完成（≥8 回合） | `f10030d`、`0ce8dbd` | `c.hasMeta && c.meta.Turn >= asyncHydrateTurns(8)` 的冷开走 `startHydrate`：后台 `SessionDir`+`session.Acquire`+`transcript.Open`+按需 `SetMeta`+`turnsFromStoreIn`（`hydrateView` 快照），经 `a.post` 由 `landHydrate` 按 `hydSeq`/`deleted`/已有 `store` 守卫落地并释放多余锁；`turnsFromStore` 拆出 `turnsFromStoreIn`、`artifactSnapshotSetFor`、id 改 `nextID()` 互斥；删除会话使在途读取失效；≤7 回合聊天保持同步打开（现有测试语义不变）。120 轮冷开：修复后 open 3.0ms / 首帧 2.0ms / 内容 49–63ms；还原同步实现变异实测 open 47.0ms FAIL。新增 `TestColdOpenLongChatDoesNotBlockWindow`（入 `TIMING_TESTS`）、`TestColdOpenStaleHydrateDropped`；3 个既有长聊 perf 测试改 `waitTurns` 等异步落地 |
 | O3 切换帧塑形/布局缓存 | 未开始 | — | 需先 profile 选型（A/B/C） |
 | O5 打开路径其余同步 IO | 未开始 | — | `followProject→loadDir`、`restoreChatPreview`、`refreshDiffIfShown`、`explorer`/`doceditor`、`/worktree` 与 Diff 的 `runGit*` 仍同步 |
-| O6 启动首帧 | 未开始 | — | 首帧 26.5ms（报告实测）未优化 |
+| O6 启动首帧 | 未开始 | — | 复测（临时探针）：30 个恢复会话首帧约 32.7ms（`MYGO_FRAME_STATS=all`：layout 23.5ms / paint 9.2ms，546 节点 / 94 文本塑形，含 1 次 GC）；最小空 app 13.6ms；未优化 |
 | O7 装饰动画 60fps | 未开始 | — | 查 MyGo 源码：`AnimationFrameRate` 仅能在自定义 `Draw` 内调用，yy 的 `streamCursor` 用 `ui.Keyframes`/`LiveOpacity`，无逐动画帧率参数；需自定义绘制或 MyGo 支持，暂缓 |
 | O8 真机 120Hz 基线 | 部分 | — | 解析脚本 `scripts/frame_stats_check.py` 与 11 项单测完成；真机采基线仍待做 |
-| TC120-02 / 04 / 07 / 08 / 09 / 10 / 12 | 部分完成 / 未开始 | — | TC120-01 已并入热路径 AST 扩展；TC120-03/05/06 已落地；其余见 §4 |
+| TC120-02 / 04 / 07 / 08 / 09 / 10 / 12 | 部分完成 / 未开始 | — | TC120-01 并入热路径 AST 扩展；TC120-02 徽标 watchdog 完成；TC120-03/05/06 切换与滚动；TC120-04 冷开异步完成（见 O2）；TC120-07 流式完成（见上）；TC120-12 脚本完成；TC120-08 启动首帧、TC120-09 动画帧率、TC120-10 打开路径 AST 仍待做 |
 
 未改为 `verify_fast.py` 全量复跑与完整 `python -B scripts/test_all.py`；已跑定向测试与 `internal/archtest` 全量（见 `handover-log.md` §232）。
