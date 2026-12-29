@@ -48,6 +48,7 @@ func (a *app) sendText(text string) {
 	a.turnErrored = false
 	a.pendingUserEcho = text
 	a.streaming = false
+	a.turnText = ""
 	a.appendLine(chatLine{kind: "user", text: text})
 	a.setTurnBusy(true)
 	a.status.Set("yy 正在处理…")

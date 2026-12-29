@@ -70,6 +70,8 @@ func (a *app) handleEvent(ev remoteclient.Event) {
 	}
 	switch ev.Type {
 	case remoteclient.EventUser:
+		a.turnText = ""
+		a.streaming = false
 		if a.pendingUserEcho == ev.Text {
 			a.pendingUserEcho = ""
 			return
@@ -80,21 +82,9 @@ func (a *app) handleEvent(ev remoteclient.Event) {
 		}
 		a.appendLine(chatLine{kind: "user", text: ev.Text})
 	case remoteclient.EventText:
-		ls := a.lines.Peek()
-		if n := len(ls); n > 0 && ls[n-1].kind == "yy" {
-			last := ls[n-1].text
-			if a.streaming || strings.HasPrefix(ev.Text, last) || strings.HasPrefix(last, ev.Text) {
-				cp := make([]chatLine, len(ls))
-				copy(cp, ls)
-				cp[n-1].text = ev.Text
-				a.lines.Set(cp)
-				a.streaming = true
-				return
-			}
-		}
-		a.streaming = true
-		a.appendLine(chatLine{kind: "yy", text: ev.Text})
+		a.applyTurnText(ev.Text)
 	case remoteclient.EventTextReset:
+		a.turnText = ""
 		ls := a.lines.Peek()
 		if n := len(ls); n > 0 && ls[n-1].kind == "yy" && a.streaming {
 			cp := make([]chatLine, len(ls))
@@ -103,9 +93,9 @@ func (a *app) handleEvent(ev remoteclient.Event) {
 			a.lines.Set(cp)
 		}
 	case remoteclient.EventToolCall:
-		text := strings.TrimSpace(ev.Lead + " " + ev.Strong + " " + ev.Tail)
+		text := strings.TrimSpace(stripANSI(ev.Lead + " " + ev.Strong + " " + ev.Tail))
 		if text == "" {
-			text = ev.Tool
+			text = stripANSI(ev.Tool)
 		}
 		a.streaming = false
 		if ev.CallID != "" && a.updateToolLine(ev.CallID, func(ln *chatLine) {
@@ -125,7 +115,7 @@ func (a *app) handleEvent(ev remoteclient.Event) {
 		})
 	case remoteclient.EventToolResult:
 		a.updateToolLine(ev.CallID, func(ln *chatLine) {
-			ln.result = clipText(ev.Text, 160)
+			ln.result = clipText(stripANSI(ev.Text), 160)
 		})
 	case remoteclient.EventArtifact:
 		a.appendArtifact(ev)
@@ -187,6 +177,7 @@ func (a *app) handleEvent(ev remoteclient.Event) {
 			}
 		}
 		a.streaming = false
+		a.turnText = ""
 		a.setTurnBusy(false)
 		a.status.Set("")
 		a.ap.Set(nil)
@@ -203,16 +194,70 @@ func (a *app) handleEvent(ev remoteclient.Event) {
 	}
 }
 
+// applyTurnText applies a text_delta event. The runtime sends the turn's
+// whole reply text so far on every update, accumulated across the turn's
+// tool steps, so the phone keeps the text it has already shown and shows
+// only the new part: text written before a tool call stays above that tool
+// line, and the next step's text goes after it, in the order it was written.
+func (a *app) applyTurnText(text string) {
+	prev := a.turnText
+	ls := a.lines.Peek()
+	n := len(ls)
+	lastIsYY := n > 0 && ls[n-1].kind == "yy"
+	live := lastIsYY && a.streaming
+	setLast := func(s string) {
+		cp := make([]chatLine, n)
+		copy(cp, ls)
+		cp[n-1].text = s
+		a.lines.Set(cp)
+	}
+	appendNew := func(s string) {
+		a.streaming = true
+		a.appendLine(chatLine{kind: "yy", text: s})
+	}
+	if prev != "" && strings.HasPrefix(text, prev) {
+		delta := text[len(prev):]
+		a.turnText = text
+		if delta == "" {
+			return
+		}
+		if live {
+			setLast(ls[n-1].text + delta)
+		} else {
+			appendNew(delta)
+		}
+		return
+	}
+	if prev != "" && strings.HasPrefix(prev, text) {
+		// A shorter copy of what this turn already showed is stale.
+		return
+	}
+	a.turnText = text
+	if text == "" {
+		return
+	}
+	if live {
+		setLast(text)
+		return
+	}
+	if lastIsYY && ls[n-1].text == text {
+		// A transcript reload already put this reply on screen.
+		return
+	}
+	appendNew(text)
+}
+
 // handleTurnError shows a turn error in the chat and as a dialog that offers
 // what can be done about it (retry, switch model).
 func (a *app) handleTurnError(ev remoteclient.Event) {
-	msg := strings.TrimSpace(ev.Err)
+	msg := strings.TrimSpace(stripANSI(ev.Err))
 	if msg == "" {
 		msg = "未知错误"
 	}
 	kind, retry, canSwitch := classifyTurnError(msg, ev.Code, ev.Retryable)
 	a.turnErrored = true
 	a.streaming = false
+	a.turnText = ""
 	a.setTurnBusy(false)
 	a.appendLine(chatLine{kind: "error", text: "错误：" + msg})
 	title, body := "yy 出错", msg
@@ -277,5 +322,5 @@ func (a *app) appendArtifact(ev remoteclient.Event) {
 			return
 		}
 	}
-	a.appendLine(chatLine{kind: "artifact", text: name, path: ev.Path, name: name, action: ev.Action, size: ev.Size, preview: ev.Preview})
+	a.appendLine(chatLine{kind: "artifact", text: name, path: ev.Path, name: name, action: ev.Action, size: ev.Size, preview: stripANSI(ev.Preview)})
 }

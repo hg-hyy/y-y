@@ -289,6 +289,7 @@ func (a *app) handleUnauthorized(gen int64, c *remoteclient.Client) {
 func (a *app) connectionLost(gen int64, c *remoteclient.Client, sid string, err error) {
 	a.postLive(gen, c, func() {
 		a.streaming = false
+		a.turnText = ""
 		a.setTurnBusy(false)
 		a.pendingUserEcho = ""
 		msg := "与桌面的连接中断：" + a.friendlyErrText(err)
