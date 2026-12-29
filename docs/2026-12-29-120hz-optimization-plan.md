@@ -133,12 +133,15 @@
 | O4 侧栏双次求值去重 | 完成 | `8b4249e`、`5da0cf7` | `projectHasVisibleChats` 无排序空状态检查；AST 门禁 `TestSidebarEvaluatesProjectChatsOncePerRender`（旧实现 `projectGroup calls visibleProjectChats 2 times` FAIL） |
 | TC120-03 / TC120-05 切换 120Hz 门禁 | 完成 | `6ee3ab1`、`e83e87d` | `TestChatSwitchFrame120Hz`：跨项目切入已暖 24 轮长聊 + 150 其他聊天，open/frame 均须 ≤8.333ms（best-of-5，race ×10）；恢复旧 `lastActive` 实测 FAIL `139.7601ms`；修复后 open 0s、frame 3.567ms。入 `TIMING_TESTS` |
 | TC120-06 长聊滚动 120Hz 门禁 | 完成 | `6ee3ab1` | `TestLongChatScrollFramesUnder120Hz`：240 回合滚动 12 次，最差帧 537.1µs（目标 6ms）；入 `TIMING_TESTS` |
+| TC120-07 流式帧门禁 | 完成 | `835b5e0`、`758db5b` | `TestStreamingFramesUnder120Hz`：60 个 SSE 分片，逐帧计时，p95 ≤6ms 且最差 ≤8.333ms；实测 p95 1.75ms / 最差 7.85ms；每片加 15ms 阻塞变异实测最差 959.9ms FAIL；入 `TIMING_TESTS` |
+| TC120-12 真机帧统计脚本 | 脚本完成（真机采基线待做） | 见 `handover-log.md` §233 | `scripts/frame_stats_check.py`：解析 `mygo: frame N took X ms`（含 animation/layout/paint/present/other 与 paced/uncapped），`--budget-ms` 默认 8.333、`--skip-first` 默认 1、`--min-frames` 防空日志误过；11 项单测（`scripts/test_frame_stats_check.py`，已入 `verify_fast.py` `SELF_TESTS`） |
+| O2 冷开拆解（为下一批准备） | 已测量 | — | 120 轮/1.26MB 实测：`session.Acquire` 4.6ms、`transcript.Open` 25.7ms、`syncStoreMeta` 17.2ms（写 meta 签名+fsync）、`turnsFromStore` 10.3ms（240 UI 回合）、`openConversationNow` 合计 70.5ms（含重复重建）；`turnsFromStore` 内改 `a.ids++` 并读 `a.convs`/`a.chatRoot`，全异步需先解决这些共享状态（或仅后台化 Acquire+Open+syncMeta，把 turns 留在 UI 需优化到 <6ms） |
 | O2 冷开长会话异步化 | 未开始 | — | 需改 `hydrate`/`ensureStore`/`openConversationNow` 与 token 守卫；会改多个现有测试的同步打开假设，风险高，留待下一步 |
 | O3 切换帧塑形/布局缓存 | 未开始 | — | 需先 profile 选型（A/B/C） |
 | O5 打开路径其余同步 IO | 未开始 | — | `followProject→loadDir`、`restoreChatPreview`、`refreshDiffIfShown`、`explorer`/`doceditor`、`/worktree` 与 Diff 的 `runGit*` 仍同步 |
 | O6 启动首帧 | 未开始 | — | 首帧 26.5ms（报告实测）未优化 |
 | O7 装饰动画 60fps | 未开始 | — | 查 MyGo 源码：`AnimationFrameRate` 仅能在自定义 `Draw` 内调用，yy 的 `streamCursor` 用 `ui.Keyframes`/`LiveOpacity`，无逐动画帧率参数；需自定义绘制或 MyGo 支持，暂缓 |
-| O8 真机 120Hz 基线 | 未开始 | — | 需真机 + `MYGO_FRAME_STATS=1` 与 `scripts/frame_stats_check.py` |
+| O8 真机 120Hz 基线 | 部分 | — | 解析脚本 `scripts/frame_stats_check.py` 与 11 项单测完成；真机采基线仍待做 |
 | TC120-02 / 04 / 07 / 08 / 09 / 10 / 12 | 部分完成 / 未开始 | — | TC120-01 已并入热路径 AST 扩展；TC120-03/05/06 已落地；其余见 §4 |
 
 未改为 `verify_fast.py` 全量复跑与完整 `python -B scripts/test_all.py`；已跑定向测试与 `internal/archtest` 全量（见 `handover-log.md` §232）。

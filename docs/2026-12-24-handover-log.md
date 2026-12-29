@@ -3400,3 +3400,17 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **提交（分支 `perf/120hz`，未 push）**：`7affeb6` fix 徽标后台化、`cfebb34` chore oracle、`8b4249e` fix 侧栏单次求值、`5da0cf7` chore oracle、`6ee3ab1` test 120Hz 切换/滚动门禁、`e83e87d` chore oracle。
 - **未完成（见 `2026-12-29-120hz-optimization-plan.md` §8）**：O2 冷开异步化、O3 切换帧塑形缓存、O5 其余同步 IO、O6 启动首帧、O7 装饰动画 60fps（MyGo `AnimationFrameRate` 仅自定义 `Draw` 可用，`streamCursor` 走 `ui.Keyframes`，需自定义绘制或 MyGo 支持）、O8 真机基线；TC120-04/07/08/09/10/12 未落地。
 - **边界**：未改模型可见工具/组/`internal/prompt/yy.md`；未削弱审批/红线/沙箱/签名/审计；`verify_fast.py` 未改；worktree 外的 `main` 工作树未动（clean，HEAD `1634e10`）。
+
+## §233 2026-12-29/30 120Hz 优化第二批（worktree `perf/120hz`）：流式帧门禁、真机帧统计脚本、冷开拆解
+
+- **用户要求**：延续「你开一个 worktree 开始120hz开发，中间不要停」→ 后续「继续任务」。
+- **新增测试与脚本**：
+  - `internal/app/perf_test.go` 增 `TestStreamingFramesUnder120Hz`：httptest SSE 服务端分 60 片（每 2ms 一片）输出 `part N with some words `，客户端循环 `tt.Frame()` 计时每帧，要求至少 20 帧；p95 ≤ `frameTarget`（6ms）、最差 ≤ `frame120`（8.333ms，race ×10）。实测 p95 1.7538ms、最差 7.8488ms（60 片 / 117 帧）。变异验证：`agent.go` 流式 `a.post` 内临时加 `time.Sleep(15ms)` → 最差 959.9ms FAIL。已加入 `scripts/test_all.py` 的 `TIMING_TESTS`。
+  - `scripts/frame_stats_check.py`（纯 stdlib，只读日志）：解析 `MYGO_FRAME_STATS=1` 的 `mygo: frame N took X ms: ...` 行，抽取 animation/layout/paint/present/other 与 paced/uncapped；`--budget-ms` 默认 8.333、`--skip-first` 默认 1（启动首帧豁免）、`--min-frames` 防空日志静默通过；超预算退出码 1 并输出按阶段汇总与最差 10 帧，帧数不足退出码 2。`scripts/test_frame_stats_check.py` 11 项单测（解析/百分位/跳过启动/严格大于预算/最小帧数/CLI 退出码）；已登记 `scripts/verify_fast.py` `SELF_TESTS`（`test_verify.py` 9 tests OK）。
+  - `scripts/README.md` 增 `frame_stats_check.py` 行。
+- **冷开拆解（临时探针，已删除未入库）**：120 轮 / 1.263MB 会话实测 `session.Acquire` 4.6ms、`transcript.Open` 25.7ms、`syncStoreMeta` 17.2ms（写 meta 签名+fsync）、`turnsFromStore` 10.3ms（240 UI 回合）、`openConversationNow` 整体 70.5ms。记录于计划 §8，供 O2 下一步决策：`turnsFromStore` 会改 `a.ids++` 并读 `a.convs`/`a.chatRoot`，纯异步化需先解共享状态；或仅后台化 Acquire+Open+syncMeta 并把 turns 重建压到 <6ms。
+- **预算与 facts**：`TestStreamingFramesUnder120Hz` 批次已带注释上调 `internal/app 60329 63129`（test 63063→63129）并刷新 facts（`758db5b`）；本批脚本/文档不改 Go 行数。
+- **验收**：`python -B scripts/test_frame_stats_check.py` 11 tests OK；`python -B scripts/test_verify.py` 9 tests OK；`python -B scripts/test_test_all.py` 27 tests OK；`TestStreamingFramesUnder120Hz` PASS（p95 1.75ms / 最差 7.85ms）。
+- **提交（分支 `perf/120hz`，未 push）**：`835b5e0` test 流式门禁、`758db5b` chore oracle、本批 docs 提交（见 `git log`）。
+- **未完成**：O2 冷开异步、O3 塑形缓存、O5 其余同步 IO、O6 启动首帧、O7 装饰动画 60fps、O8 真机采基线；TC120-04/08/09/10 未落地。
+- **边界**：未改 main 工作树；未 push；未削弱任何既有门禁；未跑 `-race`（本机无 C 编译器）。

@@ -36,6 +36,7 @@ SELF_TESTS = [
     ("scripts/test_mutation_probe.py", "the mutation probe passes its tests"),
     ("scripts/test_precommit.py", "the pre-commit hook passes its tests"),
     ("scripts/test_audit_slow_nodes.py", "the slow-node audit passes its tests"),
+    ("scripts/test_frame_stats_check.py", "the 120Hz frame stats check passes its tests"),
     ("scripts/test_release_smoke.py", "the release smoke check passes its tests"),
     ("scripts/auto-pr/test_check_pr.py", "the PR evidence gate passes its tests"),
     ("scripts/auto-pr/test_scripts.py", "the auto-pr helpers pass their tests"),
