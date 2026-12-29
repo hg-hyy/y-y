@@ -427,21 +427,6 @@ func (a *app) dropQueuedRemote(c *conversation) {
 	a.finishQueuedRemote(nil, a.takeQueuedRemote(c))
 }
 
-func (h *appRemoteHost) Sessions(context.Context) ([]remote.SessionInfo, error) {
-	a := h.a
-	ws := a.remoteWorkspaceRoot(a.cfgCopy())
-	var out []remote.SessionInfo
-	a.onUI(func() {
-		for _, c := range a.convs.Peek() {
-			if c == nil || c.side || !a.inRemoteWorkspace(c, ws) {
-				continue
-			}
-			out = append(out, remote.SessionInfo{ID: c.sid, Title: c.title.Peek()})
-		}
-	})
-	return out, nil
-}
-
 func (h *appRemoteHost) Transcript(_ context.Context, sid string) ([]remote.Message, error) {
 	if sid == "" || strings.ContainsAny(sid, `/\:`) || sid == "." || sid == ".." {
 		return nil, errors.New("bad session id")

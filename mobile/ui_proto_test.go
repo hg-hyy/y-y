@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"yy/internal/remote"
 	"yy/internal/remoteclient"
 )
 
@@ -83,6 +84,7 @@ func TestRemoteToolWhitelistPinned(t *testing.T) {
 	want := []string{
 		"yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_screen",
 		"yy_llm_list", "yy_llm_pick", "yy_list_sessions", "yy_read_session",
+		"yy_read_file", "yy_search", "yy_now", "yy_write_file", "yy_edit_file", "yy_bash",
 	}
 	if len(remoteToolWhitelist) != len(want) {
 		t.Fatalf("remoteToolWhitelist = %v, want %v", remoteToolWhitelist, want)
@@ -91,6 +93,38 @@ func TestRemoteToolWhitelistPinned(t *testing.T) {
 		if remoteToolWhitelist[i] != name {
 			t.Fatalf("remoteToolWhitelist[%d] = %q, want %q", i, remoteToolWhitelist[i], name)
 		}
+	}
+	// The table must equal the desktop's single source, so adding a remote
+	// tool on one side only fails here.
+	scopes := remote.ToolScopes()
+	if len(scopes) != len(want) {
+		t.Fatalf("remote.ToolScopes() has %d tools, phone whitelist has %d", len(scopes), len(want))
+	}
+	for _, name := range want {
+		if _, ok := scopes[name]; !ok {
+			t.Fatalf("remote.ToolScopes() lacks phone-whitelisted tool %q", name)
+		}
+	}
+}
+
+// TestCapabilitiesDegradeToHidden pins the capability helper: entries newer
+// than the desktop stay hidden while the tool list is empty (check failed or
+// old desktop) and appear only when the desktop lists the tool.
+func TestCapabilitiesDegradeToHidden(t *testing.T) {
+	a := newApp()
+	if a.hasTool("yy_search_sessions") {
+		t.Fatal("hasTool is true before any capability list arrived")
+	}
+	a.caps.Set(nil)
+	if a.hasTool("yy_ask") {
+		t.Fatal("hasTool is true after a failed capability check")
+	}
+	a.caps.Set([]string{"yy_ask", "yy_list_sessions"})
+	if !a.hasTool("yy_ask") || !a.hasTool("yy_list_sessions") {
+		t.Fatal("hasTool misses a tool the desktop listed")
+	}
+	if a.hasTool("yy_search_sessions") {
+		t.Fatal("hasTool reports a tool the desktop did not list")
 	}
 }
 
@@ -217,6 +251,48 @@ func TestProtoSessionList(t *testing.T) {
 	tt.Frame()
 	if !a.settingsOpen.Peek() {
 		t.Fatal("设备设置 did not open the settings dialog")
+	}
+}
+
+// TestProtoSessionPreviewAndFailedBadge checks the chat card shows the
+// one-line preview and the danger failed badge, that a running chat keeps its
+// running badge instead of the failed one, and that a 4-column old desktop
+// (no preview, zero failures) renders neither.
+func TestProtoSessionPreviewAndFailedBadge(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("sessions")
+	now := time.Now()
+	a.sessions.Set([]remoteclient.Session{
+		{ID: "s1", Title: "修复登录", Updated: now.Format("2006-01-02 15:04"), Turns: "3 turns", Preview: "登录接口的超时来自会话查询", Failed: 1},
+		{ID: "s2", Title: "旧服务端", Updated: now.AddDate(0, 0, -1).Format("2006-01-02 15:04"), Turns: "1 turns"},
+	})
+	a.sessionID.Set("s1")
+	a.turnBusy.Set(true)
+	tt := newTestWindow(t, a)
+	tt.Frame()
+	if !tt.HasText("登录接口的超时来自会话查询") {
+		t.Fatalf("preview missing from the chat card: %q", tt.Texts())
+	}
+	if n := countExact(tt, "1 失败"); n != 0 {
+		t.Fatalf("failed badge shows while the chat is running: %q", tt.Texts())
+	}
+	if n := countExact(tt, "运行中"); n != 2 {
+		t.Fatalf("运行中 count = %d, want the chip and the running badge: %q", n, tt.Texts())
+	}
+	a.turnBusy.Set(false)
+	tt.Frame()
+	if n := countExact(tt, "1 失败"); n != 1 {
+		t.Fatalf("failed badge count = %d, want 1: %q", n, tt.Texts())
+	}
+	// The old desktop row has neither preview nor failed badge.
+	a.sessions.Set([]remoteclient.Session{
+		{ID: "s2", Title: "旧服务端", Updated: now.Format("2006-01-02 15:04"), Turns: "1 turns"},
+	})
+	a.sessionID.Set("s2")
+	tt.Frame()
+	if tt.HasText("1 失败") || tt.HasText("0 失败") {
+		t.Fatalf("old 4-column row shows a failed badge: %q", tt.Texts())
 	}
 }
 

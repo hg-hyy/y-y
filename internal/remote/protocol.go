@@ -198,12 +198,16 @@ type QuestionRequest struct {
 	Multi    bool
 }
 
-// SessionInfo is one chat in the remote workspace.
+// SessionInfo is one chat as the remote chat list shows it: its title and
+// times, plus the newest visible text as a one-line preview and how many
+// turns failed because the model request failed.
 type SessionInfo struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Updated string `json:"updated,omitempty"`
-	Turns   int    `json:"turns,omitempty"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Updated     string `json:"updated,omitempty"`
+	Turns       int    `json:"turns,omitempty"`
+	Preview     string `json:"preview,omitempty"`
+	FailedTurns int    `json:"failed_turns,omitempty"`
 }
 
 // Message is one line of a chat's transcript.

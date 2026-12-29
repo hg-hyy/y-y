@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"yy/internal/remote"
 )
 
 // The phone app (mobile/) follows the approved prototype: the session list
@@ -82,6 +84,7 @@ func TestMobilePrototypeContract(t *testing.T) {
 			`"会话"`, `"打开设置"`, `"搜索会话标题…"`, `"清除搜索"`, `"新对话"`,
 			`"全部"`, `"运行中"`, `"待处理"`, `"没有匹配的会话"`, `"匹配 "`,
 			`"已连接 · 远程工作区"`, `"设备设置"`, `"待批准"`, `"移除本设备"`,
+			`" 失败"`, `item.Preview`, `item.Failed`,
 		},
 		"view_chat.go": {
 			`"返回会话"`, `"看桌面"`, `"桌面"`, `modelPill`, `"发送"`,
@@ -109,17 +112,57 @@ func TestMobilePrototypeContract(t *testing.T) {
 			}
 		}
 	}
-	for _, tool := range []string{
-		"yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_screen",
-		"yy_llm_list", "yy_llm_pick", "yy_list_sessions", "yy_read_session",
-	} {
-		if !strings.Contains(joined, `"`+tool+`"`) {
-			t.Errorf("mobile/ security settings do not list whitelisted remote tool %q", tool)
-		}
-	}
+	checkMobileToolWhitelist(t, files["settings.go"])
 	for _, bad := range []string{"总是允许", "始终允许", "允许并记住"} {
 		if strings.Contains(joined, bad) {
 			t.Errorf("mobile/ offers %q; remote approvals never remember an allow", bad)
+		}
+	}
+}
+
+// mobileToolWhitelistNames reads the literal remoteToolWhitelist slice from
+// mobile/settings.go; the archtest stays in the root module while mobile is
+// its own module, so the table is compared from source.
+func mobileToolWhitelistNames(t *testing.T, src string) []string {
+	t.Helper()
+	i := strings.Index(src, "var remoteToolWhitelist = []string{")
+	if i < 0 {
+		t.Fatal("mobile/settings.go has no remoteToolWhitelist table")
+	}
+	rest := src[i:]
+	j := strings.Index(rest, "}")
+	if j < 0 {
+		t.Fatal("mobile/settings.go remoteToolWhitelist table is not closed")
+	}
+	var out []string
+	for _, m := range regexp.MustCompile(`"([a-z0-9_]+)"`).FindAllStringSubmatch(rest[:j], -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// checkMobileToolWhitelist keeps the phone's security-tab whitelist equal to
+// remote.ToolScopes(): a tool added on the desktop without updating the phone
+// fails here, and a stale phone entry fails too.
+func checkMobileToolWhitelist(t *testing.T, settingsSrc string) {
+	t.Helper()
+	names := mobileToolWhitelistNames(t, settingsSrc)
+	have := map[string]bool{}
+	for _, n := range names {
+		if have[n] {
+			t.Errorf("mobile remoteToolWhitelist repeats %q", n)
+		}
+		have[n] = true
+	}
+	scopes := remote.ToolScopes()
+	for name := range scopes {
+		if !have[name] {
+			t.Errorf("mobile/ security settings do not list whitelisted remote tool %q", name)
+		}
+	}
+	for name := range have {
+		if _, ok := scopes[name]; !ok {
+			t.Errorf("mobile remoteToolWhitelist lists %q, which is not in remote.ToolScopes()", name)
 		}
 	}
 }

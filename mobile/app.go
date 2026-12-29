@@ -126,6 +126,12 @@ type app struct {
 
 	sessions   *ui.Signal[[]remoteclient.Session]
 	deviceLine *ui.Signal[string]
+	// caps is the remote tool names the desktop offers this device (MCP
+	// tools/list). Entries newer than the desktop stay hidden while it is
+	// empty or the check failed; capsFor is UI-thread only and records which
+	// client the list was fetched for.
+	caps       *ui.Signal[[]string]
+	capsFor    *remoteclient.Client
 	refreshing *ui.Signal[bool]
 	query      *ui.Signal[string]
 	// filter is the chat list filter chip: all, running, or waiting.
@@ -222,6 +228,7 @@ func newApp() *app {
 		fRelayToken:   ui.NewSignal(""),
 		sessions:      ui.NewSignalFunc[[]remoteclient.Session](nil, nil),
 		deviceLine:    ui.NewSignal(""),
+		caps:          ui.NewSignalFunc[[]string](nil, nil),
 		refreshing:    ui.NewSignal(false),
 		query:         ui.NewSignal(""),
 		filter:        ui.NewSignal("all"),
@@ -396,6 +403,21 @@ func (a *app) setClient(c *remoteclient.Client) {
 	a.mu.Lock()
 	a.cli = c
 	a.mu.Unlock()
+	a.capsFor = nil
+	a.caps.Set(nil)
+}
+
+// hasTool reports whether the desktop offers the named remote tool. Reading
+// the caps signal subscribes the calling view, so an entry hidden on an older
+// desktop appears once the capability list arrives. Before the list arrives,
+// or when the check failed, it answers false and the entry stays hidden.
+func (a *app) hasTool(name string) bool {
+	for _, n := range a.caps.Get() {
+		if n == name {
+			return true
+		}
+	}
+	return false
 }
 
 // setTurnBusy updates the running flag and keeps the app working in the

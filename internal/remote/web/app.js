@@ -13,6 +13,10 @@
   var mcpSession = null;
   var mcpReady = null;
   var mcpId = 0;
+  // caps is the remote tools/list answer as a name->true set (null before
+  // the check). A newer entry stays hidden unless hasCap() says the desktop
+  // offers it, so an older desktop or a failed check degrades to hidden.
+  var caps = null;
   var pollToken = 0;
   var streamAbort = null;
   var sessionAbort = null;
@@ -231,6 +235,17 @@
     try { await mcpReady; } catch (e) { mcpReady = null; throw e; }
   }
 
+  async function loadCaps() {
+    try {
+      await ensureMcp();
+      var r = await mcpPost({ jsonrpc: "2.0", id: ++mcpId, method: "tools/list", params: {} });
+      caps = toolSetFromList(r && r.result);
+    } catch (e) {
+      caps = {};
+    }
+  }
+  function hasCap(name) { return hasTool(caps, name); }
+
   async function tool(name, args) {
     await ensureMcp();
     var r = await mcpPost({ jsonrpc: "2.0", id: ++mcpId, method: "tools/call", params: { name: name, arguments: args || {} } });
@@ -255,7 +270,7 @@
     // same device (the desktop updates its card instead of adding one).
     state = { token: "", deviceId: "", name: state.name || "", privJwk: state.privJwk || null, pub: state.pub || "" };
     try { store.removeItem(KEY); } catch (e) {}
-    mcpSession = null; mcpReady = null;
+    mcpSession = null; mcpReady = null; caps = null;
     stopSessionFollow(); stopStream();
     currentSession = ""; currentTitle = "";
     sessions = []; models = []; modelCur = ""; modelErr = ""; artifacts = [];
@@ -325,6 +340,14 @@
     });
     return span;
   }
+  function previewNode(text, query) {
+    var div = el("div", "sprev");
+    highlightParts(text, query).forEach(function (p) {
+      if (p.hit) div.appendChild(el("span", "hl", p.text));
+      else div.appendChild(document.createTextNode(p.text));
+    });
+    return div;
+  }
   function renderSessionList() {
     var box = $("session-list");
     if (!box) return;
@@ -336,7 +359,7 @@
     }
     var q = $("session-search") ? $("session-search").value : "";
     var list = sessions.map(function (s) {
-      return { id: s.id, title: s.title, updated: s.updated, turns: s.turns, state: stateOf(s) };
+      return { id: s.id, title: s.title, updated: s.updated, turns: s.turns, preview: s.preview || "", failed: s.failed || 0, state: stateOf(s) };
     });
     var shown = filterSessions(list, q, "all");
     if (!shown.length) {
@@ -355,8 +378,11 @@
           tag.appendChild(el("span", "d"));
           tag.appendChild(document.createTextNode(s.state === "waiting" ? "待处理" : "运行中"));
           top.appendChild(tag);
+        } else if (s.failed > 0) {
+          top.appendChild(el("span", "stag fail", s.failed + " 失败"));
         }
         row.appendChild(top);
+        if (s.preview) row.appendChild(previewNode(s.preview, q));
         var meta = [s.updated, s.turns].filter(function (x) { return !!x; }).join(" · ");
         if (meta) row.appendChild(el("div", "smeta tnum", meta));
         row.addEventListener("click", function () { openSession(s.id, s.title); });
@@ -368,15 +394,7 @@
     if (!state.token) return;
     try {
       var text = await tool("yy_list_sessions", {});
-      var list = [];
-      if (text && text.indexOf("No chats") !== 0) {
-        text.split("\n").forEach(function (line) {
-          var parts = line.split("\t");
-          if (parts.length < 2) return;
-          list.push({ id: parts[0], title: parts[1], updated: parts[2] || "", turns: parts[3] || "" });
-        });
-      }
-      sessions = list;
+      sessions = parseSessionsText(text);
       sessionsErr = "";
     } catch (e) {
       sessionsErr = e.message;
@@ -1246,6 +1264,7 @@
     updateStatus();
     loadSessions();
     loadModels("");
+    loadCaps();
   } else {
     show("pair");
     updateStatus();

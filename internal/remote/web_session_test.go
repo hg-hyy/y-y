@@ -107,6 +107,26 @@ assert.strictEqual(resolveTheme("dark", false), "dark");
 assert.strictEqual(nextThemePref("system"), "light");
 assert.strictEqual(nextThemePref("light"), "dark");
 assert.strictEqual(nextThemePref("dark"), "system");
+assert.deepStrictEqual(toolSetFromList({ tools: [{ name: "yy_ask" }, { name: "yy_list_sessions" }, {}] }), { yy_ask: true, yy_list_sessions: true });
+assert.deepStrictEqual(toolSetFromList(null), {});
+assert.deepStrictEqual(toolSetFromList({}), {});
+assert.deepStrictEqual(toolSetFromList({ tools: "bad" }), {});
+assert.strictEqual(hasTool({ yy_ask: true }, "yy_ask"), true);
+assert.strictEqual(hasTool({ yy_ask: true }, "yy_search_sessions"), false);
+assert.strictEqual(hasTool({}, "yy_ask"), false);
+assert.strictEqual(hasTool(null, "yy_ask"), false);
+const oldRows = parseSessionsText("s1\tFirst chat\t2026-12-20 10:00\t3 turns\ns2\tSecond\t2026-12-20 11:00\t1 turns");
+assert.deepStrictEqual(oldRows, [
+  { id: "s1", title: "First chat", updated: "2026-12-20 10:00", turns: "3 turns", preview: "", failed: 0 },
+  { id: "s2", title: "Second", updated: "2026-12-20 11:00", turns: "1 turns", preview: "", failed: 0 }
+]);
+const newRows = parseSessionsText("s1\t修复登录\t2026-12-29 20:01\t3 turns\t登录接口超时来自会话查询\t1\ns2\t空\t2026-12-29 19:00\t1 turns\t\tx");
+assert.deepStrictEqual(newRows, [
+  { id: "s1", title: "修复登录", updated: "2026-12-29 20:01", turns: "3 turns", preview: "登录接口超时来自会话查询", failed: 1 },
+  { id: "s2", title: "空", updated: "2026-12-29 19:00", turns: "1 turns", preview: "", failed: 0 }
+]);
+assert.deepStrictEqual(parseSessionsText("No chats yet."), []);
+assert.deepStrictEqual(parseSessionsText(""), []);
 console.log("ok");
 `
 	out, err := exec.Command(node, "-e", script).CombinedOutput()

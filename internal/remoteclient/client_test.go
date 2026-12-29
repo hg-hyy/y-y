@@ -111,9 +111,22 @@ func TestNormalizeBase(t *testing.T) {
 }
 
 func TestParseSessionsAndMessages(t *testing.T) {
+	// An older desktop sends four columns: no preview, zero failures.
 	ss := ParseSessions("s1\tFirst chat\t2026-12-20 10:00\t3 turns\ns2\tSecond\t2026-12-20 11:00\t1 turns\n")
 	if len(ss) != 2 || ss[0].ID != "s1" || ss[0].Title != "First chat" || ss[0].Turns != "3 turns" || ss[1].ID != "s2" {
 		t.Fatalf("sessions = %+v", ss)
+	}
+	if ss[0].Preview != "" || ss[0].Failed != 0 {
+		t.Fatalf("old 4-column line parsed preview/failed = %q/%d, want empty/0", ss[0].Preview, ss[0].Failed)
+	}
+	// A newer desktop appends the preview and failed-turn count; a bad count
+	// reads as zero rather than breaking the row.
+	ns := ParseSessions("s1\t修复登录\t2026-12-29 20:01\t3 turns\t登录接口超时来自会话查询\t1\ns2\t空\t2026-12-29 19:00\t1 turns\t\tx\n")
+	if len(ns) != 2 || ns[0].Preview != "登录接口超时来自会话查询" || ns[0].Failed != 1 {
+		t.Fatalf("new 6-column sessions = %+v", ns)
+	}
+	if ns[1].Preview != "" || ns[1].Failed != 0 {
+		t.Fatalf("empty preview / bad count = %q/%d, want empty/0", ns[1].Preview, ns[1].Failed)
 	}
 	if FormatTurns("1 turns") != "1 turn" || FormatTurns("3 turns") != "3 turns" {
 		t.Fatal("FormatTurns is wrong")

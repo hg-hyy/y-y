@@ -3,10 +3,13 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/png"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +20,7 @@ import (
 	"yy/internal/platform"
 	"yy/internal/remote"
 	"yy/internal/tools"
+	"yy/internal/transcript"
 )
 
 // fakeTurnIO is a remote.TurnIO for tests: it records published events and
@@ -495,5 +499,59 @@ func TestRemoteCardRows(t *testing.T) {
 	tt.Frame()
 	if next := a.remoteCard().code; next == "" || next == code {
 		t.Fatalf("code after regenerate = %q, still %q", next, code)
+	}
+}
+
+// TestRemoteHostSessionsCarryPreviewAndSkipSide checks the desktop host's
+// chat list uses the same row assembly as yy_list_sessions: a chat with a
+// failed turn and visible text reports its preview and failed count, and a
+// side chat is never listed.
+func TestRemoteHostSessionsCarryPreviewAndSkipSide(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	enableRemote(t, a, "127.0.0.1:0")
+	c := a.newConversationIn(0)
+	a.ensureChatWorkspace(c)
+	dir, err := transcript.SessionDir(c.sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := transcript.WriteMeta(dir, transcript.Meta{Title: "修复登录", Cwd: c.wsDir, Turn: 2}); err != nil {
+		t.Fatal(err)
+	}
+	quote := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	body := `{"items":[` +
+		`{"role":"user","contents":[{"type":"text","text":` + quote("<context>ctx</context>\n登录接口超时") + `}]},` +
+		`{"role":"user","contents":[{"type":"text","text":` + quote(transcript.FailedTurnMarker+" kept.") + `}]}` +
+		`]}`
+	if err := os.WriteFile(filepath.Join(dir, "transcript.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	side := a.newConversationIn(0)
+	side.side = true
+
+	host := &appRemoteHost{a: a}
+	ss, err := host.Sessions(context.Background())
+	if err != nil {
+		t.Fatalf("Sessions: %v", err)
+	}
+	found := false
+	for _, s := range ss {
+		if s.ID == side.sid {
+			t.Fatalf("a side chat was listed: %+v", s)
+		}
+		if s.ID != c.sid {
+			continue
+		}
+		found = true
+		if s.Preview != "登录接口超时" || s.FailedTurns != 1 {
+			t.Fatalf("host row = %+v, want preview 登录接口超时 and 1 failed turn", s)
+		}
+	}
+	if !found {
+		t.Fatalf("chat %s missing from host Sessions: %+v", c.sid, ss)
 	}
 }

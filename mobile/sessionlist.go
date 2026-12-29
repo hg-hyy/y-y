@@ -268,8 +268,9 @@ func (a *app) dateHeader(g sessionGroup, closed bool) {
 
 // sessionCard is one chat row of the list: its title with the search hits
 // highlighted, the live badge when the chat is the one on screen and
-// working or waiting, and its updated time and turn count. The chat on
-// screen gets the accent outline.
+// working or waiting (else the danger failed badge when turns failed), the
+// newest visible text as a one-line preview, and its updated time and turn
+// count. The chat on screen gets the accent outline.
 func (a *app) sessionCard(item remoteclient.Session, cur string) {
 	active := item.ID != "" && item.ID == cur
 	st := a.sessionStatus(item)
@@ -290,8 +291,15 @@ func (a *app) sessionCard(item remoteclient.Session, cur string) {
 				a.statusBadge("运行中", s.Palette.Accent)
 			case "wait":
 				a.statusBadge("待批准", s.Palette.Warning)
+			default:
+				if item.Failed > 0 {
+					a.statusBadge(itoa(item.Failed)+" 失败", s.Palette.Danger)
+				}
 			}
 		})
+		if p := strings.TrimSpace(item.Preview); p != "" {
+			ui.Text(p).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+		}
 		if meta := sessionMeta(item); meta != "" {
 			ui.Text(meta).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 		}

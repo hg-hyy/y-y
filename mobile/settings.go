@@ -15,8 +15,10 @@ var settingsTabs = []struct{ Key, Label string }{
 	{"usage", "用量"},
 }
 
-// remoteToolWhitelist is the fixed set of tools the remote endpoint lets a
-// phone call; the security tab shows it read-only and the tests pin it.
+// remoteToolWhitelist is the set of remote tools the desktop registers
+// (remote.ToolScopes()); the security tab shows it read-only and the
+// archtest gate keeps it equal to that single source. A device still only
+// reaches the tools its own scopes allow.
 var remoteToolWhitelist = []string{
 	"yy_ask",
 	"yy_turn",
@@ -27,6 +29,12 @@ var remoteToolWhitelist = []string{
 	"yy_llm_pick",
 	"yy_list_sessions",
 	"yy_read_session",
+	"yy_read_file",
+	"yy_search",
+	"yy_now",
+	"yy_write_file",
+	"yy_edit_file",
+	"yy_bash",
 }
 
 // openSettings opens the settings dialog on its general tab.

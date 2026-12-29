@@ -105,6 +105,10 @@ func (a *app) loadSessions(loud bool) {
 				return
 			}
 			a.sessions.Set(ss)
+			if a.capsFor != c {
+				a.capsFor = c
+				a.loadCaps(c)
+			}
 			if loud || strings.HasPrefix(a.status.Peek(), "加载会话失败：") {
 				a.status.Set("")
 			}
@@ -112,6 +116,27 @@ func (a *app) loadSessions(loud bool) {
 				a.pendingSid = ""
 				a.openSessionByID(sid)
 			}
+		})
+	}()
+}
+
+// loadCaps asks the desktop which remote tools this device may call and
+// stores the answer for the capability checks. It is best effort: an older
+// desktop, a network error or a timeout leaves the set empty, which hides the
+// newer entries without blocking the main flow or showing an error.
+func (a *app) loadCaps(c *remoteclient.Client) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		names, err := c.Tools(ctx)
+		if err != nil {
+			names = nil
+		}
+		a.post(func() {
+			if a.client() != c {
+				return
+			}
+			a.caps.Set(names)
 		})
 	}()
 }

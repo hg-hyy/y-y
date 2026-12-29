@@ -11,6 +11,7 @@ import (
 	"github.com/microsoft/agent-framework-go/message"
 
 	"yy/internal/applog"
+	"yy/internal/transcript"
 )
 
 // Turn outcome notes and classification: how a finished or stopped turn is
@@ -44,7 +45,7 @@ const (
 	// failed part way through a turn: the messages above are kept, so the
 	// next message continues from the completed work instead of starting
 	// over and paying for the same exploration again.
-	FailedTurnNote = "[harness] the model request failed before this turn finished. The messages above are what the user asked and what had already been done; continue from them if the next message refers to this task."
+	FailedTurnNote = transcript.FailedTurnMarker + " The messages above are what the user asked and what had already been done; continue from them if the next message refers to this task."
 )
 
 // TurnOutcome is how a turn ended, written to the session journal's turn_end

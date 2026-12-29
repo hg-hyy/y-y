@@ -23,7 +23,7 @@
 ### 阶段 0：远程能力协商与白名单门禁收口（底座）
 - **目标**：客户端以服务端实际提供的工具清单（`tools/list` / 现有 `ensureMcp`）判断能力，未提供的 B 类功能保持隐藏或说明态，不出现空分组、空卡片或伪造数字；白名单门禁从「三处写死 9 项」改为与 `internal/remote.ToolScopes()` 单一来源对齐，新增工具时自动要求两端同步。
 - **范围**：`internal/remote/web/app.js`、`internal/remote/web/session.js`、`mobile/*.go` 的能力检测 helper；`internal/archtest/web_ui_gate_test.go`、`internal/archtest/mobile_ui_gate_test.go` 的白名单断言；`mobile/settings.go` 的 `remoteToolWhitelist` 改为由同一份清单生成或由门禁强校验。
-- **验收**：未新增任何远程工具时现有两端页面行为不变；白名单门禁在 `ToolScopes()` 新增键而两端未同步时失败；`verify_fast` 通过。
+- **验收**（2026-12-29 已完成）：未新增任何远程工具时现有两端页面行为不变；白名单门禁在 `ToolScopes()` 新增键而两端未同步时失败；`verify_fast` 通过。
 - **测试用例**：
   - TC-B0-01：`ToolScopes()` 与 Web 白名单、手机白名单集合完全相等（archtest）。
   - TC-B0-02：服务端工具清单缺少某 B 类工具时，Web/手机对应入口隐藏（node 纯函数 + `ui.NewTester`）。
@@ -58,11 +58,16 @@
   4. 运行中/待批准仍以客户端本机实时状态（`turnBusy`/审批/提问信号）为准，列表返回的 `state` 只补充失败与静态信息。
   5. 两端渲染：Web 侧栏卡片与手机 `sessionCard` 增加 `.sprev` 单行省略与失败徽标（仅使用主题 token，无字面颜色）。
 - **验收标准**：
-  - [ ] 有摘要的会话卡片显示一行摘要，超长省略，不换行、不撑高卡片。
-  - [ ] 失败会话显示「N 失败」danger 徽标；正常/运行中/待批准徽标不变。
-  - [ ] 摘要不包含 `<context>`、附件展开内容、harness 注记或控制字符。
-  - [ ] 跨工作区会话、`side` 会话不出现在列表。
-  - [ ] 旧服务端（仅 4 列）时客户端不显示摘要/失败徽标，其余功能正常。
+  - [x] 有摘要的会话卡片显示一行摘要，超长省略，不换行、不撑高卡片。
+  - [x] 失败会话显示「N 失败」danger 徽标；正常/运行中/待批准徽标不变。
+  - [x] 摘要不包含 `<context>`、附件展开内容、harness 注记或控制字符。
+  - [x] `side` 会话不出现在列表；跨工作区会话按 handover §228 的 `allSessions=true` 设计保留（见下方实施记录）。
+  - [x] 旧服务端（仅 4 列）时客户端不显示摘要/失败徽标，其余功能正常。
+- **实施记录（2026-12-29）**：
+  - 协议取 6 列：`id\ttitle\tupdated\tN turns\tpreview\tfailed`（计划中的 `state` 未加入，运行中/待批准仍由客户端实时状态决定，失败计数只补充静态信息）；`ParseSessions`/`parseSessionsText` 对 4 列旧行给空预览与 0 失败。
+  - 失败计数来源：runtime 失败路径只写带 `transcript.FailedTurnMarker` 前缀的注记、不写 `turn_end`/`turn_stats`，因此按 transcript 中该前缀的用户消息计数；`runtime.FailedTurnNote` 复用同一常量，`session.Summarize` 按 transcript size+mtime 缓存。
+  - 装配单一来源：`internal/session/summary.go` 的 `RowOf`/`Row.Line`/`Summarize` 同时供 `yy_list_sessions` 与 `appRemoteHost.Sessions`（后者拆到 `internal/app/remotehost_sessions.go` 以保持 `remotehost.go` ≤ 500 行）。
+  - 范围裁决：`yy_list_sessions` 新增跳过 `side` 会话；跨工作区会话仍出现在 `allSessions=true` 的远程列表中，与 handover §228（远程设备可列出全部非 `side` 桌面聊天）一致，本计划原「跨工作区不出现在列表」的表述据此修正。
 - **测试用例**：
   - TC-B1-01 协议 4 列旧格式兼容解析；5–7 列新格式解析。
   - TC-B1-02 摘要选取末条用户可见文本并剥离 `<context>`/harness；全空文本时回退助手末条或省略。

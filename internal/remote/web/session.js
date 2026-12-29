@@ -26,6 +26,36 @@ function parseSessionText(text) {
   return out;
 }
 
+// parseSessionsText reads yy_list_sessions' answer: one chat per line with
+// tab-separated fields id, title, updated time, turn count and, on newer
+// desktops, a one-line preview and the failed-turn count. A 4-column line
+// from an older desktop parses with an empty preview and zero failures, so
+// the card shows neither.
+function parseSessionsText(text) {
+  var out = [];
+  var src = trimSpace(text || "");
+  if (!src || src.indexOf("No chats") === 0) return out;
+  src.split("\n").forEach(function (line) {
+    if (!line) return;
+    var parts = line.split("\t");
+    if (parts.length < 2) return;
+    var failed = 0;
+    if (parts.length > 5) {
+      var n = parseInt(parts[5], 10);
+      if (isFinite(n) && n > 0) failed = n;
+    }
+    out.push({
+      id: parts[0],
+      title: parts[1],
+      updated: parts[2] || "",
+      turns: parts[3] || "",
+      preview: parts.length > 4 ? parts[4] : "",
+      failed: failed
+    });
+  });
+  return out;
+}
+
 function trimRightSpace(s) { return (s || "").replace(/[ \t\r\n]+$/, ""); }
 function trimSpace(s) { return (s || "").replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, ""); }
 
@@ -194,6 +224,25 @@ function groupSessionsByDay(list, now) {
     return a.key < b.key ? 1 : a.key > b.key ? -1 : 0;
   });
   return groups;
+}
+
+// toolSetFromList turns an MCP tools/list result into a name->true set.
+// Missing or malformed input yields an empty set, which callers read as
+// "not offered": newer entries stay hidden on an older desktop or when the
+// capability check failed, without blocking the main flow.
+function toolSetFromList(result) {
+  var set = {};
+  var tools = result && result.tools;
+  if (!Array.isArray(tools)) return set;
+  tools.forEach(function (t) {
+    if (t && typeof t.name === "string" && t.name) set[t.name] = true;
+  });
+  return set;
+}
+
+// hasTool reports whether a capability set offers the named remote tool.
+function hasTool(set, name) {
+  return !!(set && set[name] === true);
 }
 
 // resolveTheme turns the stored appearance preference into the theme the

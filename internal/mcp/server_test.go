@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -505,4 +506,83 @@ func TestReadSessionHidesCompactionSummary(t *testing.T) {
 			t.Errorf("yy_read_session lacks %q: %q", want, text)
 		}
 	}
+}
+
+// TestListSessionsPreviewFailedAndSide checks the trailing columns
+// yy_list_sessions adds for the phone cards: the newest visible user text as
+// a one-line preview and the failed-turn count, with side chats left out.
+// A remote tool server (allSessions) lists chats of other workspaces too but
+// still skips side chats.
+func TestListSessionsPreviewFailedAndSide(t *testing.T) {
+	isolateMCP(t)
+	root := t.TempDir()
+	other := t.TempDir()
+	write := func(id, title, cwd string, side bool, items ...string) {
+		dir, err := transcript.SessionDir(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := transcript.WriteMeta(dir, transcript.Meta{Title: title, Cwd: cwd, Turn: 2, Side: side}); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "transcript.json"), []byte(`{"items":[`+strings.Join(items, ",")+`]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	user := func(text string) string {
+		return `{"role":"user","contents":[{"type":"text","text":` + strconvQuote(text) + `}]}`
+	}
+	write("chat-ok", "修复登录", root, false,
+		user("<context>ctx</context>\n修复登录接口 504\n\nFile `a.txt`:\n```txt\nsecret\n```"),
+		user(transcript.FailedTurnMarker+" kept."))
+	write("chat-side", "侧聊", root, true, user("side scratch"))
+	write("chat-other", "别的工作区", other, false, user("other workspace text"))
+
+	cs, ctx := connectServer(t, NewToolServer(root, false))
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_list_sessions"})
+	if err != nil || res.IsError {
+		t.Fatalf("list sessions: %v %+v", err, res)
+	}
+	text := callResultText(res)
+	var row string
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "chat-ok\t") {
+			row = line
+		}
+	}
+	if row == "" {
+		t.Fatalf("chat-ok missing from list: %q", text)
+	}
+	parts := strings.Split(row, "\t")
+	if len(parts) != 6 || parts[4] != "修复登录接口 504" || parts[5] != "1" {
+		t.Fatalf("chat-ok row = %q, want 6 columns with preview and 1 failed turn", row)
+	}
+	if strings.Contains(text, "chat-side") {
+		t.Errorf("a side chat was listed: %q", text)
+	}
+	if strings.Contains(text, "chat-other") {
+		t.Errorf("a chat outside the workspace was listed by the stdio server: %q", text)
+	}
+
+	// The remote tool server lists every non-side desktop chat.
+	rcs, rctx := connectServer(t, NewRemoteToolServer(root, func(string) bool { return true }, nil))
+	res, err = rcs.CallTool(rctx, &mcp.CallToolParams{Name: "yy_list_sessions"})
+	if err != nil || res.IsError {
+		t.Fatalf("remote list sessions: %v %+v", err, res)
+	}
+	text = callResultText(res)
+	if !strings.Contains(text, "chat-other") || strings.Contains(text, "chat-side") {
+		t.Fatalf("remote list = %q, want chat-other and no chat-side", text)
+	}
+}
+
+func strconvQuote(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
 }

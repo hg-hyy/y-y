@@ -104,12 +104,17 @@ type AskResult struct {
 	Queued    bool   `json:"queued,omitempty"`
 }
 
-// Session is one chat in the remote workspace.
+// Session is one chat in the remote chat list. Preview is the newest visible
+// text on one line and Failed is how many turns failed because the model
+// request failed; both stay empty/zero on an older desktop whose list has
+// only the first four fields.
 type Session struct {
 	ID      string
 	Title   string
 	Updated string
 	Turns   string
+	Preview string
+	Failed  int
 }
 
 // Message is one line of a chat's transcript.
@@ -128,7 +133,10 @@ type ScreenResult struct {
 }
 
 // ParseSessions reads yy_list_sessions' answer: one chat per line, fields
-// separated by tabs (id, title, updated time, turn count).
+// separated by tabs (id, title, updated time, turn count, and on newer
+// desktops the one-line preview and failed-turn count). A 4-column line from
+// an older desktop parses with an empty preview and zero failures, so the
+// caller hides both.
 func ParseSessions(text string) []Session {
 	text = strings.TrimSpace(text)
 	if text == "" || strings.HasPrefix(text, "No chats") {
@@ -146,6 +154,14 @@ func ParseSessions(text string) []Session {
 		}
 		if len(parts) > 3 {
 			s.Turns = parts[3]
+		}
+		if len(parts) > 4 {
+			s.Preview = parts[4]
+		}
+		if len(parts) > 5 {
+			if n, err := strconv.Atoi(strings.TrimSpace(parts[5])); err == nil && n > 0 {
+				s.Failed = n
+			}
 		}
 		out = append(out, s)
 	}

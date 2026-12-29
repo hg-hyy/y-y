@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -100,6 +101,9 @@ type Client struct {
 	cs      *mcp.ClientSession
 	lastSt  atomic.Int32
 	timeout time.Duration
+	// toolNames caches the tools/list answer of the current MCP session so
+	// capability checks do not hit the desktop on every read; reset clears it.
+	toolNames []string
 }
 
 // NormalizeBase turns what the person typed into the desktop's base URL:
@@ -379,6 +383,7 @@ func (c *Client) reset() {
 	c.mu.Lock()
 	cs := c.cs
 	c.cs = nil
+	c.toolNames = nil
 	c.mu.Unlock()
 	if cs != nil {
 		go func() { _ = cs.Close() }()
@@ -415,6 +420,47 @@ func (c *Client) Call(ctx context.Context, name string, args map[string]any) (st
 		return "", errors.New(text)
 	}
 	return text, nil
+}
+
+// Tools returns the names of the remote tools the desktop offers this device
+// (the MCP tools/list answer), sorted. The list is cached for the MCP session
+// and dropped whenever the session is reset. A caller uses it to keep newer
+// entries hidden when an older desktop does not offer them yet.
+func (c *Client) Tools(ctx context.Context) ([]string, error) {
+	c.mu.Lock()
+	if c.toolNames != nil {
+		out := append([]string(nil), c.toolNames...)
+		c.mu.Unlock()
+		return out, nil
+	}
+	c.mu.Unlock()
+	cs, err := c.session(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		c.reset()
+		if c.lastSt.Load() == http.StatusUnauthorized {
+			return nil, ErrUnauthorized
+		}
+		return nil, friendlyNetErr(err)
+	}
+	var names []string
+	if res != nil {
+		for _, t := range res.Tools {
+			if t != nil && t.Name != "" {
+				names = append(names, t.Name)
+			}
+		}
+	}
+	sort.Strings(names)
+	c.mu.Lock()
+	if c.cs == cs {
+		c.toolNames = names
+	}
+	c.mu.Unlock()
+	return append([]string(nil), names...), nil
 }
 
 // RevokeSelf removes this device from the desktop: the token stops working

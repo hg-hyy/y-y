@@ -65,6 +65,12 @@ func ReadTurnRange(dir string, from, to int) ([]TurnEntry, int, error) {
 	return out, maxTurn, nil
 }
 
+// FailedTurnMarker opens the harness note a turn leaves in the transcript
+// when the model request failed (runtime.FailedTurnNote starts with it). It
+// lives here so read-only listings can count failed turns without importing
+// the runtime.
+const FailedTurnMarker = "[harness] the model request failed before this turn finished."
+
 // ShownUserCount counts the user messages that show a prompt: the count
 // turn numbering and the window both work from.
 func ShownUserCount(items []*message.Message) int {
