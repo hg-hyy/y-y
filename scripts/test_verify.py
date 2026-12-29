@@ -5,6 +5,7 @@ changed-package mapping and the stop-at-first-failure runner."""
 import os
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -40,6 +41,11 @@ class StatusTest(unittest.TestCase):
         self.assertEqual(got, ["./cmd/yy", "./internal/app", "./internal/app/resources"])
 
 
+def self_test_cmds():
+    """The self-test commands of the fast gate, one string per script."""
+    return [" ".join(c) for c, _, _ in verify_fast.GATE_CHECKS[len(verify_fast.GATE_CHECKS) - len(verify_fast.SELF_TESTS):]]
+
+
 class StepsTest(unittest.TestCase):
     def test_fast_steps_run_the_app_gate_tests(self):
         with mock.patch.object(verify_fast, "changed_packages", return_value=["./internal/app"]):
@@ -51,24 +57,39 @@ class StepsTest(unittest.TestCase):
             "go test ./internal/eval -count=1",
             "go test ./internal/app -run ^TestGoldenEval$ -count=1",
         ])
-        self.assertEqual(cmds[5], " ".join(verify_fast.APP_SMOKE))
-        self.assertIn("TestDefaultSurfaceBudget", cmds[5])
+        self.assertEqual(cmds[5:-1], self_test_cmds())
+        self.assertEqual(cmds[-1], " ".join(verify_fast.APP_SMOKE))
+        self.assertIn("TestDefaultSurfaceBudget", cmds[-1])
         self.assertNotIn("./internal/app -count=1", " ".join(cmds))
 
     def test_fast_steps_mix_app_and_other_packages(self):
         changed = ["./internal/app", "./internal/tools"]
         with mock.patch.object(verify_fast, "changed_packages", return_value=changed):
             cmds = [" ".join(c) for c, _, _ in verify_fast.steps(".")]
-        self.assertEqual(cmds[5], " ".join(verify_fast.APP_SMOKE))
-        self.assertEqual(cmds[6], "go test ./internal/tools -count=1")
+        self.assertEqual(cmds[-2], " ".join(verify_fast.APP_SMOKE))
+        self.assertEqual(cmds[-1], "go test ./internal/tools -count=1")
 
     def test_fast_steps_without_changes(self):
         with mock.patch.object(verify_fast, "changed_packages", return_value=[]):
             cmds = [" ".join(c) for c, _, _ in verify_fast.steps(".")]
-        self.assertEqual(len(cmds), 5)
+        self.assertEqual(len(cmds), len(verify_fast.GATE_CHECKS))
         self.assertIn("go test ./internal/app -run ^TestGoldenEval$ -count=1", cmds)
         self.assertFalse(any(c.startswith("go test ./internal/app -run ^TestDefaultSurfaceBudget") for c in cmds))
         self.assertIn("go test ./internal/eval -count=1", cmds)
+        for cmd in self_test_cmds():
+            self.assertIn(cmd, cmds)
+
+    def test_gate_self_tests_cover_every_script_test(self):
+        root = Path(verify_fast.ROOT)
+        found = {p.relative_to(root).as_posix() for p in (root / "scripts").glob("test_*.py")
+                 if p.name != "test_all.py"}
+        found |= {p.relative_to(root).as_posix() for p in (root / "scripts" / "auto-pr").glob("test_*.py")}
+        listed = {script for script, _ in verify_fast.SELF_TESTS}
+        self.assertEqual(sorted(found - listed), [])
+        self.assertEqual(sorted(listed - found), [])
+        self.assertIn("scripts/test_verify.py", listed)
+        for script in listed:
+            self.assertTrue((root / script).is_file(), script)
 
     def test_full_steps_leave_the_suite_to_test_all(self):
         import test_all

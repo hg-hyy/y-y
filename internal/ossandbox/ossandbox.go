@@ -119,7 +119,10 @@ var ErrProtectedWritable = errors.New("the sandbox writable folder is protected"
 
 // protectedRoots lists folders that must never sit inside a writable folder:
 // the person's home folder, yy's settings folder (~/.yy) and yy's state
-// folder (%LOCALAPPDATA%\yy).
+// folder (%LOCALAPPDATA%\yy). Each is listed under every spelling the
+// platform knows (its cleaned path and the real path a link or short 8.3
+// name leads to), so a writable folder spelled the other way is still
+// recognised as one of them.
 func protectedRoots() []string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -129,7 +132,47 @@ func protectedRoots() []string {
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
 		roots = append(roots, filepath.Join(local, "yy"))
 	}
-	return roots
+	out := make([]string, 0, len(roots)*2)
+	for _, root := range roots {
+		out = append(out, rootSpellings(root)...)
+	}
+	return out
+}
+
+// rootSpellings returns the spellings of path that the writable-folder check
+// compares against: the cleaned path, the real path a link or short 8.3 name
+// leads to, and those real paths reattached to each missing tail component.
+// A project folder that does not exist yet still matches a home spelled the
+// other way.
+func rootSpellings(path string) []string {
+	clean := filepath.Clean(path)
+	out := append([]string{}, writableSpellings(path)...)
+	tail := []string{}
+	for cur := clean; ; {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		for _, real := range writableSpellings(cur)[1:] {
+			p := real
+			for i := len(tail) - 1; i >= 0; i-- {
+				p = filepath.Join(p, tail[i])
+			}
+			dup := false
+			for _, have := range out {
+				if have == p {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
 }
 
 // checkWritable refuses a writable folder that is a volume root, holds yy's
@@ -139,7 +182,7 @@ func checkWritable(dirs []string) error {
 	roots := protectedRoots()
 	own := ownProgramDirs()
 	for _, dir := range dirs {
-		for _, c := range writableSpellings(dir) {
+		for _, c := range rootSpellings(dir) {
 			if c == filepath.Dir(c) {
 				return fmt.Errorf("%w: %s is a volume root; open a project folder instead", ErrProtectedWritable, c)
 			}

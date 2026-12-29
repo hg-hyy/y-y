@@ -152,6 +152,8 @@ TIMING_TESTS = (
     "TestSearchManyChatsCost",
     "TestSearchCapsFooterAndCloseClears",
     "TestLongConversationFrameTime",
+    "TestLongConversationSwitchIsFast",
+    "TestTurnsFromStoreIsFast",
     "TestMiddlewareOverhead",
     "TestFanoutRunsBranchesInParallelAndInOrder",
     "TestPostToolHookTimeoutDoesNotBlockTurn",

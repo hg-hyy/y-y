@@ -127,6 +127,27 @@ func TestPrepareRefusesJunctionToHome(t *testing.T) {
 	}
 }
 
+// TestProtectedRootsResolveLinksToHome checks the home folder is protected
+// under both its link spelling and the real path it leads to: a short 8.3
+// USERPROFILE or a junctioned home must not let a writable folder spelled
+// with the long path slip past the check.
+func TestProtectedRootsResolveLinksToHome(t *testing.T) {
+	realHome := t.TempDir()
+	link := filepath.Join(t.TempDir(), "home-link")
+	if out, err := exec.Command("cmd.exe", "/c", "mklink", "/J", link, realHome).CombinedOutput(); err != nil {
+		t.Skipf("could not make a junction: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+	defer os.Remove(link)
+	t.Setenv("USERPROFILE", link)
+	t.Setenv("HOME", link)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	// A writable folder speaking the real (long) home path must still be
+	// refused while USERPROFILE names that home through a link/short name.
+	if err := checkWritable([]string{realHome}); !errors.Is(err, ErrProtectedWritable) {
+		t.Fatalf("checkWritable(%s) with home behind a link = %v, want ErrProtectedWritable", realHome, err)
+	}
+}
+
 func TestPrepareRejectsBadInput(t *testing.T) {
 	if _, err := Prepare(nil, Spec{Writable: []string{t.TempDir()}}); err == nil {
 		t.Fatal("Prepare(nil) succeeded")

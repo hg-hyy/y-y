@@ -3,7 +3,8 @@
 
 Format, vet, the architecture and documentation gates, the eval cases
 (golden and generated replay fixtures), the golden behavior eval against its
-baseline and the tests of the packages the working tree changed. When
+baseline, the Python gate scripts' own tests and the tests of the packages
+the working tree changed. When
 internal/app changed it runs that package's gate tests rather than its whole
 suite (which takes minutes); verify_full.py runs the whole suite and the
 mobile module before a wide change or a release.
@@ -20,6 +21,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# SELF_TESTS are the Python gate scripts' own unit tests: the fast and full
+# gates, the full-suite sharding (test_all.py is the runner; test_test_all.py
+# holds its tests, so a test_* glob must skip test_all.py), the coverage
+# ratchet, flake rerun, mutation probe, pre-commit hook, slow-node audit,
+# release smoke and the PR-evidence gate. Each is a stdlib unittest file that
+# exits 0 only when all its cases pass. A new scripts test that is not listed
+# here is caught by scripts/test_verify.py.
+SELF_TESTS = [
+    ("scripts/test_verify.py", "the fast and full gate plans pass their tests"),
+    ("scripts/test_test_all.py", "test_all's sharding and failure parsing pass their tests"),
+    ("scripts/test_coverage_ratchet.py", "the coverage ratchet passes its tests"),
+    ("scripts/test_flaky_rerun.py", "flake rerun passes its tests"),
+    ("scripts/test_mutation_probe.py", "the mutation probe passes its tests"),
+    ("scripts/test_precommit.py", "the pre-commit hook passes its tests"),
+    ("scripts/test_audit_slow_nodes.py", "the slow-node audit passes its tests"),
+    ("scripts/test_release_smoke.py", "the release smoke check passes its tests"),
+    ("scripts/auto-pr/test_check_pr.py", "the PR evidence gate passes its tests"),
+    ("scripts/auto-pr/test_scripts.py", "the auto-pr helpers pass their tests"),
+]
+
 # GATE_CHECKS run on every change, whatever it touched: the command, the
 # folder it runs in ("" is the repository root) and what it proves.
 GATE_CHECKS = [
@@ -29,7 +50,7 @@ GATE_CHECKS = [
     (["go", "test", "./internal/eval", "-count=1"], "", "the eval golden and generated replay cases pass"),
     (["go", "test", "./internal/app", "-run", "^TestGoldenEval$", "-count=1"], "",
      "the golden behavior eval passes against its baseline"),
-]
+] + [([sys.executable, "-B", script], "", what) for script, what in SELF_TESTS]
 
 APP_PKG = "./internal/app"
 

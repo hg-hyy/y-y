@@ -5,7 +5,7 @@ binary. Everything here uses only the Python 3 standard library.
 
 | Script | Purpose |
 |---|---|
-| `verify_fast.py` | Local fast gate: gofmt, `go vet`, archtest, eval and (for app changes) the app smoke tests. Run `python -B scripts/verify_fast.py` before committing. |
+| `verify_fast.py` | Local fast gate: gofmt, `go vet`, archtest, eval, the scripts' Python self-tests (see `SELF_TESTS`) and (for app changes) the app smoke tests. Run `python -B scripts/verify_fast.py` before committing; its tests live in `test_verify.py`. |
 | `verify_full.py` | Full gate wrapper for release-style checks. |
 | `test_all.py` | Whole test suite with the app package sharded across processes; used by the CI `test` job. Tests live in `test_test_all.py`. |
 | `coverage_ratchet.py` | Coverage floor check on the merged profile (`coverage_baseline.json`); tests in `test_coverage_ratchet.py`. |
