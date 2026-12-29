@@ -247,6 +247,74 @@ func (s *Server) addRemoteTools(srv *mcp.Server, deviceID string, allow func(str
 			return string(out), nil
 		})
 
+	add("yy_usage", "Aggregate real token and cost usage of chats in the remote workspace: {session_id?} returns {sessions, turns, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cost_micros, cost_known, elapsed_ms, truncated?}. Read-only: side chats and chats outside the remote workspace are not counted; chats older than 90 days and beyond 200 chats are left out (truncated). cost_known is false when a model has no price and cost_micros then adds only priced chats. Never returns endpoints, keys, accounts or model configuration.",
+		map[string]any{
+			"session_id": map[string]any{"type": "string"},
+		}, func(ctx context.Context, raw json.RawMessage, _ []string) (string, error) {
+			if s.opts.Host == nil {
+				return "", errors.New("no host is running")
+			}
+			var in struct {
+				SessionID string `json:"session_id"`
+			}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return "", fmt.Errorf("bad arguments: %w", err)
+				}
+			}
+			res, err := s.opts.Host.Usage(ctx, strings.TrimSpace(in.SessionID))
+			if err != nil {
+				return "", err
+			}
+			out, _ := json.Marshal(res)
+			return string(out), nil
+		})
+
+	add("yy_ws_tree", "List the read-only file tree of the remote workspace: {path?, depth?} returns {path?, entries:[{path, dir?}], depth?, truncated?}. path is relative to the workspace root (default the root); depth defaults to 1 and is clamped to 1..4; at most 400 entries are returned. Sensitive files (.env*, keys, credentials), .git internals and anything outside the workspace root never appear; symlinks are not followed.",
+		map[string]any{
+			"path":  map[string]any{"type": "string"},
+			"depth": map[string]any{"type": "integer"},
+		}, func(ctx context.Context, raw json.RawMessage, _ []string) (string, error) {
+			if s.opts.Host == nil {
+				return "", errors.New("no host is running")
+			}
+			var in struct {
+				Path  string `json:"path"`
+				Depth int    `json:"depth"`
+			}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return "", fmt.Errorf("bad arguments: %w", err)
+				}
+			}
+			depth := in.Depth
+			if depth <= 0 {
+				depth = 1
+			}
+			if depth > WSTreeMaxDepth {
+				depth = WSTreeMaxDepth
+			}
+			res, err := s.opts.Host.WSTree(ctx, strings.TrimSpace(in.Path), depth)
+			if err != nil {
+				return "", err
+			}
+			out, _ := json.Marshal(res)
+			return string(out), nil
+		})
+
+	add("yy_ws_git", "Read the git summary of the remote workspace: {} returns {is_repo, branch, dirty, ahead, behind, commit, subject, at, detached?, upstream?}. Read-only (rev-parse, status --porcelain, log -1); a folder that is not a git repository answers is_repo false instead of an error.",
+		nil, func(ctx context.Context, _ json.RawMessage, _ []string) (string, error) {
+			if s.opts.Host == nil {
+				return "", errors.New("no host is running")
+			}
+			res, err := s.opts.Host.WSGit(ctx)
+			if err != nil {
+				return "", err
+			}
+			out, _ := json.Marshal(res)
+			return string(out), nil
+		})
+
 	add("yy_screen", "Capture the desktop (scope desktop): {max_width?} returns {png_base64, width, height, orig_width, orig_height} (PNG at most 200 KB; a point in the image maps to a screen pixel by multiplying by orig_width/width and orig_height/height).",
 		map[string]any{
 			"max_width": map[string]any{"type": "integer"},
@@ -412,6 +480,9 @@ func ToolScopes() map[string]string {
 		"yy_list_sessions":   ScopeRead,
 		"yy_read_session":    ScopeRead,
 		"yy_search_sessions": ScopeRead,
+		"yy_usage":           ScopeRead,
+		"yy_ws_tree":         ScopeRead,
+		"yy_ws_git":          ScopeRead,
 		"yy_write_file":      ScopeWrite,
 		"yy_edit_file":       ScopeWrite,
 		"yy_bash":            ScopeWrite,

@@ -41,6 +41,22 @@
   var searchHits = null;
   var searchSeq = 0;
   var searchTimer = 0;
+  // usage is the latest yy_usage answer for the remote workspace; null while
+  // the tool is unavailable, the request is in flight or it failed (usageErr
+  // then carries the message). usageSeq drops answers for an older request.
+  var usage = null;
+  var usageErr = "";
+  var usageSeq = 0;
+  // Workspace read-only view: wsGit/wsTree hold the latest yy_ws_git and root
+  // yy_ws_tree answers; wsTreeKids caches expanded folders by path, wsTreeOpen
+  // remembers which folders are expanded and wsTreeTrunc flags cut scans.
+  var wsGit = null;
+  var wsTree = null;
+  var wsTreeKids = {};
+  var wsTreeOpen = {};
+  var wsTreeTrunc = {};
+  var wsErr = "";
+  var wsSeq = 0;
   var artifacts = [];
   var models = [];
   var modelCur = "";
@@ -255,6 +271,8 @@
     }
     updateSendButton();
     if ($("session-search") && $("session-search").value.trim()) scheduleSearch();
+    if (hasCap("yy_usage")) loadUsage();
+    if ($("ws-pop") && !$("ws-pop").classList.contains("hidden")) loadWorkspace();
   }
   function hasCap(name) { return hasTool(caps, name); }
 
@@ -285,6 +303,8 @@
     mcpSession = null; mcpReady = null; caps = null;
     stopSessionFollow(); stopStream();
     resetSearchHits();
+    resetUsage();
+    resetWs();
     currentSession = ""; currentTitle = "";
     sessions = []; models = []; modelCur = ""; modelErr = ""; artifacts = [];
     turnRunning = false; myTurn = "";
@@ -1155,6 +1175,78 @@
     showToast("已切换到 " + label + "（下一回合生效）");
   }
 
+  // ---- Usage page: real aggregate from yy_usage; an older desktop that
+  // lacks the tool keeps the explanatory note and never sees an estimate.
+  function resetUsage() {
+    usageSeq++;
+    usage = null;
+    usageErr = "";
+    renderUsage();
+  }
+  async function loadUsage() {
+    if (!state.token || !hasCap("yy_usage")) { renderUsage(); return; }
+    var seq = ++usageSeq;
+    usageErr = "";
+    try {
+      var text = await tool("yy_usage", {});
+      if (seq !== usageSeq) return;
+      usage = parseUsageResult(text);
+    } catch (e) {
+      if (seq !== usageSeq) return;
+      usage = null;
+      usageErr = e.message || "error";
+    }
+    renderUsage();
+  }
+  function noteNode(kind, title, text, warn) {
+    var note = el("div", "snote" + (warn ? " warn" : ""));
+    note.appendChild(icon(kind, "sm"));
+    var body = el("div");
+    if (title) body.appendChild(el("b", "", title));
+    if (text) body.appendChild(document.createTextNode(text));
+    note.appendChild(body);
+    return note;
+  }
+  function renderUsage() {
+    var box = $("usage-body");
+    if (!box) return;
+    clear(box);
+    if (!hasCap("yy_usage")) {
+      box.appendChild(noteNode("help", "尚未接入时保留说明。",
+        "旧版桌面端未提供 yy_usage；本页不展示估算数字，也不显示占位 0。", false));
+      return;
+    }
+    if (usageErr) {
+      box.appendChild(noteNode("alert", "读取用量失败。",
+        usageErr + "；请确认桌面端已连接并为本设备开启读取权限。", true));
+      return;
+    }
+    if (!usage) {
+      box.appendChild(el("div", "mm-empty", "正在读取远程工作区用量…"));
+      return;
+    }
+    if (!usageHasData(usage)) {
+      box.appendChild(el("div", "mm-empty", "远程工作区还没有可统计的用量。"));
+      box.appendChild(noteNode("help", "", "仅统计远程工作区内的会话；本地会话与 side 会话不计入。", false));
+      return;
+    }
+    var card = el("div", "set-card");
+    usageLines(usage).forEach(function (line) {
+      var row = el("div", "set-row");
+      var left = el("div", "sl");
+      left.appendChild(el("b", "", line.label));
+      row.appendChild(left);
+      var right = el("div", "sr");
+      right.appendChild(el("span", "tnum", line.value));
+      row.appendChild(right);
+      card.appendChild(row);
+    });
+    box.appendChild(card);
+    usageNotes(usage).forEach(function (n) {
+      box.appendChild(noteNode("alert", "", n, true));
+    });
+  }
+
   // ---- Settings modal: local appearance, read-only device/model/security,
   // usage marked as not yet wired.
   function activateSettingsTab(tab) {
@@ -1201,6 +1293,7 @@
     activateSettingsTab(settingsTab);
     renderDevice();
     renderSettingsModels();
+    if (settingsTab === "usage") loadUsage(); else renderUsage();
     closeWsPop(); closeModelMenu(); closeSide();
     $("settings-modal").classList.remove("hidden");
   }
@@ -1219,6 +1312,126 @@
   }
 
   // ---- Workspace popover (read-only) and inspector tabs.
+  function resetWs() {
+    wsSeq++;
+    wsGit = null;
+    wsTree = null;
+    wsTreeKids = {};
+    wsTreeOpen = {};
+    wsTreeTrunc = {};
+    wsErr = "";
+    renderWs();
+  }
+  async function loadWorkspace() {
+    if (!state.token) return;
+    var wantGit = hasCap("yy_ws_git");
+    var wantTree = hasCap("yy_ws_tree");
+    if (!wantGit && !wantTree) { renderWs(); return; }
+    var seq = ++wsSeq;
+    wsErr = "";
+    var git = null, tree = null, err = "";
+    if (wantGit) {
+      try { git = parseWsGit(await tool("yy_ws_git", {})); } catch (e) { err = e.message || "error"; }
+    }
+    if (seq !== wsSeq) return;
+    if (wantTree) {
+      try {
+        var res = parseWsTree(await tool("yy_ws_tree", { depth: 1 }));
+        tree = res;
+        wsTreeKids = { "": res.entries };
+        wsTreeOpen = {};
+        wsTreeTrunc = { "": res.truncated };
+      } catch (e) {
+        if (!err) err = e.message || "error";
+      }
+    }
+    if (seq !== wsSeq) return;
+    wsGit = git;
+    wsTree = tree;
+    wsErr = err;
+    renderWs();
+  }
+  async function loadWsFolder(path) {
+    var seq = wsSeq;
+    try {
+      var res = parseWsTree(await tool("yy_ws_tree", { path: path, depth: 1 }));
+      if (seq !== wsSeq) return;
+      wsTreeKids[path] = res.entries;
+      wsTreeTrunc[path] = res.truncated;
+    } catch (e) {
+      if (seq !== wsSeq) return;
+      wsErr = e.message || "error";
+    }
+    renderWs();
+  }
+  function renderWsKids(box, parent, level) {
+    (wsTreeKids[parent] || []).forEach(function (e) {
+      var name = e.path.split("/").pop();
+      var row = el("div", "ws-row ws-d" + Math.min(4, level) + (e.dir ? " dir" : ""));
+      if (e.dir) row.appendChild(icon("folder", "xs"));
+      else row.appendChild(el("span", "ws-dot"));
+      row.appendChild(el("span", "ws-name", name));
+      if (e.dir) {
+        var open = !!wsTreeOpen[e.path];
+        row.appendChild(el("span", "ws-arrow", open ? "▾" : "▸"));
+        row.addEventListener("click", function () {
+          if (wsTreeOpen[e.path]) {
+            wsTreeOpen[e.path] = false;
+            renderWs();
+            return;
+          }
+          wsTreeOpen[e.path] = true;
+          if (wsTreeKids[e.path]) renderWs();
+          else loadWsFolder(e.path);
+        });
+      }
+      box.appendChild(row);
+      if (e.dir && wsTreeOpen[e.path] && wsTreeKids[e.path]) renderWsKids(box, e.path, level + 1);
+    });
+  }
+  function renderWs() {
+    var gitBox = $("ws-git"), treeBox = $("ws-tree"), noteEl = $("ws-tree-note");
+    if (!gitBox || !treeBox) return;
+    clear(gitBox); clear(treeBox);
+    if (noteEl) noteEl.textContent = "";
+    var wantGit = hasCap("yy_ws_git"), wantTree = hasCap("yy_ws_tree");
+    var sec = gitBox.parentNode;
+    if (!wantGit && !wantTree) {
+      if (sec && sec.classList.contains("ws-read")) sec.classList.add("hidden");
+      return;
+    }
+    if (sec && sec.classList.contains("ws-read")) sec.classList.remove("hidden");
+    if (wantGit) {
+      if (wsErr && !wsGit) {
+        gitBox.appendChild(el("div", "mm-empty", "读取 Git 状态失败：" + wsErr));
+      } else if (!wsGit) {
+        gitBox.appendChild(el("div", "mm-empty", "正在读取 Git 状态…"));
+      } else if (!wsGit.isRepo) {
+        gitBox.appendChild(el("div", "mm-empty", "不是 git 仓库"));
+      } else {
+        var dl = el("dl", "kv ws-kv");
+        wsGitLines(wsGit).forEach(function (line) {
+          dl.appendChild(el("dt", "", line.label));
+          dl.appendChild(el("dd", "", line.value));
+        });
+        gitBox.appendChild(dl);
+      }
+    }
+    if (wantTree) {
+      if (wsErr && !wsTree) {
+        treeBox.appendChild(el("div", "mm-empty", "读取文件树失败：" + wsErr));
+      } else if (!wsTree) {
+        treeBox.appendChild(el("div", "mm-empty", "正在读取文件树…"));
+      } else if (!wsTree.entries.length) {
+        treeBox.appendChild(el("div", "mm-empty", "工作区为空或没有可显示的条目。"));
+      } else {
+        renderWsKids(treeBox, "", 1);
+      }
+      var trunc = false;
+      Object.keys(wsTreeTrunc).forEach(function (k) { if (wsTreeTrunc[k]) trunc = true; });
+      if (noteEl && trunc) noteEl.textContent = "仅显示部分条目";
+    }
+  }
   function toggleWsPop() {
     var pop = $("ws-pop");
     if (!pop) return;
@@ -1226,6 +1439,7 @@
     pop.classList.toggle("hidden", !open);
     if ($("ws-btn")) $("ws-btn").classList.toggle("on", open);
     syncScrim();
+    if (open) loadWorkspace();
   }
   function closeWsPop() {
     var pop = $("ws-pop");
@@ -1298,6 +1512,7 @@
       if ($("settings-search")) $("settings-search").value = "";
       filterSettings("");
       activateSettingsTab(b.dataset.tab);
+      if (b.dataset.tab === "usage") loadUsage();
     });
   });
   Array.prototype.forEach.call(document.querySelectorAll("#set-theme button"), function (b) {

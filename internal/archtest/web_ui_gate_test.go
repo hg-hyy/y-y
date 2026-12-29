@@ -158,6 +158,7 @@ func TestWebPagePrototypeContract(t *testing.T) {
 		`id="session-search"`, `id="send-btn"`, `id="theme-btn"`, `id="settings-btn"`,
 		`id="side-toggle"`, `id="ws-btn"`, `id="view-pair"`, `id="view-chat"`,
 		`id="set-theme"`, `id="set-model-list"`, `id="revoke-btn"`, `id="scrim"`, `id="toast"`,
+		`id="usage-body"`, `id="ws-git"`, `id="ws-tree"`, `id="ws-tree-note"`,
 		`data-tab="general"`, `data-tab="model"`, `data-tab="security"`, `data-tab="usage"`,
 		`data-set-theme="system"`, `data-set-theme="light"`, `data-set-theme="dark"`,
 		`data-itab="artifacts"`, `data-itab="workspace"`,
@@ -180,7 +181,9 @@ func TestWebPagePrototypeContract(t *testing.T) {
 	}
 	for _, s := range []string{"远程审批没有「记住允许」", "e.shiftKey", `k === "n"`, "openSettings", "toggleWsPop", "pickModel",
 		"parseSessionsText", `"sprev"`, `"stag fail"`, "yy_cancel", `"已停止本轮"`, "canStop", "#i-stop",
-		"yy_search_sessions", "消息内容命中", "全文检索", "没有匹配的会话", "parseSearchResult", "searchSpansParts"} {
+		"yy_search_sessions", "消息内容命中", "全文检索", "没有匹配的会话", "parseSearchResult", "searchSpansParts",
+		"yy_usage", "yy_ws_tree", "yy_ws_git", "parseUsageResult", "usageLines", "usageNotes",
+		"parseWsTree", "parseWsGit", "wsGitLines", "不是 git 仓库"} {
 		if !strings.Contains(js, s) {
 			t.Errorf("app.js is missing the prototype behaviour %q", s)
 		}

@@ -263,6 +263,76 @@ type SearchResult struct {
 	Truncated bool            `json:"truncated,omitempty"`
 }
 
+// Usage limits shared by yy_usage and the desktop host: one call aggregates
+// at most UsageMaxSessions chats updated within the last UsageMaxRangeDays
+// days from the remote workspace.
+const (
+	UsageMaxSessions  = 200
+	UsageMaxRangeDays = 90
+)
+
+// UsageResult is what yy_usage returns: real aggregated use of the chats in
+// the remote workspace (or of one chat when session_id is given). CostKnown
+// is false when any counted chat used a model without a price; CostMicros
+// then adds only the priced chats. It never carries endpoints, keys,
+// accounts or model configuration text.
+type UsageResult struct {
+	Sessions        int   `json:"sessions"`
+	Turns           int   `json:"turns"`
+	InputTokens     int64 `json:"input_tokens"`
+	OutputTokens    int64 `json:"output_tokens"`
+	CachedTokens    int64 `json:"cached_tokens"`
+	ReasoningTokens int64 `json:"reasoning_tokens"`
+	CostMicros      int64 `json:"cost_micros"`
+	CostKnown       bool  `json:"cost_known"`
+	ElapsedMS       int64 `json:"elapsed_ms"`
+	Truncated       bool  `json:"truncated,omitempty"`
+}
+
+// Workspace read-only view limits shared by yy_ws_tree/yy_ws_git and the
+// desktop host: a tree call returns at most WSTreeMaxEntries entries down to
+// WSTreeMaxDepth levels below the requested folder.
+const (
+	WSTreeMaxDepth   = 4
+	WSTreeMaxEntries = 400
+)
+
+// WSTreeEntry is one file or folder of the read-only workspace tree. Path is
+// relative to the workspace root with forward slashes; sensitive files and
+// .git internals never appear.
+type WSTreeEntry struct {
+	Path string `json:"path"`
+	Dir  bool   `json:"dir,omitempty"`
+}
+
+// WSTreeResult is what yy_ws_tree returns: the entries below the requested
+// folder (depth-first, sorted), how deep the walk went, whether the depth or
+// entry limit cut the tree and the folder path relative to the workspace root
+// ("" for the root).
+type WSTreeResult struct {
+	Path      string        `json:"path,omitempty"`
+	Entries   []WSTreeEntry `json:"entries,omitempty"`
+	Depth     int           `json:"depth,omitempty"`
+	Truncated bool          `json:"truncated,omitempty"`
+}
+
+// WSGitResult is what yy_ws_git returns: the current branch, how many files
+// are dirty, ahead/behind counts (0 when there is no upstream) and the
+// newest commit summary. IsRepo is false when the workspace is not a git
+// repository (a normal empty state, not an error).
+type WSGitResult struct {
+	IsRepo   bool   `json:"is_repo"`
+	Branch   string `json:"branch,omitempty"`
+	Dirty    int    `json:"dirty,omitempty"`
+	Ahead    int    `json:"ahead,omitempty"`
+	Behind   int    `json:"behind,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+	Subject  string `json:"subject,omitempty"`
+	At       string `json:"at,omitempty"`
+	Detached bool   `json:"detached,omitempty"`
+	Upstream bool   `json:"upstream,omitempty"`
+}
+
 // ScreenResult is one desktop capture. Width and Height are the size of the
 // PNG (which may be scaled down to stay under the size limit); OrigWidth and
 // OrigHeight are the desktop's pixel size, so a point in the image maps to a

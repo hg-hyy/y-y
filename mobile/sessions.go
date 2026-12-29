@@ -140,6 +140,8 @@ func (a *app) loadCaps(c *remoteclient.Client) {
 			if q := strings.TrimSpace(a.query.Get()); q != "" {
 				a.scheduleSearch(q)
 			}
+			a.scheduleUsage()
+			a.scheduleWS()
 		})
 	}()
 }

@@ -49,6 +49,15 @@ func (testHost) Cancel(context.Context, string) (bool, error) { return false, ni
 func (testHost) SearchSessions(context.Context, string, int) (remote.SearchResult, error) {
 	return remote.SearchResult{}, nil
 }
+func (testHost) Usage(context.Context, string) (remote.UsageResult, error) {
+	return remote.UsageResult{}, nil
+}
+func (testHost) WSTree(context.Context, string, int) (remote.WSTreeResult, error) {
+	return remote.WSTreeResult{}, nil
+}
+func (testHost) WSGit(context.Context) (remote.WSGitResult, error) {
+	return remote.WSGitResult{}, nil
+}
 
 func (testHost) PickModel(_ context.Context, _, id string) (string, error) {
 	if id == "m2" {

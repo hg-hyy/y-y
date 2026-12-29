@@ -33,6 +33,9 @@ type fakeHost struct {
 	screenErr error
 	cancelFn  func(ctx context.Context, turnID string) (bool, error)
 	searchFn  func(ctx context.Context, query string, limit int) (SearchResult, error)
+	usageFn   func(ctx context.Context, sessionID string) (UsageResult, error)
+	wsTreeFn  func(ctx context.Context, path string, depth int) (WSTreeResult, error)
+	wsGitFn   func(ctx context.Context) (WSGitResult, error)
 }
 
 func (h *fakeHost) Ask(ctx context.Context, req AskRequest, io TurnIO) (AskResult, error) {
@@ -91,6 +94,36 @@ func (h *fakeHost) SearchSessions(ctx context.Context, query string, limit int) 
 		return fn(ctx, query, limit)
 	}
 	return SearchResult{}, nil
+}
+
+func (h *fakeHost) Usage(ctx context.Context, sessionID string) (UsageResult, error) {
+	h.mu.Lock()
+	fn := h.usageFn
+	h.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, sessionID)
+	}
+	return UsageResult{}, nil
+}
+
+func (h *fakeHost) WSTree(ctx context.Context, path string, depth int) (WSTreeResult, error) {
+	h.mu.Lock()
+	fn := h.wsTreeFn
+	h.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, path, depth)
+	}
+	return WSTreeResult{}, nil
+}
+
+func (h *fakeHost) WSGit(ctx context.Context) (WSGitResult, error) {
+	h.mu.Lock()
+	fn := h.wsGitFn
+	h.mu.Unlock()
+	if fn != nil {
+		return fn(ctx)
+	}
+	return WSGitResult{}, nil
 }
 
 func (h *fakeHost) PickModel(_ context.Context, _, id string) (string, error) {
@@ -400,6 +433,7 @@ func TestToolScopeMapping(t *testing.T) {
 		"yy_read_file": true, "yy_search": true, "yy_ask": true, "yy_turn": true, "yy_approve": true,
 		"yy_answer": true, "yy_cancel": true, "yy_write_file": false, "yy_edit_file": false, "yy_bash": false, "yy_screen": false,
 		"yy_llm_list": true, "yy_llm_pick": true, "yy_list_sessions": true, "yy_read_session": true, "yy_search_sessions": true,
+		"yy_usage": true, "yy_ws_tree": true, "yy_ws_git": true,
 	} {
 		if got := s.toolAllowed(readOnly, name); got != want {
 			t.Errorf("read+chat allows %s = %v, want %v", name, got, want)
@@ -447,7 +481,7 @@ func TestMCPToolListFollowsScopes(t *testing.T) {
 	dev, token, _ := pairDevice(t, s, rt, addr, "phone")
 
 	names := toolNames(t, connect(t, addr, rt, dev.ID, token))
-	for _, want := range []string{"yy_read_file", "yy_search", "yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_cancel", "yy_llm_list", "yy_llm_pick", "yy_list_sessions", "yy_read_session", "yy_search_sessions"} {
+	for _, want := range []string{"yy_read_file", "yy_search", "yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_cancel", "yy_llm_list", "yy_llm_pick", "yy_list_sessions", "yy_read_session", "yy_search_sessions", "yy_usage", "yy_ws_tree", "yy_ws_git"} {
 		if !names[want] {
 			t.Errorf("read+chat device lacks %s: %v", want, names)
 		}

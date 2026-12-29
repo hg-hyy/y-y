@@ -70,6 +70,20 @@ type Host interface {
 	// chat, at most limit hits. Side chats and chats outside the remote
 	// workspace are never searched; title matches are left to the clients.
 	SearchSessions(ctx context.Context, query string, limit int) (SearchResult, error)
+	// Usage aggregates the real token, cost and elapsed use of chats in the
+	// remote workspace (or of one chat when sessionID is not empty). Side
+	// chats and chats outside the remote workspace are not counted;
+	// CostKnown is false when any counted chat used an unpriced model.
+	Usage(ctx context.Context, sessionID string) (UsageResult, error)
+	// WSTree lists the files and folders below the folder path (relative to
+	// the remote workspace root, "" for the root) down to depth levels.
+	// Sensitive files and .git internals never appear, symlinks are not
+	// followed and every path must resolve inside the workspace root.
+	WSTree(ctx context.Context, path string, depth int) (WSTreeResult, error)
+	// WSGit returns the read-only git summary of the remote workspace
+	// (branch, dirty count, ahead/behind and the newest commit). A folder
+	// that is not a git repository answers IsRepo false, not an error.
+	WSGit(ctx context.Context) (WSGitResult, error)
 }
 
 // turnIO binds one turn and its requesting device to the server.

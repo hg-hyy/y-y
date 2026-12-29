@@ -22,6 +22,9 @@ type fakeHost struct {
 	askFn    func(ctx context.Context, req remote.AskRequest, io remote.TurnIO) (remote.AskResult, error)
 	cancelFn func(ctx context.Context, turnID string) (bool, error)
 	searchFn func(ctx context.Context, query string, limit int) (remote.SearchResult, error)
+	usageFn  func(ctx context.Context, sessionID string) (remote.UsageResult, error)
+	wsTreeFn func(ctx context.Context, path string, depth int) (remote.WSTreeResult, error)
+	wsGitFn  func(ctx context.Context) (remote.WSGitResult, error)
 }
 
 func (h *fakeHost) Ask(ctx context.Context, req remote.AskRequest, io remote.TurnIO) (remote.AskResult, error) {
@@ -77,6 +80,36 @@ func (h *fakeHost) SearchSessions(ctx context.Context, query string, limit int) 
 		return fn(ctx, query, limit)
 	}
 	return remote.SearchResult{}, nil
+}
+
+func (h *fakeHost) Usage(ctx context.Context, sessionID string) (remote.UsageResult, error) {
+	h.mu.Lock()
+	fn := h.usageFn
+	h.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, sessionID)
+	}
+	return remote.UsageResult{}, nil
+}
+
+func (h *fakeHost) WSTree(ctx context.Context, path string, depth int) (remote.WSTreeResult, error) {
+	h.mu.Lock()
+	fn := h.wsTreeFn
+	h.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, path, depth)
+	}
+	return remote.WSTreeResult{}, nil
+}
+
+func (h *fakeHost) WSGit(ctx context.Context) (remote.WSGitResult, error) {
+	h.mu.Lock()
+	fn := h.wsGitFn
+	h.mu.Unlock()
+	if fn != nil {
+		return fn(ctx)
+	}
+	return remote.WSGitResult{}, nil
 }
 
 func (h *fakeHost) PickModel(_ context.Context, _, id string) (string, error) {

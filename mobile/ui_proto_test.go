@@ -119,7 +119,8 @@ func TestRemoteToolWhitelistPinned(t *testing.T) {
 	want := []string{
 		"yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_cancel", "yy_screen",
 		"yy_llm_list", "yy_llm_pick", "yy_list_sessions", "yy_read_session",
-		"yy_search_sessions", "yy_read_file", "yy_search", "yy_now",
+		"yy_search_sessions", "yy_usage", "yy_ws_tree", "yy_ws_git",
+		"yy_read_file", "yy_search", "yy_now",
 		"yy_write_file", "yy_edit_file", "yy_bash",
 	}
 	if len(remoteToolWhitelist) != len(want) {
@@ -680,5 +681,179 @@ func TestCloseOverlaysClosesSettings(t *testing.T) {
 	if a.settingsOpen.Peek() || a.modelOpen.Peek() || a.rmOpen.Peek() || a.errOpen.Peek() {
 		t.Fatalf("closeOverlays left an overlay open: settings=%v model=%v rm=%v err=%v",
 			a.settingsOpen.Peek(), a.modelOpen.Peek(), a.rmOpen.Peek(), a.errOpen.Peek())
+	}
+}
+
+// TestUsageFormatHelpers pins the number, cost and elapsed formatting of the
+// phone's usage pane: thousand separators, the desktop's cost rules and the
+// unpriced-model wording that never turns an unknown cost into zero.
+func TestUsageFormatHelpers(t *testing.T) {
+	for in, want := range map[int64]string{
+		0: "0", 999: "999", 1000: "1,000", 1234567: "1,234,567", -5: "0",
+	} {
+		if got := formatCount(in); got != want {
+			t.Fatalf("formatCount(%d) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[int64]string{
+		0: "$0.00", 5000: "$0.0050", 1250000: "$1.25",
+	} {
+		if got := formatUsageCost(in); got != want {
+			t.Fatalf("formatUsageCost(%d) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[int64]string{
+		12000: "12s", 65000: "1m 05s", 3900000: "1h 05m",
+	} {
+		if got := formatUsageElapsed(in); got != want {
+			t.Fatalf("formatUsageElapsed(%d) = %q, want %q", in, got, want)
+		}
+	}
+	u := &remoteclient.UsageResult{Sessions: 3, Turns: 7, InputTokens: 1234, OutputTokens: 56, CachedTokens: 10,
+		ReasoningTokens: 5, CostMicros: 500000, CostKnown: false, ElapsedMS: 65000, Truncated: true}
+	if got := usageCostText(u); got != "$0.50 + 部分未知" {
+		t.Fatalf("usageCostText mixed = %q", got)
+	}
+	if got := usageCostText(&remoteclient.UsageResult{CostKnown: true, CostMicros: 1250000}); got != "$1.25" {
+		t.Fatalf("usageCostText known = %q", got)
+	}
+	if got := usageCostText(&remoteclient.UsageResult{}); got != "费用未知" {
+		t.Fatalf("usageCostText unknown = %q", got)
+	}
+	rows := map[string]string{}
+	for _, r := range usageRows(u) {
+		rows[r[0]] = r[1]
+	}
+	for label, want := range map[string]string{
+		"总 Token": "1,290", "输入 / 输出": "1,234 / 56", "缓存 / 推理": "10 / 5",
+		"费用": "$0.50 + 部分未知", "会话 / 回合": "3 个会话 · 7 轮", "耗时": "1m 05s",
+	} {
+		if rows[label] != want {
+			t.Fatalf("usageRows[%q] = %q, want %q", label, rows[label], want)
+		}
+	}
+	if got := usageRows(&remoteclient.UsageResult{}); len(got) != 0 {
+		t.Fatalf("usageRows empty = %+v", got)
+	}
+	notes := usageNotes(u)
+	if len(notes) != 2 || notes[0] != "部分模型未配置价格，费用仅统计已知价格的部分。" ||
+		notes[1] != "仅统计最近 90 天、最多 200 个会话的用量，其余未计入。" {
+		t.Fatalf("usageNotes = %q", notes)
+	}
+	if got := usageNotes(&remoteclient.UsageResult{Sessions: 1, CostKnown: true}); len(got) != 0 {
+		t.Fatalf("usageNotes clean = %q", got)
+	}
+}
+
+// TestProtoSettingsUsage drives the usage tab: an older desktop keeps the
+// explanatory fallback, a capable one shows loading, the empty state, and the
+// real aggregate with its unpriced-model and truncation notes.
+func TestProtoSettingsUsage(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("sessions")
+	a.openSettings()
+	tt := newTestWindow(t, a)
+	tt.Frame()
+	if err := tt.Click("页签用量"); err != nil {
+		t.Fatalf("click 页签用量: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("远程用量统计尚未接入，手机端不显示估算数字。") || !tt.HasText("真实用量请回桌面端查看。") {
+		t.Fatalf("usage tab lacks the old-desktop fallback: %q", tt.Texts())
+	}
+
+	a.caps.Set([]string{"yy_ask", "yy_usage"})
+	tt.Frame()
+	if !tt.HasText("正在读取远程工作区用量…") {
+		t.Fatalf("usage tab lacks the loading note: %q", tt.Texts())
+	}
+	if tt.HasText("远程用量统计尚未接入") {
+		t.Fatalf("capable desktop still shows the fallback: %q", tt.Texts())
+	}
+
+	a.usage.Set(&remoteclient.UsageResult{Sessions: 3, Turns: 7, InputTokens: 1234, OutputTokens: 56,
+		CachedTokens: 10, ReasoningTokens: 5, CostMicros: 500000, CostKnown: false, ElapsedMS: 65000, Truncated: true})
+	tt.Frame()
+	for _, want := range []string{
+		"总 Token", "1,290", "输入 / 输出", "1,234 / 56", "缓存 / 推理", "10 / 5",
+		"费用", "$0.50 + 部分未知", "会话 / 回合", "3 个会话 · 7 轮", "耗时", "1m 05s",
+		"部分模型未配置价格，费用仅统计已知价格的部分。",
+		"仅统计最近 90 天、最多 200 个会话的用量，其余未计入。",
+		"仅统计远程工作区内的会话；本地会话与 side 会话不计入。",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("usage tab lacks %q: %q", want, tt.Texts())
+		}
+	}
+
+	a.usage.Set(&remoteclient.UsageResult{})
+	tt.Frame()
+	if !tt.HasText("远程工作区还没有可统计的用量。") {
+		t.Fatalf("usage tab lacks the empty state: %q", tt.Texts())
+	}
+	if tt.HasText("总 Token") || tt.HasText("部分模型未配置价格") {
+		t.Fatalf("empty usage tab shows rows or notes: %q", tt.Texts())
+	}
+
+	a.usageErr.Set("读取用量失败：usage timed out")
+	tt.Frame()
+	if !tt.HasText("读取用量失败：usage timed out") {
+		t.Fatalf("usage tab lacks the error note: %q", tt.Texts())
+	}
+}
+
+// TestProtoSettingsWorkspace drives the general tab's read-only workspace:
+// an older desktop keeps the note, a capable one shows the git summary, the
+// not-a-repository empty state and the top-level tree.
+func TestProtoSettingsWorkspace(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("sessions")
+	a.openSettings()
+	tt := newTestWindow(t, a)
+	tt.Frame()
+	if !tt.HasText("手机端只读展示桌面端的远程工作区；切换工作区、工作树与文件改动请在桌面端操作。") {
+		t.Fatalf("workspace section lacks the old-desktop note: %q", tt.Texts())
+	}
+	if tt.HasText("顶层目录") || tt.HasText("不是 git 仓库") {
+		t.Fatalf("workspace section shows workspace data without capabilities: %q", tt.Texts())
+	}
+
+	a.caps.Set([]string{"yy_ask", "yy_ws_git", "yy_ws_tree"})
+	tt.Frame()
+	if !tt.HasText("正在读取 Git 状态…") || !tt.HasText("正在读取文件树…") {
+		t.Fatalf("workspace section lacks loading notes: %q", tt.Texts())
+	}
+	if tt.HasText("手机端只读展示桌面端的远程工作区；切换工作区、工作树与文件改动请在桌面端操作。") {
+		t.Fatalf("capable desktop still shows the old note: %q", tt.Texts())
+	}
+
+	a.wsGit.Set(&remoteclient.WSGitResult{IsRepo: true, Branch: "main", Dirty: 2, Ahead: 1, Behind: 3,
+		Commit: "abc123", Subject: "fix: thing", At: "2026-12-29T10:00:00+08:00", Upstream: true})
+	a.wsTree.Set(&remoteclient.WSTreeResult{Path: "", Depth: 1, Truncated: true, Entries: []remoteclient.WSTreeEntry{
+		{Path: "README.md"}, {Path: "src", Dir: true},
+	}})
+	tt.Frame()
+	for _, want := range []string{
+		"分支", "main", "状态", "2 个未提交改动", "同步", "领先 1 · 落后 3",
+		"最近提交", "abc123 · fix: thing · 2026-12-29",
+		"顶层目录", "README.md", "src/", "仅显示部分条目。",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("workspace section lacks %q: %q", want, tt.Texts())
+		}
+	}
+
+	// A workspace that is not a git repository shows its empty state instead
+	// of an error.
+	a.wsGit.Set(&remoteclient.WSGitResult{IsRepo: false})
+	a.wsTree.Set(&remoteclient.WSTreeResult{})
+	tt.Frame()
+	if !tt.HasText("不是 git 仓库") || !tt.HasText("工作区为空或没有可显示的条目。") {
+		t.Fatalf("workspace section lacks the empty states: %q", tt.Texts())
+	}
+	if tt.HasText("分支") || tt.HasText("顶层目录") {
+		t.Fatalf("empty workspace still shows rows: %q", tt.Texts())
 	}
 }

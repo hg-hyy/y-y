@@ -354,3 +354,183 @@ function nextThemePref(pref) {
   if (pref === "light") return "dark";
   return "system";
 }
+
+// formatCount writes a non-negative integer with a comma every three digits:
+// 1234567 -> 1,234,567.
+function formatCount(n) {
+  n = Math.max(0, Math.floor(Number(n) || 0));
+  var s = String(n), out = "";
+  while (s.length > 3) {
+    out = "," + s.slice(-3) + out;
+    s = s.slice(0, -3);
+  }
+  return s + out;
+}
+
+// parseUsageResult reads yy_usage's JSON answer with the same rules as the
+// phone client: malformed or empty text yields the zero result (no chats),
+// negative counts clamp to zero and cost_known is kept as a boolean so an
+// unpriced model is never shown as a zero cost.
+function parseUsageResult(text) {
+  var out = {
+    sessions: 0, turns: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, reasoningTokens: 0,
+    costMicros: 0, costKnown: false, elapsedMs: 0, truncated: false
+  };
+  if (!text || !String(text).trim()) return out;
+  var raw;
+  try { raw = JSON.parse(text); } catch (e) { return out; }
+  if (!raw || typeof raw !== "object") return out;
+  var num = function (v) {
+    v = Number(v);
+    return isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  };
+  out.sessions = num(raw.sessions);
+  out.turns = num(raw.turns);
+  out.inputTokens = num(raw.input_tokens);
+  out.outputTokens = num(raw.output_tokens);
+  out.cachedTokens = num(raw.cached_tokens);
+  out.reasoningTokens = num(raw.reasoning_tokens);
+  out.costMicros = num(raw.cost_micros);
+  out.costKnown = !!raw.cost_known;
+  out.elapsedMs = num(raw.elapsed_ms);
+  out.truncated = !!raw.truncated;
+  return out;
+}
+
+// usageHasData reports whether a usage answer holds any real use; the page
+// shows its empty state when it does not.
+function usageHasData(u) {
+  return !!(u && (u.sessions > 0 || u.turns > 0 || u.inputTokens > 0 || u.outputTokens > 0 ||
+    u.cachedTokens > 0 || u.reasoningTokens > 0));
+}
+
+// formatUsageCost formats micro-dollars as the desktop usage page does.
+function formatUsageCost(micros) {
+  micros = Math.max(0, Math.floor(Number(micros) || 0));
+  var usd = micros / 1e6;
+  if (usd > 0 && usd < 0.01) return "$" + usd.toFixed(4);
+  return "$" + usd.toFixed(2);
+}
+
+// formatUsageElapsed formats a duration in ms: 12s, 1m 05s, 1h 05m.
+function formatUsageElapsed(ms) {
+  ms = Math.max(0, Math.floor(Number(ms) || 0));
+  var sec = Math.round(ms / 1000);
+  if (sec < 60) return sec + "s";
+  var min = Math.floor(sec / 60), rem = sec % 60;
+  if (min < 60) return min + "m " + (rem < 10 ? "0" : "") + rem + "s";
+  var hr = Math.floor(min / 60), m2 = min % 60;
+  return hr + "h " + (m2 < 10 ? "0" : "") + m2 + "m";
+}
+
+// usageCostText names a cost without inventing a total: a mixed answer marks
+// the unpriced part as 部分未知 and an all-unpriced one says 费用未知.
+function usageCostText(u) {
+  if (!u) return "";
+  if (u.costKnown) return formatUsageCost(u.costMicros);
+  if (u.costMicros > 0) return formatUsageCost(u.costMicros) + " + 部分未知";
+  return "费用未知";
+}
+
+// usageLines builds the label/value rows of the usage summary.
+function usageLines(u) {
+  if (!usageHasData(u)) return [];
+  var rows = [
+    { label: "总 Token", value: formatCount(u.inputTokens + u.outputTokens) },
+    { label: "输入 / 输出", value: formatCount(u.inputTokens) + " / " + formatCount(u.outputTokens) }
+  ];
+  if (u.reasoningTokens > 0) {
+    rows.push({ label: "缓存 / 推理", value: formatCount(u.cachedTokens) + " / " + formatCount(u.reasoningTokens) });
+  } else {
+    rows.push({ label: "缓存", value: formatCount(u.cachedTokens) });
+  }
+  rows.push({ label: "费用", value: usageCostText(u) });
+  rows.push({ label: "会话 / 回合", value: formatCount(u.sessions) + " 个会话 · " + formatCount(u.turns) + " 轮" });
+  if (u.elapsedMs > 0) rows.push({ label: "耗时", value: formatUsageElapsed(u.elapsedMs) });
+  return rows;
+}
+
+// usageNotes are the caveats under the summary: an unpriced model and a
+// truncated scan are stated instead of hidden.
+function usageNotes(u) {
+  var out = [];
+  if (!u || !usageHasData(u)) return out;
+  if (!u.costKnown) out.push("部分模型未配置价格，费用仅统计已知价格的部分。");
+  if (u.truncated) out.push("仅统计最近 90 天、最多 200 个会话的用量，其余未计入。");
+  return out;
+}
+
+// parseWsTree reads yy_ws_tree's JSON answer; entries without a safe relative
+// path are dropped so the page never renders a path outside the root.
+function parseWsTree(text) {
+  var out = { path: "", entries: [], depth: 0, truncated: false };
+  if (!text || !String(text).trim()) return out;
+  var raw;
+  try { raw = JSON.parse(text); } catch (e) { return out; }
+  if (!raw || typeof raw !== "object") return out;
+  out.path = typeof raw.path === "string" ? raw.path : "";
+  out.depth = Math.max(0, Math.floor(Number(raw.depth) || 0));
+  out.truncated = !!raw.truncated;
+  (Array.isArray(raw.entries) ? raw.entries : []).forEach(function (e) {
+    if (!e || typeof e.path !== "string" || !safeRelPath(e.path)) return;
+    out.entries.push({ path: e.path, dir: !!e.dir });
+  });
+  return out;
+}
+
+// safeRelPath reports whether p is a clean relative slash path inside the
+// workspace root: no leading slash, backslash, drive letter or ".." segment.
+function safeRelPath(p) {
+  if (!p || p.charAt(0) === "/" || p.indexOf("\\") >= 0 || p.indexOf("\u0000") >= 0) return false;
+  if (p.length >= 2 && p.charAt(1) === ":") return false;
+  var parts = p.split("/");
+  for (var i = 0; i < parts.length; i++) {
+    if (!parts[i] || parts[i] === "." || parts[i] === "..") return false;
+  }
+  return true;
+}
+
+// parseWsGit reads yy_ws_git's JSON answer; malformed or empty text yields
+// the not-a-repository empty state.
+function parseWsGit(text) {
+  var out = {
+    isRepo: false, branch: "", dirty: 0, ahead: 0, behind: 0,
+    commit: "", subject: "", at: "", detached: false, upstream: false
+  };
+  if (!text || !String(text).trim()) return out;
+  var raw;
+  try { raw = JSON.parse(text); } catch (e) { return out; }
+  if (!raw || typeof raw !== "object") return out;
+  var num = function (v) {
+    v = Number(v);
+    return isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  };
+  out.isRepo = !!raw.is_repo;
+  out.branch = typeof raw.branch === "string" ? raw.branch : "";
+  out.dirty = num(raw.dirty);
+  out.ahead = num(raw.ahead);
+  out.behind = num(raw.behind);
+  out.commit = typeof raw.commit === "string" ? raw.commit : "";
+  out.subject = typeof raw.subject === "string" ? raw.subject : "";
+  out.at = typeof raw.at === "string" ? raw.at : "";
+  out.detached = !!raw.detached;
+  out.upstream = !!raw.upstream;
+  return out;
+}
+
+// wsGitLines builds the label/value rows of the read-only git summary.
+function wsGitLines(g) {
+  if (!g || !g.isRepo) return [];
+  var rows = [
+    { label: "分支", value: g.detached ? "分离 HEAD" : (g.branch || "—") },
+    { label: "状态", value: g.dirty > 0 ? g.dirty + " 个未提交改动" : "工作区干净" }
+  ];
+  if (g.upstream) rows.push({ label: "同步", value: "领先 " + g.ahead + " · 落后 " + g.behind });
+  if (g.commit) {
+    var commit = g.commit;
+    if (g.subject) commit += " · " + g.subject;
+    if (g.at) commit += " · " + g.at.slice(0, 10);
+    rows.push({ label: "最近提交", value: commit });
+  }
+  return rows;
+}

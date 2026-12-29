@@ -5,6 +5,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/remoteclient"
 )
 
 // settingsTabs are the four tabs of the phone's settings dialog.
@@ -31,6 +33,9 @@ var remoteToolWhitelist = []string{
 	"yy_list_sessions",
 	"yy_read_session",
 	"yy_search_sessions",
+	"yy_usage",
+	"yy_ws_tree",
+	"yy_ws_git",
 	"yy_read_file",
 	"yy_search",
 	"yy_now",
@@ -44,6 +49,7 @@ func (a *app) openSettings() {
 	a.closeErr()
 	a.settingsTab.Set("general")
 	a.settingsOpen.Set(true)
+	a.scheduleWS()
 }
 
 // closeSettings closes the settings dialog. Appearance and other choices
@@ -94,7 +100,12 @@ func (a *app) settingsDialog() {
 // settingsTabButton is one tab of the settings dialog.
 func (a *app) settingsTabButton(key, label string) {
 	on := a.settingsTab.Get() == key
-	ui.ButtonBase().Label("页签"+label).OnClick(func() { a.settingsTab.Set(key) }).
+	ui.ButtonBase().Label("页签"+label).OnClick(func() {
+		a.settingsTab.Set(key)
+		if key == "usage" {
+			a.scheduleUsage()
+		}
+	}).
 		Style(s.Grow(1), s.Height(34), s.Radius(9), s.Align(s.Center), s.Justify(s.Center),
 			s.Background(func() s.Color {
 				if on {
@@ -180,7 +191,48 @@ func (a *app) settingsGeneralPane() {
 		}).Style(mutedText)
 		a.settingsSection("工作区")
 		ui.Text("远程工作区 · 只读").Style(bodyText)
-		ui.Text("手机端只读展示桌面端的远程工作区；切换工作区、工作树与文件改动请在桌面端操作。").Style(mutedText)
+		ui.Dynamic(func() {
+			if !a.hasTool("yy_ws_git") && !a.hasTool("yy_ws_tree") {
+				ui.Text("手机端只读展示桌面端的远程工作区；切换工作区、工作树与文件改动请在桌面端操作。").Style(mutedText)
+				return
+			}
+			if msg := a.wsErr.Get(); msg != "" && a.wsGit.Get() == nil && a.wsTree.Get() == nil {
+				ui.Text("读取工作区失败：" + msg).Style(mutedText)
+				return
+			}
+			if a.hasTool("yy_ws_git") {
+				g := a.wsGit.Get()
+				switch {
+				case g == nil:
+					ui.Text("正在读取 Git 状态…").Style(mutedText)
+				case !g.IsRepo:
+					ui.Text("不是 git 仓库").Style(mutedText)
+				default:
+					for _, row := range wsGitLines(g) {
+						settingsKV(row[0], row[1])
+					}
+				}
+			}
+			if a.hasTool("yy_ws_tree") {
+				t := a.wsTree.Get()
+				switch {
+				case t == nil:
+					ui.Text("正在读取文件树…").Style(mutedText)
+				case len(t.Entries) == 0:
+					ui.Text("工作区为空或没有可显示的条目。").Style(mutedText)
+				default:
+					a.settingsSection("顶层目录")
+					names := wsTreeNames(t.Entries, 30)
+					for _, name := range names {
+						ui.Text(name).Style(s.FontSize(12.5), s.TextColor(s.Palette.Text), s.MaxLines(1))
+					}
+					if len(t.Entries) > len(names) || t.Truncated {
+						ui.Text("仅显示部分条目。").Style(mutedText)
+					}
+				}
+			}
+			ui.Text("只读展示；切换工作区、工作树与文件改动请在桌面端操作。").Style(mutedText)
+		})
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			ui.Button("修改地址/重新配对").OnClick(a.reconnectForm).Style(s.Grow(1), s.Height(38), s.Radius(10),
 				s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.Text))
@@ -254,12 +306,64 @@ func (a *app) settingsSecurityPane() {
 	})
 }
 
-// settingsUsagePane is the usage tab: remote usage statistics are not
-// wired to an endpoint, so the pane says so instead of showing numbers.
+// settingsKV is one read-only label/value row inside a settings pane.
+func settingsKV(label, value string) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Text(value).Style(s.FontSize(12.5), s.TextColor(s.Palette.Text), s.Grow(1))
+	})
+}
+
+// settingsUsagePane is the usage tab: with yy_usage it shows the real
+// aggregate of the remote workspace (never an estimate); an older desktop
+// keeps the explanatory fallback text.
 func (a *app) settingsUsagePane() {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		a.settingsSection("用量统计")
-		ui.Text("远程用量统计尚未接入，手机端不显示估算数字。").Style(mutedText)
-		ui.Text("真实用量请回桌面端查看。").Style(mutedText)
+		ui.Dynamic(func() {
+			if !a.hasTool("yy_usage") {
+				ui.Text("远程用量统计尚未接入，手机端不显示估算数字。").Style(mutedText)
+				ui.Text("真实用量请回桌面端查看。").Style(mutedText)
+				return
+			}
+			if msg := a.usageErr.Get(); msg != "" {
+				ui.Text(msg).Style(mutedText)
+				ui.Text("真实用量请回桌面端查看。").Style(mutedText)
+				return
+			}
+			u := a.usage.Get()
+			if u == nil {
+				ui.Text("正在读取远程工作区用量…").Style(mutedText)
+				return
+			}
+			if !usageHasData(u) {
+				ui.Text("远程工作区还没有可统计的用量。").Style(mutedText)
+				ui.Text("仅统计远程工作区内的会话；本地会话与 side 会话不计入。").Style(mutedText)
+				return
+			}
+			for _, row := range usageRows(u) {
+				settingsKV(row[0], row[1])
+			}
+			for _, note := range usageNotes(u) {
+				ui.Text(note).Style(mutedText)
+			}
+			ui.Text("仅统计远程工作区内的会话；本地会话与 side 会话不计入。").Style(mutedText)
+		})
 	})
+}
+
+// usageNotes are the caveats under the usage summary: an unpriced model and
+// a truncated scan are stated instead of hidden.
+func usageNotes(u *remoteclient.UsageResult) []string {
+	var out []string
+	if !usageHasData(u) {
+		return out
+	}
+	if !u.CostKnown {
+		out = append(out, "部分模型未配置价格，费用仅统计已知价格的部分。")
+	}
+	if u.Truncated {
+		out = append(out, "仅统计最近 90 天、最多 200 个会话的用量，其余未计入。")
+	}
+	return out
 }

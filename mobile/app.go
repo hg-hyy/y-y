@@ -132,6 +132,18 @@ type app struct {
 	// older query.
 	searchHits *ui.Signal[*remoteclient.SearchResult]
 	searchSeq  int
+	// usage is the desktop's yy_usage answer for the remote workspace; nil
+	// while the tool is unavailable, the request is in flight or it failed
+	// (usageErr then holds a short message). usageSeq drops older answers.
+	usage    *ui.Signal[*remoteclient.UsageResult]
+	usageErr *ui.Signal[string]
+	usageSeq int
+	// wsGit and wsTree are the read-only workspace summary (yy_ws_git and the
+	// top-level yy_ws_tree); nil while unavailable, loading or failed.
+	wsGit  *ui.Signal[*remoteclient.WSGitResult]
+	wsTree *ui.Signal[*remoteclient.WSTreeResult]
+	wsErr  *ui.Signal[string]
+	wsSeq  int
 	// caps is the remote tool names the desktop offers this device (MCP
 	// tools/list). Entries newer than the desktop stay hidden while it is
 	// empty or the check failed; capsFor is UI-thread only and records which
@@ -238,6 +250,11 @@ func newApp() *app {
 		sessions:      ui.NewSignalFunc[[]remoteclient.Session](nil, nil),
 		deviceLine:    ui.NewSignal(""),
 		searchHits:    ui.NewSignal[*remoteclient.SearchResult](nil),
+		usage:         ui.NewSignal[*remoteclient.UsageResult](nil),
+		usageErr:      ui.NewSignal(""),
+		wsGit:         ui.NewSignal[*remoteclient.WSGitResult](nil),
+		wsTree:        ui.NewSignal[*remoteclient.WSTreeResult](nil),
+		wsErr:         ui.NewSignal(""),
 		caps:          ui.NewSignalFunc[[]string](nil, nil),
 		refreshing:    ui.NewSignal(false),
 		query:         ui.NewSignal(""),
@@ -417,6 +434,8 @@ func (a *app) setClient(c *remoteclient.Client) {
 	a.capsFor = nil
 	a.caps.Set(nil)
 	a.resetSearchHits()
+	a.resetUsage()
+	a.resetWS()
 }
 
 // hasTool reports whether the desktop offers the named remote tool. Reading

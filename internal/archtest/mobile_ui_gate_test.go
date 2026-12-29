@@ -100,6 +100,8 @@ func TestMobilePrototypeContract(t *testing.T) {
 			`"审批模式由桌面端决定，手机端不能修改。"`, `"远程审批没有「记住允许」"`,
 			`"远程工作区 · 只读"`, `"远程用量统计尚未接入，手机端不显示估算数字。"`,
 			`"端点与密钥只在桌面端，不会下发到手机。"`,
+			`部分模型未配置价格`, `"不是 git 仓库"`, `"顶层目录"`,
+			`"远程工作区还没有可统计的用量。"`, `"yy_usage"`, `"yy_ws_tree"`, `"yy_ws_git"`,
 		},
 	}
 	for file, wants := range need {
@@ -181,6 +183,7 @@ func TestMobilePrototypeTestsPresent(t *testing.T) {
 	for _, fn := range []string{
 		"TestProtoSessionList", "TestProtoSessionSearch", "TestProtoChatDockModelPill",
 		"TestProtoModelSheet", "TestProtoSettingsTabs", "TestSplitHighlight",
+		"TestProtoSettingsUsage", "TestProtoSettingsWorkspace",
 	} {
 		if !strings.Contains(src, "func "+fn+"(") {
 			t.Errorf("mobile/ui_proto_test.go is missing %s", fn)

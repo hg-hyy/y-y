@@ -115,10 +115,15 @@
   2. 扫描限远程工作区会话，设会话数与时间范围上限、可取消；按需短 TTL 缓存可选，先不做写盘缓存。
   3. 两端设置›用量：工具可用时展示汇总（含「部分模型未配置价格」提示）；不可用/无数据时保留现有说明或空态，不显示估算数字。
 - **验收标准**：
-  - [ ] 手机与 Web 设置›用量显示桌面端真实汇总；无数据时显示空态文案。
-  - [ ] 费用未知时不显示伪造总额，标记「部分未知」。
-  - [ ] 响应字段无端点/密钥/模型配置原文（脱敏断言）。
-  - [ ] 旧服务端未提供工具时两端保持原说明文案。
+  - [x] 手机与 Web 设置›用量显示桌面端真实汇总；无数据时显示空态文案。
+  - [x] 费用未知时不显示伪造总额，标记「部分未知」。
+  - [x] 响应字段无端点/密钥/模型配置原文（脱敏断言）。
+  - [x] 旧服务端未提供工具时两端保持原说明文案。
+- **实施记录（2026-12-30）**：
+  - 服务端：`internal/remote/protocol.go` 新增 `UsageResult` 与 `UsageMaxSessions=200`/`UsageMaxRangeDays=90`；`Host` 新增 `Usage(ctx, sessionID)`；`internal/app/remoteusage.go` 的 `appRemoteHost.Usage` 只读 `session.List` 的 `meta.json` 聚合远程工作区内非 `side` 会话（`mcp.SessionInWorkspace`），`session_id` 限定单会话且必须在远程工作区内（否则 `chat not found`），排除最近 90 天外与超过 200 个会话并置 `truncated`，总超时 5 s（`usage timed out`/`usage canceled`/`usage failed`，不含桌面路径），不写盘不缓存；有任一未知价格模型时 `cost_known=false` 且 `cost_micros` 只累加已知部分。
+  - 工具与客户端：`yy_usage` 登记 `ScopeRead`（`ToolScopes()` 20 项，含 B4 两工具），入参 `{session_id?}`，审计沿用 `remote.call`；`remoteclient.Usage`/`ParseUsage` 对空/畸形返回零值、负数归零；响应 JSON 只有聚合数值与 `cost_known`/`truncated`，不含端点、密钥、账户或模型配置键。
+  - 客户端：Web 设置›用量（`#usage-body`，`app.js` `loadUsage`/`renderUsage`）与手机 `settingsUsagePane` 在能力可用时展示「总 Token / 输入 / 输出 / 缓存（/ 推理）/ 费用 / 会话 · 回合 / 耗时」与「部分模型未配置价格…」「仅统计最近 90 天…」提示；未知费用显示「费用未知」或「$x + 部分未知」；无数据显示空态；能力缺失/失败保留原说明，不显示估算数字或占位 0；千分位格式两端一致（`formatCount`）。
+  - 测试：`internal/app/remoteusage_test.go`（多会话/多回合、已知+未知费用混合、非远程工作区与 side 不计入、会话上限与时间范围截断、单会话校验、取消/超时、只读不落盘）、`internal/remote/usage_test.go`（scope 拒绝与审计、输出字段、脱敏断言）、`internal/remoteclient/usage_test.go`、`internal/remote/web_session_test.go`（node 解析/格式/未知费用/提示）、`mobile/ui_proto_test.go`（`TestUsageFormatHelpers`、`TestProtoSettingsUsage`）、`mobile/usage_test.go`（真实服务端配对后的调用与重置）。
 - **测试用例**：
   - TC-B3-01 多会话/多回合聚合正确（token 分类、耗时、费用已知与未知混合）。
   - TC-B3-02 无数据空态；非远程工作区会话不计入。
@@ -134,11 +139,16 @@
   2. 新增只读工具 `yy_ws_git`（`ScopeRead`）：分支、dirty 文件计数、ahead/behind、最近提交摘要；只读命令（`rev-parse`/`status --porcelain`/`log -1`），超时上限；非 git 仓库返回空态而非报错。
   3. 两端渲染：Web `#ws-pop` 增加只读文件树（懒展开或限深）与分支/dirty 摘要；手机设置›工作区增加同样摘要与顶层目录；无任何写入口、无内联脚本/样式、无字面颜色。
 - **验收标准**：
-  - [ ] 工作区视图只读，无重命名/删除/新建/编辑入口。
-  - [ ] 敏感文件与 `.git` 内部不出现；路径穿越与符号链接越界被拒。
-  - [ ] 深度/条目/输出大小超限时截断并提示。
-  - [ ] 非 git 仓库显示「不是 git 仓库」空态。
-  - [ ] 工具不可用时保持当前只读说明文案。
+  - [x] 工作区视图只读，无重命名/删除/新建/编辑入口。
+  - [x] 敏感文件与 `.git` 内部不出现；路径穿越与符号链接越界被拒。
+  - [x] 深度/条目/输出大小超限时截断并提示。
+  - [x] 非 git 仓库显示「不是 git 仓库」空态。
+  - [x] 工具不可用时保持当前只读说明文案。
+- **实施记录（2026-12-30）**：
+  - 服务端：`internal/remote/protocol.go` 新增 `WSTreeEntry`/`WSTreeResult`/`WSGitResult` 与 `WSTreeMaxDepth=4`/`WSTreeMaxEntries=400`；`Host` 新增 `WSTree(ctx, path, depth)` 与 `WSGit(ctx)`；`internal/app/remotews.go` 实现：根为 `remoteWorkspaceRoot`，相对路径经 `wsCleanRel` 拒绝绝对路径/盘符/`..`/敏感名，再经 `wsResolvePath`（`EvalSymlinks`）确认解析结果仍在根内；遍历跳过 `.git`、`.env*`、`.ssh`/`.aws` 等凭据目录、`id_rsa*` 与 `.pem/.key/.p12/.pfx/.jks/.kdbx/.ppk/.gpg/.asc` 等后缀以及所有符号链接，深度 1–4、条目上限 400，超限置 `truncated`；`WSGit` 仅以 `GIT_OPTIONAL_LOCKS=0`、`GIT_TERMINAL_PROMPT=0` 运行 `rev-parse --show-toplevel`、`status --porcelain=v2 --branch`、`log -1`，非仓库返回 `is_repo:false` 而非错误，总超时 5 s，错误不含桌面路径。
+  - 工具与客户端：`yy_ws_tree`/`yy_ws_git` 登记 `ScopeRead`（`ToolScopes()` 20 项），`yy_ws_tree` 校验并夹取 depth 1–4；`remoteclient.WSTree`/`WSGit`/`ParseWSTree`/`ParseWSGit` 丢弃不安全相对路径、负数归零；响应仅含相对路径与摘要字段，无写入口。
+  - 客户端：Web `#ws-pop` 新增只读 Git 摘要（`#ws-git`）与文件树（`#ws-tree`，顶层懒展开、点击目录调用 `yy_ws_tree` 限深 1、截断提示「仅显示部分条目」）；手机设置›工作区新增同样的 git 摘要与「顶层目录」；非 git 显示「不是 git 仓库」；能力缺失时隐藏新区域并保留原只读说明；两端无任何写入口、无内联脚本/样式、无字面颜色。
+  - 测试：`internal/app/remotews_test.go`（敏感文件与 `.git` 过滤、路径穿越/绝对路径/盘符/符号链接越界拒绝、深度与条目截断、git 干净/脏/无上游/ahead-behind/分离 HEAD/非仓库、只读不写盘）、`internal/remote/ws_test.go`（scope 拒绝与审计、参数校验与夹取、输出字段）、`internal/remoteclient/workspace_test.go`、`internal/remote/web_session_test.go`（node 树/git 解析与摘要行）、`mobile/ui_proto_test.go`（`TestProtoSettingsWorkspace`）、`mobile/usage_test.go`（真实服务端调用与重置）。
 - **测试用例**：
   - TC-B4-01 路径穿越、绝对路径、符号链接越界拒绝。
   - TC-B4-02 敏感文件过滤（`.env`/`.pem`/私钥/凭据配置）与 `.git` 内部过滤。
