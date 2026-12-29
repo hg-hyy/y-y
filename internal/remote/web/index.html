@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7,53 +7,266 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header>
-  <strong>yy</strong>
-  <span id="conn" class="muted">未连接</span>
-</header>
-<main>
-  <section id="view-pair" class="view">
-    <h1>连接电脑</h1>
-    <p class="muted">输入桌面端「远程接管」卡片上的 6 位配对码。首次连接时请核对浏览器显示的证书指纹与桌面端一致。</p>
-    <label>配对码<input id="pair-code" inputmode="numeric" maxlength="7" placeholder="384712" autocomplete="one-time-code"></label>
-    <label>设备名称<input id="pair-name" maxlength="40" placeholder="我的手机"></label>
-    <button id="pair-btn" class="primary">配对这台手机</button>
-    <p id="pair-msg" class="muted"></p>
-  </section>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="10" rx="1.5"/><path d="M2 19h20"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17v.5"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7L4.5 10.9 10.1 9z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 5.5V4.5A1.5 1.5 0 0 0 13.5 3h-9A1.5 1.5 0 0 0 3 4.5v9A1.5 1.5 0 0 0 4.5 15h1"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h7A1.5 1.5 0 0 1 19 9.5v8A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5z"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19.5V5"/><path d="m5.5 11.5 6.5-6.5 6.5 6.5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.9 7.9"/></symbol>
+  <symbol id="i-slash" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M14 8l-4 8"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 20 6v6c0 4.4-3.2 7.6-8 9-4.8-1.4-8-4.6-8-9V6z"/><path d="m8.6 12.2 2.4 2.4 4.4-4.6"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 16v-5M12 16V7M17 16v-3"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19.5V5"/><path d="m5.5 11.5 6.5-6.5 6.5 6.5"/></symbol>
+</svg>
 
-  <section id="view-sessions" class="view hidden">
-    <div class="row"><h1>会话</h1><button id="refresh-sessions">刷新</button></div>
-    <p class="muted">只显示桌面端选定的远程工作区里的会话。</p>
-    <ul id="session-list" class="list"></ul>
-  </section>
-
-  <section id="view-chat" class="view hidden">
-    <div class="row"><button id="back-sessions">‹ 会话</button><strong id="chat-title">对话</strong><button id="screen-btn">看桌面</button></div>
-    <div id="screen-box" class="card hidden">
-      <div class="row"><span id="screen-cap" class="muted"></span><button id="screen-close">关闭</button></div>
-      <img id="screen-img" alt="桌面截图">
+<div id="app" class="app">
+  <header class="topbar">
+    <button id="side-toggle" class="tbtn icon side-toggle" type="button" title="会话列表" aria-label="会话列表">
+      <svg class="ic"><use href="#i-menu"/></svg>
+    </button>
+    <div class="brand"><span class="mark">yy</span><b>yy</b></div>
+    <div class="crumbs">
+      <button id="ws-btn" class="ws hidden" type="button" title="工作区">
+        <svg class="ic sm"><use href="#i-folder"/></svg><span id="ws-name">远程工作区</span>
+        <svg class="ic xs chev"><use href="#i-chev-d"/></svg>
+      </button>
+      <span id="ws-sep" class="sep hidden">/</span>
+      <b id="crumb-title">会话</b>
     </div>
-    <div id="messages" class="messages"></div>
-    <div id="pending"></div>
-    <form id="composer" class="row">
-      <input id="prompt" placeholder="发消息…" autocomplete="off">
-      <button class="primary" type="submit">发送</button>
-    </form>
-    <p id="chat-msg" class="muted"></p>
-  </section>
+    <span class="spacer"></span>
+    <span id="conn" class="status-pill idle"><span class="dot"></span><span id="conn-text">未连接</span></span>
+    <button id="screen-btn" class="tbtn" type="button"><svg class="ic sm"><use href="#i-monitor"/></svg>看桌面</button>
+    <button id="settings-btn" class="tbtn icon" type="button" title="设置（Ctrl+,）" aria-label="设置"><svg class="ic sm"><use href="#i-gear"/></svg></button>
+    <button id="theme-btn" class="tbtn icon" type="button" title="切换外观" aria-label="切换外观"><svg class="ic sm"><use id="theme-ico" href="#i-moon"/></svg></button>
+  </header>
 
-  <section id="view-device" class="view hidden">
-    <h1>这台设备</h1>
-    <p id="device-line"></p>
-    <p class="muted">写入与桌面控制只能在桌面端逐设备开启；远程审批没有「记住允许」。</p>
-    <button id="revoke-btn" class="danger">移除本设备</button>
-  </section>
-</main>
-<nav>
-  <button data-tab="sessions">会话</button>
-  <button data-tab="chat">对话</button>
-  <button data-tab="device">设备</button>
-</nav>
+  <div class="body">
+    <aside id="sidebar" class="sidebar">
+      <button id="new-chat" class="newchat" type="button">
+        <span class="l"><svg class="ic sm"><use href="#i-plus"/></svg>新对话</span>
+        <span class="kbd">Ctrl+N</span>
+      </button>
+      <label class="search">
+        <svg class="ic sm"><use href="#i-search"/></svg>
+        <input id="session-search" type="search" placeholder="搜索会话…" autocomplete="off" aria-label="搜索会话">
+        <span class="kbd">Ctrl+Shift+F</span>
+      </label>
+      <div id="session-list" class="side-scroll"></div>
+      <div class="side-foot">
+        <button id="device-btn" class="device" type="button">
+          <span class="ico"><svg class="ic"><use href="#i-laptop"/></svg></span>
+          <span class="dtext"><span id="device-name" class="dname">这台设备</span><span id="device-meta" class="dmeta">未连接</span></span>
+          <svg class="ic sm chev"><use href="#i-chev-r"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section id="view-pair" class="view hidden">
+        <div class="pair-card">
+          <h1>连接电脑</h1>
+          <p class="muted">输入桌面端「远程接管」卡片上的 6 位配对码。首次连接时请核对浏览器显示的证书指纹与桌面端一致。</p>
+          <label class="field">配对码<input id="pair-code" inputmode="numeric" maxlength="7" placeholder="384712" autocomplete="one-time-code"></label>
+          <label class="field">设备名称<input id="pair-name" maxlength="40" placeholder="我的手机"></label>
+          <button id="pair-btn" class="btn-pri" type="button">配对这台手机</button>
+          <p id="pair-msg" class="muted"></p>
+        </div>
+      </section>
+
+      <section id="view-chat" class="view hidden">
+        <div class="thread-head">
+          <h2 id="chat-title">新对话</h2>
+          <span id="chat-meta" class="tmeta tnum"></span>
+          <span class="spacer"></span>
+          <button id="copy-chat" class="tbtn ghost" type="button"><svg class="ic sm"><use href="#i-copy"/></svg>复制对话</button>
+        </div>
+        <div id="screen-box" class="card hidden">
+          <div class="row"><span id="screen-cap" class="muted"></span><button id="screen-close" class="btn-ghost2" type="button">关闭</button></div>
+          <img id="screen-img" alt="桌面截图">
+        </div>
+        <div id="messages" class="thread"></div>
+        <div id="pending" class="pending"></div>
+        <div class="composer">
+          <form id="composer" class="cbox">
+            <input id="prompt" class="cinput" placeholder="继续给 yy 发消息…" autocomplete="off" aria-label="消息">
+            <div class="cfoot">
+              <button id="ctx-file" class="ctx-btn" type="button"><svg class="ic xs"><use href="#i-at"/></svg>文件</button>
+              <button id="ctx-cmd" class="ctx-btn" type="button"><svg class="ic xs"><use href="#i-slash"/></svg>指令</button>
+              <span class="spacer"></span>
+              <span id="chat-msg" class="hint"></span>
+              <span class="model-wrap">
+                <button id="model-btn" class="model-pill" type="button" title="切换模型（下一回合生效）">
+                  <svg class="ic xs spark"><use href="#i-spark"/></svg><span id="model-name">模型</span>
+                  <svg class="ic xs chev"><use href="#i-chev-d"/></svg>
+                </button>
+                <div id="model-menu" class="model-menu hidden" role="menu" aria-label="选择模型"></div>
+              </span>
+              <button id="send-btn" class="sendbtn" type="submit" title="发送" aria-label="发送"><svg class="ic sm"><use id="send-ico" href="#i-send"/></svg></button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <aside id="inspector" class="inspector">
+      <div class="itabs">
+        <button class="itab on" type="button" data-itab="artifacts">产物 <span id="art-n" class="n tnum">0</span></button>
+        <button class="itab" type="button" data-itab="workspace">工作区</button>
+      </div>
+      <div id="ipane-artifacts" class="ipane">
+        <div class="sect"><span>本次会话产物</span></div>
+        <div id="artifact-list" class="artifact-list"></div>
+        <p id="artifact-empty" class="muted ipane-note">yy 写入或修改文件后，产物卡片会显示在这里。</p>
+      </div>
+      <div id="ipane-workspace" class="ipane hidden">
+        <div class="sect"><span>当前工作区</span><span class="ro-tag"><svg class="ic xs"><use href="#i-lock"/></svg>只读</span></div>
+        <div class="wsp-card">
+          <div class="wh">
+            <span class="wico"><svg class="ic sm"><use href="#i-folder"/></svg></span>
+            <div class="wtext"><div class="wname">远程工作区</div><div class="wpath">由桌面端选定 · 远程会话固定在此根目录</div></div>
+            <span class="wtag ro">已连接</span>
+          </div>
+          <dl class="kv">
+            <dt>会话</dt><dd id="ws-session">—</dd>
+            <dt>检出</dt><dd>本地工作区</dd>
+            <dt>策略</dt><dd>由桌面端决定</dd>
+          </dl>
+        </div>
+        <div class="sect"><span>说明</span></div>
+        <div class="snote"><svg class="ic sm"><use href="#i-lock"/></svg><div><b>远程只读。</b>切换工作树、新建/移除工作树与审批模式都在桌面端完成；远程协议不提供这些写操作，也不暴露工作区路径与分支。</div></div>
+        <div class="snote"><svg class="ic sm"><use href="#i-help"/></svg><div>每个聊天独立工作目录（<code>~/.yy/chatspace</code>）只影响桌面端本地聊天；远程会话始终使用桌面端选定的远程工作区。</div></div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="scrim" class="scrim hidden"></div>
+
+  <div id="ws-pop" class="ws-pop hidden">
+    <div class="phead"><span>当前会话的工作区</span><span class="pbadge">远程 · 只读</span></div>
+    <div class="ws-item on">
+      <span class="wi"><svg class="ic sm"><use href="#i-folder"/></svg></span>
+      <div class="wt"><b>本地工作区</b><span>远程会话固定在工作区根目录</span></div>
+      <span class="wc"><svg class="ic sm"><use href="#i-check"/></svg></span>
+    </div>
+    <div class="ws-item off">
+      <span class="wi"><svg class="ic sm"><use href="#i-branch"/></svg></span>
+      <div class="wt"><b>工作树</b><span>切换工作树请在桌面端操作</span></div>
+    </div>
+    <div class="ws-sep"></div>
+    <div class="ws-item off">
+      <span class="wi"><svg class="ic sm"><use href="#i-plus"/></svg></span>
+      <div class="wt"><b>新建工作树…</b><span>在桌面端选择基线分支后创建</span></div>
+    </div>
+    <div class="ws-item off">
+      <span class="wi"><svg class="ic sm"><use href="#i-x"/></svg></span>
+      <div class="wt"><b>移除工作树…</b><span>在桌面端移除，未提交改动会先提示</span></div>
+    </div>
+    <div class="ws-note"><svg class="ic xs"><use href="#i-lock"/></svg><span>切换工作树会改变后续回合的工作目录；远程端不提供修改，请在桌面端操作。</span></div>
+  </div>
+
+  <div id="settings-modal" class="settings-modal hidden" role="dialog" aria-modal="true" aria-label="设置">
+    <div class="settings-head">
+      <h3>设置</h3>
+      <span class="slead-in">本设备偏好与只读信息 · 桌面端配置请到 yy 桌面「设置」修改</span>
+      <label class="ssearch"><svg class="ic sm"><use href="#i-search"/></svg><input id="settings-search" type="search" placeholder="搜索设置项…" aria-label="搜索设置项"></label>
+    </div>
+    <div class="settings-body">
+      <nav class="snav" aria-label="设置页签">
+        <button class="snav-item on" type="button" data-tab="general"><svg class="ic sm"><use href="#i-sliders"/></svg>通用</button>
+        <button class="snav-item" type="button" data-tab="model"><svg class="ic sm"><use href="#i-spark"/></svg>模型</button>
+        <button class="snav-item" type="button" data-tab="security"><svg class="ic sm"><use href="#i-shield"/></svg>安全</button>
+        <button class="snav-item" type="button" data-tab="usage"><svg class="ic sm"><use href="#i-chart"/></svg>用量<span class="n">B</span></button>
+        <div class="snav-foot">启动、通知、诊断、更新等桌面端设置不在本页提供；远程端不读取也不保存模型密钥。</div>
+      </nav>
+      <div class="spane-wrap">
+        <section class="spane on" data-pane="general">
+          <h4>通用</h4>
+          <p class="slead">外观保存在这台设备的浏览器中，不写回桌面端配置。</p>
+          <div class="set-card">
+            <div class="set-row">
+              <div class="sl"><b>外观</b><span>只影响这台设备的界面主题；跟随系统时读取操作系统偏好。</span></div>
+              <div class="sr">
+                <div class="seg cols3" id="set-theme">
+                  <button type="button" data-set-theme="system">跟随系统</button>
+                  <button type="button" data-set-theme="light">浅色</button>
+                  <button type="button" data-set-theme="dark">深色</button>
+                </div>
+              </div>
+            </div>
+            <div class="set-row">
+              <div class="sl"><b>当前设备</b><span id="set-device-line">—</span></div>
+              <div class="sr"><span class="ro-tag"><svg class="ic xs"><use href="#i-lock"/></svg>只读</span></div>
+            </div>
+            <div class="set-row">
+              <div class="sl"><b>证书指纹</b><span>配对时核对，变更后需重新配对。</span></div>
+              <div class="sr"><span class="ro-tag">桌面端展示</span></div>
+            </div>
+          </div>
+          <div class="snote"><svg class="ic sm"><use href="#i-check"/></svg><div><b>只写本设备。</b>外观只写入这台设备的 localStorage；移除本设备会立即断开连接，重新连接需在桌面端重新配对。</div></div>
+          <div class="set-card">
+            <div class="set-row">
+              <div class="sl"><b>移除本设备</b><span>从桌面端吊销这台设备的令牌，并清除本机配对信息。</span></div>
+              <div class="sr"><button id="revoke-btn" class="btn-danger" type="button">移除本设备</button></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="spane" data-pane="model">
+          <h4>模型</h4>
+          <p class="slead">通过远程工具 <code>yy_llm_list</code> 读取桌面端已配置的模型；切换在输入坞的模型胶囊完成（<code>yy_llm_pick</code>）。</p>
+          <div class="set-card"><div id="set-model-list" class="mlist"></div></div>
+          <div class="snote"><svg class="ic sm"><use href="#i-lock"/></svg><div><b>端点与密钥只在桌面端。</b>远程端只看到模型清单与当前选中项，不会读取或下发 API Key；模型列表来自桌面端「设置 › 模型」。</div></div>
+          <div class="snote warn"><svg class="ic sm"><use href="#i-alert"/></svg><div>运行中或等待审批时切换模型会排队到下一回合生效，不打断当前回合；切换模型不改变审批模式、沙箱与信任级别。</div></div>
+        </section>
+
+        <section class="spane" data-pane="security">
+          <h4>安全</h4>
+          <p class="slead">远程端严格遵循桌面端的安全策略，本页仅只读展示。</p>
+          <div class="set-card">
+            <div class="set-row"><div class="sl"><b>审批模式</b><span>由桌面端决定；远程端不提供切换。</span></div><div class="sr"><span class="ro-tag"><svg class="ic xs"><use href="#i-lock"/></svg>由桌面端决定</span></div></div>
+            <div class="set-row"><div class="sl"><b>远程审批</b><span>没有「记住允许」；每次批准只对本次请求生效。</span></div><div class="sr"><span class="ro-tag">固定策略</span></div></div>
+            <div class="set-row"><div class="sl"><b>写入与桌面控制</b><span>只能在桌面端逐设备开启，远程端无法自行提权。</span></div><div class="sr"><span class="ro-tag">只读</span></div></div>
+          </div>
+          <div class="snote"><svg class="ic sm"><use href="#i-shield"/></svg><div><b>当前设备可调用的远程工具（白名单）</b><div class="tool-chips"><code>yy_ask</code><code>yy_turn</code><code>yy_approve</code><code>yy_answer</code><code>yy_screen</code><code>yy_llm_list</code><code>yy_llm_pick</code><code>yy_list_sessions</code><code>yy_read_session</code></div></div></div>
+          <div class="snote"><svg class="ic sm"><use href="#i-help"/></svg><div><b>模式与工作树不在这里切换。</b>审批模式、工作树的切换 / 新建 / 移除都在桌面端完成；远程协议不提供对应工具。</div></div>
+        </section>
+
+        <section class="spane" data-pane="usage">
+          <h4>用量 <span class="ro-tag">B 类 · 需补充字段</span></h4>
+          <p class="slead">Token 与费用统计需要桌面端补充字段。</p>
+          <div class="snote"><svg class="ic sm"><use href="#i-help"/></svg><div><b>未接入时整体隐藏。</b><code>yy_llm_list</code> 目前只返回模型清单与当前模型，不含 token 计数；桌面端补充字段前，本页签不展示任何估算数字，也不显示占位 0。</div></div>
+          <div class="snote"><svg class="ic sm"><use href="#i-lock"/></svg><div>统计只读、仅在本设备展示，不上传第三方。</div></div>
+        </section>
+      </div>
+    </div>
+    <div class="settings-foot">
+      <span class="fnote"><svg class="ic sm"><use href="#i-lock"/></svg>保存只写入本设备偏好（外观），不写回桌面端配置</span>
+      <button id="settings-cancel" class="btn-ghost2" type="button">取消</button>
+      <button id="settings-save" class="btn-pri" type="button">保存</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+</div>
 <script src="session.js"></script>
 <script src="markdown.js"></script>
 <script src="app.js"></script>

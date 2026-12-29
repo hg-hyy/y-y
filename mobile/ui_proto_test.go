@@ -1,0 +1,488 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"yy/internal/remoteclient"
+)
+
+// countExact counts the texts of the window that are exactly s, so a test
+// can tell a badge from a filter chip that shares its words.
+func countExact(tt *ui.Tester, s string) int {
+	n := 0
+	for _, x := range tt.Texts() {
+		if x == s {
+			n++
+		}
+	}
+	return n
+}
+
+func TestSplitHighlight(t *testing.T) {
+	for _, tc := range []struct {
+		title, query string
+		want         []titlePart
+	}{
+		{"Today chat", "", []titlePart{{Text: "Today chat"}}},
+		{"Today chat", "   ", []titlePart{{Text: "Today chat"}}},
+		{"Today chat", "today", []titlePart{{Text: "Today", Hit: true}, {Text: " chat"}}},
+		{"Today chat", "CHAT", []titlePart{{Text: "Today "}, {Text: "chat", Hit: true}}},
+		{"今天聊天记录", "聊天", []titlePart{{Text: "今天"}, {Text: "聊天", Hit: true}, {Text: "记录"}}},
+		{"abcabc", "bc", []titlePart{{Text: "a"}, {Text: "bc", Hit: true}, {Text: "a"}, {Text: "bc", Hit: true}}},
+		{"abc", "zzz", []titlePart{{Text: "abc"}}},
+		{"abc", "abc", []titlePart{{Text: "abc", Hit: true}}},
+	} {
+		got := splitHighlight(tc.title, tc.query)
+		if len(got) != len(tc.want) {
+			t.Fatalf("splitHighlight(%q, %q) = %+v, want %+v", tc.title, tc.query, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("splitHighlight(%q, %q)[%d] = %+v, want %+v", tc.title, tc.query, i, got[i], tc.want[i])
+			}
+		}
+	}
+}
+
+func TestTurnsLabelAndSessionMeta(t *testing.T) {
+	for in, want := range map[string]string{
+		"":        "",
+		"   ":     "",
+		"1 turns": "1 个回合",
+		"3 turns": "3 个回合",
+		"12":      "12 个回合",
+	} {
+		if got := turnsLabel(in); got != want {
+			t.Fatalf("turnsLabel(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got, want := turnsLabel("many turns"), remoteclient.FormatTurns("many turns"); got != want {
+		t.Fatalf("turnsLabel fallback = %q, want %q", got, want)
+	}
+
+	if got, want := sessionMeta(remoteclient.Session{Updated: "2026-12-29 22:11", Turns: "2 turns"}),
+		"2026-12-29 22:11 · 2 个回合"; got != want {
+		t.Fatalf("sessionMeta = %q, want %q", got, want)
+	}
+	if got, want := sessionMeta(remoteclient.Session{Updated: "2026-12-29 22:11"}), "2026-12-29 22:11"; got != want {
+		t.Fatalf("sessionMeta without turns = %q, want %q", got, want)
+	}
+	if got := sessionMeta(remoteclient.Session{Turns: "2 turns"}); got != "2 个回合" {
+		t.Fatalf("sessionMeta without time = %q", got)
+	}
+	if got := sessionMeta(remoteclient.Session{}); got != "" {
+		t.Fatalf("sessionMeta empty = %q", got)
+	}
+}
+
+func TestRemoteToolWhitelistPinned(t *testing.T) {
+	want := []string{
+		"yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_screen",
+		"yy_llm_list", "yy_llm_pick", "yy_list_sessions", "yy_read_session",
+	}
+	if len(remoteToolWhitelist) != len(want) {
+		t.Fatalf("remoteToolWhitelist = %v, want %v", remoteToolWhitelist, want)
+	}
+	for i, name := range want {
+		if remoteToolWhitelist[i] != name {
+			t.Fatalf("remoteToolWhitelist[%d] = %q, want %q", i, remoteToolWhitelist[i], name)
+		}
+	}
+}
+
+func TestSessionCountsFollowCurrentChat(t *testing.T) {
+	a := newApp()
+	a.sessions.Set([]remoteclient.Session{{ID: "s1", Title: "A"}, {ID: "s2", Title: "B"}})
+	a.sessionID.Set("s1")
+	if all, running, waiting := a.sessionCounts(); all != 2 || running != 0 || waiting != 0 {
+		t.Fatalf("idle counts = %d/%d/%d, want 2/0/0", all, running, waiting)
+	}
+	a.turnBusy.Set(true)
+	if all, running, waiting := a.sessionCounts(); all != 2 || running != 1 || waiting != 0 {
+		t.Fatalf("busy counts = %d/%d/%d, want 2/1/0", all, running, waiting)
+	}
+	a.ap.Set(&approvalView{ID: "ap_1", Tool: "yy_bash", Summary: "echo hi"})
+	if all, running, waiting := a.sessionCounts(); all != 2 || running != 0 || waiting != 1 {
+		t.Fatalf("waiting counts = %d/%d/%d, want 2/0/1", all, running, waiting)
+	}
+	a.ap.Set(nil)
+	a.turnBusy.Set(false)
+	// The live state only marks the chat on screen; another row stays plain.
+	a.sessionID.Set("s2")
+	a.turnBusy.Set(true)
+	if st := a.sessionStatus(remoteclient.Session{ID: "s1"}); st != "" {
+		t.Fatalf("another chat got status %q, want none", st)
+	}
+	if st := a.sessionStatus(remoteclient.Session{ID: "s2"}); st != "run" {
+		t.Fatalf("the chat on screen status = %q, want run", st)
+	}
+}
+
+func TestProtoSessionList(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("sessions")
+	now := time.Now()
+	a.sessions.Set([]remoteclient.Session{
+		{ID: "s1", Title: "First chat", Updated: now.Format("2006-01-02 15:04"), Turns: "3 turns"},
+		{ID: "s2", Title: "Old chat", Updated: now.AddDate(0, 0, -1).Format("2006-01-02 15:04"), Turns: "1 turns"},
+	})
+	a.sessionID.Set("s1")
+	a.turnBusy.Set(true)
+	a.deviceLine.Set("我的手机 · d1")
+	tt := newTestWindow(t, a)
+	tt.Frame()
+
+	for _, want := range []string{
+		"会话", "打开设置", "搜索会话", "新对话",
+		"全部", "运行中", "待处理", "今天", "昨天",
+		"First chat", "Old chat", "3 个回合", "1 个回合",
+		"我的手机", "已连接 · 远程工作区", "设备设置",
+		"刷新", "修改地址/重新配对", "移除本设备",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("session list lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if n := countExact(tt, "运行中"); n != 2 {
+		t.Fatalf("运行中 appears %d times, want the filter chip and the running badge: %q", n, tt.Texts())
+	}
+	if n := countExact(tt, "待批准"); n != 0 {
+		t.Fatalf("待批准 badge shows while only running: %q", tt.Texts())
+	}
+	if all, running, waiting := a.sessionCounts(); all != 2 || running != 1 || waiting != 0 {
+		t.Fatalf("counts = %d/%d/%d, want 2/1/0", all, running, waiting)
+	}
+
+	// The running filter keeps the current chat and hides the rest.
+	if err := tt.Click("筛选运行中"); err != nil {
+		t.Fatalf("click 筛选运行中: %v", err)
+	}
+	tt.Frame()
+	if a.filter.Peek() != "running" {
+		t.Fatalf("filter = %q, want running", a.filter.Peek())
+	}
+	if !tt.HasText("First chat") || tt.HasText("Old chat") {
+		t.Fatalf("running filter kept the wrong chats: %q", tt.Texts())
+	}
+
+	// Waiting for approval replaces the running badge and moves the chat to
+	// the waiting filter; the running filter is now empty.
+	a.turnBusy.Set(false)
+	a.ap.Set(&approvalView{ID: "ap_1", Tool: "yy_bash", Summary: "echo hi"})
+	tt.Frame()
+	if !tt.HasText("没有符合条件的会话。") {
+		t.Fatalf("empty running filter lacks its note: %q", tt.Texts())
+	}
+	if err := tt.Click("筛选待处理"); err != nil {
+		t.Fatalf("click 筛选待处理: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("First chat") || tt.HasText("Old chat") {
+		t.Fatalf("waiting filter kept the wrong chats: %q", tt.Texts())
+	}
+	if n := countExact(tt, "待批准"); n != 1 {
+		t.Fatalf("待批准 badge count = %d, want 1: %q", n, tt.Texts())
+	}
+	if err := tt.Click("筛选全部"); err != nil {
+		t.Fatalf("click 筛选全部: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("First chat") || !tt.HasText("Old chat") {
+		t.Fatalf("all filter hid a chat: %q", tt.Texts())
+	}
+
+	// The top gear and the device card gear both open settings; 完成 closes it.
+	if err := tt.Click("打开设置"); err != nil {
+		t.Fatalf("click 打开设置: %v", err)
+	}
+	tt.Frame()
+	if !a.settingsOpen.Peek() {
+		t.Fatal("打开设置 did not open the settings dialog")
+	}
+	if err := tt.Click("完成"); err != nil {
+		t.Fatalf("click 完成: %v", err)
+	}
+	tt.Frame()
+	if a.settingsOpen.Peek() {
+		t.Fatal("完成 did not close the settings dialog")
+	}
+	if err := tt.Click("设备设置"); err != nil {
+		t.Fatalf("click 设备设置: %v", err)
+	}
+	tt.Frame()
+	if !a.settingsOpen.Peek() {
+		t.Fatal("设备设置 did not open the settings dialog")
+	}
+}
+
+func TestProtoSessionSearch(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("sessions")
+	now := time.Now()
+	a.sessions.Set([]remoteclient.Session{
+		{ID: "s1", Title: "Today chat", Updated: now.Format("2006-01-02 15:04"), Turns: "2 turns"},
+		{ID: "s2", Title: "Yesterday chat", Updated: now.AddDate(0, 0, -1).Format("2006-01-02 15:04"), Turns: "1 turns"},
+	})
+	a.query.Set("chat")
+	tt := newTestWindow(t, a)
+	tt.Frame()
+
+	for _, want := range []string{"匹配 2 个会话", "标题", "清除搜索", "Today ", "chat", "Yesterday "} {
+		if !tt.HasText(want) {
+			t.Fatalf("search view lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("今天") || tt.HasText("昨天") {
+		t.Fatalf("a search should list matches flat, without day headings: %q", tt.Texts())
+	}
+	if tt.HasText("Today chat") {
+		t.Fatalf("a highlighted title should be split into segments: %q", tt.Texts())
+	}
+
+	// A query with no match says so; the clear button brings the grouped list
+	// back.
+	a.query.Set("zzz")
+	tt.Frame()
+	if !tt.HasText("没有匹配的会话") {
+		t.Fatalf("no-match view lacks its note: %q", tt.Texts())
+	}
+	if err := tt.Click("清除搜索"); err != nil {
+		t.Fatalf("click 清除搜索: %v", err)
+	}
+	tt.Frame()
+	if a.query.Peek() != "" {
+		t.Fatalf("query after clear = %q", a.query.Peek())
+	}
+	if tt.HasText("清除搜索") || tt.HasText("匹配 2 个会话") {
+		t.Fatalf("search chrome stayed after clearing: %q", tt.Texts())
+	}
+	if !tt.HasText("今天") || !tt.HasText("昨天") || !tt.HasText("Today chat") {
+		t.Fatalf("clearing the search did not restore the grouped list: %q", tt.Texts())
+	}
+}
+
+func TestProtoChatDockModelPill(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("chat")
+	a.sessionTitle.Set("My chat")
+	a.modelName.Set("Fast")
+	tt := newTestWindow(t, a)
+	tt.Frame()
+
+	for _, want := range []string{"返回会话", "看桌面", "桌面", "模型：Fast", "发送", "空闲"} {
+		if !tt.HasText(want) {
+			t.Fatalf("chat view lacks %q: %q", want, tt.Texts())
+		}
+	}
+	title, ok := tt.Find("My chat")
+	if !ok {
+		t.Fatal("no chat title box")
+	}
+	pill, ok := tt.Find("模型：Fast")
+	if !ok {
+		t.Fatal("no model pill box")
+	}
+	send, ok := tt.Find("发送")
+	if !ok {
+		t.Fatal("no send button box")
+	}
+	if pill.Center().Y <= title.Center().Y+title.H {
+		t.Fatalf("model pill (y=%.1f) should sit in the dock below the title bar (title y=%.1f h=%.1f)",
+			pill.Center().Y, title.Y, title.H)
+	}
+	if pill.X+pill.W > send.X+0.5 {
+		t.Fatalf("model pill right edge %.1f should be left of send left edge %.1f", pill.X+pill.W, send.X)
+	}
+	if d := pill.Center().Y - send.Center().Y; d < -4 || d > 4 {
+		t.Fatalf("model pill and send are not on the same row: dy=%.1f", d)
+	}
+
+	// Without a model the pill falls back to 模型.
+	a.modelName.Set("")
+	tt.Frame()
+	if !tt.HasExactText("模型") {
+		t.Fatalf("pill without a model lacks the 模型 fallback: %q", tt.Texts())
+	}
+}
+
+func TestProtoModelSheet(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("chat")
+	a.sessionTitle.Set("My chat")
+	a.modelName.Set("Fast")
+	a.modelCur.Set("m1")
+	a.models.Set([]remoteclient.ModelInfo{
+		{ID: "m1", Name: "Fast", Model: "fast-1", Active: true},
+		{ID: "m2", Name: "Smart", Model: "smart-1"},
+	})
+	a.modelOpen.Set(true)
+	tt := newTestWindow(t, a)
+	tt.Frame()
+
+	for _, want := range []string{
+		"选择模型",
+		"仅影响当前会话 · 从下一回合生效",
+		"Fast", "Smart", "fast-1", "smart-1", "当前",
+		"其他模型…（在桌面端 设置 › 模型 添加）",
+		"运行中切换会排到下一回合，不打断当前回合与已发出的审批；模型列表来自桌面端已配置的条目，密钥不会下发到手机。",
+		"关闭",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("model sheet lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatalf("click 关闭: %v", err)
+	}
+	tt.Frame()
+	if a.modelOpen.Peek() {
+		t.Fatal("关闭 did not close the model sheet")
+	}
+}
+
+func TestProtoSettingsTabs(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("sessions")
+	a.deviceLine.Set("我的手机 · d1")
+	a.fpLabel.Set("AA:BB")
+	a.openSettings()
+	tt := newTestWindow(t, a)
+	tt.Frame()
+
+	for _, want := range []string{
+		"设置", "完成", "通用", "模型", "安全", "用量",
+		"外观", "跟随系统", "浅色", "深色",
+		"当前设备", "设备：我的手机 · d1", "证书指纹：AA:BB",
+		"工作区", "远程工作区 · 只读",
+		"手机端只读展示桌面端的远程工作区；切换工作区、工作树与文件改动请在桌面端操作。",
+		"修改地址/重新配对", "移除本设备",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("general tab lacks %q: %q", want, tt.Texts())
+		}
+	}
+
+	// Appearance applies at once and is saved for the next run.
+	if err := tt.Click("外观 深色"); err != nil {
+		t.Fatalf("click 外观 深色: %v", err)
+	}
+	tt.Frame()
+	if a.theme.Peek() != "dark" || a.save.Theme != "dark" || themeSource(a.theme.Peek()) != mygo.ThemeDark {
+		t.Fatalf("dark choice: theme=%q saved=%q", a.theme.Peek(), a.save.Theme)
+	}
+	b := newApp()
+	b.loadState()
+	if b.theme.Peek() != "dark" || themeSource(b.theme.Peek()) != mygo.ThemeDark {
+		t.Fatalf("reloaded theme = %q, want dark", b.theme.Peek())
+	}
+	if err := tt.Click("外观 浅色"); err != nil {
+		t.Fatalf("click 外观 浅色: %v", err)
+	}
+	tt.Frame()
+	if a.theme.Peek() != "light" || a.save.Theme != "light" {
+		t.Fatalf("light choice: theme=%q saved=%q", a.theme.Peek(), a.save.Theme)
+	}
+	if err := tt.Click("外观 跟随系统"); err != nil {
+		t.Fatalf("click 外观 跟随系统: %v", err)
+	}
+	tt.Frame()
+	if a.theme.Peek() != "system" || a.save.Theme != "" || themeSource(a.theme.Peek()) != mygo.ThemeSystem {
+		t.Fatalf("system choice: theme=%q saved=%q", a.theme.Peek(), a.save.Theme)
+	}
+
+	// Model tab: read-only list of the desktop's models and how to switch.
+	a.modelName.Set("Fast")
+	a.modelCur.Set("m1")
+	a.models.Set([]remoteclient.ModelInfo{
+		{ID: "m1", Name: "Fast", Model: "fast-1", Active: true},
+		{ID: "m2", Name: "Smart", Model: "smart-1"},
+	})
+	if err := tt.Click("页签模型"); err != nil {
+		t.Fatalf("click 页签模型: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{
+		"当前会话的模型", "当前模型：Fast", "Fast", "Smart", "fast-1", "当前",
+		"仅影响当前会话 · 从下一回合生效；切换请在对话页发送键左侧的模型按钮中选择。",
+		"端点与密钥只在桌面端，不会下发到手机。",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("model tab lacks %q: %q", want, tt.Texts())
+		}
+	}
+	a.models.Set(nil)
+	tt.Frame()
+	if !tt.HasText("桌面端没有配置可选模型。") {
+		t.Fatalf("empty model tab lacks its note: %q", tt.Texts())
+	}
+
+	// Security tab: red lines and the fixed tool whitelist, all read-only.
+	if err := tt.Click("页签安全"); err != nil {
+		t.Fatalf("click 页签安全: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{
+		"审批", "审批模式由桌面端决定，手机端不能修改。", "远程审批没有「记住允许」",
+		"写入与桌面控制", "受桌面端审批、红线与 OS 沙箱约束；手机端只发起请求。",
+		"远程工具白名单", "端点与密钥只在桌面端。",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("security tab lacks %q: %q", want, tt.Texts())
+		}
+	}
+	for _, name := range remoteToolWhitelist {
+		if !tt.HasExactText(name) {
+			t.Fatalf("security tab lacks whitelisted tool %q: %q", name, tt.Texts())
+		}
+	}
+	for _, banned := range []string{"允许一次", "记住允许", "审批模式：", "工作树"} {
+		if tt.HasExactText(banned) {
+			t.Fatalf("security tab shows a control it must not: %q", banned)
+		}
+	}
+
+	// Usage tab: no estimated numbers.
+	if err := tt.Click("页签用量"); err != nil {
+		t.Fatalf("click 页签用量: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{
+		"用量统计", "远程用量统计尚未接入，手机端不显示估算数字。", "真实用量请回桌面端查看。",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("usage tab lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("完成"); err != nil {
+		t.Fatalf("click 完成: %v", err)
+	}
+	tt.Frame()
+	if a.settingsOpen.Peek() {
+		t.Fatal("完成 did not close the settings dialog")
+	}
+	if tt.HasText("页签通用") {
+		t.Fatalf("the closed settings dialog is still drawn: %q", tt.Texts())
+	}
+}
+
+func TestCloseOverlaysClosesSettings(t *testing.T) {
+	a := newApp()
+	a.settingsOpen.Set(true)
+	a.modelOpen.Set(true)
+	a.rmOpen.Set(true)
+	a.errOpen.Set(true)
+	a.closeOverlays()
+	if a.settingsOpen.Peek() || a.modelOpen.Peek() || a.rmOpen.Peek() || a.errOpen.Peek() {
+		t.Fatalf("closeOverlays left an overlay open: settings=%v model=%v rm=%v err=%v",
+			a.settingsOpen.Peek(), a.modelOpen.Peek(), a.rmOpen.Peek(), a.errOpen.Peek())
+	}
+}

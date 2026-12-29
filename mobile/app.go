@@ -128,6 +128,8 @@ type app struct {
 	deviceLine *ui.Signal[string]
 	refreshing *ui.Signal[bool]
 	query      *ui.Signal[string]
+	// filter is the chat list filter chip: all, running, or waiting.
+	filter *ui.Signal[string]
 	// foldedGroups holds the date headings of the chat list the person
 	// folded; it lives as long as the app, not across runs.
 	foldedGroups *ui.Signal[map[string]bool]
@@ -168,6 +170,9 @@ type app struct {
 	errSig  *ui.Signal[*errInfo]
 	rmOpen  *ui.Signal[bool]
 	rmBusy  *ui.Signal[bool]
+	// Settings dialog: the four tabs of the phone's read-mostly settings.
+	settingsOpen *ui.Signal[bool]
+	settingsTab  *ui.Signal[string]
 
 	// Screen scanning.
 	scan     *scanState
@@ -177,6 +182,10 @@ type app struct {
 	lastPrompt      string
 	pendingUserEcho string
 	turnErrored     bool
+	// turnText is the running turn's whole reply text as last delivered by
+	// text_delta: the runtime accumulates it across the turn's tool steps,
+	// so the phone keeps the cursor to show only the new part after a tool.
+	turnText string
 
 	// Follow generation: each navigation or new send bumps it so updates
 	// posted by an old stream are dropped.
@@ -215,6 +224,7 @@ func newApp() *app {
 		deviceLine:    ui.NewSignal(""),
 		refreshing:    ui.NewSignal(false),
 		query:         ui.NewSignal(""),
+		filter:        ui.NewSignal("all"),
 		foldedGroups:  ui.NewSignalFunc[map[string]bool](nil, nil),
 		md: &markdown.Options{
 			Theme:    &markdown.Theme{FontSize: 14},
@@ -248,6 +258,8 @@ func newApp() *app {
 		errSig:       ui.NewSignal[*errInfo](nil),
 		rmOpen:       ui.NewSignal(false),
 		rmBusy:       ui.NewSignal(false),
+		settingsOpen: ui.NewSignal(false),
+		settingsTab:  ui.NewSignal("general"),
 		scan:         newScanState(),
 		scanNote:     ui.NewSignal(""),
 	}
@@ -344,10 +356,19 @@ func (a *app) cycleTheme() {
 	case "dark":
 		next = "system"
 	}
-	a.theme.Set(next)
+	a.setTheme(next)
+}
+
+// setTheme picks an appearance (system, light, dark), applies it and saves
+// the choice beside the pairing.
+func (a *app) setTheme(mode string) {
+	if mode != "light" && mode != "dark" {
+		mode = "system"
+	}
+	a.theme.Set(mode)
 	a.save.Theme = ""
-	if next != "system" {
-		a.save.Theme = next
+	if mode != "system" {
+		a.save.Theme = mode
 	}
 	a.applyTheme()
 	a.persistState()
@@ -411,6 +432,7 @@ func (a *app) closeOverlays() {
 	a.errSig.Set(nil)
 	a.rmOpen.Set(false)
 	a.modelOpen.Set(false)
+	a.settingsOpen.Set(false)
 }
 
 // fail shows an error from a background call: a revoked token goes back to

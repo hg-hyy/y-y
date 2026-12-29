@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"yy/internal/audit"
-	"yy/internal/remoteclient"
 	"yy/internal/shown"
 	"yy/internal/ui/kit"
 )
@@ -23,131 +22,30 @@ func lineText(ln chatLine) string {
 	return ln.text
 }
 
-// sessionsView lists the chats of the remote workspace, grouped by the day
-// they were last updated with a tappable heading that folds and unfolds
-// each day, plus a search field, pull to refresh, and the ways to re-pair
-// or remove this device.
-func (a *app) sessionsView() {
-	// Typing a search opens every day, so a match is never hidden inside a
-	// folded group; the person can fold days again while searching.
-	ui.Watch(func() string { return strings.TrimSpace(a.query.Get()) }, func(q, prev string) {
-		if q != "" && prev == "" {
-			a.foldedGroups.Set(nil)
-		}
-	})
-	ui.Column().Style(fillStyle, s.Padding(16, 14, 16, 16), s.Gap(10)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.Text("会话").Style(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
-			ui.Spacer()
-			a.themeButton()
-			ui.Button("新对话").OnClick(a.startNewChat)
-			ui.Button("刷新").OnClick(a.refreshSessions)
-		})
-		ui.Text(func() string { return a.deviceLine.Get() }).Style(mutedText)
-		search := ui.TextInput(a.query)
-		search.Placeholder("搜索会话")
-		search.Label("搜索会话")
-		search.Style(s.Width(s.Fill), s.Height(36), s.Padding(6, 10), s.Radius(9),
-			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.FontSize(13.5), s.TextColor(s.Palette.Text))
-		ui.Dynamic(func() {
-			if txt := a.status.Get(); txt != "" {
-				ui.Text(txt).Style(mutedText)
-			}
-		})
-		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).PullToRefresh(a.refreshing, a.refreshSessions).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				ui.Dynamic(func() {
-					ss := a.visibleSessions()
-					if len(a.sessions.Get()) == 0 {
-						ui.Text("还没有会话。在电脑上发一条消息后，这里会出现；也可以点「新对话」直接开始，或下拉刷新。").Style(mutedText)
-						return
-					}
-					if len(ss) == 0 {
-						ui.Text("没有匹配的会话。").Style(mutedText)
-						return
-					}
-					busy := a.turnBusy.Get()
-					cur := a.sessionID.Get()
-					folded := a.foldedGroups.Get()
-					for _, g := range groupSessions(ss, time.Now()) {
-						g := g
-						closed := folded[g.Key]
-						ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-							a.dateHeader(g, closed)
-							if closed {
-								return
-							}
-							for _, item := range g.Items {
-								item := item
-								a.sessionCard(item, busy, cur)
-							}
-						})
-					}
-				})
+// chatView shows one chat: the title bar, messages, pending approval and
+// question cards, the live status and the composer dock whose model pill
+// sits immediately left of send.
+func (a *app) chatView() {
+	ui.Column().Style(fillStyle, s.Background(s.Palette.Background)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(12, 12, 8, 12)).Children(func() {
+			ui.ButtonBase().Label("返回会话").OnClick(a.backToSessions).
+				Style(s.Width(38), s.Height(38), s.Shrink(0), s.Radius(11), s.Align(s.Center), s.Justify(s.Center),
+					s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					s.Cursor(s.CursorPointer)).Children(func() {
+				ui.Icon(kit.ChevronLeftIcon).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted))
+			})
+			ui.Text(func() string { return a.sessionTitle.Get() }).Style(s.FontSize(15), s.FontWeight(s.Semibold),
+				s.TextColor(s.Palette.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
+			ui.ButtonBase().Label("看桌面").OnClick(a.lookAtDesktop).
+				Style(s.Height(34), s.Padding(0, 10), s.Shrink(0), s.Radius(10), s.Align(s.Center), s.Justify(s.Center), s.Gap(5),
+					s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					s.Cursor(s.CursorPointer)).Children(func() {
+				ui.Icon(kit.FolderIcon).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text("桌面").Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text))
 			})
 		})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			ui.Button("修改地址/重新配对").OnClick(a.reconnectForm).Style(s.Grow(1), s.Height(40), s.Radius(10),
-				s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.Text))
-			ui.Button("移除本设备").OnClick(a.requestRemove).Style(s.Grow(1), s.Height(40), s.Radius(10),
-				s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.Danger))
-		})
-	})
-}
-
-// dateHeader is the tappable date heading of the chat list: tapping it
-// folds or unfolds that day's chats, the chevron says which way the next
-// tap goes, and the count stays visible while the day is folded.
-func (a *app) dateHeader(g sessionGroup, closed bool) {
-	ui.ButtonBase().Label("切换 "+g.Label).OnClick(func() { a.toggleSessionGroup(g.Key) }).
-		Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 6), s.Radius(8), s.Align(s.Center), s.Justify(s.Start), s.Gap(5),
-			s.Background(s.Transparent), s.Cursor(s.CursorPointer)).
-		Children(func() {
-			ui.Icon(func() *ui.SVG {
-				if closed {
-					return kit.ChevronRightIcon
-				}
-				return kit.ChevronDownIcon
-			}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-			ui.Text(g.Label).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
-			ui.Spacer()
-			ui.Text(itoa(len(g.Items))).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
-		})
-}
-
-// sessionCard is one chat row of the list: its title, a running mark when
-// the chat is the one on screen and still working, and its updated time
-// and turn count.
-func (a *app) sessionCard(item remoteclient.Session, busy bool, cur string) {
-	ui.Column().Style(cardStyle, s.Hover(s.Background(s.Palette.SurfaceHover))).
-		OnClick(func() { a.openSession(item) }).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.Text(item.Title).Style(s.FontSize(15), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.Grow(1))
-			if busy && cur == item.ID {
-				ui.Text("运行中").Style(s.FontSize(11.5), s.TextColor(s.Palette.Accent))
-			}
-		})
-		meta := strings.TrimSpace(item.Updated + " · " + remoteclient.FormatTurns(item.Turns))
-		if meta != "" {
-			ui.Text(meta).Style(mutedText)
-		}
-	})
-}
-
-// chatView shows one chat: the model picker, messages, pending approval and
-// question cards, the live status, the desktop preview and the composer.
-func (a *app) chatView() {
-	ui.Column().Style(fillStyle, s.Padding(12, 10, 12, 12), s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-			ui.Button("‹ 会话").OnClick(a.backToSessions)
-			ui.Text(func() string { return a.sessionTitle.Get() }).Style(s.FontSize(16), s.FontWeight(s.Semibold),
-				s.TextColor(s.Palette.Text), s.Grow(1), s.MaxLines(1))
-			ui.Button(func() string { return a.modelButtonLabel() }).OnClick(a.openModelPicker)
-			ui.Button("看桌面").OnClick(a.lookAtDesktop)
-		})
 		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).FollowEnd().Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(2, 4)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(2, 14)).Children(func() {
 				ui.Dynamic(func() {
 					lines := a.lines.Get()
 					for i, ln := range lines {
@@ -175,23 +73,41 @@ func (a *app) chatView() {
 		})
 		a.approvalCard()
 		a.askCard()
-		a.statusBar()
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-			in := ui.TextInput(a.draft)
-			in.Placeholder("发消息…")
-			in.Label("消息")
-			in.ReturnKey(ui.ReturnSend)
-			in.OnSubmit(a.send)
-			in.Style(s.Width(s.Fill), s.Grow(1), s.Height(42), s.Padding(8, 12), s.Radius(12),
-				s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-				s.FontSize(15), s.TextColor(s.Palette.Text))
-			// KeepFocus keeps the composer focused while the button is
-			// pressed: the soft keyboard stays up, the layout does not
-			// shift, and the first tap sends instead of only closing the
-			// keyboard.
-			ui.PrimaryButton("发送").Disabled(func() bool { return a.turnBusy.Get() }).OnClick(a.send).
-				Style(s.Height(42), s.Padding(12, 16), s.Radius(12)).KeepFocus()
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8, 12, 8, 12), s.Radius(18),
+			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+			a.statusBar()
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+				in := ui.TextInput(a.draft)
+				in.Placeholder("给 yy 发消息…")
+				in.Label("消息")
+				in.ReturnKey(ui.ReturnSend)
+				in.OnSubmit(a.send)
+				in.Style(s.Grow(1), s.MinWidth(0), s.Height(42), s.Padding(8, 12), s.Radius(12),
+					s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					s.FontSize(15), s.TextColor(s.Palette.Text))
+				a.modelPill()
+				// KeepFocus keeps the composer focused while the button is
+				// pressed: the soft keyboard stays up, the layout does not
+				// shift, and the first tap sends instead of only closing the
+				// keyboard.
+				ui.PrimaryButton("发送").Disabled(func() bool { return a.turnBusy.Get() }).OnClick(a.send).
+					Style(s.Height(42), s.Padding(12, 16), s.Radius(12)).KeepFocus()
+			})
 		})
+	})
+}
+
+// modelPill is the model entry in the composer dock, immediately left of
+// send like yy desktop and the web page. Tapping it opens the model sheet.
+func (a *app) modelPill() {
+	ui.ButtonBase().Label(func() string { return a.modelButtonLabel() }).OnClick(a.openModelPicker).
+		Style(s.Height(38), s.Padding(0, 9), s.Radius(10), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(4),
+			s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Cursor(s.CursorPointer)).Children(func() {
+		ui.Icon(kit.AssistantIcon).Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
+		ui.Text(func() string { return a.modelButtonLabel() }).Style(s.FontSize(11.5), s.FontWeight(s.Medium),
+			s.TextColor(s.Palette.Text), s.MaxLines(1))
+		ui.Icon(kit.ChevronDownIcon).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 	})
 }
 

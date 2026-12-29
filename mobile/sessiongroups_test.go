@@ -117,7 +117,9 @@ func TestSessionListGroupsByDayAndFolds(t *testing.T) {
 	}
 	a.query.Set("Today")
 	tt.Frame()
-	if !tt.HasText("Today chat") {
+	// The matching title is rendered as highlighted segments, so the query
+	// match shows up as its own text node while the rest of the title follows.
+	if !tt.HasText("Today") || !tt.HasText(" chat") || !tt.HasText("匹配 1 个会话") {
 		t.Fatalf("a search left the matching chat folded away: %q", tt.Texts())
 	}
 	if tt.HasText("Yesterday chat") {

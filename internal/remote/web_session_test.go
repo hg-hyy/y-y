@@ -50,3 +50,67 @@ console.log("ok");
 		t.Fatalf("session.js checks failed: %v\n%s", err, out)
 	}
 }
+
+// TestWebSessionListAndThemeHelpers runs the sidebar helpers in web/session.js
+// in node: title filtering, status filters, highlight runs, day grouping
+// (今天 / 昨天 / older / undated last) and the appearance preference cycle the
+// web page and its settings modal rely on.
+func TestWebSessionListAndThemeHelpers(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	js, err := os.ReadFile(filepath.Join("web", "session.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(js) + `
+const assert = require("assert");
+const now = new Date(2026, 11, 29, 21, 0, 0);
+const list = [
+  { id: "a", title: "修复登录接口 504", updated: "2026-12-29 20:01", state: "running" },
+  { id: "b", title: "整理发布说明", updated: "2026-12-29 19:42", state: "idle" },
+  { id: "c", title: "登录回归", updated: "2026-12-28 21:30", state: "waiting" },
+  { id: "d", title: "旧会话", updated: "2026-12-20 10:00", state: "idle" },
+  { id: "e", title: "没有日期", updated: "", state: "idle" }
+];
+assert.deepStrictEqual(filterSessions(list, "登录", "all").map(s => s.id), ["a", "c"]);
+assert.deepStrictEqual(filterSessions(list, "", "running").map(s => s.id), ["a"]);
+assert.deepStrictEqual(filterSessions(list, "", "waiting").map(s => s.id), ["c"]);
+assert.deepStrictEqual(filterSessions(list, "  登录  ", "waiting").map(s => s.id), ["c"]);
+assert.strictEqual(filterSessions(list, "", "all").length, 5);
+assert.strictEqual(filterSessions(list, "不存在", "all").length, 0);
+assert.deepStrictEqual(highlightParts("修复登录接口 504", "登录"), [
+  { text: "修复", hit: false }, { text: "登录", hit: true }, { text: "接口 504", hit: false }
+]);
+assert.deepStrictEqual(highlightParts("Abc abc", "ABC"), [
+  { text: "Abc", hit: true }, { text: " ", hit: false }, { text: "abc", hit: true }
+]);
+assert.deepStrictEqual(highlightParts("无命中", "x"), [{ text: "无命中", hit: false }]);
+assert.deepStrictEqual(highlightParts("任意", ""), [{ text: "任意", hit: false }]);
+assert.strictEqual(parseSessionUpdated("2026-12-29 20:01").getTime(), new Date(2026, 11, 29, 20, 1, 0).getTime());
+assert.strictEqual(parseSessionUpdated("2026-12-29").getTime(), new Date(2026, 11, 29, 0, 0, 0).getTime());
+assert.strictEqual(parseSessionUpdated("not a date"), null);
+assert.strictEqual(parseSessionUpdated(""), null);
+const groups = groupSessionsByDay(list, now);
+assert.deepStrictEqual(groups.map(g => g.label), ["今天", "昨天", "12-20", "更早"]);
+assert.deepStrictEqual(groups[0].items.map(s => s.id), ["a", "b"]);
+assert.deepStrictEqual(groups[1].items.map(s => s.id), ["c"]);
+assert.deepStrictEqual(groups[3].items.map(s => s.id), ["e"]);
+assert.strictEqual(dayLabelOf("2026-12-29", now), "今天");
+assert.strictEqual(dayLabelOf("2026-12-28", now), "昨天");
+assert.strictEqual(dayLabelOf("", now), "更早");
+assert.strictEqual(resolveTheme("system", true), "dark");
+assert.strictEqual(resolveTheme("system", false), "light");
+assert.strictEqual(resolveTheme("light", true), "light");
+assert.strictEqual(resolveTheme("dark", false), "dark");
+assert.strictEqual(nextThemePref("system"), "light");
+assert.strictEqual(nextThemePref("light"), "dark");
+assert.strictEqual(nextThemePref("dark"), "system");
+console.log("ok");
+`
+	out, err := exec.Command(node, "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("session.js list/theme checks failed: %v\n%s", err, out)
+	}
+}

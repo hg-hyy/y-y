@@ -38,6 +38,7 @@ func (a *app) view() {
 		a.errDialog()
 		a.removeDialog()
 		a.modelDialog()
+		a.settingsDialog()
 	})
 }
 
@@ -200,51 +201,93 @@ func (a *app) removeDialog() {
 	})
 }
 
-// modelDialog is the model picker: the desktop's configured models for the
+// modelDialog is the model sheet: the desktop's configured models for the
 // chat on screen, which one is current, and a retry when the list failed.
+// It opens from the model pill in the composer dock, left of send.
 func (a *app) modelDialog() {
 	ui.Dialog(a.modelOpen, func(panel ui.Element) {
-		ui.Text("选择模型").Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
-		ui.Dynamic(func() {
-			if a.modelLoading.Get() && len(a.models.Get()) == 0 {
-				ui.Text("正在读取模型…").Style(mutedText)
-			}
-			if errMsg := a.modelErr.Get(); errMsg != "" {
-				ui.Text("读取模型失败："+errMsg).Style(s.FontSize(12.5), s.TextColor(s.Palette.Danger))
-				c := a.client()
-				if c != nil {
-					ui.Button("重试").OnClick(func() { a.loadModels(c, a.sessionID.Peek(), a.gen.Load()) }).
-						Style(s.Height(36), s.Padding(10, 14), s.Radius(9))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+				ui.Row().Style(s.Width(30), s.Height(30), s.Shrink(0), s.Radius(9), s.Background(s.Palette.Background),
+					s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Icon(kit.AssistantIcon).Style(s.FontSize(15), s.TextColor(s.Palette.Accent))
+				})
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+					ui.Text("选择模型").Style(s.FontSize(15.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+					ui.Text("仅影响当前会话 · 从下一回合生效").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				})
+			})
+			ui.Dynamic(func() {
+				if a.modelLoading.Get() && len(a.models.Get()) == 0 {
+					ui.Text("正在读取模型…").Style(mutedText)
 				}
-			}
-			ms := a.models.Get()
-			cur := a.modelCur.Get()
-			if len(ms) == 0 && !a.modelLoading.Get() && a.modelErr.Get() == "" {
-				ui.Text("桌面端没有配置可选模型。").Style(mutedText)
-			}
-			for _, m := range ms {
-				m := m
-				ui.Column().Style(cardStyle).Children(func() {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-						label := modelLabel(m)
-						ui.Button(label).Disabled(func() bool { return a.modelBusy.Get() }).
-							OnClick(func() { a.pickModel(m.ID) }).
-							Style(s.Height(36), s.Padding(8, 12), s.Radius(8),
-								s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.Text))
-						if m.ID == cur || m.Active && cur == "" {
-							ui.Text("当前").Style(s.FontSize(11.5), s.TextColor(s.Palette.Accent))
+				if errMsg := a.modelErr.Get(); errMsg != "" {
+					ui.Text("读取模型失败："+errMsg).Style(s.FontSize(12.5), s.TextColor(s.Palette.Danger))
+					c := a.client()
+					if c != nil {
+						ui.Button("重试").OnClick(func() { a.loadModels(c, a.sessionID.Peek(), a.gen.Load()) }).
+							Style(s.Height(36), s.Padding(10, 14), s.Radius(9))
+					}
+				}
+				ms := a.models.Get()
+				cur := a.modelCur.Get()
+				if len(ms) == 0 && !a.modelLoading.Get() && a.modelErr.Get() == "" {
+					ui.Text("桌面端没有配置可选模型。").Style(mutedText)
+				}
+				for _, m := range ms {
+					m := m
+					current := m.ID == cur || m.Active && cur == ""
+					ui.ButtonBase().Label(modelLabel(m)).Disabled(func() bool { return a.modelBusy.Get() }).
+						OnClick(func() { a.pickModel(m.ID) }).
+						Style(s.Width(s.Fill), s.Height(46), s.Padding(0, 12), s.Radius(12),
+							s.Align(s.Center), s.Justify(s.Start), s.Gap(10),
+							s.Background(func() s.Color {
+								if current {
+									return s.Palette.Background
+								}
+								return s.Palette.Surface
+							}),
+							s.BorderWidth(1), s.BorderColor(func() s.Color {
+								if current {
+									return s.Palette.Accent
+								}
+								return s.Palette.Border
+							}), s.Cursor(s.CursorPointer)).Children(func() {
+						ui.Row().Style(s.Width(18), s.Height(18), s.Shrink(0), s.Radius(9), s.Align(s.Center), s.Justify(s.Center),
+							s.BorderWidth(1.5), s.BorderColor(func() s.Color {
+								if current {
+									return s.Palette.Accent
+								}
+								return s.Palette.TextMuted
+							}), s.Background(func() s.Color {
+								if current {
+									return s.Palette.Accent
+								}
+								return s.Transparent
+							})).Children(func() {
+							if current {
+								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.AccentText))
+							}
+						})
+						ui.Text(modelLabel(m)).Style(s.FontSize(13.5), s.FontWeight(s.Medium), s.Grow(1), s.MinWidth(0),
+							s.MaxLines(1), s.TextColor(s.Palette.Text))
+						if m.Model != "" {
+							ui.Text(m.Model).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+						}
+						if current {
+							ui.Text("当前").Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(s.Palette.Accent))
 						}
 					})
-					if m.Model != "" {
-						ui.Text(m.Model).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
-					}
-				})
-			}
-		})
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-			ui.Button("关闭").OnClick(func() { a.modelOpen.Set(false) }).
-				Style(s.Height(38), s.Padding(10, 14), s.Radius(9),
-					s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.Text))
+				}
+			})
+			ui.Text("其他模型…（在桌面端 设置 › 模型 添加）").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text("运行中切换会排到下一回合，不打断当前回合与已发出的审批；模型列表来自桌面端已配置的条目，密钥不会下发到手机。").
+				Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+				ui.Button("关闭").OnClick(func() { a.modelOpen.Set(false) }).
+					Style(s.Height(38), s.Padding(10, 14), s.Radius(9),
+						s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.Text))
+			})
 		})
 	})
 }

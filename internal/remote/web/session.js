@@ -109,3 +109,104 @@ function cleanAssistantText(t) {
   if (k >= 0) t = trimRightSpace(t.slice(0, k));
   return trimSpace(t);
 }
+
+// ---- Session list, search, day grouping and theme (pure helpers) ----
+//
+// These back the web prototype's sidebar: title filtering, hit highlighting,
+// day groups, status filters and the appearance preference. They are kept
+// here, free of DOM access, so the node tests can run them directly.
+
+function normalizeQuery(q) { return (q || "").trim().toLowerCase(); }
+
+// filterSessions keeps the sessions matching the query (case-insensitive
+// title match) and the state filter: "all", "running" or "waiting".
+function filterSessions(list, query, filter) {
+  var q = normalizeQuery(query);
+  return (list || []).filter(function (s) {
+    if (filter === "running" && s.state !== "running") return false;
+    if (filter === "waiting" && s.state !== "waiting") return false;
+    if (!q) return true;
+    return (s.title || "").toLowerCase().indexOf(q) >= 0;
+  });
+}
+
+// highlightParts splits text into runs, marking the case-insensitive
+// occurrences of query so the view can wrap them in a highlight span
+// without touching HTML strings.
+function highlightParts(text, query) {
+  text = text || "";
+  var q = (query || "").trim();
+  if (!q) return [{ text: text, hit: false }];
+  var low = text.toLowerCase(), ql = q.toLowerCase(), out = [], i = 0;
+  for (;;) {
+    var j = low.indexOf(ql, i);
+    if (j < 0) break;
+    if (j > i) out.push({ text: text.slice(i, j), hit: false });
+    out.push({ text: text.slice(j, j + q.length), hit: true });
+    i = j + q.length;
+  }
+  if (i < text.length) out.push({ text: text.slice(i), hit: false });
+  return out.length ? out : [{ text: text, hit: false }];
+}
+
+// parseSessionUpdated reads the desktop's "2006-01-02 15:04" stamp (also
+// accepting seconds or a bare date) as a local Date, or null.
+function parseSessionUpdated(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec((s || "").trim());
+  if (!m) return null;
+  return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+}
+
+function sessionDayKey(s, now) {
+  var d = parseSessionUpdated(s.updated);
+  if (!d) return "";
+  return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+}
+
+function dayKeyOf(d) {
+  return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+}
+
+function dayLabelOf(key, now) {
+  if (!key) return "更早";
+  if (key === dayKeyOf(now)) return "今天";
+  var y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (key === dayKeyOf(y)) return "昨天";
+  return key.slice(5);
+}
+
+// groupSessionsByDay groups sessions by the day they were last updated:
+// 今天 and 昨天 first, then newer days, and sessions without a readable
+// stamp last under 更早; the desktop's order is kept inside a day.
+function groupSessionsByDay(list, now) {
+  now = now || new Date();
+  var at = {}, groups = [];
+  (list || []).forEach(function (s) {
+    var key = sessionDayKey(s, now);
+    if (!(key in at)) {
+      at[key] = groups.length;
+      groups.push({ key: key, label: dayLabelOf(key, now), items: [] });
+    }
+    groups[at[key]].items.push(s);
+  });
+  groups.sort(function (a, b) {
+    if (a.key === "" || b.key === "") return a.key === "" ? 1 : -1;
+    return a.key < b.key ? 1 : a.key > b.key ? -1 : 0;
+  });
+  return groups;
+}
+
+// resolveTheme turns the stored appearance preference into the theme the
+// page paints: "system" follows the operating system's dark preference.
+function resolveTheme(pref, systemDark) {
+  if (pref === "light" || pref === "dark") return pref;
+  return systemDark ? "dark" : "light";
+}
+
+// nextThemePref cycles the appearance: system -> light -> dark -> system,
+// the same order as the phone app's appearance button.
+function nextThemePref(pref) {
+  if (pref === "system") return "light";
+  if (pref === "light") return "dark";
+  return "system";
+}

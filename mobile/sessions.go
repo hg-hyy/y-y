@@ -164,6 +164,7 @@ func (a *app) openSession(sess remoteclient.Session) {
 	a.shot.Set(nil)
 	a.shotNote.Set("")
 	a.streaming = false
+	a.turnText = ""
 	a.turnErrored = false
 	a.pendingUserEcho = ""
 	a.turnBusy.Set(false)
@@ -219,6 +220,8 @@ func (a *app) loadTranscript(c *remoteclient.Client, sid string, gen int64, star
 			return
 		}
 		a.lines.Set(linesFromMessages(msgs))
+		a.streaming = false
+		a.turnText = ""
 		a.status.Set("")
 		if startFollow {
 			a.startFollowFor(c, sid, "", gen)
@@ -254,6 +257,8 @@ func (a *app) reloadTranscript(gen int64, c *remoteclient.Client, sid string) {
 				return
 			}
 			a.lines.Set(mergeTranscriptLines(a.lines.Peek(), linesFromMessages(msgs)))
+			a.streaming = false
+			a.turnText = ""
 		})
 	}()
 }
@@ -303,6 +308,7 @@ func (a *app) backToSessions() {
 	a.shot.Set(nil)
 	a.shotNote.Set("")
 	a.streaming = false
+	a.turnText = ""
 	a.pendingUserEcho = ""
 	a.turnBusy.Set(false)
 	a.status.Set("")
@@ -328,6 +334,7 @@ func (a *app) startNewChat() {
 	a.shot.Set(nil)
 	a.shotNote.Set("")
 	a.streaming = false
+	a.turnText = ""
 	a.turnErrored = false
 	a.pendingUserEcho = ""
 	a.turnBusy.Set(false)
@@ -339,22 +346,55 @@ func (a *app) startNewChat() {
 	}
 }
 
-// visibleSessions filters the chat list by the search text.
+// visibleSessions filters the chat list by the search text and the status
+// filter chip.
 func (a *app) visibleSessions() []remoteclient.Session {
-	ss := a.sessions.Peek()
-	q := a.query.Peek()
-	if q == "" {
-		return ss
-	}
-	q = strings.ToLower(strings.TrimSpace(q))
-	if q == "" {
-		return ss
-	}
-	var out []remoteclient.Session
+	ss := a.sessions.Get()
+	q := strings.ToLower(strings.TrimSpace(a.query.Get()))
+	f := a.filter.Get()
+	out := make([]remoteclient.Session, 0, len(ss))
 	for _, s := range ss {
-		if strings.Contains(strings.ToLower(s.Title), q) {
-			out = append(out, s)
+		if q != "" && !strings.Contains(strings.ToLower(s.Title), q) {
+			continue
 		}
+		if f == "running" && a.sessionStatus(s) != "run" {
+			continue
+		}
+		if f == "waiting" && a.sessionStatus(s) != "wait" {
+			continue
+		}
+		out = append(out, s)
 	}
 	return out
+}
+
+// sessionStatus is the live badge of one chat in the list: run while the
+// chat on screen is working, wait while it holds an approval or question,
+// and empty otherwise. The list tool carries only id, title, time and turn
+// count, so only the chat the phone is following can be marked.
+func (a *app) sessionStatus(s remoteclient.Session) string {
+	if s.ID == "" || s.ID != a.sessionID.Get() {
+		return ""
+	}
+	if a.ap.Get() != nil || a.ask.Get() != nil {
+		return "wait"
+	}
+	if a.turnBusy.Get() {
+		return "run"
+	}
+	return ""
+}
+
+// sessionCounts is how many chats each filter chip shows.
+func (a *app) sessionCounts() (all, running, waiting int) {
+	ss := a.sessions.Get()
+	for _, s := range ss {
+		switch a.sessionStatus(s) {
+		case "run":
+			running++
+		case "wait":
+			waiting++
+		}
+	}
+	return len(ss), running, waiting
 }

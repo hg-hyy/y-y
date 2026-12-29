@@ -2,11 +2,12 @@
   "use strict";
   var store = window.localStorage;
   var KEY = "yy_remote_v1";
-  var state = { token: "", deviceId: "", name: "" };
+  var THEME_KEY = "yy_remote_theme";
+  var state = { token: "", deviceId: "", name: "", privJwk: null, pub: "" };
   try { Object.assign(state, JSON.parse(store.getItem(KEY) || "{}")); } catch (e) {}
 
   var $ = function (id) { return document.getElementById(id); };
-  var views = ["pair", "sessions", "chat", "device"];
+  var views = ["pair", "chat"];
   var currentSession = "";
   var currentTitle = "";
   var mcpSession = null;
@@ -16,6 +17,93 @@
   var streamAbort = null;
   var sessionAbort = null;
   var myTurns = {};
+  // turnText is the running turn's whole reply text as last delivered by
+  // text_delta: the runtime accumulates it across the turn's tool steps, so
+  // the page keeps the cursor to show only the new part after a tool call.
+  // streamText is what the reply bubble on screen holds.
+  var turnText = "";
+  var streamText = "";
+  var turnRunning = false;
+  var sending = false;
+  var sessions = [];
+  var sessionsErr = "";
+  var artifacts = [];
+  var models = [];
+  var modelCur = "";
+  var modelErr = "";
+  var autoOpen = true;
+  var themePref = "system";
+  try {
+    var savedTheme = store.getItem(THEME_KEY);
+    if (savedTheme === "light" || savedTheme === "dark" || savedTheme === "system") themePref = savedTheme;
+  } catch (e) {}
+  var themeBeforeSettings = null;
+  var systemDark = false;
+  try {
+    systemDark = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  } catch (e) {}
+  var settingsTab = "general";
+  var toastTimer = 0;
+
+  // ---- Small DOM helpers: everything is built with nodes and textContent,
+  // so the page CSP (script-src 'self'; style-src 'self') stays unchanged.
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function icon(name, cls) {
+    var ns = "http://www.w3.org/2000/svg";
+    var s = document.createElementNS(ns, "svg");
+    s.setAttribute("class", "ic" + (cls ? " " + cls : ""));
+    var u = document.createElementNS(ns, "use");
+    u.setAttribute("href", "#i-" + name);
+    s.appendChild(u);
+    return s;
+  }
+  function iconWrap(name, cls, wrapCls) {
+    var w = el("span", wrapCls);
+    w.appendChild(icon(name, cls));
+    return w;
+  }
+
+  function showToast(msg) {
+    var t = $("toast");
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.add("hidden"); }, 2200);
+  }
+
+  // ---- Theme: the appearance preference lives on this device only.
+  function applyTheme() {
+    var t = resolveTheme(themePref, systemDark);
+    document.documentElement.setAttribute("data-theme", t);
+    var ico = $("theme-ico");
+    if (ico) ico.setAttribute("href", t === "dark" ? "#i-sun" : "#i-moon");
+    Array.prototype.forEach.call(document.querySelectorAll("#set-theme button"), function (b) {
+      b.classList.toggle("on", b.dataset.setTheme === themePref);
+    });
+  }
+  function setThemePref(pref, persist) {
+    if (pref !== "system" && pref !== "light" && pref !== "dark") return;
+    themePref = pref;
+    if (persist) { try { store.setItem(THEME_KEY, pref); } catch (e) {} }
+    applyTheme();
+  }
+  function themeLabel(pref) {
+    if (pref === "light") return "浅色";
+    if (pref === "dark") return "深色";
+    return "跟随系统";
+  }
+  function cycleTheme() {
+    var next = nextThemePref(themePref);
+    setThemePref(next, true);
+    showToast("外观：" + themeLabel(next));
+  }
 
   function b64(buf) {
     var bytes = new Uint8Array(buf), s = "";
@@ -30,15 +118,65 @@
     return s;
   }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  function save() { store.setItem(KEY, JSON.stringify(state)); }
+  function save() { try { store.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  function shortID(id) { return id && id.length > 10 ? id.slice(0, 8) + "…" : (id || ""); }
 
+  // ---- Connection state and top-level view switching.
+  function setConn(kind, text) {
+    var c = $("conn");
+    if (!c) return;
+    c.classList.remove("idle", "busy", "warn");
+    c.classList.add(kind || "idle");
+    $("conn-text").textContent = text;
+  }
+  function updateStatus() {
+    if (!state.token) { setConn("idle", "未连接"); return; }
+    var pending = $("pending");
+    if (pending && pending.children.length) { setConn("warn", "等待你处理"); return; }
+    if (turnRunning) { setConn("busy", "运行中"); return; }
+    setConn("idle", "已连接");
+  }
+  function setHint(text) {
+    var h = $("chat-msg");
+    if (h) h.textContent = text || "";
+  }
+  function renderDevice() {
+    var name = state.name || "这台设备";
+    var id = state.deviceId || "";
+    if ($("device-name")) $("device-name").textContent = name;
+    if ($("device-meta")) $("device-meta").textContent = state.token ? ("已连接 · " + shortID(id)) : "未连接";
+    if ($("set-device-line")) $("set-device-line").textContent = state.token ? (name + " · " + id) : "未配对";
+  }
   function show(name) {
-    views.forEach(function (v) { $("view-" + v).classList.toggle("hidden", v !== name); });
-    Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
-      b.classList.toggle("active", b.dataset.tab === name);
+    views.forEach(function (v) {
+      var n = $("view-" + v);
+      if (n) n.classList.toggle("hidden", v !== name);
     });
-    if (name === "sessions") loadSessions();
-    if (name === "device") $("device-line").textContent = state.name + " · " + state.deviceId;
+    var paired = name === "chat";
+    ["sidebar", "inspector", "ws-btn", "ws-sep", "screen-btn", "settings-btn"].forEach(function (id) {
+      var n = $(id);
+      if (n) n.classList.toggle("hidden", !paired);
+    });
+    if (!paired) {
+      $("crumb-title").textContent = "连接电脑";
+      closeWsPop();
+      closeModelMenu();
+      closeSide();
+    } else {
+      $("crumb-title").textContent = currentTitle || "会话";
+    }
+  }
+  function closeSide() {
+    $("app").classList.remove("side-open");
+    syncScrim();
+  }
+  function openSide() {
+    $("app").classList.add("side-open");
+    syncScrim();
+  }
+  function syncScrim() {
+    var open = !$("ws-pop").classList.contains("hidden") || $("app").classList.contains("side-open");
+    $("scrim").classList.toggle("hidden", !open);
   }
 
   function authHeaders(extra) {
@@ -104,14 +242,30 @@
     return text;
   }
 
+  function stopSessionFollow() {
+    pollToken++;
+    if (sessionAbort) { try { sessionAbort.abort(); } catch (e) {} sessionAbort = null; }
+  }
+  function stopStream() {
+    if (streamAbort) { try { streamAbort.abort(); } catch (e) {} streamAbort = null; }
+  }
+
   function logout(msg) {
     // Keep the phone's key and name so pairing again is recognised as the
     // same device (the desktop updates its card instead of adding one).
     state = { token: "", deviceId: "", name: state.name || "", privJwk: state.privJwk || null, pub: state.pub || "" };
-    store.removeItem(KEY);
+    try { store.removeItem(KEY); } catch (e) {}
     mcpSession = null; mcpReady = null;
+    stopSessionFollow(); stopStream();
+    currentSession = ""; currentTitle = "";
+    sessions = []; models = []; modelCur = ""; modelErr = ""; artifacts = [];
+    turnRunning = false;
+    $("settings-modal").classList.add("hidden");
+    $("pending").textContent = "";
+    renderArtifacts(); renderDevice(); renderSessionList();
     $("pair-msg").textContent = msg || "";
     show("pair");
+    updateStatus();
   }
 
   async function pair() {
@@ -147,84 +301,266 @@
       if (!res.ok) { msg.textContent = data.error || ("配对失败（HTTP " + res.status + "）"); return; }
       state.token = data.token; state.deviceId = data.device_id; state.name = name;
       save(); msg.textContent = ""; $("pair-code").value = "";
-      show("sessions");
+      autoOpen = false;
+      renderDevice();
+      newChat();
+      loadSessions();
+      updateStatus();
     } catch (e) { msg.textContent = "配对失败：" + e.message; }
   }
 
+  // ---- Sidebar: sessions, search highlight, day groups and status badges.
+  function stateOf(s) {
+    if (s.id === currentSession) {
+      if ($("pending").children.length) return "waiting";
+      if (turnRunning) return "running";
+    }
+    return s.state || "";
+  }
+  function titleNode(title, query) {
+    var span = el("span", "stitle");
+    highlightParts(title || "", query).forEach(function (p) {
+      if (p.hit) span.appendChild(el("span", "hl", p.text));
+      else span.appendChild(document.createTextNode(p.text));
+    });
+    return span;
+  }
+  function renderSessionList() {
+    var box = $("session-list");
+    if (!box) return;
+    clear(box);
+    if (!state.token) return;
+    if (!sessions.length) {
+      box.appendChild(el("div", "side-empty", sessionsErr ? ("读取会话失败：" + sessionsErr) : "远程工作区里还没有会话。"));
+      return;
+    }
+    var q = $("session-search") ? $("session-search").value : "";
+    var list = sessions.map(function (s) {
+      return { id: s.id, title: s.title, updated: s.updated, turns: s.turns, state: stateOf(s) };
+    });
+    var shown = filterSessions(list, q, "all");
+    if (!shown.length) {
+      box.appendChild(el("div", "side-empty", "没有匹配「" + q.trim() + "」的会话。"));
+      return;
+    }
+    groupSessionsByDay(shown, new Date()).forEach(function (g) {
+      box.appendChild(el("div", "group-label", g.label));
+      g.items.forEach(function (s) {
+        var row = el("button", "sess" + (s.id === currentSession ? " active" : ""));
+        row.type = "button";
+        var top = el("div", "srow");
+        top.appendChild(titleNode(s.title, q));
+        if (s.state === "running" || s.state === "waiting") {
+          var tag = el("span", "stag " + (s.state === "waiting" ? "wait" : "run"));
+          tag.appendChild(el("span", "d"));
+          tag.appendChild(document.createTextNode(s.state === "waiting" ? "待处理" : "运行中"));
+          top.appendChild(tag);
+        }
+        row.appendChild(top);
+        var meta = [s.updated, s.turns].filter(function (x) { return !!x; }).join(" · ");
+        if (meta) row.appendChild(el("div", "smeta tnum", meta));
+        row.addEventListener("click", function () { openSession(s.id, s.title); });
+        box.appendChild(row);
+      });
+    });
+  }
   async function loadSessions() {
-    var list = $("session-list");
-    list.textContent = "";
+    if (!state.token) return;
     try {
       var text = await tool("yy_list_sessions", {});
-      if (!text || text.indexOf("No chats") === 0) {
-        var li = document.createElement("li");
-        li.className = "muted"; li.textContent = "远程工作区里还没有会话。";
-        list.appendChild(li);
-        return;
+      var list = [];
+      if (text && text.indexOf("No chats") !== 0) {
+        text.split("\n").forEach(function (line) {
+          var parts = line.split("\t");
+          if (parts.length < 2) return;
+          list.push({ id: parts[0], title: parts[1], updated: parts[2] || "", turns: parts[3] || "" });
+        });
       }
-      text.split("\n").forEach(function (line) {
-        var parts = line.split("\t");
-        if (parts.length < 2) return;
-        var li = document.createElement("li");
-        var btn = document.createElement("button");
-        var t = document.createElement("div"); t.className = "title"; t.textContent = parts[1];
-        var m = document.createElement("div"); m.className = "muted"; m.textContent = (parts[2] || "") + " · " + (parts[3] || "");
-        btn.appendChild(t); btn.appendChild(m);
-        btn.addEventListener("click", function () { openSession(parts[0], parts[1]); });
-        li.appendChild(btn); list.appendChild(li);
-      });
-    } catch (e) { $("conn").textContent = e.message; }
-  }
-
-  function bubble(cls, text, markdown) {
-    var d = document.createElement("div");
-    d.className = "msg " + cls;
-    if (markdown) {
-      d.classList.add("md");
-      setMarkdown(d, text || "");
-    } else if (text) {
-      d.textContent = text;
+      sessions = list;
+      sessionsErr = "";
+    } catch (e) {
+      sessionsErr = e.message;
     }
-    $("messages").appendChild(d);
-    $("messages").scrollTop = $("messages").scrollHeight;
-    return d;
+    renderSessionList();
+    if (autoOpen) {
+      autoOpen = false;
+      if (!currentSession && sessions.length) openSession(sessions[0].id, sessions[0].title);
+    }
   }
 
-  // setMarkdown redraws an assistant bubble from its full text; markdown.js
-  // builds the nodes (no innerHTML), so the page CSP stays unchanged.
-  function setMarkdown(el, text) {
-    el.textContent = "";
-    renderMarkdown(document, el, text || "");
+  // ---- Thread rendering.
+  function threadInner() {
+    var inner = $("messages").querySelector(".thread-inner");
+    if (!inner) {
+      clear($("messages"));
+      inner = el("div", "thread-inner");
+      $("messages").appendChild(inner);
+    }
+    return inner;
+  }
+  function clearThread() {
+    clear($("messages"));
+    var inner = el("div", "thread-inner");
+    $("messages").appendChild(inner);
+  }
+  function emptyThread() {
+    var inner = threadInner();
+    if (inner.children.length) return;
+    inner.appendChild(el("div", "thread-empty", "开始新对话：在下方输入你想让 yy 做的事。远程会话在桌面端选定的远程工作区运行；审批与提问会出现在这里。"));
+  }
+  function removeEmpty() {
+    var e = $("messages").querySelector(".thread-empty");
+    if (e && e.parentNode) e.parentNode.removeChild(e);
+  }
+  function scrollThread() {
+    var m = $("messages");
+    m.scrollTop = m.scrollHeight;
+  }
+  function appendThread(node) {
+    var inner = threadInner();
+    removeEmpty();
+    inner.appendChild(node);
+    scrollThread();
+    return node;
+  }
+  function lastThreadEl() {
+    var inner = $("messages").querySelector(".thread-inner");
+    return inner ? inner.lastElementChild : null;
+  }
+  function setMarkdown(node, text) {
+    clear(node);
+    renderMarkdown(document, node, text || "");
+  }
+  function userBubble(text) {
+    var wrap = el("div", "umsg");
+    wrap.appendChild(el("div", "ububble", text));
+    return appendThread(wrap);
+  }
+  function assistantBubble(text) {
+    var wrap = el("div", "asst");
+    var md = el("div", "md");
+    if (text) setMarkdown(md, text);
+    wrap.appendChild(md);
+    return appendThread(wrap);
+  }
+  function toolStep(ev) {
+    var step = el("div", "step");
+    step.appendChild(el("span", "verb", (ev.lead || ev.tool || "tool").toString()));
+    step.appendChild(el("span", "target", ev.strong || ""));
+    step.appendChild(el("span", "rmeta", ev.tail || ""));
+    return appendThread(step);
+  }
+  function lastStep() {
+    var inner = $("messages").querySelector(".thread-inner");
+    if (!inner) return null;
+    for (var n = inner.lastElementChild; n; n = n.previousElementSibling) {
+      if (n.classList && n.classList.contains("step")) return n;
+    }
+    return null;
+  }
+  function lastStreamingAsst() {
+    var last = lastThreadEl();
+    if (last && last.classList.contains("asst") && last.classList.contains("streaming")) return last;
+    return null;
+  }
+  function stopStreaming() {
+    var last = lastThreadEl();
+    if (last && last.classList.contains("streaming")) last.classList.remove("streaming");
+  }
+  function removeCard(id) {
+    var node = document.getElementById(id);
+    if (node) node.remove();
+  }
+  function isMine(ev) { return !!(ev.turn && myTurns[ev.turn]); }
+
+  // ---- Inspector artifacts.
+  function fmtSize(n) {
+    if (!n) return "";
+    if (n < 1024) return n + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+    return (n / 1048576).toFixed(1) + " MB";
+  }
+  function artifactCard(a) {
+    var card = el("div", "acard");
+    var name = a.name || a.path || "文件";
+    var dot = name.lastIndexOf(".");
+    var ext = dot >= 0 ? name.slice(dot + 1).toUpperCase() : "FILE";
+    card.appendChild(el("span", "aico" + (ext === "MD" ? " md" : ""), ext.slice(0, 3)));
+    var text = el("div", "atext");
+    text.appendChild(el("div", "aname", name));
+    if (a.path) text.appendChild(el("div", "apath", a.path));
+    card.appendChild(text);
+    var meta = [a.action, fmtSize(a.size)].filter(function (x) { return !!x; }).join(" · ");
+    if (meta) card.appendChild(el("div", "ameta tnum", meta));
+    return card;
+  }
+  function renderArtifacts() {
+    var list = $("artifact-list");
+    if (!list) return;
+    clear(list);
+    if ($("art-n")) $("art-n").textContent = String(artifacts.length);
+    if ($("artifact-empty")) $("artifact-empty").classList.toggle("hidden", artifacts.length > 0);
+    artifacts.forEach(function (a) { list.appendChild(artifactCard(a)); });
+  }
+  function addArtifact(ev) {
+    artifacts.push({ name: ev.name || "", path: ev.path || "", action: ev.action || "", size: ev.size || 0, preview: ev.preview || "" });
+    if (artifacts.length > 40) artifacts = artifacts.slice(artifacts.length - 40);
+    renderArtifacts();
   }
 
-  function stopSessionFollow() {
-    pollToken++;
-    if (sessionAbort) { try { sessionAbort.abort(); } catch (e) {} sessionAbort = null; }
+  // ---- Session open / new chat / follow.
+  function resetThreadChrome() {
+    $("chat-title").textContent = currentTitle || "新对话";
+    $("crumb-title").textContent = currentTitle || "新对话";
+    $("chat-meta").textContent = "";
+    if ($("ws-session")) $("ws-session").textContent = currentSession ? (currentTitle || "—") : "新对话（未发送）";
+    $("pending").textContent = "";
+    $("screen-box").classList.add("hidden");
+    artifacts = [];
+    renderArtifacts();
   }
-
-  // Session text parsing and display filters live in session.js; assistant
-  // replies are rendered as Markdown by markdown.js.
-
-  async function openSession(id, title) {
-    stopSessionFollow();
-    currentSession = id; currentTitle = title || "对话";
-    $("chat-title").textContent = currentTitle;
-    $("messages").textContent = ""; $("pending").textContent = "";
-    $("chat-msg").textContent = "";
+  function newChat() {
+    stopSessionFollow(); stopStream();
+    currentSession = ""; currentTitle = "新对话";
+    turnRunning = false; turnText = ""; streamText = "";
+    autoOpen = false;
+    resetThreadChrome();
+    clearThread(); emptyThread();
+    setHint("");
     show("chat");
+    renderSessionList();
+    updateStatus();
+    closeSide();
+    if ($("prompt")) $("prompt").focus();
+    if (state.token) loadModels("");
+  }
+  async function openSession(id, title) {
+    stopSessionFollow(); stopStream();
+    currentSession = id; currentTitle = title || "会话";
+    turnRunning = false; turnText = ""; streamText = "";
+    autoOpen = false;
+    resetThreadChrome();
+    clearThread();
+    setHint("");
+    show("chat");
+    renderSessionList();
+    closeSide();
     try {
       var text = await tool("yy_read_session", { id: id, limit: 30 });
       parseSessionText(text).forEach(function (m) {
         if (m.role === "user") {
           var body = cleanUserText(m.text);
-          if (body) bubble("mine", body);
-        } else {
+          if (body) userBubble(body);
+        } else if (m.role === "assistant") {
           var reply = cleanAssistantText(m.text);
-          if (reply) bubble("yy", reply, true);
+          if (reply) assistantBubble(reply);
         }
       });
-    } catch (e) { $("chat-msg").textContent = e.message; }
+      if (!threadInner().children.length) emptyThread();
+    } catch (e) { setHint(e.message); }
     followSession(id, pollToken);
+    if (state.token) loadModels(id);
+    updateStatus();
   }
 
   // followSession follows the open chat: turns started by this device are
@@ -261,11 +597,6 @@
             if (ev.seq) since = ev.seq;
             if (ev.turn && myTurns[ev.turn]) continue;
             handleEvent(ev);
-            if (ev.type === "turn_done") {
-              var last = $("messages").lastElementChild;
-              if (last && last.classList.contains("streaming")) last.classList.remove("streaming");
-              $("chat-msg").textContent = "";
-            }
           }
         }
       } catch (e) {
@@ -294,130 +625,184 @@
     }
   }
 
-  function removeCard(id) {
-    var el = document.getElementById(id);
-    if (el) el.remove();
-  }
-
-  function isMine(ev) { return !!(ev.turn && myTurns[ev.turn]); }
-
   function handleEvent(ev) {
     if (ev.type === "user_message") {
+      turnText = ""; streamText = "";
       var ut = cleanUserText(ev.text || "");
-      var lastMine = $("messages").lastElementChild;
-      if (ut && !(lastMine && lastMine.classList.contains("mine") && lastMine.textContent === ut)) {
-        bubble("mine", ut);
+      var lastMine = lastThreadEl();
+      if (ut && !(lastMine && lastMine.classList.contains("umsg") && lastMine.textContent === ut)) {
+        userBubble(ut);
       }
-      $("chat-msg").textContent = "yy 正在处理…";
+      turnRunning = true;
+      setHint("yy 正在处理…");
+      updateStatus(); renderSessionList();
     } else if (ev.type === "text_delta") {
-      var last = $("messages").lastElementChild;
-      if (!last || !last.classList.contains("streaming")) last = bubble("yy streaming", "", true);
-      setMarkdown(last, ev.text || "");
+      var full = ev.text || "";
+      var delta = full;
+      if (turnText && full.indexOf(turnText) === 0) delta = full.slice(turnText.length);
+      else if (turnText && turnText.indexOf(full) === 0) return;
+      turnText = full;
+      if (!delta) return;
+      var bubble = lastStreamingAsst();
+      if (!bubble) {
+        bubble = assistantBubble("");
+        bubble.classList.add("streaming");
+        streamText = "";
+      }
+      streamText += delta;
+      setMarkdown(bubble.firstChild, streamText);
+      scrollThread();
     } else if (ev.type === "text_reset") {
-      var l2 = $("messages").lastElementChild;
-      if (l2 && l2.classList.contains("streaming")) {
-        if (l2.classList.contains("md")) setMarkdown(l2, "");
-        else l2.textContent = "";
-      }
+      turnText = ""; streamText = "";
+      var l2 = lastStreamingAsst();
+      if (l2) setMarkdown(l2.firstChild, "");
     } else if (ev.type === "tool_call") {
-      var st = bubble("tool", "· " + (ev.lead || ev.tool || "") + " " + (ev.strong || "") + " " + (ev.tail || ""));
-      st.classList.remove("streaming");
-      var last2 = $("messages").lastElementChild;
-      if (last2 && last2.classList.contains("streaming")) last2.classList.remove("streaming");
-    } else if (ev.type === "approval_request") {
-      var card = document.createElement("div");
-      card.className = "card"; card.id = "card-" + ev.approval_id;
-      var name = document.createElement("div"); name.className = "name"; name.textContent = "yy 请求批准 · " + ev.tool;
-      var sum = document.createElement("div"); sum.textContent = ev.summary || "";
-      var imp = document.createElement("div"); imp.className = "muted"; imp.textContent = ev.impact || "";
-      var note = document.createElement("div"); note.className = "muted";
-      note.textContent = "远程审批没有「记住允许」" + (ev.expires_in ? " · " + ev.expires_in + " 秒后自动拒绝" : "");
-      if (isMine(ev)) {
-        var actions = document.createElement("div"); actions.className = "actions";
-        var deny = document.createElement("button"); deny.textContent = "拒绝"; deny.className = "danger";
-        var allow = document.createElement("button"); allow.textContent = "允许一次"; allow.className = "primary";
-        deny.addEventListener("click", function () { answerApproval(ev.approval_id, false, card); });
-        allow.addEventListener("click", function () { answerApproval(ev.approval_id, true, card); });
-        actions.appendChild(deny); actions.appendChild(allow);
-        card.appendChild(name); card.appendChild(sum); card.appendChild(imp); card.appendChild(note); card.appendChild(actions);
-      } else {
-        note.textContent = "等待发起这条任务的设备审批（只读跟随）";
-        card.appendChild(name); card.appendChild(sum); card.appendChild(imp); card.appendChild(note);
+      toolStep(ev);
+      stopStreaming();
+      streamText = "";
+    } else if (ev.type === "tool_result") {
+      if (ev.error || ev.text) {
+        var step = lastStep();
+        if (step) {
+          if (ev.error) step.classList.add("fail");
+          var rm = step.querySelector(".rmeta");
+          if (rm) rm.textContent = ev.error || ev.text;
+        }
       }
-      $("pending").appendChild(card);
+    } else if (ev.type === "status") {
+      if (ev.text) setHint(ev.text);
+      else if (ev.phase === "queued") setHint("排队中，等当前任务结束就会开始…");
+      else if (ev.phase === "thinking") setHint("yy 正在思考…");
+      else if (ev.phase === "running" || ev.phase === "tool") { turnRunning = true; updateStatus(); renderSessionList(); }
+    } else if (ev.type === "artifact") {
+      addArtifact(ev);
+    } else if (ev.type === "approval_request") {
+      appendApproval(ev);
     } else if (ev.type === "approval_answer") {
       removeCard("card-" + ev.approval_id);
+      updateStatus(); renderSessionList();
     } else if (ev.type === "ask_user_request") {
-      var q = document.createElement("div");
-      q.className = "card"; q.id = "card-" + ev.ask_id;
-      var qn = document.createElement("div"); qn.className = "name"; qn.textContent = "yy 提问";
-      var qt = document.createElement("div"); qt.textContent = ev.question || "";
-      q.appendChild(qn); q.appendChild(qt);
-      var picked = [];
-      var mineQ = isMine(ev);
-      var submitQ = function (text) {
-        var parts = picked.slice();
-        if (text) parts.push(text);
-        if (!parts.length || !mineQ) return;
-        answerQuestion(ev.ask_id, parts.join("、"), q);
-      };
-      if (ev.options && ev.options.length) {
-        var opts = document.createElement("div"); opts.className = "options";
-        ev.options.forEach(function (o) {
-          var b = document.createElement("button"); b.textContent = o;
-          if (ev.multi) {
-            b.addEventListener("click", function () {
-              var i = picked.indexOf(o);
-              if (i >= 0) { picked.splice(i, 1); b.classList.remove("picked"); }
-              else { picked.push(o); b.classList.add("picked"); }
-            });
-          } else {
-            b.addEventListener("click", function () { submitQ(o); });
-          }
-          opts.appendChild(b);
-        });
-        q.appendChild(opts);
-      }
-      if (!mineQ) {
-        var ro = document.createElement("div"); ro.className = "muted"; ro.textContent = "等待发起这条任务的设备回答（只读跟随）";
-        q.appendChild(ro);
-        $("pending").appendChild(q);
-        return;
-      }
-      if (ev.multi) {
-        var hint = document.createElement("div"); hint.className = "muted"; hint.textContent = "可多选，然后点「回答」。";
-        q.appendChild(hint);
-      }
-      var form = document.createElement("form"); form.className = "row";
-      var inp = document.createElement("input"); inp.placeholder = "自定义回答…";
-      var send = document.createElement("button"); send.type = "submit"; send.className = "primary"; send.textContent = "回答";
-      form.appendChild(inp); form.appendChild(send);
-      form.addEventListener("submit", function (e) { e.preventDefault(); submitQ(inp.value.trim()); });
-      q.appendChild(form);
-      $("pending").appendChild(q);
+      appendQuestion(ev);
     } else if (ev.type === "ask_user_answer") {
       removeCard("card-" + ev.ask_id);
+      updateStatus(); renderSessionList();
+    } else if (ev.type === "turn_done") {
+      turnFinished();
     } else if (ev.type === "reset") {
-      openSession(currentSession, currentTitle);
+      if (currentSession) openSession(currentSession, currentTitle);
     } else if (ev.type === "error") {
-      bubble("tool", "错误：" + (ev.error || ""));
+      var errStep = el("div", "step fail");
+      errStep.appendChild(el("span", "verb", "ERROR"));
+      errStep.appendChild(el("span", "target", ev.error || ""));
+      appendThread(errStep);
+      turnRunning = false;
+      updateStatus(); renderSessionList();
     }
   }
 
+  function appendApproval(ev) {
+    var card = el("div", "card approval");
+    card.id = "card-" + ev.approval_id;
+    card.appendChild(el("div", "name", "yy 请求批准 · " + (ev.tool || "")));
+    if (ev.summary) card.appendChild(el("div", "summary", ev.summary));
+    if (ev.impact) card.appendChild(el("div", "impact", ev.impact));
+    var note = el("div", "note", "远程审批没有「记住允许」" + (ev.expires_in ? " · " + ev.expires_in + " 秒后自动拒绝" : ""));
+    if (isMine(ev)) {
+      var actions = el("div", "actions");
+      var deny = el("button", "deny", "拒绝");
+      deny.type = "button";
+      var allow = el("button", "allow", "允许一次");
+      allow.type = "button";
+      deny.addEventListener("click", function () { answerApproval(ev.approval_id, false, card); });
+      allow.addEventListener("click", function () { answerApproval(ev.approval_id, true, card); });
+      actions.appendChild(deny);
+      actions.appendChild(allow);
+      card.appendChild(note);
+      card.appendChild(actions);
+    } else {
+      card.appendChild(el("div", "note", "等待发起这条任务的设备审批（只读跟随）"));
+    }
+    $("pending").appendChild(card);
+    updateStatus(); renderSessionList();
+  }
+
+  function appendQuestion(ev) {
+    var card = el("div", "card");
+    card.id = "card-" + ev.ask_id;
+    card.appendChild(el("div", "name", "yy 提问"));
+    card.appendChild(el("div", "summary", ev.question || ""));
+    var picked = [];
+    var mineQ = isMine(ev);
+    var submitQ = function (text) {
+      var parts = picked.slice();
+      if (text) parts.push(text);
+      if (!parts.length || !mineQ) return;
+      answerQuestion(ev.ask_id, parts.join("、"), card);
+    };
+    if (ev.options && ev.options.length) {
+      var opts = el("div", "options");
+      ev.options.forEach(function (o) {
+        var b = el("button", "", o);
+        b.type = "button";
+        if (ev.multi) {
+          b.addEventListener("click", function () {
+            var i = picked.indexOf(o);
+            if (i >= 0) { picked.splice(i, 1); b.classList.remove("picked"); }
+            else { picked.push(o); b.classList.add("picked"); }
+          });
+        } else {
+          b.addEventListener("click", function () { submitQ(o); });
+        }
+        opts.appendChild(b);
+      });
+      card.appendChild(opts);
+    }
+    if (!mineQ) {
+      card.appendChild(el("div", "note", "等待发起这条任务的设备回答（只读跟随）"));
+      $("pending").appendChild(card);
+      updateStatus(); renderSessionList();
+      return;
+    }
+    if (ev.multi) card.appendChild(el("div", "note", "可多选，然后点「回答」。"));
+    var form = el("form", "ask-form");
+    var inp = el("input", "");
+    inp.placeholder = "自定义回答…";
+    var send = el("button", "", "回答");
+    send.type = "submit";
+    form.appendChild(inp);
+    form.appendChild(send);
+    form.addEventListener("submit", function (e) { e.preventDefault(); submitQ(inp.value.trim()); });
+    card.appendChild(form);
+    $("pending").appendChild(card);
+    updateStatus(); renderSessionList();
+  }
+
   async function answerApproval(id, allow, card) {
-    card.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
-    try { await tool("yy_approve", { approval_id: id, allow: allow }); card.remove(); }
-    catch (e) { $("chat-msg").textContent = e.message; card.querySelectorAll("button").forEach(function (b) { b.disabled = false; }); }
+    Array.prototype.forEach.call(card.querySelectorAll("button"), function (b) { b.disabled = true; });
+    try {
+      await tool("yy_approve", { approval_id: id, allow: allow });
+      card.remove();
+      updateStatus(); renderSessionList();
+    } catch (e) {
+      setHint(e.message);
+      Array.prototype.forEach.call(card.querySelectorAll("button"), function (b) { b.disabled = false; });
+    }
   }
   async function answerQuestion(id, answer, card) {
-    try { await tool("yy_answer", { ask_id: id, answer: answer }); card.remove(); }
-    catch (e) { $("chat-msg").textContent = e.message; }
+    try {
+      await tool("yy_answer", { ask_id: id, answer: answer });
+      card.remove();
+      updateStatus(); renderSessionList();
+    } catch (e) { setHint(e.message); }
   }
 
   function turnFinished() {
-    var last = $("messages").lastElementChild;
-    if (last && last.classList.contains("streaming")) last.classList.remove("streaming");
-    $("chat-msg").textContent = "";
+    stopStreaming();
+    turnText = ""; streamText = "";
+    turnRunning = false;
+    setHint("");
+    updateStatus(); renderSessionList();
+    if (state.token) loadSessions();
   }
 
   async function pollTurn(turnId, since, token) {
@@ -425,8 +810,8 @@
       if (token !== pollToken) return;
       var page;
       try { page = JSON.parse(await tool("yy_turn", { turn_id: turnId, since: since })); }
-      catch (e) { $("chat-msg").textContent = e.message; return; }
-      if (page.reset) await openSession(currentSession, currentTitle);
+      catch (e) { setHint(e.message); turnRunning = false; updateStatus(); return; }
+      if (page.reset && currentSession) await openSession(currentSession, currentTitle);
       (page.events || []).forEach(handleEvent);
       since = page.next || since;
       if (page.done) { turnFinished(); return; }
@@ -475,7 +860,7 @@
         if (token !== pollToken) return;
         failures++;
         if (failures >= 3) {
-          $("chat-msg").textContent = "实时连接中断，改为轮询…";
+          setHint("实时连接中断，改为轮询…");
           return pollTurn(turnId, since, token);
         }
       }
@@ -484,29 +869,240 @@
   }
 
   async function sendPrompt(e) {
-    e.preventDefault();
+    if (e) e.preventDefault();
+    if (sending) return;
     var input = $("prompt"), text = input.value.trim();
     if (!text) return;
+    if (!state.token) return;
     input.value = "";
-    bubble("mine", text);
-    $("chat-msg").textContent = "yy 正在处理…";
+    threadInner();
+    removeEmpty();
+    userBubble(text);
+    setHint("yy 正在处理…");
+    turnRunning = true;
+    updateStatus(); renderSessionList();
     var cid = "c" + Date.now() + "-" + randHex(4);
+    var args = { prompt: text, client_msg_id: cid };
+    if (currentSession) args.session_id = currentSession;
+    sending = true;
+    $("send-btn").disabled = true;
     try {
-      var r = JSON.parse(await tool("yy_ask", { prompt: text, session_id: currentSession, client_msg_id: cid }));
+      var r = JSON.parse(await tool("yy_ask", args));
       myTurns[r.turn_id] = true;
       pollToken++;
-      if (!currentSession) {
+      if (!currentSession && r.session_id) {
         currentSession = r.session_id;
         followSession(r.session_id, pollToken);
+        loadSessions();
       }
-      if (r.queued) $("chat-msg").textContent = "这条消息排队中，等当前任务结束就会开始…";
+      if (r.queued) setHint("这条消息排队中，等当前任务结束就会开始…");
       followTurn(r.turn_id, 0, pollToken);
-    } catch (err) { $("chat-msg").textContent = err.message; }
+    } catch (err) {
+      setHint(err.message);
+      turnRunning = false;
+      updateStatus(); renderSessionList();
+    } finally {
+      sending = false;
+      $("send-btn").disabled = false;
+    }
+  }
+
+  // ---- Model pill in the composer dock and the model settings page.
+  function modelLabelOf(m) { return m.name || m.id || ""; }
+  function isCurrentModel(m) { return m.id === modelCur || (!modelCur && !!m.active); }
+  function renderModelPill() {
+    var label = "模型";
+    models.forEach(function (m) { if (isCurrentModel(m)) label = modelLabelOf(m) || label; });
+    if ($("model-name")) $("model-name").textContent = label;
+  }
+  function renderModelMenu() {
+    var menu = $("model-menu");
+    if (!menu) return;
+    clear(menu);
+    menu.appendChild(el("div", "mm-head", "选择模型 · 仅影响当前会话 · 从下一回合生效"));
+    if (modelErr) {
+      menu.appendChild(el("div", "mm-empty", "读取模型失败：" + modelErr));
+    } else if (!models.length) {
+      menu.appendChild(el("div", "mm-empty", "桌面端还没有配置模型。"));
+    } else {
+      models.forEach(function (m) {
+        var item = el("div", "mm-item" + (isCurrentModel(m) ? " on" : ""));
+        item.setAttribute("role", "menuitem");
+        item.appendChild(iconWrap("spark", "xs", "mm-ico"));
+        item.appendChild(el("span", "", modelLabelOf(m)));
+        item.appendChild(iconWrap("check", "sm", "mm-check"));
+        item.addEventListener("click", function () { pickModel(m.id); });
+        menu.appendChild(item);
+      });
+    }
+    menu.appendChild(el("div", "mm-sep"));
+    menu.appendChild(el("div", "mm-note", "切换在下一回合生效；端点与密钥只在桌面端，远程端不读取。"));
+  }
+  function renderSettingsModels() {
+    var box = $("set-model-list");
+    if (!box) return;
+    clear(box);
+    if (modelErr) {
+      box.appendChild(el("div", "mm-empty", "读取模型失败：" + modelErr));
+      return;
+    }
+    if (!models.length) {
+      box.appendChild(el("div", "mm-empty", "还没有读取到模型清单。桌面端「设置 › 模型」添加后会显示在这里。"));
+      return;
+    }
+    models.forEach(function (m) {
+      var row = el("div", "mrow");
+      row.appendChild(iconWrap("spark", "sm", "mico"));
+      var txt = el("div", "mtext");
+      txt.appendChild(el("div", "mname", modelLabelOf(m)));
+      txt.appendChild(el("div", "msub", m.model || m.id || ""));
+      row.appendChild(txt);
+      if (isCurrentModel(m)) row.appendChild(el("span", "mcur", "当前会话"));
+      box.appendChild(row);
+    });
+  }
+  function toggleModelMenu() {
+    var menu = $("model-menu");
+    if (!menu) return;
+    var open = menu.classList.contains("hidden");
+    menu.classList.toggle("hidden", !open);
+    if ($("model-btn")) $("model-btn").setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  function closeModelMenu() {
+    var menu = $("model-menu");
+    if (menu) menu.classList.add("hidden");
+    if ($("model-btn")) $("model-btn").setAttribute("aria-expanded", "false");
+  }
+  async function loadModels(sid) {
+    if (!state.token) return;
+    try {
+      var args = {};
+      if (sid) args.session_id = sid;
+      var text = await tool("yy_llm_list", args);
+      var r = JSON.parse(text || "{}");
+      models = r.models || [];
+      modelCur = r.current || "";
+      if (!modelCur) {
+        for (var i = 0; i < models.length; i++) {
+          if (models[i].active) { modelCur = models[i].id; break; }
+        }
+      }
+      modelErr = "";
+    } catch (e) {
+      models = []; modelCur = ""; modelErr = e.message;
+    }
+    renderModelPill(); renderModelMenu(); renderSettingsModels();
+  }
+  async function pickModel(id) {
+    closeModelMenu();
+    if (!id || id === modelCur) return;
+    var args = { model_id: id };
+    if (currentSession) args.session_id = currentSession;
+    try {
+      await tool("yy_llm_pick", args);
+    } catch (e) {
+      showToast("切换模型失败：" + e.message);
+      return;
+    }
+    var label = id;
+    models.forEach(function (m) {
+      m.active = m.id === id;
+      if (m.id === id) label = modelLabelOf(m) || label;
+    });
+    modelCur = id;
+    renderModelPill(); renderModelMenu(); renderSettingsModels();
+    showToast("已切换到 " + label + "（下一回合生效）");
+  }
+
+  // ---- Settings modal: local appearance, read-only device/model/security,
+  // usage marked as not yet wired.
+  function activateSettingsTab(tab) {
+    settingsTab = tab;
+    Array.prototype.forEach.call(document.querySelectorAll("#settings-modal .snav-item"), function (b) {
+      b.classList.toggle("on", b.dataset.tab === tab);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#settings-modal .spane"), function (p) {
+      p.classList.toggle("on", p.dataset.pane === tab);
+    });
+  }
+  function filterSettings(q) {
+    var query = normalizeQuery(q);
+    var panes = document.querySelectorAll("#settings-modal .spane");
+    if (!query) {
+      Array.prototype.forEach.call(panes, function (p) {
+        p.classList.remove("hidden");
+        Array.prototype.forEach.call(p.children, function (c) { c.classList.remove("hidden"); });
+      });
+      activateSettingsTab(settingsTab);
+      return;
+    }
+    Array.prototype.forEach.call(panes, function (p) {
+      var hits = 0;
+      Array.prototype.forEach.call(p.children, function (c) {
+        var m = (c.textContent || "").toLowerCase().indexOf(query) >= 0;
+        c.classList.toggle("hidden", !m);
+        if (m) hits++;
+      });
+      var on = hits > 0;
+      p.classList.toggle("on", on);
+      p.classList.toggle("hidden", !on);
+    });
+  }
+  function openSettings(tab) {
+    if (!state.token) return;
+    themeBeforeSettings = themePref;
+    settingsTab = tab || "general";
+    if ($("settings-search")) $("settings-search").value = "";
+    Array.prototype.forEach.call(document.querySelectorAll("#settings-modal .spane"), function (p) {
+      p.classList.remove("hidden");
+      Array.prototype.forEach.call(p.children, function (c) { c.classList.remove("hidden"); });
+    });
+    activateSettingsTab(settingsTab);
+    renderDevice();
+    renderSettingsModels();
+    closeWsPop(); closeModelMenu(); closeSide();
+    $("settings-modal").classList.remove("hidden");
+  }
+  function closeSettings(saveChanges) {
+    $("settings-modal").classList.add("hidden");
+    if (saveChanges) {
+      try { store.setItem(THEME_KEY, themePref); } catch (e) {}
+      showToast("已保存（仅本设备）");
+    } else if (themeBeforeSettings) {
+      themePref = themeBeforeSettings;
+      applyTheme();
+    }
+    themeBeforeSettings = null;
+    if ($("settings-search")) $("settings-search").value = "";
+    filterSettings("");
+  }
+
+  // ---- Workspace popover (read-only) and inspector tabs.
+  function toggleWsPop() {
+    var pop = $("ws-pop");
+    if (!pop) return;
+    var open = pop.classList.contains("hidden");
+    pop.classList.toggle("hidden", !open);
+    if ($("ws-btn")) $("ws-btn").classList.toggle("on", open);
+    syncScrim();
+  }
+  function closeWsPop() {
+    var pop = $("ws-pop");
+    if (pop) pop.classList.add("hidden");
+    if ($("ws-btn")) $("ws-btn").classList.remove("on");
+    syncScrim();
+  }
+  function activateInspectorTab(tab) {
+    Array.prototype.forEach.call(document.querySelectorAll("#inspector .itab"), function (b) {
+      b.classList.toggle("on", b.dataset.itab === tab);
+    });
+    if ($("ipane-artifacts")) $("ipane-artifacts").classList.toggle("hidden", tab !== "artifacts");
+    if ($("ipane-workspace")) $("ipane-workspace").classList.toggle("hidden", tab !== "workspace");
   }
 
   async function showScreen() {
     var box = $("screen-box"), img = $("screen-img");
-    $("chat-msg").textContent = "正在截取桌面…";
+    setHint("正在截取桌面…");
     try {
       var r = JSON.parse(await tool("yy_screen", {}));
       img.src = "data:image/png;base64," + r.png_base64;
@@ -514,8 +1110,8 @@
       $("screen-cap").textContent = "桌面 " + (r.orig_width || r.width) + "×" + (r.orig_height || r.height) +
         (r.width !== r.orig_width ? "（截图缩放到 " + r.width + "×" + r.height + "）" : "");
       box.classList.remove("hidden");
-      $("chat-msg").textContent = "";
-    } catch (e) { $("chat-msg").textContent = "看桌面需要桌面端为这台设备开启「桌面控制」：" + e.message; }
+      setHint("");
+    } catch (e) { setHint("看桌面需要桌面端为这台设备开启「桌面控制」：" + e.message); }
   }
 
   async function revokeSelf() {
@@ -524,24 +1120,134 @@
       var res = await fetch("/devices/" + encodeURIComponent(state.deviceId), { method: "DELETE", headers: authHeaders() });
       if (!res.ok) throw new Error("HTTP " + res.status);
       logout("本设备已移除。");
-    } catch (e) { $("device-line").textContent = "移除失败：" + e.message; }
+    } catch (e) { showToast("移除失败：" + e.message); }
   }
 
-  $("pair-btn").addEventListener("click", pair);
-  $("refresh-sessions").addEventListener("click", loadSessions);
-  $("back-sessions").addEventListener("click", function () {
-    stopSessionFollow();
-    if (streamAbort) { try { streamAbort.abort(); } catch (e) {} streamAbort = null; }
-    show("sessions");
+  function copyChat() {
+    var inner = $("messages").querySelector(".thread-inner");
+    if (!inner) { showToast("还没有可复制的内容"); return; }
+    var parts = [];
+    Array.prototype.forEach.call(inner.children, function (n) {
+      if (n.classList.contains("thread-empty")) return;
+      var text = (n.textContent || "").trim();
+      if (!text) return;
+      parts.push(n.classList.contains("umsg") ? ("你：" + text) : text);
+    });
+    var all = parts.join("\n\n");
+    if (!all) { showToast("还没有可复制的内容"); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(all).then(function () { showToast("已复制对话"); }, function () { showToast("复制失败，请手动选择文本"); });
+    } else {
+      showToast("复制失败，请手动选择文本");
+    }
+  }
+
+  // ---- Wiring.
+  if ($("pair-btn")) $("pair-btn").addEventListener("click", pair);
+  if ($("pair-code")) $("pair-code").addEventListener("keydown", function (e) { if (e.key === "Enter") pair(); });
+  if ($("pair-name")) $("pair-name").addEventListener("keydown", function (e) { if (e.key === "Enter") pair(); });
+  if ($("theme-btn")) $("theme-btn").addEventListener("click", cycleTheme);
+  if ($("settings-btn")) $("settings-btn").addEventListener("click", function () { openSettings("general"); });
+  if ($("device-btn")) $("device-btn").addEventListener("click", function () { openSettings("general"); });
+  if ($("settings-cancel")) $("settings-cancel").addEventListener("click", function () { closeSettings(false); });
+  if ($("settings-save")) $("settings-save").addEventListener("click", function () { closeSettings(true); });
+  if ($("settings-search")) $("settings-search").addEventListener("input", function () { filterSettings(this.value); });
+  Array.prototype.forEach.call(document.querySelectorAll("#settings-modal .snav-item"), function (b) {
+    b.addEventListener("click", function () {
+      if ($("settings-search")) $("settings-search").value = "";
+      filterSettings("");
+      activateSettingsTab(b.dataset.tab);
+    });
   });
-  $("screen-btn").addEventListener("click", showScreen);
-  $("screen-close").addEventListener("click", function () { $("screen-box").classList.add("hidden"); });
-  $("composer").addEventListener("submit", sendPrompt);
-  $("revoke-btn").addEventListener("click", revokeSelf);
-  Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
-    b.addEventListener("click", function () { if (!state.token) return; show(b.dataset.tab); });
+  Array.prototype.forEach.call(document.querySelectorAll("#set-theme button"), function (b) {
+    b.addEventListener("click", function () { setThemePref(b.dataset.setTheme, false); });
+  });
+  if ($("revoke-btn")) $("revoke-btn").addEventListener("click", revokeSelf);
+  if ($("new-chat")) $("new-chat").addEventListener("click", newChat);
+  if ($("session-search")) $("session-search").addEventListener("input", renderSessionList);
+  if ($("side-toggle")) $("side-toggle").addEventListener("click", function () {
+    if ($("app").classList.contains("side-open")) closeSide(); else openSide();
+  });
+  if ($("ws-btn")) $("ws-btn").addEventListener("click", toggleWsPop);
+  if ($("screen-btn")) $("screen-btn").addEventListener("click", showScreen);
+  if ($("screen-close")) $("screen-close").addEventListener("click", function () { $("screen-box").classList.add("hidden"); });
+  if ($("composer")) $("composer").addEventListener("submit", sendPrompt);
+  if ($("copy-chat")) $("copy-chat").addEventListener("click", copyChat);
+  if ($("model-btn")) $("model-btn").addEventListener("click", toggleModelMenu);
+  Array.prototype.forEach.call(document.querySelectorAll("#inspector .itab"), function (b) {
+    b.addEventListener("click", function () { activateInspectorTab(b.dataset.itab); });
+  });
+  if ($("ctx-file")) $("ctx-file").addEventListener("click", function () {
+    var p = $("prompt"); if (!p) return;
+    p.value = p.value + "@"; p.focus();
+  });
+  if ($("ctx-cmd")) $("ctx-cmd").addEventListener("click", function () {
+    var p = $("prompt"); if (!p) return;
+    p.value = "/" + p.value; p.focus();
+  });
+  if ($("scrim")) $("scrim").addEventListener("click", function () {
+    closeWsPop(); closeSide(); closeModelMenu();
   });
 
-  if (state.token && state.deviceId) { show("sessions"); $("conn").textContent = "已配对"; }
-  else { show("pair"); }
+  document.addEventListener("click", function (e) {
+    var wrap = document.querySelector(".model-wrap");
+    if (wrap && !wrap.contains(e.target)) closeModelMenu();
+    var pop = $("ws-pop"), btn = $("ws-btn");
+    if (pop && btn && !pop.classList.contains("hidden") && !pop.contains(e.target) && !btn.contains(e.target)) closeWsPop();
+  });
+
+  document.addEventListener("keydown", function (e) {
+    var k = (e.key || "").toLowerCase();
+    if (k === "escape") {
+      if (!$("settings-modal").classList.contains("hidden")) { closeSettings(false); e.preventDefault(); return; }
+      if (!$("ws-pop").classList.contains("hidden")) { closeWsPop(); e.preventDefault(); return; }
+      if (!$("model-menu").classList.contains("hidden")) { closeModelMenu(); e.preventDefault(); return; }
+      if ($("app").classList.contains("side-open")) { closeSide(); e.preventDefault(); return; }
+      return;
+    }
+    var mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+    if (!mod || !state.token) return;
+    if (!e.shiftKey && k === "n") {
+      e.preventDefault();
+      newChat();
+      return;
+    }
+    if (e.shiftKey && k === "f") {
+      e.preventDefault();
+      openSide();
+      var s = $("session-search");
+      if (s) { s.focus(); s.select(); }
+      return;
+    }
+    if (!e.shiftKey && (k === "," || e.code === "Comma")) {
+      e.preventDefault();
+      openSettings("general");
+    }
+  });
+
+  // ---- Boot.
+  applyTheme();
+  renderDevice();
+  renderArtifacts();
+  try {
+    var mq = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+    if (mq && mq.addEventListener) {
+      mq.addEventListener("change", function (ev) {
+        systemDark = !!ev.matches;
+        if (themePref === "system") applyTheme();
+      });
+    }
+  } catch (e) {}
+  if (state.token && state.deviceId) {
+    show("chat");
+    currentTitle = "新对话";
+    resetThreadChrome();
+    clearThread(); emptyThread();
+    updateStatus();
+    loadSessions();
+    loadModels("");
+  } else {
+    show("pair");
+    updateStatus();
+  }
 })();
