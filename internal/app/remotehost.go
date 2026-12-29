@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"yy/internal/applog"
 	"yy/internal/approval"
@@ -27,6 +28,7 @@ const remoteScreenMaxBytes = 200 * 1024
 type remoteQueued struct {
 	prompt string
 	io     remote.TurnIO
+	turn   string // the queued turn's id, so yy_cancel can drop just this one
 }
 
 // remoteWorkspaceRoot is the one folder remote chats and tools are limited
@@ -220,7 +222,11 @@ func (a *app) applyRemote(cfg config) {
 
 // appRemoteHost implements remote.Host over the window's own conversation
 // manager: remote turns are ordinary turns of this process.
-type appRemoteHost struct{ a *app }
+type appRemoteHost struct {
+	a     *app
+	mu    sync.Mutex
+	turns map[string]int // remote turn id -> chat id, for yy_cancel
+}
 
 // ApproveDirectBash asks both the desktop dialog (without remember options)
 // and the phone for a direct yy_bash call; the workspace shown in the dialog
@@ -268,6 +274,7 @@ func (h *appRemoteHost) Ask(ctx context.Context, req remote.AskRequest, io remot
 	if startErr != nil {
 		return remote.AskResult{}, startErr
 	}
+	h.rememberTurn(req.TurnID, c.id)
 	return remote.AskResult{SessionID: c.sid, Queued: queued}, nil
 }
 
@@ -347,7 +354,7 @@ func (a *app) beginRemoteSend(c *conversation, text string, io remote.TurnIO) (q
 		if _, taken := a.remoteQueued[c.id]; taken {
 			return false, remote.ErrBusy
 		}
-		a.remoteQueued[c.id] = &remoteQueued{prompt: text, io: io}
+		a.remoteQueued[c.id] = &remoteQueued{prompt: text, io: io, turn: io.TurnID()}
 		io.Publish(remote.Event{Type: remote.EventStatus, Phase: "queued", Text: "排队中：等当前任务结束后开始…"})
 		return true, nil
 	}
@@ -368,6 +375,12 @@ func (a *app) beginRemoteSend(c *conversation, text string, io remote.TurnIO) (q
 	reply.owner = mine
 	prompt := a.firstPrompt(c, store, text)
 
+	if turn := io.TurnID(); turn != "" {
+		if a.remoteTurns == nil {
+			a.remoteTurns = map[int]string{}
+		}
+		a.remoteTurns[c.id] = turn
+	}
 	c.busy = true
 	if c.running != nil {
 		c.running.Set(true)
@@ -384,6 +397,7 @@ func (a *app) beginRemoteSend(c *conversation, text string, io remote.TurnIO) (q
 		a.pinToEnd()
 	}
 	go func() {
+		turn := io.TurnID()
 		defer cancel()
 		defer a.done(reply)
 		ctx := remote.WithTurnIO(approval.WithNoAuto(runCtx), io)
@@ -391,7 +405,16 @@ func (a *app) beginRemoteSend(c *conversation, text string, io remote.TurnIO) (q
 			a.fail(reply, err)
 			io.Publish(remoteErrorEvent(err))
 		}
-		io.Publish(remote.Event{Type: remote.EventTurnDone})
+		// A stopped run ends with a canceled turn_done so the phone shows
+		// "已停止本轮" instead of a finished task.
+		io.Publish(remote.Event{Type: remote.EventTurnDone, Canceled: runCtx.Err() != nil})
+		if turn != "" {
+			a.onUI(func() {
+				if a.remoteTurns[c.id] == turn {
+					delete(a.remoteTurns, c.id)
+				}
+			})
+		}
 	}()
 	return false, nil
 }

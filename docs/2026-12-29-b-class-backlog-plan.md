@@ -149,10 +149,16 @@
   2. 不触碰审批模式、沙箱、信任、模型与工作树；不能取消其他设备或其他会话的回合。
   3. 两端：运行中发送键切换为停止样式（Web `.sendbtn.stop` 用 `--danger/--on-danger`；手机胶囊坞停止圆钮），点击调用 `yy_cancel`，结束后恢复发送态并提示「已停止本轮」。
 - **验收标准**：
-  - [ ] 运行中可点击停止；回合在超时内结束，事件流收到 `turn_done` 且不再继续输出。
-  - [ ] 停止后挂起的审批/提问不可再被批准或回答。
-  - [ ] 非归属设备/无 chat scope 被拒并写审计；重复停止幂等不报错。
-  - [ ] 空闲状态不显示停止按钮。
+  - [x] 运行中可点击停止；回合在超时内结束，事件流收到 `turn_done` 且不再继续输出。
+  - [x] 停止后挂起的审批/提问不可再被批准或回答。
+  - [x] 非归属设备/无 chat scope 被拒并写审计；重复停止幂等不报错。
+  - [x] 空闲状态不显示停止按钮。
+- **实施记录（2026-12-29）**：
+  - 服务端：`yy_cancel`（`ScopeChat`，`internal/remote/cancel.go`）按 `turn_id` 或会话最新回合解析目标；回合归属由 `hub.owner` 在 `yy_ask` 时按设备记录（与 `yy_approve`/`yy_answer` 同规则），无归属（桌面本地回合）或异设备返回 `forbidden`，未知回合返回 `unknown turn`，已完成/已取消幂等返回 `{ok:true,canceled:false}`，无归属或未知 `session_id` 的最新回合同样幂等返回 `canceled:false`。停止时先 `cancelWaiters` 摘除该回合挂起的审批/提问并发布 `approval_answer`（`deny`/`by:"canceled"`）与 `ask_user_answer`（空答案/`by:"canceled"`），迟到 `yy_approve`/`yy_answer` 得到 not found，再调用 `Host.Cancel(ctx, turnID)`。
+  - 事件流：`turn_done` 之后 `hub.publish` 丢弃迟到事件（已结束的流不再增长）；`Event.Canceled`（`canceled`）标在 `turn_done` 上；`hub.owner` 随 `maxTurns` 淘汰清理。
+  - 宿主与协议：`TurnIO.TurnID()`、`Host.Cancel`；`appRemoteHost` 以 `turns`（turn id → chat id，上限 512）与 `remoteTurns`/`remoteQueued.turn` 精确取消排队或运行中的回合，运行回合结束时发布 `Canceled: runCtx.Err() != nil` 的 `turn_done`（`internal/app/remotecancel.go`）。
+  - 两端：Web 运行中发送键切为 `.sendbtn.stop`（`--danger/--on-danger`、图标 `#i-stop`、title/aria-label「停止」），仅当本设备自己的回合运行且 `hasCap("yy_cancel")` 时可停，`turn_done.canceled` 提示「已停止本轮」；手机端 `canStopTurn()` 同时要求 `turnBusy`、本机发起的 `turnID` 与 `hasTool("yy_cancel")`，满足时发送键换成 `kit.StopIcon` 停止圆钮（`Palette.Danger` 底、`Palette.Background` 图标，无字面颜色），`turn_done.canceled` 后状态栏显示「已停止本轮」且不发送完成通知。
+  - 安全文档 §8 补充 `yy_cancel` 归属与失效语义；两端白名单（16 项）与安全页同步，archtest 契约与 `TestSecurityCommitments` 通过。
 - **测试用例**：
   - TC-B5a-01 归属校验（同设备可停、异设备拒绝）。
   - TC-B5a-02 幂等（已完成/已取消再停）。

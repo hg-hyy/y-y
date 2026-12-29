@@ -179,11 +179,15 @@ func (a *app) handleEvent(ev remoteclient.Event) {
 		a.streaming = false
 		a.turnText = ""
 		a.setTurnBusy(false)
-		a.status.Set("")
+		if ev.Canceled {
+			a.status.Set("已停止本轮")
+		} else {
+			a.status.Set("")
+		}
 		a.ap.Set(nil)
 		a.ask.Set(nil)
 		a.pendingUserEcho = ""
-		if !a.turnErrored {
+		if !a.turnErrored && !ev.Canceled {
 			body := clipText(lastYY, 100)
 			if body == "" {
 				body = "任务已完成"

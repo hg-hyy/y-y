@@ -193,6 +193,7 @@ func (a *app) openSession(sess remoteclient.Session) {
 	a.turnErrored = false
 	a.pendingUserEcho = ""
 	a.turnBusy.Set(false)
+	a.turnID.Set("")
 	a.status.Set("正在加载会话…")
 	a.restoreDraft(sess.ID)
 	a.screen.Set("chat")
@@ -336,6 +337,7 @@ func (a *app) backToSessions() {
 	a.turnText = ""
 	a.pendingUserEcho = ""
 	a.turnBusy.Set(false)
+	a.turnID.Set("")
 	a.status.Set("")
 	a.screen.Set("sessions")
 	a.refreshSessions()
@@ -363,6 +365,7 @@ func (a *app) startNewChat() {
 	a.turnErrored = false
 	a.pendingUserEcho = ""
 	a.turnBusy.Set(false)
+	a.turnID.Set("")
 	a.status.Set("")
 	a.restoreDraft("")
 	a.screen.Set("chat")

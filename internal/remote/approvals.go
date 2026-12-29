@@ -18,9 +18,14 @@ type pendingApproval struct {
 	ch               chan approvalOutcome
 }
 
+type questionOutcome struct {
+	answer   string
+	answered bool
+}
+
 type pendingQuestion struct {
 	id, turn, device string
-	ch               chan string // answer; "" means cancelled/timeout
+	ch               chan questionOutcome
 }
 
 // waiter holds the pending approvals and questions of all turns. At most one
@@ -146,7 +151,7 @@ func (s *Server) resolveApproval(id string, allow bool, by, deviceID string) err
 }
 
 func (s *Server) askQuestion(ctx context.Context, io *turnIO, req QuestionRequest) (string, bool) {
-	p := &pendingQuestion{id: "q_" + randomHex(4), turn: io.turn, device: io.device, ch: make(chan string, 1)}
+	p := &pendingQuestion{id: "q_" + randomHex(4), turn: io.turn, device: io.device, ch: make(chan questionOutcome, 1)}
 	s.wait.mu.Lock()
 	s.wait.qs[p.id] = p
 	s.wait.mu.Unlock()
@@ -166,8 +171,8 @@ func (s *Server) askQuestion(ctx context.Context, io *turnIO, req QuestionReques
 		s.wait.mu.Unlock()
 	}()
 	select {
-	case answer := <-p.ch:
-		return answer, true
+	case out := <-p.ch:
+		return out.answer, out.answered
 	case <-ctx.Done():
 		return "", false
 	case <-timer:
@@ -195,7 +200,7 @@ func (s *Server) resolveQuestion(id, answer, by, deviceID string) error {
 	}
 	s.hub.publish(p.turn, Event{Type: EventAskUserAnswer, AskID: id, Answer: answer, By: who, At: nowRFC3339()})
 	select {
-	case p.ch <- answer:
+	case p.ch <- questionOutcome{answer: answer, answered: true}:
 	default:
 	}
 	return nil

@@ -24,6 +24,8 @@ type TurnIO interface {
 	CloseQuestion(answer, by string)
 	// Timeout is the configured approval timeout (0 waits forever).
 	Timeout() time.Duration
+	// TurnID is the turn's id in the event stream.
+	TurnID() string
 }
 
 // Publisher is the event-only face of a turn. A turn started on the desktop
@@ -58,6 +60,10 @@ type Host interface {
 	// It only chooses among configured models: it never changes the
 	// approval mode, the sandbox or trust.
 	PickModel(ctx context.Context, sessionID, modelID string) (string, error)
+	// Cancel stops the remote turn turnID (started through Ask) and reports
+	// whether a running or queued turn was stopped. Stopping a finished or
+	// already stopped turn is not an error (it returns false).
+	Cancel(ctx context.Context, turnID string) (bool, error)
 }
 
 // turnIO binds one turn and its requesting device to the server.
@@ -71,6 +77,8 @@ type turnIO struct {
 }
 
 func (t *turnIO) Publish(ev Event) { t.s.hub.publish(t.turn, ev) }
+
+func (t *turnIO) TurnID() string { return t.turn }
 
 // localTurn publishes events for a turn started on the desktop in a chat.
 type localTurn struct {

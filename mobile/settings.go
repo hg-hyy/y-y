@@ -24,6 +24,7 @@ var remoteToolWhitelist = []string{
 	"yy_turn",
 	"yy_approve",
 	"yy_answer",
+	"yy_cancel",
 	"yy_screen",
 	"yy_llm_list",
 	"yy_llm_pick",

@@ -424,6 +424,7 @@ type app struct {
 	remoteCardMu      sync.Mutex
 	remote            *remote.Server
 	remoteQueued      map[int]*remoteQueued
+	remoteTurns       map[int]string // chat id -> remote turn running in it
 	localTurns        localTurns
 	fRemoteOn         *ui.Signal[bool]
 	fRemoteListen     *ui.Signal[string]

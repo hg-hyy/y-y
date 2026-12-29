@@ -87,7 +87,8 @@ func TestMobilePrototypeContract(t *testing.T) {
 			`" 失败"`, `item.Preview`, `item.Failed`,
 		},
 		"view_chat.go": {
-			`"返回会话"`, `"看桌面"`, `"桌面"`, `modelPill`, `"发送"`,
+			`"返回会话"`, `"看桌面"`, `"桌面"`, `modelPill`, `"发送"`, `"停止"`,
+			`canStopTurn`, `stopTurn`, `kit.StopIcon`,
 		},
 		"view.go": {
 			`"选择模型"`, `"仅影响当前会话 · 从下一回合生效"`,

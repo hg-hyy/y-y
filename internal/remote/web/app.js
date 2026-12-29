@@ -29,6 +29,11 @@
   var streamText = "";
   var turnRunning = false;
   var sending = false;
+  // myTurn is the turn this device started and is following: the send
+  // button becomes a stop button only for it (and only when the desktop
+  // offers yy_cancel).
+  var myTurn = "";
+  var stopping = false;
   var sessions = [];
   var sessionsErr = "";
   var artifacts = [];
@@ -243,6 +248,7 @@
     } catch (e) {
       caps = {};
     }
+    updateSendButton();
   }
   function hasCap(name) { return hasTool(caps, name); }
 
@@ -274,7 +280,8 @@
     stopSessionFollow(); stopStream();
     currentSession = ""; currentTitle = "";
     sessions = []; models = []; modelCur = ""; modelErr = ""; artifacts = [];
-    turnRunning = false;
+    turnRunning = false; myTurn = "";
+    updateSendButton();
     $("settings-modal").classList.add("hidden");
     $("pending").textContent = "";
     renderArtifacts(); renderDevice(); renderSessionList();
@@ -320,6 +327,7 @@
       renderDevice();
       newChat();
       loadSessions();
+      loadCaps();
       updateStatus();
     } catch (e) { msg.textContent = "配对失败：" + e.message; }
   }
@@ -540,7 +548,7 @@
   function newChat() {
     stopSessionFollow(); stopStream();
     currentSession = ""; currentTitle = "新对话";
-    turnRunning = false; turnText = ""; streamText = "";
+    turnRunning = false; myTurn = ""; turnText = ""; streamText = "";
     autoOpen = false;
     resetThreadChrome();
     clearThread(); emptyThread();
@@ -548,6 +556,7 @@
     show("chat");
     renderSessionList();
     updateStatus();
+    updateSendButton();
     closeSide();
     if ($("prompt")) $("prompt").focus();
     if (state.token) loadModels("");
@@ -555,7 +564,7 @@
   async function openSession(id, title) {
     stopSessionFollow(); stopStream();
     currentSession = id; currentTitle = title || "会话";
-    turnRunning = false; turnText = ""; streamText = "";
+    turnRunning = false; myTurn = ""; turnText = ""; streamText = "";
     autoOpen = false;
     resetThreadChrome();
     clearThread();
@@ -579,6 +588,7 @@
     followSession(id, pollToken);
     if (state.token) loadModels(id);
     updateStatus();
+    updateSendButton();
   }
 
   // followSession follows the open chat: turns started by this device are
@@ -653,7 +663,7 @@
       }
       turnRunning = true;
       setHint("yy 正在处理…");
-      updateStatus(); renderSessionList();
+      updateStatus(); renderSessionList(); updateSendButton();
     } else if (ev.type === "text_delta") {
       var full = ev.text || "";
       var delta = full;
@@ -691,7 +701,7 @@
       if (ev.text) setHint(ev.text);
       else if (ev.phase === "queued") setHint("排队中，等当前任务结束就会开始…");
       else if (ev.phase === "thinking") setHint("yy 正在思考…");
-      else if (ev.phase === "running" || ev.phase === "tool") { turnRunning = true; updateStatus(); renderSessionList(); }
+      else if (ev.phase === "running" || ev.phase === "tool") { turnRunning = true; updateStatus(); renderSessionList(); updateSendButton(); }
     } else if (ev.type === "artifact") {
       addArtifact(ev);
     } else if (ev.type === "approval_request") {
@@ -705,7 +715,7 @@
       removeCard("card-" + ev.ask_id);
       updateStatus(); renderSessionList();
     } else if (ev.type === "turn_done") {
-      turnFinished();
+      turnFinished(ev);
     } else if (ev.type === "reset") {
       if (currentSession) openSession(currentSession, currentTitle);
     } else if (ev.type === "error") {
@@ -714,7 +724,7 @@
       errStep.appendChild(el("span", "target", ev.error || ""));
       appendThread(errStep);
       turnRunning = false;
-      updateStatus(); renderSessionList();
+      updateStatus(); renderSessionList(); updateSendButton();
     }
   }
 
@@ -814,12 +824,16 @@
     } catch (e) { setHint(e.message); }
   }
 
-  function turnFinished() {
+  function turnFinished(ev) {
+    // A turn_done seen on the chat stream for another device's turn must
+    // not clear this device's running turn or its stop button.
+    if (ev && ev.turn && myTurn && ev.turn !== myTurn) return;
     stopStreaming();
     turnText = ""; streamText = "";
     turnRunning = false;
-    setHint("");
-    updateStatus(); renderSessionList();
+    myTurn = "";
+    setHint(ev && ev.canceled ? "已停止本轮" : "");
+    updateStatus(); renderSessionList(); updateSendButton();
     if (state.token) loadSessions();
   }
 
@@ -828,11 +842,15 @@
       if (token !== pollToken) return;
       var page;
       try { page = JSON.parse(await tool("yy_turn", { turn_id: turnId, since: since })); }
-      catch (e) { setHint(e.message); turnRunning = false; updateStatus(); return; }
+      catch (e) { setHint(e.message); turnRunning = false; myTurn = ""; updateSendButton(); updateStatus(); return; }
       if (page.reset && currentSession) await openSession(currentSession, currentTitle);
-      (page.events || []).forEach(handleEvent);
+      var sawDone = false;
+      (page.events || []).forEach(function (ev) {
+        if (ev.type === "turn_done") sawDone = true;
+        handleEvent(ev);
+      });
       since = page.next || since;
-      if (page.done) { turnFinished(); return; }
+      if (page.done) { if (!sawDone) turnFinished(); return; }
       await sleep(700);
     }
   }
@@ -853,7 +871,7 @@
         if (res.status === 401) { logout("已在桌面端移除或令牌失效，请重新配对。"); return; }
         if (!res.ok || !res.body || !res.body.getReader) throw new Error("stream unavailable");
         failures = 0;
-        var reader = res.body.getReader(), dec = new TextDecoder(), buf = "", done = false;
+        var reader = res.body.getReader(), dec = new TextDecoder(), buf = "", done = false, finished = false;
         while (!done) {
           var chunk = await reader.read();
           if (chunk.done) break;
@@ -870,10 +888,10 @@
             try { ev = JSON.parse(data); } catch (e) { continue; }
             if (ev.seq) since = ev.seq;
             handleEvent(ev);
-            if (ev.type === "turn_done") { done = true; break; }
+            if (ev.type === "turn_done") { finished = true; done = true; break; }
           }
         }
-        if (done || token !== pollToken) { turnFinished(); return; }
+        if (done || token !== pollToken) { if (!finished) turnFinished(); return; }
       } catch (e) {
         if (token !== pollToken) return;
         failures++;
@@ -883,6 +901,36 @@
         }
       }
       await sleep(1200);
+    }
+  }
+
+  // ---- Stop the running turn from the send button.
+  // canStop is true only while this device's own turn is running and the
+  // desktop offers yy_cancel (capability negotiation hides it otherwise).
+  function canStop() { return !!myTurn && turnRunning && hasCap("yy_cancel"); }
+  function updateSendButton() {
+    var btn = $("send-btn"), ico = $("send-ico");
+    if (!btn) return;
+    var stop = canStop();
+    btn.classList.toggle("stop", stop);
+    btn.type = stop ? "button" : "submit";
+    var label = stop ? "停止" : "发送";
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+    if (ico) ico.setAttribute("href", stop ? "#i-stop" : "#i-send");
+  }
+  async function stopTurn() {
+    if (!canStop() || stopping) return;
+    stopping = true;
+    var turn = myTurn;
+    setHint("正在停止…");
+    try {
+      var r = JSON.parse(await tool("yy_cancel", { turn_id: turn }));
+      if (r && r.canceled) setHint("已停止本轮");
+    } catch (e) {
+      setHint(e.message);
+    } finally {
+      stopping = false;
     }
   }
 
@@ -907,6 +955,8 @@
     try {
       var r = JSON.parse(await tool("yy_ask", args));
       myTurns[r.turn_id] = true;
+      myTurn = r.turn_id;
+      updateSendButton();
       pollToken++;
       if (!currentSession && r.session_id) {
         currentSession = r.session_id;
@@ -918,6 +968,8 @@
     } catch (err) {
       setHint(err.message);
       turnRunning = false;
+      myTurn = "";
+      updateSendButton();
       updateStatus(); renderSessionList();
     } finally {
       sending = false;
@@ -1190,6 +1242,11 @@
   if ($("screen-btn")) $("screen-btn").addEventListener("click", showScreen);
   if ($("screen-close")) $("screen-close").addEventListener("click", function () { $("screen-box").classList.add("hidden"); });
   if ($("composer")) $("composer").addEventListener("submit", sendPrompt);
+  if ($("send-btn")) $("send-btn").addEventListener("click", function (e) {
+    if (!canStop()) return;
+    e.preventDefault();
+    stopTurn();
+  });
   if ($("copy-chat")) $("copy-chat").addEventListener("click", copyChat);
   if ($("model-btn")) $("model-btn").addEventListener("click", toggleModelMenu);
   Array.prototype.forEach.call(document.querySelectorAll("#inspector .itab"), function (b) {

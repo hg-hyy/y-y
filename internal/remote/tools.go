@@ -190,6 +190,23 @@ func (s *Server) addRemoteTools(srv *mcp.Server, deviceID string, allow func(str
 			return `{"ok":true}`, nil
 		})
 
+	add("yy_cancel", "Stop the turn this device started: {turn_id? or session_id?} returns {ok, canceled}. Only the device that started the turn may stop it; stopping a finished turn is not an error.",
+		map[string]any{
+			"turn_id":    map[string]any{"type": "string"},
+			"session_id": map[string]any{"type": "string"},
+		}, func(ctx context.Context, raw json.RawMessage, _ []string) (string, error) {
+			var in struct {
+				TurnID    string `json:"turn_id"`
+				SessionID string `json:"session_id"`
+			}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return "", fmt.Errorf("bad arguments: %w", err)
+				}
+			}
+			return s.toolCancel(ctx, deviceID, strings.TrimSpace(in.TurnID), strings.TrimSpace(in.SessionID))
+		})
+
 	add("yy_screen", "Capture the desktop (scope desktop): {max_width?} returns {png_base64, width, height, orig_width, orig_height} (PNG at most 200 KB; a point in the image maps to a screen pixel by multiplying by orig_width/width and orig_height/height).",
 		map[string]any{
 			"max_width": map[string]any{"type": "integer"},
@@ -299,6 +316,7 @@ func (s *Server) toolAsk(ctx context.Context, deviceID, prompt, sessionID, clien
 		}
 	}
 	turnID := "turn_" + randomHex(6)
+	s.hub.setOwner(turnID, deviceID)
 	io := &turnIO{s: s, turn: turnID, device: deviceID}
 	// The turn outlives the HTTP request: a phone that drops its connection
 	// keeps the turn running and reconnects to poll it.
@@ -360,6 +378,7 @@ func ToolScopes() map[string]string {
 		"yy_turn":          ScopeChat,
 		"yy_approve":       ScopeChat,
 		"yy_answer":        ScopeChat,
+		"yy_cancel":        ScopeChat,
 		"yy_screen":        ScopeDesktop,
 		"yy_llm_list":      ScopeRead,
 		"yy_llm_pick":      ScopeChat,

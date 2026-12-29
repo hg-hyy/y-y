@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,9 +17,10 @@ import (
 // fakeHost is a remote.Host for tests: it runs a scripted turn that asks
 // for one approval before it finishes.
 type fakeHost struct {
-	mu    sync.Mutex
-	asks  []remote.AskRequest
-	askFn func(ctx context.Context, req remote.AskRequest, io remote.TurnIO) (remote.AskResult, error)
+	mu       sync.Mutex
+	asks     []remote.AskRequest
+	askFn    func(ctx context.Context, req remote.AskRequest, io remote.TurnIO) (remote.AskResult, error)
+	cancelFn func(ctx context.Context, turnID string) (bool, error)
 }
 
 func (h *fakeHost) Ask(ctx context.Context, req remote.AskRequest, io remote.TurnIO) (remote.AskResult, error) {
@@ -54,6 +56,16 @@ func (h *fakeHost) Models(context.Context, string) (remote.ModelsResult, error) 
 		{ID: "m1", Name: "Fast", Model: "fast-1", Active: true},
 		{ID: "m2", Name: "Smart", Model: "smart-1"},
 	}, Current: "m1"}, nil
+}
+
+func (h *fakeHost) Cancel(ctx context.Context, turnID string) (bool, error) {
+	h.mu.Lock()
+	fn := h.cancelFn
+	h.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, turnID)
+	}
+	return false, nil
 }
 
 func (h *fakeHost) PickModel(_ context.Context, _, id string) (string, error) {
@@ -263,6 +275,104 @@ func TestPairAskApproveAndRevoke(t *testing.T) {
 	}
 	if _, err := c.Ask(ctx, "again", "", "msg-2"); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("Ask after revoke = %v, want ErrUnauthorized", err)
+	}
+}
+
+func TestCancelStopsTurn(t *testing.T) {
+	s, host := startServer(t, nil)
+	stop := make(chan struct{})
+	var once sync.Once
+	var calls atomic.Int32
+	host.mu.Lock()
+	host.askFn = func(_ context.Context, req remote.AskRequest, io remote.TurnIO) (remote.AskResult, error) {
+		go func() {
+			io.Publish(remote.Event{Type: remote.EventUser, Text: req.Prompt})
+			io.Publish(remote.Event{Type: remote.EventText, Text: "working"})
+			<-stop
+			io.Publish(remote.Event{Type: remote.EventTurnDone, Canceled: true})
+		}()
+		return remote.AskResult{SessionID: "s1"}, nil
+	}
+	host.cancelFn = func(context.Context, string) (bool, error) {
+		calls.Add(1)
+		once.Do(func() { close(stop) })
+		return true, nil
+	}
+	host.mu.Unlock()
+
+	addr := s.Listening()
+	ctx := context.Background()
+	c, err := New(Options{BaseURL: "http://" + addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, _ := s.PairingInfo()
+	if _, err := c.Pair(ctx, code, "Pixel", "android"); err != nil {
+		t.Fatalf("Pair: %v", err)
+	}
+	res, err := c.Ask(ctx, "work", "", "msg-cancel")
+	if err != nil {
+		t.Fatalf("Ask: %v", err)
+	}
+	since := 0
+	sawText := false
+	deadline := time.Now().Add(3 * time.Second)
+	for !sawText && time.Now().Before(deadline) {
+		page, err := c.Turn(ctx, res.TurnID, since)
+		if err != nil {
+			t.Fatalf("Turn: %v", err)
+		}
+		for _, ev := range page.Events {
+			if ev.Type == EventText && ev.Text == "working" {
+				sawText = true
+			}
+		}
+		since = page.Next
+		if !sawText {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if !sawText {
+		t.Fatal("turn did not start")
+	}
+	stopped, err := c.Cancel(ctx, res.TurnID, "")
+	if err != nil || !stopped {
+		t.Fatalf("Cancel = %v, %v; want true, nil", stopped, err)
+	}
+	done, canceled := false, false
+	deadline = time.Now().Add(3 * time.Second)
+	for !done && time.Now().Before(deadline) {
+		page, err := c.Turn(ctx, res.TurnID, since)
+		if err != nil {
+			t.Fatalf("Turn: %v", err)
+		}
+		for _, ev := range page.Events {
+			if ev.Type == EventTurnDone {
+				done = true
+				canceled = ev.Canceled
+			}
+		}
+		since = page.Next
+		if !done {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if !done || !canceled {
+		t.Fatalf("turn_done done=%v canceled=%v, want canceled turn_done", done, canceled)
+	}
+	// Stopping a turn that already ended reports false and does not reach
+	// the host again; the same holds when naming the chat.
+	if again, err := c.Cancel(ctx, res.TurnID, ""); err != nil || again {
+		t.Fatalf("second Cancel = %v, %v; want false, nil", again, err)
+	}
+	if again, err := c.Cancel(ctx, "", res.SessionID); err != nil || again {
+		t.Fatalf("Cancel by session after done = %v, %v; want false, nil", again, err)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("host Cancel calls = %d, want 1", got)
+	}
+	if _, err := c.Cancel(ctx, "", ""); err == nil {
+		t.Fatal("Cancel without turn_id or session_id succeeded")
 	}
 }
 

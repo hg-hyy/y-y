@@ -82,7 +82,7 @@ func TestTurnsLabelAndSessionMeta(t *testing.T) {
 
 func TestRemoteToolWhitelistPinned(t *testing.T) {
 	want := []string{
-		"yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_screen",
+		"yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_cancel", "yy_screen",
 		"yy_llm_list", "yy_llm_pick", "yy_list_sessions", "yy_read_session",
 		"yy_read_file", "yy_search", "yy_now", "yy_write_file", "yy_edit_file", "yy_bash",
 	}

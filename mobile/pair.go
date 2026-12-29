@@ -74,6 +74,7 @@ func (a *app) clearPair(msg string) {
 	a.shot.Set(nil)
 	a.shotNote.Set("")
 	a.turnBusy.Set(false)
+	a.turnID.Set("")
 	a.streaming = false
 	a.pendingUserEcho = ""
 	a.screen.Set("pair")

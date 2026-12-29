@@ -31,6 +31,7 @@ type fakeTurnIO struct {
 	questions chan remote.QuestionRequest
 	answers   chan string
 	closedQ   chan string
+	turnID    string
 }
 
 func newFakeTurnIO() *fakeTurnIO {
@@ -62,6 +63,20 @@ func (f *fakeTurnIO) AskQuestion(ctx context.Context, req remote.QuestionRequest
 }
 func (f *fakeTurnIO) CloseQuestion(answer, _ string) { f.closedQ <- answer }
 func (f *fakeTurnIO) Timeout() time.Duration         { return 0 }
+func (f *fakeTurnIO) TurnID() string                 { return f.turnID }
+
+// turnDoneCanceled reports whether the turn ended with a canceled
+// turn_done event.
+func (f *fakeTurnIO) turnDoneCanceled() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, ev := range f.events {
+		if ev.Type == remote.EventTurnDone {
+			return ev.Canceled
+		}
+	}
+	return false
+}
 
 func (f *fakeTurnIO) has(typ string) bool {
 	f.mu.Lock()

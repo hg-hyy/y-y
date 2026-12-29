@@ -150,7 +150,10 @@ type app struct {
 	draft        *ui.Signal[string]
 	drafts       map[string]string // per-chat unsent drafts (UI thread)
 	turnBusy     *ui.Signal[bool]
-	streaming    bool // UI thread only: the last yy line is still growing
+	// turnID is the remote turn this phone started in the open chat, for
+	// yy_cancel. It is empty while following another device's turn.
+	turnID    *ui.Signal[string]
+	streaming bool // UI thread only: the last yy line is still growing
 
 	ap         *ui.Signal[*approvalView]
 	apSending  *ui.Signal[bool]
@@ -246,6 +249,7 @@ func newApp() *app {
 		draft:        ui.NewSignal(""),
 		drafts:       map[string]string{},
 		turnBusy:     ui.NewSignal(false),
+		turnID:       ui.NewSignal(""),
 		ap:           ui.NewSignal[*approvalView](nil),
 		apSending:    ui.NewSignal(false),
 		ask:          ui.NewSignal[*askView](nil),
@@ -429,8 +433,16 @@ func (a *app) setTurnBusy(v bool) {
 	if v {
 		a.acquireKeep()
 	} else {
+		a.turnID.Set("")
 		a.releaseKeep()
 	}
+}
+
+// canStopTurn reports whether the composer's send button shows the stop
+// button: this phone started the running turn and the desktop offers
+// yy_cancel. Another device's turn cannot be stopped from here.
+func (a *app) canStopTurn() bool {
+	return a.turnBusy.Get() && a.turnID.Get() != "" && a.hasTool("yy_cancel")
 }
 
 // showErr opens the error dialog. Call it on the window thread (or from a

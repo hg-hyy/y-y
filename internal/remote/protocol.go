@@ -139,6 +139,9 @@ type Event struct {
 	// retry can help.
 	Code      string `json:"code,omitempty"`
 	Retryable bool   `json:"retryable,omitempty"`
+	// Canceled marks a turn_done event published because the turn was
+	// stopped (yy_cancel or the desktop stop button).
+	Canceled bool `json:"canceled,omitempty"`
 }
 
 // ModelInfo is one configured model entry a chat can switch to.

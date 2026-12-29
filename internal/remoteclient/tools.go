@@ -47,6 +47,8 @@ type Event struct {
 	// Error events carry a code and whether a retry can help.
 	Code      string `json:"code,omitempty"`
 	Retryable bool   `json:"retryable,omitempty"`
+	// Canceled marks a turn_done event for a turn that was stopped.
+	Canceled bool `json:"canceled,omitempty"`
 }
 
 // Error codes carried by Event.Code.
@@ -326,6 +328,32 @@ func (c *Client) Approve(ctx context.Context, approvalID string, allow bool) err
 func (c *Client) Answer(ctx context.Context, askID, answer string) error {
 	_, err := c.Call(ctx, "yy_answer", map[string]any{"ask_id": askID, "answer": answer})
 	return err
+}
+
+// Cancel stops the turn turnID (or the chat sessionID's latest turn when
+// turnID is empty) this device started. It reports whether a running or
+// queued turn was stopped; stopping a turn that already ended is not an
+// error.
+func (c *Client) Cancel(ctx context.Context, turnID, sessionID string) (bool, error) {
+	args := map[string]any{}
+	if turnID != "" {
+		args["turn_id"] = turnID
+	}
+	if sessionID != "" {
+		args["session_id"] = sessionID
+	}
+	text, err := c.Call(ctx, "yy_cancel", args)
+	if err != nil {
+		return false, err
+	}
+	var out struct {
+		OK       bool `json:"ok"`
+		Canceled bool `json:"canceled"`
+	}
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		return false, fmt.Errorf("yy_cancel answer: %v", err)
+	}
+	return out.Canceled, nil
 }
 
 // Screen captures the desktop (needs the desktop scope on this device).
