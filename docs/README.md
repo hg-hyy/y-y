@@ -50,6 +50,7 @@
 | 文档 | 说明 |
 |---|---|
 | [`2026-12-26-flaky-tests.md`](2026-12-26-flaky-tests.md) | 🔵 已知 flaky 测试与 CI 抖动清单（线上 CI 实证用例的症状、根因假设、复现命令与状态；E1 轻量登记） |
+| [`2026-12-29-regression-and-gate-audit.md`](2026-12-29-regression-and-gate-audit.md) | 🔵 回归与测试/门禁有效性全面审计（HEAD `5dc5cd6` + 76 项未提交改动；审计期间并发会话编辑，结论 00:30–00:40 复核）：4 项 P1 实测——后台 `/compact` 期间 `/clear` 被旧快照写回 4 条消息、全局 pending 冻结其他聊天发送与定时任务、PowerShell 递归删除红线 10/12 条等价写法 `Explain=nil`（仍弹审批）、8.3 短路径 `USERPROFILE` 下 `ossandbox` junction→home 未拒绝；P2 门禁盲区（AST 门禁不检查超时/漏 `compactHistory`、verify_fast 不跑 Python 自测、计时/总预算并发误报）；HEAD 克隆 archtest 31.0s ok、当前树 verify_fast ok(7)、mobile ok；含 6 项未验证、5 条编号下一步 |
 | [`2026-12-26-agent-pitfall-rules.md`](2026-12-26-agent-pitfall-rules.md) | 🔵 Agent 踩坑 → 确定性规则落点清单（P1 1.1：每条坑的唯一落点与状态——已机器化/已写规则/计划中/只核对；新增 `TestUntrackedGoFilesNeedIntentToAdd` 拦住未 `git add -N` 的新 `.go` 文件） |
 | [`2026-12-27-mutation-baseline.md`](2026-12-27-mutation-baseline.md) | 🔵 变异探针基线（P4 4.1，`as_of 6a03ae9`）：`internal/dsv` 53.2%（130 变异体，682.0s）、`internal/xlsx` 49.4%（172 变异体，644.9s）；默认阈值 45%、预算 1800s（原 70%/900s 会让 xlsx 大量 skipped 报假 100%）；只进 nightly `mutation` job；含 dsv 存活变异体按文件/算子/行号分布与限制 |
 | [`2026-12-27-agent-memory-architectures-research.md`](2026-12-27-agent-memory-architectures-research.md) | 🔵 《8 种核心 Agent 记忆架构》推文调研（X Article `@XPulsel`，2026-12-27，归档 `tweets/2137083816779092068/`；`as_of 6a03ae9`）：3 层 8 类框架地图（无代码/无基准/无外链）；yy 对照 #1/#3/#4/#6/#7/#8 已有或部分、#2 向量与 #5 时序图谱刻意不做；yy 领先项 source 写闸 U>T>A + 硬字面量溯源；无 P0，P2 三条候选（检索时间衰减 A/B、tidy 矛盾检查、索引溢出提示）；含本机实测与 6 项未验证 |
@@ -109,7 +110,7 @@
 
 | 文档 | 说明 |
 |---|---|
-| [`2026-12-24-handover-log.md`](2026-12-24-handover-log.md) | 📜 yy 交接历史批次（§1–§221，最新批次在文末；D10 只追加） |
+| [`2026-12-24-handover-log.md`](2026-12-24-handover-log.md) | 📜 yy 交接历史批次（§1–§230，最新批次在文末；D10 只追加） |
 
 ## 归档（`_archive/`，不登记、只读）
 
