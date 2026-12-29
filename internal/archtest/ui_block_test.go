@@ -335,6 +335,7 @@ var windowHotFuncs = []string{
 	"convMeter",
 	"visibleChats",
 	"visibleProjectChats",
+	"projectHasVisibleChats",
 	"chatsView",
 	"projectGroup",
 	"convRow",
@@ -427,6 +428,49 @@ func callsOnTheWindowThread(body ast.Node, fn func(*ast.CallExpr)) {
 		}
 		return true
 	})
+}
+
+// TestSidebarEvaluatesProjectChatsOncePerRender: the project group's empty
+// check used to call visibleProjectChats and its list called it again, so
+// every sidebar frame sorted the project's chats and read their meta twice.
+// The empty check must not order the chats; the group orders them once.
+func TestSidebarEvaluatesProjectChatsOncePerRender(t *testing.T) {
+	methods, _ := appFuncs(t)
+	count := func(fn *appFunc) int {
+		n := 0
+		ast.Inspect(fn.decl.Body, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			switch callee := call.Fun.(type) {
+			case *ast.SelectorExpr:
+				if callee.Sel.Name == "visibleProjectChats" {
+					n++
+				}
+			case *ast.Ident:
+				if callee.Name == "visibleProjectChats" {
+					n++
+				}
+			}
+			return true
+		})
+		return n
+	}
+	group := methods["projectGroup"]
+	if group == nil {
+		t.Fatal("app.projectGroup was not found in internal/app")
+	}
+	if n := count(group); n > 1 {
+		t.Errorf("projectGroup calls visibleProjectChats %d times in one render; order the project's chats once", n)
+	}
+	check := methods["projectHasVisibleChats"]
+	if check == nil {
+		t.Fatal("app.projectHasVisibleChats was not found in internal/app")
+	}
+	if n := count(check); n > 0 {
+		t.Errorf("projectHasVisibleChats calls visibleProjectChats %d times; the empty check must not order the chats", n)
+	}
 }
 
 // TestWindowHotPathsNeverBlockOnDiskOrLocks is the standing gate for the

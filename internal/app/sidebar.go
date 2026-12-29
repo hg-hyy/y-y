@@ -156,7 +156,7 @@ func (a *app) projectGroup(p *project) {
 		a.projectRow(p)
 		ui.Show(func() bool { return p.open.Get() || a.filteringChats() }, func() {
 			ui.Column().Style(s.PaddingLeft(26), s.Gap(2)).Children(func() {
-				ui.Show(func() bool { return len(a.visibleProjectChats(p.id)) == 0 }, func() {
+				ui.Show(func() bool { return !a.projectHasVisibleChats(p.id) }, func() {
 					ui.Text(tr("No chats yet", "还没有聊天")).
 						Style(s.FontSize(10), s.TextColor(fgFaint), s.Padding(4, 6), s.MaxLines(1))
 				}, func() {

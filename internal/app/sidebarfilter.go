@@ -53,6 +53,30 @@ func (a *app) visibleProjectChats(proj int) []*conversation {
 	return a.visibleChats(a.chatsIn(proj))
 }
 
+// projectHasVisibleChats reports whether the sidebar lists any chat of proj:
+// the filter visibleProjectChats applies, checked without ordering the chats
+// first. The project group's empty state asks this while its list builds the
+// ordered chats, so one render orders the project once instead of twice.
+func (a *app) projectHasVisibleChats(proj int) bool {
+	if proj == 0 {
+		return false
+	}
+	q := strings.ToLower(a.sidebarFilterQuery())
+	loc := 0
+	if q != "" {
+		loc = a.sideSearchUI().located.Get()
+	}
+	for _, c := range a.convs.Get() {
+		if c == nil || c.proj != proj || c.side {
+			continue
+		}
+		if q == "" || c.id == loc || chatTitleMatches(c, q) {
+			return true
+		}
+	}
+	return false
+}
+
 // visibleProjects is the projects the sidebar lists: all of them, or while
 // filtering only those with a chat whose title matches.
 func (a *app) visibleProjects(list []*project) []*project {
