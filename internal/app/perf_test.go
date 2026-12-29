@@ -3,6 +3,8 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -620,6 +622,70 @@ func TestLongChatScrollFramesUnder120Hz(t *testing.T) {
 		t.Fatalf("worst scroll frame of a 240-turn chat took %v, want under %v (120Hz)", worst, hard)
 	}
 	t.Logf("240-turn scroll worst frame: %s (target %s)", worst, frameTarget)
+}
+
+// TestStreamingFramesUnder120Hz streams a reply in many small chunks and
+// times every frame the window draws while the text grows: the p95 frame
+// must stay inside the 120Hz target (6ms) and the worst inside the hard
+// budget (8.333ms), so per-chunk work cannot creep back onto the render
+// path.
+func TestStreamingFramesUnder120Hz(t *testing.T) {
+	isolateProfile(t)
+	const chunks = 60
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		fl, _ := w.(http.Flusher)
+		write := func(format string, args ...any) {
+			fmt.Fprintf(w, format, args...)
+			if fl != nil {
+				fl.Flush()
+			}
+		}
+		for i := 0; i < chunks; i++ {
+			write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{"content":"part %d with some words "},"finish_reason":null}]}`+"\n\n", i)
+			time.Sleep(2 * time.Millisecond)
+		}
+		write(`data: {"id":"1","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n")
+		write("data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	a := newTestApp(t, config{BaseURL: srv.URL + "/v1", APIKey: "test", Model: "m", Theme: "dark", Approval: "auto"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	sendPrompt(t, tt, "stream a long answer")
+	deadline := time.Now().Add(10 * time.Second)
+	var frames []time.Duration
+	for time.Now().Before(deadline) {
+		start := time.Now()
+		tt.Frame()
+		frames = append(frames, time.Since(start))
+		turns := a.turns.Peek()
+		if len(turns) >= 2 && turns[1].done != nil && turns[1].done.Peek() {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if len(frames) < 20 {
+		t.Fatalf("only %d frames drawn while streaming, want at least 20", len(frames))
+	}
+	sorted := slices.Clone(frames)
+	slices.Sort(sorted)
+	p95 := sorted[(len(sorted)*95)/100-1]
+	worst := sorted[len(sorted)-1]
+	hard, target := frame120, frameTarget
+	if raceEnabled {
+		hard, target = hard*10, target*10
+	}
+	if worst > hard {
+		t.Fatalf("worst streaming frame took %v, want under %v (120Hz hard budget)", worst, hard)
+	}
+	if p95 > target {
+		t.Fatalf("p95 streaming frame took %v, want under %v (120Hz target)", p95, target)
+	}
+	t.Logf("streaming %d chunks / %d frames: p95 %s, worst %s", chunks, len(frames), p95, worst)
 }
 
 // TestSwitchingChatsDoesNotBlockOnAStalledTurn is the runtime UI-thread
