@@ -792,7 +792,33 @@ cmd/yyrelay 142 70
 # with /clear, stale-summary, cross-chat and memory-scope regression tests.
 # internal/app test 62115 -> 62119: TestGoldenEval passes twice the default
 # total budget so a loaded runner does not fail the golden gate on the clock.
-internal/app 59697 62119
+# internal/app test 62119 -> 62155: a window state saved in full screen
+# restores windowed or maximized, with a regression test for the store.
+# internal/app prod 59697 -> 59816, test 62155 -> 62263: the handover card
+# renders its preview as Markdown and links its header to the chat that wrote
+# the document (recorded as a session id in the document header), with tests.
+# internal/app prod 59816 -> 59926, test 62263 -> 62437: /handover keeps
+# Important Details to constraints and decisions the next session cannot get
+# itself, writes the real folders into the document header, states background
+# tasks from the task list, and asks the person for the next step when only
+# the handover document is sent, with tests.
+# internal/app prod 59926 -> 59985, test 62437 -> 62466: /handover accepts
+# numbered, punctuated, emphasized, parenthetical or localized section headings
+# and reports an empty answer as empty, with tests.
+# internal/app prod 59985 -> 59991, test 62466 -> 62475: /handover closes the
+# handover input with an explicit request to write the document, after the
+# transcript, with a test.
+# internal/app prod 59991 -> 60222, test 62475 -> 62606: the chat list and
+# message times follow calendar days (older messages show their date), an
+# opened search result marks matches inside inline code and scrolls a long
+# reply to the block holding them, with tests.
+# internal/app prod 60222 -> 60227: the ask-first handover note and the flaky
+# shell hint take their "[yy] " prefix from internal/shown, and the phone
+# transcript sends user messages through transcript.UserText, with tests.
+# internal/app prod 60227 -> 60240, test 62606 -> 62648: /handover records each
+# run in the audit trail (write with the document path, refused with the
+# reason), with tests.
+internal/app 60240 62648
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -904,7 +930,10 @@ internal/packed 29 0
 # tab (panel tab numbering and the persisted panelTab value "side").
 # internal/platform prod 1105 -> 1106: MinPanelWidth and DefaultPanelWidth
 # rise to 430 so all eight panel tabs show at the narrowest panel.
-internal/platform 1106 168
+# internal/platform prod 1106 -> 1115: a saved full-screen window state is
+# cleared on load, so a launch never opens covering the taskbar with the
+# window controls hidden.
+internal/platform 1115 168
 # internal/ui/kit prod 219 -> 220: ChatIcon for the selection bar's Add to
 # chat button.
 # internal/ui/kit prod 220 -> 389, test 44 -> 129: dsh-Go UI borrow batch 1 -
@@ -1081,7 +1110,13 @@ internal/approval 2627 3329
 # internal/archtest test 2092 -> 2221: TestModelGoroutinesHaveTimeouts requires
 # a context timeout around every goroutine that waits on the model, and
 # TestAppModelCallsSitInGoroutines covers compactHistory and CompactObserved.
-internal/archtest 390 2221
+# internal/archtest test 2221 -> 2297: the "[yy] " note prefix joins the
+# centralized markers and TestPhoneReadPathHidesExpandedFiles drives the
+# phone read path end to end (yy_read_session through ParseMessages).
+# internal/archtest test 2297 -> 2298: packedTextSources includes the phone
+# page's web/session.js.
+# internal/archtest test 2298 -> 2299: packedTextSources includes web/markdown.js.
+internal/archtest 390 2299
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -1265,7 +1300,10 @@ internal/library 1924 610
 # internal/mcp prod 1919 -> 1925: the remote tool server lists and reads every
 # desktop chat for the paired phone; file and shell tools stay in the remote
 # workspace.
-internal/mcp 1925 1528
+# internal/mcp test 1528 -> 1575: TestReadSessionHidesExpandedFiles checks
+# that yy_read_session returns the typed @mention, not the file blocks it
+# expanded into nor yy's model-only note after them.
+internal/mcp 1925 1575
 # internal/memory: long-term memory store (memory.go), index/search/block
 # (index.go) and memory_test.go.
 # internal/memory prod 641 -> 1118, test 279 -> 468: work-log day files,
@@ -1510,7 +1548,17 @@ internal/relaytunnel 161 39
 # ::, empty) to this computer's LAN IPv4 address (advertise.go), with tests.
 # internal/remote prod 2693 -> 2723: LocalTurn lets a desktop-started turn in
 # a chat phones follow publish its events through the hub.
-internal/remote 2723 1813
+# internal/remote prod 2723 -> 2725, test 1813 -> 1883: the phone page's
+# session parser and display filters move to web/session.js (parsing
+# multi-line yy_read_session messages and stripping expanded file blocks and
+# model-only notes), with a node-run test in web_session_test.go; the static
+# page test also checks index.html loads session.js and serves it.
+# internal/remote prod 2724 -> 2725, test 1874 -> 1921: web/markdown.js renders
+# assistant replies as DOM nodes (no inline script/style, CSP unchanged),
+# covered by the node-run TestWebMarkdownRenderer (its JS assertions live in
+# testdata/markdown_test.js); the static page test also checks markdown.js is
+# served.
+internal/remote 2725 1921
 # internal/remoteclient: the phone side of remote control (pairing with an
 # Ed25519 key that is reused on re-pair, fingerprint-pinned TLS, MCP tool
 # calls over streamable HTTP, event types, transcript parsing that drops
@@ -1528,7 +1576,9 @@ internal/remote 2723 1813
 # internal/remoteclient prod 873 -> 1136, test 403 -> 838: status, artifact and error stream events, model list/pick calls and their tests.
 # internal/remoteclient prod 1136 -> 1167, test 838 -> 849: ParseMessages
 # hides compaction summaries and strips archive pointer blocks, with tests.
-internal/remoteclient 1167 849
+# internal/remoteclient test 849 -> 869: ParseMessages also strips expanded
+# file blocks and the model-only note after them, with tests.
+internal/remoteclient 1167 869
 # internal/resilience prod 474 -> 570, test 346 -> 421: long-running harness S1
 # - ledger digest index (tool + argument digest, time window), confirmation
 # state and DefaultDedupeWindow in Policy, with tests.
@@ -1622,7 +1672,9 @@ internal/session 1013 849
 # (compaction summary and its archive pointer), used by every display exit.
 # internal/shown prod 51 -> 92, test 43 -> 74: follow-up suggestion blocks
 # (marker, split and strip) join the shared display filter, with tests.
-internal/shown 92 74
+# internal/shown prod 92 -> 98: NotePrefix names the "[yy] " prefix of the
+# model-only notes yy appends, so display exits drop them by one constant.
+internal/shown 98 74
 # internal/skills prod 701 -> 722: N8 git clone runs in a Job Object.
 internal/skills 722 488
 # internal/snapshot prod 486 -> 604, test 232 -> 333: N1 safety.go path validation and tests.
@@ -1859,7 +1911,10 @@ internal/orchestrator 1841 1117
 # revision counter with Snapshot and CompactIfRev, so a background summary is
 # only applied while the transcript is still the one it was built from; with
 # TestCompactIfRevSkipsWhenStoreChanged covering clear and rewind.
-internal/transcript 2730 1614
+# internal/transcript prod 2730 -> 2753, test 1614 -> 1623: StripExpandedFiles
+# drops the file blocks when a "[yy] " note follows them, so the typed text
+# survives alone; range_test.go covers the note cases.
+internal/transcript 2753 1623
 # internal/trace baseline: one turn trace with a root turn span, child model/
 # tool/remote spans carrying parent ids and millisecond durations, and an
 # opt-in OpenTelemetry export that recovers a panicking provider, with tests.
