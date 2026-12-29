@@ -674,5 +674,14 @@
     "topic": "regression-and-gate-audit",
     "as_of": "5dc5cd6",
     "note": "全面审计（HEAD 5dc5cd6 + 工作树 76 项未提交改动；审计期间 WorkBuddy 会话并发编辑，结论于 00:30–00:40 复核）：确认 4 项 P1——① 后台 /compact 期间 /clear 被静默允许，压缩 goroutine 用旧快照 store.Compact(out) 把清空后的 4 条消息写回（overlay 探针实测 FAIL）；② compact/memory tidy/handover pending 为 app 全局，A 聊天压缩时 B 聊天发送被拒、定时任务全局跳过（探针实测 turns 0->0、draft 保留、模型请求 2->2）；③ PowerShell 递归删除红线 12 条等价写法仅 2 条 IRREVERSIBLE_SYSTEM，10 条 Explain=nil（(…)|%、.ForEach({})、&{}、foreach 语句、块内 ;/if/try、4 层嵌套等；IsDangerous 仍 true 会弹审批）；④ USERPROFILE 为 8.3 短路径时 ossandbox junction→home 未被拒绝，TestPrepareRefusesJunctionToHome 实测 FAIL（protectedRoots 未规范化 vs finalPath 长路径）。另 P2：新 AST 门禁不检查超时/ctx 且漏 compactHistory 等；verify_fast 不跑 Python 自测、CI 只跑 5 个自测；ChatSearch 200ms/GoldenEval 600s 在并发负载下误报（单跑 PASS）。HEAD 干净克隆 archtest 31.0s ok，当前树 00:29 verify_fast ok(7)，mobile ok 30.2s；未验证 6 项。"
+  },
+  {
+    "path": "docs/2026-12-29-b-class-backlog-plan.md",
+    "status": "todo",
+    "title": "yy 远程端 B 类待补项清单与开发计划（Web + 手机端）",
+    "date": "2026-12-29",
+    "topic": "b-class-backlog-plan",
+    "as_of": "add1e40",
+    "note": "两端 UI 原型落地后的 B 类遗留清单与开发计划（尚未执行）：B1 会话摘要/失败徽标（yy_list_sessions 扩列，向后兼容）、B2 消息内容全文检索（复用桌面 /search 扫描，新增 yy_search_sessions 只读工具，M0b 分组按能力显隐）、B3 只读用量（yy_usage，脱敏、未知价格不伪造）、B4 工作区只读文件树与 git 状态（yy_ws_tree/yy_ws_git，敏感文件过滤与路径边界）、B5a 停止本轮（yy_cancel，归属校验、幂等）、B5b 附件加号（默认裁决不做/禁用，若做需单独威胁建模）；阶段 0 能力协商与白名单门禁单一来源 → 阶段 1 B1+B5a → 阶段 2 B2 → 阶段 3 B3+B4 → 阶段 4 B5b 裁决；每项含现状证据、阶段目标、验收标准、TC 编号测试用例与门禁落点（含新增远程工具 7 项同步清单）"
   }
 ]

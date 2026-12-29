@@ -1116,7 +1116,13 @@ internal/approval 2627 3329
 # internal/archtest test 2297 -> 2298: packedTextSources includes the phone
 # page's web/session.js.
 # internal/archtest test 2298 -> 2299: packedTextSources includes web/markdown.js.
-internal/archtest 390 2299
+# internal/archtest test 2299 -> 2517: web_ui_gate_test.go holds the prototype
+# gates for the embedded web page (theme token parity, token-only CSS rules,
+# no inline code, prototype DOM/shortcut contract, remote tool whitelist).
+# internal/archtest test 2517 -> 2661: mobile_ui_gate_test.go holds the phone
+# prototype gates (palette-only colours, screen labels, settings tabs, remote
+# tool whitelist and the presence of the tester-driven prototype suite).
+internal/archtest 390 2661
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -1558,7 +1564,10 @@ internal/relaytunnel 161 39
 # covered by the node-run TestWebMarkdownRenderer (its JS assertions live in
 # testdata/markdown_test.js); the static page test also checks markdown.js is
 # served.
-internal/remote 2725 1921
+# internal/remote test 1921 -> 1985: TestWebSessionListAndThemeHelpers runs
+# session.js in node to cover the sidebar query filter, match highlighting,
+# session day grouping and theme preference helpers.
+internal/remote 2725 1985
 # internal/remoteclient: the phone side of remote control (pairing with an
 # Ed25519 key that is reused on re-pair, fingerprint-pinned TLS, MCP tool
 # calls over streamable HTTP, event types, transcript parsing that drops
