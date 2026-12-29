@@ -8,9 +8,9 @@
 ## code
 
 - code.prod_files: 594
-- code.prod_lines: 114712
+- code.prod_lines: 114781
 - code.test_files: 476
-- code.test_lines: 100388
+- code.test_lines: 100459
 - code.packages: 52
 - code.max_file: internal/app/agent.go (991 lines)
 
@@ -26,7 +26,7 @@
 
 ## tests
 
-- tests.funcs: 2017
+- tests.funcs: 2018
 
 ## build
 
@@ -48,5 +48,5 @@
 
 ## commit
 
-- commit.head: add1e40
+- commit.head: 1634e10
 - commit.date: 2026-12-29
