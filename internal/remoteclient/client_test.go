@@ -157,6 +157,26 @@ func TestParseSessionsAndMessages(t *testing.T) {
 	if len(ms) != 3 || ms[0].Role != "user" || ms[0].Text != "开始" || ms[1].Role != "assistant" || ms[1].Text != "完成" || ms[2].Text != "结果" {
 		t.Fatalf("messages with compaction summary = %+v", ms)
 	}
+	// File blocks @mentions and attachments expand into, and yy's model-only
+	// ask-first note after them, are context for the model: the phone shows
+	// only what the person typed. An attachment-only message shows nothing.
+	withFiles := "user: @handover.md\n\nFile `handover.md`:\n```md\n# Handover\nsecret body\n```\n\n[yy] The person sent only the handover document.\n" +
+		"assistant: 这份文档概述了项目状态。\n" +
+		"user: summarize this\n\nFile `notes.txt`:\n```txt\nsecret notes\n```\n" +
+		"user: File `only.txt`:\n```txt\nattached only\n```\n"
+	ms = ParseMessages(withFiles)
+	if len(ms) != 3 || ms[0].Role != "user" || ms[0].Text != "@handover.md" ||
+		ms[1].Role != "assistant" || ms[1].Text != "这份文档概述了项目状态。" ||
+		ms[2].Role != "user" || ms[2].Text != "summarize this" {
+		t.Fatalf("messages with expanded files = %+v", ms)
+	}
+	for _, m := range ms {
+		for _, bad := range []string{"File `", "secret body", "secret notes", "attached only", "[yy]"} {
+			if strings.Contains(m.Text, bad) {
+				t.Errorf("expanded file content leaked %q: %+v", bad, ms)
+			}
+		}
+	}
 }
 
 func TestPairAskApproveAndRevoke(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"yy/internal/audit"
+	"yy/internal/shown"
 	"yy/internal/transcript"
 	"yy/internal/yyhome"
 )
@@ -406,6 +407,52 @@ func TestReadSessionHidesContextAndHarness(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"user: 你好", "assistant: 你好！", "user: 再说一次"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("yy_read_session lacks %q: %q", want, text)
+		}
+	}
+}
+
+// TestReadSessionHidesExpandedFiles checks yy_read_session shows a user
+// message as the person typed it: the file blocks @mentions and attachments
+// expand into, and yy's model-only ask-first note after them, are context
+// for the model, never the phone's message bubble.
+func TestReadSessionHidesExpandedFiles(t *testing.T) {
+	isolateMCP(t)
+	root := t.TempDir()
+	dir, err := transcript.SessionDir("chat-at")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := transcript.WriteMeta(dir, transcript.Meta{Title: "@handover.md", Cwd: root, Turn: 2}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := transcript.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := message.New(&message.TextContent{Text: "这份文档概述了项目状态。"})
+	answer.Role = message.RoleAssistant
+	handover := "<context>\n<memory>ctx</memory>\n</context>\n\n@handover.md\n\nFile `handover.md`:\n```md\n# Handover\nsecret body\n```\n\n" +
+		shown.NotePrefix + "The person sent only the handover document, with no instruction yet."
+	withFile := "summarize this\n\nFile `notes.txt`:\n```txt\nsecret notes\n```"
+	st.ReplaceItems([]*message.Message{message.NewText(handover), answer, message.NewText(withFile)})
+	srv := NewToolServer(root, false)
+	cs, ctx := connectServer(t, srv)
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_read_session", Arguments: map[string]any{"id": "chat-at"}})
+	if err != nil || res.IsError {
+		t.Fatalf("read session: %v %+v", err, res)
+	}
+	text := callResultText(res)
+	for _, bad := range []string{"File `handover.md`", "secret body", "# Handover", shown.NotePrefix, "File `notes.txt`", "secret notes"} {
+		if strings.Contains(text, bad) {
+			t.Errorf("yy_read_session leaked %q: %q", bad, text)
+		}
+	}
+	for _, want := range []string{"user: @handover.md", "assistant: 这份文档概述了项目状态。", "user: summarize this"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("yy_read_session lacks %q: %q", want, text)
 		}

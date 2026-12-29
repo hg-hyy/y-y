@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"yy/internal/shown"
+	"yy/internal/transcript"
 )
 
 // Event is one item of a turn's stream, as the desktop publishes it.
@@ -153,10 +154,12 @@ func ParseSessions(text string) []Session {
 
 // ParseMessages reads yy_read_session's answer: lines of "role: text". A
 // user message carrying the <context> block shows only what the person
-// typed, and harness notes ("[harness] ...", the meter line) are skipped,
-// as the desktop window does. An assistant compaction summary ("[Summary]
-// ..." with its <compaction_archives> pointer) is internal context and is
-// skipped too, and an archive block left in any reply is dropped.
+// typed, without the file blocks @mentions and attachments expand into or
+// yy's model-only note after them, and harness notes ("[harness] ...", the
+// meter line) are skipped, as the desktop window does. An assistant
+// compaction summary ("[Summary] ..." with its <compaction_archives>
+// pointer) is internal context and is skipped too, and an archive block left
+// in any reply is dropped.
 func ParseMessages(text string) []Message {
 	text = strings.TrimSpace(text)
 	if text == "" || strings.HasPrefix(text, "This chat has no text messages") {
@@ -185,6 +188,7 @@ func ParseMessages(text string) []Message {
 				continue
 			}
 			t = strings.TrimSpace(stripContextBlock(t))
+			t = strings.TrimSpace(transcript.StripExpandedFiles(t))
 			if t == "" {
 				continue
 			}

@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/shown"
 )
 
 // rangeTestDir writes a chat folder with meta, transcript.json and an
@@ -145,6 +147,9 @@ func TestUserTextStripsExpandedFiles(t *testing.T) {
 		{"inline fence", "explain this ```x``` please", "explain this ```x``` please"},
 		{"block then typed text", block + "\nwhat does it do", block + "\nwhat does it do"},
 		{"fence inside file", "read it\nFile `doc.md`:\n```md\nbefore\n```md\ninside\n```\nafter\n```", "read it"},
+		{"handover mention with ask-first note", "@handover.md\n" + block + "\n\n" + shown.NotePrefix + "Ask the person first.", "@handover.md"},
+		{"note inside file content", "read it\nFile `doc.md`:\n```md\nbefore\n\n" + shown.NotePrefix + "inside\n```", "read it"},
+		{"note without a file block", "@handover.md\n\n" + shown.NotePrefix + "just a note", "@handover.md\n\n" + shown.NotePrefix + "just a note"},
 	}
 	for _, c := range cases {
 		if got := StripExpandedFiles(c.in); got != c.want {
@@ -154,6 +159,10 @@ func TestUserTextStripsExpandedFiles(t *testing.T) {
 	user := message.NewText("<context>ctx</context>\ncheck this\n" + block)
 	if got := UserText(user); got != "check this" {
 		t.Errorf("UserText = %q, want the typed text without the block", got)
+	}
+	handover := message.NewText("<context>ctx</context>\n@handover.md\n" + block + "\n\n" + shown.NotePrefix + "Ask the person first.")
+	if got := UserText(handover); got != "@handover.md" {
+		t.Errorf("UserText(handover) = %q, want the typed mention only", got)
 	}
 	attachOnly := message.NewText(block)
 	if got := UserText(attachOnly); got != "" {

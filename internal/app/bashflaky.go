@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 
+	"yy/internal/shown"
 	"yy/internal/tools"
 )
 
@@ -42,9 +43,9 @@ func noteFlakyBash(rc *runContext, dir, command string, res tools.ShellResult, o
 	if !seen || prev == res.Code {
 		return out
 	}
-	note := fmt.Sprintf(tr(
-		"[yy] this command exited %d now and %d earlier in this run: it looks flaky. Do not retry it hoping for a pass; report it.",
-		"[yy] 这条命令这次退出码 %d，本次运行早些时候是 %d：疑似 flaky。不要靠重跑碰一次通过，直接报告它。"),
+	note := shown.NotePrefix + fmt.Sprintf(tr(
+		"this command exited %d now and %d earlier in this run: it looks flaky. Do not retry it hoping for a pass; report it.",
+		"这条命令这次退出码 %d，本次运行早些时候是 %d：疑似 flaky。不要靠重跑碰一次通过，直接报告它。"),
 		res.Code, prev)
 	if strings.TrimSpace(out) == "" {
 		return note

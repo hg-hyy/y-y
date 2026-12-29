@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/shown"
 )
 
 // TurnEntry is one message of a chat with the turn it belongs to and
@@ -134,31 +136,52 @@ func UserText(m *message.Message) string {
 
 // StripExpandedFiles drops the file blocks expandAtRefs and expandFileAtts
 // append to a prompt: one or more "File `path`:" headers, each followed by
-// a fenced block of the file's contents, running to the end of the text.
-// Text the person typed before them is kept; text without such a trailing
-// block is returned as is.
+// a fenced block of the file's contents, running to the end of the text,
+// and any model-only "[yy] ..." note expandAtRefs puts after them. Text the
+// person typed before them is kept; text without such a trailing block is
+// returned as is.
 func StripExpandedFiles(text string) string {
 	s := strings.TrimRight(text, " \t\r\n")
-	if !strings.HasSuffix(s, "```") {
+	body := s
+	if i := trailingNote(s); i >= 0 {
+		if b := strings.TrimRight(s[:i], " \t\r\n"); strings.HasSuffix(b, "```") {
+			body = b
+		}
+	}
+	if !strings.HasSuffix(body, "```") {
 		return text
 	}
 	start := -1
-	for i := 0; i < len(s); i++ {
-		if i > 0 && s[i-1] != '\n' {
+	for i := 0; i < len(body); i++ {
+		if i > 0 && body[i-1] != '\n' {
 			continue
 		}
-		if !strings.HasPrefix(s[i:], "File `") {
+		if !strings.HasPrefix(body[i:], "File `") {
 			continue
 		}
-		if fileBlocksToEnd(s, i) {
+		if fileBlocksToEnd(body, i) {
 			start = i
 			break
 		}
 	}
 	if start < 0 {
+		if body != s {
+			return body
+		}
 		return text
 	}
-	return strings.TrimRight(s[:start], " \t\r\n")
+	return strings.TrimRight(body[:start], " \t\r\n")
+}
+
+// trailingNote returns the index of the "\n\n[yy] ..." note expandAtRefs
+// appends after the file blocks, or -1 when text does not end with one.
+func trailingNote(s string) int {
+	mark := "\n\n" + shown.NotePrefix
+	i := strings.LastIndex(s, mark)
+	if i < 0 || strings.Contains(s[i+len(mark):], "\n\n") {
+		return -1
+	}
+	return i
 }
 
 // fileBlocksToEnd reports whether s[pos:] is a run of one or more expanded

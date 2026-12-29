@@ -463,11 +463,14 @@ func (h *appRemoteHost) Transcript(_ context.Context, sid string) ([]remote.Mess
 		if text == "" {
 			continue
 		}
-		if string(m.Role) == "assistant" {
+		switch string(m.Role) {
+		case "assistant":
 			text = shown.AssistantText(text)
-			if text == "" {
-				continue
-			}
+		case "user":
+			text = transcript.UserText(m)
+		}
+		if text == "" {
+			continue
 		}
 		out = append(out, remote.Message{Role: string(m.Role), Text: text})
 	}

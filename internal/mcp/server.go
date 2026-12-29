@@ -305,27 +305,19 @@ func newToolServer(root string, allowBash bool, allow func(string) bool, runBash
 				if text == "" {
 					continue
 				}
-				// The compaction summary and its <compaction_archives>
-				// pointer are context for the model, not a reply to show on
-				// the phone: internal/shown holds the one filter.
-				if string(m.Role) == "assistant" {
+				// What the person wrote, not the context the model sees:
+				// the compaction summary and its <compaction_archives>
+				// pointer (internal/shown holds the one filter), and for a
+				// user message the <context> block, the file blocks @mentions
+				// and attachments expand into, and yy's model-only note.
+				switch string(m.Role) {
+				case "assistant":
 					text = shown.AssistantText(text)
-					if text == "" {
-						continue
-					}
+				case "user":
+					text = transcript.UserText(m)
 				}
-				if string(m.Role) == "user" {
-					// Harness notes and the <context> block a first message
-					// carries are not what the person said: drop them before
-					// truncating, so a long block can never push the real
-					// message out or leave an unclosed <context> behind.
-					if strings.HasPrefix(text, "[harness] ") {
-						continue
-					}
-					text = strings.TrimSpace(stripSessionContext(text))
-					if text == "" {
-						continue
-					}
+				if text == "" {
+					continue
 				}
 				fmt.Fprintf(&b, "%s: %s\n", m.Role, tools.TruncateMiddle(text, 4000))
 			}
@@ -361,17 +353,4 @@ func sessionTitleLine(s string) string {
 		return string(r[:60]) + "…"
 	}
 	return s
-}
-
-// stripSessionContext drops the <context> block a chat's first user message
-// carries, leaving what the person typed.
-func stripSessionContext(text string) string {
-	if !strings.HasPrefix(text, "<context>") {
-		return text
-	}
-	const end = "</context>"
-	if i := strings.Index(text, end); i >= 0 {
-		return strings.TrimLeft(text[i+len(end):], "\r\n")
-	}
-	return ""
 }

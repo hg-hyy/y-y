@@ -3,9 +3,11 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"yy/internal/remote"
 	"yy/internal/remoteclient"
@@ -83,6 +85,38 @@ func TestTranscriptHidesCompactionSummary(t *testing.T) {
 	lines := linesFromMessages(remoteclient.ParseMessages(raw))
 	if len(lines) != 2 || lines[0].kind != "user" || lines[0].text != "开始" || lines[1].kind != "yy" || lines[1].text != "完成" {
 		t.Fatalf("lines = %+v, want only the typed message and the reply", lines)
+	}
+}
+
+// TestPhoneShowsHandoverMentionOnly checks the phone's read path for a chat
+// started with @handover.md on the desktop: the stored prompt carries the
+// expanded handover.md blocks and yy's ask-first note, but the phone shows
+// only the mention the person typed, never the document body as their
+// message.
+func TestPhoneShowsHandoverMentionOnly(t *testing.T) {
+	raw := "user: @handover.md\n\nFile `handover.md`:\n```md\n# Handover\nsecret handover body\n```\n\n[yy] The person sent only the handover document, with no instruction yet.\n" +
+		"assistant: 这份 handover 文档概述了项目状态。\n\n请问你希望接下来做哪一步？\n"
+	lines := linesFromMessages(remoteclient.ParseMessages(raw))
+	if len(lines) != 2 || lines[0].kind != "user" || lines[0].text != "@handover.md" || lines[1].kind != "yy" {
+		t.Fatalf("lines = %+v, want the typed mention and the reply", lines)
+	}
+	a := newApp()
+	tt := ui.NewTester(a.view, 420, 800)
+	defer tt.Close()
+	tt.Frame()
+	a.screen.Set("chat")
+	a.sessionTitle.Set("handover chat")
+	a.lines.Set(lines)
+	tt.Frame()
+	if !tt.HasText("@handover.md") {
+		t.Fatalf("first user message missing: %q", tt.Texts())
+	}
+	for _, text := range tt.Texts() {
+		for _, bad := range []string{"File `handover.md`", "# Handover", "secret handover body", "[yy]"} {
+			if strings.Contains(text, bad) {
+				t.Fatalf("phone printed the expanded handover document (%q): %q", bad, text)
+			}
+		}
 	}
 }
 

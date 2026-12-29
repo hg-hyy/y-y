@@ -1,10 +1,11 @@
 // Package shown decides which part of a transcript message is shown to the
 // person and which is internal context for the model only. Compaction writes
 // an assistant "[Summary]" message carrying a <compaction_archives> pointer,
-// and a reply may end with a follow-up suggestion block after
-// FollowUpMarker; none of that is reply text. Every exit that turns
-// transcript messages into text for a person (the window, /export, chat
-// search, search_chats, yy_read_session and the phone) filters through these
+// a reply may end with a follow-up suggestion block after FollowUpMarker,
+// and a prompt may end with a model-only note after NotePrefix; none of that
+// is text the person wrote or was shown. Every exit that turns transcript
+// messages into text for a person (the window, /export, chat search,
+// search_chats, yy_read_session and the phone) filters through these
 // helpers, so a new internal context kind is added here once instead of at
 // every exit.
 package shown
@@ -23,6 +24,11 @@ const (
 	FollowUpMarker = "<!-- yy:follow-ups -->"
 	// FollowUpMax caps how many suggestions are shown.
 	FollowUpMax = 3
+	// NotePrefix opens a note yy writes for the model only: the ask-first
+	// note after an expanded handover document, the flaky-command hint on a
+	// shell result. Such a note is never what the person typed or asked for,
+	// so display exits drop it.
+	NotePrefix = "[yy] "
 )
 
 // IsSummary reports whether text is a compaction summary message.

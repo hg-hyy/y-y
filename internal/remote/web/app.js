@@ -176,13 +176,25 @@
     } catch (e) { $("conn").textContent = e.message; }
   }
 
-  function bubble(cls, text) {
+  function bubble(cls, text, markdown) {
     var d = document.createElement("div");
     d.className = "msg " + cls;
-    if (text) d.textContent = text;
+    if (markdown) {
+      d.classList.add("md");
+      setMarkdown(d, text || "");
+    } else if (text) {
+      d.textContent = text;
+    }
     $("messages").appendChild(d);
     $("messages").scrollTop = $("messages").scrollHeight;
     return d;
+  }
+
+  // setMarkdown redraws an assistant bubble from its full text; markdown.js
+  // builds the nodes (no innerHTML), so the page CSP stays unchanged.
+  function setMarkdown(el, text) {
+    el.textContent = "";
+    renderMarkdown(document, el, text || "");
   }
 
   function stopSessionFollow() {
@@ -190,18 +202,8 @@
     if (sessionAbort) { try { sessionAbort.abort(); } catch (e) {} sessionAbort = null; }
   }
 
-  // cleanUserText drops what a user message shows but the person did not
-  // type: the <context> block of a first message and harness meter notes.
-  function cleanUserText(t) {
-    t = (t || "").trim();
-    if (!t || t.indexOf("[harness] ") === 0) return "";
-    if (t.indexOf("<context>") === 0) {
-      var end = t.indexOf("</context>");
-      if (end < 0) return "";
-      t = t.slice(end + "</context>".length).replace(/^[\r\n]+/, "").trim();
-    }
-    return t;
-  }
+  // Session text parsing and display filters live in session.js; assistant
+  // replies are rendered as Markdown by markdown.js.
 
   async function openSession(id, title) {
     stopSessionFollow();
@@ -212,16 +214,13 @@
     show("chat");
     try {
       var text = await tool("yy_read_session", { id: id, limit: 30 });
-      text.split("\n").forEach(function (line) {
-        var i = line.indexOf(": ");
-        if (i < 0) return;
-        var role = line.slice(0, i), body = line.slice(i + 2);
-        if (role === "user") {
-          body = cleanUserText(body);
-          if (!body) return;
-          bubble("mine", body);
+      parseSessionText(text).forEach(function (m) {
+        if (m.role === "user") {
+          var body = cleanUserText(m.text);
+          if (body) bubble("mine", body);
         } else {
-          bubble("yy", body);
+          var reply = cleanAssistantText(m.text);
+          if (reply) bubble("yy", reply, true);
         }
       });
     } catch (e) { $("chat-msg").textContent = e.message; }
@@ -304,18 +303,22 @@
 
   function handleEvent(ev) {
     if (ev.type === "user_message") {
+      var ut = cleanUserText(ev.text || "");
       var lastMine = $("messages").lastElementChild;
-      if (!(lastMine && lastMine.classList.contains("mine") && lastMine.textContent === (ev.text || ""))) {
-        bubble("mine", ev.text || "");
+      if (ut && !(lastMine && lastMine.classList.contains("mine") && lastMine.textContent === ut)) {
+        bubble("mine", ut);
       }
       $("chat-msg").textContent = "yy 正在处理…";
     } else if (ev.type === "text_delta") {
       var last = $("messages").lastElementChild;
-      if (!last || !last.classList.contains("streaming")) last = bubble("yy streaming", "");
-      last.textContent = ev.text || "";
+      if (!last || !last.classList.contains("streaming")) last = bubble("yy streaming", "", true);
+      setMarkdown(last, ev.text || "");
     } else if (ev.type === "text_reset") {
       var l2 = $("messages").lastElementChild;
-      if (l2 && l2.classList.contains("streaming")) l2.textContent = "";
+      if (l2 && l2.classList.contains("streaming")) {
+        if (l2.classList.contains("md")) setMarkdown(l2, "");
+        else l2.textContent = "";
+      }
     } else if (ev.type === "tool_call") {
       var st = bubble("tool", "· " + (ev.lead || ev.tool || "") + " " + (ev.strong || "") + " " + (ev.tail || ""));
       st.classList.remove("streaming");

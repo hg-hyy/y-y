@@ -752,7 +752,7 @@ func TestStaticPageCSPAndPairingInfo(t *testing.T) {
 	}
 	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	if res.StatusCode != 200 || !strings.Contains(string(body), "app.js") {
+	if res.StatusCode != 200 || !strings.Contains(string(body), "app.js") || !strings.Contains(string(body), "session.js") || !strings.Contains(string(body), "markdown.js") {
 		t.Fatalf("index status=%d body=%s", res.StatusCode, body)
 	}
 	csp := res.Header.Get("Content-Security-Policy")
@@ -769,6 +769,24 @@ func TestStaticPageCSPAndPairingInfo(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != 200 {
 		t.Fatalf("app.js status = %d", res.StatusCode)
+	}
+	res, err = http.Get("http://" + addr + "/session.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !strings.Contains(string(js), "parseSessionText") {
+		t.Fatalf("session.js status = %d body=%s", res.StatusCode, js)
+	}
+	res, err = http.Get("http://" + addr + "/markdown.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	md, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !strings.Contains(string(md), "renderMarkdown") {
+		t.Fatalf("markdown.js status = %d body=%s", res.StatusCode, md)
 	}
 	// /healthz is open and leaks nothing but ok+version.
 	res, err = http.Get("http://" + addr + "/healthz")

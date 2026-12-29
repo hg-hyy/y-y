@@ -27,6 +27,8 @@ FILES = [
     "internal/app/changelog.md",
     "internal/app/changelog.zh.md",
     "internal/remote/web/index.html",
+    "internal/remote/web/session.js",
+    "internal/remote/web/markdown.js",
     "internal/remote/web/app.js",
     "internal/remote/web/app.css",
     "internal/prompt/yy.md",
