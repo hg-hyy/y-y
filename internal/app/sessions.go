@@ -158,22 +158,18 @@ func (a *app) fillMeta(c *conversation, m *transcript.Meta) {
 }
 
 // lastActive is when a chat last changed: its transcript's update time, or
-// when it began if it has none.
+// when it began if it has none. It goes through convMeta, which serves the
+// meta kept on the chat (from its open store or the copy restored or written
+// here) and reads meta.json only once for a chat that has none yet: the
+// sidebar orders a chat list on every refresh and every render, and reading
+// and verifying one meta.json per chat per refresh froze the window for
+// hundreds of milliseconds with a few hundred chats.
 func (a *app) lastActive(c *conversation) time.Time {
 	if c == nil {
 		return time.Time{}
 	}
-	if c.store != nil {
-		if m := c.store.MetaCopy(); !m.UpdatedAt.IsZero() {
-			return m.UpdatedAt
-		}
-	}
-	if c.sid != "" {
-		if dir, err := transcript.SessionDir(c.sid); err == nil {
-			if m, err := session.Read(dir); err == nil && !m.UpdatedAt.IsZero() {
-				return m.UpdatedAt
-			}
-		}
+	if m, ok := a.convMeta(c); ok && !m.UpdatedAt.IsZero() {
+		return m.UpdatedAt
 	}
 	return c.began
 }

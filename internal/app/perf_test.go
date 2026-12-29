@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -306,4 +308,236 @@ func TestTurnsFromStoreIsFast(t *testing.T) {
 		t.Fatalf("10 rebuilds of a 24-turn chat took %v, want under %v", best, budget)
 	}
 	t.Logf("turnsFromStore: 10 rebuilds in %s (%s each)", best, best/10)
+}
+
+// conversationSIDs lists the sids of a chat list, for order comparisons.
+func conversationSIDs(cs []*conversation) []string {
+	out := make([]string, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, c.sid)
+	}
+	return out
+}
+
+// TestChatListOrderUsesCachedMeta checks that ordering the chat lists uses
+// the meta cached on each chat instead of reading and verifying meta.json
+// per chat: with 60 chats restored, rewriting every meta.json on disk with
+// the reverse order must not reorder the global list (refreshChats) or a
+// project's list (chatsIn). A return to per-chat disk reads reorders both
+// and fails here.
+func TestChatListOrderUsesCachedMeta(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	const total = 60
+	const inProject = 30
+	now := time.Now()
+	for i := 0; i < total; i++ {
+		writeSearchSession(t, fmt.Sprintf("s-order-%02d", i), fmt.Sprintf("Order chat %02d", i), false,
+			now.Add(-time.Duration(i)*time.Minute), 1,
+			`{"role":"user","contents":[{"type":"text","text":"hello"}]}`)
+	}
+	a.restoreSessions()
+	p := a.newProject("Order project", t.TempDir())
+	for _, c := range a.convs.Peek() {
+		if !strings.HasPrefix(c.sid, "s-order-") {
+			continue
+		}
+		var n int
+		if _, err := fmt.Sscanf(c.sid, "s-order-%02d", &n); err != nil {
+			t.Fatalf("sid %q: %v", c.sid, err)
+		}
+		if n < inProject {
+			c.proj = p.id
+		}
+	}
+	a.refreshChats()
+	wantGlobal := conversationSIDs(a.chats.Peek())
+	wantProject := conversationSIDs(a.chatsIn(p.id))
+	if len(wantGlobal) != total-inProject || len(wantProject) != inProject {
+		t.Fatalf("lists hold %d global and %d project chats, want %d and %d",
+			len(wantGlobal), len(wantProject), total-inProject, inProject)
+	}
+	// Rewrite every meta.json behind the app's back, reversing the order.
+	for i := 0; i < total; i++ {
+		dir := sessionDirOf(t, fmt.Sprintf("s-order-%02d", i))
+		updated := now.Add(-time.Duration(total-1-i) * time.Minute)
+		if err := transcript.WriteMeta(dir, transcript.Meta{
+			Title: fmt.Sprintf("Order chat %02d", i), Turn: 1, CreatedAt: updated, UpdatedAt: updated,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.refreshChats()
+	if got := conversationSIDs(a.chats.Peek()); !slices.Equal(got, wantGlobal) {
+		t.Fatalf("refreshChats reordered the global list from disk:\n got %v\nwant %v", got, wantGlobal)
+	}
+	if got := conversationSIDs(a.chatsIn(p.id)); !slices.Equal(got, wantProject) {
+		t.Fatalf("chatsIn reordered the project list from disk:\n got %v\nwant %v", got, wantProject)
+	}
+	if got := a.latestChat(p.id); got == nil || got.sid != wantProject[0] {
+		t.Fatalf("latestChat = %v, want %s", got, wantProject[0])
+	}
+}
+
+// TestChatSwitchIsFastWithManyChats switches between a chat in no project and
+// a 40-turn chat in a project while 200 other chats sit in the lists. The
+// switch, the list refresh, the project's list and the frame must all stay
+// under budget: a chat list refresh reads the cached meta, not one
+// meta.json per chat.
+func TestChatSwitchIsFastWithManyChats(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	const others = 200
+	now := time.Now()
+	for i := 0; i < others; i++ {
+		writeSearchSession(t, fmt.Sprintf("s-many-%03d", i), fmt.Sprintf("Many chat %03d", i), false,
+			now.Add(-time.Duration(i+1)*time.Minute), 1,
+			`{"role":"user","contents":[{"type":"text","text":"hello"}]}`)
+	}
+	long := a.newConversation()
+	writeLongChat(t, long.sid, 40)
+	a.restoreSessions()
+
+	p := a.newProject("Many project", t.TempDir())
+	var cl, cs *conversation
+	for _, c := range a.convs.Peek() {
+		switch {
+		case c.sid == long.sid:
+			c.proj = p.id
+			cl = c
+		case strings.HasPrefix(c.sid, "s-many-"):
+			var n int
+			if _, err := fmt.Sscanf(c.sid, "s-many-%03d", &n); err != nil {
+				t.Fatalf("sid %q: %v", c.sid, err)
+			}
+			if n%2 == 0 {
+				c.proj = p.id
+			} else if cs == nil {
+				cs = c
+			}
+		}
+	}
+	if cl == nil || cs == nil {
+		t.Fatalf("restored chats not found: long=%v small=%v", cl, cs)
+	}
+	a.refreshChats()
+	a.openConversationNow(cl)
+	tt.Frame()
+	if got := len(a.turns.Peek()); got != 80 {
+		t.Fatalf("long chat shows %d turns, want 80", got)
+	}
+	firstStore := cl.store
+	firstTurn := cl.turns[0]
+	a.openConversationNow(cs)
+	tt.Frame()
+
+	bestOpen, bestFrame, bestRefresh, bestProject := time.Hour, time.Hour, time.Hour, time.Hour
+	for i := 0; i < 5; i++ {
+		a.openConversationNow(cs)
+		tt.Frame()
+		start := time.Now()
+		a.refreshChats()
+		if d := time.Since(start); d < bestRefresh {
+			bestRefresh = d
+		}
+		start = time.Now()
+		if got := len(a.chatsIn(p.id)); got != others/2+1 {
+			t.Fatalf("project chats = %d, want %d", got, others/2+1)
+		}
+		if d := time.Since(start); d < bestProject {
+			bestProject = d
+		}
+		start = time.Now()
+		a.openConversationNow(cl)
+		open := time.Since(start)
+		if cl.store != firstStore || len(cl.turns) != 80 || cl.turns[0] != firstTurn {
+			t.Fatal("switching back rebuilt the long chat instead of reusing its loaded store and turns")
+		}
+		start = time.Now()
+		tt.Frame()
+		frame := time.Since(start)
+		if open < bestOpen {
+			bestOpen = open
+		}
+		if frame < bestFrame {
+			bestFrame = frame
+		}
+	}
+	openBudget, frameBudget, refreshBudget, projectBudget := 150*time.Millisecond, 300*time.Millisecond, 50*time.Millisecond, 50*time.Millisecond
+	if raceEnabled {
+		openBudget *= 10
+		frameBudget *= 10
+		refreshBudget *= 10
+		projectBudget *= 10
+	}
+	if bestRefresh > refreshBudget {
+		t.Fatalf("refreshChats with %d chats took %v, want under %v", others+1, bestRefresh, refreshBudget)
+	}
+	if bestProject > projectBudget {
+		t.Fatalf("chatsIn with %d chats took %v, want under %v", others/2+1, bestProject, projectBudget)
+	}
+	if bestOpen > openBudget {
+		t.Fatalf("switching into a 40-turn chat with %d other chats took %v, want under %v", others, bestOpen, openBudget)
+	}
+	if bestFrame > frameBudget {
+		t.Fatalf("frame after switching took %v, want under %v", bestFrame, frameBudget)
+	}
+	t.Logf("many-chat switch (%d chats): refreshChats %s, chatsIn %s, switch open %s, frame %s",
+		others+1, bestRefresh, bestProject, bestOpen, bestFrame)
+}
+
+// TestSwitchingChatsDoesNotBlockOnAStalledTurn is the runtime UI-thread
+// watchdog for the switch path: while one chat's model call is held open by
+// the server, opening another chat and drawing a frame must return at once.
+// A synchronous model call, or a wait on the running chat's lock, on the
+// window thread fails here.
+func TestSwitchingChatsDoesNotBlockOnAStalledTurn(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	gate := make(chan struct{})
+	var gateOnce sync.Once
+	releaseGate := func() { gateOnce.Do(func() { close(gate) }) }
+	defer releaseGate()
+	fm, baseURL := newFakeModel(t, modelTurn{text: "answer", gate: gate})
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+	first := a.cur
+	other := a.newConversation()
+	tt.Frame()
+	sendPrompt(t, tt, "work")
+	deadline := time.Now().Add(3 * time.Second)
+	for fm.requests() == 0 && time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if fm.requests() == 0 {
+		t.Fatal("the stalled turn never reached the model")
+	}
+	done := make(chan struct{})
+	go func() {
+		a.openConversationNow(other)
+		tt.Frame()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		releaseGate()
+		<-done
+		t.Fatal("switching chats blocked the window while another chat's model call was pending")
+	}
+	if a.cur != other || a.active.Peek() != other.id {
+		t.Fatal("the switch did not put the other chat on show")
+	}
+	releaseGate()
+	a.openConversationNow(first)
+	tt.Frame()
+	waitTurnDone(t, tt, a, 2)
 }

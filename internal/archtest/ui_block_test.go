@@ -13,6 +13,42 @@ type appFunc struct {
 	recv string
 }
 
+// appFuncs indexes package app's functions and *app methods for the
+// window-thread call-graph gates.
+func appFuncs(t *testing.T) (map[string]*appFunc, map[string]*appFunc) {
+	t.Helper()
+	methods := map[string]*appFunc{}
+	funcs := map[string]*appFunc{}
+	walkProdGoFiles(t, func(f prodGoFile) {
+		if !strings.HasPrefix(f.rel, "internal/app/") || f.file.Name.Name != "app" {
+			return
+		}
+		for _, d := range f.file.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			if fd.Recv == nil {
+				funcs[fd.Name.Name] = &appFunc{decl: fd}
+				continue
+			}
+			if len(fd.Recv.List) == 0 {
+				continue
+			}
+			star, ok := fd.Recv.List[0].Type.(*ast.StarExpr)
+			if !ok || identName(star.X) != "app" {
+				continue
+			}
+			recv := ""
+			if names := fd.Recv.List[0].Names; len(names) > 0 {
+				recv = names[0].Name
+			}
+			methods[fd.Name.Name] = &appFunc{decl: fd, recv: recv}
+		}
+	})
+	return methods, funcs
+}
+
 // syncCallsInBody calls fn on every call expression in body that is not
 // inside a `go` statement: calls under `go` run on another goroutine and do
 // not hold the window's thread.
@@ -66,35 +102,7 @@ func isModelCall(call *ast.CallExpr, recv string) (string, bool) {
 // command (or a handler that loses its `go`) fails here even without a test
 // for that command.
 func TestCommandPathNeverCallsTheModelOnTheWindowThread(t *testing.T) {
-	methods := map[string]*appFunc{}
-	funcs := map[string]*appFunc{}
-	walkProdGoFiles(t, func(f prodGoFile) {
-		if !strings.HasPrefix(f.rel, "internal/app/") || f.file.Name.Name != "app" {
-			return
-		}
-		for _, d := range f.file.Decls {
-			fd, ok := d.(*ast.FuncDecl)
-			if !ok || fd.Body == nil {
-				continue
-			}
-			if fd.Recv == nil {
-				funcs[fd.Name.Name] = &appFunc{decl: fd}
-				continue
-			}
-			if len(fd.Recv.List) == 0 {
-				continue
-			}
-			star, ok := fd.Recv.List[0].Type.(*ast.StarExpr)
-			if !ok || identName(star.X) != "app" {
-				continue
-			}
-			recv := ""
-			if names := fd.Recv.List[0].Names; len(names) > 0 {
-				recv = names[0].Name
-			}
-			methods[fd.Name.Name] = &appFunc{decl: fd, recv: recv}
-		}
-	})
+	methods, funcs := appFuncs(t)
 	entry, ok := methods["command"]
 	if !ok {
 		t.Fatal("app.command was not found in internal/app")
@@ -307,4 +315,170 @@ func TestModelGoroutinesHaveTimeouts(t *testing.T) {
 			})
 		}
 	})
+}
+
+// windowHotFuncs are the app functions that run on the window's thread on
+// every chat list refresh, every sidebar render and every clock tick. They
+// must stay bounded: no disk read, signature check, session or workspace
+// lock, process start, network call or model call may be reachable from them.
+// The chat list ordering once read and verified one meta.json per chat on
+// every refresh (lastActive), which froze the window for hundreds of
+// milliseconds with a few hundred chats.
+var windowHotFuncs = []string{
+	"tick",
+	"refreshChats",
+	"orderChats",
+	"chatsIn",
+	"lastActive",
+	"latestChat",
+	"convMeter",
+	"visibleChats",
+	"visibleProjectChats",
+	"chatsView",
+	"projectGroup",
+	"convRow",
+}
+
+// isBlockingWindowCall names a call that blocks the window's thread when it
+// runs there: file and session metadata I/O, session and workspace locks,
+// process or git starts, network calls and model calls.
+func isBlockingWindowCall(call *ast.CallExpr) (string, bool) {
+	switch callee := call.Fun.(type) {
+	case *ast.Ident:
+		if callee.Name == "chatText" {
+			return "chatText", true
+		}
+		return "", false
+	case *ast.SelectorExpr:
+		pkg, ok := callee.X.(*ast.Ident)
+		if !ok {
+			return "", false
+		}
+		name := pkg.Name + "." + callee.Sel.Name
+		switch pkg.Name {
+		case "session":
+			switch callee.Sel.Name {
+			case "Read", "List", "Acquire", "Fork", "Events", "LoadState", "AppendEvent", "Repair", "RootDir", "TrashDir":
+				return name, true
+			}
+		case "transcript":
+			switch callee.Sel.Name {
+			case "ReadMeta", "WriteMeta", "Open", "SessionDir", "Remove", "Fork", "RootDir":
+				return name, true
+			}
+		case "os":
+			switch callee.Sel.Name {
+			case "ReadFile", "ReadDir", "Open", "OpenFile", "Stat", "Lstat", "WriteFile", "Remove", "RemoveAll",
+				"Rename", "MkdirAll", "Create", "CreateTemp", "Readlink", "Symlink", "Chmod", "Chown", "Truncate", "Mkdir":
+				return name, true
+			}
+		case "exec":
+			if callee.Sel.Name == "Command" || callee.Sel.Name == "CommandContext" {
+				return name, true
+			}
+		case "filelock", "workspacelock":
+			if callee.Sel.Name == "Acquire" || callee.Sel.Name == "TryAcquire" {
+				return name, true
+			}
+		case "tools":
+			switch callee.Sel.Name {
+			case "FindShell", "GitRoot", "Run", "RunGit":
+				return name, true
+			}
+		case "net":
+			if callee.Sel.Name == "Dial" || callee.Sel.Name == "DialTimeout" {
+				return name, true
+			}
+		case "http":
+			if callee.Sel.Name == "Get" || callee.Sel.Name == "Post" || callee.Sel.Name == "Head" {
+				return name, true
+			}
+		case "runtime":
+			if callee.Sel.Name == "ChatText" {
+				return name, true
+			}
+		}
+	}
+	return "", false
+}
+
+// callsOnTheWindowThread calls fn on every call expression in body that runs
+// immediately on the window's thread: calls under `go` and calls inside
+// function literals (button and watch callbacks the framework runs later)
+// are left out.
+func callsOnTheWindowThread(body ast.Node, fn func(*ast.CallExpr)) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n.(type) {
+		case *ast.GoStmt, *ast.FuncLit:
+			return false
+		}
+		if call, ok := n.(*ast.CallExpr); ok {
+			fn(call)
+		}
+		return true
+	})
+}
+
+// TestWindowHotPathsNeverBlockOnDiskOrLocks is the standing gate for the
+// window freezes: every function reachable from the chat list ordering,
+// sidebar rendering and ticker (windowHotFuncs) must not call file or
+// session metadata I/O, session or workspace locks, process starts, network
+// calls or model calls. convMeta is the one allowed boundary: it serves the
+// meta cached on the chat and reads meta.json only once on a cache miss.
+func TestWindowHotPathsNeverBlockOnDiskOrLocks(t *testing.T) {
+	methods, funcs := appFuncs(t)
+	type item struct {
+		fn   *appFunc
+		path string
+	}
+	seen := map[*ast.FuncDecl]bool{}
+	var queue []item
+	for _, name := range windowHotFuncs {
+		fn := methods[name]
+		if fn == nil {
+			t.Fatalf("app.%s was not found in internal/app", name)
+		}
+		if !seen[fn.decl] {
+			seen[fn.decl] = true
+			queue = append(queue, item{fn: fn, path: name})
+		}
+	}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		var visit func(call *ast.CallExpr, path string)
+		visit = func(call *ast.CallExpr, path string) {
+			if name, bad := isBlockingWindowCall(call); bad {
+				t.Errorf("%s: %s runs on the window's thread and can block it; keep it off the list refresh, render and tick path", path, name)
+				return
+			}
+			switch callee := call.Fun.(type) {
+			case *ast.Ident:
+				if callee.Name == "convMeta" {
+					return
+				}
+				next := funcs[callee.Name]
+				if next == nil || seen[next.decl] {
+					return
+				}
+				seen[next.decl] = true
+				queue = append(queue, item{fn: next, path: path + " -> " + callee.Name})
+			case *ast.SelectorExpr:
+				id, ok := callee.X.(*ast.Ident)
+				if !ok || cur.fn.recv == "" || id.Name != cur.fn.recv {
+					return
+				}
+				if callee.Sel.Name == "convMeta" {
+					return
+				}
+				next := methods[callee.Sel.Name]
+				if next == nil || seen[next.decl] {
+					return
+				}
+				seen[next.decl] = true
+				queue = append(queue, item{fn: next, path: path + " -> " + callee.Sel.Name})
+			}
+		}
+		callsOnTheWindowThread(cur.fn.decl.Body, func(call *ast.CallExpr) { visit(call, cur.path) })
+	}
 }
