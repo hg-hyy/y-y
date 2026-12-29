@@ -473,10 +473,15 @@ func TestProtoChatDockModelPill(t *testing.T) {
 	tt := newTestWindow(t, a)
 	tt.Frame()
 
-	for _, want := range []string{"返回会话", "看桌面", "桌面", "模型：Fast", "发送", "空闲"} {
+	for _, want := range []string{"返回会话", "看桌面", "桌面", "模型：Fast", "发送", "空闲", "请在桌面端添加附件"} {
 		if !tt.HasText(want) {
 			t.Fatalf("chat view lacks %q: %q", want, tt.Texts())
 		}
+	}
+	// B5b option B: attachments are desktop-only, so the dock shows a plain
+	// note instead of a plus button that could not do anything.
+	if tt.HasExactText("+") || tt.HasExactText("添加附件") {
+		t.Fatalf("chat dock still offers an attachment button: %q", tt.Texts())
 	}
 	title, ok := tt.Find("My chat")
 	if !ok {

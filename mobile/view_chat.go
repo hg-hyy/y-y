@@ -76,6 +76,10 @@ func (a *app) chatView() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8, 12, 8, 12), s.Radius(18),
 			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 			a.statusBar()
+			// Attachments are desktop-only: the remote protocol has no upload
+			// channel, so the dock shows a plain note instead of a plus button
+			// that could not do anything (B5b option B).
+			ui.Text("请在桌面端添加附件").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				in := ui.TextInput(a.draft)
 				in.Placeholder("给 yy 发消息…")

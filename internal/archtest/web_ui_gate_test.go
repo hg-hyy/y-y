@@ -159,6 +159,7 @@ func TestWebPagePrototypeContract(t *testing.T) {
 		`id="side-toggle"`, `id="ws-btn"`, `id="view-pair"`, `id="view-chat"`,
 		`id="set-theme"`, `id="set-model-list"`, `id="revoke-btn"`, `id="scrim"`, `id="toast"`,
 		`id="usage-body"`, `id="ws-git"`, `id="ws-tree"`, `id="ws-tree-note"`,
+		`id="attach-note"`, `请在桌面端添加附件`,
 		`data-tab="general"`, `data-tab="model"`, `data-tab="security"`, `data-tab="usage"`,
 		`data-set-theme="system"`, `data-set-theme="light"`, `data-set-theme="dark"`,
 		`data-itab="artifacts"`, `data-itab="workspace"`,
@@ -191,6 +192,14 @@ func TestWebPagePrototypeContract(t *testing.T) {
 	for _, bad := range []string{"总是允许", "始终允许", "允许并记住"} {
 		if strings.Contains(js, bad) || strings.Contains(html, bad) {
 			t.Errorf("the remote page offers %q; remote approvals never remember an allow", bad)
+		}
+	}
+	// B5b option B: the remote page has no upload channel, so the composer
+	// shows a desktop-only note instead of a plus button or file input that
+	// could not do anything.
+	for _, bad := range []string{"plus-btn", `type="file"`} {
+		if strings.Contains(html, bad) || strings.Contains(js, bad) {
+			t.Errorf("the remote page still carries %q; attachments are desktop-only", bad)
 		}
 	}
 }

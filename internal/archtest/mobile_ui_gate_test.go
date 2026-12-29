@@ -89,7 +89,7 @@ func TestMobilePrototypeContract(t *testing.T) {
 		},
 		"view_chat.go": {
 			`"返回会话"`, `"看桌面"`, `"桌面"`, `modelPill`, `"发送"`, `"停止"`,
-			`canStopTurn`, `stopTurn`, `kit.StopIcon`,
+			`canStopTurn`, `stopTurn`, `kit.StopIcon`, `"请在桌面端添加附件"`,
 		},
 		"view.go": {
 			`"选择模型"`, `"仅影响当前会话 · 从下一回合生效"`,
@@ -121,6 +121,11 @@ func TestMobilePrototypeContract(t *testing.T) {
 		if strings.Contains(joined, bad) {
 			t.Errorf("mobile/ offers %q; remote approvals never remember an allow", bad)
 		}
+	}
+	// B5b option B: the remote protocol has no upload channel, so the phone
+	// composer shows a desktop-only note instead of a plus button.
+	if strings.Contains(joined, "plus-btn") {
+		t.Error("mobile/ still carries plus-btn; attachments are desktop-only")
 	}
 }
 
