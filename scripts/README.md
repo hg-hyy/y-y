@@ -13,6 +13,7 @@ binary. Everything here uses only the Python 3 standard library.
 | `mutation_probe.py` | Line-level mutation probe for `internal/dsv` and `internal/xlsx`; tests in `test_mutation_probe.py`. |
 | `release_smoke.py` | Smoke test on the built binary: version, CSV open, xlsx preview; tests in `test_release_smoke.py`. |
 | `audit_slow_nodes.py` | Read-only slow-node audit over `~/.yy/audit.jsonl` and session journals; tests in `test_audit_slow_nodes.py`. |
+| `suite_inventory.py` | Read-only inventory of tests and gates: assertion styles classified by an embedded Go AST scan (substring-only / nil-only / noassert), skips, sleeps, coverage gaps and baseline age, golden oracle fields/splits, fuzz/bench, mutation scope; companion to `docs/2026-12-29-test-gate-effectiveness-audit.md`. |
 | `check_action_pins.py` | Verifies every GitHub Actions `uses:` is pinned to a full commit SHA. |
 | `pack_native.py`, `pack_text.py` | Packaging helpers for the release build. |
 | `auto-pr/` | PR evidence gate and its self-tests. |
