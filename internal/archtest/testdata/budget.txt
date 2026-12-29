@@ -825,7 +825,12 @@ cmd/yyrelay 142 70
 # failed-turn count - remote Sessions carries preview/failed from
 # session.RowOf (remotehost_sessions.go split out to keep remotehost.go under
 # 500 lines), with its host test.
-internal/app 60269 62940
+# internal/app prod 60269 -> 60368, test 62940 -> 63133: B5a stop turn -
+# remoteQueued carries the queued turn id, remoteTurns tracks the remote turn
+# running in each chat, appRemoteHost.Cancel stops a queued or running turn
+# (remotecancel.go) and the finished turn publishes turn_done canceled, with
+# tests.
+internal/app 60368 63133
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1138,7 +1143,9 @@ internal/approval 2627 3329
 # remoteclient tool-name check.
 # internal/archtest test 2901 -> 2903: B1 prototype contracts require the
 # preview node and failed badge hooks in web app.js and mobile sessionlist.go.
-internal/archtest 390 2903
+# internal/archtest test 2903 -> 2904: B5a prototype contracts require the
+# stop button in mobile view_chat.go and the stop/cancel hooks in web app.js.
+internal/archtest 390 2904
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -1591,7 +1598,11 @@ internal/relaytunnel 161 39
 # failed badge (.stag.fail) styles in web app.css.
 # internal/remote test 1993 -> 2005: B1 parseSessionsText node assertions
 # (4/6 column rows, bad counts, empty list).
-internal/remote 2729 2005
+# internal/remote prod 2729 -> 2889, test 2005 -> 2417: B5a yy_cancel (cancel.go)
+# with turn ownership in the event hub, late events dropped after turn_done,
+# pending approvals/questions invalidated on cancel (questionOutcome), and
+# cancel tests for ownership, idempotence, stream end, scope audit and waiters.
+internal/remote 2889 2417
 # internal/remoteclient: the phone side of remote control (pairing with an
 # Ed25519 key that is reused on re-pair, fingerprint-pinned TLS, MCP tool
 # calls over streamable HTTP, event types, transcript parsing that drops
@@ -1616,7 +1627,9 @@ internal/remote 2729 2005
 # internal/remoteclient prod 1197 -> 1213, test 869 -> 882: B1 Session gains
 # preview and failed-turn columns parsed from the 6-column yy_list_sessions
 # rows (older 4-column rows stay valid), with parse tests.
-internal/remoteclient 1213 882
+# internal/remoteclient prod 1213 -> 1241, test 882 -> 992: B5a Cancel() wrapper
+# for yy_cancel and its test.
+internal/remoteclient 1241 992
 # internal/resilience prod 474 -> 570, test 346 -> 421: long-running harness S1
 # - ledger digest index (tool + argument digest, time window), confirmation
 # state and DefaultDedupeWindow in Policy, with tests.
