@@ -676,6 +676,33 @@
     "note": "全面审计（HEAD 5dc5cd6 + 工作树 76 项未提交改动；审计期间 WorkBuddy 会话并发编辑，结论于 00:30–00:40 复核）：确认 4 项 P1——① 后台 /compact 期间 /clear 被静默允许，压缩 goroutine 用旧快照 store.Compact(out) 把清空后的 4 条消息写回（overlay 探针实测 FAIL）；② compact/memory tidy/handover pending 为 app 全局，A 聊天压缩时 B 聊天发送被拒、定时任务全局跳过（探针实测 turns 0->0、draft 保留、模型请求 2->2）；③ PowerShell 递归删除红线 12 条等价写法仅 2 条 IRREVERSIBLE_SYSTEM，10 条 Explain=nil（(…)|%、.ForEach({})、&{}、foreach 语句、块内 ;/if/try、4 层嵌套等；IsDangerous 仍 true 会弹审批）；④ USERPROFILE 为 8.3 短路径时 ossandbox junction→home 未被拒绝，TestPrepareRefusesJunctionToHome 实测 FAIL（protectedRoots 未规范化 vs finalPath 长路径）。另 P2：新 AST 门禁不检查超时/ctx 且漏 compactHistory 等；verify_fast 不跑 Python 自测、CI 只跑 5 个自测；ChatSearch 200ms/GoldenEval 600s 在并发负载下误报（单跑 PASS）。HEAD 干净克隆 archtest 31.0s ok，当前树 00:29 verify_fast ok(7)，mobile ok 30.2s；未验证 6 项。"
   },
   {
+    "path": "docs/2026-12-29-test-suite-design.md",
+    "status": "todo",
+    "title": "yy 全方位测试套件设计与执行蓝图（T0–T8 套件、契约矩阵、K 用例目录与量化缺口）",
+    "date": "2026-12-29",
+    "topic": "test-suite-design",
+    "as_of": "27166ce",
+    "note": "设计与执行蓝图交叉合并版（2026-12-29，未改生产代码/CI/门禁）：合并同日 test-suite-design（T0–T8 结构设计、契约 C1–C12）与 test-suite-blueprint（G0–G6+M 执行蓝图、K-01..K-28 用例、量化缺口），套件统一 T0–T8 并保留 G 编号对照，用例统一编号 P0-01..15 / P1-01..19 / P2-01..10 并保留原 TS-* 与 K-* 映射；含风险面 S1–S8、量化快照（生产 114,716/测试 99,554/比 0.868；覆盖率基线 46 键 vs 52 包缺 packed/shown/trace/webrobots/xlsx/yyignore；低覆盖 platform 9.9%/runtime 24.0%/desktop 37.3%/relaytunnel 47.6%/filelock 56.0%/ui/kit 59.5%/cmd/yyrelay 60.6%；45 golden/4 fuzz/5 bench/90 处 skip）、缺口 G1–G10、套件入口与 5 条通道、版本化夹具目录与故障注入能力、oracle 权属与预算（Go 测试新增 ≤600 行、夹具 ≤64 KB、测试/生产 ≤0.88）、四阶段验收与指标、10 项未验证；2026-12-29 评审修订：P0 去重为真新增 5 项（P0-01/12/13/14/15），原 P0-02…P0-11 降为 P1 扩展并补现有覆盖证据（modelretry/auth/modelsconfig/store/pii/normalize/backgroundpending 等），覆盖率完整性规则改为对比 go list 包全集，红线数 118、testdata 目录 5 个、计时/race 口径修正，golden 8 例拆 6+2，oracle 审计排除 docs/registry.json，发布演练拆自动/真机，nightly 预算统一"
+  },
+  {
+    "path": "docs/2026-12-29-test-gate-effectiveness-audit.md",
+    "status": "reference",
+    "title": "yy 测试用例与门禁有效性审计（交叉合并版：逃逸复盘、门禁盲区、AST 断言量化与 100× 有效检出路线）",
+    "date": "2026-12-29",
+    "topic": "test-gate-effectiveness-audit",
+    "as_of": "add1e40",
+    "note": "交叉合并版（2026-12-29，合并 test-gate-effectiveness-audit 与 test-suite-meta-audit 两份同日独立审计，保留 E1–E10 并给 T1–T9 对照；未改生产代码/测试/CI/门禁/oracle）：AST 复测（scripts/suite_inventory.py 已改为内嵌 Go AST 扫描）追踪 486 文件/2,046 Test/101,859 行、工作树 488/2,053（+2 未跟踪 mobile 测试、+7 Test）；弱断言 substring-only 146（严格 58）+ nil-only 116 = 262/2,053 = 12.8%（修正初稿文本正则 714/35% 的高估，元审计 56 为严格口径）、noassert 13（追踪 8）、t.Skip 90 调用点（81 在 64 Test 内+9 helper）、time.Sleep 166 调用（97 Test）、t.Parallel 0；golden 45 全 train/0 held-out/0 regression/0 rubric，tools 键 45 非空 34；覆盖率基线 46/52 缺 6 包且最后更新 fb53486（2026-12-26）已过期：实测 platform 15.7 vs 9.9、runtime 26.2 vs 24.0、desktop 51.4 vs 37.3（+14.1pp）、filelock 56.6 vs 56.0，新增发现 E3b；变异 2/52 包 302 变异体 152 杀 50.3%（dsv 53.2/xlsx 49.4）、门槛 45%、9 映射、仅 nightly；近 80 提交 11 fix/8 fail-before/3 缺（d54b3ed/7e77b61/324b0d6）；§1 交叉验证裁决 9 项；100× 重定义为 killed 变异体 152→15,200（26××1.79××2.2×）辅以 EDC 0.82%→60.7%（约 74×）；阶段 0–5 路线与 6 项未验证"
+  },
+  {
+    "path": "docs/2026-12-29-chat-switch-lag-diagnosis.md",
+    "status": "reference",
+    "title": "yy 切换聊天卡顿诊断：MyGo 还是应用层？",
+    "date": "2026-12-29",
+    "topic": "chat-switch-lag-diagnosis",
+    "as_of": "add1e40",
+    "note": "性能诊断（HEAD add1e40 干净克隆 + 当前工作树并行修复对照；overlay 探针不改仓库）：结论=不是 MyGo 渲染/布局主因。实测：120 轮长会话（1.26MB、240 UI 回合、工具步骤+Markdown）冷 open 60.8ms/冷首帧 22.2ms、热 open 2.0ms/热帧 6.0ms、turnsFromStore 7.6ms；同项目内切换 6ms open、9ms frame；跨项目切换（120 个项目会话）open 73.5/82.0ms 而 frame 仅 5.0/2.0ms；200 项目会话时 chatsIn 107.2ms、refreshChats 199.6ms。根因=应用层 sessions.go:162-179 lastActive 对未打开会话逐个读 meta.json 并验签，sidebar.go:159,163 每次重算两次调 visibleProjectChats→sidebarfilter.go:52-54→chatsIn→orderChats（projects.go:257-310），openConversationNow:236 跨项目 refreshChats→convs.Notify 触发；MyGo ui.List(view.go:747) 虚拟化长会话帧仍 <25ms。当前工作树 convMeta 缓存修复后同探针 inOpen 9.9ms/outOpen 5.8ms（8–14× 改善）。含机制表、未验证（真实 GPU/WebView/Diff、真实会话、500+ 回合、worktree 未提交）与 5 条下一步。"
+  },
+  {
     "path": "docs/2026-12-29-b-class-backlog-plan.md",
     "status": "todo",
     "title": "yy 远程端 B 类待补项清单与开发计划（Web + 手机端）",
@@ -683,5 +710,15 @@
     "topic": "b-class-backlog-plan",
     "as_of": "add1e40",
     "note": "两端 UI 原型落地后的 B 类遗留清单与开发计划（尚未执行）：B1 会话摘要/失败徽标（yy_list_sessions 扩列，向后兼容）、B2 消息内容全文检索（复用桌面 /search 扫描，新增 yy_search_sessions 只读工具，M0b 分组按能力显隐）、B3 只读用量（yy_usage，脱敏、未知价格不伪造）、B4 工作区只读文件树与 git 状态（yy_ws_tree/yy_ws_git，敏感文件过滤与路径边界）、B5a 停止本轮（yy_cancel，归属校验、幂等）、B5b 附件加号（默认裁决不做/禁用，若做需单独威胁建模）；阶段 0 能力协商与白名单门禁单一来源 → 阶段 1 B1+B5a → 阶段 2 B2 → 阶段 3 B3+B4 → 阶段 4 B5b 裁决；每项含现状证据、阶段目标、验收标准、TC 编号测试用例与门禁落点（含新增远程工具 7 项同步清单）"
+  }
+,
+  {
+    "path": "docs/2026-12-29-120hz-optimization-plan.md",
+    "status": "todo",
+    "title": "yy 120Hz 优化清单、开发计划、验收标准、测试用例与门禁",
+    "date": "2026-12-29",
+    "topic": "120hz-optimization-plan",
+    "as_of": "add1e40",
+    "note": "以 120Hz（8.33ms/帧，目标 6ms）为预算口径的优化计划（尚未执行）：基线实测=空闲 0 绑定/0 绘制、动效 ≤21 节点、240 回合稳态 0s、201 聊天同项目切换 open 3–5ms/frame 3–8ms、24 轮热切换 frame 8.79ms（layout 85%）、跨项目 inOpen 9.9ms/inFrame 20.6ms 待归因、冷开 120 轮 1.26MB open 60.8ms+首帧 22.2ms、启动首帧 26.5ms、回合结束徽标同步 git 子进程估算 100–200ms；优化清单 O1–O9（P0=徽标 git 后台化、冷开长会话异步化、切换帧塑形/布局缓存；P1=侧栏双次求值去重、打开路径其余同步 IO、启动首帧、流式与装饰动画 60fps；P2=真机 120Hz 基线脚本、测试夹具常量）；阶段 0–6 开发计划（先红测试→修复→变异验证→budget/facts→verify_fast→handover）；验收标准 A1–A11 与全局规则（硬预算 8.33ms/目标 6ms/best-of-5/独立 timing job/UI 线程零同步 IO）；测试用例 TC120-01..12（AST 热路径与打开路径门禁、帧预算、watchdog、真机脚本）与门禁落点；含风险边界与 7 项未验证"
   }
 ]

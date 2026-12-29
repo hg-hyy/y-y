@@ -818,7 +818,10 @@ cmd/yyrelay 142 70
 # internal/app prod 60227 -> 60240, test 62606 -> 62648: /handover records each
 # run in the audit trail (write with the document path, refused with the
 # reason), with tests.
-internal/app 60240 62648
+# internal/app prod 60240 -> 60236, test 62648 -> 62882: chat list ordering uses
+# the cached meta (lastActive through convMeta) and the switch gates cover
+# many chats, cached meta order and a stalled turn on the window thread.
+internal/app 60236 62882
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1119,10 +1122,13 @@ internal/approval 2627 3329
 # internal/archtest test 2299 -> 2517: web_ui_gate_test.go holds the prototype
 # gates for the embedded web page (theme token parity, token-only CSS rules,
 # no inline code, prototype DOM/shortcut contract, remote tool whitelist).
-# internal/archtest test 2517 -> 2661: mobile_ui_gate_test.go holds the phone
+# internal/archtest test 2517 -> 2691: TestWindowHotPathsNeverBlockOnDiskOrLocks
+# keeps disk I/O, locks, process starts and model calls off the chat list
+# refresh, render and tick path.
+# internal/archtest test 2691 -> 2835: mobile_ui_gate_test.go holds the phone
 # prototype gates (palette-only colours, screen labels, settings tabs, remote
 # tool whitelist and the presence of the tester-driven prototype suite).
-internal/archtest 390 2661
+internal/archtest 390 2835
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
