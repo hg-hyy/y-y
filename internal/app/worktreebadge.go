@@ -13,6 +13,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"yy/internal/tools"
 	"yy/internal/ui/kit"
 )
 
@@ -45,27 +46,43 @@ func (a *app) branchBadgeSig() *ui.Signal[int] {
 	return a.worktreeUI().badgeRev
 }
 
-// dropBranchBadges forgets every cached badge and redraws the header.
+// dropBranchBadges forgets every cached badge and redraws the header. A
+// read already in flight belongs to the old epoch and is discarded.
 func (a *app) dropBranchBadges() {
 	d := a.worktreeUI()
-	if len(d.badges) == 0 {
+	if len(d.badges) == 0 && len(d.badgeBusy) == 0 {
 		return
 	}
 	d.badges = map[int]branchBadge{}
+	d.badgeBusy = map[int]badgeLoad{}
+	d.badgeEpoch++
 	d.badgeRev.Set(d.badgeRev.Peek() + 1)
 }
 
-// dropBranchBadge forgets the badge of one chat, when its turn ends.
+// dropBranchBadge forgets the badge of one chat, when its turn ends. The
+// next render reads it again in the background; the turn's end never waits
+// for git.
 func (a *app) dropBranchBadge(c *conversation) {
 	if c == nil {
 		return
 	}
 	d := a.worktreeUI()
-	if _, ok := d.badges[c.id]; !ok {
+	_, cached := d.badges[c.id]
+	_, busy := d.badgeBusy[c.id]
+	if !cached && !busy {
 		return
 	}
 	delete(d.badges, c.id)
+	delete(d.badgeBusy, c.id)
+	d.badgeGen[c.id]++
 	d.badgeRev.Set(d.badgeRev.Peek() + 1)
+}
+
+// badgeLoad names one background badge read: it lands only while the
+// dialog's epoch and the chat's generation are the ones it started with.
+type badgeLoad struct {
+	epoch int
+	gen   int
 }
 
 // branchBadge is the badge of the chat on show, following the active chat,
@@ -77,8 +94,10 @@ func (a *app) branchBadge() branchBadge {
 	return a.branchBadgeOf(a.cur)
 }
 
-// branchBadgeOf returns the cached badge of c, reading it once when it is
-// not cached yet.
+// branchBadgeOf returns the cached badge of c. A worktree badge is built
+// from the chat's fields alone; a project badge reads its branch through
+// git in the background, so the window never waits for a subprocess while
+// rendering its header.
 func (a *app) branchBadgeOf(c *conversation) branchBadge {
 	if c == nil {
 		return branchBadge{}
@@ -87,32 +106,74 @@ func (a *app) branchBadgeOf(c *conversation) branchBadge {
 	if b, ok := d.badges[c.id]; ok {
 		return b
 	}
-	b := a.readBranchBadge(c)
-	d.badges[c.id] = b
-	return b
+	if c.worktree != "" && (c.side || validWorktreeDir(c.sid, c.worktree)) {
+		b := worktreeBadgeOf(c)
+		d.badges[c.id] = b
+		return b
+	}
+	a.loadProjectBadge(c)
+	return branchBadge{}
 }
 
-// readBranchBadge reads the badge of c: the branch of its worktree, or the
-// current branch of its git project ("unknown" when git fails; no badge
-// outside a git repository).
-func (a *app) readBranchBadge(c *conversation) branchBadge {
-	if c.worktree != "" && (c.side || validWorktreeDir(c.sid, c.worktree)) {
-		branch := c.worktreeBranch
-		if branch == "" {
-			branch = tr("worktree", "工作树")
-		}
-		return branchBadge{
-			Text: branch,
-			Tip: fmt.Sprintf(tr("Worktree %s · base %s · click to copy the branch name",
-				"工作树 %s · 基线 %s · 点击复制分支名"), c.worktree, baseOrHEAD(c.worktreeBase)),
-			Copy: c.worktreeBranch,
-		}
+// loadProjectBadge starts one background read of the chat's git project
+// branch, unless the same read is already in flight. It is called from the
+// render and tick paths, so it must not touch the disk or start a process:
+// the read lands through post when the badge is still wanted, and frames
+// drawn until then show no badge.
+func (a *app) loadProjectBadge(c *conversation) {
+	d := a.worktreeUI()
+	load := badgeLoad{epoch: d.badgeEpoch, gen: d.badgeGen[c.id]}
+	if busy, ok := d.badgeBusy[c.id]; ok && busy == load {
+		return
 	}
-	root := a.gitRootOf(c)
-	if root == "" {
-		return branchBadge{}
+	p := a.projectByID(c.proj)
+	if p == nil || strings.TrimSpace(p.path) == "" {
+		d.badges[c.id] = branchBadge{}
+		return
 	}
-	name, err := gitBranchQuery(root)
+	id, path := c.id, p.path
+	d.badgeBusy[id] = load
+	go func() {
+		root := tools.GitRoot(path)
+		if root == "" {
+			a.post(func() { a.landBadge(id, load, branchBadge{}) })
+			return
+		}
+		name, err := gitBranchQuery(root)
+		a.post(func() { a.landBadge(id, load, projectBadgeOf(name, err)) })
+	}()
+}
+
+// landBadge stores a badge read in the background, unless its chat's badge
+// or every badge was dropped since the read started.
+func (a *app) landBadge(id int, load badgeLoad, b branchBadge) {
+	d := a.worktreeUI()
+	if d.badgeEpoch != load.epoch || d.badgeGen[id] != load.gen {
+		return
+	}
+	delete(d.badgeBusy, id)
+	d.badges[id] = b
+	d.badgeRev.Set(d.badgeRev.Peek() + 1)
+}
+
+// worktreeBadgeOf is the badge of a chat in its own worktree: its branch
+// and the worktree details, all from the chat's fields.
+func worktreeBadgeOf(c *conversation) branchBadge {
+	branch := c.worktreeBranch
+	if branch == "" {
+		branch = tr("worktree", "工作树")
+	}
+	return branchBadge{
+		Text: branch,
+		Tip: fmt.Sprintf(tr("Worktree %s · base %s · click to copy the branch name",
+			"工作树 %s · 基线 %s · 点击复制分支名"), c.worktree, baseOrHEAD(c.worktreeBase)),
+		Copy: c.worktreeBranch,
+	}
+}
+
+// projectBadgeOf is the badge for a branch read of the git project: the
+// branch name, "unknown" when git fails, and detached HEAD for HEAD.
+func projectBadgeOf(name string, err error) branchBadge {
 	if err != nil || strings.TrimSpace(name) == "" {
 		return branchBadge{
 			Text: tr("unknown", "未知"),

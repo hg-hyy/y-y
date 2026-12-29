@@ -318,12 +318,13 @@ func TestModelGoroutinesHaveTimeouts(t *testing.T) {
 }
 
 // windowHotFuncs are the app functions that run on the window's thread on
-// every chat list refresh, every sidebar render and every clock tick. They
-// must stay bounded: no disk read, signature check, session or workspace
-// lock, process start, network call or model call may be reachable from them.
-// The chat list ordering once read and verified one meta.json per chat on
-// every refresh (lastActive), which froze the window for hundreds of
-// milliseconds with a few hundred chats.
+// every chat list refresh, every sidebar render, every clock tick and every
+// chat header render. They must stay bounded: no disk read, signature check,
+// session or workspace lock, process start (git included), network call or
+// model call may be reachable from them. The chat list ordering once read and
+// verified one meta.json per chat on every refresh (lastActive), which froze
+// the window for hundreds of milliseconds with a few hundred chats; the chat
+// header once ran git for the branch badge on the frame after a turn ended.
 var windowHotFuncs = []string{
 	"tick",
 	"refreshChats",
@@ -337,6 +338,10 @@ var windowHotFuncs = []string{
 	"chatsView",
 	"projectGroup",
 	"convRow",
+	"branchBadge",
+	"branchBadgeOf",
+	"dropBranchBadge",
+	"dropBranchBadges",
 }
 
 // isBlockingWindowCall names a call that blocks the window's thread when it
@@ -345,8 +350,13 @@ var windowHotFuncs = []string{
 func isBlockingWindowCall(call *ast.CallExpr) (string, bool) {
 	switch callee := call.Fun.(type) {
 	case *ast.Ident:
-		if callee.Name == "chatText" {
+		switch callee.Name {
+		case "chatText":
 			return "chatText", true
+		case "runGit", "runGitLimited", "runGitReadOnly", "gitBranchQuery":
+			// git runs as a subprocess; starting one on the window's thread
+			// can stall the frame for hundreds of milliseconds on Windows.
+			return callee.Name, true
 		}
 		return "", false
 	case *ast.SelectorExpr:

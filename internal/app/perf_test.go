@@ -15,6 +15,14 @@ import (
 	"yy/internal/transcript"
 )
 
+// 120Hz frame budgets. frame120 is one refresh at 120Hz, the hard gate
+// frame budgets are measured against; frameTarget keeps a margin for
+// present, compositing and GC, and is what optimizations aim for.
+const (
+	frame120    = 8333 * time.Microsecond
+	frameTarget = 6 * time.Millisecond
+)
+
 // TestLongConversationFrameTime renders a chat with 240 turns and checks a
 // frame stays inside a generous budget, so a leak or accidental O(n^2) work
 // in the list or ticker is caught in CI.
