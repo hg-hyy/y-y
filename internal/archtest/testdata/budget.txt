@@ -825,7 +825,8 @@ cmd/yyrelay 142 70
 # internal/app prod 60305 -> 60329: the sidebar empty check scans without ordering (projectHasVisibleChats) so one render orders a project once.
 # internal/app test 62943 -> 63063: TestChatSwitchFrame120Hz (cross-project switch of a warm long chat with 150 chats, best of 5, hard 120Hz frame budget) and TestLongChatScrollFramesUnder120Hz (240-turn scroll frames).
 # internal/app test 63063 -> 63129: TestStreamingFramesUnder120Hz times every frame while a reply streams in 60 chunks (p95 under 6ms, worst under 8.333ms).
-internal/app 60329 63129
+# internal/app prod 60329 -> 60487, test 63129 -> 63293: cold open of a long chat (8+ stored turns) reads the transcript in a background goroutine guarded by hydrating/hydSeq and lands through post; ids are allocated through a mutex nextID shared with that read; hydrateView snapshots the chat for turnsFromStoreIn, and TestColdOpenLongChatDoesNotBlockWindow / TestColdOpenStaleHydrateDropped cover it.
+internal/app 60487 63293
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
