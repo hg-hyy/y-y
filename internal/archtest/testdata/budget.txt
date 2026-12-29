@@ -823,7 +823,8 @@ cmd/yyrelay 142 70
 # many chats, cached meta order and a stalled turn on the window thread.
 # internal/app prod 60236 -> 60305, test 62882 -> 62943: the chat header branch badge reads git in the background (no sync git on the render or turn-end path), with a frame-budget watchdog and the window hot-path gate covering the badge functions.
 # internal/app prod 60305 -> 60329: the sidebar empty check scans without ordering (projectHasVisibleChats) so one render orders a project once.
-internal/app 60329 62943
+# internal/app test 62943 -> 63063: TestChatSwitchFrame120Hz (cross-project switch of a warm long chat with 150 chats, best of 5, hard 120Hz frame budget) and TestLongChatScrollFramesUnder120Hz (240-turn scroll frames).
+internal/app 60329 63063
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
