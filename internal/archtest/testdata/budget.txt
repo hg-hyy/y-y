@@ -835,7 +835,12 @@ cmd/yyrelay 142 70
 # truncated flag (searchOptions moved to chatsearch_scan.go), remotesearch.go
 # scans only the remote workspace via mcp.SessionInWorkspace with limits,
 # timeout and read-only tests, and mcp.SessionInWorkspace is exported for it.
-internal/app 60507 63381
+# internal/app prod 60507 -> 60923, test 63381 -> 63908: B3/B4 remote host -
+# remoteusage.go (yy_usage aggregate of the remote workspace with cost_known,
+# scan caps and timeout) and remotews.go (read-only yy_ws_tree/yy_ws_git with
+# sensitive-name and path checks), with aggregation, filtering, bounds, git
+# state and path tests.
+internal/app 60923 63908
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1153,7 +1158,10 @@ internal/approval 2627 3329
 # internal/archtest test 2904 -> 2906: B2 prototype contracts require the
 # content-search group, count and no-match wording in web app.js and mobile
 # sessionlist.go.
-internal/archtest 390 2906
+# internal/archtest test 2906 -> 2912: B3/B4 prototype contracts require the
+# usage pane and read-only workspace hooks in web app.js/index.html and the
+# phone settings usage/workspace tests.
+internal/archtest 390 2912
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -1614,7 +1622,11 @@ internal/relaytunnel 161 39
 # (ScopeRead) - search protocol types and limits, Host.SearchSessions, tool
 # validation/limit clamping and search_test.go for scope audit, limits, JSON
 # output and error passthrough, plus host fakes in tests.
-internal/remote 2980 2650
+# internal/remote prod 2980 -> 3135, test 2650 -> 3134: B3/B4 - Usage/WSTree/
+# WSGit protocol types, host methods and yy_usage/yy_ws_tree/yy_ws_git tools
+# (ScopeRead) with usage_test.go and ws_test.go covering validation, output,
+# scope refusal, audit and desensitization.
+internal/remote 3135 3134
 # internal/remoteclient: the phone side of remote control (pairing with an
 # Ed25519 key that is reused on re-pair, fingerprint-pinned TLS, MCP tool
 # calls over streamable HTTP, event types, transcript parsing that drops
@@ -1644,7 +1656,10 @@ internal/remote 2980 2650
 # internal/remoteclient prod 1241 -> 1362, test 992 -> 1086: B2
 # SearchSessions/ParseSearchResult (moved to search.go to keep tools.go under
 # 500 lines) with parse and call tests.
-internal/remoteclient 1362 1086
+# internal/remoteclient prod 1362 -> 1610, test 1086 -> 1303: B3/B4 - Usage/
+# WSTree/WSGit client calls and parsers (usage.go, workspace.go) with parse
+# and call tests.
+internal/remoteclient 1610 1303
 # internal/resilience prod 474 -> 570, test 346 -> 421: long-running harness S1
 # - ledger digest index (tool + argument digest, time window), confirmation
 # state and DefaultDedupeWindow in Policy, with tests.
