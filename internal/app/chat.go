@@ -62,9 +62,12 @@ type turn struct {
 	plan *planNote
 	// row is the thread list's row for this message, kept as the list
 	// mounts it so the pill back to the start of a message cut off at the
-	// top of the thread can read where the row sits.
-	row   ui.Element
-	began time.Time
+	// top of the thread can read where the row sits. mdView is the reply's
+	// Markdown view while it is on show, so an opened search result can
+	// scroll it to the block holding the matched words.
+	row    ui.Element
+	mdView *markdown.ViewElement
+	began  time.Time
 	// firstText splits TTFT from decoding; finishedAt fixes a finished span.
 	firstText  time.Time
 	finishedAt time.Time

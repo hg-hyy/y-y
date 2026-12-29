@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -46,6 +47,41 @@ func TestWindowStateStore(t *testing.T) {
 	got, err = store.LoadWindowStates()
 	if err != nil || len(got) != 0 {
 		t.Fatalf("a damaged file gave %v, %v", got, err)
+	}
+}
+
+// TestWindowStateStoreDropsFullScreen: a state saved in full screen (F11,
+// or a page asking for full screen, then closing the window) restores
+// windowed or maximized instead. Full screen covers the taskbar and hides
+// the window controls, so the next launch would open with no visible way
+// out.
+func TestWindowStateStoreDropsFullScreen(t *testing.T) {
+	isolateProfile(t)
+	path, err := yyhome.Path(windowStateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saved := `{"main":{"x":307,"y":136,"width":1200,"height":760,"maximized":true,"fullScreen":true,"pixelX":307,"pixelY":136,"pixelWidth":1200,"pixelHeight":760}}`
+	if err := os.WriteFile(path, []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := windowStateStore{}.LoadWindowStates()
+	if err != nil {
+		t.Fatalf("loading the window state: %v", err)
+	}
+	st, ok := got[windowStateKey]
+	if !ok {
+		t.Fatalf("the saved state is missing: %v", got)
+	}
+	if st.FullScreen {
+		t.Fatalf("a state saved in full screen restores full screen: %+v", st)
+	}
+	want := mygo.WindowState{X: 307, Y: 136, Width: 1200, Height: 760, Maximized: true, PixelX: 307, PixelY: 136, PixelWidth: 1200, PixelHeight: 760}
+	if st != want {
+		t.Fatalf("loaded %+v, want %+v", st, want)
 	}
 }
 

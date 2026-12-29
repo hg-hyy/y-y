@@ -64,6 +64,7 @@ func (a *app) ensureMarkdown() {
 	a.sel.md.Preview = a.linkPreview
 	a.sel.md.LinkMenu = a.linkMenu
 	a.sel.md.ShareSelection = true
+	a.sel.md.AnchorBlock = a.searchHitAnchorBlock
 	a.sideMD = markdownOptions()
 	a.sideMD.OnLink = a.openReplyLink
 	a.sideMD.CodeLink = a.codeFileLink

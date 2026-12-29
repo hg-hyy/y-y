@@ -552,6 +552,9 @@ type app struct {
 	// sideMD is the markdown options of the side chat's replies in the panel;
 	// nil until the window builds its first frame.
 	sideMD *markdown.Options
+	// handoverMD is the markdown options of the handover card's preview,
+	// made on first use (handoverMarkdown).
+	handoverMD *markdown.Options
 }
 
 // view is the window: a header, the conversation, and the composer.
@@ -817,7 +820,7 @@ func (a *app) turn(t *turn) {
 		a.replyHeader(t)
 		a.thinkingBlock(t)
 		a.status(t)
-		markdown.Stream(func() string { return a.replyDisplay(t) }, t.done, a.sel.md)
+		t.mdView = markdown.Stream(func() string { return a.replyDisplay(t) }, t.done, a.sel.md)
 		a.streamCursor(t)
 		a.turnShots(t)
 		a.artifactCards(t)
@@ -883,7 +886,7 @@ func (a *app) myMessage(t *turn) {
 			})
 		}, nil)
 		ui.Row().Style(s.Align(s.Center), s.Gap(2), s.PaddingRight(2)).Children(func() {
-			ui.Text(t.began.Format("15:04")).Style(s.FontSize(10.5), s.TextColor(fgFaint),
+			ui.Text(messageTime(t.began)).Style(s.FontSize(10.5), s.TextColor(fgFaint),
 				s.Invisible(func() bool { return !hover.Get() }))
 			ui.Row().Style(s.Gap(2), s.Invisible(func() bool { return !hover.Get() })).Children(func() {
 				a.messageButton(tr("Copy message", "复制消息"), kit.CopyIcon, func() { a.copyMessage(t) })

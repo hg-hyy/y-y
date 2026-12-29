@@ -262,11 +262,30 @@ func highlightMarkdownTerms(text string, terms []string) string {
 }
 
 // highlightMarkdownLine marks terms outside the protected spans of one line.
+// A term inside an inline code span is marked by rewriting that span as
+// <code> inline HTML with <mark> around the term: a <mark> between backticks
+// would show as literal text. Code whose text could be read as Markdown or
+// HTML stays in backticks, unmarked.
 func highlightMarkdownLine(line string, terms []string) string {
 	if line == "" {
 		return line
 	}
 	protected := markdownProtectedSpans(line)
+	var edits []byteEdit
+	for _, cs := range inlineCodeSpans(line) {
+		if spanOverlapsAny(cs.start, cs.end, linkOrURLSpans(line)) {
+			continue
+		}
+		inner := line[cs.innerStart:cs.innerEnd]
+		if !codeMarkSafe(inner) {
+			continue
+		}
+		marked, ok := markPlainTerms(inner, terms)
+		if !ok {
+			continue
+		}
+		edits = append(edits, byteEdit{start: cs.start, end: cs.end, text: "<code>" + marked + "</code>"})
+	}
 	var marks []byteSpan
 	for _, term := range terms {
 		for _, pos := range termPositions(line, term) {
@@ -277,42 +296,31 @@ func highlightMarkdownLine(line string, terms []string) string {
 			marks = append(marks, byteSpan{pos, end})
 		}
 	}
-	if len(marks) == 0 {
+	for _, m := range mergeByteSpans(marks) {
+		edits = append(edits, byteEdit{start: m.start, end: m.end, text: "<mark>" + line[m.start:m.end] + "</mark>"})
+	}
+	if len(edits) == 0 {
 		return line
 	}
-	sort.Slice(marks, func(i, j int) bool {
-		if marks[i].start == marks[j].start {
-			return marks[i].end < marks[j].end
-		}
-		return marks[i].start < marks[j].start
-	})
-	merged := marks[:0]
-	for _, m := range marks {
-		if n := len(merged); n > 0 && m.start <= merged[n-1].end {
-			if m.end > merged[n-1].end {
-				merged[n-1].end = m.end
-			}
-			continue
-		}
-		merged = append(merged, m)
-	}
+	sort.Slice(edits, func(i, j int) bool { return edits[i].start < edits[j].start })
 	var b strings.Builder
 	at := 0
-	for _, m := range merged {
-		b.WriteString(line[at:m.start])
-		b.WriteString("<mark>")
-		b.WriteString(line[m.start:m.end])
-		b.WriteString("</mark>")
-		at = m.end
+	for _, e := range edits {
+		if e.start < at {
+			continue
+		}
+		b.WriteString(line[at:e.start])
+		b.WriteString(e.text)
+		at = e.end
 	}
 	b.WriteString(line[at:])
 	return b.String()
 }
 
-// markdownProtectedSpans lists the byte ranges of one line that must not be
-// wrapped in <mark>: links and images, inline code, inline HTML tags and
-// bare URLs.
-func markdownProtectedSpans(line string) []byteSpan {
+// linkOrURLSpans lists the Markdown links and images and bare URLs of one
+// line. A code span inside a link's text or a URL stays backticks, since
+// rewriting it would break the link.
+func linkOrURLSpans(line string) []byteSpan {
 	var out []byteSpan
 	for _, loc := range mdLinkPattern.FindAllStringIndex(line, -1) {
 		out = append(out, byteSpan{loc[0], loc[1]})
@@ -320,36 +328,33 @@ func markdownProtectedSpans(line string) []byteSpan {
 	for _, loc := range searchURLPattern.FindAllStringIndex(line, -1) {
 		out = append(out, byteSpan{loc[0], loc[1]})
 	}
+	return out
+}
+
+// markdownProtectedSpans lists the byte ranges of one line that must not be
+// wrapped in <mark> directly: links and images, bare URLs, inline code and
+// inline HTML tags.
+func markdownProtectedSpans(line string) []byteSpan {
+	out := linkOrURLSpans(line)
+	for _, cs := range inlineCodeSpans(line) {
+		out = append(out, byteSpan{cs.start, cs.end})
+	}
 	for i := 0; i < len(line); {
-		switch line[i] {
-		case '`':
-			j := i
-			for j < len(line) && line[j] == '`' {
-				j++
-			}
-			run := line[i:j]
-			if k := strings.Index(line[j:], run); k >= 0 {
-				end := j + k + len(run)
-				out = append(out, byteSpan{i, end})
-				i = end
-				continue
-			}
-			i = j
-		case '<':
-			if i+1 < len(line) {
-				c := line[i+1]
-				if c == '/' || c == '!' || c == '?' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
-					if k := strings.IndexByte(line[i:], '>'); k >= 0 {
-						out = append(out, byteSpan{i, i + k + 1})
-						i += k + 1
-						continue
-					}
+		if line[i] != '<' {
+			i++
+			continue
+		}
+		if i+1 < len(line) {
+			c := line[i+1]
+			if c == '/' || c == '!' || c == '?' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+				if k := strings.IndexByte(line[i:], '>'); k >= 0 {
+					out = append(out, byteSpan{i, i + k + 1})
+					i += k + 1
+					continue
 				}
 			}
-			i++
-		default:
-			i++
 		}
+		i++
 	}
 	return out
 }

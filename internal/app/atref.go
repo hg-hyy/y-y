@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"yy/internal/shown"
 	"yy/internal/ui/kit"
 	"yy/internal/yyignore"
 
@@ -289,9 +290,31 @@ func (a *app) atMenu(key string) {
 	})
 }
 
+// handoverAskFirst is appended to the expanded message when the person sends
+// only the handover document, with no instruction of their own: yy asks what
+// to do next instead of letting the model start the document's Next Move on
+// its own.
+const handoverAskFirst = "\n\n" + shown.NotePrefix + "The person sent only the handover document, with no instruction yet. Do not start work, edit files or run commands. Briefly say what the document covers and ask the person which next step they want."
+
+// handoverOnlyMention reports whether text mentions handover.md and nothing
+// else: the person has not said what to do with it yet.
+func handoverOnlyMention(text string) bool {
+	saw := false
+	for _, tok := range strings.Fields(text) {
+		if strings.EqualFold(tok, "@"+handoverName) {
+			saw = true
+			continue
+		}
+		return false
+	}
+	return saw
+}
+
 // expandAtRefs appends the contents of the files a message mentions with
 // @relative/path, as fenced blocks after the message. A mention that names
-// no file in the folder, or a binary or huge file, is left as typed.
+// no file in the folder, or a binary or huge file, is left as typed. A
+// message that is only the handover mention gets yy's note asking the model
+// to ask the person for the next step before doing any work.
 func (a *app) expandAtRefs(text string) string {
 	root := a.atRoot()
 	if root == "" {
@@ -340,5 +363,9 @@ func (a *app) expandAtRefs(text string) string {
 	if len(blocks) == 0 {
 		return text
 	}
-	return text + "\n\n" + strings.Join(blocks, "\n\n")
+	out := text + "\n\n" + strings.Join(blocks, "\n\n")
+	if handoverOnlyMention(text) {
+		out += handoverAskFirst
+	}
+	return out
 }

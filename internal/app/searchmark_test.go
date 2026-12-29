@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -39,10 +40,28 @@ func TestHighlightMarkdownTerms(t *testing.T) {
 			want:  "the **<mark>zebra</mark>** plan",
 		},
 		{
-			name:  "inline code untouched",
+			name:  "inline code marked as code html",
 			in:    "run `zebra` then zebra",
 			terms: []string{"zebra"},
-			want:  "run `zebra` then <mark>zebra</mark>",
+			want:  "run <code><mark>zebra</mark></code> then <mark>zebra</mark>",
+		},
+		{
+			name:  "path inside inline code",
+			in:    "see `docs/handover.md` and `docs/other.md`",
+			terms: []string{"handover"},
+			want:  "see <code>docs/<mark>handover</mark>.md</code> and `docs/other.md`",
+		},
+		{
+			name:  "unsafe code span stays backticks",
+			in:    "run `zebra*` then zebra",
+			terms: []string{"zebra"},
+			want:  "run `zebra*` then <mark>zebra</mark>",
+		},
+		{
+			name:  "inline code in link stays backticks",
+			in:    "[`zebra`](https://example.test) and zebra",
+			terms: []string{"zebra"},
+			want:  "[`zebra`](https://example.test) and <mark>zebra</mark>",
 		},
 		{
 			name:  "code fence untouched",
@@ -421,5 +440,62 @@ func TestSearchHighlightMarksQuestion(t *testing.T) {
 		if !tr.mine && strings.Contains(a.replyDisplay(tr), "<mark>") {
 			t.Fatalf("the reply without the term was marked: %q", a.replyDisplay(tr))
 		}
+	}
+}
+
+// TestSearchHitLandsOnMatchDeepInLongReply: opening a search result whose
+// match sits deep in a long reply switches to that chat and scrolls the
+// matched block into view instead of stopping at the top of the reply, and
+// a match inside inline code is marked there.
+func TestSearchHitLandsOnMatchDeepInLongReply(t *testing.T) {
+	isolateProfile(t)
+	now := time.Now()
+	filler := strings.Repeat("Filler paragraph that pushes the match far down the reply.\n\n", 40)
+	reply := filler + "More details are in `docs/handover.md` for the reader.\n\n" + "MATCHMARKERPARAGRAPH"
+	items := `{"role":"user","contents":[{"type":"text","text":"please summarize the repo"}]},` +
+		`{"role":"assistant","id":"1","contents":[{"type":"text","text":` + strconv.Quote(reply) + `}]}`
+	writeSearchSession(t, "s-long", "Long reply", false, now.Add(-time.Hour), 1, items)
+	writeSearchSession(t, "s-other", "Other chat", false, now, 1,
+		`{"role":"user","contents":[{"type":"text","text":"plain question"}]},`+
+			`{"role":"assistant","id":"2","contents":[{"type":"text","text":"plain answer"}]}`)
+	a, tt := sidebarWindowWith(t)
+	if a.cur == nil || a.cur.sid != "s-other" {
+		t.Fatalf("the newest chat is not on show at start: %v", a.cur)
+	}
+	if err := tt.Focus("Search chats"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("handover")
+	tt.Advance(sidebarSearchDelay + 20*time.Millisecond)
+	waitSidebarSearchIdle(t, tt, a)
+	if rows := sidebarResultRows(tt); rows != 1 {
+		t.Fatalf("handover lists %d chat-text matches, want 1: %q", rows, tt.Texts())
+	}
+	if err := tt.Click("Open search result"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if a.cur == nil || a.cur.sid != "s-long" {
+		t.Fatalf("clicking the match opened %v, want Long reply", a.cur)
+	}
+	var replyTurn *turn
+	for _, tr := range a.turns.Peek() {
+		if !tr.mine {
+			replyTurn = tr
+		}
+	}
+	if replyTurn == nil {
+		t.Fatal("the opened chat has no reply turn")
+	}
+	if got := a.replyDisplay(replyTurn); !strings.Contains(got, "<code>docs/<mark>handover</mark>.md</code>") {
+		t.Fatalf("the inline code match is not marked: %q", got)
+	}
+	r, ok := tt.Find("MATCHMARKERPARAGRAPH")
+	if !ok {
+		t.Fatalf("the matched paragraph is not laid out in the window: %q", tt.Texts())
+	}
+	if r.Y < 0 || r.Y+r.H > 760 {
+		t.Fatalf("the matched paragraph is off screen after opening the hit: %+v", r)
 	}
 }

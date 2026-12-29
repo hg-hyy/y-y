@@ -402,8 +402,10 @@ func (a *app) openHit(h searchHit, asCommand bool) {
 }
 
 // landOnHit scrolls the thread to the message of hit h in chat c: its
-// reply when the match is in the reply, its question otherwise. When c is
-// not on show or the turn is not in the window it does nothing.
+// reply when the match is in the reply, its question otherwise. A reply is
+// then scrolled further, to the block holding the matched words: jumping to
+// the reply's top leaves a match deep in a long reply below the fold. When c
+// is not on show or the turn is not in the window it does nothing.
 func (a *app) landOnHit(c *conversation, h searchHit) {
 	if a.cur != c || h.turn <= 0 {
 		return
@@ -413,8 +415,12 @@ func (a *app) landOnHit(c *conversation, h searchHit) {
 	if h.reply && reply != nil {
 		t = reply
 	}
-	if t != nil {
-		a.jumpTo(t)
+	if t == nil {
+		return
+	}
+	a.jumpTo(t)
+	if h.reply {
+		a.scrollReplyToHit(t)
 	}
 }
 

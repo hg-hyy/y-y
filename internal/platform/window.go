@@ -54,6 +54,15 @@ func (WindowStateStore) LoadWindowStates() (map[string]mygo.WindowState, error) 
 		applog.Printf("window-state.json is not valid JSON, ignoring it: %v", err)
 		return nil, nil
 	}
+	// Full screen is a transient mode (F11, or a page asking for it), not a
+	// layout to come back to: restored into it, the window covers the
+	// taskbar and mygo hides the window controls, so there is no visible way
+	// back. Every launch opens windowed or maximized instead; the rest of
+	// the state is kept as saved.
+	for key, st := range states {
+		st.FullScreen = false
+		states[key] = st
+	}
 	return states, nil
 }
 

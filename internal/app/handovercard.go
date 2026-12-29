@@ -16,6 +16,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"yy/internal/ui/kit"
 )
@@ -30,15 +31,18 @@ const (
 )
 
 // handoverCard is the handover.md of a chat's working folder: where it is,
-// when it was written, the level-2 sections it carries and the start of its
-// body.
+// when it was written, the chat that wrote it, the level-2 sections it
+// carries and the start of its body.
 type handoverCard struct {
 	dir       string
 	path      string
 	generated string
-	sections  []string
-	preview   string
-	mtime     time.Time
+	// source is the session id of the chat that wrote the document, empty
+	// for a document without the header's comment or written by hand.
+	source   string
+	sections []string
+	preview  string
+	mtime    time.Time
 }
 
 // ok reports whether there is a card to show: the zero card is none.
@@ -136,6 +140,7 @@ func readHandoverCard(dir string) (handoverCard, bool) {
 	if hc.generated == "" {
 		hc.generated = info.ModTime().Format("2006-01-02 15:04")
 	}
+	hc.source = handoverSourceSID(text)
 	hc.sections, hc.preview = handoverOutline(text)
 	return hc, true
 }
@@ -156,9 +161,31 @@ func handoverGeneratedAt(text string) string {
 	return ""
 }
 
+// handoverSourceSID reads the session id of the chat that wrote the document
+// from the comment /handover puts in its header; empty when there is none or
+// it is malformed.
+func handoverSourceSID(text string) string {
+	for _, raw := range strings.Split(text, "\n") {
+		l := strings.TrimSpace(raw)
+		if strings.HasPrefix(l, handoverSourceMark) {
+			sid := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(l, handoverSourceMark), "-->"))
+			if sid != "" && !strings.ContainsAny(sid, " \t<>") {
+				return sid
+			}
+			return ""
+		}
+		if strings.HasPrefix(l, "## ") {
+			break
+		}
+	}
+	return ""
+}
+
 // handoverOutline lists the level-2 headings of a handover document and the
-// body below its header, cut to what the card previews. Headings inside code
-// fences are ignored, and a file without level-2 headings previews its text.
+// Markdown below its header, cut to what the card previews. Headings inside
+// code fences are ignored, and a file without level-2 headings previews its
+// Markdown. The preview keeps its Markdown marks, so the card renders it as
+// a document rather than showing the source.
 func handoverOutline(text string) (sections []string, preview string) {
 	inFence, started := false, false
 	var body []string
@@ -178,9 +205,6 @@ func handoverOutline(text string) (sections []string, preview string) {
 			}
 			if !started {
 				continue
-			}
-			if strings.HasPrefix(trimmed, "#") {
-				line = strings.TrimSpace(strings.TrimLeft(trimmed, "#"))
 			}
 		} else if !started {
 			continue
@@ -241,6 +265,9 @@ func (a *app) handoverCardView(c handoverCard, folded bool) {
 				Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(fgText), s.NoShrink(true))
 			ui.Text(handoverCardMeta(c)).
 				Style(s.FontSize(11), s.TextColor(fgMuted), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.Ellipsis("…"))
+			if src := a.handoverSourceChat(c); src != nil {
+				a.handoverSourceChip(src)
+			}
 			a.handoverFoldButton(folded)
 		})
 		if !folded {
@@ -254,8 +281,9 @@ func (a *app) handoverCardView(c handoverCard, folded bool) {
 			}
 			if c.preview != "" {
 				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(handoverCardHeight)).Children(func() {
-					ui.Text(c.preview).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(8), s.Background(bgField),
-						s.FontSize(11.5), s.TextColor(fgMuted), s.TextAlign(s.Start))
+					ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(8), s.Background(bgField)).Children(func() {
+						markdown.View(c.preview, a.handoverMarkdown())
+					})
 				})
 			}
 		}
@@ -265,6 +293,83 @@ func (a *app) handoverCardView(c handoverCard, folded bool) {
 			ui.Button(tr("Ignore", "忽略")).OnClick(a.ignoreHandover)
 		})
 	})
+}
+
+// conversationBySID finds a main chat by its session id: nil when no chat
+// in the list has it (deleted, or from another profile).
+func (a *app) conversationBySID(sid string) *conversation {
+	if sid == "" {
+		return nil
+	}
+	for _, conv := range a.convs.Peek() {
+		if conv.sid == sid && !conv.side {
+			return conv
+		}
+	}
+	return nil
+}
+
+// handoverSourceChat finds the chat that wrote c, by its session id: nil
+// when the document names none or the chat is gone.
+func (a *app) handoverSourceChat(c handoverCard) *conversation {
+	return a.conversationBySID(c.source)
+}
+
+// handoverSourceChip is the header's link to the chat that wrote the
+// handover: its title, and a click opens that chat (looked up again then,
+// so a chat deleted while the card shows is not opened).
+func (a *app) handoverSourceChip(src *conversation) {
+	title := ""
+	if src.title != nil {
+		title = strings.TrimSpace(src.title.Peek())
+	}
+	if title == "" {
+		title = tr("New chat", "新聊天")
+	}
+	sid := src.sid
+	ui.ButtonBase().Label(tr("From ", "来自 ")+title).
+		Tooltip(tr("Open the chat that wrote this handover", "打开生成这份交接文档的聊天")).
+		OnClick(func() {
+			if c := a.conversationBySID(sid); c != nil {
+				a.openConversation(c)
+			}
+		}).
+		Style(s.Padding(2, 7), s.Radius(999), s.Background(bgField), s.Cursor(s.CursorPointer),
+			s.NoShrink(true), s.Hover(s.Background(bgFieldHover))).
+		Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+				ui.Text(tr("From ", "来自 ")).Style(s.FontSize(10.5), s.TextColor(fgMuted), s.NoShrink(true))
+				ui.Text(title).Style(s.FontSize(10.5), s.TextColor(fgAccent), s.MaxLines(1), s.Ellipsis("…"), s.MaxWidth(140))
+			})
+		})
+}
+
+// handoverMarkdown is how the card shows the handover document's Markdown:
+// smaller and more muted than a reply, with headings in the text color,
+// kept on the app so the card's views read one set of options.
+func (a *app) handoverMarkdown() *markdown.Options {
+	if a.handoverMD == nil {
+		th := &markdown.Theme{
+			FontSize:       12,
+			LineHeight:     1.5,
+			BlockSpacing:   0.6,
+			Text:           fgMuted,
+			Muted:          fgMuted,
+			Link:           fgAccent,
+			Strong:         fgText,
+			StrongWeight:   s.Bold,
+			Code:           fgText,
+			CodeBackground: bgFieldHover,
+		}
+		for i := range th.Headings {
+			th.Headings[i].Color = fgText
+			th.Headings[i].Top = 1.0
+			th.Headings[i].Bottom = 0.4
+		}
+		th.Headings[5].Color = fgMuted
+		a.handoverMD = &markdown.Options{Theme: th, WrapCode: true}
+	}
+	return a.handoverMD
 }
 
 // handoverFoldButton folds and unfolds the handover preview.
