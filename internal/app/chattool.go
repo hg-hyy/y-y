@@ -26,7 +26,7 @@ const chatToolSnippetLen = 160
 func (a *app) searchChatsTool() tool.Tool {
 	return functool.MustNew(functool.Config{
 		Name:        "search_chats",
-		Description: "Search past chats by words (every word must match; quote a phrase) across titles, messages and archived turns; returns chat id, turn and snippet. Give chat_id (from a hit) with from_turn/to_turn to read those turns in full.",
+		Description: "Search past chats by words (every word must match; quote a phrase) across chat titles, user messages, assistant replies and artifact names (archived turns too); returns chat id, turn and snippet. Give chat_id (from a hit) with from_turn/to_turn to read those turns in full.",
 	}, func(ctx context.Context, in tools.ChatSearchInput) (string, error) {
 		if strings.TrimSpace(in.ChatID) != "" {
 			return a.readChatTurns(ctx, in)
@@ -42,7 +42,7 @@ func (a *app) searchChatsTool() tool.Tool {
 		if limit > chatToolMaxHits {
 			limit = chatToolMaxHits
 		}
-		hits, skipped, err := a.searchChats(query, searchOptions{all: in.IncludeSide, tools: in.IncludeTools})
+		hits, skipped, err := a.searchChats(query, searchOptions{all: in.IncludeSide})
 		if err != nil {
 			return toolText("", err)
 		}
@@ -68,12 +68,14 @@ func (a *app) searchChatsTool() tool.Tool {
 			switch {
 			case h.titleHit:
 				where += ", title"
-			case h.output:
-				where += ", saved output"
-			case h.archived:
-				where += fmt.Sprintf(", turn %d, archived", h.turn)
 			default:
 				where += fmt.Sprintf(", turn %d", h.turn)
+				if h.artifact {
+					where += ", artifact"
+				}
+				if h.archived {
+					where += ", archived"
+				}
 			}
 			fmt.Fprintf(&b, "\n- %s (%s): %s", h.title, where, chatToolSnippet(h.snippet))
 		}

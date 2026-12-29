@@ -190,6 +190,10 @@ func (a *app) runSchedule(s schedule) {
 			a.scheduleSkip(s, tr("its chat is still busy", "它的聊天仍在运行"))
 			return
 		}
+		if c != nil && (c.compactPending.Load() || c.memoryTidyPending.Load()) {
+			a.scheduleSkip(s, tr("its chat is compacting or tidying memory", "它的聊天正在压缩上下文或整理记忆"))
+			return
+		}
 	}
 	if c == nil {
 		c = a.newConversationIn(proj)

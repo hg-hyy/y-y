@@ -11,6 +11,7 @@ import (
 	"yy/internal/approval"
 	"yy/internal/mcp"
 	"yy/internal/session"
+	"yy/internal/shown"
 	"yy/internal/snapshot"
 	"yy/internal/tools"
 	"yy/internal/transcript"
@@ -316,7 +317,9 @@ func exportMarkdown(c *conversation, m transcript.Meta, items []*message.Message
 				switch v := ct.(type) {
 				case *message.TextContent:
 					if v != nil && v.Text != "" {
-						textParts = append(textParts, v.Text)
+						if t := shown.AssistantText(v.Text); t != "" {
+							textParts = append(textParts, t)
+						}
 					}
 				case *message.FunctionCallContent:
 					if v != nil {
@@ -476,8 +479,9 @@ func mcpServerSummary(name string, srv mcp.Server) string {
 }
 
 // notice adds a local exchange to the chat: what the user typed and yy's
-// answer, without asking the model.
-func (a *app) notice(cmd, reply string) {
+// answer, without asking the model. It returns the reply turn, so a command
+// that finishes in the background can replace the answer it showed first.
+func (a *app) notice(cmd, reply string) *turn {
 	mine := a.newTurn(true)
 	mine.local = true
 	mine.text.Set(cmd)
@@ -489,4 +493,5 @@ func (a *app) notice(cmd, reply string) {
 	t.text.Set(reply)
 	t.done.Set(true)
 	a.pinToEndFor(t)
+	return t
 }

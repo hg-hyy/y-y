@@ -1,8 +1,8 @@
 // Chat search: /search <words> scans the transcripts under the sessions
 // folder (read-only, no index) and lists the matches in a panel above the
 // composer; Enter jumps to the chosen turn. The scan runs off the UI
-// thread, can be cancelled, and covers chat titles, archived turns after
-// compaction and (with --tools) tool calls, results and saved outputs.
+// thread, can be cancelled, and covers only what the person saw: chat
+// titles, user messages, replies, artifact names and archived turns.
 package app
 
 import (
@@ -35,13 +35,14 @@ type searchHit struct {
 	spans    []textSpan
 	titleHit bool
 	archived bool
-	output   bool
+	// artifact is whether the matched text is the name of a file the reply
+	// wrote or edited, rather than prose.
+	artifact bool
 }
 
 // searchOptions are the flags of /search.
 type searchOptions struct {
-	all   bool
-	tools bool
+	all bool
 }
 
 // searchResult is what one scan produced: the hits kept (at most
@@ -95,9 +96,6 @@ func parseSearchArgs(arg string) (string, searchOptions) {
 			case "--all":
 				opt.all = true
 				continue
-			case "--tools":
-				opt.tools = true
-				continue
 			}
 		}
 		words = append(words, f)
@@ -109,17 +107,18 @@ func parseSearchArgs(arg string) (string, searchOptions) {
 }
 
 // searchUsage is the usage line of /search.
-const searchUsage = "Usage: /search <words or \"quoted phrase\"> [--all] [--tools] — every word must match (titles, chat text and archived turns); --all includes side chats, --tools includes tool calls, results and saved outputs."
+const searchUsage = "Usage: /search <words or \"quoted phrase\"> [--all] — every word must match (titles, your messages, replies, artifact names and archived turns); --all includes side chats."
 
 // searchCommand answers /search: it starts a background scan of every
 // chat's transcript for the words and lists the matches in a panel above the
 // composer, where Up and Down pick one and Enter jumps to its turn. Side
-// chats are left out unless --all is given, and tool calls, results and
-// saved pruned outputs unless --tools.
+// chats are left out unless --all is given. Only what the person saw is
+// searched: titles, user messages, replies and artifact names; tool calls,
+// results, thinking and saved outputs are never matched.
 func (a *app) searchCommand(text, arg string) {
 	query, opt := parseSearchArgs(arg)
 	if len(searchTerms(query)) == 0 {
-		a.notice(text, tr(searchUsage, "用法：/search <关键词或\"短语\"> [--all] [--tools] — 多个词需同时命中（标题、正文与压缩归档）；--all 包含侧栏对话，--tools 包含工具调用、结果与保存的输出。"))
+		a.notice(text, tr(searchUsage, "用法：/search <关键词或\"短语\"> [--all] — 多个词需同时命中（标题、用户消息、回复、产物名称与压缩归档）；--all 包含侧栏对话。"))
 		return
 	}
 	st := a.searchUI()
@@ -340,8 +339,8 @@ func (a *app) toggleSearchGroup(sid string) {
 }
 
 // openSearchHit jumps to the turn of the i-th match, opening its chat first
-// when it is another one. The panel closes. Title and saved-output hits just
-// open the chat; an archived hit says the turn was compacted away.
+// when it is another one. The panel closes. Title hits just open the chat;
+// an archived hit says the turn was compacted away.
 func (a *app) openSearchHit(i int) {
 	st := a.searchUI()
 	hits := st.hits.Peek()
@@ -385,7 +384,7 @@ func (a *app) openHit(h searchHit, asCommand bool) {
 	// Locate the chat in the sidebar whatever the hit kind: the list shows
 	// the chat even when the search box still filters titles on the query.
 	a.locateSidebarChat(c)
-	if !h.titleHit && !h.output && h.turn > 0 && c == a.cur {
+	if !h.titleHit && h.turn > 0 && c == a.cur {
 		a.markSearchHit(c, h)
 		a.landOnHit(c, h)
 		if switched && a.c != nil {
@@ -394,10 +393,10 @@ func (a *app) openHit(h searchHit, asCommand bool) {
 			a.c.After(60*time.Millisecond, func() { a.landOnHit(c, h) })
 		}
 	}
-	if h.archived && h.turn > 0 && !h.output {
+	if h.archived && h.turn > 0 {
 		tell(fmt.Sprintf(tr("Turn %d was compacted out of the window; this match comes from the chat's archive.",
 			"第 %d 轮已被压缩出当前窗口；该结果来自会话归档。"), h.turn))
-	} else if !switched && !h.titleHit && !h.output && turnByNumber(a.turns.Peek(), h.turn) == nil {
+	} else if !switched && !h.titleHit && turnByNumber(a.turns.Peek(), h.turn) == nil {
 		tell(fmt.Sprintf(tr("Turn %d is no longer in the current window.", "第 %d 轮已不在当前窗口。"), h.turn))
 	}
 }
@@ -420,14 +419,21 @@ func (a *app) landOnHit(c *conversation, h searchHit) {
 }
 
 // turnByNumber finds the user turn numbered n in a chat's turns. A reply
-// carries its turn's number; the user turn before it is the question. A
-// question with no reply yet takes the number after the last reply's.
+// carries its turn's number; the user turn before it is the question, and
+// the question itself carries the number too. A question with no reply yet
+// takes the number after the last reply's.
 func turnByNumber(turns []*turn, n int) *turn {
 	var last *turn
 	prev := 0
 	for _, t := range turns {
+		if t == nil {
+			continue
+		}
 		if t.mine {
 			last = t
+			if t.num > 0 && t.num == n {
+				return t
+			}
 			continue
 		}
 		if t.num > 0 {

@@ -72,6 +72,9 @@ func TestCompactJournalManualDoesNotDuplicate(t *testing.T) {
 	waitTurnDone(t, tt, a, 2)
 	sendPrompt(t, tt, "/compact")
 	waitTurnDone(t, tt, a, 4)
+	// /compact runs its model call in the background: wait for the result
+	// notice before reading the journal.
+	waitReplyText(t, tt, a, "Compacted the history")
 
 	evs := compactJournalTexts(t, a.cur.store)
 	if len(evs) != 1 || !strings.HasPrefix(evs[0], "manual: ") {

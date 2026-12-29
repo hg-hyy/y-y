@@ -264,8 +264,8 @@ func (a *app) rateReply(t *turn, value string) {
 	if t.feedback != nil {
 		t.feedback.Set(next)
 	}
-	if t.store != nil && t.num > 0 {
-		t.store.SaveFeedback(t.num, next)
+	if t.store != nil && t.storeKey > 0 {
+		t.store.SaveFeedback(t.storeKey, next)
 	}
 }
 

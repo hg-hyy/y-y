@@ -13,6 +13,7 @@ import (
 
 	"github.com/microsoft/agent-framework-go/message"
 
+	"yy/internal/shown"
 	"yy/internal/tools"
 	"yy/internal/transcript"
 )
@@ -172,8 +173,10 @@ func chatTurnMessage(m *message.Message, in tools.ChatSearchInput) []string {
 		for _, ct := range m.Contents {
 			switch v := ct.(type) {
 			case *message.TextContent:
-				if v != nil && strings.TrimSpace(v.Text) != "" {
-					out = append(out, "assistant: "+strings.TrimSpace(v.Text))
+				if v != nil {
+					if t := shown.AssistantText(v.Text); t != "" {
+						out = append(out, "assistant: "+t)
+					}
 				}
 			case *message.FunctionCallContent:
 				if in.IncludeTools && v != nil {

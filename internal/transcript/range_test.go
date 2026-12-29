@@ -128,3 +128,41 @@ func TestTurnNumbersAndShownPrompt(t *testing.T) {
 		t.Errorf("StripContextBlock(plain) = %q", got)
 	}
 }
+
+// TestUserTextStripsExpandedFiles checks the search and display view of a
+// user message: file blocks expanded from @mentions and attachments are
+// dropped, typed text is kept, and text that only looks like a block stays.
+func TestUserTextStripsExpandedFiles(t *testing.T) {
+	block := "File `notes.md`:\n```md\n# notes\n```"
+	multi := "File `a.go`:\n```go\npackage a\n```\n\nFile `b.go`:\n```go\npackage b\n```"
+	cases := []struct {
+		name, in, want string
+	}{
+		{"typed with one block", "summarize this\n" + block, "summarize this"},
+		{"typed with two blocks", "compare these\n" + multi, "compare these"},
+		{"blocks only", block, ""},
+		{"plain text", "just a question", "just a question"},
+		{"inline fence", "explain this ```x``` please", "explain this ```x``` please"},
+		{"block then typed text", block + "\nwhat does it do", block + "\nwhat does it do"},
+		{"fence inside file", "read it\nFile `doc.md`:\n```md\nbefore\n```md\ninside\n```\nafter\n```", "read it"},
+	}
+	for _, c := range cases {
+		if got := StripExpandedFiles(c.in); got != c.want {
+			t.Errorf("%s: StripExpandedFiles = %q, want %q", c.name, got, c.want)
+		}
+	}
+	user := message.NewText("<context>ctx</context>\ncheck this\n" + block)
+	if got := UserText(user); got != "check this" {
+		t.Errorf("UserText = %q, want the typed text without the block", got)
+	}
+	attachOnly := message.NewText(block)
+	if got := UserText(attachOnly); got != "" {
+		t.Errorf("UserText(attachment only) = %q, want empty", got)
+	}
+	reply := message.NewText("answer")
+	reply.Role = message.RoleAssistant
+	note := message.NewText("[harness] turn 1 | context 1 tokens")
+	if got := ShownUserCount([]*message.Message{user, attachOnly, reply, note, nil}); got != 2 {
+		t.Errorf("ShownUserCount = %d, want 2 (typed and attachment-only prompts count, replies and notes do not)", got)
+	}
+}

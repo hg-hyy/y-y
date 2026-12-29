@@ -189,6 +189,10 @@ func (a *app) clearChat() {
 		a.notice("/clear", tr("Stop the run first: /clear works on a chat at rest.", "请先停止正在运行的任务：/clear 只能用于空闲的聊天。"))
 		return
 	}
+	if c.compactPending.Load() {
+		a.notice("/clear", tr("A compaction is running on this chat: wait for it to finish before clearing it.", "此聊天正在压缩上下文：请等待完成后再清空。"))
+		return
+	}
 	a.forgetChatSession(c.id)
 	if st := a.ensureStore(c); st != nil {
 		st.Reset()

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"yy/internal/remote"
+	"yy/internal/remoteclient"
 )
 
 // TestRemoteErrorEventClassifies checks a turn error becomes a structured
@@ -259,5 +260,241 @@ func TestRemoteTurnPublishesStatusToolAndArtifact(t *testing.T) {
 	}
 	if lastErr != nil {
 		t.Fatalf("Models after the remote turn: %v", lastErr)
+	}
+}
+
+// TestLocalTurnPublishesStatusToolAndArtifact checks a turn started on the
+// desktop in a chat phones follow streams the same events as a remote turn:
+// the prompt, a running status, the tool call and result, the artifact card,
+// the text and turn_done, all reachable by the chat session id without
+// knowing the turn id. Approvals still stay on the desktop.
+func TestLocalTurnPublishesStatusToolAndArtifact(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: `{"path":"note.md","content":"# hi\n"}`}},
+		modelTurn{text: "written"},
+	)
+	trusted := true
+	on := true
+	a, tt := projectAppWithEdit(t, dir, baseURL, &trusted, func(c *config) {
+		c.Remote.Enabled = &on
+		c.Remote.Listen = "127.0.0.1:0"
+		c.Remote.Workspace = dir
+	})
+	srv := a.remoteServer()
+	if srv == nil {
+		t.Fatalf("remote server did not start: %s", a.remoteCard().info)
+	}
+	addr := srv.Listening()
+	base := "http://" + addr
+	dev, token := pairAppRemote(t, srv, addr, base, false)
+	client, err := remoteclient.New(remoteclient.Options{BaseURL: base, DeviceID: dev.ID, Token: token})
+	if err != nil {
+		t.Fatalf("remote client: %v", err)
+	}
+	c := a.cur
+	if err := pumpCall(t, tt, func() error {
+		a.onUI(func() { a.beginSendWith(c, "write note", nil) })
+		return nil
+	}); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	since := 0
+	var events []remoteclient.Event
+	done := false
+	deadline := time.Now().Add(10 * time.Second)
+	for !done && time.Now().Before(deadline) {
+		tt.Frame()
+		page, err := client.TurnSession(ctx, c.sid, since)
+		if err != nil {
+			t.Fatalf("TurnSession: %v", err)
+		}
+		for _, ev := range page.Events {
+			if ev.Seq > since {
+				events = append(events, ev)
+			}
+		}
+		if page.Next > since {
+			since = page.Next
+		}
+		done = page.Done
+		if !done {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if !done {
+		t.Fatalf("local turn did not finish; events=%+v", events)
+	}
+	firstOf := func(typ string) (remoteclient.Event, int) {
+		for i, ev := range events {
+			if ev.Type == typ {
+				return ev, i
+			}
+		}
+		return remoteclient.Event{}, -1
+	}
+	if ev, _ := firstOf(remoteclient.EventUser); ev.Text != "write note" {
+		t.Fatalf("user event = %+v", ev)
+	}
+	if ev, _ := firstOf(remoteclient.EventStatus); ev.Phase != "running" || ev.Text == "" {
+		t.Fatalf("status event = %+v", ev)
+	}
+	call, callAt := firstOf(remoteclient.EventToolCall)
+	if call.CallID != "call-1" {
+		t.Fatalf("tool call event = %+v", call)
+	}
+	if ev, _ := firstOf(remoteclient.EventToolResult); ev.CallID != "call-1" || !strings.Contains(ev.Text, "Wrote") {
+		t.Fatalf("tool result event = %+v", ev)
+	}
+	art, artAt := firstOf(remoteclient.EventArtifact)
+	wantPath := filepath.Join(dir, "note.md")
+	if art.Path != wantPath || art.Name != "note.md" || art.Action != "Created" || art.Size <= 0 {
+		t.Fatalf("artifact event = %+v, want %s Created", art, wantPath)
+	}
+	if !strings.Contains(art.Preview, "# hi") {
+		t.Fatalf("artifact preview = %q, want the file text", art.Preview)
+	}
+	if callAt < 0 || artAt < callAt {
+		t.Fatalf("artifact (at %d) came before the tool call (at %d)", artAt, callAt)
+	}
+	if ev, _ := firstOf(remoteclient.EventText); !strings.Contains(ev.Text, "written") {
+		t.Fatalf("text event = %+v", ev)
+	}
+	if _, doneAt := firstOf(remoteclient.EventTurnDone); doneAt < 0 {
+		t.Fatalf("no turn_done in %+v", events)
+	}
+}
+
+// TestLocalTurnInProjectPublishesWithDefaultRemoteWorkspace checks a turn
+// the person starts on the desktop in a project chat reaches the paired
+// phone even when the remote workspace is the default one (a project folder
+// is outside it): the phone lists and reads the chat, and following it by
+// session id shows the running status, the reply text and turn_done instead
+// of staying idle. The chat stays read-only from the phone: yy_ask into it is
+// refused because it works outside the remote workspace.
+func TestLocalTurnInProjectPublishesWithDefaultRemoteWorkspace(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	_, baseURL := newFakeModel(t, modelTurn{text: "done\n\n" + followUpMarker + "\n- Next step"})
+	trusted := true
+	on := true
+	a, tt := projectAppWithEdit(t, dir, baseURL, &trusted, func(c *config) {
+		c.Remote.Enabled = &on
+		c.Remote.Listen = "127.0.0.1:0"
+		c.Remote.Workspace = ""
+	})
+	srv := a.remoteServer()
+	if srv == nil {
+		t.Fatalf("remote server did not start: %s", a.remoteCard().info)
+	}
+	addr := srv.Listening()
+	base := "http://" + addr
+	dev, token := pairAppRemote(t, srv, addr, base, false)
+	client, err := remoteclient.New(remoteclient.Options{BaseURL: base, DeviceID: dev.ID, Token: token})
+	if err != nil {
+		t.Fatalf("remote client: %v", err)
+	}
+	c := a.cur
+	if c == nil || a.conversationRoot(c) == "" {
+		t.Fatal("no project chat")
+	}
+	if a.inRemoteWorkspace(c, a.remoteWorkspaceRoot(a.cfgCopy())) {
+		t.Fatal("the project chat unexpectedly belongs to the default remote workspace")
+	}
+	if err := pumpCall(t, tt, func() error {
+		a.onUI(func() { a.beginSendWith(c, "project task", nil) })
+		return nil
+	}); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	since := 0
+	var events []remoteclient.Event
+	done := false
+	deadline := time.Now().Add(10 * time.Second)
+	for !done && time.Now().Before(deadline) {
+		tt.Frame()
+		page, err := client.TurnSession(ctx, c.sid, since)
+		if err != nil {
+			t.Fatalf("TurnSession: %v", err)
+		}
+		for _, ev := range page.Events {
+			if ev.Seq > since {
+				events = append(events, ev)
+			}
+		}
+		if page.Next > since {
+			since = page.Next
+		}
+		done = page.Done
+		if !done {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if !done {
+		t.Fatalf("local turn in a project chat did not publish; events=%+v", events)
+	}
+	firstOf := func(typ string) (remoteclient.Event, int) {
+		for i, ev := range events {
+			if ev.Type == typ {
+				return ev, i
+			}
+		}
+		return remoteclient.Event{}, -1
+	}
+	if ev, _ := firstOf(remoteclient.EventStatus); ev.Phase != "running" || ev.Text == "" {
+		t.Fatalf("status event = %+v", ev)
+	}
+	if ev, _ := firstOf(remoteclient.EventText); !strings.Contains(ev.Text, "done") {
+		t.Fatalf("text event = %+v", ev)
+	}
+	if _, at := firstOf(remoteclient.EventTurnDone); at < 0 {
+		t.Fatalf("no turn_done in %+v", events)
+	}
+
+	ss, err := client.ListSessions(ctx)
+	if err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+	listed := false
+	for _, s := range ss {
+		if s.ID == c.sid {
+			listed = true
+		}
+	}
+	if !listed {
+		t.Fatalf("project chat %s missing from the phone's session list: %+v", c.sid, ss)
+	}
+	msgs, err := client.ReadSession(ctx, c.sid, 20)
+	if err != nil {
+		t.Fatalf("ReadSession: %v", err)
+	}
+	var joined strings.Builder
+	for _, m := range msgs {
+		joined.WriteString(m.Text)
+	}
+	if !strings.Contains(joined.String(), "done") {
+		t.Fatalf("phone read lost the reply: %+v", msgs)
+	}
+	if strings.Contains(joined.String(), followUpMarker) || strings.Contains(joined.String(), "Next step") {
+		t.Fatalf("phone read kept the follow-up block: %+v", msgs)
+	}
+
+	// Continuing the project chat from the phone stays refused: it works
+	// outside the remote workspace.
+	io := newFakeTurnIO()
+	var askErr error
+	if err := pumpCall(t, tt, func() error {
+		_, askErr = (&appRemoteHost{a: a}).Ask(ctx, remote.AskRequest{Prompt: "from the phone", SessionID: c.sid}, io)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if askErr == nil || !strings.Contains(askErr.Error(), "outside the remote workspace") {
+		t.Fatalf("yy_ask in a project chat error = %v, want an outside-the-remote-workspace refusal", askErr)
 	}
 }

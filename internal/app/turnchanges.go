@@ -115,7 +115,7 @@ func (a *app) turnChangesCard(t *turn) {
 							change := c
 							ui.ButtonBase().Label(tr("Changes to ", "改动：")+change.Name).
 								Tooltip(change.Kind.hint()+" · "+tr("Show this file's change", "查看这个文件的改动")).
-								OnClick(func() { a.openTurnFileChange(change.Path, t.num) }).
+								OnClick(func() { a.openTurnFileChange(change.Path, t.storeKey) }).
 								Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7), s.Padding(3, 6), s.MarginX(-6),
 									s.Radius(7), s.Cursor(s.CursorPointer), s.Hover(s.Background(bgFieldHover))).
 								Children(func() {

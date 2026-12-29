@@ -10,8 +10,18 @@ import (
 
 	"yy/internal/audit"
 	"yy/internal/remoteclient"
+	"yy/internal/shown"
 	"yy/internal/ui/kit"
 )
+
+// lineText is the text of a chat line as the reader sees it: a reply's
+// trailing follow-up suggestion block is never shown, only the reply itself.
+func lineText(ln chatLine) string {
+	if ln.kind == "yy" {
+		return shown.StripFollowUps(ln.text)
+	}
+	return ln.text
+}
 
 // sessionsView lists the chats of the remote workspace, grouped by the day
 // they were last updated with a tappable heading that folds and unfolds
@@ -50,7 +60,7 @@ func (a *app) sessionsView() {
 				ui.Dynamic(func() {
 					ss := a.visibleSessions()
 					if len(a.sessions.Get()) == 0 {
-						ui.Text("远程工作区里还没有会话。在电脑上选好远程工作区，或回到这里点「刷新」；也可以点「新对话」直接开始。").Style(mutedText)
+						ui.Text("还没有会话。在电脑上发一条消息后，这里会出现；也可以点「新对话」直接开始，或下拉刷新。").Style(mutedText)
 						return
 					}
 					if len(ss) == 0 {
@@ -136,28 +146,6 @@ func (a *app) chatView() {
 			ui.Button(func() string { return a.modelButtonLabel() }).OnClick(a.openModelPicker)
 			ui.Button("看桌面").OnClick(a.lookAtDesktop)
 		})
-		ui.Dynamic(func() {
-			txt := a.status.Get()
-			busy := a.turnBusy.Get()
-			if txt == "" && !busy {
-				return
-			}
-			if txt == "" {
-				txt = "yy 正在处理…"
-			}
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(8, 10), s.Radius(9),
-				s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
-				if busy {
-					opacity := ui.Keyframes([]ui.Keyframe{
-						{At: 0, Value: 1},
-						{At: 700 * time.Millisecond, Value: 0.25, Ease: ui.EaseInOut},
-					}, ui.KeyframeOptions{Repeat: ui.RepeatForever, Alternate: true, NonMotion: true})
-					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(s.Palette.Accent)).
-						Style(ui.LiveOpacity(opacity))
-				}
-				ui.Text(txt).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.Grow(1))
-			})
-		})
 		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).FollowEnd().Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(2, 4)).Children(func() {
 				ui.Dynamic(func() {
@@ -187,6 +175,7 @@ func (a *app) chatView() {
 		})
 		a.approvalCard()
 		a.askCard()
+		a.statusBar()
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			in := ui.TextInput(a.draft)
 			in.Placeholder("发消息…")
@@ -226,9 +215,9 @@ func (a *app) lineView(ln chatLine, last bool) {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(12),
 			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).
 			PopoverMenu(a.lineMenu(ln)).Children(func() {
-			markdown.View(func() string { return audit.MaskSecrets(ln.text, reveal.Get()) }, a.md)
+			markdown.View(func() string { return audit.MaskSecrets(lineText(ln), reveal.Get()) }, a.md)
 			a.secretToggle(ln.text, reveal)
-			if last && a.streaming && strings.TrimSpace(ln.text) != "" {
+			if last && a.streaming && strings.TrimSpace(lineText(ln)) != "" {
 				ui.Show(func() bool { return a.turnBusy.Get() }, func() {
 					opacity := ui.Keyframes([]ui.Keyframe{
 						{At: 0, Value: 1},
@@ -294,8 +283,9 @@ func (a *app) artifactView(ln chatLine) {
 // menu the desktop shows on a right click, drawn in the window.
 func (a *app) lineMenu(ln chatLine) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
-		m.Item("复制").OnClick(func() { a.copyLine(ln.text) })
-		m.Item("引用到输入框").OnClick(func() { a.quoteLine(ln.text) })
+		text := lineText(ln)
+		m.Item("复制").OnClick(func() { a.copyLine(text) })
+		m.Item("引用到输入框").OnClick(func() { a.quoteLine(text) })
 	}
 }
 

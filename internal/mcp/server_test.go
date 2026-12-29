@@ -411,3 +411,51 @@ func TestReadSessionHidesContextAndHarness(t *testing.T) {
 		}
 	}
 }
+
+// TestReadSessionHidesCompactionSummary checks yy_read_session never hands
+// out the compaction summary or its <compaction_archives> pointer: they are
+// context for the model, not messages the phone should print.
+func TestReadSessionHidesCompactionSummary(t *testing.T) {
+	isolateMCP(t)
+	root := t.TempDir()
+	dir, err := transcript.SessionDir("chat-sum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := transcript.WriteMeta(dir, transcript.Meta{Title: "sum chat", Cwd: root, Turn: 2}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := transcript.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := message.New(&message.TextContent{Text: "[Summary]\n## Goal\nsecret plan\n\n<compaction_archives>\nOlder messages removed from this chat are archived at:\n- /tmp/archive.md\n</compaction_archives>"})
+	summary.Role = message.RoleAssistant
+	answer := message.New(&message.TextContent{Text: "继续完成"})
+	answer.Role = message.RoleAssistant
+	st.ReplaceItems([]*message.Message{
+		message.NewText("第一轮"),
+		summary,
+		answer,
+	})
+	srv := NewToolServer(root, false)
+	cs, ctx := connectServer(t, srv)
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "yy_read_session", Arguments: map[string]any{"id": "chat-sum"}})
+	if err != nil || res.IsError {
+		t.Fatalf("read session: %v %+v", err, res)
+	}
+	text := callResultText(res)
+	for _, bad := range []string{"[Summary]", "secret plan", "compaction_archives", "archive.md"} {
+		if strings.Contains(text, bad) {
+			t.Errorf("yy_read_session leaked %q: %q", bad, text)
+		}
+	}
+	for _, want := range []string{"user: 第一轮", "assistant: 继续完成"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("yy_read_session lacks %q: %q", want, text)
+		}
+	}
+}

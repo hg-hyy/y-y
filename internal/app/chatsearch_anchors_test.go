@@ -90,10 +90,8 @@ func BenchmarkSearchChats1000(b *testing.B) {
 }
 
 // TestSearchToolOutputShare measures how much of a transcript is tool
-// output, the number that decides whether leaving tool results out of the
-// default scan loses much: with a large tool result the default scan finds
-// only the text hit while --tools adds the tool hit, and the tool bytes are
-// reported.
+// output and checks that a large tool result is never searched: the tool
+// bytes of a chat stay out of every match, with or without --all.
 func TestSearchToolOutputShare(t *testing.T) {
 	isolateProfile(t)
 	a, _ := searchWindow(t)
@@ -110,13 +108,11 @@ func TestSearchToolOutputShare(t *testing.T) {
 	if share := float64(toolBytes) / float64(total); share < 0.9 {
 		t.Fatalf("tool output share = %.2f of %d bytes, want the tool result to dominate", share, total)
 	}
-	hits, _, err := a.searchChats("zebra", searchOptions{})
-	if err != nil || len(hits) != 0 {
-		t.Fatalf("default search = %+v err %v, want tool output left out", hits, err)
-	}
-	hits, _, err = a.searchChats("zebra", searchOptions{tools: true})
-	if err != nil || len(hits) == 0 {
-		t.Fatalf("--tools search = %+v err %v, want tool hits", hits, err)
+	for _, opt := range []searchOptions{{}, {all: true}} {
+		hits, _, err := a.searchChats("zebra", opt)
+		if err != nil || len(hits) != 0 {
+			t.Fatalf("search %+v = %+v err %v, want tool output left out", opt, hits, err)
+		}
 	}
 }
 

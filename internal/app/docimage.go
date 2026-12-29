@@ -121,7 +121,7 @@ type docImageState struct {
 // the panel or at its zoomed size in a canvas that scrolls both ways. The
 // zoom controls sit in the panel's top bar beside the tabs.
 func (a *app) docImageView() {
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 8, 8, 8), s.Gap(6)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(8, 8, 8, 8), s.Gap(6)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
 			s.Background(bgField), s.Radius(10), s.BorderWidth(1), s.BorderColor(fgBorder),
 			s.Overflow(s.Clip)).OnScroll(func(ev ui.ScrollEvent) bool {

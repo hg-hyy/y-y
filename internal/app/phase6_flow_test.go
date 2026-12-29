@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -243,6 +244,9 @@ func TestCompactCommandWritesTranscript(t *testing.T) {
 
 	sendPrompt(t, tt, "/compact")
 	waitTurnDone(t, tt, a, 4)
+	// /compact finishes its model call in the background: wait for the
+	// result notice to replace the pending one.
+	waitReplyText(t, tt, a, "Compacted the history")
 
 	if n := summaryRequests(fm); n != 1 {
 		t.Fatalf("summarizer requests = %d, want 1", n)
@@ -638,4 +642,140 @@ func TestLLMClassifierFailClosed(t *testing.T) {
 			t.Fatalf("tool result = %q, want the user's denial", joined)
 		}
 	})
+}
+
+// TestCompactDoesNotBlockTheWindow checks sending /compact returns to the
+// window at once while its summary call is still streaming: the call ran on
+// the window's thread and froze yy until the model answered. The pending
+// notice shows while the call waits, a second /compact is refused without
+// reaching the model, the window keeps drawing, the transcript is not
+// replaced before the answer, and the result replaces the pending notice.
+func TestCompactDoesNotBlockTheWindow(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	gate := make(chan struct{})
+	var gateOnce sync.Once
+	releaseGate := func() { gateOnce.Do(func() { close(gate) }) }
+	// Release the gated model call even when the test fails early, so the
+	// test server can close its open request.
+	defer releaseGate()
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: "first answer"},
+		modelTurn{text: testSummary, gate: gate},
+	)
+	yes := true
+	a, tt := appInProject(t, dir, baseURL, &yes, nil)
+	big := "BIGPROMPTSTART " + strings.Repeat("a", 10000) + " BIGPROMPTEND"
+	sendPrompt(t, tt, big)
+	waitTurnDone(t, tt, a, 2)
+	before := a.cur.store.MetaCopy().LastContextTokens
+	turnsBefore := len(a.turns.Peek())
+	a.draft.Set("/compact")
+	done := make(chan struct{})
+	go func() {
+		a.send()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		releaseGate()
+		<-done
+		t.Fatal("sending /compact blocked the window while the model call was pending")
+	}
+	tt.Frame()
+	if got := len(a.turns.Peek()); got != turnsBefore+2 {
+		t.Fatalf("turns after /compact = %d, want the pending exchange (%d)", got, turnsBefore+2)
+	}
+	pending := a.turns.Peek()[turnsBefore+1]
+	if !strings.Contains(pending.text.Peek(), "Compacting the context") {
+		t.Fatalf("pending notice = %q, want the compacting notice", pending.text.Peek())
+	}
+	// A second /compact while the first is pending is refused at once.
+	a.draft.Set("/compact")
+	a.send()
+	tt.Frame()
+	if got := lastReplyText(a); !strings.Contains(got, "running already") {
+		t.Fatalf("second /compact notice = %q", got)
+	}
+	if fm.requests() != 2 {
+		t.Fatalf("model requests while pending = %d, want 2 (turn + one summary)", fm.requests())
+	}
+	if !tt.HasText("running already") {
+		t.Fatalf("the window did not draw the refusal: %q", tt.Texts())
+	}
+	if saved := strings.Join(savedTexts(t, a.cur.store.Path()), "\n"); strings.Contains(saved, "[Summary]") {
+		t.Fatalf("the transcript was compacted before the model answered:\n%s", saved)
+	}
+	// A held-back message keeps both its draft and its folded long paste:
+	// taking the paste before the guard dropped it from the composer.
+	folded := longPaste("keep folded ")
+	if !a.foldPaste(folded) {
+		t.Fatal("test paste did not fold")
+	}
+	a.draft.Set("keep draft")
+	a.send()
+	if got := a.draft.Peek(); got != "keep draft" {
+		t.Fatalf("held-back send changed the draft to %q", got)
+	}
+	kept := false
+	for _, at := range a.atts.Peek() {
+		if at.isText() && at.text == folded {
+			kept = true
+		}
+	}
+	if !kept {
+		t.Fatalf("held-back send lost the folded paste: %d attachments", len(a.atts.Peek()))
+	}
+	a.draft.Set("")
+	a.atts.Set(nil)
+	releaseGate()
+	waitTurnText(t, tt, pending, "Compacted the history")
+	if a.cur.compactPending.Load() {
+		t.Fatal("the compact pending guard stayed set after the compaction finished")
+	}
+	saved := strings.Join(savedTexts(t, a.cur.store.Path()), "\n")
+	if !strings.Contains(saved, "[Summary]\n## Goal") || !strings.Contains(saved, "## Next Steps") {
+		t.Fatalf("transcript has no seven-section summary:\n%s", saved)
+	}
+	if meta := readMeta(t, a.cur.store); meta.LastContextTokens >= before {
+		t.Errorf("context estimate did not fall: %d -> %d", before, meta.LastContextTokens)
+	}
+}
+
+// TestCompactTimeoutReleasesGuard checks a summary call that never answers is
+// stopped at the timeout: the notice says so, the transcript is left as it
+// was and the pending guard is released so a later /compact runs again.
+func TestCompactTimeoutReleasesGuard(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	gate := make(chan struct{})
+	defer close(gate)
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: "first answer"},
+		modelTurn{text: testSummary, gate: gate},
+	)
+	yes := true
+	a, tt := appInProject(t, dir, baseURL, &yes, nil)
+	old := compactTimeout
+	compactTimeout = 150 * time.Millisecond
+	defer func() { compactTimeout = old }()
+	big := "BIGPROMPTSTART " + strings.Repeat("a", 10000) + " BIGPROMPTEND"
+	sendPrompt(t, tt, big)
+	waitTurnDone(t, tt, a, 2)
+	turnsBefore := len(a.turns.Peek())
+	a.draft.Set("/compact")
+	a.send()
+	tt.Frame()
+	pending := a.turns.Peek()[turnsBefore+1]
+	waitTurnText(t, tt, pending, "timed out")
+	if a.cur.compactPending.Load() {
+		t.Fatal("the compact pending guard stayed set after the timeout")
+	}
+	if saved := strings.Join(savedTexts(t, a.cur.store.Path()), "\n"); strings.Contains(saved, "[Summary]") {
+		t.Fatalf("a timed-out /compact replaced the transcript:\n%s", saved)
+	}
+	if fm.requests() != 2 {
+		t.Fatalf("model requests = %d, want the turn and one timed-out summary", fm.requests())
+	}
 }

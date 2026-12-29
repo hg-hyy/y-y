@@ -90,8 +90,8 @@ func TestSearchChatsTool(t *testing.T) {
 	if out := callSearchChats(t, a, `{"query":"zebra","include_side":true}`); !strings.Contains(out, "s-side") {
 		t.Fatalf("include_side did not search the side chat: %q", out)
 	}
-	if out := callSearchChats(t, a, `{"query":"zebra","include_tools":true}`); !strings.Contains(out, "saved output") {
-		t.Fatalf("include_tools did not search saved outputs: %q", out)
+	if out := callSearchChats(t, a, `{"query":"zebra","include_tools":true}`); strings.Contains(out, "saved output") || strings.Contains(out, "pruned-c1") {
+		t.Fatalf("include_tools searched tool data or saved outputs: %q", out)
 	}
 	if out := callSearchChats(t, a, `{"query":"zebra","limit":1}`); !strings.Contains(out, "showing the first 1") {
 		t.Fatalf("limit 1 did not cap the list: %q", out)

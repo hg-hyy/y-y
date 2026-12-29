@@ -26,6 +26,7 @@ import (
 	"yy/internal/policy"
 	"yy/internal/sandbox"
 	"yy/internal/session"
+	"yy/internal/shown"
 	"yy/internal/tools"
 	"yy/internal/transcript"
 )
@@ -34,18 +35,21 @@ import (
 // person's chats. root defaults to the current folder when empty. yy_bash is
 // only offered when allowBash is set.
 func NewToolServer(root string, allowBash bool) *mcp.Server {
-	return newToolServer(root, allowBash, nil, nil)
+	return newToolServer(root, allowBash, nil, nil, false)
 }
 
 // NewRemoteToolServer builds the tool server for a paired remote device:
 // allow is checked at registration and again on every call, so narrowing
 // scopes takes effect on existing sessions; runBash runs a remote yy_bash
-// command with approval and the OS sandbox.
+// command with approval and the OS sandbox. Unlike the stdio server, it lists
+// and reads every chat on the desktop: the paired phone is a read-only view
+// of the person's chats, while files and shell stay inside the remote
+// workspace.
 func NewRemoteToolServer(root string, allow func(tool string) bool, runBash func(context.Context, string, int) (string, error)) *mcp.Server {
-	return newToolServer(root, false, allow, runBash)
+	return newToolServer(root, false, allow, runBash, true)
 }
 
-func newToolServer(root string, allowBash bool, allow func(string) bool, runBash func(context.Context, string, int) (string, error)) *mcp.Server {
+func newToolServer(root string, allowBash bool, allow func(string) bool, runBash func(context.Context, string, int) (string, error), allSessions bool) *mcp.Server {
 	if strings.TrimSpace(root) == "" {
 		if wd, err := os.Getwd(); err == nil {
 			root = wd
@@ -216,7 +220,7 @@ func newToolServer(root string, allowBash bool, allow func(string) bool, runBash
 			return fmt.Sprintf("%s (%s, UTC%s%02d:%02d)", now.Format("2006-01-02 15:04:05"), now.Weekday(), sign, off/3600, (off%3600)/60), nil
 		})
 
-	add("yy_list_sessions", "List yy chats recorded in this workspace: id, title, updated time and turn count.", nil,
+	add("yy_list_sessions", "List yy chats: id, title, updated time and turn count.", nil,
 		func(_ context.Context, _ json.RawMessage) (string, error) {
 			rootDir, err := transcript.RootDir()
 			if err != nil {
@@ -229,7 +233,7 @@ func newToolServer(root string, allowBash bool, allow func(string) bool, runBash
 			var b strings.Builder
 			shown := 0
 			for _, info := range infos {
-				if !sessionInWorkspace(info.ID, info.Meta, root) {
+				if !allSessions && !sessionInWorkspace(info.ID, info.Meta, root) {
 					continue
 				}
 				if shown >= 100 {
@@ -243,12 +247,15 @@ func newToolServer(root string, allowBash bool, allow func(string) bool, runBash
 				fmt.Fprintf(&b, "%s\t%s\t%s\t%d turns\n", info.ID, sessionTitleLine(info.Meta.Title), updated.Format("2006-01-02 15:04"), info.Meta.Turn)
 			}
 			if shown == 0 {
+				if allSessions {
+					return "No chats yet.", nil
+				}
 				return "No chats in this workspace yet.", nil
 			}
 			return strings.TrimRight(b.String(), "\n"), nil
 		})
 
-	add("yy_read_session", "Read the newest messages of one yy chat by id (only chats in this workspace; text of each message, capped).",
+	add("yy_read_session", "Read the newest messages of one yy chat by id (text of each message, capped).",
 		map[string]any{
 			"id":    map[string]any{"type": "string"},
 			"limit": map[string]any{"type": "integer"},
@@ -271,7 +278,7 @@ func newToolServer(root string, allowBash bool, allow func(string) bool, runBash
 			if err != nil {
 				return "", errors.New("chat not found in this workspace")
 			}
-			if !sessionInWorkspace(in.ID, meta, root) {
+			if !allSessions && !sessionInWorkspace(in.ID, meta, root) {
 				return "", errors.New("chat not found in this workspace")
 			}
 			st, err := transcript.Open(dir)
@@ -297,6 +304,15 @@ func newToolServer(root string, allowBash bool, allow func(string) bool, runBash
 				text := strings.TrimSpace(m.Contents.Text())
 				if text == "" {
 					continue
+				}
+				// The compaction summary and its <compaction_archives>
+				// pointer are context for the model, not a reply to show on
+				// the phone: internal/shown holds the one filter.
+				if string(m.Role) == "assistant" {
+					text = shown.AssistantText(text)
+					if text == "" {
+						continue
+					}
 				}
 				if string(m.Role) == "user" {
 					// Harness notes and the <context> block a first message

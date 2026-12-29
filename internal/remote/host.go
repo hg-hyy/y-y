@@ -26,6 +26,14 @@ type TurnIO interface {
 	Timeout() time.Duration
 }
 
+// Publisher is the event-only face of a turn. A turn started on the desktop
+// in a chat the phone follows publishes through one, so the phone sees its
+// status, text, tools and artifacts without routing approvals or questions
+// to it.
+type Publisher interface {
+	Publish(ev Event)
+}
+
 // Host is what internal/app implements for the remote server: starting a
 // turn in the remote workspace, listing chats, reading a transcript and
 // capturing the desktop. The server owns pairing, devices, events, approvals
@@ -63,6 +71,28 @@ type turnIO struct {
 }
 
 func (t *turnIO) Publish(ev Event) { t.s.hub.publish(t.turn, ev) }
+
+// localTurn publishes events for a turn started on the desktop in a chat.
+type localTurn struct {
+	s    *Server
+	turn string
+}
+
+func (t *localTurn) Publish(ev Event) { t.s.hub.publish(t.turn, ev) }
+
+// LocalTurn registers a locally started turn in session and returns its
+// publisher. Phones following the chat replay the running turn and receive
+// the events published through it; approvals and questions stay on the
+// desktop. It returns nil when session is empty.
+func (s *Server) LocalTurn(session string) Publisher {
+	if session == "" {
+		return nil
+	}
+	turn := "local_" + randomHex(6)
+	s.hub.ensure(turn)
+	s.hub.bind(turn, session)
+	return &localTurn{s: s, turn: turn}
+}
 
 type turnIOKey struct{}
 

@@ -4,8 +4,50 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 )
+
+// waitTurnText frames the window until the turn's text contains want.
+func waitTurnText(t *testing.T, tt *ui.Tester, turn *turn, want string) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if strings.Contains(turn.text.Peek(), want) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("the turn never showed %q: %q", want, turn.text.Peek())
+}
+
+// waitReplyText frames the window until the last reply shows want: a command
+// that finishes its work in the background (e.g. /handover, /compact,
+// /memory tidy) replaces its pending notice with the result later.
+func waitReplyText(t *testing.T, tt *ui.Tester, a *app, want string) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if strings.Contains(lastReplyText(a), want) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("the reply never showed %q: %q", want, lastReplyText(a))
+}
+
+// waitHandoverNotice frames the window until the last reply shows want:
+// /handover finishes its model call in the background after its first
+// "writing" notice.
+func waitHandoverNotice(t *testing.T, tt *ui.Tester, a *app, want string) {
+	t.Helper()
+	waitReplyText(t, tt, a, want)
+}
 
 // handoverAnswer is a complete five-section answer for /handover tests.
 const handoverAnswer = `## Objective
@@ -51,6 +93,7 @@ func TestHandoverCommandWritesHandoverFile(t *testing.T) {
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
 	sendAndWait(t, tt, a, "add the handover command")
 	sendTurn(t, tt, a, "/handover")
+	waitHandoverNotice(t, tt, a, filepath.Join(dir, "handover.md"))
 	raw, err := os.ReadFile(filepath.Join(dir, "handover.md"))
 	if err != nil {
 		t.Fatalf("/handover did not write handover.md: %v (notice %q)", err, lastReplyText(a))
@@ -103,6 +146,7 @@ func TestHandoverRefusesBadAnswerAndFailedCall(t *testing.T) {
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
 	sendAndWait(t, tt, a, "work")
 	sendTurn(t, tt, a, "/handover")
+	waitHandoverNotice(t, tt, a, "Important Details")
 	if notice := lastReplyText(a); !strings.Contains(notice, "Important Details") || !strings.Contains(notice, "was not written") {
 		t.Errorf("bad answer notice = %q, want the missing sections", notice)
 	}
@@ -110,6 +154,7 @@ func TestHandoverRefusesBadAnswerAndFailedCall(t *testing.T) {
 		t.Errorf("bad answer changed handover.md: %q", raw)
 	}
 	sendTurn(t, tt, a, "/handover")
+	waitHandoverNotice(t, tt, a, "Could not write the handover")
 	if notice := lastReplyText(a); !strings.Contains(notice, "Could not write the handover") {
 		t.Errorf("failed call notice = %q", notice)
 	}
@@ -169,6 +214,7 @@ func TestHandoverRedactsSecretsInDocument(t *testing.T) {
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
 	sendAndWait(t, tt, a, "work")
 	sendTurn(t, tt, a, "/handover")
+	waitHandoverNotice(t, tt, a, filepath.Join(dir, "handover.md"))
 	raw, err := os.ReadFile(filepath.Join(dir, "handover.md"))
 	if err != nil {
 		t.Fatalf("/handover did not write handover.md: %v", err)
@@ -212,5 +258,112 @@ func TestMissingHandoverSectionsAndTrim(t *testing.T) {
 	}
 	if !strings.HasPrefix(got, "HEAD ") || !strings.HasSuffix(got, " TAIL") || !strings.Contains(got, "older messages omitted") {
 		t.Errorf("trimmed input lost its head, tail or marker: %q...%q", got[:20], got[len(got)-20:])
+	}
+}
+
+// TestHandoverDoesNotBlockTheWindow checks sending /handover returns to the
+// window at once while its model call is still streaming: the call ran on the
+// window's thread and froze yy until the model answered. The pending notice
+// shows while the call waits, a second /handover is refused without reaching
+// the model, the window keeps drawing, and the result replaces the pending
+// notice and refreshes the handover card.
+func TestHandoverDoesNotBlockTheWindow(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	gate := make(chan struct{})
+	var gateOnce sync.Once
+	releaseGate := func() { gateOnce.Do(func() { close(gate) }) }
+	// Release the gated model call even when the test fails early, so the
+	// test server can close its open request.
+	defer releaseGate()
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: "first answer"},
+		modelTurn{text: handoverAnswer, gate: gate},
+	)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+	sendAndWait(t, tt, a, "work")
+	before := len(a.turns.Peek())
+	a.draft.Set("/handover")
+	done := make(chan struct{})
+	go func() {
+		a.send()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		releaseGate()
+		<-done
+		t.Fatal("sending /handover blocked the window while the model call was pending")
+	}
+	tt.Frame()
+	if got := len(a.turns.Peek()); got != before+2 {
+		t.Fatalf("turns after /handover = %d, want the pending exchange (%d)", got, before+2)
+	}
+	pending := a.turns.Peek()[before+1]
+	if !strings.Contains(pending.text.Peek(), "Writing the handover document") {
+		t.Fatalf("pending notice = %q, want the writing notice", pending.text.Peek())
+	}
+	// A second /handover while the first is pending is refused at once.
+	a.draft.Set("/handover")
+	a.send()
+	tt.Frame()
+	if got := lastReplyText(a); !strings.Contains(got, "being written already") {
+		t.Fatalf("second /handover notice = %q", got)
+	}
+	if fm.requests() != 2 {
+		t.Fatalf("model requests while pending = %d, want 2 (turn + one handover)", fm.requests())
+	}
+	if _, err := os.Stat(filepath.Join(dir, handoverName)); !os.IsNotExist(err) {
+		t.Fatalf("handover.md appeared before the model answered: %v", err)
+	}
+	if !tt.HasText("being written already") {
+		t.Fatalf("the window did not draw the refusal: %q", tt.Texts())
+	}
+	releaseGate()
+	waitTurnText(t, tt, pending, filepath.Join(dir, handoverName))
+	if a.cur.handoverPending.Load() {
+		t.Fatal("the pending guard stayed set after the handover finished")
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, handoverName))
+	if err != nil || !strings.Contains(string(raw), "Ship the /handover command.") {
+		t.Fatalf("handover.md after the call = %q (%v)", raw, err)
+	}
+	if !a.handoverCardNow().ok() {
+		t.Fatal("the handover card was not refreshed after /handover wrote handover.md")
+	}
+}
+
+// TestHandoverTimeoutReleasesPendingGuard checks a model call that never
+// answers is stopped at the timeout: the notice says so, no file is written
+// and the pending guard is released so a later /handover runs again.
+func TestHandoverTimeoutReleasesPendingGuard(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	gate := make(chan struct{})
+	defer close(gate)
+	fm, baseURL := newFakeModel(t,
+		modelTurn{text: "first answer"},
+		modelTurn{text: handoverAnswer, gate: gate},
+	)
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+	old := handoverTimeout
+	handoverTimeout = 150 * time.Millisecond
+	defer func() { handoverTimeout = old }()
+	sendAndWait(t, tt, a, "work")
+	before := len(a.turns.Peek())
+	a.draft.Set("/handover")
+	a.send()
+	tt.Frame()
+	pending := a.turns.Peek()[before+1]
+	waitTurnText(t, tt, pending, "timed out")
+	if a.cur.handoverPending.Load() {
+		t.Fatal("the pending guard stayed set after the timeout")
+	}
+	if _, err := os.Stat(filepath.Join(dir, handoverName)); !os.IsNotExist(err) {
+		t.Fatalf("a timed-out /handover wrote handover.md: %v", err)
+	}
+	if fm.requests() != 2 {
+		t.Fatalf("model requests = %d, want the turn and one timed-out handover", fm.requests())
 	}
 }

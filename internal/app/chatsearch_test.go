@@ -326,10 +326,11 @@ func TestChatSearchJumpOpensAnotherChat(t *testing.T) {
 	}
 }
 
-// TestChatSearchToolOutputOnlyWithFlag checks that tool calls and results are
-// out of scope unless --tools is given, while the assistant's text is always
-// searched.
-func TestChatSearchToolOutputOnlyWithFlag(t *testing.T) {
+// TestChatSearchNeverMatchesToolData checks that tool calls, tool results
+// and saved outputs are out of scope however the search is run: only what
+// the person saw (titles, their messages, replies and artifact names) is
+// matched, and --tools is no longer a flag but a query word.
+func TestChatSearchNeverMatchesToolData(t *testing.T) {
 	isolateProfile(t)
 	a, tt := searchWindow(t)
 	now := time.Now()
@@ -339,15 +340,13 @@ func TestChatSearchToolOutputOnlyWithFlag(t *testing.T) {
 			`{"role":"tool","contents":[{"type":"functionResult","callID":"c1","result":"zebra tool output"}]},`+
 			`{"role":"assistant","id":"2","contents":[{"type":"text","text":"done reading"}]}`)
 
-	hits, _, err := a.searchChats("zebra", searchOptions{})
-	if err != nil || len(hits) != 0 {
-		t.Fatalf("default search = %+v err %v, want no tool matches", hits, err)
+	for _, opt := range []searchOptions{{}, {all: true}} {
+		hits, _, err := a.searchChats("zebra", opt)
+		if err != nil || len(hits) != 0 {
+			t.Fatalf("search %+v = %+v err %v, want no tool matches", opt, hits, err)
+		}
 	}
-	hits, _, err = a.searchChats("zebra", searchOptions{tools: true})
-	if err != nil || len(hits) != 2 {
-		t.Fatalf("search --tools = %+v err %v, want the call's arguments and the result", hits, err)
-	}
-	hits, _, err = a.searchChats("done reading", searchOptions{})
+	hits, _, err := a.searchChats("done reading", searchOptions{})
 	if err != nil || len(hits) != 1 || hits[0].turn != 1 {
 		t.Fatalf("search for the answer = %+v err %v", hits, err)
 	}
@@ -355,12 +354,16 @@ func TestChatSearchToolOutputOnlyWithFlag(t *testing.T) {
 	sendPrompt(t, tt, "/search zebra")
 	waitSearchIdle(t, tt, a)
 	if reply := lastReplyText(a); !strings.Contains(reply, "No chat matches") {
-		t.Fatalf("/search zebra without --tools = %q", reply)
+		t.Fatalf("/search zebra = %q", reply)
+	}
+	// --tools is not a flag any more: it is just a word in the query.
+	if q, _ := parseSearchArgs("zebra --tools"); !strings.Contains(q, "--tools") {
+		t.Fatalf("parseSearchArgs dropped --tools: %q", q)
 	}
 	sendPrompt(t, tt, "/search zebra --tools")
 	waitSearchIdle(t, tt, a)
-	if got := len(a.searchUI().hits.Peek()); got != 2 {
-		t.Fatalf("/search zebra --tools = %d hits, want 2", got)
+	if got := len(a.searchUI().hits.Peek()); got != 0 {
+		t.Fatalf("/search zebra --tools = %d hits, want 0", got)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"yy/internal/applog"
+	"yy/internal/shown"
 	"yy/internal/ui/kit"
 )
 
@@ -45,7 +46,7 @@ func (a *app) attachPlan(t *turn) {
 	if t == nil || t.mine || !a.planOn() || t.err.Peek() != "" {
 		return
 	}
-	text := strings.TrimSpace(t.text.Peek())
+	text := strings.TrimSpace(shown.StripFollowUps(t.text.Peek()))
 	if text == "" {
 		return
 	}

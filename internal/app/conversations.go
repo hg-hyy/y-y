@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -94,6 +95,17 @@ type conversation struct {
 	// preview instead of the one left behind.
 	previewAddr string
 	previewID   string
+	// compactPending is set while /compact waits for its model call for this
+	// chat: this chat refuses another /compact and holds back new messages
+	// while the summary is made, while other chats keep working.
+	compactPending atomic.Bool
+	// memoryTidyPending is set while a /memory tidy started from this chat
+	// waits for its model call: this chat holds back new messages while the
+	// tidy replaces memory notes, while other chats keep working.
+	memoryTidyPending atomic.Bool
+	// handoverPending is set while /handover waits for its model call for
+	// this chat: a second /handover in this chat is refused.
+	handoverPending atomic.Bool
 }
 
 // newSessionID names a chat's transcript folder: unique across runs and chats.

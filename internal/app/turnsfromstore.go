@@ -11,6 +11,7 @@ import (
 	"github.com/microsoft/agent-framework-go/message"
 
 	"yy/internal/session"
+	"yy/internal/shown"
 	"yy/internal/transcript"
 )
 
@@ -59,17 +60,31 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 	if at.IsZero() {
 		at = time.Now()
 	}
-	// Turn numbers for the saved reasoning: the transcript may start after a
-	// compaction, so the displayed prompts count back from the store's last
-	// turn.
-	shown := 0
-	for _, m := range items {
-		if m != nil && m.Role == message.RoleUser && shownPrompt(m) != "" {
-			shown++
+	// Turn numbers are the search's: the shown prompts counted back from
+	// the store's last turn. keys is the store key of each turn (the
+	// number its "[harness] turn N" meter line carries), 0 for a turn that
+	// was interrupted before the store counted it.
+	nums := turnNumbers(items, st.MetaCopy().Turn)
+	keys := make([]int, len(items))
+	meters := 0
+	turnStart := 0
+	for i, m := range items {
+		if m == nil || m.Role != message.RoleUser {
+			continue
+		}
+		raw := strings.TrimSpace(m.Contents.Text())
+		if n, ok := meterTurnNumber(raw); ok {
+			meters++
+			for j := turnStart; j <= i; j++ {
+				keys[j] = n
+			}
+			turnStart = i + 1
+			continue
+		}
+		if shownPrompt(m) != "" {
+			turnStart = i
 		}
 	}
-	nextTurn := st.MetaCopy().Turn - shown
-	curTurn := 0
 	newTurn := func(mine bool) *turn {
 		a.ids++
 		t := &turn{
@@ -93,18 +108,28 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 		}
 		return t
 	}
-	replyTo := func() *turn {
+	replyTo := func(i int) *turn {
 		if reply == nil {
 			reply = newTurn(false)
-			reply.num = curTurn
-			key := strconv.Itoa(curTurn)
-			reply.usage = usage[key]
-			if fb := feedback[key]; fb != "" {
+			reply.num = nums[i]
+			key := keys[i]
+			if key == 0 && meters == 0 {
+				// A transcript from before meter lines: its turns carry
+				// their records under their own number.
+				key = reply.num
+			}
+			reply.storeKey = key
+			sk := ""
+			if key > 0 {
+				sk = strconv.Itoa(key)
+			}
+			reply.usage = usage[sk]
+			if fb := feedback[sk]; fb != "" {
 				reply.feedback.Set(fb)
 			}
 			textBuf.Reset()
 			thinkBuf.Reset()
-			if txt := thinking[key]; txt != "" {
+			if txt := thinking[sk]; txt != "" {
 				thinkBuf.WriteString(txt)
 			}
 			out = append(out, reply)
@@ -117,12 +142,11 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 		}
 		switch m.Role {
 		case message.RoleUser:
-			text := strings.TrimSpace(m.Contents.Text())
-			if text == "" || strings.HasPrefix(text, "[harness] ") {
+			raw := strings.TrimSpace(m.Contents.Text())
+			if raw == "" || strings.HasPrefix(raw, "[harness] ") {
 				continue
 			}
-			text = stripContextBlock(text)
-			if strings.TrimSpace(text) == "" {
+			if shownPrompt(m) == "" {
 				continue
 			}
 			flushReply()
@@ -130,10 +154,9 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 			pending = map[string]artifactCall{}
 			askSteps = map[string]*step{}
 			callSteps = map[string]*step{}
-			nextTurn++
-			curTurn = nextTurn
 			t := newTurn(true)
-			t.text.Set(text)
+			t.num = nums[i]
+			t.text.Set(transcript.UserText(m))
 			t.start = i
 			out = append(out, t)
 		case message.RoleAssistant:
@@ -143,19 +166,23 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 					if v == nil || v.Text == "" {
 						continue
 					}
-					replyTo()
-					textBuf.WriteString(v.Text)
+					text := shown.AssistantText(v.Text)
+					if text == "" {
+						continue
+					}
+					replyTo(i)
+					textBuf.WriteString(text)
 				case *message.TextReasoningContent:
 					if v == nil || v.Text == "" {
 						continue
 					}
-					replyTo()
+					replyTo(i)
 					thinkBuf.WriteString(v.Text)
 				case *message.FunctionCallContent:
 					if v == nil {
 						continue
 					}
-					replyTo()
+					replyTo(i)
 					a.ids++
 					stp := &step{
 						id:      a.ids,
@@ -205,7 +232,7 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 				if art == nil {
 					continue
 				}
-				replyTo()
+				replyTo(i)
 				a.ids++
 				art.id = a.ids
 				// A reopened chat shows the same version buttons as a live one.
@@ -281,3 +308,21 @@ func stripContextBlock(text string) string { return transcript.StripContextBlock
 // shownPrompt is the text a user message shows, or "" for a message the
 // window does not show (empty, harness note or only a context block).
 func shownPrompt(m *message.Message) string { return transcript.ShownPrompt(m) }
+
+// meterTurnNumber reads the completed turn number a "[harness] turn N | …"
+// meter line carries; false for any other text.
+func meterTurnNumber(text string) (int, bool) {
+	const prefix = "[harness] turn "
+	if !strings.HasPrefix(text, prefix) {
+		return 0, false
+	}
+	rest := text[len(prefix):]
+	if i := strings.IndexAny(rest, " |"); i >= 0 {
+		rest = rest[:i]
+	}
+	n, err := strconv.Atoi(rest)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
+}

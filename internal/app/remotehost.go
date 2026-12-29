@@ -14,6 +14,7 @@ import (
 	"yy/internal/relayclient"
 	"yy/internal/remote"
 	"yy/internal/resilience"
+	"yy/internal/shown"
 	"yy/internal/transcript"
 	"yy/internal/yyhome"
 )
@@ -286,7 +287,7 @@ func (a *app) remoteConversation(sid string) (*conversation, error) {
 		}
 		return cv, nil
 	}
-	return nil, errors.New("chat not found in the remote workspace")
+	return nil, errors.New("this chat works outside the remote workspace; continue it on the desktop")
 }
 
 // clipRunes caps text to at most n runes, ending with an ellipsis when it
@@ -333,6 +334,9 @@ func remoteErrorEvent(err error) remote.Event {
 // the prompt waits in the chat's single remote slot (queued=true); a second
 // one while that slot is taken answers remote.ErrBusy.
 func (a *app) beginRemoteSend(c *conversation, text string, io remote.TurnIO) (queued bool, err error) {
+	if msg := a.pendingSendBlock(c); msg != "" {
+		return false, errors.New(msg)
+	}
 	// A chat the phone starts or writes to stays in the shared workspace root
 	// the phone sees, not in a per-chat folder.
 	c.remote = true
@@ -458,6 +462,12 @@ func (h *appRemoteHost) Transcript(_ context.Context, sid string) ([]remote.Mess
 		text := strings.TrimSpace(m.Contents.Text())
 		if text == "" {
 			continue
+		}
+		if string(m.Role) == "assistant" {
+			text = shown.AssistantText(text)
+			if text == "" {
+				continue
+			}
 		}
 		out = append(out, remote.Message{Role: string(m.Role), Text: text})
 	}

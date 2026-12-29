@@ -15,37 +15,6 @@ import (
 	"yy/internal/transcript"
 )
 
-// step is one line of what the agent did: a tool call, or a longer thought.
-type step struct {
-	id     int
-	callID string
-	// tool is the name of the tool the call runs, when the stream named it.
-	tool string
-	// lead, strong and tail read as one line: "Read **3 dashboards**".
-	lead, strong, tail string
-	// note, when set, is a second line under the step: what the person chose
-	// in ask_user, or the receipt of an approval answer.
-	note    *ui.Signal[string]
-	started time.Time
-	doneAt  time.Time
-	done    *ui.Signal[bool]
-	// open shows the call's arguments and answer under the row.
-	open *ui.Signal[bool]
-	// detail carries what the call was given and answered, and for a file
-	// call the file it changed and how many lines it added and removed.
-	detail   *ui.Signal[stepDetail]
-	diffOpen *ui.Signal[bool] // inline diff fold, nil until first used
-}
-
-// duration is how long the step took, or has been running.
-func (s *step) duration(now time.Time) string {
-	end := now
-	if s.done.Peek() {
-		end = s.doneAt
-	}
-	return formatSpan(end.Sub(s.started))
-}
-
 // turn is a message: the user's, or the agent's with what it did to answer.
 type turn struct {
 	id          int
@@ -105,9 +74,12 @@ type turn struct {
 	// of its prompt among the store's items. Editing the message rewinds the
 	// transcript there, keeping the history before it. -1 when unknown.
 	start int
-	// num is the turn's number in the transcript (1-based), keying the records
-	// beside it; prevTurn is the count before the run so a failed one borrows none.
-	num, prevTurn int
+	// num is the turn's number in the window, the same number search gives
+	// the turn (1-based); storeKey keys the records kept beside the
+	// transcript (usage, rating, reasoning, file changes), 0 for a turn the
+	// store never counted. prevTurn is the store's count before the run so a
+	// failed one borrows none.
+	num, storeKey, prevTurn int
 	// snapTurn and snapAttempt name the workspace snapshot taken before this
 	// message ran, so a rewind to it takes back exactly from there; 0 when no
 	// snapshot was taken (a rebuilt turn works the boundary out itself).
@@ -348,12 +320,20 @@ func (a *app) fail(t *turn, err error) {
 // done finishes the turn, and the steps still running.
 func (a *app) done(t *turn) {
 	a.post(func() {
-		// A reply that completed takes its transcript turn number, so its
-		// rating can be kept beside the transcript; a rating left from an
-		// earlier reply to the same turn does not carry over.
+		// The window numbers turns as search does: the shown prompts counted
+		// back from the store's last turn. A reply that completed takes its
+		// store turn as key, so its rating can be kept beside the
+		// transcript; a rating left from an earlier reply to the same turn
+		// does not carry over. An interrupted turn keeps the number of its
+		// prompt and borrows no store key.
 		if !t.mine && t.store != nil {
-			if n := t.store.MetaCopy().Turn; n > t.prevTurn {
+			n := t.store.MetaCopy().Turn
+			t.num = transcript.ShownUserCount(t.store.ItemsCopy())
+			if n > t.num {
 				t.num = n
+			}
+			if n > t.prevTurn {
+				t.storeKey = n
 				t.store.SaveFeedback(n, "")
 				t.store.SaveTurnUsage(n, t.usage)
 				t.feedback.Set("")
@@ -368,7 +348,7 @@ func (a *app) done(t *turn) {
 		t.finishedAt = time.Now()
 		// A plan-mode answer becomes a plan file and a card to approve.
 		a.attachPlan(t)
-		t.done.Set(true)
+		a.finishTurn(t)
 		c := a.endTurnOf(t)
 		a.sidePaneTurnDone(c)
 		// The branch badge of the chat is read again after a turn, since

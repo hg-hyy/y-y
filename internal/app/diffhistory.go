@@ -233,8 +233,8 @@ func compareIn(files []diffFile, cmp diffCompare) (diffFile, diffVersion, diffVe
 func annotateDiffChanges(list []diffChange, turns []*turn) {
 	began := map[int]time.Time{}
 	for _, t := range turns {
-		if t != nil && t.num > 0 && !t.began.IsZero() {
-			began[t.num] = t.began
+		if t != nil && t.storeKey > 0 && !t.began.IsZero() {
+			began[t.storeKey] = t.began
 		}
 	}
 	type group struct {

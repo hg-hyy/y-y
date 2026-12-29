@@ -724,8 +724,15 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 	}
 	auto := newAutoWorklog(t, prompt, trusted, root)
 	// A remote turn also streams its text, tool calls, artifacts and status
-	// to the phone.
-	io := remote.TurnIOFrom(ctx)
+	// to the phone. A local turn in a chat phones follow publishes through
+	// the remote server's local turn publisher instead; its approvals stay
+	// on the desktop.
+	var pub remote.Publisher
+	if io := remote.TurnIOFrom(ctx); io != nil {
+		pub = io
+	} else if t != nil {
+		pub = a.localTurns.get(t.id)
+	}
 	thinking := false
 	rc := &runContext{
 		conv:      t.conv,
@@ -757,8 +764,8 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 				a.ids++
 				art.id = a.ids
 				a.addArtifact(t, art)
-				if io != nil {
-					io.Publish(remote.Event{
+				if pub != nil {
+					pub.Publish(remote.Event{
 						Type: remote.EventArtifact, Tool: tool, Path: art.path, Name: art.name,
 						Action: art.action, Size: art.size, Preview: clipRunes(art.preview, 400),
 					})
@@ -773,8 +780,8 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 	sink := runSink{
 		text: func(text string) {
 			auto.setText(text)
-			if io != nil {
-				io.Publish(remote.Event{Type: remote.EventText, Text: text})
+			if pub != nil {
+				pub.Publish(remote.Event{Type: remote.EventText, Text: text})
 			}
 			a.post(func() {
 				if t.firstText.IsZero() && text != "" {
@@ -786,27 +793,27 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 		},
 		resetText: func() {
 			auto.setText("")
-			if io != nil {
-				io.Publish(remote.Event{Type: remote.EventTextReset})
+			if pub != nil {
+				pub.Publish(remote.Event{Type: remote.EventTextReset})
 			}
 			a.post(func() { t.text.Set("") })
 		},
 		step: func(callID, lead, strong, tail string) {
-			if io != nil {
-				io.Publish(remote.Event{Type: remote.EventToolCall, CallID: callID, Lead: lead, Strong: strong, Tail: tail})
+			if pub != nil {
+				pub.Publish(remote.Event{Type: remote.EventToolCall, CallID: callID, Lead: lead, Strong: strong, Tail: tail})
 			}
 			a.post(func() { a.addStep(t, callID, lead, strong, tail) })
 		},
 		endStep: func(callID string) {
-			if io != nil {
-				io.Publish(remote.Event{Type: remote.EventToolEnd, CallID: callID})
+			if pub != nil {
+				pub.Publish(remote.Event{Type: remote.EventToolEnd, CallID: callID})
 			}
 			a.post(func() { a.endStep(t, callID); a.refreshTodos() })
 		},
 		think: func(full string) {
-			if io != nil && !thinking && strings.TrimSpace(full) != "" {
+			if pub != nil && !thinking && strings.TrimSpace(full) != "" {
 				thinking = true
-				io.Publish(remote.Event{Type: remote.EventStatus, Phase: "thinking", Text: "yy 正在思考…"})
+				pub.Publish(remote.Event{Type: remote.EventStatus, Phase: "thinking", Text: "yy 正在思考…"})
 			}
 			a.post(func() { a.setStepThink(t, full) })
 		},
@@ -819,8 +826,8 @@ func (a *app) ask(ctx context.Context, t *turn, prompt string, atts []*attachmen
 			a.post(func() { a.setStepCall(t, callID, name, args) })
 		},
 		stepResult: func(callID, result string) {
-			if io != nil {
-				io.Publish(remote.Event{Type: remote.EventToolResult, CallID: callID, Text: clipRunes(result, 300)})
+			if pub != nil {
+				pub.Publish(remote.Event{Type: remote.EventToolResult, CallID: callID, Text: clipRunes(result, 300)})
 			}
 			a.post(func() { a.setStepResult(t, callID, result); a.refreshTodos() })
 		},

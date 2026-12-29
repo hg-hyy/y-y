@@ -97,7 +97,11 @@ func goldenBaselinePath() string {
 // rate, fingerprint and baseline checks cover the same case set.
 func TestGoldenEval(t *testing.T) {
 	cases := goldenCases(t)
-	opts := evalpkg.Options{Model: "scripted", PromptVersion: goldenPromptVersion()}
+	// The total budget is a runaway guard, not a speed gate: the three
+	// passes take about a minute and a half on an idle machine, but on a
+	// loaded runner or beside other test suites they can take several
+	// times longer, so the golden eval gets twice the default budget.
+	opts := evalpkg.Options{Model: "scripted", PromptVersion: goldenPromptVersion(), TotalBudget: 2 * evalpkg.DefaultTotalBudget}
 
 	// Three runs with the same fingerprint: pass rates stay within 10%.
 	recorder := &recordingRunner{inner: evalRunner{}}

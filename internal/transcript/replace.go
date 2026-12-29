@@ -13,6 +13,7 @@ func (s *Store) ReplaceItems(items []*message.Message) error {
 	s.SavedLen = len(items)
 	s.EditedPending = false
 	s.Meta.TranscriptEditPending = false
+	s.rev++
 	if err := s.saveTranscriptLocked(true); err != nil {
 		s.Items, s.SavedLen, s.EditedPending, s.Meta = oldItems, oldSavedLen, oldEdited, oldMeta
 		return err

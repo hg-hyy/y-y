@@ -58,7 +58,7 @@ func (a *app) clearSearchMark() {
 // on show. An archived hit or one whose turn is no longer in the window
 // leaves no highlight.
 func (a *app) markSearchHit(c *conversation, h searchHit) {
-	if c == nil || a.cur != c || h.titleHit || h.output || h.turn <= 0 || len(h.terms) == 0 {
+	if c == nil || a.cur != c || h.titleHit || h.turn <= 0 || len(h.terms) == 0 {
 		a.clearSearchMark()
 		return
 	}

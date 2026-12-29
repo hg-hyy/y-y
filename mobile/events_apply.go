@@ -5,6 +5,7 @@ import (
 
 	"yy/internal/remoteclient"
 	"yy/internal/resilience"
+	"yy/internal/shown"
 )
 
 // classifyTurnError decides what a turn error means for the phone: a quota
@@ -43,8 +44,30 @@ func classifyTurnError(msg, code string, retryable bool) (kind string, retry, ca
 	return "other", false, false
 }
 
+// eventMarksRunning reports whether ev is a sign that a turn is running or
+// queued. A phone that follows a chat it did not start (opened while the
+// desktop turn was running, or a turn another device began later) only sees
+// these events, so they must put the chat in the running state too.
+func eventMarksRunning(ev remoteclient.Event) bool {
+	switch ev.Type {
+	case remoteclient.EventUser, remoteclient.EventText, remoteclient.EventTextReset,
+		remoteclient.EventToolCall, remoteclient.EventToolResult, remoteclient.EventToolEnd,
+		remoteclient.EventArtifact, remoteclient.EventApprovalRequest, remoteclient.EventAskUser:
+		return true
+	case remoteclient.EventStatus:
+		switch ev.Phase {
+		case "queued", "running", "thinking", "tool", "retrying":
+			return true
+		}
+	}
+	return false
+}
+
 // handleEvent applies one turn event on the window thread.
 func (a *app) handleEvent(ev remoteclient.Event) {
+	if !a.turnBusy.Peek() && eventMarksRunning(ev) {
+		a.setTurnBusy(true)
+	}
 	switch ev.Type {
 	case remoteclient.EventUser:
 		if a.pendingUserEcho == ev.Text {
@@ -156,9 +179,11 @@ func (a *app) handleEvent(ev remoteclient.Event) {
 		lastYY := ""
 		ls := a.lines.Peek()
 		for i := len(ls) - 1; i >= 0; i-- {
-			if ls[i].kind == "yy" && strings.TrimSpace(ls[i].text) != "" {
-				lastYY = ls[i].text
-				break
+			if ls[i].kind == "yy" {
+				if t := shown.StripFollowUps(ls[i].text); strings.TrimSpace(t) != "" {
+					lastYY = t
+					break
+				}
 			}
 		}
 		a.streaming = false

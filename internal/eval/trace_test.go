@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestAppendTraceAndRead checks records round-trip through the chat's trace
@@ -178,7 +179,11 @@ func TestAppendTraceTinyLimitKeepsTwoRecords(t *testing.T) {
 	}
 
 	dir2 := t.TempDir()
-	if err := appendTraceLimit(dir2, TraceRecord{Request: "r0", Status: 200, Response: "ok"}, 0); err != nil {
+	// Fixed timestamps keep every record the same width: time.Now() trims
+	// trailing zeros in the fractional seconds, so record sizes could
+	// otherwise vary by a byte or two and shift where the limit trims.
+	at := time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.UTC)
+	if err := appendTraceLimit(dir2, TraceRecord{At: at, Request: "r0", Status: 200, Response: "ok"}, 0); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(TracePath(dir2))
@@ -187,7 +192,7 @@ func TestAppendTraceTinyLimitKeepsTwoRecords(t *testing.T) {
 	}
 	limit := 4*info.Size() + 2
 	for i := 1; i < 5; i++ {
-		rec := TraceRecord{Request: "r" + itoa(i), Status: 200, Response: "ok"}
+		rec := TraceRecord{At: at, Request: "r" + itoa(i), Status: 200, Response: "ok"}
 		if err := appendTraceLimit(dir2, rec, limit); err != nil {
 			t.Fatal(err)
 		}

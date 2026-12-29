@@ -366,6 +366,10 @@ func (a *app) retryTurn(t *turn) {
 	if c == nil || c.busy {
 		return
 	}
+	if msg := a.pendingSendBlock(c); msg != "" {
+		a.toast(msg)
+		return
+	}
 	store := t.store
 	if store == nil {
 		store = a.ensureStore(c)
@@ -394,6 +398,7 @@ func (a *app) retryTurn(t *turn) {
 	}
 	t.began = time.Now()
 	prompt := tr("Please continue the task from where it stopped.", "请从这里继续完成任务。")
+	pub := a.startLocalTurn(c, t, "")
 	c.busy = true
 	if c.running != nil {
 		c.running.Set(true)
@@ -412,6 +417,9 @@ func (a *app) retryTurn(t *turn) {
 		defer a.done(t)
 		if err := a.runTurn(ctx, t, prompt, atts); err != nil && ctx.Err() == nil {
 			a.fail(t, err)
+			if pub != nil {
+				pub.Publish(remoteErrorEvent(err))
+			}
 		}
 	}()
 }

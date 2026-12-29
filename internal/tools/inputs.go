@@ -251,7 +251,7 @@ type ChatSearchInput struct {
 	FromTurn       int    `json:"from_turn,omitempty" jsonschema:"first turn to read with chat_id (default 1)"`
 	ToTurn         int    `json:"to_turn,omitempty" jsonschema:"last turn to read with chat_id (default from_turn+2, at most 10 turns)"`
 	IncludeContext bool   `json:"include_context,omitempty" jsonschema:"keep the <context> block at the start of a user turn"`
-	IncludeTools   bool   `json:"include_tools,omitempty" jsonschema:"also search tool calls, results and saved outputs; with chat_id, add tool call and result summaries"`
+	IncludeTools   bool   `json:"include_tools,omitempty" jsonschema:"with chat_id, add tool call and result summaries to the turns read; searching never matches tool calls or outputs"`
 	IncludeSide    bool   `json:"include_side,omitempty" jsonschema:"also search side chats; with chat_id, allow reading a side chat"`
 	Limit          int    `json:"limit,omitempty" jsonschema:"1-20 (default 10)"`
 }

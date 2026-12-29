@@ -62,6 +62,11 @@ type Store struct {
 	// be retried with the same messages.
 	lastRequest []*message.Message
 	started     time.Time
+	// rev counts changes to Items: Snapshot returns it with a copy, and
+	// CompactIfRev applies a summary only when the revision still matches,
+	// so a background compaction cannot write an old history over a chat
+	// that was cleared or rewound while the model was answering.
+	rev uint64
 
 	// prices is the model price table used to cost each call.
 	prices models.Table
@@ -204,11 +209,40 @@ func (s *Store) MetaCopy() Meta {
 func (s *Store) Compact(items []*message.Message) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.compactLocked(items)
+}
+
+// Snapshot returns a copy of the transcript's items together with the
+// revision they are at. Pass both to CompactIfRev so a summary built from
+// the copy is only applied when nothing changed the transcript in between.
+func (s *Store) Snapshot() ([]*message.Message, uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadIfEditedLocked()
+	return append([]*message.Message(nil), s.Items...), s.rev
+}
+
+// CompactIfRev replaces the transcript with build()'s result when the store's
+// revision is still rev, holding the store's lock across the check and the
+// write so nothing can change the transcript in between. build must not call
+// back into the store. It reports whether the replacement was applied and the
+// context estimate afterwards.
+func (s *Store) CompactIfRev(rev uint64, build func() []*message.Message) (int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rev != rev {
+		return s.Meta.LastContextTokens, false
+	}
+	return s.compactLocked(build()), true
+}
+
+func (s *Store) compactLocked(items []*message.Message) int64 {
 	s.Items = append([]*message.Message(nil), items...)
 	s.SavedLen = len(s.Items)
 	s.EditedPending = false
 	s.Meta.TranscriptEditPending = false
 	s.Meta.LastContextTokens = estimateTokens(s.Items)
+	s.rev++
 	s.saveTranscriptLocked(true)
 	return s.Meta.LastContextTokens
 }
@@ -280,6 +314,7 @@ func (s *Store) Invoked(ctx context.Context, in agent.InvokedContext) error {
 	s.Items = append(s.Items, s.inflight...)
 	s.inflight = nil
 	s.Items = append(s.Items, withoutUsage(in.ResponseMessages)...)
+	s.rev++
 	s.Meta.ModelCalls++
 	s.accountLocked(in.ResponseMessages)
 	s.EditedPending = false
@@ -305,6 +340,7 @@ func (s *Store) DiscardTurn() {
 	s.lastRequest = nil
 	s.EditedPending = false
 	s.Meta.TranscriptEditPending = false
+	s.rev++
 }
 
 // StopTurn keeps what a stopped turn had already done: the messages it added,
@@ -339,6 +375,7 @@ func (s *Store) StopTurn(prompt, note string, repair func([]*message.Message) []
 	s.lastRequest = nil
 	s.EditedPending = false
 	s.Meta.TranscriptEditPending = false
+	s.rev++
 	s.Meta.UpdatedAt = time.Now()
 	s.saveTranscriptLocked(true)
 }
@@ -368,6 +405,7 @@ func (s *Store) EndTurn(elapsed time.Duration) string {
 	s.Meta.UpdatedAt = time.Now()
 	line := s.statusLineLocked()
 	s.Items = append(s.Items, message.NewText(line))
+	s.rev++
 	s.saveTranscriptLocked(true)
 	return line
 }
@@ -389,6 +427,7 @@ func (s *Store) AppendNote(text string) {
 		return
 	}
 	s.Items = append(s.Items, message.NewText(text))
+	s.rev++
 }
 
 // RetryMessages returns the messages the last Invoking was asked to send.
@@ -415,6 +454,7 @@ func (s *Store) Revert(reason, detail string) bool {
 	s.SavedLen = len(items)
 	s.EditedPending = false
 	s.Meta.TranscriptEditPending = false
+	s.rev++
 	note := fmt.Sprintf("[harness] the API rejected your edited transcript (%s); the last accepted transcript was restored.", reason)
 	if detail = strings.TrimSpace(detail); detail != "" {
 		if r := []rune(detail); len(r) > 1500 {
@@ -442,6 +482,7 @@ func (s *Store) Reset() {
 	s.inflight = nil
 	s.lastRequest = nil
 	s.started = time.Now()
+	s.rev++
 	for _, name := range []string{transcriptFile, lastGoodFile, metaFile} {
 		_ = os.Remove(filepath.Join(s.dir, name))
 	}
@@ -480,6 +521,7 @@ func (s *Store) Rewind(n int) bool {
 	s.lastRequest = nil
 	s.EditedPending = false
 	s.Meta.TranscriptEditPending = false
+	s.rev++
 	// Every completed turn left one meter line behind; the turns those lines
 	// belonged to are gone with the dropped items, so the counter goes back.
 	if turns := meterLines(dropped); turns > 0 {
@@ -573,6 +615,7 @@ func (s *Store) loadIfEditedLocked() {
 	before := s.SavedLen
 	s.Items = append(items, tail...)
 	s.SavedLen = len(items)
+	s.rev++
 	s.SHA = sum
 	s.Meta.TranscriptSHA = sum
 	s.EditedPending = true

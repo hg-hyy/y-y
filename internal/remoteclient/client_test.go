@@ -146,6 +146,17 @@ func TestParseSessionsAndMessages(t *testing.T) {
 	if ms = ParseMessages("user: <context>\n<memory>xxxxxxxx\n…[5000 characters omitted]…\n"); len(ms) != 0 {
 		t.Fatalf("fully truncated context messages = %+v", ms)
 	}
+	// The compaction summary and its archive pointer are internal context:
+	// neither is shown, and an archive block cut off by truncation is
+	// dropped from the reply it was appended to.
+	withSummary := "user: 开始\n" +
+		"assistant: [Summary]\n## Goal\nsecret plan\n\n<compaction_archives>\nOlder messages removed from this chat are archived at:\n- /tmp/archive.md\n</compaction_archives>\n" +
+		"assistant: 完成\n" +
+		"assistant: 结果\n\n<compaction_archives>\nOlder messages removed…[4000 characters omitted]…\n"
+	ms = ParseMessages(withSummary)
+	if len(ms) != 3 || ms[0].Role != "user" || ms[0].Text != "开始" || ms[1].Role != "assistant" || ms[1].Text != "完成" || ms[2].Text != "结果" {
+		t.Fatalf("messages with compaction summary = %+v", ms)
+	}
 }
 
 func TestPairAskApproveAndRevoke(t *testing.T) {

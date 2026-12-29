@@ -4,8 +4,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/microsoft/agent-framework-go/message"
 
@@ -15,6 +17,11 @@ import (
 	"yy/internal/transcript"
 )
 
+// errCompactSuperseded reports that the transcript changed while the summary
+// was being made (the chat was cleared or rewound), so the summary was not
+// written over the new history.
+var errCompactSuperseded = errors.New("the chat changed while the summary was being made")
+
 // compactHistory runs the fallback summary over the chat's transcript. With
 // force false it only runs when the estimated context is over the window
 // minus the reserve; a successful summary replaces the transcript and is
@@ -22,6 +29,10 @@ import (
 // carried the <context> block (AGENTS.md, skills, memory index), so a fresh
 // context block is put back in front of the summary: after compaction the
 // model still knows the folder and its long-term memory.
+//
+// The replacement is applied only when the transcript is still the one the
+// summary was built from: a chat cleared, rewound or edited while the model
+// was answering keeps its new history and errCompactSuperseded is returned.
 func (a *app) compactHistory(ctx context.Context, c *conversation, store *transcript.Store, force bool, trigger string) (compact.Result, error) {
 	if trigger == "" {
 		trigger = "auto"
@@ -33,7 +44,7 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 	if comp == nil {
 		return compact.Result{}, nil
 	}
-	items := store.ItemsCopy()
+	items, rev := store.Snapshot()
 	if dir := store.Dir(); dir != "" {
 		// A tool result the prune layer shortens keeps its full text under
 		// the chat's outputs folder, with the path in the prune marker.
@@ -53,12 +64,19 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 	if err != nil {
 		return res, err
 	}
-	if res.Compacted {
-		// Keep the turns compaction is about to drop searchable: archive
-		// every message leaving the window with its turn number, skipping
-		// anything already archived.
-		if dir := store.Dir(); dir != "" {
-			if _, aerr := transcript.ArchiveItems(dir, items, turnNumbers(items, store.MetaCopy().Turn)); aerr != nil {
+	if !res.Compacted {
+		return res, nil
+	}
+	// Keep the turns compaction is about to drop searchable: archive every
+	// message leaving the window with its turn number, skipping anything
+	// already archived. The archive and the summary are built under the
+	// store's lock, so they are only written while the transcript is still
+	// the one the summary was made from.
+	dir := store.Dir()
+	turns := turnNumbers(items, store.MetaCopy().Turn)
+	if _, applied := store.CompactIfRev(rev, func() []*message.Message {
+		if dir != "" {
+			if _, aerr := transcript.ArchiveItems(dir, items, turns); aerr != nil {
 				applog.Printf("transcript archive not saved: %v", aerr)
 			} else {
 				// The summary is lossy: point the model at the archive of
@@ -81,12 +99,14 @@ func (a *app) compactHistory(ctx context.Context, c *conversation, store *transc
 				}
 			}
 		}
-		store.Compact(out)
-		appendCompactEvent(store.Dir(), res, trigger)
-		// The meter shows the compacted count at once, as the note above the
-		// reply does, instead of waiting for the turn to end.
-		a.post(a.bumpContext)
+		return out
+	}); !applied {
+		return res, errCompactSuperseded
 	}
+	appendCompactEvent(dir, res, trigger)
+	// The meter shows the compacted count at once, as the note above the
+	// reply does, instead of waiting for the turn to end.
+	a.post(a.bumpContext)
 	return res, nil
 }
 
@@ -222,8 +242,18 @@ func compactedNote(res compact.Result) string {
 		what, res.BeforeItems, res.AfterItems, fmtTokens(res.BeforeTokens), fmtTokens(res.AfterTokens))
 }
 
+// compactTimeout bounds the one model call /compact makes, so a stalled
+// endpoint gives the pending guard back instead of holding it forever. It is
+// a variable so a test can shorten it.
+var compactTimeout = 2 * time.Minute
+
 // compactCommand summarizes the chat's older history now, whether or not
 // automatic compaction is on, and writes the summary to the transcript.
+//
+// The model call runs in the background: it can stream for a long time, and
+// doing it on the window's thread froze yy until the model answered. The
+// exchange starts with a "compacting" notice whose text becomes the result
+// when the call returns.
 func (a *app) compactCommand(cmd string) {
 	if a.busy.Peek() {
 		a.notice(cmd, tr("A run is in flight: wait for it to finish or stop it before compacting.", "有任务正在进行：请等待完成或先停止，再压缩上下文。"))
@@ -231,6 +261,10 @@ func (a *app) compactCommand(cmd string) {
 	}
 	c := a.cur
 	if c == nil {
+		return
+	}
+	if c.compactPending.Load() {
+		a.notice(cmd, tr("A compaction is running already: wait for it to finish.", "已在压缩上下文：请等待完成。"))
 		return
 	}
 	store := a.ensureStore(c)
@@ -243,15 +277,41 @@ func (a *app) compactCommand(cmd string) {
 		a.notice(cmd, tr("Nothing to compact yet.", "暂无可压缩的内容。"))
 		return
 	}
-	res, err := a.compactHistory(context.Background(), c, store, true, "manual")
-	if err != nil {
-		a.notice(cmd, tr("Could not compact this chat: ", "无法压缩此聊天：")+err.Error())
+	if !c.compactPending.CompareAndSwap(false, true) {
+		a.notice(cmd, tr("A compaction is running already: wait for it to finish.", "已在压缩上下文：请等待完成。"))
 		return
+	}
+	pending := a.notice(cmd, tr("Compacting the context…", "正在压缩上下文…"))
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), compactTimeout)
+		defer cancel()
+		res, err := a.compactHistory(ctx, c, store, true, "manual")
+		notice := compactCommandResult(res, err, ctx.Err() == context.DeadlineExceeded)
+		a.post(func() {
+			c.compactPending.Store(false)
+			pending.text.Set(notice)
+		})
+	}()
+}
+
+// compactCommandResult turns the manual compaction's result into the notice
+// the chat shows. It touches no window state, so it runs in the background
+// call's goroutine.
+func compactCommandResult(res compact.Result, err error, timedOut bool) string {
+	if errors.Is(err, errCompactSuperseded) {
+		return tr("Could not compact this chat: it changed while the summary was being made, so its new history was left as it is.",
+			"无法压缩此聊天：生成摘要期间聊天发生了变化，新历史保持原样。")
+	}
+	if err != nil {
+		if timedOut {
+			return tr("Could not compact this chat: the model call timed out and was stopped, so the history was left as it was.",
+				"无法压缩此聊天：模型调用超时已停止，历史记录保持原样。")
+		}
+		return tr("Could not compact this chat: ", "无法压缩此聊天：") + err.Error()
 	}
 	if !res.Compacted {
-		a.notice(cmd, tr("Nothing to compact yet: the history is already short enough to keep as it is.", "暂无可压缩的内容：历史记录已经足够短，无需压缩。"))
-		return
+		return tr("Nothing to compact yet: the history is already short enough to keep as it is.", "暂无可压缩的内容：历史记录已经足够短，无需压缩。")
 	}
-	a.notice(cmd, fmt.Sprintf(tr("Compacted the history: %d messages (%d tokens) became %d messages (%d tokens).", "已压缩历史记录：%d 条消息（%d tokens）压缩为 %d 条消息（%d tokens）。"),
-		res.BeforeItems, res.BeforeTokens, res.AfterItems, res.AfterTokens))
+	return fmt.Sprintf(tr("Compacted the history: %d messages (%d tokens) became %d messages (%d tokens).", "已压缩历史记录：%d 条消息（%d tokens）压缩为 %d 条消息（%d tokens）。"),
+		res.BeforeItems, res.BeforeTokens, res.AfterItems, res.AfterTokens)
 }

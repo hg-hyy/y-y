@@ -290,12 +290,14 @@ func (a *app) sidebarHitRow(h searchHit) {
 		})
 }
 
-// sidebarHitMeta says where in the chat a match sits: the turn, and whether
-// it comes from the compacted archive or a saved pruned output.
+// sidebarHitMeta says where in the chat a match sits: the turn, whether it
+// is an artifact name, and whether it comes from the compacted archive.
 func sidebarHitMeta(h searchHit) string {
 	switch {
-	case h.output:
-		return tr("saved output", "保存的输出")
+	case h.artifact && h.archived:
+		return fmt.Sprintf(tr("turn %d · artifact · archived", "第 %d 轮 · 产物 · 已压缩"), h.turn)
+	case h.artifact && h.turn > 0:
+		return fmt.Sprintf(tr("turn %d · artifact", "第 %d 轮 · 产物"), h.turn)
 	case h.archived:
 		return fmt.Sprintf(tr("turn %d · archived", "第 %d 轮 · 已压缩"), h.turn)
 	case h.turn > 0:

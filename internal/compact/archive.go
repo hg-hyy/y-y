@@ -8,11 +8,14 @@ import (
 	"strings"
 
 	"github.com/microsoft/agent-framework-go/message"
+
+	"yy/internal/shown"
 )
 
 // ArchiveTag opens and closes the block a summary carries naming the files
-// that hold the messages compaction removed.
-const ArchiveTag = "compaction_archives"
+// that hold the messages compaction removed. The tag lives in internal/shown
+// so every display exit filters the same marker.
+const ArchiveTag = shown.ArchiveTag
 
 // WithArchivePointer appends a <compaction_archives> block to the summary
 // message of items, naming paths where the removed messages are kept. It

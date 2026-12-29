@@ -40,10 +40,10 @@ func TestFollowUpsPromptOnlyWhenOn(t *testing.T) {
 	}
 }
 
-// TestFollowUpsStripAndButtons checks a finished reply with the feature on
-// hides the marker block, shows each suggestion as a button, and a click
-// puts the suggestion in the composer. While the reply streams nothing is
-// stripped.
+// TestFollowUpsStripAndButtons checks a reply with the feature on never
+// shows the marker block, whether it is streaming or finished, shows each
+// suggestion as a button once finished, and a click puts the suggestion in
+// the composer.
 func TestFollowUpsStripAndButtons(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark", FollowUps: boolPtr(true)})
@@ -54,8 +54,11 @@ func TestFollowUpsStripAndButtons(t *testing.T) {
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
-	if got := a.replyPlain(reply); got != full {
-		t.Fatalf("a streaming reply was stripped: %q", got)
+	if got := a.replyPlain(reply); got != "Here is the fix." {
+		t.Fatalf("a streaming reply kept the follow-up block: %q", got)
+	}
+	if tt.HasText(followUpMarker) || tt.HasText("Run the tests") {
+		t.Fatalf("the streaming reply showed the follow-up block: %q", tt.Texts())
 	}
 	reply.done.Set(true)
 	tt.Frame()
@@ -77,9 +80,10 @@ func TestFollowUpsStripAndButtons(t *testing.T) {
 	}
 }
 
-// TestFollowUpsOffLeavesReplyWhole checks the default window shows the
-// reply text as it came, marker block and all.
-func TestFollowUpsOffLeavesReplyWhole(t *testing.T) {
+// TestFollowUpsOffHidesBlockWithoutButtons checks the default window never
+// shows the follow-up block either: the setting only decides whether the
+// suggestions also appear as buttons.
+func TestFollowUpsOffHidesBlockWithoutButtons(t *testing.T) {
 	isolateProfile(t)
 	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "gpt-4.1-mini", Theme: "dark"})
 	seedConversation(a, false)
@@ -90,8 +94,11 @@ func TestFollowUpsOffLeavesReplyWhole(t *testing.T) {
 	tt := ui.NewTester(a.view, 1120, 760)
 	defer tt.Close()
 	tt.Frame()
-	if got := a.replyPlain(reply); got != full {
-		t.Fatalf("off reply text = %q, want it untouched", got)
+	if got := a.replyPlain(reply); got != "Here is the fix." {
+		t.Fatalf("off reply text = %q, want the follow-up block stripped", got)
+	}
+	if tt.HasText(followUpMarker) {
+		t.Fatalf("the marker shows with the feature off: %q", tt.Texts())
 	}
 	if items := a.followUpItems(reply); len(items) != 0 {
 		t.Fatalf("follow-up buttons with the feature off: %q", items)

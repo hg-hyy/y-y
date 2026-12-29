@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -442,6 +444,9 @@ func TestMemoryTidyMergesWithOneModelCall(t *testing.T) {
 	)
 	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
 	sendTurn(t, tt, a, "/memory tidy project")
+	// /memory tidy finishes its model call in the background: wait for the
+	// result notice to replace the pending one.
+	waitReplyText(t, tt, a, "2 notes became 1")
 	if reply := lastReplyText(a); !strings.Contains(reply, "2 notes became 1") {
 		t.Fatalf("/memory tidy did not report the merge: %q", reply)
 	}
@@ -456,6 +461,7 @@ func TestMemoryTidyMergesWithOneModelCall(t *testing.T) {
 	// A second tidy whose answer is not a list keeps the note as it was.
 	writeMemory(t, store, memory.Project, dir, "extra", "Another note", "Body.")
 	sendTurn(t, tt, a, "/memory tidy project")
+	waitReplyText(t, tt, a, "memory was left as it was")
 	if reply := lastReplyText(a); !strings.Contains(reply, "memory was left as it was") {
 		t.Fatalf("/memory tidy with a bad answer did not say memory was kept: %q", reply)
 	}
@@ -483,5 +489,120 @@ func TestMemoryFilesLiveUnderProfile(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(store.ProjectDir(dir), "MEMORY.md")); err != nil {
 		t.Fatalf("the index file was not written: %v", err)
+	}
+}
+
+// TestMemoryTidyDoesNotBlockTheWindow checks sending /memory tidy returns to
+// the window at once while its model call is still streaming: the call ran
+// on the window's thread and froze yy until the model answered. The pending
+// notice shows while the call waits, a second tidy is refused without
+// reaching the model, a new message is held back with its draft kept, the
+// notes are untouched before the answer, and the result replaces the pending
+// notice.
+func TestMemoryTidyDoesNotBlockTheWindow(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	store := testMemoryStore(t)
+	writeMemory(t, store, memory.Project, dir, "build-one", "Build step one", "Run go build.")
+	writeMemory(t, store, memory.Project, dir, "build-two", "Build step two", "Run go build ./...")
+	merged := `[{"name":"build-notes","type":"project","description":"How to build","content":"Run go build ./..."}]`
+	gate := make(chan struct{})
+	var gateOnce sync.Once
+	releaseGate := func() { gateOnce.Do(func() { close(gate) }) }
+	// Release the gated model call even when the test fails early, so the
+	// test server can close its open request.
+	defer releaseGate()
+	fm, baseURL := newFakeModel(t, modelTurn{text: merged, gate: gate})
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+	before := len(a.turns.Peek())
+	a.draft.Set("/memory tidy project")
+	done := make(chan struct{})
+	go func() {
+		a.send()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		releaseGate()
+		<-done
+		t.Fatal("sending /memory tidy blocked the window while the model call was pending")
+	}
+	tt.Frame()
+	if got := len(a.turns.Peek()); got != before+2 {
+		t.Fatalf("turns after /memory tidy = %d, want the pending exchange (%d)", got, before+2)
+	}
+	pending := a.turns.Peek()[before+1]
+	if !strings.Contains(pending.text.Peek(), "Tidying the memory") {
+		t.Fatalf("pending notice = %q, want the tidying notice", pending.text.Peek())
+	}
+	// A second tidy while the first is pending is refused at once.
+	a.draft.Set("/memory tidy project")
+	a.send()
+	tt.Frame()
+	if got := lastReplyText(a); !strings.Contains(got, "running already") {
+		t.Fatalf("second /memory tidy notice = %q", got)
+	}
+	if fm.requests() != 1 {
+		t.Fatalf("model requests while pending = %d, want 1 (the pending tidy)", fm.requests())
+	}
+	if entries, _ := store.List(memory.Project, dir); len(entries) != 2 {
+		t.Fatalf("notes changed before the model answered: %+v", entries)
+	}
+	// A normal message is held back while the tidy is pending, keeping its draft.
+	a.draft.Set("hello")
+	a.send()
+	tt.Frame()
+	if a.draft.Peek() != "hello" {
+		t.Fatalf("draft = %q, want the message kept while the tidy is pending", a.draft.Peek())
+	}
+	if !tt.HasText("Memory tidying is still running") {
+		t.Fatalf("the window did not draw the hold-back: %q", tt.Texts())
+	}
+	releaseGate()
+	waitTurnText(t, tt, pending, "2 notes became 1")
+	if a.cur.memoryTidyPending.Load() {
+		t.Fatal("the tidy pending guard stayed set after the tidy finished")
+	}
+	entries, err := store.List(memory.Project, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name != "build-notes" {
+		t.Fatalf("tidied notes = %+v, want one merged note", entries)
+	}
+}
+
+// TestMemoryTidyTimeoutReleasesGuard checks a tidy call that never answers is
+// stopped at the timeout: the notice says so, memory is left as it was and
+// the pending guard is released so a later tidy runs again.
+func TestMemoryTidyTimeoutReleasesGuard(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	store := testMemoryStore(t)
+	writeMemory(t, store, memory.Project, dir, "build-one", "Build step one", "Run go build.")
+	writeMemory(t, store, memory.Project, dir, "build-two", "Build step two", "Run go build ./...")
+	merged := `[{"name":"build-notes","type":"project","description":"How to build","content":"Run go build ./..."}]`
+	gate := make(chan struct{})
+	defer close(gate)
+	fm, baseURL := newFakeModel(t, modelTurn{text: merged, gate: gate})
+	a, tt := appInProject(t, dir, baseURL, boolPtr(true), nil)
+	old := memoryTidyTimeout
+	memoryTidyTimeout = 150 * time.Millisecond
+	defer func() { memoryTidyTimeout = old }()
+	before := len(a.turns.Peek())
+	a.draft.Set("/memory tidy project")
+	a.send()
+	tt.Frame()
+	pending := a.turns.Peek()[before+1]
+	waitTurnText(t, tt, pending, "timed out")
+	if a.cur.memoryTidyPending.Load() {
+		t.Fatal("the tidy pending guard stayed set after the timeout")
+	}
+	if entries, _ := store.List(memory.Project, dir); len(entries) != 2 {
+		t.Fatalf("a timed-out tidy changed the notes: %+v", entries)
+	}
+	if fm.requests() != 1 {
+		t.Fatalf("model requests = %d, want one timed-out tidy", fm.requests())
 	}
 }

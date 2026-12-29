@@ -164,9 +164,13 @@ func (a *app) memoryList(cmd string, store *memory.Store, f folderInfo, scopeArg
 
 // memoryForget deletes one note from a scope.
 func (a *app) memoryForget(cmd string, store *memory.Store, f folderInfo, name, scopeArg string) {
-	scope, _, project, err := a.memoryScopeFor(store, f, scopeArg)
+	scope, dir, project, err := a.memoryScopeFor(store, f, scopeArg)
 	if err != nil {
 		a.notice(cmd, err.Error())
+		return
+	}
+	if a.memoryTidyScopes.busy(dir) {
+		a.notice(cmd, tr("A memory tidy is rewriting this scope: wait for it to finish before forgetting a note.", "正在整理该作用域的记忆：请等待完成后再删除记忆。"))
 		return
 	}
 	if err := store.Delete(scope, project, name); err != nil {
@@ -182,22 +186,41 @@ func (a *app) memoryForget(cmd string, store *memory.Store, f folderInfo, name, 
 // never merged.
 const tidyPrompt = `You tidy an AI assistant's long-term memory notes. Merge duplicates, merge notes about the same fact, drop notes that are obsolete or empty, and keep every fact that still matters. Keep the existing names when a note survives; keep each note about one fact. Do not invent numbers, paths, ports, error codes or version numbers that the notes do not state. Never keep secrets, keys or passwords. Answer with a JSON array only, no prose: [{"name":"...","type":"user|feedback|project|reference","description":"one short line","content":"markdown body"}]`
 
+// memoryTidyTimeout bounds the one model call /memory tidy makes, so a
+// stalled endpoint gives the pending guard back instead of holding it
+// forever. It is a variable so a test can shorten it.
+var memoryTidyTimeout = 2 * time.Minute
+
 // memoryTidy runs one model call over a scope's notes and replaces the
 // scope with the merged, de-duplicated result. A failed call, an answer
 // that is not a valid list or a merged note whose hard literals are not in
 // the original notes leaves the scope as it was.
+//
+// The model call runs in the background: it can stream for a long time, and
+// doing it on the window's thread froze yy until the model answered. The
+// exchange starts with a "tidying" notice whose text becomes the result when
+// the call returns.
 func (a *app) memoryTidy(cmd string, store *memory.Store, f folderInfo, scopeArg string) {
 	if a.busy.Peek() {
 		a.notice(cmd, tr("A run is in flight: wait for it to finish or stop it before tidying memory.", "有任务正在进行：请等待完成或先停止，再整理记忆。"))
+		return
+	}
+	c := a.cur
+	if c != nil && c.memoryTidyPending.Load() {
+		a.notice(cmd, tr("A memory tidy is running already: wait for it to finish.", "已在整理记忆：请等待完成。"))
 		return
 	}
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
 		a.notice(cmd, tr("Tidying memory asks the model, but no API key is set.", "整理记忆需要调用模型，但尚未设置 API 密钥。"))
 		return
 	}
-	scope, _, project, err := a.memoryScopeFor(store, f, scopeArg)
+	scope, dir, project, err := a.memoryScopeFor(store, f, scopeArg)
 	if err != nil {
 		a.notice(cmd, err.Error())
+		return
+	}
+	if a.memoryTidyScopes.busy(dir) {
+		a.notice(cmd, tr("A memory tidy is running already on this scope: wait for it to finish.", "该作用域已在整理记忆：请等待完成。"))
 		return
 	}
 	entries, err := store.List(scope, project)
@@ -226,36 +249,65 @@ func (a *app) memoryTidy(cmd string, store *memory.Store, f folderInfo, scopeArg
 		a.notice(cmd, tr("This scope is too large to tidy in one call; forget or shorten some notes first.", "该作用域太大，无法一次整理；请先删除或精简一些记忆。"))
 		return
 	}
-	source := b.String()
-	client := openai.NewClient(
-		option.WithAPIKey(a.cfg.APIKey),
-		option.WithBaseURL(a.cfg.BaseURL),
-	)
-	reply, err := chatText(context.Background(), client, a.cfg.Model, []openai.ChatCompletionMessageParamUnion{
-		openai.SystemMessage(tidyPrompt),
-		openai.UserMessage(source),
-	})
-	if err != nil {
-		a.notice(cmd, tr("Could not tidy memory: ", "无法整理记忆：")+err.Error())
+	if !a.memoryTidyScopes.tryBegin(dir) {
+		a.notice(cmd, tr("A memory tidy is running already on this scope: wait for it to finish.", "该作用域已在整理记忆：请等待完成。"))
 		return
+	}
+	if c != nil && !c.memoryTidyPending.CompareAndSwap(false, true) {
+		a.memoryTidyScopes.end(dir)
+		a.notice(cmd, tr("A memory tidy is running already: wait for it to finish.", "已在整理记忆：请等待完成。"))
+		return
+	}
+	source := b.String()
+	cfg := a.cfg
+	client := openai.NewClient(
+		option.WithAPIKey(cfg.APIKey),
+		option.WithBaseURL(cfg.BaseURL),
+	)
+	pending := a.notice(cmd, tr("Tidying the memory…", "正在整理记忆…"))
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), memoryTidyTimeout)
+		defer cancel()
+		reply, err := chatText(ctx, client, cfg.Model, []openai.ChatCompletionMessageParamUnion{
+			openai.SystemMessage(tidyPrompt),
+			openai.UserMessage(source),
+		})
+		notice := memoryTidyResult(store, scope, project, len(entries), source, reply, err, ctx.Err() == context.DeadlineExceeded)
+		a.post(func() {
+			if c != nil {
+				c.memoryTidyPending.Store(false)
+			}
+			a.memoryTidyScopes.end(dir)
+			pending.text.Set(notice)
+		})
+	}()
+}
+
+// memoryTidyResult checks the model's answer and writes the merged notes to
+// the scope, returning the notice to show. It touches no window state, so it
+// runs in the background call's goroutine.
+func memoryTidyResult(store *memory.Store, scope memory.Scope, project string, before int, source, reply string, callErr error, timedOut bool) string {
+	if callErr != nil {
+		if timedOut {
+			return tr("Could not tidy memory: the model call timed out and was stopped, so memory was left as it was.",
+				"无法整理记忆：模型调用超时已停止，记忆保持原样。")
+		}
+		return tr("Could not tidy memory: ", "无法整理记忆：") + callErr.Error()
 	}
 	merged, err := parseTidyReply(reply)
 	if err != nil {
-		a.notice(cmd, tr("The model's answer was not a usable note list, so memory was left as it was: ", "模型的回答不是可用的记忆列表，记忆保持原样：")+err.Error())
-		return
+		return tr("The model's answer was not a usable note list, so memory was left as it was: ", "模型的回答不是可用的记忆列表，记忆保持原样：") + err.Error()
 	}
 	for _, m := range merged {
 		if err := memory.VerifyProvenance(m.Description+"\n"+m.Content, source); err != nil {
-			a.notice(cmd, tr("The merged notes did not check out, so memory was left as it was: ", "合并后的记忆未通过校验，记忆保持原样：")+err.Error())
-			return
+			return tr("The merged notes did not check out, so memory was left as it was: ", "合并后的记忆未通过校验，记忆保持原样：") + err.Error()
 		}
 	}
 	n, err := store.Replace(scope, project, merged)
 	if err != nil {
-		a.notice(cmd, tr("Could not save the tidied memory: ", "无法保存整理后的记忆：")+err.Error())
-		return
+		return tr("Could not save the tidied memory: ", "无法保存整理后的记忆：") + err.Error()
 	}
-	a.notice(cmd, fmt.Sprintf(tr("Tidied the %s memory: %d notes became %d.", "已整理 %s 记忆：%d 条合并为 %d 条。"), scope, len(entries), n))
+	return fmt.Sprintf(tr("Tidied the %s memory: %d notes became %d.", "已整理 %s 记忆：%d 条合并为 %d 条。"), scope, before, n)
 }
 
 // memoryVersions lists the archived versions of a note: every overwrite and

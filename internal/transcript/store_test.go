@@ -889,3 +889,69 @@ func TestStoreUnchangedFollowsTranscriptFile(t *testing.T) {
 		t.Fatal("a store opened after the change should be unchanged again")
 	}
 }
+
+// TestCompactIfRevSkipsWhenStoreChanged checks the guard a background
+// compaction relies on: a summary built from an old snapshot is only written
+// when the transcript's revision still matches, so clearing or rewinding the
+// chat while the model is writing the summary does not bring the old history
+// back.
+func TestCompactIfRevSkipsWhenStoreChanged(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceItems([]*message.Message{
+		textMsg(message.RoleUser, "old question"),
+		textMsg(message.RoleAssistant, "old answer"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	items, rev := s.Snapshot()
+	if len(items) != 2 {
+		t.Fatalf("Snapshot returned %d items, want 2", len(items))
+	}
+	built := 0
+	if _, ok := s.CompactIfRev(rev, func() []*message.Message {
+		built++
+		return []*message.Message{textMsg(message.RoleUser, "[Summary]\n## Goal\nx")}
+	}); !ok || built != 1 {
+		t.Fatalf("CompactIfRev on an unchanged store = %v, build calls %d; want true, 1", ok, built)
+	}
+	if got := len(s.ItemsCopy()); got != 1 {
+		t.Fatalf("after CompactIfRev the store has %d items, want 1", got)
+	}
+
+	_, rev = s.Snapshot()
+	s.Reset()
+	built = 0
+	if _, ok := s.CompactIfRev(rev, func() []*message.Message {
+		built++
+		return []*message.Message{textMsg(message.RoleUser, "[Summary]\n## Goal\nstale")}
+	}); ok {
+		t.Fatal("CompactIfRev applied a summary after the chat was cleared")
+	}
+	if built != 0 {
+		t.Fatalf("build was called %d times for a stale revision, want 0", built)
+	}
+	if got := s.ItemsCopy(); len(got) != 0 {
+		t.Fatalf("a stale CompactIfRev resurrected %d items in a cleared chat", len(got))
+	}
+
+	if err := s.ReplaceItems([]*message.Message{
+		textMsg(message.RoleUser, "q1"), textMsg(message.RoleAssistant, "a1"),
+		textMsg(message.RoleUser, "q2"), textMsg(message.RoleAssistant, "a2"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, rev = s.Snapshot()
+	s.Rewind(2)
+	if _, ok := s.CompactIfRev(rev, func() []*message.Message {
+		return []*message.Message{textMsg(message.RoleUser, "[Summary]\n## Goal\nstale")}
+	}); ok {
+		t.Fatal("CompactIfRev applied a summary after the chat was rewound")
+	}
+	if got := s.ItemsCopy(); len(got) != 2 {
+		t.Fatalf("a stale CompactIfRev changed a rewound chat to %d items, want 2", len(got))
+	}
+}

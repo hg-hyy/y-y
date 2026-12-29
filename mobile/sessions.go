@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"yy/internal/remoteclient"
+	"yy/internal/shown"
 )
 
 // linesFromMessages turns a transcript into chat lines.
@@ -17,7 +18,7 @@ func linesFromMessages(msgs []remoteclient.Message) []chatLine {
 		case "user":
 			out = append(out, chatLine{kind: "user", text: m.Text})
 		case "assistant":
-			out = append(out, chatLine{kind: "yy", text: m.Text})
+			out = append(out, chatLine{kind: "yy", text: shown.StripFollowUps(m.Text)})
 		}
 	}
 	return out
@@ -236,7 +237,10 @@ func (a *app) retryTranscript(c *remoteclient.Client, sid string) {
 }
 
 // reloadTranscript reloads the chat on screen while following it (the
-// desktop's event buffer dropped events the phone had not read yet).
+// desktop's event buffer dropped events the phone had not read yet). The
+// fresh transcript carries only text, so tool steps and artifact cards
+// already on screen stay where they were: dropping them would hide what yy
+// wrote.
 func (a *app) reloadTranscript(gen int64, c *remoteclient.Client, sid string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -249,9 +253,41 @@ func (a *app) reloadTranscript(gen int64, c *remoteclient.Client, sid string) {
 			if a.gen.Load() != gen || a.client() != c || a.screen.Peek() != "chat" || a.sessionID.Peek() != sid {
 				return
 			}
-			a.lines.Set(linesFromMessages(msgs))
+			a.lines.Set(mergeTranscriptLines(a.lines.Peek(), linesFromMessages(msgs)))
 		})
 	}()
+}
+
+// mergeTranscriptLines puts the fresh transcript text back while keeping the
+// tool and artifact lines of old in their place: each kept line goes before
+// the fresh text line that follows the same number of user or yy lines it
+// had in old, or at the end when old had more text than fresh.
+func mergeTranscriptLines(old, fresh []chatLine) []chatLine {
+	var extra []chatLine
+	var at []int
+	texts := 0
+	for _, ln := range old {
+		switch ln.kind {
+		case "user", "yy":
+			texts++
+		case "tool", "artifact":
+			extra = append(extra, ln)
+			at = append(at, texts)
+		}
+	}
+	if len(extra) == 0 {
+		return fresh
+	}
+	out := make([]chatLine, 0, len(fresh)+len(extra))
+	ei := 0
+	for ti := 0; ti < len(fresh); ti++ {
+		for ei < len(extra) && at[ei] <= ti {
+			out = append(out, extra[ei])
+			ei++
+		}
+		out = append(out, fresh[ti])
+	}
+	return append(out, extra[ei:]...)
 }
 
 // backToSessions leaves the chat and refreshes the list.

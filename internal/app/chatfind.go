@@ -12,6 +12,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/shown"
 )
 
 // findHit is one occurrence of the query in a turn.
@@ -90,7 +92,7 @@ func findMatches(turns []*turn, query string) []findHit {
 		if t == nil || t.text == nil {
 			continue
 		}
-		text := t.text.Peek()
+		text := shown.StripFollowUps(t.text.Peek())
 		low := strings.ToLower(text)
 		runes := []rune(text)
 		from := 0

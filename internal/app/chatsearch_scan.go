@@ -1,20 +1,20 @@
-// Chat search scan: walks every chat's transcript (and archive, and saved
-// pruned outputs with --tools) on a background goroutine, matching every
-// term against titles, message texts and tool data.
+// Chat search scan: walks every chat's transcript and archive on a
+// background goroutine, matching every term against chat titles, user
+// messages, replies and artifact names — only what the person saw. Tool
+// calls, tool results, thinking and saved pruned outputs are never read.
 package app
 
 import (
 	"context"
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/microsoft/agent-framework-go/message"
 
 	"yy/internal/session"
+	"yy/internal/shown"
 	"yy/internal/transcript"
 )
 
@@ -44,10 +44,9 @@ func (a *app) searchSnapshot() searchSnapshot {
 
 // searchChats scans every chat's transcript.json under the sessions folder
 // for query, ignoring case; a Chinese query matches as a plain substring and
-// every term must appear. Side chats are left out unless opt.all is set, and
-// tool calls and results unless opt.tools. A transcript that cannot be read
-// is counted in skipped and does not stop the scan; nothing is written to
-// disk.
+// every term must appear. Side chats are left out unless opt.all is set. A
+// transcript that cannot be read is counted in skipped and does not stop the
+// scan; nothing is written to disk.
 func (a *app) searchChats(query string, opt searchOptions) (hits []searchHit, skipped int, err error) {
 	res, err := a.runSearch(context.Background(), query, opt, a.searchSnapshot())
 	return res.hits, res.skipped, err
@@ -109,6 +108,7 @@ func (a *app) runSearch(ctx context.Context, query string, opt searchOptions, sn
 			record(searchHit{sid: info.ID, convID: convID, title: title, snippet: title,
 				spans: allTermSpans(title, terms), titleHit: true})
 		}
+		base := searchHit{sid: info.ID, convID: convID, title: title}
 		items, rerr := transcript.ReadItems(info.Dir)
 		if rerr != nil {
 			if !errors.Is(rerr, fs.ErrNotExist) {
@@ -123,12 +123,18 @@ func (a *app) runSearch(ctx context.Context, query string, opt searchOptions, sn
 					}
 				}
 				reply := m != nil && m.Role != message.RoleUser
-				for _, txt := range messageTexts(m, opt) {
-					addText(searchHit{sid: info.ID, convID: convID, title: title, turn: turns[i], reply: reply}, txt)
+				for _, txt := range messageTexts(m) {
+					h := base
+					h.turn = turns[i]
+					h.reply = reply
+					addText(h, txt)
 				}
 			}
+			scanArtifactNames(items, turns, base, addText)
 		}
 		if arch, aerr := transcript.ReadArchive(info.Dir); aerr == nil {
+			archMsgs := make([]*message.Message, 0, len(arch))
+			archTurns := make([]int, 0, len(arch))
 			for i, e := range arch {
 				if i%32 == 0 {
 					if err := ctx.Err(); err != nil {
@@ -136,52 +142,45 @@ func (a *app) runSearch(ctx context.Context, query string, opt searchOptions, sn
 					}
 				}
 				archReply := e.Message != nil && e.Message.Role != message.RoleUser
-				for _, txt := range messageTexts(e.Message, opt) {
-					addText(searchHit{sid: info.ID, convID: convID, title: title, turn: e.Turn, reply: archReply, archived: true}, txt)
+				for _, txt := range messageTexts(e.Message) {
+					h := base
+					h.turn = e.Turn
+					h.reply = archReply
+					h.archived = true
+					addText(h, txt)
 				}
+				archMsgs = append(archMsgs, e.Message)
+				archTurns = append(archTurns, e.Turn)
 			}
-		}
-		if opt.tools {
-			a.scanOutputs(ctx, info, convID, title, terms, &res, record, addText)
+			archBase := base
+			archBase.archived = true
+			scanArtifactNames(archMsgs, archTurns, archBase, addText)
 		}
 	}
 	return res, nil
 }
 
 // messageTexts lists the searchable texts of one message: the user's shown
-// prompt and the assistant's text, and with opt.tools the tool calls'
-// arguments and the tool results.
-func messageTexts(m *message.Message, opt searchOptions) []string {
+// prompt without the file blocks @mentions and attachments expand into, and
+// the assistant's text (without compaction summaries or archive pointers).
+// Tool calls, results, thinking and harness notes are never searched.
+func messageTexts(m *message.Message) []string {
 	if m == nil {
 		return nil
 	}
 	var out []string
 	switch m.Role {
 	case message.RoleUser:
-		if text := shownPrompt(m); text != "" {
+		// Match what the person typed, not the file blocks an @mention or
+		// attachment expanded into the prompt for the model.
+		if text := transcript.UserText(m); text != "" {
 			out = append(out, text)
 		}
 	case message.RoleAssistant:
 		for _, ct := range m.Contents {
-			switch v := ct.(type) {
-			case *message.TextContent:
-				if v != nil && v.Text != "" {
-					out = append(out, v.Text)
-				}
-			case *message.FunctionCallContent:
-				if opt.tools && v != nil && v.Arguments != "" {
-					out = append(out, v.Arguments)
-				}
-			}
-		}
-	case message.RoleTool:
-		if !opt.tools {
-			return nil
-		}
-		for _, ct := range m.Contents {
-			if fr, ok := ct.(*message.FunctionResultContent); ok && fr != nil {
-				if txt := resultText(fr.Result); txt != "" {
-					out = append(out, txt)
+			if v, ok := ct.(*message.TextContent); ok && v != nil && v.Text != "" {
+				if t := shown.AssistantText(v.Text); t != "" {
+					out = append(out, t)
 				}
 			}
 		}
@@ -189,26 +188,63 @@ func messageTexts(m *message.Message, opt searchOptions) []string {
 	return out
 }
 
-// scanOutputs searches the saved pruned tool outputs (outputs/pruned-*.txt)
-// of a chat when --tools is given. They are hits of their own, not tied to a
-// turn in the window. journal.jsonl and last_good.json are left out: the
-// journal repeats tool results already in the transcript and last_good is a
-// copy of transcript.json.
-func (a *app) scanOutputs(ctx context.Context, info session.Info, convID int, title string, terms []string, res *searchResult, record func(searchHit), addText func(searchHit, string)) {
-	files, _ := filepath.Glob(filepath.Join(info.Dir, "outputs", "pruned-*.txt"))
-	sort.Strings(files)
-	for _, f := range files {
-		if ctx.Err() != nil {
-			return
-		}
-		st, err := os.Stat(f)
-		if err != nil || st.IsDir() || st.Size() > 8<<20 {
+// artifactNameFromCall is the name a successful write_file or edit_file call
+// produced, or "" for a call that failed or names no file.
+func artifactNameFromCall(tool, args, result string) string {
+	if _, ok := artifactCallAction(tool, strings.TrimSpace(result)); !ok {
+		return ""
+	}
+	path, ok := jsonStringField(args, "path")
+	if !ok {
+		return ""
+	}
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
+	return filepath.Base(path)
+}
+
+// scanArtifactNames adds a hit for the name of every file a reply wrote or
+// edited, so searching for a file name finds the turn that made it. Only
+// calls whose tool result says they succeeded count, and turns[i] must give
+// the turn number of msgs[i].
+func scanArtifactNames(msgs []*message.Message, turns []int, base searchHit, addText func(searchHit, string)) {
+	pending := map[string]artifactCall{}
+	for i, m := range msgs {
+		if m == nil || i >= len(turns) {
 			continue
 		}
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			continue
+		switch m.Role {
+		case message.RoleUser:
+			pending = map[string]artifactCall{}
+		case message.RoleAssistant:
+			for _, ct := range m.Contents {
+				if v, ok := ct.(*message.FunctionCallContent); ok && v != nil && isArtifactTool(v.Name) {
+					pending[v.CallID] = artifactCall{tool: v.Name, args: v.Arguments}
+				}
+			}
+		case message.RoleTool:
+			for _, ct := range m.Contents {
+				fr, ok := ct.(*message.FunctionResultContent)
+				if !ok || fr == nil {
+					continue
+				}
+				call, ok := pending[fr.CallID]
+				if !ok {
+					continue
+				}
+				delete(pending, fr.CallID)
+				name := artifactNameFromCall(call.tool, call.args, resultText(fr.Result))
+				if name == "" {
+					continue
+				}
+				h := base
+				h.turn = turns[i]
+				h.reply = true
+				h.artifact = true
+				addText(h, name)
+			}
 		}
-		addText(searchHit{sid: info.ID, convID: convID, title: title, output: true}, string(raw))
 	}
 }

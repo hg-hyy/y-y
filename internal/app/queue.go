@@ -417,6 +417,11 @@ func (a *app) startNextQueued(c *conversation) {
 	if c == nil || c.deleted || c.busy || len(c.queue) == 0 {
 		return
 	}
+	if a.pendingSendBlock(c) != "" {
+		// The chat is compacting or tidying memory: the queued message keeps
+		// its place in the card until that finishes.
+		return
+	}
 	q := c.queue[0]
 	if q.kind == queueInject {
 		return

@@ -106,7 +106,7 @@ func (a *app) docEditor() {
 		}
 		a.syncDocToActive()
 	})
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 8, 8, 8)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(8, 8, 8, 8)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
 			s.Background(bgField), s.Radius(10), s.BorderWidth(1), s.BorderColor(fgBorder),
 			s.Overflow(s.Clip)).Children(func() {

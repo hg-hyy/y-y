@@ -424,6 +424,7 @@ type app struct {
 	remoteCardMu      sync.Mutex
 	remote            *remote.Server
 	remoteQueued      map[int]*remoteQueued
+	localTurns        localTurns
 	fRemoteOn         *ui.Signal[bool]
 	fRemoteListen     *ui.Signal[string]
 	fRemoteWorkspace  *ui.Signal[string]
@@ -491,6 +492,10 @@ type app struct {
 	// handover is the handover card of the empty chat: the handover.md found
 	// in the chat's working folder, folded or shown, and the versions ignored.
 	handover handoverState
+	// memoryTidyScopes names the memory scopes whose /memory tidy waits for
+	// its model call, so a second tidy of the same scope or a forget from it
+	// waits while other scopes and chats keep working.
+	memoryTidyScopes tidyScopes
 
 	win  *mygo.Window
 	tray *mygo.Tray

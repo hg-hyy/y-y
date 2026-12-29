@@ -6,22 +6,23 @@
 package app
 
 import (
-	"strings"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"yy/internal/shown"
 )
 
 const (
 	// followUpMarker starts the trailing block of suggested next steps.
-	followUpMarker = "<!-- yy:follow-ups -->"
+	followUpMarker = shown.FollowUpMarker
 	// followUpMax caps how many suggestions the window shows.
-	followUpMax = 3
+	followUpMax = shown.FollowUpMax
 )
 
 // followUpNote is appended to the system prompt when follow-up suggestions
-// are on.
-const followUpNote = `Follow-up suggestions: when 2-3 natural next steps exist after your reply, end the reply with a line exactly "<!-- yy:follow-ups -->" followed by 2-3 lines each starting with "- ", one short suggestion per line (under 12 words). Omit the block when there is nothing useful to suggest, and never mention the block.`
+// are on. The marker is joined in from shown so it is spelled out in one
+// place only.
+const followUpNote = `Follow-up suggestions: when 2-3 natural next steps exist after your reply, end the reply with a line exactly "` + shown.FollowUpMarker + `" followed by 2-3 lines each starting with "- ", one short suggestion per line (under 12 words). Omit the block when there is nothing useful to suggest, and never mention the block.`
 
 // withFollowUps adds the follow-up note when the setting is on; off adds
 // nothing, so the default prompt stays as it was.
@@ -34,45 +35,20 @@ func withFollowUps(text string, on bool) string {
 
 // splitFollowUps splits a reply into its clean text and the suggested next
 // steps after the marker. A reply without the marker comes back unchanged.
-func splitFollowUps(text string) (string, []string) {
-	i := strings.LastIndex(text, followUpMarker)
-	if i < 0 {
-		return text, nil
-	}
-	clean := strings.TrimRight(text[:i], " \t\r\n")
-	var items []string
-	for _, line := range strings.Split(text[i+len(followUpMarker):], "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "- ") {
-			continue
-		}
-		item := strings.TrimSpace(strings.TrimPrefix(line, "- "))
-		if item == "" {
-			continue
-		}
-		if items = append(items, item); len(items) >= followUpMax {
-			break
-		}
-	}
-	return clean, items
-}
+func splitFollowUps(text string) (string, []string) { return shown.SplitFollowUps(text) }
 
 // followUpsOn reports whether the window shows suggested follow-ups.
 func (a *app) followUpsOn() bool { return a.prefsUI().followUps.Get() }
 
-// replyPlain is a reply's text as the reader sees it: the suggested
-// follow-ups stripped when the feature is on and the reply finished. With
-// the feature off, or while the reply streams, it is the text untouched.
+// replyPlain is a reply's text as the reader sees it: the trailing
+// follow-up block is never shown, whether the feature is on or off and
+// whether the reply is streaming or finished. The setting only decides
+// whether the suggestions also appear as buttons.
 func (a *app) replyPlain(t *turn) string {
 	if t == nil || t.text == nil {
 		return ""
 	}
-	text := t.text.Get()
-	if !a.followUpsOn() || t.done == nil || !t.done.Get() {
-		return text
-	}
-	clean, _ := splitFollowUps(text)
-	return clean
+	return shown.StripFollowUps(t.text.Get())
 }
 
 // followUpItems are the suggested next steps of a finished reply, empty

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"yy/internal/shown"
 	"yy/internal/tools"
 )
 
@@ -60,7 +61,7 @@ func (a *app) recapCommand(cmd string) {
 	questions, replies := 0, 0
 	var first, last string
 	for _, t := range a.turns.Peek() {
-		text := strings.TrimSpace(t.text.Peek())
+		text := strings.TrimSpace(shown.StripFollowUps(t.text.Peek()))
 		if text == "" {
 			continue
 		}

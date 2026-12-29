@@ -10,6 +10,22 @@ import (
 // first message in an untrusted folder asks whether to trust it first.
 func (a *app) send() {
 	text := strings.TrimSpace(a.draft.Peek())
+	// A folded long paste is always message text, never a command: check the
+	// background-command hold before taking it out of the composer, so a
+	// held-back send leaves the draft and the folded paste as they were.
+	foldedPaste := false
+	for _, at := range a.atts.Peek() {
+		if at.isText() {
+			foldedPaste = true
+			break
+		}
+	}
+	if foldedPaste {
+		if msg := a.pendingSendBlock(a.cur); msg != "" {
+			a.toast(msg)
+			return
+		}
+	}
 	// A long paste waits folded in the composer until the message goes out:
 	// it joins the text here, so the turn, the transcript and the model see
 	// one message. A message carrying folded text is never read as a
@@ -47,6 +63,14 @@ func (a *app) send() {
 			return
 		}
 	}
+	if msg := a.pendingSendBlock(a.cur); msg != "" {
+		// A background /compact or /memory tidy started in this chat is
+		// rewriting state a new turn would write into. The draft and
+		// attachments stay in the composer for when it finishes; other chats
+		// are not held back.
+		a.toast(msg)
+		return
+	}
 	if a.busy.Peek() {
 		// A message sent during a run waits in the queue card and becomes a
 		// new turn once the run ends; only a message picked as a steer in
@@ -75,6 +99,24 @@ func (a *app) send() {
 	a.beginSend(text)
 }
 
+// pendingSendBlock returns the toast for a message held back while a
+// background /compact or /memory tidy started in c is still running, or ""
+// when none is. /compact rewrites the transcript a new turn would append to;
+// /memory tidy replaces the notes a turn could write. A background task only
+// holds back the chat that started it: other chats keep working.
+func (a *app) pendingSendBlock(c *conversation) string {
+	if c == nil {
+		return ""
+	}
+	if c.compactPending.Load() {
+		return tr("Context compaction is still running: wait for it to finish.", "上下文压缩仍在进行：请等待完成。")
+	}
+	if c.memoryTidyPending.Load() {
+		return tr("Memory tidying is still running: wait for it to finish.", "正在整理记忆：请等待完成。")
+	}
+	return ""
+}
+
 // beginSend starts the agent on the message in the chat on show: the chat's
 // turns, its transcript and the run itself.
 func (a *app) beginSend(text string) {
@@ -100,6 +142,13 @@ func (a *app) beginSendIn(c *conversation, text string) {
 // its own attachments; one typed into the composer takes the composer's.
 func (a *app) beginSendWith(c *conversation, text string, atts []*attachment) {
 	if c == nil {
+		return
+	}
+	if msg := a.pendingSendBlock(c); msg != "" {
+		// A turn in c would append to the transcript a background /compact is
+		// replacing or write memory notes a tidy is replacing; other chats
+		// are not held back.
+		a.toast(msg)
 		return
 	}
 	// A new message takes the composer back from a /search results panel.
@@ -134,6 +183,9 @@ func (a *app) beginSendWith(c *conversation, text string, atts []*attachment) {
 	reply := a.newTurnIn(c, false)
 	reply.owner = mine
 	prompt := a.firstPrompt(c, store, expandFileAtts(a.expandAtRefs(text), atts))
+	// A chat phones follow also sees this local turn: its prompt, running
+	// status, streaming text, tool calls, artifacts and end.
+	pub := a.startLocalTurn(c, reply, text)
 
 	c.busy = true
 	if c.running != nil {
@@ -156,6 +208,9 @@ func (a *app) beginSendWith(c *conversation, text string, atts []*attachment) {
 		defer a.done(reply)
 		if err := a.runTurn(ctx, reply, prompt, atts); err != nil && ctx.Err() == nil {
 			a.fail(reply, err)
+			if pub != nil {
+				pub.Publish(remoteErrorEvent(err))
+			}
 		}
 	}()
 }

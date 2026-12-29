@@ -42,6 +42,10 @@ func (a *app) resend(t *turn) {
 		a.cancelEdit()
 		return
 	}
+	if msg := a.pendingSendBlock(c); msg != "" {
+		a.toast(msg)
+		return
+	}
 	// Drop the turns after this one, then update the message in place.
 	truncate := func(ts []*turn) []*turn {
 		out := make([]*turn, 0, len(ts))
@@ -83,6 +87,7 @@ func (a *app) resend(t *turn) {
 	reply.store = store
 	reply.owner = t
 	prompt := a.firstPrompt(c, store, expandFileAtts(a.expandAtRefs(text), t.atts))
+	pub := a.startLocalTurn(c, reply, text)
 	// Mark the chat that owns this run as running, whether or not it is the
 	// one on show: its sidebar row shows the spinner instead of the done
 	// mark, and switching to it keeps the loading state.
@@ -104,6 +109,9 @@ func (a *app) resend(t *turn) {
 		defer a.done(reply)
 		if err := a.runTurn(ctx, reply, prompt, t.atts); err != nil && ctx.Err() == nil {
 			a.fail(reply, err)
+			if pub != nil {
+				pub.Publish(remoteErrorEvent(err))
+			}
 		}
 	}()
 }

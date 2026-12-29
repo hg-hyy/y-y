@@ -467,6 +467,8 @@ func (a *app) friendlyErrText(err error) string {
 		return "证书指纹与桌面端不一致：可能连到了另一台设备，或桌面端重新生成了证书。确认是同一台电脑后，可在配对页清空证书指纹再试；否则请检查桌面地址。"
 	case strings.Contains(low, "relay"):
 		return "中继连接失败：请检查中继地址、桌面端是否在线并已连接中继，以及中继令牌是否正确。"
+	case strings.Contains(low, "outside the remote workspace"):
+		return "这个聊天不在桌面端的远程工作区里，手机只能查看，继续请回到电脑上；也可以在手机端新建对话。"
 	case strings.Contains(low, "connection refused"), strings.Contains(low, "actively refused"):
 		return "连接被拒绝：桌面端可能没有启用远程接管、端口不对，或手机与电脑不在同一 Wi-Fi/热点；电脑防火墙也需要放行该端口。"
 	case strings.Contains(low, "i/o timeout"), strings.Contains(low, "deadline exceeded"), strings.Contains(low, "no route to host"),

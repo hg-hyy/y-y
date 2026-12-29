@@ -1,0 +1,310 @@
+package archtest
+
+import (
+	"go/ast"
+	"strings"
+	"testing"
+)
+
+// appFunc is one function of package app indexed for the command-path rule:
+// its declaration and, for a method on *app, the receiver variable name.
+type appFunc struct {
+	decl *ast.FuncDecl
+	recv string
+}
+
+// syncCallsInBody calls fn on every call expression in body that is not
+// inside a `go` statement: calls under `go` run on another goroutine and do
+// not hold the window's thread.
+func syncCallsInBody(body ast.Node, fn func(*ast.CallExpr)) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		if _, ok := n.(*ast.GoStmt); ok {
+			return false
+		}
+		if call, ok := n.(*ast.CallExpr); ok {
+			fn(call)
+		}
+		return true
+	})
+}
+
+// isModelCall reports whether call is a direct model call the window's
+// thread must never wait on, and returns its display name. chatText is the
+// app's streaming wrapper around runtime.ChatText; compactHistory runs the
+// summarizer over a transcript and waits for the model.
+func isModelCall(call *ast.CallExpr, recv string) (string, bool) {
+	switch callee := call.Fun.(type) {
+	case *ast.Ident:
+		if callee.Name == "chatText" {
+			return "chatText", true
+		}
+	case *ast.SelectorExpr:
+		id, ok := callee.X.(*ast.Ident)
+		if !ok {
+			return "", false
+		}
+		if id.Name == "runtime" && callee.Sel.Name == "ChatText" {
+			return "runtime.ChatText", true
+		}
+		if callee.Sel.Name == "CompactObserved" {
+			return "CompactObserved", true
+		}
+		if recv != "" && id.Name == recv && callee.Sel.Name == "compactHistory" {
+			return "compactHistory", true
+		}
+	}
+	return "", false
+}
+
+// TestCommandPathNeverCallsTheModelOnTheWindowThread is the standing gate for
+// the /handover freeze: a slash command runs on the window's thread, and a
+// model call made there (chatText or the compaction summary) streams until
+// the model answers, so a slow or stalled endpoint freezes yy. Every command
+// handler reachable from app.command must either do no model call or make it
+// in a `go` statement with its own timeout. The gate walks the app package's
+// call graph from command() and fails on any synchronous model call, so a new
+// command (or a handler that loses its `go`) fails here even without a test
+// for that command.
+func TestCommandPathNeverCallsTheModelOnTheWindowThread(t *testing.T) {
+	methods := map[string]*appFunc{}
+	funcs := map[string]*appFunc{}
+	walkProdGoFiles(t, func(f prodGoFile) {
+		if !strings.HasPrefix(f.rel, "internal/app/") || f.file.Name.Name != "app" {
+			return
+		}
+		for _, d := range f.file.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			if fd.Recv == nil {
+				funcs[fd.Name.Name] = &appFunc{decl: fd}
+				continue
+			}
+			if len(fd.Recv.List) == 0 {
+				continue
+			}
+			star, ok := fd.Recv.List[0].Type.(*ast.StarExpr)
+			if !ok || identName(star.X) != "app" {
+				continue
+			}
+			recv := ""
+			if names := fd.Recv.List[0].Names; len(names) > 0 {
+				recv = names[0].Name
+			}
+			methods[fd.Name.Name] = &appFunc{decl: fd, recv: recv}
+		}
+	})
+	entry, ok := methods["command"]
+	if !ok {
+		t.Fatal("app.command was not found in internal/app")
+	}
+	type item struct {
+		fn   *appFunc
+		path string
+	}
+	seen := map[*ast.FuncDecl]bool{}
+	queue := []item{{fn: entry, path: "command"}}
+	seen[entry.decl] = true
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		var visit func(call *ast.CallExpr, path string)
+		visit = func(call *ast.CallExpr, path string) {
+			if name, bad := isModelCall(call, cur.fn.recv); bad {
+				t.Errorf("%s: %s runs on the window's thread; run the model call in a goroutine with a timeout (see /handover, /compact, /memory tidy)", path, name)
+				return
+			}
+			switch callee := call.Fun.(type) {
+			case *ast.Ident:
+				next := funcs[callee.Name]
+				if next == nil || seen[next.decl] {
+					return
+				}
+				seen[next.decl] = true
+				queue = append(queue, item{fn: next, path: path + " -> " + callee.Name})
+			case *ast.SelectorExpr:
+				id, ok := callee.X.(*ast.Ident)
+				if !ok || cur.fn.recv == "" || id.Name != cur.fn.recv {
+					return
+				}
+				next := methods[callee.Sel.Name]
+				if next == nil || seen[next.decl] {
+					return
+				}
+				seen[next.decl] = true
+				queue = append(queue, item{fn: next, path: path + " -> " + callee.Sel.Name})
+			}
+		}
+		syncCallsInBody(cur.fn.decl.Body, func(call *ast.CallExpr) { visit(call, cur.path) })
+	}
+}
+
+// lexicalModelCall names a call that waits on the model: chatText, the
+// streaming wrapper, and the compaction path (compactHistory and the
+// Compactor.CompactObserved it calls).
+func lexicalModelCall(call *ast.CallExpr) (string, bool) {
+	switch callee := call.Fun.(type) {
+	case *ast.Ident:
+		if callee.Name == "chatText" {
+			return "chatText", true
+		}
+	case *ast.SelectorExpr:
+		id, ok := callee.X.(*ast.Ident)
+		if !ok {
+			return "", false
+		}
+		if id.Name == "runtime" && callee.Sel.Name == "ChatText" {
+			return "runtime.ChatText", true
+		}
+		if callee.Sel.Name == "compactHistory" || callee.Sel.Name == "CompactObserved" {
+			return callee.Sel.Name, true
+		}
+	}
+	return "", false
+}
+
+// stackHasGo reports whether a call under stack sits inside a `go` statement.
+func stackHasGo(stack []ast.Node) bool {
+	for _, n := range stack {
+		if _, ok := n.(*ast.GoStmt); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// stackInCompactHook reports whether a call under stack is the value of the
+// runtime.Core Compact field: the turn runtime invokes it on the turn's own
+// goroutine, next to its model calls.
+func stackInCompactHook(stack []ast.Node) bool {
+	for _, n := range stack {
+		if kv, ok := n.(*ast.KeyValueExpr); ok {
+			if id, ok := kv.Key.(*ast.Ident); ok && id.Name == "Compact" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// TestAppModelCallsSitInGoroutines is the lexical companion gate: outside the
+// llm.go wrapper and compactrun.go's own compaction implementation, every
+// chatText, runtime.ChatText, compactHistory or CompactObserved call in
+// internal/app must sit inside a `go` statement. The turn's Compact hook is
+// allowed too, since the runtime runs it on the turn's goroutine with its
+// model calls. This catches a synchronous model call added in a helper no
+// command calls yet, such as a new background feature wired to a button
+// instead of a slash command.
+func TestAppModelCallsSitInGoroutines(t *testing.T) {
+	walkProdGoFiles(t, func(f prodGoFile) {
+		if !strings.HasPrefix(f.rel, "internal/app/") || f.rel == "internal/app/llm.go" {
+			return
+		}
+		check := func(node ast.Node) {
+			var stack []ast.Node
+			ast.Inspect(node, func(n ast.Node) bool {
+				if n == nil {
+					stack = stack[:len(stack)-1]
+					return false
+				}
+				stack = append(stack, n)
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				name, bad := lexicalModelCall(call)
+				if !bad || stackHasGo(stack) {
+					return true
+				}
+				if f.rel == "internal/app/compactrun.go" &&
+					(name == "compactHistory" || name == "CompactObserved") {
+					return true
+				}
+				if (name == "compactHistory" || name == "CompactObserved") && stackInCompactHook(stack) {
+					return true
+				}
+				t.Errorf("%s: %s is called outside a goroutine; run the model call in the background with a timeout", f.rel, name)
+				return true
+			})
+		}
+		for _, d := range f.file.Decls {
+			switch decl := d.(type) {
+			case *ast.FuncDecl:
+				if decl.Body != nil {
+					check(decl.Body)
+				}
+			case *ast.GenDecl:
+				for _, spec := range decl.Specs {
+					if vs, ok := spec.(*ast.ValueSpec); ok {
+						for _, v := range vs.Values {
+							check(v)
+						}
+					}
+				}
+			}
+		}
+	})
+}
+
+// callsContextTimeout reports whether node calls context.WithTimeout or
+// context.WithDeadline.
+func callsContextTimeout(node ast.Node) bool {
+	found := false
+	ast.Inspect(node, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+			if id, ok := sel.X.(*ast.Ident); ok && id.Name == "context" &&
+				(sel.Sel.Name == "WithTimeout" || sel.Sel.Name == "WithDeadline") {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// TestModelGoroutinesHaveTimeouts requires every goroutine in internal/app
+// that waits on the model (directly or through compactHistory /
+// CompactObserved) to run under its own context timeout, created in the
+// goroutine or in the function that starts it. A background model call
+// without a deadline can hang until the process exits, leaving its command
+// blocked with a pending notice; removing the WithTimeout line from
+// /handover, /compact or /memory tidy fails here.
+func TestModelGoroutinesHaveTimeouts(t *testing.T) {
+	walkProdGoFiles(t, func(f prodGoFile) {
+		if !strings.HasPrefix(f.rel, "internal/app/") || f.file.Name.Name != "app" {
+			return
+		}
+		for _, d := range f.file.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			fnTimed := callsContextTimeout(fd.Body)
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				gs, ok := n.(*ast.GoStmt)
+				if !ok {
+					return true
+				}
+				var names []string
+				ast.Inspect(gs, func(m ast.Node) bool {
+					if call, ok := m.(*ast.CallExpr); ok {
+						if name, bad := lexicalModelCall(call); bad {
+							names = append(names, name)
+						}
+					}
+					return true
+				})
+				if len(names) > 0 && !fnTimed && !callsContextTimeout(gs) {
+					t.Errorf("%s: goroutine calling %s has no context.WithTimeout or WithDeadline; give the model call its own deadline",
+						f.rel, strings.Join(names, ", "))
+				}
+				return true
+			})
+		}
+	})
+}

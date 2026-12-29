@@ -635,6 +635,7 @@ func TestHandoverWritesChatFolderAndSharedCopy(t *testing.T) {
 	}
 	sendTurn(t, tt, a, "/handover")
 	own := filepath.Join(wsDir, handoverName)
+	waitHandoverNotice(t, tt, a, own)
 	raw, err := os.ReadFile(own)
 	if err != nil {
 		t.Fatalf("/handover did not write handover.md in the chat folder: %v (notice %q)", err, lastReplyText(a))

@@ -219,9 +219,9 @@ func TestSearchArchiveAfterCompaction(t *testing.T) {
 	}
 }
 
-// TestSearchPrunedOutputsOnlyWithTools checks that saved pruned tool
-// outputs are searched only with --tools, while journal.jsonl is not.
-func TestSearchPrunedOutputsOnlyWithTools(t *testing.T) {
+// TestSearchNeverMatchesSavedOutputs checks that saved pruned tool outputs
+// and journal.jsonl are never searched, with or without --all.
+func TestSearchNeverMatchesSavedOutputs(t *testing.T) {
 	isolateProfile(t)
 	a, _ := searchWindow(t)
 	now := time.Now()
@@ -231,16 +231,11 @@ func TestSearchPrunedOutputsOnlyWithTools(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "outputs", "pruned-c1.txt"), "zebra saved output\n")
 	writeTestFile(t, filepath.Join(dir, "journal.jsonl"), `{"detail":"zebra journal entry"}`+"\n")
 
-	hits, _, err := a.searchChats("zebra", searchOptions{})
-	if err != nil || len(hits) != 0 {
-		t.Fatalf("default search = %+v err %v, want no output/journal matches", hits, err)
-	}
-	hits, _, err = a.searchChats("zebra", searchOptions{tools: true})
-	if err != nil || len(hits) != 1 || !hits[0].output {
-		t.Fatalf("search --tools = %+v err %v, want one saved-output hit", hits, err)
-	}
-	if line := searchHitLine(hits[0]); !strings.Contains(line, "saved output") || !strings.Contains(line, "zebra") {
-		t.Fatalf("output hit line = %q", line)
+	for _, opt := range []searchOptions{{}, {all: true}} {
+		hits, _, err := a.searchChats("zebra", opt)
+		if err != nil || len(hits) != 0 {
+			t.Fatalf("search %+v = %+v err %v, want no output/journal matches", opt, hits, err)
+		}
 	}
 }
 

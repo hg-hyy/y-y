@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"yy/internal/remote"
+	"yy/internal/remoteclient"
 	"yy/internal/transcript"
 )
 
@@ -69,5 +70,47 @@ func TestSessionsPollFindsDesktopChat(t *testing.T) {
 	})
 	if a.status.Peek() != "" {
 		t.Fatalf("a quiet poll left a status: %q", a.status.Peek())
+	}
+}
+
+// TestTranscriptHidesCompactionSummary checks the phone's chat lines never
+// carry the compaction summary or its archive pointer: the transcript
+// parsing drops them, so the chat shows only what was said.
+func TestTranscriptHidesCompactionSummary(t *testing.T) {
+	raw := "user: 开始\n" +
+		"assistant: [Summary]\n## Goal\nsecret plan\n\n<compaction_archives>\nOlder messages removed from this chat are archived at:\n- /tmp/archive.md\n</compaction_archives>\n" +
+		"assistant: 完成\n"
+	lines := linesFromMessages(remoteclient.ParseMessages(raw))
+	if len(lines) != 2 || lines[0].kind != "user" || lines[0].text != "开始" || lines[1].kind != "yy" || lines[1].text != "完成" {
+		t.Fatalf("lines = %+v, want only the typed message and the reply", lines)
+	}
+}
+
+// TestMergeTranscriptLinesKeepsArtifacts checks a transcript reload keeps
+// the tool steps and artifact cards already on screen instead of wiping
+// them with the text-only transcript.
+func TestMergeTranscriptLinesKeepsArtifacts(t *testing.T) {
+	old := []chatLine{
+		{kind: "user", text: "写文件"},
+		{kind: "tool", text: "✓ 写文件", callID: "c1", done: true},
+		{kind: "yy", text: "正在写"},
+		{kind: "artifact", text: "a.md", path: "a.md", name: "a.md", action: "Created"},
+		{kind: "yy", text: "完成"},
+	}
+	fresh := []chatLine{
+		{kind: "user", text: "写文件"},
+		{kind: "yy", text: "完成"},
+	}
+	got := mergeTranscriptLines(old, fresh)
+	if len(got) != 4 {
+		t.Fatalf("merged lines = %+v, want the fresh text plus the tool and artifact", got)
+	}
+	if got[0].kind != "user" || got[1].kind != "tool" || got[1].callID != "c1" || got[2].kind != "yy" || got[2].text != "完成" || got[3].kind != "artifact" || got[3].path != "a.md" {
+		t.Fatalf("merged lines = %+v", got)
+	}
+	// Without any kept line the fresh transcript replaces the old one.
+	plain := mergeTranscriptLines([]chatLine{{kind: "yy", text: "旧"}}, fresh)
+	if len(plain) != 2 || plain[0].text != "写文件" || plain[1].text != "完成" {
+		t.Fatalf("plain reload = %+v", plain)
 	}
 }

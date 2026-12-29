@@ -196,16 +196,17 @@ func turnNumbers(items []*message.Message, metaTurn int) []int {
 }
 
 // searchHitLine is how one match reads in the panel: the chat's title, the
-// turn (or title/output kind) it is in and the text around the words.
+// turn (or title kind) it is in and the text around the words.
 func searchHitLine(h searchHit) string {
 	head := h.title
 	switch {
 	case h.titleHit:
 		head += " · " + tr("title", "标题")
-	case h.output:
-		head += " · " + tr("saved output", "保存的输出")
 	default:
 		head += " · " + fmt.Sprintf(tr("turn %d", "第 %d 轮"), h.turn)
+		if h.artifact {
+			head += " · " + tr("artifact", "产物")
+		}
 		if h.archived {
 			head += " · " + tr("archived", "已压缩")
 		}
