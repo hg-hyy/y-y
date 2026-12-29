@@ -502,6 +502,126 @@ func TestChatSwitchIsFastWithManyChats(t *testing.T) {
 		others+1, bestRefresh, bestProject, bestOpen, bestFrame)
 }
 
+// TestChatSwitchFrame120Hz is the 120Hz gate for switching chats with a
+// long chat open and many chats in the sidebar: the switch and the frame
+// after it must each fit one 120Hz refresh (best of five), so a sidebar
+// ordering or render that reads disk or re-shapes rows cannot come back.
+func TestChatSwitchFrame120Hz(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+
+	const others = 150
+	now := time.Now()
+	for i := 0; i < others; i++ {
+		writeSearchSession(t, fmt.Sprintf("s-hz-%03d", i), fmt.Sprintf("Hz chat %03d", i), false,
+			now.Add(-time.Duration(i+1)*time.Minute), 1,
+			`{"role":"user","contents":[{"type":"text","text":"hello"}]}`)
+	}
+	long := a.newConversation()
+	writeLongChat(t, long.sid, 24)
+	a.restoreSessions()
+	p := a.newProject("Hz project", t.TempDir())
+	var cl, cs *conversation
+	for _, c := range a.convs.Peek() {
+		switch {
+		case c.sid == long.sid:
+			c.proj = p.id
+			cl = c
+		case strings.HasPrefix(c.sid, "s-hz-") && cs == nil && c.proj == 0:
+			// A chat outside the project: switching to it crosses projects
+			// and refreshes the whole sidebar, the path that once read one
+			// meta.json per chat on every switch.
+			cs = c
+		}
+	}
+	if cl == nil || cs == nil {
+		t.Fatalf("restored chats not found: long=%v small=%v", cl, cs)
+	}
+	a.refreshChats()
+	// Warm both chats so the gate measures the warm switch, not the first
+	// read of a transcript (the cold open is its own case).
+	a.openConversationNow(cl)
+	tt.Frame()
+	a.openConversationNow(cs)
+	tt.Frame()
+	if got := len(a.turns.Peek()); got == 0 {
+		t.Fatal("the long chat opened with no turns")
+	}
+
+	bestOpen, bestFrame := time.Hour, time.Hour
+	for i := 0; i < 5; i++ {
+		start := time.Now()
+		a.openConversationNow(cl)
+		open := time.Since(start)
+		start = time.Now()
+		tt.Frame()
+		frame := time.Since(start)
+		if open < bestOpen {
+			bestOpen = open
+		}
+		if frame < bestFrame {
+			bestFrame = frame
+		}
+		a.openConversationNow(cs)
+		tt.Frame()
+	}
+	a.openConversationNow(cl)
+	tt.Frame()
+	if a.projID.Peek() != p.id {
+		t.Fatalf("after switching back the window is in project %d, want %d", a.projID.Peek(), p.id)
+	}
+	hard := frame120
+	if raceEnabled {
+		hard *= 10
+	}
+	if bestOpen > hard {
+		t.Fatalf("switching into a warm 24-turn chat across projects with %d other chats took %v, want under %v (120Hz)", others, bestOpen, hard)
+	}
+	if bestFrame > hard {
+		t.Fatalf("frame after the switch took %v, want under %v (120Hz)", bestFrame, hard)
+	}
+	t.Logf("120Hz switch (%d chats, 24 turns): open %s, frame %s (target %s)", others+1, bestOpen, bestFrame, frameTarget)
+}
+
+// TestLongChatScrollFramesUnder120Hz scrolls a 240-turn chat and checks each
+// scroll's frame stays inside one 120Hz refresh: the virtual list must lay
+// out only the rows that come into view.
+func TestLongChatScrollFramesUnder120Hz(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	for i := 0; i < 120; i++ {
+		u := a.newTurn(true)
+		u.text.Set(fmt.Sprintf("question %d: %s", i, "some repeated words to make the message realistic"))
+		r := a.newTurn(false)
+		r.text.Set(fmt.Sprintf("answer %d: %s", i, "a reasonably long answer that wraps over a few lines in the thread"))
+		r.done.Set(true)
+	}
+	tt.Frame()
+	at := ui.Point{X: 560, Y: 400}
+	worst := time.Duration(0)
+	for i := 0; i < 12; i++ {
+		start := time.Now()
+		tt.Scroll(at, 0, -240)
+		if d := time.Since(start); d > worst {
+			worst = d
+		}
+	}
+	hard := frame120
+	if raceEnabled {
+		hard *= 10
+	}
+	if worst > hard {
+		t.Fatalf("worst scroll frame of a 240-turn chat took %v, want under %v (120Hz)", worst, hard)
+	}
+	t.Logf("240-turn scroll worst frame: %s (target %s)", worst, frameTarget)
+}
+
 // TestSwitchingChatsDoesNotBlockOnAStalledTurn is the runtime UI-thread
 // watchdog for the switch path: while one chat's model call is held open by
 // the server, opening another chat and drawing a frame must return at once.
