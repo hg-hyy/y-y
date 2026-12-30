@@ -51,15 +51,15 @@ func (a *app) settingsRemote() {
 		ui.Text(tr("Off by default. A non-loopback address needs a certificate; a self-signed one is generated under ~/.yy/remote when none is given.",
 			"默认关闭。非环回地址必须带证书；不填证书时在 ~/.yy/remote 自动生成自签证书。")).
 			Style(s.FontSize(11.5), s.TextColor(fgFaint))
-		a.modelText(tr("Listen address", "监听地址"), tr("host:port · default 0.0.0.0:8765 (phones on the LAN can connect)", "主机:端口 · 默认 0.0.0.0:8765（同一局域网的手机可直连）"), a.fRemoteListen, defaultRemoteListen, false)
+		a.modelText(tr("Listen address", "监听地址"), tr("host:port · default 0.0.0.0:8788 (phones on the LAN can connect)", "主机:端口 · 默认 0.0.0.0:8788（同一局域网的手机可直连）"), a.fRemoteListen, defaultRemoteListen, false)
 		ui.Dynamic(func() {
 			listen := strings.TrimSpace(a.fRemoteListen.Get())
 			if listen == "" {
 				listen = defaultRemoteListen
 			}
 			if remote.IsLoopbackListen(listen) && strings.TrimSpace(a.fRemoteRelayURL.Get()) == "" {
-				ui.Text(tr("Loopback only: a phone cannot reach 127.0.0.1; set the listen address to 0.0.0.0:8765 or this computer's LAN IP.",
-					"仅监听本机回环：手机无法连接 127.0.0.1；请把监听地址改为 0.0.0.0:8765 或本机局域网 IP。")).
+				ui.Text(tr("Loopback only: a phone cannot reach 127.0.0.1; set the listen address to 0.0.0.0:8788 or this computer's LAN IP.",
+					"仅监听本机回环：手机无法连接 127.0.0.1；请把监听地址改为 0.0.0.0:8788 或本机局域网 IP。")).
 					Style(s.FontSize(11.5), s.TextColor(fgDanger))
 			}
 		})
@@ -279,7 +279,7 @@ func localIPv4s() []string {
 	return out
 }
 
-// remoteListenPort is the port of the listen field (8765 when unset or
+// remoteListenPort is the port of the listen field (8788 when unset or
 // unparseable), used for the firewall rule.
 func (a *app) remoteListenPort() int {
 	listen := strings.TrimSpace(a.fRemoteListen.Peek())
@@ -291,7 +291,7 @@ func (a *app) remoteListenPort() int {
 			return n
 		}
 	}
-	return 8765
+	return 8788
 }
 
 // addRemoteFirewallRule adds the inbound rule for the remote port (private

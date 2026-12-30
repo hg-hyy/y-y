@@ -37,11 +37,16 @@ func explainDesktop(name, argsJSON string) *Prohibition {
 		if json.Unmarshal([]byte(argsJSON), &in) != nil {
 			return nil
 		}
-		if strings.EqualFold(strings.TrimSpace(in.Action), "kill") && in.PID > 0 && in.PID <= 4 {
-			return &Prohibition{
-				Code:        "DESKTOP_PROTECTED_PROCESS",
-				Reason:      "PID 4 是 Windows 系统内核进程，结束它会导致系统崩溃，无论谁批准都不能结束。",
-				Alternative: "请用 desktop_procs list 确认目标进程；核心系统进程只能由用户自行处理。",
+		if strings.EqualFold(strings.TrimSpace(in.Action), "kill") && in.PID > 0 {
+			if in.PID <= 4 {
+				return &Prohibition{
+					Code:        "DESKTOP_PROTECTED_PROCESS",
+					Reason:      "PID 4 是 Windows 系统内核进程，结束它会导致系统崩溃，无论谁批准都不能结束。",
+					Alternative: "请用 desktop_procs list 确认目标进程；核心系统进程只能由用户自行处理。",
+				}
+			}
+			if in.PID == currentSelfProcess().pid {
+				return selfKillRefusal()
 			}
 		}
 		return nil

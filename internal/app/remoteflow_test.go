@@ -456,8 +456,8 @@ func TestRemoteSettingsCertAndFirewall(t *testing.T) {
 	if a.fRemoteTLSCert.Peek() != `C:\certs\yy.crt` || a.fRemoteTLSKey.Peek() != `C:\certs\yy.key` {
 		t.Fatalf("reopened card = %q / %q", a.fRemoteTLSCert.Peek(), a.fRemoteTLSKey.Peek())
 	}
-	cmd := platform.FirewallRuleCommand(8765)
-	for _, want := range []string{"advfirewall", "dir=in", "action=allow", "protocol=TCP", "localport=8765", "profile=private", "remoteip=localsubnet"} {
+	cmd := platform.FirewallRuleCommand(8788)
+	for _, want := range []string{"advfirewall", "dir=in", "action=allow", "protocol=TCP", "localport=8788", "profile=private", "remoteip=localsubnet"} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("firewall command %q lacks %q", cmd, want)
 		}

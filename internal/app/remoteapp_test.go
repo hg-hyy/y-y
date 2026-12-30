@@ -103,7 +103,7 @@ func TestRemoteDefaultOffAndToggle(t *testing.T) {
 	if a.cfg.Remote.enabled() || a.remoteServer() != nil {
 		t.Fatal("remote access is on by default")
 	}
-	if a.cfg.Remote.listen() != "0.0.0.0:8765" {
+	if a.cfg.Remote.listen() != "0.0.0.0:8788" {
 		t.Fatalf("default listen = %q", a.cfg.Remote.listen())
 	}
 	enableRemote(t, a, "127.0.0.1:0")

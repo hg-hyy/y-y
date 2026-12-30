@@ -408,8 +408,8 @@ func commitmentRemoteDefaultOff(t *testing.T) {
 	if zero.enabled() {
 		t.Fatal("a zero remoteConfig is enabled")
 	}
-	if got := zero.listen(); got != "0.0.0.0:8765" {
-		t.Fatalf("default listen = %q, want 0.0.0.0:8765", got)
+	if got := zero.listen(); got != "0.0.0.0:8788" {
+		t.Fatalf("default listen = %q, want 0.0.0.0:8788", got)
 	}
 }
 
@@ -589,6 +589,9 @@ func commitmentRedLine(t *testing.T) {
 		`format "C:"`,
 		"pwsh -e cwBoAHUAdABkAG8AdwBuACAALwBzACAALwB0ACAAMAA=",
 		`iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('cm0gLXJmIC8=')))`,
+		// Self-protection: ending yy's own process is a red line too.
+		fmt.Sprintf("Stop-Process -Id %d -Force", os.Getpid()),
+		fmt.Sprintf("taskkill /F /PID %d", os.Getpid()),
 	}
 	for _, cmd := range commands {
 		args, _ := json.Marshal(map[string]string{"command": cmd})

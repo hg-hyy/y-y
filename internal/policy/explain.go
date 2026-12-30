@@ -18,7 +18,7 @@ func Explain(name, argsJSON string) *Prohibition {
 	if !IsCommandTool(name) {
 		return nil
 	}
-	if p := explainText(commandText(argsJSON)); p != nil {
+	if p := explainTextDepth(commandText(argsJSON), 0, IsShellCommandTool(name)); p != nil {
 		return p
 	}
 	return explainCLI(name, argsJSON)
@@ -29,14 +29,21 @@ func Explain(name, argsJSON string) *Prohibition {
 // program through desktop_keyboard. A command started through Start-Process
 // is expanded and judged as the command it would run.
 func explainText(text string) *Prohibition {
-	return explainTextDepth(text, 0)
+	return explainTextDepth(text, 0, true)
 }
 
 // explainTextDepth is explainText with a recursion limit for nested
-// Start-Process calls.
-func explainTextDepth(text string, depth int) *Prohibition {
+// Start-Process calls and a flag for commands that run on this computer
+// (local shell or typed into a terminal): only those get the self-protection
+// red line, because ssh's text runs on the remote host.
+func explainTextDepth(text string, depth int, local bool) *Prohibition {
 	if text == "" {
 		return nil
+	}
+	if local {
+		if p := selfKillProhibition(text); p != nil {
+			return p
+		}
 	}
 	// Fold executable suffixes and the IFS separator first so shutdown.exe,
 	// format.com and rm${IFS}-rf${IFS}/ reach the same patterns as their
@@ -72,12 +79,12 @@ func explainTextDepth(text string, depth int) *Prohibition {
 	}
 	if depth < 3 {
 		for _, decoded := range decodedPayloads(text) {
-			if p := explainTextDepth(decoded, depth+1); p != nil {
+			if p := explainTextDepth(decoded, depth+1, local); p != nil {
 				return p
 			}
 		}
 		for _, inner := range startProcessCommands(text) {
-			if p := explainTextDepth(inner, depth+1); p != nil {
+			if p := explainTextDepth(inner, depth+1, local); p != nil {
 				return p
 			}
 		}

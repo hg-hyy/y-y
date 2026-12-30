@@ -10,21 +10,29 @@ import (
 // network can reach it. Remote access itself stays off by default; a fresh
 // config only listens after the person turns it on. A loopback address is
 // still allowed when typed on purpose (this computer only, or through the
-// relay).
-const defaultRemoteListen = "0.0.0.0:8765"
+// relay). The port is 8788, clear of the common 8765 dev/demo server port
+// (a walkthrough on 8765 cannot collide with yy's own listener again).
+const defaultRemoteListen = "0.0.0.0:8788"
 
 // legacyRemoteListen is the loopback default older versions filled in and
 // saved; loadConfig treats it as unset so the pairing QR stops pointing the
 // phone at its own loopback.
 const legacyRemoteListen = "127.0.0.1:8765"
 
-// migrateRemoteListen clears the old default loopback listen address saved by
-// older versions: a pairing QR code built from it sent the phone to its own
-// 127.0.0.1 and the phone refused the connection. A loopback address picked on
-// purpose on another port is left alone. It reports whether config.json has to
-// be rewritten.
+// legacyDefaultRemoteListen is the all-interfaces default earlier versions
+// saved into config.json when the remote card was saved. It clears to unset
+// so those configs move to the current default port.
+const legacyDefaultRemoteListen = "0.0.0.0:8765"
+
+// migrateRemoteListen clears the old listen addresses saved by older
+// versions: the 127.0.0.1:8765 loopback default (a pairing QR built from it
+// sent the phone to its own loopback) and the 0.0.0.0:8765 all-interfaces
+// default (it moved to port 8788). A loopback or other address picked on
+// purpose on another port is left alone. It reports whether config.json has
+// to be rewritten.
 func migrateRemoteListen(cfg *config, rewrite bool) bool {
-	if strings.TrimSpace(cfg.Remote.Listen) == legacyRemoteListen {
+	switch strings.TrimSpace(cfg.Remote.Listen) {
+	case legacyRemoteListen, legacyDefaultRemoteListen:
 		cfg.Remote.Listen = ""
 		return true
 	}
@@ -35,7 +43,7 @@ func migrateRemoteListen(cfg *config, rewrite bool) bool {
 // listen address needs a certificate or the auto-generated self-signed one.
 type remoteConfig struct {
 	Enabled *bool `json:"enabled,omitempty"`
-	// Listen is host:port; empty means 0.0.0.0:8765.
+	// Listen is host:port; empty means 0.0.0.0:8788.
 	Listen string `json:"listen,omitempty"`
 	// Workspace is the one folder remote chats and tools are limited to;
 	// empty means the default workspace (~/.yy/workspace).

@@ -3605,3 +3605,20 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **预算/facts**：`internal/app prod 61700→62397、test 65276→65766`；`internal/archtest test 3148→3305`；新文件 `git add -N` 后 `YY_FACTS_UPDATE=1` 刷新 `facts.md`；oracle 文件独立提交。
 - **验证**：`gofmt`/`vet` 通过；`go test ./internal/archtest -count=1` ok；新增 6 项定向测试 ok；全量 `internal/app` 首轮仅 3 处等待/偶发失败（已修）；`scripts/verify_fast.py` 见提交前；推送后第六轮 CI 为准。
 - **仍保留的同步边界（未改）**：worktree 对话框操作（`wtCreate`/`wtRemove`/`refreshWorktreeDialog`/清理/合并/丢弃）、`yy smoke` 与测试的同步 `openTablePath`/`openXlsxPath`、启动 `newApp` 的 `loadDir(homeDir())`、`revealInExplorer` 的 `os.Stat`+Shell、`expandCommand` 的技能/自定义命令解析、小文件 `openFileIn` ≤128KiB、`persistMeta` 小写入。
+
+## §247 2026-12-30 工具层自保护红线 SELF_PROCESS_KILL 与远程默认监听改 8788
+
+- **触发**：用户报告 yy 16:49 意外退出。查 `~/.yy/logs/yy.log`（16:48:57 后无 `yy dev exited`，16:49:20 重启）、`crash.log` 为空、无 WER；会话 64（`D://yy-walkthrough` 演示「第一个任务」）的模型把 8765 上 yy 自身远程服务 PID 21424 当成残留 `python http.server`，执行 `Stop-Process -Id 21424, 19184, 17616 -Force`（审计 16:49:07 放行、16:49:08 调用、sideeffects 只有 intent），强杀宿主。要求：工具层自保护拦截，并把远程监听默认端口改为 8788。
+- **自保护红线**：
+  - 新 `internal/policy/selfkill.go`（181 行）与 `selfkill_parse.go`（382 行）：`SELF_PROCESS_KILL` 拒绝码，禁止本地命令/键入文本结束 yy 自身进程。身份取 `os.Getpid()`、`os.Args[0]`/`os.Executable()` 镜像名（含/不含 `.exe`）与可执行路径。
+  - 覆盖：`Stop-Process`/`spps`/`kill` 别名（`-Id` 数字列表、`-Name` 名字或通配、位置 PID，`kill -0` 探测除外）、`taskkill`（`/PID`、`/IM`、`/FI` 的 PID/IMAGENAME）、`Get-Process` 管道到 `Stop-Process`/`kill`、`Where-Object` 名称/PID 过滤、`.Kill()`（含 `$p = Get-Process -Id N; $p.Kill()`）、无过滤 `Get-Process | Stop-Process`、WMI/CIM `Terminate`/`wmic … delete`、`.NET [Diagnostics.Process]::GetProcessById/GetProcessesByName(...).Kill()`、Unix `kill`/`pkill`/`killall`（含 `pkill -f` 路径匹配）。
+  - `explain.go`：`explainTextDepth(text, depth, local)` 增加 local 标志，本地 shell（`bash`、`bash_async`）、`desktop_keyboard` 键入与 MCP 文本检查自保护，`ssh` 文本作用于远端不检查；`-EncodedCommand`/`FromBase64String` 递归解码后同样命中。`desktop.go`：`desktop_procs` kill 在 PID ≤4 的 `DESKTOP_PROTECTED_PROCESS` 之后新增 yy 自身 PID → `SELF_PROCESS_KILL`。
+  - 允许：`Get-Process`/`tasklist`/`netstat` 等查看命令、结束其他 PID/名字（如 python/node）、`Get-Process | Where-Object Name -eq 'python' | Stop-Process`、`kill -0` 探测。
+- **远程监听端口 8788**：`remoteconfig.go` 默认 `0.0.0.0:8765` → `0.0.0.0:8788`；新增 `legacyDefaultRemoteListen = "0.0.0.0:8765"`，`migrateRemoteListen` 把旧版本保存的 `127.0.0.1:8765` 与 `0.0.0.0:8765` 默认值清空（加载后回到 8788 并重写 config.json），其它显式端口保留；`remotesettings.go` 文案与防火墙端口兜底改 8788；`docs/2026-12-19-security.md` 第 8 节默认监听文字改 `0.0.0.0:8788`，并补 `SELF_PROCESS_KILL` 说明与桌面 `desktop_procs` 自身 PID 硬拒。手机配对二维码将使用 8788，需防火墙放行 8788/TCP（旧 8765 规则不再适用）。
+- **测试与变异**：
+  - `internal/policy/selfkill_test.go` 5 项：46 条应拒命令（含事故原句）、22 条应放行命令、运行进程身份的 `Explain(bash/bash_async)` 与 `ssh` 不拦截、UTF-16LE `-EncodedCommand` 载荷、`desktop_procs`/`desktop_keyboard`。
+  - `internal/app/securitycommitments_test.go` 的 `commitmentRedLine` 增两条动态命令（`Stop-Process -Id <os.Getpid()>`、`taskkill /F /PID <os.Getpid()>`），在全部审批模式下验证 `Explain` 与 `DecideCall` 拒绝。
+  - 远程测试更新：`remoteaddr_test.go`（默认 8788、`127.0.0.1:8765` 迁移到 8788、新增已保存 `0.0.0.0:8765` 迁移、显式 `127.0.0.1:8799` 保留）、`remoteapp_test.go`、`securitycommitments_test.go` 默认监听、`remoteflow_test.go` 防火墙命令 8788。
+  - 变异验证：禁用 `selfKillProhibition` → `TestSelfKillExplainUsesRunningProcess`/`TestSelfKillEncodedPayloadRefused`/`TestSelfKillDesktopTools` FAIL；默认端口改回 8765 → 默认监听与迁移测试 FAIL；去掉 `0.0.0.0:8765` 迁移分支 → 迁移测试 FAIL。
+- **预算/facts**：`internal/app prod 62397→62405、test 65766→65785`；`internal/policy prod 5371→5943、test 2605→2796`；新文件 `git add -N` 后刷新 facts。
+- **验证**：`gofmt -l cmd internal` 无输出；`go vet ./...` 通过；`go test ./internal/archtest -count=1` ok；`internal/policy`、`internal/approval`、`internal/toolsurface` ok；定向 `internal/app` 安全承诺/远程测试 ok；全量 `internal/app -count=1` ok 693.3s；`python -B scripts/verify_fast.py` ok（19 checks）。
