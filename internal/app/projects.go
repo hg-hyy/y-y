@@ -324,7 +324,9 @@ func (a *app) followProject() {
 	if dir == "" || a.dirPath.Peek() == dir {
 		return
 	}
-	a.loadDir(dir)
+	// The folder's entries are read off the window's thread: switching chats
+	// must not wait for a directory scan.
+	a.requestDir(dir)
 }
 
 // showFiles brings the panel up on the explorer.

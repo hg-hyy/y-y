@@ -430,6 +430,78 @@ func callsOnTheWindowThread(body ast.Node, fn func(*ast.CallExpr)) {
 	})
 }
 
+// TestOpenPathExplorerNeverBlocks: following the chat into its project
+// (followProject, run by openConversationNow) must not read the folder on
+// the window's thread; requestDir scans in a goroutine and lands through
+// post. loadDir stays for explicit folder clicks and startup.
+func TestOpenPathExplorerNeverBlocks(t *testing.T) {
+	methods, funcs := appFuncs(t)
+	root := methods["followProject"]
+	if root == nil {
+		t.Fatal("app.followProject was not found in internal/app")
+	}
+	type item struct {
+		fn   *appFunc
+		path string
+	}
+	seen := map[*ast.FuncDecl]bool{root.decl: true}
+	queue := []item{{fn: root, path: "followProject"}}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		callsOnTheWindowThread(cur.fn.decl.Body, func(call *ast.CallExpr) {
+			blocked := false
+			switch callee := call.Fun.(type) {
+			case *ast.Ident:
+				if callee.Name == "scanDir" || callee.Name == "loadDir" {
+					t.Errorf("%s: %s runs on the window's thread; scan the folder in requestDir's goroutine", cur.path, callee.Name)
+					blocked = true
+				}
+			case *ast.SelectorExpr:
+				if callee.Sel.Name == "scanDir" || callee.Sel.Name == "loadDir" {
+					t.Errorf("%s: %s runs on the window's thread; scan the folder in requestDir's goroutine", cur.path, callee.Sel.Name)
+					blocked = true
+				}
+			}
+			if blocked {
+				return
+			}
+			if name, bad := isBlockingWindowCall(call); bad {
+				t.Errorf("%s: %s runs on the window's thread and can block the explorer follow", cur.path, name)
+				return
+			}
+			switch callee := call.Fun.(type) {
+			case *ast.Ident:
+				if callee.Name == "defaultWorkspace" {
+					// Cached per window and made once on first use; not part of
+					// the folder follow's scan.
+					return
+				}
+				next := funcs[callee.Name]
+				if next == nil || seen[next.decl] {
+					return
+				}
+				seen[next.decl] = true
+				queue = append(queue, item{fn: next, path: cur.path + " -> " + callee.Name})
+			case *ast.SelectorExpr:
+				id, ok := callee.X.(*ast.Ident)
+				if !ok || cur.fn.recv == "" || id.Name != cur.fn.recv {
+					return
+				}
+				if callee.Sel.Name == "defaultWorkspace" {
+					return
+				}
+				next := methods[callee.Sel.Name]
+				if next == nil || seen[next.decl] {
+					return
+				}
+				seen[next.decl] = true
+				queue = append(queue, item{fn: next, path: cur.path + " -> " + callee.Sel.Name})
+			}
+		})
+	}
+}
+
 // TestSidebarEvaluatesProjectChatsOncePerRender: the project group's empty
 // check used to call visibleProjectChats and its list called it again, so
 // every sidebar frame sorted the project's chats and read their meta twice.

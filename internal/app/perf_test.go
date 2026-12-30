@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -894,6 +895,148 @@ func TestColdOpenStaleHydrateDropped(t *testing.T) {
 		t.Fatal("switching back reread the long chat's transcript")
 	}
 	waitTurns(t, tt, a, 48)
+}
+
+// waitExplorer pumps frames until the explorer lists an entry by name.
+func waitExplorer(t *testing.T, tt *ui.Tester, a *app, want string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		for _, e := range a.entries.Peek() {
+			if e.name == want {
+				return
+			}
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("explorer never listed %q (dir %q, note %q)", want, a.dirPath.Peek(), a.dirNote.Peek())
+		}
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// slowReadDir replaces the explorer's directory reader: a path whose base
+// matches slow gets held for the delay, and every call is counted so the
+// test waits for in-flight scans before restoring the real reader.
+func slowReadDir(t *testing.T, slow string, delay time.Duration) {
+	t.Helper()
+	orig := readDir
+	var mu sync.Mutex
+	inFlight := 0
+	readDir = func(path string) ([]os.DirEntry, error) {
+		mu.Lock()
+		inFlight++
+		mu.Unlock()
+		if filepath.Base(path) == slow {
+			time.Sleep(delay)
+		}
+		out, err := orig(path)
+		mu.Lock()
+		inFlight--
+		mu.Unlock()
+		return out, err
+	}
+	t.Cleanup(func() {
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			mu.Lock()
+			n := inFlight
+			mu.Unlock()
+			if n == 0 {
+				break
+			}
+			if !time.Now().Before(deadline) {
+				t.Errorf("an explorer scan was still in flight when the test ended")
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		readDir = orig
+	})
+}
+
+// TestOpenChatDoesNotBlockOnSlowExplorerScan: following a chat into a
+// project with a slow folder scan must not stall the switch or the frame
+// that follows; the entries arrive later.
+func TestOpenChatDoesNotBlockOnSlowExplorerScan(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	dirA, dirB := t.TempDir(), t.TempDir()
+	writeTestFile(t, filepath.Join(dirA, "alpha.txt"), "a")
+	writeTestFile(t, filepath.Join(dirB, "beta.txt"), "b")
+	pA := a.newProject("Alpha", dirA)
+	pB := a.newProject("Beta", dirB)
+	cA := a.newConversation()
+	cA.proj = pA.id
+	cB := a.newConversation()
+	cB.proj = pB.id
+	a.refreshChats()
+	a.openConversationNow(cA)
+	waitExplorer(t, tt, a, "alpha.txt")
+	slowReadDir(t, filepath.Base(dirB), 200*time.Millisecond)
+
+	hard := frame120
+	if raceEnabled {
+		hard *= 10
+	}
+	start := time.Now()
+	a.openConversationNow(cB)
+	open := time.Since(start)
+	start = time.Now()
+	tt.Frame()
+	frame := time.Since(start)
+	if open > hard {
+		t.Fatalf("opening a chat in a project with a slow folder scan took %v, want under %v (120Hz)", open, hard)
+	}
+	if frame > hard {
+		t.Fatalf("frame after the switch took %v, want under %v (120Hz)", frame, hard)
+	}
+	waitExplorer(t, tt, a, "beta.txt")
+	if got := a.dirPath.Peek(); got != dirB {
+		t.Fatalf("explorer shows %q, want %q", got, dirB)
+	}
+	t.Logf("slow explorer scan: open %s, frame %s", open, frame)
+}
+
+// TestExplorerScanDropsStaleResult: a slow scan of one folder landing after
+// a fast scan of another must not replace the folder on show.
+func TestExplorerScanDropsStaleResult(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	dirSlow, dirFast := t.TempDir(), t.TempDir()
+	writeTestFile(t, filepath.Join(dirSlow, "slow.txt"), "s")
+	writeTestFile(t, filepath.Join(dirFast, "fast.txt"), "f")
+	slowReadDir(t, filepath.Base(dirSlow), 200*time.Millisecond)
+
+	a.requestDir(dirSlow)
+	a.requestDir(dirFast)
+	waitExplorer(t, tt, a, "fast.txt")
+	// Wait past the slow scan's landing, pumping frames so its post runs.
+	deadline := time.Now().Add(600 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := a.dirPath.Peek(); got != dirFast {
+		t.Fatalf("explorer shows %q after the stale scan landed, want %q", got, dirFast)
+	}
+	for _, e := range a.entries.Peek() {
+		if e.name == "slow.txt" {
+			t.Fatalf("stale scan replaced the entries: %+v", a.entries.Peek())
+		}
+	}
+	for _, e := range a.entries.Peek() {
+		if e.name == "fast.txt" {
+			return
+		}
+	}
+	t.Fatalf("fast folder entries missing: %+v", a.entries.Peek())
 }
 
 // TestSwitchingChatsDoesNotBlockOnAStalledTurn is the runtime UI-thread

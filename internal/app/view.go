@@ -306,10 +306,12 @@ type app struct {
 	previewID string
 	previewPg *mygo.Page
 
-	// The folder the explorer shows, and its entries.
+	// The folder the explorer shows, and its entries. dirSeq tells which
+	// read a folder has: a scan that lands after a newer request is dropped.
 	dirPath *ui.Signal[string]
 	entries *ui.Signal[[]fsEntry]
 	dirNote *ui.Signal[string]
+	dirSeq  int
 
 	// The terminal panel: the terminals open, the one on show, what went
 	// wrong starting one, and the terminal to give the keyboard to when

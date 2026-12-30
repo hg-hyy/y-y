@@ -123,13 +123,18 @@ func (a *app) revealInExplorer(path string) {
 	}
 }
 
-// loadDir reads a folder into the explorer.
-func (a *app) loadDir(path string) {
+// readDir is os.ReadDir for the explorer's scans; a test replaces it to
+// hold a scan open or make it fail.
+var readDir = os.ReadDir
+
+// scanDir reads a folder into sorted explorer entries: folders first, then
+// both by name. It touches only the folder and its entries, so requestDir
+// runs it off the window's thread.
+func scanDir(path string) ([]fsEntry, error) {
 	path = filepath.Clean(path)
-	ents, err := os.ReadDir(path)
+	ents, err := readDir(path)
 	if err != nil {
-		a.dirNote.Set(err.Error())
-		return
+		return nil, err
 	}
 	out := make([]fsEntry, 0, len(ents))
 	for _, ent := range ents {
@@ -148,9 +153,50 @@ func (a *app) loadDir(path string) {
 		}
 		return strings.ToLower(out[i].name) < strings.ToLower(out[j].name)
 	})
+	return out, nil
+}
+
+// applyDir shows a folder's scan unless a newer request replaced it. A
+// failed scan keeps the previous folder and its entries and only notes the
+// error, as a plain read did.
+func (a *app) applyDir(path, prev string, seq int, out []fsEntry, err error) {
+	if seq != a.dirSeq {
+		return
+	}
+	if err != nil {
+		a.dirPath.Set(prev)
+		a.dirNote.Set(err.Error())
+		return
+	}
 	a.dirPath.Set(path)
 	a.dirNote.Set("")
 	a.entries.Set(out)
+}
+
+// loadDir reads a folder into the explorer on the window's thread.
+func (a *app) loadDir(path string) {
+	path = filepath.Clean(path)
+	prev := a.dirPath.Peek()
+	a.dirSeq++
+	seq := a.dirSeq
+	out, err := scanDir(path)
+	a.applyDir(path, prev, seq, out, err)
+}
+
+// requestDir shows a folder in the explorer without reading it on the
+// window's thread: the folder is shown at once, its scan runs in a
+// goroutine and lands through post while no newer request replaced it.
+func (a *app) requestDir(path string) {
+	path = filepath.Clean(path)
+	prev := a.dirPath.Peek()
+	a.dirSeq++
+	seq := a.dirSeq
+	a.dirPath.Set(path)
+	a.dirNote.Set("")
+	go func() {
+		out, err := scanDir(path)
+		a.post(func() { a.applyDir(path, prev, seq, out, err) })
+	}()
 }
 
 // shortDir is the folder on show, with the home folder as "~".
