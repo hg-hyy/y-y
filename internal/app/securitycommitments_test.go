@@ -797,8 +797,7 @@ func commitmentWorktreeMerge(t *testing.T) {
 	// project folder as it was.
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
-	a.setDiffSource(gitDiffSelection{src: srcWorktreeBase})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcWorktreeBase})
 	if err := tt.Click(mergeTargetLabel(c)); err != nil {
 		t.Fatalf("click the merge action: %v", err)
 	}
@@ -949,8 +948,7 @@ func commitmentHunkUndo(t *testing.T) {
 
 	// A git source is refused with a notice and nothing changes: only the
 	// chat's own changes can have a hunk undone.
-	a.setDiffSource(gitDiffSelection{src: srcUnstaged})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcUnstaged})
 	a.revertDiffHunk(0)
 	tt.Frame()
 	if data, err := os.ReadFile(note); err != nil || string(data) != after {
@@ -959,8 +957,7 @@ func commitmentHunkUndo(t *testing.T) {
 	if !tt.HasText("Undo hunk works only on this chat's own changes.") {
 		t.Fatalf("no git-source refusal: %q", tt.Texts())
 	}
-	a.setDiffSource(gitDiffSelection{})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{})
 	d := a.diffState
 	if d == nil {
 		t.Fatal("no diff viewer")

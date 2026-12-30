@@ -145,7 +145,10 @@ func worktreeOffRefusal(dir, branch string, unmerged, dirty int) string {
 // feature, origin/main); remote HEAD symrefs are left out and the list
 // stops at 50. It reads local refs only and never fetches; a folder that
 // is not a repository gives an empty list.
-func worktreeBases(root string) []string {
+// worktreeBases lists the branches of the repository at root, local then
+// remote (at most 50). It starts git; a test replaces it to hold the call
+// open.
+var worktreeBases = func(root string) []string {
 	if strings.TrimSpace(root) == "" {
 		return nil
 	}

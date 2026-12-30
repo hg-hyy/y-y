@@ -482,10 +482,8 @@ func TestDiffDetailFitsNarrowPanel(t *testing.T) {
 	a, tt := projectApp(t, dir, baseURL)
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
-	a.setDiffSource(gitDiffSelection{src: srcUnstaged})
 	tt.Resize(minWidth, 760)
-	tt.Frame()
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcUnstaged})
 	changes := a.diffChanges.Peek()
 	if len(changes) != 1 {
 		t.Fatalf("changes = %+v, want one", changes)

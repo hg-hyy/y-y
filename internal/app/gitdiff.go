@@ -139,7 +139,9 @@ func runGitLimited(dir string, limit int, args ...string) (string, error) {
 }
 
 // isGitWorkTree reports whether dir is inside a git working tree.
-func isGitWorkTree(dir string) bool {
+// isGitWorkTree reports whether dir is inside a git work tree. It starts
+// git; a test replaces it to hold the call open.
+var isGitWorkTree = func(dir string) bool {
 	if strings.TrimSpace(dir) == "" {
 		return false
 	}
@@ -194,7 +196,15 @@ func gitDiffArgs(sel gitDiffSelection, resolvedRef string) ([]string, error) {
 // loadGitDiffChanges reads the git diff of sel in root (the chat's working
 // folder: its project or its worktree) and returns it as diffChange entries.
 // base is the branch a worktree chat started from, for srcWorktreeBase.
-func loadGitDiffChanges(root string, sel gitDiffSelection, base string) ([]diffChange, error) {
+// loadGitDiffChanges is loadGitDiffChangesIn; a test replaces it to hold a
+// git diff read open.
+var loadGitDiffChanges = loadGitDiffChangesIn
+
+// loadGitDiffChangesIn reads the git diff for sel in root: root is the chat's
+// working folder (the worktree when it works in one, else its project's git
+// root) and returns it as diffChange entries.
+// base is the branch a worktree chat started from, for srcWorktreeBase.
+func loadGitDiffChangesIn(root string, sel gitDiffSelection, base string) ([]diffChange, error) {
 	if sel.src == srcChat {
 		return nil, nil
 	}

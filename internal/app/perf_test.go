@@ -1335,6 +1335,264 @@ func TestChatSwitchPreviewFollowsOwnChat(t *testing.T) {
 	}
 }
 
+// slowDiffGit replaces the git calls the Diff source menu's facts come
+// from: each call is held for delay, and restore waits for the background
+// read to finish before putting the real functions back.
+func slowDiffGit(t *testing.T, delay time.Duration) (restore func()) {
+	t.Helper()
+	origTree, origBases := isGitWorkTree, worktreeBases
+	var mu sync.Mutex
+	inFlight := 0
+	isGitWorkTree = func(dir string) bool {
+		mu.Lock()
+		inFlight++
+		mu.Unlock()
+		defer func() {
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+		}()
+		time.Sleep(delay)
+		return origTree(dir)
+	}
+	worktreeBases = func(root string) []string {
+		mu.Lock()
+		inFlight++
+		mu.Unlock()
+		defer func() {
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+		}()
+		time.Sleep(delay)
+		return origBases(root)
+	}
+	return func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			mu.Lock()
+			n := inFlight
+			mu.Unlock()
+			if n == 0 {
+				break
+			}
+			if !time.Now().Before(deadline) {
+				t.Errorf("a slow git call was still in flight at the end of the test")
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		isGitWorkTree, worktreeBases = origTree, origBases
+	}
+}
+
+// slowGitDiffLoader holds a git diff read open, so a test can tell whether
+// the click that started it waited for it.
+func slowGitDiffLoader(t *testing.T, delay time.Duration) (restore func()) {
+	t.Helper()
+	orig := loadGitDiffChanges
+	var mu sync.Mutex
+	inFlight := 0
+	loadGitDiffChanges = func(root string, sel gitDiffSelection, base string) ([]diffChange, error) {
+		mu.Lock()
+		inFlight++
+		mu.Unlock()
+		defer func() {
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+		}()
+		time.Sleep(delay)
+		return orig(root, sel, base)
+	}
+	return func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			mu.Lock()
+			n := inFlight
+			mu.Unlock()
+			if n == 0 {
+				break
+			}
+			if !time.Now().Before(deadline) {
+				t.Errorf("a slow git diff read was still in flight at the end of the test")
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		loadGitDiffChanges = orig
+	}
+}
+
+// diffFactsReady reports whether a folder's git facts are cached and no
+// background read is still gathering them.
+func diffFactsReady(a *app, folder string) bool {
+	if _, ok := a.cachedDiffGitFacts(folder); !ok {
+		return false
+	}
+	a.diffGitFacts.mu.Lock()
+	defer a.diffGitFacts.mu.Unlock()
+	return !a.diffGitFacts.busy[folder]
+}
+
+// TestDiffSourceMenuDoesNotBlockOnGit: opening the Diff tab's source menu
+// never starts git on the window's thread. With no facts cached yet the
+// menu opens at once with the chat's own source and a checking note, and
+// the git facts land in the background for the next open.
+func TestDiffSourceMenuDoesNotBlockOnGit(t *testing.T) {
+	isolateProfile(t)
+	project := newGitDiffRepo(t)
+	writeTestFile(t, filepath.Join(project, "mod.txt"), "one\n")
+	runTestGit(t, project, "add", "-A")
+	runTestGit(t, project, "commit", "-q", "-m", "base")
+	writeTestFile(t, filepath.Join(project, "mod.txt"), "two\n")
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, tt := projectApp(t, project, baseURL)
+	a.panel.Set(true)
+	a.panelTab.Set(tabDiff)
+	tt.Frame()
+	folder, _ := a.diffGitFolderNow()
+	if _, ok := a.cachedDiffGitFacts(folder); ok {
+		t.Fatal("the test needs an empty git facts cache")
+	}
+	restore := slowDiffGit(t, 300*time.Millisecond)
+	defer restore()
+
+	start := time.Now()
+	if err := tt.Click(tr("This chat", "本次聊天")); err != nil {
+		t.Fatalf("open the source menu: %v", err)
+	}
+	open := time.Since(start)
+	tt.Frame()
+	hard := frame120
+	if raceEnabled {
+		hard *= 10
+	}
+	if open > hard {
+		t.Fatalf("opening the Diff source menu took %v with git slow, want under %v (120Hz)", open, hard)
+	}
+	if !tt.HasText(tr("Checking git…", "正在检查 git…")) {
+		t.Fatalf("the menu while git facts are pending = %q", tt.Texts())
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !diffFactsReady(a, folder) {
+		if !time.Now().Before(deadline) {
+			t.Fatal("the background git facts never landed")
+		}
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	restore()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if err := tt.Click(tr("This chat", "本次聊天")); err != nil {
+		t.Fatalf("reopen the source menu: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{
+		tr("Unstaged", "未暂存"), tr("Staged", "已暂存"),
+		tr("Against HEAD", "对 HEAD"), tr("Against branch…", "对分支…"),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("the source menu lacks %q once the facts landed: %q", want, tt.Texts())
+		}
+	}
+}
+
+// TestDiffSourceMenuUsesCachedGitFacts: the source menu lists the git
+// sources from the facts the background read cached; it does not ask git
+// again when it opens, so the repository disappearing on disk does not hide
+// the entries until the facts are refreshed.
+func TestDiffSourceMenuUsesCachedGitFacts(t *testing.T) {
+	isolateProfile(t)
+	project := newGitDiffRepo(t)
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, tt := projectApp(t, project, baseURL)
+	a.panel.Set(true)
+	a.panelTab.Set(tabDiff)
+	a.showDiff()
+	tt.Frame()
+	if err := os.RemoveAll(filepath.Join(project, ".git")); err != nil {
+		t.Fatalf("remove .git: %v", err)
+	}
+	if err := tt.Click(tr("This chat", "本次聊天")); err != nil {
+		t.Fatalf("open the source menu: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{
+		tr("Unstaged", "未暂存"), tr("Staged", "已暂存"),
+		tr("Against HEAD", "对 HEAD"), tr("Against branch…", "对分支…"),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("the source menu lacks %q from its cached facts: %q", want, tt.Texts())
+		}
+	}
+}
+
+// TestSetDiffSourceDoesNotBlockOnGit: picking a git source in the menu
+// reads the diff off the window's thread; the click and the frame after it
+// fit one 120Hz refresh while the git diff is held open, and the changes
+// land later.
+func TestSetDiffSourceDoesNotBlockOnGit(t *testing.T) {
+	isolateProfile(t)
+	project := newGitDiffRepo(t)
+	writeTestFile(t, filepath.Join(project, "mod.txt"), "one\n")
+	runTestGit(t, project, "add", "-A")
+	runTestGit(t, project, "commit", "-q", "-m", "base")
+	writeTestFile(t, filepath.Join(project, "mod.txt"), "two\n")
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	a, tt := projectApp(t, project, baseURL)
+	a.panel.Set(true)
+	a.panelTab.Set(tabDiff)
+	a.showDiff()
+	tt.Frame()
+	if err := tt.Click(tr("This chat", "本次聊天")); err != nil {
+		t.Fatalf("open the source menu: %v", err)
+	}
+	tt.Frame()
+	restore := slowGitDiffLoader(t, 300*time.Millisecond)
+	defer restore()
+	start := time.Now()
+	if err := tt.Click(tr("Unstaged", "未暂存")); err != nil {
+		t.Fatalf("click Unstaged: %v", err)
+	}
+	picked := time.Since(start)
+	tt.Frame()
+	hard := frame120
+	if raceEnabled {
+		hard *= 10
+	}
+	if picked > hard {
+		t.Fatalf("picking a git Diff source took %v with git slow, want under %v (120Hz)", picked, hard)
+	}
+	if got := a.diffGitSig().Peek().src; got != srcUnstaged {
+		t.Fatalf("source = %v, want unstaged", got)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		found := false
+		for _, c := range a.diffChanges.Peek() {
+			if c.Name == "mod.txt" {
+				found = true
+			}
+		}
+		if found {
+			break
+		}
+		if !time.Now().Before(deadline) {
+			tt.Frame()
+			t.Fatalf("the unstaged changes never landed: %+v (note %q)", a.diffChanges.Peek(), a.diffNoteSig().Peek())
+		}
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	restore()
+	if note := a.diffNoteSig().Peek(); note != "" {
+		t.Fatalf("note = %q, want none", note)
+	}
+	t.Logf("git source pick: click %s", picked)
+}
+
 // TestSwitchingChatsDoesNotBlockOnAStalledTurn is the runtime UI-thread
 // watchdog for the switch path: while one chat's model call is held open by
 // the server, opening another chat and drawing a frame must return at once.

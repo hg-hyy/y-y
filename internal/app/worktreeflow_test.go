@@ -201,8 +201,7 @@ func TestWorktreeMergeBackToBase(t *testing.T) {
 
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
-	a.setDiffSource(gitDiffSelection{src: srcWorktreeBase})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcWorktreeBase})
 	label := mergeTargetLabel(c)
 	if want := tr("Merge into ", "合并到 ") + base; label != want {
 		t.Fatalf("merge label = %q, want %q", label, want)
@@ -332,8 +331,7 @@ func TestWorktreeMergeConflictAborts(t *testing.T) {
 
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
-	a.setDiffSource(gitDiffSelection{src: srcWorktreeBase})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcWorktreeBase})
 	if err := tt.Click(mergeTargetLabel(c)); err != nil {
 		t.Fatalf("click the merge button: %v", err)
 	}
@@ -417,8 +415,7 @@ func TestWorktreeDiscardConfirm(t *testing.T) {
 
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
-	a.setDiffSource(gitDiffSelection{src: srcWorktreeBase})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcWorktreeBase})
 	if err := tt.Click(tr("Discard worktree…", "丢弃工作树…")); err != nil {
 		t.Fatalf("click the discard action: %v", err)
 	}

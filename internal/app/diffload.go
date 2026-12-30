@@ -391,6 +391,11 @@ func (a *app) refreshDiff() {
 	a.diffSeq++
 	seq := a.diffSeq
 	s := a.snapshotDiff()
+	if folder, inWorktree := s.gitFolder(); folder != "" {
+		if _, ok := a.cachedDiffGitFacts(folder); !ok {
+			a.storeDiffGitFacts(computeDiffGitFacts(folder, inWorktree))
+		}
+	}
 	list, err := loadDiffFor(s)
 	a.landDiff(seq, s, list, err)
 }
@@ -402,7 +407,10 @@ func (a *app) requestDiff() {
 	a.diffSeq++
 	seq := a.diffSeq
 	s := a.snapshotDiff()
+	folder, inWorktree := s.gitFolder()
 	go func() {
+		// Warm the source menu's git facts in the same read.
+		a.ensureDiffGitFacts(folder, inWorktree)
 		list, err := loadDiffFor(s)
 		a.post(func() { a.landDiff(seq, s, list, err) })
 	}()

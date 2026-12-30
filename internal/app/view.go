@@ -319,6 +319,9 @@ type app struct {
 	// handoverSeq tells which handover.md read is current; a read that lands
 	// after a newer one is dropped.
 	handoverSeq int
+	// diffGitFacts caches the Diff source menu's git facts per chat folder,
+	// gathered off the window's thread so opening the menu never runs git.
+	diffGitFacts diffGitFactsCache
 	// sidebarRows is set after the first frame so the window's shell draws
 	// first and the chat and project lists fill in on the next frame: a cold
 	// window with many restored chats stays within the first-frame budget.

@@ -161,6 +161,8 @@ TIMING_TESTS = (
     "TestOpenChatDoesNotBlockOnSlowExplorerScan",
     "TestOpenChatWithDiffTabDoesNotBlockOnDiffRead",
     "TestOpenFileDoesNotBlockOnSlowRead",
+    "TestDiffSourceMenuDoesNotBlockOnGit",
+    "TestSetDiffSourceDoesNotBlockOnGit",
     "TestStartupFirstFrameBudget",
     "TestTurnsFromStoreIsFast",
     "TestMiddlewareOverhead",
