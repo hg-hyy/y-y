@@ -319,6 +319,11 @@ type app struct {
 	// handoverSeq tells which handover.md read is current; a read that lands
 	// after a newer one is dropped.
 	handoverSeq int
+	// sidebarRows is set after the first frame so the window's shell draws
+	// first and the chat and project lists fill in on the next frame: a cold
+	// window with many restored chats stays within the first-frame budget.
+	sidebarRows      *ui.Signal[bool]
+	sidebarRowsArmed bool
 
 	// The terminal panel: the terminals open, the one on show, what went
 	// wrong starting one, and the terminal to give the keyboard to when
@@ -574,6 +579,13 @@ func (a *app) view() {
 	c := ui.Current()
 	a.c = c
 	a.flushPosted()
+	// The lists of chats and projects mount on the frame after this one:
+	// each row is a set of shaped texts, and a few dozen restored chats in
+	// the first frame pushed its layout past the startup budget.
+	if !a.sidebarRowsSig().Peek() && !a.sidebarRowsArmed {
+		a.sidebarRowsArmed = true
+		c.After(17*time.Millisecond, func() { a.sidebarRowsSig().Set(true) })
+	}
 	// The window is up: timed prompts can run (a headless run never starts
 	// the scheduler).
 	a.ensureScheduler()

@@ -19,6 +19,15 @@ var approvalTimeout = 10 * time.Minute
 // approvalModes are what the approval menu offers, in its order.
 var approvalModes = approval.Modes
 
+// sidebarRowsSig says whether the sidebar's chat and project rows mount:
+// false for the first frame, true from the next one.
+func (a *app) sidebarRowsSig() *ui.Signal[bool] {
+	if a.sidebarRows == nil {
+		a.sidebarRows = ui.NewSignal(false)
+	}
+	return a.sidebarRows
+}
+
 // sidebarView is the list of chats on the left. The split around it owns
 // its width and its opening and closing, so this pane only fills what it is
 // given: a header, the list that takes the room, and a foot pinned to the
@@ -107,14 +116,16 @@ func (a *app) projectsView() {
 	})
 	ui.Show(a.projectsOpen, func() {
 		groupBody(func() {
-			ui.Show(func() bool { return len(a.projects.Get()) == 0 }, func() {
-				ui.Text(tr("Add a folder to keep chats together", "添加一个文件夹来归拢聊天")).
-					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
-			}, func() {
-				ui.List(func() []*project { return a.visibleProjects(a.projects.Get()) }, func(p *project) int { return p.id }, func(p *project, _ ui.ListRow) {
-					a.projectGroup(p)
-				}).RowLabel(func(p *project) string { return p.title() }).Style(s.MinHeight(0), s.Gap(2))
-			})
+			ui.Show(a.sidebarRowsSig(), func() {
+				ui.Show(func() bool { return len(a.projects.Get()) == 0 }, func() {
+					ui.Text(tr("Add a folder to keep chats together", "添加一个文件夹来归拢聊天")).
+						Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
+				}, func() {
+					ui.List(func() []*project { return a.visibleProjects(a.projects.Get()) }, func(p *project) int { return p.id }, func(p *project, _ ui.ListRow) {
+						a.projectGroup(p)
+					}).RowLabel(func(p *project) string { return p.title() }).Style(s.MinHeight(0), s.Gap(2))
+				})
+			}, nil)
 		})
 	}, nil)
 }
@@ -137,14 +148,16 @@ func (a *app) chatsView() {
 	})
 	ui.Show(a.chatsOpen, func() {
 		groupBody(func() {
-			ui.Show(func() bool { return !a.filteringChats() && len(a.chats.Get()) == 0 }, func() {
-				ui.Text(tr("No chats outside a project yet", "项目外还没有聊天")).
-					Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
-			}, func() {
-				ui.List(func() []*conversation { return a.visibleChats(a.chats.Get()) }, func(c *conversation) int { return c.id }, func(c *conversation, _ ui.ListRow) {
-					a.convRow(c)
-				}).RowLabel(func(c *conversation) string { return convTitle(c.title.Get()) }).Style(s.MinHeight(0), s.Gap(2))
-			})
+			ui.Show(a.sidebarRowsSig(), func() {
+				ui.Show(func() bool { return !a.filteringChats() && len(a.chats.Get()) == 0 }, func() {
+					ui.Text(tr("No chats outside a project yet", "项目外还没有聊天")).
+						Style(s.FontSize(10.5), s.TextColor(fgFaint), s.Padding(2, 6), s.MaxLines(2))
+				}, func() {
+					ui.List(func() []*conversation { return a.visibleChats(a.chats.Get()) }, func(c *conversation) int { return c.id }, func(c *conversation, _ ui.ListRow) {
+						a.convRow(c)
+					}).RowLabel(func(c *conversation) string { return convTitle(c.title.Get()) }).Style(s.MinHeight(0), s.Gap(2))
+				})
+			}, nil)
 		})
 	}, nil)
 }

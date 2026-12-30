@@ -1222,6 +1222,49 @@ func TestOpenFileDoesNotBlockOnSlowRead(t *testing.T) {
 	t.Logf("large file open: open %s, frame %s", open, frame)
 }
 
+// TestStartupFirstFrameBudget: with 30 restored chats the window's first
+// frame lays out only its shell (the chat and project lists mount on the
+// next frame), keeping the first frame's layout inside its startup budget;
+// the lists are on show one frame later inside one startup refresh.
+func TestStartupFirstFrameBudget(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	now := time.Now()
+	for i := 0; i < 30; i++ {
+		writeSearchSession(t, fmt.Sprintf("s-start-%02d", i), fmt.Sprintf("Chat %02d", i), false,
+			now.Add(-time.Duration(i+1)*time.Minute), 1,
+			`{"role":"user","contents":[{"type":"text","text":"hello"}]}`)
+	}
+	a.restoreSessions()
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	// The first frame (drawn by NewTester) holds the shell only: the chat
+	// list has not mounted, and the layout stays small (546 measured / 94
+	// shaped with the list in the first frame).
+	if tt.HasText("Chat 29") {
+		t.Fatal("the chat list mounted in the first frame; it should wait for the next frame")
+	}
+	first := tt.Stats()
+	if first.Measured > 300 || first.Shaped > 48 {
+		t.Fatalf("first frame laid out %d measured / %d shaped, want at most 300 / 48", first.Measured, first.Shaped)
+	}
+	start := time.Now()
+	tt.Frame()
+	second := time.Since(start)
+	budget := 2 * frame120
+	if raceEnabled {
+		budget *= 10
+	}
+	if second > budget {
+		t.Fatalf("second frame (mounting the chat list) took %v, want under %v", second, budget)
+	}
+	if !tt.HasText("Chat 29") {
+		t.Fatalf("the chat list did not appear on the second frame: %q", tt.Texts())
+	}
+	t.Logf("startup: first frame %d measured / %d shaped, second frame %s",
+		first.Measured, first.Shaped, second)
+}
+
 // TestSwitchingChatsDoesNotBlockOnAStalledTurn is the runtime UI-thread
 // watchdog for the switch path: while one chat's model call is held open by
 // the server, opening another chat and drawing a frame must return at once.
