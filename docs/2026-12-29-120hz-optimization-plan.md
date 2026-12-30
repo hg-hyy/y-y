@@ -328,3 +328,7 @@
 ### 9.17 第三轮 CI 补测（2026-12-30，§244）
 
 - Race detector 已通过；仅 coverage ratchet 因 `internal/policy` 88.9% < 90.7% 失败（历史缺口，非本分支引入）。新增 `helper_edges_test.go` 后 policy 92.04%；`budget.txt` `internal/policy 5371 2605`。
+
+### 9.18 第四轮 CI：race 下流式分位门禁收敛（2026-12-30，§245）
+
+- 第四轮全部常规作业通过、Race 0 条竞争；仅 `-race` 下 `TestStreamingFramesUnder120Hz` 因 13 帧样本的单个 394ms 离群拉高 p95 误报。改为 p50/p95 门禁仅在非 race 下执行，race 下保留 2s 停顿门禁与最少 10 帧。

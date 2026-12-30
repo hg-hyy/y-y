@@ -3584,3 +3584,10 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   - 实测 policy 覆盖率 **92.04%**（2104/2286，需求 ≥90.7%）；`budget.txt` 上调 `internal/policy 5371 2605`（test 2363→2605，prod 不变）。
 - **验证**：`go test ./internal/policy -count=1` ok；`gofmt`/`vet` 通过；`go test ./internal/archtest -count=1` ok 21.7s；`python -B scripts/verify_fast.py` 见提交前。
 - **待确认**：推送 `d429a17`+本批后跑第四轮 CI，确认 Coverage ratchet 与全套作业全绿。
+
+## §245 2026-12-30 第四轮 CI：全部作业通过，race 作业仅流式分位门禁在 -race 下误报
+
+- **第四轮 CI（`25331c2`）**：Gates、Build、Linux、跨构建、Mobile、Static analysis、Test (windows)、Test (linux) **全部通过**；`Race detector` 日志 **0 条 DATA RACE**，但 `-race` 下 `TestStreamingFramesUnder120Hz` 失败：`streaming 60 chunks / 13 frames: p50 1.24ms, p95 394.4ms, worst 394.4ms`，`p95 > 83.33ms（frame120×10）`——0.54s 的流式窗口在 race 插桩下只有 13 帧，单个 394ms 调度/GC 离群帧直接把 p95 拉到 394ms（13 个样本的第 12 个就是该离群值），属小样本分位数门禁在 race 下的误报，而非回归（`Test (windows)` 同一测试在正常 job 通过）。
+- **修复**（`internal/app/perf_test.go`）：`TestStreamingFramesUnder120Hz` 的 p50/p95 分布门禁仅在 `!raceEnabled` 时执行（正常 Test/timing job 仍全量把关）；`-race` 下保留 2s（`200ms×10`）单帧停顿门禁与最少 10 帧样本检查。注释说明原因。
+- **预算/facts**：`internal/app 61700 65276`（test 65270→65276，带注释）；facts 刷新。
+- **验证**：`go test ./internal/app -run TestStreamingFramesUnder120Hz` ok 1.9s；`gofmt`/`vet` 通过；`archtest` 全量 ok 15.7s。推送后以第五轮 CI 为最终确认。
