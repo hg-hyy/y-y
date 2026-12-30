@@ -324,3 +324,7 @@
 
 - 后台会话查找竞态：`convList` 镜像 + `convsMu`（`updateConvs`/`setConvs` 锁内写镜像、解锁后 `convs.Set`，避免信号回调自锁），`conversationByID`/`conversationOf` 读镜像。
 - 偶发测试：压缩/记忆整理测试改 `waitModelRequests`；`TestStreamingFramesUnder120Hz` 在 `-race` 下最少帧数 20→10。
+
+### 9.17 第三轮 CI 补测（2026-12-30，§244）
+
+- Race detector 已通过；仅 coverage ratchet 因 `internal/policy` 88.9% < 90.7% 失败（历史缺口，非本分支引入）。新增 `helper_edges_test.go` 后 policy 92.04%；`budget.txt` `internal/policy 5371 2605`。

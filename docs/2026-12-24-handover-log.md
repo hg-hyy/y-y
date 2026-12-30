@@ -3570,3 +3570,17 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **预算与 facts**：`internal/app 61700 65270`（prod 61666→61700、test 65266→65270，注释说明 convList 镜像与测试等待）。
 - **验证**：`go test ./internal/app -run 'TestCompactionDoesNotBlockOtherChats|TestClearRefusedWhileCompacting|TestMemoryTidyIsPerScopeAndChat|TestDualChatRegenerateKeepsRunningMark|TestStreamingFramesUnder120Hz'` ok 4.1s；`gofmt`/`vet` 通过；`go test ./internal/archtest -count=1` ok 14.9s；`go test ./internal/app -count=1` 结果见提交前（后台运行）；推送后以第三轮 CI 为准。
 - **边界**：`convList` 与 `convs` 信号在同一 UI 线程成对更新（先镜像后信号）；仅在 UI 线程直接读 `a.convs.Peek()` 的渲染代码不受影响。
+
+## §244 2026-12-30 第三轮 CI：Race detector 通过，补 policy 覆盖率过棘轮
+
+- **第三轮 CI（`d429a17`）**：Gates、Build、Linux、跨构建、Mobile、Static analysis、**Race detector 全部通过（0 条数据竞争）**；唯一失败为 `Test (windows)` 的 `Coverage ratchet`：`yy/internal/policy: 88.9% < 90.7%`（其它包 ok 或高于基线）。该缺口独立于本次 120Hz/竞态改动：policy 在 `8e307d9`/`1575005` 加入 PS 递归删除与动态命令名折叠后，测试未同步补齐，本地实测同为 88.9%。
+- **修复**：新增 `internal/policy/helper_edges_test.go`（纯辅助函数边界测试，6 个测试函数）：
+  - `psIdent`/`psVarName`：空、数字起始、非法字符、`${}`、未闭合、大小写归一；
+  - `stripPSQuoted`/`psCommentStart`/`psSkipString`：行首/`;` 后注释、token 中 `#`、双引号反引号转义、单引号 `''`、未闭合字符串；
+  - `psExpandDoubleQuoted`/`psTermValue`：反引号转义、`$x`/`${y}` 展开、缺失变量、裸 `$`、空名、拼接词；
+  - `psDynamicExprEnd`/`psAssignmentEnd`：字面量/变量路径/括号/`+` 续接/悬挂 `+`/非法字符、分号/嵌套括号/引号内分号/闭括号边界；
+  - `psListingArgs`/`isCmdFlag`：引号内 `|`、括号嵌套、`&&`、`/s`/`/q`/`/?` 与非法开关；
+  - `SSHConfigFor`/`splitSSHConfigLine`/`sshFirstField`/`SSHHostMatches`：注释、无效 Port、Host 通配与 `!` 否定、无效 pattern、引号值、`Key=Value`。
+  - 实测 policy 覆盖率 **92.04%**（2104/2286，需求 ≥90.7%）；`budget.txt` 上调 `internal/policy 5371 2605`（test 2363→2605，prod 不变）。
+- **验证**：`go test ./internal/policy -count=1` ok；`gofmt`/`vet` 通过；`go test ./internal/archtest -count=1` ok 21.7s；`python -B scripts/verify_fast.py` 见提交前。
+- **待确认**：推送 `d429a17`+本批后跑第四轮 CI，确认 Coverage ratchet 与全套作业全绿。
