@@ -1514,7 +1514,11 @@ internal/models 289 249
 # unseen (psdynamic.go, psconst.go, explain/policy/shellwrite hooks), with
 # psdynamic_test.go and commandText moved to explain.go to keep policy.go
 # under 500 lines.
-internal/policy 5371 2363
+# internal/policy test 2363 -> 2605: helper_edges_test.go covers PS quoting,
+# dynamic expression and assignment ends, listing arguments, command flags and
+# SSH config parsing, lifting policy coverage from 88.9% back above the 90.7%
+# ratchet baseline.
+internal/policy 5371 2605
 # internal/procjob: N8 starts children suspended in a kill-on-close Job Object
 # (Windows) or a process group (elsewhere) so no child outlives its command.
 # internal/procjob prod 208 -> 223, test 107 -> 143: P0-3 Job Object memory and
