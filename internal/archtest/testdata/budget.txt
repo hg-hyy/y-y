@@ -862,7 +862,10 @@ cmd/yyrelay 142 70
 # background work read the convList mirror under convsMu (signal.Set runs after
 # unlocking so watchers can look chats up), CompactionDoesNotBlock waits for the
 # summary request, and the streaming gate needs fewer frames under -race.
-internal/app 61700 65270
+# internal/app test 65270 -> 65276: TestStreamingFramesUnder120Hz gates p50/p95
+# only outside -race (race slows frames irregularly; a 394ms outlier moved p95
+# with 13 samples), keeping the 2s stall rule under -race.
+internal/app 61700 65276
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
