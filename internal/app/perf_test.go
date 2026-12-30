@@ -605,6 +605,50 @@ func TestChatSwitchFrame120Hz(t *testing.T) {
 	t.Logf("120Hz switch (%d chats, 24 turns): open %s, frame %s (target %s)", others+1, bestOpen, bestFrame, frameTarget)
 }
 
+// TestChatSwitchShapesNearbyRows locks the thread list's overscan: switching
+// to a 24-turn chat mounts the rows in view plus one on each side and shapes
+// 47 texts. The default two overscan rows shaped 91 and laid out twice the
+// nodes, slowing every switch frame.
+func TestChatSwitchShapesNearbyRows(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	long := a.newConversation()
+	small := a.newConversation()
+	writeLongChat(t, long.sid, 24)
+	writeLongChat(t, small.sid, 1)
+	a.restoreSessions()
+	var cl, cs *conversation
+	for _, c := range a.convs.Peek() {
+		switch c.sid {
+		case long.sid:
+			cl = c
+		case small.sid:
+			cs = c
+		}
+	}
+	if cl == nil || cs == nil {
+		t.Fatal("restored chats not found")
+	}
+	a.openConversationNow(cs)
+	tt.Frame()
+	a.openConversationNow(cl)
+	waitTurns(t, tt, a, 48)
+	for i := 0; i < 3; i++ {
+		a.openConversationNow(cs)
+		tt.Frame()
+		before := tt.Stats()
+		a.openConversationNow(cl)
+		tt.Frame()
+		after := tt.Stats()
+		if d := after.Shaped - before.Shaped; d > 64 {
+			t.Fatalf("switch %d shaped %d texts, want at most 64 (rows in view plus one overscan row each side)", i, d)
+		}
+	}
+}
+
 // TestLongChatScrollFramesUnder120Hz scrolls a 240-turn chat and checks each
 // scroll's frame stays inside one 120Hz refresh: the virtual list must lay
 // out only the rows that come into view.

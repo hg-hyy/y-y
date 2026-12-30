@@ -767,7 +767,13 @@ func (a *app) thread() {
 					}).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(func() float32 { return a.chatWidth() })).Children(func() { a.turn(t) })
 				})
-			}).Style(s.Grow(1), s.PaddingBottom(24)).
+			}).
+				// One overscan row instead of the default two: every row is a
+				// whole Markdown turn, and two rows beyond each edge almost
+				// doubled the texts shaped on a chat switch (91 -> 47 in the
+				// 24-turn switch fixture) for rows off screen; one row still
+				// lets Tab reach just past the edge.
+				Overscan(1).Style(s.Grow(1), s.PaddingBottom(24)).
 				// FollowEnd also follows the list's own resizes (a taller composer).
 				FollowEnd()
 			a.list.TrackScroll(a.scroll)
