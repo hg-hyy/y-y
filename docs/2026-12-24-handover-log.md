@@ -3506,3 +3506,26 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **验收**：`TestChatSwitchPreviewFollowsOwnChat` PASS（含变异）；`go test ./internal/archtest -run 'TestPackageLineBudget|TestDocsFacts|TestBudgetRaisesCarryNote|TestProductionFileSize|TestOpenPath|TestWindowHotPaths'` ok；`gofmt`/`vet` 通过。
 - **提交（分支 `perf/120hz`，未 push）**：`05eb550` test TC120-17、`c3b149e` chore oracle、本批 docs 提交。
 - **边界**：未 push；未动 main 工作树；O8 数据未采（硬件限制）；O7 未实施（依赖 MyGo）。
+
+## §240 2026-12-30 修复 Diff 来源菜单与切换来源的点击卡顿（git 事实缓存 + 后台刷新）
+
+- **用户要求**：「继续，把 Diff 来源菜单的点击卡顿修掉」——上轮 §239 记录的剩余点击卡顿候选：打开 Diff 来源菜单时在窗口线程同步起 git 子进程，选来源时同步 `git diff`。
+- **根因**：`diffsource.go` 的 `diffSourceMenu` 在菜单打开时同步调 `diffWorkDir → gitRootOf → tools.GitRoot`、`isGitWorkTree`、`worktreeBases`（最多三个 git 子进程，Windows 上每次约数十至百毫秒）；`setDiffSource` 直接 `refreshDiff()`，选“未暂存/已暂存/对 HEAD/分支/工作树”会在窗口线程同步执行 `loadGitDiffChanges`（git diff）。
+- **实现**：
+  - `diffsource.go`：新增 `diffGitFacts`（key/root/repo/bases/at）与 `diffGitFactsCache`（互斥保护、最多 16 项、`busy` 去重）；`diffGitFolder`/`diffSnap.gitFolder`/`diffGitFolderNow` 统一“工作树聊天用工作树目录、否则项目目录”的取键；`computeDiffGitFacts`（工作树直接检查，否则 `tools.GitRoot` 后 `isGitWorkTree`/`worktreeBases`）；`ensureDiffGitFacts`（缓存缺失或超 30s TTL 时重算）；`prefetchDiffGitFacts`（后台预取，同一目录同时只跑一个）；`diffSourceMenu` **只读缓存**：无缓存时列“本次聊天”+ 禁用项“正在检查 git…”并触发后台预取，过期（≥30s）时先显示旧值同时后台刷新供下次打开，仓库不存在时只列“本次聊天”；菜单项全部来自缓存。`setDiffSource` 改走 `requestDiff()`（后台读 + `post` 落地）。
+  - `diffload.go`：`requestDiff` 的 goroutine 开头先 `ensureDiffGitFacts`（与 Diff 读取同一后台任务）；同步 `refreshDiff`（显式动作/测试 `showDiff`）在缓存缺失时顺便填充一次事实缓存。
+  - `gitdiff.go`：`isGitWorkTree`、`loadGitDiffChanges` 改为函数变量（`loadGitDiffChanges = loadGitDiffChangesIn`）供测试注入慢 git；`worktreestate.go`：`worktreeBases` 改为函数变量。删除已无调用者的 `diffWorkDir`/`gitDiffDirBase`。
+  - `view.go`：app 增 `diffGitFacts diffGitFactsCache` 字段（1 行）。
+  - `archtest/ui_block_test.go`：`windowHotFuncs` 增 `diffSourceMenu`；`openPathFuncs` 增 `setDiffSource`；`isBlockingWindowCall` 把 `isGitWorkTree`/`worktreeBases`/`loadGitDiffChanges`/`loadGitDiffChangesIn` 列为阻塞调用。
+- **测试与门禁**：
+  - `perf_test.go` 新增（入 `TIMING_TESTS`）：`TestDiffSourceMenuDoesNotBlockOnGit`（冷缓存 + `isGitWorkTree`/`worktreeBases` 300ms 慢桩：菜单点击 ≤`frame120`、出现“正在检查 git…”，后台事实落地后重开菜单列出 git 来源）、`TestSetDiffSourceDoesNotBlockOnGit`（`loadGitDiffChanges` 300ms 慢桩：点“未暂存”≤`frame120`、来源已切换、变更后台落地、无 note）；行为测试 `TestDiffSourceMenuUsesCachedGitFacts`（`showDiff` 预热后删 `.git`，菜单仍列出来源）。
+  - 既有测试适配异步来源切换：`diffsource_test.go` 增 `pumpDiffLand`/`setDiffSourceWait`/`clickDiffSource` 并更新 8 处点击/直接调用与 `TestDiffSourceResetsPerChat` 等待；`diffscroll_test.go`(2)、`diffundo_test.go`(2)、`diffview_test.go`(2，含 `TestDiffDetailFitsNarrowPanel`)、`securitycommitments_test.go`(3)、`worktreeflow_test.go`(3) 改用 `setDiffSourceWait`。
+- **变异验证（实测）**：
+  - 菜单改为同步 `ensureDiffGitFacts`：`TestDiffSourceMenuDoesNotBlockOnGit` FAIL `opening the Diff source menu took 723.479ms with git slow, want under 8.333ms`；AST 热路径门禁 FAIL（`diffSourceMenu -> ensureDiffGitFacts -> computeDiffGitFacts: tools.GitRoot / isGitWorkTree / worktreeBases runs on the window's thread`）。
+  - `setDiffSource` 改回 `refreshDiff()`：`TestSetDiffSourceDoesNotBlockOnGit` FAIL `picking a git Diff source took 513.5753ms ... want under 8.333ms`；AST 打开路径门禁 FAIL（`setDiffSource -> refreshDiff -> computeDiffGitFacts / loadDiffFor: ... runs on the window's thread`）。
+  - 菜单改为实时 `computeDiffGitFacts`：`TestDiffSourceMenuUsesCachedGitFacts` FAIL `the source menu lacks "Unstaged" from its cached facts`。
+  - 修复后实测：`TestDiffSourceMenuDoesNotBlockOnGit`、`TestSetDiffSourceDoesNotBlockOnGit`（click 1.05ms）、`TestDiffSourceMenuUsesCachedGitFacts` PASS。
+- **预算与 facts**：`budget.txt` 带注释上调 `internal/app 61581 65102`（prod 61427→61581、test 64843→65102）、`internal/archtest 390 3144`；`facts.md` 刷新（`view.go` 1022 行）。
+- **验收**：`gofmt`/`go vet` 通过；`go test ./internal/archtest -count=1` ok 20.1s；定向 `Test(Diff|HiddenDiff|GitDiff|Worktree|Handover|Preview|Explorer|OpenChat|SetDiffSource|ColdOpen|Startup|ChatSwitch|Streaming|LongChat|LongConversation)` ok 120.8s；`scripts/test_test_all.py` OK；`go test ./internal/app -count=1` ok 671.2s（0 失败）。
+- **提交（分支 `perf/120hz`，未 push）**：`ebb5e1a` perf Diff 来源菜单缓存与异步、`c590ebc` chore oracle、本批 docs 提交。
+- **边界/未做**：缓存 30s TTL，期间新建分支在下次过期后出现；首次打开 Diff 后立刻点来源按钮若事实未落地，菜单先显示“正在检查 git…”（后台落地后下次打开完整）；同步 `refreshDiff`（撤销/回退/新回合/`/worktree` 等显式动作）首次仍需算一次 git 事实（之后命中缓存）；`worktreemenu.go` 的工作树菜单仍同步调 `worktreeBases`（相同模式，可作为下一步）；`openDocPaths`/`dirUp`/`pickDir`/`fileRow`/`openXlsxPath` 仍为显式同步边界。

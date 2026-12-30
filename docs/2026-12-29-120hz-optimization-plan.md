@@ -301,3 +301,10 @@
 - **TC120-17 补齐**：`TestChatSwitchPreviewFollowsOwnChat`（`perf_test.go`，常规分片）：两聊天各自 `previewPageFor` 打开页面后，切换时 `previewAddr`/`previewID`/`artifactClaim` 归属跟随当前聊天；中途把第一聊天页面的 claim 改给第二聊天再切回，须重新 claim 回第一聊天；快速切走再切回后 `previewID` 为最后聊天。变异验证：去掉 `restoreChatPreview` 的 `artifactClaim` → FAIL（`the first chat's page is claimed for chat 2, want 1`）。`budget.txt` 记 `internal/app test 64773 -> 64843`。
 - **显式动作同步边界复核**（修正 §9.10 旧表述）：`saveDoc` 实为异步；仍同步且接受为边界的为 `openDocPaths` 读文件、`refreshDiff` 显式动作、`setDiffSource`/`diffSourceMenu`（`isGitWorkTree`/`worktreeBases` 起 git 子进程）、`dirUp`/`pickDir`/`fileRow` 的 `loadDir`、`openXlsxPath` 同步读。若后续要消除点击卡顿，优先 `setDiffSource`+`diffSourceMenu`（缓存 git 根/分支列表 + 后台读）。
 - **O7**：维持方案 C 暂缓（等 MyGo `KeyframeOptions` 帧率字段或真机 120Hz 采集能力）。
+
+### 9.13 Diff 来源菜单点击卡顿修复（2026-12-30，§240）
+
+- **范围**：`diffSourceMenu` 打开与 `setDiffSource` 选择不再在窗口线程起 git 子进程/同步 `git diff`。
+- **做法**：`diffGitFactsCache`（`diffsource.go`，30s TTL、按聊天目录取键、`busy` 去重）由 `requestDiff` 的后台 goroutine 与同步 `refreshDiff` 填充；`prefetchDiffGitFacts` 后台预取；菜单只读缓存（冷缓存：本次聊天 + 禁用“正在检查 git…”；过期：先显示旧值并后台刷新）；`setDiffSource` → `requestDiff`。`isGitWorkTree`/`worktreeBases`/`loadGitDiffChanges` 改为可注入函数变量；删除无用的 `diffWorkDir`/`gitDiffDirBase`。
+- **门禁**：`TestDiffSourceMenuDoesNotBlockOnGit`、`TestSetDiffSourceDoesNotBlockOnGit`（`TIMING_TESTS`，慢桩变异分别 723ms / 514ms FAIL）、`TestDiffSourceMenuUsesCachedGitFacts`（实时问 git 变异 FAIL）；AST `windowHotFuncs` +`diffSourceMenu`、`openPathFuncs` +`setDiffSource`、阻塞名单 +`isGitWorkTree`/`worktreeBases`/`loadGitDiffChanges*`。
+- **剩余同类候选**：`worktreemenu.go` 工作树菜单点击时同步 `worktreeBases`/git 检查；`openDocPaths`/`dirUp`/`pickDir`/`fileRow`/`openXlsxPath` 同步读；显式 `refreshDiff`（撤销/回退/新回合等）保留同步语义。
