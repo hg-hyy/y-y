@@ -1265,6 +1265,76 @@ func TestStartupFirstFrameBudget(t *testing.T) {
 		first.Measured, first.Shaped, second)
 }
 
+// TestChatSwitchPreviewFollowsOwnChat (TC120-17): switching chats brings
+// each chat's own Preview tab page back and re-claims it for the chat on
+// show, so a page's messages go to the chat that opened it; a quick switch
+// leaves the last chat's own page, not the one before it.
+func TestChatSwitchPreviewFollowsOwnChat(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	pageA := filepath.Join(dir, "a.html")
+	pageB := filepath.Join(dir, "b.html")
+	writeTestFile(t, pageA, "<p>a</p>")
+	writeTestFile(t, pageB, "<p>b</p>")
+	_, baseURL := newFakeModel(t)
+	a, tt := projectApp(t, dir, baseURL)
+	cA := a.cur
+	a.previewPageFor(pageA, cA.id)
+	tt.Frame()
+	if got := a.previewAddr.Peek(); got != pageA {
+		t.Fatalf("preview on the first chat = %q, want %q", got, pageA)
+	}
+	claimOf := func(id string) int {
+		artifactReg.Lock()
+		defer artifactReg.Unlock()
+		return artifactReg.targets[id].convID
+	}
+
+	cB := a.newConversationIn(cA.proj)
+	a.openConversationNow(cB)
+	tt.Frame()
+	if got := a.previewAddr.Peek(); got != "" {
+		t.Fatalf("a chat without a preview shows %q", got)
+	}
+	a.previewPageFor(pageB, cB.id)
+	tt.Frame()
+	if got := a.previewID; got != artifactID(pageB) {
+		t.Fatalf("preview id on the second chat = %q, want %q", got, artifactID(pageB))
+	}
+	if id := claimOf(artifactID(pageB)); id != cB.id {
+		t.Fatalf("the second chat's page is claimed for chat %d, want %d", id, cB.id)
+	}
+
+	// Re-claim the first chat's page for the second chat, as if it had been
+	// opened there: coming back must claim it for the first chat again.
+	artifactClaim(artifactID(pageA), a, cB.id)
+	// Switching back brings the first chat's own page and claim.
+	a.openConversationNow(cA)
+	tt.Frame()
+	if got := a.previewAddr.Peek(); got != pageA {
+		t.Fatalf("preview back on the first chat = %q, want %q", got, pageA)
+	}
+	if got := a.previewID; got != artifactID(pageA) {
+		t.Fatalf("preview id back on the first chat = %q, want %q", got, artifactID(pageA))
+	}
+	if id := claimOf(artifactID(pageA)); id != cA.id {
+		t.Fatalf("the first chat's page is claimed for chat %d, want %d", id, cA.id)
+	}
+	if !a.panel.Get() || a.panelTab.Peek() != tabPreview {
+		t.Fatalf("the panel left the preview tab: open=%v tab=%d", a.panel.Get(), a.panelTab.Peek())
+	}
+	// A quick switch away and back leaves the last chat's page on show.
+	a.openConversationNow(cB)
+	a.openConversationNow(cA)
+	tt.Frame()
+	if got := a.previewID; got != artifactID(pageA) {
+		t.Fatalf("after a quick switch preview id = %q, want the first chat's %q", got, artifactID(pageA))
+	}
+	if id := claimOf(artifactID(pageA)); id != cA.id {
+		t.Fatalf("after a quick switch the page is claimed for chat %d, want %d", id, cA.id)
+	}
+}
+
 // TestSwitchingChatsDoesNotBlockOnAStalledTurn is the runtime UI-thread
 // watchdog for the switch path: while one chat's model call is held open by
 // the server, opening another chat and drawing a frame must return at once.
