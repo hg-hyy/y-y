@@ -720,5 +720,14 @@
     "topic": "120hz-optimization-plan",
     "as_of": "add1e40",
     "note": "以 120Hz（8.33ms/帧，目标 6ms）为预算口径的优化计划（尚未执行）：基线实测=空闲 0 绑定/0 绘制、动效 ≤21 节点、240 回合稳态 0s、201 聊天同项目切换 open 3–5ms/frame 3–8ms、24 轮热切换 frame 8.79ms（layout 85%）、跨项目 inOpen 9.9ms/inFrame 20.6ms 待归因、冷开 120 轮 1.26MB open 60.8ms+首帧 22.2ms、启动首帧 26.5ms、回合结束徽标同步 git 子进程估算 100–200ms；优化清单 O1–O9（P0=徽标 git 后台化、冷开长会话异步化、切换帧塑形/布局缓存；P1=侧栏双次求值去重、打开路径其余同步 IO、启动首帧、流式与装饰动画 60fps；P2=真机 120Hz 基线脚本、测试夹具常量）；阶段 0–6 开发计划（先红测试→修复→变异验证→budget/facts→verify_fast→handover）；验收标准 A1–A11 与全局规则（硬预算 8.33ms/目标 6ms/best-of-5/独立 timing job/UI 线程零同步 IO）；测试用例 TC120-01..12（AST 热路径与打开路径门禁、帧预算、watchdog、真机脚本）与门禁落点；含风险边界与 7 项未验证"
+  },
+  {
+    "path": "docs/2026-12-30-voice-conversation-plan.md",
+    "status": "todo",
+    "title": "yy 朗读（mili-tts）与本地语音对话（STT + mili-tts）开发计划",
+    "date": "2026-12-30",
+    "topic": "voice-conversation-plan",
+    "as_of": "a48db50",
+    "note": "两步开发计划（仅计划，未改生产代码、未实现未运行）：① yy 朗读接入可配置 TTS 后端——默认保持 System.Speech，新增 tts 配置（engine=command + 外部 mili-speak.mjs，经 stdin 传文本、无 shell、临时 WAV + winmm 播放、Stop 杀进程+清理、审计不含正文），阶段 1.0 桥脚本 → 1.1 internal/tts + platform 命令/播放 + 接入 toggleSpeak → 1.2 设置页/试听/索引；② STT + mili-tts 本地语音对话——沿用现有 OpenAI 兼容 STT 通道配 loopback 本地端点（阶段 2.0），新增 voice.conversation 自动发送+自动朗读（2.1）、voice.handsFree 免提续听与打断（2.2）、句子级流式（2.3 可选）；每阶段含阶段目标/验收标准/TC 编号测试用例/门禁（fail-before、变异验证、budget/facts、archtest、verify_fast），含安全与设置落点清单、明确不做与 7 项未验证；2026-12-30 补 §9 真实收益评估与裁剪建议（本机系统已有 Huihui 中文朗读、audit.jsonl 12-17～12-30 共 8,777 条且 voice 事件 0 条、语音输入代码生产 565/测试 666 行；Part 1 收益 2/5 建议裁剪到 1.0+command 引擎，Part 2 只保留 2.0 零代码本地 STT 配置，2.1–2.3 不做，列为 P0/P1/不做三级）"
   }
 ]
