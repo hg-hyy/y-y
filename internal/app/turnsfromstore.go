@@ -16,8 +16,8 @@ import (
 )
 
 // hydrateView is what rebuilding a chat's turns needs from the chat and the
-// window, taken on the window's thread so the rebuild can run in the
-// background without reading the chat while the window may change it.
+// window, taken before the transcript finishes loading in the background, so
+// the rebuild on the window's thread does not read the chat after it changed.
 type hydrateView struct {
 	conv     int
 	began    time.Time
@@ -38,8 +38,9 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 	}, st)
 }
 
-// turnsFromStoreIn is turnsFromStore over a snapshot taken on the window's
-// thread; it may run in a goroutine.
+// turnsFromStoreIn is turnsFromStore over a snapshot taken before the
+// transcript finished loading in the background. It creates and fills the
+// turns' ui signals, so it runs on the window's thread only.
 func (a *app) turnsFromStoreIn(view hydrateView, st *transcript.Store) []*turn {
 	items := st.ItemsCopy()
 	var out []*turn

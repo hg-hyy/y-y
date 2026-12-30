@@ -13,8 +13,11 @@ func (a *app) post(fn func()) {
 	if fn == nil {
 		return
 	}
-	if a.c == nil {
-		a.postMu.Lock()
+	// The window context is written by view() on the window's thread while
+	// background reads call post, so it is read under the same lock.
+	a.postMu.Lock()
+	c := a.c
+	if c == nil {
 		if len(a.postBacklog) >= maxPostBacklog {
 			a.postBacklog = a.postBacklog[1:]
 			a.postDropped++
@@ -26,16 +29,18 @@ func (a *app) post(fn func()) {
 		a.postMu.Unlock()
 		return
 	}
-	a.c.Post(fn)
+	a.postMu.Unlock()
+	c.Post(fn)
 }
 
 // flushPosted runs the updates queued before the window context existed, in
 // the order they were posted.
 func (a *app) flushPosted() {
+	a.postMu.Lock()
 	if a.c == nil {
+		a.postMu.Unlock()
 		return
 	}
-	a.postMu.Lock()
 	backlog := a.postBacklog
 	a.postBacklog = nil
 	a.postMu.Unlock()

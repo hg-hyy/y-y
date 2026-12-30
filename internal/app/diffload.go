@@ -15,8 +15,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/egoist/mygo/ui/editor"
-
+	"yy/internal/linediff"
 	"yy/internal/snapshot"
 	"yy/internal/tools"
 )
@@ -107,9 +106,11 @@ func fillDiffStats(list []diffChange) {
 }
 
 // diffTextStats counts the lines a change adds and deletes with the same
-// comparison the diff viewer uses. Texts larger than what the viewer
-// compares on the main thread are left uncounted in the list; the viewer
-// counts them once its own comparison is done.
+// comparison the diff viewer uses (linediff: the viewer's histogram + Myers
+// diff, without the viewer's UI signals, so it is safe on a background
+// thread). Texts larger than what the viewer compares on the main thread are
+// left uncounted in the list; the viewer counts them once its own comparison
+// is done.
 func diffTextStats(old, new string) (added, deleted int) {
 	if old == new {
 		return 0, 0
@@ -117,8 +118,21 @@ func diffTextStats(old, new string) (added, deleted int) {
 	if len(old)+len(new) > 1<<20 || strings.Count(old, "\n")+strings.Count(new, "\n") > 10000 {
 		return 0, 0
 	}
-	d := &editor.DiffState{Old: editor.NewBuffer(old), New: editor.NewBuffer(new)}
-	return d.Stats()
+	return linediff.Stats(diffLines(old), diffLines(new))
+}
+
+// diffLines splits a text into the lines the diff compares, as the viewer
+// does for a read-only diff: each with its line feed, the last without one
+// when the text ends without, and none for an empty text.
+func diffLines(text string) []string {
+	if text == "" {
+		return nil
+	}
+	ls := strings.SplitAfter(text, "\n")
+	if ls[len(ls)-1] == "" {
+		ls = ls[:len(ls)-1]
+	}
+	return ls
 }
 
 // diffKey names one change for telling a file-history change and a

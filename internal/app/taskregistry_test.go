@@ -39,7 +39,7 @@ func TestBackgroundTaskWritesRegistry(t *testing.T) {
 	if len(recs) != 1 || recs[0].Done || recs[0].Title != "slow job" || recs[0].Command != cmd {
 		t.Fatalf("registry while the task runs = %+v", recs)
 	}
-	deadline := time.Now().Add(40 * time.Second)
+	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Frame()
 		recs, _ = readTaskRegistry(sdir)

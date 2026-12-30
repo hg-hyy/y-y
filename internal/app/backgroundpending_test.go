@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"yy/internal/memory"
 )
@@ -48,6 +49,13 @@ func TestClearRefusedWhileCompacting(t *testing.T) {
 	}
 	if tt.HasText("Cleared this chat") {
 		t.Fatalf("the window drew the cleared notice: %q", tt.Texts())
+	}
+	// The summary runs in the background: give its request time to reach the
+	// fake model before counting.
+	deadline := time.Now().Add(5 * time.Second)
+	for fm.requests() < 2 && time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
 	}
 	if fm.requests() != 2 {
 		t.Fatalf("model requests = %d, want 2 (turn + summary)", fm.requests())

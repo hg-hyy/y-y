@@ -256,11 +256,12 @@ func (a *app) hydrateSmall(c *conversation) {
 }
 
 // startHydrate opens a long chat's transcript in the background: it takes
-// the session lock, opens and parses the transcript, writes the chat's meta
-// when it changed and rebuilds the turns, then lands the result through
-// post while the chat's generation is still the one it started with. The
-// window's thread does none of that work, so the frame that opens the chat
-// stays inside one 120Hz refresh.
+// the session lock, opens and parses the transcript and writes the chat's
+// meta when it changed, then lands the store through post while the chat's
+// generation is still the one it started with. The window's thread does none
+// of that I/O, so the frame that opens the chat stays inside one 120Hz
+// refresh; the turns are rebuilt from the store on the window's thread when
+// it lands, because the turn signals belong to the UI's reactive graph.
 func (a *app) startHydrate(c *conversation) {
 	if c.sid == "" {
 		return
@@ -275,7 +276,6 @@ func (a *app) startHydrate(c *conversation) {
 	go func() {
 		var lock *session.Lock
 		var st *transcript.Store
-		var turns []*turn
 		var openErr error
 		dir, derr := transcript.SessionDir(sid)
 		if derr != nil {
@@ -290,18 +290,18 @@ func (a *app) startHydrate(c *conversation) {
 			if cur := st.MetaCopy(); cur != want {
 				st.SetMeta(func(m *transcript.Meta) { *m = want })
 			}
-			turns = a.turnsFromStoreIn(view, st)
 		}
 		a.post(func() {
-			a.landHydrate(c, seq, lock, st, turns, openErr)
+			a.landHydrate(c, seq, lock, st, view, openErr)
 		})
 	}()
 }
 
 // landHydrate stores a background cold open's result, unless the chat was
 // given a store since (a message was sent, it was cleared), deleted or
-// opened again: then the read is dropped and the lock it took let go.
-func (a *app) landHydrate(c *conversation, seq int, lock *session.Lock, st *transcript.Store, turns []*turn, err error) {
+// opened again: then the read is dropped and the lock it took let go. It
+// runs on the window's thread, where the turns are rebuilt from the store.
+func (a *app) landHydrate(c *conversation, seq int, lock *session.Lock, st *transcript.Store, view hydrateView, err error) {
 	if c == nil {
 		if lock != nil {
 			_ = lock.Release()
@@ -335,7 +335,7 @@ func (a *app) landHydrate(c *conversation, seq int, lock *session.Lock, st *tran
 	c.lock = lock
 	c.store = st
 	c.meta, c.hasMeta = st.MetaCopy(), true
-	c.turns = turns
+	c.turns = a.turnsFromStoreIn(view, st)
 	if c != a.cur && !c.busy {
 		// A chat left before its read landed keeps its store and turns but
 		// not the lock, as any other chat not on show.

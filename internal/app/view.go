@@ -581,7 +581,9 @@ type app struct {
 // view is the window: a header, the conversation, and the composer.
 func (a *app) view() {
 	c := ui.Current()
+	a.postMu.Lock()
 	a.c = c
+	a.postMu.Unlock()
 	a.flushPosted()
 	// The lists of chats and projects mount on the frame after this one:
 	// each row is a set of shaped texts, and a few dozen restored chats in
