@@ -821,16 +821,30 @@ cmd/yyrelay 142 70
 # internal/app prod 60240 -> 60236, test 62648 -> 62882: chat list ordering uses
 # the cached meta (lastActive through convMeta) and the switch gates cover
 # many chats, cached meta order and a stalled turn on the window thread.
-# internal/app prod 60236 -> 60305, test 62882 -> 62943: the chat header branch badge reads git in the background (no sync git on the render or turn-end path), with a frame-budget watchdog and the window hot-path gate covering the badge functions.
-# internal/app prod 60305 -> 60329: the sidebar empty check scans without ordering (projectHasVisibleChats) so one render orders a project once.
-# internal/app test 62943 -> 63063: TestChatSwitchFrame120Hz (cross-project switch of a warm long chat with 150 chats, best of 5, hard 120Hz frame budget) and TestLongChatScrollFramesUnder120Hz (240-turn scroll frames).
-# internal/app test 63063 -> 63129: TestStreamingFramesUnder120Hz times every frame while a reply streams in 60 chunks (p95 under 6ms, worst under 8.333ms).
-# internal/app prod 60329 -> 60487, test 63129 -> 63293: cold open of a long chat (8+ stored turns) reads the transcript in a background goroutine guarded by hydrating/hydSeq and lands through post; ids are allocated through a mutex nextID shared with that read; hydrateView snapshots the chat for turnsFromStoreIn, and TestColdOpenLongChatDoesNotBlockWindow / TestColdOpenStaleHydrateDropped cover it.
-# internal/app prod 60487 -> 60493, test 63293 -> 63337: the thread list mounts one overscan row instead of two, halving the texts shaped on a chat switch (91 -> 47); TestChatSwitchShapesNearbyRows keeps it (the default overscan fails it).
-# internal/app prod 60493 -> 60543, test 63337 -> 63480: explorer folder scans run in requestDir's goroutine with a dirSeq guard and applyDir; followProject uses requestDir; TestOpenChatDoesNotBlockOnSlowExplorerScan and TestExplorerScanDropsStaleResult cover it.
-# internal/app prod 60543 -> 60716, test 63480 -> 63704: Diff refresh on chat switch/tab open (requestDiff/landDiff with diffSeq, git root resolved off-thread), large-file open off-thread (openFileIn/readFile hook with openSeq), handover card read off-thread (requestHandoverCard/handoverSeq), plus TestOpenChatWithDiffTabDoesNotBlockOnDiffRead and TestOpenFileDoesNotBlockOnSlowRead (TIMING_TESTS) and async waits in Diff/handover tests.
-# internal/app prod 60716 -> 60740, test 63704 -> 63747: the sidebar chat and project lists mount on the frame after the first (sidebarRows sig armed with a 17ms After), cutting the startup first frame to shell only; TestStartupFirstFrameBudget covers it.
-internal/app 60740 63747
+# internal/app prod 60236 -> 60269, test 62882 -> 62940: B1 session preview and
+# failed-turn count - remote Sessions carries preview/failed from
+# session.RowOf (remotehost_sessions.go split out to keep remotehost.go under
+# 500 lines), with its host test.
+# internal/app prod 60269 -> 60368, test 62940 -> 63133: B5a stop turn -
+# remoteQueued carries the queued turn id, remoteTurns tracks the remote turn
+# running in each chat, appRemoteHost.Cancel stops a queued or running turn
+# (remotecancel.go) and the finished turn publishes turn_done canceled, with
+# tests.
+# internal/app prod 60368 -> 60507, test 63133 -> 63381: B2 yy_search_sessions
+# host - runSearch grows scope/skipTitle/maxHits/maxPerConv options and a
+# truncated flag (searchOptions moved to chatsearch_scan.go), remotesearch.go
+# scans only the remote workspace via mcp.SessionInWorkspace with limits,
+# timeout and read-only tests, and mcp.SessionInWorkspace is exported for it.
+# internal/app prod 60507 -> 60923, test 63381 -> 63908: B3/B4 remote host -
+# remoteusage.go (yy_usage aggregate of the remote workspace with cost_known,
+# scan caps and timeout) and remotews.go (read-only yy_ws_tree/yy_ws_git with
+# sensitive-name and path checks), with aggregation, filtering, bounds, git
+# state and path tests.
+# internal/app prod 60923 -> 61427, test 63908 -> 64773: merged main with
+# perf/120hz (120Hz work: cached meta chat order, badge git off-thread,
+# sidebar single evaluation, async cold open, overscan 1, explorer scans,
+# Diff/file/handover off-thread, startup sidebar rows on the next frame).
+internal/app 61427 64773
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -909,7 +923,8 @@ internal/app 60740 63747
 # to keep core.go below the file size cap.
 # internal/runtime prod 3312 -> 3336: OneLineText is one pass over the text
 # (strings.Builder, stops at the cut) instead of splitting and joining runs.
-internal/runtime 3336 769
+# internal/runtime prod 3336 -> 3337: FailedTurnNote reuses transcript.FailedTurnMarker.
+internal/runtime 3337 769
 # internal/packed: decompresses the gzip-compressed text assets the binary
 # embeds (changelogs, phone page, prompts); the readable files stay in the
 # repository and scripts/pack_text.py writes the .gz beside each one.
@@ -1137,11 +1152,26 @@ internal/approval 2627 3329
 # internal/archtest test 2691 -> 2835: mobile_ui_gate_test.go holds the phone
 # prototype gates (palette-only colours, screen labels, settings tabs, remote
 # tool whitelist and the presence of the tester-driven prototype suite).
-# internal/archtest test 2835 -> 2845: TestWindowHotPathsNeverBlockOnDiskOrLocks covers the header badge functions and flags runGit/gitBranchQuery on the window thread.
-# internal/archtest test 2845 -> 2889: TestSidebarEvaluatesProjectChatsOncePerRender keeps the project group from ordering its chats twice per render.
-# internal/archtest test 2889 -> 2961: TestOpenPathExplorerNeverBlocks keeps followProject off loadDir/scanDir on the window thread (defaultWorkspace cached per window is the narrow allowlist).
-# internal/archtest test 2961 -> 3048: TestOpenPathNeverBlocksOnDiskOrLocks keeps the open path off disk, locks, git and network with narrow sync boundaries (hydrateSmall, hydrateWarm, openFileIn, convMeta, defaultWorkspace).
-internal/archtest 390 3048
+# internal/archtest test 2835 -> 2901: B-class stage 0 - web and mobile
+# whitelist gates derive from remote.ToolScopes() (single source), plus the
+# remoteclient tool-name check.
+# internal/archtest test 2901 -> 2903: B1 prototype contracts require the
+# preview node and failed badge hooks in web app.js and mobile sessionlist.go.
+# internal/archtest test 2903 -> 2904: B5a prototype contracts require the
+# stop button in mobile view_chat.go and the stop/cancel hooks in web app.js.
+# internal/archtest test 2904 -> 2906: B2 prototype contracts require the
+# content-search group, count and no-match wording in web app.js and mobile
+# sessionlist.go.
+# internal/archtest test 2906 -> 2912: B3/B4 prototype contracts require the
+# usage pane and read-only workspace hooks in web app.js/index.html and the
+# phone settings usage/workspace tests.
+# internal/archtest test 2912 -> 2926: B5b option B prototype contracts - the
+# web gate requires the attach note and rejects plus-btn/type="file"; the
+# mobile gate requires the desktop-only note and rejects plus-btn.
+# internal/archtest test 2926 -> 3139: merged main with perf/120hz (window
+# hot-path and open-path AST gates, sidebar single evaluation gate, badge
+# and explorer gates).
+internal/archtest 390 3139
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
@@ -1328,7 +1358,9 @@ internal/library 1924 610
 # internal/mcp test 1528 -> 1575: TestReadSessionHidesExpandedFiles checks
 # that yy_read_session returns the typed @mention, not the file blocks it
 # expanded into nor yy's model-only note after them.
-internal/mcp 1925 1575
+# internal/mcp test 1575 -> 1655: B1 TestListSessionsPreviewFailedAndSide
+# covers the 6-column list row, side chat exclusion and the remote server path.
+internal/mcp 1925 1655
 # internal/memory: long-term memory store (memory.go), index/search/block
 # (index.go) and memory_test.go.
 # internal/memory prod 641 -> 1118, test 279 -> 468: work-log day files,
@@ -1586,7 +1618,25 @@ internal/relaytunnel 161 39
 # internal/remote test 1921 -> 1985: TestWebSessionListAndThemeHelpers runs
 # session.js in node to cover the sidebar query filter, match highlighting,
 # session day grouping and theme preference helpers.
-internal/remote 2725 1985
+# internal/remote test 1985 -> 1993: node assertions for the capability
+# helper (toolSetFromList/hasTool) in web/session.js.
+# internal/remote prod 2725 -> 2729: B1 session preview line (.sprev) and
+# failed badge (.stag.fail) styles in web app.css.
+# internal/remote test 1993 -> 2005: B1 parseSessionsText node assertions
+# (4/6 column rows, bad counts, empty list).
+# internal/remote prod 2729 -> 2889, test 2005 -> 2417: B5a yy_cancel (cancel.go)
+# with turn ownership in the event hub, late events dropped after turn_done,
+# pending approvals/questions invalidated on cancel (questionOutcome), and
+# cancel tests for ownership, idempotence, stream end, scope audit and waiters.
+# internal/remote prod 2889 -> 2980, test 2417 -> 2650: B2 yy_search_sessions
+# (ScopeRead) - search protocol types and limits, Host.SearchSessions, tool
+# validation/limit clamping and search_test.go for scope audit, limits, JSON
+# output and error passthrough, plus host fakes in tests.
+# internal/remote prod 2980 -> 3135, test 2650 -> 3134: B3/B4 - Usage/WSTree/
+# WSGit protocol types, host methods and yy_usage/yy_ws_tree/yy_ws_git tools
+# (ScopeRead) with usage_test.go and ws_test.go covering validation, output,
+# scope refusal, audit and desensitization.
+internal/remote 3135 3134
 # internal/remoteclient: the phone side of remote control (pairing with an
 # Ed25519 key that is reused on re-pair, fingerprint-pinned TLS, MCP tool
 # calls over streamable HTTP, event types, transcript parsing that drops
@@ -1606,7 +1656,20 @@ internal/remote 2725 1985
 # hides compaction summaries and strips archive pointer blocks, with tests.
 # internal/remoteclient test 849 -> 869: ParseMessages also strips expanded
 # file blocks and the model-only note after them, with tests.
-internal/remoteclient 1167 869
+# internal/remoteclient prod 1167 -> 1197: Tools() lists the desktop's remote
+# tools (tools/list) for capability checks, cached per MCP session.
+# internal/remoteclient prod 1197 -> 1213, test 869 -> 882: B1 Session gains
+# preview and failed-turn columns parsed from the 6-column yy_list_sessions
+# rows (older 4-column rows stay valid), with parse tests.
+# internal/remoteclient prod 1213 -> 1241, test 882 -> 992: B5a Cancel() wrapper
+# for yy_cancel and its test.
+# internal/remoteclient prod 1241 -> 1362, test 992 -> 1086: B2
+# SearchSessions/ParseSearchResult (moved to search.go to keep tools.go under
+# 500 lines) with parse and call tests.
+# internal/remoteclient prod 1362 -> 1610, test 1086 -> 1303: B3/B4 - Usage/
+# WSTree/WSGit client calls and parsers (usage.go, workspace.go) with parse
+# and call tests.
+internal/remoteclient 1610 1303
 # internal/resilience prod 474 -> 570, test 346 -> 421: long-running harness S1
 # - ledger digest index (tool + argument digest, time window), confirmation
 # state and DefaultDedupeWindow in Policy, with tests.
@@ -1695,7 +1758,11 @@ internal/sandbox 1702 1253
 # parent_id and duration_ms.
 # internal/session prod 1004 -> 1013: lockKey caches each folder's resolved
 # real path, avoiding symlink resolution on every switch.
-internal/session 1013 849
+# internal/session prod 1013 -> 1213, test 849 -> 1002: B1 summary.go is the
+# single assembly for the one-line session preview and failed-turn count
+# (RowOf/Row.Line/Summarize, cached by transcript size+mtime) shared by
+# yy_list_sessions and the remote host, with summary_test.go.
+internal/session 1213 1002
 # internal/shown: the one filter for internal context in transcript messages
 # (compaction summary and its archive pointer), used by every display exit.
 # internal/shown prod 51 -> 92, test 43 -> 74: follow-up suggestion blocks
@@ -1942,7 +2009,10 @@ internal/orchestrator 1841 1117
 # internal/transcript prod 2730 -> 2753, test 1614 -> 1623: StripExpandedFiles
 # drops the file blocks when a "[yy] " note follows them, so the typed text
 # survives alone; range_test.go covers the note cases.
-internal/transcript 2753 1623
+# internal/transcript prod 2753 -> 2759: FailedTurnMarker is the shared prefix of
+# runtime.FailedTurnNote, so session/mcp can count failed turns without
+# importing runtime.
+internal/transcript 2759 1623
 # internal/trace baseline: one turn trace with a root turn span, child model/
 # tool/remote spans carrying parent ids and millisecond durations, and an
 # opt-in OpenTelemetry export that recovers a panicking provider, with tests.

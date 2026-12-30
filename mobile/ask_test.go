@@ -45,6 +45,19 @@ func (questionHost) Models(context.Context, string) (remote.ModelsResult, error)
 	return remote.ModelsResult{}, nil
 }
 func (questionHost) PickModel(context.Context, string, string) (string, error) { return "", nil }
+func (questionHost) Cancel(context.Context, string) (bool, error)              { return false, nil }
+func (questionHost) SearchSessions(context.Context, string, int) (remote.SearchResult, error) {
+	return remote.SearchResult{}, nil
+}
+func (questionHost) Usage(context.Context, string) (remote.UsageResult, error) {
+	return remote.UsageResult{}, nil
+}
+func (questionHost) WSTree(context.Context, string, int) (remote.WSTreeResult, error) {
+	return remote.WSTreeResult{}, nil
+}
+func (questionHost) WSGit(context.Context) (remote.WSGitResult, error) {
+	return remote.WSGitResult{}, nil
+}
 
 // hasInkIn reports whether a pixel inside r (inset from its border and
 // rounded corners) differs from the colour at the left padding of r, as

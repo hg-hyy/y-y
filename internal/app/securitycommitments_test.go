@@ -384,6 +384,19 @@ func (commitmentHost) Models(context.Context, string) (remote.ModelsResult, erro
 	return remote.ModelsResult{}, nil
 }
 func (commitmentHost) PickModel(context.Context, string, string) (string, error) { return "", nil }
+func (commitmentHost) Cancel(context.Context, string) (bool, error)              { return false, nil }
+func (commitmentHost) SearchSessions(context.Context, string, int) (remote.SearchResult, error) {
+	return remote.SearchResult{}, nil
+}
+func (commitmentHost) Usage(context.Context, string) (remote.UsageResult, error) {
+	return remote.UsageResult{}, nil
+}
+func (commitmentHost) WSTree(context.Context, string, int) (remote.WSTreeResult, error) {
+	return remote.WSTreeResult{}, nil
+}
+func (commitmentHost) WSGit(context.Context) (remote.WSGitResult, error) {
+	return remote.WSGitResult{}, nil
+}
 
 // commitmentRemoteDefaultOff: remote access is off in a fresh config and
 // listens on loopback only when turned on.

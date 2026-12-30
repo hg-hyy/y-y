@@ -109,6 +109,7 @@
           <form id="composer" class="cbox">
             <input id="prompt" class="cinput" placeholder="继续给 yy 发消息…" autocomplete="off" aria-label="消息">
             <div class="cfoot">
+              <span id="attach-note" class="ctx-note"><svg class="ic xs"><use href="#i-folder"/></svg>请在桌面端添加附件</span>
               <button id="ctx-file" class="ctx-btn" type="button"><svg class="ic xs"><use href="#i-at"/></svg>文件</button>
               <button id="ctx-cmd" class="ctx-btn" type="button"><svg class="ic xs"><use href="#i-slash"/></svg>指令</button>
               <span class="spacer"></span>
@@ -180,6 +181,12 @@
       <span class="wi"><svg class="ic sm"><use href="#i-x"/></svg></span>
       <div class="wt"><b>移除工作树…</b><span>在桌面端移除，未提交改动会先提示</span></div>
     </div>
+    <div class="ws-read">
+      <div class="ws-read-head"><span>Git</span><span class="pbadge">只读</span></div>
+      <div id="ws-git" class="ws-git"></div>
+      <div class="ws-read-head"><span>文件</span><span id="ws-tree-note" class="ws-subnote"></span></div>
+      <div id="ws-tree" class="ws-tree"></div>
+    </div>
     <div class="ws-note"><svg class="ic xs"><use href="#i-lock"/></svg><span>切换工作树会改变后续回合的工作目录；远程端不提供修改，请在桌面端操作。</span></div>
   </div>
 
@@ -246,15 +253,16 @@
             <div class="set-row"><div class="sl"><b>远程审批</b><span>没有「记住允许」；每次批准只对本次请求生效。</span></div><div class="sr"><span class="ro-tag">固定策略</span></div></div>
             <div class="set-row"><div class="sl"><b>写入与桌面控制</b><span>只能在桌面端逐设备开启，远程端无法自行提权。</span></div><div class="sr"><span class="ro-tag">只读</span></div></div>
           </div>
-          <div class="snote"><svg class="ic sm"><use href="#i-shield"/></svg><div><b>当前设备可调用的远程工具（白名单）</b><div class="tool-chips"><code>yy_ask</code><code>yy_turn</code><code>yy_approve</code><code>yy_answer</code><code>yy_screen</code><code>yy_llm_list</code><code>yy_llm_pick</code><code>yy_list_sessions</code><code>yy_read_session</code></div></div></div>
+          <div class="snote"><svg class="ic sm"><use href="#i-shield"/></svg><div><b>当前设备可调用的远程工具（白名单）</b><div class="tool-chips"><code>yy_ask</code><code>yy_turn</code><code>yy_approve</code><code>yy_answer</code><code>yy_cancel</code><code>yy_screen</code><code>yy_llm_list</code><code>yy_llm_pick</code><code>yy_list_sessions</code><code>yy_read_session</code><code>yy_search_sessions</code><code>yy_usage</code><code>yy_ws_tree</code><code>yy_ws_git</code><code>yy_read_file</code><code>yy_search</code><code>yy_now</code><code>yy_write_file</code><code>yy_edit_file</code><code>yy_bash</code></div></div></div>
           <div class="snote"><svg class="ic sm"><use href="#i-help"/></svg><div><b>模式与工作树不在这里切换。</b>审批模式、工作树的切换 / 新建 / 移除都在桌面端完成；远程协议不提供对应工具。</div></div>
         </section>
 
         <section class="spane" data-pane="usage">
-          <h4>用量 <span class="ro-tag">B 类 · 需补充字段</span></h4>
-          <p class="slead">Token 与费用统计需要桌面端补充字段。</p>
-          <div class="snote"><svg class="ic sm"><use href="#i-help"/></svg><div><b>未接入时整体隐藏。</b><code>yy_llm_list</code> 目前只返回模型清单与当前模型，不含 token 计数；桌面端补充字段前，本页签不展示任何估算数字，也不显示占位 0。</div></div>
-          <div class="snote"><svg class="ic sm"><use href="#i-lock"/></svg><div>统计只读、仅在本设备展示，不上传第三方。</div></div>
+          <h4>用量 <span class="ro-tag"><svg class="ic xs"><use href="#i-lock"/></svg>只读</span></h4>
+          <p class="slead">通过远程工具 <code>yy_usage</code> 汇总远程工作区会话的真实 Token、费用与耗时。</p>
+          <div id="usage-body"></div>
+          <div class="snote"><svg class="ic sm"><use href="#i-lock"/></svg><div><b>只读且脱敏。</b>只返回聚合后的会话/回合数、Token、已知费用与耗时，不包含端点、密钥、账户或模型配置原文；本页不保存用量缓存，也不显示估算数字。</div></div>
+          <div class="snote"><svg class="ic sm"><use href="#i-help"/></svg><div>统计仅限远程工作区内的会话；本地会话与 side 会话不计入。旧版桌面端未提供 <code>yy_usage</code> 时，本页保留说明而不显示占位 0。</div></div>
         </section>
       </div>
     </div>

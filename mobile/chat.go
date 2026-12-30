@@ -46,6 +46,7 @@ func (a *app) sendText(text string) {
 	gen := a.bumpGen()
 	a.lastPrompt = text
 	a.turnErrored = false
+	a.turnID.Set("")
 	a.pendingUserEcho = text
 	a.streaming = false
 	a.turnText = ""
@@ -86,6 +87,7 @@ func (a *app) sendText(text string) {
 			if res.Queued {
 				a.status.Set("排队中：等当前任务结束后开始…")
 			}
+			a.turnID.Set(res.TurnID)
 			a.startFollowFor(c, res.SessionID, res.TurnID, gen)
 		})
 	}()
@@ -97,6 +99,30 @@ func (a *app) retryLast() {
 		return
 	}
 	a.sendText(a.lastPrompt)
+}
+
+// stopTurn asks the desktop to stop the turn this phone started (yy_cancel).
+// The desktop accepts it only from the device that started the turn, so the
+// stop button shows only while this phone's own turn runs. The turn_done
+// event that follows restores the send button and says 已停止本轮.
+func (a *app) stopTurn() {
+	c := a.client()
+	if c == nil || !a.canStopTurn() {
+		return
+	}
+	turnID := a.turnID.Peek()
+	a.status.Set("正在停止…")
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if _, err := c.Cancel(ctx, turnID, ""); err != nil {
+			a.post(func() {
+				if a.turnID.Peek() == turnID {
+					a.status.Set("停止失败：" + a.friendlyErrText(err))
+				}
+			})
+		}
+	}()
 }
 
 // answerApproval sends this device's vote on the pending approval. There

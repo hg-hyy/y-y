@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"yy/internal/remote"
 )
 
 // The web remote page (internal/remote/web) follows the approved prototype:
@@ -156,6 +158,8 @@ func TestWebPagePrototypeContract(t *testing.T) {
 		`id="session-search"`, `id="send-btn"`, `id="theme-btn"`, `id="settings-btn"`,
 		`id="side-toggle"`, `id="ws-btn"`, `id="view-pair"`, `id="view-chat"`,
 		`id="set-theme"`, `id="set-model-list"`, `id="revoke-btn"`, `id="scrim"`, `id="toast"`,
+		`id="usage-body"`, `id="ws-git"`, `id="ws-tree"`, `id="ws-tree-note"`,
+		`id="attach-note"`, `请在桌面端添加附件`,
 		`data-tab="general"`, `data-tab="model"`, `data-tab="security"`, `data-tab="usage"`,
 		`data-set-theme="system"`, `data-set-theme="light"`, `data-set-theme="dark"`,
 		`data-itab="artifacts"`, `data-itab="workspace"`,
@@ -176,7 +180,11 @@ func TestWebPagePrototypeContract(t *testing.T) {
 			t.Errorf("index.html still carries the old phone-layout node %s", old)
 		}
 	}
-	for _, s := range []string{"远程审批没有「记住允许」", "e.shiftKey", `k === "n"`, "openSettings", "toggleWsPop", "pickModel"} {
+	for _, s := range []string{"远程审批没有「记住允许」", "e.shiftKey", `k === "n"`, "openSettings", "toggleWsPop", "pickModel",
+		"parseSessionsText", `"sprev"`, `"stag fail"`, "yy_cancel", `"已停止本轮"`, "canStop", "#i-stop",
+		"yy_search_sessions", "消息内容命中", "全文检索", "没有匹配的会话", "parseSearchResult", "searchSpansParts",
+		"yy_usage", "yy_ws_tree", "yy_ws_git", "parseUsageResult", "usageLines", "usageNotes",
+		"parseWsTree", "parseWsGit", "wsGitLines", "不是 git 仓库"} {
 		if !strings.Contains(js, s) {
 			t.Errorf("app.js is missing the prototype behaviour %q", s)
 		}
@@ -186,33 +194,63 @@ func TestWebPagePrototypeContract(t *testing.T) {
 			t.Errorf("the remote page offers %q; remote approvals never remember an allow", bad)
 		}
 	}
+	// B5b option B: the remote page has no upload channel, so the composer
+	// shows a desktop-only note instead of a plus button or file input that
+	// could not do anything.
+	for _, bad := range []string{"plus-btn", `type="file"`} {
+		if strings.Contains(html, bad) || strings.Contains(js, bad) {
+			t.Errorf("the remote page still carries %q; attachments are desktop-only", bad)
+		}
+	}
 }
 
-// TestWebPageToolWhitelist checks that the page only calls the remote tools
-// the desktop registers for remote devices, and that the security tab lists
-// exactly that whitelist.
+// TestWebPageToolWhitelist checks that the page only calls remote tools the
+// desktop registers (remote.ToolScopes() is the single source) and that the
+// security tab lists exactly that table, so adding a remote tool without
+// updating the page fails here.
 func TestWebPageToolWhitelist(t *testing.T) {
 	root := repoRoot(t)
 	js := readWebFile(t, root, "app.js")
 	html := readWebFile(t, root, "index.html")
-	allowed := map[string]bool{
-		"yy_ask": true, "yy_turn": true, "yy_approve": true, "yy_answer": true,
-		"yy_screen": true, "yy_llm_list": true, "yy_llm_pick": true,
-		"yy_list_sessions": true, "yy_read_session": true,
-	}
+	scopes := remote.ToolScopes()
 	called := map[string]bool{}
 	for _, m := range regexp.MustCompile(`\btool\("([a-z0-9_]+)"`).FindAllStringSubmatch(js, -1) {
 		called[m[1]] = true
-		if !allowed[m[1]] {
-			t.Errorf("app.js calls remote tool %q, which is not in the remote whitelist", m[1])
+		if _, ok := scopes[m[1]]; !ok {
+			t.Errorf("app.js calls remote tool %q, which is not in remote.ToolScopes()", m[1])
 		}
 	}
-	for name := range allowed {
-		if !called[name] {
-			t.Errorf("app.js never calls remote tool %q; the page and the whitelist drifted apart", name)
+	if len(called) == 0 {
+		t.Error("app.js calls no remote tool at all; the whitelist check would be vacuous")
+	}
+	listed := map[string]bool{}
+	for _, m := range regexp.MustCompile(`<code>(yy_[a-z0-9_]+)</code>`).FindAllStringSubmatch(html, -1) {
+		listed[m[1]] = true
+	}
+	for name := range scopes {
+		if !listed[name] {
+			t.Errorf("index.html security tab does not list whitelisted remote tool %q", name)
 		}
-		if !strings.Contains(html, "<code>"+name+"</code>") {
-			t.Errorf("index.html security tab does not list whitelisted tool %q", name)
+	}
+	for name := range listed {
+		if _, ok := scopes[name]; !ok {
+			t.Errorf("index.html security tab lists %q, which is not in remote.ToolScopes()", name)
+		}
+	}
+}
+
+// TestRemoteClientToolCallsAreRegistered keeps the phone client's tool names
+// inside remote.ToolScopes(), so a renamed or removed tool fails here too.
+func TestRemoteClientToolCallsAreRegistered(t *testing.T) {
+	root := repoRoot(t)
+	b, err := os.ReadFile(filepath.Join(root, "internal", "remoteclient", "tools.go"))
+	if err != nil {
+		t.Fatalf("read remoteclient/tools.go: %v", err)
+	}
+	scopes := remote.ToolScopes()
+	for _, m := range regexp.MustCompile(`Call\(ctx, "([a-z0-9_]+)"`).FindAllStringSubmatch(string(b), -1) {
+		if _, ok := scopes[m[1]]; !ok {
+			t.Errorf("remoteclient calls remote tool %q, which is not in remote.ToolScopes()", m[1])
 		}
 	}
 }

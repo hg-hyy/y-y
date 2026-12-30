@@ -76,6 +76,10 @@ func (a *app) chatView() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8, 12, 8, 12), s.Radius(18),
 			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 			a.statusBar()
+			// Attachments are desktop-only: the remote protocol has no upload
+			// channel, so the dock shows a plain note instead of a plus button
+			// that could not do anything (B5b option B).
+			ui.Text("请在桌面端添加附件").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				in := ui.TextInput(a.draft)
 				in.Placeholder("给 yy 发消息…")
@@ -86,12 +90,23 @@ func (a *app) chatView() {
 					s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 					s.FontSize(15), s.TextColor(s.Palette.Text))
 				a.modelPill()
+				// One round button: send while idle, stop while this
+				// phone's own turn runs and the desktop offers yy_cancel.
 				// KeepFocus keeps the composer focused while the button is
 				// pressed: the soft keyboard stays up, the layout does not
 				// shift, and the first tap sends instead of only closing the
 				// keyboard.
-				ui.PrimaryButton("发送").Disabled(func() bool { return a.turnBusy.Get() }).OnClick(a.send).
-					Style(s.Height(42), s.Padding(12, 16), s.Radius(12)).KeepFocus()
+				ui.Show(a.canStopTurn, func() {
+					ui.ButtonBase().Label("停止").Tooltip("停止").OnClick(a.stopTurn).
+						Style(s.Width(42), s.Height(42), s.Shrink(0), s.Radius(21), s.Align(s.Center),
+							s.Justify(s.Center), s.Background(s.Palette.Danger),
+							s.Cursor(s.CursorPointer)).KeepFocus().Children(func() {
+						ui.Icon(kit.StopIcon).Style(s.FontSize(16), s.TextColor(s.Palette.Background))
+					})
+				}, func() {
+					ui.PrimaryButton("发送").Disabled(func() bool { return a.turnBusy.Get() }).OnClick(a.send).
+						Style(s.Height(42), s.Padding(12, 16), s.Radius(12)).KeepFocus()
+				})
 			})
 		})
 	})

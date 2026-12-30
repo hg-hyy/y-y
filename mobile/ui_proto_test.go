@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"yy/internal/remote"
 	"yy/internal/remoteclient"
 )
 
@@ -48,6 +49,41 @@ func TestSplitHighlight(t *testing.T) {
 	}
 }
 
+func TestSpanHighlight(t *testing.T) {
+	sp := func(a, b int) remoteclient.SearchSpan { return remoteclient.SearchSpan{Start: a, End: b} }
+	for _, tc := range []struct {
+		name  string
+		text  string
+		spans []remoteclient.SearchSpan
+		want  []titlePart
+	}{
+		{"empty", "", nil, []titlePart{{Text: ""}}},
+		{"plain", "no match", nil, []titlePart{{Text: "no match"}}},
+		{"single", "find needle", []remoteclient.SearchSpan{sp(5, 11)}, []titlePart{
+			{Text: "find "}, {Text: "needle", Hit: true},
+		}},
+		{"chinese", "修复登录接口", []remoteclient.SearchSpan{sp(2, 4)}, []titlePart{
+			{Text: "修复"}, {Text: "登录", Hit: true}, {Text: "接口"},
+		}},
+		{"overlap-merge", "abcdef", []remoteclient.SearchSpan{sp(3, 9), sp(1, 3), sp(0, 0)}, []titlePart{
+			{Text: "a"}, {Text: "bcdef", Hit: true},
+		}},
+		{"clamp", "abc", []remoteclient.SearchSpan{sp(-2, 2)}, []titlePart{
+			{Text: "ab", Hit: true}, {Text: "c"},
+		}},
+	} {
+		got := spanHighlight(tc.text, tc.spans)
+		if len(got) != len(tc.want) {
+			t.Fatalf("%s: spanHighlight = %+v, want %+v", tc.name, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("%s: spanHighlight[%d] = %+v, want %+v", tc.name, i, got[i], tc.want[i])
+			}
+		}
+	}
+}
+
 func TestTurnsLabelAndSessionMeta(t *testing.T) {
 	for in, want := range map[string]string{
 		"":        "",
@@ -81,8 +117,11 @@ func TestTurnsLabelAndSessionMeta(t *testing.T) {
 
 func TestRemoteToolWhitelistPinned(t *testing.T) {
 	want := []string{
-		"yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_screen",
+		"yy_ask", "yy_turn", "yy_approve", "yy_answer", "yy_cancel", "yy_screen",
 		"yy_llm_list", "yy_llm_pick", "yy_list_sessions", "yy_read_session",
+		"yy_search_sessions", "yy_usage", "yy_ws_tree", "yy_ws_git",
+		"yy_read_file", "yy_search", "yy_now",
+		"yy_write_file", "yy_edit_file", "yy_bash",
 	}
 	if len(remoteToolWhitelist) != len(want) {
 		t.Fatalf("remoteToolWhitelist = %v, want %v", remoteToolWhitelist, want)
@@ -91,6 +130,38 @@ func TestRemoteToolWhitelistPinned(t *testing.T) {
 		if remoteToolWhitelist[i] != name {
 			t.Fatalf("remoteToolWhitelist[%d] = %q, want %q", i, remoteToolWhitelist[i], name)
 		}
+	}
+	// The table must equal the desktop's single source, so adding a remote
+	// tool on one side only fails here.
+	scopes := remote.ToolScopes()
+	if len(scopes) != len(want) {
+		t.Fatalf("remote.ToolScopes() has %d tools, phone whitelist has %d", len(scopes), len(want))
+	}
+	for _, name := range want {
+		if _, ok := scopes[name]; !ok {
+			t.Fatalf("remote.ToolScopes() lacks phone-whitelisted tool %q", name)
+		}
+	}
+}
+
+// TestCapabilitiesDegradeToHidden pins the capability helper: entries newer
+// than the desktop stay hidden while the tool list is empty (check failed or
+// old desktop) and appear only when the desktop lists the tool.
+func TestCapabilitiesDegradeToHidden(t *testing.T) {
+	a := newApp()
+	if a.hasTool("yy_search_sessions") {
+		t.Fatal("hasTool is true before any capability list arrived")
+	}
+	a.caps.Set(nil)
+	if a.hasTool("yy_ask") {
+		t.Fatal("hasTool is true after a failed capability check")
+	}
+	a.caps.Set([]string{"yy_ask", "yy_list_sessions"})
+	if !a.hasTool("yy_ask") || !a.hasTool("yy_list_sessions") {
+		t.Fatal("hasTool misses a tool the desktop listed")
+	}
+	if a.hasTool("yy_search_sessions") {
+		t.Fatal("hasTool reports a tool the desktop did not list")
 	}
 }
 
@@ -220,6 +291,48 @@ func TestProtoSessionList(t *testing.T) {
 	}
 }
 
+// TestProtoSessionPreviewAndFailedBadge checks the chat card shows the
+// one-line preview and the danger failed badge, that a running chat keeps its
+// running badge instead of the failed one, and that a 4-column old desktop
+// (no preview, zero failures) renders neither.
+func TestProtoSessionPreviewAndFailedBadge(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("sessions")
+	now := time.Now()
+	a.sessions.Set([]remoteclient.Session{
+		{ID: "s1", Title: "修复登录", Updated: now.Format("2006-01-02 15:04"), Turns: "3 turns", Preview: "登录接口的超时来自会话查询", Failed: 1},
+		{ID: "s2", Title: "旧服务端", Updated: now.AddDate(0, 0, -1).Format("2006-01-02 15:04"), Turns: "1 turns"},
+	})
+	a.sessionID.Set("s1")
+	a.turnBusy.Set(true)
+	tt := newTestWindow(t, a)
+	tt.Frame()
+	if !tt.HasText("登录接口的超时来自会话查询") {
+		t.Fatalf("preview missing from the chat card: %q", tt.Texts())
+	}
+	if n := countExact(tt, "1 失败"); n != 0 {
+		t.Fatalf("failed badge shows while the chat is running: %q", tt.Texts())
+	}
+	if n := countExact(tt, "运行中"); n != 2 {
+		t.Fatalf("运行中 count = %d, want the chip and the running badge: %q", n, tt.Texts())
+	}
+	a.turnBusy.Set(false)
+	tt.Frame()
+	if n := countExact(tt, "1 失败"); n != 1 {
+		t.Fatalf("failed badge count = %d, want 1: %q", n, tt.Texts())
+	}
+	// The old desktop row has neither preview nor failed badge.
+	a.sessions.Set([]remoteclient.Session{
+		{ID: "s2", Title: "旧服务端", Updated: now.Format("2006-01-02 15:04"), Turns: "1 turns"},
+	})
+	a.sessionID.Set("s2")
+	tt.Frame()
+	if tt.HasText("1 失败") || tt.HasText("0 失败") {
+		t.Fatalf("old 4-column row shows a failed badge: %q", tt.Texts())
+	}
+}
+
 func TestProtoSessionSearch(t *testing.T) {
 	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
 	a := newApp()
@@ -267,6 +380,90 @@ func TestProtoSessionSearch(t *testing.T) {
 	}
 }
 
+func TestProtoSessionContentSearch(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("sessions")
+	now := time.Now()
+	updated := now.Format("2006-01-02 15:04")
+	a.sessions.Set([]remoteclient.Session{
+		{ID: "s1", Title: "Alpha", Updated: updated, Turns: "2 turns"},
+		{ID: "s2", Title: "Beta", Updated: updated, Turns: "1 turns"},
+	})
+	a.query.Set("needle")
+	a.caps.Set([]string{"yy_ask", "yy_list_sessions", "yy_search_sessions"})
+	tt := newTestWindow(t, a)
+	tt.Frame()
+	// Mounting the list re-schedules the search; with no client the hits
+	// stay empty, so the content group is hidden.
+	if tt.HasText("消息内容命中") || tt.HasText("全文检索") {
+		t.Fatalf("content group shown without hits: %q", tt.Texts())
+	}
+	if !tt.HasText("没有匹配的会话") {
+		t.Fatalf("no-match view lacks its note: %q", tt.Texts())
+	}
+
+	// With hits the group shows its count and the snippet's highlighted
+	// segments, and the title group stays hidden when no title matched.
+	a.searchHits.Set(&remoteclient.SearchResult{
+		Total: 3,
+		Sessions: []remoteclient.SearchSession{{
+			ID: "s1", Title: "Alpha",
+			Hits: []remoteclient.SearchHit{{
+				Turn: 2, Snippet: "find needle here", Spans: []remoteclient.SearchSpan{{Start: 5, End: 11}},
+			}},
+		}},
+	})
+	tt.Frame()
+	for _, want := range []string{"消息内容命中 3 处", "全文检索", "find ", "needle", " here", "Alpha · " + updated} {
+		if !tt.HasText(want) {
+			t.Fatalf("content search view lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("匹配 0 个会话") || tt.HasText("标题") || tt.HasText("没有匹配的会话") {
+		t.Fatalf("content-only match showed the title group or empty note: %q", tt.Texts())
+	}
+
+	// A title match adds the title group above the content group.
+	a.query.Set("Alph")
+	a.searchHits.Set(&remoteclient.SearchResult{
+		Total: 1,
+		Sessions: []remoteclient.SearchSession{{
+			ID: "s1", Title: "Alpha",
+			Hits: []remoteclient.SearchHit{{Snippet: "Alph in body", Spans: []remoteclient.SearchSpan{{Start: 0, End: 4}}}},
+		}},
+	})
+	tt.Frame()
+	for _, want := range []string{"匹配 1 个会话", "标题", "消息内容命中 1 处", "全文检索"} {
+		if !tt.HasText(want) {
+			t.Fatalf("both groups lack %q: %q", want, tt.Texts())
+		}
+	}
+	// Without the capability the content group stays hidden.
+	a.caps.Set([]string{"yy_ask", "yy_list_sessions"})
+	tt.Frame()
+	if tt.HasText("消息内容命中") || tt.HasText("全文检索") {
+		t.Fatalf("content group shown without yy_search_sessions: %q", tt.Texts())
+	}
+	if !tt.HasText("匹配 1 个会话") {
+		t.Fatalf("title group disappeared without the capability: %q", tt.Texts())
+	}
+	// Clearing the query drops the content group and restores the day list.
+	if err := tt.Click("清除搜索"); err != nil {
+		t.Fatalf("click 清除搜索: %v", err)
+	}
+	tt.Frame()
+	if a.query.Peek() != "" {
+		t.Fatalf("query after clear = %q", a.query.Peek())
+	}
+	if tt.HasText("消息内容命中") || tt.HasText("全文检索") || tt.HasText("匹配 1 个会话") {
+		t.Fatalf("search chrome stayed after clearing: %q", tt.Texts())
+	}
+	if !tt.HasText("今天") {
+		t.Fatalf("clearing the search did not restore the day list: %q", tt.Texts())
+	}
+}
+
 func TestProtoChatDockModelPill(t *testing.T) {
 	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
 	a := newApp()
@@ -276,10 +473,15 @@ func TestProtoChatDockModelPill(t *testing.T) {
 	tt := newTestWindow(t, a)
 	tt.Frame()
 
-	for _, want := range []string{"返回会话", "看桌面", "桌面", "模型：Fast", "发送", "空闲"} {
+	for _, want := range []string{"返回会话", "看桌面", "桌面", "模型：Fast", "发送", "空闲", "请在桌面端添加附件"} {
 		if !tt.HasText(want) {
 			t.Fatalf("chat view lacks %q: %q", want, tt.Texts())
 		}
+	}
+	// B5b option B: attachments are desktop-only, so the dock shows a plain
+	// note instead of a plus button that could not do anything.
+	if tt.HasExactText("+") || tt.HasExactText("添加附件") {
+		t.Fatalf("chat dock still offers an attachment button: %q", tt.Texts())
 	}
 	title, ok := tt.Find("My chat")
 	if !ok {
@@ -484,5 +686,179 @@ func TestCloseOverlaysClosesSettings(t *testing.T) {
 	if a.settingsOpen.Peek() || a.modelOpen.Peek() || a.rmOpen.Peek() || a.errOpen.Peek() {
 		t.Fatalf("closeOverlays left an overlay open: settings=%v model=%v rm=%v err=%v",
 			a.settingsOpen.Peek(), a.modelOpen.Peek(), a.rmOpen.Peek(), a.errOpen.Peek())
+	}
+}
+
+// TestUsageFormatHelpers pins the number, cost and elapsed formatting of the
+// phone's usage pane: thousand separators, the desktop's cost rules and the
+// unpriced-model wording that never turns an unknown cost into zero.
+func TestUsageFormatHelpers(t *testing.T) {
+	for in, want := range map[int64]string{
+		0: "0", 999: "999", 1000: "1,000", 1234567: "1,234,567", -5: "0",
+	} {
+		if got := formatCount(in); got != want {
+			t.Fatalf("formatCount(%d) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[int64]string{
+		0: "$0.00", 5000: "$0.0050", 1250000: "$1.25",
+	} {
+		if got := formatUsageCost(in); got != want {
+			t.Fatalf("formatUsageCost(%d) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[int64]string{
+		12000: "12s", 65000: "1m 05s", 3900000: "1h 05m",
+	} {
+		if got := formatUsageElapsed(in); got != want {
+			t.Fatalf("formatUsageElapsed(%d) = %q, want %q", in, got, want)
+		}
+	}
+	u := &remoteclient.UsageResult{Sessions: 3, Turns: 7, InputTokens: 1234, OutputTokens: 56, CachedTokens: 10,
+		ReasoningTokens: 5, CostMicros: 500000, CostKnown: false, ElapsedMS: 65000, Truncated: true}
+	if got := usageCostText(u); got != "$0.50 + 部分未知" {
+		t.Fatalf("usageCostText mixed = %q", got)
+	}
+	if got := usageCostText(&remoteclient.UsageResult{CostKnown: true, CostMicros: 1250000}); got != "$1.25" {
+		t.Fatalf("usageCostText known = %q", got)
+	}
+	if got := usageCostText(&remoteclient.UsageResult{}); got != "费用未知" {
+		t.Fatalf("usageCostText unknown = %q", got)
+	}
+	rows := map[string]string{}
+	for _, r := range usageRows(u) {
+		rows[r[0]] = r[1]
+	}
+	for label, want := range map[string]string{
+		"总 Token": "1,290", "输入 / 输出": "1,234 / 56", "缓存 / 推理": "10 / 5",
+		"费用": "$0.50 + 部分未知", "会话 / 回合": "3 个会话 · 7 轮", "耗时": "1m 05s",
+	} {
+		if rows[label] != want {
+			t.Fatalf("usageRows[%q] = %q, want %q", label, rows[label], want)
+		}
+	}
+	if got := usageRows(&remoteclient.UsageResult{}); len(got) != 0 {
+		t.Fatalf("usageRows empty = %+v", got)
+	}
+	notes := usageNotes(u)
+	if len(notes) != 2 || notes[0] != "部分模型未配置价格，费用仅统计已知价格的部分。" ||
+		notes[1] != "仅统计最近 90 天、最多 200 个会话的用量，其余未计入。" {
+		t.Fatalf("usageNotes = %q", notes)
+	}
+	if got := usageNotes(&remoteclient.UsageResult{Sessions: 1, CostKnown: true}); len(got) != 0 {
+		t.Fatalf("usageNotes clean = %q", got)
+	}
+}
+
+// TestProtoSettingsUsage drives the usage tab: an older desktop keeps the
+// explanatory fallback, a capable one shows loading, the empty state, and the
+// real aggregate with its unpriced-model and truncation notes.
+func TestProtoSettingsUsage(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("sessions")
+	a.openSettings()
+	tt := newTestWindow(t, a)
+	tt.Frame()
+	if err := tt.Click("页签用量"); err != nil {
+		t.Fatalf("click 页签用量: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("远程用量统计尚未接入，手机端不显示估算数字。") || !tt.HasText("真实用量请回桌面端查看。") {
+		t.Fatalf("usage tab lacks the old-desktop fallback: %q", tt.Texts())
+	}
+
+	a.caps.Set([]string{"yy_ask", "yy_usage"})
+	tt.Frame()
+	if !tt.HasText("正在读取远程工作区用量…") {
+		t.Fatalf("usage tab lacks the loading note: %q", tt.Texts())
+	}
+	if tt.HasText("远程用量统计尚未接入") {
+		t.Fatalf("capable desktop still shows the fallback: %q", tt.Texts())
+	}
+
+	a.usage.Set(&remoteclient.UsageResult{Sessions: 3, Turns: 7, InputTokens: 1234, OutputTokens: 56,
+		CachedTokens: 10, ReasoningTokens: 5, CostMicros: 500000, CostKnown: false, ElapsedMS: 65000, Truncated: true})
+	tt.Frame()
+	for _, want := range []string{
+		"总 Token", "1,290", "输入 / 输出", "1,234 / 56", "缓存 / 推理", "10 / 5",
+		"费用", "$0.50 + 部分未知", "会话 / 回合", "3 个会话 · 7 轮", "耗时", "1m 05s",
+		"部分模型未配置价格，费用仅统计已知价格的部分。",
+		"仅统计最近 90 天、最多 200 个会话的用量，其余未计入。",
+		"仅统计远程工作区内的会话；本地会话与 side 会话不计入。",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("usage tab lacks %q: %q", want, tt.Texts())
+		}
+	}
+
+	a.usage.Set(&remoteclient.UsageResult{})
+	tt.Frame()
+	if !tt.HasText("远程工作区还没有可统计的用量。") {
+		t.Fatalf("usage tab lacks the empty state: %q", tt.Texts())
+	}
+	if tt.HasText("总 Token") || tt.HasText("部分模型未配置价格") {
+		t.Fatalf("empty usage tab shows rows or notes: %q", tt.Texts())
+	}
+
+	a.usageErr.Set("读取用量失败：usage timed out")
+	tt.Frame()
+	if !tt.HasText("读取用量失败：usage timed out") {
+		t.Fatalf("usage tab lacks the error note: %q", tt.Texts())
+	}
+}
+
+// TestProtoSettingsWorkspace drives the general tab's read-only workspace:
+// an older desktop keeps the note, a capable one shows the git summary, the
+// not-a-repository empty state and the top-level tree.
+func TestProtoSettingsWorkspace(t *testing.T) {
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	a := newApp()
+	a.screen.Set("sessions")
+	a.openSettings()
+	tt := newTestWindow(t, a)
+	tt.Frame()
+	if !tt.HasText("手机端只读展示桌面端的远程工作区；切换工作区、工作树与文件改动请在桌面端操作。") {
+		t.Fatalf("workspace section lacks the old-desktop note: %q", tt.Texts())
+	}
+	if tt.HasText("顶层目录") || tt.HasText("不是 git 仓库") {
+		t.Fatalf("workspace section shows workspace data without capabilities: %q", tt.Texts())
+	}
+
+	a.caps.Set([]string{"yy_ask", "yy_ws_git", "yy_ws_tree"})
+	tt.Frame()
+	if !tt.HasText("正在读取 Git 状态…") || !tt.HasText("正在读取文件树…") {
+		t.Fatalf("workspace section lacks loading notes: %q", tt.Texts())
+	}
+	if tt.HasText("手机端只读展示桌面端的远程工作区；切换工作区、工作树与文件改动请在桌面端操作。") {
+		t.Fatalf("capable desktop still shows the old note: %q", tt.Texts())
+	}
+
+	a.wsGit.Set(&remoteclient.WSGitResult{IsRepo: true, Branch: "main", Dirty: 2, Ahead: 1, Behind: 3,
+		Commit: "abc123", Subject: "fix: thing", At: "2026-12-29T10:00:00+08:00", Upstream: true})
+	a.wsTree.Set(&remoteclient.WSTreeResult{Path: "", Depth: 1, Truncated: true, Entries: []remoteclient.WSTreeEntry{
+		{Path: "README.md"}, {Path: "src", Dir: true},
+	}})
+	tt.Frame()
+	for _, want := range []string{
+		"分支", "main", "状态", "2 个未提交改动", "同步", "领先 1 · 落后 3",
+		"最近提交", "abc123 · fix: thing · 2026-12-29",
+		"顶层目录", "README.md", "src/", "仅显示部分条目。",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("workspace section lacks %q: %q", want, tt.Texts())
+		}
+	}
+
+	// A workspace that is not a git repository shows its empty state instead
+	// of an error.
+	a.wsGit.Set(&remoteclient.WSGitResult{IsRepo: false})
+	a.wsTree.Set(&remoteclient.WSTreeResult{})
+	tt.Frame()
+	if !tt.HasText("不是 git 仓库") || !tt.HasText("工作区为空或没有可显示的条目。") {
+		t.Fatalf("workspace section lacks the empty states: %q", tt.Texts())
+	}
+	if tt.HasText("分支") || tt.HasText("顶层目录") {
+		t.Fatalf("empty workspace still shows rows: %q", tt.Texts())
 	}
 }

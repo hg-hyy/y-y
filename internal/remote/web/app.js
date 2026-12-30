@@ -13,6 +13,10 @@
   var mcpSession = null;
   var mcpReady = null;
   var mcpId = 0;
+  // caps is the remote tools/list answer as a name->true set (null before
+  // the check). A newer entry stays hidden unless hasCap() says the desktop
+  // offers it, so an older desktop or a failed check degrades to hidden.
+  var caps = null;
   var pollToken = 0;
   var streamAbort = null;
   var sessionAbort = null;
@@ -25,8 +29,34 @@
   var streamText = "";
   var turnRunning = false;
   var sending = false;
+  // myTurn is the turn this device started and is following: the send
+  // button becomes a stop button only for it (and only when the desktop
+  // offers yy_cancel).
+  var myTurn = "";
+  var stopping = false;
   var sessions = [];
   var sessionsErr = "";
+  // searchHits is the latest yy_search_sessions answer for the current
+  // query; null when the query is empty or the capability is missing.
+  var searchHits = null;
+  var searchSeq = 0;
+  var searchTimer = 0;
+  // usage is the latest yy_usage answer for the remote workspace; null while
+  // the tool is unavailable, the request is in flight or it failed (usageErr
+  // then carries the message). usageSeq drops answers for an older request.
+  var usage = null;
+  var usageErr = "";
+  var usageSeq = 0;
+  // Workspace read-only view: wsGit/wsTree hold the latest yy_ws_git and root
+  // yy_ws_tree answers; wsTreeKids caches expanded folders by path, wsTreeOpen
+  // remembers which folders are expanded and wsTreeTrunc flags cut scans.
+  var wsGit = null;
+  var wsTree = null;
+  var wsTreeKids = {};
+  var wsTreeOpen = {};
+  var wsTreeTrunc = {};
+  var wsErr = "";
+  var wsSeq = 0;
   var artifacts = [];
   var models = [];
   var modelCur = "";
@@ -231,6 +261,21 @@
     try { await mcpReady; } catch (e) { mcpReady = null; throw e; }
   }
 
+  async function loadCaps() {
+    try {
+      await ensureMcp();
+      var r = await mcpPost({ jsonrpc: "2.0", id: ++mcpId, method: "tools/list", params: {} });
+      caps = toolSetFromList(r && r.result);
+    } catch (e) {
+      caps = {};
+    }
+    updateSendButton();
+    if ($("session-search") && $("session-search").value.trim()) scheduleSearch();
+    if (hasCap("yy_usage")) loadUsage();
+    if ($("ws-pop") && !$("ws-pop").classList.contains("hidden")) loadWorkspace();
+  }
+  function hasCap(name) { return hasTool(caps, name); }
+
   async function tool(name, args) {
     await ensureMcp();
     var r = await mcpPost({ jsonrpc: "2.0", id: ++mcpId, method: "tools/call", params: { name: name, arguments: args || {} } });
@@ -255,11 +300,15 @@
     // same device (the desktop updates its card instead of adding one).
     state = { token: "", deviceId: "", name: state.name || "", privJwk: state.privJwk || null, pub: state.pub || "" };
     try { store.removeItem(KEY); } catch (e) {}
-    mcpSession = null; mcpReady = null;
+    mcpSession = null; mcpReady = null; caps = null;
     stopSessionFollow(); stopStream();
+    resetSearchHits();
+    resetUsage();
+    resetWs();
     currentSession = ""; currentTitle = "";
     sessions = []; models = []; modelCur = ""; modelErr = ""; artifacts = [];
-    turnRunning = false;
+    turnRunning = false; myTurn = "";
+    updateSendButton();
     $("settings-modal").classList.add("hidden");
     $("pending").textContent = "";
     renderArtifacts(); renderDevice(); renderSessionList();
@@ -305,6 +354,7 @@
       renderDevice();
       newChat();
       loadSessions();
+      loadCaps();
       updateStatus();
     } catch (e) { msg.textContent = "配对失败：" + e.message; }
   }
@@ -325,6 +375,78 @@
     });
     return span;
   }
+  function previewNode(text, query) {
+    var div = el("div", "sprev");
+    highlightParts(text, query).forEach(function (p) {
+      if (p.hit) div.appendChild(el("span", "hl", p.text));
+      else div.appendChild(document.createTextNode(p.text));
+    });
+    return div;
+  }
+  function resetSearchHits() {
+    searchSeq++;
+    clearTimeout(searchTimer);
+    searchHits = null;
+  }
+  // scheduleSearch keeps the title filter instant and asks the desktop for
+  // content matches after a short pause; the sequence number drops answers
+  // for an older query.
+  function scheduleSearch() {
+    var q = $("session-search") ? $("session-search").value.trim() : "";
+    resetSearchHits();
+    renderSessionList();
+    if (!q || !hasCap("yy_search_sessions")) return;
+    var seq = searchSeq;
+    searchTimer = setTimeout(function () { runSearch(q, seq); }, 180);
+  }
+  async function runSearch(q, seq) {
+    var got = null;
+    try {
+      var text = await tool("yy_search_sessions", { query: q });
+      if (seq === searchSeq) got = parseSearchResult(text);
+    } catch (e) {
+      got = null;
+    }
+    if (seq !== searchSeq) return;
+    searchHits = got;
+    renderSessionList();
+  }
+  function sessionRow(s, query) {
+    var row = el("button", "sess" + (s.id === currentSession ? " active" : ""));
+    row.type = "button";
+    var top = el("div", "srow");
+    top.appendChild(titleNode(s.title, query));
+    if (s.state === "running" || s.state === "waiting") {
+      var tag = el("span", "stag " + (s.state === "waiting" ? "wait" : "run"));
+      tag.appendChild(el("span", "d"));
+      tag.appendChild(document.createTextNode(s.state === "waiting" ? "待处理" : "运行中"));
+      top.appendChild(tag);
+    } else if (s.failed > 0) {
+      top.appendChild(el("span", "stag fail", s.failed + " 失败"));
+    }
+    row.appendChild(top);
+    if (s.preview) row.appendChild(previewNode(s.preview, query));
+    var meta = [s.updated, s.turns].filter(function (x) { return !!x; }).join(" · ");
+    if (meta) row.appendChild(el("div", "smeta tnum", meta));
+    row.addEventListener("click", function () { openSession(s.id, s.title); });
+    return row;
+  }
+  function contentHitRow(h, query) {
+    var row = el("button", "sess" + (h.sid === currentSession ? " active" : ""));
+    row.type = "button";
+    var prev = el("div", "sprev");
+    var parts = h.spans.length ? searchSpansParts(h.snippet, h.spans) : highlightParts(h.snippet, query);
+    parts.forEach(function (p) {
+      if (p.hit) prev.appendChild(el("span", "hl", p.text));
+      else prev.appendChild(document.createTextNode(p.text));
+    });
+    row.appendChild(prev);
+    var src = sessions.filter(function (s) { return s.id === h.sid; })[0];
+    var meta = [h.title, src && src.updated].filter(function (x) { return !!x; }).join(" · ");
+    if (meta) row.appendChild(el("div", "smeta tnum", meta));
+    row.addEventListener("click", function () { openSession(h.sid, h.title); });
+    return row;
+  }
   function renderSessionList() {
     var box = $("session-list");
     if (!box) return;
@@ -335,48 +457,43 @@
       return;
     }
     var q = $("session-search") ? $("session-search").value : "";
+    var qn = normalizeQuery(q);
     var list = sessions.map(function (s) {
-      return { id: s.id, title: s.title, updated: s.updated, turns: s.turns, state: stateOf(s) };
+      return { id: s.id, title: s.title, updated: s.updated, turns: s.turns, preview: s.preview || "", failed: s.failed || 0, state: stateOf(s) };
     });
     var shown = filterSessions(list, q, "all");
-    if (!shown.length) {
-      box.appendChild(el("div", "side-empty", "没有匹配「" + q.trim() + "」的会话。"));
+    var hitData = qn && hasCap("yy_search_sessions") && searchHits ? contentHitItems(searchHits) : { total: 0, items: [] };
+    if (!shown.length && !hitData.items.length) {
+      box.appendChild(el("div", "side-empty", "没有匹配的会话"));
       return;
     }
-    groupSessionsByDay(shown, new Date()).forEach(function (g) {
-      box.appendChild(el("div", "group-label", g.label));
-      g.items.forEach(function (s) {
-        var row = el("button", "sess" + (s.id === currentSession ? " active" : ""));
-        row.type = "button";
-        var top = el("div", "srow");
-        top.appendChild(titleNode(s.title, q));
-        if (s.state === "running" || s.state === "waiting") {
-          var tag = el("span", "stag " + (s.state === "waiting" ? "wait" : "run"));
-          tag.appendChild(el("span", "d"));
-          tag.appendChild(document.createTextNode(s.state === "waiting" ? "待处理" : "运行中"));
-          top.appendChild(tag);
-        }
-        row.appendChild(top);
-        var meta = [s.updated, s.turns].filter(function (x) { return !!x; }).join(" · ");
-        if (meta) row.appendChild(el("div", "smeta tnum", meta));
-        row.addEventListener("click", function () { openSession(s.id, s.title); });
-        box.appendChild(row);
+    if (!qn) {
+      groupSessionsByDay(shown, new Date()).forEach(function (g) {
+        box.appendChild(el("div", "group-label", g.label));
+        g.items.forEach(function (s) { box.appendChild(sessionRow(s, q)); });
       });
-    });
+      return;
+    }
+    if (shown.length) {
+      var titleHead = el("div", "group-label");
+      titleHead.appendChild(el("span", "", "匹配 " + shown.length + " 个会话"));
+      titleHead.appendChild(el("span", "", "标题"));
+      box.appendChild(titleHead);
+      shown.forEach(function (s) { box.appendChild(sessionRow(s, q)); });
+    }
+    if (hitData.items.length) {
+      var hitHead = el("div", "group-label");
+      hitHead.appendChild(el("span", "", "消息内容命中 " + hitData.total + " 处"));
+      hitHead.appendChild(el("span", "", "全文检索"));
+      box.appendChild(hitHead);
+      hitData.items.forEach(function (h) { box.appendChild(contentHitRow(h, q)); });
+    }
   }
   async function loadSessions() {
     if (!state.token) return;
     try {
       var text = await tool("yy_list_sessions", {});
-      var list = [];
-      if (text && text.indexOf("No chats") !== 0) {
-        text.split("\n").forEach(function (line) {
-          var parts = line.split("\t");
-          if (parts.length < 2) return;
-          list.push({ id: parts[0], title: parts[1], updated: parts[2] || "", turns: parts[3] || "" });
-        });
-      }
-      sessions = list;
+      sessions = parseSessionsText(text);
       sessionsErr = "";
     } catch (e) {
       sessionsErr = e.message;
@@ -522,7 +639,7 @@
   function newChat() {
     stopSessionFollow(); stopStream();
     currentSession = ""; currentTitle = "新对话";
-    turnRunning = false; turnText = ""; streamText = "";
+    turnRunning = false; myTurn = ""; turnText = ""; streamText = "";
     autoOpen = false;
     resetThreadChrome();
     clearThread(); emptyThread();
@@ -530,6 +647,7 @@
     show("chat");
     renderSessionList();
     updateStatus();
+    updateSendButton();
     closeSide();
     if ($("prompt")) $("prompt").focus();
     if (state.token) loadModels("");
@@ -537,7 +655,7 @@
   async function openSession(id, title) {
     stopSessionFollow(); stopStream();
     currentSession = id; currentTitle = title || "会话";
-    turnRunning = false; turnText = ""; streamText = "";
+    turnRunning = false; myTurn = ""; turnText = ""; streamText = "";
     autoOpen = false;
     resetThreadChrome();
     clearThread();
@@ -561,6 +679,7 @@
     followSession(id, pollToken);
     if (state.token) loadModels(id);
     updateStatus();
+    updateSendButton();
   }
 
   // followSession follows the open chat: turns started by this device are
@@ -635,7 +754,7 @@
       }
       turnRunning = true;
       setHint("yy 正在处理…");
-      updateStatus(); renderSessionList();
+      updateStatus(); renderSessionList(); updateSendButton();
     } else if (ev.type === "text_delta") {
       var full = ev.text || "";
       var delta = full;
@@ -673,7 +792,7 @@
       if (ev.text) setHint(ev.text);
       else if (ev.phase === "queued") setHint("排队中，等当前任务结束就会开始…");
       else if (ev.phase === "thinking") setHint("yy 正在思考…");
-      else if (ev.phase === "running" || ev.phase === "tool") { turnRunning = true; updateStatus(); renderSessionList(); }
+      else if (ev.phase === "running" || ev.phase === "tool") { turnRunning = true; updateStatus(); renderSessionList(); updateSendButton(); }
     } else if (ev.type === "artifact") {
       addArtifact(ev);
     } else if (ev.type === "approval_request") {
@@ -687,7 +806,7 @@
       removeCard("card-" + ev.ask_id);
       updateStatus(); renderSessionList();
     } else if (ev.type === "turn_done") {
-      turnFinished();
+      turnFinished(ev);
     } else if (ev.type === "reset") {
       if (currentSession) openSession(currentSession, currentTitle);
     } else if (ev.type === "error") {
@@ -696,7 +815,7 @@
       errStep.appendChild(el("span", "target", ev.error || ""));
       appendThread(errStep);
       turnRunning = false;
-      updateStatus(); renderSessionList();
+      updateStatus(); renderSessionList(); updateSendButton();
     }
   }
 
@@ -796,12 +915,16 @@
     } catch (e) { setHint(e.message); }
   }
 
-  function turnFinished() {
+  function turnFinished(ev) {
+    // A turn_done seen on the chat stream for another device's turn must
+    // not clear this device's running turn or its stop button.
+    if (ev && ev.turn && myTurn && ev.turn !== myTurn) return;
     stopStreaming();
     turnText = ""; streamText = "";
     turnRunning = false;
-    setHint("");
-    updateStatus(); renderSessionList();
+    myTurn = "";
+    setHint(ev && ev.canceled ? "已停止本轮" : "");
+    updateStatus(); renderSessionList(); updateSendButton();
     if (state.token) loadSessions();
   }
 
@@ -810,11 +933,15 @@
       if (token !== pollToken) return;
       var page;
       try { page = JSON.parse(await tool("yy_turn", { turn_id: turnId, since: since })); }
-      catch (e) { setHint(e.message); turnRunning = false; updateStatus(); return; }
+      catch (e) { setHint(e.message); turnRunning = false; myTurn = ""; updateSendButton(); updateStatus(); return; }
       if (page.reset && currentSession) await openSession(currentSession, currentTitle);
-      (page.events || []).forEach(handleEvent);
+      var sawDone = false;
+      (page.events || []).forEach(function (ev) {
+        if (ev.type === "turn_done") sawDone = true;
+        handleEvent(ev);
+      });
       since = page.next || since;
-      if (page.done) { turnFinished(); return; }
+      if (page.done) { if (!sawDone) turnFinished(); return; }
       await sleep(700);
     }
   }
@@ -835,7 +962,7 @@
         if (res.status === 401) { logout("已在桌面端移除或令牌失效，请重新配对。"); return; }
         if (!res.ok || !res.body || !res.body.getReader) throw new Error("stream unavailable");
         failures = 0;
-        var reader = res.body.getReader(), dec = new TextDecoder(), buf = "", done = false;
+        var reader = res.body.getReader(), dec = new TextDecoder(), buf = "", done = false, finished = false;
         while (!done) {
           var chunk = await reader.read();
           if (chunk.done) break;
@@ -852,10 +979,10 @@
             try { ev = JSON.parse(data); } catch (e) { continue; }
             if (ev.seq) since = ev.seq;
             handleEvent(ev);
-            if (ev.type === "turn_done") { done = true; break; }
+            if (ev.type === "turn_done") { finished = true; done = true; break; }
           }
         }
-        if (done || token !== pollToken) { turnFinished(); return; }
+        if (done || token !== pollToken) { if (!finished) turnFinished(); return; }
       } catch (e) {
         if (token !== pollToken) return;
         failures++;
@@ -865,6 +992,36 @@
         }
       }
       await sleep(1200);
+    }
+  }
+
+  // ---- Stop the running turn from the send button.
+  // canStop is true only while this device's own turn is running and the
+  // desktop offers yy_cancel (capability negotiation hides it otherwise).
+  function canStop() { return !!myTurn && turnRunning && hasCap("yy_cancel"); }
+  function updateSendButton() {
+    var btn = $("send-btn"), ico = $("send-ico");
+    if (!btn) return;
+    var stop = canStop();
+    btn.classList.toggle("stop", stop);
+    btn.type = stop ? "button" : "submit";
+    var label = stop ? "停止" : "发送";
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+    if (ico) ico.setAttribute("href", stop ? "#i-stop" : "#i-send");
+  }
+  async function stopTurn() {
+    if (!canStop() || stopping) return;
+    stopping = true;
+    var turn = myTurn;
+    setHint("正在停止…");
+    try {
+      var r = JSON.parse(await tool("yy_cancel", { turn_id: turn }));
+      if (r && r.canceled) setHint("已停止本轮");
+    } catch (e) {
+      setHint(e.message);
+    } finally {
+      stopping = false;
     }
   }
 
@@ -889,6 +1046,8 @@
     try {
       var r = JSON.parse(await tool("yy_ask", args));
       myTurns[r.turn_id] = true;
+      myTurn = r.turn_id;
+      updateSendButton();
       pollToken++;
       if (!currentSession && r.session_id) {
         currentSession = r.session_id;
@@ -900,6 +1059,8 @@
     } catch (err) {
       setHint(err.message);
       turnRunning = false;
+      myTurn = "";
+      updateSendButton();
       updateStatus(); renderSessionList();
     } finally {
       sending = false;
@@ -1014,6 +1175,78 @@
     showToast("已切换到 " + label + "（下一回合生效）");
   }
 
+  // ---- Usage page: real aggregate from yy_usage; an older desktop that
+  // lacks the tool keeps the explanatory note and never sees an estimate.
+  function resetUsage() {
+    usageSeq++;
+    usage = null;
+    usageErr = "";
+    renderUsage();
+  }
+  async function loadUsage() {
+    if (!state.token || !hasCap("yy_usage")) { renderUsage(); return; }
+    var seq = ++usageSeq;
+    usageErr = "";
+    try {
+      var text = await tool("yy_usage", {});
+      if (seq !== usageSeq) return;
+      usage = parseUsageResult(text);
+    } catch (e) {
+      if (seq !== usageSeq) return;
+      usage = null;
+      usageErr = e.message || "error";
+    }
+    renderUsage();
+  }
+  function noteNode(kind, title, text, warn) {
+    var note = el("div", "snote" + (warn ? " warn" : ""));
+    note.appendChild(icon(kind, "sm"));
+    var body = el("div");
+    if (title) body.appendChild(el("b", "", title));
+    if (text) body.appendChild(document.createTextNode(text));
+    note.appendChild(body);
+    return note;
+  }
+  function renderUsage() {
+    var box = $("usage-body");
+    if (!box) return;
+    clear(box);
+    if (!hasCap("yy_usage")) {
+      box.appendChild(noteNode("help", "尚未接入时保留说明。",
+        "旧版桌面端未提供 yy_usage；本页不展示估算数字，也不显示占位 0。", false));
+      return;
+    }
+    if (usageErr) {
+      box.appendChild(noteNode("alert", "读取用量失败。",
+        usageErr + "；请确认桌面端已连接并为本设备开启读取权限。", true));
+      return;
+    }
+    if (!usage) {
+      box.appendChild(el("div", "mm-empty", "正在读取远程工作区用量…"));
+      return;
+    }
+    if (!usageHasData(usage)) {
+      box.appendChild(el("div", "mm-empty", "远程工作区还没有可统计的用量。"));
+      box.appendChild(noteNode("help", "", "仅统计远程工作区内的会话；本地会话与 side 会话不计入。", false));
+      return;
+    }
+    var card = el("div", "set-card");
+    usageLines(usage).forEach(function (line) {
+      var row = el("div", "set-row");
+      var left = el("div", "sl");
+      left.appendChild(el("b", "", line.label));
+      row.appendChild(left);
+      var right = el("div", "sr");
+      right.appendChild(el("span", "tnum", line.value));
+      row.appendChild(right);
+      card.appendChild(row);
+    });
+    box.appendChild(card);
+    usageNotes(usage).forEach(function (n) {
+      box.appendChild(noteNode("alert", "", n, true));
+    });
+  }
+
   // ---- Settings modal: local appearance, read-only device/model/security,
   // usage marked as not yet wired.
   function activateSettingsTab(tab) {
@@ -1060,6 +1293,7 @@
     activateSettingsTab(settingsTab);
     renderDevice();
     renderSettingsModels();
+    if (settingsTab === "usage") loadUsage(); else renderUsage();
     closeWsPop(); closeModelMenu(); closeSide();
     $("settings-modal").classList.remove("hidden");
   }
@@ -1078,6 +1312,126 @@
   }
 
   // ---- Workspace popover (read-only) and inspector tabs.
+  function resetWs() {
+    wsSeq++;
+    wsGit = null;
+    wsTree = null;
+    wsTreeKids = {};
+    wsTreeOpen = {};
+    wsTreeTrunc = {};
+    wsErr = "";
+    renderWs();
+  }
+  async function loadWorkspace() {
+    if (!state.token) return;
+    var wantGit = hasCap("yy_ws_git");
+    var wantTree = hasCap("yy_ws_tree");
+    if (!wantGit && !wantTree) { renderWs(); return; }
+    var seq = ++wsSeq;
+    wsErr = "";
+    var git = null, tree = null, err = "";
+    if (wantGit) {
+      try { git = parseWsGit(await tool("yy_ws_git", {})); } catch (e) { err = e.message || "error"; }
+    }
+    if (seq !== wsSeq) return;
+    if (wantTree) {
+      try {
+        var res = parseWsTree(await tool("yy_ws_tree", { depth: 1 }));
+        tree = res;
+        wsTreeKids = { "": res.entries };
+        wsTreeOpen = {};
+        wsTreeTrunc = { "": res.truncated };
+      } catch (e) {
+        if (!err) err = e.message || "error";
+      }
+    }
+    if (seq !== wsSeq) return;
+    wsGit = git;
+    wsTree = tree;
+    wsErr = err;
+    renderWs();
+  }
+  async function loadWsFolder(path) {
+    var seq = wsSeq;
+    try {
+      var res = parseWsTree(await tool("yy_ws_tree", { path: path, depth: 1 }));
+      if (seq !== wsSeq) return;
+      wsTreeKids[path] = res.entries;
+      wsTreeTrunc[path] = res.truncated;
+    } catch (e) {
+      if (seq !== wsSeq) return;
+      wsErr = e.message || "error";
+    }
+    renderWs();
+  }
+  function renderWsKids(box, parent, level) {
+    (wsTreeKids[parent] || []).forEach(function (e) {
+      var name = e.path.split("/").pop();
+      var row = el("div", "ws-row ws-d" + Math.min(4, level) + (e.dir ? " dir" : ""));
+      if (e.dir) row.appendChild(icon("folder", "xs"));
+      else row.appendChild(el("span", "ws-dot"));
+      row.appendChild(el("span", "ws-name", name));
+      if (e.dir) {
+        var open = !!wsTreeOpen[e.path];
+        row.appendChild(el("span", "ws-arrow", open ? "▾" : "▸"));
+        row.addEventListener("click", function () {
+          if (wsTreeOpen[e.path]) {
+            wsTreeOpen[e.path] = false;
+            renderWs();
+            return;
+          }
+          wsTreeOpen[e.path] = true;
+          if (wsTreeKids[e.path]) renderWs();
+          else loadWsFolder(e.path);
+        });
+      }
+      box.appendChild(row);
+      if (e.dir && wsTreeOpen[e.path] && wsTreeKids[e.path]) renderWsKids(box, e.path, level + 1);
+    });
+  }
+  function renderWs() {
+    var gitBox = $("ws-git"), treeBox = $("ws-tree"), noteEl = $("ws-tree-note");
+    if (!gitBox || !treeBox) return;
+    clear(gitBox); clear(treeBox);
+    if (noteEl) noteEl.textContent = "";
+    var wantGit = hasCap("yy_ws_git"), wantTree = hasCap("yy_ws_tree");
+    var sec = gitBox.parentNode;
+    if (!wantGit && !wantTree) {
+      if (sec && sec.classList.contains("ws-read")) sec.classList.add("hidden");
+      return;
+    }
+    if (sec && sec.classList.contains("ws-read")) sec.classList.remove("hidden");
+    if (wantGit) {
+      if (wsErr && !wsGit) {
+        gitBox.appendChild(el("div", "mm-empty", "读取 Git 状态失败：" + wsErr));
+      } else if (!wsGit) {
+        gitBox.appendChild(el("div", "mm-empty", "正在读取 Git 状态…"));
+      } else if (!wsGit.isRepo) {
+        gitBox.appendChild(el("div", "mm-empty", "不是 git 仓库"));
+      } else {
+        var dl = el("dl", "kv ws-kv");
+        wsGitLines(wsGit).forEach(function (line) {
+          dl.appendChild(el("dt", "", line.label));
+          dl.appendChild(el("dd", "", line.value));
+        });
+        gitBox.appendChild(dl);
+      }
+    }
+    if (wantTree) {
+      if (wsErr && !wsTree) {
+        treeBox.appendChild(el("div", "mm-empty", "读取文件树失败：" + wsErr));
+      } else if (!wsTree) {
+        treeBox.appendChild(el("div", "mm-empty", "正在读取文件树…"));
+      } else if (!wsTree.entries.length) {
+        treeBox.appendChild(el("div", "mm-empty", "工作区为空或没有可显示的条目。"));
+      } else {
+        renderWsKids(treeBox, "", 1);
+      }
+      var trunc = false;
+      Object.keys(wsTreeTrunc).forEach(function (k) { if (wsTreeTrunc[k]) trunc = true; });
+      if (noteEl && trunc) noteEl.textContent = "仅显示部分条目";
+    }
+  }
   function toggleWsPop() {
     var pop = $("ws-pop");
     if (!pop) return;
@@ -1085,6 +1439,7 @@
     pop.classList.toggle("hidden", !open);
     if ($("ws-btn")) $("ws-btn").classList.toggle("on", open);
     syncScrim();
+    if (open) loadWorkspace();
   }
   function closeWsPop() {
     var pop = $("ws-pop");
@@ -1157,6 +1512,7 @@
       if ($("settings-search")) $("settings-search").value = "";
       filterSettings("");
       activateSettingsTab(b.dataset.tab);
+      if (b.dataset.tab === "usage") loadUsage();
     });
   });
   Array.prototype.forEach.call(document.querySelectorAll("#set-theme button"), function (b) {
@@ -1164,7 +1520,7 @@
   });
   if ($("revoke-btn")) $("revoke-btn").addEventListener("click", revokeSelf);
   if ($("new-chat")) $("new-chat").addEventListener("click", newChat);
-  if ($("session-search")) $("session-search").addEventListener("input", renderSessionList);
+  if ($("session-search")) $("session-search").addEventListener("input", scheduleSearch);
   if ($("side-toggle")) $("side-toggle").addEventListener("click", function () {
     if ($("app").classList.contains("side-open")) closeSide(); else openSide();
   });
@@ -1172,6 +1528,11 @@
   if ($("screen-btn")) $("screen-btn").addEventListener("click", showScreen);
   if ($("screen-close")) $("screen-close").addEventListener("click", function () { $("screen-box").classList.add("hidden"); });
   if ($("composer")) $("composer").addEventListener("submit", sendPrompt);
+  if ($("send-btn")) $("send-btn").addEventListener("click", function (e) {
+    if (!canStop()) return;
+    e.preventDefault();
+    stopTurn();
+  });
   if ($("copy-chat")) $("copy-chat").addEventListener("click", copyChat);
   if ($("model-btn")) $("model-btn").addEventListener("click", toggleModelMenu);
   Array.prototype.forEach.call(document.querySelectorAll("#inspector .itab"), function (b) {
@@ -1246,6 +1607,7 @@
     updateStatus();
     loadSessions();
     loadModels("");
+    loadCaps();
   } else {
     show("pair");
     updateStatus();

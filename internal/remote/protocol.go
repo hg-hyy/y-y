@@ -139,6 +139,9 @@ type Event struct {
 	// retry can help.
 	Code      string `json:"code,omitempty"`
 	Retryable bool   `json:"retryable,omitempty"`
+	// Canceled marks a turn_done event published because the turn was
+	// stopped (yy_cancel or the desktop stop button).
+	Canceled bool `json:"canceled,omitempty"`
 }
 
 // ModelInfo is one configured model entry a chat can switch to.
@@ -198,18 +201,136 @@ type QuestionRequest struct {
 	Multi    bool
 }
 
-// SessionInfo is one chat in the remote workspace.
+// SessionInfo is one chat as the remote chat list shows it: its title and
+// times, plus the newest visible text as a one-line preview and how many
+// turns failed because the model request failed.
 type SessionInfo struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Updated string `json:"updated,omitempty"`
-	Turns   int    `json:"turns,omitempty"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Updated     string `json:"updated,omitempty"`
+	Turns       int    `json:"turns,omitempty"`
+	Preview     string `json:"preview,omitempty"`
+	FailedTurns int    `json:"failed_turns,omitempty"`
 }
 
 // Message is one line of a chat's transcript.
 type Message struct {
 	Role string `json:"role"`
 	Text string `json:"text"`
+}
+
+// Search limits shared by yy_search_sessions and the desktop host: the query
+// (after trimming) is at most SearchMaxQueryRunes runes, and limit defaults
+// to SearchDefaultLimit and is clamped to SearchMaxLimit hits.
+const (
+	SearchMaxQueryRunes = 120
+	SearchDefaultLimit  = 50
+	SearchMaxLimit      = 100
+)
+
+// SearchSpan is a rune range [Start, End) inside a hit's snippet to highlight.
+type SearchSpan struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
+}
+
+// SearchHit is one content match in a chat: the turn it is in, whether it is
+// the reply or an artifact name, the snippet around the words and the rune
+// spans of the snippet to highlight.
+type SearchHit struct {
+	Turn     int          `json:"turn,omitempty"`
+	Reply    bool         `json:"reply,omitempty"`
+	Artifact bool         `json:"artifact,omitempty"`
+	Archived bool         `json:"archived,omitempty"`
+	Snippet  string       `json:"snippet"`
+	Spans    []SearchSpan `json:"spans,omitempty"`
+}
+
+// SearchSession is one chat with content matches.
+type SearchSession struct {
+	ID    string      `json:"id"`
+	Title string      `json:"title"`
+	Hits  []SearchHit `json:"hits"`
+}
+
+// SearchResult is what yy_search_sessions returns: content matches grouped
+// by chat (title matches are not included; clients filter titles locally),
+// the total number of matches found and how many chats could not be read.
+type SearchResult struct {
+	Sessions  []SearchSession `json:"sessions,omitempty"`
+	Total     int             `json:"total"`
+	Skipped   int             `json:"skipped,omitempty"`
+	Truncated bool            `json:"truncated,omitempty"`
+}
+
+// Usage limits shared by yy_usage and the desktop host: one call aggregates
+// at most UsageMaxSessions chats updated within the last UsageMaxRangeDays
+// days from the remote workspace.
+const (
+	UsageMaxSessions  = 200
+	UsageMaxRangeDays = 90
+)
+
+// UsageResult is what yy_usage returns: real aggregated use of the chats in
+// the remote workspace (or of one chat when session_id is given). CostKnown
+// is false when any counted chat used a model without a price; CostMicros
+// then adds only the priced chats. It never carries endpoints, keys,
+// accounts or model configuration text.
+type UsageResult struct {
+	Sessions        int   `json:"sessions"`
+	Turns           int   `json:"turns"`
+	InputTokens     int64 `json:"input_tokens"`
+	OutputTokens    int64 `json:"output_tokens"`
+	CachedTokens    int64 `json:"cached_tokens"`
+	ReasoningTokens int64 `json:"reasoning_tokens"`
+	CostMicros      int64 `json:"cost_micros"`
+	CostKnown       bool  `json:"cost_known"`
+	ElapsedMS       int64 `json:"elapsed_ms"`
+	Truncated       bool  `json:"truncated,omitempty"`
+}
+
+// Workspace read-only view limits shared by yy_ws_tree/yy_ws_git and the
+// desktop host: a tree call returns at most WSTreeMaxEntries entries down to
+// WSTreeMaxDepth levels below the requested folder.
+const (
+	WSTreeMaxDepth   = 4
+	WSTreeMaxEntries = 400
+)
+
+// WSTreeEntry is one file or folder of the read-only workspace tree. Path is
+// relative to the workspace root with forward slashes; sensitive files and
+// .git internals never appear.
+type WSTreeEntry struct {
+	Path string `json:"path"`
+	Dir  bool   `json:"dir,omitempty"`
+}
+
+// WSTreeResult is what yy_ws_tree returns: the entries below the requested
+// folder (depth-first, sorted), how deep the walk went, whether the depth or
+// entry limit cut the tree and the folder path relative to the workspace root
+// ("" for the root).
+type WSTreeResult struct {
+	Path      string        `json:"path,omitempty"`
+	Entries   []WSTreeEntry `json:"entries,omitempty"`
+	Depth     int           `json:"depth,omitempty"`
+	Truncated bool          `json:"truncated,omitempty"`
+}
+
+// WSGitResult is what yy_ws_git returns: the current branch, how many files
+// are dirty, ahead/behind counts (0 when there is no upstream) and the
+// newest commit summary. IsRepo is false when the workspace is not a git
+// repository (a normal empty state, not an error).
+type WSGitResult struct {
+	IsRepo   bool   `json:"is_repo"`
+	Branch   string `json:"branch,omitempty"`
+	Dirty    int    `json:"dirty,omitempty"`
+	Ahead    int    `json:"ahead,omitempty"`
+	Behind   int    `json:"behind,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+	Subject  string `json:"subject,omitempty"`
+	At       string `json:"at,omitempty"`
+	Detached bool   `json:"detached,omitempty"`
+	Upstream bool   `json:"upstream,omitempty"`
 }
 
 // ScreenResult is one desktop capture. Width and Height are the size of the

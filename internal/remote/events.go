@@ -35,6 +35,7 @@ type hub struct {
 	order       []string
 	sessionOf   map[string]string
 	sessionTurn map[string]string
+	owner       map[string]string
 	subs        map[*subscriber]struct{}
 }
 
@@ -43,8 +44,41 @@ func newHub() *hub {
 		turns:       map[string]*turnLog{},
 		sessionOf:   map[string]string{},
 		sessionTurn: map[string]string{},
+		owner:       map[string]string{},
 		subs:        map[*subscriber]struct{}{},
 	}
+}
+
+// setOwner records which device started a turn, so only that device may
+// cancel it (the same ownership rule yy_approve and yy_answer follow).
+func (h *hub) setOwner(turn, device string) {
+	if turn == "" || device == "" {
+		return
+	}
+	h.mu.Lock()
+	h.owner[turn] = device
+	h.mu.Unlock()
+}
+
+// ownerOf returns the device that started turn; "" means the turn was not
+// started by a device (a desktop local turn).
+func (h *hub) ownerOf(turn string) (string, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.turns[turn]; !ok {
+		if _, owned := h.owner[turn]; !owned {
+			return "", false
+		}
+	}
+	return h.owner[turn], true
+}
+
+// isDone reports whether the turn already ended.
+func (h *hub) isDone(turn string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	log, ok := h.turns[turn]
+	return ok && log.done
 }
 
 // bind ties a turn to the chat it runs in, so a second device can follow
@@ -75,10 +109,16 @@ func (h *hub) latestTurn(session string) (string, bool) {
 
 func (h *hub) publish(turn string, ev Event) Event {
 	h.mu.Lock()
-	h.seq++
-	ev.Seq = h.seq
 	ev.Turn = turn
 	log, ok := h.turns[turn]
+	// Events published after turn_done (a cancelled turn's late output, or
+	// a second turn_done) are dropped so a finished stream stays finished.
+	if ok && log.done {
+		h.mu.Unlock()
+		return ev
+	}
+	h.seq++
+	ev.Seq = h.seq
 	if !ok {
 		log = &turnLog{}
 		h.turns[turn] = log
@@ -87,6 +127,7 @@ func (h *hub) publish(turn string, ev Event) Event {
 			old := h.order[0]
 			h.order = h.order[1:]
 			delete(h.turns, old)
+			delete(h.owner, old)
 		}
 	}
 	log.events = append(log.events, ev)

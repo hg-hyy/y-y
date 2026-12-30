@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -190,6 +191,130 @@ func (s *Server) addRemoteTools(srv *mcp.Server, deviceID string, allow func(str
 			return `{"ok":true}`, nil
 		})
 
+	add("yy_cancel", "Stop the turn this device started: {turn_id? or session_id?} returns {ok, canceled}. Only the device that started the turn may stop it; stopping a finished turn is not an error.",
+		map[string]any{
+			"turn_id":    map[string]any{"type": "string"},
+			"session_id": map[string]any{"type": "string"},
+		}, func(ctx context.Context, raw json.RawMessage, _ []string) (string, error) {
+			var in struct {
+				TurnID    string `json:"turn_id"`
+				SessionID string `json:"session_id"`
+			}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return "", fmt.Errorf("bad arguments: %w", err)
+				}
+			}
+			return s.toolCancel(ctx, deviceID, strings.TrimSpace(in.TurnID), strings.TrimSpace(in.SessionID))
+		})
+
+	add("yy_search_sessions", "Search the text of chats in the remote workspace: {query, limit?} returns {sessions:[{id,title,hits:[{turn,reply,artifact,archived,snippet,spans}]}], total, skipped?, truncated?}. Read-only: title matches are filtered by the client, side chats and chats outside the remote workspace are never searched, and nothing is indexed or written.",
+		map[string]any{
+			"query": map[string]any{"type": "string"},
+			"limit": map[string]any{"type": "integer"},
+		}, func(ctx context.Context, raw json.RawMessage, _ []string) (string, error) {
+			if s.opts.Host == nil {
+				return "", errors.New("no host is running")
+			}
+			var in struct {
+				Query string `json:"query"`
+				Limit int    `json:"limit"`
+			}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return "", fmt.Errorf("bad arguments: %w", err)
+				}
+			}
+			q := strings.TrimSpace(in.Query)
+			if q == "" {
+				return "", errors.New("query is required")
+			}
+			if utf8.RuneCountInString(q) > SearchMaxQueryRunes {
+				return "", errors.New("query is too long")
+			}
+			limit := in.Limit
+			if limit <= 0 {
+				limit = SearchDefaultLimit
+			}
+			if limit > SearchMaxLimit {
+				limit = SearchMaxLimit
+			}
+			res, err := s.opts.Host.SearchSessions(ctx, q, limit)
+			if err != nil {
+				return "", err
+			}
+			out, _ := json.Marshal(res)
+			return string(out), nil
+		})
+
+	add("yy_usage", "Aggregate real token and cost usage of chats in the remote workspace: {session_id?} returns {sessions, turns, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cost_micros, cost_known, elapsed_ms, truncated?}. Read-only: side chats and chats outside the remote workspace are not counted; chats older than 90 days and beyond 200 chats are left out (truncated). cost_known is false when a model has no price and cost_micros then adds only priced chats. Never returns endpoints, keys, accounts or model configuration.",
+		map[string]any{
+			"session_id": map[string]any{"type": "string"},
+		}, func(ctx context.Context, raw json.RawMessage, _ []string) (string, error) {
+			if s.opts.Host == nil {
+				return "", errors.New("no host is running")
+			}
+			var in struct {
+				SessionID string `json:"session_id"`
+			}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return "", fmt.Errorf("bad arguments: %w", err)
+				}
+			}
+			res, err := s.opts.Host.Usage(ctx, strings.TrimSpace(in.SessionID))
+			if err != nil {
+				return "", err
+			}
+			out, _ := json.Marshal(res)
+			return string(out), nil
+		})
+
+	add("yy_ws_tree", "List the read-only file tree of the remote workspace: {path?, depth?} returns {path?, entries:[{path, dir?}], depth?, truncated?}. path is relative to the workspace root (default the root); depth defaults to 1 and is clamped to 1..4; at most 400 entries are returned. Sensitive files (.env*, keys, credentials), .git internals and anything outside the workspace root never appear; symlinks are not followed.",
+		map[string]any{
+			"path":  map[string]any{"type": "string"},
+			"depth": map[string]any{"type": "integer"},
+		}, func(ctx context.Context, raw json.RawMessage, _ []string) (string, error) {
+			if s.opts.Host == nil {
+				return "", errors.New("no host is running")
+			}
+			var in struct {
+				Path  string `json:"path"`
+				Depth int    `json:"depth"`
+			}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return "", fmt.Errorf("bad arguments: %w", err)
+				}
+			}
+			depth := in.Depth
+			if depth <= 0 {
+				depth = 1
+			}
+			if depth > WSTreeMaxDepth {
+				depth = WSTreeMaxDepth
+			}
+			res, err := s.opts.Host.WSTree(ctx, strings.TrimSpace(in.Path), depth)
+			if err != nil {
+				return "", err
+			}
+			out, _ := json.Marshal(res)
+			return string(out), nil
+		})
+
+	add("yy_ws_git", "Read the git summary of the remote workspace: {} returns {is_repo, branch, dirty, ahead, behind, commit, subject, at, detached?, upstream?}. Read-only (rev-parse, status --porcelain, log -1); a folder that is not a git repository answers is_repo false instead of an error.",
+		nil, func(ctx context.Context, _ json.RawMessage, _ []string) (string, error) {
+			if s.opts.Host == nil {
+				return "", errors.New("no host is running")
+			}
+			res, err := s.opts.Host.WSGit(ctx)
+			if err != nil {
+				return "", err
+			}
+			out, _ := json.Marshal(res)
+			return string(out), nil
+		})
+
 	add("yy_screen", "Capture the desktop (scope desktop): {max_width?} returns {png_base64, width, height, orig_width, orig_height} (PNG at most 200 KB; a point in the image maps to a screen pixel by multiplying by orig_width/width and orig_height/height).",
 		map[string]any{
 			"max_width": map[string]any{"type": "integer"},
@@ -299,6 +424,7 @@ func (s *Server) toolAsk(ctx context.Context, deviceID, prompt, sessionID, clien
 		}
 	}
 	turnID := "turn_" + randomHex(6)
+	s.hub.setOwner(turnID, deviceID)
 	io := &turnIO{s: s, turn: turnID, device: deviceID}
 	// The turn outlives the HTTP request: a phone that drops its connection
 	// keeps the turn running and reconnects to poll it.
@@ -348,20 +474,25 @@ func (s *Server) mcpHandler() http.Handler {
 // commitments read.
 func ToolScopes() map[string]string {
 	return map[string]string{
-		"yy_read_file":     ScopeRead,
-		"yy_search":        ScopeRead,
-		"yy_now":           ScopeRead,
-		"yy_list_sessions": ScopeRead,
-		"yy_read_session":  ScopeRead,
-		"yy_write_file":    ScopeWrite,
-		"yy_edit_file":     ScopeWrite,
-		"yy_bash":          ScopeWrite,
-		"yy_ask":           ScopeChat,
-		"yy_turn":          ScopeChat,
-		"yy_approve":       ScopeChat,
-		"yy_answer":        ScopeChat,
-		"yy_screen":        ScopeDesktop,
-		"yy_llm_list":      ScopeRead,
-		"yy_llm_pick":      ScopeChat,
+		"yy_read_file":       ScopeRead,
+		"yy_search":          ScopeRead,
+		"yy_now":             ScopeRead,
+		"yy_list_sessions":   ScopeRead,
+		"yy_read_session":    ScopeRead,
+		"yy_search_sessions": ScopeRead,
+		"yy_usage":           ScopeRead,
+		"yy_ws_tree":         ScopeRead,
+		"yy_ws_git":          ScopeRead,
+		"yy_write_file":      ScopeWrite,
+		"yy_edit_file":       ScopeWrite,
+		"yy_bash":            ScopeWrite,
+		"yy_ask":             ScopeChat,
+		"yy_turn":            ScopeChat,
+		"yy_approve":         ScopeChat,
+		"yy_answer":          ScopeChat,
+		"yy_cancel":          ScopeChat,
+		"yy_screen":          ScopeDesktop,
+		"yy_llm_list":        ScopeRead,
+		"yy_llm_pick":        ScopeChat,
 	}
 }

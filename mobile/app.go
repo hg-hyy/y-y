@@ -126,6 +126,30 @@ type app struct {
 
 	sessions   *ui.Signal[[]remoteclient.Session]
 	deviceLine *ui.Signal[string]
+	// searchHits is the desktop's yy_search_sessions answer for the current
+	// query; nil while the query is empty, the tool is unavailable or the
+	// request failed. searchSeq is UI-thread only and drops answers for an
+	// older query.
+	searchHits *ui.Signal[*remoteclient.SearchResult]
+	searchSeq  int
+	// usage is the desktop's yy_usage answer for the remote workspace; nil
+	// while the tool is unavailable, the request is in flight or it failed
+	// (usageErr then holds a short message). usageSeq drops older answers.
+	usage    *ui.Signal[*remoteclient.UsageResult]
+	usageErr *ui.Signal[string]
+	usageSeq int
+	// wsGit and wsTree are the read-only workspace summary (yy_ws_git and the
+	// top-level yy_ws_tree); nil while unavailable, loading or failed.
+	wsGit  *ui.Signal[*remoteclient.WSGitResult]
+	wsTree *ui.Signal[*remoteclient.WSTreeResult]
+	wsErr  *ui.Signal[string]
+	wsSeq  int
+	// caps is the remote tool names the desktop offers this device (MCP
+	// tools/list). Entries newer than the desktop stay hidden while it is
+	// empty or the check failed; capsFor is UI-thread only and records which
+	// client the list was fetched for.
+	caps       *ui.Signal[[]string]
+	capsFor    *remoteclient.Client
 	refreshing *ui.Signal[bool]
 	query      *ui.Signal[string]
 	// filter is the chat list filter chip: all, running, or waiting.
@@ -144,7 +168,10 @@ type app struct {
 	draft        *ui.Signal[string]
 	drafts       map[string]string // per-chat unsent drafts (UI thread)
 	turnBusy     *ui.Signal[bool]
-	streaming    bool // UI thread only: the last yy line is still growing
+	// turnID is the remote turn this phone started in the open chat, for
+	// yy_cancel. It is empty while following another device's turn.
+	turnID    *ui.Signal[string]
+	streaming bool // UI thread only: the last yy line is still growing
 
 	ap         *ui.Signal[*approvalView]
 	apSending  *ui.Signal[bool]
@@ -222,6 +249,13 @@ func newApp() *app {
 		fRelayToken:   ui.NewSignal(""),
 		sessions:      ui.NewSignalFunc[[]remoteclient.Session](nil, nil),
 		deviceLine:    ui.NewSignal(""),
+		searchHits:    ui.NewSignal[*remoteclient.SearchResult](nil),
+		usage:         ui.NewSignal[*remoteclient.UsageResult](nil),
+		usageErr:      ui.NewSignal(""),
+		wsGit:         ui.NewSignal[*remoteclient.WSGitResult](nil),
+		wsTree:        ui.NewSignal[*remoteclient.WSTreeResult](nil),
+		wsErr:         ui.NewSignal(""),
+		caps:          ui.NewSignalFunc[[]string](nil, nil),
 		refreshing:    ui.NewSignal(false),
 		query:         ui.NewSignal(""),
 		filter:        ui.NewSignal("all"),
@@ -239,6 +273,7 @@ func newApp() *app {
 		draft:        ui.NewSignal(""),
 		drafts:       map[string]string{},
 		turnBusy:     ui.NewSignal(false),
+		turnID:       ui.NewSignal(""),
 		ap:           ui.NewSignal[*approvalView](nil),
 		apSending:    ui.NewSignal(false),
 		ask:          ui.NewSignal[*askView](nil),
@@ -396,6 +431,24 @@ func (a *app) setClient(c *remoteclient.Client) {
 	a.mu.Lock()
 	a.cli = c
 	a.mu.Unlock()
+	a.capsFor = nil
+	a.caps.Set(nil)
+	a.resetSearchHits()
+	a.resetUsage()
+	a.resetWS()
+}
+
+// hasTool reports whether the desktop offers the named remote tool. Reading
+// the caps signal subscribes the calling view, so an entry hidden on an older
+// desktop appears once the capability list arrives. Before the list arrives,
+// or when the check failed, it answers false and the entry stays hidden.
+func (a *app) hasTool(name string) bool {
+	for _, n := range a.caps.Get() {
+		if n == name {
+			return true
+		}
+	}
+	return false
 }
 
 // setTurnBusy updates the running flag and keeps the app working in the
@@ -407,8 +460,16 @@ func (a *app) setTurnBusy(v bool) {
 	if v {
 		a.acquireKeep()
 	} else {
+		a.turnID.Set("")
 		a.releaseKeep()
 	}
+}
+
+// canStopTurn reports whether the composer's send button shows the stop
+// button: this phone started the running turn and the desktop offers
+// yy_cancel. Another device's turn cannot be stopped from here.
+func (a *app) canStopTurn() bool {
+	return a.turnBusy.Get() && a.turnID.Get() != "" && a.hasTool("yy_cancel")
 }
 
 // showErr opens the error dialog. Call it on the window thread (or from a

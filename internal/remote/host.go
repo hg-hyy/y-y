@@ -24,6 +24,8 @@ type TurnIO interface {
 	CloseQuestion(answer, by string)
 	// Timeout is the configured approval timeout (0 waits forever).
 	Timeout() time.Duration
+	// TurnID is the turn's id in the event stream.
+	TurnID() string
 }
 
 // Publisher is the event-only face of a turn. A turn started on the desktop
@@ -58,6 +60,30 @@ type Host interface {
 	// It only chooses among configured models: it never changes the
 	// approval mode, the sandbox or trust.
 	PickModel(ctx context.Context, sessionID, modelID string) (string, error)
+	// Cancel stops the remote turn turnID (started through Ask) and reports
+	// whether a running or queued turn was stopped. Stopping a finished or
+	// already stopped turn is not an error (it returns false).
+	Cancel(ctx context.Context, turnID string) (bool, error)
+	// SearchSessions scans the text of chats in the remote workspace for
+	// query (user messages, replies, artifact names and archived turns,
+	// read-only and with no index) and returns content matches grouped by
+	// chat, at most limit hits. Side chats and chats outside the remote
+	// workspace are never searched; title matches are left to the clients.
+	SearchSessions(ctx context.Context, query string, limit int) (SearchResult, error)
+	// Usage aggregates the real token, cost and elapsed use of chats in the
+	// remote workspace (or of one chat when sessionID is not empty). Side
+	// chats and chats outside the remote workspace are not counted;
+	// CostKnown is false when any counted chat used an unpriced model.
+	Usage(ctx context.Context, sessionID string) (UsageResult, error)
+	// WSTree lists the files and folders below the folder path (relative to
+	// the remote workspace root, "" for the root) down to depth levels.
+	// Sensitive files and .git internals never appear, symlinks are not
+	// followed and every path must resolve inside the workspace root.
+	WSTree(ctx context.Context, path string, depth int) (WSTreeResult, error)
+	// WSGit returns the read-only git summary of the remote workspace
+	// (branch, dirty count, ahead/behind and the newest commit). A folder
+	// that is not a git repository answers IsRepo false, not an error.
+	WSGit(ctx context.Context) (WSGitResult, error)
 }
 
 // turnIO binds one turn and its requesting device to the server.
@@ -71,6 +97,8 @@ type turnIO struct {
 }
 
 func (t *turnIO) Publish(ev Event) { t.s.hub.publish(t.turn, ev) }
+
+func (t *turnIO) TurnID() string { return t.turn }
 
 // localTurn publishes events for a turn started on the desktop in a chat.
 type localTurn struct {

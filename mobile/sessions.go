@@ -105,6 +105,10 @@ func (a *app) loadSessions(loud bool) {
 				return
 			}
 			a.sessions.Set(ss)
+			if a.capsFor != c {
+				a.capsFor = c
+				a.loadCaps(c)
+			}
 			if loud || strings.HasPrefix(a.status.Peek(), "加载会话失败：") {
 				a.status.Set("")
 			}
@@ -112,6 +116,32 @@ func (a *app) loadSessions(loud bool) {
 				a.pendingSid = ""
 				a.openSessionByID(sid)
 			}
+		})
+	}()
+}
+
+// loadCaps asks the desktop which remote tools this device may call and
+// stores the answer for the capability checks. It is best effort: an older
+// desktop, a network error or a timeout leaves the set empty, which hides the
+// newer entries without blocking the main flow or showing an error.
+func (a *app) loadCaps(c *remoteclient.Client) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		names, err := c.Tools(ctx)
+		if err != nil {
+			names = nil
+		}
+		a.post(func() {
+			if a.client() != c {
+				return
+			}
+			a.caps.Set(names)
+			if q := strings.TrimSpace(a.query.Get()); q != "" {
+				a.scheduleSearch(q)
+			}
+			a.scheduleUsage()
+			a.scheduleWS()
 		})
 	}()
 }
@@ -168,6 +198,7 @@ func (a *app) openSession(sess remoteclient.Session) {
 	a.turnErrored = false
 	a.pendingUserEcho = ""
 	a.turnBusy.Set(false)
+	a.turnID.Set("")
 	a.status.Set("正在加载会话…")
 	a.restoreDraft(sess.ID)
 	a.screen.Set("chat")
@@ -311,6 +342,7 @@ func (a *app) backToSessions() {
 	a.turnText = ""
 	a.pendingUserEcho = ""
 	a.turnBusy.Set(false)
+	a.turnID.Set("")
 	a.status.Set("")
 	a.screen.Set("sessions")
 	a.refreshSessions()
@@ -338,12 +370,110 @@ func (a *app) startNewChat() {
 	a.turnErrored = false
 	a.pendingUserEcho = ""
 	a.turnBusy.Set(false)
+	a.turnID.Set("")
 	a.status.Set("")
 	a.restoreDraft("")
 	a.screen.Set("chat")
 	if c != nil {
 		a.loadModels(c, "", a.gen.Load())
 	}
+}
+
+// searchDebounce is how long typing pauses before the content search runs,
+// so each keystroke does not start a scan on the desktop.
+const searchDebounce = 180 * time.Millisecond
+
+// resetSearchHits drops the content-search answer for the previous query and
+// invalidates any request still in flight.
+func (a *app) resetSearchHits() {
+	a.searchSeq++
+	a.searchHits.Set(nil)
+}
+
+// scheduleSearch asks the desktop for message-content matches of q after a
+// short pause when the desktop offers yy_search_sessions. The sequence
+// number drops answers for an older query; a failure leaves the content
+// group hidden, as on an older desktop.
+func (a *app) scheduleSearch(q string) {
+	a.resetSearchHits()
+	if q == "" || !a.hasTool("yy_search_sessions") {
+		return
+	}
+	c := a.client()
+	if c == nil {
+		return
+	}
+	seq := a.searchSeq
+	time.AfterFunc(searchDebounce, func() {
+		a.post(func() {
+			if seq != a.searchSeq || a.client() != c || strings.TrimSpace(a.query.Get()) != q || !a.hasTool("yy_search_sessions") {
+				return
+			}
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				res, err := c.SearchSessions(ctx, q, 0)
+				a.post(func() {
+					if seq != a.searchSeq || a.client() != c {
+						return
+					}
+					if err != nil {
+						a.searchHits.Set(nil)
+						return
+					}
+					a.searchHits.Set(&res)
+				})
+			}()
+		})
+	})
+}
+
+// contentHit is one message-content match shown under the content group:
+// the snippet with its highlight spans and the chat it belongs to.
+type contentHit struct {
+	Session remoteclient.Session
+	Snippet string
+	Spans   []remoteclient.SearchSpan
+}
+
+// contentHits returns the content group's count and cards for q: empty when
+// q is empty, the desktop does not offer yy_search_sessions, the last
+// request failed, or nothing matched.
+func (a *app) contentHits(q string) (int, []contentHit) {
+	if q == "" || !a.hasTool("yy_search_sessions") {
+		return 0, nil
+	}
+	res := a.searchHits.Get()
+	if res == nil {
+		return 0, nil
+	}
+	byID := map[string]remoteclient.Session{}
+	for _, s := range a.sessions.Get() {
+		byID[s.ID] = s
+	}
+	var out []contentHit
+	for _, s := range res.Sessions {
+		for _, h := range s.Hits {
+			if strings.TrimSpace(h.Snippet) == "" {
+				continue
+			}
+			sess, ok := byID[s.ID]
+			if !ok {
+				sess = remoteclient.Session{ID: s.ID, Title: s.Title}
+			} else if sess.Title == "" {
+				sess.Title = s.Title
+			}
+			out = append(out, contentHit{Session: sess, Snippet: h.Snippet, Spans: h.Spans})
+		}
+	}
+	if len(out) == 0 {
+		return 0, nil
+	}
+	total := res.Total
+	if total <= 0 {
+		total = len(out)
+	}
+	return total, out
 }
 
 // visibleSessions filters the chat list by the search text and the status

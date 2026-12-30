@@ -83,13 +83,14 @@ func pathWithin(child, parent string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-// sessionInWorkspace reports whether a chat belongs to root: the folder,
+// SessionInWorkspace reports whether a chat belongs to root: the folder,
 // project or worktree it records is root or inside it, or it works in its own
 // per-chat folder under ~/.yy/chatspace while root is the default workspace
 // (a chat without a project shares that workspace with the chats working in
 // its shared root). A chat without a recorded folder belongs to no workspace
-// and stays private.
-func sessionInWorkspace(id string, m transcript.Meta, root string) bool {
+// and stays private. The remote chat search uses the same rule, so a chat is
+// visible to the phone exactly when it is visible to `yy mcp serve`.
+func SessionInWorkspace(id string, m transcript.Meta, root string) bool {
 	root = resolvePath(root)
 	for _, p := range []string{m.Cwd, m.ProjectPath, m.Worktree} {
 		if strings.TrimSpace(p) == "" {

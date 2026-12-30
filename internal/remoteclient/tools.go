@@ -47,6 +47,8 @@ type Event struct {
 	// Error events carry a code and whether a retry can help.
 	Code      string `json:"code,omitempty"`
 	Retryable bool   `json:"retryable,omitempty"`
+	// Canceled marks a turn_done event for a turn that was stopped.
+	Canceled bool `json:"canceled,omitempty"`
 }
 
 // Error codes carried by Event.Code.
@@ -104,12 +106,17 @@ type AskResult struct {
 	Queued    bool   `json:"queued,omitempty"`
 }
 
-// Session is one chat in the remote workspace.
+// Session is one chat in the remote chat list. Preview is the newest visible
+// text on one line and Failed is how many turns failed because the model
+// request failed; both stay empty/zero on an older desktop whose list has
+// only the first four fields.
 type Session struct {
 	ID      string
 	Title   string
 	Updated string
 	Turns   string
+	Preview string
+	Failed  int
 }
 
 // Message is one line of a chat's transcript.
@@ -128,7 +135,10 @@ type ScreenResult struct {
 }
 
 // ParseSessions reads yy_list_sessions' answer: one chat per line, fields
-// separated by tabs (id, title, updated time, turn count).
+// separated by tabs (id, title, updated time, turn count, and on newer
+// desktops the one-line preview and failed-turn count). A 4-column line from
+// an older desktop parses with an empty preview and zero failures, so the
+// caller hides both.
 func ParseSessions(text string) []Session {
 	text = strings.TrimSpace(text)
 	if text == "" || strings.HasPrefix(text, "No chats") {
@@ -146,6 +156,14 @@ func ParseSessions(text string) []Session {
 		}
 		if len(parts) > 3 {
 			s.Turns = parts[3]
+		}
+		if len(parts) > 4 {
+			s.Preview = parts[4]
+		}
+		if len(parts) > 5 {
+			if n, err := strconv.Atoi(strings.TrimSpace(parts[5])); err == nil && n > 0 {
+				s.Failed = n
+			}
 		}
 		out = append(out, s)
 	}
@@ -310,6 +328,32 @@ func (c *Client) Approve(ctx context.Context, approvalID string, allow bool) err
 func (c *Client) Answer(ctx context.Context, askID, answer string) error {
 	_, err := c.Call(ctx, "yy_answer", map[string]any{"ask_id": askID, "answer": answer})
 	return err
+}
+
+// Cancel stops the turn turnID (or the chat sessionID's latest turn when
+// turnID is empty) this device started. It reports whether a running or
+// queued turn was stopped; stopping a turn that already ended is not an
+// error.
+func (c *Client) Cancel(ctx context.Context, turnID, sessionID string) (bool, error) {
+	args := map[string]any{}
+	if turnID != "" {
+		args["turn_id"] = turnID
+	}
+	if sessionID != "" {
+		args["session_id"] = sessionID
+	}
+	text, err := c.Call(ctx, "yy_cancel", args)
+	if err != nil {
+		return false, err
+	}
+	var out struct {
+		OK       bool `json:"ok"`
+		Canceled bool `json:"canceled"`
+	}
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		return false, fmt.Errorf("yy_cancel answer: %v", err)
+	}
+	return out.Canceled, nil
 }
 
 // Screen captures the desktop (needs the desktop scope on this device).

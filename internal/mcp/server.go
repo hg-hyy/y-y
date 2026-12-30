@@ -220,7 +220,7 @@ func newToolServer(root string, allowBash bool, allow func(string) bool, runBash
 			return fmt.Sprintf("%s (%s, UTC%s%02d:%02d)", now.Format("2006-01-02 15:04:05"), now.Weekday(), sign, off/3600, (off%3600)/60), nil
 		})
 
-	add("yy_list_sessions", "List yy chats: id, title, updated time and turn count.", nil,
+	add("yy_list_sessions", "List yy chats: id, title, updated time, turn count, one-line preview and failed-turn count.", nil,
 		func(_ context.Context, _ json.RawMessage) (string, error) {
 			rootDir, err := transcript.RootDir()
 			if err != nil {
@@ -233,18 +233,20 @@ func newToolServer(root string, allowBash bool, allow func(string) bool, runBash
 			var b strings.Builder
 			shown := 0
 			for _, info := range infos {
-				if !allSessions && !sessionInWorkspace(info.ID, info.Meta, root) {
+				// Side chats are scratch conversations of a chat, never a
+				// row of the chat list.
+				if info.Meta.Side {
+					continue
+				}
+				if !allSessions && !SessionInWorkspace(info.ID, info.Meta, root) {
 					continue
 				}
 				if shown >= 100 {
 					break
 				}
 				shown++
-				updated := info.Meta.UpdatedAt
-				if updated.IsZero() {
-					updated = info.Meta.CreatedAt
-				}
-				fmt.Fprintf(&b, "%s\t%s\t%s\t%d turns\n", info.ID, sessionTitleLine(info.Meta.Title), updated.Format("2006-01-02 15:04"), info.Meta.Turn)
+				b.WriteString(session.RowOf(info).Line())
+				b.WriteByte('\n')
 			}
 			if shown == 0 {
 				if allSessions {
@@ -278,7 +280,7 @@ func newToolServer(root string, allowBash bool, allow func(string) bool, runBash
 			if err != nil {
 				return "", errors.New("chat not found in this workspace")
 			}
-			if !allSessions && !sessionInWorkspace(in.ID, meta, root) {
+			if !allSessions && !SessionInWorkspace(in.ID, meta, root) {
 				return "", errors.New("chat not found in this workspace")
 			}
 			st, err := transcript.Open(dir)
@@ -347,10 +349,4 @@ func validSessionID(id string) bool {
 	return clean == id && !filepath.IsAbs(clean)
 }
 
-func sessionTitleLine(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > 60 {
-		return string(r[:60]) + "…"
-	}
-	return s
-}
+func sessionTitleLine(s string) string { return session.TitleLine(s) }
