@@ -3560,3 +3560,13 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **预算与 facts**：新包 `internal/linediff 363 41`（prod/test）；`internal/app 61666 65266`（prod 61644→61666、test 65225→65266，带注释）；`facts.md` 刷新（新文件已 `git add -N`）。
 - **验证**：`gofmt`/`vet` 通过；`go test ./internal/archtest -count=1` ok 13.6s；定向 `TestColdOpen|TestDiff|TestChatSwitch|TestHiddenDiff|TestHandover|TestWorktreeMenu|TestDiffSource|TestSetDiffSource|TestOpenChat|TestStartup` ok 54.7s；`go test ./internal/app -count=1` 见提交前（后台运行）。CI 第二轮需在推送后观察（含 Race detector）。
 - **边界**：`turnsfromstore.go` 与 `sessionlock.go` 的冷开语义不变（后台 I/O、窗口线程建 turns）；`linediff` 仅用于列表 +N -M，查看器仍用 mygo `editor`；若上游 diff 算法调整，`TestDiffTextStatsMatchesViewer` 会提示两者口径差异。
+
+## §243 2026-12-30 第二轮 CI 反馈修复：会话列表后台查找竞态与压缩/流式偶发测试
+
+- **触发**：推送 `cd20798`（§242 竞态修复）后第二轮 GitHub Actions：Gates/Build/Linux/跨构建/移动端/静态分析通过；Race detector 仅剩 **1 条**数据竞争（`TestDualChatRegenerateKeepsRunningMark`：`newConversationIn` 在测试/UI 线程 `convs.Update` 写切片，后台 `runCore` 的 `Compact` 回调 `a.conversationByID` → `convs.Peek()` 读同一切片）；`Test (windows)` 的 app shard 2 偶发 `TestCompactionDoesNotBlockOtherChats`（`backgroundpending_test.go:174` 立即断言 `fm.requests()==2` 时后台摘要请求尚未到达，得 1）；Race 作业里 `TestStreamingFramesUnder120Hz` 在 `-race` 慢速下流式 120ms 内只绘制 18 帧（门槛 ≥20）。
+- **修复**：
+  - **会话列表竞态**（`view.go`、`conversations.go` 及 8 个写入点）：app 新增 `convList []*conversation` 镜像与 `convsMu sync.RWMutex`；`updateConvs`/`setConvs` 在锁内算好新列表并写 `convList`，**解锁后**再 `convs.Set(next)`（不能在持锁时 `Signal.Set`：其同步 watcher 可能回调 `conversationByID` 造成自锁；开发中曾因先写 `a.convs.Update` 在锁内引发挂死，已改为此形式并验证）；`conversationByID`/`conversationOf` 从 `convList` 读取。生产写入点（`chatdelete.go`、`evalrunner.go`、`headless.go`、`side.go`、`sessions.go`×2、`conversations.go`）与 3 处测试写入改用 `updateConvs`/`setConvs`。
+  - **偶发测试加固**：`backgroundpending_test.go` 的 `TestCompactionDoesNotBlockOtherChats` 两处 `fm.requests()` 断言与 `TestMemoryTidyIsPerScopeAndChat` 改用已有 `waitModelRequests(t, tt, fm, want)`（≤10s 等待，失败仍有原消息）；`perf_test.go` 的 `TestStreamingFramesUnder120Hz` 在 `raceEnabled` 时最少帧数 20→10（`-race` 每帧更慢而流式仍在 120ms 结束，样本仍足够算 p50/p95）。
+- **预算与 facts**：`internal/app 61700 65270`（prod 61666→61700、test 65266→65270，注释说明 convList 镜像与测试等待）。
+- **验证**：`go test ./internal/app -run 'TestCompactionDoesNotBlockOtherChats|TestClearRefusedWhileCompacting|TestMemoryTidyIsPerScopeAndChat|TestDualChatRegenerateKeepsRunningMark|TestStreamingFramesUnder120Hz'` ok 4.1s；`gofmt`/`vet` 通过；`go test ./internal/archtest -count=1` ok 14.9s；`go test ./internal/app -count=1` 结果见提交前（后台运行）；推送后以第三轮 CI 为准。
+- **边界**：`convList` 与 `convs` 信号在同一 UI 线程成对更新（先镜像后信号）；仅在 UI 线程直接读 `a.convs.Peek()` 的渲染代码不受影响。

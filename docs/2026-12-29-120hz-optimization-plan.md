@@ -319,3 +319,8 @@
 
 - **后台线程不得触碰 UI reactive 状态**：`post` 与 `view()` 对 `a.c` 的读写由 `postMu` 保护；冷开 `turnsFromStoreIn` 回到窗口线程（`landHydrate`）；`diffTextStats` 改用纯 `internal/linediff`（mygo internal/diff histogram+Myers 移植）。
 - **门禁/测试**：`internal/linediff` 单测、`TestDiffTextStatsMatchesViewer`（与 `editor.DiffState.Stats()` 对齐）；CI Race detector 作为最终验证；偶发计时测试等待余量加固。
+
+### 9.16 第二轮 CI 修复（2026-12-30，§243）
+
+- 后台会话查找竞态：`convList` 镜像 + `convsMu`（`updateConvs`/`setConvs` 锁内写镜像、解锁后 `convs.Set`，避免信号回调自锁），`conversationByID`/`conversationOf` 读镜像。
+- 偶发测试：压缩/记忆整理测试改 `waitModelRequests`；`TestStreamingFramesUnder120Hz` 在 `-race` 下最少帧数 20→10。
