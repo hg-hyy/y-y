@@ -844,7 +844,8 @@ cmd/yyrelay 142 70
 # perf/120hz (120Hz work: cached meta chat order, badge git off-thread,
 # sidebar single evaluation, async cold open, overscan 1, explorer scans,
 # Diff/file/handover off-thread, startup sidebar rows on the next frame).
-internal/app 61427 64773
+# internal/app test 64773 -> 64843: TestChatSwitchPreviewFollowsOwnChat (TC120-17) keeps each chat's preview page and its claim following the chat on switch.
+internal/app 61427 64843
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
