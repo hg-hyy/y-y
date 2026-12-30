@@ -22,6 +22,8 @@ Worktree tasks, git diffs, chat search, artifact versions, background tasks and 
 - Verification and CI: GitHub Actions pin every third-party action to a commit SHA; CI adds mobile and Linux jobs, a coverage ratchet, static analysis and nightly fuzz runs; `scripts/verify_fast.py` runs the local gates plus the gate scripts' own unit tests, and an architecture test requires every model call on a command path to run in a goroutine with its own timeout; new tools include plan cards, `/handover`, `/recap`, `/review` and project commands.
 - Size, speed and cleanup: switching back to a long chat reuses the loaded transcript (fast decoder, lazy diffs and previews, cached token estimates) — a 24-turn chat opens in about 20–50 ms and switches back in about 1–3 ms; the release build keeps `-gcflags=all=-l` and `nethttpomithttp2` with compressed embedded assets; the unused OpenTelemetry export path was removed (about 0.7 MB) and release notes were shortened to concise summaries, putting `yy.exe` back under the 50 MiB gate.
 
+- Responsive window at 120 Hz: chat switching and opening long chats no longer read files or run git on the window's thread — the sidebar keeps chat order in memory, a long chat's history loads in the background (first open 3 ms + 2 ms first frame, history ready in ~50–60 ms), branch badges, handover card, folder scans, Diff refresh, large file opens and the Diff/worktree source pickers run off the window's thread and read cached results (a 201-chat switch frame is ~2 ms); the thread list mounts one overscan row, the sidebar list fills in on the second frame, and new budget, watchdog and AST gates keep frames within the 8.333 ms 120 Hz budget.
+
 ## 0.2.1
 
 Hardened red lines, approvals and compaction, with a faster, more honest test gate.
