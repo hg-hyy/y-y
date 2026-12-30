@@ -3547,3 +3547,16 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **验收**：`gofmt`/`go vet` 通过；`go test ./internal/archtest -count=1` ok 18.0s；定向 `Test(Worktree|ChatSwitch|OpenChat|ColdOpen|Startup|DiffSource|SetDiffSource|DiffSourceMenu|Explorer|Send|Composer|Prompt)` ok 87.9s；`scripts/test_test_all.py` 见提交前（TIMING_TESTS 已登记新测试）。
 - **提交（分支 `perf/120hz`，未 push）**：`b88cc5a` perf 工作树菜单缓存与选基线无 git、`8154a27` chore oracle、本批 docs 提交。
 - **边界/未做**：`createPendingWorktree`（首条消息发送时 `git worktree add`）与 `/worktree` 命令仍为同步显式动作；`openDocPaths`/`dirUp`/`pickDir`/`fileRow`/`openXlsxPath` 同步边界未改；缓存 30s TTL 与冷缓存“正在检查 git…”同 Diff 菜单；`len(bases)>=50` 时分支列表被 `worktreeBases` 截断（与旧行为一致，自动命名随机冲突概率极低，失败时 `createWorktree` 有回滚）。
+
+## §242 2026-12-30 推送后 CI 修复：数据竞争（a.c / 冷开 turns / Diff 行统计）与偶发计时测试
+
+- **触发**：按上一轮计划把 `de4dd78`（合并 perf/120hz）、`4a36a7d`（0.2.2 变更日志）、`6115f1b`（changelog 同步）推送到 origin 与 github 后，GitHub Actions 首轮 CI：Gates 因 `TestEmbeddedChangelogInSync` 失败（`4a36a7d`，已在 `6115f1b` 修复——英文内嵌副本 `internal/app/changelog.md` 未同步）；`Test (windows)` 两个分片各 1 个计时测试偶发失败（`TestBackgroundTaskWritesRegistry`、`TestClearRefusedWhileCompacting`）；`Race detector (windows)` 报大量数据竞争并失败（`TestWriteCorrectionNeverBypassesSandbox` 等）。
+- **Race 报告分类（559 条）**：379+38 条 `view()` 写 `a.c` vs `post()` 读 `a.c`；其余多为后台 goroutine 触碰 UI reactive 状态：`requestDiff` goroutine 的 `diffTextStats` 调 `editor.DiffState.Stats()`（创建/读取 mygo reactive 节点）；`startHydrate` goroutine 的 `turnsFromStoreIn` 创建并 `.Set` 大量 `ui.Signal`（`reactive.inOwned`/`Handle`/`track` 与 UI 线程竞争），并牵连 `convRow`/`showFileEdits`/`rawArgs` 等报告。
+- **修复**：
+  - **a.c 竞态**（`view.go`、`post.go`）：`view()` 写 `a.c`、`post()`/`flushPosted()` 读 `a.c` 统一在 `postMu` 下；`c.Post(fn)` 在锁外调用。消除 417 条报告。
+  - **冷开 turns 竞态**（`sessionlock.go`、`turnsfromstore.go`）：`startHydrate` 后台只做 `SessionDir`/`session.Acquire`/`transcript.Open`/按需 `SetMeta`；`turnsFromStoreIn` 改在 `landHydrate`（`post` → 窗口线程）从 store 重建，不再从后台触碰 `ui.Signal`（实测 240 回合重建 2.5–4.0ms，UI 线程可接受）。更新 `hydrateView`/`turnsFromStoreIn` 注释：快照用于后台读完成后在窗口线程重建。
+  - **Diff 行统计竞态**（新 `internal/linediff/linediff.go`、`diffload.go`）：`linediff` 从 `github.com/egoist/mygo/internal/diff`（MIT）移植 histogram + Myers 纯算法，提供 `Stats(a,b []string)`，不含 UI 信号、可在任意 goroutine 运行；`diffTextStats` 改为 `linediff.Stats(diffLines(old), diffLines(new))`（`diffLines` 复刻只读 Diff 查看器 eol 语义：每行含行尾 `\n`、末尾无换行则最后一行不含、空文本无行），不再构造 `editor.DiffState`。新增 `internal/linediff/linediff_test.go` 与 `internal/app/diffstats_test.go`（9 组样例对比 `editor.DiffState.Stats()`，含增删末行换行）。
+  - **偶发测试加固**：`backgroundpending_test.go` 的 `TestClearRefusedWhileCompacting` 等后台摘要请求最多 5s 再断言请求数（原立即断言在 CI 负载下偶发 1≠2）；`taskregistry_test.go` 的 `TestBackgroundTaskWritesRegistry` 等待 40s→90s。
+- **预算与 facts**：新包 `internal/linediff 363 41`（prod/test）；`internal/app 61666 65266`（prod 61644→61666、test 65225→65266，带注释）；`facts.md` 刷新（新文件已 `git add -N`）。
+- **验证**：`gofmt`/`vet` 通过；`go test ./internal/archtest -count=1` ok 13.6s；定向 `TestColdOpen|TestDiff|TestChatSwitch|TestHiddenDiff|TestHandover|TestWorktreeMenu|TestDiffSource|TestSetDiffSource|TestOpenChat|TestStartup` ok 54.7s；`go test ./internal/app -count=1` 见提交前（后台运行）。CI 第二轮需在推送后观察（含 Race detector）。
+- **边界**：`turnsfromstore.go` 与 `sessionlock.go` 的冷开语义不变（后台 I/O、窗口线程建 turns）；`linediff` 仅用于列表 +N -M，查看器仍用 mygo `editor`；若上游 diff 算法调整，`TestDiffTextStatsMatchesViewer` 会提示两者口径差异。

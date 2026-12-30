@@ -314,3 +314,8 @@
 - **范围**：`worktreeMenu` 打开与 `pickWorktreeBase` 选基线不再在窗口线程起 git 子进程（复用 §9.13 的 `diffGitFactsCache`/`prefetchDiffGitFacts`，`syncWorktreePending` 打开聊天即后台预热；`autoWorktreeBranchKnown` 用缓存分支避免 `worktreeBranchExists`）。
 - **门禁**：`TestWorktreeMenuDoesNotBlockOnGit`（`TIMING_TESTS`，慢桩变异 742ms FAIL）、AST `windowHotFuncs` +`worktreeMenuItems`、`openPathFuncs` +`pickWorktreeBase`、阻塞名单 +`worktreeBranchExists`/`worktreeBranchState`。
 - **仍为显式同步边界**：首条消息发送时的 `createPendingWorktree`（`git worktree add`）、`/worktree` 命令、`refreshDiff` 显式动作、`openDocPaths`、`dirUp`/`pickDir`/`fileRow` 的 `loadDir`、`openXlsxPath`。
+
+### 9.15 推送后 CI 竞态修复（2026-12-30，§242）
+
+- **后台线程不得触碰 UI reactive 状态**：`post` 与 `view()` 对 `a.c` 的读写由 `postMu` 保护；冷开 `turnsFromStoreIn` 回到窗口线程（`landHydrate`）；`diffTextStats` 改用纯 `internal/linediff`（mygo internal/diff histogram+Myers 移植）。
+- **门禁/测试**：`internal/linediff` 单测、`TestDiffTextStatsMatchesViewer`（与 `editor.DiffState.Stats()` 对齐）；CI Race detector 作为最终验证；偶发计时测试等待余量加固。
