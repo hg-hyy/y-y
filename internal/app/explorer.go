@@ -241,6 +241,15 @@ func (a *app) pickDir() {
 	}()
 }
 
+// readFile is os.ReadFile for files opened from the explorer; a test
+// replaces it to hold a read open.
+var readFile = os.ReadFile
+
+// asyncOpenBytes is the size past which opening a file reads it in the
+// background: small files open at once, while a large file (or a slow
+// network share that reports one) never blocks the frame that opened it.
+const asyncOpenBytes = 128 << 10
+
 // openFile opens a file in the editor panel: an image as a preview, text in
 // the editor, CSV/TSV as an editable table and xlsx as a read-only one.
 func (a *app) openFile(path string) {
@@ -248,34 +257,62 @@ func (a *app) openFile(path string) {
 		a.tables.openXlsxPath(path)
 		return
 	}
+	a.openFileIn(path, false)
+}
+
+// openTextFile opens a file explicitly in the text editor tab, bypassing the
+// table routing used by CSV/TSV (used by the table panel's Text editor button).
+func (a *app) openTextFile(path string) {
+	a.openFileIn(path, true)
+}
+
+// openFileIn reads a file for openFile or openTextFile: small files on the
+// window's thread, large ones in the background, where a later open drops
+// an earlier one still reading.
+func (a *app) openFileIn(path string, textOnly bool) {
+	a.openSeq++
+	seq := a.openSeq
+	if info, err := os.Stat(path); err == nil && info.Size() > asyncOpenBytes {
+		go func() {
+			data, err := readFile(path)
+			a.post(func() { a.landOpenFile(seq, path, data, err, textOnly) })
+		}()
+		return
+	}
+	data, err := readFile(path)
+	a.landOpenFile(seq, path, data, err, textOnly)
+}
+
+// landOpenFile shows a file whose bytes were read, unless a newer open
+// replaced it: an image as a preview, text in the editor, CSV/TSV in the
+// table panel, or a toast saying why it could not be read.
+func (a *app) landOpenFile(seq int, path string, data []byte, err error, textOnly bool) {
+	if seq != a.openSeq {
+		return
+	}
 	name := filepath.Base(path)
-	data, err := os.ReadFile(path)
 	if err != nil {
-		a.c.Toast(tr("Could not read ", "无法读取 ") + name + tr(": ", "：") + err.Error())
+		if a.c != nil {
+			a.c.Toast(tr("Could not read ", "无法读取 ") + name + tr(": ", "：") + err.Error())
+		}
+		return
+	}
+	if textOnly {
+		if len(data) > 1<<20 || strings.IndexByte(string(data), 0) >= 0 {
+			if a.c != nil {
+				a.c.Toast(name + tr(" cannot be opened as text here", " 无法在此作为文本打开"))
+			}
+			return
+		}
+		a.loadDoc(path, string(data))
+		a.panel.Set(true)
+		a.panelTab.Set(tabDoc)
 		return
 	}
 	if isTableFilePath(path) && a.tables != nil && a.tables.openTableBytes(path, data, nil) {
 		return
 	}
 	a.showFile(path, data)
-	a.panelTab.Set(tabDoc)
-}
-
-// openTextFile opens a file explicitly in the text editor tab, bypassing the
-// table routing used by CSV/TSV (used by the table panel's Text editor button).
-func (a *app) openTextFile(path string) {
-	name := filepath.Base(path)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		a.c.Toast(tr("Could not read ", "无法读取 ") + name + tr(": ", "：") + err.Error())
-		return
-	}
-	if len(data) > 1<<20 || strings.IndexByte(string(data), 0) >= 0 {
-		a.c.Toast(name + tr(" cannot be opened as text here", " 无法在此作为文本打开"))
-		return
-	}
-	a.loadDoc(path, string(data))
-	a.panel.Set(true)
 	a.panelTab.Set(tabDoc)
 }
 

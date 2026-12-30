@@ -243,6 +243,30 @@ func TestHandoverCardUseFillsDraft(t *testing.T) {
 	}
 }
 
+// waitHandoverCard pumps frames until the handover card is on show (want
+// true) or gone (want false): switching chats reads handover.md off the
+// window's thread now, so the card follows a moment after the switch.
+func waitHandoverCard(t *testing.T, tt *ui.Tester, a *app, want bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	if !want {
+		// Let an in-flight read land before trusting the card is hidden.
+		for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); {
+			tt.Frame()
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	for tt.HasText("Handover document") != want {
+		if !time.Now().Before(deadline) {
+			tt.Frame()
+			t.Fatalf("handover card shown = %v, want %v; texts: %q", !want, want, tt.Texts())
+		}
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	tt.Frame()
+}
+
 // TestHandoverCardIgnoreAndReappear clicks Ignore: the card hides for that
 // version of the file, stays hidden when switching chats and back, shows for
 // another folder's handover.md, and shows again once a newer file is written.
@@ -264,16 +288,10 @@ func TestHandoverCardIgnoreAndReappear(t *testing.T) {
 	p := a.newProject("other", other)
 	a.projID.Set(p.id)
 	a.newChatNow()
-	tt.Frame()
-	if !tt.HasText("Handover document") {
-		t.Fatalf("another folder's handover.md did not show: %q", tt.Texts())
-	}
+	waitHandoverCard(t, tt, a, true)
 	// Switching back keeps the ignored version hidden: the file did not change.
 	a.openConversationNow(first)
-	tt.Frame()
-	if tt.HasText("Handover document") {
-		t.Fatalf("the ignored version showed again: %q", tt.Texts())
-	}
+	waitHandoverCard(t, tt, a, false)
 	// A newer handover.md in the same folder shows again.
 	writeHandoverDoc(t, dir, strings.Replace(handoverAnswer, "Ship the /handover command.", "Ship the card now.", 1), at.Add(time.Hour))
 	a.refreshHandoverCard()

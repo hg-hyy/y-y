@@ -182,6 +182,24 @@ func (a *app) hydrate(c *conversation) {
 		// until it lands.
 		return
 	}
+	if c.hydrated || (c.store != nil && c.lock == nil && c.store.Unchanged()) {
+		a.hydrateWarm(c)
+		return
+	}
+	c.hydrated = true
+	if c.hasMeta && c.meta.Turn >= asyncHydrateTurns {
+		a.startHydrate(c)
+		return
+	}
+	a.hydrateSmall(c)
+}
+
+// hydrateWarm handles a chat whose store or turns are already in memory: a
+// switch back keeps the loaded store and turns and only takes the lock
+// again, or rebuilds them when another process changed the transcript on
+// disk. It reads the transcript only in that changed case, so it stays a
+// bounded warm path rather than a first open.
+func (a *app) hydrateWarm(c *conversation) {
 	if c.store != nil && c.lock == nil && c.store.Unchanged() {
 		// The transcript is exactly what the loaded store last read or wrote:
 		// keep the store and its turns and only take the lock again, so a
@@ -220,13 +238,13 @@ func (a *app) hydrate(c *conversation) {
 				c.turns = a.turnsFromStore(c, st)
 			}
 		}
-		return
 	}
-	c.hydrated = true
-	if c.hasMeta && c.meta.Turn >= asyncHydrateTurns {
-		a.startHydrate(c)
-		return
-	}
+}
+
+// hydrateSmall opens a short chat's transcript on the window's thread: at
+// most asyncHydrateTurns-1 stored turns, a bounded read that keeps short
+// chats opening with their turns on the first frame.
+func (a *app) hydrateSmall(c *conversation) {
 	if !a.hasTranscript(c) {
 		return
 	}

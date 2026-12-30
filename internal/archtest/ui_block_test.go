@@ -502,6 +502,93 @@ func TestOpenPathExplorerNeverBlocks(t *testing.T) {
 	}
 }
 
+// openPathFuncs are the app functions that run when a chat opens or
+// switches: the switch itself, its background hydrate start, the explorer
+// follow, the preview restore and the Diff tab refresh. Their synchronous
+// path must not touch the disk, locks, git or the network; background work
+// belongs in goroutines that land through post. hydrateSmall (fewer than
+// asyncHydrateTurns stored turns, bounded read), openFileIn's small-file
+// branch (files up to asyncOpenBytes), convMeta and the per-window cached
+// defaultWorkspace are the documented synchronous boundaries.
+var openPathFuncs = []string{
+	"openConversationNow",
+	"hydrate",
+	"followProject",
+	"requestDir",
+	"restoreChatPreview",
+	"refreshDiffIfShown",
+	"refreshDiffIfStale",
+	"requestDiff",
+	"openFile",
+	"openTextFile",
+}
+
+// TestOpenPathNeverBlocksOnDiskOrLocks keeps disk, session and workspace
+// locks, git or other process starts, network calls and model calls off the
+// synchronous path that opens or switches chats.
+func TestOpenPathNeverBlocksOnDiskOrLocks(t *testing.T) {
+	methods, funcs := appFuncs(t)
+	syncBoundaries := map[string]bool{
+		"hydrateSmall":     true, // <= asyncHydrateTurns-1 stored turns, bounded read
+		"hydrateWarm":      true, // store already loaded: re-takes the lock, rereads only if changed on disk
+		"openFileIn":       true, // reads only files up to asyncOpenBytes on the window thread
+		"convMeta":         true, // cached meta, reads meta.json once on a miss
+		"defaultWorkspace": true, // cached per window after the first make
+	}
+	type item struct {
+		fn   *appFunc
+		path string
+	}
+	seen := map[*ast.FuncDecl]bool{}
+	var queue []item
+	for _, name := range openPathFuncs {
+		fn := methods[name]
+		if fn == nil {
+			t.Fatalf("app.%s was not found in internal/app", name)
+		}
+		if !seen[fn.decl] {
+			seen[fn.decl] = true
+			queue = append(queue, item{fn: fn, path: name})
+		}
+	}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		callsOnTheWindowThread(cur.fn.decl.Body, func(call *ast.CallExpr) {
+			if name, bad := isBlockingWindowCall(call); bad {
+				t.Errorf("%s: %s runs on the window's thread on the open path; move it to a goroutine and land through post", cur.path, name)
+				return
+			}
+			switch callee := call.Fun.(type) {
+			case *ast.Ident:
+				if syncBoundaries[callee.Name] {
+					return
+				}
+				next := funcs[callee.Name]
+				if next == nil || seen[next.decl] {
+					return
+				}
+				seen[next.decl] = true
+				queue = append(queue, item{fn: next, path: cur.path + " -> " + callee.Name})
+			case *ast.SelectorExpr:
+				id, ok := callee.X.(*ast.Ident)
+				if !ok || cur.fn.recv == "" || id.Name != cur.fn.recv {
+					return
+				}
+				if syncBoundaries[callee.Sel.Name] {
+					return
+				}
+				next := methods[callee.Sel.Name]
+				if next == nil || seen[next.decl] {
+					return
+				}
+				seen[next.decl] = true
+				queue = append(queue, item{fn: next, path: cur.path + " -> " + callee.Sel.Name})
+			}
+		})
+	}
+}
+
 // TestSidebarEvaluatesProjectChatsOncePerRender: the project group's empty
 // check used to call visibleProjectChats and its list called it again, so
 // every sidebar frame sorted the project's chats and read their meta twice.

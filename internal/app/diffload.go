@@ -36,7 +36,7 @@ var errDiffBinary = errors.New("the file is binary")
 // when it is not, the read waits until the tab opens.
 func (a *app) refreshDiffIfShown() {
 	if a.panel.Peek() && a.panelTab.Peek() == tabDiff {
-		a.refreshDiff()
+		a.requestDiff()
 		return
 	}
 	a.diffStale = true
@@ -46,7 +46,7 @@ func (a *app) refreshDiffIfShown() {
 // the Diff tab is about to show.
 func (a *app) refreshDiffIfStale() {
 	if a.diffStale {
-		a.refreshDiff()
+		a.requestDiff()
 	}
 }
 
@@ -278,4 +278,132 @@ func diffErrText(err error) string {
 		return tr("This is a binary file and cannot be compared here.", "这是二进制文件，无法在此对比。")
 	}
 	return tr("Could not read this change: ", "无法读取该改动：") + err.Error()
+}
+
+// diffSnap is what a Diff refresh needs from the window's thread: the chat
+// and source picked, taken before the read runs in a goroutine.
+type diffSnap struct {
+	sid, root    string
+	sel          gitDiffSelection
+	worktree     string
+	side         bool
+	worktreeBase string
+	projectPath  string
+}
+
+// snapshotDiff takes what a Diff refresh needs from the window's thread and
+// clears the stale mark.
+func (a *app) snapshotDiff() diffSnap {
+	a.diffStale = false
+	s := diffSnap{}
+	if a.cur != nil {
+		s.sid = a.cur.sid
+		s.root = a.chatRoot(a.cur)
+		s.worktree = a.cur.worktree
+		s.side = a.cur.side
+		s.worktreeBase = a.cur.worktreeBase
+		if p := a.projectByID(a.cur.proj); p != nil {
+			s.projectPath = p.path
+		}
+	}
+	s.sel = a.diffGitSig().Peek()
+	if s.sel.src == srcWorktreeBase && (a.cur == nil || a.cur.worktree == "") {
+		// The chat left its worktree: the worktree source is gone.
+		s.sel = gitDiffSelection{}
+		a.diffGitSig().Set(s.sel)
+	}
+	return s
+}
+
+// diffDirBaseFor is gitDiffDirBase over a snapshot: the folder and base a
+// git source reads, resolved without touching the window's thread, since
+// finding the project's git root starts git.
+func diffDirBaseFor(s diffSnap, sel gitDiffSelection) (dir, base string) {
+	if s.worktree != "" && (s.side || validWorktreeDir(s.sid, s.worktree)) {
+		if sel.src == srcWorktreeBase {
+			return s.worktree, baseOrHEAD(s.worktreeBase)
+		}
+		return s.worktree, ""
+	}
+	if sel.src == srcWorktreeBase {
+		return "", ""
+	}
+	if strings.TrimSpace(s.projectPath) == "" {
+		return "", ""
+	}
+	return tools.GitRoot(s.projectPath), ""
+}
+
+// loadDiffFor reads the changes a snapshot asks for: kept file copies for
+// the chat's own source, or a git diff for a git source.
+func loadDiffFor(s diffSnap) ([]diffChange, error) {
+	if s.sel.src == srcChat {
+		return diffChangesLoader(s.sid, s.root), nil
+	}
+	dir, base := diffDirBaseFor(s, s.sel)
+	return loadGitDiffChanges(dir, s.sel, base)
+}
+
+// landDiff applies a refresh's result unless a newer refresh replaced it.
+func (a *app) landDiff(seq int, s diffSnap, list []diffChange, err error) {
+	if seq != a.diffSeq {
+		return
+	}
+	note := ""
+	if err != nil {
+		note = gitDiffErrText(err)
+	}
+	if s.sel.src == srcChat {
+		var turns []*turn
+		if a.turns != nil {
+			turns = a.turns.Peek()
+		}
+		annotateDiffChanges(list, turns)
+	}
+	a.diffNoteSig().Set(note)
+	a.diffChanges.Set(list)
+	want := a.diffSel.Peek()
+	found := false
+	for _, c := range list {
+		if c.ID == want {
+			found = true
+			break
+		}
+	}
+	if !found {
+		if len(list) > 0 {
+			a.diffSel.Set(list[0].ID)
+		} else {
+			a.diffSel.Set("")
+		}
+	}
+	a.syncDiffView(list)
+	a.diffRev.Update(func(n int) int { return n + 1 })
+}
+
+// refreshDiff reads the changes of the Diff tab's source again and has the
+// diff viewer made anew with them: the chat's kept file changes, or the
+// read-only git diff of the source picked. The change on show stays
+// selected while it is still there; otherwise the first is. It runs on the
+// window's thread for the explicit actions that show the result at once
+// (undo, rewind, a new turn); requestDiff is the background form.
+func (a *app) refreshDiff() {
+	a.diffSeq++
+	seq := a.diffSeq
+	s := a.snapshotDiff()
+	list, err := loadDiffFor(s)
+	a.landDiff(seq, s, list, err)
+}
+
+// requestDiff reads the Diff tab's changes off the window's thread, as a
+// chat switch or opening the tab does: the list on show keeps its changes
+// until the read lands, and a newer request drops an older one.
+func (a *app) requestDiff() {
+	a.diffSeq++
+	seq := a.diffSeq
+	s := a.snapshotDiff()
+	go func() {
+		list, err := loadDiffFor(s)
+		a.post(func() { a.landDiff(seq, s, list, err) })
+	}()
 }

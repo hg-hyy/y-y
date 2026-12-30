@@ -49,7 +49,9 @@ func (a *app) bumpWorktreeUI() {
 	g := a.wtGenSig()
 	g.Set(g.Peek() + 1)
 	a.dropBranchBadges()
-	a.refreshHandoverCard()
+	// The handover card is read off the window's thread: opening a chat
+	// must not wait for handover.md in its folder.
+	a.requestHandoverCard()
 }
 
 // syncWorktreePending publishes the current chat's pending worktree.

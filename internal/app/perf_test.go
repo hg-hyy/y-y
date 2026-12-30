@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1037,6 +1038,188 @@ func TestExplorerScanDropsStaleResult(t *testing.T) {
 		}
 	}
 	t.Fatalf("fast folder entries missing: %+v", a.entries.Peek())
+}
+
+// TestOpenChatWithDiffTabDoesNotBlockOnDiffRead: with the Diff tab on show,
+// switching chats reads the chat's kept changes off the window's thread;
+// the switch and the frame after it must fit one 120Hz refresh, and the
+// list lands for the chat on show.
+func TestOpenChatWithDiffTabDoesNotBlockOnDiffRead(t *testing.T) {
+	isolateProfile(t)
+	dir := t.TempDir()
+	writeA, _ := json.Marshal(map[string]string{"path": "a.txt", "content": "hello world\n"})
+	_, baseURL := newFakeModel(t,
+		modelTurn{call: &modelCall{id: "call-1", name: "write_file", args: string(writeA)}},
+		modelTurn{text: "wrote it"},
+	)
+	a, tt := projectApp(t, dir, baseURL)
+	sendPrompt(t, tt, "write one file")
+	waitTurnDone(t, tt, a, 2)
+	tt.Frame()
+	first := a.cur
+	other := a.newConversation()
+	other.proj = first.proj
+	a.refreshChats()
+	tt.Frame()
+
+	// Show the Diff tab on the first chat and wait for its first read.
+	a.panel.Set(true)
+	a.panelTab.Set(tabDiff)
+	tt.Frame()
+	deadline := time.Now().Add(3 * time.Second)
+	for len(a.diffChanges.Peek()) == 0 && time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if len(a.diffChanges.Peek()) == 0 {
+		t.Fatal("the Diff tab never listed the first chat's change")
+	}
+
+	orig := diffChangesLoader
+	defer func() { diffChangesLoader = orig }()
+	var loads atomic.Int32
+	diffChangesLoader = func(sid, root string) []diffChange {
+		loads.Add(1)
+		time.Sleep(300 * time.Millisecond)
+		return orig(sid, root)
+	}
+	hard := frame120
+	if raceEnabled {
+		hard *= 10
+	}
+	start := time.Now()
+	a.openConversationNow(other)
+	open := time.Since(start)
+	start = time.Now()
+	tt.Frame()
+	frame := time.Since(start)
+	if open > hard {
+		t.Fatalf("switching chats with the Diff tab on show took %v, want under %v (120Hz)", open, hard)
+	}
+	if frame > hard {
+		t.Fatalf("frame after the switch took %v, want under %v (120Hz)", frame, hard)
+	}
+	waitDiff(t, tt, "the other chat's changes", func() bool {
+		return loads.Load() == 1 && len(a.diffChanges.Peek()) == 0 && !a.diffStale
+	})
+	// Switching back shows the first chat's change again, still off-thread.
+	start = time.Now()
+	a.openConversationNow(first)
+	open = time.Since(start)
+	if open > hard {
+		t.Fatalf("switching back with the Diff tab on show took %v, want under %v (120Hz)", open, hard)
+	}
+	waitDiff(t, tt, "the first chat's change after switching back", func() bool {
+		list := a.diffChanges.Peek()
+		return loads.Load() == 2 && len(list) == 1 && list[0].Name == "a.txt"
+	})
+	t.Logf("Diff tab switch: open %s, frame %s", open, frame)
+}
+
+// slowReadFile replaces the explorer's file reader: a file whose base name
+// matches slow is held for the delay, and the test waits for in-flight
+// reads before restoring the real reader.
+func slowReadFile(t *testing.T, slow string, delay time.Duration) {
+	t.Helper()
+	orig := readFile
+	var mu sync.Mutex
+	inFlight := 0
+	readFile = func(path string) ([]byte, error) {
+		mu.Lock()
+		inFlight++
+		mu.Unlock()
+		if filepath.Base(path) == slow {
+			time.Sleep(delay)
+		}
+		out, err := orig(path)
+		mu.Lock()
+		inFlight--
+		mu.Unlock()
+		return out, err
+	}
+	t.Cleanup(func() {
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			mu.Lock()
+			n := inFlight
+			mu.Unlock()
+			if n == 0 {
+				break
+			}
+			if !time.Now().Before(deadline) {
+				t.Errorf("a file read was still in flight when the test ended")
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		readFile = orig
+	})
+}
+
+// TestOpenFileDoesNotBlockOnSlowRead: opening a large file reads it in the
+// background, so the click and the next frame stay inside one 120Hz
+// refresh; a later open replaces an earlier one still reading, and the
+// file lands in the editor.
+func TestOpenFileDoesNotBlockOnSlowRead(t *testing.T) {
+	isolateProfile(t)
+	a := newTestApp(t, config{BaseURL: "https://api.openai.com/v1", Model: "m", Theme: "dark"})
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	tt.Frame()
+	a.panel.Set(true)
+	tt.Frame()
+	dir := t.TempDir()
+	big := filepath.Join(dir, "big.txt")
+	other := filepath.Join(dir, "other.txt")
+	body := strings.Repeat("# heading\nsome line of text for the editor\n", 6000)
+	writeTestFile(t, big, body)
+	writeTestFile(t, other, body)
+	slowReadFile(t, "big.txt", 300*time.Millisecond)
+
+	waitDoc := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for a.docPath.Peek() != want {
+			if !time.Now().Before(deadline) {
+				t.Fatalf("the editor shows %q, want %q", a.docPath.Peek(), want)
+			}
+			tt.Frame()
+			time.Sleep(time.Millisecond)
+		}
+	}
+	hard := frame120
+	if raceEnabled {
+		hard *= 10
+	}
+	start := time.Now()
+	a.openFile(big)
+	open := time.Since(start)
+	start = time.Now()
+	tt.Frame()
+	frame := time.Since(start)
+	if open > hard {
+		t.Fatalf("opening a large file took %v on the window's thread, want under %v (120Hz)", open, hard)
+	}
+	if frame > hard {
+		t.Fatalf("frame after opening the file took %v, want under %v (120Hz)", frame, hard)
+	}
+	waitDoc(big)
+	if a.panelTab.Peek() != tabDoc {
+		t.Fatalf("panel tab = %d, want the editor", a.panelTab.Peek())
+	}
+	// A newer open wins: the slow big file landing later does not replace it.
+	a.openFile(big)
+	a.openFile(other)
+	waitDoc(other)
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := a.docPath.Peek(); got != other {
+		t.Fatalf("after the slow read landed the editor shows %q, want %q", got, other)
+	}
+	t.Logf("large file open: open %s, frame %s", open, frame)
 }
 
 // TestSwitchingChatsDoesNotBlockOnAStalledTurn is the runtime UI-thread

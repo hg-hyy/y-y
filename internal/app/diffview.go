@@ -66,62 +66,6 @@ type diffViewKey struct {
 // replaces it to count the reads a chat switch makes.
 var diffChangesLoader = loadDiffChanges
 
-// refreshDiff reads the changes of the Diff tab's source again and has the
-// diff viewer made anew with them: the chat's kept file changes, or the
-// read-only git diff of the source picked. The change on show stays
-// selected while it is still there; otherwise the first is.
-func (a *app) refreshDiff() {
-	a.diffStale = false
-	sid := ""
-	root := ""
-	if a.cur != nil {
-		sid = a.cur.sid
-		root = a.chatRoot(a.cur)
-	}
-	sel := a.diffGitSig().Peek()
-	if sel.src == srcWorktreeBase && (a.cur == nil || a.cur.worktree == "") {
-		// The chat left its worktree: the worktree source is gone.
-		sel = gitDiffSelection{}
-		a.diffGitSig().Set(sel)
-	}
-	var list []diffChange
-	note := ""
-	if sel.src == srcChat {
-		list = diffChangesLoader(sid, root)
-		var turns []*turn
-		if a.turns != nil {
-			turns = a.turns.Peek()
-		}
-		annotateDiffChanges(list, turns)
-	} else {
-		dir, base := a.gitDiffDirBase(sel)
-		var err error
-		list, err = loadGitDiffChanges(dir, sel, base)
-		if err != nil {
-			note = gitDiffErrText(err)
-		}
-	}
-	a.diffNoteSig().Set(note)
-	a.diffChanges.Set(list)
-	want := a.diffSel.Peek()
-	found := false
-	for _, c := range list {
-		if c.ID == want {
-			found = true
-			break
-		}
-	}
-	if !found {
-		if len(list) > 0 {
-			a.diffSel.Set(list[0].ID)
-		} else {
-			a.diffSel.Set("")
-		}
-	}
-	a.syncDiffView(list)
-	a.diffRev.Update(func(n int) int { return n + 1 })
-}
-
 // showDiff opens the panel on the file changes of the chat on show.
 func (a *app) showDiff() {
 	a.panel.Set(true)

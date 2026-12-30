@@ -159,6 +159,8 @@ TIMING_TESTS = (
     "TestStreamingFramesUnder120Hz",
     "TestColdOpenLongChatDoesNotBlockWindow",
     "TestOpenChatDoesNotBlockOnSlowExplorerScan",
+    "TestOpenChatWithDiffTabDoesNotBlockOnDiffRead",
+    "TestOpenFileDoesNotBlockOnSlowRead",
     "TestTurnsFromStoreIsFast",
     "TestMiddlewareOverhead",
     "TestFanoutRunsBranchesInParallelAndInOrder",

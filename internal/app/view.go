@@ -312,6 +312,13 @@ type app struct {
 	entries *ui.Signal[[]fsEntry]
 	dirNote *ui.Signal[string]
 	dirSeq  int
+	// diffSeq tells which Diff refresh is current; openSeq the same for a
+	// file opened from the explorer, so a late read never replaces a newer one.
+	diffSeq int
+	openSeq int
+	// handoverSeq tells which handover.md read is current; a read that lands
+	// after a newer one is dropped.
+	handoverSeq int
 
 	// The terminal panel: the terminals open, the one on show, what went
 	// wrong starting one, and the terminal to give the keyboard to when

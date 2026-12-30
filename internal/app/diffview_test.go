@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -514,6 +516,22 @@ func TestDiffDetailFitsNarrowPanel(t *testing.T) {
 	}
 }
 
+// waitDiff pumps frames until cond holds: a Diff refresh started by opening
+// the tab or switching chats runs off the window's thread.
+func waitDiff(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for !cond() {
+		if !time.Now().Before(deadline) {
+			tt.Frame()
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	tt.Frame()
+}
+
 // TestHiddenDiffTabSkipsChangesOnChatSwitch checks that switching chats
 // while the Diff tab is not on show leaves the chat's kept changes for the
 // next time the tab opens, instead of reading them on every switch; the tab
@@ -533,17 +551,17 @@ func TestHiddenDiffTabSkipsChangesOnChatSwitch(t *testing.T) {
 
 	orig := diffChangesLoader
 	defer func() { diffChangesLoader = orig }()
-	loads := 0
+	var loads atomic.Int32
 	diffChangesLoader = func(sid, root string) []diffChange {
-		loads++
+		loads.Add(1)
 		return orig(sid, root)
 	}
 
 	// The panel is closed: the switch must not read the changes.
 	a.newChat()
 	tt.Frame()
-	if loads != 0 {
-		t.Fatalf("switching chats read the Diff tab's changes %d time(s) with the panel closed", loads)
+	if got := loads.Load(); got != 0 {
+		t.Fatalf("switching chats read the Diff tab's changes %d time(s) with the panel closed", got)
 	}
 	if !a.diffStale {
 		t.Fatal("the switch did not leave the Diff tab's changes for later")
@@ -556,9 +574,11 @@ func TestHiddenDiffTabSkipsChangesOnChatSwitch(t *testing.T) {
 	if err := tt.Click(tr("Changes", "改动")); err != nil {
 		t.Fatalf("click the Changes tab: %v", err)
 	}
-	tt.Frame()
-	if loads != 1 {
-		t.Fatalf("opening the Changes tab read the changes %d time(s), want 1", loads)
+	waitDiff(t, tt, "the Changes tab to read the changes", func() bool {
+		return loads.Load() == 1 && !a.diffStale && len(a.diffChanges.Peek()) == 0
+	})
+	if got := loads.Load(); got != 1 {
+		t.Fatalf("opening the Changes tab read the changes %d time(s), want 1", got)
 	}
 	if a.diffStale {
 		t.Fatal("the Diff tab still marks its changes stale after opening")
@@ -573,9 +593,12 @@ func TestHiddenDiffTabSkipsChangesOnChatSwitch(t *testing.T) {
 	// Switching back with the tab on show reads at once and lists the
 	// first chat's change.
 	a.openConversation(first)
-	tt.Frame()
-	if loads != 2 {
-		t.Fatalf("switching back with the Diff tab on show read the changes %d time(s), want 2", loads)
+	waitDiff(t, tt, "the first chat's changes after switching back", func() bool {
+		list := a.diffChanges.Peek()
+		return loads.Load() == 2 && len(list) == 1 && list[0].Name == "a.txt"
+	})
+	if got := loads.Load(); got != 2 {
+		t.Fatalf("switching back with the Diff tab on show read the changes %d time(s), want 2", got)
 	}
 	list := a.diffChanges.Peek()
 	if len(list) != 1 || list[0].Name != "a.txt" {
