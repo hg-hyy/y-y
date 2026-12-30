@@ -8,11 +8,11 @@
 ## code
 
 - code.prod_files: 605
-- code.prod_lines: 117578
+- code.prod_lines: 117612
 - code.test_files: 489
-- code.test_lines: 104942
+- code.test_lines: 104946
 - code.packages: 53
-- code.max_file: internal/app/view.go (1024 lines)
+- code.max_file: internal/app/view.go (1033 lines)
 
 ## tools
 
@@ -48,5 +48,5 @@
 
 ## commit
 
-- commit.head: 6115f1b
+- commit.head: cd20798
 - commit.date: 2026-12-30
