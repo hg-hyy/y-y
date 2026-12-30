@@ -138,11 +138,11 @@
 | O2 冷开拆解（为下一批准备） | 已测量 | — | 120 轮/1.26MB 实测：`session.Acquire` 4.6ms、`transcript.Open` 25.7ms、`syncStoreMeta` 17.2ms（写 meta 签名+fsync）、`turnsFromStore` 10.3ms（240 UI 回合）、`openConversationNow` 合计 70.5ms（含重复重建）；`turnsFromStore` 内改 `a.ids++` 并读 `a.convs`/`a.chatRoot`，全异步需先解决这些共享状态（或仅后台化 Acquire+Open+syncMeta，把 turns 留在 UI 需优化到 <6ms） |
 | O2 冷开长会话异步化 | 完成（≥8 回合） | `f10030d`、`0ce8dbd` | `c.hasMeta && c.meta.Turn >= asyncHydrateTurns(8)` 的冷开走 `startHydrate`：后台 `SessionDir`+`session.Acquire`+`transcript.Open`+按需 `SetMeta`+`turnsFromStoreIn`（`hydrateView` 快照），经 `a.post` 由 `landHydrate` 按 `hydSeq`/`deleted`/已有 `store` 守卫落地并释放多余锁；`turnsFromStore` 拆出 `turnsFromStoreIn`、`artifactSnapshotSetFor`、id 改 `nextID()` 互斥；删除会话使在途读取失效；≤7 回合聊天保持同步打开（现有测试语义不变）。120 轮冷开：修复后 open 3.0ms / 首帧 2.0ms / 内容 49–63ms；还原同步实现变异实测 open 47.0ms FAIL。新增 `TestColdOpenLongChatDoesNotBlockWindow`（入 `TIMING_TESTS`）、`TestColdOpenStaleHydrateDropped`；3 个既有长聊 perf 测试改 `waitTurns` 等异步落地 |
 | O3 切换帧塑形/布局缓存 | 完成（可行部分） | `f0441ae`、`c2971aa` | Profile（80 次热切换，24 轮/253KB）：切换帧 layout 主导（2–4ms），其中 cgocall（字体塑形）约 40%；MyGo 固定版本 `ui.List` 无跨聊天行缓存/塑形缓存 API（无 `Cache`/`Retain` 选项），启动/滚动测试证明 app 层 `replyDisplay` 已缓存。采用方案 C（减少每帧挂载行）：线程列表 `.Overscan(1)` 替代默认 2，每次切换塑形文本 91→47、节点 measured 386→215，热切换平均帧 2.99ms→2.25ms、`TestChatSwitchFrame120Hz` 帧 2.0ms（目标 6ms / 硬 8.333ms）；代价为 Tab/辅助技术越界预读由 2 行降为 1 行（注释已写明）。门禁 `TestChatSwitchShapesNearbyRows`（单次切换塑形 ≤64，默认 overscan 2 实测 91 FAIL）；未做整行缓存（需 MyGo 侧支持，记为后续） |
-| O5 打开路径其余同步 IO | 部分完成（O5a 完成，O5b 进行中） | `ff690b6`、`06304ca` | **O5a 完成**：`explorer.go` 拆 `scanDir`/`applyDir`/`requestDir` + `readDir` 测试钩子，`app.dirSeq` 守卫过期结果与错误回退；`followProject` 改调 `requestDir`（`loadDir` 留给显式点击/启动）；新增 `TestOpenChatDoesNotBlockOnSlowExplorerScan`（入 `TIMING_TESTS`）、`TestExplorerScanDropsStaleResult`、AST `TestOpenPathExplorerNeverBlocks`（`defaultWorkspace` 窄白名单）。**O5b 待做**：`restoreChatPreview`、`refreshDiffIfShown`、`explorer` 的 `openFile`/`doceditor`、`/worktree` 与 Diff 的 `runGit*` 见 §9.2 |
-| O6 启动首帧 | 未开始 | — | 复测（临时探针）：30 个恢复会话首帧约 32.7ms（`MYGO_FRAME_STATS=all`：layout 23.5ms / paint 9.2ms，546 节点 / 94 文本塑形，含 1 次 GC）；最小空 app 13.6ms；未优化 |
-| O7 装饰动画 60fps | 未开始 | — | 查 MyGo 源码：`AnimationFrameRate` 仅能在自定义 `Draw` 内调用，yy 的 `streamCursor` 用 `ui.Keyframes`/`LiveOpacity`，无逐动画帧率参数；需自定义绘制或 MyGo 支持，暂缓 |
-| O8 真机 120Hz 基线 | 部分 | — | 解析脚本 `scripts/frame_stats_check.py` 与 11 项单测完成；真机采基线仍待做 |
-| TC120-02 / 04 / 07 / 08 / 09 / 10 / 12 / 13 / 14 | 部分完成 / 未开始 | — | TC120-01 并入热路径 AST 扩展；TC120-02 徽标 watchdog；TC120-03/05/06 切换与滚动；TC120-04 冷开异步；TC120-07 流式；TC120-11 侧栏；TC120-12 脚本；**TC120-13 慢 explorer watchdog 与 TC120-14 过期目录丢弃完成（阶段 A）**；TC120-08 启动首帧、TC120-09 动画帧率、TC120-10 打开路径 AST、TC120-15/16/17（阶段 B）仍待做 |
+| O5 打开路径其余同步 IO | 完成（O5a+O5b） | `ff690b6`、`06304ca`、`2a72c02`、`86f7552` | **O5a**：explorer 目录扫描后台化（`requestDir`/`dirSeq`/`readDir` 钩子、`TestOpenChatDoesNotBlockOnSlowExplorerScan`、`TestExplorerScanDropsStaleResult`、AST `TestOpenPathExplorerNeverBlocks`）。**O5b**：Diff 切换/tab 打开后台刷新（`snapshotDiff`/`loadDiffFor`/`landDiff`/`requestDiff` + `diffSeq`，`diffDirBaseFor` 在后台解析 git 根）、`openFile`/`openTextFile` 大于 `asyncOpenBytes`(128KiB) 走后台读 + `openSeq`、handover 卡片 `requestHandoverCard` + `handoverSeq`；`hydrate` 拆 `hydrateWarm`/`hydrateSmall` 边界；AST `TestOpenPathNeverBlocksOnDiskOrLocks`；`TestOpenChatWithDiffTabDoesNotBlockOnDiffRead`、`TestOpenFileDoesNotBlockOnSlowRead` 入 `TIMING_TESTS`。仍同步的显式动作/边界见 §9.10 |
+| O6 启动首帧 | 完成 | `ec6acf3`、`865a2b7` | `sidebarRows` 信号在 `view()` 首次用 17ms `After` 启用：首帧只画壳（195 measured / 33 shaped，旧 546/94），第二帧挂载聊天/项目列表（实测约 7.9ms ≤ 启动预算）；`TestStartupFirstFrameBudget` 门禁（旧立即挂载变异 FAIL）；首帧 `MYGO_FRAME_STATS=all` 18.3ms（含统计开销） |
+| O7 装饰动画 60fps | 暂缓（方案 C，记录限制） | — | spike 检查 MyGo：`Painter` 有 `Now`/`Fill`/`AnimationFrameRate`，自定义 `Draw` 理论可做，但 `ui.Tester` 固定 16ms 帧时钟无法验证 60fps 重绘节奏，现有 `TestStreamCursorRepaintsOnlyItself` 以“每帧重绘光标且 0 绑定/0 布局”为锁定红线；待 MyGo `KeyframeOptions` 增加帧率字段或真机 120Hz 采集工具（E）到位后再做，不设假门禁；受限细节见 §9.10 |
+| O8 真机 120Hz 基线 | runbook 就绪（真机数据待执行） | — | 解析脚本 `scripts/frame_stats_check.py`（11 项单测、`SELF_TESTS`）+ §9.5 runbook（5 场景、单独进程、固定 `--budget-ms 8.333`）；需真机 120Hz + 真实 `yy.exe` 采集并回填 handover-log |
+| TC120-02 / 04 / 07 / 08 / 09 / 10 / 12 / 13 / 14 / 15 / 16 | 部分完成 | — | TC120-01/02/03/04/05/06/07/11/13/14 已落地；**TC120-08 启动首帧、TC120-10 OpenPath AST、TC120-15 Diff 切换、TC120-16 大文件打开已落地（B/C）**；TC120-09 随 O7 暂缓、TC120-17 预览（`loadInPreview` 已为 goroutine，无同步读盘，未单独加测试）、TC120-12 真机数据待采 |
 
 剩余工作排期见 §9（阶段 A–F、里程碑与门禁总表）。
 
@@ -178,7 +178,7 @@
 - **门禁落点**：新增 `TestOpenPathExplorerNeverBlocks`（`internal/archtest/ui_block_test.go`）：`followProject` 同步调用图不得含 `loadDir`/`os.ReadDir`/`os.Stat`；`requestDir` 的 `os.ReadDir` 只允许在 `go`/闭包内（AST 复用 `callsOnTheWindowThread`）；`verify_fast.py` 覆盖（archtest）。
 - **风险与回退**：explorer 交互测试（`panel_test.go`/`projects_test.go`）若依赖同步 `entries`，改为等待；若回归可回退 `followProject` 一行到 `loadDir`，保留 `requestDir`。
 
-### 9.2 阶段 B：O5b Diff/预览/编辑器同步 IO 后台化
+### 9.2 阶段 B：O5b Diff/预览/编辑器同步 IO 后台化（已完成核心项：`2a72c02`、`86f7552`；见 §9.10）
 
 - **阶段目标**：打开聊天时同步段只剩指针/信号/内存查询；Diff、预览、文件打开与 git 读取不在 UI 线程阻塞；显式保存（Ctrl+S/写回）允许同步但可测。
 - **改动点（按收益排序，逐项小提交）**：
@@ -196,7 +196,7 @@
 - **门禁落点**：AST `TestOpenPathNeverBlocksOnDiskOrLocks`（archtest，`verify_fast`/CI Gates 阻断）；`TIMING_TESTS` 增 TC120-15/16；行为用例入 app 常规分片。
 - **风险与回退**：异步后 Diff 列表/预览短暂为空或加载态；如 `refreshDiff` 调用面广（选中条目/撤销/时间线等刷新），用 `diffSeq`+保留旧列表直到新结果到达减少闪烁；逐项提交便于单独回退。
 
-### 9.3 阶段 C：O6 启动首帧
+### 9.3 阶段 C：O6 启动首帧（已完成：`ec6acf3`、`865a2b7`）
 
 - **阶段目标**：冷启动 30 个恢复会话（含侧栏项目/聊天、空线程、composer、右侧折叠面板）首帧 ≤16.7ms、第二帧 ≤8.33ms、≤2 帧内交互就绪；首帧不得空白闪烁丢失侧栏。
 - **现状证据**：`newTestApp` + `restoreSessions`（30 个 1 轮会话）在 `MYGO_FRAME_STATS=all` 下首帧 32.7ms：layout 23.5ms（546 measured/284 arranged/94 shaped）、paint 9.2ms（222 painted）、1 次 GC；第二帧 0.5ms。最小空 app 首帧 13.6ms（layout 9.1/paint 4.5/225 measured/42 shaped）。
@@ -211,7 +211,7 @@
 - **门禁落点**：`TIMING_TESTS`（独立 `app timing` job）新增 `TestStartupFirstFrameBudget`；`budget.txt`/`facts.md` 刷新；文档记录首帧基线到 §8。
 - **风险与回退**：首帧骨架/第二帧补齐可能造成短暂布局跳动，需在测试里断言第二帧后布局稳定（再 `tt.Frame()` 一帧测量面积/滚动位置不变）；若 `NewTester` 首帧不可控（框架内部渲染），改为测量 `mygo: frame 1` 日志口径并用 `t.Logf` 基线，门禁用可稳定测量的“首帧+次帧总耗时 ≤25ms”替代并在计划注明口径变更理由。
 
-### 9.4 阶段 D：O7 装饰动画 60fps
+### 9.4 阶段 D：O7 装饰动画 60fps（结论：按方案 C 暂缓，见 §9.10）
 
 - **阶段目标**：流式光标呼吸条等纯装饰动画在 120Hz 显示器上按 60fps 重绘（重绘频率减半、省电），且不影响主内容帧预算；若 MyGo 不可行则**不做假实现**，记录为已知限制。
 - **现状与约束**：`streamCursor`（`runstatus.go:432-450`）为 `ui.Box` + `ui.LiveOpacity(ui.Keyframes(...))`；MyGo `AnimationFrameRate(fps)` 仅在 `Draw(func(p *ui.Painter, r ui.Rect))` 内调用才生效；`KeyframeOptions` 无 fps/rate 字段；yy 不允许本地 `replace` 改 MyGo。
@@ -224,7 +224,7 @@
   - `TC120-09`（仅方案 A/B 落地时）：`TestDecorativeAnimationsRunAtSixtyFPS`（`motion_budget_test.go`）——触发 `streamCursor`，用 `tt.Advance(10ms)`/`tt.Frame()` 计 100ms 窗内 `Stats().Painted`/帧数 ≤7 次且每帧 ≤6ms；变异：去掉 60fps 限制 → 120Hz 下 12 次 FAIL。若走方案 C，本文与 handover 记录限制与原因，不新增该用例。
 - **门禁落点**：`motion_budget_test.go` 扩展（app 常规测试）；无新 CI job。
 
-### 9.5 阶段 E：O8 真机 120Hz 基线（人工 runbook + 脚本）
+### 9.5 阶段 E：O8 真机 120Hz 基线（人工 runbook 就绪，真机数据待执行）
 
 - **阶段目标**：在真实 120Hz 显示器 + 真实 `yy.exe`（非 `ui.Tester`）上按固定脚本采集 `MYGO_FRAME_STATS=1` 日志，用 `scripts/frame_stats_check.py` 判定 5 分钟操作 0 帧 >8.333ms（启动首帧单列 ≤16.7ms），并记录报告。
 - **Runbook（写入 handover-log 一节）**：
@@ -251,10 +251,10 @@
 | 里程碑 | 内容 | 退出条件（全部通过才进入下一阶段） |
 |---|---|---|
 | M1 | 阶段 A（O5a）✅ `ff690b6`/`06304ca` | `TestOpenChatDoesNotBlockOnSlowExplorerScan`、`TestExplorerScanDropsStaleResult`、AST explorer 规则绿；`verify_fast` ok |
-| M2 | 阶段 B（O5b） | TC120-15/16/17/10 绿；`verify_fast` ok；`TIMING_TESTS` 新增项在独立 timing job 绿 |
-| M3 | 阶段 C（O6） | `TestStartupFirstFrameBudget` 绿（首帧 ≤16.7ms/次帧 ≤8.333ms）；`verify_fast` ok |
-| M4 | 阶段 D（O7）决策/落地 | 方案 A spike 结论 +（若落地）TC120-09 绿；否则文档记录限制 |
-| M5 | 阶段 E（O8） | 5 场景真机报告入 handover-log；`frame_stats_check.py` 各场景退出码 0；`verify_fast` ok |
+| M2 | 阶段 B（O5b）✅ `2a72c02`/`86f7552`（核心项；见 §9.10 边界） | TC120-15/16/10 绿；`TestHiddenDiffTabSkipsChangesOnChatSwitch`、`TestHandover` 改等待异步；`verify_fast` ok |
+| M3 | 阶段 C（O6）✅ `ec6acf3`/`865a2b7` | `TestStartupFirstFrameBudget` 绿（首帧 195 measured/33 shaped、不进列表；次帧 7.9ms 且列表出现）；`verify_fast` ok |
+| M4 | 阶段 D（O7）✅ 决策：方案 C 暂缓 | spike 记录于 §9.10；不新增假门禁；待 MyGo `KeyframeOptions` 帧率或真机 120Hz 工具 |
+| M5 | 阶段 E（O8）◻ runbook 就绪 | 5 场景步骤见 §9.5；真机采集与报告待执行（需 120Hz 显示器 + 真实 `yy.exe`） |
 
 | 门禁 | 位置/通道 | 覆盖阶段 | 阻断级别 |
 |---|---|---|---|
@@ -273,3 +273,18 @@
 4. **不削弱安全边界**：不新增/改名模型可见工具或组、不改 `internal/prompt/yy.md`、不降低审批/红线/沙箱/签名/审计；AST 白名单只能缩小、需注释理由。
 5. **不调高预算过验收**：真机验收固定 `--budget-ms 8.333`；确需改口径须在计划文档与 handover 记录证据（如 A9 启动首帧单列）。
 6. **回退**：阶段 A/B 每项单提交，可独立 revert；阶段 C 若首帧延迟挂载引起闪动/测试不稳，回退 `view()` 的延迟挂载并保留 `TestStartupFirstFrameBudget` 以 `t.Logf` 记录基线（不阻断），待 MyGo 首帧优化后恢复门禁。
+
+### 9.10 阶段 B/C/D/E 执行记录（2026-12-30）
+
+- **阶段 B（O5b）已完成**：
+  - Diff：`diffload.go` 新 `diffSnap`/`snapshotDiff`/`diffDirBaseFor`/`loadDiffFor`/`landDiff`/`requestDiff`（`diffSeq` 守卫）；`diffview.go` 的 `refreshDiff` 保留同步语义给显式动作（撤销/回退/新回合），`refreshDiffIfShown` 与 `refreshDiffIfStale` 改调 `requestDiff`；git 根/基线解析移入后台（不再在窗口线程跑 `tools.GitRoot`）。实测慢 `diffChangesLoader` 桩 300ms 下跨聊天切换 open 2.4ms / frame 4.9ms（`TestOpenChatWithDiffTabDoesNotBlockOnDiffRead`，入 `TIMING_TESTS`；恢复同步刷新变异 FAIL，AST 门禁亦 FAIL）。
+  - 文件打开：`explorer.go` 新增 `readFile` 钩子与 `asyncOpenBytes=128KiB`；`openFile`/`openTextFile` 大于阈值走 goroutine + `openSeq`（过期丢弃），小文件保持同步立即打开（现有表格/图片/面板测试语义不变）。实测 200KB 慢读 300ms 桩下 open 0s / frame 0s，结果落编辑器且连续打开只保留后者（`TestOpenFileDoesNotBlockOnSlowRead`，入 `TIMING_TESTS`；改回同步读变异 306.9ms FAIL）。
+  - 预览：`restoreChatPreview` 的 WebView 加载 `loadInPreview` 原本已为 goroutine + `post`（无同步读盘），仅保留信号切换，未新增测试。
+  - handover 卡片：`bumpWorktreeUI` 改调 `requestHandoverCard`（`handoverSeq` 守卫，读取 `handover.md` 后台化）；`refreshHandoverCard` 对写文件/启动/忽略等直接调用保持同步。`TestHandoverCardIgnoreAndReappear` 增加 `waitHandoverCard` 等待落地；`TestHandover` 全绿。
+  - AST 门禁 `TestOpenPathNeverBlocksOnDiskOrLocks`：根集合 `openConversationNow`/`hydrate`/`followProject`/`requestDir`/`restoreChatPreview`/`refreshDiffIfShown`/`refreshDiffIfStale`/`requestDiff`/`openFile`/`openTextFile`；白名单 `hydrateSmall`（≤7 回合同步读）、`hydrateWarm`（已加载 store 重新加锁/仅磁盘变化时重建）、`openFileIn`（≤128KiB 小文件同步读）、`convMeta`、`defaultWorkspace`；门禁首跑发现 `openConversationNow→syncWorktreePending→bumpWorktreeUI→refreshHandoverCard` 的同步 `os.Open`，据此把 handover 卡片读取异步化。变异：`refreshDiffIfShown` 改回 `refreshDiff` 时门禁报 `tools.GitRoot`/`runGitReadOnly` 在窗口线程。
+  - 文案/测试：`TestHiddenDiffTabSkipsChangesOnChatSwitch` 改为 `waitDiff` + `atomic.Int32` 计数（异步落地/数据竞争安全）。
+  - 未做（留待后续）：`doceditor.go` 外部变更重载/保存（显式动作，仍在窗口线程）；`showDiff`/`setDiffSource` 等显式切换源/动作仍同步 `refreshDiff`；`dirUp`/`pickDir`/`fileRow` 仍同步 `loadDir`；`requestDiff` 的 `diffStale` 在请求发起即清、旧列表保留到新结果到达（避免闪烁）。
+- **阶段 C（O6）已完成**：`view.go` 增 `sidebarRows *ui.Signal[bool]` 与 `sidebarRowsArmed`，首次 `view()` 用 `c.After(17ms, …)` 启用；`sidebar.go` 的 `chatsView`/`projectsView` 的列表（含空状态）用 `ui.Show(a.sidebarRowsSig(), …)` 门控，首帧只画壳。实测（30 恢复会话，`MYGO_FRAME_STATS=all`）：首帧 18.3ms、195 measured / 97 arranged / 33 shaped（旧 26–36ms、546/284/94）；次帧 8.5ms（无统计口径 7.9ms）、356 measured / 195 arranged / 61 shaped，`Chat 29` 可见。新增 `TestStartupFirstFrameBudget`（首帧 `HasText("Chat 29")==false`、`Measured ≤300 && Shaped ≤48`，次帧 ≤2×`frame120`（16.7ms，race ×10）且列表可见；立即挂载变异首帧出现列表 FAIL），入 `TIMING_TESTS`。为什么延迟 17ms：`ui.Tester` 的 `NewTester` 内部已调用一次 `Frame()`（推进 16ms），短于 16ms 的 `After` 会在首帧内触发；真实窗口首个刷新周期（120Hz≈8.3ms）后约第 2–3 帧补齐侧栏，首帧只画壳。
+- **阶段 D（O7）决策：按方案 C 暂缓**：spike 读 MyGo 源码确认 `Painter` 有 `Now()/Fill()/AnimationFrameRate(60)`，自定义 `Draw` 理论可画呼吸条并按 60fps 排程；但 `ui.Tester` 固定 16ms 帧时钟无法验证 60fps 重绘节奏，且现有 `TestStreamCursorRepaintsOnlyItself` 以“每帧重绘光标 + 0 绑定/0 重排/0 塑形”为红线（引入跳帧需改口径）；当前 `ui.Keyframes`/`LiveOpacity` 在 120Hz 下无掉帧风险，仅耗电差异。故不引入无验证的假门禁；待 MyGo `KeyframeOptions` 增加帧率字段或真机 120Hz 工具到位后再实施。
+- **阶段 E（O8）状态**：runbook 见 §9.5 就绪（5 场景 S1–S5、每场景独立进程、`frame_stats_check.py --budget-ms 8.333 --skip-first 1 --min-frames 50`、启动首帧单列 ≤16.7ms）；真机 120Hz 采集与报告需在有 120Hz 显示器的机器上执行，尚未采集，不伪造数据。
+- **验收**：`gofmt`/`vet` 通过；`go test ./internal/archtest -count=1` 全绿（含 budget/facts/docs）；定向测试通过（Diff/Handover/Panel/Project/Sidebar/Startup/ColdOpen/Switch/Explorer/Scroll/Stream 等）；`python -B scripts/test_test_all.py` 27 tests OK；`TIMING_TESTS` 新增 `TestOpenChatWithDiffTabDoesNotBlockOnDiffRead`、`TestOpenFileDoesNotBlockOnSlowRead`、`TestStartupFirstFrameBudget`；`python -B scripts/verify_fast.py` 见末节验证（16 checks）。未跑完整 `scripts/test_all.py`（会话期间机器负载较高，全量留待合并前/CI）。

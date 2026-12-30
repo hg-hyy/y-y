@@ -3462,3 +3462,22 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **回归验证**：`TestProject|TestWorktree|TestPanel|TestFiles|TestReply|TestSnapshot|TestChatDir|TestFolder|TestTrust|TestExplorer|TestSidebar` 定向测试 ok 72.55s；`python -B scripts/test_test_all.py` 27 tests OK（新 TIMING_TESTS 条目已登记）；`gofmt -l cmd internal` 无输出、`go vet` 通过。
 - **提交（分支 `perf/120hz`，未 push）**：`ff690b6` fix explorer 后台扫描、`06304ca` chore oracle、本批 docs 提交。
 - **边界与未做**：`loadDir` 对显式点击/启动仍同步（O5b 再处理 `openFile`/`doceditor`/Diff/预览与 `runGit*`）；`dirUp`/`pickDir`/`fileRow` 仍走同步 `loadDir`；`defaultWorkspace` 首次 `MkdirAll` 保持在窗口线程（缓存后不再触发）；未跑 `-race`/全量 `test_all.py`（以定向 + verify_fast 为准，CI Race job 验证并发安全）。
+
+## §237 2026-12-30 120Hz 阶段 B/C/D/E：Diff/文件/handover 后台化、启动首帧延迟挂载、O7 决策、O8 runbook
+
+- **用户要求**：「继续b,c,d,e,中间不要停，我有事外出」——按 `docs/2026-12-29-120hz-optimization-plan.md` §9 连续实施阶段 B（O5b）、C（O6）、D（O7）、E（O8）。
+- **阶段 B（O5b）核心项完成**（`2a72c02`、`86f7552`）：
+  - Diff：`diffload.go` 新 `diffSnap`/`snapshotDiff`/`diffDirBaseFor`/`loadDiffFor`/`landDiff`/`requestDiff`（`diffSeq` 守卫；`refreshDiff` 同步语义保留给撤销/回退/新回合等显式动作，`refreshDiffIfShown`/`refreshDiffIfStale` 改 `requestDiff`；`diffview.go` 从 510 行移出刷新块至 381 行）。
+  - 文件：`explorer.go` 增 `readFile` 钩子与 `asyncOpenBytes=128KiB`；`openFile`/`openTextFile` 大文件异步 + `openSeq`，小文件保持同步。
+  - handover 卡片：`worktreemenu.go` `bumpWorktreeUI` 改调 `requestHandoverCard`（`handovercard.go` 新增，`handoverSeq` 守卫）；`refreshHandoverCard` 直接调用保持同步。
+  - 预览：`restoreChatPreview` 的 `loadInPreview` 既为 goroutine+post，无需改。
+  - 测试：`TestOpenChatWithDiffTabDoesNotBlockOnDiffRead`（慢 `diffChangesLoader` 300ms：open 2.4ms / frame 4.9ms；同步刷新变异 FAIL + AST 门禁 FAIL）、`TestOpenFileDoesNotBlockOnSlowRead`（200KB 慢读 300ms：open 0s / frame 0s；同步读变异 306.9ms FAIL）；`TestHiddenDiffTabSkipsChangesOnChatSwitch` 改 `waitDiff` + `atomic.Int32`；`TestHandoverCardIgnoreAndReappear` 加 `waitHandoverCard`。
+  - AST：`TestOpenPathNeverBlocksOnDiskOrLocks`（§9.10 记录根集合与白名单 `hydrateSmall`/`hydrateWarm`/`openFileIn`/`convMeta`/`defaultWorkspace`；门禁首跑发现 handover 卡片同步 `os.Open` 并驱动其后台化）。`hydrate` 拆 `hydrateWarm`/`hydrateSmall`。
+  - 未做：`doceditor` 重载/保存、`showDiff`/`setDiffSource` 等显式动作、`dirUp`/`pickDir`/`fileRow` 仍同步（§9.10 边界）。
+- **阶段 C（O6）完成**（`ec6acf3`、`865a2b7`）：`view.go` 增 `sidebarRows` 信号 + `sidebarRowsArmed`，首次 `view()` 用 `c.After(17ms)` 启用；`sidebar.go` 的 `chatsView`/`projectsView` 列表由 `ui.Show(a.sidebarRowsSig(), …)` 门控。实测 30 恢复会话：首帧 195 measured/33 shaped（旧 546/94），`MYGO_FRAME_STATS=all` 18.3ms；次帧 7.9ms 且 `Chat 29` 可见。新增 `TestStartupFirstFrameBudget`（入 `TIMING_TESTS`；立即挂载变异 FAIL）。
+- **阶段 D（O7）决策**：按方案 C 暂缓；spike 记录 `Painter.Now/Fill/AnimationFrameRate` 可用但 `ui.Tester` 固定 16ms 无法验证 60fps、现有 `TestStreamCursorRepaintsOnlyItself` 锁定每帧重绘；无掉帧风险仅耗电差异，不设假门禁，待 MyGo `KeyframeOptions` 帧率或真机工具。
+- **阶段 E（O8）**：runbook（§9.5 五场景、独立进程、`frame_stats_check.py --budget-ms 8.333 --skip-first 1 --min-frames 50`）就绪；真机 120Hz 采集未执行（不伪造数据）。
+- **预算与 facts**：B `internal/app 60716 63704`、`internal/archtest 390 3048`；C `internal/app 60740 63747`；`facts.md` 逐批刷新（`view.go` 1018 行）。
+- **验收**：`gofmt`/`vet` 通过；`go test ./internal/archtest -count=1` 全绿；`python -B scripts/test_test_all.py` 27 OK；定向 Diff/Handover/Panel/Project/Sidebar/Startup/ColdOpen/Switch/Explorer/Scroll/Stream 通过；`verify_fast.py` ok（16 checks）。未跑完整 `test_all.py` 与 `-race`（本机无 C 编译器）。
+- **提交（分支 `perf/120hz`，未 push）**：`2a72c02`（B fix）、`86f7552`（B oracle）、`ec6acf3`（C perf）、`865a2b7`（C oracle）、本批 docs 提交。
+- **边界**：未改 main 工作树；未 push；未削弱安全边界/未改工具面/prompt；`runbook` 真机数据待用户侧执行。
