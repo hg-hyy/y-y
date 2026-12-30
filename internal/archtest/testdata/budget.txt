@@ -865,7 +865,13 @@ cmd/yyrelay 142 70
 # internal/app test 65270 -> 65276: TestStreamingFramesUnder120Hz gates p50/p95
 # only outside -race (race slows frames irregularly; a 394ms outlier moved p95
 # with 13 samples), keeping the 2s stall rule under -race.
-internal/app 61700 65276
+# internal/app prod 61700 -> 62397, test 65276 -> 65766: explicit synchronous
+# boundaries backgrounded - pending worktree on send and /worktree run git in
+# worktreeasync.go and land through post; refreshDiff and /diff read off the
+# window's thread (requestDiffThen); openDocPaths reads in a goroutine; the
+# explorer clicks and selectProject use requestDir; xlsx workbooks parse off
+# the window's thread; new explicit-action timing tests and wait helpers.
+internal/app 62397 65766
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1198,7 +1204,11 @@ internal/approval 2627 3329
 # internal/archtest test 3144 -> 3148: the window hot-path gate covers
 # worktreeMenuItems and the open-path gate covers pickWorktreeBase;
 # worktreeBranchExists and worktreeBranchState count as blocking.
-internal/archtest 390 3148
+# internal/archtest test 3148 -> 3305: explicit-action gate walks send,
+# artifactSend, /worktree, refreshDiff, /diff, openDocPaths, explorer clicks
+# and selectProject over callbacks and post landings; blocking list covers
+# scans, worktree git work, workbook parsing and file reads.
+internal/archtest 390 3305
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
