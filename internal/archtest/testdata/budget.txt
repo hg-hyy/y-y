@@ -853,7 +853,12 @@ cmd/yyrelay 142 70
 # menu reads cached git facts (worktreeMenuItems, prefetch on syncWorktreePending)
 # and picking a base uses the cached root and branches (autoWorktreeBranchKnown)
 # instead of running git on click; TestWorktreeMenuDoesNotBlockOnGit covers it.
-internal/app 61644 65225
+# internal/app prod 61644 -> 61666, test 65225 -> 65266: cold open rebuilds its
+# turns on the window thread (ui signals must not be written from the
+# background), a.c is guarded by postMu in view/flushPosted/post, and the
+# Diff list stats use the pure internal/linediff (no UI reactive state off
+# thread), with TestDiffTextStatsMatchesViewer.
+internal/app 61666 65266
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1375,6 +1380,11 @@ internal/library 1924 610
 # expanded into nor yy's model-only note after them.
 # internal/mcp test 1575 -> 1655: B1 TestListSessionsPreviewFailedAndSide
 # covers the 6-column list row, side chat exclusion and the remote server path.
+# internal/linediff prod 363, test 41: the line diff statistics of the Diff
+# viewer (histogram + Myers, ported from github.com/egoist/mygo/internal/diff)
+# computed without UI signals so background Diff reads can count +N -M safely.
+internal/linediff 363 41
+
 internal/mcp 1925 1655
 # internal/memory: long-term memory store (memory.go), index/search/block
 # (index.go) and memory_test.go.
