@@ -3435,3 +3435,14 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **提交（分支 `perf/120hz`，未 push）**：`f10030d` fix 冷开异步、`0ce8dbd` chore oracle、本批 docs 提交。
 - **未完成**：O3 切换帧塑形缓存、O5 其余同步 IO、O6 启动首帧（复测 30 恢复会话首帧 ~32.7ms：layout 23.5/paint 9.2/546 节点/1 次 GC）、O7 动画帧率（需自定义 Draw 或 MyGo 支持）、O8 真机采基线；TC120-08/09/10。
 - **边界**：未改 main 工作树；未 push；≤7 回合聊天仍同步打开（有意保留）；后台读仅对 `meta.Turn ≥ 8` 生效；缓存失败/过期已有守卫与测试；未跑 `-race`（本机无 C 编译器）。
+
+## §235 2026-12-30 120Hz 优化第四批（worktree `perf/120hz`）：O3 切换帧塑形优化（线程列表 overscan 1 行）
+
+- **用户要求**：「继续o3」——继续 `docs/2026-12-29-120hz-optimization-plan.md` 的 O3（切换帧塑形/布局缓存）。
+- **Profile 结论**：临时探针 80 次 24 轮/253KB 热切换（已删除未入库）：平均帧 2.9ms；`MYGO_FRAME_STATS=1.5` 拆分显示切换帧 layout 2–4ms（401 measured / 267 arranged / 92 shaped）、paint 0.5ms、text layouts 仅 3；CPU profile 中 `runtime.cgocall` 40%（字体塑形/测量），其余为 MyGo engine 内部 restyle/layout；MyGo 固定版本 `ui.List` 无跨聊天行缓存/塑形缓存 API，`replyDisplay` 已有输入 key 缓存。因此整行缓存需 MyGo 侧支持，app 层可控项为**减少每次切换挂载/塑形的行数**。
+- **实现（生产代码）**：`internal/app/view.go` 线程 `ui.List` 增 `.Overscan(1)`（替代 MyGo 默认 `virtualOverscan=2`），并加 5 行注释说明：每行是整条 Markdown 回合，两侧各 2 行 overscan 使每次切换塑形文本翻倍（91→47）、节点 386→215；1 行仍保留 Tab 越界可达性。
+- **测试与门禁**：`internal/app/perf_test.go` 新增 `TestChatSwitchShapesNearbyRows`：24 轮长聊 + 1 轮小聊，暖后 3 次切回长聊，每次 `tt.Stats()` 的 `Shaped` 增量须 ≤64（实测 47）。
+- **变异验证（实测）**：去掉 `.Overscan(1)` 恢复默认 → `TestChatSwitchShapesNearbyRows` FAIL `switch 0 shaped 91 texts, want at most 64`；恢复后 PASS。测量：热切换平均帧 2.99ms→2.25ms；`TestChatSwitchFrame120Hz` 帧 2.0ms（open 2.0ms，硬预算 8.333ms / 目标 6ms）；`TestLongConversationSwitchIsFast` repeat frame 2.0ms。受影响的 `Test(Chat|Turn|Search|Scroll|Stream|Thread|Markdown|Follow|Pin|Action)` 定向测试 ok 42.95s。
+- **预算与 facts**：`budget.txt` 带注释上调 `internal/app 60493 63337`（prod 60487→60493、test 63293→63337）；`facts.md` 刷新（`code.max_file` = `internal/app/view.go (997 lines)`）。
+- **提交（分支 `perf/120hz`，未 push）**：`f0441ae` perf overscan、`c2971aa` chore oracle、本批 docs 提交。
+- **边界与未做**：整行/塑形跨聊天缓存未做（MyGo `ui.List` 无 API，需改依赖或升级）；overscan 1 的代价是辅助技术/Tab 越界预读由 2 行降为 1 行（注释写明）；启动首帧、O5 同步 IO、O7 动画帧率、O8 真机未动；未跑 `-race`（本机无 C 编译器）。
