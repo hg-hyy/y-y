@@ -2,7 +2,7 @@
 
 > 对象：`C:\Users\Administrator\Desktop\yy` · HEAD `add1e40` 干净克隆（`core.autocrlf=false` 对比用）+ 当前工作树（含并行会话未提交的 `sessions.go`/`perf_test.go` 修复）。时点：2026-12-29 22:05–22:25，Windows 10 x64（8 核）。
 > 证据等级：**实测**＝本机 `go test`/overlay 探针原始输出（含耗时）；**代码审读**＝file:line；**推算**＝由实测线性外推，已标注。
-> 方法：不修改仓库；在 HEAD 干净克隆中用 `go test -overlay` 注入临时探针（`writeLongChat`/`writeSearchSession` 生成持久化会话），分别计时 `openConversationNow`（Go 侧）与 `ui.Tester.Frame`（MyGo 布局+绘制），再用当前工作树同一探针 A/B 对照。相关：`docs/2026-12-24-handover-log.md` §219（长聊切换优化）、`docs/2026-12-29-test-suite-meta-audit.md`。
+> 方法：不修改仓库；在 HEAD 干净克隆中用 `go test -overlay` 注入临时探针（`writeLongChat`/`writeSearchSession` 生成持久化会话），分别计时 `openConversationNow`（Go 侧）与 `ui.Tester.Frame`（MyGo 布局+绘制），再用当前工作树同一探针 A/B 对照。相关：`docs/2026-12-24-handover-log.md` §219（长聊切换优化）、`docs/2026-12-29-test-gate-effectiveness-audit.md`。
 
 ## §0 一屏结论
 
