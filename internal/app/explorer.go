@@ -123,13 +123,18 @@ func (a *app) revealInExplorer(path string) {
 	}
 }
 
-// loadDir reads a folder into the explorer.
-func (a *app) loadDir(path string) {
+// readDir is os.ReadDir for the explorer's scans; a test replaces it to
+// hold a scan open or make it fail.
+var readDir = os.ReadDir
+
+// scanDir reads a folder into sorted explorer entries: folders first, then
+// both by name. It touches only the folder and its entries, so requestDir
+// runs it off the window's thread.
+func scanDir(path string) ([]fsEntry, error) {
 	path = filepath.Clean(path)
-	ents, err := os.ReadDir(path)
+	ents, err := readDir(path)
 	if err != nil {
-		a.dirNote.Set(err.Error())
-		return
+		return nil, err
 	}
 	out := make([]fsEntry, 0, len(ents))
 	for _, ent := range ents {
@@ -148,9 +153,50 @@ func (a *app) loadDir(path string) {
 		}
 		return strings.ToLower(out[i].name) < strings.ToLower(out[j].name)
 	})
+	return out, nil
+}
+
+// applyDir shows a folder's scan unless a newer request replaced it. A
+// failed scan keeps the previous folder and its entries and only notes the
+// error, as a plain read did.
+func (a *app) applyDir(path, prev string, seq int, out []fsEntry, err error) {
+	if seq != a.dirSeq {
+		return
+	}
+	if err != nil {
+		a.dirPath.Set(prev)
+		a.dirNote.Set(err.Error())
+		return
+	}
 	a.dirPath.Set(path)
 	a.dirNote.Set("")
 	a.entries.Set(out)
+}
+
+// loadDir reads a folder into the explorer on the window's thread.
+func (a *app) loadDir(path string) {
+	path = filepath.Clean(path)
+	prev := a.dirPath.Peek()
+	a.dirSeq++
+	seq := a.dirSeq
+	out, err := scanDir(path)
+	a.applyDir(path, prev, seq, out, err)
+}
+
+// requestDir shows a folder in the explorer without reading it on the
+// window's thread: the folder is shown at once, its scan runs in a
+// goroutine and lands through post while no newer request replaced it.
+func (a *app) requestDir(path string) {
+	path = filepath.Clean(path)
+	prev := a.dirPath.Peek()
+	a.dirSeq++
+	seq := a.dirSeq
+	a.dirPath.Set(path)
+	a.dirNote.Set("")
+	go func() {
+		out, err := scanDir(path)
+		a.post(func() { a.applyDir(path, prev, seq, out, err) })
+	}()
 }
 
 // shortDir is the folder on show, with the home folder as "~".
@@ -195,6 +241,15 @@ func (a *app) pickDir() {
 	}()
 }
 
+// readFile is os.ReadFile for files opened from the explorer; a test
+// replaces it to hold a read open.
+var readFile = os.ReadFile
+
+// asyncOpenBytes is the size past which opening a file reads it in the
+// background: small files open at once, while a large file (or a slow
+// network share that reports one) never blocks the frame that opened it.
+const asyncOpenBytes = 128 << 10
+
 // openFile opens a file in the editor panel: an image as a preview, text in
 // the editor, CSV/TSV as an editable table and xlsx as a read-only one.
 func (a *app) openFile(path string) {
@@ -202,34 +257,62 @@ func (a *app) openFile(path string) {
 		a.tables.openXlsxPath(path)
 		return
 	}
+	a.openFileIn(path, false)
+}
+
+// openTextFile opens a file explicitly in the text editor tab, bypassing the
+// table routing used by CSV/TSV (used by the table panel's Text editor button).
+func (a *app) openTextFile(path string) {
+	a.openFileIn(path, true)
+}
+
+// openFileIn reads a file for openFile or openTextFile: small files on the
+// window's thread, large ones in the background, where a later open drops
+// an earlier one still reading.
+func (a *app) openFileIn(path string, textOnly bool) {
+	a.openSeq++
+	seq := a.openSeq
+	if info, err := os.Stat(path); err == nil && info.Size() > asyncOpenBytes {
+		go func() {
+			data, err := readFile(path)
+			a.post(func() { a.landOpenFile(seq, path, data, err, textOnly) })
+		}()
+		return
+	}
+	data, err := readFile(path)
+	a.landOpenFile(seq, path, data, err, textOnly)
+}
+
+// landOpenFile shows a file whose bytes were read, unless a newer open
+// replaced it: an image as a preview, text in the editor, CSV/TSV in the
+// table panel, or a toast saying why it could not be read.
+func (a *app) landOpenFile(seq int, path string, data []byte, err error, textOnly bool) {
+	if seq != a.openSeq {
+		return
+	}
 	name := filepath.Base(path)
-	data, err := os.ReadFile(path)
 	if err != nil {
-		a.c.Toast(tr("Could not read ", "无法读取 ") + name + tr(": ", "：") + err.Error())
+		if a.c != nil {
+			a.c.Toast(tr("Could not read ", "无法读取 ") + name + tr(": ", "：") + err.Error())
+		}
+		return
+	}
+	if textOnly {
+		if len(data) > 1<<20 || strings.IndexByte(string(data), 0) >= 0 {
+			if a.c != nil {
+				a.c.Toast(name + tr(" cannot be opened as text here", " 无法在此作为文本打开"))
+			}
+			return
+		}
+		a.loadDoc(path, string(data))
+		a.panel.Set(true)
+		a.panelTab.Set(tabDoc)
 		return
 	}
 	if isTableFilePath(path) && a.tables != nil && a.tables.openTableBytes(path, data, nil) {
 		return
 	}
 	a.showFile(path, data)
-	a.panelTab.Set(tabDoc)
-}
-
-// openTextFile opens a file explicitly in the text editor tab, bypassing the
-// table routing used by CSV/TSV (used by the table panel's Text editor button).
-func (a *app) openTextFile(path string) {
-	name := filepath.Base(path)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		a.c.Toast(tr("Could not read ", "无法读取 ") + name + tr(": ", "：") + err.Error())
-		return
-	}
-	if len(data) > 1<<20 || strings.IndexByte(string(data), 0) >= 0 {
-		a.c.Toast(name + tr(" cannot be opened as text here", " 无法在此作为文本打开"))
-		return
-	}
-	a.loadDoc(path, string(data))
-	a.panel.Set(true)
 	a.panelTab.Set(tabDoc)
 }
 

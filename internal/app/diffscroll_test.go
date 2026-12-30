@@ -40,8 +40,7 @@ func diffScrollApp(t *testing.T, files, lines int) (*app, *ui.Tester) {
 	a, tt := projectApp(t, dir, baseURL)
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
-	a.setDiffSource(gitDiffSelection{src: srcUnstaged})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcUnstaged})
 	tt.Frame()
 	return a, tt
 }
@@ -304,8 +303,7 @@ func TestDiffHorizontalScrollbarScrollsWideLines(t *testing.T) {
 	a, tt := projectApp(t, dir, baseURL)
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
-	a.setDiffSource(gitDiffSelection{src: srcUnstaged})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcUnstaged})
 	tt.Frame()
 	d := a.diffState
 	if d == nil {

@@ -43,9 +43,15 @@ type wtDialog struct {
 	cleanRows   *ui.Signal[[]wtRow]
 	cleanRemove *ui.Signal[int]
 	// badges caches the chat header's branch badge per chat id; badgeRev
-	// redraws the header when a badge is dropped.
-	badges   map[int]branchBadge
-	badgeRev *ui.Signal[int]
+	// redraws the header when a badge changes. A badge whose git read
+	// started in badgeBusy lands only while badgeEpoch and the chat's
+	// badgeGen are unchanged: dropping one chat's badge bumps its gen,
+	// dropping all of them bumps the epoch.
+	badges     map[int]branchBadge
+	badgeRev   *ui.Signal[int]
+	badgeGen   map[int]int
+	badgeBusy  map[int]badgeLoad
+	badgeEpoch int
 	// diff is the Diff tab's view state beyond the fields on app: the
 	// versions compared, the open timelines and the node picked.
 	diff *diffViewState
@@ -69,6 +75,8 @@ func (a *app) worktreeUI() *wtDialog {
 		a.wt.cleanRemove = ui.NewSignal(0)
 		a.wt.badges = map[int]branchBadge{}
 		a.wt.badgeRev = ui.NewSignal(0)
+		a.wt.badgeGen = map[int]int{}
+		a.wt.badgeBusy = map[int]badgeLoad{}
 	})
 	return &a.wt
 }

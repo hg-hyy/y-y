@@ -306,10 +306,27 @@ type app struct {
 	previewID string
 	previewPg *mygo.Page
 
-	// The folder the explorer shows, and its entries.
+	// The folder the explorer shows, and its entries. dirSeq tells which
+	// read a folder has: a scan that lands after a newer request is dropped.
 	dirPath *ui.Signal[string]
 	entries *ui.Signal[[]fsEntry]
 	dirNote *ui.Signal[string]
+	dirSeq  int
+	// diffSeq tells which Diff refresh is current; openSeq the same for a
+	// file opened from the explorer, so a late read never replaces a newer one.
+	diffSeq int
+	openSeq int
+	// handoverSeq tells which handover.md read is current; a read that lands
+	// after a newer one is dropped.
+	handoverSeq int
+	// diffGitFacts caches the Diff source menu's git facts per chat folder,
+	// gathered off the window's thread so opening the menu never runs git.
+	diffGitFacts diffGitFactsCache
+	// sidebarRows is set after the first frame so the window's shell draws
+	// first and the chat and project lists fill in on the next frame: a cold
+	// window with many restored chats stays within the first-frame budget.
+	sidebarRows      *ui.Signal[bool]
+	sidebarRowsArmed bool
 
 	// The terminal panel: the terminals open, the one on show, what went
 	// wrong starting one, and the terminal to give the keyboard to when
@@ -539,7 +556,10 @@ type app struct {
 	composerH    *ui.Signal[float32]
 	composerDrag composerDrag
 	logo         *ui.Bitmap
-	ids          int
+	// idMu guards ids, shared by the window and background transcript reads
+	// that rebuild a chat's turns.
+	idMu sync.Mutex
+	ids  int
 	// cancels holds the cancel of the turn in flight in each chat, keyed by
 	// the chat's id, so stopping or deleting one chat never cancels another.
 	cancels map[int]context.CancelFunc
@@ -563,6 +583,13 @@ func (a *app) view() {
 	c := ui.Current()
 	a.c = c
 	a.flushPosted()
+	// The lists of chats and projects mount on the frame after this one:
+	// each row is a set of shaped texts, and a few dozen restored chats in
+	// the first frame pushed its layout past the startup budget.
+	if !a.sidebarRowsSig().Peek() && !a.sidebarRowsArmed {
+		a.sidebarRowsArmed = true
+		c.After(17*time.Millisecond, func() { a.sidebarRowsSig().Set(true) })
+	}
 	// The window is up: timed prompts can run (a headless run never starts
 	// the scheduler).
 	a.ensureScheduler()
@@ -765,7 +792,13 @@ func (a *app) thread() {
 					}).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(func() float32 { return a.chatWidth() })).Children(func() { a.turn(t) })
 				})
-			}).Style(s.Grow(1), s.PaddingBottom(24)).
+			}).
+				// One overscan row instead of the default two: every row is a
+				// whole Markdown turn, and two rows beyond each edge almost
+				// doubled the texts shaped on a chat switch (91 -> 47 in the
+				// 24-turn switch fixture) for rows off screen; one row still
+				// lets Tab reach just past the edge.
+				Overscan(1).Style(s.Grow(1), s.PaddingBottom(24)).
 				// FollowEnd also follows the list's own resizes (a taller composer).
 				FollowEnd()
 			a.list.TrackScroll(a.scroll)

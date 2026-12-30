@@ -15,17 +15,38 @@ import (
 	"yy/internal/transcript"
 )
 
+// hydrateView is what rebuilding a chat's turns needs from the chat and the
+// window, taken on the window's thread so the rebuild can run in the
+// background without reading the chat while the window may change it.
+type hydrateView struct {
+	conv     int
+	began    time.Time
+	root     string
+	worktree string
+}
+
 // turnsFromStore rebuilds the window's turns from a transcript: each user
 // message opens a turn, and the assistant's text and steps between two user
 // messages make up the reply turn. Harness lines (the meter line and notes)
 // are not shown.
 func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
+	return a.turnsFromStoreIn(hydrateView{
+		conv:     c.id,
+		began:    c.began,
+		root:     a.chatRoot(c),
+		worktree: c.worktree,
+	}, st)
+}
+
+// turnsFromStoreIn is turnsFromStore over a snapshot taken on the window's
+// thread; it may run in a goroutine.
+func (a *app) turnsFromStoreIn(view hydrateView, st *transcript.Store) []*turn {
 	items := st.ItemsCopy()
 	var out []*turn
 	var reply *turn
 	// The folder a file call's relative path resolves in: the chat's
 	// project, or the default workspace folder for a chat without one.
-	root := a.chatRoot(c)
+	root := view.root
 	// Calls that make a file wait here for their result: only a call that
 	// worked shows as an artifact. ask_user calls wait here for the line
 	// under their step saying what the person chose.
@@ -56,7 +77,7 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 		reply.artifacts.Set(artsBuf)
 		stepsBuf, artsBuf = nil, nil
 	}
-	at := c.began
+	at := view.began
 	if at.IsZero() {
 		at = time.Now()
 	}
@@ -86,10 +107,9 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 		}
 	}
 	newTurn := func(mine bool) *turn {
-		a.ids++
 		t := &turn{
-			id:        a.ids,
-			conv:      c.id,
+			id:        a.nextID(),
+			conv:      view.conv,
 			mine:      mine,
 			text:      ui.NewSignal(""),
 			done:      ui.NewSignal(true),
@@ -183,9 +203,8 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 						continue
 					}
 					replyTo(i)
-					a.ids++
 					stp := &step{
-						id:      a.ids,
+						id:      a.nextID(),
 						callID:  v.CallID,
 						tool:    v.Name,
 						started: at,
@@ -233,15 +252,14 @@ func (a *app) turnsFromStore(c *conversation, st *transcript.Store) []*turn {
 					continue
 				}
 				replyTo(i)
-				a.ids++
-				art.id = a.ids
+				art.id = a.nextID()
 				// A reopened chat shows the same version buttons as a live one.
 				if vs, ok := versions[art.path]; ok {
 					art.versions = vs
 				} else {
 					if !snapsTried {
 						snapsTried = true
-						snaps = a.artifactSnapshotSet(reply)
+						snaps = artifactSnapshotSetFor(reply, view.worktree)
 					}
 					art.versions = a.artifactVersionsIn(reply, art.path, snaps)
 					versions[art.path] = art.versions

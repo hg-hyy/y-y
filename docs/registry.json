@@ -710,16 +710,15 @@
     "topic": "b-class-backlog-plan",
     "as_of": "add1e40",
     "note": "两端 UI 原型落地后的 B 类遗留清单与开发计划（尚未执行）：B1 会话摘要/失败徽标（yy_list_sessions 扩列，向后兼容）、B2 消息内容全文检索（复用桌面 /search 扫描，新增 yy_search_sessions 只读工具，M0b 分组按能力显隐）、B3 只读用量（yy_usage，脱敏、未知价格不伪造）、B4 工作区只读文件树与 git 状态（yy_ws_tree/yy_ws_git，敏感文件过滤与路径边界）、B5a 停止本轮（yy_cancel，归属校验、幂等）、B5b 附件加号（默认裁决不做/禁用，若做需单独威胁建模）；阶段 0 能力协商与白名单门禁单一来源 → 阶段 1 B1+B5a → 阶段 2 B2 → 阶段 3 B3+B4 → 阶段 4 B5b 裁决；每项含现状证据、阶段目标、验收标准、TC 编号测试用例与门禁落点（含新增远程工具 7 项同步清单）"
-  }
-,
+  },
   {
     "path": "docs/2026-12-29-120hz-optimization-plan.md",
-    "status": "todo",
+    "status": "implemented",
     "title": "yy 120Hz 优化清单、开发计划、验收标准、测试用例与门禁",
     "date": "2026-12-29",
     "topic": "120hz-optimization-plan",
-    "as_of": "add1e40",
-    "note": "以 120Hz（8.33ms/帧，目标 6ms）为预算口径的优化计划（尚未执行）：基线实测=空闲 0 绑定/0 绘制、动效 ≤21 节点、240 回合稳态 0s、201 聊天同项目切换 open 3–5ms/frame 3–8ms、24 轮热切换 frame 8.79ms（layout 85%）、跨项目 inOpen 9.9ms/inFrame 20.6ms 待归因、冷开 120 轮 1.26MB open 60.8ms+首帧 22.2ms、启动首帧 26.5ms、回合结束徽标同步 git 子进程估算 100–200ms；优化清单 O1–O9（P0=徽标 git 后台化、冷开长会话异步化、切换帧塑形/布局缓存；P1=侧栏双次求值去重、打开路径其余同步 IO、启动首帧、流式与装饰动画 60fps；P2=真机 120Hz 基线脚本、测试夹具常量）；阶段 0–6 开发计划（先红测试→修复→变异验证→budget/facts→verify_fast→handover）；验收标准 A1–A11 与全局规则（硬预算 8.33ms/目标 6ms/best-of-5/独立 timing job/UI 线程零同步 IO）；测试用例 TC120-01..12（AST 热路径与打开路径门禁、帧预算、watchdog、真机脚本）与门禁落点；含风险边界与 7 项未验证"
+    "as_of": "b88cc5a",
+    "note": "已按计划执行（分支 perf/120hz，截至 f417158）：O1 徽标 git 后台化、O2 ≥8 回合冷开异步化（hydrateWarm/hydrateSmall + hydSeq 守卫）、O3 切换帧 overscan 1 行（91→47 塑形，2.0–2.25ms；整行缓存需 MyGo ui.List API）、O4 侧栏项目聊天单次求值、O5 explorer 扫描/Diff 刷新/大文件打开/handover 卡片后台化、O6 首帧侧栏 17ms 延迟挂载（首帧 195 measured/33 shaped）、O9 frame120=8.333ms/frameTarget=6ms；O7 装饰动画 60fps 暂缓（MyGo KeyframeOptions 无帧率、Tester 16ms 时钟）、O8 真机 120Hz 基线阻塞（本机显示器 59Hz；脚本+11 单测+runbook 就绪，数据未采）；Diff 来源菜单、工作树菜单与 setDiffSource 走 diffGitFactsCache 缓存/后台刷新（§240/§241）。门禁：TestWindowHotPathsNeverBlockOnDiskOrLocks、TestOpenPathNeverBlocksOnDiskOrLocks、TestOpenPathExplorerNeverBlocks、TestSidebarEvaluatesProjectChatsOncePerRender、TestOpenChatDoesNotBlockOnSlowExplorerScan、TestOpenChatWithDiffTabDoesNotBlockOnDiffRead、TestOpenFileDoesNotBlockOnSlowRead、TestColdOpenLongChatDoesNotBlockWindow、TestStartupFirstFrameBudget、TestDiffSourceMenuDoesNotBlockOnGit、TestSetDiffSourceDoesNotBlockOnGit、TestChatSwitchFrame120Hz、TestLongChatScrollFramesUnder120Hz、TestStreamingFramesUnder120Hz、TestTurnEndBadgeDoesNotBlockFrame、TestChatSwitchPreviewFollowsOwnChat 等（TIMING_TESTS 独立 app timing job）；剩余：O7（等 MyGo）、O8 真机数据（需 120Hz 显示器）、显式动作同步边界（refreshDiff 显式动作、openDocPaths、dirUp/pickDir/fileRow、openXlsxPath、发送首条消息创建 worktree 与 /worktree 命令；见 §9.14）、MyGo 行缓存"
   },
   {
     "path": "docs/2026-12-30-voice-conversation-plan.md",

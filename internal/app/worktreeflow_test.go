@@ -5,7 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"yy/internal/audit"
 	"yy/internal/workspacelock"
@@ -65,6 +69,21 @@ func TestWorktreeBadgeShowsBranchAndCopies(t *testing.T) {
 	}
 }
 
+// waitBadge pumps frames until cond holds, so a badge read started in the
+// background lands through post instead of the render waiting for git.
+func waitBadge(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for !cond() {
+		if !time.Now().Before(deadline) {
+			t.Fatalf("timed out waiting for %s; texts: %q", what, tt.Texts())
+		}
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	tt.Frame()
+}
+
 // TestWorktreeBadgeFallbacks: a plain git project shows its current branch
 // and asks git at most once per turn; a git failure shows "unknown"; a
 // folder outside git shows no badge at all.
@@ -77,14 +96,15 @@ func TestWorktreeBadgeFallbacks(t *testing.T) {
 
 	orig := gitBranchQuery
 	defer func() { gitBranchQuery = orig }()
-	calls := 0
+	var calls atomic.Int32
 	gitBranchQuery = func(root string) (string, error) {
-		calls++
+		calls.Add(1)
 		return orig(root)
 	}
-	// The badge of the first frame is read once, and further frames reuse it.
+	// The badge of the first frame is read once in the background, and
+	// further frames reuse it.
 	a.dropBranchBadges()
-	tt.Frame()
+	waitBadge(t, tt, "the project branch badge", func() bool { return a.branchBadge().Text == base })
 	tt.Frame()
 	tt.Frame()
 	b := a.branchBadge()
@@ -94,23 +114,22 @@ func TestWorktreeBadgeFallbacks(t *testing.T) {
 	if !tt.HasText(base) {
 		t.Fatalf("the header does not show %q: %q", base, tt.Texts())
 	}
-	if calls != 1 {
-		t.Fatalf("git asked %d times in one turn, want 1", calls)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("git asked %d times in one turn, want 1", got)
 	}
-	// A finished turn reads the branch again.
+	// A finished turn reads the branch again, off the window's thread.
 	a.dropBranchBadge(c)
-	tt.Frame()
-	if calls != 2 {
-		t.Fatalf("git asked %d times after a turn ended, want 2", calls)
+	waitBadge(t, tt, "the branch after a turn ended", func() bool {
+		return calls.Load() >= 2 && a.branchBadge().Text == base
+	})
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("git asked %d times after a turn ended, want 2", got)
 	}
 
 	// git failing shows "unknown" instead of an error.
 	gitBranchQuery = func(root string) (string, error) { return "", fmt.Errorf("boom") }
 	a.dropBranchBadges()
-	tt.Frame()
-	if b := a.branchBadge(); b.Text != tr("unknown", "未知") {
-		t.Fatalf("badge with git failing = %+v, want unknown", b)
-	}
+	waitBadge(t, tt, "the unknown badge", func() bool { return a.branchBadge().Text == tr("unknown", "未知") })
 	if !tt.HasText(tr("unknown", "未知")) {
 		t.Fatalf("the header does not show unknown: %q", tt.Texts())
 	}
@@ -119,12 +138,46 @@ func TestWorktreeBadgeFallbacks(t *testing.T) {
 	gitBranchQuery = orig
 	plain := t.TempDir()
 	a2, tt2 := newWorktreeApp(t, plain)
-	tt2.Frame()
+	for i := 0; i < 3; i++ {
+		tt2.Frame()
+	}
 	if b := a2.branchBadge(); b.Text != "" {
 		t.Fatalf("badge outside git = %+v, want none", b)
 	}
 	if tt2.HasText(tr("unknown", "未知")) {
 		t.Fatalf("a folder outside git shows unknown: %q", tt2.Texts())
+	}
+}
+
+// TestTurnEndBadgeDoesNotBlockFrame: when a turn ends the header reads the
+// project branch again; a slow git must not stall the frame that follows.
+func TestTurnEndBadgeDoesNotBlockFrame(t *testing.T) {
+	isolateProfile(t)
+	project := newGitDiffRepo(t)
+	base := currentBranch(t, project)
+	a, tt := newWorktreeApp(t, project)
+	c := a.cur
+
+	orig := gitBranchQuery
+	defer func() { gitBranchQuery = orig }()
+	waitBadge(t, tt, "the first badge", func() bool { return a.branchBadge().Text == base })
+
+	const gitDelay = 300 * time.Millisecond
+	gitBranchQuery = func(root string) (string, error) {
+		time.Sleep(gitDelay)
+		return base, nil
+	}
+	// The turn's end drops the badge and the frame right after draws the
+	// header again: neither may wait for git.
+	start := time.Now()
+	a.dropBranchBadge(c)
+	tt.Frame()
+	if d := time.Since(start); d > frame120 {
+		t.Fatalf("dropping the badge and drawing the next frame took %v while git was pending, want under %v", d, frame120)
+	}
+	waitBadge(t, tt, "the refreshed badge", func() bool { return a.branchBadge().Text == base })
+	if !tt.HasText(base) {
+		t.Fatalf("the refreshed header does not show %q: %q", base, tt.Texts())
 	}
 }
 
@@ -148,8 +201,7 @@ func TestWorktreeMergeBackToBase(t *testing.T) {
 
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
-	a.setDiffSource(gitDiffSelection{src: srcWorktreeBase})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcWorktreeBase})
 	label := mergeTargetLabel(c)
 	if want := tr("Merge into ", "合并到 ") + base; label != want {
 		t.Fatalf("merge label = %q, want %q", label, want)
@@ -279,8 +331,7 @@ func TestWorktreeMergeConflictAborts(t *testing.T) {
 
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
-	a.setDiffSource(gitDiffSelection{src: srcWorktreeBase})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcWorktreeBase})
 	if err := tt.Click(mergeTargetLabel(c)); err != nil {
 		t.Fatalf("click the merge button: %v", err)
 	}
@@ -364,8 +415,7 @@ func TestWorktreeDiscardConfirm(t *testing.T) {
 
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
-	a.setDiffSource(gitDiffSelection{src: srcWorktreeBase})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcWorktreeBase})
 	if err := tt.Click(tr("Discard worktree…", "丢弃工作树…")); err != nil {
 		t.Fatalf("click the discard action: %v", err)
 	}

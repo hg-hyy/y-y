@@ -49,6 +49,17 @@ type artifactSnapshotSet struct {
 // artifactSnapshotSet loads the snapshot list of t's chat, or nil when the
 // chat keeps no snapshots.
 func (a *app) artifactSnapshotSet(t *turn) *artifactSnapshotSet {
+	worktree := ""
+	if c := a.conversationOf(t); c != nil {
+		worktree = c.worktree
+	}
+	return artifactSnapshotSetFor(t, worktree)
+}
+
+// artifactSnapshotSetFor is artifactSnapshotSet with the chat's worktree
+// passed in, so a background transcript read can list snapshots without
+// looking the chat up on the window's thread.
+func artifactSnapshotSetFor(t *turn, worktree string) *artifactSnapshotSet {
 	if t == nil || t.store == nil {
 		return nil
 	}
@@ -57,8 +68,8 @@ func (a *app) artifactSnapshotSet(t *turn) *artifactSnapshotSet {
 		return nil
 	}
 	root := t.store.MetaCopy().Cwd
-	if c := a.conversationOf(t); c != nil && c.worktree != "" {
-		root = c.worktree
+	if worktree != "" {
+		root = worktree
 	}
 	session := filepath.Base(t.store.Dir())
 	if root == "" || session == "" || session == "." {

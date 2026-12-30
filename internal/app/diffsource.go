@@ -7,10 +7,14 @@ package app
 
 import (
 	"fmt"
+	"strings"
+	"sync"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"yy/internal/tools"
 	"yy/internal/ui/kit"
 )
 
@@ -40,45 +44,162 @@ func (a *app) resetDiffSource() {
 	a.resetDiffView()
 }
 
-// setDiffSource picks the Diff tab's source and reads its changes again.
+// setDiffSource picks the Diff tab's source and reads its changes off the
+// window's thread: picking a git source runs git diff, which must not hold
+// the click.
 func (a *app) setDiffSource(sel gitDiffSelection) {
 	a.diffGitSig().Set(sel)
-	a.refreshDiff()
+	a.requestDiff()
 }
 
-// diffWorkDir is the folder a git source reads in: the chat's worktree
-// when it works in one, otherwise its project's git root (empty when the
-// chat has no project or the project is not a git repository).
-func (a *app) diffWorkDir() string {
-	c := a.cur
-	if c == nil {
-		return ""
-	}
-	if c.worktree != "" && (c.side || validWorktreeDir(c.sid, c.worktree)) {
-		return c.worktree
-	}
-	return a.gitRootOf(c)
+// diffGitFactsCacheTTL is how long a folder's git facts are trusted before
+// a background read refreshes them: branches can come and go while the
+// window is open.
+const diffGitFactsCacheTTL = 30 * time.Second
+
+// diffGitFacts is what the Diff tab's source menu needs to know about the
+// chat's folder: whether it is inside a git work tree, the folder git runs
+// in and the branches a git source can compare against. Gathering it starts
+// git, so it happens off the window's thread and the menu reads the cache.
+type diffGitFacts struct {
+	key   string
+	root  string
+	repo  bool
+	bases []string
+	at    time.Time
 }
 
-// gitDiffDirBase is the folder and the worktree base loadGitDiffChanges
-// reads for sel. The worktree source runs inside the chat's worktree
-// against the base it started from; every other git source runs in the
-// chat's working folder and takes no base.
-func (a *app) gitDiffDirBase(sel gitDiffSelection) (dir, base string) {
-	c := a.cur
+// diffGitFactsCache holds the git facts per chat folder (the project folder,
+// or the worktree when the chat works in one). diffGitBusy marks the folders
+// a background read is already gathering facts for.
+type diffGitFactsCache struct {
+	mu    sync.Mutex
+	items map[string]diffGitFacts
+	busy  map[string]bool
+}
+
+// diffGitFolder is the folder the chat's git sources read: its worktree
+// when it works in one, otherwise its project folder.
+func diffGitFolder(sid, worktree string, side bool, projectPath string) (string, bool) {
+	if worktree != "" && (side || validWorktreeDir(sid, worktree)) {
+		return worktree, true
+	}
+	return strings.TrimSpace(projectPath), false
+}
+
+// gitFolder is diffGitFolder over a snapshot.
+func (s diffSnap) gitFolder() (string, bool) {
+	return diffGitFolder(s.sid, s.worktree, s.side, s.projectPath)
+}
+
+// diffGitFolderOf is the folder of chat c.
+func (a *app) diffGitFolderOf(c *conversation) (string, bool) {
 	if c == nil {
-		return "", ""
+		return "", false
 	}
-	if sel.src == srcWorktreeBase {
-		if c.worktree == "" || !(c.side || validWorktreeDir(c.sid, c.worktree)) {
-			return "", ""
-		}
-		return c.worktree, baseOrHEAD(c.worktreeBase)
+	projectPath := ""
+	if p := a.projectByID(c.proj); p != nil {
+		projectPath = p.path
 	}
-	if c.worktree != "" && (c.side || validWorktreeDir(c.sid, c.worktree)) {
-		return c.worktree, ""
+	return diffGitFolder(c.sid, c.worktree, c.side, projectPath)
+}
+
+// diffGitFolderNow is the folder of the chat on show.
+func (a *app) diffGitFolderNow() (string, bool) {
+	return a.diffGitFolderOf(a.cur)
+}
+
+// computeDiffGitFacts gathers a folder's git facts. It runs git, so it is
+// called from a goroutine (or the synchronous refreshDiff).
+func computeDiffGitFacts(folder string, inWorktree bool) diffGitFacts {
+	f := diffGitFacts{key: folder, at: time.Now()}
+	if folder == "" {
+		return f
 	}
-	return a.gitRootOf(c), ""
+	root := folder
+	if !inWorktree {
+		// The folder may sit inside the repository: git sources read from
+		// the work tree's root.
+		root = tools.GitRoot(folder)
+	}
+	f.root = root
+	if root == "" || !isGitWorkTree(root) {
+		return f
+	}
+	f.repo = true
+	f.bases = worktreeBases(root)
+	return f
+}
+
+// cachedDiffGitFacts returns a folder's cached facts, fresh or stale.
+func (a *app) cachedDiffGitFacts(folder string) (diffGitFacts, bool) {
+	if folder == "" {
+		return diffGitFacts{}, false
+	}
+	a.diffGitFacts.mu.Lock()
+	defer a.diffGitFacts.mu.Unlock()
+	f, ok := a.diffGitFacts.items[folder]
+	return f, ok
+}
+
+// storeDiffGitFacts caches a folder's facts, keeping the map small.
+func (a *app) storeDiffGitFacts(f diffGitFacts) {
+	if f.key == "" {
+		return
+	}
+	a.diffGitFacts.mu.Lock()
+	defer a.diffGitFacts.mu.Unlock()
+	if a.diffGitFacts.items == nil || len(a.diffGitFacts.items) >= 16 {
+		a.diffGitFacts.items = map[string]diffGitFacts{}
+	}
+	a.diffGitFacts.items[f.key] = f
+}
+
+// ensureDiffGitFacts returns a folder's fresh facts, gathering them when
+// they are missing or older than diffGitFactsCacheTTL. It runs git; call it
+// off the window's thread or from the synchronous refreshDiff.
+func (a *app) ensureDiffGitFacts(folder string, inWorktree bool) diffGitFacts {
+	if f, ok := a.cachedDiffGitFacts(folder); ok && time.Since(f.at) < diffGitFactsCacheTTL {
+		return f
+	}
+	if folder == "" {
+		return diffGitFacts{}
+	}
+	f := computeDiffGitFacts(folder, inWorktree)
+	a.storeDiffGitFacts(f)
+	return f
+}
+
+// prefetchDiffGitFacts gathers the chat on show's git facts in the
+// background, unless they are cached fresh or a read is already on its way;
+// the source menu calls it instead of running git on the window's thread.
+func (a *app) prefetchDiffGitFacts() {
+	folder, inWorktree := a.diffGitFolderNow()
+	if folder == "" {
+		return
+	}
+	a.diffGitFacts.mu.Lock()
+	if f, ok := a.diffGitFacts.items[folder]; ok && time.Since(f.at) < diffGitFactsCacheTTL {
+		a.diffGitFacts.mu.Unlock()
+		return
+	}
+	if a.diffGitFacts.busy[folder] {
+		a.diffGitFacts.mu.Unlock()
+		return
+	}
+	if a.diffGitFacts.busy == nil {
+		a.diffGitFacts.busy = map[string]bool{}
+	}
+	a.diffGitFacts.busy[folder] = true
+	a.diffGitFacts.mu.Unlock()
+	go func() {
+		defer func() {
+			a.diffGitFacts.mu.Lock()
+			delete(a.diffGitFacts.busy, folder)
+			a.diffGitFacts.mu.Unlock()
+		}()
+		a.ensureDiffGitFacts(folder, inWorktree)
+	}()
 }
 
 // diffSourceName is what the source button and the menu call sel.
@@ -125,13 +246,27 @@ func (a *app) diffSourceButton() {
 		})
 }
 
-// diffSourceMenu fills the source menu for the chat on show.
+// diffSourceMenu fills the source menu for the chat on show. It runs on the
+// window's thread when the menu opens, so it reads the cached git facts and
+// never starts git: when the folder's facts are not in yet it lists the
+// chat's own source and asks for the facts in the background.
 func (a *app) diffSourceMenu(m *ui.Menu) {
 	sel := a.diffGitSig().Peek()
 	m.Item(tr("This chat", "本次聊天")).Radio(sel.src == srcChat).
 		OnClick(func() { a.setDiffSource(gitDiffSelection{}) })
-	root := a.diffWorkDir()
-	if root == "" || !isGitWorkTree(root) {
+	folder, _ := a.diffGitFolderNow()
+	facts, ok := a.cachedDiffGitFacts(folder)
+	if !ok {
+		a.prefetchDiffGitFacts()
+		m.Separator()
+		m.Item(tr("Checking git…", "正在检查 git…")).Disabled(true)
+		return
+	}
+	if time.Since(facts.at) >= diffGitFactsCacheTTL {
+		// Show what is known at once; the branches refresh for the next open.
+		a.prefetchDiffGitFacts()
+	}
+	if !facts.repo {
 		return
 	}
 	m.Separator()
@@ -141,13 +276,12 @@ func (a *app) diffSourceMenu(m *ui.Menu) {
 		OnClick(func() { a.setDiffSource(gitDiffSelection{src: srcStaged}) })
 	m.Item(tr("Against HEAD", "对 HEAD")).Radio(sel.src == srcHead).
 		OnClick(func() { a.setDiffSource(gitDiffSelection{src: srcHead}) })
-	bases := worktreeBases(root)
-	if len(bases) == 0 {
+	if len(facts.bases) == 0 {
 		m.Item(tr("Against branch…", "对分支…")).Disabled(true).
 			Subtitle(tr("No branches yet", "还没有分支"))
 	} else {
 		m.Submenu(tr("Against branch…", "对分支…"), func(sm *ui.Menu) {
-			for _, b := range bases {
+			for _, b := range facts.bases {
 				base := b
 				sm.Item(base).Checked(sel.src == srcRef && sel.ref == base).
 					OnClick(func() { a.setDiffSource(gitDiffSelection{src: srcRef, ref: base}) })

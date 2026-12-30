@@ -47,7 +47,7 @@
 | [`2026-12-29-test-suite-design.md`](2026-12-29-test-suite-design.md) | 🟡 yy 全方位测试套件设计与执行蓝图（`as_of 27166ce` + 工作树并行改动，未执行；已交叉合并同日 design 与 blueprint 两稿）：9 个套件 T0–T8（= 蓝图 G0–G6 + M）× 5 条通道（verify_fast / CI PR / nightly / release / 人工真机）；量化缺口=覆盖率基线 46 键 vs 52 包缺 `packed`（0 测试）/`shown`/`trace`/`webrobots`/`xlsx`/`yyignore`，低覆盖 `platform` 9.9%–`relaytunnel` 47.6% 等 7 包，45 golden/4 fuzz/5 bench/90 处 skip；风险面 S1–S8、缺口 G1–G10、契约 C1–C12；经 2026-12-29 评审修订（R1–R10）：P0 真新增 5 项（P0-01/12/13/14/15），原 P0-02…P0-11 降为 P1 扩展并保留编号、补现有覆盖证据，覆盖率完整性规则改为对比 `go list ./...` 包全集，红线数 118、testdata 目录 5 个，golden 8 例拆 6+2，oracle 审计排除 `docs/registry.json`，发布演练拆自动假二进制/真机人工；P1 19 项 / P2 10 项统一编号（保留原 TS-* 与 K-01..K-28 映射，含 oracle 与变异验证）；夹具目录与 oracle 权属规范、预算（Go 测试新增 ≤600 行、测试/生产 ≤0.88）、四阶段验收与 10 项未验证 |
 
 | [`2026-12-29-b-class-backlog-plan.md`](2026-12-29-b-class-backlog-plan.md) | 🟡 远程端 B 类待补项清单与开发计划（`as_of add1e40` + 两端 UI 原型落地批次，尚未执行）：B1 会话摘要/失败徽标、B2 消息内容全文检索、B3 只读用量、B4 工作区只读文件树与 git 状态、B5a 停止本轮、B5b 附件（默认裁决不做/禁用）；阶段 0 能力协商与白名单门禁单一来源 → 阶段 1 B1+B5a → 阶段 2 B2 → 阶段 3 B3+B4 → 阶段 4 B5b；每项含现状证据、阶段目标、验收标准、TC 编号测试用例、门禁落点与新增远程工具准入同步清单（§4） |
-| [`2026-12-29-120hz-optimization-plan.md`](2026-12-29-120hz-optimization-plan.md) | 🟡 yy 120Hz 优化清单、开发计划、验收标准、测试用例与门禁（`as_of add1e40` + 当前工作树，尚未执行）：预算口径=硬预算 8.33ms/帧（120Hz）、目标 6ms、best-of-5、独立 `app timing` job、UI 线程零同步 IO；基线=空闲 0 绑定/0 绘制、动效 ≤21 节点、240 回合稳态 0s、201 聊天切换 open 3–5ms/frame 3–8ms、24 轮热切换 frame 8.79ms、跨项目 inOpen 9.9ms/inFrame 20.6ms 待归因、冷开 120 轮 1.26MB open 60.8ms+首帧 22.2ms、启动首帧 26.5ms、回合结束徽标同步 git 子进程估算 100–200ms；优化清单 O1–O9（P0=徽标 git 后台化、冷开异步化、切换帧塑形缓存；P1=侧栏双次求值、其余同步 IO、启动首帧、流式/装饰动画 60fps；P2=真机基线、测试常量）；阶段 0–6 开发计划、验收标准 A1–A11、测试用例 TC120-01..12、门禁落点与 7 项未验证 |
+| [`2026-12-29-120hz-optimization-plan.md`](2026-12-29-120hz-optimization-plan.md) | ✅ yy 120Hz 优化清单、开发计划、验收标准、测试用例与门禁（`as_of f417158`，分支 `perf/120hz` 已执行）：预算口径=硬预算 8.33ms/帧（120Hz）、目标 6ms、best-of-5、独立 `app timing` job、UI 线程零同步 IO；O1 徽标 git 后台化、O2 长聊冷开异步化、O3 线程列表 overscan 1 行（+MyGo 整行缓存待上游）、O4 侧栏单次求值、O5 explorer 扫描/Diff 刷新/大文件打开/handover 卡片后台化、O6 启动首帧侧栏延迟挂载、Diff 来源菜单与输入栏工作树菜单缓存（§240/§241）已完成；O7 装饰动画 60fps 暂缓、O8 真机 120Hz 基线阻塞（本机显示器 59Hz，脚本与 runbook 就绪）；§8/§9 执行状态、§9.10–§9.13 执行记录、A1–A11 验收、TC120-01..17 与门禁落点见正文 |
 | [`2026-12-30-voice-conversation-plan.md`](2026-12-30-voice-conversation-plan.md) | 🟡 yy 朗读（mili-tts）与本地语音对话（STT + mili-tts）开发计划（`as_of a48db50`，仅计划未实现）：Part 1 = 可配置 TTS 后端（默认 System.Speech；`tts.engine=command` 调用外部 `scripts/mili-speak.mjs`，stdin 文本、无 shell、临时 WAV + `winmm` 播放、Stop 杀进程并清理、审计不记正文）阶段 1.0 桥脚本 → 1.1 `internal/tts` + 平台命令/播放 + 接入 `toggleSpeak` → 1.2 设置页/试听/索引；Part 2 = 现有 STT 通道配本地 loopback 端点（2.0）→ `voice.conversation` 自动发送+自动朗读（2.1）→ `voice.handsFree` 免提续听/打断/守卫（2.2）→ 句子级流式（2.3 可选）；每阶段含阶段目标、验收标准、TC 编号测试用例与门禁落点，附配置/设置/安全同步清单、明确不做与 7 项未验证；§9 补真实收益评估与裁剪裁决（系统已有 Huihui 中文朗读、audit 8,777 条 0 条 `voice` 事件、语音输入生产 565/测试 666 行；Part 1 收益 2/5 裁剪为 1.0+command 引擎，Part 2 只保留 2.0 零代码本地 STT 配置，2.1–2.3 不做） |
 
 ## 调研与审计（reference）
@@ -117,7 +117,7 @@
 
 | 文档 | 说明 |
 |---|---|
-| [`2026-12-24-handover-log.md`](2026-12-24-handover-log.md) | 📜 yy 交接历史批次（§1–§231，最新批次在文末；D10 只追加） |
+| [`2026-12-24-handover-log.md`](2026-12-24-handover-log.md) | 📜 yy 交接历史批次（§1–§241，最新批次在文末；D10 只追加） |
 
 ## 归档（`_archive/`，不登记、只读）
 

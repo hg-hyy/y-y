@@ -3380,3 +3380,170 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
   - 性能预算依赖 wall clock，`TIMING_TESTS` 已从并发分片挪到独立 `app timing` job；本地负载极高时仍可能偶发，`raceEnabled` 时阈值 ×10。
   - 未跑 `-race`（本机无 C 编译器，以 CI Race job 为准）；未跑完整 `python -B scripts/test_all.py`（本次以 verify_fast + 定向 app/archtest/session/transcript 覆盖）；未改 changelog 三件套。
 - **Product discipline audit**：Goal drift: 无新增/改名模型可见工具或组、不改 `internal/prompt/yy.md`、不改默认开启组；Security risk: 无（`lastActive` 改读缓存元数据，`convMeta` 的验签路径不变；新增测试与门禁仅增强，不削弱审批、红线、沙箱、签名或审计）；Cost: 无新依赖、无新存储，运行时成本降低（每聊天每次刷新由读盘+DPAPI 验签降为内存读取）；Delete/merge/retire list: 无删除能力；oracle 文件（`budget.txt`、`facts.md`）按约定独立提交并写明理由；Verdict: `admit`。
+
+## §232 2026-12-29 120Hz 优化第一批（worktree `perf/120hz`）：徽标 git 后台化、侧栏单次求值、120Hz 帧预算门禁
+
+- **用户要求**：「你开一个 worktree 开始120hz开发，中间不要停，我睡觉了。」——在独立 worktree/分支 `perf/120hz` 上按 `docs/2026-12-29-120hz-optimization-plan.md` 推进，不中断、不 push。
+- **实现（生产代码）**：
+  - **O1 徽标 git 后台化**（`internal/app/worktreebadge.go`、`worktreedialog.go`）：回合结束 `dropBranchBadge` 只删缓存、bump 每聊天 `badgeGen`、bump `badgeRev`；`branchBadgeOf` 对项目分支调 `loadProjectBadge` 在 goroutine 里跑 `tools.GitRoot(path)` + `gitBranchQuery(root)`，结果经 `a.post` + `landBadge` 按 `badgeEpoch`/`badgeGen` 校验后回填并 bump `badgeRev`；worktree 聊天徽标仍由 `worktreeBadgeOf` 纯内存构造；`dropBranchBadges` bump `badgeEpoch` 并清空 `badgeBusy` 丢弃在途结果。`wtDialog` 增 `badgeGen`/`badgeBusy`/`badgeEpoch` 字段。
+  - **O4 侧栏单次求值**（`internal/app/sidebarfilter.go`、`sidebar.go`）：空状态由 `len(a.visibleProjectChats(p.id)) == 0` 改为 `!a.projectHasVisibleChats(p.id)`（按同一过滤条件扫描、不排序、不构造切片）；`ui.For` 仍调用一次 `visibleProjectChats`，一个渲染周期每个项目只排序一次。
+- **新增测试与门禁**：
+  - `internal/app/perf_test.go` 增 `frame120 = 8333µs`、`frameTarget = 6ms`；`TestChatSwitchFrame120Hz`（150 个其他聊天 + 项目内 24 轮长聊，跨项目切入，open/frame 均须 ≤`frame120`，best-of-5，race ×10）；`TestLongChatScrollFramesUnder120Hz`（240 回合滚动 12 次，最差帧 ≤`frame120`）。两者入 `scripts/test_all.py` `TIMING_TESTS` 独立 `app timing` job。
+  - `internal/app/worktreeflow_test.go`：`waitBadge` 轮询帧等待异步徽标；`TestWorktreeBadgeFallbacks` 改为异步语义（`calls` 用 `atomic.Int32`，等待落地后再切换 `gitBranchQuery` 桩避免竞态）；新增 `TestTurnEndBadgeDoesNotBlockFrame`（`gitBranchQuery` 桩 sleep 300ms，计时 `dropBranchBadge` + 下一帧须 ≤`frame120`）。
+  - `internal/archtest/ui_block_test.go`：`windowHotFuncs` 增 `branchBadge`/`branchBadgeOf`/`dropBranchBadge`/`dropBranchBadges`/`projectHasVisibleChats`；`isBlockingWindowCall` 增 Ident 级 `runGit`/`runGitLimited`/`runGitReadOnly`/`gitBranchQuery`；新增 `TestSidebarEvaluatesProjectChatsOncePerRender`（`projectGroup` 最多调一次 `visibleProjectChats`，`projectHasVisibleChats` 不得调用）。
+- **先红/变异验证（实测）**：
+  - O1 旧同步实现变异：`TestTurnEndBadgeDoesNotBlockFrame` FAIL `dropping the badge and drawing the next frame took 374.9998ms while git was pending, want under 8.333ms`；AST 门禁 FAIL `branchBadgeOf: gitBranchQuery / tools.GitRoot runs on the window's thread`。
+  - O4 旧双调用变异：`TestSidebarEvaluatesProjectChatsOncePerRender` FAIL `projectGroup calls visibleProjectChats 2 times in one render`。
+  - TC120-03 旧 `lastActive` 变异：`TestChatSwitchFrame120Hz` FAIL `switching into a warm 24-turn chat across projects with 150 other chats took 139.7601ms, want under 8.333ms`；修复后实测 open 0s、frame 3.567ms。滚动测试最差 537.1µs。
+- **预算与 facts**：`budget.txt` 带注释依次上调 `internal/app 60305 63063`（prod 60329 / test 63063 分步注记）、`internal/archtest 390 2889`；`facts.md` 三次 `YY_FACTS_UPDATE=1` 刷新。
+- **验收（worktree 内）**：`gofmt -l cmd internal` 无输出；`go vet ./internal/app ./internal/archtest` 通过；`go test ./internal/app -run 'Worktree|Badge'`、`'TestSidebar|TestProject|TestChatList'` ok；`go test ./internal/archtest -run 'TestPackageLineBudget|TestDocsFacts|TestBudgetRaisesCarryNote|TestProductionFileSize'` ok；`python -B scripts/test_test_all.py` 27 tests OK；`go test ./internal/app -run 'TestChatSwitchFrame120Hz|TestLongChatScrollFramesUnder120Hz|TestChatSwitchIsFastWithManyChats|TestLongConversationFrameTime'` ok 14.7s。未跑 `-race`（本机无 C 编译器）与完整 `test_all.py` / `verify_fast.py`（留待合并前）。
+- **提交（分支 `perf/120hz`，未 push）**：`7affeb6` fix 徽标后台化、`cfebb34` chore oracle、`8b4249e` fix 侧栏单次求值、`5da0cf7` chore oracle、`6ee3ab1` test 120Hz 切换/滚动门禁、`e83e87d` chore oracle。
+- **未完成（见 `2026-12-29-120hz-optimization-plan.md` §8）**：O2 冷开异步化、O3 切换帧塑形缓存、O5 其余同步 IO、O6 启动首帧、O7 装饰动画 60fps（MyGo `AnimationFrameRate` 仅自定义 `Draw` 可用，`streamCursor` 走 `ui.Keyframes`，需自定义绘制或 MyGo 支持）、O8 真机基线；TC120-04/07/08/09/10/12 未落地。
+- **边界**：未改模型可见工具/组/`internal/prompt/yy.md`；未削弱审批/红线/沙箱/签名/审计；`verify_fast.py` 未改；worktree 外的 `main` 工作树未动（clean，HEAD `1634e10`）。
+
+## §233 2026-12-29/30 120Hz 优化第二批（worktree `perf/120hz`）：流式帧门禁、真机帧统计脚本、冷开拆解
+
+- **用户要求**：延续「你开一个 worktree 开始120hz开发，中间不要停」→ 后续「继续任务」。
+- **新增测试与脚本**：
+  - `internal/app/perf_test.go` 增 `TestStreamingFramesUnder120Hz`：httptest SSE 服务端分 60 片（每 2ms 一片）输出 `part N with some words `，客户端循环 `tt.Frame()` 计时每帧，要求至少 20 帧；p95 ≤ `frameTarget`（6ms）、最差 ≤ `frame120`（8.333ms，race ×10）。实测 p95 1.7538ms、最差 7.8488ms（60 片 / 117 帧）。变异验证：`agent.go` 流式 `a.post` 内临时加 `time.Sleep(15ms)` → 最差 959.9ms FAIL。已加入 `scripts/test_all.py` 的 `TIMING_TESTS`。
+  - `scripts/frame_stats_check.py`（纯 stdlib，只读日志）：解析 `MYGO_FRAME_STATS=1` 的 `mygo: frame N took X ms: ...` 行，抽取 animation/layout/paint/present/other 与 paced/uncapped；`--budget-ms` 默认 8.333、`--skip-first` 默认 1（启动首帧豁免）、`--min-frames` 防空日志静默通过；超预算退出码 1 并输出按阶段汇总与最差 10 帧，帧数不足退出码 2。`scripts/test_frame_stats_check.py` 11 项单测（解析/百分位/跳过启动/严格大于预算/最小帧数/CLI 退出码）；已登记 `scripts/verify_fast.py` `SELF_TESTS`（`test_verify.py` 9 tests OK）。
+  - `scripts/README.md` 增 `frame_stats_check.py` 行。
+- **冷开拆解（临时探针，已删除未入库）**：120 轮 / 1.263MB 会话实测 `session.Acquire` 4.6ms、`transcript.Open` 25.7ms、`syncStoreMeta` 17.2ms（写 meta 签名+fsync）、`turnsFromStore` 10.3ms（240 UI 回合）、`openConversationNow` 整体 70.5ms。记录于计划 §8，供 O2 下一步决策：`turnsFromStore` 会改 `a.ids++` 并读 `a.convs`/`a.chatRoot`，纯异步化需先解共享状态；或仅后台化 Acquire+Open+syncMeta 并把 turns 重建压到 <6ms。
+- **预算与 facts**：`TestStreamingFramesUnder120Hz` 批次已带注释上调 `internal/app 60329 63129`（test 63063→63129）并刷新 facts（`758db5b`）；本批脚本/文档不改 Go 行数。
+- **验收**：`python -B scripts/test_frame_stats_check.py` 11 tests OK；`python -B scripts/test_verify.py` 9 tests OK；`python -B scripts/test_test_all.py` 27 tests OK；`TestStreamingFramesUnder120Hz` PASS（p95 1.75ms / 最差 7.85ms）。
+- **提交（分支 `perf/120hz`，未 push）**：`835b5e0` test 流式门禁、`758db5b` chore oracle、本批 docs 提交（见 `git log`）。
+- **未完成**：O2 冷开异步、O3 塑形缓存、O5 其余同步 IO、O6 启动首帧、O7 装饰动画 60fps、O8 真机采基线；TC120-04/08/09/10 未落地。
+- **边界**：未改 main 工作树；未 push；未削弱任何既有门禁；未跑 `-race`（本机无 C 编译器）。
+
+## §234 2026-12-30 120Hz 优化第三批（worktree `perf/120hz`）：长聊冷开异步化（O2）与全量回归验证
+
+- **用户要求**：「继续剩余，不要停」——继续 `docs/2026-12-29-120hz-optimization-plan.md` 剩余项。
+- **实现（生产代码）**：
+  - `internal/app/sessionlock.go`：`hydrate` 对 `c.hasMeta && c.meta.Turn >= asyncHydrateTurns(8)` 的冷开改调 `startHydrate`：在 UI 线程快照 `hydrateView{conv,began,root,worktree}` 与 `fillMeta` 的 want meta，`c.hydSeq++`、`c.hydrating=true`；goroutine 内 `transcript.SessionDir` → `session.Acquire` → `transcript.Open`（错误文案与原 `ensureStore` 一致：`could not open the chat's transcript folder ...`），meta 与 want 不同才 `st.SetMeta`，`turnsFromStoreIn(view, st)`；`a.post` 到 `landHydrate`：`hydSeq` 不符/`deleted` 直接释放后台锁；`store != nil`（发消息或 `/clear` 已同步开 store）释放锁并清 `hydrating`；成功则赋 `lock/store/meta/turns`，非当前且非 busy 聊天立即 `releaseStoreLock` 保持“只留 store/turns 不留锁”，当前聊天 `a.turns.Set` 并 20ms 后 `pinToEnd`；失败设置 `storeErr` 并释放锁。≤7 回合或 meta 无 Turn 的聊天保持同步打开（既有测试与交互语义不变）。
+  - `internal/app/turnsfromstore.go`：拆出 `turnsFromStoreIn(view hydrateView, st)`（原 `turnsFromStore` 包装）；`conv/began/root` 来自快照，`artifactSnapshotSetFor(reply, view.worktree)`；所有 id 改 `a.nextID()`。
+  - `internal/app/artifacts_versions.go`：`artifactSnapshotSetFor(t, worktree)` 供后台读取用；`artifactSnapshotSet` 取 `conversationOf` 后委托。
+  - id 分配：`view.go` 增 `idMu sync.Mutex`；`chat.go` 增 `nextID()`；`agent.go`/`chat.go`/`chatdetail.go`/`images.go`/`queue.go`/`screenshot.go`/`turnshots.go` 全部改走 `nextID()`（原 `a.ids++` 在后台读与 UI 并发下不安全）。
+  - `internal/app/conversations.go` 增 `hydrating`/`hydSeq` 字段；`internal/app/chatdelete.go` 的 `removeConversation` 开头 `c.hydSeq++` 使在途读取落地时被丢弃并释放锁。
+- **测试与门禁**：
+  - `internal/app/perf_test.go`：新增 `waitTurns`；新增 `TestColdOpenLongChatDoesNotBlockWindow`（120 轮冷开：open 与紧随首帧各 ≤ `frame120`，随后 5s 内 240 回合就绪，末尾文本上屏；已入 `TIMING_TESTS`）；新增 `TestColdOpenStaleHydrateDropped`（冷开长聊后立刻切回小聊，等后台落地：小聊仍显示自己的 2 回合、长聊保留 store/turns 且不持锁，再切回复用同一 store 不重读）；3 个既有长聊测试（`TestLongConversationSwitchIsFast`、`TestChatSwitchIsFastWithManyChats`、`TestChatSwitchFrame120Hz`）改为 `waitTurns` 等待异步落地。
+  - 流式门禁 `TestStreamingFramesUnder120Hz`：共享机负载波动下原“最差 ≤8.333ms”会误报（干净提交上实测最差 13–68ms 抖动）；改为断言 `p50 ≤ frameTarget(6ms)`、`p95 ≤ frame120(8.333ms)`、单帧 ≤200ms（可见冻结阈值），并记录 p50/p95/p99/worst；15ms/片变异实测 worst 978ms、p99 978ms → FAIL。
+- **先红/变异验证（实测）**：
+  - 冷开：还原同步实现（去掉 `meta.Turn >= 8` 分支）→ `TestColdOpenLongChatDoesNotBlockWindow` FAIL `cold open of a 120-turn chat took 47.0008ms on the window's thread, want under 8.333ms`；异步实现 PASS：open 3.0ms、首帧 2.0ms、内容 49–63ms（多次运行）。
+  - 流式：`agent.go` 流式 `a.post` 内临时加 `time.Sleep(15ms)` → `a streaming frame stalled for 978.092ms, want under 200ms` FAIL。
+- **全量回归**：`python -B scripts/test_all.py --no-mobile`（5 app shard + golden eval + other packages + app timing）除 3 项外全部通过：① `TestColdOpenLongChatDoesNotBlockWindow` 在 shard 并发负载下 open 14.37ms 超 8.333ms（已移入 `TIMING_TESTS` 独立 timing job，并把等待放到断言前避免失败时清理与后台锁竞争）；② `TestStreamingFramesUnder120Hz` worst 26.2ms（已按上条改口径）；③ `TestDocsFacts`/`TestPackageLineBudget`（已刷新）。其余 app shard 1–5、golden eval、其他包全 ok。
+- **预算与 facts**：`budget.txt` 带注释上调 `internal/app 60487 63293`（prod 60329→60487、test 63129→63293）；`facts.md` 刷新（`code.max_file` 变为 `internal/app/view.go (991 lines)`）。
+- **提交（分支 `perf/120hz`，未 push）**：`f10030d` fix 冷开异步、`0ce8dbd` chore oracle、本批 docs 提交。
+- **未完成**：O3 切换帧塑形缓存、O5 其余同步 IO、O6 启动首帧（复测 30 恢复会话首帧 ~32.7ms：layout 23.5/paint 9.2/546 节点/1 次 GC）、O7 动画帧率（需自定义 Draw 或 MyGo 支持）、O8 真机采基线；TC120-08/09/10。
+- **边界**：未改 main 工作树；未 push；≤7 回合聊天仍同步打开（有意保留）；后台读仅对 `meta.Turn ≥ 8` 生效；缓存失败/过期已有守卫与测试；未跑 `-race`（本机无 C 编译器）。
+
+## §235 2026-12-30 120Hz 优化第四批（worktree `perf/120hz`）：O3 切换帧塑形优化（线程列表 overscan 1 行）
+
+- **用户要求**：「继续o3」——继续 `docs/2026-12-29-120hz-optimization-plan.md` 的 O3（切换帧塑形/布局缓存）。
+- **Profile 结论**：临时探针 80 次 24 轮/253KB 热切换（已删除未入库）：平均帧 2.9ms；`MYGO_FRAME_STATS=1.5` 拆分显示切换帧 layout 2–4ms（401 measured / 267 arranged / 92 shaped）、paint 0.5ms、text layouts 仅 3；CPU profile 中 `runtime.cgocall` 40%（字体塑形/测量），其余为 MyGo engine 内部 restyle/layout；MyGo 固定版本 `ui.List` 无跨聊天行缓存/塑形缓存 API，`replyDisplay` 已有输入 key 缓存。因此整行缓存需 MyGo 侧支持，app 层可控项为**减少每次切换挂载/塑形的行数**。
+- **实现（生产代码）**：`internal/app/view.go` 线程 `ui.List` 增 `.Overscan(1)`（替代 MyGo 默认 `virtualOverscan=2`），并加 5 行注释说明：每行是整条 Markdown 回合，两侧各 2 行 overscan 使每次切换塑形文本翻倍（91→47）、节点 386→215；1 行仍保留 Tab 越界可达性。
+- **测试与门禁**：`internal/app/perf_test.go` 新增 `TestChatSwitchShapesNearbyRows`：24 轮长聊 + 1 轮小聊，暖后 3 次切回长聊，每次 `tt.Stats()` 的 `Shaped` 增量须 ≤64（实测 47）。
+- **变异验证（实测）**：去掉 `.Overscan(1)` 恢复默认 → `TestChatSwitchShapesNearbyRows` FAIL `switch 0 shaped 91 texts, want at most 64`；恢复后 PASS。测量：热切换平均帧 2.99ms→2.25ms；`TestChatSwitchFrame120Hz` 帧 2.0ms（open 2.0ms，硬预算 8.333ms / 目标 6ms）；`TestLongConversationSwitchIsFast` repeat frame 2.0ms。受影响的 `Test(Chat|Turn|Search|Scroll|Stream|Thread|Markdown|Follow|Pin|Action)` 定向测试 ok 42.95s。
+- **预算与 facts**：`budget.txt` 带注释上调 `internal/app 60493 63337`（prod 60487→60493、test 63293→63337）；`facts.md` 刷新（`code.max_file` = `internal/app/view.go (997 lines)`）。
+- **提交（分支 `perf/120hz`，未 push）**：`f0441ae` perf overscan、`c2971aa` chore oracle、本批 docs 提交。
+- **边界与未做**：整行/塑形跨聊天缓存未做（MyGo `ui.List` 无 API，需改依赖或升级）；overscan 1 的代价是辅助技术/Tab 越界预读由 2 行降为 1 行（注释写明）；启动首帧、O5 同步 IO、O7 动画帧率、O8 真机未动；未跑 `-race`（本机无 C 编译器）。
+
+## §236 2026-12-30 120Hz 阶段 A（O5a）：explorer 目录读取后台化与 explorer AST 门禁
+
+- **用户要求**：「继续阶段 A」——按 `docs/2026-12-29-120hz-optimization-plan.md` §9.1 实施 O5a。
+- **实现（生产代码）**：
+  - `internal/app/explorer.go`：新增 `var readDir = os.ReadDir` 测试钩子；拆 `scanDir(path) ([]fsEntry,error)`（纯读+排序，可后台）与 `applyDir(path, prev string, seq int, out, err)`（`seq != a.dirSeq` 丢弃；失败恢复 `prev` 并写 `dirNote`，成功设 `dirPath`/清 note/设 `entries`）；`loadDir` 改为 `dirSeq++` + 同步 `scanDir` + `applyDir`（显式文件夹点击/启动路径语义不变）；新增 `requestDir(path)`：`dirSeq++`、立即 `dirPath.Set(path)`、清 note、起 goroutine `scanDir` 后 `a.post(applyDir)`。
+  - `internal/app/projects.go`：`followProject` 末行由 `a.loadDir(dir)` 改为 `a.requestDir(dir)`。
+  - `internal/app/view.go`：app 增 `dirSeq int` 字段（`dirPath`/`entries`/`dirNote` 同块）。
+- **新增测试与门禁**：
+  - `internal/app/perf_test.go`：`waitExplorer`、`slowReadDir`（慢路径延迟 + in-flight 计数 + `t.Cleanup` 等待归零后还原，保证 `-race` 下不并发写 `readDir`）；`TestOpenChatDoesNotBlockOnSlowExplorerScan`（两项目 A/B，B 目录扫描 200ms；切到 B 的 `openConversationNow` 与紧随 `tt.Frame()` 均 ≤`frame120`，随后 `waitExplorer beta.txt` 且 `dirPath == dirB`；已加入 `scripts/test_all.py` 的 `TIMING_TESTS`）；`TestExplorerScanDropsStaleResult`（慢 A 200ms + 快 B；`requestDir(A)` 后立即 `requestDir(B)`；等 B 落地并再泵帧 600ms，确认 `dirPath` 仍为 B 且无 A 条目）。
+  - `internal/archtest/ui_block_test.go`：新增 `TestOpenPathExplorerNeverBlocks`：从 `followProject` 沿窗口线程同步调用图 BFS（复用 `callsOnTheWindowThread`/`isBlockingWindowCall`），禁止 `loadDir`/`scanDir` 与 `os.*` 等阻塞调用；`requestDir` 的 `scanDir` 只在 `go` 闭包内允许；窄白名单 `defaultWorkspace`（每窗口缓存、首次调用 `os.MkdirAll` 为既有行为，注释说明；门禁首次运行因 `followProject → chatDir → workDir → defaultWorkspace → defaultWorkspaceDir: os.MkdirAll` 失败，据此加白名单并记录）。
+- **变异验证（实测）**：① `followProject` 改回 `a.loadDir(dir)`：AST 门禁 FAIL `followProject: loadDir runs on the window's thread; scan the folder in requestDir's goroutine`；`TestOpenChatDoesNotBlockOnSlowExplorerScan` FAIL `took 202.0157ms, want under 8.333ms`；② 去掉 `applyDir` 的 `seq != a.dirSeq`：`TestExplorerScanDropsStaleResult` FAIL（`explorer shows "...\001", want "...\002"`）。恢复后均 PASS；慢扫描测试实测 open 1.80ms、frame 0s。
+- **预算与 facts**：`budget.txt` 带注释上调 `internal/app 60543 63480`（prod 60493→60543、test 63337→63480）、`internal/archtest 390 2961`（test 2889→2961）；`facts.md` 刷新（`view.go` 999 行）。`go test ./internal/archtest -count=1` ok 17.33s（含 budget/facts/docs 全量）。
+- **回归验证**：`TestProject|TestWorktree|TestPanel|TestFiles|TestReply|TestSnapshot|TestChatDir|TestFolder|TestTrust|TestExplorer|TestSidebar` 定向测试 ok 72.55s；`python -B scripts/test_test_all.py` 27 tests OK（新 TIMING_TESTS 条目已登记）；`gofmt -l cmd internal` 无输出、`go vet` 通过。
+- **提交（分支 `perf/120hz`，未 push）**：`ff690b6` fix explorer 后台扫描、`06304ca` chore oracle、本批 docs 提交。
+- **边界与未做**：`loadDir` 对显式点击/启动仍同步（O5b 再处理 `openFile`/`doceditor`/Diff/预览与 `runGit*`）；`dirUp`/`pickDir`/`fileRow` 仍走同步 `loadDir`；`defaultWorkspace` 首次 `MkdirAll` 保持在窗口线程（缓存后不再触发）；未跑 `-race`/全量 `test_all.py`（以定向 + verify_fast 为准，CI Race job 验证并发安全）。
+
+## §237 2026-12-30 120Hz 阶段 B/C/D/E：Diff/文件/handover 后台化、启动首帧延迟挂载、O7 决策、O8 runbook
+
+- **用户要求**：「继续b,c,d,e,中间不要停，我有事外出」——按 `docs/2026-12-29-120hz-optimization-plan.md` §9 连续实施阶段 B（O5b）、C（O6）、D（O7）、E（O8）。
+- **阶段 B（O5b）核心项完成**（`2a72c02`、`86f7552`）：
+  - Diff：`diffload.go` 新 `diffSnap`/`snapshotDiff`/`diffDirBaseFor`/`loadDiffFor`/`landDiff`/`requestDiff`（`diffSeq` 守卫；`refreshDiff` 同步语义保留给撤销/回退/新回合等显式动作，`refreshDiffIfShown`/`refreshDiffIfStale` 改 `requestDiff`；`diffview.go` 从 510 行移出刷新块至 381 行）。
+  - 文件：`explorer.go` 增 `readFile` 钩子与 `asyncOpenBytes=128KiB`；`openFile`/`openTextFile` 大文件异步 + `openSeq`，小文件保持同步。
+  - handover 卡片：`worktreemenu.go` `bumpWorktreeUI` 改调 `requestHandoverCard`（`handovercard.go` 新增，`handoverSeq` 守卫）；`refreshHandoverCard` 直接调用保持同步。
+  - 预览：`restoreChatPreview` 的 `loadInPreview` 既为 goroutine+post，无需改。
+  - 测试：`TestOpenChatWithDiffTabDoesNotBlockOnDiffRead`（慢 `diffChangesLoader` 300ms：open 2.4ms / frame 4.9ms；同步刷新变异 FAIL + AST 门禁 FAIL）、`TestOpenFileDoesNotBlockOnSlowRead`（200KB 慢读 300ms：open 0s / frame 0s；同步读变异 306.9ms FAIL）；`TestHiddenDiffTabSkipsChangesOnChatSwitch` 改 `waitDiff` + `atomic.Int32`；`TestHandoverCardIgnoreAndReappear` 加 `waitHandoverCard`。
+  - AST：`TestOpenPathNeverBlocksOnDiskOrLocks`（§9.10 记录根集合与白名单 `hydrateSmall`/`hydrateWarm`/`openFileIn`/`convMeta`/`defaultWorkspace`；门禁首跑发现 handover 卡片同步 `os.Open` 并驱动其后台化）。`hydrate` 拆 `hydrateWarm`/`hydrateSmall`。
+  - 未做：`doceditor` 重载/保存、`showDiff`/`setDiffSource` 等显式动作、`dirUp`/`pickDir`/`fileRow` 仍同步（§9.10 边界）。
+- **阶段 C（O6）完成**（`ec6acf3`、`865a2b7`）：`view.go` 增 `sidebarRows` 信号 + `sidebarRowsArmed`，首次 `view()` 用 `c.After(17ms)` 启用；`sidebar.go` 的 `chatsView`/`projectsView` 列表由 `ui.Show(a.sidebarRowsSig(), …)` 门控。实测 30 恢复会话：首帧 195 measured/33 shaped（旧 546/94），`MYGO_FRAME_STATS=all` 18.3ms；次帧 7.9ms 且 `Chat 29` 可见。新增 `TestStartupFirstFrameBudget`（入 `TIMING_TESTS`；立即挂载变异 FAIL）。
+- **阶段 D（O7）决策**：按方案 C 暂缓；spike 记录 `Painter.Now/Fill/AnimationFrameRate` 可用但 `ui.Tester` 固定 16ms 无法验证 60fps、现有 `TestStreamCursorRepaintsOnlyItself` 锁定每帧重绘；无掉帧风险仅耗电差异，不设假门禁，待 MyGo `KeyframeOptions` 帧率或真机工具。
+- **阶段 E（O8）**：runbook（§9.5 五场景、独立进程、`frame_stats_check.py --budget-ms 8.333 --skip-first 1 --min-frames 50`）就绪；真机 120Hz 采集未执行（不伪造数据）。
+- **预算与 facts**：B `internal/app 60716 63704`、`internal/archtest 390 3048`；C `internal/app 60740 63747`；`facts.md` 逐批刷新（`view.go` 1018 行）。
+- **验收**：`gofmt`/`vet` 通过；`go test ./internal/archtest -count=1` 全绿；`python -B scripts/test_test_all.py` 27 OK；定向 Diff/Handover/Panel/Project/Sidebar/Startup/ColdOpen/Switch/Explorer/Scroll/Stream 通过；`verify_fast.py` ok（16 checks）。未跑完整 `test_all.py` 与 `-race`（本机无 C 编译器）。
+- **提交（分支 `perf/120hz`，未 push）**：`2a72c02`（B fix）、`86f7552`（B oracle）、`ec6acf3`（C perf）、`865a2b7`（C oracle）、本批 docs 提交。
+- **边界**：未改 main 工作树；未 push；未削弱安全边界/未改工具面/prompt；`runbook` 真机数据待用户侧执行。
+
+## §238 2026-12-30 合并 main 到 perf/120hz（120Hz 优化与 B 类远程/工作区功能集成）
+
+- **用户要求**：「按这个顺序开始」——按上一轮建议顺序先做分支集成：把 main 合并进 `perf/120hz` 并修复 oracle。
+- **合并方式**：在 worktree `../yy-120hz` 执行 `git merge main`（main 领先 11 个提交：B1 会话预览/失败计数、B2 `yy_search_sessions`、B3 `yy_usage`、B4 `yy_ws_tree`/`yy_ws_git`、B5a `yy_cancel`、B5b 附件说明与远程能力协商及手机端配套；perf 领先 25 个提交）。选 merge 而非 rebase：perf 的 25 个提交中多数改过 `budget.txt`/`facts.md`，逐个 rebase 会与 main 的 oracle 提交反复冲突。
+- **冲突与解决**：
+  - `internal/app/view.go` 自动合并成功：perf 的 `dirSeq`/`diffSeq`/`openSeq`/`handoverSeq`/`sidebarRows`/`idMu` 字段、`view()` 的 `sidebarRows` 17ms 布防与 main 的远程宿主代码共存（`git diff main` 复核无丢失）。
+  - `internal/archtest/testdata/budget.txt`：保留 main 的 B 类注释与前值（`internal/app 60923 63908`、`internal/archtest 390 2926`），追加合并说明并把合并树实测值上调为 `internal/app 61427 64773`、`internal/archtest 390 3139`。
+  - `docs/generated/facts.md`：以 `YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1` 重新生成（prod 116976、test 104399、`code.max_file` = `internal/app/view.go (1019 lines)`）。
+- **测试修复**：合并后 `internal/app` 全量首跑唯一失败 `TestHandoverCardShowsInEmptyChat`——切走再切回后同一帧断言卡片在屏，而 `handover.md` 读取已后台化，负载下晚一帧落地；改用 `waitHandoverCard`（与 `TestHandoverCardIgnoreAndReappear` 一致），`-run TestHandover -count=3` 连过。提交 `5746777`。
+- **验收（合并后树）**：`gofmt -l cmd internal` 无输出；`go vet ./internal/app ./internal/archtest` 通过；`go test ./internal/archtest -count=1` ok 33.4s（含 budget/facts/docs/窗口热路径/打开路径 AST 全部门禁）；`go test ./internal/app -count=1` ok 775.4s；`go test ./internal/remote/... ./internal/remoteclient/... ./internal/session ./internal/transcript ./internal/mcp ./internal/runtime` 全 ok；`cd mobile && go test ./... -count=1` ok 39.2s；`python -B scripts/verify_fast.py` 结果见提交前运行。
+- **提交（分支 `perf/120hz`，未 push）**：`b62a10a` merge main、`5746777` test Handover 等待、本批 docs 提交。
+- **后续（按既定顺序）**：② O8 真机 120Hz 基线采集（需 120Hz 显示器 + 真实 `yy.exe`，见计划 §9.5 runbook）；③ O7 决策与阶段 B 同步残留按需推进。
+- **边界**：仅操作 worktree `perf/120hz`；main 工作树未动（`a48db50`，干净）；未 push；未改模型可见工具/组与 `internal/prompt/yy.md`。
+
+## §239 2026-12-30 合并后收尾：O8 硬件阻塞记录、TC120-17 预览归属测试、阶段 B 同步边界复核
+
+- **用户要求**：「按这个顺序开始」——按上一轮顺序：① 合并 main（已完成于 §238）→ ② O8 真机 120Hz 采集 → ③ O7 与阶段 B 同步边界视情况推进。
+- **O8（阶段 E）阻塞**：`Get-CimInstance Win32_VideoController` 显示当前显示器 `CurrentRefreshRate = 59`、1920x1080（Intel UHD Graphics；NVIDIA GeForce MX250 无当前模式），本机无 120Hz 显示器，无法执行 §9.5 的五场景真机采集；脚本（`scripts/frame_stats_check.py` + 11 项单测）、runbook 已就绪，未伪造数据，记录到计划 §9.5/§9.12 与 §8 表。
+- **TC120-17（预览归属）补齐**：`internal/app/perf_test.go` 新增 `TestChatSwitchPreviewFollowsOwnChat`：两聊天各自 `previewPageFor(page, convID)` 打开预览；切换后 `previewAddr`/`previewID` 跟随聊天；把第一聊天页的 claim 改给第二聊天再切回，`restoreChatPreview` 须重新 `artifactClaim` 回第一聊天；快速切走再切回 `previewID` 为最后聊天且 panel 仍在预览 tab。变异验证：删 `restoreChatPreview` 的 `artifactClaim` → FAIL `the first chat's page is claimed for chat 2, want 1`；恢复后 PASS。`budget.txt` 记 `internal/app test 64773 -> 64843`（`internal/app 61427 64843`），facts 刷新。
+- **阶段 B 同步边界复核（修正 §9.10）**：`doceditor.go` 的 `saveDoc` 已为 goroutine + `Dialog.Save` + `os.WriteFile` + `post`（无外部变更重载逻辑）；仍同步并归为显式动作边界的有：`openDocPaths` 的 `os.ReadFile`、显式 `refreshDiff`（撤销/回退/新回合等）、`setDiffSource`→`refreshDiff`、`diffSourceMenu` 打开时 `isGitWorkTree`/`worktreeBases`（起 git 子进程）、`dirUp`/`pickDir`/`fileRow` 的 `loadDir`、`tablesheet.openXlsxPath` 同步读。后续若要消除 Diff 来源点击卡顿，方向是缓存 git 根/分支列表并后台读。
+- **O7**：维持方案 C 暂缓（MyGo `KeyframeOptions` 无帧率字段、`ui.Tester` 16ms 固定时钟、`TestStreamCursorRepaintsOnlyItself` 锁定每帧重绘）。
+- **验收**：`TestChatSwitchPreviewFollowsOwnChat` PASS（含变异）；`go test ./internal/archtest -run 'TestPackageLineBudget|TestDocsFacts|TestBudgetRaisesCarryNote|TestProductionFileSize|TestOpenPath|TestWindowHotPaths'` ok；`gofmt`/`vet` 通过。
+- **提交（分支 `perf/120hz`，未 push）**：`05eb550` test TC120-17、`c3b149e` chore oracle、本批 docs 提交。
+- **边界**：未 push；未动 main 工作树；O8 数据未采（硬件限制）；O7 未实施（依赖 MyGo）。
+
+## §240 2026-12-30 修复 Diff 来源菜单与切换来源的点击卡顿（git 事实缓存 + 后台刷新）
+
+- **用户要求**：「继续，把 Diff 来源菜单的点击卡顿修掉」——上轮 §239 记录的剩余点击卡顿候选：打开 Diff 来源菜单时在窗口线程同步起 git 子进程，选来源时同步 `git diff`。
+- **根因**：`diffsource.go` 的 `diffSourceMenu` 在菜单打开时同步调 `diffWorkDir → gitRootOf → tools.GitRoot`、`isGitWorkTree`、`worktreeBases`（最多三个 git 子进程，Windows 上每次约数十至百毫秒）；`setDiffSource` 直接 `refreshDiff()`，选“未暂存/已暂存/对 HEAD/分支/工作树”会在窗口线程同步执行 `loadGitDiffChanges`（git diff）。
+- **实现**：
+  - `diffsource.go`：新增 `diffGitFacts`（key/root/repo/bases/at）与 `diffGitFactsCache`（互斥保护、最多 16 项、`busy` 去重）；`diffGitFolder`/`diffSnap.gitFolder`/`diffGitFolderNow` 统一“工作树聊天用工作树目录、否则项目目录”的取键；`computeDiffGitFacts`（工作树直接检查，否则 `tools.GitRoot` 后 `isGitWorkTree`/`worktreeBases`）；`ensureDiffGitFacts`（缓存缺失或超 30s TTL 时重算）；`prefetchDiffGitFacts`（后台预取，同一目录同时只跑一个）；`diffSourceMenu` **只读缓存**：无缓存时列“本次聊天”+ 禁用项“正在检查 git…”并触发后台预取，过期（≥30s）时先显示旧值同时后台刷新供下次打开，仓库不存在时只列“本次聊天”；菜单项全部来自缓存。`setDiffSource` 改走 `requestDiff()`（后台读 + `post` 落地）。
+  - `diffload.go`：`requestDiff` 的 goroutine 开头先 `ensureDiffGitFacts`（与 Diff 读取同一后台任务）；同步 `refreshDiff`（显式动作/测试 `showDiff`）在缓存缺失时顺便填充一次事实缓存。
+  - `gitdiff.go`：`isGitWorkTree`、`loadGitDiffChanges` 改为函数变量（`loadGitDiffChanges = loadGitDiffChangesIn`）供测试注入慢 git；`worktreestate.go`：`worktreeBases` 改为函数变量。删除已无调用者的 `diffWorkDir`/`gitDiffDirBase`。
+  - `view.go`：app 增 `diffGitFacts diffGitFactsCache` 字段（1 行）。
+  - `archtest/ui_block_test.go`：`windowHotFuncs` 增 `diffSourceMenu`；`openPathFuncs` 增 `setDiffSource`；`isBlockingWindowCall` 把 `isGitWorkTree`/`worktreeBases`/`loadGitDiffChanges`/`loadGitDiffChangesIn` 列为阻塞调用。
+- **测试与门禁**：
+  - `perf_test.go` 新增（入 `TIMING_TESTS`）：`TestDiffSourceMenuDoesNotBlockOnGit`（冷缓存 + `isGitWorkTree`/`worktreeBases` 300ms 慢桩：菜单点击 ≤`frame120`、出现“正在检查 git…”，后台事实落地后重开菜单列出 git 来源）、`TestSetDiffSourceDoesNotBlockOnGit`（`loadGitDiffChanges` 300ms 慢桩：点“未暂存”≤`frame120`、来源已切换、变更后台落地、无 note）；行为测试 `TestDiffSourceMenuUsesCachedGitFacts`（`showDiff` 预热后删 `.git`，菜单仍列出来源）。
+  - 既有测试适配异步来源切换：`diffsource_test.go` 增 `pumpDiffLand`/`setDiffSourceWait`/`clickDiffSource` 并更新 8 处点击/直接调用与 `TestDiffSourceResetsPerChat` 等待；`diffscroll_test.go`(2)、`diffundo_test.go`(2)、`diffview_test.go`(2，含 `TestDiffDetailFitsNarrowPanel`)、`securitycommitments_test.go`(3)、`worktreeflow_test.go`(3) 改用 `setDiffSourceWait`。
+- **变异验证（实测）**：
+  - 菜单改为同步 `ensureDiffGitFacts`：`TestDiffSourceMenuDoesNotBlockOnGit` FAIL `opening the Diff source menu took 723.479ms with git slow, want under 8.333ms`；AST 热路径门禁 FAIL（`diffSourceMenu -> ensureDiffGitFacts -> computeDiffGitFacts: tools.GitRoot / isGitWorkTree / worktreeBases runs on the window's thread`）。
+  - `setDiffSource` 改回 `refreshDiff()`：`TestSetDiffSourceDoesNotBlockOnGit` FAIL `picking a git Diff source took 513.5753ms ... want under 8.333ms`；AST 打开路径门禁 FAIL（`setDiffSource -> refreshDiff -> computeDiffGitFacts / loadDiffFor: ... runs on the window's thread`）。
+  - 菜单改为实时 `computeDiffGitFacts`：`TestDiffSourceMenuUsesCachedGitFacts` FAIL `the source menu lacks "Unstaged" from its cached facts`。
+  - 修复后实测：`TestDiffSourceMenuDoesNotBlockOnGit`、`TestSetDiffSourceDoesNotBlockOnGit`（click 1.05ms）、`TestDiffSourceMenuUsesCachedGitFacts` PASS。
+- **预算与 facts**：`budget.txt` 带注释上调 `internal/app 61581 65102`（prod 61427→61581、test 64843→65102）、`internal/archtest 390 3144`；`facts.md` 刷新（`view.go` 1022 行）。
+- **验收**：`gofmt`/`go vet` 通过；`go test ./internal/archtest -count=1` ok 20.1s；定向 `Test(Diff|HiddenDiff|GitDiff|Worktree|Handover|Preview|Explorer|OpenChat|SetDiffSource|ColdOpen|Startup|ChatSwitch|Streaming|LongChat|LongConversation)` ok 120.8s；`scripts/test_test_all.py` OK；`go test ./internal/app -count=1` ok 671.2s（0 失败）。
+- **提交（分支 `perf/120hz`，未 push）**：`ebb5e1a` perf Diff 来源菜单缓存与异步、`c590ebc` chore oracle、本批 docs 提交。
+- **边界/未做**：缓存 30s TTL，期间新建分支在下次过期后出现；首次打开 Diff 后立刻点来源按钮若事实未落地，菜单先显示“正在检查 git…”（后台落地后下次打开完整）；同步 `refreshDiff`（撤销/回退/新回合/`/worktree` 等显式动作）首次仍需算一次 git 事实（之后命中缓存）；`worktreemenu.go` 的工作树菜单仍同步调 `worktreeBases`（相同模式，可作为下一步）；`openDocPaths`/`dirUp`/`pickDir`/`fileRow`/`openXlsxPath` 仍为显式同步边界。
+
+## §241 2026-12-30 修复输入栏工作树菜单与选基线的点击卡顿（复用 git 事实缓存）
+
+- **用户要求**：「按建议顺序全部完成，中间不要停」——按上一轮遗留清单第 2 项：`worktreemenu` 点击同步 git。
+- **根因**：`worktreemenu.go` 的 `worktreeMenu` 在菜单打开时于窗口线程同步调 `gitRootOf → tools.GitRoot` 与 `worktreeBases`（起 git 子进程）；`pickWorktreeBase` 选基线时再同步调 `gitRootOf` 与 `autoWorktreeBranch → worktreeBranchExists`（`rev-parse`）。发送首条消息时 `createPendingWorktree` 仍会在窗口线程建工作树（`git worktree add`），属既有显式动作边界，本次未改。
+- **实现**：
+  - `worktreemenu.go`：菜单体抽为 `worktreeMenuItems(m *ui.Menu)`（`worktreeMenu` 的 Popover 回调调用它），只读 `cachedDiffGitFacts`：无缓存 → 列“本地工作区”、禁用“新建工作树…”副标题“正在检查 git…”并 `prefetchDiffGitFacts`；过期（≥30s TTL）→先显示旧值并后台刷新；`!facts.repo || root==""` → 保留“需要 git 项目”禁用理由；分支列表取 `facts.bases`；已有工作树的聊天仍用自身字段。`syncWorktreePending` 末尾 `prefetchDiffGitFacts()`，打开聊天即后台预热该菜单（不改主线程成本）。
+  - `pickWorktreeBase`：仓库目录与分支取自缓存事实（`diffGitFolderOf` + `cachedDiffGitFacts`），分支命名改 `autoWorktreeBranchKnown(root, base, bases)`（`worktreename.go` 新增，与 `autoWorktreeBranch` 共用 `autoWorktreeBranchNamed(base, taken)`；无缓存时 `root==""` 按原语义只信随机后缀），不再触达 `tools.GitRoot`/`worktreeBranchExists`。`diffsource.go` 增 `diffGitFolderOf(c)` 供工作树菜单复用，`diffGitFolderNow` 委托。
+  - `archtest/ui_block_test.go`：`windowHotFuncs` 增 `worktreeMenuItems`；`openPathFuncs` 增 `pickWorktreeBase`；阻塞名单增 `worktreeBranchExists`、`worktreeBranchState`。
+- **测试与门禁**：`perf_test.go` 新增 `TestWorktreeMenuDoesNotBlockOnGit`（入 `TIMING_TESTS`）：git 项目、清空事实缓存、`isGitWorkTree`/`worktreeBases` 300ms 慢桩下点“本地”菜单 ≤`frame120` 且显示“正在检查 git…”，后台事实落地后按 Esc 重开菜单出现“新建工作树…”且无检查提示。`slowDiffGit` 增 `a *app` 参数并先 `waitDiffGitIdle`；新增 `resetDiffGitFacts`（清空缓存复现冷路径；`TestDiffSourceMenuDoesNotBlockOnGit` 改用）。`worktreemenu_test.go` 增 `waitWorktreeMenuFacts`，两个点“本地”菜单的测试先等事实落地（`TestWorktreePicker…`、`TestWorktreeMenuNeedsGitProject`）。
+- **变异验证（实测）**：
+  - `worktreeMenuItems` 改回同步 `gitRootOf` + `worktreeBases`：`TestWorktreeMenuDoesNotBlockOnGit` FAIL `opening the worktree menu took 742.024ms with git slow, want under 8.333ms`；AST 热路径门禁 FAIL（`worktreeMenuItems: worktreeBases runs on the window's thread`、`worktreeMenuItems -> gitRootOf: tools.GitRoot ...`）。
+  - `pickWorktreeBase` 改回 `a.gitRootOf(c)` + `autoWorktreeBranch`：AST 打开路径门禁 FAIL（`pickWorktreeBase -> gitRootOf: tools.GitRoot runs on the window's thread on the open path`）。
+  - 另：菜单体改为同步 `ensureDiffGitFacts` 的变异亦使计时测试 FAIL（742ms 与上述同因）；恢复后 `TestWorktreeMenuDoesNotBlockOnGit` 与两条 AST 门禁 PASS。
+- **预算与 facts**：`budget.txt` 带注释上调 `internal/app 61644 65225`（prod 61581→61644、test 65102→65225）、`internal/archtest 390 3148`；`facts.md` 刷新。
+- **验收**：`gofmt`/`go vet` 通过；`go test ./internal/archtest -count=1` ok 18.0s；定向 `Test(Worktree|ChatSwitch|OpenChat|ColdOpen|Startup|DiffSource|SetDiffSource|DiffSourceMenu|Explorer|Send|Composer|Prompt)` ok 87.9s；`scripts/test_test_all.py` 见提交前（TIMING_TESTS 已登记新测试）。
+- **提交（分支 `perf/120hz`，未 push）**：`b88cc5a` perf 工作树菜单缓存与选基线无 git、`8154a27` chore oracle、本批 docs 提交。
+- **边界/未做**：`createPendingWorktree`（首条消息发送时 `git worktree add`）与 `/worktree` 命令仍为同步显式动作；`openDocPaths`/`dirUp`/`pickDir`/`fileRow`/`openXlsxPath` 同步边界未改；缓存 30s TTL 与冷缓存“正在检查 git…”同 Diff 菜单；`len(bases)>=50` 时分支列表被 `worktreeBases` 截断（与旧行为一致，自动命名随机冲突概率极低，失败时 `createWorktree` 有回滚）。

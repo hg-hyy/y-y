@@ -70,8 +70,8 @@ func (a *app) attachScreenshot(data []byte, w, h int) {
 		a.c.Toast(tr("Could not read the screenshot: ", "无法读取截图：") + err.Error())
 		return
 	}
-	a.ids++
-	at := &attachment{id: a.ids, name: fmt.Sprintf("screenshot-%d.png", a.ids), mediaType: "image/png", data: data, bmp: bmp, w: w, h: h}
+	id := a.nextID()
+	at := &attachment{id: id, name: fmt.Sprintf("screenshot-%d.png", id), mediaType: "image/png", data: data, bmp: bmp, w: w, h: h}
 	if at.w <= 0 || at.h <= 0 {
 		at.w, at.h = bmp.Size()
 	}

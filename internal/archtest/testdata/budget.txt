@@ -840,7 +840,20 @@ cmd/yyrelay 142 70
 # scan caps and timeout) and remotews.go (read-only yy_ws_tree/yy_ws_git with
 # sensitive-name and path checks), with aggregation, filtering, bounds, git
 # state and path tests.
-internal/app 60923 63908
+# internal/app prod 60923 -> 61427, test 63908 -> 64773: merged main with
+# perf/120hz (120Hz work: cached meta chat order, badge git off-thread,
+# sidebar single evaluation, async cold open, overscan 1, explorer scans,
+# Diff/file/handover off-thread, startup sidebar rows on the next frame).
+# internal/app test 64773 -> 64843: TestChatSwitchPreviewFollowsOwnChat (TC120-17) keeps each chat's preview page and its claim following the chat on switch.
+# internal/app prod 61427 -> 61581, test 64843 -> 65102: the Diff source menu reads
+# cached git facts instead of running git on click (diffGitFactsCache with a 30s
+# TTL, prefetchDiffGitFacts, background ensure in requestDiff); setDiffSource
+# goes through requestDiff; slow git fact and git diff tests plus test waits.
+# internal/app prod 61581 -> 61644, test 65102 -> 65225: the composer worktree
+# menu reads cached git facts (worktreeMenuItems, prefetch on syncWorktreePending)
+# and picking a base uses the cached root and branches (autoWorktreeBranchKnown)
+# instead of running git on click; TestWorktreeMenuDoesNotBlockOnGit covers it.
+internal/app 61644 65225
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1164,7 +1177,16 @@ internal/approval 2627 3329
 # internal/archtest test 2912 -> 2926: B5b option B prototype contracts - the
 # web gate requires the attach note and rejects plus-btn/type="file"; the
 # mobile gate requires the desktop-only note and rejects plus-btn.
-internal/archtest 390 2926
+# internal/archtest test 2926 -> 3139: merged main with perf/120hz (window
+# hot-path and open-path AST gates, sidebar single evaluation gate, badge
+# and explorer gates).
+# internal/archtest test 3139 -> 3144: the window hot-path gate covers
+# diffSourceMenu and treats isGitWorkTree, worktreeBases and the git diff
+# loaders as blocking; setDiffSource joins the open path gate.
+# internal/archtest test 3144 -> 3148: the window hot-path gate covers
+# worktreeMenuItems and the open-path gate covers pickWorktreeBase;
+# worktreeBranchExists and worktreeBranchState count as blocking.
+internal/archtest 390 3148
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.

@@ -6,8 +6,47 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
 	"yy/internal/tools"
 )
+
+// pumpDiffLand pumps frames until the Diff tab's background read lands:
+// its revision moves past before.
+func pumpDiffLand(t *testing.T, tt *ui.Tester, a *app, before int) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for a.diffRev.Peek() == before {
+		if !time.Now().Before(deadline) {
+			tt.Frame()
+			t.Fatalf("the Diff tab's background read never landed")
+		}
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	tt.Frame()
+}
+
+// setDiffSourceWait picks a Diff source and waits for its background read.
+func setDiffSourceWait(t *testing.T, tt *ui.Tester, a *app, sel gitDiffSelection) {
+	t.Helper()
+	before := a.diffRev.Peek()
+	a.setDiffSource(sel)
+	pumpDiffLand(t, tt, a, before)
+}
+
+// clickDiffSource picks a source from the open menu and waits for its
+// background read.
+func clickDiffSource(t *testing.T, tt *ui.Tester, a *app, label string) {
+	t.Helper()
+	before := a.diffRev.Peek()
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("click %s: %v", label, err)
+	}
+	pumpDiffLand(t, tt, a, before)
+}
 
 // TestDiffGitSource drives the source picker in the Diff tab: unstaged
 // shows a modified and a new file with their +N -M counts and renders the
@@ -55,10 +94,7 @@ func TestDiffGitSource(t *testing.T) {
 	}
 
 	// Unstaged: one modified file and one intent-to-add new file.
-	if err := tt.Click(tr("Unstaged", "未暂存")); err != nil {
-		t.Fatalf("click Unstaged: %v", err)
-	}
-	tt.Frame()
+	clickDiffSource(t, tt, a, tr("Unstaged", "未暂存"))
 	if sel := a.diffGitSig().Peek(); sel.src != srcUnstaged {
 		t.Fatalf("source = %+v, want unstaged", sel)
 	}
@@ -117,10 +153,7 @@ func TestDiffGitSource(t *testing.T) {
 		t.Fatalf("click the source button: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click(tr("Staged", "已暂存")); err != nil {
-		t.Fatalf("click Staged: %v", err)
-	}
-	tt.Frame()
+	clickDiffSource(t, tt, a, tr("Staged", "已暂存"))
 	if sel := a.diffGitSig().Peek(); sel.src != srcStaged {
 		t.Fatalf("source = %+v, want staged", sel)
 	}
@@ -147,10 +180,7 @@ func TestDiffGitSource(t *testing.T) {
 		t.Fatalf("click the source button: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click(tr("Against HEAD", "对 HEAD")); err != nil {
-		t.Fatalf("click Against HEAD: %v", err)
-	}
-	tt.Frame()
+	clickDiffSource(t, tt, a, tr("Against HEAD", "对 HEAD"))
 	if sel := a.diffGitSig().Peek(); sel.src != srcHead {
 		t.Fatalf("source = %+v, want against HEAD", sel)
 	}
@@ -177,10 +207,7 @@ func TestDiffGitSource(t *testing.T) {
 		t.Fatalf("click the source button: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click(tr("This chat", "本次聊天")); err != nil {
-		t.Fatalf("click This chat: %v", err)
-	}
-	tt.Frame()
+	clickDiffSource(t, tt, a, tr("This chat", "本次聊天"))
 	if sel := a.diffGitSig().Peek(); sel.src != srcChat {
 		t.Fatalf("source = %+v, want this chat", sel)
 	}
@@ -204,10 +231,7 @@ func TestDiffGitSource(t *testing.T) {
 		t.Fatalf("click Against branch: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click(cur); err != nil {
-		t.Fatalf("click branch %s: %v", cur, err)
-	}
-	tt.Frame()
+	clickDiffSource(t, tt, a, cur)
 	if sel := a.diffGitSig().Peek(); sel.src != srcRef || sel.ref != cur {
 		t.Fatalf("source = %+v, want against %s", sel, cur)
 	}
@@ -275,10 +299,7 @@ func TestDiffGitSourceUnborn(t *testing.T) {
 		t.Fatalf("click the source button: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click(tr("Against HEAD", "对 HEAD")); err != nil {
-		t.Fatalf("click Against HEAD: %v", err)
-	}
-	tt.Frame()
+	clickDiffSource(t, tt, a, tr("Against HEAD", "对 HEAD"))
 	if sel := a.diffGitSig().Peek(); sel.src != srcHead {
 		t.Fatalf("source = %+v, want against HEAD", sel)
 	}
@@ -332,10 +353,7 @@ func TestWorktreeDiffAgainstBase(t *testing.T) {
 	if !tt.HasText(item) {
 		t.Fatalf("the source menu lacks %q: %q", item, tt.Texts())
 	}
-	if err := tt.Click(item); err != nil {
-		t.Fatalf("click %s: %v", item, err)
-	}
-	tt.Frame()
+	clickDiffSource(t, tt, a, item)
 	if sel := a.diffGitSig().Peek(); sel.src != srcWorktreeBase {
 		t.Fatalf("source = %+v, want the worktree source", sel)
 	}
@@ -362,10 +380,7 @@ func TestWorktreeDiffAgainstBase(t *testing.T) {
 		t.Fatalf("click the source button: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click(tr("This chat", "本次聊天")); err != nil {
-		t.Fatalf("click This chat: %v", err)
-	}
-	tt.Frame()
+	clickDiffSource(t, tt, a, tr("This chat", "本次聊天"))
 	if sel := a.diffGitSig().Peek(); sel.src != srcChat {
 		t.Fatalf("source = %+v, want this chat", sel)
 	}
@@ -392,17 +407,16 @@ func TestDiffSourceResetsPerChat(t *testing.T) {
 		t.Fatalf("click the source button: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click(tr("Unstaged", "未暂存")); err != nil {
-		t.Fatalf("click Unstaged: %v", err)
-	}
-	tt.Frame()
+	clickDiffSource(t, tt, a, tr("Unstaged", "未暂存"))
 	if a.diffGitSig().Peek().src != srcUnstaged {
 		t.Fatalf("source = %+v, want unstaged", a.diffGitSig().Peek())
 	}
 
 	c2 := a.newConversationIn(c1.proj)
 	a.openConversation(c2)
-	tt.Frame()
+	waitDiff(t, tt, "the new chat's own changes", func() bool {
+		return a.diffGitSig().Peek().src == srcChat && len(a.diffChanges.Peek()) == 0
+	})
 	if sel := a.diffGitSig().Peek(); sel.src != srcChat {
 		t.Fatalf("source after opening another chat = %+v, want this chat", sel)
 	}
@@ -413,8 +427,7 @@ func TestDiffSourceResetsPerChat(t *testing.T) {
 		t.Fatalf("the new chat's diff tab = %q", tt.Texts())
 	}
 
-	a.setDiffSource(gitDiffSelection{src: srcStaged})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcStaged})
 	if a.diffGitSig().Peek().src != srcStaged {
 		t.Fatalf("source = %+v, want staged", a.diffGitSig().Peek())
 	}

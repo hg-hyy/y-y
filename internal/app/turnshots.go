@@ -36,9 +36,8 @@ func (a *app) addTurnShot(t *turn, sh *shot) {
 	if t.shots == nil {
 		t.shots = ui.NewSignalFunc[[]*attachment](nil, nil)
 	}
-	a.ids++
 	at := &attachment{
-		id:        a.ids,
+		id:        a.nextID(),
 		name:      uniqueShotName(t.shots.Peek(), sh.Name),
 		mediaType: sh.MediaType,
 		data:      sh.Data,

@@ -274,9 +274,8 @@ func (a *app) addStep(t *turn, callID, lead, strong, tail string) {
 			}
 		}
 	}
-	a.ids++
 	st := &step{
-		id:      a.ids,
+		id:      a.nextID(),
 		callID:  callID,
 		lead:    lead,
 		strong:  strong,

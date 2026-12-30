@@ -8,6 +8,7 @@ package app
 
 import (
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -49,7 +50,9 @@ func (a *app) bumpWorktreeUI() {
 	g := a.wtGenSig()
 	g.Set(g.Peek() + 1)
 	a.dropBranchBadges()
-	a.refreshHandoverCard()
+	// The handover card is read off the window's thread: opening a chat
+	// must not wait for handover.md in its folder.
+	a.requestHandoverCard()
 }
 
 // syncWorktreePending publishes the current chat's pending worktree.
@@ -60,6 +63,10 @@ func (a *app) syncWorktreePending() {
 	}
 	a.wtPendSig().Set(pw)
 	a.bumpWorktreeUI()
+	// Warm the git facts the composer's worktree picker menu reads, off the
+	// window's thread: opening a chat must not make the first click on the
+	// picker wait for git.
+	a.prefetchDiffGitFacts()
 }
 
 // pickWorktreeBase chooses base as the base of a new worktree for c: the
@@ -69,8 +76,17 @@ func (a *app) pickWorktreeBase(c *conversation, base string) {
 	if c == nil || c.worktree != "" || c.busy {
 		return
 	}
-	root := a.gitRootOf(c)
-	name := autoWorktreeBranch(root, baseOrHEAD(base))
+	// The repository folder and its branches come from the cached git facts
+	// the composer's picker warmed; picking a base must not start git on the
+	// window's thread.
+	root := ""
+	var bases []string
+	if folder, _ := a.diffGitFolderOf(c); folder != "" {
+		if facts, ok := a.cachedDiffGitFacts(folder); ok {
+			root, bases = facts.root, facts.bases
+		}
+	}
+	name := autoWorktreeBranchKnown(root, baseOrHEAD(base), bases)
 	c.pendingWorktree = &pendingWorktree{base: base, branch: ui.NewSignal(name)}
 	a.syncWorktreePending()
 }
@@ -114,43 +130,7 @@ func (a *app) createPendingWorktree(c *conversation) error {
 // to remove it.
 func (a *app) worktreeMenu() {
 	ui.ButtonBase().Label(tr("Worktree", "工作树")).PopoverMenuButton(func(m *ui.Menu) {
-		c := a.cur
-		if c == nil {
-			return
-		}
-		local := m.Item(tr("Local workspace", "本地工作区")).
-			Radio(c.worktree == "" && c.pendingWorktree == nil)
-		if c.worktree != "" {
-			local.Disabled(true).Subtitle(tr("Remove the worktree first", "请先移除工作树"))
-		} else {
-			local.OnClick(func() { a.useLocalWorkspace(c) })
-		}
-		if c.worktree != "" {
-			m.Separator()
-			m.Item(tr("Worktree · ", "工作树 · ") + c.worktreeBranch).Disabled(true).
-				Subtitle(tr("base ", "基线 ") + baseOrHEAD(c.worktreeBase))
-			m.Item(tr("Remove worktree…", "移除工作树…")).OnClick(func() { a.openWorktreeDialog() })
-			return
-		}
-		m.Separator()
-		root := a.gitRootOf(c)
-		if root == "" {
-			m.Item(tr("New worktree…", "新建工作树…")).Disabled(true).
-				Subtitle(tr("Needs a git project", "需要 git 项目"))
-			return
-		}
-		bases := worktreeBases(root)
-		if len(bases) == 0 {
-			m.Item(tr("New worktree…", "新建工作树…")).OnClick(func() { a.pickWorktreeBase(c, "HEAD") })
-			return
-		}
-		m.Submenu(tr("New worktree…", "新建工作树…"), func(sm *ui.Menu) {
-			for _, b := range bases {
-				base := b
-				sm.Item(base).Checked(c.pendingWorktree != nil && c.pendingWorktree.base == base).
-					OnClick(func() { a.pickWorktreeBase(c, base) })
-			}
-		})
+		a.worktreeMenuItems(m)
 	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.Start}}).Style(s.Padding(4, 7), s.Gap(5), s.Radius(8), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(bgFieldHover))).
 		Children(func() {
@@ -166,6 +146,61 @@ func (a *app) worktreeMenu() {
 			}, nil)
 			ui.Icon(kit.ChevronDownIcon).Style(s.FontSize(11), s.TextColor(fgFaint))
 		})
+}
+
+// worktreeMenuItems fills the composer's worktree menu. It runs on the
+// window's thread when the menu opens, so it reads the cached git facts and
+// never starts git: with no facts cached yet it offers the local workspace,
+// lists a disabled checking note and asks for the facts in the background
+// for the next open.
+func (a *app) worktreeMenuItems(m *ui.Menu) {
+	c := a.cur
+	if c == nil {
+		return
+	}
+	local := m.Item(tr("Local workspace", "本地工作区")).
+		Radio(c.worktree == "" && c.pendingWorktree == nil)
+	if c.worktree != "" {
+		local.Disabled(true).Subtitle(tr("Remove the worktree first", "请先移除工作树"))
+	} else {
+		local.OnClick(func() { a.useLocalWorkspace(c) })
+	}
+	if c.worktree != "" {
+		m.Separator()
+		m.Item(tr("Worktree · ", "工作树 · ") + c.worktreeBranch).Disabled(true).
+			Subtitle(tr("base ", "基线 ") + baseOrHEAD(c.worktreeBase))
+		m.Item(tr("Remove worktree…", "移除工作树…")).OnClick(func() { a.openWorktreeDialog() })
+		return
+	}
+	m.Separator()
+	folder, _ := a.diffGitFolderOf(c)
+	facts, ok := a.cachedDiffGitFacts(folder)
+	if !ok {
+		a.prefetchDiffGitFacts()
+		m.Item(tr("New worktree…", "新建工作树…")).Disabled(true).
+			Subtitle(tr("Checking git…", "正在检查 git…"))
+		return
+	}
+	if time.Since(facts.at) >= diffGitFactsCacheTTL {
+		// Show what is known at once; the branches refresh for the next open.
+		a.prefetchDiffGitFacts()
+	}
+	if !facts.repo || facts.root == "" {
+		m.Item(tr("New worktree…", "新建工作树…")).Disabled(true).
+			Subtitle(tr("Needs a git project", "需要 git 项目"))
+		return
+	}
+	if len(facts.bases) == 0 {
+		m.Item(tr("New worktree…", "新建工作树…")).OnClick(func() { a.pickWorktreeBase(c, "HEAD") })
+		return
+	}
+	m.Submenu(tr("New worktree…", "新建工作树…"), func(sm *ui.Menu) {
+		for _, b := range facts.bases {
+			base := b
+			sm.Item(base).Checked(c.pendingWorktree != nil && c.pendingWorktree.base == base).
+				OnClick(func() { a.pickWorktreeBase(c, base) })
+		}
+	})
 }
 
 // worktreeMenuLabel is what the picker shows: Local, or Worktree · branch

@@ -150,8 +150,7 @@ func TestDiffHunkRevertRefused(t *testing.T) {
 	}
 
 	// A git source: only the chat's own changes can have a hunk undone.
-	a.setDiffSource(gitDiffSelection{src: srcUnstaged})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{src: srcUnstaged})
 	a.revertDiffHunk(0)
 	tt.Frame()
 	if data, err := os.ReadFile(note); err != nil || string(data) != after {
@@ -160,8 +159,7 @@ func TestDiffHunkRevertRefused(t *testing.T) {
 	if !tt.HasText("Undo hunk works only on this chat's own changes.") {
 		t.Fatalf("no git source notice: %q", tt.Texts())
 	}
-	a.setDiffSource(gitDiffSelection{})
-	tt.Frame()
+	setDiffSourceWait(t, tt, a, gitDiffSelection{})
 
 	if got := len(h.List("")); got != histBefore {
 		t.Fatalf("file history has %d entries after the refused reverts, want %d", got, histBefore)

@@ -90,6 +90,42 @@ func (a *app) refreshHandoverCard() {
 	card.Set(a.handoverCardNow())
 }
 
+// requestHandoverCard reads the handover.md of the chat on show in the
+// background and sets the card when it lands, unless a newer request came
+// in between. The chat opens at once; the card follows a moment later.
+func (a *app) requestHandoverCard() {
+	card, _ := a.handover.signals()
+	a.handoverSeq++
+	seq := a.handoverSeq
+	c := a.cur
+	if c == nil || c.side {
+		card.Set(handoverCard{})
+		return
+	}
+	dir := a.chatDir(c)
+	if dir == "" {
+		card.Set(handoverCard{})
+		return
+	}
+	go func() {
+		hc, ok := readHandoverCard(dir)
+		a.post(func() {
+			if seq != a.handoverSeq {
+				return
+			}
+			if !ok {
+				card.Set(handoverCard{})
+				return
+			}
+			if at, ignored := a.handover.dismissed[hc.dir]; ignored && at.Equal(hc.mtime) {
+				card.Set(handoverCard{})
+				return
+			}
+			card.Set(hc)
+		})
+	}()
+}
+
 // handoverCardNow is the card the chat on show would show: none for a side
 // chat, a chat without a working folder, a folder without handover.md, or a
 // version the person ignored.
