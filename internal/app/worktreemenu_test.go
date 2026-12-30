@@ -43,6 +43,7 @@ func TestCreateWorktreeRollsBackOnFailure(t *testing.T) {
 		a, tt := newWorktreeApp(t, project)
 		c := a.cur
 		a.worktreeCommand("/worktree", "feat-dup")
+		waitWorktreeIdle(t, tt, a)
 		tt.Frame()
 		if c.worktree != "" {
 			t.Fatalf("a worktree was made on an existing branch: %q", c.worktree)
@@ -177,6 +178,7 @@ func TestAutoWorktreeBranch(t *testing.T) {
 	a, tt := newWorktreeApp(t, project)
 	c := a.cur
 	a.worktreeCommand("/worktree", "new")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" || !re.MatchString(c.worktreeBranch) {
 		t.Fatalf("/worktree new: worktree=%q branch=%q texts=%q", c.worktree, c.worktreeBranch, tt.Texts())
@@ -337,6 +339,7 @@ func TestWorktreeMenuNeedsGitProject(t *testing.T) {
 	a.draft.Set("keep this draft")
 	turnsBefore := len(a.turns.Peek())
 	a.send()
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if a.cur.worktree != "" {
 		t.Fatalf("a worktree was created outside git: %q", a.cur.worktree)

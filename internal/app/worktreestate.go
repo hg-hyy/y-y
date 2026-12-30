@@ -197,7 +197,7 @@ func (a *app) worktreeListText() string {
 		}
 		unmerged, dirty := a.worktreeRisk(c)
 		lines = append(lines, fmt.Sprintf(tr("- %s · branch %s (base %s) · %s → %s", "- %s · 分支 %s（基线 %s）· %s → %s"),
-			title, c.worktreeBranch, baseOrHEAD(c.worktreeBase), worktreeStateText(c, a.gitRootOf(c), unmerged, dirty), c.worktree))
+			title, c.worktreeBranch, baseOrHEAD(c.worktreeBase), worktreeStateText(c.worktree, c.worktreeBranch, a.gitRootOf(c), unmerged, dirty), c.worktree))
 		seen[filepath.Clean(c.worktree)] = true
 	}
 	if base, err := yyhome.ResolveDir("worktrees"); err == nil {
@@ -221,13 +221,13 @@ func (a *app) worktreeListText() string {
 }
 
 // worktreeStateText describes one worktree for the list and the dialog.
-func worktreeStateText(c *conversation, root string, unmerged, dirty int) string {
-	if _, err := os.Stat(c.worktree); err != nil {
+func worktreeStateText(dir, branch, root string, unmerged, dirty int) string {
+	if _, err := os.Stat(dir); err != nil {
 		return tr("folder missing", "目录不存在")
 	}
 	var parts []string
 	switch {
-	case root != "" && worktreeBranchState(root, c.worktreeBranch) == 0:
+	case root != "" && worktreeBranchState(root, branch) == 0:
 		parts = append(parts, tr("branch gone (maybe merged and deleted)", "分支已不存在（可能已合并删除）"))
 	case unmerged < 0:
 		parts = append(parts, tr("could not check unmerged commits (git failed)", "无法检查未合并提交（git 出错）"))

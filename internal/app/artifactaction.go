@@ -163,10 +163,21 @@ func (a *app) artifactSend(convID int, text string) {
 		return
 	}
 	if c.pendingWorktree != nil && c.worktree == "" {
-		if err := a.createPendingWorktree(c); err != nil {
-			a.toast(err.Error())
+		if c.wtBusy {
 			return
 		}
+		a.createPendingWorktree(c, func(errText string) {
+			if errText != "" {
+				a.toast(errText)
+				return
+			}
+			if p := a.projectByID(c.proj); p != nil && !p.trustAsked {
+				a.askTrust(p, text)
+				return
+			}
+			a.beginSendIn(c, text)
+		})
+		return
 	}
 	if p := a.projectByID(c.proj); p != nil && !p.trustAsked {
 		a.askTrust(p, text)

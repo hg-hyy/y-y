@@ -43,6 +43,7 @@ func TestWorktreeBadgeShowsBranchAndCopies(t *testing.T) {
 	a, tt := newWorktreeApp(t, project)
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-badge "+base)
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" || c.worktreeBranch != "feat-badge" {
 		t.Fatalf("worktree=%q branch=%q, want feat-badge: %q", c.worktree, c.worktreeBranch, tt.Texts())
@@ -192,6 +193,7 @@ func TestWorktreeMergeBackToBase(t *testing.T) {
 	a, tt := newWorktreeApp(t, project)
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-merge "+base)
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" {
 		t.Fatalf("worktree was not created: %q", tt.Texts())
@@ -257,6 +259,7 @@ func TestWorktreeMergeRefusedWhenDirty(t *testing.T) {
 	a, tt := newWorktreeApp(t, project)
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-dirty "+base)
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" {
 		t.Fatalf("worktree was not created: %q", tt.Texts())
@@ -318,6 +321,7 @@ func TestWorktreeMergeConflictAborts(t *testing.T) {
 	a, tt := newWorktreeApp(t, project)
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-conflict "+base)
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" {
 		t.Fatalf("worktree was not created: %q", tt.Texts())
@@ -364,6 +368,7 @@ func TestWorktreeMergeNeedsLock(t *testing.T) {
 	a, tt := newWorktreeApp(t, project)
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-lock "+base)
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" {
 		t.Fatalf("worktree was not created: %q", tt.Texts())
@@ -406,6 +411,7 @@ func TestWorktreeDiscardConfirm(t *testing.T) {
 	a, tt := newWorktreeApp(t, project)
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-drop "+base)
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" {
 		t.Fatalf("worktree was not created: %q", tt.Texts())

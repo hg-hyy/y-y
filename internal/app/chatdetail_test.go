@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -136,7 +137,11 @@ func TestEditStepOpensFileInPanel(t *testing.T) {
 	if err := tt.Click("Edited " + file); err != nil {
 		t.Fatalf("open the edited file: %v", err)
 	}
-	tt.Frame()
+	deadline := time.Now().Add(3 * time.Second)
+	for (!a.panel.Get() || a.docPath.Peek() != file) && time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
 	if !a.panel.Get() {
 		t.Fatal("the panel did not open")
 	}

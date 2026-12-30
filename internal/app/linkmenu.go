@@ -141,22 +141,18 @@ func (a *app) openLinkedFolderInPanel(dest string) {
 	a.openFolderInPanel(abs)
 }
 
-// openFolderInPanel shows dir in the panel's Files tab, or says why it
-// cannot: the folder a folder link's "Show in panel" names.
+// openFolderInPanel shows dir in the panel's Files tab: the folder a folder
+// link's "Show in panel" names. The folder shows at once and its entries
+// are scanned off the window's thread; an unreadable folder shows its error
+// in the Files tab.
 func (a *app) openFolderInPanel(dir string) {
 	dir = filepath.Clean(dir)
 	if dir == "." {
 		return
 	}
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		if a.c != nil {
-			a.c.Toast(tr("Could not open the folder: ", "无法打开文件夹：") + dir)
-		}
-		return
-	}
 	a.panel.Set(true)
-	a.loadDir(dir)
 	a.panelTab.Set(tabFiles)
+	a.requestDir(dir)
 }
 
 // saveLinkedPath asks where to save a copy of a linked file, then copies it

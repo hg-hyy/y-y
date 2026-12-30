@@ -91,6 +91,7 @@ func TestDiffCompareButtonIsIconLeftOfViewSwitch(t *testing.T) {
 	waitTurnDone(t, tt, a, 2)
 	tt.Frame()
 	sendPrompt(t, tt, "/diff")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 
 	access := func(name string) (ui.AccessInfo, bool) {

@@ -186,80 +186,62 @@ func (a *app) contextCommand(cmd string) {
 	a.notice(cmd, b.String())
 }
 
-// diffCommand lists the file changes kept for this chat, newest first.
+// diffCommand lists the file changes kept for this chat, newest first. The
+// history and snapshot folders are read off the window's thread; the reply
+// and the Diff tab open when that read lands.
 func (a *app) diffCommand(cmd string) {
 	c := a.cur
 	if c == nil || c.sid == "" {
 		a.notice(cmd, tr("No file changes recorded in this chat yet.", "当前聊天还没有文件修改记录。"))
 		return
 	}
-	entries := tools.NewHistory(tools.DefaultHistoryDir()).List("")
-	var mine []tools.Entry
-	for _, e := range entries {
-		if e.Session == c.sid {
-			mine = append(mine, e)
-		}
-	}
-	var snaps []snapshot.Meta
-	var skips []snapshot.Skip
-	if dir := snapshot.DefaultDir(); dir != "" {
-		store := snapshot.New(dir)
-		snaps = store.List(c.sid)
-		skips = store.Skips(c.sid)
-	}
-	if len(mine) == 0 && len(snaps) == 0 && len(skips) == 0 {
-		a.notice(cmd, tr("No file changes recorded in this chat yet.", "当前聊天还没有文件修改记录。"))
-		return
-	}
-	// Show the kept changes (and snapshot-seen shell changes) in the Diff tab.
-	// /diff always lists the chat's own changes, whatever source the panel
-	// was left on.
-	if len(mine) > 0 || len(snaps) > 0 {
-		a.resetDiffSource()
-		a.refreshDiff()
-		if list := a.diffChanges.Peek(); len(list) > 0 {
-			a.panel.Set(true)
-			a.panelTab.Set(tabDiff)
-			a.diffSel.Set(list[0].ID)
-		}
-	}
-	var b strings.Builder
-	if len(mine) > 0 {
-		b.WriteString(tr("File changes in this chat:", "当前聊天的文件修改："))
-		for _, e := range mine {
-			fmt.Fprintf(&b, "\n- %s (turn %d", e.Path, e.Turn)
-			if !e.Existed {
-				b.WriteString(tr(", created", "，新建"))
+	sid := c.sid
+	a.diffCmdPending++
+	go func() {
+		entries := tools.NewHistory(tools.DefaultHistoryDir()).List("")
+		var mine []tools.Entry
+		for _, e := range entries {
+			if e.Session == sid {
+				mine = append(mine, e)
 			}
-			if e.Undone {
-				b.WriteString(tr(", undone", "，已撤销"))
+		}
+		var snaps []snapshot.Meta
+		var skips []snapshot.Skip
+		if dir := snapshot.DefaultDir(); dir != "" {
+			store := snapshot.New(dir)
+			snaps = store.List(sid)
+			skips = store.Skips(sid)
+		}
+		a.post(func() {
+			a.diffCmdPending--
+			if a.cur != c {
+				// The window moved to another chat while the listing ran;
+				// its own commands and refreshes own the panel now.
+				return
 			}
-			b.WriteString(")")
-		}
-	}
-	if len(snaps) > 0 {
-		if b.Len() > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString(tr("Workspace snapshots:", "工作区快照："))
-		for _, m := range snaps {
-			fmt.Fprintf(&b, tr("\n- turn %d (%d file(s)", "\n- 第 %d 轮（%d 个文件"), m.Turn, len(m.Files))
-			if m.Undone {
-				b.WriteString(tr(", undone", "，已撤销"))
+			if len(mine) == 0 && len(snaps) == 0 && len(skips) == 0 {
+				a.notice(cmd, tr("No file changes recorded in this chat yet.", "当前聊天还没有文件修改记录。"))
+				return
 			}
-			b.WriteString(")")
-		}
-	}
-	if len(skips) > 0 {
-		if b.Len() > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString(tr("Skipped snapshots (/undo cannot cross these turns):", "已跳过的快照（/undo 无法越过这些轮）："))
-		for _, k := range skips {
-			fmt.Fprintf(&b, tr("\n- turn %d: snapshot skipped: %s", "\n- 第 %d 轮：快照已跳过：%s"), k.Turn, k.Reason)
-		}
-	}
-	a.notice(cmd, b.String())
+			// Show the kept changes (and snapshot-seen shell changes) in the
+			// Diff tab. /diff always lists the chat's own changes, whatever
+			// source the panel was left on.
+			if len(mine) > 0 || len(snaps) > 0 {
+				a.resetDiffSource()
+				a.requestDiffThen(func() {
+					if a.cur != c {
+						return
+					}
+					if list := a.diffChanges.Peek(); len(list) > 0 {
+						a.panel.Set(true)
+						a.panelTab.Set(tabDiff)
+						a.diffSel.Set(list[0].ID)
+					}
+				})
+			}
+			a.notice(cmd, diffCommandText(mine, snaps, skips))
+		})
+	}()
 }
 
 // exportCommand writes the chat's transcript as Markdown under the yy

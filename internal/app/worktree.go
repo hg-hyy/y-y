@@ -152,11 +152,7 @@ func (a *app) worktreeCommand(cmd, arg string) {
 			"当前聊天正在独立工作树中工作：%s（分支 %s，基线 %s）。/worktree off 会移除它并回到项目目录；/worktree list 列出本机的全部工作树。"), c.worktree, c.worktreeBranch, baseOrHEAD(c.worktreeBase)))
 		return
 	case "list", "ls":
-		text := a.worktreeListText()
-		if hint := a.worktreeCountHint(); hint != "" {
-			text += "\n" + hint
-		}
-		a.notice(cmd, text)
+		a.startWorktreeList(cmd)
 		return
 	case "new":
 		if len(fields) > 2 {
@@ -168,18 +164,7 @@ func (a *app) worktreeCommand(cmd, arg string) {
 		if len(fields) == 2 {
 			base = fields[1]
 		}
-		root := ""
-		if p := a.projectByID(c.proj); p != nil && strings.TrimSpace(p.path) != "" {
-			root = tools.GitRoot(p.path)
-		}
-		branch := autoWorktreeBranch(root, baseOrHEAD(base))
-		dir, err := a.createWorktree(c, branch, base)
-		if err != nil {
-			a.notice(cmd, err.Error())
-			return
-		}
-		a.notice(cmd, fmt.Sprintf(tr("This chat now works in its own worktree: %s on branch %s (from %s). Files, snapshots and /undo follow it; deleting the chat removes the worktree and branch when they hold nothing unmerged or uncommitted.",
-			"当前聊天改为在独立工作树中工作：%s（分支 %s，基线 %s）。文件、快照与 /undo 都跟随它；删除聊天时，若工作树与分支没有未合并或未提交的内容，会一并移除。"), dir, branch, baseOrHEAD(base)))
+		a.startWorktreeCreateCommand(cmd, c, "", base)
 		return
 	case "off", "remove":
 		force := false
@@ -201,30 +186,11 @@ func (a *app) worktreeCommand(cmd, arg string) {
 			a.notice(cmd, tr("Stop the run first: /worktree only changes folders between turns.", "请先停止正在运行的任务：/worktree 只能在两轮之间切换目录。"))
 			return
 		}
-		// A stored path that is not this chat's worktree folder is refused
-		// and forgotten before any risk check runs git in it.
-		if !validWorktreeDir(c.sid, c.worktree) {
-			if err := a.removeWorktree(c); err != nil {
-				a.persistMeta(c)
-				a.notice(cmd, tr("Could not remove the worktree: ", "无法移除工作树：")+err.Error())
-			}
+		if c.wtBusy {
+			a.notice(cmd, worktreeBusyText())
 			return
 		}
-		if !force {
-			if msg, blocked := a.worktreeOffBlock(c); blocked {
-				a.notice(cmd, msg)
-				return
-			}
-		}
-		dir, branch := c.worktree, c.worktreeBranch
-		if err := a.removeWorktree(c); err != nil {
-			a.persistMeta(c)
-			a.notice(cmd, tr("Could not remove the worktree: ", "无法移除工作树：")+err.Error())
-			return
-		}
-		a.persistMeta(c)
-		a.followProject()
-		a.notice(cmd, fmt.Sprintf(tr("Removed the worktree %s (branch %s); this chat works in the project folder again.", "已移除工作树 %s（分支 %s），当前聊天回到项目目录工作。"), dir, branch))
+		a.startWorktreeOff(cmd, c, force)
 		return
 	}
 	if len(fields) > 2 {
@@ -236,13 +202,7 @@ func (a *app) worktreeCommand(cmd, arg string) {
 	if len(fields) == 2 {
 		base = fields[1]
 	}
-	dir, err := a.createWorktree(c, branch, base)
-	if err != nil {
-		a.notice(cmd, err.Error())
-		return
-	}
-	a.notice(cmd, fmt.Sprintf(tr("This chat now works in its own worktree: %s on branch %s (from %s). Files, snapshots and /undo follow it; deleting the chat removes the worktree and branch when they hold nothing unmerged or uncommitted.",
-		"当前聊天改为在独立工作树中工作：%s（分支 %s，基线 %s）。文件、快照与 /undo 都跟随它；删除聊天时，若工作树与分支没有未合并或未提交的内容，会一并移除。"), dir, branch, baseOrHEAD(base)))
+	a.startWorktreeCreateCommand(cmd, c, branch, base)
 }
 
 // createWorktree creates the chat's worktree on a new branch from base (HEAD

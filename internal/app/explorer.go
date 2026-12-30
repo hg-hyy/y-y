@@ -59,7 +59,7 @@ func (a *app) fileRow(e fsEntry) {
 	}
 	ui.ButtonBase().Label(e.name).Tooltip(e.path).OnClick(func() {
 		if e.dir {
-			a.loadDir(e.path)
+			a.requestDir(e.path)
 			return
 		}
 		a.openFile(e.path)
@@ -85,7 +85,7 @@ func (a *app) fileMenu(e fsEntry) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
 		m.Item(tr("Open", "打开")).OnClick(func() {
 			if e.dir {
-				a.loadDir(e.path)
+				a.requestDir(e.path)
 				return
 			}
 			a.openFile(e.path)
@@ -173,7 +173,9 @@ func (a *app) applyDir(path, prev string, seq int, out []fsEntry, err error) {
 	a.entries.Set(out)
 }
 
-// loadDir reads a folder into the explorer on the window's thread.
+// loadDir reads a folder into the explorer on the calling thread. It is the
+// synchronous form for startup and tests; every click that changes the
+// folder uses requestDir, which scans in a goroutine.
 func (a *app) loadDir(path string) {
 	path = filepath.Clean(path)
 	prev := a.dirPath.Peek()
@@ -221,7 +223,7 @@ func (a *app) dirUp() {
 	if parent == path {
 		return
 	}
-	a.loadDir(parent)
+	a.requestDir(parent)
 }
 
 // pickDir asks for a folder to show.
@@ -237,13 +239,17 @@ func (a *app) pickDir() {
 			return
 		}
 		path := paths[0]
-		a.post(func() { a.loadDir(path) })
+		a.post(func() { a.requestDir(path) })
 	}()
 }
 
 // readFile is os.ReadFile for files opened from the explorer; a test
 // replaces it to hold a read open.
 var readFile = os.ReadFile
+
+// statFile is os.Stat for files opened from the explorer; a test replaces
+// it to hold the size check open.
+var statFile = os.Stat
 
 // asyncOpenBytes is the size past which opening a file reads it in the
 // background: small files open at once, while a large file (or a slow
@@ -254,7 +260,9 @@ const asyncOpenBytes = 128 << 10
 // the editor, CSV/TSV as an editable table and xlsx as a read-only one.
 func (a *app) openFile(path string) {
 	if xlsx.IsSheetFile(path) && a.tables != nil {
-		a.tables.openXlsxPath(path)
+		// A workbook is read and parsed off the window's thread like a
+		// large text file; opening it never holds the frame.
+		a.tables.requestXlsxPath(path)
 		return
 	}
 	a.openFileIn(path, false)
@@ -272,7 +280,7 @@ func (a *app) openTextFile(path string) {
 func (a *app) openFileIn(path string, textOnly bool) {
 	a.openSeq++
 	seq := a.openSeq
-	if info, err := os.Stat(path); err == nil && info.Size() > asyncOpenBytes {
+	if info, err := statFile(path); err == nil && info.Size() > asyncOpenBytes {
 		go func() {
 			data, err := readFile(path)
 			a.post(func() { a.landOpenFile(seq, path, data, err, textOnly) })

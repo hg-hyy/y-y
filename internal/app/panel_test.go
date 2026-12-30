@@ -129,6 +129,7 @@ func TestPanelFiles(t *testing.T) {
 	if got := a.dirPath.Peek(); got != dir {
 		t.Fatalf("went up to %q", got)
 	}
+	waitExplorer(t, tt, a, "notes.md")
 
 	// A file opens in the editor, with the tab that shows it.
 	if err := tt.Click("notes.md"); err != nil {

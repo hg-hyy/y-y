@@ -174,6 +174,7 @@ func TestUndoRefusedWhileAnotherChatRunsInFolder(t *testing.T) {
 	a.openConversation(chatA)
 	tt.Frame()
 	sendPrompt(t, tt, "/undo")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if got := lastReplyText(a); !strings.Contains(got, "Another chat is running in this folder") {
 		t.Fatalf("/undo while another chat runs = %q", got)
@@ -188,6 +189,7 @@ func TestUndoRefusedWhileAnotherChatRunsInFolder(t *testing.T) {
 	// Chat B's turn took a newer snapshot of the same folder, so restoring
 	// chat A's older snapshot is refused even with no run in flight.
 	sendPrompt(t, tt, "/undo")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if got := lastReplyText(a); !strings.Contains(got, "Undo refused: another chat") {
 		t.Fatalf("/undo after another chat ran = %q", got)

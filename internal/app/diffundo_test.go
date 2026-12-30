@@ -46,6 +46,7 @@ func hunkDiffApp(t *testing.T) (a *app, tt *ui.Tester, note, before, after strin
 	waitTurnDone(t, tt, a, 2)
 	tt.Frame()
 	sendPrompt(t, tt, "/diff")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	return a, tt, note, before, after
 }
@@ -72,6 +73,7 @@ func TestDiffHunkRevertWritesFile(t *testing.T) {
 	auditBefore := len(audit.Recent(500))
 
 	a.revertDiffHunk(0)
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 
 	want := strings.Replace(after, "changed 03", "line 03", 1)
@@ -197,6 +199,7 @@ func TestDiffHunkRevertRefused(t *testing.T) {
 		waitTurnDone(t, tt, a, 2)
 		tt.Frame()
 		sendPrompt(t, tt, "/diff")
+		waitDiffReady(t, tt, a)
 		tt.Frame()
 		if a.diffState == nil {
 			t.Fatal("no diff viewer for the large file")
@@ -239,6 +242,7 @@ func TestDiffHunkRevertIsUndoable(t *testing.T) {
 	a, tt, note, _, after := hunkDiffApp(t)
 	h := tools.NewHistory(tools.DefaultHistoryDir())
 	a.revertDiffHunk(0)
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	wantReverted := strings.Replace(after, "changed 03", "line 03", 1)
 	if data, err := os.ReadFile(note); err != nil || string(data) != wantReverted {
@@ -251,6 +255,7 @@ func TestDiffHunkRevertIsUndoable(t *testing.T) {
 	undoID := entries[0].ID
 
 	sendPrompt(t, tt, "/undo")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if data, err := os.ReadFile(note); err != nil || string(data) != after {
 		t.Fatalf("note.txt after /undo = %q, %v; want the file as the revert left it", data, err)

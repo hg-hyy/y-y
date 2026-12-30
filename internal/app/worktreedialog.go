@@ -101,7 +101,7 @@ func (a *app) refreshWorktreeDialog() {
 		state = fmt.Sprintf(tr("This chat works in %s (branch %s, base %s). %s.",
 			"当前聊天的工作树：%s（分支 %s，基线 %s）。%s。"),
 			c.worktree, c.worktreeBranch, baseOrHEAD(c.worktreeBase),
-			worktreeStateText(c, a.gitRootOf(c), unmerged, dirty))
+			worktreeStateText(c.worktree, c.worktreeBranch, a.gitRootOf(c), unmerged, dirty))
 	}
 	d.state.Set(state)
 	d.risky.Set(risky)

@@ -365,9 +365,20 @@ func isBlockingWindowCall(call *ast.CallExpr) (string, bool) {
 			// git runs as a subprocess; starting one on the window's thread
 			// can stall the frame for hundreds of milliseconds on Windows.
 			return callee.Name, true
+		case "loadDir", "scanDir", "createWorktree", "removeWorktree", "worktreeOffBlock",
+			"worktreeListText", "worktreeListTextFor", "worktreeRisk", "worktreeUnmerged",
+			"worktreeDirty", "gitRootOf", "parseXlsxPath", "readFile", "statFile":
+			// Folder scans, worktree git work, workbook parsing and file
+			// reads that the explicit actions run in goroutines.
+			return callee.Name, true
 		}
 		return "", false
 	case *ast.SelectorExpr:
+		switch callee.Sel.Name {
+		case "loadDir", "scanDir", "createWorktree", "removeWorktree", "worktreeOffBlock",
+			"worktreeListText", "worktreeListTextFor", "worktreeRisk", "openXlsxPath":
+			return callee.Sel.Name, true
+		}
 		pkg, ok := callee.X.(*ast.Ident)
 		if !ok {
 			return "", false

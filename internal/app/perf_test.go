@@ -1555,6 +1555,7 @@ func TestDiffSourceMenuUsesCachedGitFacts(t *testing.T) {
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
 	a.showDiff()
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if err := os.RemoveAll(filepath.Join(project, ".git")); err != nil {
 		t.Fatalf("remove .git: %v", err)
@@ -1589,6 +1590,7 @@ func TestSetDiffSourceDoesNotBlockOnGit(t *testing.T) {
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
 	a.showDiff()
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if err := tt.Click(tr("This chat", "本次聊天")); err != nil {
 		t.Fatalf("open the source menu: %v", err)

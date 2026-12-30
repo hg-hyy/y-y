@@ -68,6 +68,7 @@ func TestDiffGitSource(t *testing.T) {
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
 	a.showDiff()
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if sel := a.diffGitSig().Peek(); sel.src != srcChat {
 		t.Fatalf("the panel starts on %+v, want this chat", sel)
@@ -257,6 +258,7 @@ func TestDiffGitSourceNonRepo(t *testing.T) {
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
 	a.showDiff()
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if err := tt.Click(tr("This chat", "本次聊天")); err != nil {
 		t.Fatalf("click the source button: %v", err)
@@ -294,6 +296,7 @@ func TestDiffGitSourceUnborn(t *testing.T) {
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
 	a.showDiff()
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if err := tt.Click(tr("This chat", "本次聊天")); err != nil {
 		t.Fatalf("click the source button: %v", err)
@@ -333,6 +336,7 @@ func TestWorktreeDiffAgainstBase(t *testing.T) {
 	a, tt := newWorktreeApp(t, project)
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-wt "+base)
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" || c.worktreeBase != base {
 		t.Fatalf("worktree=%q base=%q, want a worktree from %s", c.worktree, c.worktreeBase, base)
@@ -344,6 +348,7 @@ func TestWorktreeDiffAgainstBase(t *testing.T) {
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
 	a.showDiff()
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if err := tt.Click(tr("This chat", "本次聊天")); err != nil {
 		t.Fatalf("click the source button: %v", err)
@@ -402,6 +407,7 @@ func TestDiffSourceResetsPerChat(t *testing.T) {
 	a.panel.Set(true)
 	a.panelTab.Set(tabDiff)
 	a.showDiff()
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if err := tt.Click(tr("This chat", "本次聊天")); err != nil {
 		t.Fatalf("click the source button: %v", err)

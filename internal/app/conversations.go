@@ -65,6 +65,10 @@ type conversation struct {
 	// It is kept in memory only: a chat never sent stays local after a
 	// restart.
 	pendingWorktree *pendingWorktree
+	// wtBusy is true while a background worktree create or remove started
+	// for this chat is running; only the window's thread touches it. A
+	// delete, a second worktree command or another send waits for it.
+	wtBusy bool
 	// side marks a side chat: a read-only, throwaway chat opened beside a
 	// main chat with a brief of it, hidden from the chat lists and deleted
 	// when it closes (never restored); sideParent is its main chat's id.

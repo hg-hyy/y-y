@@ -41,6 +41,8 @@ func TestDiffFileTimelineGroupsEdits(t *testing.T) {
 	tt.Frame()
 
 	sendPrompt(t, tt, "/diff")
+
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 
 	changes := a.diffChanges.Peek()
@@ -183,6 +185,7 @@ func TestDiffFileTimelineCompareAnyTwo(t *testing.T) {
 	waitTurnDone(t, tt, a, 4)
 	tt.Frame()
 	sendPrompt(t, tt, "/diff")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 
 	const after1 = "ONE\ntwo\nthree\n"

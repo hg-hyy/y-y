@@ -340,28 +340,68 @@ func (a *app) openDoc() {
 	}()
 }
 
-// openDocPaths reads the chosen files and opens each in its own tab; a file
-// that cannot be read is reported and the others still open.
+// docOpenResult is one file chosen in the open dialog after its bytes were
+// read (and a workbook parsed) off the window's thread.
+type docOpenResult struct {
+	path   string
+	data   []byte
+	err    error
+	isXlsx bool
+	xlsx   xlsxParseResult
+}
+
+// openDocPaths reads the chosen files off the window's thread and opens each
+// in its own tab when the reads land; a file that cannot be read is reported
+// and the others still open. A newer batch drops an older one still reading.
 func (a *app) openDocPaths(paths []string) {
+	a.openDocsSeq++
+	seq := a.openDocsSeq
+	a.openDocsPending++
+	tables := a.tables
+	go func() {
+		results := make([]docOpenResult, 0, len(paths))
+		for _, path := range paths {
+			r := docOpenResult{path: path}
+			if xlsx.IsSheetFile(path) && tables != nil {
+				r.isXlsx = true
+				r.xlsx = parseXlsxPath(path)
+			} else {
+				r.data, r.err = readFile(path)
+			}
+			results = append(results, r)
+		}
+		a.post(func() { a.landOpenDocPaths(seq, results) })
+	}()
+}
+
+// landOpenDocPaths opens the files whose reads landed: each in its own tab
+// on the window's thread, reported when unreadable, and the panel ends on
+// the last file's tab.
+func (a *app) landOpenDocPaths(seq int, results []docOpenResult) {
+	a.openDocsPending--
+	if seq != a.openDocsSeq {
+		return
+	}
 	opened := 0
 	lastTab := tabDoc
-	for _, path := range paths {
-		if xlsx.IsSheetFile(path) && a.tables != nil {
-			if a.tables.openXlsxPath(path) {
+	for _, r := range results {
+		if r.isXlsx {
+			if a.tables != nil && a.tables.landXlsx(r.xlsx) {
 				lastTab = tabTable
 				opened++
 			}
 			continue
 		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			a.c.Toast(tr("Could not read the file: ", "无法读取文件：") + err.Error())
+		if r.err != nil {
+			if a.c != nil {
+				a.c.Toast(tr("Could not read the file: ", "无法读取文件：") + r.err.Error())
+			}
 			continue
 		}
-		if isTableFilePath(path) && a.tables != nil && a.tables.openTableBytes(path, data, nil) {
+		if isTableFilePath(r.path) && a.tables != nil && a.tables.openTableBytes(r.path, r.data, nil) {
 			lastTab = tabTable
 		} else {
-			a.showFile(path, data)
+			a.showFile(r.path, r.data)
 			lastTab = tabDoc
 		}
 		opened++

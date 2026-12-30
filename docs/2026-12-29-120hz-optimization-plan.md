@@ -332,3 +332,22 @@
 ### 9.18 第四轮 CI：race 下流式分位门禁收敛（2026-12-30，§245）
 
 - 第四轮全部常规作业通过、Race 0 条竞争；仅 `-race` 下 `TestStreamingFramesUnder120Hz` 因 13 帧样本的单个 394ms 离群拉高 p95 误报。改为 p50/p95 门禁仅在非 race 下执行，race 下保留 2s 停顿门禁与最少 10 帧。
+
+### 9.19 显式同步边界后台化（2026-12-30，§246）
+
+- **范围**：§9.10/§9.12/§9.14 留作显式同步边界的动作全部后台化：首条消息的 pending worktree、`/worktree` 命令（create/new/off/list）、`refreshDiff` 显式动作与 `/diff`、`openDocPaths`、`dirUp`/`pickDir`/`fileRow`/`fileMenu`/`selectProject`/`openFolderInPanel`、UI 路径的 `openXlsxPath`。
+- **做法**：
+  - 新 `internal/app/worktreeasync.go`：`worktreeCreateRefusal`/`worktreeCreateIn`/`startWorktreeCreate`；`worktreeRemoveIn`/`startWorktreeOff`/`landWorktreeOff`；`worktreeListChats`/`worktreeListTextFor`/`startWorktreeList`；`worktreeCountHintFrom`；会话级 `wtBusy` + 全局 `wtPending` 守卫；`send`/`artifactSend` 的 pending worktree 改异步（成功落地后 `askTrust`/`beginSendWith`；失败恢复草稿与附件并 toast；`wtBusy` 时删除聊天被拒绝）；`createPendingWorktree(c, done)` 异步；`worktreeCommand` 仅 `status` 保持同步（只读字段），其余走异步；`worktreeStateText` 参数改为 `(dir, branch, root, unmerged, dirty)`。
+  - `diffload.go`：`landDiff` 返回是否落地；`requestDiffThen(then)` + `diffAfter` 回调队列（被更新请求替换后仍在新结果落地时执行）；`refreshDiff()` 即 `requestDiff()`，新增 `refreshDiffThen`；`diffCommand` 的历史/快照列举与 Diff 刷新整体后台化（切换聊天则丢弃），`diffCommandText` 移入 `diffload.go` 使 `commands.go` 保持 479 行；`openStepFile` 用 `refreshDiffThen` + 后台 `os.Stat` + 聊天守卫。
+  - `tablesheet.go`/`tablemodel.go`/`doceditor.go`：`parseXlsxPath`（后台 `statFile`/`readFile` + `xlsx.Open`）、`landXlsx`、`requestXlsxPath`（`xlsxSeq` 最新优先、`pending` 计数）、`requestTablePath`；`openXlsxPath`/`openXlsxBytes` 保留同步形式给 `yy smoke` 与测试；`openDocPaths` 改后台批量读（`openDocsSeq`、`openDocsPending`）+ `landOpenDocPaths`；表格面板打开对话框改 `requestTablePath`；`explorer.openFile` 的 xlsx 走 `requestXlsxPath`。
+  - `explorer.go`/`projects.go`/`linkmenu.go`：`dirUp`/`pickDir`/`fileRow`/`fileMenu`/`selectProject`/`openFolderInPanel` 改 `requestDir`；`loadDir` 仅剩启动（`newapp.go`）与测试；`revealInExplorer` 保持显式系统动作。
+- **门禁**：`internal/archtest/explicit_action_test.go` `TestExplicitActionsNeverBlockOnDiskOrGit`：根覆盖 `send`/`artifactSend`/`worktreeCommand`/`createPendingWorktree`/`startWorktree*`/`refreshDiff*`/`requestDiff*`/`diffCommand`/`openStepFile`/`openDocPaths`/`openDoc`/`dirUp`/`pickDir`/`fileRow`/`openFile`/`openTextFile`/`selectProject`/`openFolderInPanel`；遍历含回调与 post 落地的同步路径（跳过 `go` 体）；阻塞名单新增 `loadDir`/`scanDir`/`createWorktree`/`removeWorktree`/`worktreeOffBlock`/`worktreeListText*`/`worktreeRisk`/`worktreeUnmerged`/`worktreeDirty`/`gitRootOf`/`parseXlsxPath`/`readFile`/`statFile` 及方法名 `openXlsxPath`；显式列明既有边界 `persistMeta`/`openFileIn`（≤128KiB）/`beginSendWith`/`command`/`expandCommand`/`openConversation` 等。
+- **回归测试与变异验证**（`explicit_async_test.go` 6 项，全部入 `TIMING_TESTS`；慢桩 300ms，阈值 `frame120`、race×10）：
+  - `TestOpenXlsxDoesNotBlockOnSlowRead`：`openFile` 变异改回 `openXlsxPath` → call ≥300ms 失败；AST 门禁报 `openXlsxPath runs on the window's thread`。
+  - `TestOpenDocPathsDoesNotBlockOnSlowRead`：变异插入同步 `readFile` → 失败；门禁报 `readFile`。
+  - `TestExplorerClicksDoNotBlockOnSlowScan`：`fileRow` 变异改回 `loadDir` → 失败；门禁报 `loadDir`。
+  - `TestPendingWorktreeSendDoesNotBlockOnSlowGit` 与 `TestWorktreeCommandDoesNotBlockOnSlowGit`：`startWorktreeCreate` 变异去 goroutine → 两项失败；门禁报 `tools.GitRoot`/`os.Stat`。
+  - `TestRefreshDiffDoesNotBlockOnSlowLoader`：`refreshDiff` 变异还原同步 `loadDiffFor` → 失败；门禁报 `loadGitDiffChanges`/`GitRoot`。
+  - 测试适配：新增 `asyncwait_test.go`（`waitDocsIdle`/`waitTableIdle`/`waitDiffReady`/`waitWorktreeIdle`）；44+ 处 `worktreeCommand`、`/diff`/`undo`/`showDiff()`/`revertDiffHunk`/`refreshDiff` 处插入等待；`TestEditStepOpensFileInPanel` 等待异步打开；`TestMemoryTidyDoesNotBlockTheWindow` 用 `waitModelRequests` 加固偶发。
+- **预算/facts**：`internal/app prod 61700→62397、test 65276→65766`；`internal/archtest test 3148→3305`；`facts.md` 刷新（新文件先 `git add -N`）；oracle 文件独立提交。
+- **仍保留的同步边界（未改）**：worktree 对话框操作（`wtCreate`/`wtRemove`/`refreshWorktreeDialog`/清理/合并/丢弃）、`yy smoke` 与测试的同步 `openTablePath`/`openXlsxPath`、启动 `newApp` 的 `loadDir(homeDir())`、`revealInExplorer` 的 `os.Stat`+Shell、`expandCommand` 的技能/自定义命令解析（可能 `GitRoot`）、小文件 `openFileIn` ≤128KiB、`persistMeta` 小写入；这些在门禁的 `explicitActionBoundaries` 中列明。

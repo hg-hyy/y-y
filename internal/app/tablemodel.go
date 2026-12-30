@@ -70,6 +70,12 @@ type tableHub struct {
 	closeTarget    uint64
 	readClipboard  func() string
 	writeClipboard func(string) error
+	// xlsxSeq tells which background workbook read is current, so a newer
+	// open drops an older one still parsing; pending counts background
+	// table reads in flight for tests to wait on. Both are touched only on
+	// the window's thread.
+	xlsxSeq int
+	pending int
 }
 
 func newTableHub(a *app) *tableHub {
@@ -228,7 +234,7 @@ func (h *tableHub) openDialog() {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		h.app.post(func() { h.openTablePath(paths[0]) })
+		h.app.post(func() { h.requestTablePath(paths[0]) })
 	}()
 }
 

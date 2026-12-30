@@ -40,6 +40,7 @@ func TestUndoRestoresShellChanges(t *testing.T) {
 	}
 
 	sendPrompt(t, tt, "/undo")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if got, _ := os.ReadFile(filepath.Join(dir, "note.txt")); string(got) != "before\n" {
 		t.Fatalf("after /undo note.txt = %q, want before", got)
@@ -53,6 +54,7 @@ func TestUndoRestoresShellChanges(t *testing.T) {
 		t.Fatalf("/undo reply = %q", reply)
 	}
 	sendPrompt(t, tt, "/diff")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	reply = lastReplyText(a)
 	if !strings.Contains(reply, "Workspace snapshots:") || !strings.Contains(reply, "turn 1 (1 file(s), undone)") {

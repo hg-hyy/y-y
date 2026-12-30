@@ -38,6 +38,8 @@ func TestDiffPanelShowsEachChangedFile(t *testing.T) {
 	}
 
 	sendPrompt(t, tt, "/diff")
+
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	reply := lastReplyText(a)
 	if !strings.Contains(reply, "a.txt (turn 1, created)") || !strings.Contains(reply, "b.go (turn 1, created)") {
@@ -130,6 +132,8 @@ func TestDiffPanelShowsEditOldAndNew(t *testing.T) {
 	tt.Frame()
 
 	sendPrompt(t, tt, "/diff")
+
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if a.panelTab.Peek() != tabDiff {
 		t.Fatalf("panel tab = %d, want the changes tab", a.panelTab.Peek())
@@ -175,6 +179,8 @@ func TestDiffPanelShowsRepeatedEdits(t *testing.T) {
 	tt.Frame()
 
 	sendPrompt(t, tt, "/diff")
+
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	changes := a.diffChanges.Peek()
 	if len(changes) != 2 {
@@ -214,6 +220,7 @@ func TestDiffPanelUndoButtonRestoresAndMarksUndone(t *testing.T) {
 	sendPrompt(t, tt, "write two files")
 	waitTurnDone(t, tt, a, 2)
 	sendPrompt(t, tt, "/diff")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if !a.panel.Get() || a.panelTab.Peek() != tabDiff {
 		t.Fatalf("panel open=%v tab=%d, want the changes tab", a.panel.Get(), a.panelTab.Peek())
@@ -225,6 +232,7 @@ func TestDiffPanelUndoButtonRestoresAndMarksUndone(t *testing.T) {
 	if err := tt.Click("Undo last turn"); err != nil {
 		t.Fatalf("no undo button in the diff panel: %v", err)
 	}
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	// Both files of the turn are gone again, and the changes are marked
 	// undone rather than taken off the list.
@@ -274,12 +282,14 @@ func TestDiffPanelFollowsUndoCommand(t *testing.T) {
 	sendPrompt(t, tt, "change line two")
 	waitTurnDone(t, tt, a, 2)
 	sendPrompt(t, tt, "/diff")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if a.diffState == nil {
 		t.Fatal("no diff viewer before the undo")
 	}
 
 	sendPrompt(t, tt, "/undo")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	data, err := os.ReadFile(note)
 	if err != nil || string(data) != before {
@@ -309,6 +319,8 @@ func TestDiffPanelEmptyState(t *testing.T) {
 	a, tt := projectApp(t, dir, baseURL)
 
 	sendPrompt(t, tt, "/diff")
+
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if reply := lastReplyText(a); !strings.Contains(reply, "No file changes") {
 		t.Fatalf("empty /diff = %q", reply)
@@ -386,6 +398,8 @@ func TestDiffPanelShowsShellChanges(t *testing.T) {
 	tt.Frame()
 
 	sendPrompt(t, tt, "/diff")
+
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	changes := a.diffChanges.Peek()
 	if len(changes) != 1 {
@@ -428,6 +442,8 @@ func TestDiffPanelShowsBinaryFile(t *testing.T) {
 	tt.Frame()
 
 	sendPrompt(t, tt, "/diff")
+
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	changes := a.diffChanges.Peek()
 	if len(changes) != 1 {
@@ -459,6 +475,8 @@ func TestDiffPanelNoChangesForNoopTurn(t *testing.T) {
 	tt.Frame()
 
 	sendPrompt(t, tt, "/diff")
+
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if changes := a.diffChanges.Peek(); len(changes) != 0 {
 		t.Fatalf("changes = %+v, want none for a turn that changed nothing", changes)

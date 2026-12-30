@@ -543,6 +543,7 @@ func TestMemoryTidyDoesNotBlockTheWindow(t *testing.T) {
 	if got := lastReplyText(a); !strings.Contains(got, "running already") {
 		t.Fatalf("second /memory tidy notice = %q", got)
 	}
+	waitModelRequests(t, tt, fm, 1)
 	if fm.requests() != 1 {
 		t.Fatalf("model requests while pending = %d, want 1 (the pending tidy)", fm.requests())
 	}

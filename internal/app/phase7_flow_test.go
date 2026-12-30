@@ -551,6 +551,7 @@ func TestContextDiffExportCommands(t *testing.T) {
 		t.Fatalf("empty /context = %q", reply)
 	}
 	sendPrompt(t, tt, "/diff")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if reply := lastReplyText(a); !strings.Contains(reply, "No file changes") {
 		t.Fatalf("empty /diff = %q", reply)
@@ -575,6 +576,8 @@ func TestContextDiffExportCommands(t *testing.T) {
 	}
 
 	sendPrompt(t, tt, "/diff")
+
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	reply = lastReplyText(a)
 	if !strings.Contains(reply, "note.txt (turn 1, created)") {
@@ -600,11 +603,13 @@ func TestContextDiffExportCommands(t *testing.T) {
 	}
 
 	sendPrompt(t, tt, "/undo")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if reply := lastReplyText(a); !strings.Contains(reply, "Restored 1 file(s) to how they were before turn 1") {
 		t.Fatalf("/undo reply = %q", reply)
 	}
 	sendPrompt(t, tt, "/diff")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if reply := lastReplyText(a); !strings.Contains(reply, "note.txt (turn 1, created, undone)") {
 		t.Fatalf("/diff after undo = %q", reply)

@@ -69,8 +69,12 @@ func hasTextIn(texts []string, sub string) bool {
 
 func TestTableOpenXlsxReadOnlySheetsAndNoEdit(t *testing.T) {
 	a, h := tableTestApp(t)
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
 	path := writeTempXLSX(t, "report.xlsx", testBookFiles(testSalesRows, testNotesRows))
 	a.openFile(path)
+	waitTableIdle(t, tt, h)
 	if a.panelTab.Peek() != tabTable || !a.panel.Peek() {
 		t.Fatalf("openFile xlsx did not show the table tab: tab=%d panel=%v", a.panelTab.Peek(), a.panel.Peek())
 	}
@@ -78,9 +82,6 @@ func TestTableOpenXlsxReadOnlySheetsAndNoEdit(t *testing.T) {
 	if tb == nil || !tb.readOnly || tb.book == nil || len(tb.book.Sheets) != 2 {
 		t.Fatalf("xlsx tab is not a read-only 2-sheet book: %+v", tb)
 	}
-	tt := ui.NewTester(a.view, 1200, 760)
-	defer tt.Close()
-	tt.Frame()
 	if !tt.HasText("apples") || !tt.HasText("oranges") {
 		t.Fatalf("workbook cells not shown: %v", tt.Texts())
 	}
@@ -152,8 +153,12 @@ func TestTableOpenXlsxReadOnlySheetsAndNoEdit(t *testing.T) {
 
 func TestTableXlsxRoutingFromDocPathsAndCSVStillEditable(t *testing.T) {
 	a, h := tableTestApp(t)
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
 	xlsxPath := writeTempXLSX(t, "book.xlsx", testBookFiles(testSalesRows, testNotesRows))
 	a.openDocPaths([]string{xlsxPath})
+	waitDocsIdle(t, tt, a)
 	if a.panelTab.Peek() != tabTable || !a.panel.Peek() {
 		t.Fatalf("openDocPaths xlsx did not show the table tab: tab=%d", a.panelTab.Peek())
 	}
@@ -176,8 +181,6 @@ func TestTableXlsxRoutingFromDocPathsAndCSVStillEditable(t *testing.T) {
 	if csvTab == nil || csvTab.readOnly || len(h.tabs.Peek()) != 2 {
 		t.Fatalf("csv tab beside the workbook is wrong: %+v tabs=%d", csvTab, len(h.tabs.Peek()))
 	}
-	tt := ui.NewTester(a.view, 1200, 760)
-	defer tt.Close()
 	tt.Frame()
 	if _, ok := tt.Find("Save"); !ok {
 		t.Fatal("Save button missing for an editable CSV tab")
@@ -213,6 +216,9 @@ func TestTableXlsxRoutingFromDocPathsAndCSVStillEditable(t *testing.T) {
 
 func TestTableXlsxRejectsBadAndOversizedWithoutChangingTab(t *testing.T) {
 	a, h := tableTestApp(t)
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
 	a.panel.Set(true)
 	a.panelTab.Set(tabDoc)
 	bad := filepath.Join(t.TempDir(), "bad.xlsx")
@@ -220,6 +226,7 @@ func TestTableXlsxRejectsBadAndOversizedWithoutChangingTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.openFile(bad)
+	waitTableIdle(t, tt, h)
 	if len(h.tabs.Peek()) != 0 || a.panelTab.Peek() != tabDoc {
 		t.Fatalf("bad xlsx changed state: tabs=%d tab=%d", len(h.tabs.Peek()), a.panelTab.Peek())
 	}
@@ -231,6 +238,7 @@ func TestTableXlsxRejectsBadAndOversizedWithoutChangingTab(t *testing.T) {
 		t.Fatal("oversized workbook was accepted")
 	}
 	a.openDocPaths([]string{huge})
+	waitDocsIdle(t, tt, a)
 	if len(h.tabs.Peek()) != 0 || a.panelTab.Peek() != tabDoc {
 		t.Fatalf("openDocPaths oversized workbook changed state: tabs=%d tab=%d", len(h.tabs.Peek()), a.panelTab.Peek())
 	}
@@ -325,6 +333,9 @@ func gridRows(tb *tableTab) [][]string {
 
 func TestTableReadOnlyXlsxSaveAsCSVAndTSV(t *testing.T) {
 	a, h := tableTestApp(t)
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
 	rows := `<row r="1"><c r="A1" t="inlineStr"><is><t>名称</t></is></c><c r="B1" t="inlineStr"><is><t>备注</t></is></c></row>` +
 		`<row r="2"><c r="A2" t="inlineStr"><is><t>苹果</t></is></c><c r="B2" t="inlineStr"><is><t>line1&#10;line2</t></is></c></row>` +
 		`<row r="3"><c r="A3" t="inlineStr"><is><t>带"引号"</t></is></c><c r="B3" t="inlineStr"><is><t>ok</t></is></c></row>`
@@ -334,13 +345,11 @@ func TestTableReadOnlyXlsxSaveAsCSVAndTSV(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.openFile(path)
+	waitTableIdle(t, tt, h)
 	tb := h.activeTab()
 	if tb == nil || !tb.readOnly {
 		t.Fatalf("xlsx tab is not read-only: %+v", tb)
 	}
-	tt := ui.NewTester(a.view, 1200, 760)
-	defer tt.Close()
-	tt.Frame()
 	if _, ok := tt.Find("Save as"); !ok {
 		t.Fatalf("Save as button missing for a read-only workbook: %v", tt.Texts())
 	}
@@ -400,6 +409,9 @@ func TestTableReadOnlyXlsxSaveAsCSVAndTSV(t *testing.T) {
 
 func TestTableExportXlsxRoundTrip(t *testing.T) {
 	a, h := tableTestApp(t)
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
 	csvPath := writeTempCSV(t, "items.csv", "名称,备注\n苹果,\"line1\nline2\"\n\"带\"\"引号\"\"\",ok\n")
 	a.openFile(csvPath)
 	tb := h.activeTab()
@@ -442,6 +454,7 @@ func TestTableExportXlsxRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.openFile(xlsxPath)
+	waitTableIdle(t, tt, h)
 	ro := h.activeTab()
 	if ro == nil || !ro.readOnly {
 		t.Fatalf("xlsx tab is not read-only: %+v", ro)
@@ -475,6 +488,7 @@ func TestTableExportXlsxRoundTrip(t *testing.T) {
 	}
 	// The exported workbook opens as a read-only tab with the same cells.
 	a.openFile(out)
+	waitTableIdle(t, tt, h)
 	reopened := h.activeTab()
 	if reopened == nil || !reopened.readOnly || reopened.path != filepath.Clean(out) {
 		t.Fatalf("exported workbook did not reopen read-only: %+v", reopened)

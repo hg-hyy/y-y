@@ -20,6 +20,10 @@ func (a *app) deleteConversation(c *conversation) {
 	if c == nil || c.deleted {
 		return
 	}
+	if c.wtBusy {
+		a.toast(worktreeBusyText())
+		return
+	}
 	if c.busy {
 		c.deleted = true
 		a.cancelRun(c.id)

@@ -166,7 +166,7 @@ func (a *app) selectProject(p *project) {
 		a.projID.Set(p.id)
 		a.refreshChats()
 	}
-	a.loadDir(p.path)
+	a.requestDir(p.path)
 	a.showFiles()
 }
 

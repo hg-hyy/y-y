@@ -322,9 +322,27 @@ type app struct {
 	dirNote *ui.Signal[string]
 	dirSeq  int
 	// diffSeq tells which Diff refresh is current; openSeq the same for a
-	// file opened from the explorer, so a late read never replaces a newer one.
-	diffSeq int
-	openSeq int
+	// file opened from the explorer, so a late read never replaces a newer one,
+	// and openDocsSeq for a batch of files chosen in the open dialog.
+	diffSeq     int
+	openSeq     int
+	openDocsSeq int
+	// diffPending counts background Diff reads still in flight and
+	// diffCmdPending counts /diff listing jobs; tests wait for both to reach
+	// zero. Window's thread only.
+	diffPending    int
+	diffCmdPending int
+	// diffAfter holds callbacks waiting for the next applied Diff landing;
+	// a callback survives a newer request replacing the one it was waiting
+	// on and runs once the newest result lands. Window's thread only.
+	diffAfter []func()
+	// openDocsPending counts batches chosen in the open dialog still being
+	// read; tests wait for it to reach zero. Window's thread only.
+	openDocsPending int
+	// wtPending counts background worktree operations (create, remove, list,
+	// a pending worktree on first send) in flight; a test waits for it to
+	// reach zero. Only the window's thread touches it.
+	wtPending int
 	// handoverSeq tells which handover.md read is current; a read that lands
 	// after a newer one is dropped.
 	handoverSeq int

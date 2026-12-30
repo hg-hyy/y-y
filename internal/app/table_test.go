@@ -68,6 +68,9 @@ func TestTablePlatformTabRegistrationAndNarrowWindow(t *testing.T) {
 
 func TestTableOpenCSVAndTSVFromOpenFileAndDocPaths(t *testing.T) {
 	a, h := tableTestApp(t)
+	tt := ui.NewTester(a.view, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
 	csvPath := writeTempCSV(t, "items.csv", "name,qty\napples,3\noranges,5\n")
 	a.openFile(csvPath)
 	if a.panelTab.Peek() != tabTable || a.panelTab.Peek() != platform.TabTable {
@@ -92,6 +95,7 @@ func TestTableOpenCSVAndTSVFromOpenFileAndDocPaths(t *testing.T) {
 	// openDocPaths with only a table must not clobber tabTable back to tabDoc.
 	other := writeTempCSV(t, "other.csv", "k,v\nx,1\n")
 	a.openDocPaths([]string{other})
+	waitDocsIdle(t, tt, a)
 	if a.panelTab.Peek() != tabTable || h.activeTab().path != filepath.Clean(other) {
 		t.Fatalf("openDocPaths table routing failed: tab=%d", a.panelTab.Peek())
 	}

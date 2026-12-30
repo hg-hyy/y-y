@@ -89,6 +89,7 @@ func TestTamperedWorktreeMetaIsIgnored(t *testing.T) {
 	// /worktree off refuses a folder that is not the chat's worktree folder.
 	c.worktree, c.worktreeBranch = victim, "evil"
 	a.worktreeCommand("/worktree", "off")
+	waitWorktreeIdle(t, tt, a)
 	if c.worktree != "" || c.worktreeBranch != "" {
 		t.Fatalf("worktree after refused off = %q branch %q, want cleared", c.worktree, c.worktreeBranch)
 	}

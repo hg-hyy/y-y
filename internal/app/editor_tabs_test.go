@@ -408,7 +408,7 @@ func TestEditorOpensSeveralFiles(t *testing.T) {
 	}
 	missing := filepath.Join(dir, "missing.md")
 	a.openDocPaths([]string{p1, missing, p2})
-	tt.Frame()
+	waitDocsIdle(t, tt, a)
 	if n := len(a.docTabs.Peek()); n != 2 {
 		t.Fatalf("tabs = %d, want 2", n)
 	}
@@ -424,7 +424,7 @@ func TestEditorOpensSeveralFiles(t *testing.T) {
 	a.closeDocTab(tabs[0])
 	a.panelTab.Set(tabFiles)
 	a.openDocPaths([]string{missing})
-	tt.Frame()
+	waitDocsIdle(t, tt, a)
 	if len(a.docTabs.Peek()) != 0 || a.panelTab.Peek() != tabFiles {
 		t.Fatalf("after a failed open: tabs=%d tab=%v", len(a.docTabs.Peek()), a.panelTab.Peek())
 	}

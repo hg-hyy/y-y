@@ -100,28 +100,49 @@ func (a *app) useLocalWorkspace(c *conversation) {
 	a.syncWorktreePending()
 }
 
-// createPendingWorktree makes the worktree a chat picked at the composer,
-// right before its first message is sent. On failure the pending choice
-// stays so the person can change the base or the branch name and send
-// again.
-func (a *app) createPendingWorktree(c *conversation) error {
+// createPendingWorktree starts making the worktree a chat picked at the
+// composer, off the window's thread, when its first message is sent. done
+// runs on the window's thread with the failure sentence ("" on success); on
+// failure the pending choice stays so the person can change the base or the
+// branch name and send again.
+func (a *app) createPendingWorktree(c *conversation, done func(errText string)) {
 	pw := c.pendingWorktree
 	if pw == nil || c.worktree != "" {
-		return nil
+		if done != nil {
+			done("")
+		}
+		return
+	}
+	if c.wtBusy {
+		if done != nil {
+			done(worktreeBusyText())
+		}
+		return
 	}
 	branch := ""
 	if pw.branch != nil {
 		branch = strings.TrimSpace(pw.branch.Peek())
 	}
-	if branch == "" {
-		branch = autoWorktreeBranch(a.gitRootOf(c), baseOrHEAD(pw.base))
+	if err := worktreeCreateRefusal(a, c); err != nil {
+		if done != nil {
+			done(err.Error())
+		}
+		return
 	}
-	if _, err := a.createWorktree(c, branch, pw.base); err != nil {
-		return err
-	}
-	c.pendingWorktree = nil
-	a.syncWorktreePending()
-	return nil
+	base := pw.base
+	a.startWorktreeCreate(c, branch, base, func(res worktreeCreateResult) {
+		if res.errText != "" {
+			if done != nil {
+				done(res.errText)
+			}
+			return
+		}
+		c.pendingWorktree = nil
+		a.syncWorktreePending()
+		if done != nil {
+			done("")
+		}
+	})
 }
 
 // worktreeMenu is the composer's picker of where the chat works: the

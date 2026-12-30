@@ -395,23 +395,38 @@ func (a *app) resetStepThink(t *turn) {
 }
 
 // openStepFile shows the change a file step made in the panel's Changes tab,
-// or opens the file itself when the chat kept no change for it.
+// or opens the file itself when the chat kept no change for it. The Diff
+// refresh runs in the background, and the fallback existence check runs in
+// a goroutine so the click never waits on the disk.
 func (a *app) openStepFile(file string) {
 	if file == "" {
 		return
 	}
-	a.refreshDiff()
-	if a.selectDiffForFile(file) {
-		return
-	}
-	if _, err := os.Stat(file); err == nil {
-		a.openFile(file)
-		a.panel.Set(true)
-		return
-	}
-	if a.c != nil {
-		a.c.Toast(tr("Could not find ", "找不到 ") + file)
-	}
+	c := a.cur
+	a.refreshDiffThen(func() {
+		if a.cur != c {
+			return
+		}
+		if a.selectDiffForFile(file) {
+			return
+		}
+		go func() {
+			_, err := os.Stat(file)
+			a.post(func() {
+				if a.cur != c {
+					return
+				}
+				if err == nil {
+					a.openFile(file)
+					a.panel.Set(true)
+					return
+				}
+				if a.c != nil {
+					a.c.Toast(tr("Could not find ", "找不到 ") + file)
+				}
+			})
+		}()
+	})
 }
 
 // selectDiffForFile points the Changes tab at the newest change of file and

@@ -563,6 +563,7 @@ func TestUndoRestoresFiles(t *testing.T) {
 	}
 
 	sendPrompt(t, tt, "/undo")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if got, _ := os.ReadFile(note); string(got) != original {
 		t.Fatalf("after /undo note.txt = %q, want %q", got, original)
@@ -594,6 +595,7 @@ func TestUndoRestoresFiles(t *testing.T) {
 	a.newChat()
 	tt.Frame()
 	sendPrompt(t, tt, "/undo")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	if reply := lastReplyText(a); !strings.Contains(reply, "Nothing to undo") {
 		t.Fatalf("/undo on a fresh chat = %q", reply)

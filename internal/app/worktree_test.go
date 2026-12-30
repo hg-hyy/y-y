@@ -71,6 +71,7 @@ func TestWorktreeChatParallel(t *testing.T) {
 	tt.Frame()
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-x")
+	waitWorktreeIdle(t, tt, a)
 	if c.worktree == "" {
 		t.Fatalf("worktree was not created: %q", tt.Texts())
 	}
@@ -139,6 +140,7 @@ func TestWorktreeNeedsGitProject(t *testing.T) {
 	a, tt := appInProject(t, dir, baseURL, &yes, nil)
 	tt.Frame()
 	a.worktreeCommand("/worktree", "feat")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if a.cur.worktree != "" {
 		t.Fatalf("a worktree was set outside git: %q", a.cur.worktree)
@@ -152,6 +154,7 @@ func TestWorktreeNeedsGitProject(t *testing.T) {
 	a.projID.Set(1)
 	a.newChat()
 	a.worktreeCommand("/worktree", "-bad name")
+	waitWorktreeIdle(t, tt, a)
 	if a.cur.worktree != "" {
 		t.Fatalf("invalid branch made a worktree: %q", a.cur.worktree)
 	}
@@ -184,6 +187,7 @@ func TestWorktreeExplorerFollowsWorktree(t *testing.T) {
 
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-explorer")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" {
 		t.Fatalf("worktree was not created: %q", tt.Texts())
@@ -192,6 +196,7 @@ func TestWorktreeExplorerFollowsWorktree(t *testing.T) {
 		t.Fatalf("the explorer shows %q, want the worktree %q", got, c.worktree)
 	}
 	a.worktreeCommand("/worktree", "off")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree != "" {
 		t.Fatalf("the worktree stayed: %q", c.worktree)
@@ -235,6 +240,7 @@ func TestWorktreeOffRefusesUnmergedAndDirty(t *testing.T) {
 	a, tt := newWorktreeApp(t, project)
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-u")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" {
 		t.Fatalf("worktree was not created: %q", tt.Texts())
@@ -243,6 +249,7 @@ func TestWorktreeOffRefusesUnmergedAndDirty(t *testing.T) {
 	// An uncommitted change blocks the plain off.
 	writeTestFile(t, filepath.Join(dir, "draft.txt"), "not committed\n")
 	a.worktreeCommand("/worktree", "off")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("a worktree with uncommitted changes was removed: %v", err)
@@ -258,6 +265,7 @@ func TestWorktreeOffRefusesUnmergedAndDirty(t *testing.T) {
 	runTestGit(t, dir, "add", "draft.txt")
 	runTestGit(t, dir, "commit", "-q", "-m", "draft")
 	a.worktreeCommand("/worktree", "off")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("a worktree with an unmerged commit was removed: %v", err)
@@ -271,6 +279,7 @@ func TestWorktreeOffRefusesUnmergedAndDirty(t *testing.T) {
 	}
 	// --force discards both.
 	a.worktreeCommand("/worktree", "off --force")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree != "" {
 		t.Fatalf("force off left the worktree: %q", c.worktree)
@@ -297,6 +306,7 @@ func TestWorktreeFromBase(t *testing.T) {
 	c := a.cur
 	a.ensureStore(c)
 	a.worktreeCommand("/worktree", "feat-old v1")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" || c.worktreeBranch != "feat-old" || c.worktreeBase != "v1" {
 		t.Fatalf("worktree = %q branch=%q base=%q, want feat-old from v1", c.worktree, c.worktreeBranch, c.worktreeBase)
@@ -311,11 +321,13 @@ func TestWorktreeFromBase(t *testing.T) {
 		t.Fatalf("meta worktree base = %q, want v1", m.WorktreeBase)
 	}
 	a.worktreeCommand("/worktree", "off")
+	waitWorktreeIdle(t, tt, a)
 	if c.worktree != "" {
 		t.Fatalf("clean worktree was not removed: %q", c.worktree)
 	}
 	// A base that does not exist is refused before git creates anything.
 	a.worktreeCommand("/worktree", "feat-bad nope")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree != "" {
 		t.Fatalf("a worktree was made from a missing base: %q", c.worktree)
@@ -325,6 +337,7 @@ func TestWorktreeFromBase(t *testing.T) {
 	}
 	// A revision expression works as the base too.
 	a.worktreeCommand("/worktree", "feat-prev HEAD~1")
+	waitWorktreeIdle(t, tt, a)
 	if c.worktree == "" || c.worktreeBase != "HEAD~1" {
 		t.Fatalf("worktree from HEAD~1 = %q base %q", c.worktree, c.worktreeBase)
 	}
@@ -341,14 +354,17 @@ func TestWorktreeList(t *testing.T) {
 	project := newGitProject(t)
 	a, tt := newWorktreeApp(t, project)
 	a.worktreeCommand("/worktree", "list")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), tr("No chat on this machine works in a git worktree.", "本机没有聊天在使用独立工作树。")) {
 		t.Fatalf("empty list text missing: %q", tt.Texts())
 	}
 	a.worktreeCommand("/worktree", "feat-a")
+	waitWorktreeIdle(t, tt, a)
 	c1 := a.cur
 	a.newChat()
 	a.worktreeCommand("/worktree", "feat-b")
+	waitWorktreeIdle(t, tt, a)
 	c2 := a.cur
 	// An orphan folder under ~/.yy/worktrees is named too.
 	base, err := yyhome.ResolveDir("worktrees")
@@ -360,6 +376,7 @@ func TestWorktreeList(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.worktreeCommand("/worktree", "list")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{tr("Git worktrees on this machine:", "本机的独立工作树："), "feat-a", "feat-b", "orphan-dir", tr("not linked to a chat", "未关联到任何聊天")} {
@@ -369,10 +386,12 @@ func TestWorktreeList(t *testing.T) {
 	}
 	// Removing one chat's worktree takes it off the list.
 	a.worktreeCommand("/worktree", "off")
+	waitWorktreeIdle(t, tt, a)
 	if c2.worktree != "" {
 		t.Fatalf("feat-b was not removed: %q", c2.worktree)
 	}
 	a.worktreeCommand("/worktree", "list")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	// Only the newest notice is checked: earlier turns still mention feat-b.
 	turns := a.turns.Peek()
@@ -471,6 +490,7 @@ func TestWorktreeOffRefusesWhenGitCannotTell(t *testing.T) {
 	a, tt := newWorktreeApp(t, project)
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-broken")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" {
 		t.Fatalf("worktree was not created: %q", tt.Texts())
@@ -486,6 +506,7 @@ func TestWorktreeOffRefusesWhenGitCannotTell(t *testing.T) {
 		t.Fatalf("worktreeRisk on a broken repo = (%d, %d), want both unknown (<0)", unmerged, dirty)
 	}
 	a.worktreeCommand("/worktree", "off")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("a worktree whose state git cannot check was removed: %v", err)
@@ -504,6 +525,7 @@ func TestWorktreeOffRefusesWhenGitCannotTell(t *testing.T) {
 	}
 	// --force still removes the folder.
 	a.worktreeCommand("/worktree", "off --force")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if _, err := os.Stat(dir); err == nil {
 		t.Fatalf("worktree folder %s survived off --force", dir)
@@ -520,6 +542,7 @@ func TestDeleteChatKeepsRiskyWorktree(t *testing.T) {
 	a, tt := newWorktreeApp(t, project)
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-keep")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" {
 		t.Fatalf("worktree was not created: %q", tt.Texts())
@@ -545,6 +568,7 @@ func TestDeleteChatKeepsRiskyWorktree(t *testing.T) {
 	a.newChat()
 	c2 := a.cur
 	a.worktreeCommand("/worktree", "feat-dirty")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c2.worktree == "" {
 		t.Fatalf("second worktree was not created: %q", tt.Texts())

@@ -359,9 +359,10 @@ func loadDiffFor(s diffSnap) ([]diffChange, error) {
 }
 
 // landDiff applies a refresh's result unless a newer refresh replaced it.
-func (a *app) landDiff(seq int, s diffSnap, list []diffChange, err error) {
+// It reports whether the result was applied.
+func (a *app) landDiff(seq int, s diffSnap, list []diffChange, err error) bool {
 	if seq != a.diffSeq {
-		return
+		return false
 	}
 	note := ""
 	if err != nil {
@@ -393,39 +394,101 @@ func (a *app) landDiff(seq int, s diffSnap, list []diffChange, err error) {
 	}
 	a.syncDiffView(list)
 	a.diffRev.Update(func(n int) int { return n + 1 })
+	return true
 }
 
 // refreshDiff reads the changes of the Diff tab's source again and has the
 // diff viewer made anew with them: the chat's kept file changes, or the
 // read-only git diff of the source picked. The change on show stays
-// selected while it is still there; otherwise the first is. It runs on the
-// window's thread for the explicit actions that show the result at once
-// (undo, rewind, a new turn); requestDiff is the background form.
+// selected while it is still there; otherwise the first is. Explicit
+// actions (undo, rewind, a new turn, /worktree) use it too: the read runs
+// off the window's thread exactly as requestDiff does, so the click or the
+// command never waits on history, snapshots or git.
 func (a *app) refreshDiff() {
-	a.diffSeq++
-	seq := a.diffSeq
-	s := a.snapshotDiff()
-	if folder, inWorktree := s.gitFolder(); folder != "" {
-		if _, ok := a.cachedDiffGitFacts(folder); !ok {
-			a.storeDiffGitFacts(computeDiffGitFacts(folder, inWorktree))
-		}
-	}
-	list, err := loadDiffFor(s)
-	a.landDiff(seq, s, list, err)
+	a.requestDiff()
+}
+
+// refreshDiffThen is refreshDiff with then run on the window's thread once
+// the result has landed (after the newest request when another replaced it).
+func (a *app) refreshDiffThen(then func()) {
+	a.requestDiffThen(then)
 }
 
 // requestDiff reads the Diff tab's changes off the window's thread, as a
 // chat switch or opening the tab does: the list on show keeps its changes
 // until the read lands, and a newer request drops an older one.
 func (a *app) requestDiff() {
+	a.requestDiffThen(nil)
+}
+
+// requestDiffThen reads the changes off the window's thread and runs then
+// on the window's thread after landDiff applied them. It is the one
+// background form refreshDiff, /diff and the step-file jump build on.
+func (a *app) requestDiffThen(then func()) {
+	if then != nil {
+		a.diffAfter = append(a.diffAfter, then)
+	}
 	a.diffSeq++
 	seq := a.diffSeq
 	s := a.snapshotDiff()
 	folder, inWorktree := s.gitFolder()
+	a.diffPending++
 	go func() {
 		// Warm the source menu's git facts in the same read.
 		a.ensureDiffGitFacts(folder, inWorktree)
 		list, err := loadDiffFor(s)
-		a.post(func() { a.landDiff(seq, s, list, err) })
+		a.post(func() {
+			applied := a.landDiff(seq, s, list, err)
+			a.diffPending--
+			if applied && len(a.diffAfter) > 0 {
+				after := a.diffAfter
+				a.diffAfter = nil
+				for _, fn := range after {
+					fn()
+				}
+			}
+		})
 	}()
+}
+
+// diffCommandText is /diff's reply: the chat's kept changes, its workspace
+// snapshots and the snapshot turns /undo skipped.
+func diffCommandText(mine []tools.Entry, snaps []snapshot.Meta, skips []snapshot.Skip) string {
+	var b strings.Builder
+	if len(mine) > 0 {
+		b.WriteString(tr("File changes in this chat:", "当前聊天的文件修改："))
+		for _, e := range mine {
+			fmt.Fprintf(&b, "\n- %s (turn %d", e.Path, e.Turn)
+			if !e.Existed {
+				b.WriteString(tr(", created", "，新建"))
+			}
+			if e.Undone {
+				b.WriteString(tr(", undone", "，已撤销"))
+			}
+			b.WriteString(")")
+		}
+	}
+	if len(snaps) > 0 {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(tr("Workspace snapshots:", "工作区快照："))
+		for _, m := range snaps {
+			fmt.Fprintf(&b, tr("\n- turn %d (%d file(s)", "\n- 第 %d 轮（%d 个文件"), m.Turn, len(m.Files))
+			if m.Undone {
+				b.WriteString(tr(", undone", "，已撤销"))
+			}
+			b.WriteString(")")
+		}
+	}
+	if len(skips) > 0 {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(tr("Skipped snapshots (/undo cannot cross these turns):", "已跳过的快照（/undo 无法越过这些轮）："))
+		for _, k := range skips {
+			fmt.Fprintf(&b, tr("\n- turn %d: snapshot skipped: %s", "\n- 第 %d 轮：快照已跳过：%s"), k.Turn, k.Reason)
+		}
+	}
+	return b.String()
 }

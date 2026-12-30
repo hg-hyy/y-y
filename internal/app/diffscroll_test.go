@@ -216,6 +216,7 @@ func TestDiffListTimelineKeepsDiffScroll(t *testing.T) {
 	sendPrompt(t, tt, "rewrite x")
 	waitTurnDone(t, tt, a, 4)
 	sendPrompt(t, tt, "/diff")
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	tt.Frame()
 	d := a.diffState
@@ -367,7 +368,7 @@ func TestDiffSplitKeepsDragShare(t *testing.T) {
 	// Reading the changes again makes the viewer anew: the sides stay
 	// where they were dragged.
 	a.refreshDiff()
-	tt.Frame()
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	nd := a.diffState
 	if nd == d {

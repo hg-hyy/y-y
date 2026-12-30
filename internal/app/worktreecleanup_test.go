@@ -46,6 +46,7 @@ func TestWorktreeCleanupSkipsRiskyAndUnknownAge(t *testing.T) {
 	// feat-clean: clean, created 8 days ago.
 	cClean := a.cur
 	a.worktreeCommand("/worktree", "feat-clean")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if cClean.worktree == "" {
 		t.Fatalf("feat-clean was not created: %q", tt.Texts())
@@ -56,6 +57,7 @@ func TestWorktreeCleanupSkipsRiskyAndUnknownAge(t *testing.T) {
 	a.newChat()
 	cDirty := a.cur
 	a.worktreeCommand("/worktree", "feat-dirty")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if cDirty.worktree == "" {
 		t.Fatalf("feat-dirty was not created: %q", tt.Texts())
@@ -67,6 +69,7 @@ func TestWorktreeCleanupSkipsRiskyAndUnknownAge(t *testing.T) {
 	a.newChat()
 	cUnknown := a.cur
 	a.worktreeCommand("/worktree", "feat-unknown")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if cUnknown.worktree == "" {
 		t.Fatalf("feat-unknown was not created: %q", tt.Texts())
@@ -193,12 +196,14 @@ func TestWorktreeCleanupConfirmList(t *testing.T) {
 
 	cOld := a.cur
 	a.worktreeCommand("/worktree", "feat-old")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	setWorktreeCreatedAt(t, cOld, time.Now().Add(-8*24*time.Hour))
 
 	a.newChat()
 	cDirty := a.cur
 	a.worktreeCommand("/worktree", "feat-dirty")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	writeTestFile(t, filepath.Join(cDirty.worktree, "wip.txt"), "wip\n")
 	setWorktreeCreatedAt(t, cDirty, time.Now().Add(-8*24*time.Hour))
@@ -206,6 +211,7 @@ func TestWorktreeCleanupConfirmList(t *testing.T) {
 	a.newChat()
 	cYoung := a.cur
 	a.worktreeCommand("/worktree", "feat-young")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	setWorktreeCreatedAt(t, cYoung, time.Now().Add(-24*time.Hour))
 
@@ -362,6 +368,7 @@ func TestWorktreeCountHint(t *testing.T) {
 	// 24 worktrees: /worktree list has no hint yet.
 	seed(0, 24)
 	a.worktreeCommand("/worktree", "list")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if n := a.worktreeCount(); n != 24 {
 		t.Fatalf("worktreeCount = %d, want 24", n)
@@ -373,6 +380,7 @@ func TestWorktreeCountHint(t *testing.T) {
 	// 25 worktrees: /worktree list mentions cleaning up.
 	seed(24, 25)
 	a.worktreeCommand("/worktree", "list")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if !strings.Contains(lastNotice(), "25 worktrees") {
 		t.Fatalf("/worktree list at 25 worktrees has no hint: %q", lastNotice())
@@ -381,6 +389,7 @@ func TestWorktreeCountHint(t *testing.T) {
 	// The 26th worktree is created, not refused, and the hint says 26.
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-26")
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" || c.worktreeBranch != "feat-26" {
 		t.Fatalf("the 26th worktree was not created: worktree=%q branch=%q texts=%q", c.worktree, c.worktreeBranch, tt.Texts())

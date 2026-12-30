@@ -82,14 +82,40 @@ func (a *app) send() {
 		a.muteStop(stopClickCooldown)
 		return
 	}
-	// A new worktree picked at the composer is created here, when the
-	// first message is sent: on failure the draft and the choice stay, so
-	// the base or the branch name can be changed and sent again.
+	// A new worktree picked at the composer is created in the background
+	// here, when the first message is sent: the message goes out once it
+	// lands, and on failure the draft, the attachments and the choice stay
+	// (or the draft comes back when the field is still empty), so the base
+	// or the branch name can be changed and sent again.
 	if c := a.cur; c != nil && c.pendingWorktree != nil && c.worktree == "" {
-		if err := a.createPendingWorktree(c); err != nil {
-			a.toast(err.Error())
+		if c.wtBusy {
+			a.toast(worktreeBusyText())
 			return
 		}
+		atts := a.takeAtts()
+		a.draft.Set("")
+		a.createPendingWorktree(c, func(errText string) {
+			if errText != "" {
+				if a.cur == c {
+					if strings.TrimSpace(a.draft.Peek()) == "" {
+						a.draft.Set(text)
+					}
+					if len(atts) > 0 {
+						a.atts.Update(func(cur []*attachment) []*attachment {
+							return append(append([]*attachment(nil), atts...), cur...)
+						})
+					}
+				}
+				a.toast(errText)
+				return
+			}
+			if p := a.projectByID(c.proj); p != nil && !p.trustAsked {
+				a.askTrust(p, text)
+				return
+			}
+			a.beginSendWith(c, text, atts)
+		})
+		return
 	}
 	a.draft.Set("")
 	if p := a.projectByID(a.cur.proj); p != nil && !p.trustAsked {

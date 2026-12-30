@@ -771,6 +771,7 @@ func commitmentWorktreeMerge(t *testing.T) {
 	a, tt := newWorktreeApp(t, project)
 	c := a.cur
 	a.worktreeCommand("/worktree", "feat-guard "+base)
+	waitWorktreeIdle(t, tt, a)
 	tt.Frame()
 	if c.worktree == "" {
 		t.Fatalf("worktree was not created: %q", tt.Texts())
@@ -902,6 +903,7 @@ func commitmentWorktreeMerge(t *testing.T) {
 	a2, tt2 := newWorktreeApp(t, project2)
 	c2 := a2.cur
 	a2.worktreeCommand("/worktree", "feat-conflict "+base2)
+	waitWorktreeIdle(t, tt2, a2)
 	tt2.Frame()
 	if c2.worktree == "" {
 		t.Fatalf("worktree was not created: %q", tt2.Texts())
@@ -990,6 +992,7 @@ func commitmentHunkUndo(t *testing.T) {
 	// Undoing hunk 0 writes the file, keeps a "diff undo" copy of the file
 	// as it was first, audits file/diff/undo and reads the changes again.
 	a.revertDiffHunk(0)
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	want := strings.Replace(after, "changed 03", "line 03", 1)
 	if data, err := os.ReadFile(note); err != nil || string(data) != want {
@@ -1031,6 +1034,7 @@ func commitmentHunkUndo(t *testing.T) {
 	// taken for the revert.
 	a.diffSel.Set(changes[0].ID)
 	a.refreshDiff()
+	waitDiffReady(t, tt, a)
 	tt.Frame()
 	d = a.diffState
 	if d == nil {
