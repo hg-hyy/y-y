@@ -827,7 +827,8 @@ cmd/yyrelay 142 70
 # internal/app test 63063 -> 63129: TestStreamingFramesUnder120Hz times every frame while a reply streams in 60 chunks (p95 under 6ms, worst under 8.333ms).
 # internal/app prod 60329 -> 60487, test 63129 -> 63293: cold open of a long chat (8+ stored turns) reads the transcript in a background goroutine guarded by hydrating/hydSeq and lands through post; ids are allocated through a mutex nextID shared with that read; hydrateView snapshots the chat for turnsFromStoreIn, and TestColdOpenLongChatDoesNotBlockWindow / TestColdOpenStaleHydrateDropped cover it.
 # internal/app prod 60487 -> 60493, test 63293 -> 63337: the thread list mounts one overscan row instead of two, halving the texts shaped on a chat switch (91 -> 47); TestChatSwitchShapesNearbyRows keeps it (the default overscan fails it).
-internal/app 60493 63337
+# internal/app prod 60493 -> 60543, test 63337 -> 63480: explorer folder scans run in requestDir's goroutine with a dirSeq guard and applyDir; followProject uses requestDir; TestOpenChatDoesNotBlockOnSlowExplorerScan and TestExplorerScanDropsStaleResult cover it.
+internal/app 60543 63480
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1136,7 +1137,8 @@ internal/approval 2627 3329
 # tool whitelist and the presence of the tester-driven prototype suite).
 # internal/archtest test 2835 -> 2845: TestWindowHotPathsNeverBlockOnDiskOrLocks covers the header badge functions and flags runGit/gitBranchQuery on the window thread.
 # internal/archtest test 2845 -> 2889: TestSidebarEvaluatesProjectChatsOncePerRender keeps the project group from ordering its chats twice per render.
-internal/archtest 390 2889
+# internal/archtest test 2889 -> 2961: TestOpenPathExplorerNeverBlocks keeps followProject off loadDir/scanDir on the window thread (defaultWorkspace cached per window is the narrow allowlist).
+internal/archtest 390 2961
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
