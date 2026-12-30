@@ -3481,3 +3481,17 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **验收**：`gofmt`/`vet` 通过；`go test ./internal/archtest -count=1` 全绿；`python -B scripts/test_test_all.py` 27 OK；定向 Diff/Handover/Panel/Project/Sidebar/Startup/ColdOpen/Switch/Explorer/Scroll/Stream 通过；`verify_fast.py` ok（16 checks）。未跑完整 `test_all.py` 与 `-race`（本机无 C 编译器）。
 - **提交（分支 `perf/120hz`，未 push）**：`2a72c02`（B fix）、`86f7552`（B oracle）、`ec6acf3`（C perf）、`865a2b7`（C oracle）、本批 docs 提交。
 - **边界**：未改 main 工作树；未 push；未削弱安全边界/未改工具面/prompt；`runbook` 真机数据待用户侧执行。
+
+## §238 2026-12-30 合并 main 到 perf/120hz（120Hz 优化与 B 类远程/工作区功能集成）
+
+- **用户要求**：「按这个顺序开始」——按上一轮建议顺序先做分支集成：把 main 合并进 `perf/120hz` 并修复 oracle。
+- **合并方式**：在 worktree `../yy-120hz` 执行 `git merge main`（main 领先 11 个提交：B1 会话预览/失败计数、B2 `yy_search_sessions`、B3 `yy_usage`、B4 `yy_ws_tree`/`yy_ws_git`、B5a `yy_cancel`、B5b 附件说明与远程能力协商及手机端配套；perf 领先 25 个提交）。选 merge 而非 rebase：perf 的 25 个提交中多数改过 `budget.txt`/`facts.md`，逐个 rebase 会与 main 的 oracle 提交反复冲突。
+- **冲突与解决**：
+  - `internal/app/view.go` 自动合并成功：perf 的 `dirSeq`/`diffSeq`/`openSeq`/`handoverSeq`/`sidebarRows`/`idMu` 字段、`view()` 的 `sidebarRows` 17ms 布防与 main 的远程宿主代码共存（`git diff main` 复核无丢失）。
+  - `internal/archtest/testdata/budget.txt`：保留 main 的 B 类注释与前值（`internal/app 60923 63908`、`internal/archtest 390 2926`），追加合并说明并把合并树实测值上调为 `internal/app 61427 64773`、`internal/archtest 390 3139`。
+  - `docs/generated/facts.md`：以 `YY_FACTS_UPDATE=1 go test ./internal/archtest -run TestDocsFacts -count=1` 重新生成（prod 116976、test 104399、`code.max_file` = `internal/app/view.go (1019 lines)`）。
+- **测试修复**：合并后 `internal/app` 全量首跑唯一失败 `TestHandoverCardShowsInEmptyChat`——切走再切回后同一帧断言卡片在屏，而 `handover.md` 读取已后台化，负载下晚一帧落地；改用 `waitHandoverCard`（与 `TestHandoverCardIgnoreAndReappear` 一致），`-run TestHandover -count=3` 连过。提交 `5746777`。
+- **验收（合并后树）**：`gofmt -l cmd internal` 无输出；`go vet ./internal/app ./internal/archtest` 通过；`go test ./internal/archtest -count=1` ok 33.4s（含 budget/facts/docs/窗口热路径/打开路径 AST 全部门禁）；`go test ./internal/app -count=1` ok 775.4s；`go test ./internal/remote/... ./internal/remoteclient/... ./internal/session ./internal/transcript ./internal/mcp ./internal/runtime` 全 ok；`cd mobile && go test ./... -count=1` ok 39.2s；`python -B scripts/verify_fast.py` 结果见提交前运行。
+- **提交（分支 `perf/120hz`，未 push）**：`b62a10a` merge main、`5746777` test Handover 等待、本批 docs 提交。
+- **后续（按既定顺序）**：② O8 真机 120Hz 基线采集（需 120Hz 显示器 + 真实 `yy.exe`，见计划 §9.5 runbook）；③ O7 决策与阶段 B 同步残留按需推进。
+- **边界**：仅操作 worktree `perf/120hz`；main 工作树未动（`a48db50`，干净）；未 push；未改模型可见工具/组与 `internal/prompt/yy.md`。

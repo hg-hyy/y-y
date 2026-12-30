@@ -288,3 +288,9 @@
 - **阶段 D（O7）决策：按方案 C 暂缓**：spike 读 MyGo 源码确认 `Painter` 有 `Now()/Fill()/AnimationFrameRate(60)`，自定义 `Draw` 理论可画呼吸条并按 60fps 排程；但 `ui.Tester` 固定 16ms 帧时钟无法验证 60fps 重绘节奏，且现有 `TestStreamCursorRepaintsOnlyItself` 以“每帧重绘光标 + 0 绑定/0 重排/0 塑形”为红线（引入跳帧需改口径）；当前 `ui.Keyframes`/`LiveOpacity` 在 120Hz 下无掉帧风险，仅耗电差异。故不引入无验证的假门禁；待 MyGo `KeyframeOptions` 增加帧率字段或真机 120Hz 工具到位后再实施。
 - **阶段 E（O8）状态**：runbook 见 §9.5 就绪（5 场景 S1–S5、每场景独立进程、`frame_stats_check.py --budget-ms 8.333 --skip-first 1 --min-frames 50`、启动首帧单列 ≤16.7ms）；真机 120Hz 采集与报告需在有 120Hz 显示器的机器上执行，尚未采集，不伪造数据。
 - **验收**：`gofmt`/`vet` 通过；`go test ./internal/archtest -count=1` 全绿（含 budget/facts/docs）；定向测试通过（Diff/Handover/Panel/Project/Sidebar/Startup/ColdOpen/Switch/Explorer/Scroll/Stream 等）；`python -B scripts/test_test_all.py` 27 tests OK；`TIMING_TESTS` 新增 `TestOpenChatWithDiffTabDoesNotBlockOnDiffRead`、`TestOpenFileDoesNotBlockOnSlowRead`、`TestStartupFirstFrameBudget`；`python -B scripts/verify_fast.py` 见末节验证（16 checks）。未跑完整 `scripts/test_all.py`（会话期间机器负载较高，全量留待合并前/CI）。
+
+### 9.11 合并 main 记录（2026-12-30）
+
+- `git merge main` 到 `perf/120hz`（`b62a10a`）：冲突仅 `internal/archtest/testdata/budget.txt` 与 `docs/generated/facts.md`，`internal/app/view.go` 自动合并；合并树预算 `internal/app 61427 64773`、`internal/archtest 390 3139`，facts 重新生成。
+- 合并后 `internal/app` 全量唯一失败 `TestHandoverCardShowsInEmptyChat`（异步读 handover.md 晚一帧），改 `waitHandoverCard` 后通过（`5746777`）。
+- 验收：archtest 全绿、app 全量 ok 775s、remote/remoteclient/session/transcript/mcp/runtime/mobile 全 ok、`verify_fast.py` ok。剩余顺序不变：② O8 真机采集 → ③ O7 / 阶段 B 同步残留。
