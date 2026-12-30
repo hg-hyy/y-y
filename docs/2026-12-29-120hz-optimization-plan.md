@@ -138,11 +138,11 @@
 | O2 冷开拆解（为下一批准备） | 已测量 | — | 120 轮/1.26MB 实测：`session.Acquire` 4.6ms、`transcript.Open` 25.7ms、`syncStoreMeta` 17.2ms（写 meta 签名+fsync）、`turnsFromStore` 10.3ms（240 UI 回合）、`openConversationNow` 合计 70.5ms（含重复重建）；`turnsFromStore` 内改 `a.ids++` 并读 `a.convs`/`a.chatRoot`，全异步需先解决这些共享状态（或仅后台化 Acquire+Open+syncMeta，把 turns 留在 UI 需优化到 <6ms） |
 | O2 冷开长会话异步化 | 完成（≥8 回合） | `f10030d`、`0ce8dbd` | `c.hasMeta && c.meta.Turn >= asyncHydrateTurns(8)` 的冷开走 `startHydrate`：后台 `SessionDir`+`session.Acquire`+`transcript.Open`+按需 `SetMeta`+`turnsFromStoreIn`（`hydrateView` 快照），经 `a.post` 由 `landHydrate` 按 `hydSeq`/`deleted`/已有 `store` 守卫落地并释放多余锁；`turnsFromStore` 拆出 `turnsFromStoreIn`、`artifactSnapshotSetFor`、id 改 `nextID()` 互斥；删除会话使在途读取失效；≤7 回合聊天保持同步打开（现有测试语义不变）。120 轮冷开：修复后 open 3.0ms / 首帧 2.0ms / 内容 49–63ms；还原同步实现变异实测 open 47.0ms FAIL。新增 `TestColdOpenLongChatDoesNotBlockWindow`（入 `TIMING_TESTS`）、`TestColdOpenStaleHydrateDropped`；3 个既有长聊 perf 测试改 `waitTurns` 等异步落地 |
 | O3 切换帧塑形/布局缓存 | 完成（可行部分） | `f0441ae`、`c2971aa` | Profile（80 次热切换，24 轮/253KB）：切换帧 layout 主导（2–4ms），其中 cgocall（字体塑形）约 40%；MyGo 固定版本 `ui.List` 无跨聊天行缓存/塑形缓存 API（无 `Cache`/`Retain` 选项），启动/滚动测试证明 app 层 `replyDisplay` 已缓存。采用方案 C（减少每帧挂载行）：线程列表 `.Overscan(1)` 替代默认 2，每次切换塑形文本 91→47、节点 measured 386→215，热切换平均帧 2.99ms→2.25ms、`TestChatSwitchFrame120Hz` 帧 2.0ms（目标 6ms / 硬 8.333ms）；代价为 Tab/辅助技术越界预读由 2 行降为 1 行（注释已写明）。门禁 `TestChatSwitchShapesNearbyRows`（单次切换塑形 ≤64，默认 overscan 2 实测 91 FAIL）；未做整行缓存（需 MyGo 侧支持，记为后续） |
-| O5 打开路径其余同步 IO | 未开始 | — | `followProject→loadDir`、`restoreChatPreview`、`refreshDiffIfShown`、`explorer`/`doceditor`、`/worktree` 与 Diff 的 `runGit*` 仍同步 |
+| O5 打开路径其余同步 IO | 部分完成（O5a 完成，O5b 进行中） | `ff690b6`、`06304ca` | **O5a 完成**：`explorer.go` 拆 `scanDir`/`applyDir`/`requestDir` + `readDir` 测试钩子，`app.dirSeq` 守卫过期结果与错误回退；`followProject` 改调 `requestDir`（`loadDir` 留给显式点击/启动）；新增 `TestOpenChatDoesNotBlockOnSlowExplorerScan`（入 `TIMING_TESTS`）、`TestExplorerScanDropsStaleResult`、AST `TestOpenPathExplorerNeverBlocks`（`defaultWorkspace` 窄白名单）。**O5b 待做**：`restoreChatPreview`、`refreshDiffIfShown`、`explorer` 的 `openFile`/`doceditor`、`/worktree` 与 Diff 的 `runGit*` 见 §9.2 |
 | O6 启动首帧 | 未开始 | — | 复测（临时探针）：30 个恢复会话首帧约 32.7ms（`MYGO_FRAME_STATS=all`：layout 23.5ms / paint 9.2ms，546 节点 / 94 文本塑形，含 1 次 GC）；最小空 app 13.6ms；未优化 |
 | O7 装饰动画 60fps | 未开始 | — | 查 MyGo 源码：`AnimationFrameRate` 仅能在自定义 `Draw` 内调用，yy 的 `streamCursor` 用 `ui.Keyframes`/`LiveOpacity`，无逐动画帧率参数；需自定义绘制或 MyGo 支持，暂缓 |
 | O8 真机 120Hz 基线 | 部分 | — | 解析脚本 `scripts/frame_stats_check.py` 与 11 项单测完成；真机采基线仍待做 |
-| TC120-02 / 04 / 07 / 08 / 09 / 10 / 12 | 部分完成 / 未开始 | — | TC120-01 并入热路径 AST 扩展；TC120-02 徽标 watchdog 完成；TC120-03/05/06 切换与滚动；TC120-04 冷开异步完成（见 O2）；TC120-07 流式完成（见上）；TC120-12 脚本完成；TC120-08 启动首帧、TC120-09 动画帧率、TC120-10 打开路径 AST 仍待做 |
+| TC120-02 / 04 / 07 / 08 / 09 / 10 / 12 / 13 / 14 | 部分完成 / 未开始 | — | TC120-01 并入热路径 AST 扩展；TC120-02 徽标 watchdog；TC120-03/05/06 切换与滚动；TC120-04 冷开异步；TC120-07 流式；TC120-11 侧栏；TC120-12 脚本；**TC120-13 慢 explorer watchdog 与 TC120-14 过期目录丢弃完成（阶段 A）**；TC120-08 启动首帧、TC120-09 动画帧率、TC120-10 打开路径 AST、TC120-15/16/17（阶段 B）仍待做 |
 
 剩余工作排期见 §9（阶段 A–F、里程碑与门禁总表）。
 
@@ -163,7 +163,7 @@
 | E | O8 真机 120Hz 基线 | P2 | `scripts/frame_stats_check.py` 与 11 项单测已就绪；无真机 120Hz 采集数据 | 按 runbook 采 5 分钟脚本化操作：0 帧 >8.333ms（启动首帧单列 ≤16.7ms），报告入 handover-log | 0.5 人日（需真机） |
 | F | 后续研究（可选） | P3 | O3 整行/塑形跨聊天缓存缺 MyGo `ui.List` 行保留/塑形缓存 API；O2 冷开阈值 `asyncHydrateTurns=8` 保留同步小聊天路径 | 升级/上游 MyGo 后重评 O3；小聊天全部异步后移除阈值 | 不计入本批 |
 
-### 9.1 阶段 A：O5a explorer 目录读取后台化
+### 9.1 阶段 A：O5a explorer 目录读取后台化（已完成：`ff690b6`、`06304ca`）
 
 - **阶段目标**：`openConversationNow` 触发的 `followProject` 不在 UI 线程读目录；切换/打开聊天的首帧只做指针与信号更新；目录内容在后台扫描后经 `a.post` 回填。
 - **改动点**：
@@ -250,7 +250,7 @@
 
 | 里程碑 | 内容 | 退出条件（全部通过才进入下一阶段） |
 |---|---|---|
-| M1 | 阶段 A（O5a） | `TestOpenChatDoesNotBlockOnSlowExplorerScan`、`TestExplorerScanDropsStaleResult`、AST explorer 规则绿；`verify_fast` ok |
+| M1 | 阶段 A（O5a）✅ `ff690b6`/`06304ca` | `TestOpenChatDoesNotBlockOnSlowExplorerScan`、`TestExplorerScanDropsStaleResult`、AST explorer 规则绿；`verify_fast` ok |
 | M2 | 阶段 B（O5b） | TC120-15/16/17/10 绿；`verify_fast` ok；`TIMING_TESTS` 新增项在独立 timing job 绿 |
 | M3 | 阶段 C（O6） | `TestStartupFirstFrameBudget` 绿（首帧 ≤16.7ms/次帧 ≤8.333ms）；`verify_fast` ok |
 | M4 | 阶段 D（O7）决策/落地 | 方案 A spike 结论 +（若落地）TC120-09 绿；否则文档记录限制 |

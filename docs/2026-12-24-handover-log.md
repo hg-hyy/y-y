@@ -3446,3 +3446,19 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **预算与 facts**：`budget.txt` 带注释上调 `internal/app 60493 63337`（prod 60487→60493、test 63293→63337）；`facts.md` 刷新（`code.max_file` = `internal/app/view.go (997 lines)`）。
 - **提交（分支 `perf/120hz`，未 push）**：`f0441ae` perf overscan、`c2971aa` chore oracle、本批 docs 提交。
 - **边界与未做**：整行/塑形跨聊天缓存未做（MyGo `ui.List` 无 API，需改依赖或升级）；overscan 1 的代价是辅助技术/Tab 越界预读由 2 行降为 1 行（注释写明）；启动首帧、O5 同步 IO、O7 动画帧率、O8 真机未动；未跑 `-race`（本机无 C 编译器）。
+
+## §236 2026-12-30 120Hz 阶段 A（O5a）：explorer 目录读取后台化与 explorer AST 门禁
+
+- **用户要求**：「继续阶段 A」——按 `docs/2026-12-29-120hz-optimization-plan.md` §9.1 实施 O5a。
+- **实现（生产代码）**：
+  - `internal/app/explorer.go`：新增 `var readDir = os.ReadDir` 测试钩子；拆 `scanDir(path) ([]fsEntry,error)`（纯读+排序，可后台）与 `applyDir(path, prev string, seq int, out, err)`（`seq != a.dirSeq` 丢弃；失败恢复 `prev` 并写 `dirNote`，成功设 `dirPath`/清 note/设 `entries`）；`loadDir` 改为 `dirSeq++` + 同步 `scanDir` + `applyDir`（显式文件夹点击/启动路径语义不变）；新增 `requestDir(path)`：`dirSeq++`、立即 `dirPath.Set(path)`、清 note、起 goroutine `scanDir` 后 `a.post(applyDir)`。
+  - `internal/app/projects.go`：`followProject` 末行由 `a.loadDir(dir)` 改为 `a.requestDir(dir)`。
+  - `internal/app/view.go`：app 增 `dirSeq int` 字段（`dirPath`/`entries`/`dirNote` 同块）。
+- **新增测试与门禁**：
+  - `internal/app/perf_test.go`：`waitExplorer`、`slowReadDir`（慢路径延迟 + in-flight 计数 + `t.Cleanup` 等待归零后还原，保证 `-race` 下不并发写 `readDir`）；`TestOpenChatDoesNotBlockOnSlowExplorerScan`（两项目 A/B，B 目录扫描 200ms；切到 B 的 `openConversationNow` 与紧随 `tt.Frame()` 均 ≤`frame120`，随后 `waitExplorer beta.txt` 且 `dirPath == dirB`；已加入 `scripts/test_all.py` 的 `TIMING_TESTS`）；`TestExplorerScanDropsStaleResult`（慢 A 200ms + 快 B；`requestDir(A)` 后立即 `requestDir(B)`；等 B 落地并再泵帧 600ms，确认 `dirPath` 仍为 B 且无 A 条目）。
+  - `internal/archtest/ui_block_test.go`：新增 `TestOpenPathExplorerNeverBlocks`：从 `followProject` 沿窗口线程同步调用图 BFS（复用 `callsOnTheWindowThread`/`isBlockingWindowCall`），禁止 `loadDir`/`scanDir` 与 `os.*` 等阻塞调用；`requestDir` 的 `scanDir` 只在 `go` 闭包内允许；窄白名单 `defaultWorkspace`（每窗口缓存、首次调用 `os.MkdirAll` 为既有行为，注释说明；门禁首次运行因 `followProject → chatDir → workDir → defaultWorkspace → defaultWorkspaceDir: os.MkdirAll` 失败，据此加白名单并记录）。
+- **变异验证（实测）**：① `followProject` 改回 `a.loadDir(dir)`：AST 门禁 FAIL `followProject: loadDir runs on the window's thread; scan the folder in requestDir's goroutine`；`TestOpenChatDoesNotBlockOnSlowExplorerScan` FAIL `took 202.0157ms, want under 8.333ms`；② 去掉 `applyDir` 的 `seq != a.dirSeq`：`TestExplorerScanDropsStaleResult` FAIL（`explorer shows "...\001", want "...\002"`）。恢复后均 PASS；慢扫描测试实测 open 1.80ms、frame 0s。
+- **预算与 facts**：`budget.txt` 带注释上调 `internal/app 60543 63480`（prod 60493→60543、test 63337→63480）、`internal/archtest 390 2961`（test 2889→2961）；`facts.md` 刷新（`view.go` 999 行）。`go test ./internal/archtest -count=1` ok 17.33s（含 budget/facts/docs 全量）。
+- **回归验证**：`TestProject|TestWorktree|TestPanel|TestFiles|TestReply|TestSnapshot|TestChatDir|TestFolder|TestTrust|TestExplorer|TestSidebar` 定向测试 ok 72.55s；`python -B scripts/test_test_all.py` 27 tests OK（新 TIMING_TESTS 条目已登记）；`gofmt -l cmd internal` 无输出、`go vet` 通过。
+- **提交（分支 `perf/120hz`，未 push）**：`ff690b6` fix explorer 后台扫描、`06304ca` chore oracle、本批 docs 提交。
+- **边界与未做**：`loadDir` 对显式点击/启动仍同步（O5b 再处理 `openFile`/`doceditor`/Diff/预览与 `runGit*`）；`dirUp`/`pickDir`/`fileRow` 仍走同步 `loadDir`；`defaultWorkspace` 首次 `MkdirAll` 保持在窗口线程（缓存后不再触发）；未跑 `-race`/全量 `test_all.py`（以定向 + verify_fast 为准，CI Race job 验证并发安全）。
