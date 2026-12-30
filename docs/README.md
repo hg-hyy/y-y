@@ -47,7 +47,7 @@
 | [`2026-12-29-test-suite-design.md`](2026-12-29-test-suite-design.md) | 🟡 yy 全方位测试套件设计与执行蓝图（`as_of 27166ce` + 工作树并行改动，未执行；已交叉合并同日 design 与 blueprint 两稿）：9 个套件 T0–T8（= 蓝图 G0–G6 + M）× 5 条通道（verify_fast / CI PR / nightly / release / 人工真机）；量化缺口=覆盖率基线 46 键 vs 52 包缺 `packed`（0 测试）/`shown`/`trace`/`webrobots`/`xlsx`/`yyignore`，低覆盖 `platform` 9.9%–`relaytunnel` 47.6% 等 7 包，45 golden/4 fuzz/5 bench/90 处 skip；风险面 S1–S8、缺口 G1–G10、契约 C1–C12；经 2026-12-29 评审修订（R1–R10）：P0 真新增 5 项（P0-01/12/13/14/15），原 P0-02…P0-11 降为 P1 扩展并保留编号、补现有覆盖证据，覆盖率完整性规则改为对比 `go list ./...` 包全集，红线数 118、testdata 目录 5 个，golden 8 例拆 6+2，oracle 审计排除 `docs/registry.json`，发布演练拆自动假二进制/真机人工；P1 19 项 / P2 10 项统一编号（保留原 TS-* 与 K-01..K-28 映射，含 oracle 与变异验证）；夹具目录与 oracle 权属规范、预算（Go 测试新增 ≤600 行、测试/生产 ≤0.88）、四阶段验收与 10 项未验证 |
 
 | [`2026-12-29-b-class-backlog-plan.md`](2026-12-29-b-class-backlog-plan.md) | 🟡 远程端 B 类待补项清单与开发计划（`as_of add1e40` + 两端 UI 原型落地批次，尚未执行）：B1 会话摘要/失败徽标、B2 消息内容全文检索、B3 只读用量、B4 工作区只读文件树与 git 状态、B5a 停止本轮、B5b 附件（默认裁决不做/禁用）；阶段 0 能力协商与白名单门禁单一来源 → 阶段 1 B1+B5a → 阶段 2 B2 → 阶段 3 B3+B4 → 阶段 4 B5b；每项含现状证据、阶段目标、验收标准、TC 编号测试用例、门禁落点与新增远程工具准入同步清单（§4） |
-| [`2026-12-29-120hz-optimization-plan.md`](2026-12-29-120hz-optimization-plan.md) | ✅ yy 120Hz 优化清单、开发计划、验收标准、测试用例与门禁（`as_of f417158`，分支 `perf/120hz` 已执行）：预算口径=硬预算 8.33ms/帧（120Hz）、目标 6ms、best-of-5、独立 `app timing` job、UI 线程零同步 IO；O1 徽标 git 后台化、O2 长聊冷开异步化、O3 线程列表 overscan 1 行（+MyGo 整行缓存待上游）、O4 侧栏单次求值、O5 explorer 扫描/Diff 刷新/大文件打开/handover 卡片后台化、O6 启动首帧侧栏延迟挂载、Diff 来源菜单缓存（§240）已完成；O7 装饰动画 60fps 暂缓、O8 真机 120Hz 基线阻塞（本机显示器 59Hz，脚本与 runbook 就绪）；§8/§9 执行状态、§9.10–§9.13 执行记录、A1–A11 验收、TC120-01..17 与门禁落点见正文 |
+| [`2026-12-29-120hz-optimization-plan.md`](2026-12-29-120hz-optimization-plan.md) | ✅ yy 120Hz 优化清单、开发计划、验收标准、测试用例与门禁（`as_of f417158`，分支 `perf/120hz` 已执行）：预算口径=硬预算 8.33ms/帧（120Hz）、目标 6ms、best-of-5、独立 `app timing` job、UI 线程零同步 IO；O1 徽标 git 后台化、O2 长聊冷开异步化、O3 线程列表 overscan 1 行（+MyGo 整行缓存待上游）、O4 侧栏单次求值、O5 explorer 扫描/Diff 刷新/大文件打开/handover 卡片后台化、O6 启动首帧侧栏延迟挂载、Diff 来源菜单与输入栏工作树菜单缓存（§240/§241）已完成；O7 装饰动画 60fps 暂缓、O8 真机 120Hz 基线阻塞（本机显示器 59Hz，脚本与 runbook 就绪）；§8/§9 执行状态、§9.10–§9.13 执行记录、A1–A11 验收、TC120-01..17 与门禁落点见正文 |
 
 ## 调研与审计（reference）
 
@@ -116,7 +116,7 @@
 
 | 文档 | 说明 |
 |---|---|
-| [`2026-12-24-handover-log.md`](2026-12-24-handover-log.md) | 📜 yy 交接历史批次（§1–§240，最新批次在文末；D10 只追加） |
+| [`2026-12-24-handover-log.md`](2026-12-24-handover-log.md) | 📜 yy 交接历史批次（§1–§241，最新批次在文末；D10 只追加） |
 
 ## 归档（`_archive/`，不登记、只读）
 

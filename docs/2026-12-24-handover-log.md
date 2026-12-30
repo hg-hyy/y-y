@@ -3529,3 +3529,21 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **验收**：`gofmt`/`go vet` 通过；`go test ./internal/archtest -count=1` ok 20.1s；定向 `Test(Diff|HiddenDiff|GitDiff|Worktree|Handover|Preview|Explorer|OpenChat|SetDiffSource|ColdOpen|Startup|ChatSwitch|Streaming|LongChat|LongConversation)` ok 120.8s；`scripts/test_test_all.py` OK；`go test ./internal/app -count=1` ok 671.2s（0 失败）。
 - **提交（分支 `perf/120hz`，未 push）**：`ebb5e1a` perf Diff 来源菜单缓存与异步、`c590ebc` chore oracle、本批 docs 提交。
 - **边界/未做**：缓存 30s TTL，期间新建分支在下次过期后出现；首次打开 Diff 后立刻点来源按钮若事实未落地，菜单先显示“正在检查 git…”（后台落地后下次打开完整）；同步 `refreshDiff`（撤销/回退/新回合/`/worktree` 等显式动作）首次仍需算一次 git 事实（之后命中缓存）；`worktreemenu.go` 的工作树菜单仍同步调 `worktreeBases`（相同模式，可作为下一步）；`openDocPaths`/`dirUp`/`pickDir`/`fileRow`/`openXlsxPath` 仍为显式同步边界。
+
+## §241 2026-12-30 修复输入栏工作树菜单与选基线的点击卡顿（复用 git 事实缓存）
+
+- **用户要求**：「按建议顺序全部完成，中间不要停」——按上一轮遗留清单第 2 项：`worktreemenu` 点击同步 git。
+- **根因**：`worktreemenu.go` 的 `worktreeMenu` 在菜单打开时于窗口线程同步调 `gitRootOf → tools.GitRoot` 与 `worktreeBases`（起 git 子进程）；`pickWorktreeBase` 选基线时再同步调 `gitRootOf` 与 `autoWorktreeBranch → worktreeBranchExists`（`rev-parse`）。发送首条消息时 `createPendingWorktree` 仍会在窗口线程建工作树（`git worktree add`），属既有显式动作边界，本次未改。
+- **实现**：
+  - `worktreemenu.go`：菜单体抽为 `worktreeMenuItems(m *ui.Menu)`（`worktreeMenu` 的 Popover 回调调用它），只读 `cachedDiffGitFacts`：无缓存 → 列“本地工作区”、禁用“新建工作树…”副标题“正在检查 git…”并 `prefetchDiffGitFacts`；过期（≥30s TTL）→先显示旧值并后台刷新；`!facts.repo || root==""` → 保留“需要 git 项目”禁用理由；分支列表取 `facts.bases`；已有工作树的聊天仍用自身字段。`syncWorktreePending` 末尾 `prefetchDiffGitFacts()`，打开聊天即后台预热该菜单（不改主线程成本）。
+  - `pickWorktreeBase`：仓库目录与分支取自缓存事实（`diffGitFolderOf` + `cachedDiffGitFacts`），分支命名改 `autoWorktreeBranchKnown(root, base, bases)`（`worktreename.go` 新增，与 `autoWorktreeBranch` 共用 `autoWorktreeBranchNamed(base, taken)`；无缓存时 `root==""` 按原语义只信随机后缀），不再触达 `tools.GitRoot`/`worktreeBranchExists`。`diffsource.go` 增 `diffGitFolderOf(c)` 供工作树菜单复用，`diffGitFolderNow` 委托。
+  - `archtest/ui_block_test.go`：`windowHotFuncs` 增 `worktreeMenuItems`；`openPathFuncs` 增 `pickWorktreeBase`；阻塞名单增 `worktreeBranchExists`、`worktreeBranchState`。
+- **测试与门禁**：`perf_test.go` 新增 `TestWorktreeMenuDoesNotBlockOnGit`（入 `TIMING_TESTS`）：git 项目、清空事实缓存、`isGitWorkTree`/`worktreeBases` 300ms 慢桩下点“本地”菜单 ≤`frame120` 且显示“正在检查 git…”，后台事实落地后按 Esc 重开菜单出现“新建工作树…”且无检查提示。`slowDiffGit` 增 `a *app` 参数并先 `waitDiffGitIdle`；新增 `resetDiffGitFacts`（清空缓存复现冷路径；`TestDiffSourceMenuDoesNotBlockOnGit` 改用）。`worktreemenu_test.go` 增 `waitWorktreeMenuFacts`，两个点“本地”菜单的测试先等事实落地（`TestWorktreePicker…`、`TestWorktreeMenuNeedsGitProject`）。
+- **变异验证（实测）**：
+  - `worktreeMenuItems` 改回同步 `gitRootOf` + `worktreeBases`：`TestWorktreeMenuDoesNotBlockOnGit` FAIL `opening the worktree menu took 742.024ms with git slow, want under 8.333ms`；AST 热路径门禁 FAIL（`worktreeMenuItems: worktreeBases runs on the window's thread`、`worktreeMenuItems -> gitRootOf: tools.GitRoot ...`）。
+  - `pickWorktreeBase` 改回 `a.gitRootOf(c)` + `autoWorktreeBranch`：AST 打开路径门禁 FAIL（`pickWorktreeBase -> gitRootOf: tools.GitRoot runs on the window's thread on the open path`）。
+  - 另：菜单体改为同步 `ensureDiffGitFacts` 的变异亦使计时测试 FAIL（742ms 与上述同因）；恢复后 `TestWorktreeMenuDoesNotBlockOnGit` 与两条 AST 门禁 PASS。
+- **预算与 facts**：`budget.txt` 带注释上调 `internal/app 61644 65225`（prod 61581→61644、test 65102→65225）、`internal/archtest 390 3148`；`facts.md` 刷新。
+- **验收**：`gofmt`/`go vet` 通过；`go test ./internal/archtest -count=1` ok 18.0s；定向 `Test(Worktree|ChatSwitch|OpenChat|ColdOpen|Startup|DiffSource|SetDiffSource|DiffSourceMenu|Explorer|Send|Composer|Prompt)` ok 87.9s；`scripts/test_test_all.py` 见提交前（TIMING_TESTS 已登记新测试）。
+- **提交（分支 `perf/120hz`，未 push）**：`b88cc5a` perf 工作树菜单缓存与选基线无 git、`8154a27` chore oracle、本批 docs 提交。
+- **边界/未做**：`createPendingWorktree`（首条消息发送时 `git worktree add`）与 `/worktree` 命令仍为同步显式动作；`openDocPaths`/`dirUp`/`pickDir`/`fileRow`/`openXlsxPath` 同步边界未改；缓存 30s TTL 与冷缓存“正在检查 git…”同 Diff 菜单；`len(bases)>=50` 时分支列表被 `worktreeBases` 截断（与旧行为一致，自动命名随机冲突概率极低，失败时 `createWorktree` 有回滚）。

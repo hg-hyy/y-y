@@ -308,3 +308,9 @@
 - **做法**：`diffGitFactsCache`（`diffsource.go`，30s TTL、按聊天目录取键、`busy` 去重）由 `requestDiff` 的后台 goroutine 与同步 `refreshDiff` 填充；`prefetchDiffGitFacts` 后台预取；菜单只读缓存（冷缓存：本次聊天 + 禁用“正在检查 git…”；过期：先显示旧值并后台刷新）；`setDiffSource` → `requestDiff`。`isGitWorkTree`/`worktreeBases`/`loadGitDiffChanges` 改为可注入函数变量；删除无用的 `diffWorkDir`/`gitDiffDirBase`。
 - **门禁**：`TestDiffSourceMenuDoesNotBlockOnGit`、`TestSetDiffSourceDoesNotBlockOnGit`（`TIMING_TESTS`，慢桩变异分别 723ms / 514ms FAIL）、`TestDiffSourceMenuUsesCachedGitFacts`（实时问 git 变异 FAIL）；AST `windowHotFuncs` +`diffSourceMenu`、`openPathFuncs` +`setDiffSource`、阻塞名单 +`isGitWorkTree`/`worktreeBases`/`loadGitDiffChanges*`。
 - **剩余同类候选**：`worktreemenu.go` 工作树菜单点击时同步 `worktreeBases`/git 检查；`openDocPaths`/`dirUp`/`pickDir`/`fileRow`/`openXlsxPath` 同步读；显式 `refreshDiff`（撤销/回退/新回合等）保留同步语义。
+
+### 9.14 输入栏工作树菜单点击卡顿修复（2026-12-30，§241）
+
+- **范围**：`worktreeMenu` 打开与 `pickWorktreeBase` 选基线不再在窗口线程起 git 子进程（复用 §9.13 的 `diffGitFactsCache`/`prefetchDiffGitFacts`，`syncWorktreePending` 打开聊天即后台预热；`autoWorktreeBranchKnown` 用缓存分支避免 `worktreeBranchExists`）。
+- **门禁**：`TestWorktreeMenuDoesNotBlockOnGit`（`TIMING_TESTS`，慢桩变异 742ms FAIL）、AST `windowHotFuncs` +`worktreeMenuItems`、`openPathFuncs` +`pickWorktreeBase`、阻塞名单 +`worktreeBranchExists`/`worktreeBranchState`。
+- **仍为显式同步边界**：首条消息发送时的 `createPendingWorktree`（`git worktree add`）、`/worktree` 命令、`refreshDiff` 显式动作、`openDocPaths`、`dirUp`/`pickDir`/`fileRow` 的 `loadDir`、`openXlsxPath`。
