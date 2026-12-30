@@ -761,12 +761,18 @@ func TestStreamingFramesUnder120Hz(t *testing.T) {
 	// The gate is on p50 and p95 rather than the single worst frame: an OS
 	// scheduling hiccup or GC pause can stretch an outlier on a busy CI
 	// machine without a systemic regression, while a per-chunk cost shows
-	// up across the distribution (see the 15ms-per-chunk mutation).
-	if p95 > hard {
-		t.Fatalf("p95 streaming frame took %v, want under %v (120Hz hard budget)", p95, hard)
-	}
-	if p50 > target {
-		t.Fatalf("p50 streaming frame took %v, want under %v (120Hz target)", p50, target)
+	// up across the distribution (see the 15ms-per-chunk mutation). Under
+	// -race the instrumentation slows frames irregularly over a 120ms stream
+	// (few samples, one outlier moves p95 by hundreds of ms), so the
+	// distribution gate runs in the normal jobs and only the stall rule
+	// below stays on for race.
+	if !raceEnabled {
+		if p95 > hard {
+			t.Fatalf("p95 streaming frame took %v, want under %v (120Hz hard budget)", p95, hard)
+		}
+		if p50 > target {
+			t.Fatalf("p50 streaming frame took %v, want under %v (120Hz target)", p50, target)
+		}
 	}
 	// One frame stalling past 200ms is a visible freeze, well above the
 	// scheduler/GC outliers seen on a loaded machine (tens of ms), and
