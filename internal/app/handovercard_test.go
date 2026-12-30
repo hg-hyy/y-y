@@ -67,13 +67,13 @@ func TestHandoverCardShowsInEmptyChat(t *testing.T) {
 	p := a.newProject("other", other)
 	a.projID.Set(p.id)
 	a.newChatNow()
-	tt.Frame()
+	waitHandoverCard(t, tt, a, false)
 	if tt.HasText("Handover document") {
 		t.Fatalf("a chat without handover.md shows the card: %q", tt.Texts())
 	}
 	// Coming back to the first chat brings the card back.
 	a.openConversationNow(first)
-	tt.Frame()
+	waitHandoverCard(t, tt, a, true)
 	if !tt.HasText("Handover document") {
 		t.Fatalf("switching back lost the card: %q", tt.Texts())
 	}
