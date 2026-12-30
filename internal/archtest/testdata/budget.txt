@@ -829,7 +829,8 @@ cmd/yyrelay 142 70
 # internal/app prod 60487 -> 60493, test 63293 -> 63337: the thread list mounts one overscan row instead of two, halving the texts shaped on a chat switch (91 -> 47); TestChatSwitchShapesNearbyRows keeps it (the default overscan fails it).
 # internal/app prod 60493 -> 60543, test 63337 -> 63480: explorer folder scans run in requestDir's goroutine with a dirSeq guard and applyDir; followProject uses requestDir; TestOpenChatDoesNotBlockOnSlowExplorerScan and TestExplorerScanDropsStaleResult cover it.
 # internal/app prod 60543 -> 60716, test 63480 -> 63704: Diff refresh on chat switch/tab open (requestDiff/landDiff with diffSeq, git root resolved off-thread), large-file open off-thread (openFileIn/readFile hook with openSeq), handover card read off-thread (requestHandoverCard/handoverSeq), plus TestOpenChatWithDiffTabDoesNotBlockOnDiffRead and TestOpenFileDoesNotBlockOnSlowRead (TIMING_TESTS) and async waits in Diff/handover tests.
-internal/app 60716 63704
+# internal/app prod 60716 -> 60740, test 63704 -> 63747: the sidebar chat and project lists mount on the frame after the first (sidebarRows sig armed with a 17ms After), cutting the startup first frame to shell only; TestStartupFirstFrameBudget covers it.
+internal/app 60740 63747
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
