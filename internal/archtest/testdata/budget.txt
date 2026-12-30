@@ -849,7 +849,11 @@ cmd/yyrelay 142 70
 # cached git facts instead of running git on click (diffGitFactsCache with a 30s
 # TTL, prefetchDiffGitFacts, background ensure in requestDiff); setDiffSource
 # goes through requestDiff; slow git fact and git diff tests plus test waits.
-internal/app 61581 65102
+# internal/app prod 61581 -> 61644, test 65102 -> 65225: the composer worktree
+# menu reads cached git facts (worktreeMenuItems, prefetch on syncWorktreePending)
+# and picking a base uses the cached root and branches (autoWorktreeBranchKnown)
+# instead of running git on click; TestWorktreeMenuDoesNotBlockOnGit covers it.
+internal/app 61644 65225
 # internal/runtime prod 614 -> 2183: Phase 3b of the split (agent core, browser
 # tools and page scripts, MCP gateway, skills provider, install flows, LLM helpers).
 # internal/runtime prod 2183 -> 2185: P5-3 pre_compact hook before auto and overflow
@@ -1179,7 +1183,10 @@ internal/approval 2627 3329
 # internal/archtest test 3139 -> 3144: the window hot-path gate covers
 # diffSourceMenu and treats isGitWorkTree, worktreeBases and the git diff
 # loaders as blocking; setDiffSource joins the open path gate.
-internal/archtest 390 3144
+# internal/archtest test 3144 -> 3148: the window hot-path gate covers
+# worktreeMenuItems and the open-path gate covers pickWorktreeBase;
+# worktreeBranchExists and worktreeBranchState count as blocking.
+internal/archtest 390 3148
 # internal/audit prod 242 -> 528, test 109 -> 321: N4 HMAC chain with a DPAPI-sealed
 # key, outside anchor, cross-process lock, bad-line recovery and integrity tests.
 # internal/audit prod 528 -> 529: N10 TypeVoice audit event for voice sends.
