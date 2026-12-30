@@ -145,7 +145,7 @@ func (a *app) removeConversation(c *conversation) {
 	if wasCurrent {
 		a.closeAllTerminals()
 	}
-	a.convs.Update(func(cs []*conversation) []*conversation {
+	a.updateConvs(func(cs []*conversation) []*conversation {
 		out := make([]*conversation, 0, len(cs))
 		for _, x := range cs {
 			if x != c {

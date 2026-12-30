@@ -349,7 +349,7 @@ func TestWorktreeCountHint(t *testing.T) {
 				worktreeBranch: fmt.Sprintf("seed-branch-%d", i),
 			})
 		}
-		a.convs.Update(func(cs []*conversation) []*conversation { return append(extra, cs...) })
+		a.updateConvs(func(cs []*conversation) []*conversation { return append(extra, cs...) })
 	}
 	lastNotice := func() string {
 		turns := a.turns.Peek()

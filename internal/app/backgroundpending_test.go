@@ -5,7 +5,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"yy/internal/memory"
 )
@@ -52,11 +51,7 @@ func TestClearRefusedWhileCompacting(t *testing.T) {
 	}
 	// The summary runs in the background: give its request time to reach the
 	// fake model before counting.
-	deadline := time.Now().Add(5 * time.Second)
-	for fm.requests() < 2 && time.Now().Before(deadline) {
-		tt.Frame()
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitModelRequests(t, tt, fm, 2)
 	if fm.requests() != 2 {
 		t.Fatalf("model requests = %d, want 2 (turn + summary)", fm.requests())
 	}
@@ -170,6 +165,7 @@ func TestCompactionDoesNotBlockOtherChats(t *testing.T) {
 	if got := a.draft.Peek(); got != "stays in A" {
 		t.Fatalf("send in the compacting chat changed the draft to %q, want it kept", got)
 	}
+	waitModelRequests(t, tt, fm, 2)
 	if fm.requests() != 2 {
 		t.Fatalf("model requests after the held send = %d, want 2", fm.requests())
 	}
@@ -187,6 +183,7 @@ func TestCompactionDoesNotBlockOtherChats(t *testing.T) {
 		t.Fatalf("send in the other chat was refused: draft = %q, want empty", got)
 	}
 	waitTurnDone(t, tt, a, 2)
+	waitModelRequests(t, tt, fm, 3)
 	if fm.requests() != 3 {
 		t.Fatalf("model requests = %d, want 3 (turn A, summary A, turn B)", fm.requests())
 	}
@@ -281,6 +278,7 @@ func TestMemoryTidyIsPerScopeAndChat(t *testing.T) {
 		t.Fatalf("send in the other chat was refused: draft = %q", got)
 	}
 	waitTurnDone(t, tt, a, 2)
+	waitModelRequests(t, tt, fm, 2)
 	if fm.requests() != 2 {
 		t.Fatalf("model requests = %d, want the tidy plus the other chat's turn", fm.requests())
 	}

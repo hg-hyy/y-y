@@ -570,7 +570,7 @@ func TestArtifactVersionsWorktreeRoot(t *testing.T) {
 	}
 	ts.SetMeta(func(m *transcript.Meta) { m.Cwd = project })
 	a := newTestApp(t, config{})
-	a.convs.Update(func(list []*conversation) []*conversation {
+	a.updateConvs(func(list []*conversation) []*conversation {
 		return append(list, &conversation{id: 77, worktree: worktree})
 	})
 	got := a.artifactVersions(&turn{conv: 77, store: ts}, page)

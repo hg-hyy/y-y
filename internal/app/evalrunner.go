@@ -341,7 +341,7 @@ func runEvalCaseOn(c evalpkg.Case, baseURL string) (evalpkg.Outcome, error) {
 		began:   time.Now(),
 		running: ui.NewSignal(false),
 	}
-	a.convs.Update(func(cs []*conversation) []*conversation { return append([]*conversation{conv}, cs...) })
+	a.updateConvs(func(cs []*conversation) []*conversation { return append([]*conversation{conv}, cs...) })
 	a.cur = conv
 	a.active.Set(conv.id)
 	switch strings.ToLower(strings.TrimSpace(c.ChatMode)) {

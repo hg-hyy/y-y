@@ -731,8 +731,14 @@ func TestStreamingFramesUnder120Hz(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if len(frames) < 20 {
-		t.Fatalf("only %d frames drawn while streaming, want at least 20", len(frames))
+	minFrames := 20
+	if raceEnabled {
+		// Under the race detector each frame is slower while the stream
+		// finishes in the same 120ms, so fewer frames are sampled.
+		minFrames = 10
+	}
+	if len(frames) < minFrames {
+		t.Fatalf("only %d frames drawn while streaming, want at least %d", len(frames), minFrames)
 	}
 	sorted := slices.Clone(frames)
 	slices.Sort(sorted)

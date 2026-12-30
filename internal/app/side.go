@@ -160,7 +160,7 @@ func (a *app) openSideChat(parent *conversation) *conversation {
 			applog.Printf("side chat brief not saved for chat %d: %v", parent.id, err)
 		}
 	}
-	a.convs.Update(func(cs []*conversation) []*conversation { return append([]*conversation{c}, cs...) })
+	a.updateConvs(func(cs []*conversation) []*conversation { return append([]*conversation{c}, cs...) })
 	if parent.sid != "" {
 		if dir, err := transcript.SessionDir(parent.sid); err == nil {
 			_ = session.AppendEvent(dir, session.Event{
@@ -219,7 +219,7 @@ func (a *app) removeSide(side *conversation) {
 			applog.Printf("side chat %s folder not removed: %v", side.sid, rerr)
 		}
 	}
-	a.convs.Update(func(cs []*conversation) []*conversation {
+	a.updateConvs(func(cs []*conversation) []*conversation {
 		out := make([]*conversation, 0, len(cs))
 		for _, x := range cs {
 			if x != side {

@@ -140,7 +140,7 @@ func (a *app) newConversationIn(proj int) *conversation {
 		finished: ui.NewSignal(false),
 		modelID:  a.cfgCopy().ActiveModel,
 	}
-	a.convs.Update(func(cs []*conversation) []*conversation {
+	a.updateConvs(func(cs []*conversation) []*conversation {
 		return append([]*conversation{c}, cs...)
 	})
 	a.refreshChats()
@@ -300,22 +300,47 @@ func (a *app) newChatNow() {
 
 // conversationOf finds the chat a turn is in.
 func (a *app) conversationOf(t *turn) *conversation {
-	for _, c := range a.convs.Peek() {
-		if c.id == t.conv {
+	if t == nil {
+		return nil
+	}
+	return a.conversationByID(t.conv)
+}
+
+// conversationByID finds a chat. Background work (a running turn looking up
+// its chat, tools, notifications) calls it while the window may rewrite the
+// list, so it reads the locked mirror convList, not the reactive signal.
+func (a *app) conversationByID(id int) *conversation {
+	a.convsMu.RLock()
+	defer a.convsMu.RUnlock()
+	for _, c := range a.convList {
+		if c.id == id {
 			return c
 		}
 	}
 	return nil
 }
 
-// conversationByID finds a chat.
-func (a *app) conversationByID(id int) *conversation {
-	for _, c := range a.convs.Peek() {
-		if c.id == id {
-			return c
-		}
+// updateConvs changes the chat list: convList is updated under convsMu for
+// background lookups, and the reactive signal is set after unlocking so
+// signal watchers may look chats up without deadlocking on the lock.
+func (a *app) updateConvs(fn func([]*conversation) []*conversation) {
+	a.convsMu.Lock()
+	cur := a.convList
+	if cur == nil {
+		cur = a.convs.Peek()
 	}
-	return nil
+	next := fn(append([]*conversation(nil), cur...))
+	a.convList = next
+	a.convsMu.Unlock()
+	a.convs.Set(next)
+}
+
+// setConvs replaces the chat list, as updateConvs does.
+func (a *app) setConvs(cs []*conversation) {
+	a.convsMu.Lock()
+	a.convList = append([]*conversation(nil), cs...)
+	a.convsMu.Unlock()
+	a.convs.Set(cs)
 }
 
 // nameConversation gives a chat its name, from its first question.

@@ -98,7 +98,7 @@ func (a *app) headlessConversation(cont bool) *conversation {
 		running:  ui.NewSignal(false),
 		finished: ui.NewSignal(false),
 	}
-	a.convs.Update(func(cs []*conversation) []*conversation { return append([]*conversation{c}, cs...) })
+	a.updateConvs(func(cs []*conversation) []*conversation { return append([]*conversation{c}, cs...) })
 	a.cur = c
 	a.active.Set(c.id)
 	a.projID.Set(0)

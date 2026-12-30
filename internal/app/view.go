@@ -42,7 +42,16 @@ type app struct {
 	postDropped int
 
 	// The chats, the one on show, and the list of them.
-	convs    *ui.Signal[[]*conversation]
+	convs *ui.Signal[[]*conversation]
+	// convsMu guards conversations lookups from background work (a running
+	// turn, tools, notifications) against the window rewriting the list
+	// through updateConvs/setConvs.
+	convsMu sync.RWMutex
+	// convList mirrors convs under convsMu for lookups from background work;
+	// the reactive signal itself is only written on the window's thread, so
+	// updateConvs/setConvs change convList under the lock and set the signal
+	// after unlocking (signal watchers may look chats up).
+	convList []*conversation
 	active   *ui.Signal[int]
 	sidebar  *ui.Signal[bool]
 	sidebarW *ui.Signal[float32]

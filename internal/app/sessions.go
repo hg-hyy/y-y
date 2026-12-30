@@ -106,7 +106,7 @@ func (a *app) restoreSessions() {
 		// running was cut off by the restart, so it comes back interrupted.
 		a.restoreTasks(info.Dir, info.ID, convID)
 	}
-	a.convs.Set(restored)
+	a.setConvs(restored)
 	// The sidebar lists read the chats signal: wake it so the restored chats
 	// show in CHATS and under their projects as soon as the window opens.
 	a.refreshChats()
@@ -283,7 +283,7 @@ func (a *app) forkChat() {
 		meta:     info.Meta,
 		hasMeta:  true,
 	}
-	a.convs.Update(func(cs []*conversation) []*conversation {
+	a.updateConvs(func(cs []*conversation) []*conversation {
 		return append([]*conversation{nc}, cs...)
 	})
 	a.refreshChats()
