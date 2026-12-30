@@ -3495,3 +3495,14 @@ yy 是一个用 Go 写的桌面 Agent：窗口由 mygo 原生绘制，Agent 循�
 - **提交（分支 `perf/120hz`，未 push）**：`b62a10a` merge main、`5746777` test Handover 等待、本批 docs 提交。
 - **后续（按既定顺序）**：② O8 真机 120Hz 基线采集（需 120Hz 显示器 + 真实 `yy.exe`，见计划 §9.5 runbook）；③ O7 决策与阶段 B 同步残留按需推进。
 - **边界**：仅操作 worktree `perf/120hz`；main 工作树未动（`a48db50`，干净）；未 push；未改模型可见工具/组与 `internal/prompt/yy.md`。
+
+## §239 2026-12-30 合并后收尾：O8 硬件阻塞记录、TC120-17 预览归属测试、阶段 B 同步边界复核
+
+- **用户要求**：「按这个顺序开始」——按上一轮顺序：① 合并 main（已完成于 §238）→ ② O8 真机 120Hz 采集 → ③ O7 与阶段 B 同步边界视情况推进。
+- **O8（阶段 E）阻塞**：`Get-CimInstance Win32_VideoController` 显示当前显示器 `CurrentRefreshRate = 59`、1920x1080（Intel UHD Graphics；NVIDIA GeForce MX250 无当前模式），本机无 120Hz 显示器，无法执行 §9.5 的五场景真机采集；脚本（`scripts/frame_stats_check.py` + 11 项单测）、runbook 已就绪，未伪造数据，记录到计划 §9.5/§9.12 与 §8 表。
+- **TC120-17（预览归属）补齐**：`internal/app/perf_test.go` 新增 `TestChatSwitchPreviewFollowsOwnChat`：两聊天各自 `previewPageFor(page, convID)` 打开预览；切换后 `previewAddr`/`previewID` 跟随聊天；把第一聊天页的 claim 改给第二聊天再切回，`restoreChatPreview` 须重新 `artifactClaim` 回第一聊天；快速切走再切回 `previewID` 为最后聊天且 panel 仍在预览 tab。变异验证：删 `restoreChatPreview` 的 `artifactClaim` → FAIL `the first chat's page is claimed for chat 2, want 1`；恢复后 PASS。`budget.txt` 记 `internal/app test 64773 -> 64843`（`internal/app 61427 64843`），facts 刷新。
+- **阶段 B 同步边界复核（修正 §9.10）**：`doceditor.go` 的 `saveDoc` 已为 goroutine + `Dialog.Save` + `os.WriteFile` + `post`（无外部变更重载逻辑）；仍同步并归为显式动作边界的有：`openDocPaths` 的 `os.ReadFile`、显式 `refreshDiff`（撤销/回退/新回合等）、`setDiffSource`→`refreshDiff`、`diffSourceMenu` 打开时 `isGitWorkTree`/`worktreeBases`（起 git 子进程）、`dirUp`/`pickDir`/`fileRow` 的 `loadDir`、`tablesheet.openXlsxPath` 同步读。后续若要消除 Diff 来源点击卡顿，方向是缓存 git 根/分支列表并后台读。
+- **O7**：维持方案 C 暂缓（MyGo `KeyframeOptions` 无帧率字段、`ui.Tester` 16ms 固定时钟、`TestStreamCursorRepaintsOnlyItself` 锁定每帧重绘）。
+- **验收**：`TestChatSwitchPreviewFollowsOwnChat` PASS（含变异）；`go test ./internal/archtest -run 'TestPackageLineBudget|TestDocsFacts|TestBudgetRaisesCarryNote|TestProductionFileSize|TestOpenPath|TestWindowHotPaths'` ok；`gofmt`/`vet` 通过。
+- **提交（分支 `perf/120hz`，未 push）**：`05eb550` test TC120-17、`c3b149e` chore oracle、本批 docs 提交。
+- **边界**：未 push；未动 main 工作树；O8 数据未采（硬件限制）；O7 未实施（依赖 MyGo）。
