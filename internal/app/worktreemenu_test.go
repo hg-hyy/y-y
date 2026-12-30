@@ -8,9 +8,28 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
+
+// waitWorktreeMenuFacts pumps frames until the chat's git facts are cached:
+// the composer's worktree picker reads them from the cache, and opening a
+// chat asks for them in the background.
+func waitWorktreeMenuFacts(t *testing.T, tt *ui.Tester, a *app) {
+	t.Helper()
+	folder, _ := a.diffGitFolderNow()
+	deadline := time.Now().Add(3 * time.Second)
+	for !diffFactsReady(a, folder) {
+		if !time.Now().Before(deadline) {
+			tt.Frame()
+			t.Fatalf("the git facts for %q never landed", folder)
+		}
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	tt.Frame()
+}
 
 // TestCreateWorktreeRollsBackOnFailure checks a failed git worktree add
 // leaves nothing behind: an existing branch is kept and the error is
@@ -224,6 +243,7 @@ func TestWorktreeMenuCreatesOnFirstSend(t *testing.T) {
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), tr("Local", "本地")) {
 		t.Fatalf("the composer has no Local picker: %q", tt.Texts())
 	}
+	waitWorktreeMenuFacts(t, tt, a)
 	if err := tt.Click(tr("Local", "本地")); err != nil {
 		t.Fatalf("click the Local picker: %v", err)
 	}
@@ -295,6 +315,7 @@ func TestWorktreeMenuNeedsGitProject(t *testing.T) {
 	yes := true
 	a, tt := appInProject(t, dir, baseURL, &yes, nil)
 	tt.Frame()
+	waitWorktreeMenuFacts(t, tt, a)
 	if err := tt.Click(tr("Local", "本地")); err != nil {
 		t.Fatalf("click the Local picker: %v", err)
 	}

@@ -343,9 +343,11 @@ var windowHotFuncs = []string{
 	"branchBadgeOf",
 	"dropBranchBadge",
 	"dropBranchBadges",
-	// The Diff tab's source menu opens on a click: it must read cached git
-	// facts, not start git on the window's thread.
+	// The Diff source menu and the composer's worktree menu open on a
+	// click: they must read cached git facts, not start git on the window's
+	// thread.
 	"diffSourceMenu",
+	"worktreeMenuItems",
 }
 
 // isBlockingWindowCall names a call that blocks the window's thread when it
@@ -358,7 +360,8 @@ func isBlockingWindowCall(call *ast.CallExpr) (string, bool) {
 		case "chatText":
 			return "chatText", true
 		case "runGit", "runGitLimited", "runGitReadOnly", "gitBranchQuery",
-			"isGitWorkTree", "worktreeBases", "loadGitDiffChanges", "loadGitDiffChangesIn":
+			"isGitWorkTree", "worktreeBases", "loadGitDiffChanges", "loadGitDiffChangesIn",
+			"worktreeBranchExists", "worktreeBranchState":
 			// git runs as a subprocess; starting one on the window's thread
 			// can stall the frame for hundreds of milliseconds on Windows.
 			return callee.Name, true
@@ -524,6 +527,7 @@ var openPathFuncs = []string{
 	"refreshDiffIfStale",
 	"requestDiff",
 	"setDiffSource",
+	"pickWorktreeBase",
 	"openFile",
 	"openTextFile",
 }

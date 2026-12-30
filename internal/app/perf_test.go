@@ -1335,11 +1335,42 @@ func TestChatSwitchPreviewFollowsOwnChat(t *testing.T) {
 	}
 }
 
-// slowDiffGit replaces the git calls the Diff source menu's facts come
+// waitDiffGitIdle waits until no background read is gathering git facts,
+// so a test can replace the git call hooks without racing one.
+func waitDiffGitIdle(t *testing.T, a *app) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		a.diffGitFacts.mu.Lock()
+		n := len(a.diffGitFacts.busy)
+		a.diffGitFacts.mu.Unlock()
+		if n == 0 {
+			return
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatal("a background git facts read never finished")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// resetDiffGitFacts drops the cached git facts so a test can observe the
+// cold path: a chat's open prefetches the facts, so the menu is normally
+// warm by the first click.
+func resetDiffGitFacts(t *testing.T, a *app) {
+	t.Helper()
+	waitDiffGitIdle(t, a)
+	a.diffGitFacts.mu.Lock()
+	a.diffGitFacts.items = nil
+	a.diffGitFacts.mu.Unlock()
+}
+
+// slowDiffGit replaces the git calls the Diff and worktree menus' facts come
 // from: each call is held for delay, and restore waits for the background
 // read to finish before putting the real functions back.
-func slowDiffGit(t *testing.T, delay time.Duration) (restore func()) {
+func slowDiffGit(t *testing.T, a *app, delay time.Duration) (restore func()) {
 	t.Helper()
+	waitDiffGitIdle(t, a)
 	origTree, origBases := isGitWorkTree, worktreeBases
 	var mu sync.Mutex
 	inFlight := 0
@@ -1452,10 +1483,11 @@ func TestDiffSourceMenuDoesNotBlockOnGit(t *testing.T) {
 	a.panelTab.Set(tabDiff)
 	tt.Frame()
 	folder, _ := a.diffGitFolderNow()
+	resetDiffGitFacts(t, a)
 	if _, ok := a.cachedDiffGitFacts(folder); ok {
 		t.Fatal("the test needs an empty git facts cache")
 	}
-	restore := slowDiffGit(t, 300*time.Millisecond)
+	restore := slowDiffGit(t, a, 300*time.Millisecond)
 	defer restore()
 
 	start := time.Now()
@@ -1591,6 +1623,76 @@ func TestSetDiffSourceDoesNotBlockOnGit(t *testing.T) {
 		t.Fatalf("note = %q, want none", note)
 	}
 	t.Logf("git source pick: click %s", picked)
+}
+
+// TestWorktreeMenuDoesNotBlockOnGit: opening the composer's worktree picker
+// never starts git on the window's thread. With no facts cached yet the
+// menu opens at once with the local workspace and a checking note, and the
+// git facts land in the background for the next open, which lists the new
+// worktree entry with the branches.
+func TestWorktreeMenuDoesNotBlockOnGit(t *testing.T) {
+	isolateProfile(t)
+	project := newGitProject(t)
+	runTestGit(t, project, "branch", "feat-a")
+	_, baseURL := newFakeModel(t, modelTurn{text: "ok"})
+	yes := true
+	cfg := config{
+		BaseURL:  baseURL,
+		APIKey:   "test",
+		Model:    "m",
+		Theme:    "dark",
+		Approval: "auto",
+		Projects: []projectConfig{{Name: "demo", Path: project, Trusted: &yes}},
+	}
+	a := newTestApp(t, cfg)
+	a.projID.Set(1)
+	a.newChat()
+	tt := ui.NewTester(a.view, 1120, 760)
+	defer tt.Close()
+	t.Cleanup(a.releaseSessionLocks)
+	tt.Frame()
+	folder, _ := a.diffGitFolderNow()
+	resetDiffGitFacts(t, a)
+	restore := slowDiffGit(t, a, 300*time.Millisecond)
+	defer restore()
+
+	start := time.Now()
+	if err := tt.Click(tr("Local", "本地")); err != nil {
+		t.Fatalf("open the worktree picker: %v", err)
+	}
+	open := time.Since(start)
+	tt.Frame()
+	hard := frame120
+	if raceEnabled {
+		hard *= 10
+	}
+	if open > hard {
+		t.Fatalf("opening the worktree menu took %v with git slow, want under %v (120Hz)", open, hard)
+	}
+	if !tt.HasText(tr("Checking git…", "正在检查 git…")) {
+		t.Fatalf("the worktree menu while git facts are pending = %q", tt.Texts())
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !diffFactsReady(a, folder) {
+		if !time.Now().Before(deadline) {
+			t.Fatal("the background git facts never landed")
+		}
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	restore()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if err := tt.Click(tr("Local", "本地")); err != nil {
+		t.Fatalf("reopen the worktree picker: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText(tr("New worktree…", "新建工作树…")) {
+		t.Fatalf("the worktree menu lacks the new worktree entry once facts landed: %q", tt.Texts())
+	}
+	if tt.HasText(tr("Checking git…", "正在检查 git…")) {
+		t.Fatalf("the worktree menu still says checking git: %q", tt.Texts())
+	}
 }
 
 // TestSwitchingChatsDoesNotBlockOnAStalledTurn is the runtime UI-thread

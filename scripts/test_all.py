@@ -163,6 +163,7 @@ TIMING_TESTS = (
     "TestOpenFileDoesNotBlockOnSlowRead",
     "TestDiffSourceMenuDoesNotBlockOnGit",
     "TestSetDiffSourceDoesNotBlockOnGit",
+    "TestWorktreeMenuDoesNotBlockOnGit",
     "TestStartupFirstFrameBudget",
     "TestTurnsFromStoreIsFast",
     "TestMiddlewareOverhead",

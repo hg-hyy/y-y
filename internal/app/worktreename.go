@@ -59,13 +59,39 @@ func worktreeListed(root, dir string) bool {
 // from the same base apart. A name already taken in root is replaced (up
 // to 5 tries); with no root to ask, the random suffix alone is trusted.
 func autoWorktreeBranch(root, base string) string {
+	return autoWorktreeBranchNamed(base, func(name string) bool {
+		return root != "" && worktreeBranchExists(root, name)
+	})
+}
+
+// autoWorktreeBranchKnown is autoWorktreeBranch with the repository's
+// branches already at hand (the cached git facts): picking a base at the
+// composer must not start git on the window's thread to check that the
+// random name is free.
+func autoWorktreeBranchKnown(root, base string, bases []string) string {
+	return autoWorktreeBranchNamed(base, func(name string) bool {
+		if root == "" {
+			return false
+		}
+		for _, b := range bases {
+			if b == name {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// autoWorktreeBranchNamed builds yy/<slug>-<8 hex>, replacing a name taken
+// reports as taken (up to five tries).
+func autoWorktreeBranchNamed(base string, taken func(name string) bool) string {
 	slug := worktreeBranchSlug(base)
 	for i := 0; i < 5; i++ {
 		name := "yy/" + slug + "-" + randomHex(4)
 		if !validWorktreeBranch(name) {
 			continue
 		}
-		if root == "" || !worktreeBranchExists(root, name) {
+		if !taken(name) {
 			return name
 		}
 	}

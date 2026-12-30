@@ -92,9 +92,8 @@ func (s diffSnap) gitFolder() (string, bool) {
 	return diffGitFolder(s.sid, s.worktree, s.side, s.projectPath)
 }
 
-// diffGitFolderNow is the folder of the chat on show.
-func (a *app) diffGitFolderNow() (string, bool) {
-	c := a.cur
+// diffGitFolderOf is the folder of chat c.
+func (a *app) diffGitFolderOf(c *conversation) (string, bool) {
 	if c == nil {
 		return "", false
 	}
@@ -103,6 +102,11 @@ func (a *app) diffGitFolderNow() (string, bool) {
 		projectPath = p.path
 	}
 	return diffGitFolder(c.sid, c.worktree, c.side, projectPath)
+}
+
+// diffGitFolderNow is the folder of the chat on show.
+func (a *app) diffGitFolderNow() (string, bool) {
+	return a.diffGitFolderOf(a.cur)
 }
 
 // computeDiffGitFacts gathers a folder's git facts. It runs git, so it is
